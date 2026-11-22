@@ -103,6 +103,11 @@ is used only to recover error; the guest multiply/add operations are
 never contracted. Generated code retains `-fno-fast-math` and
 `-ffp-contract=off`.
 
+In an image where no live code reads PE or C1, the generated code calls
+the `_nf` forms (`h2x87n_arith_nf`, `h2x87n_unary_nf`), which compute the
+same result without the error term and leave PE and C1 as they were
+([fp-unread-flags.md](fp-unread-flags.md)).
+
 The header does not use `FENV_ACCESS`: LLVM never inlines a strict-FP
 function into the non-strict generated handlers, so every guarded
 operation was a real call (`h2x87n_arith`, `h2x87n_get`,

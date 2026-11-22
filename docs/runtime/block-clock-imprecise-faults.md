@@ -116,8 +116,10 @@ without the bit.
 
 Bits 2, 4, 8 and 32 are direct calls, the lent view, the entry table and
 host calls; 16 is flat RAM (`H2_FLAT_RAM=1`,
-[contract-thin-transfers-flat-ram.md](contract-thin-transfers-flat-ram.md)).
-None of them changes the clock.
+[contract-thin-transfers-flat-ram.md](contract-thin-transfers-flat-ram.md));
+256 and 512 are the unread floating-point flag forms
+([fp-unread-flags.md](../lifter/fp-unread-flags.md)). None of them
+changes the clock.
 
 - `Runtime::fault_census()`: `snapshot()` gives `FaultCounts`; `reset()`
   starts a new window.

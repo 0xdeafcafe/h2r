@@ -10,9 +10,15 @@ fn harness(native: bool) -> PathBuf {
 }
 
 fn harness_mode(native: bool, mode: u32) -> PathBuf {
+    harness_form(native, mode, "mode")
+}
+
+/// The harness with the ten native operations in `form`: `mode` (exact
+/// MXCSR) or `nf` (the forms for modules whose MXCSR flags are unread).
+fn harness_form(native: bool, mode: u32, form: &str) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "native-sse-{native}-{mode}-{}-{:?}",
+        "native-sse-{native}-{mode}-{form}-{}-{:?}",
         std::env::var("H2SSE_TEST_ARCH").unwrap_or_default(),
         std::thread::current().id()
     ));
@@ -20,7 +26,7 @@ fn harness_mode(native: bool, mode: u32) -> PathBuf {
     let mut source = std::fs::read_to_string(root.join("../simd/c/test/soft_harness.c")).unwrap();
     source = source.replace("#include \"h2simd.h\"", "#include \"h2sse_native.h\"");
     for name in &OPS[..10] {
-        source = source.replace(&format!("h2s_{name}("), &format!("h2sn_{name}_mode(H2_FP_SAMPLE(), "));
+        source = source.replace(&format!("h2s_{name}("), &format!("h2sn_{name}_{form}(H2_FP_SAMPLE(), "));
     }
     source = source.replace(
         "    while (fread",
@@ -177,6 +183,60 @@ fn synthetic_modes_edges_and_random_states() {
     check(&exe, &sums);
     let off = harness(false);
     check(&off, &edge_records(false));
+}
+
+/// The `_nf` forms against the authority with MXCSR's PE masked off both
+/// sides: every result, #XM and other flag is the same. Returns how many
+/// records left PE as it was where the authority set it.
+fn check_unread(exe: &std::path::Path, input: &[In]) -> usize {
+    const PE: u32 = 0x20;
+    let want: Vec<_> = input.iter().map(run_rust).collect();
+    let got = run_harness(&mut Command::new(exe), input);
+    let skipped = want.iter().zip(&got).filter(|(w, g)| w.mxcsr != g.mxcsr).count();
+    for (w, g) in want.iter().zip(&got) {
+        assert_eq!(g.mxcsr | PE, w.mxcsr | PE, "only PE may differ");
+        assert!(w.mxcsr & PE != 0 || g.mxcsr & PE == 0, "the _nf form never sets a PE the authority does not");
+    }
+    let strip = |o: &Out| Out { mxcsr: o.mxcsr & !PE, ..*o };
+    let want: Vec<_> = want.iter().map(strip).collect();
+    let got: Vec<_> = got.iter().map(strip).collect();
+    compare(input, &want, &got, "native SSE (_nf) vs integer authority, PE aside").unwrap();
+    skipped
+}
+
+/// docs/lifter/fp-unread-flags.md: the forms a module whose MXCSR flags
+/// are unread uses give the same results, and only skip PE.
+#[test]
+fn unread_flag_forms_match_the_authority_on_results() {
+    let exe = harness_form(true, 0, "nf");
+    check_unread(&exe, &edge_records(false));
+    let mut rng = Rng(0x7e57_0f1a);
+    let input: Vec<_> = (0..200_000)
+        .map(|_| {
+            let mut i = record(&mut rng, false);
+            if rng.below(4) != 0 {
+                // The native window, PE clear: an inexact result is where
+                // the exact form sets PE and the _nf form does not.
+                i.op %= 10;
+                i.mxcsr = 0x1f80 | (rng.next() as u32 & 0x1f);
+                let value = |r: &mut Rng| (r.next() as u32 & 0x807f_ffff) | ((67 + r.below(121) as u32) << 23);
+                i.a = vector(&mut rng, value);
+                i.b = vector(&mut rng, value);
+                if i.op >= 8 {
+                    i.b &= !0x8000_0000_8000_0000_8000_0000_8000_0000;
+                }
+            }
+            i
+        })
+        .collect();
+    let skipped = check_unread(&exe, &input);
+    assert!(skipped > 1000, "the _nf forms left PE alone only {skipped} times");
+    for mode in [1, 2, 3] {
+        check_unread(&harness_form(true, mode, "nf"), &edge_records(false));
+    }
+    // Without the native path the _nf forms are the authority itself.
+    let off = harness_form(false, 0, "nf");
+    assert_eq!(check_unread(&off, &input[..20_000]), 0);
 }
 
 #[test]

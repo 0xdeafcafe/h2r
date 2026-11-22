@@ -20,6 +20,7 @@
 pub mod cfg;
 pub mod compare;
 pub mod dispatch;
+pub mod fpfacts;
 pub mod fpstats;
 mod codec;
 mod image;

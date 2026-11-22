@@ -32,7 +32,7 @@ use xbe::Xbe;
 use crate::{Analysis, is_code_section};
 
 /// Instructions looked back over when resolving a control word's value.
-const WINDOW: usize = 24;
+pub(crate) const WINDOW: usize = 24;
 /// Instructions looked ahead past a call for the first x87 use of its result.
 const LOOKAHEAD: usize = 8;
 /// Steps one function's depth walk may take.
@@ -283,15 +283,17 @@ pub struct FpStats {
     pub owners: HashMap<u32, u32>,
 }
 
-struct Insn {
-    ins: Instruction,
-    owner: u32,
-    class: Option<Class>,
+/// One claimed instruction, its owning function (0 for none) and its
+/// floating-point class. Shared with [`crate::fpfacts`].
+pub(crate) struct Insn {
+    pub(crate) ins: Instruction,
+    pub(crate) owner: u32,
+    pub(crate) class: Option<Class>,
 }
 
-/// `roots` are extra starting points for the direct-call reachability
-/// split, besides the entry point (a game-main address, say).
-pub fn fpstats(xbe: &Xbe, a: &Analysis, roots: &[u32]) -> Result<FpStats, xbe::Error> {
+/// Every instruction the analysis claimed in the code sections, in address
+/// order.
+pub(crate) fn decode(xbe: &Xbe, a: &Analysis) -> Result<Vec<Insn>, xbe::Error> {
     let mut insns: Vec<Insn> = Vec::new();
     for s in xbe.sections.iter().filter(|s| is_code_section(s)) {
         let bytes = xbe.section_bytes(s)?;
@@ -316,6 +318,13 @@ pub fn fpstats(xbe: &Xbe, a: &Analysis, roots: &[u32]) -> Result<FpStats, xbe::E
             });
         }
     }
+    Ok(insns)
+}
+
+/// `roots` are extra starting points for the direct-call reachability
+/// split, besides the entry point (a game-main address, say).
+pub fn fpstats(xbe: &Xbe, a: &Analysis, roots: &[u32]) -> Result<FpStats, xbe::Error> {
+    let insns = decode(xbe, a)?;
     let index: HashMap<u32, usize> = insns
         .iter()
         .enumerate()
@@ -684,7 +693,7 @@ fn reg_name(r: Register) -> String {
     format!("{r:?}").to_ascii_lowercase()
 }
 
-fn is_imm(k: OpKind) -> bool {
+pub(crate) fn is_imm(k: OpKind) -> bool {
     matches!(
         k,
         OpKind::Immediate8
@@ -696,9 +705,9 @@ fn is_imm(k: OpKind) -> bool {
 }
 
 /// A memory operand compared syntactically: base, index, scale, displacement.
-type MemKey = (Register, Register, u32, u32);
+pub(crate) type MemKey = (Register, Register, u32, u32);
 
-fn mem_key(i: &Instruction) -> Option<MemKey> {
+pub(crate) fn mem_key(i: &Instruction) -> Option<MemKey> {
     (0..i.op_count())
         .any(|k| i.op_kind(k) == OpKind::Memory)
         .then(|| {
@@ -724,7 +733,7 @@ fn stores_to(i: &Instruction, key: MemKey) -> bool {
 
 /// How an instruction moves ESP, if that is a known constant: pushes, pops,
 /// `add`/`sub esp, imm`. `None` for anything else that writes ESP.
-fn esp_change(i: &Instruction) -> Option<i32> {
+pub(crate) fn esp_change(i: &Instruction) -> Option<i32> {
     let writes_esp = i.op_count() > 0
         && i.op0_kind() == OpKind::Register
         && i.op0_register() == Register::ESP;
@@ -745,7 +754,7 @@ fn esp_change(i: &Instruction) -> Option<i32> {
     Some(i.stack_pointer_increment())
 }
 
-fn stops_scan(i: &Instruction) -> bool {
+pub(crate) fn stops_scan(i: &Instruction) -> bool {
     matches!(
         i.flow_control(),
         FlowControl::Call
@@ -757,7 +766,7 @@ fn stops_scan(i: &Instruction) -> bool {
 }
 
 /// Absolute addresses any instruction stores to.
-fn written_absolute(insns: &[Insn]) -> BTreeSet<u32> {
+pub(crate) fn written_absolute(insns: &[Insn]) -> BTreeSet<u32> {
     insns
         .iter()
         .filter(|x| {
@@ -808,7 +817,7 @@ fn apply(base: Value, ops: &[Op], width: u32) -> Value {
 }
 
 /// The value memory operand `key` holds just before instruction `at`.
-fn resolve_mem(
+pub(crate) fn resolve_mem(
     xbe: &Xbe,
     insns: &[Insn],
     at: usize,

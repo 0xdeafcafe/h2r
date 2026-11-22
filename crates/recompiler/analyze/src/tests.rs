@@ -13,7 +13,7 @@ pub(crate) fn xbe_with(code: &[u8]) -> Vec<u8> {
 /// As [`xbe_with`], with only `text_raw` bytes of `.text` in the file (the
 /// rest of its 0x100 is the loader's zero fill), and `words` in `.rdata`
 /// from 0x12010.
-fn xbe_full(code: &[u8], text_raw: u32, words: &[u32]) -> Vec<u8> {
+pub(crate) fn xbe_full(code: &[u8], text_raw: u32, words: &[u32]) -> Vec<u8> {
     let mut d = vec![0u8; 0x1200];
     let put = |d: &mut Vec<u8>, o: usize, v: u32| d[o..o + 4].copy_from_slice(&v.to_le_bytes());
     d[..4].copy_from_slice(b"XBEH");

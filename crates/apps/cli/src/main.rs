@@ -1051,6 +1051,7 @@ fn run_fpstats(path: &Path, roots: &[String]) -> Result<()> {
     let x = xbe::Xbe::parse(&data)?;
     let a = analyze::analyze(&x)?;
     print!("{}", analyze::fpstats::fpstats(&x, &a, &roots)?);
+    print!("{}", analyze::fpfacts::fp_facts(&x, &a)?);
     Ok(())
 }
 
@@ -1266,6 +1267,9 @@ fn run_emit(path: &Path, opts: &LiftOpts) -> Result<()> {
             "lift + plan: {:.3}s ({passes:?})",
             t.elapsed().as_secs_f64()
         );
+        // Which fast paths skip unread FP flags is the image's, under the
+        // switch the key already holds.
+        let codegen = boot::image_codegen(&x, &a)?;
         let t = Instant::now();
         let w = emit::write_module_with(&owners, &src, codegen)?;
         println!(

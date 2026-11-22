@@ -262,6 +262,7 @@ fn the_entry_and_header_charges_are_in_the_c() {
         loops: &o.loops,
         accounting: true,
         block_clock,
+        fp: Default::default(),
         functions: None,
     };
     let text = emit::c::function(&o.func, &shape(true));
@@ -279,6 +280,7 @@ fn the_entry_and_header_charges_are_in_the_c() {
         loops: &o.loops,
         accounting: true,
         block_clock: true,
+        fp: Default::default(),
         functions: None,
     };
     let text = emit::c::function(&o.func, &shape);
@@ -340,6 +342,7 @@ fn only_the_function_entry_selector_charges_the_entry_in_parts() {
         loops: &o.loops,
         accounting: true,
         block_clock: true,
+        fp: Default::default(),
         functions: None,
     };
     let text = emit::c::function_with(&o.func, &shape, Split::EVERY_BLOCK);
