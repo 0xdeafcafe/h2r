@@ -253,11 +253,10 @@ pub fn save_sizes(mem: &dyn GuestMemory) -> Result<[(u32, u32); 4], MemFault> {
     Ok(out)
 }
 
-/// The template's draw-state cache `0x00016b10` clears at the end, its
-/// restore pointer `+0x24`, the float it stores (`[0x0045dbd4]`), the
+/// The template's draw-state cache `0x00016b10` clears at the end
+/// (`frame_step::layer::clear_cache`), its restore pointer `+0x24`, the
 /// flag set and the two results cleared.
 pub const TEMPLATE_CACHE: u32 = 0x0048_5b48;
-pub const TEMPLATE_ONE: u32 = 0x0045_dbd4;
 pub const END_FLAG: u32 = 0x0046_70bc;
 pub const RESULTS: [u32; 2] = [0x0048_5a78, 0x0048_5a7c];
 
@@ -275,18 +274,8 @@ pub fn end_writes(mem: &mut dyn GuestMemory, saved: &[(u32, u32); 4]) -> Result<
         resize(mem, t, w, h).map_err(fault)?;
     }
     mem.write(END_FLAG, &[1]).map_err(fault)?;
-    let c = TEMPLATE_CACHE;
     restore_list(mem)?;
-    let one = mem.u32(TEMPLATE_ONE).map_err(fault)?;
-    for off in (0xc..=0x24).step_by(4) {
-        mem.set_u32(c + off, 0).map_err(fault)?;
-    }
-    for off in [0, 0x40, 0x1320, 0x1360, 0x13a0, 0x13e0] {
-        mem.set_u32(c + off, u32::MAX).map_err(fault)?;
-    }
-    for off in [0x1330, 0x1370, 0x13b0, 0x13f0] {
-        mem.set_u32(c + off, one).map_err(fault)?;
-    }
+    crate::frame_step::layer::clear_cache(mem).map_err(fault)?;
     for r in RESULTS {
         mem.set_u32(r, u32::MAX).map_err(fault)?;
     }
@@ -300,27 +289,15 @@ pub fn end_writes(mem: &mut dyn GuestMemory, saved: &[(u32, u32); 4]) -> Result<
 /// cache with no implementation writes nothing. An entry through a state
 /// setter is `template_restore`, and nothing is written for the list.
 pub fn restore_list(mem: &mut dyn GuestMemory) -> Result<(), String> {
-    use crate::open_shader::{Write, read};
-    use engine::render_loop::states::{DIRTY, SHADOW};
+    use crate::open_shader::{RestoreError, read, write_restore};
     let fault = |e: MemFault| format!("template restore ({e:?})");
     let Some(open) = read(&*mem).map_err(fault)? else {
         return Ok(());
     };
-    if open.writes.iter().any(|w| matches!(w, Write::Setter { .. })) {
-        return Err("template_restore".into());
-    }
-    for w in open.writes {
-        match w {
-            Write::Simple { state, value, .. } => mem.set_u32(SHADOW + 4 * u32::from(state), value).map_err(fault)?,
-            Write::Deferred { state, mask, value } => {
-                let dirty = mem.u32(DIRTY).map_err(fault)?;
-                mem.set_u32(DIRTY, dirty | mask).map_err(fault)?;
-                mem.set_u32(SHADOW + 4 * u32::from(state), value).map_err(fault)?;
-            }
-            Write::Setter { .. } => unreachable!("checked above"),
-        }
-    }
-    Ok(())
+    write_restore(mem, &open.writes).map_err(|e| match e {
+        RestoreError::Setter => "template_restore".into(),
+        RestoreError::Fault(e) => fault(e),
+    })
 }
 
 /// `0x00014f60`'s texture for Halo's target `index` (Code,
