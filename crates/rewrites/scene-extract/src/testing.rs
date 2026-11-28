@@ -63,6 +63,8 @@ pub const HEADERS: u32 = 0x0071_0000;
 pub const BODIES: u32 = 0x0072_0000;
 pub const CACHE: u32 = 0x0073_0000;
 pub const CACHE_DATA: u32 = 0x0074_0000;
+/// The objects array's occupancy bitmap.
+pub const BITMAP: u32 = 0x0075_0000;
 
 /// The lighting pointer of render-state cache record `index`.
 pub fn lighting(index: u32) -> u32 {
@@ -105,6 +107,9 @@ pub fn object(m: &mut Mem, slot: u32, def: u32, nodes: u32) -> u32 {
     m.w(OBJECTS, ARRAY);
     m.w(ARRAY + 0x38, 64);
     m.w(ARRAY + 0x44, HEADERS);
+    m.w(ARRAY + 0x24, 0xc);
+    m.w(ARRAY + 0x48, BITMAP);
+    m.w(BITMAP + 4 * (slot >> 5), m.0.get(&(BITMAP + 4 * (slot >> 5))).copied().unwrap_or(0) | 1 << (slot & 31));
     let salt = 0x8000 + slot;
     let header = HEADERS + 0xc * slot;
     let body = BODIES + 0x1000 * slot;

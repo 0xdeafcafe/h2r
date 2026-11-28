@@ -36,26 +36,21 @@ fn distance(p: [f32; 4], c: [f32; 3]) -> f32 {
 
 fn candidate(
     m: &dyn GuestRead,
-    header: u32,
-    slot: u32,
+    pool: &dyn guest_layout::Mem,
+    view: sim_state::ObjectView<'_, dyn guest_layout::Mem + '_>,
     planes: &[[f32; 4]; 6],
 ) -> Option<NearbyCaster> {
-    let word = m.read_u32(header)?;
-    let salt = word as u16;
-    if salt == 0 || (word >> 24) as u8 == objects::CREATURE {
+    if view.kind_byte().ok()? == objects::CREATURE {
         return None;
     }
-    let handle = (u32::from(salt) << 16) | slot;
-    let b = m.read_u32(header.checked_add(8)?)?;
+    let handle = view.id().0;
+    let body = view.body();
+    let b = body.addr;
     if b == 0 || b.checked_add(0x118).is_none() {
         return None;
     }
-    let c = [
-        m.read_f32(b + objects::BODY_SPHERE)?,
-        m.read_f32(b + objects::BODY_SPHERE + 4)?,
-        m.read_f32(b + objects::BODY_SPHERE + 8)?,
-    ];
-    let r = m.read_f32(b + objects::BODY_SPHERE_RADIUS)?;
+    let sphere = view.bounding_sphere().ok()?;
+    let (c, r) = (sphere.center, sphere.radius);
     if !r.is_finite() || r <= 0.0 || !c.iter().all(|x| x.is_finite()) {
         return None;
     }
@@ -64,18 +59,18 @@ fn candidate(
         return None;
     }
 
-    let flags = m.read_u32(b + 4)?;
-    if flags & (1 << 16) != 0 || m.read_u32(b + 0x14)? != u32::MAX {
+    let flags = body.body_flags(pool).ok()?;
+    if flags & (1 << 16) != 0 || body.parent(pool).ok()?.raw() != u32::MAX {
         return None;
     }
-    let definition = m.read_u32(b)?;
+    let definition = view.definition().ok()?.raw();
     let tag = m
         .read_u32(TAG_INSTANCES)
         .filter(|&p| p != 0)?
         .checked_add((definition & 0xffff) * 16)?;
     let data = m.read_u32(tag.checked_add(8)?).filter(|&p| p != 0)?;
     let policy = m.read_u32(data.checked_add(0x18)?)? as u16;
-    let level = (m.read_u32(b + 0xa8)? >> 16) as u8;
+    let level = view.body_kind().ok()?;
     if !(policy == 2 || (policy == 0 && level <= 1)) {
         return None;
     }
@@ -84,7 +79,7 @@ fn candidate(
             .filter(|&p| p != 0)?
             .checked_add(0x1c)?
     } else {
-        let lighting = objects::object_lighting(m, handle, b)?;
+        let lighting = objects::object_lighting(m, handle, body.render_state(pool).ok()?)?;
         if m.read_u32(lighting.checked_sub(objects::CACHE_LIGHTING)?)? >> 24 == 0 {
             return None;
         }
@@ -121,35 +116,29 @@ fn candidate(
         handle,
         definition,
         sphere: (c, r),
-        nodes: objects::read_nodes(m, b)?,
+        nodes: objects::read_nodes(pool, body)?,
         towards_light,
         strength,
     })
 }
 
 pub fn extract(m: &dyn GuestRead, camera: &Camera) -> Vec<NearbyCaster> {
-    let Some(pool) = m.read_u32(objects::OBJECTS).filter(|&p| p != 0) else {
-        return vec![];
-    };
-    let Some(count) = pool
-        .checked_add(0x38)
-        .and_then(|p| m.read_u32(p))
-        .filter(|&n| n <= objects::MAX_SLOTS)
-    else {
-        return vec![];
-    };
-    let Some(headers) = pool
-        .checked_add(0x44)
-        .and_then(|p| m.read_u32(p))
-        .filter(|&p| p != 0)
-    else {
-        return vec![];
-    };
     let planes = planes(camera);
-    (0..count)
-        .filter_map(|i| candidate(m, headers.checked_add(i * 12)?, i, &planes))
-        .take(LIMIT)
-        .collect()
+    crate::guest::with_objects(m, |pool| {
+        let Ok(objects) = sim_state::objects(pool) else { return vec![] };
+        let mut out = vec![];
+        for view in objects {
+            let Ok(view) = view else { continue };
+            if u32::from(view.id().index()) >= objects::MAX_SLOTS {
+                break;
+            }
+            out.extend(candidate(m, pool, view, &planes));
+            if out.len() == LIMIT {
+                break;
+            }
+        }
+        out
+    })
 }
 
 #[cfg(test)]

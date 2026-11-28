@@ -110,22 +110,9 @@ pub const CREATURE: u8 = 12;
 
 /// The type byte (header `+3`) of the live object `handle`, if any.
 pub fn kind(mem: &dyn GuestRead, handle: u32) -> Option<u8> {
-    if handle == u32::MAX {
-        return None;
-    }
-    let array = mem.read_u32(OBJECTS)?;
-    if array == 0 {
-        return None;
-    }
-    let slot = handle & 0xffff;
-    if slot >= mem.read_u32(array + ARRAY_HIGH_WATER)? {
-        return None;
-    }
-    let header = mem.read_u32(array + ARRAY_DATA)?.checked_add(HEADER_SIZE * slot)?;
-    // Salt in the low half, flags and type in the bytes above it.
-    let word = mem.read_u32(header)?;
-    let salt = word & 0xffff;
-    (salt != 0 && salt == handle >> 16).then_some((word >> 24) as u8)
+    crate::guest::with_objects(mem, |pool| {
+        sim_state::object(pool, sim_state::ObjectId(handle)).ok()?.and_then(|v| v.kind_byte().ok())
+    })
 }
 
 /// Most object slots [`object_meets_sphere`] walks; past it the answer is
@@ -135,36 +122,26 @@ pub const MAX_SLOTS: u32 = 1 << 13;
 /// Whether a live object's world bounding sphere (body `+0x30`, `+0x3c`)
 /// meets the sphere (`centre`, `radius`). A light whose sphere meets one
 /// keeps its D3D passes: they light the object, which the native lights
-/// do not yet. Every slot below the high-water mark with a non-zero salt
-/// and a body counts as live. Conservative: a slot or sphere that cannot
-/// be read, a non-finite one, or too many slots, answers yes; no object
-/// array (`[0x004e0300]` zero) answers no.
+/// do not yet. Every live object with a body counts. Conservative: a
+/// sphere or slot that cannot be read, or an object past [`MAX_SLOTS`],
+/// answers yes; no object pool answers no.
 pub fn object_meets_sphere(mem: &dyn GuestRead, centre: [f32; 3], radius: f32) -> bool {
-    let Some(array) = mem.read_u32(OBJECTS) else { return true };
-    if array == 0 {
-        return false;
-    }
-    let (Some(high), Some(data)) = (mem.read_u32(array.wrapping_add(ARRAY_HIGH_WATER)), mem.read_u32(array.wrapping_add(ARRAY_DATA))) else {
-        return true;
-    };
-    if high > MAX_SLOTS {
-        return true;
-    }
-    (0..high).any(|slot| {
-        let header = data.wrapping_add(HEADER_SIZE * slot);
-        let Some(salt) = read_u16(mem, header) else { return true };
-        if salt == 0 {
-            return false;
+    crate::guest::with_objects(mem, |pool| {
+        let Ok(objects) = sim_state::objects(pool) else { return true };
+        for view in objects {
+            let Ok(view) = view else { return true };
+            if u32::from(view.id().index()) >= MAX_SLOTS {
+                return true;
+            }
+            if view.body().addr == 0 {
+                continue;
+            }
+            let Ok(sphere) = view.bounding_sphere() else { return true };
+            if spheres_meet((sphere.center, sphere.radius), (centre, radius)) {
+                return true;
+            }
         }
-        let Some(body) = mem.read_u32(header.wrapping_add(HEADER_BODY)) else { return true };
-        if body == 0 {
-            return false;
-        }
-        let f = |o: u32| mem.read_f32(body.wrapping_add(o));
-        let (Some(x), Some(y), Some(z), Some(r)) = (f(BODY_SPHERE), f(BODY_SPHERE + 4), f(BODY_SPHERE + 8), f(BODY_SPHERE_RADIUS)) else {
-            return true;
-        };
-        spheres_meet(([x, y, z], r), (centre, radius))
+        false
     })
 }
 
@@ -231,11 +208,11 @@ pub fn record_rows(mem: &dyn GuestRead, record: u16) -> Result<Vec<Row>, String>
     node_rows(mem, at).map_err(|e| format!("record {record}: {e}"))
 }
 
-/// The lighting of the live object `handle` whose body is `body`: `+0x44`
-/// of the render-state cache record its `+0xcc` names, when that record
-/// is still its own (`[record + 4] == handle`, as `0x0003ddd0` checks).
-pub fn object_lighting(mem: &dyn GuestRead, handle: u32, body: u32) -> Option<u32> {
-    let state = mem.read_u32(body.checked_add(BODY_RENDER_STATE)?)?;
+/// The lighting of the live object `handle` whose render-state cache
+/// handle (body `+0xcc`) is `state`: `+0x44` of the cache record it names,
+/// when that record is still its own (`[record + 4] == handle`, as
+/// `0x0003ddd0` checks).
+pub fn object_lighting(mem: &dyn GuestRead, handle: u32, state: u32) -> Option<u32> {
     if state == u32::MAX {
         return None;
     }
@@ -251,21 +228,25 @@ pub fn object_lighting(mem: &dyn GuestRead, handle: u32, body: u32) -> Option<u3
     (mem.read_u32(record.checked_add(CACHE_OWNER)?)? == handle).then_some(record.checked_add(CACHE_LIGHTING)?)
 }
 
+/// The render-state cache handle of the live object `handle`.
+pub fn render_state(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
+    crate::guest::with_object(mem, handle, |m, v| v.body().render_state(m).ok())
+}
+
 /// The definition datum of the live object `handle`.
 pub fn definition(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
-    mem.read_u32(body(mem, handle)? + BODY_DEFINITION)
+    crate::guest::with_object(mem, handle, |_, v| v.definition().ok().map(|d| d.raw()))
 }
 
 /// Reads object `handle`: its definition, its node matrices (`None` when
 /// the block is empty, misaligned, too long or not finite), its sphere,
 /// and a copy of its lighting.
 pub fn read_object(mem: &dyn GuestRead, handle: u32) -> Option<ObjectFrame> {
-    let body = body(mem, handle)?;
-    let definition = mem.read_u32(body + BODY_DEFINITION)?;
-    let nodes = read_nodes(mem, body)?;
-    let f = |o: u32| mem.read_f32(body + o);
-    let sphere = ([f(BODY_SPHERE)?, f(BODY_SPHERE + 4)?, f(BODY_SPHERE + 8)?], f(BODY_SPHERE_RADIUS)?);
-    let lighting = object_lighting(mem, handle, body).and_then(|at| Lighting::read(mem, at));
+    let (definition, nodes, sphere, state) = crate::guest::with_object(mem, handle, |m, v| {
+        let sphere = v.bounding_sphere().ok()?;
+        Some((v.definition().ok()?.raw(), read_nodes(m, v.body())?, (sphere.center, sphere.radius), v.body().render_state(m).ok()?))
+    })?;
+    let lighting = object_lighting(mem, handle, state).and_then(|at| Lighting::read(mem, at));
     Some(ObjectFrame {
         handle,
         definition,
@@ -276,21 +257,19 @@ pub fn read_object(mem: &dyn GuestRead, handle: u32) -> Option<ObjectFrame> {
     })
 }
 
-pub(super) fn read_nodes(mem: &dyn GuestRead, body: u32) -> Option<Vec<NodeMatrix>> {
-    let size = usize::from(read_u16(mem, body + BODY_NODES_SIZE)?);
-    let offset = read_u16(mem, body + BODY_NODES_OFFSET)? as i16;
+/// A body's node matrices, as [`read_object`] takes them.
+pub(super) fn read_nodes(m: &dyn guest_layout::Mem, body: guest_layout::Object) -> Option<Vec<NodeMatrix>> {
+    let size = usize::from(body.nodes_size(m).ok()?);
+    let offset = body.nodes_offset(m).ok()?;
     if size == 0 || size % NODE_MATRIX_SIZE != 0 || size / NODE_MATRIX_SIZE > MAX_NODES || offset < 0 {
         return None;
     }
-    let base = body.checked_add(offset as u32)?;
+    let base = body.addr.checked_add(offset as u32)?;
     base.checked_add(size as u32 - 1)?;
     let mut nodes = Vec::with_capacity(size / NODE_MATRIX_SIZE);
     for n in 0..size / NODE_MATRIX_SIZE {
         let at = base + (n * NODE_MATRIX_SIZE) as u32;
-        let mut w = [0f32; 13];
-        for (k, x) in w.iter_mut().enumerate() {
-            *x = mem.read_f32(at + 4 * k as u32)?;
-        }
+        let w = guest_layout::Off::<[f32; 13]>::new(0).read(m, at).ok()?;
         let m = NodeMatrix::from_words(&w);
         if !m.is_finite() {
             return None;
@@ -391,7 +370,7 @@ pub fn lighting_owner(mem: &dyn GuestRead, lighting: u32) -> Option<u32> {
         return None;
     }
     let owner = mem.read_u32(record + CACHE_OWNER)?;
-    let state = mem.read_u32(body(mem, owner)? + BODY_RENDER_STATE)?;
+    let state = render_state(mem, owner)?;
     (state != u32::MAX && state & 0xffff == index).then_some(owner)
 }
 
@@ -641,6 +620,7 @@ mod tests {
         m.f(BODIES + 0x2000 + 0x3c, 1.0);
         assert!(!object_meets_sphere(&m, [-50.0, 0.0, 0.0], 1.0));
         m.w(ARRAY + 0x38, 5);
+        m.w(crate::testing::BITMAP, m.read_u32(crate::testing::BITMAP).unwrap() | 1 << 4);
         assert!(object_meets_sphere(&m, [-50.0, 0.0, 0.0], 1.0), "slot 4 unreadable");
         m.w(ARRAY + 0x38, MAX_SLOTS + 1);
         assert!(object_meets_sphere(&m, [-50.0, 0.0, 0.0], 1.0), "too many slots");
@@ -729,7 +709,7 @@ mod tests {
         let (mut m, a, b) = scene();
         // A's cache record is 8 (slot 1 + 7): its lighting at +0x44.
         let at = lighting(8);
-        assert_eq!(object_lighting(&m, a, BODIES + 0x1000), Some(at));
+        assert_eq!(object_lighting(&m, a, render_state(&m, a).unwrap()), Some(at));
         for i in 0..crate::layout::object_lighting::LIGHTING_BYTES / 4 {
             m.w(at + 4 * i, 0x1000 + i);
         }
@@ -749,10 +729,10 @@ mod tests {
         assert_eq!(o.lighting, None);
         // A record taken by another object: not A's lighting.
         m.w(CACHE_DATA + CACHE_RECORD_SIZE * 8 + CACHE_OWNER, b);
-        assert_eq!(object_lighting(&m, a, BODIES + 0x1000), None);
+        assert_eq!(object_lighting(&m, a, render_state(&m, a).unwrap()), None);
         m.w(CACHE_DATA + CACHE_RECORD_SIZE * 8 + CACHE_OWNER, a);
         m.w(BODIES + 0x1000 + BODY_RENDER_STATE, u32::MAX);
-        assert_eq!(object_lighting(&m, a, BODIES + 0x1000), None, "no cache record");
+        assert_eq!(object_lighting(&m, a, render_state(&m, a).unwrap()), None, "no cache record");
     }
 
     #[test]
@@ -890,5 +870,111 @@ mod node_row_tests {
         // Record 3 uploads nothing (no matrix, no node block).
         m.w(record_at(3) + RECORD_NODES, u32::MAX);
         assert!(record_rows(&m, 3).unwrap_err().contains("record 3"));
+    }
+
+    /// The sim's views answer as the guest-word reads do, over the same
+    /// memory, for everything the extraction reads of an object: the kind,
+    /// the definition, the frame (sphere, nodes), the sphere test and the
+    /// root value, for live, stale, freed, absent and malformed handles.
+    mod sim_parity {
+        use super::*;
+        use crate::layout::object_lighting::root_value;
+        use guest_layout::object::header;
+        use guest_layout::{Datum, FlatRam, Mem as _, MemMut, Object, ObjectType};
+        use sim_objects::synth::Pool;
+        use sim_objects::{ObjectTable, PoolMem};
+
+        struct Words<'a>(&'a FlatRam);
+
+        impl GuestRead for Words<'_> {
+            fn read_u32(&self, addr: u32) -> Option<u32> {
+                let mut b = [0; 4];
+                self.0.read_bytes(addr, &mut b).ok()?;
+                Some(u32::from_le_bytes(b))
+            }
+        }
+
+        /// The same memory, with the pool shown through the sim's table.
+        struct Sim<'a>(Words<'a>, &'a ObjectTable);
+
+        impl GuestRead for Sim<'_> {
+            fn read_u32(&self, addr: u32) -> Option<u32> {
+                self.0.read_u32(addr)
+            }
+            fn with_sim_objects(&self, f: &mut dyn FnMut(&dyn guest_layout::Mem)) -> bool {
+                f(&PoolMem::new(self.1));
+                true
+            }
+        }
+
+        fn put_nodes(p: &mut Pool, slot: u16, count: u16) {
+            let body = p.body(slot);
+            body.set(&mut p.ram, Object::NODES_SIZE, 0x34 * count).unwrap();
+            body.set(&mut p.ram, Object::NODES_OFFSET, 0x200).unwrap();
+            for n in 0..u32::from(count) {
+                let m = NodeMatrix { position: [n as f32, 1.0, 2.0], ..NodeMatrix::IDENTITY };
+                p.ram.write_bytes(body.addr + 0x200 + 0x34 * n, bytemuck::bytes_of(&m)).unwrap();
+            }
+        }
+
+        fn body_of(p: &mut Pool, slot: u16, definition: u32, centre: [f32; 3], radius: f32) {
+            let body = p.body(slot);
+            body.set(&mut p.ram, Object::DEFINITION, Datum(definition)).unwrap();
+            body.set(&mut p.ram, Object::BOUND_CENTER, centre).unwrap();
+            body.set(&mut p.ram, Object::BOUND_RADIUS, radius).unwrap();
+            body.set(&mut p.ram, Object::RENDER_STATE, u32::MAX).unwrap();
+        }
+
+        #[test]
+        fn the_sim_views_answer_as_the_guest_word_reads_do() {
+            let mut p = Pool::new();
+            let a = p.add(3, 0x8003, ObjectType::Biped, header::ACTIVE).raw();
+            let b = p.add(9, 0x8009, ObjectType::Crate, header::ACTIVE).raw();
+            let c = p.add(12, 0x800c, ObjectType::Scenery, header::ACTIVE).raw();
+            let gone = p.add(5, 0x8005, ObjectType::Scenery, header::ACTIVE).raw();
+            body_of(&mut p, 3, 0xe000_0103, [1.0, 2.0, 3.0], 0.5);
+            body_of(&mut p, 9, 0xe000_0109, [-4.0, 0.0, 8.0], 2.0);
+            body_of(&mut p, 12, 0xe000_010c, [0.0; 3], 1.0);
+            body_of(&mut p, 5, 0xe000_0105, [50.0; 3], 1.0);
+            put_nodes(&mut p, 3, 2);
+            put_nodes(&mut p, 12, 0);
+            // A block whose size is not whole matrices.
+            let body = p.body(9);
+            body.set(&mut p.ram, Object::NODES_SIZE, 0x35u16).unwrap();
+            body.set(&mut p.ram, Object::NODES_OFFSET, 0x200).unwrap();
+            // Attached chain: a -> b (root, value 0.5).
+            p.body(3).set(&mut p.ram, Object::BODY_KIND, 1u8).unwrap();
+            p.body(3).set(&mut p.ram, Object::PARENT, Datum(b)).unwrap();
+            p.body(9).set(&mut p.ram, Object::BODY_KIND, 0u8).unwrap();
+            p.ram.write_bytes(p.body(9).addr + 0x2b0, &0.5f32.to_bits().to_le_bytes()).unwrap();
+            p.free(5);
+            for slot in [3, 9, 12] {
+                p.header(slot).set(&mut p.ram, guest_layout::ObjectHeader::BODY_SIZE, sim_objects::synth::BODY_SIZE as u16).unwrap();
+            }
+            p.ram.write_bytes(sim_objects::synth::POOL + 0x40, &0xef67u16.to_le_bytes()).unwrap();
+            let table = ObjectTable::import(&p.ram).unwrap().unwrap();
+            let words = Words(&p.ram);
+            let sim = Sim(Words(&p.ram), &table);
+            let handles = [a, b, c, gone, u32::MAX, a ^ 0x0001_0000, 0x8003_0004, 0x8003_0800, 0x8003_0000 | 90];
+            for h in handles {
+                assert_eq!(kind(&words, h), kind(&sim, h), "kind {h:#x}");
+                assert_eq!(definition(&words, h), definition(&sim, h), "definition {h:#x}");
+                assert_eq!(read_object(&words, h), read_object(&sim, h), "frame {h:#x}");
+                assert_eq!(root_value(&words, h), root_value(&sim, h), "root {h:#x}");
+            }
+            assert_eq!(kind(&sim, a), Some(ObjectType::Biped as u8));
+            assert_eq!(read_object(&sim, a).unwrap().nodes.len(), 2);
+            assert!(read_object(&sim, b).is_none(), "misaligned nodes");
+            assert_eq!(root_value(&sim, a), Some(0.5f32.to_bits()));
+            for (centre, radius) in [([1.0, 2.0, 3.0], 0.1), ([30.0; 3], 1.0), ([-4.0, 0.0, 10.5], 0.4), ([f32::NAN; 3], 1.0)] {
+                assert_eq!(object_meets_sphere(&words, centre, radius), object_meets_sphere(&sim, centre, radius), "{centre:?} {radius}");
+            }
+            assert!(!object_meets_sphere(&sim, [30.0; 3], 1.0), "the freed object's sphere is not there");
+            // No pool at all: nothing meets.
+            let mut empty = Pool::new();
+            empty.ram.write_bytes(sim_objects::synth::POOL + 0x40, &0xef67u16.to_le_bytes()).unwrap();
+            let table = ObjectTable::import(&empty.ram).unwrap().unwrap();
+            assert!(!object_meets_sphere(&Sim(Words(&empty.ram), &table), [0.0; 3], 1e9));
+        }
     }
 }

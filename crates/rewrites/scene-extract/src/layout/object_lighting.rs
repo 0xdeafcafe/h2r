@@ -97,9 +97,6 @@ pub const OBJECT_ATTACHED: u32 = 0xaa;
 pub const OBJECT_PARENT: u32 = 0x14;
 /// The root object's value the inputs read.
 pub const OBJECT_ROOT_VALUE: u32 = 0x2b0;
-/// The parent walk's element stride (`0x00033670` uses 12, not the
-/// array's `+0x24`).
-const WALK_STRIDE: u32 = 12;
 /// Parents walked before the port gives up (the game has no bound; a
 /// longer chain is a cycle or garbage).
 const MAX_PARENTS: usize = 64;
@@ -164,29 +161,6 @@ fn bits(v: [f32; 3]) -> [u32; 3] {
     v.map(f32::to_bits)
 }
 
-/// `0x000badc0` with the mask -1: the object of `handle`, or 0 when the
-/// handle is -1, its index is past the array's count (a signed compare),
-/// or its element's salt is 0 or not the handle's high half. The type
-/// test always passes with every bit of the mask set.
-pub fn object(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
-    if handle == u32::MAX {
-        return Some(0);
-    }
-    let array = mem.read_u32(OBJECT_ARRAY)?;
-    let count = mem.read_u32(array.checked_add(0x38)?)? as i32;
-    let index = handle & 0xffff;
-    if index as i32 >= count {
-        return Some(0);
-    }
-    let size = mem.read_u32(array.checked_add(0x24)?)?;
-    let element = size.wrapping_mul(index).wrapping_add(mem.read_u32(array.checked_add(0x44)?)?);
-    let salt = mem.read_u32(element)? as u16;
-    if salt == 0 || i32::from(salt as i16) != (handle as i32) >> 16 {
-        return Some(0);
-    }
-    mem.read_u32(element.checked_add(8)?)
-}
-
 /// `0x00033670`: the value vector input 40 (in all three components) and
 /// scalar input 37 give for the object `handle` (the lighting's `+0`), as
 /// raw float bits. From the object, while its byte `+0xaa` is set, go to
@@ -203,34 +177,36 @@ pub fn root_value(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
 /// Root object input before the evaluator's two COMISS instructions.
 /// The live material binder applies them under the current guest MXCSR.
 pub fn root_word(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
+    use guest_layout::Off;
     let zero = Some(0.0f32.to_bits());
-    let mut body = object(mem, handle)?;
-    if body == 0 {
-        return zero;
-    }
-    let elements = || -> Option<u32> { mem.read_u32(mem.read_u32(OBJECT_ARRAY)?.checked_add(0x44)?) };
-    let at = |h: u32| -> Option<u32> {
-        let e = WALK_STRIDE.wrapping_mul(h & 0xffff).wrapping_add(elements()?);
-        mem.read_u32(e.checked_add(8)?)
-    };
-    let mut last = handle;
-    for _ in 0..MAX_PARENTS {
-        let word = mem.read_u32(body.checked_add(OBJECT_ATTACHED & !3)?)?;
-        if (word >> (8 * (OBJECT_ATTACHED & 3))) & 0xff == 0 {
-            let root = at(last)?;
-            return mem.read_u32(root.checked_add(OBJECT_ROOT_VALUE)?);
-        }
-        let parent = mem.read_u32(body.checked_add(OBJECT_PARENT)?)?;
-        if parent == u32::MAX {
+    crate::guest::with_objects(mem, |pool| {
+        // `0x000badc0`: the object of `handle`, or none.
+        let Some(view) = sim_state::object(pool, sim_state::ObjectId(handle)).ok()? else {
+            return zero;
+        };
+        let mut body = view.body();
+        if body.addr == 0 {
             return zero;
         }
-        last = parent;
-        body = at(parent)?;
-        if body == 0 {
-            return zero;
+        let at = |h: u32| -> Option<guest_layout::Object> { sim_state::slot_body(pool, h as u16).ok()? };
+        let mut last = handle;
+        for _ in 0..MAX_PARENTS {
+            if body.body_kind(pool).ok()? == 0 {
+                let root = at(last)?;
+                return Off::<u32>::new(OBJECT_ROOT_VALUE).read(pool, root.addr).ok();
+            }
+            let parent = body.parent(pool).ok()?.raw();
+            if parent == u32::MAX {
+                return zero;
+            }
+            last = parent;
+            body = at(parent)?;
+            if body.addr == 0 {
+                return zero;
+            }
         }
-    }
-    None
+        None
+    })
 }
 
 /// `0x00131bb0`: a packed `0x00RRGGBB` word to three floats over 255.
@@ -440,6 +416,8 @@ mod tests {
         m.w(ARRAY + 0x24, 12);
         m.w(ARRAY + 0x38, objects.len() as u32);
         m.w(ARRAY + 0x44, ELEMENTS);
+        m.w(ARRAY + 0x48, ARRAY + 0x800);
+        m.w(ARRAY + 0x800, (1u32 << objects.len()) - 1);
         for (i, &(salt, body, attached, parent, value)) in objects.iter().enumerate() {
             let e = ELEMENTS + 12 * i as u32;
             m.w(e, u32::from(salt));

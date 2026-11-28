@@ -26,8 +26,11 @@ const CLOCK: u32 = 0x0051_0c54;
 const PLAYER_VALUES: u32 = 0x004e_69c0;
 /// The local users (`+0xc` a player index each) and the players
 /// (`[+0x44]`, `0x21c` bytes each).
+#[cfg(test)]
 const USERS: u32 = 0x004e_8c20;
+#[cfg(test)]
 const PLAYERS: u32 = 0x004e_8c24;
+#[cfg(test)]
 const PLAYER_SIZE: u32 = 0x21c;
 /// Pointers to the shield meter's colour and the list type's.
 const SHIELD_COLOUR: u32 = 0x0046_8710;
@@ -44,29 +47,16 @@ pub fn tag_data(mem: &dyn GuestMemory, datum: u32) -> Option<u32> {
     mem.u32(at).ok().filter(|&data| data != 0)
 }
 
-/// `0x0014de70`: the player of local user `user`, or `u32::MAX`.
-fn player_of(mem: &dyn GuestMemory, user: u32) -> Option<u32> {
-    if user == u32::MAX {
-        return Some(u32::MAX);
-    }
-    let users = mem.u32(USERS).ok()?;
-    mem.u32(users.checked_add(user.checked_mul(4)?)?.checked_add(0xc)?).ok()
-}
-
-/// The player record of local user `user`; `Ok(None)` with no player.
+/// The player record of local user `user` (`0x0014de70`); `Ok(None)` with
+/// no player.
 pub fn player_record(mem: &dyn GuestMemory, user: u32) -> Option<Option<u32>> {
-    let player = player_of(mem, user)?;
-    if player == u32::MAX {
-        return Some(None);
-    }
-    let table = mem.u32(mem.u32(PLAYERS).ok()?.checked_add(0x44)?).ok()?;
-    Some(Some(table.checked_add((player & 0xffff) * PLAYER_SIZE)?))
+    Some(sim_state::local_player(mem, user).ok()?.map(|player| player.addr))
 }
 
 /// `0x0022acb4`: whether the user's player record byte `+0x88` is 1 or 3.
 pub fn user_state(mem: &dyn GuestMemory, user: u32) -> Option<bool> {
-    let Some(record) = player_record(mem, user)? else { return Some(false) };
-    Some(matches!(mem.u8(record.checked_add(0x88)?).ok()?, 1 | 3))
+    let Some(player) = sim_state::local_player(mem, user).ok()? else { return Some(false) };
+    Some(matches!(player.state(mem).ok()?, 1 | 3))
 }
 
 /// What the walk reads outside the record, for local user `user`
@@ -143,8 +133,8 @@ const FIRST_PERSON_READY: u32 = 0x0046_86c4;
 /// centre keeps the frame's own.
 pub fn aim(mem: &dyn GuestMemory) -> Option<Option<f32>> {
     let user = mem.u32(VIEW_USER).ok()?;
-    let Some(record) = player_record(mem, user)? else { return Some(None) };
-    if mem.u32(record.checked_add(0x2c)?).ok()? == u32::MAX {
+    let Some(player) = sim_state::local_player(mem, user).ok()? else { return Some(None) };
+    if player.unit(mem).ok()?.raw() == u32::MAX {
         return Some(None);
     }
     let director = DIRECTORS.checked_add(user.checked_mul(0x140)?)?;
@@ -295,22 +285,9 @@ impl Bitmap for GuestBitmap<'_> {
 /// `0x0016bae0` on the players' table: the record of player `datum`, or
 /// `Some(None)` when the datum is none, past the table or not its slot's.
 pub fn player_by_datum(mem: &dyn GuestMemory, datum: u32) -> Option<Option<u32>> {
-    if datum == u32::MAX {
-        return Some(None);
-    }
-    let table = mem.u32(PLAYERS).ok()?;
-    let index = datum & 0xffff;
-    if index as i32 >= mem.i32(table.checked_add(0x38)?).ok()? {
-        return Some(None);
-    }
-    let size = mem.u32(table.checked_add(0x24)?).ok()?;
-    let at = mem.u32(table.checked_add(0x44)?).ok()?.checked_add(size.checked_mul(index)?)?;
-    let salt = mem.u16(at).ok()? as i16;
-    Some((salt != 0 && i32::from(salt) == (datum as i32) >> 16).then_some(at))
+    Some(sim_state::player_by_datum(mem, datum).ok()?.map(|player| player.addr))
 }
 
-/// The longest player name read: the record holds 16 characters.
-const NAME_UNITS: u32 = 32;
 
 /// A name widget's string (`0x0022a931`): the name of the player the HUD
 /// record at `record` names (`+0x228`, while its byte `+0x224` is set),
@@ -320,14 +297,9 @@ pub fn player_name(mem: &dyn GuestMemory, record: u32) -> Option<Vec<u16>> {
         return Some(Vec::new());
     }
     let Some(player) = player_by_datum(mem, mem.u32(record.checked_add(0x228)?).ok()?)? else { return Some(Vec::new()) };
-    let mut name = Vec::new();
-    for i in 0..NAME_UNITS {
-        match mem.u16(player.checked_add(0x44 + 2 * i)?).ok()? {
-            0 => return Some(name),
-            unit => name.push(unit),
-        }
-    }
-    None
+    let units = guest_layout::Player::at(player).name_units(mem).ok()?;
+    let len = units.iter().position(|&u| u == 0)?;
+    Some(units[..len].to_vec())
 }
 
 /// The player's HUD record at `at`, as the walk reads it.
@@ -548,5 +520,63 @@ mod tests {
         let mut m = first_person();
         m.put_u32(0x1000 + 0xc, u32::MAX);
         assert_eq!(aim(&m), Some(None), "no player");
+    }
+
+    /// The word reads the HUD made before the views: the same answers over
+    /// the same memory, for every user and a spread of datums.
+    #[test]
+    fn the_player_views_answer_as_the_old_word_reads_did() {
+        fn player_of(mem: &dyn GuestMemory, user: u32) -> Option<u32> {
+            if user == u32::MAX {
+                return Some(u32::MAX);
+            }
+            let users = mem.u32(USERS).ok()?;
+            mem.u32(users.checked_add(user.checked_mul(4)?)?.checked_add(0xc)?).ok()
+        }
+        fn record(mem: &dyn GuestMemory, user: u32) -> Option<Option<u32>> {
+            let player = player_of(mem, user)?;
+            if player == u32::MAX {
+                return Some(None);
+            }
+            let table = mem.u32(mem.u32(PLAYERS).ok()?.checked_add(0x44)?).ok()?;
+            Some(Some(table.checked_add((player & 0xffff) * PLAYER_SIZE)?))
+        }
+        fn by_datum(mem: &dyn GuestMemory, datum: u32) -> Option<Option<u32>> {
+            if datum == u32::MAX {
+                return Some(None);
+            }
+            let table = mem.u32(PLAYERS).ok()?;
+            let index = datum & 0xffff;
+            if index as i32 >= mem.i32(table.checked_add(0x38)?).ok()? {
+                return Some(None);
+            }
+            let size = mem.u32(table.checked_add(0x24)?).ok()?;
+            let at = mem.u32(table.checked_add(0x44)?).ok()?.checked_add(size.checked_mul(index)?)?;
+            let salt = mem.u16(at).ok()? as i16;
+            Some((salt != 0 && i32::from(salt) == (datum as i32) >> 16).then_some(at))
+        }
+        let mut m = FakeGuest::new();
+        let (users, players, table) = (0x1000, 0x1100, 0x8000);
+        m.put_u32(USERS, users).put_u32(PLAYERS, players);
+        m.put_u32(players + 0x24, PLAYER_SIZE).put_u32(players + 0x38, 3).put_u32(players + 0x44, table);
+        m.put(table, &vec![0u8; 3 * PLAYER_SIZE as usize]);
+        for (user, player) in [0xec70_0002u32, u32::MAX, 0xec71_0001, 0xec72_0000].into_iter().enumerate() {
+            m.put_u32(users + 0xc + 4 * user as u32, player);
+        }
+        for (slot, salt) in [0x7000u16, 0, 0x7002].into_iter().enumerate() {
+            let at = table + slot as u32 * PLAYER_SIZE;
+            m.put_u16(at, salt).put_u8(at + 0x88, 1 + 2 * slot as u8);
+        }
+        for user in [0, 1, 2, 3, u32::MAX] {
+            assert_eq!(player_record(&m, user), record(&m, user), "user {user}");
+            let state = match record(&m, user) {
+                Some(Some(at)) => Some(matches!(m.u8(at + 0x88).ok(), Some(1 | 3))),
+                other => other.map(|_| false),
+            };
+            assert_eq!(user_state(&m, user), state, "user {user}");
+        }
+        for datum in [u32::MAX, 0, 1, 2, 3, 0x7000_0000, 0x7001_0001, 0x7002_0002, 0x7003_0002, 0x8000_0000, 0xffff_0002] {
+            assert_eq!(player_by_datum(&m, datum), by_datum(&m, datum), "datum {datum:#x}");
+        }
     }
 }

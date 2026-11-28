@@ -86,6 +86,56 @@ pub fn local_users<M: Mem + ?Sized>(m: &M) -> Result<[Option<u16>; sim_players::
     Ok(out)
 }
 
+/// The record of local user `user`'s player, as the HUD finds it
+/// (`0x0014de70`): the users' `+0xc` index into the players' table, with no
+/// salt or live check. `None` for no player or a user past the four.
+pub fn local_player<M: Mem + ?Sized>(m: &M, user: u32) -> Result<Option<Player>, Fault> {
+    if user as usize >= sim_players::FIRST_PERSON_USERS {
+        return Ok(None);
+    }
+    let Some(globals) = guest_layout::global::PLAYER_GLOBALS.pointer(m)? else {
+        return Ok(None);
+    };
+    let index = Off::<u32>::new(0xc + 4 * user).read(m, globals)?;
+    if index == u32::MAX {
+        return Ok(None);
+    }
+    let Some(addr) = guest_layout::global::PLAYERS.pointer(m)? else {
+        return Ok(None);
+    };
+    let data = DatumArray::at(addr).data(m)?;
+    Ok(Some(Player::at(data.wrapping_add((index & 0xffff) * Player::SIZE))))
+}
+
+/// The record `datum` names (`0x0016bae0`): below the table's high-water
+/// mark (signed) and the slot's salt is the datum's. No live-bit check.
+pub fn player_by_datum<M: Mem + ?Sized>(m: &M, datum: u32) -> Result<Option<Player>, Fault> {
+    if datum == u32::MAX {
+        return Ok(None);
+    }
+    let Some(addr) = guest_layout::global::PLAYERS.pointer(m)? else {
+        return Ok(None);
+    };
+    let array = DatumArray::at(addr);
+    let index = datum & 0xffff;
+    if index as i32 >= array.high_water(m)? {
+        return Ok(None);
+    }
+    let size = array.element_size(m)? as u32;
+    let player = Player::at(array.data(m)?.wrapping_add(size.wrapping_mul(index)));
+    let salt = player.salt(m)?;
+    Ok((salt != 0 && salt == (datum >> 16) as u16).then_some(player))
+}
+
+/// How many local players the game splits the screen for (`+8` of the
+/// players' globals, a half word), `None` while there are no globals.
+pub fn local_player_count<M: Mem + ?Sized>(m: &M) -> Result<Option<u16>, Fault> {
+    let Some(globals) = guest_layout::global::PLAYER_GLOBALS.pointer(m)? else {
+        return Ok(None);
+    };
+    Off::<u16>::new(8).read(m, globals).map(Some)
+}
+
 /// One local user's first-person state: the block the `first_person` phase
 /// (`0x00165dc1`) keeps per user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

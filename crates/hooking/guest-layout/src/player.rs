@@ -26,6 +26,8 @@ crate::layout! {
         /// The name ([`NAME_UNITS`] UTF-16 code units, NUL-terminated
         /// unless full).
         NAME name_units @ 0x44: [u16; 32],
+        /// The state byte the HUD reads (`0x0022acb4` tests it for 1 or 3).
+        STATE state @ 0x88: u8,
         /// Team index.
         TEAM team @ 0xc0: i8,
         /// Spawn protection: retail sets it to the tick rate at every

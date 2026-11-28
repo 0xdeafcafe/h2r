@@ -13,7 +13,7 @@ mod actors;
 mod players;
 pub use players::{
     AnimState, Channel, FirstPersonView, PlayerId, PlayerView, PlayersMem, PlayersState, anim, first_person,
-    local_users, players,
+    local_player, local_player_count, local_users, player_by_datum, players,
 };
 pub use actors::{ActorControl, ActorView, visit_actors, visit_ai_units};
 
@@ -138,6 +138,16 @@ pub fn object<M: Mem + ?Sized>(m: &M, id: ObjectId) -> Result<Option<ObjectView<
         return Ok(None);
     };
     Ok(pool.resolve(m, id.datum())?.map(|obj| ObjectView { m, pool, obj }))
+}
+
+/// The body `slot`'s header names, read as the guest's parent walk reads
+/// it (`0x00033670`): no live bit, salt or high-water check, so a stale
+/// slot answers what it still holds. `None` while there is no pool.
+pub fn slot_body<M: Mem + ?Sized>(m: &M, slot: u16) -> Result<Option<guest_layout::Object>, Fault> {
+    let Some(pool) = Objects::read(m)? else {
+        return Ok(None);
+    };
+    Ok(Some(guest_layout::Object::at(pool.header(slot).body(m)?)))
 }
 
 /// Visit the listed players in slot order, including players between lives.
@@ -281,6 +291,12 @@ impl<'a, M: Mem + ?Sized> ObjectView<'a, M> {
             center: self.obj.body.dynamic_center(self.m)?,
             radius: self.obj.body.dynamic_radius(self.m)?,
         })
+    }
+
+    /// The body's typed fields, for a reader that wants one the views
+    /// above do not name. Its address is in `M`'s space.
+    pub fn body(&self) -> guest_layout::Object {
+        self.obj.body
     }
 
     /// The type byte the body repeats (`Object::BODY_KIND`).

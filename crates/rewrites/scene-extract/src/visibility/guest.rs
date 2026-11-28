@@ -259,9 +259,11 @@ pub fn view_player_unit(mem: &dyn GuestRead) -> Result<Option<u32>, Decline> {
     if user >= 4 {
         return Err(l);
     }
-    let player = crate::guest::with_players(mem, |players| sim_state::local_users(players))
-        .map_err(|_| u)?[user as usize];
-    let Some(player) = player else {
+    let player = crate::guest::with_players(mem, |players| {
+        sim_state::local_player(players, user).and_then(|player| player.map(|p| p.unit(players)).transpose())
+    })
+    .map_err(|_| u)?;
+    let Some(unit) = player else {
         return Ok(None);
     };
     let camera = USER_CAMERAS + USER_CAMERA_SIZE * user;
@@ -271,12 +273,7 @@ pub fn view_player_unit(mem: &dyn GuestRead) -> Result<Option<u32>, Decline> {
     if kind != FIRST_PERSON_CAMERA || test != zero {
         return Ok(None);
     }
-    let unit = crate::guest::with_players(mem, |players| {
-        sim_state::players(players)
-            .map_err(|_| u)
-            .map(|all| all.into_iter().find(|p| p.id.index() == player as u16).and_then(|p| p.unit))
-    })?;
-    Ok(unit.map(|id| id.0))
+    Ok((unit.raw() != NONE).then_some(unit.raw()))
 }
 
 /// The references of `clusters` (and of the sky cluster), and the objects
@@ -529,7 +526,7 @@ pub fn window_frusta(mem: &dyn GuestRead) -> Result<super::frusta::WindowFrusta,
 mod tests {
     use super::*;
     use guest_layout::object::header;
-    use guest_layout::{Mem as _, Object, ObjectType};
+    use guest_layout::{Mem as _, MemMut as _, Object, ObjectType};
     use sim_objects::synth::Pool;
     use sim_objects::{ObjectTable, PoolMem};
 
@@ -559,6 +556,10 @@ mod tests {
             body.set(&mut p.ram, Object::DYNAMIC_RADIUS, dr).unwrap();
             body.set(&mut p.ram, Object::BODY_KIND, kind).unwrap();
         }
+        for slot in [3, 9] {
+            p.header(slot).set(&mut p.ram, guest_layout::ObjectHeader::BODY_SIZE, sim_objects::synth::BODY_SIZE as u16).unwrap();
+        }
+        p.ram.write_bytes(sim_objects::synth::POOL + 0x40, &0xef67u16.to_le_bytes()).unwrap();
         let table = ObjectTable::import(&p.ram).unwrap().unwrap();
         let pool = PoolMem::new(&table);
         let words = Words(&p.ram);
