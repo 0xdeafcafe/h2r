@@ -504,7 +504,7 @@ fn run_entry(o: &mut Oracle, f: impl Fn(guest_layout::entry::Cx) -> guest_layout
 /// Every map on the disc: the lifted map initialiser and scheduler against
 /// the production entries (`engine::hs_runtime::initialize`,
 /// `engine::hs_update::run`) on a second copy of the guest, for map
-/// initialisation and `H2_HS_TICKS` updates (default 60). Each lifted
+/// initialisation and `H2_HS_TICKS` updates (default 60); `H2_HS_MAP` is a comma-separated list of path parts. Each lifted
 /// evaluator runs on the same world-less guest memory on both sides.
 ///
 /// `H2_HS_REPORT` names a file that gets one line per map.
@@ -528,7 +528,7 @@ fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
         .unwrap()
         .iter()
         .filter(|e| !e.is_dir && e.path.ends_with(".map"))
-        .filter(|e| only.as_ref().is_none_or(|m| e.path.contains(m.as_str())))
+        .filter(|e| only.as_ref().is_none_or(|m| m.split(',').any(|m| e.path.contains(m))))
     {
         let base = iso.partition_offset() + u64::from(e.sector) * xiso::SECTOR;
         let mut map = map::Map::from_region(BufReader::new(File::open(&path).unwrap()), base, e.size.into()).unwrap();
