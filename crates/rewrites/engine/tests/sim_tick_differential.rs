@@ -361,6 +361,8 @@ fn ai_update_matches_lifted() {
         (0x510c54, 0x621000),
         (0x621000, 30 << 16),
         (0x621008, 1),
+        (0x502420, 0x620000),
+        (0x45dc68, 0.1f32.to_bits()),
         (0x620020, 0),
         (0x620038, 0),
     ] {
@@ -1041,6 +1043,8 @@ mod players {
 
 #[path = "ai_update/squads.rs"]
 mod squads;
+#[path = "ai_update/maintenance.rs"]
+mod maintenance;
 #[path = "ai_update/actors.rs"]
 mod actors;
 #[path = "ai_update/slot_updates.rs"]
