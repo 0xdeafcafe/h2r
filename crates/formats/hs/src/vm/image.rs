@@ -136,14 +136,28 @@ impl VmImage {
     /// Check the constants the native evaluators assume, and classify every
     /// builtin whose evaluate body is one of the two retail stub shapes.
     pub fn from_xbe(x: &xbe::Xbe<'_>, catalog: &Catalog) -> Result<Self> {
-        let f32_at =
-            |a| -> Result<f32> { Ok(f32::from_le_bytes(x.bytes_at(a, 4)?.try_into().unwrap())) };
+        Self::read(&|at, len| Ok(x.bytes_at(at, len)?.to_vec()), catalog)
+    }
+
+    /// The same, read from a running game's memory: `read` gives `len`
+    /// bytes at a guest address. The constants and the evaluators' code are
+    /// the executable's own, loaded as it is, so the result equals
+    /// [`Self::from_xbe`]'s.
+    pub fn from_memory(
+        read: &dyn Fn(u32, usize) -> Result<Vec<u8>>,
+        catalog: &Catalog,
+    ) -> Result<Self> {
+        Self::read(read, catalog)
+    }
+
+    fn read(read: &dyn Fn(u32, usize) -> Result<Vec<u8>>, catalog: &Catalog) -> Result<Self> {
+        let f32_at = |a| -> Result<f32> { Ok(f32::from_le_bytes(read(a, 4)?.try_into().unwrap())) };
         if f32_at(TICK_SCALE)? != 1.0 / 30.0 || f32_at(RANDOM_SCALE)? != 1.0 / 65535.0 {
             return Err(invalid(
                 "unsupported XBE: HaloScript time/random constants differ",
             ));
         }
-        let sizes = x.bytes_at(TYPE_SIZES, 2 * HsType::COUNT as usize)?;
+        let sizes = read(TYPE_SIZES, 2 * HsType::COUNT as usize)?;
         for t in 0..HsType::COUNT {
             let size = u16::from_le_bytes([sizes[t as usize * 2], sizes[t as usize * 2 + 1]]);
             if size != u16::from(HsType(t).size()) {
@@ -152,8 +166,7 @@ impl VmImage {
                 )));
             }
         }
-        let cast_masks = x
-            .bytes_at(OBJECT_CAST_MASKS, 12)?
+        let cast_masks = read(OBJECT_CAST_MASKS, 12)?
             .chunks(2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
             .collect();
@@ -169,7 +182,10 @@ impl VmImage {
             if f.evaluate == 0 || Native::at(f.evaluate).is_some() {
                 continue;
             }
-            if let Some(kind) = stub_shape(x, f.evaluate)? {
+            let code = read(f.evaluate, 64)
+                .or_else(|_| read(f.evaluate, 16))
+                .unwrap_or_default();
+            if let Some(kind) = stub_shape_bytes(&code, f.evaluate) {
                 discarded.insert(i as u16, kind);
             }
         }
@@ -283,17 +299,7 @@ fn matches(code: &[u8], address: u32, shape: Shape) -> bool {
             })
 }
 
-/// Classify a builtin's evaluate body as one of the two retail stub shapes,
-/// by decoded instructions and their call targets.
-fn stub_shape(x: &xbe::Xbe<'_>, address: u32) -> Result<Option<Native>> {
-    let code = x
-        .bytes_at(address, 64)
-        .or_else(|_| x.bytes_at(address, 16))
-        .unwrap_or(&[]);
-    Ok(stub_shape_bytes(code, address))
-}
-
-/// Classify evaluator bytes at `address` (see [`stub_shape`]).
+/// Classify evaluator bytes at `address` (see [`VmImage::read`]).
 pub(crate) fn stub_shape_bytes(code: &[u8], address: u32) -> Option<Native> {
     if matches(code, address, UNEVALUATED) {
         Some(Native::DiscardedUnevaluated)

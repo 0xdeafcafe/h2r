@@ -1,6 +1,14 @@
 use super::*;
 use guest_layout::entry::{self, EntryFuture, Regs};
+use guest_layout::datum::layout;
+use guest_layout::memory::GuestMemory;
 use guest_layout::testing::FakeGuest;
+use crate::hs_pool::THREADS;
+
+const THREAD: u32 = 0x418;
+const KIND: u32 = 2;
+const WAKE: u32 = 8;
+const EXTERNAL: u8 = 4;
 
 const STACK: u32 = 0x0030_0000;
 const TIME: u32 = 0x0052_0000;
@@ -70,18 +78,11 @@ fn calls(r: &entry::testing::Run) -> Vec<(u32, Option<u32>)> {
 }
 
 #[test]
-fn runnable_threads_run_in_slot_order_then_the_sweep() {
-    let threads = [
-        Some((0, TICK)),     // due now
-        Some((EXTERNAL, 0)), // external: never run here
-        None,                // free
-        Some((0, TICK + 1)), // asleep
-        Some((0, -1)),       // never
-        Some((1, 0)),        // due
-    ];
+fn with_no_scripts_loaded_the_pass_is_the_sweep() {
+    let threads = [Some((0, TICK)), Some((EXTERNAL, 0)), None, Some((0, -1))];
     let r = run_on(guest(&threads), |_, _| Regs::default());
     assert!(r.result.is_ok());
-    assert_eq!(calls(&r), [(EXECUTE, Some(handle(0))), (EXECUTE, Some(handle(5)))]);
+    assert!(r.calls.is_empty(), "the VM has no threads, so no guest scheduler call");
     assert!(swept(&r), "the tail call's sweep is Rust's, no guest call");
 }
 
@@ -93,28 +94,4 @@ fn scripts_off_make_no_call() {
     assert!(r.result.is_ok());
     assert!(r.calls.is_empty(), "no executor");
     assert!(!swept(&r), "and no tail call");
-}
-
-#[test]
-fn a_thread_that_turns_scripts_off_ends_the_pass() {
-    let r = run_on(guest(&[Some((0, 0)), Some((0, 0))]), |c, m| {
-        if c.target == EXECUTE {
-            m.set_u8(ENABLED, 0).unwrap();
-        }
-        Regs::default()
-    });
-    assert_eq!(calls(&r), [(EXECUTE, Some(handle(0)))]);
-    assert!(swept(&r));
-}
-
-#[test]
-fn the_pool_is_read_again_after_each_thread() {
-    // The first thread wakes the second: it runs in the same pass.
-    let r = run_on(guest(&[Some((0, 0)), Some((0, TICK + 50))]), |c, m| {
-        if c.target == EXECUTE && c.edi == Some(handle(0)) {
-            m.set_u32(DATA + THREAD + WAKE, 0).unwrap();
-        }
-        Regs::default()
-    });
-    assert_eq!(calls(&r), [(EXECUTE, Some(handle(0))), (EXECUTE, Some(handle(1)))]);
 }

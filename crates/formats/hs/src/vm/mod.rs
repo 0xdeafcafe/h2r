@@ -831,6 +831,7 @@ impl<'a> Vm<'a> {
         let slot = self.global_slot(word)?;
         let ty = self.global_type(word)?;
         let v = self.globals[slot];
+        e.global_written(word, ty, v);
         if word & 0x8000 != 0 {
             e.external_global_write(word & 0x7fff, ty, v);
         }

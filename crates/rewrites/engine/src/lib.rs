@@ -72,6 +72,7 @@ pub mod hs_actions;
 pub mod hs_guest;
 pub mod hs_object_lists;
 pub mod hs_pool;
+pub mod hs_runtime;
 pub mod hs_syntax;
 // Historical fixed-size partition fixture; the runtime reserves campaign_squad_pool.
 #[cfg(test)]
