@@ -78,6 +78,19 @@ at detail level four and enumerates its part materials' layer-15 passes.
 and supplies the shader, texture bindings, section decompression and draw
 state to `ObjectsPass` in the view's late slot.
 
+The strips inherit the opaque pass's device states with two changes
+(`sky_states`), both the sky renderer's own:
+
+| State | Value | Guest |
+|---|---|---|
+| `CULLMODE` | none | the strip draws both faces |
+| `DEPTHCLIPCONTROL` | `0x10` (`D3DDCC_DEPTHCLAMP`) | `0x0004c690` pushes `0x10` to `NV097_SET_ZMIN_MAX_CONTROL` (`0x1d78`, shadow `0x004075e0`) at its entry and 0 at `0x0004c9e9` |
+
+With the clamp the resolved draw's `w_clamp` holds the sky's W to the
+view's clip range instead of clipping it, so a sky past the far plane
+fills the background (and what an alpha-tested surface such as
+mainmenu's water leaves uncovered) rather than leaving the clear colour.
+
 ## The sky's cut
 
 The frame owns the primary sky. Ocean reflection into `Game(0x15)` still
