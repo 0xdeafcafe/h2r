@@ -1033,7 +1033,7 @@ pub fn install(
 /// The install line, once `plan` is in: where the hooks went (the image's
 /// addresses) and where pickups are saved, or why they are not.
 pub fn report(plan: &hooks::Plan, installed: &hooks::Installed, store: &Store) -> String {
-    use hooks::points::{GAME_TICK, OPTIONS_QUEUE as QUEUE, SKULL_STOCK};
+    use hooks::points::{OPTIONS_QUEUE as QUEUE, SKULL_STOCK};
     if let Some(why) = installed.off_reason(FEATURE) {
         return format!("skulls: NOT installed: {why}; pickups are not kept");
     }
@@ -1052,19 +1052,18 @@ pub fn report(plan: &hooks::Plan, installed: &hooks::Installed, store: &Store) -
         }
     };
     // The tick watch is a tick row (`hooks::tick`): placed with the driver.
-    let tick_rows = |plan: &hooks::Plan, installed: &hooks::Installed| {
-        let base = GAME_TICK.base;
-        match plan.tick_rows.iter().any(|r| r.feature == FEATURE) {
-            true if installed.placed.contains(&base) => format!("{base:#x} (tick watch)"),
-            true => format!("{base:#x} (tick watch, NOT placed)"),
-            false => "GAME_TICK (tick watch, NOT in the plan)".to_owned(),
+    let tick_rows = |plan: &hooks::Plan| {
+        if plan.tick_rows.iter().any(|r| r.feature == FEATURE) {
+            "tick row (tick watch)".to_owned()
+        } else {
+            "GAME_TICK (tick watch, NOT in the plan)".to_owned()
         }
     };
     format!(
         "skulls: hooks installed via feature plan at {}, {}, {}; saving to {}",
         at(&SKULL_STOCK, "pickup"),
         at(&QUEUE, "campaign start"),
-        tick_rows(plan, installed),
+        tick_rows(plan),
         store
             .file()
             .map_or("nowhere (the store has no file)".into(), |p| p
@@ -1633,7 +1632,7 @@ mod tests {
         let installed = plan.install(&rt).unwrap();
         let line = report(&plan, &installed, &store);
         assert!(
-            line.starts_with("skulls: hooks installed via feature plan at 0x402000 (pickup), 0x404000 (campaign start), 0x403005 (tick watch); saving to "),
+            line.starts_with("skulls: hooks installed via feature plan at 0x402000 (pickup), 0x404000 (campaign start), tick row (tick watch); saving to "),
             "{line}"
         );
         let run = |at: u32, esi: u32, eax: u32| {
@@ -1657,9 +1656,15 @@ mod tests {
         // The pickup: the stand-in ran (its result came back) and Mythic is kept.
         assert_eq!(run(LEAF, 12, 0).eax, 41);
         assert_eq!(collected(&store, "Chief"), [(12, true)]);
-        // A skull set some other way is kept from the tick.
+        // A skull set some other way is kept from the tick: the driver runs
+        // the tick rows (`hooks::tick`) at its start and its end.
+        let tick = || {
+            let host = hooks::TickHost::new(rt.clone(), 1, runtime::CpuAbi::default(), TICK, &GAME_TICK);
+            host.run(hooks::At::Start).unwrap();
+            host.run(hooks::At::End).unwrap();
+        };
         rt.memory().set_u8(FLAGS + 9, 1).unwrap();
-        run(TICK, 0, 0);
+        tick();
         assert_eq!(collected(&store, "Chief"), [(9, true), (12, true)]);
         // Turned off in the menu; the campaign start writes the selection,
         // and the other feature's hook ran too.
@@ -1668,7 +1673,7 @@ mod tests {
         assert_eq!(other.load(Ordering::Relaxed), 1);
         assert_eq!(flags(&*rt.memory()), Some(on(&[12])));
         // What the start wrote is not a pickup.
-        run(TICK, 0, 0);
+        tick();
         assert_eq!(collected(&store, "Chief"), [(9, false), (12, true)]);
         let _ = std::fs::remove_dir_all(&dir);
     }

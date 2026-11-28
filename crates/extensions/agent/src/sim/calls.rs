@@ -2157,7 +2157,6 @@ impl hooks::Feature for CallsFeature {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        use hooks::points::GAME_TICK;
         let q = Arc::clone(&self.0);
         b.snapshot(hooks::SnapshotPolicy::forbid_while(move || {
             lock(&q).live()

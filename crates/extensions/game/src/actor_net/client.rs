@@ -10,7 +10,7 @@ use std::sync::{
 use ::actor_net::{Actor, ActorChange, Check, Control, Packet, Record, Replica, SetError, Verdict};
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
 use guest_layout::{DatumHandle, points};
-use hooks::{Builder, Flow};
+use hooks::Builder;
 
 mod guest;
 

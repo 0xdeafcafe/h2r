@@ -1258,7 +1258,6 @@ impl hooks::Feature for SkullsCustom {
             .doc("docs/game/skulls.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        use hooks::points::GAME_TICK;
         let scratch = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;
         let _ = PLACEMENT_SIZE;
         let s = Arc::clone(&self.0);

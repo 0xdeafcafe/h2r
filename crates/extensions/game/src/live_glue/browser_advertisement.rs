@@ -5,7 +5,6 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 
-use guest_layout::points;
 use live_hle::Hle;
 use live_proto::{
     hopper::variant::{GameType, SIZE, VariantRecord},
@@ -130,6 +129,7 @@ pub fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guest_layout::points;
     use crate::coop_probe::{NO_DIFFICULTY, layout};
     use runtime::{Guest, guest::Permissions};
 

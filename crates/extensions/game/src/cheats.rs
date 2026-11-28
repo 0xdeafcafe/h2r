@@ -708,7 +708,6 @@ impl hooks::Feature for CheatsFeature {
         .doc("docs/runtime/debug-menu.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        use hooks::points::GAME_TICK;
         let c = Arc::clone(&self.0);
         let policy = Arc::clone(&self.1);
         b.tick()

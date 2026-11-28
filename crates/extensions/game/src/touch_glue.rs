@@ -314,7 +314,6 @@ impl hooks::Feature for TouchGlue {
         hooks::Manifest::new(FEATURE, "Touch look and layouts").doc("docs/runtime/ios.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        use hooks::points::GAME_TICK;
         b.tick()
             .after("touch look and layout", move |c| {
                 if !input::touch::controls_shown() {

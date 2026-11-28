@@ -178,7 +178,6 @@ mod tests {
     }
     use guest_layout::memory::GuestMemory;
     use guest_layout::testing::FakeGuest;
-    use hooks::Flow;
 
     const STACK: u32 = 0x0030_0000;
     const TIME: u32 = 0x0052_0000;

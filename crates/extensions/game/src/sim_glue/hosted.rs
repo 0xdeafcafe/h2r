@@ -6,7 +6,7 @@ use crate::layout_glue::{Gm, ReadGm};
 use crate::{coop_probe, level_boot};
 use anyhow::{Result, bail};
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
-use hooks::{Flow, points};
+use hooks::points;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use sim_bench::metrics::SetupStage;
 use std::sync::Arc;

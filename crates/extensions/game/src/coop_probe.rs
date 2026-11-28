@@ -55,7 +55,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use guest_layout::points::{self, Point};
 use hooks::{Call, Flow};
-use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
+use runtime::GuestFault;
 
 use crate::layout_glue::Gm;
 use crate::level_boot::{self, Difficulty};
@@ -900,13 +900,13 @@ impl Probe {
     }
 }
 
-/// Every point the probe hooks.
+/// Every point the probe hooks (the tick it runs on is a tick row,
+/// `hooks::tick`, not a point).
 pub static HOOKED: &[&Point] = &[
     &points::SESSION_GAME_START,
     &points::OPTIONS_NEW,
     &points::SESSION_JOINABLE,
     &points::SESSION_GAME_LIMITS,
-    &points::GAME_TICK,
     &points::GAME_ACTIVATE,
     &points::GAME_END,
     &points::GAME_STATE_SAVE,
