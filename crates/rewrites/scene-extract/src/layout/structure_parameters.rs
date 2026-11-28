@@ -18,7 +18,7 @@ pub const FCW: u16 = 0x027f;
 pub const MXCSR: u32 = 0x1f80;
 
 /// Guest memory read through [`GuestRead`] (aligned words), read only.
-struct Words<'a>(&'a dyn GuestRead);
+pub(crate) struct Words<'a>(pub(crate) &'a dyn GuestRead);
 
 impl GuestMemory for Words<'_> {
     fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {

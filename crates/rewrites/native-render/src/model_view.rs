@@ -104,6 +104,9 @@ pub struct PlanModelView {
     pub camera: RenderCamera,
     /// The objects' datum handles, in the widget's order.
     pub objects: Vec<u32>,
+    /// The dynamic lights the objects draw under
+    /// (`OverlayModelView::lights`).
+    pub lights: Vec<frame_scene::Light>,
 }
 
 /// The view of an overlay item: `view` into `clip` (pixels of a `guest`
@@ -121,7 +124,7 @@ pub fn plan(
 ) -> Result<Option<PlanModelView>, Refusal> {
     let Some(camera) = camera(view, clip)? else { return Ok(None) };
     let Some(scissor) = scissor(clip, guest, target) else { return Ok(None) };
-    Ok(Some(PlanModelView { before, blurs, guest, scissor, camera, objects: view.objects.clone() }))
+    Ok(Some(PlanModelView { before, blurs, guest, scissor, camera, objects: view.objects.clone(), lights: view.lights.clone() }))
 }
 
 /// The view constants a model view's object draws take on a `guest`
@@ -161,6 +164,7 @@ mod tests {
                 projection: None,
             },
             objects: vec![42, 17],
+            lights: vec![],
         };
         (view, ClipRect { x: 310, y: 228, width: 20, height: 24 })
     }

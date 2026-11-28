@@ -1,20 +1,25 @@
-//! Contrails and effect quads in the frame graph
+//! Contrails, effect quads and billboards in the frame graph
 //! (docs/graphics/native-particles.md, "Contrails and effect quads"). The
 //! game pushes each as an item of its view's effects
-//! ([`frame_scene::effect::EffectItem`]) when the sorted handler draws
-//! it; each game view of the frame gets one stage in slot 9, beside the
+//! ([`frame_scene::effect::EffectItem`]) when the guest would draw it;
+//! each game view of the frame gets one stage in slot 9, beside the
 //! particles: after the view's last stage before the sorted transparents.
-//! The stage draws the view's items in the order the guest drew them, each
-//! as one strip of its own vertex bytes ([`crate::ribbon_draw`]) sampling
-//! its bitmap ([`crate::effect_bitmaps`]) on the scene's colour and depth,
-//! with the view's camera, inside its viewport.
+//! A lens flare's reflections draw with the flare pass instead, after the
+//! screen effects: a second stage, after the view's last stage up to the
+//! end of its post passes. A stage draws its items in the order the guest
+//! drew them, each as one strip of its own vertex bytes (a billboard's
+//! made on the view's camera, [`ribbon_draw::billboard_vertices`],
+//! [`crate::ribbon_draw`]) sampling its bitmap ([`crate::effect_bitmaps`])
+//! on the scene's colour and depth, with the view's camera, inside its
+//! viewport.
 //!
 //! An item whose material has no pipeline (`ribbon_draw::check`), or whose
 //! bitmap the game did not register, panics by name.
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 
-use frame_scene::effect::{EffectItem, EffectMaterial};
+use frame_scene::effect::{BillboardPass, EffectItem, EffectMaterial};
 use frame_scene::{FrameScene, RenderCamera, ViewKind};
 use frame_types::{Slot, SlotAt};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
@@ -27,8 +32,11 @@ use crate::stage::{FrameOp, Stage, StageWork};
 
 use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
 
-/// A pipeline of one device: its formats, blend mode and stride.
-type Pipeline = (wgpu::TextureFormat, wgpu::TextureFormat, i16, u32, Arc<RibbonDraw>);
+/// What a pipeline is made for: the formats, blend mode, stride and depth
+/// test.
+type Key = (wgpu::TextureFormat, wgpu::TextureFormat, i16, u32, bool);
+/// A pipeline of one device, by its key.
+type Pipeline = (Key, Arc<RibbonDraw>);
 
 /// One device's pipelines and bitmap textures, kept across frames. A
 /// bitmap is held here while a draw names it, so a pointer match is never
@@ -61,14 +69,15 @@ fn held_for(device: &wgpu::Device) -> Arc<Mutex<Held>> {
 }
 
 impl Held {
-    fn pipeline(&mut self, colour: wgpu::TextureFormat, depth: wgpu::TextureFormat, mode: i16, stride: u32) -> Arc<RibbonDraw> {
-        if let Some((.., p)) = self.pipelines.iter().find(|(c, z, m, s, _)| (*c, *z, *m, *s) == (colour, depth, mode, stride)) {
+    fn pipeline(&mut self, key: Key) -> Arc<RibbonDraw> {
+        if let Some((_, p)) = self.pipelines.iter().find(|(k, _)| *k == key) {
             return Arc::clone(p);
         }
-        let made = RibbonDraw::new(&self.device, colour, depth, mode, stride)
+        let (colour, depth, mode, stride, tested) = key;
+        let made = RibbonDraw::new(&self.device, colour, depth, mode, stride, tested)
             .unwrap_or_else(|cause| unimplemented!("ribbons: blend mode {mode}, stride {stride}: {cause}"));
         let made = Arc::new(made);
-        self.pipelines.push((colour, depth, mode, stride, Arc::clone(&made)));
+        self.pipelines.push((key, Arc::clone(&made)));
         made
     }
 
@@ -99,52 +108,109 @@ fn before_transparents(slot: Slot) -> bool {
     matches!(slot, Slot::Opaque | Slot::AfterOpaque | Slot::AfterLights)
 }
 
-/// What an item draws: its vertex bytes and stride, its material.
-fn drawn(item: &EffectItem) -> Option<(&[u8], u32, &EffectMaterial)> {
+/// The slots up to the end of a view's post passes: its late stage (the
+/// flare pass's reflections) follows the last stage in them.
+fn through_post(slot: Slot) -> bool {
+    before_transparents(slot) || slot == Slot::Transparents
+}
+
+/// What an item draws.
+struct Drawn<'a> {
+    /// Its vertex bytes and their stride.
+    bytes: Cow<'a, [u8]>,
+    stride: u32,
+    material: &'a EffectMaterial,
+    depth_tested: bool,
+    /// The flare pass's combiner, with its register 8.
+    flare: Option<f32>,
+}
+
+/// Whether `item` draws with the flare pass (a lens flare's reflection).
+fn late(item: &EffectItem) -> bool {
+    matches!(item, EffectItem::Billboard(b) if matches!(b.pass, BillboardPass::Reflection { .. }))
+}
+
+/// Whether the stage draws `item`: a contrail, effect quad or billboard.
+fn draws(item: &EffectItem) -> bool {
+    matches!(item, EffectItem::Ribbon(_) | EffectItem::Quad(_) | EffectItem::Billboard(_))
+}
+
+/// What `item` draws, a billboard's corners on `camera`'s axes.
+fn drawn<'a>(item: &'a EffectItem, camera: &RenderCamera) -> Option<Drawn<'a>> {
+    let plain = |bytes: &'a [u8], stride: u32, material: &'a EffectMaterial| Drawn {
+        bytes: Cow::Borrowed(bytes),
+        stride,
+        material,
+        depth_tested: true,
+        flare: None,
+    };
     match item {
-        EffectItem::Ribbon(r) => Some((&r.vertices, r.stride, &r.material)),
-        EffectItem::Quad(q) => Some((&q.vertices, q.stride, &q.material)),
+        EffectItem::Ribbon(r) => Some(plain(&r.vertices, r.stride, &r.material)),
+        EffectItem::Quad(q) => Some(plain(&q.vertices, q.stride, &q.material)),
+        EffectItem::Billboard(b) => {
+            let v = particle_set::view(camera);
+            let axis = |a: [f32; 4]| [a[0], a[1], a[2]];
+            Some(Drawn {
+                bytes: Cow::Owned(ribbon_draw::billboard_vertices(b, axis(v.right), axis(v.up))),
+                stride: RIBBON_STRIDE,
+                material: &b.material,
+                depth_tested: b.depth_tested,
+                flare: match b.pass {
+                    BillboardPass::Reflection { secondary } => Some(secondary),
+                    BillboardPass::LightVolume => None,
+                },
+            })
+        }
         EffectItem::Particle(_) | EffectItem::WeatherPlate(_) => None,
     }
 }
 
-/// How many items of `scene`'s view `index` the stage draws.
-fn count(scene: &FrameScene, index: usize) -> usize {
-    scene.views[index].effects.items().iter().filter(|i| drawn(i).is_some()).count()
+/// How many items of `scene`'s view `index` the stage of `late` (the
+/// flare pass's, or slot 9's) draws.
+fn count(scene: &FrameScene, index: usize, late_stage: bool) -> usize {
+    scene.views[index].effects.items().iter().filter(|i| draws(i) && late(i) == late_stage).count()
 }
 
-/// The ribbon stage of each game view with a contrail or effect quad, by
-/// the index of the op it follows.
+/// The ribbon stages of each game view with a contrail, effect quad or
+/// billboard, by the index of the op each follows.
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    stages(scene, ops, cameras)
+    [(false, Slot::AfterLights), (true, Slot::Transparents)]
         .into_iter()
-        .map(|(i, view, stage)| (i, SlotAt { slot: Slot::AfterLights, view }, Box::new(stage) as Box<dyn Stage>))
+        .flat_map(|(late_stage, slot)| {
+            stages(scene, ops, cameras, late_stage)
+                .into_iter()
+                .map(move |(i, view, stage)| (i, SlotAt { slot, view }, Box::new(stage) as Box<dyn Stage>))
+        })
         .collect()
 }
 
-fn stages(scene: &Arc<FrameScene>, ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, u8, RibbonStage)> {
+fn stages(scene: &Arc<FrameScene>, ops: &[FrameOp], cameras: &Cameras, late_stage: bool) -> Vec<(usize, u8, RibbonStage)> {
     let mut out = Vec::new();
-    for (i, view) in last_stages(ops, before_transparents) {
+    let keep: fn(Slot) -> bool = if late_stage { through_post } else { before_transparents };
+    for (i, view) in last_stages(ops, keep) {
         let Some(index) = scene.views.iter().position(|v| v.key.kind == ViewKind::Game && v.key.view == view) else {
             continue;
         };
-        if count(scene, index) == 0 {
+        if count(scene, index, late_stage) == 0 {
             continue;
         }
         let Some(camera) = cameras.get(view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
-        out.push((i, view, RibbonStage { scene: Arc::clone(scene), index, camera, rect }));
+        out.push((i, view, RibbonStage { scene: Arc::clone(scene), index, camera, rect, late: late_stage }));
     }
     out
 }
 
-/// One view's contrails and effect quads.
+/// One view's contrails, effect quads and light volumes, or its lens
+/// flares' reflections.
 struct RibbonStage {
     scene: Arc<FrameScene>,
     /// The view's index in the scene.
     index: usize,
     camera: RenderCamera,
     rect: (u32, u32, u32, u32),
+    /// The flare pass's stage: the reflections.
+    late: bool,
 }
 
 impl Stage for RibbonStage {
@@ -163,8 +229,6 @@ struct Ready {
     group: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     count: u32,
-    /// The device's blend colour, for the constant-colour blend modes.
-    constant: wgpu::Color,
 }
 
 impl RibbonStage {
@@ -180,8 +244,8 @@ impl RibbonStage {
         let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
         let mut ready = Vec::new();
         let mut used: Vec<Arc<SpriteBitmap>> = Vec::new();
-        for item in self.scene.views[self.index].effects.items() {
-            let Some((bytes, stride, material)) = drawn(item) else { continue };
+        for item in self.scene.views[self.index].effects.items().iter().filter(|i| late(i) == self.late) {
+            let Some(Drawn { bytes, stride, material, depth_tested, flare }) = drawn(item, &self.camera) else { continue };
             if let Err(cause) = ribbon_draw::check(material) {
                 unimplemented!(
                     "ribbons: bitmap {:#x}, blend mode {}, flags {:#x}: {cause}",
@@ -200,22 +264,31 @@ impl RibbonStage {
             let bitmap = crate::effect_bitmaps::get(material.bitmap, material.image).unwrap_or_else(|| {
                 unimplemented!("ribbons: bitmap {:#x} image {} was not registered by the game", material.bitmap, material.image)
             });
-            let pipeline = held.pipeline(target.color_format, target.depth_format, material.blend, stride);
+            let pipeline = held.pipeline((target.color_format, target.depth_format, material.blend, stride, depth_tested));
             let texture = held.texture(&target.queue, &bitmap);
             let sampler = held.sampler(material);
             used.push(bitmap);
             let draw = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("ribbon draw"),
-                contents: bytemuck::bytes_of(&[material.blend as u32, u32::from(material.flags >> 1 & 1), 0u32, 0]),
+                contents: bytemuck::bytes_of(&[
+                    material.blend as u32,
+                    u32::from(material.flags >> 1 & 1),
+                    u32::from(flare.is_some()),
+                    0,
+                    flare.unwrap_or(0.0).to_bits(),
+                    0,
+                    0,
+                    0,
+                ]),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
             let group = pipeline.bind(device, &view, &draw, &texture, &sampler);
             let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("ribbon vertices"),
-                contents: bytes,
+                contents: &bytes[..],
                 usage: wgpu::BufferUsages::VERTEX,
             });
-            ready.push(Ready { pipeline, group, vertices: buffer, count: vertices, constant: ribbon_draw::blend_constant(material.blend_colour) });
+            ready.push(Ready { pipeline, group, vertices: buffer, count: vertices });
         }
         held.textures.retain(|(b, _)| used.iter().any(|u| Arc::ptr_eq(u, b)));
         drop(held);
@@ -253,7 +326,6 @@ impl RibbonStage {
                 let [x, y, w, h] = viewport;
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
                 for r in &ready {
-                    pass.set_blend_constant(r.constant);
                     r.pipeline.draw(&mut pass, &r.group, &r.vertices, r.count);
                 }
             }),
@@ -264,7 +336,7 @@ impl RibbonStage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use frame_scene::effect::{EffectQuad, ParticleQuad, REGISTERS, Ribbon};
+    use frame_scene::effect::{Billboard, EffectQuad, ParticleQuad, REGISTERS, Ribbon};
     use frame_scene::{SceneBuilder, SceneId, Stamp, ViewKey};
 
     struct Named;
@@ -294,7 +366,7 @@ mod tests {
         }
     }
 
-    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0, blend_colour: 0 };
+    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0 };
 
     fn ribbon() -> EffectItem {
         EffectItem::Ribbon(Ribbon { effect: 1, vertices: vec![0; 24 * 4], stride: 24, material: MATERIAL })
@@ -331,11 +403,38 @@ mod tests {
         let quad = EffectItem::Quad(EffectQuad { effect: 2, vertices: vec![0; 80], stride: 20, material: MATERIAL });
         let s = scene(vec![ribbon(), quad]);
         let cameras = Cameras::of(&s, None);
-        let placed = stages(&s, &ops(), &cameras);
+        let placed = stages(&s, &ops(), &cameras, false);
         let at: Vec<(usize, u8)> = placed.iter().map(|(i, v, _)| (*i, *v)).collect();
         assert_eq!(at, [(1, 0)], "view 1 has none");
-        assert_eq!(count(&s, 0), 2);
+        assert_eq!(count(&s, 0, false), 2);
         assert_eq!(placed[0].2.rect, (0, 0, 640, 480));
+        assert!(stages(&s, &ops(), &cameras, true).is_empty(), "no reflection, no flare-pass stage");
+    }
+
+    fn billboard(pass: BillboardPass) -> EffectItem {
+        EffectItem::Billboard(Billboard {
+            position: [8.0, 0.0, 0.0],
+            extent: [1.0, 1.0],
+            turn: [1.0, 0.0],
+            colour: u32::MAX,
+            depth_tested: false,
+            pass,
+            material: EffectMaterial { blend: 3, ..MATERIAL },
+        })
+    }
+
+    #[test]
+    fn light_volumes_draw_in_slot_9_and_reflections_with_the_flare_pass() {
+        let s = scene(vec![billboard(BillboardPass::LightVolume), billboard(BillboardPass::Reflection { secondary: 0.5 })]);
+        let cameras = Cameras::of(&s, None);
+        let early: Vec<(usize, u8)> = stages(&s, &ops(), &cameras, false).iter().map(|(i, v, _)| (*i, *v)).collect();
+        let late: Vec<(usize, u8)> = stages(&s, &ops(), &cameras, true).iter().map(|(i, v, _)| (*i, *v)).collect();
+        assert_eq!(early, [(1, 0)]);
+        assert_eq!(late, [(2, 0)], "after the view's post passes");
+        assert_eq!((count(&s, 0, false), count(&s, 0, true)), (1, 1));
+        let item = &s.views[0].effects.items()[1];
+        let d = drawn(item, &camera()).unwrap();
+        assert_eq!((d.stride, d.bytes.len(), d.depth_tested, d.flare), (RIBBON_STRIDE, 96, false, Some(0.5)));
     }
 
     #[test]
@@ -343,9 +442,9 @@ mod tests {
         let particle = EffectItem::Particle(ParticleQuad { system: 1, particle: 0, registers: [None; REGISTERS] });
         let s = scene(vec![particle]);
         let cameras = Cameras::of(&s, None);
-        assert!(stages(&s, &ops(), &cameras).is_empty());
+        assert!(stages(&s, &ops(), &cameras, false).is_empty());
         let menu = vec![op(Slot::Outside, 0), op(Slot::Overlay, 0)];
         let s = scene(vec![ribbon()]);
-        assert!(stages(&s, &menu, &Cameras::of(&s, None)).is_empty(), "no game view stage to follow");
+        assert!(stages(&s, &menu, &Cameras::of(&s, None), false).is_empty(), "no game view stage to follow");
     }
 }
