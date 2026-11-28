@@ -568,6 +568,9 @@ pub(crate) fn register_core_film(
     features
         .add(&crate::h1_squad_storage::SquadStorage)
         .map_err(|e| anyhow::anyhow!("campaign squad pools: {e}"))?;
+    features
+        .add(&crate::hs_runtime::HsRuntime)
+        .map_err(|e| anyhow::anyhow!("HaloScript runtime: {e}"))?;
     let health_on = health::install(features).context("installing the health model")?;
     features
         .add(&crate::h1_ai_control::AiControl)

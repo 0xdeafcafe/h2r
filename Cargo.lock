@@ -6684,6 +6684,7 @@ dependencies = [
  "simd",
  "sound-clips",
  "x87",
+ "xiso",
 ]
 
 [[package]]

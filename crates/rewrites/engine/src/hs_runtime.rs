@@ -40,7 +40,7 @@ use guest_layout::entry::{Cx, EntryError};
 use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
-use hs::vm::{Cell, Engine, EngineCall, EngineError, HsType, Pass, Vm, VmImage};
+use hs::vm::{Answer, Cell, Engine, EngineCall, EngineError, HsType, Pass, StringRef, Vm, VmImage};
 use hs::{Catalog, Scenario};
 use std::sync::Mutex;
 
@@ -77,11 +77,17 @@ const NODE_OBJECT: u32 = 4;
 const NODE_NEXT: u32 = 8;
 /// Addresses below this hold the program's code.
 const CODE_END: u32 = 0x0040_0000;
+/// The word holding the address of the empty string.
+const EMPTY_STRING: u32 = 0x0047_0010;
+/// The scenario header's string-data address.
+const STRINGS: u32 = 0x1b4;
 
 /// What the VM held at a map's load: the tables are leaked for the life of
 /// the process, one set per map load (a few hundred KB).
 struct Runtime {
     vm: Vm<'static>,
+    /// The guest address of the scenario's string data.
+    strings: u32,
 }
 
 struct Held(Option<Runtime>);
@@ -103,7 +109,15 @@ static STORED: Mutex<Vec<Stored>> = Mutex::new(Vec::new());
 
 /// Run `hook` at every global store, as a hook on `0x0020a490` did.
 pub fn on_global_stored(hook: Stored) {
-    STORED.lock().unwrap_or_else(|e| e.into_inner()).push(hook);
+    let mut hooks = STORED.lock().unwrap_or_else(|e| e.into_inner());
+    if !hooks.iter().any(|h| *h as usize == hook as usize) {
+        hooks.push(hook);
+    }
+}
+
+/// A read-only look at the VM (`None` with no map's scripts loaded).
+pub fn inspect<T>(f: impl FnOnce(&Vm<'_>) -> T) -> Option<T> {
+    with(|r| f(&r.vm))
 }
 
 /// Faults the VM reported since the last call: a thread the VM stopped.
@@ -159,22 +173,55 @@ fn begin(m: &mut dyn GuestMemory) -> Result<bool, MemFault> {
     Ok(game == 0 || m.u8(game.wrapping_add(MODE))? != MODE_NO_SCRIPTS)
 }
 
+/// A VM over the loaded map's tables, read from memory. The tables are
+/// leaked, one set per map load.
+fn build(m: &dyn GuestMemory) -> Result<(Vm<'static>, u32), String> {
+    let (scenario, catalog, image) = read_tables(m)?;
+    let (scenario, catalog, image) =
+        (&*Box::leak(Box::new(scenario)), &*Box::leak(Box::new(catalog)), &*Box::leak(Box::new(image)));
+    let base = m.u32(points::SCENARIO.base).map_err(|e| format!("scenario pointer: {e:?}"))?;
+    let strings = m.u32(base + STRINGS).map_err(|e| format!("string data: {e:?}"))?;
+    Ok((Vm::new(scenario, catalog, image), strings))
+}
+
+/// The VM's state for a machine snapshot (empty with no map's scripts).
+pub fn save() -> Vec<u8> {
+    with(|r| r.vm.export_state().encode()).unwrap_or_default()
+}
+
+/// Put a saved state back, on the tables of the map the restored memory
+/// holds.
+pub fn restore(m: &dyn GuestMemory, bytes: &[u8]) -> Result<(), String> {
+    let mut held = RUNTIME.lock().unwrap_or_else(|e| e.into_inner());
+    held.0 = None;
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    let state = hs::vm::VmState::decode(bytes).map_err(|e| format!("script state: {e:?}"))?;
+    let (mut vm, strings) = build(m)?;
+    vm.import_state(state).map_err(|e| format!("script state: {e:?}"))?;
+    held.0 = Some(Runtime { vm, strings });
+    Ok(())
+}
+
 /// Replace `0x002090a0`: load the map's scripts into the VM and run its
 /// initialisation (global initialisers, then one thread per scheduled
 /// script).
 pub async fn initialize(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
+    let pass = start(cx)?;
+    finish(cx, reserve, pass).await
+}
+
+/// The synchronous part of [`initialize`]: the VM never lives in a future.
+fn start(cx: &Cx) -> Result<Pass, EntryError> {
     *RUNTIME.lock().unwrap_or_else(|e| e.into_inner()) = Held(None);
     if !cx.write(|m| begin(m))? {
-        return Ok(());
+        return Ok(Pass::Done);
     }
-    let tables = cx.read(|m| read_tables(m));
-    let (scenario, catalog, image) = tables.unwrap_or_else(|e| {
-        panic!("hs_runtime: the loaded map's scripts do not read: {e}")
-    });
-    let globals = scenario.globals().len();
-    let (scenario, catalog, image) =
-        (&*Box::leak(Box::new(scenario)), &*Box::leak(Box::new(catalog)), &*Box::leak(Box::new(image)));
-    let mut vm = Vm::new(scenario, catalog, image);
+    let (mut vm, strings) = cx
+        .read(|m| build(m))
+        .unwrap_or_else(|e| panic!("hs_runtime: the loaded map's scripts do not read: {e}"));
+    let globals = vm.scenario().globals().len();
     // Scenario globals have cells in the guest pool for the life of the map.
     cx.write(|m| -> Result<(), MemFault> {
         let cells = DatumArray::at(m.u32(GLOBALS)?);
@@ -188,13 +235,16 @@ pub async fn initialize(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
         let pass = vm.initialize(&mut e).unwrap_or_else(|er| panic!("hs_runtime: map initialisation: {er}"));
         e.finish(pass)
     })?;
-    RUNTIME.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(Runtime { vm });
-    finish(cx, reserve, pass).await
+    RUNTIME.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(Runtime { vm, strings });
+    Ok(pass)
 }
 
 /// One scheduler pass (`0x00209310` without its tail sweep).
 pub async fn update(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let pass = cx.write(|m| {
+        if let Some(pulled) = with(|r| pull_globals(m, &mut r.vm, r.strings)) {
+            pulled?;
+        }
         let mut e = GuestEngine::new(m)?;
         let Some(pass) = with(|r| r.vm.update(&mut e)) else { return Ok(Pass::Done) };
         e.finish(pass)
@@ -208,15 +258,28 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
     while pass == Pass::Pending {
         let call = with(|r| r.vm.pending().cloned()).flatten().expect("a parked pass has a call");
         let guest = cx.write(|m| {
-            if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm))) {
+            if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
                 view.0?;
                 view.1?;
             }
-            hs_guest::provision(m, &call, reserve)
+            let strings = with(|r| r.strings).unwrap_or(0);
+            hs_guest::provision(m, &call, reserve, strings)
         })?;
         cx.call(guest).await?;
         pass = cx.write(|m| {
-            let answer = hs_guest::answer(m, &call)?;
+            let mut answer = hs_guest::answer(m, &call)?;
+            if call.node_type == HsType::STRING {
+                if let Answer::AtNodeType(cell) = answer {
+                    let empty = m.u32(EMPTY_STRING)?;
+                    let converted = with(|r| hs_guest::string_result(m, &mut r.vm, cell.0, r.strings, empty));
+                    if let Some(converted) = converted {
+                        answer = Answer::AtNodeType(converted?);
+                    }
+                }
+            }
+            if let Some(pulled) = with(|r| pull_globals(m, &mut r.vm, r.strings)) {
+                pulled?;
+            }
             let mut e = GuestEngine::new(m)?;
             let Some(pass) = with(|r| r.vm.resume(&mut e, answer)) else { return Ok(Pass::Done) };
             let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
@@ -224,7 +287,7 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
         })?;
     }
     cx.write(|m| -> Result<(), MemFault> {
-        if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm))) {
+        if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
             view.0?;
             view.1?;
         }
@@ -250,12 +313,44 @@ fn store_cell(m: &mut dyn GuestMemory, at: u32, ty: HsType, value: Cell) -> Resu
 }
 
 /// Write the VM's scenario globals into the guest's cells.
-pub fn sync_globals(m: &mut dyn GuestMemory, vm: &Vm<'_>) -> Result<(), MemFault> {
+pub fn sync_globals(m: &mut dyn GuestMemory, vm: &Vm<'_>, strings: u32) -> Result<(), MemFault> {
     for (i, g) in vm.scenario().globals().iter().enumerate() {
-        let Some(value) = vm.global(i) else { continue };
-        if let Some(at) = cell_address(m, i as u16)? {
-            store_cell(m, at + 4, HsType(g.value_type()), value)?;
+        let Some(mut value) = vm.global(i) else { continue };
+        let ty = HsType(g.value_type());
+        if ty == HsType::STRING {
+            // The guest holds the address of the text.
+            value = Cell(match StringRef::from_cell(value) {
+                StringRef::Script(offset) => strings.wrapping_add(offset),
+                StringRef::Host(_) if value == Cell::EMPTY_STRING => m.u32(EMPTY_STRING)?,
+                StringRef::Host(_) => unimplemented!("hs_runtime: a script global holds text the engine made"),
+            });
         }
+        if let Some(at) = cell_address(m, i as u16)? {
+            store_cell(m, at + 4, ty, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// Take the scenario globals back from the guest's cells. A store hook
+/// ([`on_global_stored`]) or other guest code may have changed a cell since
+/// the VM wrote it; the cell is what both sides share.
+pub fn pull_globals(m: &dyn GuestMemory, vm: &mut Vm<'_>, strings: u32) -> Result<(), MemFault> {
+    let types: Vec<u16> = vm.scenario().globals().iter().map(|g| g.value_type()).collect();
+    for (i, ty) in types.into_iter().enumerate() {
+        let Some(at) = cell_address(m, i as u16)? else { continue };
+        let value = match HsType(ty).size() {
+            1 => u32::from(m.u8(at + 4)?),
+            2 => u32::from(m.u16(at + 4)?),
+            _ => m.u32(at + 4)?,
+        };
+        let held = vm.global(i).unwrap_or(Cell::ZERO);
+        let value = if HsType(ty) == HsType::STRING {
+            hs_guest::string_result(m, vm, value, strings, m.u32(EMPTY_STRING)?)?
+        } else {
+            Cell(value)
+        };
+        vm.set_global(i, held.store(HsType(ty), value));
     }
     Ok(())
 }

@@ -104,6 +104,7 @@ pub mod h1_sound_promotion;
 pub mod h1_cinematics;
 pub mod h1_script_builtins;
 pub mod h1_squad_storage;
+pub mod hs_runtime;
 pub mod h1_variants;
 pub mod h1_ai_control;
 pub mod h1_command_atoms;
