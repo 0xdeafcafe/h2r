@@ -29,8 +29,12 @@ const TIME: u32 = ARENA + 0x9a000;
 const GAME: u32 = ARENA + 0x9b000;
 const AI: u32 = ARENA + 0x9d000;
 const STACK: u32 = ARENA + 0x9ff00;
+/// The empty world both sides share: the pools a lifted evaluator reaches
+/// an object or an AI handle through, each valid with nothing in it
+/// ([`World`]).
+const WORLD: u32 = ARENA + 0xa0000;
 /// The scenario's tables, as long as they are.
-const TABLES: u32 = ARENA + 0xa0000;
+const TABLES: u32 = ARENA + 0xb0000;
 
 // Guest research points: map-loaded guard, object-list cleanup at tick end,
 // AI query and its source byte, cast-table initializer, indirect dispatch.
@@ -42,6 +46,25 @@ const CASTS_INITIALIZE: u32 = 0x0020_a1a0;
 const STRING_FIXUP: u32 = 0x002a_09c0;
 const DISPATCH_BUILTIN: u32 = 0x0020_995b;
 const DISPATCH_SCRIPT: u32 = 0x0020_996b;
+
+/// The empty world's pools: the guest pointer that names each, where it
+/// sits in the world region, how many records it holds and their size. An
+/// evaluator that looks an object or an AI handle up finds a valid array
+/// with no datum in it, as in a map nobody has placed anything on.
+const POOLS: [(u32, u32, i32, i32); 5] = [
+    // Objects (`0x004e0300`).
+    (0x004e_0300, WORLD, 64, 12),
+    // AI actors, squads, squad groups and the links from an actor to its
+    // objects.
+    (0x004f_55f0, WORLD + 0x1000, 8, 0x888),
+    (0x0051_e9d8, WORLD + 0x6000, 8, 0x98),
+    (0x0051_e9dc, WORLD + 0x7000, 8, 0x38),
+    (0x0050_44c8, WORLD + 0x8000, 8, 0x34),
+];
+/// The scenario's encounter tables (`0x004e0350`): zero counts.
+const ENCOUNTERS: (u32, u32) = (0x004e_0350, WORLD + 0x9000);
+/// The object-name table (`0x004de2d0`): every name unplaced.
+const NAMES: (u32, u32) = (0x004d_e2d0, WORLD + 0xa000);
 
 fn tables(catalog: &Catalog) -> Tables {
     let builtin = |native| {
@@ -104,9 +127,10 @@ struct Oracle {
     trace: Trace,
     /// Interpreter steps one guest call may take.
     budget: u64,
-    /// Where a lifted builtin faulted on this world-less memory, once.
+    /// Where a lifted builtin faulted on this empty world, once.
     faulted: Option<u32>,
-    /// A fault is the world's absence, not a harness error (the disc test).
+    /// A fault is a pool the empty world lacks, not a harness error (the
+    /// disc test).
     faults_allowed: bool,
 }
 
@@ -163,6 +187,14 @@ impl Oracle {
             )
             .unwrap();
         nodes.attach(&mut arena, count, data).unwrap();
+        for (_, at, count, width) in POOLS {
+            let pool = DatumArray::at(at);
+            pool.initialize_contiguous(&mut arena, ARENA, count, width, 0, 0).unwrap();
+            pool.make_valid(&mut arena).unwrap();
+        }
+        arena.write(NAMES.1, &[0xff; 0x280 * 4]).unwrap();
+        // No first actor in the whole chain.
+        arena.set_u32(AI + 0x14, u32::MAX).unwrap();
         arena.set_u16(TIME + 2, 30).unwrap();
         arena.set_u8(GAME + 0x1120, 1).unwrap();
 
@@ -179,7 +211,12 @@ impl Oracle {
             (OBJECT_LISTS, LISTS),
             (engine::hs_object_lists::NODES, LIST_NODES),
             (AI_GLOBALS, AI),
-        ] {
+            (ENCOUNTERS.0, ENCOUNTERS.1),
+            (NAMES.0, NAMES.1),
+        ]
+        .into_iter()
+        .chain(POOLS.map(|(pointer, at, ..)| (pointer, at)))
+        {
             assert!(ram.load(addr, &value.to_le_bytes()));
         }
         Self {
@@ -505,7 +542,8 @@ fn run_entry(o: &mut Oracle, f: impl Fn(guest_layout::entry::Cx) -> guest_layout
 /// the production entries (`engine::hs_runtime::initialize`,
 /// `engine::hs_update::run`) on a second copy of the guest, for map
 /// initialisation and `H2_HS_TICKS` updates (default 60); `H2_HS_MAP` is a comma-separated list of path parts. Each lifted
-/// evaluator runs on the same world-less guest memory on both sides.
+/// evaluator runs on the same guest memory on both sides, which holds an
+/// empty world ([`POOLS`]): valid object and AI pools with nothing placed.
 ///
 /// `H2_HS_REPORT` names a file that gets one line per map.
 ///
@@ -601,7 +639,7 @@ fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
         let line = match stopped {
             None => format!("{path}: {globals} globals, {scripts} scripts, initialisation and {ticks} ticks match"),
             Some((tick, at)) => format!(
-                "{path}: {globals} globals, {scripts} scripts, initialisation and {tick} ticks match; both stopped in a lifted evaluator that needs a world, at {at:#x}"
+                "{path}: {globals} globals, {scripts} scripts, initialisation and {tick} ticks match; both stopped in a lifted evaluator that reaches past the empty world, at {at:#x}"
             ),
         };
         println!("{line}");

@@ -91,16 +91,18 @@ Thread datum `0x418` bytes (array `0x004f9384`, 320 slots, `0x00208ff0`):
 | `+0xc` | saved wake (flag bit 1) |
 | `+0x10` | current frame; frames are `parent, expr, dest, u16 cursor, locals` from `+0x18`, 1,024 bytes |
 
-`0x002097c0` creates a thread. The guest never calls it: its four callers
+`0x002097c0` creates a thread. Dormant scripts start at -2, everything else at
+0. The VM allocates slots the way `datum_new` does: lowest free slot from the
+scan start, then the high-water slot. Scheduling order is slot order.
+
+The guest never calls it: its four callers
 are replaced (`hs_runtime`): new-map initialisation (`0x002090a0`), the
 console evaluation (`0x002093d0`, category 2, `evaluate_console`), the value
 evaluation (`0x00209490`, category 3, `evaluate_immediate`) and the command
 script thread (`0x00209520` creates it, category 4; `0x00209580` runs it when
 due and answers 0 finished, 1 released, 2 going). The guest frees a command
 thread with the pool's own delete, so each VM entry first drops the VM
-threads whose guest slot lost its salt (`hs_guest::adopt_deletions`). Dormant scripts start at -2, everything else at
-0. The VM allocates slots the way `datum_new` does: lowest free slot from the
-scan start, then the high-water slot. Scheduling order is slot order.
+threads whose guest slot lost its salt (`hs_guest::adopt_deletions`).
 
 New map (`0x002090a0`): delete all threads, then enable the scheduler. Then,
 on one category-1 thread, evaluate each scenario global's initialiser in table
@@ -322,9 +324,11 @@ into two copies of the guest after the string fixup. One runs the lifted
 and `engine::hs_update::run` themselves, with each parked evaluator running
 lifted. It compares threads, globals (string cells by offset), dispatch and
 builtin counts, and the mirrored record words after initialisation and
-each tick. With no world in the guest, an evaluator that dereferences an
-object or AI handle faults on both sides at the same tick; the comparison
-stops there and says so.
+each tick. Both guests hold an empty world: valid object, AI actor, squad,
+squad-group and link pools and encounter and object-name tables with
+nothing placed (`hs_differential.rs`, `POOLS`). An evaluator that reaches
+past it faults on both sides at the same tick; the comparison stops there
+and says so.
 
 The synthetic guest differential in
 `crates/rewrites/sim-bridge/src/sim_native/hs_differential.rs` runs the
