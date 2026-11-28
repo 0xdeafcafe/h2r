@@ -38,7 +38,6 @@ pub mod bodies;
 pub mod camera;
 pub mod cone_shadows;
 pub mod contrail_material;
-#[cfg(feature = "gpu")]
 pub mod cull;
 #[cfg(feature = "gpu")]
 pub mod cull_gpu;

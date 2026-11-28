@@ -1295,21 +1295,6 @@ fn a_default_play_fits_the_guest_camera_and_renders_on_its_own_stream() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The native renderer replaces the guest's view projection and its
-/// visibility producers (docs/graphics/native-visibility.md).
-#[cfg(feature = "gpu")]
-#[test]
-fn the_view_projection_is_native() {
-    let profile = super::compiled_render_hooks();
-    if profile != film::RenderHooks::Gpu {
-        return;
-    }
-    let on = registry_for_profile(&Case::full(""), profile);
-    assert_eq!(hooked_at(on, "VIEW_PROJECTION_BUILD"), ["native-scene-lists"]);
-    let on = registry_for_profile(&Case::full(""), profile);
-    assert_eq!(hooked_at(on, "VISIBILITY_SETUP"), ["native-scene-lists"]);
-}
-
 /// Every rendering session holds the flare state in the render's store,
 /// lockstep and replays included, so its bytes in the arena are the
 /// simulation's alone (docs/engine/sim-render-split.md, slice 6).
@@ -1477,9 +1462,10 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
 }
 
 /// What the retail plan must replace at least, and what the walk must then
-/// leave out (67 replaced, 234 functions, 66.1 KB when measured); raised as
-/// more of the guest goes.
-const MIN_REPLACED: usize = 60;
+/// leave out (57 replaced once one_frame owns the world render: the guest
+/// passes under it are unreached, not replaced); raised as more of the
+/// guest goes.
+const MIN_REPLACED: usize = 55;
 const MIN_DROPPED_BYTES: u32 = 60_000;
 
 /// Every full replacement counts (docs/lifter/lift-pruning.md, "The

@@ -66,19 +66,19 @@ fn stages() -> Vec<Stage> {
         Stage {
             name: "particles",
             on: render_bridge::native_particles::on,
-            label: "native_particles_publish",
+            label: "native_particles_effect_begin",
             feature: &render_bridge::native_particles::NativeParticles,
         },
         Stage {
             name: "lights",
             on: render_bridge::native_lights::on,
-            label: "native_lights_items",
+            label: "native_lights_end",
             feature: &render_bridge::native_lights::NativeLights,
         },
         Stage {
             name: "light walk",
             on: render_bridge::native_lights::walk::on,
-            label: "walk gathered light geometry",
+            label: "light walk end layer",
             feature: &render_bridge::native_lights::walk::NativeLightWalk,
         },
         Stage {
