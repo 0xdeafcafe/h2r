@@ -115,6 +115,10 @@ impl Host for Stub {
         self.set.lock().unwrap().clone().map(Arc::new)
     }
 
+    fn resident(&self) -> Option<Arc<NativeSet>> {
+        self.set.lock().unwrap().clone().map(Arc::new)
+    }
+
     fn want(&self, model: u32) {
         self.wanted.lock().unwrap().push(model);
     }

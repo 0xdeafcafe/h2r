@@ -27,6 +27,7 @@ use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes};
 
 struct CpuModel {
     nodes: usize,
+    node_maps: Vec<Vec<u8>>,
     lit: LitModelInput,
     normalization: Option<Arc<StaticLightTexture>>,
 }
@@ -171,15 +172,16 @@ pub fn spawn_worker(
                     if !uploads.add_model(&device, &queue, definition, cpu.lit) {
                         return Err("GPU refused the model's programs or textures".into());
                     }
-                    Ok((cpu.nodes, parts))
+                    Ok((cpu.nodes, cpu.node_maps, parts))
                 });
                 // Flush writes even if a later program in the upload failed.
                 queue.submit([]);
                 match result {
-                    Ok((nodes, parts)) => {
+                    Ok((nodes, node_maps, parts)) => {
                         let part_count = parts.len();
                         let next = Arc::make_mut(&mut set);
                         next.definitions.insert(definition as u16, nodes);
+                        next.node_maps.insert(definition, node_maps);
                         next.parts.retain(|&(model, _, _), _| model != definition as u16);
                         next.parts.extend(parts.into_iter().map(|((section, part), native)| {
                             ((definition as u16, section, part), native)
@@ -404,6 +406,7 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     let normalization = opened.normalization.clone().flatten();
     Ok(CpuModel {
         nodes,
+        node_maps: geometry.sections.iter().map(|section| section.node_map.clone()).collect(),
         lit: input,
         normalization,
     })

@@ -130,6 +130,9 @@ pub trait Host: Send + Sync {
 
     /// The model set drawn natively now; starts the load on a first call.
     fn native(&self, mem: &mut dyn GuestMemory, prepare_draw: bool) -> Option<Arc<NativeSet>>;
+    /// The current map's set as it stands, without starting or advancing
+    /// a load: what the frame's first-person sections remap through.
+    fn resident(&self) -> Option<Arc<NativeSet>>;
     /// Asks for a first-person model that is not resident (cheap to repeat).
     fn want(&self, model: u32);
     /// Draws `parts` (indices into `scene.parts`, in the view's order) of
@@ -404,7 +407,24 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
     crate::scene_step::with_builder(|builder| {
         builder.open_view(frame_scene::ViewKey { kind: ViewKind::FirstPerson, ..key }, camera)
             .expect("one_frame: first-person view outside frame");
-        crate::native_scene_lists::append_viewmodels(mem, camera, builder);
+        // The set starts its map's load; a model it has not loaded yet is
+        // asked for and the first person waits for it (`Host::want`
+        // panics on one that failed).
+        let set = host.native(mem, false);
+        let missing = std::cell::Cell::new(None);
+        let maps = |model: u32| {
+            let found = set.as_deref().and_then(|s| s.node_maps.get(&model)).map(Vec::as_slice);
+            if found.is_none() {
+                missing.set(Some(model));
+            }
+            found
+        };
+        let mounted = crate::native_scene_lists::DisplayGeometry::Mounted(&maps);
+        if let Err(why) = crate::native_scene_lists::append_viewmodels(mem, camera, mounted, builder) {
+            let Some(model) = missing.get() else { panic!("one_frame: first-person sections: {why}") };
+            host.want(model);
+            return;
+        }
         let (scene, view) = builder.open().expect("one_frame: first-person view closed");
         host.draw_frame(mem, scene, view);
     });

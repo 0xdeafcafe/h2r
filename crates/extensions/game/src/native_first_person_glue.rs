@@ -238,11 +238,22 @@ impl Host for Glue {
         *self.entry.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry);
         Some(set)
     }
+    fn resident(&self) -> Option<Arc<NativeSet>> {
+        let generation = render_bridge::native_map_work::generation();
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.as_ref().filter(|s| s.map_generation == generation).map(|s| Arc::clone(&s.set))
+    }
     fn want(&self, model: u32) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let Some(state) = state.as_mut() else {
             return;
         };
+        if let Some(why) = state.models.failed.lock().unwrap_or_else(|e| e.into_inner()).get(&model) {
+            panic!("one_frame: first-person model {model:#x} failed to load: {why}");
+        }
+        if state.worker.as_ref().is_some_and(|w| !w.running()) && !state.set.definitions.contains_key(&(model as u16)) {
+            panic!("one_frame: first-person model {model:#x} loader stopped");
+        }
         state.requested.insert(model as u16, model);
         if state.tried.insert(model as u16)
             && let Some(worker) = &state.worker

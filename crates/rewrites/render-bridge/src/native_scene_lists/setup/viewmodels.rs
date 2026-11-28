@@ -5,11 +5,13 @@ use frame_scene::{InstanceInput, InstanceKey, ItemKey, SceneBuilder};
 use native_render::{object_nodes, objects, object_walk, skip};
 use scene_extract::GuestRead;
 
-pub(crate) fn append(m: &dyn GuestMemory, camera: frame_scene::Camera, builder: &mut SceneBuilder) {
-    extract(m, camera, builder).unwrap_or_else(|why| panic!("one_frame: first-person sections: {why:?}"));
+/// `mounted` holds the first-person models' section node maps: one_frame
+/// never fills the guest's geometry cache.
+pub(crate) fn append(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeometry<'_>, builder: &mut SceneBuilder) -> std::result::Result<(), String> {
+    extract(m, camera, mounted, builder).map_err(|why| format!("{why:?}"))
 }
 
-fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, builder: &mut SceneBuilder) -> Result<()> {
+fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeometry<'_>, builder: &mut SceneBuilder) -> Result<()> {
     let owner = m.u32(sections::FIRST_PERSON_OWNER)?;
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let body = objects.body(m, owner)?;
@@ -20,7 +22,7 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, builder: &mut Scene
     let pixels = 0.5 * height * camera.projection()[1][1].abs() * radius / depth
         * m.f32(SIZE_FACTOR)? * m.f32(OBJECT_SIZE_SCALE)?;
     let scene = Scene { tags: ptr(m, TAGS)?, objects, frame: m.u32(FRAME)?, vis: MAIN_VIS,
-        kind: 0, retry: false, lod: LodDetail::Highest, private: true, geometry: None };
+        kind: 0, retry: false, lod: LodDetail::Highest, private: true, geometry: Some(mounted) };
     let state = ObjectState {
         centre, radius, pixels, distance: depth, opacity: u8::MAX, lock_pose: false,
         flags: section_flags(m, MAIN_VIS, scene.tags, 0xf000)?, mode: 1 | 0x208, clip_mask: u16::MAX,

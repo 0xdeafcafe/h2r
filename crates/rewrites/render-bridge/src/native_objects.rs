@@ -39,6 +39,10 @@ pub struct NativeSet {
     /// record's implementation one the part has; the rest keep their D3D
     /// draws.
     pub parts: HashMap<(u16, u16, u8), SetPart>,
+    /// Each loaded model's section node maps, by model tag datum: what
+    /// sections remap their nodes through ([`DisplayGeometry::Mounted`](crate::native_scene_lists::DisplayGeometry)),
+    /// since one_frame never fills the guest's geometry cache.
+    pub node_maps: HashMap<u32, Vec<Vec<u8>>>,
 }
 
 /// One native part: its material's shader (tag index), the
