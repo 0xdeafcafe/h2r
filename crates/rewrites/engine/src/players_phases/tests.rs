@@ -67,14 +67,13 @@ fn a_changed_block_is_refreshed_and_its_slots_checked() {
     assert!(r.result.is_ok());
     let t: Vec<u32> = r.calls.iter().map(|c| c.target).collect();
     // User 0 (player 1): the refresh sets each slot's state to -1 (a state
-    // event) and ends it, then the slots' ids (0x40, 0x41) differ from -1
-    // and each is refreshed again, which only ends it; and the finish.
-    let (event, end) = (slot::STATE_EVENT, slot::SLOT_END);
-    let one = [event, end, event, end, end, end, FINISH];
+    // event); the slots' ids (0x40, 0x41) differ from -1 and each is
+    // refreshed again, which calls nothing; and the finish.
+    let event = slot::STATE_EVENT;
+    let one = [event, event, FINISH];
     assert_eq!(t, [one, one].concat());
     assert_eq!(r.calls[0].args, vec![0, u32::MAX, 1]);
-    assert_eq!((r.calls[1].eax, r.calls[1].ecx), (Some(0), Some(0)));
-    assert_eq!(r.calls[7].args, vec![2, u32::MAX, 1], "user 2's first slot event");
+    assert_eq!(r.calls[3].args, vec![2, u32::MAX, 1], "user 2's first slot event");
     // The block holds the unit and the selection, which sign-extends.
     assert_eq!(r.guest.u32(FP + 4).unwrap(), UNIT_HANDLE);
     assert_eq!(r.guest.u32(FP + 8).unwrap(), 0xffff_fffe);

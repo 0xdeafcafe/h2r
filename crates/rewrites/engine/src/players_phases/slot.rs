@@ -9,21 +9,22 @@
 //! |---|---|---|
 //! | 1 | bit 0 on: clear it; the state to `-1`; `F` bit 1 and 2 off; the 13-word matrix at `F+0x2098` to identity; `S+0x304` 0, `S+0` bits 1 and 2 off | [`clear`], [`set_state`] |
 //! | 2 | the block's unit or selection `-1`, or the selection outside the session's table `[[0x4e034c]+0x138]`: the end | |
-//! | 3 | the weapon id `0xcbd50` gives for the unit's slot byte; `-1`: the end. The weapon's tag data `D`, its entry `E2 = [D+0x2ac] + 16 * 16898b(sel)`; the end when the index is outside `[D+0x2a8]` or `E2+4` or `E2+0xc` is `-1` | `16898b` |
+//! | 3 | the weapon id `0xcbd50` gives for the unit's slot byte; `-1`: the end. The weapon's tag data `D`, its entry `E2 = [D+0x2ac] + 16 * unselect(sel)` ([`unselect`], `16898b`); the end when the index is outside `[D+0x2a8]` or `E2+4` or `E2+0xc` is `-1` | |
 //! | 4 | the manager `S+8` initialised to the entry's graph `E2+0xc`; for slot 0 the node named `0xe0000e0` into `F+0x2094` | `1cb0d0`, `1cbde0` |
 //! | 5 | the selection entry's transform `E1+4` (`E1 = [session+0x13c] + 0xbc * sel`): found, `S+0` bit 2 and, for another slot than 0, the stale entries of the list at `S+0x1fc` dropped | `1cbdb0`, `1cc2d0` |
 //! | 6 | the weapon's transform `E2+4`: found, `S+0` bit 1 and, for another slot than 0 with a count, the node and its flagged clip (`1dd490`) into `S+0x2fc` and `S+0x2fe` | `1cbdb0`, `1cc2d0`, [`find_flagged`] |
-//! | 7 | both bits set: the state to the weapon id, the channel event, the two channels reset ([`reset_channel`]), three tracks looked up for `S+0xdc`, `S+0xe0` and `S+0xd8`, and bit 0 on again when it was on | `166561`, `166992`, `1cb520`, `1cb9d0`, [`set_state`], [`clear`] |
-//! | 8 | every path: the slot's last step | `16840e(user, slot)` |
+//! | 7 | both bits set: the state to the weapon id, the channel event, the two channels reset ([`reset_channel`]), three tracks looked up for `S+0xdc`, `S+0xe0` and `S+0xd8`, and bit 0 on again when it was on | [`seat_id`], `166992`, `1cb520`, `1cb9d0`, [`set_state`], [`clear`] |
+//! | 8 | every path: the slot's last step ([`slot_end`], `16840e`) | `16e5e0` |
 //!
 //! `168311(user, slot, on)` is [`clear`]; `16834a` (slot in `eax`, user on the
 //! stack, the new state in `edi`) is [`set_state`]; `1c63f0` is
-//! [`reset_channel`]; `1dd490` is [`find_flagged`].
+//! [`reset_channel`]; `1dd490` is [`find_flagged`]; `166561` is [`seat_id`];
+//! `16840e` is [`slot_end`].
 
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
-use super::{object_of, slot_id, BLOCK, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
+use super::{object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
 /// The session pointer; `+0x138` counts the selection table, `+0x13c` is it.
 pub const SESSION: u32 = 0x004e_034c;
@@ -34,14 +35,12 @@ pub const ONE: u32 = 0x0045_dbc0;
 const NONE: u32 = u32::MAX;
 
 pub const REFRESH: u32 = 0x0016_7e86;
-/// The weapon-entry index for a selection.
-pub const SEL_INDEX: u32 = 0x0016_898b;
-/// The seat's id word for a user.
-pub const SEAT_ID: u32 = 0x0016_6561;
+/// The unit test `166561` asks (`eax` the unit, `al` the answer).
+pub const UNIT_TEST: u32 = 0x000c_d660;
 /// The slot channel event (`eax = 0x400000c`; user, slot, 1).
 pub const CHANNEL_EVENT: u32 = 0x0016_6992;
-/// The slot's last step (`eax` user, `ecx` slot).
-pub const SLOT_END: u32 = 0x0016_840e;
+/// The weapon tag's event at the slot's end (`edi = 0`; the tag's `+0x2b8`).
+pub const TAG_EVENT: u32 = 0x0016_e5e0;
 /// The slot state's two events (user, id, on/off).
 pub const STATE_EVENT: u32 = 0x0017_76e0;
 /// The animation manager's initialiser, node lookup, transform query, graph, state bind and track lookup.
@@ -52,8 +51,8 @@ pub const GRAPH: u32 = 0x001c_c2d0;
 pub const BIND: u32 = 0x001c_b520;
 pub const TRACK: u32 = 0x001c_b9d0;
 /// Every function the refresh calls as a guest call.
-pub const CALLEES: [u32; 11] =
-    [SEL_INDEX, SEAT_ID, CHANNEL_EVENT, SLOT_END, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, GRAPH, BIND, TRACK];
+pub const CALLEES: [u32; 10] =
+    [UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, GRAPH, BIND, TRACK];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
 /// and three saved registers, and the return word.
@@ -141,6 +140,45 @@ pub fn find_flagged(m: &dyn GuestMemory, graph: u32, mask: u32) -> Result<u32, M
     Ok(NONE)
 }
 
+/// `0x16898b`: the weapon-entry index of a selection, the inverse of
+/// [`super::selection`]: in mode 2 (`[[0x4e6948]+8]`) 2 is 0 and 3 is 1.
+pub fn unselect(mode: u32, selected: u32) -> u32 {
+    if mode != 2 {
+        return selected;
+    }
+    match selected {
+        2 => 0,
+        3 => 1,
+        s => s,
+    }
+}
+
+/// `0x166561(user)`: the seat's id word, `0x0400054b` when the block's unit
+/// passes the unit test, else `0x030000d9`.
+pub async fn seat_id(cx: &Cx, below: u32, user: u32) -> Result<u32, EntryError> {
+    let unit = cx.read(|m| m.u32(m.u32(BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE)).wrapping_add(4)))?;
+    if unit == NONE {
+        return Ok(0x0300_00d9);
+    }
+    let passed = cx.call(GuestCall::new(UNIT_TEST).reserve(below).eax(unit)).await?.eax & 0xff != 0;
+    Ok(if passed { 0x0400_054b } else { 0x0300_00d9 })
+}
+
+/// `0x16840e(user, slot)`: the slot's last step. A slot with a weapon runs
+/// the weapon tag's event (`+0x2b8`); the slot's counter at `S+0xf0` is
+/// `0x1e`.
+pub async fn slot_end(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
+    let at = cx.read(|m| slot_at(m, user, slot))?;
+    let state = cx.read(|m| m.u32(at.wrapping_add(4)))?;
+    if state != NONE {
+        let tag = cx.read(|m| m.u32(object_of(m, state)?))? & 0xffff;
+        let def = cx.read(|m| m.u32(m.u32(TAGS)?.wrapping_add(8).wrapping_add(tag << 4)))?;
+        cx.call(GuestCall::new(TAG_EVENT).reserve(below).edi(0).args([def.wrapping_add(0x2b8)])).await?;
+    }
+    cx.write(|m| m.set_u16(at.wrapping_add(0xf0), 0x1e))?;
+    Ok(())
+}
+
 /// `0x167e86(user, slot)`. `below` is the stack the caller keeps below its
 /// entry.
 pub async fn refresh(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
@@ -148,8 +186,8 @@ pub async fn refresh(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), En
     let cells = cx.entry().esp.wrapping_sub(below).wrapping_sub(0x10);
     let below = below.wrapping_add(FRAME);
     build(cx, below, cells, user, slot).await?;
-    cx.call(GuestCall::new(SLOT_END).reserve(below).eax(user).ecx(slot)).await?;
-    Ok(())
+    slot_end(cx, below, user, slot).await
+
 }
 
 /// Steps 1 to 7: every early return of the guest is a return from here.
@@ -194,7 +232,8 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
     }
     let tag = cx.read(|m| m.u32(object_of(m, wid)?))? & 0xffff;
     let d = cx.read(|m| m.u32(m.u32(TAGS)?.wrapping_add(8).wrapping_add(tag << 4)))?;
-    let index = cx.call(call(SEL_INDEX).eax(sel)).await?.eax as i32;
+    let mode = cx.read(|m| m.u32(m.u32(ENGINE)?.wrapping_add(8)))?;
+    let index = unselect(mode, sel) as i32;
     if index < 0 || index >= r32(d.wrapping_add(0x2a8))? as i32 {
         return Ok(());
     }
@@ -280,7 +319,7 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
     if flags & 2 == 0 || flags & 4 == 0 {
         return Ok(());
     }
-    let seat = cx.call(call(SEAT_ID).eax(user)).await?.eax;
+    let seat = seat_id(cx, below, user).await?;
     set_state(cx, below, user, slot, wid).await?;
     cx.write(|m| -> Result<(), MemFault> {
         m.set_u16(s.wrapping_add(0xec), 0)?;

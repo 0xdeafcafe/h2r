@@ -912,12 +912,11 @@ mod players {
     }
 
     /// The first-person slot refresh `0x167e86`: what it calls.
-    pub const SLOT: [Leaf; 11] = [
+    pub const SLOT: [Leaf; 10] = [
         Leaf(fp::STATE_EVENT, "", 3, 12),
-        Leaf(fp::SEL_INDEX, "a", 0, 0),
-        Leaf(fp::SEAT_ID, "a", 0, 0),
+        Leaf(fp::UNIT_TEST, "a", 0, 0),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
-        Leaf(fp::SLOT_END, "ac", 0, 0),
+        Leaf(fp::TAG_EVENT, "", 1, 4), // edi is 0 in its low word; the high word is stale
         Leaf(fp::MANAGER_INIT, "dis", 1, 4),
         Leaf(fp::NODE_NAME, "as", 0, 0),
         Leaf(fp::TRANSFORM, "a", 3, 12),
@@ -1018,7 +1017,7 @@ mod players {
                 &why,
             );
             calls += n;
-            deep += usize::from(n >= 11);
+            deep += usize::from(n >= 9);
         }
         assert!(calls > 2000, "the cases called the leaves: {calls}");
         assert!(deep > 20, "the cases reached the track lookups: {deep}");
