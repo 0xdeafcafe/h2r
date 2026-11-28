@@ -4,14 +4,10 @@
 //! A host may replace only the helper's single, fully captured draw, after
 //! every target copy is prepared. It must preserve attribute carry/state.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use guest_layout::memory::GuestMemory;
-use timeline::native::{Metric, Stage};
-use native_render::camera::GuestRead;
-use native_render::particles::{self, Emission};
 
 pub const ID: &str = "native-particles";
 
@@ -20,7 +16,7 @@ pub(crate) const LOG_LIMIT: u64 = 8;
 
 pub use guest_layout::points::scene_effects::{
     EFFECT_END as DYNAMIC_END, EFFECT_PUBLISH as DYNAMIC_PUBLISH, EFFECT_QUAD_READY as DYNAMIC_QUAD_READY,
-    PARTICLE_EMIT_READY as EMIT_READY, PARTICLE_END as EMIT_END, PARTICLE_PUBLISH as EMIT_PUBLISH,
+    PARTICLE_END as EMIT_END, PARTICLE_PUBLISH as EMIT_PUBLISH,
 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Producer {
@@ -34,15 +30,7 @@ pub fn on(_: &hooks::Switches) -> bool {
     true
 }
 
-#[derive(Clone, Debug)]
-pub struct Call {
-    pub esp: u32,
-    pub return_address: u32,
-    pub emission: Emission,
-}
-
 pub trait Host: Send + Sync {
-    fn try_emit(&self, _mem: &mut dyn GuestMemory, _call: &Call) -> bool { false }
     /// The dynamic upload `0x0004b220`'s call whose frame is at `esp`: an
     /// effect quad at `EFFECT_QUAD_READY` (`data` `None`, its vertices are
     /// the call's context), a contrail at `EFFECT_PUBLISH` (`data` its
@@ -51,8 +39,8 @@ pub trait Host: Send + Sync {
     fn try_dynamic(&self, _mem: &mut dyn GuestMemory, _esp: u32, _data: Option<u32>) -> bool { false }
     /// Makes the Rust material of the setup of `kind` running now
     /// (`effect_materials`): `Ok` holds it as the state the device's
-    /// supplied draw takes, for `try_emit` and `try_dynamic` to draw the
-    /// setup's draws from; `Err` names the cause it cannot be made, which
+    /// supplied draw takes, for `try_dynamic` to draw the setup's draws
+    /// from; `Err` names the cause it cannot be made, which
     /// panics (the guest's setup never runs).
     fn material_cut(&self, _mem: &mut dyn GuestMemory, _kind: crate::effect_materials::Kind) -> Result<(), &'static str> {
         Err("no_host")
@@ -67,88 +55,9 @@ pub trait Host: Send + Sync {
 }
 
 pub(crate) static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
-static CALLS: AtomicU64 = AtomicU64::new(0);
-static DECODED: AtomicU64 = AtomicU64::new(0);
 
 pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
-}
-pub fn counts() -> (u64, u64) {
-    (CALLS.load(Ordering::Relaxed), DECODED.load(Ordering::Relaxed))
-}
-
-struct Read<'a>(&'a dyn GuestMemory);
-impl GuestRead for Read<'_> {
-    fn read_u32(&self, a: u32) -> Option<u32> {
-        self.0.u32(a).ok()
-    }
-}
-
-/// The walk's emitter: draws the call natively when the host takes it,
-/// otherwise lets the guest execute.
-fn emit(mem: &mut dyn GuestMemory, esp: u32, ebx: u32) -> bool {
-    CALLS.fetch_add(1, Ordering::Relaxed);
-    Stage::Particles.count(Metric::WalkExamined, 1);
-    let emission = match particles::read_emission(&Read(mem), esp, ebx) {
-        Ok(Some(emission)) => emission,
-        // The gate off: the guest's emitter draws nothing either.
-        Ok(None) => return false,
-        Err(_) => {
-            Stage::Particles.count(Metric::WalkRefusedInputs, 1);
-            return false;
-        }
-    };
-    let Ok(return_address) = mem.u32(esp) else {
-        return false;
-    };
-    DECODED.fetch_add(1, Ordering::Relaxed);
-    let call = Call {
-        esp,
-        return_address,
-        emission,
-    };
-    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if host.as_ref().is_some_and(|h| h.try_emit(mem, &call)) {
-        Stage::Particles.count(Metric::WalkSuppressed, 1);
-        return true;
-    }
-    Stage::Particles.count(Metric::WalkRefusedReservation, 1);
-    false
-}
-
-/// Why a particle made in Rust is not drawn (`scene_dropped_particle_<cause>`).
-fn refused_name(r: particles::Refused) -> &'static str {
-    match r {
-        particles::Refused::Unreadable => "unreadable",
-        particles::Refused::AddressOverflow => "address",
-        particles::Refused::Disabled => "disabled",
-        particles::Refused::AttributeRegister => "register",
-        particles::Refused::Geometry => "geometry",
-    }
-}
-
-/// Draws the emitter call laid out at `esp` (its return address, then the
-/// eight words) with EBX `ebx`, made in Rust, through the host's direct
-/// path: the guest's emitter never runs, so there is no capture to arm.
-/// `Err` names why nothing drew; the emitter's own gate (`0x00470a38`)
-/// off is `Ok(false)`, as the guest draws nothing then either.
-pub(crate) fn draw_emission(mem: &mut dyn GuestMemory, esp: u32, ebx: u32) -> Result<bool, &'static str> {
-    CALLS.fetch_add(1, Ordering::Relaxed);
-    let emission = match particles::read_emission(&Read(mem), esp, ebx) {
-        Ok(Some(e)) => e,
-        Ok(None) => return Ok(false),
-        Err(r) => return Err(refused_name(r)),
-    };
-    let return_address = mem.u32(esp).map_err(|_| "unreadable")?;
-    DECODED.fetch_add(1, Ordering::Relaxed);
-    let call = Call { esp, return_address, emission };
-    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("no_host")?;
-    if host.try_emit(mem, &call) {
-        Stage::Particles.count(Metric::WalkSuppressed, 1);
-        Ok(true)
-    } else {
-        Err("refused")
-    }
 }
 
 fn boundary(mem: &mut dyn GuestMemory, producer: Producer, data: Option<u32>) {
@@ -203,21 +112,6 @@ impl Feature for NativeParticles {
         if !on(b.switches()) {
             return Ok(());
         }
-        b.raw().before(&EMIT_READY, "native_particles_walk_emit", |c| {
-            let rt = Arc::clone(c.ctx.runtime());
-            let Some(esp) = c.cpu.esp.checked_add(4) else { return Ok(Flow::Continue) };
-            let saved_ebp = {
-                let mut mem = rt.memory();
-                let Ok(ebp) = mem.u32(c.cpu.esp) else { return Ok(Flow::Continue) };
-                if !emit(&mut *mem, esp, c.cpu.ebx) {
-                    return Ok(Flow::Continue);
-                }
-                ebp
-            };
-            c.cpu.ebp = saved_ebp;
-            c.cpu.esp = esp;
-            c.ret(u32::from(particles::STACK_BYTES)).map(Flow::Return)
-        }).context_only().optional();
         b.raw()
             .observe_before(&EMIT_PUBLISH, "native_particles_publish", |o| {
                 let mut mem = o.guest();

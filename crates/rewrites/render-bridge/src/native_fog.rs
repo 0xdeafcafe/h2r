@@ -211,8 +211,7 @@ fn claim(mem: &mut dyn GuestMemory, ret: u32, left: &mut Left) -> bool {
         let (v, d, i, g, w) = counts();
         eprintln!("native-fog: {d} of {v} layer-16 views drawn natively ({g} gated off, {w} other callers), {i} items skipped");
     }
-    let kept = cleared.items.iter().map(|&item| m.read_u32(item + 0x10).unwrap_or(0)).collect();
-    *CLEARED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending { cleared, left: kept });
+    hold_cleared(&CLEARED, &m, cleared);
     true
 }
 
@@ -234,7 +233,13 @@ pub fn count_late_kept(mem: &dyn GuestRead, layer: u32, left: &Left) {
 }
 
 pub(crate) fn has_claim() -> bool {
-    CLEARED.lock().unwrap_or_else(|e| e.into_inner())
+    holds_claim(&CLEARED)
+}
+
+/// Whether `cell` holds a skip that cleared items (the fog's and the
+/// water's are alike, each in its own cell).
+pub(crate) fn holds_claim(cell: &Mutex<Option<Pending>>) -> bool {
+    cell.lock().unwrap_or_else(|e| e.into_inner())
         .as_ref().is_some_and(|claim| !claim.cleared.items.is_empty())
 }
 
@@ -242,7 +247,13 @@ pub(crate) fn has_claim() -> bool {
 /// hold the mask it left: an item list built again since (a new frame
 /// whose render never reached another layer draw) is left alone.
 pub fn restore_pending(mem: &mut dyn GuestMemory) {
-    let Some(p) = CLEARED.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+    restore_from(&CLEARED, mem);
+}
+
+/// Sets back the bits the skip held in `cell` cleared, each only if its
+/// item still holds the mask the skip left; the cell is emptied.
+pub(crate) fn restore_from(cell: &Mutex<Option<Pending>>, mem: &mut dyn GuestMemory) {
+    let Some(p) = cell.lock().unwrap_or_else(|e| e.into_inner()).take() else {
         return;
     };
     let mut m = Mem(mem);
@@ -252,6 +263,13 @@ pub fn restore_pending(mem: &mut dyn GuestMemory) {
             let _ = m.write_u32(item + 0x10, left | bit);
         }
     }
+}
+
+/// Holds in `cell` what a layer's native pass `cleared`, with the mask
+/// each item was left with, for the restore at the next layer draw.
+pub(crate) fn hold_cleared(cell: &Mutex<Option<Pending>>, m: &Mem<'_>, cleared: Cleared) {
+    let left = cleared.items.iter().map(|&item| m.read_u32(item + 0x10).unwrap_or(0)).collect();
+    *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending { cleared, left });
 }
 
 pub(crate) fn forget_pending() {

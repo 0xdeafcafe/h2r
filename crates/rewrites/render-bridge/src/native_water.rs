@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
 use guest_layout::points;
-use native_render::camera::{GuestRead, GuestWrite};
+use native_render::camera::GuestRead;
 use native_render::skip::{self, Cleared, CURRENT_LAYER};
 
 use frame_scene::transparent::{DisplayTransparentPart, DisplayTransparentQueue};
@@ -120,13 +120,7 @@ static SORTED: Mutex<Option<crate::late_sorted::Deferred>> = Mutex::new(None);
 /// left, until the next layer draw sets them back.
 static CLEARED: Mutex<Option<Pending>> = Mutex::new(None);
 
-/// What the last skip cleared and the masks it left.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Pending {
-    pub cleared: Cleared,
-    /// The mask each item of `cleared` was left with.
-    pub left: Vec<u32>,
-}
+use crate::native_fog::Pending;
 
 static WATER_VIEWS: AtomicU64 = AtomicU64::new(0);
 static WATER_DRAWN: AtomicU64 = AtomicU64::new(0);
@@ -152,23 +146,13 @@ pub fn counts() -> (u64, u64, u64, u64, u64) {
 }
 
 pub(crate) fn has_claim() -> bool {
-    CLEARED.lock().unwrap_or_else(|e| e.into_inner())
-        .as_ref().is_some_and(|claim| !claim.cleared.items.is_empty())
+    crate::native_fog::holds_claim(&CLEARED)
 }
 
 /// Sets back the bits the last layer 6 cleared, on the items that still
 /// hold the mask it left.
 pub fn restore_pending(mem: &mut dyn GuestMemory) {
-    let Some(p) = CLEARED.lock().unwrap_or_else(|e| e.into_inner()).take() else {
-        return;
-    };
-    let mut m = crate::native_fog::Mem(mem);
-    let bit = 1u32 << p.cleared.layer;
-    for (&item, &left) in p.cleared.items.iter().zip(&p.left) {
-        if m.read_u32(item + 0x10) == Some(left) {
-            let _ = m.write_u32(item + 0x10, left | bit);
-        }
-    }
+    crate::native_fog::restore_from(&CLEARED, mem);
 }
 
 /// The observer before the layer draw, on any guest memory: the last
@@ -250,8 +234,7 @@ fn claim(mem: &mut dyn GuestMemory, ret: u32, left: &mut crate::native_layers::L
         let (v, d, i, g, w) = counts();
         eprintln!("native-water: {d} of {v} layer-6 views drawn natively ({g} gated off, {w} other callers), {i} items skipped");
     }
-    let kept = cleared.items.iter().map(|&item| m.read_u32(item + 0x10).unwrap_or(0)).collect();
-    *CLEARED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending { cleared, left: kept });
+    crate::native_fog::hold_cleared(&CLEARED, &m, cleared);
     true
 }
 
