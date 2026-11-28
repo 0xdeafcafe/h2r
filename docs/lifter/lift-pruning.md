@@ -148,9 +148,11 @@ h2 analyze --prune-report --replaced cut.txt --why 0x3f6000
 
 ### Cold ranges
 
-`emit::pruned::COLD` names code the image holds that nothing live runs:
-the guest D3D library, `0x003f5000..0x00402000`, whose device the native
-renderer never makes. `prune::keep_cold` ignores the data words and the
+`emit::pruned::COLD` names code the image holds that nothing live runs. It
+is empty: the guest D3D library (`0x003f5000..0x00402000`) is reached at
+start-up through stored pointers (the CRT's initialiser table calls
+`0x3f76e0` from `0x2d1d0b`), and a cold range does not count those, so a
+cold D3D range stops the boot. `prune::keep_cold` ignores the data words and the
 gap-scan or pointer finds inside a cold range as roots. A call, branch or
 held address in a kept function still reaches in and keeps its callee, so
 the range shrinks as the guest code that calls it is replaced. What is left

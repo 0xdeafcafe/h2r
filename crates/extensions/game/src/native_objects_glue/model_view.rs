@@ -93,6 +93,12 @@ impl native_render::ui_gpu::ModelViewObjects for Objects<'_> {
         color: wgpu::TextureFormat,
         size: (u32, u32),
     ) -> Result<Vec<gfx::RecordedDraw>, &'static str> {
+        // The view's dynamic lights (its widget's light list, each light
+        // with its constants) draw layers 12 and 13 over its objects; the
+        // overlay's pass has no light stage for them yet.
+        if !view.lights.is_empty() {
+            return Err("a model view's dynamic lights: no light stage in the overlay's pass draws layers 12 and 13 over its objects");
+        }
         let Some(models) = &self.planned.models else { return Ok(Vec::new()) };
         let t = self.t;
         let depth = native_render::ui_gpu::OVERLAY_DEPTH;

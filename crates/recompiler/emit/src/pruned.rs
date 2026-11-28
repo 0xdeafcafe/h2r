@@ -60,11 +60,12 @@ pub struct Replaced {
     pub calls: BTreeSet<u32>,
 }
 
-/// Code the image holds that nothing live runs, `[start, end)`: the guest
-/// D3D library (`0x003f5000..0x00402000`), whose device the native renderer
-/// never makes (docs/lifter/lift-pruning.md, "Cold ranges"). Only a call
-/// from kept code keeps a function in it.
-pub const COLD: &[(u32, u32)] = &[(0x003f_5000, 0x0040_2000)];
+/// Code the image holds that nothing live runs, `[start, end)`
+/// (docs/lifter/lift-pruning.md, "Cold ranges"). Only a call from kept code
+/// keeps a function in one. Empty: the guest D3D library is reached through
+/// stored pointers at start-up (the CRT's initialiser table calls
+/// `0x3f76e0` from `0x2d1d0b`), which a cold range does not count.
+pub const COLD: &[(u32, u32)] = &[];
 
 impl Replaced {
     /// The keep set ([`analyze::prune::keep_cold`]).

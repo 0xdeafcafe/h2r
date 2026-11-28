@@ -1609,8 +1609,8 @@ pub(crate) mod tests {
     #[test]
     fn another_module_over_the_same_pixel_shader_takes_the_stipple_half() {
         let p = frame_pass(3).program;
-        let fs = p.wgsl.find("@fragment").unwrap();
-        let other = format!("// another vertex half\n{}", &p.wgsl[fs..]);
+        let pixel = shaders::psh::translate_with_default_final_uniform(&p.def, &p.pixel_options);
+        let other = format!("// another vertex half\n{}", pixel.body);
         let stippled = stipple_module(&other, &p).unwrap();
         assert!(stippled.starts_with("// another vertex half\n"), "its own vertex half is kept");
         assert!(stippled.contains("xps.stipple["));

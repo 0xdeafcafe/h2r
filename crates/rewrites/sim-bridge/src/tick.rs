@@ -439,6 +439,17 @@ mod tests {
     }
 
     #[test]
+    fn ai_guest_systems_stay_within_ledger() {
+        use engine::ai_update::{GUEST_CALLS, SYSTEMS, TEARDOWN};
+        let allowed: usize = include_str!("../tick-ledger.toml").lines()
+            .find_map(|line| line.strip_prefix("guest_systems = "))
+            .expect("AI system budget").parse().expect("system count");
+        let calls = SYSTEMS.into_iter().chain([TEARDOWN])
+            .filter(|entry| GUEST_CALLS.contains(entry)).count();
+        assert!(calls <= allowed, "{calls} direct AI systems exceed {allowed}");
+    }
+
+    #[test]
     fn every_particle_location_moves_as_if_seen() {
         let mut r = hooks::Registry::new(hooks::Switches::parse("").unwrap());
         r.add(&TickDriver).unwrap();

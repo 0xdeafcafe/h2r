@@ -28,6 +28,13 @@ fn module(device: &wgpu::Device, label: &str, body: &str) -> wgpu::ShaderModule 
     })
 }
 
+/// The draw module (particle_draw.wgsl after the common structs): the
+/// particle draw's entry points and the strip draw's
+/// (`crate::ribbon_draw`).
+pub(crate) fn draw_module(device: &wgpu::Device, label: &str) -> wgpu::ShaderModule {
+    module(device, label, include_str!("particle_draw.wgsl"))
+}
+
 /// The three update kernels, shared by every system on a device.
 pub struct ParticleCompute {
     update: wgpu::ComputePipeline,
@@ -403,7 +410,7 @@ impl ParticleDraw {
         w_buffered: bool,
         stencil: wgpu::StencilState,
     ) -> Self {
-        let module = module(device, "particle draw", include_str!("particle_draw.wgsl"));
+        let module = draw_module(device, "particle draw");
         let plan = blend.plan();
         let fragment = plan.fragments[usize::from(w_buffered)];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

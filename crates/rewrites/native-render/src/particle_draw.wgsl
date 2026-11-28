@@ -3,6 +3,10 @@
 // buffer, six vertices a quad. The instance count is the update's, in the
 // indirect arguments; no vertex buffer. The structs are
 // particle_common.wgsl's, prepended by particle_compute.rs.
+//
+// The strip draw below (ribbon_draw.rs) shares the view, the sprite, the
+// outputs and the W-buffered depth: contrails, effect quads and
+// billboards, each one strip of its own vertices.
 
 struct View {
     clip_from_world: mat4x4<f32>,
@@ -149,4 +153,95 @@ fn fs_w_colour_alpha_tested(in: Out) -> Stored {
 @fragment
 fn fs_w_own_alpha(in: Out) -> Stored {
     return w_stored(in, shaded(in, 2u));
+}
+
+// The strip draw (docs/graphics/native-particles.md, "Contrails and effect
+// quads"): world-space vertices of a strip, the bitmap times the vertex
+// colour, combined as the setup's blend mode builds the combiner
+// (contrail_material.rs `material`) or as the flare pass builds it, and
+// the depth tested the guest's W-buffer value (`w_stored`).
+struct StripDraw {
+    // x: the blend mode; y: 1 for the three-stage combiner; z: 1 for the
+    // lens-flare pass's combiner.
+    mode: vec4<u32>,
+    // x: the flare combiner's register 8 (its V1 alpha).
+    values: vec4<f32>,
+}
+
+@group(0) @binding(4) var<uniform> strip: StripDraw;
+
+fn strip_out(position: vec3<f32>, uv: vec2<f32>, colour: vec4<f32>) -> Out {
+    var out: Out;
+    out.clip = view.clip_from_world * vec4<f32>(position, 1.0);
+    out.uv = uv;
+    out.next_uv = uv;
+    out.colour = colour;
+    out.blend = 0.0;
+    out.w = dot(view.w_row, vec4<f32>(position, 1.0));
+    return out;
+}
+
+// A contrail's or billboard's vertex: position, texture coordinates, a
+// D3DCOLOR.
+@vertex
+fn vs_strip(
+    @location(0) position: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) colour: vec4<f32>,
+) -> Out {
+    return strip_out(position, uv, colour);
+}
+
+// An effect quad's vertex: position and texture coordinates; the colour
+// is white.
+@vertex
+fn vs_strip_plain(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>) -> Out {
+    return strip_out(position, uv, vec4<f32>(1.0));
+}
+
+// The combiner the blend mode builds. Stage 0 is the bitmap times the
+// vertex colour for rgb, and the bitmap's alpha for alpha. The mode adds
+// a stage: 0 and 7 times the vertex alpha into alpha; 1, 5 fade the rgb
+// to white by the vertex alpha, 2 to grey; 3, 4, 6 and 7 times it into
+// rgb. The others (8 to 11) add an empty stage.
+fn strip_combined(in: Out) -> vec4<f32> {
+    let t = textureSample(sprite, sprite_sampler, in.uv);
+    let c = t * in.colour;
+    let mode = strip.mode.x;
+    var rgb = c.rgb;
+    var alpha = t.a;
+    if (strip.mode.y != 0u) {
+        // Three stages (material block flag bit 1): the bitmap squared,
+        // squared again, then blended to the bitmap by the vertex colour:
+        // (1 - v) * t^4 + v * t.
+        let t2 = t.rgb * t.rgb;
+        rgb = (vec3<f32>(1.0) - in.colour.rgb) * (t2 * t2) + in.colour.rgb * t.rgb;
+    }
+    if (strip.mode.z != 0u) {
+        // The flare pass (0x0002e11f..0x0002e15b): V1 = s (1 - v), R0 =
+        // t^2, R1 = R0^2, V0 = v t; the final combiner V1 R0 R1 + V0, its
+        // alpha the vertex alpha.
+        let t2 = t.rgb * t.rgb;
+        let v1 = strip.values.x * (vec3<f32>(1.0) - in.colour.rgb);
+        rgb = clamp(v1 * (t2 * t2 * t2) + in.colour.rgb * t.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        alpha = in.colour.a;
+    }
+    if (mode == 0u || mode == 7u) {
+        alpha = c.a;
+    }
+    if (mode == 1u || mode == 5u) {
+        rgb = rgb * in.colour.a + (1.0 - in.colour.a);
+    }
+    if (mode == 2u) {
+        rgb = rgb * in.colour.a + 0.5 * (1.0 - in.colour.a);
+    }
+    if (mode == 3u || mode == 4u || mode == 6u || mode == 7u) {
+        rgb = rgb * in.colour.a;
+    }
+    return vec4<f32>(rgb, alpha);
+}
+
+@fragment
+fn fs_strip_w(in: Out) -> Stored {
+    return w_stored(in, strip_combined(in));
 }

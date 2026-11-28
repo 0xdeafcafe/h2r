@@ -33,6 +33,7 @@ pub fn instance_attributes() -> [(u32, u64); REGISTERS] {
 }
 
 /// Layer in which the BSP decal decorator handler submits its passes.
+#[cfg(feature = "gpu")]
 pub const DECAL_LAYER: u8 = crate::layers_load::TRANSPARENT_LAYER;
 
 /// What a batch's pipeline and bindings are chosen by: the set (its
