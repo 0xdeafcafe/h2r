@@ -5,6 +5,9 @@
 //! crate's hooks build it without the `gpu` feature; `layer_pass`
 //! re-exports it.
 
+/// The structure material passes drawn in back-to-front order.
+pub const TRANSPARENT_LAYER: u8 = 15;
+
 /// One structure item of a layer draw's list as the skip sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkipItem {

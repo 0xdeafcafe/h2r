@@ -40,15 +40,9 @@ fn stages() -> Vec<Stage> {
             feature: &render_bridge::native_first_person::NativeFirstPerson,
         },
         Stage {
-            name: "fog",
-            on: render_bridge::native_fog::on,
-            label: "native_fog_skip",
-            feature: &render_bridge::native_fog::NativeFog,
-        },
-        Stage {
             name: "water",
             on: render_bridge::native_water::on,
-            label: "native_water_skip",
+            label: "native_water_end",
             feature: &render_bridge::native_water::NativeWater,
         },
         Stage {

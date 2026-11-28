@@ -86,11 +86,14 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
             let items = mem.u32(header + 12)?;
             (0..count).map(|i| mem.u32(items + 4 * i)).collect()
         };
-        let lights = list(0x10)?;
-        if !lights.is_empty() {
-            unimplemented!("one_frame: model widget lighting for {lights:#x?}");
-        }
+        let lit = list(0x10)?;
         let objects = list(0x14)?;
+        let lights = if lit.is_empty() {
+            Vec::new()
+        } else {
+            scene_extract::lights::listed(&crate::native_decorators::Mem(&mut *mem), &lit)
+                .unwrap_or_else(|| unimplemented!("one_frame: the model widget's lights do not read for {lit:#x?}"))
+        };
         let [top, left, bottom, right] = viewport.map(i32::from);
         let width = mem.u16(engine::view_records::SCREEN + 6)? as i32;
         let height = mem.u16(engine::view_records::SCREEN + 4)? as i32;
@@ -109,7 +112,7 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
         };
         let mut part = Overlay::new([width as u32, height as u32]);
         let clip = ClipRect { x: x as u32, y: y as u32, width: w as u32, height: h as u32 };
-        part.push_model_view(clip, OverlayModelView { camera, objects })
+        part.push_model_view(clip, OverlayModelView { camera, objects, lights })
             .expect("one_frame: model widget overlay item");
         crate::native_hud::place_model_view(mem, part);
         Ok(())

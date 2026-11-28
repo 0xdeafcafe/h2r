@@ -29,8 +29,7 @@ use crate::world::{LightmapKey, Owner, World};
 /// resolved once, at the load.
 pub const PER_DRAW: &str = "per-draw inputs";
 
-/// The structure material passes drawn in back-to-front order.
-pub const TRANSPARENT_LAYER: u8 = 15;
+pub use crate::layer_items::TRANSPARENT_LAYER;
 
 pub type Part = ((Owner, u8), (u32, u32, Option<LightmapKey>, u16));
 

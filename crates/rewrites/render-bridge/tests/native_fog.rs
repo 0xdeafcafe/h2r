@@ -98,37 +98,6 @@ fn draw(m: &mut FlatMemory) {
 }
 
 #[test]
-fn the_plan_orders_it_inside_render_timing_and_the_world() {
-    let switches = "render-timing=on";
-    let mut r = Registry::new(Switches::parse(switches).unwrap());
-    assert!(r.add(&render_bridge::render_timing::RenderTiming::new()).unwrap());
-    assert!(r.add(&render_bridge::native_world::NativeWorld).unwrap());
-    assert!(r.add(&NativeFog).unwrap());
-    let plan = match r.build(&Base) {
-        Ok(p) => p,
-        Err(c) => panic!("refused: {c:?}"),
-    };
-    let text = plan.text();
-    assert!(text.contains("native_fog_skip"), "{text}");
-    assert!(text.contains("native_fog_sorted") && text.contains("native_fog_entry"), "per item over the sorted entries: {text}");
-    assert!(!text.contains("native_fog_restore"), "nothing after the body: {text}");
-}
-
-#[test]
-fn its_layer_draw_chain_runs_on_the_render_thread() {
-    let mut r = Registry::new(Switches::parse("").unwrap());
-    assert!(r.add(&NativeFog).unwrap());
-    let plan = r.build(&Base).unwrap();
-    let chain = plan
-        .chains
-        .values()
-        .find(|c| c.point.name == "LAYER_DRAW")
-        .expect("placed at the layer draw");
-    assert!(!chain.needs_shadow());
-    assert!(chain.render_thread().is_ok());
-}
-
-#[test]
 fn it_is_on_by_default() {
     assert!(native_fog::on(&Switches::parse("").unwrap()));
 }

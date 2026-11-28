@@ -37,7 +37,7 @@ impl GuestRead for ReadMemory<'_> {
 fn read_call(mem: &dyn GuestMemory, esp: u32) -> Result<(DecalDecorator, Option<(u32, u32)>), String> {
     let arg = |n: u32| mem.u32(esp + 4 + 4 * n).map_err(|_| "unread stack");
     let layer = u8::try_from(arg(3)?).map_err(|_| "layer")?;
-    if layer != native_render::layers_load::TRANSPARENT_LAYER {
+    if layer != native_render::layer_items::TRANSPARENT_LAYER {
         return Err(format!("unexpected layer {layer}"));
     }
     let entry = arg(6)?;
