@@ -416,39 +416,31 @@ impl hooks::Feature for RenderHooks {
         .after_feature("coop-look-prediction");
 
         let camera = self.0.clone();
-        // Hold the game's HUD flag only for the duration of its draw.
+        // Hold the game's HUD flag only for the duration of its draw: the
+        // HUD is `one_frame`'s Rust, between its `Hud` and `HudEnd` rows.
         let hud_flag = Arc::new(Mutex::new(None));
         let saved_flag = hud_flag.clone();
-        b.raw()
-            .before(&points::UI_HUD_DRAW, "hide Theater HUD", move |call| {
-                if camera.lock().hide_hud {
-                    let mut guest = call.ctx.memory();
-                    if let Some(addr) = guest
-                        .u32(crate::cheats::HUD_GLOBALS)
-                        .ok()
-                        .filter(|&base| base != 0)
-                        .and_then(|base| base.checked_add(crate::cheats::HUD_SHOWN))
-                        && let Ok(shown) = guest.u8(addr)
-                        && guest.set_u8(addr, 0).is_ok()
-                    {
-                        *saved_flag.lock().unwrap_or_else(|e| e.into_inner()) = Some((addr, shown));
-                    }
-                }
-                Ok(Flow::Continue)
-            })
-            .after_feature("render-aspect")
-            .after_feature("native-hud")
-            .optional();
-        b.raw()
-            .after(&points::UI_HUD_DRAW, "restore game HUD flag", move |call| {
-                if let Some((addr, shown)) =
-                    hud_flag.lock().unwrap_or_else(|e| e.into_inner()).take()
+        b.render_row(hooks::render_rows::At::Hud, hooks::Kind::Before, "hide Theater HUD", move |rt, _| {
+            if camera.lock().hide_hud {
+                let mut guest = rt.memory();
+                if let Some(addr) = guest
+                    .u32(crate::cheats::HUD_GLOBALS)
+                    .ok()
+                    .filter(|&base| base != 0)
+                    .and_then(|base| base.checked_add(crate::cheats::HUD_SHOWN))
+                    && let Ok(shown) = guest.u8(addr)
+                    && guest.set_u8(addr, 0).is_ok()
                 {
-                    let _ = call.ctx.memory().set_u8(addr, shown);
+                    *saved_flag.lock().unwrap_or_else(|e| e.into_inner()) = Some((addr, shown));
                 }
-                Ok(())
-            })
-            .optional();
+            }
+        })
+        .after_feature("render-aspect");
+        b.render_row(hooks::render_rows::At::HudEnd, hooks::Kind::Before, "restore game HUD flag", move |rt, _| {
+            if let Some((addr, shown)) = hud_flag.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                let _ = rt.memory().set_u8(addr, shown);
+            }
+        });
 
         // The render's private random stream, shared with `render_rng`'s
         // feature: whichever enters first enters the frame.

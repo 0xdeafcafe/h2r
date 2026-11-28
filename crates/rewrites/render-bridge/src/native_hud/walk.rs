@@ -1,6 +1,7 @@
 //! The HUD walk in Rust (docs/graphics/native-hud-overlay.md, "The walk
-//! in Rust"): at `HUD_WALK` (and at each walk of `HUD_DEFINITIONS`) the
-//! widgets a definition shows and their inputs are worked out from the
+//! in Rust"): for each definition the HUD draw walks (the work of
+//! `HUD_WALK`, `0x0013a532`, under `HUD_DEFINITIONS`) the widgets a
+//! definition shows and their inputs are worked out from the
 //! definition and the player's HUD record (`hud_kit_core::walk`), each
 //! widget is laid out in Rust and the host draws it. The guest's walk
 //! never runs.

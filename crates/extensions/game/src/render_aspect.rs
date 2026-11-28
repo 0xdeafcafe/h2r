@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use gfx::external::{PixelRect, UiFit};
 use guest_layout::{GuestMemory, points};
 use hooks::{Builder, Feature, Flow, Manifest};
+use hooks::render_rows::At;
 use points::render_aspect::{
     ANCHOR, ANCHOR_READY, DOC, FLARE_COMPOSITE_DONE, FLARE_COMPOSITE_LOOP, FLARE_QUERY,
     FLARE_QUERY_END, FLARE_REFLECTION, FLARE_REFLECTION_END, GROUPS, MENU_FILL,
@@ -269,6 +270,10 @@ const LAYERS_FADE_RETURN: u32 = 0x0014_7c66;
 const START_SCREEN_FADE_RETURN: u32 = 0x0023_3782;
 const MODAL_FILL_RETURN: u32 = 0x0023_511d;
 const RASTER_RECT: u32 = 0x0048_5648;
+/// The motion sensor's group in the layout's stack, between `one_frame`'s
+/// [`At::HudSensor`] and [`At::HudSensorEnd`] rows. No guest address is
+/// this value.
+const SENSOR_GROUP: u32 = u32::MAX;
 
 fn fill_bounds(mem: &impl GuestMemory, esp: u32, bounds: u32) -> u32 {
     let view_fill = matches!(
@@ -663,7 +668,7 @@ impl Feature for RenderAspect {
             let gather = view_gather.clone();
             let projected = projected.clone();
             b.render_row(
-                hooks::render_rows::At::View,
+                At::View,
                 hooks::Kind::ObserveBefore,
                 "select the GPU projection",
                 move |rt, _| {
@@ -743,10 +748,10 @@ impl Feature for RenderAspect {
         }
 
         let layout = Arc::new(Mutex::new(Layout::default()));
-        for (point, hud) in [
-            (&points::UI_HUD_DRAW, true),
-            (&points::UI_RENDER_LAYERS, false),
-        ] {
+        // The fit a view's UI starts with: the HUD's, at `one_frame`'s
+        // HUD row, or the menu layers', at their entry. `bounds` is the
+        // layers' view rectangle (their second argument).
+        let begin_fit = {
             let (layout, size, position, sink) = (
                 layout.clone(),
                 self.size.clone(),
@@ -754,98 +759,121 @@ impl Feature for RenderAspect {
                 self.sink.clone(),
             );
             let projected = projected.clone();
-            b.raw()
-                .before(point, "fit this view's UI", move |c| {
-                    let output = size();
-                    let mut layout = layout.lock().unwrap_or_else(|e| e.into_inner());
-                    let was_active = layout.active.is_some();
-                    *layout = Layout::default();
-                    let has_returns = c.ctx.runtime().read_dispatch(|d| {
-                        if hud {
-                            d.has_generated(points::ui_render::HUD_RETURN.base)
-                                && d.has_generated(points::ui_render::HUD_HIDDEN_RETURN.base)
-                        } else {
-                            d.has_generated(points::ui_render::LAYERS_RETURN.base)
-                        }
-                    });
-                    if has_returns && ui_layout::stretch_ratio(output).is_some() {
-                        let mem = c.ctx.memory();
-                        // UI layers receive the bounds of the specific player
-                        // or fullscreen fallback view as their second argument.
-                        let bounds = if hud {
-                            None
-                        } else {
-                            c.cpu
-                                .esp
-                                .checked_add(8)
-                                .and_then(|at| GuestMemory::u32(&*mem, at).ok())
-                        };
-                        let rect = bounds
-                            .and_then(|addr| viewport(&*mem, addr))
-                            .or_else(|| viewport(&*mem, 0x004b_9dd0))
-                            .unwrap_or(PixelRect {
-                                x: 0,
-                                y: 0,
-                                width: 640,
-                                height: 480,
-                            });
-                        layout.active = Some(Canvas {
-                            output,
-                            projection_factor: projection_factor(&*mem, output),
-                            projected_points_fitted: projected.load(Ordering::Relaxed),
-                            rect,
-                            hud,
-                            pinned: hud && position() == crate::setting_defs::HUD_PINNED,
+            Arc::new(move |mem: &mut runtime::Guest, hud: bool, has_returns: bool, bounds: Option<u32>| {
+                let output = size();
+                let mut layout = layout.lock().unwrap_or_else(|e| e.into_inner());
+                let was_active = layout.active.is_some();
+                *layout = Layout::default();
+                if has_returns && ui_layout::stretch_ratio(output).is_some() {
+                    let rect = bounds
+                        .and_then(|addr| viewport(&*mem, addr))
+                        .or_else(|| viewport(&*mem, 0x004b_9dd0))
+                        .unwrap_or(PixelRect {
+                            x: 0,
+                            y: 0,
+                            width: 640,
+                            height: 480,
                         });
+                    layout.active = Some(Canvas {
+                        output,
+                        projection_factor: projection_factor(&*mem, output),
+                        projected_points_fitted: projected.load(Ordering::Relaxed),
+                        rect,
+                        hud,
+                        pinned: hud && position() == crate::setting_defs::HUD_PINNED,
+                    });
+                }
+                if hud {
+                    *HUD_VIEW.lock().unwrap_or_else(|e| e.into_inner()) = layout.active;
+                    publish_hud_corner(layout.active);
+                    HUD_ANCHOR.store(
+                        layout.active.is_some_and(|canvas| canvas.pinned),
+                        Ordering::Relaxed,
+                    );
+                    // The window the HUD drew in is the UI's window
+                    // too, so `render.stats` reports it in a match
+                    // with no menu scope; the menu's fit is its own.
+                    let mut menu = MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
+                    if !MENU_SEEN.swap(true, Ordering::Relaxed) || menu.0 != output {
+                        *menu = (output, ui_layout::menu_fit(output, [320.0, 240.0]).unwrap_or(UiFit::IDENTITY.transform));
                     }
-                    if hud {
-                        *HUD_VIEW.lock().unwrap_or_else(|e| e.into_inner()) = layout.active;
-                        publish_hud_corner(layout.active);
-                        HUD_ANCHOR.store(
-                            layout.active.is_some_and(|canvas| canvas.pinned),
-                            Ordering::Relaxed,
-                        );
-                        // The window the HUD drew in is the UI's window
-                        // too, so `render.stats` reports it in a match
-                        // with no menu scope; the menu's fit is its own.
-                        let mut menu = MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
-                        if !MENU_SEEN.swap(true, Ordering::Relaxed) || menu.0 != output {
-                            *menu = (output, ui_layout::menu_fit(output, [320.0, 240.0]).unwrap_or(UiFit::IDENTITY.transform));
-                        }
-                    } else {
-                        MENU_SEEN.store(true, Ordering::Relaxed);
-                        *MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) =
-                            (output, layout.current().unwrap_or(UiFit::IDENTITY).transform);
-                    }
-                    if was_active || layout.active.is_some() {
-                        sink.set_fit(&mut c.ctx.memory(), layout.current());
-                    }
-                    Ok(Flow::Continue)
-                })
-                .context_only()
-                .after_feature("native-hud")
-                .optional();
-        }
-        for point in [
-            &points::ui_render::HUD_RETURN,
-            &points::ui_render::HUD_HIDDEN_RETURN,
-            &points::ui_render::LAYERS_RETURN,
-        ] {
+                } else {
+                    MENU_SEEN.store(true, Ordering::Relaxed);
+                    *MENU_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) =
+                        (output, layout.current().unwrap_or(UiFit::IDENTITY).transform);
+                }
+                if was_active || layout.active.is_some() {
+                    sink.set_fit(mem, layout.current());
+                }
+            })
+        };
+        let finish_fit = {
             let (layout, sink) = (layout.clone(), self.sink.clone());
-            b.raw()
-                .before(point, "finish this view's UI", move |c| {
-                    let mut layout = layout.lock().unwrap_or_else(|e| e.into_inner());
-                    if layout.active.is_some() {
-                        sink.set_fit(&mut c.ctx.memory(), None);
-                        *layout = Layout::default();
-                        *HUD_VIEW.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                    }
-                    Ok(Flow::Continue)
-                })
-                .context_only()
-                .after_feature("native-hud")
-                .optional();
-        }
+            Arc::new(move |mem: &mut runtime::Guest| {
+                let mut layout = layout.lock().unwrap_or_else(|e| e.into_inner());
+                if layout.active.is_some() {
+                    sink.set_fit(mem, None);
+                    *layout = Layout::default();
+                    *HUD_VIEW.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                }
+            })
+        };
+        // The HUD is `one_frame`'s Rust (docs/graphics/native-hud-overlay.md,
+        // "The HUD draw in Rust"): its fit is set and cleared at its rows.
+        let begin = begin_fit.clone();
+        b.render_row(At::Hud, hooks::Kind::Before, "fit this view's UI", move |rt, _| {
+            begin(&mut rt.memory(), true, true, None);
+        });
+        let finish = finish_fit.clone();
+        b.render_row(At::HudEnd, hooks::Kind::Before, "finish this view's UI", move |rt, _| {
+            finish(&mut rt.memory());
+        });
+        // The motion sensor's group: held at its anchor (id 2, bottom
+        // left) from the anchor's placing to the sensor's draw.
+        let (on_sensor, sink) = (layout.clone(), self.sink.clone());
+        b.render_row(At::HudSensor, hooks::Kind::Before, "place the anchored HUD group", move |rt, at| {
+            let mut l = on_sensor.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(canvas) = l.active.filter(|canvas| canvas.hud) else { return };
+            let mut mem = rt.memory();
+            let point = at
+                .base
+                .checked_add(4)
+                .and_then(|y| Some([GuestMemory::f32(&*mem, at.base).ok()?, GuestMemory::f32(&*mem, y).ok()?]))
+                .unwrap_or_else(|| canvas.centre());
+            let fit = canvas.fit(Some((at.count, point)));
+            l.groups.push((SENSOR_GROUP, fit));
+            sink.set_fit(&mut mem, fit);
+        });
+        let (on_sensor_end, sink) = (layout.clone(), self.sink.clone());
+        b.render_row(At::HudSensorEnd, hooks::Kind::Before, "restore the enclosing HUD layout", move |rt, _| {
+            let mut l = on_sensor_end.lock().unwrap_or_else(|e| e.into_inner());
+            if l.end_group(SENSOR_GROUP) {
+                sink.set_fit(&mut rt.memory(), l.current());
+            }
+        });
+        let begin = begin_fit;
+        b.raw()
+            .before(&points::UI_RENDER_LAYERS, "fit this view's UI", move |c| {
+                let has_returns = c.ctx.runtime().read_dispatch(|d| d.has_generated(points::ui_render::LAYERS_RETURN.base));
+                let mut mem = c.ctx.memory();
+                // UI layers receive the bounds of the specific player
+                // or fullscreen fallback view as their second argument.
+                let bounds = c.cpu.esp.checked_add(8).and_then(|at| GuestMemory::u32(&*mem, at).ok());
+                begin(&mut mem, false, has_returns, bounds);
+                Ok(Flow::Continue)
+            })
+            .context_only()
+            .after_feature("native-hud")
+            .optional();
+        let finish = finish_fit;
+        b.raw()
+            .before(&points::ui_render::LAYERS_RETURN, "finish this view's UI", move |c| {
+                finish(&mut c.ctx.memory());
+                Ok(Flow::Continue)
+            })
+            .context_only()
+            .after_feature("native-hud")
+            .optional();
         for (begin, end, query) in [
             (&FLARE_QUERY, &FLARE_QUERY_END, true),
             (&FLARE_REFLECTION, &FLARE_REFLECTION_END, false),

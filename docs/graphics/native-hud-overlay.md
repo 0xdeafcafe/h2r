@@ -1,7 +1,7 @@
 # The HUD on the overlay
 
-Status: Partly built. Every HUD and menu shader quad (a HUD widget's, a training frame's, a navpoint's, and a menu shader bitmap's) is drawn from its shader's Rust material at `HUD_QUAD_SETUP` with no guest shader setup, and a HUD bitmap or text widget's Rust layout draws with no guest draw, from its first draw: nothing waits on a guest draw to prove it, and a quad or widget Rust cannot draw panics by name (`hud: ...`). A screen-effect widget's body is left out; its effect's draw is the post's. Rust walks the definitions a HUD record names in the guest's order, and a string draw's site's strings are laid out and drawn by Rust as text runs. The motion sensor's place and draw calls are worked out in Rust, and its call is Rust's: the host draws them, and the guest's body never runs (the host's target and composite are not built, and the call panics by name). The HUD's overlay items are tagged `ViewSlot::Hud`, a menu shader bitmap's `ViewSlot::Ui`. What the overlay keeps is counted by kind and cause. Pixel parity needs a live check.
-Code: `crates/rewrites/render-bridge/src/native_hud/hud_overlay.rs`, `hud_inputs.rs`, `kept.rs`, `walk.rs`, `strings.rs`, `definitions.rs`, `sensor.rs`, `crates/rewrites/hud-kit-core/src/walk.rs`, `crates/rewrites/scene-extract/src/hud.rs`, `crates/rewrites/engine/src/hud_effects.rs`, `hud_sensor.rs`, `crates/extensions/game/src/hud_overlay.rs`, `hud_native.rs`, `crates/rewrites/native-render/src/hud_material.rs`, `ui_gpu.rs`, `overlay.rs`, `layer_pass/animation.rs`. Tests: `crates/rewrites/render-bridge/tests/native_hud.rs`, the unit tests of `hud_material.rs`, `hud_inputs.rs`, `kept.rs`, `hud_native.rs`, `hud_effects.rs`, `hud_sensor.rs`, `scene-extract`'s `hud.rs`, `native_hud/walk.rs`, `native_hud/strings.rs`, `native_hud/definitions.rs` and `native_hud/sensor.rs`, and `hud-kit-core/src/walk_tests.rs`.
+Status: Partly built. Every HUD and menu shader quad (a HUD widget's, a training frame's, a navpoint's, and a menu shader bitmap's) is drawn from its shader's Rust material at `HUD_QUAD_SETUP` with no guest shader setup, and a HUD bitmap or text widget's Rust layout draws with no guest draw, from its first draw: nothing waits on a guest draw to prove it, and a quad or widget Rust cannot draw panics by name (`hud: ...`). A screen-effect widget's body is left out; its effect's draw is the post's. Rust walks the definitions a HUD record names in the guest's order, and a string draw's site's strings are laid out and drawn by Rust as text runs. The motion sensor's place and draw calls are worked out in Rust, and its call is Rust's: the host draws them, and the guest's body never runs (the host's target and composite are not built, and the call panics by name). The HUD draw itself (`0x001917eb` and the render `0x0013954b`) is `one_frame`'s Rust, with no layer begin or end, and the black overlay's rectangles are fills ([the HUD draw in Rust](#the-hud-draw-in-rust)). The HUD's overlay items are tagged `ViewSlot::Hud`, a menu shader bitmap's `ViewSlot::Ui`. What the overlay keeps is counted by kind and cause. Pixel parity needs a live check.
+Code: `crates/rewrites/render-bridge/src/one_frame/hud.rs`, `crates/rewrites/render-bridge/src/native_hud/hud_overlay.rs`, `screen_draw.rs`, `hud_inputs.rs`, `kept.rs`, `walk.rs`, `strings.rs`, `definitions.rs`, `sensor.rs`, `crates/rewrites/hud-kit-core/src/walk.rs`, `crates/rewrites/scene-extract/src/hud.rs`, `crates/rewrites/engine/src/hud_effects.rs`, `hud_sensor.rs`, `crates/extensions/game/src/hud_overlay.rs`, `hud_native.rs`, `crates/rewrites/native-render/src/hud_material.rs`, `ui_gpu.rs`, `overlay.rs`, `layer_pass/animation.rs`. Tests: `crates/rewrites/render-bridge/tests/native_hud.rs`, `tests/one_frame_overlay.rs`, `one_frame/hud.rs`'s, the unit tests of `hud_material.rs`, `hud_inputs.rs`, `kept.rs`, `hud_native.rs`, `hud_effects.rs`, `hud_sensor.rs`, `scene-extract`'s `hud.rs`, `native_hud/walk.rs`, `native_hud/strings.rs`, `native_hud/definitions.rs` and `native_hud/sensor.rs`, and `hud-kit-core/src/walk_tests.rs`.
 Switch: `impl.render.native` (on). The material, the walk and the strings are not switchable. See [switches.md](../runtime/switches.md).
 
 The guest gates each HUD bitmap or text widget; the overlay draws its quad at the shader quad, before the guest's shader setup, in place of the guest's draw. The producers are in [native-ui-producers.md](native-ui-producers.md).
@@ -100,21 +100,67 @@ Skipping the setup leaves the shader cache at `0x00485b48` as the last guest set
 
 Counters (`render.stats`, `native_ui_overlay_hud_rust_*`): `drawn`, `refused`; a menu shader bitmap's quad counts in `native_ui_overlay_menu_shader_quads`. `render.scene` splits `refused` by cause (`refused_<cause>`: `HudRefusal::name`, or `inputs` for a quad, provider or clock that does not read; `hud_native::refusal_counters`).
 
+## The HUD draw in Rust
+
+`one_frame` draws a local user's HUD itself (`render_bridge::one_frame::hud::draw`, from `alternate::player`): the work of `0x001917eb` and of the HUD render it jumps to, `0x0013954b`. Neither guest body runs, and neither does the HUD's layer begin `0x00044370` or end `0x000445d0`, whose restore-stipple branch calls `SetStipple`.
+
+```mermaid
+flowchart TD
+  P[alternate::player, user not -1] --> S[HUD scope, row Hud]
+  S --> N[navpoints 0x0019188c, messages 0x0024cf66]
+  N --> G{HUD_SHOWN}
+  G -->|no| X[0x0013ac42]
+  G -->|yes| F[fade scale into 0x004e69c0]
+  F --> D{engine and unit overlay only?}
+  D -->|no| R[record 0x0013992a, 0x001393f3]
+  R --> W[walk_definitions]
+  W --> M[sensor: anchor, row HudSensor, HUD_SENSOR_DRAW, row HudSensorEnd]
+  M --> T[0x0015ea50, indicators 0x00200462, training 0x001e6fe0]
+  T --> B[HUD_BLACK_OVERLAY]
+  D -->|yes| B
+  B --> E[record slot cleared, scope closed, row HudEnd]
+```
+
+| Guest call kept | What it does | Its draws |
+|---|---|---|
+| `0x0014de70`, `0x00159170`, `0x00155760`, `HUD_SHOWN`, `0x0013ac42`, `0x001591e0`, `0x0015dea0`, `0x00161b60`, `0x0013992a`, `0x001393f3`, `0x0015fef0`, `0x0013a690`, `0x001396c7` | the unit, the gates, the fade scale, the record and the sensor's anchor | none |
+| navpoints `0x0019188c`, `0x00192129`, `0x0024da7d`; messages `0x0024cf66`; the engine's HUD `0x0015ea50`; indicators `0x00200462`; training `0x001e6fe0` | their state and layout | shader quads (`HUD_QUAD_SETUP`), strings (`STRING_DRAW`), the UI's inline rectangle (`0x0004b252`) |
+| `HUD_SENSOR_DRAW` | Rust's call ([the motion sensor in Rust](#the-motion-sensor-in-rust)), behind the Halo 1 HUD's hook | Rust's |
+| `HUD_BLACK_OVERLAY` and its respawn text `0x00161420` | the spawn fade's state | screen rectangles: `SCREEN_RECTS_BEGIN` `0x00036580` is a `ret`, `SCREEN_RECT` `0x00036880` one fill in the view's window (`native_hud::screen_rect`) |
+
+`HUD_DEFINITIONS` is not called: `native_hud::walk_definitions` does its work ([the definitions in Rust](#the-definitions-in-rust)).
+
+Render rows (`hooks::render_rows::At`), run by `one_frame` as its other rows are:
+
+| Row | When | `Records` | Who |
+|---|---|---|---|
+| `Hud` | before the HUD | the view record, the user | `render_aspect` sets the HUD's fit; the Theater hides the HUD |
+| `HudSensor` | after the sensor's anchor | the anchor's two floats, the anchor id (2) | `render_aspect` holds the sensor at its anchor |
+| `HudSensorEnd` | after the sensor | as `HudSensor` | `render_aspect` restores the HUD's fit |
+| `HudEnd` | after the HUD | as `Hud` | `render_aspect` clears the fit; the Theater restores the HUD flag |
+
+| Rule | Why |
+|---|---|
+| The calls keep their frames under `0x300` bytes of the entry's stack, where the record (`0x27c` bytes) and the sensor's anchor and point live | the guest kept them in its frame |
+| The HUD scope (`native_hud::hud_scope`, `kept::in_hud`) opens before the navpoints and closes after the black overlay | the guest's scope ran from `0x001917eb` to the render's returns |
+| The sensor's point is the slot's offset (`0x0047ff40`) plus the anchor, less the window's corner, truncated as `cvttss2si` (`hud::sensor_point`) | `0x00139630`..`0x0013967a` |
+
+Tests: `one_frame::hud`'s (the call order, no layer call, the record slot, the sensor's point), `screen_draw`'s `a_screen_rectangle_is_one_fill_in_its_window`, `tests/one_frame_overlay.rs` (the menu's, the HUD's and the fade's items reach the sealed frame), `tests/native_hud.rs`'s `the_hud_definitions_and_walk_have_no_hook`.
+
 ## The walk in Rust
 
 The guest's walk of a HUD definition (`0x0013a532`) is ported to `hud_kit_core::walk`, with no guest types; `scene_extract::hud` reads what it needs. A bitmap widget (`0x0022aff1`) or text widget (`0x0022aa16`) is laid out and drawn by Rust; the guest's walk and its widget draws never run.
 
-Every walk is Rust's: at `HUD_WALK` the widgets shown are laid out and drawn in order, and at `HUD_DEFINITIONS` Rust walks every definition the record names ([the definitions in Rust](#the-definitions-in-rust)). What Rust does not lay out is a named panic.
+Every walk is Rust's: the HUD draw walks every definition the record names ([the definitions in Rust](#the-definitions-in-rust)), laying out and drawing the widgets shown in order. What Rust does not lay out is a named panic.
 
 ```mermaid
 flowchart LR
-  W[HUD_WALK 0x0013a532] --> S[Rust: state words, gate, inputs = shown list]
+  W[walk::enter, guest 0x0013a532] --> S[Rust: state words, gate, inputs = shown list]
   Q[override seam] -.->|gate, inputs| S
   S --> O[Rust loop: lay out, draw, next]
   Q -.->|string, sprite, scale| L
   O --> L[Rust layout: sprite, anchor, effects, quads, globals]
   L --> H[rust_hud_widget: Rust material, one pass, the anchor's fit]
-  H --> R[return: guest walk left out]
 ```
 
 | Part | Guest | Rust |
@@ -168,7 +214,7 @@ The string draw's changes (`0x0022d2ee`) are `hud_overlay::substituted`:
 
 Menus shape through `UiText::shape`, which takes no button glyph: only a caller that checks the glyph quads against the guest's uses `shape_buttons`.
 
-The loop (`walk::enter` at `HUD_WALK`, `native_hud::own_walk`):
+The loop (`walk::enter`, `native_hud::own_walk`):
 
 | Rule | Why |
 |---|---|
@@ -177,7 +223,7 @@ The loop (`walk::enter` at `HUD_WALK`, `native_hud::own_walk`):
 | A screen effect is a widget of the walk: its call is made in the walk's order, and a mode with no effect calls nothing | the guest's widget does the same |
 | Each widget is laid out after the widgets before it are drawn and their globals written | a layout reads what the earlier draws leave |
 
-Hooks (`native_hud::place_walk`, feature `native-hud`, optional): `HUD_WALK` before. The quad hooks run inside `native_hud_rust_quad` at `HUD_QUAD_SETUP`.
+No hook sits at `HUD_WALK`: its one caller, `HUD_DEFINITIONS`, never runs. The quad hooks run inside `native_hud_rust_quad` at `HUD_QUAD_SETUP`.
 
 Counters (`render.scene`, `native_ui_overlay_hud_walk_*`): `loop_owned`, `drawn`, `host`, `text_drawn`, `text_host`, `empty`, `texture`, `text_empty`, `screen_called`.
 
@@ -198,7 +244,7 @@ Rank 0 is Halo 1's (`h1_hud_text`), rank 1 the kit's: their widgets never overla
 
 ### The definitions in Rust
 
-The HUD render (`0x0013954b`) fills the player's HUD record and calls `0x001394b9` (`points::HUD_DEFINITIONS`, ESI the record, EDI the user), which writes the record to `[0x00510c4c] + 0x1bc` and walks each definition the record names through `HUD_WALK` (Code, `h2 disasm 0x001394b9`). `hud_kit_core::walk::definitions` gives the same walks in the same order; `native_hud::definitions` reads them.
+The HUD render (`0x0013954b`) fills the player's HUD record and calls `0x001394b9` (`points::HUD_DEFINITIONS`, ESI the record, EDI the user), which writes the record to `[0x00510c4c] + 0x1bc` and walks each definition the record names through `HUD_WALK` (Code, `h2 disasm 0x001394b9`). The HUD draw in Rust does that work itself (`native_hud::walk_definitions`): `hud_kit_core::walk::definitions` gives the same walks in the same order, and `native_hud::definitions` reads them.
 
 | Step | Record word | Slot |
 |---|---|---|
@@ -215,18 +261,18 @@ A word of -1 names no definition and is skipped.
 
 | Rule | Why |
 |---|---|
-| Rust writes the record to `[0x00510c4c] + 0x1bc` (`definitions::bind`), walks each definition with its own walk (`walk::enter`, `own_walk`) and leaves the body out | the walks read nothing else the body sets |
+| Rust writes the record to `[0x00510c4c] + 0x1bc` (`definitions::bind`) and walks each definition with its own walk (`walk::enter`, `own_walk`) | the walks read nothing else the body sets |
 | A record or the UI globals that do not read panic by name | no guest body runs to walk them |
 
-Hooks (`native_hud::place_definitions`, with `place_walk`): `HUD_DEFINITIONS` before.
+No hook sits at `HUD_DEFINITIONS`: its one caller is the HUD render, which never runs.
 
 ### The motion sensor in Rust
 
-After the definitions the HUD render calls `0x001a2823` (`points::HUD_SENSOR_DRAW`, EAX its point, ECX the user) when `0x0015fef0` allows it and the record's word at `+0x3c` is -1 (`0x001395fa`..`0x00139685`). The call is Rust's: `native_hud::sensor::plan` works out the draws it asks for from `engine::hud_sensor` and hands them to the host (`Host::motion_sensor`); the guest's body, its blip draws `0x00254490` and its composite `0x002548f0` never run (Code, `h2 disasm 0x0013954b 120`, `h2 disasm 0x001a2823 100`, `h2 disasm 0x001a2197 40`).
+After the definitions the HUD draw calls `0x001a2823` (`points::HUD_SENSOR_DRAW`, EAX its point, ECX the user) when `0x0015fef0` allows it and the record's word at `+0x3c` is -1 (`0x001395fa`..`0x00139685`). The call is Rust's: `native_hud::sensor::plan` works out the draws it asks for from `engine::hud_sensor` and hands them to the host (`Host::motion_sensor`); the guest's body, its blip draws `0x00254490` and its composite `0x002548f0` never run (Code, `h2 disasm 0x0013954b 120`, `h2 disasm 0x001a2823 100`, `h2 disasm 0x001a2197 40`).
 
 ```mermaid
 flowchart LR
-  R[HUD render: anchor 2 + centre table - window corner] --> D[HUD_SENSOR_DRAW 0x001a2823]
+  R[HUD draw: anchor 2 + centre table - window corner] --> D[HUD_SENSOR_DRAW 0x001a2823]
   D -->|camera mode 2 or 3| N[nothing]
   D --> P[sensor::plan]
   P --> B[10 frames of the ring: each blip as its draw 0x00254490's quad]
@@ -268,7 +314,7 @@ The target's alpha is the clear's zero, so the composite adds the target scaled 
 
 Hook (`native_hud::place_sensor`): `HUD_SENSOR_DRAW` before, optional, sitting inside `h1-hud-text`'s hook. Tests: `native_hud::sensor`'s (the call frame, reads, causes), `hud_sensor`'s `a_blips_quad_*`, `a_pulsing_blip_*` and `a_bitmap_not_in_the_texture_cache_*`, `native_render::hud_sensor`'s (the words, the list, its plan) and `ui_gpu`'s `the_motion_sensor_draws_its_target_then_composites_it_by_the_hud_value` (the passes on known bitmaps, read back).
 
-The rest of the HUD render `0x0013954b` (the record's fill `0x0013992a`, then `0x0015ea50`, `0x00200462` and `0x001e6fe0` after the sensor: the messages and training) and the screen effect's draw from the scene are as before; the effect is the post's transaction over `0x0002d140`.
+The rest of the HUD draw is in [the HUD draw in Rust](#the-hud-draw-in-rust). A screen effect's draw from the scene is the post's transaction over `0x0002d140`.
 
 ## Strings
 
@@ -332,7 +378,7 @@ A text run's combiner (`Combiner::TextureAlpha`) samples coverage alone, so a co
 - That an overlay pass (`OverlayPass`) places a quad on the same pixels as the widget pass: it does not snap positions to sixteenths (`raster_position`).
 
 - That every retail widget's Rust layout is the one the game shows: no `hud walk:` panic on retail definitions, and the HUD kit's and a converted Halo 1 HUD's widgets show what their seam answers.
-- That the image has `HUD_DEFINITIONS`' resume sites (`definitions_resume` counts a call without them), and that the HUD render reads nothing `0x001394b9` leaves in EAX or the walks leave in memory beyond their widgets' globals (**S**: `0x001395fa` pushes `[ebp-4]` next).
+- That the HUD's guest calls reach no D3D call beyond the seams above (**S**: the direct call graph reaches none; the engine's HUD `0x0015ea50` is a virtual call it does not follow), and that the black overlay's fill in the view's window lands where the guest's viewport put its rectangle.
 - That the walk's caller reads nothing the walk leaves in a register (**S**: `0x001394b9` loads EAX after each call), and that a widget drawing nothing writes no global (the loop gives such a widget back to the guest).
 - That a button glyph proves: a coloured glyph magnified in its page takes each pixel's colour unfiltered, and `text_layout::lines` breaks where `0x0013fd20` does for the characters `shape` takes.
 - That the clock `[0x0054d5b8]` does not move between the walk's entry and a widget's draw (a stick's frame is read at the layout).

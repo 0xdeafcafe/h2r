@@ -211,7 +211,7 @@ pub const TRANSPARENT_GEOMETRY_QUEUED: Point = Point::new(
 pub mod ui_render {
     use super::{Point, Sig};
     pub use super::{
-        UI_FADE_DRAW as FADE_DRAW, UI_HUD_DRAW as HUD_DRAW, UI_LOADING_DRAW as LOADING_DRAW,
+        UI_FADE_DRAW as FADE_DRAW, UI_LOADING_DRAW as LOADING_DRAW,
         UI_OVERLAY_RECT_DRAW as OVERLAY_RECT_DRAW,
     };
 
@@ -249,9 +249,6 @@ pub mod ui_render {
     pub const LAYERS_RETURN: Point = Point::new("UI_LAYERS_RETURN", 0x0014_7cb9, Sig::Site, DOC);
     pub const ITEM_CALL: Point = Point::new("UI_ITEM_CALL", 0x0023_5445, Sig::Site, DOC);
     pub const ITEM_RETURN: Point = Point::new("UI_ITEM_RETURN", 0x0023_544d, Sig::Site, DOC);
-    pub const HUD_RETURN: Point = Point::new("UI_HUD_RETURN", 0x0013_96b9, Sig::Site, DOC);
-    pub const HUD_HIDDEN_RETURN: Point =
-        Point::new("UI_HUD_HIDDEN_RETURN", 0x0013_96c6, Sig::Site, DOC);
     // The frame tail calls both helpers with two stack arguments. Each
     // return site is before RET 8, with ESP back at its entry value.
     pub const TAIL_COPY: Point = Point::new("TAIL_COPY", 0x0003_51a0, Sig::Site, DOC);
@@ -1420,6 +1417,17 @@ points! { ALL;
     /// The batch's end (`0x00036560`): no arguments, `ret`. With
     /// `[0x004c1a18]` set it calls [`SCREEN_STATE_RESET`] with 1.
     SCREEN_QUADS_END @ 0x0003_6560: [fn() ret 0]; "docs/graphics/native-renderer.md";
+    /// The screen rectangles' state (`0x00036580`): alpha blending, no
+    /// texture; no arguments, `ret`. Called before [`SCREEN_RECT`] by the
+    /// HUD's black overlay (`0x00159880`) and its respawn text
+    /// (`0x00161420`). `render_bridge` makes it a `ret`: the fill carries
+    /// its blend.
+    SCREEN_RECTS_BEGIN @ 0x0003_6580: [fn() ret 0]; "docs/graphics/native-hud-overlay.md";
+    /// One screen rectangle (`0x00036880`): EAX four `f32` (alpha, red,
+    /// green, blue), stack `(&rect)`, four `i16` (top, left, bottom,
+    /// right) in the view's window, `ret 4`. `render_bridge` lists it as
+    /// one fill of the scene's overlay.
+    SCREEN_RECT @ 0x0003_6880: [fn(colour: eax, rect: stack 0) ret 4]; "docs/graphics/native-hud-overlay.md";
     /// The device state's reset after a screen-quad batch (`0x0001e930`):
     /// clears the combiner block at `0x00484f68` and sets the render
     /// states back. Stdcall `(flag)`, `ret 4`. Its only callers are

@@ -1,6 +1,6 @@
 //! Dispatch sites for fitting each on-screen HUD group to its own anchor.
 use super::{
-    Point, RENDER_ALTERNATE_VIEW, RENDER_GAME_VIEW, Sig, UI_HUD_DRAW, UI_RENDER_LAYERS, ui_render,
+    Point, RENDER_ALTERNATE_VIEW, RENDER_GAME_VIEW, Sig, UI_RENDER_LAYERS, ui_render,
 };
 
 pub const DOC: &str = "docs/graphics/high-resolution.md";
@@ -48,17 +48,10 @@ pub const VOLUME_END: Point = Point::new("VOLUME_END", 0x0004_fde5, Sig::Site, D
 pub const FLARE_COMPOSITE_LOOP: Point = Point::new("FLARE_COMPOSITE_LOOP", 0x0004_7732, Sig::Site, DOC);
 pub const FLARE_COMPOSITE_DONE: Point = Point::new("FLARE_COMPOSITE_DONE", 0x0004_7863, Sig::Site, DOC);
 // Return PC at the call to the HUD anchor helper and the end of the
-// producer using that anchor. The sensor blips have their own call and
-// use the same bottom-left origin as the motion sensor bitmap widget.
-// Their END is past the sensor draw's return 0x0013968a, which a return
-// resumes without a hook: 0x0013968a (`mov eax, ebx`) falls through to
-// the next producer's call at 0x0013968c, and the draw's skip jump
-// (0x0013967e) lands on 0x0013968a too, so both paths reach it.
-pub const GROUPS: [(u32, Point); 6] = [
-    (
-        0x0013_9628,
-        Point::new("HUD_SENSOR_LAYOUT_END", 0x0013_968c, Sig::Site, DOC),
-    ),
+// producer using that anchor. The motion sensor's group is not here: the
+// HUD draw is `one_frame`'s Rust, which runs the `HudSensor` and
+// `HudSensorEnd` render rows around it.
+pub const GROUPS: [(u32, Point); 5] = [
     (
         0x0020_0573,
         Point::new("HUD_INDICATOR_LAYOUT_END", 0x0020_07b2, Sig::Site, DOC),
@@ -104,10 +97,7 @@ pub fn instruction_entries() -> impl Iterator<Item = u32> {
     [
         RENDER_GAME_VIEW.base,
         RENDER_ALTERNATE_VIEW.base,
-        UI_HUD_DRAW.base,
         UI_RENDER_LAYERS.base,
-        ui_render::HUD_RETURN.base,
-        ui_render::HUD_HIDDEN_RETURN.base,
         ui_render::LAYERS_RETURN.base,
         VIEW_PROJECTION_TERMS.base,
         OCEAN_GRID_ASPECT.base,

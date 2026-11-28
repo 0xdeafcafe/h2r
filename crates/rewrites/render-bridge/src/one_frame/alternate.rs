@@ -4,7 +4,7 @@ use engine::light_constants::Fpu;
 use engine::view_records::record;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
-use guest_layout::points::{UI_FADE_DRAW, UI_HUD_DRAW};
+use guest_layout::points::UI_FADE_DRAW;
 use scene_extract::layout::camera::RENDER_CAMERA;
 
 const VIEW_INDEX: u32 = 0x004b_9ed4;
@@ -13,10 +13,12 @@ const VIEW_CONTROLLER: u32 = 0x004b_9edc;
 const CINEMATIC_OVERLAYS: u32 = 0x0013_c780;
 const SPLIT_DIVIDERS: u32 = 0x0013_e635;
 
+// The HUD is Rust's (`super::hud`). The fade's body is Rust's
+// (`native_hud::fade`), and the overlays' and dividers' draws are
+// (`native_hud::screen_draw`, the string draw, the UI inline rectangle).
 pub(super) const GUEST_CALLS: &[u32] = &[
     CINEMATIC_OVERLAYS,
     SPLIT_DIVIDERS,
-    UI_HUD_DRAW.base,
     UI_FADE_DRAW.base,
 ];
 
@@ -40,13 +42,14 @@ pub(super) fn display_camera(m: &mut dyn GuestMemory, source: u32, stack: u32, f
     m.write(crate::view_setup::CONTEXT + 0x18, &projected)
 }
 
-/// 0x2bc8a: the player's HUD, fade and controller's UI over this view.
-pub(super) async fn player(cx: &Cx, addr: u32) -> Result<(), EntryError> {
+/// 0x2bc8a: the player's HUD (Rust's, [`super::hud`]), fade and
+/// controller's UI over this view.
+pub(super) async fn player(cx: &Cx, addr: u32, fpu: Fpu, rows: super::hud::Rows<'_>) -> Result<(), EntryError> {
     let (user, controller) = cx.read(|m| {
         Ok::<_, MemFault>((m.u32(VIEW_USER)?, m.u32(VIEW_CONTROLLER)?))
     })?;
     if user != u32::MAX {
-        cx.call(GuestCall::new(UI_HUD_DRAW.base)).await?;
+        super::hud::draw(cx, addr, fpu, rows).await?;
     }
     cx.call(GuestCall::new(UI_FADE_DRAW.base)).await?;
     super::menu::ui(cx, u32::MAX, controller, addr + record::SCRATCH + record::VIEWPORT).await

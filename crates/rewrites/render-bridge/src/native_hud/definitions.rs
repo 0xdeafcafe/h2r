@@ -1,8 +1,9 @@
 //! The HUD's walks of its definitions in Rust (docs/graphics/native-hud-overlay.md,
-//! "The definitions in Rust"): at `HUD_DEFINITIONS` (`0x001394b9`) the
-//! definitions the HUD record names are walked in the guest's order
-//! (`hud_kit_core::walk::definitions`), each by Rust's own walk
-//! ([`super::walk`]), and the guest's body is left out.
+//! "The definitions in Rust"): the work of `HUD_DEFINITIONS`
+//! (`0x001394b9`), which the HUD draw in Rust does
+//! (`native_hud::walk_definitions`): the definitions the HUD record names
+//! are walked in the guest's order (`hud_kit_core::walk::definitions`),
+//! each by Rust's own walk ([`super::walk`]). The guest's body never runs.
 //!
 //! A record that does not read panics, named.
 
