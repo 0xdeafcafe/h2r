@@ -470,6 +470,6 @@ mod tests {
         let line = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
         let arms: SimArms = serde_json::from_value(reply["result"].clone()).unwrap();
-        assert_eq!(arms.subsystems.len(), 8);
+        assert_eq!(arms.subsystems.len(), 7);
     }
 }

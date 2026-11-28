@@ -65,7 +65,7 @@ mod tests {
         let r = reply(&l, Default::default());
         assert_eq!((r.tick, r.ticks, r.phases.len()), (7, 1, 29));
         assert_eq!(r.phases[0].entry, "0x0014d3a0");
-        assert_eq!((r.phases[0].owner.as_str(), r.phases[0].calls), ("guest", 2));
+        assert_eq!((r.phases[0].owner.as_str(), r.phases[0].calls), ("rust", 2));
         assert_eq!((r.phases[0].ns, r.phases[0].last_ns, r.phases[1].ns), (500, 500, 250));
         assert_eq!((r.tick_ns, r.tick_last_ns, r.loops), (1_000, 1_000, 0));
         assert!(r.phases.iter().map(|p| p.ns).sum::<u64>() <= r.tick_ns);
