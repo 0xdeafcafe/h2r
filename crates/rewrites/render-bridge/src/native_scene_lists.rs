@@ -7,6 +7,7 @@ mod portal_regions;
 mod lights;
 mod objects;
 mod object_lod;
+mod object_rows;
 mod portal_walk;
 mod projection;
 mod records;
@@ -174,7 +175,7 @@ impl Feature for ScaledSceneLists {
         install(
             b,
             Seam::Function(&points::SCENE_CLUSTER_GATHER, 4),
-            objects::gather,
+            object_rows::gather,
         );
         install(
             b,

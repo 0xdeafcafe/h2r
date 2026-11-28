@@ -9,9 +9,9 @@ use super::*;
 use engine::light_constants::Fpu;
 use engine::render::light_gather::{self as gather, extra_caster, geometry, visible};
 
-const LIGHTS: u32 = engine::render::light::ARRAY_POINTER;
-const LIGHT_BYTES: u32 = engine::render::light::RECORD_SIZE as u32;
-const LIGHT_EPOCH: u32 = 0x004e_0308;
+pub(super) const LIGHTS: u32 = engine::render::light::ARRAY_POINTER;
+pub(super) const LIGHT_BYTES: u32 = engine::render::light::RECORD_SIZE as u32;
+pub(super) const LIGHT_EPOCH: u32 = 0x004e_0308;
 pub(super) use visible::{MIN_DEPTH, PIXEL_SCALE, PROJECTION_DEPTH, SIZE_FACTOR};
 
 impl From<gather::Refusal> for Refusal {
@@ -33,7 +33,7 @@ impl Output {
     }
 }
 
-fn pool(m: &dyn GuestMemory) -> Result<Pool> {
+pub(super) fn pool(m: &dyn GuestMemory) -> Result<Pool> {
     Pool::read(m, ptr(m, LIGHTS)?, LIGHT_BYTES)
 }
 

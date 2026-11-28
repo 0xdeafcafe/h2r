@@ -178,7 +178,7 @@ pub fn references(
 }
 
 /// The sky cluster, as the guest's gather finds it.
-fn sky_cluster(mem: &dyn GuestRead, structure: u32) -> Result<Option<u16>, Decline> {
+pub fn sky_cluster(mem: &dyn GuestRead, structure: u32) -> Result<Option<u16>, Decline> {
     let u = Decline::Unread;
     if u8_at(mem, SKY_CLUSTER_ENABLED).ok_or(u)? == 0
         || u16_at(mem, SKY_CLUSTER_PREDICATE).ok_or(u)? == u16::MAX
