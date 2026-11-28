@@ -590,6 +590,22 @@ points! { ALL;
     /// The island collide's broadphase pass: AABBs, the broadphase update,
     /// the queued pairs and the agent pass (docs/engine/havok-collide.md).
     HAVOK_ISLAND_BROADPHASE @ 0x0031_75e0: [fn(island: ecx, broadphase: stack 0, input: stack 1) ret 8], Hot; "docs/engine/havok-collide.md";
+    /// The island collide's pair passes: the adaptive one (time of impact
+    /// and sub-steps) and the plain one (docs/engine/havok-collide.md).
+    HAVOK_PAIR_PASS_ADAPTIVE @ 0x0031_7950: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/havok-collide.md";
+    HAVOK_PAIR_PASS @ 0x0031_7c00: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/havok-collide.md";
+    /// The broadphase pass's agent pass: the pair manager's update that
+    /// creates and destroys agents, and the island's pair array rebuilt
+    /// (docs/engine/havok-collide.md).
+    HAVOK_AGENT_PASS @ 0x0031_73f0: [fn(island: ecx, added: stack 0, added_count: stack 1, removed: stack 2, removed_count: stack 3) ret 16], Hot; "docs/engine/havok-collide.md";
+    /// The collide phase's world passes: the pending merges, the entity
+    /// and constraint removals, the island and step listener walks
+    /// (docs/engine/havok-collide.md).
+    HAVOK_PENDING_MERGES @ 0x0030_f6b0: [fn(world: ecx) ret 0], Hot; "docs/engine/havok-collide.md";
+    HAVOK_ENTITY_REMOVALS @ 0x0030_fc30: [fn(world: ecx) ret 0], Hot; "docs/engine/havok-collide.md";
+    HAVOK_CONSTRAINT_REMOVALS @ 0x0030_cda0: [fn(world: ecx) ret 0], Hot; "docs/engine/havok-collide.md";
+    HAVOK_ISLAND_LISTENERS @ 0x0031_88c0: [fn(world: stack 0, island: stack 1, step: stack 2) ret 0], Hot; "docs/engine/havok-collide.md";
+    HAVOK_STEP_LISTENERS @ 0x0031_87a0: [fn(world: stack 0, step: stack 1) ret 0], Hot; "docs/engine/havok-collide.md";
     HAVOK_ISLAND_INTEGRATE @ 0x0031_6a20: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/sim-rewrite-havok.md";
     /// The integrate phase and the island deactivation test it runs per
     /// island (docs/engine/havok-integrate.md).
