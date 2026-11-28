@@ -301,6 +301,9 @@ impl Host for Targets {
     fn restore(&self, _: &mut dyn GuestMemory, _: &[render_bridge::open_shader::Write]) -> bool {
         true
     }
+    fn stipple(&self, _: &mut dyn GuestMemory, _: u32) -> bool {
+        true
+    }
 }
 
 /// The frame tail's overlay, placed through the overlay's stage.
