@@ -487,7 +487,7 @@ fn hs_update_matches_lifted() {
 
 #[test]
 fn post_game_matches_lifted() {
-    use engine::post_game::{self, CALLEES, END, ENGINE, ENGINES, GAME, HELD, SCORED, SHOW};
+    use engine::post_game::{self, END, ENGINE, ENGINES, GAME, GUEST_CALLS, HELD, SCORED, SHOW};
     use engine::round_state;
     let Some(ram) = image_ram() else { return };
     const G: u32 = 0x0060_0000;
@@ -540,7 +540,12 @@ fn post_game_matches_lifted() {
                                     put(&mut mem, HELD, &[held]);
                                     let (ours, guest) = rust_phase(f, &mem);
                                     // The round step `15c550` runs lifted, whole, with its leaves stubbed.
-                                    let stubs: Vec<u32> = CALLEES.iter().chain(&round_state::CALLEES).copied().chain([VCALL]).collect();
+                                    let stubs: Vec<u32> = GUEST_CALLS
+                                        .iter()
+                                        .chain(round_state::GUEST_CALLS)
+                                        .copied()
+                                        .chain([VCALL])
+                                        .collect();
                                     let pops = [(END, 4), (SCORED, 4), (round_state::OBJECT_FLAGS, 8), (VCALL, 4)];
                                     let lifted = lifted_phase_popping(post_game::ENTRY, &stubs, &pops, &mut mem);
                                     let targets = |v: &[Stubbed]| v.iter().map(|c| c.0).collect::<Vec<_>>();
