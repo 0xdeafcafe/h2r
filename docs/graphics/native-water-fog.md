@@ -163,7 +163,7 @@ Code: `feature::native_water`, `native_render::water_gpu` and `game::native_wate
 
 The BSP loader follows the compiled shader instance to its template and reads the first LOD's layer-15 range. Delta Towers and Ivory Tower use this route. The sorted geometry handler (`0x00041020` through `0x00040f60`) selects and binds each pass before issuing its indexed range.
 
-`native_transparents::pool_issue` checks the sorted entry, shader, emitter frame and indexed call. The native transparents walk leaves these shaders to the guest handler, and `game::native_residual_glue` offers the resolved draw to `IndexedPass::for_pool`. That translates the resolved programs, ripple frame, bump matrices, reflection, refraction and Fresnel bindings.
+Sorted layer-15 BSP entries resolve their owner and material at the geometry handler and submit through the resident layer-15 world set.
 
 The pool's inputs against the scene are explicit:
 

@@ -189,7 +189,6 @@ pub mod transparent;
 #[cfg(feature = "gpu")]
 pub mod transparent_sort;
 #[cfg(feature = "gpu")]
-pub mod transparent_streams;
 #[cfg(feature = "gpu")]
 pub mod ui_gpu;
 #[cfg(feature = "gpu")]

@@ -818,7 +818,6 @@ pub fn install() {
         switches,
         refreshing: Arc::default(),
     }));
-    crate::native_transparents_glue::install(Arc::clone(&state));
     crate::native_fog_glue::install(Arc::clone(&state));
     crate::native_water_glue::install(Arc::clone(&state));
     crate::native_ocean_glue::install(Arc::clone(&state));

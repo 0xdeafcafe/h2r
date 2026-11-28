@@ -51,7 +51,7 @@ The layer lookup uses the shader, section and part selected by the record. Its b
 
 A transparent-only model needs no base program. Its layer-15 draw uses the shader bindings and index range at the sorted emitter. A model made only of part kinds 0 and 5 has no drawable range. Both definitions can finish loading with an empty base-part list.
 
-If a scene or sorted object misses the resident plan, the standard geometry handler sets up the material and streams. At the indexed emitter, `render_bridge::native_transparents` checks the layer caller, the handler's saved render-record pointer, the live record index and its model datum. An accepted full-part or subpart range submits through `world_layers_gpu::IndexedPass` with the bound state and counts under the objects stage. The handler continues with its ordinary draw when the indexed reservation fails.
+Sorted object entries resolve their resident model part by render record, part and shader and submit through the existing object program draws in the transparent slot.
 
 ### Layer inputs
 
