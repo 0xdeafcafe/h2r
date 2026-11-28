@@ -755,6 +755,11 @@ mod players {
             v.extend((0..l.2).map(|n| norm(word(n))));
             v
         };
+        // The return word and the argument are on both stacks.
+        assert!(mem.load(STACK, &EXIT.to_le_bytes()));
+        if let Some(a) = arg {
+            assert!(mem.load(STACK + 4, &a.to_le_bytes()));
+        }
         // Ours.
         let mut g = FakeGuest::new();
         g.put(0, &mem.bytes);
@@ -787,10 +792,6 @@ mod players {
         let image = lifted::image::Image::get().expect("image");
         let mut code = image.original();
         code.prime(entry);
-        assert!(mem.load(STACK, &EXIT.to_le_bytes()));
-        if let Some(a) = arg {
-            assert!(mem.load(STACK + 4, &a.to_le_bytes()));
-        }
         let mut cpu = Cpu {
             gpr: [0, arg.unwrap_or(0), 0, 0, STACK, 0, 0, 0],
             eip: entry,
