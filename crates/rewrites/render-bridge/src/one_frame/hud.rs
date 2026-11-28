@@ -26,7 +26,7 @@ use hooks::render_rows::{At, Records};
 use crate::native_hud::{self, definitions, walk};
 
 mod markers;
-pub(super) use markers::GUEST_CALLS as MARKER_CALLS;
+pub(crate) use markers::GUEST_CALLS as MARKER_CALLS;
 
 /// The local user whose HUD is drawn.
 const DRAW_USER: u32 = 0x004b_9ed8;

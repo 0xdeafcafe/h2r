@@ -61,7 +61,7 @@ const HUD_BITMAP: u32 = 0x0013_e615;
 const BITMAP_IMAGE: u32 = 0x0013_7610;
 const RESIDENT: u32 = 0x0001_2360;
 
-pub(super) const GUEST_CALLS: &[u32] =
+pub(crate) const GUEST_CALLS: &[u32] =
     &[CINEMATIC, NEXT_PLAYER, ENEMIES, HEAD, TO_VIEW, TO_WINDOW, HUD_BITMAP, BITMAP_IMAGE, RESIDENT];
 
 /// Bytes under the entry's stack the markers keep, inside the HUD's
