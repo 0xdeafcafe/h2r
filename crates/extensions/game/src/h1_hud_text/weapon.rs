@@ -658,9 +658,7 @@ pub(super) fn register(b: &mut Builder) -> Result<u32, BuildError> {
     // Cheats, our skulls and the touch glue sit inside this hook at the
     // tick's end (they name this feature), so the sample sees the tick's
     // final ammo, heat and charge, a bottomless-clip refill included.
-    b.raw().after(
-        &points::GAME_TICK,
-        "sample weapon warning conditions",
+    b.tick().after("sample weapon warning conditions",
         move |c| sample(&mut *c.ctx.memory(), rows).map_err(fault),
     );
     // A marked widget's draw is changed at these hooks: it stays the

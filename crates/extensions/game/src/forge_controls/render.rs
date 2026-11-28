@@ -122,14 +122,12 @@ fn hidden_flags(m: &dyn GuestMemory, index: u16, hidden: u32) -> Option<(u32, u3
 }
 
 pub fn camera_hooks(b: &mut Builder) -> Result<(), BuildError> {
-    b.raw()
-        .before(
-            &points::GAME_TICK,
-            "park the Forge body's biped",
+    b.tick()
+        .before("park the Forge body's biped",
             |call| {
                 let state = lock().state;
                 if !state.active && HIDDEN.load(Ordering::Relaxed) == u32::MAX {
-                    return Ok(Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 let mut m = call.ctx.memory();
                 if state.active {
@@ -143,7 +141,7 @@ pub fn camera_hooks(b: &mut Builder) -> Result<(), BuildError> {
                 {
                     park(&mut *m, biped, body);
                 }
-                Ok(Flow::Continue)
+                Ok(hooks::TickFlow::Continue)
             },
         )
         .last()

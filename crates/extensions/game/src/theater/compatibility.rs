@@ -245,6 +245,21 @@ pub fn hook_digest(plan: &hooks::Plan, installed: &hooks::Installed) -> String {
             }
         }
     }
+    // The tick's rows, in run order, when the tick driver is placed
+    // (`hooks::tick`): the same contract the chain hooks on the tick were.
+    if placed.contains(&points::GAME_TICK.base) {
+        for row in plan
+            .tick_rows
+            .iter()
+            .filter(|r| !presentation.contains(r.feature) && installed.off_reason(r.feature).is_none())
+        {
+            let at = format!("{:?}", row.at);
+            let kind = row.run.kind().as_str();
+            serde_json::to_writer(&mut bytes, &("tick-row", at, row.feature, kind))
+                .expect("fixed tick row signature");
+            bytes.push(b'\n');
+        }
+    }
     for entry in plan.entries.iter().filter(|e| placed.contains(&e.addr) && !presentation.contains(e.feature)) {
         serde_json::to_writer(&mut bytes, &("entry", entry.addr, entry.feature))
             .expect("fixed guest entry signature");
@@ -643,7 +658,7 @@ mod tests {
                 build: |b: &mut hooks::Builder| {
                     b.guest_alloc(8, runtime::guest::Permissions::RW)?;
                     b.raw().before(&points::UI_HUD_DRAW, "HUD observer", |_| Ok(hooks::Flow::Continue));
-                    b.raw().after(&points::GAME_TICK, "recorded tick observer", |_| Ok(()));
+                    b.tick().after("recorded tick observer", |_| Ok(()));
                     Ok(())
                 },
             };

@@ -1853,8 +1853,8 @@ impl hooks::Feature for HudKit {
         // At the tick's end, after the features that change the tick's
         // state there; the kit writes only HUD state (the training slot,
         // the navpoint list), which none of them reads.
-        b.raw()
-            .after(&points::GAME_TICK, "hud kit: channels", move |c| {
+        b.tick()
+            .after("hud kit: channels", move |c| {
                 tick(&mut *c.ctx.memory(), points_region).map_err(fault)
             })
             .after_feature(crate::cheats::FEATURE)
@@ -1867,14 +1867,14 @@ impl hooks::Feature for HudKit {
         // again, and this hook passes on its own re-entry), and the map
         // select's and the dedicated lobby's, which share the first
         // group.
-        b.raw()
-            .before(&points::GAME_TICK, "hud kit: notifications", move |c| {
+        b.tick()
+            .before("hud kit: notifications", move |c| {
                 if NOTES_REENTRY.load(Ordering::SeqCst) {
-                    return Ok(Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 let notes = take_notes();
                 if notes.is_empty() {
-                    return Ok(Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 c.answer_async(move |cx| -> EntryFuture {
                     Box::pin(send_notes(cx, notes_region, notes))

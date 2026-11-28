@@ -2106,8 +2106,8 @@ fn settle_reload(
     Err(unavailable(cancel_binding(queue, load.binding, why)))
 }
 
-fn recover_before(c: &mut hooks::Call<'_>, queue: &Shared) -> Result<hooks::Flow, runtime::GuestFault> {
-    reconcile_reload(queue, |options| pending_options(&*c.ctx.runtime().memory(), options));
+fn recover_before(rt: &std::sync::Arc<runtime::Runtime>, queue: &Shared) -> Result<hooks::Flow, runtime::GuestFault> {
+    reconcile_reload(queue, |options| pending_options(&*rt.memory(), options));
     Ok(hooks::Flow::Continue)
 }
 
@@ -2165,14 +2165,14 @@ impl hooks::Feature for CallsFeature {
         let scratch = b.guest_alloc(SCRATCH_SIZE, runtime::guest::Permissions::RW)?;
         let q = Arc::clone(&self.0);
         let reentry = Arc::new(AtomicBool::new(false));
-        b.raw()
-            .before(&GAME_TICK, "the agent's guest calls", move |c| {
+        b.tick()
+            .before("the agent's guest calls", move |c| {
                 if reentry.load(Ordering::SeqCst) {
-                    return Ok(hooks::Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 let work = lock(&q).drain();
                 if work.is_empty() {
-                    return Ok(hooks::Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 let (q, reentry) = (Arc::clone(&q), Arc::clone(&reentry));
                 c.answer_async(move |cx| -> EntryFuture {

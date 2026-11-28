@@ -1051,11 +1051,20 @@ pub fn report(plan: &hooks::Plan, installed: &hooks::Installed, store: &Store) -
             None => format!("{} ({what}, NOT in the plan)", p.name),
         }
     };
+    // The tick watch is a tick row (`hooks::tick`): placed with the driver.
+    let tick_rows = |plan: &hooks::Plan, installed: &hooks::Installed| {
+        let base = GAME_TICK.base;
+        match plan.tick_rows.iter().any(|r| r.feature == FEATURE) {
+            true if installed.placed.contains(&base) => format!("{base:#x} (tick watch)"),
+            true => format!("{base:#x} (tick watch, NOT placed)"),
+            false => "GAME_TICK (tick watch, NOT in the plan)".to_owned(),
+        }
+    };
     format!(
         "skulls: hooks installed via feature plan at {}, {}, {}; saving to {}",
         at(&SKULL_STOCK, "pickup"),
         at(&QUEUE, "campaign start"),
-        at(&GAME_TICK, "tick watch"),
+        tick_rows(plan, installed),
         store
             .file()
             .map_or("nowhere (the store has no file)".into(), |p| p

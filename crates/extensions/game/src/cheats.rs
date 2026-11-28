@@ -711,8 +711,8 @@ impl hooks::Feature for CheatsFeature {
         use hooks::points::GAME_TICK;
         let c = Arc::clone(&self.0);
         let policy = Arc::clone(&self.1);
-        b.raw()
-            .after(&GAME_TICK, "our cheats", move |cx| {
+        b.tick()
+            .after("our cheats", move |cx| {
                 let mut c = lock(&c);
                 if !c.busy() {
                     return Ok(());

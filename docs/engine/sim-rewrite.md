@@ -443,13 +443,30 @@ flowchart TD
   G --> H[tick count at game time +8, only if flag still set]
 ```
 
-`GAME_TICK` (`0x00137fe0`) runs from Rust (`engine::sim_tick::run`, installed
+`GAME_TICK` (`0x00137fe0`) runs from Rust (`engine::sim_tick::run_rows`, installed
 by `sim_bridge::tick::TickDriver`) and keeps the original's order: the x87
 control word, the `0x4048`-byte update record, the 29 phases, the clock step,
-the record's close and the tick count. Every `GAME_TICK` hook fires at the same
-point around it. The steps, the phase owners, the presentation phases
-(`impl.sim.present`), the ledger (`sim.ledger`, the ratchet that only falls)
-and the proof are in [sim-rewrite-tick.md](sim-rewrite-tick.md).
+the record's close and the tick count. The clock step adds
+`sim_tick::tick_length(TICK_RATE_HZ)` and writes the same length to the
+game-time record, so the rate is one parameter of the driver.
+
+No feature hooks `GAME_TICK`. A feature that runs around the tick declares a
+tick row (`Builder::tick`, `crates/hooking/hooks/src/tick.rs`), and the driver
+runs the rows at named places:
+
+| Place | Rows |
+|---|---|
+| `At::Start` | `observe_before`, `before` (a `before` may answer the tick) |
+| `At::After(row)` (`after_row`) | after the `SYSTEMS` row of that name |
+| `At::End` | `after`, `observe_after` |
+
+Rows at one place are ordered as hooks at one point were (`first`, `last`,
+feature id, `after_feature`; two unrelated mutating rows are a plan conflict).
+The plan lists them as `tick start: ...` and `tick end: ...` lines
+(`Plan::tick_text`) and the film hook digest covers them. A late plan's rows
+(`Plan::attach_observers`) join the same table. The steps, the phase owners,
+the presentation phases (`impl.sim.present`), the ledger (`sim.ledger`, the
+ratchet that only falls) and the proof are in [sim-rewrite-tick.md](sim-rewrite-tick.md).
 
 ## AI: the port plan
 

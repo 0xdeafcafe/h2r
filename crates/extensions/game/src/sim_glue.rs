@@ -1997,12 +1997,12 @@ impl hooks::Feature for SimMetrics {
             })
             .first();
         let me = Arc::clone(&self.sim);
-        b.raw()
-            .before(&points::GAME_TICK, "sim: match seed", move |c| {
+        b.tick()
+            .before("sim: match seed", move |c| {
                 {
                     let s = me.lock();
                     if !matches!(s.phase, Phase::Playing | Phase::Binding) || s.set_up {
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     }
                 }
                 let rt = Arc::clone(c.ctx.runtime());
@@ -2023,7 +2023,7 @@ impl hooks::Feature for SimMetrics {
                         s.notes.push(n);
                     }
                 }
-                Ok(Flow::Continue)
+                Ok(hooks::TickFlow::Continue)
             })
             .last();
         if self.sim.matched.superbounce
@@ -2035,11 +2035,11 @@ impl hooks::Feature for SimMetrics {
             // `havok.pair.set` writes it. A unit with no single level pair
             // (asleep, or airborne away from the level) is asked for again.
             let me = Arc::clone(&self.sim);
-            b.raw()
-                .before(&points::GAME_TICK, "sim: drill word", move |c| {
+            b.tick()
+                .before("sim: drill word", move |c| {
                     let asks = bots::drill::take_arm_requests();
                     if asks.is_empty() {
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     }
                     let rt = Arc::clone(c.ctx.runtime());
                     let mut g = rt.memory();
@@ -2058,7 +2058,7 @@ impl hooks::Feature for SimMetrics {
                             s.notes.push(NOTE.into());
                         }
                     }
-                    Ok(Flow::Continue)
+                    Ok(hooks::TickFlow::Continue)
                 })
                 .last();
         }
@@ -2068,12 +2068,12 @@ impl hooks::Feature for SimMetrics {
             // pad, a teleport) carried out, before each tick. Last: after
             // the guest calls have made last tick's teleports.
             let me = Arc::clone(&self.sim);
-            b.raw()
-                .before(&points::GAME_TICK, "sim: drops", move |c| {
+            b.tick()
+                .before("sim: drops", move |c| {
                     let seats: Vec<crate::sim_drops::Seat> = {
                         let s = me.lock();
                         if s.phase != Phase::Playing {
-                            return Ok(Flow::Continue);
+                            return Ok(hooks::TickFlow::Continue);
                         }
                         s.bindings
                             .iter()
@@ -2103,7 +2103,7 @@ impl hooks::Feature for SimMetrics {
                         }
                         me.end(&mut s, End::Stopped);
                     }
-                    Ok(Flow::Continue)
+                    Ok(hooks::TickFlow::Continue)
                 })
                 .last();
         }
@@ -2112,12 +2112,12 @@ impl hooks::Feature for SimMetrics {
             // drops' reads and acts before the tick, and a fork when the
             // job asks, after it (below).
             let me = Arc::clone(&self.sim);
-            b.raw()
-                .before(&points::GAME_TICK, "sim: bounces", move |c| {
+            b.tick()
+                .before("sim: bounces", move |c| {
                     let seats: Vec<crate::sim_drops::Seat> = {
                         let s = me.lock();
                         if s.phase != Phase::Playing {
-                            return Ok(Flow::Continue);
+                            return Ok(hooks::TickFlow::Continue);
                         }
                         s.bindings
                             .iter()
@@ -2147,7 +2147,7 @@ impl hooks::Feature for SimMetrics {
                         }
                         me.end(&mut s, End::Stopped);
                     }
-                    Ok(Flow::Continue)
+                    Ok(hooks::TickFlow::Continue)
                 })
                 .last();
             // The fork's slice ends after the tick returned, where

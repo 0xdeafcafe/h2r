@@ -258,7 +258,6 @@ impl Feature for Audit {
         }).optional();
 
         for (name, point) in [
-            ("tick", &points::GAME_TICK),
             ("objects_pre_physics", &points::OBJECTS_PRE_PHYSICS),
             ("physics", &points::WORLD_PHYSICS),
             ("objects_post_physics", &points::OBJECTS_POST_PHYSICS),
@@ -277,26 +276,39 @@ impl Feature for Audit {
             ("network_pre", &points::NETWORK_PRE_UPDATE),
             ("network_post", &points::NETWORK_POST_UPDATE),
         ] {
-            let state = Arc::clone(&self.state);
-            b.raw().observe_before(point, name, move |o| {
-                if let Some(at) = thread_cpu_ns() {
-                    state.lock().unwrap_or_else(|e| e.into_inner())
-                        .active.entry((name, o.thread_id)).or_default().push(at);
-                }
-            }).optional();
-            let state = Arc::clone(&self.state);
-            b.raw().observe_after(point, name, move |o| {
-                if let Some(end) = thread_cpu_ns() {
-                    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(start) = state.active.get_mut(&(name, o.thread_id)).and_then(Vec::pop) {
-                        let ns = end.saturating_sub(start);
-                        state.report.timing.entry(name.into()).or_default().add(&Cost {
-                            calls: 1, cpu_ns: ns, max_ns: ns,
-                        });
-                    }
-                }
-            }).optional();
+            b.raw().observe_before(point, name, enter(&self.state, name)).optional();
+            b.raw().observe_after(point, name, leave(&self.state, name)).optional();
         }
+        // The tick is a pair of tick rows (`hooks::tick`): first in, last out.
+        b.tick().observe_before("tick", enter(&self.state, "tick")).first();
+        b.tick().observe_after("tick", leave(&self.state, "tick")).last();
         Ok(())
+    }
+}
+
+/// The start of a timed span of `name` on the calling thread.
+fn enter(state: &Arc<Mutex<State>>, name: &'static str) -> impl Fn(&hooks::Obs) + Send + Sync + 'static {
+    let state = Arc::clone(state);
+    move |o| {
+        if let Some(at) = thread_cpu_ns() {
+            state.lock().unwrap_or_else(|e| e.into_inner())
+                .active.entry((name, o.thread_id)).or_default().push(at);
+        }
+    }
+}
+
+/// The end of the span [`enter`] opened.
+fn leave(state: &Arc<Mutex<State>>, name: &'static str) -> impl Fn(&hooks::Obs) + Send + Sync + 'static {
+    let state = Arc::clone(state);
+    move |o| {
+        if let Some(end) = thread_cpu_ns() {
+            let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(start) = state.active.get_mut(&(name, o.thread_id)).and_then(Vec::pop) {
+                let ns = end.saturating_sub(start);
+                state.report.timing.entry(name.into()).or_default().add(&Cost {
+                    calls: 1, cpu_ns: ns, max_ns: ns,
+                });
+            }
+        }
     }
 }

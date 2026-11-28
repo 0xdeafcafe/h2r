@@ -79,6 +79,10 @@ impl TickCtx {
     pub fn runtime(&self) -> &Arc<Runtime> {
         &self.runtime
     }
+    /// The guest's memory. Do not hold it across anything that takes it.
+    pub fn memory(&self) -> runtime::ffi::MemoryGuard<'_> {
+        self.runtime.memory()
+    }
 }
 
 impl TickCall<'_> {
@@ -179,7 +183,11 @@ pub struct TickHost {
 }
 
 impl TickHost {
-    pub(crate) fn new(
+    /// The driver's view of one tick: the runtime and thread it runs on, the
+    /// registers it was entered with and the point's address. The tick
+    /// driver ([`crate::Raw::implement_tick`]) is given one; a harness whose
+    /// tick is not the driver makes its own.
+    pub fn new(
         runtime: Arc<Runtime>,
         thread_id: u32,
         cpu: CpuAbi,

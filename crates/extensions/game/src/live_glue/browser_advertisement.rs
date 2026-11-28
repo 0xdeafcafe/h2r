@@ -91,9 +91,7 @@ impl hooks::Feature for Advertisements {
         let tick = AtomicU32::default();
         // The guest need not republish for a pure host-side setting change.
         // Re-read periodically and send only when the advertisement differs.
-        b.raw().observe_after(
-            &points::GAME_TICK,
-            "refresh Live lobby metadata",
+        b.tick().observe_after("refresh Live lobby metadata",
             move |o| {
                 if tick.fetch_add(1, Ordering::Relaxed) % 15 == 0 {
                     live.lobby_browser_changed(&o.guest());
