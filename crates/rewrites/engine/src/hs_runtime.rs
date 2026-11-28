@@ -1,0 +1,491 @@
+//! The HaloScript runtime of the running game: the Rust VM
+//! (`hs::vm`, docs/engine/hs_vm.md) owns the threads, frames, scenario
+//! globals and the scheduler, in place of the guest's `0x002090a0`
+//! (new-map initialisation) and `0x00209310` (the update).
+//!
+//! ```text
+//! map attach ──▶ initialize(cx) ──▶ read scenario, catalog, image from memory
+//!                                    pool setup, Vm::initialize
+//! tick phase 8 ─▶ update(cx)     ──▶ Vm::update
+//!                       │ Pass::Pending: mirror, provision, guest evaluator, answer, resume
+//!                       ▼
+//!                  guest pools mirror the VM (threads, global cells)
+//! ```
+//!
+//! The VM runs inside one `Cx::write` segment at a time, over a
+//! [`GuestEngine`]: the world queries it makes synchronously are answered
+//! from guest memory in Rust. An engine-facing builtin parks the pass
+//! ([`hs_guest`]); the lifted evaluator runs between segments.
+//!
+//! | Query | Guest | Here |
+//! |---|---|---|
+//! | tick, tick rate, sleep gate | `[[0x510c54]+8]`, `+2`, `[0x4e6948]+0x1120` | [`GuestEngine::game_time`] and the next two |
+//! | random seed | `[[0x4e7408]]` | loaded at the segment's start, stored at its end |
+//! | object type | object `+0xaa` through `[0x4e0300]` | [`GuestEngine::object_type`] |
+//! | object name | `0x000bb760` | [`GuestEngine::object_from_name`] |
+//! | new object list | `0x001ded60`, `0x001dedb0` | [`GuestEngine::object_list_new`] |
+//! | list references | `+4` of the 12-byte list record | [`GuestEngine::object_list_reference`] |
+//! | external globals | `0x0020a2e0`, `0x0020a490` | [`GuestEngine::external_global_read`], [`GuestEngine::external_global_write`] |
+//! | object marking | `0x0020a490` tail | [`GuestEngine::global_stored`] |
+//! | AI object list | `0x00272ea0` | not ported: `unimplemented!` |
+//!
+//! The VM value is the truth; the guest's thread pool and global cells are
+//! a view of it ([`hs_guest::mirror`], [`sync_globals`]).
+
+use crate::hs_guest;
+use crate::hs_object_lists::{self, LISTS, NODES};
+use crate::hs_pool::{EXTERNALS, GLOBALS, THREADS};
+use guest_layout::datum::{DatumArray, layout};
+use guest_layout::entry::{Cx, EntryError};
+use guest_layout::handle::DatumHandle;
+use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::points;
+use hs::vm::{Cell, Engine, EngineCall, EngineError, HsType, Pass, Vm, VmImage};
+use hs::{Catalog, Scenario};
+use std::sync::Mutex;
+
+/// `u8` `+0x29` of the thread pool header: cleared by the new-map body.
+const THREADS_FLAG: u32 = 0x29;
+/// The scenario tag index (`-1` with no scenario).
+const SCENARIO_INDEX: u32 = 0x0046_86c0;
+/// The word beside the scripts-on byte, `-1` after a new map.
+const CURSOR: u32 = 0x004f_938c;
+/// The object name table (`0x000bb760`) and its bound.
+const OBJECT_NAMES: u32 = 0x004d_e2d0;
+const OBJECT_NAME_LIMIT: i16 = 0x280;
+/// The object datum array; an object's address is the element's `+8`.
+const OBJECTS: u32 = 0x004e_0300;
+/// An object's type byte, and its flags word that globals mark.
+const TYPE: u32 = 0xaa;
+const FLAGS: u32 = 4;
+const MARKED: u32 = 0x1000_0000;
+/// The external globals' variable descriptors: `[table + index * 4]`, with
+/// the type at `+0` and the address of the engine variable at `+4`.
+const EXTERNAL_TABLE: u32 = 0x0047_3468;
+/// The guest's game globals (`+0xc` is the mode, `+0x1120` the sleep gate).
+const GAME_GLOBALS: u32 = 0x004e_6948;
+const MODE: u32 = 0xc;
+const MODE_NO_SCRIPTS: u8 = 4;
+const SLEEP_GATE: u32 = 0x1120;
+/// An object list record: `+4` references, `+6` objects, `+8` first node.
+const LIST: u32 = 12;
+const REFERENCES: u32 = 4;
+const COUNT: u32 = 6;
+const FIRST: u32 = 8;
+/// A list node: `+4` the object, `+8` the next node.
+const NODE_OBJECT: u32 = 4;
+const NODE_NEXT: u32 = 8;
+/// Addresses below this hold the program's code.
+const CODE_END: u32 = 0x0040_0000;
+
+/// What the VM held at a map's load: the tables are leaked for the life of
+/// the process, one set per map load (a few hundred KB).
+struct Runtime {
+    vm: Vm<'static>,
+}
+
+struct Held(Option<Runtime>);
+// SAFETY: the VM has no thread affinity (no bindings are registered, so it
+// holds no closures); every use is inside the lock.
+unsafe impl Send for Held {}
+
+static RUNTIME: Mutex<Held> = Mutex::new(Held(None));
+
+fn with<T>(f: impl FnOnce(&mut Runtime) -> T) -> Option<T> {
+    RUNTIME.lock().unwrap_or_else(|e| e.into_inner()).0.as_mut().map(f)
+}
+
+/// A hook run when a global is stored (`0x0020a490`'s entry): the guest
+/// cell already holds the value. The word is `eax`.
+pub type Stored = fn(&mut dyn GuestMemory, u16) -> Result<(), MemFault>;
+
+static STORED: Mutex<Vec<Stored>> = Mutex::new(Vec::new());
+
+/// Run `hook` at every global store, as a hook on `0x0020a490` did.
+pub fn on_global_stored(hook: Stored) {
+    STORED.lock().unwrap_or_else(|e| e.into_inner()).push(hook);
+}
+
+/// Faults the VM reported since the last call: a thread the VM stopped.
+pub fn take_faults() -> Vec<hs::vm::Fault> {
+    with(|r| r.vm.take_faults()).unwrap_or_default()
+}
+
+/// The VM's thread executions so far (0 with no map).
+pub fn executions() -> u64 {
+    with(|r| r.vm.stats().thread_executions).unwrap_or(0)
+}
+
+/// Whether a map's scripts are loaded in the VM.
+pub fn loaded() -> bool {
+    with(|_| ()).is_some()
+}
+
+fn reader(m: &dyn GuestMemory) -> impl Fn(u32, usize) -> hs::Result<Vec<u8>> + '_ {
+    move |at, len| {
+        let mut bytes = vec![0; len];
+        m.read(at, &mut bytes)
+            .map_err(|e| hs::Error::Invalid(format!("unreadable at {:#010x}", e.addr)))?;
+        Ok(bytes)
+    }
+}
+
+/// The scenario, builtin catalog and VM image of the loaded map, read from
+/// memory. A map whose scripts do not read is a named failure.
+fn read_tables(m: &dyn GuestMemory) -> Result<(Scenario, Catalog, VmImage), String> {
+    let base = m.u32(points::SCENARIO.base).map_err(|e| format!("scenario pointer: {e:?}"))?;
+    let read = reader(m);
+    let scenario = Scenario::read_memory(base, &read).map_err(|e| format!("scenario: {e}"))?;
+    let mut catalog = Catalog::from_memory(&read, &|at| (0x1000..CODE_END).contains(&at))
+        .map_err(|e| format!("builtin table: {e}"))?;
+    catalog.observe(&scenario).map_err(|e| format!("scripts: {e}"))?;
+    let image = VmImage::from_memory(&read, &catalog).map_err(|e| format!("VM image: {e}"))?;
+    Ok((scenario, catalog, image))
+}
+
+/// The state `0x002090a0` sets before it creates anything: threads
+/// cleared, scripts on, cursor -1. Returns whether a scenario with
+/// scripts is loaded (the body's own early outs).
+fn begin(m: &mut dyn GuestMemory) -> Result<bool, MemFault> {
+    let threads = DatumArray::at(m.u32(THREADS)?);
+    m.set_u8(threads.addr.wrapping_add(THREADS_FLAG), 1)?;
+    threads.delete_all(m)?;
+    m.set_u8(crate::hs_update::ENABLED, 1)?;
+    m.set_u32(CURSOR, u32::MAX)?;
+    if m.u32(SCENARIO_INDEX)? == u32::MAX {
+        return Ok(false);
+    }
+    let game = m.u32(GAME_GLOBALS)?;
+    Ok(game == 0 || m.u8(game.wrapping_add(MODE))? != MODE_NO_SCRIPTS)
+}
+
+/// Replace `0x002090a0`: load the map's scripts into the VM and run its
+/// initialisation (global initialisers, then one thread per scheduled
+/// script).
+pub async fn initialize(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
+    *RUNTIME.lock().unwrap_or_else(|e| e.into_inner()) = Held(None);
+    if !cx.write(|m| begin(m))? {
+        return Ok(());
+    }
+    let tables = cx.read(|m| read_tables(m));
+    let (scenario, catalog, image) = tables.unwrap_or_else(|e| {
+        panic!("hs_runtime: the loaded map's scripts do not read: {e}")
+    });
+    let globals = scenario.globals().len();
+    let (scenario, catalog, image) =
+        (&*Box::leak(Box::new(scenario)), &*Box::leak(Box::new(catalog)), &*Box::leak(Box::new(image)));
+    let mut vm = Vm::new(scenario, catalog, image);
+    // Scenario globals have cells in the guest pool for the life of the map.
+    cx.write(|m| -> Result<(), MemFault> {
+        let cells = DatumArray::at(m.u32(GLOBALS)?);
+        for i in 0..globals as i32 {
+            cells.new_datum_at_absolute(m, EXTERNALS as i32 + i)?;
+        }
+        Ok(())
+    })?;
+    let pass = cx.write(|m| {
+        let mut e = GuestEngine::new(m)?;
+        let pass = vm.initialize(&mut e).unwrap_or_else(|er| panic!("hs_runtime: map initialisation: {er}"));
+        e.finish(pass)
+    })?;
+    RUNTIME.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(Runtime { vm });
+    finish(cx, reserve, pass).await
+}
+
+/// One scheduler pass (`0x00209310` without its tail sweep).
+pub async fn update(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
+    let pass = cx.write(|m| {
+        let mut e = GuestEngine::new(m)?;
+        let Some(pass) = with(|r| r.vm.update(&mut e)) else { return Ok(Pass::Done) };
+        e.finish(pass)
+    })?;
+    finish(cx, reserve, pass).await
+}
+
+/// Carry a pass on through its parked engine calls, then show the guest
+/// the VM's state.
+async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError> {
+    while pass == Pass::Pending {
+        let call = with(|r| r.vm.pending().cloned()).flatten().expect("a parked pass has a call");
+        let guest = cx.write(|m| {
+            if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm))) {
+                view.0?;
+                view.1?;
+            }
+            hs_guest::provision(m, &call, reserve)
+        })?;
+        cx.call(guest).await?;
+        pass = cx.write(|m| {
+            let answer = hs_guest::answer(m, &call)?;
+            let mut e = GuestEngine::new(m)?;
+            let Some(pass) = with(|r| r.vm.resume(&mut e, answer)) else { return Ok(Pass::Done) };
+            let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
+            e.finish(pass)
+        })?;
+    }
+    cx.write(|m| -> Result<(), MemFault> {
+        if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm))) {
+            view.0?;
+            view.1?;
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// The guest's cell of global `word` (`+4` is the value): a scenario
+/// global's index, or an external's with bit 15.
+fn cell_address(m: &dyn GuestMemory, word: u16) -> Result<Option<u32>, MemFault> {
+    let index = i32::from(word & 0x7fff) + if word & 0x8000 != 0 { 0 } else { EXTERNALS as i32 };
+    let cells = DatumArray::at(m.u32(GLOBALS)?);
+    Ok(cells.get_absolute(m, index)?)
+}
+
+fn store_cell(m: &mut dyn GuestMemory, at: u32, ty: HsType, value: Cell) -> Result<(), MemFault> {
+    match ty.size() {
+        1 => m.set_u8(at, value.0 as u8),
+        2 => m.set_u16(at, value.0 as u16),
+        _ => m.set_u32(at, value.0),
+    }
+}
+
+/// Write the VM's scenario globals into the guest's cells.
+pub fn sync_globals(m: &mut dyn GuestMemory, vm: &Vm<'_>) -> Result<(), MemFault> {
+    for (i, g) in vm.scenario().globals().iter().enumerate() {
+        let Some(value) = vm.global(i) else { continue };
+        if let Some(at) = cell_address(m, i as u16)? {
+            store_cell(m, at + 4, HsType(g.value_type()), value)?;
+        }
+    }
+    Ok(())
+}
+
+/// The VM's view of the game, over guest memory.
+pub struct GuestEngine<'m> {
+    m: &'m mut dyn GuestMemory,
+    seed: u32,
+    time: i32,
+    rate: i16,
+    gate: bool,
+    fault: Option<MemFault>,
+}
+
+impl<'m> GuestEngine<'m> {
+    pub fn new(m: &'m mut dyn GuestMemory) -> Result<Self, MemFault> {
+        let time = m.u32(points::GAME_TIME.base)?;
+        let seeds = m.u32(points::RANDOM_SEEDS.base)?;
+        let game = m.u32(GAME_GLOBALS)?;
+        Ok(Self {
+            seed: m.u32(seeds)?,
+            time: m.i32(time.wrapping_add(8))?,
+            rate: m.u16(time.wrapping_add(2))? as i16,
+            gate: game != 0 && m.u8(game.wrapping_add(SLEEP_GATE))? != 0,
+            fault: None,
+            m,
+        })
+    }
+
+    /// End the segment: the seed back to the game, a memory fault the
+    /// queries hit reported.
+    pub fn finish<T>(self, value: T) -> Result<T, MemFault> {
+        if let Some(f) = self.fault {
+            return Err(f);
+        }
+        let seeds = self.m.u32(points::RANDOM_SEEDS.base)?;
+        self.m.set_u32(seeds, self.seed)?;
+        Ok(value)
+    }
+
+    fn at<T: Default>(&mut self, f: impl FnOnce(&mut dyn GuestMemory) -> Result<T, MemFault>) -> T {
+        match f(&mut *self.m) {
+            Ok(v) => v,
+            Err(e) => {
+                self.fault.get_or_insert(e);
+                T::default()
+            }
+        }
+    }
+
+    /// The object datum's address for `handle`.
+    fn object(m: &dyn GuestMemory, handle: u32) -> Result<Option<u32>, MemFault> {
+        let objects = DatumArray::at(m.u32(OBJECTS)?);
+        match objects.try_get(m, DatumHandle(handle))? {
+            Some(elem) => Ok(Some(m.u32(elem.wrapping_add(8))?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The list record of `list` (the guest's stride, not the pool's).
+    fn list(m: &dyn GuestMemory, list: u32) -> Result<u32, MemFault> {
+        let lists = DatumArray::at(m.u32(LISTS)?);
+        let data = m.u32(lists.addr.wrapping_add(layout::DATA))?;
+        Ok(data.wrapping_add((list & 0xffff).wrapping_mul(LIST)))
+    }
+
+    /// `0x001ded60`: a new empty list; a full pool is swept once.
+    fn new_list(m: &mut dyn GuestMemory) -> Result<u32, MemFault> {
+        let lists = DatumArray::at(m.u32(LISTS)?);
+        let handle = match lists.new_datum(m)? {
+            Some(h) => h,
+            None => {
+                hs_object_lists::sweep(m)?;
+                match lists.new_datum(m)? {
+                    Some(h) => h,
+                    None => return Ok(u32::MAX),
+                }
+            }
+        };
+        let record = Self::list(m, handle.raw())?;
+        m.set_u16(record + COUNT, 0)?;
+        m.set_u32(record + FIRST, u32::MAX)?;
+        Ok(handle.raw())
+    }
+
+    /// `0x001dedb0`: put `object` at the head of `list`.
+    fn append(m: &mut dyn GuestMemory, list: u32, object: u32) -> Result<(), MemFault> {
+        let record = Self::list(m, list)?;
+        let nodes = DatumArray::at(m.u32(NODES)?);
+        if let Some(node) = nodes.new_datum(m)? {
+            let at = nodes.element_addr(m, (node.raw() & 0xffff) as i32)?;
+            m.set_u32(at + NODE_OBJECT, object)?;
+            let first = m.u32(record + FIRST)?;
+            m.set_u32(at + NODE_NEXT, first)?;
+            m.set_u32(record + FIRST, node.raw())?;
+        }
+        let n = m.u16(record + COUNT)?;
+        m.set_u16(record + COUNT, n.wrapping_add(1))
+    }
+
+    /// The engine variable an external global reads and writes.
+    fn variable(m: &dyn GuestMemory, index: u16) -> Result<u32, MemFault> {
+        let descriptor = m.u32(EXTERNAL_TABLE + u32::from(index & 0x7fff) * 4)?;
+        m.u32(descriptor.wrapping_add(4))
+    }
+
+    /// Flag the object a handle names, as a stored global does.
+    fn mark(m: &mut dyn GuestMemory, handle: u32) -> Result<(), MemFault> {
+        if handle == u32::MAX {
+            return Ok(());
+        }
+        let objects = DatumArray::at(m.u32(OBJECTS)?);
+        let data = m.u32(objects.addr.wrapping_add(layout::DATA))?;
+        let object = m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))?;
+        let flags = m.u32(object.wrapping_add(FLAGS))?;
+        m.set_u32(object.wrapping_add(FLAGS), flags | MARKED)
+    }
+}
+
+impl Engine for GuestEngine<'_> {
+    fn game_time(&self) -> i32 {
+        self.time
+    }
+    fn tick_rate(&self) -> i16 {
+        self.rate
+    }
+    fn sleeps_yield(&self) -> bool {
+        self.gate
+    }
+    fn random_seed(&mut self) -> &mut u32 {
+        &mut self.seed
+    }
+    /// Every engine-facing builtin runs its lifted evaluator between
+    /// segments ([`hs_guest`]).
+    fn call(&mut self, _: EngineCall<'_>) -> Result<Cell, EngineError> {
+        Err(EngineError::Pending)
+    }
+    fn object_type(&mut self, object: u32) -> Option<u8> {
+        self.at(|m| match Self::object(m, object)? {
+            Some(at) => Ok(Some(m.u8(at.wrapping_add(TYPE))?)),
+            None => Ok(None),
+        })
+    }
+    fn object_from_name(&mut self, name: i16) -> u32 {
+        if !(0..OBJECT_NAME_LIMIT).contains(&name) {
+            return u32::MAX;
+        }
+        self.at(|m| m.u32(m.u32(OBJECT_NAMES)?.wrapping_add(name as u32 * 4)))
+    }
+    fn object_list_new(&mut self, objects: &[u32]) -> u32 {
+        self.at(|m| {
+            let list = Self::new_list(m)?;
+            if list != u32::MAX {
+                for &o in objects {
+                    Self::append(m, list, o)?;
+                }
+            }
+            Ok(list)
+        })
+    }
+    fn object_list_from_ai(&mut self, _: u32) -> u32 {
+        unimplemented!("hs_runtime: object_list_from_ai (0x00272ea0) reads the AI actor tables, not ported")
+    }
+    fn object_list_reference(&mut self, list: u32, delta: i16) {
+        self.at(|m| {
+            let record = Self::list(m, list)?;
+            let n = m.u16(record + REFERENCES)?;
+            m.set_u16(record + REFERENCES, n.wrapping_add(delta as u16))
+        })
+    }
+    fn global_stored(&mut self, ty: HsType, value: Cell) {
+        self.at(|m| {
+            if ty.is_object() {
+                return Self::mark(m, value.0);
+            }
+            let mut node = m.u32(Self::list(m, value.0)?.wrapping_add(FIRST))?;
+            while node != u32::MAX {
+                let nodes = DatumArray::at(m.u32(NODES)?);
+                let at = nodes.element_addr(m, (node & 0xffff) as i32)?;
+                let object = m.u32(at + NODE_OBJECT)?;
+                Self::mark(m, object)?;
+                node = m.u32(at + NODE_NEXT)?;
+            }
+            Ok(())
+        })
+    }
+    fn global_written(&mut self, word: u16, ty: HsType, value: Cell) {
+        self.at(|m| {
+            if let Some(at) = cell_address(m, word)? {
+                store_cell(m, at + 4, ty, value)?;
+            }
+            let hooks = STORED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            for hook in hooks {
+                hook(m, word)?;
+            }
+            Ok(())
+        })
+    }
+    fn external_global_read(&mut self, index: u16, ty: HsType) -> Option<Cell> {
+        self.at(|m| {
+            let at = Self::variable(m, index)?;
+            if at == 0 {
+                return Ok(None);
+            }
+            Ok(match ty.external_storage_width() {
+                1 => Some(Cell(u32::from(m.u8(at)?))),
+                2 => Some(Cell(u32::from(m.u16(at)?))),
+                4 if ty == HsType::STRING => {
+                    unimplemented!("hs_runtime: a string external global holds a guest pointer, not a VM string")
+                }
+                4 => Some(Cell(m.u32(at)?)),
+                _ => None,
+            })
+        })
+    }
+    fn external_global_write(&mut self, index: u16, ty: HsType, value: Cell) {
+        self.at(|m| {
+            let at = Self::variable(m, index)?;
+            if at == 0 {
+                return Ok(());
+            }
+            match ty.external_storage_width() {
+                1 => m.set_u8(at, value.0 as u8),
+                2 => m.set_u16(at, value.0 as u16),
+                4 => m.set_u32(at, value.0),
+                _ => Ok(()),
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;
