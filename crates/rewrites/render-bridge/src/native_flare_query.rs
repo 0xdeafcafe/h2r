@@ -11,8 +11,8 @@
 //! program) stays the guest's: only its walker call is cut, so the count
 //! reads the depth the guest bound. The water ocean's gate makes its own
 //! registration and listed walker call in Rust ([`register`],
-//! [`walk_listed`], from `water_end::ocean::gate`). The draw pass's walker
-//! call runs the guest body, and the reader reads a slot the guest ended
+//! [`walk_listed`], from `water_end::ocean::gate`). The draw pass's walk is
+//! `crate::flare_pass`'s, and the reader reads a slot the guest ended
 //! from the device ([`Host::device_result`]). Both hooks are
 //! `implement`s at their entries, placed after `native-targets`; no other
 //! hook sits there.

@@ -90,6 +90,8 @@ material setups never run.
 | `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, _, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the trail `0x000508d0` | `sprites`: one billboard a sample (stride `0x18`: position, two sizes, colour), the larger size its width | `Billboard`, `BillboardPass::LightVolume`, blend mode 3 |
 | `0x0002e9e0`'s reflection loop, from `0x0002f023` (`FLARE_REFLECTION_DRAW`) to the billboard call's return `0x0002f24c` | `reflection`: the bitmap the lens tag's (`+0x24`), the image the reflection's (`+4`), depth tested by its flag bit 3 | `Billboard`, `BillboardPass::Reflection { secondary }` |
 
+The one frame makes the reflection loop in Rust (`render_bridge::flare_pass`): at the end of a late game view's post it resets the late list (`0x004c19c0`, `0x004c1a04`), walks the view's active class 0 to 3 flares as the walker `0x00020bb0(view, 0xf, 0, 0, 0, 0x0002e9e0)` does, and ports the callback's culls and per-reflection set-up (visibility `0x00020d80`, the spin `0x0002f2d0`, the lens's functions through `engine::screen_effects::{property_at, function_at}`). Each reflection that survives is a `ReflectionFrame` turned into a billboard item of the open view by `native_billboards::reflection_billboard`, the code the hook at `0x0002f023` also uses. Tests: `flare_pass` `the_passs_reflections_and_glows_reach_the_frame`, `frame-scene` `a_flare_reflection_reaches_the_views_frame`.
+
 ```mermaid
 flowchart LR
   LV[0x0004f7e0 call] --> S[sprites]

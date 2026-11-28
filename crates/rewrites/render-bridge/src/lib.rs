@@ -49,6 +49,8 @@ mod native_billboards;
 #[cfg(feature = "native-render")]
 pub mod native_flare_draw;
 #[cfg(feature = "native-render")]
+pub mod flare_pass;
+#[cfg(feature = "native-render")]
 pub mod native_flare_query;
 /// Not gated: the hot-edit glue pushes with or without the native renderer.
 pub mod native_edits;

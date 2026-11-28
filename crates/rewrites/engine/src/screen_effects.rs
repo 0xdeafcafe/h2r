@@ -86,6 +86,21 @@ fn property(mem: &dyn GuestMemory, sse: &mut Sse, control: u16, r: u32, x: u32) 
     ranged(mem, sse, ptr, v)
 }
 
+/// `0x0013bb90(reference, x, 0)` as a render caller makes it: the tag
+/// function behind the data reference at `reference` at input `x`, mapped
+/// onto its output range. 0 for an empty reference.
+pub fn property_at(mem: &dyn GuestMemory, mxcsr: u32, control: u16, reference: u32, x: f32) -> Result<f32, Error> {
+    let mut sse = Sse { mxcsr };
+    property(mem, &mut sse, control, reference, x.to_bits()).map(f32::from_bits)
+}
+
+/// `0x0013b390(reference, x, 0)`: the tag function's own output (clamped
+/// to 0..1, not mapped onto its range), as the colour functions take it.
+pub fn function_at(mem: &dyn GuestMemory, mxcsr: u32, control: u16, reference: u32, x: f32) -> Result<f32, Error> {
+    let mut sse = Sse { mxcsr };
+    evaluate(mem, &mut sse, control, reference, x.to_bits()).map(f32::from_bits)
+}
+
 /// `0x00134fe0(index, t)`: function `index` at `t` plus its state's
 /// `+0x1c`; with a parent (`+0x16`, itself without one), the product of
 /// the parent's value and its own raw value, through its output range.

@@ -281,6 +281,27 @@ mod tests {
     }
 
     #[test]
+    fn a_flare_reflection_reaches_the_views_frame() {
+        use crate::scene::{SceneId, Stamp, ViewKey, ViewKind};
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        let key = ViewKey { kind: ViewKind::Game, player: 0, view: 0 };
+        b.open_view(key, crate::test_camera::camera()).unwrap();
+        let reflection = Billboard {
+            position: [10.5, 20.0, 29.5],
+            extent: [2.0, 1.0],
+            turn: [1.0, 0.0],
+            colour: u32::MAX,
+            depth_tested: true,
+            pass: BillboardPass::Reflection { secondary: 0.75 },
+            material: MATERIAL,
+        };
+        b.push_effect(EffectItem::Billboard(reflection.clone())).unwrap();
+        let s = b.seal(Stamp::default()).unwrap();
+        assert_eq!(s.views[0].effects.items(), [EffectItem::Billboard(reflection)]);
+    }
+
+    #[test]
     fn a_views_plates_follow_its_effects_in_order() {
         use crate::scene::{SceneId, Stamp, ViewKey, ViewKind};
         let mut b = SceneBuilder::default();

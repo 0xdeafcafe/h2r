@@ -8,7 +8,7 @@
 //! | Guest | Here |
 //! |---|---|
 //! | `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, _, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the lightning `0x000508d0` | [`sprites`]: one billboard a sample, its bitmap the call's, blend mode 3 |
-//! | the reflection loop of `0x0002e9e0`, from `0x0002f023` to the billboard call's return `0x0002f24c` | [`reflection`]: one billboard, its bitmap the lens tag's (`+0x24`) image the reflection's (`+4`) |
+//! | the reflection loop of `0x0002e9e0`, from `0x0002f023` to the billboard call's return `0x0002f24c` | [`reflection_billboard`]: one billboard, its bitmap the lens tag's (`+0x24`) image the reflection's (`+4`); the loop itself is `crate::flare_pass`, the hook at the site ([`reflection`]) reads the guest's frame |
 //!
 //! A call this cannot make a billboard of panics by name
 //! (`light volume sprites: <cause>`, `flare reflection: <cause>`): the
@@ -111,29 +111,71 @@ pub fn pack(alpha: f32, rgb: [f32; 3]) -> u32 {
     b | g << 8 | r << 16 | fistp(alpha) << 24
 }
 
+/// What the reflection loop of `0x0002e9e0` has made when it reaches a
+/// reflection's draw (`0x0002f023`): the guest's frame words, one value
+/// each. Both the hook at the site ([`reflection`], from the stack) and
+/// the Rust pass (`crate::flare_pass`, from its own arithmetic) fill it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReflectionFrame {
+    /// The turn (`+0x10`), radians.
+    pub angle: f32,
+    /// The radius (`+0x14`).
+    pub radius: f32,
+    /// The tint (`+0x1c`).
+    pub tint: [f32; 3],
+    /// The scales (`+0x50`), the width's and the height's.
+    pub scales: [f32; 2],
+    /// The brightness (`+0x6c`).
+    pub brightness: f32,
+    /// The flare's axis (`+0x78`).
+    pub axis: [f32; 3],
+    /// The flare's point (`+0x44`).
+    pub point: [f32; 3],
+}
+
+/// The loop's frame at the site: ESP the loop's frame. The frame holds the
+/// turn (`+0x10`), the radius (`+0x14`), the tint (`+0x1c`), the scales
+/// (`+0x50`), the brightness (`+0x6c`), the flare's axis (`+0x78`) and its
+/// point (`+0x44`).
+pub fn frame_at(mem: &dyn GuestMemory, esp: u32) -> Result<ReflectionFrame, &'static str> {
+    let f = |o: u32| mem.u32(esp.wrapping_add(o)).map(f32::from_bits).map_err(|_| "unread");
+    let three = |o: u32| Ok::<_, &'static str>([f(o)?, f(o + 4)?, f(o + 8)?]);
+    Ok(ReflectionFrame {
+        angle: f(0x10)?,
+        radius: f(0x14)?,
+        tint: three(0x1c)?,
+        scales: [f(0x50)?, f(0x54)?],
+        brightness: f(0x6c)?,
+        axis: three(0x78)?,
+        point: three(0x44)?,
+    })
+}
+
 /// The reflection at the site: ESP the loop's frame, `lens` the lens tag
-/// (EBX), `at` the reflection (EDI). The frame holds the turn (`+0x10`),
-/// the radius (`+0x14`), the tint (`+0x1c`), the scales (`+0x50`), the
-/// brightness (`+0x6c`), the flare's axis (`+0x78`) and its point
-/// (`+0x44`); the reflection its distance along the axis (`+8`), its
-/// flags (`+0`, bit 3 depth tested), its image (`+4`) and `+0x20`.
+/// (EBX), `at` the reflection (EDI); see [`frame_at`] and
+/// [`reflection_billboard`].
 pub fn reflection(mem: &dyn GuestMemory, esp: u32, lens: u32, at: u32) -> Result<Billboard, &'static str> {
+    reflection_billboard(mem, &frame_at(mem, esp)?, lens, at)
+}
+
+/// The billboard of the reflection `at` of the lens tag `lens` under
+/// `frame`: the reflection holds its distance along the axis (`+8`), its
+/// flags (`+0`, bit 3 depth tested), its image (`+4`) and `+0x20`.
+pub fn reflection_billboard(mem: &dyn GuestMemory, frame: &ReflectionFrame, lens: u32, at: u32) -> Result<Billboard, &'static str> {
     let f = |a: u32| mem.u32(a).map(f32::from_bits).map_err(|_| "unread");
-    let frame = |o: u32| f(esp.wrapping_add(o));
     let along = f(at.wrapping_add(8))?;
     let mut position = [0.0; 3];
     for (i, p) in position.iter_mut().enumerate() {
-        let i = i as u32 * 4;
-        *p = along * frame(0x78 + i)? + frame(0x44 + i)?;
+        *p = along * frame.axis[i] + frame.point[i];
     }
-    let angle = frame(0x10)?;
+    let angle = frame.angle;
     let turn = if angle == 0.0 {
         [1.0, 0.0]
     } else {
         let a = f64::from(angle);
         [a.cos() as f32, a.sin() as f32]
     };
-    let radius = frame(0x14)?;
+    let radius = frame.radius;
     let secondary = {
         let v = 1.0 - f(at.wrapping_add(0x20))?;
         if 0.0 > v {
@@ -154,9 +196,9 @@ pub fn reflection(mem: &dyn GuestMemory, esp: u32, lens: u32, at: u32) -> Result
     };
     Ok(Billboard {
         position,
-        extent: [frame(0x50)? * radius, frame(0x54)? * radius],
+        extent: [frame.scales[0] * radius, frame.scales[1] * radius],
         turn,
-        colour: pack(frame(0x6c)?, [frame(0x1c)?, frame(0x20)?, frame(0x24)?]),
+        colour: pack(frame.brightness, frame.tint),
         depth_tested: flags & 8 != 0,
         pass: BillboardPass::Reflection { secondary },
         material,
@@ -165,7 +207,7 @@ pub fn reflection(mem: &dyn GuestMemory, esp: u32, lens: u32, at: u32) -> Result
 
 /// Registers `billboards`' bitmap with the host and pushes each to the
 /// open view; `Err` names the cause.
-fn push(mem: &dyn GuestMemory, billboards: Vec<Billboard>) -> Result<(), &'static str> {
+pub(crate) fn push(mem: &dyn GuestMemory, billboards: Vec<Billboard>) -> Result<(), &'static str> {
     let Some(first) = billboards.first() else { return Ok(()) };
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("no_host")?;
     host.register_bitmap(mem, first.material.bitmap, first.material.image)?;
