@@ -622,6 +622,47 @@ fn placement_blocks(mem: &dyn GuestRead, argument: u32) -> Result<(u32, u32, u32
     Ok((placement, set, def, geometry))
 }
 
+/// Resolve a sorted decal pass to a placement and a tag-resource range.
+pub fn read_decal(
+    mem: &dyn GuestRead, shader: u32, variant: u8, layer: u8, pass: u8, argument: u32,
+) -> Result<(frame_scene::decorator::DecalDecorator, Option<(u32, u32)>), Refusal> {
+    use frame_scene::decorator::{DecalDecorator, DecalTopology};
+
+    let (placement, _, def, geometry) = placement_blocks(mem, argument)?;
+    let class_index = i32::from(byte(mem, placement, 1)?);
+    let class = element(word(mem, def, SET_CLASSES)?, class_index, CLASS_SIZE);
+    let topology = match byte(mem, class, 4)? {
+        1 => DecalTopology::Quads,
+        2 => DecalTopology::Triangles,
+        _ => return Err(Refusal::Unread),
+    };
+    let start = u32::from(half(mem, placement, 0xc)?);
+    let count = u32::from(half(mem, placement, 0xe)?);
+    let geometry_index = half(mem, placement, PLACEMENT_GEOMETRY)?;
+    if geometry_index > i16::MAX as u16 {
+        return Err(Refusal::Unread);
+    }
+    let lod = argument >> 30;
+    let lod_constant = [
+        float(mem, LOD_FACTORS[0], 4 * lod)?,
+        float(mem, LOD_FACTORS[1], 4 * lod)?,
+        0.0,
+        float(mem, constant::ONE, 0)?,
+    ];
+    let item = DecalDecorator {
+        placement: (argument >> 8) & 0x3f_ffff,
+        geometry: geometry_index,
+        vertices: start..start + count,
+        topology,
+        shader,
+        variant,
+        layer,
+        pass,
+        lod_constant,
+    };
+    Ok((item, cache_stamp(mem, geometry)?))
+}
+
 /// The cache stamps the build `0x0004de20` of list item `item` makes when
 /// it runs (its two `0x0012de70` calls, on the placement's geometry
 /// record and the set's geometry): what a skipped item's native draw

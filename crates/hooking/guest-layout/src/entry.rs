@@ -43,7 +43,8 @@ use std::task::{Context, Poll, Waker};
 use crate::memory::{GuestMemory, MemFault};
 use crate::points::{Loc, Sig};
 
-/// The integer registers and the XMM0 return register at entry or after a guest call.
+/// The integer registers, the XMM registers and an x87 result at entry or
+/// after a guest call.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Regs {
     pub eax: u32,
@@ -55,6 +56,15 @@ pub struct Regs {
     pub esi: u32,
     pub edi: u32,
     pub xmm0: u128,
+    /// XMM3 to XMM7, as the caller left them or the callee returned them.
+    pub xmm_hi: [u128; 5],
+    /// After a call: the value the callee returned in `st(0)`, as the
+    /// 80-bit register holds it (64-bit significand, then sign and
+    /// exponent), when it left the x87 stack one deeper than it found it
+    /// with its [`GuestCall::x87`] arguments popped. The driver pops it, so
+    /// the stack is as it was before the call. `None` at entry and for a
+    /// callee that returns nothing there.
+    pub st0: Option<[u8; 10]>,
 }
 
 /// One call into the guest: the target, the registers to set (unset ones
@@ -77,6 +87,14 @@ pub struct GuestCall {
     pub xmm0: Option<u128>,
     pub xmm1: Option<u128>,
     pub xmm2: Option<u128>,
+    /// XMM3 to XMM7, for callees that read a register the signature does
+    /// not name (the lifted C shows which).
+    pub xmm_hi: [Option<u128>; 5],
+    /// Values loaded onto the x87 stack before the call, in load order:
+    /// the last is `st(0)` at the callee's entry (a CRT helper such as
+    /// `_CIfmod` takes its operands there and pops them). 80-bit, as
+    /// [`Regs::st0`].
+    pub x87: Vec<[u8; 10]>,
     pub args: Vec<u32>,
     /// Bytes below the entry `ESP` the call leaves alone.
     pub reserve: u32,
@@ -123,6 +141,18 @@ impl GuestCall {
     }
     pub fn xmm2(mut self, v: u128) -> Self {
         self.xmm2 = Some(v);
+        self
+    }
+    /// XMM`n` (3 to 7).
+    pub fn xmm(mut self, n: usize, v: u128) -> Self {
+        assert!((3..=7).contains(&n), "xmm{n}: use xmm0, xmm1 or xmm2");
+        self.xmm_hi[n - 3] = Some(v);
+        self
+    }
+    /// Load `v` onto the x87 stack before the call, after any loaded
+    /// before it.
+    pub fn st(mut self, v: [u8; 10]) -> Self {
+        self.x87.push(v);
         self
     }
     /// Stack arguments, first argument first.
@@ -187,6 +217,41 @@ impl GuestCall {
         }
         (!why.is_empty()).then(|| why.join("; "))
     }
+}
+
+/// The x87 tag of a register holding `v`: 0 valid, 1 zero, 2 special
+/// (NaN, infinity, denormal, unnormal); 3 is empty.
+pub fn x87_tag(v: [u8; 10]) -> u16 {
+    let exp = u16::from_le_bytes([v[8], v[9]]) & 0x7fff;
+    let sig = u64::from_le_bytes(v[..8].try_into().expect("eight bytes"));
+    match (exp, sig) {
+        (0, 0) => 1,
+        (0, _) | (0x7fff, _) => 2,
+        (_, s) if s >> 63 == 0 => 2,
+        _ => 0,
+    }
+}
+
+/// `v` widened to the 80-bit format, exactly (`fld dword`).
+pub fn f80_from_f32(v: f32) -> [u8; 10] {
+    let bits = v.to_bits();
+    let sign = ((bits >> 31) as u16) << 15;
+    let exp = (bits >> 23) & 0xff;
+    let frac = u64::from(bits & 0x7f_ffff);
+    let (e, sig) = match exp {
+        0 if frac == 0 => (0, 0),
+        // A denormal: normalise it.
+        0 => {
+            let shift = frac.leading_zeros() - 40;
+            (0x3f81 - shift as u16, frac << (40 + shift))
+        }
+        0xff => (0x7fff, 1 << 63 | frac << 40),
+        e => ((e + 0x3fff - 127) as u16, 1 << 63 | frac << 40),
+    };
+    let mut out = [0u8; 10];
+    out[..8].copy_from_slice(&sig.to_le_bytes());
+    out[8..].copy_from_slice(&(sign | e).to_le_bytes());
+    out
 }
 
 /// How an entry returns: EAX, and the argument bytes it pops (`ret n`).
@@ -472,6 +537,37 @@ mod tests {
         f: impl Fn(Cx) -> Pin<Box<dyn Future<Output = EntryResult> + Send>> + Send + Sync,
     ) -> impl Fn(Cx) -> EntryFuture + Send + Sync {
         f
+    }
+
+    /// `fld dword` of these, as the x87 holds them.
+    #[test]
+    fn floats_widen_to_the_80_bit_format_exactly() {
+        let f80 = |sig: u64, se: u16| {
+            let mut v = [0u8; 10];
+            v[..8].copy_from_slice(&sig.to_le_bytes());
+            v[8..].copy_from_slice(&se.to_le_bytes());
+            v
+        };
+        assert_eq!(f80_from_f32(1.0), f80(1 << 63, 0x3fff));
+        assert_eq!(f80_from_f32(-2.5), f80(0xa000_0000_0000_0000, 0xc000));
+        assert_eq!(f80_from_f32(0.0), f80(0, 0));
+        assert_eq!(f80_from_f32(-0.0), f80(0, 0x8000));
+        assert_eq!(f80_from_f32(f32::INFINITY), f80(1 << 63, 0x7fff));
+        // The smallest denormal, 2^-149.
+        assert_eq!(f80_from_f32(f32::from_bits(1)), f80(1 << 63, 0x3fff - 149));
+        // The largest, (2^23 - 1) * 2^-149.
+        assert_eq!(f80_from_f32(f32::from_bits(0x7f_ffff)), f80(0xffff_fe00_0000_0000, 0x3fff - 127));
+        assert_eq!(x87_tag(f80_from_f32(1.0)), 0);
+        assert_eq!(x87_tag(f80_from_f32(-0.0)), 1);
+        assert_eq!(x87_tag(f80_from_f32(f32::NAN)), 2);
+        assert_eq!(x87_tag(f80(1, 0)), 2);
+        assert_eq!(x87_tag(f80(1, 0x3fff)), 2);
+    }
+
+    #[test]
+    fn a_call_loads_its_x87_operands_in_order() {
+        let c = GuestCall::new(0x373b6a).st(f80_from_f32(5.0)).st(f80_from_f32(2.0));
+        assert_eq!(c.x87, [f80_from_f32(5.0), f80_from_f32(2.0)]);
     }
 
     #[test]

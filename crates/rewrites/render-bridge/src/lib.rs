@@ -45,7 +45,7 @@ pub mod native_particle_walk;
 #[cfg(feature = "native-render")]
 pub mod native_effects;
 #[cfg(feature = "native-render")]
-mod native_flares;
+mod native_billboards;
 #[cfg(feature = "native-render")]
 pub mod native_flare_draw;
 #[cfg(feature = "native-render")]

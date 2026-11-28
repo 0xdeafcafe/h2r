@@ -1048,7 +1048,7 @@ struct TransparentAnswer {
 impl render_bridge::effects_shadow::geometry::AnswerHost for TransparentAnswer {
     fn draw(&self, mem: &mut dyn GuestMemory, r: &render_bridge::effects_shadow::geometry::Request) -> Result<(), &'static str> {
         use native_render::layers_load::TRANSPARENT_LAYER as L;
-        if let render_bridge::effects_shadow::geometry::Owner::Object(handle) = r.owner {
+        if let render_bridge::effects_shadow::geometry::Owner::Object(handle) = r.item.source {
             return self.draw_object(mem, r, handle);
         }
         let ready = {
@@ -1058,14 +1058,14 @@ impl render_bridge::effects_shadow::geometry::AnswerHost for TransparentAnswer {
         .ok_or("world_pending")?;
         let (view, palettes) = ready.layers.get().ok_or("no_layers")?;
         let data = view.layers.get(&L).ok_or("no_layer")?;
-        let owner = match r.owner {
-            render_bridge::effects_shadow::geometry::Owner::Cluster(c) => Owner::Cluster(c),
-            render_bridge::effects_shadow::geometry::Owner::Placement(p) => Owner::Instance(p),
+        let owner = match r.item.source {
+            render_bridge::effects_shadow::geometry::Owner::Cluster(c) => Owner::Cluster(u32::from(c)),
+            render_bridge::effects_shadow::geometry::Owner::Placement(p) => Owner::Instance(u32::from(p)),
             render_bridge::effects_shadow::geometry::Owner::Object(_) => return Err("set"),
         };
-        let part = (owner, r.part);
+        let part = (owner, r.item.part);
         let &(material, shader) = data.part_set.get(&part).ok_or("set")?;
-        if shader & 0xffff != r.shader & 0xffff {
+        if shader & 0xffff != r.item.shader & 0xffff {
             return Err("set");
         }
         // Each pass's implementation 0 (the build model's, which the arm
@@ -1074,12 +1074,11 @@ impl render_bridge::effects_shadow::geometry::AnswerHost for TransparentAnswer {
         let tags_material = view
             .materials
             .iter()
-            .find(|(k, _)| **k & 0xffff == r.shader & 0xffff)
+            .find(|(k, _)| **k & 0xffff == r.item.shader & 0xffff)
             .map(|(_, m)| Arc::clone(m))
             .ok_or("material")?;
-        let layer = tags_material.layers.iter().find(|l| l.lod == 0 && l.layer == usize::from(L)).ok_or("layer")?;
-        let imps: Vec<_> = layer.passes.iter().filter_map(|p| p.implementations.iter().find(|i| i.index == 0)).collect();
-        if imps.len() != layer.passes.len() || imps.len() != r.passes as usize {
+        let imps = native_render::transparent::world_implementations(&tags_material).ok_or("passes")?;
+        if imps.len() != r.passes as usize {
             return Err("passes");
         }
         if imps.iter().any(|i| i.per_draw_inputs || !i.animated.is_empty()) {
@@ -1104,12 +1103,6 @@ impl render_bridge::effects_shadow::geometry::AnswerHost for TransparentAnswer {
             let fog = data.words.get(&material).and_then(|w| w.resolve(&words)).map(|w| fog_of(&w)).ok_or("fog")?;
             (layer_pass::item_stencil(L, false, device_stencil, false).stencil, fog)
         };
-        let warm = ready.with_pipeline_target(|gpu, device, color, depth| {
-            Some(gpu.prewarm_layer(L, device, color, depth, &stencil))
-        });
-        if warm != Some(true) {
-            return Err("warming");
-        }
         let view_index = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX);
         let pass = Box::new(LayerViewPass {
             ready: Some(Arc::clone(&ready)),
@@ -1154,9 +1147,9 @@ impl TransparentAnswer {
             .iter()
             .find(|i| {
                 matches!(i.owner, LayerOwner::Object(k) if k.0 == handle)
-                    && i.key.record == r.record
-                    && i.key.part == r.part
-                    && i.key.shader & 0xffff == r.shader & 0xffff
+                    && i.key.record == r.item.record
+                    && i.key.part == r.item.part
+                    && i.key.shader & 0xffff == r.item.shader & 0xffff
             })
             .ok_or("object_item")?;
         if let Some(why) = item.refusal {
@@ -1207,11 +1200,6 @@ impl TransparentAnswer {
         let draws = planned.draws;
         // Bound only when a surrendered draw samples it.
         let texaccum = texaccum.filter(|_| draws.iter().any(|(_, draw)| draw.texaccum));
-        let (device, color, depth) = crate::native_world_glue::pipeline_target();
-        let warm = models.lit().try_lock().ok().and_then(|mut lit| lit.as_mut().map(|lit| lit.prewarm_draws(&device, color, depth, &draws))) == Some(true);
-        if !warm {
-            return Err("warming");
-        }
         let view_index = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX);
         let pass = Box::new(LayerViewPass {
             ready: None,
@@ -1455,6 +1443,7 @@ impl LayerViewPass {
         lit.draws_with_view(
             &t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, view,
             display_factor(), draws, texaccum, view_copy, scene_copy,
+            self.layer == native_render::layers_load::TRANSPARENT_LAYER,
         )
     }
 

@@ -331,18 +331,23 @@ fn program_of(mem: &dyn GuestMemory) -> Result<(Vec<u8>, u16), &'static str> {
 
 /// The combiner and render state `0x00043a40` sets for `mode`: the
 /// states the wrapper leaves the device in (RGB colour writes, alpha test
-/// off, no cull, no stencil, W depth, no bias) then the mode's material
-/// states in the order it sets them. `offset` is `[0x0045e48c]`.
+/// off, mode-specific cull and depth, no stencil, no bias) then the mode's
+/// material states in the order it sets them. `offset` is `[0x0045e48c]`.
 fn mode_state(mode: Mode, offset: u32) -> Result<(RenderState, PixelShaderDef), &'static str> {
+    use gfx::state::CullMode;
     use native_render::contrail_material::state as device_state;
     let table = gfx::xdk::RenderStateTable::halo2();
     let material = decal_material::material(mode, offset);
-    let zenable = if mode == Mode::Opaque { 0 } else { 2 };
+    let (cull, zenable) = if mode == Mode::Opaque {
+        (CullMode::None, 0)
+    } else {
+        (CullMode::Ccw, 2)
+    };
     let device = [
         (device_state::COLOR_WRITE, 0x0001_0101),
         (device_state::ALPHA_TEST, 0),
         (device_state::STENCIL_ENABLE, 0),
-        (device_state::CULL, 1),
+        (device_state::CULL, cull.xbox_value()),
         (device_state::ZENABLE, zenable),
         (device_state::ZBIAS, 0),
     ];
@@ -535,6 +540,12 @@ mod tests {
         for n in 0..Mode::COUNT as i16 {
             let mode = Mode::from_guest(n).unwrap();
             let (render, combiner) = mode_state(mode, 0x3f80_0000).unwrap();
+            let cull = if mode == Mode::Opaque {
+                gfx::state::CullMode::None
+            } else {
+                gfx::state::CullMode::Ccw
+            };
+            assert_eq!(render.cull_mode, cull);
             native_render::decal_gpu::check_state(mode, &render, &[StageExtras::default(); 4]).unwrap();
             assert!(combiner.explicit_final);
         }

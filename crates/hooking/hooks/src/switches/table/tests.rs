@@ -28,7 +28,7 @@ fn the_table_is_within_its_budget_and_names_each_switch_once() {
 
 #[test]
 fn rows_parents_and_engine_leaves_are_known_and_nothing_else() {
-    assert!(known("impl.render.native"));
+    assert!(known("impl.render.native-decal-decorators"));
     assert!(known("impl.render"), "a parent");
     assert!(known("impl.sim"), "a parent");
     assert!(known("impl.audio"), "a parent of impl.audio.packet-clock");
@@ -45,8 +45,8 @@ fn rows_parents_and_engine_leaves_are_known_and_nothing_else() {
 fn an_unknown_impl_switch_does_not_parse() {
     let e = crate::Switches::parse("impl.render.native_fgo=off").unwrap_err();
     assert!(e.contains("impl.render.native_fgo"), "{e}");
-    assert!(crate::Switches::parse("impl.render.native=off,-impl.sim").is_ok());
-    // Stage keys with no reader were deleted from the table: they refuse to parse.
+    assert!(crate::Switches::parse("impl.render.native-decal-decorators=off,-impl.sim").is_ok());
+    assert!(crate::Switches::parse("impl.render.native=off").is_err());
     assert!(crate::Switches::parse("impl.render.native_fog=off").is_err());
     // Feature ids are not in the table: they are registered features.
     assert!(crate::Switches::parse("lockstep,-render-census").is_ok());
@@ -199,7 +199,7 @@ fn every_switch_the_code_reads_is_listed_with_its_default() {
     }
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
     // The scan sees the reads it should.
-    for name in ["impl.render.native", "impl.sim.native_simd"] {
+    for name in ["impl.render.native-decal-decorators", "impl.sim.native_simd"] {
         assert!(reads.iter().any(|r| r.name == name), "the scan missed {name}");
     }
 }
@@ -208,5 +208,5 @@ fn every_switch_the_code_reads_is_listed_with_its_default() {
 fn the_text_lists_every_row() {
     let text = text();
     assert_eq!(text.lines().count(), TABLE.len());
-    assert!(text.contains("impl.render.native [on] render"));
+    assert!(text.contains("impl.render.native-decal-decorators [on] render"));
 }

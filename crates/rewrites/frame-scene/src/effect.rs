@@ -1,5 +1,6 @@
 //! The effects a view draws, typed (docs/graphics/framescene.md, 5.2 and
-//! 10): particles, effect quads and contrail ribbons as items of one list
+//! 10): particles, effect quads, contrail ribbons and billboards (light
+//! volumes, lens-flare reflections) as items of one list
 //! in the guest's visit order. An item carries the sim-owned state it was
 //! built from (datum indices) and the vertex registers its draw sets, so
 //! `native_render`'s effect stage turns the list into its `particles` and
@@ -44,9 +45,6 @@ pub struct EffectMaterial {
     pub flags: u8,
     /// Block `+0x2e`: bit 0 point filter, bit 1 clamp U, bit 2 clamp V.
     pub map_flags: u8,
-    /// The device's blend colour (a `D3DCOLOR`, the game's word
-    /// `0x004b8328`) when the draw's blend mode took it (8 and 9); 0 else.
-    pub blend_colour: u32,
 }
 
 /// One effect quad (`0x0004b252`).
@@ -69,6 +67,44 @@ pub struct Ribbon {
     pub effect: u16,
     pub vertices: Vec<u8>,
     pub stride: u32,
+    pub material: EffectMaterial,
+}
+
+/// Which draw a [`Billboard`] is, and the combiner its pass builds.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub enum BillboardPass {
+    /// A light volume's sample (`0x0004f7e0`'s setup `0x0004fe20`): one
+    /// combiner, the bitmap times the vertex colour times its alpha, blended
+    /// `ONE`, `INVSRCALPHA` with alpha 0 (blend mode 3's sum).
+    LightVolume,
+    /// A lens flare's reflection (`0x0002e9e0`), drawn with the flare pass
+    /// (`0x0002df00`, after the screen effects): its two combiners
+    /// (`0x0002e11f`..`0x0002e15b`) make `s (1 - v) t^6 + v t` with alpha
+    /// the vertex alpha, blended `SRCALPHA`, `ONE`. `secondary` is `s`,
+    /// register 8's first word: `1 - reflection +0x20`, held to `[0, 1]`.
+    Reflection { secondary: f32 },
+}
+
+/// One screen-facing quad: the leaf `0x000480a0`'s, built from the
+/// light volume's samples or a lens flare's reflection. The leaf projects
+/// `position` and spans `extent` along the quad's own axes, turned by
+/// `turn`, scaled to pixels at the point's depth: a quad of the camera's
+/// right and up through `position`. Its corners take the texture
+/// coordinates `(1, 0)` at `(+x, +y)` round to `(0, 1)` at `(-x, -y)`, and
+/// `colour` at every corner.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Billboard {
+    pub position: [f32; 3],
+    /// The leaf's second and third arguments: half the quad's width and
+    /// height, in world units.
+    pub extent: [f32; 2],
+    /// The turn's cosine and sine (the leaf's fourth and fifth arguments).
+    pub turn: [f32; 2],
+    /// A `D3DCOLOR` (the leaf's sixth argument, register 9).
+    pub colour: u32,
+    /// Tested `LESSEQUAL` against the scene's depth, or not tested.
+    pub depth_tested: bool,
+    pub pass: BillboardPass,
     pub material: EffectMaterial,
 }
 
@@ -119,17 +155,19 @@ pub enum EffectItem {
     Ribbon(Ribbon),
     Particle(ParticleQuad),
     WeatherPlate(WeatherPlate),
+    Billboard(Billboard),
 }
 
 impl EffectItem {
-    /// The datum index the item is built from: the effect's, or the
-    /// particle system's.
+    /// The datum index the item is built from: the effect's, the
+    /// particle system's, or a billboard's bitmap's.
     pub fn datum(&self) -> u16 {
         match self {
             EffectItem::Quad(q) => q.effect,
             EffectItem::Ribbon(r) => r.effect,
             EffectItem::Particle(p) => p.system,
             EffectItem::WeatherPlate(w) => w.element,
+            EffectItem::Billboard(b) => b.material.bitmap as u16,
         }
     }
 }
@@ -197,7 +235,7 @@ impl SceneBuilder {
 mod tests {
     use super::*;
 
-    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0, blend_colour: 0 };
+    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0 };
 
     fn particle(system: u16, particle: u16) -> EffectItem {
         EffectItem::Particle(ParticleQuad { system, particle, registers: [None; REGISTERS] })

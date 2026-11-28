@@ -68,7 +68,7 @@ const EXACT: &str = "both paths are exact: make the default unconditional";
 pub const TABLE: &[Switch] = &[
     // Rendering.
     sw("impl.render.native-decal-decorators", On, "render", "2026-11-28",
-        "decal decorators drawn at their sorted place, the draw 0x4ebd0 cut once a frame proves the stage (docs/graphics/retire-d3d-decal-decorators.md): deleted with the D3D path (R10)"),
+        "draw types 1 and 2 from BSP resources at their sorted position (docs/graphics/retire-d3d-decal-decorators.md)"),
     // Engine leaves (the per-function keys are `crate::leaves`').
     sw("impl.engine", Group, "engine", "2026-11-16", "goes with its last group"),
     sw("impl.engine.locale", On, "engine", "2026-11-16", EXACT),

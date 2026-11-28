@@ -36,9 +36,8 @@ pub(in crate::sim_objects) mod phase;
 pub(in crate::sim_objects) mod record;
 pub(in crate::sim_objects) mod walk;
 
-use super::Result;
 use crate::sim_physics::ARITH;
-use runtime::{CpuAbi, Guest};
+use runtime::CpuAbi;
 use x87::abi as fp;
 
 /// The light datum array's header.
@@ -79,17 +78,17 @@ pub(super) fn fpu(c: &CpuAbi) -> fp::X87Abi {
 }
 
 /// Back into the guest's x87 state, with the last instruction at `pc` and
-/// its memory operand at `data`.
-pub(super) fn fpu_done(c: &mut CpuAbi, g: &Guest, x: &fp::X87Abi, pc: u32, data: u32) -> Result<()> {
+/// its memory operand at `data`. The opcode comes from the decoded
+/// instruction, as in the lifted X87 mark.
+pub(super) fn fpu_done(c: &mut CpuAbi, x: &fp::X87Abi, pc: u32, opcode: u16, data: u32) {
     c.x87.st = x.st;
     c.x87.status = x.status;
     c.x87.tag = x.tag;
     c.x87.instruction_pointer = pc;
-    c.x87.opcode = g.u16(pc)?.swap_bytes() & 0x7ff;
+    c.x87.opcode = opcode;
     c.x87.data_pointer = data;
     c.x87.instruction_selector = 8;
     c.x87.data_selector = 16;
-    Ok(())
 }
 
 #[cfg(test)]

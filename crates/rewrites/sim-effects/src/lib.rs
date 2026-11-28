@@ -4,6 +4,8 @@
 //! - [`walk`]: the effect array walk of the phase entry `0x176e40`, in
 //!   retail order. `engine::sim_effects::phase` runs it from the tick
 //!   driver, so the driver makes no guest call for the phase.
+//! - [`bodies`]: the cull `0x179730` and the delete `0x1774f0` the walk
+//!   calls, `async` over hosts whose methods are their guest calls.
 //! - [`parts`]: the part creation switch `0x17a8a0` names each part's class
 //!   by its tag group, and whether it touches the sim.
 //! - [`damage`]: a damage part's record (`0x88` bytes), built exactly as
@@ -23,6 +25,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bodies;
 pub mod character;
 pub mod coln;
 pub mod damage;

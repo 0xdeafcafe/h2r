@@ -62,7 +62,6 @@ pub mod effect_immediate;
 pub mod effect_material;
 pub mod flare_draw_gpu;
 pub mod flare_gpu;
-pub mod flares;
 pub mod fog_quad;
 pub mod fog_fans;
 #[cfg(feature = "gpu")]
@@ -189,7 +188,6 @@ pub mod transparent;
 #[cfg(feature = "gpu")]
 pub mod transparent_sort;
 #[cfg(feature = "gpu")]
-pub mod transparent_streams;
 #[cfg(feature = "gpu")]
 pub mod ui_gpu;
 #[cfg(feature = "gpu")]

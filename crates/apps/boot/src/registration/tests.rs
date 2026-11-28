@@ -1303,6 +1303,44 @@ fn every_guest_call_list_is_declared_in_a_boot_plan() {
         .unwrap(),
     );
 
+    // Installed campaigns are content-dependent and absent from the default profiles.
+    let mut campaigns = hooks::Registry::new(hooks::Switches::defaults());
+    campaigns
+        .add(&crate::campaign_menu::Campaigns {
+            state: Arc::new(crate::campaigns::State {
+                built: Vec::new(),
+                selection: Default::default(),
+                progress: crate::campaigns::Progress::memory(),
+                cards: Default::default(),
+            }),
+            picker: Arc::new(|| 0),
+        })
+        .unwrap();
+    plans.push(campaigns.build(&hooks::Base).unwrap());
+
+    // Map select is installed only after boot prepares a map catalogue.
+    let mut maps = hooks::Registry::new(hooks::Switches::defaults());
+    maps.add(&crate::map_select::MapSelect {
+        sel: Arc::default(),
+        navigation: Arc::default(),
+        slots: Arc::default(),
+        live: None,
+    })
+    .unwrap();
+    plans.push(maps.build(&hooks::Base).unwrap());
+
+    // The Skulls page is added by the layout glue once the menus load.
+    let mut skulls = hooks::Registry::new(hooks::Switches::defaults());
+    let store = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
+    skulls
+        .add(&crate::skulls_screen::DifficultyPage {
+            screen: Arc::new(crate::skulls_menu::SkullsScreen::new(Arc::clone(&store))),
+            flow: Arc::default(),
+            store,
+        })
+        .unwrap();
+    plans.push(skulls.build(&hooks::Base).unwrap());
+
     let declared: std::collections::BTreeSet<u32> = plans
         .iter()
         .flat_map(|plan| plan.calls_guest.keys().copied())
@@ -1417,8 +1455,8 @@ fn every_hook_resume_site_is_in_a_kept_function() {
     let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
     let x = xbe::Xbe::parse(&data).unwrap();
     let a = analyze::analyze(&x).unwrap();
-    let entries = a.functions.keys().copied().collect();
-    let replaced = super::lift_replaced(&entries);
+    let mut replaced = super::lift_replaced();
+    replaced.entries.retain(|addr, _| a.functions.contains_key(addr));
     let keep = replaced.keep(&x, &a);
     let graph = analyze::prune::Graph::build(&x, &a);
     let mut missing = Vec::new();

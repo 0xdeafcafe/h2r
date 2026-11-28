@@ -104,9 +104,22 @@ warning: LOCALE_FIND (0x001a02d0) is hot: hooking it leaves the direct-call fast
         plan.startup_text(&installed, true),
         format!("{}{}\n", plan.text(), installed.notes[0])
     );
-    // Shadows only where something runs after the original.
-    let shadows = plan.chains.values().filter(|c| c.shadow.is_some()).count();
-    assert_eq!(shadows, 5);
+    // After hooks on guest points need shadows. Tick-end rows run in the driver.
+    let shadows: Vec<_> = plan
+        .chains
+        .values()
+        .filter(|c| c.shadow.is_some())
+        .map(|c| c.addr)
+        .collect();
+    assert_eq!(
+        shadows,
+        [
+            hooks::points::GAME_END.base,
+            hooks::points::PLAYER_CONTROL_UPDATE.base,
+            hooks::points::GAME_ACTIVATE.base,
+            hooks::points::AIM_ASSIST_PARAMS.base,
+        ]
+    );
 }
 
 /// With the Rust locale lookup switched off, our strings go back to one

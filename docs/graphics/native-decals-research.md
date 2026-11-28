@@ -85,6 +85,10 @@ constant for modes 0 through 5 is loaded from `[0x0045e48c]`; it is not a
 copied constant here. Mode 6 takes the no-offset branch. The wrapper disables
 solid offset again at `0x0002c38d`.
 
+The scene draw takes counter-clockwise
+culling for modes 0 through 5 and disables culling for mode 6, as
+`render_bridge::pass_setup::states` does.
+
 | Mode | Depth and polygon offset | Blend |
 |---|---|---|
 | 0, 1 | `ZENABLE=D3DZB_USEW`, final `ZFUNC=ALWAYS`, `ZWRITEENABLE=1`; solid offset enabled, slope 0, constant from `[0x0045e48c]` | enabled, `ONE / INVSRCALPHA`, `ADD` |

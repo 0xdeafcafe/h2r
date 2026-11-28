@@ -26,9 +26,6 @@ use native_render::particle_set::SpriteBitmap;
 
 use crate::native_map::NativeMap;
 
-/// The game's blend colour word (`D3DRS_BLENDCOLOR`'s state, a `D3DCOLOR`).
-const BLEND_COLOUR_WORD: u32 = 0x004b_8328;
-
 struct Read<'a>(&'a dyn GuestMemory);
 
 impl GuestRead for Read<'_> {
@@ -49,7 +46,7 @@ static OPENED: Mutex<Option<Opened>> = Mutex::new(None);
 /// Registers the image `image` of the bitmap tag `datum` with the stage,
 /// decoded from the running map the first time it is named. A new map
 /// forgets the last map's.
-fn register(mem: &dyn GuestMemory, datum: u32, image: i16) -> Result<(), &'static str> {
+pub(crate) fn register(mem: &dyn GuestMemory, datum: u32, image: i16) -> Result<(), &'static str> {
     let generation = render_bridge::native_map_work::generation();
     let mut opened = OPENED.lock().unwrap_or_else(|e| e.into_inner());
     if opened.as_ref().is_none_or(|o| o.generation != generation) {
@@ -123,9 +120,6 @@ pub(crate) fn draw(mem: &mut dyn GuestMemory, esp: u32, data: Option<u32>) -> bo
         blend: inputs.blend,
         flags: inputs.flags,
         map_flags: inputs.map_flags,
-        // Modes 8 and 9 blend by the device's blend colour, which the
-        // blend setter `0x000142f0` leaves as the last setter wrote it.
-        blend_colour: if matches!(inputs.blend, 8 | 9) { mem.u32(BLEND_COLOUR_WORD).unwrap_or(0) } else { 0 },
     };
     // The contrail's datum is the first word of the builder's context
     // (`engine::contrail_ribbon`: `ribbon + 0`).

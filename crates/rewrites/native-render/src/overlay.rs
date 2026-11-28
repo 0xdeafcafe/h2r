@@ -798,7 +798,7 @@ mod tests {
         o.push_blur(all(), OverlayBlur { tap: 0.5, spreads: vec![1.0, 1.25], pick: 0.25 }).unwrap();
         o.push_quad(sprite(1), all(), quad(8.0)).unwrap();
         let camera = OverlayCamera { forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], fov_y: 1.0, planes: [0.0625, 200.0], ..OverlayCamera::default() };
-        let view = OverlayModelView { camera, objects: vec![7] };
+        let view = OverlayModelView { camera, objects: vec![7], lights: vec![] };
         o.push_model_view(ClipRect { x: 10, y: 10, width: 64, height: 48 }, view).unwrap();
         o.push_quad(sprite(1), all(), quad(16.0)).unwrap();
         let p = OverlayPlan::new(&o, [1280, 960], &NoGlyphs);
@@ -827,7 +827,7 @@ mod tests {
         use frame_scene::{OverlayCamera, OverlayModelView};
         let mut o = Overlay::new([640, 480]);
         let camera = OverlayCamera { forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], fov_y: 0.0, planes: [0.0625, 200.0], ..OverlayCamera::default() };
-        o.push_model_view(ClipRect { x: 10, y: 10, width: 64, height: 48 }, OverlayModelView { camera, objects: vec![7] }).unwrap();
+        o.push_model_view(ClipRect { x: 10, y: 10, width: 64, height: 48 }, OverlayModelView { camera, objects: vec![7], lights: vec![] }).unwrap();
         OverlayPlan::new(&o, [1280, 960], &NoGlyphs);
     }
 
@@ -840,7 +840,7 @@ mod tests {
         let mut o = Overlay::new([640, 480]);
         o.push_quad(sprite(1), all(), quad(0.0)).unwrap();
         let camera = OverlayCamera { forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], fov_y: 1.0, planes: [0.0625, 200.0], ..OverlayCamera::default() };
-        o.push_model_view(ClipRect { x: 10, y: 10, width: 1, height: 1 }, OverlayModelView { camera, objects: vec![7] }).unwrap();
+        o.push_model_view(ClipRect { x: 10, y: 10, width: 1, height: 1 }, OverlayModelView { camera, objects: vec![7], lights: vec![] }).unwrap();
         o.push_quad(sprite(1), all(), quad(8.0)).unwrap();
         let p = OverlayPlan::new(&o, [64, 48], &NoGlyphs);
         assert!(p.model_views.is_empty());

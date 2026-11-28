@@ -20,7 +20,7 @@ The frame step types each placement's draw into the scene with the registers the
 | Decorator type (class `+4`) | Build | Draw | Typed here |
 |---|---|---|---|
 | 0, models | `0x0004de20` | `0x0004e260` | yes |
-| 1 and 2, decals | `0x0004dfa0` | `0x0004ebd0` | no, items in the transparent layers, drawn at the call ([retire-d3d-decal-decorators.md](retire-d3d-decal-decorators.md)) |
+| 1 and 2, decals | `0x0004dfa0` | `0x0004ebd0` | yes, drawn from BSP resources at their sorted positions ([retire-d3d-decal-decorators.md](retire-d3d-decal-decorators.md)) |
 | 3 to 5, quads | `0x0004e0d0` | `0x0004ede0` or `0x0004efa0` | no, items in the transparent layers |
 
 ## How it works
@@ -95,7 +95,7 @@ A later call with the same stack location, BSP, camera, MXCSR and input words pu
 
 | When | What |
 |---|---|
-| The world's load (`native_world_glue`'s worker) | The shaders the map's decorator sets name (`DECR` root `+0`, 8-byte references, the datum at `+4`), each resolved (`tags::material`). Each of its layer-3 passes at each detail level as the build picks it (`decorator_look`: implementation 0, its `vrtx`'s classification-1 program and input semantics), with its stage bitmaps decoded |
+| The world's load (`native_world_glue`'s worker) | The shaders the map's decorator sets name (`DECR` root `+0`, 8-byte references, the datum at `+4`), each resolved (`tags::material`). Each of its layer-3 and layer-15 passes at each detail level as the build picks it (`decorator_look`: implementation 0, its `vrtx`'s classification-1 program and input semantics), with its stage bitmaps decoded |
 | A material's first sight in a view (`Host::prepare`, once per load) | The set's geometry from guest memory (`set_geometry`): the vertex buffer descriptor at set `+0x34` (type byte `+0`, stride `+1`, offset `+8`, the D3D buffer at `+0x10` whose data is at `+4`), the indices (count `+0x28`, u16 pointer `+0x2c`), the vertex count the largest index plus one. The stream type's format comes from `object_streams::StreamFormats` (the table at `0x0043f408`) |
 
 The guest takes two bulk reads for the index and vertex data. A single utility worker translates the pass for the stream with `v11..v15` supplied and two-sided lighting on (`compile`), gathers the vertices (`buffers`) and uploads the module, buffers and textures (`MaterialGpu::new`). Each load can have one material outstanding. Its first decorator view after a swap collects the result, and other views of that frame use the same ready materials.

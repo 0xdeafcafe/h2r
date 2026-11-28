@@ -32,6 +32,10 @@ pub fn instance_attributes() -> [(u32, u64); REGISTERS] {
     std::array::from_fn(|n| (u32::from(FIRST_REGISTER) + n as u32, 16 * n as u64))
 }
 
+/// Layer in which the BSP decal decorator handler submits its passes.
+#[cfg(feature = "gpu")]
+pub const DECAL_LAYER: u8 = crate::layers_load::TRANSPARENT_LAYER;
+
 /// What a batch's pipeline and bindings are chosen by: the set (its
 /// vertex stream and index buffer) and the shader's pass as the build
 /// picks it.
@@ -47,6 +51,16 @@ pub struct Material {
 impl Material {
     pub fn of(draw: &DecoratorDraw) -> Self {
         Self { set: draw.set, shader: draw.shader, variant: draw.variant, pass: draw.pass, layer: draw.layer }
+    }
+
+    pub fn decal(item: &frame_scene::decorator::DecalDecorator) -> Self {
+        Self {
+            set: item.placement,
+            shader: item.shader,
+            variant: item.variant,
+            pass: item.pass,
+            layer: item.layer,
+        }
     }
 }
 
@@ -85,6 +99,21 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// A single sorted decal pass uses the same indexed draw as one batch.
+    pub fn decal(item: &frame_scene::decorator::DecalDecorator, index_count: u32) -> Self {
+        Self {
+            batches: vec![Batch {
+                material: Material::decal(item),
+                lod_constant: item.lod_constant,
+                first_index: 0,
+                index_count,
+                instances: 0..1,
+            }],
+            slots: vec![item.placement],
+            ..Self::default()
+        }
+    }
+
     /// The instance buffer's bytes.
     pub fn instance_bytes(&self) -> &[u8] {
         bytemuck::cast_slice(&self.instances)

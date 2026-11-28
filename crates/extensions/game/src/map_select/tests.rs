@@ -432,7 +432,7 @@ fn the_boot_s_features_plan_together_with_the_campaigns() {
     for line in [
         "0x00149f49 SCREEN_REQUEST: before [campaigns:the campaign picker first] -> original",
         "0x0019c6a0 MP_LEVEL_ARRAY: before [map-select:a Select Map of ours lists ours] -> original",
-        "0x00137fe0 GAME_TICK: before [map-select:refresh installed map offers, map-select:land a Firefight lobby on its kit map, map-select:pick a map the game type supports] -> original",
+        "tick start: before [map-select:refresh installed map offers, map-select:land a Firefight lobby on its kit map, map-select:pick a map the game type supports]",
         "0x002afd70 MP_LEVEL_NAME: before [map-select:category names] -> original",
         "0x002c9ac4 MAP_LIST_ROW_TEXT: observe_before [map-select:note the list drawing] -> original",
         "0x0011cae0 UI_LANGUAGE: before [map-select:a map's pane lists what it supports] -> original",
@@ -448,7 +448,7 @@ fn the_boot_s_features_plan_together_with_the_campaigns() {
 #[test]
 fn refreshing_offers_wraps_the_coop_tick_inside_agent_and_skull_calls() {
     use agent::sim::calls;
-    use guest_layout::points::GAME_TICK;
+    use hooks::tick::{At, RowRun};
 
     use crate::{coop_probe, skulls_custom};
 
@@ -473,9 +473,14 @@ fn refreshing_offers_wraps_the_coop_tick_inside_agent_and_skull_calls() {
     let plan = registry
         .build(&hooks::Base)
         .unwrap_or_else(|errors| panic!("{errors:?}"));
-    let before = &plan.chains[&GAME_TICK.base].before;
+    let before = plan
+        .tick_rows
+        .iter()
+        .filter(|row| row.at == At::Start && matches!(&row.run, RowRun::Before(_)))
+        .map(|row| row.feature)
+        .collect::<Vec<_>>();
     assert_eq!(
-        before.iter().map(|hook| hook.feature).collect::<Vec<_>>(),
+        before,
         [
             calls::FEATURE,
             skulls_custom::FEATURE,

@@ -212,16 +212,12 @@ mod tests {
         assert_eq!(plan.snapshot_blockers(), vec![]);
     }
 
-    /// The render features boot always registers, switched off (the native
-    /// ones go with `impl.render.native=off`):
-    /// each declares its policy before it returns, so none is left
-    /// unaudited and none blocks a save (the agent's `state.save` once
-    /// refused with every one "not audited").
+    /// The native render features declare how their state is handled on
+    /// restore and allow a save between frames.
     #[cfg(feature = "desktop-runtime")]
     #[test]
-    fn switched_off_render_features_block_nothing() {
-        let off = "impl.render.native=off";
-        let mut r = hooks::Registry::new(hooks::Switches::parse(off).unwrap());
+    fn native_render_features_block_nothing() {
+        let mut r = hooks::Registry::new(hooks::Switches::defaults());
         r.add(&render_bridge::native_world::NativeWorld).unwrap();
         r.add(&render_bridge::native_objects::NativeObjects).unwrap();
         r.add(&render_bridge::native_transparents::NativeTransparents)
@@ -229,15 +225,22 @@ mod tests {
         r.add(&render_bridge::native_lights::NativeLights).unwrap();
         r.add(&render_bridge::native_post::NativePost).unwrap();
         let plan = r.build(&hooks::Base).unwrap();
-        let policies: Vec<_> = plan
+        let policies: std::collections::BTreeMap<_, _> = plan
             .snapshot
             .iter()
             .map(|f| (f.id, f.policy.name()))
             .collect();
-        assert_eq!(policies.len(), 5, "{policies:?}");
-        assert!(
-            policies.iter().all(|(_, p)| *p == "stateless"),
-            "{policies:?}"
+        assert_eq!(
+            policies,
+            [
+                (render_bridge::native_world::ID, "section"),
+                (render_bridge::native_objects::ID, "section"),
+                (render_bridge::native_transparents::ID, "stateless"),
+                (render_bridge::native_lights::ID, "section"),
+                (render_bridge::native_post::ID, "stateless"),
+            ]
+            .into_iter()
+            .collect()
         );
         assert_eq!(plan.snapshot_blockers(), vec![], "{policies:?}");
     }

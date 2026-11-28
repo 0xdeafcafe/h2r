@@ -173,7 +173,6 @@ pub fn reload_bsp() {
 
 fn retire_bsp() {
     crate::native_world::retire_bsp();
-    crate::native_transparents::retire_bsp();
 }
 
 /// A cache load's identity, including reloads of the same map.

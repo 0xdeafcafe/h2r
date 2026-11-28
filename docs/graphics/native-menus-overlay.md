@@ -172,6 +172,7 @@ A model scene (type 7) is read at the sorted list (`ui_overlay::model::read`) an
 | Part | Read | Code |
 |---|---|---|
 | Objects | each non-empty name's first equal row of the scenario's object names (rows below 640), that row's handle when not the absent datum, in name order | `ui_overlay::model::objects` |
+| Lights | each non-empty light name's scenario row, then the first live light whose scenario light names it (`0x000c38e0`), in name order: the list `0x00165bc0` installs as the widget scene's visible lights (`V+0x10`); each read whole, pose and constants, as the main view's candidates | `ui_overlay::model::lights`, `scene_extract::lights::listed`, `OverlayModelView::lights` |
 | Camera | centre, viewport about the parent view (the sorted draw's argument) and field of view | `engine::ui_model::camera` |
 | Lens | `0x0002fb70`'s scales and offsets for the FOV and the record's viewport, as `0x0002fd90` stores them at `0x004b9e14` | `scene_extract::ui::UiModel::with_lens` |
 
@@ -201,7 +202,8 @@ What the native code cannot take stops with a named `unimplemented!`; nothing fa
 | `ui model: object … has no display records`, `… is not the mounted map's`, `… has no native programs`, `… section … has no native parts` | an object the display planner or the mounted map's programs do not take |
 | `ui model: object … part …: …`, `… its fog does not resolve`, `… samples the accumulation target` | a part `plan_scene` refuses, whose fog does not resolve, or that samples the accumulation target |
 | `objects: render state from the device`, `objects: W-buffer control from the device`, `objects: fog words from the device` | the layer-3 entry states and fog the objects plan over, which have no native owner yet |
-| `ui model: … named lights are live` | a view whose light names select a live light (`model::lights`, the resolver `0x000c38e0`): the view's light list does not yet reach the objects' lighting |
+| `ui model: the lights array does not read` | the lights array a live named light is read from (`scene_extract::lights::listed`) |
+| `a model view's dynamic lights: …` | a view with a live light: its lights (`OverlayModelView::lights`) reach the object stage (`PlanModelView::lights`, `native_objects_glue::model_view`), which has no light stage in the overlay's pass for layers 12 and 13 |
 | `ui model: … light names, past the draw's 8` | more than 8 light names |
 | `ui model: … object names, past the draw's 32` | more than 32 names |
 | `ui model: a name of 32 bytes with no terminator` | a name that fills its 32 bytes |

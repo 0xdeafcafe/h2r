@@ -240,7 +240,8 @@ impl hooks::Feature for Ticker {
         hooks::Manifest::new("ticker", "test")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        b.frame().on_tick("count", |_| {});
+        b.raw()
+            .observe_after(&guest_layout::points::GAME_END, "count", |_| {});
         Ok(())
     }
 }
@@ -250,7 +251,7 @@ fn a_deferred_after_hooks_continuation_names_its_point() {
     let mut registry = hooks::Registry::new(hooks::Switches::defaults());
     registry.add(&Ticker).unwrap();
     let plan = registry.build(&hooks::Base).unwrap();
-    let chain = plan.chains.values().next().unwrap();
+    let chain = &plan.chains[&guest_layout::points::GAME_END.base];
     let shadow = chain.shadow.expect("an after hook needs a shadow");
     let blocker = kernel::quiesce::Blocker::Continuation {
         thread: 2,
@@ -264,7 +265,7 @@ fn a_deferred_after_hooks_continuation_names_its_point() {
         )),
         "{text}"
     );
-    assert!(text.contains("ticker:count"), "{text}");
+    assert!(text.contains("GAME_END (0x001389c0) [ticker:count]"), "{text}");
     // Any other origin, and any other blocker, stays as the kernel wrote it.
     assert_eq!(
         kernel_blocker(

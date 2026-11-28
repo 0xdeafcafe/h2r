@@ -1814,7 +1814,7 @@ impl LitObjects {
         texaccum: Option<Texaccum<'_>>,
     ) -> Result<ExternalDraws, &'static str> {
         self.draws_with_view(
-            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None,
+            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None, false,
         )
     }
 
@@ -1840,6 +1840,7 @@ impl LitObjects {
         texaccum: Option<Texaccum<'_>>,
         view_copy: Option<Texaccum<'_>>,
         scene_copy: Option<Texaccum<'_>>,
+        require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         if draws.is_empty() {
             return Err("no object draws");
@@ -1854,7 +1855,12 @@ impl LitObjects {
         for ((model, draw), _) in &issued {
             let (pending, hit) = self.request_draw(device, color_format, depth_format, *model, draw)
                 .ok_or("object pipeline unavailable")?;
-            if pending.try_get().and_then(Option::as_ref).is_none() {
+            let pipeline = if require_pipeline {
+                pending.get().as_ref()
+            } else {
+                pending.try_get().and_then(Option::as_ref)
+            };
+            if pipeline.is_none() {
                 return Err("object pipeline pending or invalid");
             }
             resident.push(hit);

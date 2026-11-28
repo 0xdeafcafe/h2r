@@ -48,6 +48,19 @@ fn handles(m: &dyn GuestMemory) -> Option<Vec<u32>> {
     Some(bytes.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect())
 }
 
+/// The lights of a list a view is handed whole, a menu model widget's
+/// (`0x00165bc0` copies it into the widget scene's visible-light list,
+/// `V+0x10`, which its nested view's dynamic lights draw): each live
+/// handle's light, in list order, with its pose and both choices of
+/// constants as [`candidates`] reads the main view's, under the game's
+/// float state, every one in the view by the widget's choice. `None` when
+/// the lights array does not read.
+pub fn listed(mem: &dyn crate::GuestRead, handles: &[u32]) -> Option<Vec<Light>> {
+    use crate::layout::structure_parameters::{FCW, MXCSR, Words};
+    let fpu = lc::Fpu { mxcsr: MXCSR, x87_control: FCW };
+    candidates(&Words(mem), fpu, Some(handles), &[], |_, _, _| Some(true))
+}
+
 /// Reads the pose and both choices of constants for the view's candidates.
 /// `gathered` is the view's visible-light list from [`gather::main_view`];
 /// the guest's own list is not read. Keep any valid light the guest drew as

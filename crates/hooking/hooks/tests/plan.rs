@@ -486,11 +486,11 @@ fn small_allocations_entries_and_shadows_share_pages() {
             rx + 3 * hooks::ENTRY_STRIDE,
         ]
     );
-    // AI_SQUADS_ALLOCATE and GAME_END: one shadow page, 4 bytes apart.
+    // GAME_END and AI_SQUADS_ALLOCATE share one shadow page in address order.
     let shadow_page = ARENA_START + 2 * PAGE;
-    let tick = plan.chains[&points::AI_SQUADS_ALLOCATE.base].shadow.unwrap();
+    let allocate = plan.chains[&points::AI_SQUADS_ALLOCATE.base].shadow.unwrap();
     let end = plan.chains[&points::GAME_END.base].shadow.unwrap();
-    assert_eq!((tick, end), (shadow_page, shadow_page + hooks::arena::SHADOW_STRIDE));
+    assert_eq!((end, allocate), (shadow_page, shadow_page + hooks::arena::SHADOW_STRIDE));
     let pages: Vec<_> = plan
         .mappings(|_| true)
         .into_iter()
@@ -527,14 +527,14 @@ fn a_full_arena_refuses_the_plan_naming_the_points() {
     assert_eq!(
         c,
         [Conflict::ArenaFull {
-            points: vec!["AI_SQUADS_ALLOCATE", "GAME_END"],
+            points: vec!["GAME_END", "AI_SQUADS_ALLOCATE"],
             used: ARENA_SIZE,
             size: ARENA_SIZE,
         }]
     );
     assert_eq!(
         c[0].to_string(),
-        "guest arena full (0x34f000 of 0x34f000 bytes used): no return shadow for 2 hooked points: AI_SQUADS_ALLOCATE, GAME_END"
+        "guest arena full (0x34f000 of 0x34f000 bytes used): no return shadow for 2 hooked points: GAME_END, AI_SQUADS_ALLOCATE"
     );
 }
 

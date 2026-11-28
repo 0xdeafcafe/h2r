@@ -189,32 +189,18 @@ pub(crate) fn build(m: &mut dyn GuestMemory, esp: u32) -> Option<bool> {
     Some(built.al)
 }
 
-/// Which structure geometry an answered entry draws.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Owner {
-    /// A BSP cluster, by index.
-    Cluster(u32),
-    /// An instanced-geometry placement, by index.
-    Placement(u32),
-    /// An object, by handle: its model's passes, lit as the object is.
-    Object(u32),
-}
+pub use frame_scene::transparent::Source as Owner;
 
-/// One entry the answer draws natively: a BSP cluster's or a placement's
-/// part of a shader whose template has `passes` passes in layer 15.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One sorted part and the pass count selected by its shader template.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Request {
-    pub shader: u32,
-    pub owner: Owner,
-    /// The entry's render record (what the scene's item keys on).
-    pub record: u16,
-    pub part: u8,
+    pub item: frame_scene::transparent::SortedGeometryPart,
     pub passes: u32,
 }
 
 /// The native draw of an entry's passes (the game glue,
-/// `native_layers_glue::answer_transparent`): `Err` names why the guest's
-/// handler runs instead.
+/// `native_layers_glue::TransparentAnswer`): `Err` names the missing
+/// native input.
 pub trait AnswerHost: Send + Sync {
     fn draw(&self, mem: &mut dyn GuestMemory, request: &Request) -> Result<(), &'static str>;
 }
@@ -237,65 +223,46 @@ fn kept(cause: &str) {
     crate::native_layers::count_kept_as("", 15, "geometry_draw", cause, 1);
 }
 
-/// At the handler's entry (`esp` its return address). True when the entry
-/// is drawn natively and the handler returns (`ret 4`); false runs the
-/// guest's. For a BSP cluster's, a placement's or an object's part whose
-/// every pass the build model accepts with the generic implementation 0
-/// (the one the layer's compile took).
-pub(crate) fn answer_handler(m: &mut dyn GuestMemory, esp: u32) -> bool {
-    use native_render::transparent::{Source, read_entry};
-    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
-    if frame(&*m).is_none() {
-        kept("frame");
-        return false;
-    }
-    let Some(data) = esp.checked_add(4).and_then(|a| m.u32(a).ok()) else { return false };
-    let Some(entry) = read_entry(&Ro(&*m), data) else {
-        kept("entry");
-        return false;
+/// Submit the resident part at this handler's place in the sorted dispatch.
+pub(crate) fn answer_handler(m: &mut dyn GuestMemory, esp: u32) -> Result<bool, &'static str> {
+    use scene_extract::transparent::read_entry;
+
+    let data = esp.checked_add(4).and_then(|a| m.u32(a).ok()).ok_or("entry")?;
+    let shader = m.u32(data).map_err(|_| "shader")?;
+    let passes = match passes(&*m, shader) {
+        Ok(0) => return Ok(true),
+        Ok(n) => n,
+        Err(Refusal::ParticleMaterial) => return Ok(false),
+        Err(why) => return Err(why.name()),
     };
-    let owner = match entry.source {
-        Source::Cluster(c) => Owner::Cluster(u32::from(c)),
-        Source::Placement(p) => Owner::Placement(u32::from(p)),
-        Source::Object(handle) => Owner::Object(handle),
-    };
-    let Some(argument) = data.checked_add(4).and_then(|a| m.u32(a).ok()) else { return false };
-    let passes = match passes(&*m, entry.shader) {
-        Ok(n) if n > 0 => n,
-        Ok(_) => {
-            kept("no_passes");
-            return false;
-        }
-        Err(why) => {
-            kept(why.name());
-            return false;
-        }
-    };
+    let entry = read_entry(&Ro(&*m), data).ok_or("entry")?;
+    let argument = data.checked_add(4).and_then(|a| m.u32(a).ok()).ok_or("argument")?;
+    let mut accepted = 0;
     for selector in 0..passes {
-        let a = Args { shader: entry.shader, lod: 0, selector: selector as u8, argument, slot: 0 };
-        match predict_from(&*m, &a, [0; SLOT]) {
-            Ok(b) if b.al && b.slot[4] == 0 => {}
-            Ok(_) => {
-                kept("pass");
-                return false;
+        let a = Args { shader, lod: 0, selector: selector as u8, argument, slot: 0 };
+        let built = predict_from(&*m, &a, [0; SLOT]).map_err(Refusal::name)?;
+        if built.al {
+            if built.slot[4] != 0 {
+                return Err("implementation");
             }
-            Err(why) => {
-                kept(why.name());
-                return false;
-            }
+            accepted += 1;
         }
     }
-    let request = Request { shader: entry.shader, owner, record: entry.record, part: entry.part, passes };
-    match host.draw(m, &request) {
-        Ok(()) => {
-            count("answer_geometry_draw", 1);
-            true
-        }
-        Err(cause) => {
-            kept(cause);
-            false
-        }
+    if accepted == 0 {
+        return Ok(true);
     }
+    if accepted != passes {
+        return Err("partial_passes");
+    }
+    frame(&*m).ok_or("frame")?;
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("host")?;
+    let request = Request { item: entry, passes };
+    if let Err(cause) = host.draw(m, &request) {
+        kept(cause);
+        return Err(cause);
+    }
+    count("answer_geometry_draw", 1);
+    Ok(true)
 }
 
 /// A snapshot load: the arm holds nothing across frames.
