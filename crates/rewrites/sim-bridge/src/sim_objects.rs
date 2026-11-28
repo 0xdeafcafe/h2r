@@ -52,16 +52,24 @@ pub const OBJECTS: &str = "sim.native.objects";
 /// float-free ones marked (`native_walk::FLOAT_FREE`).
 pub fn table() -> &'static Table {
     static TABLE: LazyLock<Table> = LazyLock::new(|| {
-        Table::new(objects::BODIES.iter().filter(|b| {
-            b.point.base != points::UNIT_AIM_UPDATE.base
-                // The lights' walk and record update are typed Rust over
-                // typed guest callouts (`crate::sim_lights`).
-                && !crate::sim_lights::REPLACED.iter().any(|p| p.base == b.point.base)
-        }))
+        Table::new(
+            objects::BODIES
+                .iter()
+                .filter(|b| b.point.base != points::UNIT_AIM_UPDATE.base && typed(b.point.base).is_none()),
+        )
             .expect("BODIES is consistent")
             .float_free(native_walk::FLOAT_FREE)
     });
     &TABLE
+}
+
+/// The label of the typed entry that replaces the body at `entry`, if one
+/// does: typed Rust over typed guest callouts (`crate::sim_lights`,
+/// `crate::sim_projectile`).
+pub fn typed(entry: u32) -> Option<&'static str> {
+    let lights = crate::sim_lights::REPLACED.iter().map(|p| (p.base, crate::sim_lights::LABEL));
+    let projectile = crate::sim_projectile::REPLACED.iter().map(|p| (p.base, crate::sim_projectile::LABEL));
+    lights.chain(projectile).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -87,6 +95,7 @@ pub(crate) fn install(b: &mut Builder) {
     }
     install_bodies(b, bodies);
     crate::sim_lights::install(b);
+    crate::sim_projectile::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -421,8 +430,8 @@ mod tests {
                 assert_eq!(implement.label, crate::sim_native::ANIM, "the animation subsystem's");
                 continue;
             }
-            if crate::sim_lights::REPLACED.iter().any(|p| p.base == body.point.base) {
-                assert_eq!(implement.label, crate::sim_lights::LABEL, "the typed lights'");
+            if let Some(label) = typed(body.point.base) {
+                assert_eq!(implement.label, label, "the typed entry's");
                 continue;
             }
             assert_eq!(implement.label, OBJECTS, "{}", body.point.name);
@@ -568,10 +577,11 @@ mod tests {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(implement.label, OBJECTS, "{}", point.name);
         }
-        // The lights' walk and record update are the typed entries.
-        for point in crate::sim_lights::REPLACED {
+        // The lights' walk and record update and the projectile update are
+        // the typed entries.
+        for point in crate::sim_lights::REPLACED.iter().chain(&crate::sim_projectile::REPLACED) {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
-            assert_eq!(implement.label, crate::sim_lights::LABEL, "{}", point.name);
+            assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);
             assert!(!owns(point.base), "{}", point.name);
         }
         // Finalize's deletion events and the combat events are emptied by

@@ -8,7 +8,7 @@ use super::{Cx, Next, projectile, projectile_step};
 use guest_layout::datum::layout::DATA;
 use guest_layout::points;
 use guest_layout::{FlatRam, Mem, MemMut};
-use ::sim_objects::projectile::{Body, Def, advance_timers, update};
+use ::sim_objects::projectile::{Body, Def, ProjectileHost, Vec3, advance_timers, update};
 use runtime::guest::Permissions;
 use runtime::{CpuAbi, Guest};
 
@@ -163,6 +163,56 @@ fn timers_match_the_step_up_to_its_first_call_after_them() {
     }
 }
 
+/// The typed side's host: the body in flat memory, the mover's and the
+/// step's answers fixed per case, what each was handed kept.
+struct Host {
+    m: FlatRam,
+    answer: bool,
+    displacement: [u32; 3],
+    /// What the mover writes through `ebx`.
+    rewrite: [u32; 3],
+    after: [u32; 3],
+    /// The mover's flag dword and the step's velocity.
+    calls: (Option<u32>, Option<[u32; 3]>),
+}
+
+impl ProjectileHost for Host {
+    fn velocity(&self) -> Vec3 {
+        Body::at(BODY).velocity(&self.m).unwrap()
+    }
+    fn set_velocity(&mut self, v: Vec3) {
+        Body::at(BODY).set(&mut self.m, Body::VELOCITY, v).unwrap()
+    }
+    fn latch(&self) -> u8 {
+        Body::at(BODY).latch(&self.m).unwrap()
+    }
+    fn flags(&self) -> u32 {
+        Body::at(BODY).flags(&self.m).unwrap()
+    }
+    async fn mover(&mut self, object: u32, flag: u32, velocity: &mut Vec3) -> Option<Vec3> {
+        assert_eq!(object, 0x7_0001);
+        self.calls.0 = Some(flag);
+        *velocity = self.rewrite.map(f32::from_bits);
+        self.answer.then(|| self.displacement.map(f32::from_bits))
+    }
+    async fn step(&mut self, object: u32, velocity: Vec3) {
+        assert_eq!(object, 0x7_0001);
+        self.calls.1 = Some(velocity.map(f32::to_bits));
+        let after = self.after.map(f32::from_bits);
+        Body::at(BODY).set(&mut self.m, Body::VELOCITY, after).unwrap();
+    }
+}
+
+/// Runs a future whose host answers at once.
+fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match f.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(v) => v,
+        std::task::Poll::Pending => panic!("the test host never answers"),
+    }
+}
+
 /// `update` against `f8de0`: what the mover and the step were handed and
 /// the velocity left.
 #[test]
@@ -176,27 +226,16 @@ fn update_matches_f8de0() {
         g.set_u8(BODY + 0xc1, latch).unwrap();
         let v: [u32; 3] = [rng.float(), rng.float(), rng.float()];
         let d: [u32; 3] = [rng.float(), rng.float(), rng.float()];
+        let rewrite: [u32; 3] = [rng.float(), rng.float(), rng.float()];
         let after: [u32; 3] = [rng.float(), rng.float(), rng.float()];
         let answer = rng.next() % 2 == 0;
         for i in 0..3 {
             g.set_u32(BODY + 0x88 + 4 * i, v[i as usize]).unwrap();
         }
 
-        let mut m = flat(&g, BODY, 0x400);
-        let mut typed_calls = (None, None);
-        update(
-            &mut m,
-            Body::at(BODY),
-            |_, flag| {
-                typed_calls.0 = Some(flag);
-                Ok(answer.then(|| d.map(f32::from_bits)))
-            },
-            |m, vel| {
-                typed_calls.1 = Some(vel.map(f32::to_bits));
-                Body::at(BODY).set(m, Body::VELOCITY, after.map(f32::from_bits))
-            },
-        )
-        .unwrap();
+        let mut host =
+            Host { m: flat(&g, BODY, 0x400), answer, displacement: d, rewrite, after, calls: (None, None) };
+        block_on(update(&mut host, 0x7_0001));
 
         let mut c = cpu(&mut g);
         let mut old_calls = (None, None);
@@ -205,7 +244,10 @@ fn update_matches_f8de0() {
             match projectile::projectile_update(&mut Cx { cpu: &mut c, g: &mut g }, pc).unwrap() {
                 Next::Call { target: MOVER, site } => {
                     let (flag, out) = (g.u32(c.esp + 8).unwrap(), g.u32(c.esp + 4).unwrap());
-                    old_calls.0 = Some(flag & 0xff != 0);
+                    old_calls.0 = Some(flag);
+                    for i in 0..3 {
+                        g.set_u32(c.ebx + 4 * i, rewrite[i as usize]).unwrap();
+                    }
                     if answer {
                         for i in 0..3 {
                             g.set_u32(out + 4 * i, d[i as usize]).unwrap();
@@ -232,9 +274,13 @@ fn update_matches_f8de0() {
                 other => panic!("{other:?}"),
             }
         }
-        assert_eq!(typed_calls, old_calls, "case {case} flags {flags:#x} latch {latch:#x}");
+        assert_eq!(host.calls, old_calls, "case {case} flags {flags:#x} latch {latch:#x}");
         for i in 0..3 {
-            assert_eq!(get(&m, BODY + 0x88 + 4 * i), g.u32(BODY + 0x88 + 4 * i).unwrap(), "case {case} lane {i}");
+            assert_eq!(
+                get(&host.m, BODY + 0x88 + 4 * i),
+                g.u32(BODY + 0x88 + 4 * i).unwrap(),
+                "case {case} lane {i}"
+            );
         }
     }
 }
