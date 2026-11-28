@@ -472,14 +472,26 @@ ratchet that only falls) and the proof are in [sim-rewrite-tick.md](sim-rewrite-
 
 ## AI: the port plan
 
-`ai_update` `0x1c83c0`, tick phase 3, is Rust (`engine/src/ai_update.rs`);
-its Rust system bodies cover `1e2f50`, `201c80`, `293830`, `268510`, `20fb30`, `1e3240`.
-The lifted call graph under the phase has 326
-functions no other phase reaches: about 272k lifted C lines, 85 leaves, 18
-indirect sites, 208k of it the actor update `0x1e2f50` (all listed in
-[notes/2026-11-28-ai-function-list.md](notes/2026-11-28-ai-function-list.md)).
-The bodies iterate live guest data and dispatch the remaining helpers listed in
-`ai_update::GUEST_TARGETS`.
+The Rust AI phase (`engine/src/ai_update.rs`) runs six systems in retail order.
+Teardown runs once when AI switches off after an active tick. The AI section in
+`sim-world` is reserved. These systems use typed reads of live actor, squad,
+player and dialogue records so that updates from guest callees are visible on
+the next iteration.
+
+| Entry | Rust module | Work owned by the system |
+|---|---|---|
+| `1c81c0` | `player_slots` | Target expiry and vehicle dialogue for two player slots |
+| `201c80` | `squads` | Periodic squad calls and staggered slot updates |
+| `268510` | `maintenance` | Tick cadence, per-datum age and selection |
+| `1e2f50` | `actors` | Rotating selection of five actors and the two update passes |
+| `20fb30` | `dialogue_queues` | Queue deadlines, interruption priority and playback records |
+| `293830` | `slot_updates` | Occupied-slot iteration and salted handles |
+| `1e3240` | `teardown` | Active-actor cleanup and completion flags |
+
+`ai_update::GUEST_TARGETS` lists the 28 helper entries called through the guest
+boundary. Each system has a seeded differential in `engine/tests/ai_update/`.
+The [AI function list](notes/2026-11-28-ai-function-list.md) maps the descendant
+subtrees for the remaining work.
 
 | Step | Port | Held by |
 |---|---|---|
