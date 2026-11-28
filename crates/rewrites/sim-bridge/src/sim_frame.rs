@@ -404,7 +404,7 @@ fn install_host_views(b: &mut Builder) {
             let mut mem = rt.memory();
             let a = tick_writes::Addrs::HALO2;
             tick_writes::present_counter(&a, &mut *mem).map_err(fault)?;
-            cpu.eax = mem.u32(a.present_counter.wrapping_add(4)).map_err(fault)?;
+            cpu.eax = mem.u32(a.present_counter.wrapping_add(4))?;
             mem.ret(cpu, 8)
         })
         .replaces_guest();

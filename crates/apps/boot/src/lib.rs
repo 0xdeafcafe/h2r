@@ -1298,6 +1298,7 @@ fn run_configured(
             lockstep: lockstep_config,
             agent: agent_source,
             allow_bot_add: !host_light || core.bots_on,
+            host_light,
             playback: replaying,
             xa: xa.as_ref(),
             coop_probe,

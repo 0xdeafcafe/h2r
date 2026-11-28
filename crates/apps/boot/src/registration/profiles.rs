@@ -357,6 +357,7 @@ pub(crate) fn registry_with_film(
                 AgentSource::None
             },
             allow_bot_add: !case.light || core.bots_on,
+            host_light: case.light,
             playback: case.replaying,
             xa: None,
             coop_probe: case.coop_probe.then(|| {

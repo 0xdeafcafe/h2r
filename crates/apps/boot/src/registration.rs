@@ -750,6 +750,9 @@ pub struct LateInputs<'a> {
     pub lockstep: lockstep_glue::Config,
     pub agent: AgentSource,
     pub allow_bot_add: bool,
+    /// The headless host: it draws nothing, so it registers the Slim
+    /// profile whatever the build's (docs/live/dedicated-host.md, "Light host").
+    pub host_light: bool,
     /// Theater playback: the HUD and UI path the frame step's one_frame
     /// draws registers whatever the render hook profile is.
     pub playback: bool,
@@ -784,6 +787,7 @@ pub(crate) fn register_late_for_profile(
         compiled_render_hooks().supports(render_hooks),
         "unavailable render hook profile {render_hooks:?}"
     );
+    let render_hooks = if i.host_light { film::RenderHooks::Slim } else { render_hooks };
     let lockstep_on = i.lockstep.enabled();
     let input_replay = i.lockstep.replay.is_some();
     let xa = i.xa.map(AsRef::as_ref);

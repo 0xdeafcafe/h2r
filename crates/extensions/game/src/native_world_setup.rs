@@ -189,7 +189,7 @@ mod tests {
     fn a_replacement_load_owns_a_fresh_mailbox() {
         let (send, receive) = mpsc::channel();
         let retired = MapState::loading(key(), receive);
-        let (_, receive) = mpsc::channel();
+        let (_current_send, receive) = mpsc::channel();
         let mut current = MapState::loading(key(), receive);
         assert!(
             send.send(StageReady::World(Arc::new(Ready::default())))
