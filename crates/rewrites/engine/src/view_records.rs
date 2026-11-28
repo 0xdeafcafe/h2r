@@ -52,6 +52,10 @@ pub const FOV_FACTOR_50: u32 = 0x0044_ae88;
 pub const DEFAULT_POSITION: u32 = 0x0046_8788;
 pub const DEFAULT_FORWARD: u32 = 0x0046_87a8;
 pub const DEFAULT_UP: u32 = 0x0046_87b0;
+const OVERRIDE_FORWARD: u32 = 0x0046_87bc;
+const ACTIVE_WIDGET: u32 = 0x0054_d760;
+const UI_CLOCK: u32 = 0x0054_d5b8;
+const OVERRIDE_START: u32 = 0x0054_e7fc;
 pub const ONE: u32 = 0x0045_dbc0;
 /// The default field of view and the x87 terms of its horizontal angle.
 pub const DEFAULT_FOV: u32 = 0x0052_34dc;
@@ -99,9 +103,6 @@ pub enum Refusal {
     /// An MXCSR other than masked round-to-nearest, an x87 control word
     /// other than `0x027f`, or a used x87 stack.
     FloatState,
-    /// The camera override is active: `0x00223080` builds a local camera
-    /// through `0x0014a250`.
-    Override,
     /// The one-shot byte is set while the split countdown runs:
     /// `0x00223080` calls `0x0003f450`.
     OneShot,
@@ -112,10 +113,9 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    pub const ALL: [Refusal; 6] = [
+    pub const ALL: [Refusal; 5] = [
         Self::Unread,
         Self::FloatState,
-        Self::Override,
         Self::OneShot,
         Self::Divide,
         Self::Tangent,
@@ -125,7 +125,6 @@ impl Refusal {
         match self {
             Self::Unread => "unread",
             Self::FloatState => "float_state",
-            Self::Override => "override",
             Self::OneShot => "one_shot",
             Self::Divide => "divide",
             Self::Tangent => "tangent",
@@ -290,10 +289,56 @@ fn vec3_from(s: &mut Shadowed<'_>, name: &'static str, to: u32, from: u32) -> Re
     Ok(())
 }
 
+/// The active kind-3 override calls 0x0014a250. Screens 6 and 9
+/// suppress it. Other screens take it after 200 ticks of the UI clock.
+fn override_ready(s: &Shadowed<'_>) -> Result<bool> {
+    let widget = s.u32(ACTIVE_WIDGET)?;
+    if widget != 0 {
+        // 0x0022eeee returns the highest parent, or a parentless screen.
+        let mut root = s.u32(widget.wrapping_add(0x10))?;
+        if root == 0 && s.u32(widget.wrapping_add(4))? == 0 {
+            root = widget;
+        }
+        while root != 0 {
+            let parent = s.u32(root.wrapping_add(0x10))?;
+            if parent == 0 {
+                if matches!(s.u32(root.wrapping_add(0x70))?, 6 | 9) {
+                    return Ok(false);
+                }
+                break;
+            }
+            root = parent;
+        }
+    }
+    Ok(s.u32(UI_CLOCK)?.wrapping_sub(s.u32(OVERRIDE_START)?) >= 200)
+}
+
+enum CameraSource {
+    Observer(u32),
+    // Retail copies the observer to its stack and replaces the three vectors.
+    Override { pose: [[u8; 12]; 3], lens: [u32; 2] },
+}
+
+fn view_camera_source(s: &Shadowed<'_>, observer: u32) -> Result<CameraSource> {
+    let o = s.u32(CAMERA_OVERRIDE)?;
+    if o != 0 && s.u8(o + 0x1120)? != 0 && s.u32(o + 8)? == 3 && override_ready(s)? {
+        let mut local = [0; 0x54];
+        s.read(observer, &mut local)?;
+        let mut pose = [[0; 12]; 3];
+        for (v, addr) in pose.iter_mut().zip([DEFAULT_POSITION, OVERRIDE_FORWARD, DEFAULT_FORWARD]) {
+            s.read(s.u32(addr)?, v)?;
+        }
+        let lens = [0x4c, 0x50].map(|i| u32::from_le_bytes(local[i..i + 4].try_into().unwrap()));
+        Ok(CameraSource::Override { pose, lens })
+    } else {
+        Ok(CameraSource::Observer(observer))
+    }
+}
+
 /// `0x0002f800` into the camera at `out`: from `observer`, or the default
 /// camera when it is 0.
-fn camera(s: &mut Shadowed<'_>, name: &'static str, out: u32, observer: u32, span: (u16, u16), grid: (u16, u16), mode: Mode) -> Result<()> {
-    if observer == 0 {
+fn camera(s: &mut Shadowed<'_>, name: &'static str, out: u32, source: CameraSource, span: (u16, u16), grid: (u16, u16), mode: Mode) -> Result<()> {
+    if let CameraSource::Observer(0) = source {
         let p = s.u32(DEFAULT_POSITION)?;
         vec3_from(s, name, out, p)?;
         let f = s.u32(DEFAULT_FORWARD)?;
@@ -305,10 +350,20 @@ fn camera(s: &mut Shadowed<'_>, name: &'static str, out: u32, observer: u32, spa
         let angle = default_angle(s, mode)?;
         s.put_u32(name, out + 0x28, angle)?;
     } else {
-        vec3_from(s, name, out, observer)?;
-        vec3_from(s, name, out + 0xc, observer + 0x20)?;
-        vec3_from(s, name, out + 0x18, observer + 0x2c)?;
-        let (fov, other) = (s.u32(observer + 0x4c)?, s.u32(observer + 0x50)?);
+        let [fov, other] = match source {
+            CameraSource::Observer(observer) => {
+                vec3_from(s, name, out, observer)?;
+                vec3_from(s, name, out + 0xc, observer + 0x20)?;
+                vec3_from(s, name, out + 0x18, observer + 0x2c)?;
+                [s.u32(observer + 0x4c)?, s.u32(observer + 0x50)?]
+            }
+            CameraSource::Override { pose, lens } => {
+                for (offset, vector) in [0, 0xc, 0x18].into_iter().zip(pose) {
+                    s.put(name, out + offset, &vector)?;
+                }
+                lens
+            }
+        };
         s.put_u32(name, out + 0x28, fov)?;
         s.put_u32(name, out + 0x2c, other)?;
         let a = sx(grid.1).wrapping_mul(sx(span.0)).wrapping_mul(100);
@@ -338,7 +393,7 @@ pub fn menu_camera(m: &mut dyn GuestMemory, out: u32) -> std::result::Result<(),
     let mut s = Shadowed::new(m);
     let rects = s.bytes(SCREEN, 16)?;
     s.put("menu_rects", out + record::VIEWPORT, &rects)?;
-    camera(&mut s, "menu_camera", out, 0, (1, 1), (1, 1), Mode::from_cw(0x027f))?;
+    camera(&mut s, "menu_camera", out, CameraSource::Observer(0), (1, 1), (1, 1), Mode::from_cw(0x027f))?;
     let proposal = s.proposal;
     proposal.apply(m)?;
     Ok(())
@@ -380,16 +435,13 @@ fn view_record(s: &mut Shadowed<'_>, index: usize, view: u32, player: u32, obser
     for (k, w) in [0, view, player].into_iter().enumerate() {
         s.put_u32(HEADER[index], rec + 4 * k as u32, w)?;
     }
-    let o = s.u32(CAMERA_OVERRIDE)?;
-    if o != 0 && s.u8(o + 0x1120)? != 0 && s.u32(o + 8)? == 3 {
-        return Err(Refusal::Override);
-    }
+    let source = view_camera_source(s, observer)?;
     let g = grid(split, count);
     let (span, pos) = cell(view as i32, g, count, split)?;
     let (outer, inner) = rects(s, pos, g, span)?;
     let words: Vec<u8> = outer.iter().chain(&inner).flat_map(|w| w.to_le_bytes()).collect();
     s.put(RECTS[index], rec + record::SCRATCH + record::VIEWPORT, &words)?;
-    camera(s, SCRATCH[index], rec + record::SCRATCH, observer, span, g, mode)?;
+    camera(s, SCRATCH[index], rec + record::SCRATCH, source, span, g, mode)?;
     split_globals(s, count as u32)?;
     if s.i32(SPLIT_COUNTDOWN)? <= 0 {
         s.put_u8("one_shot", SPLIT_ONE_SHOT, 0)?;
@@ -613,18 +665,47 @@ mod tests {
     }
 
     #[test]
-    fn calls_it_does_not_port_refuse_by_name() {
+    fn kind_three_override_replaces_the_pose_and_keeps_the_observer_lens() {
         let mut m = image();
         m.put_u32(CAMERA_OVERRIDE, 0x0062_0000);
         m.put_u8(0x0062_1120, 1);
         m.put_u32(0x0062_0008, 3);
-        assert_eq!(build(&m, float()), Err(Refusal::Override));
+        m.put_u32(ACTIVE_WIDGET, 0x0063_0000);
+        m.put_u32(0x0063_0010, 0x0063_0100);
+        m.put_u32(OVERRIDE_START, u32::MAX - 99);
+        for (i, addr) in [DEFAULT_POSITION, OVERRIDE_FORWARD, DEFAULT_FORWARD].into_iter().enumerate() {
+            let vector = 0x0064_0000 + 12 * i as u32;
+            m.put_u32(addr, vector);
+            for k in 0..3 {
+                m.put_f32(vector + 4 * k, (3 * i as u32 + k + 1) as f32);
+            }
+        }
+        for (screen, clock, take) in [(0, 100, true), (0, 99, false), (6, 100, false), (9, 100, false)] {
+            m.put_u32(0x0063_0170, screen);
+            m.put_u32(UI_CLOCK, clock);
+            let mut out = m.clone();
+            build(&m, float()).unwrap().proposal.apply(&mut out).unwrap();
+            let camera = RECORDS + record::CAMERA;
+            if take {
+                for k in 0..9 {
+                    assert_eq!(out.f32(camera + 4 * k).unwrap(), (k + 1) as f32);
+                }
+            } else {
+                assert_eq!(out.f32(camera + 0xc).unwrap(), 1.0);
+            }
+            assert_eq!(out.f32(camera + 0x28).unwrap(), 1.2);
+            assert_eq!(out.f32(camera + 0x2c).unwrap(), 0.9);
+        }
+    }
+
+    #[test]
+    fn calls_it_does_not_port_refuse_by_name() {
         let mut m = image();
         m.put_u32(SPLIT_COUNTDOWN, 2);
         m.put_u8(SPLIT_ONE_SHOT, 1);
         assert_eq!(build(&m, float()), Err(Refusal::OneShot));
         let m = image();
         assert_eq!(build(&m, Float { x87_control: 0x037f, ..float() }), Err(Refusal::FloatState));
-        assert_eq!(Refusal::ALL.map(Refusal::name).len(), 6);
+        assert_eq!(Refusal::ALL.map(Refusal::name).len(), 5);
     }
 }

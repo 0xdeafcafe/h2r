@@ -189,7 +189,10 @@ fn seed(m: &mut FlatMemory, r: &mut Rng, seen: &mut BTreeMap<String, u32>) {
     m.bytes[vr::WIDESCREEN as usize] = r.below(2) as u8;
     match r.below(6) {
         0 => {
-            // Active: the port refuses.
+            // Exercise both sides of the active override's clock check.
+            put(m, 0x0054_d760, 0);
+            put(m, 0x0054_e7fc, 0);
+            put(m, 0x0054_d5b8, 199 + r.below(2));
             put(m, vr::CAMERA_OVERRIDE, OVERRIDE);
             m.bytes[(OVERRIDE + 0x1120) as usize] = 1;
             put(m, OVERRIDE + 8, 3);
