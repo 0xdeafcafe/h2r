@@ -450,26 +450,20 @@ mod tests {
         }
     }
 
-    fn writes(out: &Output) -> Vec<(u32, Vec<u8>)> {
-        let mut writes: Vec<_> = out.writes.iter().map(|w| (w.addr, w.bytes.slice().to_vec())).collect();
-        writes.sort();
-        writes
-    }
-
-    /// The rows scene-extract makes are the writes the guest-reading gather
-    /// made, byte for byte.
+    /// The rows scene-extract makes, as the guest-reading gather this
+    /// replaced wrote them: its rows, counts, stamps and clip masks.
     #[test]
-    fn the_rows_are_the_writes_the_retired_gather_made() {
+    fn the_rows_the_masks_and_the_stamps_are_published_to_the_guests_lists() {
         for masked in [false, true] {
             let mut m = guest(masked);
-            let (stage, new) = gather(&m, &cpu());
+            let (stage, out) = gather(&m, &cpu());
             assert!(matches!(stage, SceneList::LightObjects));
-            let (_, old) = objects::gather(&m, &cpu());
-            let (new, old) = (new.unwrap(), old.unwrap());
-            assert_eq!(writes(&new), writes(&old), "masked {masked}");
-            for edit in new.writes {
+            let out = out.unwrap();
+            assert_eq!(m.u16(LIST + 4).unwrap(), 0, "nothing is written before the output is published");
+            for edit in out.writes {
                 m.put(edit.addr, edit.bytes.slice());
             }
+            assert_eq!(m.u16(LIST + 4).unwrap(), 2);
             let rows = List::read(&m, LIST).unwrap().rows(&m).unwrap();
             if masked {
                 assert_eq!(rows, [row(handle(0), 0xf800, u16::MAX), row(handle(1), 0xd000, 0)]);
@@ -477,6 +471,7 @@ mod tests {
                 assert_eq!(m.u32(LIGHT_VIS + MASK_WORDS).unwrap(), 0b11, "ordinals 0 and 1");
             } else {
                 assert_eq!(rows, [row(handle(0), 0xf800, u16::MAX), row(handle(1), 0xd000, u16::MAX)]);
+                assert_eq!(m.u16(LIGHT_VIS + MASKS_USED).unwrap(), 0);
             }
             assert_eq!(m.u32(OBJECT_STAMPS).unwrap(), EPOCH);
             assert_eq!(m.u32(OBJECT_STAMPS + 4).unwrap(), EPOCH);
@@ -485,28 +480,25 @@ mod tests {
     }
 
     #[test]
-    fn what_the_retired_gather_refused_is_refused() {
-        let cases: [(&str, fn(&mut FakeGuest)); 4] = [
+    fn what_the_guest_would_not_do_is_refused() {
+        let cases: [(&str, fn(&mut FakeGuest), Refusal); 4] = [
             ("a stamped slot", |m| {
                 m.put_u32(OBJECT_STAMPS + 4, EPOCH);
-            }),
+            }, Refusal::Layout),
             ("a list that has rows", |m| {
                 m.put_u16(LIST + 4, 1);
-            }),
+            }, Refusal::Unsupported),
             ("a mode past the three", |m| {
                 m.put_u32(LIGHT_VIS + MODE, 3);
-            }),
+            }, Refusal::Layout),
             ("a stale handle", |m| {
                 m.put_u16(OBJ_DATA + 12, 2);
-            }),
+            }, Refusal::Layout),
         ];
-        for (name, edit) in cases {
+        for (name, edit, refusal) in cases {
             let mut m = guest(false);
             edit(&mut m);
-            let new = gather(&m, &cpu()).1.err();
-            let old = objects::gather(&m, &cpu()).1.err();
-            assert!(new.is_some(), "{name}");
-            assert_eq!(new, old, "{name}");
+            assert_eq!(gather(&m, &cpu()).1.err(), Some(refusal), "{name}");
         }
     }
 }
