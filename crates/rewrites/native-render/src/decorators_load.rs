@@ -220,6 +220,17 @@ fn sets_constant(look: &PassLook, c: u8) -> bool {
 /// - the stream supplies the registers the program reads but
 ///   `v11..v15`, which the instance buffer supplies, and none of those.
 pub fn compile(look: &DecoratorLook, stream: &[StreamElement]) -> Result<DecoratorProgram, String> {
+    compile_with_inputs(look, stream, PROVIDED_INPUTS)
+}
+
+/// Decal positions and attributes are baked into the BSP's vertex resource.
+pub fn compile_decal(look: &DecoratorLook, stream: &[StreamElement]) -> Result<DecoratorProgram, String> {
+    compile_with_inputs(look, stream, 0)
+}
+
+fn compile_with_inputs(
+    look: &DecoratorLook, stream: &[StreamElement], instance_inputs: u16,
+) -> Result<DecoratorProgram, String> {
     let pass = &look.look;
     if pass.per_draw_inputs {
         return Err("per-draw engine inputs".into());
@@ -237,10 +248,10 @@ pub fn compile(look: &DecoratorLook, stream: &[StreamElement]) -> Result<Decorat
     }
     let declaration = declaration(&look.semantics, &[stream.to_vec()]);
     let streamed = registers(&declaration);
-    if streamed & PROVIDED_INPUTS != 0 {
+    if streamed & instance_inputs != 0 {
         return Err(format!(
             "the set's stream supplies an instance register ({:#06x})",
-            streamed & PROVIDED_INPUTS
+            streamed & instance_inputs
         ));
     }
     if declaration.is_empty() {
@@ -258,7 +269,7 @@ pub fn compile(look: &DecoratorLook, stream: &[StreamElement]) -> Result<Decorat
             vertex_constants: &pass.vertex_constants,
             vertex_defaults: &pass.vertex_defaults,
             alpha_test: look.state.alpha_test,
-            provided_inputs: streamed | PROVIDED_INPUTS,
+            provided_inputs: streamed | instance_inputs,
             input_fetch: input_fetch(&declaration),
             w_buffer: true,
             shadow: [None; 4],
@@ -354,6 +365,69 @@ pub fn buffers(program: &DecoratorProgram, set: &SetGeometry) -> Result<Decorato
         vertices,
         indices: set.indices.clone(),
     })
+}
+
+/// The decal stream in one BSP geometry resource.
+pub struct DecalStream {
+    pub stream_type: u8,
+    pub stride: u8,
+    pub vertices: Vec<u8>,
+}
+
+/// Read the decorator cache blocks at BSP +0x234 and preserve their ordinals.
+pub fn load_decal_streams(
+    view: &tags::geometry::TagView<'_>, raw: &mut dyn tags::geometry::RawSource,
+) -> tags::Result<Vec<tags::Result<Option<DecalStream>>>> {
+    use tags::geometry::{GeometryBlockInfo, ResourceKind, load_block};
+
+    const DECORATOR_CACHE_BLOCK: usize = 0x234;
+    const VERTEX_STREAM: u16 = 0x18;
+    let header = view.at(0, DECORATOR_CACHE_BLOCK + 8)?;
+    let blocks = view.block(header, DECORATOR_CACHE_BLOCK, 0x30)?;
+    let Some(decorators) = blocks.first() else {
+        return Ok(Vec::new());
+    };
+    let records = view.block(decorators, 0x10, 0x2c)?;
+    Ok(records.into_iter().map(|record| {
+        let info = GeometryBlockInfo::decode(view, record, 0)?;
+        let Some(block) = load_block(&info, raw)? else {
+            return Ok(None);
+        };
+        let Some(vertices) = block.resource_by_key(ResourceKind::VertexBuffer, VERTEX_STREAM, 0) else {
+            return Ok(None);
+        };
+        let descriptor = block.section().get(usize::from(VERTEX_STREAM)..)
+            .filter(|bytes| bytes.len() >= 12)
+            .ok_or(tags::Error::Invalid("decal vertex descriptor truncated"))?;
+        let [stream_type, stride] = [descriptor[0], descriptor[1]];
+        let offset = u32::from_le_bytes(descriptor[8..12].try_into().unwrap()) as usize;
+        let vertices = vertices.get(offset..)
+            .filter(|bytes| stride != 0 && bytes.len() % usize::from(stride) == 0)
+            .ok_or(tags::Error::Invalid("decal vertex range or stride"))?;
+        Ok(Some(DecalStream { stream_type, stride, vertices: vertices.to_vec() }))
+    }).collect())
+}
+
+impl DecalStream {
+    pub fn placement(&self, item: &frame_scene::decorator::DecalDecorator) -> Result<SetGeometry, String> {
+        use frame_scene::decorator::DecalTopology;
+
+        let stride = usize::from(self.stride);
+        let first = item.vertices.start as usize * stride;
+        let end = item.vertices.end as usize * stride;
+        let vertices = self.vertices.get(first..end).ok_or("decal vertices outside the block")?;
+        let count = u16::try_from(item.vertices.len()).map_err(|_| "too many decal vertices")?;
+        let indices = match item.topology {
+            DecalTopology::Quads => (0..count / 4)
+                .flat_map(|quad| {
+                    let a = quad * 4;
+                    [a, a + 1, a + 2, a, a + 2, a + 3]
+                })
+                .collect(),
+            DecalTopology::Triangles => (0..count - count % 3).collect(),
+        };
+        Ok(SetGeometry { stream_type: self.stream_type, stride: self.stride, vertices: vertices.to_vec(), indices })
+    }
 }
 
 /// A batch's uniforms: the program's with the view's constants, surface

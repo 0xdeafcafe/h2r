@@ -36,13 +36,14 @@ use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
+use frame_scene::decorator::DecalDecorator;
 use guest_layout::memory::GuestMemory;
 use map::{FourCC, Map, TagId};
-use native_render::decorators::{Material, Plan, clear_slots};
+use native_render::decorators::{DECAL_LAYER, Material, Plan, clear_slots};
 use native_render::decorators_gpu::{DecoratorTarget, DrawKey, MaterialGpu, bind, encode};
 use native_render::decorators_load::{
     DECORATOR_CLASSIFICATION, DecoratorLook, SetGeometry, SetRefusal, buffers, compile, decorator_look, set_geometry_with,
-    skip_holds, stage_images,
+    DecalStream, compile_decal, load_decal_streams, skip_holds, stage_images,
 };
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use native_render::stage::StageWork;
@@ -71,7 +72,8 @@ const SHAD: FourCC = FourCC(*b"shad");
 /// The decorator passes of one load: by shader tag index, detail level
 /// and pass, layer 3's pass as the stage draws it or why it does not.
 pub struct DecoratorLooks {
-    looks: HashMap<(u16, u8, u8), Result<DecoratorLook, String>>,
+    looks: HashMap<(u16, u8, u8, u8), Result<DecoratorLook, String>>,
+    decals: Result<Vec<tags::Result<Option<DecalStream>>>, String>,
     images: StageImages,
     /// Images a live edit decoded again, by (bitmap, image): a material
     /// made after the edit takes them over the load's `images`.
@@ -92,16 +94,13 @@ impl DecoratorLooks {
     /// a live edit of one reloads the world (docs/editor/realtime-edits.md,
     /// "The native refresh").
     pub fn shaders(&self) -> std::collections::BTreeSet<u16> {
-        self.looks.keys().map(|&(shader, _, _)| shader).collect()
+        self.looks.keys().map(|&(shader, _, _, _)| shader).collect()
     }
 
     /// The pass `material` draws with (its shader's, at its detail level
     /// and pass), `None` when the load has none for it.
     fn look(&self, material: &Material) -> Option<&Result<DecoratorLook, String>> {
-        if material.layer != DECORATOR_LAYER {
-            return None;
-        }
-        self.looks.get(&(material.shader as u16, material.variant, material.pass))
+        self.looks.get(&(material.shader as u16, material.layer, material.variant, material.pass))
     }
 }
 
@@ -126,12 +125,32 @@ fn set_shaders<R: Read + Seek>(map: &Map<R>, lib: &tags::material::ShaderLibrary
 }
 
 
-/// Reads every layer-3 pass of the shaders the map's decorator sets name.
+struct Raw<'a>(&'a mut assets::ResourceFiles);
+
+impl tags::geometry::RawSource for Raw<'_> {
+    fn read_raw(&mut self, pointer: map::RawPointer, size: u32) -> tags::Result<Vec<u8>> {
+        self.0.read(pointer.file, pointer.offset, size)
+            .map_err(|_| tags::Error::MissingResource(pointer.file))
+    }
+}
+
+fn read_decals<R: Read + Seek>(
+    map: &mut Map<R>, files: &mut assets::ResourceFiles, bsp: TagId,
+) -> Result<Vec<tags::Result<Option<DecalStream>>>, String> {
+    let address = map.tag(bsp).map_err(|e| e.to_string())?
+        .location.ok_or("BSP tag has no address")?.address;
+    let bytes = map.read_tag_bytes(bsp).map_err(|e| e.to_string())?;
+    let view = tags::geometry::TagView::new(&bytes, address);
+    load_decal_streams(&view, &mut Raw(files)).map_err(|e| e.to_string())
+}
+
+/// Reads the layer-3 and decal passes of the map's decorator shaders.
 /// Called from the world's worker.
 pub fn load<R: Read + Seek>(
     map: &mut Map<R>, files: &mut assets::ResourceFiles, decoder: &mut StageDecoder,
-    mut images: StageImages,
+    mut images: StageImages, bsp: TagId,
 ) -> Arc<DecoratorLooks> {
+    let decals = read_decals(map, files, bsp);
     let mut looks = HashMap::new();
     let mut lib = match tags::material::ShaderLibrary::read(map) {
         Ok(lib) => lib,
@@ -139,6 +158,7 @@ pub fn load<R: Read + Seek>(
             eprintln!("native-decorators: the shader tags do not read ({e}); no decorator draws");
             return Arc::new(DecoratorLooks {
                 looks,
+                decals,
                 images: StageImages::new(),
                 edited: Mutex::default(),
                 lightmap: None,
@@ -159,7 +179,10 @@ pub fn load<R: Read + Seek>(
             }
         };
         let Ok(index) = u16::try_from(shader.index()) else { continue };
-        for list in material.layers.iter().filter(|l| l.layer == usize::from(DECORATOR_LAYER)) {
+        for list in material.layers.iter().filter(|l| {
+            l.layer == usize::from(DECORATOR_LAYER) || l.layer == usize::from(DECAL_LAYER)
+        }) {
+            let layer = list.layer as u8;
             let Ok(lod) = u8::try_from(list.lod) else { continue };
             for pass in 0..list.passes.len() {
                 let Ok(pass) = u8::try_from(pass) else { break };
@@ -171,7 +194,7 @@ pub fn load<R: Read + Seek>(
                         look::vertex_semantics(meta, address, DECORATOR_CLASSIFICATION)?,
                     ))
                 };
-                let look = decorator_look(&material, lod, DECORATOR_LAYER, pass, &mut program);
+                let look = decorator_look(&material, lod, layer, pass, &mut program);
                 let look = look.and_then(|look| {
                     for (n, s) in look.look.textures.iter().enumerate() {
                         let Stage::Bitmap { bitmap, image } = *s else { continue };
@@ -182,7 +205,7 @@ pub fn load<R: Read + Seek>(
                 if let Err(why) = &look {
                     *refused.entry(why.clone()).or_default() += 1;
                 }
-                looks.insert((index, lod, pass), look);
+                looks.insert((index, layer, lod, pass), look);
             }
         }
     }
@@ -207,7 +230,7 @@ pub fn load<R: Read + Seek>(
     let mut why: Vec<_> = refused.into_iter().collect();
     why.sort();
     eprintln!(
-        "native-decorators: {} decorator shaders, {} of {} layer-3 passes load; not drawn: {why:?}",
+        "native-decorators: {} decorator shaders, {} of {} passes load; not drawn: {why:?}",
         shaders.len(),
         looks.values().filter(|l| l.is_ok()).count(),
         looks.len(),
@@ -222,6 +245,7 @@ pub fn load<R: Read + Seek>(
     images.retain(|key, _| used.contains(key));
     Arc::new(DecoratorLooks {
         looks,
+        decals,
         images,
         edited: Mutex::default(),
         lightmap,
@@ -317,13 +341,28 @@ impl MaterialJob {
         };
         let program = compile(look, &self.stream)?;
         let buffers = buffers(&program, &self.set)?;
-        let edited = self.looks.edited.lock().unwrap_or_else(|e| e.into_inner());
+        self.looks.upload(&self.device, &self.queue, program, &buffers, self.material.layer)
+    }
+}
+
+impl DecoratorLooks {
+    fn upload(
+        &self, device: &wgpu::Device, queue: &wgpu::Queue,
+        program: native_render::decorators_load::DecoratorProgram,
+        buffers: &native_render::decorators_load::DecoratorBuffers, layer: u8,
+    ) -> MaterialResult {
+        let edited = self.edited.lock().unwrap_or_else(|e| e.into_inner());
         let bitmap = |bitmap: TagId, image: u32| {
-            edited.get(&(bitmap, image)).or_else(|| self.looks.images.get(&(bitmap, image))).cloned()
+            edited.get(&(bitmap, image)).or_else(|| self.images.get(&(bitmap, image))).cloned()
         };
-        let images = stage_images(&program, &bitmap, self.looks.lightmap.as_ref())?;
-        let gpu = MaterialGpu::new(&self.device, &self.queue, program, &buffers, &images).map_err(str::to_owned)?;
-        self.queue.submit([]);
+        let images = stage_images(&program, &bitmap, self.lightmap.as_ref())?;
+        drop(edited);
+        let gpu = if layer == DECAL_LAYER {
+            MaterialGpu::new_decal(device, queue, program, buffers, &images)
+        } else {
+            MaterialGpu::new(device, queue, program, buffers, &images)
+        }.map_err(str::to_owned)?;
+        queue.submit([]);
         Ok(gpu)
     }
 }
@@ -617,6 +656,51 @@ impl Host for Glue {
     }
 }
 
+impl render_bridge::native_decal_decorators::Host for Glue {
+    fn draw(&self, mem: &dyn GuestMemory, item: &DecalDecorator) -> Result<(), String> {
+        let ready = self.ready(mem).ok_or("BSP unavailable")?;
+        let looks = ready.decorators.get().ok_or("decorator load unavailable")?;
+        let material = Material::decal(item);
+        let look = looks.look(&material).ok_or("shader pass unavailable")?
+            .as_ref().map_err(Clone::clone)?;
+        let draw = layer_draw(mem, look.inherits_cull).ok_or("stencil unavailable")?;
+        let mut gpu = looks.gpu.lock().unwrap_or_else(|e| e.into_inner());
+        let gpu_material = match gpu.entry(material) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let streams = looks.decals.as_ref().map_err(Clone::clone)?;
+                let stream = streams.get(usize::from(item.geometry)).ok_or("decal block index")?
+                    .as_ref().map_err(|err| err.to_string())?;
+                let Some(stream) = stream else { return Ok(()) };
+                let set = stream.placement(item)?;
+                if set.indices.is_empty() {
+                    return Ok(());
+                }
+                let formats = StreamFormats::read(&ReadMemory(mem)).ok_or("stream formats unavailable")?;
+                let declaration = formats.elements(set.stream_type)?;
+                let mut look = look.clone();
+                let slope = mem.f32(render_bridge::device_state::ZBIAS_FLOATS[1])
+                    .map_err(|_| "decal depth slope")?;
+                look.state.depth_offset = Some(native_render::pass_state::DepthOffset { units: -1.0, slope: -slope });
+                let program = compile_decal(&look, &declaration)?;
+                let buffers = buffers(&program, &set)?;
+                let (device, queue) = ready.upload_device.as_ref().ok_or("upload device unavailable")?;
+                entry.insert(looks.upload(device, queue, program, &buffers, DECAL_LAYER)?)
+            }
+        };
+        let plan = Plan::decal(item, gpu_material.index_count());
+        drop(gpu);
+        let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX)
+            .map_err(|_| "view index unavailable")?;
+        let token = crate::native_world_glue::view_token(crate::presents::presents() + 1, view);
+        native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
+            slot: frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view as u8 },
+            stage: Box::new(DecoratorPass { plan, ready, draw, token }),
+        });
+        Ok(())
+    }
+}
+
 /// The stencil and cull the placements draw under at the layer-3 call
 /// (`0x0004e260` sets neither), from the guest's render-state shadow
 /// (`native_targets_glue::stencil_state`, `cull_state`); the cull only
@@ -636,11 +720,13 @@ fn display_factor() -> f32 {
 
 /// Installs the host over the world's state (`native_world_glue::install`).
 pub fn install(state: State) {
-    render_bridge::native_decorators::set_host(Arc::new(Glue {
+    let host = Arc::new(Glue {
         state,
         worker: OnceLock::new(),
         refreshing: Arc::default(),
-    }));
+    });
+    render_bridge::native_decorators::set_host(host.clone());
+    render_bridge::native_decal_decorators::set_host(host);
 }
 
 
@@ -661,7 +747,7 @@ impl DecoratorPass {
     fn encoded(&self, t: &ExternalAttachments, view: &ViewInputs) -> Result<ExternalEncoded, &'static str> {
         let looks = self.ready.decorators.get().ok_or("decorator load unavailable")?;
         let mut gpu = looks.gpu.lock().unwrap_or_else(|e| e.into_inner());
-        for batch in &self.plan.batches {
+        for batch in self.plan.batches.iter().filter(|batch| batch.material.layer != DECAL_LAYER) {
             let material = gpu.get_mut(&batch.material).ok_or("decorator material unavailable")?;
             if !material.pipeline_ready(&t.device, t.color_format, t.depth_format, self.draw) {
                 return Err("decorator pipeline pending");

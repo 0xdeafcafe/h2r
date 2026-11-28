@@ -114,18 +114,18 @@ pub fn encode(
     if bound.len() != plan.batches.len() {
         return Err("a decorator batch has no pipeline");
     }
-    if plan.instances.is_empty() {
+    if plan.batches.is_empty() {
         return Ok(plan.slots.len());
     }
     let Some([sx, sy, sw, sh]) = crate::gpu::viewport_scissor(target.viewport, target.size) else {
         return Err("the view's rectangle is empty");
     };
-    let (instances, offset) = match culled {
+    let instances = match culled {
         Some(c) => {
             c.record(encoder);
-            (c.instances.clone(), 0)
+            Some((c.instances.clone(), 0))
         }
-        None => uploads.stage(device, queue, plan.instance_bytes()),
+        None => (!plan.instances.is_empty()).then(|| uploads.stage(device, queue, plan.instance_bytes())),
     };
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("native decorators"),
@@ -160,6 +160,12 @@ pub fn encode(
             pass.set_vertex_buffer(slot as u32, buffer.slice(*at..));
         }
         pass.set_index_buffer(b.indices.slice(..), wgpu::IndexFormat::Uint16);
+        let range = batch.first_index..batch.first_index + batch.index_count;
+        if batch.material.layer == crate::decorators::DECAL_LAYER {
+            pass.draw_indexed(range, 0, batch.instances.clone());
+            continue;
+        }
+        let (instances, offset) = instances.as_ref().ok_or("decorator instances unavailable")?;
         match culled {
             // The batch's kept instances from its first, drawn from 0.
             Some(c) => {
@@ -169,8 +175,8 @@ pub fn encode(
                 pass.draw_indexed_indirect(&c.slots, k as u64 * crate::cull_gpu::SLOT_SIZE);
             }
             None => {
-                pass.set_vertex_buffer(b.streams.len() as u32, instances.slice(offset..offset + span));
-                pass.draw_indexed(batch.first_index..batch.first_index + batch.index_count, 0, batch.instances.clone());
+                pass.set_vertex_buffer(b.streams.len() as u32, instances.slice(*offset..*offset + span));
+                pass.draw_indexed(range, 0, batch.instances.clone());
             }
         }
     }
@@ -190,6 +196,7 @@ pub struct MaterialGpu {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    instanced: bool,
     attributes: Vec<wgpu::VertexAttribute>,
     stride: u64,
     pipelines: crate::pipelines::Pipelines,
@@ -203,6 +210,20 @@ impl MaterialGpu {
     pub fn new(
         device: &wgpu::Device, queue: &wgpu::Queue, program: DecoratorProgram, buffers: &DecoratorBuffers,
         images: &[Option<Image>; 4],
+    ) -> Result<Self, &'static str> {
+        Self::upload(device, queue, program, buffers, images, true)
+    }
+
+    pub fn new_decal(
+        device: &wgpu::Device, queue: &wgpu::Queue, program: DecoratorProgram, buffers: &DecoratorBuffers,
+        images: &[Option<Image>; 4],
+    ) -> Result<Self, &'static str> {
+        Self::upload(device, queue, program, buffers, images, false)
+    }
+
+    fn upload(
+        device: &wgpu::Device, queue: &wgpu::Queue, program: DecoratorProgram, buffers: &DecoratorBuffers,
+        images: &[Option<Image>; 4], instanced: bool,
     ) -> Result<Self, &'static str> {
         if buffers.vertices.is_empty() || buffers.indices.is_empty() || buffers.registers.is_empty() {
             return Err("the set has no geometry");
@@ -220,7 +241,7 @@ impl MaterialGpu {
             if dim.is_none() {
                 continue;
             }
-            let Stage::Bitmap { .. } = program.stages[n] else {
+            let (Stage::Bitmap { .. } | Stage::Lightmap) = program.stages[n] else {
                 return Err("a sampled stage is not a bitmap");
             };
             let mut image = images[n].clone().ok_or("a sampled stage has no image")?;
@@ -295,6 +316,7 @@ impl MaterialGpu {
             vertices,
             indices,
             index_count,
+            instanced,
             pipelines,
             formats: HashMap::new(),
         })
@@ -322,12 +344,21 @@ impl MaterialGpu {
         Some(self.formats.entry((color, depth, draw)).or_insert_with(|| {
             let state = &self.program.state;
             let (primitive, (depth_write, depth_compare)) = pipeline_state(Some(state), cull);
+            let mut vertex_buffers = vec![OwnedVertexBufferLayout {
+                stride: self.stride,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: self.attributes.clone(),
+            }];
+            if self.instanced {
+                vertex_buffers.push(OwnedVertexBufferLayout {
+                    stride: INSTANCE_STRIDE,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: INSTANCE_ATTRIBUTES.to_vec(),
+                });
+            }
             let key = PipelineKey {
                 shader: ShaderId(0),
-                vertex_buffers: vec![
-                    OwnedVertexBufferLayout { stride: self.stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: self.attributes.clone() },
-                    OwnedVertexBufferLayout { stride: INSTANCE_STRIDE, step_mode: wgpu::VertexStepMode::Instance, attributes: INSTANCE_ATTRIBUTES.to_vec() },
-                ],
+                vertex_buffers,
                 primitive,
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth, depth_write_enabled: Some(depth_write), depth_compare: Some(depth_compare),
@@ -338,6 +369,11 @@ impl MaterialGpu {
             };
             self.pipelines.request(device, &key)
         }))
+    }
+
+    /// Number of indices in the resident geometry for this material.
+    pub fn index_count(&self) -> u32 {
+        self.index_count
     }
 
     /// Request the target-specific pipeline before the host clears any
@@ -413,8 +449,14 @@ pub fn bind(
     let mut out = Vec::with_capacity(plan.batches.len());
     for (k, batch) in plan.batches.iter().enumerate() {
         let m = materials.get_mut(&batch.material).ok_or("a batch's material is not uploaded")?;
-        let pipeline = m.pipeline(device, color, depth, draw).and_then(|p| p.try_get()).and_then(Option::as_ref)
-            .cloned().ok_or("decorator pipeline unavailable")?;
+        let pending = m.pipeline(device, color, depth, draw).ok_or("decorator pipeline unavailable")?;
+        let pipeline = if batch.material.layer == crate::decorators::DECAL_LAYER {
+            pending.get().as_ref()
+        } else {
+            pending.try_get().and_then(Option::as_ref)
+        }
+        .cloned()
+        .ok_or("decorator pipeline unavailable")?;
         let at = stride * k as u64;
         let binding = |offset: u64, size: u64| {
             wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buffer, offset, size: NonZeroU64::new(size) })

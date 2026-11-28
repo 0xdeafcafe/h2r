@@ -950,8 +950,7 @@ pub(crate) fn register_late_for_profile(
         } else {
             features.add(&NativeSceneLists)
         }.map_err(|e| anyhow::anyhow!("native scene lists: {e}"))?;
-        // Mark the sorted geometry entries so their resolved indexed draws
-        // can use a cached vertex binding in the game's order (off by default).
+        // Submit sorted parts through the native layer-15 geometry sets.
         features
             .add(&render_bridge::native_transparents::NativeTransparents)
             .map_err(|e| anyhow::anyhow!("native transparents: {e}"))?;
@@ -962,8 +961,7 @@ pub(crate) fn register_late_for_profile(
         features
             .add(&render_bridge::native_decals::NativeDecals)
             .map_err(|e| anyhow::anyhow!("native decals: {e}"))?;
-        // Decal decorators at their sorted place, their draw cut once a
-        // frame proves the stage (docs/graphics/retire-d3d-decal-decorators.md).
+        // Submit decal decorators from BSP resources in sorted order.
         features
             .add(&render_bridge::native_decal_decorators::NativeDecalDecorators)
             .map_err(|e| anyhow::anyhow!("native decal decorators: {e}"))?;

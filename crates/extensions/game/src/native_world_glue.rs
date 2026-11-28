@@ -1444,7 +1444,7 @@ fn load_ready(
     let decorators = {
         let _scope = mem_watch::scope("native.decorators.load");
         let _setup = Setup::Decorators.worker();
-        crate::native_decorators_glue::load(&mut map, &mut files, &mut decoder, stage_images)
+        crate::native_decorators_glue::load(&mut map, &mut files, &mut decoder, stage_images, bsp_tag)
     };
     if key.current() && finished.send(StageReady::Decorators(decorators)).is_ok() {
         native_map_work::bsp_loaded(key.generation, &key.map, index, bsps.len(), [

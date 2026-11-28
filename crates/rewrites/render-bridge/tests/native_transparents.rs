@@ -1,4 +1,5 @@
 //! The sorted geometry hook runs on the render thread.
+#![cfg(feature = "native-render")]
 
 use hooks::plan::Base;
 use hooks::{Registry, Switches};
