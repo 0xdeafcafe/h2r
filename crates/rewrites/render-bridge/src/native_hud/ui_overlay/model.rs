@@ -110,7 +110,7 @@ fn live_light(mem: &dyn GuestRead, name: u32) -> Result<Option<u32>, Gap> {
 /// name order: each non-empty name's scenario row, then its light
 /// ([`live_light`]); a name with no row or no live light adds none.
 pub(in crate::native_hud) fn lights(mem: &dyn GuestRead, widget: u32) -> Result<Vec<u32>, Gap> {
-    let Some(engine::ui_model::Selection::Names { definition, lights: count, .. }) =
+    let engine::ui_model::Selection::Names { definition, lights: count, .. } =
         engine::ui_model::selection(widget, |at| mem.read_u32(at)).ok_or(Unread::Unreadable)?
     else {
         return Ok(Vec::new());

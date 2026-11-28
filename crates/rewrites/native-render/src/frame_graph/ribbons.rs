@@ -312,7 +312,7 @@ mod tests {
                 }
             }
         }
-        Arc::new(b.seal(Stamp::default()).unwrap())
+        b.seal(Stamp::default()).unwrap()
     }
 
     fn ops() -> Vec<FrameOp> {
