@@ -264,6 +264,7 @@ observer after the guest function returned, so any number share one point:
 | Event | Point | When |
 |---|---|---|
 | `frame().on_tick` | tick row, `At::End` | after each simulated tick |
+| `render_row(at, kind, label, run)` | native frame row | view-list start/end or individual view start/end, ordered by hook kind and feature dependencies |
 | `game().on_start` | `GAME_ACTIVATE` | activation returned success (AL non-zero) |
 | `game().on_end` | `GAME_END` | the game-end path returned |
 

@@ -315,16 +315,13 @@ pub(super) fn install(b: &mut Builder, session: &Session) {
         Mode::Replay(replay) => Some(replay.camera.clone()),
         Mode::Record(_) => None,
     };
-    // Keep the recorded dispatch plan intact for existing films.
-    b.raw().observe_before(
-        &points::RENDER_GAME_VIEW,
+    b.render_row(
+        hooks::render_rows::At::View,
+        hooks::Kind::ObserveBefore,
         "film player viewport",
-        move |o| {
+        move |rt, records| {
             let Some(camera) = &camera else { return };
-            let Some(view) = o.arg_u32("view") else {
-                return;
-            };
-            if let Some((seat, rect)) = local_view(&*o.guest(), view) {
+            if let Some((seat, rect)) = local_view(&*rt.memory(), records.base) {
                 camera.drawn(seat, rect);
             }
         },
@@ -377,46 +374,46 @@ impl hooks::Feature for RenderHooks {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         let scratch = b.guest_alloc(2 * VIEW_STRIDE, runtime::guest::Permissions::RW)?;
         let camera = self.0.clone();
-        b.raw()
-            .before(&points::RENDER_VIEWS, "draw Theater camera", move |call| {
-                draw_world_view(call, scratch, |guest, views| {
+        b.render_row(
+            hooks::render_rows::At::Start,
+            hooks::Kind::Before,
+            "draw Theater camera",
+            move |rt, records| {
+                draw_world_view(&mut *rt.memory(), records, scratch, |guest, views| {
                     camera.guest_pose(guest, views)
                 });
-                Ok(Flow::Continue)
-            })
-            .context_only();
+            },
+        )
+        .context_only();
 
         let camera = self.0.clone();
-        b.raw()
-            .before(
-                &points::RENDER_GAME_VIEW,
-                "Theater viewport lens",
-                move |call| {
-                    let arg = call.cpu.esp.wrapping_add(4);
-                    let mut guest = call.ctx.memory();
-                    if let Ok(view) = guest.u32(arg)
-                        && guest.u32(view).ok() == Some(0)
-                    {
-                        let slot = local_view(&*guest, view);
-                        if let Some((seat, rect)) = slot {
-                            camera.drawn(seat, rect);
-                        }
-                        if let Some(fov) = camera.viewport_fov(slot.map(|(seat, _)| seat)) {
-                            let mut copy = [0; VIEW_STRIDE as usize];
-                            if GuestMemory::read(&*guest, view, &mut copy).is_ok() {
-                                put_fov(&mut copy, vertical_fov(fov));
-                                let private = scratch + VIEW_STRIDE;
-                                if GuestMemory::write(&mut *guest, private, &copy).is_ok() {
-                                    let _ = guest.set_u32(arg, private);
-                                }
+        b.render_row(
+            hooks::render_rows::At::View,
+            hooks::Kind::Before,
+            "Theater viewport lens",
+            move |rt, records| {
+                let view = records.base;
+                let mut guest = rt.memory();
+                if guest.u32(view).ok() == Some(0) {
+                    let slot = local_view(&*guest, view);
+                    if let Some((seat, rect)) = slot {
+                        camera.drawn(seat, rect);
+                    }
+                    if let Some(fov) = camera.viewport_fov(slot.map(|(seat, _)| seat)) {
+                        let mut copy = [0; VIEW_STRIDE as usize];
+                        if GuestMemory::read(&*guest, view, &mut copy).is_ok() {
+                            put_fov(&mut copy, vertical_fov(fov));
+                            let private = scratch + VIEW_STRIDE;
+                            if GuestMemory::write(&mut *guest, private, &copy).is_ok() {
+                                records.base = private;
                             }
                         }
                     }
-                    Ok(Flow::Continue)
-                },
-            )
-            .context_only()
-            .after_feature("coop-look-prediction");
+                }
+            },
+        )
+        .context_only()
+        .after_feature("coop-look-prediction");
 
         let camera = self.0.clone();
         // Hold the game's HUD flag only for the duration of its draw.

@@ -55,6 +55,7 @@ pub(crate) type EntryFallback = dyn Fn(u32) -> Option<Handler> + Send + Sync;
 
 #[derive(Default)]
 pub struct Dispatch {
+    plan_data: Option<Arc<dyn std::any::Any + Send + Sync>>,
     generated: HashMap<u32, Handler>,
     overrides: HashMap<u32, Override>,
     resumes: HashMap<u32, Resume>,
@@ -172,6 +173,16 @@ impl std::fmt::Display for ModuleTable {
 }
 
 impl Dispatch {
+    /// Native feature callbacks belonging to this dispatch plan. Forked
+    /// render contexts inherit the plan alongside its handlers.
+    pub fn set_plan_data<T: Send + Sync + 'static>(&mut self, value: Arc<T>) {
+        self.plan_data = Some(value);
+    }
+
+    pub fn plan_data<T: Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        self.plan_data.as_ref()?.clone().downcast().ok()
+    }
+
     pub(crate) fn register_generated_handler(
         &mut self,
         addr: u32,
@@ -438,6 +449,7 @@ impl Dispatch {
             })
             .collect();
         Dispatch {
+            plan_data: self.plan_data.clone(),
             generated: self.generated.clone(),
             overrides,
             resumes: self.resumes.clone(),

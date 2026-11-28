@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use agent_proto::{RpcError, code, method};
 use guest_layout::{GuestMemory, points};
-use hooks::{Builder, Feature, Flow, Manifest, Registry};
+use hooks::{Builder, Feature, Manifest, Registry};
 use prediction::{Aim, Prediction};
 use serde::{Deserialize, Serialize};
 use settings::{Setting, Store};
@@ -192,7 +192,9 @@ impl State {
         scratch: u32,
         enabled: bool,
     ) -> Option<()> {
-        let op = render_users(&mut self.users, m, arg, scratch, enabled)?;
+        let mut record = view::ptr(m, arg)?;
+        let op = render_users(&mut self.users, m, &mut record, scratch, enabled)?;
+        m.set_u32(arg, record).ok()?;
         self.log(&op);
         Some(())
     }
@@ -304,11 +306,11 @@ fn step(
 fn render_users(
     users: &mut [User; USERS],
     m: &mut dyn GuestMemory,
-    arg: u32,
+    record: &mut u32,
     scratch: u32,
     enabled: bool,
 ) -> Option<Op> {
-    let original = view::ptr(m, arg)?;
+    let original = *record;
     if m.u32(original).ok()? != 0 {
         return None;
     }
@@ -333,7 +335,8 @@ fn render_users(
     };
     if let Some(offset) = stepped.offset {
         let private = scratch + u as u32 * view::STRIDE;
-        if view::draw_copy(m, arg, original, private, offset).is_some() {
+        if view::draw_copy(m, original, private, offset).is_some() {
+            *record = private;
             match m.vec3(private + 0x18) {
                 Ok(forward) => op.drawn = view::facing(forward),
                 Err(_) => op.logged = false,
@@ -422,7 +425,7 @@ impl Look {
     /// The render hook: draws from this view's copy of the published users
     /// and posts the call for the game thread. Takes no lock the game
     /// thread holds while it works.
-    fn render(&self, m: &mut dyn GuestMemory, arg: u32, scratch: u32) {
+    fn render_record(&self, m: &mut dyn GuestMemory, record: &mut u32, scratch: u32) {
         let mut view = lock(&self.shared.view);
         {
             let published = lock(&self.shared.published);
@@ -431,8 +434,16 @@ impl Look {
                 view.epoch = Some(published.epoch);
             }
         }
-        if let Some(op) = render_users(&mut view.users, m, arg, scratch, self.enabled()) {
+        if let Some(op) = render_users(&mut view.users, m, record, scratch, self.enabled()) {
             lock(&self.shared.inbox).push(op);
+        }
+    }
+
+    #[cfg(test)]
+    fn render(&self, m: &mut dyn GuestMemory, arg: u32, scratch: u32) {
+        if let Some(mut record) = view::ptr(m, arg) {
+            self.render_record(m, &mut record, scratch);
+            m.set_u32(arg, record).unwrap();
         }
     }
 
@@ -488,18 +499,21 @@ impl Feature for Look {
             },
         );
         let look = self.clone();
-        b.raw()
-            .before(&points::RENDER_GAME_VIEW, "draw guest look", move |c| {
+        b.render_row(
+            hooks::render_rows::At::View,
+            hooks::Kind::Before,
+            "draw guest look",
+            move |rt, records| {
                 if look.arm.active() {
-                    let mut m = c.ctx.memory();
-                    look.render(&mut *m, c.cpu.esp.wrapping_add(4), scratch);
+                    let mut m = rt.memory();
+                    look.render_record(&mut *m, &mut records.base, scratch);
                 }
-                Ok(Flow::Continue)
-            })
-            // Reads and writes this call's guest memory, and the view's own
-            // copy of the users; the game thread's state is reached only
-            // through the inbox.
-            .context_only();
+            },
+        )
+        // Reads and writes this call's guest memory, and the view's own
+        // copy of the users; the game thread's state is reached only
+        // through the inbox.
+        .context_only();
         let look = self.clone();
         b.raw()
             .observe_before(

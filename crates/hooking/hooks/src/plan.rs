@@ -238,6 +238,7 @@ pub struct Plan {
     pub calls_guest: BTreeMap<u32, &'static Point>,
     /// The rows the tick driver runs ([`crate::tick`]), in run order.
     pub tick_rows: Vec<crate::tick::Row>,
+    pub render_rows: Vec<crate::render_rows::Row>,
     /// Guest functions on features' Rust replaces with no hook at the entry
     /// ([`crate::Builder::replaces_guest_at`]), by this image's address,
     /// with the feature.
@@ -394,6 +395,29 @@ pub(crate) fn build(
     let (rows, placed): (Vec<_>, Vec<_>) =
         placed.into_iter().partition(|(_, h)| matches!(h.run, crate::Run::Tick(..)));
     let tick_rows = order_rows(rows, &mut conflicts);
+    let mut groups = BTreeMap::new();
+    let mut chain_hooks = Vec::new();
+    for (addr, h) in placed {
+        if let crate::Run::Render(at, kind, _) = &h.run {
+            groups.entry((*at, *kind, addr)).or_insert_with(Vec::new).push(h);
+        } else {
+            chain_hooks.push((addr, h));
+        }
+    }
+    let mut render_rows = Vec::new();
+    for ((at, kind, addr), list) in groups {
+        match order(list[0].point, addr, kind, list) {
+            Ok(sorted) => {
+                for h in sorted {
+                    if let crate::Run::Render(_, _, run) = h.run {
+                        render_rows.push(crate::render_rows::Row { feature: h.feature, at, label: h.label, run });
+                    }
+                }
+            }
+            Err(mut c) => conflicts.append(&mut c),
+        }
+    }
+    let placed = chain_hooks;
 
     // Group by address; one name per address.
     let mut by_addr: BTreeMap<u32, Vec<Hook>> = BTreeMap::new();
@@ -509,6 +533,7 @@ pub(crate) fn build(
             snapshot: Vec::new(),
             calls_guest,
             tick_rows,
+            render_rows,
             replaced_at,
         })
     } else {
@@ -649,6 +674,9 @@ impl Plan {
             ));
         }
         s.push_str(&self.tick_text());
+        for row in &self.render_rows {
+            s.push_str(&format!("render {:?}: {}:{}\n", row.at, row.feature, row.label));
+        }
         for e in &self.entries {
             s.push_str(&format!(
                 "{:#010x} entry {}:{}\n",

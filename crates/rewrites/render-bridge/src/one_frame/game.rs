@@ -39,8 +39,18 @@ pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u
     };
     mem.set_u32(view::VIEW_INDEX, index)?;
     mem.set_u32(engine::render_loop::occlusion::guest::VIEW_PLAYER, player)?;
-    super::alternate::display_camera(mem, addr + record::SCRATCH, stack, fpu)?;
     let camera = publish_camera(mem, addr + record::CAMERA, fpu, stack)?;
+    let mut gather = [0; record::CAMERA_SIZE as usize + 0xc0];
+    mem.read(camera::RENDER_CAMERA, &mut gather)?;
+    let mut display = gather;
+    mem.read(addr + record::SCRATCH, &mut display[..record::CAMERA_SIZE as usize])?;
+    mem.write(camera::RENDER_CAMERA, &display[..record::CAMERA_SIZE as usize])?;
+    let extents = stack.wrapping_sub(16);
+    projection::finish(mem, extents, extents, fpu.mxcsr, fpu.x87_control)
+        .unwrap_or_else(|why| panic!("one_frame: display projection: {why}"));
+    mem.read(camera::RENDER_CAMERA, &mut display)?;
+    mem.write(crate::view_setup::CONTEXT + 0x18, &display)?;
+    mem.write(camera::RENDER_CAMERA, &gather)?;
     Ok((key, camera))
 }
 

@@ -142,9 +142,6 @@ pub(super) fn install(b: &mut Builder) {
         Ok(Flow::Continue)
     }).context_only();
 
-    // A before hook returning a transfer bypasses after observers. Deep
-    // timing brackets both of these points, so use the per-item path there.
-    if b.switches().feature(crate::render_timing::DEEP, false) { return; }
     b.raw().before(&points::RENDER_STATES, "native_world_shader_states", |c| {
         let Some(layer) = crate::native_world_layers::current() else { return Ok(Flow::Continue) };
         if layer.site != native_render::world_layers::Site::Scene { return Ok(Flow::Continue); }

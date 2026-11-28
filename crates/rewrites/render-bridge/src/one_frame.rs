@@ -7,14 +7,29 @@ pub(crate) mod menu;
 mod tail;
 mod upkeep;
 
+use engine::light_constants::Fpu;
 use engine::view_records::{self as vr, Float};
+use guest_layout::entry::{Cx, EntryError, Ret};
 use guest_layout::points;
 use hooks::Builder;
+use hooks::render_rows::{self, At, Records};
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 
 /// `render_views`' frame counter (`0x004ba034`, incremented at its
 /// entry), which the tick reads.
 pub const FRAME_COUNTER: u32 = 0x004b_a034;
+
+async fn draw_record(cx: &Cx, addr: u32, fpu: Fpu) -> Result<(), EntryError> {
+    if cx.read(|m| m.u32(addr))? != 0 {
+        return alternate::draw(cx, addr, fpu).await;
+    }
+    game::environment(cx, addr).await?;
+    let stack = cx.entry().esp;
+    let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack))?;
+    crate::native_first_person::frame_prepare(cx).await?;
+    cx.write(|m| game::draw_view(m, key, camera, fpu, stack))?;
+    alternate::player(cx, addr).await
+}
 
 fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAbi, GuestFault> {
     let float = Float {
@@ -22,38 +37,59 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
         x87_control: cpu.x87.control,
         x87_tag: cpu.x87.tag,
     };
+    let rt = std::sync::Arc::clone(ctx.runtime());
     let mut frame_cpu = *cpu;
-    let fpu = engine::light_constants::Fpu { mxcsr: cpu.mxcsr, x87_control: cpu.x87.control };
-    hooks::entry::start_with(cpu, ctx, at, |cx| Box::pin(async move {
-        let call = cx.write(|m| {
-            let built = vr::build(m, float)
-                .unwrap_or_else(|why| panic!("one_frame: view records: {}", why.name()));
-            built.proposal.apply(m).expect("one_frame: unwritable view records");
-            built.call
-        });
-        let suspended = upkeep::suspend_pool(&cx).await?;
-        upkeep::game_begin(&cx, &call).await?;
-        for i in 0..call.eax {
-            let addr = vr::RECORDS + i * vr::RECORD_SIZE;
-            if cx.read(|m| m.u32(addr))? == 0 {
-                game::environment(&cx, addr).await?;
-                let stack = cx.entry().esp;
-                let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack))?;
-                crate::native_first_person::frame_prepare(&cx).await?;
-                cx.write(|m| game::draw_view(m, key, camera, fpu, stack))?;
-                alternate::player(&cx, addr, fpu).await?;
-            } else {
-                alternate::draw(&cx, addr, fpu).await?;
+    let fpu = Fpu {
+        mxcsr: cpu.mxcsr,
+        x87_control: cpu.x87.control,
+    };
+    hooks::entry::start_with(cpu, ctx, at, |cx| {
+        Box::pin(async move {
+            let call = cx.write(|m| {
+                let built = vr::build(m, float)
+                    .unwrap_or_else(|why| panic!("one_frame: view records: {}", why.name()));
+                built
+                    .proposal
+                    .apply(m)
+                    .expect("one_frame: unwritable view records");
+                built.call
+            });
+            let suspended = upkeep::suspend_pool(&cx).await?;
+            let result = async {
+                upkeep::game_begin(&cx, &call).await?;
+                let mut records = Records {
+                    base: vr::RECORDS,
+                    count: call.eax,
+                };
+                render_rows::run(&rt, At::Start, &mut records);
+                let result = async {
+                    for i in 0..records.count {
+                        let mut view = Records {
+                            base: records.base + i * vr::RECORD_SIZE,
+                            count: 1,
+                        };
+                        render_rows::run(&rt, At::View, &mut view);
+                        let drawn = draw_record(&cx, view.base, fpu).await;
+                        render_rows::run(&rt, At::ViewEnd, &mut view);
+                        drawn?;
+                    }
+                    cx.write(|m| tail::finish(m, &mut frame_cpu))?;
+                    cx.write(upkeep::finish)?;
+                    Ok::<_, EntryError>(())
+                }
+                .await;
+                render_rows::run(&rt, At::End, &mut records);
+                result
             }
-        }
-        cx.write(|m| tail::finish(m, &mut frame_cpu))?;
-        cx.write(upkeep::finish)?;
-        if suspended {
-            cx.write(upkeep::resume_pool)?;
-        }
-        cx.write(|m| m.set_u32(upkeep::VIEW_MODE, 0))?;
-        Ok(guest_layout::entry::Ret::new(0, 0))
-    }))
+            .await;
+            if suspended {
+                cx.write(upkeep::resume_pool)?;
+            }
+            cx.write(|m| m.set_u32(upkeep::VIEW_MODE, 0))?;
+            result?;
+            Ok(Ret::new(0, 0))
+        })
+    })
 }
 
 pub const GUEST_CALLS: &[u32] = &[upkeep::CACHE_RELEASE];

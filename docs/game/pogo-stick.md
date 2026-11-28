@@ -18,7 +18,9 @@ secondary weapon. The stick is a real weapon of our own in the map, in
 one of three looks a script option picks, and it does nothing as a
 weapon. Held, it puts the camera behind the player; on the ground it is
 carried in the hands, and in the air the player rides it, with a trick
-for each bounce of a chain. The one rule: the stick changes the game only
+for each bounce of a chain.
+
+The one rule: the stick changes the game only
 through the weapon a spawn is given. The pose, the camera, the tricks and
 the sounds are drawn over the game and never reach the simulation, the
 netcode or a film.
@@ -230,9 +232,8 @@ and model, off the game thread (`pogo_skeleton.rs`); a skeleton missing a
 bone the pose needs is left in the game's pose, and the reason is logged
 once.
 
-The rows are written where both render paths read them: into the object
-bodies, in a hook before `points::RENDER_VIEWS`, and put back in a hook
-after it (`pogo_pose_glue.rs`). The simulation never sees a posed row.
+The native frame poses the rows in the object bodies before its first
+view and restores them after its last view (`pogo_pose_glue.rs`). The simulation never sees a posed row.
 
 ### Sounds
 
@@ -262,9 +263,9 @@ at once.
   the camera; and a trick shown on the local player's stick.
 - **Guest boundary.** One hook changes the simulation:
   `points::STARTING_WEAPON_PICK` (the feature `pogo`). The feature
-  `pogo-view` hooks `points::RENDER_VIEWS` twice (the camera's private
-  view; the rows written and put back) and `points::FIRST_PERSON_RENDER`
-  (left out under the chase camera), and is presentation only.
+  `pogo-view` selects the camera and poses the riders through
+  `hooks::render_rows`. Its first-person render hook suppresses the arms
+  under the chase camera.
 - **From the superbounce mode.** `superbounce_mode::on_tick` calls
   `pogo_ride::on_tick`, `pogo_sound::play` and `pogo_camera::on_tick`;
   its resets call `pogo_ride::reset`. With the `superbounce` feature off

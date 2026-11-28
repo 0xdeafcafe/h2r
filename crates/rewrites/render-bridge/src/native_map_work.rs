@@ -215,9 +215,9 @@ impl Feature for NativeMapWork {
         b.snapshot(SnapshotPolicy::Stateless);
         b.game().on_start("native_map_reset", |_| reset());
         if needs_bsp {
-            b.raw()
-                .observe_before(&points::RENDER_VIEWS, "native_bsp_publish", |_| {
+            b.render_row(hooks::render_rows::At::Start, hooks::Kind::ObserveBefore, "native_bsp_publish", |rt, _| {
                     crate::native_world::begin_frame();
+                    crate::native_world::load_active_bsp(&*rt.memory());
                 })
                 .context_only();
             for point in [&points::BSP_SWITCH, &points::GAME_STATE_REVERT] {
@@ -225,14 +225,6 @@ impl Feature for NativeMapWork {
                     .observe_after(point, "native_bsp_reload", |_| reload_bsp())
                     .optional();
             }
-            b.raw()
-                .observe_before(&points::LAYER_DRAW, "native_bsp_load", |o| {
-                    if BSP_LOAD_PENDING.load(Ordering::Acquire) {
-                        crate::native_world::load_bsp(&*o.guest(), o.cpu.esp);
-                    }
-                })
-                .after_feature(crate::render_timing::ID)
-                .context_only();
         }
         Ok(())
     }

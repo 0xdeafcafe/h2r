@@ -25,6 +25,7 @@ pub mod verify;
 pub mod snapshot;
 pub mod switches;
 pub mod tick;
+pub mod render_rows;
 
 use std::sync::Arc;
 
@@ -258,6 +259,7 @@ pub enum Run {
     ObserveAfter(Arc<ObserveFn>),
     /// A row the tick driver runs ([`tick`]); never part of a chain.
     Tick(tick::At, tick::RowRun),
+    Render(render_rows::At, Kind, Arc<render_rows::Callback>),
 }
 
 /// The kind of a hook (docs/engine/feature-engine.md, "Kinds").
@@ -295,6 +297,7 @@ impl Run {
             Run::After(_) => Kind::After,
             Run::ObserveAfter(_) => Kind::ObserveAfter,
             Run::Tick(_, run) => run.kind(),
+            Run::Render(_, kind, _) => *kind,
         }
     }
 }
@@ -692,6 +695,14 @@ impl<'r> Builder<'r> {
     pub fn switches(&self) -> &Switches {
         self.switches
     }
+    /// A callback in the native frame, ordered with the other features at this place.
+    pub fn render_row(
+        &mut self, at: render_rows::At, kind: Kind, label: &'static str,
+        run: impl Fn(&Runtime, &mut render_rows::Records) + Send + Sync + 'static,
+    ) -> HookRef<'_> {
+        self.push(&points::RENDER_GAME_VIEWS, Run::Render(at, kind, Arc::new(run)), label)
+    }
+
     pub fn frame(&mut self) -> Frame<'_, 'r> {
         Frame(self)
     }

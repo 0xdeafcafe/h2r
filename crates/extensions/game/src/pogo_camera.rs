@@ -15,7 +15,7 @@
 //!   boom the level leaves room for ([`pull_in`], line-of-sight tests
 //!   against the collision the superbounce scan read), from the body's
 //!   position and aim.
-//! - **Each frame** (the hook on `RENDER_VIEWS`): the player's own
+//! - **Each frame** (the native frame start): the player's own
 //!   first-person camera is read from the view the game built
 //!   ([`crate::spectator_view::retail_view`]) and moved back along the
 //!   boom ([`chase`]), the boom's length eased toward the tick's
@@ -312,24 +312,23 @@ fn resolve(guest: &dyn GuestMemory, views: &[u32]) -> Option<Pose> {
 /// The hook that draws the world from the chase camera.
 pub fn install_hooks(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
     let scratch = b.guest_alloc(VIEW_STRIDE, runtime::guest::Permissions::RW)?;
-    b.raw()
-        .before(
-            &points::RENDER_VIEWS,
-            "pogo: the chase camera",
-            move |call| {
-                let drawn = ON.load(Ordering::Relaxed)
-                    && draw_world_view(call, scratch, |guest, views| {
-                        resolve(guest, views).map(|pose| (pose, None))
-                    });
-                DRAWN.store(drawn, Ordering::Relaxed);
-                Ok(Flow::Continue)
-            },
-        )
-        // After Forge's (first), Theater's and the agent spawn view's, which
-        // this one yields to.
-        .after_feature("theater-camera")
-        .after_feature("agent-frames")
-        .context_only();
+    b.render_row(
+        hooks::render_rows::At::Start,
+        hooks::Kind::Before,
+        "pogo: the chase camera",
+        move |rt, records| {
+            let drawn = ON.load(Ordering::Relaxed)
+                && draw_world_view(&mut *rt.memory(), records, scratch, |guest, views| {
+                    resolve(guest, views).map(|pose| (pose, None))
+                });
+            DRAWN.store(drawn, Ordering::Relaxed);
+        },
+    )
+    // After Forge's (first), Theater's and the agent spawn view's, which
+    // this one yields to.
+    .after_feature("theater-camera")
+    .after_feature("agent-frames")
+    .context_only();
     // The frame drawn from the chase camera has no first-person arms and
     // weapon over it: the call returns as the Blind skull's does.
     b.raw()

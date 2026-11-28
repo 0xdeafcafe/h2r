@@ -658,28 +658,32 @@ impl Feature for RenderAspect {
         let view_gather = Arc::new(AtomicU32::new(1.0f32.to_bits()));
         let guest_lens = self.guest_lens;
         let projected = Arc::new(AtomicBool::new(false));
-        for point in [&points::RENDER_GAME_VIEW, &points::RENDER_ALTERNATE_VIEW] {
+        {
             let (size, sink, lens) = (self.size.clone(), self.sink.clone(), view_lens.clone());
             let gather = view_gather.clone();
             let projected = projected.clone();
-            b.raw()
-                .observe_before(point, "select the GPU projection", move |o| {
-                    let factor = projection_factor(&*o.guest(), size());
+            b.render_row(
+                hooks::render_rows::At::View,
+                hooks::Kind::ObserveBefore,
+                "select the GPU projection",
+                move |rt, _| {
+                    let factor = projection_factor(&*rt.memory(), size());
                     projected.store(false, Ordering::Relaxed);
                     lens.store(factor.to_bits(), Ordering::Relaxed);
                     #[cfg(feature = "desktop-runtime")]
                     if guest_lens {
                         render_bridge::water_end::ocean::set_grid_lens(factor);
                     }
-                    gather.store(gather_factor(&*o.guest()).to_bits(), Ordering::Relaxed);
+                    gather.store(gather_factor(&*rt.memory()).to_bits(), Ordering::Relaxed);
                     sink.set_projection_factor(factor);
                     #[cfg(feature = "desktop-runtime")]
                     render_bridge::scene_step::set_visibility_lens(starting_lens(factor));
-                })
-                // Reads this view's guest memory and tells the sink, as the
-                // UI-fit hooks below do (all context-only).
-                .context_only()
-                .optional();
+                },
+            )
+            // Reads this view's guest memory and tells the sink, as the
+            // UI-fit hooks below do (all context-only).
+            .context_only()
+            .optional();
         }
 
         if guest_lens {

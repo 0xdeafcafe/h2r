@@ -53,6 +53,11 @@ The alternate
 record draws full-screen UI after the per-player overlays. At present the scene
 seal hands the frame to the render owner.
 
+Theater, spectator and pogo can select private camera records at frame start.
+Per-view callbacks run before camera extraction. At frame end the pose and
+camera callbacks restore their temporary state. Map-work publishes BSP
+residency at frame start, and render timing brackets each native view.
+
 A refused view record or unsupported material, light or view callback raises a
 panic naming the missing operation.
 

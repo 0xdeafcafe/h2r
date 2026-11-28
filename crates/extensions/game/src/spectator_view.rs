@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) const PITCH_LIMIT: f32 = 1.55;
 const RENDER_CAMERA_BYTES: usize = 0x74;
+#[cfg(test)]
 pub(crate) const WORLD_VIEW_RETURN: u32 = 0x0022_3719;
 /// The game's view records, `VIEW_STRIDE` each, one per local screen
 /// (docs/graphics/native-visibility.md, "The view records"): `+0` is
@@ -63,11 +64,15 @@ impl Feature for PrivateViewOverlay {
                 },
             )
             .context_only();
-        b.raw()
-            .observe_after(&points::RENDER_VIEWS, "end the private view", |_| {
+        b.render_row(
+            hooks::render_rows::At::End,
+            hooks::Kind::ObserveAfter,
+            "end the private view",
+            |_, _| {
                 PRIVATE_VIEW.store(false, Ordering::Relaxed);
-            })
-            .optional();
+            },
+        )
+        .optional();
         Ok(())
     }
 }
@@ -193,45 +198,22 @@ pub(crate) fn drawn_view(guest: &dyn GuestMemory, seat: u8) -> Option<agent_prot
     })
 }
 
-/// Replaces the world renderer's argument with a private guest allocation.
-pub(crate) fn draw_world_view(
-    call: &mut hooks::Call<'_>,
-    scratch: u32,
-    resolve: impl FnOnce(&runtime::Guest, &[u32]) -> Option<(Pose, Option<f32>)>,
-) -> bool {
-    let drawn = replace_world_view(
-        &mut *call.ctx.memory(),
-        call.cpu.esp,
-        call.cpu.eax,
-        scratch,
-        resolve,
-    );
-    if drawn {
-        call.cpu.eax = 1;
-    }
-    drawn
-}
-
-pub(crate) fn replace_world_view<M: GuestMemory>(
+/// Selects a private record for this frame's extraction.
+pub(crate) fn draw_world_view<M: GuestMemory>(
     guest: &mut M,
-    esp: u32,
-    count: u32,
+    records: &mut hooks::render_rows::Records,
     scratch: u32,
     resolve: impl FnOnce(&M, &[u32]) -> Option<(Pose, Option<f32>)>,
 ) -> bool {
-    if guest.u32(esp).ok() != Some(WORLD_VIEW_RETURN) {
-        return false;
-    }
-    let arg = esp.wrapping_add(12);
+    let count = records.count;
     let mut views = [0; 4];
     let mut len = 0;
-    if let Ok(base) = guest.u32(arg) {
-        for i in 0..count.min(views.len() as u32) {
-            let Some(view) = base.checked_add(i * VIEW_STRIDE) else { break };
-            if base != 0 && guest.u32(view).ok() == Some(0) {
-                views[len] = view;
-                len += 1;
-            }
+    let base = records.base;
+    for i in 0..count.min(views.len() as u32) {
+        let Some(view) = base.checked_add(i * VIEW_STRIDE) else { break };
+        if base != 0 && guest.u32(view).ok() == Some(0) {
+            views[len] = view;
+            len += 1;
         }
     }
     let Some((pose, fov)) = resolve(guest, &views[..len]) else {
@@ -253,11 +235,29 @@ pub(crate) fn replace_world_view<M: GuestMemory>(
     if let Some(fov) = fov {
         put_fov(&mut record, vertical_fov(fov));
     }
-    let drawn = guest.write(scratch, &record).is_ok() && guest.set_u32(arg, scratch).is_ok();
+    let drawn = guest.write(scratch, &record).is_ok();
     if drawn {
+        records.base = scratch;
+        records.count = 1;
         PRIVATE_VIEW.store(true, Ordering::Relaxed);
     }
     drawn
+}
+
+#[cfg(test)]
+pub(crate) fn replace_world_view<M: GuestMemory>(
+    guest: &mut M,
+    esp: u32,
+    count: u32,
+    scratch: u32,
+    resolve: impl FnOnce(&M, &[u32]) -> Option<(Pose, Option<f32>)>,
+) -> bool {
+    if guest.u32(esp).ok() != Some(WORLD_VIEW_RETURN) {
+        return false;
+    }
+    let arg = esp + 12;
+    let mut records = hooks::render_rows::Records { base: guest.u32(arg).unwrap_or(0), count };
+    draw_world_view(guest, &mut records, scratch, resolve) && guest.set_u32(arg, records.base).is_ok()
 }
 
 #[cfg(test)]
@@ -383,8 +383,9 @@ mod tests {
     fn the_overlay_feature_hooks_the_overlay_and_ends_with_the_views() {
         let mut registry = hooks::Registry::new(hooks::Switches::defaults());
         assert!(registry.add(&PrivateViewOverlay).unwrap());
-        let text = registry.build(&hooks::Base).unwrap().text();
+        let plan = registry.build(&hooks::Base).unwrap();
+        let text = plan.text();
         assert!(text.contains("HUD_BLACK_OVERLAY: before [private-view-overlay:"), "{text}");
-        assert!(text.contains("RENDER_VIEWS"), "{text}");
+        assert!(plan.render_rows.iter().any(|row| row.feature == OVERLAY_FEATURE && row.at == hooks::render_rows::At::End));
     }
 }

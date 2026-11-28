@@ -41,23 +41,9 @@ pub(super) fn display_camera(m: &mut dyn GuestMemory, source: u32, stack: u32, f
 }
 
 /// 0x2bc8a: the player's HUD, fade and controller's UI over this view.
-pub(super) async fn player(cx: &Cx, addr: u32, fpu: Fpu) -> Result<(), EntryError> {
-    let (user, controller) = cx.write(|m| {
-        let mut gather = [0; CAMERA_AND_PROJECTION];
-        m.read(RENDER_CAMERA, &mut gather)?;
-        display_camera(m, addr + record::SCRATCH, cx.entry().esp, fpu)?;
-        m.write(RENDER_CAMERA, &gather)?;
-        let user = m.u32(addr + 8)?;
-        let controller = if user == u32::MAX {
-            u32::MAX
-        } else {
-            let player = scene_extract::hud::player_record(m, user).flatten()
-                .unwrap_or_else(|| panic!("one_frame: missing HUD player for local user {user}"));
-            m.u32(player + 0x24)?
-        };
-        m.set_u32(VIEW_USER, user)?;
-        m.set_u32(VIEW_CONTROLLER, controller)?;
-        Ok::<_, MemFault>((user, controller))
+pub(super) async fn player(cx: &Cx, addr: u32) -> Result<(), EntryError> {
+    let (user, controller) = cx.read(|m| {
+        Ok::<_, MemFault>((m.u32(VIEW_USER)?, m.u32(VIEW_CONTROLLER)?))
     })?;
     if user != u32::MAX {
         cx.call(GuestCall::new(UI_HUD_DRAW.base)).await?;

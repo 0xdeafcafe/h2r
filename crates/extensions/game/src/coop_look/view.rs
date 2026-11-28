@@ -163,7 +163,6 @@ fn rotate(record: &mut [u8], camera: usize, offset: Aim) -> Option<()> {
 
 pub(super) fn draw_copy(
     m: &mut dyn GuestMemory,
-    arg: u32,
     original: u32,
     private: u32,
     offset: Aim,
@@ -172,6 +171,5 @@ pub(super) fn draw_copy(
     m.read(original, &mut record).ok()?;
     rotate(&mut record, 0x0c, offset)?;
     rotate(&mut record, 0x80, offset)?;
-    m.write(private, &record).ok()?;
-    m.set_u32(arg, private).ok()
+    m.write(private, &record).ok()
 }

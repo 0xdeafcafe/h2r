@@ -434,7 +434,12 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera) -
             begin_step(step, &m);
         }
         let epoch = crate::native_map_work::bsp_generation();
-        let visible = step.visibility.game_sections(&m, epoch, &camera)
+        let gather_camera = match step.visibility_lens {
+            VisibilityLens::Display(factor) => native_render::camera::display_camera(camera, factor),
+            VisibilityLens::Guest { frustum, .. } => native_render::camera::display_camera(camera, frustum),
+            VisibilityLens::Retail => camera,
+        };
+        let visible = step.visibility.game_sections(&m, epoch, &gather_camera)
             .unwrap_or_else(|why| panic!("one_frame: view {} BSP visibility: {}", key.view, why.name()));
         step.builder.open_view(key, camera).expect("one_frame: open game view");
         let casters = scene_extract::layout::nearby_casters::extract(&m, &camera);
@@ -2307,12 +2312,12 @@ impl Feature for FrameSceneStep {
             Ok(())
         }));
         let present = self.present.clone();
-        b.raw()
-            .observe_before(&points::RENDER_GAME_VIEWS, "frame_scene_begin", move |o| {
-                let g = o.guest();
-                begin(&*g, present.as_ref());
-            })
-            .context_only();
+        b.render_row(
+            hooks::render_rows::At::Start,
+            hooks::Kind::ObserveBefore,
+            "begin the frame scene",
+            move |rt, _| begin(&*rt.memory(), present.as_ref()),
+        );
         b.raw()
             .observe_after(&points::RENDER_FRAME, "frame_scene_seal", |_| seal());
         // R2's shadow arm: the sorted dispatch's state made in Rust and

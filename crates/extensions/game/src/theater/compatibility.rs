@@ -595,7 +595,7 @@ mod tests {
                     .collect(),
                 ..Default::default()
             };
-            assert!(installed.placed.contains(&points::RENDER_VIEWS.base));
+            assert!(plan.render_rows.iter().any(|row| row.at == hooks::render_rows::At::Start));
             hook_digest(&plan, &installed)
         };
         assert_eq!(digest(None), digest(Some(Arc::new(Observer))));

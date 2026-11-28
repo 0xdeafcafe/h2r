@@ -20,7 +20,7 @@ pub(super) fn draw(
         assert_eq!(view.key, key, "one_frame: late view key");
         scene.clusters_of(view).to_vec()
     });
-    if mem.u16(0x0048_5602)? != 2 {
+    if mem.u16(0x0048_5602)? != 2 && mem.u8(0x0048_575c)? != 0 {
         crate::native_objects::frame_sky(mem)?;
     }
     if !clusters.is_empty() || !placements.is_empty() {

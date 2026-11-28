@@ -11,7 +11,7 @@ use agent_proto::{
 };
 use guest_layout::{GuestMemory, points};
 use engine::render_loop::views::VIEW_STRIDE;
-use hooks::{Builder, Flow};
+use hooks::Builder;
 use serde_json::{Value, json};
 
 use crate::coop_players::layout::SCENARIO_STARTS;
@@ -215,44 +215,44 @@ impl SpawnViews {
     ) -> Result<(), hooks::BuildError> {
         let scratch = b.guest_alloc(VIEW_STRIDE, runtime::guest::Permissions::RW)?;
         let views = self.clone();
-        b.raw()
-            .before(
-                &points::RENDER_VIEWS,
-                "draw agent spawn camera",
-                move |call| {
-                    if views.active.load(Ordering::Acquire) {
-                        let selected = views
-                            .selected
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .clone();
-                        if let Some(view) = selected {
-                            let drawn = draw_world_view(call, scratch, |m, _| view.resolve(m));
-                            if drawn {
-                                // Completion stamp only. The render thread reads the selected
-                                // pose and changes only its private view and call context.
-                                view.drawn.store(true, Ordering::Release);
-                                agent::render::CAPTURE.note_drawn_camera(|| {
-                                    let map =
-                                        crate::health::loaded_map_name(&*call.ctx.memory()).ok()?;
-                                    let (forward, up) = view.pose.axes();
-                                    Some((
-                                        map,
-                                        CaptureCamera {
-                                            position: view.pose.position,
-                                            forward,
-                                            up,
-                                        },
-                                    ))
-                                });
-                            }
+        b.render_row(
+            hooks::render_rows::At::Start,
+            hooks::Kind::Before,
+            "draw agent spawn camera",
+            move |rt, records| {
+                if views.active.load(Ordering::Acquire) {
+                    let selected = views
+                        .selected
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    if let Some(view) = selected {
+                        let drawn = draw_world_view(&mut *rt.memory(), records, scratch, |m, _| {
+                            view.resolve(m)
+                        });
+                        if drawn {
+                            // Completion stamp only. The render thread reads the selected
+                            // pose and changes only its private view and call context.
+                            view.drawn.store(true, Ordering::Release);
+                            agent::render::CAPTURE.note_drawn_camera(|| {
+                                let map = crate::health::loaded_map_name(&*rt.memory()).ok()?;
+                                let (forward, up) = view.pose.axes();
+                                Some((
+                                    map,
+                                    CaptureCamera {
+                                        position: view.pose.position,
+                                        forward,
+                                        up,
+                                    },
+                                ))
+                            });
                         }
                     }
-                    Ok(Flow::Continue)
-                },
-            )
-            .after_feature("theater-camera")
-            .context_only();
+                }
+            },
+        )
+        .after_feature("theater-camera")
+        .context_only();
         let views = self.clone();
         b.raw().observe_before(
             &points::GAME_ACTIVATE,

@@ -135,32 +135,15 @@ Counters: `layer_plan_{2,17}_sorted_views`, `_sorted_taken`,
 
 ## The sky from the plan
 
-```mermaid
-flowchart LR
-  W[world worker] -->|sky tags, models, shaders| M[SkyMaterials]
-  M --> E[strip issue: layer-15 pass at the render clock]
-  E --> P[IndexedPass::for_sky]
-  G[bound constants] --> P
-  P -->|same| D[draws with the plan's constants]
-  P -->|differ| K[scene_kept_sky_constants]
-```
-
-| Step | Code | What it does |
-|---|---|---|
-| Load | `native_sky_glue::load` (world worker, `Ready::sky`) | every `sky ` tag's model (`+0x4`), its materials (`mode +0x60`, shader at `+0xc`), each shader's `Material` and animated properties |
-| Evaluate | `native_sky_glue::evaluate`, `sky_material::evaluate` | at the strip's issue, the section part's shader, layer 15, the pass the guest pushed, implementation 0, sampled at the render clock |
-| Compare | `SkyConstants::difference` | every instance vertex register and every written combiner constant, bit for bit, against the draw's constants and combiner state (and the retail constants) |
-| Draw | `SkyRows::apply` | the view's node rows, the decompression and the plan's constants over the draw's uniforms |
-
-Engine vertex registers (`Origin::Engine`) and the view's rows stay the
-draw's. Causes, as `scene_kept_sky_<cause>`: `unloaded`, `shader`,
-`layer`, `pass`, `animation`, `constants`.
+The game view calls `native_objects::frame_sky` before fog when the sky is
+enabled. It resolves the selected scenario sky and updates the rest-pose
+node count. Once the simulation publishes the matching pose, the producer
+submits the model's layer-15 items to the frame scene.
 
 ## The sky's node rows
 
-The cut makes each strip's rows from the sky's transform
-(`scene_extract::layout::sky_rows::rows_of`); nothing compares them with
-the guest's.
+Each selected section gets its pose rows from
+`scene_extract::layout::sky_rows::rows_of`.
 
 | Step | Guest | Made from |
 |---|---|---|
@@ -180,39 +163,17 @@ section's (`+0x34`) node map (`+0x64`) over them. A model with flag bit 2
 
 ## The sky's program and textures
 
-The world worker makes each sky shader's layer-15 passes from the material
-(`native_sky_glue::load`): `decorators_load::decorator_look` at layer 15,
-the `vrtx`'s rigid classification (1), and every bitmap stage decoded into
-`SkyMaterials::images`. A stage the load cannot supply (the lightmap, an
-engine texture) leaves the pass without a look, named at the load.
-
-At the strip, `SkyLook::check` compares it with the guest's draw: the
-program's instruction words and the stages sampled. The strip draws with
-the draw's program and textures.
-
-The load also reads each sky render model's sections from the map
-(`tags::model::RenderModelGeometry`, the section raw blocks) into
-`SkySection`: every vertex stream's stride and bytes and every part's
-index run. At the strip, `SkySection::check` compares the draw's index
-list (absolute, or rebased by the part's smallest index) and each stream
-over the part's vertex window.
-
-A strip whose geometry matches is drawn from the load's bytes
-(`SkySection::resident`): the load cuts each part's vertex window and
-rebased index list once, each a snapshot of its own
-(`CachedBytes::derived`, `CachedIndices::derived`), and
-`IndexedPass::for_sky` makes the strip's `SectionKey::Sky` entry from
-them, so the entry is uploaded once per part per BSP from the map, not
-from the guest's buffers. The draw's layout, state and constants stay the
-strip's.
+The object worker mounts sky models through the lit-model loader.
+`native_objects_glue/sky.rs` selects the first permutation of each region
+at detail level four and enumerates its part materials' layer-15 passes.
+`LitObjects::plan_layer_item` resolves each material at the render clock
+and supplies the shader, texture bindings, section decompression and draw
+state to `ObjectsPass` in the view's late slot.
 
 ## The sky's cut
 
-Not built. `0x0003ede0` (`RENDER_SKY`) runs and its strips are admitted at
-their indexed issue ([The sky from the plan](#the-sky-from-the-plan)). The
-ocean's reflection names the gap: its sky into `Game(0x15)` is
-`water ocean copy: copy_sky` until the sky draws from the BSP's own
-sections.
+The frame owns the primary sky. Ocean reflection into `Game(0x15)` still
+reports the separate `water ocean copy: copy_sky` gap.
 
 ## Not built
 

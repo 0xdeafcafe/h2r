@@ -222,6 +222,10 @@ impl Plan {
             for (chain, body) in ready {
                 place(dispatch, chain, body);
             }
+            let mut rows = dispatch.plan_data::<Vec<crate::render_rows::Row>>()
+                .map_or_else(Vec::new, |rows| rows.as_ref().clone());
+            rows.extend(self.render_rows.iter().cloned());
+            dispatch.set_plan_data(Arc::new(rows));
             Ok(())
         })
     }
@@ -355,6 +359,8 @@ impl Plan {
         // chains, not fused past them.
         guard_shared_bodies(chains.iter().map(|(c, _)| c));
         rt.edit_dispatch(|d| {
+            d.set_plan_data(Arc::new(self.render_rows.iter()
+                .filter(|r| !off_ids.contains(r.feature)).cloned().collect::<Vec<_>>()));
             for (c, body) in chains {
                 out.placed.push(c.addr);
                 if let Some(s) = c.shadow {

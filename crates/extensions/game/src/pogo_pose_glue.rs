@@ -3,12 +3,8 @@
 //!
 //! **Where.** An object's node rows are in its body
 //! (`guest_layout::Object::nodes`), written each tick by the simulation
-//! and read by the object's render setup, which runs inside
-//! `points::RENDER_VIEWS`. A hook before that point writes the posed rows
-//! of every rider ([`crate::pogo_ride::ridden`]) and of the stick each
-//! holds; a hook after it writes the game's own rows back. Both the
-//! native objects pass and the D3D path draw from those rows, so one
-//! write covers both.
+//! and read during scene extraction. The native frame poses each rider
+//! and stick before the first view and restores them after the last.
 //!
 //! **The simulation never sees a posed row.** The frame is drawn between
 //! ticks on the game's thread, the bytes kept are the rows' own and are
@@ -24,9 +20,11 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
 use guest_layout::view::objects;
-use guest_layout::{DatumHandle, points};
+use guest_layout::DatumHandle;
+#[cfg(test)]
+use guest_layout::points;
 use frame_scene::NodeMatrix;
-use hooks::Flow;
+
 use pogo::RIG;
 
 use crate::pogo_pose::{Keys, STICK_NODES, Skeleton, pose};
@@ -212,44 +210,42 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub fn install_hooks(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
     let kept = Arc::new(Mutex::new(Vec::<Kept>::new()));
     let keeping = kept.clone();
-    b.raw()
-        .before(
-            &points::RENDER_VIEWS,
-            "pogo: pose the riders",
-            move |call| {
-                let ridden = crate::pogo_ride::ridden();
-                if ridden.iter().any(|r| r.sample.posed())
-                    && let Ok(keys) = crate::pogo_pose::keys()
-                {
-                    let mut guest = call.ctx.memory();
-                    let mut kept = lock(&keeping);
-                    // Rows a frame that never reached its end left posed.
-                    restore(&mut *guest, &mut kept);
-                    pose_all(&mut *guest, &ridden, keys, &mut kept);
-                }
-                Ok(Flow::Continue)
-            },
-        )
-        // The rows are posed before any view of the frame is drawn,
-        // including the agent spawn view's and Theater's camera.
-        .after_feature("agent-frames")
-        .after_feature("theater-camera")
-        .context_only();
-    b.raw()
-        .after(
-            &points::RENDER_VIEWS,
-            "pogo: put the rows back",
-            move |call| {
-                if !lock(&kept).is_empty() {
-                    let mut guest = call.ctx.memory();
-                    restore(&mut *guest, &mut lock(&kept));
-                }
-                Ok(())
-            },
-        )
-        // After any other hook that reads the rows as drawn.
-        .last()
-        .context_only();
+    b.render_row(
+        hooks::render_rows::At::Start,
+        hooks::Kind::Before,
+        "pogo: pose the riders",
+        move |rt, _| {
+            let ridden = crate::pogo_ride::ridden();
+            if ridden.iter().any(|r| r.sample.posed())
+                && let Ok(keys) = crate::pogo_pose::keys()
+            {
+                let mut guest = rt.memory();
+                let mut kept = lock(&keeping);
+                // Rows a frame that never reached its end left posed.
+                restore(&mut *guest, &mut kept);
+                pose_all(&mut *guest, &ridden, keys, &mut kept);
+            }
+        },
+    )
+    // The rows are posed before any view of the frame is drawn,
+    // including the agent spawn view's and Theater's camera.
+    .after_feature("agent-frames")
+    .after_feature("theater-camera")
+    .context_only();
+    b.render_row(
+        hooks::render_rows::At::End,
+        hooks::Kind::After,
+        "pogo: put the rows back",
+        move |rt, _| {
+            if !lock(&kept).is_empty() {
+                let mut guest = rt.memory();
+                restore(&mut *guest, &mut lock(&kept));
+            }
+        },
+    )
+    // After any other hook that reads the rows as drawn.
+    .last()
+    .context_only();
     Ok(())
 }
 

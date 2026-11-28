@@ -571,64 +571,16 @@ fn render_timing_is_off_by_default_and_observes_every_stage() {
     let text = r.build(&hooks::Base).unwrap().text();
     assert_eq!(text, "feature render-timing: off (switched off)\n");
 
-    // Without the deep switch: the frame stages and the scene passes'
-    // calls only, nothing per draw.
     let mut r = Registry::new(Switches::parse("render-timing").unwrap());
     assert!(r.add(&RenderTiming::new()).unwrap());
-    let text = r.build(&hooks::Base).unwrap().text();
-    assert!(
-        text.contains(
-            "0x00044550 LAYER_DRAW: observe_before [render-timing:scene call] -> original\n"
-        ),
-        "{text}"
-    );
-    for absent in [
-        "SHADER_DRAW_BEGIN",
-        "GEOMETRY_SUBMIT",
-        "CRT_FMOD",
-        "shader call",
-        "layer_entries",
-    ] {
-        assert!(!text.contains(absent), "{absent}\n{text}");
-    }
-
-    let mut r = Registry::new(Switches::parse("render-timing,render-timing.deep").unwrap());
-    assert!(r.add(&RenderTiming::new()).unwrap());
     let plan = r.build(&hooks::Base).unwrap();
-    let text = plan.text();
-    for line in [
-        "0x0002b5d0 RENDER_VIEWS: observe_before [render-timing:views] -> original -> observe_after [render-timing:views]",
-        "0x0002b790 RENDER_GAME_VIEW: observe_before [render-timing:game_view] -> original -> observe_after [render-timing:game_view]",
-        "0x0002bcd0 RENDER_SCENE_PASSES: observe_before [render-timing:scene_passes] -> original -> observe_after [render-timing:scene_passes]",
-        "0x00031170 RENDER_LIGHT_PASSES: observe_before [render-timing:light_passes] -> original -> observe_after [render-timing:light_passes]",
-        "0x00223240 RENDER_FRAME: observe_before [render-timing:frame] -> original -> observe_after [render-timing:frame]",
-        "0x002234e0 RENDER_GAME_VIEWS: observe_before [render-timing:game_views] -> original -> observe_after [render-timing:game_views]",
-        "0x00031c80 RENDER_DYNAMIC_LIGHTS: observe_before [render-timing:scene call] -> original",
-        "0x0001a170 RENDER_STATES: observe_before [render-timing:shader call] -> original",
-        // A scene callee that is also a stage: the call site first.
-        "0x00044550 LAYER_DRAW: observe_before [render-timing:scene call, render-timing:layer_draw] -> original -> observe_after [render-timing:layer_draw]",
-    ] {
-        assert!(text.contains(&format!("{line}\n")), "{line}\n{text}");
+    assert_eq!(plan.chains.len(), 2);
+    for point in [&points::RENDER_FRAME, &points::RENDER_GAME_VIEWS] {
+        assert!(plan.chains[&point.base].shadow.is_some());
     }
-    // Every scene-pass callee but the layer draw is observed before only:
-    // no shadow, no continuation.
-    let calls = text
-        .lines()
-        .filter(|l| l.contains("[render-timing:scene call] -> original"))
-        .count();
-    assert_eq!(calls, render_bridge::render_timing::SCENE_CALLEES.len() - 1);
-    // And every shader-draw callee.
-    let calls = text
-        .lines()
-        .filter(|l| l.contains("[render-timing:shader call] -> original"))
-        .count();
-    assert_eq!(calls, render_bridge::render_timing::SHADER_CALLEES.len());
-    let shadows = plan.chains.values().filter(|c| c.shadow.is_some()).count();
-    assert_eq!(
-        shadows,
-        render_bridge::render_timing::STAGES,
-        "only the stages run something after the body"
-    );
+    use hooks::render_rows::At;
+    let places = plan.render_rows.iter().map(|row| row.at).collect::<Vec<_>>();
+    assert_eq!(places, [At::Start, At::View, At::ViewEnd, At::End]);
 }
 
 /// The replaced list (docs/lifter/lift-pruning.md, "The replaced list").

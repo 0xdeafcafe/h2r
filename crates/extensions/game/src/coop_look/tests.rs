@@ -338,7 +338,6 @@ fn settings_and_registered_agent_method_are_available_in_live_coop() {
     for point in [
         &points::SIM_ACTIONS_ENCODE,
         &points::SIM_UPDATE_APPLY,
-        &points::RENDER_GAME_VIEW,
     ] {
         assert!(plan.contains(point.name));
     }
@@ -523,9 +522,7 @@ fn a_look_prediction_render_hook_runs_on_the_render_thread() {
     let mut registry = Registry::new(hooks::Switches::defaults());
     install(&mut registry, Arm::session(), None, None).unwrap();
     let plan = registry.build(&hooks::Base).unwrap();
-    let chain = &plan.chains[&points::RENDER_GAME_VIEW.base];
-    assert!(chain.hooks().any(|h| h.feature == "coop-look-prediction"));
-    assert!(chain.render_thread().is_ok());
+    assert!(plan.render_rows.iter().any(|r| r.at == hooks::render_rows::At::View && r.feature == "coop-look-prediction"));
 }
 
 /// A film's update writes the action's facing to the user's look.

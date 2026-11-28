@@ -234,11 +234,8 @@ Which row picks up which re-entry depends on where the clock reads fall,
 which is why rows such as `0x0001ae70` can jump between runs.
 `texture_source` holds the re-entry after each `BITMAP_FRAME`.
 
-So the per-draw rows rank the hooks as much as the work. The frame
-stages and the scene passes' sites are called about 100 times a frame
-and stay usable. The per-draw stages (layer draw and below, the shader
-draw's sites, the helpers) are hooked only with
-`H2_FEATURES=render-timing,render-timing.deep`.
+The recorded per-draw rows include this hook overhead. Native frame
+timing brackets the frame and its views through `render_timing.rs`.
 
 The same applies to any fix built as a hook. A Rust port on a per-draw
 function pays the unwind on every call it makes back into guest code

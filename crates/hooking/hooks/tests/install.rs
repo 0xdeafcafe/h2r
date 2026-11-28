@@ -516,7 +516,7 @@ fn an_async_implementation_is_a_chains_body() {
 
 /// `render-timing` on the fixture: `MAIN` stands in for
 /// `render_frame_and_present` and the leaf it calls for
-/// `render_scene_passes`; the other stages are missing and dropped.
+/// `render_game_views`; the other stages are missing and dropped.
 #[test]
 fn render_timing_times_each_stage_exclusively() {
     use render_bridge::render_timing::{Now, RenderTiming, Stage};
@@ -533,14 +533,9 @@ fn render_timing_times_each_stage_exclusively() {
     let plan = r
         .build(&Remap::new(&[
             (&points::RENDER_FRAME, MAIN),
-            (&points::RENDER_SCENE_PASSES, LEAF),
+            (&points::RENDER_GAME_VIEWS, LEAF),
         ]))
         .unwrap();
-    let text = plan.text();
-    assert!(
-        text.contains("RENDER_GAME_VIEW"),
-        "dropped stages are noted: {text}"
-    );
     plan.install(&rt).unwrap();
     for _ in 0..2 {
         assert_eq!(call(&rt, MAIN, 0).eax, 42, "the original ran: leaf 41, +1");
@@ -550,8 +545,8 @@ fn render_timing_times_each_stage_exclusively() {
     // Clock reads per frame: enter frame 0, enter scene 10, leave scene 20,
     // leave frame 30.
     assert_eq!(t.time[Stage::Frame as usize].guest, 2 * 20);
-    assert_eq!(t.time[Stage::ScenePasses as usize].guest, 2 * 10);
-    assert_eq!(t.calls[Stage::ScenePasses as usize], 2);
+    assert_eq!(t.time[Stage::GameViews as usize].guest, 2 * 10);
+    assert_eq!(t.calls[Stage::GameViews as usize], 2);
     assert_eq!(t.render_ns(), 60);
 }
 
@@ -575,7 +570,7 @@ fn render_timing_feeds_the_frame_stats() {
     // thread, then a 4 ms slice of guest thread 2.
     r.add(&from_fn("work", move |b| {
         b.raw()
-            .observe_before(&points::RENDER_SCENE_PASSES, "work", move |_| {
+            .observe_before(&points::RENDER_GAME_VIEWS, "work", move |_| {
                 spin(3);
                 phase::guest_thread(Some(2));
                 spin(4);
@@ -587,7 +582,7 @@ fn render_timing_feeds_the_frame_stats() {
     let plan = r
         .build(&Remap::new(&[
             (&points::RENDER_FRAME, MAIN),
-            (&points::RENDER_SCENE_PASSES, LEAF),
+            (&points::RENDER_GAME_VIEWS, LEAF),
         ]))
         .unwrap();
     plan.install(&rt).unwrap();
@@ -610,8 +605,8 @@ fn render_timing_feeds_the_frame_stats() {
         "thread 2's slice is not render: {guest}"
     );
     assert!(
-        t.time[Stage::ScenePasses as usize].guest >= 3_000_000,
-        "the work is inside the scene passes: {t:?}"
+        t.time[Stage::GameViews as usize].guest >= 3_000_000,
+        "the work is inside the game views: {t:?}"
     );
     assert!(w.phase_ms[Phase::Render as usize] >= 3.0, "{w:?}");
     assert!(report.contains(" render "), "{report}");

@@ -1,66 +1,17 @@
-//! `render-timing`: how much of the game thread's guest time is the game's
-//! render front-end, which stage of it, and which call in the scene pass
-//! sequence (docs/engine/feature-engine.md, "7. Rasterizer front-end", and
-//! docs/perf/notes/gameplay-budget.md).
-//!
-//! Read-only observers before and after `render_frame_and_present` and its
-//! main sub-stages. The outer pair opens and closes the frame stats' guest
-//! scope [`Phase::Render`], so with `H2_FRAME_STATS=1` every stats line
-//! splits guest time into `cpu` (everything else), `render`, and `d3d` (our
-//! D3D entries, wherever they are called from). Inside the scope a stack of
-//! the stages gives each its *exclusive* time: the time between entering
-//! it and leaving it, minus the stages it called, kept as two numbers,
-//! guest code (`Render`) and D3D entries (`D3d`). Both come from
-//! [`timeline::phase::scope_ns`], which only moves inside the scope on its
-//! owner's slices, so the stages add up exactly to the phases' time inside
-//! the scope.
-//!
-//! **Call sites.** `render_scene_passes` is one straight run of 98 calls
-//! to 37 functions ([`SCENE_CALLEES`]). Each callee gets an observer before
-//! it; when its return address lies inside `render_scene_passes`, the time
-//! from there to the next such call (or a nested stage, or the end) is that
-//! call site's. The scene passes' own code between calls is a handful of
-//! instructions and goes to the call before it.
-//!
-//! **Shader draw.** Shader draw begin (`0x0001bbf0`) ends in the shader
-//! draw `0x00016b90`, which calls 21 functions ([`SHADER_CALLEES`]): the
-//! state cache's checks and its D3D state setters. Those calls are split
-//! the same way, as the shader-begin stage's call sites, and every stage
-//! and site also counts the D3D entries it made
-//! ([`timeline::phase::scope_entries`]).
-//!
-//! **Hook cost.** A call to a hooked function is never a direct call
-//! between generated handlers (`runtime::direct`: only native handlers are
-//! direct targets). It hands the transfer up to the runner, unwinding every
-//! generated frame above it, and each of those callers then resumes and
-//! returns through the runner too. That cost lands in whichever stage or
-//! site is open, mostly the hooked call's callers. For the frame stages and
-//! the scene passes' ~100 calls a frame it is small. The per-draw stages
-//! (layer draw and below, the shader draw's sites, the helpers: hundreds to
-//! thousands of calls a frame) are hooked only with [`DEEP`]
-//! (`H2_FEATURES=render-timing,render-timing.deep`), and there their
-//! numbers rank hook overhead as much as work. For per-draw cost use the
-//! sampling profiler (docs/perf/profiling.md, `H2_PERF_FROM=level H2_PROFILE=...`),
-//! which does not move the code off the direct path.
-//!
-//! Off by default (`H2_FEATURES=render-timing`): each hooked function
-//! leaves the direct-call path. The 37 callees are observed from every
-//! caller, not only the scene passes; the line reports how many calls a
-//! frame that was (`foreign`), as a bound on the overhead it adds. With
-//! frame stats off it measures nothing.
+//! Exclusive render time by frame, view list and view. The frame entry
+//! brackets the render phase on the game thread. The Rust frame runs
+//! the inner view clocks through `hooks::render_rows`.
+//! See docs/perf/notes/gameplay-budget.md for the guest measurements.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use guest_layout::points::{self, Point, Sig};
+use guest_layout::points::{self, Point};
 use timeline::phase::{self, Phase};
 
 use hooks::{BuildError, Builder, Feature, Manifest};
 
 pub const ID: &str = "render-timing";
-
-/// The switch for the per-draw stages (`H2_FEATURES=render-timing,render-timing.deep`).
-pub const DEEP: &str = "render-timing.deep";
 
 /// A timed stage, outermost first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,12 +101,6 @@ impl Stage {
 
     /// Helpers the rest of the game calls too: timed only when they run
     /// inside the render front-end (another stage is open).
-    /// Per-draw stages, hooked only with [`DEEP`]: called hundreds of
-    /// times a frame, where the hooks' own cost swamps what they measure.
-    pub fn deep(self) -> bool {
-        self as usize >= Stage::LayerDraw as usize
-    }
-
     pub fn nested_only(self) -> bool {
         matches!(
             self,
@@ -663,8 +608,7 @@ impl Default for RenderTiming {
     }
 }
 
-/// The layer being drawn (`layer::CURRENT_LAYER`, docs/graphics/e3-lighting.md).
-const CURRENT_LAYER: u32 = 0x0046_7130;
+
 
 /// How many call sites the log lists.
 pub const TOP_SITES: usize = 15;
@@ -737,30 +681,6 @@ fn stage_live(state: &Mutex<State>) -> Option<String> {
     (depth != 0).then(|| format!("{depth} render stages are open"))
 }
 
-/// A point for each scene and shader-draw callee: the table's own where it
-/// names one.
-fn callee_points() -> &'static [&'static Point] {
-    static POINTS: OnceLock<Vec<&'static Point>> = OnceLock::new();
-    POINTS.get_or_init(|| {
-        SCENE_CALLEES
-            .iter()
-            .map(|&a| (a, "SCENE_CALL"))
-            .chain(SHADER_CALLEES.iter().map(|&a| (a, "SHADER_CALL")))
-            .map(|(a, kind)| {
-                points::by_base(a).unwrap_or_else(|| {
-                    let name: &'static str = Box::leak(format!("{kind}_{a:08x}").into_boxed_str());
-                    Box::leak(Box::new(Point::new(
-                        name,
-                        a,
-                        Sig::Opaque,
-                        "docs/graphics/render-loop.md",
-                    )))
-                })
-            })
-            .collect()
-    })
-}
-
 impl Feature for RenderTiming {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Render front-end timing")
@@ -769,50 +689,31 @@ impl Feature for RenderTiming {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        let deep = b.switches().feature(DEEP, false);
-        // Scene calls first: at `LAYER_DRAW`, one of them, the call must be
-        // attributed to its site before the layer stage opens.
-        for point in callee_points() {
-            if !deep && SHADER_CALLEES.contains(&point.base) {
-                continue;
-            }
+        use hooks::render_rows::At;
+        for (at, stage, enter) in [
+            (At::Start, Stage::Views, true),
+            (At::View, Stage::GameView, true),
+            (At::ViewEnd, Stage::GameView, false),
+            (At::End, Stage::Views, false),
+        ] {
             let (clock, state) = (Arc::clone(&self.clock), Arc::clone(&self.state));
-            let target = point.base;
-            let call = move |o: &hooks::Obs| {
-                // Cheap rejection first: most calls are from elsewhere.
-                let Ok(ret) = o.guest().u32(o.cpu.esp) else {
-                    return;
-                };
-                let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
-                if s.stages.depth() == 0 {
-                    return;
+            let kind = if enter { hooks::Kind::ObserveBefore } else { hooks::Kind::ObserveAfter };
+            b.render_row(at, kind, stage.label(), move |_, _| {
+                if let Some(now) = clock() {
+                    let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+                    if enter {
+                        state.stages.enter(stage, now);
+                    } else {
+                        state.stages.leave(stage, now);
+                    }
                 }
-                if site_stage(ret).is_none() {
-                    s.stages.acc.foreign += 1;
-                    return;
-                }
-                drop(s);
-                let Some(now) = clock() else {
-                    return;
-                };
-                let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
-                s.stages.call(target, ret, now);
-            };
-            let label = if SHADER_CALLEES.contains(&target) {
-                "shader call"
-            } else {
-                "scene call"
-            };
-            b.raw().observe_before(point, label, call).optional();
+            }).optional();
         }
-        for stage in Stage::ALL {
-            if stage.deep() && !deep {
-                continue;
-            }
+        for stage in [Stage::Frame, Stage::GameViews] {
             let (clock, state) = (Arc::clone(&self.clock), Arc::clone(&self.state));
             // The frame's clock reads sit outside the scope, where the scope
             // clocks stand still, so the stages add up to the phases.
-            let enter = move |o: &hooks::Obs| {
+            let enter = move |_: &hooks::Obs| {
                 let now = clock();
                 if stage == Stage::Frame {
                     phase::scope_begin(Phase::Render);
@@ -820,17 +721,12 @@ impl Feature for RenderTiming {
                 let Some(now) = now else {
                     return;
                 };
-                let layer = (stage == Stage::LayerDraw)
-                    .then(|| o.guest().u32(CURRENT_LAYER).unwrap_or(u32::MAX));
                 let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
                 s.stages.enter(stage, now);
-                if let Some(layer) = layer {
-                    s.stages.layer_enter(layer, now);
-                }
             };
             let (clock, state) = (Arc::clone(&self.clock), Arc::clone(&self.state));
             let log_every = self.log_every_ns;
-            let leave = move |o: &hooks::Obs| {
+            let leave = move |_: &hooks::Obs| {
                 if stage == Stage::Frame {
                     phase::scope_end();
                 }
@@ -838,11 +734,6 @@ impl Feature for RenderTiming {
                 let mut s = state.lock().unwrap_or_else(|e| e.into_inner());
                 match now {
                     Some(now) => {
-                        match stage {
-                            Stage::LayerBuild => s.stages.entries(o.cpu.eax),
-                            Stage::LayerDraw => s.stages.layer_leave(now),
-                            _ => {}
-                        }
                         if s.stages.leave(stage, now) {
                             let t = s.stages.take();
                             s.window.add(&t);
