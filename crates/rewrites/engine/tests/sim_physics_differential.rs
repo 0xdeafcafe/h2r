@@ -468,6 +468,82 @@ fn collide_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
     m.bytes[w(0x12d) as usize] = 0xa5;
 }
 
+const BROADPHASE_LIFO_ALLOC: u32 = 0x0060_0f04;
+const BROADPHASE_LIFO_FREE: u32 = 0x0060_0f08;
+const BROADPHASE_SHAPE_AABB: u32 = 0x0060_0f0c;
+const BROADPHASE_UPDATE: u32 = 0x0060_0f10;
+const BROADPHASE_ARRAY_INIT: u32 = 0x0030_d870;
+const BROADPHASE_ARRAY_FREE: u32 = 0x0030_d900;
+const BROADPHASE_RESERVE: u32 = 0x002d_9160;
+const BROADPHASE_AGENTS: u32 = 0x0031_73f0;
+
+/// The island's broadphase pass `0x003175e0` (docs/engine/havok-collide.md):
+/// zero to three entities, LIFO blocks inline or through the allocator's
+/// virtuals, queued pairs that fit the added array or grow it, and blocks
+/// released inline or through the free virtual.
+fn broadphase_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let k = case as usize;
+    c.fs_base = DATA + 0x4000;
+    word(m, DATA + 0x4000, 0x0077_ff00);
+    word(m, 0x0048_0154, 0x100);
+    word(m, 0x0048_0158, 0x100);
+    let (island, world, source, lifo, bp) = (DATA + 0x400, DATA + 0x500, DATA + 0x580, DATA + 0x100, DATA + 0x900);
+    c.gpr[1] = island;
+    word(m, STACK + 4, bp);
+    word(m, STACK + 8, DATA + 0x5a0);
+    word(m, 0x0048_0118, lifo);
+    word(m, lifo, DATA + 0x200);
+    word(m, DATA + 0x224, BROADPHASE_LIFO_ALLOC);
+    word(m, DATA + 0x228, BROADPHASE_LIFO_FREE);
+    word(m, lifo + 8, DATA + 0x2000);
+    word(m, lifo + 0xc, [0x1000, 0x10, 0x1000, 0x1000, 0x10, 0x1000, 0x1000, 0x8][k]);
+    word(m, lifo + 0x14, if case % 2 == 0 { 0 } else { DATA + 0x77 });
+    word(m, island + 0x20, world);
+    word(m, world + 0x238, 0x1234);
+    word(m, world + 0xcc, source);
+    word(m, source + 8, [0.05f32, 0.1, 1.0e-3, 0.333, 2.0, 0.07, 0.5, 1.0e30][k].to_bits());
+    let n = [0, 1, 2, 3, 1, 2, 3, 2][k];
+    word(m, island + 0x3c, DATA + 0x600);
+    word(m, island + 0x40, n);
+    for i in 0..n {
+        let e = DATA + 0x700 + 0x40 * i;
+        word(m, DATA + 0x600 + 4 * i, e);
+        word(m, e + 0xc, DATA + 0x800);
+        word(m, e + 0x14, DATA + 0xa00 + 0x40 * i);
+    }
+    word(m, DATA + 0x800, DATA + 0x880);
+    word(m, DATA + 0x880 + 0x18, BROADPHASE_SHAPE_AABB);
+    word(m, bp, DATA + 0x980);
+    word(m, DATA + 0x980 + 0x14, BROADPHASE_UPDATE);
+    let queued = [0, 2, 1, 3, 0, 1, 2, 3][k];
+    word(m, island + 0x74, DATA + 0xc00);
+    word(m, island + 0x78, queued);
+    for i in 0..2 * queued {
+        word(m, DATA + 0xc00 + 4 * i, 0x5100_0000 + 0x10 * case + i);
+    }
+}
+
+/// The array constructors give each pair array storage, a count and a
+/// capacity by case; the broadphase update adds one pair.
+fn broadphase_callback(mem: &mut FlatMemory, native: &mut Guest, cpu: &Cpu, target: u32, case: u32, n: u32) {
+    let added = mem.read_u32(cpu.gpr[4] + 16).unwrap_or(0);
+    let mut set = |a: u32, v: u32| {
+        word(mem, a, v);
+        native.set_u32(a, v).unwrap();
+    };
+    let k = case as usize;
+    match target {
+        BROADPHASE_ARRAY_INIT => {
+            let a = cpu.gpr[1];
+            set(a, DATA + 0x3000 + 0x400 * n);
+            set(a + 4, case % 2);
+            set(a + 8, 0x8000_0000 | [4, 0, 1, 8, 4, 1, 2, 1][k]);
+        }
+        BROADPHASE_UPDATE if case == 3 => set(added + 4, 2),
+        _ => {}
+    }
+}
+
 /// The callees change what the phase reads again: an island collide adds
 /// an island or queues an operation, a listener clears the pending count
 /// or queues a merge.
@@ -826,6 +902,10 @@ fn compare(
             // callee cleanup, and the island collide's `ret 8`.
             COLLIDE_PENDING | COLLIDE_LISTENERS | COLLIDE_MERGES | COLLIDE_QUEUE | COLLIDE_STEP_LISTENERS => 0,
             COLLIDE_ISLAND => 8,
+            BROADPHASE_ARRAY_INIT | BROADPHASE_LIFO_ALLOC => 4,
+            BROADPHASE_ARRAY_FREE | BROADPHASE_RESERVE => 0,
+            BROADPHASE_LIFO_FREE => 8, BROADPHASE_SHAPE_AABB => 12,
+            BROADPHASE_UPDATE => 20, BROADPHASE_AGENTS => 16,
             _ => panic!("unexpected callee {target:#x}"),
         };
         let sp = cpu.gpr[4];
@@ -877,6 +957,9 @@ fn compare(
         }
         if port.point.base == points::HAVOK_COLLIDE_PHASE.base {
             collide_callback(&mut mem, &mut native, target, case, n);
+        }
+        if port.point.base == points::HAVOK_ISLAND_BROADPHASE.base {
+            broadphase_callback(&mut mem, &mut native, &cpu, target, case, n);
         }
         if target == 0xe1670 {cpu.xmm[0]=u128::from(1.25f32.to_bits());}
         if target == 0x14a5b0 {
@@ -1067,6 +1150,15 @@ fn first_person_filter_update() {
 }
 differential!(observer_camera, OBSERVER_RESULT, false, 6, observer_fixture);
 differential!(havok_collide_phase, HAVOK_COLLIDE_PHASE, false, 8, collide_fixture);
+/// Every resume of the broadphase pass is reached by some case.
+#[test]
+fn havok_island_broadphase() {
+    let point = &points::HAVOK_ISLAND_BROADPHASE;
+    let seen = run_fixtures(point, false, 8, broadphase_fixture, &[], None);
+    if image().is_some() {
+        all_sites(point, 12, &seen);
+    }
+}
 
 /// The palette step with the phase 1c kernel on: the port runs it as one
 /// Rust call, and every boundary must still match the lifted guest.

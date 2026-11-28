@@ -587,6 +587,9 @@ points! { ALL;
     /// listeners (docs/engine/havok-collide.md).
     HAVOK_COLLIDE_PHASE @ 0x0030_fcb0: [fn(world: ecx, step: stack 0) ret 4], Hot; "docs/engine/havok-collide.md";
     HAVOK_ISLAND_COLLIDE @ 0x0031_7d30: [fn(island: ecx, broadphase: stack 0, input: stack 1) ret 8], Hot; "docs/engine/sim-rewrite-havok.md";
+    /// The island collide's broadphase pass: AABBs, the broadphase update,
+    /// the queued pairs and the agent pass (docs/engine/havok-collide.md).
+    HAVOK_ISLAND_BROADPHASE @ 0x0031_75e0: [fn(island: ecx, broadphase: stack 0, input: stack 1) ret 8], Hot; "docs/engine/havok-collide.md";
     HAVOK_ISLAND_INTEGRATE @ 0x0031_6a20: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/sim-rewrite-havok.md";
     /// The integrate phase and the island deactivation test it runs per
     /// island (docs/engine/havok-integrate.md).
