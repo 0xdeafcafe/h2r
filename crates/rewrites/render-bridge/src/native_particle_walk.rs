@@ -8,9 +8,9 @@
 //! ([`Host::publish`]), which publishes them as GPU particle systems
 //! (`native_render::particle_set`) for the frame graph's slot 9 stage.
 //!
-//! A refusal runs the guest's walk and is counted by name:
-//! `layer_plan_15_particle_walk_refused_<name>`. A draw whose definition
-//! is known not to build ([`known_refusal`]: the mirror's check, or the
+//! A refusal panics by name (`particle walk refused: <name>`): no guest
+//! walk or draw is left to take the particles. A draw whose definition is
+//! known not to build ([`known_refusal`]: the mirror's check, or the
 //! host's kept refusal) is refused at the entry, before the model walks.
 
 use std::collections::BTreeMap;
@@ -123,19 +123,18 @@ fn tested(outcome: &str) -> u64 {
 /// The walk entered with ESP `esp` (its return address) and EDI `edi`,
 /// under `mxcsr` and `fcw`: `true` when it is answered here (its batches
 /// taken for the frame, its writes made), so the guest's walk must not
-/// run. `false` runs it: another callback, or a refusal counted by name.
+/// run. `false` is another callback's walk, which the guest runs. A
+/// refusal of this callback's walk panics, named.
 pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u16) -> bool {
     let Ok(call) = Call::at(&*mem, esp, edi) else {
-        count("refused_fault", 1);
-        return false;
+        refused("fault");
     };
     if call.callback != pe::ENTRY {
         count("other_callback", 1);
         return false;
     }
     if let Some(name) = known_refusal(&*mem, call.draw) {
-        count(&format!("refused_{name}"), 1);
-        return false;
+        refused(name);
     }
     let taken = particle_births::births(&*mem, call, mxcsr, fcw).and_then(|b| {
         host().ok_or("no_host")?.accept(&*mem, &b.batches)?;
@@ -143,10 +142,7 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     });
     let Births { batches, writes } = match taken {
         Ok(b) => b,
-        Err(name) => {
-            count(&format!("refused_{name}"), 1);
-            return false;
-        }
+        Err(name) => refused(name),
     };
     // The host has taken the batches: the walk is answered whatever the
     // writes do, so the guest never runs it over a part-written block.
@@ -157,6 +153,11 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     count("particles", batches.iter().map(|b| b.spawns.len() as u64).sum());
     with_frame(|f| f.extend(batches));
     true
+}
+
+/// A walk nothing can draw: the guest's walk is not run in its place.
+fn refused(name: &str) -> ! {
+    panic!("particle walk 0x00175610 refused: {name} (no guest walk or draw is left; fix the refusal)")
 }
 
 /// Why the draw `draw`'s system cannot be taken, known before the walk:
@@ -282,20 +283,25 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_walk_runs_the_guest_and_is_counted_by_name() {
+    #[should_panic(expected = "refused: fault")]
+    fn an_unreadable_walk_panics_by_name() {
         let mut m = world(pe::ENTRY, false);
         set_host(Arc::new(Recorder::default()));
-        assert!(!answer(&mut m, ESP, STATE, 0x1f80, 0x027f), "the guest walks");
-        assert_eq!(tested("refused_fault"), 1);
-        assert_eq!(m.u32(STATE + 0x48).unwrap(), 0, "nothing written");
-        // The host's refusal is counted by its name too.
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+    }
+
+    #[test]
+    #[should_panic(expected = "refused: template")]
+    fn the_hosts_refusal_panics_by_its_name() {
         let mut m = world(pe::ENTRY, true);
         set_host(Arc::new(Recorder { refuse: Some("template"), ..Default::default() }));
-        assert!(!answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
-        assert_eq!(tested("refused_template"), 1);
-        assert_eq!(m.u32(STATE + 0x48).unwrap(), 0, "a refused walk writes nothing");
-        // Another callback is the guest's, not a refusal.
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+    }
+
+    #[test]
+    fn another_callback_is_the_guests_not_a_refusal() {
         let mut m = world(0x0022_0000, true);
+        set_host(Arc::new(Recorder::default()));
         assert!(!answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
         assert_eq!(tested("other_callback"), 1);
         assert_eq!(tested("taken"), 0);
@@ -312,33 +318,27 @@ mod tests {
     }
 
     #[test]
-    fn a_definition_known_refused_is_refused_at_the_entry_without_the_model() {
-        let host = Arc::new(Recorder { kept: Some("input_the_gpu_lacks_12"), ..Default::default() });
-        set_host(host.clone());
+    #[should_panic(expected = "refused: input_the_gpu_lacks_12")]
+    fn a_definition_known_refused_panics_at_the_entry_by_the_kept_name() {
+        set_host(Arc::new(Recorder { kept: Some("input_the_gpu_lacks_12"), ..Default::default() }));
         let mut m = drawn(0);
-        assert!(!answer(&mut m, ESP, STATE, 0x1f80, 0x027f), "the guest walks");
-        assert_eq!(tested("refused_input_the_gpu_lacks_12"), 1, "the kept name");
-        assert_eq!(tested("refused_fault"), 0, "the model never walked");
-        assert_eq!(*host.accepted.lock().unwrap(), 0, "nor the host built");
-        assert_eq!(m.u32(STATE + 0x48).unwrap(), 0, "nothing written");
-        // The mirror's check needs no host: a class other than 0.
-        let mut m = drawn(2);
-        assert!(!answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
-        assert_eq!(tested("refused_orientation"), 1);
-        assert_eq!(tested("refused_fault"), 0);
-        // Not known: the walk runs, and names its own refusal.
-        set_host(Arc::new(Recorder::default()));
-        let mut m = drawn(0);
-        assert!(!answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
-        assert_eq!(tested("refused_fault"), 1);
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
     }
 
     #[test]
+    #[should_panic(expected = "refused: orientation")]
+    fn the_mirrors_check_needs_no_host() {
+        set_host(Arc::new(Recorder::default()));
+        let mut m = drawn(2);
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+    }
+
+    #[test]
+    #[should_panic(expected = "refused: no_host")]
     fn no_host_is_a_refusal() {
         let mut m = world(pe::ENTRY, true);
         HOST.with(|h| *h.borrow_mut() = None);
-        assert!(!answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
-        assert_eq!(tested("refused_no_host"), 1);
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
     }
 
     #[test]

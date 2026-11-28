@@ -1,9 +1,10 @@
 //! The effects' host (`render_bridge::native_particles`): particles,
 //! contrails, effect quads, the immediate effect leaves and the flares'
-//! fans. A cut setup's Rust material is made and held
+//! fans. A cut setup's Rust material is made and checked
 //! ([`material_proof`]); the draws it takes come from the material's
 //! guest render words and program, which no native stage draws yet, so
-//! each draw site panics by name.
+//! each draw site panics by name. Particles themselves are the walk's
+//! ([`mirror_host`] builds their systems for `native_particle_systems`).
 
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use native_render::effect_geometry::DynamicCall;
 use native_render::effect_immediate::Site;
 use native_render::flares;
 use render_bridge::effect_materials::Kind;
-use render_bridge::native_particles::{Call, Host, Producer};
+use render_bridge::native_particles::{Host, Producer};
 
 mod material_proof;
 pub(crate) mod mirror_host;
@@ -20,24 +21,12 @@ pub(crate) mod mirror_host;
 struct Effects;
 
 impl Host for Effects {
-    fn try_emit(&self, _: &mut dyn GuestMemory, _: &Call) -> bool {
-        let Some(_) = material_proof::held(Kind::Particle) else {
-            unimplemented!("particle_material: an emission before any particle setup");
-        };
-        unimplemented!("particles: an emission drawn from the held particle material")
-    }
-
     fn try_dynamic(&self, _: &mut dyn GuestMemory, _: u32, _: Option<u32>) -> bool {
         unimplemented!("particles: a contrail or effect quad drawn from its generated stream")
     }
 
     fn material_cut(&self, mem: &mut dyn GuestMemory, kind: Kind) -> Result<(), &'static str> {
-        material_proof::hold(kind, material_proof::cut(mem, kind)?);
-        Ok(())
-    }
-
-    fn arm(&self, _: &mut dyn GuestMemory, _: &Call) -> bool {
-        unimplemented!("particles: a particle call's guest draw")
+        material_proof::cut(mem, kind)
     }
 
     fn arm_dynamic(&self, _: &mut dyn GuestMemory, call: &DynamicCall) -> bool {
@@ -57,8 +46,7 @@ impl Host for Effects {
     fn finish(&self, _: &mut dyn GuestMemory, _: Producer) {}
 }
 
-/// Installs the effects' host and the particle mirror's.
+/// Installs the effects' host.
 pub fn install() {
     render_bridge::native_particles::set_host(Arc::new(Effects));
-    mirror_host::install();
 }

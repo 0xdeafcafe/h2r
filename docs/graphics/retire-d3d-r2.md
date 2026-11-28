@@ -264,7 +264,7 @@ frame the modelled bodies do not run.
 
 | Body | The answer | Kept, `scene_kept_15_<kind>_<cause>` |
 |---|---|---|
-| particle callback `0x00224550` | the emission from `particle_emission`, held by [the mirror](#r2s-particle-mirror) or drawn through the native particle path's direct draw (`native_particles::draw_emission`); its writes made in the guest; `ret 0x1c`. The emitter `0x0023ed30` never runs | `particle_<refusal>`, `particle_{refused,no_host,declaration,register,unreadable,frame,...}`, `particle_stack` |
+| particle walk `0x00175610` | not this table's: [`native_particle_walk`](native-particles.md#walking-a-systems-particles) answers the whole walk and a refusal panics by name (`particle walk ... refused: <name>`); the callback `0x00224550` and the emitter never run | none |
 | contrail builder `0x00042cf0` | the ribbon from `contrail_ribbon` written at its first argument, its writes, AL; `ret 0xc`. The polygon handler draws it by the native effect path | `contrail_<refusal>`, `contrail_frame` |
 | decal runs | `RunHost` (the seam for the decal replays from the scene) | `decal_replay`, each entry while no host is installed |
 
@@ -276,20 +276,17 @@ cuts them: the native particle draw takes its pipeline from the D3D state
 the setup leaves (`native_render::particle_gpu`).
 
 Tests: `answer.rs`
-(`an_answered_particle_draws_from_the_rust_emission_and_a_refused_one_keeps_its_guest_body`,
-`every_frame_is_the_answers_and_an_unread_frame_is_kept_by_name`),
+(`every_frame_is_the_answers_and_an_unread_frame_is_kept_by_name`),
 `effects_shadow.rs` (`an_answering_gate_draws_each_decal_run_after_its_last_entry`).
 
 ## R2's particle mirror
 
-Built (**Code**): `render-bridge/src/effects_shadow/mirror.rs`,
-`native_render::particle_mirror`, the host
-`game/src/native_particles_admission/mirror_host.rs`. An answered particle
-is held as a GPU particle system's birth; when the particle draw
-`0x002243c0` returns, the host draws each held batch with `ParticleDraw`.
-The guest still owns and simulates the particle; the mirror is that
-frame's state alone (`GpuParticles::mirror`: nothing survives, each birth
-is evaluated at its own age).
+Built (**Code**): `native_render::particle_mirror`, the host
+`game/src/native_particles_admission/mirror_host.rs`. The walk's
+particles (`render_bridge::native_particle_walk`) are GPU particle
+systems' births; the guest still owns and simulates the particle, and
+the births are that frame's state alone (`GpuParticles::mirror`: nothing
+survives, each birth is evaluated at its own age).
 
 | Spawn | From the callback |
 |---|---|
@@ -299,46 +296,22 @@ is evaluated at its own age).
 | `words`, `tint` | the particle's `+0x14`; its `+0x3c` with red moved to the low byte |
 | system (`Key`) | the definition `[draw]`, bitmap `[draw + 4]`, the `tint` and `size` arguments (`Definition::tint`, `size_scale`) |
 
-The guest's order holds: a particle the mirror does not take, or one of
-another `Key`, draws the held batch first, then its own direct draw.
+The system's `Definition` is `particle_definition::definition` of the `prt3`
+at `[draw]` and the sprite sequences of the bitmap at `[draw + 4]` (read as
+the callback reads them), with `0x0043f17c`, `0x004123ec` and the engine's
+tables; then `particle_mirror::owned` for the `Key`'s tint and size. It is
+built once a map per (definition, bitmap), refusals too (`Definitions`,
+`mirror_host.rs`).
 
-### The host
+A walk the mirror's check refuses (`orientation`: `0x0023ea80`'s class,
+definition `+4`, not 0; `tint_scale`: flag `0x180` with `BYTE * TINT` not
+1/255), or whose system does not build (`tag_unread`, `bitmap_unread`,
+`bitmap_sequences`, `bitmap_sprites`, or the `particle_definition::Refused`
+name), panics by that name.
 
-The host (`mirror_host::Glue`, installed with the native particle path's)
-draws a batch under the cut setup: through the device's supplied draw
-(`Device::try_native_supplied_draw`) with the material held at the cut
-(`material_proof::held`), so the draw its admission is offered carries
-the setup's texture and render state and the view's constants. Its pass
-is the mirror's own: `GpuParticles::mirror`, then one
-`ParticleDraw::w_buffered` into the bound colour and depth.
-
-| Input | From |
-|---|---|
-| `Definition` | `particle_definition::definition` of the `prt3` at `[draw]` and the sprite sequences of the bitmap at `[draw + 4]` (read as the callback reads them), with `0x0043f17c`, `0x004123ec` and the engine's tables; then `particle_mirror::owned` for the `Key`'s tint and size. Built once a map per (definition, bitmap), refusals too (`Definitions`) |
-| view | the draw's view constants (`c[0]`, `c[1]`, `c[3]` and the pixel fix-up `c[10]`, `c[11]`, widened for the display copy) over the whole target; the billboard axes are the x and y rows less their part along the view |
-| depth | the W-buffer: `c[3]`'s W held to the draw's W clip (clamped or culled as `D3DRS_DEPTHCLIPCONTROL` says), floored, over the target's Z scale; tested less-equal, never written |
-| sprite | the stage 0 texture the cut material binds; a linear sampler |
-| stencil | the supplied draw's, test, write and reference (`fog_gpu::layer_stencil`; off on a depth with no stencil aspect); a batch that writes it says so in its writes |
-
-| Outcome | Counter |
-|---|---|
-| batch drawn | `layer_plan_15_effects_shadow_answer_mirrored` (particles) |
-| not taken: direct draw | `scene_kept_15_particle_mirror_<cause>`: `no_host`, `orientation` (`0x0023ea80`'s class, definition `+4`, not 0), `tint_scale` (flag `0x180` with `BYTE * TINT` not 1/255), `unreadable`, or the host's: `uncut` (no cut setup), `tag_unread`, `bitmap_unread`, `bitmap_sequences`, `bitmap_sprites`, or the `particle_definition::Refused` name |
-| batch refused: no guest draw is left | `layer_plan_15_effects_shadow_mirror_dropped_<cause>`. `unfinished`: a batch no draw's return took. The host's: `uncut`, `capacity`, `no_colour`, `no_depth`, `clip_rects`, `z_buffered`, the state `ParticleDraw` does not draw (`depth_off`, `depth_write`, `depth_func`, `color_write`, `alpha_test`, `opaque`, `blend`: other than alpha or additive), or the supplied draw's (`boundary`, `admission`, ...) |
-| refused while recording | `native-particles` refusals, `Mirror/<cause>` (`texture`, `view_size`, `z_scale`, `view_rows`, `capacity`, `sprites`, `viewport`): the batch does not draw |
-
-A batch's system is made for each recording (its births go through the
-queue, so two batches never share buffers in one submission); the pipelines, per colour format, depth format, blend and stencil, are kept per device.
-
-Tests: `mirror.rs`
-(`a_particle_draws_batched_at_the_draws_return_from_its_state_as_the_callback_leaves_it`,
-`a_particle_the_mirror_refuses_draws_the_held_batch_first_and_is_kept_by_name`,
-`a_batch_the_host_refuses_is_dropped_by_name`),
-`mirror_host.rs` (`a_system_is_built_once_a_map_by_tag_and_its_refusal_is_kept`,
-`a_particle_without_a_cut_setup_or_whose_tag_does_not_build_is_refused_by_name`,
-`a_zeroed_tag_is_refused_for_its_missing_functions_and_a_bitmap_not_of_sprites_has_no_sheet`,
-`a_state_particle_draw_cannot_draw_is_refused_by_name`,
-`the_view_maps_the_guests_rows_to_the_target_and_refuses_a_degenerate_one`),
+Tests: `mirror_host.rs`
+(`a_system_is_built_once_a_map_by_tag_and_its_refusal_is_kept`,
+`a_zeroed_tag_is_refused_for_its_missing_functions_and_a_bitmap_not_of_sprites_has_no_sheet`),
 `particle_mirror.rs` (four), `native-render/tests/particles_compute_gpu.rs`
 (`a_mirror_is_its_births_alone_each_evaluated_at_its_own_age`).
 
@@ -425,9 +398,6 @@ Not made, panicking with the cause:
 | `vertex_constant_lanes` | a constant row the resolver did not write whole |
 | `vertex_program_size` | a program whose length is not its header's |
 | `program`, `render_slot`, `stage_slot`, `constant_slot`, `vertex_format`, `texture_unread`, `texture_format`, `palette` | `check_supplied`: a palettized texture would take the device's palette |
-
-R2's answer (`effects_shadow/answer.rs`) reaches the cut draw through
-`native_particles::draw_emission` and the host's `try_emit`.
 
 Tests: `d3d/tests/admission_scope.rs`
 (`a_cut_draw_uses_the_supplied_state_not_the_previous_draws`,
