@@ -1171,6 +1171,10 @@ points! { ALL;
     /// view stack's pop and the setup and camera of the view left. No
     /// arguments, `ret`. `render_bridge::view_setup` implements it.
     RENDER_VIEW_END @ 0x0001_3c20: [fn() ret 0]; "docs/graphics/retire-d3d-display.md";
+    /// The scene passes' begin: the pass record, the depth range, mode 2's
+    /// target and clear, the viewport's depth and the depth clip control.
+    /// ECX the record, AL 1, `ret`. `render_bridge::scene_begin` implements it.
+    RENDER_SCENE_BEGIN @ 0x0001_3450: [fn(record: ecx) -> al ret 0]; "docs/graphics/render-loop.md";
     /// The frame outside a game view: the menus, the loading screen and
     /// the movie, through `0x0002c8a0`. No arguments, `ret`. Called by the
     /// frame step and the map load's two frame loops (`0x00163a1a`,
