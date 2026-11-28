@@ -26,11 +26,13 @@ impl Host for Effects {
     /// frame's set (the walk's batches, or the mirror's,
     /// `native_particle_systems`), and the guest's emitter never runs for
     /// it. One that reaches here is of a system the set cannot build
-    /// (`accepts`' named refusal): it has no native draw, so it is dropped
-    /// by name, `layer_plan_15_particle_dropped_unbuilt`.
-    fn try_emit(&self, _: &mut dyn GuestMemory, _: &Call) -> bool {
-        render_bridge::native_layers::count(15, "particle_dropped_unbuilt", 1);
-        true
+    /// (`accepts`' named refusal): it has no native draw, so it panics.
+    fn try_emit(&self, _: &mut dyn GuestMemory, call: &Call) -> bool {
+        unimplemented!(
+            "particles: the guest's particle emitter reached a draw of a system the GPU particle set cannot build (see its `accepts` refusal), return {:#x}, {} attribute slots set",
+            call.return_address,
+            call.emission.attributes.iter().flatten().count()
+        )
     }
 
     fn try_dynamic(&self, _: &mut dyn GuestMemory, _: u32, _: Option<u32>) -> bool {
