@@ -241,7 +241,8 @@ mod tests {
             Manifest::new("ticker", "test")
         }
         fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-            b.frame().on_tick("count", |_| {});
+            b.raw()
+                .observe_after(&guest_layout::points::GAME_END, "count", |_| {});
             b.snapshot(SnapshotPolicy::Stateless);
             Ok(())
         }

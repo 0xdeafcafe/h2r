@@ -84,10 +84,13 @@ calls come from memory and are complete.
 `Host` has more fields (`film_out`, `host_light`, `host_bots`, `settings`,
 `level`, `debug_menu`, `theater`, `on_vfs` and others); each is documented on
 the struct. Everything else (stopgaps, fallback, vblanks, report) is the
-same in both modes. `tests/hosted.rs` (ignored; needs `$H2_XBE`, `$H2_DISC`,
-`$H2_BOOT_DYLIB`) checks the sink is opened once off the runner thread and
-fed on the guest's clock, the callback count, a monotonic clock and
-`HostStop`; `trace.rs` tests the bounded trace.
+same in both modes.
+
+The ignored `tests/hosted.rs` runs with `$H2_DISC` and
+`$H2_BOOT_DYLIB`. It reads the XBE from the disc unless `$H2_XBE` supplies it.
+It checks the sink opens once off the runner thread, audio follows the
+guest's clock, the clock stays monotonic and the callback stops the run as
+`HostStop` after the expected number of slices. `trace.rs` tests the bounded trace.
 
 ## How it fits together
 
