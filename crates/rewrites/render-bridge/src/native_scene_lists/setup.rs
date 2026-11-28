@@ -680,6 +680,8 @@ mod setup_tests {
     const FLAGS: u32 = 0x10080;
     const OBJECT_POOL: u32 = 0x11000;
     const OBJECT_SLOTS: u32 = 0x11100;
+    /// The pool's occupancy bitmap: both slots live.
+    const OBJECT_BITMAP: u32 = 0x11200;
     const ROOT: u32 = 0x12000;
     const CHILD: u32 = 0x13000;
     const ROOT_HANDLE: u32 = 0x7100_0000;
@@ -720,6 +722,8 @@ mod setup_tests {
             .put_u32(OBJECT_POOL + 0x24, 12)
             .put_u32(OBJECT_POOL + 0x38, 2)
             .put_u32(OBJECT_POOL + 0x44, OBJECT_SLOTS)
+            .put_u32(OBJECT_POOL + 0x48, OBJECT_BITMAP)
+            .put_u32(OBJECT_BITMAP, 0b11)
             .put_u32(TAGS, TAG_TABLE)
             .put_u32(FRAME, 23)
             .put_f32(PROJECTION_DEPTH[3], 1.0)
