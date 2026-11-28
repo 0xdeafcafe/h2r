@@ -124,6 +124,27 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   1, 3, 5 and 2 with begin/draw/end and skip to the late passes.
 - **Middle.** `0x0002c370(0)`, `0x000335e0(mode)`, layer 7, the dynamic
   lights `0x00031c80`, `0x0002c370(1)`, layer 2, `0x0002c370(2..6)`.
+- **Pass setup.** `0x0002c370(mode)` calls `0x00043a40(mode)`, then the
+  decal callbacks `0x00163cd0(0x00044040)`. The setup binds the view's
+  target, puts the context's bitmap at stage 0 (`0x00014390`), sets stage
+  0's texture states, cull, depth (mode 6: off) and no bias, writes the
+  combiner block `0x00484f68` for the mode and sets it (`0x0001ccf0`),
+  sets Halo's render states through `0x000222d0`, and loads, fills and
+  commits the decal vertex program (`0x0001cc30`, `0x0001c620`,
+  `0x0001c710`, block `0x0051f0f0`). `render_bridge::pass_setup`
+  implements the setup, `0x0001ccf0`, `0x0001c590` and `0x0001c710` for
+  every caller; `0x00014390` and the declaration build `0x0001c330` run as
+  guest calls (memory only).
+
+| mode | combiner words (index: value) | states `0x3b`, `0x3e`, `0x3f`, `0x4a` |
+|---|---|---|
+| 0, 1 | 0 `0x18140000`, 8 `0x0f150000`, 9 `0x0c1c1c00`, 34 `0x08040000`, 53 `0x11001` | 1, 1, `0x303`, `0x8006` |
+| 2, 3 | 35 `0x081ca03c` / `0x081c203c`, 46 `0xc00`, 53 `0x11002` | 1, `0x306`, `0x300` / 0, `0x8006` |
+| 4 | 8 `0x0c1c0000`, 34 `0x08040000`, 53 `0x11001` | 1, 1, 1, `0x8008` |
+| 5 | 1 `0x1c0d0000`, 10 `0xff`, 35 `0x182b200b`, 53 `0x11002` | 1, 1, `0x303`, `0x8006` |
+| 6 and up | 8 1, 43 `0x00ff0000`, 53 `0x11001` | `0x3b` 0 only |
+
+  `pass_setup::combiner_words` has every word.
 - **Late passes** (not for kind 2): `0x0003ede0` between two state calls
   when `0x0048575c` is set, `0x00025d50` and layer 16 (fog), `0x0003ba90`
   and layer 6 unless bit 4 of `0x004b9fe0` (then `0x0003c3c0`),

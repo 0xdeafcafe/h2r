@@ -1175,6 +1175,27 @@ points! { ALL;
     /// target and clear, the viewport's depth and the depth clip control.
     /// ECX the record, AL 1, `ret`. `render_bridge::scene_begin` implements it.
     RENDER_SCENE_BEGIN @ 0x0001_3450: [fn(record: ecx) -> al ret 0]; "docs/graphics/render-loop.md";
+    /// A scene pass's setup (`0x0002c370`, before the decal callbacks): the
+    /// view's target, the context's bitmap at stage 0, the stage and render
+    /// states, the combiner for `mode` (0..6) and the decal vertex program.
+    /// `render_bridge::pass_setup` implements it.
+    SCENE_PASS_SETUP @ 0x0004_3a40: [fn(mode: stack 0) ret 4]; "docs/graphics/render-loop.md";
+    /// The pixel combiner set: EDX a `D3DPIXELSHADERDEF` (0: none), AL 1.
+    /// `render_bridge::pass_setup` implements it.
+    PIXEL_COMBINER_SET @ 0x0001_ccf0: [fn(definition: edx) -> al ret 0]; "docs/graphics/render-loop.md";
+    /// The vertex program block's load: EAX the program (a tag index, or
+    /// -1 for the built-in table), ESI the block, the stack its kind.
+    /// `render_bridge::pass_setup` implements it.
+    VERTEX_PROGRAM_LOAD @ 0x0001_c590: [fn(program: eax, block: esi, kind: stack 0) ret 4]; "docs/graphics/render-loop.md";
+    /// The vertex program block's commit: its declaration, input streams
+    /// and program selected. `render_bridge::pass_setup` implements it.
+    VERTEX_PROGRAM_COMMIT @ 0x0001_c710: [fn(block: stack 0) ret 4]; "docs/graphics/render-loop.md";
+    /// The vertex program block's declaration build (memory only), which
+    /// the commit calls.
+    VERTEX_DECLARATION_BUILD @ 0x0001_c330: [fn(block: stack 0, out: stack 1) ret 8]; "docs/graphics/render-loop.md";
+    /// A bitmap at a texture stage: EDI the bitmap element, SI the stage;
+    /// the texture cache's request and the bitmap's size (memory only).
+    BITMAP_STAGE_SET @ 0x0001_4390: [fn(bitmap: edi, stage: esi) -> al ret 0]; "docs/graphics/render-loop.md";
     /// The depth range push: the viewport's depth set to `[0x00485adc]` and
     /// `[0x00485ae0]`. Two stack words it does not read, `ret 8`.
     /// `render_bridge::scene_begin` implements it.
