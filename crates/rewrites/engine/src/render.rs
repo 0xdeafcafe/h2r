@@ -173,9 +173,15 @@ pub mod light {
 
         /// The invariants an observer relies on: a live record with a
         /// definition, finite frame and colours, colours in `[0, 1]` (the
-        /// update clamps them) and `target == position + forward` (both
-        /// constructors and the per-frame refresh write it that way). A
-        /// record that fails is not used; the frame falls back to retail.
+        /// update clamps them) and, for a light that is not
+        /// [`PLACED`](flags::PLACED), `target == position + forward` (the
+        /// effect part constructor, `0x000c041f`, and the attachment
+        /// refresh in `0x000c2d00` write it that way). A placed light's
+        /// target is its aim point: the placement constructor sets it to
+        /// position plus the aim direction times the definition's reach
+        /// (`0x000c0778`..`0x000c07af`) and nothing refreshes it, so retail
+        /// draws placed lights whose target is well past
+        /// `position + forward` (Old Mombasa's street lamps and frustums).
         pub fn check(&self) -> Result<(), LightError> {
             if self.salt == 0 || self.flags & flags::LIVE == 0 {
                 return Err(LightError::NotLive);
@@ -209,7 +215,7 @@ pub mod light {
                 }
             }
             let sum: [f32; 3] = std::array::from_fn(|i| self.position[i] + self.forward[i]);
-            if sum != self.target {
+            if self.flags & flags::PLACED == 0 && sum != self.target {
                 return Err(LightError::TargetMismatch);
             }
             Ok(())
@@ -650,6 +656,20 @@ mod tests {
         );
         assert_eq!(
             bad(&|b| put_f32s(b, 0x90, &[10.0, 20.0, 30.0])),
+            Err(LightError::TargetMismatch)
+        );
+    }
+
+    #[test]
+    fn a_placed_lights_target_is_its_aim_point_not_position_plus_forward() {
+        // 0x000c0787: target = position + aim * reach, here ten units out.
+        let mut b = record();
+        b[2..4].copy_from_slice(&(light::flags::LIVE | light::flags::PLACED).to_le_bytes());
+        put_f32s(&mut b, 0x90, &[10.0, 30.0, 30.0]);
+        assert_eq!(LightRecord::parse(&b).check(), Ok(()));
+        b[2..4].copy_from_slice(&light::flags::LIVE.to_le_bytes());
+        assert_eq!(
+            LightRecord::parse(&b).check(),
             Err(LightError::TargetMismatch)
         );
     }

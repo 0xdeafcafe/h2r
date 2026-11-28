@@ -154,6 +154,15 @@ objects (`native_lights_glue/host.rs`, `frame_light_items`): layers 12
 and 13 with the constants extraction made for the light
 (`native_lights::chosen::ready`, `native_lights::host::constants`).
 
+The ranking (`light_gather::visible::from_handles`) and the candidate
+builder test the same eligibility, `candidate_eligible` (through
+`native_scene_lists::light_candidate_eligible`), so every selected light
+has a candidate. The builder also needs the record to pass
+`LightRecord::check`. A scenario-placed light (flag 4) keeps its aim
+point in `+0x90`, not `position + forward`, and `check` takes it as it
+is (`a_selected_placed_light_aimed_past_its_forward_has_a_candidate` in
+`native_lights/view.rs`).
+
 The guest's `0x00031c80` and `0x00031170` never run. A frame with no
 renderer set (`native_lights::has_host`) draws no light. What the one
 frame cannot take panics by name:
@@ -161,6 +170,7 @@ frame cannot take panics by name:
 | Panic | When |
 |---|---|
 | `one_frame: light host` | no host is set when a view has lights |
+| `one_frame: selected light <handle> (definition <datum>) has no candidate: <reason>` | the ranking selected a light the candidate builder refused; the reason is the record's `LightRecord::check` error, or a tag or field that did not read |
 | `one_frame: light <handle> constants or animated gel` | a selected light has no constants, or its gel is a shader's |
 | `one_frame: light <handle> shadow caster and receiver groups` | a projected light with a dynamic shadow, which needs the caster and receiver groups |
 
