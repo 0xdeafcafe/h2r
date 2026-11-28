@@ -85,6 +85,10 @@ pub struct LightWorld {
     pub lights: HashMap<u32, LightInfo>,
     /// The lights `0x000c3950` takes, in order.
     pub player_only: Vec<u32>,
+    /// The slot indices of lights whose stamp (`+0xc`) already holds this
+    /// pass's epoch: `0x00132a30` and `0x00132589` skip them. Empty for the
+    /// gather run after the guest's own, which stamped what it listed.
+    pub stamped: HashSet<u32>,
 }
 
 /// The view's inputs to the gather.
@@ -116,7 +120,7 @@ pub fn gather(world: &LightWorld, view: &GatherView, reached: &Reached, clip: &C
         let Some(refs) = world.refs.get(&cluster) else { continue };
         for &handle in refs {
             let Some(info) = world.lights.get(&handle) else { continue };
-            if !info.active || stamped.contains(&(handle & 0xffff)) {
+            if !info.active || stamped.contains(&(handle & 0xffff)) || world.stamped.contains(&(handle & 0xffff)) {
                 continue;
             }
             if clip.admits_sphere(cluster, info.centre, info.radius) || view.flags & view_flags::ADMIT_ALL != 0 {
@@ -127,7 +131,11 @@ pub fn gather(world: &LightWorld, view: &GatherView, reached: &Reached, clip: &C
     if view.start != NO_CLUSTER {
         for &handle in &world.player_only {
             let Some(info) = world.lights.get(&handle) else { continue };
-            if info.cluster == NO_CLUSTER && info.active && !stamped.contains(&(handle & 0xffff)) {
+            if info.cluster == NO_CLUSTER
+                && info.active
+                && !stamped.contains(&(handle & 0xffff))
+                && !world.stamped.contains(&(handle & 0xffff))
+            {
                 append(&mut list, &mut stamped, view.capacity, handle);
             }
         }

@@ -84,6 +84,28 @@ impl Clip {
             Self::All => true,
         }
     }
+
+    /// The guest's clip answer for a sphere of `cluster`'s ordinal (the
+    /// object test `0x00133050`): 0 rejects, 1 intersects, 2 is wholly
+    /// inside. `force` (the sky pass) takes mode 0 as intersecting without
+    /// a test. [`Self::admits_sphere`] holds exactly when this is not 0.
+    pub fn classify(&self, cluster: u16, centre: [f32; 3], radius: f32, force: bool) -> u8 {
+        match self {
+            Self::Frusta(_) if force => 1,
+            Self::Frusta(frusta) => frusta.classify(cluster, centre, radius),
+            Self::Sphere { centre: view, radius: view_radius } => {
+                if !self.admits_sphere(cluster, centre, radius) {
+                    return 0;
+                }
+                // The containment branch is in the game's double-precision
+                // x87 control word, though the broad test is SSE.
+                let [x, y, z] = [0, 1, 2].map(|i| f64::from(view[i]) - f64::from(centre[i]));
+                let far = ((z * z + y * y) + x * x).sqrt() + f64::from(radius);
+                if f64::from(*view_radius) >= far { 2 } else { 1 }
+            }
+            Self::All => 1,
+        }
+    }
 }
 
 struct Set<'a> {
@@ -285,6 +307,17 @@ mod tests {
             object_set(&w, &r, frusta(&r)).unwrap(),
             [0x10001, 0x10002, 0x10004, 0x10005, 0x20009]
         );
+    }
+
+    #[test]
+    fn the_clip_answers_outside_crossing_or_wholly_inside() {
+        let sphere = Clip::Sphere { centre: [0.0; 3], radius: 5.0 };
+        let at = |x: f32| sphere.classify(1, [x, 0.0, 0.0], 0.5, false);
+        assert_eq!((at(1.0), at(5.2), at(6.0)), (2, 1, 0));
+        assert_eq!(Clip::All.classify(1, [100.0; 3], 0.5, false), 1);
+        let frusta = Clip::Frusta(WindowFrusta::default());
+        assert_eq!(frusta.classify(1, [0.0; 3], 0.5, false), 0, "no windows");
+        assert_eq!(frusta.classify(1, [0.0; 3], 0.5, true), 1, "the sky pass is not tested");
     }
 
     #[test]

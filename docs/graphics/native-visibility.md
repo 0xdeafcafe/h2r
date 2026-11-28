@@ -246,6 +246,20 @@ A nonempty list calls the guest frustum builder at `0x00163db0` for the first wi
 
 `0x004b9ed8` holds the view's local user index, not a unit. `0x0002b990` maps it to a unit when the user has a player (`[0x004e8c20] + 0xc + 4 · user`) and `0x00155760` answers 0 for the user's camera: kind `0x0023c110` (the first-person camera, `+0xc` of the user's `0x140`-byte record at `0x004e8c44`) with `+0x4` equal to the image's `0.0`. The unit is the player's `+0x2c` (players at `[[0x004e8c24] + 0x44]`, `0x21c` bytes each). Any other case appends nothing (`guest::view_player_unit`). `guest::object_world` reads the references and spheres into Rust-owned maps first.
 
+#### The guest's list rows
+
+`visibility::object_rows::object_rows` is the same walk as the guest's, over what `native_scene_lists/object_rows.rs` reads of it, and gives the rows the guest's object list holds besides the handles. Its object list, clip masks, stamps and the main view's light list are the writes of the `0x001320f0` replacement.
+
+| Rule | Detail |
+|---|---|
+| Row | handle, flags and mask; the extra column is 0 |
+| Flags | `0x200` the sky pass listed it, `0x400` its cluster shows the sky, `0x800` wholly inside the clip, `0x1000` first side (rejected, no prior list, or in the prior list under view flag 1), `0x2000` second side (first side, and the main view or a body `+6` bit 0 of 0), `0x4000` and `0x8000` the sides of the clip plane (view flag `0x200`) it reaches |
+| Inside | the clip answers 2 (`Clip::classify`), or the main view's portal clip answers 1 and the radius is within `0x0045dbf4` |
+| Mask | a partly clipped object whose body `+7` has `0x80` takes the next clip mask (`+0xa5e` counts them, the words from `+0xa60`, 16 bytes each) with its cluster's ordinal bit; a listing through another cluster adds its bit. Mask 0 when all 512 are used |
+| Full list | the list holds one fewer than its capacity, but a mask is allocated all the same |
+| Declines | a slot stamped with the epoch, a slot under two salts, an unmapped body, and the sky pass's ordinal for a mask |
+| Lights | `lights::gather::gather` over a world whose `stamped` holds the lights whose `+0xc` is the epoch; each listed light is stamped |
+
 ### The light views
 
 The light frame (`0x00031c80`) runs the gather `0x001320f0` with EAX 1 for each drawn light, so one struct, `0x0054aa68`, holds the light being drawn. `0x00132b80` fills it with kind 1, the flags `(definition flags >> 12) & 0x400`, the frusta `0x000c1d90` builds (six cube faces for a volume of kind 0, else one projective frustum), the light's cluster (or the one its centre is in), its centre and its radius. A light never takes mode 2: no frusta, or a radius under `[0x0045dbd4]`, is mode 1; otherwise mode 0.

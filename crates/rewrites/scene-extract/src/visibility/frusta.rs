@@ -162,6 +162,21 @@ impl Frustum {
             .iter()
             .any(|&[nx, ny, nz, d]| ((nz * cz + ny * cy) + nx * cx) - d > r)
     }
+
+    /// `0x00181800`'s answer: 0 outside ([`Self::admits`] false), 2 when the
+    /// sphere is wholly inside, else 1. The fifth plane (the eye) rejects
+    /// but does not count towards "inside", as retail's does not.
+    pub fn classify(&self, centre: [f32; 3], radius: f32) -> u8 {
+        if !self.admits(centre, radius) {
+            return 0;
+        }
+        let [cx, cy, cz] = centre;
+        let inside = self.planes.iter().enumerate().all(|(i, &[nx, ny, nz, d])| {
+            let distance = ((nz * cz + ny * cy) + nx * cx) - d;
+            i == 4 || (0.0 - radius).partial_cmp(&distance) == Some(std::cmp::Ordering::Greater)
+        });
+        if inside { 2 } else { 1 }
+    }
 }
 
 /// The frusta of a view's windows, in the windows' order, each with its
@@ -202,6 +217,17 @@ impl WindowFrusta {
         self.0
             .iter()
             .any(|(c, f)| *c == cluster && f.admits(centre, radius))
+    }
+
+    /// [`Frustum::classify`] over `cluster`'s windows: the greatest answer
+    /// (`0x00165010` stops at the first 2), 0 for none.
+    pub fn classify(&self, cluster: u16, centre: [f32; 3], radius: f32) -> u8 {
+        self.0
+            .iter()
+            .filter(|(c, _)| *c == cluster)
+            .map(|(_, f)| f.classify(centre, radius))
+            .max()
+            .unwrap_or(0)
     }
 }
 
@@ -292,6 +318,25 @@ pub(crate) mod tests {
     use super::*;
     use crate::visibility::flood::tests::camera_at;
     use frame_scene::RenderCamera;
+
+    #[test]
+    fn a_sphere_is_outside_crossing_or_wholly_inside() {
+        // A box of 50 and six planes at 10 whose only normal is +x.
+        let mut planes = [[0.0, 0.0, 0.0, 10.0]; 6];
+        planes[0] = [1.0, 0.0, 0.0, 10.0];
+        let frustum = Frustum { bounds: [-50.0, 50.0, -50.0, 50.0, -50.0, 50.0], planes };
+        let at = |x| frustum.classify([x, 0.0, 0.0], 1.0);
+        assert_eq!((at(8.0), at(10.0), at(12.0)), (2, 1, 0));
+        assert_eq!(at(60.0), 0, "past the box");
+        // The fifth plane rejects but never makes a sphere merely cross.
+        let mut eye = frustum;
+        eye.planes[4] = [1.0, 0.0, 0.0, 0.0];
+        assert_eq!(eye.classify([-5.0, 0.0, 0.0], 1.0), 2);
+        assert_eq!(eye.classify([5.0, 0.0, 0.0], 1.0), 0);
+        let windows = WindowFrusta(vec![(3, frustum), (3, eye), (4, frustum)]);
+        assert_eq!(windows.classify(3, [8.0, 0.0, 0.0], 1.0), 2, "the best window of the cluster");
+        assert_eq!(windows.classify(5, [8.0, 0.0, 0.0], 1.0), 0, "a cluster without windows");
+    }
 
     /// Invented values for the image's.
     pub(crate) const INPUTS: Inputs = Inputs {
