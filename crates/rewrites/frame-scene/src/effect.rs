@@ -30,23 +30,46 @@ pub struct ParticleQuad {
     pub registers: [Option<Register>; REGISTERS],
 }
 
+/// What a polygon effect's setup (`0x00043720`, the material block `0x00052d40`
+/// reads) leaves for its draw: the bitmap and image it samples, the blend
+/// mode and the combiner and map flags (`native_render::contrail_material`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct EffectMaterial {
+    /// The bitmap tag's datum.
+    pub bitmap: u32,
+    pub image: i16,
+    /// The blend mode, an index of `0x000142f0`'s tables (0 to 11).
+    pub blend: i16,
+    /// Block `+0x28`: bit 1 the three-stage combiner.
+    pub flags: u8,
+    /// Block `+0x2e`: bit 0 point filter, bit 1 clamp U, bit 2 clamp V.
+    pub map_flags: u8,
+    /// The device's blend colour (a `D3DCOLOR`, the game's word
+    /// `0x004b8328`) when the draw's blend mode took it (8 and 9); 0 else.
+    pub blend_colour: u32,
+}
+
 /// One effect quad (`0x0004b252`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct EffectQuad {
     /// The `effect` datum index.
     pub effect: u16,
-    /// Its four corners' vertices, `stride` bytes each, as the builder fills them.
+    /// Its four corners' vertices, `stride` bytes each (20: position and
+    /// texture coordinates), as the builder fills them.
     pub vertices: Vec<u8>,
     pub stride: u32,
+    pub material: EffectMaterial,
 }
 
-/// One contrail ribbon (`0x0004b28c`): a strip of `stride`-byte vertices.
+/// One contrail ribbon (`0x0004b28c`): a strip of `stride`-byte vertices
+/// (24: position, texture coordinates and a `D3DCOLOR`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Ribbon {
     /// The `effect` datum index the contrail belongs to.
     pub effect: u16,
     pub vertices: Vec<u8>,
     pub stride: u32,
+    pub material: EffectMaterial,
 }
 
 /// One weather plate (`0x00037a60`): a view-sized sheet of the `weat`
@@ -174,6 +197,8 @@ impl SceneBuilder {
 mod tests {
     use super::*;
 
+    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0, blend_colour: 0 };
+
     fn particle(system: u16, particle: u16) -> EffectItem {
         EffectItem::Particle(ParticleQuad { system, particle, registers: [None; REGISTERS] })
     }
@@ -182,9 +207,9 @@ mod tests {
     fn effect_items_keep_the_datum_order() {
         let mut list = Effects::default();
         list.push(particle(7, 0));
-        list.push(EffectItem::Ribbon(Ribbon { effect: 3, vertices: vec![0; 32], stride: 16 }));
+        list.push(EffectItem::Ribbon(Ribbon { effect: 3, vertices: vec![0; 32], stride: 16, material: MATERIAL }));
         list.push(particle(2, 5));
-        list.push(EffectItem::Quad(EffectQuad { effect: 9, vertices: vec![0; 64], stride: 16 }));
+        list.push(EffectItem::Quad(EffectQuad { effect: 9, vertices: vec![0; 64], stride: 16, material: MATERIAL }));
         list.push(particle(7, 1));
         // Pushed order, not sorted by datum or kind.
         let datums: Vec<u16> = list.items().iter().map(EffectItem::datum).collect();

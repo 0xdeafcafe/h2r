@@ -44,6 +44,97 @@ fn name(mem: &dyn GuestRead, base: u32, offset: u32) -> Result<Vec<u8>, Gap> {
     unimplemented!("ui model: a name of 32 bytes with no terminator")
 }
 
+/// The first row of the scenario's object names equal to `key`, among the
+/// 640 the handle array holds (`0x0011c0b0`; a row past them has no
+/// handle, `0x000bb760`, nor light, `0x000c38e0`).
+fn name_row(mem: &dyn GuestRead, key: &[u8]) -> Result<Option<u32>, Gap> {
+    let scenario = pointer(mem, SCENARIO, 0)?;
+    let rows = word(mem, scenario, 0x48)? as i32;
+    if rows > i32::from(i16::MAX) {
+        unimplemented!("ui model: {rows} scenario object names, past an i16");
+    }
+    if rows <= 0 {
+        return Ok(None);
+    }
+    let table = pointer(mem, scenario, 0x4c)?;
+    for row in 0..rows.min(640) as u32 {
+        if name(mem, table, row * 36)? == key {
+            return Ok(Some(row));
+        }
+    }
+    Ok(None)
+}
+
+/// The live lights datum array's header pointer.
+const LIVE_LIGHTS: u32 = 0x004e_030c;
+/// Light names the widget's draw holds (its frame's list ends at the
+/// camera vectors, `ebp+0x24`).
+const LIGHT_LIST: i32 = 8;
+
+/// The half word at `at`, through its aligned word.
+fn half(mem: &dyn GuestRead, at: u32) -> Result<u16, Unread> {
+    let w = word(mem, at & !3, 0)?;
+    Ok((w >> ((at & 2) * 8)) as u16)
+}
+
+/// `0x000c38e0` for the scenario object name index `name`: the first live
+/// light, in datum order, whose scenario light (`+8` of the light, an
+/// index into the scenario's blocks of `0x6c` bytes at `+0xec`) has `name`
+/// at its `+2`, as its handle (salt, then index). `None`: no live light.
+fn live_light(mem: &dyn GuestRead, name: u32) -> Result<Option<u32>, Gap> {
+    if name >= 640 {
+        return Ok(None);
+    }
+    let header = pointer(mem, LIVE_LIGHTS, 0)?;
+    let (size, count) = (word(mem, header, 0x24)?, word(mem, header, 0x38)? as i32);
+    let (data, used) = (pointer(mem, header, 0x44)?, pointer(mem, header, 0x48)?);
+    for index in 0..count.max(0) as u32 {
+        if word(mem, used, (index >> 5) * 4)? & (1 << (index & 31)) == 0 {
+            continue;
+        }
+        let element = index.checked_mul(size).and_then(|o| data.checked_add(o)).ok_or(Unread::Unreadable)?;
+        let light = word(mem, element, 8)?;
+        if light == u32::MAX {
+            continue;
+        }
+        let blocks = pointer(mem, pointer(mem, SCENARIO, 0)?, 0xec)?;
+        let at = light.checked_mul(0x6c).and_then(|o| blocks.checked_add(o)).ok_or(Unread::Unreadable)?;
+        if u32::from(half(mem, at.checked_add(2).ok_or(Unread::Unreadable)?)?) == name {
+            return Ok(Some(u32::from(half(mem, element)?) << 16 | index));
+        }
+    }
+    Ok(None)
+}
+
+/// The handles of the live lights a model widget's light names select, in
+/// name order: each non-empty name's scenario row, then its light
+/// ([`live_light`]); a name with no row or no live light adds none.
+pub(in crate::native_hud) fn lights(mem: &dyn GuestRead, widget: u32) -> Result<Vec<u32>, Gap> {
+    let Some(engine::ui_model::Selection::Names { definition, lights: count, .. }) =
+        engine::ui_model::selection(widget, |at| mem.read_u32(at)).ok_or(Unread::Unreadable)?
+    else {
+        return Ok(Vec::new());
+    };
+    if count <= 0 {
+        return Ok(Vec::new());
+    }
+    if count > LIGHT_LIST {
+        unimplemented!("ui model: {count} light names, past the draw's {LIGHT_LIST}");
+    }
+    let names = pointer(mem, definition, 0x18)?;
+    let mut live = Vec::new();
+    for index in 0..count as u32 {
+        let key = name(mem, names, index * 32)?;
+        if key.is_empty() {
+            continue;
+        }
+        if let Some(light) = name_row(mem, &key)?.map(|row| live_light(mem, row)).transpose()?.flatten() {
+            live.push(light);
+        }
+    }
+    Ok(live)
+}
+
 /// The scenario objects a model widget's names select, as its draw
 /// resolves them: each non-empty name's first equal row of the scenario's
 /// object names (the resolver takes rows below 640), and that row's handle
@@ -55,14 +146,12 @@ pub(in crate::native_hud) fn objects(mem: &dyn GuestRead, widget: u32) -> Result
     let engine::ui_model::Selection::Names {
         definition: def,
         objects: count,
-        lights,
+        lights: _,
     } = selection
     else {
         return Ok(None);
     };
-    if lights > 0 {
-        unimplemented!("ui model: light names ({lights}): the view's lights are not read");
-    }
+    // The light names are resolved by [`lights`], for a view that draws.
     if count > 32 {
         unimplemented!("ui model: {count} object names, past the draw's 32");
     }
@@ -76,25 +165,13 @@ pub(in crate::native_hud) fn objects(mem: &dyn GuestRead, widget: u32) -> Result
         if key.is_empty() {
             continue;
         }
-        let scenario = pointer(mem, SCENARIO, 0)?;
-        let rows = word(mem, scenario, 0x48)? as i32;
-        if rows > i32::from(i16::MAX) {
-            unimplemented!("ui model: {rows} scenario object names, past an i16");
-        }
-        if rows <= 0 {
-            continue;
-        }
-        let table = pointer(mem, scenario, 0x4c)?;
         // Only the first equal name counts, including when its handle is
         // the absent datum.
-        for row in 0..rows.min(640) as u32 {
-            if name(mem, table, row * 36)? == key {
-                let handles = pointer(mem, OBJECT_HANDLES, 0)?;
-                let handle = word(mem, handles, row * 4)?;
-                if handle != u32::MAX {
-                    live.push(handle);
-                }
-                break;
+        if let Some(row) = name_row(mem, &key)? {
+            let handles = pointer(mem, OBJECT_HANDLES, 0)?;
+            let handle = word(mem, handles, row * 4)?;
+            if handle != u32::MAX {
+                live.push(handle);
             }
         }
     }
@@ -109,6 +186,13 @@ pub(in crate::native_hud) fn view(mem: &dyn GuestRead, widget: u32, parent: u32)
     let Some(live) = objects(mem, widget)?.filter(|live| !live.is_empty()) else {
         return Ok(None);
     };
+    let lit = lights(mem, widget)?;
+    if !lit.is_empty() {
+        unimplemented!(
+            "ui model: {} named lights are live ({lit:#x?}): the view's light list does not yet reach the objects' lighting (`0x00165bc0` installs it for `0x00133390` and `0x00133520`)",
+            lit.len()
+        );
+    }
     let Some(camera) = engine::ui_model::camera(|at| mem.read_u32(at), widget, parent, MXCSR) else {
         unimplemented!("ui model: a camera that does not read (widget {widget:#x})");
     };
@@ -236,12 +320,70 @@ mod tests {
         assert_eq!(objects(&mem, 0x1000), Ok(None), "an inactive selector");
     }
 
+    /// The widget's one light name `B` (the scenario's first row); the
+    /// live lights: index 0 free, 1 of scenario light 0 (whose `+2` is the
+    /// name index 0, salt `0x8001`), 2 of no scenario light.
+    fn with_light(mem: &mut Words) {
+        let (names, header, data, used, blocks) = (0x3400, 0x7800, 0x7900, 0x7a00, 0x7b00);
+        mem.0.extend([
+            (0x2014, 1),
+            (0x2018, names),
+            (names, 66),
+            (LIVE_LIGHTS, header),
+            (header + 0x24, 0x10),
+            (header + 0x38, 3),
+            (header + 0x44, data),
+            (header + 0x48, used),
+            (used, 0b110),
+            (data + 0x10, 0x8001),
+            (data + 0x18, 0),
+            (data + 0x20, 0x7777),
+            (data + 0x28, u32::MAX),
+            (0x4000 + 0xec, blocks),
+            (blocks, 0),
+        ]);
+    }
+
     #[test]
-    #[should_panic(expected = "ui model: light names (1)")]
-    fn a_widget_with_lights_is_unimplemented() {
+    fn a_light_name_resolves_to_the_first_live_light_of_its_scenario_light() {
         let mut mem = widget();
-        mem.0.insert(0x2014, 1);
-        let _ = objects(&mem, 0x1000);
+        assert_eq!(lights(&mem, 0x1000), Ok(vec![]), "no light names");
+        with_light(&mut mem);
+        assert_eq!(lights(&mem, 0x1000), Ok(vec![0x8001_0001]));
+        // The scenario light names another row: no light.
+        mem.0.insert(0x7b00, 1 << 16);
+        assert_eq!(lights(&mem, 0x1000), Ok(vec![]));
+        // An unused slot is not live.
+        mem.0.insert(0x7b00, 0);
+        mem.0.insert(0x7a00, 0b100);
+        assert_eq!(lights(&mem, 0x1000), Ok(vec![]));
+        // An empty name selects nothing.
+        mem.0.insert(0x3400, 0);
+        assert_eq!(lights(&mem, 0x1000), Ok(vec![]));
+    }
+
+    #[test]
+    #[should_panic(expected = "ui model: 1 named lights are live")]
+    fn a_view_with_a_live_light_names_what_is_missing() {
+        let mut mem = widget();
+        with_light(&mut mem);
+        let _ = view(&mem, 0x1000, PARENT);
+    }
+
+    #[test]
+    fn a_view_whose_light_names_select_no_light_draws() {
+        let mut mem = widget();
+        with_light(&mut mem);
+        mem.0.insert(0x7b00, 1 << 16);
+        assert!(matches!(read(&mem, 0x1000, PARENT), Ok(UiContent::Model(_))));
+    }
+
+    #[test]
+    #[should_panic(expected = "ui model: 9 light names, past the draw's 8")]
+    fn more_than_eight_light_names_is_unimplemented() {
+        let mut mem = widget();
+        mem.0.insert(0x2014, 9);
+        let _ = lights(&mem, 0x1000);
     }
 
     #[test]

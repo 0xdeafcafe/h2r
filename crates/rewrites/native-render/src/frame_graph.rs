@@ -3,7 +3,7 @@
 //! the attachments, a clear and a copy are their own commands, and each
 //! [`Stage`] records on the bound attachments with its view's inputs. The
 //! graph adds its own stages after each game view's last op: the GPU
-//! particles ([`particles`]), the Forge monitors' bodies ([`bodies`]) and
+//! particles ([`particles`]), the contrails and effect quads ([`ribbons`]), the Forge monitors' bodies ([`bodies`]) and
 //! the marker skin ([`markers`]).
 //!
 //! A display frame between ticks ([`display_rate`]) is the newer frame
@@ -13,6 +13,7 @@ pub mod display_rate;
 mod bodies;
 mod markers;
 mod particles;
+mod ribbons;
 pub mod targets;
 
 use std::collections::HashMap;
@@ -119,7 +120,7 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
 
 /// The graph's own stages, by the index of the op they follow, in the
 /// order they draw there.
-fn graph_stages(ops: &[FrameOp], cameras: &Cameras) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
+fn graph_stages(ops: &[FrameOp], cameras: &Cameras, scene: &std::sync::Arc<FrameScene>) -> HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> {
     let mut after: HashMap<usize, Vec<(SlotAt, Box<dyn Stage>)>> = HashMap::new();
     let mut add = |stages: Vec<(usize, SlotAt, Box<dyn Stage>)>| {
         for (i, at, stage) in stages {
@@ -127,6 +128,7 @@ fn graph_stages(ops: &[FrameOp], cameras: &Cameras) -> HashMap<usize, Vec<(SlotA
         }
     };
     add(particles::plan(ops, cameras));
+    add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
     add(markers::plan(ops, cameras));
     after
@@ -378,7 +380,7 @@ pub(crate) fn walk(
         unimplemented!("frame graph: E3 sun tiles and cone shadows, which read the guest's object shadows");
     }
     let Frame { scene, ops, .. } = frame;
-    let mut extra = graph_stages(ops, cameras);
+    let mut extra = graph_stages(ops, cameras, scene);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
     let mut walk = Walk::new(gpu, targets, lighting, scene.id);
     for (i, op) in ops.iter_mut().enumerate() {

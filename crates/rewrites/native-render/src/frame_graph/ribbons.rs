@@ -1,0 +1,351 @@
+//! Contrails and effect quads in the frame graph
+//! (docs/graphics/native-particles.md, "Contrails and effect quads"). The
+//! game pushes each as an item of its view's effects
+//! ([`frame_scene::effect::EffectItem`]) when the sorted handler draws
+//! it; each game view of the frame gets one stage in slot 9, beside the
+//! particles: after the view's last stage before the sorted transparents.
+//! The stage draws the view's items in the order the guest drew them, each
+//! as one strip of its own vertex bytes ([`crate::ribbon_draw`]) sampling
+//! its bitmap ([`crate::effect_bitmaps`]) on the scene's colour and depth,
+//! with the view's camera, inside its viewport.
+//!
+//! An item whose material has no pipeline (`ribbon_draw::check`), or whose
+//! bitmap the game did not register, panics by name.
+
+use std::sync::{Arc, Mutex};
+
+use frame_scene::effect::{EffectItem, EffectMaterial};
+use frame_scene::{FrameScene, RenderCamera, ViewKind};
+use frame_types::{Slot, SlotAt};
+use gfx::external::{ExternalAttachments, ExternalEncoded};
+use wgpu::util::DeviceExt;
+
+use crate::particle_set::{self, SpriteBitmap};
+use crate::program::ViewInputs;
+use crate::ribbon_draw::{self, QUAD_STRIDE, RIBBON_STRIDE, RibbonDraw};
+use crate::stage::{FrameOp, Stage, StageWork};
+
+use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
+
+/// A pipeline of one device: its formats, blend mode and stride.
+type Pipeline = (wgpu::TextureFormat, wgpu::TextureFormat, i16, u32, Arc<RibbonDraw>);
+
+/// One device's pipelines and bitmap textures, kept across frames. A
+/// bitmap is held here while a draw names it, so a pointer match is never
+/// a different bitmap.
+struct Held {
+    device: wgpu::Device,
+    pipelines: Vec<Pipeline>,
+    textures: Vec<(Arc<SpriteBitmap>, wgpu::TextureView)>,
+    /// By (clamp U, clamp V, point filter).
+    samplers: Vec<((bool, bool, bool), wgpu::Sampler)>,
+}
+
+static DEVICES: Mutex<Vec<Arc<Mutex<Held>>>> = Mutex::new(Vec::new());
+
+fn held_for(device: &wgpu::Device) -> Arc<Mutex<Held>> {
+    let mut all = DEVICES.lock().unwrap_or_else(|e| e.into_inner());
+    for slot in all.iter() {
+        if slot.lock().unwrap_or_else(|e| e.into_inner()).device == *device {
+            return Arc::clone(slot);
+        }
+    }
+    let made = Arc::new(Mutex::new(Held {
+        device: device.clone(),
+        pipelines: Vec::new(),
+        textures: Vec::new(),
+        samplers: Vec::new(),
+    }));
+    all.push(Arc::clone(&made));
+    made
+}
+
+impl Held {
+    fn pipeline(&mut self, colour: wgpu::TextureFormat, depth: wgpu::TextureFormat, mode: i16, stride: u32) -> Arc<RibbonDraw> {
+        if let Some((.., p)) = self.pipelines.iter().find(|(c, z, m, s, _)| (*c, *z, *m, *s) == (colour, depth, mode, stride)) {
+            return Arc::clone(p);
+        }
+        let made = RibbonDraw::new(&self.device, colour, depth, mode, stride)
+            .unwrap_or_else(|cause| unimplemented!("ribbons: blend mode {mode}, stride {stride}: {cause}"));
+        let made = Arc::new(made);
+        self.pipelines.push((colour, depth, mode, stride, Arc::clone(&made)));
+        made
+    }
+
+    /// The bitmap's texture, uploaded the first time.
+    fn texture(&mut self, queue: &wgpu::Queue, bitmap: &Arc<SpriteBitmap>) -> wgpu::TextureView {
+        if let Some((_, view)) = self.textures.iter().find(|(b, _)| Arc::ptr_eq(b, bitmap)) {
+            return view.clone();
+        }
+        let view = crate::gpu::texture(&self.device, queue, &bitmap.image, "effect bitmap");
+        self.textures.push((Arc::clone(bitmap), view.clone()));
+        view
+    }
+
+    fn sampler(&mut self, material: &EffectMaterial) -> wgpu::Sampler {
+        let key = (material.map_flags & 2 != 0, material.map_flags & 4 != 0, material.map_flags & 1 != 0);
+        if let Some((_, s)) = self.samplers.iter().find(|(k, _)| *k == key) {
+            return s.clone();
+        }
+        let made = ribbon_draw::sampler(&self.device, material);
+        self.samplers.push((key, made.clone()));
+        made
+    }
+}
+
+/// The slots before a view's sorted transparents: its stage follows the
+/// last stage in them.
+fn before_transparents(slot: Slot) -> bool {
+    matches!(slot, Slot::Opaque | Slot::AfterOpaque | Slot::AfterLights)
+}
+
+/// What an item draws: its vertex bytes and stride, its material.
+fn drawn(item: &EffectItem) -> Option<(&[u8], u32, &EffectMaterial)> {
+    match item {
+        EffectItem::Ribbon(r) => Some((&r.vertices, r.stride, &r.material)),
+        EffectItem::Quad(q) => Some((&q.vertices, q.stride, &q.material)),
+        EffectItem::Particle(_) | EffectItem::WeatherPlate(_) => None,
+    }
+}
+
+/// How many items of `scene`'s view `index` the stage draws.
+fn count(scene: &FrameScene, index: usize) -> usize {
+    scene.views[index].effects.items().iter().filter(|i| drawn(i).is_some()).count()
+}
+
+/// The ribbon stage of each game view with a contrail or effect quad, by
+/// the index of the op it follows.
+pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+    stages(scene, ops, cameras)
+        .into_iter()
+        .map(|(i, view, stage)| (i, SlotAt { slot: Slot::AfterLights, view }, Box::new(stage) as Box<dyn Stage>))
+        .collect()
+}
+
+fn stages(scene: &Arc<FrameScene>, ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, u8, RibbonStage)> {
+    let mut out = Vec::new();
+    for (i, view) in last_stages(ops, before_transparents) {
+        let Some(index) = scene.views.iter().position(|v| v.key.kind == ViewKind::Game && v.key.view == view) else {
+            continue;
+        };
+        if count(scene, index) == 0 {
+            continue;
+        }
+        let Some(camera) = cameras.get(view) else { continue };
+        let Some(rect) = guest_rect(&camera) else { continue };
+        out.push((i, view, RibbonStage { scene: Arc::clone(scene), index, camera, rect }));
+    }
+    out
+}
+
+/// One view's contrails and effect quads.
+struct RibbonStage {
+    scene: Arc<FrameScene>,
+    /// The view's index in the scene.
+    index: usize,
+    camera: RenderCamera,
+    rect: (u32, u32, u32, u32),
+}
+
+impl Stage for RibbonStage {
+    fn name(&self) -> &'static str {
+        "ribbons"
+    }
+
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        StageWork::Encoded(self.encode_on(t))
+    }
+}
+
+/// One item ready to draw.
+struct Ready {
+    pipeline: Arc<RibbonDraw>,
+    group: wgpu::BindGroup,
+    vertices: wgpu::Buffer,
+    count: u32,
+    /// The device's blend colour, for the constant-colour blend modes.
+    constant: wgpu::Color,
+}
+
+impl RibbonStage {
+    fn encode_on(&self, target: &ExternalAttachments) -> ExternalEncoded {
+        let viewport = texel_viewport(self.rect, target.size);
+        let device = &target.device;
+        let view = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ribbon view"),
+            contents: particle_set::view(&self.camera).as_bytes(),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let slot = held_for(device);
+        let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ready = Vec::new();
+        let mut used: Vec<Arc<SpriteBitmap>> = Vec::new();
+        for item in self.scene.views[self.index].effects.items() {
+            let Some((bytes, stride, material)) = drawn(item) else { continue };
+            if let Err(cause) = ribbon_draw::check(material) {
+                unimplemented!(
+                    "ribbons: bitmap {:#x}, blend mode {}, flags {:#x}: {cause}",
+                    material.bitmap,
+                    material.blend,
+                    material.flags
+                );
+            }
+            if !matches!(stride, RIBBON_STRIDE | QUAD_STRIDE) || bytes.is_empty() || bytes.len() % stride as usize != 0 {
+                unimplemented!("ribbons: {} vertex bytes at stride {stride}", bytes.len());
+            }
+            let vertices = (bytes.len() / stride as usize) as u32;
+            if vertices < 3 {
+                continue;
+            }
+            let bitmap = crate::effect_bitmaps::get(material.bitmap, material.image).unwrap_or_else(|| {
+                unimplemented!("ribbons: bitmap {:#x} image {} was not registered by the game", material.bitmap, material.image)
+            });
+            let pipeline = held.pipeline(target.color_format, target.depth_format, material.blend, stride);
+            let texture = held.texture(&target.queue, &bitmap);
+            let sampler = held.sampler(material);
+            used.push(bitmap);
+            let draw = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("ribbon draw"),
+                contents: bytemuck::bytes_of(&[material.blend as u32, u32::from(material.flags >> 1 & 1), 0u32, 0]),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let group = pipeline.bind(device, &view, &draw, &texture, &sampler);
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("ribbon vertices"),
+                contents: bytes,
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            ready.push(Ready { pipeline, group, vertices: buffer, count: vertices, constant: ribbon_draw::blend_constant(material.blend_colour) });
+        }
+        held.textures.retain(|(b, _)| used.iter().any(|u| Arc::ptr_eq(u, b)));
+        drop(held);
+        if ready.is_empty() {
+            return nothing();
+        }
+        let draws = ready.len();
+        let (colour, depth) = (target.color.clone(), target.depth.clone());
+        let stencil = target.depth_format.has_stencil_aspect();
+        ExternalEncoded {
+            ranges: draws,
+            draws,
+            passes: 1,
+            commands: Box::new(move |encoder| {
+                fn kept<V>() -> wgpu::Operations<V> {
+                    wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
+                }
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("ribbons"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &colour,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: kept(),
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth,
+                        depth_ops: Some(kept()),
+                        stencil_ops: stencil.then(kept::<u32>),
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                let [x, y, w, h] = viewport;
+                pass.set_viewport(x, y, w, h, 0.0, 1.0);
+                for r in &ready {
+                    pass.set_blend_constant(r.constant);
+                    r.pipeline.draw(&mut pass, &r.group, &r.vertices, r.count);
+                }
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frame_scene::effect::{EffectQuad, ParticleQuad, REGISTERS, Ribbon};
+    use frame_scene::{SceneBuilder, SceneId, Stamp, ViewKey};
+
+    struct Named;
+    impl Stage for Named {
+        fn name(&self) -> &'static str {
+            "named"
+        }
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unimplemented!("test: record")
+        }
+    }
+
+    fn op(slot: Slot, view: u8) -> FrameOp {
+        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Named) }
+    }
+
+    fn camera() -> RenderCamera {
+        RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        }
+    }
+
+    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0, blend_colour: 0 };
+
+    fn ribbon() -> EffectItem {
+        EffectItem::Ribbon(Ribbon { effect: 1, vertices: vec![0; 24 * 4], stride: 24, material: MATERIAL })
+    }
+
+    /// Views 0 and 1 of one scene; view 0 has `items`.
+    fn scene(items: Vec<EffectItem>) -> Arc<FrameScene> {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        for view in [0, 1] {
+            b.open_view(ViewKey { kind: ViewKind::Game, player: view, view }, camera()).unwrap();
+            if view == 0 {
+                for item in &items {
+                    b.push_effect(item.clone()).unwrap();
+                }
+            }
+        }
+        Arc::new(b.seal(Stamp::default()).unwrap())
+    }
+
+    fn ops() -> Vec<FrameOp> {
+        vec![
+            op(Slot::Opaque, 0),
+            op(Slot::AfterLights, 0),
+            op(Slot::Transparents, 0),
+            op(Slot::Opaque, 1),
+            op(Slot::AfterLights, 1),
+            op(Slot::Transparents, 1),
+        ]
+    }
+
+    #[test]
+    fn a_view_with_a_contrail_or_effect_quad_gets_one_stage_before_its_transparents() {
+        let quad = EffectItem::Quad(EffectQuad { effect: 2, vertices: vec![0; 80], stride: 20, material: MATERIAL });
+        let s = scene(vec![ribbon(), quad]);
+        let cameras = Cameras::of(&s, None);
+        let placed = stages(&s, &ops(), &cameras);
+        let at: Vec<(usize, u8)> = placed.iter().map(|(i, v, _)| (*i, *v)).collect();
+        assert_eq!(at, [(1, 0)], "view 1 has none");
+        assert_eq!(count(&s, 0), 2);
+        assert_eq!(placed[0].2.rect, (0, 0, 640, 480));
+    }
+
+    #[test]
+    fn particles_alone_and_empty_views_get_no_stage() {
+        let particle = EffectItem::Particle(ParticleQuad { system: 1, particle: 0, registers: [None; REGISTERS] });
+        let s = scene(vec![particle]);
+        let cameras = Cameras::of(&s, None);
+        assert!(stages(&s, &ops(), &cameras).is_empty());
+        let menu = vec![op(Slot::Outside, 0), op(Slot::Overlay, 0)];
+        let s = scene(vec![ribbon()]);
+        assert!(stages(&s, &menu, &Cameras::of(&s, None)).is_empty(), "no game view stage to follow");
+    }
+}

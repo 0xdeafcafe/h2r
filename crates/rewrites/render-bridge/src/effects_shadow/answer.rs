@@ -186,12 +186,6 @@ mod tests {
             self.0.lock().unwrap().push(call.clone());
             self.1
         }
-        fn arm(&self, _: &mut dyn GuestMemory, _: &Call) -> bool {
-            false
-        }
-        fn arm_dynamic(&self, _: &mut dyn GuestMemory, _: &native_render::effect_geometry::DynamicCall) -> bool {
-            false
-        }
         fn arm_effect(&self, _: &mut dyn GuestMemory, _: native_render::effect_immediate::Site) -> bool {
             false
         }

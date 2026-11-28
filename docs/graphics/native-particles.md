@@ -1,7 +1,7 @@
 # Native particles and effect geometry
 
-Status: Built. Particles, beam emissions, generated contrails, the four-vertex effect builder, volume and trail billboards, weather layers and lines, and two researched material strips are admitted through `d3d::DrawAdmission`. GPU particle systems (emission, update, compaction, draw on the GPU) are built and tested offscreen, and the frame graph draws a published set of them in slot 9 of each game view; R2's mirror holds the guest's particles as their births ([retire-d3d-r2.md](retire-d3d-r2.md), "R2's particle mirror"), and its game host publishes them with the walk's batches (`native_particle_walk::take`, `native_particle_systems::accepts`) for that slot-9 stage; a particle whose system does not build is dropped by name (`layer_plan_15_particle_dropped_unbuilt`). Contrails and effect quads have no native stage yet. Pixel parity and timing are not verified.
-Code: `crates/rewrites/render-bridge/src/native_particles.rs`, `native_effects.rs`, `crates/extensions/game/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/rewrites/native-render/src/particles.rs`, `particle_gpu.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`. Tests: `crates/rewrites/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/rewrites/native-render/tests/particles_gpu.rs`, `particles_compute_gpu.rs`, `crates/platform/d3d/tests/admission_scope.rs`, `external_pass.rs`, `threaded.rs` (`a_particle_batch_is_one_queued_admission_with_the_same_draws_in_order`), `admission_scope.rs` (`same_state_particles_resolve_once_and_offer_identical_draws`).
+Status: Built. Particles, beam emissions, generated contrails, the four-vertex effect builder, volume and trail billboards, weather layers and lines, and two researched material strips are admitted through `d3d::DrawAdmission`. GPU particle systems (emission, update, compaction, draw on the GPU) are built and tested offscreen, and the frame graph draws a published set of them in slot 9 of each game view; R2's mirror holds the guest's particles as their births ([retire-d3d-r2.md](retire-d3d-r2.md), "R2's particle mirror"), and its game host publishes them with the walk's batches (`native_particle_walk::take`, `native_particle_systems::accepts`) for that slot-9 stage; a particle whose system does not build panics by name (`native_particles_admission::try_emit`). Contrails are items of the view's effects, drawn by the frame graph's ribbon stage ("Contrails and effect quads"); the immediate effect leaves and flare fans have no native stage yet. Pixel parity and timing are not verified.
+Code: `crates/rewrites/render-bridge/src/native_particles.rs`, `native_effects.rs`, `crates/extensions/game/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/rewrites/native-render/src/particles.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`ribbon_draw.wgsl`), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game/src/native_effect_items.rs`. Tests: `crates/rewrites/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/rewrites/native-render/tests/particles_compute_gpu.rs`, `crates/platform/d3d/tests/admission_scope.rs`, `external_pass.rs`, `threaded.rs` (`a_particle_batch_is_one_queued_admission_with_the_same_draws_in_order`), `admission_scope.rs` (`same_state_particles_resolve_once_and_offer_identical_draws`).
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 On the admitted path the guest keeps all particle, beam and contrail simulation, property evaluation and geometry construction; the stage reads the completed geometry and replaces only the draw packet. A GPU particle system ("GPU particle systems" below) holds its particles in GPU buffers and updates and draws them there. Part of [native-renderer.md](native-renderer.md).
@@ -395,21 +395,17 @@ Preparation uses the live shader, textures and state on each copy; it
 never substitutes an approximate material. Diagnostics are bounded and are
 not replacement receipts.
 
-What the renderer draws rather than refuses
-(`ImmediateDrawSnapshot::validate`, `native-render/src/particle_gpu.rs`):
+### Contrails and effect quads
 
-| Draw shape | Drawn as |
-|---|---|
-| Scissor past the target | clamped to the target |
-| Empty scissor, no whole primitive | taken, nothing rasterised |
-| Trailing partial triangle or line | dropped, as D3D drops it |
-| Sampled stage with no texture | one zeroed texel of the stage's dimension |
-| Stencil reference above 255 | its low 8 bits, as the GPU masks it |
-| Wireframe or point fill mode | `PolygonMode::Line`/`Point` where the device has it |
+The sorted contrail handler's draw (`0x0004b220`, builder `0x00042cf0`, 24-byte vertices) is cut at `EFFECT_PUBLISH`, where its generated stream is complete: `native_effect_items::draw` reads it (`effect_geometry::read_generated`) and pushes a `frame_scene::effect::Ribbon` into the open view's effects (`scene_step::push_effect`), with the material the contrail setup `0x00043720` left (`effect_materials::take_contrail_inputs`: bitmap, image, blend mode, flags). The bitmap's image is decoded from the running map once and registered under its datum and image (`native_render::effect_bitmaps`). The guest's draw does not run.
 
-The adapter's own invariants (a named device and generation, bound
-targets, indices inside their vertices, textures bound for this draw) are
-asserts: a break is a bug, never a draw left to the guest.
+`frame_graph/ribbons.rs` gives each game view with such items one stage in slot 9, after the particles and before the sorted transparents. It draws the items in the guest's order, each as one triangle strip of its own vertex bytes (`ribbon_draw`): culling off, colour write RGB, depth tested `LESSEQUAL` against the guest's W-buffer value and not written, no alpha test, the blend factors and operation of the setup's blend mode (`0x000142f0`'s tables).
+
+Mode 10 blends nothing; modes 8 and 9 blend by the device's blend colour (the game's word `0x004b8328`, read when the item is made and carried as `EffectMaterial::blend_colour`; the pass sets it as the blend constant). The material block's flag bit 1 selects the three-stage combiner: the bitmap's colour squared twice, then blended to the bitmap by the vertex colour (`(1 - v) t^4 + v t`), with alpha as the two-stage combiner's. The combiner is stage 0 (the bitmap times the vertex colour) plus the stage the mode adds (`contrail_material::material`): modes 0 and 7 take alpha from the vertex alpha too, 1 and 5 fade the colour to white by it, 2 to grey, 3, 4, 6 and 7 multiply the colour by it. The map flags set the sampler (bit 0 point filter, bit 1 clamp U, bit 2 clamp V).
+
+Refused by name, as a panic: mode 11 (`blend_mode`), a bitmap that does not decode, a contrail with no setup's inputs, and an effect quad that is not the UI's inline rectangle (the HUD's own, `native_hud::ui`). The image has no other effect-quad producer: the builder `0x00052020` is passed at one site, `0x00052cd3` in `0x00052040`, whose callers are the UI's.
+
+The stage also draws `EffectQuad` items (20-byte vertices, white); no producer pushes one, as the image makes no effect quad outside the UI. The ribbons draw with the particles, before the sorted transparents, not in their order.
 
 ### Walking completed emission inputs
 
@@ -711,7 +707,7 @@ the stage draws.
 - `crates/rewrites/native-render/tests/particles_compute_gpu.rs` runs an invented system for forty frames on the GPU and on the CPU reference, more than a workgroup of particles dying across blocks, and requires the same particles in the same order within float tolerance (frame windows are skipped within 1e-3 of a frame boundary). It checks that a dead particle is compacted out, that births past the capacity drop, and that the draw's instance count is the GPU's: a stale record past it is not drawn. It skips without a GPU adapter.
 - One `GpuParticles::update` per submission: the step and births go through the queue.
 - `frame_graph/particles.rs` tests: a published system plans one stage a view, after the op that ends in slot 9 and before the next that starts there, holding the system's own bitmap; no system, no birth, no D24 W-buffer or no game view plans none.
-- `crates/rewrites/native-render/tests/particles_gpu.rs` draws a canonical particle and a packed ribbon strip into one submission with invented microcode and checks colour readback, an unbound sampled stage reading zero and an empty draw recording nothing. It skips without a GPU adapter. Pure tests cover dynamic register assignment (two slots on one register draw the later write), the emitter gate, colour channel order, z/w reset, NaN and signed zero, missing memory, register and overflow refusal, scissor clamping and trailing partial primitives; `effect_immediate::` tests cover winding, caller allowlisting, defaults and point and odd-line refusals.
+- `frame_graph/ribbons.rs` tests: a view with a contrail or effect quad plans one stage after its last stage before the sorted transparents; particles alone, no item or no game view plan none. `ribbon_draw::tests`: each blend mode is the image's table row; mode 10 is opaque; the constant-colour modes, the invalid mode and the three-stage combiner are named refusals. `effect_bitmaps::tests`: a bitmap is taken by datum and image until cleared.
 
 ## Not verified
 

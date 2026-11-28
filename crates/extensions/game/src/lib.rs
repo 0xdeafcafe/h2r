@@ -202,6 +202,8 @@ pub mod native_objects_glue;
 #[cfg(feature = "gpu")]
 pub mod native_particles_glue;
 #[cfg(feature = "gpu")]
+pub mod native_effect_items;
+#[cfg(feature = "gpu")]
 pub mod native_particles_admission;
 #[cfg(feature = "gpu")]
 pub mod native_particle_systems;

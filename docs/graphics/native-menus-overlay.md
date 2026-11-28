@@ -199,7 +199,8 @@ What the native code cannot take stops with a named `unimplemented!`; nothing fa
 | `ui model: object … has no display records`, `… is not the mounted map's`, `… has no native programs`, `… section … has no native parts` | an object the display planner or the mounted map's programs do not take |
 | `ui model: object … part …: …`, `… its fog does not resolve`, `… samples the accumulation target` | a part `plan_scene` refuses, whose fog does not resolve, or that samples the accumulation target |
 | `objects: render state from the device`, `objects: W-buffer control from the device`, `objects: fog words from the device` | the layer-3 entry states and fog the objects plan over, which have no native owner yet |
-| `ui model: light names` | a selection with lights |
+| `ui model: … named lights are live` | a view whose light names select a live light (`model::lights`, the resolver `0x000c38e0`): the view's light list does not yet reach the objects' lighting |
+| `ui model: … light names, past the draw's 8` | more than 8 light names |
 | `ui model: … object names, past the draw's 32` | more than 32 names |
 | `ui model: a name of 32 bytes with no terminator` | a name that fills its 32 bytes |
 | `ui model: … scenario object names, past an i16` | a scenario with more rows than an `i16` |

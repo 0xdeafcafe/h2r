@@ -9,13 +9,13 @@ fn no_parent_update_skip() {
     let mut r = Registry::new(Switches::defaults());
     r.add(&NativeParticles).unwrap();
     let plan = r.build(&Base).unwrap();
-    // The 31 particle and effect chains, the effect materials' three
+    // The 30 particle and effect chains, the effect materials' three
     // (particle material, particle setup, contrail material) and the walk.
     use render_bridge::effect_materials::{CONTRAIL_MATERIAL, PARTICLE_MATERIAL, PARTICLE_SETUP};
     for point in [PARTICLE_MATERIAL, PARTICLE_SETUP, CONTRAIL_MATERIAL] {
         assert!(plan.chains.contains_key(&point.base), "missing {}", point.name);
     }
-    assert_eq!(plan.chains.len(), 31 + 3 + 1);
+    assert_eq!(plan.chains.len(), 30 + 3 + 1);
     let walk = plan.chains.get(&WALK.base).expect("the walk's chain");
     assert_eq!(walk.point.base, engine::particle_walk::ENTRY);
     use guest_layout::points::scene_effects::{EFFECT_LAYERED_A, EFFECT_LAYERED_B, EFFECT_QUERY};
@@ -29,9 +29,10 @@ fn no_parent_update_skip() {
     assert!(plan.chains.contains_key(&EMIT_READY.base));
     assert!(!plan.chains.contains_key(&native_render::particles::EMIT_QUAD), "the walk replaces the emit observer");
     assert!(plan.chains.contains_key(&DYNAMIC_QUAD_READY.base));
-    assert!(plan
-        .chains
-        .contains_key(&native_render::effect_geometry::DYNAMIC_DRAW));
+    assert!(
+        !plan.chains.contains_key(&native_render::effect_geometry::DYNAMIC_DRAW),
+        "the dynamic draws are answered at their quad and publish sites"
+    );
     let scene = guest_layout::points::scene_effects::instruction_entries().collect::<Vec<_>>();
     for chain in plan.chains.values().filter(|c| c.point.name.starts_with("EFFECT_IMMEDIATE_")) {
         assert!(scene.contains(&chain.point.base));

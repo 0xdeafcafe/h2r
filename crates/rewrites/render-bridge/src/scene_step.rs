@@ -1329,6 +1329,12 @@ pub fn post_effect(mem: &dyn GuestMemory, datum: u32, values: u32, columns: u32,
     });
 }
 
+/// Adds `item` to the open view's effects, after those it has. `Err` when
+/// no view is open.
+pub fn push_effect(item: frame_scene::effect::EffectItem) -> Result<(), frame_scene::BuildError> {
+    with_step(|step| step.builder.push_effect(item))
+}
+
 /// Runs `f` with the scene being written and its open view (`None`
 /// without one). The step is held for the call: `f` must not come back
 /// here.
