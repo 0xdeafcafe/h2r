@@ -110,7 +110,10 @@ mod tests {
     fn the_rust_bodies_always_run() {
         assert!(BODIES.rust);
         let rust: Vec<_> = SYSTEMS.iter().filter(|p| p.owner == Owner::Rust).map(|p| p.name).collect();
-        assert_eq!(rust, ["ai", "script_scheduler", "effects", "post_game", "countdown_requests"]);
+        assert_eq!(
+            rust,
+            ["players_before", "ai", "script_scheduler", "effects", "post_game", "first_person", "countdown_requests"]
+        );
     }
     use guest_layout::memory::GuestMemory;
     use guest_layout::testing::FakeGuest;
