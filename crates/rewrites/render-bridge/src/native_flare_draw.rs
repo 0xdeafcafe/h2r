@@ -194,14 +194,20 @@ fn glow_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -
     if caller != Some(LATE_RETURN) {
         return original(cpu, ctx, addr);
     }
+    late_glow(&mut *rt.memory(), cpu.eax, cpu.ecx);
+    ctx.memory().ret(cpu, 0)
+}
+
+/// The late loop's glow `0x00046ea0(eax datum, ecx at)` made here: its
+/// plan drawn by the host, or [`dropped`] with the cause. The guest's
+/// late loop calls it through [`glow_call`]; `flare_setup`'s port of that
+/// loop calls it directly.
+pub fn late_glow(mem: &mut dyn GuestMemory, datum: u32, at: u32) {
     let arm = &GLOW;
     arm.calls.fetch_add(1, Ordering::Relaxed);
-    let drawn = host().ok_or("host").and_then(|host| {
-        let mut mem = rt.memory();
-        match plan(&*mem, cpu.eax, cpu.ecx)? {
-            Some(draw) if !host.draw(&mut *mem, draw) => Err("placed"),
-            _ => Ok(()),
-        }
+    let drawn = host().ok_or("host").and_then(|host| match plan(&*mem, datum, at)? {
+        Some(draw) if !host.draw(mem, draw) => Err("placed"),
+        _ => Ok(()),
     });
     match drawn {
         Ok(()) => {
@@ -209,7 +215,6 @@ fn glow_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -
         }
         Err(cause) => dropped(cause),
     }
-    ctx.memory().ret(cpu, 0)
 }
 
 pub struct NativeFlareDraw;

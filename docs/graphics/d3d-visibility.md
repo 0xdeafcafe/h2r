@@ -108,7 +108,7 @@ Tests: `scene-extract` `a_flare_fades_from_its_query_result` and `a_quad_is_the_
 
 ### The glow in Rust
 
-`native-flare-draw` (on with the native renderer) makes the draw pass's late glows in Rust (`render_bridge::native_flare_draw`). The draw pass `0x2df00` is the post's last call (`0x13b7e`, after the colour glow `0x214f0` and the screen effects `0x2d140`), so the glows are the view's last draws, in slot 13, before the overlay. The pass's setup and its walker call (the reflections) stay the guest's; each late-list entry's call to `0x46ea0` (from `0x2e1c5`) is cut.
+`native-flare-draw` (on with the native renderer) makes the draw pass's late glows in Rust (`render_bridge::native_flare_draw`). The draw pass `0x2df00` is the post's last call (`0x13b7e`, after the colour glow `0x214f0` and the screen effects `0x2d140`), so the glows are the view's last draws, in slot 13, before the overlay. The pass is Rust (`render_bridge::flare_setup`, [render-loop.md](render-loop.md), "Flares' setup"): its states, its walker call (the reflections, the guest's `0x2e9e0`), then each late-list entry's glow through `native_flare_draw::late_glow`. A guest call to `0x46ea0` from `0x2e1c5` takes the same cut.
 
 ```mermaid
 flowchart LR

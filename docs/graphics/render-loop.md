@@ -166,6 +166,11 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   kinds 4 to 7 walks the flares (`0x00020bb0`). `render_bridge::flare_setup`
   implements it and the stage texture commits `0x0001cf50` (changed
   stages) and `0x0001cf80` (all four) for every caller.
+- **Flare draw pass.** `0x0002df00` (the post's last call) makes the same
+  setup with blending on (`0x302`, 1, `0x8006`) and depth off, its own
+  two-stage combiner, then the walk with `0x0002e9e0` that lists the
+  visible glows at `0x004c19c4`, and each glow. `render_bridge::flare_setup`
+  implements it; the glows go through `native_flare_draw::late_glow`.
 - `0x00013630` on every exit.
 - **Registers.** `xmm1` is set before `0x0002afa0` (which passes it on
   to its own callee), so the port carries `xmm1` as well as `xmm0`.

@@ -1202,6 +1202,10 @@ points! { ALL;
     FLARE_PASS_SETUP @ 0x0002_dd30: [fn() ret 0]; "docs/graphics/render-loop.md";
     /// The stage textures' commit: each stage whose request differs from
     /// its commit. `render_bridge::flare_setup` implements it.
+    /// The flare draw pass: the flares' setup with blend on and depth off,
+    /// the walk that lists the visible glows, then each glow. No arguments,
+    /// `ret`. `render_bridge::flare_setup` implements it.
+    FLARE_DRAW_SETUP @ 0x0002_df00: [fn() ret 0]; "docs/graphics/render-loop.md";
     STAGE_TEXTURES_COMMIT @ 0x0001_cf50: [fn() ret 0]; "docs/graphics/render-loop.md";
     /// The stage textures' rebind: every stage's request. `render_bridge::flare_setup`
     /// implements it.

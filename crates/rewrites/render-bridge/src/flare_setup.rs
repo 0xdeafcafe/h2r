@@ -49,6 +49,7 @@ pub const FLARE_CALLBACK: u32 = 0x0002_e540;
 
 pub static FLARE_SETUP: Arm = Arm::new("flare_setup");
 pub static STAGE_TEXTURES: Arm = Arm::new("stage_textures");
+pub static DRAW_SETUP: Arm = Arm::new("flare_draw_setup");
 
 type Cause = &'static str;
 
@@ -103,15 +104,7 @@ pub fn begin(mem: &mut dyn GuestMemory, host: &dyn Host, esp: u32) -> Result<(),
 /// Steps 2 to 4.
 pub fn states(mem: &mut dyn GuestMemory, host: &dyn Host) -> Result<(), Cause> {
     use crate::device_state::render_state as slot;
-    let one = f32::from_bits(word(mem, ONE)?);
-    let factor = f32::from_bits(word(mem, STIPPLE_FACTOR)?);
-    let epsilon = f32::from_bits(word(mem, STIPPLE_EPSILON)?);
-    // `fcomip` then `ja`: an unordered compare sets it too.
-    if !(epsilon > (factor - one).abs()) {
-        let row = stipple_row(mem, one)?;
-        device(host.stipple(mem, row))?;
-        put(mem, STIPPLE_FACTOR, one.to_bits())?;
-    }
+    full_stipple(mem, host)?;
     let halo = |state: u32| pass_setup::HALO_STATES + 4 * state;
     put(mem, halo(147), 0)?;
     pass_setup::setter(mem, host, 147, 0)?;
@@ -194,12 +187,132 @@ fn textures_call(
     }
 }
 
+/// The draw pass's list (`0x0002e9e0` fills it): a byte, the entries
+/// (16 bytes: the datum, then the position) and their count.
+pub const DRAW_BYTE: u32 = 0x004c_19c0;
+pub const DRAW_LIST: u32 = 0x004c_19c4;
+pub const DRAW_COUNT: u32 = 0x004c_1a04;
+/// The draw pass's walk callback.
+pub const DRAW_CALLBACK: u32 = 0x0002_e9e0;
+
+/// The draw pass's combiner words over the zeroed block, by word index.
+pub const DRAW_COMBINER: [(u32, u32); 8] = [
+    (54, 1),
+    (53, 0x11002),
+    (34, 0x0808_1524),
+    (45, 0xc5),
+    (35, 0x0c0c_0408),
+    (46, 0xd4),
+    (8, 0x050f_0004),
+    (9, 0x0c0d_1400),
+];
+
+/// The stipple put back to full (step 2 of both setups).
+fn full_stipple(mem: &mut dyn GuestMemory, host: &dyn Host) -> Result<(), Cause> {
+    let one = f32::from_bits(word(mem, ONE)?);
+    let factor = f32::from_bits(word(mem, STIPPLE_FACTOR)?);
+    let epsilon = f32::from_bits(word(mem, STIPPLE_EPSILON)?);
+    // `fcomip` then `ja`: an unordered compare sets it too.
+    if !(epsilon > (factor - one).abs()) {
+        let row = stipple_row(mem, one)?;
+        device(host.stipple(mem, row))?;
+        put(mem, STIPPLE_FACTOR, one.to_bits())?;
+    }
+    Ok(())
+}
+
+/// The flare draw pass `0x0002df00`'s states (Code, `0x0002df2e..0x0002e16a`):
+/// the stipple, cull off, blend on, depth off (the inline depth test and
+/// depth clip pushes), no bias, `SampleAlpha` 0, the textures cleared and
+/// committed, its combiner set.
+pub fn draw_states(mem: &mut dyn GuestMemory, host: &dyn Host) -> Result<(), Cause> {
+    use crate::device_state::render_state as slot;
+    full_stipple(mem, host)?;
+    let halo = |state: u32| pass_setup::HALO_STATES + 4 * state;
+    put(mem, halo(147), 0)?;
+    pass_setup::setter(mem, host, 147, 0)?;
+    for (state, header, value) in [
+        (0x43, 0x0004_0358, 0x0001_0101),
+        (0x3b, 0x0004_0304, 1),
+        (0x3e, 0x0004_0344, 0x302),
+        (0x3f, 0x0004_0348, 1),
+        (0x4a, 0x0004_0350, 0x8006),
+        (0x3c, 0x0004_0300, 0),
+    ] {
+        pass_setup::simple(mem, host, halo(state), header, slot(state), value)?;
+    }
+    put(mem, halo(143), 0)?;
+    // The inline depth off (the W-buffer viewport refresh D3D makes when
+    // it was 2 has no native reader).
+    device(host.simple_state(mem, pass_setup::DEPTH_TEST, 0))?;
+    let clip = word(mem, pass_setup::DEPTH_CLIP_VALUE)?;
+    device(host.simple_state(mem, crate::scene_begin::DEPTH_CLIP, clip))?;
+    put(mem, slot(143), 0)?;
+    pass_setup::simple(mem, host, halo(0x39), 0x0004_0354, slot(0x39), 0x203)?;
+    pass_setup::simple(mem, host, halo(0x40), 0x0004_035c, slot(0x40), 0)?;
+    pass_setup::no_bias(mem, host)?;
+    put(mem, halo(158), 0)?;
+    pass_setup::setter(mem, host, 158, 0)?;
+    for stage in 0..4 {
+        put(mem, STAGE_REQUESTED + 4 * stage, 0)?;
+    }
+    commit_textures(mem, host, true)?;
+    for i in 0..pass_setup::COMBINER_WORDS {
+        put(mem, pass_setup::COMBINER + 4 * i, 0)?;
+    }
+    for (i, value) in DRAW_COMBINER {
+        put(mem, pass_setup::COMBINER + 4 * i, value)?;
+    }
+    pass_setup::combiner(mem, host, pass_setup::COMBINER)
+}
+
+/// `0x0002df00`: as the flares' setup to the stencil mode, [`draw_states`],
+/// the program, the walk with [`DRAW_CALLBACK`] (`0x0002e9e0` fills the
+/// list), then each listed glow through `native_flare_draw::late_glow`.
+/// EAX the list's count.
+async fn draw_setup(cx: Cx) -> EntryResult {
+    DRAW_SETUP.call();
+    let call = "flare_draw_setup";
+    let host = native_targets::installed(call);
+    let esp = cx.entry().esp;
+    cx.write(|m| begin(m, &*host, esp))
+        .unwrap_or_else(|c| unhandled(call, c));
+    cx.call(GuestCall::new(guest_layout::points::RENDER_STENCIL_MODE.base).ebx(0))
+        .await?;
+    cx.write(|m| draw_states(m, &*host))
+        .unwrap_or_else(|c| unhandled(call, c));
+    cx.write(|m| program(m, &*host))
+        .unwrap_or_else(|c| unhandled(call, c));
+    pass_setup::commit(&cx, &*host, pass_setup::BLOCK).await?;
+    let flares = cx.write(|m| -> Result<u32, MemFault> {
+        m.set_u8(DRAW_BYTE, 0)?;
+        m.set_u32(DRAW_COUNT, 0)?;
+        m.u32(FLARES)
+    })?;
+    let walk = GuestCall::new(guest_layout::points::VISIBILITY_WALK.base)
+        .edx(flares)
+        .args([flares, 0xf, 0, 0, 0, DRAW_CALLBACK]);
+    cx.call(walk).await?;
+    let count = cx.write(|m| -> Result<u32, MemFault> {
+        // The glows do not change the count.
+        let count = m.u32(DRAW_COUNT)?;
+        for i in 0..(count as i32).max(0) as u32 {
+            let entry = DRAW_LIST + 16 * i;
+            let datum = m.u32(entry)?;
+            crate::native_flare_draw::late_glow(m, datum, entry + 4);
+        }
+        Ok(count)
+    })?;
+    Ok(Ret::new(count, 0))
+}
+
 /// The counters `render.scene` reports.
 pub fn counters() -> Vec<(String, u64)> {
     FLARE_SETUP
         .counters()
         .into_iter()
         .chain(STAGE_TEXTURES.counters())
+        .chain(DRAW_SETUP.counters())
         .collect()
 }
 
@@ -212,6 +325,13 @@ pub fn place(b: &mut hooks::Builder<'_>) {
             &points::FLARE_PASS_SETUP,
             "native_flare_setup",
             |cx| -> EntryFuture { Box::pin(setup(cx)) },
+        )
+        .replaces_guest();
+    b.raw()
+        .implement_async(
+            &points::FLARE_DRAW_SETUP,
+            "native_flare_draw_setup",
+            |cx| -> EntryFuture { Box::pin(draw_setup(cx)) },
         )
         .replaces_guest();
     b.raw()
