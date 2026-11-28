@@ -1422,8 +1422,8 @@ fn every_hook_resume_site_is_in_a_kept_function() {
     let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
     let x = xbe::Xbe::parse(&data).unwrap();
     let a = analyze::analyze(&x).unwrap();
-    let entries = a.functions.keys().copied().collect();
-    let replaced = super::lift_replaced(&entries);
+    let mut replaced = super::lift_replaced();
+    replaced.entries.retain(|addr, _| a.functions.contains_key(addr));
     let keep = replaced.keep(&x, &a);
     let graph = analyze::prune::Graph::build(&x, &a);
     let mut missing = Vec::new();
