@@ -524,13 +524,7 @@ impl Glue {
                 native_render::shadow_gpu::MapKind::Depth
             };
             match map {
-                ShadowMap::Latest => (
-                    Some(
-                        crate::native_shadows_glue::latest_receiver(view, projection, kind)
-                            .ok_or(Keep::Shadow("target"))?,
-                    ),
-                    None,
-                ),
+                ShadowMap::Latest => (None, Some(latest_receiver(view, projection, kind).ok_or(Keep::Shadow("target"))?)),
                 ShadowMap::Frozen(frozen) => (None, Some(frozen.ok_or(Keep::Shadow("target"))?)),
             }
         } else {
@@ -578,6 +572,7 @@ impl Glue {
             Some(LAYER_SCISSOR),
             None,
         )?;
+        let caster_projection = if layer == CASTER_LAYER { prepared.projection } else { None };
         let pass: Box<dyn Stage> = Box::new(RunPass::new(prepared));
         // An object mask the shadow host offered a private chain draws into
         // that chain's pair, not target 10 (native-shadow-layers.md).
@@ -586,6 +581,7 @@ impl Glue {
         } else {
             None
         };
+        let privately = private.is_some();
         let pass: Box<dyn Stage> = match private {
             Some(chain) => Box::new(crate::native_shadow_chain::PrivateCasters::new(pass, chain)),
             None => pass,
@@ -595,6 +591,19 @@ impl Glue {
             frame_builder().push(FrameOp::Bind { colour, depth });
         }
         push(&*mem, frame_types::Slot::AfterLights, pass);
+        // The receivers after the casters sample what they drew, frozen
+        // here on the target they were bound to ([`latest_receiver`]).
+        if let (Some(projection), false) = (caster_projection, privately) {
+            let kind = if colour_mask {
+                native_render::shadow_gpu::MapKind::ColourMask
+            } else {
+                native_render::shadow_gpu::MapKind::Depth
+            };
+            let frozen = scene::Frozen::default();
+            *LATEST.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(LatestCaster { view: a.view, projection, kind, frozen: frozen.clone() });
+            push(&*mem, frame_types::Slot::AfterLights, scene::freeze_stage(frozen, kind));
+        }
         Ok(())
     }
 }
@@ -607,9 +616,32 @@ impl Glue {
 /// sphere (docs/graphics/native-light-tiles.md).
 const LAYER_SCISSOR: [u32; 4] = [0, 0, i32::MAX as u32, i32::MAX as u32];
 
+/// The caster layer drawn alone last: its view, projection and map kind,
+/// and the map its freeze records.
+struct LatestCaster {
+    view: u32,
+    projection: [u32; engine::shadow_constants::BLOCK_WORDS],
+    kind: native_render::shadow_gpu::MapKind,
+    frozen: scene::Frozen,
+}
+
+static LATEST: Mutex<Option<LatestCaster>> = Mutex::new(None);
+
+/// The frozen map of the caster layer drawn alone just before, if it
+/// belongs to this view, projection and map kind.
+fn latest_receiver(
+    view: u32,
+    projection: [u32; engine::shadow_constants::BLOCK_WORDS],
+    kind: native_render::shadow_gpu::MapKind,
+) -> Option<scene::Frozen> {
+    let latest = LATEST.lock().ok()?;
+    let latest = latest.as_ref()?;
+    (latest.view == view && latest.projection == projection && latest.kind == kind).then(|| latest.frozen.clone())
+}
+
 /// Where a receiver's frozen shadow map comes from.
 enum ShadowMap {
-    /// The receiver boundary that just ran (`native_shadows_glue`).
+    /// The caster layer drawn alone just before ([`latest_receiver`]).
     Latest,
     /// The caster of this light drawn from the scene, frozen on each copy
     /// in the same sequence ([`scene::Frozen`]); `None` when the light has
