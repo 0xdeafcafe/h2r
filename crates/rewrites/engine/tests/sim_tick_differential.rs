@@ -567,6 +567,7 @@ fn post_game_matches_lifted() {
 
 mod players {
     use super::*;
+    use engine::players_phases::slot as fp;
     use engine::{players_after as after, players_before as before};
 
     /// What a stubbed leaf is compared on: the registers (`a` eax, `c` ecx,
@@ -748,6 +749,23 @@ mod players {
         mem: &mut FlatMemory,
         why: &str,
     ) -> usize {
+        let args: Vec<u32> = arg.into_iter().collect();
+        compare_args(entry, leaves, seed, &args, arg.unwrap_or(0), &move |cx| f(cx, arg.unwrap_or(0)), mem, why)
+    }
+
+    /// [`compare`] for a function with `args` on the stack and `ecx` set.
+    /// A leaf's registers are `a` eax, `c` ecx, `d` edx, `b` ebx, `s` esi
+    /// and `i` edi.
+    fn compare_args(
+        entry: u32,
+        leaves: &[Leaf],
+        seed: u32,
+        args: &[u32],
+        ecx: u32,
+        f: &(dyn Fn(entry::Cx) -> EntryFuture + Send + Sync),
+        mem: &mut FlatMemory,
+        why: &str,
+    ) -> usize {
         let get = |t: u32| leaves.iter().find(|l| l.0 == t);
         let shape = |l: &Leaf, reg: &dyn Fn(char) -> u32, word: &dyn Fn(usize) -> u32| -> Vec<u32> {
             let mut v = vec![l.0];
@@ -757,16 +775,16 @@ mod players {
         };
         // The return word and the argument are on both stacks.
         assert!(mem.load(STACK, &EXIT.to_le_bytes()));
-        if let Some(a) = arg {
-            assert!(mem.load(STACK + 4, &a.to_le_bytes()));
+        for (n, a) in args.iter().enumerate() {
+            assert!(mem.load(STACK + 4 + 4 * n as u32, &a.to_le_bytes()));
         }
         // Ours.
         let mut g = FakeGuest::new();
         g.put(0, &mem.bytes);
         let run = entry::testing::run(
-            &move |cx: entry::Cx| f(cx, arg.unwrap_or(0)),
+            f,
             g,
-            Regs { esp: STACK, ecx: arg.unwrap_or(0), ..Default::default() },
+            Regs { esp: STACK, ecx, ..Default::default() },
             |c, _| Regs { eax: answer(seed, c.target), ..Default::default() },
         );
         assert!(run.result.is_ok(), "{why}: {:?}", run.result);
@@ -781,6 +799,8 @@ mod players {
                         'a' => c.eax,
                         'c' => c.ecx,
                         'd' => c.edx,
+                        'b' => c.ebx,
+                        's' => c.esi,
                         _ => c.edi,
                     }
                     .unwrap_or(0),
@@ -793,7 +813,7 @@ mod players {
         let mut code = image.original();
         code.prime(entry);
         let mut cpu = Cpu {
-            gpr: [0, arg.unwrap_or(0), 0, 0, STACK, 0, 0, 0],
+            gpr: [0, ecx, 0, 0, STACK, 0, 0, 0],
             eip: entry,
             eflags: 0x2,
             mxcsr: 0x1fa0,
@@ -810,6 +830,8 @@ mod players {
                         'a' => cpu.gpr[0],
                         'c' => cpu.gpr[1],
                         'd' => cpu.gpr[2],
+                        'b' => cpu.gpr[3],
+                        's' => cpu.gpr[6],
                         _ => cpu.gpr[7],
                     };
                     lifted_calls.push(shape(l, &reg, &w));
@@ -887,5 +909,117 @@ mod players {
             );
         }
         assert!(calls > 1000, "the cases called the leaves: {calls}");
+    }
+
+    /// The first-person slot refresh `0x167e86`: what it calls.
+    pub const SLOT: [Leaf; 10] = [
+        Leaf(fp::STATE_EVENT, "", 3, 12),
+        Leaf(fp::UNIT_TEST, "a", 0, 0),
+        Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
+        Leaf(fp::TAG_EVENT, "", 1, 4), // edi is 0 in its low word; the high word is stale
+        Leaf(fp::MANAGER_INIT, "dis", 1, 4),
+        Leaf(fp::NODE_NAME, "as", 0, 0),
+        Leaf(fp::TRANSFORM, "a", 3, 12),
+        Leaf(fp::GRAPH, "a", 0, 0),
+        Leaf(fp::BIND, "cdis", 2, 8),
+        Leaf(fp::TRACK, "adib", 1, 4),
+    ];
+
+    const FP_BLOCK: u32 = 0x0070_0000;
+
+    /// Seeds the first-person block, the session's selection table, the
+    /// objects, tags and the graph the stubs' small answers point at (page 0).
+    fn first_person_world(mem: &mut FlatMemory, r: &mut Rng) {
+        let w = |mem: &mut FlatMemory, at: u32, v: u32| put(mem, at, &v.to_le_bytes());
+        for (at, v) in [(0x4e9bc8u32, FP_BLOCK), (0x4e034c, 0x0071_0000), (0x4e0300, 0x0072_0000), (0x4e3b44, 0x0074_0000)] {
+            w(mem, at, v);
+        }
+        w(mem, 0x0071_0000 + 0x138, r.pick(&[0u32, 1, 2, 3, 3, 3]));
+        w(mem, 0x0071_0000 + 0x13c, 0x0071_1000);
+        for i in 0..4 {
+            w(mem, 0x0071_1000 + 0xbc * i + 4, r.pick(&[u32::MAX, 3, 0, 3]));
+        }
+        w(mem, 0x0072_0000 + 0x44, 0x0072_1000);
+        for k in 0..4u32 {
+            let o = 0x0073_0000 + 0x400 * k;
+            w(mem, 0x0072_1000 + 12 * k + 8, o);
+            if k < 2 {
+                for slot in 0..2 {
+                    put(mem, o + 0x212 + slot, &[r.pick(&[0xffu8, 0, 1, 2, 0, 1])]);
+                }
+                for b in 0..3 {
+                    w(mem, o + 0x218 + 4 * b, r.pick(&[u32::MAX, handle(2), handle(3), handle(2), handle(3)]));
+                }
+            } else {
+                w(mem, o, r.pick(&[0u32, 1, 2, 0x0001_0002]));
+            }
+        }
+        for t in 0..3u32 {
+            let d = 0x0075_0000 + 0x1000 * t;
+            w(mem, 0x0074_0000 + 8 + (t << 4), d);
+            w(mem, d + 0x2a8, r.pick(&[0u32, 1, 2, 3, 2, 2]));
+            w(mem, d + 0x2ac, 0x0076_0000 + 0x100 * t);
+            for i in 0..3 {
+                w(mem, 0x0076_0000 + 0x100 * t + 16 * i + 4, r.pick(&[u32::MAX, 3, 0, 3]));
+                w(mem, 0x0076_0000 + 0x100 * t + 16 * i + 0xc, r.pick(&[u32::MAX, 0x55, 0, 0x55]));
+            }
+        }
+        // The graph at page 0 (a stub answers 0 or 1): three entries.
+        w(mem, 0xc, 3);
+        w(mem, 0x10, 0x0077_0000);
+        for i in 0..3u32 {
+            put(mem, 0x0077_0000 + 0x20 * i + 8, &r.pick(&[0xffffu16, 0, 1, 2]).to_le_bytes());
+            put(mem, 0x0077_0000 + 0x20 * i + 0xa, &[r.next() as u8]);
+        }
+        for u in 0..4u32 {
+            let ub = FP_BLOCK + u * 0x20cc;
+            w(mem, ub, r.next() & 0xff);
+            w(mem, ub + 4, r.pick(&[u32::MAX, handle(0), handle(1), handle(1)]));
+            w(mem, ub + 8, r.pick(&[u32::MAX, 0, 1, 2, 3, 1]));
+            for slot in 0..2u32 {
+                let s = ub + 0xc + slot * 0x1010;
+                w(mem, s, r.next() & 0xff);
+                w(mem, s + 4, r.pick(&[0, u32::MAX, handle(2), 0x41]));
+                w(mem, s + 0xf4, r.pick(&[0, 1, 2]));
+                w(mem, s + 0xf8, r.pick(&[0, 1, 2, 3, u32::MAX]));
+                w(mem, s + 0xfc, r.pick(&[u32::MAX, 0, 1, 2]));
+                for i in 0..4 {
+                    w(mem, s + 0x1fc + 4 * i, r.pick(&[u32::MAX, 0, 1, 2]));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn first_person_slot_refresh_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let mut r = Rng(0x2468_ace1);
+        let (mut calls, mut deep) = (0, 0);
+        for case in 0..1500 {
+            let mut mem = ram.clone();
+            first_person_world(&mut mem, &mut r);
+            let (user, slot) = (r.next() % 4, r.next() % 2);
+            let seed = r.next();
+            let why = format!("case {case}: user {user} slot {slot} seed {seed:#x}");
+            let n = compare_args(
+                fp::REFRESH,
+                &SLOT,
+                seed,
+                &[user, slot],
+                0,
+                &move |cx| {
+                    Box::pin(async move {
+                        fp::refresh(&cx, 0x40, user, slot).await?;
+                        Ok(entry::Ret::new(0, 8))
+                    })
+                },
+                &mut mem,
+                &why,
+            );
+            calls += n;
+            deep += usize::from(n >= 9);
+        }
+        assert!(calls > 2000, "the cases called the leaves: {calls}");
+        assert!(deep > 20, "the cases reached the track lookups: {deep}");
     }
 }
