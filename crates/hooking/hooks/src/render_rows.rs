@@ -1,5 +1,7 @@
 //! Extension points in a native frame, after records are built, before
-//! each view is extracted, and after the last view.
+//! each view is extracted, after the last view, and around the HUD that
+//! `one_frame` draws in Rust (docs/graphics/native-hud-overlay.md, "The
+//! HUD draw in Rust").
 use std::sync::Arc;
 use runtime::Runtime;
 
@@ -9,6 +11,17 @@ pub enum At {
     View,
     ViewEnd,
     End,
+    /// Before a local user's HUD. [`Records`]: `base` the view record,
+    /// `count` the user (`[0x004b9ed8]`).
+    Hud,
+    /// The motion sensor's anchor is placed: `base` the anchor's two
+    /// floats, `count` the anchor id (2, bottom left).
+    HudSensor,
+    /// The motion sensor is drawn, or skipped. `base` and `count` as
+    /// [`At::HudSensor`].
+    HudSensorEnd,
+    /// After the user's HUD. `base` and `count` as [`At::Hud`].
+    HudEnd,
 }
 
 #[derive(Clone, Copy, Debug)]

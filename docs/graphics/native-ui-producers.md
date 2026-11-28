@@ -19,7 +19,7 @@ flowchart TD
 
 ## Where they are drawn
 
-The Rust frame (`render_bridge::one_frame::alternate`) selects the per-user HUD from the game-view record. For a local user it calls `0x001917eb`, which looks up the user's unit, draws the per-user overlays and tail-jumps to `0x0013954b`. The fade `0x00040890` and the UI layers `0x00147af1` follow, with the local player's controller and viewport. The final full-screen record selects the cinematic bars and subtitles (`0x0013c780`), split dividers (`0x0013e635`) and shared UI (window 4).
+The Rust frame (`render_bridge::one_frame::alternate`) selects the per-user HUD from the game-view record. For a local user it draws the HUD in Rust (`one_frame::hud`): the work of `0x001917eb`, which looks up the user's unit, draws the per-user overlays and tail-jumps to `0x0013954b` ([the HUD draw in Rust](native-hud-overlay.md#the-hud-draw-in-rust)). The fade `0x00040890` and the UI layers `0x00147af1` follow, with the local player's controller and viewport. The final full-screen record selects the cinematic bars and subtitles (`0x0013c780`), split dividers (`0x0013e635`) and shared UI (window 4).
 
 `0x00147af1` takes the user in EAX (-1 every user, the word at `[ebp+8]` when EAX is -1), stores it at `0x0054d598` and returns early when `0x00155f60` says so. For an index 0 to 4 it calls the render slot (`+0x14`) of three layer objects (`0x0054d62c + 0x40 * index`, `0x0054d76c + 0x38 * index`, `0x0054d884 + 0x38 * index`).
 

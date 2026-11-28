@@ -21,10 +21,11 @@ pub enum UiScope {
     FrameTail,
 }
 
-const SCOPES: [(UiScope, &Point, &Point, Option<&Point>); 5] = [
+// The HUD's scope is not here: the HUD draw is `one_frame`'s Rust, which
+// opens and closes it ([`hud_scope`]).
+const SCOPES: [(UiScope, &Point, &Point, Option<&Point>); 4] = [
     (UiScope::Layers, &UI_RENDER_LAYERS, &LAYERS_RETURN, None),
     (UiScope::Widget, &ITEM_CALL, &ITEM_RETURN, None),
-    (UiScope::Hud, &HUD_DRAW, &HUD_RETURN, Some(&HUD_HIDDEN_RETURN)),
     (UiScope::Loading, &LOADING_DRAW, &LOADING_RETURN, Some(&LOADING_EMPTY_RETURN)),
     (UiScope::Overlay, &FADE_DRAW, &FADE_RETURN, None),
 ];
@@ -100,13 +101,23 @@ fn enter(
     } else {
         (c.cpu.esp, true)
     };
-    if scope == UiScope::Hud {
-        super::kept::set_in_hud(true);
-    }
     if let Some(host) = host() {
         host.enter_ui(&mut *mem, scope, stack, eligible);
     }
     None
+}
+
+/// The HUD's scope, opened before a local user's HUD draw and closed after
+/// it (`one_frame`'s HUD in Rust). `stack` is the draw's stack pointer.
+pub(crate) fn hud_scope(mem: &mut dyn GuestMemory, open: bool, stack: u32) {
+    super::kept::set_in_hud(open);
+    if let Some(host) = host() {
+        if open {
+            host.enter_ui(mem, UiScope::Hud, stack, true);
+        } else {
+            host.leave_ui(mem, UiScope::Hud, stack);
+        }
+    }
 }
 
 /// A model widget's view, read at its item call against the call's
@@ -141,9 +152,6 @@ fn replaced(c: &mut Call<'_>, mem: &mut dyn GuestMemory, stack: u32) -> Option<T
 }
 
 fn leave(c: &mut Call<'_>, scope: UiScope) {
-    if scope == UiScope::Hud {
-        super::kept::set_in_hud(false);
-    }
     if let Some(host) = host() {
         let rt = Arc::clone(c.ctx.runtime());
         host.leave_ui(&mut *rt.memory(), scope, c.cpu.esp);

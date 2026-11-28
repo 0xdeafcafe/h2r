@@ -20,12 +20,23 @@ fn the_native_ui_defaults_on() {
 }
 
 /// The Rust HUD material is always placed: its setup hook and the quad
-/// hook come with the native UI.
+/// hook come with the native UI, and so do the sensor and the screen
+/// rectangles the black overlay draws with.
 #[test]
 fn the_rust_hud_material_is_always_placed() {
     let chains = plan("").chains;
-    for point in ["HUD_QUAD_SETUP", "HUD_QUAD_READY", "HUD_WALK", "HUD_DEFINITIONS", "HUD_SENSOR_DRAW"] {
+    for point in ["HUD_QUAD_SETUP", "HUD_QUAD_READY", "HUD_SENSOR_DRAW", "SCREEN_RECTS_BEGIN", "SCREEN_RECT"] {
         assert!(chains.values().any(|c| c.point.name == point), "{point}");
+    }
+}
+
+/// The definitions and their walks are the HUD draw's Rust
+/// (`one_frame`'s HUD), not hooks: their one guest caller never runs.
+#[test]
+fn the_hud_definitions_and_walk_have_no_hook() {
+    let chains = plan("").chains;
+    for point in ["HUD_DEFINITIONS", "HUD_WALK", "UI_HUD_DRAW"] {
+        assert!(!chains.values().any(|c| c.point.name == point), "{point}");
     }
 }
 

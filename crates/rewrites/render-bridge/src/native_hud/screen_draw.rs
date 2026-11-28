@@ -13,6 +13,11 @@
 //! (`0x002360c3`, [`bitmaps::project`]), packs the colour as `0x00131e50`
 //! does ([`bitmaps::tint`]) and strokes the closed strip of five points,
 //! one pixel wide, over the corners' pixels.
+//!
+//! The HUD's screen rectangles (`0x00036580` their state, `0x00036880`
+//! one rectangle; the black overlay `0x00159880` and its respawn text
+//! `0x00161420` draw with them) are Rust's too: the state is a `ret`, a
+//! rectangle one fill in the view's window ([`screen_rect`]).
 
 use std::sync::Arc;
 
@@ -63,8 +68,9 @@ fn outline(points: &[[i16; 2]; 5], color: [f32; 4]) -> Overlay {
     overlay
 }
 
-/// Place the pass at this point in the graph and keep its items in the scene.
-pub(super) fn place_part(mem: &mut dyn GuestMemory, part: Overlay, what: &str) {
+/// Place the pass at this point in the graph and keep its items in the
+/// scene: the one way every native UI and HUD draw reaches the sealed frame.
+pub fn place_part(mem: &mut dyn GuestMemory, part: Overlay, what: &str) {
     let part = Arc::new(part);
     let host = super::host().unwrap_or_else(|| panic!("{what}: no overlay host"));
     assert!(host.ui_pass(mem, &part), "{what}: the graph refused the overlay stage");
@@ -123,9 +129,60 @@ fn outline_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<Trans
     Ok(TransferAbi::ret(ret))
 }
 
+/// One HUD screen rectangle (`0x00036880`) as the overlay's fill: `colour`
+/// four `f32` (alpha, red, green, blue), `rect` four `i16` (top, left,
+/// bottom, right) in the view's window ([`scene_extract::hud::WINDOW`],
+/// whose top left is its origin), blended by alpha as `0x00036580` sets
+/// it. An empty rectangle covers no pixel: `None`.
+pub fn screen_rect(mem: &dyn GuestMemory, colour: u32, rect: u32) -> Result<Option<Overlay>, &'static str> {
+    let half = |at: u32, k: u32| mem.u32(at + 4 * (k / 2)).map(|w| (w >> (16 * (k % 2))) as u16 as i16);
+    let [top, left, bottom, right] = [0, 1, 2, 3].map(|k| half(rect, k));
+    let [top, left, bottom, right] = [top, left, bottom, right].map(|v| v.map(f32::from).map_err(|_| "the rectangle"));
+    let [top, left, bottom, right] = [top?, left?, bottom?, right?];
+    let window = scene_extract::hud::WINDOW;
+    let origin = [half(window, 1), half(window, 0)].map(|v| v.map(f32::from).map_err(|_| "the window"));
+    let [x, y] = [origin[0]?, origin[1]?];
+    let f = |k: u32| mem.u32(colour + 4 * k).map(f32::from_bits).map_err(|_| "the colour");
+    let [a, r, g, b] = [f(0)?, f(1)?, f(2)?, f(3)?];
+    if right <= left || bottom <= top {
+        return Ok(None);
+    }
+    let size = scene_extract::ui::CANVAS;
+    let mut part = Overlay::new(size);
+    part.push_fill(ClipRect::full(size), [x + left, y + top, x + right, y + bottom], [r, g, b, a], OverlayBlend::ALPHA)
+        .map_err(|_| "the overlay")?;
+    Ok(Some(part))
+}
+
+/// `0x00036580`: the rectangles' state, left to the fill.
+fn rects_begin_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<TransferAbi, GuestFault> {
+    let ret = ctx.memory().u32(cpu.esp)?;
+    cpu.esp = cpu.esp.wrapping_add(4);
+    Ok(TransferAbi::ret(ret))
+}
+
+/// `0x00036880`: one rectangle, listed in the scene's overlay.
+fn rect_draw_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<TransferAbi, GuestFault> {
+    let rt = Arc::clone(ctx.runtime());
+    let mut mem = rt.memory();
+    let esp = cpu.esp;
+    let ret = mem.u32(esp)?;
+    let rect = mem.u32(esp.wrapping_add(4))?;
+    match screen_rect(&*mem, cpu.eax, rect) {
+        Ok(Some(part)) => place_part(&mut *mem, part, "hud screen rectangle"),
+        Ok(None) => {}
+        Err(what) => unimplemented!("hud screen rectangle: {what} did not read"),
+    }
+    cpu.esp = esp.wrapping_add(8);
+    Ok(TransferAbi::ret(ret))
+}
+
 pub(super) fn place(b: &mut Builder<'_>) {
-    b.raw().implement(&guest_layout::points::UI_OVERLAY_RECT_DRAW, "native_ui_rect_fill", rect_call).context_only().optional().replaces_guest();
-    b.raw().implement(&guest_layout::points::UI_WIDGET_OUTLINE, "native_ui_outline", outline_call).context_only().optional().replaces_guest();
+    use guest_layout::points::{SCREEN_RECT, SCREEN_RECTS_BEGIN, UI_OVERLAY_RECT_DRAW, UI_WIDGET_OUTLINE};
+    b.raw().implement(&UI_OVERLAY_RECT_DRAW, "native_ui_rect_fill", rect_call).context_only().optional().replaces_guest();
+    b.raw().implement(&UI_WIDGET_OUTLINE, "native_ui_outline", outline_call).context_only().optional().replaces_guest();
+    b.raw().implement(&SCREEN_RECTS_BEGIN, "native_hud_screen_rects", rects_begin_call).context_only().replaces_guest();
+    b.raw().implement(&SCREEN_RECT, "native_hud_screen_rect", rect_draw_call).context_only().replaces_guest();
 }
 
 #[cfg(test)]
@@ -138,6 +195,33 @@ mod tests {
     fn the_strip_goes_round_the_rectangle_and_closes() {
         let points = strip(|x, y| [x as i16, y as i16], [10, 20, 50, 80]);
         assert_eq!(points, [[20, 10], [20, 50], [80, 50], [80, 10], [20, 10]]);
+    }
+
+    /// A HUD rectangle is a fill in its view's window: the black overlay
+    /// over the bottom right view of four, its colour alpha first.
+    #[test]
+    fn a_screen_rectangle_is_one_fill_in_its_window() {
+        use guest_layout::testing::FakeGuest;
+        let mut m = FakeGuest::new();
+        let window = scene_extract::hud::WINDOW;
+        for (i, v) in [240u16, 320, 480, 640].into_iter().enumerate() {
+            m.put_u16(window + 2 * i as u32, v);
+        }
+        let (colour, rect) = (0x1000, 0x1100);
+        for (i, v) in [0.5f32, 0.0, 0.0, 0.0].into_iter().enumerate() {
+            m.put_f32(colour + 4 * i as u32, v);
+        }
+        for (i, v) in [0u16, 0, 240, 320].into_iter().enumerate() {
+            m.put_u16(rect + 2 * i as u32, v);
+        }
+        let part = screen_rect(&m, colour, rect).unwrap().expect("one fill");
+        assert_eq!(part.items.len(), 1);
+        let item = &part.items[0];
+        assert_eq!(item.kind, frame_scene::OverlayKind::Fill);
+        assert_eq!(item.material.blend, OverlayBlend::ALPHA);
+        // An empty rectangle draws nothing.
+        m.put_u16(rect + 6, 0);
+        assert!(screen_rect(&m, colour, rect).unwrap().is_none());
     }
 
     /// Each segment is a pixel-wide rectangle covering both end pixels.

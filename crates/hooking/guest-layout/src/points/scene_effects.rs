@@ -175,8 +175,6 @@ pub fn instruction_entries() -> impl Iterator<Item = u32> {
         ITEM_RETURN.base,
         LIST_READY.base,
         LIST_DONE.base,
-        HUD_RETURN.base,
-        HUD_HIDDEN_RETURN.base,
         LOADING_RETURN.base,
         LOADING_EMPTY_RETURN.base,
         SCREEN_QUAD_READY.base,

@@ -34,6 +34,8 @@ pub const ID: &str = "native-hud";
 
 pub use hud_overlay::HudTagQuad;
 pub use ui::UiScope;
+pub(crate) use ui::hud_scope;
+pub use screen_draw::{place_part, screen_rect};
 pub use ui_overlay::MenuRefusal;
 pub use walk::{WalkQuad, WalkText, WalkWidget};
 
@@ -371,11 +373,6 @@ pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut dyn GuestMemory, stac
     Some(TransferAbi::resume(ITEM_CONTINUATION))
 }
 
-/// The stack argument `n` of a call at its entry.
-fn argument(mem: &dyn GuestMemory, esp: u32, n: u32) -> Option<u32> {
-    mem.u32(esp.checked_add(4 + 4 * n)?).ok()
-}
-
 /// A widget's draw: the host's quads, then the globals the guest's draw
 /// would leave. A host that does not draw it panics.
 fn own_widget(mem: &mut dyn GuestMemory, widget: &WalkWidget, last: &[(u32, u32)]) {
@@ -504,27 +501,22 @@ fn screen_call(mem: &mut dyn GuestMemory, fp: walk::Fp, stack: u32, draw: &walk:
     native_post::screen_effect(mem, draw.effect, esp, native_post::Fp { mxcsr: fp.mxcsr, x87_control: fp.control })
 }
 
-/// `HUD_DEFINITIONS`' hook: the definitions the record names, walked in
-/// the guest's order by Rust's own walks, and the body left out.
-fn place_definitions(b: &mut Builder) {
-    b.raw().before(&points::HUD_DEFINITIONS, "native_hud_definitions", |c| {
-        let rt = Arc::clone(c.ctx.runtime());
-        let (user, record) = (c.cpu.edi, c.cpu.esi);
-        let fp = walk::Fp { mxcsr: c.cpu.mxcsr, control: c.cpu.x87.control };
-        {
-            let mut mem = rt.memory();
-            let walks = definitions::walks(&*mem, record);
-            // The body's first write (`0x001394bf`).
-            if let Err(what) = definitions::bind(&mut *mem, record) {
-                unimplemented!("hud definitions: {what} did not read for the record at {record:#x}");
-            }
-            for w in &walks {
-                let walked = walk::enter(&*mem, w.datum, user, record, w.slot);
-                own_walk(&mut *mem, fp, c.cpu.esp, &walked);
-            }
-        }
-        c.ret(0).map(Flow::Return)
-    }).context_only().optional();
+/// The HUD record's definitions (`HUD_DEFINITIONS`, `0x001394b9`, whose
+/// one caller is the HUD draw `one_frame` makes in Rust): the record bound
+/// into the UI globals, then each definition it names walked in the
+/// guest's order by Rust's own walk ([`definitions`], [`walk`]). `stack`
+/// is free stack a screen-effect widget's call builds its frame under
+/// ([`screen_call`]).
+pub(crate) fn walk_definitions(mem: &mut dyn GuestMemory, record: u32, user: u32, fp: walk::Fp, stack: u32) {
+    let walks = definitions::walks(&*mem, record);
+    // The body's first write (`0x001394bf`).
+    if let Err(what) = definitions::bind(mem, record) {
+        unimplemented!("hud definitions: {what} did not read for the record at {record:#x}");
+    }
+    for w in &walks {
+        let walked = walk::enter(&*mem, w.datum, user, record, w.slot);
+        own_walk(mem, fp, stack, &walked);
+    }
 }
 
 /// The motion sensor ([`sensor`]): the call of `HUD_SENSOR_DRAW` is
@@ -548,26 +540,6 @@ fn place_sensor(b: &mut Builder) {
         }
         c.ret(0).map(Flow::Return)
     }).after_feature("h1-hud-text").context_only().optional();
-}
-
-/// The walk's hook ([`walk`]): Rust's walk of the definition at `HUD_WALK`,
-/// the guest's walk left out.
-fn place_walk(b: &mut Builder) {
-    b.raw().before(&points::HUD_WALK, "native_hud_walk", |c| {
-        let rt = Arc::clone(c.ctx.runtime());
-        {
-            let mut mem = rt.memory();
-            let esp = c.cpu.esp;
-            let (Some(player), Some(record), Some(slot)) = (argument(&*mem, esp, 0), argument(&*mem, esp, 1), argument(&*mem, esp, 2)) else {
-                unimplemented!("hud walk: the walk's arguments did not read (esp {esp:#x})");
-            };
-            let fp = walk::Fp { mxcsr: c.cpu.mxcsr, control: c.cpu.x87.control };
-            let walked = walk::enter(&*mem, c.cpu.eax, player, record, slot);
-            own_walk(&mut *mem, fp, c.cpu.esp, &walked);
-        }
-        // The walk is left out: its widgets are drawn.
-        c.ret(12).map(Flow::Return)
-    }).context_only().optional();
 }
 
 pub struct NativeHud;
@@ -632,8 +604,6 @@ impl Feature for NativeHud {
             }
             Ok(Flow::Return(TransferAbi::resume(HUD_QUAD_TAIL)))
         }).context_only().optional();
-        place_walk(b);
-        place_definitions(b);
         place_sensor(b);
         b.raw().before(&HUD_QUAD_READY, "native_hud_walk_quad", |c| {
             let rt = Arc::clone(c.ctx.runtime());

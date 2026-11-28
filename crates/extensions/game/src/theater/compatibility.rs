@@ -657,7 +657,7 @@ mod tests {
                 manifest: hooks::Manifest::new("render-aspect", "Recorded simulation fixture"),
                 build: |b: &mut hooks::Builder| {
                     b.guest_alloc(8, runtime::guest::Permissions::RW)?;
-                    b.raw().before(&points::UI_HUD_DRAW, "HUD observer", |_| Ok(hooks::Flow::Continue));
+                    b.raw().before(&points::RENDER_FRAME, "frame observer", |_| Ok(hooks::Flow::Continue));
                     b.tick().after("recorded tick observer", |_| Ok(()));
                     Ok(())
                 },
@@ -676,7 +676,7 @@ mod tests {
         let (player, playback) = plan(true);
         assert_eq!(recording.allocs, player.allocs.iter().copied()
             .filter(|alloc| !alloc.presentation_only).collect::<Vec<_>>());
-        assert!(player.chains[&points::UI_HUD_DRAW.base].shadow.is_some());
+        assert!(player.chains[&points::RENDER_FRAME.base].shadow.is_some());
         assert_eq!(hook_digest(&recording, &recorded), hook_digest(&player, &playback));
     }
 

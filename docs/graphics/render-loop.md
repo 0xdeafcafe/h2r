@@ -49,9 +49,24 @@ The game view builds its projection from the camera in the view record. Its BSP
 portal flood supplies the visible clusters, placements and object handles.
 The native stages use that selection and the view's scene items.
 
-The alternate
-record draws full-screen UI after the per-player overlays. At present the scene
-seal hands the frame to the render owner.
+After a game view's passes `one_frame::alternate::player` draws the
+player's HUD in Rust (`one_frame::hud`; [the HUD draw in
+Rust](native-hud-overlay.md#the-hud-draw-in-rust)), then the fade and the
+controller's UI. The alternate record draws full-screen UI after the
+per-player overlays. The scene seal hands the frame to the render owner.
+
+The guest calls left in the view entries (`one_frame::menu` and
+`one_frame::alternate`'s `GUEST_CALLS`) are UI and cache work. Every draw
+they reach is a native seam, so none reaches D3D:
+
+| Call | What it draws through |
+|---|---|
+| UI walk `0x00147af1` | the string draw, rectangle fill, widget outline, modal blur, list claims and shader quads (`native_hud`) |
+| movie tick `0x00156040` | bink-hle's overrides and `native_movie` |
+| loading `0x00213f10`, `0x00214940` | nothing: the map cache's status |
+| progress `0x002233a0` | the string draw |
+| fade `0x00040890` | nothing: its body is Rust's (`native_hud::fade`) |
+| cinematic overlays `0x0013c780`, split dividers `0x0013e635` | the rectangle fill, the string draw and the UI's inline rectangle |
 
 Theater, spectator and pogo can select private camera records at frame start.
 Per-view callbacks run before camera extraction. At frame end the pose and

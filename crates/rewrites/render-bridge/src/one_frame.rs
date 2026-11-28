@@ -2,6 +2,7 @@
 
 mod alternate;
 mod game;
+mod hud;
 mod late;
 pub(crate) mod menu;
 mod tail;
@@ -38,7 +39,7 @@ fn sim_locals() -> vr::Locals {
     }
 }
 
-async fn draw_record(cx: &Cx, addr: u32, fpu: Fpu) -> Result<(), EntryError> {
+async fn draw_record(cx: &Cx, addr: u32, fpu: Fpu, rows: hud::Rows<'_>) -> Result<(), EntryError> {
     if cx.read(|m| m.u32(addr))? != 0 {
         return alternate::draw(cx, addr, fpu).await;
     }
@@ -47,7 +48,7 @@ async fn draw_record(cx: &Cx, addr: u32, fpu: Fpu) -> Result<(), EntryError> {
     let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack))?;
     crate::native_first_person::frame_prepare(cx).await?;
     cx.write(|m| game::draw_view(m, key, camera, fpu, stack))?;
-    alternate::player(cx, addr).await
+    alternate::player(cx, addr, fpu, rows).await
 }
 
 fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAbi, GuestFault> {
@@ -93,7 +94,8 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
                             count: 1,
                         };
                         render_rows::run(&rt, At::View, &mut view);
-                        let drawn = draw_record(&cx, view.base, fpu).await;
+                        let rows = |at: At, r: &mut Records| render_rows::run(&rt, at, r);
+                        let drawn = draw_record(&cx, view.base, fpu, &rows).await;
                         render_rows::run(&rt, At::ViewEnd, &mut view);
                         drawn?;
                     }
@@ -129,6 +131,7 @@ pub fn install(b: &mut Builder) {
         .replaces_guest();
     b.calls_guest_slice(GUEST_CALLS);
     b.calls_guest_slice(alternate::GUEST_CALLS);
+    b.calls_guest_slice(hud::GUEST_CALLS);
     b.calls_guest_slice(game::GUEST_CALLS);
     menu::install(b);
     b.raw()

@@ -1,0 +1,387 @@
+//! A local user's HUD in Rust: the work of `0x001917eb` and of the HUD
+//! render it jumps to, `0x0013954b` (docs/graphics/native-hud-overlay.md,
+//! "The HUD draw in Rust"). Neither guest body runs.
+//!
+//! | Guest | Rust |
+//! |---|---|
+//! | `0x001917eb`: the unit's navpoints (`0x0019188c`, `0x00192129`, `0x0024da7d`) and the messages (`0x0024cf66`) | the same tests, then the same calls |
+//! | HUD hidden (`HUD_SHOWN` false): `0x0013ac42` | the same |
+//! | the HUD's fade scale into `0x004e69c0` (`0x001591e0`, `0x00139296`) | the call, then the store in Rust |
+//! | `LAYER_BEGIN` `0x00044370` and `LAYER_END` `0x000445d0` (the restore-stipple `SetStipple`) | not made: the HUD's draws are the scene overlay's |
+//! | the record (`0x0013992a`, `0x001393f3`) and its definitions (`HUD_DEFINITIONS`) | the record calls, then [`native_hud::walk_definitions`] |
+//! | the motion sensor's anchor and point (`0x0013a690`, `0x001396c7`, `0x0047ff40`) | the calls, the point in Rust ([`sensor_point`]), the render rows around it |
+//! | the sensor (`HUD_SENSOR_DRAW`), the engine's HUD (`0x0015ea50`), the indicators (`0x00200462`), the training text (`0x001e6fe0`), the black overlay (`HUD_BLACK_OVERLAY`) | the calls: their draws are Rust's (the sensor, shader quads, strings and screen rectangles) |
+//! | `[[0x00510c4c] + 0x1bc] = 0` | the same |
+//!
+//! The calls keep their frames under [`FRAME`] bytes of the entry's stack,
+//! where the record and the sensor's point live.
+
+use engine::light_constants::Fpu;
+use guest_layout::entry::{Cx, EntryError, GuestCall};
+use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::points::{HUD_BLACK_OVERLAY, HUD_SENSOR_DRAW, HUD_SHOWN};
+use hooks::render_rows::{At, Records};
+
+use crate::native_hud::{self, definitions, walk};
+
+/// The local user whose HUD is drawn.
+const DRAW_USER: u32 = 0x004b_9ed8;
+/// The HUD's gates: navpoints at `+0`, messages at `+2`.
+const HUD_GATE: u32 = 0x0051_0c98;
+/// The unit table: its data at `+0x44`, a unit's record `0x21c` bytes.
+const UNITS: u32 = 0x004e_8c24;
+/// The UI globals' HUD scale (`f32`).
+const UI_SCALE: u32 = 0x1d8;
+/// The four users' HUD scales (`f32`).
+const SCALES: u32 = 0x004e_69c0;
+/// The four users' kept HUD records.
+const RECORDS: u32 = 0x004e_69d0;
+const RECORD_SIZE: u32 = 0x270;
+/// A record's sensor word: the sensor draws when it is -1.
+const RECORD_SENSOR: u32 = 0x3c;
+/// The screen slots' sensor offsets, two `i16` a slot.
+const SENSOR_OFFSETS: u32 = 0x0047_ff40;
+/// The sensor's anchor: bottom left.
+const SENSOR_ANCHOR: u32 = 2;
+/// The screen slot table the sensor's slot is looked up in.
+const SENSOR_SLOTS: u32 = 4;
+/// The layer `0x00044370` would open for the HUD; the record fill's EDI.
+const HUD_LAYER: u32 = 0x18;
+
+const USER_UNIT: u32 = 0x0014_de70;
+const UNIT_SHOWN: u32 = 0x0015_9170;
+const USER_MODE: u32 = 0x0015_5760;
+const NAVPOINTS: u32 = 0x0019_188c;
+const NAVPOINT_LINES: u32 = 0x0019_2129;
+const NAVPOINT_LABELS: u32 = 0x0024_da7d;
+const MESSAGES: u32 = 0x0024_cf66;
+const HIDDEN: u32 = 0x0013_ac42;
+const FADE_SCALE: u32 = 0x0015_91e0;
+const ENGINE_OVERLAY: u32 = 0x0015_dea0;
+const UNIT_OVERLAY: u32 = 0x0016_1b60;
+const RECORD_FILL: u32 = 0x0013_992a;
+const RECORD_KEEP: u32 = 0x0013_93f3;
+const SENSOR_SHOWN: u32 = 0x0015_fef0;
+const SENSOR_SLOT: u32 = 0x0013_a690;
+const ANCHOR: u32 = 0x0013_96c7;
+const ENGINE_HUD: u32 = 0x0015_ea50;
+const INDICATORS: u32 = 0x0020_0462;
+const TRAINING: u32 = 0x001e_6fe0;
+
+pub(super) const GUEST_CALLS: &[u32] = &[
+    USER_UNIT,
+    UNIT_SHOWN,
+    USER_MODE,
+    NAVPOINTS,
+    NAVPOINT_LINES,
+    NAVPOINT_LABELS,
+    MESSAGES,
+    HUD_SHOWN.base,
+    HIDDEN,
+    FADE_SCALE,
+    ENGINE_OVERLAY,
+    UNIT_OVERLAY,
+    RECORD_FILL,
+    RECORD_KEEP,
+    SENSOR_SHOWN,
+    SENSOR_SLOT,
+    ANCHOR,
+    HUD_SENSOR_DRAW.base,
+    ENGINE_HUD,
+    INDICATORS,
+    TRAINING,
+    HUD_BLACK_OVERLAY.base,
+];
+
+/// Bytes under the entry's stack the HUD keeps: the record, the sensor's
+/// anchor and point, and below them the walks' free stack.
+pub(super) const FRAME: u32 = 0x300;
+const RECORD_AT: u32 = 0x280;
+const ANCHOR_AT: u32 = 0x290;
+const POINT_AT: u32 = 0x298;
+
+/// The render rows the HUD runs ([`At::Hud`] and the rest), as
+/// `hooks::render_rows::run` runs them.
+pub(super) type Rows<'a> = &'a (dyn Fn(At, &mut Records) + Send + Sync);
+
+fn call(target: u32) -> GuestCall {
+    GuestCall::new(target).reserve(FRAME)
+}
+
+/// `cvttss2si`: toward zero, out of range the integer indefinite.
+fn truncate(v: f32) -> i32 {
+    if v.is_nan() || !(-2_147_483_648.0..2_147_483_648.0).contains(&v) {
+        i32::MIN
+    } else {
+        v as i32
+    }
+}
+
+/// The sensor's point (`0x00139630`..`0x0013967a`): the slot's offset plus
+/// the anchor, less the window's top left, each truncated to `i16`.
+pub(super) fn sensor_point(mem: &dyn GuestMemory, slot: u32, anchor: [f32; 2]) -> Result<[i16; 2], MemFault> {
+    let at = SENSOR_OFFSETS.wrapping_add(slot.wrapping_mul(4));
+    let offset = [m16(mem, at)?, m16(mem, at + 2)?];
+    let window = scene_extract::hud::WINDOW;
+    let corner = [m16(mem, window + 2)?, m16(mem, window)?];
+    Ok([0, 1].map(|k| truncate(f32::from(offset[k]) + anchor[k] - f32::from(corner[k])) as i16))
+}
+
+fn m16(mem: &dyn GuestMemory, at: u32) -> Result<i16, MemFault> {
+    mem.u16(at).map(|v| v as i16)
+}
+
+/// The HUD of the view at `view` for its user, inside the HUD's scope and
+/// its [`At::Hud`] and [`At::HudEnd`] rows.
+pub(super) async fn draw(cx: &Cx, view: u32, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
+    let user = cx.read(|m| m.u32(DRAW_USER))?;
+    let stack = cx.entry().esp;
+    let mut records = Records { base: view, count: user };
+    cx.write(|m| native_hud::hud_scope(m, true, stack));
+    rows(At::Hud, &mut records);
+    let drawn = async {
+        navpoints(cx, user).await?;
+        render(cx, fpu, rows).await
+    }
+    .await;
+    cx.write(|m| native_hud::hud_scope(m, false, stack));
+    rows(At::HudEnd, &mut records);
+    drawn
+}
+
+/// `0x001917eb` before its jump: the unit's navpoints and the messages.
+async fn navpoints(cx: &Cx, user: u32) -> Result<(), EntryError> {
+    let unit = cx.call(call(USER_UNIT).ecx(user)).await?.eax;
+    if unit == u32::MAX || cx.call(call(UNIT_SHOWN).ecx(unit)).await?.eax as u8 == 0 {
+        return Ok(());
+    }
+    let mode = cx.call(call(USER_MODE).eax(user)).await?.eax as u16;
+    let index = (unit & 0xffff).wrapping_mul(0x21c);
+    let gate = cx.read(|m| m.u32(HUD_GATE))?;
+    if cx.read(|m| m.u8(gate))? != 0 {
+        let near = !matches!(mode, 2 | 3)
+            && cx.read(|m| {
+                let data = m.u32(m.u32(UNITS)?.wrapping_add(0x44))?;
+                m.u32(data.wrapping_add(0x2c).wrapping_add(index))
+            })? != u32::MAX;
+        cx.call(call(NAVPOINTS).ebx(u32::from(near)).esi(index).edi(user).args([user])).await?;
+        if near {
+            cx.call(call(NAVPOINT_LINES).ecx(user)).await?;
+            cx.call(call(NAVPOINT_LABELS).ecx(user)).await?;
+        }
+    }
+    let gate = cx.read(|m| m.u32(HUD_GATE))?;
+    if cx.read(|m| m.u8(gate.wrapping_add(2)))? != 0 {
+        cx.call(call(MESSAGES).args([user])).await?;
+    }
+    Ok(())
+}
+
+/// The HUD render `0x0013954b`.
+async fn render(cx: &Cx, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
+    if cx.call(call(HUD_SHOWN.base)).await?.eax as u8 == 0 {
+        let user = cx.read(|m| m.u32(DRAW_USER))?;
+        cx.call(call(HIDDEN).edx(user)).await?;
+        return Ok(());
+    }
+    let user = cx.read(|m| m.u32(DRAW_USER))?;
+    let unit = cx.call(call(USER_UNIT).ecx(user)).await?.eax;
+    let scale = cx.call(call(FADE_SCALE).eax(unit).ecx(user).edx(user)).await?.xmm0 as u32;
+    // `0x0013957a` and `0x00139296`: the scale times the UI's, kept for
+    // users 0 to 3.
+    cx.write(|m| {
+        let ui = m.u32(definitions::UI)?;
+        let scale = f32::from_bits(scale) * f32::from_bits(m.u32(ui.wrapping_add(UI_SCALE))?);
+        if (0..4).contains(&(user as i32)) {
+            m.set_u32(SCALES + 4 * user, scale.to_bits())?;
+        }
+        Ok::<_, MemFault>(())
+    })?;
+    let overlay_only = cx.call(call(ENGINE_OVERLAY)).await?.eax as u8 != 0
+        && cx.call(call(UNIT_OVERLAY).ecx(unit)).await?.eax as u8 != 0;
+    if !overlay_only {
+        widgets(cx, user, unit, fpu, rows).await?;
+    }
+    cx.call(call(HUD_BLACK_OVERLAY.base)).await?;
+    cx.write(|m| {
+        let ui = m.u32(definitions::UI)?;
+        m.set_u32(ui.wrapping_add(definitions::UI_RECORD), 0)
+    })?;
+    Ok(())
+}
+
+/// The record, its definitions, the sensor and the HUD's other producers
+/// (`0x001395af`..`0x0013969f`).
+async fn widgets(cx: &Cx, user: u32, unit: u32, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
+    let esp = cx.entry().esp;
+    let record = esp.wrapping_sub(RECORD_AT);
+    cx.call(call(RECORD_FILL).eax(record).ebx(user).edi(HUD_LAYER).args([user])).await?;
+    let fresh = cx.call(call(RECORD_KEEP).ebx(user).esi(record).edi(user)).await?.eax as u8 != 0;
+    let kept = RECORDS.wrapping_add(user.wrapping_mul(RECORD_SIZE));
+    let fp = walk::Fp { mxcsr: fpu.mxcsr, control: fpu.x87_control };
+    let free = esp.wrapping_sub(FRAME);
+    cx.write(|m| {
+        if fresh {
+            native_hud::walk_definitions(m, record, user, fp, free);
+            let mut bytes = vec![0; RECORD_SIZE as usize];
+            m.read(record, &mut bytes)?;
+            m.write(kept, &bytes)
+        } else {
+            native_hud::walk_definitions(m, kept, user, fp, free);
+            Ok(())
+        }
+    })?;
+    if cx.call(call(SENSOR_SHOWN).args([unit])).await?.eax as u8 != 0
+        && cx.read(|m| m.u16(record.wrapping_add(RECORD_SENSOR)))? == u16::MAX
+    {
+        let anchor = esp.wrapping_sub(ANCHOR_AT);
+        let slot = cx.call(call(SENSOR_SLOT).args([SENSOR_SLOTS])).await?.eax;
+        cx.call(call(ANCHOR).eax(SENSOR_ANCHOR).esi(anchor).edi(slot)).await?;
+        let mut group = Records { base: anchor, count: SENSOR_ANCHOR };
+        rows(At::HudSensor, &mut group);
+        let point = esp.wrapping_sub(POINT_AT);
+        cx.write(|m| {
+            let at = [m.u32(anchor)?, m.u32(anchor + 4)?].map(f32::from_bits);
+            let [x, y] = sensor_point(m, slot, at)?;
+            m.set_u16(point, x as u16)?;
+            m.set_u16(point + 2, y as u16)
+        })?;
+        if user != u32::MAX {
+            cx.call(call(HUD_SENSOR_DRAW.base).eax(point).ecx(user)).await?;
+        }
+        rows(At::HudSensorEnd, &mut group);
+    }
+    cx.call(call(ENGINE_HUD).eax(user)).await?;
+    cx.call(call(INDICATORS).eax(user).ebx(user)).await?;
+    cx.call(call(TRAINING).eax(user).ebx(user)).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::entry::{self, Regs};
+    use guest_layout::testing::FakeGuest;
+    use std::sync::Mutex;
+
+    const STACK: u32 = 0x0080_0000;
+    const UI_GLOBALS: u32 = 0x0060_0000;
+    const USER: u32 = 1;
+
+    fn guest() -> FakeGuest {
+        let mut g = FakeGuest::new();
+        g.map(STACK - 0x1000, 0x1000);
+        g.put_u32(DRAW_USER, USER);
+        g.put_u32(definitions::UI, UI_GLOBALS);
+        g.put_f32(UI_GLOBALS + UI_SCALE, 0.5);
+        g.put_u32(UI_GLOBALS + definitions::UI_RECORD, 0x1234);
+        g.map(SCALES, 16);
+        g
+    }
+
+    /// Runs the HUD of view 0x5000 on `g`, each guest call answered by
+    /// `answer`, and returns the calls' targets and the rows in order.
+    fn run(g: FakeGuest, answer: impl Fn(u32) -> Regs) -> (Vec<GuestCall>, Vec<At>, FakeGuest) {
+        let rows: &'static Mutex<Vec<At>> = Box::leak(Box::new(Mutex::new(Vec::new())));
+        let f = move |cx: Cx| -> guest_layout::entry::EntryFuture {
+            Box::pin(async move {
+                let fpu = Fpu { mxcsr: 0x1f80, x87_control: 0x27f };
+                let record = |at: At, _: &mut Records| rows.lock().unwrap().push(at);
+                draw(&cx, 0x5000, fpu, &record).await?;
+                Ok(guest_layout::entry::Ret::new(0, 0))
+            })
+        };
+        let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, _| answer(c.target));
+        assert!(run.result.is_ok());
+        let rows = rows.lock().unwrap().clone();
+        (run.calls, rows, run.guest)
+    }
+
+    fn targets(calls: &[GuestCall]) -> Vec<u32> {
+        calls.iter().map(|c| c.target).collect()
+    }
+
+    fn al(v: u32) -> Regs {
+        Regs { eax: v, ..Default::default() }
+    }
+
+    /// No D3D: neither the HUD's layer begin nor its end (whose
+    /// restore-stipple branch called `SetStipple`) is called.
+    const LAYER_BEGIN: u32 = 0x0004_4370;
+    const LAYER_END: u32 = 0x0004_45d0;
+
+    #[test]
+    fn a_hidden_hud_clears_its_record_and_draws_nothing() {
+        let (calls, rows, _) = run(guest(), |t| match t {
+            USER_UNIT => al(u32::MAX),
+            _ => al(0),
+        });
+        assert_eq!(targets(&calls), [USER_UNIT, HUD_SHOWN.base, HIDDEN]);
+        assert_eq!(calls[2].edx, Some(USER));
+        assert_eq!(rows, [At::Hud, At::HudEnd]);
+    }
+
+    #[test]
+    fn a_dead_unit_draws_only_the_black_overlay_and_no_layer() {
+        let (calls, rows, g) = run(guest(), |t| match t {
+            USER_UNIT => al(u32::MAX),
+            HUD_SHOWN_ADDR | ENGINE_OVERLAY | UNIT_OVERLAY => al(1),
+            FADE_SCALE => Regs { xmm0: u128::from(3.0f32.to_bits()), ..Default::default() },
+            _ => al(0),
+        });
+        assert_eq!(
+            targets(&calls),
+            [USER_UNIT, HUD_SHOWN.base, USER_UNIT, FADE_SCALE, ENGINE_OVERLAY, UNIT_OVERLAY, HUD_BLACK_OVERLAY.base],
+        );
+        assert!(!targets(&calls).iter().any(|t| [LAYER_BEGIN, LAYER_END].contains(t)));
+        assert!(calls.iter().all(|c| c.reserve == FRAME));
+        assert_eq!(f32::from_bits(g.u32(SCALES + 4 * USER).unwrap()), 1.5);
+        assert_eq!(g.u32(UI_GLOBALS + definitions::UI_RECORD).unwrap(), 0);
+        assert_eq!(rows, [At::Hud, At::HudEnd]);
+    }
+
+    const HUD_SHOWN_ADDR: u32 = HUD_SHOWN.base;
+
+    #[test]
+    fn the_navpoints_and_messages_come_before_the_render() {
+        let mut g = guest();
+        let gate = 0x0061_0000;
+        g.put_u32(HUD_GATE, gate);
+        g.put_u8(gate, 1);
+        g.put_u8(gate + 2, 1);
+        let unit = 0x0002_0003;
+        let data = 0x0062_0000;
+        g.put_u32(UNITS, 0x0063_0000);
+        g.put_u32(0x0063_0000 + 0x44, data);
+        g.put_u32(data + 0x2c + 3 * 0x21c, 7);
+        let (calls, _, _) = run(g, |t| match t {
+            USER_UNIT => al(unit),
+            UNIT_SHOWN => al(1),
+            USER_MODE => al(1),
+            _ => al(0),
+        });
+        assert_eq!(
+            targets(&calls)[..7],
+            [USER_UNIT, UNIT_SHOWN, USER_MODE, NAVPOINTS, NAVPOINT_LINES, NAVPOINT_LABELS, MESSAGES],
+        );
+        assert_eq!(calls[3].ebx, Some(1));
+        assert_eq!(calls[3].args, [USER]);
+        assert_eq!(calls[6].args, [USER]);
+        assert_eq!(targets(&calls)[7..], [HUD_SHOWN.base, HIDDEN]);
+    }
+
+    /// The point is the slot's offset plus the anchor, less the window's
+    /// corner: the bottom right view of four.
+    #[test]
+    fn the_sensor_point_is_in_the_window() {
+        let mut g = FakeGuest::new();
+        let window = scene_extract::hud::WINDOW;
+        for (i, v) in [240u16, 320, 480, 640].into_iter().enumerate() {
+            g.put_u16(window + 2 * i as u32, v);
+        }
+        g.put_u16(SENSOR_OFFSETS + 4 * 2, 30u16).put_u16(SENSOR_OFFSETS + 4 * 2 + 2, (-40i16) as u16);
+        assert_eq!(sensor_point(&g, 2, [350.5, 470.9]).unwrap(), [60, 190]);
+        assert_eq!(truncate(f32::NAN), i32::MIN);
+        assert_eq!(truncate(-1.9), -1);
+    }
+}
