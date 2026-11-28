@@ -2157,7 +2157,7 @@ mod tests {
             let plan = OverlayPlan::new(&all, [width, height], &NoGlyphs);
             let (encoded, stats) = gpu.prepare(&ctx.device, &view, &plan, &textures).unwrap();
             assert_eq!((stats.refused_material, stats.refused_texture), (0, 0));
-            assert_eq!(stats.batches, 6, "four in the target, the fill and the composite");
+            assert_eq!(stats.batches, 5, "the blip, filter and mask in the target, the fill and the composite");
             let mut encoder = ctx.device.create_command_encoder(&Default::default());
             (encoded.commands)(&mut encoder);
             ctx.queue.submit([encoder.finish()]);

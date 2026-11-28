@@ -226,6 +226,8 @@ flowchart LR
   P --> C[composite: centre and value]
   B --> H[Host::motion_sensor]
   C --> H
+  H --> L[sensor::overlay: target 0x1d offscreen + composite quad]
+  L --> O[HUD list, place_hud]
 ```
 
 | Part | Guest | Rust |
@@ -237,18 +239,29 @@ flowchart LR
 | Ring | `[0x0051e994] + 0x2f0 * user`: ten frames of `0x44` bytes, sixteen 4-byte blips (x, y, type, size index) and the count at `+0x40`; step `i` reads frame `([[0x0051e994] + 0xbc0] + i) % 10` | `hud_sensor::draw` |
 | Step values | `a = (10 - i) * 0.1`; shade `a * a`; swell `pow(1 - a, 3.5) * 7 + 1` on the x87 | the SSE and x87 models, `function_eval::pow` |
 | Blip | type 0 is none; size `base * swell + [0x0047ff9c + 4 * index]`, `base` 1 or, for type 6, `(sin(ticks * seconds a tick * pi) + 1) / 30 + 1`; colour `0x00445320 + 12 * type` | `hud_sensor::Blip` |
-| Blip quad | the draw `0x00254490` takes the HUD interface's bitmap (`[[0x004e034c] + 0x114]` when `+0x110` is set: the first bitmap of the tags at `+0x64` and `+0x6c`, the second for a pulsing blip, resident when its `+0x70` is past `[0x004e6488]`) and pushes one quad: colour (register 5) the blip's colour times its shade, alpha `[0x0045dbc0]`; corners at the position plus and minus half the size (`[0x0045dc0c]`), y up first; coordinates 0 and 1 (register 1); depth `[0x0045dd40]`; SSE in the body's order | `hud_sensor::blip_draw` over a call frame `sensor::plan` writes on free stack below the hook's: one `BlipDraw` for each blip |
+| Blip quad | the draw `0x00254490` takes the HUD interface's bitmap (`[[0x004e034c] + 0x114]` when `+0x110` is set: the first bitmap of the tags at `+0x64` and `+0x6c`, the second for a pulsing blip; the texture cache's residency check is not made, the overlay decodes the tag's image from the map) and pushes one quad: colour (register 5) the blip's colour times its shade, alpha `[0x0045dbc0]`; corners at the position plus and minus half the size (`[0x0045dc0c]`), y up first; coordinates 0 and 1 (register 1); depth `[0x0045dd40]`; SSE in the body's order | `hud_sensor::blip_draw` over a call frame `sensor::plan` writes on free stack below the hook's: one `BlipDraw` for each blip |
 | Composite | the centre and `[0x0051e98c]` | `Draw::centre`, `Draw::value` |
 
 | Rule | Why |
 |---|---|
 | The call is Rust's wherever it comes from; the Halo 1 HUD's hook (`h1-hud-text`) sits outside it and hides the sensor first | a hidden sensor draws nothing |
-| What does not read, or a blip whose bitmap is not resident (its body asks the texture cache), panics by name (`hud: the motion sensor does not work out (...)`) | no guest draw is left to fall back to |
+| What does not read, or an interface bitmap tag with no bitmap, panics by name (`hud: the motion sensor does not work out (...)`, `hud: the motion sensor does not draw (...)`) | no guest draw is left to fall back to |
 | Each blip's SSE runs under the MXCSR the one before it leaves | the body's operations are the guest's, in order |
 
-Hook (`native_hud::place_sensor`): `HUD_SENSOR_DRAW` before, optional, sitting inside `h1-hud-text`'s hook. Tests: `native_hud::sensor`'s (the call frame, reads, causes) and `hud_sensor`'s `a_blips_quad_*`, `a_pulsing_blip_*` and `a_bitmap_the_cache_must_load_is_refused`.
+The host draws the call as one HUD list (`sensor::overlay` builds `native_render::hud_sensor::Sensor`, `hud_sensor::list` makes the items, `place_hud` places them): the guest's target `0x1d` is an offscreen of the list (`OverlayKind::Offscreen`, 64 texels square, cleared to zero, drawn before the list's batches), and the final pass samples it (`OverlayTexture::Offscreen`). Every pass is one stage over one bitmap's first image, its PSDEF as `0x00015180` is given translated as every HUD shader's, colour channels written (`0x10101`), the target's alpha never.
 
-Not built: the sensor drawn from Rust's list. The host's `motion_sensor` panics by name: the sensor's target (`0x00254200`: target `0x1d` cleared, its blend states), the blips drawn into it as fans, and the composite `0x002548f0` (wash, tint, composite fans over the bitmaps at `+0x3c` and `+0x44`) have no overlay item yet. The rest of the HUD render `0x0013954b` (the record's fill `0x0013992a`, then `0x0015ea50`, `0x00200462` and `0x001e6fe0` after the sensor: the messages and training) and the screen effect's draw from the scene are as before; the effect is the post's transaction over `0x0002d140`.
+| Pass | Guest | Into | Blend | Combiner (PSDEF words) | Corners |
+|---|---|---|---|---|---|
+| Blips | `0x00254200` setup, `0x00254490` | target `0x1d` | ONE, ONE | `t0 * v0` (`[8]` `0x08040000`) | each `BlipDraw` |
+| Filter | `0x002549a3`..`0x00254dbb` | target `0x1d` | ONE, SRCALPHA | `r0 = t0 * v0`, alpha `t0.a * v0.a` (`0x18140000`) | `ui_backdrop::wash`: the HUD user's colour (`0x0013927e`, Elite by `0x0022acb4`), uv `0.5 +- 0.5 * value`, x flipped |
+| Mask | `0x00254dc0`..`0x00254edb` | target `0x1d` | ZERO, SRCALPHA | `t0` | `ui_backdrop::tint`, uv x flipped |
+| Composite | `0x00254ee0`..`0x0025518c` | the HUD | ONE, INVSRCALPHA | `t0 * c0` (`0x18110000`), `c0` the HUD value's byte (`0x001392a9` times `[0x0045dc38]`, truncated) in all four channels | `ui_backdrop::composite`: the centre plus and minus `[0x0045e42c]` with more than one local player (`[0x004ba04c]`), else `[0x0045e3b0]` |
+
+The target's alpha is the clear's zero, so the composite adds the target scaled by the HUD value. The filter pass's stage addresses the border (colour `0x46000000`); its corners stay inside the bitmap for a value up to 1 and the mask clears the target's edge, so the overlay samples it clamped.
+
+Hook (`native_hud::place_sensor`): `HUD_SENSOR_DRAW` before, optional, sitting inside `h1-hud-text`'s hook. Tests: `native_hud::sensor`'s (the call frame, reads, causes), `hud_sensor`'s `a_blips_quad_*`, `a_pulsing_blip_*` and `a_bitmap_not_in_the_texture_cache_*`, `native_render::hud_sensor`'s (the words, the list, its plan) and `ui_gpu`'s `the_motion_sensor_draws_its_target_then_composites_it_by_the_hud_value` (the passes on known bitmaps, read back).
+
+The rest of the HUD render `0x0013954b` (the record's fill `0x0013992a`, then `0x0015ea50`, `0x00200462` and `0x001e6fe0` after the sensor: the messages and training) and the screen effect's draw from the scene are as before; the effect is the post's transaction over `0x0002d140`.
 
 ## Strings
 
