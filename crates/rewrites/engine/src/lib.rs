@@ -46,7 +46,6 @@ pub mod fog_fans;
 pub mod function_eval;
 pub mod hud_effects;
 pub mod hud_sensor;
-pub mod gel;
 pub mod glow;
 pub mod light_constants;
 pub mod light_passes;

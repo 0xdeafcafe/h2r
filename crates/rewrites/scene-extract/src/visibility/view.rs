@@ -21,9 +21,13 @@ use crate::GuestRead;
 /// The view index `render_game_view` stores (`0x0002b7bd`), and the view
 /// kind in the visibility struct.
 pub use engine::render_loop::occlusion::guest::{VIEW_INDEX, VIS_KIND};
-/// The view records `0x002234e0` fills, one `0x00223080` each.
-pub const VIEW_RECORDS: u32 = 0x0047_f210;
-pub const VIEW_RECORD_SIZE: u32 = 0x118;
+/// The view records `0x002234e0` fills, one `0x00223080` each, and the
+/// camera globals `engine::view_records` owns.
+pub use engine::view_records::{
+    ACTIVE_BSP_INDEX, CAMERA_OVERRIDE, FAR, FOV_FACTOR, FOV_FACTOR_200, FOV_FACTOR_50, NEAR,
+    OBSERVERS as OBSERVER_CAMERAS, OBSERVER_SIZE as OBSERVER_CAMERA_SIZE, RECORDS as VIEW_RECORDS,
+    RECORD_SIZE as VIEW_RECORD_SIZE, SCREEN,
+};
 /// In a record: `+0` nonzero for a cinematic view, `+8` the local player
 /// (`-1` for none), `+0xc` the render camera (the layout of
 /// `crate::layout::camera`).
@@ -34,9 +38,6 @@ pub mod record {
     /// The camera's viewport (`i16` top, left, bottom, right).
     pub const VIEWPORT: u32 = CAMERA + 0x30;
 }
-/// The observer cameras, one per local player.
-pub const OBSERVER_CAMERAS: u32 = 0x004e_9c8c;
-pub const OBSERVER_CAMERA_SIZE: u32 = 0x358;
 /// In an observer camera.
 pub mod observer {
     pub const POSITION: u32 = 0x0;
@@ -44,37 +45,13 @@ pub mod observer {
     pub const UP: u32 = 0x2c;
     pub const FOV: u32 = 0x4c;
 }
-/// The active structure BSP index (`0xffff`: none).
-pub const ACTIVE_BSP_INDEX: u32 = 0x0046_86c4;
-/// The camera override `0x00223080` and `0x0002fb70` test.
-pub const CAMERA_OVERRIDE: u32 = 0x004e_6948;
-/// The near and far planes `0x0002f800` stores.
-pub const NEAR: u32 = 0x0048_5ad4;
-pub const FAR: u32 = 0x0048_5ad8;
 #[cfg(test)]
 const PLAYER_GLOBALS: u32 = 0x004e_8c20;
-/// The whole screen's viewport (`i16` top, left, bottom, right).
-pub const SCREEN: u32 = 0x0048_5a8a;
-/// `0x0002f800`'s field-of-view factors: by default, and for a view whose
-/// shape ratio is 200 or 50 (two views split one way or the other).
-pub const FOV_FACTOR: u32 = 0x0045_083c;
-pub const FOV_FACTOR_200: u32 = 0x0045_dbbc;
-pub const FOV_FACTOR_50: u32 = 0x0044_ae88;
-/// `0x0002fb70`'s constants and switches.
+/// `0x0002fb70`'s constants and switches (`engine::view_projection`).
 pub mod lens {
-    /// The default extents: `[min, one, min, one]`.
-    pub const EXTENT_MIN: u32 = 0x0045_dbcc;
-    pub const ONE: u32 = 0x0045_dbc0;
-    pub const HALF: u32 = 0x0045_dbbc;
-    pub const OFFSET_SCALE: u32 = 0x0045_dbc4;
-    /// The anamorphic aspect factor and the tangent factor it takes with
-    /// the display's flag.
-    pub const ANAMORPHIC: u32 = 0x0045_dfdc;
-    pub const ANAMORPHIC_TAN: u32 = 0x0045_e108;
-    /// The widescreen byte.
-    pub const WIDESCREEN: u32 = 0x0048_5ac2;
-    /// The display settings pointer; its byte `+5` is the flag.
-    pub const DISPLAY: u32 = 0x0051_0c50;
+    pub use engine::view_projection::guest::{
+        ANAMORPHIC, ANAMORPHIC_TAN, EXTENT_MIN, HALF, ONE, OFFSET_SCALE, WIDESCREEN, DISPLAY,
+    };
 }
 /// The structure's collision BSP the location walks.
 pub const STRUCTURE_BSP: u32 = 0x004e_033c;
@@ -311,75 +288,35 @@ fn fov_factor(mem: &dyn GuestRead, ratio: i32) -> Result<f32, Decline> {
     )
 }
 
-/// What `0x0002fb70` reads besides the camera.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LensInputs {
-    pub extent_min: f32,
-    pub one: f32,
-    pub half: f32,
-    pub offset_scale: f32,
-    pub anamorphic: f32,
-    pub anamorphic_tan: f32,
-    pub widescreen: bool,
-    pub display_flag: bool,
-    /// The override's own test: a set byte `+1`, a word `+2` not `0xffff`
-    /// and a kind `+8` of 3 skip the widescreen aspect.
-    pub override_lens: bool,
-}
+/// What `0x0002fb70` reads besides the camera, and the projection terms it
+/// makes: `engine::view_projection`'s.
+pub use engine::view_projection::{Lens as LensInputs, terms as projection_terms};
 
-impl LensInputs {
-    pub fn read(mem: &dyn GuestRead) -> Result<Self, Decline> {
-        let override_lens = match ptr_at(mem, CAMERA_OVERRIDE) {
-            Some(o) => {
-                required!(u8_at, mem, at(o, 1).ok_or(Decline::Layout)?)? != 0
-                    && required!(u16_at, mem, at(o, 2).ok_or(Decline::Layout)?)? != u16::MAX
-                    && required!(u32_at, mem, at(o, 8).ok_or(Decline::Layout)?)? == 3
-            }
-            None => false,
-        };
-        let display_flag = match ptr_at(mem, lens::DISPLAY) {
-            Some(d) => required!(u8_at, mem, at(d, 5).ok_or(Decline::Layout)?)? != 0,
-            None => false,
-        };
-        Ok(Self {
-            extent_min: f32_read(mem, lens::EXTENT_MIN)?,
-            one: f32_read(mem, lens::ONE)?,
-            half: f32_read(mem, lens::HALF)?,
-            offset_scale: f32_read(mem, lens::OFFSET_SCALE)?,
-            anamorphic: f32_read(mem, lens::ANAMORPHIC)?,
-            anamorphic_tan: f32_read(mem, lens::ANAMORPHIC_TAN)?,
-            widescreen: required!(u8_at, mem, lens::WIDESCREEN)? != 0,
-            display_flag,
-            override_lens,
-        })
-    }
-}
-
-/// `0x0002fb70` with the default extents: the projection's x and y scales
-/// and its two offset terms as `0x0002fd90` stores them (`+0x78`, `+0x8c`,
-/// `+0x98`, `+0x9c`), in the guest's single-precision order. The tangent
-/// is the x87's (`fptan` of `fov · half`), rounded once to single.
-pub fn projection_terms(fov: f32, viewport: [i16; 4], k: &LensInputs) -> [f32; 4] {
-    let [top, left, bottom, right] = viewport.map(i32::from);
-    let width = (right - left) as f32;
-    let height = (bottom - top) as f32;
-    let e = [k.extent_min, k.one, k.extent_min, k.one];
-    let xr = (e[1] - e[0]) * k.half;
-    let yr = (e[3] - e[2]) * k.half;
-    let ox = (e[1] + e[0]) / xr * k.offset_scale;
-    let oy = (e[2] + e[3]) / yr * k.offset_scale;
-    let tan = (f64::from(fov) * f64::from(k.half)).tan() as f32;
-    let mut aspect = width / height;
-    let mut t = tan;
-    if !k.override_lens && k.widescreen {
-        aspect *= k.anamorphic;
-        if k.display_flag {
-            t = tan * k.anamorphic * k.anamorphic_tan;
+/// The lens globals through the extraction's reader.
+pub fn read_lens(mem: &dyn GuestRead) -> Result<LensInputs, Decline> {
+    let override_lens = match ptr_at(mem, CAMERA_OVERRIDE) {
+        Some(o) => {
+            required!(u8_at, mem, at(o, 1).ok_or(Decline::Layout)?)? != 0
+                && required!(u16_at, mem, at(o, 2).ok_or(Decline::Layout)?)? != u16::MAX
+                && required!(u32_at, mem, at(o, 8).ok_or(Decline::Layout)?)? == 3
         }
-    }
-    let sx = k.one / ((xr * aspect) * t);
-    let sy = k.one / (yr * t);
-    [sx, sy, 0.0 - ox, 0.0 - oy]
+        None => false,
+    };
+    let display_flag = match ptr_at(mem, lens::DISPLAY) {
+        Some(d) => required!(u8_at, mem, at(d, 5).ok_or(Decline::Layout)?)? != 0,
+        None => false,
+    };
+    Ok(LensInputs {
+        extent_min: f32_read(mem, lens::EXTENT_MIN)?,
+        one: f32_read(mem, lens::ONE)?,
+        half: f32_read(mem, lens::HALF)?,
+        offset_scale: f32_read(mem, lens::OFFSET_SCALE)?,
+        anamorphic: f32_read(mem, lens::ANAMORPHIC)?,
+        anamorphic_tan: f32_read(mem, lens::ANAMORPHIC_TAN)?,
+        widescreen: required!(u8_at, mem, lens::WIDESCREEN)? != 0,
+        display_flag,
+        override_lens,
+    })
 }
 
 /// `0x0011bed0` over `0x0014a280`: the cluster holding `p`. The walk from
@@ -478,7 +415,7 @@ pub fn build(mem: &dyn GuestRead, guest: &RenderCamera) -> Result<(ViewRecord, V
     }
     let obs = OBSERVER_CAMERAS + OBSERVER_CAMERA_SIZE * player as u32;
     let v3 = |o: u32| required!(vec3_at, mem, obs + o);
-    let lens = LensInputs::read(mem)?;
+    let lens = read_lens(mem)?;
     let (viewport, ratio) = viewport_layout(mem, index, &lens)?;
     let fov = f32_read(mem, obs + observer::FOV)? * fov_factor(mem, ratio)?;
     let camera = RenderCamera {

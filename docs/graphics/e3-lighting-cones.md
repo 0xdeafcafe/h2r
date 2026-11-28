@@ -1,7 +1,7 @@
 # E3 lighting: shadows from local lights
 
-Status: Built. The guest's shadowed lights are drawn as tiles at `shadow_scale`, and the renderer shadows up to four cones of its own choice, including cones the content flagged no-shadow. Game captures and timing are pending.
-Code: `crates/platform/d3d/src/gfx_backend/guest_draw_pass/tiles.rs` (the guest's tiles), `crates/rewrites/native-render/src/cone_shadows.rs` (the choice), `cone_shadows_gpu.rs` (the programs), `frame_graph/cones.rs` (the stage in a game frame). Tests: `crates/platform/d3d/tests/render_scale.rs`, `crates/rewrites/native-render/tests/world_layers_gpu/cone_shadows.rs`, `tests/world_layers_gpu/frame_graph.rs`, the unit tests in `cone_shadows.rs`.
+Status: Choice built, drawing removed. The renderer chooses up to four cones of its own, including cones the content flagged no-shadow (`cone_shadows`); no stage draws their tiles.
+Code: `crates/platform/d3d/src/gfx_backend/guest_draw_pass/tiles.rs` (the guest's tiles), `crates/rewrites/native-render/src/cone_shadows.rs` (the choice). Tests: `crates/platform/d3d/tests/render_scale.rs`, `tests/world_layers_gpu/frame_graph.rs`, the unit tests in `cone_shadows.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../runtime/switches.md).
 
 The section "Shadows from local lights" of [e3-lighting.md](e3-lighting.md) is the summary; this page is the design and what is built.
@@ -43,17 +43,12 @@ A guest shadow map is a `D24S8` depth level not of the frame's size. In E3 mode 
 - **Whose tile.** A light the guest shadowed keeps its own replayed tile and keeps its shadow past the cap, since the guest draws it whatever the renderer chooses. Every other light gets a slot of the local lights' atlas: 4096 square, four 2048 slots. Its tile is `shadow_scale` times 512, at most 2048.
 - **Projection.** The volume's origin is the frustum's apex. The far centre is the light's position plus the axis times the far depth, and the far extents are half the width and height there. The tile's rows are a perspective from the apex along the axis, with the light's up across it (`Cone::rows`).
 - **Casters and receivers.** The view's instances whose bounding sphere meets the frustum (`Cone::meets`), and the structure parts of the view's clusters that do (`WorldReceivers::cone_parts`). The light's owner does not cast into its own tile, nor does an instance whose sphere holds the apex (the flashlight's holder stands there). Both still receive.
-- **Drawing.** `ConeShadows` clears each slot and draws its casters' world-space triangles, depth only, every frame, since cones move with their owners. Each receiver writes its shadow term into the frame's destination alpha, keeping RGB, as retail's layer 11 writes it for the light's later passes to read. Writing, not multiplying, keeps an earlier shadowed light's term out of the next one's.
 - **The term** is the sun receiver's: the normal gated towards the apex, and the Sharp edge's taps kept inside the slot. The comparison is in linear depth from the apex, with a bias of one texel at the receiver's depth.
 - **Counters.** `cones_shadowed` (the renderer's own tiles), `cones_flagged_off`, `flashlight_shadowed`, `shadows_over_cap` and `cones_refused` (a lit frustum that makes no projection).
 
-### In a game frame
+### Drawing
 
-`frame_graph::cones`. Retail's unshadowed implementations of layers 12 and 13 do not read the destination alpha (**S**), so a cone's term is drawn only for a light whose passes read it: a chosen light the renderer draws shadowed, whose E3 stage names it (`d3d::ExternalPass::cone_shadow`).
-
-- Under E3, just before each such stage the graph applies a cone stage. The frame's first draws the tiles of every named cone, at the target's `shadow_scale`, and each writes its own receivers' term on the light's attachments at the guest's W-buffer depth, as the sun's receivers do.
-- A named light whose cone the graph cannot draw is kept: its stage is not applied, since its passes would read an alpha nobody wrote for them. The causes are no renderer cone of its handle in the render thread's choice, a depth that is not a 24-bit W-buffer, an empty rectangle, or nothing under the cone to receive.
-- The caster draws join `e3.tiles`, the receivers `e3.marks`. `cones_drawn` counts the tiles and `cones_kept` the kept lights.
+Nothing draws a cone's tile: the atlas and receiver programs (`ConeShadows`) and the graph stage that applied them are removed. The sun's tiles (`sun_tiles_gpu::SunShadows`) are the one shadow atlas.
 
 Tests: `a_no_shadow_cone_casts_and_a_sphere_does_not`, `four_slots_by_score`, `the_flashlight_holds_a_slot`, `the_guests_shadowed_lights_keep_their_tiles`, `split_screen_shares_the_slots`, `the_projection_spans_the_cone`, `the_owner_does_not_cast_in_its_own_light` and `a_views_shadows_from_its_slice_match_the_frames` (`cone_shadows.rs`); `a_cone_gathers_the_structure_under_it` (`sun_casters.rs`); `a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail`, `a_tile_reads_only_its_own_slot` and `a_receivers_term_replaces_the_alpha_before_it` (`tests/world_layers_gpu/cone_shadows.rs`); `a_shadowed_chosen_light_reads_its_cone_in_e3_and_not_in_retail` (`tests/world_layers_gpu/frame_graph.rs`); `cone_draws_join_the_tile_rows` (`frame_graph/lighting.rs`); `render_scale::e3_tiles_give_a_replayed_shadow_the_sharp_edge` and the plan's tests in `tiles.rs`.
 

@@ -91,7 +91,7 @@ The sample's +0x1c must be positive. `0x00032438` multiplies it by the current e
 
 In the lighting-cache copy used by object materials the vector and scalar are at +0x1c and +0x2c respectively. The sample producer's default path sets the scalar to one (`0x000d4682`). Its tuned path evaluates a tag function from a clamped weighted colour at the caster (`0x000d3e46`, `0x000d3e92`).
 
-Neither path measures brightness at the receiver. `engine::render::object_shadow::{Candidate, Lighting}` reads the gather row and resolved sample in `crates/rewrites/engine/src/render/object_shadow.rs`.
+Neither path measures brightness at the receiver.
 
 The main branch sets pass flags `0x14`, renders the layer-10 silhouette, calls `0x000222a0` for the two filter passes through targets 10 → 11 → 10, and applies layer 11 with the filtered target 10. The native freeze is ordered at the start of 11. A native caster can therefore share its map with D3D casters and with the guest filter.
 

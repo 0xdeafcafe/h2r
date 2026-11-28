@@ -1,7 +1,7 @@
 # Retiring D3D: R5, the rest of a game view
 
 Status: Partly built. Fog, water and layers 2 and 17 draw per item; layers 2, 6, 16, 17, 18, 19 and 21 return without the guest body when the scene draws every item; the sky's constants, rows, look and geometry come from the plan, and its cut passes over the guest's sky.
-Code: `crates/rewrites/render-bridge/src/late_sorted.rs` (the sorted runs), `crates/rewrites/native-render/src/sorted_entries.rs`, `crates/rewrites/native-render/src/fog.rs` (`clear_fog`, `sorted_run`), `crates/rewrites/native-render/src/layer_pass.rs` (`sorted_layer_run`), `crates/rewrites/render-bridge/src/native_layers.rs` (`RUN_LAYERS`), `crates/rewrites/native-render/src/sky_material.rs`, `crates/extensions/game/src/native_sky_glue.rs`. Tests: in those files, `crates/rewrites/render-bridge/tests/native_fog.rs`.
+Code: `crates/rewrites/render-bridge/src/late_sorted.rs` (the sorted runs), `crates/rewrites/native-render/src/sorted_entries.rs`, `crates/rewrites/native-render/src/fog.rs` (`clear_fog`, `sorted_run`), `crates/rewrites/native-render/src/layer_pass.rs` (`sorted_layer_run`), `crates/rewrites/render-bridge/src/native_layers.rs` (`RUN_LAYERS`). Tests: in those files, `crates/rewrites/render-bridge/tests/native_fog.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 R5 of [retire-d3d.md](retire-d3d.md) moves the rest of a game view off the
@@ -200,14 +200,8 @@ Tests: `the_stage_draws_around_the_entry_the_guest_keeps`,
 `a_refused_view_asks_no_later_run` (`late_sorted`);
 `a_sorted_run_ends_at_the_entry_the_guest_keeps_and_the_next_starts_after_it`
 (`native_render::fog`); `a_sorted_layer_run_ends_at_the_entry_the_guest_keeps`
-(`layer_pass`), `the_evaluated_constants_match_what_the_guest_bound_and_each_difference_is_named`,
-`an_animated_sky_pass_is_sampled_at_the_render_clock`,
-`a_sky_without_the_pass_names_what_is_missing` (`sky_material`),
-`each_skys_model_names_its_shaders_once` (`native_sky_glue`),
-`the_strips_rows_are_made_from_the_skys_tag_and_the_rest_pose`,
+(`layer_pass`), `the_strips_rows_are_made_from_the_skys_tag_and_the_rest_pose`,
 `the_product_is_the_guests_composition` (`sky_rows`),
-`the_sky_look_from_the_material_is_checked_against_the_strip`,
-`the_sky_section_from_the_load_is_checked_against_the_strip` (`tests/world_layers_gpu.rs`),
 `the_rows_arm_answers_after_its_matches_and_stops_at_a_difference` (`native_sky`),
 `an_order_item_of_layer_2_holds_the_layer_for_its_sorted_entries`
 (`native_layers`); `a_passed_over_entry_reads_as_passed_and_keeps_its_slot_and_neighbours`,

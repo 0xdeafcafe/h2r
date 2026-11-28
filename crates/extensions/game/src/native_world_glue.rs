@@ -103,9 +103,6 @@ pub struct Ready {
     pub layers: OnceLock<(Arc<crate::native_layers_glue::LayersView>, StagePalettes)>,
     /// The model decorators' passes of this load (`native_decorators_glue`).
     pub decorators: OnceLock<Arc<crate::native_decorators_glue::DecoratorLooks>>,
-    /// The materials of the map's skies (`native_sky_glue`): what the sky
-    /// strip's constants are evaluated from.
-    pub sky: OnceLock<Arc<crate::native_sky_glue::SkyMaterials>>,
     /// What the native lights draw over this world
     /// (`native_lights_glue`), once the light resource worker publishes.
     pub lights: OnceLock<Arc<crate::native_lights_glue::LightsWorld>>,
@@ -873,8 +870,6 @@ pub fn install() {
     crate::native_ocean_glue::install(Arc::clone(&state));
     crate::native_layers_glue::install(Arc::clone(&state));
     crate::native_decorators_glue::install(Arc::clone(&state));
-    crate::native_sky_glue::install(Arc::clone(&state));
-    crate::native_gels_glue::install();
     crate::native_lights_glue::install(state);
     // The post loads its own screen effects (`native_post_glue::EffectsSlot`).
     crate::native_post_glue::install();
@@ -1408,7 +1403,7 @@ fn load_ready(
         layer3, pages: page_set,
         upload_device: Some((device.clone(), queue.clone())), palettes: decoder.used().clone(),
         fog: OnceLock::new(), water: OnceLock::new(), ocean: OnceLock::new(), layers: OnceLock::new(),
-        decorators: OnceLock::new(), sky: OnceLock::new(), lights: OnceLock::new(),
+        decorators: OnceLock::new(), lights: OnceLock::new(),
         lightmaps: lightmap_bitmap.map(|bitmap| (bitmap, lightmap_palettes.clone())),
     }))) { return Ok(()); }
     drop(world_setup);
@@ -1492,14 +1487,6 @@ fn load_ready(
         let sets = crate::native_layers_glue::upload_layers(&mut layers, &device, &queue, &stage_world,
             &mut |s| stage_bitmap(&stage_images, s), &mut |k| lightmaps.get(&k).cloned());
         if !send(StageReady::Layers(Arc::new(layers), decoder.used().clone(), sets)) {
-            return Ok(());
-        }
-    }
-    if !key.current() { return Ok(()); }
-
-    {
-        let _scope = mem_watch::scope("native.sky.load");
-        if !send(StageReady::Sky(crate::native_sky_glue::load(&mut map, &mut files, &mut decoder))) {
             return Ok(());
         }
     }

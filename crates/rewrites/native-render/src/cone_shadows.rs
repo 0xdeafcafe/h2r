@@ -29,8 +29,7 @@
 //!   holder stands at the apex. An instance whose sphere holds the apex
 //!   does not cast either; it would cover the whole tile.
 //!
-//! This module is pure. `cone_shadows_gpu` draws the tiles and the
-//! receivers' shadow term.
+//! This module is pure.
 
 use frame_scene::{FrameScene, InstanceKey, Light, LightVolume, ViewKey};
 

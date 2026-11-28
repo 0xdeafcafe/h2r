@@ -3,10 +3,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use render_bridge::native_world_layers::{Layer, current};
-use render_bridge::native_sky::{SkyItem, Refusal};
 use native_render::camera::GuestRead;
 use native_render::world_layers::{DRAW_INDEXED_VERTICES, Geometry, Owner, SKY_INDEXED_RETURN, Site};
 
@@ -33,7 +31,6 @@ pub struct DrawContext {
 }
 
 thread_local! {
-    static SKY: RefCell<Option<SkyIssue>> = const { RefCell::new(None) };
     static DRAW: Cell<Option<DrawContext>> = const { Cell::new(None) };
 }
 
@@ -94,7 +91,6 @@ pub fn install(rt: &runtime::Runtime) {
             index,
             "boot:native world layers indexed",
             move |cpu, ctx, selector| {
-                let mut sky = None;
                 let context = (|| {
                     let frame = crate::presents::presents() + 1;
                     let current = current();
@@ -102,7 +98,6 @@ pub fn install(rt: &runtime::Runtime) {
                     let mem = Memory(&guest);
                     let return_address = mem.read_u32(cpu.esp)?;
                     let layer = if return_address == SKY_INDEXED_RETURN {
-                        sky = Some(SkyIssue::read(&guest, &mem, cpu.esp, cpu.ebp));
                         Layer {
                             number: 15,
                             view: mem.read_u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX),
@@ -150,7 +145,6 @@ pub fn install(rt: &runtime::Runtime) {
                     })
                 })();
                 let _restore = Restore(DRAW.replace(context));
-                let _sky = sky.map(|item| RestoreSky(SKY.replace(Some(item))));
                 Ok(previous.invoke(cpu, ctx, selector))
             },
         );
@@ -180,50 +174,6 @@ pub fn enter_opaque_range(
         // without it the section cache is bypassed for this range.
         bsp: None, generation: render_bridge::native_map_work::bsp_generation(),
     })))
-}
-
-/// The sky strip at its issue: the item extracted, and its material's
-/// layer-15 pass evaluated from the plan (`native_sky_glue::evaluate`),
-/// which the strip's pass draws with.
-pub(crate) struct SkyIssue {
-    pub item: Result<SkyItem, Refusal>,
-    pub constants: Result<native_render::sky_material::SkyConstants, &'static str>,
-    /// The pass's program and textures from the material.
-    pub look: Result<Arc<native_render::sky_material::SkyLook>, &'static str>,
-    /// The item's section geometry from the load, and its part.
-    pub geometry: Result<(Arc<native_render::sky_material::SkySection>, u32), &'static str>,
-}
-
-impl SkyIssue {
-    fn read(guest: &runtime::Guest, mem: &Memory<'_>, esp: u32, pass: u32) -> Self {
-        let item = SkyItem::read(mem, esp, pass);
-        let (constants, look, geometry) = match &item {
-            Ok(item) => (
-                crate::native_sky_glue::evaluate(guest, item.shader, item.pass),
-                crate::native_sky_glue::look_of(guest, item.shader, item.pass),
-                crate::native_sky_glue::section_of(guest, item.model, item.section).map(|s| (s, item.part)),
-            ),
-            // Not asked: the item's refusal is the strip's cause.
-            Err(_) => (Err("extraction"), Err("extraction"), Err("extraction")),
-        };
-        Self { item, constants, look, geometry }
-    }
-}
-
-struct RestoreSky(Option<SkyIssue>);
-
-impl Drop for RestoreSky {
-    fn drop(&mut self) {
-        if SKY.replace(self.0.take()).is_some() {
-            // The strip's issue went unread.
-            render_bridge::native_sky::count("device");
-        }
-    }
-}
-
-/// Consume the item captured for this issue, only after checking its draw context.
-pub(crate) fn take_sky() -> Option<SkyIssue> {
-    SKY.take()
 }
 
 pub fn indexed_draw() -> Option<DrawContext> {

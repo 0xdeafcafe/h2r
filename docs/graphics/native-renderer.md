@@ -90,7 +90,7 @@ that every stage gate follows it. There are no per-stage switches.
 | Stage 2: objects and skinning | [native-objects.md](native-objects.md) | `native-render`: `model`, `model_load`, `model_gpu`, `models`, `objects`, `object_walk`, `object_lighting`, `object_nodes`, `object_program`, `object_program_gpu`, `object_state`, `object_streams`. `feature`: `native_objects`, `native_first_person` | Layer-3 object draws and the guest's object setup |
 | Stage 3: transparents | [native-transparents.md](native-transparents.md) | `native-render`: `transparent`, `transparent_sort`. `feature`: `native_transparents` | Resident layer-15 draws in sorted order |
 | Particles, decals, effects | [native-particles.md](native-particles.md), [native-decals-research.md](native-decals-research.md) | `native-render`: `particles`, `ribbon_draw`, `decal`, `decal_gpu`, `effect_geometry`, `effect_immediate`, `glow`. `feature`: `native_particles`, `native_decals`, `native_effects` | Quad, decal and contrail submission |
-| Stage 4: lights and shadows | [native-lights.md](native-lights.md), [native-shadows.md](native-shadows.md), [native-shadow-layers.md](native-shadow-layers.md), [native-gels.md](native-gels.md) | `native-render`: `lights`, `light_gpu`, `light_list`, `light_look`, `light_scene`, `shadows`, `shadow_gpu`, `shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `gels`, `gels_gpu`. `feature`: `native_lights`, `native_shadows`, `native_gels` | The per-light passes, shadow maps and shader gels |
+| Stage 4: lights and shadows | [native-lights.md](native-lights.md), [native-shadows.md](native-shadows.md), [native-shadow-layers.md](native-shadow-layers.md), [native-gels.md](native-gels.md) | `native-render`: `lights`, `light_gpu`, `light_list`, `light_look`, `light_scene`, `shadows`, `shadow_gpu`, `shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `gels`. `feature`: `native_lights`, `native_shadows`, `native_gels` | The per-light passes, shadow maps and shader gels |
 | Stage 4b: water, fog and camouflage | [native-water-fog.md](native-water-fog.md) | `native-render`: `fog`, `fog_gpu`, `water_gpu`, `object_program_gpu`. `feature`: `native_fog`, `native_water`, `native_layers` | Layer 16 fog, layer 6 water edge blend on clusters and rigid placements, sorted late geometry ranges, the indexed water composite, layers 18 and 19 camouflage and layer 21 hologram |
 | Stage 5: post and HUD | [native-post-hud.md](native-post-hud.md) | `native-render`: `post`, `screen_gpu`, `screen_look`, `flare_draw_gpu`, `hud`, `ui_gpu`. `render-bridge`: `native_post`, `native_flare_draw`, `native_billboards`, `native_hud` | Screen effects, bloom, lens-flare glows and reflections, the HUD and UI quads |
 | Scene list builders | this page | `feature`: `native_scene_lists` | The engine's visibility gathers, object setup and render records |
@@ -538,9 +538,7 @@ view's node block, and reconstructs position and UV decompression from the
 model bounds and section flags.
 
 `IndexedPass::for_sky` checks those rows against the draw's vertex constants
-and supplies them to the vertex program. The material's constants are the
-plan's, checked against the bound ones ([retire-d3d-r5.md](retire-d3d-r5.md),
-"The sky from the plan"); the program and textures are the ones bound at
+and supplies them to the vertex program. The constants, program and textures are the ones bound at
 issue, and the pipeline takes the draw's own cull mode. A strip it refuses keeps its guest draw, counted
 `scene_kept_sky_<cause>`.
 

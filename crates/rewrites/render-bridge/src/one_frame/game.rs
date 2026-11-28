@@ -120,7 +120,7 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
         let (x, y) = (left.max(0), top.max(0));
         let (w, h) = (right.min(width) - x, bottom.min(height) - y);
         if w <= 0 || h <= 0 || objects.is_empty() { return Ok(()); }
-        let lens = view::LensInputs::read(&crate::native_world::Mem(mem))
+        let lens = view::read_lens(&crate::native_world::Mem(mem))
             .expect("one_frame: model widget lens");
         let camera = OverlayCamera {
             position: mem.vec3(entry.eax)?,
