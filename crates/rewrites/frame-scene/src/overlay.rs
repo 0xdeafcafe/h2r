@@ -295,6 +295,11 @@ pub struct OverlayModelView {
     pub camera: OverlayCamera,
     /// The objects' datum handles, in the widget's order.
     pub objects: Vec<u32>,
+    /// The dynamic lights its objects draw under: the live lights the
+    /// widget's light names select, in name order, as `0x00165bc0`
+    /// installs them in its scene's visible-light list, each with its
+    /// candidate (pose and constants, `scene_extract::lights::listed`).
+    pub lights: Vec<crate::light::Light>,
 }
 
 /// One item of the list.
@@ -1096,7 +1101,7 @@ mod tests {
         let blur = OverlayBlur { tap: 0.5, spreads: vec![1.0, 1.5, 2.0], pick: 0.0 };
         assert_eq!(o.push_blur(all, blur.clone()), Ok(1));
         let viewport = ClipRect { x: 100, y: 80, width: 200, height: 150 };
-        let view = OverlayModelView { camera: camera(), objects: vec![0xe000_0001, 0xe001_0002] };
+        let view = OverlayModelView { camera: camera(), objects: vec![0xe000_0001, 0xe001_0002], lights: vec![] };
         assert_eq!(o.push_model_view(viewport, view.clone()), Ok(2));
         o.push_quad(sprite(), all, quad(0.0, 0.0)).unwrap();
         assert_eq!(o.blur_of(&o.items[1]), Some(&blur));
@@ -1125,9 +1130,9 @@ mod tests {
         assert_eq!(o.push_blur(all, OverlayBlur { tap: 0.5, spreads: vec![1.0], pick: 1.5 }), Err(OverlayError::Geometry), "a pick past 1");
         let mut bad = camera();
         bad.fov_y = f32::INFINITY;
-        let view = OverlayModelView { camera: bad, objects: vec![] };
+        let view = OverlayModelView { camera: bad, objects: vec![], lights: vec![] };
         assert_eq!(o.push_model_view(all, view), Err(OverlayError::Geometry));
-        let lens = |projection| OverlayModelView { camera: OverlayCamera { projection: Some(projection), ..camera() }, objects: vec![] };
+        let lens = |projection| OverlayModelView { camera: OverlayCamera { projection: Some(projection), ..camera() }, objects: vec![], lights: vec![] };
         assert_eq!(o.push_model_view(all, lens([1.0, f32::NAN, 0.0, 0.0])), Err(OverlayError::Geometry), "a lens that is not finite");
         assert_eq!(o.push_model_view(all, lens([0.0, 1.0, 0.0, 0.0])), Err(OverlayError::Geometry), "a lens with no x scale");
         let off = ClipRect { x: 640, y: 0, width: 4, height: 4 };
@@ -1222,6 +1227,7 @@ mod tests {
         let view = OverlayModelView {
             camera: OverlayCamera { position: [0.0; 3], forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], fov_y: 1.0, planes: [0.0625, 200.0], projection: None },
             objects: vec![1],
+            lights: vec![],
         };
         o.push_movie_frame(sprite(), all, quad(0.0, 0.0), OverlayMovie { movie: 9, frame: 4 }).unwrap();
         o.push_blur(all, blur).unwrap();

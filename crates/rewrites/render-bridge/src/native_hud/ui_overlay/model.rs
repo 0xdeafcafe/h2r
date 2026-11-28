@@ -180,24 +180,28 @@ pub(in crate::native_hud) fn objects(mem: &dyn GuestRead, widget: u32) -> Result
 
 /// The view `widget` draws against `parent`, the parent view's `top,
 /// left, bottom, right` (the sorted draw's argument): its live objects,
-/// the camera words of `engine::ui_model::camera` and the projection its
-/// camera call builds ([`UiModel::with_lens`]). `None`: no live object.
+/// its live named lights ([`lights`], read whole by
+/// `scene_extract::lights::listed`), the camera words of
+/// `engine::ui_model::camera` and the projection its camera call builds
+/// ([`UiModel::with_lens`]). `None`: no live object.
 pub(in crate::native_hud) fn view(mem: &dyn GuestRead, widget: u32, parent: u32) -> Result<Option<UiModel>, Gap> {
     let Some(live) = objects(mem, widget)?.filter(|live| !live.is_empty()) else {
         return Ok(None);
     };
+    // The list `0x00165bc0` installs in the widget's scene (its
+    // visible-light list), as the view's lights.
     let lit = lights(mem, widget)?;
-    if !lit.is_empty() {
-        unimplemented!(
-            "ui model: {} named lights are live ({lit:#x?}): the view's light list does not yet reach the objects' lighting (`0x00165bc0` installs it for `0x00133390` and `0x00133520`)",
-            lit.len()
-        );
-    }
+    let lit = if lit.is_empty() {
+        Vec::new()
+    } else {
+        scene_extract::lights::listed(mem, &lit)
+            .unwrap_or_else(|| unimplemented!("ui model: the lights array does not read for {lit:#x?}"))
+    };
     let Some(camera) = engine::ui_model::camera(|at| mem.read_u32(at), widget, parent, MXCSR) else {
         unimplemented!("ui model: a camera that does not read (widget {widget:#x})");
     };
     let lens = LensInputs::read(mem).unwrap_or_else(|why| unimplemented!("ui model: the lens does not read ({why:?})"));
-    Ok(Some(UiModel::new(live, camera.center, camera.bounds, camera.fov, camera.planes).with_lens(&lens)))
+    Ok(Some(UiModel::new(live, camera.center, camera.bounds, camera.fov, camera.planes).with_lens(&lens).with_lights(lit)))
 }
 
 /// At the sorted list: a widget that selects no live object draws nothing
@@ -362,9 +366,12 @@ mod tests {
         assert_eq!(lights(&mem, 0x1000), Ok(vec![]));
     }
 
+    /// A live named light is read whole into the view's lights
+    /// (`scene_extract::lights::listed`); the test's array is not the
+    /// game's layout (elements of `0x10` bytes), so it does not read.
     #[test]
-    #[should_panic(expected = "ui model: 1 named lights are live")]
-    fn a_view_with_a_live_light_names_what_is_missing() {
+    #[should_panic(expected = "ui model: the lights array does not read")]
+    fn a_view_with_a_live_light_reads_the_lights_array() {
         let mut mem = widget();
         with_light(&mut mem);
         let _ = view(&mem, 0x1000, PARENT);
