@@ -189,16 +189,16 @@ fn what_the_guest_would_not_do_declines() {
     let r = reached(&[0, 1]);
     let mut world = light_world();
     world.stamped.insert(1);
-    assert_eq!(object_rows(&world, &view(false), &r, &sphere(3.0)), Err(Decline::Layout), "a stamped slot");
+    assert_eq!(object_rows(&world, &view(false), &r, &sphere(3.0)), Err(Decline::layout()), "a stamped slot");
 
     let mut world = light_world();
     world.refs.get_mut(&0).unwrap()[0].push(0x20001);
     world.objects.insert(0x20001, object(0.0));
-    assert_eq!(object_rows(&world, &view(false), &r, &sphere(3.0)), Err(Decline::Layout), "a slot under two salts");
+    assert_eq!(object_rows(&world, &view(false), &r, &sphere(3.0)), Err(Decline::layout()), "a slot under two salts");
 
     let mut world = light_world();
     world.objects.remove(&handle(0));
-    assert_eq!(object_rows(&world, &view(false), &r, &sphere(3.0)), Err(Decline::Layout), "an unmapped body");
+    assert_eq!(object_rows(&world, &view(false), &r, &sphere(3.0)), Err(Decline::layout()), "an unmapped body");
 
     let mut world = light_world();
     world.refs.remove(&1);
@@ -206,7 +206,7 @@ fn what_the_guest_would_not_do_declines() {
 
     let mut v = view(false);
     v.masks_used = MASK_LIMIT + 1;
-    assert_eq!(object_rows(&light_world(), &v, &r, &sphere(3.0)), Err(Decline::Layout));
+    assert_eq!(object_rows(&light_world(), &v, &r, &sphere(3.0)), Err(Decline::layout()));
 
     let mut masked = object(0.0);
     masked.clip_mask = true;

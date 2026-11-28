@@ -321,7 +321,7 @@ fn only_a_mapped_user_in_the_first_person_camera_appends_a_unit() {
     m.w(0x2_0000 + LOCAL_PLAYERS, NONE);
     assert_eq!(listed(&m), [0x0001_0001, 0x0001_0002], "an unmapped user");
     m.w(VIEW_PLAYER, 4);
-    assert_eq!(run(&m), Err(Decline::Layout), "no fifth local user");
+    assert_eq!(run(&m), Err(Decline::layout()), "no fifth local user");
 }
 
 #[test]
@@ -417,10 +417,10 @@ fn the_cache_keeps_a_graph_until_the_map_or_its_shape_changes() {
         (2, 1),
         "same map, same shape: kept"
     );
-    assert_eq!(cache.graph(&m, 2, STRUCTURE).err(), Some(Decline::Layout));
+    assert_eq!(cache.graph(&m, 2, STRUCTURE).err(), Some(Decline::layout()));
     assert_eq!(
         cache.graph(&m, 2, STRUCTURE).err(),
-        Some(Decline::Layout),
+        Some(Decline::layout()),
         "kept as declined"
     );
     assert_eq!(cache.graph(&m, 2, 0x4_0000).err(), Some(Decline::Unread(ReadSite::Address(0x4_0000 + graph::layout::CLUSTER_COUNT))));
@@ -520,7 +520,7 @@ fn the_guest_window_frusta_read_back_equal_to_the_rust_ones() {
 
     // A region whose windows run past the window count is the layout's.
     half(&mut m, 0xf000 + r::WINDOW_COUNT, 0);
-    assert_eq!(guest::window_frusta(&m), Err(Decline::Layout));
+    assert_eq!(guest::window_frusta(&m), Err(Decline::layout()));
     // Two view frusta: the flood ports one.
     half(&mut m, 0xf000 + r::FRUSTA, 2);
     assert_eq!(guest::window_frusta(&m), Err(Decline::Frusta));

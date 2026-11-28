@@ -24,26 +24,26 @@ pub fn row(graph: &PortalGraph, open: &OpenPortals, from: u16) -> Result<Vec<u32
     let cluster = graph
         .clusters
         .get(usize::from(from))
-        .ok_or(Decline::Layout)?;
+        .ok_or(Decline::layout())?;
     if graph.pvs_words > MAX_WORDS {
-        return Err(Decline::Layout);
+        return Err(Decline::layout());
     }
-    let own = graph.pvs_row(from).ok_or(Decline::Layout)?;
+    let own = graph.pvs_row(from).ok_or(Decline::layout())?;
     if !cluster.computed_pvs {
         return Ok(own.to_vec());
     }
-    let alt = |c: u16| graph.pvs_alt_row(c).ok_or(Decline::Layout);
+    let alt = |c: u16| graph.pvs_alt_row(c).ok_or(Decline::layout());
     let mut current = alt(from)?.to_vec();
     let mut next = current.clone();
     let mut looked = vec![false; graph.portals.len()];
     loop {
         for c in set_bits(&current) {
-            let listed = graph.clusters.get(c).ok_or(Decline::Layout)?;
+            let listed = graph.clusters.get(c).ok_or(Decline::layout())?;
             for &p in &listed.portals {
                 let index = usize::from(p);
                 let (Some(seen), Some(portal)) = (looked.get_mut(index), graph.portals.get(index))
                 else {
-                    return Err(Decline::Layout);
+                    return Err(Decline::layout());
                 };
                 if std::mem::replace(seen, true) {
                     continue;
@@ -131,6 +131,6 @@ mod tests {
         // The starting row is not masked; what the portals add is.
         assert_eq!(row(&g, &open, 3).unwrap(), [0b1100], "not the tag's 0b1000");
         g.clusters.truncate(2);
-        assert_eq!(row(&g, &open, 3), Err(Decline::Layout));
+        assert_eq!(row(&g, &open, 3), Err(Decline::layout()));
     }
 }

@@ -91,11 +91,11 @@ pub fn light_view(mem: &dyn GuestRead) -> Result<LightView, Decline> {
 /// The guest's lists in the struct at `struct_at`: its regions' clusters and its
 /// object list, as sets.
 pub fn guest_lists(mem: &dyn GuestRead, struct_at: u32) -> Result<VisibilitySets, Decline> {
-    let field = |base: u32, offset: u32| at(base, offset).ok_or(Decline::Layout);
+    let field = |base: u32, offset: u32| at(base, offset).ok_or(Decline::layout());
     let regions = required!(ptr_at, mem, struct_at)?;
     let count = required!(u16_at, mem, field(regions, vis::REGION_COUNT)?)? as i16;
     if count < 0 || count as usize > MAX_CLUSTERS {
-        return Err(Decline::Layout);
+        return Err(Decline::layout());
     }
     let clusters = (0..count as u32)
         .map(|i| {
@@ -107,7 +107,7 @@ pub fn guest_lists(mem: &dyn GuestRead, struct_at: u32) -> Result<VisibilitySets
     let capacity = required!(u32_at, mem, list)?;
     let count = u32::from(required!(u16_at, mem, field(list, LIST_COUNT)?)?);
     if count > capacity {
-        return Err(Decline::Layout);
+        return Err(Decline::layout());
     }
     let objects = if count == 0 {
         Vec::new()
@@ -124,9 +124,9 @@ pub fn guest_lists(mem: &dyn GuestRead, struct_at: u32) -> Result<VisibilitySets
 /// owner's first ancestor whose type byte (body `+0xaa`) is 0 or that has
 /// no parent; `None` for a light with no owner.
 fn extra_caster(mem: &dyn GuestRead, light: u32) -> Result<Option<u32>, Decline> {
-    let field = |base: u32, offset: u32| at(base, offset).ok_or(Decline::Layout);
+    let field = |base: u32, offset: u32| at(base, offset).ok_or(Decline::layout());
     if light == NONE {
-        return Err(Decline::Layout);
+        return Err(Decline::layout());
     }
     let records = required!(ptr_at, mem, field(required!(ptr_at, mem, LIGHTS)?, 0x44)?)?;
     let record = field(records, (light & 0xffff) * RECORD_SIZE as u32)?;
@@ -140,14 +140,14 @@ fn extra_caster(mem: &dyn GuestRead, light: u32) -> Result<Option<u32>, Decline>
     crate::guest::with_objects(mem, |pool| {
         let mut handle = owner;
         for _ in 0..0x1_0000 {
-            let view = sim_state::object(pool, sim_state::ObjectId(handle)).map_err(|_| Decline::field("object datum"))?.ok_or(Decline::Layout)?;
+            let view = sim_state::object(pool, sim_state::ObjectId(handle)).map_err(|_| Decline::field("object datum"))?.ok_or(Decline::layout())?;
             let parent = view.parent().map_err(|_| Decline::field("parent object"))?.map_or(NONE, |p| p.0);
             if view.body_kind().map_err(|_| Decline::field("object body kind"))? == 0 || parent == NONE {
                 return Ok(Some(handle));
             }
             handle = parent;
         }
-        Err(Decline::Layout)
+        Err(Decline::layout())
     })
 }
 
@@ -530,10 +530,10 @@ mod tests {
         assert_eq!(run(&m, 0.0), Err(Decline::Unread(crate::visibility::ReadSite::Address(PROJECTION_ROWS))), "the image's rows");
         let mut m = scene();
         half(&mut m, REGIONS + vis::REGION_COUNT, 0xffff);
-        assert_eq!(guest_lists(&m, LIGHT_VIS), Err(Decline::Layout));
+        assert_eq!(guest_lists(&m, LIGHT_VIS), Err(Decline::layout()));
         let mut m = scene();
         m.w(LIST + LIST_COUNT, 65);
-        assert_eq!(guest_lists(&m, LIGHT_VIS), Err(Decline::Layout), "past capacity");
+        assert_eq!(guest_lists(&m, LIGHT_VIS), Err(Decline::layout()), "past capacity");
     }
 
     #[test]

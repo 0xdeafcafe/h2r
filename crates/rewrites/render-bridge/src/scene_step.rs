@@ -441,7 +441,14 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
             VisibilityLens::Retail => camera,
         };
         let visible = step.visibility.game_sections(&m, epoch, &gather_camera, view)
-            .unwrap_or_else(|why| panic!("one_frame: view {} BSP visibility: {}", key.view, why));
+            .unwrap_or_else(|why| match why {
+                scene_extract::visibility::Decline::Layout => panic!(
+                    "one_frame: view {} BSP visibility: layout check at {}",
+                    key.view,
+                    scene_extract::visibility::Decline::layout_site()
+                ),
+                why => panic!("one_frame: view {} BSP visibility: {}", key.view, why),
+            });
         step.builder.open_view(key, camera).expect("one_frame: open game view");
         let casters = scene_extract::layout::nearby_casters::extract(&m, &camera);
         step.builder.add_nearby_casters(casters).expect("one_frame: nearby shadow casters");

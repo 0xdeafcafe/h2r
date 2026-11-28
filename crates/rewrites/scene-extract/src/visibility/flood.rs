@@ -426,7 +426,7 @@ pub fn flood(
     start: u16,
 ) -> Result<Reached, Decline> {
     if usize::from(start) >= graph.clusters.len() {
-        return Err(Decline::Layout);
+        return Err(Decline::layout());
     }
     let root = Node {
         cluster: start,
@@ -558,7 +558,7 @@ pub fn potentially_visible(
     open: &OpenPortals,
 ) -> Result<Reached, Decline> {
     if usize::from(start) >= graph.clusters.len() || graph.pvs.is_empty() {
-        return Err(Decline::Layout);
+        return Err(Decline::layout());
     }
     let row = super::pvs::row(graph, open, start)?;
     let clusters = (0..graph.clusters.len() as u16)
@@ -816,7 +816,7 @@ pub(crate) mod tests {
         g.pvs_alt = vec![0b0001, 0b0010, 0b0100, 0b1000];
         g.portals[1].flags = portal_flags::JOINS_COMPUTED_PVS;
         assert_eq!(potentially_visible(&g, 1, &open).unwrap().clusters, [1, 2]);
-        assert_eq!(potentially_visible(&g, 9, &open), Err(Decline::Layout));
+        assert_eq!(potentially_visible(&g, 9, &open), Err(Decline::layout()));
     }
 
     #[test]

@@ -95,9 +95,25 @@ pub enum Decline {
     NotMain,
 }
 
+/// Where the last [`Decline::layout`] was raised on this thread.
+static LAST_LAYOUT: std::sync::Mutex<Option<&'static std::panic::Location<'static>>> = std::sync::Mutex::new(None);
+
 impl Decline {
     pub fn field(name: &'static str) -> Self {
         Self::Unread(ReadSite::Field(name))
+    }
+
+    /// [`Decline::Layout`], recording the check that raised it for
+    /// [`Decline::layout_site`].
+    #[track_caller]
+    pub fn layout() -> Self {
+        *LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::panic::Location::caller());
+        Self::Layout
+    }
+
+    /// The source line of the last layout check that failed.
+    pub fn layout_site() -> String {
+        LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).map_or_else(|| "?".into(), |l| l.to_string())
     }
 
     pub const ALL: [Decline; 7] = [
@@ -167,7 +183,7 @@ impl GraphCache {
         structure: u32,
     ) -> Result<&PortalGraph, Decline> {
         let count = |offset| {
-            let addr = structure.checked_add(offset).ok_or(Decline::Layout)?;
+            let addr = structure.checked_add(offset).ok_or(Decline::layout())?;
             mem.read_u32(addr).ok_or(Decline::Unread(ReadSite::Address(addr)))
         };
         let clusters = count(graph::layout::CLUSTER_COUNT)?;
@@ -213,7 +229,7 @@ impl GraphCache {
         if self.placements.is_none() {
             self.placements = Some(placements::Index::read(mem, bsp)?);
         }
-        let index = self.placements.as_ref().ok_or(Decline::Layout)?;
+        let index = self.placements.as_ref().ok_or(Decline::layout())?;
         let placements = index.visible(&windows).into_iter().collect();
         let clip = objects::Clip::Frusta(windows);
         let world = guest::object_world(mem, view, &reached.clusters)?;

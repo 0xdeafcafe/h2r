@@ -164,18 +164,18 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn object(&self, handle: u32) -> Result<&RowObject, Decline> {
-        self.world.objects.get(&handle).ok_or(Decline::Layout)
+        self.world.objects.get(&handle).ok_or(Decline::layout())
     }
 
     /// `0x00133050` for one reference.
     fn add(&mut self, cluster: u16, ordinal: u32, handle: u32, skip: bool, force: bool) -> Result<(), Decline> {
         let index = handle & 0xffff;
         if index >= MAX_OBJECT_INDEX {
-            return Err(Decline::Layout);
+            return Err(Decline::layout());
         }
         if let Some(&i) = self.current.get(&index) {
             if self.rows[i].handle != handle {
-                return Err(Decline::Layout);
+                return Err(Decline::layout());
             }
             let mask = self.rows[i].mask;
             if self.rows[i].flags & row_flags::INSIDE == 0 && mask != NO_MASK {
@@ -185,7 +185,7 @@ impl Walk<'_> {
             return Ok(());
         }
         if self.world.stamped.contains(&index) {
-            return Err(Decline::Layout);
+            return Err(Decline::layout());
         }
         let object = *self.object(handle)?;
         let ObjectInfo { centre, radius, .. } = object.info;
@@ -235,7 +235,7 @@ fn clip_sides(view: &RowView, centre: [f32; 3], radius: f32) -> (bool, bool) {
 /// in the order they were reached (their ordinals) under `clip`.
 pub fn object_rows(world: &RowWorld, view: &RowView, reached: &Reached, clip: &Clip) -> Result<ObjectRows, Decline> {
     if view.masks_used > MASK_LIMIT {
-        return Err(Decline::Layout);
+        return Err(Decline::layout());
     }
     let mut walk = Walk {
         world,

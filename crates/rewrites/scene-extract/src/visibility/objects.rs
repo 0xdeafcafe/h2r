@@ -125,7 +125,7 @@ impl Set<'_> {
             return if self.listed.contains(&handle) {
                 Ok(())
             } else {
-                Err(Decline::Layout)
+                Err(Decline::layout())
             };
         }
         let info = self.world.objects.get(&handle).ok_or(Decline::field("object handle"))?;
@@ -339,7 +339,7 @@ mod tests {
         w.objects.insert(0x20001, info([5.0, -0.5, 0.0], 0));
         assert_eq!(
             object_set(&w, &r, frusta(&r)),
-            Err(Decline::Layout),
+            Err(Decline::layout()),
             "slot 1 under two salts"
         );
     }

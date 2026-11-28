@@ -94,7 +94,7 @@ impl Walk {
 fn bounds(mut empty: Rect, points: &[Point]) -> Result<Rect, Decline> {
     for &[x, y] in points {
         if !x.is_finite() || !y.is_finite() {
-            return Err(Decline::Layout);
+            return Err(Decline::layout());
         }
         if x < empty.0[0] {
             empty.0[0] = x;
@@ -142,13 +142,13 @@ fn build(
         for &id in &graph
             .clusters
             .get(usize::from(cluster))
-            .ok_or(Decline::Layout)?
+            .ok_or(Decline::layout())?
             .portals
         {
             let index = usize::from(id);
-            let portal = graph.portals.get(index).ok_or(Decline::Layout)?;
+            let portal = graph.portals.get(index).ok_or(Decline::layout())?;
             if !portal.clusters.contains(&cluster) || index / 32 >= 16 {
-                return Err(Decline::Layout);
+                return Err(Decline::layout());
             }
             let cached = &mut projected[index];
             if cached.is_none() {
@@ -273,13 +273,13 @@ pub fn scene_visibility(
         vec![]
     } else {
         let regions = required!(read::ptr_at, mem, MAIN_VIS)?;
-        let frustum = read::at(regions, guest::view_frustum::FIRST).ok_or(Decline::Layout)?;
+        let frustum = read::at(regions, guest::view_frustum::FIRST).ok_or(Decline::layout())?;
         let (walk, merge) = walk_view(mem, cache, epoch, frustum, view.start, factor)?;
         let (clusters, windows) = walk.regions(merge)?;
         let window = WindowInputs::read(
             mem,
             frustum,
-            read::at(frustum, 0xa0).ok_or(Decline::Layout)?,
+            read::at(frustum, 0xa0).ok_or(Decline::layout())?,
             0,
         )?;
         for (cluster, rect) in windows {

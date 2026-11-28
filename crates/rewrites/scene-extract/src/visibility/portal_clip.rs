@@ -32,7 +32,7 @@ impl Inputs {
             unit: read(FRUSTUM_UNIT)?,
         };
         if inputs.tolerance < 0.0 || inputs.epsilon < 0.0 || inputs.negative_epsilon > 0.0 {
-            return Err(Decline::Layout);
+            return Err(Decline::layout());
         }
         Ok(inputs)
     }

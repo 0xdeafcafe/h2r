@@ -46,7 +46,7 @@ pub struct ProjectionResult {
 fn floats<const N: usize>(mem: &dyn GuestRead, base: u32) -> Result<[f32; N], Decline> {
     let mut values = [0.0; N];
     for (i, value) in values.iter_mut().enumerate() {
-        let addr = base.checked_add(4 * i as u32).ok_or(Decline::Layout)?;
+        let addr = base.checked_add(4 * i as u32).ok_or(Decline::layout())?;
         *value = required!(f32_at, mem, addr)?;
         if !value.is_finite() {
             return Err(Decline::Frusta);
@@ -59,7 +59,7 @@ impl Projection {
     /// `frustum` points to the individual 0x1bc-byte input record passed
     /// to the walk. The caller checks the guest FP modes before admission.
     pub fn read(mem: &dyn GuestRead, frustum: u32) -> Result<Self, Decline> {
-        let field = |offset| frustum.checked_add(offset).ok_or(Decline::Layout);
+        let field = |offset| frustum.checked_add(offset).ok_or(Decline::layout());
         let [scale] = floats(mem, field(4)?)?;
         let mut basis: [[f32; 3]; 3] = [
             floats(mem, field(8)?)?,
@@ -224,7 +224,7 @@ impl Projection {
 
     pub fn project(&self, portal: &Portal, tuning: &Tuning) -> Result<ProjectionResult, Decline> {
         if portal.vertices.len() > MAX_CORNERS || !portal.plane.iter().all(|x| x.is_finite()) {
-            return Err(Decline::Layout);
+            return Err(Decline::layout());
         }
         let clipped = self.clip_near(&portal.vertices)?;
         let [x, y, z] = self.eye.map(f64::from);

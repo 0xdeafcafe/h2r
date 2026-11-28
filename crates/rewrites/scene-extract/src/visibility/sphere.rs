@@ -102,9 +102,9 @@ pub fn sphere_clusters(
     capacity: usize,
 ) -> Result<Vec<u16>, Decline> {
     if rows.iter().flatten().any(|&a| a > 2) {
-        return Err(Decline::Layout);
+        return Err(Decline::layout());
     }
-    let cluster = |c: u16| graph.clusters.get(usize::from(c)).ok_or(Decline::Layout);
+    let cluster = |c: u16| graph.clusters.get(usize::from(c)).ok_or(Decline::layout());
     cluster(start)?;
     let mut seen = vec![false; graph.clusters.len()];
     seen[usize::from(start)] = true;
@@ -117,7 +117,7 @@ pub fn sphere_clusters(
             continue;
         };
         top.1 += 1;
-        let portal = graph.portals.get(usize::from(p)).ok_or(Decline::Layout)?;
+        let portal = graph.portals.get(usize::from(p)).ok_or(Decline::layout())?;
         let other = portal.across(from);
         cluster(other)?;
         if seen[usize::from(other)] || !crosses(portal, rows, centre, radius) {
@@ -205,12 +205,12 @@ pub(crate) mod tests {
         assert_eq!(v(1, 0.5).unwrap(), [1], "not above the minimum");
         assert_eq!(v(1, f32::NAN).unwrap(), [1]);
         assert_eq!(v(0xffff, 1.0).unwrap(), Vec::<u16>::new());
-        assert_eq!(v(9, 1.0), Err(Decline::Layout));
+        assert_eq!(v(9, 1.0), Err(Decline::layout()));
         let mut bad = ROWS;
         bad[0][0] = 3;
         assert_eq!(
             view_clusters(&g, &bad, 1, [3.5, 0.0, 0.0], 1.0, 0.5),
-            Err(Decline::Layout)
+            Err(Decline::layout())
         );
     }
 }
