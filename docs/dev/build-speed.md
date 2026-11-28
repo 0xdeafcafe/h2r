@@ -29,6 +29,18 @@ further down.
 
 `cargo run --profile play -p cli -- play <iso>` builds an optimised `h2` that is incremental and split into 256 codegen units (`[profile.play]` in `Cargo.toml`). A one-line change in a large crate such as `game` recompiles only the units it touches. Frame-time numbers still come from release builds on the lab.
 
+### Boot check
+
+`scripts/boot-check [seconds]` boots the windowed game on the fast tier and reports the first crash:
+
+| Step | What runs |
+|---|---|
+| Build | the play-profile `h2`, then `h2 build --tier fast` into `/Volumes/Builds/h2recomp/image` |
+| Run | `h2 play` until the guest thread exits or the time runs out (120 s by default) |
+| Report | the panic line and `CRASH`, or `still running`, with the log at `$RUSH_KEEP/boot-check.log` |
+
+It refuses to start while another `h2 play` runs. Headless `h2 run` and `h2 serve` have no native renderer, so they do not reproduce render crashes.
+
 ## What the target directory shows
 
 Read from a 70 GB shared target directory on 2026-11-20 (52 GB in
