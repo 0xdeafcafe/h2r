@@ -4,7 +4,8 @@
 //!
 //! | Guest | Rust |
 //! |---|---|
-//! | `0x001917eb`: the unit's navpoints (`0x0019188c`, `0x00192129`, `0x0024da7d`) and the messages (`0x0024cf66`) | the same tests, then the same calls |
+//! | `0x001917eb`: the unit's navpoints (`0x0019188c`, `0x0024da7d`) and the messages (`0x0024cf66`) | the same tests, then the same calls |
+//! | the teammates' markers `0x00192129` (their bitmap draw `0x0013e703` reached `0x00052040` and D3D) | [`markers`]: the walk and the calls, the quads the overlay's |
 //! | HUD hidden (`HUD_SHOWN` false): `0x0013ac42` | the same |
 //! | the HUD's fade scale into `0x004e69c0` (`0x001591e0`, `0x00139296`) | the call, then the store in Rust |
 //! | `LAYER_BEGIN` `0x00044370` and `LAYER_END` `0x000445d0` (the restore-stipple `SetStipple`) | not made: the HUD's draws are the scene overlay's |
@@ -23,6 +24,9 @@ use guest_layout::points::{HUD_BLACK_OVERLAY, HUD_SENSOR_DRAW, HUD_SHOWN};
 use hooks::render_rows::{At, Records};
 
 use crate::native_hud::{self, definitions, walk};
+
+mod markers;
+pub(super) use markers::GUEST_CALLS as MARKER_CALLS;
 
 /// The local user whose HUD is drawn.
 const DRAW_USER: u32 = 0x004b_9ed8;
@@ -52,7 +56,6 @@ const USER_UNIT: u32 = 0x0014_de70;
 const UNIT_SHOWN: u32 = 0x0015_9170;
 const USER_MODE: u32 = 0x0015_5760;
 const NAVPOINTS: u32 = 0x0019_188c;
-const NAVPOINT_LINES: u32 = 0x0019_2129;
 const NAVPOINT_LABELS: u32 = 0x0024_da7d;
 const MESSAGES: u32 = 0x0024_cf66;
 const HIDDEN: u32 = 0x0013_ac42;
@@ -73,7 +76,6 @@ pub(super) const GUEST_CALLS: &[u32] = &[
     UNIT_SHOWN,
     USER_MODE,
     NAVPOINTS,
-    NAVPOINT_LINES,
     NAVPOINT_LABELS,
     MESSAGES,
     HUD_SHOWN.base,
@@ -140,7 +142,7 @@ pub(super) async fn draw(cx: &Cx, view: u32, fpu: Fpu, rows: Rows<'_>) -> Result
     cx.write(|m| native_hud::hud_scope(m, true, stack));
     rows(At::Hud, &mut records);
     let drawn = async {
-        navpoints(cx, user).await?;
+        navpoints(cx, user, fpu).await?;
         render(cx, fpu, rows).await
     }
     .await;
@@ -149,8 +151,9 @@ pub(super) async fn draw(cx: &Cx, view: u32, fpu: Fpu, rows: Rows<'_>) -> Result
     drawn
 }
 
-/// `0x001917eb` before its jump: the unit's navpoints and the messages.
-async fn navpoints(cx: &Cx, user: u32) -> Result<(), EntryError> {
+/// `0x001917eb` before its jump: the unit's navpoints, the teammates'
+/// markers and the messages.
+async fn navpoints(cx: &Cx, user: u32, fpu: Fpu) -> Result<(), EntryError> {
     let unit = cx.call(call(USER_UNIT).ecx(user)).await?.eax;
     if unit == u32::MAX || cx.call(call(UNIT_SHOWN).ecx(unit)).await?.eax as u8 == 0 {
         return Ok(());
@@ -166,7 +169,7 @@ async fn navpoints(cx: &Cx, user: u32) -> Result<(), EntryError> {
             })? != u32::MAX;
         cx.call(call(NAVPOINTS).ebx(u32::from(near)).esi(index).edi(user).args([user])).await?;
         if near {
-            cx.call(call(NAVPOINT_LINES).ecx(user)).await?;
+            markers::teammates(cx, user, fpu).await?;
             cx.call(call(NAVPOINT_LABELS).ecx(user)).await?;
         }
     }
@@ -354,6 +357,8 @@ mod tests {
         g.put_u32(UNITS, 0x0063_0000);
         g.put_u32(0x0063_0000 + 0x44, data);
         g.put_u32(data + 0x2c + 3 * 0x21c, 7);
+        // Multiplayer: the markers stop after the user's player.
+        g.put_u32(0x004e_6948, 0x0064_0000).put_u32(0x0064_0008, 2);
         let (calls, _, _) = run(g, |t| match t {
             USER_UNIT => al(unit),
             UNIT_SHOWN => al(1),
@@ -362,7 +367,7 @@ mod tests {
         });
         assert_eq!(
             targets(&calls)[..7],
-            [USER_UNIT, UNIT_SHOWN, USER_MODE, NAVPOINTS, NAVPOINT_LINES, NAVPOINT_LABELS, MESSAGES],
+            [USER_UNIT, UNIT_SHOWN, USER_MODE, NAVPOINTS, USER_UNIT, NAVPOINT_LABELS, MESSAGES],
         );
         assert_eq!(calls[3].ebx, Some(1));
         assert_eq!(calls[3].args, [USER]);
