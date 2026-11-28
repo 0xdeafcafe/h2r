@@ -1061,6 +1061,28 @@ impl GpuWorld {
         stencil: &gfx::state::StencilState,
         samples: &crate::fog_gpu::LayerSamples,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
+        let mut cull = crate::fog_gpu::RunningCull::layer_start();
+        self.layer_draws_from(layer, device, color_format, depth_format, target_size, selected, view, fogs, stencil, samples, &mut cull)
+    }
+
+    /// [`GpuWorld::layer_draws`] for one run of a layer drawn in several:
+    /// `cull` is the device's cull before the run, and after it as the
+    /// run leaves it (`fog_gpu::RunningCull`), for the next run.
+    #[allow(clippy::too_many_arguments)]
+    pub fn layer_draws_from(
+        &mut self,
+        layer: u8,
+        device: &wgpu::Device,
+        color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+        target_size: (u32, u32),
+        selected: &[(Owner, u8)],
+        view: &ViewInputs,
+        fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
+        stencil: &gfx::state::StencilState,
+        samples: &crate::fog_gpu::LayerSamples,
+        cull: &mut crate::fog_gpu::RunningCull,
+    ) -> Result<gfx::external::ExternalDraws, &'static str> {
         let Self { layers, packet_pipelines, program_vertices, indices, .. } = self;
         let set = layers.get_mut(&layer).ok_or("layer materials unavailable")?;
         let pipeline_stencil = crate::fog_gpu::layer_stencil(stencil, depth_format);
@@ -1068,7 +1090,7 @@ impl GpuWorld {
         if packet_pipelines.len() > 4096 {
             packet_pipelines.clear();
         }
-        set.draws_stencil(packet_pipelines, program_vertices, indices, color_format, depth_format, target_size, gfx::ScissorRect::full(target_size.0, target_size.1), selected, view, fogs, stencil, samples, None)
+        set.draws_stencil(packet_pipelines, program_vertices, indices, color_format, depth_format, target_size, gfx::ScissorRect::full(target_size.0, target_size.1), selected, view, fogs, stencil, samples, None, cull)
     }
 
     /// [`GpuWorld::layer_draws`] for a later layer's structure runs, culled
@@ -1100,10 +1122,13 @@ impl GpuWorld {
         }
         let mut start = vec![0u32; world.draws.len()];
         let mut out = Vec::with_capacity(runs.len());
+        // One layer: its runs carry the cull from one to the next
+        // (`fog_gpu::RunningCull`).
+        let mut cull = crate::fog_gpu::RunningCull::layer_start();
         for selected in runs {
             let slots = crate::fog_gpu::LayerSlots { early: &layer_cull.early, slots: &*part_slots, start: &mut start[..] };
             out.push(set.draws_stencil(packet_pipelines, program_vertices, indices, color_format, depth_format, target_size,
-                gfx::ScissorRect::full(target_size.0, target_size.1), selected, view, fogs, stencil, samples, Some(slots))?);
+                gfx::ScissorRect::full(target_size.0, target_size.1), selected, view, fogs, stencil, samples, Some(slots), &mut cull)?);
         }
         let vp = camera.view_projection();
         // The game view's pyramid, as its layer 3 tested it.

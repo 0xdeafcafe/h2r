@@ -23,7 +23,7 @@ use crate::gpu::Image;
 use crate::look::{implementation_look_with_engine, PassLook, Refusal, Stage};
 use crate::pass_state::{pass_state, PassState, StateRefusal};
 use crate::program::{
-    described_pipeline, world_constants_read, Gpu, MaterialProgram, PipelineUse, Rigid, RigidProgram, ViewInputs,
+    described_pipeline, world_constants_read, Cull, Gpu, MaterialProgram, PipelineUse, Rigid, RigidProgram, ViewInputs,
 };
 use crate::world::{LightmapKey, ModelRows, Owner, World};
 use gfx::state::RenderStateType;
@@ -116,6 +116,10 @@ pub struct FogPass {
     /// others: the stage's draws bind the image their sampled frame
     /// selects ([`LayerConstants::frames`], `layer_pass::frame_image`).
     pub frames: [Option<u32>; 4],
+    /// The pass leaves `CULLMODE` unset, so it draws with the cull the
+    /// draw before it left ([`RunningCull`]); its `state` holds the
+    /// layer's start ([`layer_cull`]).
+    pub inherits_cull: bool,
 }
 
 /// Pixel registers written by the planar implementation's engine externals.
@@ -189,11 +193,6 @@ pub enum FogRefusal {
     /// `pass_state` decodes them; the fog words are not the pipeline's,
     /// and the fog unit is resolved per view here, [`FogWords`]).
     State { pass: usize, refusal: StateRefusal },
-    /// Pass `pass` does not set `CULLMODE`, and some pass of the layer
-    /// sets a cull other than the layer's start ([`layer_cull`]), so what
-    /// the pass draws with depends on the draw before it
-    /// ([`Selection::layer_cull`]).
-    InheritsCull { pass: usize },
     /// Pass `pass`'s definition has no final combiner of its own: D3D
     /// builds one from the fog and specular states, which the native
     /// pass does not model (first slice).
@@ -222,7 +221,6 @@ impl FogRefusal {
             FogRefusal::Implementations { pass, count } => format!("{count} implementations of pass {pass}"),
             FogRefusal::Look { pass, refusal } => format!("pass {pass}: {refusal:?}"),
             FogRefusal::State { pass, refusal } => format!("pass {pass} state: {refusal:?}"),
-            FogRefusal::InheritsCull { pass } => format!("pass {pass} leaves CULLMODE to the previous draw"),
             FogRefusal::NoFinalCombiner { pass } => format!("pass {pass} has no final combiner of its own"),
             FogRefusal::DeviceState { pass, stage } => format!("pass {pass} stage {stage} reads device state"),
             FogRefusal::Unsupplied { pass, stage, id } => {
@@ -242,11 +240,6 @@ pub struct Selection {
     /// says: the layer-draw rule `layer_pass::passes_of` applies). `None`:
     /// a pass with more than one is refused.
     pub implementation: Option<usize>,
-    /// Every pass of the layer sets the cull the layer starts with or
-    /// none ([`layer_sets_other_cull`] is false), so a pass that leaves
-    /// `CULLMODE` unset draws with [`layer_cull`]. `false`: such a pass
-    /// is refused ([`FogRefusal::InheritsCull`]).
-    pub layer_cull: bool,
     /// The bitmap of the globals' rasterizer data at `+0x14`, which
     /// engine textures 14 and 15 bind (`0x00019530`). `None`: a stage
     /// naming one refuses the material.
@@ -281,46 +274,55 @@ fn layer_cull_primitive() -> (Option<wgpu::Face>, wgpu::FrontFace) {
     (p.cull_mode, p.front_face)
 }
 
-/// Whether any implementation of any pass of `material`'s `layer` (first
-/// level of detail) sets `CULLMODE` or `FRONTFACE` to something other
-/// than [`layer_cull`]'s: then a pass that leaves them unset may draw
-/// after it and inherit it. Conservative: the implementations'
-/// `restore_states` are not credited with putting the cull back, and a
-/// value `gfx` does not decode counts. A host asks every material of the
-/// world it draws the layer for, and sets [`Selection::layer_cull`] when
-/// none does.
-pub fn layer_sets_other_cull(material: &Material, layer: usize) -> bool {
-    use gfx::state::{CullMode, FrontFace};
-    let table = RenderStateTable::for_build(HALO2_BUILD);
-    let start = layer_cull();
-    material
-        .layers
-        .iter()
-        .filter(|l| l.lod == 0 && l.layer == layer)
-        .flat_map(|l| &l.passes)
-        .flat_map(|p| &p.implementations)
-        .any(|imp| {
-            // The states the pass applies, its engine-driven ones over
-            // its own where they resolve.
-            let states = crate::engine_states::apply_static(imp, &material.inputs)
-                .map(|a| a.render_states)
-                .unwrap_or_else(|_| imp.render_states.clone());
-            let (mut cull, mut front) = start;
-            for s in &states {
-                match RenderStateType::from_guest_index(&table, u32::from(s.state)) {
-                    Some(RenderStateType::CullMode) => match CullMode::from_xbox(s.value) {
-                        Some(c) => cull = c,
-                        None => return true,
-                    },
-                    Some(RenderStateType::FrontFace) => match FrontFace::from_xbox(s.value) {
-                        Some(f) => front = f,
-                        None => return true,
-                    },
-                    _ => {}
-                }
-            }
-            (cull, front) != start
-        })
+/// The cull the device holds between a layer's draws: [`layer_cull`] at
+/// the layer's start, then what the last drawn pass that sets `CULLMODE`
+/// left. A pass that leaves it unset ([`FogPass::inherits_cull`]) draws
+/// with it, in the order the layer draws its items and their passes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunningCull(Cull);
+
+impl RunningCull {
+    /// The device at a layer's start.
+    pub fn layer_start() -> Self {
+        Self(layer_cull_primitive())
+    }
+
+    /// The cull key a pass draws with (`program::WorldPipelines`): the
+    /// running cull for a pass that inherits it, `None` (its own state)
+    /// for one that sets it, which then becomes the running cull.
+    pub fn draw(&mut self, inherits: bool, state: &PassState) -> Option<Cull> {
+        if inherits {
+            Some(self.0)
+        } else {
+            self.0 = (state.primitive.cull_mode, state.primitive.front_face);
+            None
+        }
+    }
+
+    /// The cull the device holds now.
+    pub fn current(&self) -> Cull {
+        self.0
+    }
+}
+
+/// Every cull a pass of `passes` that inherits it can meet
+/// ([`RunningCull`]): the layer's start and each cull a pass that sets it
+/// sets, each once. A set makes an inheriting pass's pipelines for each.
+pub(crate) fn met_culls<'a>(passes: impl Iterator<Item = (&'a Gpu, &'a PassState)>) -> Vec<Cull> {
+    let mut out = vec![RunningCull::layer_start().current()];
+    for (g, state) in passes {
+        let cull = (state.primitive.cull_mode, state.primitive.front_face);
+        if !g.program.inherits_cull && !out.contains(&cull) {
+            out.push(cull);
+        }
+    }
+    out
+}
+
+/// The cull keys `program`'s pipelines are made for: each of `met` for a
+/// pass that inherits the cull, its own (`None`) for one that sets it.
+pub(crate) fn pipeline_culls(program: &MaterialProgram, met: &[Cull]) -> Vec<Option<Cull>> {
+    if program.inherits_cull { met.iter().copied().map(Some).collect() } else { vec![None] }
 }
 
 /// Whether any pass of `material`'s `layer` (first level of detail) has
@@ -342,16 +344,14 @@ pub fn layer_has_choice(material: &Material, layer: usize) -> bool {
 /// microcode, [`crate::program::compile_pass`]). The look refuses engine-texture stages
 /// ([`Refusal::EngineTexture`]); [`supplied_layer_passes`] is the same
 /// with the per-view supplied ones kept. A pass with more than one
-/// implementation, or one that leaves `CULLMODE` to the draw before,
-/// refuses here; [`layer_passes_selected`] takes them where the caller
-/// knows which.
+/// implementation refuses here; [`layer_passes_selected`] takes it where
+/// the caller knows which. A pass that leaves `CULLMODE` unset draws with
+/// the cull the draw before it left ([`FogPass::inherits_cull`]).
 pub fn layer_passes(material: &Material, layer: usize) -> Result<Vec<FogPass>, FogRefusal> {
     passes_of(material, layer, false, Selection::default(), None)
 }
 
-/// [`layer_passes`] for a draw that binds [`Selection::implementation`]
-/// and, with [`Selection::layer_cull`], takes the layer's start cull for a
-/// pass that leaves `CULLMODE` unset.
+/// [`layer_passes`] for a draw that binds [`Selection::implementation`].
 pub fn layer_passes_selected(material: &Material, layer: usize, selection: Selection) -> Result<Vec<FogPass>, FogRefusal> {
     passes_of(material, layer, false, selection, None)
 }
@@ -508,12 +508,11 @@ fn passes_of(
         // leaves blend or depth to the previous draw stays on the D3D
         // path, as the transparents').
         let mut state = layer_pass_state(&states, matches!(layer.layer, 1 | 3 | 5 | 6 | 7 | 8 | 16 | 20)).map_err(|refusal| FogRefusal::State { pass: n, refusal })?;
-        if !sets_cull(&states) {
-            if !selection.layer_cull {
-                return Err(FogRefusal::InheritsCull { pass: n });
-            }
+        let inherits_cull = !sets_cull(&states);
+        if inherits_cull {
             // `pass_state` leaves an unset cull at `RenderState`'s default;
-            // the layer's draws start with [`layer_cull`].
+            // the pass draws with the cull the draw before it left, the
+            // layer's start ([`layer_cull`]) for the layer's first.
             (state.primitive.cull_mode, state.primitive.front_face) = layer_cull_primitive();
         }
         let planar = if layer.layer == crate::fog::FOG_LAYER && look.per_draw_inputs {
@@ -523,7 +522,7 @@ fn passes_of(
             look.per_draw_inputs = false;
             Some(bindings)
         } else { None };
-        out.push(FogPass { look, state, fog: FogWords::from_states(&states), planar, frames });
+        out.push(FogPass { look, state, fog: FogWords::from_states(&states), planar, frames, inherits_cull });
     }
     Ok(out)
 }
@@ -678,6 +677,8 @@ impl FogProgram {
         // The pass's polygon offset is its fragments' (`frame_pixel` keeps
         // it under the frame's depth scale).
         crate::pass_state::DepthOffset::apply(pass.state.depth_offset, &mut program.pixel);
+        // The set draws it with the running cull ([`RunningCull`]).
+        program.inherits_cull = pass.inherits_cull;
         shaders::vsh::Program::parse(microcode).map_err(|e| format!("vertex program: {e:?}"))?;
         let rigid = rigid_microcode
             .map(|code| crate::program::compile_section_rigid(&pass.look, pass.state.alpha_test, code, dims))
@@ -1121,13 +1122,16 @@ impl FogSet {
         samples: &LayerSamples,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
         let off = gfx::state::StencilState::default();
-        self.draws_stencil(cache, vertices, indices, color, depth, target_size, scissor, selected, view, fogs, &off, samples, None)
+        let mut cull = RunningCull::layer_start();
+        self.draws_stencil(cache, vertices, indices, color, depth, target_size, scissor, selected, view, fogs, &off, samples, None, &mut cull)
     }
 
     /// [`FogSet::draws`] under the device's stencil at the layer call
     /// ([`layer_stencil`]): the pipelines made with its state
     /// ([`FogSet::prepare_pipelines_stencil`]), each packet setting its
-    /// reference.
+    /// reference. `cull` is the device's cull before the first packet, and
+    /// after the last as the packets leave it ([`RunningCull`]): a layer
+    /// drawn in several runs passes the same one to each.
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::mutable_key_type)]
     pub(crate) fn draws_stencil(
@@ -1145,6 +1149,7 @@ impl FogSet {
         device_stencil: &gfx::state::StencilState,
         samples: &LayerSamples,
         mut culled: Option<LayerSlots<'_>>,
+        cull: &mut RunningCull,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
         use gfx::{BoundGroup, RecordedDraw};
         let stencil = layer_stencil(device_stencil, depth);
@@ -1182,20 +1187,21 @@ impl FogSet {
                 // The packets set the stencil reference from the render
                 // state: the pass's own stencil's, else the device's.
                 let render = gfx::state::RenderState { stencil: state.stencil_under(device_stencil), ..Default::default() };
+                let pass_cull = cull.draw(g.program.inherits_cull, state);
                 let (shader, pipeline, uniforms, offsets) = match owner {
                     Owner::Instance(n) => {
                         let r = rigid.as_ref().ok_or("a fog placement has no rigid program")?;
                         let offset = r.offset(n).ok_or("a fog placement has no slot")?;
-                        let pipeline = r.pipelines.get(color, depth, &stencil, None).ok_or("a fog pipeline is not made")?;
+                        let pipeline = r.pipelines.get(color, depth, &stencil, pass_cull).ok_or("a fog pipeline is not made")?;
                         slots.insert(n);
                         (FOG_RIGID_PROGRAM, pipeline, r.uniforms.clone(), vec![offset])
                     }
                     Owner::Cluster(_) => {
-                        let pipeline = g.pipelines.get(color, depth, &stencil, None).ok_or("a fog pipeline is not made")?;
+                        let pipeline = g.pipelines.get(color, depth, &stencil, pass_cull).ok_or("a fog pipeline is not made")?;
                         (FOG_CLUSTER_PROGRAM, pipeline, g.uniforms.clone(), Vec::new())
                     }
                 };
-                let key = described_pipeline(shader, color, depth, Some(state), None, stencil.clone());
+                let key = described_pipeline(shader, color, depth, Some(state), pass_cull, stencil.clone());
                 occludable &= state.depth_offset.is_none() && crate::gpu::hidden_draws_nothing(&key);
                 let pipeline = cache
                     .entry(pipeline.clone())
@@ -1251,6 +1257,10 @@ impl FogSet {
         Ok(gfx::external::ExternalDraws { ranges: selected.len(), packets, discards: true, writes })
     }
 
+    fn met_culls(&self) -> Vec<Cull> {
+        met_culls(self.materials.values().flat_map(|m| m.passes.iter().map(|(g, state, _)| (g, state))))
+    }
+
     /// Makes the pipelines for these target formats (before the pass).
     pub fn pipelines(&mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat) {
         self.prepare_pipelines(device, color, depth, PipelineUse::Direct);
@@ -1270,12 +1280,17 @@ impl FogSet {
     ) -> bool {
         if self.ready_formats.contains(&(color, depth, stencil.clone())) { return true; }
         let stencil = stencil.clone();
+        let met = self.met_culls();
         let mut ready = true;
         for m in self.materials.values_mut() {
             for (g, state, rigid) in &mut m.passes {
-                ready &= g.pipelines.prepare(device, color, depth, Some(state), None, &stencil, usage);
-                if let Some(r) = rigid {
-                    ready &= r.pipelines.prepare(device, color, depth, Some(state), None, &stencil, usage);
+                // A pass that inherits the cull draws with any the layer
+                // can leave ([`RunningCull`]); one that sets it, its own.
+                for cull in pipeline_culls(&g.program, &met) {
+                    ready &= g.pipelines.prepare(device, color, depth, Some(state), cull, &stencil, usage);
+                    if let Some(r) = rigid {
+                        ready &= r.pipelines.prepare(device, color, depth, Some(state), cull, &stencil, usage);
+                    }
                 }
             }
         }
@@ -1288,7 +1303,9 @@ impl FogSet {
     }
 
     /// Records the selected items in reservation order, a pass with
-    /// animated frames with the images `samples`' frames select. A missing
+    /// animated frames with the images `samples`' frames select, a pass
+    /// that leaves `CULLMODE` unset with the cull the pass before it left
+    /// ([`RunningCull`], from the layer's start). A missing
     /// pass or texture group invalidates the whole recording.
     pub fn draw(
         &self,
@@ -1299,6 +1316,8 @@ impl FogSet {
         samples: &LayerSamples,
     ) -> usize {
         let stencil = wgpu::StencilState::default();
+        // The layer starts at its setup's cull ([`RunningCull`]).
+        let mut cull = RunningCull::layer_start();
         for &(owner, part) in selected {
             let Some(&(first_index, index_count, lightmap, material)) = self.parts.get(&(owner, part)) else { return 0 };
             let Some(m) = self.materials.get(&material) else { return 0 };
@@ -1306,16 +1325,17 @@ impl FogSet {
             for (n, (g, state, rigid)) in m.passes.iter().enumerate() {
                 let sample = samples.get(&material).and_then(|p| p.get(n)).and_then(Option::as_ref);
                 let Ok(textures) = m.textures(groups, lightmap, n, sample) else { return 0 };
+                let pass_cull = cull.draw(g.program.inherits_cull, state);
                 match owner {
                     Owner::Instance(n) => {
                         let Some(r) = rigid else { return 0 };
                         let Some(offset) = r.offset(n) else { return 0 };
-                        let Some(pipeline) = r.pipelines.get(color, depth, &stencil, None) else { return 0 };
+                        let Some(pipeline) = r.pipelines.get(color, depth, &stencil, pass_cull) else { return 0 };
                         pass.set_pipeline(pipeline);
                         pass.set_bind_group(0, &r.uniforms, &[offset]);
                     }
                     Owner::Cluster(_) => {
-                        let Some(pipeline) = g.pipelines.get(color, depth, &stencil, None) else { return 0 };
+                        let Some(pipeline) = g.pipelines.get(color, depth, &stencil, pass_cull) else { return 0 };
                         pass.set_pipeline(pipeline);
                         pass.set_bind_group(0, &g.uniforms, &[]);
                     }
@@ -1445,7 +1465,7 @@ pub(crate) mod tests {
         let rigid = compile_pass_rigid(&look, None, &rigid_code()).expect("rigid compiles");
         let state = state();
         (
-            FogPass { look, state, fog: FogWords::default(), planar: None, frames: [None; 4] },
+            FogPass { look, state, fog: FogWords::default(), planar: None, frames: [None; 4], inherits_cull: false },
             FogProgram { program, state, words: FogWords::default(), planar: None, rigid: Some(rigid), frames: [None; 4] },
         )
     }
@@ -1725,6 +1745,69 @@ pub(crate) mod tests {
         assert!(draws(&mut gpu, &[], &fogs).is_err(), "nothing to draw");
         assert!(draws(&mut gpu, &selected(), &HashMap::new()).is_err(), "a material with no resolved fog");
     }
+
+    /// A host stage (the editor's base look, `crate::base_look`) binds the
+    /// image the host's lookup gives, as a bitmap stage binds its own.
+    #[test]
+    fn a_host_stage_binds_the_hosts_image() {
+        use crate::look::HostStage;
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = world();
+        let (_, program) = pass(Stage::Host(HostStage::BaseMap(0)));
+        let set = FogSet::new(
+            &ctx.device, &ctx.queue, &world, parts(&world), [(0, vec![program.clone()])].into(),
+            &mut |s| matches!(s, Stage::Host(HostStage::BaseMap(0))).then(|| Image::solid([9; 4])), &mut |_| None,
+        );
+        assert_eq!(set.len(), 1, "the host's image binds");
+        assert_eq!(set.held_stage(Stage::Host(HostStage::BaseMap(0))).len(), 1);
+        let set = FogSet::new(&ctx.device, &ctx.queue, &world, parts(&world), [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
+        assert!(set.is_empty(), "without it the material does not bind");
+    }
+
+    /// A layer's packets draw an inheriting pass with the cull the pass
+    /// before it left: first in the layer the start (CW, the front
+    /// culled), then after a pass that sets CCW (the back culled), across
+    /// items as within one, and across a layer's runs.
+    #[test]
+    fn an_inheriting_pass_packet_draws_the_running_cull() {
+        use crate::gpu::GpuWorld;
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = world();
+        let parts = parts(&world);
+        let mut gpu = GpuWorld::new(&ctx.device, &ctx.queue, world, &mut |_| None, &mut |_| None);
+        let (_, mut inherits) = pass(Stage::Empty);
+        inherits.program.inherits_cull = true;
+        (inherits.state.primitive.cull_mode, inherits.state.primitive.front_face) = layer_cull_primitive();
+        let (_, mut ccw) = pass(Stage::Empty);
+        (ccw.state.primitive.cull_mode, ccw.state.primitive.front_face) = (Some(wgpu::Face::Back), wgpu::FrontFace::Cw);
+        let set = FogSet::new(
+            &ctx.device, &ctx.queue, gpu.world(), parts, [(0, vec![inherits, ccw])].into(), &mut |_| None, &mut |_| None,
+        );
+        assert_eq!(set.len(), 1);
+        gpu.set_layer(15, set);
+        let (selected, view, fogs) = (selected(), view(), fogs());
+        let off = gfx::state::StencilState::default();
+        let culls = |draws: &gfx::external::ExternalDraws| -> Vec<&'static str> {
+            draws.packets.iter().map(|p| {
+                let d = p.describe();
+                if d.contains("cull_mode: Some(Front)") { "front" } else if d.contains("cull_mode: Some(Back)") { "back" } else { "none" }
+            }).collect()
+        };
+        let draws = gpu
+            .layer_draws(15, &ctx.device, F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE), &selected, &view, &fogs, &off, &LayerSamples::new())
+            .expect("every cull an inheriting pass meets has its pipeline");
+        assert_eq!(culls(&draws), ["front", "back", "back", "back"], "the start, its own, then CCW's from the item before");
+        // A second run of the layer continues from the first's.
+        let mut cull = RunningCull::layer_start();
+        let first = gpu
+            .layer_draws_from(15, &ctx.device, F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE), &selected[..1], &view, &fogs, &off, &LayerSamples::new(), &mut cull)
+            .unwrap();
+        assert_eq!(culls(&first), ["front", "back"]);
+        let second = gpu
+            .layer_draws_from(15, &ctx.device, F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE), &selected[1..], &view, &fogs, &off, &LayerSamples::new(), &mut cull)
+            .unwrap();
+        assert_eq!(culls(&second), ["back", "back"]);
+    }
 }
 
 /// Which implementation a layer's pass draws and what cull a pass that
@@ -1738,7 +1821,6 @@ mod selection_tests {
 
     const ALPHA_BLEND_ENABLE: u32 = 59;
     const Z_WRITE_ENABLE: u32 = 64;
-    const FRONT_FACE: u32 = 146;
     const CULL_MODE: u32 = 147;
     const CW: u32 = 0x900;
     const CCW: u32 = 0x901;
@@ -1888,12 +1970,12 @@ mod selection_tests {
         let m = material(16, vec![four(&[state(CULL_MODE, CW)])]);
         assert_eq!(layer_passes(&m, 16).unwrap_err(), FogRefusal::Implementations { pass: 0, count: 4 });
         for wanted in 0..4 {
-            let sel = Selection { implementation: Some(wanted), layer_cull: false, rasterizer: None, normalization: None };
+            let sel = Selection { implementation: Some(wanted), rasterizer: None, normalization: None };
             let passes = layer_passes_selected(&m, 16, sel).expect("the selected implementation fits");
             assert_eq!(passes.len(), 1);
             assert_eq!(passes[0].look.implementation, wanted, "the look is the selected implementation's");
         }
-        let past = Selection { implementation: Some(4), layer_cull: false, rasterizer: None, normalization: None };
+        let past = Selection { implementation: Some(4), rasterizer: None, normalization: None };
         assert_eq!(layer_passes_selected(&m, 16, past).unwrap_err(), FogRefusal::Implementations { pass: 0, count: 4 });
         assert!(layer_has_choice(&m, 16));
         assert!(!layer_has_choice(&m, 7), "another layer has no pass");
@@ -1902,7 +1984,7 @@ mod selection_tests {
     #[test]
     fn a_pass_with_one_implementation_ignores_the_selection() {
         let m = material(16, vec![vec![imp(0, &[state(CULL_MODE, CW)])], four(&[state(CULL_MODE, CW)])]);
-        let sel = Selection { implementation: Some(2), layer_cull: false, rasterizer: None, normalization: None };
+        let sel = Selection { implementation: Some(2), rasterizer: None, normalization: None };
         let passes = layer_passes_selected(&m, 16, sel).unwrap();
         let chosen: Vec<_> = passes.iter().map(|p| p.look.implementation).collect();
         assert_eq!(chosen, vec![0, 2], "the single takes 0, the other the selection");
@@ -1911,24 +1993,44 @@ mod selection_tests {
         assert!(!layer_has_choice(&only, 16));
     }
 
+    /// A pass that leaves `CULLMODE` unset is kept, marked as inheriting
+    /// it, its own state the layer's start; a pass that sets it keeps its
+    /// own.
     #[test]
-    fn an_unset_cull_takes_the_layers_start_only_when_the_layer_allows_it() {
+    fn an_unset_cull_is_kept_and_marked_as_inherited() {
         let m = material(1, vec![vec![imp(0, &[])]]);
-        assert_eq!(layer_passes(&m, 1).unwrap_err(), FogRefusal::InheritsCull { pass: 0 });
-        let refused = Selection { implementation: None, layer_cull: false, rasterizer: None, normalization: None };
-        assert_eq!(layer_passes_selected(&m, 1, refused).unwrap_err(), FogRefusal::InheritsCull { pass: 0 });
-        let allowed = Selection { implementation: None, layer_cull: true, rasterizer: None, normalization: None };
-        let passes = layer_passes_selected(&m, 1, allowed).unwrap();
+        let passes = layer_passes(&m, 1).expect("an unset cull is drawn");
+        assert!(passes[0].inherits_cull);
         // `CULLMODE` CW with `FRONTFACE` CW culls the front face of the
         // primitive state (`gfx::translate::primitive_state`), where
         // `RenderState`'s own default (CCW) culls the back.
         assert_eq!(passes[0].state.primitive.cull_mode, FRONT);
         assert_eq!(passes[0].state.primitive.front_face, wgpu::FrontFace::Cw);
-        // A pass that sets its own keeps it.
+        let program = FogProgram::compile(&passes[0], &super::tests::cluster_code()).unwrap();
+        assert!(program.program.inherits_cull, "the set draws it with the running cull");
         let own = material(1, vec![vec![imp(0, &[state(CULL_MODE, 0)])]]);
-        let kept = layer_passes_selected(&own, 1, allowed).unwrap();
+        let kept = layer_passes(&own, 1).unwrap();
+        assert!(!kept[0].inherits_cull);
         assert_eq!(kept[0].state.primitive.cull_mode, None);
-        assert!(layer_passes(&own, 1).is_ok(), "an explicit cull needs no layer rule");
+    }
+
+    /// An inheriting pass after a pass that sets `CULLMODE` CCW draws
+    /// CCW (culling the back with `FRONTFACE` CW); first in the layer it
+    /// draws the layer's start, CW (culling the front).
+    #[test]
+    fn an_inheriting_pass_draws_the_cull_the_pass_before_it_left() {
+        const BACK: Option<wgpu::Face> = Some(wgpu::Face::Back);
+        let m = material(1, vec![vec![imp(0, &[state(CULL_MODE, CCW)])], vec![imp(0, &[])]]);
+        let passes = layer_passes(&m, 1).unwrap();
+        assert!(!passes[0].inherits_cull && passes[1].inherits_cull);
+        assert_eq!((passes[0].state.primitive.cull_mode, passes[0].state.primitive.front_face), (BACK, wgpu::FrontFace::Cw));
+        let mut cull = RunningCull::layer_start();
+        assert_eq!(cull.current(), (FRONT, wgpu::FrontFace::Cw), "the layer starts CW");
+        assert_eq!(cull.draw(false, &passes[0].state), None, "a pass that sets it draws its own");
+        assert_eq!(cull.draw(true, &passes[1].state), Some((BACK, wgpu::FrontFace::Cw)), "after CCW: CCW");
+        assert_eq!(cull.draw(true, &passes[1].state), Some((BACK, wgpu::FrontFace::Cw)), "and it stays");
+        let mut start = RunningCull::layer_start();
+        assert_eq!(start.draw(true, &passes[1].state), Some((FRONT, wgpu::FrontFace::Cw)), "at the layer's start: CW");
     }
 
     #[test]
@@ -1937,24 +2039,6 @@ mod selection_tests {
         assert_eq!(layer_cull().0.xbox_value(), CW, "the `0x900` the setup passes both calls");
         assert_eq!(layer_cull().1.xbox_value(), CW);
         assert_eq!(layer_cull_primitive(), (FRONT, wgpu::FrontFace::Cw));
-    }
-
-    #[test]
-    fn a_layer_sets_another_cull_when_any_implementation_does() {
-        let sets = |extra: &[RenderStateValue]| layer_sets_other_cull(&material(16, vec![four(extra)]), 16);
-        assert!(!sets(&[]), "nothing set");
-        assert!(!sets(&[state(CULL_MODE, CW), state(FRONT_FACE, CW)]), "the start itself");
-        assert!(sets(&[state(CULL_MODE, CCW)]));
-        assert!(sets(&[state(CULL_MODE, 0)]), "no cull");
-        assert!(sets(&[state(FRONT_FACE, CCW)]));
-        assert!(sets(&[state(CULL_MODE, 5)]), "a value gfx does not decode counts");
-        // One implementation among the pass's is enough, and another
-        // layer's states do not count.
-        let mut passes = four(&[]);
-        passes[3] = imp(3, &[state(CULL_MODE, CCW)]);
-        let m = material(16, vec![passes]);
-        assert!(layer_sets_other_cull(&m, 16));
-        assert!(!layer_sets_other_cull(&m, 7));
     }
 
     /// A layer-15 implementation sampling engine texture 1 as a cube map
@@ -1981,7 +2065,7 @@ mod selection_tests {
         use shaders::psh::TextureDim;
         let m = material(15, vec![vec![normalization_pass()]]);
         let cube = TagId(0xe010_0010);
-        let without = Selection { layer_cull: true, ..Selection::default() };
+        let without = Selection::default();
         assert_eq!(
             layer_passes_selected(&m, 15, without).unwrap_err(),
             FogRefusal::Look { pass: 0, refusal: Refusal::EngineTexture(1) }
@@ -2043,7 +2127,7 @@ mod selection_tests {
         i.animated = vec![target];
         let m = material(15, vec![vec![i]]);
         let props = [timed(4.0, identity([0.0, 8.0], 0))];
-        let sel = Selection { layer_cull: true, ..Selection::default() };
+        let sel = Selection::default();
         assert!(layer_passes_selected(&m, 15, sel).is_err(), "unsampled, the animation refuses");
         let pass = sampled_layer_passes(&m, 15, sel, &props).unwrap().remove(0);
         assert_eq!(pass.frames, [Some(3), None, None, None]);

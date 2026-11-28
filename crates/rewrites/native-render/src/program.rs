@@ -204,7 +204,8 @@ pub struct MaterialProgram {
     pub state: Option<PassState>,
     /// The pass does not set `CULLMODE` and culls as the device does when
     /// layer 3 is drawn ([`crate::look::WorldPass::inherits_cull`],
-    /// [`InheritedCull`]).
+    /// [`InheritedCull`]); in a later layer's set, as the draw before it
+    /// left (`crate::fog_gpu::RunningCull`).
     pub inherits_cull: bool,
     /// The pass with its vertex program's rigid classification, which
     /// draws the material's instanced placements ([`compile_rigid`]);
@@ -1702,8 +1703,12 @@ pub(crate) fn material_gpu(
     images: &mut HashMap<(map::TagId, u32, [bool; 4]), Option<wgpu::TextureView>>,
 ) -> Option<Gpu> {
     Gpu::with_images(device, program, &mut |stage, signed| {
+        // A host stage (the editor's base look, `crate::base_look`) names
+        // no tag: it is the host's lookup's, decoded for this pass alone.
         let Stage::Bitmap { bitmap, image } = stage else {
-            return None;
+            let mut decoded = stage_image(stage)?;
+            bias_signed(&mut decoded, signed);
+            return Some(texture(device, queue, &decoded, "native world stage"));
         };
         images
             .entry((bitmap, image, signed))
@@ -4858,6 +4863,7 @@ mod tests {
             fog: Default::default(),
             planar: None,
             frames: [None; 4],
+            inherits_cull: false,
         };
         pass.look.textures[0] = Stage::Bitmap { bitmap: map::TagId(9), image: 0 };
         let mut def = PixelShaderDef {

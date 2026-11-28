@@ -208,12 +208,11 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
     for layer in layer_pass::planned_layers().chain(std::iter::once(TRANSPARENT_LAYER)) {
         let mut data = LayerData::default();
         let mut refused: BTreeMap<String, usize> = BTreeMap::new();
-        // A pass that leaves `CULLMODE` unset draws with the cull the layer
-        // starts with ([`fog_gpu::layer_cull`]) unless some pass of the
-        // layer sets another, which it may then follow.
+        // A pass that leaves `CULLMODE` unset draws with the cull the draw
+        // before it left, the layer's start for its first
+        // ([`fog_gpu::RunningCull`]).
         let selection = fog_gpu::Selection {
             implementation: None,
-            layer_cull: !resolved.values().any(|m| fog_gpu::layer_sets_other_cull(m, usize::from(layer))),
             rasterizer,
             normalization,
         };
@@ -652,6 +651,8 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
         fog: FogWords::default(),
         planar: None,
         frames: [None; 4],
+        // The device's default is the pass's own here.
+        inherits_cull: false,
     };
     let mut p = FogProgram::compile(&fog_pass, &code)?;
     if let Some(rigid) = look::rigid_program(map, lib.metadata(), fog_pass.look.vertex_shader)
