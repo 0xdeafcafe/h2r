@@ -705,10 +705,44 @@ fn target_level_surface(mem: &dyn GuestMemory, index: u32) -> Option<u32> {
     descriptor.checked_add(0x18)
 }
 
-/// The frame target behind a role of Halo's target table. The frame has
-/// none for the post yet.
-fn frame_target(target: PostTarget) -> glow::PostSurface<'static> {
-    unimplemented!("post: {target:?} from the frame's targets")
+/// The frame target a role of Halo's target table names, for the graph's
+/// [`native_render::Stage::samples`]: the stage draws into these levels
+/// with its own encoder, never bound as its attachment. The view and the
+/// bound colour are the frame's colour ([`frame_colour`]) and name none.
+fn target_ref(target: PostTarget) -> Option<frame_types::TargetRef> {
+    match target {
+        PostTarget::View | PostTarget::Bound => None,
+        PostTarget::Role(TargetRole::Game(n)) => Some(frame_types::TargetRef::Game(n)),
+        PostTarget::Role(role) => unimplemented!("post: {role:?} is no frame target"),
+    }
+}
+
+/// The distinct frame targets `targets` name, in first-use order: what a
+/// post stage hands the graph and indexes [`frame_target`] by.
+fn target_refs(targets: impl IntoIterator<Item = PostTarget>) -> Vec<frame_types::TargetRef> {
+    let mut refs = Vec::new();
+    for r in targets.into_iter().filter_map(target_ref) {
+        if !refs.contains(&r) {
+            refs.push(r);
+        }
+    }
+    refs
+}
+
+/// The frame target behind a role of Halo's target table: its level of the
+/// graph's, at the guest size the table gives it. `refs` is what the stage
+/// named in `samples`.
+fn frame_target<'a>(
+    t: &'a gfx::external::ExternalAttachments,
+    refs: &[frame_types::TargetRef],
+    target: PostTarget,
+    view: &native_render::program::ViewInputs,
+) -> glow::PostSurface<'a> {
+    let Some(r) = target_ref(target) else { return frame_colour(t, view) };
+    let at = refs.iter().position(|&x| x == r).unwrap_or_else(|| unimplemented!("post: {target:?} not among the stage's targets"));
+    let level = t.sampled[at].as_ref().unwrap_or_else(|| unimplemented!("post: {target:?} has no frame target"));
+    let size = native_render::frame_graph::targets::guest_target(r).map_or(view.guest_size, |g| g.size);
+    glow::PostSurface { view: &level.view, guest_size: size }
 }
 
 /// The frame's colour as the post's surface, at the guest's size.
@@ -717,6 +751,8 @@ fn frame_colour<'a>(t: &'a gfx::external::ExternalAttachments, view: &native_ren
 }
 
 struct ScreenPass {
+    /// The frame targets the call draws into ([`target_refs`]).
+    refs: Vec<frame_types::TargetRef>,
     effects: Arc<ScreenEffects>,
     call: ScreenCall,
     raster: Vec<ScreenRaster>,
@@ -750,7 +786,8 @@ impl ScreenPass {
             raster.push(ScreenRaster { strip, convolutions: convolutions_raster });
             drawn.pass(program, *dest, convolutions).map_err(|e| format!("{e:?}"))?;
         }
-        Ok(Self { effects, call, raster })
+        let refs = target_refs(screen_slot_targets(&call).into_iter().flatten().map(|(t, _)| t));
+        Ok(Self { refs, effects, call, raster })
     }
 
     fn effect(&self, key: ScreenKey) -> Option<&native_render::screen_look::ScreenProgram> {
@@ -787,7 +824,7 @@ impl ScreenPass {
             _ => None,
         };
         let slots = screen_slot_targets(&self.call);
-        let role = |i: u8| slots[usize::from(i)].map(|(t, _)| frame_target(t));
+        let role = |i: u8| slots[usize::from(i)].map(|(r, _)| frame_target(t, &self.refs, r, view));
         let target = ScreenTarget {
             device: &t.device,
             queue: &t.queue,
@@ -812,6 +849,10 @@ impl Stage for ScreenPass {
         "post: screen effect"
     }
 
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        self.refs.clone()
+    }
+
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {
         match self.prepare(t, view) {
             Ok(commands) => StageWork::Encoded(gfx::external::ExternalEncoded {
@@ -827,6 +868,8 @@ impl Stage for ScreenPass {
 
 /// The native glow, recorded against the call's view and blur levels.
 struct GlowPass {
+    /// The glow's blur levels ([`target_refs`]).
+    refs: Vec<frame_types::TargetRef>,
     /// Per stage, whether the down-sample's entry reads the view as `X8`
     /// (alpha one): [`reads_opaque`] for the stages it binds the view at.
     opaque_entry: [bool; 4],
@@ -838,6 +881,10 @@ struct GlowPass {
 impl Stage for GlowPass {
     fn name(&self) -> &'static str {
         "post: glow"
+    }
+
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        self.refs.clone()
     }
 
     // The blur levels are targets of the glow's own: its quads go in the
@@ -865,7 +912,7 @@ impl GlowPass {
     fn prepare(&self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> GlowRecording {
         let colour = frame_colour(t, view);
         let opaque = self.opaque_entry;
-        let intermediates = [GLOW_TARGETS[1], GLOW_TARGETS[2]].map(|r| Some(frame_target(r)));
+        let intermediates = [GLOW_TARGETS[1], GLOW_TARGETS[2]].map(|r| Some(frame_target(t, &self.refs, r, view)));
         let entry = opaque
             .contains(&true)
             .then(|| self.entry.lock().unwrap_or_else(|e| e.into_inner()).copy(&t.device, colour.view));
@@ -1079,6 +1126,7 @@ impl Host for Glue {
         let entry = plan.draws.first().ok_or("the glow has no down-sample")?;
         let opaque_entry = std::array::from_fn(|n| opaque && entry.stages[n] == Some(Surface::View));
         let pass = GlowPass {
+            refs: target_refs([GLOW_TARGETS[1], GLOW_TARGETS[2]]),
             opaque_entry,
             plan,
             gpu: Arc::clone(&self.gpu),

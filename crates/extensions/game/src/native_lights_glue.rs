@@ -830,7 +830,9 @@ impl Host for Glue {
     fn checkpoint_gel(&self, _serial: u64) {}
 
     fn target(&self) -> Option<[u32; 8]> {
-        unimplemented!("lights: bound target from the device")
+        // The target the frame's binds and viewport left, as the targets
+        // host keeps it: no device holds it any more.
+        render_bridge::native_targets::bound()
     }
 
     fn draw_alone(&self, mem: &mut dyn GuestMemory, alone: Alone<'_>) -> bool {
