@@ -6,7 +6,7 @@
 //! Needs the disc and a built dylib, so it is ignored by default:
 //!
 //! ```sh
-//! H2_XBE=/abs/disc/default.xbe H2_DISC=/abs/disc/halo2.iso \
+//! H2_DISC=/abs/disc/halo2.iso \
 //! H2_BOOT_DYLIB=$TMPDIR/h2boot/libh2game.dylib \
 //!   cargo test -p boot --test hosted -- --ignored
 //! ```
@@ -42,18 +42,22 @@ impl audio::AudioSink for Counting {
 }
 
 #[test]
-#[ignore = "needs $H2_XBE, $H2_DISC and $H2_BOOT_DYLIB"]
+#[ignore = "needs $H2_DISC and $H2_BOOT_DYLIB"]
 fn the_host_paces_feeds_and_stops_the_run() {
-    let var = |k: &str| {
-        std::env::var_os(k)
-            .map(PathBuf::from)
-            .unwrap_or_else(|| panic!("{k} is not set"))
+    let (Some(disc), Some(dylib)) = (
+        std::env::var_os("H2_DISC"),
+        std::env::var_os("H2_BOOT_DYLIB"),
+    ) else {
+        eprintln!("skipping hosted run: set H2_DISC and H2_BOOT_DYLIB to supply its fixtures");
+        return;
     };
-    let xbe = std::fs::read(var("H2_XBE")).unwrap();
-    let dylib = var("H2_BOOT_DYLIB");
+    let disc = PathBuf::from(disc);
+    let dylib = PathBuf::from(dylib);
+    let image = std::env::var_os("H2_XBE").map_or_else(|| disc.clone(), PathBuf::from);
+    let xbe = boot::read_xbe(&image).unwrap();
     let data = std::env::temp_dir().join(format!("boot-hosted-test-{}", std::process::id()));
     let opts = boot::RunOpts {
-        disc: var("H2_DISC"),
+        disc,
         data_root: data.clone(),
         max_slices: 1_000_000,
         xapi: true,

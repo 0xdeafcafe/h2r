@@ -846,9 +846,13 @@ fn an_address_overridden_outside_the_plan_refuses_the_probe_cleanly() {
     let plan = r.build(&hooks::Base).unwrap();
     assert!(!plan.text().contains(ID));
     assert_eq!(
-        occupied(|a| (a == points::GAME_TICK.base).then(|| "x".to_owned())),
-        ["GAME_TICK (0x00137fe0) has x"]
+        occupied(|a| (a == points::SESSION_GAME_START.base).then(|| "x".to_owned())),
+        [format!(
+            "SESSION_GAME_START ({:#010x}) has x",
+            points::SESSION_GAME_START.base
+        )]
     );
+    assert!(occupied(|a| (a == points::GAME_TICK.base).then(|| "x".to_owned())).is_empty());
     assert!(occupied(|_| None).is_empty());
 }
 
