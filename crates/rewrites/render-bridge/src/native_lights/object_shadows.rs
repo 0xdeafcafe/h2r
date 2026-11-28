@@ -126,7 +126,8 @@ pub(super) fn install(b: &mut Builder) {
                     })
                 })
             })
-            .context_only();
+            .context_only()
+            .replaces_guest();
     }
 }
 

@@ -1,8 +1,8 @@
 # Leave replaced guest code out of the lift
 
-Status: Design. Nothing here is built.
-Code: `crates/recompiler/analyze/src/prune.rs` (keep set), `crates/hooking/hooks/src/plan.rs` (`Plan::replaced`), `crates/recompiler/emit/src/lib.rs` (`plan_image`), `crates/runtime/recomp/src/pruned.rs` (the stop). Tests: `crates/recompiler/analyze/src/prune.rs`, `crates/recompiler/emit/tests/prune.rs`, `crates/apps/boot/src/registration/tests.rs`.
-Switch: `H2_LIFT_PRUNE` (on; `0` lifts the whole image), to be listed in [switches.md](../runtime/switches.md).
+Status: Built. Slices 1 to 5 are in; the retail measurement is in the Measured section.
+Code: `crates/recompiler/analyze/src/prune.rs` (keep set), `crates/hooking/hooks/src/plan.rs` (`Plan::replaced`), `crates/recompiler/emit/src/lib.rs` (`plan_image`), `crates/recompiler/emit/src/pruned.rs` (the stop). Tests: `crates/recompiler/analyze/src/prune.rs`, `crates/recompiler/emit/tests/prune.rs`, `crates/apps/boot/src/registration/tests.rs`.
+Switch: `H2_LIFT_PRUNE` (on; `0` lifts the whole image), listed in [switches.md](../runtime/switches.md).
 
 ```mermaid
 flowchart LR
@@ -62,11 +62,21 @@ refusing and comparing arms. Marked so far:
 
 | Point | Feature | Why it qualifies |
 |---|---|---|
+| the render pieces: the post and target cuts, the view setup and end, the water end, the frame tail, the frame step and loop present, the display bodies, the UI string draw, rect fill, outline and modal blur, the screen-quad batch, the object shadows | `render-bridge` (`native_post`, `native_targets`, `view_setup`, `water_end`, `frame_tail`, `render_frame`, `display`, `native_hud`, `native_lights/object_shadows`) | each says in its module doc that no guest body runs; a case it cannot make panics by name. The frame step and the display bodies declare the guest functions they call with `calls_guest_at` |
+| the sound table entries | `sim_sound/entries.rs` | every arm answers in Rust; the guest cache and driver calls and the listener helpers are declared |
+| `GAME_TICK` and the tick's Rust phases | `tick-driver` (`sim-bridge/src/tick.rs`) | the driver runs the whole tick. The `SYSTEMS` rows owned by Rust (ai, script scheduler, effects, post_game, first_person, countdown_requests) have no hook at their entries, so the driver declares them with `replaces_guest_at`; the guest phases and the functions the Rust bodies call are declared with `calls_guest_at` |
 | `CONTROLS_ROW_TEXT` (`0x2c8548`) | `controls-text` (`crates/extensions/game/src/controls_text.rs`) | the port reads the body's immediates and jump table as data and calls only `ITEM_TEXT` and `TEXT_SET` (declared with `calls_guest`); no arm runs the body |
 | `RASTERIZER_INITIALIZE`, `BOOT_DISPLAY_ONCE`, `RASTERIZER_DISPOSE` and the eleven under them (`0x12560`, `0x12420`, `0x141c0`; [d3d-entries.md](../graphics/d3d-entries.md#start-up-and-shutdown)) | `rasterizer` (`crates/rewrites/render-bridge/src/rasterizer.rs`) | no device to make or free: the bodies write what the game reads and call only the game functions they declare with `calls_guest`; no arm runs a body |
 | `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS`, `OBJECT_PRE_UPDATE`, `OBJECT_POST_UPDATE` (`0xb6f10`, `0xb7060`, `0xbc470`, `0xbc820`) | `sim-native`, the walk table (`crates/rewrites/sim-bridge/src/sim_objects.rs`, `install_walk`) | float-free bodies with no refusal ([object-update.md](../engine/object-update.md#the-walks-in-rust)); each resumes at its sites, so the plan keeps it lifted |
  A feature that refuses to build
 (`BuildError`) contributes nothing, so its entries stay lifted.
+
+A function replaced with no hook at its entry is declared with
+`Builder::replaces_guest_at(addr, name)` (`Plan::replaced_at`); `Plan::replaced`
+counts it like a marked implement, and a call into it stops by name like
+any other left-out entry. `Builder::calls_guest_at(addr, name)` declares a
+guest function a body calls at an address it holds, where the points table
+has no name for it.
 
 ### Reachability
 
@@ -78,7 +88,7 @@ owner, since interior entries register against the canonical owner.
 | Root | Source | Kept even if only dropped code refers to it |
 |---|---|---|
 | XBE entry point, TLS and kernel thunks | `Source::Entry` | yes |
-| every address-taken function: code immediates and `Analysis::labels` | `Source::CodeRef` | yes in slice 2; slice 5 keeps it only when a kept function holds the immediate |
+| every address-taken function: code immediates and `Analysis::labels` | `Source::CodeRef` | no: kept only when a kept function holds the immediate (`Node::refs`, `Why::Held`); a function found by `CodeRef` that no function holds stays a root |
 | every function a data section points to: vtables, callback tables, handler tables | `Source::DataPointer`, `pointer_seeds`, `dispatch::tables`, `dispatch::catalog` | yes, always |
 | gap-scan candidates | `Source::GapScan` | yes: no known referrer means an unknown one |
 | every chain point in the plan that is not replaced | `Plan::chains` | yes |
@@ -92,17 +102,20 @@ owner, since interior entries register against the canonical owner.
 | switch case landing on another entry | `Analysis::jump_tables` |
 
 An unresolved indirect call or jump adds no edge. It can reach only an
-address something stored, and every stored code address is already a root.
+address something stored, and every stored code address is a root or held
+by a function that is.
 That is why a function is droppable only when it was found by `Source::Call`
 or `Source::TailCall` and its address is taken nowhere.
 
 `prune::Graph::build` (`crates/recompiler/analyze/src/prune.rs`) reads each
 CFG once: the exiting edges and direct calls of every function, and every
-stored code address. Stored means an imm32 or displacement in any decoded
-instruction, or any aligned word in a data section, that lands on an entry
-or an instruction start. That set covers `Source::CodeRef`, `labels`,
-`pointer_seeds` and the `dispatch` tables, and also a `Call` function whose
-address is taken too, which discovery records only as a call. `prune::keep_in`
+code address that data holds. Stored means an aligned word in a data
+section that lands on an entry or an instruction start (always a root); an
+imm32 or displacement in a decoded instruction that does the same is the
+function's `refs`, followed only while the function is kept. Together they
+cover `Source::CodeRef`, `labels`, `pointer_seeds` and the `dispatch`
+tables, and also a `Call` function whose address is taken too, which
+discovery records only as a call. `prune::keep_in`
 walks the graph, so tests hand it an invented one. The XBE entry is never
 cut, even if listed as replaced.
 
@@ -127,6 +140,17 @@ h2 analyze --prune-report --replaced cut.txt --why 0x3f6000
 | `why` | one step, the function first: entry, kind (`found:<Source>`, `stored`, `extra`, `edge`), the address it lands on, the caller or `-` |
 | `dropped` | entry, the replaced entries whose bodies reach it, or `-` |
 | `unknown` | an address that is not code |
+
+### Cold ranges
+
+`emit::pruned::COLD` names code the image holds that nothing live runs:
+the guest D3D library, `0x003f5000..0x00402000`, whose device the native
+renderer never makes. `prune::keep_cold` ignores the data words and the
+gap-scan or pointer finds inside a cold range as roots. A call, branch or
+held address in a kept function still reaches in and keeps its callee, so
+the range shrinks as the guest code that calls it is replaced. What is left
+of it is dropped with no owning point (a `range` row with root 0 in the
+pruned table) and stops by name like any other left-out code.
 
 ### Boot safety
 
@@ -259,11 +283,31 @@ Results go in `notes/lift-pruning.md`, dated, with the commit.
 - **S**: the size of the win. No count of functions reached only through
   replaced entries exists; slice 1 produces it.
 
+## Measured
+
+`registration::tests::the_retail_image_leaves_out_most_of_what_rust_replaces`
+(ignored; `H2_XBE=<default.xbe> cargo xtask test --disc -p boot`) runs the
+real plan over the retail XBE and pins a floor. The no-disc test
+`the_replacing_features_are_replaced_in_every_profile` pins the replaced
+count on the plan alone.
+
+| | replaced | functions left out | bytes |
+|---|---|---|---|
+| only `controls-text`, rasterizer, walks | 14 | 11 | 2.3 KB |
+| every full replacement counted | 67 | 153 | 42.9 KB |
+| and the D3D range cold | 67 | 234 | 66.1 KB |
+
+Of 18647 functions. The rest stay because kept guest code still calls
+them or a data table names them; kept callers still reach 150 functions
+of the D3D range. Every hook with a fallback to its guest body (physics,
+animation, effects, lightmap, seats, the decal and light passes) stays
+lifted: a fallback arm runs the body.
+
 ## Not verified
 
-- How many functions the pieces finished so far drop. Shared leaf helpers
-  (maths, memory, containers) have many kept callers, so the win may start
-  small and grow as whole subsystems go.
+- That every guest function the newly replaced bodies call is declared.
+  One that is not stops by name (`Event::Pruned`) and is added to its
+  feature's declaration.
 - That every Rust call into guest code goes through a named point that
   `calls_guest` can declare. An undeclared one shows as `Event::Pruned`.
 - That a hooked hot callee is already reached through dispatch, not a

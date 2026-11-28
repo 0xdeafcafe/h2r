@@ -31,7 +31,10 @@ pub fn lift_replaced(entries: &BTreeSet<u32>) -> emit::pruned::Replaced {
     let feature = |addr: u32| {
         plans
             .iter()
-            .find_map(|p| p.chains.get(&addr)?.implement.as_ref().map(|h| h.feature))
+            .find_map(|p| {
+                let hooked = p.chains.get(&addr)?.implement.as_ref().map(|h| h.feature);
+                hooked.or_else(|| p.replaced_at.get(&addr).map(|&(_, f)| f))
+            })
             .unwrap_or("?")
     };
     let entries = hooks::replaced_in_every(&plans, entries)
@@ -77,7 +80,7 @@ pub fn check_pruned(roots: &[emit::pruned::Root], plan: &hooks::Plan) -> anyhow:
 
 /// The windowed game's, Theater playback's and the headless host's plans,
 /// each with default switches.
-fn profile_plans() -> Vec<hooks::Plan> {
+pub(super) fn profile_plans() -> Vec<hooks::Plan> {
     let window = Case { coop_live: true, telemetry: false, ..Case::full("") };
     let playback = Case { replaying: true, ..window.clone() };
     let host = Case {

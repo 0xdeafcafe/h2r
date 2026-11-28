@@ -455,9 +455,9 @@ impl Feature for NativeTargets {
         if !on(b.switches()) {
             return Ok(());
         }
-        b.raw().implement(&guest_layout::points::SCENE_TARGET_SELECT, "native_targets_select", select_call).context_only();
-        b.raw().implement(&guest_layout::points::SCENE_CLEAR, "native_targets_clear", clear_call).context_only();
-        b.raw().implement(&guest_layout::points::RENDER_FRAME_FINISH, "native_targets_finish", finish_call).context_only();
+        b.raw().implement(&guest_layout::points::SCENE_TARGET_SELECT, "native_targets_select", select_call).context_only().replaces_guest();
+        b.raw().implement(&guest_layout::points::SCENE_CLEAR, "native_targets_clear", clear_call).context_only().replaces_guest();
+        b.raw().implement(&guest_layout::points::RENDER_FRAME_FINISH, "native_targets_finish", finish_call).context_only().replaces_guest();
         // The frame tail before it (docs/graphics/retire-d3d-display.md,
         // "The frame tail").
         crate::frame_tail::place(b);

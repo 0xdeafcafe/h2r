@@ -293,7 +293,8 @@ fn replace(
 pub(super) fn place(b: &mut Builder<'_>) {
     b.raw()
         .implement(&points::UI_MODAL_BLUR, "native_ui_modal_blur", replace)
-        .context_only();
+        .context_only()
+        .replaces_guest();
 }
 
 #[cfg(test)]

@@ -398,7 +398,7 @@ fn tail_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) 
 
 /// Places the tail's implementation (`native_targets`' feature).
 pub fn place(b: &mut hooks::Builder<'_>) {
-    b.raw().implement(&guest_layout::points::RENDER_FRAME_TAIL, "native_frame_tail", tail_call).context_only();
+    b.raw().implement(&guest_layout::points::RENDER_FRAME_TAIL, "native_frame_tail", tail_call).context_only().replaces_guest();
 }
 
 #[cfg(test)]

@@ -426,7 +426,7 @@ fn string_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _: u32) ->
 }
 
 fn place_strings(b: &mut Builder) {
-    b.raw().implement(&points::STRING_DRAW, "native_ui_string", string_call).context_only();
+    b.raw().implement(&points::STRING_DRAW, "native_ui_string", string_call).context_only().replaces_guest();
 }
 
 /// The screen-quad batch (`0x00035b90` begin, `0x000363a0` one quad,
@@ -443,16 +443,16 @@ fn place_screen_quads(b: &mut Builder) {
     }
     b.raw().implement(&points::SCREEN_QUADS_BEGIN, "native_screen_quads_begin", |cpu, ctx, _| {
         unimplemented!("screen quads: a batch begun from {:#x}", caller(cpu, ctx))
-    }).context_only();
+    }).context_only().replaces_guest();
     b.raw().implement(&points::SCREEN_QUAD, "native_screen_quad", |cpu, ctx, _| {
         unimplemented!("screen quads: a quad from {:#x}", caller(cpu, ctx))
-    }).context_only();
+    }).context_only().replaces_guest();
     b.raw().implement(&points::SCREEN_QUADS_END, "native_screen_quads_end", |cpu, ctx, _| {
         unimplemented!("screen quads: a batch ended from {:#x}", caller(cpu, ctx))
-    }).context_only();
+    }).context_only().replaces_guest();
     b.raw().implement(&points::SCREEN_STATE_RESET, "native_screen_state_reset", |cpu, ctx, _| {
         unimplemented!("screen quads: the state reset from {:#x}", caller(cpu, ctx))
-    }).context_only();
+    }).context_only().replaces_guest();
 }
 
 /// One walk of a definition ([`walk::enter`]): each widget shown is laid

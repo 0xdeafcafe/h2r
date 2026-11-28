@@ -1082,7 +1082,23 @@ impl Feature for SoundTable {
         b.snapshot(SnapshotPolicy::Stateless);
         for entry in ENTRIES {
             let table = Arc::clone(&self.table);
-            b.raw().implement_async(entry.point, "sound table", move |cx| Box::pin(run(cx, Arc::clone(&table), entry)));
+            b.raw().implement_async(entry.point, "sound table", move |cx| Box::pin(run(cx, Arc::clone(&table), entry)))
+                .replaces_guest();
+        }
+        // The guest functions the bodies call stay in the lift.
+        for (addr, name) in [
+            (super::lifecycle::CACHE_CREATE, "sound_cache_create"),
+            (super::lifecycle::CACHE_DISPOSE, "sound_cache_dispose"),
+            (super::lifecycle::DRIVER_CREATE, "sound_driver_create"),
+            (super::lifecycle::DRIVER_DISPOSE, "sound_driver_dispose"),
+            (super::mouth::CACHE_TOUCH, "sound_cache_touch"),
+            (0xcaf60, "sound_listener_position"),
+            (0x11d000, "sound_listener_quaternion"),
+            (0xba1d0, "sound_listener_unit"),
+            (0x11bed0, "sound_listener_point"),
+            (0x220790, "sound_listener_record"),
+        ] {
+            b.calls_guest_at(addr, name);
         }
         Ok(())
     }

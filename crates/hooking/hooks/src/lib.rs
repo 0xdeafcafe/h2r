@@ -428,6 +428,9 @@ impl HookRef<'_> {
 pub struct GuestCallDecl {
     pub feature: &'static str,
     pub point: &'static Point,
+    /// A guest function Rust replaces outright with no hook at its entry
+    /// ([`Builder::replaces_guest_at`]): left out of the lift, not kept.
+    pub replaced: bool,
 }
 
 /// A guest allocation the plan maps at install.
@@ -545,9 +548,10 @@ impl Registry {
                     calls,
                     ..
                 } = b;
-                self.calls.extend(calls.into_iter().map(|point| GuestCallDecl {
+                self.calls.extend(calls.into_iter().map(|(point, replaced)| GuestCallDecl {
                     feature: m.id,
                     point,
+                    replaced,
                 }));
                 self.snapshot.push(snapshot::FeatureSnapshot {
                     id: m.id,
@@ -614,7 +618,7 @@ pub struct Builder<'r> {
     locale: locale::Sources,
     serves_locale: bool,
     snapshot: Option<SnapshotPolicy>,
-    calls: Vec<&'static Point>,
+    calls: Vec<(&'static Point, bool)>,
 }
 
 impl<'r> Builder<'r> {
@@ -623,8 +627,44 @@ impl<'r> Builder<'r> {
     /// (docs/lifter/lift-pruning.md, "Reachability"); a point missing from
     /// the image turns the feature off, as a hook's does.
     pub fn calls_guest(&mut self, point: &'static Point) {
-        if !self.calls.iter().any(|p| p.name == point.name) {
-            self.calls.push(point);
+        if !self.calls.iter().any(|(p, _)| p.name == point.name) {
+            self.calls.push((point, false));
+        }
+    }
+    /// [`Self::calls_guest`] for a function the points table does not name:
+    /// a body that calls guest code at an address it holds (a table row, an
+    /// address constant). The address names its own point, made once per
+    /// address.
+    pub fn calls_guest_at(&mut self, addr: u32, name: &'static str) {
+        let point = self.made_point(addr, name);
+        self.calls_guest(point);
+    }
+
+    /// Says the function at `addr` is replaced outright by this feature's
+    /// Rust though no hook sits at its entry (a phase table row whose Rust
+    /// body the driver runs): the lift may leave it, and what only it
+    /// reaches, out (docs/lifter/lift-pruning.md, "The replaced list"). A
+    /// call into it stops by name. Only when nothing runs the body: no
+    /// fallback, no comparison against it.
+    pub fn replaces_guest_at(&mut self, addr: u32, name: &'static str) {
+        let point = self.made_point(addr, name);
+        if !self.calls.iter().any(|(p, _)| p.name == point.name) {
+            self.calls.push((point, true));
+        }
+    }
+
+    fn made_point(&self, addr: u32, name: &'static str) -> &'static Point {
+        use std::collections::HashMap;
+        use std::sync::Mutex;
+        static MADE: Mutex<Option<HashMap<u32, &'static Point>>> = Mutex::new(None);
+        match points::by_base(addr) {
+            Some(p) => p,
+            None => {
+                let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+                *made.get_or_insert_with(HashMap::new).entry(addr).or_insert_with(|| {
+                    Box::leak(Box::new(Point::new(name, addr, points::Sig::Opaque, "docs/lifter/lift-pruning.md")))
+                })
+            }
         }
     }
     /// What this feature holds outside guest RAM, for machine snapshots

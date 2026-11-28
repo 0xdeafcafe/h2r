@@ -287,13 +287,27 @@ impl Feature for Display {
         b.snapshot(SnapshotPolicy::section(save, |bytes, _| load(bytes)));
         b.raw().implement_async(&points::RENDER_VIEW_BEGIN, "display view begin", |cx| -> EntryFuture {
             Box::pin(view_begin(cx))
-        });
+        }).replaces_guest();
         b.raw().implement_async(&points::VBLANK_INSTALL, "display vblank install", |cx| -> EntryFuture {
             Box::pin(vblank_install(cx))
-        });
+        }).replaces_guest();
         b.raw().implement_async(&points::DISPLAY_PERSIST, "display persist", |cx| -> EntryFuture {
             Box::pin(display_persist(cx))
-        });
+        }).replaces_guest();
+        // What the bodies call: kept whatever else reaches them.
+        for (i, target) in calls::BEFORE.into_iter().enumerate() {
+            b.calls_guest_at(target, ["display_before_0", "display_before_1", "display_before_2", "display_before_3"][i]);
+        }
+        for (target, name) in [
+            (calls::RELEASE, "display_release"),
+            (calls::RESET, "display_reset"),
+            (calls::NOISE, "display_noise"),
+            (calls::CYCLE, "display_cycle"),
+            (0x0012_bf40, "display_loading_state"),
+            (0x0006_cb60, "display_persist_tail"),
+        ] {
+            b.calls_guest_at(target, name);
+        }
         Ok(())
     }
 }

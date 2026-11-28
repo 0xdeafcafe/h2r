@@ -60,11 +60,19 @@ pub struct Replaced {
     pub calls: BTreeSet<u32>,
 }
 
+/// Code the image holds that nothing live runs, `[start, end)`: the guest
+/// D3D library (`0x003f5000..0x00402000`), whose device the native renderer
+/// never makes (docs/lifter/lift-pruning.md, "Cold ranges"). Only a call
+/// from kept code keeps a function in it.
+pub const COLD: &[(u32, u32)] = &[(0x003f_5000, 0x0040_2000)];
+
 impl Replaced {
-    /// The keep set ([`analyze::prune::keep`]).
+    /// The keep set ([`analyze::prune::keep_cold`]).
     pub fn keep(&self, xbe: &xbe::Xbe, analysis: &analyze::Analysis) -> Keep {
         let replaced: BTreeSet<u32> = self.entries.keys().copied().collect();
-        analyze::prune::keep(xbe, analysis, &replaced, &self.calls)
+        let graph = analyze::prune::Graph::build(xbe, analysis);
+        let extra = self.calls.clone();
+        analyze::prune::keep_cold(&graph, &replaced, &extra, COLD)
     }
 }
 
