@@ -158,6 +158,14 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   shader's `+0x314` and `+0x318` are non-zero (`ucomiss` + `lahf`, so NaN
   counts as non-zero); `0x0003fdf0(0)`, `0x000404b0`, `0x0003fdf0(1)`,
   `0x00040870`, `0x0002dd30`, layer 17, `0x00020770`, `0x00013870`.
+- **Flares' setup.** `0x0002dd30` clears the shader-draw cache, binds
+  target `[0x00485602]`, sets the stencil mode (`0x00015370`), puts the
+  stipple back to full when `[0x004b8494]` is off 1.0, turns cull off and
+  depth on, clears and commits the stage textures (`0x0001cf50`), sets an
+  empty combiner and the context's vertex program, then outside view
+  kinds 4 to 7 walks the flares (`0x00020bb0`). `render_bridge::flare_setup`
+  implements it and the stage texture commits `0x0001cf50` (changed
+  stages) and `0x0001cf80` (all four) for every caller.
 - `0x00013630` on every exit.
 - **Registers.** `xmm1` is set before `0x0002afa0` (which passes it on
   to its own callee), so the port carries `xmm1` as well as `xmm0`.

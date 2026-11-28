@@ -104,15 +104,15 @@ fn unwritable(_: MemFault) -> Cause {
     "unwritable"
 }
 
-fn word(mem: &dyn GuestMemory, at: u32) -> Result<u32, Cause> {
+pub(crate) fn word(mem: &dyn GuestMemory, at: u32) -> Result<u32, Cause> {
     mem.u32(at).map_err(unread)
 }
 
-fn put(mem: &mut dyn GuestMemory, at: u32, value: u32) -> Result<(), Cause> {
+pub(crate) fn put(mem: &mut dyn GuestMemory, at: u32, value: u32) -> Result<(), Cause> {
     mem.set_u32(at, value).map_err(unwritable)
 }
 
-fn device(made: bool) -> Result<(), Cause> {
+pub(crate) fn device(made: bool) -> Result<(), Cause> {
     if made { Ok(()) } else { Err("device") }
 }
 
@@ -161,14 +161,14 @@ pub fn render_state(
 }
 
 /// A `SetRenderState_*` setter: the host's, then the slot.
-fn setter(mem: &mut dyn GuestMemory, host: &dyn Host, slot: u32, value: u32) -> Result<(), Cause> {
+pub(crate) fn setter(mem: &mut dyn GuestMemory, host: &dyn Host, slot: u32, value: u32) -> Result<(), Cause> {
     device(host.render_state(mem, slot, value))?;
     put(mem, device_state::render_state(slot), value)
 }
 
 /// `SetRenderState_Simple(header, value)`, its slot stored as the body
 /// does.
-fn simple(
+pub(crate) fn simple(
     mem: &mut dyn GuestMemory,
     host: &dyn Host,
     cache: u32,
@@ -182,7 +182,7 @@ fn simple(
 }
 
 /// `SetRenderState_ZBias(0)` and Halo's cache word for it.
-fn no_bias(mem: &mut dyn GuestMemory, host: &dyn Host) -> Result<(), Cause> {
+pub(crate) fn no_bias(mem: &mut dyn GuestMemory, host: &dyn Host) -> Result<(), Cause> {
     put(mem, HALO_STATES + 4 * 0x95, 0)?;
     let floats = device_state::ZBIAS_FLOATS;
     let words = device_state::zbias_words(0, word(mem, floats[0])?, word(mem, floats[1])?);
@@ -497,7 +497,7 @@ fn fault(cause: Cause, call: &str) -> ! {
 }
 
 /// The commit, the declaration build a guest call.
-async fn commit(cx: &Cx, host: &dyn Host, block: u32) -> Result<u32, EntryError> {
+pub(crate) async fn commit(cx: &Cx, host: &dyn Host, block: u32) -> Result<u32, EntryError> {
     let call = "vertex_program_commit";
     if cx
         .read(|m| needs_declaration(m, block))

@@ -67,6 +67,7 @@ pub mod view_setup;
 #[cfg(feature = "native-render")]
 pub mod scene_begin;
 pub mod pass_setup;
+pub mod flare_setup;
 #[cfg(feature = "native-render")]
 pub mod fog_effect;
 #[cfg(feature = "native-render")]

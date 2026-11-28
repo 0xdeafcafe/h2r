@@ -1195,6 +1195,17 @@ points! { ALL;
     VERTEX_DECLARATION_BUILD @ 0x0001_c330: [fn(block: stack 0, out: stack 1) ret 8]; "docs/graphics/render-loop.md";
     /// A bitmap at a texture stage: EDI the bitmap element, SI the stage;
     /// the texture cache's request and the bitmap's size (memory only).
+    /// The flares' pass setup: the cache, target `[0x00485602]`, stencil,
+    /// stipple, states, textures, combiner and vertex program, then the
+    /// flare walk. No arguments, `ret`. `render_bridge::flare_setup`
+    /// implements it.
+    FLARE_PASS_SETUP @ 0x0002_dd30: [fn() ret 0]; "docs/graphics/render-loop.md";
+    /// The stage textures' commit: each stage whose request differs from
+    /// its commit. `render_bridge::flare_setup` implements it.
+    STAGE_TEXTURES_COMMIT @ 0x0001_cf50: [fn() ret 0]; "docs/graphics/render-loop.md";
+    /// The stage textures' rebind: every stage's request. `render_bridge::flare_setup`
+    /// implements it.
+    STAGE_TEXTURES_REBIND @ 0x0001_cf80: [fn() ret 0]; "docs/graphics/render-loop.md";
     BITMAP_STAGE_SET @ 0x0001_4390: [fn(bitmap: edi, stage: esi) -> al ret 0]; "docs/graphics/render-loop.md";
     /// The depth range push: the viewport's depth set to `[0x00485adc]` and
     /// `[0x00485ae0]`. Two stack words it does not read, `ret 8`.
