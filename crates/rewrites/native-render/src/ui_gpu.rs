@@ -2080,4 +2080,112 @@ mod tests {
         let result = scaled_scissor(&clip, scale, host).unwrap();
         assert_eq!((result.x, result.y, result.width, result.height), (1420, 17, 20, 13));
     }
+
+    /// The motion sensor's list (`crate::hud_sensor`) on known inputs:
+    /// solid bitmaps, a blip over the target's left half. The target
+    /// holds the blip added, the filter pass over it (ONE, SRCALPHA), the
+    /// mask pass (ZERO, SRCALPHA), alpha never written; the composite
+    /// adds it, times the HUD value's byte, to the window's blue (its
+    /// alpha is the target's, zero, so INVSRCALPHA keeps the blue whole).
+    #[test]
+    fn the_motion_sensor_draws_its_target_then_composites_it_by_the_hud_value() {
+        use crate::hud_sensor::{FRAME, Pass, Sensor, list};
+        use crate::overlay::{NoGlyphs, OverlayPlan};
+        use frame_scene::{ClipRect, Overlay, OverlayBlend, OverlayTexture, OverlayVertex};
+
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        struct Solid(HashMap<u32, wgpu::TextureView>);
+        impl OverlayTextures for Solid {
+            fn view(&self, texture: OverlayTexture) -> Option<&wgpu::TextureView> {
+                match texture {
+                    OverlayTexture::Bitmap { tag, image: 0 } => self.0.get(&tag),
+                    _ => None,
+                }
+            }
+        }
+        let solid = |rgba: [u8; 4]| {
+            let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("test sensor bitmap"),
+                size: wgpu::Extent3d { width: 2, height: 2, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            write_rgba(&ctx.queue, &texture, &rgba.repeat(4));
+            texture.create_view(&Default::default())
+        };
+        let (blip, filter, mask) = (0xe001_0002, 0xe003_0004, 0xe004_0005);
+        let textures = Solid(HashMap::from([
+            (blip, solid([255, 255, 255, 255])),
+            (filter, solid([51, 102, 153, 128])),
+            (mask, solid([10, 20, 30, 128])),
+        ]));
+        let quad = |x0: f32, y0: f32, x1: f32, y1: f32, color: [f32; 4]| {
+            let c = |x, y, u, v| OverlayVertex { position: [x, y], uv: [u, v], color };
+            [c(x0, y0, 0.0, 0.0), c(x1, y0, 1.0, 0.0), c(x1, y1, 1.0, 1.0), c(x0, y1, 0.0, 1.0)]
+        };
+        let bitmap = |tag| OverlayTexture::Bitmap { tag, image: 0 };
+        let sensor = |alpha| Sensor {
+            blips: vec![Pass { texture: bitmap(blip), corners: quad(0.0, 0.0, 32.0, 64.0, [0.5, 0.25, 0.0, 1.0]) }],
+            filter: Pass { texture: bitmap(filter), corners: quad(0.0, 0.0, 64.0, 64.0, [1.0; 4]) },
+            mask: Pass { texture: bitmap(mask), corners: quad(0.0, 0.0, 64.0, 64.0, [0.4, 0.8, 0.4, 1.0]) },
+            composite: quad(0.0, 0.0, 640.0, 480.0, [0.4, 0.8, 0.4, 1.0]),
+            alpha,
+        };
+        let (width, height) = (64u32, 48u32);
+        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test sensor window"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let mut gpu = OverlayGpu::new(&ctx.device, &ctx.queue);
+        let mut draw = |alpha: u8| {
+            let mut all = Overlay::new(FRAME);
+            all.push_fill(ClipRect::full(FRAME), [0.0, 0.0, 640.0, 480.0], [0.0, 0.0, 0.5, 1.0], OverlayBlend::Off).unwrap();
+            all.append(&list(&sensor(alpha)).unwrap()).unwrap();
+            let plan = OverlayPlan::new(&all, [width, height], &NoGlyphs);
+            let (encoded, stats) = gpu.prepare(&ctx.device, &view, &plan, &textures).unwrap();
+            assert_eq!((stats.refused_material, stats.refused_texture), (0, 0));
+            assert_eq!(stats.batches, 6, "four in the target, the fill and the composite");
+            let mut encoder = ctx.device.create_command_encoder(&Default::default());
+            (encoded.commands)(&mut encoder);
+            ctx.queue.submit([encoder.finish()]);
+            let pixels = gfx::readback::read_texture(&ctx, &target, wgpu::TextureAspect::All, 4, (width, height));
+            let at = |x: u32, y: u32| {
+                let i = 4 * (y * width + x) as usize;
+                [pixels[i], pixels[i + 1], pixels[i + 2]]
+            };
+            (at(8, 24), at(56, 24))
+        };
+        let near = |got: [u8; 3], want: [f32; 3]| {
+            let ok = got.iter().zip(want).all(|(&g, w)| (f32::from(g) - w * 255.0).abs() <= 3.0);
+            assert!(ok, "{got:?} is not {:?}", want.map(|w| w * 255.0));
+        };
+        // The target: the blip (0.5, 0.25, 0) plus the filter's (0.2, 0.4,
+        // 0.6) over it at half (its alpha), then halved by the mask's.
+        let left = [(0.2 + 0.5 * 0.5) * 0.5, (0.4 + 0.25 * 0.5) * 0.5, 0.6 * 0.5];
+        let right = [0.2 * 0.5, 0.4 * 0.5, 0.6 * 0.5];
+        let scaled = |c: [f32; 3], k: f32| [c[0] * k, c[1] * k, c[2] * k + 0.5];
+        let (l, r) = draw(255);
+        near(l, scaled(left, 1.0));
+        near(r, scaled(right, 1.0));
+        let (l, r) = draw(0x80);
+        near(l, scaled(left, 128.0 / 255.0));
+        near(r, scaled(right, 128.0 / 255.0));
+        // A value of zero adds nothing: the window's blue, whole.
+        let (l, r) = draw(0);
+        near(l, [0.0, 0.0, 0.5]);
+        near(r, [0.0, 0.0, 0.5]);
+    }
 }
