@@ -194,6 +194,14 @@ fn write(mem: &mut dyn GuestMemory, writes: &BTreeMap<u32, u8>) -> Result<(), gu
     Ok(())
 }
 
+/// Batches the particle mirror drew (`effects_shadow::mirror`), for the
+/// frame's set: they publish with the walk's at the scene's seal, in the
+/// guest's order.
+pub fn take(batches: Vec<Batch>) {
+    count("mirrored", batches.iter().map(|b| b.spawns.len() as u64).sum());
+    with_frame(|f| f.extend(batches));
+}
+
 /// The scene's seal (`scene_step::seal`): the frame's batches go to the
 /// host, which publishes them. With no host nothing was taken.
 pub fn frame_end() {

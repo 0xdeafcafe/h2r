@@ -1,9 +1,10 @@
 //! The effects' host (`render_bridge::native_particles`): particles,
 //! contrails, effect quads, the immediate effect leaves and the flares'
 //! fans. A cut setup's Rust material is made and held
-//! ([`material_proof`]); the draws it takes come from the material's
-//! guest render words and program, which no native stage draws yet, so
-//! each draw site panics by name.
+//! ([`material_proof`]). Particles are births of the frame's GPU particle
+//! set (`native_particle_systems`), drawn by the frame graph's slot 9
+//! stage; the draws of the other producers have no native stage yet, so
+//! each of their sites panics by name.
 
 use std::sync::Arc;
 
@@ -20,11 +21,16 @@ pub(crate) mod mirror_host;
 struct Effects;
 
 impl Host for Effects {
+    /// The guest's particle draw feeds a draw the native stage does from
+    /// its own data: every particle whose system builds is a birth of the
+    /// frame's set (the walk's batches, or the mirror's,
+    /// `native_particle_systems`), and the guest's emitter never runs for
+    /// it. One that reaches here is of a system the set cannot build
+    /// (`accepts`' named refusal): it has no native draw, so it is dropped
+    /// by name, `layer_plan_15_particle_dropped_unbuilt`.
     fn try_emit(&self, _: &mut dyn GuestMemory, _: &Call) -> bool {
-        let Some(_) = material_proof::held(Kind::Particle) else {
-            unimplemented!("particle_material: an emission before any particle setup");
-        };
-        unimplemented!("particles: an emission drawn from the held particle material")
+        render_bridge::native_layers::count(15, "particle_dropped_unbuilt", 1);
+        true
     }
 
     fn try_dynamic(&self, _: &mut dyn GuestMemory, _: u32, _: Option<u32>) -> bool {
