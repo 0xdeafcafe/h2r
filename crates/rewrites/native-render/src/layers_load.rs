@@ -5,12 +5,13 @@
 //! translation the fog's layer 16 takes), all or nothing per material and
 //! layer, their stage images decoded; the parts that can draw them; and
 //! each material resolved once, with its instance's animated properties
-//! and input scales, for the plan (`layer_pass`). Read from the map file
-//! alone (`tags::material::ShaderLibrary`), so the game's glue and the
-//! editor load the same layers.
+//! and input scales, for the plan (`layer_pass`), with the library kept
+//! to resolve it again with a draw's engine inputs ([`Resolved`]). Read
+//! from the map file alone (`tags::material::ShaderLibrary`), so the
+//! game's glue and the editor load the same layers.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass};
 use map::{Map, TagId};
@@ -18,15 +19,15 @@ use tags::material::{EngineInputs, Material};
 
 use crate::fog_gpu::{self, FogProgram, FogWords};
 use crate::gpu::Image;
-use crate::layer_pass::{self, Instance, LayerRefusal, Materials};
+use crate::layer_pass::{self, DrawnCache, Instance, LayerRefusal, Materials};
 use crate::look::{self, Stage};
 use crate::object_lighting::ShaderValues;
 use crate::program;
 use crate::stage_images::{LayeredImages, StageDecoder, StageImages};
 use crate::world::{LightmapKey, Owner, World};
 
-/// The cause a per-draw resolution is refused with: the materials are
-/// resolved once, at the load.
+/// The cause a per-draw resolution is refused with when the view holds
+/// no shader library to resolve it from (a view not made by [`load`]).
 pub const PER_DRAW: &str = "per-draw inputs";
 
 pub use crate::layer_items::TRANSPARENT_LAYER;
@@ -34,8 +35,14 @@ pub use crate::layer_items::TRANSPARENT_LAYER;
 pub type Part = ((Owner, u8), (u32, u32, Option<LightmapKey>, u16));
 
 /// The plan's view of the load's resolved shaders: each material as the
-/// load resolved it, with its instance. A per-draw resolution is refused
-/// with [`PER_DRAW`]: the compiled programs hold the load's.
+/// load resolved it, with its instance. A per-draw resolution (a pass
+/// reading an engine input that changes per draw, with the inputs the
+/// structure's draw gives: the view's, no lighting, the instance's own)
+/// is the material resolved again from the load's library with them,
+/// kept by its input key ([`PerDraw`]). The compiled programs are the
+/// load's: such a pass compiles only when the inputs reach its constants
+/// alone (`fog_gpu::inputs_reach_constants_only`), and the draw's sample
+/// carries them (`fog_gpu::sampled_constants`).
 pub struct Resolved<'a>(pub &'a LayersView);
 
 impl Materials for Resolved<'_> {
@@ -44,14 +51,15 @@ impl Materials for Resolved<'_> {
         shader: u32,
         inputs: Option<&EngineInputs>,
     ) -> Result<Arc<Material>, String> {
-        if inputs.is_some() {
-            return Err(PER_DRAW.to_owned());
-        }
-        self.0
+        let own = self
+            .0
             .materials
             .get(&shader)
-            .cloned()
-            .ok_or_else(|| "not a world material".to_owned())
+            .ok_or_else(|| "not a world material".to_owned())?;
+        match inputs {
+            None => Ok(Arc::clone(own)),
+            Some(inputs) => self.0.resolve_for_draw(shader, own, inputs),
+        }
     }
 
     fn instance(&mut self, shader: u32) -> Result<Arc<Instance>, String> {
@@ -110,6 +118,37 @@ pub struct LayersView {
     /// cube, a material's own cube or volume), which the layer sets bind
     /// as their shapes (`fog_gpu::FogSet::with_layered`).
     pub layered: LayeredImages,
+    /// The library the materials were resolved from and the per-draw
+    /// resolutions made from it ([`Resolved`]).
+    pub per_draw: Mutex<PerDraw>,
+}
+
+/// The load's shader library, kept for the plan's per-draw resolutions,
+/// and those resolutions by shader and input key
+/// (`layer_pass::input_key` over `layer_pass::material_reads`).
+#[derive(Default)]
+pub struct PerDraw {
+    pub library: Option<tags::material::ShaderLibrary>,
+    pub drawn: DrawnCache<Result<Arc<Material>, String>>,
+}
+
+impl LayersView {
+    /// `shader`'s material (`own`, the load's) resolved with a draw's
+    /// `inputs`, once per input key.
+    fn resolve_for_draw(&self, shader: u32, own: &Material, inputs: &EngineInputs) -> Result<Arc<Material>, String> {
+        let key = (shader, layer_pass::input_key(layer_pass::material_reads(own), inputs));
+        let mut per_draw = self.per_draw.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(known) = per_draw.drawn.get(&key) {
+            return known;
+        }
+        let library = per_draw.library.as_mut().ok_or_else(|| PER_DRAW.to_owned())?;
+        let resolved = library
+            .material(TagId(shader), Some(inputs.clone()))
+            .map(Arc::new)
+            .map_err(|e| e.to_string());
+        per_draw.drawn.insert(key, resolved.clone());
+        resolved
+    }
 }
 
 /// Compiles every world material's passes of the layers the stage takes
@@ -289,6 +328,7 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
         data.refused = refused;
         out.layers.insert(layer, data);
     }
+    out.per_draw.get_mut().unwrap_or_else(|e| e.into_inner()).library = Some(lib);
     out
 }
 
@@ -870,9 +910,38 @@ mod tests {
             resolved
                 .material(7, Some(&EngineInputs::default()))
                 .unwrap_err(),
-            PER_DRAW
+            "not a world material"
         );
         assert!(resolved.instance(7).is_err());
+    }
+
+    /// A per-draw resolution is the load's library's, kept by the draw's
+    /// input key over what the material reads: a draw with the same
+    /// values takes the kept one, another resolves again (a view with no
+    /// library refuses it, [`PER_DRAW`]).
+    #[test]
+    fn a_per_draw_resolution_is_kept_by_the_draws_input_key() {
+        use crate::layer_pass::tests::{implementation, material};
+        use tags::material::InputReads;
+        let reads = InputReads { scalars: 1 << 40, ..Default::default() };
+        let own = material(2, vec![vec![implementation(0, reads, Vec::new())]], EngineInputs::default());
+        let shader = own.shader.0;
+        let mut view = LayersView::default();
+        view.materials.insert(shader, Arc::new(own.clone()));
+        let mut inputs = EngineInputs::default();
+        inputs.scalars[40] = 0.5;
+        let mut drawn = own.clone();
+        drawn.inputs = inputs.clone();
+        let key = (shader, layer_pass::input_key(reads, &inputs));
+        view.per_draw.get_mut().unwrap().drawn.insert(key, Ok(Arc::new(drawn)));
+        let mut resolved = Resolved(&view);
+        assert_eq!(resolved.material(shader, None).unwrap().inputs, own.inputs, "the load's");
+        assert_eq!(resolved.material(shader, Some(&inputs)).unwrap().inputs, inputs, "the kept resolution");
+        let mut other = inputs.clone();
+        other.scalars[3] = 2.0;
+        assert_eq!(resolved.material(shader, Some(&other)).unwrap().inputs, inputs, "an input it does not read");
+        other.scalars[40] = 0.25;
+        assert_eq!(resolved.material(shader, Some(&other)).unwrap_err(), PER_DRAW, "no library to resolve from");
     }
 
     #[test]
