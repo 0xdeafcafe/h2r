@@ -576,9 +576,9 @@ these calls:
 | Bash with `run_in_background` | the lane idles until it's notified, then reloads its whole context |
 | `sleep`, `wait`, `while`/`until` loops, `rush watch` | polling |
 | Monitor, ScheduleWakeup, TaskOutput | waiting |
+| cargo, rustc, clang, make, buck, `h2 build/emit/run/sim/serve/lab` | lanes write code; only the coordinator compiles |
 
-Foreground `cargo check` and `cargo xtask test` still run. The coordinator
-builds and tests the lanes' branches in one batch.
+The coordinator builds and tests the lanes' branches in one batch.
 
 ## Measurement plan
 

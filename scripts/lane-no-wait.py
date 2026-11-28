@@ -12,9 +12,9 @@ Refused in a lane:
 - Bash with `run_in_background`, or a command that runs `sleep`, `wait`,
   `rush watch` or a `while`/`until` polling loop.
 - The Monitor, ScheduleWakeup and TaskOutput tools.
-
-Foreground `cargo check` / `cargo xtask test`, when a brief allows them,
-still run: they return in the same call.
+- Any compile or run: cargo (check, test, xtask, build, clippy), rustc,
+  clang, make, buck, and `h2 build/emit/run/sim/serve/lab`. Lanes write
+  code; only the coordinator compiles and tests, in one batch.
 
 The coordinator's worktree is named in COORDINATOR_WORKTREES; the main
 checkout is never a lane. Exit 2 blocks the call and shows the reason.
@@ -27,6 +27,11 @@ import sys
 
 COORDINATOR_WORKTREES = {"d3d-frame-tail"}
 
+BUILD = re.compile(
+    r"(?:^|[;&|(\n]|\$\()\s*(?:\w+=\S*\s+)*(?:rtk\s+(?:proxy\s+)?)?"
+    r"(?:(?:cargo|rustc|clang|ninja|make|buck2?)\b|h2\s+(?:build|emit|run|sim|serve|lab)\b)"
+)
+
 WAIT = re.compile(
     r"(?:^|[\s;&|(])(?:sleep|wait)\b"
     r"|\brush\s+watch\b"
@@ -35,9 +40,9 @@ WAIT = re.compile(
 
 REASON = (
     "lanes never wait: no background commands, sleep, wait, polling loops, "
-    "Monitor, ScheduleWakeup or TaskOutput. Run checks in the foreground "
-    "(only if your brief allows them), or commit, push and report; the "
-    "coordinator builds and tests"
+    "Monitor, ScheduleWakeup or TaskOutput, and no compiling or running "
+    "(cargo, rustc, clang, h2 build/run). Read the code, commit, push and "
+    "report; the coordinator builds and tests"
 )
 
 
@@ -62,7 +67,8 @@ def main() -> int:
         return 2
     if tool == "Bash":
         inp = data.get("tool_input") or {}
-        if inp.get("run_in_background") or WAIT.search(inp.get("command", "")):
+        cmd = inp.get("command", "")
+        if inp.get("run_in_background") or WAIT.search(cmd) or BUILD.search(cmd):
             print(REASON, file=sys.stderr)
             return 2
     return 0
