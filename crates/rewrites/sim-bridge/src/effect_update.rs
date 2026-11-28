@@ -1,18 +1,19 @@
 //! The per-effect bodies of the effects phase in Rust
 //! (docs/engine/effects-parts.md, "The per-effect bodies"): the alive
-//! test `1794e0`, the cull `179730` and the delete `1774f0` the effect
-//! walk calls, counted by `engine::effect_update::arm`.
+//! test `1794e0` the effect walk calls, counted by
+//! `engine::effect_update::arm`. The cull `179730` and the delete
+//! `1774f0` are typed entries (`crate::sim_effect_bodies`).
 //!
 //! Each body's entry and sites get an implementation that runs the Rust
-//! segment and fuses into the next body (`1794e0` into `1774f0`)
-//! ([`segment`]). No segment is the guest's: one entered outside the
+//! segment and fuses into the next body ([`segment`]); the alive test's
+//! call to the delete is guarded, so it goes to the typed entry. No segment is the guest's: one entered outside the
 //! bodies' float environment is counted (`float_env`) and still answered.
 //!
 //! The effect port of `1792b0` (`engine::sim_effects`, always installed)
 //! keeps that point, so the update body is left out ([`bodies`]).
 //!
 //! Hooks this adds, and their order: the implementation of each body's
-//! point (`EFFECT_ALIVE`, `EFFECT_CULLED`, `EFFECT_DELETE`), guarded when
+//! point (`EFFECT_ALIVE`), guarded when
 //! another feature hooks it too; and, last, an `observe_before` on
 //! `CACHE_TAGS_LOAD` that clears the counters.
 
@@ -28,9 +29,13 @@ pub const LABEL: &str = "effect bodies";
 /// The map-load observer that clears the counters.
 pub const RESET: &str = "effect bodies: reset the counters";
 
-/// The bodies to install: all but the update, which the effect port owns.
+/// The bodies to install: all but the update, which the effect port owns,
+/// and the typed cull and delete.
 pub fn bodies() -> impl Iterator<Item = &'static Body> {
-    TABLE.bodies().iter().copied().filter(|b| b.point.base != points::EFFECT_UPDATE.base)
+    TABLE.bodies().iter().copied().filter(|b| {
+        b.point.base != points::EFFECT_UPDATE.base
+            && !crate::sim_effect_bodies::REPLACED.iter().any(|p| p.base == b.point.base)
+    })
 }
 
 pub(crate) fn install(b: &mut Builder) {
@@ -94,9 +99,19 @@ mod tests {
     #[test]
     fn the_effect_port_keeps_the_update() {
         let kept: Vec<u32> = bodies().map(|b| b.point.base).collect();
-        assert_eq!(
-            kept,
-            [points::EFFECT_ALIVE.base, points::EFFECT_CULLED.base, points::EFFECT_DELETE.base]
-        );
+        assert_eq!(kept, [points::EFFECT_ALIVE.base]);
+    }
+
+    #[test]
+    fn the_cull_and_the_delete_are_the_typed_entries() {
+        let mut registry = Registry::new(Switches::defaults());
+        registry.add(&SimEffectsParts).unwrap();
+        let plan = registry.build(&Base).unwrap();
+        for point in crate::sim_effect_bodies::REPLACED {
+            let implement = plan.chains[&point.base].implement.as_ref().unwrap();
+            assert_eq!(implement.label, crate::sim_effect_bodies::LABEL, "{}", point.name);
+        }
+        // The alive test's call to the delete goes through its point.
+        assert!(TABLE.guarded(points::EFFECT_DELETE.base));
     }
 }
