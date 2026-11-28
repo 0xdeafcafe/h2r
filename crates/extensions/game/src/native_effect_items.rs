@@ -14,8 +14,7 @@
 //! A call this cannot make an item of panics by name: a contrail with no
 //! setup's inputs, a geometry the builder's call refuses, a bitmap that
 //! does not decode, no open view, and an effect quad that is not the UI's
-//! inline rectangle (the guest device's state is its material, which no
-//! setup in Rust models).
+//! inline rectangle (the image has no other producer of one).
 
 use std::sync::{Arc, Mutex};
 
@@ -98,8 +97,13 @@ pub(crate) fn draw(mem: &mut dyn GuestMemory, esp: u32, data: Option<u32>) -> bo
     let call = effect_geometry::read_call(&Read(mem), esp, stride)
         .unwrap_or_else(|cause| unimplemented!("{kind:?}: the dynamic draw at {return_address:#x} is refused ({cause:?})"));
     if kind == Kind::EffectQuad {
+        // The lifted image passes the builder `0x00052020` at one site only
+        // (`0x00052cd3` in `0x00052040`, returning to `RECT_SUBMIT_RETURN`),
+        // and `0x00052040`'s callers (`0x0013e895`, `0x0013c1d6`,
+        // `0x00236870`) are all the UI's: no effect has a quad of its own.
         unimplemented!(
-            "effect_quad: a dynamic effect quad from {return_address:#x} that is not the UI's inline rectangle: its material is the guest device's state, which no setup in Rust models"
+            "effect_quad: a dynamic effect quad from {return_address:#x}: the image's only effect-quad producer is the UI rectangle, which returns to {:#x}",
+            guest_layout::points::ui_render::RECT_SUBMIT_RETURN
         );
     }
     let data = data.unwrap_or(call.context);

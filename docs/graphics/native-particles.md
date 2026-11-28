@@ -401,9 +401,9 @@ The sorted contrail handler's draw (`0x0004b220`, builder `0x00042cf0`, 24-byte 
 
 `frame_graph/ribbons.rs` gives each game view with such items one stage in slot 9, after the particles and before the sorted transparents. It draws the items in the guest's order, each as one triangle strip of its own vertex bytes (`ribbon_draw`): culling off, colour write RGB, depth tested `LESSEQUAL` against the guest's W-buffer value and not written, no alpha test, the blend factors and operation of the setup's blend mode (`0x000142f0`'s tables). Mode 10 blends nothing. The combiner is stage 0 (the bitmap times the vertex colour) plus the stage the mode adds (`contrail_material::material`): modes 0 and 7 take alpha from the vertex alpha too, 1 and 5 fade the colour to white by it, 2 to grey, 3, 4, 6 and 7 multiply the colour by it. The map flags set the sampler (bit 0 point filter, bit 1 clamp U, bit 2 clamp V).
 
-Refused by name, as a panic: the constant-colour blend modes 8 and 9 (`blend_constant`), mode 11 (`blend_mode`), the three-stage combiner (`combiner_three_stage`), a bitmap that does not decode, a contrail with no setup's inputs, and an effect quad that is not the UI's inline rectangle (the HUD's own, `native_hud::ui`): its material is the guest device's state, which no setup in Rust models.
+Refused by name, as a panic: the constant-colour blend modes 8 and 9 (`blend_constant`), mode 11 (`blend_mode`), the three-stage combiner (`combiner_three_stage`), a bitmap that does not decode, a contrail with no setup's inputs, and an effect quad that is not the UI's inline rectangle (the HUD's own, `native_hud::ui`). The image has no other effect-quad producer: the builder `0x00052020` is passed at one site, `0x00052cd3` in `0x00052040`, whose callers are the UI's.
 
-The stage also draws `EffectQuad` items (20-byte vertices, white), so a producer needs only to push one. The ribbons draw with the particles, before the sorted transparents, not in their order.
+The stage also draws `EffectQuad` items (20-byte vertices, white); no producer pushes one, as the image makes no effect quad outside the UI. The ribbons draw with the particles, before the sorted transparents, not in their order.
 
 ### Walking completed emission inputs
 
