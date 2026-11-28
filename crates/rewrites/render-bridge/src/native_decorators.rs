@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use guest_layout::memory::GuestMemory;
 use native_render::camera::{GuestRead, GuestWrite};
 use native_render::decorators::{Material, Plan, plan};
+use scene_extract::layout::decorators::MountedRecords;
 
 use hooks::{BuildError, Builder, Feature, Manifest};
 
@@ -27,6 +28,11 @@ pub fn on(_: &hooks::Switches) -> bool {
 /// What draws the decorators: boot's glue over the loaded world and the
 /// D3D device.
 pub trait Host: Send + Sync {
+    /// The active BSP's decorator records as the native load mounted them
+    /// from the map (`scene_extract::decorators::frame` reads the
+    /// placements' instances from them): `None` until the world's
+    /// decorator load is ready.
+    fn records(&self, mem: &dyn GuestMemory) -> Option<Arc<MountedRecords>>;
     /// Has each of `materials` ready to draw, where it can be: the set's
     /// geometry read and the pass compiled, once per loaded world. Returns
     /// those that are.
@@ -68,6 +74,13 @@ fn open_materials() -> Vec<Material> {
         let mut seen = HashSet::new();
         scene.decorators_of(view).iter().map(Material::of).filter(|m| seen.insert(*m)).collect()
     })
+}
+
+/// The host's mounted decorator records ([`Host::records`]); `None` until
+/// the world's decorator load is ready.
+pub(crate) fn records(mem: &dyn GuestMemory) -> Option<Arc<MountedRecords>> {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: decorator host");
+    host.records(mem)
 }
 
 pub(crate) fn draw_scene(mem: &dyn GuestMemory) {

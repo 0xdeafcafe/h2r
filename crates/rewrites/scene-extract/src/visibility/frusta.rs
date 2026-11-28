@@ -94,6 +94,16 @@ pub(super) fn normalize(v: [f32; 3], inputs: &Inputs) -> [f32; 3] {
 }
 
 impl Frustum {
+    /// [`Self::build`] for a rectangle in the flood's screen units, through
+    /// [`Lens::tangent`]. [`Rect::SCREEN`] gives the view's own frustum,
+    /// the record `[MAIN_VIS] +0x94` holds in retail (its box at `+0xf4`,
+    /// its planes at `+0x10c`).
+    pub fn screen_rect(Rect(r): Rect, lens: &Lens, inputs: &Inputs) -> Option<Self> {
+        let [x0, y0] = lens.tangent([r[0], r[2]]);
+        let [x1, y1] = lens.tangent([r[1], r[3]]);
+        Self::build([x0, x1, y0, y1], lens, inputs)
+    }
+
     /// `0x00163db0`: the frustum through the eye and the window `rect`
     /// (tangent units), out to the view frustum's far distance. `None` when the
     /// rectangle is empty (max not above min, or NaN), as the guest
@@ -202,11 +212,7 @@ impl WindowFrusta {
         Self(
             windows
                 .iter()
-                .filter_map(|&(cluster, Rect(r))| {
-                    let [x0, y0] = lens.tangent([r[0], r[2]]);
-                    let [x1, y1] = lens.tangent([r[1], r[3]]);
-                    Frustum::build([x0, x1, y0, y1], lens, inputs).map(|f| (cluster, f))
-                })
+                .filter_map(|&(cluster, rect)| Frustum::screen_rect(rect, lens, inputs).map(|f| (cluster, f)))
                 .collect(),
         )
     }

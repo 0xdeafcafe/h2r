@@ -42,7 +42,7 @@ use crate::GuestRead;
 
 pub mod cells;
 mod placements;
-pub(crate) use placements::{model_items, ModelItem};
+pub(crate) use placements::{model_items, Grid, ModelItem};
 
 /// The model decorators' build and draw (an item's `+0` and `+4`).
 pub const DECORATOR_BUILD: u32 = 0x0004_de20;
@@ -240,6 +240,19 @@ pub struct InstanceWords {
 }
 
 impl InstanceWords {
+    /// The instance at the start of `b` ([`INSTANCE_SIZE`] bytes, little
+    /// endian as the cache block holds it); `None` when `b` is shorter.
+    pub fn decode(b: &[u8]) -> Option<Self> {
+        let w = |at: usize| Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?));
+        Some(Self {
+            packed: w(0)?,
+            position: w(4)?,
+            colours: [w(8)?, w(0xc)?],
+            normal: w(0x10)?,
+            fade: f32::from_bits(w(0x14)?),
+        })
+    }
+
     /// Its class (bits 0..2) and permutation (bits 3..8).
     pub fn class(&self) -> u32 {
         self.packed & 7
@@ -417,6 +430,27 @@ fn half(mem: &dyn GuestRead, base: u32, offset: u32) -> Result<u16, Refusal> {
 /// guest's `movsx` makes it).
 fn element(base: u32, index: i32, size: u32) -> u32 {
     base.wrapping_add((index as u32).wrapping_mul(size))
+}
+
+/// One BSP decorator geometry record (block `+0x14`, in its order) as the
+/// native load mounts it from the map: its cache block's instances (the
+/// section's block at `+0`, [`INSTANCE_SIZE`] bytes each), `None` when the
+/// record names no raw block, or why it does not load. The guest reads
+/// them through `[record +0x28]`, which only the geometry cache fills
+/// (`0x0012de70`); one_frame never fills it.
+pub type MountedRecord = Result<Option<Vec<InstanceWords>>, String>;
+/// The active BSP's records, or why its decorator block does not read.
+pub type MountedRecords = Result<Vec<MountedRecord>, String>;
+
+/// The mounted instances of geometry record `record`: `Ok(&[])` for a
+/// record with no raw block, [`Refusal::NotResident`] for one past the
+/// mount or one that did not load (`decorators::frame` names those first).
+pub(crate) fn mounted_instances(records: &[MountedRecord], record: i32) -> Result<&[InstanceWords], Refusal> {
+    match usize::try_from(record).ok().and_then(|r| records.get(r)) {
+        Some(Ok(Some(instances))) => Ok(instances),
+        Some(Ok(None)) => Ok(&[]),
+        Some(Err(_)) | None => Err(Refusal::NotResident),
+    }
 }
 
 /// Why a placement's draw is not in the scene (the guest keeps it).
@@ -691,21 +725,30 @@ pub fn read(
     let argument = word(mem, item, 0xc)?;
     let flags = word(mem, item, 0x14)?;
     let (pass, variant) = (flags as u8, (flags >> 8) as u8);
-    read_placement(mem, k, slot, layer, shader, argument, pass, variant, None)
+    read_placement(mem, k, slot, layer, shader, argument, pass, variant, None, None)
 }
 
 /// Both list sources address the same placement and instance block. These
 /// inputs determine all draw data once the producer's keys compare equal.
+/// With `records` (one_frame) the placement's instances are the mounted
+/// record's and neither residency byte is read: the guest's cache holds
+/// nothing, and the set's geometry is the host's to prepare.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn read_placement(
     mem: &dyn GuestRead, k: &Constants, slot: u32, layer: u8, shader: u32, argument: u32, pass: u8, variant: u8, origin: Option<[f32; 3]>,
+    records: Option<&[MountedRecord]>,
 ) -> Result<Option<(DecoratorDraw, Vec<DecoratorInstance>)>, Refusal> {
     if layer == 1 {
         return Ok(None);
     }
     let (placement, set, def, geometry) = placement_blocks(mem, argument)?;
-    if !resident(mem, geometry)? || !resident(mem, def.wrapping_add(SET_GEOMETRY))? {
-        return Err(Refusal::NotResident);
-    }
+    let mounted = match records {
+        Some(records) => Some(mounted_instances(records, i32::from(half(mem, placement, PLACEMENT_GEOMETRY)? as i16))?),
+        None if !resident(mem, geometry)? || !resident(mem, def.wrapping_add(SET_GEOMETRY))? => {
+            return Err(Refusal::NotResident);
+        }
+        None => None,
+    };
     // The build's own decision: declined, the guest draws nothing.
     if implementation(mem, shader, variant, layer, pass)?.is_none() {
         return Ok(None);
@@ -725,9 +768,13 @@ pub(crate) fn read_placement(
     let count = half(mem, placement, PLACEMENT_COUNT)? as i16;
     let mut out = Vec::new();
     if count > 0 {
-        let instances = word(mem, geometry, GEOMETRY_INSTANCES)?;
-        let available = word(mem, instances, 0)? as i32;
-        let base = word(mem, instances, 4)?;
+        let (available, base) = match mounted {
+            Some(instances) => (i32::try_from(instances.len()).map_err(|_| Refusal::Unread)?, 0),
+            None => {
+                let instances = word(mem, geometry, GEOMETRY_INSTANCES)?;
+                (word(mem, instances, 0)? as i32, word(mem, instances, 4)?)
+            }
+        };
         let classes = word(mem, def, SET_CLASSES)?;
         let models = word(mem, def, SET_MODELS)?;
         let model_count = word(mem, def, SET_MODEL_COUNT)? as i32;
@@ -736,13 +783,18 @@ pub(crate) fn read_placement(
             if index < 0 || index >= available {
                 continue;
             }
-            let inst = element(base, index, INSTANCE_SIZE);
-            let words = InstanceWords {
-                packed: word(mem, inst, 0)?,
-                position: word(mem, inst, 4)?,
-                colours: [word(mem, inst, 8)?, word(mem, inst, 0xc)?],
-                normal: word(mem, inst, 0x10)?,
-                fade: float(mem, inst, 0x14)?,
+            let words = match mounted {
+                Some(instances) => instances[index as usize],
+                None => {
+                    let inst = element(base, index, INSTANCE_SIZE);
+                    InstanceWords {
+                        packed: word(mem, inst, 0)?,
+                        position: word(mem, inst, 4)?,
+                        colours: [word(mem, inst, 8)?, word(mem, inst, 0xc)?],
+                        normal: word(mem, inst, 0x10)?,
+                        fade: float(mem, inst, 0x14)?,
+                    }
+                }
             };
             let class = element(classes, words.class() as i32, CLASS_SIZE);
             let perm = element(word(mem, class, CLASS_PERMUTATIONS)?, words.permutation() as i32, PERMUTATION_SIZE);
@@ -888,6 +940,26 @@ pub(crate) mod tests {
         m.w(TAG_TABLE, 0x0063_0000);
         put_implementation(&mut m, 2, 3, 3, 1, program_size);
         m
+    }
+
+    #[test]
+    fn a_mounted_instance_decodes_as_the_draw_reads_its_words() {
+        let mut b = Vec::new();
+        for w in [7u32, 0x0010_0010, 0x00ff_0000, 0x0000_00ff, 0x3ff, 0.25f32.to_bits()] {
+            b.extend_from_slice(&w.to_le_bytes());
+        }
+        let i = InstanceWords::decode(&b).unwrap();
+        assert_eq!(
+            i,
+            InstanceWords { packed: 7, position: 0x0010_0010, colours: [0x00ff_0000, 0xff], normal: 0x3ff, fade: 0.25 }
+        );
+        assert_eq!(InstanceWords::decode(&b[..INSTANCE_SIZE as usize - 1]), None);
+        let records: Vec<MountedRecord> = vec![Ok(Some(vec![i])), Ok(None), Err("unread".into())];
+        assert_eq!(mounted_instances(&records, 0), Ok(&[i][..]));
+        assert_eq!(mounted_instances(&records, 1), Ok(&[][..]));
+        for record in [2, 3, -1] {
+            assert_eq!(mounted_instances(&records, record), Err(Refusal::NotResident));
+        }
     }
 
     #[test]

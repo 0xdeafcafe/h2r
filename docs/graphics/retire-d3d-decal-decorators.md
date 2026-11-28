@@ -2,7 +2,7 @@
 
 Code: `crates/rewrites/render-bridge/src/native_decal_decorators.rs`,
 `crates/rewrites/scene-extract/src/layout/decorators.rs` (`read_decal`),
-`crates/rewrites/native-render/src/decorators_load.rs` (`load_decal_streams`),
+`crates/rewrites/native-render/src/decorators_load.rs` (`load_decorator_records`),
 and `crates/extensions/game/src/native_decorators_glue.rs` (`DecoratorPass`).
 
 ## How it works
