@@ -468,8 +468,11 @@ pub fn draw_widget(
             refuse("a widget's shader inputs do not read", &widget.shader)
         };
         let at = HudTagQuad { bitmap: widget.bitmap, image: quad.image, shader: widget.shader, hud_input, widget: true };
-        let p = predict(mem, &at, &quad.vertices)
+        let mut p = predict(mem, &at, &quad.vertices)
             .unwrap_or_else(|why| refuse(&format!("widget shader {:#x} does not predict", widget.shader), &why));
+        if let Some(argb) = widget.colour {
+            tint(&mut p.words, argb);
+        }
         let Some(one) = build(&p, &at, size, clip) else { refuse("a widget quad does not build", &widget.shader) };
         if all.append(&one).is_err() {
             refuse("a widget's quads do not join one pass", &widget.shader);
@@ -493,6 +496,34 @@ pub fn draw_widget(
         refuse("a widget's pass is not placed", &widget.shader);
     }
     true
+}
+
+/// The combiner constants a feature's colour (`seam::colour`) replaces:
+/// both endpoints (`dwPSConstant0` at word 10, `dwPSConstant1` at 18) of
+/// stages 1, 2 and 4, where Halo 2's gradient and solid widgets take
+/// their colour. Stage 4 also scales the bitmap's alpha by C0's.
+pub const TINT_STAGES: [usize; 3] = [1, 2, 4];
+
+fn tint(words: &mut [u32; 60], argb: u32) {
+    for stage in TINT_STAGES {
+        words[10 + stage] = argb;
+        words[18 + stage] = argb;
+    }
+}
+
+#[cfg(test)]
+mod tint_tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_replaces_both_endpoints_of_the_tinted_stages_only() {
+        let mut words = [7u32; 60];
+        tint(&mut words, 0x80ff_0040);
+        for (i, w) in words.iter().enumerate() {
+            let tinted = [11, 12, 14, 19, 20, 22].contains(&i);
+            assert_eq!(*w, if tinted { 0x80ff_0040 } else { 7 }, "word {i}");
+        }
+    }
 }
 
 #[cfg(test)]
