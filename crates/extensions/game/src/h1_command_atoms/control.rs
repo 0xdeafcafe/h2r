@@ -422,6 +422,8 @@ pub(super) fn fault(f: MemFault) -> runtime::GuestFault {
 }
 
 pub(super) fn install(b: &mut hooks::Builder) {
+    // The Rust script VM stores globals without entering `0x0020a490`.
+    engine::hs_runtime::on_global_stored(run);
     b.raw()
         .before(&points::HS_GLOBAL_STORED, "command-list control", |c| {
             let index = c.cpu.eax as u16;

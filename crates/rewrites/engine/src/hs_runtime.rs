@@ -103,7 +103,10 @@ static STORED: Mutex<Vec<Stored>> = Mutex::new(Vec::new());
 
 /// Run `hook` at every global store, as a hook on `0x0020a490` did.
 pub fn on_global_stored(hook: Stored) {
-    STORED.lock().unwrap_or_else(|e| e.into_inner()).push(hook);
+    let mut hooks = STORED.lock().unwrap_or_else(|e| e.into_inner());
+    if !hooks.iter().any(|h| *h as usize == hook as usize) {
+        hooks.push(hook);
+    }
 }
 
 /// Faults the VM reported since the last call: a thread the VM stopped.
@@ -159,22 +162,53 @@ fn begin(m: &mut dyn GuestMemory) -> Result<bool, MemFault> {
     Ok(game == 0 || m.u8(game.wrapping_add(MODE))? != MODE_NO_SCRIPTS)
 }
 
+/// A VM over the loaded map's tables, read from memory. The tables are
+/// leaked, one set per map load.
+fn build(m: &dyn GuestMemory) -> Result<Vm<'static>, String> {
+    let (scenario, catalog, image) = read_tables(m)?;
+    let (scenario, catalog, image) =
+        (&*Box::leak(Box::new(scenario)), &*Box::leak(Box::new(catalog)), &*Box::leak(Box::new(image)));
+    Ok(Vm::new(scenario, catalog, image))
+}
+
+/// The VM's state for a machine snapshot (empty with no map's scripts).
+pub fn save() -> Vec<u8> {
+    with(|r| r.vm.export_state().encode()).unwrap_or_default()
+}
+
+/// Put a saved state back, on the tables of the map the restored memory
+/// holds.
+pub fn restore(m: &dyn GuestMemory, bytes: &[u8]) -> Result<(), String> {
+    let mut held = RUNTIME.lock().unwrap_or_else(|e| e.into_inner());
+    held.0 = None;
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    let state = hs::vm::VmState::decode(bytes).map_err(|e| format!("script state: {e:?}"))?;
+    let mut vm = build(m)?;
+    vm.import_state(state).map_err(|e| format!("script state: {e:?}"))?;
+    held.0 = Some(Runtime { vm });
+    Ok(())
+}
+
 /// Replace `0x002090a0`: load the map's scripts into the VM and run its
 /// initialisation (global initialisers, then one thread per scheduled
 /// script).
 pub async fn initialize(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
+    let pass = start(cx)?;
+    finish(cx, reserve, pass).await
+}
+
+/// The synchronous part of [`initialize`]: the VM never lives in a future.
+fn start(cx: &Cx) -> Result<Pass, EntryError> {
     *RUNTIME.lock().unwrap_or_else(|e| e.into_inner()) = Held(None);
     if !cx.write(|m| begin(m))? {
-        return Ok(());
+        return Ok(Pass::Done);
     }
-    let tables = cx.read(|m| read_tables(m));
-    let (scenario, catalog, image) = tables.unwrap_or_else(|e| {
-        panic!("hs_runtime: the loaded map's scripts do not read: {e}")
-    });
-    let globals = scenario.globals().len();
-    let (scenario, catalog, image) =
-        (&*Box::leak(Box::new(scenario)), &*Box::leak(Box::new(catalog)), &*Box::leak(Box::new(image)));
-    let mut vm = Vm::new(scenario, catalog, image);
+    let mut vm = cx
+        .read(|m| build(m))
+        .unwrap_or_else(|e| panic!("hs_runtime: the loaded map's scripts do not read: {e}"));
+    let globals = vm.scenario().globals().len();
     // Scenario globals have cells in the guest pool for the life of the map.
     cx.write(|m| -> Result<(), MemFault> {
         let cells = DatumArray::at(m.u32(GLOBALS)?);
@@ -189,12 +223,15 @@ pub async fn initialize(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
         e.finish(pass)
     })?;
     RUNTIME.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(Runtime { vm });
-    finish(cx, reserve, pass).await
+    Ok(pass)
 }
 
 /// One scheduler pass (`0x00209310` without its tail sweep).
 pub async fn update(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let pass = cx.write(|m| {
+        if let Some(pulled) = with(|r| pull_globals(m, &mut r.vm)) {
+            pulled?;
+        }
         let mut e = GuestEngine::new(m)?;
         let Some(pass) = with(|r| r.vm.update(&mut e)) else { return Ok(Pass::Done) };
         e.finish(pass)
@@ -217,6 +254,9 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
         cx.call(guest).await?;
         pass = cx.write(|m| {
             let answer = hs_guest::answer(m, &call)?;
+            if let Some(pulled) = with(|r| pull_globals(m, &mut r.vm)) {
+                pulled?;
+            }
             let mut e = GuestEngine::new(m)?;
             let Some(pass) = with(|r| r.vm.resume(&mut e, answer)) else { return Ok(Pass::Done) };
             let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
@@ -256,6 +296,24 @@ pub fn sync_globals(m: &mut dyn GuestMemory, vm: &Vm<'_>) -> Result<(), MemFault
         if let Some(at) = cell_address(m, i as u16)? {
             store_cell(m, at + 4, HsType(g.value_type()), value)?;
         }
+    }
+    Ok(())
+}
+
+/// Take the scenario globals back from the guest's cells. A store hook
+/// ([`on_global_stored`]) or other guest code may have changed a cell since
+/// the VM wrote it; the cell is what both sides share.
+pub fn pull_globals(m: &dyn GuestMemory, vm: &mut Vm<'_>) -> Result<(), MemFault> {
+    let types: Vec<u16> = vm.scenario().globals().iter().map(|g| g.value_type()).collect();
+    for (i, ty) in types.into_iter().enumerate() {
+        let Some(at) = cell_address(m, i as u16)? else { continue };
+        let value = match HsType(ty).size() {
+            1 => u32::from(m.u8(at + 4)?),
+            2 => u32::from(m.u16(at + 4)?),
+            _ => m.u32(at + 4)?,
+        };
+        let held = vm.global(i).unwrap_or(Cell::ZERO);
+        vm.set_global(i, held.store(HsType(ty), Cell(value)));
     }
     Ok(())
 }
