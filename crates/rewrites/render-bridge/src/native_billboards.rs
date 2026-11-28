@@ -76,7 +76,7 @@ pub fn sprites(mem: &dyn GuestMemory, call: &SpriteCall) -> Result<Vec<Billboard
     if call.bitmap == u32::MAX {
         return Err("default_bitmap");
     }
-    let material = EffectMaterial { bitmap: call.bitmap, image: call.image, blend: BLEND, flags: 0, map_flags: 0, blend_colour: 0 };
+    let material = EffectMaterial { bitmap: call.bitmap, image: call.image, blend: BLEND, flags: 0, map_flags: 0 };
     let mut out = Vec::new();
     for i in 0..u32::try_from(call.count).unwrap_or(0) {
         let at = call.samples.wrapping_add(i * SAMPLE);
@@ -151,7 +151,6 @@ pub fn reflection(mem: &dyn GuestMemory, esp: u32, lens: u32, at: u32) -> Result
         blend: BLEND,
         flags: 0,
         map_flags: 0,
-        blend_colour: 0,
     };
     Ok(Billboard {
         position,

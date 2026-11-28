@@ -26,9 +26,6 @@ use native_render::particle_set::SpriteBitmap;
 
 use crate::native_map::NativeMap;
 
-/// The game's blend colour word (`D3DRS_BLENDCOLOR`'s state, a `D3DCOLOR`).
-const BLEND_COLOUR_WORD: u32 = 0x004b_8328;
-
 struct Read<'a>(&'a dyn GuestMemory);
 
 impl GuestRead for Read<'_> {
@@ -123,9 +120,6 @@ pub(crate) fn draw(mem: &mut dyn GuestMemory, esp: u32, data: Option<u32>) -> bo
         blend: inputs.blend,
         flags: inputs.flags,
         map_flags: inputs.map_flags,
-        // Modes 8 and 9 blend by the device's blend colour, which the
-        // blend setter `0x000142f0` leaves as the last setter wrote it.
-        blend_colour: if matches!(inputs.blend, 8 | 9) { mem.u32(BLEND_COLOUR_WORD).unwrap_or(0) } else { 0 },
     };
     // The contrail's datum is the first word of the builder's context
     // (`engine::contrail_ribbon`: `ribbon + 0`).
