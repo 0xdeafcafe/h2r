@@ -15,7 +15,7 @@
 //! (`Host::refused`), before the walk is modelled.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use guest_layout::memory::GuestMemory;
 use native_render::particle_compute::Blend;
@@ -247,10 +247,23 @@ impl render_bridge::native_particle_walk::Host for Systems {
     }
 }
 
+static SYSTEMS: OnceLock<Arc<Systems>> = OnceLock::new();
+
+/// Whether the system of `key` builds, for the mirror's host
+/// (`mirror_host`): a particle it takes is one more birth of the frame's
+/// set, or `Err` names why the system is not built.
+pub(crate) fn accepts(m: &dyn GuestMemory, key: &Key) -> Result<(), &'static str> {
+    let systems = SYSTEMS.get().ok_or("no_host")?;
+    let generation = render_bridge::native_map_work::generation();
+    let mut parts = systems.parts.lock().unwrap_or_else(|e| e.into_inner());
+    parts.get(generation, key, || systems.build(m, generation, key)).map(|_| ())
+}
+
 /// Installs the walk's host (with the native particle path's,
 /// `native_particles_glue::install`).
 pub fn install() {
-    render_bridge::native_particle_walk::set_host(Arc::new(Systems::default()));
+    let systems = Arc::clone(SYSTEMS.get_or_init(|| Arc::new(Systems::default())));
+    render_bridge::native_particle_walk::set_host(systems);
 }
 
 #[cfg(test)]

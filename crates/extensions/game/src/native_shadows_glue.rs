@@ -10,23 +10,12 @@ use guest_layout::memory::GuestMemory;
 use frame_types::{Slot, SlotAt};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use native_render::{
-    shadow_gpu::MapKind,
     shadows::Site,
     program::ViewInputs,
     stage::{FrameOp, Stage, StageWork, frame_builder},
 };
 use render_bridge::native_shadows::{self, Entry, Host, Layer};
 use std::sync::{Arc, Mutex};
-
-/// The frozen map of the receiver boundary that just ran, if it belongs
-/// to this view, projection and map kind.
-pub(crate) fn latest_receiver(
-    _view: u32,
-    _projection: [u32; engine::shadow_constants::BLOCK_WORDS],
-    _kind: MapKind,
-) -> Option<native_render::shadow_gpu::SampledMap> {
-    unimplemented!("shadows: receiver map from a caster layer")
-}
 
 struct Glue;
 
@@ -120,10 +109,29 @@ pub(crate) struct ShadowFilterPass {
     pub chain: Option<Arc<Chain>>,
 }
 
+/// Targets 10 and 11 as the frame graph's levels the stage names in
+/// `samples` (in that order): the filter's two slots at their guest size.
+fn frame_slots(t: &ExternalAttachments) -> Result<[native_render::glow::PostSurface<'_>; 2], &'static str> {
+    fn slot(t: &ExternalAttachments, at: usize, n: u8) -> Result<native_render::glow::PostSurface<'_>, &'static str> {
+        let level = t.sampled.get(at).and_then(Option::as_ref).ok_or("shadow filter: no frame target")?;
+        let size = native_render::frame_graph::targets::guest_target(frame_types::TargetRef::Game(n))
+            .map(|g| g.size)
+            .ok_or("shadow filter: no guest size")?;
+        Ok(native_render::glow::PostSurface { view: &level.view, guest_size: size })
+    }
+    Ok([slot(t, 0, 10)?, slot(t, 1, 11)?])
+}
+
 impl ShadowFilterPass {
     fn prepare(&self, t: &ExternalAttachments) -> Result<ExternalEncoded, &'static str> {
         let Some(chain) = &self.chain else {
-            unimplemented!("shadows: filter targets 10 and 11 from the frame graph")
+            // The frame graph's targets 10 and 11: the casters' mask and
+            // the filter's other target, which the filter draws on and
+            // copies back to 10.
+            let slots = frame_slots(t)?;
+            return self.drawer.with(&t.device, |drawer| {
+                native_render::shadow_filter_gpu::prepare(&t.device, &t.queue, &t.uploads, drawer, &self.filter, slots)
+            })?;
         };
         let pair = chain.pair_for(t.size).ok_or("private shadow pair missing")?;
         let encoded = self.drawer.with(&t.device, |drawer| {
@@ -144,6 +152,15 @@ impl ShadowFilterPass {
 impl Stage for ShadowFilterPass {
     fn name(&self) -> &'static str {
         "shadow_filter"
+    }
+
+    /// With no private chain the filter draws on the graph's targets 10
+    /// and 11, which it names rather than binds.
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        match self.chain {
+            Some(_) => Vec::new(),
+            None => vec![frame_types::TargetRef::Game(10), frame_types::TargetRef::Game(11)],
+        }
     }
 
     fn record(&mut self, t: &ExternalAttachments, _view: &ViewInputs) -> StageWork {
@@ -176,6 +193,11 @@ impl Host for Glue {
         filter: frame_scene::ShadowFilter,
     ) -> Result<(), &'static str> {
         let pass = ShadowFilterPass { filter, drawer: FilterDrawer::Scene, chain: None };
+        // The filter names targets 10 and 11 and binds neither: the view's.
+        frame_builder().push(FrameOp::Bind {
+            colour: frame_types::TargetRef::SceneColour,
+            depth: frame_types::TargetRef::SceneDepth,
+        });
         frame_builder().push(FrameOp::Stage {
             slot: SlotAt { slot: Slot::AfterLights, view: 0 },
             stage: Box::new(pass),

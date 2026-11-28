@@ -3,18 +3,18 @@
 //! (`render_bridge::effects_shadow::mirror`) drawn as one GPU particle
 //! system through `ParticleDraw`, at the particle draw's return.
 //!
-//! The batch draws under the cut setup's held material. Its state is the
-//! material's guest render words, which no native stage translates yet,
-//! so a batch's draw panics by name; [`state`] and [`view`] are what that
-//! stage's `ParticleDraw` takes.
+//! A batch is one more of the frame's GPU particle systems: it is
+//! published with the walk's (`native_particle_systems`) for the frame
+//! graph's slot 9 stage. [`state`] and [`view`] are what a `ParticleDraw`
+//! over the guest's own render words would take.
 //!
 //! A system's `Definition` is built from its `prt3` tag and its bitmap's
 //! sprite sequences once a map ([`Definitions`]). Every refusal is a named
 //! cause: `accepts`' are `scene_kept_15_particle_mirror_<cause>` (the
-//! particle keeps its direct draw).
+//! particle's system does not build natively).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use guest_layout::memory::GuestMemory;
 use engine::particle_emission::constant::{ANGLE, SPIN};
@@ -24,13 +24,10 @@ use native_render::particle_definition::{self as pd, Image, Sheet};
 use native_render::particle_mirror::Key;
 use native_render::particle_system::{Definition, Sprite, View, depth};
 use native_render::program::VIEW_CONSTANTS;
-use render_bridge::effect_materials::Kind;
 use render_bridge::effects_shadow::mirror::{Batch, MirrorHost};
 use tags::effects::function::Tables;
 use tags::effects::particle::Particle;
 use tags::effects::{Ctx, EffectTag};
-
-use super::material_proof::{self, Held};
 
 /// A system's tag-built parts: its definition (the tag's; the callback's
 /// tint and size are the [`Key`]'s, [`native_render::particle_mirror::owned`]) and its sprites.
@@ -138,21 +135,6 @@ pub(crate) fn build(m: &dyn GuestMemory, key: &Key) -> Result<Built, &'static st
     Ok(Built { definition, sprites: sheet.map(|s| s.sprites()).unwrap_or_default() })
 }
 
-/// Whether particles of `key` can be mirrored with `held` the cut
-/// setup's material: there is one (`uncut` otherwise: the setup ran,
-/// and the direct draw draws from it), and the system builds.
-pub(super) fn accepted<H>(
-    held: Option<Arc<H>>,
-    definitions: &Mutex<Definitions>,
-    generation: u64,
-    m: &dyn GuestMemory,
-    key: &Key,
-) -> Result<(Arc<H>, Arc<Built>), &'static str> {
-    let held = held.ok_or("uncut")?;
-    let built = definitions.lock().unwrap_or_else(|e| e.into_inner()).get(generation, key, || build(m, key))?;
-    Ok((held, built))
-}
-
 /// The blend of the cut setup's `render` state as `ParticleDraw` has it,
 /// or why it is not one `ParticleDraw` draws: its depth is tested
 /// less-equal and never written, it writes every channel, and it has no
@@ -238,32 +220,29 @@ pub(super) fn view(
     Ok(View { clip_from_world, right, up, w_row: rw, depth: [z_scale, range[0], range[1], flags as f32] })
 }
 
-/// The game's [`MirrorHost`].
-#[derive(Default)]
-struct Glue {
-    definitions: Mutex<Definitions>,
-    /// The cut setup's material the last accepted particle was taken
-    /// under, and its key: the batch of that key draws from it.
-    setup: Mutex<Option<(Key, Arc<Held>)>>,
-}
+/// The game's [`MirrorHost`]: a batch the mirror holds is one more of the
+/// frame's GPU particle systems (`native_particle_systems`), published
+/// with the walk's at the scene's seal for the frame graph's slot 9 stage.
+struct Glue;
 
 impl MirrorHost for Glue {
     fn accepts(&self, m: &dyn GuestMemory, key: &Key) -> Result<(), &'static str> {
-        let generation = render_bridge::native_map_work::generation();
-        let (held, _) = accepted(material_proof::held(Kind::Particle), &self.definitions, generation, m, key)?;
-        *self.setup.lock().unwrap_or_else(|e| e.into_inner()) = Some((*key, held));
-        Ok(())
+        crate::native_particle_systems::accepts(m, key)
     }
 
     fn draw(&self, _: &mut dyn GuestMemory, batch: &Batch) -> Result<(), &'static str> {
-        unimplemented!("particle mirror: {} births of {:#x} drawn from the cut material's render words", batch.spawns.len(), batch.key.definition)
+        render_bridge::native_particle_walk::take(vec![render_bridge::particle_births::Batch {
+            key: batch.key,
+            spawns: batch.spawns.clone(),
+        }]);
+        Ok(())
     }
 }
 
 /// Installs the mirror's host (with the native particle path's,
 /// `super::install`).
 pub(super) fn install() {
-    render_bridge::effects_shadow::mirror::set_host(Arc::new(Glue::default()));
+    render_bridge::effects_shadow::mirror::set_host(Arc::new(Glue));
 }
 
 #[cfg(test)]
@@ -300,20 +279,6 @@ mod tests {
         // A new map builds again.
         assert!(d.get(2, &other, || { builds += 1; Ok(7) }).is_ok());
         assert_eq!(builds, 3);
-    }
-
-    #[test]
-    fn a_particle_without_a_cut_setup_or_whose_tag_does_not_build_is_refused_by_name() {
-        let m = FlatMemory::new(BASE, 0x1000);
-        let defs = Mutex::new(Definitions::default());
-        let supplied = Arc::new(());
-        let k = key(TAG, 0);
-        assert_eq!(accepted::<()>(None, &defs, 1, &m, &k).err(), Some("uncut"));
-        // The tag reads, but the image's values are outside this memory.
-        let got = accepted(Some(supplied.clone()), &defs, 1, &m, &k);
-        assert_eq!(got.err(), Some("unreadable"));
-        let unread = key(0x9000_0000, 0);
-        assert_eq!(accepted(Some(supplied), &defs, 1, &m, &unread).err(), Some("tag_unread"));
     }
 
     #[test]

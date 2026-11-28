@@ -221,6 +221,11 @@ fn depth_bits(device: &wgpu::Device) -> Arc<gfx::depth_bits::DepthBits> {
 /// Freezes the region of a caster map its casters drew, at the target's
 /// texels, for the receivers after it ([`Frozen`]): target 9's depth as
 /// its bits, target 10's colour mask as a copy.
+/// A freeze of the bound target's caster map into `frozen`, as a stage.
+pub(super) fn freeze_stage(frozen: Frozen, kind: MapKind) -> Box<dyn Stage> {
+    Box::new(FreezeMap { frozen, kind })
+}
+
 struct FreezeMap {
     frozen: Frozen,
     kind: MapKind,
@@ -478,7 +483,8 @@ impl Glue {
                 Op::Filter => {
                     let filter = filter.clone().ok_or(Keep::Shadow("state: a filter step with no object shadow filter"))?;
                     Step {
-                        targets: game_target(10),
+                        // The filter names targets 10 and 11 and binds neither.
+                        targets: view_targets,
                         stage: Box::new(crate::native_shadows_glue::ShadowFilterPass {
                             filter,
                             drawer: crate::native_shadows_glue::FilterDrawer::Scene,
