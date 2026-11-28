@@ -107,6 +107,11 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   `xmm0` carries a float that goes into a 12-byte record with the pass
   counter `0x004ba03c` (incremented) and the sixth argument; ECX points at
   it for `0x00013450`.
+- **Begin.** `0x00013450` copies the record to `0x004850c4`, sets the
+  depth range `0x00485adc`/`0x00485ae0` (mode 1 takes the record's float
+  as the near, mode 2 as the far and binds and clears target `0x12`),
+  sets the viewport's depth to it and the depth clip control to 0.
+  `render_bridge::scene_begin` implements it: no guest body runs.
 - **Early-outs.** `0x000289e0` and `0x00159610` (AL), then the visibility
   `0x00040e90` (EAX the fifth argument), then kind 5.
 - **Base layers.** For kinds 1 and 2: layers 1, 3, 5, 8 and 20, each gated

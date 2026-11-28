@@ -65,6 +65,8 @@ pub mod native_targets;
 #[cfg(feature = "native-render")]
 pub mod view_setup;
 #[cfg(feature = "native-render")]
+pub mod scene_begin;
+#[cfg(feature = "native-render")]
 pub mod fog_effect;
 #[cfg(feature = "native-render")]
 pub mod view_camera;
