@@ -426,7 +426,8 @@ pub struct NearbyCaster {
 /// [`crate::SceneBuilder`], sealed, then read only.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct FrameScene {
-    /// The opening colour supplied by a full-screen menu or loading view.
+    /// The opening colour: a full-screen menu or loading view's, or the
+    /// game views' (the fog's or the sky's clear colour).
     pub clear_colour: Option<[f32; 4]>,
     pub id: SceneId,
     pub stamp: Stamp,

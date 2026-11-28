@@ -40,8 +40,23 @@ frame graph walk
 ```
 
 The frame graph owns the frame's targets, binds and clears: its walk
-opens on `FRAME_TARGETS`, cleared with `FRAME_CLEAR`. Views, passes and
-their draws come from the frame's scene.
+opens on `FRAME_TARGETS`, cleared with `FRAME_CLEAR`, its colour the
+scene's `clear_colour` when the frame set one. Views, passes and their
+draws come from the frame's scene.
+
+| Frame | Clear colour | Guest |
+|---|---|---|
+| game views | the context's `+0xc` (`view_setup::game_clear`), set by the first game view (`scene_step::game_record`) | the view setup `0x000132d0` clears when the context's `+8` is set (`0x0001333a`), to `0x00131ed0` of `+0xc`; black while `0x004670cd` is set |
+| outside and loop views | the view's colour argument (`view_setup::clear_rgba`) | the same clear in the view setup |
+
+A game view's colour comes from its environment step
+(`one_frame::game::environment`): the fog's colour (`0x0012e5e0`, the
+fog block's `+4`), replaced by the selected sky's clear colour
+(`sky +0xa0`) when the sky's flag bit 5 is set (`0x0014b360`, called at
+`0x0002b865`). The sky's blended layers (Ascension's cloud cover, ring
+and stars) draw over it. The graph clears the whole frame once, so split
+views that clear to different colours stop the frame by name
+(`per-view clears`).
 
 Who owns the frame step depends on the boot profile. The windowed game
 and Theater playback register `render_bridge::render_frame::RenderFrame`,

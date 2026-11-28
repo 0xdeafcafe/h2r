@@ -120,3 +120,25 @@ fn the_viewport_scales_the_window() {
     m.set_u32(SCREEN_A.0, 1).unwrap();
     assert_eq!(screen_target(&m).unwrap(), 0x14);
 }
+
+/// The game view clears to the context's colour `+0xc` when its word
+/// `+8` is set (`0x0001333a`), black while `0x004670cd` holds the colour
+/// off, and not at all with the word clear.
+#[test]
+fn the_game_view_clears_to_the_context_colour() {
+    let mut m = mem();
+    m.set_u16(CONTEXT + 8, 2).unwrap();
+    for (off, v) in [(0xc, 0.2), (0x10, 0.4), (0x14, 0.6)] {
+        set_f(&mut m, CONTEXT + off, v);
+    }
+    let rgba = game_clear(&m).unwrap().unwrap();
+    assert_eq!(
+        rgba.map(|c| (c * 255.0).round() as u8),
+        [51, 102, 153, 0],
+        "RGB from the context, the packed word's alpha byte 0"
+    );
+    m.set_u8(CLEAR_BLACK, 1).unwrap();
+    assert_eq!(game_clear(&m).unwrap(), Some([0.0; 4]), "held off: black");
+    m.set_u16(CONTEXT + 8, 0).unwrap();
+    assert_eq!(game_clear(&m).unwrap(), None, "no clear");
+}

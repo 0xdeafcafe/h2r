@@ -237,5 +237,36 @@ pub fn pack(mem: &dyn GuestMemory, at: u32) -> Result<u32, Cause> {
     Ok(channel(0)? << 16 | channel(4)? << 8 | channel(8)?)
 }
 
+/// While set, the setup's clear (`0x00013345`) clears to black: colour
+/// only, with no [`pack`].
+pub const CLEAR_BLACK: u32 = 0x0046_70cd;
+
+/// The colour the setup `0x000132d0` clears a view to
+/// (`0x0001333a..0x00013385`), from the colour at `at`: black while
+/// [`CLEAR_BLACK`] is set, else [`pack`] of it. RGBA, 0 to 1, with the
+/// packed word's alpha byte (0), as `D3DDevice_Clear` takes it.
+pub fn clear_rgba(mem: &dyn GuestMemory, at: u32) -> Result<[f32; 4], Cause> {
+    let packed = if byte(mem, CLEAR_BLACK)? == 0 {
+        pack(mem, at)?
+    } else {
+        0
+    };
+    Ok([16u32, 8, 0, 24].map(|shift| ((packed >> shift) & 0xff) as f32 / 255.0))
+}
+
+/// The game view's clear: the setup clears when the context's word `+8`
+/// is set (`0x0001333a`), to the context's colour `+0xc`
+/// ([`clear_rgba`]). The view's environment step
+/// (`one_frame::game::environment`, `0x0002b865..0x0002b8a4`) writes that
+/// colour: the fog's (`0x0012e5e0`), or the selected sky's clear colour
+/// (`sky +0xa0`) when its flag bit 5 is set (`0x0014b360`). `None` when
+/// the word is clear: the view draws over what is there.
+pub fn game_clear(mem: &dyn GuestMemory) -> Result<Option<[f32; 4]>, Cause> {
+    if short(mem, CONTEXT + 8)? == 0 {
+        return Ok(None);
+    }
+    clear_rgba(mem, CONTEXT + 0xc).map(Some)
+}
+
 #[cfg(test)]
 mod tests;

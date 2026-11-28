@@ -48,6 +48,11 @@ enabled. It resolves the selected scenario sky and updates the rest-pose
 node count. Once the simulation publishes the matching pose, the producer
 submits the model's layer-15 items to the frame scene.
 
+Many skies are only blended layers: every Ascension sky shader is a
+transparent template (`sky_one_alpha_env`, `two_alpha_clouds`,
+`one_add_illum_detail`). Behind them is the frame's clear, the fog's or
+the sky's clear colour (render-loop.md), not black.
+
 ## The sky's node rows
 
 Each selected section gets its pose rows from
