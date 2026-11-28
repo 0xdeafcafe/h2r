@@ -1,16 +1,20 @@
-//! The contrail and effect-quad pipelines (docs/graphics/native-particles.md,
-//! "Contrails and effect quads"): one pipeline for a blend mode, a vertex
-//! stride and a pair of target formats, drawing a strip of the scene
-//! item's own vertex bytes. The state is what the contrail material leaves
-//! (`contrail_material::material`): culling off, colour write RGB, depth
-//! tested `LESSEQUAL` against the guest's W-buffer value and not written,
-//! alpha test and stencil off, the blend mode's factors and operation.
+//! The contrail, effect-quad and billboard pipelines
+//! (docs/graphics/native-particles.md, "Contrails and effect quads"): one
+//! pipeline for a blend mode, a vertex stride, a depth test and a pair of
+//! target formats, drawing a strip of the scene item's own vertex bytes
+//! (a billboard's made by [`billboard_vertices`]). The state is what the
+//! contrail material leaves (`contrail_material::material`): culling off,
+//! colour write RGB, depth tested `LESSEQUAL` against the guest's W-buffer
+//! value (or not tested) and not written, alpha test and stencil off, the
+//! blend mode's factors and operation. The shader is the particle draw's
+//! module (`particle_draw.wgsl`, its strip entry points).
 
-use frame_scene::effect::EffectMaterial;
+use frame_scene::effect::{Billboard, EffectMaterial};
 
 use crate::contrail_material::{BLEND_OPS, DEST_BLENDS, OPAQUE_MODE, SRC_BLENDS};
 
-/// A contrail's vertex: position, texture coordinates and a `D3DCOLOR`.
+/// A contrail's or billboard's vertex: position, texture coordinates and
+/// a `D3DCOLOR`.
 pub const RIBBON_STRIDE: u32 = 24;
 /// An effect quad's vertex: position and texture coordinates.
 pub const QUAD_STRIDE: u32 = 20;
@@ -33,9 +37,11 @@ fn factor(d3d: u32) -> Result<wgpu::BlendFactor, &'static str> {
         0x306 => F::Dst,
         0x307 => F::OneMinusDst,
         0x308 => F::SrcAlphaSaturated,
-        // The device's blend colour, set per draw (`blend_constant`).
-        0x8001 => F::Constant,
-        0x8002 => F::OneMinusConstant,
+        // The device's blend colour (modes 8 and 9): no effect tag carries
+        // one (`0x000142f0` sets only the factors, so the guest blends by
+        // whatever the last setter left), and no disc contrail takes
+        // either mode (docs/graphics/notes/2026-11-28-effect-leaves.md).
+        0x8001 | 0x8002 => return Err("blend_constant"),
         _ => return Err("blend_factor"),
     })
 }
@@ -74,14 +80,6 @@ pub fn check(material: &EffectMaterial) -> Result<(), &'static str> {
     blend_state(material.blend).map(|_| ())
 }
 
-/// The blend constant of a draw whose device blend colour is the
-/// `D3DCOLOR` `argb` (modes 8 and 9 read it as source and destination
-/// factor).
-pub fn blend_constant(argb: u32) -> wgpu::Color {
-    let channel = |shift: u32| f64::from((argb >> shift) & 0xff) / 255.0;
-    wgpu::Color { r: channel(16), g: channel(8), b: channel(0), a: channel(24) }
-}
-
 /// The sampler `material`'s map flags set on stage 0: bit 1 clamps U, bit
 /// 2 clamps V (wrap otherwise), bit 0 filters by point (linear otherwise).
 pub fn sampler(device: &wgpu::Device, material: &EffectMaterial) -> wgpu::Sampler {
@@ -102,31 +100,54 @@ pub fn sampler(device: &wgpu::Device, material: &EffectMaterial) -> wgpu::Sample
     })
 }
 
-/// A pipeline for one blend mode and vertex stride.
+/// The billboard's four corners as a strip of [`RIBBON_STRIDE`] vertices:
+/// the leaf `0x000480a0`'s corners `(+x, +y)`, `(+x, -y)`, `(-x, +y)`,
+/// `(-x, -y)` of its extent, turned by its cosine and sine, along the
+/// camera's `right` and `up` through its position, with the texture
+/// coordinates the leaf sets (`(1, 0)`, `(1, 1)`, `(0, 0)`, `(0, 1)`) and
+/// its colour.
+pub fn billboard_vertices(b: &Billboard, right: [f32; 3], up: [f32; 3]) -> Vec<u8> {
+    const CORNERS: [([f32; 2], [f32; 2]); 4] =
+        [([1.0, 1.0], [1.0, 0.0]), ([1.0, -1.0], [1.0, 1.0]), ([-1.0, 1.0], [0.0, 0.0]), ([-1.0, -1.0], [0.0, 1.0])];
+    let ([w, h], [c, s]) = (b.extent, b.turn);
+    let mut out = Vec::with_capacity(4 * RIBBON_STRIDE as usize);
+    for ([x, y], uv) in CORNERS {
+        let (lx, ly) = (x * w, y * h);
+        let (rx, ry) = (lx * c - ly * s, lx * s + ly * c);
+        for i in 0..3 {
+            out.extend_from_slice(&(b.position[i] + right[i] * rx + up[i] * ry).to_le_bytes());
+        }
+        out.extend_from_slice(&uv[0].to_le_bytes());
+        out.extend_from_slice(&uv[1].to_le_bytes());
+        out.extend_from_slice(&b.colour.to_le_bytes());
+    }
+    out
+}
+
+/// A pipeline for one blend mode, vertex stride and depth test.
 pub struct RibbonDraw {
     pipeline: wgpu::RenderPipeline,
 }
 
 impl RibbonDraw {
-    /// `stride` is [`RIBBON_STRIDE`] or [`QUAD_STRIDE`]; `Err` names a mode
-    /// or stride no pipeline models.
+    /// `stride` is [`RIBBON_STRIDE`] or [`QUAD_STRIDE`]; `depth_tested`
+    /// false draws without the depth test. `Err` names a mode or stride no
+    /// pipeline models.
     pub fn new(
         device: &wgpu::Device,
         colour: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
         mode: i16,
         stride: u32,
+        depth_tested: bool,
     ) -> Result<Self, &'static str> {
         let blend = blend_state(mode)?;
         let (entry, attributes): (&str, &[wgpu::VertexAttribute]) = match stride {
-            RIBBON_STRIDE => ("vs", &RIBBON_ATTRIBUTES[..]),
-            QUAD_STRIDE => ("vs_plain", &QUAD_ATTRIBUTES[..]),
+            RIBBON_STRIDE => ("vs_strip", &RIBBON_ATTRIBUTES[..]),
+            QUAD_STRIDE => ("vs_strip_plain", &QUAD_ATTRIBUTES[..]),
             _ => return Err("stride"),
         };
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("ribbon draw"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("ribbon_draw.wgsl").into()),
-        });
+        let module = crate::particle_compute::draw_module(device, "ribbon draw");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ribbon draw"),
             layout: None,
@@ -148,14 +169,14 @@ impl RibbonDraw {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                depth_compare: Some(if depth_tested { wgpu::CompareFunction::LessEqual } else { wgpu::CompareFunction::Always }),
                 stencil: wgpu::StencilState::default(),
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs_w"),
+                entry_point: Some("fs_strip_w"),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format: colour, blend, write_mask: wgpu::ColorWrites::COLOR })],
             }),
@@ -166,8 +187,9 @@ impl RibbonDraw {
     }
 
     /// The bindings of one draw: the view uniform ([`crate::particle_system::View`]),
-    /// the draw uniform (the blend mode in its first word), the bitmap and
-    /// its sampler.
+    /// the bitmap and its sampler (the particle draw's bindings 1 to 3),
+    /// and the draw uniform (`StripDraw`: the blend mode, the three-stage
+    /// combiner and the flare combiner's words, then its register 8).
     pub fn bind(
         &self,
         device: &wgpu::Device,
@@ -180,10 +202,10 @@ impl RibbonDraw {
             label: Some("ribbon draw"),
             layout: &self.pipeline.get_bind_group_layout(0),
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: view.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: draw.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: view.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(texture) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
+                wgpu::BindGroupEntry { binding: 4, resource: draw.as_entire_binding() },
             ],
         })
     }
@@ -230,19 +252,42 @@ mod tests {
     }
 
     #[test]
-    fn the_constant_modes_blend_by_the_device_colour() {
-        assert_eq!(parts(8), (F::Constant, F::OneMinusConstant, O::Add));
-        assert_eq!(parts(9), (F::OneMinusConstant, F::Constant, O::Add));
-        let c = blend_constant(0x8040_ff00);
-        assert_eq!((c.a, c.r, c.g, c.b), (f64::from(0x80) / 255.0, f64::from(0x40) / 255.0, 1.0, 0.0));
+    fn the_constant_modes_are_named() {
+        assert_eq!(blend_state(8), Err("blend_constant"));
+        assert_eq!(blend_state(9), Err("blend_constant"));
     }
 
     #[test]
-    fn the_three_stage_combiner_and_the_constant_modes_have_pipelines() {
-        let m = EffectMaterial { bitmap: 1, image: 0, blend: 0, flags: 0, map_flags: 0, blend_colour: 0 };
+    fn a_billboard_is_the_leafs_four_corners_on_the_camera_axes() {
+        use frame_scene::effect::BillboardPass;
+        let material = EffectMaterial { bitmap: 1, image: 0, blend: 3, flags: 0, map_flags: 0 };
+        let b = Billboard {
+            position: [1.0, 2.0, 3.0],
+            extent: [2.0, 1.0],
+            turn: [0.0, 1.0],
+            colour: 0x8040_2010,
+            depth_tested: true,
+            pass: BillboardPass::LightVolume,
+            material,
+        };
+        let v = billboard_vertices(&b, [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        assert_eq!(v.len(), 4 * RIBBON_STRIDE as usize);
+        let f = |i: usize, k: usize| f32::from_le_bytes(v[i * 24 + k * 4..][..4].try_into().unwrap());
+        // A quarter turn takes (+x, +y) = (2, 1) to (-1, 2) on (right, up).
+        assert_eq!([f(0, 0), f(0, 1), f(0, 2), f(0, 3), f(0, 4)], [1.0, 1.0, 5.0, 1.0, 0.0]);
+        // (-x, -y), the strip's last, to (1, -2), with (0, 1).
+        assert_eq!([f(3, 0), f(3, 1), f(3, 2), f(3, 3), f(3, 4)], [1.0, 3.0, 1.0, 0.0, 1.0]);
+        for i in 0..4 {
+            assert_eq!(v[i * 24 + 20..i * 24 + 24], 0x8040_2010u32.to_le_bytes(), "the colour at every corner");
+        }
+    }
+
+    #[test]
+    fn the_three_stage_combiner_has_a_pipeline() {
+        let m = EffectMaterial { bitmap: 1, image: 0, blend: 0, flags: 0, map_flags: 0 };
         assert_eq!(check(&m), Ok(()));
         assert_eq!(check(&EffectMaterial { flags: 2, ..m }), Ok(()));
-        assert_eq!(check(&EffectMaterial { blend: 8, ..m }), Ok(()));
+        assert_eq!(check(&EffectMaterial { blend: 8, ..m }), Err("blend_constant"));
         assert_eq!(check(&EffectMaterial { blend: 11, ..m }), Err("blend_mode"));
     }
 }

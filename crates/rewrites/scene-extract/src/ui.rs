@@ -156,8 +156,16 @@ impl UiModel {
                     projection: None,
                 },
                 objects,
+                lights: Vec::new(),
             },
         }
+    }
+
+    /// The view with the dynamic lights its objects draw under (the
+    /// widget's live named lights, `crate::lights::listed`).
+    pub fn with_lights(mut self, lights: Vec<frame_scene::Light>) -> Self {
+        self.view.lights = lights;
+        self
     }
 
     /// The view with the projection its call `0x0002c560` builds at
@@ -1258,6 +1266,7 @@ mod tests {
             view: OverlayModelView {
                 camera,
                 objects: vec![0xe100_0004],
+                lights: vec![],
             },
         });
         let mut meter = w(9, 0.3, 0);
@@ -1376,6 +1385,7 @@ mod tests {
             view: OverlayModelView {
                 camera: OverlayCamera::default(),
                 objects: vec![],
+                lights: vec![],
             },
         });
         let frame = UiFrame {

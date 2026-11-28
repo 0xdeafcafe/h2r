@@ -1576,7 +1576,7 @@ mod tests {
             planes: [0.0625, 200.0],
             projection: None,
         };
-        let view = OverlayModelView { camera, objects: vec![42, 17] };
+        let view = OverlayModelView { camera, objects: vec![42, 17], lights: vec![] };
         overlay.push_model_view(ClipRect { x: 310, y: 228, width: 20, height: 24 }, view).unwrap();
         overlay.push_fill(ClipRect::full([640, 480]), [0.0, 0.0, 8.0, 8.0], [0.0, 1.0, 0.0, 1.0], OverlayBlend::Off).unwrap();
         overlay
