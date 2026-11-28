@@ -113,8 +113,10 @@ enum FrameOf {
 }
 
 /// Where a [`Presenter::sink`] hands each finished frame: the colour view
-/// and its size, on the presenter's device, after its work is submitted.
-pub type Publish = Box<dyn FnMut(&GfxContext, &wgpu::TextureView, (u32, u32)) + Send>;
+/// and its size, on the presenter's device, after its work is submitted,
+/// and whether the host made the frame between the game's own frames
+/// ([`Presenter::present`]'s `made`).
+pub type Publish = Box<dyn FnMut(&GfxContext, &wgpu::TextureView, (u32, u32), bool) + Send>;
 
 /// Presents to a window surface, or hands each frame to a sink that
 /// composites it there (the app shell's frame channel).
@@ -236,10 +238,12 @@ impl Presenter {
     }
 
     /// Presents a finished frame: the window's, or the sink's publish.
-    pub fn present(&mut self, ctx: &GfxContext, frame: Frame) {
+    /// `made` is true for a frame the host drew between the game's own
+    /// frames (a display-rate frame); the sink's publish counts it apart.
+    pub fn present(&mut self, ctx: &GfxContext, frame: Frame, made: bool) {
         match (&mut self.0, frame.0) {
             (Out::Window { .. }, FrameOf::Surface { surface_texture, .. }) => ctx.queue.present(surface_texture),
-            (Out::Sink { target, publish }, FrameOf::Sink) => publish(ctx, &target.color_view, target.size),
+            (Out::Sink { target, publish }, FrameOf::Sink) => publish(ctx, &target.color_view, target.size, made),
             _ => unreachable!("presenter: a frame from another presenter"),
         }
     }

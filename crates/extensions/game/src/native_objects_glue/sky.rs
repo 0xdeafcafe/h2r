@@ -7,6 +7,26 @@ use native_render::sky_rows;
 
 const LAYER: u8 = 15;
 
+/// `D3DDCC_DEPTHCLAMP`: the sky renderer `0x0004c690` pushes it to
+/// `NV097_SET_ZMIN_MAX_CONTROL` (`0x1d78`, its shadow `0x004075e0`) at
+/// its entry and 0 at its exit (`0x0004c9e9`), so the sky's far geometry
+/// is clamped to the far plane rather than clipped.
+const SKY_DEPTH_CLAMP: u32 = 0x10;
+
+/// The device states the sky's strips inherit: the opaque pass's, no
+/// cull, and the depth clamp `0x0004c690` sets around its draws.
+pub(super) fn sky_states() -> EntryStates {
+    let mut states = opaque_states();
+    for (ty, word) in &mut states.0 {
+        match *ty {
+            RenderStateType::CullMode => *word = CullMode::None.xbox_value(),
+            RenderStateType::DepthClipControl => *word = SKY_DEPTH_CLAMP,
+            _ => {}
+        }
+    }
+    states
+}
+
 pub(super) struct Section {
     index: u16,
     parts: Vec<(u8, u32, u8)>,
@@ -84,12 +104,8 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     }
     let (scene, view) = builder.open().expect("one_frame: sky view");
     let pass = &scene.layer_passes[index as usize];
-    let mut states = opaque_states();
-    for (ty, word) in &mut states.0 {
-        if *ty == RenderStateType::CullMode { *word = CullMode::None.xbox_value(); }
-    }
     // Layer fifteen never binds the layer-one/bloom material constant.
-    let entry = ObjectLayerEntry { states, c18: MaterialConstant18::new([0.; 4], None, None) };
+    let entry = ObjectLayerEntry { states: sky_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
     let mut draws = Vec::new();
     {
         let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
@@ -104,4 +120,24 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
             .unwrap_or_else(|why| panic!("one_frame: sky pipeline: {why}")) { return; }
     }
     push_objects(u32::from(view.key.view), ObjectsPass { slot: ViewSlot::Late, models, draws, texaccum: None });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sky's strips draw unculled and with their depth clamped
+    /// (`0x0004c690`'s `0x10` to `0x1d78`): the resolved draw clamps W, so
+    /// a sky past the far plane fills the background instead of clipping
+    /// away.
+    #[test]
+    fn the_sky_draws_unculled_with_its_depth_clamped() {
+        let states = sky_states();
+        assert_eq!(states.get(RenderStateType::DepthClipControl), Some(SKY_DEPTH_CLAMP));
+        assert_eq!(states.get(RenderStateType::CullMode), Some(CullMode::None.xbox_value()));
+        let draw = native_render::object_state::resolve(&[], &states, None).unwrap();
+        assert!(draw.w_clamp);
+        let opaque = native_render::object_state::resolve(&[], &opaque_states(), None).unwrap();
+        assert!(!opaque.w_clamp, "the opaque pass clips");
+    }
 }

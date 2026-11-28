@@ -382,7 +382,7 @@ impl GuestHost {
         gfx::Presenter::sink(
             &self.gfx,
             size,
-            Box::new(move |_ctx, view, size| sink.submit_presented(view, size)),
+            Box::new(move |_ctx, view, size, made| sink.submit_presented(view, size, made)),
         )
     }
 

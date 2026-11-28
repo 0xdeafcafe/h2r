@@ -154,7 +154,7 @@ impl App {
                 }
                 gpu.ctx.queue.submit([enc.finish()]);
                 gpu.window.pre_present_notify();
-                gpu.presenter.present(&gpu.ctx, frame);
+                gpu.presenter.present(&gpu.ctx, frame, false);
             }
             Ok(Acquired::Skip) => {}
             Err(e) => eprintln!("frame error: {e}"),
