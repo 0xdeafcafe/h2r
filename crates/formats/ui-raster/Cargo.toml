@@ -1,0 +1,19 @@
+[package]
+name = "ui-raster"
+description = "The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["game/ui-screens.md"]
+status = "done"
+
+[dependencies]
+font = { path = "../font" }
+png.workspace = true
+tags.workspace = true
+
+[lints]
+workspace = true

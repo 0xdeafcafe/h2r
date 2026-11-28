@@ -1248,7 +1248,6 @@ mod tests {
     /// Without a disc: every screen in every state drawn from the synthetic
     /// source, a PNG and a JSON each, and the sheet.
     #[test]
-    #[ignore = "renders every screen state (minutes unoptimised): the disc tier, `cargo xtask test --disc`"]
     fn every_state_draws_without_a_disc() {
         let dir = std::env::temp_dir().join(format!("h2-ui-sheet-{}", std::process::id()));
         let from = crate::ui_kit::preview::From::Synthetic;
@@ -1308,7 +1307,6 @@ mod tests {
     /// against the real list geometry and fonts, and, with
     /// `H2_UI_PREVIEW_DIR` set, drawn there. Skipped without a disc.
     #[test]
-    #[ignore = "renders every screen state (minutes unoptimised): the disc tier, `cargo xtask test --disc`"]
     fn preview_and_check_against_the_disc() {
         let iso = std::env::var_os("H2_DISC")
             .map(std::path::PathBuf::from)
