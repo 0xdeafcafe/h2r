@@ -527,6 +527,16 @@ impl Sounds {
     pub fn get(&self, handle: Handle) -> Option<&Instance> {
         self.instances.get(handle)
     }
+    /// A sound's BSP location (the source's words 10 and 11, record `+0x40`
+    /// and `+0x44`): what `0x125920` re-finds for each spatial sound when a
+    /// structure BSP loads. False when the handle is stale.
+    pub fn set_location(&mut self, handle: Handle, location: [u32; 2]) -> bool {
+        let Some(i) = self.instances.get_mut(handle) else { return false };
+        i.source.0[10] = location[0];
+        i.source.0[11] = location[1];
+        true
+    }
+
     /// The handle names a running sound (retail's pool row `+2` test).
     pub fn live(&self, handle: Handle) -> bool {
         self.instances.get(handle).is_some()

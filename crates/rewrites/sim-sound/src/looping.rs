@@ -368,6 +368,14 @@ impl Sounds {
         true
     }
 
+    /// Delete every looping sound (`0x16b7a0` on `[0x502110]`, the map's
+    /// unload `0x1257b0`). The sounds they held are finished first.
+    pub fn loops_delete_all(&mut self) {
+        for handle in self.loops.handles() {
+            let _ = self.loops.free(handle);
+        }
+    }
+
     /// Free a loop that holds no sound at once (`0x21b070`, for a loop
     /// that started none). False, and nothing freed, while one plays.
     pub fn loop_free_silent(&mut self, handle: Handle) -> bool {
