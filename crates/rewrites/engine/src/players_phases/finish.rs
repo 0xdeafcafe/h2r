@@ -54,7 +54,7 @@ use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
 use crate::light_constants::{Error, Sse, X87};
 
 /// The filter step (`ret 14h`).
-pub const FILTER: u32 = crate::sim_anim::filter::FILTER;
+pub const FILTER: u32 = 0x0011_eed0;
 /// `bff60(xmm0 input, stack previous)`: a smoothed seat input in `xmm0`.
 pub const SMOOTH: u32 = 0x000b_ff60;
 /// `155760(eax user)`: nonzero stops the slots animating.
