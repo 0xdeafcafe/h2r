@@ -200,6 +200,8 @@ mod tests {
         g.map(sim_havok::heap::GLOBALS & !0xfff, 0x1000);
         g.put_u32(points::GAME_TIME.base, TIME).put_u32(TIME + 8, tick).put_f32(TIME + 4, 0.25);
         g.put_u32(points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
+        // The Havok heap's globals (`sim_havok::heap::GLOBALS`): all 0, no heap reserved.
+        g.map(sim_havok::heap::GLOBALS & !0xfff, 0x1000);
         g
     }
 
@@ -304,7 +306,11 @@ mod tests {
         use engine::tick_poses::{BODY_FLAGS, DIRTY, HOLD, PARENT};
         let (pool, slots) = (0x0060_0000, 0x0060_1000);
         let mut g = guest(5);
-        g.put_u32(points::OBJECTS.base, pool).put_u32(pool + 0x24, 12).put_u32(pool + 0x38, 3).put_u32(pool + 0x44, slots);
+        // A retail datum array: three 12-byte headers, all three bits set.
+        let bitmap = 0x0060_2000;
+        g.put_u32(points::OBJECTS.base, pool).put_u32(pool + 0x20, 3).put_u32(pool + 0x24, 12);
+        g.put_u32(pool + 0x38, 3).put_u32(pool + 0x44, slots).put_u32(pool + 0x48, bitmap).put_u32(bitmap, 0b111);
+        g.put_u16(pool + 0x40, 0x8001);
         for (i, flags) in [DIRTY, DIRTY | HOLD, DIRTY].into_iter().enumerate() {
             let (slot, body) = (slots + 12 * i as u32, 0x0061_0000 + 0x100 * i as u32);
             g.put_u16(slot, 7).put_u32(slot + 8, body);

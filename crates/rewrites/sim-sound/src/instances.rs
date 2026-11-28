@@ -839,6 +839,43 @@ impl Sounds {
         out
     }
 
+    /// `0x21d4d0`: delete every start row. The walk frees each row's
+    /// companion reference and the row itself; nothing runs a start's
+    /// components, and a sound that belonged to a row finds it gone.
+    pub fn starts_free_all(&mut self) {
+        for handle in self.starts.handles() {
+            let _ = self.starts.free(handle);
+        }
+    }
+
+    /// `0x126400` after its start walk: each sound whose state byte (`+2`)
+    /// is 0, that is each one still playing, finished with `reason`; a
+    /// sound already fading is left to end on its own.
+    pub fn finish_playing(&mut self, reason: Reason, tick: u32, owners: &mut dyn OwnerHost) -> Vec<TableEvent> {
+        let mut out = Vec::new();
+        for handle in self.instances.handles() {
+            if self.instances.get(handle).is_some_and(|i| i.phase == Phase::Playing) {
+                out.extend(self.finish(handle, reason, tick, owners));
+            }
+        }
+        out
+    }
+
+    /// `0x1257b0`'s mark on each sound before the wait: the sound's flags
+    /// (`+4`) take bit 7 and its fade record (`+0xb0` to `+0xb8`) starts a
+    /// `fade_ticks` ramp. No owner hears anything and the state byte stays;
+    /// the ramp is the mixer's, so each gets a `Stopped` event for the host.
+    pub fn fade_mark_all(&mut self, tick: u32, fade_ticks: u32) -> Vec<TableEvent> {
+        let mut out = Vec::new();
+        for handle in self.instances.handles() {
+            if let Some(i) = self.instances.get_mut(handle) {
+                i.options.flags |= 0x80;
+                out.push(TableEvent::Stopped { handle, fade_ticks, tick });
+            }
+        }
+        out
+    }
+
     /// The canonical bytes: the instance pool, the chooser, the loop pool,
     /// the start pool.
     pub fn encode(&self) -> Vec<u8> {
