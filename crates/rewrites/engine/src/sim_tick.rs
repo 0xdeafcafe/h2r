@@ -420,8 +420,41 @@ pub fn local_users(m: &dyn guest_layout::memory::GuestMemory) -> u32 {
     n
 }
 
+/// An answer to the tick from a row (hooks' `TickFlow::Answer`): the body
+/// returns in place of the rest of the tick.
+pub type RowAnswer = Box<dyn FnOnce(Cx) -> guest_layout::entry::EntryFuture + Send>;
+
+/// What the driver's clock and the tick rows give the body: the tick rate
+/// (the clock step is [`tick_length`] of it) and the rows run after a
+/// `SYSTEMS` row, named by the row.
+pub struct Rows<'a> {
+    pub rate_hz: u32,
+    /// Runs the rows placed after `SYSTEMS` row `name`; `Some` answers the
+    /// tick.
+    pub after: &'a (dyn Fn(&'static str) -> Option<RowAnswer> + Send + Sync),
+}
+
+impl Rows<'static> {
+    /// The tick rate and no rows.
+    pub const NONE: Rows<'static> = Rows { rate_hz: TICK_RATE_HZ, after: &|_| None };
+    /// 4 Hz, a tick length of 0.25 s: the step the tests' game-time records
+    /// hold, so the driver's clock equals the lifted body's.
+    pub const TESTS: Rows<'static> = Rows { rate_hz: 4, after: &|_| None };
+}
+
 /// [`run`] with a presentation mode and the Rust phase bodies on.
 pub async fn run_with(cx: Cx, ledger: &'static Mutex<Ledger>, present: Present, bodies: Bodies) -> EntryResult {
+    run_rows(cx, ledger, present, bodies, &Rows::NONE).await
+}
+
+/// [`run_with`] at the rows' tick rate, running the rows after each `SYSTEMS` row.
+pub async fn run_rows(
+    cx: Cx,
+    ledger: &'static Mutex<Ledger>,
+    present: Present,
+    bodies: Bodies,
+    rows: &Rows<'_>,
+) -> EntryResult {
     let entered = Instant::now();
     // Counts made until the tick returns are tick-time (render_census).
     let _scope = crate::render_census::TickScope::enter();
@@ -446,6 +479,9 @@ pub async fn run_with(cx: Cx, ledger: &'static Mutex<Ledger>, present: Present, 
         };
         for (i, phase) in SYSTEMS.iter().enumerate() {
             if views == 0 && is_presentation(i) {
+                if let Some(answer) = (rows.after)(phase.name) {
+                    return answer(cx.clone()).await;
+                }
                 continue;
             }
             let guest = !bodies.runs(phase)
@@ -489,6 +525,9 @@ pub async fn run_with(cx: Cx, ledger: &'static Mutex<Ledger>, present: Present, 
             let now = Instant::now();
             phase_ns[i] = ns_between(mark, now);
             mark = now;
+            if let Some(answer) = (rows.after)(phase.name) {
+                return answer(cx.clone()).await;
+            }
         }
         // After the phases, still in the run branch (0x1380b4..0x1380db):
         // the counter falls to zero, the clock gains the tick length.
@@ -497,7 +536,8 @@ pub async fn run_with(cx: Cx, ledger: &'static Mutex<Ledger>, present: Present, 
             let counter = clock.wrapping_add(CLOCK_COUNTER);
             let left = m.u32(counter)?.saturating_sub(1);
             m.set_u32(counter, left)?;
-            let length = m.f32(m.u32(guest_layout::points::GAME_TIME.base)?.wrapping_add(TIME_LENGTH))?;
+            let length = tick_length(rows.rate_hz);
+            m.set_f32(m.u32(guest_layout::points::GAME_TIME.base)?.wrapping_add(TIME_LENGTH), length)?;
             let at = clock.wrapping_add(CLOCK_TIME);
             let now = m.f32(at)?;
             m.set_f32(at, now + length)?;
@@ -610,7 +650,7 @@ mod tests {
         g.map(crate::post_game::GAME, 4).map(GAME_GLOBALS, 0x1000).put_u32(crate::post_game::GAME, GAME_GLOBALS);
         g.map(crate::post_game::ENGINES, 4);
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
-        let f = move |cx: Cx| -> EntryFuture { Box::pin(run_with(cx, ledger, Present::Always, Bodies::ALL)) };
+        let f = move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
         let record = STACK - RECORD_SIZE;
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
             if c.target == RECORD_BEFORE {

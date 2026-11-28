@@ -24,6 +24,7 @@ pub mod plan;
 pub mod verify;
 pub mod snapshot;
 pub mod switches;
+pub mod tick;
 
 use std::sync::Arc;
 
@@ -40,6 +41,7 @@ pub use install::{InstallError, Installed};
 pub use plan::{Base, Conflict, ImageAddrs, Plan, Remap, replaced_in_every};
 pub use snapshot::{FeatureSnapshot, SnapshotPolicy};
 pub use switches::Switches;
+pub use tick::{At, TickCall, TickCtx, TickFlow, TickHost};
 
 /// Log the full startup plan and first use of each hook. Read once.
 pub fn plan_verbose() -> bool {
@@ -254,6 +256,8 @@ pub enum Run {
     Implement(Arc<ImplFn>),
     After(Arc<AfterFn>),
     ObserveAfter(Arc<ObserveFn>),
+    /// A row the tick driver runs ([`tick`]); never part of a chain.
+    Tick(tick::At, tick::RowRun),
 }
 
 /// The kind of a hook (docs/engine/feature-engine.md, "Kinds").
@@ -290,6 +294,7 @@ impl Run {
             Run::Implement(_) => Kind::Implement,
             Run::After(_) => Kind::After,
             Run::ObserveAfter(_) => Kind::ObserveAfter,
+            Run::Tick(_, run) => run.kind(),
         }
     }
 }
@@ -360,6 +365,14 @@ impl HookRef<'_> {
     /// Interior selectors at which this implementation hands back to the image.
     pub fn generated_resumes(self, sites: &'static [u32]) -> Self {
         self.0.generated_sites = sites;
+        self
+    }
+    /// For a tick row: run after the `SYSTEMS` row `name` rather than at
+    /// the tick's start or end.
+    pub fn after_row(self, name: &'static str) -> Self {
+        if let Run::Tick(at, _) = &mut self.0.run {
+            *at = At::After(name);
+        }
         self
     }
     pub fn first(self) -> Self {
@@ -631,6 +644,10 @@ impl<'r> Builder<'r> {
     pub fn frame(&mut self) -> Frame<'_, 'r> {
         Frame(self)
     }
+    /// Rows around the game tick, run by the tick driver ([`tick`]).
+    pub fn tick(&mut self) -> Tick<'_, 'r> {
+        Tick(self)
+    }
     pub fn game(&mut self) -> Game<'_, 'r> {
         Game(self)
     }
@@ -711,6 +728,48 @@ impl<'r> Builder<'r> {
     }
 }
 
+
+/// Tick rows. See [`Builder::tick`] and [`tick`].
+pub struct Tick<'b, 'r>(&'b mut Builder<'r>);
+
+impl<'b> Tick<'b, '_> {
+    fn push(self, at: At, run: tick::RowRun, label: &'static str) -> HookRef<'b> {
+        self.0.push(&points::GAME_TICK, Run::Tick(at, run), label)
+    }
+    /// A read-only row at the tick's start.
+    pub fn observe_before(
+        self,
+        label: &'static str,
+        f: impl Fn(&Obs) + Send + Sync + 'static,
+    ) -> HookRef<'b> {
+        self.push(At::Start, tick::RowRun::ObserveBefore(Arc::new(f)), label)
+    }
+    /// A mutating row at the tick's start; it may answer the tick.
+    pub fn before(
+        self,
+        label: &'static str,
+        f: impl Fn(&mut TickCall) -> Result<TickFlow, GuestFault> + Send + Sync + 'static,
+    ) -> HookRef<'b> {
+        self.push(At::Start, tick::RowRun::Before(Arc::new(f)), label)
+    }
+    /// A mutating row at the tick's end.
+    pub fn after(
+        self,
+        label: &'static str,
+        f: impl Fn(&mut TickCall) -> Result<(), GuestFault> + Send + Sync + 'static,
+    ) -> HookRef<'b> {
+        self.push(At::End, tick::RowRun::After(Arc::new(f)), label)
+    }
+    /// A read-only row at the tick's end.
+    pub fn observe_after(
+        self,
+        label: &'static str,
+        f: impl Fn(&Obs) + Send + Sync + 'static,
+    ) -> HookRef<'b> {
+        self.push(At::End, tick::RowRun::ObserveAfter(Arc::new(f)), label)
+    }
+}
+
 /// Bytes between two entries on a feature's entry page.
 pub const ENTRY_STRIDE: u32 = 0x10;
 
@@ -760,6 +819,23 @@ impl<'b> Raw<'b, '_> {
         + 'static,
     ) -> HookRef<'b> {
         self.0.push(point, Run::Implement(Arc::new(f)), label)
+    }
+    /// The tick driver: an async entry over the tick's rows. `f` gets the
+    /// entry's `Cx` and a [`TickHost`] to run the rows at their places.
+    pub fn implement_tick(
+        self,
+        point: &'static Point,
+        label: &'static str,
+        f: impl Fn(Cx, TickHost) -> EntryFuture + Send + Sync + 'static,
+    ) -> HookRef<'b> {
+        self.0.push(
+            point,
+            Run::Implement(Arc::new(move |cpu, ctx, at| {
+                let host = TickHost::new(Arc::clone(ctx.runtime()), ctx.thread_id, *cpu, at, point);
+                entry::start_with(cpu, ctx, at, |cx| f(cx, host.clone()))
+            })),
+            label,
+        )
     }
     /// An implementation as an async entry ([`entry`]): the body may await
     /// guest calls.
