@@ -41,6 +41,7 @@ impl Glue {
             if state.published.is_none() && Arc::strong_count(&state.job) == 1 {
                 panic!("one_frame: object loader for {} finished without resident models", state.name);
             }
+            state.check_held_back("object models");
             return;
         };
         self.refresh_edits(mem, &models, generation);

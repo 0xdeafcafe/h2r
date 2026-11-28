@@ -48,6 +48,22 @@ enabled. It resolves the selected scenario sky and updates the rest-pose
 node count. Once the simulation publishes the matching pose, the producer
 submits the model's layer-15 items to the frame scene.
 
+The producer draws once the object worker's models are resident and the
+items' pipelines are visible. Both wait on the frame clock
+(`timeline::frames`): models published in a frame are resident from the
+next one (`MapState::resident`), and a pipeline is visible the frame after
+it was built (`gfx::compile::Pending::previous_frame`). Every `Swap` ticks
+the clock (`render_bridge::frame_wait::swapped`). A clock behind the `Swap`
+count stops the frame by name (`MapState::check_held_back`) rather than
+leaving the sky and every object undrawn.
+
+| Wait | Until | Otherwise |
+|---|---|---|
+| Loader running | it publishes | it finished with nothing: `sky loader ... finished without resident models` |
+| Published, not resident | the next `Swap` | the clock is behind the `Swap`s: `published but never resident` |
+| Pipeline building | the frame after it is built | it failed: `sky pipeline` |
+| No layer-15 part | never: nothing to draw, as `0x0004c690` draws only layer 15 | |
+
 Many skies are only blended layers: every Ascension sky shader is a
 transparent template (`sky_one_alpha_env`, `two_alpha_clouds`,
 `one_add_illum_detail`). Behind them is the frame's clear, the fog's or
