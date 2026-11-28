@@ -33,7 +33,6 @@ pub struct DrawContext {
 }
 
 thread_local! {
-    static POOL: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
     static SKY: RefCell<Option<SkyIssue>> = const { RefCell::new(None) };
     static DRAW: Cell<Option<DrawContext>> = const { Cell::new(None) };
 }
@@ -95,14 +94,12 @@ pub fn install(rt: &runtime::Runtime) {
             index,
             "boot:native world layers indexed",
             move |cpu, ctx, selector| {
-                let mut pool = None;
                 let mut sky = None;
                 let context = (|| {
                     let frame = crate::presents::presents() + 1;
                     let current = current();
                     let guest = ctx.memory();
                     let mem = Memory(&guest);
-                    pool = render_bridge::native_transparents::pool_issue(&mem, cpu.esp);
                     let return_address = mem.read_u32(cpu.esp)?;
                     let layer = if return_address == SKY_INDEXED_RETURN {
                         sky = Some(SkyIssue::read(&guest, &mem, cpu.esp, cpu.ebp));
@@ -152,7 +149,6 @@ pub fn install(rt: &runtime::Runtime) {
                         },
                     })
                 })();
-                let _pool = RestorePool(POOL.replace(pool));
                 let _restore = Restore(DRAW.replace(context));
                 let _sky = sky.map(|item| RestoreSky(SKY.replace(Some(item))));
                 Ok(previous.invoke(cpu, ctx, selector))
@@ -184,21 +180,6 @@ pub fn enter_opaque_range(
         // without it the section cache is bypassed for this range.
         bsp: None, generation: render_bridge::native_map_work::bsp_generation(),
     })))
-}
-
-struct RestorePool(Option<(u32, u32)>);
-
-impl Drop for RestorePool {
-    fn drop(&mut self) { POOL.set(self.0); }
-}
-
-pub(crate) fn pool_issue() -> Option<(u32, u32)> { POOL.get() }
-
-/// Run `f` as if inside the guest's sorted pool issue `(view, index count)`.
-#[cfg(test)]
-pub(crate) fn with_pool_issue<R>(issue: (u32, u32), f: impl FnOnce() -> R) -> R {
-    let _pool = RestorePool(POOL.replace(Some(issue)));
-    f()
 }
 
 /// The sky strip at its issue: the item extracted, and its material's

@@ -2,6 +2,46 @@
 
 use serde::Serialize;
 
+/// What a transparent geometry entry draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// A BSP cluster's section, by cluster index.
+    Cluster(u16),
+    /// An instanced-geometry placement, by placement index.
+    Placement(u16),
+    /// An object, by handle.
+    Object(u32),
+}
+
+/// One sorted part, identified by its BSP or model owner and shader tag.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SortedGeometryPart {
+    /// The shader datum (`+0x24`).
+    pub shader: u32,
+    /// Render record index encoded alongside the part.
+    pub record: u16,
+    /// The part index (the argument's low byte).
+    pub part: u8,
+    pub source: Source,
+    /// The view depth the sort used (`+4`).
+    pub depth: f32,
+    /// The entry's position (`+0x64`).
+    pub position: [f32; 3],
+}
+
+/// One entry's key as the guest holds it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SortItem {
+    /// `+0`, the sort class.
+    pub class: i32,
+    /// `+4`, the view depth.
+    pub depth: f32,
+    /// `+8`, the tie word.
+    pub tie: i32,
+    /// `+0xc` is set: the entry compares against a plane.
+    pub plane: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DisplayTransparentQueue {
     /// Shared slots and display geometry in transparent comparator order.

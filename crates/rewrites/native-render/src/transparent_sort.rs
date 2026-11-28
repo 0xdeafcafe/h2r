@@ -24,18 +24,7 @@ use wgpu::util::DeviceExt;
 /// The most items one sort takes (the guest list's capacity, `0x400`).
 pub const CAPACITY: usize = 1024;
 
-/// One entry's key as the guest holds it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SortItem {
-    /// `+0`, the sort class.
-    pub class: i32,
-    /// `+4`, the view depth.
-    pub depth: f32,
-    /// `+8`, the tie word.
-    pub tie: i32,
-    /// `+0xc` is set: the entry compares against a plane.
-    pub plane: bool,
-}
+pub use frame_scene::transparent::SortItem;
 
 /// Why the GPU does not sort a list; the metric is `scene_sort_gpu_refused_<cause>`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

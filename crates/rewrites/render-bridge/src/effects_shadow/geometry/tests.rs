@@ -161,7 +161,7 @@ impl AnswerHost for Host {
 }
 
 #[test]
-fn a_cluster_or_placement_entry_is_drawn_by_the_host_and_a_refusal_keeps_the_guests_handler() {
+fn a_cluster_or_placement_entry_is_drawn_by_the_host_and_a_refusal_names_its_cause() {
     use std::sync::Arc;
     let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let mut m = world();
@@ -173,22 +173,22 @@ fn a_cluster_or_placement_entry_is_drawn_by_the_host_and_a_refusal_keeps_the_gue
 
     frame(&mut m, 50);
     let drawn = counter("answer_geometry_draw");
-    assert!(answer_handler(&mut m, HESP));
-    assert_eq!(*host.0.lock().unwrap(), [Request { shader: SHADER, owner: Owner::Cluster(0), record: RECORD_INDEX as u16, part: 2, passes: 2 }]);
+    assert_eq!(answer_handler(&mut m, HESP), Ok(true));
+    assert_eq!(*host.0.lock().unwrap(), [Request { item: frame_scene::transparent::SortedGeometryPart { shader: SHADER, source: Owner::Cluster(0), record: RECORD_INDEX as u16, part: 2, depth: 0.0, position: [0.0; 3] }, passes: 2 }]);
     assert_eq!(counter("answer_geometry_draw"), drawn + 1);
 
-    // A host that refuses leaves the handler to the guest.
+    // A host that refuses reports the missing input.
     set_answer_host(Some(Arc::new(Host(Mutex::default(), Err("warming")))));
-    assert!(!answer_handler(&mut m, HESP));
+    assert_eq!(answer_handler(&mut m, HESP), Err("warming"));
     // A placement's entry is drawn as the placement's.
     set_answer_host(Some(host.clone()));
     m.set_u32(record + 0xc, 3 << 18).unwrap();
-    assert!(answer_handler(&mut m, HESP));
-    assert_eq!(host.0.lock().unwrap()[1].owner, Owner::Placement(3));
-    // A pass the model does not accept keeps the guest's handler.
+    assert_eq!(answer_handler(&mut m, HESP), Ok(true));
+    assert_eq!(host.0.lock().unwrap()[1].item.source, Owner::Placement(3));
+    // A shader with no admitted passes consumes the entry.
     m.set_u32(record + 0xc, 0x7ff << 18).unwrap();
     m.set_u32(0x0064_0000 + 4, 0).unwrap();
-    assert!(!answer_handler(&mut m, HESP), "no vertex class to draw");
+    assert_eq!(answer_handler(&mut m, HESP), Ok(true), "no vertex class to draw");
     assert_eq!(host.0.lock().unwrap().len(), 2);
     set_answer_host(None);
 }
@@ -220,16 +220,15 @@ fn an_object_entry_is_drawn_by_the_host_as_the_objects() {
     let host = Arc::new(Host(Mutex::default(), Ok(())));
     set_answer_host(Some(host.clone()));
     frame(&mut m, 51);
-    assert!(answer_handler(&mut m, HESP));
+    assert_eq!(answer_handler(&mut m, HESP), Ok(true));
     assert_eq!(
         *host.0.lock().unwrap(),
-        [Request { shader: SHADER, owner: Owner::Object(handle), record: RECORD_INDEX as u16, part: 2, passes: 2 }]
+        [Request { item: frame_scene::transparent::SortedGeometryPart { shader: SHADER, source: Owner::Object(handle), record: RECORD_INDEX as u16, part: 2, depth: 0.0, position: [0.0; 3] }, passes: 2 }]
     );
-    // A host's refusal (the stencil mark, a target copy, a view sample)
-    // leaves the handler to the guest.
+    // The handler reports the host's specific refusal.
     for why in ["object_stencil", "object_target", "object_view"] {
         set_answer_host(Some(Arc::new(Host(Mutex::default(), Err(why)))));
-        assert!(!answer_handler(&mut m, HESP), "{why} keeps the guest's handler");
+        assert_eq!(answer_handler(&mut m, HESP), Err(why));
     }
     set_answer_host(None);
 }

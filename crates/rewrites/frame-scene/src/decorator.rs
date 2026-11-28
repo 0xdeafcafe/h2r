@@ -23,6 +23,27 @@ pub const REGISTERS: usize = 5;
 /// numbering): the detail level's two factors, 0, 1.
 pub const LOD_CONSTANT: u8 = 53;
 
+/// Topology of a decal decorator's vertices in the BSP resource.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecalTopology {
+    Quads,
+    Triangles,
+}
+
+/// One sorted decal decorator pass and its range in the BSP's raw block.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecalDecorator {
+    pub placement: u32,
+    pub geometry: u16,
+    pub vertices: Range<u32>,
+    pub topology: DecalTopology,
+    pub shader: u32,
+    pub variant: u8,
+    pub layer: u8,
+    pub pass: u8,
+    pub lod_constant: Row,
+}
+
 /// One instance of a placement, as the draw hands it to its indexed draw.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct DecoratorInstance {

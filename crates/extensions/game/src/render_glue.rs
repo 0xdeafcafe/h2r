@@ -87,7 +87,6 @@ pub fn install_game(
         crate::native_world_glue::install();
         crate::native_objects_glue::install();
         crate::native_decals_glue::install();
-        crate::native_decal_decorators_glue::install();
         crate::native_particles_glue::install();
         crate::native_first_person_glue::install();
         crate::native_world_layers_glue::install(rt);

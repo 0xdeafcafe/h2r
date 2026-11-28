@@ -1,7 +1,7 @@
 # Native renderer stage 3: transparents
 
 Status: Built. Sorted transparent geometry draws keep their guest handlers; the standard emitter submits full parts and selected subranges through the native indexed pipeline. Pixel parity and the time saved are not verified.
-Code: `crates/rewrites/render-bridge/src/native_transparents.rs`, `crates/extensions/game/src/native_transparents_glue.rs`, `crates/rewrites/native-render/src/transparent.rs`, `transparent_streams.rs`, `world_layers_gpu.rs`. Tests: `crates/rewrites/render-bridge/tests/native_transparents.rs`.
+Code: `crates/rewrites/render-bridge/src/native_transparents.rs`, `crates/rewrites/scene-extract/src/transparent.rs`, `crates/rewrites/native-render/src/transparent.rs`, `crates/extensions/game/src/native_layers_glue.rs`. Tests: `crates/rewrites/render-bridge/tests/native_transparents.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 After the opaque layers and late passes, `render_scene_passes` calls `SCENE_TRANSPARENTS` (`0x0001e370`). The call sorts its own list and invokes one handler per entry; the geometry handlers set up their layer-15 passes and depth-test against what the opaque layers left. The stage lets every handler run and offers each standard indexed range to the native renderer. Part of [native-renderer.md](native-renderer.md).
@@ -54,25 +54,14 @@ Effects, particles and contrails use their own draw boundaries in [native-partic
 
 ### Admission and order
 
-The standard handler runs its layer-15 material builds, bindings and restores. The sorted ordinal must resolve to its live entry, and the emitter and handler frames must identify that entry's draw. The full-part branch supplies its range in registers. The three subrange call sites supply the topology, index count and pointer on the stack after state setup.
+`scene_extract::transparent::read_entry` resolves each geometry entry to a
+`frame_scene::transparent::SortedGeometryPart` using its shader and render
+record. The handler submits that item to the resident layer-15 world or
+model draw at its sorted position in the frame graph.
 
-Each triangle list or strip goes through the existing indexed pass with the resolved shaders, fog, blend and depth state and the current attachments. The resolved packet supplies the live inputs even when the item's object lighting owner is unavailable. A triangle list keeps trailing indices in its snapshot and rasterises complete triangles.
-
-Admission preserves the order of the individual ranges and the handlers between them. A refused range runs its original indexed call, which can still use the immutable vertex binding adapter.
-
-Camouflage and hologram use the same indexed path for ranges that reach the guest emitter. The indexed API return and two nested return sites identify the emitter and layer dispatcher, and the live layer must match the layer argument. The handler's return address identifies its regular layer replays or the specific draw of layer 18, 19 or 21.
-
-Layer begin, material state, texture snapshots and target changes execute in their original order. Items already admitted by `frame-scene.layers` never reach this path. A sealed frame retains each replacement beside its original indexed packet and resolves the sampled textures for that replay. When a verified camera moves between ticks, the replacement uses the same updated constants as the original packet.
-
-### Vertex bindings
-
-`native_render::transparent_streams` packs multiple immutable streams into one buffer when their live declarations and strides allow it. It keeps the raw guest bytes, including packed normals and normalized endpoints. The cache uses immutable stream snapshots and the exact declaration, scoped to the game activation and active BSP.
-
-A transparent view can use the cache before any layer-3 item. Object entries pack only when the objects stage is on. Object inputs and node rows come from the actual draw, as do cluster and placement inputs.
-
-The resident opaque world uses a 96-byte vertex. Its layer-3 declaration binds `v6` as `Float32x2` for lightmap coordinates or `Unorm8x4` for baked colour.
-
-The `indexed draws with native bindings` log counts accepted draw bindings since startup and reports every 1,800 acceptances. The `native_transparents_cache_hits` and `native_transparents_cache_misses` frame counters track reuse and packing attempts.
+The shader template
+selects the passes. A shader with no admitted passes consumes the entry
+without recording a draw. A missing resident draw reports its cause.
 
 ### The sort in Rust
 
