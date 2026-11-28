@@ -123,6 +123,9 @@ Outside the render front-end:
   `serial_reason`: engine globals active, not the UI's world skip, both
   resource-cache countdowns at or below 0). Menus, the loading screen and
   Bink keep the original, so loading drives the caches exactly as before.
+  A headless light host (`SimFrame::host`) skips these too: its frames all
+  skip and its view entries are Rust that draws nothing
+  ([dedicated-host.md](../live/dedicated-host.md)).
 - **The vblank source stays.** It is the clock the frame wait counts.
 - **DirectSound stays.** The game's sound code polls buffer positions and
   waits on completion events, and the logical mixer is what moves them

@@ -750,6 +750,9 @@ pub struct LateInputs<'a> {
     pub lockstep: lockstep_glue::Config,
     pub agent: AgentSource,
     pub allow_bot_add: bool,
+    /// Theater playback: the HUD and UI path the frame step's one_frame
+    /// draws registers whatever the render hook profile is.
+    pub playback: bool,
     pub xa: Option<&'a xapi_glue::Shared>,
     pub coop_probe: Option<coop_probe::Config>,
     pub live: Option<Arc<live_hle::Hle>>,
@@ -876,6 +879,19 @@ pub(crate) fn register_late_for_profile(
     features
         .add(&lockstep::frame_guard::FrameGuard::default())
         .map_err(|e| anyhow::anyhow!("frame guard: {e}"))?;
+    // Theater playback draws with the frame step's one_frame whatever the
+    // film's render hook profile is, so the scene seal and the HUD/UI
+    // producers it hands the overlay stages to register for it too
+    // (docs/graphics/render-loop.md, "One frame"). The Gpu profile
+    // registers both below.
+    #[cfg(feature = "gpu")]
+    if i.playback && render_hooks != film::RenderHooks::Gpu {
+        features
+            .add(&render_bridge::scene_step::FrameSceneStep {
+                present: i.world_line_present.clone(),
+            })
+            .map_err(|e| anyhow::anyhow!("frame scene: {e}"))?;
+    }
     #[cfg(feature = "gpu")]
     if render_hooks == film::RenderHooks::Gpu {
         use render_bridge::native_scene_lists::NativeSceneLists;
@@ -1047,6 +1063,10 @@ pub(crate) fn register_late_for_profile(
             .add(&render_bridge::native_fog_fans::NativeFogFans)
             .map_err(|e| anyhow::anyhow!("native fog fans: {e}"))?;
         // Native UI producers and the ordered menu, HUD and loading callbacks.
+        features
+            .add(&render_bridge::native_hud::NativeHud)
+            .map_err(|e| anyhow::anyhow!("native hud: {e}"))?;
+    } else if i.playback {
         features
             .add(&render_bridge::native_hud::NativeHud)
             .map_err(|e| anyhow::anyhow!("native hud: {e}"))?;

@@ -1298,6 +1298,7 @@ fn run_configured(
             lockstep: lockstep_config,
             agent: agent_source,
             allow_bot_add: !host_light || core.bots_on,
+            playback: replaying,
             xa: xa.as_ref(),
             coop_probe,
             live: _live.clone(),
@@ -1508,12 +1509,12 @@ fn run_configured(
     registration::register_viewer_skips(&mut features, host_light)?;
     if host_light {
         let frame = match &sim_mode {
-            Some(sim) => sim.frame().clone(),
+            Some(sim) => sim.frame().clone().host(),
             // A playerless v2 film presents a separate viewer. Its recorded
             // guest skipped every world render, including the shared RNG draws.
             None => sim_bridge::sim_frame::SimFrame::new(
                 if film.as_ref().is_some_and(|s| s.has_engine_track()) { 0 } else { render_every }
-            ).on_skip(presents::note_skipped_present),
+            ).on_skip(presents::note_skipped_present).host(),
         };
         anyhow::ensure!(
             features.add(&frame).map_err(anyhow::Error::msg)?,

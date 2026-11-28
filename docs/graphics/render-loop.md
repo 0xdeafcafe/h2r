@@ -43,6 +43,21 @@ The frame graph owns the frame's targets, binds and clears: its walk
 opens on `FRAME_TARGETS`, cleared with `FRAME_CLEAR`. Views, passes and
 their draws come from the frame's scene.
 
+Who owns the frame step depends on the boot profile. The windowed game
+and Theater playback register `render_bridge::render_frame::RenderFrame`,
+which runs the entries above. Playback registers the scene seal
+(`frame-scene`) and `native-hud`, the producers the overlay stages come
+from, whatever render hook profile the film names, so `one_frame` has its
+HUD and UI path on a Desktop or Slim film too; the other native stages
+follow the profile (`register_late_for_profile`, `LateInputs::playback`).
+
+A headless host registers no `RenderFrame`:
+`sim_bridge::sim_frame::SimFrame::host` owns `render_frame_and_present` and
+every frame is a skipped frame (frame wait, tick writes, no draw). The four
+view entries and the present are Rust that draws nothing there, so no guest
+view entry runs. The plan test `a_host_plan_reaches_no_guest_view_entry`
+holds it.
+
 View begin applies the six display words, retires target allocations and advances resource caches. Game views suspend the borrowed Havok directory while drawing and rebuild it at frame end.
 
 The game view builds its projection from the camera in the view record. Its BSP
