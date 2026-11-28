@@ -31,14 +31,9 @@ fn vec3_at(b: &[u8], off: usize) -> [f32; 3] {
     [f32_at(b, off), f32_at(b, off + 4), f32_at(b, off + 8)]
 }
 
-pub mod light_volume;
-
 /// The light gather's typed model and its leaf ports
 /// (docs/graphics/native-light-gather.md).
 pub mod light_gather;
-
-/// Per-caster inputs to the object-shadow projection.
-pub mod object_shadow;
 
 /// The object lighting cache's records (`0x0003dc90`, `0x0003ddd0`).
 pub mod object_lighting;

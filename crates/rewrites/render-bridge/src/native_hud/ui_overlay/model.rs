@@ -200,7 +200,7 @@ pub(in crate::native_hud) fn view(mem: &dyn GuestRead, widget: u32, parent: u32)
     let Some(camera) = engine::ui_model::camera(|at| mem.read_u32(at), widget, parent, MXCSR) else {
         unimplemented!("ui model: a camera that does not read (widget {widget:#x})");
     };
-    let lens = LensInputs::read(mem).unwrap_or_else(|why| unimplemented!("ui model: the lens does not read ({why:?})"));
+    let lens = scene_extract::visibility::view::read_lens(mem).unwrap_or_else(|why| unimplemented!("ui model: the lens does not read ({why:?})"));
     Ok(Some(UiModel::new(live, camera.center, camera.bounds, camera.fov, camera.planes).with_lens(&lens).with_lights(lit)))
 }
 
@@ -283,7 +283,7 @@ mod tests {
         assert_eq!(model.viewport, [310, 228, 330, 252], "about the parent's centre");
         assert_eq!(model.view.camera.position, [0.0, 1.0, 2.0]);
         assert_eq!((model.view.camera.fov_y, model.view.camera.planes), (0.75, [0.0625, 200.0]));
-        let lens = LensInputs::read(&mem).unwrap();
+        let lens = scene_extract::visibility::view::read_lens(&mem).unwrap();
         let expected = scene_extract::visibility::view::projection_terms(0.75, [228, 310, 252, 330], &lens);
         assert_eq!(model.view.camera.projection, Some(expected), "the lens its camera call builds");
         mem.0.insert(0x6004, u32::MAX);

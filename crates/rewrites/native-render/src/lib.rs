@@ -39,7 +39,6 @@ pub mod camera;
 pub mod cone_shadows;
 pub mod contrail_material;
 #[cfg(feature = "gpu")]
-pub mod cone_shadows_gpu;
 pub mod cull;
 #[cfg(feature = "gpu")]
 pub mod cull_gpu;
@@ -75,7 +74,6 @@ pub mod frame_graph;
 pub mod frame_owner;
 pub mod gels;
 #[cfg(feature = "gpu")]
-pub mod gels_gpu;
 #[cfg(feature = "gpu")]
 pub mod glow;
 #[cfg(feature = "gpu")]
@@ -93,7 +91,6 @@ pub mod layers_load;
 pub mod light_choice;
 #[cfg(feature = "gpu")]
 pub mod light_gpu;
-pub mod light_graph;
 pub mod light_list;
 #[cfg(feature = "gpu")]
 pub mod light_look;
@@ -172,7 +169,6 @@ pub mod shadows;
 pub mod showcase;
 pub mod sorted_entries;
 #[cfg(feature = "gpu")]
-pub mod sky_material;
 #[cfg(feature = "gpu")]
 pub mod showcase_gpu;
 #[cfg(feature = "gpu")]

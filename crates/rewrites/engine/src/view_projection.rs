@@ -258,6 +258,75 @@ pub fn build(
     })
 }
 
+/// What `0x0002fb70` reads besides the camera, for callers that have a
+/// field of view and a viewport but no guest camera record (the view
+/// records' audit, the UI model widgets).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lens {
+    pub extent_min: f32,
+    pub one: f32,
+    pub half: f32,
+    pub offset_scale: f32,
+    pub anamorphic: f32,
+    pub anamorphic_tan: f32,
+    pub widescreen: bool,
+    pub display_flag: bool,
+    /// The override's own test: a set byte `+1`, a word `+2` not `0xffff`
+    /// and a kind `+8` of 3 skip the widescreen aspect.
+    pub override_lens: bool,
+}
+
+impl Lens {
+    /// The globals `build` reads, as the guest holds them.
+    pub fn read(m: &dyn GuestMemory) -> Result<Self, Refusal> {
+        let override_ptr = m.u32(CAMERA_OVERRIDE)?;
+        let override_lens = override_ptr != 0
+            && m.u8(override_ptr + 1)? != 0
+            && m.u16(override_ptr + 2)? != u16::MAX
+            && m.u32(override_ptr + 8)? == 3;
+        let display_ptr = m.u32(DISPLAY)?;
+        let display_flag = display_ptr != 0 && m.u8(display_ptr + 5)? != 0;
+        Ok(Self {
+            extent_min: m.f32(EXTENT_MIN)?,
+            one: m.f32(ONE)?,
+            half: m.f32(HALF)?,
+            offset_scale: m.f32(OFFSET_SCALE)?,
+            anamorphic: m.f32(ANAMORPHIC)?,
+            anamorphic_tan: m.f32(ANAMORPHIC_TAN)?,
+            widescreen: m.u8(WIDESCREEN)? != 0,
+            display_flag,
+            override_lens,
+        })
+    }
+}
+
+/// `0x0002fb70` with the default extents: the projection's x and y scales
+/// and its two offset terms as `0x0002fd90` stores them (`+0x78`, `+0x8c`,
+/// `+0x98`, `+0x9c`), in the guest's single-precision order. `viewport` is
+/// `[top, left, bottom, right]`.
+pub fn terms(fov: f32, viewport: [i16; 4], k: &Lens) -> [f32; 4] {
+    let [top, left, bottom, right] = viewport.map(i32::from);
+    let width = (right - left) as f32;
+    let height = (bottom - top) as f32;
+    let e = [k.extent_min, k.one, k.extent_min, k.one];
+    let xr = (e[1] - e[0]) * k.half;
+    let yr = (e[3] - e[2]) * k.half;
+    let ox = (e[1] + e[0]) / xr * k.offset_scale;
+    let oy = (e[2] + e[3]) / yr * k.offset_scale;
+    let tan = tangent(fov, k.half).unwrap_or_else(|| (f64::from(fov) * f64::from(k.half)).tan() as f32);
+    let mut aspect = width / height;
+    let mut t = tan;
+    if !k.override_lens && k.widescreen {
+        aspect *= k.anamorphic;
+        if k.display_flag {
+            t = tan * k.anamorphic * k.anamorphic_tan;
+        }
+    }
+    let sx = k.one / ((xr * aspect) * t);
+    let sy = k.one / (yr * t);
+    [sx, sy, 0.0 - ox, 0.0 - oy]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

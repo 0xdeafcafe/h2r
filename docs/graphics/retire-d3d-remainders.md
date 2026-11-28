@@ -269,7 +269,7 @@ plain delete. What the stages import from the modules R10 lists (**Code**,
 | `threaded`, `scaled` | `ThreadedBackend`, `owner::{Outputs, DisplayRate}`, `RenderScale`, `shadow_scale`, `private_scene::MixedPrivatePass` |
 | `nv2a`, `shader`, `state` | `NativeDrawKey`, `NativeDrawMaterial`, `NativeDrawShader` (`world_layers_gpu.rs`, `ui_gpu.rs`), `sampler_key`, `shader_border`, `alpha_func`, `w_buffered`, `Microcode`, `StateWords` |
 | `scene_sink`, `scene_stage` | `Retarget`, the carried slots (`frame-scene`, `render-bridge`) |
-| `ResolvedDraw` | the sky's material check (`sky_material.rs`) |
+| `ResolvedDraw` | the sky's draw from the plan (`native_objects_glue/sky.rs`) |
 
 `game` names `d3d::` in 75 files. R10 is in two steps: the host
 (device, surfaces, targets, scale, render thread, external and scene

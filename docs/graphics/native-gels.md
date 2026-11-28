@@ -1,7 +1,7 @@
 # Native shader gels
 
 Status: Built. Replaces supported gel quad packets through `DrawAdmission`; parity with D3D is not verified.
-Code: `crates/rewrites/render-bridge/src/native_gels.rs`, `crates/extensions/game/src/native_gels_glue.rs`, `native_gels_scene.rs`, `native_gels_replace.rs`, `crates/rewrites/native-render/src/gels.rs`, `gels_gpu.rs`. Tests: `crates/rewrites/render-bridge/tests/native_gels.rs`, `crates/rewrites/native-render/tests/gels_gpu.rs`, `gels::tests` in `native-render`, and `native_gels_replace::tests` and `native_gels_glue::tests` in `game`.
+Code: `crates/rewrites/render-bridge/src/native_gels.rs`, `crates/extensions/game/src/native_gels_glue.rs`, `native_gels_scene.rs`, `native_gels_replace.rs`, `crates/rewrites/native-render/src/gels.rs`. Tests: `crates/rewrites/render-bridge/tests/native_gels.rs`, `gels::tests` in `native-render`, and `native_gels_replace::tests` and `native_gels_glue::tests` in `game`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 A light's gel is a shader drawn into render target 13 before the light passes sample it as engine texture 10. The stage replaces its quad draws, one per mip level. Part of [native-renderer.md](native-renderer.md).
