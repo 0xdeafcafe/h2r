@@ -489,6 +489,72 @@ pub fn give(
     Ok(())
 }
 
+/// The values of `inputs` that `reads` names, as bits: draws of a shader
+/// with the same key resolve to the same material. The key a host keeps
+/// a per-draw resolution by ([`DrawnCache`]; the HUD's quads, the
+/// structure's layer parts).
+pub fn input_key(reads: InputReads, inputs: &EngineInputs) -> Vec<u32> {
+    let mut key = Vec::new();
+    key.extend(bits(reads.scalars).map(|n| inputs.scalars[n as usize].to_bits()));
+    key.extend(bits(reads.vectors).flat_map(|n| inputs.vectors[n as usize].map(f32::to_bits)));
+    key.extend(bits(u64::from(reads.ints)).filter_map(|n| inputs.ints.get(n as usize)).map(|&v| v as u32));
+    key
+}
+
+/// Every engine input any implementation of `material` reads: a key over
+/// them ([`input_key`]) tells apart every resolution a draw of it can ask
+/// for, whichever layer it draws.
+pub fn material_reads(material: &Material) -> InputReads {
+    let all = material.layers.iter().flat_map(|l| &l.passes).flat_map(|p| &p.implementations);
+    all.fold(InputReads::default(), |r, imp| InputReads {
+        scalars: r.scalars | imp.input_reads.scalars,
+        vectors: r.vectors | imp.input_reads.vectors,
+        ints: r.ints | imp.input_reads.ints,
+    })
+}
+
+/// The resolutions of shaders whose engine inputs change per draw, by
+/// shader and [`input_key`]: the resolver runs once per distinct set of
+/// inputs, not once per draw. Past [`DrawnCache::CAP`] the cache starts
+/// again (the inputs take few values a map: an emblem's colours, a
+/// view's fade).
+pub struct DrawnCache<V> {
+    resolved: std::collections::HashMap<(u32, Vec<u32>), V>,
+}
+
+impl<V> Default for DrawnCache<V> {
+    fn default() -> Self {
+        Self { resolved: std::collections::HashMap::new() }
+    }
+}
+
+impl<V: Clone> DrawnCache<V> {
+    /// The resolutions kept before the cache starts again.
+    pub const CAP: usize = 256;
+
+    /// The resolution kept for `key`: a shader and its draw's
+    /// [`input_key`].
+    pub fn get(&self, key: &(u32, Vec<u32>)) -> Option<V> {
+        self.resolved.get(key).cloned()
+    }
+
+    /// Keeps `resolved` for `key`.
+    pub fn insert(&mut self, key: (u32, Vec<u32>), resolved: V) {
+        if self.resolved.len() >= Self::CAP {
+            self.resolved.clear();
+        }
+        self.resolved.insert(key, resolved);
+    }
+
+    pub fn len(&self) -> usize {
+        self.resolved.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.resolved.is_empty()
+    }
+}
+
 fn bits(mut mask: u64) -> impl Iterator<Item = u32> {
     std::iter::from_fn(move || {
         if mask == 0 {
@@ -1906,5 +1972,73 @@ pub(crate) mod tests {
             ItemStencil { stencil: device, needs_mode_1: false },
             "the geometry draw sets no stencil mode outside layers 1 and 3"
         );
+    }
+
+    /// A shader whose pass puts the draw's scalar 12 in its engine
+    /// attribute default `v[10]` (as Beaver Creek's `bc_carve`, layer 2's
+    /// `shaders\shader_passes\overlay\overlay`, puts an engine input).
+    struct PerDraw(Material);
+
+    impl Materials for PerDraw {
+        fn material(&mut self, _shader: u32, inputs: Option<&EngineInputs>) -> Result<Arc<Material>, String> {
+            let mut m = self.0.clone();
+            let value = inputs.map_or(0.0, |i| i.scalars[12]);
+            m.layers[0].passes[0].implementations[0].vertex_defaults[0].value = [value; 4];
+            Ok(Arc::new(m))
+        }
+        fn instance(&mut self, _shader: u32) -> Result<Arc<Instance>, String> {
+            Ok(Arc::new(Instance::default()))
+        }
+    }
+
+    /// A structure part whose pass reads an engine input per draw draws
+    /// with the registers of its material resolved with the draw's inputs
+    /// (the view's, no lighting): the sample over the load's program.
+    #[test]
+    fn a_structure_pass_reading_a_per_draw_input_is_sampled_from_its_draws_resolution() {
+        let reads = InputReads { scalars: 1 << 12, ..Default::default() };
+        let mut imp = implementation(0, reads, Vec::new());
+        imp.vertex_defaults = vec![Register { index: 10, value: [0.0; 4], written: 0xf, origin: Origin::Engine }];
+        let mut lib = PerDraw(material(usize::from(OVERLAY_LAYER), vec![vec![imp]], own_inputs()));
+        let mut view = view_inputs();
+        view.set_scalar(12, 0.75f32.to_bits());
+        let d = plan_item(&pass(OVERLAY_LAYER, view), &item(LayerOwner::Cluster(3), 0, None), &mut lib).unwrap();
+        let sampled = crate::fog_gpu::sampled_constants(&d).expect("a per-draw pass is sampled");
+        let [Some(sample)] = sampled.as_slice() else { panic!("one sampled pass") };
+        let uniforms = sample.vertex(&shaders::vsh::VertexUniforms::default());
+        assert_eq!(uniforms.defaults[10], [0.75; 4], "the draw's scalar 12");
+        // A pass reading nothing per draw keeps the program's own registers.
+        let still = material(5, vec![vec![implementation(0, InputReads::default(), Vec::new())]], own_inputs());
+        let d = plan_item(&pass(5, view_inputs()), &item(LayerOwner::Cluster(3), 0, None), &mut library(still)).unwrap();
+        assert!(crate::fog_gpu::sampled_constants(&d).is_none());
+    }
+
+    /// The input key names the values of the inputs read, so the hosts'
+    /// caches resolve once per distinct set; it starts again past its cap.
+    #[test]
+    fn a_per_draw_resolution_is_kept_by_the_values_of_the_inputs_read() {
+        let reads = InputReads { scalars: 1 << 12, vectors: 1 << 0, ints: 1 << 4 };
+        let m = material(2, vec![vec![implementation(0, reads, Vec::new())], vec![implementation(0, InputReads::default(), Vec::new())]], own_inputs());
+        assert_eq!(material_reads(&m), reads, "the union over every implementation");
+        let mut inputs = own_inputs();
+        inputs.scalars[12] = 0.5;
+        let key = input_key(reads, &inputs);
+        assert_eq!(key.len(), 1 + 3 + 1);
+        inputs.scalars[13] = 9.0;
+        assert_eq!(input_key(reads, &inputs), key, "an input not read");
+        inputs.scalars[12] = 0.25;
+        assert_ne!(input_key(reads, &inputs), key);
+        let mut cache = DrawnCache::<u32>::default();
+        cache.insert((SHADER, key.clone()), 7);
+        assert_eq!(cache.get(&(SHADER, key.clone())), Some(7));
+        assert_eq!(cache.get(&(SHADER + 1, key.clone())), None, "another shader");
+        let cap = DrawnCache::<u32>::CAP as u32;
+        for n in 1..cap {
+            cache.insert((n, Vec::new()), n);
+        }
+        assert_eq!(cache.len(), DrawnCache::<u32>::CAP);
+        cache.insert((cap, Vec::new()), cap);
+        assert_eq!(cache.len(), 1, "full: the cache starts again");
+        assert_eq!(cache.get(&(SHADER, key)), None);
     }
 }

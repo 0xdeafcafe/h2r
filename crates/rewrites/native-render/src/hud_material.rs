@@ -27,7 +27,7 @@ use tags::material::{AnimationKind, EngineInputs, ResolvedImplementation, Shader
 use tags::shader::AnimatedProperty;
 
 use crate::layer_pass::{
-    FRAME_COMPONENT, Input, LayerRefusal, ObjectInputs, frame_image, give, sample_with_inputs_and_frames,
+    FRAME_COMPONENT, Input, LayerRefusal, ObjectInputs, frame_image, give, input_key, sample_with_inputs_and_frames,
 };
 use crate::object_lighting::{Lighting, LightingRead, ShaderValues};
 
@@ -301,13 +301,7 @@ impl HudShader {
     /// The values of `inputs` the implementation reads, as bits: draws
     /// with the same key resolve to the same material.
     pub fn input_key(&self, inputs: &EngineInputs) -> Vec<u32> {
-        let reads = self.implementation.input_reads;
-        let set = |mask: u64| (0..64usize).filter(move |&n| mask >> n & 1 != 0);
-        let mut key = Vec::new();
-        key.extend(set(reads.scalars).map(|n| inputs.scalars[n].to_bits()));
-        key.extend(set(reads.vectors).flat_map(|n| inputs.vectors[n].map(f32::to_bits)));
-        key.extend(set(u64::from(reads.ints)).filter_map(|n| inputs.ints.get(n)).map(|&v| v as u32));
-        key
+        input_key(self.implementation.input_reads, inputs)
     }
 
     /// The combiner words this draw binds: the implementation's pixel

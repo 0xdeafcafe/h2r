@@ -497,6 +497,13 @@ fn passes_of(
         {
             look.per_draw_inputs = false;
         }
+        // A world layer's pass the planner resolves again per draw
+        // (`sampled_layer_passes`, `layer_pass::plan_item`): its program
+        // is the load's when the draw's inputs reach only its constants,
+        // which the draw's sample carries ([`sampled_constants`]).
+        if properties.is_some() && look.per_draw_inputs && inputs_reach_constants_only(imp) {
+            look.per_draw_inputs = false;
+        }
         match fog_parity(&look) {
             Ok(()) => {}
             Err(FogParity::NoFinalCombiner) => return Err(FogRefusal::NoFinalCombiner { pass: n }),
@@ -525,6 +532,18 @@ fn passes_of(
         out.push(FogPass { look, state, fog: FogWords::from_states(&states), planar, frames, inherits_cull });
     }
     Ok(out)
+}
+
+/// Whether another value of `imp`'s engine inputs changes only its
+/// registers: the pixel constants (`0x00019ca0`), the vertex constants and
+/// attribute defaults (`0x00019be0`), which a layer draw's sample sets
+/// ([`LayerConstants`]). Not when an integer input beyond the instance's 4
+/// and 5 selects its fragments (another variant, another program), or an
+/// engine input drives a render or stage state (the pipeline's).
+pub(crate) fn inputs_reach_constants_only(imp: &ResolvedImplementation) -> bool {
+    imp.input_reads.ints & !tags::material::INSTANCE_INTS == 0
+        && imp.engine_render_states.is_empty()
+        && imp.engine_stage_states.is_empty()
 }
 
 /// [`pass_state`] over the implementation's states, the geometry layers'
@@ -758,13 +777,19 @@ fn layer_uniforms<'a>(
 /// One layer's time sample, per material and in compiled pass order.
 pub type LayerSamples = HashMap<u16, Vec<Option<LayerConstants>>>;
 
+/// The registers a planned draw sets over its compiled passes: a pass
+/// with animated constants at the draw's clock, and a pass whose engine
+/// inputs change per draw as the planner resolved it with the draw's
+/// inputs (`layer_pass::plan_item`; its program is the load's,
+/// [`inputs_reach_constants_only`]). `None` when no pass has either.
 pub fn sampled_constants(draw: &crate::layer_pass::LayerDraw) -> Option<Vec<Option<LayerConstants>>> {
-    if !draw.passes.iter().any(|p| draw.implementation(p).is_some_and(|i| !i.animated.is_empty())) {
+    let sampled = |i: &ResolvedImplementation| !i.animated.is_empty() || i.per_draw_inputs;
+    if !draw.passes.iter().any(|p| draw.implementation(p).is_some_and(sampled)) {
         return None;
     }
     Some(draw.passes.iter().map(|p| {
         let imp = draw.implementation(p)?;
-        (!imp.animated.is_empty()).then(|| LayerConstants::from_implementation(imp).with_frames(draw.frames(p)))
+        sampled(imp).then(|| LayerConstants::from_implementation(imp).with_frames(draw.frames(p)))
     }).collect())
 }
 
@@ -1940,6 +1965,42 @@ mod selection_tests {
         let plain = layer_passes(&material(16, vec![vec![imp(0, &[state(CULL_MODE, CW)])]]), 16).unwrap().remove(0);
         let plain = FogProgram::compile(&plain, &super::tests::cluster_code()).unwrap();
         assert_eq!((plain.program.pixel.depth[1], plain.program.pixel.depth[2]), (0.0, 0.0));
+    }
+
+    /// A world layer's pass whose engine inputs reach only its registers
+    /// (Beaver Creek's `bc_carve`: layer 2's `overlay` pass, an engine
+    /// attribute default `v[10]`) compiles once at the load, as the
+    /// planner samples it (`sampled_layer_passes`): each draw's registers
+    /// are its sample. One whose integer input selects its fragments, or
+    /// whose inputs drive a state, changes its program per draw and is
+    /// refused by name.
+    #[test]
+    fn a_layer_pass_whose_inputs_reach_only_its_registers_compiles_at_the_load() {
+        use tags::material::Origin;
+        let mut pass = imp(0, &[state(CULL_MODE, CW)]);
+        pass.per_draw_inputs = true;
+        pass.input_reads.scalars = 1 << 40;
+        pass.vertex_defaults.push(Register { index: 10, value: [0.0; 4], written: 0xf, origin: Origin::Engine });
+        let sel = Selection::default();
+        let sampled = |i: ResolvedImplementation| sampled_layer_passes(&material(2, vec![vec![i]]), 2, sel, &[]).unwrap().remove(0);
+        let once = sampled(pass.clone());
+        assert!(!once.look.per_draw_inputs);
+        FogProgram::compile(&once, &super::tests::cluster_code()).unwrap();
+        let unsampled = layer_passes(&material(2, vec![vec![pass.clone()]]), 2).unwrap().remove(0);
+        assert!(unsampled.look.per_draw_inputs, "a caller that does not sample per draw keeps the refusal");
+        assert!(inputs_reach_constants_only(&pass));
+        let mut variant = pass.clone();
+        variant.input_reads.ints = 1 << 0;
+        assert!(!inputs_reach_constants_only(&variant));
+        let refused = sampled(variant);
+        assert!(refused.look.per_draw_inputs);
+        assert_eq!(FogProgram::compile(&refused, &super::tests::cluster_code()).unwrap_err(), "per-draw engine inputs");
+        let mut own = pass.clone();
+        own.input_reads.ints = tags::material::INSTANCE_INTS;
+        assert!(inputs_reach_constants_only(&own), "the instance's integers 4 and 5 do not change per draw");
+        let mut driven = pass;
+        driven.engine_stage_states.push(tags::shader::ExternalBinding { bytes: [0; 4] });
+        assert!(!inputs_reach_constants_only(&driven));
     }
 
     #[test]

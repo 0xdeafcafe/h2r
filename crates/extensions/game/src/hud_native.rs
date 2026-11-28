@@ -21,6 +21,7 @@ use guest_layout::memory::GuestMemory;
 use frame_scene::{ClipRect, Overlay, OverlayGlyph, OverlayMaterial, OverlayTexture, OverlayVertex, Program, Sampler};
 use map::TagId;
 use native_render::hud_material::{HudRefusal, HudShader, HudState, StageTexture};
+use native_render::layer_pass::DrawnCache;
 use render_bridge::native_hud::strings::StringRun;
 use render_bridge::native_hud::walk::GlyphQuad;
 use render_bridge::native_hud::{HudTagQuad, HudVertices, WalkText, WalkWidget, hud_inputs};
@@ -105,12 +106,8 @@ struct State {
     shaders: HashMap<u32, Result<Arc<HudShader>, HudRefusal>>,
     /// The per-draw shaders resolved with a draw's inputs, by shader and
     /// [`HudShader::input_key`].
-    drawn: HashMap<(u32, Vec<u32>), Result<Arc<HudShader>, HudRefusal>>,
+    drawn: DrawnCache<Result<Arc<HudShader>, HudRefusal>>,
 }
-
-/// The per-draw resolutions kept before the cache starts again: the
-/// inputs (an emblem's colours, a waypoint's) take few values a map.
-const DRAWN_CAP: usize = 256;
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
 
@@ -159,13 +156,10 @@ fn for_draw(mem: &dyn GuestMemory, datum: u32, hud: Arc<HudShader>) -> Result<Ar
     let key = (datum, hud.input_key(&inputs));
     let mut s = state();
     if let Some(known) = s.drawn.get(&key) {
-        return known.clone().map_err(Unpredicted::Refused);
+        return known.map_err(Unpredicted::Refused);
     }
     let library = s.library.as_mut().ok_or(Unpredicted::Loading)?;
     let resolved = HudShader::resolve_with(library, TagId(datum), Some(inputs)).map(Arc::new);
-    if s.drawn.len() >= DRAWN_CAP {
-        s.drawn.clear();
-    }
     s.drawn.insert(key, resolved.clone());
     resolved.map_err(Unpredicted::Refused)
 }
@@ -732,6 +726,20 @@ mod tests {
         let mut o = build(p, &quad(), [640, 480], ClipRect::full([640, 480])).unwrap();
         o.items[0].shader_stages = [Some(OverlayTexture::Bound { header: 0x1234 }), None, None, None];
         o
+    }
+
+    /// A quad's per-draw resolution is kept by its shader and input key
+    /// (`layer_pass::DrawnCache`, as the structure's layer parts keep
+    /// theirs), a refusal as well: its draws resolve once per distinct set
+    /// of inputs.
+    #[test]
+    fn a_per_draw_resolution_is_kept_by_shader_and_input_key() {
+        let mut s = State::default();
+        let refused = HudRefusal::EngineInputs(native_render::layer_pass::Input::Scalar(40));
+        s.drawn.insert((0xe200_0007, vec![1, 2]), Err(refused.clone()));
+        assert_eq!(s.drawn.get(&(0xe200_0007, vec![1, 2])).map(|r| r.err()), Some(Some(refused)));
+        assert!(s.drawn.get(&(0xe200_0007, vec![1, 3])).is_none(), "other inputs");
+        assert!(s.drawn.get(&(0xe200_0008, vec![1, 2])).is_none(), "another shader");
     }
 
     #[test]

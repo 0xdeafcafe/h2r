@@ -72,7 +72,7 @@ flowchart LR
 |---|---|---|
 | Material | `native_render::hud_material::HudShader::resolve` | the shader's one pass implementation across its template's layers; its stages, samplers, alpha kill and entry render states |
 | Inputs | `render_bridge::native_hud::hud_inputs::function_input` | the HUD's function inputs, the callback `0x0022ace7` in Rust |
-| Engine inputs | `HudShader::draw_inputs`, `layer_pass::give`, `HudShader::resolve_with` | a shader whose pass reads an engine input per draw (`per_draw_inputs`) is resolved again with the draw's inputs, as the layer planner resolves an item's; `hud_native::for_draw` keeps each resolution by `HudShader::input_key` |
+| Engine inputs | `HudShader::draw_inputs`, `layer_pass::give`, `HudShader::resolve_with` | a shader whose pass reads an engine input per draw (`per_draw_inputs`) is resolved again with the draw's inputs, as the layer planner resolves an item's; `hud_native::for_draw` keeps each resolution by `HudShader::input_key` in a `layer_pass::DrawnCache`, as the structure's layer parts keep theirs ([framescene.md](framescene.md), slice 4) |
 | Constants | `HudShader::sample`, `layer_pass::sample_with_inputs_and_frames` | the definition's words with animated constants at the render clock `0x004858a0`; each property's `x` from its `input`, the range input `y` from `input_a` (`0x0001b230` with a provider); an animated bitmap frame's image per stage |
 | Prediction | `game::hud_native::predict` | the item but for its target and clip; corners from the quad's own vertices |
 | Compare | `game::hud_native::compare` | words, then blend and write state, then stages and sampler, then corners and coordinates, for tests of a prediction against an item |
