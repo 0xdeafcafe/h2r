@@ -465,7 +465,7 @@ fn watchdog() {
         let out = std::process::Command::new("sample").args([std::process::id().to_string(), "1".into()]).output();
         if let Ok(o) = out {
             let text = String::from_utf8_lossy(&o.stdout);
-            for l in text.lines().filter(|l| l.contains("sim_bridge") || l.contains("engine")).take(25) {
+            for l in text.lines().filter(|l| l.contains("sim_bridge") || l.contains("engine")).take(60) {
                 eprintln!("{l}");
             }
         }
