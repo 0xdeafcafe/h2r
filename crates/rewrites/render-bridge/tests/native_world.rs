@@ -240,8 +240,7 @@ fn the_world_items_skip_layer_3_and_get_it_back_at_the_next_layer_draw() {
 
 #[test]
 fn the_world_build_places_only_context_only_scene_hooks() {
-    let labels = ["native_world_visible_sections", "native_world_build_section",
-        "native_world_build_entry", "native_world_empty_entries", "native_world_shader_states"];
+    let labels = ["native_world_visible_sections", "native_world_resident_row", "native_world_shader_states"];
     for (settings, enabled) in [("", true)] {
         let mut r = Registry::new(Switches::parse(settings).unwrap());
         r.add(&NativeWorld).unwrap();

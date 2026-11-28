@@ -242,70 +242,9 @@ pub fn groups(
     .map_err(Dropped::Group)
 }
 
-/// A cut light's layers as the host draws them: one pass per group, in
-/// step order, each with the light.
-pub(super) fn cut_passes(
-    slot: frame_scene::ViewSlot,
-    light: &frame_scene::Light,
-    groups: &[SceneGroup],
-) -> Vec<super::ScenePass> {
-    groups
-        .iter()
-        .map(|group| super::ScenePass { slot, light: light.clone(), group: group.clone() })
-        .collect()
-}
-
 /// The projection block's rows as the scene's groups hold them.
 fn projection_rows(block: &[u32]) -> [[u32; 4]; PROJECTION_ROWS] {
     core::array::from_fn(|row| core::array::from_fn(|col| block.get(4 * row + col).copied().unwrap_or(0)))
-}
-
-/// A passes call whose plan refused, by its refusal.
-pub(super) fn refused(why: Refusal) -> ! {
-    fail_frame(FrameDropped::Passes(why))
-}
-
-/// After the item lists of the passes entered with `p`: the light's
-/// groups into the scene, behind the light the hand-off opened. Returns
-/// the groups put in; a light it cannot take panics by cause ([`fail`]).
-pub(super) fn light(mem: &mut dyn GuestMemory, p: &passes::Plan) -> usize {
-    let e = entry(p);
-    // A light whose lists the guest made was left for the constants call,
-    // which does not run here.
-    if let Some((deferred, serial)) = super::handoff::take_deferred(e.esp) {
-        super::observe(&*mem, deferred, serial);
-    }
-    // The scene draws the light or nothing does: no layer of this light is
-    // a candidate of the resolved-draw path.
-    super::CANDIDATE.take();
-    take(mem, &e).unwrap_or_else(|why| fail(why))
-}
-
-/// The light drawn and its groups into the scene, or why not. Nothing is
-/// drawn and nothing goes in on a refusal.
-fn take(mem: &mut dyn GuestMemory, e: &Entry) -> Result<usize, Dropped> {
-    let planned = plan(&*mem, e)?;
-    if !crate::scene_step::current_light_matches(&planned.light, planned.steps.as_slice()) {
-        return Err(Dropped::Light);
-    }
-    // The additional casters' pair (`0x00030ed0`) makes no suffix when no
-    // candidate's first match in the current visibility list is marked
-    // `0x1000` (`passes::additional::empty`): it draws nothing, and its one
-    // store puts back the cursor it saved, so the light draws its own
-    // steps. A pair that would make a suffix needs the marker lookup and
-    // the suffix's record walk, which are not built.
-    if planned.additional_casters {
-        passes::additional::empty(&*mem).map_err(Dropped::AdditionalCasters)?;
-    }
-    let mut light = crate::scene_step::current_light().ok_or(Dropped::Light)?;
-    light.candidate = Some(planned.candidate.clone());
-    let passes = cut_passes(super::LIGHT_SLOT, &light, &planned.groups);
-    if !super::draw_cut_light(mem, &passes, super::view_target()) {
-        return Err(Dropped::Host);
-    }
-    let n = planned.groups.len();
-    crate::scene_step::typed_light_groups(planned.groups);
-    Ok(n)
 }
 
 #[cfg(test)]

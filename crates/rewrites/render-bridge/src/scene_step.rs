@@ -179,7 +179,6 @@ static LATE_GATED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 static LATE_PARTS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 static LATE_DRAWN: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 static POST_VIEWS: AtomicU64 = AtomicU64::new(0);
-static POST_COLOUR: AtomicU64 = AtomicU64::new(0);
 static POST_EFFECTS: AtomicU64 = AtomicU64::new(0);
 /// Post callees' calls with no `render_screen_effects` of their view in
 /// the scene.
@@ -1258,24 +1257,6 @@ pub fn post(mem: &dyn GuestMemory, late: bool, colour: bool) {
     });
 }
 
-/// The colour pass `0x000214f0` with its seven arguments, under the view's
-/// post passes.
-pub fn post_colour(mem: &dyn GuestMemory, args: [u32; 7]) {
-    let key = ViewKey {
-        kind: ViewKind::Game,
-        player: 0,
-        view: mem.u32(VIEW_INDEX).unwrap_or(0) as u8,
-    };
-    with_step(|step| match step.builder.post_colour(key, args) {
-        Ok(()) => {
-            POST_COLOUR.fetch_add(1, Ordering::Relaxed);
-        }
-        Err(_) => {
-            POST_UNPLACED.fetch_add(1, Ordering::Relaxed);
-        }
-    });
-}
-
 /// A screen effect `0x0002d140` (its datum, values address, columns and
 /// rows), under the view's post passes.
 pub fn post_effect(mem: &dyn GuestMemory, datum: u32, values: u32, columns: u32, rows: u32) {
@@ -1324,29 +1305,6 @@ pub fn push_effect(item: frame_scene::effect::EffectItem) -> Result<(), frame_sc
 /// here.
 pub fn with_open<R>(f: impl FnOnce(Option<(&FrameScene, &View)>) -> R) -> R {
     with_step(|step| f(step.builder.open()))
-}
-
-/// Builds the view's display queue and keeps it in the scene; returns it for
-/// the sorted dispatch's display runs (`native_water::begin_display_runs`).
-pub(crate) fn display_transparents(
-    build: impl FnOnce(&[u16]) -> Option<frame_scene::transparent::DisplayTransparentQueue>,
-) -> Option<Arc<frame_scene::transparent::DisplayTransparentQueue>> {
-    with_step(|step| {
-        let view = step.builder.view()?;
-        if view.key.kind != ViewKind::Game { return None; }
-        let visibility = view.display_visibility.as_ref()?;
-        if visibility.clusters.is_empty() { return None; }
-        let queue = build(&visibility.clusters)?;
-        // `render.stats`: `layer_plan_15_display_queue_*` (docs/graphics/native-renderer.md).
-        let count = |outcome, n| crate::native_layers::count(15, outcome, n);
-        count("display_queue_built", 1);
-        count("display_queue_geometry", queue.geometry().count() as u64);
-        count("display_queue_unresolved_clusters", queue.unresolved_clusters.len() as u64);
-        count("display_queue_inexact", u64::from(!queue.order_exact));
-        let queue = Arc::new(queue);
-        let _ = step.builder.set_display_transparents(Arc::clone(&queue));
-        Some(queue)
-    })
 }
 
 /// Runs `f` on the overlay of the scene being written (`FrameScene::overlay`,
@@ -2080,14 +2038,6 @@ pub fn counters() -> Vec<(&'static str, u64)> {
         ),
         ("scene_light_entries", LIGHT_ENTRIES.load(Ordering::Relaxed)),
         (
-            "scene_light_layers_alone",
-            crate::native_lights::drawn_alone(),
-        ),
-        (
-            "scene_light_objects_alone",
-            crate::native_lights::objects_drawn_alone(),
-        ),
-        (
             "scene_host_lights_drawn",
             crate::native_lights::host::drawn(),
         ),
@@ -2140,10 +2090,6 @@ pub fn counters() -> Vec<(&'static str, u64)> {
             crate::native_lights::chosen::first_person::parts_left(),
         ),
         (
-            "scene_first_person_light_layers_alone",
-            crate::native_lights::first_person_drawn_alone(),
-        ),
-        (
             "scene_shadow_groups",
             SHADOW_GROUPS
                 .iter()
@@ -2193,7 +2139,6 @@ pub fn counters() -> Vec<(&'static str, u64)> {
         ("scene_water_drawn", LATE_DRAWN[1].load(Ordering::Relaxed)),
         ("scene_water_parts", LATE_PARTS[1].load(Ordering::Relaxed)),
         ("scene_post_views", POST_VIEWS.load(Ordering::Relaxed)),
-        ("scene_post_colour", POST_COLOUR.load(Ordering::Relaxed)),
         ("scene_post_effects", POST_EFFECTS.load(Ordering::Relaxed)),
         ("scene_post_unplaced", POST_UNPLACED.load(Ordering::Relaxed)),
         ("scene_visibility_checked", VISIBILITY_CHECKED.load(Ordering::Relaxed)),
@@ -2231,7 +2176,6 @@ pub fn counters() -> Vec<(&'static str, u64)> {
     .chain(scene_extract::decorators::PlacementSource::ALL.map(|source| {
         (source.counter(), DECORATOR_PLACEMENTS[source as usize].load(Ordering::Relaxed))
     }))
-    .chain(crate::native_world::geometry_list_counters())
     .chain(light_visibility_counters())
     .chain(crate::native_lights::slot_visibility::counters())
     .chain(
@@ -2252,9 +2196,7 @@ pub fn counters() -> Vec<(&'static str, u64)> {
     )
     .chain(crate::native_decorators::counters())
     .chain(native_render::decal_scene::counters())
-    .chain(crate::native_shadows::alone_counters())
     .chain(native_render::light_tiles::counters())
-    .chain([("scene_first_person_cut_slots", crate::native_lights::first_person_scene_slots())])
     .chain(crate::native_shadows::filter_counters())
     .chain(crate::native_shadows::chain_counters())
     .chain(
@@ -2322,12 +2264,6 @@ impl Feature for FrameSceneStep {
         );
         b.raw()
             .observe_after(&points::RENDER_FRAME, "frame_scene_seal", |_| seal());
-        // R2's shadow arm: the sorted dispatch's state made in Rust and
-        // compared with the guest's (docs/graphics/retire-d3d.md, "R2's
-        // shadow arm"); on unless `frame-scene.effects-shadow=off`.
-        if b.switches().feature(crate::effects_shadow::ID, true) {
-            crate::effects_shadow::install(b);
-        }
         Ok(())
     }
 }

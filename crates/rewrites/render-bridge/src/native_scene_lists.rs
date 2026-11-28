@@ -17,8 +17,6 @@ mod sim_view_tests;
 pub(crate) use setup::append_viewmodels;
 pub use setup::{DisplayGeometry, DisplaySection, display_model, frame_models};
 mod regions;
-pub(crate) use regions::GUEST_CALLS as REGION_GUEST_CALLS;
-mod sphere_regions;
 mod transparents;
 pub(crate) mod visibility_setup;
 mod window;
@@ -164,7 +162,6 @@ impl Feature for ScaledSceneLists {
         // while it is on.
         let visibility = true;
         crate::scene_step::set_native_visibility(visibility);
-        visibility_setup::install(b, visibility);
         engine::light_frusta::arm::set_on(visibility);
         if visibility {
             portal_walk::install(b);
@@ -224,12 +221,9 @@ impl Feature for ScaledSceneLists {
             lights::extra_caster,
         );
         if visibility {
-            regions::install(b);
-            sphere_regions::install(b);
             portal_merge::install(b);
             portal_regions::install(b);
         }
-        transparents::install_display(b);
         install(
             b,
             Seam::Function(&points::TRANSPARENT_EFFECT_ENTRY, 8),
@@ -258,7 +252,6 @@ impl Feature for ScaledSceneLists {
             ),
             transparents::build,
         );
-        transparents::install_check(b);
         Ok(())
     }
 }

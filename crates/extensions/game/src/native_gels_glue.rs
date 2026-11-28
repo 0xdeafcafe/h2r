@@ -1,15 +1,12 @@
-//! Target 13's guest producer site. The light draws its shader gel from
-//! the scene (`crate::native_gels_scene`, docs/graphics/native-gels.md,
-//! "The gel from the scene"), so the guest's gel quad has no drawer: the
-//! quad site panics by name. [`Outputs`] is what the light graph reads a
+//! Target 13's gel bindings. The light draws its shader gel from the
+//! scene (`crate::native_gels_scene`, docs/graphics/native-gels.md, "The
+//! gel from the scene"). [`Outputs`] is what the light graph reads a
 //! produced gel from; nothing produces one into it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use guest_layout::memory::GuestMemory;
 use native_render::gels::Key;
-use render_bridge::native_gels::{Call, Host};
 
 /// Level zero of target 13 as a producer left it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,28 +55,9 @@ impl Outputs {
     }
 }
 
-struct Glue {
-    pending: Mutex<Option<Call>>,
-}
-
-impl Host for Glue {
-    fn template(&self, _: &dyn GuestMemory, call: Option<Call>) {
-        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = call;
-    }
-
-    fn quad(&self, _: &mut dyn GuestMemory) {
-        let call = *self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        let shader = call.map_or(0, |c| c.shader);
-        unimplemented!("gels: guest gel quad for shader {shader:#x}; the light draws its gel from the scene")
-    }
-
-    fn quad_end(&self, _: &mut dyn GuestMemory) {}
-}
-
 /// Installed with the world's hosts; the light graph keeps the returned
 /// [`Outputs`].
 pub fn install() -> Arc<Outputs> {
-    render_bridge::native_gels::set_host(Arc::new(Glue { pending: Mutex::new(None) }));
     Arc::new(Outputs::default())
 }
 

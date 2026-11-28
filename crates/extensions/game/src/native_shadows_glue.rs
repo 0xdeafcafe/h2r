@@ -204,13 +204,4 @@ impl Host for Glue {
         });
         Ok(())
     }
-
-    fn draw_alone(
-        &self,
-        mem: &mut dyn GuestMemory,
-        view: u32,
-        group: &render_bridge::native_lights::SceneGroup,
-    ) -> Result<(), &'static str> {
-        render_bridge::native_lights::draw_shadow_alone(mem, view, group)
-    }
 }

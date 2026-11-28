@@ -16,7 +16,7 @@ fn placed(switches: &str) -> Option<hooks::plan::Plan> {
     let mut r = Registry::new(Switches::parse(switches).unwrap());
     r.add(&NativePost).unwrap();
     let plan = r.build(&Base).unwrap();
-    plan.text().contains("native_post_colour").then_some(plan)
+    plan.text().contains("native_post_screen_effect").then_some(plan)
 }
 
 #[test]
@@ -38,12 +38,12 @@ fn its_snapshot_policy_is_stateless() {
     }
 }
 
-/// Both calls are Rust: an implementation at each point, nothing after
-/// a guest body.
+/// The screen effect is Rust: an implementation at its point, nothing
+/// after a guest body.
 #[test]
-fn both_calls_are_implemented_in_rust() {
+fn the_screen_effect_is_implemented_in_rust() {
     let plan = placed("").expect("placed");
-    for point in ["COLOUR_PASS", "SCREEN_EFFECT"] {
+    for point in ["SCREEN_EFFECT"] {
         let chain = plan.chains.values().find(|c| c.point.name == point).expect(point);
         assert!(chain.implement.is_some(), "{point}: no guest body runs");
         assert!(!chain.needs_shadow(), "{point}: no return continuation");
@@ -92,25 +92,17 @@ fn the_host_gets_the_calls_words() {
     native_post::set_host(stub.clone());
     let before = native_post::counts();
 
-    // The colour pass draws as its parameters say; the glow is the
-    // host's, on whatever target the view's is.
+    // The glow is the host's, on whatever target the view's is.
     for one in [0.0f32, 1.0] {
         m.set_u32(0x0045_dbc0, one.to_bits()).unwrap();
         let p = engine::colour_pass::parameters(&m, args, fp.mxcsr).unwrap();
-        let asked = stub.glows.lock().unwrap().len();
-        let drawn = native_post::colour_pass(&mut m, ESP, fp);
-        assert_eq!(drawn.is_some(), p.draws);
-        if let Some(q) = drawn {
-            native_post::glow(&mut m, &q, fp);
+        if p.draws {
+            let asked = stub.glows.lock().unwrap().len();
+            native_post::glow(&mut m, &p, fp);
             assert_eq!(stub.glows.lock().unwrap().len(), asked + 1);
             assert_eq!(stub.glows.lock().unwrap().last().map(|(q, f)| (q.args, *f)), Some((args, fp)));
         }
     }
-    let text = panic_text(|| {
-        let mut m = FlatMemory::new(0x0040_0000, 0x0021_0000);
-        native_post::colour_pass(&mut m, 0x0001_0000, fp);
-    });
-    assert!(text.contains("post: colour pass args"), "{text}");
 
     // A screen effect: EAX the datum, then the four words; its values
     // copied where its passes' constants read them.
@@ -135,22 +127,8 @@ fn the_host_gets_the_calls_words() {
     assert!(text.contains("post: screen effect args"), "{text}");
 
     let after = native_post::counts();
-    assert!(after.calls >= before.calls + 3);
-    assert!(after.glows > before.glows);
     assert!(after.effects >= before.effects + 2);
     assert!(after.effects_ended > before.effects_ended);
-}
-
-/// The colour pass binds the view's target (a word) for its glow, and at
-/// its end the exit target when not -1, else the view's again.
-#[test]
-fn the_glow_binds_the_views_target_then_the_exit_or_view() {
-    let mut m = FlatMemory::new(0x0040_0000, 0x0021_0000);
-    m.set_u32(native_post::VIEW_TARGET, 0xabcd_0003).unwrap();
-    m.set_u32(native_post::EXIT_TARGET, u32::MAX).unwrap();
-    assert_eq!(native_post::glow_binds(&m).unwrap(), (3, 3), "the word, zero-extended");
-    m.set_u32(native_post::EXIT_TARGET, 0x18).unwrap();
-    assert_eq!(native_post::glow_binds(&m).unwrap(), (3, 0x18));
 }
 
 /// `0x0001ddd0`: the table's size and both headers' size words, zero

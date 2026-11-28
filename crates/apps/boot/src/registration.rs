@@ -917,13 +917,6 @@ pub(crate) fn register_late_for_profile(
         features
             .add(&render_bridge::native_fog::NativeFog)
             .map_err(|e| anyhow::anyhow!("native fog: {e}"))?;
-        // World layers 1, 2, 5, 7, 8, 17 and 20 drawn from the scene's plan
-        // (frame-scene.layers, on with the native renderer;
-        // docs/graphics/framescene.md, slice 4). The layer sets load with
-        // the world (native_layers_glue).
-        features
-            .add(&render_bridge::native_layers::NativeLayers)
-            .map_err(|e| anyhow::anyhow!("native layers: {e}"))?;
         // Water edge blend (layer 6) and the water, camouflage and hologram
         // census. The layer observer is always on.
         features
@@ -990,10 +983,6 @@ pub(crate) fn register_late_for_profile(
         features
             .add(&render_bridge::native_lights::walk::NativeLightWalk)
             .map_err(|e| anyhow::anyhow!("native light walk: {e}"))?;
-        // Shader-driven gels: observe target-13 production before light consumption.
-        features
-            .add(&render_bridge::native_gels::NativeGels)
-            .map_err(|e| anyhow::anyhow!("native gels: {e}"))?;
         features
             .add(&render_bridge::native_shadows::NativeShadows)
             .map_err(|e| anyhow::anyhow!("native shadows: {e}"))?;
@@ -1036,11 +1025,6 @@ pub(crate) fn register_late_for_profile(
         features
             .add(&render_bridge::native_flare_draw::NativeFlareDraw)
             .map_err(|e| anyhow::anyhow!("native flare draw: {e}"))?;
-        // The planar fog's screen quad 0x00025d50 drawn on the device, its
-        // fan cut (native_fog_quad_glue, installed with the device).
-        features
-            .add(&render_bridge::native_fog_quad::NativeFogQuad)
-            .map_err(|e| anyhow::anyhow!("native fog quad: {e}"))?;
         // The second fog's fans 0x00025dc0 drawn on the device, their
         // setups cut (native_fog_fans_glue, installed with the device).
         features

@@ -9,68 +9,29 @@ fn its_chains_run_on_the_render_thread() {
     let mut r = Registry::new(Switches::parse("").unwrap());
     assert!(r.add(&NativeLights).unwrap());
     let plan = r.build(&Base).unwrap();
-    use guest_layout::points::{LIGHT_GEOMETRY_DRAW, Loc, Sig};
-    let Sig::Fn { args, ret, pop } = LIGHT_GEOMETRY_DRAW.sig else {
-        panic!("geometry admission requires a returnable handler");
-    };
-    assert_eq!(
-        args.iter().map(|&(_, loc)| loc).collect::<Vec<_>>(),
-        (0..7).map(Loc::Stack).collect::<Vec<_>>()
-    );
-    assert_eq!(u32::from(pop), engine::render_loop::layer::HANDLER_CLEANUP);
-    assert_eq!(ret, None);
     let text = plan.text();
-    assert!(text.contains("native_lights_geometry"), "{text}");
-    assert!(!text.contains("native_lights_view"), "{text}");
-    assert!(!text.contains("native_lights_frame"), "{text}");
-    // And the light's item lists' at SCENE_ITEMS (slice L4).
-    assert!(
-        text.contains("implement native-lights:native_lights_items"),
-        "{text}"
-    );
-    // And one light's passes' at RENDER_LIGHT_PASSES (slice L5).
-    assert!(
-        text.contains("implement native-lights:native_lights_passes"),
-        "{text}"
-    );
-    // And the first-person lights' and their slots' records' (slice L6).
-    assert!(
-        text.contains("implement native-lights:native_lights_first_person"),
-        "{text}"
-    );
-    assert!(
-        text.contains("implement native-lights:native_lights_first_person_records"),
-        "{text}"
-    );
-    for body in ["object_shadow_list", "object_shadow_rows", "object_shadow_caster"] {
-        assert!(text.contains(&format!("implement native-lights:native_lights_{body}")), "{text}");
-    }
-    assert!(
-        text.contains("implement native-lights:native_lights_additional_casters"),
-        "{text}"
-    );
-    for point in [
-        "ADDITIONAL_SHADOW_CASTERS",
-        "OBJECT_SHADOW_LIST",
-        "GATHER_OBJECT_SHADOWS",
-        "OBJECT_SHADOW",
-        "FIRST_PERSON_LIGHTS",
-        "FIRST_PERSON_LIGHT_RECORDS",
-        "RENDER_LIGHT_PASSES",
-        "LIGHT_CONSTANTS",
-        "SCENE_ITEMS",
-        "LAYER_DRAW",
-        "LIGHT_GEOMETRY_DRAW",
-        "LAYER_END",
+    // Only the light layers' end is observed; the light passes, their item
+    // lists, the first-person lights, the object shadows and the layer
+    // draws run as Rust or not at all.
+    for gone in [
+        "native_lights_geometry",
+        "native_lights_items",
+        "native_lights_passes",
+        "native_lights_first_person",
+        "native_lights_additional_casters",
+        "native_lights_object_shadow",
+        "native_lights_layer",
+        "native_lights_begin",
     ] {
-        let chain = plan
-            .chains
-            .values()
-            .find(|c| c.point.name == point)
-            .unwrap_or_else(|| panic!("placed at {point}"));
-        assert!(!chain.needs_shadow(), "{point}: nothing after the body");
-        assert!(chain.render_thread().is_ok(), "{point}");
+        assert!(!text.contains(gone), "{gone}: {text}");
     }
+    let chain = plan
+        .chains
+        .values()
+        .find(|c| c.point.name == "LAYER_END")
+        .expect("placed at LAYER_END");
+    assert!(!chain.needs_shadow(), "nothing after the body");
+    assert!(chain.render_thread().is_ok());
 }
 
 #[test]
@@ -112,10 +73,7 @@ fn light_walk_follows_the_master_switch_with_context_only_chains() {
         let mut r = Registry::new(switches);
         r.add(&NativeLightWalk).unwrap();
         let plan = r.build(&Base).unwrap();
-        assert_eq!(
-            plan.text().contains("walk gathered light geometry"),
-            enabled
-        );
+        assert_eq!(plan.text().contains("light walk result"), enabled);
         for chain in plan.chains.values() {
             assert!(chain.render_thread().is_ok());
         }

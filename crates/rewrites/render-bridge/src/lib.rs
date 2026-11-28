@@ -21,9 +21,7 @@ pub mod native_fog;
 #[cfg(feature = "native-render")]
 pub mod native_fog_fans;
 #[cfg(feature = "native-render")]
-pub mod native_fog_quad;
 #[cfg(feature = "native-render")]
-pub mod native_gels;
 #[cfg(feature = "native-render")]
 pub mod native_hud;
 #[cfg(feature = "native-render")]
@@ -118,32 +116,12 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
 /// Guest-call lists for render features installed by GPU boot profiles.
 #[cfg(feature = "native-render")]
 pub const GPU_GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
-    ("layer_build", native_world::LAYER_BUILD_GUEST_CALLS),
     ("pass_setup", pass_setup::GUEST_CALLS),
-    ("regions", native_scene_lists::REGION_GUEST_CALLS),
     ("one_frame", one_frame::GUEST_CALLS),
     ("one_frame::menu", one_frame::menu::GUEST_CALLS),
     ("render_frame", render_frame::GUEST_CALLS),
     (
-        "light_gather::first_person",
-        engine::render::light_gather::first_person::GUEST_CALLS,
-    ),
-    (
         "light_gather::first_person_effects",
         engine::render::light_gather::first_person_effects::GUEST_CALLS,
-    ),
-    ("light_gather::items", engine::render::light_gather::items::GUEST_CALLS),
-    ("light_gather::passes", engine::render::light_gather::passes::GUEST_CALLS),
-    (
-        "light_gather::object_shadows",
-        engine::render::light_gather::object_shadows::GUEST_CALLS,
-    ),
-    (
-        "light_gather::object_shadows::rows",
-        engine::render::light_gather::object_shadows::rows::GUEST_CALLS,
-    ),
-    (
-        "light_gather::object_shadows::caster",
-        engine::render::light_gather::object_shadows::caster::GUEST_CALLS,
     ),
 ];

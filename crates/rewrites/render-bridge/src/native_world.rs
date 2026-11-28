@@ -21,23 +21,11 @@ pub fn on(_: &hooks::Switches) -> bool {
     true
 }
 
-mod layer_build;
-pub(crate) use layer_build::GUEST_CALLS as LAYER_BUILD_GUEST_CALLS;
-pub(crate) use layer_build::counters as geometry_list_counters;
 pub(crate) mod scene_build;
 mod scene_walk;
 mod section;
 pub(crate) use section::display_cluster_transparents;
 pub use section::{DISPLAY_LAYERS, display_cluster_complete, display_late_shader};
-
-fn claimed_entries(layer: u32) -> bool {
-    match layer {
-        3 => has_claim(),
-        6 => crate::native_water::has_claim(),
-        16 => crate::native_fog::has_claim(),
-        _ => false,
-    }
-}
 
 /// The active structure BSP's tag data (docs/formats/structure-bsp.md).
 pub const ACTIVE_BSP: u32 = 0x004e_0348;
@@ -265,7 +253,6 @@ pub fn before_layer(mem: &mut dyn GuestMemory, ret: u32) {
 fn claim_layer(mem: &mut dyn GuestMemory, ret: u32) -> Option<crate::native_layers::Left> {
     let m = Mem(mem);
     let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
-        crate::native_layers::leave(&m, LIGHTMAP_LAYER, crate::native_layers::Keep::Structure, "host");
         return None;
     };
     use native_render::world_layers::{Site, layer_site};
@@ -325,11 +312,6 @@ fn claim_layer(mem: &mut dyn GuestMemory, ret: u32) -> Option<crate::native_laye
         Err(why) => left.all(why),
     }
     claim_guest.then_some(left)
-}
-
-pub(crate) fn has_claim() -> bool {
-    CLEARED.lock().unwrap_or_else(|e| e.into_inner())
-        .as_ref().is_some_and(|claim| !claim.cleared.items.is_empty())
 }
 
 /// Sets back the bits the last layer 3 cleared, on the items that still

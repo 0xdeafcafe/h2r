@@ -99,7 +99,7 @@ pub struct Ready {
     /// pass compiles from, or why it cannot.
     pub ocean: OnceLock<Arc<Result<crate::native_ocean_glue::OceanData, String>>>,
     /// The scene's layers 1, 2, 5, 7, 8, 17 and 20 of this load
-    /// (`native_layers_glue`), when `frame-scene.layers` is placed.
+    /// (`native_layers_glue`).
     pub layers: OnceLock<(Arc<crate::native_layers_glue::LayersView>, StagePalettes)>,
     /// The model decorators' passes of this load (`native_decorators_glue`).
     pub decorators: OnceLock<Arc<crate::native_decorators_glue::DecoratorLooks>>,
@@ -1483,7 +1483,7 @@ fn load_ready(
     }
     if !key.current() { return Ok(()); }
 
-    if render_bridge::native_layers::placed() {
+    {
         let _scope = mem_watch::scope("native.layers.load");
         let _setup = Setup::Layers.worker();
         let mut layers = crate::native_layers_glue::load(

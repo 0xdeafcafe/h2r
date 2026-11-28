@@ -267,7 +267,4 @@ fn the_world_layers_are_cut_in_their_slots() {
     let mut layers: Vec<u8> = LAYER_CUTS.iter().map(|c| c.layer).collect();
     layers.sort_unstable();
     assert_eq!(layers, native_render::layer_items::WORLD_LAYERS.to_vec(), "one row per world layer");
-    for l in render_bridge::native_layers::SCENE_ONLY {
-        assert!(layers.contains(&(l as u8)), "layer {l}");
-    }
 }

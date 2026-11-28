@@ -33,16 +33,6 @@ pub(super) fn begin(m: &dyn GuestMemory) {
         });
 }
 
-pub(super) fn collect(m: &dyn GuestMemory, light: u32) {
-    let mut current = GATHER.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(g) = current.as_mut()
-        && let Ok(slots) = &mut g.slots
-        && let Err(why) = slots.gather(m, light)
-    {
-        g.slots = Err(why);
-    }
-}
-
 /// The replay's slots, when every checked datum and record matches.
 /// The caller reads the guest slots on decline or a difference.
 pub(crate) fn replay(m: &dyn GuestMemory) -> Option<Vec<u32>> {

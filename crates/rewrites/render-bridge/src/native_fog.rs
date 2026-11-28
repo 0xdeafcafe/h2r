@@ -116,7 +116,6 @@ pub fn before_layer(mem: &mut dyn GuestMemory, ret: u32) {
         // Only the indexed range hook can establish this handler's layer.
         return;
     }
-    crate::native_layers::counts_own(&Mem(&mut *mem), FOG_LAYER as u32);
     let mut left = Left::default();
     if claim(mem, ret, &mut left) {
         count_late_kept(&Mem(&mut *mem), FOG_LAYER as u32, &left);
@@ -200,17 +199,6 @@ pub fn count_late_kept(mem: &dyn GuestRead, layer: u32, left: &Left) {
         let cause = if h.item.is_none() { "record" } else { left.cause(h.slot) };
         crate::native_layers::count_kept_as("", layer, h.kind(), cause, 1);
     }
-}
-
-pub(crate) fn has_claim() -> bool {
-    holds_claim(&CLEARED)
-}
-
-/// Whether `cell` holds a skip that cleared items (the fog's and the
-/// water's are alike, each in its own cell).
-pub(crate) fn holds_claim(cell: &Mutex<Option<Pending>>) -> bool {
-    cell.lock().unwrap_or_else(|e| e.into_inner())
-        .as_ref().is_some_and(|claim| !claim.cleared.items.is_empty())
 }
 
 /// Sets back the bits the last layer 16 cleared, on the items that still

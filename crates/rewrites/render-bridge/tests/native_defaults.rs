@@ -24,7 +24,7 @@ fn stages() -> Vec<Stage> {
         Stage {
             name: "world layers",
             on: render_bridge::native_world_layers::on,
-            label: "native_world_layers_begin",
+            label: "native_world_layers_end",
             feature: &render_bridge::native_world_layers::NativeWorldLayers,
         },
         Stage {
@@ -82,12 +82,6 @@ fn stages() -> Vec<Stage> {
             feature: &render_bridge::native_lights::walk::NativeLightWalk,
         },
         Stage {
-            name: "gels",
-            on: render_bridge::native_gels::on,
-            label: "native_gels_template",
-            feature: &render_bridge::native_gels::NativeGels,
-        },
-        Stage {
             name: "shadows",
             on: render_bridge::native_shadows::on,
             label: "shadow layer",
@@ -96,7 +90,7 @@ fn stages() -> Vec<Stage> {
         Stage {
             name: "post",
             on: render_bridge::native_post::on,
-            label: "native_post_colour",
+            label: "native_post_screen_effect",
             feature: &render_bridge::native_post::NativePost,
         },
         Stage {

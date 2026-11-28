@@ -440,7 +440,7 @@ fn place_strings(b: &mut Builder) {
 }
 
 /// The screen-quad batch (`0x00035b90` begin, `0x000363a0` one quad,
-/// `0x00036560` end, and the end's state reset `0x0001e930`;
+/// and the end's state reset `0x0001e930`;
 /// docs/graphics/native-ui-producers.md). Their callers are the string
 /// draw ([`place_strings`]) and the movie's draw (`0x00156960`,
 /// `bink_hle`), both Rust's, so these bodies and the state helpers below
@@ -456,9 +456,6 @@ fn place_screen_quads(b: &mut Builder) {
     }).context_only().replaces_guest();
     b.raw().implement(&points::SCREEN_QUAD, "native_screen_quad", |cpu, ctx, _| {
         unimplemented!("screen quads: a quad from {:#x}", caller(cpu, ctx))
-    }).context_only().replaces_guest();
-    b.raw().implement(&points::SCREEN_QUADS_END, "native_screen_quads_end", |cpu, ctx, _| {
-        unimplemented!("screen quads: a batch ended from {:#x}", caller(cpu, ctx))
     }).context_only().replaces_guest();
     b.raw().implement(&points::SCREEN_STATE_RESET, "native_screen_state_reset", |cpu, ctx, _| {
         unimplemented!("screen quads: the state reset from {:#x}", caller(cpu, ctx))
