@@ -1096,12 +1096,6 @@ impl render_bridge::effects_shadow::geometry::AnswerHost for TransparentAnswer {
             let fog = data.words.get(&material).and_then(|w| w.resolve(&words)).map(|w| fog_of(&w)).ok_or("fog")?;
             (layer_pass::item_stencil(L, false, device_stencil, false).stencil, fog)
         };
-        let warm = ready.with_pipeline_target(|gpu, device, color, depth| {
-            Some(gpu.prewarm_layer(L, device, color, depth, &stencil))
-        });
-        if warm != Some(true) {
-            return Err("warming");
-        }
         let view_index = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX);
         let pass = Box::new(LayerViewPass {
             ready: Some(Arc::clone(&ready)),
@@ -1199,11 +1193,6 @@ impl TransparentAnswer {
         let draws = planned.draws;
         // Bound only when a surrendered draw samples it.
         let texaccum = texaccum.filter(|_| draws.iter().any(|(_, draw)| draw.texaccum));
-        let (device, color, depth) = crate::native_world_glue::pipeline_target();
-        let warm = models.lit().try_lock().ok().and_then(|mut lit| lit.as_mut().map(|lit| lit.prewarm_draws(&device, color, depth, &draws))) == Some(true);
-        if !warm {
-            return Err("warming");
-        }
         let view_index = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX);
         let pass = Box::new(LayerViewPass {
             ready: None,
@@ -1447,6 +1436,7 @@ impl LayerViewPass {
         lit.draws_with_view(
             &t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, view,
             display_factor(), draws, texaccum, view_copy, scene_copy,
+            self.layer == native_render::layers_load::TRANSPARENT_LAYER,
         )
     }
 
