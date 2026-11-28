@@ -7,7 +7,7 @@
 //! Rust: the selection map `0x16896f` ([`selection`]), the block refresh
 //! `0x1682bf` ([`refresh`]), the slot id `0xcbd50` ([`slot_id`]), the slot
 //! clear `0x168311` ([`slot::clear`]) and the slot refresh `0x167e86`
-//! ([`slot::refresh`]); the finish `0x166d75` stays one guest call. Phase 1 (`players_before` `0x14d3a0`) is
+//! ([`slot::refresh`]); the finish `0x166d75` is [`finish::run`]. Phase 1 (`players_before` `0x14d3a0`) is
 //! [`crate::players_before`]; phase 18 (`players_after` `0x14d8b0`) is
 //! [`crate::players_after`].
 //!
@@ -22,11 +22,12 @@
 //! | 3 | `F+4 != player+0x2c` or `F+8 != found`: `1682bf(unit = player+0x2c, user, found)`; when `F+4 != unit` it clears each slot (`168311(user, slot, 0)`), clears `F` bit 0, sets `F+4` = unit and `F+8` = found, and refreshes each slot | [`slot::clear`], [`slot::refresh`] |
 //! | 4 | `F+4` still `-1`: next user | |
 //! | 5 | slots 0 and 1: the id `cbd50` gives for the unit's `(i8) +0x212+slot` (-1 for -1, else the unit object's word `+0x218 + 4 * slot byte`); `!= F+0x10+0x1010*slot`: refresh the slot | [`slot::refresh`] |
-//! | 6 | the user's last step | `166d75(user)` |
+//! | 6 | the user's last step, `166d75(user)` | [`finish::run`] |
 
-use guest_layout::entry::{Cx, EntryError, GuestCall};
+use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 
+pub mod finish;
 pub mod slot;
 
 /// Phase 26's guest entry (the table's name for the row).
@@ -60,9 +61,10 @@ pub const ENGINE: u32 = 0x004e_6948;
 pub const SLOT_CLEAR: u32 = 0x0016_8311;
 /// The slot refresh, in Rust as [`slot::refresh`].
 pub const SLOT_REFRESH: u32 = slot::REFRESH;
+/// The finish, in Rust as [`finish::run`].
 pub const FINISH: u32 = 0x0016_6d75;
-/// Every function the phase calls as a guest call, less the slot refresh's own ([`slot::GUEST_CALLS`]).
-pub const GUEST_CALLS: &[u32] = &[FINISH];
+/// Every function the phase calls as a guest call, less the slot module's own ([`slot::GUEST_CALLS`]).
+pub const GUEST_CALLS: &[u32] = finish::GUEST_CALLS;
 /// The unit's per-slot word table, `+ 4 * slot byte`.
 pub const SLOT_IDS: u32 = 0x218;
 
@@ -134,7 +136,6 @@ pub async fn refresh(cx: &Cx, below: u32, unit: u32, user: u32, found: u32) -> R
 /// The phase. `reserve` is the stack the driver keeps below its entry.
 pub async fn first_person(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let below = reserve.wrapping_add(FRAME);
-    let call = |target: u32| GuestCall::new(target).reserve(below);
     for user in 0..USERS {
         let block = cx.read(|m| m.u32(BLOCK))?.wrapping_add(user * USER_SIZE);
         let Some(player) = cx.read(|m| player_of(m, user))? else { continue };
@@ -158,7 +159,7 @@ pub async fn first_person(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
                 slot::refresh(cx, below, user, slot).await?;
             }
         }
-        cx.call(call(FINISH).args([user])).await?;
+        finish::run(cx, below, user).await?;
     }
     Ok(())
 }

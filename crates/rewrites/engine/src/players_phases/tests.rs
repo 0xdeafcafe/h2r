@@ -17,7 +17,10 @@ const UNIT_HANDLE: u32 = 0x1234_0002;
 fn guest() -> FakeGuest {
     let mut g = FakeGuest::new();
     g.map(STACK - 0x8000, 0x10000).map(0x004e_0000, 0x10000).map(GLOB, 0x1000).map(PLAYER_ARRAY, 0x100);
-    g.map(PLAYER_DATA, 0x1000).map(FP, 4 * USER_SIZE).map(OBJ_ARRAY, 0x100).map(OBJ_DATA, 0x100).map(OBJ, 0x400).map(ENG, 0x100);
+    g.map(PLAYER_DATA, 0x1000).map(FP, 4 * USER_SIZE).map(OBJ_ARRAY, 0x100).map(OBJ_DATA, 0x1000).map(OBJ, 0x400).map(ENG, 0x100);
+    // What the finish reads: the zero page its null pointers reach, its
+    // constants and the game time.
+    g.map(0, 0x10000).map(0x0044_0000, 0x10000).map(0x0046_0000, 0x10000).map(0x0051_0000, 0x1000);
     g.put_u32(ENGINE, ENG);
     g.map(0x0045_0000, 0x10000).put_u32(slot::ONE, 0x3f80_0000);
     g.put_u32(GLOBALS, GLOB).put_u32(PLAYERS, PLAYER_ARRAY).put_u32(BLOCK, FP).put_u32(OBJECTS, OBJ_ARRAY);
@@ -37,9 +40,17 @@ fn guest() -> FakeGuest {
     g
 }
 
-/// The callees answer 0.
-fn answer(_: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
-    Regs::default()
+/// The callees answer 0, in `st(0)` too for the finish's x87 callees.
+fn answer(c: &GuestCall, _: &mut dyn GuestMemory) -> Regs {
+    let st0 = [finish::LENGTH, finish::RANGE, finish::FMOD].contains(&c.target).then(|| entry::f80_from_f32(0.0));
+    Regs { st0, ..Default::default() }
+}
+
+/// The phase's own calls: the finish's left out but for its first, the
+/// seat id's unit test.
+fn phase_calls(r: &entry::testing::Run) -> Vec<u32> {
+    assert!(r.result.is_ok(), "{:?}", r.result);
+    r.calls.iter().map(|c| c.target).filter(|t| !finish::GUEST_CALLS.contains(t) && *t != slot::TAG_EVENT).collect()
 }
 
 fn tick(g: FakeGuest) -> entry::testing::Run {
@@ -65,15 +76,15 @@ fn unmapped_users_are_skipped() {
 fn a_changed_block_is_refreshed_and_its_slots_checked() {
     let r = tick(guest());
     assert!(r.result.is_ok());
-    let t: Vec<u32> = r.calls.iter().map(|c| c.target).collect();
     // User 0 (player 1): the refresh sets each slot's state to -1 (a state
     // event); the slots' ids (0x40, 0x41) differ from -1 and each is
     // refreshed again, which calls nothing; and the finish.
     let event = slot::STATE_EVENT;
-    let one = [event, event, FINISH];
-    assert_eq!(t, [one, one].concat());
-    assert_eq!(r.calls[0].args, vec![0, u32::MAX, 1]);
-    assert_eq!(r.calls[3].args, vec![2, u32::MAX, 1], "user 2's first slot event");
+    let one = [event, event, slot::UNIT_TEST];
+    assert_eq!(phase_calls(&r), [one, one].concat());
+    let events: Vec<_> = r.calls.iter().filter(|c| c.target == event).collect();
+    assert_eq!(events[0].args, vec![0, u32::MAX, 1]);
+    assert_eq!(events[2].args, vec![2, u32::MAX, 1], "user 2's first slot event");
     // The block holds the unit and the selection, which sign-extends.
     assert_eq!(r.guest.u32(FP + 4).unwrap(), UNIT_HANDLE);
     assert_eq!(r.guest.u32(FP + 8).unwrap(), 0xffff_fffe);
@@ -86,8 +97,7 @@ fn a_current_block_is_not_refreshed() {
     g.put_u32(FP + SLOT_STATE, 0x40).put_u32(FP + SLOT_STATE + SLOT_STRIDE, 0x41);
     g.put_u32(GLOB + 0x14, u32::MAX);
     let r = tick(g);
-    let t: Vec<u32> = r.calls.iter().map(|c| c.target).collect();
-    assert_eq!(t, [FINISH]);
+    assert_eq!(phase_calls(&r), [slot::UNIT_TEST]);
 }
 
 #[test]
@@ -108,7 +118,7 @@ fn a_block_with_the_unit_but_another_selection_is_left_alone() {
     g.put_u32(GLOB + 0x14, u32::MAX).put_u32(FP + 4, UNIT_HANDLE).put_u32(FP + 8, 3);
     g.put_u32(FP + SLOT_STATE, 0x40).put_u32(FP + SLOT_STATE + SLOT_STRIDE, 0x41);
     let r = tick(g);
-    assert_eq!(r.calls.iter().map(|c| c.target).collect::<Vec<_>>(), [FINISH]);
+    assert_eq!(phase_calls(&r), [slot::UNIT_TEST]);
     assert_eq!(r.guest.u32(FP + 8).unwrap(), 3);
 }
 
