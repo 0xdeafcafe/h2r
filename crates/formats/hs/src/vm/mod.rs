@@ -23,7 +23,9 @@ mod thread;
 mod value;
 
 pub use convert::{Cast, PureCast, apply as apply_pure_cast, classify, cvttss2si, fistp};
-pub use engine::{Binding, Bindings, Engine, EngineCall, EngineError, Override, ScenarioGlobals};
+pub use engine::{
+    Binding, Bindings, Engine, EngineCall, EngineError, GuestText, Override, ScenarioGlobals, TextRef,
+};
 pub use eval::{ArgumentStep, argument_step};
 pub use image::{Native, SLEEP_UNTIL_INDEX, VmImage};
 pub use thread::{Category, DORMANT, FINISHED, Schedule, ScheduleSlot, Thread, ThreadState};
@@ -309,6 +311,10 @@ impl<'a> Vm<'a> {
             StringRef::Script(o) => self.scenario.string_bytes(o).ok(),
             StringRef::Host(i) => self.host_strings.get(i as usize).map(Vec::as_slice),
         }
+    }
+    /// The engine's text, by host index (0 is the empty string).
+    pub fn host_strings(&self) -> &[Vec<u8>] {
+        &self.host_strings
     }
     /// Intern engine-supplied text as a string slot value.
     pub fn host_string(&mut self, text: &[u8]) -> Cell {
@@ -817,9 +823,19 @@ impl<'a> Vm<'a> {
         if word & 0x8000 != 0 {
             let ty = self.global_type(word)?;
             if ty.external_storage_width() != 0 {
-                let v = e
-                    .external_global_read(word & 0x7fff, ty)
-                    .unwrap_or(Cell(ty.unbound_external()));
+                let v = match e.external_global_read(word & 0x7fff, ty) {
+                    // A string global holds a guest pointer: take its text.
+                    Some(raw) if ty == HsType::STRING => {
+                        let len = self.scenario.strings().len() as u32;
+                        match e.external_text(raw.0, len) {
+                            GuestText::Empty => Cell::EMPTY_STRING,
+                            GuestText::Script(offset) => StringRef::Script(offset).cell(),
+                            GuestText::Text(text) => self.host_string(&text),
+                        }
+                    }
+                    Some(raw) => raw,
+                    None => Cell(ty.unbound_external()),
+                };
                 self.globals[slot] = self.globals[slot].store(ty, v);
             }
         }
@@ -831,9 +847,22 @@ impl<'a> Vm<'a> {
         let slot = self.global_slot(word)?;
         let ty = self.global_type(word)?;
         let v = self.globals[slot];
-        e.global_written(word, ty, v);
+        // The guest holds a string as the address of its text.
+        let stored = if ty == HsType::STRING {
+            let text = match StringRef::from_cell(v) {
+                StringRef::Script(offset) => TextRef::Script(offset),
+                StringRef::Host(index) => TextRef::Host {
+                    index,
+                    text: self.host_strings.get(index as usize).map_or(&[][..], Vec::as_slice),
+                },
+            };
+            Cell(e.text_address(text))
+        } else {
+            v
+        };
+        e.global_written(word, ty, stored);
         if word & 0x8000 != 0 {
-            e.external_global_write(word & 0x7fff, ty, v);
+            e.external_global_write(word & 0x7fff, ty, stored);
         }
         if (ty.is_object() || ty == HsType::OBJECT_LIST) && v != Cell::NONE {
             e.global_stored(ty, v);

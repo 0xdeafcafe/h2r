@@ -88,12 +88,14 @@ pub fn mirror(m: &mut dyn GuestMemory, vm: &Vm<'_>) -> Result<(), MemFault> {
 
 /// Lay out `call`'s frame on its thread's record and return the guest call
 /// of its evaluator. `reserve` is the stack the driver keeps below its
-/// entry.
+/// entry. `host` is the VM's engine text, whose strings are written to the
+/// text region as the arguments need them.
 pub fn provision(
     m: &mut dyn GuestMemory,
     call: &PendingCall,
     reserve: u32,
     strings: u32,
+    host: &[Vec<u8>],
 ) -> Result<GuestCall, MemFault> {
     let r = record(m, call.thread)?;
     let (root, frame) = (r + ROOT, r + CALL);
@@ -108,7 +110,11 @@ pub fn provision(
     m.set_u16(frame + CURSOR, 0)?;
     let locals = frame + LOCALS;
     for (i, a) in call.arguments.iter().enumerate() {
-        let cell = if call.parameters.get(i) == Some(&HsType::STRING.0) { string_address(*a, strings) } else { a.0 };
+        let cell = if call.parameters.get(i) == Some(&HsType::STRING.0) {
+            string_address(m, *a, strings, host)?
+        } else {
+            a.0
+        };
         m.set_u32(locals + 4 * i as u32, cell)?;
     }
     let after = locals + 4 * call.arguments.len() as u32;
@@ -121,12 +127,16 @@ pub fn provision(
 
 /// A string argument as the guest holds it: the script-string blob offset
 /// plus the scenario's string-data address (what the load fixup `0x002a0a28`
-/// gives it). Text the engine made has no guest address.
-fn string_address(cell: Cell, strings: u32) -> u32 {
-    match StringRef::from_cell(cell) {
+/// gives it). Text the engine made is written to its slot in the text
+/// region ([`crate::hs_runtime::put_text`]).
+fn string_address(m: &mut dyn GuestMemory, cell: Cell, strings: u32, host: &[Vec<u8>]) -> Result<u32, MemFault> {
+    Ok(match StringRef::from_cell(cell) {
         StringRef::Script(offset) => strings.wrapping_add(offset),
-        StringRef::Host(_) => unimplemented!("hs_guest: a string made by the engine passed to a guest builtin"),
-    }
+        StringRef::Host(index) => {
+            let text = host.get(index as usize).map_or(&[][..], Vec::as_slice);
+            crate::hs_runtime::put_text(m, index, text)?
+        }
+    })
 }
 
 /// A string the guest returned as a VM cell: an address inside the

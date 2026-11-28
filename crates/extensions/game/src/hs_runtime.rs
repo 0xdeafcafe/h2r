@@ -8,6 +8,8 @@ use hooks::{BuildError, Builder, Manifest, SnapshotPolicy, points};
 
 /// The stack the entry keeps below itself for the guest calls it makes.
 const RESERVE: u32 = 0x100;
+/// Guest memory for the text the engine makes (`engine::hs_runtime::set_text_region`).
+const TEXT_BYTES: u32 = 0x4_0000;
 
 pub struct HsRuntime;
 
@@ -18,6 +20,8 @@ impl hooks::Feature for HsRuntime {
     }
 
     fn build(&self, b: &mut Builder<'_>) -> Result<(), BuildError> {
+        let text = b.guest_alloc(TEXT_BYTES, runtime::guest::Permissions::RW)?;
+        engine::hs_runtime::set_text_region(text, TEXT_BYTES);
         b.raw().implement_async(&points::HS_NEW_MAP, "initialise the script VM", |cx| {
             Box::pin(async move {
                 engine::hs_runtime::initialize(&cx, RESERVE).await?;

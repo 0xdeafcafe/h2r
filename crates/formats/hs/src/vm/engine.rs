@@ -78,6 +78,28 @@ impl ScenarioGlobals<'_> {
     }
 }
 
+/// A guest string pointer as the VM holds it ([`Engine::external_text`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum GuestText {
+    /// The null pointer or the engine's empty string.
+    #[default]
+    Empty,
+    /// An address inside the scenario's string data: its blob offset.
+    Script(u32),
+    /// Any other text, read out of the guest.
+    Text(Vec<u8>),
+}
+
+/// A VM string the guest needs the address of ([`Engine::text_address`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextRef<'a> {
+    /// An offset in the scenario's string blob.
+    Script(u32),
+    /// Text the engine made: its index in the VM's host-string table (0 is
+    /// the empty string) and its bytes.
+    Host { index: u32, text: &'a [u8] },
+}
+
 /// Everything the VM needs from the game.
 pub trait Engine {
     /// Game-time tick count, `game_time + 8` (`0x00510c54`).
@@ -136,8 +158,21 @@ pub trait Engine {
     fn external_global_read(&mut self, _index: u16, _ty: HsType) -> Option<Cell> {
         None
     }
-    /// Write an external global back (`0x0020a490`).
+    /// Write an external global back (`0x0020a490`). A string global's value
+    /// is the address [`Engine::text_address`] gave.
     fn external_global_write(&mut self, _index: u16, _ty: HsType, _value: Cell) {}
+
+    /// The guest string at `address`, which `external_global_read` returned
+    /// raw for a string global. `script_len` is the size of the scenario's
+    /// string blob, so the engine can tell an address inside it.
+    fn external_text(&mut self, _address: u32, _script_len: u32) -> GuestText {
+        GuestText::Empty
+    }
+    /// The guest address of a VM string, for a string global's write-back and
+    /// for a stored hook (0 where the engine has no guest).
+    fn text_address(&mut self, _text: TextRef<'_>) -> u32 {
+        0
+    }
 
     /// `print` is a stub in retail; the VM reports its text here.
     fn print(&mut self, _text: &[u8]) {}

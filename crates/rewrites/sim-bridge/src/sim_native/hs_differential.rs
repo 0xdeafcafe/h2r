@@ -376,7 +376,7 @@ fn drive(vm: &mut Vm<'_>, e: &mut RecordingEngine, adapter: &mut Oracle, mut pas
         let call = vm.pending().unwrap().clone();
         let mut mem = Shim::new(&mut adapter.ram);
         hs_guest::mirror(&mut mem, vm).unwrap();
-        let guest = hs_guest::provision(&mut mem, &call, 0, 0).unwrap();
+        let guest = hs_guest::provision(&mut mem, &call, 0, 0, &[]).unwrap();
         drop(mem);
         adapter.call_with(guest.target, &guest.args);
         let answer = hs_guest::answer(&Shim::new(&mut adapter.ram), &call).unwrap();

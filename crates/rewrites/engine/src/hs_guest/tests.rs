@@ -82,7 +82,7 @@ fn a_parked_call_is_laid_out_on_the_mirrored_record_and_answered_from_it() {
     assert_eq!(g.u16(r).unwrap(), call.salt);
     assert_eq!(g.u8(r + CATEGORY).unwrap(), 1, "the global-initializer thread");
 
-    let guest_call = provision(&mut g, &call, 0, 0).unwrap();
+    let guest_call = provision(&mut g, &call, 0, 0, &[]).unwrap();
     assert_eq!(guest_call, GuestCall::new(call.evaluate).reserve(0).args([
         u32::from(PROBE),
         (u32::from(call.salt) << 16) | u32::from(call.thread),
@@ -132,7 +132,7 @@ fn a_string_argument_is_the_string_data_address_plus_its_offset() {
         parameters: vec![HsType::STRING.0, HsType::SHORT.0],
         arguments: vec![Cell(0x24), Cell(7)],
     };
-    let guest_call = provision(&mut g, &call, 0, 0x0090_0000).unwrap();
+    let guest_call = provision(&mut g, &call, 0, 0x0090_0000, &[]).unwrap();
     let frame = DATA + ROOT + LOCALS + 4 + LOCALS;
     assert_eq!(g.u32(frame).unwrap(), 0x0090_0024, "a string is its address");
     assert_eq!(g.u32(frame + 4).unwrap(), 7, "other types go as they are");

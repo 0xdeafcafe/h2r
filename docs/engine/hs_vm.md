@@ -237,7 +237,7 @@ Vm::update / initialize ──▶ Pass::Pending ──▶ vm.pending(): PendingC
 | Call frame | On the caller's record the root's destination is its own first local (`+0x26`). One frame above it (`+0x2a`) holds the call node, the arguments, the argument index at the count and next datum -1. `0x00209d50` entered with `first` 0 then returns the arguments at once. | `hs_guest::provision` |
 | Call | `evaluate(index, salt << 16 \| slot, 0)`, stdcall, `ret 0Ch`. | `hs_guest::provision` |
 | Answer | The evaluator's `0x00209ae0` casts to the node's type, writes the root's local and pops. The adapter hands that to the VM as `Answer::AtNodeType`, stored uncast. A frame left above the root means the body is not fixed-signature: `Answer::Failed`, and the thread faults. | `hs_guest::answer` |
-| Strings | A string cell is a script-string blob offset or a host-table index (bit 31), never a guest pointer. A string argument reaches the guest as its blob offset plus the scenario's string-data address (`scnr+0x1b4`), the address the load fixup `0x002a0a28` gives it. A string the guest returns inside that data is its offset; the null address and the empty string `[0x470010]` are the empty string; other text is read out and interned with `Vm::host_string`. A string global's guest cell holds the address. Engine text passed to a guest builtin, or held in a global, has no guest address: `unimplemented!`. | `hs_guest::provision`, `hs_guest::string_result`, `hs_runtime::sync_globals` |
+| Strings | A string cell is a script-string blob offset or a host-table index (bit 31), never a guest pointer. A string argument reaches the guest as its blob offset plus the scenario's string-data address (`scnr+0x1b4`), the address the load fixup `0x002a0a28` gives it. A string the guest returns inside that data is its offset; the null address and the empty string `[0x470010]` are the empty string; other text is read out and interned with `Vm::host_string`. A string global's guest cell holds the address. Engine text has a guest address by its host index: slot `i` of a region the feature reserves (`hs_runtime::set_text_region`, 512-byte slots), written when a guest builtin argument, a script global's cell or an external string global needs it. A string external global's pointer is read back as an offset, the empty string or interned text (`Engine::external_text`). | `hs_guest::provision`, `hs_guest::string_result`, `hs_runtime::sync_globals` |
 
 ### The runtime in the game
 
@@ -262,7 +262,10 @@ the random seed `[[0x4e7408]]`, object type and name, new object lists
 `0x00473468`), and the object marking a stored object global does. Retail
 hooks on `0x0020a490` (`HS_GLOBAL_STORED`) run from the VM's write-back
 through `hs_runtime::on_global_stored`. `object_list_from_ai`
-(`0x00272ea0`) and a string external global are `unimplemented!`.
+(`0x00272ea0`) walks the AI squad, squad-group, actor and member tables in
+Rust (`hs_runtime/ai.rs`) and puts each actor's unit and linked object chain
+in a new list. A string external global is the guest pointer
+(`Engine::external_text`, `Engine::text_address`).
 
 Custom-argument builtins (descriptor flag 2) evaluate their own arguments
 and stay `UnsupportedCustom`. Rust bodies (`Bindings::bind`) never park.
@@ -335,8 +338,7 @@ Open items, in the order the game wiring needs them:
    engine effects and identical arena hashes on both architectures per
    the [verification ladder](sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it).
 2. Finish the wiring around the VM: the in-game checkpoint save and
-   revert copy the guest's thread and cell pools, not the VM's state;
-   `object_list_from_ai` and string external globals are not ported; and
+   revert copy the guest's thread and cell pools, not the VM's state; and
    threads the guest creates itself (`0x002097c0`, for command scripts and
    other engine callers) are not in the VM.
 3. Resolve the `+0x1120` gate, the category-4/command-script path

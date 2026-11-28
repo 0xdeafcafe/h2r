@@ -27,10 +27,13 @@
 //! | list references | `+4` of the 12-byte list record | [`GuestEngine::object_list_reference`] |
 //! | external globals | `0x0020a2e0`, `0x0020a490` | [`GuestEngine::external_global_read`], [`GuestEngine::external_global_write`] |
 //! | object marking | `0x0020a490` tail | [`GuestEngine::global_stored`] |
-//! | AI object list | `0x00272ea0` | not ported: `unimplemented!` |
+//! | AI object list | `0x00272ea0` | [`ai::object_list_from_ai`] |
+//! | engine text | none | [`set_text_region`]: one guest slot per host string |
 //!
 //! The VM value is the truth; the guest's thread pool and global cells are
 //! a view of it ([`hs_guest::mirror`], [`sync_globals`]).
+
+mod ai;
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
@@ -40,7 +43,9 @@ use guest_layout::entry::{Cx, EntryError};
 use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
-use hs::vm::{Answer, Cell, Engine, EngineCall, EngineError, HsType, Pass, StringRef, Vm, VmImage};
+use hs::vm::{
+    Answer, Cell, Engine, EngineCall, EngineError, GuestText, HsType, Pass, StringRef, TextRef, Vm, VmImage,
+};
 use hs::{Catalog, Scenario};
 use std::sync::Mutex;
 
@@ -81,6 +86,42 @@ const CODE_END: u32 = 0x0040_0000;
 const EMPTY_STRING: u32 = 0x0047_0010;
 /// The scenario header's string-data address.
 const STRINGS: u32 = 0x1b4;
+
+/// Guest memory for the text the engine makes: a region of `SLOT`-byte
+/// slots, slot `i` holding host string `i` (so a text's address follows from
+/// its index alone, and survives a snapshot load).
+static TEXT: Mutex<(u32, u32)> = Mutex::new((0, 0));
+/// Bytes of one text slot, with its terminator.
+const SLOT: u32 = 0x200;
+
+/// Give the engine's text a region of guest memory (`len` bytes at `base`),
+/// once, when the feature is built.
+pub fn set_text_region(base: u32, len: u32) {
+    *TEXT.lock().unwrap_or_else(|e| e.into_inner()) = (base, len);
+}
+
+/// The guest address of host string `index`, its text written there. The
+/// empty string is the engine's own.
+pub(crate) fn put_text(m: &mut dyn GuestMemory, index: u32, text: &[u8]) -> Result<u32, MemFault> {
+    if index == 0 {
+        return m.u32(EMPTY_STRING);
+    }
+    let (base, len) = *TEXT.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(base != 0, "hs_runtime: text the engine made needs a guest region (set_text_region)");
+    let at = index.checked_mul(SLOT).filter(|at| at + SLOT <= len).unwrap_or_else(|| {
+        panic!("hs_runtime: host string {index} is past the {len:#x}-byte text region")
+    });
+    assert!(
+        (text.len() as u32) < SLOT,
+        "hs_runtime: host string {index} is {} bytes; a text slot holds {}",
+        text.len(),
+        SLOT - 1
+    );
+    let mut bytes = text.to_vec();
+    bytes.push(0);
+    m.write(base + at, &bytes)?;
+    Ok(base + at)
+}
 
 /// What the VM held at a map's load: the tables are leaked for the life of
 /// the process, one set per map load (a few hundred KB).
@@ -263,7 +304,8 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
                 view.1?;
             }
             let strings = with(|r| r.strings).unwrap_or(0);
-            hs_guest::provision(m, &call, reserve, strings)
+            let host = with(|r| r.vm.host_strings().to_vec()).unwrap_or_default();
+            hs_guest::provision(m, &call, reserve, strings, &host)
         })?;
         cx.call(guest).await?;
         pass = cx.write(|m| {
@@ -321,8 +363,10 @@ pub fn sync_globals(m: &mut dyn GuestMemory, vm: &Vm<'_>, strings: u32) -> Resul
             // The guest holds the address of the text.
             value = Cell(match StringRef::from_cell(value) {
                 StringRef::Script(offset) => strings.wrapping_add(offset),
-                StringRef::Host(_) if value == Cell::EMPTY_STRING => m.u32(EMPTY_STRING)?,
-                StringRef::Host(_) => unimplemented!("hs_runtime: a script global holds text the engine made"),
+                StringRef::Host(index) => {
+                    let text = vm.host_strings().get(index as usize).map_or(&[][..], Vec::as_slice);
+                    put_text(m, index, text)?
+                }
             });
         }
         if let Some(at) = cell_address(m, i as u16)? {
@@ -511,8 +555,8 @@ impl Engine for GuestEngine<'_> {
             Ok(list)
         })
     }
-    fn object_list_from_ai(&mut self, _: u32) -> u32 {
-        unimplemented!("hs_runtime: object_list_from_ai (0x00272ea0) reads the AI actor tables, not ported")
+    fn object_list_from_ai(&mut self, ai: u32) -> u32 {
+        self.at(|m| ai::object_list_from_ai(m, ai))
     }
     fn object_list_reference(&mut self, list: u32, delta: i16) {
         self.at(|m| {
@@ -558,12 +602,40 @@ impl Engine for GuestEngine<'_> {
             Ok(match ty.external_storage_width() {
                 1 => Some(Cell(u32::from(m.u8(at)?))),
                 2 => Some(Cell(u32::from(m.u16(at)?))),
-                4 if ty == HsType::STRING => {
-                    unimplemented!("hs_runtime: a string external global holds a guest pointer, not a VM string")
-                }
                 4 => Some(Cell(m.u32(at)?)),
                 _ => None,
             })
+        })
+    }
+    /// The text at a guest pointer: empty, inside the scenario's string
+    /// data (an offset), or read out.
+    fn external_text(&mut self, address: u32, script_len: u32) -> GuestText {
+        self.at(|m| {
+            let base = m.u32(points::SCENARIO.base)?;
+            let strings = m.u32(base.wrapping_add(STRINGS))?;
+            if address >= strings && address - strings < script_len {
+                return Ok(GuestText::Script(address - strings));
+            }
+            if address == 0 || address == m.u32(EMPTY_STRING)? {
+                return Ok(GuestText::Empty);
+            }
+            let mut text = Vec::new();
+            loop {
+                let byte = m.u8(address.wrapping_add(text.len() as u32))?;
+                if byte == 0 {
+                    return Ok(GuestText::Text(text));
+                }
+                text.push(byte);
+            }
+        })
+    }
+    fn text_address(&mut self, text: TextRef<'_>) -> u32 {
+        self.at(|m| match text {
+            TextRef::Script(offset) => {
+                let base = m.u32(points::SCENARIO.base)?;
+                Ok(m.u32(base.wrapping_add(STRINGS))?.wrapping_add(offset))
+            }
+            TextRef::Host { index, text } => put_text(m, index, text),
         })
     }
     fn external_global_write(&mut self, index: u16, ty: HsType, value: Cell) {
