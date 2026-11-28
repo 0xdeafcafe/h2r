@@ -134,11 +134,11 @@ impl RibbonDraw {
                 module: &module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
-                buffers: &[wgpu::VertexBufferLayout {
+                buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: u64::from(stride),
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes,
-                }],
+                })],
             },
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleStrip,
