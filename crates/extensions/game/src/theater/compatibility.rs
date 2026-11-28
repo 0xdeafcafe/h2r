@@ -657,7 +657,7 @@ mod tests {
                 manifest: hooks::Manifest::new("render-aspect", "Recorded simulation fixture"),
                 build: |b: &mut hooks::Builder| {
                     b.guest_alloc(8, runtime::guest::Permissions::RW)?;
-                    b.raw().before(&points::RENDER_FRAME, "frame observer", |_| Ok(hooks::Flow::Continue));
+                    b.raw().observe_before(&points::RENDER_FRAME, "frame observer", |_| ());
                     b.tick().after("recorded tick observer", |_| Ok(()));
                     Ok(())
                 },

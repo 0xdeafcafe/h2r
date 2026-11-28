@@ -101,8 +101,16 @@ a second checkout can be served the first one's build.
   and `sha2`: small codec and checksum crates that tests push whole
   images and maps through. They compile in seconds either way and are
   the classic 10 to 50 times slowdown at `opt-level = 0`.
+- Tests that render every UI screen state to a picture
+  (`ui_kit::screens`' `every_state_draws_without_a_disc` and
+  `preview_and_check_against_the_disc`) take minutes in the unoptimised
+  `game` crate, so they are `#[ignore]`d and run in the disc tier
+  (`cargo xtask test --disc`), not on every test run.
+- To find what a run spends its time on, read the slowest tests from
+  `<target>/nextest/xtask/junit.xml` (each `testcase`'s `time`), then
+  `sample <pid>` a long one to see which functions are hot.
 
-All three change every crate's fingerprint once, so the first build
+The profile settings change every crate's fingerprint once, so the first build
 after this lands is a full rebuild.
 
 ### Build scripts
@@ -459,6 +467,16 @@ What it cannot see: a test that opens a file outside its crate at run
 time through a path the scan does not recognise. The scan covers
 `include!` forms, `#[path]`, and `../` strings joined to
 `CARGO_MANIFEST_DIR` on one line.
+
+After a fix, rerun only what failed rather than the whole package:
+
+    cargo xtask test --failed               # the last run's failed tests
+    cargo xtask test -p game -E 'test(mailbox)'
+
+`--failed` reads the last run's JUnit report
+(`target/nextest/xtask/junit.xml`) and runs each failed test in its own
+package; `-E` passes a nextest filterset. A filtered run skips doctests
+and records nothing in the ledger, since it proves only some tests.
 
 ### 4. The test ledger
 

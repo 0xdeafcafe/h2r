@@ -440,7 +440,8 @@ impl hooks::Feature for RenderHooks {
             if let Some((addr, shown)) = hud_flag.lock().unwrap_or_else(|e| e.into_inner()).take() {
                 let _ = rt.memory().set_u8(addr, shown);
             }
-        });
+        })
+        .after_feature("render-aspect");
 
         // The render's private random stream, shared with `render_rng`'s
         // feature: whichever enters first enters the frame.

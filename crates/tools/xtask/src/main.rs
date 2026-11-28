@@ -38,6 +38,10 @@ Options:
   --no-ledger        test: run every package, and record no pass
   --why              affected: say on stderr which file put each package in the set
   --dry-run          print the packages and the exact commands; run nothing
+  -E, --filter <f>   test: only the tests nextest's filterset <f> picks
+                     (e.g. 'test(mailbox)'); no doctests, no ledger
+  --failed           test: only the tests that failed in the last run, in
+                     their packages (from its JUnit report)
 ";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +55,8 @@ struct Opts {
     no_ledger: bool,
     why: bool,
     dry_run: bool,
+    filter: Option<String>,
+    failed: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Opts> {
@@ -64,6 +70,8 @@ fn parse_args(args: &[String]) -> Result<Opts> {
         no_ledger: false,
         why: false,
         dry_run: false,
+        filter: None,
+        failed: false,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -87,6 +95,8 @@ fn parse_args(args: &[String]) -> Result<Opts> {
             "--web" => o.web = true,
             "--no-ledger" => o.no_ledger = true,
             "--why" => o.why = true,
+            "-E" | "--filter" => o.filter = Some(value("--filter")?),
+            "--failed" => o.failed = true,
             "--dry-run" | "-n" => o.dry_run = true,
             "-h" | "--help" | "help" => o.command = "help".into(),
             f if f.starts_with('-') => bail!("unknown option {f}\n\n{USAGE}"),
@@ -245,7 +255,7 @@ enum Tier {
     Disc,
 }
 
-fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list: bool) -> Command {
+fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list: bool, filter: Option<&str>) -> Command {
     let mut c = proc::cargo(&ws.root);
     if list {
         c.args(["nextest", "list", "--locked", "--profile", "xtask", "--message-format", "json"]);
@@ -255,6 +265,9 @@ fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list
     }
     if tier == Tier::Disc {
         c.args(["--run-ignored", "ignored-only", "-E", "not test(/bench|slow/)"]);
+    }
+    if let Some(f) = filter {
+        c.args(["-E", f]);
     }
     c.args(package_args(ws, packages));
     c
@@ -383,13 +396,15 @@ struct NextestRun {
     pruned: (usize, u64),
 }
 
-fn run_nextest(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, env: &BTreeMap<String, String>) -> Result<NextestRun> {
+fn run_nextest(
+    ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, env: &BTreeMap<String, String>, filter: Option<&str>,
+) -> Result<NextestRun> {
     // The xtask profile's JUnit report (.config/nextest.toml). nextest's
     // store is `target/nextest` under the workspace root whatever
     // CARGO_TARGET_DIR says.
     let junit = ws.root.join("target/nextest/xtask/junit.xml");
     let _ = std::fs::remove_file(&junit);
-    let mut c = nextest_command(ws, packages, tier, false);
+    let mut c = nextest_command(ws, packages, tier, false, filter);
     c.envs(env);
     let ok = proc::run(&mut c)?;
     let cases = match std::fs::read_to_string(&junit) {
@@ -399,7 +414,7 @@ fn run_nextest(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, env: &BT
     let mut skipped = None;
     let mut pruned = (0, 0);
     if cases.is_some() {
-        let mut l = nextest_command(ws, packages, tier, true);
+        let mut l = nextest_command(ws, packages, tier, true, filter);
         l.envs(env);
         if let Ok((true, out)) = proc::output(&mut l)
             && let Ok(v) = serde_json::from_str::<serde_json::Value>(&out)
@@ -427,7 +442,42 @@ fn add_libtest(summary: &mut Summary, blocks: &[report::LibtestBlock], prefix: &
     }
 }
 
+/// `--failed`: the last run's failed tests as a filterset and their
+/// packages, from the JUnit report the run left.
+fn last_failed(ws: &Workspace) -> Result<Option<(String, Vec<String>)>> {
+    let junit = ws.root.join("target/nextest/xtask/junit.xml");
+    let text = std::fs::read_to_string(&junit).with_context(|| format!("--failed reads {}", junit.display()))?;
+    let cases = report::junit_cases(&xml::parse(&text).with_context(|| format!("reading {}", junit.display()))?);
+    Ok(failed_filter(&cases))
+}
+
+fn failed_filter(cases: &[report::Case]) -> Option<(String, Vec<String>)> {
+    let failed: Vec<_> = cases.iter().filter(|c| c.failed).collect();
+    if failed.is_empty() {
+        return None;
+    }
+    let filter = failed.iter().map(|c| format!("(package({}) & test(={}))", c.package, c.name)).collect::<Vec<_>>().join(" | ");
+    let packages: BTreeSet<String> = failed.iter().map(|c| c.package.clone()).collect();
+    Some((filter, packages.into_iter().collect()))
+}
+
 fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
+    let mut o = o.clone();
+    if o.failed {
+        let Some((filter, packages)) = last_failed(ws)? else {
+            println!("xtask: the last run had no failed test");
+            return Ok(true);
+        };
+        println!("xtask: rerunning the last run's failed tests in {}", packages.join(", "));
+        o.filter = Some(filter);
+        o.packages = packages;
+    }
+    // A filtered run proves only some tests: no ledger, no doctests.
+    if o.filter.is_some() {
+        o.no_ledger = true;
+    }
+    let o = &o;
+    let filter = o.filter.as_deref();
     let sel = select(ws, o)?;
     describe(ws, o, &sel);
     let web = o.web || sel.files.iter().any(|f| f.starts_with("web/"));
@@ -455,7 +505,7 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
     }
 
     let checks = if sel.packages.contains("cli") { check_commands(ws) } else { Vec::new() };
-    let docs = doc_packages(ws, &to_run);
+    let docs = if filter.is_some() { BTreeSet::new() } else { doc_packages(ws, &to_run) };
     let disc_dir = git::disc_dir(&ws.root);
     let fixtures = oracle_fixtures(disc_dir.as_deref());
     let disc_vars = disc_env(disc_dir.as_deref(), |v| std::env::var(v).ok(), Path::exists, &fixtures);
@@ -473,14 +523,14 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
             println!("  {}", proc::show(c));
         }
         if !to_run.is_empty() {
-            println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, false)));
-            println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, true)));
+            println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, false, filter)));
+            println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, true, filter)));
         }
         if !docs.is_empty() {
             println!("  {}", proc::show(&doc_command(ws, &docs)));
         }
         if o.disc && !sel.packages.is_empty() {
-            let mut c = nextest_command(ws, &sel.packages, Tier::Disc, false);
+            let mut c = nextest_command(ws, &sel.packages, Tier::Disc, false, None);
             c.envs(&disc_vars);
             println!("  {}", proc::show(&c));
             for (_, _, args, env) in &disc_steps {
@@ -533,7 +583,7 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
     if to_run.is_empty() {
         steps.note("tests", if ledgered.is_empty() { "NOT NEEDED" } else { "LEDGER" }, "no package to run");
     } else {
-        let r = run_nextest(ws, &to_run, Tier::Normal, &BTreeMap::new())?;
+        let r = run_nextest(ws, &to_run, Tier::Normal, &BTreeMap::new(), filter)?;
         if r.pruned.0 > 0 {
             let (n, b) = r.pruned;
             steps.note("prune", "DONE", format!("{n} stale test executables and debug leftovers, {} MiB", b >> 20));
@@ -636,7 +686,7 @@ fn disc_tier(
         return Ok(());
     }
     let mut summary = Summary::new();
-    let r = run_nextest(ws, packages, Tier::Disc, disc_vars)?;
+    let r = run_nextest(ws, packages, Tier::Disc, disc_vars, None)?;
     match &r.cases {
         Some(cases) if !cases.is_empty() => {
             add_cases(&mut summary, cases, r.skipped.as_ref());
@@ -739,6 +789,30 @@ mod tests {
         assert_eq!(parse_args(&[]).unwrap().command, "help");
         assert!(parse_args(&args("test --frobnicate")).is_err());
         assert!(parse_args(&args("test --base")).is_err());
+    }
+
+    #[test]
+    fn a_filter_and_failed_parse() {
+        let o = parse_args(&args("test -E test(mailbox) --failed")).unwrap();
+        assert_eq!(o.filter.as_deref(), Some("test(mailbox)"));
+        assert!(o.failed);
+        assert_eq!(parse_args(&args("test --filter=test(a)")).unwrap().filter.as_deref(), Some("test(a)"));
+    }
+
+    #[test]
+    fn the_failed_filter_names_each_failed_test_in_its_package() {
+        let case = |package: &str, name: &str, failed| report::Case {
+            package: package.into(),
+            name: name.into(),
+            secs: 0.0,
+            failed,
+            output: String::new(),
+        };
+        assert!(failed_filter(&[case("a", "x", false)]).is_none());
+        let (filter, packages) =
+            failed_filter(&[case("game", "m::t", true), case("game", "ok", false), case("boot", "r::u", true)]).unwrap();
+        assert_eq!(filter, "(package(game) & test(=m::t)) | (package(boot) & test(=r::u))");
+        assert_eq!(packages, ["boot", "game"]);
     }
 
     #[test]
