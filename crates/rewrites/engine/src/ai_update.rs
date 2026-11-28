@@ -1,7 +1,5 @@
 //! Tick phase 3, `ai_update` `0x001c83c0` (`AI_UPDATE`), in Rust
-//! (docs/engine/sim-rewrite.md, "AI: the port plan"). The phase's own body
-//! is Rust; the seven AI systems it calls are still the lifted functions,
-//! one guest call each, counted in [`Stats::calls`].
+//! (docs/engine/sim-rewrite.md, "AI: the port plan").
 //!
 //! The guest body, whole (no stack frame, no register inputs to its
 //! callees):
@@ -21,6 +19,8 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use std::sync::Mutex;
+
+pub mod actors;
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x001c_83c0;
@@ -43,6 +43,17 @@ const COUNTDOWN: u32 = 0x22;
 pub const TEARDOWN: u32 = 0x001e_3240;
 /// The systems, in the order the guest calls them.
 pub const SYSTEMS: [u32; 6] = [0x001c_81c0, 0x0020_1c80, 0x0026_8510, 0x001e_2f50, 0x0020_fb30, 0x0029_3830];
+
+/// Guest targets reached directly from the Rust AI bodies.
+pub const GUEST_TARGETS: &[u32] = &[
+    0x001c_81c0,
+    0x0020_1c80,
+    0x0026_8510,
+    0x0029_59c0, 0x001e_2a90, 0x000b_8540, 0x0028_e200, 0x001e_35f0, 0x001e_3b60, 0x001e_34e0,
+    0x0020_fb30,
+    0x0029_3830,
+    0x001e_3240,
+];
 
 /// What one tick's update does, decided from the globals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,28 +117,30 @@ fn count(f: impl FnOnce(&mut Stats)) {
     f(&mut STATS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+async fn guest_system(cx: &Cx, reserve: u32, target: u32) -> Result<(), EntryError> {
+    count(|s| s.calls += 1);
+    cx.call(GuestCall::new(target).reserve(reserve)).await?;
+    Ok(())
+}
+
 /// The phase. `reserve` is the stack the driver keeps below its entry.
 pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
-    let call = |target: u32| GuestCall::new(target).reserve(reserve);
     match cx.read(|m| plan(m))? {
         Plan::Idle | Plan::Off { teardown: false } => {}
         Plan::Off { teardown: true } => {
-            count(|s| {
-                s.teardowns += 1;
-                s.calls += 1;
-            });
-            cx.call(call(TEARDOWN)).await?;
+            count(|s| s.teardowns += 1);
+            guest_system(cx, reserve, TEARDOWN).await?;
             cx.write(|m| set_ran(m, false))?;
         }
         Plan::Run => {
             count(|s| s.runs += 1);
-            for (i, &system) in SYSTEMS.iter().enumerate() {
-                count(|s| s.calls += 1);
-                cx.call(call(system)).await?;
-                if i == 0 {
-                    cx.write(|m| spend_countdown(m))?;
-                }
-            }
+            guest_system(cx, reserve, SYSTEMS[0]).await?;
+            cx.write(|m| spend_countdown(m))?;
+            guest_system(cx, reserve, SYSTEMS[1]).await?;
+            guest_system(cx, reserve, SYSTEMS[2]).await?;
+            actors::run(cx, reserve).await?;
+            guest_system(cx, reserve, SYSTEMS[4]).await?;
+            guest_system(cx, reserve, SYSTEMS[5]).await?;
             cx.write(|m| set_ran(m, true))?;
         }
     }
@@ -149,6 +162,9 @@ mod tests {
         g.map(STACK - 0x8000, 0x10000).map(G, 0x100).map(MODE, 0x100).map(GLOBALS, 4).map(ENGINE, 4);
         g.put_u32(GLOBALS, G).put_u32(ENGINE, MODE).put_u8(MODE + 0xc, mode);
         g.put_u8(G + ON, on).put_u8(G + ENABLED, enabled).put_u8(G + RAN, ran).put_u16(G + COUNTDOWN, countdown as u16);
+        g.put_u32(0x4f55f0, 0x620000);
+        g.put_u32(0x620020, 0);
+        g.put_u32(0x620038, 0);
         g
     }
 
@@ -170,7 +186,7 @@ mod tests {
     fn the_systems_run_in_order_and_the_countdown_falls() {
         let r = tick(guest(1, 1, 0, 1, 3));
         assert!(r.result.is_ok());
-        assert_eq!(targets(&r), SYSTEMS);
+        assert_eq!(targets(&r), [0x001c_81c0, 0x0020_1c80, 0x0026_8510, 0x0029_59c0, 0x0020_fb30, 0x0029_3830]);
         assert_eq!((r.guest.u16(G + COUNTDOWN).unwrap(), r.guest.u8(G + RAN).unwrap()), (2, 1));
     }
 

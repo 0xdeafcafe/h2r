@@ -162,7 +162,6 @@ fn declare_guest(b: &mut Builder) {
         (sim_tick::RECORD_BUILD, "tick_record_build"),
         (sim_tick::RECORD_BEFORE, "tick_record_before"),
         (sim_tick::RECORD_AFTER, "tick_record_after"),
-        (engine::ai_update::TEARDOWN, "ai_teardown"),
         (engine::hs_update::EXECUTE, "hs_execute"),
         (sim_effects::walk::ALIVE, "effects_alive"),
         (sim_effects::walk::CULLED, "effects_culled"),
@@ -182,7 +181,7 @@ fn declare_guest(b: &mut Builder) {
         (engine::post_game::QUIET_B, "post_game_quiet_b"),
         (engine::post_game::LOUD, "post_game_loud"),
     ];
-    calls.extend(engine::ai_update::SYSTEMS.iter().enumerate().map(|(i, &a)| (a, name("ai_system_", &i.to_string()))));
+    calls.extend(engine::ai_update::GUEST_TARGETS.iter().map(|&a| (a, name("ai_", &format!("{a:08x}")))));
     for (addr, label) in calls {
         b.calls_guest_at(addr, label);
     }
@@ -447,6 +446,17 @@ mod tests {
                 sim_tick::guest_phases()
             );
         }
+    }
+
+    #[test]
+    fn ai_guest_systems_stay_within_ledger() {
+        use engine::ai_update::{GUEST_TARGETS, SYSTEMS, TEARDOWN};
+        let allowed: usize = include_str!("../tick-ledger.toml").lines()
+            .find_map(|line| line.strip_prefix("guest_systems = "))
+            .expect("AI system budget").parse().expect("system count");
+        let calls = SYSTEMS.into_iter().chain([TEARDOWN])
+            .filter(|entry| GUEST_TARGETS.contains(entry)).count();
+        assert!(calls <= allowed, "{calls} direct AI systems exceed {allowed}");
     }
 
     #[test]

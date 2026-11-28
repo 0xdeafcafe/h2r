@@ -9,3 +9,7 @@
 menu = 21
 multiplayer = 21
 campaign = 21
+
+# Direct lifted entries among the six AI systems and their teardown.
+[ai_update]
+guest_systems = 6
