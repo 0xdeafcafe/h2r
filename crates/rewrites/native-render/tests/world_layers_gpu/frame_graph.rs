@@ -157,3 +157,127 @@ fn a_stage_that_samples_its_attachment_panics_by_name() {
     ]);
     renderer.capture_frame(&mut f, (640, 480));
 }
+
+mod object_shadows {
+    use std::sync::Arc;
+
+    use frame_scene::{NearbyCaster, NodeMatrix, RenderCamera, SceneBuilder, SceneId, Stamp, ViewKey, ViewKind};
+    use frame_types::{Slot, SlotAt, TargetRef};
+    use gfx::GfxContext;
+    use gfx::present_camera::Present;
+    use native_render::model::{Model, ModelDraw, ModelVertex};
+    use native_render::sun_casters::{self, CasterMesh, CasterModels, ReceiverKey, ReceiverMesh, SharedModels, SharedWorld, WorldPart, WorldReceivers};
+    use native_render::sun_tiles::SunCaster;
+    use native_render::world::Owner;
+    use native_render::{Frame, FrameOp, Renderer};
+
+    use super::Probe;
+
+    const DEFINITION: u32 = 0xe500_0002;
+
+    /// A unit triangle over (4, 0, 0) on node 0.
+    struct Models(Model);
+    impl CasterModels for Models {
+        fn model(&self, definition: u32) -> Option<&Model> {
+            (definition == DEFINITION).then_some(&self.0)
+        }
+    }
+
+    fn triangle() -> Model {
+        let v = |p: [f32; 3]| ModelVertex { position: p, normal: [0.0, 0.0, 1.0], weights: [1.0, 0.0, 0.0, 0.0], ..Default::default() };
+        Model {
+            vertices: vec![v([3.5, -0.5, 0.0]), v([4.5, -0.5, 0.0]), v([4.0, 0.5, 0.0])],
+            indices: vec![0, 1, 2],
+            draws: vec![ModelDraw { material: 0, first_index: 0, index_count: 3 }],
+            inverse_binds: vec![NodeMatrix::IDENTITY],
+            ..Default::default()
+        }
+    }
+
+    /// The ground under the caster, a structure part of every cluster.
+    struct Ground(Arc<CasterMesh>);
+    impl WorldReceivers for Ground {
+        fn shadow_parts(&self, _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
+            vec![ReceiverMesh { key: ReceiverKey::World(Owner::Cluster(0), 0), mesh: Arc::clone(&self.0), centre: [4.0, 0.0, -1.0], radius: 3.0 }]
+        }
+        fn part(&self, _: Owner, _: u8) -> Option<WorldPart> {
+            None
+        }
+    }
+
+    fn ground() -> CasterMesh {
+        CasterMesh {
+            positions: vec![[2.0, -2.0, -1.0], [6.0, -2.0, -1.0], [6.0, 2.0, -1.0], [2.0, 2.0, -1.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            indices: vec![0, 1, 2, 0, 2, 3],
+        }
+    }
+
+    /// A game view looking along x at a caster lit from straight above.
+    fn scene(epoch: u64, casters: Vec<NearbyCaster>) -> Arc<frame_scene::FrameScene> {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId { map_epoch: epoch, ..SceneId::default() });
+        let camera = RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        };
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+        b.add_nearby_casters(casters).unwrap();
+        b.seal(Stamp::default()).unwrap()
+    }
+
+    fn caster() -> NearbyCaster {
+        NearbyCaster {
+            handle: 0x0001_0007,
+            definition: DEFINITION,
+            nodes: vec![NodeMatrix::IDENTITY],
+            sphere: ([4.0, 0.0, 0.0], 1.0),
+            towards_light: [0.0, 0.0, 1.0],
+            strength: 0.8,
+        }
+    }
+
+    /// The view's opaque block, then the graph's object shadows: the
+    /// caster's tile drawn into the atlas and the ground's receiver draw.
+    #[test]
+    fn the_shadow_stage_runs_for_a_view_with_casters() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let mut renderer = Renderer::new(ctx, (640, 480));
+        let epoch = 0x5ad0_0002;
+        let models: SharedModels = Arc::new(Models(triangle()));
+        let world: SharedWorld = Arc::new(Ground(Arc::new(ground())));
+        sun_casters::set_models(epoch, Some(&models));
+        sun_casters::set_world(epoch, Some(&world));
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut draw = |casters: Vec<NearbyCaster>| {
+            let ops = vec![
+                FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+                FrameOp::Stage {
+                    slot: SlotAt { slot: Slot::Opaque, view: 0 },
+                    stage: Box::new(Probe { seen: Arc::clone(&seen), only: None }),
+                },
+            ];
+            let present = Present::Guest { image: None, reference: false };
+            let mut f = Frame { scene: scene(epoch, casters), ops, present };
+            renderer.capture_frame(&mut f, (640, 480)).report
+        };
+
+        let report = draw(vec![caster()]);
+        assert_eq!(report.stages, 2, "the probe, then the object shadows");
+        assert_eq!(report.draws, 2, "one tile, one receiver");
+
+        let report = draw(vec![caster()]);
+        assert_eq!((report.stages, report.draws), (2, 1), "the tile is kept: only the receiver draws");
+
+        let report = draw(Vec::new());
+        assert_eq!(report.stages, 1, "a view without casters has no shadow stage");
+        sun_casters::set_models(epoch, None);
+        sun_casters::set_world(epoch, None);
+    }
+}

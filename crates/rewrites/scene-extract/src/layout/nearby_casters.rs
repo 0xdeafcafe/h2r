@@ -1,5 +1,9 @@
-//! Shadow-only instances from the live object pool. The root, sphere and
-//! lighting sample reads follow the mask draw (0x32350) and 0x3dc90.
+//! A game view's object shadow casters from the live object pool
+//! (`GuestRead::with_sim_objects`): every eligible root whose sphere meets
+//! the view's frustum, and every one outside it whose shadow can reach the
+//! view. The root, sphere and lighting sample reads follow the mask draw
+//! (0x32350) and 0x3dc90. The frame graph's object-shadow stage draws them
+//! (`native_render::frame_graph`, docs/graphics/native-renderer.md).
 use super::{object_nodes::TAG_INSTANCES, objects};
 use crate::GuestRead;
 use frame_scene::{Camera, NearbyCaster};
@@ -55,7 +59,9 @@ fn candidate(
         return None;
     }
     let gaps = planes.map(|p| -distance(p, c) - r);
-    if !gaps.iter().any(|&g| g > 0.0) || gaps.iter().any(|&g| g > REACH) {
+    // In the frustum: no half space has the whole sphere outside it.
+    let inside = !gaps.iter().any(|&g| g > 0.0);
+    if gaps.iter().any(|&g| g > REACH) {
         return None;
     }
 
@@ -97,7 +103,17 @@ fn candidate(
         return None;
     }
     let towards_light = dir.map(|x| x / len);
-    // Clip the swept sphere to all six half spaces over one common interval.
+    if inside {
+        return Some(NearbyCaster {
+            handle,
+            definition,
+            sphere: (c, r),
+            nodes: objects::read_nodes(pool, body)?,
+            towards_light,
+            strength,
+        });
+    }
+    // Outside it: clip the swept sphere to all six half spaces over one common interval.
     let (mut enter, mut exit) = (0f32, REACH);
     for (p, g) in planes.iter().zip(gaps) {
         let speed = -distance([p[0], p[1], p[2], 0.0], towards_light);
@@ -171,8 +187,10 @@ mod tests {
             let travel = if seed & 1 == 0 { 1.0 } else { -1.0 };
             m.f(sample + 0xc, -travel);
             m.f(BODIES + 0x30, cam.position[0] + depth);
-            let expected =
-                depth + 0.5 < cam.near && travel > 0.0 && depth + 0.5 + REACH >= cam.near;
+            // In front of the near plane the sphere is in view and casts;
+            // behind it only a sweep towards the view within reach does.
+            let in_view = depth + 0.5 >= cam.near;
+            let expected = in_view || (travel > 0.0 && depth + 0.5 + REACH >= cam.near);
             let got = extract(&m, &cam);
             assert_eq!(
                 got.first().map(|c| c.handle),

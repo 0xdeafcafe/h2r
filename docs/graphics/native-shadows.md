@@ -117,6 +117,27 @@ A shadow that does not plan panics by cause (`lights: object_shadow plan <cause>
 
 `the_cut_casters_object_shadow_groups_equal_the_guests_layer_build` (`native_lights/walk.rs`) checks the planned groups against the guest's layer build.
 
+### The object shadows in the one frame
+
+`render_bridge::one_frame` draws the object shadows from Rust data, on the sun tiles' pass. No guest list, caster or layer runs for them.
+
+```mermaid
+flowchart LR
+  E["game_record: nearby_casters::extract"] --> S["FrameScene::nearby_casters"]
+  S --> P["frame_graph::shadows::plan: a stage after the view's last opaque stage"]
+  P --> T["caster meshes into the depth atlas (SunShadows)"]
+  T --> R["receivers multiply the scene colour"]
+```
+
+| Part | What it does | Code |
+|---|---|---|
+| Casters | At a game view's open, every eligible root (`GuestRead::with_sim_objects`) whose sphere meets the frustum, or lies outside it with a shadow that reaches it; up to 32, creatures excluded | `scene_extract::layout::nearby_casters`, `render_bridge::scene_step::game_record` |
+| Stage | One per game view with a caster above retail's draw threshold, after its last opaque stage; none when the map's caster models or world receivers are not offered (`sun_casters::models_for`, `world_for`) | `native_render::frame_graph::shadows` |
+| Tiles | Each caster skinned on the CPU and drawn into its tile of one depth atlas along its lighting sample's direction; the frame's first stage plans every view's tiles and redraws the changed ones | `sun_tiles`, `sun_tiles_gpu::SunShadows` |
+| Receivers | The structure parts of the view's clusters and the view's instances (the caster too) that the tile reaches, at the scene's W-buffer depth | `sun_casters::WorldReceivers::shadow_parts`, `SunShadows::prepare_receivers` |
+
+The design of the tiles is [e3-lighting-sun.md](e3-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: the shadows draw after the opaque block, so layer 7 is shadowed too (retail draws its shadows before layer 7); retail's distance fade and its four-caster ranking are not applied; creatures' ground shadows are not drawn. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
+
 ### Shadow entries
 
 Layers 10, 11 and 14 take the same entries as diffuse and specular:
