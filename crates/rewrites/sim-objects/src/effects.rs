@@ -221,7 +221,7 @@ mod tests {
     use super::*;
     use guest_layout::FlatRam;
 
-    const BASE: u32 = 0x1000_0000;
+    const BASE: u32 = 0x004e_0000;
     const HEADER: u32 = BASE + 0x1000;
     const DATA: u32 = BASE + 0x2000;
     const BITMAP: u32 = BASE + 0x1800;
@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn no_array_pointer_is_no_table_and_a_delete_scatters_as_free() {
-        let empty = FlatRam::new(BASE, 0x1000);
+        let empty = FlatRam::new(BASE, 0x1_0000);
         assert!(EffectTable::import(&empty).unwrap().is_none());
         let mut ram = guest();
         let mut t = EffectTable::import(&ram).unwrap().unwrap();

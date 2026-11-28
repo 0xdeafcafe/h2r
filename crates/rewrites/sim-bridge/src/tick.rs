@@ -179,7 +179,7 @@ mod tests {
     fn the_rust_bodies_always_run() {
         assert!(BODIES.rust);
         let rust: Vec<_> = SYSTEMS.iter().filter(|p| p.owner == Owner::Rust).map(|p| p.name).collect();
-        assert_eq!(rust, ["ai", "script_scheduler", "effects", "post_game", "countdown_requests"]);
+        assert_eq!(rust, ["ai", "script_scheduler", "effects", "post_game", "first_person", "countdown_requests"]);
     }
     use guest_layout::memory::GuestMemory;
     use guest_layout::testing::FakeGuest;
@@ -193,6 +193,8 @@ mod tests {
     fn guest(tick: u32) -> FakeGuest {
         let mut g = FakeGuest::new();
         g.map(STACK - 0x8000, 0x10000).map(0x0051_0000, 0x1000).map(TIME, 0x1000);
+        // The Havok memory system's globals: a tick reads the heap in at its exit (no heap: base 0).
+        g.map(sim_havok::heap::GLOBALS & !0xfff, 0x1000);
         g.put_u32(points::GAME_TIME.base, TIME).put_u32(TIME + 8, tick).put_f32(TIME + 4, 0.25);
         g.put_u32(points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
         g
@@ -299,7 +301,7 @@ mod tests {
         use engine::tick_poses::{BODY_FLAGS, DIRTY, HOLD, PARENT};
         let (pool, slots) = (0x0060_0000, 0x0060_1000);
         let mut g = guest(5);
-        g.put_u32(points::OBJECTS.base, pool).put_u32(pool + 0x38, 3).put_u32(pool + 0x44, slots);
+        g.put_u32(points::OBJECTS.base, pool).put_u32(pool + 0x24, 12).put_u32(pool + 0x38, 3).put_u32(pool + 0x44, slots);
         for (i, flags) in [DIRTY, DIRTY | HOLD, DIRTY].into_iter().enumerate() {
             let (slot, body) = (slots + 12 * i as u32, 0x0061_0000 + 0x100 * i as u32);
             g.put_u16(slot, 7).put_u32(slot + 8, body);

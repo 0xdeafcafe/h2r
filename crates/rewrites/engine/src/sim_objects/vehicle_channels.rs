@@ -845,7 +845,10 @@ mod tests {
                     made.push(Made { target, ebx: c.ebx, edi: c.edi, args });
                     let pop = match target {
                         CHANNEL_FIND => {
-                            g.set_u32(0x7100 + 4 * finds, 0x100 + finds).unwrap();
+                            // Channel C's find (the third) answers a record whose high half is
+                            // none: the record's word `+40e` is that half once it is stored.
+                            let none = if finds == 2 { 0xffff_0000 } else { 0 };
+                            g.set_u32(0x7100 + 4 * finds, none | (0x100 + finds)).unwrap();
                             c.eax = 0x7100 + 4 * finds;
                             finds += 1;
                             4
@@ -904,10 +907,10 @@ mod tests {
     fn a_changed_animation_finds_the_channels_and_each_live_one_calls_back() {
         let mut g = guest();
         let mut c = vehicle(&mut g, GRAPH);
-        // Channel C (`+40e`) none. The tail's records (`+288 + 194`, body
+        // Channel C (`+40e`, the high half of its stored record) is made none by
+        // its find, below. The tail's records (`+288 + 194`, body
         // `+41c`) are the three indexed lookups' stores (`+404 + 4 * 6`),
         // so the run writes them: `0x200 + k`, each live (high word 0).
-        g.set_u16(BODY + 0x40e, 0xffff).unwrap();
         let tail = BODY + 0x288;
         g.set_u32(tail, f(0.5)).unwrap();
         // The weights: `+35c`, and `+360` and `+364` over `+20c`.
@@ -932,7 +935,7 @@ mod tests {
         assert_eq!(targets, expected);
         assert_eq!(g.u32(BODY + 0x400).unwrap(), ANIMATION);
         let stored: Vec<u32> = (0..9).map(|i| g.u32(BODY + 0x404 + 4 * i).unwrap()).collect();
-        assert_eq!(stored, [0x100, 0x101, 0x102, 0x103, 0x104, 0x105, 0x200, 0x201, 0x202]);
+        assert_eq!(stored, [0x100, 0x101, 0xffff_0102, 0x103, 0x104, 0x105, 0x200, 0x201, 0x202]);
         // The finds' ids, and the binds' animations (the named records).
         let ids: Vec<u32> = made.iter().filter(|m| m.target == CHANNEL_FIND).map(|m| m.args[0]).collect();
         assert_eq!(ids, [FIND_KIND; 6]);

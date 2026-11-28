@@ -50,6 +50,9 @@ impl Pool {
         a.set(&mut ram, DatumArray::ELEMENT_SIZE, ObjectHeader::SIZE as i32).unwrap();
         a.set(&mut ram, DatumArray::DATA, DATA).unwrap();
         a.set(&mut ram, DatumArray::BITMAP, BITMAP).unwrap();
+        // `data_initialize` seeds `next_salt` (+0x40) with the name | 0x8000.
+        let seed = crate::table::OBJECT_NAME | 0x8000;
+        ram.write_bytes(POOL + 0x40, &seed.to_le_bytes()).unwrap();
         let mut pool = Pool { ram };
         pool.set_tag_count(i32::from(TAGS));
         pool

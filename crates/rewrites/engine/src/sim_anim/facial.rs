@@ -390,6 +390,11 @@ mod tests {
         let c = sequence(&mut g, &[&[(0, 5000)]]);
         // Last tick: track 0 at 64/128 = 0.5; now 0.5 again at half
         // weight stays 0.5. A fresh state at half weight gives 0.25.
+        // Slots 1..12 hold no track (-1): retail reads every slot in order and
+        // a later slot naming track 0 would replace its previous value.
+        for slot in 1..12 {
+            g.put_u8(CHANNEL + 0x14 + slot, 0xff);
+        }
         g.put_u8(CHANNEL + 0x14, 0).put_u8(CHANNEL + 0x20, 64);
         blend(&mut g, CHANNEL, c, 0, HALF, false).unwrap();
         assert_eq!(slots(&g).1[0], 64);
@@ -479,8 +484,10 @@ mod tests {
         assert_eq!(g.u8(OBJECT + STATE + 0x30 + 0x20), Ok(60));
         g.put_f32(UNIT_DEF + 0x1e4, 0.5);
         unit_sequence(&mut g, UNIT, 0xe100_0001, c, 0).unwrap();
-        // 60/128 + (0.5 - 60/128) * 0.5 = 0.484375 -> 62.
-        assert_eq!(g.u8(OBJECT + STATE + 0x30 + 0x20), Ok(62));
+        // The first blend left slots 1..12 as track 0 with value 0, and retail
+        // reads the slots in order, so track 0's previous value is the last
+        // slot's 0: 0 + (0.5 - 0) * 0.5 = 0.25 -> 32.
+        assert_eq!(g.u8(OBJECT + STATE + 0x30 + 0x20), Ok(32));
     }
 
     #[test]

@@ -37,13 +37,14 @@ fn guest() -> FlatRam {
     let mut ram = FlatRam::from_bytes(BASE, bytes);
     put(&mut ram, HEAP, HEAP_AT);
     put(&mut ram, HEAP_AT + 0x30, 1000);
-    put(&mut ram, HEAP_AT + 0x34, block(3));
-    put(&mut ram, HEAP_AT + 0x38, block(0));
+    // `+34` the lowest block, `+38` the highest; a block's `+8` links up, `+c` down (18e4f0).
+    put(&mut ram, HEAP_AT + 0x34, block(0));
+    put(&mut ram, HEAP_AT + 0x38, block(3));
     for (slot, size) in [(0u32, 0x140u32), (1, 0x150), (2, 0x160), (3, 0x170)] {
         let b = block(slot);
         put(&mut ram, b, size);
-        put(&mut ram, b + 8, if slot == 0 { 0 } else { block(slot - 1) });
-        put(&mut ram, b + 0x0c, if slot == 3 { 0 } else { block(slot + 1) });
+        put(&mut ram, b + 8, if slot == 3 { 0 } else { block(slot + 1) });
+        put(&mut ram, b + 0x0c, if slot == 0 { 0 } else { block(slot - 1) });
     }
     ram
 }
@@ -100,9 +101,9 @@ fn free_a_middle_block_relinks_its_neighbours_and_returns_its_size() {
     let mut ram = guest();
     free_in_guest(&mut ram, handle(1, 0xef63)).unwrap();
     assert_eq!(word(&ram, HEAP_AT + 0x30), 1000 + 0x150);
-    assert_eq!(word(&ram, block(0) + 0x0c), block(2));
-    assert_eq!(word(&ram, block(2) + 8), block(0));
-    assert_eq!((word(&ram, HEAP_AT + 0x34), word(&ram, HEAP_AT + 0x38)), (block(3), block(0)));
+    assert_eq!(word(&ram, block(0) + 8), block(2));
+    assert_eq!(word(&ram, block(2) + 0x0c), block(0));
+    assert_eq!((word(&ram, HEAP_AT + 0x34), word(&ram, HEAP_AT + 0x38)), (block(0), block(3)));
     // The datum is gone: slot 1 free, three live.
     let t = table(&ram);
     assert_eq!(t.len(), 3);
@@ -113,11 +114,11 @@ fn free_a_middle_block_relinks_its_neighbours_and_returns_its_size() {
 fn free_the_head_and_the_tail_move_the_pool_ends() {
     let mut ram = guest();
     free_in_guest(&mut ram, handle(0, 0xef62)).unwrap();
-    assert_eq!(word(&ram, HEAP_AT + 0x38), block(1));
-    assert_eq!(word(&ram, block(1) + 8), 0);
+    assert_eq!(word(&ram, HEAP_AT + 0x34), block(1));
+    assert_eq!(word(&ram, block(1) + 0x0c), 0);
     free_in_guest(&mut ram, handle(3, 0xef65)).unwrap();
-    assert_eq!(word(&ram, HEAP_AT + 0x34), block(2));
-    assert_eq!(word(&ram, block(2) + 0x0c), 0);
+    assert_eq!(word(&ram, HEAP_AT + 0x38), block(2));
+    assert_eq!(word(&ram, block(2) + 8), 0);
     assert_eq!(word(&ram, HEAP_AT + 0x30), 1000 + 0x140 + 0x170);
 }
 
