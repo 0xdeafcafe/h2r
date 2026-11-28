@@ -144,7 +144,9 @@ fn a_truncated_or_trailing_section_is_refused() {
 /// The typed views read the pool as they read the arena.
 #[test]
 fn players_mem_reads_as_the_arena_does() {
-    let ram = arena(&[0xec70, 0, 0xec72], 0xec73, 1);
+    let mut ram = arena(&[0xec70, 0, 0xec72], 0xec73, 1);
+    // The marker bytes put slot 2's LEAVING bit (flags bit 1) up; clear the flags word.
+    w(&mut ram, DATA + 2 * PLAYER_SIZE + 2, &[0, 0]);
     let s = PlayersState::import(&ram).unwrap().unwrap();
     let mem = PlayersMem::new(&s);
     let array = DatumArray::at(guest_layout::global::PLAYERS.pointer(&mem).unwrap().unwrap());
