@@ -215,26 +215,6 @@ pub(super) fn take(ret: u32) -> Option<Taken> {
     }
 }
 
-/// The item body made the light's lists: the scene's light from the
-/// hand-off and `items`' layers, then the check against memory.
-pub(super) fn made(mem: &dyn GuestMemory, taken: &Taken, items: &LightItems) {
-    let Some(source) = Source::handed(
-        mem,
-        &taken.passes,
-        items.receivers.layers,
-        items.casters.layers,
-    ) else {
-        guest_made(taken, Refusal::Memory);
-        return;
-    };
-    super::open_light(mem, &source, taken.entry.fpu(), taken.serial);
-    SceneList::LightHandoff.count(SceneListResult::Native);
-    SceneList::LightHandoff.count(SceneListResult::Compared);
-    if Source::observed(mem, &taken.entry) != Some(source) {
-        SceneList::LightHandoff.count(SceneListResult::Mismatch);
-    }
-}
-
 /// Read the guest-built lists once the same light reaches its constants.
 pub(super) fn defer(entry: Entry, serial: u64) {
     OBSERVE.set(Some((entry, serial)));
