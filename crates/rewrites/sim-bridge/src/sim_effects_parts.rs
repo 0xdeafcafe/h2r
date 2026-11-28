@@ -576,7 +576,6 @@ impl Feature for SimEffectsParts {
         b.calls_guest_slice(GUEST_CALLS);
         // The effect walk's four callees, through their own arm.
         crate::effect_update::install(b);
-        crate::sim_effect_bodies::install(b);
         b.raw().observe_before(&points::CACHE_TAGS_LOAD, "effect part arm: reset", |_| {
             parts().reset();
             sim_effects::scene::QUEUE.lock().unwrap_or_else(|e| e.into_inner()).clear();
