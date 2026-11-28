@@ -26,7 +26,7 @@ impl scene_extract::GuestRead for Read<'_> {
 
 fn refusal(why: Decline) -> Refusal {
     match why {
-        Decline::Unread => Refusal::Memory,
+        Decline::Unread(_) => Refusal::Memory,
         _ => Refusal::Layout,
     }
 }

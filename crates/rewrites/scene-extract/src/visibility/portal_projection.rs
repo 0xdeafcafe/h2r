@@ -2,6 +2,7 @@
 //! tangent space. The frustum already contains the world-to-view transform
 //! and the polygon that bounds the view, including off-centre projections.
 
+use super::read::required;
 use super::Decline;
 use super::flood::{Facing, MAX_CORNERS, Point, Projected, Rect, Tuning};
 use super::graph::Portal;
@@ -46,7 +47,7 @@ fn floats<const N: usize>(mem: &dyn GuestRead, base: u32) -> Result<[f32; N], De
     let mut values = [0.0; N];
     for (i, value) in values.iter_mut().enumerate() {
         let addr = base.checked_add(4 * i as u32).ok_or(Decline::Layout)?;
-        *value = f32_at(mem, addr).ok_or(Decline::Unread)?;
+        *value = required!(f32_at, mem, addr)?;
         if !value.is_finite() {
             return Err(Decline::Frusta);
         }
@@ -71,7 +72,7 @@ impl Projection {
                 return Err(Decline::Frusta);
             }
         }
-        let count = u32_at(mem, field(0x198)?).ok_or(Decline::Unread)?;
+        let count = required!(u32_at, mem, field(0x198)?)?;
         // The inline polygon occupies the last 32 bytes of the record.
         if !(3..=4).contains(&count) {
             return Err(Decline::Frusta);
@@ -79,11 +80,11 @@ impl Projection {
         let polygon = (0..count)
             .map(|i| floats(mem, field(0x19c + 8 * i)?))
             .collect::<Result<Vec<_>, _>>()?;
-        let far = match u8_at(mem, field(0x84)?).ok_or(Decline::Unread)? {
+        let far = match required!(u8_at, mem, field(0x84)?)? {
             0 => None,
             _ => Some(floats::<1>(mem, field(0x88)?)?[0]),
         };
-        let initial_rect = ptr_at(mem, INITIAL_RECT).ok_or(Decline::Unread)?;
+        let initial_rect = required!(ptr_at, mem, INITIAL_RECT)?;
         let [near_tolerance] = floats(mem, NEAR_TOLERANCE_OPERAND)?;
         let [edge_tolerance] = floats(mem, EDGE_TOLERANCE_OPERAND)?;
         let [negative_unit] = floats(mem, FRUSTUM_NEGATIVE_UNIT)?;

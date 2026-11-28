@@ -1,6 +1,7 @@
 //! The window written by 0x00163db0 at the portal walk's materialization
 //! call. Offsets 4..16 and 32..36 belong to the caller.
 
+use super::read::required;
 use super::flood::Rect;
 use super::frusta::{self, Frustum, Inputs};
 use super::{Decline, guest, read};
@@ -46,8 +47,7 @@ impl Window {
 fn words<const N: usize>(mem: &dyn GuestRead, base: u32) -> Result<[u32; N], Decline> {
     let mut out = [0; N];
     for (i, word) in out.iter_mut().enumerate() {
-        *word = read::u32_at(mem, base.checked_add(4 * i as u32).ok_or(Decline::Layout)?)
-            .ok_or(Decline::Unread)?;
+        *word = required!(read::u32_at, mem, base.checked_add(4 * i as u32).ok_or(Decline::Layout)?)?;
         if !f32::from_bits(*word).is_finite() {
             return Err(Decline::Frusta);
         }
@@ -64,11 +64,11 @@ impl WindowInputs {
     ) -> Result<Self, Decline> {
         let field = |n| frustum.checked_add(n).ok_or(Decline::Layout);
         let [far] = words(mem, field(0x88)?)?;
-        let clip = match read::u8_at(mem, field(0x6c)?).ok_or(Decline::Unread)? {
+        let clip = match required!(read::u8_at, mem, field(0x6c)?)? {
             0 => None,
             _ => Some(words(mem, field(0x74)?)?),
         };
-        let bounds = read::ptr_at(mem, guest::FRUSTUM_BOUNDS).ok_or(Decline::Unread)?;
+        let bounds = required!(read::ptr_at, mem, guest::FRUSTUM_BOUNDS)?;
         Ok(Self {
             ordinal,
             rect: words(mem, rect)?,

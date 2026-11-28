@@ -94,7 +94,7 @@ fn select(
         return Err(Refusal::Unsupported);
     }
     let invalid = |d| match d {
-        visibility::Decline::Unread => Refusal::Memory,
+        visibility::Decline::Unread(_) => Refusal::Memory,
         _ => Refusal::Layout,
     };
     let graph = graph.graph(&Read(mem), generation, bsp).map_err(invalid)?;

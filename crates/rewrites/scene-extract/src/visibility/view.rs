@@ -10,6 +10,7 @@
 //! the field-of-view factors, the lens constants, the mode's radius) is
 //! read from the running image each frame, never committed.
 
+use super::read::required;
 use std::fmt;
 
 use frame_scene::RenderCamera;
@@ -91,7 +92,7 @@ pub const VIS_RADIUS: u32 = super::guest::VIS_SPHERE_RADIUS;
 /// counts the reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decline {
-    Unread,
+    Unread(super::ReadSite),
     /// A count, index or link outside the guest's arrays.
     Layout,
     /// A cinematic view: its camera is the cinematic's.
@@ -103,8 +104,12 @@ pub enum Decline {
 }
 
 impl Decline {
+    fn field(name: &'static str) -> Self {
+        Self::Unread(super::ReadSite::Field(name))
+    }
+
     pub const ALL: [Decline; 5] = [
-        Self::Unread,
+        Self::Unread(super::ReadSite::Field("guest memory")),
         Self::Layout,
         Self::Cinematic,
         Self::NoObserver,
@@ -113,7 +118,7 @@ impl Decline {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Unread => "unread",
+            Self::Unread(_) => "unread",
             Self::Layout => "layout",
             Self::Cinematic => "cinematic",
             Self::NoObserver => "no_observer",
@@ -212,7 +217,7 @@ pub fn compare(rust: &ViewRecord, guest: &ViewRecord) -> RecordParity {
 }
 
 fn half_at(mem: &dyn GuestRead, addr: u32) -> Result<i16, Decline> {
-    u16_at(mem, addr).map(|h| h as i16).ok_or(Decline::Unread)
+    required!(u16_at, mem, addr).map(|h| h as i16)
 }
 
 fn rect_at(mem: &dyn GuestRead, addr: u32) -> Result<[i16; 4], Decline> {
@@ -224,7 +229,7 @@ fn rect_at(mem: &dyn GuestRead, addr: u32) -> Result<[i16; 4], Decline> {
 }
 
 fn f32_read(mem: &dyn GuestRead, addr: u32) -> Result<f32, Decline> {
-    f32_at(mem, addr).ok_or(Decline::Unread)
+    required!(f32_at, mem, addr)
 }
 
 /// Whether the camera override holds (`0x00223080`'s test, less its last
@@ -233,8 +238,8 @@ fn override_active(mem: &dyn GuestRead) -> Result<bool, Decline> {
     let Some(o) = ptr_at(mem, CAMERA_OVERRIDE) else {
         return Ok(false);
     };
-    let on = u8_at(mem, at(o, 0x1120).ok_or(Decline::Layout)?).ok_or(Decline::Unread)?;
-    let kind = u32_at(mem, at(o, 8).ok_or(Decline::Layout)?).ok_or(Decline::Unread)?;
+    let on = required!(u8_at, mem, at(o, 0x1120).ok_or(Decline::Layout)?)?;
+    let kind = required!(u32_at, mem, at(o, 8).ok_or(Decline::Layout)?)?;
     Ok(on != 0 && kind == 3)
 }
 
@@ -250,8 +255,8 @@ fn viewport_layout(
         1
     } else {
         let count = crate::guest::with_players(mem, |players| sim_state::local_player_count(players))
-            .map_err(|_| Decline::Unread)?
-            .ok_or(Decline::Unread)?;
+            .map_err(|_| Decline::field("local player count"))?
+            .ok_or(Decline::field("local player count"))?;
         i32::from(count).clamp(1, 4)
     };
     if index >= count as u32 {
@@ -324,17 +329,16 @@ pub struct LensInputs {
 
 impl LensInputs {
     pub fn read(mem: &dyn GuestRead) -> Result<Self, Decline> {
-        let u = Decline::Unread;
         let override_lens = match ptr_at(mem, CAMERA_OVERRIDE) {
             Some(o) => {
-                u8_at(mem, at(o, 1).ok_or(Decline::Layout)?).ok_or(u)? != 0
-                    && u16_at(mem, at(o, 2).ok_or(Decline::Layout)?).ok_or(u)? != u16::MAX
-                    && u32_at(mem, at(o, 8).ok_or(Decline::Layout)?).ok_or(u)? == 3
+                required!(u8_at, mem, at(o, 1).ok_or(Decline::Layout)?)? != 0
+                    && required!(u16_at, mem, at(o, 2).ok_or(Decline::Layout)?)? != u16::MAX
+                    && required!(u32_at, mem, at(o, 8).ok_or(Decline::Layout)?)? == 3
             }
             None => false,
         };
         let display_flag = match ptr_at(mem, lens::DISPLAY) {
-            Some(d) => u8_at(mem, at(d, 5).ok_or(Decline::Layout)?).ok_or(u)? != 0,
+            Some(d) => required!(u8_at, mem, at(d, 5).ok_or(Decline::Layout)?)? != 0,
             None => false,
         };
         Ok(Self {
@@ -344,7 +348,7 @@ impl LensInputs {
             offset_scale: f32_read(mem, lens::OFFSET_SCALE)?,
             anamorphic: f32_read(mem, lens::ANAMORPHIC)?,
             anamorphic_tan: f32_read(mem, lens::ANAMORPHIC_TAN)?,
-            widescreen: u8_at(mem, lens::WIDESCREEN).ok_or(u)? != 0,
+            widescreen: required!(u8_at, mem, lens::WIDESCREEN)? != 0,
             display_flag,
             override_lens,
         })
@@ -385,12 +389,12 @@ pub fn projection_terms(fov: f32, viewport: [i16; 4], k: &LensInputs) -> [f32; 4
 pub fn locate(mem: &dyn GuestRead, p: [f32; 3]) -> Result<u16, Decline> {
     const LEAF: u32 = 0x0080_0000;
     const MAX_DEPTH: usize = 256;
-    let (u, l) = (Decline::Unread, Decline::Layout);
-    if u16_at(mem, ACTIVE_BSP_INDEX).ok_or(u)? == u16::MAX {
+    let l = Decline::Layout;
+    if required!(u16_at, mem, ACTIVE_BSP_INDEX)? == u16::MAX {
         return Ok(u16::MAX);
     }
-    let bsp = ptr_at(mem, STRUCTURE_BSP).ok_or(u)?;
-    let word = |o: u32| u32_at(mem, at(bsp, o).ok_or(l)?).ok_or(u);
+    let bsp = required!(ptr_at, mem, STRUCTURE_BSP)?;
+    let word = |o: u32| required!(u32_at, mem, at(bsp, o).ok_or(l)?);
     let (node_count, nodes) = (word(0)?, word(4)?);
     let (plane_count, planes) = (word(8)?, word(0xc)?);
     let mut index = 0u32;
@@ -400,7 +404,7 @@ pub fn locate(mem: &dyn GuestRead, p: [f32; 3]) -> Result<u16, Decline> {
         }
         let node = at(nodes, 8 * index).ok_or(l)?;
         let bytes: Vec<u8> = (0..2)
-            .map(|w| u32_at(mem, at(node, 4 * w).ok_or(l)?).ok_or(u))
+            .map(|w| required!(u32_at, mem, at(node, 4 * w).ok_or(l)?))
             .collect::<Result<Vec<u32>, Decline>>()?
             .into_iter()
             .flat_map(u32::to_le_bytes)
@@ -410,8 +414,8 @@ pub fn locate(mem: &dyn GuestRead, p: [f32; 3]) -> Result<u16, Decline> {
             return Err(l);
         }
         let at_plane = at(planes, 16 * plane as u32).ok_or(l)?;
-        let [nx, ny, nz] = vec3_at(mem, at_plane).ok_or(u)?;
-        let d = f32_at(mem, at(at_plane, 12).ok_or(l)?).ok_or(u)?;
+        let [nx, ny, nz] = required!(vec3_at, mem, at_plane)?;
+        let d = required!(f32_at, mem, at(at_plane, 12).ok_or(l)?)?;
         let distance = ((nz * p[2] + ny * p[1]) + nx * p[0]) - d;
         if distance.is_nan() {
             return Err(l);
@@ -429,13 +433,13 @@ pub fn locate(mem: &dyn GuestRead, p: [f32; 3]) -> Result<u16, Decline> {
             return Ok(u16::MAX);
         }
         let leaf = child & 0x7f_ffff;
-        let structure = ptr_at(mem, super::guest::ACTIVE_STRUCTURE).ok_or(u)?;
-        let leaves = u32_at(mem, at(structure, LEAF_COUNT).ok_or(l)?).ok_or(u)?;
+        let structure = required!(ptr_at, mem, super::guest::ACTIVE_STRUCTURE)?;
+        let leaves = required!(u32_at, mem, at(structure, LEAF_COUNT).ok_or(l)?)?;
         if leaf >= leaves {
             return Err(l);
         }
-        let table = ptr_at(mem, at(structure, LEAVES).ok_or(l)?).ok_or(u)?;
-        return u16_at(mem, at(table, 8 * leaf).ok_or(l)?).ok_or(u);
+        let table = required!(ptr_at, mem, at(structure, LEAVES).ok_or(l)?)?;
+        return required!(u16_at, mem, at(table, 8 * leaf).ok_or(l)?);
     }
     Err(l)
 }
@@ -456,24 +460,24 @@ pub fn mode(kind: u32, flags: u32, frusta: u16, radius: f32, mode_radius: f32) -
 /// The main view's records, built from the observer camera, and the
 /// guest's for the same view.
 pub fn build(mem: &dyn GuestRead, guest: &RenderCamera) -> Result<(ViewRecord, ViewRecord), Decline> {
-    let (u, l) = (Decline::Unread, Decline::Layout);
-    let index = u32_at(mem, VIEW_INDEX).ok_or(u)?;
+    let l = Decline::Layout;
+    let index = required!(u32_at, mem, VIEW_INDEX)?;
     if index >= 4 {
         return Err(l);
     }
     let rec = VIEW_RECORDS + VIEW_RECORD_SIZE * index;
-    if u32_at(mem, rec + record::CINEMATIC).ok_or(u)? != 0 {
+    if required!(u32_at, mem, rec + record::CINEMATIC)? != 0 {
         return Err(Decline::Cinematic);
     }
-    let player = u32_at(mem, rec + record::PLAYER).ok_or(u)? as i32;
-    if !(0..4).contains(&player) || u16_at(mem, ACTIVE_BSP_INDEX).ok_or(u)? == u16::MAX {
+    let player = required!(u32_at, mem, rec + record::PLAYER)? as i32;
+    if !(0..4).contains(&player) || required!(u16_at, mem, ACTIVE_BSP_INDEX)? == u16::MAX {
         return Err(Decline::NoObserver);
     }
     if override_active(mem)? {
         return Err(Decline::Override);
     }
     let obs = OBSERVER_CAMERAS + OBSERVER_CAMERA_SIZE * player as u32;
-    let v3 = |o: u32| vec3_at(mem, obs + o).ok_or(u);
+    let v3 = |o: u32| required!(vec3_at, mem, obs + o);
     let lens = LensInputs::read(mem)?;
     let (viewport, ratio) = viewport_layout(mem, index, &lens)?;
     let fov = f32_read(mem, obs + observer::FOV)? * fov_factor(mem, ratio)?;
@@ -490,9 +494,9 @@ pub fn build(mem: &dyn GuestRead, guest: &RenderCamera) -> Result<(ViewRecord, V
     let vis = engine::render_loop::occlusion::guest::MAIN_VIS;
     let field = |o: u32| at(vis, o).ok_or(l);
     let (kind, flags, frusta) = (
-        u32_at(mem, field(VIS_KIND)?).ok_or(u)?,
-        u32_at(mem, field(super::guest::vis::FLAGS)?).ok_or(u)?,
-        u16_at(mem, field(super::guest::vis::FRUSTA)?).ok_or(u)?,
+        required!(u32_at, mem, field(VIS_KIND)?)?,
+        required!(u32_at, mem, field(super::guest::vis::FLAGS)?)?,
+        required!(u16_at, mem, field(super::guest::vis::FRUSTA)?)?,
     );
     let radius = f32_read(mem, field(VIS_RADIUS)?)?;
     let rust = ViewRecord {
@@ -502,8 +506,8 @@ pub fn build(mem: &dyn GuestRead, guest: &RenderCamera) -> Result<(ViewRecord, V
     };
     let guest = ViewRecord {
         camera: *guest,
-        start: u16_at(mem, field(super::guest::vis::START_CLUSTER)?).ok_or(u)?,
-        mode: u32_at(mem, field(super::guest::vis::MODE)?).ok_or(u)?,
+        start: required!(u16_at, mem, field(super::guest::vis::START_CLUSTER)?)?,
+        mode: required!(u32_at, mem, field(super::guest::vis::MODE)?)?,
     };
     Ok((rust, guest))
 }

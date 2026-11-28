@@ -54,9 +54,29 @@ pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u
     Ok((key, camera))
 }
 
+/// The main gather (0x1320f0) selects this view before walking it. Its
+/// object list holds 0x100 rows (0x132026, 0x134a05); the native gather
+/// keeps those rows in Rust. The start is the pair selected by 0x2b720.
+fn visibility_inputs(mem: &mut dyn GuestMemory) -> Result<scene_extract::visibility::guest::ViewInputs, MemFault> {
+    use engine::render_loop::occlusion::guest::MAIN_VIS;
+    use scene_extract::visibility::guest::{ACTIVE_STRUCTURE, ACTIVE_VIS, ViewInputs};
+
+    let view = ViewInputs {
+        structure: mem.u32(ACTIVE_STRUCTURE)?,
+        start: mem.u16(0x004b_9ee4)?,
+        mode: 0,
+        frusta: 1,
+        flags: 0,
+        capacity: 0x100,
+    };
+    mem.set_u32(ACTIVE_VIS, MAIN_VIS)?;
+    Ok(view)
+}
+
 pub(super) fn draw_view(mem: &mut dyn GuestMemory, key: ViewKey, camera: frame_scene::Camera,
     fpu: Fpu, stack: u32) -> Result<(), MemFault> {
-    let visible = crate::scene_step::game_record(mem, key, camera);
+    let view = visibility_inputs(mem)?;
+    let visible = crate::scene_step::game_record(mem, key, camera, &view);
     crate::native_decals::collect(mem, &visible);
     crate::native_objects::frame_objects(mem, &visible.objects);
     crate::native_decals::draw(mem, 0..=0);
@@ -118,4 +138,24 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
         Ok(())
     })?;
     Ok(guest_layout::entry::Ret::new(0, 24))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine::render_loop::occlusion::guest::{MAIN_VIS, VIS_OBJECTS};
+    use scene_extract::visibility::guest::{ACTIVE_STRUCTURE, ACTIVE_VIS};
+
+    #[test]
+    fn main_view_selects_its_visibility_without_a_guest_object_list() {
+        let mut mem = guest_layout::FlatMemory::new(0x004b_0000, 0xa0000);
+        mem.set_u32(ACTIVE_STRUCTURE, 0x1000).unwrap();
+        mem.set_u16(0x004b_9ee4, 3).unwrap();
+        assert_eq!(mem.u32(MAIN_VIS + VIS_OBJECTS).unwrap(), 0);
+        assert_eq!(mem.u32(ACTIVE_VIS).unwrap(), 0);
+
+        let view = visibility_inputs(&mut mem).unwrap();
+        assert_eq!(mem.u32(ACTIVE_VIS).unwrap(), MAIN_VIS);
+        assert_eq!((view.structure, view.start, view.capacity), (0x1000, 3, 256));
+    }
 }

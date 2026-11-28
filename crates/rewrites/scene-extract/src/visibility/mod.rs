@@ -58,12 +58,28 @@ use crate::GuestRead;
 use engine::render_loop::occlusion::guest::MAIN_VIS;
 use graph::PortalGraph;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadSite {
+    Address(u32),
+    Field(&'static str),
+}
+
+impl std::fmt::Display for Decline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unread(ReadSite::Address(addr)) => write!(f, "unread at {addr:#010x}"),
+            Self::Unread(ReadSite::Field(field)) => write!(f, "unread {field}"),
+            _ => f.write_str(self.name()),
+        }
+    }
+}
+
 /// Why the Rust visibility made no sets for a view. The view keeps the
 /// guest's, and `render.scene` counts the reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decline {
     /// Guest memory it needs did not read.
-    Unread,
+    Unread(ReadSite),
     /// A count, index or link out of the bounds the guest's arrays have.
     Layout,
     /// A visibility mode it does not port.
@@ -80,8 +96,12 @@ pub enum Decline {
 }
 
 impl Decline {
+    pub fn field(name: &'static str) -> Self {
+        Self::Unread(ReadSite::Field(name))
+    }
+
     pub const ALL: [Decline; 7] = [
-        Self::Unread,
+        Self::Unread(ReadSite::Field("guest memory")),
         Self::Layout,
         Self::Mode,
         Self::Frusta,
@@ -92,7 +112,7 @@ impl Decline {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Unread => "unread",
+            Self::Unread(_) => "unread",
             Self::Layout => "layout",
             Self::Mode => "mode",
             Self::Frusta => "frusta",
@@ -146,17 +166,18 @@ impl GraphCache {
         epoch: u64,
         structure: u32,
     ) -> Result<&PortalGraph, Decline> {
-        let shape = [graph::layout::CLUSTER_COUNT, graph::layout::PORTAL_COUNT]
-            .map(|o| structure.checked_add(o).and_then(|a| mem.read_u32(a)));
-        let [Some(clusters), Some(portals)] = shape else {
-            return Err(Decline::Unread);
+        let count = |offset| {
+            let addr = structure.checked_add(offset).ok_or(Decline::Layout)?;
+            mem.read_u32(addr).ok_or(Decline::Unread(ReadSite::Address(addr)))
         };
+        let clusters = count(graph::layout::CLUSTER_COUNT)?;
+        let portals = count(graph::layout::PORTAL_COUNT)?;
         let key = (epoch, structure, [clusters, portals]);
         if self.key != Some(key) || self.graph.is_none() {
             let read = graph::read(mem, structure);
-            if matches!(read, Err(Decline::Unread)) {
+            if let Err(why @ Decline::Unread(_)) = read {
                 self.forget();
-                return Err(Decline::Unread);
+                return Err(why);
             }
             self.placements = None;
             self.key = Some(key);
@@ -165,7 +186,7 @@ impl GraphCache {
         match self.graph.as_ref() {
             Some(Ok(graph)) => Ok(graph),
             Some(Err(why)) => Err(*why),
-            None => Err(Decline::Unread),
+            None => Err(Decline::field("BSP graph")),
         }
     }
 
@@ -173,17 +194,16 @@ impl GraphCache {
     /// list exists. Keep rigid placements admitted through any portal window.
     pub fn game_sections(
         &mut self, mem: &dyn GuestRead, epoch: u64, camera: &RenderCamera,
+        view: &guest::ViewInputs,
     ) -> Result<GameSections, Decline> {
-        // 0x2b720 retains the last valid leaf/cluster pair while the
-        // eye crosses solid BSP. The frame publishes its selected pair.
-        let start = mem.read_u32(0x004b_9ee4).ok_or(Decline::Unread)? as u16;
+        let start = view.start;
         if start == u16::MAX {
             return Ok(GameSections {
                 start, clusters: Vec::new(), placements: Vec::new(), objects: Vec::new(),
                 clip: objects::Clip::Frusta(frusta::WindowFrusta::default()),
             });
         }
-        let bsp = mem.read_u32(guest::ACTIVE_STRUCTURE).ok_or(Decline::Unread)?;
+        let bsp = view.structure;
         let graph = self.graph(mem, epoch, bsp)?;
         let lens = flood::Lens::new(camera).ok_or(Decline::Camera)?;
         let open = guest::open_portals(mem, graph.portals.len())?;
@@ -191,18 +211,12 @@ impl GraphCache {
         let inputs = guest::window_inputs(mem, camera.far, None)?;
         let windows = frusta::WindowFrusta::build(&reached.windows, &lens, &inputs);
         if self.placements.is_none() {
-            self.placements = placements::Index::read(mem, bsp);
+            self.placements = Some(placements::Index::read(mem, bsp)?);
         }
         let index = self.placements.as_ref().ok_or(Decline::Layout)?;
         let placements = index.visible(&windows).into_iter().collect();
         let clip = objects::Clip::Frusta(windows);
-        let list = mem.read_u32(MAIN_VIS + engine::render_loop::occlusion::guest::VIS_OBJECTS)
-            .filter(|&p| p != 0).ok_or(Decline::Unread)?;
-        let view = guest::ViewInputs {
-            structure: bsp, mode: 0, start, frusta: 1, flags: 0,
-            capacity: mem.read_u32(list).ok_or(Decline::Unread)? as usize,
-        };
-        let world = guest::object_world(mem, &view, &reached.clusters)?;
+        let world = guest::object_world(mem, view, &reached.clusters)?;
         let objects = objects::object_set_with_clip(&world, &reached, &clip)?;
         Ok(GameSections { start, clusters: reached.clusters, placements, objects, clip })
     }
@@ -212,7 +226,7 @@ impl GraphCache {
     pub fn display_placements(&mut self, mem: &dyn GuestRead, retail: &frusta::WindowFrusta, wide: &frusta::WindowFrusta) -> Option<Vec<u16>> {
         let (_, bsp, _) = self.key?;
         if self.placements.is_none() {
-            self.placements = Some(placements::Index::read(mem, bsp)?);
+            self.placements = Some(placements::Index::read(mem, bsp).ok()?);
         }
         Some(self.placements.as_ref()?.extra(retail, wide, placements::submitted(mem)?))
     }

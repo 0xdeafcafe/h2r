@@ -144,7 +144,7 @@ fn plan(m: &dyn GuestMemory, frame: Frame, generation: u64) -> Result<Plan> {
             };
             let inputs = WindowInputs::read(&Read(m), frame.camera, at(n, 0xc)?, 0).map_err(
                 |why| match why {
-                    scene_extract::visibility::Decline::Unread => Refusal::Memory,
+                    scene_extract::visibility::Decline::Unread(_) => Refusal::Memory,
                     _ => Refusal::Unsupported,
                 },
             )?;

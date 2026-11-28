@@ -3,6 +3,7 @@
 //! of the parent window clips it to its left half-plane, starting with
 //! the edge from the last parent vertex to the first.
 
+use super::read::required;
 use super::Decline;
 use super::flood::{MAX_CORNERS, Point};
 use super::guest::{FRUSTUM_UNIT, NORMALIZE_EPSILON};
@@ -23,7 +24,7 @@ pub struct Inputs {
 
 impl Inputs {
     pub fn read(mem: &dyn GuestRead) -> Result<Self, Decline> {
-        let read = |addr| f32_at(mem, addr).ok_or(Decline::Unread).and_then(finite);
+        let read = |addr| required!(f32_at, mem, addr).and_then(finite);
         let inputs = Self {
             tolerance: read(CLIP_TOLERANCE)?,
             epsilon: read(NORMALIZE_EPSILON)?,

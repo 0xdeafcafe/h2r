@@ -2,6 +2,7 @@
 //! Each lens maps the initial four tangent-space corners onto the flood's
 //! screen rectangle. Projected lights also supply a world-space clip plane.
 
+use super::read::required;
 use super::Decline;
 use super::flood::Lens;
 use super::guest::{FRUSTUM_NEGATIVE_UNIT, FRUSTUM_UNIT, NORMALIZE_EPSILON};
@@ -33,9 +34,9 @@ pub(super) fn frusta(
     count: u16,
 ) -> Result<Vec<LightLens>, Decline> {
     let field = |base, offset| at(base, offset).ok_or(Decline::Layout);
-    let word = |p| f32_at(mem, p).ok_or(Decline::Unread);
-    let vec = |p| vec3_at(mem, p).ok_or(Decline::Unread);
-    let kind = u16_at(mem, volume).ok_or(Decline::Unread)?;
+    let word = |p| required!(f32_at, mem, p);
+    let vec = |p| required!(vec3_at, mem, p);
+    let kind = required!(u16_at, mem, volume)?;
     if count != if kind == 0 { 6 } else { 1 } {
         return Err(Decline::Frusta);
     }
@@ -46,7 +47,7 @@ pub(super) fn frusta(
     if kind == 0 {
         let far = word(field(volume, 0x44)?)?;
         let epsilon = word(NORMALIZE_EPSILON)?;
-        let reference = |addr| vec(ptr_at(mem, addr).ok_or(Decline::Unread)?);
+        let reference = |addr| vec(required!(ptr_at, mem, addr)?);
         let primary = reference(CUBE_REFERENCE)?;
         let alternate = reference(CUBE_ALTERNATE)?;
         let mut lenses = Vec::with_capacity(6);

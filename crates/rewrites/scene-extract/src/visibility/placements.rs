@@ -1,7 +1,7 @@
 //! Each BSP cluster references rigid placements by index. Placements can
 //! span portals. A placement that meets any of a cluster's windows is
 //! visible through that cluster.
-use super::{frusta::WindowFrusta, graph, read::*};
+use super::{Decline, frusta::WindowFrusta, graph, read::*};
 use crate::GuestRead;
 use engine::render_loop::occlusion::guest::MAIN_VIS;
 use std::collections::BTreeSet;
@@ -15,39 +15,40 @@ pub(super) struct Index {
 }
 
 impl Index {
-    pub fn read(m: &dyn GuestRead, bsp: u32) -> Option<Self> {
-        let count = u32_at(m, at(bsp, 0x140)?)?;
-        let n = u32_at(m, at(bsp, graph::layout::CLUSTER_COUNT)?)?;
-        if count > MAX_PLACEMENTS || n as usize > graph::MAX_CLUSTERS { return None; }
+    pub fn read(m: &dyn GuestRead, bsp: u32) -> Result<Self, Decline> {
+        let field = |base, offset| at(base, offset).ok_or(Decline::Layout);
+        let count = required!(u32_at, m, field(bsp, 0x140)?)?;
+        let n = required!(u32_at, m, field(bsp, graph::layout::CLUSTER_COUNT)?)?;
+        if count > MAX_PLACEMENTS || n as usize > graph::MAX_CLUSTERS { return Err(Decline::Layout); }
         let mut spheres = Vec::with_capacity(count as usize);
         if count > 0 {
-            let base = ptr_at(m, at(bsp, 0x144)?)?;
+            let base = required!(ptr_at, m, field(bsp, 0x144)?)?;
             for i in 0..count {
-                let placement = at(base, i * 0x58)?;
-                let centre = vec3_at(m, at(placement, 0x3c)?)?;
-                let radius = f32_at(m, at(placement, 0x48)?)?;
-                if !centre.into_iter().all(f32::is_finite) || !radius.is_finite() || radius < 0. { return None; }
+                let placement = field(base, i * 0x58)?;
+                let centre = required!(vec3_at, m, field(placement, 0x3c)?)?;
+                let radius = required!(f32_at, m, field(placement, 0x48)?)?;
+                if !centre.into_iter().all(f32::is_finite) || !radius.is_finite() || radius < 0. { return Err(Decline::Layout); }
                 spheres.push((centre, radius));
             }
         }
-        let base = ptr_at(m, at(bsp, graph::layout::CLUSTERS)?)?;
+        let base = required!(ptr_at, m, field(bsp, graph::layout::CLUSTERS)?)?;
         let mut clusters = Vec::with_capacity(n as usize);
         for i in 0..n {
-            let cluster = at(base, i * graph::layout::CLUSTER_STRIDE)?;
-            let refs = u32_at(m, at(cluster, 0x98)?)?;
-            if refs > MAX_PLACEMENTS { return None; }
+            let cluster = field(base, i * graph::layout::CLUSTER_STRIDE)?;
+            let refs = required!(u32_at, m, field(cluster, 0x98)?)?;
+            if refs > MAX_PLACEMENTS { return Err(Decline::Layout); }
             let mut indices = Vec::with_capacity(refs as usize);
             if refs > 0 {
-                let indices_at = ptr_at(m, at(cluster, 0x9c)?)?;
+                let indices_at = required!(ptr_at, m, field(cluster, 0x9c)?)?;
                 for j in 0..refs {
-                    let id = u16_at(m, at(indices_at, j * 2)?)?;
-                    if u32::from(id) >= count { return None; }
+                    let id = required!(u16_at, m, field(indices_at, j * 2)?)?;
+                    if u32::from(id) >= count { return Err(Decline::Layout); }
                     indices.push(id);
                 }
             }
             clusters.push(indices);
         }
-        Some(Self { clusters, spheres })
+        Ok(Self { clusters, spheres })
     }
 
     pub(super) fn visible(&self, windows: &WindowFrusta) -> BTreeSet<u16> {
@@ -101,7 +102,9 @@ mod tests {
         m.w(refs, 1);
         assert_eq!(Index::read(&m, bsp).unwrap().clusters, [vec![1, 0]]);
         m.w(refs, 2 << 16);
-        assert!(Index::read(&m, bsp).is_none());
+        assert_eq!(Index::read(&m, bsp).unwrap_err(), Decline::Layout);
+        m.0.remove(&refs);
+        assert_eq!(Index::read(&m, bsp).unwrap_err(), Decline::Unread(crate::visibility::ReadSite::Address(refs)));
         m.w(MAIN_VIS + 0x18, list);
         m.w(list, 2);
         m.w(list + 4, 2);

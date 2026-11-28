@@ -427,7 +427,8 @@ pub(crate) fn overlay_view(mem: &dyn GuestMemory, rgba: [f32; 4]) {
 
 /// Open a game view from its Rust-built record and draw the visible BSP
 /// sections. The graph consumes the queued stage at this view's opaque slot.
-pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera) -> scene_extract::visibility::GameSections {
+pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
+    view: &scene_extract::visibility::guest::ViewInputs) -> scene_extract::visibility::GameSections {
     let m = Ro(mem);
     let (visible, observer) = with_step(|step| {
         if !step.builder.is_building() {
@@ -439,8 +440,8 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera) -
             VisibilityLens::Guest { frustum, .. } => native_render::camera::display_camera(camera, frustum),
             VisibilityLens::Retail => camera,
         };
-        let visible = step.visibility.game_sections(&m, epoch, &gather_camera)
-            .unwrap_or_else(|why| panic!("one_frame: view {} BSP visibility: {}", key.view, why.name()));
+        let visible = step.visibility.game_sections(&m, epoch, &gather_camera, view)
+            .unwrap_or_else(|why| panic!("one_frame: view {} BSP visibility: {}", key.view, why));
         step.builder.open_view(key, camera).expect("one_frame: open game view");
         let casters = scene_extract::layout::nearby_casters::extract(&m, &camera);
         step.builder.add_nearby_casters(casters).expect("one_frame: nearby shadow casters");
@@ -1656,7 +1657,7 @@ fn visibility_arm(
     let (rust, windows) = match rust {
         Ok(rust) => rust,
         Err(why) => {
-            let i = Decline::ALL.iter().position(|&d| d == why).unwrap_or(0);
+            let i = Decline::ALL.iter().position(|&d| d.name() == why.name()).unwrap_or(0);
             VISIBILITY_DECLINED[i].fetch_add(1, Ordering::Relaxed);
             for kind in Kind::ALL.into_iter().filter(|&k| applies(k)) {
                 arms[kind as usize].declined();
@@ -1685,7 +1686,7 @@ fn visibility_arm(
         let frusta_parity = match (mode0, windows.as_ref()) {
             (false, _) => None,
             (true, Some(rust)) => Some(visibility::guest::window_frusta(m).map(|g| frusta::compare(rust, &g))),
-            (true, None) => Some(Err(Decline::Unread)),
+            (true, None) => Some(Err(Decline::field("window frusta"))),
         };
         answers[Kind::Clusters as usize] = arms[Kind::Clusters as usize].compared(clusters_equal, on).1;
         answers[Kind::Objects as usize] = arms[Kind::Objects as usize].compared(objects_equal, on).1;
@@ -1872,7 +1873,7 @@ fn view_record_arm(
     let (mut rust, guest) = match view::build(m, camera) {
         Ok(pair) => pair,
         Err(why) => {
-            let i = Decline::ALL.iter().position(|&d| d == why).unwrap_or(0);
+            let i = Decline::ALL.iter().position(|&d| d.name() == why.name()).unwrap_or(0);
             VIEW_RECORD_DECLINED[i].fetch_add(1, Ordering::Relaxed);
             return None;
         }
@@ -1950,7 +1951,7 @@ fn light_visibility_arm(mem: &dyn GuestMemory, call: &engine::light_constants::C
     let parity = match parity {
         Ok(parity) => parity,
         Err(why) => {
-            let i = Decline::ALL.iter().position(|&d| d == why).unwrap_or(0);
+            let i = Decline::ALL.iter().position(|&d| d.name() == why.name()).unwrap_or(0);
             LIGHT_VISIBILITY_DECLINED[i].fetch_add(1, Ordering::Relaxed);
             return;
         }

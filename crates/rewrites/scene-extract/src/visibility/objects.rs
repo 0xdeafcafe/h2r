@@ -128,7 +128,7 @@ impl Set<'_> {
                 Err(Decline::Layout)
             };
         }
-        let info = self.world.objects.get(&handle).ok_or(Decline::Unread)?;
+        let info = self.world.objects.get(&handle).ok_or(Decline::field("object handle"))?;
         if !(self.world.view_flags & view_flags::ADMIT_ALL != 0 || admitted(info)) {
             return Ok(());
         }
@@ -160,10 +160,10 @@ pub(super) fn object_set_with_clip(world: &ObjectWorld, reached: &Reached, clip:
     };
     if world.view_flags & view_flags::NO_OBJECTS == 0 && !reached.clusters.is_empty() {
         for &cluster in &reached.clusters {
-            let [first, second] = world.refs.get(&cluster).ok_or(Decline::Unread)?;
+            let [first, second] = world.refs.get(&cluster).ok_or(Decline::field("cluster object references"))?;
             let seen = |info: &ObjectInfo| clip.admits(cluster, info);
             for &handle in first {
-                let info = world.objects.get(&handle).ok_or(Decline::Unread)?;
+                let info = world.objects.get(&handle).ok_or(Decline::field("object handle"))?;
                 if world.view_flags & view_flags::FIRST_PARTITION_TYPE == 0
                     || info.kind == KEPT_TYPE
                 {
@@ -175,7 +175,7 @@ pub(super) fn object_set_with_clip(world: &ObjectWorld, reached: &Reached, clip:
             }
         }
         if let Some(sky) = world.sky {
-            let [first, second] = world.refs.get(&sky).ok_or(Decline::Unread)?;
+            let [first, second] = world.refs.get(&sky).ok_or(Decline::field("cluster object references"))?;
             for &handle in first.iter().chain(second) {
                 set.add(handle, |_| true)?;
             }
@@ -332,7 +332,7 @@ mod tests {
         w.objects.remove(&0x10002);
         assert_eq!(
             object_set(&w, &r, frusta(&r)),
-            Err(Decline::Unread)
+            Err(Decline::field("object handle"))
         );
         let (mut w, r) = world();
         w.refs.get_mut(&2).unwrap()[0].push(0x20001);

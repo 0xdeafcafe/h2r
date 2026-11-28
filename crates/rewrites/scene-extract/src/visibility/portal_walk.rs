@@ -2,6 +2,7 @@
 //! Keep every path to a room: two portals to the same room can expose
 //! disjoint windows. Nodes are appended in dequeue and BSP portal order.
 
+use super::read::required;
 use super::flood::{
     self, Facing, MAX_CORNERS, MAX_NODES, MAX_QUEUED, MAX_WINDOW_CORNERS, OpenPortals, Point,
     Projected, Rect,
@@ -219,7 +220,7 @@ fn walk_view(
     start: u16,
     factor: f32,
 ) -> Result<(Walk, f32), Decline> {
-    let structure = read::ptr_at(mem, guest::ACTIVE_STRUCTURE).ok_or(Decline::Unread)?;
+    let structure = required!(read::ptr_at, mem, guest::ACTIVE_STRUCTURE)?;
     let graph = cache.graph(mem, epoch, structure)?;
     let open = guest::open_portals(mem, graph.portals.len())?;
     let tuning = guest::tuning(mem)?;
@@ -271,7 +272,7 @@ pub fn scene_visibility(
     let clusters = if view.start == u16::MAX {
         vec![]
     } else {
-        let regions = read::ptr_at(mem, MAIN_VIS).ok_or(Decline::Unread)?;
+        let regions = required!(read::ptr_at, mem, MAIN_VIS)?;
         let frustum = read::at(regions, guest::view_frustum::FIRST).ok_or(Decline::Layout)?;
         let (walk, merge) = walk_view(mem, cache, epoch, frustum, view.start, factor)?;
         let (clusters, windows) = walk.regions(merge)?;

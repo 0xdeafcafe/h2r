@@ -54,7 +54,7 @@ fn select(
         Vec::new()
     } else {
         let invalid = |why| match why {
-            visibility::Decline::Unread => Refusal::Memory,
+            visibility::Decline::Unread(_) => Refusal::Memory,
             _ => Refusal::Layout,
         };
         let graph = graph.graph(&Read(mem), epoch, bsp).map_err(invalid)?;

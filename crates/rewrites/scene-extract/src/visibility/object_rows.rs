@@ -249,7 +249,7 @@ pub fn object_rows(world: &RowWorld, view: &RowView, reached: &Reached, clip: &C
     if view.flags & view_flags::NO_OBJECTS == 0 && !reached.clusters.is_empty() {
         for (ordinal, &cluster) in reached.clusters.iter().enumerate() {
             let ordinal = ordinal as u32;
-            let [first, second] = world.refs.get(&cluster).ok_or(Decline::Unread)?;
+            let [first, second] = world.refs.get(&cluster).ok_or(Decline::field("cluster object references"))?;
             let sky = world.sky_clusters.contains(&cluster);
             for &handle in first {
                 if view.flags & view_flags::FIRST_PARTITION_TYPE == 0 || walk.object(handle)?.info.kind == KEPT_TYPE {
@@ -261,7 +261,7 @@ pub fn object_rows(world: &RowWorld, view: &RowView, reached: &Reached, clip: &C
             }
         }
         if let Some(sky) = world.sky {
-            let [first, second] = world.refs.get(&sky).ok_or(Decline::Unread)?;
+            let [first, second] = world.refs.get(&sky).ok_or(Decline::field("cluster object references"))?;
             for &handle in first.iter().chain(second) {
                 walk.add(sky, u32::MAX, handle, false, true)?;
             }

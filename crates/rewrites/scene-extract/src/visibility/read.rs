@@ -3,6 +3,15 @@
 
 use crate::GuestRead;
 
+/// Preserve the source address even when a required pointer reads as null.
+macro_rules! required {
+    ($read:path, $mem:expr, $address:expr) => {{
+        let address = $address;
+        $read($mem, address).ok_or(Decline::Unread($crate::visibility::ReadSite::Address(address)))
+    }};
+}
+pub(super) use required;
+
 pub(super) fn u8_at(mem: &dyn GuestRead, addr: u32) -> Option<u8> {
     let word = mem.read_u32(addr & !3)?;
     Some((word >> ((addr & 3) * 8)) as u8)

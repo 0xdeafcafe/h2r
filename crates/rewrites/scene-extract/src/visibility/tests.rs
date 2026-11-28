@@ -149,6 +149,24 @@ fn guest_lists(visible: Vec<u16>, objects: Vec<u32>) -> VisibilitySets {
 }
 
 #[test]
+fn game_sections_gathers_objects_without_the_guest_list_header() {
+    let mut m = scene();
+    m.w(MAIN_VIS + VIS_OBJECTS, 0);
+    m.w(STRUCTURE + 0x140, 0);
+    let clusters = m.read_u32(STRUCTURE + graph::layout::CLUSTERS).unwrap();
+    for i in 0..2 {
+        m.w(clusters + i * graph::layout::CLUSTER_STRIDE + 0x98, 0);
+    }
+    let camera = camera_at([0.0; 3], [1.0, 0.0, 0.0]);
+    let view = guest::ViewInputs {
+        structure: STRUCTURE, mode: 0, start: 0, frusta: 1, flags: 0, capacity: 256,
+    };
+    let sections = GraphCache::default().game_sections(&m, 1, &camera, &view).unwrap();
+    assert_eq!(sections.clusters, [0, 1]);
+    assert_eq!(sections.objects, [0x0001_0001, 0x0001_0002]);
+}
+
+#[test]
 fn the_flood_reaches_through_the_portal_and_lists_the_objects_it_sees() {
     let m = scene();
     let rust = run(&m).unwrap();
@@ -375,7 +393,7 @@ fn views_it_does_not_cover_decline_by_name() {
     assert_eq!(run(&m), Err(Decline::NotMain));
     let mut m = scene();
     m.w(OPEN_PORTALS, 0);
-    assert_eq!(run(&m), Err(Decline::Unread));
+    assert_eq!(run(&m), Err(Decline::Unread(ReadSite::Address(OPEN_PORTALS))));
     assert_eq!(Decline::ALL.map(Decline::name).len(), 7);
 }
 
@@ -405,7 +423,7 @@ fn the_cache_keeps_a_graph_until_the_map_or_its_shape_changes() {
         Some(Decline::Layout),
         "kept as declined"
     );
-    assert_eq!(cache.graph(&m, 2, 0x4_0000).err(), Some(Decline::Unread));
+    assert_eq!(cache.graph(&m, 2, 0x4_0000).err(), Some(Decline::Unread(ReadSite::Address(0x4_0000 + graph::layout::CLUSTER_COUNT))));
 }
 
 #[test]

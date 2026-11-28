@@ -52,7 +52,7 @@ impl GuestRead for Ro<'_> {
 
 fn refusal(why: Decline) -> Refusal {
     match why {
-        Decline::Unread => Refusal::Memory,
+        Decline::Unread(_) => Refusal::Memory,
         Decline::Mode => Refusal::Unsupported,
         _ => Refusal::Layout,
     }

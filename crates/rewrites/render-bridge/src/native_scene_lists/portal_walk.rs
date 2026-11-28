@@ -205,7 +205,7 @@ struct State {
 
 fn translate(why: Decline) -> Refusal {
     match why {
-        Decline::Unread => Refusal::Memory,
+        Decline::Unread(_) => Refusal::Memory,
         Decline::Layout | Decline::Overflow => Refusal::Layout,
         _ => Refusal::Unsupported,
     }

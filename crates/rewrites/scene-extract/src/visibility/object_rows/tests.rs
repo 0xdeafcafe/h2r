@@ -202,7 +202,7 @@ fn what_the_guest_would_not_do_declines() {
 
     let mut world = light_world();
     world.refs.remove(&1);
-    assert_eq!(object_rows(&world, &view(false), &r, &sphere(3.0)), Err(Decline::Unread));
+    assert_eq!(object_rows(&world, &view(false), &r, &sphere(3.0)), Err(Decline::field("cluster object references")));
 
     let mut v = view(false);
     v.masks_used = MASK_LIMIT + 1;

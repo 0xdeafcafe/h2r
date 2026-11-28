@@ -29,6 +29,7 @@
 //! Mode 0 floods from each supported light frustum and tests the second
 //! object sphere against the resulting windows.
 
+use super::read::required;
 use engine::render::light::{ARRAY_POINTER as LIGHTS, RECORD_SIZE};
 use engine::render_loop::occlusion::guest::{
     LIST_COUNT, LIST_HANDLES, VIS_KIND, VIS_OBJECTS,
@@ -70,12 +71,11 @@ pub struct LightView {
 
 /// The light's struct, when the last gather filled it in a light's kind.
 pub fn light_view(mem: &dyn GuestRead) -> Result<LightView, Decline> {
-    let u = Decline::Unread;
     if u32_at(mem, ACTIVE_VIS) != Some(LIGHT_VIS) {
         return Err(Decline::NotMain);
     }
     match u32_at(mem, LIGHT_VIS + VIS_KIND) {
-        None => return Err(u),
+        None => return Err(Decline::Unread(super::ReadSite::Address(LIGHT_VIS + VIS_KIND))),
         Some(0) => return Err(Decline::NotMain),
         Some(_) => {}
     }
@@ -91,31 +91,30 @@ pub fn light_view(mem: &dyn GuestRead) -> Result<LightView, Decline> {
 /// The guest's lists in the struct at `struct_at`: its regions' clusters and its
 /// object list, as sets.
 pub fn guest_lists(mem: &dyn GuestRead, struct_at: u32) -> Result<VisibilitySets, Decline> {
-    let u = Decline::Unread;
     let field = |base: u32, offset: u32| at(base, offset).ok_or(Decline::Layout);
-    let regions = ptr_at(mem, struct_at).ok_or(u)?;
-    let count = u16_at(mem, field(regions, vis::REGION_COUNT)?).ok_or(u)? as i16;
+    let regions = required!(ptr_at, mem, struct_at)?;
+    let count = required!(u16_at, mem, field(regions, vis::REGION_COUNT)?)? as i16;
     if count < 0 || count as usize > MAX_CLUSTERS {
         return Err(Decline::Layout);
     }
     let clusters = (0..count as u32)
         .map(|i| {
             let region = field(regions, vis::REGION_CLUSTERS + vis::REGION_STRIDE * i)?;
-            u16_at(mem, region).ok_or(u)
+            required!(u16_at, mem, region)
         })
         .collect::<Result<Vec<u16>, Decline>>()?;
-    let list = ptr_at(mem, field(struct_at, VIS_OBJECTS)?).ok_or(u)?;
-    let capacity = u32_at(mem, list).ok_or(u)?;
-    let count = u32::from(u16_at(mem, field(list, LIST_COUNT)?).ok_or(u)?);
+    let list = required!(ptr_at, mem, field(struct_at, VIS_OBJECTS)?)?;
+    let capacity = required!(u32_at, mem, list)?;
+    let count = u32::from(required!(u16_at, mem, field(list, LIST_COUNT)?)?);
     if count > capacity {
         return Err(Decline::Layout);
     }
     let objects = if count == 0 {
         Vec::new()
     } else {
-        let handles = ptr_at(mem, field(list, LIST_HANDLES)?).ok_or(u)?;
+        let handles = required!(ptr_at, mem, field(list, LIST_HANDLES)?)?;
         (0..count)
-            .map(|i| u32_at(mem, field(handles, 4 * i)?).ok_or(u))
+            .map(|i| required!(u32_at, mem, field(handles, 4 * i)?))
             .collect::<Result<Vec<u32>, Decline>>()?
     };
     Ok(VisibilitySets::new(clusters, objects))
@@ -125,26 +124,25 @@ pub fn guest_lists(mem: &dyn GuestRead, struct_at: u32) -> Result<VisibilitySets
 /// owner's first ancestor whose type byte (body `+0xaa`) is 0 or that has
 /// no parent; `None` for a light with no owner.
 fn extra_caster(mem: &dyn GuestRead, light: u32) -> Result<Option<u32>, Decline> {
-    let u = Decline::Unread;
     let field = |base: u32, offset: u32| at(base, offset).ok_or(Decline::Layout);
     if light == NONE {
         return Err(Decline::Layout);
     }
-    let records = ptr_at(mem, field(ptr_at(mem, LIGHTS).ok_or(u)?, 0x44)?).ok_or(u)?;
+    let records = required!(ptr_at, mem, field(required!(ptr_at, mem, LIGHTS)?, 0x44)?)?;
     let record = field(records, (light & 0xffff) * RECORD_SIZE as u32)?;
-    if u16_at(mem, field(record, RECORD_ATTACH)?).ok_or(u)? == 0xffff {
+    if required!(u16_at, mem, field(record, RECORD_ATTACH)?)? == 0xffff {
         return Ok(None);
     }
-    let owner = u32_at(mem, field(record, RECORD_OWNER)?).ok_or(u)?;
+    let owner = required!(u32_at, mem, field(record, RECORD_OWNER)?)?;
     if owner == NONE {
         return Ok(None);
     }
     crate::guest::with_objects(mem, |pool| {
         let mut handle = owner;
         for _ in 0..0x1_0000 {
-            let view = sim_state::object(pool, sim_state::ObjectId(handle)).map_err(|_| u)?.ok_or(Decline::Layout)?;
-            let parent = view.parent().map_err(|_| u)?.map_or(NONE, |p| p.0);
-            if view.body_kind().map_err(|_| u)? == 0 || parent == NONE {
+            let view = sim_state::object(pool, sim_state::ObjectId(handle)).map_err(|_| Decline::field("object datum"))?.ok_or(Decline::Layout)?;
+            let parent = view.parent().map_err(|_| Decline::field("parent object"))?.map_or(NONE, |p| p.0);
+            if view.body_kind().map_err(|_| Decline::field("object body kind"))? == 0 || parent == NONE {
                 return Ok(Some(handle));
             }
             handle = parent;
@@ -526,10 +524,10 @@ mod tests {
         assert_eq!(run(&m, 0.0), Err(Decline::NotMain), "the main view's kind");
         let mut m = scene();
         m.0.remove(&(LIGHT_VIS + VIS_SPHERE_RADIUS));
-        assert_eq!(run(&m, 0.0), Err(Decline::Unread));
+        assert_eq!(run(&m, 0.0), Err(Decline::Unread(crate::visibility::ReadSite::Address(LIGHT_VIS + VIS_SPHERE_RADIUS))));
         let mut m = scene();
         m.0.remove(&(PROJECTION_ROWS & !3));
-        assert_eq!(run(&m, 0.0), Err(Decline::Unread), "the image's rows");
+        assert_eq!(run(&m, 0.0), Err(Decline::Unread(crate::visibility::ReadSite::Address(PROJECTION_ROWS))), "the image's rows");
         let mut m = scene();
         half(&mut m, REGIONS + vis::REGION_COUNT, 0xffff);
         assert_eq!(guest_lists(&m, LIGHT_VIS), Err(Decline::Layout));
