@@ -33,6 +33,19 @@ pub trait GuestMemory {
         Ok(Vec::new())
     }
 
+    /// The simulation's object pool, as it is read by `sim-state`, when this
+    /// memory shows the sim's objects in place of the guest's copies (the
+    /// render side's `SimOwned` view). `None` for plain guest memory.
+    fn sim_objects(&self) -> Option<&dyn crate::Mem> {
+        None
+    }
+
+    /// [`Self::sim_objects`] for the players, their globals and the
+    /// first-person block.
+    fn sim_players(&self) -> Option<&dyn crate::Mem> {
+        None
+    }
+
     fn u8(&self, addr: u32) -> Result<u8, MemFault> {
         let mut b = [0; 1];
         self.read(addr, &mut b)?;

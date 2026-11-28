@@ -189,6 +189,12 @@ const MAX_UNITS: usize = 0xff;
 /// the string draw's changes are not read ([`substituted`]). A string
 /// the tables lack is the empty one, as in the game.
 pub fn localized(mem: &dyn GuestMemory, key: u32) -> Option<String> {
+    crate::sim_view::with_sim_owned(mem, |mem| localized_over(mem, key))
+}
+
+/// [`localized`] over `mem` as it is: the controls tokens read the view's
+/// player through it, so `localized` shows the sim's players first.
+fn localized_over(mem: &dyn GuestMemory, key: u32) -> Option<String> {
     use guest_layout::locale::{LocaleTable, StringId};
 
     if key == 0 {
@@ -359,21 +365,21 @@ mod tests {
     #[test]
     fn a_localized_string_is_found_in_the_languages_range_by_its_full_id() {
         let mut m = tables();
-        assert_eq!(localized(&m, 0x0500_0abc).as_deref(), Some("Ammo"));
-        assert_eq!(localized(&m, 0x0400_0def).as_deref(), Some("Zur\u{fc}ck"));
+        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("Ammo"));
+        assert_eq!(localized_over(&m, 0x0400_0def).as_deref(), Some("Zur\u{fc}ck"));
         // Outside the language's range, or a different length byte, it is the empty string.
-        assert_eq!(localized(&m, 0x0300_0001).as_deref(), Some(""));
-        assert_eq!(localized(&m, 0x0600_0abc).as_deref(), Some(""));
+        assert_eq!(localized_over(&m, 0x0300_0001).as_deref(), Some(""));
+        assert_eq!(localized_over(&m, 0x0600_0abc).as_deref(), Some(""));
         // Not ready: no language yet, no list, no string.
-        assert_eq!(localized(&m, 0), None);
+        assert_eq!(localized_over(&m, 0), None);
         m.put_u32(LANGUAGE, u32::MAX);
-        assert_eq!(localized(&m, 0x0500_0abc), None);
+        assert_eq!(localized_over(&m, 0x0500_0abc), None);
         m.put_u32(LANGUAGE, 1).put_u32(0x1000 + OWNER_UNIC, u32::MAX);
-        assert_eq!(localized(&m, 0x0500_0abc), None);
+        assert_eq!(localized_over(&m, 0x0500_0abc), None);
         // A table not loaded draws as the game's empty buffer.
         let mut m = tables();
         m.put_u8(0x4000 + 0x188 + 0x1c + 0x18, 0);
-        assert_eq!(localized(&m, 0x0500_0abc).as_deref(), Some(""));
+        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some(""));
     }
 
     #[test]
@@ -381,13 +387,31 @@ mod tests {
         let mut m = tables();
         // A button with no handler, and one the table lacks, stay characters.
         m.put(0x6008, "A\u{e100}\u{e001}\0".as_bytes());
-        assert_eq!(localized(&m, 0x0500_0abc).as_deref(), Some("A\u{e100}\u{e001}"));
+        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("A\u{e100}\u{e001}"));
         // The last pattern that starts at a unit takes its place: "[x" here,
         // then "x]" does not start at the units left.
         m.put(0x6008, b"a[x]b\0");
-        assert_eq!(localized(&m, 0x0500_0abc).as_deref(), Some("a<]b"));
+        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("a<]b"));
         m.put(0x6008, b"x][x\0");
-        assert_eq!(localized(&m, 0x0500_0abc).as_deref(), Some("><"));
+        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("><"));
+    }
+
+    /// The player's controller is the sim's: the guest's copy of the
+    /// players is stale (it names no player for the view's user).
+    #[test]
+    fn a_controls_token_reads_the_sims_player_not_the_guests() {
+        use crate::sim_view::{SimOwned, testing::{one_object, one_player}};
+        let mut m = tables();
+        let bindings = BINDINGS + 2 * BINDING_BYTES;
+        m.map(bindings, BINDING_BYTES).put_u8(bindings + 9, 3);
+        m.put_u32(VIEW_USER, 0).put_u32(0x004e_8c20, 0x8000).put_u32(0x8000 + 0xc, u32::MAX);
+        assert_eq!(bound_control(&m, 0xe447), Some(vec![u16::from(b'?')]), "the stale copy has no player");
+        let (table, _) = one_object(0x1234);
+        // The player's controller `+0x24`: 2.
+        let state = one_player(|bytes| bytes[0x24 - 2..0x28 - 2].copy_from_slice(&2u32.to_le_bytes()));
+        let (pool, seats) = (sim_objects::PoolMem::new(&table), sim_players::PlayersMem::new(&state));
+        let sim = SimOwned::over(&m, &pool, &seats);
+        assert_eq!(bound_control(&sim, 0xe447), Some(vec![0xe103]), "the sim's player is on controller 2");
     }
 
     #[test]
@@ -396,7 +420,7 @@ mod tests {
         m.put_u32(GLYPHS + 2 * GLYPH_STRIDE, 0xe447).put_u32(GLYPHS + 2 * GLYPH_STRIDE + 4, BOUND_CONTROL);
         m.put_u32(GLYPHS + 3 * GLYPH_STRIDE, 0xe45a).put_u32(GLYPHS + 3 * GLYPH_STRIDE + 4, STICK_FRAME);
         m.put(0x6008, "A\u{e447}\u{e45a}\0".as_bytes());
-        let text = |m: &FakeGuest| localized(m, 0x0500_0abc);
+        let text = |m: &FakeGuest| localized_over(m, 0x0500_0abc);
         // No player: "?". The right stick's second frame of three.
         m.put_u32(VIEW_USER, u32::MAX).put_u32(FRAME_CLOCK, 500 + 0xa6);
         assert_eq!(text(&m).as_deref(), Some("A?\u{e130}"));
@@ -426,13 +450,13 @@ mod tests {
         let mut m = tables();
         // A control's glyph, a character past the basic plane, bytes that are not UTF-8.
         m.put(0x6008, "A\u{e409}\0".as_bytes());
-        assert_eq!(localized(&m, 0x0500_0abc), None);
+        assert_eq!(localized_over(&m, 0x0500_0abc), None);
         m.put(0x6008, "\u{1f600}\0".as_bytes());
-        assert_eq!(localized(&m, 0x0500_0abc), None);
+        assert_eq!(localized_over(&m, 0x0500_0abc), None);
         m.put(0x6008, &[0xff, 0]);
-        assert_eq!(localized(&m, 0x0500_0abc), None);
+        assert_eq!(localized_over(&m, 0x0500_0abc), None);
         m.put(0x6008, b"[y\0");
-        assert_eq!(localized(&m, 0x0500_0abc).as_deref(), Some("[y"));
+        assert_eq!(localized_over(&m, 0x0500_0abc).as_deref(), Some("[y"));
     }
 
     /// A menu shader bitmap's quad names its definition's bitmap, image and

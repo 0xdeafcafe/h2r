@@ -142,6 +142,15 @@ pool, so the animation state is saved with the objects section). Tests:
 `anim_reads_the_manager_channels` (`sim-state`),
 `the_world_saves_the_players_and_restores_them_into_its_state` (`sim-bridge`).
 
+A render reader that takes `&dyn GuestMemory` reads the sim's tables when it runs
+inside `render_bridge::sim_view::with_sim_owned`: `SimOwned` answers the object
+pool, the object bodies, the three player globals and their blocks from the
+sim and every other address from the guest (read only). It holds both tables'
+locks, so a reader reaches them through `GuestMemory::sim_objects` and
+`sim_players` (`sim_view::with_objects_of`, `with_players_of`) and never locks
+them again. The scene-list builders (`native_scene_lists::install`) and the
+HUD walk, inputs, controls tokens, sensor and menu text run inside it.
+
 A subsystem whose records live here is the truth for them. Where guest code
 still reads that state, `sim-bridge` is the only place that touches guest
 memory for it: the sound readers are `sim-bridge/src/sim_sound/`.
