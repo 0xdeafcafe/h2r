@@ -61,8 +61,6 @@ const POOLS: [(u32, u32, i32, i32); 5] = [
     (0x0051_e9dc, WORLD + 0x7000, 8, 0x38),
     (0x0050_44c8, WORLD + 0x8000, 8, 0x34),
 ];
-/// The scenario's encounter tables (`0x004e0350`): zero counts.
-const ENCOUNTERS: (u32, u32) = (0x004e_0350, WORLD + 0x9000);
 /// The object-name table (`0x004de2d0`): every name unplaced.
 const NAMES: (u32, u32) = (0x004d_e2d0, WORLD + 0xa000);
 
@@ -211,7 +209,6 @@ impl Oracle {
             (OBJECT_LISTS, LISTS),
             (engine::hs_object_lists::NODES, LIST_NODES),
             (AI_GLOBALS, AI),
-            (ENCOUNTERS.0, ENCOUNTERS.1),
             (NAMES.0, NAMES.1),
         ]
         .into_iter()

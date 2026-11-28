@@ -325,8 +325,9 @@ and `engine::hs_update::run` themselves, with each parked evaluator running
 lifted. It compares threads, globals (string cells by offset), dispatch and
 builtin counts, and the mirrored record words after initialisation and
 each tick. Both guests hold an empty world: valid object, AI actor, squad,
-squad-group and link pools and encounter and object-name tables with
-nothing placed (`hs_differential.rs`, `POOLS`). An evaluator that reaches
+squad-group and link pools and an object-name table with
+nothing placed (`hs_differential.rs`, `POOLS`); the scenario pointer
+`0x004e0350` stays the scenario's own. An evaluator that reaches
 past it faults on both sides at the same tick; the comparison stops there
 and says so.
 
