@@ -58,22 +58,33 @@ pub struct Root {
 pub struct Replaced {
     pub entries: BTreeMap<u32, Root>,
     pub calls: BTreeSet<u32>,
+    /// Generated bodies required by hook wrappers and continuation PCs.
+    pub body_sites: BTreeSet<u32>,
 }
 
 /// Code the image holds that nothing live runs, `[start, end)`
 /// (docs/lifter/lift-pruning.md, "Cold ranges"). Only a call from kept code
-/// keeps a function in one. Empty: the guest D3D library is reached through
-/// stored pointers at start-up (the CRT's initialiser table calls
-/// `0x3f76e0` from `0x2d1d0b`), which a cold range does not count.
-pub const COLD: &[(u32, u32)] = &[];
+/// keeps a function in one. The guest D3D library qualifies when the plan
+/// replaces its indirectly called CRT initializer.
+pub const COLD: &[(u32, u32)] = &[(0x003f_5000, 0x0040_2000)];
+const D3D_STATE_INITIALIZE: u32 = 0x003f_76e0;
 
 impl Replaced {
     /// The keep set ([`analyze::prune::keep_cold`]).
     pub fn keep(&self, xbe: &xbe::Xbe, analysis: &analyze::Analysis) -> Keep {
         let replaced: BTreeSet<u32> = self.entries.keys().copied().collect();
-        let graph = analyze::prune::Graph::build(xbe, analysis);
-        let extra = self.calls.clone();
-        analyze::prune::keep_cold(&graph, &replaced, &extra, COLD)
+        let sites = self.calls.union(&self.body_sites).copied().collect();
+        let graph = analyze::prune::Graph::build_with_sites(xbe, analysis, &sites);
+        let bodies = self.body_sites.iter().filter_map(|site| {
+            if graph.functions.contains_key(site) {
+                return Some(*site);
+            }
+            graph.interior.get(site).copied()
+                .or_else(|| analysis.claim(*site).and_then(|(_, owner)| owner))
+                .or_else(|| graph.functions.range(..=*site).next_back().map(|(&entry, _)| entry))
+        }).collect();
+        let cold = if replaced.contains(&D3D_STATE_INITIALIZE) { COLD } else { &[] };
+        analyze::prune::keep_cold_with_bodies(&graph, &replaced, &self.calls, cold, &bodies)
     }
 }
 

@@ -22,7 +22,7 @@ use crate::native_map_work::Stage;
 const POP: u16 = 0x10;
 
 pub(super) fn install(b: &mut Builder) {
-    b.calls_guest_slice(passes::GUEST_CALLS);
+    b.calls_guest_slice(passes::SCENE_GUEST_CALLS);
     b.raw()
         .implement(
             &points::RENDER_LIGHT_PASSES,

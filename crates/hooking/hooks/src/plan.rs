@@ -824,12 +824,11 @@ impl Plan {
         self.mappings(|_| true).iter().map(|m| m.len).sum()
     }
 
-    /// The function entries whose guest bodies no chain can reach, so the
-    /// lift may leave them out (docs/lifter/lift-pruning.md, "The replaced
+    /// The function entries that dispatch to a replacement (docs/lifter/lift-pruning.md, "The replaced
     /// list"): the chain's implementation is marked
     /// [`replaces_guest`](crate::HookRef::replaces_guest), the address is
-    /// one of `entries` (the analyser's function entries), and no hook in
-    /// the chain resumes into generated code. Anything else at the point
+    /// one of `entries` (the analyser's function entries). The lift roots
+    /// the bodies containing declared continuations separately. Anything else at the point
     /// (`before`, `after`, observers) wraps the implementation, not the
     /// guest body. Off features have no chains, so a switch that turns the
     /// replacing feature off removes its entry.
@@ -838,10 +837,6 @@ impl Plan {
             .values()
             .filter(|c| entries.contains(&c.addr))
             .filter(|c| c.implement.as_ref().is_some_and(|h| h.replaces_guest))
-            .filter(|c| {
-                c.hooks()
-                    .all(|h| h.resume_sites.is_empty() && h.generated_sites.is_empty())
-            })
             .map(|c| (c.addr, c.point))
             .chain(
                 self.replaced_at

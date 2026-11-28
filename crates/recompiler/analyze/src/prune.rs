@@ -123,6 +123,12 @@ impl Keep {
 impl Graph {
     /// The graph of every function `analysis` found in `xbe`.
     pub fn build(xbe: &Xbe, analysis: &Analysis) -> Self {
+        Self::build_with_sites(xbe, analysis, &BTreeSet::new())
+    }
+
+    /// Also resolve hook continuation instructions through the same CFGs the
+    /// lift emits, including boundaries introduced by expose_instructions.
+    pub fn build_with_sites(xbe: &Xbe, analysis: &Analysis, sites: &BTreeSet<u32>) -> Self {
         let builder = CfgBuilder::new(analysis, xbe);
         let mut g = Graph::default();
         for (&entry, f) in &analysis.functions {
@@ -131,10 +137,22 @@ impl Graph {
                 g.functions.insert(entry, node);
                 continue;
             };
+            // Discovery claims still name the original owner after an
+            // instruction is exposed as a dispatch entry. A stored
+            // address into the split body must keep the emitted owner.
+            let split = matches!(analysis.claim(entry), Some(('I', Some(owner))) if owner != entry);
             for block in cfg.blocks.values() {
                 node.bytes += block.end - block.start;
                 node.targets.extend(block.edges.iter().filter(|e| e.exits).filter_map(|e| e.target));
+                for &pc in sites.range(block.start..block.end) {
+                    if pc != entry && block.insns.binary_search(&pc).is_ok() {
+                        g.interior.insert(pc, entry);
+                    }
+                }
                 for &pc in &block.insns {
+                    if split && pc != entry && !analysis.functions.contains_key(&pc) {
+                        g.interior.insert(pc, entry);
+                    }
                     if let Some(insn) = builder.code().decode(pc) {
                         node.refs.extend(crate::dispatch::references(&insn));
                     }
@@ -156,8 +174,8 @@ impl Graph {
         }
         // Keep only values that land on code, mapping instruction starts
         // inside a function to their owner.
-        let mut lands = |g: &mut Graph, v: u32| {
-            if g.functions.contains_key(&v) || g.interior.contains_key(&v) {
+        let lands = |g: &mut Graph, v: u32| {
+            if analysis.functions.contains_key(&v) || g.interior.contains_key(&v) {
                 true
             } else if let Some(('I', Some(owner))) = analysis.claim(v) {
                 g.interior.insert(v, owner);
@@ -201,6 +219,18 @@ pub fn keep_in(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u
 /// held address in a kept function still reaches in and keeps what it
 /// names. What is left of a cold range is dropped with no owner.
 pub fn keep_cold(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u32>, cold: &[(u32, u32)]) -> Keep {
+    keep_cold_with_bodies(graph, replaced, extra_roots, cold, &BTreeSet::new())
+}
+
+/// As in [`keep_cold`], but a continuation transfers to generated code
+/// directly. Its owner and outgoing edges stay live even at a cut entry.
+pub fn keep_cold_with_bodies(
+    graph: &Graph,
+    replaced: &BTreeSet<u32>,
+    extra_roots: &BTreeSet<u32>,
+    cold: &[(u32, u32)],
+    bodies: &BTreeSet<u32>,
+) -> Keep {
     let is_cold = |va: u32| cold.iter().any(|&(s, e)| (s..e).contains(&va));
     // The owner an address reaches, or `None` at a cut or outside code.
     // The XBE entry is never cut: nothing runs before it to stand in.
@@ -228,6 +258,7 @@ pub fn keep_cold(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet
         .chain(extra_roots.iter().map(|&at| (at, Why::Extra { at })));
     let mut why: BTreeMap<u32, Why> = BTreeMap::new();
     let mut work: VecDeque<(u32, Why)> = roots.filter_map(|(va, w)| Some((reach(va)?, w))).collect();
+    work.extend(bodies.iter().filter(|at| graph.functions.contains_key(*at)).map(|&at| (at, Why::Extra { at })));
     while let Some((owner, w)) = work.pop_front() {
         if why.contains_key(&owner) {
             continue;
@@ -557,6 +588,13 @@ mod tests {
     }
 
     #[test]
+    fn a_continuation_keeps_the_cut_body_and_its_callees() {
+        let k = keep_cold_with_bodies(&graph(), &set(&[0x2000]), &set(&[]), &[], &set(&[0x2000]));
+        assert_eq!(k.why[&0x2000], Why::Extra { at: 0x2000 });
+        assert!(k.kept.contains(&0x2100) && k.kept.contains(&0x2200));
+    }
+
+    #[test]
     fn extra_roots_are_kept() {
         let k = keep_in(&graph(), &set(&[0x2000]), &set(&[0x2100]));
         assert!(k.kept.contains(&0x2100) && k.kept.contains(&0x2200));
@@ -695,6 +733,24 @@ mod tests {
         assert_eq!(l[&0x1234], "");
         assert_eq!(l[&0xabc], "two words");
         assert!(parse_replaced("zz\n").is_err());
+    }
+
+    #[test]
+    fn exposed_instruction_follows_the_original_body() {
+        // call callee; ret; ... callee: nop; nop; nop; ret
+        let mut code = vec![0xcc; 0x20];
+        code[..6].copy_from_slice(&[0xe8, 0x0b, 0, 0, 0, 0xc3]);
+        code[0x10..0x14].copy_from_slice(&[0x90, 0x90, 0x90, 0xc3]);
+        let data = crate::tests::xbe_with(&code);
+        let xbe = Xbe::parse(&data).unwrap();
+        let mut a = crate::analyze(&xbe).unwrap();
+        a.functions.get_mut(&0x11010).unwrap().source = Source::GapScan;
+        a.expose_instructions([0x11011]);
+        let g = Graph::build(&xbe, &a);
+        let cuts = set(&[0x11010]);
+        assert!(keep_in(&g, &cuts, &set(&[])).dropped.contains_key(&0x11011));
+        assert_eq!(g.interior[&0x11012], 0x11011);
+        assert!(keep_in(&g, &cuts, &set(&[0x11012])).kept.contains(&0x11011));
     }
 
     #[test]

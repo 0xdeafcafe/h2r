@@ -659,6 +659,9 @@ impl Feature for Rasterizer {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         // The block is guest RAM, saved with it.
         b.snapshot(SnapshotPolicy::Stateless);
+        b.raw()
+            .implement(&points::D3D_STATE_INITIALIZE, "D3D state defaults", |cpu, ctx, _| ctx.memory().ret(cpu, 0))
+            .replaces_guest();
         let block = b.guest_alloc(BLOCK_LEN, Permissions::RW)?;
         b.raw().implement_async(&points::RASTERIZER_INITIALIZE, "rasterizer", move |cx| boxed(initialize(cx, block))).replaces_guest();
         b.raw().implement_async(&points::BOOT_DISPLAY_ONCE, "boot display", move |cx| boxed(boot_display(cx, block))).replaces_guest();

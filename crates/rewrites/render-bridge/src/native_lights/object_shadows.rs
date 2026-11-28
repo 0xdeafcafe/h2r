@@ -77,7 +77,7 @@ impl Body {
 }
 
 pub(super) fn install(b: &mut Builder) {
-    b.calls_guest_slice(caster::GUEST_CALLS);
+    b.calls_guest_slice(caster::SCENE_GUEST_CALLS);
     b.calls_guest_slice(rows::GUEST_CALLS);
     b.calls_guest_slice(object_shadows::GUEST_CALLS);
     for (entry, point, label, stage) in [

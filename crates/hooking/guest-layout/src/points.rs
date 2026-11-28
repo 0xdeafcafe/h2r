@@ -574,6 +574,7 @@ points! { ALL;
     OBJECTS_PRE_PHYSICS @ 0x000b_6f10: [opaque], Optional; "docs/engine/engine-map.md";
     WORLD_PHYSICS @ 0x001c_3d30: [opaque], Optional; "docs/engine/engine-map.md";
     OBJECTS_POST_PHYSICS @ 0x000b_7060: [opaque], Optional; "docs/engine/engine-map.md";
+    FIRST_PERSON_SLOT_REFRESH @ 0x0016_7e86: [fn(user: stack 0, slot: stack 1) ret 8]; "docs/engine/sim-rewrite-tick.md";
     FIRST_PERSON_POSE_UPDATE @ 0x0016_760c: [opaque], Hot; "docs/perf/sim-budget.md";
     FIRST_PERSON_FILTER_UPDATE @ 0x0016_6d75: [opaque], Hot; "docs/perf/sim-budget.md";
     LIGHT_RECORD_UPDATE @ 0x000c_0c80: [fn(light: stack 0) ret 4], Hot; "docs/perf/sim-budget.md";
@@ -2456,6 +2457,8 @@ points! { ALL;
     BIPED_CONTACT_UPDATE @ 0x000e_2fa0: [fn(object: eax, contact: ebx, unused: stack 0) ret 4], Hot; "docs/engine/object-update.md";
     // The rasterizer's start-up and shutdown in Rust, with no device
     // (docs/graphics/d3d-entries.md, "Start-up and shutdown").
+    /// The CRT initializer for the guest D3D state defaults.
+    D3D_STATE_INITIALIZE @ 0x003f_76e0: [fn() ret 0]; "docs/lifter/lift-pruning.md";
     /// `boot_display_once`: the boot device made and released.
     BOOT_DISPLAY_ONCE @ 0x0001_2420: [fn() -> al ret 0]; "docs/graphics/d3d-entries.md";
     /// `boot_device_create`: the first device, before the rasterizer's.

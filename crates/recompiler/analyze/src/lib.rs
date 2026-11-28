@@ -2041,7 +2041,10 @@ impl Analysis {
             let Some(original) = self.functions.get(&owner) else {
                 continue;
             };
-            let entry = Function { start: pc, ..original.clone() };
+            // The split is reached by an exiting edge from the original
+            // CFG. Its owner's discovery reason (even Entry) belongs to
+            // the original start alone.
+            let entry = Function { start: pc, source: Source::TailCall, ..original.clone() };
             self.functions.entry(pc).or_insert(entry);
         }
     }

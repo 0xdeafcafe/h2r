@@ -37,9 +37,10 @@ pub(super) fn stamp_digest() -> u64 {
 
 pub(super) fn declared_digest(replaced: &Replaced) -> u64 {
     let mut bytes = vec![1];
-    // Frame the two sorted address lists so moving an address between them changes the hash.
+    // Frame the sorted address lists so moving an address between them changes the hash.
     bytes.extend((replaced.entries.len() as u64).to_le_bytes());
-    for addr in replaced.entries.keys().chain(&replaced.calls) {
+    bytes.extend((replaced.calls.len() as u64).to_le_bytes());
+    for addr in replaced.entries.keys().chain(&replaced.calls).chain(&replaced.body_sites) {
         bytes.extend(addr.to_le_bytes());
     }
     crate::fallback::fnv64(&bytes)

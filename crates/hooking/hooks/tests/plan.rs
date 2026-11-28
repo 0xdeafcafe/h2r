@@ -671,7 +671,7 @@ mod replaced {
     }
 
     #[test]
-    fn a_marked_implementation_that_resumes_generated_code_is_kept() {
+    fn a_continuation_does_not_restore_the_guest_entry() {
         static SITES: [u32; 1] = [0x002c_8600];
         let mut r = Registry::new(Switches::defaults());
         r.add(&from_fn("port", |b| {
@@ -683,7 +683,7 @@ mod replaced {
         }))
         .unwrap();
         let plan = r.build(&Base).unwrap();
-        assert!(names(&plan, &ALL).is_empty());
+        assert_eq!(names(&plan, &ALL), [points::CONTROLS_ROW_TEXT.name]);
     }
 
     #[test]

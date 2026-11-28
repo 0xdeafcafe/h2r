@@ -478,8 +478,8 @@ impl<'a> CfgBuilder<'a> {
         }
 
         // Address-taken labels inside this function start blocks too.
-        for &l in self.analysis.labels.iter() {
-            if insns.contains_key(&l) {
+        for &l in insns.keys() {
+            if self.analysis.labels.contains(&l) {
                 cfg.interior_entries.push(l);
                 leaders.insert(l);
             }

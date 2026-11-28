@@ -1440,6 +1440,9 @@ fn the_replacing_features_are_replaced_in_every_profile() {
     for entry in [0x001c_83c0, 0x0020_9310, 0x0017_6e40, 0x0015_ca10, 0x0016_5dc1, 0x0016_f200] {
         assert!(replaced.contains_key(&entry), "{entry:#x}");
     }
+    for point in [&guest_layout::points::D3D_STATE_INITIALIZE, &guest_layout::points::FIRST_PERSON_SLOT_REFRESH] {
+        assert!(replaced.contains_key(&point.base), "{}", point.name);
+    }
     // What the bodies call stays out of the replaced list.
     for call in [0x0019_6390, 0x0020_9850] {
         assert!(!replaced.contains_key(&call), "{call:#x}");
@@ -1458,7 +1461,7 @@ fn every_hook_resume_site_is_in_a_kept_function() {
     let mut replaced = super::lift_replaced();
     replaced.entries.retain(|addr, _| a.functions.contains_key(addr));
     let keep = replaced.keep(&x, &a);
-    let graph = analyze::prune::Graph::build(&x, &a);
+    let graph = analyze::prune::Graph::build_with_sites(&x, &a, &replaced.body_sites);
     let mut missing = Vec::new();
     for plan in super::profiles::profile_plans() {
         for chain in plan.chains.values() {

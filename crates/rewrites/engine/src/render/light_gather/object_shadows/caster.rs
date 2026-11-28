@@ -36,8 +36,8 @@ const SET_PASS: u32 = 0x0003_0ca0;
 const FILTER: u32 = 0x0002_22a0;
 const FINISH_PASSES: u32 = 0x0004_a780;
 
-/// Image entries this module calls.
-pub const GUEST_CALLS: &[u32] = &[
+/// Guest entries called by the native scene path.
+pub const SCENE_GUEST_CALLS: &[u32] = &[
     CREATURE_SETUP,
     CREATURE_DRAW,
     super::rows::call::ELIGIBLE,
@@ -56,15 +56,6 @@ pub const GUEST_CALLS: &[u32] = &[
     passes::call::CONSTANTS,
     passes::call::SHADOW_SETUP,
     passes::call::ITEMS,
-    passes::call::LAYER_BEGIN,
-    passes::call::LAYER_DRAW,
-    passes::call::LAYER_END,
-    FILTER,
-    passes::call::TARGET,
-    passes::call::CLIP_MODE,
-    passes::call::RECEIVER_BLEND,
-    passes::call::STENCIL,
-    FINISH_PASSES,
 ];
 
 const ORIGIN: u32 = 0x0047_fd18;

@@ -173,9 +173,6 @@ fn declare_guest(b: &mut Builder) {
     for &(_, calls) in GUEST_CALL_LISTS {
         b.calls_guest_slice(calls);
     }
-    // These Rust phase ports do not own every caller of the original path.
-    b.calls_guest_at(engine::hs_update::EXECUTE, "hs_execute");
-    b.calls_guest_at(engine::players_phases::SLOT_REFRESH, "first_person_slot_refresh");
 }
 
 impl Feature for TickDriver {
@@ -193,6 +190,17 @@ impl Feature for TickDriver {
         b.raw()
             .implement_tick(&points::GAME_TICK, "tick driver", move |cx, host| -> EntryFuture {
                 Box::pin(run_hosted(cx, host, present, bodies, sound.clone()))
+            })
+            .replaces_guest();
+        // The tick calls refresh directly. Pose updates and other guest callers
+        // enter the same Rust body through its two-argument guest ABI.
+        b.raw()
+            .implement_async(&points::FIRST_PERSON_SLOT_REFRESH, "first-person slot refresh", |cx| {
+                Box::pin(async move {
+                    let (user, slot) = (cx.arg(0)?, cx.arg(1)?);
+                    engine::players_phases::slot::refresh(&cx, 0, user, slot).await?;
+                    Ok(guest_layout::entry::Ret::new(0, 8))
+                })
             })
             .replaces_guest();
         declare_guest(b);

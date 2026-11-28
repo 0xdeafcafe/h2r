@@ -99,19 +99,13 @@ pub mod call {
     pub const PUSH_STATE: u32 = 0x003f_6190;
 }
 
-/// Image entries this module calls.
-pub const GUEST_CALLS: &[u32] = &[
+/// Guest entries called by the native scene path.
+pub const SCENE_GUEST_CALLS: &[u32] = &[
     call::LIGHT_VOLUME,
     call::RECORDS,
-    call::CONSTANTS,
     call::STENCIL_ENABLE,
     call::SCISSORS,
     call::TARGET,
-    call::CLIP_MODE,
-    call::RECEIVER_BLEND,
-    call::STENCIL,
-    call::LAYER_DRAW,
-    call::LAYER_END,
     items::call::RECORD_GEOMETRY,
     items::call::PART_MATERIAL,
     items::call::PART_VISIBLE,

@@ -72,7 +72,7 @@ fn image() -> Vec<u8> {
 
 fn replaced() -> Replaced {
     let root = Root { entry: B, point: "B_POINT".into(), feature: "b-port".into() };
-    Replaced { entries: BTreeMap::from([(B, root)]), calls: Default::default() }
+    Replaced { entries: BTreeMap::from([(B, root)]), ..Replaced::default() }
 }
 
 /// The pruned lift: its owners and its table.

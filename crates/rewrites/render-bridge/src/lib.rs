@@ -124,14 +124,14 @@ pub const GPU_GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("render_frame", render_frame::GUEST_CALLS),
     (
         "light_gather::first_person",
-        engine::render::light_gather::first_person::GUEST_CALLS,
+        engine::render::light_gather::first_person::SCENE_GUEST_CALLS,
     ),
     (
         "light_gather::first_person_effects",
         engine::render::light_gather::first_person_effects::GUEST_CALLS,
     ),
     ("light_gather::items", engine::render::light_gather::items::GUEST_CALLS),
-    ("light_gather::passes", engine::render::light_gather::passes::GUEST_CALLS),
+    ("light_gather::passes", engine::render::light_gather::passes::SCENE_GUEST_CALLS),
     (
         "light_gather::object_shadows",
         engine::render::light_gather::object_shadows::GUEST_CALLS,
@@ -142,6 +142,6 @@ pub const GPU_GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ),
     (
         "light_gather::object_shadows::caster",
-        engine::render::light_gather::object_shadows::caster::GUEST_CALLS,
+        engine::render::light_gather::object_shadows::caster::SCENE_GUEST_CALLS,
     ),
 ];

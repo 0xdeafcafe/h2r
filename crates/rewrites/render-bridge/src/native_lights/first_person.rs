@@ -37,7 +37,7 @@ use crate::native_map_work::Stage;
 pub(super) fn forget() {}
 
 pub(super) fn install(b: &mut Builder) {
-    b.calls_guest_slice(first_person::GUEST_CALLS);
+    b.calls_guest_slice(first_person::SCENE_GUEST_CALLS);
     b.raw()
         .implement(
             &points::FIRST_PERSON_LIGHTS,

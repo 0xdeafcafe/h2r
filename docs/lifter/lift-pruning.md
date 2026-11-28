@@ -44,7 +44,6 @@ exists.
 |---|---|
 | `chain.implement` is set and its hook carries `HookRef::replaces_guest()` | `Kind::Implement` runs instead of the body; the mark is the author's statement that the closure never transfers to its own guest body |
 | the point is a function entry (`analysis.functions` key), not an instruction entry | a mid-function point leaves the rest of the function live |
-| no hook in the chain names `resume_sites` or `generated_sites` | those resume generated code in the body; the plan has no function bounds, so any site keeps the entry |
 | the feature has no switch that restores the guest in a shipped profile, or the build accepts that the switch then refuses to boot ("Boot safety") | the plan is built with defaults |
 | the entry is replaced in every profile `registration` can build (window, Theater playback, headless host) | one image serves all of them; `hooks::replaced_in_every` intersects by address and point name |
 
@@ -71,6 +70,10 @@ refusing and comparing arms. Marked so far:
  A feature that refuses to build
 (`BuildError`) contributes nothing, so its entries stay lifted.
 
+The shared image keeps the four `one_frame` view bodies. Windowed play and
+playback replace them. The light host delegates menu and loading frames
+to the guest through `sim_frame::frame`.
+
 A function replaced with no hook at its entry is declared with
 `Builder::replaces_guest_at(addr, name)` (`Plan::replaced_at`); `Plan::replaced`
 counts it like a marked implement, and a call into it stops by name like
@@ -96,7 +99,7 @@ owner, since interior entries register against the canonical owner.
 | every address-taken function: code immediates and `Analysis::labels` | `Source::CodeRef` | no: kept only when a kept function holds the immediate (`Node::refs`, `Why::Held`); a function found by `CodeRef` that no function holds stays a root |
 | every function a data section points to: vtables, callback tables, handler tables | `Source::DataPointer`, `pointer_seeds`, `dispatch::tables`, `dispatch::catalog` | yes, always |
 | gap-scan candidates | `Source::GapScan` | yes: no known referrer means an unknown one |
-| every chain point in the plan that is not replaced | `Plan::chains` | yes |
+| chain points with no implementation | `Plan::install` resolves the original before installing the wrapper | yes |
 | every declared Rust call into guest code | `Plan::calls_guest`, fed by the calling modules' lists and phase tables | yes |
 | `resume_sites` and `generated_sites` owners | `Hook` | yes |
 
@@ -124,6 +127,11 @@ discovery records only as a call. `prune::keep_in`
 walks the graph, so tests hand it an invented one. The XBE entry is never
 cut, even if listed as replaced.
 
+A hook continuation enters a generated body directly. Its owner and the
+owner's outgoing edges stay live even when a hook replaces the entry.
+An exposed instruction entry follows its incoming CFG edges. Splitting a
+function at a label does not copy its discovery root to the new entry.
+
 The walk runs on the analyzer's CFG, before lifting, so a dropped function
 costs no lift, optimisation or emission time. It is deterministic: sorted
 inputs, no hash-map order.
@@ -149,10 +157,11 @@ h2 analyze --prune-report --replaced cut.txt --why 0x3f6000
 ### Cold ranges
 
 `emit::pruned::COLD` names code the image holds that nothing live runs. It
-is empty: the guest D3D library (`0x003f5000..0x00402000`) is reached at
-start-up through stored pointers (the CRT's initialiser table calls
-`0x3f76e0` from `0x2d1d0b`), and a cold range does not count those, so a
-cold D3D range stops the boot. `prune::keep_cold` ignores the data words and the
+covers the guest D3D library (`0x003f5000..0x00402000`) when every boot
+profile replaces its CRT initializer. The CRT calls `0x3f76e0` through a
+table from `0x2d1d0b` to write 24 D3D defaults. The rasterizer hook returns directly.
+
+`prune::keep_cold_with_bodies` ignores the data words and the
 gap-scan or pointer finds inside a cold range as roots. A call, branch or
 held address in a kept function still reaches in and keeps its callee, so
 the range shrinks as the guest code that calls it is replaced. What is left
@@ -219,7 +228,7 @@ set, so a pruned function still lifts on demand. **Code**:
 | `analyze::prune::keep(xbe, analysis, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u32>) -> Keep` | `Keep { kept: BTreeSet<u32>, why: BTreeMap<u32, Why>, dropped: BTreeMap<u32, Dropped>, digest: u64 }`; `Keep::path(owner) -> Option<Vec<(u32, Why)>>`, the chain back to a root; `Dropped { by, bytes }`, `by` the replaced entries whose cut bodies reach it through dropped code; digest FNV-1a over replaced then dropped |
 | `emit::plan_image(analysis, xbe, passes, keep: Option<&Keep>)` | `None` lifts everything; `emit::lifted_entries` is its entry list, which both tiers' builds lift |
 | `emit::pruned::Table` | `root` rows (entry, point, feature) and `range` rows (start, end, root), tab-separated text, exported NUL-terminated as `h2gen_pruned_v1`: `h2gen_pruned.c` on clang (`emit::pruned::write_c`), a data object on the fast tier (`clif::build_dylib_pruned`). No symbol, nothing left out. `recomp::load_module` reads it into `Module::pruned`, the dispatch tables and the interpreter |
-| `boot::registration::lift_replaced() -> emit::pruned::Replaced` | replacement candidates common to all profiles, with each entry's feature, plus every profile's `Plan::calls_guest` as roots. `boot::register_image_entries` registers it via `recomp::register_lift_replaced`. The stamps use the declared addresses. When pruning is on, `recomp::prune::plan` filters the candidates against the analysed function entries |
+| `boot::registration::lift_replaced() -> emit::pruned::Replaced` | replacement candidates common to all profiles, with each entry's feature, plus each profile's guest calls, wrapper originals and continuation PCs. `boot::register_image_entries` registers it via `recomp::register_lift_replaced`. The stamps use the declared addresses. When pruning is on, `recomp::prune::plan` filters the candidates against the analysed function entries |
 | `boot::registration::check_pruned(roots, plan)` | boot's refusal: a cut root `plan.replaced` no longer holds, named with its feature and `H2_LIFT_PRUNE=0` |
 | `Event::Pruned { caller, target, root, point }` | the stop; `runtime::pruned::hits()` is `lift_pruned_hits` |
 | `h2 analyze --prune-report [--replaced FILE] [--why ADDR]...` | with `--why`, only the rows of `prune::why` for each address (see "Reachability"). Otherwise TSV, three row kinds, each after a `#` header. `point`: entry, name, body (`dropped`, `kept`, `unknown`), functions dropped alone and shared, bytes alone, shards, shards it alone empties. `function`: entry, source, bytes, shard, the points that drop it. `total`: functions, kept, dropped, bytes, shards touched, emptied, digest. `FILE` is one hex entry per line and an optional name; slice 2's list replaces it |
@@ -232,7 +241,7 @@ set, so a pruned function still lifts on demand. **Code**:
 | shard files | names depend on the entry address only, so no function moves; a shard that loses a function changes text, a shard that loses all of them is not written and the stale file is removed | none |
 | object cache (`H2_OBJ_CACHE`) | untouched shards hit; changed shards compile smaller; emptied shards compile nothing | none |
 | entry table and pruned table | change with every prune set | they stay in their own file so one small object rebuilds |
-| clang and fast module stamps (`recomp::build_stamp`, `tier::fast_stamp`) | a changed replacement candidate or guest-call root invalidates a pruned module. Changing the effective `H2_LIFT_PRUNE` value also invalidates the module | `recomp::prune::stamp_digest` hashes the effective switch and, when enabled, the declared addresses before XBE analysis or the keep walk |
+| clang and fast module stamps (`recomp::build_stamp`, `tier::fast_stamp`) | a changed replacement candidate or guest-call root invalidates a pruned module. Changing the effective `H2_LIFT_PRUNE` value also invalidates the module | `recomp::prune::stamp_digest` hashes the effective switch and, when enabled, the replacement entries, guest calls and required body sites before XBE analysis or the keep walk |
 | slim module (`emit::write_slim_module`) | dropped wins over cold: no cold route for a dropped entry | filter before the native/cold split |
 
 The fast tier lowers the same filtered owners ([cranelift-tier.md](cranelift-tier.md),
@@ -259,7 +268,7 @@ same pruned table.
 | # | Slice | Tests |
 |---|---|---|
 | 1 | `h2 analyze --prune-report` over a hand-given entry list: `analyze::prune::keep`, report only, nothing dropped. Gives the win before anything is built on it | invented graphs in `prune.rs`: a chain cut at a replaced entry; an address-taken callee, a gap-scan root and a callee reached from two sides stay; an interior entry keeps its owner; the entry point stays; nested cuts; determinism and digest; report rows. One synthetic image checks `Graph::build` |
-| 2 | `HookRef::replaces_guest`, `Builder::calls_guest`, `Plan::replaced`, `registration::replaced_entries`. Marks `controls-text` | `crates/hooking/hooks/tests/plan.rs` (`mod replaced`): marked implement is replaced; a refusing `before`, a compare arm, observers and an unmarked implement are not; a resuming port is not; the mark on a `before` refuses the feature; switch off is not; profile intersection; `calls_guest` roots. `controls_text.rs` and `registration/tests.rs`: `CONTROLS_ROW_TEXT` is replaced in every profile |
+| 2 | `HookRef::replaces_guest`, `Builder::calls_guest`, `Plan::replaced`, `registration::replaced_entries`. Marks `controls-text` | `crates/hooking/hooks/tests/plan.rs` (`mod replaced`): marked implement is replaced; a refusing `before`, a compare arm, observers and an unmarked implement are not; a resuming port replaces its entry and its continuation keeps the target body; the mark on a `before` refuses the feature; switch off is not; profile intersection; `calls_guest` roots. `controls_text.rs` and `registration/tests.rs`: `CONTROLS_ROW_TEXT` is replaced in every profile |
 | 3 | `plan_image` takes the keep set; pruned table; `Event::Pruned`; fallback refuses; boot check; `H2_LIFT_PRUNE` | `emit/tests/prune.rs`: A calls replaced B, only B reaches C; module builds on both tiers; a call of C stops naming B; a return into B's body stops by name; the fast tier's module carries the same table. Boot test (`registration/tests.rs`): a pruned root with the feature off refuses and names it |
 | 4 | Cache keys: receipt settings, fast stamp, slim split | receipt misses on a changed digest; an untouched shard's object key is unchanged; an emptied shard's file and object go |
 | 5 | Narrow `CodeRef` roots to immediates held by kept functions, to a fixed point | synthetic: a callback referenced only from a dropped function is dropped; referenced from data, kept |

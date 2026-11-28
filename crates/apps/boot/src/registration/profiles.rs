@@ -37,7 +37,7 @@ pub fn lift_replaced() -> emit::pruned::Replaced {
         plans
             .iter()
             .find_map(|p| {
-                let hooked = p.chains.get(&addr)?.implement.as_ref().map(|h| h.feature);
+                let hooked = p.chains.get(&addr).and_then(|chain| chain.implement.as_ref()).map(|h| h.feature);
                 hooked.or_else(|| p.replaced_at.get(&addr).map(|&(_, f)| f))
             })
             .unwrap_or("?")
@@ -49,8 +49,19 @@ pub fn lift_replaced() -> emit::pruned::Replaced {
             (entry, root)
         })
         .collect();
-    let calls = plans.iter().flat_map(|p| p.calls_guest.keys().copied()).collect();
-    emit::pruned::Replaced { entries, calls }
+    let calls = plans.iter().flat_map(|plan| plan.calls_guest.keys().copied()).collect();
+    let body_sites = plans.iter()
+        .flat_map(|plan| plan.chains.values())
+        .flat_map(|chain| {
+            // Installing a wrapper resolves the original even if no guest caller reaches it.
+            let original = chain.implement.is_none().then_some(chain.addr);
+            original.into_iter().chain(chain.hooks().flat_map(|hook| {
+                let (resume, generated) = hook.continuation_sites();
+                resume.iter().chain(generated).copied()
+            }))
+        })
+        .collect();
+    emit::pruned::Replaced { entries, calls, body_sites }
 }
 
 /// Boot's check of a pruned module against this boot's plan: every root
