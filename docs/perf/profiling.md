@@ -254,7 +254,7 @@ under the lock. So a
 span (or wait) opened in one capture and closed after `stop`, or after the
 next `start`, never lands in a trace.
 `timeline::frame()` always bumps a frame counter (`timeline::frames()`),
-one relaxed `fetch_add` per Swap, so fps is available without recording.
+one relaxed `fetch_add` per Swap (`render_bridge::frame_wait::swapped`), so fps is available without recording.
 When on, an event is a clock read and a push under one mutex. The buffer
 holds four million events by default; any beyond that are counted as
 dropped and reported.

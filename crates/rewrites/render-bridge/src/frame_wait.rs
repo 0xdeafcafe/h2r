@@ -46,10 +46,14 @@ static SWAPPED: AtomicBool = AtomicBool::new(false);
 
 static ON_SWAP: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
-/// Counts one `Swap`: the frame step sealed a frame. Then runs the
-/// [`on_swap`] callback.
+/// Counts one `Swap`: the frame step sealed a frame. It is the presented
+/// frame [`timeline::frames`] counts, which a loaded set waits on before
+/// it draws (the first person's models, the objects' published models,
+/// a compiled pipeline's `visible_at_frame`). Then runs the [`on_swap`]
+/// callback.
 pub fn swapped() {
     SWAPS.fetch_add(1, Ordering::Relaxed);
+    timeline::frame();
     SWAPPED.store(true, Ordering::Relaxed);
     if let Some(f) = ON_SWAP.get() {
         f();

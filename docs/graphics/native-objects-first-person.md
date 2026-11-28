@@ -36,6 +36,17 @@ with the selected parts and shader rows. `frame_draw` queues the mounted
 models in the existing first-person pass; a missing non-base shader pass
 panics with the shader and its layer mask.
 
+`frame_draw` runs when the gather's model count (`0x004c1bd4`) is
+non-zero, and opens the view before it walks the models. The sections
+remap through the loaded set's node maps (`NativeSet::node_maps`). A
+model not in the set is asked for (`Host::want`) and the view stays
+empty that frame.
+
+The loader's set is used from the frame after its
+load finished (`MapState::activate`): `timeline::frames()` must pass the
+load's frame, and the frame step's swap (`frame_wait::swapped`) counts
+it. Without that count the view waits on its models forever.
+
 ## Items
 
 The pose gather fills the camera unit and its model rows at
@@ -107,6 +118,7 @@ picks another one panics with the part and the implementation
 | Test | Shows |
 |---|---|
 | `the_plan_keeps_the_pose_gather_for_the_frame` | the frame retains the pose gather |
+| `a_swap_counts_the_frame_a_loaded_set_waits_on` | the swap advances the frame a loaded set waits on |
 | `first_person_draws_after_the_world_transparents` | slot order |
 | `each_call_draws_its_layers` | the call split |
 | `an_unreadable_part_is_a_named_drop` | the drop name |
