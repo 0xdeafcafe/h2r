@@ -1,0 +1,66 @@
+thread 'opt 91rj0uzas2gj6xdbfcdes2d9s' panicked at /rustc-dev/48a229ceaefd4985c50990b14116b6d856af0985/compiler/rustc_codegen_ssa/src/back/write.rs:847:21:
+Error writing pre-lto-bitcode file `/Volumes/Builds/targets/h2recomp/d3d-frame-tail/debug/incremental.kache-auto/v2/edd74b248afd4b7cdcdd553fb13b19e41bbafe491d112e1ada00f5e4461ad9d4/rustc/analyze-1ze26zqkruize/s-hol8gkc64o-1lhz7le-working/91rj0uzas2gj6xdbfcdes2d9s.pre-lto.bc`: No space left on device (os error 28)
+stack backtrace:
+   0:        0x1088beedc - <std[f28aaaeafc35a380]::backtrace::Backtrace>::create
+   1:        0x106839774 - std[f28aaaeafc35a380]::panicking::update_hook::<alloc[1878ecf9de060411]::boxed::Box<rustc_driver_impl[2cfba07a6739eddb]::install_ice_hook::{closure#1}>>::{closure#0}
+   2:        0x1088d15a8 - std[f28aaaeafc35a380]::panicking::panic_with_hook
+   3:        0x1088b4614 - std[f28aaaeafc35a380]::panicking::panic_handler::{closure#0}
+   4:        0x1088a95c4 - std[f28aaaeafc35a380]::sys::backtrace::__rust_end_short_backtrace::<std[f28aaaeafc35a380]::panicking::panic_handler::{closure#0}, !>
+   5:        0x1088b5b3c - __rustc[c25be8c841032803]::rust_begin_unwind
+   6:        0x108994e64 - core[a5abb519ede9b612]::panicking::panic_fmt
+   7:        0x1089e9c48 - rustc_codegen_ssa[a624b391542024ce]::back::write::execute_optimize_work_item::<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#1}
+   8:        0x10645db3c - std[f28aaaeafc35a380]::sys::backtrace::__rust_begin_short_backtrace::<rustc_codegen_ssa[a624b391542024ce]::back::write::spawn_work<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#0}, ()>
+   9:        0x106499fd4 - <std[f28aaaeafc35a380]::thread::lifecycle::spawn_unchecked<rustc_codegen_ssa[a624b391542024ce]::back::write::spawn_work<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#0}, ()>::{closure#1} as core[a5abb519ede9b612]::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+  10:        0x1088dc70c - <std[f28aaaeafc35a380]::sys::thread::unix::Thread>::new::thread_start
+  11:        0x183b45d00 - __pthread_exit
+
+
+rustc version: 1.98.1 (48a229cea 2026-09-01) (Homebrew)
+platform: aarch64-apple-darwinthread 'coordinator' panicked at /rustc-dev/48a229ceaefd4985c50990b14116b6d856af0985/compiler/rustc_codegen_ssa/src/back/write.rs:1691:29:
+/rustc-dev/48a229ceaefd4985c50990b14116b6d856af0985/compiler/rustc_codegen_ssa/src/back/write.rs:1691:29: worker thread panicked
+stack backtrace:
+   0:        0x1088beedc - <std[f28aaaeafc35a380]::backtrace::Backtrace>::create
+   1:        0x106839774 - std[f28aaaeafc35a380]::panicking::update_hook::<alloc[1878ecf9de060411]::boxed::Box<rustc_driver_impl[2cfba07a6739eddb]::install_ice_hook::{closure#1}>>::{closure#0}
+   2:        0x1088d15a8 - std[f28aaaeafc35a380]::panicking::panic_with_hook
+   3:        0x10740ee30 - std[f28aaaeafc35a380]::panicking::begin_panic::<alloc[1878ecf9de060411]::string::String>::{closure#0}
+   4:        0x1073ceb7c - std[f28aaaeafc35a380]::sys::backtrace::__rust_end_short_backtrace::<std[f28aaaeafc35a380]::panicking::begin_panic<alloc[1878ecf9de060411]::string::String>::{closure#0}, !>
+   5:        0x108a6b9b4 - std[f28aaaeafc35a380]::panicking::begin_panic::<alloc[1878ecf9de060411]::string::String>
+   6:        0x108a6bfb4 - rustc_middle[4856fd60581ab6fd]::util::bug::opt_span_bug_fmt::<rustc_span[e7eb7e19b673c9c1]::span_encoding::Span>::{closure#0}
+   7:        0x10740f41c - rustc_middle[4856fd60581ab6fd]::ty::context::tls::with_opt::<rustc_middle[4856fd60581ab6fd]::util::bug::opt_span_bug_fmt<rustc_span[e7eb7e19b673c9c1]::span_encoding::Span>::{closure#0}, !>::{closure#0}
+   8:        0x1073cef6c - rustc_middle[4856fd60581ab6fd]::ty::context::tls::with_context_opt::<rustc_middle[4856fd60581ab6fd]::ty::context::tls::with_opt<rustc_middle[4856fd60581ab6fd]::util::bug::opt_span_bug_fmt<rustc_span[e7eb7e19b673c9c1]::span_encoding::Span>::{closure#0}, !>::{closure#0}, !>
+   9:        0x108a707a8 - rustc_middle[4856fd60581ab6fd]::util::bug::bug_fmt
+  10:        0x10648f8a0 - rustc_codegen_ssa[a624b391542024ce]::back::write::start_executing_work::<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#3}
+  11:        0x10645e5e8 - std[f28aaaeafc35a380]::sys::backtrace::__rust_begin_short_backtrace::<rustc_codegen_ssa[a624b391542024ce]::back::write::start_executing_work<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#3}, core[a5abb519ede9b612]::result::Result<rustc_codegen_ssa[a624b391542024ce]::back::write::MaybeLtoModules<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>, ()>>
+  12:        0x10649a54c - <std[f28aaaeafc35a380]::thread::lifecycle::spawn_unchecked<rustc_codegen_ssa[a624b391542024ce]::back::write::start_executing_work<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#3}, core[a5abb519ede9b612]::result::Result<rustc_codegen_ssa[a624b391542024ce]::back::write::MaybeLtoModules<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>, ()>>::{closure#1} as core[a5abb519ede9b612]::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+  13:        0x1088dc70c - <std[f28aaaeafc35a380]::sys::thread::unix::Thread>::new::thread_start
+  14:        0x183b45d00 - __pthread_exit
+thread 'opt 05owzn91arty6tinbt3m0iljw' panicked at /rustc-dev/48a229ceaefd4985c50990b14116b6d856af0985/compiler/rustc_codegen_ssa/src/back/write.rs:847:21:
+Error writing pre-lto-bitcode file `/Volumes/Builds/targets/h2recomp/d3d-frame-tail/debug/incremental.kache-auto/v2/edd74b248afd4b7cdcdd553fb13b19e41bbafe491d112e1ada00f5e4461ad9d4/rustc/analyze-1ze26zqkruize/s-hol8gkc64o-1lhz7le-working/05owzn91arty6tinbt3m0iljw.pre-lto.bc`: No space left on device (os error 28)
+stack backtrace:
+   0:        0x1088beedc - <std[f28aaaeafc35a380]::backtrace::Backtrace>::create
+   1:        0x106839774 - std[f28aaaeafc35a380]::panicking::update_hook::<alloc[1878ecf9de060411]::boxed::Box<rustc_driver_impl[2cfba07a6739eddb]::install_ice_hook::{closure#1}>>::{closure#0}
+   2:        0x1088d15a8 - std[f28aaaeafc35a380]::panicking::panic_with_hook
+   3:        0x1088b4614 - std[f28aaaeafc35a380]::panicking::panic_handler::{closure#0}
+   4:        0x1088a95c4 - std[f28aaaeafc35a380]::sys::backtrace::__rust_end_short_backtrace::<std[f28aaaeafc35a380]::panicking::panic_handler::{closure#0}, !>
+   5:        0x1088b5b3c - __rustc[c25be8c841032803]::rust_begin_unwind
+   6:        0x108994e64 - core[a5abb519ede9b612]::panicking::panic_fmt
+   7:        0x1089e9c48 - rustc_codegen_ssa[a624b391542024ce]::back::write::execute_optimize_work_item::<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#1}
+   8:        0x10645db3c - std[f28aaaeafc35a380]::sys::backtrace::__rust_begin_short_backtrace::<rustc_codegen_ssa[a624b391542024ce]::back::write::spawn_work<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#0}, ()>
+   9:        0x106499fd4 - <std[f28aaaeafc35a380]::thread::lifecycle::spawn_unchecked<rustc_codegen_ssa[a624b391542024ce]::back::write::spawn_work<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#0}, ()>::{closure#1} as core[a5abb519ede9b612]::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+  10:        0x1088dc70c - <std[f28aaaeafc35a380]::sys::thread::unix::Thread>::new::thread_start
+  11:        0x183b45d00 - __pthread_exit
+thread 'opt acy1yshzn0xl78bjl9eodmyy9' panicked at /rustc-dev/48a229ceaefd4985c50990b14116b6d856af0985/compiler/rustc_codegen_ssa/src/back/write.rs:847:21:
+Error writing pre-lto-bitcode file `/Volumes/Builds/targets/h2recomp/d3d-frame-tail/debug/incremental.kache-auto/v2/edd74b248afd4b7cdcdd553fb13b19e41bbafe491d112e1ada00f5e4461ad9d4/rustc/analyze-1ze26zqkruize/s-hol8gkc64o-1lhz7le-working/acy1yshzn0xl78bjl9eodmyy9.pre-lto.bc`: No space left on device (os error 28)
+stack backtrace:
+   0:        0x1088beedc - <std[f28aaaeafc35a380]::backtrace::Backtrace>::create
+   1:        0x106839774 - std[f28aaaeafc35a380]::panicking::update_hook::<alloc[1878ecf9de060411]::boxed::Box<rustc_driver_impl[2cfba07a6739eddb]::install_ice_hook::{closure#1}>>::{closure#0}
+   2:        0x1088d15a8 - std[f28aaaeafc35a380]::panicking::panic_with_hook
+   3:        0x1088b4614 - std[f28aaaeafc35a380]::panicking::panic_handler::{closure#0}
+   4:        0x1088a95c4 - std[f28aaaeafc35a380]::sys::backtrace::__rust_end_short_backtrace::<std[f28aaaeafc35a380]::panicking::panic_handler::{closure#0}, !>
+   5:        0x1088b5b3c - __rustc[c25be8c841032803]::rust_begin_unwind
+   6:        0x108994e64 - core[a5abb519ede9b612]::panicking::panic_fmt
+   7:        0x1089e9c48 - rustc_codegen_ssa[a624b391542024ce]::back::write::execute_optimize_work_item::<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#1}
+   8:        0x10645db3c - std[f28aaaeafc35a380]::sys::backtrace::__rust_begin_short_backtrace::<rustc_codegen_ssa[a624b391542024ce]::back::write::spawn_work<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#0}, ()>
+   9:        0x106499fd4 - <std[f28aaaeafc35a380]::thread::lifecycle::spawn_unchecked<rustc_codegen_ssa[a624b391542024ce]::back::write::spawn_work<rustc_codegen_llvm[890e9e95687e499]::LlvmCodegenBackend>::{closure#0}, ()>::{closure#1} as core[a5abb519ede9b612]::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+  10:        0x1088dc70c - <std[f28aaaeafc35a380]::sys::thread::unix::Thread>::new::thread_start
+  11:        0x183b45d00 - __pthread_exit

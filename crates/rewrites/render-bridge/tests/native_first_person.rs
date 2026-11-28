@@ -28,6 +28,17 @@ fn the_plan_keeps_the_pose_gather_for_the_frame() {
     assert!(!plan.chains.contains_key(&0x0003_fdf0));
 }
 
+/// A loaded first-person set is used from the frame after its load
+/// finished (`MapState::activate`: `timeline::frames()` past the load's
+/// frame), so the frame step's swap must count a timeline frame, or the
+/// view waits on its models forever.
+#[test]
+fn a_swap_counts_the_frame_a_loaded_set_waits_on() {
+    let before = timeline::frames();
+    render_bridge::frame_wait::swapped();
+    assert!(timeline::frames() > before);
+}
+
 #[test]
 fn the_cut_row_is_in_the_table_and_the_census() {
     cut::check(CUTS).unwrap();
