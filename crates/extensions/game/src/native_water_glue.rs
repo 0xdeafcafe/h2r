@@ -18,8 +18,7 @@ use std::sync::Arc;
 
 use guest_layout::memory::GuestMemory;
 use engine::screen_effect::{TARGET_STRIDE, TARGETS};
-use render_bridge::native_water::{Host, PartKey};
-use frame_scene::transparent::DisplayTransparentPart;
+use render_bridge::native_water::Host;
 use map::{Map, TagId};
 use native_render::fog_gpu::{FogProgram, FogWords};
 use native_render::look::{self, Stage};
@@ -285,14 +284,6 @@ pub fn upload_water(
 
 struct Glue {
     state: State,
-    /// The parts the last `ask` drew at layer 6 for the display's wider
-    /// view, until the view's display runs take them.
-    layer6_display: std::sync::Mutex<Vec<PartKey>>,
-}
-
-/// A queue part as the water set names it.
-fn part_owner(&(cluster, part): &PartKey) -> (Owner, u8) {
-    (Owner::Cluster(u32::from(cluster)), part)
 }
 
 /// The frame targets of the render targets the passes sample, in
@@ -310,37 +301,6 @@ fn frame_target(mem: &dyn GuestMemory, t: u32) -> Result<TargetRef, &'static str
     match crate::native_targets_glue::target_ref(mem, header, true) {
         r @ TargetRef::Game(_) => Ok(r),
         _ => Err("target_view"),
-    }
-}
-
-impl Glue {
-    /// Pushes `parts` (from inside the sorted dispatch, parts only the
-    /// display's wider view sees) as one stage. `None` leaves them undrawn.
-    fn draw_display(&self, mem: &mut dyn GuestMemory, parts: &[PartKey]) -> Option<usize> {
-        let ready = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            Arc::clone(current_ready(&state, mem)?)
-        };
-        let (water, _) = ready.water.get()?;
-        let selected: Vec<(Owner, u8)> = parts.iter().map(part_owner).collect();
-        if selected.is_empty() || selected.iter().any(|key| !water.part_set.contains_key(key)) {
-            return None;
-        }
-        let targets = sampled_targets(mem, water).ok()?;
-        let device_words = crate::native_fog_glue::device_fog_words(mem);
-        let Some(materials) = crate::native_fog_glue::resolve_materials(&water.words, &device_words) else {
-            unimplemented!("water: a fog word a material leaves to the render-state shadow does not read");
-        };
-        let count = selected.len();
-        let pass = WaterViewPass {
-            ready: Arc::clone(&ready),
-            selected,
-            fogs: crate::native_fog_glue::late_fogs(&materials),
-            samples_view: water.samples_view,
-            targets,
-        };
-        crate::native_targets_glue::push(&*mem, Slot::AfterLights, pass);
-        Some(count)
     }
 }
 
@@ -365,27 +325,6 @@ impl Host for Glue {
         render_bridge::scene_step::late_drawn(key, WATER_LATE_LAYER);
     }
 
-    fn draws_display_part(&self, mem: &dyn GuestMemory, part: &DisplayTransparentPart) -> bool {
-        let ready = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            match current_ready(&state, mem) {
-                Some(ready) => Arc::clone(ready),
-                None => return false,
-            }
-        };
-        let Some((water, _)) = ready.water.get() else { return false };
-        // The part's live material is the one the set compiled.
-        water.part_set.get(&part_owner(&(part.cluster, part.part))) == Some(&((part.shader & 0xffff) as u16))
-    }
-
-    fn draw_display_parts(&self, mem: &mut dyn GuestMemory, parts: &[PartKey]) -> usize {
-        self.draw_display(mem, parts).unwrap_or(0)
-    }
-
-    fn take_layer6_display(&self) -> Vec<PartKey> {
-        std::mem::take(&mut *self.layer6_display.lock().unwrap_or_else(|e| e.into_inner()))
-    }
-
     fn ask(&self, mem: &mut dyn GuestMemory, display_clusters: &[u16], left: &mut render_bridge::native_layers::Left) -> Option<native_render::skip::Cleared> {
         self.ask_at(mem, display_clusters, left, None, &mut Run::Refused)
     }
@@ -406,9 +345,6 @@ impl Glue {
         at: Option<&RunAt<'_>>, out: &mut Run,
     ) -> Option<native_render::skip::Cleared> {
         use timeline::native::{Metric, Stage};
-        if at.is_none() {
-            self.layer6_display.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        }
         let ready = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let Some(ready) = current_ready(&state, mem) else { return crate::native_fog_glue::kept(left, "unloaded") };
@@ -438,11 +374,6 @@ impl Glue {
             let selected = crate::native_fog_glue::display_late_part(mem, display_clusters, &water.part_set, WATER_LATE_LAYER, |_, _| true);
             if let Some(selected) = selected {
                 crate::native_targets_glue::push(&*mem, Slot::AfterLights, pass(vec![selected], crate::native_fog_glue::late_fogs(&materials)));
-                if let Owner::Cluster(cluster) = selected.0
-                    && let Ok(cluster) = u16::try_from(cluster)
-                {
-                    *self.layer6_display.lock().unwrap_or_else(|e| e.into_inner()) = vec![(cluster, selected.1)];
-                }
             }
         }
         let read = ReadMemory(mem);
@@ -514,7 +445,7 @@ const WATER_LATE_LAYER: u8 = WATER_LAYER as u8;
 
 /// Installs the host over the world's state (`native_world_glue::install`).
 pub fn install(state: State) {
-    render_bridge::native_water::set_host(Arc::new(Glue { state, layer6_display: Default::default() }));
+    render_bridge::native_water::set_host(Arc::new(Glue { state }));
 }
 
 /// One view's water.

@@ -1,7 +1,5 @@
 use scene_extract::layer_sort::sort;
 pub(crate) mod bsp;
-mod display;
-pub(super) use display::install as install_display;
 
 use super::*;
 
@@ -163,9 +161,6 @@ fn effect_entry(m: &dyn GuestMemory, cpu: &CpuAbi, polygon: bool) -> Result<Outp
 }
 
 pub(super) fn geometry(m: &dyn GuestMemory, cpu: &CpuAbi) -> (SceneList, Result<Output>) {
-    if bsp::parity::checking() {
-        return (SceneList::TransparentGeometry, Err(Refusal::Unsupported));
-    }
     (SceneList::TransparentGeometry, geometry_entry(m, cpu))
 }
 
@@ -265,23 +260,8 @@ pub(super) fn build(m: &dyn GuestMemory, cpu: &CpuAbi) -> (SceneList, Result<Out
     (SceneList::Transparents, built)
 }
 
-/// `TRANSPARENT_ORDER_READY` after a checked call: the guest's order
-/// against the one Rust made.
-pub(super) fn install_check(b: &mut Builder) {
-    use crate::native_transparents::sort::SORT;
-    b.raw()
-        .observe_before(&points::TRANSPARENT_ORDER_READY, "compare the transparent sort", |c| {
-            if !SORT.pending() {
-                return;
-            }
-            let mem = c.guest();
-            SORT.ready(guest_order(&*mem));
-        })
-        .context_only()
-        .optional();
-}
-
 /// The order `[0x004b628c]` holds for the live rows.
+#[cfg(test)]
 fn guest_order(m: &dyn GuestMemory) -> Option<Vec<u16>> {
     let end = m.u32(LIST_END).ok()?;
     let first = m.u32(LIST_FIRST).ok()?;

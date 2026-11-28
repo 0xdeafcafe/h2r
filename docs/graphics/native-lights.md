@@ -186,14 +186,7 @@ Each drawn layer of the steps is one group of the light,
 the guest's layer build would keep, in its sorted order. A light whose
 groups cannot all be made panics (`lights: group <refusal>`).
 
-The additional casters' pair (`0x00030ed0`) is decided at the item lists
-by `passes::additional::empty`. When no candidate's first match in the
-current visibility list is marked `0x1000`, the pair makes no suffix and
-draws nothing, so the light draws its own steps. A pair that would make a
-suffix needs the marker lookup `0x000b8d30`, the object's records
-`0x00133790`, the suffix's item lists `0x00044ac0` and its shadow setup
-`0x000494b0`, which are not built: `lights: additional_casters
-Unsupported` (another refusal: the candidates did not read).
+The additional casters' pair (`0x00030ed0`) makes a suffix only when a candidate's first match in the current visibility list is marked `0x1000`. The suffix needs the marker lookup `0x000b8d30`, the object's records `0x00133790`, the suffix's item lists `0x00044ac0` and its shadow setup `0x000494b0`, which are not built: `lights: additional_casters Unsupported` (another refusal: the candidates did not read).
 
 | Panic | Cause |
 |---|---|
@@ -464,19 +457,18 @@ resolved-draw path refuses.
 
 When it draws, the walk hands the guest's entry loop no
 entries, so none of the layer's handlers runs, and the layer leaves the
-light's candidate (`render.scene`'s `scene_light_layers_alone` counts
-them). Otherwise the layer takes the gathered or resolved-draw path.
+light's candidate. Otherwise the layer takes the gathered or resolved-draw path.
 
 Layers 10, 11 and 14 (the light's, the additional casters' and
 the object shadows') draw their whole groups from the scene with no
-handler through `shadow_look` and `native_lights_glue::shadow_alone`.
+handler through `shadow_look`.
 Layer 11 binds the boundary's frozen depth or colour-mask map; the
 object filter's native quads run before it.
 
 Frame stats count completed dynamic lights in `lights_walked_native`,
 `lights_walked_fallback` and `lights_walk_empty`. Each fallback adds
 one `lights_walk_fallback_*` reason (graph, memory, callback, material,
-geometry or GPU). `light_walk_layer_builds` counts replaced builds.
+geometry or GPU).
 `light_walk_handlers_skipped` counts the remaining handlers actually
 bypassed. `shadow_walk_layers` counts committed shadow layers, including
 object shadows outside a dynamic light.
@@ -553,10 +545,6 @@ the counters.
   (`light_look.rs`).
 - **Stencil.** Layers 11, 14, 12 and 13 each follow stencil mode 0, so their passes draw with the test off. A light pass whose implementation sets a stencil state of its own draws it (`PassState::stencil`, in the light pipeline and the packet's reference); its words must be set whole or the pass is refused `Unset` (`LightRefusal::State`). No pass on the disc sets one ([e3-lighting.md](e3-lighting.md), "Stencil: every use, named"). Elsewhere a depth with no stencil aspect draws with the test off, as on D3D (`fog_gpu::layer_stencil`), and object, first-person, decal and sky draws take the stencil they are given ([native-objects-first-person.md](native-objects-first-person.md), "Host").
 - **Shadows.** Layer 10's casters draw into a depth texture of our own from the light's projection (`0x00048ee0`, ported as a pure function), as [native-shadows.md](native-shadows.md) describes. Applying the shadow term inside the light's own pass (`GREATER`, one tap as the D3D path's), instead of layer 11's alpha marks, is not built; layers 10, 11 and 14 are the shadow stage's or D3D's, in their place before layers 12 and 13.
-
-## The layer draw's return
-
-The layer draw `0x00044550` of layers 10 to 14 returns without its body on the opaque block's terms ([retire-d3d.md](retire-d3d.md), "R1's remainder") when no item of the list still holds the layer's bit. `render.scene` counts `layer_return_<site><layer>_returned` or `_guest_<cause>`, the site `light`, `extra` (additional casters), `shadow` (an object shadow) or `fplight` (first-person lights) (`native_layers::light_site`, over `passes::caller`). The light stage clears no bit, so a layer with items keeps the body. A layer 12 or 13 drawn from the scene alone is decided at `LAYER_BUILD`, inside the body (`native_lights/walk.rs`): its entry loop is emptied, and the body's begin and end still run. Test: `the_light_passes_layer_draws_return_or_run_the_guest_counted_by_site_and_cause`.
 
 ## Rules and limits
 

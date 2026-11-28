@@ -16,7 +16,6 @@ pub(crate) const LOG_LIMIT: u64 = 8;
 
 pub use guest_layout::points::scene_effects::{
     EFFECT_END as DYNAMIC_END, EFFECT_PUBLISH as DYNAMIC_PUBLISH, EFFECT_QUAD_READY as DYNAMIC_QUAD_READY,
-    PARTICLE_END as EMIT_END, PARTICLE_PUBLISH as EMIT_PUBLISH,
 };
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Producer {
@@ -114,13 +113,6 @@ impl Feature for NativeParticles {
         if !on(b.switches()) {
             return Ok(());
         }
-        b.raw()
-            .observe_before(&EMIT_PUBLISH, "native_particles_publish", |o| {
-                let mut mem = o.guest();
-                boundary(&mut *mem, Producer::Particle, Some(0));
-            })
-            .context_only()
-            .optional();
         b.raw().before(&DYNAMIC_QUAD_READY, "native_effects_walk_quad", |c| {
             let rt = Arc::clone(c.ctx.runtime());
             let tail = walk_dynamic(&mut *rt.memory(), c.cpu.esp, None);
@@ -143,18 +135,13 @@ impl Feature for NativeParticles {
             })
             .context_only()
             .optional();
-        for (point, producer) in [
-            (&EMIT_END, Producer::Particle),
-            (&DYNAMIC_END, Producer::Dynamic),
-        ] {
-            b.raw()
-                .observe_before(point, "native_particles_end", move |o| {
-                    let mut mem = o.guest();
-                    boundary(&mut *mem, producer, None);
-                })
-                .context_only()
-                .optional();
-        }
+        b.raw()
+            .observe_before(&DYNAMIC_END, "native_particles_end", |o| {
+                let mut mem = o.guest();
+                boundary(&mut *mem, Producer::Dynamic, None);
+            })
+            .context_only()
+            .optional();
         crate::effect_materials::build(b);
         crate::native_particle_walk::build(b);
         crate::cut::build(b);

@@ -289,11 +289,7 @@ h2 agent render.parity '{"arm": true}'
   elapsed nanoseconds and attempts that return no candidates because
   the input could not be read), `scene_light_groups`, `scene_light_groups_whole` (the
   gathered light and shadow layers in the scene, and those with every
-  sorted entry in it), `scene_light_layers_alone` (light layers drawn
-  from the scene with no handler run), `scene_light_objects_alone`
-  (their object entries: model parts drawn with no handler),
-  `scene_first_person_light_layers_alone` (of those layers, the
-  first-person lights'),
+  sorted entry in it),
   `scene_host_lights_drawn`, `scene_host_lights_kept` and
   `scene_host_lights_unread` (the host's own lights, ML5, drawn by the
   light passes, made but kept, and whose constants did not read),
@@ -366,13 +362,10 @@ h2 agent render.parity '{"arm": true}'
   `post_colour_calls`, `post_colour_glows`, `post_screen_effect_calls`,
   `post_screen_effect_ended` and `post_screen_effect_loading` count the post
   bodies; an uncovered call panics, `post: <cause>`.
-  Unless
-  `frame-scene.layers=off` is in `H2_FEATURES`, `layer_plan_asked`, `layer_plan_drawn`,
-  `layer_plan_items` and the plan's outcomes by layer,
+  The BSP layer plan's outcomes by layer,
   `layer_plan_<layer>_taken` and `layer_plan_<layer>_refused_<cause>`,
-  the alternate view's as `layer_plan_alt<layer>_*`, the first person's as `layer_plan_fp<layer>_*`, object items' causes
-  named `object_*` (`render_bridge::native_layers`; framescene.md,
-  slice 4), and the cut world layers' items left to their guest draw,
+  object items' causes named `object_*` (`render_bridge::native_layers`;
+  framescene.md, slice 4), and the cut world layers' items left to their guest draw,
   `scene_kept_<site><layer>_<kind>_<cause>` (site empty or `alt`, kind
   `world`, `object` or `unreadable`; layers 1, 2, 3, 5, 6, 7, 8, 16, 17 and 20; causes in
   [native-world-walk.md](../graphics/native-world-walk.md)); a later slice adds

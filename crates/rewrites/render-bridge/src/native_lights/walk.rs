@@ -5,7 +5,7 @@
 
 use guest_layout::{memory::GuestMemory, tags::TAG_ENTRIES_GLOBAL};
 use engine::light_passes as lp;
-use native_render::{light_passes, shadows, skip};
+use native_render::{shadows, skip};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
@@ -464,9 +464,8 @@ impl Built {
 }
 
 use guest_layout::points;
-use hooks::{BuildError, Builder, Feature, Flow, Manifest};
+use hooks::{BuildError, Builder, Feature, Manifest};
 use std::cell::{Cell, RefCell};
-use std::sync::Arc;
 use timeline::phase::{self, Counter};
 
 thread_local! {
@@ -526,10 +525,6 @@ pub fn committed(layer: u32, count: usize) {
     }
 }
 
-pub fn waiting() -> bool {
-    PENDING.with_borrow(Option::is_some)
-}
-
 /// The complete-part draw inside the standard emitter, after its texture
 /// flush. This excludes subpart draws, nested callbacks and earlier draws.
 pub fn take_batch(mem: &dyn GuestMemory, esp: u32) -> Option<Batch> {
@@ -559,32 +554,7 @@ fn end_layer() {
     PENDING.take();
 }
 
-// Whether the light's steps draw `layer` (`light_passes`, with the flags
-// the pass set and its definition's): each layer is its own reservation,
-// so a light's other layers neither keep nor take this one's handlers.
-// Target clears and the other pass setup run either way. With the
-// additional casters' pair, which draws on a suffix of the same lists
-// between layers 11 and 14, every layer keeps its handlers.
-fn light_layer_draws(mem: &dyn GuestMemory, layer: u32) -> Option<bool> {
-    let m = Reader(mem);
-    let flags = m.word(lp::global::PASS_FLAGS, 0).ok()?;
-    let definition_flags = m.word(m.ptr(lp::global::DEFINITION, 0).ok()?, 0).ok()?;
-    let inputs = light_passes::read(&super::Ro(mem), flags, definition_flags)?;
-    if inputs.additional_casters {
-        return Some(false);
-    }
-    Some(light_passes::steps(&inputs).drawn() & 1 << layer != 0)
-}
-
 pub(super) fn install(b: &mut Builder) {
-    let lights = super::on(b.switches());
-    let shadows = crate::native_shadows::on(b.switches());
-    b.raw()
-        .observe_before(&points::RENDER_LIGHT_PASSES, "light walk start", |_| {
-            reset();
-            LIGHT.set(Some(Counter::LightWalkEmpty));
-        })
-        .context_only();
     b.raw()
         .observe_before(&points::LIGHT_RESTORE_TARGET, "light walk result", |o| {
             let ret = engine::render::light_gather::passes::caller(&*o.guest(), o.cpu.esp);
@@ -601,193 +571,6 @@ pub(super) fn install(b: &mut Builder) {
         .context_only();
     b.raw()
         .observe_before(&points::LAYER_END, "light walk end layer", |_| end_layer())
-        .context_only();
-    b.raw()
-        .before(
-            &points::LAYER_BUILD,
-            "walk gathered light geometry",
-            move |c| {
-                if !matches!(c.cpu.ebx, 10..=14) {
-                    return Ok(Flow::Continue);
-                }
-                let rt = Arc::clone(c.ctx.runtime());
-                let mut guest = rt.memory();
-                let mem: &mut dyn GuestMemory = &mut *guest;
-                let esp = c.cpu.esp;
-                let args = |off| esp.checked_add(off).and_then(|a| mem.u32(a).ok());
-                let layer = c.cpu.ebx;
-                let list = c.cpu.edi;
-                // Stack from Draw::start and Entries::start, also used by the ports.
-                // The layer draw's return: the guest's site when the passes
-                // body made the draw.
-                let caller = esp
-                    .checked_add(BUILDER_TO_LAYER_CALLER)
-                    .and_then(|slot| engine::render::light_gather::passes::caller(&*mem, slot));
-                let Some(caller) = caller else {
-                    refused(Counter::LightWalkMemory);
-                    return Ok(Flow::Continue);
-                };
-                // A first-person light's layer 12 or 13 the scene holds
-                // whole is drawn from it alone; otherwise the guest builds
-                // and runs its handlers, as without the walk.
-                if matches!(layer, 12 | 13) && super::first_person_site(layer, caller) {
-                    if !lights
-                        || list != shadows::RECEIVERS
-                        || args(4) != Some(list)
-                        || args(8) != Some(c.cpu.ebp)
-                        || args(12) != Some(layer)
-                        || mem.u32(skip::CURRENT_LIST).ok() != Some(list)
-                        || mem.u32(skip::CURRENT_LAYER).ok() != Some(layer)
-                    {
-                        return Ok(Flow::Continue);
-                    }
-                    let Some(buffer) = esp.checked_add(0x1c).filter(|&slot| args(16) == Some(slot))
-                    else {
-                        return Ok(Flow::Continue);
-                    };
-                    end_layer();
-                    let Ok(built) = build(mem, list, layer, buffer) else {
-                        return Ok(Flow::Continue);
-                    };
-                    let group = crate::scene_step::light_group(
-                        mem,
-                        list,
-                        layer,
-                        frame_scene::GroupSite::FirstPerson,
-                        &built.sorted(),
-                    );
-                    if built.count() != 0
-                        && let Some(group) = &group
-                        && super::draw_alone(mem, layer, group)
-                    {
-                        phase::count(Counter::LightWalkBuilds, 1);
-                        phase::count(Counter::LightWalkHandlersSkipped, built.count() as u64);
-                        c.cpu.eax = 0;
-                        return Ok(Flow::Return(guest.ret(c.cpu, 16)?));
-                    }
-                    return Ok(Flow::Continue);
-                }
-                let site = shadows::site(layer, caller);
-                let shadow = site.is_some();
-                if !(shadow || super::SPLIT_LAYERS.contains(&(layer, caller))) {
-                    refused(Counter::LightWalkGraph);
-                    return Ok(Flow::Continue);
-                }
-                let expected_list = if layer == 10 {
-                    shadows::CASTERS
-                } else {
-                    shadows::RECEIVERS
-                };
-                if list != expected_list
-                    || args(4) != Some(list)
-                    || args(8) != Some(c.cpu.ebp)
-                    || args(12) != Some(layer)
-                    || mem.u32(skip::CURRENT_LIST).ok() != Some(list)
-                    || mem.u32(skip::CURRENT_LAYER).ok() != Some(layer)
-                {
-                    refused(Counter::LightWalkGeometry);
-                    return Ok(Flow::Continue);
-                }
-                let Some(buffer) = esp.checked_add(0x1c).filter(|&slot| args(16) == Some(slot))
-                else {
-                    refused(Counter::LightWalkMemory);
-                    return Ok(Flow::Continue);
-                };
-                end_layer();
-                if (shadow && !shadows) || (!shadow && !lights) {
-                    refused(Counter::LightWalkGeometry);
-                    return Ok(Flow::Continue);
-                }
-                let whole = match site {
-                    Some(shadows::Site::Object) => true,
-                    Some(shadows::Site::AdditionalCaster) => false,
-                    _ => {
-                        matches!(
-                            LIGHT.get(),
-                            Some(Counter::LightWalkEmpty | Counter::LightWalkNative)
-                        ) && light_layer_draws(mem, layer) == Some(true)
-                    }
-                };
-                let built = match build(mem, list, layer, buffer) {
-                    Ok(built) => built,
-                    Err(why) => {
-                        refused(match why {
-                            Refusal::Memory => Counter::LightWalkMemory,
-                            Refusal::Callback => Counter::LightWalkCallback,
-                            Refusal::Material => Counter::LightWalkMaterial,
-                            Refusal::Geometry => Counter::LightWalkGeometry,
-                        });
-                        return Ok(Flow::Continue);
-                    }
-                };
-                // The group into the scene, with what the first handler supplies
-                // (framescene.md, slice 4).
-                let group_site = match site {
-                    None | Some(shadows::Site::Light) => frame_scene::GroupSite::Light,
-                    Some(shadows::Site::AdditionalCaster) => {
-                        frame_scene::GroupSite::AdditionalCasters
-                    }
-                    Some(shadows::Site::Object) => frame_scene::GroupSite::ObjectShadow,
-                };
-                let group =
-                    crate::scene_step::light_group(mem, list, layer, group_site, &built.sorted());
-                // A shadow caster layer the scene holds whole is drawn from it
-                // alone, including the additional casters' suffix. The guest's
-                // begin, clear and end still run; only its entry loop is emptied.
-                if built.count() != 0
-                    && site.is_some()
-                    && (whole || site == Some(shadows::Site::AdditionalCaster))
-                    && let Some(group) = &group
-                    && crate::native_shadows::draw_alone(mem, layer, group)
-                {
-                    phase::count(Counter::LightWalkBuilds, 1);
-                    phase::count(Counter::LightWalkHandlersSkipped, built.count() as u64);
-                    if LIGHT.get() == Some(Counter::LightWalkEmpty) {
-                        LIGHT.set(Some(Counter::LightWalkNative));
-                    }
-                    c.cpu.eax = 0;
-                    return Ok(Flow::Return(guest.ret(c.cpu, 16)?));
-                }
-                // A light's layer 12 or 13 the scene holds whole is drawn from it
-                // alone: the entry loop gets no entries, so no handler runs. The
-                // receiver layers 11 and 14 keep their resolved-draw path.
-                if whole
-                    && site.is_none()
-                    && built.count() != 0
-                    && let Some(group) = &group
-                    && super::draw_alone(mem, layer, group)
-                {
-                    phase::count(Counter::LightWalkBuilds, 1);
-                    phase::count(Counter::LightWalkHandlersSkipped, built.count() as u64);
-                    if LIGHT.get() == Some(Counter::LightWalkEmpty) {
-                        LIGHT.set(Some(Counter::LightWalkNative));
-                    }
-                    c.cpu.eax = 0;
-                    return Ok(Flow::Return(guest.ret(c.cpu, 16)?));
-                }
-                // Building an equivalent private array is independent of owning
-                // any draw: a layer that does not batch keeps its handlers.
-                if built.count() != 0 && !whole {
-                    refused(Counter::LightWalkGraph);
-                }
-                let batch = whole
-                    .then(|| built.batch(mem, list, layer, buffer))
-                    .flatten();
-                if whole && built.count() != 0 && batch.is_none() {
-                    refused(Counter::LightWalkGeometry);
-                }
-                if !built.store(mem, buffer) {
-                    refused(Counter::LightWalkMemory);
-                    return Ok(Flow::Continue);
-                }
-                IN_LAYER.set(batch.is_some());
-                PENDING.set(batch);
-                phase::count(Counter::LightWalkBuilds, 1);
-                c.cpu.eax = built.count() as u32;
-                Ok(Flow::Return(guest.ret(c.cpu, 16)?))
-            },
-        )
-        .after_feature(crate::native_world::ID)
         .context_only();
 }
 
@@ -1356,34 +1139,6 @@ mod tests {
         assert!(b.batch(&m, shadows::CASTERS, 10, BUFFER).is_some());
         m.set_u32(0x14008, 3).unwrap();
         assert!(b.batch(&m, shadows::CASTERS, 10, BUFFER).is_none());
-    }
-
-    #[test]
-    fn each_layer_a_light_draws_batches_alone_unless_additional_casters_run() {
-        let mut m = fixture(12);
-        assert_eq!(light_layer_draws(&m, 12), Some(true));
-        // Diffuse and specular, both: each layer is the light's to batch.
-        m.set_u32(lp::global::PASS_FLAGS, 3).unwrap();
-        m.set_u32(shadows::RECEIVERS + 8, 3 << 12).unwrap();
-        m.set_u32(ITEMS + 24 + 16, 3 << 12).unwrap();
-        assert_eq!(light_layer_draws(&m, 12), Some(true));
-        assert_eq!(light_layer_draws(&m, 13), Some(true));
-        // Specular without context zero: layer 13 is not reached.
-        m.set_u32(lp::global::PASS_FLAGS, 2).unwrap();
-        assert_eq!(light_layer_draws(&m, 13), Some(false));
-        // Shadow, stencil and layer 14 work leave layer 12 its own.
-        m.set_u32(lp::global::PASS_FLAGS, 4 | 3).unwrap();
-        m.set_u32(shadows::RECEIVERS + 8, 0xf << 11).unwrap();
-        m.set_u32(shadows::CASTERS + 8, 1 << 10).unwrap();
-        for layer in [10, 11, 12, 13, 14] {
-            assert_eq!(light_layer_draws(&m, layer), Some(true), "layer {layer}");
-        }
-        m.set_u32(light_passes::OVERRIDE, 0x8280).unwrap();
-        m.set_u8(0x8285, 1).unwrap();
-        m.set_u32(light_passes::ADDITIONAL_COUNT, 2).unwrap();
-        for layer in [10, 11, 12, 13, 14] {
-            assert_eq!(light_layer_draws(&m, layer), Some(false), "layer {layer}");
-        }
     }
 
     #[test]

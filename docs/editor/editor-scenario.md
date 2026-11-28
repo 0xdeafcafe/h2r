@@ -526,24 +526,7 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   culls as the D3D device's default (CCW;
   `layers_load::device_default_cull`). Flat, Lightmap only and Collision
   draw the base look alone.
-- **World layers.** In the Game mode each BSP also draws the world
-  layers 1, 5, 7, 8 and 20 with the materials' own translated passes
-  (`native_view::NativeLayers`), in the game's order: layer 1 before the
-  base look, then 5, 8, 20 and 7 over it. Layer 1 is refused whole
-  (`native_view::LAYER_1_UNCHECKED`): the game draws it in a stencil mode
-  the editor's pass does not hold, and that has not been checked against
-  the game's picture. They load as the game loads
-  them (`native_render::layers_load`) and each material is planned with
-  no game (`layers_load::plan_without_game`: render time, no fog, no
-  dynamic light). A material draws only when nothing it reads is left
-  out: a pass that reads a view constant the camera does not give
-  (`program::CAMERA_GIVEN`), an input the game-free run state does not
-  give, a palettized stage bitmap (no stage palettes), a missing
-  animation input or its own fog is refused, and `view.stats` counts it by
-  cause. The BSP and its layer 3 (`layers_load::plan_layer3`) sample
-  animated pixel and vertex constants at time zero. The Shader tab takes
-  its sample at the preview clock. The other modes draw the base look alone.
-  Clicking skips hidden placement categories and hidden structure.
+- **World layers.** The editor shows the BSP base look and layer-3 materials. It does not provide the game's native world-layer renderer.
 - **Gameplay layers.** Spawn points have a team-coloured pawn and an
   arrow pointing along the spawn facing. Netgame flags have a team tint
   and a pennant for their type. The pick spheres cover the arrow and

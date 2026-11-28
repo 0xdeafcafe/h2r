@@ -4,9 +4,9 @@
 //! effects"). On with the native renderer (`impl.render.native`, on by
 //! default).
 //!
-//! The colour pass `0x000214f0` and the screen effect `0x0002d140` are
-//! Rust: no guest body runs. Each makes the guest's choices and writes in
-//! Rust ([`colour_pass`], [`screen_effect`]) and hands what it draws to
+//! The screen effect `0x0002d140` is Rust: no guest body runs. It makes
+//! the guest's choices and writes in Rust ([`screen_effect`]); the frame's
+//! one_frame glow ([`glow`]) and it hand what they draw to
 //! the [`Host`], which draws it as native passes on the frame graph's
 //! targets. A call the body or the host does not cover panics, named
 //! `post: <cause>` ([`unhandled`]).
@@ -14,7 +14,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use engine::colour_pass::{self, Parameters};
+use engine::colour_pass::Parameters;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 
@@ -22,9 +22,7 @@ use hooks::{BuildError, Builder, Feature, Manifest};
 
 pub const ID: &str = "native-post";
 
-/// The colour pass's stack words (`ret 0x1c`) and the screen effect's
-/// (`ret 0x10`).
-pub const COLOUR_ARGS: u32 = 7;
+/// The screen effect's stack words (`ret 0x10`).
 pub const SCREEN_ARGS: u32 = 4;
 
 /// Whether the native post is on.
@@ -69,7 +67,6 @@ pub trait Host: Send + Sync {
 }
 
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
-static CALLS: AtomicU64 = AtomicU64::new(0);
 static GLOWS: AtomicU64 = AtomicU64::new(0);
 static EFFECTS: AtomicU64 = AtomicU64::new(0);
 static EFFECTS_ENDED: AtomicU64 = AtomicU64::new(0);
@@ -98,8 +95,6 @@ pub fn unhandled(cause: impl std::fmt::Display) -> ! {
 /// The calls so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
-    /// Calls of the colour pass.
-    pub calls: u64,
     /// Those that drew the glow.
     pub glows: u64,
     /// Calls of `0x0002d140`.
@@ -110,7 +105,6 @@ pub struct Counts {
 
 pub fn counts() -> Counts {
     Counts {
-        calls: CALLS.load(Ordering::Relaxed),
         glows: GLOWS.load(Ordering::Relaxed),
         effects: EFFECTS.load(Ordering::Relaxed),
         effects_ended: EFFECTS_ENDED.load(Ordering::Relaxed),
@@ -121,56 +115,20 @@ pub fn counts() -> Counts {
 pub fn counters() -> Vec<(String, u64)> {
     let c = counts();
     vec![
-        ("post_colour_calls".into(), c.calls),
         ("post_colour_glows".into(), c.glows),
         ("post_screen_effect_calls".into(), c.effects),
         ("post_screen_effect_ended".into(), c.effects_ended),
     ]
 }
 
-/// The view's target index (a word), the target `0x00014bc0` binds at
-/// the colour pass's end instead when not -1, target 0's colour surface,
-/// and the target select's cache of the bound colour.
-pub const VIEW_TARGET: u32 = 0x0048_58b8;
-pub const EXIT_TARGET: u32 = 0x0048_58b4;
+/// Target 0's colour surface, the target select's cache of the bound colour.
 pub const TARGET0_COLOUR: u32 = crate::frame_tail::TARGET0_COLOUR;
 
 fn stack(mem: &dyn GuestMemory, esp: u32, n: u32) -> Result<Vec<u32>, MemFault> {
     (0..n).map(|i| mem.u32(esp.wrapping_add(4 + 4 * i))).collect()
 }
 
-/// `0x00014bc0`, the target select by index ([`crate::target_bind`]).
-pub const BIND_TARGET: u32 = crate::target_bind::BIND_TARGET;
-
-/// The two binds of a colour pass that draws, by target index: the view's
-/// target `[0x004858b8]` (a word), which `0x00034a90` binds for the
-/// composite (`0x00021a1b..0x00021a3f`), and the one `0x00014bc0` binds at
-/// the end (`0x00021a44..0x00021a6e`): `[0x004858b4]` when not -1, else
-/// the view's again.
-pub fn glow_binds(mem: &dyn GuestMemory) -> Result<(u32, u32), MemFault> {
-    let view = u32::from(mem.u16(VIEW_TARGET)?);
-    let exit = mem.u32(EXIT_TARGET)?;
-    Ok((view, if exit == u32::MAX { view } else { exit }))
-}
-
-/// `0x000214f0`'s body up to its glow, on any guest memory, `esp` at its
-/// entry: the override record's pending reset (`0x00021533..0x0002156a`).
-/// `Some` with the parameters when the glow draws; `None` returns at once
-/// (`0x00021a73`, no bind).
-pub fn colour_pass(mem: &mut dyn GuestMemory, esp: u32, fp: Fp) -> Option<Parameters> {
-    CALLS.fetch_add(1, Ordering::Relaxed);
-    let words = stack(&*mem, esp, COLOUR_ARGS).unwrap_or_else(|_| unhandled("colour pass args"));
-    let args: [u32; 7] = std::array::from_fn(|i| words[i]);
-    // The frame step's scene takes the call's arguments by value
-    // (docs/graphics/framescene.md, slice 5).
-    crate::scene_step::post_colour(&*mem, args);
-    let p = colour_pass::parameters(&*mem, args, fp.mxcsr)
-        .unwrap_or_else(|e| unhandled(format!("colour pass parameters ({e:?})")));
-    p.write_reset(mem).unwrap_or_else(|e| unhandled(format!("colour pass reset ({e:?})")));
-    p.draws.then_some(p)
-}
-
-/// The glow through the host, the view's target bound ([`glow_binds`]).
+/// The glow through the host, on the view's target.
 pub fn glow(mem: &mut dyn GuestMemory, p: &Parameters, fp: Fp) {
     host().glow(mem, p, fp).unwrap_or_else(|cause| unhandled(format!("glow: {cause}")));
     GLOWS.fetch_add(1, Ordering::Relaxed);
@@ -357,32 +315,6 @@ fn fault(f: MemFault) -> runtime::GuestFault {
     }
 }
 
-/// `0x00014bc0(target, 0)` with AL 1 ([`crate::target_bind::bind`]),
-/// the viewport staged below the body's `esp`.
-fn bind(mem: &mut dyn GuestMemory, esp: u32, target: u32) {
-    let host = crate::native_targets::installed("post");
-    let index = i32::from(target as u16 as i16);
-    crate::target_bind::bind(mem, &*host, index, 0, true, esp.wrapping_sub(crate::view_setup::SCRATCH))
-        .unwrap_or_else(|cause| unhandled(format!("bind: {cause}")));
-}
-
-/// The colour pass: its body to the glow, then, when it draws, the view's
-/// target bound, the glow on it and the end's bind ([`glow_binds`]).
-fn colour_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    let rt = Arc::clone(ctx.runtime());
-    let esp = cpu.esp;
-    let fp = fp(cpu);
-    let mut mem = rt.memory();
-    let Some(p) = colour_pass(&mut *mem, esp, fp) else {
-        return ret(cpu, &*mem, esp, COLOUR_ARGS);
-    };
-    let (view, end) = glow_binds(&*mem).map_err(fault)?;
-    bind(&mut *mem, esp, view);
-    glow(&mut *mem, &p, fp);
-    bind(&mut *mem, esp, end);
-    ret(cpu, &*mem, esp, COLOUR_ARGS)
-}
-
 fn screen_call_body(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
     let rt = Arc::clone(ctx.runtime());
     let mut mem = rt.memory();
@@ -407,7 +339,6 @@ impl Feature for NativePost {
         if !on(b.switches()) {
             return Ok(());
         }
-        b.raw().implement(&points::COLOUR_PASS, "native_post_colour", colour_call).context_only().replaces_guest();
         b.raw().implement(&points::SCREEN_EFFECT, "native_post_screen_effect", screen_call_body).context_only().replaces_guest();
         Ok(())
     }

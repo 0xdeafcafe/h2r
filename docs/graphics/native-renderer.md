@@ -90,8 +90,8 @@ that every stage gate follows it. There are no per-stage switches.
 | Stage 2: objects and skinning | [native-objects.md](native-objects.md) | `native-render`: `model`, `model_load`, `model_gpu`, `models`, `objects`, `object_walk`, `object_lighting`, `object_nodes`, `object_program`, `object_program_gpu`, `object_state`, `object_streams`. `feature`: `native_objects`, `native_first_person` | Layer-3 object draws and the guest's object setup |
 | Stage 3: transparents | [native-transparents.md](native-transparents.md) | `native-render`: `transparent`, `transparent_sort`. `feature`: `native_transparents` | Resident layer-15 draws in sorted order |
 | Particles, decals, effects | [native-particles.md](native-particles.md), [native-decals-research.md](native-decals-research.md) | `native-render`: `particles`, `ribbon_draw`, `decal`, `decal_gpu`, `effect_geometry`, `effect_immediate`, `glow`. `feature`: `native_particles`, `native_decals`, `native_effects` | Quad, decal and contrail submission |
-| Stage 4: lights and shadows | [native-lights.md](native-lights.md), [native-shadows.md](native-shadows.md), [native-shadow-layers.md](native-shadow-layers.md), [native-gels.md](native-gels.md) | `native-render`: `lights`, `light_gpu`, `light_list`, `light_look`, `light_scene`, `shadows`, `shadow_gpu`, `shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `sun_casters`, `sun_tiles`, `sun_tiles_gpu`, `frame_graph::shadows`, `gels`, `gels_gpu`. `feature`: `native_lights`, `native_shadows`, `native_gels` | The per-light passes, shadow maps and shader gels |
-| Stage 4b: water, fog and camouflage | [native-water-fog.md](native-water-fog.md) | `native-render`: `fog`, `fog_gpu`, `water_gpu`, `object_program_gpu`. `feature`: `native_fog`, `native_water`, `native_layers` | Layer 16 fog, layer 6 water edge blend on clusters and rigid placements, sorted late geometry ranges, the indexed water composite, layers 18 and 19 camouflage and layer 21 hologram |
+| Stage 4: lights and shadows | [native-lights.md](native-lights.md), [native-shadows.md](native-shadows.md), [native-shadow-layers.md](native-shadow-layers.md), [native-gels.md](native-gels.md) | `native-render`: `lights`, `light_gpu`, `light_list`, `light_look`, `light_scene`, `shadows`, `shadow_gpu`, `shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `sun_casters`, `sun_tiles`, `sun_tiles_gpu`, `frame_graph::shadows`, `gels`, `gels_gpu`. `feature`: `native_lights`, `native_shadows` | The per-light passes, shadow maps and shader gels |
+| Stage 4b: water, fog and camouflage | [native-water-fog.md](native-water-fog.md) | `native-render`: `fog`, `fog_gpu`, `water_gpu`, `object_program_gpu`. `feature`: `native_fog`, `native_water` | Layer 16 fog, layer 6 water edge blend on clusters and rigid placements, sorted late geometry ranges, the indexed water composite, layers 18 and 19 camouflage and layer 21 hologram |
 | Stage 5: post and HUD | [native-post-hud.md](native-post-hud.md) | `native-render`: `post`, `screen_gpu`, `screen_look`, `flare_draw_gpu`, `hud`, `ui_gpu`. `render-bridge`: `native_post`, `native_flare_draw`, `native_billboards`, `native_hud` | Screen effects, bloom, lens-flare glows and reflections, the HUD and UI quads |
 | Scene list builders | this page | `feature`: `native_scene_lists` | The engine's visibility gathers, object setup and render records |
 
@@ -203,47 +203,10 @@ tests run at a widened FOV and render scale 0.75
 Steps 1 and 4 have Rust producers that replace the guest's after an
 identical compare: the portal walk, regions and windows, sphere and PVS
 rows, and the decorator grid (`render-bridge/src/native_decorators/grid.rs`).
-For step 3, `View::display_transparents` carries the sorted display queue:
-the shared reference slots plus layer-15 cluster parts
-(`native_world/section.rs`, `native_scene_lists/transparents/display.rs`).
-`order_exact` is false when equal keys or a plane cycle make the merged order
-depend on the wide gather's insertion order; the queue is not drawn then.
-`DisplayTransparentQueue::runs` turns a drawable queue (`order_exact`, no
-`unresolved_clusters`) into the display geometry grouped by the reference
-ordinal it sorts after, which is the order the display copy draws it in
-(`frame-scene/src/transparent.rs`); it refuses a queue whose reference
-ordinals are not `0, 1, 2, ...`. `render.stats` counts each built queue as
-`layer_plan_15_display_queue_{built,geometry,unresolved_clusters,inexact}`.
-
-The display water pass consumes the queue from inside the sorted dispatch
-(`render-bridge/src/native_water/display_runs.rs`). The layer-6 draw
-(`0x0002c11b`) runs before the dispatch (`0x0002c19a`) builds the queue, so
-it keeps drawing its lone display part there.
-
-| Hook | Site | What the display runs do |
-|---|---|---|
-| queue build (`TRANSPARENT_ORDER_READY`) | after the sort, before the loop | plan the queue's parts the water set holds, less the part the layer-6 draw took, with `runs`; draw the head run (`after: None`) |
-| `TRANSPARENT_DISPATCH_NEXT` (`0x0001e3f9`) | after each entry's handler (`0x0001e370` loop) or a skipped null one; `esi` is the ordinal just done | draw the run that sorts after it on the display copy |
-| `SCENE_TRANSPARENTS_END` | loop exit | drop what the loop did not reach |
-
-The loop's return from the handler (`0x0001e3f3`) is a call's continuation,
-where a return resumes the generated code and no hook runs, so the hook is
-the next instruction. A run is one display pass over the part list
-(`native_water_glue::Glue::draw_display`), with the gates of the layer-6
-display branch; the reference view and every guest handler are untouched.
-
-A queue `runs` refuses draws nothing at the hook, so the layer-6 path is
-then the only display water draw. `render.stats` counts the hook as
-`layer_plan_15_display_queue_{runs_planned,runs_drawn,parts_drawn,runs_refused,runs_undrawn,old_path,hook_foreign_frame}`:
-`old_path` is each refused queue, `runs_refused` a run the host did not
-draw, `hook_foreign_frame` a hook whose `esp` is not the dispatch's.
-
-The guest's own sorted loop (1,010 entries a frame on Old Mombasa) keeps
-running. The stamps, the effects seed and the loop's state are made in
-Rust beside it and compared (retire-d3d.md, "R2's shadow arm"); the
-handler bodies stay the guest's. The water set holds layer-6 edge
-passes only, not the layer-15 pool programs, so a queue part is drawn with
-its edge passes at its sorted position.
+For step 3, the display lens's layer-15 cluster parts join the sorted
+entries `one_frame` builds; the water set holds layer-6 edge passes only,
+not the layer-15 pool programs, so a display-only part is drawn with its
+edge passes at its sorted position.
 
 ## Scene list builders
 
@@ -258,7 +221,7 @@ frusta, live datum arrays and current tag definitions.
 | Object order and setup | `0x00134240` promotes model-linked entries with the original swaps of all four columns. `OBJECT_RENDER_SETUP` (`0x00133790`) is Rust's where it can build the call; a call it cannot build runs the guest body ([native-objects.md](native-objects.md), "Object setup"). It calculates the projection, opacity and flags, selects sections and handles residency (`0x0004b5d0`), builds palettes and walks children (`0x00133ab0`), then publishes the visibility bit and AL retry result. |
 | Object render records | Whole-call setup uses the same Rust writer as the standalone append hook at `0x001341d0`. It publishes the model arm of `0x0002cbf0`, including attachment and group slots, projected scissors, lighting bytes and subpart allocation. The standalone hook also serves guest calls that reach the append from the one residency arm the cut leaves to the guest. |
 | Dynamic light order and affected geometry | The pass at `0x0002c03e` calls `0x00031910`, which collects candidates, updates per-view history, ranks lights and fades their weights. Rust replaces this call and its helpers `0x0004a7c0` and `0x0004ac30`. After the per-light visibility pass, Rust applies the caster and receiver flags from `0x00031660` and the optional owner append from `0x00031c20`. The three are `engine::render::light_gather` ([native-light-gather.md](native-light-gather.md)); the seams here call them. |
-| Ordered world and model geometry | For a Rust-gathered main view, the [layer builder](layer-draw.md) resolves BSP and model section records to complete sort slots. It skips the guest build and sort when all inputs match a list checked byte-for-byte at dispatch. |
+| Ordered world and model geometry | `one_frame` resolves BSP and model section records to sort slots from the scene's plan ([layer-draw.md](layer-draw.md) reads the guest's build and sort). |
 | Transparent and effect lists | Rust publishes the geometry append at `0x00041381` and the effect and polygon records from `0x0001e4e0` and `0x0001e5e0`. In the pass at `0x0002c19a`, Rust fills the active u16 index interval and skips `TRANSPARENT_SORT` at `0x0001e3b2`. The original comparator's plane rules, partition swaps and short-sort ties determine the order, including entries with a null callback. |
 
 The object walk uses the live salt, original partition order and visit
@@ -512,23 +475,13 @@ the GPU sample counter inside the guest's query.
 
 **Object shadows.** The one frame draws them from Rust data. Each game view's casters (`scene_extract::layout::nearby_casters` over the sim's objects, added at `scene_step::game_record`) go into the scene, and the frame graph's object-shadow stage (`native_render::frame_graph::shadows`) runs after the view's last opaque stage on the sun tiles' pass (`sun_tiles_gpu::SunShadows`). See [native-shadows.md](native-shadows.md), "The object shadows in the one frame".
 
-**Residual geometry.** Layer 2's items at the main scene's call
-(`0x0002c05b`), the alternate view's (`0x0002bda3`) and the first person's (`0x00040284`) draw from the scene's
-plan as layers 1, 5, 7, 8 and 20 do (`frame-scene.layers`,
-`layer_pass::OVERLAY_LAYER`; [framescene.md](framescene.md), slice 4); its
-outcomes are `layer_plan_2_*`, `layer_plan_alt2_*` and `layer_plan_fp2_*` in `render.scene`.
-What the plan takes but the order rule holds back at the main and
-alternate calls (`order`) draws per item over the guest's sorted entries,
-as fog and water do ([retire-d3d-r5.md](retire-d3d-r5.md), "Layer 2 from
-the plan"). What the plan refuses keeps its guest draw, counted
-`scene_kept_2_*` and `scene_kept_alt2_*`; no layer-2 draw is admitted at
-its resolved inputs.
-
-Layer 2, 17, 18, 19 and 21 draws from other callers stay on D3D, each item
-counted `scene_kept_<layer>_<kind>_caller` (`native_layers::UNTAKEN_CALLER`).
-Items the plan refuses in layer 17 and in the sorted handlers' 18, 19 and 21
-keep their guest draw, counted `scene_kept_{17,18,19,21}_*`
-(`native_layers::kept_counted`).
+**Residual geometry.** Layer 2's items at the main scene, the alternate
+view and the first person draw from the scene's plan as layers 1, 5, 7, 8
+and 20 do (`one_frame`, `layer_pass::OVERLAY_LAYER`;
+[framescene.md](framescene.md), slice 4). What the plan takes but the
+order rule holds back (`order`) draws per item over the sorted entries, as
+fog and water do ([retire-d3d-r5.md](retire-d3d-r5.md), "Layer 2 from the
+plan"). Items the plan refuses are counted `scene_kept_<layer>_<kind>_<cause>`.
 
 **Sky.** At the indexed strip call in the sky model renderer (`0x0004c976`),
 `scene_extract::layout::sky::SkyItem` resolves the scenario sky for this

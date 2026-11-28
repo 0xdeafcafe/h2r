@@ -95,7 +95,6 @@ pub fn install_game(
         render_bridge::render_frame::publish::set_blit(crate::hud_overlay::place_blit);
         crate::native_flare_query_glue::install();
         crate::native_flare_draw_glue::install();
-        crate::native_fog_quad_glue::install();
         crate::native_fog_fans_glue::install();
         crate::native_cinematic_glue::install();
     }

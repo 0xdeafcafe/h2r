@@ -32,7 +32,7 @@ fn the_rust_hud_material_is_always_placed() {
 /// The string draw in Rust is the walk's: placed with it, off with it.
 #[test]
 fn the_string_draw_and_the_screen_quads_are_rusts_with_the_native_hud() {
-    for point in ["STRING_DRAW", "SCREEN_QUADS_BEGIN", "SCREEN_QUAD", "SCREEN_QUADS_END", "SCREEN_STATE_RESET"] {
+    for point in ["STRING_DRAW", "SCREEN_QUADS_BEGIN", "SCREEN_QUAD", "SCREEN_STATE_RESET"] {
         let placed = |spec| plan(spec).chains.values().any(|c| c.point.name == point);
         assert!(placed(""), "{point}");
     }

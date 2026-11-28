@@ -67,7 +67,7 @@ At each of the scene's layer draws 1, 5, 7, 8 and 20 (`0x0002bcd0`; layer 20 ret
 - **Pass state.** The pass keeps the stencil-off flags and whether the texture accumulation target binds.
 - **Remainder.** Another build callback, or a record, owner or rows that do not read, is the pass's remainder.
 - **First person.** It is a view of its own (`ViewKind::FirstPerson`) with its own camera. The scene's view can open at its layer 1, before layer 3; its clusters and world state are read at layer 3 either way (`scene_step::open_kind`).
-- **Drawing.** The stages draw these layers from their packets with the constants the device holds; slice 4 reads the material inputs of section 4.3 into the pass (`frame_scene::LayerInputs`, [framescene-layer-plan.md](framescene-layer-plan.md)).
+- **Drawing.** The stages draw these layers from their packets with the constants the device holds; slice 4 reads the material inputs of section 4.3 into the pass (`frame_scene::LayerInputs`, [framescene.md](framescene.md#slice-4-whole-call-replacement-for-the-opaque-block)).
 
 ## Tests and gate
 

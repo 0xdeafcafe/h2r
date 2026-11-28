@@ -26,7 +26,7 @@ in the frame scene (`frame_scene::LightGroup`) with no guest geometry
 handler run, as the light stage draws layers 12 and 13
 ([native-lights.md](native-lights.md), "Gathered groups in the scene").
 `native_render::shadow_look` compiles the passes from tags,
-`shadow_scene` plans the group, and `native_lights_glue::shadow_alone`
+`shadow_scene` plans the group, and the stage
 reserves the packets on the guest target before the walk empties the
 entry loop.
 
@@ -53,7 +53,6 @@ Three callers draw the layers, each through the layer begin `0x00044370`
 | Caller | Order | Filter |
 |---|---|---|
 | The light passes `0x00031170` | projection `0x00048ee0`; begin, draw, end of 10; target, `0x000496f0`, stencil mode, draw, end of 11; `0x00030ed0`; 14; 12; 13 | none |
-| The additional casters `0x00030ed0` | begin, draw, end of 10 and the same inline 11, on a suffix of the lists | none |
 | An object shadow `0x00032350` | constants `0x0004a1e0`; projection; both lists' layer bits checked; begin, draw, end of 10; `0x000222a0`; target, `0x000496f0`, stencil mode, draw, end of 11; tail `0x0004a780` | `0x000222a0` |
 
 - **The target** (**E**, `0x00044408`..`0x000444ad`). For layer 10 the
@@ -218,7 +217,7 @@ before any chain depends on it.
 ### Option A in the frame
 
 At the layer's build, with the group in the scene and whole,
-`render_bridge::native_shadows::draw_alone` asks the host to draw it:
+the stage asks the host to draw it:
 
 1. Drain to the call boundary (`Device::begin_external_boundary`); a
    pending push callback refuses.
@@ -281,9 +280,8 @@ use a `native_render::shadow_chain::Pair` the stage owns: the mask, the
 filter's other target and the casters' depth, at target 10's format and
 size.
 
-1. **Offer.** At the layer's build, `native_shadows_glue`'s `draw_alone`
-   offers a `Chain` when the group is an object's colour mask and the
-   layer-10 call is the boundary's own. `native_lights_glue::shadow_alone`
+1. **Offer.** At the layer's build, the stage offers a `Chain` when the group is an object's colour mask and the
+   layer-10 call is the boundary's own. The lights glue
    claims it as it reserves the pass and wraps the planned casters in
    `PrivateCasters`. A group that refuses, or a reservation that fails,
    leaves the offer unclaimed and the layer as option A.
@@ -359,13 +357,11 @@ coordinator's; lanes write code and tests.
   a whole group commits at any size and a refusal is dropped under its cause. The planned
   differential of a planned group against resolved draws, including depth,
   colour mask, stencil and bias, is not run here.
-- `render.scene` counters: `scene_shadow_layers_alone_10`,
-  `scene_dropped_shadow_layers_<cause>` (`remainder`, `stream`, `pose`,
+- `render.scene` counters: `scene_dropped_shadow_layers_<cause>` (`remainder`, `stream`, `pose`,
   `program`, `state`, `target`, `callback`, `device`),
   `scene_dropped_shadow_layers` (zero).
 - Census: `layer.light.10` and `layer.object_shadow.10` count no
-  backend draw on the gate corpus where the counter above equals
-  `scene_shadow_groups_10`. `object_shadow` still counts the filter's
+  backend draw on the gate corpus. `object_shadow` still counts the filter's
   quads and layer 11's.
 - `render.compare`: frames of the gate corpus against
   `impl.render.native=off` within the bar. For the map itself,
@@ -378,7 +374,6 @@ coordinator's; lanes write code and tests.
   pixel, and the bridge commits receiver and opacity groups. The mixed
   differential against resolved draws for implementations 0 to 4 and 6
   and layer 14 is not run here.
-- `render.scene` counters: `scene_shadow_layers_alone_11` and `_14`.
 - Census: `layer.light.11`, `layer.light.14` and
   `layer.object_shadow.11` count no backend draw; `light_passes` counts
   none where layers 12 and 13 are alone too; `object_shadow` counts

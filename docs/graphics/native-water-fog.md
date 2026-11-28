@@ -10,9 +10,9 @@ Part of [native-renderer.md](native-renderer.md).
 |---|---|---|---|
 | 16 | planar fog | `one_frame::late::draw` after lights | `native_fog` over the world's loaded BSP |
 | 6 | water edge blend | `one_frame::late::draw` after fog | `native_water`, inside the setup wrapper's window |
-| 15 | pool surfaces | the sorted layer-15 handler | `IndexedPass::for_pool`, or D3D under a named refusal |
-| 18, 19 | active camouflage | the sorted handler `0x00041cc0` | `native_layers` (`LayerCaller::Sorted`) |
-| 21 | hologram | the sorted handler `0x000423c0` | `native_layers` |
+| 15 | pool surfaces | `one_frame::late::draw` | the world's layer-15 set |
+| 18, 19 | active camouflage | `one_frame` | the object stage (`object_program_gpu`) |
+| 21 | hologram | `one_frame` | the object stage (`object_program_gpu`) |
 
 ## Stage 4b: water, fog and camouflage
 
@@ -161,38 +161,11 @@ Code: `feature::native_water`, `native_render::water_gpu` and `game::native_wate
 
 #### Pool surfaces (layer 15)
 
-The BSP loader follows the compiled shader instance to its template and reads the first LOD's layer-15 range. Delta Towers and Ivory Tower use this route. The sorted geometry handler (`0x00041020` through `0x00040f60`) selects and binds each pass before issuing its indexed range.
-
-Sorted layer-15 BSP entries resolve their owner and material at the geometry handler and submit through the resident layer-15 world set.
-
-The pool's inputs against the scene are explicit:
-
-| Input | Rule |
-|---|---|
-| Depth | The pass is recorded over the attachments with depth and stencil loaded. It tests the depth the world left and writes none. A draw with no depth buffer (`no_depth`), a disabled or always/never test (`depth_not_tested`) or a depth or stencil write (`writes_depth`) is refused. |
-| Lens | The first sampled 2D stage the device resolved as a frame sample (`pool_lens_stage`: `StageExtras::samples_frame`, the bound colour, a snapshot of it or a frame-sized render level), whatever its texture mode. A draw with no such stage is refused (`no_lens`). A colour that cannot be copied or sampled refuses the recording (`lens_source_cannot_be_copied`, `lens_source_is_unfilterable`). |
-| Ripples, reflection, fog | The guest's bound images and constants, replayed with the packet (`replays_scene`) |
-
-**Why the lens is chosen by sampling, not by mode.** `tower_pool` samples its signed ripple bitmap projectively at t0 and reads the refraction target (engine texture 20) at t2 as a bump environment map offset by t0 (`h2 shader 05b_deltatowers 'scenarios\shaders\solo\deltatemple\tower_pool'`). A copy bound at the projective stage would replace the ripple with the scene, so every bump offset and the Fresnel lookup would follow the scene's colour: a bright patch with a hard curved edge where that colour crosses the signed midpoint.
-
-The guest image's size is not compared, and its coordinates are normalised by its header. The lens samples a copy of the bound colour made in each Reference and Display recording, immediately before the pool draws (`IndexedPass::record_pool`: the copy, then a render pass of the pool's packets, as the layer-6 water's `record_encoded` does). It does not sample the guest's own resolve, which can predate the native stages.
-
-**Counters** (`render.stats`, layer 15):
-
-| Counter | Counts |
-|---|---|
-| `layer_plan_15_pool_admitted` | pool draws taken |
-| `layer_plan_15_pool_recorded` | recordings made |
-| `layer_plan_15_pool_refused_<cause>` | refusals. Admission: `index_count`, `no_depth`, `depth_not_tested`, `writes_depth`, `no_lens`, `geometry`. Recording: the causes above and the pass's prepare errors, e.g. `sample_aliases_attachment` |
-| `layer_plan_15_pool_on_d3d` | every pool draw the admission leaves to the guest |
-
-The first admitted lens and the first `no_lens` each log every stage's mode, whether it samples the frame, its image and size against the guest target, once (stderr).
-
-A pool that writes depth needs the write proven against the world's depth first. Mainmenu's aerial water is an alpha-tested environment material. Lockout has no pool template. Neither requires a layer-6 pool pass.
+The BSP loader follows the compiled shader instance to its template and reads the first LOD's layer-15 range. Delta Towers and Ivory Tower use this route. Pool entries draw as part of the world's layer-15 set (`one_frame::late`), through the resident layer-15 world set; Mainmenu's aerial water is an alpha-tested environment material, and Lockout has no pool template.
 
 #### The water edge blend, drawn natively (layer 6)
 
-The skip, the scene and the reservation are the fog's: one context-only observer before the layer draw, ordered after the world's and the fog's. It runs for layer 6 when the caller is the late passes' call (`[esp] == 0x0002c120`), gated by the water branch's own gate (bit 4 of `0x004b9fe0` clear). The reservation drains the setup wrapper's pushes before the native draw.
+`one_frame::late::draw` runs the water stage after the fog, gated by the water branch's own gate (bit 4 of `0x004b9fe0` clear). The reservation drains the setup wrapper's pushes before the native draw.
 
 ```mermaid
 sequenceDiagram
@@ -207,7 +180,7 @@ sequenceDiagram
 
 The water end after it is Rust (`render_bridge::water_end`, [retire-d3d-display.md](retire-d3d-display.md#the-water-end)). Its gates return with no work; the ocean is `water_end::ocean`: its alpha clear `0x0003c515` through `native_targets::cut_clear`, its grid, gates, first copy and texture stamps Rust, and its layer-3 pass compiled from the map and drawn natively over the grid's quads (`frame_scene::late::Ocean`, `native_render::ocean_gpu`, `native_ocean_glue`). Its reflection `0x0003bd00` is Rust too: the sky replayed into target `0x15` from the mirrored camera. A step it cannot make panics, `water ocean: <cause>`.
 
-**Layer-6 counters.** `scene_water_views`, `scene_water_drawn`, `scene_water_parts` and `native_water_walk_*` count only layer 6 and its composite, which Old Mombasa and Zanzibar use. They stay zero on Delta Towers, which has no layer-6 edge materials. Its `tower_pool` surfaces are drawn by the sorted pool pass (above), counted under `layer_plan_15_pool_*`. Its bay's open water is the BSP water definition's ocean grid (`water_ocean`), which the water end's ocean draws (`water_end::ocean`). That grid is attached to the camera; its width in a wide window is in [high-resolution.md](high-resolution.md#widescreen-projection).
+**Layer-6 counters.** `scene_water_views`, `scene_water_drawn`, `scene_water_parts` and `native_water_walk_*` count only layer 6 and its composite, which Old Mombasa and Zanzibar use. They stay zero on Delta Towers, which has no layer-6 edge materials. Its `tower_pool` surfaces are drawn with the world's layer-15 set (above). Its bay's open water is the BSP water definition's ocean grid (`water_ocean`), which the water end's ocean draws (`water_end::ocean`). That grid is attached to the camera; its width in a wide window is in [high-resolution.md](high-resolution.md#widescreen-projection).
 
 **Parts.** Layer 6 draws the kind-4 transparent parts of clusters and placements. A placement uses its own model rows at the rigid program's dynamic uniform offset. Each pass must compile the rigid classification and the part must supply every vertex input it reads. Missing rows, streams or rigid programs leave the placement on the guest path. The look is the material's own layer-6 pass (`fog_gpu::supplied_layer_passes`), accepted by the fog layer's rule: the states the implementation sets itself, a final combiner of its own, no device-state texture modes.
 
@@ -234,7 +207,7 @@ Every layer goes through the layer begin `0x00044370`, the layer draw `0x0004455
 
 #### Layers 18, 19 and 21
 
-`frame-scene.layers` takes them (`render_bridge::native_layers`, `LayerCaller::Sorted`; `sorted_site` names the handler from the layer draw's return). The items are object records only and draw from the scene's resident models, with the plan, skip and restore of the other object layers (framescene.md, slice 4).
+`one_frame` draws them (`scene_extract::layout::world_layers::sorted_site` names the handler from the layer draw's return). The items are object records only and draw from the scene's resident models, with the plan, skip and restore of the other object layers (framescene.md, slice 4).
 
 - The bit goes back at the next layer draw only on an item that still holds the mask, shader and argument it left. Layer 18, 19 or 21 can be the handler's last taken layer, and the next entry's handler rebuilds the same items.
 - The begin runs before the layer draw, so the stage's pass draws on what it bound: the view's target for 18 and 21, render target 3 for 19.

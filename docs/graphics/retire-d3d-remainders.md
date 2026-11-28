@@ -8,74 +8,17 @@ What still reaches the guest's draws in [retire-d3d.md](retire-d3d.md)'s built s
 
 ## R1's remainder
 
-The opaque block's layer draws are `kept`:
-the scene's layers 1, 3, 5, 7, 8 and 20, the alternate view's 1, 3 and 5,
-the first person's 1, 3, 7, 8 and 20. `frame_step::layer` is
-`LAYER_DRAW`'s implementation (`native_layers::layer_turn`): after the
-stages' observers, a call none of whose items holds the layer's bit makes
-the body's own writes (`0x004858b0` back to -1, the draw byte
-`0x004670bc`, the cache `0x00485b48` cleared as `0x00016b10` clears it)
-and returns, making none of 5.2's rows (`tests/frame_step_layer.rs`); with
-an open shader in the cache it first writes the shader's restore list
-("The open shader", below). Any other call runs the guest body for the
-items still holding the bit, counted
-`layer_return_<site><layer>_guest_<cause>` (`standing_down`, `unread`,
-`open_shader`: the cache's open shader with an item held or a restore list
-that does not read; or `structure`, `object`, `other` for the first held
-item); each return is `_returned` or `_returned_open_shader`.
+The opaque block's layer draws (`LAYER_DRAW`, `0x00044550`) do not run
+under `one_frame`: it takes each layer's items from the scene. A world,
+object or other item that no stage draws is counted
+`scene_kept_<site><layer>_<kind>_<cause>` (`<site>` empty, `alt` or `fp`;
+`<kind>` `world`, `object`, `other` or `unreadable`) by
+`native_layers::count_kept` and `count_kept_as`.
 
-Every item such a body draws is one
-`scene_kept_<site><layer>_<kind>_<cause>` count (`<site>` empty, `alt` or
-`fp`; `<kind>` `world`, `object`, `other` or `unreadable`):
+What leaves an item undrawn, by stage:
 
-| Counted by | When | Items |
-|---|---|---|
-| `native_layers::count_kept` | before the call | layers 1, 5, 7, 8 and 20 at every site, by the plan's causes (below) |
-| `native_world` | before the call | layer 3's structure items: the host's cause, `part`, `view`, `stencil_plan`, `host` |
-| `native_objects::keep` | in the body, per object | layer 3's objects at the scene and the alternate view: `unsupported`, `order`, `model`, `inputs`, `state`, `reservation`, `unresident`, `scene`; one `unreadable_list` per walk whose entries do not read |
-| `native_layers::layer_return` | at the call, per item | every other held item: the cause a stage left for its kind (`native_layers::leave`: the decorators' `decorator_{host,scene,view,unready,state,declined}`, the walk's `walk_{host,list}`, `host`), else `standing_down`, else `first_person_held` for the first person's layer 3, else `unnamed` |
-
-A kind a stage draws inside the body is that stage's to count
-(`native_layers::in_body`): the walk's objects and the resolved world's
-structure entries. An item whose render record index is negative builds no
-entry and is not counted. Rule 1 of 8.2 holds for no entry, so nothing is
-dropped. Tests: `every_item_the_guest_body_draws_is_counted_once_under_its_stages_cause`,
-`the_first_persons_kept_items_count_under_its_site`,
-`a_layer_with_no_host_counts_its_items_under_host`,
-`the_opaque_blocks_layer_draws_return_or_run_the_guest_counted_by_cause`
-(`native_layers`).
-
-What keeps an item, by stage (**Code**):
-
-- **Layers 1, 5, 7, 8 and 20** (`layer_plan_<layer>_refused_*`,
-  `_alt<layer>_*`, `_fp<layer>_*`; a sorted run counts the held layer's
-  `scene_kept_*` when done). Every cause left:
-
-  | Items | Cause | Why the guest keeps the draw |
-  |---|---|---|
-  | structure | `material`, `instance`, `no_pass`, `pass`, `implementation`, `input`, `animation`, `texture_transform`, `object_animation`, `property`, `wave`, `material_c18`, `time`, `per_draw` | the plan does not resolve it |
-  | structure | `program`, `palettes`, `device` | no material of the layer compiled, or its palettes changed |
-  | structure | `state`, `stencil`, `warming`, `set` | skipping would leave another state; the stencil does not read or mode 1 is not held; no pipeline yet; no compiled part or fog |
-  | structure | `first_person_structure`, `sorted_structure` | the first person's and sorted handlers' calls take objects only |
-  | object | `object_shader_flag`, `object_layer5_stream`, `object_subparts`, `object_aux_state`, `object_unread` | extraction's (`object_shader_flag` also where the device or engine does not hold the structure upload) |
-  | object | `object_models`, `object_model`, `object_layer` | models not resident, the item's model not uploaded, a layer outside `OBJECT_LAYERS` |
-  | object | `object_plan_<cause>` | the material's passes did not plan (`not_compiled`: a constant or register the draw does not give, an object-function property, an engine wave before `Tables::install_engine_slab`, a 2D bitmap at `dot_rflct_spec`; [native-objects.md](native-objects.md), "Object programs") |
-  | object | `object_w_buffer`, `object_layer_begin` | the draws are not W-buffered, or the begin's `ZENABLE` did not set |
-  | object | `object_shader_flag_target` | a copying item whose refraction target `0x16` does not read |
-  | object | `object_texaccum` | no accumulation target or level to bind |
-  | object | `object_aux_depth`, `object_fade`, `object_stipple` | the device does not hold the toggle off; a stipple or fade pattern not known exactly; the cached fade or pattern is not the epilogue's |
-  | object | `object_state`, `object_prt`, `object_fog`, `object_stencil`, `object_warming` | another state left; the PRT stream; no fog; a marked item outside mode 1; no pipeline yet |
-  | any | `order` | after a kept item it does not commute with; at the scene and the alternate view such items draw between the kept sorted entries ([retire-d3d-r5.md](retire-d3d-r5.md), "Layer 2 from the plan") |
-  | any | `viewport`, `unread`, `cached_state`, `reservation`, `world_changed`, `masks`, `entry` | the device's clip is not the viewport; the pass, the cached restore or the masks do not read; the device refused the pass; the world changed; the run stopped at a kept entry |
-
-  The first person keeps its flag-bit-20 items before the frame's copy
-  (`native_first_person_glue`).
 - **Layer 3's world**: untranslated passes and missing program inputs ([native-world.md](native-world.md)).
-- **Layer 3's objects** draw before the call where the gate answers
-  ("Layer 3's objects before the call", below), else inside the body: the
-  walk takes a run at its first geometry handler
-  (`native_objects::walk_geometry`), and the layer runs the guest body
-  (`layer_return_3_guest_object`). Their refusals: `walk_unsupported` (a
+- **Layer 3's objects**: the walk's refusals, `walk_unsupported` (a
   bit-11 part whose toggle does not read, a bit-6 part with a negative
   first subpart or a mask that does not read, a flagged shader with the
   structure's parameter block or a structure lightmap index, an item's
@@ -87,8 +30,7 @@ What keeps an item, by stage (**Code**):
   globals bitmap is not uniform, a skip that would change a render
   state, and a view whose W mode, stage palettes, stencil or inherited
   cull do not read or hold ([native-decorators.md](native-decorators.md)).
-- **The first person**: `0x0003fdf0` is a cut from the first frame. No
-  layer draw runs under it, and a part it cannot draw is a named drop
+- **The first person**: a part it cannot draw is a named drop
   (`native_first_person::Dropped`).
 
 ### Layer 3's objects before the call
@@ -103,12 +45,7 @@ view's layer 3 (**Code**):
 | The gate | 1 frame in 64 (`0x004ba034`) runs the body as before and compares, at the walk's first handler, the guest's entries with the Rust list and, where no entry drew first, the fields with the prediction; answers after 16 clean samples, the guest's at any difference |
 | The draw | while answering, on an unsampled frame whose list holds only objects, the leading runs draw (`Host::draw_before`) and their items' bit 3 is cleared until the next layer draw; from the first object they do not take every object keeps its guest draw (its cause, else `order`) and the walk does not run |
 
-`render.scene` carries `layer_plan_3_objects_before_<outcome>`: `drawn`,
-`matched`, `mismatched_<field>` (`entries`, `entry_count`, a render state
-by name, `w_buffered`, `cached_implementation`, ...), `state_not_first`,
-`refused_{open_shader,list,count,foreign,build,entries,state,scene}`,
-`kept_entries` (a structure or other item left: the walk keeps the
-order), `frames_{clean,unclean,empty}`, `opened`, `fallback`. Tests:
+Tests:
 `the_gate_answers_after_clean_samples_and_stops_at_a_difference`,
 `a_prediction_differs_by_field`,
 `a_sampled_layer_3_is_compared_at_its_first_handler_by_field`,
@@ -124,7 +61,7 @@ for the cache's open shader (**Code**). The body's `0x00016b10` calls
 `& 0x1ff`, count `>> 9`, five-byte entries in the cached descriptor's
 `+0x14` table):
 
-| State | `0x00018900` writes | The replay (`native_layers_glue::restore_list`) |
+| State | `0x00018900` writes | The replay |
 |---|---|---|
 | below `0x5c` | `SetRenderState_Simple` (header from `0x0043e6f0`), then the shadow `0x00407498` | `Device::set_render_state_simple`, then the shadow |
 | `0x5c..0x87` | the mask (`0x0043e4d0`) into the dirty word `0x00407490`, the shadow | the same words |
@@ -135,11 +72,7 @@ never runs. The body's writes follow and the call returns. A list the host
 does not take panics, `open shader: <why>` (`host`, `unwritable`,
 `setter`, `write`). `render.scene` carries `open_shader_replayed`. Tests:
 `the_restore_list_is_read_and_classed_as_the_original_applies_it`,
-`the_replay_takes_the_whole_list_or_names_why_not` (`open_shader`),
-`an_open_shader_with_every_item_native_is_restored_and_returns`
-(`native_layers`),
-`the_open_shaders_restore_writes_each_entry_as_its_call_would`
-(`native_layers_glue`).
+`the_replay_takes_the_whole_list_or_names_why_not` (`open_shader`).
 
 Not built: each `scene_kept_*` row becoming `scene_dropped_*` once it is
 zero over the census corpus (8.2, rule 1).
@@ -175,7 +108,7 @@ What still reaches the guest's draws, by producer:
 
 | Producer | Still the guest's | Counted |
 |---|---|---|
-| Layers 2, 6, 16, 17, 18, 19, 21 | the body, for a call with an item held; the first person's 16 always | `layer_return_<site><layer>_guest_<cause>`, each item `scene_kept_*` |
+| Layers 2, 6, 16, 17, 18, 19, 21 | items no stage draws | `scene_kept_*` |
 | Sky `0x0003ede0` | every pass; its strips are admitted at their issue ([retire-d3d-r5.md](retire-d3d-r5.md), "The sky's cut") | `scene_kept_sky_*` |
 | Post `0x00013870` | its body: target setup, the colour pass and screen effects the host does not arm | `scene_kept_post_*` |
 | Flares `0x0002dd30`, `0x0002df00` | the passes' state setup (a glow, query or read the cut does not make draws nothing, `scene_dropped_flare_{glow,query,read}_*`) | `scene_kept_flare_*` |

@@ -1,31 +1,18 @@
-//! Dynamic light geometry. The gathered walk can build and sort entries
-//! before the original geometry handlers. The resolved-draw path below
-//! admits individual packets when those handlers execute, for each of a
-//! light's layers 12 and 13 its passes draw. At the passes' entry the
-//! light and its steps (`scene_extract::layout::light_passes`) go into
-//! the frame step's open view. The light frame body ([`frame`]) runs
-//! `RENDER_DYNAMIC_LIGHTS` itself, [`items`] a light's item lists at
-//! `SCENE_ITEMS`, and [`passes`] a light's passes at
-//! `RENDER_LIGHT_PASSES`. Under the body the scene's light is made from its
-//! hand-off and the item body's lists ([`handoff`]); the guest loop's
-//! lights are read at their constants call. The first-person lights
-//! (`0x000404b0`) and each slot's record replay run as bodies too
-//! ([`first_person`]); a first-person light goes into the first person's
-//! view at its first layer draw, its groups are of their own site
-//! (`GroupSite::FirstPerson`), and its layers 12 and 13 whose groups the
-//! scene holds whole are drawn from it alone ([`FIRST_PERSON_LAYERS`]).
-//! On with the native renderer (`impl.render.native`, on by default).
-mod additional;
+//! Dynamic lights on the native renderer. The one frame's light pass
+//! ([`draw_view`]) ranks the view's lights, puts them into the scene and
+//! hands them to the host ([`Host::draw_view_lights`]). The light layers
+//! the scene holds as groups ([`SceneGroup`], [`scene_frame`],
+//! [`typed_groups`]) are drawn by the host ([`draw_cut_light`],
+//! [`draw_scene`]); `walk` and the light-layer end hook keep the guest
+//! light layers' bookkeeping. On with the native renderer
+//! (`impl.render.native`, on by default).
 pub mod chosen;
 mod first_person;
 pub mod slot_visibility;
 mod frame;
 mod handoff;
 pub mod host;
-mod items;
-mod object_shadows;
 pub mod object_shadow_scene;
-mod passes;
 pub mod scene_frame;
 mod view;
 pub(crate) use view::draw_view;
@@ -46,13 +33,11 @@ use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use engine::render::light;
 use native_render::camera::GuestRead;
-use native_render::light_list::{self, SortedCall};
-use native_render::light_passes;
+use native_render::light_list::SortedCall;
 use native_render::lights::{Light, LightConstants};
-use native_render::skip;
 
 use crate::native_map_work::Stage;
-use hooks::{BuildError, Builder, Feature, Flow, Manifest};
+use hooks::{BuildError, Builder, Feature, Manifest};
 
 pub const ID: &str = "native-lights";
 
@@ -240,13 +225,8 @@ pub(crate) fn bound_target() -> Option<[u32; 8]> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()?.target()
 }
 
-/// First-person slots the scene path drew.
-pub fn first_person_scene_slots() -> u64 {
-    first_person::scene_slots()
-}
-
 /// Draws the first-person lights' layers the scene path took
-/// (`first_person::run_scene`) at the loop's exit, on the target then
+/// at the loop's exit, on the target then
 /// bound. Returns the layers drawn.
 pub fn draw_first_person_scene(mem: &mut dyn GuestMemory, passes: &[ScenePass]) -> usize {
     if passes.is_empty() || Stage::Lights.standing_down() {
@@ -264,12 +244,6 @@ pub fn draw_first_person_scene(mem: &mut dyn GuestMemory, passes: &[ScenePass]) 
     let drawn = host.draw_scene(mem, SceneDraw { passes, view_target, serial });
     SCENE_DRAWN.fetch_add(drawn as u64, Ordering::Relaxed);
     drawn
-}
-
-/// Whether a layer draw returning to `ret` is the first-person lights'
-/// draw of `layer`.
-pub fn first_person_site(layer: u32, ret: u32) -> bool {
-    FIRST_PERSON_LAYERS.contains(&(layer, ret))
 }
 
 /// The layers the resolved-draw path admits: diffuse and specular.
@@ -478,29 +452,6 @@ pub(crate) fn retire_map() {
     }
 }
 
-/// Forward a scene caster group to the light material and geometry owner.
-pub fn draw_shadow_alone(
-    mem: &mut dyn GuestMemory,
-    view: u32,
-    group: &SceneGroup,
-) -> Result<(), &'static str> {
-    if Stage::Lights.standing_down() {
-        return Err("device");
-    }
-    let light = CANDIDATE.with_borrow(|candidate| {
-        candidate
-            .as_ref()
-            .filter(|c| !c.first_person)
-            .and_then(|c| c.light.constants)
-    });
-    let host = HOST
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-        .ok_or("device")?;
-    host.draw_shadow_alone(mem, ShadowAlone { view, group, light })
-}
-
 struct Ro<'a>(&'a dyn GuestMemory);
 
 impl GuestRead for Ro<'_> {
@@ -701,347 +652,6 @@ fn constants_of(
     })
 }
 
-/// A light's passes begin: the last light's candidate ends, the scene's
-/// light closes until this one is in it, and the light takes its serial.
-fn enter_light() -> u64 {
-    finish_candidate();
-    crate::scene_step::light_entry();
-    if let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        host.clear_admission();
-    }
-    SERIAL.fetch_add(1, Ordering::Relaxed)
-}
-
-/// The light whose passes run with the registers `entry`, read from
-/// guest memory ([`Source::observed`]): the guest loop's lights at their
-/// constants call, and a hand-off's whose lists the guest makes.
-fn observe(mem: &dyn GuestMemory, entry: Entry, serial: u64) {
-    let Some(source) = Source::observed(mem, &entry) else {
-        refused("unreadable light arguments");
-        return;
-    };
-    open_light(mem, &source, entry.fpu(), serial);
-}
-
-/// The light of `source` into the scene with its steps, and its layers
-/// 12 and 13 that draw become the candidate's.
-fn open_light(
-    mem: &dyn GuestMemory,
-    source: &Source,
-    fpu: engine::light_constants::Fpu,
-    serial: u64,
-) {
-    let call = &source.call;
-    let Some(mut light) = read_light(
-        mem,
-        call.light,
-        call.shadow & 0xff != 0,
-        f32::from_bits(call.weight),
-    ) else {
-        refused("invalid or unreadable light record");
-        return;
-    };
-    light.constants = source_constants(mem, source, fpu);
-    let prepare = || {
-        let c = light.constants.ok_or("unreadable light constants")?;
-        let inputs = source
-            .inputs(mem, c.flags, c.definition_flags)
-            .ok_or("unreadable light layer mask")?;
-        let steps = light_passes::steps(&inputs);
-        crate::scene_step::light(mem, scene_light(&light, &inputs), steps.as_slice(), call);
-        let shader_gel = if c.animated_gel {
-            if light.definition != source.definition {
-                return Err("light definition differs from the constants call");
-            }
-            let shader = mem
-                .u32(
-                    call.definition
-                        .wrapping_add(engine::light_passes::DEFINITION_GEL_SHADER),
-                )
-                .map_err(|_| "unreadable gel shader")?;
-            let host = HOST
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone()
-                .ok_or("no light host")?;
-            host.checkpoint_gel(serial);
-            Some((call.definition, shader))
-        } else {
-            None
-        };
-        Ok((steps.drawn() & RESOLVED_LAYERS, shader_gel))
-    };
-    match prepare() {
-        Ok((0, _)) => {}
-        Ok((layers, shader_gel)) => CANDIDATE.set(Some(Candidate {
-            light,
-            serial,
-            layers,
-            shader_gel,
-            inside: None,
-            first_person: false,
-        })),
-        Err(why) => {
-            refused(why);
-        }
-    }
-}
-
-/// The scene's record of `light` (its steps set by the builder).
-fn scene_light(light: &Light, inputs: &light_passes::Inputs) -> frame_scene::SceneLight {
-    frame_scene::SceneLight {
-        handle: light.handle,
-        definition: light.definition,
-        flags: inputs.flags,
-        definition_flags: inputs.definition_flags,
-        additional_casters: inputs.additional_casters,
-        guest_weight: Some(light.weight),
-        ..Default::default()
-    }
-}
-
-/// The first-person light entry whose layers the loop `0x000404b0` draws,
-/// read from its frame at a layer draw (`esp` the layer draw's: the
-/// return address, then the loop's frame, its light index at `+0x14` and
-/// its entry pointer at `+0x18`): the address of the entry's datum
-/// (`light_passes::FIRST_PERSON_LIGHT_DATUM`). `None` when they do not
-/// read or do not agree with the table.
-pub fn first_person_entry(mem: &dyn GuestMemory, esp: u32) -> Option<u32> {
-    use light_passes::{
-        FIRST_PERSON_LIGHT_COUNT, FIRST_PERSON_LIGHT_DATUM, FIRST_PERSON_LIGHT_SIZE,
-        FIRST_PERSON_LIGHTS,
-    };
-    let index = mem.u32(esp.wrapping_add(4 + 0x14)).ok()?;
-    let at = mem.u32(esp.wrapping_add(4 + 0x18)).ok()?;
-    let count = mem.u32(FIRST_PERSON_LIGHT_COUNT).ok()? as i32;
-    let expected = FIRST_PERSON_LIGHTS
-        .checked_add(index.checked_mul(FIRST_PERSON_LIGHT_SIZE)?)?
-        .checked_add(FIRST_PERSON_LIGHT_DATUM)?;
-    ((index as i32) < count.min(8) && at == expected).then_some(at)
-}
-
-/// Before a layer draw returning to `ret`: when it is one of
-/// [`FIRST_PERSON_LAYERS`] on the light's list, the first of a light's
-/// (another entry, or a layer not after the last one drawn) begins it
-/// ([`begin_first_person`]).
-fn first_person_layer(mem: &dyn GuestMemory, esp: u32, ret: u32) {
-    let Some(order) = FIRST_PERSON_LAYERS.iter().position(|&(_, at)| at == ret) else {
-        return;
-    };
-    let layer = FIRST_PERSON_LAYERS[order].0;
-    if mem.u32(skip::CURRENT_LAYER).ok() != Some(layer)
-        || mem.u32(skip::CURRENT_LIST).ok() != Some(LIGHT_LIST)
-    {
-        return;
-    }
-    let Some(entry) = first_person_entry(mem, esp) else {
-        FIRST_PERSON.set(None);
-        refused("unreadable first-person light entry");
-        return;
-    };
-    let new = first_person_begins(FIRST_PERSON.get(), entry, order);
-    FIRST_PERSON.set(Some((entry, order)));
-    if new {
-        begin_first_person(mem, entry);
-    }
-}
-
-/// Whether the layer draw of order `order` (in [`FIRST_PERSON_LAYERS`])
-/// for `entry` begins a light after `last`: another entry, or the same
-/// entry's layers over again (the next view's, or the loop's next pass).
-fn first_person_begins(last: Option<(u32, usize)>, entry: u32, order: usize) -> bool {
-    last.is_none_or(|(at, before)| at != entry || order <= before)
-}
-
-/// A first-person light's layers begin: its record (weight 1, no shadow,
-/// as the loop's call), its constants as the call left them
-/// ([`stored_light_constants`]) and its steps
-/// (`light_passes::first_person_steps`) go into the first person's view,
-/// and its layers 12 and 13 that draw become the candidate's.
-fn begin_first_person(mem: &dyn GuestMemory, entry: u32) {
-    finish_candidate();
-    if let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        host.clear_admission();
-    }
-    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-    let Ok(handle) = mem.u32(entry) else {
-        refused("unreadable first-person light datum");
-        return;
-    };
-    let Some(mut light) = read_light(mem, handle, false, 1.0) else {
-        refused("invalid or unreadable first-person light record");
-        return;
-    };
-    light.constants = stored_light_constants(mem);
-    let prepare = || {
-        let c = light
-            .constants
-            .ok_or("unreadable first-person light constants")?;
-        if c.animated_gel {
-            return Err("a first-person light's shader gel draws through its handler");
-        }
-        let inputs = light_passes::read(&Ro(mem), c.flags, c.definition_flags)
-            .ok_or("unreadable light layer mask")?;
-        let steps = light_passes::first_person_steps(&inputs);
-        crate::scene_step::first_person_light(mem, scene_light(&light, &inputs), steps.as_slice());
-        Ok(steps.drawn() & RESOLVED_LAYERS)
-    };
-    match prepare() {
-        Ok(0) => {}
-        Ok(layers) => CANDIDATE.set(Some(Candidate {
-            light,
-            serial,
-            layers,
-            shader_gel: None,
-            inside: None,
-            first_person: true,
-        })),
-        Err(why) => {
-            refused(why);
-        }
-    }
-}
-
-/// The layer of [`SPLIT_LAYERS`] a layer draw returning to `ret` runs,
-/// when the candidate is to draw it and the current layer and list are
-/// that layer and the light's.
-fn enter_layer(mem: &dyn GuestMemory, ret: u32) {
-    CANDIDATE.with_borrow_mut(|candidate| {
-        if let Some(c) = candidate.as_mut().filter(|c| !c.first_person) {
-            c.inside = SPLIT_LAYERS
-                .iter()
-                .find(|&&(layer, at)| at == ret && c.layers & 1 << layer != 0)
-                .map(|&(layer, _)| layer)
-                .filter(|&layer| {
-                    mem.u32(skip::CURRENT_LAYER).ok() == Some(layer)
-                        && mem.u32(skip::CURRENT_LIST).ok() == Some(LIGHT_LIST)
-                });
-        }
-    });
-}
-
-fn geometry(
-    mem: &mut dyn GuestMemory,
-    esp: u32,
-    esi: u32,
-    port_caller: impl FnOnce(u32) -> bool,
-) -> Option<()> {
-    let (light, serial, shader_gel) = CANDIDATE.with_borrow(|slot| {
-        slot.as_ref()
-            .filter(|c| c.inside.is_some())
-            .map(|c| (c.light, c.serial, c.shader_gel))
-    })?;
-    let layer = leave_layer()?;
-    let caller = mem.u32(esp).ok();
-    let caller = match caller {
-        Some(pc) if pc == light_list::HANDLER_RETURN || port_caller(pc) => pc,
-        _ => {
-            refused("outside the sorted light geometry call");
-            return None;
-        }
-    };
-    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let Some(host) = host else {
-        refused("no light host");
-        return None;
-    };
-    let Some(view_target) = VIEW_TARGET.get() else {
-        refused("light view target unavailable");
-        return None;
-    };
-    let accepted = host.submit(
-        mem,
-        Dispatch {
-            light,
-            serial,
-            layer,
-            shader_gel,
-            view_target,
-            sorted: SortedCall {
-                list: LIGHT_LIST,
-                layer,
-                esp,
-                esi,
-                caller,
-            },
-        },
-    );
-    accepted.then_some(())
-}
-
-/// The gathered walk's build of `layer` (12 or 13) of the running light,
-/// whose group the scene holds whole: the host draws it from the scene
-/// alone. `true` when it did: the layer leaves the candidate, and the
-/// walk hands the guest's entry loop no entries. `false`, with the
-/// reason counted, leaves the layer to its handlers as before.
-pub fn draw_alone(mem: &mut dyn GuestMemory, layer: u32, group: &SceneGroup) -> bool {
-    if !matches!(layer, 12 | 13) || Stage::Lights.standing_down() {
-        return false;
-    }
-    let Some((light, serial, shader_gel, first_person)) = CANDIDATE.with_borrow(|slot| {
-        slot.as_ref()
-            .filter(|c| c.layers & 1 << layer != 0)
-            .map(|c| (c.light, c.serial, c.shader_gel, c.first_person))
-    }) else {
-        return false;
-    };
-    let Some(view_target) = VIEW_TARGET.get() else {
-        return refused("light view target unavailable");
-    };
-    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
-        return refused("no light host");
-    };
-    if !host.draw_alone(
-        mem,
-        Alone {
-            light,
-            serial,
-            layer,
-            shader_gel,
-            view_target,
-            group,
-        },
-    ) {
-        return false;
-    }
-    CANDIDATE.with_borrow_mut(|slot| {
-        if let Some(c) = slot.as_mut() {
-            c.layers &= !(1 << layer);
-            c.inside = None;
-        }
-    });
-    ALONE.fetch_add(1, Ordering::Relaxed);
-    if first_person {
-        FIRST_PERSON_ALONE.fetch_add(1, Ordering::Relaxed);
-    }
-    let objects = group
-        .entries
-        .iter()
-        .filter(|e| matches!(e.owner, frame_scene::LayerOwner::Object(_)))
-        .count();
-    ALONE_OBJECTS.fetch_add(objects as u64, Ordering::Relaxed);
-    true
-}
-
-static ALONE: AtomicU64 = AtomicU64::new(0);
-static ALONE_OBJECTS: AtomicU64 = AtomicU64::new(0);
-static FIRST_PERSON_ALONE: AtomicU64 = AtomicU64::new(0);
-
-/// Light layers drawn from the scene alone, no handler run.
-pub fn drawn_alone() -> u64 {
-    ALONE.load(Ordering::Relaxed)
-}
-
-/// Of those layers, the first-person lights'.
-pub fn first_person_drawn_alone() -> u64 {
-    FIRST_PERSON_ALONE.load(Ordering::Relaxed)
-}
-
-/// Object entries of those layers: model parts drawn from the scene.
-pub fn objects_drawn_alone() -> u64 {
-    ALONE_OBJECTS.load(Ordering::Relaxed)
-}
-
 pub struct NativeLights;
 
 impl Feature for NativeLights {
@@ -1069,68 +679,6 @@ impl Feature for NativeLights {
             );
             return Ok(());
         }
-        items::install(b);
-        passes::install(b);
-        additional::install(b);
-        first_person::install(b);
-        object_shadows::install(b);
-        b.raw()
-            .observe_before(&points::RENDER_LIGHT_PASSES, "native_lights_begin", |o| {
-                if Stage::Lights.standing_down() {
-                    return;
-                }
-                let entry = Entry {
-                    eax: o.cpu.eax,
-                    ecx: o.cpu.ecx,
-                    esp: o.cpu.esp,
-                    mxcsr: o.cpu.mxcsr,
-                    x87_control: o.cpu.x87.control,
-                };
-                let mem = o.guest();
-                let serial = enter_light();
-                // The frame body's light waits for its item lists
-                // (`handoff`); the guest loop's waits for its constants call.
-                if !handoff::entered(&*mem, entry, serial) {
-                    handoff::defer(entry, serial);
-                }
-            })
-            .context_only();
-        b.raw()
-            .observe_before(&points::LAYER_DRAW, "native_lights_layer", |o| {
-                if Stage::Lights.standing_down() {
-                    return;
-                }
-                let mem = o.guest();
-                // The passes body's layer draws name the guest's site.
-                let ret = engine::render::light_gather::passes::caller(&*mem, o.cpu.esp)
-                    .unwrap_or(0);
-                enter_layer(&*mem, ret);
-                first_person_layer(&*mem, o.cpu.esp, ret);
-            })
-            .after_feature(crate::native_world::ID)
-            .after_feature(crate::native_objects::ID)
-            .context_only();
-        b.raw()
-            .before(
-                &points::LIGHT_GEOMETRY_DRAW,
-                "native_lights_geometry",
-                |c| {
-                    if Stage::Lights.standing_down() {
-                        return Ok(Flow::Continue);
-                    }
-                    if walk::waiting() {
-                        // The gathered walk will verify the actual first emission.
-                        // On refusal its entire original sorted suffix still runs.
-                        // The light's other layer stays the candidate's.
-                        leave_layer();
-                        return Ok(Flow::Continue);
-                    }
-                    let rt = Arc::clone(c.ctx.runtime());
-                    let _ = geometry(&mut *rt.memory(), c.cpu.esp, c.cpu.esi, |_| false);
-                    Ok(Flow::Continue)
-                },
-            )
-            .context_only();
         b.raw()
             .observe_before(&points::LAYER_END, "native_lights_end", |_| {
                 if Stage::Lights.standing_down() {
@@ -1159,118 +707,6 @@ mod tests {
     use super::*;
     use guest_layout::FlatMemory;
 
-    const DIFFUSE_RETURN: u32 = 0x0003_144f;
-    const SPECULAR_RETURN: u32 = 0x0003_14cf;
-    const TARGET_1_RETURN: u32 = 0x0003_13e2;
-
-    fn candidate(layers: u32) -> Candidate {
-        let light = Light {
-            handle: 1,
-            definition: 2,
-            position: [0.0; 3],
-            forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            colour_a: [1.0; 3],
-            colour_b: [0.0; 3],
-            intensity: 1.0,
-            bounds: ([0.0; 3], 1.0),
-            shadow: true,
-            weight: 1.0,
-            constants: None,
-        };
-        Candidate {
-            light,
-            serial: 1,
-            shader_gel: None,
-            layers,
-            inside: None,
-            first_person: false,
-        }
-    }
-
-    fn drawing(layer: u32, list: u32) -> FlatMemory {
-        let mut m = FlatMemory::new(0, 0x0050_0000);
-        m.set_u32(skip::CURRENT_LAYER, layer).unwrap();
-        m.set_u32(skip::CURRENT_LIST, list).unwrap();
-        m
-    }
-
-    fn layers() -> Option<(u32, Option<u32>)> {
-        CANDIDATE.with_borrow(|c| c.as_ref().map(|c| (c.layers, c.inside)))
-    }
-
-    #[test]
-    fn indexed_light_is_scoped_to_the_dynamic_layers_after_reservation() {
-        CANDIDATE.set(Some(candidate(RESOLVED_LAYERS)));
-        VIEW_TARGET.set(Some([10, 20, 0, 0, 0, 0, 0, 0]));
-        enter_layer(&drawing(12, LIGHT_LIST), DIFFUSE_RETURN);
-        assert_eq!(leave_layer(), Some(12));
-        let light = indexed_light(12, DIFFUSE_RETURN, LIGHT_LIST).unwrap();
-        assert_eq!(light.targets, [10, 20]);
-        assert_eq!(light.serial, 1);
-        for (layer, caller, list) in [
-            (13, DIFFUSE_RETURN, LIGHT_LIST),
-            (14, TARGET_1_RETURN, LIGHT_LIST),
-            (12, DIFFUSE_RETURN, 0),
-            (12, FIRST_PERSON_LAYERS[2].1, LIGHT_LIST),
-        ] {
-            assert!(indexed_light(layer, caller, list).is_none());
-        }
-        CANDIDATE.set(Some(Candidate { first_person: true, ..candidate(RESOLVED_LAYERS) }));
-        assert!(indexed_light(12, DIFFUSE_RETURN, LIGHT_LIST).is_none());
-        CANDIDATE.take();
-        VIEW_TARGET.take();
-        assert!(indexed_light(12, DIFFUSE_RETURN, LIGHT_LIST).is_none());
-    }
-
-    #[test]
-    fn a_light_drawing_both_sorted_layers_is_the_candidate_of_each_in_turn() {
-        CANDIDATE.set(Some(candidate(RESOLVED_LAYERS)));
-        // Layer 14 runs first; the resolved path does not take it.
-        enter_layer(&drawing(14, LIGHT_LIST), TARGET_1_RETURN);
-        assert_eq!(layers(), Some((RESOLVED_LAYERS, None)));
-        enter_layer(&drawing(12, LIGHT_LIST), DIFFUSE_RETURN);
-        assert_eq!(layers(), Some((RESOLVED_LAYERS, Some(12))));
-        assert_eq!(
-            leave_layer(),
-            Some(12),
-            "the first geometry call takes the layer"
-        );
-        assert_eq!(leave_layer(), None, "and only the first");
-        assert_eq!(
-            layers(),
-            Some((1 << 13, None)),
-            "the specular layer is still to come"
-        );
-        enter_layer(&drawing(13, LIGHT_LIST), SPECULAR_RETURN);
-        assert_eq!(leave_layer(), Some(13));
-        assert_eq!(layers(), Some((0, None)));
-        finish_candidate();
-        assert!(layers().is_none());
-    }
-
-    #[test]
-    fn a_layer_is_entered_only_at_its_draw_on_the_lights_list() {
-        CANDIDATE.set(Some(candidate(1 << 12)));
-        enter_layer(&drawing(13, LIGHT_LIST), SPECULAR_RETURN);
-        assert_eq!(
-            layers(),
-            Some((1 << 12, None)),
-            "not a layer the light draws"
-        );
-        enter_layer(&drawing(12, LIGHT_LIST + 0x18), DIFFUSE_RETURN);
-        assert_eq!(layers(), Some((1 << 12, None)), "another list");
-        enter_layer(&drawing(13, LIGHT_LIST), DIFFUSE_RETURN);
-        assert_eq!(layers(), Some((1 << 12, None)), "another current layer");
-        enter_layer(&drawing(12, LIGHT_LIST), DIFFUSE_RETURN);
-        assert_eq!(layers(), Some((1 << 12, Some(12))));
-        // Another stage (the gathered walk) owns the layer: it leaves
-        // the candidate without a draw.
-        assert_eq!(leave_layer(), Some(12));
-        assert_eq!(layers(), Some((0, None)));
-        CANDIDATE.take();
-    }
-
     struct Stub(bool);
 
     impl Host for Stub {
@@ -1285,113 +721,6 @@ mod tests {
         fn draw_alone(&self, _: &mut dyn GuestMemory, alone: Alone<'_>) -> bool {
             self.0 && alone.group.entries.is_empty()
         }
-    }
-
-    #[test]
-    fn a_whole_scene_group_is_drawn_alone_only_for_a_layer_the_light_still_draws() {
-        let _host = HOST_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        let group = SceneGroup {
-            group: frame_scene::LightGroup {
-                light: 0,
-                layer: 12,
-                site: frame_scene::GroupSite::Light,
-                projection: None,
-                pass: None,
-                entries: 0..0,
-                remainder: 0,
-            },
-            entries: Vec::new(),
-            rows: Vec::new(),
-        };
-        let mut m = drawing(12, LIGHT_LIST);
-        assert!(!draw_alone(&mut m, 12, &group), "no light running");
-        CANDIDATE.set(Some(candidate(RESOLVED_LAYERS)));
-        VIEW_TARGET.set(Some([1; 8]));
-        set_host(Arc::new(Stub(false)));
-        assert!(
-            !draw_alone(&mut m, 12, &group),
-            "the host keeps it on its handlers"
-        );
-        assert_eq!(layers(), Some((RESOLVED_LAYERS, None)));
-        set_host(Arc::new(Stub(true)));
-        assert!(
-            !draw_alone(&mut m, 14, &group),
-            "not a layer drawn from the scene"
-        );
-        enter_layer(&m, 0x0003_144f);
-        assert!(draw_alone(&mut m, 12, &group));
-        assert_eq!(
-            layers(),
-            Some((1 << 13, None)),
-            "the layer leaves the candidate, its specular stays"
-        );
-        assert!(!draw_alone(&mut m, 12, &group), "drawn once");
-        CANDIDATE.take();
-        VIEW_TARGET.set(None);
-        *HOST.lock().unwrap() = None;
-    }
-
-    #[test]
-    fn the_first_person_entry_is_read_from_the_loops_frame() {
-        use light_passes::{
-            FIRST_PERSON_LIGHT_COUNT, FIRST_PERSON_LIGHT_DATUM, FIRST_PERSON_LIGHT_SIZE,
-            FIRST_PERSON_LIGHTS,
-        };
-        const ESP: u32 = 0x1000;
-        let second = FIRST_PERSON_LIGHTS + FIRST_PERSON_LIGHT_SIZE + FIRST_PERSON_LIGHT_DATUM;
-        let mut m = FlatMemory::new(0, 0x0060_0000);
-        m.set_u32(FIRST_PERSON_LIGHT_COUNT, 2).unwrap();
-        m.set_u32(ESP + 4 + 0x14, 1).unwrap();
-        m.set_u32(ESP + 4 + 0x18, second).unwrap();
-        assert_eq!(first_person_entry(&m, ESP), Some(second));
-        m.set_u32(ESP + 4 + 0x18, second + 4).unwrap();
-        assert_eq!(first_person_entry(&m, ESP), None, "not the index's entry");
-        m.set_u32(ESP + 4 + 0x18, second).unwrap();
-        m.set_u32(FIRST_PERSON_LIGHT_COUNT, 1).unwrap();
-        assert_eq!(first_person_entry(&m, ESP), None, "past the count");
-    }
-
-    #[test]
-    fn a_first_person_light_begins_at_its_first_layer_draw_only() {
-        const A: u32 = 0x004c_6b00;
-        const B: u32 = A + 0x408;
-        assert!(
-            first_person_begins(None, A, 2),
-            "the first draw, whichever layer"
-        );
-        assert!(
-            !first_person_begins(Some((A, 0)), A, 2),
-            "its layer 12 after its 11"
-        );
-        assert!(!first_person_begins(Some((A, 2)), A, 3));
-        assert!(first_person_begins(Some((A, 3)), B, 0), "the next entry");
-        assert!(
-            first_person_begins(Some((A, 2)), A, 2),
-            "the same entry drawn over again"
-        );
-        assert!(first_person_site(12, 0x0004_0718) && first_person_site(13, 0x0004_079c));
-        assert!(
-            !first_person_site(12, 0x0004_079c),
-            "13's return names only 13"
-        );
-        assert!(!SPLIT_LAYERS.iter().any(|&(l, at)| first_person_site(l, at)));
-    }
-
-    #[test]
-    fn a_first_person_candidate_is_not_the_resolved_draw_paths() {
-        CANDIDATE.set(Some(Candidate {
-            first_person: true,
-            ..candidate(RESOLVED_LAYERS)
-        }));
-        enter_layer(&drawing(12, LIGHT_LIST), 0x0003_144f);
-        assert_eq!(
-            layers(),
-            Some((RESOLVED_LAYERS, None)),
-            "a dynamic light's layer draw does not enter a first-person light's layer"
-        );
-        enter_layer(&drawing(12, LIGHT_LIST), 0x0004_0718);
-        assert_eq!(layers(), Some((RESOLVED_LAYERS, None)), "nor its own");
-        CANDIDATE.take();
     }
 
     /// Records the slots of the layers it is asked to draw.

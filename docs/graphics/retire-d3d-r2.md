@@ -1,6 +1,6 @@
 # Retiring D3D: R2, transparents and effects
 
-Status: Partly built. Rust answers every frame of the bodies under the sorted dispatch, with no guest comparison draws; the rest of R2 is in retire-d3d.md, "Slices".
+Status: Partly built. Rust makes the bodies under the sorted dispatch; the rest of R2 is in retire-d3d.md, "Slices".
 Code: see each section. Tests: named per section.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
@@ -8,200 +8,60 @@ A slice of [retire-d3d.md](retire-d3d.md), split from it by topic.
 
 ## R2's first slice
 
-Built (**Code**): the display queue's order as a plan.
-`DisplayTransparentQueue::runs` (`frame-scene/src/transparent.rs`) groups
-display geometry by the reference ordinal it sorts after, and refuses a
-queue that is not `order_exact` or has an unresolved cluster. Tests:
+The display queue's order is a plan. `DisplayTransparentQueue::runs`
+(`frame-scene/src/transparent.rs`) groups display geometry by the
+reference ordinal it sorts after, and refuses a queue that is not
+`order_exact` or has an unresolved cluster. Tests:
 `display_geometry_runs_follow_the_reference_ordinal_they_sort_after`,
-`a_queue_the_guest_must_order_has_no_runs`. `render.stats` carries
-`layer_plan_15_display_queue_{built,geometry,unresolved_clusters,inexact}`.
-
-The display water draws from the plan (**Code**):
-`render-bridge/src/native_water/display_runs.rs` plans the queue's water
-parts at the queue's build, draws the head run, and draws the run after
-each ordinal at `TRANSPARENT_DISPATCH_NEXT` (`0x0001e3f9`, the join after
-each entry of the loop `0x0001e370`, handler or null). Tests:
-`runs_draw_in_order_between_the_entries_the_guest_dispatches`,
-`a_refused_queue_draws_nothing_and_leaves_the_old_path`,
-`parts_the_layer_6_pass_drew_and_another_frame_are_not_drawn_again`,
-`a_host_that_refuses_a_run_is_counted_and_the_loop_goes_on`,
-`the_plan_takes_a_late_run_in_order`. `render.stats` carries
-`layer_plan_15_display_queue_{runs_planned,runs_drawn,parts_drawn,runs_refused,runs_undrawn,old_path,hook_foreign_frame}`
-(native-renderer.md).
-
-The guest's loop still dispatches every entry, so the loop's residual
-count does not drop yet. What blocks replacing it is made in Rust beside
-the guest in "R2's shadow arm".
+`a_queue_the_guest_must_order_has_no_runs`. `one_frame` draws the
+queue's runs in that order; the guest's sorted dispatch `0x0001e370` does
+not run.
 
 ## R2's shadow arm
 
-Built (**Code**): `render-bridge/src/effects_shadow.rs`. The bodies under
-`0x0001e370`, made in Rust on every frame. No frame is the guest's for
-comparison. Switch `frame-scene.effects-shadow` (on).
+The bodies under the sorted dispatch `0x0001e370` are made in Rust or run
+by `one_frame`, never by the guest's loop:
 
 | Body | Rust |
 |---|---|
-| Stamps | `effects_shadow/view_update.rs`: each outermost `0x00174420` call, its callees `0x001751d0`, `0x00137bd0`, `0x0003eb20`, `0x00165010`, `0x00181800`, `0x00249bb0` and its queue call `0x0001e4e0` |
-| Dispatch | `effects_shadow/dispatch.rs`: the loop's entries in order, each handler named; the decal runs between them |
 | Emission | `engine/src/particle_emission.rs`: the particle callback `0x00224550` to its emitter call, its callees `0x00173ba0`, `0x00248df0`, `0x0004efb0`, `0x00246cd0`, `0x00246d80`, `0x00131bb0`, `0x00131e50`, `0x00016ae0` |
 | Ribbon | `engine/src/contrail_ribbon.rs`: the contrail builder `0x00042cf0` to its return, its callees `0x000bad50`, `0x00042c50`, `0x0017ca10` ("R2's ribbon arm") |
-| Effects seed | no path under `0x00174420` or the named handlers loads `[0x004e7408]` (the lifted image's call graph) |
 
-What the stamps body writes:
-
-| Field | Write |
-|---|---|
-| system `+0xd` bit 2 | set when forced (the view's cluster, or `+0xc` bit `0x400`); cleared when culled in |
-| child `+0xc` bit `0x400` | the parent's, before the child's update |
-| particle `+0x30` | the frame counter `0x004ba034`, for a particle of the other view or one the cull keeps |
-| singletons `0x00479868`, `0x00479874` `+4`, `+8` | the tag and tag data `0x00137bd0` sets before each read |
-| list row | class 3, depth, handler `0x00173c90`, payload (system, particle), position, for shader flag `0x8000` |
-
-The system and particle stamps are the render's (`effects_shadow/stamps.rs`,
-[sim-render-split.md](../engine/sim-render-split.md#6-render-scratch-and-stamps)):
-a table keyed by element and salt holds those that differ from the arena's.
-Where the guest body runs, the table is lent to the arena at the outermost
-call's entry and taken back at its return; the answer reads the arena through
-the table and writes only the singletons and the list.
-
-The gate (`Gate`) counts each frame once (`answering_frames`) and each
-named refusal. A body the answer does not take runs as the guest's and is
-counted `scene_kept_15_<kind>_<cause>` (["R2's answer"](#r2s-answer)); each
-run of consecutive decal entries (`0x00041cc0`, `0x000423c0`) goes to
-`RunHost::draw_display_entries` at `TRANSPARENT_DISPATCH_NEXT` after its
-last entry.
-
-The stamps model refuses, by name: `fault`, `layout`, `no_definition`,
-`no_model`, `singleton_vtable`, `object_path` (a shader flag besides
-`0x8000` calls `0x00040e30`), `x87` (the distance sum at 64-bit precision
-or another rounding mode), `distance_range`, `depth`, `cycle`, `mxcsr`,
-and `frame` (the frame counter does not read).
-
-`render.stats`, each `layer_plan_15_effects_shadow_<outcome>`:
-
-| Counter | Counts |
-|---|---|
-| `answer_stamps`, `stamps_entries_queued`, `stamps_unlent`, `stamps_unbalanced_lend` | answered calls and the entries they queue; guest bodies run without the table (the arrays unreadable); an outer call whose return was not seen |
-| `dispatch_refused_plan`, `dispatch_unbalanced` | sorted dispatches |
-| `dispatch_entries_{geometry,particle,contrail,decal,null,other}` | entries of each dispatch, by handler |
-| `answering_frames` | the gate |
-| `entry_runs_planned_<kind>`, `entry_runs_drawn_<kind>`, `entry_runs_entries_<kind>`, `entry_runs_refused_<kind>`, `entry_runs_no_host_<kind>`, `entry_runs_undrawn` | the decal runs |
-
-Tests: `view_update.rs` (`a_forced_system_stamps_and_queues_each_particle`,
-`the_other_view_stamps_only_and_a_rejected_particle_is_not_stamped`,
-`children_take_the_parents_forced_bit_and_are_updated`,
-`what_the_model_cannot_make_is_a_named_refusal`,
-`the_distance_keeps_the_x87_precision_or_refuses`,
-`the_fade_and_the_frustum_follow_the_guests_compares`), `dispatch.rs`,
-`effects_shadow.rs` (`the_gate_counts_each_frame_once_and_names_its_refusals`,
-`a_dispatch_counts_its_entries_by_kind`,
-`an_answering_gate_draws_each_decal_run_after_its_last_entry`,
-`the_frame_step_leaves_the_particle_arrays_as_the_tick_left_them`),
-`stamps.rs`.
-
-Still the guest's: the material setup `0x00174f80`, the decal-list
-replays, the calls of `0x00174420` the model refuses, and `0x00040e30`.
+The frame counter `0x004ba034` is `effects_shadow::view_update::FRAME`; the
+shared gate (`effects_shadow::Gate`) counts each frame once.
 
 
 ## R2's geometry arm
 
-Built (**Code**): `render-bridge/src/effects_shadow/geometry.rs`. The
-standard transparent handler `0x00041020` runs `0x00040f60` with the build
-`0x0004cbf0` and the draw `0x0004d0b0`: it takes the shader datum (`+0x24`)
-and render argument (`+0x28`), reads the template's layer-15 word (pass
-count `>> 9`), and per pass `i` calls the build `(shader, 0, 0, 15, i,
-argument, slot)` and, when its AL is set, the draw. Layer 15 takes the
-build's generic arm (the jump table `0x0004d054` sends layers 4 to 15 to
-`0x0004ce0f`), which `native_world::scene_build::build` ports for layers 1,
-3, 5 to 8, 15 and 16.
+`render-bridge/src/effects_shadow/geometry.rs` models what the standard
+transparent handler `0x00041020` makes per entry. The handler runs
+`0x00040f60` with the build `0x0004cbf0` and the draw `0x0004d0b0`: it
+takes the shader datum (`+0x24`) and render argument (`+0x28`), reads the
+template's layer-15 word (pass count `>> 9`), and per pass `i` calls the
+build `(shader, 0, 0, 15, i, argument, slot)` and, when its AL is set, the
+draw. Layer 15 takes the build's generic arm (the jump table `0x0004d054`
+sends layers 4 to 15 to `0x0004ce0f`), which
+`native_world::scene_build::build` ports for layers 1, 3, 5 to 8, 15 and 16.
 
-On every frame the handler's build does not run: the 24-byte sort slot
-and AL are made in Rust (`scene_build::build` for layer 15) and the build
-returns (`ret 28`, `answer_geometry`). The build's answer hooks in
-`native_world/scene_walk.rs` (`native_world_build_entry`), so it runs
-where the native world is on. A build the model refuses runs as the
-guest's, counted `scene_kept_15_geometry_<name>`: `fault`,
-`particle_material` (`PRTM`, `prt3`: a virtual call, left to the particle
-path), `not_shader`, `record`, `passes`, `layout`.
+`predict` makes the 24-byte sort slot and AL in Rust. A shader the model
+refuses is named: `fault`, `particle_material` (`PRTM`, `prt3`: a virtual
+call, left to the particle path), `not_shader`, `record`, `passes`,
+`layout`.
+
+`answer_handler` is the `native_transparents_entry` hook on
+`TRANSPARENT_GEOMETRY` (`render-bridge/src/native_transparents.rs`): it
+submits the entry to an `AnswerHost` and returns (`ret 4`). `one_frame`
+draws the sorted geometry from the scene's items, so the handler's guest
+loop does not run under it.
 
 ### The draw's material
 
 The draw `0x0004d0b0` applies the pass's implementation
 (`ResolvedImplementation`, from the shader's template at layer 15) to the
-device. The answered draw takes it from the world's layer-15 set (below);
-no draw is compared with the guest's.
+device. The native draw takes it from the world's layer-15 set; no draw is
+compared with the guest's.
 
-### The draw's answer
-
-Built (**Code**): `geometry::answer_handler` (`render-bridge`) and
-`native_layers_glue::TransparentAnswer` (`game`). On every frame a BSP
-cluster or placement entry's handler `0x00041020` does not run. The world's layer-15
-set draws it: `layers_load` compiles layer 15 for every world material with
-the planned layers (`TRANSPARENT_LAYER`), and the glue reserves a
-`LayerViewPass` of one run, the entry's `(Owner::Cluster or Owner::Instance, part)`, in the
-ordered stream at the handler's place; the handler returns (`ret 4`).
-
-The entry is answered only when:
-
-- the entry reads as a cluster's or a placement's and every pass the
-  build model makes accepts with implementation 0, the one the layer's
-  compile took (`geometry_draw_pass`);
-- the material has no animated property and reads no per-draw input
-  (`per_draw`);
-- the device holds what the guest's draws would leave: what the cached
-  implementation restores, then every state a pass sets holds or is restored
-  (`layer_pass::skip_holds`, `state`), the layer's stencil and palettes
-  (`stencil`, `palettes`), the viewport clip, the pipelines warm
-  (`warming`) and the world unchanged (`world_changed`).
-
-A refusal keeps the guest's handler and is counted
-`scene_kept_15_geometry_draw_<cause>` (also `frame`, `entry`,
-`no_passes`, the build model's `particle_material`, `not_shader`, `record`,
-`passes`, `layout`, and the glue's `world_pending`, `no_layers`, `no_layer`,
-`set`, `material`, `layer`, `device`, `viewport`, `cached_state`, `fog`,
-`reservation`); an answered entry counts
-`layer_plan_15_effects_shadow_answer_geometry_draw`.
-
-An object's entry (`Glue`'s `draw_object`, `TransparentAnswer`) is drawn
-as the sorted runs' objects are. The scene of layer 15 is extracted from
-the list (`native_layers::extract`), the item found by its owner, record,
-part and shader, and planned by `plan_objects` over the cached restore
-from the object models, which compile layer 15 with the other object
-layers (`OBJECT_LAYERS`). The pass draws the item's passes with its
-lighting and transform.
-
-An item that marks the stencil draws under the mode-1 stencil
-(`layer_pass::item_stencil`) and is refused `object_stencil` only when the
-device does not hold mode 1 where the item would not set it. A draw that
-samples the view or the scene copy is recorded as commands with a copy of
-the bound colour (`snapshot_gpu`), as the layer calls' are. The stencil,
-like the plan's states, is read as the cached restore leaves it
-(`native_objects_glue::stencil_with`).
-
-An item whose
-`0x0003bea0` is the frame's first call (`TARGET_COPIED`) is answered only
-after the cached implementation's restore list is written
-(`restore_list`, the open shader's `0x00018900`) and the cache cleared as
-`0x00016b10` clears it (`frame_step::layer::clear_cache`), and with a
-structure parameter block the pass copies the bound colour into
-the refraction target before its first draw
-(`snapshot_gpu::Snapshots::into_target`); a restore list the device does
-not take keeps the guest's handler. Layer 2's sorted runs skip such an
-item the same way: both take the step from `FirstCopy`
-(`native_layers_glue.rs`), the list before the pass and the clear with the
-commit
-(`a_sorted_run_item_making_the_copy_writes_the_restore_list_and_clears_the_cache`).
-
-The other refusals are the
-object plan's (extraction's cause, `object_model`, `object_texaccum`, the
-plan's names) and `object_scene`, `object_item`, `object_layer_begin`,
-`object_shader_flag_target`.
-
-Not built: the handler's other side effects (the lightmap page `0x15c90`
-sets for a BSP record) are not made, as the layer's other skipped draws do
-not make them; a structure entry's passes are drawn with the load's
-constants, not the device's per-draw ones. A shader that is not a world
-material is refused `material`. Tests: `effects_shadow/geometry/tests.rs`.
+Tests: `effects_shadow/geometry/tests.rs`.
 
 ## R2's decals and weather
 
@@ -250,25 +110,16 @@ items are `scene_dropped_decal_<cause>`.
 
 ## R2's answer
 
-Built (**Code**): `render-bridge/src/effects_shadow/answer.rs`. On every
-frame the modelled bodies do not run.
+The modelled bodies do not run:
 
-| Body | The answer | Kept, `scene_kept_15_<kind>_<cause>` |
-|---|---|---|
-| particle walk `0x00175610` | not this table's: [`native_particle_walk`](native-particles.md#walking-a-systems-particles) answers the whole walk and a refusal panics by name (`particle walk ... refused: <name>`); the callback `0x00224550` and the emitter never run | none |
-| contrail builder `0x00042cf0` | the ribbon from `contrail_ribbon` written at its first argument, its writes, AL; `ret 0xc`. The polygon handler draws it by the native effect path | `contrail_<refusal>`, `contrail_frame` |
-| decal runs | `RunHost` (the seam for the decal replays from the scene) | `decal_replay`, each entry while no host is installed |
-
-A kept body runs as the guest's, with nothing made before it. `render.stats`
-also counts `layer_plan_15_effects_shadow_answer_{particles,contrails,fault}`.
+| Body | Made by |
+|---|---|
+| particle walk `0x00175610` | [`native_particle_walk`](native-particles.md#walking-a-systems-particles) answers the whole walk and a refusal panics by name (`particle walk ... refused: <name>`); the callback `0x00224550` and the emitter never run |
+| contrail builder `0x00042cf0` | the ribbon from `contrail_ribbon` written at its first argument, its writes, AL; `ret 0xc`. The polygon handler draws it by the native effect path |
 
 The handlers' material setups run unless [R2's materials](#r2s-materials)
 cuts them: the GPU particle systems and the contrail stage take their pipelines
 from the setup's material, not from device state.
-
-Tests: `answer.rs`
-(`every_frame_is_the_answers_and_an_unread_frame_is_kept_by_name`),
-`effects_shadow.rs` (`an_answering_gate_draws_each_decal_run_after_its_last_entry`).
 
 ## R2's particle mirror
 

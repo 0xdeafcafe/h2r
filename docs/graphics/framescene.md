@@ -2,7 +2,7 @@
 
 Status: Partly built. Slices 0 to 3 are built; slices 4, 5, 6 and 8 are partly built (per the table below); slices 7, 9 and 10 are design.
 Code: `crates/rewrites/frame-scene` (the type), `crates/rewrites/scene-extract` (guest memory to scene), `crates/rewrites/native-render` (scene to GPU), `crates/rewrites/render-bridge` (the frame step), `crates/platform/d3d` (the device that shrinks).
-Switch: `impl.render.native` (on; `=off` is the D3D path, kept as the reference), `frame-scene.sink`, `frame-scene.layers` and `frame-scene.census`, listed in [switches.md](../runtime/switches.md).
+Switch: `impl.render.native` (on; `=off` is the D3D path, kept as the reference), `frame-scene.sink` and `frame-scene.census`, listed in [switches.md](../runtime/switches.md).
 
 This page is the spec for change 7 of the [architecture review](../reviews/2026-11-20-architecture.md) (section 4.3 and section 5 item 7) and lane 7 of the [sim review](../reviews/2026-11-20-sim.md) (the presentation snapshot): types, threads, the order of work, the gates for each slice. Evidence labels as in [feature-engine.md](../engine/feature-engine.md): **Code**, **S** (supposed), **Estimate**. Addresses and offsets are research points. No game data.
 
@@ -12,7 +12,7 @@ This page is the spec for change 7 of the [architecture review](../reviews/2026-
 | 1 | built | [framescene-slices-0-2.md](framescene-slices-0-2.md) |
 | 2 | built | [framescene-slices-0-2.md](framescene-slices-0-2.md) |
 | 3 | built | [framescene-slice-3.md](framescene-slice-3.md) |
-| 4 | entry census and layer draws from the plan built (layers 1, 5, 7, 8, 20 and the first person's, groups of layers 10, 11, 14, the object filter); entry replacement not built | [framescene-layer-plan.md](framescene-layer-plan.md) |
+| 4 | layer draws from the plan built (layers 1, 2, 5, 7, 8, 17, 20 and the first person's, groups of layers 10, 11, 14, the object filter); entry replacement not built | [Slice 4](#slice-4-whole-call-replacement-for-the-opaque-block) |
 | 5 | extraction of fog, water and post, fog and water recorded on the render thread; entry replacement not built | [framescene-late-passes.md](framescene-late-passes.md) |
 | 6 | carried census, private draws of sealed scenes, display owner (on for a paced display, opt-in for a locked run); scheduling, parity and timing gates not measured | [framescene-owner.md](framescene-owner.md) |
 | 7 | design | [framescene-display-rate.md](framescene-display-rate.md) |
@@ -225,7 +225,6 @@ The render census ([notes/pipelined-render.md](notes/pipelined-render.md), "Ever
 |---|---|---|
 | The shared random seed `[0x004e7408]` | object code the render reaches (`0x001032a0`) | **Blocking.** A replaced entry makes the same draws from the seed in the same order, or it still calls the guest function that makes them. A sim-mode run already differs from a rendered run here |
 | The effects random word | particle draws | the particle producers keep running and keep drawing from the word; the typed effect list (`frame_scene::effect`, in the guest's visit order) carries what they produce, not the draws |
-| Particle system visibility and location stamps | the per-view update `0x00174420`, reached from the object and effect draw paths `0x0003fdf0` and `0x00040e90` | made in Rust beside the guest and compared (`effects_shadow::view_update`, retire-d3d.md "R2's shadow arm"); while the arm answers, Rust makes the call. The stamps (system `+0x0d` bit 2 and `+0xc` bit `0x400`, particle `+0x30`) stay in a render-private table and never reach the arena; the singletons and the rows it queues are written (`effects_shadow::stamps`, sim-render-split.md, "6. Render scratch and stamps") |
 | Animation cache use stamps (`+0x14` per entry) | `animation_resource_get` `0x001237e0` | replayed in visit order, as the pipelined prototype does |
 | Present counter `0x00485aa0`, frame timing `0x004e63a8` | `0x00013f10`, the frame wait `0x0012b2e0` | guest code keeps running |
 | Game-time bracket | `0x00146de0` and `0x00146b80` around `render_views` | `one_frame::upkeep` suspends and reconstructs the borrowed Havok pool |
@@ -417,14 +416,16 @@ Objects, lights, first person and layers 1, 5, 7, 8, 20 in the scene. Built. [fr
 
 ### Slice 4: whole-call replacement for the opaque block
 
-The entry census and the layer draws from the plan are built; the entry replacements are not, because rule 1 of 8.2 holds for none of its entries. [framescene-layer-plan.md](framescene-layer-plan.md). Its parts:
+`one_frame` draws the world's layers from the scene's plan; no guest layer draw runs.
 
-| Part | In that page |
-|---|---|
-| Layers 1, 5, 7, 8 and 20 | "Layers 1, 5, 7, 8 and 20", including "The stage" |
-| Layer 3 | "Layer 3" |
-| The light passes and the shadow layers | "The light passes and the shadow layers" |
-| The entry census | "The entry census" |
+- **Material inputs.** `frame_scene::LayerInputs`, read by `scene_extract::layout::layer_inputs`: the render time `0x004858a0` that animated properties divide by their period, the engine inputs the selectors `0x000336f0`, `0x00033980` and `0x00034060` evaluate (each with a mask of the ones that read), the lighting defaults, and each object item's own lighting (`LayerItem::lighting`). `layer_inputs::without_game(time)` runs the same selectors over a run state of its own, for the editor.
+- **The plan.** `native_render::layer_pass` plans each item: its pass (an object's item names one; a structure item takes every pass of the first level its layer set draws), its implementation, the engine inputs, and its animations at the render time. An item that cannot be planned has a named cause (`LayerRefusal::name`).
+- **The stage.** `native_render::layers_load::load` compiles each world material's passes per layer once a map; the host (`extensions/game/src/native_layers_glue.rs`, called from `one_frame` through `render_bridge::native_layers::frame_layer`) plans each visible cluster's and placement's parts from those sets and one stage records them (`LayerViewPass`). Structure runs are culled on the GPU ([native-world.md](native-world.md), "Cull"). A pass sampling the texture accumulation target binds a copy of the bound colour made just before the draw.
+- **Editor.** `scenario_edit::native_view::NativeLayers` runs the same load with the view constants a camera gives (`layers_load::load_with`) and plans each material as one structure item (`layers_load::plan_without_game`); a material it cannot plan is counted by cause.
+- **Layer 3.** Decorators, instanced ([native-decorators.md](native-decorators.md)); the world's untranslated materials stay with [native-world.md](native-world.md), and the walk's refused parts with [native-objects.md](native-objects.md).
+- **Lights and shadows.** Each light's sorted entries form a group of its pass (`scene_extract::light_groups::push`, `frame_scene::LightGroup`, `GroupSite`). `native_render::light_scene::plan` draws a whole group of layers 12 and 13, and `native_render::shadow_scene` whole groups of layers 10, 11 and 14, from the scene alone ([native-lights.md](native-lights.md), [native-shadow-layers.md](native-shadow-layers.md)).
+
+Tests: `crates/rewrites/native-render` (`layer_pass`, `layers_load`, `fog_gpu`) and `render_bridge::native_layers`.
 
 ### Slice 5: fog, water and post, typed
 

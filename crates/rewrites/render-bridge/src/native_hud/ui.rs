@@ -290,7 +290,6 @@ pub(super) fn place(b: &mut Builder<'_>) {
     super::screen_draw::place(b);
     for (start, end, caller) in [
         (&TAIL_COPY, &TAIL_COPY_END, TAIL_COPY_CALLER),
-        (&TAIL_COMPOSITE, &TAIL_COMPOSITE_END, TAIL_COMPOSITE_CALLER),
     ] {
         b.raw().before(start, "native_frame_tail_draw", move |c| {
             if c.ctx.runtime().read_dispatch(|d| d.has_generated(end.base)) {
@@ -359,13 +358,11 @@ mod tests {
     fn only_the_frame_tail_caller_owns_each_shared_helper() {
         let mut mem = FakeGuest::new();
         let stack = 0x4100;
-        for (caller, other) in [(TAIL_COPY_CALLER, TAIL_COMPOSITE_CALLER),
-                                (TAIL_COMPOSITE_CALLER, TAIL_COPY_CALLER)] {
-            mem.put_u32(stack, caller);
-            assert!(tail_caller(&mem, stack, caller));
-            assert!(!tail_caller(&mem, stack, other));
-            assert!(!tail_caller(&mem, stack + 4, caller));
-        }
+        let (caller, other) = (TAIL_COPY_CALLER, TAIL_COPY_CALLER + 4);
+        mem.put_u32(stack, caller);
+        assert!(tail_caller(&mem, stack, caller));
+        assert!(!tail_caller(&mem, stack, other));
+        assert!(!tail_caller(&mem, stack + 4, caller));
     }
 
     #[test]

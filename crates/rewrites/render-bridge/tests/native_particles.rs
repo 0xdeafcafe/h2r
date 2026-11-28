@@ -9,14 +9,14 @@ fn no_parent_update_skip() {
     let mut r = Registry::new(Switches::defaults());
     r.add(&NativeParticles).unwrap();
     let plan = r.build(&Base).unwrap();
-    // Five particle and dynamic boundary hooks, six immediate leaf sites,
+    // Three dynamic boundary hooks, six immediate leaf sites,
     // two callback observers, two billboard producers, three material hooks
     // (particle material, particle setup, contrail material), and the walk.
     use render_bridge::effect_materials::{CONTRAIL_MATERIAL, PARTICLE_MATERIAL, PARTICLE_SETUP};
     for point in [PARTICLE_MATERIAL, PARTICLE_SETUP, CONTRAIL_MATERIAL] {
         assert!(plan.chains.contains_key(&point.base), "missing {}", point.name);
     }
-    assert_eq!(plan.chains.len(), 5 + 6 + 2 + 2 + 3 + 1);
+    assert_eq!(plan.chains.len(), 3 + 6 + 2 + 2 + 3 + 1);
     let walk = plan.chains.get(&WALK.base).expect("the walk's chain");
     assert_eq!(walk.point.base, engine::particle_walk::ENTRY);
     use guest_layout::points::scene_effects::{EFFECT_LAYERED_A, EFFECT_LAYERED_B, FLARE_REFLECTION_DRAW};
