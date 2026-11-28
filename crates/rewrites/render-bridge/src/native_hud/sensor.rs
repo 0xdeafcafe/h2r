@@ -161,6 +161,11 @@ pub fn hud_alpha(mem: &dyn GuestMemory, user: u32) -> Result<u8, Why> {
 /// filter pass in the HUD user's colour (`0x0013927e`) with the draw's
 /// value, the mask pass, and the final pass about the centre.
 pub fn passes(mem: &dyn GuestMemory, draw: &Draw) -> Result<Sensor, Why> {
+    // The HUD user's state is the player's, the sim's.
+    crate::sim_view::with_sim_owned(mem, |mem| passes_over(mem, draw))
+}
+
+fn passes_over(mem: &dyn GuestMemory, draw: &Draw) -> Result<Sensor, Why> {
     let unread = |what: &str| Why::Read(format!("the composite's {what} does not read"));
     let blips = draw
         .blips

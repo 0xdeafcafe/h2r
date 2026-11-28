@@ -103,6 +103,8 @@ pub mod render_loop;
 pub mod render_timing;
 #[cfg(feature = "native-render")]
 pub mod scene_step;
+#[cfg(feature = "native-render")]
+pub mod sim_view;
 pub mod scope_zoom_hud;
 pub mod ui_layout;
 

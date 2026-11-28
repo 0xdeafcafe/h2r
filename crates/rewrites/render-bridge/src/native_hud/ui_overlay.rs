@@ -532,7 +532,10 @@ pub fn run_part(frame: u32, run: usize, mem: &dyn GuestMemory) -> Result<Overlay
             return Err(Gap::class("draw_custom").into());
         }
         let arrows = |vtable, height| host.ui_list_arrows(vtable, height);
-        let items = part(&Ro(mem), &entry, list.user, fonts.as_deref().unwrap_or(&NoText), &arrows)?;
+        // Its tokens read the players: the sim's (`crate::sim_view`).
+        let items = crate::sim_view::with_sim_owned(mem, |mem| {
+            part(&Ro(mem), &entry, list.user, fonts.as_deref().unwrap_or(&NoText), &arrows)
+        })?;
         refreshed.append(&items).map_err(|_| MenuRefusal::Unlisted)?;
     }
     Ok(refreshed)
@@ -619,7 +622,8 @@ pub(super) fn claim_list(mem: &dyn GuestMemory, list: &UiList, host: &dyn super:
     let Some(fonts) = host.ui_text(mem) else { unimplemented!("menus: the disc's fonts do not read") };
     let custom = |widget| host.ui_custom_widget(mem, widget);
     let arrows = |vtable, height| host.ui_list_arrows(vtable, height);
-    let (claim, refused) = plan_with_text(&Ro(mem), list, &*fonts, &custom, &arrows);
+    // The tokens read the players: the sim's (`crate::sim_view`).
+    let (claim, refused) = crate::sim_view::with_sim_owned(mem, |mem| plan_with_text(&Ro(mem), list, &*fonts, &custom, &arrows));
     if let Some((_, why)) = refused.into_iter().find(|(_, why)| !host_draws(*why)) {
         why.panic();
     }

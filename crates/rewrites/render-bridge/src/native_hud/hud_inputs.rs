@@ -69,7 +69,13 @@ fn ui_value(mem: &dyn GuestMemory, name: u32) -> Option<f32> {
 }
 
 /// The callback's value for function `name`; `None` when it is not read.
+/// The players' values it reads are the sim's.
 pub fn function_input(mem: &dyn GuestMemory, name: u32) -> Option<f32> {
+    crate::sim_view::with_sim_owned(mem, |mem| inputs_over(mem, name))
+}
+
+/// [`function_input`] over `mem` as it is.
+fn inputs_over(mem: &dyn GuestMemory, name: u32) -> Option<f32> {
     match name {
         0x0a00_05cf..=0x0a00_05d2 => at(mem, HUD_INPUTS + 4 * (name - 0x0a00_05cf)),
         0x0d00_05ca => at(mem, 0x004e_6968),
@@ -111,33 +117,60 @@ mod tests {
             m.put_f32(HUD_INPUTS + 4 * i as u32, v);
         }
         m.put_f32(0x004e_6968, 3.0).put_f32(0x004e_696c, 4.0).put_f32(0x004e_6970, 5.0).put_f32(0x004e_6974, 6.0);
-        assert_eq!(function_input(&m, 0x0a00_05cf), Some(0.25));
-        assert_eq!(function_input(&m, 0x0a00_05d2), Some(2.0));
-        assert_eq!(function_input(&m, 0x0d00_05ca), Some(3.0));
-        assert_eq!(function_input(&m, 0x0c00_05cb), Some(4.0));
-        assert_eq!(function_input(&m, 0x0c00_05cc), Some(5.0));
-        assert_eq!(function_input(&m, 0x0e00_05cd), Some(6.0));
-        assert_eq!(function_input(&m, 0), Some(1.0), "no name");
-        assert_eq!(function_input(&m, 0x0a00_05d3), Some(1.0), "past the four inputs");
+        assert_eq!(inputs_over(&m, 0x0a00_05cf), Some(0.25));
+        assert_eq!(inputs_over(&m, 0x0a00_05d2), Some(2.0));
+        assert_eq!(inputs_over(&m, 0x0d00_05ca), Some(3.0));
+        assert_eq!(inputs_over(&m, 0x0c00_05cb), Some(4.0));
+        assert_eq!(inputs_over(&m, 0x0c00_05cc), Some(5.0));
+        assert_eq!(inputs_over(&m, 0x0e00_05cd), Some(6.0));
+        assert_eq!(inputs_over(&m, 0), Some(1.0), "no name");
+        assert_eq!(inputs_over(&m, 0x0a00_05d3), Some(1.0), "past the four inputs");
     }
 
     #[test]
     fn the_user_state_name_is_one_in_the_state_and_zero_out_of_it() {
         let mut m = FakeGuest::new();
         m.put_f32(DEFAULT_VALUE, 1.0);
-        assert_eq!(function_input(&m, 0x0900_05ce), None, "no view user read");
+        assert_eq!(inputs_over(&m, 0x0900_05ce), None, "no view user read");
         // No user: no player, so out of the state.
         m.put_u32(VIEW_USER, u32::MAX);
-        assert_eq!(function_input(&m, 0x0900_05ce), Some(0.0));
+        assert_eq!(inputs_over(&m, 0x0900_05ce), Some(0.0));
         // User 1's player is slot 2, whose state byte is 3.
         m.put_u32(VIEW_USER, 1).put_u32(0x004e_8c20, 0x5000).put_u32(0x5000 + 0xc + 4, 0xec70_0002);
         m.put_u32(PLAYERS, 0x8000).put_u32(0x8000 + 0x44, 0x9000);
         let player = 0x9000 + 2 * PLAYER_SIZE;
         m.put(player, &[0u8; 0x90]);
         m.put_u8(player + 0x88, 3);
-        assert_eq!(function_input(&m, 0x0900_05ce), Some(1.0));
+        assert_eq!(inputs_over(&m, 0x0900_05ce), Some(1.0));
         m.put_u8(player + 0x88, 2);
-        assert_eq!(function_input(&m, 0x0900_05ce), Some(0.0));
+        assert_eq!(inputs_over(&m, 0x0900_05ce), Some(0.0));
+    }
+
+    /// The UI player's values and the view user's state are the sim's: the
+    /// guest's copy of the players is stale.
+    #[test]
+    fn the_players_values_are_the_sims_not_the_guests() {
+        use crate::sim_view::{SimOwned, testing::{one_object, one_player}};
+        let mut m = FakeGuest::new();
+        m.put_f32(DEFAULT_VALUE, 1.0).put_f32(FLAG_CLEAR, 0.25).put_f32(BYTE_SCALES[0], 0.5).put_f32(BYTE_SCALES[1], 0.125);
+        m.put(0x7000, &[0u8; 0x200]);
+        // The UI's player is slot 0; the view's user is user 0.
+        m.put_u32(UI_GLOBALS, 0x7000).put_u32(0x7000 + UI_PLAYER, 0xec70_0000).put_u32(VIEW_USER, 0);
+        // The guest's copy: a players table whose player is all zero and a user with none.
+        m.put_u32(PLAYERS, 0x8000).put_u32(0x8000 + 0x44, 0x9000).put(0x9000, &[0u8; 0x100]);
+        m.put_u32(0x004e_8c20, 0x5000).put_u32(0x5000 + 0xc, u32::MAX);
+        assert_eq!(inputs_over(&m, 0x1700_05fa), Some(0.0), "stale byte 5");
+        assert_eq!(inputs_over(&m, 0x0900_05ce), Some(0.0), "stale: no player");
+        let (table, _) = one_object(0x1234);
+        // The player's values `+0x84`: byte 5 is 2; its state `+0x88` is 3.
+        let state = one_player(|bytes| {
+            bytes[PLAYER_VALUES as usize + 5 - 2] = 2;
+            bytes[0x88 - 2] = 3;
+        });
+        let (pool, seats) = (sim_objects::PoolMem::new(&table), sim_players::PlayersMem::new(&state));
+        let sim = SimOwned::over(&m, &pool, &seats);
+        assert_eq!(inputs_over(&sim, 0x1700_05fa), Some(1.0), "2 * 0.5");
+        assert_eq!(inputs_over(&sim, 0x0900_05ce), Some(1.0), "the sim's player is in state 3");
     }
 
     #[test]
@@ -148,33 +181,33 @@ mod tests {
         m.put_u32(UI_GLOBALS, 0x7000).put_u32(0x7000 + UI_PLAYER, u32::MAX);
         // The UI's own: bytes 5 and 6, and flag 2 of byte 7.
         m.put_u8(0x7000 + UI_VALUES + 5, 6).put_u8(0x7000 + UI_VALUES + 6, 8).put_u8(0x7000 + UI_VALUES + 7, 2);
-        assert_eq!(function_input(&m, 0x0d00_05ff), Some(1.0));
-        assert_eq!(function_input(&m, 0x1700_05fa), Some(3.0));
-        assert_eq!(function_input(&m, 0x1700_05fb), Some(1.0));
-        assert_eq!(function_input(&m, 0x1800_05fc), Some(1.0), "flag 1 clear");
-        assert_eq!(function_input(&m, 0x1d00_05fd), Some(1.0), "flag 2 set");
-        assert_eq!(function_input(&m, 0x1d00_05fe), Some(0.25), "flag 4 clear");
+        assert_eq!(inputs_over(&m, 0x0d00_05ff), Some(1.0));
+        assert_eq!(inputs_over(&m, 0x1700_05fa), Some(3.0));
+        assert_eq!(inputs_over(&m, 0x1700_05fb), Some(1.0));
+        assert_eq!(inputs_over(&m, 0x1800_05fc), Some(1.0), "flag 1 clear");
+        assert_eq!(inputs_over(&m, 0x1d00_05fd), Some(1.0), "flag 2 set");
+        assert_eq!(inputs_over(&m, 0x1d00_05fe), Some(0.25), "flag 4 clear");
         // The UI's player, slot 1: its values at +0x84.
         m.put_u32(0x7000 + UI_PLAYER, 0xec70_0001).put_u32(PLAYERS, 0x8000).put_u32(0x8000 + 0x44, 0x9000);
         let values = 0x9000 + PLAYER_SIZE + PLAYER_VALUES;
         m.put(values, &[0u8; 8]);
         m.put_u8(values + 5, 2).put_u8(values + 7, 1 | 4);
-        assert_eq!(function_input(&m, 0x1700_05fa), Some(1.0));
-        assert_eq!(function_input(&m, 0x1800_05fc), Some(0.0), "flag 1 set");
-        assert_eq!(function_input(&m, 0x1d00_05fd), Some(0.25));
-        assert_eq!(function_input(&m, 0x1d00_05fe), Some(1.0));
+        assert_eq!(inputs_over(&m, 0x1700_05fa), Some(1.0));
+        assert_eq!(inputs_over(&m, 0x1800_05fc), Some(0.0), "flag 1 set");
+        assert_eq!(inputs_over(&m, 0x1d00_05fd), Some(0.25));
+        assert_eq!(inputs_over(&m, 0x1d00_05fe), Some(1.0));
         // With no UI globals nothing is read.
         m.put_u32(UI_GLOBALS, 0);
-        assert_eq!(function_input(&m, 0x1700_05fa), None);
+        assert_eq!(inputs_over(&m, 0x1700_05fa), None);
     }
 
     #[test]
     fn the_ui_short_is_scaled() {
         let mut m = FakeGuest::new();
         m.put_u32(UI_GLOBALS, 0x7000).put_u16(0x7000 + UI_SHORT, (-32i16) as u16).put_f32(UI_SHORT_SCALE, 0.015625);
-        assert_eq!(function_input(&m, 0x1100_0600), Some(-0.5));
+        assert_eq!(inputs_over(&m, 0x1100_0600), Some(-0.5));
         m.put_u32(UI_GLOBALS, 0);
-        assert_eq!(function_input(&m, 0x1100_0600), None);
+        assert_eq!(inputs_over(&m, 0x1100_0600), None);
     }
 
     #[test]

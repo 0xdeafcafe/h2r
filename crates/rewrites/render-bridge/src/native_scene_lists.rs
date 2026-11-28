@@ -12,6 +12,8 @@ mod portal_walk;
 mod projection;
 mod records;
 mod setup;
+#[cfg(test)]
+mod sim_view_tests;
 pub(crate) use setup::append_viewmodels;
 pub use setup::{DisplayGeometry, DisplaySection, display_model, frame_models};
 mod regions;
@@ -573,7 +575,9 @@ fn install(
                 return Ok(Flow::Continue);
             }
             let mut mem = runtime.memory();
-            let (stage, output) = build(&*mem, c.cpu);
+            // The sim owns the object pool and the players: the builders
+            // read them through its view, not the guest's stale copies.
+            let (stage, output) = crate::sim_view::with_sim_owned(&*mem, |m| build(m, c.cpu));
             if matches!(&output, Ok(o) if o.guest) {
                 return Ok(Flow::Continue);
             }

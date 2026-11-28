@@ -120,12 +120,15 @@ impl Walk {
 /// the seam's gate and inputs in place of the walk's own where a feature
 /// answers. A definition or record that does not read panics.
 pub fn enter(mem: &dyn GuestMemory, definition: u32, player: u32, record_at: u32, slot: u32) -> Walk {
+    // The player's state is the sim's (`crate::sim_view`).
     let read = || {
-        let blocks = hud::blocks(mem, definition)?;
-        let record = hud::record(mem, record_at)?;
-        let session = hud::session(mem, player)?;
-        let words = walk::state_words(&record, slot, &session)?;
-        Some((blocks, record, session, words))
+        crate::sim_view::with_sim_owned(mem, |mem| {
+            let blocks = hud::blocks(mem, definition)?;
+            let record = hud::record(mem, record_at)?;
+            let session = hud::session(mem, player)?;
+            let words = walk::state_words(&record, slot, &session)?;
+            Some((blocks, record, session, words))
+        })
     };
     let Some((blocks, record, session, words)) = read() else {
         unimplemented!("hud walk: definition {definition:#x} for record {record_at:#x} slot {slot} did not read");
@@ -160,7 +163,8 @@ pub fn enter(mem: &dyn GuestMemory, definition: u32, player: u32, record_at: u32
 /// the guest's quad would draw none). Anything else Rust does not lay out
 /// panics.
 pub fn bitmap(mem: &dyn GuestMemory, fp: Fp, walk: &Walk, widget: u32, inputs: &[f32; 4]) -> Option<(WalkWidget, Vec<(u32, u32)>)> {
-    match lay_out(mem, fp, walk.player, walk.record, widget, inputs, &walk.at(widget)) {
+    let laid = crate::sim_view::with_sim_owned(mem, |mem| lay_out(mem, fp, walk.player, walk.record, widget, inputs, &walk.at(widget)));
+    match laid {
         Ok(Some(laid)) => Some(laid),
         Ok(None) => {
             count("empty");
@@ -179,7 +183,8 @@ pub fn bitmap(mem: &dyn GuestMemory, fp: Fp, walk: &Walk, widget: u32, inputs: &
 /// without them the walk panics.
 pub fn text(mem: &dyn GuestMemory, fp: Fp, fonts: Option<&dyn UiText>, walk: &Walk, widget: u32, inputs: &[f32; 4]) -> Option<WalkText> {
     let Some(fonts) = fonts else { unimplemented!("hud walk: text widget {widget:#x} has no host fonts") };
-    match lay_out_text(mem, fp, fonts, walk.record, widget, inputs, &walk.at(widget)) {
+    let laid = crate::sim_view::with_sim_owned(mem, |mem| lay_out_text(mem, fp, fonts, walk.record, widget, inputs, &walk.at(widget)));
+    match laid {
         Ok(Some(laid)) => Some(laid),
         Ok(None) => {
             count("text_empty");
@@ -208,7 +213,7 @@ fn lay_out_screen(mem: &dyn GuestMemory, player: u32, widget: u32, inputs: &[f32
 /// `None`: its mode has no effect, and nothing is called. Anything Rust
 /// does not work out panics.
 pub fn screen(mem: &dyn GuestMemory, walk: &Walk, widget: u32, inputs: &[f32; 4]) -> Option<ScreenDraw> {
-    match lay_out_screen(mem, walk.player, widget, inputs) {
+    match crate::sim_view::with_sim_owned(mem, |mem| lay_out_screen(mem, walk.player, widget, inputs)) {
         Ok(draw) => draw,
         Err(why) => unimplemented!("hud walk: screen-effect widget {widget:#x} is not worked out ({why})"),
     }

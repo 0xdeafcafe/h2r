@@ -50,8 +50,6 @@ use crate::layout::skip::{CURRENT_LAYER, CURRENT_LIST, GEOMETRY_BUILD, ITEM_SIZE
 pub const OBJECTS: u32 = 0x004e_0300;
 const ARRAY_HIGH_WATER: u32 = 0x38;
 const ARRAY_DATA: u32 = 0x44;
-const HEADER_SIZE: u32 = 0xc;
-const HEADER_BODY: u32 = 8;
 pub const BODY_DEFINITION: u32 = 0;
 pub const BODY_SPHERE: u32 = 0x30;
 pub const BODY_SPHERE_RADIUS: u32 = 0x3c;
@@ -82,26 +80,9 @@ pub const REPLACED_LAYERS: u32 = 1 << LIGHTMAP_LAYER;
 pub const MAX_NODES: usize = 256;
 const MAX_ITEMS: u32 = 1 << 16;
 
-/// The body of the live object `handle`, if any.
+/// The body of the live object `handle`, if any, from the sim's pool.
 pub fn body(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
-    if handle == u32::MAX {
-        return None;
-    }
-    let array = mem.read_u32(OBJECTS)?;
-    if array == 0 {
-        return None;
-    }
-    let slot = handle & 0xffff;
-    if slot >= mem.read_u32(array + ARRAY_HIGH_WATER)? {
-        return None;
-    }
-    let header = mem.read_u32(array + ARRAY_DATA)?.checked_add(HEADER_SIZE * slot)?;
-    let salt = read_u16(mem, header)?;
-    if u32::from(salt) != handle >> 16 || salt == 0 {
-        return None;
-    }
-    let body = mem.read_u32(header + HEADER_BODY)?;
-    (body != 0).then_some(body)
+    crate::guest::with_object(mem, handle, |_, view| Some(view.body().addr))
 }
 
 /// The creature object type (header `+3`), whose object shadow takes the
@@ -155,11 +136,6 @@ pub fn spheres_meet(a: ([f32; 3], f32), b: ([f32; 3], f32)) -> bool {
     let d2: f32 = (0..3).map(|k| (a.0[k] - b.0[k]) * (a.0[k] - b.0[k])).sum();
     let reach = a.1.max(0.0) + b.1.max(0.0);
     !(d2.is_finite() && reach.is_finite()) || d2 <= reach * reach
-}
-
-fn read_u16(mem: &dyn GuestRead, addr: u32) -> Option<u16> {
-    let w = mem.read_u32(addr & !3)?;
-    Some(if addr & 2 == 0 { w as u16 } else { (w >> 16) as u16 })
 }
 
 
