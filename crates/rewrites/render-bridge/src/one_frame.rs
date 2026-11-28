@@ -142,6 +142,7 @@ pub fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
     b.calls_guest_slice(alternate::GUEST_CALLS);
     b.calls_guest_slice(hud::GUEST_CALLS);
+    b.calls_guest_slice(hud::MARKER_CALLS);
     b.calls_guest_slice(game::GUEST_CALLS);
     menu::install(b);
     b.raw()

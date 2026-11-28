@@ -202,9 +202,11 @@ const IMAGES: u32 = 0x48;
 const IMAGE_BYTES: u32 = 0x74;
 
 /// One image: width and height (`i16`) at `+4`, flags at `+0x0e` (bit 4
-/// linear), the texture at `+0x50`.
+/// linear), the registration point (`i16`) at `+0x10`, the texture at
+/// `+0x50`.
 const IMAGE_SIZE: u32 = 0x04;
 const IMAGE_FLAGS_WORD: u32 = 0x0c;
+const IMAGE_REGISTRATION: u32 = 0x10;
 const LINEAR: u16 = 0x10;
 
 fn word(mem: &dyn GuestRead, addr: u32) -> Option<u32> {
@@ -680,6 +682,59 @@ pub fn rect_bitmap(mem: &dyn GuestRead, rect: [f32; 4], argb: u32) -> Result<Opt
             point: false,
         },
         blend: blend(mem, 0).ok_or(Unreadable)?,
+    }))
+}
+
+/// An image `0x00052040` draws from a screen-quad record that names one
+/// image and no colour pointers, as `0x0013e703` and `0x0023675a` build
+/// it (clamped, linear filtering): what the overlay's quad needs besides
+/// its corners.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScreenImage {
+    pub texture: OverlayTexture,
+    pub sampler: Sampler,
+    pub blend: OverlayBlend,
+    /// The tint constant ([`default_tint`]), multiplied into the corners'
+    /// colour.
+    pub shade: [f32; 3],
+    /// The image's width and height.
+    pub size: [i16; 2],
+    /// The image's registration point (`+0x10`, two `i16`).
+    pub registration: [i16; 2],
+    /// A linear image samples in texels.
+    pub linear: bool,
+}
+
+/// The image at `image` (an image record of the bitmap tag `datum`, as
+/// `0x00137610` returns it) drawn by `0x00052040` with blend mode `mode`;
+/// `None` when the quads are off and it draws nothing.
+pub fn screen_image(
+    mem: &dyn guest_layout::memory::GuestMemory,
+    datum: u32,
+    image: u32,
+    mode: u32,
+) -> Result<Option<ScreenImage>, Refusal> {
+    use Refusal::{State, Unreadable};
+    let ro = super::Ro(mem);
+    let mem: &dyn GuestRead = &ro;
+    let index = holds(mem, datum, image).ok_or(Unreadable)?.ok_or(State)?;
+    let i16_at = |o: u32| image.checked_add(o).and_then(|a| short(mem, a)).ok_or(Unreadable);
+    let size = [i16_at(IMAGE_SIZE)?, i16_at(IMAGE_SIZE + 2)?];
+    let registration = [i16_at(IMAGE_REGISTRATION)?, i16_at(IMAGE_REGISTRATION + 2)?];
+    let flags = image.checked_add(IMAGE_FLAGS_WORD).and_then(|a| word(mem, a)).ok_or(Unreadable)?;
+    let linear = (flags >> 16) as u16 & LINEAR != 0;
+    // `0x00052040`: quads off draw nothing.
+    if short(mem, at::QUADS_OFF).ok_or(Unreadable)? != 0 {
+        return Ok(None);
+    }
+    Ok(Some(ScreenImage {
+        texture: OverlayTexture::Bitmap { tag: datum, image: index },
+        sampler: Sampler { wrap: false, point: false },
+        blend: blend(mem, mode).ok_or(Unreadable)?,
+        shade: default_tint(mem).ok_or(Unreadable)?,
+        size,
+        registration,
+        linear,
     }))
 }
 
