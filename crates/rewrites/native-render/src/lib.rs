@@ -129,8 +129,6 @@ pub mod object_streams;
 pub mod model_view;
 pub mod overlay;
 #[cfg(feature = "gpu")]
-pub mod particle_gpu;
-#[cfg(feature = "gpu")]
 pub mod particle_compute;
 #[cfg(feature = "gpu")]
 pub mod particle_definition;
@@ -138,6 +136,10 @@ pub mod particle_material;
 pub mod particle_mirror;
 #[cfg(feature = "gpu")]
 pub mod particle_set;
+#[cfg(feature = "gpu")]
+pub mod effect_bitmaps;
+#[cfg(feature = "gpu")]
+pub mod ribbon_draw;
 pub mod particle_system;
 pub mod particles;
 #[cfg(feature = "gpu")]

@@ -3,13 +3,14 @@
 //! fans. A cut setup's Rust material is made and held
 //! ([`material_proof`]). Particles are births of the frame's GPU particle
 //! set (`native_particle_systems`), drawn by the frame graph's slot 9
-//! stage; the draws of the other producers have no native stage yet, so
-//! each of their sites panics by name.
+//! stage; contrails are items of the view's effects
+//! (`native_effect_items`), drawn by its ribbon stage. The immediate
+//! effect leaves and the flare fans' guest draws have no native stage
+//! yet, so each of their sites panics by name.
 
 use std::sync::Arc;
 
 use guest_layout::memory::GuestMemory;
-use native_render::effect_geometry::DynamicCall;
 use native_render::effect_immediate::Site;
 use native_render::flares;
 use render_bridge::effect_materials::Kind;
@@ -35,21 +36,15 @@ impl Host for Effects {
         )
     }
 
-    fn try_dynamic(&self, _: &mut dyn GuestMemory, _: u32, _: Option<u32>) -> bool {
-        unimplemented!("particles: a contrail or effect quad drawn from its generated stream")
+    /// A contrail becomes an item of the open view's effects, drawn by
+    /// the frame graph's ribbon stage (`native_effect_items`).
+    fn try_dynamic(&self, mem: &mut dyn GuestMemory, esp: u32, data: Option<u32>) -> bool {
+        crate::native_effect_items::draw(mem, esp, data)
     }
 
     fn material_cut(&self, mem: &mut dyn GuestMemory, kind: Kind) -> Result<(), &'static str> {
         material_proof::hold(kind, material_proof::cut(mem, kind)?);
         Ok(())
-    }
-
-    fn arm(&self, _: &mut dyn GuestMemory, _: &Call) -> bool {
-        unimplemented!("particles: a particle call's guest draw")
-    }
-
-    fn arm_dynamic(&self, _: &mut dyn GuestMemory, call: &DynamicCall) -> bool {
-        unimplemented!("particles: a {:?} call's guest draw", call.kind)
     }
 
     fn arm_effect(&self, _: &mut dyn GuestMemory, site: Site) -> bool {

@@ -299,8 +299,8 @@ A kept body runs as the guest's, with nothing made before it. `render.stats`
 also counts `layer_plan_15_effects_shadow_answer_{particles,contrails,fault}`.
 
 The handlers' material setups run unless [R2's materials](#r2s-materials)
-cuts them: the native particle draw takes its pipeline from the D3D state
-the setup leaves (`native_render::particle_gpu`).
+cuts them: the GPU particle systems and the contrail stage take their pipelines
+from the setup's material, not from device state.
 
 Tests: `answer.rs`
 (`an_answered_particle_draws_from_the_rust_emission_and_a_refused_one_keeps_its_guest_body`,
