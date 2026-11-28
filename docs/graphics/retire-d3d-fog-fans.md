@@ -1,7 +1,7 @@
 # Retiring D3D: the second fog's screen fans
 
 Status: Built. The layers, their composite (the weather plate's branch and the set branch) and the composite are drawn natively. The native fans have not been seen in a run.
-Code: `crates/rewrites/engine/src/fog_fans.rs` (`gate`, `fans`, `fan_call`, `layers`, `layers_composite`, `weather_plate_placement`, `plate_fan`, `composite`), `crates/rewrites/render-bridge/src/native_fog_fans.rs` (`before_fans`, `fan`, `stage_bitmap`, `turn`), `crates/rewrites/native-render/src/fog_fans.rs` (`FanDraw`, `FogFansGpu`), `crates/rewrites/native-render/src/effect_material.rs` (`bound_image`), `crates/extensions/game/src/native_decals_glue.rs` (`map_bitmap`), `crates/extensions/game/src/native_fog_fans_glue.rs` (the host). Tests: in those files.
+Code: `crates/rewrites/engine/src/fog_fans.rs` (the layers' state is `crates/rewrites/engine/src/fog_layers.rs`; `gate`, `fans`, `fan_call`, `layers`, `layers_composite`, `weather_plate_placement`, `plate_fan`, `composite`), `crates/rewrites/render-bridge/src/native_fog_fans.rs` (`before_fans`, `fan`, `stage_bitmap`, `turn`), `crates/rewrites/native-render/src/fog_fans.rs` (`FanDraw`, `FogFansGpu`), `crates/rewrites/native-render/src/effect_material.rs` (`bound_image`), `crates/extensions/game/src/native_decals_glue.rs` (`map_bitmap`), `crates/extensions/game/src/native_fog_fans_glue.rs` (the host). Tests: in those files.
 Switch: none. On with the native renderer (`impl.render.native`), listed in [switches.md](../runtime/switches.md).
 
 `0x00025dc0` draws the second fog (**S**: the scenario's patchy fog, its `fpch` tag datum at `[0x004857b8]`) in a view's passes, view kind not 2 ([render-loop.md](render-loop.md), [native-post-frame.md](native-post-frame.md)). Its draws are fans of the screen-quad fan `0x00034420`, each with a setup and an attribute callback. With the native renderer on, no fan reaches D3D: each fan's setup is cut and the native renderer draws the fan.
@@ -12,7 +12,7 @@ Switch: none. On with the native renderer (`impl.render.native`), listed in [swi
 flowchart LR
   F[0x00025dc0 cl, dl] --> G{datum not -1 or 0, amount above 0}
   G -- no --> T[tail: depth clip control 0, two words 0]
-  G -- cl --> L[setup 0x00026880 in Rust: layers into 0x13] --> LC{branch byte 0x004b9d9c}
+  G -- cl --> L[setup 0x00026880 in Rust: layers into 0x13] --> LC{branch flag, FogLayers::branch}
   LC -- set --> C2[setup 0x00026e50 in Rust: composite] --> T
   LC -- clear --> W{weather plate 0x0003a5c0 in Rust}
   W -- true --> P[the plate's composite] --> T
@@ -37,7 +37,7 @@ The rectangle is read from the fan's own frame. The cut hands the fan to the hos
 
 | Fan | Into | Stages | Raster | Block |
 |---|---|---|---|---|
-| layers | target `0x13` | 0..3: the fog patch's bitmap, image the word at `0x004b9cac + 0x38 n`, wrap | blend off | `layers_combiner`: four or three stages on the branch byte, the colours `0x00131ed0` of `0x004b9cb4`, `0x004b9cec`, `0x004b9d24`, `0x004b9d5c` |
+| layers | target `0x13` | 0..3: the fog patch's bitmap, image `FogLayers::layers[n].image`, wrap | blend off | `layers_combiner`: four or three stages on the branch byte, the colours `0x00131ed0` of each layer's `colour` |
 | layers' composite (plate) | as the set branch, by the block's byte | 0: target 3, point; 1: target `0x13`, linear (both clamp) | as the set branch | `weather_plate_placement`: kind 2's two stages (below) |
 | layers' composite (set) | the view's target when `dl` is set, else target 3 | 0: target 3; 1: dot product; 2: the rasterizer bitmap, image 0 (`DOT_ST`); 3: target `0x13` | into the view as the composite; into target 3 blue alone, blend off (states `0x43` = 1, `0x3b` = 0) | `layers_composite_combiner`: six stages, the clamped layer amounts, `[0x004857d4]` and `[0x004857d8]` packed by `0x00131e50` |
 | composite | the view's target | 0: target 3 | blend on, `GL_CONSTANT_COLOR` over `GL_ONE_MINUS_SRC_ALPHA`, add, constant `0x00ffffff` (`fog_quad::blend`) | `composite_combiner`: stage 0 times `0x00131ed0(0x004857bc)` |
@@ -46,8 +46,8 @@ Every fan has alpha test, cull, stencil and depth test off. The corners (attribu
 
 | Callback | Attributes |
 |---|---|
-| `0x00026ca0` | 1..4, layer `n`: `(u k - c) m0 - (v k - c) m1 a + o` per axis, `k` 2, `c` 1, `a` `[0x004b9d94]`, the layer's matrix and offsets at `+0x18`..`+0x34` |
-| `0x00027520` | 1: the rectangle's lerp; 3, and 2 with the branch byte set: `([0x0048565c], 0, -[0x004857dc], 0)` over the span `[0x004857e0] - [0x004857dc]` (at least `[0x0045dbdc]`); 4, and 2 with the byte clear: the lerp times `[0x004b9d90]` |
+| `0x00026ca0` | 1..4, layer `n`: `(u k - c) m0 - (v k - c) m1 a + o` per axis, `k` 2, `c` 1, `a` `FogLayers::aspect`, the layer's `matrix` (words `+0x18`..`+0x34`) |
+| `0x00027520` | 1: the rectangle's lerp; 3, and 2 with the branch byte set: `([0x0048565c], 0, -[0x004857dc], 0)` over the span `[0x004857e0] - [0x004857dc]` (at least `[0x0045dbdc]`); 4, and 2 with the byte clear: the lerp times `FogLayers::target_scale` |
 | `0x00027960` | 1: the rectangle's lerp |
 
 `native_render::fog_fans::FogFansGpu` draws a fan as one four-vertex strip (the fan's corners `(0, 0)`, `(0, 1)`, `(1, 1)`, `(1, 0)`, the last two swapped) through `QuadDrawer::grid_raster` with the block translated as the post's are. A target stage's coordinates are its guest pixels, a bitmap's normalised; `PostRaster::wrap` gives a stage the repeating sampler. A fan into target 3 that samples target 3 samples a copy made just before it.

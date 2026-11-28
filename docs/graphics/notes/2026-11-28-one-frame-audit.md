@@ -59,7 +59,7 @@ that adds this note; **guest** is a guest compute call the frame makes;
 | `0x004858b8` target | `0x000132ef` | ported, 0 for a game view |
 | `0x004670bc` draw byte, `0x00485b48` shader cache | `0x0001340e`, `0x00016b10` | ported, `game::push_context` (`frame_step::layer::clear_cache`) |
 | `0x005093b4`, `0x005093b8`, `0x004b8428`, `0x00407738` | `0x000132d0`, `0x00012fa0` | device state: not written |
-| `0x004b9a00`, `0x004b9d8c..0x004b9d9c`, `0x004b9cb4..` fog layers | `0x00025a10` / `0x00027aa0` from `0x000132d0` | open: `engine::fog_fans` reads `0x004b9d90` and `0x004b9cb4`; the 656-instruction layer update (with the render random) is not ported |
+| `0x004b9a00`, `0x004b9d8c..0x004b9d9c`, `0x004b9cb4..` fog layers | `0x00025a10` / `0x00027aa0` from `0x000132d0` | ported, `engine::fog_layers::update` from `game::scene_setup`; the state is the Rust-owned `FogLayers`, which `engine::fog_fans` reads, and the guest words are not written; the draws are the render stream's |
 | `0x00485b28..0x00485b40` pixel scales | `0x0001beb0` | ported, `view_scene::pixel_scales`; the section LOD and decorator size read them |
 | movie: `0x004e918a` | `0x00156040` when `[0x004e9194]` | ported, `game::scene_setup` calls `MOVIE_TICK` and skips the scene |
 | `0x004e64a8` = 0, `0x004e92e0` = 0, `0x004e9268` light, `0x004e926c` = `0x00156b30` | `0x0002bc48..0x0002bc5c`, `0x0002c3b0` | ported, `view_scene::reset_scene_lists` |

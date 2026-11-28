@@ -96,7 +96,7 @@ pub(super) fn pop_context(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
 }
 
 /// `0x0002bae1..0x0002bc66`: the sky's rest pose, the lights' view
-/// fields, the context push, the pixel scales, then, unless a movie takes
+/// fields, the context push, the pixel scales, the fog layers update, then, unless a movie takes
 /// the view, the scene lists and first-person tables. `false` when the
 /// movie drew instead of the scene.
 pub(super) async fn scene_setup(cx: &Cx, addr: u32, fpu: Fpu) -> Result<bool, EntryError> {
@@ -107,6 +107,10 @@ pub(super) async fn scene_setup(cx: &Cx, addr: u32, fpu: Fpu) -> Result<bool, En
         push_context(m, addr)?;
         view_scene::pixel_scales(m, fpu)
             .unwrap_or_else(|why| panic!("one_frame: pixel scales: {why:?}"));
+        // The setup's fog layers update (0x00025a10 calls 0x00027aa0), from
+        // the context just built, drawing on the render's random stream.
+        engine::fog_layers::update_frame(m)
+            .unwrap_or_else(|why| panic!("one_frame: fog layers: {why:?}"));
         m.u32(super::menu::MOVIE)
     })?;
     if movie != 0 {
