@@ -408,3 +408,6 @@ pub(crate) fn install(b: &mut Builder) {
         Box::pin(record_entry(cx))
     });
 }
+
+#[cfg(test)]
+mod tests;

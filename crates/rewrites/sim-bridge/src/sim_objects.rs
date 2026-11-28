@@ -421,6 +421,10 @@ mod tests {
                 assert_eq!(implement.label, crate::sim_native::ANIM, "the animation subsystem's");
                 continue;
             }
+            if crate::sim_lights::REPLACED.iter().any(|p| p.base == body.point.base) {
+                assert_eq!(implement.label, crate::sim_lights::LABEL, "the typed lights'");
+                continue;
+            }
             assert_eq!(implement.label, OBJECTS, "{}", body.point.name);
             assert_eq!(implement.continuation_sites().0, body.sites);
             assert_eq!(
@@ -557,8 +561,6 @@ mod tests {
         for point in [
             &points::OBJECT_DAMAGE_UPDATE,
             &points::OBJECT_FUNCTION_VALUE,
-            &points::LIGHTS_UPDATE,
-            &points::LIGHT_RECORD_UPDATE,
             &points::OBJECT_TYPE_POSE,
             &points::OBJECT_TYPE_AFTER_ROOT,
             &points::MACHINE_SLOT_48,
