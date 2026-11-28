@@ -151,6 +151,9 @@ pub trait OverlayTextures {
 struct Holding<'a> {
     inner: &'a dyn OverlayTextures,
     held: HashMap<u32, wgpu::TextureView>,
+    /// The plan's offscreen targets, drawn this frame before its batches
+    /// (`frame_scene::OverlayTexture::Offscreen`).
+    offscreen: HashMap<u32, wgpu::TextureView>,
 }
 
 impl<'a> Holding<'a> {
@@ -175,7 +178,7 @@ impl<'a> Holding<'a> {
                 held.insert(id, view.clone());
             }
         }
-        Holding { inner, held }
+        Holding { inner, held, offscreen: HashMap::new() }
     }
 }
 
@@ -183,6 +186,7 @@ impl OverlayTextures for Holding<'_> {
     fn view(&self, texture: frame_scene::OverlayTexture) -> Option<&wgpu::TextureView> {
         match texture {
             frame_scene::OverlayTexture::Held { hold } => self.held.get(&hold),
+            frame_scene::OverlayTexture::Offscreen { target } => self.offscreen.get(&target),
             _ => self.inner.view(texture),
         }
     }
@@ -190,6 +194,7 @@ impl OverlayTextures for Holding<'_> {
     fn stage(&self, stage: usize, texture: frame_scene::OverlayTexture) -> Option<&wgpu::TextureView> {
         match texture {
             frame_scene::OverlayTexture::Held { hold } => self.held.get(&hold),
+            frame_scene::OverlayTexture::Offscreen { target } => self.offscreen.get(&target),
             _ => self.inner.stage(stage, texture),
         }
     }
@@ -319,6 +324,20 @@ pub struct OverlayGpu {
     /// The overlay's depth target ([`OverlayGpu::depth_target`]), one for
     /// each size a copy draws at.
     depth: Vec<wgpu::TextureView>,
+    /// The offscreen targets ([`OverlayGpu::offscreen_target`]), by id,
+    /// size and format.
+    offscreens: HashMap<(u32, [u32; 2], wgpu::TextureFormat), wgpu::TextureView>,
+}
+
+/// An offscreen target as recorded: its view, cleared, and its own list's
+/// batches over its own vertices.
+struct PreparedOffscreen {
+    view: wgpu::TextureView,
+    clear: wgpu::Color,
+    size: [u32; 2],
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    draws: Vec<BatchDraw>,
 }
 
 /// The overlay's depth format: what a model view's objects test and write
@@ -511,7 +530,83 @@ impl OverlayGpu {
             blur_pipelines: HashMap::new(),
             blur_scratch: Vec::new(),
             depth: Vec::new(),
+            offscreens: HashMap::new(),
         }
+    }
+
+    /// Offscreen target `target` of `size` and `format`
+    /// (`frame_scene::OverlayKind::Offscreen`): made the first time, then
+    /// kept. Each frame's offscreen item clears it before its list draws.
+    pub fn offscreen_target(
+        &mut self,
+        device: &wgpu::Device,
+        target: u32,
+        size: [u32; 2],
+        format: wgpu::TextureFormat,
+    ) -> wgpu::TextureView {
+        self.offscreens
+            .entry((target, size, format))
+            .or_insert_with(|| {
+                device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some("native overlay offscreen"),
+                        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::COPY_SRC,
+                        view_formats: &[],
+                    })
+                    .create_view(&Default::default())
+            })
+            .clone()
+    }
+
+    /// `plan`'s offscreens, each its batches over buffers of its own, and
+    /// their views by id. Their refusals count in `stats`.
+    fn prepare_offscreens(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        plan: &crate::overlay::OverlayPlan,
+        textures: &dyn OverlayTextures,
+        stats: &mut crate::overlay::OverlayStats,
+    ) -> (Vec<PreparedOffscreen>, HashMap<u32, wgpu::TextureView>) {
+        use wgpu::util::DeviceExt;
+        let mut prepared = Vec::with_capacity(plan.offscreens.len());
+        let mut views = HashMap::new();
+        for off in &plan.offscreens {
+            let view = self.offscreen_target(device, off.target, off.plan.target, format);
+            let mut own = off.plan.stats;
+            let draws = self.batch_draws(device, format, &off.plan, textures, &mut own);
+            stats.refused_material += own.refused_material;
+            stats.refused_clip += own.refused_clip;
+            stats.refused_glyph += own.refused_glyph;
+            stats.refused_texture += own.refused_texture;
+            stats.refused_movie += own.refused_movie;
+            stats.batches += own.batches;
+            let buffer = |label, contents: &[u8], usage| {
+                // An empty list still binds a buffer: one word.
+                let contents = if contents.is_empty() { &[0u8; 4][..] } else { contents };
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
+            };
+            let vertices = buffer("native overlay offscreen vertices", bytemuck::cast_slice(&off.plan.vertices), wgpu::BufferUsages::VERTEX);
+            let indices = buffer("native overlay offscreen indices", bytemuck::cast_slice(&off.plan.indices), wgpu::BufferUsages::INDEX);
+            let [r, g, b, a] = off.clear.map(f64::from);
+            views.insert(off.target, view.clone());
+            prepared.push(PreparedOffscreen {
+                view,
+                clear: wgpu::Color { r, g, b, a },
+                size: off.plan.target,
+                vertices,
+                indices,
+                draws,
+            });
+        }
+        (prepared, views)
     }
 
     /// The overlay's depth target for a colour target of `size`: made the
@@ -817,6 +912,9 @@ impl OverlayGpu {
         if !plan.holds.is_empty() {
             return Err("overlay hold needs its own copy");
         }
+        if !plan.offscreens.is_empty() {
+            return Err("overlay offscreen needs its own pass");
+        }
         if !plan.model_views.is_empty() {
             return Err("overlay model view needs the overlay's depth pass");
         }
@@ -895,8 +993,13 @@ impl OverlayGpu {
         }
         let format = target.texture().format();
         let mut stats = plan.stats;
-        let textures = Holding::new(textures, plan, size, format);
-        let draws = self.batch_draws(device, format, plan, &textures, &mut stats);
+        let (offscreens, offscreen_views) = self.prepare_offscreens(device, format, plan, textures, &mut stats);
+        let mut textures = Holding::new(textures, plan, size, format);
+        textures.offscreen = offscreen_views;
+        let mut own = stats;
+        let draws = self.batch_draws(device, format, plan, &textures, &mut own);
+        own.batches += stats.batches;
+        stats = own;
         // A hold copies the whole target into its texture of the target's
         // size and format; a target that cannot be copied from, or no
         // such texture, refuses it.
@@ -984,14 +1087,44 @@ impl OverlayGpu {
         let target = target.clone();
         let (width, height) = (size.width as f32, size.height as f32);
         let steps: usize = blurs.iter().map(|b| b.steps.len()).sum();
-        let count = draws.len() + steps + blurs.len() + model_views.iter().map(|v| v.packets.len()).sum::<usize>();
-        let passes = 1 + holds.len() + blurs.iter().map(|b| b.steps.len() + 2).sum::<usize>() + 2 * model_views.len();
+        let count = draws.len() + steps + blurs.len() + model_views.iter().map(|v| v.packets.len()).sum::<usize>()
+            + offscreens.iter().map(|o| o.draws.len()).sum::<usize>();
+        let passes = 1 + holds.len() + blurs.iter().map(|b| b.steps.len() + 2).sum::<usize>() + 2 * model_views.len()
+            + offscreens.len();
         Ok((
             ExternalEncoded {
                 ranges: plan.batches.len(),
                 draws: count,
                 passes,
                 commands: Box::new(move |encoder| {
+                    // The offscreens first, each cleared and its list
+                    // drawn whole: the batches after sample them.
+                    for off in &offscreens {
+                        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("native overlay offscreen"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                view: &off.view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(off.clear), store: wgpu::StoreOp::Store },
+                            })],
+                            depth_stencil_attachment: None,
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None,
+                        });
+                        pass.set_viewport(0.0, 0.0, off.size[0] as f32, off.size[1] as f32, 0.0, 1.0);
+                        pass.set_vertex_buffer(0, off.vertices.slice(..));
+                        pass.set_index_buffer(off.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        for d in &off.draws {
+                            pass.set_pipeline(&d.pipeline);
+                            pass.set_bind_group(0, &d.group, &[]);
+                            if let Some(stages) = &d.stages { pass.set_bind_group(1, stages, &[]); }
+                            pass.set_scissor_rect(d.scissor.x, d.scissor.y, d.scissor.width, d.scissor.height);
+                            pass.set_blend_constant(d.blend_constant);
+                            pass.draw_indexed(d.indices.clone(), 0, 0..1);
+                        }
+                    }
                     let begin = |encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, label: &'static str| {
                         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some(label),

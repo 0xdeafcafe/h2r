@@ -46,6 +46,18 @@ pub struct PlanHold {
     pub hold: u32,
 }
 
+/// An offscreen target drawn before the batches (`frame_scene::OverlayKind::Offscreen`):
+/// its list planned at its own size, texel for guest pixel, cleared to
+/// `clear` and drawn whole before any batch of the list that holds it, so
+/// a batch after it samples what it drew (`frame_scene::OverlayTexture::Offscreen`).
+/// Nothing on the list's own target feeds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanOffscreen {
+    pub target: u32,
+    pub clear: [f32; 4],
+    pub plan: OverlayPlan,
+}
+
 /// The six corners a quad draws as two triangles, as indices into its four
 /// (the fan `0, 1, 2` and `0, 2, 3`).
 pub const QUAD_INDICES: [u32; 6] = [0, 1, 2, 0, 2, 3];
@@ -362,6 +374,8 @@ pub struct OverlayPlan {
     pub holds: Vec<PlanHold>,
     /// In list order, as the blurs.
     pub model_views: Vec<crate::model_view::PlanModelView>,
+    /// In list order; each drawn before every batch.
+    pub offscreens: Vec<PlanOffscreen>,
     pub stats: OverlayStats,
 }
 
@@ -407,6 +421,14 @@ impl OverlayPlan {
         plan.stats.movie_frames = counts.movie_frames;
         plan.stats.holds = counts.holds;
         for item in &overlay.items {
+            if item.kind == OverlayKind::Offscreen {
+                // Checked by the list: an offscreen item names its entry.
+                if let Some(off) = overlay.offscreen_of(item) {
+                    let inner = OverlayPlan::new(&off.items, off.items.size, atlas);
+                    plan.offscreens.push(PlanOffscreen { target: off.target, clear: off.clear, plan: inner });
+                }
+                continue;
+            }
             if item.kind == OverlayKind::ModelView {
                 let before = plan.batches.len() as u32;
                 let planned = overlay.model_view_of(item).ok_or(crate::model_view::Refusal::Camera)
@@ -464,7 +486,9 @@ impl OverlayPlan {
                     }));
                     plan.indices.extend(QUAD_INDICES.map(|i| base + i));
                 }
-                OverlayKind::Blur | OverlayKind::ModelView | OverlayKind::Hold => unreachable!("planned above"),
+                OverlayKind::Blur | OverlayKind::ModelView | OverlayKind::Hold | OverlayKind::Offscreen => {
+                    unreachable!("planned above")
+                }
                 OverlayKind::TextRun => {
                     let font = match item.material.texture {
                         frame_scene::OverlayTexture::Glyphs { font } => font,
