@@ -127,9 +127,11 @@ order (`1e5bb0` with 21 arguments, `1e6360`, `1e5af0`, `1e6120`,
 `fld`/`fistp` for the timer at body `+204` on the guest's x87 state.
 
 **Projectile `f8de0`.** Asks the waking mover for its displacement
-(`109a00`, `ebx` = the velocity copy), runs the step `f8eb0` (a body,
-so `drive` fuses the call), and adds the displacement to body `+88`
-when `109a00` answered.
+(`109a00`, `ebx` = the velocity copy, which it rewrites), runs the step
+`f8eb0` on that copy, and adds the displacement to body `+88` when
+`109a00` answered. Live it is a typed entry
+(`sim_objects::projectile::update`, object-update.md "Typed guest
+callouts"); the register-level body is its test oracle.
 
 **Projectile step `f8eb0`** (`projectile_step.rs`). `1247` bytes, 39
 calls. The body is retail's basic blocks keyed by address, one
@@ -216,6 +218,12 @@ is removed (`1cae40`, when active) and relinked (`c2d00`); a timed light
 past its definition's lifetime expires (`c3260(handle, 1)`). The array
 header, high-water mark and bitmap are re-read after each light, so
 lights a callee creates or deletes are seen as retail sees them.
+
+Live, the walk `c1400` and the record `c0c80` are typed entries
+(`sim_objects::lights::{walk, record::update}` over
+`sim_bridge::sim_lights`, object-update.md "Typed guest callouts"); the
+register-level bodies below are their test oracles
+(`sim_bridge::sim_lights::tests`).
 
 **Record `c0c80`.** The body is the per-function port of
 `LIGHT_RECORD_UPDATE` (kept as the oracle `oracle.light_record` in

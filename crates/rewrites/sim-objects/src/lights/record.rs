@@ -28,10 +28,11 @@
 //! weight, `d4` and `e0` the two colour triples, `ec` radius, `f0` and
 //! `f4` the modulation outputs.
 
+use std::future::Future;
+
 use sim_world::Handle;
 
-use super::{LightHost, LightRecord, LightTable, field, flag, unlink};
-use crate::table::ObjectTable;
+use super::{LightHost, LightRecord, LightTable, ObjectAccess, field, flag, unlink};
 
 const NONE: u32 = u32::MAX;
 
@@ -124,23 +125,23 @@ pub trait RecordHost: LightHost {
     fn link_enabled(&self) -> bool;
     /// `OBJECT_FUNCTION_VALUE`, `bad50` and the two `131d60` calls: the
     /// animated path's weight and colours for `owner`.
-    fn animate(&mut self, light: &LightRecord, definition: &[u8], owner: u32) -> Animated;
+    fn animate(&mut self, light: &LightRecord, definition: &[u8], owner: u32) -> impl Future<Output = Animated> + Send;
     /// `17ca10`: the fade curve of function `function` at `t`, over `denominator`.
-    fn fade_curve(&mut self, function: u16, t: u32, denominator: u32) -> u32;
+    fn fade_curve(&mut self, function: u16, t: u32, denominator: u32) -> impl Future<Output = u32> + Send;
     /// `131c20`: colour function `function` between `a` and `b` at `weight`.
-    fn interpolate(&mut self, function: u32, a: [u32; 3], b: [u32; 3], weight: u32) -> [u32; 3];
+    fn interpolate(&mut self, function: u32, a: [u32; 3], b: [u32; 3], weight: u32) -> impl Future<Output = [u32; 3]> + Send;
     /// `baf80`: the root of `owner`'s object tree.
-    fn root(&mut self, owner: u32) -> u32;
+    fn root(&mut self, owner: u32) -> impl Future<Output = u32> + Send;
     /// `b9ce0`.
-    fn owner_test(&mut self, owner: u32) -> bool;
+    fn owner_test(&mut self, owner: u32) -> impl Future<Output = bool> + Send;
     /// `b9d20`.
-    fn owner_test_2(&mut self, owner: u32) -> bool;
+    fn owner_test_2(&mut self, owner: u32) -> impl Future<Output = bool> + Send;
     /// `13b390` for the function at block offset `at` (`08` or `10`).
-    fn evaluate(&mut self, block: &[u8], at: usize, phase: u32, input: u32) -> Evaluated;
+    fn evaluate(&mut self, block: &[u8], at: usize, phase: u32, input: u32) -> impl Future<Output = Evaluated> + Send;
     /// `13bc00`: the packed colour of the function at block offset `10`.
-    fn colour(&mut self, block: &[u8], value: u32) -> u32;
+    fn colour(&mut self, block: &[u8], value: u32) -> impl Future<Output = u32> + Send;
     /// `13bb90` for the source at block offset `at` (`18` or `20`).
-    fn source(&mut self, block: &[u8], at: usize, phase: u32, input: u32) -> u32;
+    fn source(&mut self, block: &[u8], at: usize, phase: u32, input: u32) -> impl Future<Output = u32> + Send;
 }
 
 fn f(bits: u32) -> f32 {
@@ -229,7 +230,7 @@ pub fn channel(n: u32, a: u32, scale: u32) -> u32 {
 /// triple by the colour function and compute the two source outputs.
 /// `block` is the definition's [`DEFINITION_LEN`] bytes from `+c0` on
 /// (`block[0..0x20]`), `handle` the light's handle.
-pub fn modulate<H: RecordHost>(
+pub async fn modulate<H: RecordHost>(
     host: &mut H,
     light: &mut LightRecord,
     block: &[u8],
@@ -252,7 +253,7 @@ pub fn modulate<H: RecordHost>(
     };
     let input = light.u32(at::WEIGHT);
     if dw(block, 4) as i32 > 0 {
-        let e = host.evaluate(block, 0x08, phase, input);
+        let e = host.evaluate(block, 0x08, phase, input).await;
         let mut x = f(e.value);
         if e.flags & 0xf0 == 0 {
             let below = 0.0 > x;
@@ -268,8 +269,8 @@ pub fn modulate<H: RecordHost>(
         light.set_u32(at::RADIUS, b(f(light.u32(at::RADIUS)) * x));
     }
     if dw(block, 0xc) as i32 > 0 {
-        let e = host.evaluate(block, 0x10, phase, input);
-        let packed = host.colour(block, e.value);
+        let e = host.evaluate(block, 0x10, phase, input).await;
+        let packed = host.colour(block, e.value).await;
         for (i, shift) in [16u32, 8, 0].into_iter().enumerate() {
             let n = (packed >> shift) & 0xff;
             let at = at::COLOUR_A + 4 * i;
@@ -277,9 +278,9 @@ pub fn modulate<H: RecordHost>(
         }
     }
     if dw(block, 0x14) as i32 > 0 {
-        let first = host.source(block, 0x18, phase, input);
+        let first = host.source(block, 0x18, phase, input).await;
         light.set_u32(at::OUT, first);
-        let second = host.source(block, 0x20, phase, input);
+        let second = host.source(block, 0x20, phase, input).await;
         light.set_u32(at::OUT + 4, second);
     }
 }
@@ -288,9 +289,9 @@ pub fn modulate<H: RecordHost>(
 /// attenuate by the owner's damage, clamp, and reconcile the active bit
 /// (and with it the link) with the result. A light that is not live does
 /// nothing.
-pub fn update<H: RecordHost>(
+pub async fn update<H: RecordHost, O: ObjectAccess>(
     lights: &mut LightTable,
-    objects: &ObjectTable,
+    objects: &O,
     host: &mut H,
     light: Handle,
 ) {
@@ -304,10 +305,10 @@ pub fn update<H: RecordHost>(
         (owner, _) => owner,
     };
     // The owner's body pointer: nonzero for any slot an object holds.
-    let body_live = owner != NONE && objects.handle_at((owner & 0xffff) as u16).is_some();
+    let body_live = owner != NONE && objects.flags((owner & 0xffff) as u16).is_some();
 
     if r.u16(at::FUNCTION) != 0xffff {
-        let a = host.animate(&r, &definition, owner);
+        let a = host.animate(&r, &definition, owner).await;
         r.set_u32(at::WEIGHT, a.weight);
         triple(&mut r, at::COLOUR_A, a.colour_a);
         triple(&mut r, at::COLOUR_B, a.colour_b);
@@ -316,16 +317,17 @@ pub fn update<H: RecordHost>(
         let ticks = time.tick.wrapping_sub(r.u32(field::CREATED) as i32) as f32;
         let denominator = f32::from(time.ticks_per_second) * f(dw(&definition, def::LIFETIME));
         let function = u16::from_le_bytes([definition[def::FADE_FUNCTION], definition[def::FADE_FUNCTION + 1]]);
-        let curve = host.fade_curve(function, b(ticks / denominator), b(denominator));
+        let curve = host.fade_curve(function, b(ticks / denominator), b(denominator)).await;
         let weight = b((f(k.one) - f(curve)) * f(r.u32(at::BASE)));
         r.set_u32(at::WEIGHT, weight);
         let function = dw(&definition, def::COLOUR_FUNCTION);
-        let colour = |h: &mut H, (from, to): (usize, usize)| {
-            h.interpolate(function, read_triple(&definition, from), read_triple(&definition, to), weight)
-        };
-        let a = colour(host, def::FADE_A);
+        let a = host
+            .interpolate(function, read_triple(&definition, def::FADE_A.0), read_triple(&definition, def::FADE_A.1), weight)
+            .await;
         triple(&mut r, at::COLOUR_A, a);
-        let c = colour(host, def::FADE_B);
+        let c = host
+            .interpolate(function, read_triple(&definition, def::FADE_B.0), read_triple(&definition, def::FADE_B.1), weight)
+            .await;
         triple(&mut r, at::COLOUR_B, c);
         set_radius(&mut r, &definition, weight, k.one);
     } else {
@@ -335,19 +337,19 @@ pub fn update<H: RecordHost>(
         r.set_u32(at::RADIUS, dw(&definition, def::RADIUS + 4));
     }
 
-    modulate(host, &mut r, &definition[BLOCK..], light.raw(), time, k.one, k.byte_scale);
+    modulate(host, &mut r, &definition[BLOCK..], light.raw(), time, k.one, k.byte_scale).await;
 
     // The owner's damage dims the light (`baf80`, then the root's body).
     r.set_u32(at::ATTENUATION, 0);
     if body_live {
-        let root = host.root(owner);
-        if let Some(h) = objects.handle_at((root & 0xffff) as u16) {
-            let body = &objects.get(h).expect("live").body;
-            if body.len() < BODY_DAMAGE + 4 {
+        let root = host.root(owner).await;
+        let slot = (root & 0xffff) as u16;
+        if let Some(kind) = objects.body_u8(slot, BODY_KIND) {
+            let Some(amount) = objects.body_u32(slot, BODY_DAMAGE) else {
                 unimplemented!("lights: update: root object {root:#x} has no damage word in its body");
-            }
-            if (1u32 << (body[BODY_KIND] & 31)) & 3 != 0 {
-                let amount = f(dw(body, BODY_DAMAGE));
+            };
+            if (1u32 << (kind & 31)) & 3 != 0 {
+                let amount = f(amount);
                 if amount > 0.0 && (definition[def::FLAGS] as i8) >= 0 {
                     let atten = unit(amount, f(k.one));
                     r.set_u32(at::ATTENUATION, b(atten));
@@ -393,14 +395,14 @@ pub fn update<H: RecordHost>(
         }
         set_flags16(&mut r, flags | u16::from(flag::ACTIVE));
         *lights.get_mut(light).expect("live") = r;
-        let link = owner == NONE || (!host.owner_test(owner) && host.owner_test_2(owner));
+        let link = owner == NONE || (!host.owner_test(owner).await && host.owner_test_2(owner).await);
         if link && host.link_enabled() {
-            host.link(lights, light);
+            host.link(lights, light).await;
         }
     } else if active {
         if linked {
             *lights.get_mut(light).expect("live") = r;
-            unlink(lights, host, light);
+            unlink(lights, host, light).await;
             let r = lights.get_mut(light).expect("a host callee frees no light");
             let flags = flags16(r);
             set_flags16(r, flags & !u16::from(flag::ACTIVE));
@@ -416,7 +418,8 @@ pub fn update<H: RecordHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::ObjectRecord;
+    use crate::lights::block_on;
+    use crate::table::{ObjectRecord, ObjectTable};
 
     const DEF: u32 = 0xd0d0;
 
@@ -433,13 +436,13 @@ mod tests {
     }
 
     impl LightHost for Host {
-        fn record_update(&mut self, _: &mut LightTable, _: Handle) {}
-        fn link(&mut self, lights: &mut LightTable, l: Handle) {
+        async fn record_update(&mut self, _: &mut LightTable, _: Handle) {}
+        async fn link(&mut self, lights: &mut LightTable, l: Handle) {
             self.calls.push("link".into());
             let r = lights.get_mut(l).unwrap();
             r.set_flags(r.flags() | flag::LINKED);
         }
-        fn list_remove(&mut self, _: Handle, record: u32) {
+        async fn list_remove(&mut self, _: &mut LightTable, _: Handle, record: u32) {
             self.calls.push(format!("remove {record:#x}"));
         }
         fn lifetime(&self, _: u32) -> u32 {
@@ -461,32 +464,32 @@ mod tests {
         fn link_enabled(&self) -> bool {
             self.enabled
         }
-        fn animate(&mut self, _: &LightRecord, _: &[u8], _: u32) -> Animated {
+        async fn animate(&mut self, _: &LightRecord, _: &[u8], _: u32) -> Animated {
             unimplemented!()
         }
-        fn fade_curve(&mut self, function: u16, t: u32, denominator: u32) -> u32 {
+        async fn fade_curve(&mut self, function: u16, t: u32, denominator: u32) -> u32 {
             self.calls.push(format!("fade {function} {} {}", f(t), f(denominator)));
             bits(0.25)
         }
-        fn interpolate(&mut self, _: u32, a: [u32; 3], _: [u32; 3], _: u32) -> [u32; 3] {
+        async fn interpolate(&mut self, _: u32, a: [u32; 3], _: [u32; 3], _: u32) -> [u32; 3] {
             a
         }
-        fn root(&mut self, owner: u32) -> u32 {
+        async fn root(&mut self, owner: u32) -> u32 {
             owner
         }
-        fn owner_test(&mut self, _: u32) -> bool {
+        async fn owner_test(&mut self, _: u32) -> bool {
             self.tests.0
         }
-        fn owner_test_2(&mut self, _: u32) -> bool {
+        async fn owner_test_2(&mut self, _: u32) -> bool {
             self.tests.1
         }
-        fn evaluate(&mut self, _: &[u8], _: usize, _: u32, _: u32) -> Evaluated {
+        async fn evaluate(&mut self, _: &[u8], _: usize, _: u32, _: u32) -> Evaluated {
             unimplemented!()
         }
-        fn colour(&mut self, _: &[u8], _: u32) -> u32 {
+        async fn colour(&mut self, _: &[u8], _: u32) -> u32 {
             unimplemented!()
         }
-        fn source(&mut self, _: &[u8], _: usize, _: u32, _: u32) -> u32 {
+        async fn source(&mut self, _: &[u8], _: usize, _: u32, _: u32) -> u32 {
             unimplemented!()
         }
     }
@@ -523,7 +526,7 @@ mod tests {
         let mut t = LightTable::new(4, 0x696c);
         let h = t.alloc(light(1, NONE)).unwrap();
         let mut host = host();
-        update(&mut t, &ObjectTable::default(), &mut host, h);
+        block_on(update(&mut t, &ObjectTable::default(), &mut host, h));
         let r = t.get(h).unwrap();
         assert_eq!(f(r.u32(at::WEIGHT)), 0.5);
         // (1 - 0.5) * 1 + 3 * 0.5
@@ -541,8 +544,8 @@ mod tests {
         let (on, off) = (t.alloc(light(1, NONE)).unwrap(), t.alloc(light(0, NONE)).unwrap());
         let mut host = host();
         host.enabled = false;
-        update(&mut t, &ObjectTable::default(), &mut host, on);
-        update(&mut t, &ObjectTable::default(), &mut host, off);
+        block_on(update(&mut t, &ObjectTable::default(), &mut host, on));
+        block_on(update(&mut t, &ObjectTable::default(), &mut host, off));
         assert_eq!(flags16(t.get(on).unwrap()), 1 | 2);
         assert_eq!(flags16(t.get(off).unwrap()), 0);
         assert!(host.calls.is_empty());
@@ -557,7 +560,7 @@ mod tests {
         for i in 0..3 {
             host.definition[0x64 + 4 * i..0x68 + 4 * i].copy_from_slice(&0f32.to_le_bytes());
         }
-        update(&mut t, &ObjectTable::default(), &mut host, h);
+        block_on(update(&mut t, &ObjectTable::default(), &mut host, h));
         assert_eq!(flags16(t.get(h).unwrap()), 1);
         assert_eq!(host.calls, ["remove 0x77"]);
     }
@@ -578,7 +581,7 @@ mod tests {
             let h = t.alloc(light(1, owner.raw())).unwrap();
             let mut host = host();
             host.tests = tests;
-            update(&mut t, &objects, &mut host, h);
+            block_on(update(&mut t, &objects, &mut host, h));
             assert_eq!(host.calls.len(), usize::from(linked), "{tests:?}");
         }
     }
@@ -595,7 +598,7 @@ mod tests {
         let mut t = LightTable::new(4, 0x696c);
         let h = t.alloc(light(1, owner.raw())).unwrap();
         let mut host = host();
-        update(&mut t, &objects, &mut host, h);
+        block_on(update(&mut t, &objects, &mut host, h));
         let r = t.get(h).unwrap();
         assert_eq!(f(r.u32(at::ATTENUATION)), 0.25);
         // 0.75 of 0.5, 0.25 and 1.
@@ -612,7 +615,7 @@ mod tests {
         // Lifetime 2 s at 30 ticks per second: 60 ticks; 60 elapsed.
         host.definition[def::LIFETIME..def::LIFETIME + 4].copy_from_slice(&2.0f32.to_le_bytes());
         host.definition[def::FADE_FUNCTION] = 7;
-        update(&mut t, &ObjectTable::default(), &mut host, h);
+        block_on(update(&mut t, &ObjectTable::default(), &mut host, h));
         assert_eq!(host.calls[0], "fade 7 1 60");
         // (1 - 0.25) * base 0.5
         assert_eq!(f(t.get(h).unwrap().u32(at::WEIGHT)), 0.375);
