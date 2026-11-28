@@ -1,7 +1,7 @@
 # Render loop (the retail front-end)
 
-Status: Built. The read of the four orchestrators is reference; of the code, only the render-state list port (`engine::render_loop::states::RenderStates`) is placed, by the native world's BSP walk.
-Code: `crates/rewrites/engine/src/render_loop.rs` and `render_loop/` (addresses, record layouts, `states`, `layer`); `crates/rewrites/render-bridge/src/render_loop.rs` (`world_states`). Tests: `crates/rewrites/engine/tests/states_differential.rs`.
+Status: Built. The guest's four view entries are Rust ("One frame"), so no guest render loop runs. The read of the four orchestrators is reference; of their code, only the render-state list port (`engine::render_loop::states::RenderStates`) is placed, by the native world's BSP walk.
+Code: `crates/rewrites/render-bridge/src/one_frame.rs` (the one frame); `crates/rewrites/engine/src/render_loop.rs` and `render_loop/` (addresses, record layouts, `states`, `layer`); `crates/rewrites/render-bridge/src/render_loop.rs` (`world_states`). Tests: `crates/rewrites/engine/tests/states_differential.rs`.
 Switch: none. The native world runs the state list under `impl.render.native` ([switches.md](../runtime/switches.md)).
 
 This page holds the read of the four orchestrators in the 1.0 XBE, the
@@ -14,6 +14,45 @@ layouts here. The Rust ports of `render_views`, `render_game_view`,
 disassembly, `h2 disasm`), **Test**, **S** (supposed).
 
 No game data here: addresses and offsets are research points.
+
+## One frame
+
+One render pipeline: native-render's frame graph
+(`native_render::frame_graph`). `render_bridge::one_frame` implements the
+guest's four view entries, each `replaces_guest`, so their bodies and
+what only they reach drop out of the lift.
+
+| Entry | Guest | Rust |
+|---|---|---|
+| `render_game_views` `0x002234e0` | the view records, `render_views` `0x0002b5d0`, per record `render_game_view` `0x0002b790` or the alternate view `0x0002c790` | the records (`engine::view_records`), the frame counter `0x004ba034`, then the first record's gap |
+| outside view `0x002232a0` | `0x0002c8a0`: view begin, view setup, movie `0x00156040`, UI walk `0x00147af1`, loading text `0x00213f10`, `0x00214940`, view end | gap |
+| loop view `0x0002ca00` (from `0x0012b6f0`) | view setup, draw callback `0x002233a0`, view end | gap |
+| side view `0x0002c560` (from `0x002b0e12`) | a view with its own `render_scene_passes` | gap |
+
+```text
+render_frame_and_present (Rust)
+  world skip 0x00068290 (guest)
+  game views -> one_frame::game_views   records, counter, gap
+  or outside -> one_frame               gap
+frame graph walk
+  bind SceneColour + SceneDepth, clear (FRAME_TARGETS, FRAME_CLEAR)
+  stages from the frame's scene (scene-extract, frame-scene)
+```
+
+The frame graph owns the frame's targets, binds and clears: its walk
+opens on `FRAME_TARGETS`, cleared with `FRAME_CLEAR`. Views, passes and
+their draws come from the frame's scene.
+
+A frame with no producer yet panics, named:
+
+| Panic | Cause |
+|---|---|
+| `one_frame: game view <n>: no scene view build ...` | no Rust view build (camera `0x0002f970`, visibility `0x00040e90`) or stage producers for a game view |
+| `one_frame: alternate view <n> (kind <k>): ...` | no producer for the HUD and UI over the views |
+| `one_frame: outside view: ...` | no producer for the menus, the movie or the loading text |
+| `one_frame: loop view 0x0002ca00: ...` | no producer for the frame loop's draw callback |
+| `one_frame: side view 0x0002c560: ...` | no producer for the side view's passes |
+| `one_frame: view records: <refusal>` | `engine::view_records::build` refused the frame |
 
 ## The call tree (Code)
 
@@ -111,7 +150,9 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   depth range `0x00485adc`/`0x00485ae0` (mode 1 takes the record's float
   as the near, mode 2 as the far and binds and clears target `0x12`),
   sets the viewport's depth to it and the depth clip control to 0.
-  `render_bridge::scene_begin` implements it: no guest body runs.
+  It is cut with the frame ("One frame"); `render_bridge::scene_begin`
+  implements its depth range push `0x00015720` for the callers outside
+  the cut.
 - **Early-outs.** `0x000289e0` and `0x00159610` (AL), then the visibility
   `0x00040e90` (EAX the fifth argument), then kind 5.
 - **Base layers.** For kinds 1 and 2: layers 1, 3, 5, 8 and 20, each gated
@@ -131,10 +172,10 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   combiner block `0x00484f68` for the mode and sets it (`0x0001ccf0`),
   sets Halo's render states through `0x000222d0`, and loads, fills and
   commits the decal vertex program (`0x0001cc30`, `0x0001c620`,
-  `0x0001c710`, block `0x0051f0f0`). `render_bridge::pass_setup`
-  implements the setup, `0x0001ccf0`, `0x0001c590` and `0x0001c710` for
-  every caller; `0x00014390` and the declaration build `0x0001c330` run as
-  guest calls (memory only).
+  `0x0001c710`, block `0x0051f0f0`). The setup is cut with the frame;
+  `render_bridge::pass_setup` implements `0x0001ccf0`, `0x0001c590` and
+  `0x0001c710` for the callers outside the cut, the declaration build
+  `0x0001c330` a guest call (memory only).
 
 | mode | combiner words (index: value) | states `0x3b`, `0x3e`, `0x3f`, `0x4a` |
 |---|---|---|
@@ -144,7 +185,6 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
 | 5 | 1 `0x1c0d0000`, 10 `0xff`, 35 `0x182b200b`, 53 `0x11002` | 1, 1, `0x303`, `0x8006` |
 | 6 and up | 8 1, 43 `0x00ff0000`, 53 `0x11001` | `0x3b` 0 only |
 
-  `pass_setup::combiner_words` has every word.
 - **Late passes** (not for kind 2): `0x0003ede0` between two state calls
   when `0x0048575c` is set, `0x00025d50` and layer 16 (fog), `0x0003ba90`
   and layer 6 unless bit 4 of `0x004b9fe0` (then `0x0003c3c0`),
@@ -163,14 +203,15 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   stipple back to full when `[0x004b8494]` is off 1.0, turns cull off and
   depth on, clears and commits the stage textures (`0x0001cf50`), sets an
   empty combiner and the context's vertex program, then outside view
-  kinds 4 to 7 walks the flares (`0x00020bb0`). `render_bridge::flare_setup`
-  implements it and the stage texture commits `0x0001cf50` (changed
-  stages) and `0x0001cf80` (all four) for every caller.
+  kinds 4 to 7 walks the flares (`0x00020bb0`). It is cut with the
+  frame; `render_bridge::flare_setup` implements the stage texture
+  commits `0x0001cf50` (changed stages) and `0x0001cf80` (all four) for
+  the callers outside the cut.
 - **Flare draw pass.** `0x0002df00` (the post's last call) makes the same
   setup with blending on (`0x302`, 1, `0x8006`) and depth off, its own
   two-stage combiner, then the walk with `0x0002e9e0` that lists the
-  visible glows at `0x004c19c4`, and each glow. `render_bridge::flare_setup`
-  implements it; the glows go through `native_flare_draw::late_glow`.
+  visible glows at `0x004c19c4`, and each glow. It is cut with the
+  frame; `native_flare_draw::late_glow` draws a glow.
 - `0x00013630` on every exit.
 - **Registers.** `xmm1` is set before `0x0002afa0` (which passes it on
   to its own callee), so the port carries `xmm1` as well as `xmm0`.

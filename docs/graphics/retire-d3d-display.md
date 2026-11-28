@@ -1,7 +1,7 @@
 # Retiring D3D: movies, frames outside a game view and the display (R8)
 
-Status: Partly built. The frame step, the movie's picture, the present (in the frame step and the three frame loops outside it, made in Rust with no guest present), the frame tail, the frame's finish and the view setup and view end are native, the frame wait calls no D3D entry, and every render target and depth surface is the frame graph's, by role; a frame tail or view setup it does not cover keep the guest's D3D calls, each under a named `render.residual` row.
-Code: `crates/rewrites/render-bridge/src/render_frame.rs` (the frame step), `native_targets.rs` (the finish), `render_frame/publish.rs` (the present), `crates/platform/bink-hle/src/display.rs` and `crates/rewrites/render-bridge/src/native_movie.rs` (the movie), `crates/extensions/game/src/movie_display_glue.rs` and `hud_overlay::place_movie` (the glue), `render_frame::loop_present` (the frame loops' present), `frame_tail.rs` with `hud_overlay::place_tail` and `frame_scene::OverlayKind::Hold` (the frame tail), `view_setup.rs` (the view setup and view end), `native-render/src/frame_graph/targets.rs`, `native_targets::role`, `d3d::Device::make_target` and `d3d::threaded::owner::TargetStore` (the graph's targets), `residual_census::REGISTRY` (the rows). Tests: in each, `the_frame_finish_makes_no_d3d_entry` (`native_targets.rs`), `a_frame_with_a_screen_effect_makes_no_d3d_entry` and `uncovered_tails_are_refused_by_name` (`frame_tail.rs`), `the_view_setup_makes_no_d3d_entry`, `uncovered_setups_are_refused_by_name` and `a_check_compares_the_guest_bodys_state` (`view_setup/tests.rs`), `the_graph_owns_its_targets_across_frames` (`frame_graph/targets.rs`), `a_held_texture_survives_into_the_next_frame` (`native-render/src/ui_gpu.rs`), `the_frame_wait_is_outside_the_render` and `the_frames_own_calls_are_named_rows_inside_and_outside_the_frame_step` (`residual_census.rs`), `the_present_is_made_in_rust_not_called` (`render_frame.rs`), `a_changed_display_is_latched_as_the_guest_latches_it` (`render_frame/publish.rs`) and `a_native_display_takes_the_picture_and_leaves_the_guest_texture_alone` (`crates/platform/bink-hle/tests/synthetic.rs`).
+Status: Partly built. The frame step, the movie's picture and the present (in the frame step and the three frame loops outside it, made in Rust with no guest present) are native, the frame wait calls no D3D entry, and every render target and depth surface is the frame graph's, by role. The guest's view entries are Rust ([render-loop.md](render-loop.md#one-frame)), so the view setup, the view end, the frame tail and the frame's finish under them do not run.
+Code: `crates/rewrites/render-bridge/src/render_frame.rs` (the frame step), `render_frame/publish.rs` (the present), `crates/platform/bink-hle/src/display.rs` and `crates/rewrites/render-bridge/src/native_movie.rs` (the movie), `crates/extensions/game/src/movie_display_glue.rs` and `hud_overlay::place_movie` (the glue), `render_frame::loop_present` (the frame loops' present), `one_frame.rs` (the view entries), `frame_tail.rs` with `hud_overlay::place_tail` and `frame_scene::OverlayKind::Hold` (the freeze frame), `view_setup.rs` (the view arithmetic), `native-render/src/frame_graph/targets.rs`, `native_targets::role`, `d3d::Device::make_target` and `d3d::threaded::owner::TargetStore` (the graph's targets), `residual_census::REGISTRY` (the rows). Tests: in each, `a_frame_with_a_screen_effect_makes_no_d3d_entry` and `uncovered_tails_are_refused_by_name` (`frame_tail.rs`), `the_transform_is_the_bodys_arithmetic` and `the_viewport_scales_the_window` (`view_setup/tests.rs`), `the_graph_owns_its_targets_across_frames` (`frame_graph/targets.rs`), `a_held_texture_survives_into_the_next_frame` (`native-render/src/ui_gpu.rs`), `the_frame_wait_is_outside_the_render` and `the_frames_own_calls_are_named_rows_inside_and_outside_the_frame_step` (`residual_census.rs`), `the_present_is_made_in_rust_not_called` (`render_frame.rs`), `a_changed_display_is_latched_as_the_guest_latches_it` (`render_frame/publish.rs`) and `a_native_display_takes_the_picture_and_leaves_the_guest_texture_alone` (`crates/platform/bink-hle/tests/synthetic.rs`).
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md). Off, the frame is the guest's and the movie fills and draws the guest's texture.
 
 Slice R8 of [retire-d3d.md](retire-d3d.md). `render_frame_and_present` `0x00223240` is Rust: the frame step calls each part of the guest's frame in its order, so each part goes native in place. The exit: from boot to gameplay and back to the menu, `render.residual`'s `d3d_entries` grow only under `outside_render`. R7 owns the menus, R6 the HUD; R8 takes the frame itself, the movie, and what neither draws.
@@ -65,38 +65,23 @@ The tick `0x00156040` is the movie's: the service's stop path (`0x001565a0`, `0x
 
 ## Frames outside a game view
 
-`0x002232a0` draws what is not a game view: the menus, the loading screen and the movie. The tick `0x00156040` has two callers, `0x0002bc31` and `0x0002c99d` (**Code**; **S**: which views they sit in). Its draws are the overlay producers' ([native-post-hud.md](native-post-hud.md#the-fade-the-bars-and-the-loading-screen), [native-menus-overlay.md](native-menus-overlay.md)) and the movie's. Its own setup (the target, the clear, the viewport, through `0x0002c8a0`) is the view setup's ([below](#the-view-setup-and-view-end)).
+`0x002232a0` draws what is not a game view: the menus, the loading screen and the movie. The tick `0x00156040` has two callers, `0x0002bc31` and `0x0002c99d` (**Code**; **S**: which views they sit in). Its draws are the overlay producers' ([native-post-hud.md](native-post-hud.md#the-fade-the-bars-and-the-loading-screen), [native-menus-overlay.md](native-menus-overlay.md)) and the movie's. `one_frame` implements it; with no producer yet it panics, named `one_frame: outside view: ...` ([render-loop.md](render-loop.md#one-frame)).
 
-The `views`, `outside_view` and `frame_loop` rows reach D3D only through two shared calls, the view setup `0x000132d0(view)` (`ret 4`; callers `0x0002c990` in `0x0002c8a0`, `0x0002cafd` in `0x0002ca00`, `0x00013c60` in the view end, and `0x0002bc1b`, `0x0002c755`, `0x0002c863` in the game views) and the view end `0x00013c20()` (`ret`; the tail of each caller above: `0x0002bc36`, `0x0002bcb8`, `0x0002c76e`, `0x0002c889`, `0x0002c9e4`, `0x0002cb0f`). Both are Rust ([below](#the-view-setup-and-view-end)), so the three rows are `kept`: their work is only what a refused setup's body does.
+The view setup `0x000132d0(view)` and the view end `0x00013c20()` are called only under the four view entries (callers `0x0002c990` in `0x0002c8a0`, `0x0002cafd` in `0x0002ca00`, `0x00013c60` in the view end, and `0x0002bc1b`, `0x0002c755`, `0x0002c863` in the game views), so they do not run.
 
 ## The view setup and view end
 
-`render_bridge::view_setup` implements both (`points::RENDER_VIEW_SETUP`, `RENDER_VIEW_END`), placed by `native_targets` with its host. The setup is planned from guest memory with nothing written (`plan`), then made (`apply`): the game-side words, then the device's calls in the body's order through `native_targets::Host`, staged in the guest stack below the call as the body's frame would hold them (**Code** `0x000132d0..0x0001344d`):
+Both are cut with the frame ([render-loop.md](render-loop.md#one-frame)): the frame graph binds and clears the frame's targets. `render_bridge::view_setup` keeps the setup's view arithmetic, read from guest memory, which the ocean reflection and the target bind use:
 
-| Guest | What it does | The cut |
-|---|---|---|
-| `rep movsd` | the view's `0x298` bytes to the render context `0x00485600`; `[0x004858b8]` = `0x12` for view kind `+2` = 1, else 0 | the same writes; kind 1 refused (`target`) |
-| `0x00015370` (BX 0, its case 0 only) | `[0x004b843c]` = 0, `SetRenderState_StencilEnable(0)`, word `[0x00467010]` = 0 | the writes, `Host::render_state(144, 0)` |
-| | `[0x005093b4]` = `0x901`, `[0x005093b8]` = `0x900` | the same writes |
-| `0x00012fa0` (ECX `+0x18`, EAX `+0x8c`, byte `+7`, word `+2`), `ret 8` | `0x00012d50` with BL 0: the device's clip range `+0x1c10` = `[0x0045dbc0] * [0x00485adc]`, `+0x1c14` = `[0x00485ae0]`, `+0x1c18` bit 1, the viewport push `0x003f6190`, the view-projection rows; then 48 words to `c[-96]` (`SetVertexShaderConstantNotInlineFast`), shadowed at `0x00407738` unless `[0x00404fe8]` bit 4 | `view_setup::transform` (the rows as `aux_depth::rows` orders them, the view's words from `+0xc4` and `+0x18`, the window's mapping); `Host::constants(0, 48)`. The clip words and the viewport push only fed D3D and are not made |
-| `0x00014bc0(1, [0x004858b8], 0)` | view kind 1's target `0x12`: `0x0001cd30` with the cache's surface `0x0001dcf0(0x12)` (`0x004b4b58 + 0x98 * 0x12`, its `+0x18` when `+0x88` is set, `+0x95` clear and `+0x78` above 0, else null), `[0x00509364]`, flag 0; any other kind's target 0: `[0x0050935c]`, `[0x00509364]`, flag 1. The viewport: 128 square for view kind 2; 640 x 480 on the screen target `0x00025960` (`0x14`, `0x12` or -1) with `+7`; else the window `0x00485648` times the scale (1.0 on the screen target), each `_ftol`'d | `native_targets::cut_select` with `view_setup::cached`; `Host::viewport` with `view_setup::viewport` |
-| `0x00014b60`, with `+8` set | flags 1, or `0x61` with the colour `0x00131ed0(0x0048560c)` when `[0x004670cd]` is 0; Z 1.0. At target 0 with `+7`, the prelude `0x00014ac0` first: the device's viewport `+0xee0` saved, `SetViewport(0, 0, 640, 480, 0, 1)`, `Clear(0xf0, 0)`, the saved viewport set again | `native_targets::cut_clear` and `native_targets::prelude`, through `Host::viewport` and `Host::clear`; the viewport put back is the one the host holds (`Host::bound`) |
-| the raw push | method `0x1af0`, four words: 0, `[0x0045dbbc]`, `[0x0045dbc0]`, `[0x0045e3b0]` (`MakeRequestedSpace` at the limit) | not made: the push only fed D3D |
-| `[0x004b8428]` = `0x1b02` | `SetRenderState_FillMode(0x1b02)` | the write, `Host::render_state(139, 0x1b02)` |
-| `[0x004670bc]` = 1, `0x00016b10` (ESI `0x00485b48`) | the draw state's reset; `0x00018900` when `+0x24` is set: the 5-byte entries (slot, value) its `+0x11c` names, below slot `0x5c` `SetRenderState_Simple` with the header at `0x0043e6f0` and the slot's word at `0x00407498`, below `0x88` the dirty bits at `0x0043e4d0` or'd into `[0x00407490]` and the word, the rest their setter | the same writes; `view_setup::restore_list`, `Host::simple_state`, `Host::render_state`, after the fill mode |
-| with `+0x26c` set | `0x48` words from `+0x14c` to `0x0048574c`; `0x00025a10`: 24 words to `c[-84]` (shadowed at `0x004077f8`), the fog colour `0x00131ed0(+0x168)` to `[0x004b8424]` and `SetRenderState_FogColor`, then `0x00027aa0` | `view_setup::fog`; `Host::constants(12, 24)`, `Host::render_state(138, colour)`; with `+0x1b8` not 0 or -1, `0x00027aa0` (the fog's effect: game code, no D3D) through `fog_effect::run`, last |
+| Guest | Rust |
+|---|---|
+| `0x00012fa0`: the view-projection rows (`0x00012d50`, BL 0), the view's words from `+0xc4` and `+0x18`, the window's screen mapping, 48 words to `c[-96]` | `view_setup::transform` |
+| `0x00014bc0`'s viewport: 128 square for view kind 2; 640 x 480 on the screen target with `+7`; else the window times the scale (1.0 on the screen target), each `_ftol`'d | `view_setup::viewport` |
+| the screen target `0x00025960` (`0x14`, `0x12` or -1) | `view_setup::screen_target` |
+| the cache's surface `0x0001dcf0(n)` (`0x004b4b58 + 0x98 * n`, its `+0x18` when `+0x88` is set, `+0x95` clear and `+0x78` above 0, else null) | `view_setup::cached` |
+| the clear colour `0x00131ed0`: red, green and blue times `[0x0045dc38]`, each `fistp`'d to a byte | `view_setup::pack` |
 
-The view end (**Code** `0x00013c20..0x00013cc6`): with `[0x004ba04c]` above 1, `D3DDevice_Clear(0, 0, 0x80, 0, 1.0, 0)` through `Host::clear`; the view stack `[0x0046701c]` popped; a view left (`0x004850d0 + 0x298 * n`), the setup above for it in Rust (`view_setup::setup`), its kind to `[0x004b9ed4]`, its `+0x14c` to `0x004b9ef0` and `+0x18` to the camera `0x004b9da0`, and its camera `0x0002f970` and `0x0002fd90` (`view_camera::update`, `view_camera::finish`). No guest body runs; it returns with EAX, ECX, EDX and the XMM registers as the camera leaves them.
-
-`render_bridge::view_camera` ports the end's camera bit for bit, the callees included: `update` is `0x0002f970` (the window over the viewport to the 16-byte local, the lens byte `[0x004ba019]`, the `+0x58` lens or `+0x68` shift) and `finish` is `0x0002fd90` (the projection `0x0002fb70` through `engine::view_projection`, the axes and position to `0x004b9e48`, their inverse `0x00141590` to `0x004b9e14`, the offsets and the clip rows to `+0xbc`). Each writes guest memory in the body's order, the local included, and leaves the bodies' dead frames alone. SSE follows x86's NaN rules; the x87 parts run at double precision, where `f64` is exact for these operands, and an x87 NaN is refused (`x87`). Both need MXCSR `0x1f80` (sticky flags aside) and `finish` the x87 control word `0x027f`, else `simd` or `x87`.
-
-`render_bridge::fog_effect::run` ports the fog's effect `0x00027aa0` bit for bit, its callees included: the wind `0x00028580` with its normalise `0x0002b400`, the transforms' inverse `0x00141590` and product `0x00142a60`, and the CRT's `floor` `0x00321099`, `_ftol` `0x00322b0c` and `pow` `0x00372d48`. SSE runs on the `simd` model under the caller's MXCSR, the x87 on the `x87` model under its control word from an empty stack. Every write is staged and made at the end in the body's order, so a refusal writes nothing: `x87` (an unmasked x87 exception, or one the model cannot make), `simd` (an unmasked SSE exception raised), `floor_nan` (a NaN to `floor`, the CRT's error path), `idiv` (a layer count of 0), `unread`, `unwritable`.
-
-No guest body of the setup or the end runs. A case the cut cannot make panics, named `view_setup: <cause>` or `view_end: <cause>`: `host` (none installed), `device` (a refused call), `unread`, `unwritable`. `render.scene` counts `view_setup_calls` and `view_end_calls`.
-
-The bind and the clear land on the frame graph's targets ([below](#the-graphs-targets)).
-
-**S**: that the FPU's precision makes the product of two floats exact in `0x00131ed0`'s `fistp` (it is in 53 or 64 bits); that nothing reads the guest stack below the call that the cut stages its arguments in.
+**S**: that the FPU's precision makes the product of two floats exact in `0x00131ed0`'s `fistp` (it is in 53 or 64 bits).
 
 Three frame loops run outside `0x00223240` (**Code**):
 
@@ -112,9 +97,9 @@ The frame's own calls:
 
 | Row | Entry | Status | What it still holds |
 |---|---|---|---|
-| `views` | `render_views` `0x0002b5d0` | `kept` | a refused view setup's or view end's body |
-| `outside_view` | `0x002232a0` | `kept` | the same, for `0x0002c8a0`'s view |
-| `frame_loop` | `0x0012b6f0` | `kept` | the same, for its view `0x0002ca00` |
+| `views` | `render_game_views` `0x002234e0` | Rust | nothing: `one_frame`, a named gap past the records |
+| `outside_view` | `0x002232a0` | Rust | nothing: `one_frame`, a named gap |
+| `frame_loop` | `0x0012b6f0` | `kept` | nothing below its view `0x0002ca00`: `one_frame`, a named gap |
 | `present` | `0x00013f10` | `kept` | nothing: the present is made in Rust ([below](#the-final-display)) |
 
 ## The final display
@@ -150,7 +135,7 @@ The frame's own calls:
 - `0x004c1a18` is left as it is: the native draw sets no state, so it has none to restore.
 - The frame step holds a named continuation across each guest call of the frame, as `sim-frame` does.
 - The present skips `0x003f9df0(1, 1)`. **S**: that nothing sets another back buffer scale for the next frame to inherit.
-- The frame tail `0x00013b90` runs inside `render_views` before the present, and does nothing unless `0x0001fd20` returns a record with `+0xa4` above `[0x0045dbd8]`. A native tail's overlay files nothing; a kept tail's native fans file nothing, and a refused fan carries `overlay` and keeps the frame ([below](#the-frame-tail)).
+- The frame tail `0x00013b90` is called inside `render_views` before the present, so it is cut with the frame. Its freeze frame does nothing unless `0x0001fd20` returns a record with `+0xa4` above `[0x0045dbd8]` ([below](#the-frame-tail)).
 
 ## The frame tail
 
@@ -164,7 +149,7 @@ The frame's own calls:
 | `+0xa0` set, target `0x12` live (`0x0001de20`) | the copy `0x000351a0([0x004858b8], 0x12)`, then `0x0001fd00` (`+0xa0` = 0); refused: `0x0001fcd0` (the record zeroed, `[0x004b569d]` = 1 when `[0x004b5690]` is set) | the target switch `0x00014bc0` (through the native select `0x0001cd30`, then `0x003fdb20` and `SetViewport` `0x003f8100`), `SetTexture` through `0x00014f60`, render states `0x000222d0` (`0x3b`, `0x3c`, `0x90`), `0x003f59b0(0)`, `0x003f53d0(0)`, the combiner `0x0001ccf0`, the vertex program `0x0001c590`, then `0x00034a90`'s states and fan |
 | always, after | the composite `0x00022070(+0xa4, +0xa8)`: an alpha from both through `0x00372d48` (`pow`), packed `<< 24` into the PSDEF constant `0x00485014`; target `0x12` over `[0x004858b8]` with blend mode 7 | `SetTexture`, the combiner, `0x00034a90`'s states and fan |
 
-`render_bridge::frame_tail` implements `0x00013b90` (`RENDER_FRAME_TAIL`, placed by `native_targets`) with no guest D3D entry:
+The tail is cut with the frame ([render-loop.md](render-loop.md#one-frame)). `render_bridge::frame_tail` is its producer, for the one frame to call, with no guest D3D entry:
 
 | Guest | Rust |
 |---|---|
@@ -177,34 +162,22 @@ The frame's own calls:
 
 `hud_overlay::place_tail` places the list as one unfitted overlay pass over the bound target. A frame with no copy samples the texture an earlier frame kept.
 
-No guest body of the tail runs. A tail it does not cover panics, named `frame_tail: <cause>`:
+A tail `frame_tail::setup` does not cover is named:
 
 |---|---|
-| `host` | no host installed |
 | `target` | `[0x004858b8]` is not target 0, or target 0's colour `[0x0050935c]` is not the bound one (the select's cache `[0x0051f3f4]`) |
 | `size` | target 0 has no size |
 | `window` | the window is empty or outside target 0 |
 | `blend` | blend mode 7 is past the tables or names the constant colour |
 | `unread` | a word that does not read |
-| `x87`, `simd` | `0x0001fd20`'s x87 or SSE meets an operand or mode its model cannot make exactly (an unmasked exception, a NaN beside a denormal, a tiny inexact product) |
-| `memory` | `0x0001fd20` reads or writes an unmapped word |
 
-`frame_tail_calls`, `frame_tail_native`, `frame_tail_copies` and `frame_tail_composites` count the tails. `frame_tail_refused_pass` counts a pass the host did not place (a pending copy is then refused as `0x0001fcd0` refuses it); `frame_tail_refused_hold` a copy with no texture or over a target that cannot be copied, `frame_tail_refused_held` a composite whose held texture or combiner the GPU did not take.
+`frame_tail_refused_pass` counts a pass the host did not place (a pending copy is then refused as `0x0001fcd0` refuses it); `frame_tail_refused_hold` a copy with no texture or over a target that cannot be copied, `frame_tail_refused_held` a composite whose held texture or combiner the GPU did not take.
 
-**S**: that nothing else reads target `0x12`; that the state the guest's copy and composite leave (texture stage 0, the stage caches, the viewport) is not read before the next frame sets its own; that a fade whose copy was native is not composited by a kept tail (it would sample target `0x12`, never filled).
+**S**: that nothing else reads target `0x12`; that the state the guest's copy and composite leave (texture stage 0, the stage caches, the viewport) is not read before the next frame sets its own.
 
 ## The frame's finish
 
-`0x00013cd0` (`ret`, three callers: `render_views` `0x0002b6f7` after the tail, `0x0002c9e9`, `0x0002cb14`) is Rust with the native targets (`native_targets::cut_finish`, `points::RENDER_FRAME_FINISH`), with no guest D3D entry:
-
-| Guest | The cut |
-|---|---|
-| `[0x0051f3d8..0x0051f3e8]` = 0, `[0x00467004]` = -1 | the same writes |
-| `0x0001cf50`: `D3DDevice_SetTexture(stage, 0)` for each stage whose `[0x0051f3c8 + 4 * stage]` is not 0, then that word 0 | `Device::set_texture` through the host, then the word |
-| `[0x00408338]` = 0; the index buffer `[device + 0x7a0]` loses `0x80000`, `D3D_DestroyResource` when no reference is left; `+0x7a0` and `+0x1c` 0 | the same writes but the index buffer's: that is the guest device's own state, and no device exists |
-| tail jump to `D3DDevice_SetPixelShader(0)` | `Device::set_pixel_shader` through the host |
-
-No guest body of the finish runs. A finish the cut cannot make panics, named `frame_finish: <cause>`: `host`, `device` (a refused set), `unread`, `unwritable`. `render.scene` counts `frame_finish_calls`.
+`0x00013cd0` (`ret`) has three callers, all under the four view entries: `render_views` `0x0002b6f7` after the tail, `0x0002c9e9` in `0x0002c8a0` and `0x0002cb14` in `0x0002ca00`. It is cut with the frame and does not run: its stage, index-buffer and pixel-shader resets only fed the guest device.
 
 ## The water end
 
@@ -340,11 +313,9 @@ Tests: `a_resize_writes_the_table_and_both_headers`, `the_end_writes_the_saved_s
 
 - A movie on screen with the native display: its placement against the guest's draw at 1x and at render scale.
 - That `d3d_entries` grow only under `outside_render` from boot to gameplay and back (the R8 exit); it needs R1 to R7.
-- The view setup in a game: its frames on screen against the guest's, a view of kind 1 and a scaled view among them.
 - The graph's targets in a game: which headers panic `d3d targets: <header> has no role`, and whether two levels of one entry's texture are ever bound at once.
-- The frame tail in a game: a screen effect's freeze frame on screen against the guest's, at 1x and at render scale, and `frame_tail_native` against `frame_tail_calls`; a tail with a view of kind 1 panics (`target`).
+- The freeze frame once the one frame calls its producer: on screen against the guest's, at 1x and at render scale.
 - What a frame loop shows over a map load: no scene is sealed outside the frame step.
-- The frame's finish in a game: whether a `release` panics.
 - The water end's ocean in a game (Delta Towers' bay is one): its pass on screen against the guest's, its copy on `Game(0x16)`, and which steps panic `water ocean: <cause>` (bit 19's reflection: the sky in `Game(0x15)` mirrored, and whether the native sky's replay draws with no depth bound).
 - The brightness: a changed brightness setting changes the window's gamma (`display::ramp`, `gfx::display_gamma`).
 - Snapshot quiescence with the frame step's continuations.

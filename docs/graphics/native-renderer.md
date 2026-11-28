@@ -483,13 +483,11 @@ counted once; runtime counts depend on visibility and admissions):
 | Alternate view | view setup `0x0002c863`, UI call `0x0002c884`, view finish `0x0002c889` |
 | Outside game views | the frame step's call of `0x002232a0`, 2 frame-finish calls, the present `0x00013f10` |
 
-The frame tail at `0x00013b90` copies the view target and composites it, in
-Rust over the overlay ([retire-d3d-display.md](retire-d3d-display.md#the-frame-tail)).
-A tail it does not cover runs the guest's body, each helper scoped by its caller,
-its pushed fans drawn by the native screen-space pass.
-
-Refused draws, a kept tail's setup and a kept frame's `Swap` use the guest path;
-the finish `0x00013cd0` is Rust ([retire-d3d-display.md](retire-d3d-display.md#the-frames-finish)).
+The guest's view entries are Rust ([render-loop.md](render-loop.md#one-frame)):
+the frame tail `0x00013b90` and the finish `0x00013cd0` under them do not run.
+`render_bridge::frame_tail` is the freeze frame's producer, its copy an overlay
+hold and its composite an overlay quad
+([retire-d3d-display.md](retire-d3d-display.md#the-frame-tail)).
 
 The five base target sites are `0x0002bde2`, `0x0002be83`, `0x0002bf0e`,
 `0x0002bf7f` and `0x0002bfe3`. The direct clear is `0x0002be01`; the clear
