@@ -1,18 +1,15 @@
 //! The effects' host (`render_bridge::native_particles`): particles,
-//! contrails, effect quads, the immediate effect leaves and the flares'
-//! fans. A cut setup's Rust material is made and held
-//! ([`material_proof`]). Particles are births of the frame's GPU particle
-//! set (`native_particle_systems`), drawn by the frame graph's slot 9
-//! stage; contrails are items of the view's effects
-//! (`native_effect_items`), drawn by its ribbon stage. The immediate
-//! effect leaves and the flare fans' guest draws have no native stage
-//! yet, so each of their sites panics by name.
+//! contrails, effect quads and billboards' bitmaps. A cut setup's Rust
+//! material is made and held ([`material_proof`]). Particles are births
+//! of the frame's GPU particle set (`native_particle_systems`), drawn by
+//! the frame graph's slot 9 stage; contrails are items of the view's
+//! effects (`native_effect_items`), drawn by its ribbon stage, as are the
+//! light volumes' and lens flare reflections' billboards
+//! (`render_bridge::native_billboards`), whose bitmaps are decoded here.
 
 use std::sync::Arc;
 
 use guest_layout::memory::GuestMemory;
-use native_render::effect_immediate::Site;
-use native_render::flares;
 use render_bridge::effect_materials::Kind;
 use render_bridge::native_particles::{Call, Host, Producer};
 
@@ -47,12 +44,10 @@ impl Host for Effects {
         Ok(())
     }
 
-    fn arm_effect(&self, _: &mut dyn GuestMemory, site: Site) -> bool {
-        unimplemented!("particles: the immediate effect leaf {site:?}'s guest draw")
-    }
-
-    fn arm_flare(&self, _: &mut dyn GuestMemory, site: flares::Site) {
-        unimplemented!("particles: the flare fan at {site:?}'s guest draw")
+    /// A billboard's bitmap, decoded from the running map
+    /// (`native_effect_items`).
+    fn register_bitmap(&self, mem: &dyn GuestMemory, bitmap: u32, image: i16) -> Result<(), &'static str> {
+        crate::native_effect_items::register(mem, bitmap, image)
     }
 
     fn publish(&self, _: &mut dyn GuestMemory, _: Producer, _: u32) {}

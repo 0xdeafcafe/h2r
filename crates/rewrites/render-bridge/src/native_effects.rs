@@ -7,14 +7,15 @@ use native_render::effect_immediate::Site;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const DOC: &str = "docs/graphics/native-particles.md";
-static CALLS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static CALLS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
 const fn points(site: Site, leaf: EffectLeaf) -> (Site, Point, Point) {
     (site, leaf.begin, leaf.end)
 }
-static BOUNDARIES: [(Site, Point, Point); 5] = [
-    points(Site::Billboard, EFFECT_BILLBOARD),
-    points(Site::DepthBillboard, EFFECT_DEPTH_BILLBOARD),
+/// The billboard leaf `0x000480a0`'s callers are Rust
+/// (`native_billboards`); these three have no native port yet, so a call
+/// of them from an owned caller panics by name.
+static BOUNDARIES: [(Site, Point, Point); 3] = [
     points(Site::WeatherLayer, EFFECT_WEATHER_LAYER),
     points(Site::WeatherParticles, EFFECT_WEATHER_PARTICLES),
     points(Site::MaterialStrip, EFFECT_MATERIAL_STRIP),
@@ -28,38 +29,24 @@ pub(crate) fn build(b: &mut hooks::Builder) {
         let site = *site;
         b.raw().observe_before(start, "native_particles_effect_begin", move |o| {
             let ordinal = CALLS[index].fetch_add(1, Ordering::Relaxed);
-            let mut mem = o.guest();
+            let mem = o.guest();
             let caller = site.caller_offset().and_then(|offset| o.cpu.esp.checked_add(offset)).and_then(|at| mem.u32(at).ok());
-            if site == Site::Billboard && crate::native_flares::reflection_caller(caller) {
-                if let Some(h) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-                    h.arm_flare(&mut *mem, native_render::flares::Site::Reflection);
-                }
-                return;
-            }
             if !site.accepts_caller(caller) {
                 if ordinal < LOG_LIMIT {
                     eprintln!("native-particles-refused: site={site:?} caller={caller:?} reason=UnownedCaller");
                 }
                 return;
             }
-            let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            if let Some(h) = host { h.arm_effect(&mut *mem, site); }
+            if HOST.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                unimplemented!("particles: the immediate effect leaf {site:?}'s guest draw");
+            }
         }).context_only().optional();
         b.raw()
             .observe_before(end, "native_particles_effect_end", move |o| {
                 let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 if let Some(h) = host {
                     let mut mem = o.guest();
-                    // End returned and the helper popped ESI before this site.
-                    let reflection = site == Site::Billboard && crate::native_flares::reflection_caller(
-                        o.cpu.esp.checked_add(0x20).and_then(|at| mem.u32(at).ok())
-                    );
-                    let producer = if reflection {
-                        Producer::Flare(native_render::flares::Site::Reflection)
-                    } else {
-                        Producer::Immediate(site)
-                    };
-                    h.finish(&mut *mem, producer);
+                    h.finish(&mut *mem, Producer::Immediate(site));
                 }
             })
             .context_only();

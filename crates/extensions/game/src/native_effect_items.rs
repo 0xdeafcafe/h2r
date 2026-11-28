@@ -49,7 +49,7 @@ static OPENED: Mutex<Option<Opened>> = Mutex::new(None);
 /// Registers the image `image` of the bitmap tag `datum` with the stage,
 /// decoded from the running map the first time it is named. A new map
 /// forgets the last map's.
-fn register(mem: &dyn GuestMemory, datum: u32, image: i16) -> Result<(), &'static str> {
+pub(crate) fn register(mem: &dyn GuestMemory, datum: u32, image: i16) -> Result<(), &'static str> {
     let generation = render_bridge::native_map_work::generation();
     let mut opened = OPENED.lock().unwrap_or_else(|e| e.into_inner());
     if opened.as_ref().is_none_or(|o| o.generation != generation) {

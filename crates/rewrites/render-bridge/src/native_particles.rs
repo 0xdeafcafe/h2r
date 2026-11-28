@@ -27,7 +27,6 @@ pub enum Producer {
     Particle,
     Dynamic,
     Immediate(native_render::effect_immediate::Site),
-    Flare(native_render::flares::Site),
 }
 
 pub fn on(_: &hooks::Switches) -> bool {
@@ -58,10 +57,13 @@ pub trait Host: Send + Sync {
         Err("no_host")
     }
 
-    /// An immediate effect leaf begins (billboard, weather layer or
-    /// particles, material strip): the guest is about to push its fan.
-    fn arm_effect(&self, mem: &mut dyn GuestMemory, site: native_render::effect_immediate::Site) -> bool;
-    fn arm_flare(&self, mem: &mut dyn GuestMemory, site: native_render::flares::Site);
+    /// Decodes the image `image` of the bitmap tag `bitmap` from the
+    /// running map and registers it with the effect stage
+    /// (`native_render::effect_bitmaps`), for a billboard
+    /// (`native_billboards`) to sample; `Err` names the cause.
+    fn register_bitmap(&self, _mem: &dyn GuestMemory, _bitmap: u32, _image: i16) -> Result<(), &'static str> {
+        Err("no_host")
+    }
     fn publish(&self, mem: &mut dyn GuestMemory, producer: Producer, data: u32);
     fn finish(&self, mem: &mut dyn GuestMemory, producer: Producer);
 }
@@ -263,7 +265,7 @@ impl Feature for NativeParticles {
         crate::native_particle_walk::build(b);
         crate::cut::build(b);
         crate::native_effects::build(b);
-        crate::native_flares::build(b);
+        crate::native_billboards::build(b);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }

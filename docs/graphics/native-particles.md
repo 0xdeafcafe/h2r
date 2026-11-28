@@ -1,7 +1,7 @@
 # Native particles and effect geometry
 
-Status: Built. Particles, beam emissions, generated contrails, the four-vertex effect builder, volume and trail billboards, weather layers and lines, and two researched material strips are admitted through `d3d::DrawAdmission`. GPU particle systems (emission, update, compaction, draw on the GPU) are built and tested offscreen, and the frame graph draws a published set of them in slot 9 of each game view; R2's mirror holds the guest's particles as their births ([retire-d3d-r2.md](retire-d3d-r2.md), "R2's particle mirror"), and its game host publishes them with the walk's batches (`native_particle_walk::take`, `native_particle_systems::accepts`) for that slot-9 stage; a particle whose system does not build panics by name (`native_particles_admission::try_emit`). Contrails are items of the view's effects, drawn by the frame graph's ribbon stage ("Contrails and effect quads"); the immediate effect leaves and flare fans have no native stage yet. Pixel parity and timing are not verified.
-Code: `crates/rewrites/render-bridge/src/native_particles.rs`, `native_effects.rs`, `crates/extensions/game/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/rewrites/native-render/src/particles.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`ribbon_draw.wgsl`), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game/src/native_effect_items.rs`. Tests: `crates/rewrites/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/rewrites/native-render/tests/particles_compute_gpu.rs`, `crates/platform/d3d/tests/admission_scope.rs`, `external_pass.rs`, `threaded.rs` (`a_particle_batch_is_one_queued_admission_with_the_same_draws_in_order`), `admission_scope.rs` (`same_state_particles_resolve_once_and_offer_identical_draws`).
+Status: Built. Particles, beam emissions, generated contrails, the four-vertex effect builder, volume and trail billboards, weather layers and lines, and two researched material strips are admitted through `d3d::DrawAdmission`. GPU particle systems (emission, update, compaction, draw on the GPU) are built and tested offscreen, and the frame graph draws a published set of them in slot 9 of each game view; R2's mirror holds the guest's particles as their births ([retire-d3d-r2.md](retire-d3d-r2.md), "R2's particle mirror"), and its game host publishes them with the walk's batches (`native_particle_walk::take`, `native_particle_systems::accepts`) for that slot-9 stage; a particle whose system does not build panics by name (`native_particles_admission::try_emit`). Contrails are items of the view's effects, drawn by the frame graph's ribbon stage ("Contrails and effect quads"); light volumes and lens flare reflections are billboards of the same list ("Billboards"); the weather and material-strip leaves have no native stage yet and panic by name. Pixel parity and timing are not verified.
+Code: `crates/rewrites/render-bridge/src/native_particles.rs`, `native_effects.rs`, `native_billboards.rs`, `crates/extensions/game/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/rewrites/native-render/src/particles.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`particle_draw.wgsl`'s strip entry points), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game/src/native_effect_items.rs`. Tests: `crates/rewrites/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/rewrites/native-render/tests/particles_compute_gpu.rs`, `render_bridge::native_billboards::tests`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 On the admitted path the guest keeps all particle, beam and contrail simulation, property evaluation and geometry construction; the stage reads the completed geometry and replaces only the draw packet. A GPU particle system ("GPU particle systems" below) holds its particles in GPU buffers and updates and draws them there. Part of [native-renderer.md](native-renderer.md).
@@ -11,11 +11,11 @@ On the admitted path the guest keeps all particle, beam and contrail simulation,
 | Particles, beams | `0x002243c0` via emitter `0x0023ed30` | Four-corner quad, direct and at publication |
 | Contrails | dynamic entry `0x0004b220`, builder `0x00042cf0` | Completed triangle strip |
 | Effect quad | `0x00052040`, builder `0x00052020` | Four-vertex strip, fan or quad |
-| Light volumes (`MGS2`), trails (`tdtl`) | `0x0004f010`, `0x000508d0` via `0x0004f7e0` | Four-vertex billboard fan |
+| Light volumes (`MGS2`), trails (`tdtl`) | `0x0004f010`, `0x000508d0` via `0x0004f7e0` | Billboard items (`native_billboards`) |
 | Weather | `0x00037a60`, `0x000391f0` | Quad strip, line lists (points refused) |
 | Material strips | `0x00244610`, `0x002be650` via `0x0019f680` | Completed triangle strip |
-| Colour flare fans | `native_flares.rs` | Six fan sites |
-| Lens flare visibility | `0x0002e540` | Counted fan (query) |
+| Lens flare reflections | `0x0002e9e0`'s loop, `0x0002f023` | Billboard items (`native_billboards`) |
+| Lens flare visibility | `0x0002e540` | `native_flare_query` (Rust count pass) |
 
 ```mermaid
 flowchart LR
@@ -229,36 +229,40 @@ does a refusal or a queue that declines; the draw then resolves in full.
 `Stats::native_inline_full` and `native_inline_fast` count the two paths;
 `Device::set_inline_runs(false)` resolves every draw in full.
 
-### Colour flare fans
+### Billboards
 
-`native_render::flares::Site` names the colour flare fans: Reflection, Mask,
-MaskSample, FilterSource, Filter and Composite. Each is one `TriangleFan` of
-four vertices with no indices. The bridge decides which draws are flares;
-`Site::registers` is the written register set per site, and registers
-outside it come from the carried defaults.
+The billboard leaf `0x000480a0` (one four-vertex strip, screen facing,
+its material the device state its caller set) has two callers, both
+Rust (`render_bridge::native_billboards`); the leaf and the callers'
+material setups never run.
 
-The bridge (`native_flares.rs`) arms each fan at its End call and
-finishes it at the first instruction after End's return
-(`scene_effects::FLARE_*`): a return resumes the caller's generated code
-at the continuation, so no hook runs there. The MaskSample and Composite
-End calls (`0x00047512`, `0x00047854`) are themselves the return of the
-last vertex call, so those two fans arm at that call's first argument push
-(`0x00047501`, `0x00047843`), reached by falling through. The callee pops
-its arguments (`ret 0x10`), so ESP there equals ESP at End and the
-late-pass check reads the same stack word; the fan is still open when the
-arm drains. `engine`'s `point_shapes::no_effect_leaf_site_is_a_calls_continuation`
-checks every leaf site of `scene_effects::EFFECT_LEAVES` against the
-retail XBE.
+| Guest | Rust | Item |
+|---|---|---|
+| `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, _, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the trail `0x000508d0` | `sprites`: one billboard a sample (stride `0x18`: position, two sizes, colour), the larger size its width | `Billboard`, `BillboardPass::LightVolume`, blend mode 3 |
+| `0x0002e9e0`'s reflection loop, from `0x0002f023` (`FLARE_REFLECTION_DRAW`) to the billboard call's return `0x0002f24c` | `reflection`: the bitmap the lens tag's (`+0x24`), the image the reflection's (`+4`), depth tested by its flag bit 3 | `Billboard`, `BillboardPass::Reflection { secondary }` |
 
-`FlareGpu::prepare(site, target, draw, frame)` checks that the draw is a
-fan of four vertices with a vertex program, one stride-256 stream 0 of
-`Float4` registers at `16 * register`, a written set that equals the site's
-and the shader's `provided_inputs`, only 2D textures and no glyph filter.
-The shared GPU path translates the resolved shader and raster state. A missing
-sampled view, unsupported shader or attachment mismatch leaves the packet
-on the guest path. The offscreen tests in `tests/world_layers_gpu/flares.rs`
-check blended pixels, a carried register's colour and a filter sampling a
-replayed target on both the native and fallback paths.
+```mermaid
+flowchart LR
+  LV[0x0004f7e0 call] --> S[sprites]
+  RF[0x0002f023 site] --> R[reflection]
+  S --> P[scene_step::push_effect]
+  R --> P
+  P --> E[slot 9 ribbon stage]
+  P --> L[late ribbon stage, after the post passes]
+```
+
+`frame_graph/ribbons.rs` makes each billboard's corners on the view
+camera's right and up (`ribbon_draw::billboard_vertices`) and draws it
+with the contrails' pipeline. A light volume draws in slot 9; a
+reflection in the view's second ribbon stage, after its post passes,
+where the flare pass draws: the flare combiner (`s (1 - v) t^6 + v t`,
+alpha the vertex alpha, `s` register 8) is `StripDraw.mode.z` of
+`particle_draw.wgsl`'s strip draw. The bitmap is decoded from the
+running map by the effects' host (`Host::register_bitmap`).
+
+Panics by name: the chained sprites (`0x000501e0`, `0x00030830`), the
+depth-faded sprite (`0x000484b0`), the default bitmap, a bitmap that does
+not decode, no open view.
 
 ### Additional immediate effect leaves
 
@@ -267,21 +271,18 @@ The adapter also owns narrowly scoped immediate draws. These use the same
 
 On each leaf's END boundary it drains previous published work with no
 owner, arms one draw, then drains or cancels at the next instruction. It
-never skips the leaf or its parent. For the two shared billboard emitters
-the saved return address must also match a researched caller; another
-caller gives `UnownedCaller`.
+never skips the leaf or its parent.
 
 | Producer | Researched path | Admission |
 | --- | --- | --- |
-| Light volumes (`MGS2`) | Sorted handler `0x0004f010` → `0x0004f7e0` → `0x000480a0` or `0x000484b0` | Four-vertex triangle fan; saved callers `0x0004fddd` / `0x0004fd9d` |
-| Light trails (`tdtl`) | Sorted handler `0x000508d0` → `0x0004f7e0` | Same billboards, preserving every trail update and material change |
 | Weather layer | `0x00037a60` | Four-vertex quad strip |
 | Weather particle lines | `0x000391f0`, resolved LineList | Complete line pairs, bounded at 65,536 vertices |
 | Weather particle points | Same helper, resolved PointList | `WeatherPointRasterization`: point size/expansion is not represented by this renderer |
 
-Boundary pairs (before END / after END) are `0x00048497/0x0004849d`,
-`0x00048ae5/0x00048aeb`, and `0x00038336/0x00038349`. The saved-caller
-stack offsets are `+0x24` and `+0x30` for the two billboard emitters.
+The weather layer's boundary pair (before END / after END) is
+`0x00038336/0x00038349`. `engine`'s
+`point_shapes::no_effect_leaf_site_is_a_calls_continuation` checks every
+leaf site of `scene_effects::EFFECT_LEAVES` against the retail XBE.
 
 The weather layer's End call (`0x00038342`) is also the return of the last
 vertex call, where a return resumes the caller's generated code without a
@@ -307,7 +308,7 @@ still apply. Failure on either copy retains the original draw.
 
 This assumes the resolved immediate stream is the authoritative output of
 the guest's geometry calculation. Unlike the particle emission decoder,
-this path does not independently re-evaluate billboard/weather arithmetic.
+this path does not independently re-evaluate the weather arithmetic.
 
 The handoff prepares every live copy before recording any. Particle passes retain one prepared entry per Reference/Display copy
 and remove only the matching entry when recording. This is required at
@@ -348,25 +349,12 @@ render state afterwards. Other callers give `UnownedCaller`.
 
 Lens flares use a separate queue: `0x0002dba0` → `0x000209b0`, populated
 from sky, object attachments, lights and effect parts. Pass `0x0002dd30`
-invokes callback `0x0002e540` through `0x00020bb0` with query work enabled.
-The native flare hook arms one read-only, position-only fan at END
-(`0x0002e9b6`) and disarms at `0x0002e9c1`, one instruction past End's
-return `0x0002e9bb`: no hook runs at a call's continuation.
-
-The queue helper brackets the fan with the guest's existing z-pass clear
-and report. The ordered fan carries a count pipeline using its actual
-scissor, vertex program and depth/stencil state. W-buffered fans use the
-count entry's W-depth output.
-
-The backend sums on the copy that owns the query and scales the count to
-guest pixels. The report stays ordered with earlier draws and retains the
-guest's ticket and polling lifecycle. If the fan, targets or count
-pipeline fail preparation, the original packet adds its samples through
-the same counter.
+invokes callback `0x0002e540` through `0x00020bb0` with query work enabled;
+that walker call is Rust (`native_flare_query`, [d3d-visibility.md](d3d-visibility.md),
+"The query in Rust"), so the guest's query fan never runs.
 
 Reflection pass `0x0002df00` invokes `0x0002e9e0` with counting disabled.
-Its visible billboards go to the native flare stage through the shared
-leaf at `0x000480a0` when the saved caller is `0x0002f24c`.
+Its reflections are billboard items ("Billboards").
 
 #### Weather
 

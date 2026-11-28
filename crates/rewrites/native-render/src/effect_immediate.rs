@@ -4,32 +4,24 @@ use crate::particles::Vertex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
-    Billboard,
-    DepthBillboard,
     WeatherLayer,
     WeatherParticles,
     MaterialStrip,
 }
 impl Site {
-    pub const ALL: [Self; 5] = [
-        Self::Billboard,
-        Self::DepthBillboard,
+    pub const ALL: [Self; 3] = [
         Self::WeatherLayer,
         Self::WeatherParticles,
         Self::MaterialStrip,
     ];
     pub const fn caller_offset(self) -> Option<u32> {
         match self {
-            Self::Billboard => Some(0x24),
-            Self::DepthBillboard => Some(0x30),
             Self::MaterialStrip => Some(0x40),
             _ => None,
         }
     }
     pub fn accepts_caller(self, caller: Option<u32>) -> bool {
         match self {
-            Self::Billboard => caller == Some(0x0004_fddd),
-            Self::DepthBillboard => caller == Some(0x0004_fd9d),
             Self::MaterialStrip => matches!(caller, Some(0x0024_45fa | 0x002b_e647)),
             _ => caller.is_none(),
         }
@@ -70,7 +62,6 @@ pub fn decode(
         return Err(Refused::WeatherPointRasterization);
     }
     let valid = match site {
-        Site::Billboard | Site::DepthBillboard => primitive == 7 && count == 4,
         Site::WeatherLayer => primitive == 9 && count == 4,
         Site::WeatherParticles => primitive == 2 && count > 0 && count.is_multiple_of(2),
         Site::MaterialStrip => primitive == 6 && count >= 4 && count.is_multiple_of(2),
@@ -108,10 +99,6 @@ mod tests {
     use super::*;
     #[test]
     fn scope_and_rasterization_refuse_unknown_work() {
-        assert!(Site::Billboard.accepts_caller(Some(0x4fddd)));
-        assert!(!Site::Billboard.accepts_caller(Some(0x2f24c)));
-        assert!(!Site::Billboard.accepts_caller(Some(0x2f24d)));
-        assert!(!Site::DepthBillboard.accepts_caller(Some(0x4fddd)));
         assert_eq!(
             decode(Site::WeatherParticles, 1, 1, &[0; 256], 1, [[0.; 4]; 16]),
             Err(Refused::WeatherPointRasterization)

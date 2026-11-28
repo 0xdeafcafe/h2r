@@ -186,10 +186,6 @@ mod tests {
             self.0.lock().unwrap().push(call.clone());
             self.1
         }
-        fn arm_effect(&self, _: &mut dyn GuestMemory, _: native_render::effect_immediate::Site) -> bool {
-            false
-        }
-        fn arm_flare(&self, _: &mut dyn GuestMemory, _: native_render::flares::Site) {}
         fn publish(&self, _: &mut dyn GuestMemory, _: Producer, _: u32) {}
         fn finish(&self, _: &mut dyn GuestMemory, _: Producer) {}
     }

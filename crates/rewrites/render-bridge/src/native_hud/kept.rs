@@ -150,7 +150,7 @@ pub enum LateKind {
     PostColour,
     /// A call of `0x0002d140` outside the HUD.
     PostScreenEffect,
-    /// A flare fan (`native_render::flares::Site`, by its name).
+    /// A flare fan, by its name.
     Flare(&'static str),
 }
 
