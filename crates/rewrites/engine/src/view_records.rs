@@ -104,11 +104,18 @@ pub enum Refusal {
     /// other than `0x027f`, or a used x87 stack.
     FloatState,
     /// The one-shot byte is set while the split countdown runs:
-    /// `0x00223080` calls `0x0003f450`.
+    /// `0x00223080` calls `0x0003f450`, which clears the predicted
+    /// resources of every cluster the view's player cannot see through
+    /// `0x0016e5e0` and its bitmap and geometry cache requests
+    /// (`0x0012cc10`, `0x0012dcb0`, `0x0003bcb0`). The cache is not in
+    /// Rust, so the guest's body runs.
     OneShot,
-    /// A division the guest would fault on.
+    /// A division the guest would fault on (`idiv` by zero is #DE). The
+    /// grid is at least one by one, so retail never reaches it.
     Divide,
-    /// The default camera's tangent is out of the x87's range.
+    /// The default camera's tangent is out of the x87's range. Retail does
+    /// not fault: `fptan` sets C2 and pushes nothing, and the stack residue
+    /// and flags it leaves are not part of [`Built`].
     Tangent,
 }
 
