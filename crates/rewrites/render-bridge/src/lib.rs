@@ -64,7 +64,9 @@ pub mod native_targets;
 pub mod view_setup;
 #[cfg(feature = "native-render")]
 pub mod scene_begin;
+#[cfg(feature = "native-render")]
 pub mod pass_setup;
+#[cfg(feature = "native-render")]
 pub mod flare_setup;
 #[cfg(feature = "native-render")]
 pub mod target_bind;
