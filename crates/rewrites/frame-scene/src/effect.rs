@@ -141,6 +141,10 @@ pub struct WeatherPlate {
     /// The element's own colour (`+0x98`, `+0x9c`, `+0xa0`), each clamped to
     /// `[0, 1]`: the plate's fourth definition colour.
     pub fill: [f32; 3],
+    /// The depth scale the placement divides by (`[0x0048565c]`).
+    pub scale: f32,
+    /// The least depth the placement's result is held to (`[0x00485658]`).
+    pub limit: f32,
 }
 
 impl WeatherPlate {
@@ -219,6 +223,8 @@ pub(crate) fn summary_words(effects: &Effects, word: &mut dyn FnMut(u32)) {
         p.size.iter().for_each(|x| word(x.to_bits()));
         p.tint.iter().for_each(|x| word(x.to_bits()));
         p.fill.iter().for_each(|x| word(x.to_bits()));
+        word(p.scale.to_bits());
+        word(p.limit.to_bits());
     }
 }
 
@@ -269,6 +275,8 @@ mod tests {
             size: [1.0; 3],
             tint: [1.0; 3],
             fill: [0.0; 3],
+            scale: 1.0,
+            limit: 0.0,
         }
     }
 

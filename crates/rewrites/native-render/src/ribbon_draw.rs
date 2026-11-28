@@ -7,7 +7,9 @@
 //! colour write RGB, depth tested `LESSEQUAL` against the guest's W-buffer
 //! value (or not tested) and not written, alpha test and stencil off, the
 //! blend mode's factors and operation. The shader is the particle draw's
-//! module (`particle_draw.wgsl`, its strip entry points).
+//! module (`particle_draw.wgsl`, its strip entry points). A weather plate
+//! is a vertex format of the same pipeline ([`PLATE_STRIDE`]) with its own
+//! entry points, three layer textures and `Less` depth test.
 
 use frame_scene::effect::{Billboard, EffectMaterial};
 
@@ -18,10 +20,18 @@ use crate::contrail_material::{BLEND_OPS, DEST_BLENDS, OPAQUE_MODE, SRC_BLENDS};
 pub const RIBBON_STRIDE: u32 = 24;
 /// An effect quad's vertex: position and texture coordinates.
 pub const QUAD_STRIDE: u32 = 20;
+/// A weather plate's vertex: its pixel position and the three layers'
+/// coordinates (`weather_scene::STRIDE`).
+pub const PLATE_STRIDE: u32 = 32;
+/// The blend mode a weather plate draws with: `ONE / INVSRCALPHA`.
+pub const PLATE_BLEND: i16 = 7;
 
 const RIBBON_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Unorm8x4Bgra];
 const QUAD_ATTRIBUTES: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2];
+
+const PLATE_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Float32x2];
 
 fn factor(d3d: u32) -> Result<wgpu::BlendFactor, &'static str> {
     use wgpu::BlendFactor as F;
@@ -145,8 +155,13 @@ impl RibbonDraw {
         let (entry, attributes): (&str, &[wgpu::VertexAttribute]) = match stride {
             RIBBON_STRIDE => ("vs_strip", &RIBBON_ATTRIBUTES[..]),
             QUAD_STRIDE => ("vs_strip_plain", &QUAD_ATTRIBUTES[..]),
+            PLATE_STRIDE => ("vs_strip_plate", &PLATE_ATTRIBUTES[..]),
             _ => return Err("stride"),
         };
+        let plate = stride == PLATE_STRIDE;
+        if plate && mode != PLATE_BLEND {
+            return Err("plate_blend");
+        }
         let module = crate::particle_compute::draw_module(device, "ribbon draw");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ribbon draw"),
@@ -169,14 +184,22 @@ impl RibbonDraw {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(if depth_tested { wgpu::CompareFunction::LessEqual } else { wgpu::CompareFunction::Always }),
+                // A plate draws where the scene is further than its sheet
+                // (the scene's depth GREATER than the sheet's).
+                depth_compare: Some(if plate {
+                    wgpu::CompareFunction::Less
+                } else if depth_tested {
+                    wgpu::CompareFunction::LessEqual
+                } else {
+                    wgpu::CompareFunction::Always
+                }),
                 stencil: wgpu::StencilState::default(),
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs_strip_w"),
+                entry_point: Some(if plate { "fs_strip_plate" } else { "fs_strip_w" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format: colour, blend, write_mask: wgpu::ColorWrites::COLOR })],
             }),
@@ -206,6 +229,31 @@ impl RibbonDraw {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(texture) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
                 wgpu::BindGroupEntry { binding: 4, resource: draw.as_entire_binding() },
+            ],
+        })
+    }
+
+    /// The bindings of one plate draw (a [`PLATE_STRIDE`] pipeline): the
+    /// view uniform, the three layers' textures, one sampler and the plate
+    /// uniform (`PlateDraw`).
+    pub fn bind_plate(
+        &self,
+        device: &wgpu::Device,
+        view: &wgpu::Buffer,
+        plate: &wgpu::Buffer,
+        layers: [&wgpu::TextureView; 3],
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("weather plate"),
+            layout: &self.pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 1, resource: view.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(layers[0]) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
+                wgpu::BindGroupEntry { binding: 5, resource: plate.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(layers[1]) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(layers[2]) },
             ],
         })
     }

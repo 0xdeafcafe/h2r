@@ -13,6 +13,13 @@
 //! on the scene's colour and depth, with the view's camera, inside its
 //! viewport.
 //!
+//! A weather plate the guest's placement accepts
+//! ([`weather_scene::placed`]) draws in the same stage, in its place among
+//! the items, as a four-vertex strip of its own format
+//! ([`PLATE_STRIDE`]): the three layers' bitmaps on one sheet, over the
+//! scene where the scene is further than the sheet
+//! (docs/graphics/native-particles.md, "Weather").
+//!
 //! An item whose material has no pipeline (`ribbon_draw::check`), or whose
 //! bitmap the game did not register, panics by name.
 
@@ -27,7 +34,8 @@ use wgpu::util::DeviceExt;
 
 use crate::particle_set::{self, SpriteBitmap};
 use crate::program::ViewInputs;
-use crate::ribbon_draw::{self, QUAD_STRIDE, RIBBON_STRIDE, RibbonDraw};
+use crate::ribbon_draw::{self, PLATE_BLEND, PLATE_STRIDE, QUAD_STRIDE, RIBBON_STRIDE, RibbonDraw};
+use crate::weather_scene::{self, Placed};
 use crate::stage::{FrameOp, Stage, StageWork};
 
 use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
@@ -130,9 +138,13 @@ fn late(item: &EffectItem) -> bool {
     matches!(item, EffectItem::Billboard(b) if matches!(b.pass, BillboardPass::Reflection { .. }))
 }
 
-/// Whether the stage draws `item`: a contrail, effect quad or billboard.
-fn draws(item: &EffectItem) -> bool {
-    matches!(item, EffectItem::Ribbon(_) | EffectItem::Quad(_) | EffectItem::Billboard(_))
+/// Whether the stage draws `item`: a contrail, effect quad or billboard,
+/// or a weather plate the guest places for `camera`'s clip range.
+fn draws(item: &EffectItem, camera: &RenderCamera) -> bool {
+    match item {
+        EffectItem::WeatherPlate(p) => weather_scene::placed(p, camera.near, camera.far).is_some(),
+        _ => matches!(item, EffectItem::Ribbon(_) | EffectItem::Quad(_) | EffectItem::Billboard(_)),
+    }
 }
 
 /// What `item` draws, a billboard's corners on `camera`'s axes.
@@ -167,8 +179,8 @@ fn drawn<'a>(item: &'a EffectItem, camera: &RenderCamera) -> Option<Drawn<'a>> {
 
 /// How many items of `scene`'s view `index` the stage of `late` (the
 /// flare pass's, or slot 9's) draws.
-fn count(scene: &FrameScene, index: usize, late_stage: bool) -> usize {
-    scene.views[index].effects.items().iter().filter(|i| draws(i) && late(i) == late_stage).count()
+fn count(scene: &FrameScene, index: usize, late_stage: bool, camera: &RenderCamera) -> usize {
+    scene.views[index].effects.items().iter().filter(|i| draws(i, camera) && late(i) == late_stage).count()
 }
 
 /// The ribbon stages of each game view with a contrail, effect quad or
@@ -191,10 +203,10 @@ fn stages(scene: &Arc<FrameScene>, ops: &[FrameOp], cameras: &Cameras, late_stag
         let Some(index) = scene.views.iter().position(|v| v.key.kind == ViewKind::Game && v.key.view == view) else {
             continue;
         };
-        if count(scene, index, late_stage) == 0 {
+        let Some(camera) = cameras.get(view) else { continue };
+        if count(scene, index, late_stage, &camera) == 0 {
             continue;
         }
-        let Some(camera) = cameras.get(view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
         out.push((i, view, RibbonStage { scene: Arc::clone(scene), index, camera, rect, late: late_stage }));
     }
@@ -231,6 +243,46 @@ struct Ready {
     count: u32,
 }
 
+/// The plate's strip, textures and uniform. A layer's bitmap the game did
+/// not register panics by name.
+fn plate_ready(
+    held: &mut Held,
+    target: &ExternalAttachments,
+    view: &wgpu::Buffer,
+    used: &mut Vec<Arc<SpriteBitmap>>,
+    bitmaps: [u32; 3],
+    placed: &Placed,
+) -> Ready {
+    let device = &target.device;
+    let layers = bitmaps.map(|datum| {
+        let bitmap = crate::effect_bitmaps::get(datum, 0)
+            .unwrap_or_else(|| unimplemented!("weather plate: bitmap {datum:#x} was not registered by the game"));
+        let texture = held.texture(&target.queue, &bitmap);
+        used.push(bitmap);
+        texture
+    });
+    // Stages 0 to 2 wrap and filter linearly (the sheet scrolls).
+    let sampler = held.sampler(&EffectMaterial { bitmap: 0, image: 0, blend: PLATE_BLEND, flags: 0, map_flags: 0 });
+    let pipeline = held.pipeline((target.color_format, target.depth_format, PLATE_BLEND, PLATE_STRIDE, true));
+    let mut uniform: Vec<f32> = placed.window.to_vec();
+    for s in placed.scroll {
+        uniform.extend([s[0], s[1], 0.0, 0.0]);
+    }
+    uniform.extend([placed.tint[0], placed.tint[1], placed.tint[2], placed.w]);
+    let draw = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("weather plate"),
+        contents: bytemuck::cast_slice(&uniform),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let group = pipeline.bind_plate(device, view, &draw, [&layers[0], &layers[1], &layers[2]], &sampler);
+    let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("weather plate vertices"),
+        contents: &placed.vertices,
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    Ready { pipeline, group, vertices, count: 4 }
+}
+
 impl RibbonStage {
     fn encode_on(&self, target: &ExternalAttachments) -> ExternalEncoded {
         let viewport = texel_viewport(self.rect, target.size);
@@ -245,6 +297,11 @@ impl RibbonStage {
         let mut ready = Vec::new();
         let mut used: Vec<Arc<SpriteBitmap>> = Vec::new();
         for item in self.scene.views[self.index].effects.items().iter().filter(|i| late(i) == self.late) {
+            if let EffectItem::WeatherPlate(p) = item {
+                let Some(placed) = weather_scene::placed(p, self.camera.near, self.camera.far) else { continue };
+                ready.push(plate_ready(&mut held, target, &view, &mut used, p.bitmaps, &placed));
+                continue;
+            }
             let Some(Drawn { bytes, stride, material, depth_tested, flare }) = drawn(item, &self.camera) else { continue };
             if let Err(cause) = ribbon_draw::check(material) {
                 unimplemented!(
@@ -406,7 +463,7 @@ mod tests {
         let placed = stages(&s, &ops(), &cameras, false);
         let at: Vec<(usize, u8)> = placed.iter().map(|(i, v, _)| (*i, *v)).collect();
         assert_eq!(at, [(1, 0)], "view 1 has none");
-        assert_eq!(count(&s, 0, false), 2);
+        assert_eq!(count(&s, 0, false, &camera()), 2);
         assert_eq!(placed[0].2.rect, (0, 0, 640, 480));
         assert!(stages(&s, &ops(), &cameras, true).is_empty(), "no reflection, no flare-pass stage");
     }
@@ -431,10 +488,41 @@ mod tests {
         let late: Vec<(usize, u8)> = stages(&s, &ops(), &cameras, true).iter().map(|(i, v, _)| (*i, *v)).collect();
         assert_eq!(early, [(1, 0)]);
         assert_eq!(late, [(2, 0)], "after the view's post passes");
-        assert_eq!((count(&s, 0, false), count(&s, 0, true)), (1, 1));
+        assert_eq!((count(&s, 0, false, &camera()), count(&s, 0, true, &camera())), (1, 1));
         let item = &s.views[0].effects.items()[1];
         let d = drawn(item, &camera()).unwrap();
         assert_eq!((d.stride, d.bytes.len(), d.depth_tested, d.flare), (RIBBON_STRIDE, 96, false, Some(0.5)));
+    }
+
+    fn plate(extent: [f32; 2]) -> EffectItem {
+        EffectItem::WeatherPlate(frame_scene::effect::WeatherPlate {
+            element: 0,
+            player: 0,
+            window: [0, 0, 640, 480],
+            bitmaps: [0xe600_0001, 0xe600_0002, 0xe600_0003],
+            layer_scale: [1.0; 3],
+            scroll: [[0.25, 0.5]; 3],
+            extent,
+            size: [1.0; 3],
+            tint: [1.0; 3],
+            fill: [0.0; 3],
+            scale: 1.0,
+            limit: 0.0,
+        })
+    }
+
+    #[test]
+    fn a_placed_weather_plate_is_a_draw_in_the_sealed_frame_and_a_refused_one_is_not() {
+        let s = scene(vec![plate([1.0, 4.0])]);
+        let cameras = Cameras::of(&s, None);
+        let early: Vec<(usize, u8)> = stages(&s, &ops(), &cameras, false).iter().map(|(i, v, _)| (*i, *v)).collect();
+        assert_eq!(early, [(1, 0)], "slot 9, after the view's last stage before the transparents");
+        assert_eq!(count(&s, 0, false, &camera()), 1);
+        assert_eq!(count(&s, 0, true, &camera()), 0, "not with the flare pass");
+        let item = &s.views[0].effects.items()[0];
+        assert!(draws(item, &camera()));
+        let refused = scene(vec![plate([4.0, 1.0])]);
+        assert!(stages(&refused, &ops(), &Cameras::of(&refused, None), false).is_empty());
     }
 
     #[test]

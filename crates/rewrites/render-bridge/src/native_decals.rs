@@ -55,21 +55,28 @@ pub(crate) fn collect(mem: &mut dyn GuestMemory, visible: &scene_extract::visibi
         if let Some((_, unread)) = scene_extract::weather::extract_clusters(&read, &visible.clusters, player,
             [left, top, right, bottom], builder).expect("one_frame: weather scene") {
             assert_eq!(unread, 0, "one_frame: unreadable weather element");
-            for plate in builder.view().expect("one_frame: weather view").effects.plates() {
-                let range = native_render::weather_place::Input {
-                    kind: 3,
-                    near: plate.extent[0],
-                    far: plate.extent[1],
-                    flags: [false, false, true],
-                    scale: read.0.f32(0x0048_565c).expect("one_frame: weather depth scale"),
-                };
-                if native_render::weather_place::place(range).is_some() {
-                    panic!("one_frame: weather plate {} scene colour composite", plate.element);
-                }
-            }
+            register_plates(&*read.0, &builder.view().expect("one_frame: weather view").effects);
         }
     });
     crate::native_decorators::draw_scene(mem);
+}
+
+/// Registers the bitmaps of the view's weather plates with the effect
+/// stage (`native_render::effect_bitmaps`), which draws each plate the
+/// guest places (`native_render::weather_scene::placed`). A bitmap the host
+/// cannot register panics by name.
+fn register_plates(mem: &dyn GuestMemory, effects: &frame_scene::effect::Effects) {
+    let Some(host) = crate::native_particles::HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        assert!(effects.plates().next().is_none(), "one_frame: weather plate host");
+        return;
+    };
+    for plate in effects.plates() {
+        for bitmap in plate.bitmaps {
+            if let Err(cause) = host.register_bitmap(mem, bitmap, 0) {
+                unimplemented!("one_frame: weather plate bitmap {bitmap:#x}: {cause}");
+            }
+        }
+    }
 }
 
 /// Queue only the decal modes belonging at this position in the graph.
@@ -95,5 +102,54 @@ impl Feature for NativeDecals {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frame_scene::effect::{EffectItem, WeatherPlate};
+    use frame_scene::{RenderCamera, SceneBuilder, SceneId, Stamp, ViewKey, ViewKind};
+
+    fn plate(element: u16, extent: [f32; 2]) -> WeatherPlate {
+        WeatherPlate {
+            element,
+            player: 0,
+            window: [0, 0, 640, 480],
+            bitmaps: [1, 2, 3],
+            layer_scale: [1.0; 3],
+            scroll: [[0.0; 2]; 3],
+            extent,
+            size: [1.0; 3],
+            tint: [1.0; 3],
+            fill: [0.0; 3],
+            scale: 1.0,
+            limit: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_view_with_weather_carries_its_plates_into_the_frame() {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(
+            ViewKey { kind: ViewKind::Game, player: 0, view: 0 },
+            RenderCamera {
+                position: [0.0; 3],
+                forward: [1.0, 0.0, 0.0],
+                up: [0.0, 0.0, 1.0],
+                fov: 1.0,
+                projection_xy: None,
+                viewport: [0, 0, 480, 640],
+                near: 0.1,
+                far: 100.0,
+            },
+        )
+        .unwrap();
+        b.push_effect(EffectItem::WeatherPlate(plate(0, [1.0, 2.0]))).unwrap();
+        b.push_effect(EffectItem::WeatherPlate(plate(1, [2.0, 1.0]))).unwrap();
+        let scene = b.seal(Stamp::default()).unwrap();
+        let effects = &scene.views[0].effects;
+        assert_eq!(effects.plates().map(|p| p.element).collect::<Vec<_>>(), [0, 1]);
     }
 }

@@ -227,7 +227,7 @@ each mode's depth and blend (`state`); `native_render::weather_scene` turns
 a plate into its corners, layers and the depth test GREATER. Tests:
 `decal_items_match_the_datum_list`, `decal_modes_draw_in_their_three_slots`,
 `a_weather_plate_tests_against_scene_depth`, `a_plate_scrolls_per_player`,
-`an_undrawn_plate_counts_scene_dropped_weather_plate`. No host draws the
+`a_placed_plate_is_a_strip_of_four_vertices`. No host draws the
 scene's decal groups yet; `0x00041cc0` and `0x000423c0` (object and
 camouflage layers) are not the decals'.
 
@@ -241,12 +241,12 @@ tag and its constants from the view (`mode_state`, `MapData` in
 ([retire-d3d-decals.md](retire-d3d-decals.md)).
 
 The weather plates draw from the scene's `WeatherPlate` items
-(`scene_extract::weather`, `native_render::weather_scene`, above); the
-plate draw `0x00037a60` has no observer.
+(`scene_extract::weather`, `native_render::weather_scene`, above) in the
+ribbon stage's slot 9 ("Weather" in native-particles.md); the plate draw
+`0x00037a60` has no observer.
 
 The scene's decal items draw in their mode's slot (the host above). Undrawn
-items are `scene_dropped_decal_<cause>`; undrawn plates
-`scene_dropped_weather_plate_<cause>` once a host takes slot 9.
+items are `scene_dropped_decal_<cause>`.
 
 ## R2's answer
 

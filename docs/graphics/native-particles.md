@@ -172,6 +172,31 @@ handlers. The palette is `sbsp+0x84`, stride 0x88, weather datum +0x24;
 cluster weather selection is +0x76. All updates, exclusions and cluster
 selection stay in the guest.
 
+The plates of the layer block (+8/+12) are read in Rust
+(`scene_extract::weather::extract_clusters`, over the portal flood's
+visible clusters) and pushed into the view's effects as
+`EffectItem::WeatherPlate`, so they reach the frame with the view's scene.
+`native_decals::register_plates` registers each layer's bitmap for the
+effect stage (`native_render::effect_bitmaps`); one the host cannot decode
+panics by name.
+
+The ribbon stage draws the plates in slot 9, in their place among the
+view's effect items (`frame_graph::ribbons`). `native_render::weather_scene::placed`
+runs the guest's placement (`weather_place`, kind 3, with the depth scale
+and limit the plate carries), the state function's result and
+`weather_quad::quad`. A refused plate is not drawn, as the guest does not
+draw it.
+
+A placed plate is one four-vertex strip of `PLATE_STRIDE`
+(pixel position and the three layers' coordinates) through the ribbon
+pipeline's plate entry points (`particle_draw.wgsl`, `vs_strip_plate`,
+`fs_strip_plate`; `ribbon_draw::RibbonDraw`): blend `ONE / INVSRCALPHA`,
+no depth write, drawn where the scene's depth is greater than the sheet's
+W-buffer value. The fragment lays the three scrolled layers over one
+another by their own alpha and tints the result. The layer composite and
+the scroll-and-size mapping of the coordinates are read from the
+definition words, not compared with the guest's pixels.
+
 | Block | Stride | Update | Draw |
 |---|---|---|---|
 | +8/+12 (layer) | 0x3a8 | `0x00037260`, in the loop around `0x00036e32` | `0x00037a60` |
