@@ -428,8 +428,8 @@ impl Feature for NativePost {
         if !on(b.switches()) {
             return Ok(());
         }
-        b.raw().implement(&points::COLOUR_PASS, "native_post_colour", colour_call).context_only();
-        b.raw().implement(&points::SCREEN_EFFECT, "native_post_screen_effect", screen_call_body).context_only();
+        b.raw().implement(&points::COLOUR_PASS, "native_post_colour", colour_call).context_only().replaces_guest();
+        b.raw().implement(&points::SCREEN_EFFECT, "native_post_screen_effect", screen_call_body).context_only().replaces_guest();
         Ok(())
     }
 }

@@ -204,11 +204,20 @@ impl Feature for RenderFrame {
         b.raw().implement(&points::RENDER_FRAME, "render: the frame step", move |cpu, ctx, _| {
             let frame = Frame { esp: cpu.esp, ret: ctx.memory().u32(cpu.esp)? };
             run(&me, frame, Step::Start, cpu, ctx)
-        });
+        }).replaces_guest();
         let me = self.clone();
         b.raw().implement(&points::RENDER_PRESENT, "render: a frame loop's present", move |cpu, ctx, _| {
             loop_present(&me, cpu, ctx)
-        });
+        }).replaces_guest();
+        // The frame step's guest calls stay in the lift.
+        for (target, name) in [
+            (self.addrs.world_skip, "render_frame_world_skip"),
+            (self.addrs.views, "render_frame_views"),
+            (self.addrs.outside_view, "render_frame_outside_view"),
+            (self.addrs.frame_wait, "render_frame_wait"),
+        ] {
+            b.calls_guest_at(target, name);
+        }
         Ok(())
     }
 }

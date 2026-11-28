@@ -236,6 +236,10 @@ pub struct Plan {
     /// Guest functions the on features' Rust calls, by this image's
     /// address ([`crate::Builder::calls_guest`]): lift roots.
     pub calls_guest: BTreeMap<u32, &'static Point>,
+    /// Guest functions on features' Rust replaces with no hook at the entry
+    /// ([`crate::Builder::replaces_guest_at`]), by this image's address,
+    /// with the feature.
+    pub replaced_at: BTreeMap<u32, (&'static Point, &'static str)>,
 }
 
 /// The `locale` facade's declarations (see [`crate::locale`]).
@@ -370,11 +374,9 @@ pub(crate) fn build(
             }
         }
     }
-    let calls_guest = called
-        .into_iter()
-        .filter(|(_, c)| !off.contains_key(c.feature))
-        .map(|(addr, c)| (addr, c.point))
-        .collect();
+    let called: Vec<_> = called.into_iter().filter(|(_, c)| !off.contains_key(c.feature)).collect();
+    let calls_guest = called.iter().filter(|(_, c)| !c.replaced).map(|(addr, c)| (*addr, c.point)).collect();
+    let replaced_at = called.iter().filter(|(_, c)| c.replaced).map(|(addr, c)| (*addr, (c.point, c.feature))).collect();
     for f in &mut features {
         if let Some(reason) = off.get(f.id) {
             notes.push(format!("{}: off: {reason}", f.id));
@@ -499,6 +501,7 @@ pub(crate) fn build(
             locale: locale_lines,
             snapshot: Vec::new(),
             calls_guest,
+            replaced_at,
         })
     } else {
         Err(conflicts)
@@ -731,6 +734,12 @@ impl Plan {
                     .all(|h| h.resume_sites.is_empty() && h.generated_sites.is_empty())
             })
             .map(|c| (c.addr, c.point))
+            .chain(
+                self.replaced_at
+                    .iter()
+                    .filter(|(addr, _)| entries.contains(addr))
+                    .map(|(&addr, &(point, _))| (addr, point)),
+            )
             .collect()
     }
 

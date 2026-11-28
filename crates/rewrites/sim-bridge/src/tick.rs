@@ -75,6 +75,54 @@ pub async fn run(
 /// lifted form ([`sim_tick::Bodies::NONE`]) is the tests' reference only.
 pub const BODIES: sim_tick::Bodies = sim_tick::Bodies::ALL;
 
+/// What the driver replaces and calls (docs/lifter/lift-pruning.md): the
+/// phases whose Rust body runs are replaced, with no hook at their entries
+/// (`SYSTEMS` rows owned by Rust), and the guest functions the driver and
+/// those bodies call stay in the lift.
+fn declare_guest(b: &mut Builder) {
+    use engine::sim_tick::{self, Owner, SYSTEMS};
+    let name = |prefix: &str, phase: &str| -> &'static str { Box::leak(format!("{prefix}{phase}").into_boxed_str()) };
+    for phase in SYSTEMS {
+        match phase.owner {
+            Owner::Rust => b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name)),
+            Owner::Guest => b.calls_guest_at(phase.entry, name("tick_phase_", phase.name)),
+        }
+    }
+    let mut calls: Vec<(u32, &'static str)> = vec![
+        (sim_tick::CONTROL_WORD_FN, "tick_control_word"),
+        (sim_tick::RECORD_BUILD, "tick_record_build"),
+        (sim_tick::RECORD_BEFORE, "tick_record_before"),
+        (sim_tick::RECORD_AFTER, "tick_record_after"),
+        (engine::ai_update::TEARDOWN, "ai_teardown"),
+        (engine::hs_update::EXECUTE, "hs_execute"),
+        (sim_effects::walk::ALIVE, "effects_alive"),
+        (sim_effects::walk::CULLED, "effects_culled"),
+        (sim_effects::walk::DELETE, "effects_delete"),
+        (sim_effects::walk::UPDATE, "effects_update"),
+        (engine::players_phases::SELECTION, "first_person_selection"),
+        (engine::players_phases::REFRESH, "first_person_refresh"),
+        (engine::players_phases::SLOT_ID, "first_person_slot_id"),
+        (engine::players_phases::SLOT_REFRESH, "first_person_slot_refresh"),
+        (engine::players_phases::FINISH, "first_person_finish"),
+        (engine::post_game::STATE_CHANGE, "post_game_state_change"),
+        (engine::post_game::LAST, "post_game_last"),
+        (engine::post_game::END, "post_game_end"),
+        (engine::post_game::SCORE, "post_game_score"),
+        (engine::post_game::SCORED, "post_game_scored"),
+        (engine::post_game::FINISH, "post_game_finish"),
+        (engine::post_game::REQUEST, "post_game_request"),
+        (engine::post_game::POINTER, "post_game_pointer"),
+        (engine::post_game::QUIET_A, "post_game_quiet_a"),
+        (engine::post_game::QUIET_B, "post_game_quiet_b"),
+        (engine::post_game::LOUD, "post_game_loud"),
+    ];
+    calls.extend(engine::ai_update::SYSTEMS.iter().enumerate().map(|(i, &a)| (a, name("ai_system_", &i.to_string()))));
+    for (addr, label) in calls {
+        b.calls_guest_at(addr, label);
+    }
+    b.calls_guest(&points::OBJECT_NODE_MATRICES);
+}
+
 impl Feature for TickDriver {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "The game tick, run from Rust").doc("docs/engine/sim-rewrite.md")
@@ -87,9 +135,12 @@ impl Feature for TickDriver {
         let present = crate::present::mode(b.switches());
         let bodies = BODIES;
         let sound = Arc::clone(&crate::sim_sound::entries::SHARED);
-        b.raw().implement_async(&points::GAME_TICK, "tick driver", move |cx| -> EntryFuture {
-            Box::pin(run(cx, present, bodies, sound.clone()))
-        });
+        b.raw()
+            .implement_async(&points::GAME_TICK, "tick driver", move |cx| -> EntryFuture {
+                Box::pin(run(cx, present, bodies, sound.clone()))
+            })
+            .replaces_guest();
+        declare_guest(b);
         b.raw()
             .observe_before(&points::PARTICLE_LOCATION_MOVE, AS_SEEN, |o| {
                 let location = o.cpu.ebx;

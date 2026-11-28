@@ -1301,3 +1301,60 @@ fn a_pruned_root_whose_feature_is_off_refuses_the_boot_by_name() {
     // Nothing cut, nothing to check.
     super::check_pruned(&[], &plan(&Case::full(&off)).unwrap()).unwrap();
 }
+
+/// The retail image's lift pruning through the real plan
+/// (docs/lifter/lift-pruning.md, "Measuring the win"): how many entries
+/// the profiles replace and what the keep walk leaves out. Prints the
+/// numbers; needs the disc's `default.xbe` in `$H2_XBE`.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
+    let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
+    let x = xbe::Xbe::parse(&data).unwrap();
+    let a = analyze::analyze(&x).unwrap();
+    let entries = a.functions.keys().copied().collect();
+    let replaced = super::lift_replaced(&entries);
+    let keep = replaced.keep(&x, &a);
+    let bytes: u32 = keep.dropped.values().map(|d| d.bytes).sum();
+    eprintln!(
+        "lift pruning: {} replaced, {} functions of {} ({:.1} KB) left out",
+        replaced.entries.len(),
+        keep.dropped.len(),
+        a.functions.len(),
+        f64::from(bytes) / 1e3
+    );
+    assert!(replaced.entries.len() >= MIN_REPLACED, "{} replaced", replaced.entries.len());
+    assert!(bytes >= MIN_DROPPED_BYTES, "{bytes} bytes left out");
+}
+
+/// What the retail plan must replace at least, and what the walk must then
+/// leave out (67 replaced, 234 functions, 66.1 KB when measured); raised as
+/// more of the guest goes.
+const MIN_REPLACED: usize = 60;
+const MIN_DROPPED_BYTES: u32 = 60_000;
+
+/// Every full replacement counts (docs/lifter/lift-pruning.md, "The
+/// replaced list"): the render and sim pieces' implementations and the tick
+/// driver's Rust phases are replaced in every profile, not only the
+/// Controls row text. Needs no disc: every address a chain or a phase row
+/// names is offered as a function entry.
+#[test]
+fn the_replacing_features_are_replaced_in_every_profile() {
+    let plans = super::profiles::profile_plans();
+    let entries: std::collections::BTreeSet<u32> = plans
+        .iter()
+        .flat_map(|p| p.chains.keys().copied().chain(p.replaced_at.keys().copied()))
+        .collect();
+    let replaced = super::replaced_entries(&entries);
+    assert!(replaced.len() >= MIN_REPLACED, "{} replaced: {:?}", replaced.len(), replaced.values().map(|p| p.name).collect::<Vec<_>>());
+    // The tick driver's Rust phases have no hook at their entries.
+    // (`engine::sim_tick::SYSTEMS`' Rust rows: ai, scheduler, effects,
+    // post_game, first_person, countdown_requests.)
+    for entry in [0x001c_83c0, 0x0020_9310, 0x0017_6e40, 0x0015_ca10, 0x0016_5dc1, 0x0016_f200] {
+        assert!(replaced.contains_key(&entry), "{entry:#x}");
+    }
+    // What the bodies call stays out of the replaced list.
+    for call in [0x0019_6390, 0x0020_9850] {
+        assert!(!replaced.contains_key(&call), "{call:#x}");
+    }
+}

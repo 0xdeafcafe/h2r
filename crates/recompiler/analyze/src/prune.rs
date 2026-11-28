@@ -30,6 +30,9 @@ pub struct Node {
     /// Static addresses control leaves for: direct call targets, tail
     /// transfers, and branches or switch cases that land on another entry.
     pub targets: BTreeSet<u32>,
+    /// Code addresses the function's own instructions hold (immediates and
+    /// displacements): a root only while the function is kept.
+    pub refs: BTreeSet<u32>,
     /// Bytes of code in the function's CFG.
     pub bytes: u32,
 }
@@ -43,8 +46,9 @@ pub struct Graph {
     /// interior entries, and stored values landing on an instruction start.
     /// Value: the owner.
     pub interior: BTreeMap<u32, u32>,
-    /// Code addresses stored in the image: immediates and memory
-    /// displacements in decoded code, aligned words in data sections.
+    /// Code addresses stored in data: aligned words in data sections
+    /// (vtables, callback and handler tables). Always roots. The addresses
+    /// held by code are [`Node::refs`].
     pub stored: BTreeSet<u32>,
 }
 
@@ -64,8 +68,7 @@ pub enum Why {
     /// A root: found by something other than a direct call or tail call
     /// (`Entry`, `CodeRef`, `DataPointer`, `GapScan`, ...).
     Found(Source),
-    /// A root: a code address stored in the image (an immediate or
-    /// displacement in decoded code, an aligned word in a data section:
+    /// A root: a code address stored in a data section (an aligned word:
     /// vtables, callback and handler tables). `at` is the stored value, an
     /// interior entry when it is not the owner's.
     Stored { at: u32 },
@@ -75,12 +78,15 @@ pub enum Why {
     /// transfer, or branch or switch case landing on another entry. `at` is
     /// the edge's target, an interior entry when it is not the owner's.
     From { caller: u32, at: u32 },
+    /// An address the kept function `caller` holds in an immediate or
+    /// displacement ([`Node::refs`]). `at` as in `From`.
+    Held { caller: u32, at: u32 },
 }
 
 impl Why {
     /// Whether this is a root rather than an edge.
     pub fn is_root(self) -> bool {
-        !matches!(self, Why::From { .. })
+        !matches!(self, Why::From { .. } | Why::Held { .. })
     }
 }
 
@@ -107,7 +113,7 @@ impl Keep {
             let why = *self.why.get(&cur)?;
             out.push((cur, why));
             match why {
-                Why::From { caller, .. } => cur = caller,
+                Why::From { caller, .. } | Why::Held { caller, .. } => cur = caller,
                 _ => return Some(out),
             }
         }
@@ -120,7 +126,7 @@ impl Graph {
         let builder = CfgBuilder::new(analysis, xbe);
         let mut g = Graph::default();
         for (&entry, f) in &analysis.functions {
-            let mut node = Node { source: f.source, targets: BTreeSet::new(), bytes: 0 };
+            let mut node = Node { source: f.source, targets: BTreeSet::new(), refs: BTreeSet::new(), bytes: 0 };
             let Some(cfg) = builder.build(entry) else {
                 g.functions.insert(entry, node);
                 continue;
@@ -130,7 +136,7 @@ impl Graph {
                 node.targets.extend(block.edges.iter().filter(|e| e.exits).filter_map(|e| e.target));
                 for &pc in &block.insns {
                     if let Some(insn) = builder.code().decode(pc) {
-                        g.stored.extend(crate::dispatch::references(&insn));
+                        node.refs.extend(crate::dispatch::references(&insn));
                     }
                 }
             }
@@ -150,15 +156,27 @@ impl Graph {
         }
         // Keep only values that land on code, mapping instruction starts
         // inside a function to their owner.
-        let stored = std::mem::take(&mut g.stored);
-        for v in stored {
+        let mut lands = |g: &mut Graph, v: u32| {
             if g.functions.contains_key(&v) || g.interior.contains_key(&v) {
-                g.stored.insert(v);
+                true
             } else if let Some(('I', Some(owner))) = analysis.claim(v) {
                 g.interior.insert(v, owner);
+                true
+            } else {
+                false
+            }
+        };
+        let stored = std::mem::take(&mut g.stored);
+        for v in stored {
+            if lands(&mut g, v) {
                 g.stored.insert(v);
             }
         }
+        let mut functions = std::mem::take(&mut g.functions);
+        for node in functions.values_mut() {
+            node.refs = std::mem::take(&mut node.refs).into_iter().filter(|&v| lands(&mut g, v)).collect();
+        }
+        g.functions = functions;
         g
     }
 }
@@ -173,6 +191,17 @@ pub fn keep(xbe: &Xbe, analysis: &Analysis, replaced: &BTreeSet<u32>, extra_root
 
 /// [`keep`] over a built graph.
 pub fn keep_in(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u32>) -> Keep {
+    keep_cold(graph, replaced, extra_roots, &[])
+}
+
+/// [`keep_in`] with `cold` address ranges, `[start, end)`: code the image
+/// holds but nothing live is known to run (the guest D3D library, whose
+/// device the native renderer never makes). A data word, gap-scan find or
+/// pointer-found function in a cold range is no root; a call, branch or
+/// held address in a kept function still reaches in and keeps what it
+/// names. What is left of a cold range is dropped with no owner.
+pub fn keep_cold(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u32>, cold: &[(u32, u32)]) -> Keep {
+    let is_cold = |va: u32| cold.iter().any(|&(s, e)| (s..e).contains(&va));
     // The owner an address reaches, or `None` at a cut or outside code.
     // The XBE entry is never cut: nothing runs before it to stand in.
     let reach = |va: u32| -> Option<u32> {
@@ -184,12 +213,18 @@ pub fn keep_in(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u
     };
     // Roots in a fixed order: discovery sources, then stored addresses, then
     // the caller's. The first reason to reach an owner is the one kept.
+    // A function found only because an instruction held its address is
+    // reached through that instruction's function ([`Node::refs`]), unless
+    // no function holds it.
+    let held: BTreeSet<u32> = graph.functions.values().flat_map(|n| n.refs.iter().copied()).collect();
     let roots = graph
         .functions
         .iter()
         .filter(|(_, n)| !matches!(n.source, Source::Call | Source::TailCall))
+        .filter(|(va, n)| n.source != Source::CodeRef || !held.contains(*va))
+        .filter(|(va, n)| n.source == Source::Entry || !is_cold(**va))
         .map(|(&va, n)| (va, Why::Found(n.source)))
-        .chain(graph.stored.iter().map(|&at| (at, Why::Stored { at })))
+        .chain(graph.stored.iter().filter(|&&at| !is_cold(at)).map(|&at| (at, Why::Stored { at })))
         .chain(extra_roots.iter().map(|&at| (at, Why::Extra { at })));
     let mut why: BTreeMap<u32, Why> = BTreeMap::new();
     let mut work: VecDeque<(u32, Why)> = roots.filter_map(|(va, w)| Some((reach(va)?, w))).collect();
@@ -202,6 +237,11 @@ pub fn keep_in(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u
             for &at in &node.targets {
                 if let Some(next) = reach(at).filter(|n| !why.contains_key(n)) {
                     work.push_back((next, Why::From { caller: owner, at }));
+                }
+            }
+            for &at in &node.refs {
+                if let Some(next) = reach(at).filter(|n| !why.contains_key(n)) {
+                    work.push_back((next, Why::Held { caller: owner, at }));
                 }
             }
         }
@@ -228,7 +268,8 @@ pub fn keep_in(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u
             }
             let Some(d) = dropped.get_mut(&owner) else { continue };
             d.by.insert(r);
-            work.extend(graph.functions[&owner].targets.iter().copied().filter_map(reach));
+            let n = &graph.functions[&owner];
+            work.extend(n.targets.iter().chain(&n.refs).copied().filter_map(reach));
         }
     }
 
@@ -367,6 +408,7 @@ pub fn why(graph: &Graph, keep: &Keep, va: u32) -> String {
                 Why::Stored { at } => ("stored".to_owned(), at, None),
                 Why::Extra { at } => ("extra".to_owned(), at, None),
                 Why::From { caller, at } => ("edge".to_owned(), at, Some(caller)),
+                Why::Held { caller, at } => ("held".to_owned(), at, Some(caller)),
             };
             let caller = caller.map_or_else(|| "-".to_owned(), |c| format!("{c:#010x}"));
             let _ = writeln!(out, "why\t{f:#010x}\t{kind}\t{at:#010x}\t{caller}");
@@ -384,7 +426,7 @@ mod tests {
     use super::*;
 
     fn node(source: Source, targets: &[u32]) -> Node {
-        Node { source, targets: targets.iter().copied().collect(), bytes: 16 }
+        Node { source, targets: targets.iter().copied().collect(), refs: BTreeSet::new(), bytes: 16 }
     }
 
     /// entry 0x1000 calls 0x2000 (replaced) and 0x3000. 0x2000 calls
@@ -444,13 +486,64 @@ mod tests {
 
     #[test]
     fn non_call_sources_are_roots() {
-        for source in [Source::GapScan, Source::CodeRef, Source::DataPointer] {
+        for source in [Source::GapScan, Source::DataPointer] {
             let mut g = graph();
             g.functions.get_mut(&0x2200).unwrap().source = source;
             let k = keep_in(&g, &set(&[0x2000]), &set(&[]));
             assert!(k.kept.contains(&0x2200), "{source:?}");
             assert!(!k.kept.contains(&0x2100), "{source:?}");
         }
+    }
+
+    /// An address an instruction holds roots only while the holder is
+    /// kept; a function found only by such an immediate is no root of its
+    /// own, unless no function holds it.
+    #[test]
+    fn a_held_address_follows_its_holder() {
+        let mut g = graph();
+        g.functions.get_mut(&0x2200).unwrap().source = Source::CodeRef;
+        // Held by the kept 0x3100: kept, and the path says so.
+        g.functions.get_mut(&0x3100).unwrap().refs.insert(0x2200);
+        let k = keep_in(&g, &set(&[0x2000]), &set(&[]));
+        assert_eq!(
+            k.path(0x2200).unwrap(),
+            vec![
+                (0x2200, Why::Held { caller: 0x3100, at: 0x2200 }),
+                (0x3100, Why::From { caller: 0x3000, at: 0x3100 }),
+                (0x3000, Why::From { caller: 0x1000, at: 0x3000 }),
+                (0x1000, Why::Found(Source::Entry)),
+            ]
+        );
+        // Held only by the dropped 0x2100: dropped with it.
+        let mut g = graph();
+        g.functions.get_mut(&0x2200).unwrap().source = Source::CodeRef;
+        g.functions.get_mut(&0x2100).unwrap().refs.insert(0x2200);
+        let k = keep_in(&g, &set(&[0x2000]), &set(&[]));
+        assert!(k.dropped.contains_key(&0x2200));
+        // Held by nobody: a root.
+        let mut g = graph();
+        g.functions.get_mut(&0x2200).unwrap().source = Source::CodeRef;
+        let k = keep_in(&g, &set(&[0x2000]), &set(&[]));
+        assert!(k.kept.contains(&0x2200));
+    }
+
+    /// A cold range: data words and finds in it are no roots, a call from
+    /// kept code still keeps its callee, and the rest is dropped unowned.
+    #[test]
+    fn a_cold_range_is_kept_only_by_a_kept_caller() {
+        let mut g = graph();
+        g.functions.insert(0x8000, node(Source::DataPointer, &[0x8100]));
+        g.functions.insert(0x8100, node(Source::Call, &[]));
+        g.functions.insert(0x8200, node(Source::Call, &[]));
+        g.stored.insert(0x8200);
+        let cold = [(0x8000, 0x9000)];
+        let k = keep_cold(&g, &set(&[]), &set(&[]), &cold);
+        assert!(k.dropped.keys().all(|a| (0x8000..0x8300).contains(a)) && k.dropped.len() == 3, "{:?}", k.dropped);
+        assert!(k.dropped.values().all(|d| d.by.is_empty()));
+        // A kept caller keeps its callee, and what the callee calls.
+        g.functions.get_mut(&0x3100).unwrap().targets.insert(0x8000);
+        let k = keep_cold(&g, &set(&[]), &set(&[]), &cold);
+        assert!(k.kept.contains(&0x8000) && k.kept.contains(&0x8100) && !k.kept.contains(&0x8200));
     }
 
     #[test]

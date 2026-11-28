@@ -635,8 +635,8 @@ fn end_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -
 /// Places the setup's and the end's implementations (`native_targets`'
 /// feature).
 pub fn place(b: &mut hooks::Builder<'_>) {
-    b.raw().implement(&guest_layout::points::RENDER_VIEW_SETUP, "native_view_setup", setup_call).context_only();
-    b.raw().implement(&guest_layout::points::RENDER_VIEW_END, "native_view_end", end_call).context_only();
+    b.raw().implement(&guest_layout::points::RENDER_VIEW_SETUP, "native_view_setup", setup_call).context_only().replaces_guest();
+    b.raw().implement(&guest_layout::points::RENDER_VIEW_END, "native_view_end", end_call).context_only().replaces_guest();
 }
 
 #[cfg(test)]

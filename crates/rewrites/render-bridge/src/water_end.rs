@@ -210,7 +210,7 @@ fn end_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -
 
 /// Places the water end's implementation (`native-water`'s feature).
 pub fn place(b: &mut hooks::Builder<'_>) {
-    b.raw().implement(&guest_layout::points::WATER_TEARDOWN, "native_water_end", end_call).context_only();
+    b.raw().implement(&guest_layout::points::WATER_TEARDOWN, "native_water_end", end_call).context_only().replaces_guest();
 }
 
 #[cfg(test)]
