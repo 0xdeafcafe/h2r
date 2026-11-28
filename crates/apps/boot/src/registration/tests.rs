@@ -1282,7 +1282,7 @@ fn the_controls_row_text_is_replaced_in_every_profile() {
     let replaced = super::replaced_entries(&[entry, guest_layout::points::TEXT_SET.base].into_iter().collect());
     assert_eq!(replaced.keys().copied().collect::<Vec<_>>(), [entry]);
     // The build's list names the feature and keeps what the port calls.
-    let lift = super::lift_replaced(&[entry, guest_layout::points::TEXT_SET.base].into_iter().collect());
+    let lift = super::lift_replaced();
     let root = &lift.entries[&entry];
     assert_eq!((root.point.as_str(), root.feature.as_str()), ("CONTROLS_ROW_TEXT", crate::controls_text::ID));
     assert!(lift.calls.contains(&guest_layout::points::TEXT_SET.base), "{:x?}", lift.calls);
@@ -1361,8 +1361,8 @@ fn the_retail_image_leaves_out_most_of_what_rust_replaces() {
     let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
     let x = xbe::Xbe::parse(&data).unwrap();
     let a = analyze::analyze(&x).unwrap();
-    let entries = a.functions.keys().copied().collect();
-    let replaced = super::lift_replaced(&entries);
+    let mut replaced = super::lift_replaced();
+    replaced.entries.retain(|addr, _| a.functions.contains_key(addr));
     let keep = replaced.keep(&x, &a);
     let bytes: u32 = keep.dropped.values().map(|d| d.bytes).sum();
     eprintln!(
