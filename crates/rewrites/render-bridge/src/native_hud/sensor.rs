@@ -1,255 +1,256 @@
 //! The motion sensor in Rust (docs/graphics/native-hud-overlay.md, "The
-//! motion sensor in Rust"): at the HUD render's call of `HUD_SENSOR_DRAW`
-//! (`0x001a2823`) Rust works out the point the render gives it and every
-//! draw the call then asks for (`engine::hud_sensor`), and checks them
-//! against the guest's: the point, each blip draw at `HUD_SENSOR_BLIP`
-//! and the composite at `HUD_SENSOR_COMPOSITE`, bit for bit, in order.
-//!
-//! The guest draws the sensor. Every call is checked until one differs,
-//! which keeps the sensor unchecked for the map; [`walk::PROOF_DRAWS`]
-//! matching calls in a row prove it (`sensor_proven`), the list a Rust
-//! draw of the sensor starts from.
+//! motion sensor in Rust"): the HUD render's call of `HUD_SENSOR_DRAW`
+//! (`0x001a2823`) is Rust's. [`plan`] works out the point the render gives
+//! it and every draw the call asks for (`engine::hud_sensor`): the blips
+//! of the ring's ten frames, each as the quad its draw `0x00254490` makes
+//! (`engine::hud_sensor::blip_draw`), and the composite's centre and value.
+//! The host draws them ([`super::Host::motion_sensor`]) from [`overlay`]:
+//! the setup's target `0x1d` (`0x00254200`) as an offscreen of the HUD's
+//! list, the blips and the composite's filter and mask passes drawn into
+//! it, and its final pass sampling it onto the HUD. The guest's body, its
+//! blip draws and its composite never run.
 
-use std::cell::RefCell;
+use engine::hud_sensor::{self, Blip, BlipDraw, BlipRefusal};
+use engine::ui_backdrop;
+use frame_scene::{Overlay, OverlayTexture, OverlayVertex};
+use native_render::hud_sensor::{Pass, Sensor};
+use guest_layout::memory::{GuestMemory, MemFault};
 
-use engine::hud_sensor::{Blip, Sensor};
-
-use super::walk::{self, Arm, Proof};
-
-/// The return address of the HUD render's call of `HUD_SENSOR_DRAW`.
-pub const DRAW_RETURN: u32 = 0x0013_968a;
-/// The return address of `0x001a2197`'s call of `HUD_SENSOR_BLIP`.
+/// The return address of `0x001a2197`'s call of `HUD_SENSOR_BLIP`: the
+/// caller `blip_draw`'s frame names.
 pub const BLIP_RETURN: u32 = 0x001a_2219;
-/// The return address of `HUD_SENSOR_DRAW`'s call of `HUD_SENSOR_COMPOSITE`.
-pub const COMPOSITE_RETURN: u32 = 0x001a_2960;
 
-/// What Rust works out at the call's entry: the render's point and the
-/// call's draws (`None`: it draws nothing).
-pub type Expected = ([i16; 2], Option<Sensor>);
+/// Bytes under the hook's stack pointer where [`plan`] builds a blip's
+/// call frame (free stack).
+pub const SCRATCH: u32 = 0x100;
+/// A blip's frame: the return address and the five arguments, then the
+/// position the first argument points at.
+const POSITION: u32 = 0x20;
 
-/// One call of `HUD_SENSOR_DRAW` in progress.
-struct Call {
-    user: u32,
-    point: [i16; 2],
-    expected: Expected,
-    blips: Vec<Blip>,
-    composite: Option<([u32; 2], u32)>,
+/// One call of `HUD_SENSOR_DRAW` that draws.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draw {
+    /// The local user.
+    pub user: u32,
+    /// The point the call was given.
+    pub point: [i16; 2],
+    /// The point plus the window's corner, as the composite's first
+    /// argument holds it (floats as bits).
+    pub centre: [u32; 2],
+    /// The composite's second argument (a float as bits).
+    pub value: u32,
+    /// The blip draws, in order, each as its body makes it.
+    pub blips: Vec<BlipDraw>,
+    /// MXCSR after the last blip's body: the composite's start.
+    pub mxcsr: u32,
 }
 
-thread_local! {
-    static CALL: RefCell<Option<Call>> = const { RefCell::new(None) };
+/// Why the call is not worked out.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The point, the ring or the camera did not read, or an SSE
+    /// exception is unmasked.
+    Read(String),
+    /// A blip's bitmap is missing or not resident: its body asks the
+    /// texture cache.
+    Bitmap,
+    /// Guest memory refused the blip's frame.
+    Frame,
 }
 
-/// `HUD_SENSOR_DRAW`'s entry from the HUD render, for local user `user`
-/// with the guest's `point`: whether the call is checked. `expected` is
-/// `None` when what Rust reads does not read. A call still open (its
-/// return was not seen) is closed first.
-pub fn enter(user: u32, point: Option<[i16; 2]>, expected: Option<Expected>) -> bool {
-    leave();
-    let (Some(point), Some(expected)) = (point, expected) else {
-        walk::count("sensor_read");
-        return false;
+impl std::fmt::Display for Why {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Why::Read(what) => write!(f, "{what}"),
+            Why::Bitmap => write!(f, "a blip's bitmap is not resident"),
+            Why::Frame => write!(f, "a blip's frame does not write"),
+        }
+    }
+}
+
+/// A blip's call frame as `0x001a2197` leaves it for `HUD_SENSOR_BLIP`
+/// (`fn(position, shade, size, colour, pulse) ret 20`), written at `at`:
+/// the return, the five arguments, and the position they point at. `at`
+/// is the stack pointer to read the call with ([`hud_sensor::blip_draw`]).
+fn put_blip(mem: &mut dyn GuestMemory, at: u32, blip: &Blip) -> Result<(), MemFault> {
+    let position = at.wrapping_add(POSITION);
+    for (i, word) in [BLIP_RETURN, position, blip.shade, blip.size, blip.colour, u32::from(blip.pulse)].into_iter().enumerate() {
+        mem.set_u32(at.wrapping_add(4 * i as u32), word)?;
+    }
+    mem.set_u32(position, blip.position[0])?;
+    mem.set_u32(position.wrapping_add(4), blip.position[1])
+}
+
+/// What `HUD_SENSOR_DRAW` draws for local user `user` given the point at
+/// `at` (EAX), under the caller's MXCSR and x87 control word, with
+/// `scratch` free stack for the blips' frames. `None`: the camera draws no
+/// sensor.
+pub fn plan(mem: &mut dyn GuestMemory, scratch: u32, mxcsr: u32, control: u16, user: u32, at: u32) -> Result<Option<Draw>, Why> {
+    let unread = |_: MemFault| Why::Read("its point does not read".into());
+    let point = [mem.u16(at).map_err(unread)? as i16, mem.u16(at.wrapping_add(2)).map_err(unread)? as i16];
+    let Some(sensor) = hud_sensor::draw(&*mem, mxcsr, control, user, point).map_err(|e| Why::Read(format!("{e:?}")))? else {
+        return Ok(None);
     };
-    if walk::sensor_proof(user, Proof::arm) == Arm::Guest {
-        walk::count("sensor_guest");
-        return false;
+    // Each blip's body starts with the MXCSR the one before it left.
+    let mut mxcsr = mxcsr;
+    let mut blips = Vec::with_capacity(sensor.blips.len());
+    for blip in &sensor.blips {
+        put_blip(mem, scratch, blip).map_err(|_| Why::Frame)?;
+        let draw = hud_sensor::blip_draw(&*mem, scratch, mxcsr).map_err(|why| match why {
+            BlipRefusal::Bitmap => Why::Bitmap,
+            BlipRefusal::Unread => Why::Read("a blip's bitmap does not read".into()),
+        })?;
+        mxcsr = draw.mxcsr;
+        blips.push(draw);
     }
-    let call = Call { user, point, expected, blips: Vec::new(), composite: None };
-    CALL.with(|c| *c.borrow_mut() = Some(call));
-    true
+    Ok(Some(Draw { user, point, centre: sensor.centre, value: sensor.value, blips, mxcsr }))
 }
 
-/// Whether a call is being checked.
-pub fn checking() -> bool {
-    CALL.with(|c| c.borrow().is_some())
+/// The user the HUD draws for: what `0x0013927e` and `0x001392a9` take.
+pub const HUD_USER: u32 = 0x004b_9ed8;
+/// The HUD colour triples `0x0013927e` returns: human, Elite (`0x0022acb4`).
+pub const HUD_COLOUR: [u32; 2] = [0x0046_8c84, 0x0046_8c94];
+/// `0x001392a9`: the four local users' HUD values, else 1.
+pub const PLAYER_VALUES: u32 = 0x004e_69c0;
+pub const ONE: u32 = 0x0045_dbc0;
+/// The value's scale to a byte (`0x00254fd1`).
+pub const PACK: u32 = 0x0045_dc38;
+/// The local player count (`0x0025505d`): past 1 the composite takes the
+/// split screen's half extent, the first.
+pub const LOCAL_PLAYERS: u32 = 0x004b_a04c;
+pub const HALF_EXTENT: [u32; 2] = [0x0045_e42c, 0x0045_e3b0];
+/// The interface's filter and mask bitmaps (`0x00254912`, `0x00254947`).
+pub const FILTER_BITMAP: u32 = 0x3c;
+pub const MASK_BITMAP: u32 = 0x44;
+
+/// A fan's corners as the overlay takes them: register 0 the position,
+/// 1 the texture coordinate, 5 the colour (`colour` when the fan pushes
+/// none: the register keeps the last draw's).
+fn corners<const N: usize>(fan: &ui_backdrop::Fan<N>, colour: [f32; 4]) -> Result<[OverlayVertex; 4], Why> {
+    let mut out = [OverlayVertex::default(); 4];
+    for (vertex, registers) in out.iter_mut().zip(fan) {
+        let get = |r: u8| registers.iter().find(|(reg, _)| *reg == r).map(|(_, v)| *v);
+        let position = get(0).ok_or_else(|| Why::Read("a fan has no position".into()))?;
+        let uv = get(1).ok_or_else(|| Why::Read("a fan has no texture coordinate".into()))?;
+        *vertex = OverlayVertex { position: [position[0], position[1]], uv: [uv[0], uv[1]], color: get(5).unwrap_or(colour) };
+    }
+    Ok(out)
 }
 
-/// The guest's blip draw, from `0x001a2197`.
-pub fn blip(b: Blip) {
-    CALL.with(|c| {
-        if let Some(call) = c.borrow_mut().as_mut() {
-            call.blips.push(b);
-        }
-    });
-}
-
-/// The guest's composite, from `HUD_SENSOR_DRAW`.
-pub fn composite(centre: [u32; 2], value: u32) {
-    CALL.with(|c| {
-        if let Some(call) = c.borrow_mut().as_mut() {
-            call.composite = Some((centre, value));
-        }
-    });
-}
-
-/// A guest draw of the call did not read: the call is not checked.
-pub fn unread() {
-    if CALL.with(|c| c.borrow_mut().take()).is_some() {
-        walk::count("sensor_read");
+fn bitmap(mem: &dyn GuestMemory, field: u32) -> Result<OverlayTexture, Why> {
+    match hud_sensor::interface_bitmap(mem, field) {
+        Ok((tag, _)) => Ok(OverlayTexture::Bitmap { tag, image: 0 }),
+        Err(BlipRefusal::Bitmap) => Err(Why::Bitmap),
+        Err(BlipRefusal::Unread) => Err(Why::Read("the composite's bitmap does not read".into())),
     }
 }
 
-/// The first part of the guest's call that is not Rust's, `None` when
-/// none is, or `Some("unseen")` when the guest drew nothing Rust expected
-/// a draw of (another feature skipped the call).
-fn verdict(call: &Call) -> Option<&'static str> {
-    let (point, sensor) = &call.expected;
-    if *point != call.point {
-        return Some("point");
-    }
-    let Some(sensor) = sensor else {
-        return (!call.blips.is_empty() || call.composite.is_some()).then_some("drawn");
-    };
-    if call.blips.is_empty() && call.composite.is_none() {
-        return Some("unseen");
-    }
-    if call.blips != sensor.blips {
-        return Some("blips");
-    }
-    if call.composite != Some((sensor.centre, sensor.value)) {
-        return Some("composite");
-    }
-    None
+/// `0x001392a9` for `user` scaled to a byte as `0x00254fbd`..`0x00254fdc`
+/// make it: the x87 product, which `_ftol` (`0x00322b0c`) truncates, its
+/// low byte.
+pub fn hud_alpha(mem: &dyn GuestMemory, user: u32) -> Result<u8, Why> {
+    let unread = |_| Why::Read("the HUD value does not read".into());
+    let value = if user < 4 { mem.f32(PLAYER_VALUES + 4 * user).map_err(unread)? } else { mem.f32(ONE).map_err(unread)? };
+    let product = f64::from(value) * f64::from(mem.f32(PACK).map_err(unread)?);
+    let whole = if product.is_finite() && product.abs() < 9.0e18 { product.trunc() as i64 } else { i64::MIN };
+    Ok(whole as u8)
 }
 
-/// `HUD_SENSOR_DRAW`'s return: the guest's draws against Rust's.
-pub fn leave() {
-    let Some(call) = CALL.with(|c| c.borrow_mut().take()) else { return };
-    match verdict(&call) {
-        None => {
-            walk::count("sensor_matched");
-            if walk::sensor_proof(call.user, |p| p.checked(true)) {
-                walk::count("sensor_proven");
-            }
-        }
-        Some("unseen") => walk::count("sensor_unseen"),
-        Some(part) => {
-            walk::count("sensor_differed");
-            walk::count(match part {
-                "point" => "sensor_differed_point",
-                "drawn" => "sensor_differed_drawn",
-                "blips" => "sensor_differed_blips",
-                _ => "sensor_differed_composite",
-            });
-            walk::sensor_proof(call.user, |p| p.checked(false));
-        }
-    }
+/// The passes of sensor `draw` as the guest's setup, blips and composite
+/// make them (`native_render::hud_sensor::Sensor`): the blips' quads, the
+/// filter pass in the HUD user's colour (`0x0013927e`) with the draw's
+/// value, the mask pass, and the final pass about the centre.
+pub fn passes(mem: &dyn GuestMemory, draw: &Draw) -> Result<Sensor, Why> {
+    let unread = |what: &str| Why::Read(format!("the composite's {what} does not read"));
+    let blips = draw
+        .blips
+        .iter()
+        .map(|blip| {
+            Ok(Pass { texture: OverlayTexture::Bitmap { tag: blip.bitmap, image: 0 }, corners: corners(&blip.vertices, [1.0; 4])? })
+        })
+        .collect::<Result<Vec<_>, Why>>()?;
+    let user = mem.u32(HUD_USER).map_err(|_| unread("user"))?;
+    let elite = scene_extract::hud::user_state(mem, user).ok_or_else(|| unread("user's state"))?;
+    let mut mxcsr = draw.mxcsr;
+    let wash = ui_backdrop::wash(mem, draw.value, HUD_COLOUR[usize::from(elite)], &mut mxcsr).ok_or_else(|| unread("filter pass"))?;
+    let filter = Pass { texture: bitmap(mem, FILTER_BITMAP)?, corners: corners(&wash, [1.0; 4])? };
+    let tint = ui_backdrop::tint(mem).ok_or_else(|| unread("mask pass"))?;
+    let tint_colour = tint[0][0].1;
+    let mask = Pass { texture: bitmap(mem, MASK_BITMAP)?, corners: corners(&tint, tint_colour)? };
+    let players = mem.i32(LOCAL_PLAYERS).map_err(|_| unread("player count"))?;
+    let half = mem.u32(HALF_EXTENT[usize::from(players <= 1)]).map_err(|_| unread("half extent"))?;
+    let fan = ui_backdrop::composite(draw.centre, half, &mut mxcsr).ok_or_else(|| unread("final pass"))?;
+    Ok(Sensor { blips, filter, mask, composite: corners(&fan, tint_colour)?, alpha: hud_alpha(mem, user)? })
+}
+
+/// The sensor `draw` as the HUD's list (`native_render::hud_sensor::list`).
+pub fn overlay(mem: &dyn GuestMemory, draw: &Draw) -> Result<Overlay, Why> {
+    let sensor = passes(mem, draw)?;
+    native_render::hud_sensor::list(&sensor).map_err(|e| Why::Read(format!("the overlay refused the sensor ({e:?})")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guest_layout::testing::FakeGuest;
 
-    const POINT: [i16; 2] = [73, 414];
+    const FRAME: u32 = 0x0070_0000;
 
-    fn blip(n: u32) -> Blip {
-        Blip { position: [n, n + 1], shade: 0x3f80_0000, size: 0x4040_0000, colour: 0x0044_5320 + 12 * n, pulse: false }
-    }
-
-    fn sensor() -> Sensor {
-        Sensor { centre: [73.0f32.to_bits(), 414.0f32.to_bits()], blips: vec![blip(1), blip(2)], value: 0x3f40_0000 }
-    }
-
-    /// One call for `user` whose guest draws are `drawn`: whether it was
-    /// checked.
-    fn call(user: u32, point: [i16; 2], drawn: Option<&Sensor>) -> bool {
-        let checked = enter(user, Some(point), Some((POINT, Some(sensor()))));
-        if let Some(s) = drawn {
-            for b in &s.blips {
-                super::blip(*b);
-            }
-            composite(s.centre, s.value);
-        }
-        leave();
-        checked
-    }
-
-    fn proven(user: u32) -> bool {
-        walk::sensor_proof(user, |p| p.proven())
+    fn blip() -> Blip {
+        Blip { position: [10.0f32.to_bits(), 20.0f32.to_bits()], shade: 0.5f32.to_bits(), size: 4.0f32.to_bits(), colour: 0x0044_5320 + 12, pulse: true }
     }
 
     #[test]
-    fn the_sensors_draws_are_proven_by_matching_calls_in_a_row() {
-        let user = 0xe0;
-        for n in 0..walk::PROOF_DRAWS {
-            assert!(!proven(user), "call {n}");
-            assert!(call(user, POINT, Some(&sensor())), "call {n}");
-        }
-        assert!(proven(user));
-        // Every call is still checked: the guest draws the sensor.
-        assert!(call(user, POINT, Some(&sensor())));
+    fn a_blips_frame_is_the_call_0x001a2197_makes() {
+        let mut m = FakeGuest::new();
+        m.put(FRAME, &[0u8; 0x40]);
+        put_blip(&mut m, FRAME, &blip()).unwrap();
+        let b = blip();
+        // The return, then the five arguments in the order the point declares.
+        assert_eq!(m.u32(FRAME).unwrap(), BLIP_RETURN);
+        let position = m.u32(FRAME + 4).unwrap();
+        assert_eq!([m.u32(FRAME + 8).unwrap(), m.u32(FRAME + 12).unwrap(), m.u32(FRAME + 16).unwrap()], [b.shade, b.size, b.colour]);
+        assert_eq!(m.u32(FRAME + 20).unwrap() as u8, 1);
+        // The first argument points at the position's two floats, clear of the frame.
+        assert!(position >= FRAME + 24);
+        assert_eq!([m.u32(position).unwrap(), m.u32(position + 4).unwrap()], b.position);
+        // A blip that does not pulse passes 0.
+        put_blip(&mut m, FRAME, &Blip { pulse: false, ..b }).unwrap();
+        assert_eq!(m.u32(FRAME + 20).unwrap(), 0);
     }
 
     #[test]
-    fn a_call_that_differs_leaves_the_sensor_unchecked_for_the_map() {
-        let user = 0xe1;
-        let mut other = sensor();
-        other.blips.swap(0, 1);
-        assert!(call(user, POINT, Some(&other)));
-        for _ in 0..2 * walk::PROOF_DRAWS {
-            assert!(!call(user, POINT, Some(&sensor())));
-        }
-        assert!(!proven(user));
-        // Another user's sensor is its own.
-        assert!(call(0xe2, POINT, Some(&sensor())));
-    }
-
-    #[test]
-    fn each_part_of_the_call_is_checked_in_turn() {
-        let at = |point: [i16; 2], expected: Option<Sensor>, drawn: Option<Sensor>| {
-            let mut c = Call { user: 0, point, expected: (POINT, expected), blips: Vec::new(), composite: None };
-            if let Some(s) = drawn {
-                c.blips = s.blips;
-                c.composite = Some((s.centre, s.value));
-            }
-            verdict(&c)
+    fn the_frames_arguments_read_back_as_the_blips() {
+        let mut m = FakeGuest::new();
+        m.put(FRAME, &[0u8; 0x40]);
+        put_blip(&mut m, FRAME, &blip()).unwrap();
+        let arg = |n: u32| m.u32(FRAME + 4 + 4 * n).unwrap();
+        let at = arg(0);
+        let read = Blip {
+            position: [m.u32(at).unwrap(), m.u32(at + 4).unwrap()],
+            shade: arg(1),
+            size: arg(2),
+            colour: arg(3),
+            pulse: arg(4) as u8 != 0,
         };
-        assert_eq!(at(POINT, Some(sensor()), Some(sensor())), None);
-        assert_eq!(at([73, 415], Some(sensor()), Some(sensor())), Some("point"));
-        assert_eq!(at(POINT, None, None), None, "a camera that draws no sensor");
-        assert_eq!(at(POINT, None, Some(sensor())), Some("drawn"));
-        assert_eq!(at(POINT, Some(sensor()), None), Some("unseen"));
-        let mut s = sensor();
-        s.blips[1].pulse = true;
-        assert_eq!(at(POINT, Some(sensor()), Some(s)), Some("blips"));
-        let mut s = sensor();
-        s.value = 0;
-        assert_eq!(at(POINT, Some(sensor()), Some(s)), Some("composite"));
+        assert_eq!(read, blip());
     }
 
     #[test]
-    fn a_skipped_call_is_no_verdict_and_an_open_call_closes_at_the_next() {
-        let user = 0xe3;
-        // Another feature hid the sensor: the guest drew nothing.
-        assert!(call(user, POINT, None));
-        assert!(!proven(user));
-        // A call whose return was not seen is judged at the next entry.
-        assert!(enter(user, Some(POINT), Some((POINT, Some(sensor())))));
-        let s = sensor();
-        for b in &s.blips {
-            super::blip(*b);
-        }
-        composite(s.centre, s.value);
-        assert!(call(user, POINT, Some(&sensor())));
-        // Draws outside a checked call are not the sensor's.
-        super::blip(blip(9));
-        assert!(!checking());
-        for _ in 2..walk::PROOF_DRAWS {
-            assert!(call(user, POINT, Some(&sensor())));
-        }
-        assert!(proven(user), "the skipped call counted for neither side");
+    fn a_call_that_does_not_read_is_named_and_not_drawn() {
+        // No point at EAX.
+        let mut m = FakeGuest::new();
+        let why = plan(&mut m, FRAME, 0x1f80, 0x027f, 0, 0x0060_0000).unwrap_err();
+        assert!(matches!(&why, Why::Read(what) if what.contains("point")), "{why}");
+        // A point, but no camera or ring behind it.
+        let mut m = FakeGuest::new();
+        m.put_u16(0x0060_0000, 73).put_u16(0x0060_0002, 414);
+        assert!(matches!(plan(&mut m, FRAME, 0x1f80, 0x027f, 0, 0x0060_0000), Err(Why::Read(_))));
     }
 
     #[test]
-    fn a_call_rust_cannot_read_is_not_checked() {
-        assert!(!enter(0xe4, None, Some((POINT, None))));
-        assert!(!enter(0xe4, Some(POINT), None));
-        assert!(!checking());
-        // A guest draw that does not read drops the call, with no verdict.
-        assert!(enter(0xe4, Some(POINT), Some((POINT, Some(sensor())))));
-        unread();
-        assert!(!checking());
-        leave();
-        assert!(call(0xe4, POINT, Some(&sensor())));
+    fn the_causes_read_as_what_they_are() {
+        assert_eq!(Why::Bitmap.to_string(), "a blip's bitmap is not resident");
+        assert_eq!(Why::Frame.to_string(), "a blip's frame does not write");
     }
 }

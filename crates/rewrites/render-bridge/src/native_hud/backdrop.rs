@@ -78,9 +78,21 @@ fn draw(c: &mut Call<'_>, pass: Pass) -> Option<TransferAbi> {
         return None;
     };
     let vertices = match pass {
-        Pass::Wash => ui_backdrop::wash(&*mem, esp, c.cpu.edi, &mut mxcsr).map(Fan::Wash),
+        Pass::Wash => mem
+            .u32(esp.wrapping_add(ui_backdrop::WASH_PARAMETER))
+            .ok()
+            .and_then(|value| ui_backdrop::wash(&*mem, value, c.cpu.edi, &mut mxcsr))
+            .map(Fan::Wash),
         Pass::Tint => ui_backdrop::tint(&*mem).map(Fan::Tint),
-        Pass::Composite => ui_backdrop::composite(&*mem, esp, &mut mxcsr).map(Fan::Composite),
+        Pass::Composite => {
+            let read = |at: u32| mem.u32(at).ok();
+            let centre = read(esp.wrapping_add(ui_backdrop::COMPOSITE_CENTER)).filter(|&c| c != 0);
+            centre
+                .and_then(|c| Some([read(c)?, read(c.wrapping_add(4))?]))
+                .zip(read(esp.wrapping_add(ui_backdrop::COMPOSITE_HALF_EXTENT)))
+                .and_then(|(centre, half)| ui_backdrop::composite(centre, half, &mut mxcsr))
+                .map(Fan::Composite)
+        }
     };
     let Some(vertices) = vertices else {
         return refuse();

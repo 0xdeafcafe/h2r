@@ -82,6 +82,7 @@ pub mod glow;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod hud;
+pub mod hud_sensor;
 #[cfg(feature = "gpu")]
 pub mod hud_material;
 pub mod instances;

@@ -14,9 +14,11 @@ const WASH_FIRST_DEPTH: u32 = 0x0045_dd40;
 const WASH_CORNER_EXTENT: [u32; 3] = [0x0025_4d8f, 0x0025_4d8a, 0x0025_4dae];
 const TINT_CORNER_EXTENT: [u32; 4] = [0x0025_4e7f, 0x0025_4ea7, 0x0025_4ea2, 0x0025_4ece];
 const TINT_RGBA: [u32; 4] = [0x0025_4e3d, 0x0025_4e38, 0x0025_4e33, 0x0025_4e2e];
-const WASH_PARAMETER: u32 = 0x28;
-const COMPOSITE_CENTER: u32 = 0x20;
-const COMPOSITE_HALF_EXTENT: u32 = 0x24;
+/// Where the composite's frame holds the wash's value, its centre's
+/// address and the half extent, from the stack pointer the fans see.
+pub const WASH_PARAMETER: u32 = 0x28;
+pub const COMPOSITE_CENTER: u32 = 0x20;
+pub const COMPOSITE_HALF_EXTENT: u32 = 0x24;
 
 fn read(mem: &dyn GuestMemory, base: u32, offset: u32) -> Option<u32> {
     mem.u32(base.checked_add(offset)?).ok()
@@ -33,11 +35,13 @@ fn pos(x: f32, y: f32) -> (u8, [f32; 4]) {
 /// The raw fan's maximum push size, including its single colour write.
 pub const WASH_PUSH_BYTES: u32 = (2 + 5 + 4 * (3 + 5) + 2) * 4;
 
-/// The intermediate wash. The first two positions use the live wash depth
-/// and a different width from the last two positions.
+/// The intermediate wash, for the composite's second argument `value`
+/// (a float as bits) and the colour triple at `rgb`. The first two
+/// positions use the live wash depth and a different width from the last
+/// two positions.
 pub fn wash(
     mem: &dyn GuestMemory,
-    frame: u32,
+    value: u32,
     rgb: u32,
     mxcsr: &mut u32,
 ) -> Option<Fan<3>> {
@@ -56,7 +60,7 @@ pub fn wash(
     ].map(f32::from_bits);
     let depth = f32::from_bits(read(mem, WASH_FIRST_DEPTH, 0)?);
     let mut sse = Sse { mxcsr: *mxcsr };
-    let sample = sse.mul(read(mem, frame, WASH_PARAMETER)?, half).ok()?;
+    let sample = sse.mul(value, half).ok()?;
     let hi = f32::from_bits(sse.add(sample, half).ok()?);
     let lo = f32::from_bits(sse.sub(half, sample).ok()?);
     let tint = (5, color);
@@ -65,7 +69,8 @@ pub fn wash(
     Some([
         [tint, uv(hi, lo), (0, [0.0, 0.0, depth, depth])],
         [tint, uv(lo, lo), (0, [width, 0.0, depth, depth])],
-        [tint, uv(hi, lo), pos(right, bottom_right)],
+        // `0x003fb280(1, u, v)`: the third corner's u is the low edge.
+        [tint, uv(lo, hi), pos(right, bottom_right)],
         [tint, uv(hi, hi), pos(0.0, bottom_left)],
     ])
 }
@@ -90,16 +95,11 @@ pub fn tint(mem: &dyn GuestMemory) -> Option<Fan<3>> {
     ])
 }
 
-/// Composite on the output target using the caller's center and selected
-/// half extent. Evaluate the two operations in vertex issue order.
-pub fn composite(mem: &dyn GuestMemory, frame: u32, mxcsr: &mut u32) -> Option<Fan<2>> {
-    let center = read(mem, frame, COMPOSITE_CENTER)?;
-    if center == 0 {
-        return None;
-    }
-    let x = read(mem, center, 0)?;
-    let y = read(mem, center, 4)?;
-    let half = read(mem, frame, COMPOSITE_HALF_EXTENT)?;
+/// Composite on the output target about `centre` (two floats as bits)
+/// with the selected half extent `half`. Evaluate the two operations in
+/// vertex issue order.
+pub fn composite(centre: [u32; 2], half: u32, mxcsr: &mut u32) -> Option<Fan<2>> {
+    let [x, y] = centre;
     let mut sse = Sse { mxcsr: *mxcsr };
     let mut fan = [[uv(0.0, 0.0); 2]; 4];
     for (vertex, [u, v]) in fan.iter_mut().zip([[0u8, 0u8], [1, 0], [1, 1], [0, 1]]) {
@@ -127,17 +127,19 @@ mod tests {
             .put_f32(WASH_ALPHA, 0.5)
             .put_f32(SAMPLE_HALF, 0.5)
             .put_f32(WASH_WIDTH, 23.0)
-            .put_f32(WASH_FIRST_DEPTH, 17.0)
-            .put_f32(frame + WASH_PARAMETER, 0.5);
+            .put_f32(WASH_FIRST_DEPTH, 17.0);
         for (addr, value) in WASH_CORNER_EXTENT.into_iter().zip([11.0, 12.0, 13.0]) {
             mem.put_f32(addr, value);
         }
-        let fan = wash(&mem, frame, rgb, &mut 0x1f80).unwrap();
+        let fan = wash(&mem, 0.5f32.to_bits(), rgb, &mut 0x1f80).unwrap();
         assert_eq!(fan[0][0], (5, [0.125, 0.375, 0.75, 0.5]));
         assert_eq!(fan[1][1].1[..2], [0.25, 0.25]);
         assert_eq!(fan[3][1].1[..2], [0.75, 0.75]);
         assert_eq!(fan[1][2], (0, [23.0, 0.0, 17.0, 17.0]));
         assert_eq!(fan[2][2], pos(11.0, 12.0));
+        // The corner across from the first: u and v both flipped.
+        assert_eq!(fan[2][1].1[..2], [0.25, 0.75]);
+        assert_eq!(fan[0][1].1[..2], [0.75, 0.25]);
     }
 
     #[test]
@@ -149,18 +151,13 @@ mod tests {
         for (addr, value) in TINT_CORNER_EXTENT.into_iter().zip([12.0, 13.0, 14.0, 15.0]) {
             mem.put_f32(addr, value);
         }
-        mem.put_u32(0x1000 + COMPOSITE_CENTER, 0x2000)
-            .put_f32(0x1000 + COMPOSITE_HALF_EXTENT, 3.0)
-            .put_f32(0x2000, 7.0)
-            .put_f32(0x2004, 19.0);
         let tint = tint(&mem).unwrap();
         assert_eq!(tint[0][0], (5, [0.25, 0.5, 0.875, 1.0]));
         assert_eq!(tint[0][1], uv(1.0, 0.0));
         assert_eq!(tint[2][1], uv(0.0, 1.0));
         assert_eq!(tint[2][2], pos(13.0, 14.0));
-        let composite = composite(&mem, 0x1000, &mut 0x1f80).unwrap();
+        let composite = composite([7.0f32.to_bits(), 19.0f32.to_bits()], 3.0f32.to_bits(), &mut 0x1f80).unwrap();
         assert_eq!(composite[0], [uv(0.0, 0.0), pos(4.0, 16.0)]);
         assert_eq!(composite[2], [uv(1.0, 1.0), pos(10.0, 22.0)]);
-        assert!(super::composite(&mem, 0x3000, &mut 0x1f80).is_none());
     }
 }

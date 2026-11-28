@@ -5,7 +5,9 @@
 //! [`OverlayKind::MovieFrame`] (a movie's current frame), a
 //! [`OverlayKind::Blur`] of what is under it or a
 //! [`OverlayKind::ModelView`] (a menu's model widget) or a
-//! [`OverlayKind::Hold`] (what is under it kept for later frames), with a material key
+//! [`OverlayKind::Hold`] (what is under it kept for later frames) or an
+//! [`OverlayKind::Offscreen`] (a list of its own drawn into a target of
+//! its own, which later items sample), with a material key
 //! and a clip rectangle; `native_render::ui_gpu` draws the list in its
 //! order. Each item names its overlay slot ([`OverlayItem::slot`]): `Ui`
 //! unless its producer tags its part ([`Overlay::set_slot`]), as the
@@ -114,6 +116,9 @@ pub enum OverlayTexture {
     /// The pixels an [`OverlayKind::Hold`] of `hold` last kept, at the
     /// size of the target the item draws into.
     Held { hold: u32 },
+    /// The target an [`OverlayKind::Offscreen`] item of the same list
+    /// drew this frame, by its id ([`OverlayOffscreen::target`]).
+    Offscreen { target: u32 },
 }
 
 /// How the texture is sampled.
@@ -212,6 +217,24 @@ pub enum OverlayKind {
     /// across frames: what [`OverlayTexture::Held`] samples. No corners;
     /// draws nothing itself.
     Hold,
+    /// A list of its own ([`OverlayOffscreen`], the item's `detail`)
+    /// drawn into a target of its own, cleared first, before the items
+    /// after it sample it ([`OverlayTexture::Offscreen`]). No corners;
+    /// draws nothing on the list's own target.
+    Offscreen,
+}
+
+/// An offscreen target and what is drawn into it (the motion sensor's
+/// target `0x1d`, docs/graphics/native-hud-overlay.md, "The motion sensor
+/// in Rust"): `items` is a list over a target of `items.size`, positions
+/// in its pixels, cleared to `clear` (RGBA, 0 to 1) and drawn in order. A
+/// list in an offscreen holds no offscreen of its own.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct OverlayOffscreen {
+    /// The id [`OverlayTexture::Offscreen`] names it by.
+    pub target: u32,
+    pub clear: [f32; 4],
+    pub items: Overlay,
 }
 
 /// Which movie a [`OverlayKind::MovieFrame`] item shows, and which frame.
@@ -352,6 +375,8 @@ pub struct Overlay {
     pub model_views: Vec<OverlayModelView>,
     /// The movie frame items' movies, in item order.
     pub movies: Vec<OverlayMovie>,
+    /// The offscreen items' targets, in item order.
+    pub offscreens: Vec<OverlayOffscreen>,
 }
 
 /// The overlay's sizes.
@@ -366,6 +391,7 @@ pub struct OverlayCounts {
     pub model_views: u32,
     pub movie_frames: u32,
     pub holds: u32,
+    pub offscreens: u32,
     /// Items whose material is a tag shader.
     pub shader_materials: u32,
 }
@@ -389,6 +415,7 @@ impl Overlay {
         self.blurs.clear();
         self.model_views.clear();
         self.movies.clear();
+        self.offscreens.clear();
     }
 
     /// Sets the target size. Items already in the list keep their
@@ -617,6 +644,39 @@ impl Overlay {
         (item.kind == OverlayKind::Hold).then_some(item.detail).flatten()
     }
 
+    /// `items` drawn into offscreen target `target`, cleared to `clear`
+    /// first, for the items after it to sample
+    /// ([`OverlayTexture::Offscreen`]). `items` has a size, checks, and
+    /// holds no offscreen of its own ([`OverlayError::Geometry`]).
+    pub fn push_offscreen(&mut self, target: u32, clear: [f32; 4], items: Overlay) -> Result<u32, OverlayError> {
+        let clip = self.clip(ClipRect::full(self.size))?;
+        if items.size[0] == 0 || items.size[1] == 0 || !finite(&clear) || items.check().is_err()
+            || !items.offscreens.is_empty()
+        {
+            return Err(OverlayError::Geometry);
+        }
+        self.offscreens.push(OverlayOffscreen { target, clear, items });
+        let detail = self.offscreens.len() as u32 - 1;
+        Ok(self.push_detail(OverlayKind::Offscreen, clip, detail))
+    }
+
+    /// An offscreen item's target and list.
+    pub fn offscreen_of(&self, item: &OverlayItem) -> Option<&OverlayOffscreen> {
+        (item.kind == OverlayKind::Offscreen).then(|| self.offscreens.get(item.detail? as usize)).flatten()
+    }
+
+    /// Every texture the list's items name, its offscreens' items' too:
+    /// each item's material texture and its shader stages'.
+    pub fn textures(&self) -> impl Iterator<Item = OverlayTexture> + '_ {
+        let own = |o: &Overlay| -> Vec<OverlayTexture> {
+            o.items
+                .iter()
+                .flat_map(|item| std::iter::once(item.material.texture).chain(item.shader_stages.iter().flatten().copied()))
+                .collect()
+        };
+        std::iter::once(own(self)).chain(self.offscreens.iter().map(move |off| own(&off.items))).flatten()
+    }
+
     /// The movie a movie frame item shows.
     pub fn movie_of(&self, item: &OverlayItem) -> Option<&OverlayMovie> {
         (item.kind == OverlayKind::MovieFrame).then(|| self.movies.get(item.detail? as usize)).flatten()
@@ -666,6 +726,8 @@ impl Overlay {
         self.model_views.extend(other.model_views.iter().cloned());
         let w = self.movies.len() as u32;
         self.movies.extend_from_slice(&other.movies);
+        let o = self.offscreens.len() as u32;
+        self.offscreens.extend(other.offscreens.iter().cloned());
         self.items.extend(other.items.iter().map(|item| OverlayItem {
             vertices: item.vertices.start + v..item.vertices.end + v,
             glyphs: item.glyphs.start + g..item.glyphs.end + g,
@@ -673,6 +735,7 @@ impl Overlay {
                 d + match item.kind {
                     OverlayKind::Blur => b,
                     OverlayKind::MovieFrame => w,
+                    OverlayKind::Offscreen => o,
                     // A hold names its texture, not an entry.
                     OverlayKind::Hold => 0,
                     _ => m,
@@ -694,6 +757,7 @@ impl Overlay {
                 OverlayKind::ModelView => c.model_views += 1,
                 OverlayKind::MovieFrame => c.movie_frames += 1,
                 OverlayKind::Hold => c.holds += 1,
+                OverlayKind::Offscreen => c.offscreens += 1,
             }
             c.glyphs += item.glyphs.len() as u32;
             if matches!(item.material.program, Program::Shader { .. }) {
@@ -711,7 +775,7 @@ impl Overlay {
             return Ok(());
         }
         let target = ClipRect::full(self.size);
-        let (mut v, mut g, mut b, mut m, mut w) = (0u32, 0u32, 0u32, 0u32, 0u32);
+        let (mut v, mut g, mut b, mut m, mut w, mut o) = (0u32, 0u32, 0u32, 0u32, 0u32, 0u32);
         for (n, item) in self.items.iter().enumerate() {
             let r = (&item.vertices, &item.glyphs);
             if r.0.start != v || r.0.end < r.0.start || r.0.end as usize > self.vertices.len() {
@@ -732,7 +796,7 @@ impl Overlay {
                 OverlayKind::TextRun => {
                     corners == 0 && glyphs > 0 && matches!(item.material.texture, OverlayTexture::Glyphs { .. })
                 }
-                OverlayKind::Blur | OverlayKind::ModelView => corners == 0 && glyphs == 0,
+                OverlayKind::Blur | OverlayKind::ModelView | OverlayKind::Offscreen => corners == 0 && glyphs == 0,
                 OverlayKind::Hold => corners == 0 && glyphs == 0 && item.detail.is_some(),
             };
             if !fits {
@@ -742,6 +806,7 @@ impl Overlay {
                 OverlayKind::Blur => Some(&mut b),
                 OverlayKind::ModelView => Some(&mut m),
                 OverlayKind::MovieFrame => Some(&mut w),
+                OverlayKind::Offscreen => Some(&mut o),
                 _ => None,
             };
             match (next, item.detail) {
@@ -762,8 +827,15 @@ impl Overlay {
         if b as usize != self.blurs.len()
             || m as usize != self.model_views.len()
             || w as usize != self.movies.len()
+            || o as usize != self.offscreens.len()
         {
-            return Err("overlay has blurs, model views or movies no item names".into());
+            return Err("overlay has blurs, model views, movies or offscreens no item names".into());
+        }
+        for (n, off) in self.offscreens.iter().enumerate() {
+            if off.items.size[0] == 0 || off.items.size[1] == 0 || !off.items.offscreens.is_empty() {
+                return Err(format!("overlay offscreen {n} has no size or an offscreen of its own"));
+            }
+            off.items.check().map_err(|why| format!("overlay offscreen {n}: {why}"))?;
         }
         Ok(())
     }
@@ -804,6 +876,10 @@ pub(crate) fn summary_words(overlay: &Overlay, word: &mut dyn FnMut(u32)) {
             OverlayTexture::Held { hold } => {
                 word(5);
                 word(hold);
+            }
+            OverlayTexture::Offscreen { target } => {
+                word(6);
+                word(target);
             }
         }
     }
@@ -874,6 +950,11 @@ pub(crate) fn summary_words(overlay: &Overlay, word: &mut dyn FnMut(u32)) {
         }
         if let Some(hold) = overlay.hold_of(item) {
             word(hold);
+        }
+        if let Some(off) = overlay.offscreen_of(item) {
+            word(off.target);
+            floats(&mut *word, &off.clear);
+            summary_words(&off.items, &mut *word);
         }
         if let Some(b) = overlay.blur_of(item) {
             floats(&mut *word, &[b.tap]);
@@ -1195,6 +1276,45 @@ mod tests {
         assert_eq!(a.hold_of(&a.items[1]), Some(7), "not moved by the blur before it");
         assert_eq!(a.check(), Ok(()));
         assert_eq!(Overlay::default().push_hold(7), Err(OverlayError::NoTarget));
+    }
+
+    #[test]
+    fn an_offscreen_keeps_its_own_list_and_moves_through_a_join() {
+        let all = ClipRect::full([640, 480]);
+        let mut inner = Overlay::new([64, 64]);
+        inner.push_quad(sprite(), ClipRect::full([64, 64]), quad(4.0, 4.0)).unwrap();
+        let mut o = Overlay::new([640, 480]);
+        o.push_offscreen(0x1d, [0.0; 4], inner.clone()).unwrap();
+        let mut sampled = sprite();
+        sampled.texture = OverlayTexture::Offscreen { target: 0x1d };
+        o.push_quad(sampled, all, quad(100.0, 100.0)).unwrap();
+        assert_eq!((o.items[0].kind, o.items[0].vertices.len()), (OverlayKind::Offscreen, 0));
+        assert_eq!(o.offscreen_of(&o.items[0]).map(|off| (off.target, off.items.items.len())), Some((0x1d, 1)));
+        assert_eq!(o.counts().offscreens, 1);
+        assert_eq!(o.check(), Ok(()));
+        // Its list's positions are its own target's: not the list's.
+        assert_eq!(o.vertices.len(), 4);
+        assert_eq!(o.offscreens[0].items.vertices[0].position, [4.0, 4.0]);
+        // Every texture, the offscreen's items' too.
+        let named: Vec<_> = o.textures().collect();
+        assert!(named.contains(&sprite().texture) && named.contains(&OverlayTexture::Offscreen { target: 0x1d }));
+        let mut a = Overlay::new([640, 480]);
+        a.push_offscreen(3, [0.0; 4], inner.clone()).unwrap();
+        a.append(&o).unwrap();
+        assert_eq!(a.offscreen_of(&a.items[1]).map(|off| off.target), Some(0x1d), "after the one before it");
+        assert_eq!(a.check(), Ok(()));
+        // An offscreen with no size, or one of its own, is refused.
+        assert_eq!(o.clone().push_offscreen(1, [0.0; 4], Overlay::default()), Err(OverlayError::Geometry));
+        assert_eq!(o.clone().push_offscreen(1, [0.0; 4], a.clone()), Err(OverlayError::Geometry));
+        // The summary hashes the offscreen's list.
+        let words = |o: &Overlay| {
+            let mut all = Vec::new();
+            summary_words(o, &mut |w| all.push(w));
+            all
+        };
+        let mut moved = o.clone();
+        moved.offscreens[0].items.vertices[0].position = [5.0, 4.0];
+        assert_ne!(words(&o), words(&moved));
     }
 
     #[test]
