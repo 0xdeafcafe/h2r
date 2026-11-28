@@ -57,6 +57,23 @@ The fog pass draws before layer 6 and touches no target but the bound one. The w
 
 **Display-only clusters.** In exact mode, `scene_step::late_display_visibility` can supply a display-only cluster to layers 6 and 16 when the guest layer is empty. The cluster must be wholly inside a display portal window and supply one eligible part with a visible, single-LOD material. Fog also checks that the record flags and planar gate select the loaded implementation.
 
+### The fog layers
+
+Code: `engine::fog_layers` (`update`, `FogLayers`, `compose`), called from `render_bridge::one_frame::game::scene_setup`; read by `engine::fog_fans`. Tests: `crates/rewrites/engine/src/fog_layers/tests.rs`.
+
+The second fog draws four drifting copies of the fog patch's bitmap ([retire-d3d-fog-fans.md](retire-d3d-fog-fans.md)). Each view setup advances them: the original's `0x00027aa0`, reached through `0x00025a10` from the setup `0x000132d0`. `fog_layers::update` is that function. It does nothing while the fog tag (`[0x004857b8]`) is unset.
+
+| Step | What |
+|---|---|
+| Mix | `c = (cos(f pi) + 1) / 2` over the context's fraction `+0x2c`; the aspect, third factor and branch flag come from the tag |
+| Slot | one per context index (five); the previous call's index picks the slot, as the original does; a fresh slot draws four offset pairs (two steps each) |
+| Wind | `0x00028580`: the heading eases to a target and the strength to a goal; an expired hold rolls a new target, goal and hold (four draws) |
+| Delta | the camera's inverse composed with the current and context cameras (`light_frusta::inverse_words`, `compose`) |
+| Scroll | the delta's height over a quarter of the span moves the phase; each whole cell moves the shift and redraws one offset pair |
+| Layers | image = `count * gain[n] + clock / period` floored, wrapped to the bitmap's image count, with its fraction; colour weights `w * ((1 - f)^2, 2 f (1 - f), f^2)`; amount; the 2x3 screen matrix and the slot's offsets |
+
+The state is `FogLayers`, not guest memory: the words `0x004b9a00..0x004b9d9f` are not written. The draws step the `+4` word of the seed block `[0x004e7408]`, which `render_rng` holds on the render's private stream during a world frame, so the simulation's random is untouched. The x87 parts use double precision (the game's control word is 53-bit); the sine, cosine, tangent, arc tangent and `pow` may differ from the original's in the last bit. Only game views update the layers; the menu and alternate views do not.
+
 ### Planar fog
 
 Code: `feature::native_fog`, `boot::native_fog_glue`, `native_render::fog` and `fog_gpu`. It is the most self-contained of the four stages: the same geometry the native world already loaded, drawn with each material's own translated layer-16 pass.

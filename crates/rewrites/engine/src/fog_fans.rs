@@ -30,6 +30,7 @@
 //! callback gives attribute 0 the rectangle's lerp at the depth word
 //! (`0x000350e0`) and attribute 1 the lerp itself, z 0, w 1.
 
+use crate::fog_layers::FogLayers;
 use crate::light_constants::{Error, Sse, X87};
 use guest_layout::memory::{GuestMemory, MemFault};
 use crate::screen_grid;
@@ -177,20 +178,9 @@ pub mod layers_global {
     /// data address at `+8`; the fog patch's bitmap datum is at `+0x18`.
     pub const TAG_TABLE: u32 = 0x004e_3b44;
     pub const BITMAP_DATUM: u32 = 0x18;
-    /// Layer `n` at `LAYERS + 0x38 n`: its image word at `+0`, amount
-    /// `+0x14`, matrix `+0x18`, `+0x1c`, `+0x28`, `+0x2c`, offsets
-    /// `+0x24`, `+0x34`.
-    pub const LAYERS: u32 = 0x004b_9cac;
-    pub const LAYER_STRIDE: u32 = 0x38;
-    /// The layers' colour (three `f32`) and the three layer colours.
-    pub const COLOUR: u32 = 0x004b_9cb4;
-    pub const LAYER_COLOURS: [u32; 3] = [0x004b_9cec, 0x004b_9d24, 0x004b_9d5c];
-    /// The branch byte: set, the full combiner; clear, the weather plate
-    /// first (`0x0003a5c0`).
-    pub const BRANCH: u32 = 0x004b_9d9c;
-    /// The coordinates' aspect and the composite's stage-3 scale.
-    pub const ASPECT: u32 = 0x004b_9d94;
-    pub const TARGET_SCALE: u32 = 0x004b_9d90;
+    // The layers' own state (`0x004b9cac + 0x38 n`, the branch byte
+    // `0x004b9d9c`, the aspect `0x004b9d94` and the stage-3 scale
+    // `0x004b9d90`) is `crate::fog_layers::FogLayers`.
     /// 2.0, the coordinates' scale.
     pub const TWO: u32 = 0x0045_dc0c;
     /// The composite's dot vector: `[0x0048565c]` over the depth span
@@ -210,14 +200,14 @@ pub const LAYERS_TARGET: u8 = 0x13;
 /// (`0x000268c0`..`0x000268cf`): the fog patch's bitmap datum (`+0x18` of
 /// the `[0x004857b8]` tag's data) and each layer's image word, which the
 /// binder takes as signed.
-pub fn layers_bitmap(mem: &dyn GuestMemory) -> Result<(u32, [u16; 4]), MemFault> {
+pub fn layers_bitmap(mem: &dyn GuestMemory, fog: &FogLayers) -> Result<(u32, [u16; 4]), MemFault> {
     use layers_global as g;
     let datum = mem.u32(global::DATUM)?;
     let tag = mem.u32(mem.u32(g::TAG_TABLE)?.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))?;
     let bitmap = mem.u32(tag.wrapping_add(g::BITMAP_DATUM))?;
     let mut images = [0; 4];
     for (n, i) in images.iter_mut().enumerate() {
-        *i = mem.u16(g::LAYERS + g::LAYER_STRIDE * n as u32)?;
+        *i = fog.layers[n].image as u16;
     }
     Ok((bitmap, images))
 }
@@ -332,36 +322,35 @@ pub fn layers_combiner(full: bool, colours: [u32; 4]) -> [u32; WORDS] {
 
 /// The layers' fan whose rectangle is at `rect_at`, under the call's
 /// MXCSR and x87 control word; `mem` takes the callback's depth write.
-pub fn layers(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, rect_at: u32) -> Result<LayersFan, Error> {
+pub fn layers(mem: &mut dyn GuestMemory, fog: &FogLayers, mxcsr: u32, x87_control: u16, rect_at: u32) -> Result<LayersFan, Error> {
     use layers_global as g;
-    let (bitmap, images) = layers_bitmap(&*mem)?;
-    let layer = |n: u32| g::LAYERS + g::LAYER_STRIDE * n;
+    let (bitmap, images) = layers_bitmap(&*mem, fog)?;
     let scale = mem.u32(composite_global::SCALE)?;
-    let pack = |at: u32| -> Result<u32, Error> {
-        crate::glow::pack_rgb([mem.u32(at)?, mem.u32(at + 4)?, mem.u32(at + 8)?], scale, x87_control)
+    let pack = |n: usize| -> Result<u32, Error> {
+        crate::glow::pack_rgb(fog.layers[n].colour.map(f32::to_bits), scale, x87_control)
     };
-    let colours = [pack(g::COLOUR)?, pack(g::LAYER_COLOURS[0])?, pack(g::LAYER_COLOURS[1])?, pack(g::LAYER_COLOURS[2])?];
-    let combiner = layers_combiner(mem.u8(g::BRANCH)? != 0, colours);
+    let colours = [pack(0)?, pack(1)?, pack(2)?, pack(3)?];
+    let combiner = layers_combiner(fog.branch, colours);
     let depth = callback_depth(mem)?;
     let rect = read_rect(&*mem, rect_at)?;
-    let (one, two, aspect) = (mem.u32(screen_grid::constant::ONE)?, mem.u32(g::TWO)?, mem.u32(g::ASPECT)?);
+    let (one, two, aspect) = (mem.u32(screen_grid::constant::ONE)?, mem.u32(g::TWO)?, fog.aspect.to_bits());
     let mut sse = Sse { mxcsr };
     let (mut positions, mut coordinates) = ([[0; 4]; 4], [[[0; 4]; 4]; 4]);
     for (v, c) in CORNER_UV.into_iter().enumerate() {
         let uv = corner(one, c);
         positions[v] = screen_grid::position(&*mem, &mut sse, &rect, uv, depth)?;
         for n in 0..4u32 {
-            let l = layer(n);
+            let l = &fog.layers[n as usize];
             let mut axis = |m0: u32, m1: u32, o: u32| -> Result<u32, Error> {
                 let x = sse.mul(uv[0], two)?;
                 let y = sse.mul(uv[1], two)?;
                 let x = sse.sub(x, one)?;
-                let x = sse.mul(x, mem.u32(l + m0)?)?;
+                let x = sse.mul(x, l.matrix_word(m0))?;
                 let y = sse.sub(y, one)?;
-                let y = sse.mul(y, mem.u32(l + m1)?)?;
+                let y = sse.mul(y, l.matrix_word(m1))?;
                 let y = sse.mul(y, aspect)?;
                 let x = sse.sub(x, y)?;
-                sse.add(x, mem.u32(l + o)?)
+                sse.add(x, l.matrix_word(o))
             };
             coordinates[v][n as usize] = [axis(0x18, 0x1c, 0x24)?, axis(0x28, 0x2c, 0x34)?, 0, one];
         }
@@ -371,8 +360,8 @@ pub fn layers(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, rect_at: 
 
 /// Whether the layers' composite takes the weather plate's placement
 /// `0x0003a5c0` first (the branch byte clear): [`weather_plate_placement`].
-pub fn weather_plate(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
-    Ok(mem.u8(layers_global::BRANCH)? == 0)
+pub fn weather_plate(fog: &FogLayers) -> bool {
+    !fog.branch
 }
 
 /// The weather plate's placement `0x0003a5c0` (`stdcall`, nine arguments,
@@ -844,10 +833,10 @@ fn kind1_words(
 /// branch byte set and else the lerp times the target scale (the jump
 /// table at `0x000276b0`, `0x000275bd`), 3 the dot vector, 4 the scaled
 /// lerp. `mem` takes the callback's depth write.
-fn layers_corners(mem: &mut dyn GuestMemory, sse: &mut Sse, rect_at: u32) -> Result<([[u32; 4]; 4], [[[u32; 4]; 4]; 4]), Error> {
+fn layers_corners(mem: &mut dyn GuestMemory, fog: &FogLayers, sse: &mut Sse, rect_at: u32) -> Result<([[u32; 4]; 4], [[[u32; 4]; 4]; 4]), Error> {
     use layers_global as g;
     let depth = callback_depth(mem)?;
-    let branch = mem.u8(g::BRANCH)? != 0;
+    let branch = fog.branch;
     let rect = read_rect(&*mem, rect_at)?;
     let one = mem.u32(screen_grid::constant::ONE)?;
     let span = sse.sub(mem.u32(g::SPAN_FAR)?, mem.u32(g::SPAN_NEAR)?)?;
@@ -858,7 +847,7 @@ fn layers_corners(mem: &mut dyn GuestMemory, sse: &mut Sse, rect_at: u32) -> Res
     let z = sse.mul(mem.u32(g::SPAN_NEAR)?, inv)?;
     let z = sse.sub(0, z)?;
     let dot = [x, 0, z, 0];
-    let k = mem.u32(g::TARGET_SCALE)?;
+    let k = fog.target_scale.to_bits();
     let (mut positions, mut coordinates) = ([[0; 4]; 4], [[[0; 4]; 4]; 4]);
     for (n, c) in CORNER_UV.into_iter().enumerate() {
         let uv = corner(one, c);
@@ -873,9 +862,9 @@ fn layers_corners(mem: &mut dyn GuestMemory, sse: &mut Sse, rect_at: u32) -> Res
 /// The layers' composite's fan when the weather plate returned true
 /// (`0x00026efd`..`0x00026f7e`): the plate's block and destination,
 /// target 3 at stage 0 and target `0x13` at stage 1, at the plate's depth.
-pub fn plate_fan(mem: &mut dyn GuestMemory, mxcsr: u32, rect_at: u32, plate: WeatherPlate) -> Result<LayersComposite, Error> {
+pub fn plate_fan(mem: &mut dyn GuestMemory, fog: &FogLayers, mxcsr: u32, rect_at: u32, plate: WeatherPlate) -> Result<LayersComposite, Error> {
     let mut sse = Sse { mxcsr };
-    let (positions, coordinates) = layers_corners(mem, &mut sse, rect_at)?;
+    let (positions, coordinates) = layers_corners(mem, fog, &mut sse, rect_at)?;
     Ok(LayersComposite { dest: plate.dest, combiner: plate.combiner, positions, coordinates })
 }
 
@@ -925,7 +914,7 @@ pub fn layers_composite_combiner(v: [u32; 12], colour: u32, scale: u32, x87_cont
 
 /// The layers' composite's fan, the set branch, whose rectangle is at
 /// `rect_at`; `mem` takes the setup's depth write.
-pub fn layers_composite(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, rect_at: u32) -> Result<LayersComposite, Error> {
+pub fn layers_composite(mem: &mut dyn GuestMemory, fog: &FogLayers, mxcsr: u32, x87_control: u16, rect_at: u32) -> Result<LayersComposite, Error> {
     use layers_global as g;
     composite_writes(mem)?;
     let dest = match mem.u8(global::FLAG_DL)? {
@@ -934,7 +923,7 @@ pub fn layers_composite(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16,
     };
     let mut v = [0; 12];
     for n in 0..4u32 {
-        v[n as usize] = clamp01(mem.u32(g::LAYERS + g::LAYER_STRIDE * n + 0x14)?);
+        v[n as usize] = clamp01(fog.layers[n as usize].amount.to_bits());
     }
     let (density, amount) = (clamp01(mem.u32(g::DENSITY)?), clamp01(mem.u32(global::AMOUNT)?));
     v[4..8].fill(density);
@@ -949,7 +938,7 @@ pub fn layers_composite(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16,
     };
     let combiner = layers_composite_combiner(v, colour, scale, x87_control, target3)?;
     let mut sse = Sse { mxcsr };
-    let (positions, coordinates) = layers_corners(mem, &mut sse, rect_at)?;
+    let (positions, coordinates) = layers_corners(mem, fog, &mut sse, rect_at)?;
     Ok(LayersComposite { dest, combiner, positions, coordinates })
 }
 
@@ -1096,23 +1085,30 @@ mod tests {
         m.set_u32(0x0050_3000 + (0x12 << 4) + 8, 0x0050_4000).unwrap();
         m.set_u32(0x0050_4000 + g::BITMAP_DATUM, 0xabcd_0001).unwrap();
         f(&mut m, g::TWO, 2.0);
-        f(&mut m, g::ASPECT, 1.0);
-        for n in 0..4u32 {
-            let l = g::LAYERS + g::LAYER_STRIDE * n;
-            m.set_u16(l, n as u16 + 1).unwrap();
-            f(&mut m, l + 0x18, 1.0);
-            f(&mut m, l + 0x2c, 1.0);
-            f(&mut m, l + 0x14, [2.0, 0.5, -1.0, 0.25][n as usize]);
-        }
-        f(&mut m, g::COLOUR, 1.0);
         (m, rect)
+    }
+
+    /// The layers' state over [`layers_mem`]: images 1 to 4, each mapping
+    /// `(u, v)` to `(2u - 1, 1 - 2v)`, amounts 2, 0.5, -1 and 0.25, the
+    /// first layer's colour (1, 0, 0), the aspect 1, the stage-3 scale 0.5.
+    fn test_fog(branch: bool) -> FogLayers {
+        let mut fog = FogLayers::default();
+        (fog.aspect, fog.target_scale, fog.branch) = (1.0, 0.5, branch);
+        for (n, layer) in fog.layers.iter_mut().enumerate() {
+            layer.image = n as i32 + 1;
+            layer.matrix[0] = 1.0;
+            layer.matrix[5] = 1.0;
+            layer.amount = [2.0, 0.5, -1.0, 0.25][n];
+        }
+        fog.layers[0].colour = [1.0, 0.0, 0.0];
+        fog
     }
 
     #[test]
     fn the_layers_read_the_patchs_bitmap_and_map_each_corner() {
         let (mut m, rect) = layers_mem();
         m.set_f32(composite_global::DEPTH, 0.0).unwrap();
-        let l = layers(&mut m, MXCSR, 0x027f, rect).unwrap();
+        let l = layers(&mut m, &test_fog(false), MXCSR, 0x027f, rect).unwrap();
         assert_eq!(l.bitmap, 0xabcd_0001);
         assert_eq!(l.images, [1, 2, 3, 4]);
         // The callback's write: a depth word not above 0 takes the clip far.
@@ -1123,8 +1119,7 @@ mod tests {
         assert_eq!(f(l.coordinates[0][0]), [-1.0, 1.0, 0.0, 1.0]);
         assert_eq!(f(l.coordinates[2][3]), [1.0, -1.0, 0.0, 1.0]);
         assert_eq!(f(l.positions[2])[..2], [640.0, 480.0]);
-        m.set_u8(layers_global::BRANCH, 1).unwrap();
-        let full = layers(&mut m, MXCSR, 0x027f, rect).unwrap();
+        let full = layers(&mut m, &test_fog(true), MXCSR, 0x027f, rect).unwrap();
         assert_eq!((full.combiner[53], full.combiner[43], full.combiner[8]), (0x0001_1003, 0xff, 0x0b01_000c));
     }
 
@@ -1137,12 +1132,11 @@ mod tests {
         f(&mut m, g::SPAN_NEAR, 24.0);
         f(&mut m, g::SPAN_FAR, 1048.0);
         f(&mut m, g::SPAN_MIN, 1.0);
-        f(&mut m, g::TARGET_SCALE, 0.5);
         f(&mut m, g::DENSITY, 1.0);
         m.set_u8(global::FLAG_DL, 1).unwrap();
-        m.set_u8(g::BRANCH, 1).unwrap();
+        let fog = test_fog(true);
         m.set_u16(composite_global::VIEW_TARGET, 0).unwrap();
-        let c = layers_composite(&mut m, MXCSR, 0x027f, rect).unwrap();
+        let c = layers_composite(&mut m, &fog, MXCSR, 0x027f, rect).unwrap();
         assert_eq!(c.dest, LayersDest::View(0));
         assert!(!c.blue_only());
         // Layer amounts 2, 0.5, -1, 0.25 clamp to 1, 0.5, 0, 0.25.
@@ -1157,12 +1151,12 @@ mod tests {
         assert_eq!(f(c.coordinates[2][0]), [640.0, 480.0, 0.0, 1.0]);
         assert_eq!(m.u32(composite_global::DEPTH).unwrap(), 1024.0f32.to_bits());
         m.set_u8(global::FLAG_DL, 0).unwrap();
-        let t3 = layers_composite(&mut m, MXCSR, 0x027f, rect).unwrap();
+        let t3 = layers_composite(&mut m, &fog, MXCSR, 0x027f, rect).unwrap();
         assert_eq!(t3.dest, LayersDest::Target3);
         assert!(t3.blue_only());
         assert_eq!((t3.combiner[8], t3.combiner[9], t3.combiner[43]), (0xc, 0, 0));
-        assert!(!weather_plate(&{ let mut w = mem(); w.set_u8(g::BRANCH, 1).unwrap(); w }).unwrap());
-        assert!(weather_plate(&mem()).unwrap());
+        assert!(!weather_plate(&test_fog(true)));
+        assert!(weather_plate(&test_fog(false)));
     }
 
     /// The plate's constants over [`layers_mem`], the scale `scale`, the
@@ -1185,7 +1179,6 @@ mod tests {
             (layers_global::SPAN_FAR, far),
             (layers_global::SPAN_MIN, 1.0),
             (layers_global::DENSITY, 1.0),
-            (layers_global::TARGET_SCALE, 0.5),
         ] {
             f(&mut m, a, v);
         }
@@ -1286,7 +1279,7 @@ mod tests {
     fn the_plates_fan_samples_the_scaled_lerp_for_stage_1() {
         let (mut m, rect) = plate_mem(1024.0, 24.0, 1048.0);
         let p = place(&mut m).unwrap();
-        let c = plate_fan(&mut m, MXCSR, rect, p.clone()).unwrap();
+        let c = plate_fan(&mut m, &test_fog(false), MXCSR, rect, p.clone()).unwrap();
         assert_eq!((c.dest, c.combiner), (p.dest, p.combiner));
         let f = |v: [u32; 4]| v.map(f32::from_bits);
         assert_eq!(f(c.coordinates[2][0]), [640.0, 480.0, 0.0, 1.0]);

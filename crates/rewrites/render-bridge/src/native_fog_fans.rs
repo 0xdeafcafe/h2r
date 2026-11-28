@@ -222,6 +222,23 @@ fn refused(r: native_render::fog_fans::Refusal) -> ! {
 
 const PIXELS: Option<FanStage> = Some(FanStage { coords: Coords::Pixels, wrap: false });
 
+/// The fog layers' state the fans read: the process's
+/// (`engine::fog_layers`), updated at each view setup.
+#[cfg(not(test))]
+fn fog() -> engine::fog_layers::FogLayers {
+    engine::fog_layers::current()
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_FOG: std::cell::RefCell<engine::fog_layers::FogLayers> = Default::default();
+}
+
+#[cfg(test)]
+fn fog() -> engine::fog_layers::FogLayers {
+    TEST_FOG.with(|f| f.borrow().clone())
+}
+
 /// The fan of `setup` whose rectangle is at `rect_at`; `mem` takes the
 /// setup's and its callback's writes.
 pub fn fan(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x87_control: u16) -> Made {
@@ -237,9 +254,10 @@ pub fn fan(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x8
         }
         Setup::Layers => {
             // `0x000268cf`, per stage, before any write.
-            let (bitmap, images) = ff::layers_bitmap(&*mem).unwrap_or_else(|_| unported("unread"));
+            let fog = fog();
+            let (bitmap, images) = ff::layers_bitmap(&*mem, &fog).unwrap_or_else(|_| unported("unread"));
             let sources = images.map(|image| Some(stage_bitmap(&*mem, bitmap, i32::from(image as i16))));
-            let l = ff::layers(mem, mxcsr, x87_control, rect_at).unwrap_or_else(|e| unported(cause(e)));
+            let l = ff::layers(mem, &fog, mxcsr, x87_control, rect_at).unwrap_or_else(|e| unported(cause(e)));
             let stage = Some(FanStage { coords: Coords::Unit, wrap: true });
             let draw = FanDraw::from_fan(l.combiner, floats(l.positions), l.coordinates.map(floats), [stage; 4], FanRaster::Opaque)
                 .unwrap_or_else(|r| refused(r));
@@ -247,13 +265,14 @@ pub fn fan(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x8
             Fan { draw, dest, sources }
         }
         Setup::LayersComposite => {
-            if ff::weather_plate(&*mem).unwrap_or_else(|_| unported("unread")) {
+            let fog = fog();
+            if ff::weather_plate(&fog) {
                 let args = ff::PlateArgs::fog(&*mem).unwrap_or_else(|_| unported("unread"));
                 if let Some(why) = args.unported() {
                     unported(&format!("weather plate {why}"));
                 }
                 if let Some(plate) = ff::weather_plate_placement(mem, mxcsr, x87_control, &args).unwrap_or_else(|e| unported(cause(e))) {
-                    return plate_fan(mem, plate, rect_at, mxcsr).map_or(Made::Unmade, Made::Draw);
+                    return plate_fan(mem, &fog, plate, rect_at, mxcsr).map_or(Made::Unmade, Made::Draw);
                 }
             }
             // Stage 2 before any write (a false plate writes nothing).
@@ -262,7 +281,7 @@ pub fn fan(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x8
                 .and_then(|e| mem.u32(e.wrapping_add(RASTERIZER_BITMAP)))
                 .unwrap_or_else(|_| unported("unread"));
             let ramp = stage_bitmap(&*mem, bitmap, 0);
-            let c = ff::layers_composite(mem, mxcsr, x87_control, rect_at).unwrap_or_else(|e| unported(cause(e)));
+            let c = ff::layers_composite(mem, &fog, mxcsr, x87_control, rect_at).unwrap_or_else(|e| unported(cause(e)));
             let unit = Some(FanStage { coords: Coords::Unit, wrap: false });
             let raster = if c.blue_only() { FanRaster::BlueOnly } else { FanRaster::Constant };
             let draw = FanDraw::from_fan(c.combiner, floats(c.positions), c.coordinates.map(floats), [PIXELS, None, unit, PIXELS], raster)
@@ -282,8 +301,8 @@ pub fn fan(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x8
 /// the plate's block and destination, target 3 at stage 0 (clamp, point)
 /// and target `0x13` at stage 1 (`0x00026efd`: clamp, linear), both in
 /// their pixels.
-fn plate_fan(mem: &mut dyn GuestMemory, plate: ff::WeatherPlate, rect_at: u32, mxcsr: u32) -> Option<Fan> {
-    let c = ff::plate_fan(mem, mxcsr, rect_at, plate).unwrap_or_else(|e| unported(cause(e)));
+fn plate_fan(mem: &mut dyn GuestMemory, fog: &engine::fog_layers::FogLayers, plate: ff::WeatherPlate, rect_at: u32, mxcsr: u32) -> Option<Fan> {
+    let c = ff::plate_fan(mem, fog, mxcsr, rect_at, plate).unwrap_or_else(|e| unported(cause(e)));
     let raster = if c.blue_only() { FanRaster::BlueOnly } else { FanRaster::Constant };
     let draw = FanDraw::from_fan(c.combiner, floats(c.positions), c.coordinates.map(floats), [PIXELS, PIXELS, None, None], raster)
         .unwrap_or_else(|r| refused(r));
@@ -389,6 +408,10 @@ mod tests {
         m
     }
 
+    fn edit_fog(edit: impl FnOnce(&mut engine::fog_layers::FogLayers)) {
+        TEST_FOG.with(|f| edit(&mut f.borrow_mut()));
+    }
+
     /// A setup call of `setup` from the fan of `0x00025dc0` over 640x480
     /// into target 0, with a fog patch whose bitmap is `0xabcd0001`.
     fn setup_mem(setup: Setup) -> FlatMemory {
@@ -420,7 +443,8 @@ mod tests {
             m.set_u32(data + 0x44, count).unwrap();
             m.set_u32(data + 0x48, records).unwrap();
         }
-        m.set_u8(lg::BRANCH, 1).unwrap();
+        edit_fog(|f| *f = Default::default());
+        edit_fog(|f| f.branch = true);
         m.set_u8(global::FLAG_DL, 1).unwrap();
         m.set_u32(crate::frame_tail::TARGET0_COLOUR, VIEW).unwrap();
         // Target 3's surface and a live table entry 0x13.
@@ -510,8 +534,8 @@ mod tests {
     #[test]
     fn the_layers_are_cut_into_target_0x13_from_the_patchs_bitmap() {
         let mut m = setup_mem(Setup::Layers);
-        for n in 0..4u32 {
-            m.set_u16(lg::LAYERS + lg::LAYER_STRIDE * n, 7 + n as u16).unwrap();
+        for n in 0..4usize {
+            edit_fog(|f| f.layers[n].image = 7 + n as i32);
         }
         let fan = drawn(Setup::Layers, &mut m);
         assert_eq!(fan.dest, table(0x13));
@@ -592,7 +616,7 @@ mod tests {
     fn plate_mem(near: f32, far: f32) -> FlatMemory {
         use engine::fog_fans::plate_global as p;
         let mut m = setup_mem(Setup::LayersComposite);
-        m.set_u8(lg::BRANCH, 0).unwrap();
+        edit_fog(|f| (f.branch, f.target_scale) = (false, 0.5));
         for (a, v) in [
             (p::ONE, 1.0f32),
             (p::SCALE, 1024.0),
@@ -605,7 +629,6 @@ mod tests {
             (p::LIMIT, 10.0),
             (lg::SPAN_NEAR, near),
             (lg::SPAN_FAR, far),
-            (lg::TARGET_SCALE, 0.5),
         ] {
             m.set_f32(a, v).unwrap();
         }
@@ -649,7 +672,7 @@ mod tests {
     fn a_layer_out_of_range_binds_the_rasterizer_default() {
         let mut m = setup_mem(Setup::Layers);
         m.set_u32(0x0050_5000 + 0x64, 0xdcba_0002).unwrap();
-        m.set_u16(lg::LAYERS + lg::LAYER_STRIDE, 40).unwrap();
+        edit_fog(|f| f.layers[1].image = 40);
         let fan = drawn(Setup::Layers, &mut m);
         assert_eq!(fan.sources[1], Some(Source::Bitmap { bitmap: RASTER, image: 0 }));
         assert_eq!(fan.sources[0], Some(Source::Bitmap { bitmap: PATCH, image: 0 }));
