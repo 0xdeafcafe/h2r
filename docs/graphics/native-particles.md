@@ -1,7 +1,7 @@
 # Native particles and effect geometry
 
-Status: Built. Particles, beam emissions, generated contrails, the four-vertex effect builder, volume and trail billboards, weather layers and lines, and two researched material strips are admitted through `d3d::DrawAdmission`. GPU particle systems (emission, update, compaction, draw on the GPU) are built and tested offscreen, and the frame graph draws a published set of them in slot 9 of each game view; R2's mirror holds the guest's particles as their births ([retire-d3d-r2.md](retire-d3d-r2.md), "R2's particle mirror"), and its game host publishes them with the walk's batches (`native_particle_walk::take`, `native_particle_systems::accepts`) for that slot-9 stage; a particle whose system does not build panics by name (`native_particles_admission::try_emit`). Contrails are items of the view's effects, drawn by the frame graph's ribbon stage ("Contrails and effect quads"); the immediate effect leaves and flare fans have no native stage yet. Pixel parity and timing are not verified.
-Code: `crates/rewrites/render-bridge/src/native_particles.rs`, `native_effects.rs`, `crates/extensions/game/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/rewrites/native-render/src/particles.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`ribbon_draw.wgsl`), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game/src/native_effect_items.rs`. Tests: `crates/rewrites/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/rewrites/native-render/tests/particles_compute_gpu.rs`, `crates/platform/d3d/tests/admission_scope.rs`, `external_pass.rs`, `threaded.rs` (`a_particle_batch_is_one_queued_admission_with_the_same_draws_in_order`), `admission_scope.rs` (`same_state_particles_resolve_once_and_offer_identical_draws`).
+Status: Built. Particles, beam emissions, generated contrails, the four-vertex effect builder, volume and trail billboards, weather layers and lines, and two researched material strips are admitted through `d3d::DrawAdmission`. GPU particle systems (emission, update, compaction, draw on the GPU) are built and tested offscreen, and the frame graph draws a published set of them in slot 9 of each game view; the walk takes the guest's particles as their births ([retire-d3d-r2.md](retire-d3d-r2.md), "R2's particle mirror"), published with the walk's batches (`native_particle_walk::take`, `native_particle_systems::accepts`), and a refused walk panics by name. Contrails are items of the view's effects, drawn by the frame graph's ribbon stage ("Contrails and effect quads"); the immediate effect leaves and flare fans have no native stage yet. Pixel parity and timing are not verified.
+Code: `crates/rewrites/render-bridge/src/native_particles.rs`, `native_effects.rs`, `crates/extensions/game/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/rewrites/native-render/src/particles.rs`, `particle_gpu.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`ribbon_draw.wgsl`), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game/src/native_effect_items.rs`. Tests: `crates/rewrites/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/rewrites/native-render/tests/particles_gpu.rs`, `particles_compute_gpu.rs`, `crates/platform/d3d/tests/admission_scope.rs`, `external_pass.rs`, `threaded.rs` (`a_particle_batch_is_one_queued_admission_with_the_same_draws_in_order`), `admission_scope.rs` (`same_state_particles_resolve_once_and_offer_identical_draws`).
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 On the admitted path the guest keeps all particle, beam and contrail simulation, property evaluation and geometry construction; the stage reads the completed geometry and replaces only the draw packet. A GPU particle system ("GPU particle systems" below) holds its particles in GPU buffers and updates and draws them there. Part of [native-renderer.md](native-renderer.md).
@@ -555,11 +555,11 @@ with the native renderer (`impl.render.native`).
 flowchart LR
   W[walk entry] -->|callback 0x00224550| K[known refusal?]
   W -->|other callback| G[guest walk]
-  K -->|name| G
+  K -->|name| X[panic]
   K -->|none| B[births]
-  B -->|Err name| G
+  B -->|Err name| X
   B -->|Ok| A[host accept]
-  A -->|Err name| G
+  A -->|Err name| X
   A -->|Ok| R[block writes, ret 0x10]
   R --> F[frame's batches]
   F -->|scene seal| P[host publish: particle_set]
@@ -570,8 +570,8 @@ flowchart LR
 | known | `known_refusal`: `[draw]`'s flags and class fail `particle_mirror::check`, or the host kept a refusal for `[draw]`, `[draw + 4]` this map (`Host::refused`). Refused at once, the model not walked; a draw that does not read goes on to the walk |
 | births | `particle_births::births`: the batches and the walk's writes, nothing written yet |
 | accept | the host (`native_particle_systems` in the game) builds each `Key`'s system once a map, or names why not |
-| answer | the writes go to the guest and the walk returns `ret 0x10` without running: the callback never runs, so nothing reaches the D3D emitter, the admission or the effects mirror |
-| refuse | any `Err` runs the guest's walk; nothing is written |
+| answer | the writes go to the guest and the walk returns `ret 0x10` without running: the callback never runs, so nothing reaches the D3D emitter or the admission |
+| refuse | any `Err` panics, `particle walk 0x00175610 refused: <name>`; nothing is written |
 | frame | at `scene_step::seal` the frame's batches go to the host's `publish`; a frame `render_views` opens again before a seal drops them |
 
 The host builds a system from the `prt3` tag and its bitmap in guest
@@ -587,7 +587,7 @@ Counters, `layer_plan_15_particle_walk_<outcome>`:
 | Outcome | Counts |
 |---|---|
 | `taken`, `particles` | walks answered, and their births |
-| `refused_<name>` | the walk's, the mirror's or the host's refusal: `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
+| (panic) `refused: <name>` | the walk's, the mirror's or the host's refusal, named in the panic: `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
 | `other_callback` | walks with another callback, left to the guest |
 | `write_fault` | a block write that faulted after the host took the batches |
 | `unpublished`, `unbuilt` | batches dropped unsealed, and batches whose system a map change let go |

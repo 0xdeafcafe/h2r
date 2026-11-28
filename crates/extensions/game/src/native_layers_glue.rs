@@ -244,24 +244,11 @@ impl Host for Glue {
 /// There is no device state behind them. A write through any other setter
 /// is a named gap.
 pub(crate) fn restore_list(mem: &mut dyn GuestMemory, writes: &[render_bridge::open_shader::Write]) -> Result<(), &'static str> {
-    use engine::render_loop::states::{DIRTY, SHADOW};
-    use render_bridge::open_shader::Write;
-    if writes.iter().any(|w| matches!(w, Write::Setter { .. })) {
-        unimplemented!("layers: restore list write through a render state setter");
-    }
-    for w in writes {
-        let done = match *w {
-            Write::Simple { state, value, .. } => mem.set_u32(SHADOW + 4 * u32::from(state), value).ok(),
-            Write::Deferred { state, mask, value } => mem
-                .u32(DIRTY)
-                .and_then(|dirty| mem.set_u32(DIRTY, dirty | mask))
-                .and_then(|()| mem.set_u32(SHADOW + 4 * u32::from(state), value))
-                .ok(),
-            Write::Setter { .. } => None,
-        };
-        done.ok_or("write")?;
-    }
-    Ok(())
+    use render_bridge::open_shader::{RestoreError, write_restore};
+    write_restore(mem, writes).map_err(|e| match e {
+        RestoreError::Setter => unimplemented!("layers: restore list write through a render state setter"),
+        RestoreError::Fault(_) => "write",
+    })
 }
 
 /// A skipped item's `0x0003bea0` when it is the frame's first call

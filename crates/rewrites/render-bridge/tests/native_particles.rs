@@ -1,5 +1,5 @@
 #![cfg(feature = "native-render")]
-use render_bridge::native_particles::{NativeParticles, DYNAMIC_QUAD_READY, EMIT_READY};
+use render_bridge::native_particles::{NativeParticles, DYNAMIC_QUAD_READY};
 use hooks::plan::Base;
 use hooks::{Registry, Switches};
 
@@ -26,7 +26,7 @@ fn no_parent_update_skip() {
     for point in [EFFECT_QUERY, FLARE_QUERY_END] {
         assert!(plan.chains.contains_key(&point.base), "missing query boundary at {}", point.name);
     }
-    assert!(plan.chains.contains_key(&EMIT_READY.base));
+    assert!(!plan.chains.contains_key(&guest_layout::points::scene_effects::PARTICLE_EMIT_READY.base), "the walk answers or panics: no emitter hook");
     assert!(!plan.chains.contains_key(&native_render::particles::EMIT_QUAD), "the walk replaces the emit observer");
     assert!(plan.chains.contains_key(&DYNAMIC_QUAD_READY.base));
     assert!(

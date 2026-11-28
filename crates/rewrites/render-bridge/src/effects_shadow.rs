@@ -31,7 +31,6 @@ pub mod dispatch;
 #[cfg(test)]
 mod fixtures;
 pub mod geometry;
-pub mod mirror;
 mod overlay;
 pub mod stamps;
 pub mod view_update;
@@ -42,11 +41,6 @@ use std::sync::{Arc, Mutex};
 use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use hooks::{Builder, Flow};
-
-/// The argument bytes `0x00224550` pops (`ret 0x1c`).
-fn pe_pop() -> u32 {
-    engine::particle_emission::POP - 4
-}
 
 use dispatch::{Kind, Plan};
 
@@ -74,12 +68,6 @@ thread_local! {
 #[cfg(test)]
 fn tested(outcome: &str) -> u64 {
     TESTED.with(|t| t.borrow().get(outcome).copied().unwrap_or(0))
-}
-
-/// This test thread's count of every outcome starting `prefix`.
-#[cfg(test)]
-fn tested_prefix(prefix: &str) -> u64 {
-    TESTED.with(|t| t.borrow().iter().filter(|(k, _)| k.starts_with(prefix)).map(|(_, n)| n).sum())
 }
 
 /// The gate: every frame is the answer's. It counts the frames and the
@@ -307,7 +295,6 @@ pub fn forget() {
     LENDING.with(|l| l.borrow_mut().take());
     stamps::with(|s| s.clear());
     DISPATCH.with(|d| d.borrow_mut().take());
-    mirror::forget();
     geometry::forget();
 }
 
@@ -337,28 +324,6 @@ pub fn install(b: &mut Builder) {
                 update_return(&mut *g, o.cpu.esp);
             },
         )
-        .context_only()
-        .optional();
-    // R2's answer: the callback's body does not run when the answer
-    // takes it.
-    b.raw()
-        .before(&points::PARTICLE_EVALUATE, "effects_shadow_emission", |c| {
-            let rt = Arc::clone(c.ctx.runtime());
-            let cut = answer::particle(&mut *rt.memory(), c.cpu.esp, c.cpu.mxcsr, c.cpu.x87.control);
-            if cut {
-                c.ret(pe_pop()).map(Flow::Return)
-            } else {
-                Ok(Flow::Continue)
-            }
-        })
-        .context_only()
-        .optional();
-    // The particle draw's return: the mirror's held batch draws.
-    b.raw()
-        .observe_after(&crate::effect_materials::PARTICLE_MATERIAL, "effects_shadow_mirror_end", |o| {
-            let mut g = o.guest();
-            mirror::finish(&mut *g);
-        })
         .context_only()
         .optional();
     b.raw()

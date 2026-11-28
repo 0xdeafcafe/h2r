@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use guest_layout::memory::{GuestMemory, MemFault};
-use engine::render_loop::states::{HEADERS, MASKS};
+use engine::render_loop::states::{DIRTY, HEADERS, MASKS, SHADOW};
 
 use crate::frame_step::layer::{SETUP, SETUP_OPEN};
 
@@ -100,6 +100,39 @@ pub fn read(mem: &dyn GuestMemory) -> Result<Option<Restore>, MemFault> {
         at = at.wrapping_add(ENTRY);
     }
     Ok(Some(Restore { implementation, writes }))
+}
+
+/// Why a restore list is not written.
+#[derive(Debug)]
+pub enum RestoreError {
+    /// An entry goes through a state setter (`0x004038d8`): nothing is written.
+    Setter,
+    /// A guest word did not read or write; the entries before it are written.
+    Fault(MemFault),
+}
+
+/// `writes` as `0x00018900`'s calls leave guest memory: a simple state and
+/// a deferred one into the state shadow (a deferred one into the dirty word
+/// too). There is no device state behind them. A list with a setter entry
+/// writes nothing.
+pub fn write_restore(mem: &mut dyn GuestMemory, writes: &[Write]) -> Result<(), RestoreError> {
+    if writes.iter().any(|w| matches!(w, Write::Setter { .. })) {
+        return Err(RestoreError::Setter);
+    }
+    for w in writes {
+        match *w {
+            Write::Simple { state, value, .. } => {
+                mem.set_u32(SHADOW + 4 * u32::from(state), value).map_err(RestoreError::Fault)?
+            }
+            Write::Deferred { state, mask, value } => {
+                let dirty = mem.u32(DIRTY).map_err(RestoreError::Fault)?;
+                mem.set_u32(DIRTY, dirty | mask).map_err(RestoreError::Fault)?;
+                mem.set_u32(SHADOW + 4 * u32::from(state), value).map_err(RestoreError::Fault)?;
+            }
+            Write::Setter { .. } => unreachable!("checked above"),
+        }
+    }
+    Ok(())
 }
 
 static COUNTS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
