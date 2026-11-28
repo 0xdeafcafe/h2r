@@ -1172,6 +1172,10 @@ points! { ALL;
     /// target and clear, the viewport's depth and the depth clip control.
     /// ECX the record, AL 1, `ret`. `render_bridge::scene_begin` implements it.
     RENDER_SCENE_BEGIN @ 0x0001_3450: [fn(record: ecx) -> al ret 0]; "docs/graphics/render-loop.md";
+    /// The depth range push: the viewport's depth set to `[0x00485adc]` and
+    /// `[0x00485ae0]`. Two stack words it does not read, `ret 8`.
+    /// `render_bridge::scene_begin` implements it.
+    DEPTH_RANGE_PUSH @ 0x0001_5720: [fn(a: stack 0, b: stack 1) ret 8]; "docs/graphics/render-loop.md";
     /// The frame outside a game view: the menus, the loading screen and
     /// the movie, through `0x0002c8a0`. No arguments, `ret`. Called by the
     /// frame step and the map load's two frame loops (`0x00163a1a`,
@@ -1214,6 +1218,10 @@ points! { ALL;
     RENDER_SKY @ 0x0003_ede0: [fn() ret 0]; "docs/graphics/native-renderer.md";
     /// Builds the viewport clear flags and issues the device clear.
     SCENE_CLEAR @ 0x0001_4b60: [opaque]; "docs/graphics/native-renderer.md";
+    /// The clear's prelude: the 640 x 480 screen's colour cleared to black
+    /// under its own viewport, the viewport put back. No arguments, `ret`.
+    /// `render_bridge::target_bind` implements it.
+    SCENE_CLEAR_PRELUDE @ 0x0001_4ac0: [fn() ret 0]; "docs/graphics/native-renderer.md";
     /// Selects the colour and depth targets, including cached selections.
     SCENE_TARGET_SELECT @ 0x0001_cd30: [opaque]; "docs/graphics/native-renderer.md";
     /// The flare array's walker: for each entry of a view and class mask,
@@ -1265,8 +1273,10 @@ points! { ALL;
     RENDER_STENCIL_MODE @ 0x0001_5370: [opaque]; "docs/graphics/native-renderer.md";
     /// The additional shadow-caster pass (layer 10/11 pair after the main lights).
     ADDITIONAL_SHADOW_CASTERS @ 0x0003_0ed0: [opaque]; "docs/graphics/native-shadows.md";
-    /// Target selection helper. The light tail restores its view target here
-    /// after the last geometry, including on a light with no active layer.
+    /// Target selection helper (by index, AL the depth's keep, `ret 8`). The
+    /// light tail restores its view target here after the last geometry,
+    /// including on a light with no active layer. `render_bridge::target_bind`
+    /// implements it.
     LIGHT_RESTORE_TARGET @ 0x0001_4bc0: [opaque]; "docs/graphics/native-renderer.md";
     /// The scene call that walks the object shadow list.
     OBJECT_SHADOW_LIST @ 0x0003_35e0: [fn(mode: stack 0) ret 4]; "docs/graphics/native-shadows.md";

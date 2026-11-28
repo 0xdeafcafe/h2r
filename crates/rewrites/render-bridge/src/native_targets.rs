@@ -220,7 +220,7 @@ pub static FRAME_FINISH: Arm = Arm::new("frame_finish");
 /// The counters `render.scene` reports.
 pub fn counters() -> Vec<(String, u64)> {
     TARGET_SELECT.counters().into_iter().chain(SCENE_CLEAR.counters()).chain(FRAME_FINISH.counters())
-        .chain(crate::frame_tail::counters()).chain(crate::view_setup::counters()).chain(crate::scene_begin::counters()).chain(crate::water_end::counters()).collect()
+        .chain(crate::frame_tail::counters()).chain(crate::view_setup::counters()).chain(crate::scene_begin::counters()).chain(crate::target_bind::counters()).chain(crate::water_end::counters()).collect()
 }
 
 /// Halo's render-target table (`0x004b4b58`, stride `0x98`): entry `n`'s
@@ -460,6 +460,8 @@ impl Feature for NativeTargets {
         crate::view_setup::place(b);
         // The scene passes' begin (docs/graphics/render-loop.md).
         crate::scene_begin::place(b);
+        // The target switch by index and the clear's prelude.
+        crate::target_bind::place(b);
         Ok(())
     }
 }
