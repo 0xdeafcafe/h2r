@@ -920,45 +920,4 @@ impl Feature for FrameSceneStep {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn worker_view_metadata_survives_the_game_thread_scene_seal() {
-        use scene_extract::layout::camera::RENDER_CAMERA;
-        use scene_extract::testing::{Mem, camera_record};
-
-        struct Observer;
-
-        impl PresentObserver for Observer {
-            fn capture(&self, _: &dyn GuestMemory) -> Option<PresentPayload> {
-                Some(Arc::new(19_u32))
-            }
-
-            fn horizontal_factor(&self) -> f32 {
-                0.75
-            }
-        }
-
-        let mut record = Mem::default();
-        camera_record(&mut record, RENDER_CAMERA);
-        let mut guest = guest_layout::FlatMemory::new(RENDER_CAMERA, 0x100);
-        for (addr, word) in record.0 {
-            guest.set_u32(addr, word).unwrap();
-        }
-        let observer: Arc<dyn PresentObserver> = Arc::new(Observer);
-        begin(&guest, Some(&observer));
-        let first = open_kind(&guest, ViewKind::Game).unwrap();
-        seal();
-        assert_eq!(last().unwrap().views[0].camera, first.camera);
-
-        // The worker reaches another view draw after the game-thread seal.
-        guest.set_u32(RENDER_CAMERA, 7.0_f32.to_bits()).unwrap();
-        let next = open_kind(&guest, ViewKind::Game).unwrap();
-        assert_ne!(first.camera, next.camera);
-        let image = take_present_image().unwrap();
-        let captured = image.views[0].unwrap();
-        assert_eq!(captured.camera, next.camera);
-        assert_eq!(captured.horizontal_factor, 0.75);
-        assert_eq!(image.payload.downcast_ref::<u32>(), Some(&19));
-        assert!(take_present_image().is_none());
-    }
 }

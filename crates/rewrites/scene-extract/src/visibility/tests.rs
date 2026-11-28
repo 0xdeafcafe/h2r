@@ -56,6 +56,13 @@ fn object(m: &mut Mem, index: u32, centre: [f32; 3]) {
 fn scene() -> Mem {
     let mut m = Mem::default();
     two_rooms(&mut m, STRUCTURE);
+    // No BSP placements: the walk reads their count and each cluster's
+    // placement references.
+    m.w(STRUCTURE + 0x140, 0);
+    let clusters = m.read_u32(STRUCTURE + graph::layout::CLUSTERS).unwrap();
+    for i in 0..2 {
+        m.w(clusters + i * graph::layout::CLUSTER_STRIDE + 0x98, 0);
+    }
     m.w(ACTIVE_VIS, MAIN_VIS);
     m.w(MAIN_VIS + VIS_KIND, 0);
     m.w(MAIN_VIS + VIS_OBJECTS, 0xe000);
