@@ -52,7 +52,12 @@ pub const OBJECTS: &str = "sim.native.objects";
 /// float-free ones marked (`native_walk::FLOAT_FREE`).
 pub fn table() -> &'static Table {
     static TABLE: LazyLock<Table> = LazyLock::new(|| {
-        Table::new(objects::BODIES.iter().filter(|b| b.point.base != points::UNIT_AIM_UPDATE.base))
+        Table::new(objects::BODIES.iter().filter(|b| {
+            b.point.base != points::UNIT_AIM_UPDATE.base
+                // The lights' walk and record update are typed Rust over
+                // typed guest callouts (`crate::sim_lights`).
+                && !crate::sim_lights::REPLACED.iter().any(|p| p.base == b.point.base)
+        }))
             .expect("BODIES is consistent")
             .float_free(native_walk::FLOAT_FREE)
     });
@@ -71,7 +76,6 @@ pub(crate) const SHADOW_POINTS: &[&points::Point] = &[
     &points::OBJECTS_PRE_PHYSICS,
     &points::OBJECTS_POST_PHYSICS,
     &points::OBJECT_FUNCTION_VALUE,
-    &points::LIGHT_RECORD_UPDATE,
     &points::UNIT_CLAMP_DIRECTION,
     &points::UNIT_ACTIONS_UPDATE,
 ];
@@ -82,6 +86,7 @@ pub(crate) fn install(b: &mut Builder) {
         crate::shadow::register(point.name, OBJECTS, point, bodies.owns(point.base));
     }
     install_bodies(b, bodies);
+    crate::sim_lights::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -457,8 +462,6 @@ mod tests {
             &points::OBJECTS_PRE_PHYSICS,
             &points::OBJECT_FUNCTION_VALUE,
             &points::OBJECT_DAMAGE_UPDATE,
-            &points::LIGHTS_UPDATE,
-            &points::LIGHT_RECORD_UPDATE,
             &points::OBJECT_TYPE_POSE,
             &points::OBJECT_TYPE_AFTER_ROOT,
             &points::MACHINE_SLOT_48,
@@ -562,6 +565,12 @@ mod tests {
         ] {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(implement.label, OBJECTS, "{}", point.name);
+        }
+        // The lights' walk and record update are the typed entries.
+        for point in crate::sim_lights::REPLACED {
+            let implement = plan.chains[&point.base].implement.as_ref().unwrap();
+            assert_eq!(implement.label, crate::sim_lights::LABEL, "{}", point.name);
+            assert!(!owns(point.base), "{}", point.name);
         }
         // Finalize's deletion events and the combat events are emptied by
         // the tick driver's first row, not by a hook: nothing observes

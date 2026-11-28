@@ -1,8 +1,9 @@
 use super::*;
+use super::block_on;
 use crate::table::{ObjectRecord, ObjectTable};
 use guest_layout::FlatRam;
 
-const BASE: u32 = 0x1000_0000;
+const BASE: u32 = 0x004e_0000;
 const ARRAY: u32 = BASE + 0x1000;
 const DATA: u32 = BASE + 0x2000;
 const BITMAP: u32 = BASE + 0x1800;
@@ -29,15 +30,15 @@ struct Host {
 }
 
 impl LightHost for Host {
-    fn record_update(&mut self, _: &mut LightTable, l: Handle) {
+    async fn record_update(&mut self, _: &mut LightTable, l: Handle) {
         self.calls.push(format!("update {}", l.index()));
     }
-    fn link(&mut self, lights: &mut LightTable, l: Handle) {
+    async fn link(&mut self, lights: &mut LightTable, l: Handle) {
         self.calls.push(format!("link {}", l.index()));
         let r = lights.get_mut(l).unwrap();
         r.set_flags(r.flags() | flag::LINKED);
     }
-    fn list_remove(&mut self, l: Handle, record: u32) {
+    async fn list_remove(&mut self, _: &mut LightTable, l: Handle, record: u32) {
         self.calls.push(format!("remove {} {record:#x}", l.index()));
     }
     fn lifetime(&self, definition: u32) -> u32 {
@@ -57,7 +58,7 @@ fn walk_updates_every_light_in_slot_order() {
         t.alloc(light(flag::ACTIVE, NONE, NONE, 0, 0)).unwrap();
     }
     let mut host = Host::default();
-    walk(&mut t, &mut ObjectTable::default(), &mut host, clock(1));
+    block_on(walk(&mut t, &mut ObjectTable::default(), &mut host, clock(1)));
     assert_eq!(host.calls, ["update 0", "update 1", "update 2"]);
 }
 
@@ -76,7 +77,7 @@ fn a_linked_light_on_a_post_owner_is_relinked() {
     // Not linked: untouched.
     t.alloc(light(flag::ACTIVE, post.raw(), NONE, 0, 0)).unwrap();
     let mut host = Host::default();
-    walk(&mut t, &mut objects, &mut host, clock(1));
+    block_on(walk(&mut t, &mut objects, &mut host, clock(1)));
     assert_eq!(
         host.calls,
         ["update 0", "remove 0 0x77", "link 0", "update 1", "link 1", "update 2", "update 3"]
@@ -92,9 +93,9 @@ fn a_timed_light_expires_only_past_its_lifetime() {
     let h = t.alloc(light(flag::TIMED, NONE, NONE, 10, 0)).unwrap();
     let mut host = Host { lifetime: 2.0, ..Host::default() };
     // 30 ticks per second times 2.0 is 60: age 60 is not past it.
-    walk(&mut t, &mut objects, &mut host, clock(70));
+    block_on(walk(&mut t, &mut objects, &mut host, clock(70)));
     assert!(t.get(h).is_some());
-    walk(&mut t, &mut objects, &mut host, clock(71));
+    block_on(walk(&mut t, &mut objects, &mut host, clock(71)));
     assert!(t.get(h).is_none());
     assert!(t.is_empty());
 }
@@ -104,7 +105,7 @@ fn a_nan_lifetime_never_expires() {
     let mut t = LightTable::new(8, 0x696c);
     let h = t.alloc(light(flag::TIMED, NONE, NONE, 0, 0)).unwrap();
     let mut host = Host { lifetime: f32::NAN, ..Host::default() };
-    walk(&mut t, &mut ObjectTable::default(), &mut host, clock(1_000_000));
+    block_on(walk(&mut t, &mut ObjectTable::default(), &mut host, clock(1_000_000)));
     assert!(t.get(h).is_some());
 }
 
@@ -116,12 +117,12 @@ fn expire_sets_the_parent_bit_while_another_light_shares_it() {
     let a = t.alloc(light(flag::ACTIVE | flag::LINKED, NONE, parent.raw(), 0, 0x5)).unwrap();
     let b = t.alloc(light(0, NONE, parent.raw(), 0, 0)).unwrap();
     let mut host = Host::default();
-    expire(&mut t, &mut objects, &mut host, a, true);
+    block_on(expire(&mut t, &mut objects, &mut host, a, true));
     assert_eq!(host.calls, ["remove 0 0x5"]);
     assert!(t.get(a).is_none());
     let flags = |o: &ObjectTable| u32::from_le_bytes(o.get(parent).unwrap().body[4..8].try_into().unwrap());
     assert_eq!(flags(&objects), 0x40);
-    expire(&mut t, &mut objects, &mut host, b, true);
+    block_on(expire(&mut t, &mut objects, &mut host, b, true));
     assert_eq!(flags(&objects), 0);
 }
 
@@ -131,7 +132,7 @@ fn expire_without_notify_leaves_the_parent_alone() {
     let parent = objects.alloc(object(0, vec![0, 0, 0, 0, 0x40, 0, 0, 0])).unwrap();
     let mut t = LightTable::new(8, 0x696c);
     let a = t.alloc(light(0, NONE, parent.raw(), 0, 0)).unwrap();
-    expire(&mut t, &mut objects, &mut Host::default(), a, false);
+    block_on(expire(&mut t, &mut objects, &mut Host::default(), a, false));
     assert_eq!(objects.get(parent).unwrap().body[4], 0x40);
 }
 
@@ -141,8 +142,8 @@ fn unlink_removes_an_active_light_only() {
     let a = t.alloc(light(flag::ACTIVE | flag::LINKED, NONE, NONE, 0, 9)).unwrap();
     let b = t.alloc(light(flag::LINKED, NONE, NONE, 0, 9)).unwrap();
     let mut host = Host::default();
-    unlink(&mut t, &mut host, a);
-    unlink(&mut t, &mut host, b);
+    block_on(unlink(&mut t, &mut host, a));
+    block_on(unlink(&mut t, &mut host, b));
     assert_eq!(host.calls, ["remove 0 0x9"]);
     assert_eq!(t.get(a).unwrap().flags(), flag::ACTIVE);
     assert_eq!(t.get(b).unwrap().flags(), flag::LINKED);

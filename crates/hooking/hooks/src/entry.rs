@@ -126,6 +126,7 @@ fn regs(cpu: &CpuAbi) -> Regs {
         esi: cpu.esi,
         edi: cpu.edi,
         xmm0: u128::from_le_bytes(cpu.xmm[0]),
+        xmm_hi: std::array::from_fn(|i| u128::from_le_bytes(cpu.xmm[3 + i])),
     }
 }
 
@@ -240,6 +241,7 @@ fn poll_memory<M: GuestMemory>(
         if c.target != setter.address || !c.args.is_empty() || c.reserve != 0
             || c.eax.is_some() || c.ebx.is_some() || c.esi.is_some() || c.edi.is_some()
             || c.xmm0.is_some() || c.xmm1.is_some() || c.xmm2.is_some()
+            || c.xmm_hi.iter().any(Option::is_some)
         {
             return step;
         }
@@ -321,6 +323,11 @@ fn transfer(
             }
             if let Some(v) = c.xmm2 {
                 cpu.xmm[2] = v.to_le_bytes();
+            }
+            for (i, v) in c.xmm_hi.iter().enumerate() {
+                if let Some(v) = v {
+                    cpu.xmm[3 + i] = v.to_le_bytes();
+                }
             }
             let origin = if r.render { RENDER_ENTRY } else { ASYNC_ENTRY };
             ctx.call_guest_named(cpu, mem, c.target, origin, move |cpu, ctx| {

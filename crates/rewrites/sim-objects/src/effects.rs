@@ -221,7 +221,7 @@ mod tests {
     use super::*;
     use guest_layout::FlatRam;
 
-    const BASE: u32 = 0x1000_0000;
+    const BASE: u32 = 0x004e_0000;
     const HEADER: u32 = BASE + 0x1000;
     const DATA: u32 = BASE + 0x2000;
     const BITMAP: u32 = BASE + 0x1800;

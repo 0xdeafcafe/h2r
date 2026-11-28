@@ -55,6 +55,8 @@ pub struct Regs {
     pub esi: u32,
     pub edi: u32,
     pub xmm0: u128,
+    /// XMM3 to XMM7, as the caller left them or the callee returned them.
+    pub xmm_hi: [u128; 5],
 }
 
 /// One call into the guest: the target, the registers to set (unset ones
@@ -77,6 +79,9 @@ pub struct GuestCall {
     pub xmm0: Option<u128>,
     pub xmm1: Option<u128>,
     pub xmm2: Option<u128>,
+    /// XMM3 to XMM7, for callees that read a register the signature does
+    /// not name (the lifted C shows which).
+    pub xmm_hi: [Option<u128>; 5],
     pub args: Vec<u32>,
     /// Bytes below the entry `ESP` the call leaves alone.
     pub reserve: u32,
@@ -123,6 +128,12 @@ impl GuestCall {
     }
     pub fn xmm2(mut self, v: u128) -> Self {
         self.xmm2 = Some(v);
+        self
+    }
+    /// XMM`n` (3 to 7).
+    pub fn xmm(mut self, n: usize, v: u128) -> Self {
+        assert!((3..=7).contains(&n), "xmm{n}: use xmm0, xmm1 or xmm2");
+        self.xmm_hi[n - 3] = Some(v);
         self
     }
     /// Stack arguments, first argument first.
