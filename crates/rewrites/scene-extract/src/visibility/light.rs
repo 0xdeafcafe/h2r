@@ -458,7 +458,8 @@ mod tests {
 
     #[test]
     fn a_projected_light_sees_through_the_portal_up_to_its_own_far_plane() {
-        use crate::visibility::{light_frusta::PORTAL_CLIP, tests::window_fields, view::lens::HALF};
+        use crate::visibility::{light_frusta::PORTAL_CLIP, tests::window_fields};
+        use engine::view_projection::guest::HALF;
         let mut m = scene();
         window_fields(&mut m);
         m.w(guest::OPEN_PORTALS, 0x25000);

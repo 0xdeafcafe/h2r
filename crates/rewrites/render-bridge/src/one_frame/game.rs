@@ -9,7 +9,7 @@ use engine::{light_constants::Fpu, render_loop::view_scene, view_records::record
 use frame_scene::{ViewKey, ViewKind};
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
-use scene_extract::{layout::camera, visibility::view};
+use scene_extract::layout::camera;
 
 /// `render_game_view`'s gate (`0x0002b911`): the record camera's field of
 /// view (`+0x28`) above this, or the view draws no scene, HUD or UI.
@@ -235,7 +235,7 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
         let (x, y) = (left.max(0), top.max(0));
         let (w, h) = (right.min(width) - x, bottom.min(height) - y);
         if w <= 0 || h <= 0 || objects.is_empty() { return Ok(()); }
-        let lens = view::read_lens(&crate::native_world::Mem(mem))
+        let lens = engine::view_projection::Lens::read(&*mem)
             .expect("one_frame: model widget lens");
         let camera = OverlayCamera {
             position: mem.vec3(entry.eax)?,
@@ -243,7 +243,7 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
             up: mem.vec3(entry.ecx)?,
             fov_y,
             planes: [mem.f32(0x0046_7014)?, mem.f32(0x0046_7018)?],
-            projection: Some(view::projection_terms(fov_y, viewport, &lens)),
+            projection: Some(engine::view_projection::terms(fov_y, viewport, &lens)),
         };
         let mut part = Overlay::new([width as u32, height as u32]);
         let clip = ClipRect { x: x as u32, y: y as u32, width: w as u32, height: h as u32 };

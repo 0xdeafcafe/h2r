@@ -63,14 +63,6 @@ pub struct ViewInputs {
     pub capacity: usize,
 }
 
-impl ViewInputs {
-    /// These inputs walked from `origin` (the Rust view record's start
-    /// cluster and mode) in place of the struct's.
-    pub fn from_origin(self, origin: super::Origin) -> Self {
-        Self { start: origin.start, mode: origin.mode, ..self }
-    }
-}
-
 pub fn view(mem: &dyn GuestRead) -> Result<ViewInputs, Decline> {
     if required!(u32_at, mem, ACTIVE_VIS)? != MAIN_VIS || required!(u32_at, mem, MAIN_VIS + VIS_KIND)? != 0 {
         return Err(Decline::NotMain);
@@ -412,22 +404,6 @@ fn floats<const N: usize>(mem: &dyn GuestRead, base: u32) -> Result<[f32; N], De
         *v = required!(f32_at, mem, addr)?;
     }
     Ok(out)
-}
-
-/// Main-view window inputs and the flood's optional portal distance limit.
-pub fn frustum_inputs(mem: &dyn GuestRead) -> Result<(super::frusta::Inputs, Option<f32>), Decline> {
-    let view = ptr_at(mem, MAIN_VIS)
-        .and_then(|f| at(f, view_frustum::FIRST))
-        .ok_or(Decline::field("main view frustum"))?;
-    let clip_plane = if required!(u8_at, mem, at(view, view_frustum::HAS_CLIP_PLANE).ok_or_else(|| Decline::layout())?)? != 0
-    {
-        Some(floats(mem, at(view, view_frustum::CLIP_PLANE).ok_or_else(|| Decline::layout())?)?)
-    } else {
-        None
-    };
-    let far = required!(f32_at, mem, at(view, view_frustum::FAR).ok_or_else(|| Decline::layout())?)?;
-    let test_far = required!(u8_at, mem, at(view, view_frustum::TEST_PORTAL_FAR).ok_or_else(|| Decline::layout())?)?;
-    Ok((window_inputs(mem, far, clip_plane)?, (test_far != 0).then_some(far)))
 }
 
 pub(super) fn window_inputs(

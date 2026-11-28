@@ -20,7 +20,7 @@ pub(crate) async fn environment(cx: &Cx, addr: u32) -> Result<(), EntryError> {
     assert!(index < 4, "one_frame: invalid view index {index}");
     cx.call(GuestCall::new(SELECT_FLARES).eax(index)).await?;
     // 0x2b7bd: the scene view index, before the BSP locate.
-    cx.write(|m| m.set_u32(scene_extract::visibility::view::VIEW_INDEX, index))?;
+    cx.write(|m| m.set_u32(engine::render_loop::occlusion::guest::VIEW_INDEX, index))?;
 
     // Locals of 0x2b790, pinned above each callee's stack.
     const RESERVE: u32 = 0x180;

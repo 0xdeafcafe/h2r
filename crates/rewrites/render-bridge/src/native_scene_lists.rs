@@ -2,24 +2,18 @@
 //! guest-memory guard and proposes all its writes before any output
 //! becomes visible.
 mod geometry;
-mod portal_merge;
-mod portal_regions;
 mod lights;
 mod objects;
 mod object_lod;
 mod object_rows;
-mod portal_walk;
-mod projection;
 mod records;
 mod setup;
 #[cfg(test)]
 mod sim_view_tests;
 pub(crate) use setup::append_viewmodels;
 pub use setup::{DisplayGeometry, DisplaySection, display_model, frame_models};
-mod regions;
 mod transparents;
 pub(crate) mod visibility_setup;
-mod window;
 pub(crate) use transparents::{bsp as transparent_bsp, display_sort_key};
 
 use std::collections::HashMap;
@@ -157,20 +151,7 @@ impl Feature for ScaledSceneLists {
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
-        // The guest's view projection and visibility producers, replaced
-        // (retire-d3d.md R4); the scene step's shadow arms answer only
-        // while it is on.
-        let visibility = true;
-        crate::scene_step::set_native_visibility(visibility);
-        engine::light_frusta::arm::set_on(visibility);
-        if visibility {
-            portal_walk::install(b);
-            install(
-                b,
-                Seam::Function(&points::VIEW_PROJECTION_BUILD, 0),
-                projection::build,
-            );
-        }
+        engine::light_frusta::arm::set_on(true);
         install(
             b,
             Seam::Function(&points::SCENE_CLUSTER_GATHER, 4),
@@ -186,9 +167,6 @@ impl Feature for ScaledSceneLists {
             Seam::Function(&points::SCENE_GEOMETRY_GATHER, 4),
             geometry::gather,
         );
-        if visibility {
-            window::install(b);
-        }
         let scale = self.0;
         // A call the setup cannot build runs the guest's body ([`setup_call`]).
         install(
@@ -220,10 +198,6 @@ impl Feature for ScaledSceneLists {
             Seam::Function(&points::LIGHT_EXTRA_CASTER, 4),
             lights::extra_caster,
         );
-        if visibility {
-            portal_merge::install(b);
-            portal_regions::install(b);
-        }
         install(
             b,
             Seam::Function(&points::TRANSPARENT_EFFECT_ENTRY, 8),
@@ -298,53 +272,6 @@ fn ptr(m: &dyn GuestMemory, addr: u32) -> Result<u32> {
 
 fn stack(m: &dyn GuestMemory, cpu: &CpuAbi, offset: u32) -> Result<u32> {
     Ok(m.u32(at(cpu.esp, offset)?)?)
-}
-
-/// The shadow arm of a portal producer (walk, merge, window record). Until
-/// [`Audit::PROOF`] guest calls in a row match the Rust result, every call
-/// runs the guest and is compared. From then Rust answers every call for
-/// the BSP. A difference while proving sends every later call to the
-/// guest for the session. A new BSP needs a new proof (`rescope`), and
-/// never lifts a fallback.
-#[derive(Debug, Default)]
-struct Audit {
-    clean: u32,
-    fallen: bool,
-}
-
-impl Audit {
-    const PROOF: u32 = 16;
-
-    /// Whether Rust answers this call. `false`: the guest runs, and its
-    /// result is compared unless the arm has fallen back.
-    fn answers(&mut self) -> bool {
-        !self.fallen && self.clean >= Self::PROOF
-    }
-
-    /// Whether a guest call is still worth comparing.
-    fn compares(&self) -> bool {
-        !self.fallen
-    }
-
-    /// A compared guest call's result. Returns `true` on the difference
-    /// that falls the arm back.
-    fn compared(&mut self, same: bool) -> bool {
-        if same {
-            self.clean = self.clean.saturating_add(1);
-            return false;
-        }
-        self.clean = 0;
-        !std::mem::replace(&mut self.fallen, true)
-    }
-
-    fn rescope(&mut self) {
-        self.clean = 0;
-    }
-
-    #[cfg(test)]
-    fn fallen_back(&self) -> bool {
-        self.fallen
-    }
 }
 
 fn fp_supported(cpu: &CpuAbi) -> Result<()> {
@@ -640,31 +567,5 @@ mod tests {
             assert_eq!(scale.read(&live), LodDetail::Retail);
         }
         assert_eq!(scale.read(&FlatMemory::new(address + 4, 4)), LodDetail::Retail);
-    }
-
-    #[test]
-    fn a_portal_arm_answers_every_call_after_its_proof_and_falls_back_on_a_difference() {
-        let mut arm = Audit::default();
-        for _ in 0..Audit::PROOF {
-            assert!(!arm.answers());
-            assert!(!arm.compared(true));
-        }
-        assert!((0..256).all(|_| arm.answers()), "no call is sampled once proven");
-        // A new BSP asks for a new proof.
-        arm.rescope();
-        assert!(!arm.answers());
-        for _ in 0..Audit::PROOF {
-            arm.compared(true);
-        }
-        assert!(arm.answers());
-        // The first difference is reported once; the guest runs from then.
-        assert!(arm.compared(false));
-        assert!(!arm.compared(false));
-        assert!(arm.fallen_back() && !arm.compares());
-        for _ in 0..Audit::PROOF {
-            arm.compared(true);
-        }
-        arm.rescope();
-        assert!((0..256).all(|_| !arm.answers()));
     }
 }

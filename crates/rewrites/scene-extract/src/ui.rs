@@ -172,11 +172,11 @@ impl UiModel {
     /// `0x004b9e14` through `0x0002fd90`: `0x0002fb70`'s scales and
     /// offsets for its FOV and its record's viewport (top, left, bottom,
     /// right) under the lens inputs `k`
-    /// ([`crate::visibility::view::projection_terms`]).
-    pub fn with_lens(mut self, k: &crate::visibility::view::LensInputs) -> Self {
+    /// ([`engine::view_projection::terms`]).
+    pub fn with_lens(mut self, k: &engine::view_projection::Lens) -> Self {
         let [left, top, right, bottom] = self.viewport.map(|w| w as i16);
         let c = &mut self.view.camera;
-        c.projection = Some(crate::visibility::view::projection_terms(c.fov_y, [top, left, bottom, right], k));
+        c.projection = Some(engine::view_projection::terms(c.fov_y, [top, left, bottom, right], k));
         self
     }
 
@@ -1450,8 +1450,8 @@ mod tests {
     /// top, right, bottom, and the widescreen factor in the x scale.
     #[test]
     fn a_model_views_lens_is_the_projection_its_call_builds() {
-        use crate::visibility::view::{LensInputs, projection_terms};
-        let k = LensInputs {
+        use engine::view_projection::{Lens, terms};
+        let k = Lens {
             extent_min: -1.0,
             one: 1.0,
             half: 0.5,
@@ -1467,7 +1467,7 @@ mod tests {
         assert_eq!(model.view.camera.projection, None);
         let lensed = model.with_lens(&k);
         let p = lensed.view.camera.projection.unwrap();
-        assert_eq!(p, projection_terms(fov, [120, 200, 300, 440], &k));
+        assert_eq!(p, terms(fov, [120, 200, 300, 440], &k));
         // 240 by 180: aspect 4/3, times the anamorphic factor.
         assert!((p[0] - 1.0 / (4.0 / 3.0 * 4.0 / 3.0)).abs() < 1e-5 && (p[1] - 1.0).abs() < 1e-5, "{p:?}");
         assert_eq!(lensed.viewport, [200, 120, 440, 300], "the clip stays the call's");

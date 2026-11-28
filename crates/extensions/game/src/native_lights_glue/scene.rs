@@ -376,28 +376,6 @@ impl Glue {
         })
     }
 
-    /// Draws one object shadow of the open view from the scene, in slot 3
-    /// before layer 7 ([`object_ops`]). Returns the layers drawn.
-    pub(super) fn scene_object_shadow(
-        &self,
-        mem: &mut dyn GuestMemory,
-        pass: &render_bridge::native_lights::object_shadow_scene::ObjectShadowPass,
-        view_target: [u32; 8],
-    ) -> Result<usize, Keep> {
-        if pass.creature {
-            return Err(Keep::Unsupported("a creature's ground shadow draws through its handler"));
-        }
-        let layers: Vec<_> = pass.groups.iter().map(|g| (g.group.layer, g.group.pass)).collect();
-        let sequence = Sequence {
-            groups: pass.groups.iter().collect(),
-            light: None,
-            filter: pass.filter.clone(),
-            gel: None,
-            ops: object_ops(&layers, pass.filter.is_some())?,
-        };
-        self.scene_sequence(mem, view_target, sequence, frame_types::Slot::AfterLights)
-    }
-
     fn scene_sequence(
         &self,
         mem: &mut dyn GuestMemory,

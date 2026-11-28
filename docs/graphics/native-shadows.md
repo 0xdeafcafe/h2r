@@ -99,24 +99,6 @@ The main branch sets pass flags `0x14`, renders the layer-10 silhouette, calls `
 
 Each object and each additional-caster suffix at `0x00030ed0` starts a new generation.
 
-### The object shadows from the scene
-
-`render_bridge::native_lights::object_shadow_scene` gathers the open view's object shadows (each `0x00032350`: its layer 10 and 11 groups and the filter between them) and hands them to the host in slot 3, ahead of layer 7's draw (`native_layers::before_layer`). The game host (`native_lights_glue`'s `draw_object_shadows`, `native_lights_glue/scene.rs`, `object_ops`) makes each shadow one external sequence, committed whole or not at all:
-
-```mermaid
-flowchart LR
-  C[clear target 10: white, zero alpha] --> K[caster group into it, colour only]
-  K --> F[filter quads over targets 10 and 11: ShadowFilterPass, FilterDrawer::Scene]
-  F --> M[copy target 10 colour into a map on each target copy at its own texels]
-  M --> R[layer 11 receivers on the view's target sample that copy's map]
-```
-
-Under the scene path (`native_lights::scene_path_ready`) the caster body `0x00032350` (`engine::render::light_gather::object_shadows::caster`, `run_with`) stops after its item lists `0x00040e90`: its layer 10 begin, draw and end, the filter `0x000222a0`, layer 11 and the tail `0x0004a780` do not run. The volume, records, constants and shadow setup before them still run, so the lists, pass flags, definition and projection block are this caster's. `object_shadow_scene::cut` then plans the shadow from them as the cut light passes plan theirs (`typed_groups::plan` with `GroupSite::ObjectShadow`): layer 10 into target 10 and layer 11 on the view's target, when the casters hold layer 10 and the receivers layer 11, with the published weight and the filter `scene_extract::light_groups::shadow_filter` computes.
-
-A shadow that does not plan panics by cause (`lights: object_shadow plan <cause>`: `unread`, `projection`, `group <refusal>`, `filter`), and so does one the scene refuses (`lights: object_shadow scene`). The caster always stops after its item lists; a host that does not draw the scene panics (`lights: object_shadows host`). A creature's ground shadow, a shadow that is not a mask caster followed by its receivers, or a caster region off its target's corner refuses the shadow.
-
-`the_cut_casters_object_shadow_groups_equal_the_guests_layer_build` (`native_lights/walk.rs`) checks the planned groups against the guest's layer build.
-
 ### The object shadows in the one frame
 
 `render_bridge::one_frame` draws the object shadows from Rust data, on the sun tiles' pass. No guest list, caster or layer runs for them.
