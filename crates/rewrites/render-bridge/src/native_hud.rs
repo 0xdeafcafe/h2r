@@ -535,6 +535,8 @@ fn place_sensor(b: &mut Builder) {
             }
             Err(why) => unimplemented!("hud: the motion sensor does not work out ({why})"),
         }
+        // `ret` pops the frame through guest memory: release it first.
+        drop(mem);
         c.ret(0).map(Flow::Return)
     }).after_feature("h1-hud-text").context_only().optional();
 }
