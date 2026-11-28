@@ -1318,6 +1318,17 @@ fn every_guest_call_list_is_declared_in_a_boot_plan() {
         .unwrap();
     plans.push(campaigns.build(&hooks::Base).unwrap());
 
+    // Map select is installed only after boot prepares a map catalogue.
+    let mut maps = hooks::Registry::new(hooks::Switches::defaults());
+    maps.add(&crate::map_select::MapSelect {
+        sel: Arc::default(),
+        navigation: Arc::default(),
+        slots: Arc::default(),
+        live: None,
+    })
+    .unwrap();
+    plans.push(maps.build(&hooks::Base).unwrap());
+
     let declared: std::collections::BTreeSet<u32> = plans
         .iter()
         .flat_map(|plan| plan.calls_guest.keys().copied())
