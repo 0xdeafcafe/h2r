@@ -25,6 +25,8 @@ fn guest() -> FakeGuest {
     g.put_u32(GLOB + 0xc, 1).put_u32(GLOB + 0x14, 0);
     // Unit handle slot 2 -> OBJ.
     g.put_u32(OBJ_DATA + 2 * 12 + 8, OBJ);
+    // The unit's slot bytes are 0 and 1: `answer` makes the ids 0x40 and 0x41 from them.
+    g.put_u8(OBJ + SLOT_BYTE + 1, 1);
     for p in [0, 1] {
         let at = PLAYER_DATA + p * PLAYER_SIZE;
         g.put_u8(at + SELECTED, 0xfe).put_u32(at + UNIT, UNIT_HANDLE);

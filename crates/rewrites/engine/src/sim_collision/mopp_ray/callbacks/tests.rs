@@ -56,6 +56,8 @@ fn guest() -> Guest {
         (data::NEG_ONE, f(-1.0)),
         (data::MIN_LENGTH, 0x38d1_b717),
         (POLYGON_RADIUS, 0x3c23_d70a),
+        // The polygon's vtable, as retail's image holds it: `vt[+0x20]` is the ray cast.
+        (POLYGON_VTABLE + 0x20, target::POLYGON_CAST),
         (data::STRUCTURE_BSP, BSP),
         (data::BREAKABLE_BITS, BREAKABLES),
     ] {
