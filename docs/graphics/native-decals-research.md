@@ -9,8 +9,8 @@ The guest keeps the decal array and the wrapper's state. Where the guest callbac
 | Piece | Owner |
 |---|---|
 | decal array, wrapper state, final solid-offset reset | guest |
-| texture binds, duplicate markers | guest where the callback runs; Rust where it is cut (`native_decals::cut`) |
-| the resolved draw packet of each record | native stage, through `d3d::DrawAdmission`; D3D when any copy refuses |
+| texture binds, duplicate markers | none: the callback returns without its body ([retire-d3d-decals.md](retire-d3d-decals.md)) |
+| the draw of each record | native stage from the scene's `DecalItem`s (`game/src/native_decals_glue.rs`) |
 | modes 0 to 6 | one admission each; depth, bias and blend per [Effective render state](#effective-render-state) |
 
 ```mermaid

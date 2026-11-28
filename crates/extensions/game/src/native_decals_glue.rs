@@ -1,57 +1,61 @@
-//! The decals' cut (`render_bridge::native_decals::cut`): each record of
-//! the cut callback drawn as a stage from its mode's template with its own
-//! vertices, tint (`v10`) and stage-0 texture, the texture decoded from
-//! guest memory ([`decode_bitmap`]).
+//! The scene's decals drawn natively (docs/graphics/retire-d3d-decals.md).
+//! At each mode call of a view (`render_bridge::native_decals::Host`) the
+//! open view's decals of that mode, the scene's own
+//! (`native_render::decal_scene::groups`), are pushed as one stage in the
+//! group's slot: each item is a `native_render::decal_gpu::Prepared` built
+//! from the tags and the scene, with no guest draw to copy from.
 //!
-//! The template was the first guest draw of a mode; with no guest draw it
-//! is a named gap until it is built from the mode's material.
+//! | Part of a draw | From |
+//! |---|---|
+//! | vertices, tint | the item's quad list (`decal::decode_packed`), its tint as vertex default `v10` (`decal_material::tint`) |
+//! | state, combiner | the mode's material (`decal_material::material`), applied to a render state as the wrapper sets it |
+//! | vertex program, inputs | engine vertex shader 3's first program in the map's `vrtx` tag, the register of semantic 3 |
+//! | constants | the view's, at record (`program::frame_vertex`); a program reading any other register is a named panic |
+//! | texture | the decal tag's bitmap image (the guest's rule `0x000144f0`), decoded from the map |
+//!
+//! An item that cannot be drawn is a named `scene_dropped_decal_<cause>`
+//! (`decal_scene::Dropped`); the guest's decal draw is never the answer.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
-use guest_layout::memory::GuestMemory;
+use frame_scene::ViewSlot;
+use frame_scene::decal::{DecalItem, DecalVertex};
 use frame_types::{Slot, SlotAt};
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
-use native_render::decal::{VERTEX_SIZE, Vertex, decode_packed};
-use native_render::decal_gpu::{DecalCache, DecalClip, PacketTarget, Prepared};
-use native_render::program::ViewInputs;
+use gfx::state::{RenderState, TextureAddress, TextureFilter, TextureStageState};
+use guest_layout::memory::GuestMemory;
+use native_render::decal::{Mode, Vertex, decode_packed};
+use native_render::decal_gpu::{ClipRect, DecalCache, DecalClip, PacketTarget, Prepared, ShaderSnapshot, StageExtras};
+use native_render::decal_material;
+use native_render::decal_scene::{self, Dropped};
+use native_render::program::{self, ViewInputs};
 use native_render::stage::{FrameOp, Stage, StageWork, frame_builder};
-use render_bridge::native_decals::cut::{self, Record};
+use shaders::psh::PixelShaderDef;
+use shaders::vsh::VertexUniforms;
+use tags::material::ShaderLibrary;
+
+use crate::native_map::NativeMap;
 
 /// The per-device caches of the decals' programs, pipelines and texture
-/// groups, shared by every record.
+/// groups, shared by every item.
 type Caches = Arc<Mutex<HashMap<wgpu::Device, DecalCache>>>;
 
-/// The open mode's template: the state, program, constants and clips
-/// every record of that mode draws with.
-fn template() -> Prepared {
-    unimplemented!("decals: template from the guest draw")
-}
-
-/// Unless `native-decals.cut=off`, draw the cut callback's records.
+/// Draws the scene's decals at each mode call.
 pub fn install() {
     let Ok(switches) = hooks::Switches::from_env() else { return };
-    if !render_bridge::native_decals::on(&switches) || !render_bridge::native_decals::cut_on(&switches) {
+    if !render_bridge::native_decals::on(&switches) {
         return;
     }
-    cut::set_host(Arc::new(Cut { caches: Caches::default() }));
+    render_bridge::native_decals::set_host(Arc::new(Scene { caches: Caches::default() }));
 }
 
-/// A resource `Data` word as the CPU's virtual address: the Xbox's
-/// contiguous memory mapping.
-fn contiguous(data: u32) -> u32 {
-    0x8000_0000 | (data & 0x0FFF_FFFF)
-}
-
-/// A stage-0 texture decoded from guest memory,
-/// every mip level of face 0, RGBA8.
+/// A stage-0 texture decoded from the map, every mip level of face 0, RGBA8.
 pub struct DecalBitmap {
     key: u64,
     /// `(width, height, texels)` per level, level 0 first.
     levels: Vec<(u32, u32, Vec<u8>)>,
-    /// A linear texture is fetched in texels ([`ShaderSnapshot::tex_scale`]).
-    tex_scale: Option<[f32; 4]>,
 }
 
 impl DecalBitmap {
@@ -65,72 +69,19 @@ impl DecalBitmap {
 static BITMAPS: Mutex<Option<HashMap<u64, Arc<DecalBitmap>>>> = Mutex::new(None);
 const BITMAP_LIMIT: usize = 256;
 
-/// The texture header's levels (`header` as `0x00012310` returns it):
-/// its words `+0` (a texture resource), `+4` (data), `+0xc` (format) and
-/// `+0x10` (size). Decoded once per map load and header words.
-pub fn decode_bitmap(mem: &dyn GuestMemory, header: u32) -> Result<Arc<DecalBitmap>, &'static str> {
-    let w = |o: u32| mem.u32(header.wrapping_add(o)).map_err(|_| "texture_unread");
-    let (common, data, format, size) = (w(0)?, w(4)?, w(0xc)?, w(0x10)?);
-    if (common >> 16) & 7 != 4 {
-        return Err("texture_resource");
-    }
-    let mut h = std::hash::DefaultHasher::new();
-    (render_bridge::native_map_work::generation(), header, [data, format, size]).hash(&mut h);
-    let key = h.finish();
-    let mut cached = BITMAPS.lock().unwrap_or_else(|e| e.into_inner());
-    let cache = cached.get_or_insert_with(HashMap::new);
-    if let Some(b) = cache.get(&key) {
-        return Ok(Arc::clone(b));
-    }
-    let desc = gfx::TextureDesc::from_header(format, size).map_err(|_| "texture_format")?;
-    if desc.kind != gfx::texture::TextureKind::D2 || desc.format.is_depth() {
-        return Err("texture_kind");
-    }
-    let total = desc.total_size().map_err(|_| "texture_format")?;
-    if total > 1 << 24 {
-        return Err("texture_size");
-    }
-    let bytes = mem.bytes(contiguous(data), total).map_err(|_| "texture_unread")?;
-    let options = gfx::DecodeOptions { bc_supported: false, signed: [false; 4] };
-    let decoded = gfx::decode_texture(&desc, &bytes, None, options).map_err(|_| "texture_decode")?;
-    let swap = match decoded.host {
-        gfx::HostFormat::Rgba8Unorm => false,
-        gfx::HostFormat::Bgra8Unorm => true,
-        _ => return Err("texture_host_format"),
-    };
-    let mut levels: Vec<(u32, u32, Vec<u8>)> = Vec::new();
-    for l in decoded.levels.iter().filter(|l| l.face == 0) {
-        // Each level halves the last, as the texture's mip chain is made;
-        // the chain stops at the first that does not.
-        let n = levels.len() as u32;
-        let (w0, h0) = levels.first().map_or((l.width, l.height), |f| (f.0, f.1));
-        let want = ((w0 >> n).max(1), (h0 >> n).max(1));
-        if l.level != n || (l.width, l.height) != want || l.width == 0 || l.height == 0
-            || l.data.len() != 4 * l.width as usize * l.height as usize
-        {
-            break;
-        }
-        let mut rgba = l.data.clone();
-        if swap {
-            rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
-        }
-        levels.push((l.width, l.height, rgba));
-    }
-    if levels.is_empty() {
-        return Err("texture_decode");
-    }
-    let tex_scale = (desc.format.layout() == gfx::format::Layout::Linear && desc.width != 0 && desc.height != 0)
-        .then_some([1.0 / desc.width as f32, 1.0 / desc.height as f32, 1.0, 1.0]);
-    let b = Arc::new(DecalBitmap { key, levels, tex_scale });
-    if cache.len() >= BITMAP_LIMIT {
-        cache.clear();
-    }
-    cache.insert(key, Arc::clone(&b));
-    Ok(b)
-}
+/// The running map, opened once per map load for [`map_bitmap`] and the
+/// decal data ([`with_data`]).
+type Opened = Option<(u64, NativeMap, assets::ResourceFiles)>;
 
-/// The running map, opened once per map load for [`map_bitmap`].
-static MAP: Mutex<Option<(u64, crate::native_map::NativeMap, assets::ResourceFiles)>> = Mutex::new(None);
+static MAP: Mutex<Opened> = Mutex::new(None);
+
+fn ensure_open(opened: &mut Opened, mem: &dyn GuestMemory, generation: u64) -> Result<(), &'static str> {
+    if opened.as_ref().is_none_or(|(g, ..)| *g != generation) {
+        let (map, files) = crate::native_map::open(&map_name(mem)?).map_err(|_| "map_unopened")?;
+        *opened = Some((generation, map, files));
+    }
+    Ok(())
+}
 
 /// The running map's name (`CACHE_MAP_NAME`).
 fn map_name(mem: &dyn GuestMemory) -> Result<String, &'static str> {
@@ -152,10 +103,7 @@ pub fn map_bitmap(mem: &dyn GuestMemory, bitmap: u32, image: u32) -> Result<Arc<
         return Ok(Arc::clone(b));
     }
     let mut opened = MAP.lock().unwrap_or_else(|e| e.into_inner());
-    if opened.as_ref().is_none_or(|(g, ..)| *g != generation) {
-        let (map, files) = crate::native_map::open(&map_name(mem)?).map_err(|_| "map_unopened")?;
-        *opened = Some((generation, map, files));
-    }
+    ensure_open(&mut opened, mem, generation)?;
     let (_, map, files) = opened.as_mut().ok_or("map_unopened")?;
     let decoded = native_render::load::decode_image(map, files, map::TagId(bitmap), image as usize).ok_or("bitmap_decode")?;
     let mut levels = vec![(decoded.width, decoded.height, decoded.rgba.clone())];
@@ -164,7 +112,7 @@ pub fn map_bitmap(mem: &dyn GuestMemory, bitmap: u32, image: u32) -> Result<Arc<
         (w, h) = ((w / 2).max(1), (h / 2).max(1));
         levels.push((w, h, mip.clone()));
     }
-    let b = Arc::new(DecalBitmap { key, levels, tex_scale: None });
+    let b = Arc::new(DecalBitmap { key, levels });
     let mut cached = BITMAPS.lock().unwrap_or_else(|e| e.into_inner());
     let cache = cached.get_or_insert_with(HashMap::new);
     if cache.len() >= BITMAP_LIMIT {
@@ -213,62 +161,254 @@ pub(crate) fn texture_view(device: &wgpu::Device, queue: &wgpu::Queue, b: &Decal
     view
 }
 
-/// Draws a cut callback's records from the mode's template.
-struct Cut {
-    caches: Caches,
+/// What the engine's vertex shader 3 takes of a draw, from the map: the
+/// program and the vertex registers it is fed.
+struct Program {
+    /// The `vrtx` tag's program 0 (`'x' 0x20` microcode).
+    microcode: Vec<u8>,
+    /// Register 0 (the position) and the one of semantic [`PACKED_SEMANTIC`].
+    provided_inputs: u16,
 }
 
-impl cut::Host for Cut {
-    fn draw(&self, mem: &mut dyn GuestMemory, r: &Record) -> Result<(), &'static str> {
-        if r.count == 0 {
-            // `D3DDevice_DrawVertices` with no vertices draws nothing.
-            return Ok(());
+/// The semantic the decal vertex's packed word is declared with
+/// (`0x0043f7b9`, docs/graphics/native-decals-research.md, "Geometry and
+/// programs").
+const PACKED_SEMANTIC: u16 = 3;
+/// The globals' rasterizer data: the block `+0x108` (count) and `+0x10c`
+/// (its first element); the element's `+0x5c` is the engine vertex shader
+/// table (8-byte elements, the `vrtx` datum at `+4`) and `+0x64` the
+/// default bitmap.
+const RASTERIZER_DATA: u32 = 0x108;
+const VERTEX_TABLE: u32 = 0x5c;
+const DEFAULT_BITMAP: u32 = 0x64;
+/// The decal tag's bitmap reference (`0x6c + 0x20`, as
+/// `0x00044040` reads it); a bitmap tag's image count
+/// (`+0x44`), images (`+0x48`, 0x74 bytes each) and an image's kind word
+/// (`+8`, its high half 0 for 2D).
+const DECAL_BITMAP: u32 = 0x8c;
+const IMAGE_COUNT: u32 = 0x44;
+const IMAGES: u32 = 0x48;
+const IMAGE_SIZE: u32 = 0x74;
+const IMAGE_KIND: u32 = 8;
+
+/// The running map's decal data, made once per map load.
+struct MapData {
+    generation: u64,
+    library: ShaderLibrary,
+    /// The globals tag's address.
+    matg: u32,
+    program: Program,
+    /// The image of each (decal tag, selector): `(bitmap datum, image)`,
+    /// or why it is not drawn.
+    images: HashMap<(u32, i8), Result<(u32, u32), &'static str>>,
+}
+
+static DATA: Mutex<Option<MapData>> = Mutex::new(None);
+
+fn word(library: &ShaderLibrary, address: u32) -> Option<u32> {
+    Some(u32::from_le_bytes(library.metadata().bytes(address, 4).ok()?.try_into().ok()?))
+}
+
+fn tag_address(map: &NativeMap, datum: u32) -> Option<u32> {
+    let id = crate::native_map::tag_of(map, datum)?;
+    map.tag(id).ok().and_then(|t| t.location.as_ref().map(|l| l.address))
+}
+
+impl MapData {
+    /// Reads the shader library, the globals and engine vertex shader 3's
+    /// program from `map`. `Err` names what does not load or what the
+    /// program reads that nothing gives.
+    fn load(generation: u64, map: &mut NativeMap) -> Result<Self, String> {
+        let library = ShaderLibrary::read(map).map_err(|e| format!("the shader library did not read ({e})"))?;
+        let matg = map
+            .tags()
+            .iter()
+            .find(|t| t.group.0 == *b"matg")
+            .and_then(|t| t.location.as_ref().map(|l| l.address))
+            .ok_or("the map has no globals tag")?;
+        let vrtx = (|| {
+            (word(&library, matg.wrapping_add(RASTERIZER_DATA))? > 0).then_some(())?;
+            let element = word(&library, matg.wrapping_add(RASTERIZER_DATA + 4))?;
+            let table = word(&library, element.wrapping_add(VERTEX_TABLE))?;
+            word(&library, table.wrapping_add(decal_material::VERTEX_SLOT * 8 + 4))
+        })()
+        .ok_or("the globals' rasterizer data names no engine vertex shader 3")?;
+        let address = tag_address(map, vrtx).ok_or("engine vertex shader 3 has no tag address")?;
+        let meta = library.metadata();
+        let microcode = native_render::look::vertex_program(meta, address, 0).ok_or("it has no program 0")?;
+        let semantics = native_render::look::vertex_semantics(meta, address, 0).ok_or("its program 0 names no input semantics")?;
+        let packed = semantics
+            .iter()
+            .position(|&s| s == PACKED_SEMANTIC)
+            .filter(|&r| (1..16).contains(&r))
+            .ok_or("its program 0 reads no register of the packed semantic")?;
+        // The view gives the matrix rows, the viewport scale and the
+        // packing scale ([`program::CAMERA_GIVEN`]); a program reading any
+        // other register would draw from a value nobody gives.
+        if let Some(why) = program::ungiven_view_read(&microcode, &program::CAMERA_GIVEN) {
+            return Err(why);
         }
-        let header = r.texture?;
-        let bytes = r.bytes.as_deref().ok_or("vertices_unread")?;
-        if bytes.len() != r.count as usize * VERTEX_SIZE {
-            return Err("vertices_unread");
+        let parsed = shaders::vsh::Program::parse(&microcode).map_err(|e| format!("vertex program: {e:?}"))?;
+        if let Some(c) = program::constants_read(&parsed)?.into_iter().find(|&c| usize::from(c) >= program::VIEW_CONSTANTS) {
+            return Err(format!("vertex program reads c[{c}], past the constants the view gives"));
         }
-        let mut prepared = template();
-        let texture = decode_bitmap(&*mem, header)?;
-        prepared.vertices = vertices_of(bytes);
-        prepared.shader.vertex.defaults[10] = cut::tint(r.tint);
-        prepared.shader.tex_scale = texture.tex_scale;
-        let pass = DecalPass {
-            prepared,
-            texture,
-            caches: self.caches.clone(),
-            frame: crate::presents::presents(),
-        };
-        frame_builder().push(FrameOp::Stage { slot: SlotAt { slot: Slot::AfterOpaque, view: 0 }, stage: Box::new(pass) });
-        Ok(())
+        Ok(Self {
+            generation,
+            library,
+            matg,
+            program: Program { microcode, provided_inputs: 1 | 1 << packed },
+            images: HashMap::new(),
+        })
+    }
+
+    /// The guest's rule (`0x000144f0`) over the map's tags: the
+    /// decal tag's bitmap, its image `selector` modulo the image count
+    /// where that image is 2D, else image 1 of the rasterizer's default
+    /// bitmap. `(bitmap datum, image index)`.
+    fn image(&self, map: &NativeMap, decal: u32, selector: i8) -> Result<(u32, u32), &'static str> {
+        const UNREAD: &str = "texture_unread";
+        let w = |a: u32| word(&self.library, a).ok_or(UNREAD);
+        let bitmap = w(tag_address(map, decal).ok_or(UNREAD)?.wrapping_add(DECAL_BITMAP))?;
+        if bitmap != u32::MAX {
+            let tag = tag_address(map, bitmap).ok_or(UNREAD)?;
+            let images = w(tag.wrapping_add(IMAGE_COUNT))? as i32;
+            if images > 0 {
+                // `idiv`: the remainder takes the selector's sign; a
+                // negative one is an image the guest reads at address 0.
+                let index = i32::from(selector) % images;
+                if index < 0 {
+                    return Err("texture_image");
+                }
+                let at = w(tag.wrapping_add(IMAGES))?.wrapping_add(index as u32 * IMAGE_SIZE);
+                if w(at.wrapping_add(IMAGE_KIND))? >> 16 == 0 {
+                    return Ok((bitmap, index as u32));
+                }
+            }
+        }
+        let read = |a: u32, n: usize| self.library.metadata().bytes(a, n).ok().map(<[u8]>::to_vec);
+        let default = crate::native_lights_glue::rasterizer_bitmap(&read, self.matg, DEFAULT_BITMAP).ok_or("texture_unbound")?;
+        let tag = tag_address(map, default.0).ok_or(UNREAD)?;
+        if w(tag.wrapping_add(IMAGE_COUNT))? as i32 <= 1 {
+            return Err("texture_unbound");
+        }
+        Ok((default.0, 1))
     }
 }
 
-/// Halo 2's decal vertices from their bytes: float3 position, then the
+/// The decal data of the running map, made on first use after a map load.
+/// A map whose engine vertex shader 3 cannot draw is a named panic.
+fn with_data<R>(mem: &dyn GuestMemory, f: impl FnOnce(&mut MapData, &NativeMap) -> R) -> Result<R, &'static str> {
+    let generation = render_bridge::native_map_work::generation();
+    let mut opened = MAP.lock().unwrap_or_else(|e| e.into_inner());
+    ensure_open(&mut opened, mem, generation)?;
+    let (_, map, _) = opened.as_mut().ok_or("map_unopened")?;
+    let mut data = DATA.lock().unwrap_or_else(|e| e.into_inner());
+    if data.as_ref().is_none_or(|d| d.generation != generation) {
+        *data = Some(MapData::load(generation, map).unwrap_or_else(|why| panic!("decals: engine vertex shader 3: {why}")));
+    }
+    let data = data.as_mut().ok_or("map_unopened")?;
+    Ok(f(data, map))
+}
+
+/// The image of `item`'s decal, decoded from the map.
+fn texture(mem: &dyn GuestMemory, item: &DecalItem) -> Result<Arc<DecalBitmap>, &'static str> {
+    let (decal, selector) = (item.bitmap, item.image);
+    let (bitmap, image) = with_data(mem, |data, map| {
+        if let Some(found) = data.images.get(&(decal, selector)) {
+            return *found;
+        }
+        let found = data.image(map, decal, selector);
+        data.images.insert((decal, selector), found);
+        found
+    })??;
+    map_bitmap(mem, bitmap, image)
+}
+
+/// The vertex program of the running map and the registers it is fed.
+fn program_of(mem: &dyn GuestMemory) -> Result<(Vec<u8>, u16), &'static str> {
+    with_data(mem, |data, _| (data.program.microcode.clone(), data.program.provided_inputs))
+}
+
+/// The combiner and render state `0x00043a40` sets for `mode`: the
+/// states the wrapper leaves the device in (RGB colour writes, alpha test
+/// off, no cull, no stencil, W depth, no bias) then the mode's material
+/// states in the order it sets them. `offset` is `[0x0045e48c]`.
+fn mode_state(mode: Mode, offset: u32) -> Result<(RenderState, PixelShaderDef), &'static str> {
+    use native_render::contrail_material::state as device_state;
+    let table = gfx::xdk::RenderStateTable::halo2();
+    let material = decal_material::material(mode, offset);
+    let zenable = if mode == Mode::Opaque { 0 } else { 2 };
+    let device = [
+        (device_state::COLOR_WRITE, 0x0001_0101),
+        (device_state::ALPHA_TEST, 0),
+        (device_state::STENCIL_ENABLE, 0),
+        (device_state::CULL, 1),
+        (device_state::ZENABLE, zenable),
+        (device_state::ZBIAS, 0),
+    ];
+    let mut render = RenderState::default();
+    for (index, value) in device.into_iter().chain(material.states.iter().copied()) {
+        render.set_guest(table, u32::from(index), value).map_err(|_| "render_state")?;
+    }
+    let mut combiner = PixelShaderDef::from_words(&material.combiner);
+    // Every mode's definition has a final combiner.
+    combiner.explicit_final = true;
+    Ok((render, combiner))
+}
+
+/// Stage 0 as the decal callback binds it: a 2D bitmap with its mip chain,
+/// filtered, clamped (the vertex program's coordinates lie in `[0, 1]`).
+fn stage_states() -> [TextureStageState; 4] {
+    let mut stages: [TextureStageState; 4] = std::array::from_fn(|n| TextureStageState::default_for_stage(n as u32));
+    let s = &mut stages[0];
+    s.mag_filter = TextureFilter::Linear;
+    s.min_filter = TextureFilter::Linear;
+    s.mip_filter = TextureFilter::Linear;
+    s.address_u = TextureAddress::Clamp;
+    s.address_v = TextureAddress::Clamp;
+    stages
+}
+
+/// Halo 2's decal vertices from the scene's: float3 position, then the
 /// `NORMPACKED3` word ([`decode_packed`]).
-fn vertices_of(bytes: &[u8]) -> Vec<Vertex> {
-    bytes
-        .as_chunks::<VERTEX_SIZE>()
-        .0
+fn vertices_of(vertices: &[DecalVertex]) -> Vec<Vertex> {
+    vertices
         .iter()
-        .map(|v| Vertex {
-            position: [
-                f32::from_bits(u32::from_le_bytes(v[0..4].try_into().expect("position"))),
-                f32::from_bits(u32::from_le_bytes(v[4..8].try_into().expect("position"))),
-                f32::from_bits(u32::from_le_bytes(v[8..12].try_into().expect("position"))),
-            ],
-            diffuse: decode_packed(v[12..16].try_into().expect("packed")),
-        })
+        .map(|v| Vertex { position: v.position(), diffuse: decode_packed(v.packed.to_le_bytes()) })
         .collect()
 }
 
-struct DecalPass {
+/// The view's window as the draws' one clip, in guest pixels.
+fn window(viewport: [i16; 4]) -> ClipRect {
+    let [top, left, bottom, right] = viewport.map(i32::from);
+    ClipRect {
+        x: left.max(0) as u32,
+        y: top.max(0) as u32,
+        width: (right - left).max(0) as u32,
+        height: (bottom - top).max(0) as u32,
+    }
+}
+
+/// The slot of the frame a view slot's ops are pushed in: the carried
+/// slot whose span holds it.
+fn carried(slot: ViewSlot) -> Slot {
+    Slot::ALL
+        .into_iter()
+        .find(|s| ViewSlot::carried(*s).contains(&slot.pass()))
+        .expect("every decal slot is in a carried slot")
+}
+
+/// One item as a draw: its prepared shader and its own texture.
+struct Draw {
     prepared: Prepared,
-    /// The record's own stage-0 texture.
     texture: Arc<DecalBitmap>,
+}
+
+/// One mode's draws of a view, in the guest's order.
+struct DecalPass {
+    draws: Vec<Draw>,
     caches: Caches,
-    /// The frame of the record: the cache keeps a texture group only
+    /// The frame of the draws: the cache keeps a texture group only
     /// while draws of recent frames use it.
     frame: u64,
 }
@@ -278,30 +418,130 @@ impl Stage for DecalPass {
         "decals"
     }
 
-    /// The record's packets appended to the pass open on these
-    /// attachments, from the cache's program and pipeline.
+    /// The items' packets appended to the pass open on these attachments,
+    /// from the cache's program and pipeline.
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         let Some((range, clamp)) = view.w_clip else {
             panic!("decals: a view that is not W-buffered");
         };
         let clip = DecalClip { range, clamp, w_buffered: Some(true) };
-        let own = texture_view(&t.device, &t.queue, &self.texture);
-        let target = PacketTarget {
-            color_format: t.color_format,
-            depth_format: t.depth_format,
-            guest_size: view.guest_size,
-            size: t.size,
-            z_scale: view.z_scale,
-            stage0: Some(&own),
-            copy: TargetCopy::Display,
-        };
         let mut caches = self.caches.lock().unwrap_or_else(|e| e.into_inner());
         let cache = caches.entry(t.device.clone()).or_default();
         cache.begin_frame(self.frame);
-        match cache.draws(&t.device, &t.queue, &t.uploads, &self.prepared, clip, &target) {
-            Ok(Some((packets, discards))) => StageWork::Draws(ExternalDraws { ranges: 1, packets, discards, writes: Vec::new() }),
-            Ok(None) => StageWork::Draws(ExternalDraws { ranges: 1, packets: Vec::new(), discards: false, writes: Vec::new() }),
-            Err(why) => panic!("decals: {why}"),
+        let (mut packets, mut discards) = (Vec::new(), false);
+        for draw in &mut self.draws {
+            // The view's constants, over the item's tint default.
+            draw.prepared.shader.vertex = program::frame_vertex(&draw.prepared.shader.vertex, view);
+            let own = texture_view(&t.device, &t.queue, &draw.texture);
+            let target = PacketTarget {
+                color_format: t.color_format,
+                depth_format: t.depth_format,
+                guest_size: view.guest_size,
+                size: t.size,
+                z_scale: view.z_scale,
+                stage0: Some(&own),
+                copy: TargetCopy::Display,
+            };
+            match cache.draws(&t.device, &t.queue, &t.uploads, &draw.prepared, clip, &target) {
+                Ok(Some((more, d))) => {
+                    packets.extend(more);
+                    discards |= d;
+                }
+                Ok(None) => {}
+                Err(why) => panic!("decals: {why}"),
+            }
         }
+        StageWork::Draws(ExternalDraws { ranges: 1, packets, discards, writes: Vec::new() })
+    }
+}
+
+/// Pushes the open view's decals of a mode.
+struct Scene {
+    caches: Caches,
+}
+
+impl render_bridge::native_decals::Host for Scene {
+    fn mode(&self, mem: &dyn GuestMemory, mode: Mode) {
+        let open = render_bridge::scene_step::with_open(|open| {
+            let (scene, view) = open?;
+            let group = decal_scene::groups(scene, view).into_iter().find(|g| g.mode == mode)?;
+            let items: Vec<(DecalItem, Vec<Vertex>)> = group
+                .items
+                .iter()
+                .map(|&i| (i.clone(), vertices_of(scene.decal_vertices_of(i))))
+                .collect();
+            Some((view.key.view, group.slot, window(view.camera.viewport), items))
+        });
+        let Some((view, slot, clip, items)) = open else { return };
+        let Ok(offset) = mem.u32(decal_material::OFFSET_CONSTANT_ADDRESS) else {
+            panic!("decals: the polygon offset constant [{:#010x}] does not read", decal_material::OFFSET_CONSTANT_ADDRESS);
+        };
+        let (render, combiner) = mode_state(mode, offset).unwrap_or_else(|why| panic!("decals: the {mode:?} material: {why}"));
+        let Ok((microcode, provided_inputs)) = program_of(mem) else {
+            Dropped::Unread.count(items.len() as u64);
+            return;
+        };
+        let mut draws = Vec::with_capacity(items.len());
+        for (item, vertices) in items {
+            if vertices.is_empty() || vertices.len() % 4 != 0 {
+                Dropped::Geometry.count(1);
+                continue;
+            }
+            let Ok(texture) = texture(mem, &item) else {
+                Dropped::Bitmap.count(1);
+                continue;
+            };
+            let mut vertex = VertexUniforms { ui_transform: gfx::external::UiFit::IDENTITY.transform, ..Default::default() };
+            vertex.defaults[10] = decal_material::tint(item.colour);
+            let shader = ShaderSnapshot {
+                render,
+                stages: stage_states(),
+                extras: [StageExtras::default(); 4],
+                combiner: combiner.clone(),
+                microcode: microcode.clone(),
+                provided_inputs,
+                two_sided_lighting: false,
+                stipple: None,
+                vertex,
+                w_buffered: true,
+                integer_depth: true,
+                tex_scale: None,
+            };
+            draws.push(Draw { prepared: Prepared { mode, vertices, shader, clips: vec![clip], reference: None }, texture });
+        }
+        if draws.is_empty() {
+            return;
+        }
+        let pass = DecalPass { draws, caches: self.caches.clone(), frame: crate::presents::presents() };
+        frame_builder().push(FrameOp::Stage { slot: SlotAt { slot: carried(slot), view }, stage: Box::new(pass) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_decal_slot_is_pushed_in_the_carried_slot_that_spans_it() {
+        assert_eq!(carried(ViewSlot::DecalsMode0), Slot::Opaque);
+        assert_eq!(carried(ViewSlot::DecalsMode1), Slot::AfterLights);
+        for mode in 2..=6 {
+            assert_eq!(carried(ViewSlot::DecalsLate(mode)), Slot::AfterLights);
+        }
+    }
+
+    #[test]
+    fn every_modes_state_is_the_one_the_stage_admits() {
+        for n in 0..Mode::COUNT as i16 {
+            let mode = Mode::from_guest(n).unwrap();
+            let (render, combiner) = mode_state(mode, 0x3f80_0000).unwrap();
+            native_render::decal_gpu::check_state(mode, &render, &[StageExtras::default(); 4]).unwrap();
+            assert!(combiner.explicit_final);
+        }
+    }
+
+    #[test]
+    fn a_window_is_the_cameras_viewport_as_a_rectangle() {
+        assert_eq!(window([10, 20, 110, 220]), ClipRect { x: 20, y: 10, width: 200, height: 100 });
     }
 }
