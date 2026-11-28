@@ -156,7 +156,6 @@ The light-view comparison uses the reconstructed lens in `visibility::flood`. Th
 | `portal_merge` | the merge after the walk | `native_scene_lists_portal_window_merge_*` | the arm is proven |
 | `portal_regions` | `0x001730a0` | `native_scene_lists_portal_regions_*` | ordered paths, frustum inputs, depths, planes and BSP generation repeat |
 | `window` | `0x00163db0` at the merged node's call | `native_scene_lists_window_record_*` | the arm is proven |
-| `sphere_regions` | `0x00132d60` | `native_scene_lists_sphere_regions_*` | BSP generation, start, centre, radius, axis rows and cluster sequence repeat |
 | `regions` | `0x001733e0`, called by `0x00132152` | `native_scene_lists_pvs_regions_` | start, computed row and open-portal bits repeat |
 | `projection` | `0x0002fb70`, called by `0x0002fd90` | `native_scene_lists_view_projection_*` | every call the port accepts (see "The projection builder") |
 
@@ -214,9 +213,8 @@ A portal is crossed when the sphere (`+0x2a68`) straddles the portal's plane (it
 
 An object is listed in mode 1 when `(r + R)² ≥ d²`, `d` from the view's centre to the object's, `R` the view's radius (`0x00132e60`).
 
-The render wrapper at `0x00132d60` admits a Rust sphere list after a matching guest call. At the geometry gather, `native_scene_lists::sphere_regions` compares the DFS-ordered cluster IDs, region count, per-region frustum counts, sorted ordinals and the sphere epoch and visited-cluster stamps. Further floods reuse that proof for the same BSP generation, start, centre, radius, axis rows and computed ID sequence. Outside and single-cluster views have separate proofs.
+The sphere flood `0x00132d60` is the renderer's: the sim shares its region writes and marks with `one_frame`, and a stamp already equal to the next epoch, differing collision BSPs, or a region count beyond the table's capacity is a named refusal.
 
-Rust stages the region writes and the marks the sim shares with the renderer. A stamp already equal to the next epoch, differing collision BSPs, or a region count beyond the table's capacity returns the call to the guest.
 
 ### Computed visible sets
 

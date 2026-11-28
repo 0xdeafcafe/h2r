@@ -75,4 +75,4 @@ Synthetic tests:
 | `render_bridge::entry_census` | `the_late_passes_fog_and_water_calls_are_the_scenes`, `the_post_callees_nest_under_the_screen_effects` |
 | `boot::scene_glue`, `agent_proto` | `a_scene_summarises_per_view`; `a_views_late_passes_print_only_when_they_ran` |
 
-**Gate.** As slice 4 ([framescene-layer-plan.md](framescene-layer-plan.md)). No guest surface other than the back buffer, depth and a carried stage's own targets is bound in a game view (from `render.frame`).
+**Gate.** As slice 4 ([framescene.md](framescene.md#slice-4-whole-call-replacement-for-the-opaque-block)). No guest surface other than the back buffer, depth and a carried stage's own targets is bound in a game view (from `render.frame`).

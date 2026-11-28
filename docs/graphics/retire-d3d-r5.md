@@ -1,7 +1,7 @@
 # Retiring D3D: R5, the rest of a game view
 
-Status: Partly built. Fog, water and layers 2 and 17 draw per item; layers 2, 6, 16, 17, 18, 19 and 21 return without the guest body when the scene draws every item; the sky's constants, rows, look and geometry come from the plan, and its cut passes over the guest's sky.
-Code: `crates/rewrites/render-bridge/src/late_sorted.rs` (the sorted runs), `crates/rewrites/native-render/src/sorted_entries.rs`, `crates/rewrites/native-render/src/fog.rs` (`clear_fog`, `sorted_run`), `crates/rewrites/native-render/src/layer_pass.rs` (`sorted_layer_run`), `crates/rewrites/render-bridge/src/native_layers.rs` (`RUN_LAYERS`), `crates/rewrites/native-render/src/sky_material.rs`, `crates/extensions/game/src/native_sky_glue.rs`. Tests: in those files, `crates/rewrites/render-bridge/tests/native_fog.rs`.
+Status: Partly built. Fog, water and layers 2 and 17 draw per item; the sky's constants, rows, look and geometry come from the plan, and its cut passes over the guest's sky.
+Code: `crates/rewrites/render-bridge/src/late_sorted.rs` (the sorted runs), `crates/rewrites/native-render/src/sorted_entries.rs`, `crates/rewrites/native-render/src/fog.rs` (`clear_fog`, `sorted_run`), `crates/rewrites/native-render/src/layer_pass.rs` (`sorted_layer_run`), `crates/rewrites/render-bridge/src/native_layers.rs` (`frame_layer`, `frame_late`), `crates/rewrites/native-render/src/sky_material.rs`, `crates/extensions/game/src/native_sky_glue.rs`. Tests: in those files, `crates/rewrites/render-bridge/tests/native_fog.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 R5 of [retire-d3d.md](retire-d3d.md) moves the rest of a game view off the
@@ -18,46 +18,13 @@ keeps its guest draw").
 
 | Stage | Counter | Kept |
 |---|---|---|
-| Layer 2, scene and alternate view | `scene_kept_2_*`, `scene_kept_alt2_*` | what the plan refuses, as layers 1, 5, 7, 8 and 20, plus `set` and `entry` from the sorted runs |
-| Layer 17 | `scene_kept_17_*` | the same, at the scene's call only |
-| Layers 18, 19, 21 (sorted handlers) | `scene_kept_{18,19,21}_*` | as layer 17's (`native_layers::kept_counted`) |
-| Layers 2, 17, 18, 19, 21, other callers | `scene_kept_<layer>_<kind>_caller` | every item (`native_layers::UNTAKEN_CALLER`) |
+| Layer 2, scene and alternate view | `scene_kept_2_*`, `scene_kept_alt2_*` | what the plan refuses, plus `set` and `entry` from the sorted runs |
+| Layer 17 | `scene_kept_17_*` | the same, at the scene's view only |
 | Colour pass, screen effects | `scene_kept_post_colour_*`, `scene_kept_post_screen_effect_*` | a call the host does not arm (`host`, `args`, `plan`, `arm`, the screen effect's preflight causes); a glow that draws nothing is not counted. A HUD widget's call is R6's |
 | Flare fans | `scene_kept_flare_<site>_<cause>` | a fan left to the device: `boundary`, `entry`, `preparation` or the check's refusal (`flares::Refusal::cause`) |
 | Fog, layer 16 | `scene_kept_16_*` | the walk's per-slot causes, `state` and `entry` from the sorted runs, objects' items, other callers, view refusals. A record with no layer-16 entry draws nothing and is not counted (`fog::guest_items`) |
 | Water, layer 6 | `scene_kept_6_*` | as the fog's, plus `target_view` and `no_parts` |
 | Sky strip | `scene_kept_sky_*` | extraction, view and range refusals, then `IndexedPass::for_sky`'s |
-
-## The layer draws' return
-
-The layer draw `0x00044550` returns without its body for layers 2, 6,
-16, 17, 18, 19 and 21 as it does for the opaque block's
-(`frame_step::layer::LATE_LAYERS`, `FOG_WATER_LAYERS`,
-`native_layers::return_site`): once no item of the list holds the layer's
-bit, the call makes the body's own writes and returns. The body is the
-same for every layer in the draw mask `0x00bffdee`. Layer 16 has a gate of
-its own (`0x00044582`: fog mode 3, or byte 1 or 2 of `0x00485a74`); with
-it off the body builds no entry, so the call returns with its items held
-(`frame_step::layer::builds`).
-
-| Layer | Site | Return counted |
-|---|---|---|
-| 2 | the scene's `0x0002c060`, the alternate view's `0x0002bda8`, the first person's `0x00040289` | `layer_return_{,alt,fp}2_*` |
-| 6, 16 | the late passes' `0x0002c120`, `0x0002c0e9` (not the first person's 16: its items draw at the indexed range hook inside the body) | `layer_return_{6,16}_*` |
-| 17 | the scene's `0x0002c30b` | `layer_return_17_*` |
-| 18, 19 | the camouflage handler's `0x00042015`, `0x0004205f` | `layer_return_{18,19}_*` |
-| 21 | the hologram handler's `0x00042721` | `layer_return_21_*` |
-
-A call with an item held runs the body, `layer_return_<site><layer>_guest_<cause>`;
-each item the body draws is one `scene_kept_*` count, those a stage did not
-count before the call under `unnamed` or the stage's cause. The fog and
-the water count every item they leave themselves (`native_layers::counts_own`). These calls are `kept`; the
-sorted handlers' are under the site `sorted`. Tests:
-`r5s_layer_draws_return_when_every_item_is_native`,
-`the_scenes_fog_and_water_return_and_their_kept_items_are_counted_once`
-(`native_layers`), `a_returned_layer_draw_leaves_the_words_the_guest_body_leaves`,
-`a_fog_layer_with_its_gate_off_returns_with_its_items_held`
-(`tests/frame_step_layer.rs`).
 
 ## Fog and water per item
 
@@ -110,28 +77,11 @@ held), `_sorted_taken` (items the runs drew), `_refused_state`,
 `_refused_entry`, `_sorted_pass_failed` (a committed run whose entry would
 not take the rewrite: the guest draws it too, logged).
 
-## Layer 2 from the plan
+## Layers 2 and 17
 
-The layers cut to the scene (1, 5, 7, 8, 20, 2 and 17:
-`native_layers::RUN_LAYERS`) at the scene's and the alternate view's
-calls use the same runs. The layer call's ask draws the
-leading items the order rule allows and clears their bits; when it leaves
-an item `order`, the bridge holds the layer (`late_sorted::hold`) and each
-run asks the glue again (`Host::ask_run`), which differs from the call's
-ask in four ways.
-
-| Step | Layer call | Sorted run |
-|---|---|---|
-| Items | the list, by the order rule (`clear_layer_items`) | the sorted entries from `from`, up to the first kept (`layer_pass::sorted_layer_run`) |
-| Skip check | `skip_holds` against the device | against the device after the cached restore |
-| Objects | planned with the structure | planned with the restore over the device (`sorted_entries::after_restore`): the stencil, entry states, fog, W buffer, stipple switch and skip; an item making the frame's first `0x0003bea0` call writes the cache's restore list before the pass, and the commit sets the copy flag and the draw byte and clears the cache (`FirstCopy`, as layer 15's object entry); the pass makes the colour copies the layer call's does |
-| Outcomes | `layer_plan_<layer>_*` | none; the held layer's `scene_kept_*` once, when done (the layer draw's own turn leaves them) |
-
-No layer-2 draw is admitted at its resolved inputs: what no run takes
-keeps its guest draw and its count.
-
-Counters: `layer_plan_{2,17}_sorted_views`, `_sorted_taken`,
-`_sorted_pass_failed`.
+`one_frame` takes layers 2 and 17 from the scene: `native_layers::frame_layer`
+and `frame_late` plan each visible cluster's and placement's parts into the
+frame scene at the layer's slot. The guest's layer draw does not run.
 
 ## The sky from the plan
 
@@ -209,12 +159,9 @@ Tests: `the_stage_draws_around_the_entry_the_guest_keeps`,
 `the_sky_look_from_the_material_is_checked_against_the_strip`,
 `the_sky_section_from_the_load_is_checked_against_the_strip` (`tests/world_layers_gpu.rs`),
 `the_rows_arm_answers_after_its_matches_and_stops_at_a_difference` (`native_sky`),
-`an_order_item_of_layer_2_holds_the_layer_for_its_sorted_entries`
-(`native_layers`); `a_passed_over_entry_reads_as_passed_and_keeps_its_slot_and_neighbours`,
+`a_passed_over_entry_reads_as_passed_and_keeps_its_slot_and_neighbours`,
 `the_cached_restore_list_reads_from_the_descriptor_table` (`sorted_entries`);
-`layer_17_and_an_untaken_callers_layer_2_count_what_they_keep`,
-`a_camouflage_or_hologram_item_the_host_does_not_draw_counts_scene_kept`
-(`native_layers`), `the_host_gets_the_calls_words` (`tests/native_post.rs`),
+`the_host_gets_the_calls_words` (`tests/native_post.rs`),
 `a_kept_post_call_or_flare_fan_counts_its_cause_and_owes_the_hud_nothing`
 (`native_hud::kept`), `what_the_guest_still_draws_is_counted_scene_kept_by_cause`
 (`tests/native_fog.rs`), `a_sky_strip_keeps_its_cull_and_each_refusal_is_named`
