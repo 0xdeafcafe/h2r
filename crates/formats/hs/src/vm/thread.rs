@@ -20,8 +20,11 @@ pub enum Category {
     /// deleted when its expression completes.
     Transient,
     /// Category 4: skipped by `hs_update`, finished with wake -1. Driven
-    /// outside the scheduler (command scripts); not yet created by this VM.
+    /// outside the scheduler (command scripts, `0x00209520`).
     External,
+    /// Category 3: an expression evaluated for its value (`0x00209490`); the
+    /// caller reads the result and deletes the thread.
+    Immediate,
 }
 
 /// A scheduler pass reads its tick once. Each lookup starts past the last

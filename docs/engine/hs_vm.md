@@ -91,7 +91,14 @@ Thread datum `0x418` bytes (array `0x004f9384`, 320 slots, `0x00208ff0`):
 | `+0xc` | saved wake (flag bit 1) |
 | `+0x10` | current frame; frames are `parent, expr, dest, u16 cursor, locals` from `+0x18`, 1,024 bytes |
 
-`0x002097c0` creates a thread. Dormant scripts start at -2, everything else at
+`0x002097c0` creates a thread. The guest never calls it: its four callers
+are replaced (`hs_runtime`): new-map initialisation (`0x002090a0`), the
+console evaluation (`0x002093d0`, category 2, `evaluate_console`), the value
+evaluation (`0x00209490`, category 3, `evaluate_immediate`) and the command
+script thread (`0x00209520` creates it, category 4; `0x00209580` runs it when
+due and answers 0 finished, 1 released, 2 going). The guest frees a command
+thread with the pool's own delete, so each VM entry first drops the VM
+threads whose guest slot lost its salt (`hs_guest::adopt_deletions`). Dormant scripts start at -2, everything else at
 0. The VM allocates slots the way `datum_new` does: lowest free slot from the
 scan start, then the high-water slot. Scheduling order is slot order.
 
@@ -338,9 +345,7 @@ Open items, in the order the game wiring needs them:
    engine effects and identical arena hashes on both architectures per
    the [verification ladder](sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it).
 2. Finish the wiring around the VM: the in-game checkpoint save and
-   revert copy the guest's thread and cell pools, not the VM's state; and
-   threads the guest creates itself (`0x002097c0`, for command scripts and
-   other engine callers) are not in the VM.
+   revert copy the guest's thread and cell pools, not the VM's state.
 3. Resolve the `+0x1120` gate, the category-4/command-script path
    (`ai_command_scripts_initialize` `0x00257d00`), and the console path
    `0x002093d0` in full.

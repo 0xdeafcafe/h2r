@@ -77,6 +77,7 @@ fn category_byte(c: Category) -> u8 {
         Category::GlobalInit => 1,
         Category::Transient => 2,
         Category::External => 3,
+        Category::Immediate => 4,
     }
 }
 fn category_from(b: u8) -> Result<Category, StateError> {
@@ -85,6 +86,7 @@ fn category_from(b: u8) -> Result<Category, StateError> {
         1 => Category::GlobalInit,
         2 => Category::Transient,
         3 => Category::External,
+        4 => Category::Immediate,
         _ => return Err(StateError::Corrupt("thread category")),
     })
 }

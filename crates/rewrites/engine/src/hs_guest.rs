@@ -51,6 +51,7 @@ fn category_byte(c: Category) -> u8 {
         Category::GlobalInit => 1,
         Category::Transient => 2,
         Category::External => 4,
+        Category::Immediate => 3,
     }
 }
 
@@ -58,6 +59,26 @@ fn category_byte(c: Category) -> u8 {
 pub fn record(m: &dyn GuestMemory, slot: u16) -> Result<u32, MemFault> {
     let data = DatumArray::at(m.u32(THREADS)?).header_field(m, layout::DATA)? as u32;
     Ok(data.wrapping_add(u32::from(slot) * RECORD))
+}
+
+/// Forget the command threads the guest deleted itself: the command-script
+/// code frees its thread with the pool's own delete, so a VM thread whose
+/// slot no longer holds its salt is gone.
+pub fn adopt_deletions(m: &dyn GuestMemory, vm: &mut Vm<'_>) -> Result<(), MemFault> {
+    let pool = DatumArray::at(m.u32(THREADS)?);
+    let gone: Vec<usize> = vm
+        .threads()
+        .filter(|(_, t)| t.category() == Category::External)
+        .map(|(slot, t)| (slot, t.salt()))
+        .filter_map(|(slot, salt)| match pool.salt_at(m, slot as i32) {
+            Ok(held) if held == salt => None,
+            _ => Some(slot),
+        })
+        .collect();
+    for slot in gone {
+        vm.stop_thread(slot);
+    }
+    Ok(())
 }
 
 /// Make the guest pool a mirror of `vm`'s threads.

@@ -39,12 +39,13 @@ use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
 use crate::hs_pool::{EXTERNALS, GLOBALS, THREADS};
 use guest_layout::datum::{DatumArray, layout};
-use guest_layout::entry::{Cx, EntryError};
+use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use hs::vm::{
-    Answer, Cell, Engine, EngineCall, EngineError, GuestText, HsType, Pass, StringRef, TextRef, Vm, VmImage,
+    Answer, Category, Cell, Engine, EngineCall, EngineError, GuestText, HsType, Pass, Started, StringRef, TextRef,
+    Vm, VmImage,
 };
 use hs::{Catalog, Scenario};
 use std::sync::Mutex;
@@ -84,6 +85,8 @@ const NODE_NEXT: u32 = 8;
 const CODE_END: u32 = 0x0040_0000;
 /// The word holding the address of the empty string.
 const EMPTY_STRING: u32 = 0x0047_0010;
+/// The conversation dispose the console path runs after it loaded the map.
+const CONVERSATION_DISPOSE: u32 = 0x0020_9290;
 /// The scenario header's string-data address.
 const STRINGS: u32 = 0x1b4;
 
@@ -280,12 +283,135 @@ fn start(cx: &Cx) -> Result<Pass, EntryError> {
     Ok(pass)
 }
 
+/// Start of every segment that runs the VM: threads the guest deleted are
+/// gone from the VM, and a global the guest changed is the VM's.
+fn refresh(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let refreshed = with(|r| -> Result<(), MemFault> {
+        hs_guest::adopt_deletions(m, &mut r.vm)?;
+        pull_globals(m, &mut r.vm, r.strings)
+    });
+    refreshed.unwrap_or(Ok(()))
+}
+
+/// `0x00209520`: the guest handle of a new command-script thread (`script`
+/// is the word in `ax`), or -1.
+pub fn command_thread_new(cx: &Cx, script: u32) -> Result<u32, EntryError> {
+    let handle = cx.write(|m| -> Result<u32, MemFault> {
+        refresh(m)?;
+        let mut e = GuestEngine::new(m)?;
+        let made = with(|r| r.vm.create_command_thread(&mut e, script as u16))
+            .map(|made| made.unwrap_or_else(|er| panic!("hs_runtime: command thread: {er}")))
+            .flatten();
+        e.finish(made)?;
+        let Some(slot) = made else { return Ok(u32::MAX) };
+        with(|r| -> Result<u32, MemFault> {
+            hs_guest::mirror(m, &r.vm)?;
+            let salt = r.vm.thread(slot).map_or(0, |t| u32::from(t.salt()));
+            Ok((salt << 16) | slot as u32)
+        })
+        .unwrap_or(Ok(u32::MAX))
+    })?;
+    Ok(handle)
+}
+
+/// `0x00209580`: run the command thread `handle` if it is due. Answers 0
+/// when it finished, 1 when held by a release, 2 otherwise.
+pub async fn command_thread_run(cx: &Cx, reserve: u32, handle: u32) -> Result<u32, EntryError> {
+    let (slot, salt) = ((handle & 0xffff) as usize, (handle >> 16) as u16);
+    let pass = cx.write(|m| -> Result<Option<Pass>, MemFault> {
+        refresh(m)?;
+        let mut e = GuestEngine::new(m)?;
+        let pass = with(|r| {
+            if r.vm.thread(slot).is_none_or(|t| t.salt() != salt) {
+                return None;
+            }
+            r.vm.run_command_thread(&mut e, slot)
+        })
+        .flatten();
+        e.finish(pass)
+    })?;
+    let Some(pass) = pass else { return Ok(2) };
+    finish(cx, reserve, pass).await?;
+    Ok(with(|r| r.vm.command_status(slot)).unwrap_or(0))
+}
+
+/// An expression evaluated on a new thread of `category`: its value when it
+/// is an atom, else the thread the call runs on.
+async fn evaluate_on(
+    cx: &Cx,
+    reserve: u32,
+    expr: u32,
+    category: Category,
+    inspect: bool,
+) -> Result<Started, EntryError> {
+    let started = cx.write(|m| -> Result<Option<Started>, MemFault> {
+        refresh(m)?;
+        let mut e = GuestEngine::new(m)?;
+        let started = with(|r| r.vm.start_evaluation(&mut e, hs::Datum(expr), category, inspect))
+            .map(|s| s.unwrap_or_else(|er| panic!("hs_runtime: evaluation: {er}")));
+        e.finish(started)
+    })?;
+    let Some(started) = started else { return Ok(Started::Value(Cell::NONE)) };
+    if let Started::Running { pass, .. } = started {
+        finish(cx, reserve, pass).await?;
+    } else {
+        cx.write(|m| show(m))?;
+    }
+    Ok(started)
+}
+
+/// Show the guest the VM's state.
+fn show(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
+        view.0?;
+        view.1?;
+    }
+    Ok(())
+}
+
+/// `0x002093d0`: evaluate an expression the way the console does. Answers
+/// the value of an atom and -1 for a call. With scripts off it loads the
+/// map's scripts first and disposes of them after, as the guest does.
+pub async fn evaluate_console(cx: &Cx, reserve: u32, expr: u32, inspect: bool) -> Result<u32, EntryError> {
+    if expr == u32::MAX {
+        return Ok(u32::MAX);
+    }
+    let loaded = cx.read(|m| m.u8(crate::hs_update::ENABLED))? == 0;
+    if loaded {
+        // Through the guest's entry, so every hook on the new-map point runs.
+        cx.call(GuestCall::new(points::HS_NEW_MAP.base).reserve(reserve)).await?;
+    }
+    let mut result = u32::MAX;
+    if cx.read(|m| m.u8(crate::hs_update::ENABLED))? != 0 {
+        if let Started::Value(value) = evaluate_on(cx, reserve, expr, Category::Transient, inspect).await? {
+            result = value.0;
+        }
+    }
+    if loaded {
+        cx.call(GuestCall::new(CONVERSATION_DISPOSE).reserve(reserve)).await?;
+    }
+    Ok(result)
+}
+
+/// `0x00209490`: evaluate an expression for its value, with scripts on.
+pub async fn evaluate_immediate(cx: &Cx, reserve: u32, expr: u32) -> Result<u32, EntryError> {
+    if expr == u32::MAX || cx.read(|m| m.u8(crate::hs_update::ENABLED))? == 0 {
+        return Ok(u32::MAX);
+    }
+    Ok(match evaluate_on(cx, reserve, expr, Category::Immediate, false).await? {
+        Started::Value(value) => value.0,
+        Started::Running { slot, .. } => {
+            let value = with(|r| r.vm.finish_immediate(slot)).unwrap_or(Cell::ZERO);
+            cx.write(|m| show(m))?;
+            value.0
+        }
+    })
+}
+
 /// One scheduler pass (`0x00209310` without its tail sweep).
 pub async fn update(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let pass = cx.write(|m| {
-        if let Some(pulled) = with(|r| pull_globals(m, &mut r.vm, r.strings)) {
-            pulled?;
-        }
+        refresh(m)?;
         let mut e = GuestEngine::new(m)?;
         let Some(pass) = with(|r| r.vm.update(&mut e)) else { return Ok(Pass::Done) };
         e.finish(pass)

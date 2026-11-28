@@ -1111,6 +1111,14 @@ points! { ALL;
     AI_COMMAND_TARGETS @ 0x0025_a380: [fn(actor: stack 0) ret 4]; "docs/halo1/ai.md";
     /// Clear HS threads and instantiate scenario globals and persistent scripts.
     HS_NEW_MAP @ 0x0020_90a0: [fn() ret 0]; "docs/halo1/scripts.md";
+    /// Evaluate an expression as the console does (a category 2 thread).
+    HS_EVALUATE_CONSOLE @ 0x0020_93d0: [fn(expr: stack 0, inspect: stack 1) -> eax ret 8]; "docs/engine/hs_vm.md";
+    /// Evaluate an expression for its value (a category 3 thread).
+    HS_EVALUATE_IMMEDIATE @ 0x0020_9490: [fn(expr: stack 0) -> eax ret 4]; "docs/engine/hs_vm.md";
+    /// A command script's thread (category 4), or -1.
+    HS_COMMAND_THREAD_NEW @ 0x0020_9520: [fn(script: eax) -> eax ret 0]; "docs/engine/hs_vm.md";
+    /// Run a command thread if it is due: 0 finished, 1 released, 2 going.
+    HS_COMMAND_THREAD_RUN @ 0x0020_9580: [fn(thread: eax) -> eax ret 0]; "docs/engine/hs_vm.md";
     /// Attach the new scenario's syntax nodes (`0x16b6b0`) and strings,
     /// then tail-jump to `HS_NEW_MAP`.
     HS_MAP_ATTACH @ 0x0020_a750: [fn() ret 0]; "docs/halo1/scripts.md";
