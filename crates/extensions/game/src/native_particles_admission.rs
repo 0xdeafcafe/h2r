@@ -30,8 +30,7 @@ impl Host for Effects {
     }
 
     fn material_cut(&self, mem: &mut dyn GuestMemory, kind: Kind) -> Result<(), &'static str> {
-        material_proof::hold(kind, material_proof::cut(mem, kind)?);
-        Ok(())
+        material_proof::cut(mem, kind)
     }
 
     fn arm_effect(&self, _: &mut dyn GuestMemory, site: Site) -> bool {
