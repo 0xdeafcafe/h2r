@@ -73,10 +73,13 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
 pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: frame_scene::LayerInputs, builder: &mut SceneBuilder) {
     let Some((models, _)) = glue.load(mem) else {
         let state = glue.state.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(s) = state.as_ref().filter(|s| s.generation == native_map_work::generation())
-            && s.published.is_none() && Arc::strong_count(&s.job) == 1 {
-            panic!("one_frame: sky loader for {} finished without resident models", s.name);
+        if let Some(s) = state.as_ref().filter(|s| s.generation == native_map_work::generation()) {
+            if s.published.is_none() && Arc::strong_count(&s.job) == 1 {
+                panic!("one_frame: sky loader for {} finished without resident models", s.name);
+            }
+            s.check_held_back("sky models");
         }
+        // The loader is still running, or published since the last Swap.
         return;
     };
     let sections = models.skies.get(&mode).unwrap_or_else(|| panic!("one_frame: sky model {mode:?}"))

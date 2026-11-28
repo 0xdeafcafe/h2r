@@ -46,9 +46,13 @@ static SWAPPED: AtomicBool = AtomicBool::new(false);
 
 static ON_SWAP: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
-/// Counts one `Swap`: the frame step sealed a frame. Then runs the
-/// [`on_swap`] callback.
+/// Counts one `Swap`: the frame step sealed a frame. It is the frame
+/// clock's tick (`timeline::frame`): models the object worker publishes
+/// become resident, and compiled pipelines visible, at the frame after
+/// (`gfx::compile::Pending::previous_frame`). Then runs the [`on_swap`]
+/// callback.
 pub fn swapped() {
+    timeline::frame();
     SWAPS.fetch_add(1, Ordering::Relaxed);
     SWAPPED.store(true, Ordering::Relaxed);
     if let Some(f) = ON_SWAP.get() {
@@ -212,4 +216,21 @@ fn write_i64(ctx: &mut ExecCtx, addr: u32, v: i64) -> Result<(), GuestFault> {
     let mut m = ctx.memory();
     m.set_u32(addr, v as u32)?;
     m.set_u32(addr.wrapping_add(4), (v >> 32) as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `Swap` ticks the frame clock: without it, models published by
+    /// the object worker never become resident and no compiled pipeline
+    /// is ever visible, so the sky and every object silently draw
+    /// nothing.
+    #[test]
+    fn a_swap_ticks_the_frame_clock() {
+        let (frames_before, swaps_before) = (timeline::frames(), swaps());
+        swapped();
+        assert!(timeline::frames() > frames_before);
+        assert!(swaps() > swaps_before);
+    }
 }

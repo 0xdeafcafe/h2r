@@ -119,9 +119,33 @@ impl MapState {
         (frame > *finished).then(|| Arc::clone(models))
     }
 
+    /// Published models that are not resident wait for the next `Swap`,
+    /// which ticks the frame clock (`render_bridge::frame_wait::swapped`).
+    /// A clock behind the `Swap` count would hold them back for good, and
+    /// every object and the sky would draw nothing: that stops the frame
+    /// by name ([`frame_clock_behind`]).
+    fn check_held_back(&self, what: &str) {
+        if self.published.is_some() {
+            let (frames, swaps) = (timeline::frames(), render_bridge::frame_wait::swaps());
+            if frame_clock_behind(frames, swaps) {
+                panic!(
+                    "one_frame: {what} for {} published but never resident: timeline::frames() {frames} is behind {swaps} Swaps",
+                    self.name
+                );
+            }
+        }
+    }
+
     fn owns(&self, job: &Arc<()>, generation: u64) -> bool {
         self.generation == generation && Arc::ptr_eq(&self.job, job)
     }
+}
+
+/// Whether the frame clock (`timeline::frames`) is behind the `Swap`
+/// count: every `Swap` ticks it, so it never is unless a `Swap` stopped
+/// ticking it.
+fn frame_clock_behind(frames: u64, swaps: u32) -> bool {
+    frames < u64::from(swaps)
 }
 
 /// The draw state at the layer-3 call: the render states the items' draws
@@ -2082,6 +2106,23 @@ pub(crate) fn accumulation_target(mem: &dyn GuestMemory) -> Option<native_render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every `Swap` ticks the frame clock, so it is never behind the
+    /// `Swap` count; a clock left at 0 while frames swap (as when the D3D
+    /// device's swap was the only tick) is behind, and published models
+    /// held back by it stop the frame by name.
+    #[test]
+    fn a_frame_clock_behind_the_swaps_is_named() {
+        assert!(!frame_clock_behind(0, 0));
+        assert!(!frame_clock_behind(902, 902));
+        assert!(!frame_clock_behind(903, 902), "tests tick it too");
+        assert!(frame_clock_behind(0, 902));
+        use render_bridge::frame_wait::{swapped, swaps};
+        let (frames_before, swaps_before) = (timeline::frames(), swaps());
+        swapped();
+        assert!(timeline::frames() > frames_before && swaps() > swaps_before);
+        assert!(!frame_clock_behind(timeline::frames(), swaps()));
+    }
 
     /// The draw state's words, as the guest's D3D library lays them out:
     /// the render-state, texture-stage and constant shadows.

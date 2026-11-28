@@ -115,7 +115,7 @@ The frame's own calls:
 | `0x00014169..0x0001418d` | the flicker filter `0x003f8c70`, then `[0x0046700c]` and `[0x00467008]` latched | the latches written; the host display has no flicker filter |
 | `0x00014196..0x000141b7` | the present counter `0x00485aa0`, 64-bit, +1; EAX its high dword; `ret 8` | `engine::render_loop::tick_writes::present_counter`, EAX the same |
 
-- **The vblank.** The swap's count (`frame_wait::swapped`) gives the next vertical blank's record its swap count and `D3DVBLANK_SWAPDONE`, which `0x00014280` records.
+- **The vblank.** The swap's count (`frame_wait::swapped`) gives the next vertical blank's record its swap count and `D3DVBLANK_SWAPDONE`, which `0x00014280` records. The same call ticks the frame clock (`timeline::frame`).
 - **The gamma ramp.** The view begin's brightness update (`0x00012bb6..0x00012d0d`) builds the ramp from the game's brightness setting (`display::ramp`) and makes it the display's (`frame_types::display`); the present applies it when it copies a frame to the window (`gfx::display_gamma`). The present reads no device.
 - **The frame wait** is step 3 and runs before the present.
 - **Readbacks.** The present's four callers (`0x00223296`, `0x0012b784`, `0x00163a28`, `0x00163adb`, **Code**) all push `(0, 0)`, so its surface lock and copy (`0x00013f21..0x000140e4`) never run. A call with one (`publish::readback`) is `unimplemented!`.
