@@ -29,12 +29,8 @@ fn copy_camera(m: &mut dyn GuestMemory, from: u32, to: u32) -> Result<(), MemFau
 
 fn open(m: &mut dyn GuestMemory, camera: u32, colour: u32, stack: u32, fpu: Fpu) -> Result<(), MemFault> {
     crate::scene_step::begin(m, None);
-    let packed = if m.u8(0x0046_70cd)? == 0 {
-        crate::view_setup::pack(m, colour).expect("one_frame: unreadable menu clear colour")
-    } else {
-        0
-    };
-    let rgba = [16u32, 8, 0, 24].map(|shift| ((packed >> shift) & 0xff) as f32 / 255.0);
+    let rgba =
+        crate::view_setup::clear_rgba(m, colour).expect("one_frame: unreadable menu clear colour");
     // Screen-space producers read the active context's camera and colour.
     let context = crate::view_setup::CONTEXT;
     m.write(context, &[0; crate::view_setup::VIEW_SIZE as usize])?;

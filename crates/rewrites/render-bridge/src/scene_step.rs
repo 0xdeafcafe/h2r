@@ -241,6 +241,30 @@ pub fn begin(mem: &dyn GuestMemory, present: Option<&Arc<dyn PresentObserver>>) 
     });
 }
 
+/// A game view's clear ([`crate::view_setup::game_clear`]) as the frame's
+/// opening clear, which fills the frame behind the world and the sky's
+/// blended layers. The frame graph clears the whole frame once, so the
+/// first game view sets the colour and every later one must clear to the
+/// same. A view without a clear, or one whose colour differs (split
+/// screen with another fog or sky), stops the frame by name.
+fn set_game_clear(builder: &mut SceneBuilder, key: ViewKey, clear: Option<[f32; 4]>) {
+    let view = key.view;
+    let Some(clear) = clear else {
+        panic!("one_frame: game view {view} has no clear (context +8 0)");
+    };
+    let scene = builder.scene().expect("one_frame: game scene is closed");
+    let first = scene.views.iter().all(|v| v.key.kind != ViewKind::Game);
+    let held = scene.clear_colour;
+    if first {
+        let set = builder.set_clear_colour(clear);
+        set.expect("one_frame: game scene is closed");
+    } else if held != Some(clear) {
+        panic!(
+            "one_frame: game view {view} clears to {clear:?}, the frame to {held:?}: per-view clears"
+        );
+    }
+}
+
 /// Append an overlay camera without gathering a BSP or inheriting a world layer.
 pub(crate) fn overlay_view(mem: &dyn GuestMemory, rgba: [f32; 4]) {
     let cam = extract::camera(&Ro(mem)).expect("one_frame: unreadable menu camera");
@@ -256,10 +280,13 @@ pub(crate) fn overlay_view(mem: &dyn GuestMemory, rgba: [f32; 4]) {
 pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
     view: &scene_extract::visibility::guest::ViewInputs) -> scene_extract::visibility::GameSections {
     let m = Ro(mem);
+    let clear = crate::view_setup::game_clear(mem)
+        .unwrap_or_else(|why| panic!("one_frame: view {} clear colour: {why}", key.view));
     let (visible, observer) = with_step(|step| {
         if !step.builder.is_building() {
             begin_step(step, &m);
         }
+        set_game_clear(&mut step.builder, key, clear);
         let epoch = crate::native_map_work::bsp_generation();
         let gather_camera = match step.visibility_lens {
             VisibilityLens::Display(factor) => native_render::camera::display_camera(camera, factor),
@@ -864,4 +891,60 @@ impl Feature for FrameSceneStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GREY: [f32; 4] = [0.25, 0.25, 0.5, 0.0];
+
+    fn game(view: u8) -> ViewKey {
+        ViewKey {
+            kind: ViewKind::Game,
+            player: view,
+            view,
+        }
+    }
+
+    fn camera() -> Camera {
+        Camera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.0,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        }
+    }
+
+    /// The first game view's clear is the frame's opening clear, and a
+    /// second view that clears to the same colour keeps it: the sky's
+    /// blended layers (Ascension's clouds) draw over it, not over black.
+    #[test]
+    fn the_game_views_clear_colour_opens_the_frame() {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        set_game_clear(&mut b, game(0), Some(GREY));
+        b.open_view(game(0), camera()).unwrap();
+        set_game_clear(&mut b, game(1), Some(GREY));
+        assert_eq!(b.scene().unwrap().clear_colour, Some(GREY));
+    }
+
+    /// The frame graph clears once per frame: split views that clear to
+    /// different colours stop the frame by name.
+    #[test]
+    #[should_panic(expected = "per-view clears")]
+    fn split_views_with_other_clears_stop_the_frame() {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        set_game_clear(&mut b, game(0), Some(GREY));
+        b.open_view(game(0), camera()).unwrap();
+        set_game_clear(&mut b, game(1), Some([0.0, 0.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    #[should_panic(expected = "has no clear")]
+    fn a_game_view_without_a_clear_stops_the_frame() {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        set_game_clear(&mut b, game(0), None);
+    }
 }
