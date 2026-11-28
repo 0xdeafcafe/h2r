@@ -42,6 +42,7 @@ use super::levels::GuestLevels;
 use super::owner_host::{GuestUnits, OwnerCounters, UnitCall};
 use super::request::RequestError;
 
+pub mod map_state;
 pub mod start_layer;
 
 const ID: &str = "sim-sound-table";
@@ -88,6 +89,12 @@ pub enum Body {
     Create,
     /// `0x125600`: the table dropped, then [`super::lifecycle::dispose`].
     Drop,
+    /// `0x1257b0`: the map's sounds fade and end, the loops and companions
+    /// deleted ([`map_state::map_dispose`]).
+    MapDispose,
+    /// `0x125920`: a structure BSP loaded; every spatial sound and listener
+    /// finds its location again ([`map_state::bsp_loaded`]).
+    BspLoaded,
     /// `0x125b40`: the outbox handed to the host; no sim work.
     Service,
     /// `0x125f10`: nothing in the sim; the clip source decodes on demand.
@@ -168,6 +175,8 @@ const fn e(point: &'static Point, body: Body) -> Entry {
 pub static ENTRIES: &[Entry] = &[
     e(&points::SOUND_MANAGER_CREATE, Body::Create),
     e(&points::SOUND_MANAGER_DISPOSE, Body::Drop),
+    e(&points::SOUND_MAP_DISPOSE, Body::MapDispose),
+    e(&points::SOUND_BSP_LOADED, Body::BspLoaded),
     e(&points::SOUND_UPDATE, Body::Service),
     e(&points::SOUND_PREFETCH, Body::Prefetch),
     e(&points::SOUND_START_RECORD, Body::StartRecord),
@@ -955,6 +964,16 @@ pub async fn run(cx: Cx, table: Shared, entry: &'static Entry) -> EntryResult {
         Body::Drop => {
             lock(&table).reset();
             let calls = super::lifecycle::dispose(&cx).await?;
+            lock(&table).ledger.entry_guest_calls += calls;
+            Ok(Ret::new(0, 0))
+        }
+        Body::MapDispose => {
+            let calls = map_state::map_dispose(&cx, &table).await?;
+            lock(&table).ledger.entry_guest_calls += calls;
+            Ok(Ret::new(0, 0))
+        }
+        Body::BspLoaded => {
+            let calls = map_state::bsp_loaded(&cx, &table).await?;
             lock(&table).ledger.entry_guest_calls += calls;
             Ok(Ret::new(0, 0))
         }

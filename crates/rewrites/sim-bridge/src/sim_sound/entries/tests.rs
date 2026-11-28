@@ -724,3 +724,122 @@ fn the_walk_releases_a_sound_start_whose_unit_is_gone() {
     assert!(lock(&t).sounds.starts().get(start).unwrap().released);
     assert_eq!(component_record(&r), (0, 0), "an update plays no sound");
 }
+
+/// A spatial request at `(1, 2, 3)`: source word 0's byte 3 is 1.
+fn spatial_request() -> Request {
+    let mut source = SourceParams::default();
+    source.0[0] = 1 << 24;
+    for (i, v) in [1.0f32, 2.0, 3.0].into_iter().enumerate() {
+        source.0[3 + i] = v.to_bits();
+    }
+    Request { selection: Some((0, 0)), level: 10.0, source, ..Request::new(TAG) }
+}
+
+#[test]
+fn a_new_bsp_gives_each_spatial_sound_and_listener_its_location_again() {
+    use super::map_state::{CLASS_ROWS_BSP, LEAF_FIND, LOCATE, LOOPS_BSP};
+    let t = table(Arc::new(Flat(10.0)));
+    let near = lock(&t).sounds.admit(&mut Rng::new(1), &tags(), spatial_request(), 0).unwrap();
+    let flat = lock(&t).sounds.admit(&mut Rng::new(2), &tags(), Request { selection: Some((0, 0)), level: 10.0, ..Request::new(TAG) }, 0).unwrap();
+    let rows = RECORD + 0x800;
+    let mut g = guest(1);
+    g.put_u32(0x004e_033c, 0xb5b5).put_u32(0x004e_0348, RECORD + 0x700).put_u32(RECORD + 0x700 + 0x30, rows);
+    // Leaf 3's cluster word.
+    g.put_u32(rows + 24, 0x0007_0042);
+    // User 1 is active; the rest are not.
+    g.put_u8(GLOBALS + 0x88 + 0x48 + 6, 1);
+    let r = run_body(&t, Body::BspLoaded, g, regs(), |call, m| match call.target {
+        LOCATE => {
+            // The point the sound's words 3 to 5 gave, in the scratch.
+            let at = call.edx.unwrap();
+            assert_eq!([m.u32(at).unwrap(), m.u32(at + 4).unwrap(), m.u32(at + 8).unwrap()], [1f32.to_bits(), 2f32.to_bits(), 3f32.to_bits()]);
+            let out = call.esi.unwrap();
+            m.set_u32(out, 0x11).unwrap();
+            m.set_u32(out + 4, 0x2222_0033).unwrap();
+            Regs::default()
+        }
+        LEAF_FIND => {
+            assert_eq!((call.eax, call.ecx), (Some(0), Some(0xb5b5)));
+            Regs { eax: 3, ..Default::default() }
+        }
+        CLASS_ROWS_BSP | LOOPS_BSP => Regs::default(),
+        other => panic!("unexpected call {other:#x}"),
+    });
+    assert_eq!(r.result, Ok(Ret::new(0, 0)));
+    let targets: Vec<u32> = r.calls.iter().map(|c| c.target).collect();
+    assert_eq!(targets, [LOCATE, LEAF_FIND, CLASS_ROWS_BSP, LOOPS_BSP], "one sound, one listener, then the two passes");
+    let t = lock(&t);
+    let s = t.sounds.get(near).unwrap().source.0;
+    assert_eq!((s[10], s[11]), (0x11, 0x2222_0033));
+    let s = t.sounds.get(flat).unwrap().source.0;
+    assert_eq!((s[10], s[11]), (0, 0), "a sound of no spatial type keeps its words");
+    let at = GLOBALS + 0x88 + 0x48;
+    assert_eq!(r.guest.u32(at), Ok(3));
+    assert_eq!(r.guest.u32(at + 4).map(|w| w & 0xffff), Ok(0x42));
+    assert_eq!(t.ledger.entry_guest_calls, 4);
+}
+
+#[test]
+fn a_new_bsp_with_sound_off_does_nothing() {
+    let t = table(Arc::new(Flat(10.0)));
+    let mut g = guest(1);
+    g.put_u8(GLOBALS + sg::ON[1], 0);
+    let r = run_body(&t, Body::BspLoaded, g, regs(), |_, _| panic!("no guest call"));
+    assert_eq!(r.result, Ok(Ret::new(0, 0)));
+    assert!(r.calls.is_empty());
+}
+
+#[test]
+fn the_map_dispose_fades_then_ends_every_sound_and_resets_the_manager() {
+    use super::map_state::{DELETE_ALL, DRIVER_FLUSH, MAP_INIT};
+    let t = table(Arc::new(Flat(10.0)));
+    for n in 1..=2 {
+        lock(&t).sounds.admit(&mut Rng::new(n), &tags(), Request { selection: Some((0, 0)), level: 10.0, ..Request::new(TAG) }, 0).unwrap();
+    }
+    let driver = RECORD + 0x1000;
+    let mut g = guest(1);
+    g.map(RECORD + 0x1000, 0x4000).map(0x0041_0000, 0x1000).map(0x0051_e000, 0x1000).map(0x0050_2000, 0x1000);
+    g.put_u32(0x0041_1690, RECORD + 0x80).put_u32(RECORD + 0x80, 4242);
+    g.put_u32(0x0051_ebe4, driver).put_u32(0x004e_d288, RECORD + 0x100);
+    g.put_u32(0x0050_2110, 0x0066_6000).put_u32(0x0051_ebd8, 0x0077_7000).put_u32(0x0051_ebd4, 5);
+    g.put_u32(GLOBALS + sg::ENV, 9).put_u32(GLOBALS + sg::ENV_NEXT, 8).put_u32(RECORD + 0x120, 7);
+    let r = run_body(&t, Body::MapDispose, g, regs(), |call, _| {
+        if call.target == DELETE_ALL {
+            assert!([0x0066_6000, 0x0077_7000].contains(&call.esi.unwrap()));
+        }
+        Regs::default()
+    });
+    assert_eq!(r.result, Ok(Ret::new(0, 0)));
+    let targets: Vec<u32> = r.calls.iter().map(|c| c.target).collect();
+    assert_eq!(targets, [DRIVER_FLUSH, DELETE_ALL, DELETE_ALL, MAP_INIT]);
+    {
+        let t = lock(&t);
+        assert!(t.sounds.instances().is_empty());
+        let c = t.sounds.counters();
+        assert_eq!((c.ended(Reason::Faded), c.ended(Reason::Cleared)), (2, 0), "the fade ran out before the clear");
+    }
+    let g = &r.guest;
+    assert_eq!(g.u8(GLOBALS + sg::ON[2]), Ok(0));
+    assert_eq!(g.u32(GLOBALS + sg::ENV), Ok(NONE));
+    assert_eq!(g.u32(GLOBALS + sg::ENV_NEXT), Ok(NONE));
+    assert_eq!(g.u32(GLOBALS + sg::PAUSE_TIME), Ok(4242));
+    assert_eq!(g.u32(RECORD + 0x120), Ok(0), "the dialogue's word");
+    assert_eq!(g.u32(0x0051_ebd4), Ok(0));
+    assert_eq!((g.u32(driver + 0x2a98), g.u32(driver + 0x2a9c)), (Ok(NONE), Ok(NONE)));
+}
+
+#[test]
+fn a_paused_map_dispose_does_not_fade_and_the_stop_unpauses() {
+    let t = table(Arc::new(Flat(10.0)));
+    lock(&t).sounds.admit(&mut Rng::new(1), &tags(), Request { selection: Some((0, 0)), level: 10.0, ..Request::new(TAG) }, 0).unwrap();
+    let mut g = guest(1);
+    g.map(RECORD + 0x1000, 0x4000).map(0x0041_0000, 0x1000).map(0x0051_e000, 0x1000).map(0x0050_2000, 0x1000);
+    g.put_u32(0x0041_1690, RECORD + 0x80).put_u32(0x0051_ebe4, RECORD + 0x1000).put_u32(0x004e_d288, RECORD + 0x100);
+    g.put_u8(GLOBALS + sg::PAUSED, 1);
+    let r = run_body(&t, Body::MapDispose, g, regs(), |_, _| Regs::default());
+    assert_eq!(r.result, Ok(Ret::new(0, 0)));
+    let t = lock(&t);
+    let c = t.sounds.counters();
+    assert_eq!((c.ended(Reason::Faded), c.ended(Reason::Cleared)), (0, 1));
+    assert_eq!(r.guest.u8(GLOBALS + sg::PAUSED), Ok(0));
+}

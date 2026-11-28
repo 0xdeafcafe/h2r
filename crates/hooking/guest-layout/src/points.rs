@@ -2175,6 +2175,10 @@ points! { ALL;
     SOUND_MANAGER_CREATE @ 0x0012_53d0: [fn() ret 0]; "docs/engine/sound-instances.md";
     /// Drop the sound manager: every global back to 0.
     SOUND_MANAGER_DISPOSE @ 0x0012_5600: [fn() ret 0]; "docs/engine/sound-instances.md";
+    /// Dispose the sound manager's map state: every sound fades and ends, the looping sounds and companions are deleted.
+    SOUND_MAP_DISPOSE @ 0x0012_57b0: [fn() ret 0]; "docs/engine/sound-instances.md";
+    /// A structure BSP loaded: every spatial sound finds its BSP location again, the listeners their leaf.
+    SOUND_BSP_LOADED @ 0x0012_5920: [fn() ret 0]; "docs/engine/sound-instances.md";
     /// Ask the sound cache for a tag's first permutation (`0x218850`, mode 2).
     SOUND_PREFETCH @ 0x0012_5f10: [fn(tag: edx) ret 0]; "docs/engine/sound-instances.md";
     /// Start a sound from a request record: the gate, the promotion rule, then the admission.
