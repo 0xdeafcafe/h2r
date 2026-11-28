@@ -1,6 +1,6 @@
 # The Havok collide phase
 
-Status: Built as a frame replay. Its callees (pending operations, the island updates and pair passes, the listeners, merges and the queue) run lifted.
+Status: Built as a frame replay, with the island collide and its broadphase pass. Their callees (pending operations, the pair passes, the agent pass, the listeners, merges and the queue) run lifted.
 Code: `crates/rewrites/engine/src/sim_physics/world.rs` (`collide`), `crates/hooking/guest-layout/src/points.rs` (`HAVOK_COLLIDE_PHASE`). Tests: `the_collide_phase_walks_the_islands_and_world_passes_in_retail_order` (`world.rs`), `havok_collide_phase` (`crates/rewrites/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
@@ -42,6 +42,34 @@ records carry `rdtsc`. Tests:
 (`world.rs`) and `havok_collide_phase` (`sim_physics_differential.rs`,
 against the lifted phase with seeded callees that change the island count,
 the pending count, merges and the queue).
+
+## The island's broadphase pass
+
+`0x003175e0` (thiscall island, `(broadphase, input)`, `ret 8`), which the
+island collide `0x00317d30` calls first, is a frame replay too:
+`island_broadphase::run` in
+`crates/rewrites/engine/src/sim_physics/island_broadphase.rs`, at
+`HAVOK_ISLAND_BROADPHASE`. Rust runs the frame and its exception record,
+the LIFO blocks, the tolerance, the AABB loop and the queued-pair copy;
+every call stays a guest call, resumed in the frame. **E**
+
+| Order | Does | Guest call |
+|---|---|---|
+| 1 | the added and removed pair arrays at `S+0x28`, `S+0x3c` | `0x0030d870(W+0x238)` each |
+| 2 | LIFO blocks from `[0x00480118]`: 32 bytes an entity (AABBs), 4 (handles), 16-aligned; inline when they fit in `+0x0c`, else `vt[+0x24](bytes)` | |
+| 3 | tolerance `input[+8] * [0x0045dbbc]`, x87 under the caller's control word | |
+| 4 | per entity `e`: handle `e+0x1c` (0 when `e+0x0c` is 0), AABB | `shape vt[+0x18](motion+0x20, tolerance, out)` |
+| 5 | broadphase update | `vt[+0x14](handles, aabbs, n, &added, &removed)` |
+| 6 | the island's queued pairs `I+0x74`, count `I+0x78`, appended to the added array, the count cleared | `0x002d9160` when the array must grow |
+| 7 | both blocks back to the LIFO: inline, unless the block is the cursor's (`+0x14`) or `+0x14` is 0 | `vt[+0x28](block, bytes)` |
+| 8 | the agent pass, then `I+0x30 = 1` | `0x003173f0(added, n, removed, n)` |
+| 9 | both arrays destroyed, the exception record restored | `0x0030d900` each |
+
+Registers at the return are retail's: eax and edx as the last destructor
+leaves them, ecx the saved exception record, the flags from `add esp,
+0x4c`. As in the phase, the monitor stream turning on inside panics by
+name. Test: `havok_island_broadphase` (`sim_physics_differential.rs`, every
+boundary's registers and RAM against the lifted pass, all twelve resumes).
 
 ## Related
 

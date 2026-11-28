@@ -2018,6 +2018,63 @@ fn phases_the_model_does_not_cover_are_declined_and_counted() {
     }
 }
 
+/// FNV-1a over the fixture's RAM: the corpus's per-step digest.
+fn ram_digest(m: &FlatMemory) -> u64 {
+    m.bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// The Havok corpus (docs/engine/sim-rewrite-havok.md, "9.3 Differential
+/// tests", multi-step): seeded worlds stepped 600 times through the
+/// integrate phase, once by the lifted phase and once by the model, each
+/// step's writes landing on the state the step before left. A step the
+/// model declines runs lifted on both sides, so the two stay in lockstep
+/// and the decline is counted. The RAM digest must be equal after every
+/// step; history the phase carries (poses, velocities, deactivation
+/// timers and counters, the integrated byte) is what a single step cannot
+/// show. No island deactivates within the run.
+#[test]
+fn the_integrate_phase_corpus_holds_for_600_steps() {
+    const STEPS: u32 = 600;
+    let Some((image, base)) = ram() else { return };
+    let mut code = phase_code(image);
+    let (mut modelled, mut declined) = (0u32, 0u32);
+    const WORLDS: u64 = 3;
+    for seed in 0..WORLDS {
+        let mut r = Rng(0x0060_0000 + seed);
+        let mut lifted = base.clone();
+        let (islands, _) = phase_world(&mut r, &mut lifted);
+        // Both periods outlast the run, so the timers only accumulate: a
+        // deactivation would call into the island removal, which the
+        // fixture has no world for.
+        word(&mut lifted, WORLD + deact::WORLD_PERIOD_A, 1.0e9f32.to_bits());
+        word(&mut lifted, WORLD + deact::WORLD_PERIOD_B, 1.0e9f32.to_bits());
+        let mut model = lifted.clone();
+        let fpu = Fpu { mxcsr: 0x1f80 | ((seed % 4) as u32) << 13, control: [0x027f, 0x037f][seed as usize % 2] };
+        for step in 0..STEPS {
+            let why = format!("seed {seed} ({islands} islands) step {step} {fpu:x?}");
+            run_phase(&mut code, &mut lifted, fpu, &why);
+            let before = model.clone();
+            let view = Flat(&before);
+            let mut j = Journal::new(&view);
+            match phase::phase(&mut j, WORLD, STEP_IN, fpu) {
+                Ok(_) => {
+                    apply(&mut model, j);
+                    modelled += 1;
+                }
+                Err(_) => {
+                    run_phase(&mut code, &mut model, fpu, &why);
+                    declined += 1;
+                }
+            }
+            clear_frame([&mut lifted, &mut model], 4);
+            if ram_digest(&lifted) != ram_digest(&model) {
+                panic!("{why}: digests differ, first different byte {:?}", first_difference(&lifted, &model));
+            }
+        }
+    }
+    assert!(modelled >= WORLDS as u32 * STEPS / 2, "{modelled} steps modelled, {declined} declined");
+}
+
 // ---- the structure polygon builder `0x001edd00` ----------------------------
 
 use engine::sim_physics::structure_polygon as polygon_arm;

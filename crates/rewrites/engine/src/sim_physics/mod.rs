@@ -10,6 +10,7 @@ mod answer;
 mod colors;
 mod havok;
 mod island_solve;
+mod island_broadphase;
 pub mod contact_commit;
 pub mod contact_point;
 pub mod convex_agent;
@@ -109,6 +110,7 @@ pub const PHYSICS_PORTS: &[Port] = {
         port(&HAVOK_WORLD_STEP, "sim.native.physics", Controls::World, world::WORLD_SITES, world::step),
         port(&HAVOK_COLLIDE_PHASE, "sim.native.physics", Controls::World, world::COLLIDE_SITES, world::collide),
         port(&HAVOK_ISLAND_COLLIDE, "sim.native.physics", Controls::World, world::ISLAND_SITES, world::collide_island),
+        port(&HAVOK_ISLAND_BROADPHASE, "sim.native.physics", Controls::World, island_broadphase::SITES, island_broadphase::run),
         // The island solve: no guest call inside; an island the model does
         // not cover runs the lifted entry and is counted
         // (`sim_havok::island_solve::fallbacks`).
