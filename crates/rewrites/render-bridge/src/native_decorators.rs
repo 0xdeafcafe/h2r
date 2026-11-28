@@ -9,14 +9,11 @@
 mod grid;
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
 use native_render::camera::{GuestRead, GuestWrite};
 use native_render::decorators::{Material, Plan, plan};
-use native_render::skip::{CURRENT_LAYER, Cleared, LIGHTMAP_LAYER};
-use native_render::world_layers::{Site, layer_site};
 
 use hooks::{BuildError, Builder, Feature, Manifest};
 
@@ -34,73 +31,19 @@ pub trait Host: Send + Sync {
     /// geometry read and the pass compiled, once per loaded world. Returns
     /// those that are.
     fn prepare(&self, mem: &dyn GuestMemory, materials: &[Material]) -> HashSet<Material>;
-    /// Of the `ready` materials, those whose guest draws can be skipped:
-    /// every render state their pass's draw leaves set already holds on
-    /// the device at the layer-3 call
-    /// (`native_render::decorators_load::skip_holds`). The rest stay the
-    /// guest's.
-    fn holds(&self, mem: &dyn GuestMemory, ready: &HashSet<Material>) -> HashSet<Material>;
-    /// Reserves the native pass for `plan` (the handoff's ordered
-    /// reservation, recording on every copy before anything is
-    /// surrendered), then clears layer 3's bit on the plan's items and
-    /// commits. Returns what was cleared, or `None` to leave the view's
-    /// decorators to the D3D path (the guest items untouched).
+    /// Queues the native pass for `plan`.
     fn draw(&self, mem: &dyn GuestMemory, plan: Plan);
-    fn ask(&self, mem: &mut dyn GuestMemory, plan: Plan) -> Option<Cleared>;
 }
 
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
-/// Bits cleared at the last layer 3, with each item's mask as left, until
-/// the next layer draw sets them back.
-static CLEARED: Mutex<Option<Pending>> = Mutex::new(None);
-
-/// What [`before_layer`] cleared and the masks it left.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Pending {
-    pub cleared: Cleared,
-    pub left: Vec<u32>,
-}
-
-static VIEWS: AtomicU64 = AtomicU64::new(0);
-static DRAWN: AtomicU64 = AtomicU64::new(0);
-static ITEMS: AtomicU64 = AtomicU64::new(0);
-static REFUSED: AtomicU64 = AtomicU64::new(0);
-static STATE: AtomicU64 = AtomicU64::new(0);
-static DECLINED: AtomicU64 = AtomicU64::new(0);
-
 /// Installs the host (boot). Without one nothing is skipped.
 pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
-/// The stage's counters, for `render.scene`: views with decorators,
-/// views drawn natively, items skipped, draws left to the guest because
-/// their material is not ready or because skipping them would change a
-/// render state the device holds, views the host declined.
+/// The stage's counters, for `render.scene`: the grid comparison's.
 pub fn counters() -> impl Iterator<Item = (&'static str, u64)> {
-    [
-        ("scene_decorator_views", VIEWS.load(Ordering::Relaxed)),
-        ("scene_decorator_views_native", DRAWN.load(Ordering::Relaxed)),
-        ("scene_decorator_items_skipped", ITEMS.load(Ordering::Relaxed)),
-        ("scene_decorator_draws_unready", REFUSED.load(Ordering::Relaxed)),
-        ("scene_decorator_draws_state", STATE.load(Ordering::Relaxed)),
-        ("scene_decorator_views_declined", DECLINED.load(Ordering::Relaxed)),
-    ].into_iter().chain(grid::counters())
-}
-
-/// A view's decorators planned over the materials that are `ready` and
-/// whose skip `held`, and how many of its draws are left to the guest
-/// only because their skip would change a render state.
-pub fn plan_held(
-    scene: &frame_scene::FrameScene, view: &frame_scene::View, ready: &HashSet<Material>, held: &HashSet<Material>,
-) -> (Plan, u32) {
-    let state = scene
-        .decorators_of(view)
-        .iter()
-        .map(Material::of)
-        .filter(|m| ready.contains(m) && !held.contains(m))
-        .count() as u32;
-    (plan(scene, view, |m| ready.contains(m) && held.contains(m)), state)
+    grid::counters().into_iter()
 }
 
 /// The guest's memory as `native_render` reads and writes it.
@@ -143,71 +86,6 @@ pub(crate) fn draw_scene(mem: &dyn GuestMemory) {
     }
 }
 
-/// The observer before the layer draw, on any guest memory: the last
-/// layer 3's bits back, then this layer's skip. `ret` is the layer draw's
-/// return address (`[esp]` at entry).
-pub fn before_layer(mem: &mut dyn GuestMemory, ret: u32) {
-    restore_pending(mem);
-    let Ok(layer) = mem.u32(CURRENT_LAYER) else { return };
-    if layer != LIGHTMAP_LAYER || layer_site(layer, ret) != Site::Scene {
-        return;
-    }
-    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
-        return;
-    };
-    // The scene step's lock is never held while the host runs: the host
-    // takes the device's.
-    let materials = open_materials();
-    if materials.is_empty() {
-        return;
-    }
-    VIEWS.fetch_add(1, Ordering::Relaxed);
-    let ready = host.prepare(&*mem, &materials);
-    let held = host.holds(&*mem, &ready);
-    let planned = crate::scene_step::with_open(|open| open.map(|(scene, view)| plan_held(scene, view, &ready, &held)));
-    let Some((planned, state)) = planned else {
-        return;
-    };
-    REFUSED.fetch_add(u64::from(planned.refused - state), Ordering::Relaxed);
-    STATE.fetch_add(u64::from(state), Ordering::Relaxed);
-    if planned.slots.is_empty() {
-        return;
-    }
-    let Some(cleared) = host.ask(mem, planned) else {
-        DECLINED.fetch_add(1, Ordering::Relaxed);
-        return;
-    };
-    if cleared.items.is_empty() {
-        return;
-    }
-    DRAWN.fetch_add(1, Ordering::Relaxed);
-    ITEMS.fetch_add(cleared.items.len() as u64, Ordering::Relaxed);
-    let m = Mem(mem);
-    let left = cleared.items.iter().map(|&item| m.read_u32(item + 0x10).unwrap_or(0)).collect();
-    *CLEARED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending { cleared, left });
-}
-
-/// Sets back the bits the last layer 3 cleared, on the items that still
-/// hold the mask it left: an item list built again since is left alone.
-pub fn restore_pending(mem: &mut dyn GuestMemory) {
-    let Some(p) = CLEARED.lock().unwrap_or_else(|e| e.into_inner()).take() else {
-        return;
-    };
-    let mut m = Mem(mem);
-    let bit = 1u32 << p.cleared.layer;
-    for (&item, &left) in p.cleared.items.iter().zip(&p.left) {
-        if m.read_u32(item + 0x10) == Some(left) {
-            let _ = m.write_u32(item + 0x10, left | bit);
-        }
-    }
-}
-
-/// Drops the pending restore (a map activation or a snapshot restore:
-/// the guest RAM it named is gone).
-pub fn forget_pending() {
-    CLEARED.lock().unwrap_or_else(|e| e.into_inner()).take();
-}
-
 pub struct NativeDecorators;
 
 impl Feature for NativeDecorators {
@@ -223,61 +101,5 @@ impl Feature for NativeDecorators {
         }
         grid::install(b);
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use frame_scene::decorator::REGISTERS;
-    use frame_scene::{DecoratorDraw, DecoratorInstance, RenderCamera, SceneBuilder, SceneId, Stamp, ViewKey, ViewKind};
-
-    fn draw(slot: u32, set: u32) -> DecoratorDraw {
-        DecoratorDraw {
-            slot,
-            layer: LIGHTMAP_LAYER as u8,
-            set,
-            shader: 0xe500_0000 | set,
-            variant: 0,
-            pass: 0,
-            argument: slot << 8,
-            lod_constant: [1.0, 1.0, 0.0, 1.0],
-            sphere: [0.0, 0.0, 0.0, f32::INFINITY],
-            instances: 0..0,
-        }
-    }
-
-    /// A draw whose material is ready but whose skip would change a
-    /// render state stays the guest's and counts apart from one whose
-    /// material is not ready.
-    #[test]
-    fn a_draw_whose_skip_would_change_a_state_stays_the_guests_and_counts_apart() {
-        let camera = RenderCamera {
-            position: [0.0; 3],
-            forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            fov: 1.0,
-            projection_xy: None,
-            viewport: [0, 0, 480, 640],
-            near: 0.1,
-            far: 100.0,
-        };
-        let instance = DecoratorInstance { index: 0, model: 0, first_index: 0, index_count: 3, registers: [[1.0; 4]; REGISTERS] };
-        let mut b = SceneBuilder::default();
-        b.begin(SceneId::default());
-        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
-        // Set 1 ready and held, set 2 ready only (twice), set 3 not ready.
-        for (slot, set) in [(4, 1), (5, 2), (6, 2), (7, 3)] {
-            b.push_decorator(draw(slot, set), &[instance]).unwrap();
-        }
-        let s = b.seal(Stamp::default()).unwrap();
-        let material = |set: u32| Material::of(&draw(0, set));
-        let ready: HashSet<Material> = [material(1), material(2)].into();
-        let held: HashSet<Material> = [material(1)].into();
-        let (p, state) = plan_held(&s, &s.views[0], &ready, &held);
-        assert_eq!(p.slots, [4]);
-        assert_eq!((p.refused, state), (3, 2), "two draws left for their state, one unready");
-        let (all, none) = plan_held(&s, &s.views[0], &ready, &ready);
-        assert_eq!((all.slots, none), (vec![4, 5, 6], 0));
     }
 }

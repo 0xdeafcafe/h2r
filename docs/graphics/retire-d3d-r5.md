@@ -1,7 +1,7 @@
 # Retiring D3D: R5, the rest of a game view
 
 Status: Partly built. Fog, water and layers 2 and 17 draw per item; the sky's constants, rows, look and geometry come from the plan, and its cut passes over the guest's sky.
-Code: `crates/rewrites/render-bridge/src/late_sorted.rs` (the sorted runs), `crates/rewrites/native-render/src/sorted_entries.rs`, `crates/rewrites/native-render/src/fog.rs` (`clear_fog`, `sorted_run`), `crates/rewrites/native-render/src/layer_pass.rs` (`sorted_layer_run`), `crates/rewrites/render-bridge/src/native_layers.rs` (`frame_layer`, `frame_late`). Tests: in those files, `crates/rewrites/render-bridge/tests/native_fog.rs`.
+Code: `crates/rewrites/native-render/src/sorted_entries.rs`, `crates/rewrites/native-render/src/fog.rs` (`clear_fog`, `sorted_run`), `crates/rewrites/native-render/src/layer_pass.rs` (`sorted_layer_run`), `crates/rewrites/render-bridge/src/native_layers.rs` (`frame_layer`, `frame_late`). Tests: in those files, `crates/rewrites/render-bridge/tests/native_fog.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 R5 of [retire-d3d.md](retire-d3d.md) moves the rest of a game view off the
@@ -28,54 +28,12 @@ keeps its guest draw").
 
 ## Fog and water per item
 
-```mermaid
-sequenceDiagram
-  participant B as bridge (late_sorted)
-  participant S as stage (fog or water glue)
-  participant G as guest entry loop
-  B->>S: layer call: clear_fog
-  S-->>B: a kept item shares the layer: accepted items are `order`
-  B->>B: defer (hold the layer)
-  G->>B: LAYER_BUILT 0x0003bc51, sorted entries
-  B->>S: ask_run from entry 0
-  S-->>B: run drawn, its entries passed over
-  loop each entry the guest dispatches
-    G->>B: LAYER_ENTRY_DONE 0x0003bc90, ESI the entry
-    B->>S: ask_run from the next entry
-  end
-  B->>B: last entry or next layer: count what the guest drew
-```
-
-The layer draw sorts its entries and the fog and water passes blend, so
-the order is the sort's. A layer the stage takes whole clears its items'
-bits before the build, as before. When a kept item shares the layer, the
-walk before the build clears nothing and names the accepted items
-`order`; the bridge holds the layer (`late_sorted::defer`) and draws over
-the sorted entries instead.
-
-| Point | What runs |
-|---|---|
-| `LAYER_BUILT` (`0x0003bc51`) | the run from the first entry: each entry the stage draws, up to the first it keeps (`fog::sorted_run`) |
-| `LAYER_ENTRY_DONE` (`0x0003bc90`) | after an entry the guest dispatched, the run that follows it; after the last entry, the layer is counted |
-| next layer draw | a held layer whose entries never came is counted from what it held (`late_sorted::stale`) |
-
-- **Passing over.** A committed run's entries are rewritten so the loop
-  passes over them (`[[e+0x10]+0x100] == -1`, through the entry's own
-  `+0x14`: `Sorted::pass_over`). No entry moves, so the guest's draws and
-  the runs interleave in the sort's order.
-- **The device.** Skipping a run's draws must leave the next kept entry
-  the device drawing them would. The shader draw restores the cached
-  implementation's list at a switch, so each run item's implementations
-  are checked with `layer_pass::skip_holds` against the device as that
-  restore leaves it (`sorted_entries::cached_restore` over the device's
-  states). An item that fails is kept, `state`.
-- **The scene.** Each run's parts go into the view's late layer after the
-  earlier runs' (`scene_step::late_layer`), and its pass draws its own.
-
-Counters (`render.scene`): `layer_plan_{16,6}_sorted_views` (layers
-held), `_sorted_taken` (items the runs drew), `_refused_state`,
-`_refused_entry`, `_sorted_pass_failed` (a committed run whose entry would
-not take the rewrite: the guest draws it too, logged).
+`one_frame` takes layers 16 and 6 from the scene. `native_fog::draw_view`
+and `native_water::draw_view` hand each view's visible clusters and
+placements to the fog and water glue, which plans every item's parts into
+the view's late layer of the frame scene (`scene_step::record_late`); the
+frame's passes draw them in the scene's order. The guest's layer draw does
+not run, so no item is held, passed over or kept.
 
 ## Layers 2 and 17
 
@@ -135,22 +93,7 @@ reports the separate `water ocean copy: copy_sky` gap.
   (`native_render::snapshot_gpu`). The water's full-size colour copy is
   there too (`snapshot_gpu::ColourCopies`).
 
-## Not verified
-
-- That `0x0003bc90` is reached for an entry the loop passes over as well
-  as after a handler; the bridge needs only the second, and counts a
-  layer at the next layer draw when the last entry's step does not come.
-- That the native world's list parity observer at `LAYER_BUILT` reads the
-  entries before a run rewrites them; otherwise the parity counts the
-  layer as different and does not reuse it.
-- Frame parity on a fogged map with objects in the fog.
-
-Tests: `the_stage_draws_around_the_entry_the_guest_keeps`,
-`a_held_layer_whose_boundary_never_comes_keeps_every_draw`,
-`a_refused_view_asks_no_later_run` (`late_sorted`);
-`a_sorted_run_ends_at_the_entry_the_guest_keeps_and_the_next_starts_after_it`
-(`native_render::fog`); `a_sorted_layer_run_ends_at_the_entry_the_guest_keeps`
-(`layer_pass`), `the_strips_rows_are_made_from_the_skys_tag_and_the_rest_pose`,
+Tests: `the_strips_rows_are_made_from_the_skys_tag_and_the_rest_pose`,
 `the_product_is_the_guests_composition` (`sky_rows`),
 `the_rows_arm_answers_after_its_matches_and_stops_at_a_difference` (`native_sky`),
 `a_passed_over_entry_reads_as_passed_and_keeps_its_slot_and_neighbours`,

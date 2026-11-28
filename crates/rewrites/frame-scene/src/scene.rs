@@ -149,22 +149,6 @@ impl StructureParameters {
     }
 }
 
-/// Geometry admitted by the display lens outside the retail view. These
-/// IDs belong to this BSP and this frame's object table.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct DisplayVisibility {
-    /// Clusters wholly enclosed by one display portal window. Every subpart
-    /// of these sections is in that window.
-    pub whole_clusters: Vec<u16>,
-    pub placements: Vec<u16>,
-    pub clusters: Vec<u16>,
-    pub objects: Vec<u32>,
-    /// The objects are a widened guest camera's, outside the retail
-    /// lens's set: their guest setup left them undrawn, and the display
-    /// draws them at any device factor.
-    pub guest_lens: bool,
-}
-
 /// One game view.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct View {
@@ -174,8 +158,6 @@ pub struct View {
     /// respawns and the distance backstop).
     pub cut: bool,
     pub camera: Camera,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub display_visibility: Option<std::sync::Arc<DisplayVisibility>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_transparents: Option<std::sync::Arc<crate::transparent::DisplayTransparentQueue>>,
     /// Into [`FrameScene::clusters`].

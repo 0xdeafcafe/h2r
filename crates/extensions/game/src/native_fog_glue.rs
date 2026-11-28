@@ -11,14 +11,12 @@
 //!   nothing, their stage images decoded and their fog words kept; then
 //!   the parts that can draw. One line says how many and why the rest do
 //!   not.
-//! - **Per view** ([`Host::ask`], at the layer-16 call): each material's
-//!   own fog words resolve the fog. There is no device to hold the
-//!   `D3DRS_FOG*` words a material leaves unset, so such a material
-//!   panics by name.
+//! - **Per view** ([`Host::draw_view`]): each material's own fog words
+//!   resolve over the render-state shadow. A material that leaves a word
+//!   unset with no shadow value panics by name.
 //! - **The scene** (docs/graphics/framescene.md, slice 5): the resolved
-//!   words and the parts the skip surrenders go into the view's
-//!   `frame_scene::FogState` (`render_bridge::scene_step::late_layer`);
-//!   the skip masks are written ([`commit_late`]) and the stage draws the
+//!   words and the visible parts go into the view's late layer
+//!   (`render_bridge::scene_step::record_late`) and the stage draws the
 //!   scene's copy.
 //! - **The stage** (`FogViewPass`): `GpuWorld::fog_draws` over the loaded
 //!   depth, with the frame's view.
@@ -27,9 +25,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use guest_layout::memory::GuestMemory;
-use render_bridge::late_sorted::{Run, RunAt};
 use render_bridge::native_fog::Host;
-use render_bridge::native_layers::Left;
 use map::{Map, TagId};
 use native_render::fog_gpu::{self, FogProgram, FogWords, FOG_WORD_SLOTS};
 use native_render::gpu::Image;
@@ -44,7 +40,7 @@ use crate::native_world_glue::{ReadMemory, Ready, StageDecoder, StageImages, Sta
 /// layer 16's build binds for a record with the planar gate open
 /// (`native_render::fog::layer_implementation`: 2). A pass with a single
 /// implementation draws it for every item; an item whose record binds
-/// another stays on the D3D path ([`FogView::draws`]).
+/// another is not drawn.
 pub const LOADED_IMPLEMENTATION: u8 = 2;
 
 /// The fog of one loaded world, kept for the whole load: what compiled
@@ -53,45 +49,13 @@ pub struct FogView {
     /// Each material's compiled layer-16 passes, in draw order (cloned
     /// into the GPU set at the upload).
     pub programs: HashMap<u16, Vec<FogProgram>>,
-    /// Each material's fog words, to resolve over the device's at the ask.
+    /// Each material's fog words, to resolve over the device's per view.
     pub words: HashMap<u16, FogWords>,
     /// The parts the pass draws, in the world's draw order: owner and
     /// part, index range, lightmap page and material.
     pub parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))>,
-    /// The skip's table: each drawn part with its material's shader by
-    /// tag index.
+    /// Each drawn part with its material's shader by tag index.
     pub part_set: HashMap<(Owner, u8), u16>,
-    /// Each drawn material's shader (tag index) that has a pass with more
-    /// than one implementation: the implementation compiled for it. A
-    /// material whose passes all have one is not here and draws for any
-    /// item's implementation.
-    pub chosen: HashMap<u16, u8>,
-    /// Each drawn material's shader (tag index) with the implementation
-    /// each of its layer-16 passes binds ([`LOADED_IMPLEMENTATION`] where
-    /// a pass has more than one): what skipping its guest draw is checked
-    /// against when a kept entry follows ([`FogView::skip_holds`]).
-    pub implementations: HashMap<u16, Vec<tags::material::ResolvedImplementation>>,
-}
-
-impl FogView {
-    /// Whether skipping the guest's draw of an item of `shader` leaves the
-    /// device as drawing it would, over the device's render states
-    /// (`read`, by guest state index): every pass's implementation holds
-    /// (`layer_pass::skip_holds`). The sorted walk checks it, where a
-    /// kept entry's draw follows the skipped ones.
-    pub fn skip_holds(&self, shader: u16, read: &dyn Fn(u32) -> Option<u32>) -> bool {
-        self.implementations
-            .get(&shader)
-            .is_some_and(|imps| imps.iter().all(|imp| native_render::layer_pass::skip_holds(imp, read)))
-    }
-
-    /// Whether the pass draws `part` of `owner` with `shader` (the item's
-    /// `+8` low word) for an item whose record binds `implementation`
-    /// (`FogItem::implementation`): the skip's acceptance.
-    pub fn draws(&self, owner: Owner, part: u8, shader: u16, implementation: Option<u8>) -> bool {
-        self.part_set.get(&(owner, part)) == Some(&shader)
-            && self.chosen.get(&shader).is_none_or(|&loaded| implementation == Some(loaded))
-    }
 }
 
 /// Compiles every material's layer-16 passes over the world (all of its
@@ -109,8 +73,6 @@ pub fn load<R: std::io::Read + std::io::Seek>(
 ) -> FogView {
     let mut programs: HashMap<u16, Vec<FogProgram>> = HashMap::new();
     let mut words: HashMap<u16, FogWords> = HashMap::new();
-    let mut chosen: HashMap<u16, u8> = HashMap::new();
-    let mut implementations = HashMap::new();
     let mut parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))> = Vec::new();
     let materials: Vec<u16> = world.draws.iter().map(|d| d.material).collect::<BTreeSet<_>>().into_iter().collect();
     if !materials.is_empty() {
@@ -151,15 +113,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                         .filter_map(|(_, _, mat)| mat.as_ref().ok())
                         .any(|mat| fog_gpu::layer_sets_other_cull(mat, native_render::fog::FOG_LAYER)),
                 };
-                for (m, shader, mat) in resolved {
-                    if mat.as_ref().is_ok_and(|mat| fog_gpu::layer_has_choice(mat, native_render::fog::FOG_LAYER)) {
-                        chosen.insert(shader.0 as u16, LOADED_IMPLEMENTATION);
-                    }
-                    if let Some(imps) = mat.as_ref().ok().and_then(|mat| {
-                        fog_gpu::layer_implementations(mat, native_render::fog::FOG_LAYER, Some(usize::from(LOADED_IMPLEMENTATION)))
-                    }) {
-                        implementations.insert(shader.0 as u16, imps);
-                    }
+                for (m, _, mat) in resolved {
                     let compiled = mat
                         .and_then(|mat| {
                             fog_gpu::layer_passes_selected(&mat, native_render::fog::FOG_LAYER, selection).map_err(|r| r.describe())
@@ -251,7 +205,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
         .iter()
         .filter_map(|&(k, (_, _, _, m))| Some((k, shaders.get(usize::from(m))?.0 as u16)))
         .collect();
-    FogView { programs, words, parts, part_set, chosen, implementations }
+    FogView { programs, words, parts, part_set }
 }
 
 /// Builds the fog resources on the BSP loader's device.
@@ -295,27 +249,6 @@ pub fn fog_of(words: &[u32; 7]) -> (shaders::psh::fog::Fog, [f32; 4]) {
 
 struct Glue {
     state: State,
-}
-
-/// A display-only part has no entry in the retail layer sort. The hook
-/// supplies whole clusters only when there are no guest entries to order
-/// against. Multiple candidates also need a sort before they can be drawn.
-pub(super) fn display_late_part(
-    mem: &dyn GuestMemory, clusters: &[u16], parts: &HashMap<(Owner, u8), u16>,
-    layer: u8, eligible: impl Fn(u16, u16) -> bool,
-) -> Option<(Owner, u8)> {
-    let mut selected = None;
-    for (&(owner, part), &loaded) in parts {
-        let Owner::Cluster(cluster) = owner else { continue };
-        let Ok(id) = u16::try_from(cluster) else { continue };
-        if clusters.binary_search(&id).is_err() || !eligible(id, loaded) { continue; }
-        if render_bridge::native_world::display_late_shader(mem, id, part, layer) != Some(loaded) {
-            continue;
-        }
-        if selected.is_some() { return None; }
-        selected = Some((owner, part));
-    }
-    selected
 }
 
 /// Select the loaded layer geometry in map order for the visible sections.
@@ -369,158 +302,10 @@ impl Host for Glue {
         });
         render_bridge::scene_step::late_drawn(key, FOG_LATE_LAYER);
     }
-
-    fn ask(&self, mem: &mut dyn GuestMemory, display_clusters: &[u16], left: &mut Left) -> Option<native_render::skip::Cleared> {
-        self.ask_at(mem, display_clusters, left, None, &mut Run::Refused)
-    }
-
-    fn ask_run(&self, mem: &mut dyn GuestMemory, at: &RunAt<'_>, left: &mut Left) -> Run {
-        let mut run = Run::Refused;
-        self.ask_at(mem, &[], left, Some(at), &mut run);
-        run
-    }
-}
-
-impl Glue {
-    /// The ask before the layer's build (`at` `None`: the walk clears
-    /// bits, `clear_fog`), or for one run of the sorted entries
-    /// (`native_render::fog::sorted_run`, `render_bridge::late_sorted`),
-    /// whose outcome goes to `out`.
-    fn ask_at(
-        &self, mem: &mut dyn GuestMemory, display_clusters: &[u16], left: &mut Left,
-        at: Option<&RunAt<'_>>, out: &mut Run,
-    ) -> Option<native_render::skip::Cleared> {
-        use timeline::native::{Metric, Stage};
-        let ready = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(ready) = current_ready(&state, mem) else { return kept(left, "unloaded") };
-            Arc::clone(ready)
-        };
-        let Some((fog, _)) = ready.fog.get() else { return kept(left, "unloaded") };
-        let device_words = device_fog_words(mem);
-        let Some(materials) = resolve_materials(&fog.words, &device_words) else {
-            unimplemented!("fog: a planar fog word a material leaves to the render-state shadow does not read");
-        };
-        let read = ReadMemory(mem);
-        let mut samples = fog_gpu::LayerSamples::new();
-        let inputs = fog_gpu::PlanarInputs::read(&read);
-        for (&material, passes) in &fog.programs {
-            if passes.iter().any(|p| p.planar.is_some()) {
-                let Some(inputs) = &inputs else {
-                    return refuse_view(left, FOG_LATE_LAYER, "planar_inputs_view");
-                };
-                samples.insert(material, passes.iter().map(|p| {
-                    p.planar.as_ref().map(|b| b.sample(&p.program.pixel, inputs))
-                }).collect());
-            }
-        }
-        let samples = Arc::new(samples);
-        let pass = |selected, fogs| FogViewPass { ready: Arc::clone(&ready), selected, samples: Arc::clone(&samples), fogs };
-        // A cluster only the display's wider view sees has no guest entry:
-        // its part is a stage of its own.
-        if !display_clusters.is_empty() {
-            let Some(planar) = native_render::fog::planar_gate(&ReadMemory(mem)) else { return kept(left, "gate") };
-            let selected = display_late_part(mem, display_clusters, &fog.part_set, FOG_LATE_LAYER, |id, shader| {
-                let Some(record) = render_bridge::native_scene_lists::display_cluster_fog_flags(mem, id) else { return false };
-                native_render::fog::layer_implementation(record, planar)
-                    .is_some_and(|implementation| fog.chosen.get(&shader).is_none_or(|&loaded| loaded == implementation))
-            });
-            if let Some(selected) = selected {
-                crate::native_targets_glue::push(&*mem, frame_types::Slot::AfterLights, pass(vec![selected], late_fogs(&materials)));
-            }
-        }
-        let read = ReadMemory(mem);
-        let Some(mut preview) = native_render::skip::MaskPreview::new(&read) else { return kept(left, "list") };
-        let layer = native_render::fog::FOG_LAYER as u32;
-        let (selected, cleared, run) = match at {
-            None => {
-                let Some((selected, cleared, refused)) = native_render::fog::clear_fog(&mut preview, layer, &|item| {
-                    let accepted = fog.draws(item.owner, item.part, item.shader, item.implementation);
-                    if !accepted {
-                        Stage::Fog.count(Metric::Examined, 1);
-                        Stage::Fog.count(Metric::RefusedOwnership, 1);
-                    }
-                    accepted
-                }) else { return kept(left, "list") };
-                count_late_refusals(layer, refused, left);
-                (selected, cleared, None)
-            }
-            // A kept entry's draw follows the run, so skipping the run's
-            // draws must leave the state as drawing them would: the state
-            // the next implementation switch's restore list leaves.
-            Some(at) => {
-                let Some(restore) = native_render::sorted_entries::cached_restore(&read) else { return kept(left, "cached_state") };
-                let state = native_render::sorted_entries::after_restore(&restore, &|_| None);
-                let Some(run) = native_render::fog::sorted_run(&read, layer, &at.sorted, at.from, &|item| {
-                    if !fog.draws(item.owner, item.part, item.shader, item.implementation) {
-                        Err("material")
-                    } else if !fog.skip_holds(item.shader, &state) {
-                        Err("state")
-                    } else {
-                        Ok(())
-                    }
-                }) else { return kept(left, "list") };
-                run_stop(layer, run.stop, left);
-                if run.drawn.is_empty() {
-                    *out = Run::Stopped;
-                    return None;
-                }
-                let cleared = native_render::skip::Cleared { layer, items: Vec::new() };
-                (run.drawn.clone(), cleared, Some((at, run)))
-            }
-        };
-        let Some(masks) = preview.finish() else { return kept(left, "list") };
-        if selected.is_empty() {
-            return None;
-        }
-        // The view's fog into the frame step's scene, the layer's earlier
-        // runs first; the stage draws the scene's copy of this run.
-        let prior = run.as_ref().map_or(&[][..], |(at, _)| at.prior);
-        let mut parts: Vec<LatePart> = prior.to_vec();
-        parts.extend(selected.iter().map(|item| LatePart { owner: item.owner, part: item.part }));
-        let Some(late) = render_bridge::scene_step::late_layer(&*mem, FOG_LATE_LAYER, true, device_words, &materials, &parts) else {
-            return kept(left, "scene");
-        };
-        let fogs = late_fogs(&late.materials);
-        let Some(this_run) = late.parts.get(prior.len()..) else { return kept(left, "scene") };
-        let selected = late_selected(this_run);
-        if !commit_late(mem, &self.state, &ready, pass(selected, fogs), &masks) {
-            return kept(left, "reservation");
-        }
-        render_bridge::scene_step::late_drawn(late.key, FOG_LATE_LAYER);
-        if let Some((_, run)) = run {
-            *out = Run::Drawn { slots: run.slots, entries: run.entries, parts: this_run.to_vec() };
-        }
-        Some(cleared)
-    }
-}
-
-/// The entry that ended a sorted run keeps its guest draw: its cause named
-/// for its slot, and counted `layer_plan_<layer>_refused_<cause>` when the
-/// run decided it (`state`, `entry`); the walk before the build counted
-/// the rest.
-pub(super) fn run_stop(layer: u32, stop: Option<(u32, &'static str)>, left: &mut Left) {
-    let Some((slot, why)) = stop else { return };
-    left.item(slot, why);
-    if matches!(why, "state" | "entry") {
-        render_bridge::native_layers::count(layer, &format!("refused_{why}"), 1);
-    }
 }
 
 /// The fog's layer, as the scene names it.
 const FOG_LATE_LAYER: u8 = native_render::fog::FOG_LAYER as u8;
-
-/// Each material's own fog words resolved over the device's, ordered by
-/// material (`frame_scene::LateMaterial`); `None` when a slot nothing sets
-/// does not read.
-pub fn resolve_materials(words: &HashMap<u16, FogWords>, device: &[Option<u32>; 7]) -> Option<Vec<LateMaterial>> {
-    let mut out = words
-        .iter()
-        .map(|(&material, w)| Some(LateMaterial { material, words: w.resolve(device)? }))
-        .collect::<Option<Vec<_>>>()?;
-    out.sort_by_key(|m| m.material);
-    Some(out)
-}
 
 /// The scene's resolved materials as the fog unit and colour the passes
 /// draw with.
@@ -531,66 +316,6 @@ pub fn late_fogs(materials: &[LateMaterial]) -> HashMap<u16, (shaders::psh::fog:
 /// The scene's parts as the GPU world names them.
 pub fn late_selected(parts: &[LatePart]) -> Vec<(Owner, u8)> {
     parts.iter().map(|p| (p.owner, p.part)).collect()
-}
-
-/// The view's whole layer keeps its guest draw under `cause`
-/// (`scene_kept_<layer>_<kind>_<cause>`, `render_bridge::native_fog::count_late_kept`).
-pub(super) fn kept(left: &mut Left, cause: &'static str) -> Option<native_render::skip::Cleared> {
-    left.all(cause);
-    None
-}
-
-/// A view refusal: counted `layer_plan_<layer>_refused_<cause>`, and the
-/// view's items kept under `cause`.
-pub(super) fn refuse_view(left: &mut Left, layer: u8, cause: &'static str) -> Option<native_render::skip::Cleared> {
-    render_bridge::native_layers::count(layer.into(), &format!("refused_{cause}"), 1);
-    kept(left, cause)
-}
-
-/// The walk's refusals: counted `layer_plan_<layer>_refused_<cause>`, and
-/// each item's cause named for its slot in `left`.
-///
-/// An `order` item is not counted: the bridge draws it per item over the
-/// sorted entries (`render_bridge::late_sorted`), and what it keeps is
-/// counted there by its own cause.
-pub(super) fn count_late_refusals(layer: u32, refused: native_render::fog::LateRefusals, left: &mut Left) {
-    for &(slot, why) in &refused.kept {
-        left.item(slot, why);
-    }
-    for (cause, n) in [
-        ("refused_build", refused.build),
-        ("refused_handler", refused.handler),
-        ("refused_record", refused.record),
-        ("refused_object", refused.object),
-        ("refused_subparts", refused.subparts),
-        ("refused_material", refused.material),
-    ] {
-        render_bridge::native_layers::count(layer, cause, n);
-    }
-}
-
-/// A late layer's stage committed (docs/graphics/framescene.md, slice 5):
-/// while `ready` is still the current load, the skip masks are written
-/// and `stage` is pushed. `false`: nothing was committed, and the guest's
-/// layer is left as it was.
-pub fn commit_late(
-    mem: &mut dyn GuestMemory,
-    state: &State,
-    ready: &Arc<Ready>,
-    stage: impl native_render::Stage + 'static,
-    masks: &native_render::skip::MaskPlan,
-) -> bool {
-    {
-        let state = state.lock().unwrap_or_else(|e| e.into_inner());
-        if !current_ready(&state, mem).is_some_and(|current| Arc::ptr_eq(current, ready)) {
-            return false;
-        }
-    }
-    if !masks.apply(&mut render_bridge::native_fog::Mem(mem)) {
-        return false;
-    }
-    crate::native_targets_glue::push(&*mem, frame_types::Slot::AfterLights, stage);
-    true
 }
 
 /// Installs the host over the world's state (`native_world_glue::install`).
@@ -613,7 +338,7 @@ struct FogViewPass {
     /// Parts in layer order.
     selected: Vec<(Owner, u8)>,
     samples: Arc<fog_gpu::LayerSamples>,
-    /// Each material's fog unit and colour, resolved at the ask.
+    /// Each material's fog unit and colour, resolved per view.
     fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
 }
 

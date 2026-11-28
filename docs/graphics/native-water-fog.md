@@ -70,8 +70,6 @@ The fog pass draws before layer 6 and touches no target but the bound one. The w
 
 **Viewport and scissor.** The water edge blend and planar fog use the active player's physical viewport as their scissor. The water scene copy covers its entire colour attachment, so a shader can address the copy with the same coordinates as the source. The packet path and the direct encoder use the same viewport edges at fractional raster scales.
 
-**Display-only clusters.** In exact mode, `scene_step::late_display_visibility` can supply a display-only cluster to layers 6 and 16 when the guest layer is empty. The cluster must be wholly inside a display portal window and supply one eligible part with a visible, single-LOD material. Fog also checks that the record flags and planar gate select the loaded implementation.
-
 ### The fog layers
 
 Code: `engine::fog_layers` (`update`, `FogLayers`, `compose`), called from `render_bridge::one_frame::game::scene_setup`; read by `engine::fog_fans`. Tests: `crates/rewrites/engine/src/fog_layers/tests.rs`.

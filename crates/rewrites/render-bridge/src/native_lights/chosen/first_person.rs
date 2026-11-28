@@ -19,10 +19,3 @@ pub struct FirstPersonPart {
     pub rows: Vec<Row>,
 }
 
-/// Each light's layers 12 and 13 over `parts`, in the order given, at the
-/// view whose target is `view_target`.
-pub struct FirstPersonDraw<'a> {
-    pub lights: &'a [ChosenLight],
-    pub parts: &'a [FirstPersonPart],
-    pub view_target: [u32; 8],
-}

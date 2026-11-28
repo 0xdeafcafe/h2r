@@ -34,7 +34,6 @@ fn view(kind: ViewKind, camera: Camera, instances: Range<u32>, lights: Range<u32
         order: 0..0,
         world: Default::default(),
         remainder: 0,
-        display_visibility: None,
         display_transparents: None,
         aux_depth: None,
         structure_parameters: None,

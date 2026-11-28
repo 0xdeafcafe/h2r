@@ -573,10 +573,6 @@ impl Host for Glue {
         }
     }
 
-    fn draw_display_objects(&self, mem: &mut dyn GuestMemory, view: &View, lod: render_bridge::native_scene_lists::LodDetail) {
-        let _ = self.draw_display_models(mem, view, lod);
-    }
-
     fn draw_walk(
         &self, mem: &mut dyn GuestMemory, view: Option<(&FrameScene, &View)>, slot: ViewSlot, first: usize,
         run: &[Entry], display_lod: Option<render_bridge::native_scene_lists::LodDetail>,

@@ -12,7 +12,7 @@ This page is the detail behind "Widescreen projection" in [high-resolution.md](h
 | Exact-mode lens | scales the horizontal clip coordinate of recognised perspective draws | `render_aspect.rs` |
 | Lens fit | widens the guest's own projection terms per view | `VIEW_PROJECTION_TERMS`, `widen_terms` |
 | Gather lens | a fixed 12:5 frustum for the visibility, portal and object bounds | `GATHER_ASPECT` |
-| Display supplement | draws what the gather lens leaves out of a wider window | `DisplayVisibility`, `VisibilityLens::Display` |
+| Display supplement | draws what the gather lens leaves out of a wider window | `VisibilityLens::Display` |
 | UI fit | uniform scale in a centred safe area; background art keeps the full view | `render_bridge::ui_layout`, `Device::set_ui_fit` |
 | Full-frame passes | drop the fit where a quad spans the frame | `spans_the_fitted_frame`, `lies_over_the_frame` |
 | Ocean grid | widens the camera-attached water grid | `widen_ocean_grid` |
@@ -108,7 +108,7 @@ Exact mode keeps the guest gather and visibility readbacks at the retail lens. T
 | Decorator placements | they come from the guest's per-view list |
 | Layer 3 | resident cluster parts and fully opaque rigid placements |
 
-A layer-6 material count describes the edge blend. A display-only section is drawn whole or not at all. A cluster is kept only when every visible material of it, over all its LODs, draws in no layer but 3, 6 and 16 (`native_world::display_cluster_complete`, `DISPLAY_LAYERS` in `crates/rewrites/render-bridge/src/native_world/section.rs`), the layers the supplement has a display draw for. A part that also draws in layer 1 (the accumulation a combined layer-3 shader samples), an overlay layer (5, 7, 8, 20, 2, 17), a layer-15 pool surface or a sorted layer (18, 19, 21) leaves its whole cluster out, with its water edge and fog.
+A layer-6 material count describes the edge blend. A display-only section is drawn whole or not at all. A cluster is kept only when every visible material of it, over all its LODs, draws in no layer but 3, 6 and 16, the layers the supplement has a display draw for. A part that also draws in layer 1 (the accumulation a combined layer-3 shader samples), an overlay layer (5, 7, 8, 20, 2, 17), a layer-15 pool surface or a sorted layer (18, 19, 21) leaves its whole cluster out, with its water edge and fog.
 
 A placement or cluster is also left out when any of its parts is not loaded or samples the accumulation target (`GpuWorld::display_complete_parts` in `crates/rewrites/native-render/src/gpu.rs`).
 
