@@ -15,8 +15,9 @@
 //!    0: a loading frame does not present.
 //!
 //! [`next`] is that order as data; [`RenderFrame`] runs it. The world skip
-//! and the views are guest calls: their stages are the native renderer's
-//! (each stage's own replacement). The frame wait is the Rust override in
+//! is a guest call. The views and the frame outside one are called at
+//! their entries, which are Rust ([`crate::one_frame`], placed here), so
+//! no guest render loop runs under them. The frame wait is the Rust override in
 //! [`crate::frame_wait`]. The present is [`publish::present`], in Rust:
 //! the swap is the scene's seal (`scene_step`'s observer after
 //! `RENDER_FRAME`), so the guest's present, which calls `Swap`, never runs.
@@ -209,11 +210,12 @@ impl Feature for RenderFrame {
         b.raw().implement(&points::RENDER_PRESENT, "render: a frame loop's present", move |cpu, ctx, _| {
             loop_present(&me, cpu, ctx)
         }).replaces_guest();
-        // The frame step's guest calls stay in the lift.
+        // The views and the frame outside one are Rust
+        // ([`crate::one_frame`]); the frame step's other guest calls stay
+        // in the lift.
+        crate::one_frame::install(b);
         for (target, name) in [
             (self.addrs.world_skip, "render_frame_world_skip"),
-            (self.addrs.views, "render_frame_views"),
-            (self.addrs.outside_view, "render_frame_outside_view"),
             (self.addrs.frame_wait, "render_frame_wait"),
         ] {
             b.calls_guest_at(target, name);

@@ -368,7 +368,14 @@ fn view_inputs(cameras: &Cameras, slot: SlotAt, size: (u32, u32)) -> ViewInputs 
     }
 }
 
-/// Draws `frame` on `targets` with `cameras` and submits it.
+/// The attachments a frame opens on, bound before its first op.
+pub const FRAME_TARGETS: (TargetRef, TargetRef) = (TargetRef::SceneColour, TargetRef::SceneDepth);
+
+/// The frame's opening clear: opaque black, depth 1, stencil 0.
+pub const FRAME_CLEAR: Clear = Clear { color: Some([0.0, 0.0, 0.0, 1.0]), depth: Some(1.0), stencil: Some(0) };
+
+/// Draws `frame` on `targets` with `cameras` and submits it: the frame's
+/// targets cleared ([`FRAME_TARGETS`], [`FRAME_CLEAR`]), then its ops.
 pub(crate) fn walk(
     gpu: &Gpu<'_>,
     targets: &mut Targets,
@@ -383,6 +390,10 @@ pub(crate) fn walk(
     let mut extra = graph_stages(ops, cameras, scene);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
     let mut walk = Walk::new(gpu, targets, lighting, scene.id);
+    // The graph opens every frame on the scene's targets, cleared: no
+    // guest view setup binds or clears them (`render_bridge::one_frame`).
+    let (colour, depth) = FRAME_TARGETS;
+    walk.clear(colour, depth, FRAME_CLEAR);
     for (i, op) in ops.iter_mut().enumerate() {
         walk.op(op, &view);
         for (slot, mut stage) in extra.remove(&i).unwrap_or_default() {

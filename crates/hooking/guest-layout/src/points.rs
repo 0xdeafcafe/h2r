@@ -1166,7 +1166,7 @@ points! { ALL;
     /// `render_game_views`: builds the per-player view records and cameras,
     /// then calls `render_views` (from `0x00223714`). No arguments; it
     /// keeps one local and four saved registers, `ret`.
-    /// `render_bridge::native_scene_lists::view_records` implements it.
+    /// `render_bridge::one_frame` implements it.
     RENDER_GAME_VIEWS @ 0x0022_34e0: [fn() ret 0]; "docs/graphics/native-visibility.md";
     /// `render_views`: begin-frame setup, the loop over view records, end of
     /// drawing.
@@ -1242,7 +1242,7 @@ points! { ALL;
     /// The frame outside a game view: the menus, the loading screen and
     /// the movie, through `0x0002c8a0`. No arguments, `ret`. Called by the
     /// frame step and the map load's two frame loops (`0x00163a1a`,
-    /// `0x00163acd`).
+    /// `0x00163acd`). `render_bridge::one_frame` implements it.
     RENDER_OUTSIDE_VIEW @ 0x0022_32a0: [fn() ret 0]; "docs/graphics/retire-d3d-display.md";
     /// The view begin (`render_views` `0x0002b5d0` and the outside-view
     /// frames `0x0002c8a0`, `0x0002ca00`): copies the 0x18-byte record at EAX
@@ -1268,6 +1268,13 @@ points! { ALL;
     /// with the callback `0x002233a0`, the frame wait and the present.
     /// One stack argument, `ret 4`.
     RENDER_FRAME_LOOP @ 0x0012_b6f0: [opaque]; "docs/graphics/retire-d3d-display.md";
+    /// The frame loop's view, from `0x0012b6f0` (`0x0012b77b`): the view
+    /// setup, its draw callback `0x002233a0` and the view end.
+    /// `render_bridge::one_frame` implements it.
+    RENDER_LOOP_VIEW @ 0x0002_ca00: [opaque]; "docs/graphics/render-loop.md";
+    /// A view with its own `render_scene_passes`, from `0x002b0e12`.
+    /// `render_bridge::one_frame` implements it.
+    RENDER_SIDE_VIEW @ 0x0002_c560: [opaque]; "docs/graphics/render-loop.md";
     /// `render_scene_passes`: the scene pass sequence of one view.
     RENDER_SCENE_PASSES @ 0x0002_bcd0: [opaque]; "docs/graphics/e3-lighting.md";
     /// The water end after the scene's layer 6 (`0x0002c132`): the ocean

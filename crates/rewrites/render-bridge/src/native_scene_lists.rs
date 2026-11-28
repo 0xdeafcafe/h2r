@@ -16,7 +16,6 @@ pub use setup::{DisplayGeometry, DisplaySection, display_model};
 mod regions;
 mod sphere_regions;
 mod transparents;
-pub(crate) mod view_records;
 pub(crate) mod visibility_setup;
 mod window;
 pub(crate) use transparents::{bsp as transparent_bsp, display_sort_key};
@@ -161,7 +160,6 @@ impl Feature for ScaledSceneLists {
         // while it is on.
         let visibility = true;
         crate::scene_step::set_native_visibility(visibility);
-        view_records::install(b, visibility);
         visibility_setup::install(b, visibility);
         engine::light_frusta::arm::set_on(visibility);
         if visibility {
