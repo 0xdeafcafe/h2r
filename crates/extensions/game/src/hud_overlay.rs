@@ -37,7 +37,7 @@ struct MenuArt {
 
 /// The map whose overlay assets are held, the assets (one generation a
 /// map, so the resident textures are not replaced between passes), and the
-/// map read for the menus' images once it has loaded.
+/// map read for the menus' images.
 #[derive(Default)]
 struct Slot {
     map: Option<(String, u64)>,
@@ -53,47 +53,32 @@ pub fn assets(mem: &dyn GuestMemory) -> Option<Arc<Mutex<OverlayAssets>>> {
     slot(mem).map(|(_, assets)| assets)
 }
 
-/// The slot for the loaded map: its read for the menus' images, once
-/// loaded, and its overlay assets; starts the read at the first ask on a
-/// map; `None` with no map loaded.
-fn slot(mem: &dyn GuestMemory) -> Option<(Option<Arc<Mutex<MenuArt>>>, Arc<Mutex<OverlayAssets>>)> {
+/// The slot for the loaded map: its read for the menus' images and its
+/// overlay assets; `None` with no map loaded. The first ask on a map reads
+/// it on the calling thread, as the game has its bitmaps once the map is
+/// loaded: the first frame that draws the map's widgets has their images.
+/// A loaded map that does not open panics by name.
+fn slot(mem: &dyn GuestMemory) -> Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<OverlayAssets>>)> {
     let name = crate::health::loaded_map_name(mem).ok().filter(|n| !n.is_empty())?;
     let generation = render_bridge::native_map_work::generation();
     let mut slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.map.as_ref().is_none_or(|(n, g)| *n != name || *g != generation) {
-        slot.map = Some((name.clone(), generation));
-        slot.art = None;
-        slot.assets = Arc::new(Mutex::new(OverlayAssets { generation, ..OverlayAssets::default() }));
-        spawn_load(name, generation);
-    }
-    Some((slot.art.clone(), slot.assets.clone()))
-}
-
-/// Reads map `name` off the game thread for the menus' images.
-fn spawn_load(name: String, generation: u64) {
-    let spawned = std::thread::Builder::new().name("menu overlay load".into()).spawn(move || {
+    if slot.art.is_none() || slot.map.as_ref().is_none_or(|(n, g)| *n != name || *g != generation) {
         let art = match crate::native_map::open(&name) {
             Ok((map, files)) => MenuArt { map, art: Art::new(files) },
-            Err(e) => {
-                eprintln!("menu overlay: {name}: the map did not open ({e}); the game draws its bitmaps");
-                return;
-            }
+            Err(e) => unimplemented!("menu overlay: {name}: the loaded map does not open ({e})"),
         };
-        let mut slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.map.as_ref().is_some_and(|(n, g)| *n == name && *g == generation) {
-            slot.art = Some(Arc::new(Mutex::new(art)));
-        }
-    });
-    if let Err(e) = spawned {
-        eprintln!("menu overlay: {e}: the map did not open; the game draws its bitmaps");
+        slot.map = Some((name, generation));
+        slot.art = Some(Arc::new(Mutex::new(art)));
+        slot.assets = Arc::new(Mutex::new(OverlayAssets { generation, ..OverlayAssets::default() }));
     }
+    let art = slot.art.clone()?;
+    Some((art, slot.assets.clone()))
 }
 
 /// Runs `f` on the map read for the overlay's images (the loaded map's):
-/// `None` while it loads or with no map loaded.
+/// `None` with no map loaded.
 pub(crate) fn with_art_map<T>(mem: &dyn GuestMemory, f: impl FnOnce(&mut NativeMap) -> T) -> Option<T> {
     let (art, _) = slot(mem)?;
-    let art = art?;
     let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut a.map))
 }
@@ -101,8 +86,8 @@ pub(crate) fn with_art_map<T>(mem: &dyn GuestMemory, f: impl FnOnce(&mut NativeM
 /// Places `part` (HUD quads whose stages name bitmap images), tagged
 /// [`ViewSlot::Hud`], at this
 /// point in the frame with the map's assets, its images decoded first:
-/// whether it was placed. While the map loads, or when an image does
-/// not decode, nothing is placed.
+/// whether it was placed. With no map loaded, or when an image does not
+/// decode, nothing is placed.
 pub(crate) fn place_hud(mem: &mut dyn GuestMemory, part: Overlay) -> bool {
     place_slotted(mem, part, ViewSlot::Hud)
 }
@@ -115,7 +100,7 @@ pub(crate) fn place_ui(mem: &mut dyn GuestMemory, part: Overlay) -> bool {
 
 fn place_slotted(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot) -> bool {
     part.set_slot(view);
-    let Some((Some(art), assets)) = slot(mem) else { return false };
+    let Some((art, assets)) = slot(mem) else { return false };
     {
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
         if !decode_images(&mut a, &part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
@@ -478,16 +463,15 @@ pub fn place_tail(mem: &mut dyn GuestMemory, overlay: Overlay) -> bool {
 /// A run of menu widgets (`render_bridge::native_hud::ui_overlay`), drawn
 /// from the overlay at this point in the frame with the map's assets:
 /// whether it was placed. The bitmap images its quads name are decoded
-/// first, from the map read for the menus; while that loads, or when an
-/// image does not decode, the run is not placed and the game draws it.
+/// first, from the map read for the menus; an image that does not decode
+/// panics by name.
 pub fn place_menu(
     mem: &mut dyn GuestMemory,
     part: &Arc<Overlay>,
 ) -> bool {
-    let Some((art, assets)) = slot(mem) else { unimplemented!("menus: pass: no overlay assets for this map") };
+    let Some((art, assets)) = slot(mem) else { unimplemented!("menus: pass: no map is loaded") };
     let bitmaps = part.items.iter().any(|i| matches!(i.material.texture, OverlayTexture::Bitmap { .. }));
     if bitmaps {
-        let Some(art) = art else { unimplemented!("menus: pass: no map art to decode bitmaps from") };
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(why) = decode_named(&mut a, part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
             unimplemented!("menus: pass: {why}");
