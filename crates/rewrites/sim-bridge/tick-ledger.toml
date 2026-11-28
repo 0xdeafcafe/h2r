@@ -6,6 +6,6 @@
 # `h2 agent call sim.ledger` shows the live counts.
 
 [guest_phases]
-menu = 22
-multiplayer = 22
-campaign = 22
+menu = 21
+multiplayer = 21
+campaign = 21

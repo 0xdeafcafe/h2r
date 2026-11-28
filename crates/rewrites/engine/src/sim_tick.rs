@@ -87,7 +87,8 @@ pub const SYSTEMS: &[System] = &[
     guest(0x000c_1400, "lights"),
     // The game engine's round countdown and end, crate::post_game.
     rust(0x0015_ca10, "post_game"),
-    guest(0x0014_d8b0, "players_after"),
+    // The players' counters, replies and records, crate::players_after.
+    rust(0x0014_d8b0, "players_after"),
     guest(0x001d_f500, "state_4f55ec_update"),
     guest(0x0013_8e40, "game_over_check"),
     guest(0x0013_8eb0, "script_globals_step"),
@@ -493,6 +494,10 @@ pub async fn run_rows(
             let sim = if isolate { cx.write(|m| PRESENT_SEEDS.swap_in(m)) } else { None };
             let guest = !bodies.runs(phase)
                 || match phase.entry {
+                    crate::players_after::ENTRY => {
+                        crate::players_after::run(&cx, RECORD_SIZE).await?;
+                        false
+                    }
                     crate::players_before::ENTRY => {
                         crate::players_before::run(&cx, RECORD_SIZE, record).await?;
                         false
@@ -693,6 +698,7 @@ mod tests {
         assert!(!targets_of(&run).contains(&crate::post_game::ENTRY));
         assert!(!targets_of(&run).contains(&crate::players_phases::FIRST_PERSON));
         assert!(!targets_of(&run).contains(&crate::players_before::ENTRY));
+        assert!(!targets_of(&run).contains(&crate::players_after::ENTRY));
         assert_eq!(l.total_calls(), guest_phases() as u64);
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         assert!(!targets.contains(&EFFECTS));
