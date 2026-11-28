@@ -179,6 +179,12 @@ pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
+/// The bound target (colour and depth headers, then the viewport the
+/// guest last set) as the target host keeps it; `None` with no host.
+pub fn bound() -> Option<[u32; 8]> {
+    host()?.bound()
+}
+
 pub(crate) fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }

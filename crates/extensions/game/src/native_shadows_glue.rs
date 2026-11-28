@@ -155,21 +155,19 @@ impl Stage for ShadowFilterPass {
 }
 
 impl Host for Glue {
-    fn parent(&self, _site: Option<Site>, _identity: Option<[u32; 2]>) {
-        unimplemented!("shadows: layer owner from the device's bound draws")
-    }
+    // The owner, entry and layer-target calls bound the guest's resolved
+    // draws on the device to a light or object. The scene draws every
+    // shadow layer whole from its gathered groups (`draw_scene`, and the
+    // object list `0x335e0` is a cut producer), and the filter is a stage
+    // pushed at its call, so no guest draw is left to bind and these keep
+    // no state: the guest's own begin, clear and end still run.
+    fn parent(&self, _site: Option<Site>, _identity: Option<[u32; 2]>) {}
 
-    fn entry(&self, _mem: &mut dyn GuestMemory, _entry: Option<Entry>) {
-        unimplemented!("shadows: geometry entry from the device's bound draws")
-    }
+    fn entry(&self, _mem: &mut dyn GuestMemory, _entry: Option<Entry>) {}
 
-    fn begin(&self, _mem: &mut dyn GuestMemory, _layer: Layer) {
-        unimplemented!("shadows: layer targets from the device")
-    }
+    fn begin(&self, _mem: &mut dyn GuestMemory, _layer: Layer) {}
 
-    fn end(&self, _mem: &mut dyn GuestMemory, _site: Site, _layer: u32) {
-        unimplemented!("shadows: layer targets from the device")
-    }
+    fn end(&self, _mem: &mut dyn GuestMemory, _site: Site, _layer: u32) {}
 
     fn filter(
         &self,
