@@ -6,7 +6,8 @@
 //! whose block holds a unit, checks its two weapon slots. The leaf work
 //! (`0x16896f`, `0x1682bf`, `0xcbd50`, `0x167e86`, `0x166d75`) stays the
 //! lifted functions, one guest call each. Phase 1 (`players_before` `0x14d3a0`) is
-//! [`crate::players_before`]; phase 18 (`players_after` `0x14d8b0`) is still guest.
+//! [`crate::players_before`]; phase 18 (`players_after` `0x14d8b0`) is
+//! [`crate::players_after`].
 //!
 //! The guest body, whole (`0x165dc1..0x165e9e`, read from `h2 disasm`).
 //! `F` is the block `[0x4e9bc8] + 0x20cc * user`, `P` the players

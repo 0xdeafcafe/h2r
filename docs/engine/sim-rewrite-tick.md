@@ -45,12 +45,13 @@ a rate becomes a step; no row holds a literal 30.
 
 Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
 with the record's bytes reserved below the call's stack); a Rust phase is a
-body in the driver. Seven phases are Rust; the other 22 are guest calls,
+body in the driver. Eight phases are Rust; the other 21 are guest calls,
 and `tick-ledger.toml` counts them:
 
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
 | 1 `players_before` `0x14d3a0` | `engine/src/players_before.rs` | twenty leaves: the spawn checks and calls, the seat checks, the per-player record replies |
+| 18 `players_after` `0x14d8b0` | `engine/src/players_after.rs` | sixteen leaves: the controls, the hold test, the reply build and send, the fades and sounds, the record test and use, the per-player steps |
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | the six AI systems and the teardown |
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | `HS_THREAD_EXECUTE` `0x209850` per thread; its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
