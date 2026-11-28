@@ -1365,3 +1365,35 @@ fn the_replacing_features_are_replaced_in_every_profile() {
         assert!(!replaced.contains_key(&call), "{call:#x}");
     }
 }
+
+/// Every native continuation a profile's hooks resume at lies in a function
+/// the lift keeps (docs/lifter/lift-pruning.md, "Boot safety"): otherwise
+/// the install refuses with `requires image resume`. Needs `$H2_XBE`.
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn every_hook_resume_site_is_in_a_kept_function() {
+    let data = std::fs::read(std::env::var_os("H2_XBE").expect("set H2_XBE")).unwrap();
+    let x = xbe::Xbe::parse(&data).unwrap();
+    let a = analyze::analyze(&x).unwrap();
+    let entries = a.functions.keys().copied().collect();
+    let replaced = super::lift_replaced(&entries);
+    let keep = replaced.keep(&x, &a);
+    let graph = analyze::prune::Graph::build(&x, &a);
+    let mut missing = Vec::new();
+    for plan in super::profiles::profile_plans() {
+        for chain in plan.chains.values() {
+            for hook in chain.hooks() {
+                let (resume, generated) = hook.continuation_sites();
+                for &site in resume.iter().chain(generated) {
+                    let owner = graph.interior.get(&site).copied().or_else(|| graph.functions.range(..=site).next_back().map(|(&f, _)| f));
+                    if !owner.is_some_and(|o| keep.kept.contains(&o)) {
+                        missing.push(format!("{} {site:#x} in {:#x?}: {}", chain.point.name, owner, owner.map(|o| analyze::prune::why(&graph, &keep, o)).unwrap_or_default()));
+                    }
+                }
+            }
+        }
+    }
+    missing.sort();
+    missing.dedup();
+    assert!(missing.is_empty(), "resume sites in dropped code:\n{}", missing.join("\n"));
+}
