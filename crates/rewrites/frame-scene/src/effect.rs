@@ -44,6 +44,9 @@ pub struct EffectMaterial {
     pub flags: u8,
     /// Block `+0x2e`: bit 0 point filter, bit 1 clamp U, bit 2 clamp V.
     pub map_flags: u8,
+    /// The device's blend colour (a `D3DCOLOR`, the game's word
+    /// `0x004b8328`) when the draw's blend mode took it (8 and 9); 0 else.
+    pub blend_colour: u32,
 }
 
 /// One effect quad (`0x0004b252`).
@@ -194,7 +197,7 @@ impl SceneBuilder {
 mod tests {
     use super::*;
 
-    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0 };
+    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0, blend_colour: 0 };
 
     fn particle(system: u16, particle: u16) -> EffectItem {
         EffectItem::Particle(ParticleQuad { system, particle, registers: [None; REGISTERS] })

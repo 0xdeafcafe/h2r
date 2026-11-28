@@ -163,6 +163,8 @@ struct Ready {
     group: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     count: u32,
+    /// The device's blend colour, for the constant-colour blend modes.
+    constant: wgpu::Color,
 }
 
 impl RibbonStage {
@@ -204,7 +206,7 @@ impl RibbonStage {
             used.push(bitmap);
             let draw = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("ribbon draw"),
-                contents: bytemuck::bytes_of(&[material.blend as u32, 0u32, 0, 0]),
+                contents: bytemuck::bytes_of(&[material.blend as u32, u32::from(material.flags >> 1 & 1), 0u32, 0]),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
             let group = pipeline.bind(device, &view, &draw, &texture, &sampler);
@@ -213,7 +215,7 @@ impl RibbonStage {
                 contents: bytes,
                 usage: wgpu::BufferUsages::VERTEX,
             });
-            ready.push(Ready { pipeline, group, vertices: buffer, count: vertices });
+            ready.push(Ready { pipeline, group, vertices: buffer, count: vertices, constant: ribbon_draw::blend_constant(material.blend_colour) });
         }
         held.textures.retain(|(b, _)| used.iter().any(|u| Arc::ptr_eq(u, b)));
         drop(held);
@@ -251,6 +253,7 @@ impl RibbonStage {
                 let [x, y, w, h] = viewport;
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
                 for r in &ready {
+                    pass.set_blend_constant(r.constant);
                     r.pipeline.draw(&mut pass, &r.group, &r.vertices, r.count);
                 }
             }),
@@ -291,7 +294,7 @@ mod tests {
         }
     }
 
-    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0 };
+    const MATERIAL: EffectMaterial = EffectMaterial { bitmap: 0xe000_0002, image: 0, blend: 0, flags: 0, map_flags: 0, blend_colour: 0 };
 
     fn ribbon() -> EffectItem {
         EffectItem::Ribbon(Ribbon { effect: 1, vertices: vec![0; 24 * 4], stride: 24, material: MATERIAL })

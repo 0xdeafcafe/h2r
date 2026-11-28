@@ -33,8 +33,9 @@ fn factor(d3d: u32) -> Result<wgpu::BlendFactor, &'static str> {
         0x306 => F::Dst,
         0x307 => F::OneMinusDst,
         0x308 => F::SrcAlphaSaturated,
-        // The device's blend colour, which no setup models.
-        0x8001 | 0x8002 => return Err("blend_constant"),
+        // The device's blend colour, set per draw (`blend_constant`).
+        0x8001 => F::Constant,
+        0x8002 => F::OneMinusConstant,
         _ => return Err("blend_factor"),
     })
 }
@@ -67,14 +68,18 @@ pub fn blend_state(mode: i16) -> Result<Option<wgpu::BlendState>, &'static str> 
     Ok(Some(wgpu::BlendState { color: component, alpha: component }))
 }
 
-/// What `material` asks of a draw beyond its blend: the three-stage
-/// combiner (`flags` bit 1) is not modelled, and the mode must have a
-/// blend.
+/// What `material` asks of a draw beyond its blend: the mode must have a
+/// blend. The three-stage combiner (`flags` bit 1) is the shader's.
 pub fn check(material: &EffectMaterial) -> Result<(), &'static str> {
-    if material.flags & 2 != 0 {
-        return Err("combiner_three_stage");
-    }
     blend_state(material.blend).map(|_| ())
+}
+
+/// The blend constant of a draw whose device blend colour is the
+/// `D3DCOLOR` `argb` (modes 8 and 9 read it as source and destination
+/// factor).
+pub fn blend_constant(argb: u32) -> wgpu::Color {
+    let channel = |shift: u32| f64::from((argb >> shift) & 0xff) / 255.0;
+    wgpu::Color { r: channel(16), g: channel(8), b: channel(0), a: channel(24) }
 }
 
 /// The sampler `material`'s map flags set on stage 0: bit 1 clamps U, bit
@@ -219,18 +224,25 @@ mod tests {
     #[test]
     fn mode_ten_is_opaque_and_the_unmodelled_modes_are_named() {
         assert_eq!(blend_state(10), Ok(None));
-        assert_eq!(blend_state(8), Err("blend_constant"));
-        assert_eq!(blend_state(9), Err("blend_constant"));
         assert_eq!(blend_state(11), Err("blend_mode"));
         assert_eq!(blend_state(12), Err("blend_mode"));
         assert_eq!(blend_state(-1), Err("blend_mode"));
     }
 
     #[test]
-    fn the_three_stage_combiner_is_a_named_refusal() {
-        let m = EffectMaterial { bitmap: 1, image: 0, blend: 0, flags: 0, map_flags: 0 };
+    fn the_constant_modes_blend_by_the_device_colour() {
+        assert_eq!(parts(8), (F::Constant, F::OneMinusConstant, O::Add));
+        assert_eq!(parts(9), (F::OneMinusConstant, F::Constant, O::Add));
+        let c = blend_constant(0x8040_ff00);
+        assert_eq!((c.a, c.r, c.g, c.b), (f64::from(0x80) / 255.0, f64::from(0x40) / 255.0, 1.0, 0.0));
+    }
+
+    #[test]
+    fn the_three_stage_combiner_and_the_constant_modes_have_pipelines() {
+        let m = EffectMaterial { bitmap: 1, image: 0, blend: 0, flags: 0, map_flags: 0, blend_colour: 0 };
         assert_eq!(check(&m), Ok(()));
-        assert_eq!(check(&EffectMaterial { flags: 2, ..m }), Err("combiner_three_stage"));
-        assert_eq!(check(&EffectMaterial { blend: 8, ..m }), Err("blend_constant"));
+        assert_eq!(check(&EffectMaterial { flags: 2, ..m }), Ok(()));
+        assert_eq!(check(&EffectMaterial { blend: 8, ..m }), Ok(()));
+        assert_eq!(check(&EffectMaterial { blend: 11, ..m }), Err("blend_mode"));
     }
 }

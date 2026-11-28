@@ -14,7 +14,7 @@ struct View {
 }
 
 struct Draw {
-    // x: the blend mode.
+    // x: the blend mode; y: 1 for the three-stage combiner.
     mode: vec4<u32>,
 }
 
@@ -61,12 +61,19 @@ fn vs_plain(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>) -> Out
 // vertex colour for rgb, and the bitmap's alpha for alpha. The mode adds
 // a stage: 0 and 7 times the vertex alpha into alpha; 1, 5 fade the rgb
 // to white by the vertex alpha, 2 to grey; 3, 4, 6 and 7 times it into
-// rgb. The others add an empty stage.
+// rgb. The others (8 to 11) add an empty stage.
 fn combined(in: Out) -> vec4<f32> {
     let t = textureSample(bitmap, bitmap_sampler, in.uv);
     let c = t * in.colour;
     let mode = draw.mode.x;
     var rgb = c.rgb;
+    if (draw.mode.y != 0u) {
+        // Three stages (material block flag bit 1): the bitmap squared,
+        // squared again, then blended to the bitmap by the vertex colour:
+        // (1 - v) * t^4 + v * t.
+        let t2 = t.rgb * t.rgb;
+        rgb = (vec3<f32>(1.0) - in.colour.rgb) * (t2 * t2) + in.colour.rgb * t.rgb;
+    }
     var alpha = t.a;
     if (mode == 0u || mode == 7u) {
         alpha = c.a;
