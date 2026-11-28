@@ -554,10 +554,10 @@ mod tests {
         for (i, v) in point.into_iter().enumerate() {
             set(m, at + 0xc + 4 * i as u32, v);
         }
-        for o in [0x13, 0x17] {
-            m.set_u8(at + 8 + o, 255).unwrap();
-        }
-        m.set_u32(at + 8 + 0x14, 0x00ff_ffff).unwrap();
+        m.set_u8(at + 8 + 0x13, 255).unwrap();
+        // The tint's dword at `+0x14` carries the alpha byte (`+0x17`) as
+        // its top byte; the callback masks it off for the colour.
+        m.set_u32(at + 8 + 0x14, 0xffff_ffff).unwrap();
         m.set_u32(fl::COUNT, index + 1).unwrap();
     }
 
