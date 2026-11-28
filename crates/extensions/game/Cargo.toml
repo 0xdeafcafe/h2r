@@ -59,6 +59,7 @@ engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
 toml = { workspace = true }
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 font = { path = "../../formats/font" }
+ui-raster = { path = "../../formats/ui-raster" }
 # Our added game variant choices (variant_options, docs/game/game-options.md).
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true

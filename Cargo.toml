@@ -135,6 +135,11 @@ opt-level = 2
 [profile.dev.package.iced-x86]
 opt-level = 2
 
+# The UI preview's canvas and blur: the tests that render every screen state
+# spend their time here, minutes unoptimised.
+[profile.dev.package.ui-raster]
+opt-level = 2
+
 # Small codec and checksum crates that tests push whole images and maps
 # through. Unoptimised they run 10 to 50 times slower, and they compile in
 # seconds either way.

@@ -28,6 +28,7 @@ crate needs another it depends on it directly (`tags` on `map`, `asf` on
 | [settings](settings/) | Host settings as a schema, one store, one writer for `settings.toml` |
 | [shaders](shaders/) | NV2A vertex microcode and register combiners to WGSL |
 | [tags](tags/) | Tag definitions, codecs, repository and owned domain types |
+| [ui-raster](ui-raster/) | The UI preview's canvas and dialog blur |
 | [variants](variants/) | Game variants: the 0x130-byte record, schema, saved files, editor state |
 | [xbe](xbe/) | Parser for Xbox executables |
 | [xiso](xiso/) | Reader for the Xbox DVD filesystem (XDVDFS) |
