@@ -129,6 +129,24 @@ For each portal of a node's cluster, in the tag's order:
 
 A cluster is visible when a node reaches it. Each cluster's windows are then merged as `0x00172c70` does: per cluster, ascending, its nodes newest first, each merges into the first later one whose union with it is smaller than the merge factor times their two areas, and that one takes the union.
 
+The regions and windows are then listed as `0x001730a0` and `0x00172ee0` list them (`Walk::add_regions`). The nodes are taken in the order made, and a node that is its cluster's newest gives that cluster its region. Then the cluster's nodes, newest first, each take a window slot unless merged. So `Reached::clusters` is in the order of each cluster's newest node, and an object's cluster ordinal is its region's index.
+
+#### Limits
+
+Every pool and list has the guest's size. When one is full, Rust drops what the guest drops, in the guest's order, and the flood still answers. `0x00173130` does not read the walk's answer.
+
+| Limit | Size | When it is full |
+|---|---|---|
+| Projected portals (`0x00173520`) | `0x1400` corners, `0x40` reserved per portal | a portal not yet projected is skipped, and is skipped again each time it is met. A portal culled before its polygon is filled keeps its `0x40`; any other takes its polygon's corners |
+| Nodes (`0x00172840`) | 256, the root included | the portal makes no node; the walk goes on |
+| Node corners | `0x1400`, `0x40` reserved per new node | with under `0x40` free, the portal makes no node |
+| Clipped polygon (`0x0011fc80`, `0x0023a430`) | 64 corners | corners past 64 are dropped from each pass |
+| Queue (ring of 256) | 255 | the node is kept but not walked from. It cannot fill: the 255 nodes the pool has room for besides the root are queued after the root is taken |
+| Regions (`0x00172ee0`) | 128 | the first cluster past it ends the listing, so later clusters get neither region nor windows |
+| Windows (`0x00172ee0`) | 512 | any node met with 512 slots taken ends the listing. A cluster new to the list still gets its region first. A window whose rectangle makes no frustum takes a slot all the same |
+
+One flood makes at most 256 windows, so only a light's faces, which share the lists, reach 512.
+
 The three values the guest's code reads from its data are read from the running image each frame (`guest::tuning`), never committed: the straddle distance (`0x0045e060`, a double), the widening (`0x0045dfa0`) and the merge factor (`0x0043ff08`).
 
 ### The window frusta
@@ -147,6 +165,8 @@ The object spheres, object types, the view's player unit and the split-screen pl
 
 Mode 1 is `0x00132d60`. A start cluster of `0xffff` lists none. A radius (`+0x2a74`) not above `[0x0045dbd8]` lists the start cluster alone. Otherwise `visibility::sphere::sphere_clusters` is the cluster flood `0x0014a5b0` from the start, capacity `0x200`: depth first, through each portal of a cluster to a cluster not yet reached, in the tag's order.
 
+`0x00132d60` makes a region of every cluster the flood returns, with no check against the region list's 128, so `view_clusters` keeps them all. Past 128 the guest's records run into its region index list and windows; Rust does not copy that.
+
 A portal is crossed when the sphere (`+0x2a68`) straddles the portal's plane (its distance under the radius either way), reaches the portal's bounding sphere, and its cross-section on the plane is not wholly outside an edge of the portal's polygon (`0x0023a160`). The polygon is dropped onto the two axes the image's projection rows (`0x00440b94`, read each frame) pick for the normal's largest component. The plane distance and the cross-section radius are taken in double precision, the rest in single, in the guest's order.
 
 An object is listed in mode 1 when `(r + R)² ≥ d²`, `d` from the view's centre to the object's, `R` the view's radius (`0x00132e60`).
@@ -164,7 +184,7 @@ A pass that adds nothing ends it. The result is the smallest row closed under th
 
 ### Objects
 
-`visibility::objects::object_set` is `0x00132220` with its per-object test `0x00133050`. For each visible cluster in the order reached, the first reference partition (heads `[0x004de2e0]`, pool `[0x004de2e4]`) and then the second (`[0x004de2d4]`, `[0x004de2d8]`) are walked. Under view flag `0x400` the first keeps only objects of type 7 (body `+0xaa`).
+`visibility::objects::object_set` is `0x00132220` with its per-object test `0x00133050`. For each visible cluster in region order, the first reference partition (heads `[0x004de2e0]`, pool `[0x004de2e4]`) and then the second (`[0x004de2d4]`, `[0x004de2d8]`) are walked. Under view flag `0x400` the first keeps only objects of type 7 (body `+0xaa`).
 
 | Rule | Detail |
 |---|---|
@@ -173,6 +193,7 @@ A pass that adds nothing ends it. The result is the smallest row closed under th
 | Sky | the sky cluster's objects (`0x004b9ee9`, `0x004686c4`, `0x004b9eec` and the structure's table at `+0xb0`) are added unclipped |
 | No objects | view flag `0x40` lists none |
 | Player unit | the view's player unit is appended when it is not listed, as `0x0003f33c` does |
+| Full list | the list holds one fewer than its capacity. An admitted object past that is dropped, not stamped, and the walk goes on, so the set is the first that fit in the walk's order |
 
 `0x004b9ed8` holds the view's local user index, not a unit. `0x0002b990` maps it to a unit when the user has a player (`[0x004e8c20] + 0xc + 4 · user`) and `0x00155760` answers 0 for the user's camera: kind `0x0023c110` (the first-person camera, `+0xc` of the user's `0x140`-byte record at `0x004e8c44`) with `+0x4` equal to the image's `0.0`. The unit is the player's `+0x2c` (players at `[[0x004e8c24] + 0x44]`, `0x21c` bytes each). Any other case appends nothing (`guest::view_player_unit`). `guest::object_world` reads the references and spheres into Rust-owned maps first.
 
@@ -196,7 +217,7 @@ The light frame (`0x00031c80`) runs the gather `0x001320f0` with EAX 1 for each 
 
 `engine::light_frusta::build` ports `0x000c1d90`: the count and each frustum's 0x108-byte window, basis, lens and points. Step 10 of the light frame (`light_gather::frame`) writes them through the byte arm described under "The shadow arms".
 
-In mode 0, `visibility::light_frusta` derives the six cube lenses or the projected lens from the pose and volume passed to the light's draw. Each lens floods from the light's cluster. The region list is the union across faces, and a sphere can reach any window for its cluster. A projected light with an unusable tangent rectangle declines.
+In mode 0, `visibility::light_frusta` derives the six cube lenses or the projected lens from the pose and volume passed to the light's draw. Each lens floods from the light's cluster. The faces share one region list and one window list, each face adding to them in turn (see "Limits"), and a sphere can reach any window for its cluster. A projected light with an unusable tangent rectangle declines.
 
 The source-window intersection at `0x00132900` writes overlap records at visibility struct `+0x2a98`; Rust does not port it.
 
@@ -238,6 +259,7 @@ A sample compares each byte with the guest's at the guest's return, and each dif
 
 - **Membership and draw order.** The scene's Rust membership sets are ascending, and a consumer that needs the guest's order reads it from a `guest` view.
 - **A decline is a panic.** A view whose record or computation refuses stops the frame, named, so the gap is fixed rather than answered by the guest.
+- **A full list is not a decline.** Each pool and list drops what the guest drops (see "Limits" and "Objects").
 - **Not ported.** The overlap records for light windows against source-view windows (`0x00132900`, a merge over both region lists calling `0x00132780` and `0x001648d0`); cinematic and override cameras, which refuse.
 
 | Decline | Cases |
@@ -246,12 +268,12 @@ A sample compares each byte with the guest's at the guest's return, and each dif
 | `layout` | counts, links or indices past the guest's arrays (more than 512 clusters or portals, more than 64 corners a portal, a short second table, projection rows past 2) |
 | `mode` | an unknown mode |
 | `camera` | a camera that makes no lens |
-| `overflow` | a limit where the guest drops by its own order (256 nodes, 255 queued, the corner pools, 128 regions, 512 windows, a full object list) |
 
 ## Evidence
 
 - The flood, the projection, the facing test, the merge, the mode 2 copy, the computed row, the window frusta, the sphere mode, the view setup and the camera and lens builders: **Code**, read in the disassembly (`h2 disasm`) at the addresses above.
 - The open-portal bits are indexed by portal: **Code** (`0x00172927`).
+- What each full pool and list drops: **Code** (`0x00172840` at `0x001729d9` and `0x00172af2`, `0x00173520` at `0x0017355a` and `0x00173638`, `0x0011fc80`, `0x0023a430`, `0x00173130` ignoring the walk's answer at `0x001732c6`, `0x001730a0`, `0x00172ee0` at `0x00172f10` and `0x00172fad`, `0x00132d60` at `0x00132dc1`). **Test**: the flood's limit tests, `sphere`'s 201-room corridor and `objects`' full list.
 - `0x004b9ed8` holding the view's local user index, and the unit `0x0002b990` appends: **Code** (`0x0002ba10`, `0x0002bc6b`, `0x0002b990`, `0x00155760`).
 - `0x0002fb70` has one caller (`0x0002fd99`): **Code**, a scan of `.text` for calls and jumps to it.
 - `0x0002fb70`'s buffer and registers equal the lifted original's over seeded cameras, extents, override and display states: **Test** (`view_projection_differential`, needs the XBE).

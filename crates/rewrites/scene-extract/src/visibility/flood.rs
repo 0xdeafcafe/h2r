@@ -14,6 +14,10 @@
 //! larger than the two, and each window left makes a frustum objects are
 //! tested against ([`super::frusta`]).
 //!
+//! Every pool and list has the guest's size, and a full one drops what
+//! does not fit where the guest does; none fails the flood
+//! (docs/graphics/native-visibility.md, "Limits").
+//!
 //! The arithmetic is Rust's own: screen units are the projection's
 //! normalised device coordinates, the near clip is the camera's near plane,
 //! and the polygon clip has no tolerance. A set that differs from the
@@ -29,19 +33,32 @@ use super::graph::{Portal, PortalGraph, portal_flags};
 /// A point on the screen, normalised device units (x right, y up).
 pub type Point = [f32; 2];
 
-/// Nodes the guest's pool holds (`0x00172840`'s count against `0x100`).
+/// Nodes the guest's pool holds (`0x00172840`'s count against `0x100`):
+/// a portal met with the pool full makes no node.
 pub const MAX_NODES: usize = 256;
-/// Nodes its ring queue holds at once (256 slots, one kept free).
+/// Nodes its ring queue holds at once (256 slots, one kept free): a node
+/// made with the queue full is kept but not walked from.
 pub const MAX_QUEUED: usize = 255;
-/// Corners its vertex pools hold (`0x1400`, with `0x40` kept free for the
-/// next window); the projected portals have a pool of the same size.
+/// The most corners its vertex pools may hold with room for another window
+/// (`0x1400`, less the `0x40` each new window reserves): past it a portal
+/// makes no node. The projected portals (`0x00173520`) have a pool of the
+/// same size, past which a portal not yet projected is skipped.
 pub const MAX_WINDOW_CORNERS: usize = 0x1400 - 0x40;
-/// Corners one clipped window may have (the clip's output capacity).
+/// Corners a clipped polygon holds (the clips' output capacity, `0x40` to
+/// `0x0011fc80` and `0x0023a2b0`): corners past it are dropped.
 pub const MAX_CORNERS: usize = 0x40;
-/// Visible clusters the region list holds (`0x00172ee0`, `0x001733e0`).
+/// Visible clusters the region list holds (`0x00172ee0`, `0x001733e0`):
+/// the first cluster past it ends the region build.
 pub const MAX_REGIONS: usize = 128;
-/// Windows the frustum list holds.
+/// Windows the frustum list holds (`0x00172ee0`): the build ends there.
 pub const MAX_WINDOWS: usize = 0x200;
+
+/// Pushes `p` while `out` holds fewer than [`MAX_CORNERS`].
+fn push_corner<T>(out: &mut Vec<T>, p: T) {
+    if out.len() < MAX_CORNERS {
+        out.push(p);
+    }
+}
 
 /// Values the flood reads from the running image's data, not committed:
 /// the scene step reads them each frame (`super::guest::tuning`).
@@ -239,7 +256,8 @@ fn plane_distance(plane: [f32; 4], p: [f32; 3]) -> f64 {
     ((z * nz + y * ny) + nx * x) - d
 }
 
-/// Clips a view-space polygon to `w >= near`.
+/// Clips a view-space polygon to `w >= near`, at most [`MAX_CORNERS`]
+/// corners (`0x0011fc80` stops at its capacity).
 fn clip_near(points: &[[f32; 3]], near: f32) -> Vec<[f32; 3]> {
     let mut out = Vec::with_capacity(points.len() + 1);
     for (i, &cur) in points.iter().enumerate() {
@@ -247,14 +265,17 @@ fn clip_near(points: &[[f32; 3]], near: f32) -> Vec<[f32; 3]> {
         let (dc, dp) = (cur[2] - near, prev[2] - near);
         if (dc >= 0.0) != (dp >= 0.0) {
             let t = dp / (dp - dc);
-            out.push([
-                prev[0] + t * (cur[0] - prev[0]),
-                prev[1] + t * (cur[1] - prev[1]),
-                near,
-            ]);
+            push_corner(
+                &mut out,
+                [
+                    prev[0] + t * (cur[0] - prev[0]),
+                    prev[1] + t * (cur[1] - prev[1]),
+                    near,
+                ],
+            );
         }
         if dc >= 0.0 {
-            out.push(cur);
+            push_corner(&mut out, cur);
         }
     }
     out
@@ -294,6 +315,13 @@ fn foot_inside(portal: &Portal, eye: [f32; 3], distance: f64) -> bool {
 /// near plane, beyond the far one, or wholly clipped away with the camera
 /// off its plane.
 pub fn project(portal: &Portal, lens: &Lens, tuning: &Tuning) -> Option<Projected> {
+    project_costed(portal, lens, tuning).0
+}
+
+/// [`project`] and the corners it takes from the projection pool: a
+/// portal culled before its polygon is filled keeps the [`MAX_CORNERS`]
+/// `0x00173520` reserves, any other its polygon's corners.
+fn project_costed(portal: &Portal, lens: &Lens, tuning: &Tuning) -> (Option<Projected>, usize) {
     let distance = plane_distance(portal.plane, lens.position);
     let view: Vec<[f32; 3]> = portal.vertices.iter().map(|&v| lens.to_view(v)).collect();
     let clipped = if view.is_empty() {
@@ -303,7 +331,7 @@ pub fn project(portal: &Portal, lens: &Lens, tuning: &Tuning) -> Option<Projecte
     };
     let (facing, inside) = if distance.abs() > tuning.straddle {
         match clipped.len() {
-            0 => return None,
+            0 => return (None, MAX_CORNERS),
             1 | 2 => (Facing::Straddle, false),
             _ if distance < 0.0 => (Facing::Back, false),
             _ => (Facing::Front, false),
@@ -311,7 +339,7 @@ pub fn project(portal: &Portal, lens: &Lens, tuning: &Tuning) -> Option<Projecte
     } else {
         let inside = foot_inside(portal, lens.position, distance);
         if !inside && clipped.is_empty() {
-            return None;
+            return (None, MAX_CORNERS);
         }
         (Facing::Straddle, inside)
     };
@@ -330,14 +358,18 @@ pub fn project(portal: &Portal, lens: &Lens, tuning: &Tuning) -> Option<Projecte
         }
         polygon = rect.corners();
     }
+    let cost = polygon.len();
     if nearest > lens.far {
-        return None;
+        return (None, cost);
     }
-    Some(Projected {
-        facing,
-        rect,
-        polygon,
-    })
+    (
+        Some(Projected {
+            facing,
+            rect,
+            polygon,
+        }),
+        cost,
+    )
 }
 
 fn signed_area(points: &[Point]) -> f32 {
@@ -349,7 +381,8 @@ fn signed_area(points: &[Point]) -> f32 {
     sum * 0.5
 }
 
-/// `subject` clipped to the convex `window`, either winding.
+/// `subject` clipped to the convex `window`, either winding. Each edge's
+/// pass keeps its first [`MAX_CORNERS`] corners, as `0x0023a430` does.
 pub fn clip(subject: &[Point], window: &[Point]) -> Vec<Point> {
     let area = signed_area(window);
     if window.len() < 3 || area == 0.0 || !area.is_finite() {
@@ -370,13 +403,16 @@ pub fn clip(subject: &[Point], window: &[Point]) -> Vec<Point> {
             let (dc, dp) = (side(cur), side(prev));
             if (dc >= 0.0) != (dp >= 0.0) {
                 let t = dp / (dp - dc);
-                out.push([
-                    prev[0] + t * (cur[0] - prev[0]),
-                    prev[1] + t * (cur[1] - prev[1]),
-                ]);
+                push_corner(
+                    &mut out,
+                    [
+                        prev[0] + t * (cur[0] - prev[0]),
+                        prev[1] + t * (cur[1] - prev[1]),
+                    ],
+                );
             }
             if dc >= 0.0 {
-                out.push(cur);
+                push_corner(&mut out, cur);
             }
         }
     }
@@ -403,10 +439,13 @@ impl OpenPortals {
 /// What a flood or a set saw.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reached {
-    /// Visible clusters, in the order they were first reached.
+    /// Visible clusters, in the guest's region order: for the flood, the
+    /// order of each cluster's newest node ([`Walk::add_regions`]).
     pub clusters: Vec<u16>,
-    /// The windows left after merging, which the object frusta are built
-    /// from. Empty for the potentially visible set, which does not clip.
+    /// The windows left after merging, in the guest's window order, which
+    /// the object frusta are built from. A window whose rectangle makes no
+    /// frustum is kept: it takes a slot of the guest's list all the same.
+    /// Empty for the potentially visible set, which does not clip.
     pub windows: Vec<(u16, Rect)>,
 }
 
@@ -417,7 +456,14 @@ struct Node {
     crossed: [u32; 16],
 }
 
-/// The portal flood from `start` (mode 0).
+/// The nodes one flood made, in the order it made them, and each node's
+/// window after the merge (`None` once merged into another).
+pub struct Walk {
+    nodes: Vec<Node>,
+    windows: Vec<Option<Rect>>,
+}
+
+/// The portal flood from `start` (mode 0): the walk, then its regions.
 pub fn flood(
     graph: &PortalGraph,
     lens: &Lens,
@@ -425,6 +471,21 @@ pub fn flood(
     open: &OpenPortals,
     start: u16,
 ) -> Result<Reached, Decline> {
+    let mut reached = Reached::default();
+    walk(graph, lens, tuning, open, start)?.add_regions(&mut reached);
+    Ok(reached)
+}
+
+/// `0x00172840` and the merge `0x00172c70`: the nodes from `start`. A full
+/// pool or queue drops what the guest's walk drops, in its order, and the
+/// walk goes on (`0x00173130` does not read the walk's answer).
+pub fn walk(
+    graph: &PortalGraph,
+    lens: &Lens,
+    tuning: &Tuning,
+    open: &OpenPortals,
+    start: u16,
+) -> Result<Walk, Decline> {
     if usize::from(start) >= graph.clusters.len() {
         return Err(Decline::layout());
     }
@@ -445,11 +506,13 @@ pub fn flood(
             let portal = &graph.portals[usize::from(p)];
             let slot = &mut projected[usize::from(p)];
             if slot.is_none() {
+                // `0x00173520` answers null with its pool full, and caches
+                // nothing: the portal is skipped each time it is met.
                 if projected_corners > MAX_WINDOW_CORNERS {
-                    return Err(Decline::Overflow);
+                    continue;
                 }
-                let made = project(portal, lens, tuning);
-                projected_corners += made.as_ref().map_or(0, |m| m.polygon.len());
+                let (made, cost) = project_costed(portal, lens, tuning);
+                projected_corners += cost;
                 *slot = Some(made);
             }
             let Some(Some(view)) = slot.as_ref() else {
@@ -473,15 +536,14 @@ pub fn flood(
             if !crossable || !view.rect.overlaps(&nodes[n].rect) {
                 continue;
             }
+            // A full node pool, or a vertex pool without room for another
+            // window, makes no node through this portal.
             if nodes.len() >= MAX_NODES || corners > MAX_WINDOW_CORNERS {
-                return Err(Decline::Overflow);
+                continue;
             }
             let polygon = clip(&view.polygon, &nodes[n].polygon);
             if polygon.len() < 3 {
                 continue;
-            }
-            if polygon.len() > MAX_CORNERS {
-                return Err(Decline::Overflow);
             }
             let mut crossed = nodes[n].crossed;
             crossed[word] |= bit;
@@ -492,32 +554,58 @@ pub fn flood(
                 polygon,
                 crossed,
             });
-            if queue.len() >= MAX_QUEUED {
-                return Err(Decline::Overflow);
+            // With the ring full the node stays, its cluster reached, but
+            // is not walked from.
+            if queue.len() < MAX_QUEUED {
+                queue.push_back(nodes.len() - 1);
             }
-            queue.push_back(nodes.len() - 1);
         }
-    }
-    let mut clusters: Vec<u16> = Vec::new();
-    for node in &nodes {
-        if !clusters.contains(&node.cluster) {
-            clusters.push(node.cluster);
-        }
-    }
-    if clusters.len() > MAX_REGIONS {
-        return Err(Decline::Overflow);
     }
     let windows = merge(&nodes, tuning);
-    if windows.len() > MAX_WINDOWS {
-        return Err(Decline::Overflow);
+    Ok(Walk { nodes, windows })
+}
+
+impl Walk {
+    /// `0x001730a0` with `0x00172ee0`: for each node in the order made that
+    /// is its cluster's newest, the cluster's region (one per cluster in
+    /// `into`, which a light's faces share), then its nodes newest first,
+    /// each not merged taking a window slot. A new cluster with
+    /// [`MAX_REGIONS`] regions, or any node met with [`MAX_WINDOWS`] slots
+    /// taken, ends the build: what is left gets neither.
+    pub fn add_regions(&self, into: &mut Reached) {
+        let nodes = &self.nodes;
+        let mut newest = std::collections::HashMap::new();
+        for (i, node) in nodes.iter().enumerate() {
+            newest.insert(node.cluster, i);
+        }
+        for (i, node) in nodes.iter().enumerate() {
+            let cluster = node.cluster;
+            if newest[&cluster] != i {
+                continue;
+            }
+            if !into.clusters.contains(&cluster) {
+                if into.clusters.len() >= MAX_REGIONS {
+                    return;
+                }
+                into.clusters.push(cluster);
+            }
+            for j in (0..=i).rev().filter(|&j| nodes[j].cluster == cluster) {
+                if into.windows.len() >= MAX_WINDOWS {
+                    return;
+                }
+                if let Some(rect) = self.windows[j] {
+                    into.windows.push((cluster, rect));
+                }
+            }
+        }
     }
-    Ok(Reached { clusters, windows })
 }
 
 /// `0x00172c70`: per cluster, ascending, its nodes newest first; each node
 /// merges into the first later one in that list whose union with it is
-/// smaller than `merge` times their two areas, which takes the union.
-fn merge(nodes: &[Node], tuning: &Tuning) -> Vec<(u16, Rect)> {
+/// smaller than `merge` times their two areas, which takes the union. Each
+/// node's window, `None` when merged.
+fn merge(nodes: &[Node], tuning: &Tuning) -> Vec<Option<Rect>> {
     let mut by_cluster: Vec<(u16, Vec<usize>)> = Vec::new();
     for (i, node) in nodes.iter().enumerate().rev() {
         match by_cluster.iter_mut().find(|(c, _)| *c == node.cluster) {
@@ -540,11 +628,10 @@ fn merge(nodes: &[Node], tuning: &Tuning) -> Vec<(u16, Rect)> {
             }
         }
     }
-    nodes
-        .iter()
-        .enumerate()
-        .filter(|&(i, _)| !merged[i])
-        .map(|(i, n)| (n.cluster, rects[i]))
+    rects
+        .into_iter()
+        .zip(merged)
+        .map(|(rect, merged)| (!merged).then_some(rect))
         .collect()
 }
 
@@ -797,9 +884,14 @@ pub(crate) mod tests {
         let w = merge(&[a, b, far], &TUNING);
         // Newest first: the far window does not merge with b; b merges into
         // a, which takes the union.
-        assert_eq!(w.len(), 2);
-        assert!(w.contains(&(3, Rect([0.0, 0.6, 0.0, 0.5]))));
-        assert!(w.contains(&(3, Rect([-1.0, -0.9, -1.0, -0.9]))));
+        assert_eq!(
+            w,
+            [
+                Some(Rect([0.0, 0.6, 0.0, 0.5])),
+                None,
+                Some(Rect([-1.0, -0.9, -1.0, -0.9]))
+            ]
+        );
     }
 
     #[test]
@@ -835,5 +927,171 @@ pub(crate) mod tests {
             Rect([1.0, 2.0, 1.0, 2.0])
         );
         assert!(clip(&Rect([5.0, 6.0, 5.0, 6.0]).corners(), &square).len() < 3);
+    }
+
+    /// A regular `n`-gon of radius `r` in the plane x = `x`, centred on
+    /// (y, z), facing +x, from cluster `back` to `front`.
+    fn ngon(x: f32, [y, z]: [f32; 2], r: f32, n: usize, [back, front]: [u16; 2]) -> Portal {
+        let mut portal = wall(x, y, z, r, back, front);
+        portal.vertices = (0..n)
+            .map(|k| {
+                let t = std::f32::consts::TAU * k as f32 / n as f32;
+                [x, y + r * t.cos(), z + r * t.sin()]
+            })
+            .collect();
+        portal
+    }
+
+    /// `count` small `n`-gon doorways in the plane x = `x`, 20 to a row,
+    /// 0.4 apart about the x axis: too far apart to merge. Doorway `i`
+    /// joins `clusters(i)`.
+    fn grid(count: usize, x: f32, n: usize, clusters: impl Fn(usize) -> [u16; 2]) -> Vec<Portal> {
+        const COLUMNS: usize = 20;
+        let rows = count.div_ceil(COLUMNS) as f32;
+        (0..count)
+            .map(|i| {
+                let y = ((i % COLUMNS) as f32 - (COLUMNS as f32 - 1.0) / 2.0) * 0.4;
+                let z = ((i / COLUMNS) as f32 - (rows - 1.0) / 2.0) * 0.4;
+                ngon(x, [y, z], 0.1, n, clusters(i))
+            })
+            .collect()
+    }
+
+    /// `clusters` rooms joined by `portals`, each listed in its rooms in
+    /// order.
+    fn graph(portals: Vec<Portal>, clusters: usize) -> PortalGraph {
+        let mut rooms: Vec<Cluster> = (0..clusters).map(|_| Cluster::default()).collect();
+        for (i, portal) in portals.iter().enumerate() {
+            for c in portal.clusters {
+                let room = &mut rooms[usize::from(c)].portals;
+                if !room.contains(&(i as u16)) {
+                    room.push(i as u16);
+                }
+            }
+        }
+        PortalGraph {
+            clusters: rooms,
+            portals,
+            pvs_words: 0,
+            pvs: Vec::new(),
+            pvs_alt: Vec::new(),
+        }
+    }
+
+    fn ahead() -> RenderCamera {
+        camera_at([0.0; 3], [1.0, 0.0, 0.0])
+    }
+
+    /// The rectangle portal `p` projects to from [`ahead`].
+    fn rect_of(g: &PortalGraph, p: usize) -> Rect {
+        let lens = Lens::new(&ahead()).unwrap();
+        project(&g.portals[p], &lens, &TUNING).unwrap().rect
+    }
+
+    #[test]
+    fn a_full_node_pool_makes_no_more_nodes_and_the_flood_goes_on() {
+        // 300 doorways from room 0 into room 1, all in view: the root and
+        // the first 255 make the pool's 256 nodes.
+        let g = graph(grid(300, 8.0, 4, |_| [0, 1]), 2);
+        let r = reach(&g, &ahead(), 0).unwrap();
+        assert_eq!(r.clusters, [0, 1]);
+        assert_eq!(r.windows.len(), MAX_NODES);
+        assert_eq!(r.windows[0], (0, Rect::SCREEN));
+        assert_eq!(r.windows[1], (1, rect_of(&g, MAX_NODES - 2)), "room 1's newest first");
+        assert_eq!(r.windows[MAX_NODES - 1], (1, rect_of(&g, 0)));
+        assert!(
+            !r.windows.contains(&(1, rect_of(&g, MAX_NODES - 1))),
+            "the 256th doorway makes none"
+        );
+    }
+
+    #[test]
+    fn a_full_vertex_pool_makes_no_more_nodes() {
+        // 64-corner doorways: past the root's 4 corners and 79 windows of
+        // 64 the pool has no room for another window.
+        let g = graph(grid(100, 8.0, MAX_CORNERS, |_| [0, 1]), 2);
+        let made = (MAX_WINDOW_CORNERS - 4) / MAX_CORNERS + 1;
+        assert_eq!(made, 79);
+        let r = reach(&g, &ahead(), 0).unwrap();
+        assert_eq!(r.clusters, [0, 1]);
+        assert_eq!(r.windows.len(), 1 + made);
+        assert_eq!(r.windows[1], (1, rect_of(&g, made - 1)));
+    }
+
+    #[test]
+    fn a_full_projection_pool_skips_the_portals_not_yet_projected() {
+        // Doorways behind the camera are culled but keep the 64 corners
+        // each reserved; then two in view, into rooms 1 and 3.
+        let reach_past = |behind: usize| {
+            let mut portals = grid(behind, -8.0, 4, |_| [0, 2]);
+            portals.extend(grid(2, 8.0, 4, |i| [0, 1 + 2 * i as u16]));
+            reach(&graph(portals, 4), &ahead(), 0).unwrap().clusters
+        };
+        // 79 · 64 corners is not past the pool's mark: the first doorway in
+        // view projects, the second does not.
+        assert_eq!(reach_past(79), [0, 1]);
+        assert_eq!(reach_past(80), [0]);
+    }
+
+    #[test]
+    fn a_clip_keeps_its_first_64_corners() {
+        let ring: Vec<Point> = (0..70)
+            .map(|k| {
+                let t = std::f32::consts::TAU * k as f32 / 70.0;
+                [0.5 * t.cos(), 0.5 * t.sin()]
+            })
+            .collect();
+        assert_eq!(clip(&ring, &Rect::SCREEN.corners()), ring[..MAX_CORNERS].to_vec());
+    }
+
+    #[test]
+    fn the_region_list_ends_at_128_clusters() {
+        // 200 doorways from room 0, each into a room of its own.
+        let g = graph(grid(200, 8.0, 4, |i| [0, 1 + i as u16]), 201);
+        let r = reach(&g, &ahead(), 0).unwrap();
+        assert_eq!(r.clusters, (0..MAX_REGIONS as u16).collect::<Vec<_>>());
+        assert_eq!(r.windows.len(), MAX_REGIONS, "no windows past the last region");
+        assert_eq!(r.windows[MAX_REGIONS - 1], (127, rect_of(&g, 126)));
+    }
+
+    #[test]
+    fn regions_follow_each_clusters_newest_node() {
+        let portals = vec![
+            wall(8.0, -2.0, 0.0, 0.2, 0, 1),
+            wall(8.0, 0.0, 0.0, 0.2, 0, 2),
+            wall(8.0, 2.0, 0.0, 0.2, 0, 1),
+        ];
+        let g = graph(portals, 3);
+        let r = reach(&g, &ahead(), 0).unwrap();
+        assert_eq!(r.clusters, [0, 2, 1]);
+        assert_eq!(
+            r.windows,
+            [
+                (0, Rect::SCREEN),
+                (2, rect_of(&g, 1)),
+                (1, rect_of(&g, 2)),
+                (1, rect_of(&g, 0))
+            ]
+        );
+    }
+
+    #[test]
+    fn the_window_list_ends_at_512_and_a_lights_faces_share_it() {
+        // Room 2 has no doorways.
+        let g = graph(grid(300, 8.0, 4, |_| [0, 1]), 3);
+        let lens = Lens::new(&ahead()).unwrap();
+        let open = OpenPortals::all(g.portals.len());
+        let face = walk(&g, &lens, &TUNING, &open, 0).unwrap();
+        let mut r = Reached::default();
+        face.add_regions(&mut r);
+        face.add_regions(&mut r);
+        assert_eq!(r.clusters, [0, 1], "one region per cluster across faces");
+        assert_eq!(r.windows.len(), MAX_WINDOWS);
+        face.add_regions(&mut r);
+        assert_eq!(r.windows.len(), MAX_WINDOWS, "a full list takes no more");
+        // A cluster new to the list still gets its region first.
+        walk(&g, &lens, &TUNING, &open, 2).unwrap().add_regions(&mut r);
+        assert_eq!(r.clusters, [0, 1, 2]);
+        assert_eq!(r.windows.len(), MAX_WINDOWS);
     }
 }

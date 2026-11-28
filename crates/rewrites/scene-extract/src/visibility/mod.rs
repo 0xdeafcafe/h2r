@@ -77,9 +77,6 @@ pub enum Decline {
     Mode,
     /// An unsupported frustum shape or count.
     Frusta,
-    /// A node, window, region or list limit reached: the guest drops by its
-    /// own order there.
-    Overflow,
     /// The camera does not make a lens.
     Camera,
     /// The active visibility struct is not the main view's.
@@ -107,12 +104,11 @@ impl Decline {
         LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).map_or_else(|| "?".into(), |l| l.to_string())
     }
 
-    pub const ALL: [Decline; 7] = [
+    pub const ALL: [Decline; 6] = [
         Self::Unread(ReadSite::Field("guest memory")),
         Self::Layout,
         Self::Mode,
         Self::Frusta,
-        Self::Overflow,
         Self::Camera,
         Self::NotMain,
     ];
@@ -123,7 +119,6 @@ impl Decline {
             Self::Layout => "layout",
             Self::Mode => "mode",
             Self::Frusta => "frusta",
-            Self::Overflow => "overflow",
             Self::Camera => "camera",
             Self::NotMain => "not_main",
         }

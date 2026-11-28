@@ -207,7 +207,9 @@ fn listed_objects(
 
 /// Gather once per light frustum, as in `0x00173130`. A cluster reached
 /// through several faces has one region and can admit objects through
-/// the windows of any of its faces (`0x00165010`).
+/// the windows of any of its faces (`0x00165010`). The faces share the
+/// region and window lists: once one is full, the later faces add only
+/// what still fits ([`flood::Walk::add_regions`]).
 fn frustum_sets(
     mem: &dyn GuestRead,
     graph: &PortalGraph,
@@ -223,17 +225,12 @@ fn frustum_sets(
         let tuning = guest::tuning(mem)?;
         let open = guest::open_portals(mem, graph.portals.len())?;
         for (lens, clip_plane) in faces {
-            let face = flood::flood(graph, &lens, &tuning, &open, view.start)?;
+            let face = flood::walk(graph, &lens, &tuning, &open, view.start)?;
             let inputs = guest::window_inputs(mem, lens.far, clip_plane)?;
-            for cluster in face.clusters {
-                if !reached.clusters.contains(&cluster) {
-                    reached.clusters.push(cluster);
-                }
-            }
-            windows.0.extend(WindowFrusta::build(&face.windows, &lens, &inputs).0);
-            if reached.clusters.len() > flood::MAX_REGIONS || windows.0.len() > flood::MAX_WINDOWS {
-                return Err(Decline::Overflow);
-            }
+            let first = reached.windows.len();
+            face.add_regions(&mut reached);
+            let built = WindowFrusta::build(&reached.windows[first..], &lens, &inputs);
+            windows.0.extend(built.0);
         }
     }
     listed_objects(mem, view, reached, Clip::Frusta(windows), light)

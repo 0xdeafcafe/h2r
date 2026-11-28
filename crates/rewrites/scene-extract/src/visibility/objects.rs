@@ -132,10 +132,11 @@ impl Set<'_> {
         if !(self.world.view_flags & view_flags::ADMIT_ALL != 0 || admitted(info)) {
             return Ok(());
         }
-        // The guest drops what does not fit in its own walk order, which
-        // differs from this one: a full list declines.
+        // The list holds one fewer than its capacity. The guest's walk
+        // (`0x00133050`, [`super::object_rows`]) drops an object that does
+        // not fit and does not stamp it, and walks on.
         if self.listed.len() + 1 >= self.world.capacity {
-            return Err(Decline::Overflow);
+            return Ok(());
         }
         self.seen.insert(index);
         self.listed.push(handle);
@@ -321,13 +322,25 @@ mod tests {
     }
 
     #[test]
-    fn a_full_list_a_missing_object_and_a_reused_slot_decline() {
+    fn a_full_list_keeps_what_the_walk_listed_first() {
+        // Room 1 lists 0x10001 and 0x10004; a list of capacity 3 holds two,
+        // so room 2's 0x10002 and the sky's 0x10005 are dropped, and the
+        // player has no room.
         let (mut w, r) = world();
         w.capacity = 3;
+        w.sky = Some(7);
+        w.player = Some(0x20009);
+        assert_eq!(object_set(&w, &r, frusta(&r)).unwrap(), [0x10001, 0x10004]);
+        // A list one larger takes the first object past them in the walk.
+        w.capacity = 4;
         assert_eq!(
-            object_set(&w, &r, frusta(&r)),
-            Err(Decline::Overflow)
+            object_set(&w, &r, frusta(&r)).unwrap(),
+            [0x10001, 0x10002, 0x10004]
         );
+    }
+
+    #[test]
+    fn a_missing_object_and_a_reused_slot_decline() {
         let (mut w, r) = world();
         w.objects.remove(&0x10002);
         assert_eq!(
