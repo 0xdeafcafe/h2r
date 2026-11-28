@@ -3,7 +3,7 @@
 //! masks and the declines.
 
 use super::*;
-use crate::lights::gather::{GatherView, LightInfo, gather};
+use crate::lights::gather::{GatherView, LightInfo, LightWorld, gather};
 use crate::visibility::flood::Reached;
 
 fn handle(i: u32) -> u32 {
