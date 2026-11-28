@@ -25,6 +25,7 @@ pub mod opaque_material;
 pub mod opaque_animation;
 pub mod structure_parameters;
 pub mod world_walk;
+pub mod view_scene;
 pub mod occlusion;
 pub mod states;
 pub mod tick_writes;

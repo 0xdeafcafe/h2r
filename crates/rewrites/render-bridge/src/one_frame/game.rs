@@ -5,10 +5,121 @@ pub(super) mod projection;
 mod environment;
 pub(super) use environment::{GUEST_CALLS, environment};
 
-use engine::{light_constants::Fpu, view_records::record};
+use engine::{light_constants::Fpu, render_loop::view_scene, view_records::record};
 use frame_scene::{ViewKey, ViewKind};
+use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use scene_extract::{layout::camera, visibility::view};
+
+/// `render_game_view`'s gate (`0x0002b911`): the record camera's field of
+/// view (`+0x28`) above this, or the view draws no scene, HUD or UI.
+const MIN_FIELD_OF_VIEW: u32 = 0x0045_dbdc;
+/// The view context stack (`0x0002bbe8`, `0x00013c44`): the depth, -1
+/// outside a view, and its slots.
+pub(super) const CONTEXT_DEPTH: u32 = 0x0046_701c;
+pub(super) const CONTEXT_STACK: u32 = 0x0048_50d0;
+/// The slots below the live context at `0x00485600`.
+const CONTEXT_SLOTS: u32 = 2;
+/// The context's exposure block pointer (`+0x290`): the record's `+0xf4`.
+const CONTEXT_EXPOSURE: u32 = 0x290;
+const RECORD_EXPOSURE: u32 = 0xf4;
+/// The texture camera `0x00025820` renders before a game record: its
+/// object (none -1, or 0 before the first frame), the 0x30-byte record and
+/// the off byte the view setup reads.
+const TEXTURE_CAMERA: u32 = 0x004b_9970;
+const TEXTURE_CAMERA_SIZE: usize = 0x30;
+const SCENARIO: u32 = 0x004e_0350;
+const CINEMATIC: u32 = 0x0051_0c50;
+const SCALE_OFF: u32 = 0x0050_93fc;
+/// After each game record (`0x0002b6ca`): no flare view, and the last
+/// view's forward kept at `0x00485b14`.
+const LAST_FORWARD: u32 = 0x0048_5b14;
+const CAMERA_FORWARD: u32 = camera::RENDER_CAMERA + 0xc;
+
+/// `0x00025820` for a game record. The texture camera's extra view is
+/// not built; a requested one stops the frame by name. Unless the
+/// cinematic byte holds it, the camera is cleared for the next frame.
+pub(super) fn texture_camera(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let object = m.u32(TEXTURE_CAMERA)?;
+    if m.u32(SCENARIO)? != 0 && object != u32::MAX && object != 0 {
+        unimplemented!("one_frame: the texture camera view (object {object:#010x})");
+    }
+    let cinematic = m.u32(CINEMATIC)?;
+    if cinematic == 0 || m.u8(cinematic + 5)? == 0 {
+        m.write(TEXTURE_CAMERA, &[0; TEXTURE_CAMERA_SIZE])?;
+        m.set_u32(TEXTURE_CAMERA, u32::MAX)?;
+        m.set_u8(SCALE_OFF, 0)?;
+    }
+    Ok(())
+}
+
+/// `0x0002b911`: whether the record's camera draws.
+pub(super) fn drawn(m: &dyn GuestMemory, addr: u32) -> Result<bool, MemFault> {
+    Ok(m.f32(addr + record::CAMERA + 0x28)? > m.f32(MIN_FIELD_OF_VIEW)?)
+}
+
+/// `0x0002b6b9..0x0002b6db`, after each game record.
+pub(super) fn after_record(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    m.set_u32(scene_extract::flares::CURRENT_VIEW, u32::MAX)?;
+    let mut forward = [0; 12];
+    m.read(CAMERA_FORWARD, &mut forward)?;
+    m.write(LAST_FORWARD, &forward)
+}
+
+/// `0x0002bbe8..0x0002bc1b` and the setup `0x000132d0`'s lasting writes
+/// beside the context copy: the record's exposure block in the context,
+/// the context pushed on the stack, the target (0 for a game view), the
+/// draw byte and the cleared shader-draw cache (`0x00016b10`).
+fn push_context(m: &mut dyn GuestMemory, addr: u32) -> Result<(), MemFault> {
+    use crate::view_setup::{CONTEXT, TARGET, VIEW_SIZE};
+    m.set_u32(CONTEXT + CONTEXT_EXPOSURE, addr + RECORD_EXPOSURE)?;
+    let depth = m.u32(CONTEXT_DEPTH)?.wrapping_add(1);
+    assert!(depth < CONTEXT_SLOTS, "one_frame: view context depth {depth}");
+    m.set_u32(CONTEXT_DEPTH, depth)?;
+    let mut context = [0; VIEW_SIZE as usize];
+    m.read(CONTEXT, &mut context)?;
+    m.write(CONTEXT_STACK + depth * VIEW_SIZE, &context)?;
+    let kind = m.u16(CONTEXT + 2)?;
+    assert_eq!(kind, 0, "one_frame: game view context kind {kind}");
+    m.set_u32(TARGET, 0)?;
+    m.set_u8(engine::render_loop::layer::DRAW_FLAG, 1)?;
+    // An open shader's restore list (0x18900) is device state only.
+    crate::frame_step::layer::clear_cache(m)
+}
+
+/// The view end `0x00013c20`: the context popped. A game view is the
+/// outermost context; nothing is restored.
+pub(super) fn pop_context(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let depth = m.u32(CONTEXT_DEPTH)?.wrapping_sub(1);
+    assert_eq!(depth, u32::MAX, "one_frame: a game view inside view context {depth}");
+    m.set_u32(CONTEXT_DEPTH, depth)
+}
+
+/// `0x0002bae1..0x0002bc66`: the sky's rest pose, the lights' view
+/// fields, the context push, the pixel scales, then, unless a movie takes
+/// the view, the scene lists and first-person tables. `false` when the
+/// movie drew instead of the scene.
+pub(super) async fn scene_setup(cx: &Cx, addr: u32, fpu: Fpu) -> Result<bool, EntryError> {
+    cx.call(GuestCall::new(environment::SKY_REST_POSE)).await?;
+    let movie = cx.write(|m| {
+        view_scene::light_fields(m, fpu)
+            .unwrap_or_else(|why| panic!("one_frame: light view fields: {why:?}"));
+        push_context(m, addr)?;
+        view_scene::pixel_scales(m, fpu)
+            .unwrap_or_else(|why| panic!("one_frame: pixel scales: {why:?}"));
+        m.u32(super::menu::MOVIE)
+    })?;
+    if movie != 0 {
+        cx.call(GuestCall::new(super::menu::MOVIE_TICK)).await?;
+        return Ok(false);
+    }
+    cx.write(|m| {
+        view_scene::reset_scene_lists(m, fpu)
+            .unwrap_or_else(|why| panic!("one_frame: scene lists: {why:?}"));
+        view_scene::reset_first_person(m)
+    })?;
+    Ok(true)
+}
 
 pub(super) fn publish_camera(mem: &mut dyn GuestMemory, source: u32, fpu: Fpu,
     stack: u32) -> Result<frame_scene::Camera, MemFault> {
@@ -37,7 +148,7 @@ pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u
             u8::try_from(player).expect("one_frame: invalid local player")
         },
     };
-    mem.set_u32(view::VIEW_INDEX, index)?;
+    mem.set_u8(view_scene::NO_SOURCE_VIS, 0)?;
     mem.set_u32(engine::render_loop::occlusion::guest::VIEW_PLAYER, player)?;
     let camera = publish_camera(mem, addr + record::CAMERA, fpu, stack)?;
     let mut gather = [0; record::CAMERA_SIZE as usize + 0xc0];
@@ -77,6 +188,7 @@ pub(super) fn draw_view(mem: &mut dyn GuestMemory, key: ViewKey, camera: frame_s
     fpu: Fpu, stack: u32) -> Result<(), MemFault> {
     let view = visibility_inputs(mem)?;
     let visible = crate::scene_step::game_record(mem, key, camera, &view);
+    view_scene::mark_visible_clusters(mem, &visible.clusters)?;
     crate::native_decals::collect(mem, &visible);
     crate::native_objects::frame_objects(mem, &visible.objects);
     crate::native_decals::draw(mem, 0..=0);
@@ -145,6 +257,90 @@ mod tests {
     use super::*;
     use engine::render_loop::occlusion::guest::{MAIN_VIS, VIS_OBJECTS};
     use scene_extract::visibility::guest::{ACTIVE_STRUCTURE, ACTIVE_VIS};
+
+    fn frame_memory() -> guest_layout::FlatMemory {
+        guest_layout::FlatMemory::new(0x0040_0000, 0x0018_0000)
+    }
+
+    #[test]
+    fn texture_camera_clears_unless_the_cinematic_holds_it() {
+        let mut mem = frame_memory();
+        mem.write(TEXTURE_CAMERA, &[7; TEXTURE_CAMERA_SIZE]).unwrap();
+        mem.set_u32(TEXTURE_CAMERA, 0).unwrap();
+        mem.set_u8(SCALE_OFF, 1).unwrap();
+        mem.set_u32(SCENARIO, 0x1000).unwrap();
+        texture_camera(&mut mem).unwrap();
+        assert_eq!(mem.u32(TEXTURE_CAMERA).unwrap(), u32::MAX);
+        assert_eq!(mem.u32(TEXTURE_CAMERA + 0x2c).unwrap(), 0);
+        assert_eq!(mem.u8(SCALE_OFF).unwrap(), 0);
+
+        let cinematic = 0x0050_0000;
+        mem.set_u32(CINEMATIC, cinematic).unwrap();
+        mem.set_u8(cinematic + 5, 1).unwrap();
+        mem.set_u8(SCALE_OFF, 1).unwrap();
+        mem.set_u32(TEXTURE_CAMERA + 0x2c, 9).unwrap();
+        texture_camera(&mut mem).unwrap();
+        assert_eq!((mem.u32(TEXTURE_CAMERA + 0x2c).unwrap(), mem.u8(SCALE_OFF).unwrap()), (9, 1));
+    }
+
+    #[test]
+    #[should_panic(expected = "the texture camera view")]
+    fn a_requested_texture_camera_stops_the_frame() {
+        let mut mem = frame_memory();
+        mem.set_u32(SCENARIO, 0x1000).unwrap();
+        mem.set_u32(TEXTURE_CAMERA, 0xe123_0004).unwrap();
+        let _ = texture_camera(&mut mem);
+    }
+
+    #[test]
+    fn a_record_draws_only_above_the_least_field_of_view() {
+        let mut mem = frame_memory();
+        let record = 0x0047_f0f8;
+        mem.set_f32(MIN_FIELD_OF_VIEW, 1.0e-4).unwrap();
+        assert!(!drawn(&mem, record).unwrap());
+        mem.set_f32(record + record::CAMERA + 0x28, 1.2).unwrap();
+        assert!(drawn(&mem, record).unwrap());
+        mem.set_f32(record + record::CAMERA + 0x28, f32::NAN).unwrap();
+        assert!(!drawn(&mem, record).unwrap());
+    }
+
+    #[test]
+    fn the_view_context_is_pushed_and_popped_around_a_game_view() {
+        use crate::frame_step::layer::{SETUP, SETUP_OPEN};
+        use crate::view_setup::{CONTEXT, TARGET, VIEW_SIZE};
+        let mut mem = frame_memory();
+        let record = 0x0047_f0f8;
+        mem.set_u32(CONTEXT_DEPTH, u32::MAX).unwrap();
+        mem.set_u16(CONTEXT, 1).unwrap();
+        mem.set_u32(TARGET, 0x12).unwrap();
+        mem.set_u32(SETUP + SETUP_OPEN, 0x1234).unwrap();
+        push_context(&mut mem, record).unwrap();
+        assert_eq!(mem.u32(CONTEXT_DEPTH).unwrap(), 0);
+        assert_eq!(mem.u32(CONTEXT + CONTEXT_EXPOSURE).unwrap(), record + RECORD_EXPOSURE);
+        let mut pushed = [0; VIEW_SIZE as usize];
+        mem.read(CONTEXT_STACK, &mut pushed).unwrap();
+        let mut live = [0; VIEW_SIZE as usize];
+        mem.read(CONTEXT, &mut live).unwrap();
+        assert_eq!(pushed, live);
+        assert_eq!(mem.u32(TARGET).unwrap(), 0);
+        assert_eq!(mem.u8(engine::render_loop::layer::DRAW_FLAG).unwrap(), 1);
+        assert_eq!(mem.u32(SETUP + SETUP_OPEN).unwrap(), 0);
+        assert_eq!(mem.u32(SETUP).unwrap(), u32::MAX);
+        pop_context(&mut mem).unwrap();
+        assert_eq!(mem.u32(CONTEXT_DEPTH).unwrap(), u32::MAX);
+    }
+
+    #[test]
+    fn after_a_record_no_flare_view_and_its_forward_kept() {
+        let mut mem = frame_memory();
+        mem.set_u32(scene_extract::flares::CURRENT_VIEW, 2).unwrap();
+        for (i, v) in [0.0f32, 1.0, 0.0].into_iter().enumerate() {
+            mem.set_f32(CAMERA_FORWARD + 4 * i as u32, v).unwrap();
+        }
+        after_record(&mut mem).unwrap();
+        assert_eq!(mem.u32(scene_extract::flares::CURRENT_VIEW).unwrap(), u32::MAX);
+        assert_eq!(mem.f32(LAST_FORWARD + 4).unwrap(), 1.0);
+    }
 
     #[test]
     fn main_view_selects_its_visibility_without_a_guest_object_list() {

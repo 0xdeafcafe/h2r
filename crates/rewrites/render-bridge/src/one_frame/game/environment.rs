@@ -9,12 +9,18 @@ const SELECT_FLARES: u32 = engine::render_loop::views::VIEW_PREPARE;
 const SELECT_SKY: u32 = 0x0014_b360;
 const FOG: u32 = 0x0012_e5e0;
 const CONTROLLER: u32 = 0x0015_4310;
-pub(crate) const GUEST_CALLS: &[u32] = &[SELECT_FLARES, SELECT_SKY, FOG, CONTROLLER];
+/// The selected sky model's rest pose (`0x0003ea60`): its node matrices at
+/// `0x004c5040`, the made byte `0x004c5038` and the node count `0x004c503c`
+/// the sky rows read.
+pub(crate) const SKY_REST_POSE: u32 = 0x0003_ea60;
+pub(crate) const GUEST_CALLS: &[u32] = &[SELECT_FLARES, SELECT_SKY, FOG, CONTROLLER, SKY_REST_POSE];
 
 pub(crate) async fn environment(cx: &Cx, addr: u32) -> Result<(), EntryError> {
     let index = cx.read(|m| m.u32(addr + 4))?;
     assert!(index < 4, "one_frame: invalid view index {index}");
     cx.call(GuestCall::new(SELECT_FLARES).eax(index)).await?;
+    // 0x2b7bd: the scene view index, before the BSP locate.
+    cx.write(|m| m.set_u32(scene_extract::visibility::view::VIEW_INDEX, index))?;
 
     // Locals of 0x2b790, pinned above each callee's stack.
     const RESERVE: u32 = 0x180;

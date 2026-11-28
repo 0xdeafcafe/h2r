@@ -49,6 +49,18 @@ The game view builds its projection from the camera in the view record. Its BSP
 portal flood supplies the visible clusters, placements and object handles.
 The native stages use that selection and the view's scene items.
 
+Each game record runs `render_views`' steps in its order: the texture
+camera's exit (`game::texture_camera`; a requested texture camera panics
+by name), the environment, the field-of-view gate (`game::drawn`), the
+camera and display context, then `render_view_scene`'s setup
+(`game::scene_setup` with `engine::render_loop::view_scene`): the sky's
+rest pose (guest `0x0003ea60`), the lights' view fields, the context
+push, the pixel scales, the movie gate, the scene lists and the
+first-person reset. The first-person pose, the scene, HUD and UI follow,
+then the context pop and the record's flare view and last forward
+(`game::after_record`). The audit behind the list is
+[notes/2026-11-28-one-frame-audit.md](notes/2026-11-28-one-frame-audit.md).
+
 The alternate
 record draws full-screen UI after the per-player overlays. At present the scene
 seal hands the frame to the render owner.

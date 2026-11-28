@@ -190,7 +190,7 @@ fn oldest(m: &dyn GuestMemory, array: DatumArray, fpu: Fpu) -> Result<u32, Error
 
 /// `0x0002c3b0`: the default light at `light` (record `+0x44`), its
 /// direction from the elevation and azimuth doubles by the x87.
-fn default_light(m: &mut dyn GuestMemory, light: u32, fpu: Fpu) -> Result<(), Error> {
+pub(crate) fn default_light(m: &mut dyn GuestMemory, light: u32, fpu: Fpu) -> Result<(), Error> {
     let mut sse = Sse { mxcsr: fpu.mxcsr };
     let double =
         |at| -> Result<u64, Error> { Ok(u64::from(m.u32(at)?) | u64::from(m.u32(at + 4)?) << 32) };

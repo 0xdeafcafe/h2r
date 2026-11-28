@@ -42,12 +42,22 @@ async fn draw_record(cx: &Cx, addr: u32, fpu: Fpu) -> Result<(), EntryError> {
     if cx.read(|m| m.u32(addr))? != 0 {
         return alternate::draw(cx, addr, fpu).await;
     }
+    cx.write(game::texture_camera)?;
     game::environment(cx, addr).await?;
-    let stack = cx.entry().esp;
-    let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack))?;
-    crate::native_first_person::frame_prepare(cx).await?;
-    cx.write(|m| game::draw_view(m, key, camera, fpu, stack))?;
-    alternate::player(cx, addr).await
+    if cx.read(|m| game::drawn(m, addr))? {
+        let stack = cx.entry().esp;
+        let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack))?;
+        if game::scene_setup(cx, addr, fpu).await? {
+            // The pose gather (0x3d2c0) runs after the first-person reset:
+            // the frame runs the first-person effects with it, which the
+            // original runs inside the scene after the reset (0x3fdf0).
+            crate::native_first_person::frame_prepare(cx).await?;
+            cx.write(|m| game::draw_view(m, key, camera, fpu, stack))?;
+            alternate::player(cx, addr).await?;
+        }
+        cx.write(game::pop_context)?;
+    }
+    Ok(cx.write(game::after_record)?)
 }
 
 fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAbi, GuestFault> {
