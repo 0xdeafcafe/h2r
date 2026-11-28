@@ -37,6 +37,17 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use x87::abi::{arith_op, unary_op};
 
+pub const GUEST_CALLS: &[u32] = &[
+    Leaf::ALL[0].target(),
+    Leaf::ALL[1].target(),
+    Leaf::ALL[2].target(),
+    Leaf::ALL[3].target(),
+    Leaf::ALL[4].target(),
+    Leaf::ALL[5].target(),
+    Leaf::ALL[6].target(),
+    Leaf::ALL[7].target(),
+];
+
 /// Matched calls of a leaf, with no mismatch, before its kernel answers.
 pub const PROVEN_AFTER: u64 = 4096;
 /// After that, one answerable call in this many is compared.
@@ -93,7 +104,7 @@ impl Leaf {
         }
     }
 
-    pub fn target(self) -> u32 {
+    pub const fn target(self) -> u32 {
         match self {
             Leaf::Visible => 0x000e_4050,
             Leaf::PlayerIndex => 0x000b_67a0,

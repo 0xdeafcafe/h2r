@@ -85,6 +85,24 @@ pub mod call {
     pub const LIGHT_PASSES: u32 = points::RENDER_LIGHT_PASSES.base;
 }
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    call::REPOSE_MARKER,
+    call::FIRST_PERSON_MARKER,
+    call::REPOSE_BASIS,
+    call::LIGHT_VOLUME,
+    call::LIGHT_FRUSTA,
+    call::SCENE_VISIBILITY,
+    call::GEOMETRY_FLAGS,
+    call::EXTRA_CASTER,
+    call::RESET_RECORDS,
+    call::CLUSTER_RECORDS,
+    call::PLACEMENT_RECORDS,
+    call::OBJECT_RECORDS,
+    call::PART_VISIBILITY,
+    call::LIGHT_PASSES,
+];
+
 /// The guest's return address after each of its calls, which
 /// [`call_site`] reports while the body makes that call.
 pub mod site {

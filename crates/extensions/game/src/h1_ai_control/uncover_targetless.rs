@@ -11,6 +11,8 @@ use hooks::{Builder, Call, Flow, points};
 
 use super::{actors, is_converted_campaign, uncover_limits};
 
+pub const GUEST_CALLS: &[u32] = &[PLAN_POSITION];
+
 const MARKER: u32 = 0x4831_554e;
 const MARKER_OFFSET: u32 = 0x3c;
 // The normal uncover continuation at 0x1b8c60 finishes on this byte.

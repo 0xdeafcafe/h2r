@@ -233,29 +233,20 @@ camouflage layers) are not the decals'.
 
 The decal material is ported as data (`native_render::decal_material`:
 each mode's render states from `0x000222d0` calls and its 60-word combiner
-block from `0x00043a40`). Every admitted decal draw takes its combiner from
-the mode's Rust material and its position matrix rows from the open view
-(`apply_rust` in `game/src/native_decals_glue.rs`); no draw is the guest's
-for comparison. The rows are the four the program's position goes through
-(`position_base`, the relation of `d3d` `scene_sink/camera.rs`); other
-registers keep the draw's own constants.
-
-| Refused, in the decal refusal tally | Why |
-|---|---|
-| `material_program` | no vertex program, or a position that does not go through four rows |
-| `material_view` | no open view |
-
-A call of `0x00044040` is cut where its
-records draw from the mode's template, not the scene's items
+block from `0x00043a40`). Every scene decal takes its states and combiner
+from the mode's Rust material, its vertex program from the map's `vrtx`
+tag and its constants from the view (`mode_state`, `MapData` in
+`game/src/native_decals_glue.rs`); no draw is the guest's. A call of
+`0x00044040` returns without its body: the scene's items are what draws
 ([retire-d3d-decals.md](retire-d3d-decals.md)).
 
 The weather plates draw from the scene's `WeatherPlate` items
 (`scene_extract::weather`, `native_render::weather_scene`, above); the
 plate draw `0x00037a60` has no observer.
 
-Not built: nothing draws the scene's decal items. Undrawn items are
-`scene_dropped_decal_<cause>` and `scene_dropped_weather_plate_<cause>`
-once a host takes the slots; until then the guest draws them.
+The scene's decal items draw in their mode's slot (the host above). Undrawn
+items are `scene_dropped_decal_<cause>`; undrawn plates
+`scene_dropped_weather_plate_<cause>` once a host takes slot 9.
 
 ## R2's answer
 

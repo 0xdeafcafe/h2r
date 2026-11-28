@@ -37,6 +37,8 @@ use super::game_types::{self, Group};
 use super::quick::{self, QuickRow};
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[points::OPEN_SCREEN.base];
+
 /// B and Back's button words (`list_class::BUTTON_EVENT`): Game Setup takes
 /// them as its action, to ask before leaving with a draft.
 pub const B_BUTTON: u32 = 1;

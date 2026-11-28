@@ -14,6 +14,8 @@ use super::{
     replies, visibility, *,
 };
 
+pub const GUEST_CALLS: &[u32] = &[UNIT_SPEAK];
+
 const ACTOR_COUNT: u32 = hs::h1_conversation::ACTOR_CAPACITY;
 const RECORD_SIZE: u32 = 0x10;
 const BYTES: u32 = ACTOR_COUNT * RECORD_SIZE;

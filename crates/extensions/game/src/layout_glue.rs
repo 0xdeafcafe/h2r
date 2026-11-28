@@ -54,6 +54,20 @@ use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, TransferAbi};
 
 // ---- guest addresses (hook points; see docs/input/controller-layouts.md) ----
 
+pub const GUEST_CALLS: &[u32] = &[
+    video_screen::OPEN_SCREEN,
+    custom_games::OK_DIALOG,
+    LIST_SELECT,
+    SCREEN_TAG,
+    SCREEN_REFRESH,
+    speaker_row::DATUM_NEW,
+    TEXT_WIDGET_GET,
+    TEXT_SET,
+    speaker_row::ADD_CHILD,
+    speaker_row::ITEM_CTOR,
+    speaker_row::SET_PLAYER,
+];
+
 const ACTION_TABLE_BUILD: u32 = 0x0019_0c34;
 const LIST_DATA_NEW: u32 = 0x001a_480d;
 const ROW_TEXT: u32 = 0x002c_6512;
@@ -546,6 +560,20 @@ fn announce(seen: &AtomicBool, name: &str) {
     }
 }
 
+struct LayoutGuestCalls;
+
+impl hooks::Feature for LayoutGuestCalls {
+    fn manifest(&self) -> hooks::Manifest {
+        hooks::Manifest::new("layout-guest-calls", "Retail layout guest calls").always_on()
+    }
+
+    fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        Ok(())
+    }
+}
+
 /// Install every hook: the button layouts, and the rows of `model`
 /// (`crate::video_screen::model`): the controller options on Controls,
 /// the Video row on Settings and the screen it opens, and the camera hook
@@ -558,6 +586,7 @@ pub fn install(
     model: Option<Arc<Model>>,
     theater: Option<crate::theater_ui::Theater>,
 ) -> anyhow::Result<()> {
+    registry.add(&LayoutGuestCalls)?;
     let has = |list, kind| {
         model
             .as_ref()

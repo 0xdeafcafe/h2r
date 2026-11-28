@@ -74,9 +74,14 @@ refusing and comparing arms. Marked so far:
 A function replaced with no hook at its entry is declared with
 `Builder::replaces_guest_at(addr, name)` (`Plan::replaced_at`); `Plan::replaced`
 counts it like a marked implement, and a call into it stops by name like
-any other left-out entry. `Builder::calls_guest_at(addr, name)` declares a
-guest function a body calls at an address it holds, where the points table
-has no name for it.
+any other left-out entry.
+
+Keep each Rust module's finite guest targets in its `GUEST_CALLS` list
+beside the address constants. The installing feature declares the list
+with `Builder::calls_guest_slice`. For the Rust tick phases, the tick
+driver declares the lists in `declare_guest`. The registration test
+`every_guest_call_list_is_declared_in_a_boot_plan` checks the inventories
+against the plans without a disc.
 
 ### Reachability
 
@@ -92,7 +97,7 @@ owner, since interior entries register against the canonical owner.
 | every function a data section points to: vtables, callback tables, handler tables | `Source::DataPointer`, `pointer_seeds`, `dispatch::tables`, `dispatch::catalog` | yes, always |
 | gap-scan candidates | `Source::GapScan` | yes: no known referrer means an unknown one |
 | every chain point in the plan that is not replaced | `Plan::chains` | yes |
-| every guest function Rust calls | `Builder::calls_guest(&POINT)`, a declaration beside the hook | yes |
+| every declared Rust call into guest code | `Plan::calls_guest`, fed by the calling modules' lists and phase tables | yes |
 | `resume_sites` and `generated_sites` owners | `Hook` | yes |
 
 | Edge | From |
@@ -203,6 +208,8 @@ set, so a pruned function still lifts on demand. **Code**:
 |---|---|
 | `HookRef::replaces_guest(self) -> Self` | marks an `implement` hook; any other kind carrying it fails the feature's build (`BuildError`) |
 | `Builder::calls_guest(&mut self, point: &'static Point)` | declares a guest function the feature's Rust calls; a point missing from the image turns the feature off, as a hook's does |
+| `Builder::calls_guest_at(&mut self, addr: u32, name: &'static str)` | declares a target by address, with a diagnostic name for addresses outside the points table |
+| `Builder::calls_guest_slice(&mut self, addresses: &[u32])` | declares a module's targets with point names where available and address labels elsewhere |
 | `Plan::calls_guest: BTreeMap<u32, &'static Point>` | the on features' declared calls, by address: roots for `prune::keep` |
 | `Plan::replaced(&self, entries: &BTreeSet<u32>) -> BTreeMap<u32, &'static Point>` | the conditions above |
 | `hooks::replaced_in_every(plans, entries) -> BTreeMap<u32, &'static Point>` | `Plan::replaced` in every plan; none given, none replaced |
@@ -210,7 +217,7 @@ set, so a pruned function still lifts on demand. **Code**:
 | `analyze::prune::keep(xbe, analysis, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u32>) -> Keep` | `Keep { kept: BTreeSet<u32>, why: BTreeMap<u32, Why>, dropped: BTreeMap<u32, Dropped>, digest: u64 }`; `Keep::path(owner) -> Option<Vec<(u32, Why)>>`, the chain back to a root; `Dropped { by, bytes }`, `by` the replaced entries whose cut bodies reach it through dropped code; digest FNV-1a over replaced then dropped |
 | `emit::plan_image(analysis, xbe, passes, keep: Option<&Keep>)` | `None` lifts everything; `emit::lifted_entries` is its entry list, which both tiers' builds lift |
 | `emit::pruned::Table` | `root` rows (entry, point, feature) and `range` rows (start, end, root), tab-separated text, exported NUL-terminated as `h2gen_pruned_v1`: `h2gen_pruned.c` on clang (`emit::pruned::write_c`), a data object on the fast tier (`clif::build_dylib_pruned`). No symbol, nothing left out. `recomp::load_module` reads it into `Module::pruned`, the dispatch tables and the interpreter |
-| `boot::registration::lift_replaced(entries) -> emit::pruned::Replaced` | `replaced_entries` with each entry's feature, plus every profile's `Plan::calls_guest` as roots. `boot::register_image_entries` registers it (`recomp::register_lift_replaced`); `recomp::prune::plan` calls it when `H2_LIFT_PRUNE` is on, and nothing replaced lifts everything |
+| `boot::registration::lift_replaced() -> emit::pruned::Replaced` | replacement candidates common to all profiles, with each entry's feature, plus every profile's `Plan::calls_guest` as roots. `boot::register_image_entries` registers it via `recomp::register_lift_replaced`. The stamps use the declared addresses. When pruning is on, `recomp::prune::plan` filters the candidates against the analysed function entries |
 | `boot::registration::check_pruned(roots, plan)` | boot's refusal: a cut root `plan.replaced` no longer holds, named with its feature and `H2_LIFT_PRUNE=0` |
 | `Event::Pruned { caller, target, root, point }` | the stop; `runtime::pruned::hits()` is `lift_pruned_hits` |
 | `h2 analyze --prune-report [--replaced FILE] [--why ADDR]...` | with `--why`, only the rows of `prune::why` for each address (see "Reachability"). Otherwise TSV, three row kinds, each after a `#` header. `point`: entry, name, body (`dropped`, `kept`, `unknown`), functions dropped alone and shared, bytes alone, shards, shards it alone empties. `function`: entry, source, bytes, shard, the points that drop it. `total`: functions, kept, dropped, bytes, shards touched, emptied, digest. `FILE` is one hex entry per line and an optional name; slice 2's list replaces it |
@@ -219,11 +226,11 @@ set, so a pruned function still lifts on demand. **Code**:
 
 | Cache | Effect of a newly replaced piece | Change needed |
 |---|---|---|
-| emit receipt (`crates/apps/cli/src/emit_cache.rs`) | the `h2` executable changed, so the receipt misses and the image is analysed and lifted again, as for any generator change | `settings` gains `H2_LIFT_PRUNE` and `Keep::digest` |
+| emit receipt (`crates/apps/cli/src/emit_cache.rs`) | rebuilding `h2` with changed declarations invalidates the receipt | the receipt hashes the executable |
 | shard files | names depend on the entry address only, so no function moves; a shard that loses a function changes text, a shard that loses all of them is not written and the stale file is removed | none |
 | object cache (`H2_OBJ_CACHE`) | untouched shards hit; changed shards compile smaller; emptied shards compile nothing | none |
 | entry table and pruned table | change with every prune set | they stay in their own file so one small object rebuilds |
-| fast tier stamp (`tier::fast_stamp`) | the stamp names the generator's sources, which do not include the feature crates | the stamp gains `Keep::digest` |
+| clang and fast module stamps (`recomp::build_stamp`, `tier::fast_stamp`) | a changed replacement candidate or guest-call root invalidates a pruned module. Changing the effective `H2_LIFT_PRUNE` value also invalidates the module | `recomp::prune::stamp_digest` hashes the effective switch and, when enabled, the declared addresses before XBE analysis or the keep walk |
 | slim module (`emit::write_slim_module`) | dropped wins over cold: no cold route for a dropped entry | filter before the native/cold split |
 
 The fast tier lowers the same filtered owners ([cranelift-tier.md](cranelift-tier.md),
@@ -305,11 +312,6 @@ lifted: a fallback arm runs the body.
 
 ## Not verified
 
-- That every guest function the newly replaced bodies call is declared.
-  One that is not stops by name (`Event::Pruned`) and is added to its
-  feature's declaration.
-- That every Rust call into guest code goes through a named point that
-  `calls_guest` can declare. An undeclared one shows as `Event::Pruned`.
 - That a hooked hot callee is already reached through dispatch, not a
   static direct call, in both tiers.
 - Whether the headless host and Theater playback register the same

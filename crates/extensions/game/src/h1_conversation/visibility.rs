@@ -2,6 +2,11 @@
 
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x000b_8d30,
+    COLLISION_TEST_VECTOR,
+];
+
 const ACTIVE_BSP: u32 = 0x004e_0348;
 pub(super) const COLLISION_TEST_VECTOR: u32 = 0x0016_97c0;
 const SIGHT_FLAGS: u32 = 0x27;

@@ -55,6 +55,16 @@ use guest_layout::points;
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    RIGID_LINEAR,
+    RIGID_ANGULAR,
+    REPLICATION_DIRTY,
+    DISCONNECT,
+    NOTIFY,
+    REFRESH,
+    CONNECT,
+];
+
 const COMPONENTS: u32 = 0x0051_e9b8;
 /// Holds a pointer to the zero vector the getters and `bc5e0` hand out.
 pub(super) const ZERO_VECTOR: u32 = 0x0046_87a4;

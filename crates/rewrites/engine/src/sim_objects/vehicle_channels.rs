@@ -38,6 +38,18 @@ use guest_layout::points;
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    CHANNEL_BIND,
+    points::OBJECT_ROOT_VELOCITY.base,
+    CHANNEL_FIND,
+    CHANNEL_INDEXED,
+    GRAPH_NEXT,
+    CHANNEL_INIT,
+    ANIMATION_GET,
+    SAMPLE_OVERLAY,
+    SAMPLE,
+];
+
 const NONE: u32 = u32::MAX;
 /// binary32 1.0, the weight scale every callback call pushes.
 const ONE: u32 = 0x3f80_0000;

@@ -36,6 +36,19 @@ use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 use crate::sim_objects::sse;
 use runtime::CpuAbi;
 
+pub const GUEST_CALLS: &[u32] = &[
+    OBJECT_TEST,
+    super::delete::ENTRY,
+    ACTIVE,
+    FUNCTION_VALUE,
+    CHANGE_COLOUR,
+    OBJECT_DATUM,
+    LIGHT,
+    RESTART,
+    STOP,
+    RETIRE,
+];
+
 pub(crate) const ENTRY: u32 = 0x0017_94e0;
 const ARRAY: u32 = 0x004e_a93c;
 const TAGS: u32 = 0x004e_3b44;

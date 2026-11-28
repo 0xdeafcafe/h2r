@@ -306,3 +306,22 @@ mod decline_tests {
         assert_eq!(SEATS[9].point.base, points::SEAT_SHOT_AIM.base);
     }
 }
+
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("engine::sim_seats::aim::shot", aim::shot::GUEST_CALLS),
+    ("engine::sim_seats::aim", aim::GUEST_CALLS),
+    ("engine::sim_seats::announce", announce::GUEST_CALLS),
+    ("engine::sim_seats::builder", builder::GUEST_CALLS),
+    ("engine::sim_seats::camera::observer", camera::observer::GUEST_CALLS),
+    ("engine::sim_seats::control", control::GUEST_CALLS),
+    ("engine::sim_seats::event", event::GUEST_CALLS),
+    ("engine::sim_seats::hud", hud::GUEST_CALLS),
+    ("engine::sim_seats::interaction", interaction::GUEST_CALLS),
+    ("engine::sim_seats::leaf", leaf::GUEST_CALLS),
+    ("engine::sim_seats::look", look::GUEST_CALLS),
+    ("engine::sim_seats::player_objects", player_objects::GUEST_CALLS),
+    ("engine::sim_seats::resources", resources::GUEST_CALLS),
+    ("engine::sim_seats::respawn", respawn::GUEST_CALLS),
+    ("engine::sim_seats::targeting::follow", targeting::follow::GUEST_CALLS),
+    ("engine::sim_seats::targeting", targeting::GUEST_CALLS),
+];

@@ -19,6 +19,7 @@ use crate::native_map_work::Stage;
 /// and after it (the view, the carried slots, the census) keep running
 /// around it.
 pub(super) fn install(b: &mut Builder) {
+    b.calls_guest_slice(frame::GUEST_CALLS);
     b.raw()
         .implement(
             &points::RENDER_DYNAMIC_LIGHTS,

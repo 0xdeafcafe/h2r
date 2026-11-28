@@ -89,7 +89,7 @@ mod guest_game;
 /// What the authority's script publishes after each tick.
 mod publish;
 /// The tick boundary's async body.
-mod work;
+pub(crate) mod work;
 
 pub use self::builtins::{Builtin, builtins, compiled_in, examples, listed, matchmaking};
 pub use guest_game::GuestGame;

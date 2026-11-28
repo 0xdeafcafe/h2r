@@ -73,6 +73,11 @@ pub async fn post(cx: &Cx, tick: u32, ty: Type) -> anyhow::Result<()> {
 // on both paths: Slayer, CTF/Assault, Oddball, King, Juggernaut, Territories.
 // Skipping just these calls lets CTF finish its player setup. Replicated
 // events, score events and the broadcast made by GAME_EVENT_POST pass.
+pub const GUEST_CALLS: &[u32] = &[
+    points::GAME_EVENT_NEW.base,
+    points::GAME_EVENT_POST.base,
+];
+
 const SEND_RETURNS: [u32; 6] = [0x2bbfec, 0x240381, 0x2bc3bc, 0x2bd2aa, 0x19228c, 0x2bf4ca];
 const SHOW_RETURNS: [u32; 6] = [0x2bbff5, 0x24038a, 0x2bc3c5, 0x2bd2b3, 0x192295, 0x2bf4d3];
 

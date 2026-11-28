@@ -19,6 +19,7 @@ fn guest() -> FakeGuest {
     g.map(STACK - 0x8000, 0x10000).map(0x004e_0000, 0x10000).map(GLOB, 0x1000).map(PLAYER_ARRAY, 0x100);
     g.map(PLAYER_DATA, 0x1000).map(FP, 4 * USER_SIZE).map(OBJ_ARRAY, 0x100).map(OBJ_DATA, 0x100).map(OBJ, 0x400).map(ENG, 0x100);
     g.put_u32(ENGINE, ENG);
+    g.map(0x0045_0000, 0x10000).put_u32(slot::ONE, 0x3f80_0000);
     g.put_u32(GLOBALS, GLOB).put_u32(PLAYERS, PLAYER_ARRAY).put_u32(BLOCK, FP).put_u32(OBJECTS, OBJ_ARRAY);
     g.put_u32(PLAYER_ARRAY + 0x44, PLAYER_DATA).put_u32(OBJ_ARRAY + 0x44, OBJ_DATA);
     for u in 0..4 {
@@ -65,13 +66,14 @@ fn a_changed_block_is_refreshed_and_its_slots_checked() {
     let r = tick(guest());
     assert!(r.result.is_ok());
     let t: Vec<u32> = r.calls.iter().map(|c| c.target).collect();
-    // User 0 (player 1): the refresh clears and refreshes both slots, then
-    // the slots' ids (0x40, 0x41) differ from the block's zero state, and the finish.
-    let one = [SLOT_CLEAR, SLOT_CLEAR, SLOT_REFRESH, SLOT_REFRESH, SLOT_REFRESH, SLOT_REFRESH, FINISH];
+    // User 0 (player 1): the refresh sets each slot's state to -1 (a state
+    // event); the slots' ids (0x40, 0x41) differ from -1 and each is
+    // refreshed again, which calls nothing; and the finish.
+    let event = slot::STATE_EVENT;
+    let one = [event, event, FINISH];
     assert_eq!(t, [one, one].concat());
-    let clear = &r.calls[1];
-    assert_eq!((clear.eax, clear.ecx, clear.args.clone()), (Some(0), Some(1), vec![0]));
-    assert_eq!(r.calls[7 + 2].args, vec![2, 0], "user 2's slot refresh");
+    assert_eq!(r.calls[0].args, vec![0, u32::MAX, 1]);
+    assert_eq!(r.calls[3].args, vec![2, u32::MAX, 1], "user 2's first slot event");
     // The block holds the unit and the selection, which sign-extends.
     assert_eq!(r.guest.u32(FP + 4).unwrap(), UNIT_HANDLE);
     assert_eq!(r.guest.u32(FP + 8).unwrap(), 0xffff_fffe);

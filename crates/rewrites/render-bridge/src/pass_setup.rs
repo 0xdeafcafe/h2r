@@ -20,6 +20,8 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use crate::device_state;
 use crate::native_targets::{self, Arm, Host, unhandled};
 
+pub const GUEST_CALLS: &[u32] = &[points::VERTEX_DECLARATION_BUILD.base];
+
 /// The tag table (16 bytes an entry, the data at `+8`).
 pub const TAGS: u32 = 0x004e_3b44;
 /// The combiner block (`D3DPIXELSHADERDEF`, 60 words; `native_render::hud::COMBINER`).
@@ -316,7 +318,7 @@ pub fn place(b: &mut hooks::Builder<'_>) {
             load_call,
         )
         .context_only();
-    b.calls_guest(&points::VERTEX_DECLARATION_BUILD);
+    b.calls_guest_slice(GUEST_CALLS);
 }
 
 #[cfg(test)]

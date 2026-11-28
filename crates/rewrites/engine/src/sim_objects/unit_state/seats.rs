@@ -44,6 +44,15 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_objects::{Cx, Next, Result, unowned};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    callee::D0C10,
+    points::UNIT_CONTROL_REFRESH.base,
+    callee::STATE_SET,
+    callee::E4050,
+    callee::D1080,
+    callee::F138880,
+];
+
 /// The blend weights `ce0c0` reads: the usual pair, and the pair used once
 /// after a reset (`+134` bit 28).
 pub(super) const BLEND: (u32, u32) = (0x0045_dd1c, 0x0044_ae90);

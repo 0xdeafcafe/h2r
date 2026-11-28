@@ -34,6 +34,8 @@ use crate::list_class;
 use crate::ui_kit::dialog_tag;
 use crate::ui_kit::picker::{self, Pick};
 
+pub const GUEST_CALLS: &[u32] = &[points::OPEN_SCREEN.base];
+
 /// How long an opened picker holds the next player's back, in ticks (30
 /// seconds): B on it reports nothing, so the queue would wait for ever.
 pub const OPEN_TICKS: u32 = 900;

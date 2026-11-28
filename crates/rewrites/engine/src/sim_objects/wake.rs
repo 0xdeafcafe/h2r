@@ -18,6 +18,13 @@ use runtime::{CpuAbi, Guest, GuestFault};
 use ::sim_objects::wake::{self as kernels, Exit, Flags, Stack};
 use std::cell::RefCell;
 
+pub const GUEST_CALLS: &[u32] = &[
+    STACK_PROBE,
+    points::OBJECT_SPATIAL_VISIT.base,
+    points::OBJECT_WAKE_FOR_POST.base,
+    points::OBJECT_WAKE.base,
+];
+
 const NONE: u32 = u32::MAX;
 
 /// The runtime's guest memory as a `guest_layout` memory, keeping the

@@ -77,6 +77,12 @@ pub(crate) const SHADOW_POINTS: &[&points::Point] = &[
 ];
 
 pub(crate) fn install(b: &mut Builder) {
+    for &(_, calls) in engine::sim_objects::GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
+    }
+    for calls in engine::sim_physics::OBJECT_GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
+    }
     let bodies = table();
     for point in SHADOW_POINTS {
         crate::shadow::register(point.name, OBJECTS, point, bodies.owns(point.base));

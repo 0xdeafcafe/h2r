@@ -34,6 +34,9 @@ pub fn bodies() -> impl Iterator<Item = &'static Body> {
 }
 
 pub(crate) fn install(b: &mut Builder) {
+    for &(_, calls) in engine::effect_update::GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
+    }
     let table: &'static Table = &TABLE;
     // No body calls the update, so leaving it out needs no guard.
     for body in bodies() {

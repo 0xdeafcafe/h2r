@@ -10,6 +10,17 @@ use crate::global::{self, Global};
 use crate::mem::{Fault, Mem};
 use crate::View;
 
+/// Queue the main-menu transition with a reason on the stack.
+pub const REQUEST_MAINMENU: u32 = 0x0018_f1c0;
+/// Default local players in a game-options block.
+pub const OPTIONS_PLAYERS: u32 = 0x0013_8640;
+/// Return whether the game-options block is valid.
+pub const OPTIONS_CHECK: u32 = 0x0013_8180;
+/// Build the default variant for a game type.
+pub const VARIANT_DEFAULTS: u32 = 0x0019_d220;
+/// Retire the current network sessions.
+pub const LEAVE_SESSIONS: u32 = 0x0005_93e0;
+
 /// The view at the pointer `global` holds, `None` while it is null.
 pub fn through<V: View, M: Mem + ?Sized>(m: &M, global: &Global) -> Result<Option<V>, Fault> {
     Ok(global.pointer(m)?.map(V::at))

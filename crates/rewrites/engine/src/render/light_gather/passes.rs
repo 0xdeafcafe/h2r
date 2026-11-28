@@ -80,6 +80,24 @@ pub mod call {
     pub const DEPTH_RANGE: u32 = 0x0001_5720;
 }
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    call::ITEMS,
+    call::CONSTANTS,
+    call::SHADOW_SETUP,
+    call::LAYER_BEGIN,
+    call::LAYER_DRAW,
+    call::LAYER_END,
+    call::ADDITIONAL_CASTERS,
+    call::STENCIL_ENABLE,
+    call::SCISSORS,
+    call::DEPTH_RANGE,
+    call::TARGET,
+    call::CLIP_MODE,
+    call::RECEIVER_BLEND,
+    call::STENCIL,
+];
+
 /// The guest's return address after each of its calls.
 pub mod site {
     pub const ITEMS: u32 = 0x0003_1197;

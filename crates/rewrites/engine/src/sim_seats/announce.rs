@@ -23,6 +23,8 @@ use crate::sim_physics::{arithmetic, logic, pop, push};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 use x87::abi as fp;
 
+pub const GUEST_CALLS: &[u32] = &[STRING, SOUND, FORMAT, ONE_LINE, TWO_LINES, TIMED_LINE];
+
 pub const ENTRY: u32 = 0x0019_e890;
 const END: u32 = 0x0019_ea57;
 

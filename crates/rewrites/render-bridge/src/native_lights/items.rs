@@ -17,6 +17,7 @@ use super::handoff;
 use crate::native_map_work::Stage;
 
 pub(super) fn install(b: &mut Builder) {
+    b.calls_guest_slice(items::GUEST_CALLS);
     b.raw()
         .implement(
             &points::SCENE_ITEMS,

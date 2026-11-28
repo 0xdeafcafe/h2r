@@ -29,6 +29,8 @@ use crate::sim_objects::{Cx, Next, Result, sse, unowned};
 use crate::sim_physics::{byte, pop, push};
 use runtime::Guest;
 
+pub const GUEST_CALLS: &[u32] = &[NEXT_LIVE, RECORD, LIST_REMOVE, LINK, EXPIRE];
+
 const NONE: u32 = u32::MAX;
 /// The datum array iterator.
 const NEXT_LIVE: u32 = 0x0016_bc00;

@@ -28,6 +28,8 @@ use std::sync::Mutex;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::MemFault;
 
+pub const GUEST_CALLS: &[u32] = &[SCREEN_CLOSE];
+
 /// Retail's close of a window's top screen.
 pub const SCREEN_CLOSE: u32 = 0x0014_800c;
 /// Parent of a widget on the channel focus path.

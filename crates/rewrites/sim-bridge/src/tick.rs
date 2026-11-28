@@ -144,49 +144,38 @@ async fn answer(cx: guest_layout::entry::Cx, flow: hooks::TickFlow) -> guest_lay
 /// lifted form ([`sim_tick::Bodies::NONE`]) is the tests' reference only.
 pub const BODIES: sim_tick::Bodies = sim_tick::Bodies::ALL;
 
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("engine::sim_tick", sim_tick::GUEST_CALLS),
+    ("engine::ai_update", engine::ai_update::GUEST_CALLS),
+    ("engine::effects_phase", engine::effects_phase::GUEST_CALLS),
+    ("engine::players_before", engine::players_before::GUEST_CALLS),
+    ("engine::players_after", engine::players_after::GUEST_CALLS),
+    ("engine::players_phases", engine::players_phases::GUEST_CALLS),
+    ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),
+    ("engine::post_game", engine::post_game::GUEST_CALLS),
+    ("engine::round_state", engine::round_state::GUEST_CALLS),
+    ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
+    ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
+];
+
 /// What the driver replaces and calls (docs/lifter/lift-pruning.md): the
 /// phases whose Rust body runs are replaced, with no hook at their entries
 /// (`SYSTEMS` rows owned by Rust), and the guest functions the driver and
 /// those bodies call stay in the lift.
 fn declare_guest(b: &mut Builder) {
-    use engine::sim_tick::{self, Owner, SYSTEMS};
+    use engine::sim_tick::{Owner, SYSTEMS};
     let name = |prefix: &str, phase: &str| -> &'static str { Box::leak(format!("{prefix}{phase}").into_boxed_str()) };
     for phase in SYSTEMS {
-        match phase.owner {
-            Owner::Rust => b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name)),
-            Owner::Guest => b.calls_guest_at(phase.entry, name("tick_phase_", phase.name)),
+        if matches!(phase.owner, Owner::Rust) {
+            b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name));
         }
     }
-    let mut calls: Vec<(u32, &'static str)> = vec![
-        (sim_tick::CONTROL_WORD_FN, "tick_control_word"),
-        (sim_tick::RECORD_BUILD, "tick_record_build"),
-        (sim_tick::RECORD_BEFORE, "tick_record_before"),
-        (sim_tick::RECORD_AFTER, "tick_record_after"),
-        (engine::ai_update::TEARDOWN, "ai_teardown"),
-        (engine::hs_update::EXECUTE, "hs_execute"),
-        (sim_effects::walk::ALIVE, "effects_alive"),
-        (sim_effects::walk::CULLED, "effects_culled"),
-        (sim_effects::walk::DELETE, "effects_delete"),
-        (sim_effects::walk::UPDATE, "effects_update"),
-        (engine::players_phases::SLOT_REFRESH, "first_person_slot_refresh"),
-        (engine::players_phases::FINISH, "first_person_finish"),
-        (engine::post_game::STATE_CHANGE, "post_game_state_change"),
-        (engine::post_game::LAST, "post_game_last"),
-        (engine::post_game::END, "post_game_end"),
-        (engine::post_game::SCORE, "post_game_score"),
-        (engine::post_game::SCORED, "post_game_scored"),
-        (engine::post_game::FINISH, "post_game_finish"),
-        (engine::post_game::REQUEST, "post_game_request"),
-        (engine::post_game::POINTER, "post_game_pointer"),
-        (engine::post_game::QUIET_A, "post_game_quiet_a"),
-        (engine::post_game::QUIET_B, "post_game_quiet_b"),
-        (engine::post_game::LOUD, "post_game_loud"),
-    ];
-    calls.extend(engine::ai_update::SYSTEMS.iter().enumerate().map(|(i, &a)| (a, name("ai_system_", &i.to_string()))));
-    for (addr, label) in calls {
-        b.calls_guest_at(addr, label);
+    for &(_, calls) in GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
     }
-    b.calls_guest(&points::OBJECT_NODE_MATRICES);
+    // These Rust phase ports do not own every caller of the original path.
+    b.calls_guest_at(engine::hs_update::EXECUTE, "hs_execute");
+    b.calls_guest_at(engine::players_phases::SLOT_REFRESH, "first_person_slot_refresh");
 }
 
 impl Feature for TickDriver {

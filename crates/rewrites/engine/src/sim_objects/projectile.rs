@@ -28,6 +28,8 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::points;
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 
+pub const GUEST_CALLS: &[u32] = &[STEP, MOVER_DISPLACEMENT];
+
 const FRAME: u32 = 0x18;
 /// The early-mover reader (docs/engine/object-update.md, "Who reads it,
 /// and when"): the displacement of the mover that woke an object.

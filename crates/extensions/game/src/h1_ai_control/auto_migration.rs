@@ -11,6 +11,8 @@ use super::{
     points, squad_control, squads, state,
 };
 
+pub const GUEST_CALLS: &[u32] = &[0x0027_5cb0];
+
 const WORDS: u32 = Registry::Follow.words() as u32;
 pub(super) const ALLOWED: u32 = FOLLOW_WORDS as u32;
 pub(super) const ENABLED: u32 = ALLOWED + MIGRATION_WORDS as u32;

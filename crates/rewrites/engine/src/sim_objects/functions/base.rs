@@ -30,6 +30,19 @@ use guest_layout::points;
 use crate::sim_objects::{Cx, Next, Result};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    ANGLE,
+    BCAD0,
+    MARKER,
+    BCBB0,
+    BCA70,
+    BCB10,
+    BCB60,
+    C18E0,
+    SHIELD_QUERY,
+    COMPONENT,
+];
+
 /// The `cmp eax, imm32` immediates of the dispatch, by instruction.
 /// `bcc47`: the random name.
 pub(super) const NAME_RANDOM: u32 = 0x000b_cc48;

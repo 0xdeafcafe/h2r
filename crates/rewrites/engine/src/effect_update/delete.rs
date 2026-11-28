@@ -22,6 +22,8 @@ use crate::sim_objects::alu::{rmw8, test16};
 use crate::sim_objects::{Cx, Next, Result};
 use crate::sim_physics::{arithmetic, pop, push};
 
+pub const GUEST_CALLS: &[u32] = &[SALT_CHECK, RELEASE, UNLINK, CLEAR, FREE];
+
 pub(crate) const ENTRY: u32 = 0x0017_74f0;
 const ARRAY: u32 = 0x004e_a93c;
 const ATTACHMENTS: u32 = 0x004e_d28c;

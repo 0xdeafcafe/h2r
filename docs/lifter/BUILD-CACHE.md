@@ -287,8 +287,13 @@ what they compile for; the target is in the objects' flags and the stamp
 
 - **Nothing changed.** `play` and `build --check` read the image and
   compare the stamp, and do nothing else.
-- **Runtime only.** The stamp covers the runtime only through
-  `runtime/include` (`h2abi.h`), so a runtime change keeps the dylib.
+- **Runtime ABI or lift pruning inputs change.** The module stamps cover
+  `runtime/include` (`h2abi.h`) through the ABI version. The clang and fast
+  stamps also include a digest of the effective `H2_LIFT_PRUNE` value and,
+  when pruning is enabled, the replacement candidates common to all boot
+  profiles and guest-call roots from any profile. The digest uses declared
+  addresses and needs no XBE analysis or reachability walk. Runtime edits
+  that leave the ABI and these inputs unchanged keep the module.
 - **Generator change** (xbe, analyze, ir, lift, opt, emit, x87, or boot's
   bridge in `crates/runtime/recomp/c`): the whole pipeline runs again, but most of
   it is cheap.

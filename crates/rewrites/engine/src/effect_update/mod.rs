@@ -61,3 +61,9 @@ fn unowned(pc: u32) -> GuestFault {
 /// The entries the bodies' constants name, for the points' tests.
 #[cfg(test)]
 const ENTRIES: [u32; 4] = [alive::ENTRY, culled::ENTRY, delete::ENTRY, update::ENTRY];
+
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("engine::effect_update::alive", alive::GUEST_CALLS),
+    ("engine::effect_update::culled", culled::GUEST_CALLS),
+    ("engine::effect_update::delete", delete::GUEST_CALLS),
+];

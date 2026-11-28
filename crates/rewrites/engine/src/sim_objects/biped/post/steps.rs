@@ -15,6 +15,17 @@ use crate::sim_objects::frame::slot;
 use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 
+pub const GUEST_CALLS: &[u32] = &[
+    X25AAD0,
+    points::BIPED_CROUCH_STEP.base,
+    points::BIPED_AIRBORNE_TEST.base,
+    points::BIPED_CROUCH_FORCED.base,
+    E4770,
+    BADC0,
+    X1C9C00,
+    X1FB6F0,
+];
+
 /// `.rdata` constants: f32 at `45dbc0` (the crouch fraction's upper
 /// clamp), `45dbd8` (zero, the crouch height's test), `44ae90` and
 /// `45dbbc` (times in seconds), `45dd74` (a grounded time) and `45dc68`

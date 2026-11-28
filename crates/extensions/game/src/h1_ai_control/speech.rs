@@ -4,6 +4,8 @@ use guest_layout::{entry::{Cx, EntryError, GuestCall}, memory::MemFault};
 
 use super::{NONE, actors};
 
+pub const GUEST_CALLS: &[u32] = &[VOCALIZE];
+
 const VOCALIZE: u32 = 0x0020_ba60;
 const ADVANCE: u32 = 111;
 const RETREAT: u32 = 114;

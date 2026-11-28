@@ -65,6 +65,11 @@ use crate::ui_kit::picker::Pick;
 use crate::ui_kit::screen::{Filled, KitScreen, KitTexts};
 use crate::ui_kit::settings::{self, Bindings};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::LOBBY_SET_VARIANT.base,
+    points::UI_UPDATE.base,
+];
+
 /// The page's screen name (`crate::ui_kit::screens::NAMES`).
 pub const SCREEN: &str = "variant-quick";
 /// The page's list class (`features.variant-quick-screen`).
@@ -505,6 +510,7 @@ impl hooks::Feature for SetupRow {
         .doc("docs/game/rules-variants.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
         use points::SQUAD_SETTINGS_ROW_CHOSEN;
         if !b.switches().feature(super::FEATURE, true) {
             return Ok(());

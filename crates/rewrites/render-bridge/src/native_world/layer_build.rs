@@ -18,6 +18,13 @@ const DISTANCE_COMPARE: u32 = 0x0003_bbd0;
 const BUILD_CALLER: u32 = guest_layout::points::scene_effects::LAYER_BUILD_RETURN;
 const SLOT: usize = 24;
 
+/// The sort and its fixed comparison callbacks. Item callbacks come from the guest list.
+pub const GUEST_CALLS: &[u32] = &[
+    guest_layout::points::LAYER_SORT.base,
+    DEFAULT_COMPARE,
+    DISTANCE_COMPARE,
+];
+
 #[derive(Clone, Copy)]
 struct Callback {
     target: u32, i: u32, item: u32, slot: u32, shader: u32, packed: u32, selector: u8, lod: u8,

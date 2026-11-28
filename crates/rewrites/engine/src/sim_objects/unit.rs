@@ -75,6 +75,26 @@ use crate::sim_physics::{ARITH, byte, logic, pop, push};
 use runtime::{CpuAbi, Guest};
 use x87::abi::{arith_op, unary_op};
 
+pub const GUEST_CALLS: &[u32] = &[
+    callee::C49B0,
+    callee::C58F0,
+    points::UNIT_MOVEMENT.base,
+    callee::C4970,
+    points::UNIT_CLAMP_DIRECTION.base,
+    callee::FRAME,
+    points::UNIT_AIM_UPDATE.base,
+    callee::TURN,
+    callee::ANGLE,
+    callee::PROJECT,
+    callee::FTOL,
+    points::OBJECT_WAKE_FOR_POST.base,
+    callee::NORMALIZE,
+    callee::PERPENDICULAR,
+    callee::MATRIX,
+    callee::STATE,
+    callee::WEAPON,
+];
+
 const NONE: u32 = u32::MAX;
 /// 1.0, the clamp's upper bound and the default rate scale.
 const ONE: u32 = 0x0045_dbc0;

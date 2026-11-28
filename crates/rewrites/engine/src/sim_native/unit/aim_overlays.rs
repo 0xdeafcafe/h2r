@@ -1,6 +1,15 @@
 //! Weight and evaluate the two aim overlays for the angles in the pose frame.
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[
+    APPLY,
+    UNIT_ACTION,
+    ACTION_ALLOWED,
+    GET_WEIGHT,
+    INIT_CHANNEL,
+    RESOLVE,
+];
+
 const UNIT_ACTION: u32 = 0x111590;
 const ACTION_ALLOWED: u32 = 0x10ee20;
 const GET_WEIGHT: u32 = 0x1d9370;

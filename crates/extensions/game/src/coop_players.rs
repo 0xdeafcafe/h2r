@@ -55,6 +55,14 @@ use runtime::guest::Permissions;
 
 use crate::coop_probe::Arm;
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::PLAYER_PLACE_NEAR.base,
+    points::PLAYER_SPAWN.base,
+    points::SPAWN_LOCATION_FREE.base,
+    points::PLAYER_SPAWN_LOCATION.base,
+    points::PLAYER_UPDATE.base,
+];
+
 /// The feature id (`H2_FEATURES=-coop-players` turns it off).
 pub const FEATURE: &str = "coop-players";
 
@@ -812,6 +820,8 @@ impl hooks::Feature for CoopPlayers {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_slice(crate::coop_players::save::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         // +0 a gather's spot, +0x10 a respawn's.
         let scratch = b.guest_alloc(0x20, Permissions::RW)?;
 

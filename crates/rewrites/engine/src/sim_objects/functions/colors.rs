@@ -24,6 +24,8 @@ use guest_layout::points;
 use crate::sim_objects::{Cx, Next, Result};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[points::OBJECT_FUNCTION_VALUE.base, INTERPOLATE_RGB];
+
 pub(in crate::sim_objects) const COLORS_SITES: [u32; 3] = [0xbe9c1, 0xbe9e4, 0xbea2c];
 const INTERPOLATE_RGB: u32 = 0x0013_1c20;
 

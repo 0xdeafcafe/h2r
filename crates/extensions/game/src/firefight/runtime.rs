@@ -48,6 +48,8 @@ use super::hud;
 use super::options::{self, Options};
 use crate::actor_net::squads::{SquadEntry, SquadOp};
 
+pub const GUEST_CALLS: &[u32] = &[points::GAME_TICK.base];
+
 /// The match seed until the session data carries one (FF9).
 pub const SEED: u64 = 0;
 

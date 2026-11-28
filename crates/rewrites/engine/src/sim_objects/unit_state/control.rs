@@ -40,6 +40,17 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_objects::{Cx, Next, Result, unowned};
 use runtime::{CpuAbi, Guest, GuestFault};
 
+pub const GUEST_CALLS: &[u32] = &[
+    callee::D0D20,
+    callee::D0080,
+    callee::F10F5F0,
+    callee::C7070,
+    callee::F10F720,
+    callee::F1143D0,
+    callee::F42F0,
+    callee::CC380,
+];
+
 /// `c49b0`'s return sites, in address order.
 pub(in crate::sim_objects) const CONTROL_SITES: [u32; 13] = [
     0xc49f8, 0xc4a15, 0xc4cba, 0xc4cc3, 0xc4cd0, 0xc4d0c, 0xc4d98, 0xc4dc8, 0xc4dd8, 0xc4de5, 0xc4e14, 0xc4f24,

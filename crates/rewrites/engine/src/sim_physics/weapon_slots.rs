@@ -6,6 +6,38 @@ use super::pose_layers::{above,al,cmp,low,push_mem};
 use super::spatial::{finish_fpu,fp_error,load_fpu,scalar};
 use crate::light_constants::X87;
 use x87::abi::arith_op;
+pub const GUEST_CALLS: &[u32] = &[
+    0x166c39,
+    0xbff60,
+    0x155760,
+    0xb6780,
+    0x168311,
+    0x1cb710,
+    0x16674e,
+    0x24590,
+    0xc8a10,
+    0xd03b0,
+    0x1cc260,
+    0xb6760,
+    0x1cb5b0,
+    0x1c63f0,
+    0x1cb520,
+    0x1c6ea0,
+    0x373b6a,
+    0x1c6560,
+    filter::FILTER,
+    0x1cd4e0,
+    0x187420,
+    0x187a40,
+    0x259d0,
+    0x1469f0,
+    0x166992,
+    points::FIRST_PERSON_POSE_UPDATE.base,
+    0x13cb40,
+    0x16840e,
+    0x1d9320,
+];
+
 const TIME:u32=0x0051_0c54;
 const ONE:u32=0x0045_dbc0;
 

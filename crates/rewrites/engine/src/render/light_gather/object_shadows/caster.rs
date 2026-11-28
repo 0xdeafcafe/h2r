@@ -22,6 +22,51 @@ pub const RECORDS_RETURN: u32 = 0x0003_288e;
 /// The return site of the no-argument object filter wrapper.
 pub const FILTER_RETURN: u32 = 0x0003_2966;
 
+const CREATURE_SETUP: u32 = 0x0003_2ac0;
+const CREATURE_DRAW: u32 = 0x0003_2ce0;
+const VISIBLE: u32 = 0x0003_d7c0;
+const EXPAND_EXTENTS: u32 = 0x0003_1f50;
+const NORMALIZE: u32 = 0x0003_0bf0;
+const LOAD_VOLUME: u32 = 0x000c_1930;
+const POSE_VOLUME: u32 = 0x000c_1a80;
+const BOUNDS_VISIBLE: u32 = 0x0003_20b0;
+const OBJECT_CHECK: u32 = 0x0016_5a20;
+const BUILD_RECORDS: u32 = 0x0002_cbc0;
+const SET_PASS: u32 = 0x0003_0ca0;
+const FILTER: u32 = 0x0002_22a0;
+const FINISH_PASSES: u32 = 0x0004_a780;
+
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    CREATURE_SETUP,
+    CREATURE_DRAW,
+    super::rows::call::ELIGIBLE,
+    VISIBLE,
+    EXPAND_EXTENTS,
+    NORMALIZE,
+    LOAD_VOLUME,
+    POSE_VOLUME,
+    BOUNDS_VISIBLE,
+    frame::call::LIGHT_FRUSTA,
+    frame::call::SCENE_VISIBILITY,
+    OBJECT_CHECK,
+    BUILD_RECORDS,
+    frame::call::PART_VISIBILITY,
+    SET_PASS,
+    passes::call::CONSTANTS,
+    passes::call::SHADOW_SETUP,
+    passes::call::ITEMS,
+    passes::call::LAYER_BEGIN,
+    passes::call::LAYER_DRAW,
+    passes::call::LAYER_END,
+    FILTER,
+    passes::call::TARGET,
+    passes::call::CLIP_MODE,
+    passes::call::RECEIVER_BLEND,
+    passes::call::STENCIL,
+    FINISH_PASSES,
+];
+
 const ORIGIN: u32 = 0x0047_fd18;
 const CENTER: u32 = 0x0047_fd24;
 const FORWARD: u32 = 0x0047_fd40;
@@ -330,7 +375,7 @@ async fn creature(cx: &Cx, p: &Plan, s: u32, eax: u32) -> Result<Ret, EntryError
     };
     let mode = cx.read(|m| m.u8(MASK_MODE))?;
     let (site, fade) = if mode != 0 {
-        let setup = request(0x0003_2ac0).eax(low(eax, mode));
+        let setup = request(CREATURE_SETUP).eax(low(eax, mode));
         let ready = p.call(cx, 0x0003_2a3c, setup).await?;
         if ready.eax as u8 == 0 {
             cx.write(|m| m.set_u8(CREATURE_MODE, 0))?;
@@ -348,7 +393,7 @@ async fn creature(cx: &Cx, p: &Plan, s: u32, eax: u32) -> Result<Ret, EntryError
         }
         (0x0003_2a98, cx.read(|m| m.u32(s + 0x14))?)
     };
-    let draw = request(0x0003_2ce0).eax(p.object).ecx(fade).args([fade]);
+    let draw = request(CREATURE_DRAW).eax(p.object).ecx(fade).args([fade]);
     done(p.call(cx, site, draw).await?.eax)
 }
 
@@ -390,7 +435,7 @@ pub async fn run_with(
         m.set_u32(s + 0x14, 0)
     })?;
     // The first call precedes the pushes of ESI and EDI.
-    let req = GuestCall::new(0x0003_d7f0)
+    let req = GuestCall::new(super::rows::call::ELIGIBLE)
         .eax(s + 0x1b)
         .ecx(s + 0x14)
         .edx(p.headers)
@@ -415,7 +460,7 @@ pub async fn run_with(
         m.set_u32(s, cx.entry().edi)
     })?;
     let fade = cx.read(|m| m.u32(s + 0x14))?;
-    let req = GuestCall::new(0x0003_d7c0)
+    let req = GuestCall::new(VISIBLE)
         .eax(low(eligible.eax, enabled))
         .esi(object)
         .edi(s + 0x1c)
@@ -467,7 +512,7 @@ pub async fn run_with(
     }
     let direction = lighting.eax.wrapping_add(0xc);
     let center = body + 0x30;
-    let req = GuestCall::new(0x0003_1f50)
+    let req = GuestCall::new(EXPAND_EXTENTS)
         .eax(s + 0x20)
         .ecx(s + 0x24)
         .edx(low(lighting.edx, not_vehicle as u8))
@@ -493,7 +538,7 @@ pub async fn run_with(
     p.call(
         cx,
         0x0003_24b6,
-        pose_call(0x0003_0bf0)
+        pose_call(NORMALIZE)
             .eax(FORWARD)
             .ecx(forward[2])
             .edx(forward[0]),
@@ -501,18 +546,18 @@ pub async fn run_with(
     .await?;
     cx.write(|m| projection_axis(m, s, p.fpu))
         .map_err(fp_error)?;
-    p.call(cx, 0x0003_2645, pose_call(0x0003_0bf0).eax(UP))
+    p.call(cx, 0x0003_2645, pose_call(NORMALIZE).eax(UP))
         .await?;
     p.call(
         cx,
         0x0003_2653,
-        pose_call(0x000c_1930).eax(DEFINITION).edx(s + 0x6c),
+        pose_call(LOAD_VOLUME).eax(DEFINITION).edx(s + 0x6c),
     )
     .await?;
     p.call(
         cx,
         0x0003_2666,
-        pose_call(0x000c_1a80)
+        pose_call(POSE_VOLUME)
             .ecx(ORIGIN)
             .edx(s + 0x6c)
             .args([DEFINITION]),
@@ -520,7 +565,7 @@ pub async fn run_with(
     .await?;
     cx.write(|m| posed_bounds(m, s, p.fpu)).map_err(fp_error)?;
     let up = cx.read(|m| words(m, UP))?;
-    let req = GuestCall::new(0x0003_20b0)
+    let req = GuestCall::new(BOUNDS_VISIBLE)
         .eax(up[1])
         .ecx(up[2])
         .edx(up[0])
@@ -574,14 +619,14 @@ pub async fn run_with(
             .edi(LIGHT_VIS)
             .esi(s + 0x2c)
     };
-    p.call(cx, 0x0003_2884, gather(0x0016_5a20).args([object, 0, 0]))
+    p.call(cx, 0x0003_2884, gather(OBJECT_CHECK).args([object, 0, 0]))
         .await?;
     // Only the low byte of the records argument was set from the object type.
     let record_mode = cx.read(|m| m.u32(s + 0x28))?;
     p.call(
         cx,
         RECORDS_RETURN,
-        gather(0x0002_cbc0).eax(record_mode).args([record_mode]),
+        gather(BUILD_RECORDS).eax(record_mode).args([record_mode]),
     )
     .await?;
     let parts = p
@@ -601,7 +646,7 @@ pub async fn run_with(
         p.call(
             cx,
             0x0003_28d5,
-            gather(0x0003_0ca0).eax(low(parts.eax, 0)).ecx(5),
+            gather(SET_PASS).eax(low(parts.eax, 0)).ecx(5),
         )
         .await?;
         let (word, weight) = cx.read(|m| -> Result<_, MemFault> {
@@ -672,7 +717,7 @@ async fn layers(cx: &Cx, p: &Plan, s: u32) -> Result<u32, EntryError> {
                 p.call(cx, 0x0003_2961, layer(passes::call::LAYER_END))
                     .await?;
             }
-            p.call(cx, FILTER_RETURN, layer(0x0002_22a0)).await?;
+            p.call(cx, FILTER_RETURN, layer(FILTER)).await?;
             let receivers = cx.read(|m| m.u32(RECEIVERS + 8))?;
             let draw = (receivers >> 11) as u8 & 1;
             cx.write(|m| m.set_u8(s + 0x13, draw))?;
@@ -721,7 +766,7 @@ async fn layers(cx: &Cx, p: &Plan, s: u32) -> Result<u32, EntryError> {
             }
         }
     }
-    let tail = GuestCall::new(0x0004_a780).esi(esi).edi(edi).ebx(ebx);
+    let tail = GuestCall::new(FINISH_PASSES).esi(esi).edi(edi).ebx(ebx);
     Ok(p.call(cx, 0x0003_29e3, tail).await?.eax)
 }
 

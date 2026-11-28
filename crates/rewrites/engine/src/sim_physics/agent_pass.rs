@@ -10,6 +10,8 @@
 use super::*;
 use crate::sim_objects::alu::shl;
 
+pub const GUEST_CALLS: &[u32] = &[SORT, SCRATCH_INIT, UPDATE, SCRATCH_FREE];
+
 pub(super) const SITES: &[u32] = &[0x31742d, 0x317438, 0x31744a, 0x3174b8, 0x317561, 0x317576, 0x3175c2];
 
 const HANDLER: u32 = 0x0037_5d48;

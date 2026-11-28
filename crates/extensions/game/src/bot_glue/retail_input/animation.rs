@@ -9,6 +9,8 @@ use guest_layout::{
 use runtime::{Guest, GuestFault, Runtime, TransferAbi};
 use std::sync::{Arc, Mutex};
 
+pub const GUEST_CALLS: &[u32] = &[RESOURCE_GET];
+
 const RESOURCE_GET: u32 = 0x1237e0;
 const ANIMATION_DATA_RETURN: u32 = 0x1dd830;
 const CACHE_ENTRIES: u32 = 0x4e3b48;

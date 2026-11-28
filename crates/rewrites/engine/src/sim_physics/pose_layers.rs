@@ -6,6 +6,24 @@ use super::first_person::copy_node;
 use super::spatial::{finish_fpu,fp_error,load_fpu,scalar};
 use crate::light_constants::X87;
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x1cb490,
+    0x1cd590,
+    0xbd970,
+    0x1c6440,
+    0x1d9240,
+    0x1d9370,
+    0xb6760,
+    0x1c6f60,
+    0x1c7100,
+    0x1c6560,
+    0x1cc2b0,
+    0x1416c0,
+    0x1cbd80,
+    0x1cbd50,
+    0x100b40,
+];
+
 const MIN_AIM_FRAMES_OPERAND: u32 = 0x0016_79ad;
 const MATRIX_BYTES: usize = 52;
 

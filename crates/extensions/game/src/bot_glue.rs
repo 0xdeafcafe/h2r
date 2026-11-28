@@ -69,6 +69,7 @@ impl hooks::Feature for Bots {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::bot_glue::retail_input::animation::GUEST_CALLS);
         party_leave::install(b, &self.phantoms);
 
         // A phantom's machine has no simulation view, so the game's "is
@@ -552,7 +553,7 @@ pub fn install_for_maps(
 }
 
 pub(crate) mod audio;
-mod retail_input;
+pub(crate) mod retail_input;
 pub(crate) use retail_input::build_costs as phantom_build_costs;
 
 mod film_state;

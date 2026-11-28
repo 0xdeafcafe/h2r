@@ -72,7 +72,7 @@ fn stages() -> Vec<Stage> {
         Stage {
             name: "particles",
             on: render_bridge::native_particles::on,
-            label: "native_particles_walk_emit",
+            label: "native_particles_publish",
             feature: &render_bridge::native_particles::NativeParticles,
         },
         Stage {

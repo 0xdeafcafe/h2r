@@ -12,6 +12,8 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[BA160, points::BIPED_AIRBORNE_TEST.base, X1E68A0, X1D0870];
+
 /// `dd0d0`'s locals.
 const FRAME: u32 = 0x44;
 /// `.rdata` constant: f32 at `45dd74` (a grounded time in seconds).

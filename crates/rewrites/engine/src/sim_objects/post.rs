@@ -53,6 +53,25 @@ use guest_layout::points;
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    COMPONENT_MOVED,
+    COMPONENT_HAS_TRANSFORM,
+    COMPONENT_TRANSFORM,
+    PARENT_RELATIVE,
+    points::OBJECT_SET_TRANSFORM.base,
+    RIGID_LINEAR,
+    RIGID_ANGULAR,
+    points::OBJECT_SET_VELOCITY.base,
+    COMPONENT_SETTLE,
+    REMOVING,
+    LIGHT_UNLINK,
+    LIGHT_LINK,
+    OBJECT_LIGHTS,
+    points::OBJECT_ATTACHMENTS.base,
+    NODE_MATRICES_OF,
+    NODES_DISPATCH,
+];
+
 const COMPONENTS: u32 = 0x0051_e9b8;
 const NONE: u32 = u32::MAX;
 

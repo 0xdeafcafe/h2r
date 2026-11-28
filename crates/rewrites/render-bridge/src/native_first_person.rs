@@ -389,6 +389,7 @@ impl Feature for NativeFirstPerson {
         if !on(b.switches()) {
             return Ok(());
         }
+        b.calls_guest_slice(first_person_effects::GUEST_CALLS);
         // A cut (`crate::cut::OWN_PRODUCER`): every call is answered here,
         // after the frame step's writes for it, and the body never runs.
         let point = cut::point(&CUT);

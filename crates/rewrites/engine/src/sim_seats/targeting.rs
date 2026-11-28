@@ -5,13 +5,15 @@ use crate::sim_native::{Memory, plan::segment};
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, spatial::fp_error};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
-mod follow;
+pub(crate) mod follow;
 mod rank;
 pub use rank::compare;
 pub use follow::{UPDATE_SITES, update};
 
 type Boundary = Result<Option<TransferAbi>, GuestFault>;
 type Transfer = Result<TransferAbi, GuestFault>;
+pub const GUEST_CALLS: &[u32] = &[0x1a67f0, 0x320560, 0x14a280, 0x1a54a0, 0x321460];
+
 const QUERY_PARAMS: u32 = 0x0051_e99c;
 const COMPARE: u32 = 0x001a_66f0;
 const STRIDE: u32 = 0x60;

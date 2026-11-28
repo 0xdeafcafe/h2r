@@ -33,6 +33,44 @@ use guest_layout::points;
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, status};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    C_BC300,
+    C_BA590,
+    C_BE240,
+    C_D5B60,
+    points::OBJECT_WAKE.base,
+    C_B8890,
+    C_BE690,
+    C_108B80,
+    C_176780,
+    C_109390,
+    C_B8820,
+    points::OBJECT_DELETE.base,
+    C_108A40,
+    C_146BF0,
+    C_BC280,
+    C_BF9A0,
+    C_B9D20,
+    points::OBJECT_ATTACHMENTS.base,
+    C_B8B70,
+    C_1CAED0,
+    C_1CB0D0,
+    C_1CB0A0,
+    C_BC380,
+    C_1C3930,
+    C_1CAFC0,
+    points::OBJECT_TYPE_NEW.base,
+    C_108BF0,
+    C_BA540,
+    points::OBJECT_CHANGE_COLORS.base,
+    C_BA3D0,
+    C_BD020,
+    C_BF510,
+    C_B8600,
+    points::OBJECT_NODES_NOTIFY.base,
+    C_2E1E0,
+];
+
 const ENTRY: u32 = 0x000b_7b40;
 const FRAME: u32 = 0xb8;
 const NONE: u32 = u32::MAX;

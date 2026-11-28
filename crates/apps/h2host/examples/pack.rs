@@ -120,6 +120,7 @@ fn build_module(iso: &Path, out: &Path, gen_dir: &Path, platform: Platform) -> R
         "H2_DIRECT_CALLS",
         "H2_ACCESS_COUNT",
         "H2_PASSES",
+        "H2_LIFT_PRUNE",
         "H2_OPT",
         "H2_DEBUG",
     ] {

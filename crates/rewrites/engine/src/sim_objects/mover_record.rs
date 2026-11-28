@@ -22,6 +22,8 @@ use guest_layout::points;
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[PRODUCT, NORMALIZE, BODY_TRANSFORM, INVERSE];
+
 const NONE: u32 = u32::MAX;
 const DF: u32 = 0x400;
 

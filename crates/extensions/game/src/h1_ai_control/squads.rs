@@ -15,6 +15,8 @@ use super::{
     SQUAD_GROUP, actors, points, squads, state,
 };
 
+pub const GUEST_CALLS: &[u32] = &[ACTIVATE];
+
 const SQUAD_ARRAY: u32 = 0x0051_e9d8;
 const FLAGS: u32 = 2;
 const ACTIVE: u8 = 0x80;

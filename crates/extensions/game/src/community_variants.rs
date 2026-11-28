@@ -40,6 +40,8 @@ use variants::record::{GameType, GameVariant};
 
 // ---- guest addresses (hook points; see docs/game/community-gametypes.md) ----
 
+pub const GUEST_CALLS: &[u32] = &[BUILTINS_LOAD];
+
 /// Loads the built-in variants from the `goof` tag (`[esp+4]`).
 const BUILTINS_LOAD: u32 = 0x0014_9f88;
 /// Localized string of a `unic` tag: EAX = tag, EDI = string id, `[esp+4]`
@@ -839,6 +841,20 @@ fn original(rt: &runtime::Runtime, addr: u32) -> Option<Arc<runtime::exec::Origi
         eprintln!("community variants: no generated entry at {addr:#x}; hook skipped");
     }
     o.map(Arc::new)
+}
+
+pub struct GuestCalls;
+
+impl hooks::Feature for GuestCalls {
+    fn manifest(&self) -> hooks::Manifest {
+        hooks::Manifest::new("community-variant-calls", "Retail community variants guest calls").always_on()
+    }
+
+    fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        Ok(())
+    }
 }
 
 /// Install the three hooks. A missing original skips its hook and says so.

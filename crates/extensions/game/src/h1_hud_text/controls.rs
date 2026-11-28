@@ -13,6 +13,11 @@ use h1_contract::hud_builtins::{CONTROL_BUILTINS, SCENARIO_HELP_BUILTIN};
 
 use super::{flash, mission_hud};
 
+pub const GUEST_CALLS: &[u32] = &[
+    HS_EVALUATE_ARGUMENTS,
+    HS_RETURN,
+];
+
 const HS_FUNCTION_TABLE: u32 = 0x0047_44e0;
 const HS_EVALUATE_ARGUMENTS: u32 = 0x0020_9d50;
 const HS_RETURN: u32 = 0x0020_9ae0;
@@ -116,6 +121,7 @@ impl render_bridge::native_hud::seam::Seam for ControlsSeam {
 }
 
 pub(super) fn register(b: &mut Builder) {
+    b.calls_guest_slice(GUEST_CALLS);
     // The scripted widget visibility is the Rust walk's gate answer
     // (docs/graphics/native-hud-overlay.md, "The override seam").
     #[cfg(feature = "desktop-runtime")]

@@ -13,6 +13,12 @@ use crate::ui_kit::input::Input;
 use crate::ui_kit::lifecycle::{SCREEN_SLOT, SCREEN_STATE, SCREEN_WINDOW};
 use crate::ui_watch::{ACTIVE, PENDING, channel};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::UI_SOUND.base,
+    points::LOBBY_VARIANT_LIST_LOAD.base,
+    points::GAME_SETUP_LOAD.base,
+];
+
 pub const FEATURE: &str = "ui-back";
 pub(crate) const LOBBY_DIALOG: u32 = 3;
 pub(crate) const GAME_SETUP_ID: u32 = 23;
@@ -251,6 +257,7 @@ impl hooks::Feature for RetailBack {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
         let request_at = b.guest_alloc(0x20, runtime::guest::Permissions::RW)?;
         let nav = Arc::clone(&self.0);
         b.raw().before(&points::SCREEN_PUSH, "remember the replaced lobby selector", move |c| {

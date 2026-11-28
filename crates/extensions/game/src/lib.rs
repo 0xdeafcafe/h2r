@@ -92,6 +92,8 @@ pub mod game_code;
 pub mod game_load;
 pub mod game_menu;
 pub mod game_setup_help;
+mod guest_calls;
+pub use guest_calls::GUEST_CALL_LISTS;
 pub mod h1_recordings;
 pub mod h1_conversation;
 pub mod h1_options;

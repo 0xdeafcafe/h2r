@@ -60,6 +60,22 @@ use crate::sim_physics::{byte, pop, push};
 use runtime::{CpuAbi, Guest};
 use sse::Ss::{Add, Mul};
 
+pub const GUEST_CALLS: &[u32] = &[
+    MARKER_FOLLOW,
+    NODE_MATRICES,
+    MARKER_FRAME,
+    MARKER_GET,
+    TRANSFORM_POINT,
+    LIGHT_CHANGED,
+    CLUSTER_QUERY,
+    LOCATION,
+    OBJECT_LOCATION,
+    LIST_ADD,
+    LIST_REMOVE,
+    NEXT_LIVE,
+    DATUM_FREE,
+];
+
 const NONE: u32 = u32::MAX;
 
 const MARKER_FOLLOW: u32 = 0x000c_0840;

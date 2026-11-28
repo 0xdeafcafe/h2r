@@ -22,6 +22,13 @@ mod flashlight;
 
 use countdown::Countdown;
 
+pub const GUEST_CALLS: &[u32] = &[
+    EVALUATE_ARGUMENTS,
+    RETURN_FROM_EXPRESSION,
+    points::GAME_UPDATE_TICKS.base,
+    points::GAME_UPDATE_FRAME.base,
+];
+
 const FUNCTION_TABLE: u32 = 0x0047_44e0;
 const EVALUATE_ARGUMENTS: u32 = 0x0020_9d50;
 const RETURN_FROM_EXPRESSION: u32 = 0x0020_9ae0;
@@ -217,6 +224,7 @@ impl Feature for ScriptBuiltins {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
         action::install(b);
         flashlight::install(b);
         crate::h1_cinematics::hooks(b);

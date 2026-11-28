@@ -21,3 +21,21 @@ pub mod present;
 pub mod tick;
 pub mod unit_mouth;
 pub mod world;
+
+/// Guest-call lists declared by the simulation features.
+pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[
+    tick::GUEST_CALL_LISTS,
+    sim_sound::entries::GUEST_CALL_LISTS,
+    GUEST_CALL_LISTS,
+    engine::effect_update::GUEST_CALL_LISTS,
+    engine::sim_anim::GUEST_CALL_LISTS,
+    engine::sim_effects::GUEST_CALL_LISTS,
+    engine::sim_native::GUEST_CALL_LISTS,
+    engine::sim_objects::GUEST_CALL_LISTS,
+    engine::sim_physics::GUEST_CALL_LISTS,
+    engine::sim_seats::GUEST_CALL_LISTS,
+];
+
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("sim_bridge::sim_effects_parts", sim_effects_parts::GUEST_CALLS),
+];

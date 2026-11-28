@@ -25,6 +25,17 @@ use crate::{
 use dialog::Dialog;
 use outcome::Outcome;
 
+pub const GUEST_CALLS: &[u32] = &[
+    OPEN_LIVE,
+    SIGNED_IN,
+    READ_INVITE,
+    SELECT_TARGET,
+    JOIN_SELECTED,
+    crate::host_lobby::LEAVE_SESSIONS,
+    level_boot::REQUEST_MAINMENU,
+    points::UI_UPDATE.base,
+];
+
 /// The Xbox Live action on the main menu, including its ordinary account
 /// picker and sign-in path. Its second argument identifies the controller.
 const OPEN_LIVE: u32 = 0x0023_08e0;
@@ -452,6 +463,9 @@ impl Feature for Driver {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let outcome = Arc::new(Outcome::default());
         outcome.observe(b);
         let scratch = b.guest_alloc(0x1000, Permissions::RW)?;

@@ -1,7 +1,7 @@
 //! The opt-in slot-17 creature entity used by P7. The retail database owns
 //! allocation, peer views, identity checks, replication batches and deletion.
 
-mod definition;
+pub(crate) mod definition;
 mod wire;
 
 use std::collections::BTreeMap;
@@ -11,6 +11,8 @@ use guest_layout::{DatumHandle, GuestMemory, MemFault, points, view::objects};
 use guest_layout::ObjectType;
 use hooks::{BuildError, Builder, Flow, GuestCall, Manifest};
 use runtime::guest::{Access, FaultReason, GuestFault, Permissions};
+
+pub const GUEST_CALLS: &[u32] = &[points::SIM_ENROLL_OBJECT.base];
 
 pub const FEATURE: &str = "creature-probe";
 pub const SLOT: u32 = 17;
@@ -329,6 +331,8 @@ impl hooks::Feature for CreatureProbe {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::actor_net::creature::definition::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let definition = b.guest_alloc(STORAGE_LEN, Permissions::RW)?;
         let overrides = definition::entries(b, definition)?;
         b.raw().after(

@@ -10,6 +10,8 @@ use crate::sim_objects::sse::{self, Ss, lane0, load, movaps, ss, ss_reg};
 use crate::sim_physics::{arithmetic, logic, pop, push, spatial::{finish_fpu, fp_error, load_fpu}};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 
+pub const GUEST_CALLS: &[u32] = &[CURVE, BIPED, 0x001a_4900, PLAYER_LOOK];
+
 pub const CURVE: u32 = 0x0018_5b30;
 const ONE: u32 = 0x0045_dbc0;
 const ZERO: u32 = 0x0045_dbd8;

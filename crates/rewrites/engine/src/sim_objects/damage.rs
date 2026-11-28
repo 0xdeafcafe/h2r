@@ -34,6 +34,27 @@ use guest_layout::Datum;
 use runtime::guest::{Access, FaultReason};
 use runtime::{CpuAbi, Guest, GuestFault};
 
+pub const GUEST_CALLS: &[u32] = &[
+    callee::INFO,
+    callee::SECTION_CHECK,
+    callee::SECTION_DAMAGE,
+    callee::SECTION_EFFECTS,
+    callee::SECTION_DESTROYED,
+    callee::ACTOR,
+    callee::OWNER,
+    callee::DEPLETE,
+    callee::PENDING,
+    callee::PLAYER_RATE,
+    callee::OVERSHIELD_OWNER,
+    callee::OVERSHIELD_DRAIN,
+    callee::REPLICATE,
+    callee::TEAM_RATE,
+    callee::SHIELD_EFFECT,
+    callee::RECHARGE_EFFECT,
+    callee::STUN_HOLD,
+    callee::RECENT_DAMAGE,
+];
+
 /// The entry.
 pub(super) const ENTRY: u32 = 0xd5de0;
 

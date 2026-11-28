@@ -57,3 +57,8 @@ pub(crate) fn plan(m: &dyn GuestMemory, table: Option<&Table>, call: &VmCall) ->
         operand.and_then(|v| target::resolve(m, table, v)),
     ))
 }
+
+pub const GUEST_CALLS: &[u32] = &[
+    points::VEHICLE_HOVER.base,
+    points::VEHICLE_UNLOAD.base,
+];

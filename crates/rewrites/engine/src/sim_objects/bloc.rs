@@ -19,6 +19,8 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::points;
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 
+pub const GUEST_CALLS: &[u32] = &[COMPONENT_CALL];
+
 const NONE: u32 = u32::MAX;
 /// `1.0f`, the second argument of the component call.
 const ONE: u32 = 0x3f80_0000;

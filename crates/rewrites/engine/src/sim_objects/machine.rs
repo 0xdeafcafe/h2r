@@ -70,6 +70,22 @@ use runtime::{CpuAbi, Guest};
 use sse::Ss::{Add, Mul, Sub};
 use x87::abi::{self as fp, arith_op, src_kind};
 
+pub const GUEST_CALLS: &[u32] = &[
+    COMPONENT_UPDATE,
+    DRIVER_RESET,
+    DRIVER_SET,
+    ATTACHED_EFFECT,
+    DEVICE_NOTIFY,
+    points::OBJECT_SPATIAL_VISIT.base,
+    MARKER_GET,
+    OBJECT_BASIS,
+    GROUP_SET,
+    OBJECT_RESET,
+    MACHINE_AWAKE,
+    points::OBJECT_WAKE_FOR_POST.base,
+    MACHINE_ASLEEP,
+];
+
 const NONE: u32 = u32::MAX;
 
 /// Binary32 constants the machine update reads: one (L), the threshold

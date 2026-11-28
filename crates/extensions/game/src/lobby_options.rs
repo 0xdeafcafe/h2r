@@ -35,6 +35,11 @@ use crate::map_select::{self, Category};
 use crate::skulls_mp::{self, Role};
 use crate::ui_kit::ids;
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::LOBBY_VARIANT_PANEL.base,
+    points::TEXT_SET.base,
+];
+
 pub(crate) const SCREEN: u32 = 14;
 const CUSTOM_PANE: u32 = 0x142c;
 const FIRST_OPTION_TEXT: usize = 6;
@@ -360,6 +365,8 @@ impl hooks::Feature for LobbyOptions {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::lobby_tabs::header::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         if !b.switches().feature("ui-strings", true) {
             return Ok(());

@@ -14,6 +14,15 @@ use hs::h1_ai_slots::ManeuverEdge;
 
 use super::{AI_KIND, NONE, SQUAD_COUNT, SQUAD_SIZE, SQUADS, squads};
 
+pub const GUEST_CALLS: &[u32] = &[
+    ACTOR_ATTACH,
+    ACTOR_MIGRATE,
+    WORLD_VECTOR_TEST,
+    UNIT_DETACH_FROM_PARENT,
+    OBJECT_SET_TRANSFORM,
+    OBJECT_WAKE_PHYSICS,
+];
+
 pub(super) const ACTORS: u32 = 0x004f_55f0;
 pub(super) const AI_GLOBALS: u32 = 0x004f_55d0;
 

@@ -56,10 +56,10 @@
 
 mod actions;
 mod leaves;
-mod look;
+pub(in crate::sim_objects) mod look;
 // Slice 7b: the biped post-physics update and its tree.
-mod post;
-mod state;
+pub(in crate::sim_objects) mod post;
+pub(in crate::sim_objects) mod state;
 
 pub(super) use actions::{ACTIONS_SITES, actions_update};
 pub(super) use leaves::{airborne_test, animation_kind, carrier, seconds_to_ticks};
@@ -82,6 +82,34 @@ use guest_layout::points;
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest};
 use x87::abi as fp;
+
+pub const GUEST_CALLS: &[u32] = &[
+    points::OBJECT_CARRIER.base,
+    points::BIPED_TIMER_UPDATE.base,
+    SEAT_UPDATE,
+    SEAT_EXIT,
+    points::GAME_SECONDS_TO_TICKS.base,
+    points::BIPED_ACTION.base,
+    NORMALIZE,
+    points::BIPED_ANIMATION_KIND.base,
+    E01D0,
+    DC5C0,
+    X1E5AF0,
+    E24F0,
+    E0EF0,
+    E3C90,
+    points::BIPED_AIRBORNE_TEST.base,
+    E40D0,
+    E4450,
+    points::BIPED_FALL_UPDATE.base,
+    points::BIPED_ANIMATION_STATE_UPDATE.base,
+    points::BIPED_LOOK_UPDATE.base,
+    X113E40,
+    points::OBJECT_WAKE_FOR_POST.base,
+    B58C0,
+    E6830,
+    X111650,
+];
 
 const NONE: u32 = u32::MAX;
 /// `dd360`'s locals.

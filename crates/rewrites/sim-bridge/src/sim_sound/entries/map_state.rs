@@ -26,6 +26,10 @@ pub const LOCATE: u32 = 0x0011_bed0;
 pub const CLASS_ROWS_BSP: u32 = 0x0021_dde0;
 pub const LOOPS_BSP: u32 = 0x0021_a100;
 
+pub const GUEST_CALLS: &[u32] = &[
+    DRIVER_FLUSH, DELETE_ALL, MAP_INIT, LOCATE, LEAF_FIND, CLASS_ROWS_BSP, LOOPS_BSP,
+];
+
 /// `[0x502110]` (loops), `[0x51ebd8]` (companions), `[0x51ebd4]`.
 const LOOPS: u32 = 0x0050_2110;
 const COMPANIONS: u32 = 0x0051_ebd8;

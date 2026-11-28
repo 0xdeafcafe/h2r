@@ -24,6 +24,12 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::points;
 use crate::sim_physics::{arithmetic, byte, pop, push};
 
+pub const GUEST_CALLS: &[u32] = &[
+    ANIMATION_ADVANCE,
+    ANIMATION_LOOKUP,
+    points::OBJECT_WAKE_FOR_POST.base,
+];
+
 const NONE: u32 = u32::MAX;
 /// The animation advance `10a2f0` calls (`ret 14`).
 const ANIMATION_ADVANCE: u32 = 0x001c_b710;

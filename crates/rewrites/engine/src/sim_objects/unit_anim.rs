@@ -91,6 +91,45 @@ use guest_layout::points;
 use crate::sim_physics::{byte, pop, push};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    X113910,
+    X10EEF0,
+    X1CB710,
+    XE6A20,
+    X1C6440,
+    XE6B00,
+    XBFC90,
+    X1C7380,
+    X10EEA0,
+    X10EE70,
+    X13E420,
+    XBA160,
+    X1C73A0,
+    X142570,
+    XB8BD0,
+    XE4300,
+    XE5840,
+    X11B710,
+    X10F5F0,
+    XA7670,
+    XD6BC0,
+    X111010,
+    XC7070,
+    X1103A0,
+    X10F430,
+    X1CCBA0,
+    X10EE20,
+    X1CE180,
+    X1060A0,
+    X1C68C0,
+    X1C63F0,
+    X114330,
+    X110FC0,
+    XBA350,
+    X10DC70,
+    X10EAF0,
+];
+
 const NONE: u32 = u32::MAX;
 /// The pointer to the zero vector.
 const VECTOR_A4: u32 = 0x0046_87a4;

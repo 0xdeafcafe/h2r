@@ -41,6 +41,11 @@ use crate::list_class::{
 };
 use crate::ui_kit::view::{Art, Justify, Kind, View};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::SCREEN_TAG_BY_ID.base,
+    SCREEN_MESSAGE,
+];
+
 /// A `wgit` root's flags (`+0`): bits 4, 3 and 0 pick header layouts 1, 2
 /// and 3 (`0x22fda6`, `tags::ui::Screen::header_layout`).
 pub const LAYOUT_BITS: u32 = 0x19;

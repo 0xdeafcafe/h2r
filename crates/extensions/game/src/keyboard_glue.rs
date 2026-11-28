@@ -4,6 +4,13 @@ use input::backend::keyboard::{KeyboardMouse, TextAction};
 use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, Runtime, TransferAbi, guest::Permissions};
 use std::{collections::VecDeque, sync::Arc};
 
+pub const GUEST_CALLS: &[u32] = &[
+    INSERT,
+    BACKSPACE,
+    KEY_ACTION,
+    EVENT,
+];
+
 /// Per-frame UI update (one float argument, ret 4), called by 0x12b450.
 pub const PUMP: u32 = 0x0014_79c3;
 pub const FACTORY: u32 = 0x0023_784f;
@@ -195,6 +202,20 @@ fn apply_next(
         }
         apply_next(cpu, ctx, keyboard, screen, pending, saved, return_pc)
     })
+}
+
+pub struct GuestCalls;
+
+impl hooks::Feature for GuestCalls {
+    fn manifest(&self) -> hooks::Manifest {
+        hooks::Manifest::new("keyboard-calls", "Retail keyboard guest calls").always_on()
+    }
+
+    fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        Ok(())
+    }
 }
 
 pub fn install(rt: &Runtime, keyboard: KeyboardMouse) -> anyhow::Result<bool> {

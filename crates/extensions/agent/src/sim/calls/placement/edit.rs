@@ -54,6 +54,8 @@ use hot_tags::arena;
 use super::{BLOCKS, fault, read, resolve};
 use crate::sim::edits::refused;
 
+pub const GUEST_CALLS: &[u32] = &[addr::OBJECT_NEW];
+
 /// What a record or an entry held before the edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expect {

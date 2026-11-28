@@ -38,6 +38,8 @@ use guest_layout::points;
 
 use super::{FIRST_EXTRA, LEASH, NONE, Player, layout::*, players, script_players, world_position};
 
+pub const GUEST_CALLS: &[u32] = &[points::SAVE_SAFE.base];
+
 /// Pointer-free: the players' globals block (`0x4e8c20`); `+4` "all dead",
 /// `+5` "some player dead" (`0x152340`).
 pub const PLAYERS_GLOBALS: u32 = 0x004e_8c20;

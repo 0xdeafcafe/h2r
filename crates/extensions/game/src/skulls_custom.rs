@@ -56,6 +56,16 @@ use settings::{Store, Value};
 
 use crate::skulls::{self, ABOUT, COUNT, SKULLS};
 
+pub const GUEST_CALLS: &[u32] = &[
+    PLACEMENT_NEW,
+    OBJECT_NEW,
+    HUD_MESSAGE,
+    OBJECT_DESTROY_REFUSES,
+    OBJECT_DELETE,
+    OBJECT_WAKE,
+    guest_layout::points::GAME_TICK.base,
+];
+
 /// How many skulls are ours.
 pub const OURS: usize = 6;
 pub const ACROPHOBIA: usize = COUNT;
@@ -1258,6 +1268,7 @@ impl hooks::Feature for SkullsCustom {
             .doc("docs/game/skulls.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
         let scratch = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;
         let _ = PLACEMENT_SIZE;
         let s = Arc::clone(&self.0);

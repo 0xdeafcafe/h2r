@@ -5,6 +5,16 @@ use super::spatial::{finish_fpu,fp_error,load_fpu,scalar};
 use crate::light_constants::{Sse,X87};
 use crate::{sim_anim::filter, sim_native::Memory};
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x16898b,
+    0x1c62f0,
+    0x167e86,
+    0x1cbd30,
+    0xb6780,
+    0x166561,
+    filter::FILTER,
+];
+
 const USERS: u32 = 0x004e_9bc8;
 const PALETTES: u32 = 0x004e_9bc4;
 const IDENTITY_NODE: u32 = 0x0046_87d8;

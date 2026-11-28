@@ -11,6 +11,8 @@ use super::{byte, call, pop, push, ret, slot, unowned, OBJECTS};
 use guest_layout::datum::layout;
 use crate::sim_objects::{Cx, Next, Result};
 
+pub const GUEST_CALLS: &[u32] = &[COMPONENT_IMPORT];
+
 const ENTRY: u32 = 0x0011_bd60;
 /// The component array global; data at `+44`, `a0` bytes each.
 const COMPONENTS: u32 = 0x0051_e9b8;

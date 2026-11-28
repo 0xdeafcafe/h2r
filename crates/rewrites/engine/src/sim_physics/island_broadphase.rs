@@ -9,6 +9,8 @@
 use super::*;
 use super::spatial::{finish_fpu, fp_error, load_fpu};
 
+pub const GUEST_CALLS: &[u32] = &[ARRAY_INIT, ARRAY_FREE, ARRAY_RESERVE, AGENTS];
+
 pub(super) const SITES: &[u32] = &[
     0x317642, 0x31765d, 0x317687, 0x3176c0, 0x317758, 0x3177bc, 0x31781d, 0x317883, 0x3178b5, 0x3178e2,
     0x317929, 0x31793a,

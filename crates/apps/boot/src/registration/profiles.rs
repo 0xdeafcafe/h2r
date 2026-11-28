@@ -22,12 +22,17 @@ pub fn replaced_entries(entries: &BTreeSet<u32>) -> BTreeMap<u32, &'static Point
     hooks::replaced_in_every(&profile_plans(), entries)
 }
 
-/// [`replaced_entries`] with each entry's replacing feature, and the guest
-/// functions the on features' Rust calls in any profile, which the lift
-/// keeps: what boot registers for the build
+/// Declared replacement candidates with each entry's replacing feature,
+/// and the guest functions the on features' Rust calls in any profile.
+/// The builder filters candidates against discovered function entries.
+/// These are the inputs boot registers for the build
 /// (`recomp::register_lift_replaced`, docs/lifter/lift-pruning.md).
-pub fn lift_replaced(entries: &BTreeSet<u32>) -> emit::pruned::Replaced {
+pub fn lift_replaced() -> emit::pruned::Replaced {
     let plans = profile_plans();
+    let candidates = plans
+        .iter()
+        .flat_map(|p| p.chains.keys().chain(p.replaced_at.keys()).copied())
+        .collect();
     let feature = |addr: u32| {
         plans
             .iter()
@@ -37,7 +42,7 @@ pub fn lift_replaced(entries: &BTreeSet<u32>) -> emit::pruned::Replaced {
             })
             .unwrap_or("?")
     };
-    let entries = hooks::replaced_in_every(&plans, entries)
+    let entries = hooks::replaced_in_every(&plans, &candidates)
         .into_iter()
         .map(|(entry, p)| {
             let root = emit::pruned::Root { entry, point: p.name.to_owned(), feature: feature(entry).to_owned() };

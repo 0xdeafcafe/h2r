@@ -41,19 +41,28 @@ use crate::layout_glue::Gm;
 // ---- guest addresses (docs/runtime/level-boot.md) ----
 
 /// `request_mainmenu(reason)`, stdcall, `ret 4`.
-pub const REQUEST_MAINMENU: u32 = 0x0018_f1c0;
+pub const REQUEST_MAINMENU: u32 = guest_layout::game::REQUEST_MAINMENU;
 /// Clear and default a game-options block; the block in ESI.
-pub const OPTIONS_NEW: u32 = 0x0013_8110;
+pub const OPTIONS_NEW: u32 = hooks::points::OPTIONS_NEW.base;
 /// Default local players: stdcall `(count, options)`, `ret 8`.
-pub const OPTIONS_PLAYERS: u32 = 0x0013_8640;
+pub const OPTIONS_PLAYERS: u32 = guest_layout::game::OPTIONS_PLAYERS;
 /// Queue game options for the next transition; the block in EAX.
-pub const OPTIONS_QUEUE: u32 = 0x0018_e790;
+pub const OPTIONS_QUEUE: u32 = hooks::points::OPTIONS_QUEUE.base;
 /// Build a default game variant: stdcall `(variant out, goof game type)`,
 /// `ret 8`; code only (the name lookup is skipped while no globals tag is
 /// loaded).
-pub const VARIANT_DEFAULTS: u32 = 0x0019_d220;
+pub const VARIANT_DEFAULTS: u32 = guest_layout::game::VARIANT_DEFAULTS;
 /// The game's options check: stdcall `(options)`, `ret 4`, AL 1 when valid.
-pub const OPTIONS_CHECK: u32 = 0x0013_8180;
+pub const OPTIONS_CHECK: u32 = guest_layout::game::OPTIONS_CHECK;
+pub const GUEST_CALLS: &[u32] = &[
+    OPTIONS_NEW,
+    OPTIONS_PLAYERS,
+    OPTIONS_CHECK,
+    OPTIONS_QUEUE,
+    VARIANT_DEFAULTS,
+    REQUEST_MAINMENU,
+];
+
 /// Game activation after the scenario's cache is loaded; options in EAX,
 /// returns AL (1 once the map and its first BSP are in). Hooked through the
 /// `game` bridge.
@@ -873,6 +882,7 @@ impl hooks::Feature for LoadedMark {
         hooks::Manifest::new("level-boot", "Level boot loaded mark").doc("docs/runtime/level-boot.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
         let req = self.0.clone();
         b.game().on_start("loaded mark", move |o| {
             if loaded_at().is_some() {

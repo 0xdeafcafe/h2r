@@ -54,6 +54,8 @@ pub const DRIVER_CREATE: u32 = 0x0021_e4b0;
 /// `0x21eae0`: the driver's dispose.
 pub const DRIVER_DISPOSE: u32 = 0x0021_eae0;
 
+pub const GUEST_CALLS: &[u32] = &[CACHE_CREATE, DRIVER_CREATE, CACHE_DISPOSE, DRIVER_DISPOSE];
+
 /// `0x44a0c8`: the sound classes. Words at `+6` are the channel counts of
 /// the three classes, the word at `+0xc` the class-row count.
 pub const CLASSES: u32 = 0x0044_a0c8;

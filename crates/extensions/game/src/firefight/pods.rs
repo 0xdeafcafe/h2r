@@ -30,6 +30,11 @@ use guest_layout::{DatumHandle, GuestMemory, points};
 use super::guest::{KitLayout, PodFall, call};
 use super::ship::{self, Launch, ShipPut};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::UNIT_ENTER_VEHICLE.base,
+    UNIT_ACTION,
+];
+
 /// The fall: 2.5 s at 30 ticks a second.
 pub const FALL_TICKS: u32 = 75;
 /// The rider is ejected this long after the pod lands.

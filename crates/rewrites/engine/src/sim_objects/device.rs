@@ -44,6 +44,18 @@ use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest};
 use x87::abi as fp;
 
+pub const GUEST_CALLS: &[u32] = &[
+    STEP_TOWARD,
+    NOTIFY,
+    ANIMATION_SET,
+    TRIGGER,
+    LIMITED_STEP,
+    ANIMATION_PLAY,
+    ANIMATION_VALID,
+    MACHINE_WAKE,
+    MACHINE_WAKE_PATH,
+];
+
 const NONE: u32 = u32::MAX;
 
 /// The device group datum array (L): `0xc` per group, the value at `+4`.

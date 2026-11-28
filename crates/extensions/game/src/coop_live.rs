@@ -50,6 +50,16 @@ use crate::coop_probe::{self, Arm, Want};
 use crate::list_class::{Action, ListClass, Rows};
 use crate::ui::Chosen;
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::LOBBY_START_STATE.base,
+    points::LOBBY_COUNTDOWN.base,
+    points::LOBBY_ALL_READY.base,
+    points::OPEN_SCREEN.base,
+    points::GAME_TICK.base,
+    points::LOBBY_SET_MAP.base,
+    points::LOBBY_SET_DIFFICULTY.base,
+];
+
 /// The screens' ids (`list_class::loader_of`).
 pub const SCREEN: &str = "coop";
 pub const FRIENDS: &str = "coop.friends";
@@ -1670,6 +1680,8 @@ impl hooks::Feature for CoopScreens {
         .doc("docs/live/live-coop.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let base = b.guest_alloc(TEXT_SLOTS * TEXT_SLOT_LEN, Permissions::RW)?;
         self.lobby.set_text_base(base);
         let lobby = Arc::clone(&self.lobby);

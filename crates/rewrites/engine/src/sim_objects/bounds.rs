@@ -38,6 +38,8 @@ use guest_layout::points;
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 use runtime::Guest;
 
+pub const GUEST_CALLS: &[u32] = &[COMPONENT_SPHERE, DISCONNECT, CONNECT];
+
 const COMPONENTS: u32 = 0x0051_e9b8;
 /// The crate's component sphere (`ret 0c`).
 const COMPONENT_SPHERE: u32 = 0x001d_44f0;

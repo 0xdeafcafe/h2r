@@ -59,6 +59,33 @@ use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest};
 use x87::abi as fp;
 
+pub const GUEST_CALLS: &[u32] = &[
+    0xb9dd0,
+    0x118f90,
+    0x119380,
+    0x1197b0,
+    0xba1d0,
+    0x1e5bb0,
+    0x1e6360,
+    0x1e6120,
+    0x1e5af0,
+    0x1e55d0,
+    0x119bc0,
+    0x1c4b00,
+    0x119500,
+    0x1195c0,
+    0x119c10,
+    0x11a140,
+    points::OBJECT_WAKE_FOR_POST.base,
+    0xd6bc0,
+    points::OBJECT_ROOT.base,
+    0x1ec500,
+    0x118b10,
+    0x1d1c10,
+    0x1e68a0,
+    0x1e5a60,
+];
+
 const NONE: u32 = u32::MAX;
 /// `118700`'s locals.
 const FRAME: u32 = 0x1f0;

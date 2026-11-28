@@ -32,6 +32,12 @@ use crate::ui_kit::picker::{self, Pick};
 use crate::ui_kit::spec::ScreenSpec;
 use crate::ui_kit::dialog_tag;
 
+pub const GUEST_CALLS: &[u32] = &[
+    list_class::LIST_SET_ROW,
+    points::OPEN_SCREEN.base,
+    points::UI_UPDATE.base,
+];
+
 /// The class's feature and the driver's.
 pub(super) const CLASS: &str = "theater-pause-menu";
 pub(super) const DRIVER: &str = "theater-pause-driver";
@@ -427,6 +433,9 @@ impl hooks::Feature for Driver {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         // The menu is the host's; the mirror is rebuilt from it.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         let me = Arc::clone(&self.0);
