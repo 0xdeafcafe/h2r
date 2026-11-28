@@ -218,7 +218,11 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   setup with blending on (`0x302`, 1, `0x8006`) and depth off, its own
   two-stage combiner, then the walk with `0x0002e9e0` that lists the
   visible glows at `0x004c19c4`, and each glow. It is cut with the
-  frame; `native_flare_draw::late_glow` draws a glow.
+  frame; `native_flare_draw::late_glow` draws a glow. The one frame
+  keeps the walk: `one_frame::late::reflections` resets the late list
+  and calls the guest's walker `0x00020bb0` (mask `0xf`, no query) with
+  `0x0002e9e0` after each late game view, so its reflection loop reaches
+  `native_billboards`' hook at `0x0002f023`.
 - `0x00013630` on every exit.
 - **Registers.** `xmm1` is set before `0x0002afa0` (which passes it on
   to its own callee), so the port carries `xmm1` as well as `xmm0`.

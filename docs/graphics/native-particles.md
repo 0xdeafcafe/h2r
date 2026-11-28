@@ -90,6 +90,8 @@ material setups never run.
 | `0x0004f7e0(ecx bitmap, samples, count, image, cos, sin, chain, _, depth)` (`ret 0x20`), from the light volume `0x0004f010` and the trail `0x000508d0` | `sprites`: one billboard a sample (stride `0x18`: position, two sizes, colour), the larger size its width | `Billboard`, `BillboardPass::LightVolume`, blend mode 3 |
 | `0x0002e9e0`'s reflection loop, from `0x0002f023` (`FLARE_REFLECTION_DRAW`) to the billboard call's return `0x0002f24c` | `reflection`: the bitmap the lens tag's (`+0x24`), the image the reflection's (`+4`), depth tested by its flag bit 3 | `Billboard`, `BillboardPass::Reflection { secondary }` |
 
+The one frame reaches the reflection loop through `one_frame::late::reflections`: after a late game view it resets the late list (`0x004c19c0`, `0x004c1a04`) and calls the walker `0x00020bb0(view, 0xf, 0, 0, 0, 0x0002e9e0)`. The guest's culls and per-reflection set-up run; each reflection that survives becomes a billboard item of the open view. Test: `frame-scene` `a_flare_reflection_reaches_the_views_frame`.
+
 ```mermaid
 flowchart LR
   LV[0x0004f7e0 call] --> S[sprites]
