@@ -143,6 +143,8 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                     });
                 let selection = fog_gpu::Selection {
                     rasterizer,
+                    // The fog set binds 2D stage images only.
+                    normalization: None,
                     implementation: Some(usize::from(LOADED_IMPLEMENTATION)),
                     layer_cull: !resolved
                         .iter()

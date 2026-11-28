@@ -219,7 +219,7 @@ The per-layer path draws the world's lit parts with their materials' layer-12 an
   the first swap after its pipeline completes. `boot::native_lights_glue`
   reads the light textures' bitmaps from the `matg +0x108` block
   (`light_bitmaps`, `matg_light_bitmaps` over the ordinary metadata,
-  `light_textures`; `layered` takes a cube's six level-0 faces and a
+  `light_textures`; `native_render::light_gpu::layered` takes a cube's six level-0 faces and a
   volume's one level 0 of face 0, as `assets::decode_image` gives
   them) and says which lights are drawable (constants, no shadow).
 - **Host wiring** (Code; `boot::native_lights_glue`). Texture 10, the

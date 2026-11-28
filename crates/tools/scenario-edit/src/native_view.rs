@@ -919,6 +919,7 @@ impl NativeWorld {
                 depth_format,
                 (size[0], size[1]),
                 &l.selected,
+                &l.constants,
             );
         }
     }
@@ -992,6 +993,7 @@ impl NativeWorld {
                 depth_format,
                 (size[0], size[1]),
                 &b.selected,
+                &b.constants,
             );
         } else {
             self.gpu.encode(

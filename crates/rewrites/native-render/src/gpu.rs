@@ -1359,7 +1359,7 @@ impl GpuWorld {
     ) -> usize {
         let Self { fog, program_vertices, indices, .. } = self;
         let Some(set) = fog.as_mut() else { return 0 };
-        encode_set(set, "native fog", program_vertices, indices, device, encoder, color, color_format, depth, depth_format, target_size, viewport, selected)
+        encode_set(set, "native fog", program_vertices, indices, device, encoder, color, color_format, depth, depth_format, target_size, viewport, selected, &crate::fog_gpu::LayerSamples::new())
     }
 
     /// The uniforms of `layer`'s set for one view ([`FogSet::prepare`];
@@ -1381,8 +1381,9 @@ impl GpuWorld {
     /// Records one view's draws of `layer`'s selected parts in a pass of
     /// their own over the target and its depth (loaded and kept), as
     /// [`GpuWorld::encode_fog`] does layer 16's: for a host that owns its
-    /// passes (the editor). The uniforms are [`GpuWorld::prepare_layer`]'s.
-    /// Returns how many parts were drawn.
+    /// passes (the editor). The uniforms are [`GpuWorld::prepare_layer`]'s,
+    /// and `samples` the same samples, whose animated frames choose the
+    /// images a pass binds. Returns how many parts were drawn.
     pub fn encode_layer(
         &mut self,
         layer: u8,
@@ -1394,10 +1395,11 @@ impl GpuWorld {
         depth_format: wgpu::TextureFormat,
         target_size: (u32, u32),
         selected: &[(Owner, u8)],
+        samples: &crate::fog_gpu::LayerSamples,
     ) -> usize {
         let Self { layers, program_vertices, indices, .. } = self;
         let Some(set) = layers.get_mut(&layer) else { return 0 };
-        encode_set(set, "native layer", program_vertices, indices, device, encoder, color, color_format, depth, depth_format, target_size, [0.0, 0.0, target_size.0 as f32, target_size.1 as f32], selected)
+        encode_set(set, "native layer", program_vertices, indices, device, encoder, color, color_format, depth, depth_format, target_size, [0.0, 0.0, target_size.0 as f32, target_size.1 as f32], selected, samples)
     }
     /// [`GpuWorld::prepare_fog`] and [`GpuWorld::encode_fog`] as packets for
     /// the D3D pass already open on these attachments, the uniforms as
@@ -2248,6 +2250,7 @@ fn encode_set(
     target_size: (u32, u32),
     viewport: [f32; 4],
     selected: &[(Owner, u8)],
+    samples: &crate::fog_gpu::LayerSamples,
 ) -> usize {
     let Some([x, y, w, h]) = viewport_scissor(viewport, target_size) else { return 0 };
     set.pipelines(device, color_format, depth_format);
@@ -2289,7 +2292,7 @@ fn encode_set(
     pass.set_scissor_rect(x, y, w, h);
     pass.set_vertex_buffer(0, program_vertices.slice(..));
     pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-    set.draw(&mut pass, color_format, depth_format, selected)
+    set.draw(&mut pass, color_format, depth_format, selected, samples)
 }
 
 

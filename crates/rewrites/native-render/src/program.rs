@@ -331,7 +331,20 @@ pub fn compile_pass(
     compile_with_textures(look, microcode, alpha_test, stage_dims(look))
 }
 
-fn stage_dims(look: &PassLook) -> [Option<TextureDim>; 4] {
+/// [`compile_pass`] with each stage's texture shape (`dims`: a cube or
+/// a volume where the bound image is one, `crate::stage_images::layered_dimension`).
+pub fn compile_pass_dims(
+    look: &PassLook,
+    microcode: &[u8],
+    alpha_test: Option<(wgpu::CompareFunction, u8)>,
+    dims: [Option<TextureDim>; 4],
+) -> Result<MaterialProgram, String> {
+    compile_with_textures(look, microcode, alpha_test, dims)
+}
+
+/// Every sampled stage two-dimensional: what a pass whose images are all
+/// 2D binds.
+pub(crate) fn stage_dims(look: &PassLook) -> [Option<TextureDim>; 4] {
     look.textures
         .map(|stage| (stage != Stage::Empty).then_some(TextureDim::D2))
 }
@@ -1680,7 +1693,7 @@ enum Planned {
 /// Uploads `program`, each stage's image decoded once per signed variant
 /// through `images` (a layered image from `layered`, a two-dimensional
 /// one from `stage_image`); `None` when a stage's bitmap does not decode.
-fn material_gpu(
+pub(crate) fn material_gpu(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     program: MaterialProgram,
@@ -1892,6 +1905,36 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         supplied: &HashMap<usize, wgpu::TextureView>,
     ) -> Option<wgpu::BindGroup> {
+        self.textures_with(device, page, supplied, [None; 4])
+    }
+
+    /// [`Gpu::textures`] with `frames`' views in place of their stages'
+    /// own images: the images an animated bitmap frame selects
+    /// ([`Gpu::frame_view`], `crate::fog_gpu::FogSet`'s frame groups).
+    pub(crate) fn textures_framed(
+        &self,
+        device: &wgpu::Device,
+        page: Option<&wgpu::TextureView>,
+        frames: [Option<&wgpu::TextureView>; 4],
+    ) -> Option<wgpu::BindGroup> {
+        self.textures_with(device, page, &HashMap::new(), frames)
+    }
+
+    /// Uploads `image` as stage `n` samples it (its signed channels
+    /// biased as the stage's own image is): one image of an animated
+    /// frame's bitmap.
+    pub(crate) fn frame_view(&self, device: &wgpu::Device, queue: &wgpu::Queue, n: usize, mut image: Image) -> wgpu::TextureView {
+        bias_signed(&mut image, self.program.signed[n]);
+        texture(device, queue, &image, "native world stage frame")
+    }
+
+    fn textures_with(
+        &self,
+        device: &wgpu::Device,
+        page: Option<&wgpu::TextureView>,
+        supplied: &HashMap<usize, wgpu::TextureView>,
+        frames: [Option<&wgpu::TextureView>; 4],
+    ) -> Option<wgpu::BindGroup> {
         let mut views = Vec::new();
         for (n, d) in self.program.dims.iter().enumerate() {
             if d.is_none() {
@@ -1900,7 +1943,10 @@ impl Gpu {
             let view = match self.program.stages[n] {
                 Stage::Lightmap => page?.clone(),
                 Stage::Engine(_) => supplied.get(&n)?.clone(),
-                _ => self.stage_views[n].clone()?,
+                _ => match frames[n] {
+                    Some(view) => view.clone(),
+                    None => self.stage_views[n].clone()?,
+                },
             };
             views.push((n, view));
         }
@@ -4811,6 +4857,7 @@ mod tests {
             look: plain_look(),
             fog: Default::default(),
             planar: None,
+            frames: [None; 4],
         };
         pass.look.textures[0] = Stage::Bitmap { bitmap: map::TagId(9), image: 0 };
         let mut def = PixelShaderDef {

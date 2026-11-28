@@ -122,6 +122,56 @@ impl LayeredImage {
     }
 }
 
+/// A decoded bitmap's first image as a cube (six faces of level 0) or a
+/// volume (level 0's slices), with the mip chain below it; `None` when it
+/// is not that shape. `assets::decode_image` gives a cube's levels
+/// face-major, each face's levels one slice deep, and a volume's as face 0
+/// only, each level with all its slices. The texels are the decode's, for
+/// a stage without `D3DTSS_COLORSIGN` (the light passes' engine stages;
+/// one with signed channels is refused, `crate::program`).
+pub fn layered(levels: Vec<assets::bitmap::Level>, dim: TextureDim) -> Option<LayeredImage> {
+    let deepest = levels.iter().map(|l| l.level).max()?;
+    let (top, rest): (Vec<_>, Vec<_>) = levels.into_iter().partition(|l| l.level == 0);
+    let mut below: Vec<Vec<assets::bitmap::Level>> = (0..deepest).map(|_| Vec::new()).collect();
+    for l in rest {
+        below[l.level as usize - 1].push(l);
+    }
+    let image = match dim {
+        TextureDim::Cube => {
+            if top.iter().any(|l| l.depth != 1) {
+                return None;
+            }
+            LayeredImage::cube(
+                top.into_iter()
+                    .map(|l| (l.face, l.width, l.height, l.rgba))
+                    .collect(),
+            )?
+        }
+        TextureDim::D3 => {
+            // One level 0 of face 0: a cube's six faces are not a volume.
+            let [l] = <[_; 1]>::try_from(top).ok()?;
+            (l.face == 0).then_some(())?;
+            LayeredImage::volume(l.width, l.height, l.depth, l.rgba)?
+        }
+        TextureDim::D2 => return None,
+    };
+    // Each level's layers in order (a cube's faces 0..6, a volume's one
+    // face); a level that is not whole ends the chain (`with_mips`).
+    let mips = below
+        .into_iter()
+        .map(|mut faces| {
+            faces.sort_by_key(|l| l.face);
+            let whole = faces.iter().map(|l| l.face).eq(0..faces.len() as u32);
+            if whole {
+                faces.into_iter().flat_map(|l| l.rgba).collect()
+            } else {
+                Vec::new()
+            }
+        })
+        .collect();
+    Some(image.with_mips(mips))
+}
+
 /// Uploads a [`LayeredImage`] and returns its view (a cube or a 3D view).
 pub fn layered_texture(
     device: &wgpu::Device,

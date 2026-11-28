@@ -20,10 +20,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::gpu::Image;
-use crate::look::{implementation_look_with_rasterizer, PassLook, Refusal, Stage};
+use crate::look::{implementation_look_with_engine, PassLook, Refusal, Stage};
 use crate::pass_state::{pass_state, PassState, StateRefusal};
 use crate::program::{
-    compile_pass, described_pipeline, world_constants_read, Gpu, MaterialProgram, PipelineUse, Rigid, RigidProgram, ViewInputs,
+    described_pipeline, world_constants_read, Gpu, MaterialProgram, PipelineUse, Rigid, RigidProgram, ViewInputs,
 };
 use crate::world::{LightmapKey, ModelRows, Owner, World};
 use gfx::state::RenderStateType;
@@ -111,6 +111,11 @@ pub struct FogPass {
     pub state: PassState,
     pub fog: FogWords,
     pub planar: Option<PlanarBindings>,
+    /// The image count of each stage an animated bitmap frame reaches
+    /// (`layer_pass::PassAnimation::frame_counts`), `None` for the
+    /// others: the stage's draws bind the image their sampled frame
+    /// selects ([`LayerConstants::frames`], `layer_pass::frame_image`).
+    pub frames: [Option<u32>; 4],
 }
 
 /// Pixel registers written by the planar implementation's engine externals.
@@ -151,7 +156,7 @@ impl PlanarBindings {
                 crate::object_program::put_packed(&mut pixel, c1, slot, mask, pack_engine_colour(value, half));
             }
         }
-        LayerConstants { vertex: Vec::new(), defaults: Vec::new(), c0: pixel.c0, c1: pixel.c1 }
+        LayerConstants { vertex: Vec::new(), defaults: Vec::new(), c0: pixel.c0, c1: pixel.c1, frames: [None; 4] }
     }
 }
 
@@ -246,6 +251,11 @@ pub struct Selection {
     /// engine textures 14 and 15 bind (`0x00019530`). `None`: a stage
     /// naming one refuses the material.
     pub rasterizer: Option<map::TagId>,
+    /// The globals' vector normalization cube (the rasterizer data's
+    /// `+0xc`, `tags::material::RASTERIZER_NORMALIZATION`), which engine
+    /// texture 1 binds (`0x00019581`). `None`: a stage naming it refuses
+    /// the material.
+    pub normalization: Option<map::TagId>,
 }
 
 /// The cull a layer's draws start with, and keep until a pass sets
@@ -329,7 +339,7 @@ pub fn layer_has_choice(material: &Material, layer: usize) -> bool {
 /// look and state, in the order the layer draws them, or why not. All or
 /// nothing per material: an item is drawn natively only when every pass
 /// is. The compilation itself is the glue's (it owns the `vrtx` tag's
-/// microcode, [`compile_pass`]). The look refuses engine-texture stages
+/// microcode, [`crate::program::compile_pass`]). The look refuses engine-texture stages
 /// ([`Refusal::EngineTexture`]); [`supplied_layer_passes`] is the same
 /// with the per-view supplied ones kept. A pass with more than one
 /// implementation, or one that leaves `CULLMODE` to the draw before,
@@ -401,10 +411,14 @@ fn passes_of(
                 .ok_or(FogRefusal::Implementations { pass: n, count: all.len() })?,
         };
         let sampled;
+        let mut frames = [None; 4];
         let imp = if let Some(properties) = properties.filter(|_| !imp.animated.is_empty()) {
-            sampled = crate::layer_pass::PassAnimation::baseline(imp, properties, false, n)
-                .map_err(|reason| FogRefusal::Compile { pass: n, reason: format!("{}: {reason:?}", reason.name()) })?
-                .0;
+            // A structure's draws bind the image an animated frame selects
+            // (`FogSet`'s frame groups).
+            let (baseline, animation) = crate::layer_pass::PassAnimation::baseline_with_frames(imp, properties, false, n)
+                .map_err(|reason| FogRefusal::Compile { pass: n, reason: format!("{}: {reason:?}", reason.name()) })?;
+            frames = animation.map_or([None; 4], |a| a.frame_counts());
+            sampled = baseline;
             &sampled
         } else {
             imp
@@ -418,6 +432,9 @@ fn passes_of(
                     None | Some(tags::material::TextureSource::None) => Stage::Empty,
                     Some(tags::material::TextureSource::Bitmap { bitmap, image, .. }) => Stage::Bitmap { bitmap, image },
                     Some(tags::material::TextureSource::Lightmap) => Stage::Lightmap,
+                    Some(tags::material::TextureSource::Engine(1)) if selection.normalization.is_some() => {
+                        Stage::Bitmap { bitmap: selection.normalization.unwrap_or(map::TagId::NULL), image: 0 }
+                    }
                     Some(tags::material::TextureSource::Engine(id @ (14 | 15))) if selection.rasterizer.is_some() => {
                         Stage::Bitmap {
                             bitmap: selection.rasterizer.unwrap_or(map::TagId::NULL),
@@ -454,7 +471,7 @@ fn passes_of(
                 per_draw_inputs: imp.per_draw_inputs,
             }
         } else {
-            implementation_look_with_rasterizer(pass.pass, imp, selection.rasterizer)
+            implementation_look_with_engine(pass.pass, imp, selection.normalization, selection.rasterizer)
                 .map_err(|refusal| FogRefusal::Look { pass: n, refusal })?
         };
         if !imp.animated.is_empty() {
@@ -506,7 +523,7 @@ fn passes_of(
             look.per_draw_inputs = false;
             Some(bindings)
         } else { None };
-        out.push(FogPass { look, state, fog: FogWords::from_states(&states), planar });
+        out.push(FogPass { look, state, fog: FogWords::from_states(&states), planar, frames });
     }
     Ok(out)
 }
@@ -543,7 +560,7 @@ enum FogParity {
 /// [`FogWords`]); what still refuses is a definition without its own
 /// final combiner and the texture modes that read other device state.
 /// The vertex-constant and border checks stay with the compile
-/// ([`compile_pass`]).
+/// ([`crate::program::compile_pass`]).
 fn fog_parity(look: &PassLook) -> Result<(), FogParity> {
     let Ok(def) = PixelShaderDef::from_bytes(&look.pixel_shader) else {
         return Err(FogParity::NoFinalCombiner);
@@ -617,12 +634,15 @@ pub struct FogProgram {
     /// their rows in `c[50..52]` per draw as `0x0004d830` uploads them);
     /// `None` leaves them to the D3D path.
     pub rigid: Option<RigidProgram>,
+    /// [`FogPass::frames`]: the image count of each stage an animated
+    /// frame reaches.
+    pub frames: [Option<u32>; 4],
 }
 
 impl FogProgram {
     /// Compiles `pass` with its vertex program `microcode` (the
     /// world-space classification, [`crate::look::world_program`]), or
-    /// says why it stays on the D3D path: [`compile_pass`] plus the
+    /// says why it stays on the D3D path: [`crate::program::compile_pass`] plus the
     /// world's constants check ([`world_constants_read`]: every constant
     /// the program reads must be one the native pass sets — the view's
     /// `c[0..18]`, the instance's, the model rows and the decompression
@@ -640,16 +660,29 @@ impl FogProgram {
         microcode: &[u8],
         rigid_microcode: Option<&[u8]>,
     ) -> Result<Self, String> {
+        Self::compile_with_dims(pass, microcode, rigid_microcode, crate::program::stage_dims(&pass.look))
+    }
+
+    /// [`FogProgram::compile_rigid_pass`] with each stage's texture shape
+    /// (`dims`, the bound images' own: a cube such as engine texture 1's
+    /// normalization map, [`FogSet::with_layered`]), the rigid program
+    /// compiled with the same.
+    pub fn compile_with_dims(
+        pass: &FogPass,
+        microcode: &[u8],
+        rigid_microcode: Option<&[u8]>,
+        dims: [Option<shaders::psh::TextureDim>; 4],
+    ) -> Result<Self, String> {
         world_constants_read(&pass.look, microcode)?;
-        let mut program = compile_pass(&pass.look, microcode, pass.state.alpha_test)?;
+        let mut program = crate::program::compile_pass_dims(&pass.look, microcode, pass.state.alpha_test, dims)?;
         // The pass's polygon offset is its fragments' (`frame_pixel` keeps
         // it under the frame's depth scale).
         crate::pass_state::DepthOffset::apply(pass.state.depth_offset, &mut program.pixel);
         shaders::vsh::Program::parse(microcode).map_err(|e| format!("vertex program: {e:?}"))?;
         let rigid = rigid_microcode
-            .map(|code| crate::program::compile_pass_rigid(&pass.look, pass.state.alpha_test, code))
+            .map(|code| crate::program::compile_section_rigid(&pass.look, pass.state.alpha_test, code, dims))
             .transpose()?;
-        Ok(FogProgram { program, state: pass.state, words: pass.fog, planar: pass.planar.clone(), rigid })
+        Ok(FogProgram { program, state: pass.state, words: pass.fog, planar: pass.planar.clone(), rigid, frames: pass.frames })
     }
 }
 
@@ -661,13 +694,29 @@ pub struct LayerConstants {
     defaults: Vec<Register>,
     c0: [[f32; 4]; 9],
     c1: [[f32; 4]; 9],
+    /// Each stage's animated bitmap frame at the sample, before
+    /// `layer_pass::frame_image` wraps it by the stage's image count.
+    frames: crate::layer_pass::StageFrames,
 }
 
 impl LayerConstants {
     pub fn from_implementation(imp: &ResolvedImplementation) -> Self {
         let def = PixelShaderDef::from_bytes(&imp.pixel_shader).expect("fixed-size pixel shader definition");
         let (c0, c1) = def.embedded_constants();
-        Self { vertex: imp.vertex_constants.clone(), defaults: imp.vertex_defaults.clone(), c0, c1 }
+        Self { vertex: imp.vertex_constants.clone(), defaults: imp.vertex_defaults.clone(), c0, c1, frames: [None; 4] }
+    }
+
+    /// The sample with each stage's animated frame
+    /// (`layer_pass::sample_with_frames`).
+    pub fn with_frames(mut self, frames: crate::layer_pass::StageFrames) -> Self {
+        self.frames = frames;
+        self
+    }
+
+    /// Each stage's animated frame, `None` where no bitmap animation
+    /// reaches it.
+    pub fn frames(&self) -> crate::layer_pass::StageFrames {
+        self.frames
     }
 
     /// `base` with the sampled vertex constants and attribute defaults.
@@ -714,7 +763,7 @@ pub fn sampled_constants(draw: &crate::layer_pass::LayerDraw) -> Option<Vec<Opti
     }
     Some(draw.passes.iter().map(|p| {
         let imp = draw.implementation(p)?;
-        (!imp.animated.is_empty()).then(|| LayerConstants::from_implementation(imp))
+        (!imp.animated.is_empty()).then(|| LayerConstants::from_implementation(imp).with_frames(draw.frames(p)))
     }).collect())
 }
 
@@ -725,6 +774,69 @@ struct FogMaterial {
     /// Per lightmap page the material's parts use: one texture group per
     /// pass.
     groups: HashMap<Option<LightmapKey>, Vec<wgpu::BindGroup>>,
+    /// Per pass, every image of each stage an animated frame reaches
+    /// ([`FogProgram::frames`]), in image order; empty for the others.
+    frame_views: Vec<[Vec<wgpu::TextureView>; 4]>,
+    /// The texture group of every choice of frame images, by page, pass
+    /// and each frame stage's image ([`FogSet::frame_group`]).
+    frame_groups: HashMap<(Option<LightmapKey>, usize, [Option<u32>; 4]), wgpu::BindGroup>,
+}
+
+/// The most texture groups one pass's frame images make (the product of
+/// its frame stages' image counts): `object_program_gpu::MAX_FRAME_IMAGES`.
+pub const MAX_FRAME_GROUPS: u32 = crate::object_program_gpu::MAX_FRAME_IMAGES;
+
+/// Every choice of one image per frame stage of `counts`
+/// ([`FogProgram::frames`]), `None` at the other stages; `None` when a
+/// frame stage has no images or the choices pass [`MAX_FRAME_GROUPS`].
+pub fn frame_choices(counts: [Option<u32>; 4]) -> Option<Vec<[Option<u32>; 4]>> {
+    let mut total: u32 = 1;
+    for c in counts.iter().flatten() {
+        if *c == 0 {
+            return None;
+        }
+        total = total.checked_mul(*c).filter(|&t| t <= MAX_FRAME_GROUPS)?;
+    }
+    let mut out = vec![[None; 4]];
+    for (n, c) in counts.iter().enumerate() {
+        let Some(c) = *c else { continue };
+        out = out.into_iter().flat_map(|choice| (0..c).map(move |i| {
+            let mut next = choice;
+            next[n] = Some(i);
+            next
+        })).collect();
+    }
+    Some(out)
+}
+
+impl FogMaterial {
+    /// Pass `n`'s texture group for a part on page `lightmap`: the page's
+    /// group, or for a pass with animated frames the group of the images
+    /// `sample`'s frames select (`layer_pass::frame_image` over each frame
+    /// stage's image count). Refused when the pass has frames and the
+    /// sample gives none, or a frame binds the rasterizer default texture.
+    fn textures<'a>(
+        &'a self, groups: &'a [wgpu::BindGroup], lightmap: Option<LightmapKey>, n: usize,
+        sample: Option<&LayerConstants>,
+    ) -> Result<&'a wgpu::BindGroup, &'static str> {
+        let views = &self.frame_views[n];
+        if views.iter().all(Vec::is_empty) {
+            return groups.get(n).ok_or("a selected layer pass's textures did not bind");
+        }
+        let frames = sample.ok_or("a layer pass with animated frames has no sample")?.frames();
+        let mut choice = [None; 4];
+        for (k, v) in views.iter().enumerate() {
+            if v.is_empty() {
+                continue;
+            }
+            let frame = frames[k].ok_or("an animated frame stage has no sampled frame")?;
+            choice[k] = Some(
+                crate::layer_pass::frame_image(frame, v.len() as u32)
+                    .ok_or("an animated frame binds the rasterizer default texture")?,
+            );
+        }
+        self.frame_groups.get(&(lightmap, n, choice)).ok_or("an animated frame's texture group did not bind")
+    }
 }
 
 /// The fog materials the native pass draws, and each part's index range
@@ -782,6 +894,30 @@ impl FogSet {
         stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
         lightmap_image: &mut dyn FnMut(LightmapKey) -> Option<Image>,
     ) -> Self {
+        Self::with_layered(device, queue, world, parts, programs, stage_image, lightmap_image, &HashMap::new())
+    }
+
+    /// [`FogSet::new`] with the stage images that are not 2D (a cube such
+    /// as engine texture 1's normalization map, a volume) from `layered`,
+    /// as `program::ProgramSet::with_layered` binds layer 3's; the
+    /// programs were compiled with their shapes
+    /// ([`FogProgram::compile_with_dims`]). A pass with animated frames
+    /// ([`FogProgram::frames`]) uploads every image of each frame stage
+    /// through `stage_image` and a texture group per choice
+    /// ([`frame_choices`]); a frame stage that is not 2D, or an image
+    /// that does not decode, leaves the material out.
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_layered(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &World,
+        parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))>,
+        programs: HashMap<u16, Vec<FogProgram>>,
+        stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
+        lightmap_image: &mut dyn FnMut(LightmapKey) -> Option<Image>,
+        layered: &HashMap<(map::TagId, u32), crate::light_gpu::LayeredImage>,
+    ) -> Self {
+        let mut images = HashMap::new();
         // Layer 3 may have retained a different set of parts. Use the fog
         // parts to select the placement rows from the shared world.
         let mut placements: HashMap<u16, BTreeMap<u32, ModelRows>> = HashMap::new();
@@ -802,12 +938,30 @@ impl FogSet {
                 continue; // the passes disagree on the fog: not drawn
             }
             let mut gpus = Vec::with_capacity(passes.len());
+            let mut frame_views = Vec::with_capacity(passes.len());
             for p in passes {
                 let mut program = p.program;
                 program.rigid = p.rigid.clone();
-                let Some(g) = Gpu::new(device, queue, program, stage_image) else {
+                let Some(g) = crate::program::material_gpu(device, queue, program, stage_image, layered, &mut images) else {
                     continue 'material;
                 };
+                let mut views: [Vec<wgpu::TextureView>; 4] = Default::default();
+                for (n, count) in p.frames.iter().enumerate() {
+                    // A frame stage the program does not sample binds nothing.
+                    let Some(count) = count.filter(|_| g.program.dims[n].is_some()) else { continue };
+                    let Stage::Bitmap { bitmap, .. } = g.program.stages[n] else { continue 'material };
+                    if g.program.dims[n] != Some(shaders::psh::TextureDim::D2) {
+                        continue 'material; // a layered frame stage
+                    }
+                    for i in 0..count {
+                        let Some(image) = stage_image(Stage::Bitmap { bitmap, image: i }) else { continue 'material };
+                        views[n].push(g.frame_view(device, queue, n, image));
+                    }
+                }
+                if frame_choices(p.frames).is_none() {
+                    continue 'material;
+                }
+                frame_views.push(views);
                 // A placement's draws take the rigid program, one holder
                 // per pass with its own pipeline keys
                 // ([`FogMaterial::passes`]).
@@ -816,7 +970,7 @@ impl FogSet {
                 });
                 gpus.push((g, p.state, rigid));
             }
-            materials.insert(material, FogMaterial { passes: gpus, groups: HashMap::new() });
+            materials.insert(material, FogMaterial { passes: gpus, groups: HashMap::new(), frame_views, frame_groups: HashMap::new() });
         }
         // A placement part draws only when its material compiled a rigid
         // program for every pass; anything else stays on the D3D path (a
@@ -847,9 +1001,29 @@ impl FogSet {
                     .iter()
                     .map(|(g, _, _)| g.textures(device, page.as_ref()))
                     .collect::<Option<Vec<_>>>();
-                match groups {
-                    Some(groups) => {
+                // Every choice of frame images, for each pass with frames.
+                let mut framed = Some(Vec::new());
+                for (n, ((g, _, _), views)) in m.passes.iter().zip(&m.frame_views).enumerate() {
+                    if views.iter().all(Vec::is_empty) {
+                        continue;
+                    }
+                    let counts = views.each_ref().map(|v| (!v.is_empty()).then_some(v.len() as u32));
+                    for choice in frame_choices(counts).unwrap_or_default() {
+                        let chosen = std::array::from_fn(|k| choice[k].and_then(|i| views[k].get(i as usize)));
+                        match g.textures_framed(device, page.as_ref(), chosen) {
+                            Some(group) => {
+                                if let Some(f) = framed.as_mut() {
+                                    f.push(((lightmap, n, choice), group));
+                                }
+                            }
+                            None => framed = None,
+                        }
+                    }
+                }
+                match groups.zip(framed) {
+                    Some((groups, framed)) => {
                         m.groups.insert(lightmap, groups);
+                        m.frame_groups.extend(framed);
                     }
                     None => {
                         missing.push(material); // a part's page does not bind
@@ -1002,7 +1176,9 @@ impl FogSet {
             // a pass with a polygon offset may draw in front of the depth
             // that hides its bounds.
             let mut occludable = true;
-            for ((g, state, rigid), textures) in m.passes.iter().zip(groups) {
+            for (n, (g, state, rigid)) in m.passes.iter().enumerate() {
+                let sample = samples.get(&material).and_then(|p| p.get(n)).and_then(Option::as_ref);
+                let textures = m.textures(groups, lightmap, n, sample)?;
                 // The packets set the stencil reference from the render
                 // state: the pass's own stencil's, else the device's.
                 let render = gfx::state::RenderState { stencil: state.stencil_under(device_stencil), ..Default::default() };
@@ -1111,21 +1287,25 @@ impl FogSet {
         ready
     }
 
-    /// Records the selected items in reservation order. A missing pass
-    /// invalidates the whole recording.
+    /// Records the selected items in reservation order, a pass with
+    /// animated frames with the images `samples`' frames select. A missing
+    /// pass or texture group invalidates the whole recording.
     pub fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
         selected: &[(Owner, u8)],
+        samples: &LayerSamples,
     ) -> usize {
         let stencil = wgpu::StencilState::default();
         for &(owner, part) in selected {
             let Some(&(first_index, index_count, lightmap, material)) = self.parts.get(&(owner, part)) else { return 0 };
             let Some(m) = self.materials.get(&material) else { return 0 };
             let Some(groups) = m.groups.get(&lightmap) else { return 0 };
-            for ((g, state, rigid), textures) in m.passes.iter().zip(groups) {
+            for (n, (g, state, rigid)) in m.passes.iter().enumerate() {
+                let sample = samples.get(&material).and_then(|p| p.get(n)).and_then(Option::as_ref);
+                let Ok(textures) = m.textures(groups, lightmap, n, sample) else { return 0 };
                 match owner {
                     Owner::Instance(n) => {
                         let Some(r) = rigid else { return 0 };
@@ -1155,7 +1335,7 @@ impl FogSet {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::program::{compile_pass_rigid, MODEL_ROWS};
+    use crate::program::{compile_pass, compile_pass_rigid, MODEL_ROWS};
     use crate::world::{PartInput, Placement, SectionInput, WorldBuilder};
     use shaders::psh::TextureDim;
     use shaders::vsh::encode::{program, Inst, Operand as O};
@@ -1265,8 +1445,8 @@ pub(crate) mod tests {
         let rigid = compile_pass_rigid(&look, None, &rigid_code()).expect("rigid compiles");
         let state = state();
         (
-            FogPass { look, state, fog: FogWords::default(), planar: None },
-            FogProgram { program, state, words: FogWords::default(), planar: None, rigid: Some(rigid) },
+            FogPass { look, state, fog: FogWords::default(), planar: None, frames: [None; 4] },
+            FogProgram { program, state, words: FogWords::default(), planar: None, rigid: Some(rigid), frames: [None; 4] },
         )
     }
 
@@ -1708,12 +1888,12 @@ mod selection_tests {
         let m = material(16, vec![four(&[state(CULL_MODE, CW)])]);
         assert_eq!(layer_passes(&m, 16).unwrap_err(), FogRefusal::Implementations { pass: 0, count: 4 });
         for wanted in 0..4 {
-            let sel = Selection { implementation: Some(wanted), layer_cull: false, rasterizer: None };
+            let sel = Selection { implementation: Some(wanted), layer_cull: false, rasterizer: None, normalization: None };
             let passes = layer_passes_selected(&m, 16, sel).expect("the selected implementation fits");
             assert_eq!(passes.len(), 1);
             assert_eq!(passes[0].look.implementation, wanted, "the look is the selected implementation's");
         }
-        let past = Selection { implementation: Some(4), layer_cull: false, rasterizer: None };
+        let past = Selection { implementation: Some(4), layer_cull: false, rasterizer: None, normalization: None };
         assert_eq!(layer_passes_selected(&m, 16, past).unwrap_err(), FogRefusal::Implementations { pass: 0, count: 4 });
         assert!(layer_has_choice(&m, 16));
         assert!(!layer_has_choice(&m, 7), "another layer has no pass");
@@ -1722,7 +1902,7 @@ mod selection_tests {
     #[test]
     fn a_pass_with_one_implementation_ignores_the_selection() {
         let m = material(16, vec![vec![imp(0, &[state(CULL_MODE, CW)])], four(&[state(CULL_MODE, CW)])]);
-        let sel = Selection { implementation: Some(2), layer_cull: false, rasterizer: None };
+        let sel = Selection { implementation: Some(2), layer_cull: false, rasterizer: None, normalization: None };
         let passes = layer_passes_selected(&m, 16, sel).unwrap();
         let chosen: Vec<_> = passes.iter().map(|p| p.look.implementation).collect();
         assert_eq!(chosen, vec![0, 2], "the single takes 0, the other the selection");
@@ -1735,9 +1915,9 @@ mod selection_tests {
     fn an_unset_cull_takes_the_layers_start_only_when_the_layer_allows_it() {
         let m = material(1, vec![vec![imp(0, &[])]]);
         assert_eq!(layer_passes(&m, 1).unwrap_err(), FogRefusal::InheritsCull { pass: 0 });
-        let refused = Selection { implementation: None, layer_cull: false, rasterizer: None };
+        let refused = Selection { implementation: None, layer_cull: false, rasterizer: None, normalization: None };
         assert_eq!(layer_passes_selected(&m, 1, refused).unwrap_err(), FogRefusal::InheritsCull { pass: 0 });
-        let allowed = Selection { implementation: None, layer_cull: true, rasterizer: None };
+        let allowed = Selection { implementation: None, layer_cull: true, rasterizer: None, normalization: None };
         let passes = layer_passes_selected(&m, 1, allowed).unwrap();
         // `CULLMODE` CW with `FRONTFACE` CW culls the front face of the
         // primitive state (`gfx::translate::primitive_state`), where
@@ -1775,5 +1955,128 @@ mod selection_tests {
         let m = material(16, vec![passes]);
         assert!(layer_sets_other_cull(&m, 16));
         assert!(!layer_sets_other_cull(&m, 7));
+    }
+
+    /// A layer-15 implementation sampling engine texture 1 as a cube map
+    /// at stage 0, its own final combiner, cull set.
+    fn normalization_pass() -> ResolvedImplementation {
+        use tags::material::{StageTexture, TextureSource};
+        let mut i = imp(0, &[state(CULL_MODE, CW)]);
+        i.stage_states = implementation(Vec::new(), 1).stage_states;
+        i.textures[0] = Some(StageTexture { source: TextureSource::Engine(1), size: None, stage_size: None });
+        let mut def = PixelShaderDef::default().with_default_final_combiner(false, false);
+        def.texture_modes = 3; // stage 0: `CUBEMAP`
+        i.pixel_shader = def.to_bytes();
+        i
+    }
+
+    /// Engine texture 1 is the globals' normalization cube: a layer-15
+    /// pass naming it samples the cube's image 0 when the selection
+    /// carries it, and is refused without; compiled with the image's
+    /// shape, the stage is a cube, and the layer set binds it from the
+    /// layered images (without them the material does not bind).
+    #[test]
+    fn a_layer_15_engine_texture_1_stage_compiles_and_binds_the_normalization_cube() {
+        use crate::light_gpu::LayeredImage;
+        use shaders::psh::TextureDim;
+        let m = material(15, vec![vec![normalization_pass()]]);
+        let cube = TagId(0xe010_0010);
+        let without = Selection { layer_cull: true, ..Selection::default() };
+        assert_eq!(
+            layer_passes_selected(&m, 15, without).unwrap_err(),
+            FogRefusal::Look { pass: 0, refusal: Refusal::EngineTexture(1) }
+        );
+        let with = Selection { normalization: Some(cube), ..without };
+        let pass = layer_passes_selected(&m, 15, with).unwrap().remove(0);
+        assert_eq!(pass.look.textures[0], Stage::Bitmap { bitmap: cube, image: 0 });
+        let dims = [Some(TextureDim::Cube), None, None, None];
+        let program = FogProgram::compile_with_dims(&pass, &super::tests::cluster_code(), None, dims).unwrap();
+        assert_eq!(program.program.dims[0], Some(TextureDim::Cube));
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = super::tests::world();
+        let parts: super::tests::Parts =
+            super::tests::parts(&world).into_iter().filter(|((o, _), _)| matches!(o, Owner::Cluster(_))).collect();
+        let faces = (0..6).map(|f| (f, 1, 1, vec![255, 128, 0, 255])).collect();
+        let layered = HashMap::from([((cube, 0), LayeredImage::cube(faces).unwrap())]);
+        let set = FogSet::with_layered(
+            &ctx.device, &ctx.queue, &world, parts.clone(), [(0, vec![program.clone()])].into(),
+            &mut |_| None, &mut |_| None, &layered,
+        );
+        assert_eq!(set.len(), 1, "the cube binds");
+        assert!(set.draws_part(Owner::Cluster(0), 0));
+        let set = FogSet::new(&ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
+        assert!(set.is_empty(), "a 2D image source has no cube to bind");
+    }
+
+    /// Every choice of one image per frame stage, up to the cap.
+    #[test]
+    fn frame_choices_cover_every_image_of_each_frame_stage() {
+        assert_eq!(frame_choices([None; 4]), Some(vec![[None; 4]]));
+        let two_by_three = frame_choices([Some(2), None, Some(3), None]).unwrap();
+        assert_eq!(two_by_three.len(), 6);
+        assert!(two_by_three.contains(&[Some(1), None, Some(2), None]));
+        assert_eq!(frame_choices([Some(0), None, None, None]), None, "a slot with no image");
+        assert_eq!(frame_choices([Some(MAX_FRAME_GROUPS + 1), None, None, None]), None);
+        assert_eq!(
+            frame_choices([Some(MAX_FRAME_GROUPS), None, None, None]).map(|c| c.len()),
+            Some(MAX_FRAME_GROUPS as usize)
+        );
+    }
+
+    /// A layer pass whose bitmap frame animates compiles at clock 0 with
+    /// its frame stage's image count, where it was refused; the layer set
+    /// uploads each image and binds the one a sample's frame selects.
+    #[test]
+    fn an_animated_bitmap_layer_pass_compiles_and_binds_its_frames_image() {
+        use crate::layer_pass::tests::{animated, identity, timed};
+        use tags::material::{AnimationKind, FrameStage, StageTexture, TextureSource};
+        let bitmap = TagId(0xe011_0011);
+        let mut i = imp(0, &[state(CULL_MODE, CW)]);
+        i.stage_states = implementation(Vec::new(), 1).stage_states;
+        i.textures[0] = Some(StageTexture {
+            source: TextureSource::Bitmap { bitmap, image: 0, lod_offset: 0.0 },
+            size: None,
+            stage_size: None,
+        });
+        let mut target = animated(AnimationKind::Bitmap, &[(0, 0)]);
+        target.stages = vec![FrameStage { stage: 0, images: 3 }];
+        i.animated = vec![target];
+        let m = material(15, vec![vec![i]]);
+        let props = [timed(4.0, identity([0.0, 8.0], 0))];
+        let sel = Selection { layer_cull: true, ..Selection::default() };
+        assert!(layer_passes_selected(&m, 15, sel).is_err(), "unsampled, the animation refuses");
+        let pass = sampled_layer_passes(&m, 15, sel, &props).unwrap().remove(0);
+        assert_eq!(pass.frames, [Some(3), None, None, None]);
+        let mut program = FogProgram::compile(&pass, &super::tests::cluster_code()).unwrap();
+        assert_eq!(program.frames, pass.frames);
+        // The default combiner samples nothing: bind stage 0 as a frame stage would.
+        program.program.dims[0] = Some(shaders::psh::TextureDim::D2);
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = super::tests::world();
+        let parts: super::tests::Parts =
+            super::tests::parts(&world).into_iter().filter(|((o, _), _)| matches!(o, Owner::Cluster(_))).collect();
+        let set = FogSet::new(
+            &ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(),
+            &mut |s| match s {
+                Stage::Bitmap { image, .. } => Some(Image::solid([image as u8 * 80, 0, 0, 255])),
+                _ => None,
+            },
+            &mut |_| None,
+        );
+        assert_eq!(set.len(), 1);
+        let m = &set.materials[&0];
+        assert_eq!(m.frame_views[0][0].len(), 3, "every image of the frame stage");
+        assert_eq!(m.frame_groups.len(), 3, "a group per image");
+        let groups = &m.groups[&None];
+        let frame = |f: f32| {
+            LayerConstants::from_implementation(&implementation(Vec::new(), 0)).with_frames([Some(f), None, None, None])
+        };
+        let chosen = m.textures(groups, None, 0, Some(&frame(4.0))).unwrap();
+        assert!(
+            std::ptr::eq(chosen, &m.frame_groups[&(None, 0, [Some(1), None, None, None])]),
+            "frame 4 of 3 images binds image 1"
+        );
+        assert!(m.textures(groups, None, 0, None).is_err(), "a framed pass needs its sample");
+        assert!(m.textures(groups, None, 0, Some(&frame(-1.5))).is_err(), "the default texture is not bound");
     }
 }

@@ -42,6 +42,7 @@ The late passes of `render_scene_passes` (`0x0002bcd0`), in order. View kinds 1 
 
 | Engine texture | Source |
 |---|---|
+| 1 | the rasterizer data's bitmap at `+0xc` (`0x00019581`: `[[0x00485a80]+0xc]`), the vector normalisation cube, image 0 |
 | 5 | the view's bound target (a scene copy) |
 | 2, 3 | target 1 (the texaccum) |
 | 6 | target 3 |
@@ -50,6 +51,20 @@ The late passes of `render_scene_passes` (`0x0002bcd0`), in order. View kinds 1 
 | 14, 15 | the rasterizer data's bitmap at `+0x14` (`0x000197dd`, `0x000197fb`: `[[0x00485a80]+0x14]` through `0x000143c0`): 14 its image 0 (clears `ecx`, the image argument), 15 its image 1 (leaves the 1 loaded at `0x00019538`) |
 
 The fog and water loaders resolve the rasterizer bitmap from the globals tag (`fog_gpu::Selection::rasterizer`, `look::rasterizer_image`) and sample it as an ordinary bitmap stage. A pass sampling a target the native side has no copy of stays on the D3D path.
+
+The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) resolves 14, 15 and 1 the same way (`ShaderLibrary::rasterizer_datum`, `fog_gpu::Selection::normalization`). Each stage compiles with its image's own shape (`stage_images::layered_dimension`, `FogProgram::compile_with_dims`): a cube or volume is decoded whole into `LayersView::layered` and bound as one (`FogSet::with_layered`, the layer-3 binding of `program::material_gpu`). A pass whose bitmap frame animates compiles at clock 0 with every image of the frame stage decoded (`FogPass::frames`); each draw binds the image its sampled frame selects (`LayerConstants::frames`, `layer_pass::frame_image`), one texture group per choice, at most `fog_gpu::MAX_FRAME_GROUPS`. What the load still refuses, a boot panic in `one_frame` when a visible part has it:
+
+| Refusal (`FogRefusal`) | Cause |
+|---|---|
+| `Implementations` | a pass with more than one implementation: the load does not know the item's |
+| `Look: EngineTexture(id)` | an engine texture other than 1, 14 and 15 (the view, render targets, the light's) |
+| `Look: UnsetSlot`, `DefaultTexture` | a stage left to the previous draw, or the rasterizer default texture |
+| `Look: EngineVertexConstant` | a vertex constant the engine computes per draw |
+| `Look: EngineStates` | engine-driven states from a source other than the instance's |
+| `Compile` with a sampler cause (`LayerRefusal::name`) | an animation the sampler cannot apply: render or stage state, a missing texture transform field, a frame under a size constant |
+| `DeviceState`, `NoFinalCombiner` | bump-env, BRDF or reflection texture modes; no final combiner of its own |
+| `State`, `InheritsCull` | blend or depth left to the previous draw; an unset cull in a layer that sets another |
+| `Compile: per-draw engine inputs` | inputs evaluated per draw (lighting, object functions) |
 
 The fog pass draws before layer 6 and touches no target but the bound one. The water edge blend reads the alpha of the bound target (the teardown clears it after), so its native pass runs inside the wrapper's window, before `0x0003c3c0`'s clear. The pass is issued at the next D3D entry, and the teardown's clear is an entry.
 

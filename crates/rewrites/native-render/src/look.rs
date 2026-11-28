@@ -324,6 +324,17 @@ pub fn implementation_look_with_rasterizer(
     look_with_engine(pass, imp, None, rasterizer, false)
 }
 
+/// [`implementation_look_with_rasterizer`] with the globals' vector
+/// normalization cube (engine texture 1, the rasterizer data's `+0xc`,
+/// `tags::material::RASTERIZER_NORMALIZATION`) resolved to
+/// `normalization`: a stage naming it samples the cube's image 0. `None`
+/// refuses it ([`Refusal::EngineTexture`]).
+pub fn implementation_look_with_engine(
+    pass: TagId, imp: &ResolvedImplementation, normalization: Option<TagId>, rasterizer: Option<TagId>,
+) -> Result<PassLook, Refusal> {
+    look_with_engine(pass, imp, normalization, rasterizer, false)
+}
+
 /// Target 1 is a live render texture. Its size bindings can share a row
 /// with instance data, another dimension binding or a scalar input.
 /// Keep only lanes for which target 1 is the final engine write.
