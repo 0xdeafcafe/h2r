@@ -39,7 +39,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.view` | act | `{eye: [x,y,z], yaw, pitch, fov?}` or `{reset: true}` | `{eye, yaw, pitch, fov}` or `{reset: true}` |
 | `render.view.current` | read | `{seat?}` | `{eye: [x,y,z], yaw, pitch, fov, private?}` |
 | `render.capture` | read | `{tick?, pass?, lighting?, game_id?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
-| `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, visibility_first_mismatch?, light_visibility_first_mismatch?, first_person_visibility_first_mismatch?, view_record_first_mismatch?, dump?, display_frame?, private_frame?}` |
+| `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
 
@@ -214,8 +214,7 @@ h2 agent render.parity '{"arm": true}'
   For a game view, `visibility_clusters` counts the visible clusters,
   `structure_clusters` the subsequent BSP structure list and
   `visibility_objects` the view's object list; `visibility_source` is
-  `rust` when the Rust visibility supplied the clusters and objects (the
-  default) and `guest` when it declined for the view
+  `rust` for every game view
   ([native-visibility.md](../graphics/native-visibility.md)). All four
   are absent if extraction cannot read the main gather at layer 3.
   A zero is a successfully read empty list. With `{"dump":true}`, the scene
@@ -226,103 +225,29 @@ h2 agent render.parity '{"arm": true}'
   set. The view's `clusters` range selects the
   layer-3 IDs from the top-level `clusters` array. `views[i].camera` gives
   the vertical FOV in radians, guest projection terms and viewport.
-  `visibility_first_mismatch` names the first game view since the map
-  loaded whose Rust visibility differed from the guest's: its key, frame
-  and tick, the first difference (`cluster 12 guest only`, `object
-  0x00050002 rust only`) and the counts each way.
-  `light_visibility_first_mismatch` does the same for the first light
-  whose Rust visibility differed from its struct's lists.
   `first_person_visibility_first_mismatch` identifies the first differing
   first-person slot count, handle, record count or record in replay order.
   Its counters are `scene_first_person_visibility_checked`, `_equal`,
   `_differ`, `_declined_unread` and `_declined_layout`.
 
-  `view_record_first_mismatch` names the first game view whose
-  Rust-built records differed from the guest's and the first field that
-  did (`position`, `forward`, `up`, `fov`, `viewport`, `near`, `far`,
-  `projection`, `start cluster`, `mode`).
   The top-level `counters` include
-  the visibility differential's `scene_visibility_checked` (sampled game
-  views whose Rust sets were made and compared), `scene_visibility_equal`,
-  `scene_visibility_differ`, the shadow arms'
-  `scene_visibility_<arm>_matched`, `_differ`, `_answered`, `_guest`,
-  `_declined`, `_proven` and `_fallen` for `clusters`, `frusta` and
-  `objects` ([native-visibility.md](../graphics/native-visibility.md#the-shadow-arms)),
-  `scene_visibility_rust_taken` (views that carry the Rust sets), `scene_visibility_ns` (time in the Rust
-  computation), `scene_visibility_lens_retail`, `_guest` and `_display`
-  (game views by the lens their visibility used: retail, the single-copy
-  camera that `VIEW_PROJECTION_TERMS` widened, or the display supplement;
-  a single-copy run whose views count under `_display` has views the hook
-  did not fit), `scene_visibility_display_views`, `_clusters` and
-  `_objects` (what the display supplement added),
-  `scene_visibility_display_incomplete` (display-only clusters left out
-  whole because a part draws in a layer the supplement has no display
-  draw for) and
-  `scene_visibility_declined_<reason>` (`unread`,
-  `layout`, `mode`, `frusta`, `overflow`, `camera`, `not_main`: views it
-  made no sets for); the light views' `scene_light_visibility_checked`,
-  `_equal`, `_differ`, `_ns` and `_declined_<reason>` (the same reasons);
-  the complete world/model geometry lists' `scene_geometry_lists_equal`,
-  `scene_geometry_lists_differ` and `scene_geometry_lists_taken` (whole lists
-  dispatched from a verified Rust result for the current inputs);
-  and the view records' `scene_view_record_checked`, `_equal`, `_differ`,
-  `_guest_lens_applied`, `_guest_lens_retail` and `_guest_lens_other`
-  (single-copy views the hook fitted, by whether the guest's own
-  horizontal projection scale is the widened one, the retail one, or
-  neither) and `_declined_<reason>` (`unread`, `layout`, `cinematic`,
-  `no_observer`, `override`). They also include
+  `scene_guest_lens_fit_applied`, `_networked`, `_other_caller`,
+  `_unchanged` and `_last_caller` (the displayed camera hook's calls by
+  outcome), `scene_guest_lens_ocean_widened` and `_retail`, and the byte
+  arms' `scene_light_frusta_*` and `scene_visibility_setup_*`
+  ([native-visibility.md](../graphics/native-visibility.md#the-shadow-arms)). They also include
+`override`). They also include
   (`scenes_sealed`, `scenes_unsealed`, `scene_views`, `scene_no_camera`,
   `scene_refused_writes`, `scene_layers`, `scene_layer_items`,
   `scene_layer_remainder`, `scene_layers_unread` (layer draws whose list
-  did not read), `scene_decorator_draws`, `scene_decorator_instances`,
-  `scene_decorator_remainder`, and the decorator placement source by view
-  (`scene_decorator_placements_equal`, `_differ`, `_no_windows`, `_unread`,
-  `_nonresident`, `_virtual_shader`). The grid producer reports
+  did not read). The grid producer reports
   `scene_decorator_grid_compared`, `_differ` and `_native`.
   The decorator stage reports
   `scene_decorator_views`, `scene_decorator_views_native`,
   `scene_decorator_items_skipped`, `scene_decorator_draws_unready`,
   `scene_decorator_draws_state` and `scene_decorator_views_declined`
   (native-decorators.md),
-  `scene_light_extract_views`, `scene_light_extract_ns` and
-  `scene_light_extract_unread` (candidate extraction attempts, their
-  elapsed nanoseconds and attempts that return no candidates because
-  the input could not be read), `scene_light_groups`, `scene_light_groups_whole` (the
-  gathered light and shadow layers in the scene, and those with every
-  sorted entry in it),
-  `scene_host_lights_drawn`, `scene_host_lights_kept` and
-  `scene_host_lights_unread` (the host's own lights, ML5, drawn by the
-  light passes, made but kept, and whose constants did not read),
-  `scene_e3_lights_drawn`, `scene_e3_lights_kept`,
-  `scene_e3_lights_unread` and `scene_e3_lights_shadowed` (E3's chosen
-  lights beyond the guest's, queued as E3 stages, ready but not queued,
-  with no constants to draw from, and handed to the host with their
-  shadowed implementations over the renderer's cone shadow),
-  `scene_e3_first_person_lights_drawn`, `scene_e3_first_person_lights_kept`,
-  `scene_e3_first_person_lights_unread` and
-  `scene_e3_first_person_lights_far` (E3's chosen first-person lights
-  retail's first-person pass did not record: queued as E3 stages over the
-  first-person parts, ready but not queued, with no constants, and whose
-  sphere does not reach the eye), `scene_e3_first_person_parts` and
-  `scene_e3_first_person_parts_left` (the first-person object parts
-  offered with them, and those left out: subparts, auxiliary depth or no
-  rows),
-  `scene_light_entries` and
-  `scene_light_entry_remainder_<cause>` (sorted entries left to the
-  guest's handlers, by `scene_extract::light_groups::Cause`: `memory`,
-  `callback`, `owner`, `section`, `range`, `state`, `subparts`,
-  `material`, `pose`; framescene.md, slice 4),
-  `scene_shadow_groups` and `scene_shadow_groups_whole` (the shadow
-  groups and those with every sorted entry), also per layer as
-  `scene_shadow_groups_<layer>` and `scene_shadow_groups_whole_<layer>`
-  for 10, 11 and 14, `scene_shadow_layers_alone_10`, `_11` and `_14`
-  (caster, receiver and opacity groups drawn from the scene with no
-  handler), `scene_dropped_shadow_layers_<cause>` (`remainder`, `stream`,
-  `pose`, `program`, `state`, `target`, `callback`, `device`),
-  `scene_dropped_shadow_layers`, `scene_shadow_filters_native` (object
-  filters replaced by native quads) and
-  `scene_dropped_shadow_filter_<cause>` (`program`, `state`, `target`,
-  `callback`, `device`), `scene_shadow_chains_private` (object masks
+  `scene_shadow_chains_private` (object masks
   drawn into a private chain) and `scene_shadow_chains_spilled` (of
   those, chains copied back to target 10 for the guest's filter)
   ([native-shadow-layers.md](../graphics/native-shadow-layers.md)),

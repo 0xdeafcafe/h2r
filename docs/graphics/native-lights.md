@@ -1,7 +1,7 @@
 # Native renderer stage 4: lights and shadows
 
 Status: Partly built. The Rust game view gathers light references from its portal flood and runs the per-view retail ranking and fade. Native diffuse and specular stages draw the ranked lights and host lights over visible BSP sections, placements and posed scene objects. A projected light requiring caster and receiver groups panics with its handle. First-person relighting, object-shadow masks and animated gels need scene producers in the Rust frame. Live coverage is unverified.
-Code: `crates/rewrites/engine/src/render/light_gather/typed.rs`, `crates/rewrites/render-bridge/src/native_lights/typed.rs`, `crates/rewrites/render-bridge/src/native_lights.rs`, `native_lights/view.rs`, `native_lights/walk.rs`, `native_lights/scene_frame.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/walk.rs`, `native_lights_glue/models.rs`, `native_lights_glue/scene.rs`, `crates/rewrites/native-render/src/lights.rs`, `light_gpu.rs`, `light_scene.rs`, `light_models.rs`, `crates/rewrites/scene-extract/src/layout/light_passes.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/scene-extract/src/lights/gather.rs`, `crates/rewrites/frame-scene/src/light_group.rs`. Constants, implementations and the native look are in [native-lights-constants.md](native-lights-constants.md). Tests: `scene_extract::lights::gather::tests`, `crates/rewrites/render-bridge/tests/native_lights.rs`, `native_lights_split.rs`, `crates/rewrites/engine/tests/light_passes.rs`, `light_constants.rs`.
+Code: `crates/rewrites/engine/src/render/light_gather/typed.rs`, `crates/rewrites/render-bridge/src/native_lights.rs`, `native_lights/view.rs`, `native_lights/chosen.rs`, `native_lights/host.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/models.rs`, `native_lights_glue/scene.rs`, `crates/rewrites/native-render/src/lights.rs`, `light_gpu.rs`, `light_scene.rs`, `light_models.rs`, `crates/rewrites/scene-extract/src/layout/light_passes.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/scene-extract/src/lights/gather.rs`, `crates/rewrites/frame-scene/src/light_group.rs`. Constants, implementations and the native look are in [native-lights-constants.md](native-lights-constants.md). Tests: `scene_extract::lights::gather::tests`, `crates/rewrites/render-bridge/tests/native_lights.rs`, `native_lights_split.rs`, `crates/rewrites/engine/tests/light_passes.rs`, `light_constants.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 Part of [native-renderer.md](native-renderer.md). The dynamic lights are not layers of the scene list: after layer 7, `render_scene_passes` calls `render_dynamic_lights` (`0x00031c80`, `points::RENDER_DYNAMIC_LIGHTS`), which gathers each visible light's geometry into a list of its own and draws layers 10 to 14 over it, one light at a time.
@@ -138,64 +138,34 @@ result with the guest's list read from guest memory.
 `the_gather_stops_at_the_guests_cap` covers the capacity.
 
 The light frame is a cut producer (`render_bridge::cut::CUTS`, row
-`dynamic_lights`); the gather feeds the per-light passes of the scene.
+`dynamic_lights`); the gather feeds `native_lights::draw_view`.
 
-### The light frame under the cut
+### The light pass in the one frame
 
-| Step | Layer | Target | What the host draws |
-|---|---|---|---|
-| 1 | 10 | 9 (colour-mask casters: 10) | casters; depth cleared to 1, stencil 0; the region frozen into a map per target copy |
-| 2 | 11 | the view's | receivers, sampling that map |
-| 3 | 14 | 1 | opaque items |
-| 4 | 12 | the view's | diffuse |
-| 5 | 13 | the view's | specular (flag bits 0 and 1) |
+`native_lights::draw_view` runs once per game view, after the view's
+visibility (`render_bridge::one_frame`). It gathers the view's light
+references from the flood, ranks them as `0x00031910` does (history
+writes included), takes the candidates' constants from
+`scene_extract::lights::candidates_with_weights`, and puts the candidates
+and the host's own lights into the scene (`scene_step::frame_lights`).
+`Host::draw_view_lights` then draws each ranked light and each host light
+as a sphere over the visible BSP sections, placements and posed scene
+objects (`native_lights_glue/host.rs`, `frame_light_items`): layers 12
+and 13 with the constants extraction made for the light
+(`native_lights::chosen::ready`, `native_lights::host::constants`).
 
-Each light draws at its own passes, in the guest's order (`native_lights::draw_cut_light`). A light with a shader gel draws it first.
-
-The guest's `0x00031c80` and `0x00031170` never run. The Rust frame body
-(`native_lights/frame.rs`) gathers every drawn light as the guest does:
-the visible list and history, the volume, frusta, visibility, records and
-part visibility. A map whose lights stage stands down (`Stage::Lights`)
-or a run with no renderer (`native_lights::has_host`) draws no light. A
-frame it cannot take panics (`scene_frame::fail_frame`):
+The guest's `0x00031c80` and `0x00031170` never run. A frame with no
+renderer set (`native_lights::has_host`) draws no light. What the one
+frame cannot take panics by name:
 
 | Panic | When |
 |---|---|
-| `lights: frame host` | a host is set and does not draw the scene's light layers (`native_lights::scene_path_ready`, the host's `draws_scene`) |
-| `lights: frame plan <refusal>` | the frame's plan refused (`frame::plan`), by its `light_gather::Refusal` (`Memory`, `Layout`, `Unsupported`, `Residency`) |
-| `lights: frame passes <refusal>` | a light's passes' entry plan refused (`passes::plan`), by its refusal |
+| `one_frame: light host` | no host is set when a view has lights |
+| `one_frame: light <handle> constants or animated gel` | a selected light has no constants, or its gel is a shader's |
+| `one_frame: light <handle> shadow caster and receiver groups` | a projected light with a dynamic shadow, which needs the caster and receiver groups |
 
-Each light's passes (`native_lights/passes.rs`, `scene_passes`) make
-only their first step, the item lists `0x00040e90` (the item body,
-`light_gather::items`), and stop. No constants, target, stencil or
-layer draw is made, and the call returns as `ret 0x10`
-(`passes::after_lists`). A light the scene cannot take panics by cause
-(`scene_frame::Dropped`, `scene_frame::fail`).
-
-`native_lights::scene_frame` puts what the remaining steps would draw
-into the scene. The light and its steps come from the hand-off at the
-item lists (or, when the guest made the lists, from memory at that
-point). The pass flags are computed as `0x0004a1e0` and the flag code
-would set them (`source_constants`). A shadowed light's projection is
-`shadow_constants::shadow_globals_for_light`: its block is the groups'
-projection, and its resize of target 9 is laid over memory for the read
-only.
-
-Each drawn layer of the steps is one group of the light,
-`typed_groups::plan` over the lists the item body just made: the entries
-the guest's layer build would keep, in its sorted order. A light whose
-groups cannot all be made panics (`lights: group <refusal>`).
-
-The additional casters' pair (`0x00030ed0`) makes a suffix only when a candidate's first match in the current visibility list is marked `0x1000`. The suffix needs the marker lookup `0x000b8d30`, the object's records `0x00133790`, the suffix's item lists `0x00044ac0` and its shadow setup `0x000494b0`, which are not built: `lights: additional_casters Unsupported` (another refusal: the candidates did not read).
-
-| Panic | Cause |
-|---|---|
-| `lights: <cause>` | `unread`, `constants`, `projection`, `light`, `additional_casters`, `host`; `constants` and `projection` with the port's `light_constants::Error` where one stopped them, `additional_casters` with its refusal |
-| `lights: group <refusal>` | the first step that did not read whole (`typed_groups::GroupRefusal`): `layer`, `memory`, `suffix`, `mask`, `sort`, `pass`, `projection`, or `entry_<cause>` (`scene_extract::light_groups::Cause`) |
-
-Tests: `a_light_the_scene_takes_returns_after_its_lists_and_the_guest_draws_nothing`
-(`native_lights/passes.rs`),
-`a_cut_light_the_host_refuses_is_not_drawn` (`native_lights.rs`).
+The retail steps (layers 10, 11 and 14, and a light's gel) have no scene
+producer in the one frame yet.
 
 ### Entry state
 
@@ -218,18 +188,12 @@ entry carries them (`frame_scene::EntryState`, read by
   each (`native_lights_glue::entry_state`). On the per-handler path
   (`dispatched_entry`) it stays `State`, as does a toggle whose values
   do not read.
-- The cut asks the host once per light, and only for an entry with
-  state (`Host::held_state`, `typed_groups::plan_or_refusal`). Not held:
-  `lights: group entry_state`.
 - The host checks again at the draw (`gathered_draws`), and a flagged
   entry before the frame's copy drops the light when a program of the
   layer has flag bit 20 (`lights: host`).
 
 Tests: `an_objects_toggle_and_a_fade_byte_are_the_entrys_state_and_every_light_layer_takes_it`
 (`scene_extract::light_groups`),
-`a_faded_entry_draws_only_while_the_host_holds_the_stipple_at_rest`,
-`a_flagged_entry_draws_in_every_layer_and_asks_the_host_for_the_structure_upload_only_when_it_has_one`
-(`native_lights/walk.rs`),
 `a_flagged_shader_is_entry_state_with_the_structures_block_and_the_frames_target_copy`,
 `a_part_toggling_the_auxiliary_state_draws_with_its_rows_and_clip`
 (`native_render::light_gpu`).
@@ -280,151 +244,46 @@ Tests: `visible_subparts_short_of_the_whole_part_are_the_entrys_spans_in_every_l
 `an_object_entrys_visible_subparts_draw_their_own_triangles_of_a_strip_with_degenerates`
 (`light_models.rs`).
 
-### The cut light's draw
+### Scene light sequences
 
-At its passes, once its groups plan, the cut light goes to the host
-(`scene_frame::take`, `native_lights::draw_cut_light`) on the view's
-target. Its groups go into the scene only after the host draws it.
-
-The game host (`native_lights_glue/scene.rs`) makes each light one
-external sequence (`d3d::Device::prepare_external_sequence`), each step
-on its own attachments with nothing rebound. It commits the sequence
-whole with no light tail (`d3d::PreparedSequence::commit`), or refuses
-the light. The guest's layer begin and end do not run; their device
-work is the steps:
-
-- layer 10: target 9's depth cleared to 1 and stencil 0, the casters
-  drawn into it at the size the shadow setup gives, then the region they
-  drew frozen into a map on each target copy at that copy's texels
-  (`native_lights_glue/scene.rs`, `Frozen` and `frozen_size`;
-  `gfx::depth_bits::DepthBits::convert_region`). A scaled backend records
-  the reference and display copies on their own attachments, each its
-  freeze before its receivers, and a receiver binds the map of the copy
-  it records on;
-- layer 11: the receivers on the view's target, sampling that map;
-- layer 14: target 1;
-- layers 12 and 13: the view's target.
-
-A colour-mask caster draws the same way on target 10: cleared to white
-with zero alpha, its casters colour only, its colour copied into each
-copy's map. A light with a shader gel draws it first, into target 13's
+The game host's sequence recorder (`native_lights_glue/scene.rs`) draws a
+light's gathered groups as one external sequence
+(`d3d::Device::prepare_external_sequence`), each step on its own
+attachments with nothing rebound: layer 10 into target 9's depth cleared
+to 1 and stencil 0 (target 10, cleared to white with zero alpha, for a
+colour-mask caster), the region the casters drew frozen into a map on each
+target copy (`Frozen`, `frozen_size`;
+`gfx::depth_bits::DepthBits::convert_region`), layer 11's receivers
+sampling that map, layer 14 on target 1, and layers 12 and 13 on the
+view's target. A light with a shader gel draws it first, into target 13's
 level 0 (`Op::Gel`, [native-gels.md](native-gels.md), "The gel from the
-scene"), and its layers sample that level through a read-only slot of
-their own.
-
-A scene light outside slots 4 and 10 refuses the light, and so does a
-caster region that does not start at its target's corner or runs past
-it. The host's `draws_scene` is true at any render scale and on every
-backend while the native shadows are on
-(`native_shadows_glue::enabled`); with them off the light frame
-draws no light. The first-person lights (`0x000404b0`) replay the slots
-the frame body filled and draw from the scene ("First-person lights from
-the scene").
+scene"). A scene light outside slots 4 and 10 refuses the light, and so
+does a caster region that does not start at its target's corner or runs
+past it.
 
 Tests: `a_shadowed_lights_layers_clear_draw_and_freeze_the_map_before_its_receivers`,
 `each_copy_freezes_the_casters_region_at_its_own_scale`,
 `a_receiver_samples_the_map_frozen_on_its_own_copy` and the other tests
 in `native_lights_glue/scene.rs` check the steps.
-`the_cut_lights_groups_equal_the_guests_layer_builds`
-(`native_lights/walk.rs`) builds layers 10, 12 and 13 both ways from the
-same lists: as the guest's layer draw builds them, and as the cut frame
-plans them before any layer. The entries, poses and order are equal, and
-the casters' pass takes the shadow setup's map size with nothing written.
-`each_layer_of_a_cut_light_is_one_recorded_pass_in_order`
-(`native_lights.rs`) checks that the host is handed one pass per layer in
-that order.
 
 ### Gathered light and shadow geometry
 
-| Stage | What it does |
-|---|---|
-| Item walk | builds the receiver and caster lists at `RENDER_LIGHT_PASSES` |
-| Whole-pass admission | uses those lists, the light's projected bounds and its pass flags; the graph's view-target draws use the viewport their target setup establishes |
-| Per-layer path | takes a light with a shader gel, shadow projection, off-target draw or additional caster with geometry; it computes the projection and produces the gel before its draws |
-| Gathered build | reads the active interval of the gathered list just before `LAYER_BUILD`: receivers for layers 11 to 14, casters for layer 10 |
-
-The caller identifies the dynamic light, an additional caster or an
-object shadow. Each candidate must have the standard geometry
-build/draw pair. Rust resolves the live material implementation, render
-section, part and vertex program classification.
-
-It preserves the
-scratch bytes the callbacks leave alone, rejects the same unusable
-programs, and sorts the surviving 24-byte entries with the original tie
-order. A failed read or unknown callback leaves the guest builder at its
-entry with its original output buffer.
-
-A dynamic light's layer can skip handlers when the light's steps draw
-it (`light_passes`, with the flags and lists the pass set); each layer
-is its own reservation, so a light's other layers do not hold it back.
-With the additional casters' pair every layer keeps its handlers. Empty
-intervals still run their target setup and clears. An object shadow can
-skip handlers separately for generation and application.
-
-All sorted entries must share one record, shader, selector,
-implementation, vertex class, topology and per-part state. The first
-`LIGHT_GEOMETRY_DRAW` runs to its complete-part indexed emission, which
-supplies the live streams, pose, constants, texture bindings (including
-the gel), scissor and depth/stencil state. Each remaining part supplies
-its own index span and vertex window.
-
-The GPU records each range in sorted order, including duplicates. Shadow draws also go through the
-existing gate for their site, projection, caster generation and sampled
-map.
-
-The device verifies the indexed call and loop counter and records every
-required target copy before shortening the loop to one. The guest then
-finishes the first handler and exits the loop normally. A missing
-resource, different binding, target feedback, incomplete copy or failed
-cursor write leaves the original draw and every remaining handler in
-place.
-
-Additional-caster chains can use the Rust builder and retain their
-original draw dispatch. Clears, map freezes, object shadow filters, gel
-updates and target restores run at their original points. The
-live-binding requirement still costs one guest handler even for a
-successful group.
+A sphere light draws the world's structure parts (clusters and
+placements) from the world's buffers, in the order of the world's indices
+(`native_lights_glue/host.rs`, `parts`), and the posed scene objects it
+meets from model parts. `native_render::light_scene::plan` gives a whole
+group's draws against the native geometry (`Resident`, each part and its
+index range there): the sorted order and duplicates kept, adjacent ranges
+of one stream, binding, class and pose joined, a part that is not held
+refused by name. The pass's scissor is the whole target cut to the view's
+rect (`LAYER_SCISSOR`). A pass whose pipeline or texture group is still
+being made draws nothing that frame (`gpu_pending`).
 
 ### Gathered groups in the scene
 
-At the same build, the walk's sorted entries go into the frame scene
-as a group of the light (`scene_extract::light_groups`,
-`frame_scene::LightGroup`; framescene.md, slice 4), with what the first
-`LIGHT_GEOMETRY_DRAW` supplies to the path above: per entry its stream
-(the model's section, the cluster, or the placement's definition; the
-part, vertex class, index range and topology), its pose (world, the
-placement by index, or the object's node rows) and its bindings
-(shader, pass selector, variant, implementation), and for layers 10 and
-11 the shadow projection block. The additional casters' layers are
-groups of their own site. An entry the handler would do more for (a
-template callback, or a toggle the view's values do not read) is the
-group's remainder, counted by cause in `render.scene`
-(`scene_light_entry_remainder_<cause>`). Each object shadow
-(`0x00032350`, matched to its caster entry as the shadow stage matches
-it) is a `frame_scene::ObjectShadow` of the view with its call's two
-arguments, and its layers 10 and 11 are its groups
-(`GroupSite::ObjectShadow`, `FrameScene::shadow_groups_of`).
-`native_render::light_scene::plan` gives a whole group's draws from the
-scene alone, against the native geometry (`Resident`, each entry's part
-and its index range there): the sorted order and duplicates kept,
-adjacent list ranges of one stream, binding, class and pose joined, an
-entry whose part is not held refused by name.
-
-A light's layer 12 or 13 whose group is whole is drawn from the scene
-with no handler: `boot::native_lights_glue` (`Glue::alone`, behind
-`render_bridge::native_lights::Host::draw_alone`) holds the world's
-structure parts and the map's model parts as the `Resident` (`Held`),
-resolves each entry's material pass for the light as the resolved-draw
-path does, and pushes it as one stage. Its scissor is the whole target
-cut to the view's rect (`LAYER_SCISSOR`): the layer's target setter
-resets the device scissor and nothing sets one before the layer draws.
-A pass whose pipeline or texture group is still being made draws
-nothing that frame (`gpu_pending`). Structure entries (clusters and
-placements) draw from the world's buffers.
-
-Object entries draw from model parts built once per map on a worker
+A scene object's parts draw from model parts built once per map on a worker
 (`native_lights_glue/models.rs`, `native_render::light_models`), at the
-first gathered object entry. The loader takes drawable parts whose index fits
+first object a light meets. The loader takes drawable parts whose index fits
 the item argument's low byte, including transparent parts.
 
 It stores their triangles in one index buffer per section, including the list
@@ -448,63 +307,17 @@ section's decompression at `c[170..172]`
 (`light_gpu::ModelGeometry`, `model_vertex`), over a pipeline with the
 section's vertex layout (`LightGpu::pipeline`, `ModelLayout`).
 
-It refuses, issuing nothing, object entries before the model parts
-load, an entry whose part, raw range, topology or classification no
-buffer was built for, node rows past the palette, a shader gel (its
-target-13 slot is pinned through a draw's plan), a remainder, an entry
-state the device does not hold ("Entry state"), and any state the
-resolved-draw path refuses.
+It refuses, issuing nothing, object parts before the model parts load, a part whose
+raw range, topology or classification no buffer was built for, node rows
+past the palette, and any state the resolved-draw path refuses.
 
-When it draws, the walk hands the guest's entry loop no
-entries, so none of the layer's handlers runs, and the layer leaves the
-light's candidate. Otherwise the layer takes the gathered or resolved-draw path.
+### First-person lights
 
-Layers 10, 11 and 14 (the light's, the additional casters' and
-the object shadows') draw their whole groups from the scene with no
-handler through `shadow_look`.
-Layer 11 binds the boundary's frozen depth or colour-mask map; the
-object filter's native quads run before it.
-
-Frame stats count completed dynamic lights in `lights_walked_native`,
-`lights_walked_fallback` and `lights_walk_empty`. Each fallback adds
-one `lights_walk_fallback_*` reason (graph, memory, callback, material,
-geometry or GPU).
-`light_walk_handlers_skipped` counts the remaining handlers actually
-bypassed. `shadow_walk_layers` counts committed shadow layers, including
-object shadows outside a dynamic light.
-
-### First-person lights from the scene
-
-`native_lights/first_person.rs` runs the loop as
-`engine::render::light_gather::first_person::run_scene`: each slot's
-volume and records as the guest makes them, then `scene_slot` plans the
-slot from its lists (`SceneSlot::read`: the light's constants computed as
-`0x0004a1e0` would leave them, its first-person steps and its groups,
-`GroupSite::FirstPerson`). It puts the light, with those constants as its
-candidate, into the first person's view and draws it in place
-(`native_lights::draw_cut_light`) on the target bound when the loop
-began, one sequence per light as a dynamic light's, its gel first. Only
-then do its groups go in.
-
-No slot makes the guest's constants call or layer draws. Layer 11 and 14
-items and a shader gel are the host's to draw, and the loop's tail runs
-once at its exit.
-
-When the lights stage stands down the loop returns at once (`ret 4`);
-with no renderer its slots draw nothing.
-
-| Panic | When |
-|---|---|
-| `lights: first_person plan <refusal>`, `lights: first_person records plan <refusal>` | the loop's or a slot's records plan refused |
-| `lights: first_person host` | a host is set and does not draw the scene's light layers |
-| `lights: first_person <cause>` | a slot the scene cannot take, by the dynamic lights' causes (`unread`, `constants`, `group <refusal>`, `light`, `host`) |
-| `lights: first_person record <refusal>` | a record the guest's per-part calls made (`Made::Guest`) |
-
-`scene_first_person_cut_slots` counts the slots drawn.
-`a_cut_slots_candidate_carries_its_constants_and_its_definitions_gels`
-checks the light the scene is handed, and
-`a_dropped_slot_is_counted_under_the_dynamic_lights_cause_with_its_own_prefix`
-the counters.
+The retail first-person pass (`0x000404b0`) is not replayed. A light
+lights the first-person view's object parts in the same sphere draw as the
+world's (`host_light`'s object pass over `View::instances`), with the
+parts' node rows; a part that toggles the auxiliary state or has subparts
+panics (`lights: host: object light needs auxiliary depth or subparts`).
 
 ### What a native light draws
 

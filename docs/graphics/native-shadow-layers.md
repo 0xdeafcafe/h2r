@@ -1,7 +1,7 @@
 # Native shadow layers from the scene
 
 Status: Built. Layers 10, 11 and 14 draw from their whole scene groups with no guest geometry handler. An object mask drawn alone goes into a private chain, with its filter over the stage's own pair; the guest's begin, end and filter call still run, the disc census is not built, and parity with D3D is not verified.
-Code: `crates/rewrites/native-render/src/shadow_look.rs`, `shadow_scene.rs`, `shadow_filter_gpu.rs`, `shadow_chain.rs`, `light_models.rs`, `light_gpu.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/render-bridge/src/native_shadows.rs`, `native_lights/walk.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_shadows_glue.rs`, `native_shadow_chain.rs`. Tests: `native_render::shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `shadow_chain`, `boot::native_shadow_chain`, `light_gpu`, `scene_extract::light_groups`, `render_bridge::native_shadows`, `crates/rewrites/native-render/tests/shadow_gpu.rs`.
+Code: `crates/rewrites/native-render/src/shadow_look.rs`, `shadow_scene.rs`, `shadow_filter_gpu.rs`, `shadow_chain.rs`, `light_models.rs`, `light_gpu.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/render-bridge/src/native_shadows.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_shadows_glue.rs`, `native_shadow_chain.rs`. Tests: `native_render::shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `shadow_chain`, `boot::native_shadow_chain`, `light_gpu`, `scene_extract::light_groups`, `render_bridge::native_shadows`, `crates/rewrites/native-render/tests/shadow_gpu.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 | Layer | Role | Drawn from the scene by |
@@ -334,9 +334,6 @@ coordinator's; lanes write code and tests.
 - Tests (synthetic memory): `scene_extract::light_groups` reads each
   word of `ShadowPass` at a layer-10, 11 and 14 build, and gives `None`
   for 12 and 13; `frame_scene::summary` shows each word changes the hash.
-- `render.scene` counters: `scene_shadow_groups`,
-  `scene_shadow_groups_whole`, each also per layer
-  (`scene_shadow_groups_10`).
 - Census: unchanged from the commit before. `sim.hashes`: identical
   over the gate corpus (extraction only reads).
 

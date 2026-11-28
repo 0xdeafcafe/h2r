@@ -1,7 +1,7 @@
 # Light gather: counters, tests and live checks
 
 Status: Partly built. The checks of L1 to L8 exist; those of L9 and the live parity and timing gates are open.
-Code: `crates/rewrites/engine/tests/light_gather.rs`, `light_gather_differential.rs`, `crates/rewrites/render-bridge/tests/native_lights.rs`, `crates/rewrites/render-bridge/src/native_lights/handoff.rs`.
+Code: `crates/rewrites/engine/tests/light_gather.rs`, `light_gather_differential.rs`, `crates/rewrites/render-bridge/tests/native_lights.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 This page is the check list for the slices of [native-light-gather.md](native-light-gather.md): the counters that report each body, and per slice the tests, the live check and the refusal. Every slice's gate starts with the hash gate: `sim.hashes` equal row by row on two launches, `impl.render.native=off` against the default (framescene.md 9.3). "Differential" means the lifted original on the IR interpreter from seeded states, compared as `crates/rewrites/engine/tests/sim_objects_differential.rs` compares: the callout transcript (target, return site, registers, all memory outside the dead stack) and the final state.
@@ -12,7 +12,7 @@ This page is the check list for the slices of [native-light-gather.md](native-li
 | L2 | `frame_transcripts_match_the_lifted_original` | `engine/tests/light_gather.rs`, `guest-layout`, `hooks` |
 | L3 | `light_record_walks_match_the_lifted_original` | `world_walk.rs`, `light_gather.rs` |
 | L4 | `item_lists_match_the_lifted_original` | `light_gather.rs` |
-| L5 | `passes_transcripts_match_the_lifted_original` | `engine/tests/light_gather.rs`, `native_lights/handoff.rs`, `light_gather/passes.rs` |
+| L5 | `passes_transcripts_match_the_lifted_original` | `engine/tests/light_gather.rs`, `light_gather/passes.rs` |
 | L6 | `first_person_lights_match_the_lifted_original`, `first_person_records_match_the_lifted_original` | `engine/tests/light_gather.rs`, `light_gather/passes.rs` |
 | L7 | `object_shadow_list_matches_the_lifted_original`, `object_shadow_rows_match_the_lifted_original`, `object_shadow_caster_matches_the_lifted_original` | `object_shadows/` |
 | L8 | seeded XBE differentials, opacity and first-person exit differentials | graph tests, mixed GPU fixture |
@@ -68,7 +68,7 @@ L8 counts one `native_scene_lists_typed_light_passes_native` per committed dynam
 
 ## L5: the scene's lights and the passes body
 
-- **Unit, hand-off.** `each_light_is_handed_over_just_before_its_passes_with_their_call` (`engine/tests/light_gather.rs`: one hand-off per drawn light, equal to its passes call, with no guest call between), `the_scene_light_from_the_hand_off_equals_the_one_read_from_memory` (the same frame read back after the lists are made: equal sources and equal steps for every flag), `at_the_passes_entry_the_lists_are_the_last_lights` and `a_hand_off_is_taken_only_by_its_own_passes_item_lists` (`render-bridge/src/native_lights/handoff.rs`).
+- **Unit, hand-off.** `each_light_is_handed_over_just_before_its_passes_with_their_call` (`engine/tests/light_gather.rs`: one hand-off per drawn light, equal to its passes call, with no guest call between).
 - **Unit, passes body.** `each_layer_block_runs_in_the_guests_order` and `a_return_slot_names_its_site_only_while_its_call_runs` (`light_gather/passes.rs`), and `passes_body` in `engine/tests/light_gather.rs` (a shadowed light's whole call order, a shadow the casters do not take, a refused plan that only reads).
 - **Differential.** `passes_transcripts_match_the_lifted_original` (`engine/tests/light_gather_differential.rs`), root `0x00031170` with its fourteen callees stubbed, equal transcripts and memory over random flags, mask bits, the override byte and the additional casters' condition; the existing `engine/tests/light_passes*.rs` stay.
 - **Live check, hand-off.** `native_scene_lists_light_handoff_native` equal to the drawn lights (`light_frame_native` frames times their lights), `_compared` equal to it and `_mismatch` zero, `_fallback` zero on a lit interior; `render.scene` lists each view's lights with the master's handles and weights, and steps whose `draws` follow the light's own lists.
