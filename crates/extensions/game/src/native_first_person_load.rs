@@ -1,7 +1,9 @@
 //! Map-local models for the native first-person pass. This deliberately
 //! owns a separate cache: the objects lane's cache and loader are read-only
 //! to this lane, while `model_load`, `object_program` and `object_program_gpu`
-//! provide the model, material and stream implementation.
+//! provide the model, material and stream implementation, and
+//! `native_objects_glue` the objects' supplies: their engine stages
+//! (`object_engine_stages`), lightmap stage and vertex programs.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc;
@@ -17,9 +19,9 @@ use native_render::model_load;
 use native_render::object_lighting::ShaderValues;
 use native_render::object_nodes::{Compression, decompression_rows};
 use native_render::object_program_gpu::{
-    EngineStages, LitBuild, LitMaterial, LitModelInput, LitObjects, LitSection, lit_model, uniform,
+    LitBuild, LitMaterial, LitModelInput, LitObjects, LitSection, lit_model,
 };
-use native_render::object_streams::{self, StreamData, StreamFormats};
+use native_render::object_streams::{StreamData, StreamFormats};
 use tags::model::RenderModelGeometry;
 
 use crate::native_map::{self, NativeMap};
@@ -520,7 +522,13 @@ fn lit_parts(
             for section in &sections {
                 let key = (shader, section.geometry, section.influences);
                 programs.entry(key).or_insert_with(|| {
-                    object_vertex_program(opened, shader, section.geometry, section.influences)
+                    crate::native_objects_glue::vertex_program(
+                        &opened.map,
+                        &opened.lib,
+                        shader,
+                        section.geometry,
+                        section.influences,
+                    )
                 });
             }
         }
@@ -532,7 +540,16 @@ fn lit_parts(
         opened.normalization = Some(cube);
     }
     if opened.lightmap.is_none() {
-        opened.lightmap = Some(object_lightmap(opened));
+        // The objects' lightmap stage: the globals' rasterizer bitmap,
+        // taken only when uniform.
+        opened.lightmap = Some(crate::native_objects_glue::engine_lightmap(
+            &mut opened.map,
+            &opened.lib,
+            &mut opened.raw.0,
+            &mut opened.decoder,
+            &mut opened.images,
+            3,
+        ));
     }
     let Some(formats) = opened.formats.clone() else {
         return LitBuild {
@@ -564,15 +581,14 @@ fn lit_parts(
             .ok()?;
         opened.images.get(&(bitmap, image)).cloned()
     };
-    // The first person's layers draw under no sorted handler: nothing
-    // copies the view for them.
-    let engine = EngineStages {
-        texaccum: false,
-        view: false,
-        scene_copy: false,
-        normalization: opened.normalization.as_ref().is_some_and(Option::is_some),
-        lightmap: opened.lightmap.clone().and_then(Result::ok),
-    };
+    // The objects' supplies: the accumulation target as layer 3 binds it
+    // for every record, and no view copy, since the first person draws
+    // under no sorted handler.
+    let engine = crate::native_objects_glue::object_engine_stages(
+        opened.normalization.as_ref().is_some_and(Option::is_some),
+        opened.lightmap.clone().and_then(Result::ok),
+        crate::native_objects_glue::SortedHandlers::None,
+    );
     lit_model(
         &sections,
         &materials,
@@ -581,73 +597,6 @@ fn lit_parts(
         &mut vertex,
         &mut image,
     )
-}
-
-fn object_lightmap(opened: &mut Opened) -> Result<Image, String> {
-    let lib = &opened.lib;
-    let matg = opened
-        .map
-        .tags()
-        .iter()
-        .find(|tag| tag.group.0 == *b"matg")
-        .and_then(|tag| tag.location.as_ref().map(|location| location.address))
-        .ok_or("no matg")?;
-    let read = |address: u32, count: usize| {
-        lib.metadata()
-            .bytes(address, count)
-            .ok()
-            .map(<[u8]>::to_vec)
-    };
-    let bitmap = crate::native_lights_glue::rasterizer_bitmap(
-        &read,
-        matg,
-        native_render::object_program::OBJECT_LIGHTMAP,
-    )
-    .ok_or("the globals' rasterizer data names no lightmap bitmap")?;
-    opened.decoder.decode(
-        &mut opened.map,
-        &mut opened.raw.0,
-        &mut opened.images,
-        bitmap,
-        0,
-        3,
-        false,
-    )?;
-    let image = opened
-        .images
-        .get(&(bitmap, 0))
-        .cloned()
-        .ok_or("its image does not decode")?;
-    if !uniform(&image) {
-        return Err("the object's lightmap is not uniform".into());
-    }
-    Ok(image)
-}
-
-fn object_vertex_program(
-    opened: &mut Opened,
-    shader: TagId,
-    geometry: u16,
-    influences: u8,
-) -> Result<(Vec<u8>, Vec<u16>), String> {
-    let address = opened
-        .map
-        .tag(shader)
-        .ok()
-        .and_then(|tag| tag.location)
-        .map(|location| location.address)
-        .ok_or("the vertex shader tag has no address")?;
-    let lib = &opened.lib;
-    let metadata = lib.metadata();
-    let count = look::classification_count(metadata, address)
-        .ok_or("the vertex shader's classifications do not read")?;
-    let class = object_streams::classification(geometry, influences, count)
-        .ok_or_else(|| format!("geometry classification {geometry}"))?;
-    let code = look::vertex_program(metadata, address, class)
-        .ok_or_else(|| format!("classification {class} has no program"))?;
-    let semantics = look::vertex_semantics(metadata, address, class)
-        .ok_or_else(|| format!("classification {class}'s inputs do not read"))?;
-    Ok((code, semantics))
 }
 
 #[cfg(test)]
@@ -676,6 +625,20 @@ mod publication_tests {
         assert!(parts.parts.is_empty());
         assert_eq!((parts.layers[0].layer, parts.layers[0].part), (8, 3));
         assert!(compiled_parts(LitBuild::default()).is_err());
+    }
+
+    /// Lockout's `fp_arms` layer 3 samples engine texture 3 at stage 0 in
+    /// the implementations its records pick (2 and 3): the first person
+    /// takes the objects' accumulation binding, and no view copy.
+    #[test]
+    fn the_first_person_takes_the_objects_accumulation_target_without_a_view_copy() {
+        use crate::native_objects_glue::{SortedHandlers, object_engine_stages};
+        let first = object_engine_stages(true, None, SortedHandlers::None);
+        let world = object_engine_stages(true, None, SortedHandlers::Drawn);
+        assert!(first.texaccum && world.texaccum);
+        assert!(!first.view && !first.scene_copy);
+        assert!(world.view && world.scene_copy);
+        assert!(first.normalization && first.lightmap.is_none());
     }
 
     #[test]

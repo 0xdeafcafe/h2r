@@ -1843,17 +1843,11 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
         o.decoder.decode(&mut o.map, &mut o.raw.0, &mut o.images, bitmap, image, stage, true).ok()?;
         o.images.get(&(bitmap, image)).cloned()
     };
-    let engine = EngineStages {
-        texaccum: true,
-        // The camouflage handler's layer copies the view
-        // (`native_layers_glue`).
-        view: true,
-        // and makes the scene copy the camouflage and hologram layers
-        // sample (engine texture 17).
-        scene_copy: true,
-        normalization: o.normalization.as_ref().is_some_and(Option::is_some),
-        lightmap: o.lightmap.clone().and_then(Result::ok),
-    };
+    let engine = object_engine_stages(
+        o.normalization.as_ref().is_some_and(Option::is_some),
+        o.lightmap.clone().and_then(Result::ok),
+        SortedHandlers::Drawn,
+    );
     let mut build = lit_model(&sections, materials, &formats, &engine, &mut vertex, &mut image);
     // A record can override any drawn part, including one whose own
     // material has no base pass.
@@ -1870,6 +1864,46 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     }
     o.overrides = Some(overrides);
     build
+}
+
+/// Whether a model's layers draw under the sorted handlers, which copy
+/// the view for them ([`object_engine_stages`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SortedHandlers {
+    /// A world object's: the camouflage handler's layer copies the view
+    /// (`native_layers_glue`) and makes the scene copy the camouflage and
+    /// hologram layers sample (engine texture 17).
+    Drawn,
+    /// The first person's: `0x0003fdf0` draws its layers under no sorted
+    /// handler, so nothing copies the view for them.
+    None,
+}
+
+/// The engine stages the host binds an object model's programs, for the
+/// world's objects and the first person alike. The record writer's
+/// lighting choice `0x0002d000` gives a model record implementation 2 or
+/// 3 when its `+0xc` bits 18..28 are `0x7ff` (1 only for a BSP lightmap
+/// instance, 0 only for the BSP), and in those the object templates'
+/// layer 3 samples the texture accumulation target (engine texture 3) at
+/// stage 0 (Lockout's `fp_arms`: `old_lightmap_tangentspace`,
+/// `lightmap_dynamic`). The guest binds it for any list's record while
+/// `0x0001dcc0` gives it (`world_layers::Texaccum::read`, read at each
+/// call), and each pass binds the frame graph's `Game(1)`
+/// ([`texaccum_level`]). Only the view and scene copies depend on
+/// `sorted`.
+pub(crate) fn object_engine_stages(
+    normalization: bool,
+    lightmap: Option<Image>,
+    sorted: SortedHandlers,
+) -> EngineStages {
+    let copies = sorted == SortedHandlers::Drawn;
+    EngineStages {
+        texaccum: true,
+        view: copies,
+        scene_copy: copies,
+        normalization,
+        lightmap,
+    }
 }
 
 /// What an object's layer-3 draw samples where its pass reads the
@@ -1916,13 +1950,33 @@ pub(crate) fn engine_lightmap<R: std::io::Read + std::io::Seek>(
 /// geometry classification `geometry` and influences `influences`, as
 /// `0x0001cb20` picks its classification.
 fn object_vertex_program(o: &mut Opened, vs: TagId, geometry: u16, influences: u8) -> Result<(Vec<u8>, Vec<u16>), String> {
-    let address = o.map.tag(vs).ok().and_then(|t| t.location).map(|l| l.address).ok_or("the vertex shader tag has no address")?;
-    let lib = &o.lib;
+    vertex_program(&o.map, &o.lib, vs, geometry, influences)
+}
+
+/// [`object_vertex_program`] over any opened map: the first person's
+/// loader takes the same programs (`native_first_person_load`).
+pub(crate) fn vertex_program(
+    map: &NativeMap,
+    lib: &tags::material::ShaderLibrary,
+    vs: TagId,
+    geometry: u16,
+    influences: u8,
+) -> Result<(Vec<u8>, Vec<u16>), String> {
+    let address = map
+        .tag(vs)
+        .ok()
+        .and_then(|t| t.location)
+        .map(|l| l.address)
+        .ok_or("the vertex shader tag has no address")?;
     let meta = lib.metadata();
-    let count = look::classification_count(meta, address).ok_or("the vertex shader's classifications do not read")?;
-    let class = object_streams::classification(geometry, influences, count).ok_or_else(|| format!("geometry classification {geometry}"))?;
-    let code = look::vertex_program(meta, address, class).ok_or_else(|| format!("classification {class} has no program"))?;
-    let semantics = look::vertex_semantics(meta, address, class).ok_or_else(|| format!("classification {class}'s inputs do not read"))?;
+    let count = look::classification_count(meta, address)
+        .ok_or("the vertex shader's classifications do not read")?;
+    let class = object_streams::classification(geometry, influences, count)
+        .ok_or_else(|| format!("geometry classification {geometry}"))?;
+    let code = look::vertex_program(meta, address, class)
+        .ok_or_else(|| format!("classification {class} has no program"))?;
+    let semantics = look::vertex_semantics(meta, address, class)
+        .ok_or_else(|| format!("classification {class}'s inputs do not read"))?;
     Ok((code, semantics))
 }
 

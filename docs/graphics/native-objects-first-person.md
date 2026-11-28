@@ -77,6 +77,31 @@ pipelines and appends a `FirstPersonPass` at the view's transparent slot.
 A part sampling engine texture 3 binds the frame graph's accumulation
 colour target, Game(1), at its logical size.
 
+The load compiles with the world objects' supplies, from
+`native_objects_glue`: one source for the engine stages
+(`object_engine_stages`), the lightmap stage (`engine_lightmap`) and the
+vertex programs (`vertex_program`).
+
+| Supply | World objects | First person |
+|---|---|---|
+| Engine texture 3 (texture accumulation) | bound | bound |
+| View and scene copies (engine texture 17) | bound for the sorted handlers' layers | none: no sorted handler draws them |
+| Normalisation cube, uniform lightmap | as loaded | as loaded |
+
+A record's layer-3 implementation comes from the record writer's
+lighting choice `0x0002d000`. A model record whose `+0xc` bits 18..28
+are `0x7ff` gets 2 or 3 (1 is a BSP lightmap instance, 0 the BSP, 4
+never). On Lockout's `fp_arms` (`h2 shader lockout
+'objects\characters\masterchief\fp\shaders\fp_arms'`), both sample engine
+texture 3 at stage 0 (`lightmap_dynamic`).
+
+Implementations 0 and 1 read
+`v7` and `v8`, which only the BSP's streams give. Implementation 4
+(`sh_dynamic`) reads `c[29]`, which the object pass does not set. The
+part publishes only the implementations that compile. A record that
+picks another one panics with the part and the implementation
+(`one_frame: first-person model ... the part has no implementation n`).
+
 ## Tests
 
 | Test | Shows |
