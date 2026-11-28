@@ -557,3 +557,334 @@ fn post_game_matches_lifted() {
     }
     assert_eq!(cases, 2 * 2 * 2 * 4 * 2 * 3 * 5 * 3);
 }
+
+// `players_before` and `players_after` against their lifted functions
+// (`engine::players_before`, `engine::players_after`): seeded players,
+// objects, engine and record state; every leaf stubbed on both sides. The
+// stubs answer from a seed by target; the calls (target, the registers and
+// stack words the port sets) and every byte of RAM but the dead stack must
+// agree.
+
+mod players {
+    use super::*;
+    use engine::{players_after as after, players_before as before};
+
+    /// What a stubbed leaf is compared on: the registers (`a` eax, `c` ecx,
+    /// `d` edx, `i` edi), the stack words compared and the words it pops.
+    pub struct Leaf(pub u32, pub &'static str, pub usize, pub u32);
+
+    pub const AFTER: [Leaf; 16] = [
+        Leaf(after::CONTROLS, "", 4, 16),
+        Leaf(after::HOLDS, "", 1, 4),
+        Leaf(after::FLAG_UNIT, "ac", 0, 0),
+        Leaf(after::EVENT_SEND, "d", 0, 0),
+        Leaf(after::EVENT_QUEUE, "i", 0, 0),
+        Leaf(after::REPLY_BUILD, "d", 1, 4),
+        Leaf(after::REPLY_UNIT, "", 2, 8),
+        Leaf(after::REPLY_SEND, "", 6, 24),
+        Leaf(after::ACTIVE, "a", 0, 0),
+        Leaf(after::FADE, "c", 1, 4),
+        Leaf(after::SOUND, "", 2, 8),
+        Leaf(after::CHECK, "a", 0, 0),
+        Leaf(after::RECORD_TEST, "ai", 0, 0),
+        Leaf(after::RECORD_USE, "a", 0, 0),
+        Leaf(after::STEP, "", 1, 4),
+        Leaf(after::SLOT_STEP, "a", 0, 0),
+    ];
+
+    pub const BEFORE: [Leaf; 22] = [
+        Leaf(before::PROLOGUE, "c", 0, 0),
+        Leaf(before::SPAWN_OK, "a", 0, 0),
+        Leaf(before::RESPAWN_A, "a", 0, 0),
+        Leaf(before::SPAWN_AT, "", 1, 4),
+        Leaf(before::SPAWN_DONE, "", 0, 0),
+        Leaf(before::SEAT_A, "", 0, 0),
+        Leaf(before::SEAT_B, "", 0, 0),
+        Leaf(before::SEAT_C, "", 0, 0),
+        Leaf(before::TAIL, "", 0, 0),
+        Leaf(before::ENTRY_OK, "c", 0, 0),
+        Leaf(before::DISPLAY_TEST, "", 0, 0),
+        Leaf(before::REBUILD, "d", 0, 0),
+        Leaf(before::REPLY_A, "ac", 0, 0),
+        Leaf(before::REPLY_B, "a", 0, 4),
+        Leaf(before::REPLY_C, "", 3, 12),
+        Leaf(before::REPLY_D, "a", 2, 8),
+        Leaf(before::NO_BODY, "i", 0, 0),
+        Leaf(before::POINTER, "a", 1, 4),
+        Leaf(before::DECIDE, "a", 0, 0),
+        Leaf(before::MARK, "a", 0, 0),
+        Leaf(before::CLIENT_MARK, "ac", 0, 0),
+        Leaf(before::LOCAL_MARK, "a", 0, 0),
+    ];
+
+    const DEAD: std::ops::Range<u32> = (STACK - 0x1000)..(STACK + 4);
+    const RECORD: u32 = 0x0070_0000;
+
+    /// A stack address is not a value: both sides name theirs differently.
+    fn norm(v: u32) -> u32 {
+        if DEAD.contains(&v) { 0xdead_0000 } else { v }
+    }
+
+    /// The answer a stub gives: a bit of the case's seed by target.
+    fn answer(seed: u32, target: u32) -> u32 {
+        (seed >> (target.wrapping_mul(2654435761) >> 27)) & 1
+    }
+
+    struct Rng(u32);
+    impl Rng {
+        fn next(&mut self) -> u32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 17;
+            self.0 ^= self.0 << 5;
+            self.0
+        }
+        fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+            of[self.next() as usize % of.len()]
+        }
+    }
+
+    const OBJECTS_AT: u32 = 0x0062_0000;
+    fn handle(k: u32) -> u32 {
+        (0x8000 + k) << 16 | k
+    }
+
+    /// Seeds the players, objects, records and engine state both phases read.
+    fn world(mem: &mut FlatMemory, r: &mut Rng, machine: u8, mode: u32) -> u32 {
+        const P: u32 = 0x0060_1000;
+        let n = 1 + r.next() % 6;
+        for (at, v) in [
+            (0x4e8c24, 0x0060_0000u32),
+            (0x4e0300, 0x0061_0000),
+            (0x4e6948, 0x0063_0000),
+            (0x510c54, 0x0063_1000),
+            (0x4e7408, 0x0063_2000),
+            (0x4e8c20, 0x0063_3000),
+            (0x510c50, 0x0063_4000),
+            (0x4e034c, 0x0064_0000),
+            (0x4e9ae8, 0x0064_3000),
+            (0x4e0350, 0x0064_5000),
+            (0x502120, 0x0064_4000),
+        ] {
+            put(mem, at, &v.to_le_bytes());
+        }
+        let w = |mem: &mut FlatMemory, at: u32, v: u32| put(mem, at, &v.to_le_bytes());
+        w(mem, 0x0060_0000 + 0x38, n);
+        w(mem, 0x0060_0000 + 0x48, 0x0060_3000);
+        w(mem, 0x0060_0000 + 0x24, 0x21c);
+        w(mem, 0x0060_0000 + 0x44, P);
+        let valid = r.next() & ((1 << n) - 1);
+        w(mem, 0x0060_3000, valid);
+        for k in 0..4u32 {
+            let o = OBJECTS_AT + 0x400 * k;
+            w(mem, 0x0061_1000 + 12 * k + 8, o);
+            put(mem, 0x0061_1000 + 12 * k, &((0x8000 + k) as u16).to_le_bytes());
+            let parent = if k > 0 && r.next() % 2 == 0 { handle(k - 1) } else { u32::MAX };
+            w(mem, o + 0x14, parent);
+            w(mem, o + 4, r.next() & 0x0004_0000 | r.next() & 1);
+            put(mem, o + 0x10a, &[r.next() as u8]);
+            put(mem, o + 0x134, &[r.next() as u8]);
+            w(mem, o + 0x12c, r.pick(&[u32::MAX, 0]));
+            put(mem, o + 0x2c, &(r.next() as u16).to_le_bytes());
+        }
+        w(mem, 0x0061_0000 + 0x44, 0x0061_1000);
+        w(mem, 0x0063_0000 + 8, mode);
+        put(mem, 0x0063_0000 + 0xc, &[machine]);
+        w(mem, 0x0063_0000 + 0x1bc, r.pick(&[0, 90, 45]));
+        put(mem, 0x0063_1000 + 2, &(r.pick(&[30u16, 15, 1, 0, 0xfff0])).to_le_bytes());
+        w(mem, 0x0063_1000 + 4, r.pick(&[0.5f32, 1.0, 2.0, 0.0, f32::NAN]).to_bits());
+        w(mem, 0x0063_1000 + 8, r.next() % 64);
+        w(mem, 0x0063_2000, r.next());
+        w(mem, 0x0063_3000 + 0xa8, r.pick(&[u32::MAX, 7]));
+        put(mem, 0x0063_3000 + 0xa6, &r.pick(&[0u16, 5, 12, 13]).to_le_bytes());
+        put(mem, 0x0063_3000 + 6, &[r.next() as u8 & 1]);
+        put(mem, 0x0063_3000 + 7, &[r.next() as u8 & 1]);
+        put(mem, 0x0063_4000 + 6, &[r.next() as u8 & 1]);
+        put(mem, 0x0063_4000 + 0x22, &[r.next() as u8 & 1]);
+        w(mem, 0x0064_0000 + 0x134, 0x0064_1000);
+        w(mem, 0x0064_0000 + 0x144, 0x0064_2000);
+        w(mem, 0x0064_1000 + 0xb4, r.pick(&[u32::MAX, 5]));
+        w(mem, 0x0064_2000 + 0x28, r.next());
+        w(mem, 0x0064_3000 + 0xc14, 0);
+        w(mem, 0x0055_e4d0, r.pick(&[0, 1]));
+        for k in 0..8 {
+            w(mem, 0x0064_3000 + 0x2c + 4 * k, r.pick(&[u32::MAX, 0x77]));
+        }
+        put(mem, 0x0046_86c4, &[3, 0]);
+        let records = r.next() % 4;
+        w(mem, 0x0064_5000 + 0x130, records);
+        w(mem, 0x0064_5000 + 0x134, 0x0064_6000);
+        for k in 0..records {
+            let a = 0x0064_6000 + 0xe * k;
+            put(mem, a, &(r.next() as u16).to_le_bytes());
+            put(mem, a + 2, &r.pick(&[3u16, 4]).to_le_bytes());
+            put(mem, a + 4, &(r.next() as u16).to_le_bytes());
+        }
+        for i in 0..n {
+            let a = P + 0x21c * i;
+            put(mem, a, &(0x7000 + i as u16).to_le_bytes());
+            put(mem, a + 2, &(r.next() as u16).to_le_bytes());
+            put(mem, a + 3, &[r.next() as u8]);
+            put(mem, a + 0x28, &r.pick(&[0xffffu16, 0, 1, 2]).to_le_bytes());
+            let unit = r.pick(&[u32::MAX, handle(0), handle(1), handle(2), handle(3), 0]);
+            w(mem, a + 0x2c, unit);
+            w(mem, a + 0x30, r.pick(&[u32::MAX, handle(1)]));
+            for off in [0x3e, 0x3f, 0x40] {
+                put(mem, a + off, &[r.pick(&[0u8, 1, 5, 0x80, 0xfe, 0xff])]);
+            }
+            w(mem, a + 0x16c, r.pick(&[0, 1, 2, 0xffff_ffff]));
+            put(mem, a + 0x180, &r.pick(&[0u16, 1, 3, 0xffff]).to_le_bytes());
+        }
+        n
+    }
+
+    /// Calls the lifted function makes into `leaves`, and the calls the
+    /// Rust body `f` makes on a guest holding the same RAM.
+    fn compare(
+        entry: u32,
+        leaves: &[Leaf],
+        seed: u32,
+        arg: Option<u32>,
+        f: fn(entry::Cx, u32) -> EntryFuture,
+        mem: &mut FlatMemory,
+        why: &str,
+    ) -> usize {
+        let get = |t: u32| leaves.iter().find(|l| l.0 == t);
+        let shape = |l: &Leaf, reg: &dyn Fn(char) -> u32, word: &dyn Fn(usize) -> u32| -> Vec<u32> {
+            let mut v = vec![l.0];
+            v.extend(l.1.chars().map(|c| norm(reg(c))));
+            v.extend((0..l.2).map(|n| norm(word(n))));
+            v
+        };
+        // Ours.
+        let mut g = FakeGuest::new();
+        g.put(0, &mem.bytes);
+        let run = entry::testing::run(
+            &move |cx: entry::Cx| f(cx, arg.unwrap_or(0)),
+            g,
+            Regs { esp: STACK, ecx: arg.unwrap_or(0), ..Default::default() },
+            |c, _| Regs { eax: answer(seed, c.target), ..Default::default() },
+        );
+        assert!(run.result.is_ok(), "{why}: {:?}", run.result);
+        let ours: Vec<Vec<u32>> = run
+            .calls
+            .iter()
+            .map(|c| {
+                let l = get(c.target).unwrap_or_else(|| panic!("{why}: unlisted callee {:#x}", c.target));
+                shape(
+                    l,
+                    &|r| match r {
+                        'a' => c.eax,
+                        'c' => c.ecx,
+                        'd' => c.edx,
+                        _ => c.edi,
+                    }
+                    .unwrap_or(0),
+                    &|n| c.args.get(n).copied().unwrap_or(0),
+                )
+            })
+            .collect();
+        // The lifted body.
+        let image = lifted::image::Image::get().expect("image");
+        let mut code = image.original();
+        code.prime(entry);
+        assert!(mem.load(STACK, &EXIT.to_le_bytes()));
+        if let Some(a) = arg {
+            assert!(mem.load(STACK + 4, &a.to_le_bytes()));
+        }
+        let mut cpu = Cpu {
+            gpr: [0, arg.unwrap_or(0), 0, 0, STACK, 0, 0, 0],
+            eip: entry,
+            eflags: 0x2,
+            mxcsr: 0x1fa0,
+            ..Default::default()
+        };
+        let mut lifted_calls = Vec::new();
+        for _ in 0..4_000_000 {
+            match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{e}")) {
+                Flow::Call { target, .. } if get(target).is_some() => {
+                    let l = get(target).unwrap();
+                    let sp = cpu.gpr[4];
+                    let w = |n: usize| mem.read_u32(sp + 4 + 4 * n as u32).unwrap();
+                    let reg = |c: char| match c {
+                        'a' => cpu.gpr[0],
+                        'c' => cpu.gpr[1],
+                        'd' => cpu.gpr[2],
+                        _ => cpu.gpr[7],
+                    };
+                    lifted_calls.push(shape(l, &reg, &w));
+                    cpu.eip = mem.read_u32(sp).unwrap();
+                    cpu.gpr[4] = sp + 4 + l.3;
+                    cpu.gpr[0] = answer(seed, target);
+                }
+                Flow::Return { target } if target == EXIT => break,
+                _ => {}
+            }
+        }
+        assert_eq!(cpu.eip, EXIT, "{why}: the lifted body returned");
+        assert_eq!(ours, lifted_calls, "{why}: the leaves' calls");
+        same_ram(mem, &run.guest, why);
+        ours.len()
+    }
+
+    #[test]
+    fn players_after_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let mut r = Rng(0x9e37_79b9);
+        let (mut calls, mut cases) = (0, 0);
+        for case in 0..400 {
+            let mut mem = ram.clone();
+            let machine = r.pick(&[0u8, 0, 4]);
+            let n = world(&mut mem, &mut r, machine, 1);
+            let seed = r.next();
+            let why = format!("case {case}: {n} players, machine {machine}, seed {seed:#x}");
+            calls += compare(
+                after::ENTRY,
+                &AFTER,
+                seed,
+                None,
+                |cx, _| Box::pin(async move {
+                    after::run(&cx, 0x40).await?;
+                    Ok(entry::Ret::new(0, 0))
+                }),
+                &mut mem,
+                &why,
+            );
+            cases += 1;
+        }
+        assert!(calls > 1000, "the cases called the leaves: {calls} calls in {cases} cases");
+    }
+
+    #[test]
+    fn players_before_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let mut r = Rng(0x1357_9bdf);
+        let mut calls = 0;
+        for case in 0..400 {
+            let mut mem = ram.clone();
+            let machine = r.pick(&[0u8, 0, 4]);
+            let mode = r.pick(&[1u32, 2, 2]);
+            let n = world(&mut mem, &mut r, machine, mode);
+            put(&mut mem, RECORD + 8, &r.next().to_le_bytes());
+            for i in 0..n {
+                let e = RECORD + 0xc + 0x5c * i;
+                put(&mut mem, e + 0x1c, &[r.next() as u8]);
+                put(&mut mem, e + 0x1d, &[r.next() as u8]);
+            }
+            let seed = r.next();
+            let why = format!("case {case}: {n} players, machine {machine}, mode {mode}, seed {seed:#x}");
+            calls += compare(
+                before::ENTRY,
+                &BEFORE,
+                seed,
+                Some(RECORD),
+                |cx, record| Box::pin(async move {
+                    before::run(&cx, 0x40, record).await?;
+                    Ok(entry::Ret::new(0, 4))
+                }),
+                &mut mem,
+                &why,
+            );
+        }
+        assert!(calls > 1000, "the cases called the leaves: {calls}");
+    }
+}

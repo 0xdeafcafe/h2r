@@ -56,7 +56,7 @@ and `tick-ledger.toml` counts them:
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | `HS_THREAD_EXECUTE` `0x209850` per thread; its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
-| 26 `first_person` `0x165dc1` | `engine/src/players_phases.rs` | five leaves: `0x16896f`, `0x1682bf`, `0xcbd50`, `0x167e86`, `0x166d75` |
+| 26 `first_person` `0x165dc1` | `engine/src/players_phases.rs` | three leaves: the slot clear `0x168311`, the slot refresh `0x167e86`, the finish `0x166d75`; the selection map `0x16896f`, the block refresh `0x1682bf` and the slot id `0xcbd50` are Rust |
 | 29 `countdown_requests` `0x16f200` | `engine/src/countdown_requests.rs` | nothing |
 
 `ai_update_matches_lifted`, `hs_update_matches_lifted` and
