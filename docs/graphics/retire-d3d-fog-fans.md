@@ -1,7 +1,7 @@
 # Retiring D3D: the second fog's screen fans
 
 Status: Built. The layers, their composite (the weather plate's branch and the set branch) and the composite are drawn natively. The native fans have not been seen in a run.
-Code: `crates/rewrites/engine/src/fog_fans.rs` (`gate`, `fans`, `fan_call`, `layers`, `layers_composite`, `weather_plate_placement`, `plate_fan`, `composite`), `crates/rewrites/render-bridge/src/native_fog_fans.rs` (`before_fans`, `fan`, `stage_texture`, `turn`), `crates/rewrites/render-bridge/src/texture_cache.rs` (`header`, `lookup`, `request`), `crates/rewrites/native-render/src/fog_fans.rs` (`FanDraw`, `FogFansGpu`), `crates/rewrites/native-render/src/effect_material.rs` (`texture_cached`), `crates/extensions/game/src/native_fog_fans_glue.rs` (the host). Tests: in those files.
+Code: `crates/rewrites/engine/src/fog_fans.rs` (`gate`, `fans`, `fan_call`, `layers`, `layers_composite`, `weather_plate_placement`, `plate_fan`, `composite`), `crates/rewrites/render-bridge/src/native_fog_fans.rs` (`before_fans`, `fan`, `stage_bitmap`, `turn`), `crates/rewrites/native-render/src/fog_fans.rs` (`FanDraw`, `FogFansGpu`), `crates/rewrites/native-render/src/effect_material.rs` (`bound_image`), `crates/extensions/game/src/native_decals_glue.rs` (`map_bitmap`), `crates/extensions/game/src/native_fog_fans_glue.rs` (the host). Tests: in those files.
 Switch: none. On with the native renderer (`impl.render.native`), listed in [switches.md](../runtime/switches.md).
 
 `0x00025dc0` draws the second fog (**S**: the scenario's patchy fog, its `fpch` tag datum at `[0x004857b8]`) in a view's passes, view kind not 2 ([render-loop.md](render-loop.md), [native-post-frame.md](native-post-frame.md)). Its draws are fans of the screen-quad fan `0x00034420`, each with a setup and an attribute callback. With the native renderer on, no fan reaches D3D: each fan's setup is cut and the native renderer draws the fan.
@@ -60,19 +60,17 @@ The targets reach the device as slots by surface header: slot 0 the fan's target
 | 3 | `[0x00509370]` (`TARGET3`): the colour surface over the depth buffer's memory (`0x00014600`); `0x00014f60` binds its texture `[0x00509368]`, over the same memory. Table entry 3 is never made | `Slot(0x00509370)` |
 | `0x13` | table entry `0x13`'s first surface, while `0x0001dcf0` returns it: `+0x88` set, `+0x95` clear, `+0x78` above 0 | `Game(0x13)` |
 
-The device holds the frame graph's surface for each role. A bitmap stage is the texture header `0x000143c0` binds, resolved before the setup's first write (`stage_texture`, `effect_material::texture_cached`):
+The device holds the frame graph's surface for each role. A bitmap stage is the bitmap and image `0x000143c0` binds, resolved before the setup's first write (`stage_bitmap`, `effect_material::bound_image`):
 
 | Step | What |
 |---|---|
 | the bitmap | the layers: the fog patch's (`+0x18` of the `[0x004857b8]` tag's data), image the layer's word (signed); the set branch's stage 2: `[[0x00485a80] + 0x14]`, image 0 |
 | fall-back | datum -1, or an image below 0 or past the tag's count `+0x44`: the rasterizer default `[[0x00485a80] + 0x64]`, image 0; none or no images: `texture_unbound` |
-| the image | `+0x48 + 0x74 image` (`0x00137550`) |
-| resident | `0x00012310`'s fast arm: the header `+0x50`, non-zero, with its stamp `+0x70` past `[0x004e6488]` or not streamed (`+0x0f` bit 1 clear) |
-| streaming | `0x00012310` with LOD 0 in Rust (`texture_cache::header`), as `0x000143c0` asks for it: the lookup `0x0012ccf0` with flags 3, then the request `0x0012ce00` (the level loaded, else the held header `+0x5c`, else the type's default). A header of 0 makes the setup's writes and draws nothing that frame. A level whose read is queued and not done is not resident yet: the header is the held one, the last level loaded, else the type's default, else 0 (nothing drawn that frame); `texture_io::pump` finishes the read. A level the cache holds no slot for is `texture_request: <cause>`, below |
 
-The host decodes the header from guest memory (`native_decals_glue::decode_bitmap`), as the fog quad's ramp is ([retire-d3d-fog-quad.md](retire-d3d-fog-quad.md)).
+The host decodes the image from the map (`native_decals_glue::map_bitmap`, `native_render::load::decode_image`), once per map load, as the fog quad's ramp is ([retire-d3d-fog-quad.md](retire-d3d-fog-quad.md)). The guest's texture cache is not asked.
 
-A fan whose target the guest has not made (target 3, `[0x00509370]` 0, or a table target `0x0001dcf0` would not return: the menu has none before a fog frame) is skipped with the setup's writes made, until the target is made. What a fan cannot draw panics: `host`, the placement's (`placed_lock`, `placed_header`, `placed_refused` (the device refused, or a guest push-buffer callback is pending), `placed_device`), `texture_unbound`, `texture_unread`, `texture_request: <cause>` (the cache would take a slot for a level it has none for: `0x0012d5a0`, the ring allocator `0x0013d370`), the decode's (`texture_resource`, `texture_format`, ...), `bitmap_linear`, `weather plate <cause>` (a plate call other than the composite's: `kind <n>`, `flags [..]`, `no result`), `composite into target <n>` (a view target other than 0, whose surface `0x00014bc0` picks by its own table), `fan_unfinite`, `fan_slots`, `simd`, `x87`, `unread`, and the GPU's (`fan_size`, `fan_stage`, `fan_combiner`, `fan_snapshot`).
+
+A fan whose target the guest has not made (target 3, `[0x00509370]` 0, or a table target `0x0001dcf0` would not return: the menu has none before a fog frame) is skipped with the setup's writes made, until the target is made. What a fan cannot draw panics: `host`, the placement's (`placed_lock`, `placed_header`, `placed_refused` (the device refused, or a guest push-buffer callback is pending), `placed_device`), `texture_unbound`, `texture_unread`, the map's (`map_name`, `map_unopened`, `bitmap_decode`), `weather plate <cause>` (a plate call other than the composite's: `kind <n>`, `flags [..]`, `no result`), `composite into target <n>` (a view target other than 0, whose surface `0x00014bc0` picks by its own table), `fan_unfinite`, `fan_slots`, `simd`, `x87`, `unread`, and the GPU's (`fan_size`, `fan_stage`, `fan_combiner`, `fan_snapshot`).
 
 ## Interfaces
 

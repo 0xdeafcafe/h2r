@@ -59,11 +59,6 @@ impl DecalBitmap {
     pub(crate) fn size(&self) -> (u32, u32) {
         (self.levels[0].0, self.levels[0].1)
     }
-
-    /// A linear texture, fetched in texels.
-    pub(crate) fn linear(&self) -> bool {
-        self.tex_scale.is_some()
-    }
 }
 
 /// Decoded bitmaps by key; cleared when it grows past [`BITMAP_LIMIT`].
@@ -127,6 +122,51 @@ pub fn decode_bitmap(mem: &dyn GuestMemory, header: u32) -> Result<Arc<DecalBitm
     let tex_scale = (desc.format.layout() == gfx::format::Layout::Linear && desc.width != 0 && desc.height != 0)
         .then_some([1.0 / desc.width as f32, 1.0 / desc.height as f32, 1.0, 1.0]);
     let b = Arc::new(DecalBitmap { key, levels, tex_scale });
+    if cache.len() >= BITMAP_LIMIT {
+        cache.clear();
+    }
+    cache.insert(key, Arc::clone(&b));
+    Ok(b)
+}
+
+/// The running map, opened once per map load for [`map_bitmap`].
+static MAP: Mutex<Option<(u64, crate::native_map::NativeMap, assets::ResourceFiles)>> = Mutex::new(None);
+
+/// The running map's name (`CACHE_MAP_NAME`).
+fn map_name(mem: &dyn GuestMemory) -> Result<String, &'static str> {
+    let bytes = mem.bytes(guest_layout::global::CACHE_MAP_NAME.base, 32).map_err(|_| "map_name")?;
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    let name = String::from_utf8_lossy(&bytes[..end]).into_owned();
+    if name.is_empty() { Err("map_name") } else { Ok(name) }
+}
+
+/// Image `image` of bitmap tag `bitmap`, decoded from the running map
+/// (`native_render::load::decode_image`): every mip level, RGBA8. Decoded
+/// once per map load.
+pub fn map_bitmap(mem: &dyn GuestMemory, bitmap: u32, image: u32) -> Result<Arc<DecalBitmap>, &'static str> {
+    let generation = render_bridge::native_map_work::generation();
+    let mut h = std::hash::DefaultHasher::new();
+    (generation, "map", bitmap, image).hash(&mut h);
+    let key = h.finish();
+    if let Some(b) = BITMAPS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|c| c.get(&key)) {
+        return Ok(Arc::clone(b));
+    }
+    let mut opened = MAP.lock().unwrap_or_else(|e| e.into_inner());
+    if opened.as_ref().is_none_or(|(g, ..)| *g != generation) {
+        let (map, files) = crate::native_map::open(&map_name(mem)?).map_err(|_| "map_unopened")?;
+        *opened = Some((generation, map, files));
+    }
+    let (_, map, files) = opened.as_mut().ok_or("map_unopened")?;
+    let decoded = native_render::load::decode_image(map, files, map::TagId(bitmap), image as usize).ok_or("bitmap_decode")?;
+    let mut levels = vec![(decoded.width, decoded.height, decoded.rgba.clone())];
+    let (mut w, mut h) = (decoded.width, decoded.height);
+    for mip in &decoded.mips {
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+        levels.push((w, h, mip.clone()));
+    }
+    let b = Arc::new(DecalBitmap { key, levels, tex_scale: None });
+    let mut cached = BITMAPS.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = cached.get_or_insert_with(HashMap::new);
     if cache.len() >= BITMAP_LIMIT {
         cache.clear();
     }
