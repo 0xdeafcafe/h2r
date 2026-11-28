@@ -216,7 +216,9 @@ impl ObjectTable {
             }
             let (body_addr, body_size) = (header.body(m)?, header.body_size(m)?);
             let mut body = vec![0u8; if body_addr == 0 { 0 } else { usize::from(body_size) }];
-            m.read_bytes(body_addr, &mut body)?;
+            if !body.is_empty() {
+                m.read_bytes(body_addr, &mut body)?;
+            }
             parts.push((
                 salt,
                 Some(ObjectRecord {
