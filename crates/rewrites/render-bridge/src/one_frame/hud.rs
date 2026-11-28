@@ -60,8 +60,13 @@ const NAVPOINT_LABELS: u32 = 0x0024_da7d;
 const MESSAGES: u32 = 0x0024_cf66;
 const HIDDEN: u32 = 0x0013_ac42;
 const FADE_SCALE: u32 = 0x0015_91e0;
-const ENGINE_OVERLAY: u32 = 0x0015_dea0;
-const UNIT_OVERLAY: u32 = 0x0016_1b60;
+/// Whether a game engine runs (`[0x0055e4d0 + 4 * [[0x004e9ae8] + 0xc14]]`
+/// not null).
+const ENGINE_RUNNING: u32 = 0x0015_dea0;
+/// Whether the player's HUD shows through the engine's black overlay: 0
+/// only when the player's spawn fade is full (1.0 or more); 1 with no
+/// engine or no player.
+const HUD_THROUGH_FADE: u32 = 0x0016_1b60;
 const RECORD_FILL: u32 = 0x0013_992a;
 const RECORD_KEEP: u32 = 0x0013_93f3;
 const SENSOR_SHOWN: u32 = 0x0015_fef0;
@@ -81,8 +86,8 @@ pub(super) const GUEST_CALLS: &[u32] = &[
     HUD_SHOWN.base,
     HIDDEN,
     FADE_SCALE,
-    ENGINE_OVERLAY,
-    UNIT_OVERLAY,
+    ENGINE_RUNNING,
+    HUD_THROUGH_FADE,
     RECORD_FILL,
     RECORD_KEEP,
     SENSOR_SHOWN,
@@ -200,9 +205,11 @@ async fn render(cx: &Cx, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
         }
         Ok::<_, MemFault>(())
     })?;
-    let overlay_only = cx.call(call(ENGINE_OVERLAY)).await?.eax as u8 != 0
-        && cx.call(call(UNIT_OVERLAY).ecx(unit)).await?.eax as u8 != 0;
-    if !overlay_only {
+    // `0x00139596`..`0x001395a9`: the widgets are left out only when an
+    // engine runs and the player's view is faded to black.
+    let engine = cx.call(call(ENGINE_RUNNING)).await?.eax as u8 != 0;
+    let through_fade = engine && cx.call(call(HUD_THROUGH_FADE).ecx(unit)).await?.eax as u8 != 0;
+    if widgets_shown(engine, through_fade) {
         widgets(cx, user, unit, fpu, rows).await?;
     }
     cx.call(call(HUD_BLACK_OVERLAY.base)).await?;
@@ -211,6 +218,13 @@ async fn render(cx: &Cx, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
         m.set_u32(ui.wrapping_add(definitions::UI_RECORD), 0)
     })?;
     Ok(())
+}
+
+/// Whether the HUD's widgets draw: with no engine, or when the player's
+/// HUD shows through the engine's fade (`0x001395a7`'s `je` skips them on
+/// a zero `HUD_THROUGH_FADE`). A multiplayer game's live player draws them.
+fn widgets_shown(engine: bool, through_fade: bool) -> bool {
+    !engine || through_fade
 }
 
 /// The record, its definitions, the sensor and the HUD's other producers
@@ -324,22 +338,86 @@ mod tests {
         assert_eq!(rows, [At::Hud, At::HudEnd]);
     }
 
+    /// An engine runs and the player's view is faded to black
+    /// (`HUD_THROUGH_FADE` 0): only the black overlay draws.
     #[test]
-    fn a_dead_unit_draws_only_the_black_overlay_and_no_layer() {
+    fn a_faded_view_draws_only_the_black_overlay_and_no_layer() {
         let (calls, rows, g) = run(guest(), |t| match t {
             USER_UNIT => al(u32::MAX),
-            HUD_SHOWN_ADDR | ENGINE_OVERLAY | UNIT_OVERLAY => al(1),
+            HUD_SHOWN_ADDR | ENGINE_RUNNING => al(1),
             FADE_SCALE => Regs { xmm0: u128::from(3.0f32.to_bits()), ..Default::default() },
             _ => al(0),
         });
         assert_eq!(
             targets(&calls),
-            [USER_UNIT, HUD_SHOWN.base, USER_UNIT, FADE_SCALE, ENGINE_OVERLAY, UNIT_OVERLAY, HUD_BLACK_OVERLAY.base],
+            [
+                USER_UNIT,
+                HUD_SHOWN.base,
+                USER_UNIT,
+                FADE_SCALE,
+                ENGINE_RUNNING,
+                HUD_THROUGH_FADE,
+                HUD_BLACK_OVERLAY.base,
+            ],
         );
         assert!(!targets(&calls).iter().any(|t| [LAYER_BEGIN, LAYER_END].contains(t)));
         assert!(calls.iter().all(|c| c.reserve == FRAME));
         assert_eq!(f32::from_bits(g.u32(SCALES + 4 * USER).unwrap()), 1.5);
         assert_eq!(g.u32(UI_GLOBALS + definitions::UI_RECORD).unwrap(), 0);
+        assert_eq!(rows, [At::Hud, At::HudEnd]);
+    }
+
+    /// `0x00139596`..`0x001395a9`: the widgets are left out only with an
+    /// engine and a faded view. A multiplayer game's live player (engine,
+    /// HUD through the fade) draws them, as a campaign's does.
+    #[test]
+    fn the_widgets_draw_unless_an_engine_fades_the_view() {
+        assert!(widgets_shown(false, false));
+        assert!(widgets_shown(true, true));
+        assert!(!widgets_shown(true, false));
+    }
+
+    /// Ascension: an engine runs and the player's HUD shows through its
+    /// fade, so the record is filled, its definitions walked and kept, and
+    /// the HUD's other producers called.
+    #[test]
+    fn a_multiplayer_player_draws_the_widgets() {
+        let mut g = guest();
+        // The record names no definitions: the walk has nothing to read.
+        let record = STACK - RECORD_AT;
+        for word in 0..7 {
+            g.put_u32(record + 4 * word, u32::MAX);
+        }
+        let kept = RECORDS + USER * RECORD_SIZE;
+        g.map(kept, RECORD_SIZE);
+        let (calls, rows, g) = run(g, |t| match t {
+            USER_UNIT => al(0x0002_0003),
+            HUD_SHOWN_ADDR | ENGINE_RUNNING | HUD_THROUGH_FADE | RECORD_KEEP => al(1),
+            _ => al(0),
+        });
+        // The navpoints stop at the unit's gate (`UNIT_SHOWN` 0).
+        assert_eq!(
+            targets(&calls),
+            [
+                USER_UNIT,
+                UNIT_SHOWN,
+                HUD_SHOWN.base,
+                USER_UNIT,
+                FADE_SCALE,
+                ENGINE_RUNNING,
+                HUD_THROUGH_FADE,
+                RECORD_FILL,
+                RECORD_KEEP,
+                SENSOR_SHOWN,
+                ENGINE_HUD,
+                INDICATORS,
+                TRAINING,
+                HUD_BLACK_OVERLAY.base,
+            ],
+        );
+        assert_eq!(calls[6].ecx, Some(0x0002_0003));
+        assert_eq!(calls[7].eax, Some(record));
+        assert_eq!(g.u32(kept).unwrap(), u32::MAX);
         assert_eq!(rows, [At::Hud, At::HudEnd]);
     }
 
