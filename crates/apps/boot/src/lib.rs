@@ -224,6 +224,28 @@ impl Drop for EditorMount {
     }
 }
 
+/// `H2_BOOT_GFX`'s renderer for a run with no window: a headless device
+/// and an offscreen presenter at the resolution setting's size for the
+/// guest frame, every sealed frame drawn in order. Nothing is shown; the
+/// frame owner reads presents back for `frame_writer`.
+#[cfg(feature = "gpu")]
+fn headless_gpu(host: &mut Host) -> Result<()> {
+    let ctx = gfx::GfxContext::headless()
+        .map_err(|e| anyhow::anyhow!("{}: no headless GPU: {e}", frame_writer::DIR_ENV))?;
+    let target = settings::NativeTarget::windowed(setting_defs::GUEST_FRAME);
+    let size = render_glue::output_size(host.settings.as_deref(), Arc::new(move || target))?();
+    host.presenter = Some(gfx::Presenter::sink(&ctx, size, Box::new(|_, _, _, _| {})));
+    host.gfx = Some(ctx);
+    host.gfx_view = Some(run_opts::DisplayView {
+        native_target: Arc::new(move || target),
+        viewer_output: None,
+        viewer_lod: None,
+        display_size: Arc::new(|size| size),
+    });
+    host.unpaced_display = true;
+    Ok(())
+}
+
 fn run_configured(
     xbe_bytes: &[u8],
     dylib: &Path,
@@ -296,6 +318,31 @@ fn run_configured(
             "light host starts in the network lobby; unset H2_LEVEL"
         );
     }
+    // H2_BOOT_GFX: a run with no window renders on a headless GPU, so a
+    // whole-frame `render.capture` and the frame PNGs have frames to read
+    // (frame_writer). The run stays headless otherwise.
+    #[cfg(feature = "gpu")]
+    let boot_gfx = host.presenter.is_none()
+        && host.gfx.is_none()
+        && host.gfx_view.is_none()
+        && !host_light
+        && sim_mode.is_none()
+        && !replaying;
+    #[cfg(feature = "gpu")]
+    let boot_gfx = match boot_gfx
+        .then(frame_writer::Shots::from_env)
+        .transpose()?
+        .flatten()
+    {
+        Some(shots) => {
+            frame_writer::install_shots(shots)?;
+            headless_gpu(&mut host)?;
+            true
+        }
+        None => false,
+    };
+    #[cfg(not(feature = "gpu"))]
+    let boot_gfx = false;
     #[cfg(feature = "gpu")]
     let rendered_replay = replaying && render_every != 0 && sim_mode.is_none() && host.gfx.is_some();
     #[cfg(feature = "gpu")]
@@ -1001,7 +1048,7 @@ fn run_configured(
     let fps = render_glue::frame_rate(host.settings.as_ref());
     // No window: a headless run, which skips the movies by default.
     #[cfg(feature = "gpu")]
-    let headless = host.presenter.is_none();
+    let headless = host.presenter.is_none() || boot_gfx;
     #[cfg(not(feature = "gpu"))]
     let headless = true;
     let render_hooks = film.as_ref()
@@ -1939,8 +1986,7 @@ fn run_configured(
     // H2_FRAME_STATS=1: frame times split by phase (docs/perf/notes/gameplay-budget.md).
     // `h2 play --frame-stats` may have started them already.
     let frame_stats = timeline::phase::enabled() || timeline::phase::start_from_env();
-    let gpu = cfg!(feature = "gpu")
-        && !headless;
+    let gpu = cfg!(feature = "gpu") && (!headless || boot_gfx);
     if frame_stats && !gpu {
         eprintln!("frame stats: no renderer in this run (headless), so the GPU counters stay 0");
     }

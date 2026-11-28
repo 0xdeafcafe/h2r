@@ -64,6 +64,8 @@ pub mod custom_games;
 pub mod debug_menu_glue;
 pub mod presents;
 pub mod render_glue;
+#[cfg(feature = "gpu")]
+pub mod frame_writer;
 pub mod debug_readout;
 pub mod debug_views;
 pub mod dsound_glue;

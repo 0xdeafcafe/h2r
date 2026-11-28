@@ -247,4 +247,24 @@ impl Presenter {
             _ => unreachable!("presenter: a frame from another presenter"),
         }
     }
+
+    /// The last presented frame read back to the CPU as tightly packed
+    /// RGBA8 rows, with its size (`render.capture`, `H2_BOOT_GFX`). Only a
+    /// [`Presenter::sink`]'s offscreen target can be read; a window
+    /// surface's texture cannot.
+    pub fn read_back(&self, ctx: &GfxContext) -> Result<((u32, u32), Vec<u8>), String> {
+        match &self.0 {
+            Out::Sink { target, .. } => {
+                let rgba = crate::readback::try_read_texture(
+                    ctx,
+                    &target.texture,
+                    wgpu::TextureAspect::All,
+                    4,
+                    target.size,
+                )?;
+                Ok((target.size, rgba))
+            }
+            Out::Window { .. } => Err("a window surface's frame cannot be read back".into()),
+        }
+    }
 }

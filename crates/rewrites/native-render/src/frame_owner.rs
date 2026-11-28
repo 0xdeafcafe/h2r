@@ -4,8 +4,10 @@
 //! toward it the display-rate loop asks for) and presents it on the
 //! window's [`gfx::Presenter`]. While nothing is queued it draws the
 //! display frames between ticks ([`Display::idle`]). Captures (screenshots,
-//! film thumbnails, `render.capture`) are drawn from the newest frame on
-//! the same thread.
+//! film thumbnails) are drawn from the newest frame on the same thread. A
+//! frame that carries a [`crate::Readback`] (a whole-frame
+//! `render.capture`, `H2_BOOT_GFX`) is read back from the presenter right
+//! after it is presented.
 
 use std::sync::mpsc;
 use std::time::Instant;
@@ -77,7 +79,9 @@ impl FrameOwner {
             return true;
         }
         match self.display.idle(&mut self.renderer, Instant::now()) {
-            IdleTurn::Drawn(marks) => self.show(marks, true),
+            IdleTurn::Drawn(marks) => {
+                self.show(marks, true);
+            }
             IdleTurn::Wait(at) => std::thread::sleep(at.saturating_duration_since(Instant::now())),
             IdleTurn::Stop => match self.frames.take() {
                 Some(frame) => self.swap(frame),
@@ -87,18 +91,29 @@ impl FrameOwner {
         true
     }
 
-    fn swap(&mut self, frame: Frame) {
+    fn swap(&mut self, mut frame: Frame) {
+        let readback = frame.readback.take();
         let kept = Kept::new(frame);
         self.newest = Some(kept.clone());
         let marks = self.display.at_swap(&mut self.renderer, kept);
         // A sealed frame is the game's own, drawn whole or blended toward.
-        self.show(marks, false);
+        let shown = self.show(marks, false);
+        // `render.capture` and `H2_BOOT_GFX`: the frame as presented.
+        if let Some(readback) = readback {
+            let result = if shown {
+                self.presenter.read_back(self.renderer.context())
+            } else {
+                Err("the surface had no frame to present (occluded or reconfigured)".into())
+            };
+            readback.answer(result);
+        }
     }
 
     /// Presents the drawn frame; `made` for a display frame between ticks.
-    fn show(&mut self, marks: Present, made: bool) {
+    /// `false` when the surface had no frame to give.
+    fn show(&mut self, marks: Present, made: bool) -> bool {
         let (renderer, presenter) = (&mut self.renderer, &mut self.presenter);
-        present_camera::with(Some(marks), || renderer.present(presenter, made));
+        present_camera::with(Some(marks), || renderer.present(presenter, made))
     }
 
     fn serve_captures(&mut self) {

@@ -139,19 +139,31 @@ h2 agent render.parity '{"arm": true}'
   and `retained_stage_uses_the_current_private_attachments_on_every_draw`.
 
   Without `lighting`, the frame is taken for game tick `tick` (as `at.tick`
-  counts it; default the next one, at most 240 ahead). On the D3D path
-  the frame of a tick is the present that follows it: the first guest
-  present after the tick has ended. `tick` in the answer is the last tick
-  that ended before that present, which is later than the one asked for
-  when the game ran two ticks in one frame; `present` numbers it as
-  `render.frame` and `H2_BOOT_GFX`'s `frame-N.png` do. Without `pass`,
-  the image is the presented frame at the render scale, the same image
-  `H2_BOOT_GFX` writes as `frame-N.png`, written as
-  `frames/capture-<pid>-<seq>-tick-<tick>.png` under the cache directory. That
-  needs a run that renders on the GPU with `H2_BOOT_GFX` (use
-  `H2_BOOT_GFX_EVERY=never` to write nothing else); without it the answer
-  is `UNAVAILABLE`, and under `H2_BOOT_GFX_LIGHTING_AB` too. With `pass`,
-  the frame recorder (`render.frame`) is armed at the end of the tick
+  counts it; default the next one, at most 240 ahead). The frame of a
+  tick is the present that follows it: the first present after the tick
+  has ended. `tick` in the answer is the last tick that ended before that
+  present, which is later than the one asked for when the game ran two
+  ticks in one frame; `present` numbers it as `H2_BOOT_GFX`'s
+  `frame-N.png` does. Without `pass`, the image is the frame as the native
+  renderer presented it, at the presenter's size (the window's drawable,
+  or the resolution setting's size headless), before the display's gamma
+  ramp. The sealed frame of that present carries a readback
+  (`crates/extensions/game/src/frame_writer.rs`); the frame owner reads
+  the presenter back right after presenting it
+  (`crates/rewrites/native-render/src/frame_owner.rs`) and writes
+  `frames/capture-<pid>-<seq>-tick-<tick>.png` under the cache directory.
+
+  | Run | Whole-frame capture |
+  |---|---|
+  | `h2 play` (window) | yes |
+  | `h2 serve`, `h2 run` with `H2_BOOT_GFX=<dir>` | yes, on a headless GPU (`H2_BOOT_GFX_EVERY=never` writes no other PNGs) |
+  | `h2 serve`, `h2 run` without it, light hosts, sim mode | `UNAVAILABLE`: no renderer |
+
+  The capture answers `UNAVAILABLE` when its present sealed no frame (a
+  loading screen's present) or when the display-paced mailbox replaced
+  the frame before the frame owner drew it; ask again.
+
+  With `pass`, the frame recorder (`render.frame`) is armed at the end of the tick
   before and reads that pass back at 1x as `render.frame`'s `snap` does
   (the file is the snapshot's); it replaces a `render.frame` arming not
   yet done, and one made while it waits makes it answer `INTERRUPTED`. `scene_hash` is the sealed scene's
@@ -159,9 +171,11 @@ h2 agent render.parity '{"arm": true}'
   with no source registered. The answer waits for the
   frame (up to the agent's 300-tick limit for deferred answers); a
   paused game holds it. A new `render.capture` replaces one still waiting,
-  which answers `INTERRUPTED`. Unasked, the cost is one relaxed load per
-  tick and per present. Capture does not wait for unresident scene
-  content (framescene.md 9.2).
+  which answers `INTERRUPTED`.
+
+  Unasked, the cost is one relaxed load per tick, per present and per
+  sealed frame, and no readback. Capture does not wait for unresident
+  scene content (framescene.md 9.2).
   For a Live gallery capture, pass the capture session's `game_id` after
   selecting a spawn view. The method waits for a whole frame that draws
   that view at or after the requested tick. The result includes

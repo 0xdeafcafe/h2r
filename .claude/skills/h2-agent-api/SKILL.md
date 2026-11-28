@@ -136,8 +136,8 @@ h2 agent render.scene '{}'
 ```
 
 Request a game PNG with `render.capture` and use the path in the reply.
-The presented-frame capture needs a compatible GPU run with
-`H2_BOOT_GFX`. For a pass image, use `frame snap` with an index
+It works on a windowed `h2 play`; a headless `h2 serve` needs
+`H2_BOOT_GFX=<dir>` (with `H2_BOOT_GFX_EVERY=never`). For a pass image, use `frame snap` with an index
 returned by `frame`. Replace the example index with that pass.
 
 ```sh

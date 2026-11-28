@@ -17,9 +17,9 @@
 //! - `render.capture`: the frame of a sim tick as a PNG. [`FrameCapture`]
 //!   ([`CAPTURE`]) is told each tick that ends and each guest present
 //!   (one relaxed load each when nothing is asked); the present after the
-//!   tick asked for is the frame, which the host's frame writer (boot's
-//!   `H2_BOOT_GFX` present hook) writes, or which [`FrameProbe`] reads a
-//!   pass of.
+//!   tick asked for is the frame, which the host's frame writer (the
+//!   native frame owner's readback of the presented frame, the game's
+//!   `frame_writer`) writes, or which [`FrameProbe`] reads a pass of.
 //! - `render.scene`: the host's [`SceneSource`] ([`set_scene_source`]).
 //! - `render.parity`: compares one presented reference frame to a private
 //!   rendering of its sealed scene, through the host's [`ParitySource`].
@@ -827,8 +827,8 @@ impl FrameCapture {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The host writes presented frames (boot's `H2_BOOT_GFX` present hook
-    /// for the display): whole-frame captures are possible.
+    /// The host writes presented frames (the game's `frame_writer`, once a
+    /// native renderer presents them): whole-frame captures are possible.
     pub fn set_writer(&self) {
         self.lock().writer = true;
     }
@@ -903,9 +903,7 @@ impl FrameCapture {
         if p.pass.is_none() && !s.writer {
             return Err(RpcError::new(
                 code::UNAVAILABLE,
-                "no frame writer: a whole-frame capture needs a run that renders on the GPU \
-                 (H2_BOOT_GFX, with H2_BOOT_GFX_EVERY=never for no other screenshots); \
-                 `pass` reads one pass back without it",
+                "no frame writer: this run has no renderer to read a presented frame back from",
             ));
         }
         let seq = s.next_seq;

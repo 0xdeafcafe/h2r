@@ -61,6 +61,8 @@ pub fn present() {
     // H2_HOST_PERF: where the frame time went (host_perf.rs).
     crate::host_perf::on_present(n);
     // render.capture: the present after the tick asked for is its frame.
+    #[cfg(feature = "gpu")]
+    crate::frame_writer::present(n);
     agent::render::CAPTURE.present(n);
     #[cfg(feature = "gpu")]
     agent::render::clip::CLIPS.present(n);

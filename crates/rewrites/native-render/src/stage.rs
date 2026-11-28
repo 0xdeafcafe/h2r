@@ -21,6 +21,39 @@ pub struct Frame {
     pub scene: Arc<FrameScene>,
     pub ops: Vec<FrameOp>,
     pub present: Present,
+    /// Who wants this frame's pixels as presented (`render.capture`,
+    /// `H2_BOOT_GFX`); `None` for nearly every frame.
+    pub readback: Option<Readback>,
+}
+
+/// What a [`Readback`] is answered with: the presented frame's size and
+/// tightly packed RGBA8 rows, or why there are none.
+pub type ReadbackResult = Result<((u32, u32), Vec<u8>), String>;
+
+/// A request for one frame's pixels as presented, answered once by the
+/// frame owner after it presents the frame. Dropped unanswered (the
+/// display-paced mailbox replaced the frame before it was drawn), it is
+/// answered with an error.
+pub struct Readback(Option<Box<dyn FnOnce(ReadbackResult) + Send>>);
+
+impl Readback {
+    pub fn new(answer: impl FnOnce(ReadbackResult) + Send + 'static) -> Self {
+        Self(Some(Box::new(answer)))
+    }
+
+    pub fn answer(mut self, result: ReadbackResult) {
+        if let Some(f) = self.0.take() {
+            f(result);
+        }
+    }
+}
+
+impl Drop for Readback {
+    fn drop(&mut self) {
+        if let Some(f) = self.0.take() {
+            f(Err("the frame was replaced by a newer one before it was presented".into()));
+        }
+    }
 }
 
 /// A step of the frame, in order. Targets are named by [`TargetRef`];
@@ -95,7 +128,7 @@ impl FrameBuilder {
     /// with `present`. The next push starts the next frame.
     pub fn seal(&self, scene: Arc<FrameScene>, present: Present) -> Frame {
         let ops = std::mem::take(&mut *self.lock());
-        Frame { scene, ops, present }
+        Frame { scene, ops, present, readback: None }
     }
 
     /// Drops the open frame's ops (a map load or a revert).

@@ -205,4 +205,6 @@ pub use frame_owner::FrameOwner;
 #[cfg(feature = "gpu")]
 pub use renderer::Renderer;
 #[cfg(feature = "gpu")]
-pub use stage::{Frame, FrameBuilder, FrameOp, Stage, StageWork, frame_builder};
+pub use stage::{
+    Frame, FrameBuilder, FrameOp, Readback, ReadbackResult, Stage, StageWork, frame_builder,
+};

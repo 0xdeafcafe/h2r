@@ -82,6 +82,9 @@ pub fn install_game(
     let owner = native_render::FrameOwner::new(renderer, presenter, frames, display);
     let captures = owner.captures();
     let _ = CAPTURES.set(Mutex::new(captures));
+    // Whole-frame `render.capture`: the frame owner reads presents back
+    // (crate::frame_writer).
+    agent::render::CAPTURE.set_writer();
     let thread = owner.spawn();
     if profile == film::RenderHooks::Gpu {
         crate::native_world_glue::install();
@@ -131,7 +134,9 @@ pub fn capture(size: (u32, u32)) -> Option<native_render::gpu::Image> {
 fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>) {
     let image = crate::world_lines::take_mark_image().map(Arc::new);
     let present = gfx::present_camera::Present::Guest { image, reference: false };
-    let frame = native_render::frame_builder().seal(scene, present);
+    let mut frame = native_render::frame_builder().seal(scene, present);
+    // A whole-frame `render.capture` or an `H2_BOOT_GFX` PNG of this present.
+    frame.readback = crate::frame_writer::readback(crate::presents::presents());
     if let Some(frames) = FRAMES.get() {
         let _ = frames.publish(frame);
     }

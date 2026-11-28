@@ -1,0 +1,230 @@
+//! Presented frames as PNGs: a whole-frame `render.capture` and
+//! `H2_BOOT_GFX`'s `frame-NNNNN.png` (docs/runtime/agent-api-render-checks.md,
+//! `render.capture`; docs/runtime/switches.md).
+//!
+//! At each sealed frame ([`crate::render_glue`]'s seal observer, present
+//! `n`), [`readback`] asks `agent::render::CAPTURE` whether present `n`
+//! is a capture's frame and whether `H2_BOOT_GFX` keeps it. Either way the
+//! frame carries a [`native_render::Readback`]: the frame owner reads the
+//! presenter's target back after presenting it, and the PNG is written on
+//! the render thread. With nothing asked it is one relaxed load and no
+//! readback.
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use agent::render::FrameCapture;
+
+/// `H2_BOOT_GFX=<dir>`: the headless run renders on the GPU and writes
+/// presented frames under `dir`.
+pub const DIR_ENV: &str = "H2_BOOT_GFX";
+/// `H2_BOOT_GFX_EVERY=N`: keep the first frame and every Nth present
+/// (default 30); `never` writes none.
+pub const EVERY_ENV: &str = "H2_BOOT_GFX_EVERY";
+
+/// Where `H2_BOOT_GFX` writes, and how often.
+#[derive(Debug)]
+pub struct Shots {
+    dir: PathBuf,
+    every: Option<u64>,
+    first: AtomicBool,
+}
+
+impl Shots {
+    pub fn new(dir: PathBuf, every: Option<u64>) -> Self {
+        Self {
+            dir,
+            every,
+            first: AtomicBool::new(true),
+        }
+    }
+
+    /// `H2_BOOT_GFX` and `H2_BOOT_GFX_EVERY`; `None` when `H2_BOOT_GFX` is
+    /// unset or empty.
+    pub fn from_env() -> anyhow::Result<Option<Self>> {
+        let Some(dir) = std::env::var_os(DIR_ENV).filter(|d| !d.is_empty()) else {
+            return Ok(None);
+        };
+        let every = every_from(std::env::var(EVERY_ENV).ok().as_deref())?;
+        Ok(Some(Self::new(PathBuf::from(dir), every)))
+    }
+
+    /// Where present `n`'s PNG goes, when it is kept: the first frame
+    /// asked about and every `every`th present after.
+    fn due(&self, n: u64) -> Option<PathBuf> {
+        let every = self.every?;
+        let first = self.first.swap(false, Ordering::Relaxed);
+        (first || n.is_multiple_of(every)).then(|| self.dir.join(format!("frame-{n:05}.png")))
+    }
+}
+
+/// `H2_BOOT_GFX_EVERY`: `None` for `never`, 30 when unset.
+fn every_from(value: Option<&str>) -> anyhow::Result<Option<u64>> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(Some(30)),
+        Some("never") => Ok(None),
+        Some(v) => match v.parse::<u64>() {
+            Ok(n) if n > 0 => Ok(Some(n)),
+            _ => anyhow::bail!("{EVERY_ENV}={v}: expected a present count above 0 or `never`"),
+        },
+    }
+}
+
+static SHOTS: OnceLock<Shots> = OnceLock::new();
+
+/// The last present a readback was attached to (0 for none), so a capture
+/// bound to a present with no sealed frame fails at once.
+static ATTACHED: AtomicU64 = AtomicU64::new(0);
+
+/// Turns on `H2_BOOT_GFX`'s frames, once; creates `dir`.
+pub fn install_shots(shots: Shots) -> anyhow::Result<()> {
+    std::fs::create_dir_all(&shots.dir)
+        .map_err(|e| anyhow::anyhow!("{DIR_ENV}: {}: {e}", shots.dir.display()))?;
+    anyhow::ensure!(
+        SHOTS.set(shots).is_ok(),
+        "{DIR_ENV} is installed once per process"
+    );
+    Ok(())
+}
+
+/// The readback present `n`'s sealed frame carries, if anything wants it.
+pub fn readback(n: u64) -> Option<native_render::Readback> {
+    readback_for(&agent::render::CAPTURE, SHOTS.get(), n)
+}
+
+/// Present `n` begins: a capture still waiting on present `n - 1`, which
+/// sealed no frame (a loading screen's present), fails now.
+pub fn present(n: u64) {
+    present_for(&agent::render::CAPTURE, n);
+}
+
+fn present_for(capture: &FrameCapture, n: u64) {
+    let last = n.wrapping_sub(1);
+    if capture.wanted(last).is_some() && ATTACHED.load(Ordering::Relaxed) != last {
+        capture.written(last, Err(format!("present {last} sealed no frame to draw")));
+    }
+}
+
+fn readback_for(
+    capture: &'static FrameCapture,
+    shots: Option<&Shots>,
+    n: u64,
+) -> Option<native_render::Readback> {
+    let write = capture.wanted(n);
+    let shot = shots.and_then(|s| s.due(n));
+    if write.is_none() && shot.is_none() {
+        return None;
+    }
+    ATTACHED.store(n, Ordering::Relaxed);
+    Some(native_render::Readback::new(move |result| {
+        let png = result.and_then(|((w, h), rgba)| {
+            let mut png = Vec::new();
+            crate::render_glue::encode_png(&mut png, &rgba, w, h)
+                .map_err(|e| format!("encoding the PNG: {e}"))?;
+            Ok(png)
+        });
+        if let Some(path) = shot {
+            match &png {
+                Ok(png) => {
+                    if let Err(e) = std::fs::write(&path, png) {
+                        eprintln!("{DIR_ENV}: {}: {e}", path.display());
+                    }
+                }
+                Err(e) => eprintln!("{DIR_ENV}: present {n}: {e}"),
+            }
+        }
+        if let Some(write) = write {
+            let written = png.and_then(|png| {
+                if let Some(dir) = write.path.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                }
+                std::fs::write(&write.path, &png)
+                    .map_err(|e| format!("{}: {e}", write.path.display()))?;
+                Ok(write.digest.then(|| live_proto::maps::Sha256::of(&png)))
+            });
+            capture.written(n, written);
+        }
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent::render::{FrameProbe, Hosted};
+    use agent_proto::FrameCaptureParams;
+
+    /// 2x2 RGBA: red, green, blue, white.
+    const PIXELS: [u8; 16] = [
+        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+    ];
+
+    #[test]
+    fn an_armed_capture_reads_its_present_back_and_answers_with_the_png() {
+        static PROBE: FrameProbe = FrameProbe::new();
+        static HOSTED: Hosted = Hosted::new();
+        static CAPTURE: FrameCapture = FrameCapture::new(&PROBE, &HOSTED);
+        let dir = std::env::temp_dir().join(format!("h2-frame-writer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        CAPTURE.set_writer();
+        CAPTURE.tick_ended(5);
+        let seq = CAPTURE.arm(&FrameCaptureParams::default(), &dir).unwrap();
+
+        // Nothing is wanted before the tick's present: no readback.
+        assert!(readback_for(&CAPTURE, None, 6).is_none());
+        CAPTURE.present(6);
+        CAPTURE.tick_ended(6);
+        CAPTURE.present(7);
+        assert!(CAPTURE.finish(seq).is_none(), "waits for the frame owner");
+
+        let readback = readback_for(&CAPTURE, None, 7).expect("present 7 is the capture's frame");
+        readback.answer(Ok(((2, 2), PIXELS.to_vec())));
+        let reply = CAPTURE.finish(seq).expect("answered").expect("a frame");
+        let path = PathBuf::from(&reply.path);
+        assert!(path.starts_with(&dir), "{}", reply.path);
+        let decoder =
+            png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut out = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut out).unwrap();
+        assert_eq!((info.width, info.height), (2, 2));
+        assert_eq!(&out[..info.buffer_size()], &PIXELS);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_dropped_frame_and_a_frameless_present_fail_the_capture() {
+        static PROBE: FrameProbe = FrameProbe::new();
+        static HOSTED: Hosted = Hosted::new();
+        static CAPTURE: FrameCapture = FrameCapture::new(&PROBE, &HOSTED);
+        let dir = std::env::temp_dir();
+        CAPTURE.set_writer();
+        CAPTURE.tick_ended(1);
+        let seq = CAPTURE.arm(&FrameCaptureParams::default(), &dir).unwrap();
+        CAPTURE.tick_ended(2);
+        CAPTURE.present(3);
+        drop(readback_for(&CAPTURE, None, 3).unwrap());
+        let e = CAPTURE.finish(seq).unwrap().unwrap_err();
+        assert!(e.message.contains("replaced"), "{}", e.message);
+
+        CAPTURE.tick_ended(3);
+        let seq = CAPTURE.arm(&FrameCaptureParams::default(), &dir).unwrap();
+        CAPTURE.tick_ended(4);
+        CAPTURE.present(90);
+        present_for(&CAPTURE, 91);
+        let e = CAPTURE.finish(seq).unwrap().unwrap_err();
+        assert!(e.message.contains("sealed no frame"), "{}", e.message);
+    }
+
+    #[test]
+    fn boot_gfx_keeps_the_first_frame_and_every_nth() {
+        assert_eq!(every_from(None).unwrap(), Some(30));
+        assert_eq!(every_from(Some("never")).unwrap(), None);
+        assert!(every_from(Some("0")).is_err());
+        let shots = Shots::new(PathBuf::from("/x"), Some(10));
+        assert_eq!(shots.due(7), Some(PathBuf::from("/x/frame-00007.png")));
+        assert_eq!(shots.due(8), None);
+        assert_eq!(shots.due(20), Some(PathBuf::from("/x/frame-00020.png")));
+        assert_eq!(Shots::new(PathBuf::from("/x"), None).due(1), None);
+    }
+}

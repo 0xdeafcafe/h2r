@@ -35,7 +35,7 @@ fn frame(ops: Vec<FrameOp>) -> Frame {
     let mut b = SceneBuilder::default();
     b.begin(SceneId::default());
     let scene = b.seal(Stamp::default()).expect("a scene");
-    Frame { scene, ops, present: Present::Guest { image: None, reference: false } }
+    Frame { scene, ops, present: Present::Guest { image: None, reference: false }, readback: None }
 }
 
 fn clear(rgba: [f32; 4]) -> FrameOp {
@@ -84,6 +84,37 @@ fn a_later_clear_wins_and_a_colour_only_clear_keeps_the_depth() {
     ]);
     let captured = renderer.capture_frame(&mut f, (640, 480));
     assert!(captured.rgba.chunks_exact(4).all(|p| p == [0, 0, 255, 255]));
+}
+
+/// `render.capture` and `H2_BOOT_GFX`: a frame that carries a readback is
+/// answered with the presenter's pixels after it is presented.
+#[test]
+fn the_frame_owner_reads_a_frame_back_as_presented() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let presenter = gfx::Presenter::sink(&ctx, (64, 48), Box::new(|_, _, _, _| {}));
+    let renderer = Renderer::new(ctx, (64, 48));
+    let (publisher, frames) = frame_scene::mailbox::channel(frame_scene::mailbox::Mode::Locked);
+    let display = native_render::frame_graph::display_rate::Display::new(|| {
+        frame_scene::pace::Rate::from_setting(30)
+    });
+    let mut owner = native_render::FrameOwner::new(renderer, presenter, frames, display);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut f = frame(vec![clear([0.0, 1.0, 0.0, 1.0])]);
+    f.readback = Some(native_render::Readback::new(move |result| {
+        let _ = tx.send(result);
+    }));
+    assert!(publisher.publish(f).is_ok());
+    // A frame with no readback is answered with nothing.
+    assert!(publisher.publish(frame(vec![clear([1.0, 0.0, 0.0, 1.0])])).is_ok());
+    assert!(owner.turn());
+    let (size, rgba) = rx
+        .try_recv()
+        .expect("answered at its present")
+        .expect("the presented pixels");
+    assert_eq!(size, (64, 48));
+    assert!(rgba.chunks_exact(4).all(|p| p == [0, 255, 0, 255]));
+    assert!(owner.turn());
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]
@@ -264,7 +295,7 @@ mod object_shadows {
                 },
             ];
             let present = Present::Guest { image: None, reference: false };
-            let mut f = Frame { scene: scene(epoch, casters), ops, present };
+            let mut f = Frame { scene: scene(epoch, casters), ops, present, readback: None };
             renderer.capture_frame(&mut f, (640, 480)).report
         };
 

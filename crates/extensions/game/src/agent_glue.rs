@@ -888,8 +888,8 @@ pub fn add_host_methods(agent: &agent::Agent) {
     }
     #[cfg(feature = "desktop-runtime")]
     agent::render::add_methods(agent, &agent::render::PROBE, crate::render_probe::sources());
-    // render.compare, render.capture (fed by d3d_diag's presents, the
-    // H2_BOOT_GFX present hook and crate::agent_frames), render.scene and
+    // render.compare, render.capture (fed by crate::presents,
+    // crate::frame_writer and crate::agent_frames), render.scene and
     // render.parity (their sources register on agent::render::HOSTED).
     #[cfg(feature = "desktop-runtime")]
     agent::render::add_frame_methods(agent, &agent::render::CAPTURE, &agent::render::HOSTED);
