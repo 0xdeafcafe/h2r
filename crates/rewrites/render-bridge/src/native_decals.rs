@@ -283,8 +283,6 @@ impl Feature for NativeDecals {
                 })
                 .context_only();
         }
-        // The weather plates' host draws in the same pass (slot 9).
-        crate::native_weather::build(b);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }

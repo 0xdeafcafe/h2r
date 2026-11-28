@@ -2267,7 +2267,6 @@ pub fn counters() -> Vec<(&'static str, u64)> {
     .chain(crate::native_decals::cut::rows())
     .chain(crate::native_decal_decorators::rows())
     .chain(native_render::weather_scene::counters())
-    .chain(crate::native_weather::rows())
     .chain(crate::native_shadows::alone_counters())
     .chain(native_render::light_tiles::counters())
     .chain([("scene_first_person_cut_slots", crate::native_lights::first_person_scene_slots())])
