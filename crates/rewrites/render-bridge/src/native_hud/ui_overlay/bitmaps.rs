@@ -25,8 +25,10 @@
 //!    then the view's offset added.
 //! 6. A definition that scrolls (`+0x10` or `+0x14` not 0) draws through
 //!    `0x00235f31` ([`scrolled`]): up to four quads. Else `0x00235e5e`:
-//!    coordinates 0 to the image's size over that size (at least 1), at
-//!    most 1, in texels for a linear image ([`coordinates`]). Either way
+//!    coordinates 0 to the rectangle's width and height over the image's
+//!    (each at least 1), at most 1, in texels for a linear image
+//!    ([`coordinates`]): a strip shorter than its image shows the image's
+//!    top rows, not the whole image squeezed. Either way
 //!    `0x0023675a` makes each quad's four corners and a screen-quad
 //!    record of the image (clamped, linear filtering) with blend mode 1
 //!    when the definition's `+0x08` is 1, else 0, and draws it through
@@ -332,16 +334,26 @@ pub fn rgba(argb: u32) -> [f32; 4] {
     [byte(16), byte(8), byte(0), byte(24)]
 }
 
-/// `0x00235e5e`'s coordinates over an image `size` (`[u0, v0, u1, v1]`),
-/// normalised: in texels for a `linear` image as the guest draws it,
-/// then over its size.
-pub fn coordinates([w, h]: [i16; 2], linear: bool, one: f32) -> [f32; 4] {
+/// `0x00235e5e`'s coordinates for a rectangle `[x0, x1, y0, y1]` over an
+/// image `size` (`[u0, v0, u1, v1]`), normalised: the rectangle's width
+/// and height over the image's (each at least one), at most 1. A
+/// rectangle smaller than its image shows the image's top left at a
+/// texel a pixel; a larger one stretches the whole image. In texels for
+/// a `linear` image as the guest draws it, then over its size.
+pub fn coordinates(
+    [x0, x1, y0, y1]: [f32; 4],
+    [w, h]: [i16; 2],
+    linear: bool,
+    one: f32,
+) -> [f32; 4] {
     let (w, h) = (f32::from(w), f32::from(h));
     // `comiss one, size; ja`: the size, at least one.
     let at_least = |s: f32| if one > s { one } else { s };
-    let mut u1 = (w - 0.0) / at_least(w);
-    let mut v1 = (h - 0.0) / at_least(h);
-    // The draw clamps (its third argument is 1).
+    // `[eax+4] - [eax]` and `[eax+0xc] - [eax+8]` over the sizes.
+    let mut u1 = (x1 - x0) / at_least(w);
+    let mut v1 = (y1 - y0) / at_least(h);
+    // The draw clamps (its third argument is 1; `comiss; jbe` keeps a
+    // value not past one).
     if u1 > one {
         u1 = one;
     }
@@ -860,7 +872,7 @@ pub fn read(
         }
         pieces
     } else {
-        vec![(r, coordinates(size, linear, lens.one))]
+        vec![(r, coordinates(r, size, linear, lens.one))]
     };
     // `0x00052040` and `0x00012360`, the same for each piece.
     // Quads off or an empty image: the guest draws nothing. The native
@@ -1433,10 +1445,35 @@ pub(super) mod tests {
         );
     }
 
-    /// Coordinates cover the image, normalised for a linear one.
+    /// `0x00235e5e` divides the rectangle's size by the image's and
+    /// clamps at 1: a larger rectangle stretches the whole image, a
+    /// smaller one shows its top left at a texel a pixel, the same
+    /// normalised for a linear image.
     #[test]
-    fn coordinates_cover_the_image() {
-        assert_eq!(coordinates([64, 32], false, 1.0), [0.0, 0.0, 1.0, 1.0]);
-        assert_eq!(coordinates([64, 32], true, 1.0), [0.0, 0.0, 1.0, 1.0]);
+    fn coordinates_are_the_rectangle_over_the_image_clamped() {
+        let big = [0.0, 128.0, 0.0, 64.0];
+        assert_eq!(coordinates(big, [64, 32], false, 1.0), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(coordinates(big, [64, 32], true, 1.0), [0.0, 0.0, 1.0, 1.0]);
+        // A 640 by 16 strip of a 256 by 128 image: its top eighth,
+        // stretched across.
+        let strip = [0.0, 640.0, 200.0, 216.0];
+        assert_eq!(coordinates(strip, [256, 128], false, 1.0), [0.0, 0.0, 1.0, 0.125]);
+        assert_eq!(coordinates(strip, [256, 128], true, 1.0), [0.0, 0.0, 1.0, 0.125]);
+        // A size under one counts as one.
+        assert_eq!(coordinates([0.0, 0.5, 0.0, 0.25], [0, 0], false, 1.0), [0.0, 0.0, 0.5, 0.25]);
+    }
+
+    /// A plain bitmap widget shorter than its image draws the image's top
+    /// rows: the 80 by 40 rectangle of a linear 64 by 160 image samples V
+    /// 0 to 0.25 and all of U.
+    #[test]
+    fn a_plain_bitmap_shorter_than_its_image_crops_it() {
+        let mut m = Mem::default();
+        bitmap_widget(&mut m);
+        half(&mut m, IMAGES_AT + 0x74 + 6, 160);
+        let UiContent::Bitmap(b) = widget_of(&m, 0.0).content else {
+            panic!("not drawn")
+        };
+        assert_eq!((b.rect, b.uv), ([275.0, 130.0, 355.0, 170.0], [0.0, 0.0, 1.0, 0.25]));
     }
 }
