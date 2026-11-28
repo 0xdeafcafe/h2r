@@ -28,7 +28,8 @@ use crate::program::{
 };
 
 pub use scene_extract::layout::decorators::{
-    DECORATOR_CLASSIFICATION, Refusal as SetRefusal, SetGeometry, set_geometry, set_geometry_with,
+    DECORATOR_CLASSIFICATION, INSTANCE_SIZE, InstanceWords, MountedRecords, Refusal as SetRefusal, SetGeometry, set_geometry,
+    set_geometry_with,
 };
 
 /// `c[53]`, the batch's detail-level constant.
@@ -374,14 +375,29 @@ pub struct DecalStream {
     pub vertices: Vec<u8>,
 }
 
-/// Read the decorator cache blocks at BSP +0x234 and preserve their ordinals.
-pub fn load_decal_streams(
+/// One BSP decorator geometry record's cache block as loaded from the map:
+/// the guest's cache would hold it behind `[record +0x28]`.
+pub struct DecoratorRecord {
+    /// The section's block at `+0`: the placements' instances.
+    pub instances: Vec<InstanceWords>,
+    /// The decal decorators' vertices, when the block has them.
+    pub decal: Option<DecalStream>,
+}
+
+/// The instance block's field in the cache block's section, and the decal
+/// vertex descriptor's (inline, `0x20` bytes).
+const INSTANCES_FIELD: u16 = 0;
+const VERTEX_STREAM: u16 = 0x18;
+
+/// Read the decorator cache blocks at BSP +0x234 and preserve their
+/// ordinals (the order of block `+0x14`'s records the placements' `+6`
+/// index). `Ok(None)` for a record with no raw block.
+pub fn load_decorator_records(
     view: &tags::geometry::TagView<'_>, raw: &mut dyn tags::geometry::RawSource,
-) -> tags::Result<Vec<tags::Result<Option<DecalStream>>>> {
-    use tags::geometry::{GeometryBlockInfo, ResourceKind, load_block};
+) -> tags::Result<Vec<tags::Result<Option<DecoratorRecord>>>> {
+    use tags::geometry::{GeometryBlockInfo, load_block};
 
     const DECORATOR_CACHE_BLOCK: usize = 0x234;
-    const VERTEX_STREAM: u16 = 0x18;
     let header = view.at(0, DECORATOR_CACHE_BLOCK + 8)?;
     let blocks = view.block(header, DECORATOR_CACHE_BLOCK, 0x30)?;
     let Some(decorators) = blocks.first() else {
@@ -393,19 +409,53 @@ pub fn load_decal_streams(
         let Some(block) = load_block(&info, raw)? else {
             return Ok(None);
         };
-        let Some(vertices) = block.resource_by_key(ResourceKind::VertexBuffer, VERTEX_STREAM, 0) else {
-            return Ok(None);
-        };
-        let descriptor = block.section().get(usize::from(VERTEX_STREAM)..)
-            .filter(|bytes| bytes.len() >= 12)
-            .ok_or(tags::Error::Invalid("decal vertex descriptor truncated"))?;
-        let [stream_type, stride] = [descriptor[0], descriptor[1]];
-        let offset = u32::from_le_bytes(descriptor[8..12].try_into().unwrap()) as usize;
-        let vertices = vertices.get(offset..)
-            .filter(|bytes| stride != 0 && bytes.len() % usize::from(stride) == 0)
-            .ok_or(tags::Error::Invalid("decal vertex range or stride"))?;
-        Ok(Some(DecalStream { stream_type, stride, vertices: vertices.to_vec() }))
+        Ok(Some(DecoratorRecord { instances: record_instances(&block)?, decal: decal_stream(&block)? }))
     }).collect())
+}
+
+/// The cache block's instances: its section's count at `+0`, the block
+/// resource for that field ([`INSTANCE_SIZE`] bytes each, as the draw
+/// `0x0004e260` reads them from `[[record +0x28] +4]`).
+fn record_instances(block: &tags::geometry::LoadedBlock) -> tags::Result<Vec<InstanceWords>> {
+    use tags::geometry::ResourceKind;
+
+    let count = block.section().get(..4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        .ok_or(tags::Error::Invalid("decorator cache block section truncated"))?;
+    let Some(bytes) = block.resource_by_key(ResourceKind::Block, INSTANCES_FIELD, 0) else {
+        return if count == 0 { Ok(Vec::new()) } else { Err(tags::Error::Invalid("decorator instances have no resource")) };
+    };
+    if bytes.len() != count as usize * INSTANCE_SIZE as usize {
+        return Err(tags::Error::Invalid("decorator instance block size disagrees with its count"));
+    }
+    Ok(bytes.chunks_exact(INSTANCE_SIZE as usize).filter_map(InstanceWords::decode).collect())
+}
+
+/// Each record's instances as `scene_extract::decorators::frame` reads
+/// them (`MountedRecords`), the load's errors kept by name.
+pub fn mounted_records(records: &Result<Vec<tags::Result<Option<DecoratorRecord>>>, String>) -> MountedRecords {
+    let records = records.as_ref().map_err(|e| format!("the BSP's decorator records do not read: {e}"))?;
+    Ok(records.iter().map(|r| match r {
+        Ok(record) => Ok(record.as_ref().map(|r| r.instances.clone())),
+        Err(e) => Err(e.to_string()),
+    }).collect())
+}
+
+/// The block's decal stream, when it has one.
+fn decal_stream(block: &tags::geometry::LoadedBlock) -> tags::Result<Option<DecalStream>> {
+    use tags::geometry::ResourceKind;
+
+    let Some(vertices) = block.resource_by_key(ResourceKind::VertexBuffer, VERTEX_STREAM, 0) else {
+        return Ok(None);
+    };
+    let descriptor = block.section().get(usize::from(VERTEX_STREAM)..)
+        .filter(|bytes| bytes.len() >= 12)
+        .ok_or(tags::Error::Invalid("decal vertex descriptor truncated"))?;
+    let [stream_type, stride] = [descriptor[0], descriptor[1]];
+    let offset = u32::from_le_bytes(descriptor[8..12].try_into().unwrap()) as usize;
+    let vertices = vertices.get(offset..)
+        .filter(|bytes| stride != 0 && bytes.len() % usize::from(stride) == 0)
+        .ok_or(tags::Error::Invalid("decal vertex range or stride"))?;
+    Ok(Some(DecalStream { stream_type, stride, vertices: vertices.to_vec() }))
 }
 
 impl DecalStream {

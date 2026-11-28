@@ -9,8 +9,10 @@
 
 use frame_scene::{BuildError, SceneBuilder};
 
-use crate::layout::decorators::{Constants, DECORATOR_BUILD, DECORATOR_DRAW, ModelItem, Refusal, model_items, read, read_placement};
-use crate::visibility::frusta::WindowFrusta;
+use crate::layout::decorators::{
+    Constants, DECORATOR_BUILD, DECORATOR_DRAW, Grid, ModelItem, MountedRecords, Refusal, model_items, read, read_placement,
+};
+use crate::visibility::frusta::{Frustum, WindowFrusta};
 use crate::layout::skip::{CURRENT_LAYER, CURRENT_LIST, Cleared, ITEM_SIZE, MAX_ITEMS};
 use crate::{GuestRead, GuestWrite};
 
@@ -140,7 +142,7 @@ pub fn extract_with_windows(
     let selected = (|| {
         let windows = windows.ok_or(PlacementSource::NoWindows)?;
         let camera = builder.view().ok_or(PlacementSource::Unread)?.camera;
-        let candidates = model_items(mem, &k, camera.position, windows, layer, true)?;
+        let candidates = model_items(mem, &k, camera.position, windows, layer, Grid::Guest)?;
         let slots = list.matched_slots(mem, layer, &candidates)?;
         Ok(candidates.into_iter().zip(slots))
     })();
@@ -148,7 +150,8 @@ pub fn extract_with_windows(
     let source = match selected {
         Ok(entries) => {
             for (key, slot) in entries {
-                publish(builder, &mut out, read_placement(mem, &k, slot, layer, key.shader, key.argument, key.pass, key.variant, Some(key.origin)))?;
+                let draw = read_placement(mem, &k, slot, layer, key.shader, key.argument, key.pass, key.variant, Some(key.origin), None);
+                publish(builder, &mut out, draw)?;
             }
             PlacementSource::Rust
         }
@@ -174,14 +177,23 @@ pub fn extract_with_windows(
     Ok(Some((out, source)))
 }
 
-/// Resolve visible model placements directly from the portal windows.
-pub fn frame(mem: &dyn GuestRead, windows: &WindowFrusta, builder: &mut SceneBuilder) {
+/// Resolve the visible model placements of one_frame's view: the grid cells
+/// its frustum `view` reaches, each group through `windows`, its instances
+/// from `records` (the native load's, `MountedRecord`) since one_frame
+/// never fills the guest's geometry cache. A record that did not load
+/// panics by name.
+pub fn frame(mem: &dyn GuestRead, view: &Frustum, windows: &WindowFrusta, records: &MountedRecords, builder: &mut SceneBuilder) {
+    let records = records.as_ref().unwrap_or_else(|why| panic!("one_frame: decorator records: {why}"));
+    if let Some((record, Err(why))) = records.iter().enumerate().find(|(_, r)| r.is_err()) {
+        panic!("one_frame: decorator record {record}: {why}");
+    }
     let camera = builder.view().expect("one_frame: decorators without a view").camera;
     let k = Constants::read(mem).expect("one_frame: decorator constants");
-    let items = model_items(mem, &k, camera.position, windows, 3, false)
+    let grid = Grid::View { frustum: view, records };
+    let items = model_items(mem, &k, camera.position, windows, 3, grid)
         .unwrap_or_else(|why| panic!("one_frame: decorator placement grid: {why:?}"));
     for (slot, key) in items.into_iter().enumerate() {
-        let draw = read_placement(mem, &k, slot as u32, 3, key.shader, key.argument, key.pass, key.variant, Some(key.origin))
+        let draw = read_placement(mem, &k, slot as u32, 3, key.shader, key.argument, key.pass, key.variant, Some(key.origin), Some(records))
             .unwrap_or_else(|why| panic!("one_frame: decorator placement: {why:?}"));
         if let Some((draw, instances)) = draw {
             builder.push_decorator(draw, &instances).expect("one_frame: decorator scene");
@@ -533,6 +545,90 @@ mod tests {
             let (out, source) = extract_with_windows(&m, 3, Some(&windows), &mut b).unwrap().unwrap();
             assert_eq!((source, out.draws), (PlacementSource::Different, draws));
         }
+    }
+
+    /// `world`'s three instances as the native load mounts them for record
+    /// 0, the guest's cache holding neither the record nor the set.
+    fn mounted(m: &mut Mem) -> MountedRecords {
+        m.w(GEOMETRY + 0x1c, 0);
+        m.w(SET + SET_GEOMETRY + 0x1c, 0);
+        m.0.remove(&(GEOMETRY + GEOMETRY_INSTANCES));
+        let instances = [(0u32, 16u32), (1 << 3, 32), (0, 48)]
+            .map(|(packed, position)| InstanceWords { packed, position, colours: [0x00ff_ffff; 2], normal: 0, fade: 0.5 });
+        Ok(vec![Ok(Some(instances.to_vec()))])
+    }
+
+    fn frame_draws(
+        m: &Mem, frustum: &crate::visibility::frusta::Frustum, windows: &WindowFrusta, records: &MountedRecords,
+    ) -> std::sync::Arc<frame_scene::FrameScene> {
+        let mut b = SceneBuilder::default();
+        view(&mut b, m);
+        frame(m, frustum, windows, records, &mut b);
+        b.seal(Stamp::default()).unwrap()
+    }
+
+    #[test]
+    fn one_frame_draws_the_mounted_records_instances_with_nothing_resident_in_the_guest() {
+        let mut m = Mem::default();
+        camera_record(&mut m, RENDER_CAMERA);
+        world(&mut m);
+        let windows = placement_inputs(&mut m);
+        let records = mounted(&mut m);
+        let s = frame_draws(&m, &windows.0[0].1, &windows, &records);
+        let draws = s.decorators_of(&s.views[0]);
+        assert_eq!(draws.len(), 1);
+        let d = &draws[0];
+        assert_eq!((d.set, d.argument, d.variant), (SET_DATUM, 1 << 30 | 2 << 8 | 1, 3));
+        let instances = s.decorator_instances_of(d);
+        // Instance 1 names a model with no indices, 3 is past the record.
+        assert_eq!(instances.iter().map(|i| i.index).collect::<Vec<_>>(), [0, 2]);
+        assert_eq!(instances[1].position(), [103.0, 200.0, 300.0]);
+        // A record with no raw block has no instances: the group draws none.
+        let s = frame_draws(&m, &windows.0[0].1, &windows, &Ok(vec![Ok(None)]));
+        assert!(s.decorator_instances_of(&s.decorators_of(&s.views[0])[0]).is_empty());
+    }
+
+    /// The grid's cells are culled by the view's frustum, as `0x0003f830`
+    /// culls them by `[MAIN_VIS]`'s: a frustum short of the grid leaves no
+    /// cell, though a portal window would admit the group.
+    #[test]
+    fn one_frame_culls_the_grid_by_the_view_frustum() {
+        use crate::visibility::frusta::Frustum;
+        let mut m = Mem::default();
+        camera_record(&mut m, RENDER_CAMERA);
+        world(&mut m);
+        let windows = placement_inputs(&mut m);
+        let records = mounted(&mut m);
+        let away = Frustum { bounds: [1000.0, 2000.0, 1000.0, 2000.0, 1000.0, 2000.0], ..windows.0[0].1 };
+        let s = frame_draws(&m, &away, &windows, &records);
+        assert!(s.decorators_of(&s.views[0]).is_empty());
+        // A plane the cell lies wholly outside rejects it too.
+        let outside = Frustum { planes: [[1.0, 0.0, 0.0, -1000.0]; 6], ..windows.0[0].1 };
+        let s = frame_draws(&m, &outside, &windows, &records);
+        assert!(s.decorators_of(&s.views[0]).is_empty());
+        let s = frame_draws(&m, &windows.0[0].1, &windows, &records);
+        assert_eq!(s.decorators_of(&s.views[0]).len(), 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "one_frame: decorator record 0: decorator instances have no resource")]
+    fn a_record_that_did_not_load_panics_by_name() {
+        let mut m = Mem::default();
+        camera_record(&mut m, RENDER_CAMERA);
+        world(&mut m);
+        let windows = placement_inputs(&mut m);
+        let records = Ok(vec![Err("decorator instances have no resource".to_owned())]);
+        frame_draws(&m, &windows.0[0].1, &windows, &records);
+    }
+
+    #[test]
+    #[should_panic(expected = "one_frame: decorator placement grid: NotResident")]
+    fn a_group_past_the_mounted_records_panics_by_name() {
+        let mut m = Mem::default();
+        camera_record(&mut m, RENDER_CAMERA);
+        world(&mut m);
+        let windows = placement_inputs(&mut m);
+        frame_draws(&m, &windows.0[0].1, &windows, &Ok(Vec::new()));
     }
 
     const CACHE: u32 = 0x0065_0000;

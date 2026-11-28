@@ -49,8 +49,14 @@ pub(crate) fn collect(mem: &mut dyn GuestMemory, visible: &scene_extract::visibi
         if let Some(decals) = decals {
             assert_eq!(decals.remainder, 0, "one_frame: unreadable visible decal");
         }
-        if let scene_extract::visibility::objects::Clip::Frusta(windows) = &visible.clip {
-            scene_extract::decorators::frame(&read, windows, builder);
+        // The placements' instances come from the map's decorator records
+        // the native load mounted; until that load is ready the view has
+        // no decorators, as it has no world.
+        if let scene_extract::visibility::objects::Clip::Frusta(windows) = &visible.clip
+            && let Some(records) = crate::native_decorators::records(&*read.0)
+        {
+            let frustum = visible.view.as_ref().expect("one_frame: decorator view frustum");
+            scene_extract::decorators::frame(&read, frustum, windows, &records, builder);
         }
         if let Some((_, unread)) = scene_extract::weather::extract_clusters(&read, &visible.clusters, player,
             [left, top, right, bottom], builder).expect("one_frame: weather scene") {

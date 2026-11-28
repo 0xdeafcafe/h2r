@@ -12,7 +12,10 @@
 //!   (`native_render::decorators_load::decorator_look`), with the stage
 //!   bitmaps decoded (a palettized one expanded through the device
 //!   palette its stage holds at load, as the world's are). One line says
-//!   how many passes load and why the rest do not.
+//!   how many passes load and why the rest do not. The BSP's decorator
+//!   cache blocks are read from the map too (`decorators_load::
+//!   load_decorator_records`): each record's instances, which the frame's
+//!   placement walk takes ([`Host::records`]), and the decal vertices.
 //! - **At first sight** ([`Host::prepare`], at the layer-3 call, once per
 //!   load and material): the set's geometry and stream format from guest
 //!   memory (`set_geometry_with`, `object_streams::StreamFormats`). A
@@ -37,8 +40,8 @@ use map::{FourCC, Map, TagId};
 use native_render::decorators::{DECAL_LAYER, Material, Plan};
 use native_render::decorators_gpu::{DecoratorTarget, DrawKey, MaterialGpu, bind, encode};
 use native_render::decorators_load::{
-    DECORATOR_CLASSIFICATION, DecoratorLook, SetGeometry, SetRefusal, buffers, compile, decorator_look, set_geometry_with,
-    DecalStream, compile_decal, load_decal_streams, stage_images,
+    DECORATOR_CLASSIFICATION, DecoratorLook, DecoratorRecord, MountedRecords, SetGeometry, SetRefusal, buffers, compile,
+    decorator_look, set_geometry_with, compile_decal, load_decorator_records, mounted_records, stage_images,
 };
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use native_render::stage::StageWork;
@@ -68,7 +71,12 @@ const SHAD: FourCC = FourCC(*b"shad");
 /// and pass, layer 3's pass as the stage draws it or why it does not.
 pub struct DecoratorLooks {
     looks: HashMap<(u16, u8, u8, u8), Result<DecoratorLook, String>>,
-    decals: Result<Vec<tags::Result<Option<DecalStream>>>, String>,
+    /// The BSP's decorator cache blocks, loaded from the map: the decal
+    /// decorators' vertices and every record's instances.
+    records: Result<Vec<tags::Result<Option<DecoratorRecord>>>, String>,
+    /// The records' instances as the frame's placement walk reads them
+    /// (`scene_extract::decorators::frame`).
+    mounted: Arc<MountedRecords>,
     images: StageImages,
     /// Images a live edit decoded again, by (bitmap, image): a material
     /// made after the edit takes them over the load's `images`.
@@ -129,14 +137,14 @@ impl tags::geometry::RawSource for Raw<'_> {
     }
 }
 
-fn read_decals<R: Read + Seek>(
+fn read_records<R: Read + Seek>(
     map: &mut Map<R>, files: &mut assets::ResourceFiles, bsp: TagId,
-) -> Result<Vec<tags::Result<Option<DecalStream>>>, String> {
+) -> Result<Vec<tags::Result<Option<DecoratorRecord>>>, String> {
     let address = map.tag(bsp).map_err(|e| e.to_string())?
         .location.ok_or("BSP tag has no address")?.address;
     let bytes = map.read_tag_bytes(bsp).map_err(|e| e.to_string())?;
     let view = tags::geometry::TagView::new(&bytes, address);
-    load_decal_streams(&view, &mut Raw(files)).map_err(|e| e.to_string())
+    load_decorator_records(&view, &mut Raw(files)).map_err(|e| e.to_string())
 }
 
 /// Reads the layer-3 and decal passes of the map's decorator shaders.
@@ -145,7 +153,8 @@ pub fn load<R: Read + Seek>(
     map: &mut Map<R>, files: &mut assets::ResourceFiles, decoder: &mut StageDecoder,
     mut images: StageImages, bsp: TagId,
 ) -> Arc<DecoratorLooks> {
-    let decals = read_decals(map, files, bsp);
+    let records = read_records(map, files, bsp);
+    let mounted = Arc::new(mounted_records(&records));
     let mut looks = HashMap::new();
     let mut lib = match tags::material::ShaderLibrary::read(map) {
         Ok(lib) => lib,
@@ -153,7 +162,8 @@ pub fn load<R: Read + Seek>(
             eprintln!("native-decorators: the shader tags do not read ({e}); no decorator draws");
             return Arc::new(DecoratorLooks {
                 looks,
-                decals,
+                records,
+                mounted,
                 images: StageImages::new(),
                 edited: Mutex::default(),
                 lightmap: None,
@@ -240,7 +250,8 @@ pub fn load<R: Read + Seek>(
     images.retain(|key, _| used.contains(key));
     Arc::new(DecoratorLooks {
         looks,
-        decals,
+        records,
+        mounted,
         images,
         edited: Mutex::default(),
         lightmap,
@@ -524,6 +535,11 @@ fn refresh_images(looks: &DecoratorLooks, key: &crate::native_world_glue::BspKey
 }
 
 impl Host for Glue {
+    fn records(&self, mem: &dyn GuestMemory) -> Option<Arc<MountedRecords>> {
+        let ready = self.ready(mem)?;
+        Some(Arc::clone(&ready.decorators.get()?.mounted))
+    }
+
     fn prepare(&self, mem: &dyn GuestMemory, materials: &[Material]) -> HashSet<Material> {
         let mut out = HashSet::new();
         let Some(ready) = self.ready(mem) else { return out };
@@ -614,10 +630,10 @@ impl render_bridge::native_decal_decorators::Host for Glue {
         let gpu_material = match gpu.entry(material) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let streams = looks.decals.as_ref().map_err(Clone::clone)?;
-                let stream = streams.get(usize::from(item.geometry)).ok_or("decal block index")?
+                let records = looks.records.as_ref().map_err(Clone::clone)?;
+                let record = records.get(usize::from(item.geometry)).ok_or("decal block index")?
                     .as_ref().map_err(|err| err.to_string())?;
-                let Some(stream) = stream else { return Ok(()) };
+                let Some(stream) = record.as_ref().and_then(|r| r.decal.as_ref()) else { return Ok(()) };
                 let set = stream.placement(item)?;
                 if set.indices.is_empty() {
                     return Ok(());

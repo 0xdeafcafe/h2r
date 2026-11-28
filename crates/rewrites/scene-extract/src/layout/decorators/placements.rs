@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::layout::skip::MAX_ITEMS;
-use crate::visibility::frusta::WindowFrusta;
+use crate::visibility::frusta::{Frustum, WindowFrusta};
 
 const ENABLED: u32 = 0x004b_a025;
 const LOD_DISTANCES: u32 = 0x0052_5980;
@@ -65,16 +65,35 @@ fn in_range(camera: [f32; 3], centre: [f32; 3], radius: f32, far: f32) -> bool {
     ((x * x + y * y) + z * z).sqrt() - f64::from(radius) < f64::from(far)
 }
 
-/// Build layer `layer`'s model item keys in append order. Unresolved cache
-/// requests, a virtual shader or an out-of-bounds block leave the view to
-/// the guest comparison arm.
+/// Where [`model_items`] takes its grid cells and each group's geometry
+/// record from.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Grid<'a> {
+    /// The guest's: the cell walk culled by `[MAIN_VIS]`'s frustum, as
+    /// `0x0003f830` reads it, compared with the guest's visible cells, and
+    /// each record's residency byte (`0x0012de70`'s first test).
+    Guest,
+    /// one_frame's: the cell walk culled by the view's own frustum (what
+    /// `[MAIN_VIS]` holds in retail), and the records the native load
+    /// mounted ([`MountedRecord`]).
+    View {
+        frustum: &'a Frustum,
+        records: &'a [MountedRecord],
+    },
+}
+
+/// Build layer `layer`'s model item keys in append order: the grid cells
+/// the view's frustum reaches (`0x0003f830`), then each group whose
+/// sphere a portal window of its cluster admits (`0x00165010`) within its
+/// detail level's distance. Unresolved cache requests, a virtual shader or
+/// an out-of-bounds block leave the view to the guest comparison arm.
 pub(crate) fn model_items(
     mem: &dyn GuestRead,
     k: &Constants,
     camera: [f32; 3],
     windows: &WindowFrusta,
     layer: u8,
-    compare_guest_grid: bool,
+    grid: Grid<'_>,
 ) -> Result<Vec<ModelItem>, Refusal> {
     let mut items = Vec::new();
     if byte(mem, ENABLED, 0)? == 0 {
@@ -91,16 +110,18 @@ pub(crate) fn model_items(
     if block == 0 {
         return Ok(items);
     }
-    let cells = if compare_guest_grid {
-        cells::build(mem, block, camera)?
-    } else if let Some((_, frustum)) = windows.0.first() {
-        cells::build_view(mem, block, camera, frustum.bounds, frustum.planes)?
-    } else {
-        return Ok(items);
+    let cells = match grid {
+        Grid::Guest => {
+            let cells = cells::build(mem, block, camera)?;
+            if !cells::matches(mem, &cells)? {
+                return Err(Refusal::GridMismatch);
+            }
+            cells
+        }
+        Grid::View { frustum, .. } => {
+            cells::build_view(mem, block, camera, frustum.bounds, frustum.planes)?
+        }
     };
-    if compare_guest_grid && !cells::matches(mem, &cells)? {
-        return Err(Refusal::GridMismatch);
-    }
     for (slot, visible) in cells.into_iter().enumerate() {
         let slot = slot as u32;
         let cell = block_record(mem, block, 0x20, visible.index, 0x18)?;
@@ -168,15 +189,20 @@ pub(crate) fn model_items(
             if !in_range(camera, centre, radius, float(mem, LOD_DISTANCES, 4 * lod)?) {
                 continue;
             }
+            let record = half(mem, group, PLACEMENT_GEOMETRY)?;
             let info = block_record(
                 mem,
                 block,
                 BLOCK_GEOMETRY - 4,
-                u32::from(half(mem, group, PLACEMENT_GEOMETRY)?),
+                u32::from(record),
                 GEOMETRY_SIZE,
             )?;
-            if !resident(mem, info)? {
-                return Err(Refusal::NotResident);
+            match grid {
+                Grid::Guest if !resident(mem, info)? => return Err(Refusal::NotResident),
+                Grid::Guest => {}
+                Grid::View { records, .. } => {
+                    mounted_instances(records, i32::from(record))?;
+                }
             }
             let (variant, mask) = match levels.entry(shader) {
                 std::collections::hash_map::Entry::Occupied(e) => *e.get(),

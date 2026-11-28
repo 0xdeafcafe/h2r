@@ -1,7 +1,7 @@
 # Native decorators: the BSP's grass and rocks in layer 3
 
 Status: Implemented. Runtime verification is pending.
-Code: `crates/rewrites/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`, `set_geometry`), `crates/rewrites/scene-extract/src/decorators.rs` (`extract`, `clear_slots`), `crates/rewrites/frame-scene/src/decorator.rs`, `crates/rewrites/native-render/src/decorators.rs` (`plan`), `crates/rewrites/native-render/src/decorators_load.rs` (`decorator_look`, `skip_holds`, `compile`, `buffers`), `crates/rewrites/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/rewrites/render-bridge/src/native_decorators.rs` (the frame producer), `crates/extensions/game/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
+Code: `crates/rewrites/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`, `set_geometry`), `crates/rewrites/scene-extract/src/decorators.rs` (`extract`, `frame`, `clear_slots`), `crates/rewrites/frame-scene/src/decorator.rs`, `crates/rewrites/native-render/src/decorators.rs` (`plan`), `crates/rewrites/native-render/src/decorators_load.rs` (`decorator_look`, `skip_holds`, `compile`, `buffers`, `load_decorator_records`), `crates/rewrites/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/rewrites/render-bridge/src/native_decorators.rs` (the frame producer), `crates/extensions/game/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
 Switch: `impl.render.native` (the stage; extraction runs with the frame step, `frame-scene`).
 
 ```mermaid
@@ -85,6 +85,19 @@ At the grid producer entry (`DECORATOR_GRID`, `0x0003f830`), Rust records the in
 
 A later call with the same stack location, BSP, camera, MXCSR and input words publishes the Rust cells directly and reproduces the compared call's volatile registers and flags. The proof covers one grid per BSP generation. Reaching the 256-cell limit leaves the call with the guest, which continues visiting the tree after its output is full.
 
+### The one_frame walk
+
+`scene_extract::decorators::frame` is the walk `render_bridge::native_decals::collect` runs for a mode-0 game view. No guest list or cache exists there, so it takes its inputs from Rust:
+
+| Input | Retail | `frame` |
+|---|---|---|
+| Grid cull | `[MAIN_VIS] +0x94`'s frustum (box `+0xf4`, planes `+0x10c`) | the view's own frustum, `GameSections::view` (`Frustum::screen_rect` of the whole screen) |
+| Group cull | `0x001321f0` and `0x00165010`: a portal window of the group's cluster | the view's `WindowFrusta` |
+| Instances | `[record +0x28]`, filled by the geometry cache (`0x0012de70`) | the record's cache block read from the map at load (`MountedRecord`, `Host::records`) |
+| Residency | block info `+0x1e` | not read: a record that did not load panics by name, a record with no raw block has no instances |
+
+`Host::prepare` reads the set's geometry from guest memory (the loader table below).
+
 ### The plan
 
 `native_render::decorators::plan` takes the draws whose material (set, shader, the two item bytes, layer) the stage has. Each run of consecutive instances with the same material, `c[53]` and index range is one batch. Joining only neighbours keeps the guest's order. `Plan::slots` are the items the guest would skip.
@@ -95,7 +108,8 @@ A later call with the same stack location, BSP, camera, MXCSR and input words pu
 
 | When | What |
 |---|---|
-| The world's load (`native_world_glue`'s worker) | The shaders the map's decorator sets name (`DECR` root `+0`, 8-byte references, the datum at `+4`), each resolved (`tags::material`). Each of its layer-3 and layer-15 passes at each detail level as the build picks it (`decorator_look`: implementation 0, its `vrtx`'s classification-1 program and input semantics), with its stage bitmaps decoded |
+| The world's load (`native_world_glue`'s worker) | The BSP's decorator cache blocks (`load_decorator_records`: BSP `+0x234`, the first block's records at `+0x10`, `0x2c` bytes each, each raw block loaded): each record's instances (the section's block at `+0`, `0x18` bytes each) and its decal vertices (the descriptor inline at `+0x18`) |
+| The world's load | The shaders the map's decorator sets name (`DECR` root `+0`, 8-byte references, the datum at `+4`), each resolved (`tags::material`). Each of its layer-3 and layer-15 passes at each detail level as the build picks it (`decorator_look`: implementation 0, its `vrtx`'s classification-1 program and input semantics), with its stage bitmaps decoded |
 | A material's first sight in a view (`Host::prepare`, once per load) | The set's geometry from guest memory (`set_geometry`): the vertex buffer descriptor at set `+0x34` (type byte `+0`, stride `+1`, offset `+8`, the D3D buffer at `+0x10` whose data is at `+4`), the indices (count `+0x28`, u16 pointer `+0x2c`), the vertex count the largest index plus one. The stream type's format comes from `object_streams::StreamFormats` (the table at `0x0043f408`) |
 
 The guest takes two bulk reads for the index and vertex data. A single utility worker translates the pass for the stream with `v11..v15` supplied and two-sided lighting on (`compile`), gathers the vertices (`buffers`) and uploads the module, buffers and textures (`MaterialGpu::new`). Each load can have one material outstanding. Its first decorator view after a swap collects the result, and other views of that frame use the same ready materials.

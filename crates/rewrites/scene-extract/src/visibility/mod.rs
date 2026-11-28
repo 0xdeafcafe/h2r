@@ -142,6 +142,10 @@ pub struct GameSections {
     pub placements: Vec<u16>,
     pub objects: Vec<u32>,
     pub clip: objects::Clip,
+    /// Mode 0's frustum of the whole view ([`frusta::Frustum::screen_rect`]
+    /// of the screen): what the decorator grid walk culls its cells by.
+    /// `None` in modes 1 and 2, and for a view with no start cluster.
+    pub view: Option<frusta::Frustum>,
 }
 
 impl GraphCache {
@@ -190,10 +194,12 @@ impl GraphCache {
             return Ok(GameSections {
                 start, clusters: Vec::new(), placements: Vec::new(), objects: Vec::new(),
                 clip: objects::Clip::Frusta(frusta::WindowFrusta::default()),
+                view: None,
             });
         }
         let bsp = view.structure;
         let graph = self.graph(mem, epoch, bsp)?;
+        let mut view_frustum = None;
         let (reached, clip) = match view.mode {
             0 => {
                 let lens = flood::Lens::new(camera).ok_or(Decline::Camera)?;
@@ -201,6 +207,7 @@ impl GraphCache {
                 let reached = flood::flood(graph, &lens, &guest::tuning(mem)?, &open, start)?;
                 let inputs = guest::window_inputs(mem, camera.far, None)?;
                 let windows = frusta::WindowFrusta::build(&reached.windows, &lens, &inputs);
+                view_frustum = frusta::Frustum::screen_rect(flood::Rect::SCREEN, &lens, &inputs);
                 (reached, objects::Clip::Frusta(windows))
             }
             1 => {
@@ -228,7 +235,7 @@ impl GraphCache {
         .collect();
         let world = guest::object_world(mem, view, &reached.clusters)?;
         let objects = objects::object_set_with_clip(&world, &reached, &clip)?;
-        Ok(GameSections { start, clusters: reached.clusters, placements, objects, clip })
+        Ok(GameSections { start, clusters: reached.clusters, placements, objects, clip, view: view_frustum })
     }
 
     pub fn forget(&mut self) {
