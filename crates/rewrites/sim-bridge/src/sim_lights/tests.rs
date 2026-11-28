@@ -66,8 +66,10 @@ fn image(seed: u64) -> Guest {
     g.set_u32(0x0045_dbb4, (1.0f32 / 255.0).to_bits()).unwrap();
     g.set_u32(0x0045_dc0c, 1.5f32.to_bits()).unwrap();
     g.set_u32(0x0045_dc10, 6.0f32.to_bits()).unwrap();
+    // `[468710]` points at the default colour triple.
+    g.set_u32(0x0046_8710, 0x0046_8720).unwrap();
     for i in 0..3 {
-        g.set_u32(0x0046_8710 + 4 * i, (0.1 * (i + 1) as f32).to_bits()).unwrap();
+        g.set_u32(0x0046_8720 + 4 * i, (0.1 * (i + 1) as f32).to_bits()).unwrap();
     }
     g.set_u32(0x004d_e2f4, 0x004d_e300).unwrap();
     g.set_u8(0x004d_e300, (r.below(4) != 0) as u8).unwrap();

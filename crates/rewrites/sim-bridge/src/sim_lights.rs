@@ -230,7 +230,8 @@ impl RecordHost for LightCalls {
         let s = self.scratch();
         // Staging, as the body builds it: four colour keys of a triple and
         // a weight of one each; `bad50` fills the first triple.
-        let origin = self.triple_at(COLOR_ORIGIN);
+        // `[468710]` points at the default colour triple.
+        let origin = self.triple_at(self.u32_at(COLOR_ORIGIN));
         let one = self.u32_at(ONE);
         let triple = |at: usize| [dw(definition, at), dw(definition, at + 4), dw(definition, at + 8)];
         let put = |off: u32, v: [u32; 3]| self.put(s.at(STAGING + off), &v);
