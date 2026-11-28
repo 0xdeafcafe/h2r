@@ -14,7 +14,7 @@ pub(super) fn draw(
     fp: Fpu,
     scratch: u32,
     camera: frame_scene::Camera,
-) -> Result<bool, MemFault> {
+) -> Result<(), MemFault> {
     let clusters = scene_step::with_open(|open| {
         let (scene, view) = open.expect("one_frame: late view");
         assert_eq!(view.key, key, "one_frame: late view key");
@@ -65,7 +65,6 @@ pub(super) fn draw(
             .expect("one_frame: flare read host")
             .expect("one_frame: flare visibility read");
     }
-    let float = fp;
     let post = scene_extract::late::post(&Mem(mem), late, colour)
         .expect("one_frame: post scene parameters");
     let args = if colour {
@@ -124,11 +123,53 @@ pub(super) fn draw(
             );
         }
     }
-    // The flare draw pass `0x0002df00`, the post's last call: reflections,
-    // then the late glows.
     if late {
-        crate::flare_pass::draw(mem, u32::from(key.view), float)
-            .unwrap_or_else(|cause| panic!("one_frame: flare pass: {cause}"));
+        reflections(mem, u32::from(key.view))?;
     }
-    Ok(late)
+    Ok(())
+}
+
+/// The reflection writer resets the four-entry list before visiting this
+/// view's class 0..3 flares. Only entries with visible reflections need
+/// the per-reflection material, transform and billboard producer.
+fn reflections(mem: &mut dyn GuestMemory, view: u32) -> Result<(), MemFault> {
+    mem.set_u8(0x004c_19c0, 0)?;
+    mem.set_u32(flares::LATE_COUNT, 0)?;
+    if flares::walk_frame(&Mem(mem), view).is_none() {
+        return Ok(());
+    }
+    let count = flares::count(&Mem(mem)).expect("one_frame: reflection entry count");
+    for i in 0..count {
+        let entry = flares::Entry::read(&Mem(mem), i).expect("one_frame: reflection entry");
+        if !entry.active() || entry.view() != view || entry.class() >= 4 || entry.datum == u32::MAX
+        {
+            continue;
+        }
+        let table = mem.u32(flares::TAGS)?;
+        let lens = mem.u32(table.wrapping_add((entry.datum & 0xffff) * 16 + 8))?;
+        if mem.u32(lens.wrapping_add(0x40))? as i32 <= 0 {
+            continue;
+        }
+        if mem.u8(lens.wrapping_add(0x28))? & 2 == 0 && entry.flags & 1 != 0 {
+            let scale = mem.f32(0x0052_34c8)?;
+            let visible = |byte: u8| (f32::from(byte) * scale).clamp(0.0, 1.0) > 0.0;
+            if !visible(entry.byte()) {
+                continue;
+            }
+            let linked = entry.flags >> 7 & 0x1ff;
+            if linked != 0x1ff && linked < count {
+                let other = flares::Entry::read(&Mem(mem), linked)
+                    .expect("one_frame: linked reflection entry");
+                if other.view() == view && other.flags & 0xff83 == 0xff83 && !visible(other.byte())
+                {
+                    continue;
+                }
+            }
+        }
+        unimplemented!(
+            "one_frame: reflection billboards for lens {:#x}",
+            entry.datum
+        );
+    }
+    Ok(())
 }

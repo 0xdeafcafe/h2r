@@ -8,8 +8,8 @@
 //!
 //! The draw pass `0x0002df00` is the last call of the post `0x00013870`
 //! ([`POST_CALLS`]), so the glows are the view's last draws before the
-//! overlay. The pass is Rust (`crate::flare_pass`): its reflections, then
-//! the late loop, which calls [`late_glow`] for each entry. The hook is an
+//! overlay. The pass's own setup and its walker call (the reflections)
+//! stay the guest's; only the late loop's calls are cut. The hook is an
 //! `implement` at the glow's entry; a call from anywhere but the late
 //! loop runs the guest body.
 //!

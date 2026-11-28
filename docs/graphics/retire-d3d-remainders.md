@@ -178,7 +178,7 @@ What still reaches the guest's draws, by producer:
 | Layers 2, 6, 16, 17, 18, 19, 21 | the body, for a call with an item held; the first person's 16 always | `layer_return_<site><layer>_guest_<cause>`, each item `scene_kept_*` |
 | Sky `0x0003ede0` | every pass; its strips are admitted at their issue ([retire-d3d-r5.md](retire-d3d-r5.md), "The sky's cut") | `scene_kept_sky_*` |
 | Post `0x00013870` | its body: target setup, the colour pass and screen effects the host does not arm | `scene_kept_post_*` |
-| Flares `0x0002dd30`, `0x0002df00` | the passes' state setup (a glow, query or read the cut does not make draws nothing, `scene_dropped_flare_{glow,query,read}_*`) | `scene_kept_flare_*` |
+| Flares `0x0002dd30`, `0x0002df00` | the passes' state setup and the draw pass's reflection walker (a glow, query or read the cut does not make draws nothing, `scene_dropped_flare_{glow,query,read}_*`) | `scene_kept_flare_*` |
 | Clears `0x00014b60`, binds `0x0001cd30` | longer rectangle lists, final resource destruction, the viewport reset | none |
 
 The post, the flare passes and the binds need the graph to own the view's

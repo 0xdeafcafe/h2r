@@ -74,7 +74,7 @@ fn visibility_inputs(mem: &mut dyn GuestMemory) -> Result<scene_extract::visibil
 }
 
 pub(super) fn draw_view(mem: &mut dyn GuestMemory, key: ViewKey, camera: frame_scene::Camera,
-    fpu: Fpu, stack: u32) -> Result<bool, MemFault> {
+    fpu: Fpu, stack: u32) -> Result<(), MemFault> {
     let view = visibility_inputs(mem)?;
     let visible = crate::scene_step::game_record(mem, key, camera, &view);
     crate::native_decals::collect(mem, &visible);
@@ -84,7 +84,8 @@ pub(super) fn draw_view(mem: &mut dyn GuestMemory, key: ViewKey, camera: frame_s
     crate::native_decals::draw(mem, 1..=1);
     crate::native_layers::frame_late(mem, &visible.placements, 2);
     crate::native_decals::draw(mem, 2..=6);
-    super::late::draw(mem, key, &visible.placements, fpu, stack.wrapping_sub(80), camera)
+    super::late::draw(mem, key, &visible.placements, fpu, stack.wrapping_sub(80), camera)?;
+    Ok(())
 }
 
 /// The model widget's nested draw. The sorted-list path submits the

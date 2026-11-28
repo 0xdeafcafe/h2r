@@ -95,7 +95,7 @@ Scripted lights depend on it: the Armory's look test creates `looker_light_top_r
 | `0x20bb0(view, 0x1f, 0, 0, 1, 0x2e540)` | each entry's quad (`scene_extract::flares::Lens::query`, the port of `0x2e540` and `0x48b00`), one compute pass over the bound depth (`native_render::flare_gpu`), the area at `+6` and the set's bit |
 | `0x20770` | each byte from its count two frames back (`read_byte`), `0x20e50` for an inactive entry, the view's read frame |
 | the water ocean's gate `0x3c270`: `0x209b0` and its listed `0x20bb0(view, 0x20, &entry, 1, 1, 0x3bf20)` | `register` and `walk_listed`, called by `water_end::ocean::gate` ([retire-d3d-display.md](retire-d3d-display.md#the-water-end)): its corners' rectangle in tiles, the counts summed into one slot |
-| the draw pass's `0x20bb0(view, 0xf, 0, 0, 0, 0x2e9e0)` | `flare_pass::walk` ([render-loop.md](render-loop.md), "Flare draw pass"); no query, so the reader only reads slots the cut ended |
+| the draw pass's `0x20bb0` | the guest's (no tests); the reader reads a slot the guest ended from the device |
 
 - The count is exact: a guest pixel of the quad passes when the quad's stored depth (its `w` held to the W clip and floored, over the full scale) is at most the depth at the pixel's centre. A quad the W clip culls counts 0.
 - The counts are the display copy's: under exact mode the display copy's recording replaces the reference copy's, unless the display is drawn through a wider lens than the quads (`native_flare_query_glue::counts_on`).
@@ -108,7 +108,7 @@ Tests: `scene-extract` `a_flare_fades_from_its_query_result` and `a_quad_is_the_
 
 ### The glow in Rust
 
-`native-flare-draw` (on with the native renderer) makes the draw pass's late glows in Rust (`render_bridge::native_flare_draw`). The draw pass `0x2df00` is the post's last call (`0x13b7e`, after the colour glow `0x214f0` and the screen effects `0x2d140`), so the glows are the view's last draws, in slot 13, before the overlay. The pass is Rust (`render_bridge::flare_setup`, [render-loop.md](render-loop.md), "Flares' setup"): its states, its walk (`render_bridge::flare_pass`: the reflections of the view's visible lenses as billboards, the late list), then each late-list entry's glow through `native_flare_draw::late_glow`. A guest call to `0x46ea0` from `0x2e1c5` takes the same cut.
+`native-flare-draw` (on with the native renderer) makes the draw pass's late glows in Rust (`render_bridge::native_flare_draw`). The draw pass `0x2df00` is the post's last call (`0x13b7e`, after the colour glow `0x214f0` and the screen effects `0x2d140`), so the glows are the view's last draws, in slot 13, before the overlay. The pass is Rust (`render_bridge::flare_setup`, [render-loop.md](render-loop.md), "Flares' setup"): its states, its walker call (the reflections, the guest's `0x2e9e0`), then each late-list entry's glow through `native_flare_draw::late_glow`. A guest call to `0x46ea0` from `0x2e1c5` takes the same cut.
 
 ```mermaid
 flowchart LR
