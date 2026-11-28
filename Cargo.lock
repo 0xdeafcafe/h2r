@@ -5810,10 +5810,8 @@ dependencies = [
  "sim-effects",
  "sim-objects",
  "sim-players",
- "simd",
  "tags",
  "timeline",
- "x87",
 ]
 
 [[package]]

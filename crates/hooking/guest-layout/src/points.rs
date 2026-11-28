@@ -1176,34 +1176,6 @@ points! { ALL;
     RENDER_GAME_VIEW @ 0x0002_b790: [fn(view: stack 0, flags: stack 1) ret 8]; "docs/engine/engine-map.md";
     /// The alternate view path selected by the render view record.
     RENDER_ALTERNATE_VIEW @ 0x0002_c790: [opaque]; "docs/graphics/render-loop.md";
-    /// End-of-frame rendering after the view loop, before the final blit:
-    /// the freeze frame's copy and composite. No arguments, `ret`.
-    /// `render_bridge::frame_tail` implements it.
-    RENDER_FRAME_TAIL @ 0x0001_3b90: [opaque]; "docs/graphics/retire-d3d-display.md";
-    /// The frame's finish after the tail (`render_views` `0x0002b6f7`, the
-    /// alternate frames `0x0002c9e9`, `0x0002cb14`): the four texture
-    /// stages, the index buffer and the pixel shader reset. No arguments,
-    /// `ret` (its tail jump to `D3DDevice_SetPixelShader`).
-    /// `render_bridge::native_targets` implements it.
-    RENDER_FRAME_FINISH @ 0x0001_3cd0: [fn() ret 0]; "docs/graphics/retire-d3d-display.md";
-    /// The view setup: the view's `0x298` bytes into the render context
-    /// `0x00485600`, the stencil off, the transform constants, the view's
-    /// target, clear and viewport, the fill mode, the draw state's reset
-    /// and the fog. `ret 4`. `render_bridge::view_setup` implements it.
-    RENDER_VIEW_SETUP @ 0x0001_32d0: [fn(view: stack 0) ret 4]; "docs/graphics/retire-d3d-display.md";
-    /// The view end at the tail of each view: the alpha-only clear, the
-    /// view stack's pop and the setup and camera of the view left. No
-    /// arguments, `ret`. `render_bridge::view_setup` implements it.
-    RENDER_VIEW_END @ 0x0001_3c20: [fn() ret 0]; "docs/graphics/retire-d3d-display.md";
-    /// The scene passes' begin: the pass record, the depth range, mode 2's
-    /// target and clear, the viewport's depth and the depth clip control.
-    /// ECX the record, AL 1, `ret`. `render_bridge::scene_begin` implements it.
-    RENDER_SCENE_BEGIN @ 0x0001_3450: [fn(record: ecx) -> al ret 0]; "docs/graphics/render-loop.md";
-    /// A scene pass's setup (`0x0002c370`, before the decal callbacks): the
-    /// view's target, the context's bitmap at stage 0, the stage and render
-    /// states, the combiner for `mode` (0..6) and the decal vertex program.
-    /// `render_bridge::pass_setup` implements it.
-    SCENE_PASS_SETUP @ 0x0004_3a40: [fn(mode: stack 0) ret 4]; "docs/graphics/render-loop.md";
     /// The pixel combiner set: EDX a `D3DPIXELSHADERDEF` (0: none), AL 1.
     /// `render_bridge::pass_setup` implements it.
     PIXEL_COMBINER_SET @ 0x0001_ccf0: [fn(definition: edx) -> al ret 0]; "docs/graphics/render-loop.md";
@@ -1217,24 +1189,12 @@ points! { ALL;
     /// The vertex program block's declaration build (memory only), which
     /// the commit calls.
     VERTEX_DECLARATION_BUILD @ 0x0001_c330: [fn(block: stack 0, out: stack 1) ret 8]; "docs/graphics/render-loop.md";
-    /// A bitmap at a texture stage: EDI the bitmap element, SI the stage;
-    /// the texture cache's request and the bitmap's size (memory only).
-    /// The flares' pass setup: the cache, target `[0x00485602]`, stencil,
-    /// stipple, states, textures, combiner and vertex program, then the
-    /// flare walk. No arguments, `ret`. `render_bridge::flare_setup`
-    /// implements it.
-    FLARE_PASS_SETUP @ 0x0002_dd30: [fn() ret 0]; "docs/graphics/render-loop.md";
     /// The stage textures' commit: each stage whose request differs from
     /// its commit. `render_bridge::flare_setup` implements it.
-    /// The flare draw pass: the flares' setup with blend on and depth off,
-    /// the walk that lists the visible glows, then each glow. No arguments,
-    /// `ret`. `render_bridge::flare_setup` implements it.
-    FLARE_DRAW_SETUP @ 0x0002_df00: [fn() ret 0]; "docs/graphics/render-loop.md";
     STAGE_TEXTURES_COMMIT @ 0x0001_cf50: [fn() ret 0]; "docs/graphics/render-loop.md";
     /// The stage textures' rebind: every stage's request. `render_bridge::flare_setup`
     /// implements it.
     STAGE_TEXTURES_REBIND @ 0x0001_cf80: [fn() ret 0]; "docs/graphics/render-loop.md";
-    BITMAP_STAGE_SET @ 0x0001_4390: [fn(bitmap: edi, stage: esi) -> al ret 0]; "docs/graphics/render-loop.md";
     /// The depth range push: the viewport's depth set to `[0x00485adc]` and
     /// `[0x00485ae0]`. Two stack words it does not read, `ret 8`.
     /// `render_bridge::scene_begin` implements it.

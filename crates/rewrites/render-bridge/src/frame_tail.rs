@@ -1,7 +1,8 @@
-//! The frame tail `0x00013b90` in Rust with the native renderer
-//! (docs/graphics/retire-d3d-display.md, "The frame tail"): the freeze
-//! frame's copy and composite as overlay items, so the tail makes no
-//! guest D3D entry.
+//! The frame tail `0x00013b90`'s freeze frame for the native renderer
+//! (docs/graphics/retire-d3d-display.md, "The frame tail"): its copy and
+//! composite as overlay items. The guest's tail is cut with the frame
+//! that called it (docs/graphics/render-loop.md, "One frame"); [`setup`]
+//! and [`finish`] are its producer, for the one frame to call.
 //!
 //! The guest's body (Code, `0x00013b90..0x00013c17`):
 //!
@@ -24,16 +25,13 @@
 //! under it do not run. The copy's success is `0x0001fd00`'s write, a
 //! pass the host did not place `0x0001fcd0`'s.
 //!
-//! No guest body runs: a tail this does not cover panics, named
-//! `frame_tail: <cause>` ([`setup`]): `host`, `target` (the view's target
+//! A tail [`setup`] does not cover is named: `target` (the view's target
 //! is not target 0, or target 0 is not the bound one), `size`, `window`,
-//! `blend`, `unread`, and `0x0001fd20`'s `x87`, `simd`, `memory`. Native tails count `frame_tail_native`,
-//! `frame_tail_copies`, `frame_tail_composites`; a pass the host did not
-//! place `frame_tail_refused_pass`, and a hold or held texture the GPU
-//! refused `frame_tail_refused_hold` ([`refused`]).
+//! `blend`, `unread`. A pass the host did not place counts
+//! `frame_tail_refused_pass`, and a hold or held texture the GPU refused
+//! `frame_tail_refused_hold` ([`refused`]).
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::{GuestMemory, MemFault};
@@ -44,8 +42,6 @@ use native_render::hud::Blend;
 /// `0x0001fd20`: the fade record, brought up to the clock
 /// ([`crate::fade_record`]).
 pub const FADE_RECORD: u32 = 0x0001_fd20;
-/// The tail's return address from that call.
-pub const CALL_RETURN: u32 = 0x0001_3b98;
 /// The fade record's pointer (`0x0001fd00`, `0x0001fcd0`).
 pub const RECORD: u32 = 0x0050_93e0;
 /// The record's copy flag (a byte), fade and exponent.
@@ -95,16 +91,13 @@ pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
-fn host() -> Option<Arc<dyn Host>> {
+/// The installed host, for the frame's freeze-frame producer.
+pub fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 #[derive(Default)]
 struct Counts {
-    calls: AtomicU64,
-    native: AtomicU64,
-    copies: AtomicU64,
-    composites: AtomicU64,
     refused: Mutex<BTreeMap<&'static str, u64>>,
 }
 
@@ -124,17 +117,7 @@ pub fn refused(cause: &'static str) {
 /// The counters `render.scene` reports.
 pub fn counters() -> Vec<(String, u64)> {
     let c = &*COUNTS;
-    let mut out = vec![
-        ("frame_tail_calls".to_string(), c.calls.load(Ordering::Relaxed)),
-        ("frame_tail_native".to_string(), c.native.load(Ordering::Relaxed)),
-        ("frame_tail_copies".to_string(), c.copies.load(Ordering::Relaxed)),
-        ("frame_tail_composites".to_string(), c.composites.load(Ordering::Relaxed)),
-    ];
-    let map = |m: &Mutex<BTreeMap<&'static str, u64>>, prefix: &str| -> Vec<(String, u64)> {
-        m.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, n)| (format!("{prefix}{k}"), *n)).collect()
-    };
-    out.extend(map(&c.refused, "frame_tail_refused_"));
-    out
+    c.refused.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(k, n)| (format!("frame_tail_refused_{k}"), *n)).collect()
 }
 
 struct Ro<'a>(&'a dyn GuestMemory);
@@ -356,49 +339,6 @@ pub fn finish(mem: &mut dyn GuestMemory, host: &dyn Host, setup: &Setup, record:
         if placed { copied(mem)? } else { copy_refused(mem)? }
     }
     Ok(Made { copied: tail.copy && placed, composited: tail.alpha.is_some() && placed })
-}
-
-fn fault(f: MemFault) -> runtime::GuestFault {
-    runtime::GuestFault {
-        addr: f.addr,
-        len: f.len as usize,
-        access: if f.write { runtime::guest::Access::Write } else { runtime::guest::Access::Read },
-        reason: runtime::guest::FaultReason::Unmapped,
-    }
-}
-
-/// `0x00013b90`'s entry: the setup, then `0x0001fd20` in Rust
-/// ([`crate::fade_record::update`], EAX 0) and [`finish`] on the record it
-/// returns, returning to the tail's caller.
-fn tail_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    COUNTS.calls.fetch_add(1, Ordering::Relaxed);
-    let host = host().unwrap_or_else(|| crate::native_targets::unhandled("frame_tail", "host"));
-    let rt = Arc::clone(ctx.runtime());
-    let mut mem = rt.memory();
-    let target = setup(&*mem).unwrap_or_else(|cause| crate::native_targets::unhandled("frame_tail", cause));
-    COUNTS.native.fetch_add(1, Ordering::Relaxed);
-    let (esp, ret) = (cpu.esp, mem.u32(cpu.esp)?);
-    // `push esi; xor eax, eax; call 0x0001fd20`: the two words written,
-    // ESP at the call's return address.
-    mem.set_u32(esp.wrapping_sub(4), cpu.esi)?;
-    mem.set_u32(esp.wrapping_sub(8), CALL_RETURN)?;
-    cpu.eax = 0;
-    cpu.esp = esp.wrapping_sub(8);
-    let record = crate::fade_record::update(&mut *mem, cpu).unwrap_or_else(|cause| crate::native_targets::unhandled("frame_tail", cause));
-    let made = finish(&mut *mem, &*host, &target, record).map_err(fault)?;
-    if made.copied {
-        COUNTS.copies.fetch_add(1, Ordering::Relaxed);
-    }
-    if made.composited {
-        COUNTS.composites.fetch_add(1, Ordering::Relaxed);
-    }
-    cpu.esp = esp.wrapping_add(4);
-    Ok(runtime::TransferAbi::ret(ret))
-}
-
-/// Places the tail's implementation (`native_targets`' feature).
-pub fn place(b: &mut hooks::Builder<'_>) {
-    b.raw().implement(&guest_layout::points::RENDER_FRAME_TAIL, "native_frame_tail", tail_call).context_only().replaces_guest();
 }
 
 #[cfg(test)]

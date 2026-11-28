@@ -1,65 +1,26 @@
-//! The view setup `0x000132d0` and the view end `0x00013c20` in Rust
-//! (docs/graphics/retire-d3d-display.md, "The view setup and view end").
-//! Every frame producer reaches guest D3D through this pair: the game
-//! views, the views outside a game view (`0x0002c8a0`, `0x0002ca00`) and
-//! the view end's return to the view below.
+//! The view arithmetic of the guest's view setup `0x000132d0` and target
+//! switch `0x00014bc0`, read from guest memory: the view's transform
+//! ([`transform`]), its viewport ([`viewport`]), the screen target
+//! ([`screen_target`]), the target cache's surfaces ([`cached`]) and the
+//! clear colour's packing ([`pack`]). The ocean reflection
+//! (`water_end::ocean::reflection`) and the target bind
+//! (`crate::target_bind`) use them.
 //!
-//! The setup is planned from guest memory ([`plan`]), with nothing written,
-//! then made ([`apply`]): the game-side words, then the device's calls in
-//! the body's order through [`native_targets::Host`], so it makes no guest
-//! D3D entry. The bind and the clear are [`native_targets::cut_select`]'s
-//! and [`native_targets::cut_clear`]'s, on the targets the frame graph
-//! declares (`native_render::frame_graph::targets`).
-//!
-//! No guest body runs. The fog's effect `0x00027aa0` (the view's
-//! `+0x1b8` not 0 or -1) is [`crate::fog_effect::run`], last, as the body
-//! calls it; the view end's setup is [`setup`] and its camera
-//! [`crate::view_camera`]. A setup the cut cannot make panics, named
-//! `view_setup: <cause>` (`host`, `unread`, `unwritable`, `device`: a
-//! refused call); the end likewise, `view_end: <cause>`. Counted
-//! `view_setup_calls` and `view_end_calls`.
-
-use std::sync::Arc;
+//! The setup and the view end `0x00013c20` themselves are cut with the
+//! frame that called them (docs/graphics/render-loop.md, "One frame"):
+//! the frame graph binds and clears the frame's targets.
 
 use guest_layout::memory::{GuestMemory, MemFault};
-
-use crate::native_targets::{self, unhandled, Arm, Host};
 
 /// The render context the view is copied to, and the view's size.
 pub const CONTEXT: u32 = 0x0048_5600;
 pub const VIEW_SIZE: u32 = 0x298;
 /// The view's target id (0, or `0x12` for view kind 1).
 pub const TARGET: u32 = 0x0048_58b8;
-/// The stencil helper `0x00015370`'s mirrors: the enable and the mode.
-pub const STENCIL_ENABLE: u32 = 0x004b_843c;
-pub const STENCIL_MODE: u32 = 0x0046_7010;
-/// The two words the setup sets before the transform.
-pub const SETUP_WORDS: [(u32, u32); 2] = [(0x0050_93b4, 0x901), (0x0050_93b8, 0x900)];
-/// The guest's shadow of the constants, written unless bit 4 of
-/// [`CONSTANT_FLAGS`] is set.
+/// The guest's shadow of the transform constants, written unless bit 4
+/// of [`CONSTANT_FLAGS`] is set.
 pub const TRANSFORM_SHADOW: u32 = 0x0040_7738;
-pub const FOG_SHADOW: u32 = 0x0040_77f8;
 pub const CONSTANT_FLAGS: u32 = 0x0040_4fe8;
-pub const FILL_MODE: u32 = 0x004b_8428;
-pub const DRAW_BEGIN: u32 = 0x0046_70bc;
-/// The draw state `0x00016b10` resets.
-pub const DRAW_STATE: u32 = 0x0048_5b48;
-/// The fog's block (the view's `+0x14c`), its colour and the camera it
-/// reads.
-pub const FOG_BLOCK: u32 = 0x0048_574c;
-pub const FOG_COLOUR: u32 = 0x004b_8424;
-pub const CAMERA: u32 = 0x004b_9da0;
-/// The view end's gate on the alpha clear, its stack of views and their
-/// records.
-pub const ALPHA_GATE: u32 = 0x004b_a04c;
-pub const VIEW_STACK: u32 = 0x0046_701c;
-pub const VIEW_RECORDS: u32 = 0x0048_50d0;
-/// The view end's camera copies and calls.
-pub const CAMERA_KIND: u32 = 0x004b_9ed4;
-pub const CAMERA_FOG: u32 = 0x004b_9ef0;
-pub const CAMERA_POINTS: u32 = 0x004b_9e14;
-pub const CAMERA_UPDATE: u32 = 0x0002_f970;
-pub const CAMERA_FINISH: u32 = 0x0002_fd90;
 
 /// The target-0 surfaces the target switch `0x00014bc0` binds; target
 /// `0x12` binds the cache's surface for it ([`cached`]) on the same depth.
@@ -74,28 +35,8 @@ pub const TARGET_RECORD: u32 = 0x98;
 /// their off byte.
 pub const SCREEN_A: (u32, u32) = (0x004b_57c0, 0x004b_57cd);
 pub const SCREEN_B: (u32, u32) = (0x004b_5690, 0x004b_569d);
-/// The fog's effect, called last when the view's `+0x1b8` is not 0 or -1.
-pub const FOG_EFFECT: u32 = 0x0002_7aa0;
-/// The D3D render-state array, the deferred states' dirty word, and the
-/// tables of the simple states' push headers and the deferred states'
-/// dirty bits the restore `0x00018900` reads.
-pub const RENDER_STATES: u32 = 0x0040_7498;
-pub const DEFERRED_DIRTY: u32 = 0x0040_7490;
-pub const SIMPLE_HEADERS: u32 = 0x0043_e6f0;
-pub const DEFERRED_BITS: u32 = 0x0043_e4d0;
-/// The restore's slot ranges: below, simple; below, deferred; the rest
-/// through their setters.
-pub const SIMPLE_SLOTS: u8 = 0x5c;
-pub const DEFERRED_SLOTS: u8 = 0x88;
 
-/// Guest render-state slots (`d3d::abi::RENDER_STATE_SETTERS`).
-pub const SLOT_FOG_COLOUR: u32 = 138;
-pub const SLOT_FILL_MODE: u32 = 139;
-pub const SLOT_STENCIL_ENABLE: u32 = 144;
-/// `D3DFILL_SOLID`.
-pub const SOLID: u32 = 0x1b02;
-
-/// The constants the setup reads.
+/// The constants the arithmetic reads.
 const ONE: u32 = 0x0045_dbc0;
 const HALF: u32 = 0x0045_dbbc;
 const MINUS_HALF: u32 = 0x0045_dbc4;
@@ -107,26 +48,16 @@ const KIND2_EXTENT: u32 = 0x0045_dd60;
 const ROW_SCALE: u32 = 0x0045_dd40;
 const TRANSFORM_27: u32 = 0x0045_dc0c;
 const TRANSFORM_31: u32 = 0x0045_e460;
-const CLEAR_PLAIN: u32 = 0x0046_70cd;
 const COLOUR_SCALE: u32 = 0x0045_dc38;
-const RESET_SCALAR: u32 = 0x0045_dbd4;
-const FOG_FLOOR: u32 = 0x0045_dbdc;
 
 /// The words of guest stack below the call the cut stages the device's
 /// arguments in, as the body's own frame would hold them.
 pub const SCRATCH: u32 = 0x200;
 
-pub static VIEW_SETUP: Arm = Arm::new("view_setup");
-pub static VIEW_END: Arm = Arm::new("view_end");
-
 type Cause = &'static str;
 
 fn unread(_: MemFault) -> Cause {
     "unread"
-}
-
-fn unwritable(_: MemFault) -> Cause {
-    "unwritable"
 }
 
 fn word(mem: &dyn GuestMemory, at: u32) -> Result<u32, Cause> {
@@ -143,61 +74,6 @@ fn short(mem: &dyn GuestMemory, at: u32) -> Result<i32, Cause> {
 
 fn byte(mem: &dyn GuestMemory, at: u32) -> Result<u8, Cause> {
     mem.u8(at).map_err(unread)
-}
-
-/// One game-side write the body makes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Write {
-    pub at: u32,
-    pub bytes: Vec<u8>,
-}
-
-fn words_le(words: &[u32]) -> Vec<u8> {
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
-/// The fog `0x00025a10` sets: the constants from register 12 - 96 and the
-/// colour.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Fog {
-    pub block: [u32; 24],
-    pub colour: u32,
-}
-
-/// What one setup makes, planned with nothing written.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Setup {
-    pub view: u32,
-    /// The game-side words, in the body's order.
-    pub writes: Vec<Write>,
-    /// `c[-96..-84]`: the view-projection rows and the view's constants.
-    pub transform: [u32; 48],
-    pub colour: u32,
-    pub depth: u32,
-    /// The target select's flag byte: 1 for target 0, 0 for `0x12`.
-    pub flag: u8,
-    /// `x, y, width, height, min_z, max_z`.
-    pub viewport: [u32; 6],
-    /// The clear's game flags and colour.
-    pub clear: Option<(u32, u32)>,
-    /// The draw state's restore list, in its order.
-    pub restore: Vec<Restore>,
-    pub fog: Option<Fog>,
-    /// Whether the fog's effect [`FOG_EFFECT`] is called last.
-    pub fog_effect: bool,
-}
-
-/// One entry of the draw state's restore list (`0x00018900`): a slot byte
-/// and its value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Restore {
-    /// Below [`SIMPLE_SLOTS`]: `SetRenderState_Simple(header, value)`,
-    /// then the slot's word.
-    Simple { slot: u8, header: u32, value: u32 },
-    /// Below [`DEFERRED_SLOTS`]: the dirty bits or'd in and the slot's word.
-    Deferred { slot: u8, bits: u32, value: u32 },
-    /// The rest: the slot's `SetRenderState_*` setter.
-    Setter { slot: u8, value: u32 },
 }
 
 /// The scale `0x00012fa0` and `0x00014bc0` clamp: `[0x004670c8]` into
@@ -359,284 +235,6 @@ pub fn pack(mem: &dyn GuestMemory, at: u32) -> Result<u32, Cause> {
         Ok(if r.is_finite() && r >= f64::from(i32::MIN) && r <= f64::from(i32::MAX) { (r as i32 as u32) & 0xff } else { 0 })
     };
     Ok(channel(0)? << 16 | channel(4)? << 8 | channel(8)?)
-}
-
-/// The fog's constants `0x00025a10` builds from the view's fog block (its
-/// `+0x14c`, as the context copy leaves it at [`FOG_BLOCK`]) and the
-/// camera at [`CAMERA`] (**Code** `0x00025a10..0x00025c9a`).
-pub fn fog(mem: &dyn GuestMemory, view: u32) -> Result<Fog, Cause> {
-    let b = |off: u32| float(mem, view.wrapping_add(0x14c + off));
-    let bw = |off: u32| word(mem, view.wrapping_add(0x14c + off));
-    let a = |off: u32| float(mem, CAMERA + 0xc + off);
-    let c = |off: u32| float(mem, CAMERA + off);
-    let (a0, a4, a8) = (a(0)?, a(4)?, a(8)?);
-    let d = c(8)? * a8 + c(4)? * a4 + c(0)? * a0;
-    let (k, one) = (float(mem, FOG_FLOOR)?, float(mem, ONE)?);
-    let floor = |x: f32| if k > x { k } else { x };
-    let inv1 = one / floor(b(0x30)? - b(0x2c)?);
-    let inv2 = one / floor(b(0x48)? - b(0x44)?);
-    let inv3 = one / floor(b(0xb0)?);
-    let inv4 = one / floor(b(0xb4)?);
-    let t = 0.0 - b(0x108)? * inv4;
-    let t = if 0.0 > t {
-        0.0
-    } else if t > one {
-        one
-    } else {
-        t
-    };
-    let f = |x: f32| x.to_bits();
-    let block = [
-        f(a0 * inv1), f(inv1 * a4), f(a8 * inv1), f(0.0 - (b(0x2c)? + d) * inv1),
-        f(0.0 - b(0xf4)? * inv4), f(0.0 - b(0xf8)? * inv4), f(0.0 - b(0xfc)? * inv4), f(b(0x100)? * inv4),
-        f(a0 * inv3), f(inv3 * a4), f(a8 * inv3), f(0.0 - (b(0x110)? + d) * inv3),
-        f(t), 0, bw(0x28)?, bw(0xac)?,
-        f(a0 * inv2), f(inv2 * a4), f(a8 * inv2), f(0.0 - (d + b(0x44)?) * inv2),
-        bw(0x40)?, 0, 0, 0,
-    ];
-    Ok(Fog { block, colour: pack(mem, view.wrapping_add(0x14c + 0x1c))? })
-}
-
-/// The restore list `0x00018900` (Code `0x00018900..0x00018996`) of the
-/// draw state's implementation `implementation`: `[+0x11c]`'s low 9 bits
-/// index the 5-byte entries at `[[DRAW_STATE + 0x20] + 0x14]`, its high
-/// bits count them.
-pub fn restore_list(mem: &dyn GuestMemory, implementation: u32) -> Result<Vec<Restore>, Cause> {
-    let head = u32::from(mem.u16(implementation.wrapping_add(0x11c)).map_err(unread)?);
-    let base = word(mem, word(mem, DRAW_STATE + 0x20)?.wrapping_add(0x14))?.wrapping_add((head & 0x1ff) * 5);
-    (0..head >> 9)
-        .map(|i| {
-            let e = base.wrapping_add(5 * i);
-            let raw = mem.bytes(e, 5).map_err(unread)?;
-            let (slot, value) = (raw[0], u32::from_le_bytes([raw[1], raw[2], raw[3], raw[4]]));
-            let table = |t: u32| word(mem, t.wrapping_add(4 * u32::from(slot)));
-            Ok(if slot < SIMPLE_SLOTS {
-                Restore::Simple { slot, header: table(SIMPLE_HEADERS)?, value }
-            } else if slot < DEFERRED_SLOTS {
-                Restore::Deferred { slot, bits: table(DEFERRED_BITS)?, value }
-            } else {
-                Restore::Setter { slot, value }
-            })
-        })
-        .collect()
-}
-
-/// The draw state's reset `0x00016b10` (ESI [`DRAW_STATE`]): an
-/// implementation's restore list, then the reset's words.
-fn draw_state(mem: &dyn GuestMemory, writes: &mut Vec<Write>) -> Result<Vec<Restore>, Cause> {
-    let implementation = word(mem, DRAW_STATE + 0x24)?;
-    let restore = if implementation != 0 { restore_list(mem, implementation)? } else { Vec::new() };
-    let scalar = word(mem, RESET_SCALAR)?;
-    let mut put = |at: u32, v: u32| writes.push(Write { at, bytes: v.to_le_bytes().to_vec() });
-    for off in (0xc..=0x24).step_by(4) {
-        put(DRAW_STATE + off, 0);
-    }
-    for off in [0, 0x40, 0x1320, 0x1360, 0x13a0, 0x13e0] {
-        put(DRAW_STATE + off, u32::MAX);
-    }
-    for off in [0x1330, 0x1370, 0x13b0, 0x13f0] {
-        put(DRAW_STATE + off, scalar);
-    }
-    Ok(restore)
-}
-
-/// The setup `0x000132d0(view)` as a plan (**Code**
-/// `0x000132d0..0x0001344d`; the stencil helper `0x00015370` is called
-/// with BX 0, its case 0 only). View kind 1 draws to target `0x12`, any
-/// other to target 0. `Err` names a word that does not read.
-pub fn plan(mem: &dyn GuestMemory, view: u32) -> Result<Setup, Cause> {
-    let at = |off: u32| view.wrapping_add(off);
-    let target = if short(mem, at(2))? == 1 { CACHED_TARGET } else { 0 };
-    let mut writes = vec![Write { at: CONTEXT, bytes: mem.bytes(view, VIEW_SIZE as usize).map_err(unread)? }];
-    let put = |writes: &mut Vec<Write>, at: u32, bytes: &[u8]| writes.push(Write { at, bytes: bytes.to_vec() });
-    put(&mut writes, TARGET, &target.to_le_bytes());
-    put(&mut writes, STENCIL_ENABLE, &0u32.to_le_bytes());
-    put(&mut writes, STENCIL_MODE, &0u16.to_le_bytes());
-    for (a, v) in SETUP_WORDS {
-        put(&mut writes, a, &v.to_le_bytes());
-    }
-    let transform = transform(mem, view)?;
-    let shadow = byte(mem, CONSTANT_FLAGS)? & 0x10 == 0;
-    if shadow {
-        put(&mut writes, TRANSFORM_SHADOW, &words_le(&transform));
-    }
-    // `0x00014bc0`'s cases 0 and `0x12` (its table at `0x00014ed0`).
-    let depth = word(mem, VIEW_DEPTH)?;
-    let (colour, flag) = if target == 0 { (word(mem, VIEW_COLOUR)?, 1) } else { (cached(mem, target)?, 0) };
-    let viewport = viewport(mem, view, target)?;
-    let clear = if short(mem, at(8))? != 0 {
-        Some(if byte(mem, CLEAR_PLAIN)? != 0 { (1, 0) } else { (0x61, pack(mem, at(0xc))?) })
-    } else {
-        None
-    };
-    put(&mut writes, FILL_MODE, &SOLID.to_le_bytes());
-    put(&mut writes, DRAW_BEGIN, &[1]);
-    let restore = draw_state(mem, &mut writes)?;
-    let (fog, fog_effect) = if byte(mem, at(0x26c))? != 0 {
-        put(&mut writes, FOG_BLOCK, &mem.bytes(at(0x14c), 0x48 * 4).map_err(unread)?);
-        let effect = word(mem, at(0x1b8))?;
-        let fog = fog(mem, view)?;
-        if shadow {
-            put(&mut writes, FOG_SHADOW, &words_le(&fog.block));
-        }
-        put(&mut writes, FOG_COLOUR, &fog.colour.to_le_bytes());
-        (Some(fog), effect != u32::MAX && effect != 0)
-    } else {
-        (None, false)
-    };
-    Ok(Setup { view, writes, transform, colour, depth, flag, viewport, clear, restore, fog, fog_effect })
-}
-
-fn stage(mem: &mut dyn GuestMemory, at: u32, words: &[u32]) -> Result<(), Cause> {
-    mem.write(at, &words_le(words)).map_err(unwritable)
-}
-
-/// Makes `s`: the game-side words, then the device's calls in the body's
-/// order, staged in the guest stack at `scratch`. The fog's effect is the
-/// caller's ([`Setup::fog_effect`]). `Err` names the call it could not
-/// make.
-pub fn apply(mem: &mut dyn GuestMemory, host: &dyn Host, s: &Setup, scratch: u32) -> Result<(), Cause> {
-    for w in &s.writes {
-        mem.write(w.at, &w.bytes).map_err(unwritable)?;
-    }
-    let refused = |made: bool| if made { Ok(()) } else { Err("device") };
-    refused(host.render_state(mem, SLOT_STENCIL_ENABLE, 0))?;
-    stage(mem, scratch, &s.transform)?;
-    refused(host.constants(mem, 0, scratch, 48))?;
-    native_targets::cut_select(mem, host, s.colour, s.depth, s.flag)?;
-    stage(mem, scratch, &s.viewport)?;
-    refused(host.viewport(mem, scratch))?;
-    if let Some((flags, colour)) = s.clear {
-        native_targets::cut_clear(mem, host, flags, colour, 1f32.to_bits(), 0, scratch)?;
-    }
-    refused(host.render_state(mem, SLOT_FILL_MODE, SOLID))?;
-    for r in &s.restore {
-        restore(mem, host, *r)?;
-    }
-    if let Some(fog) = &s.fog {
-        stage(mem, scratch, &fog.block)?;
-        refused(host.constants(mem, 0xc, scratch, 0x18))?;
-        refused(host.render_state(mem, SLOT_FOG_COLOUR, fog.colour))?;
-    }
-    Ok(())
-}
-
-/// One restore entry as `0x00018900` makes it.
-pub fn restore(mem: &mut dyn GuestMemory, host: &dyn Host, r: Restore) -> Result<(), Cause> {
-    let slot_word = |slot: u8| RENDER_STATES.wrapping_add(4 * u32::from(slot));
-    match r {
-        Restore::Simple { slot, header, value } => {
-            if !host.simple_state(mem, header, value) {
-                return Err("device");
-            }
-            mem.set_u32(slot_word(slot), value).map_err(unwritable)
-        }
-        Restore::Deferred { slot, bits, value } => {
-            let dirty = word(mem, DEFERRED_DIRTY)? | bits;
-            mem.set_u32(DEFERRED_DIRTY, dirty).map_err(unwritable)?;
-            mem.set_u32(slot_word(slot), value).map_err(unwritable)
-        }
-        Restore::Setter { slot, value } => {
-            if host.render_state(mem, u32::from(slot), value) { Ok(()) } else { Err("device") }
-        }
-    }
-}
-
-/// The counters `render.scene` reports.
-pub fn counters() -> Vec<(String, u64)> {
-    VIEW_SETUP.counters().into_iter().chain(VIEW_END.counters()).collect()
-}
-
-/// `0x000132d0(view)` in Rust, `esp` its entry: the plan made, then the
-/// fog's effect ([`crate::fog_effect::run`]) as the body's last call when
-/// it has one.
-fn setup(mem: &mut dyn GuestMemory, host: &dyn Host, view: u32, esp: u32, mxcsr: u32, x87_control: u16) -> Result<(), Cause> {
-    let s = plan(&*mem, view)?;
-    apply(mem, host, &s, esp.wrapping_sub(SCRATCH))?;
-    if s.fog_effect {
-        crate::fog_effect::run(mem, mxcsr, x87_control)?;
-    }
-    Ok(())
-}
-
-/// `0x000132d0`'s entry: [`setup`], then `ret 4`.
-fn setup_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    VIEW_SETUP.call();
-    let host = native_targets::installed("view_setup");
-    let rt = Arc::clone(ctx.runtime());
-    let mut mem = rt.memory();
-    let (esp, mxcsr, control) = (cpu.esp, cpu.mxcsr, cpu.x87.control);
-    word(&*mem, esp.wrapping_add(4))
-        .and_then(|view| setup(&mut *mem, &*host, view, esp, mxcsr, control))
-        .unwrap_or_else(|cause| unhandled("view_setup", cause));
-    drop(mem);
-    ctx.memory().ret(cpu, 4)
-}
-
-/// What the end does before the setup of the view left: the alpha clear
-/// when `[0x004ba04c]` is above 1, and the pop. `Ok(None)`: the stack is
-/// empty, the end returns.
-fn end_begin(mem: &mut dyn GuestMemory, host: &dyn Host) -> Result<Option<u32>, Cause> {
-    if mem.i32(ALPHA_GATE).map_err(unread)? > 1 {
-        if !host.clear(mem, 0x80, 0, 1f32.to_bits(), 0) {
-            return Err("device");
-        }
-    }
-    let depth = mem.i32(VIEW_STACK).map_err(unread)?.wrapping_sub(1);
-    mem.set_i32(VIEW_STACK, depth).map_err(unwritable)?;
-    Ok((depth >= 0).then(|| VIEW_RECORDS.wrapping_add(depth as u32 * VIEW_SIZE)))
-}
-
-/// The end's copies after the setup (`0x00013c65..0x00013c9f`): the view's
-/// kind, its fog block and its camera.
-fn end_copies(mem: &mut dyn GuestMemory) -> Result<(), Cause> {
-    let view = VIEW_RECORDS.wrapping_add((mem.i32(VIEW_STACK).map_err(unread)? as u32).wrapping_mul(VIEW_SIZE));
-    let kind = short(mem, view)?;
-    mem.set_i32(CAMERA_KIND, kind).map_err(unwritable)?;
-    let fog = mem.bytes(view.wrapping_add(0x14c), 0x48 * 4).map_err(unread)?;
-    mem.write(CAMERA_FOG, &fog).map_err(unwritable)?;
-    let camera = mem.bytes(view.wrapping_add(0x18), 0x1d * 4).map_err(unread)?;
-    mem.write(CAMERA, &camera).map_err(unwritable)
-}
-
-/// `0x00013c20`'s entry in Rust: the clear and the pop, then for the view
-/// left the setup `0x000132d0(view)` ([`setup`], counted as a setup call),
-/// the copies, and the camera `0x0002f970` and `0x0002fd90`
-/// ([`crate::view_camera`]) on the body's 16-byte local below the return
-/// address. It returns with the registers the camera leaves.
-fn end_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    VIEW_END.call();
-    let host = native_targets::installed("view_end");
-    let rt = Arc::clone(ctx.runtime());
-    let mut mem = rt.memory();
-    let Some(view) = end_begin(&mut *mem, &*host).unwrap_or_else(|cause| unhandled("view_end", cause)) else {
-        drop(mem);
-        return ctx.memory().ret(cpu, 0);
-    };
-    let (esp, mxcsr, control) = (cpu.esp, cpu.mxcsr, cpu.x87.control);
-    // The body's frame: the local below the return address, its three
-    // saved registers, the view pushed and the setup's return address.
-    let local = esp.wrapping_sub(0x10);
-    VIEW_SETUP.call();
-    setup(&mut *mem, &*host, view, esp.wrapping_sub(0x24), mxcsr, control).unwrap_or_else(|cause| unhandled("view_setup", cause));
-    let finished = end_copies(&mut *mem)
-        .and_then(|()| crate::view_camera::update(&mut *mem, local, mxcsr))
-        .and_then(|_| crate::view_camera::finish(&mut *mem, local, esp.wrapping_sub(0x20), mxcsr, control))
-        .unwrap_or_else(|cause| unhandled("view_end", cause));
-    (cpu.eax, cpu.ecx, cpu.edx) = (finished.eax, finished.ecx, finished.edx);
-    for (x, lane) in cpu.xmm.iter_mut().zip(finished.xmm) {
-        *x = [0; 16];
-        x[..4].copy_from_slice(&lane.to_le_bytes());
-    }
-    drop(mem);
-    ctx.memory().ret(cpu, 0)
-}
-
-/// Places the setup's and the end's implementations (`native_targets`'
-/// feature).
-pub fn place(b: &mut hooks::Builder<'_>) {
-    b.raw().implement(&guest_layout::points::RENDER_VIEW_SETUP, "native_view_setup", setup_call).context_only().replaces_guest();
-    b.raw().implement(&guest_layout::points::RENDER_VIEW_END, "native_view_end", end_call).context_only().replaces_guest();
 }
 
 #[cfg(test)]

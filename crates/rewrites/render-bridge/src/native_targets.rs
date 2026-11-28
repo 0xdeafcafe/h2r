@@ -13,14 +13,10 @@
 //! |---|---|---|
 //! | `0x0001cd30(esi colour, eax depth, [esp+4] flag)`, `ret 4`, `al = 1` | the cached pair `0x0051f3f4`/`0x0051f3f8` unchanged: nothing; a colour of the cached one's format and size (`+0`, `+0xc`, `+0x10`): the same-size bind `0x003f7b30`; else `0x003f7870` | [`Host::bind`] |
 //! | `0x00014b60(eax flags, colour, z, stencil byte)`, `ret 0xc`, `eax = 0` | the game's flags as D3D clear flags ([`clear_flags`]); none: nothing | [`Host::clear`] |
-//! | `0x00013b90()`, `ret`: the frame tail | [`crate::frame_tail`]: the freeze frame's copy and composite as overlay items | `frame_tail::Host::place` |
-//! | `0x000132d0(view)`, `ret 4`, and `0x00013c20()`, `ret`: the view setup and view end | [`crate::view_setup`]: the context, the transform, the target, the clear, the fog | this host's other calls |
-//! | `0x00013cd0()`, `ret`, `eax = 0`: the frame's finish | the four stage slots cleared and committed against their cache, the index buffer's device reference dropped, the pixel shader none ([`cut_finish`]) | [`Host::texture`], [`Host::pixel_shader`] |
 //!
 //! No guest body runs: a call the cut cannot make (no host, a refused
-//! device call, a word that does not read or write, the finish's last
-//! index-buffer reference) panics, named `<call>: <cause>`
-//! ([`unhandled`]). Each call is counted `<call>_calls` in `render.scene`.
+//! device call, a word that does not read or write) panics, named
+//! `<call>: <cause>` ([`unhandled`]). Each call is counted `<call>_calls` in `render.scene`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -41,14 +37,10 @@ pub const CACHE_FLAG: u32 = 0x0051_f3fc;
 pub const CLEAR_PRELUDE_ON: u32 = 0x0048_5607;
 pub const CLEAR_PRELUDE_TARGET: u32 = 0x0048_58b8;
 
-/// The finish's globals (Code, `0x00013cd0..0x00013d43`): the engine's
-/// four requested textures, the four it last committed (`0x0001cf50`
-/// sets a stage whose two differ), the word it sets to -1 and the word it
-/// clears.
+/// The engine's four requested stage textures and the four it last
+/// committed (`0x0001cf50` sets a stage whose two differ).
 pub const STAGE_REQUESTED: u32 = 0x0051_f3d8;
 pub const STAGE_COMMITTED: u32 = 0x0051_f3c8;
-pub const FINISH_UNSET: u32 = 0x0046_7004;
-pub const FINISH_CLEARED: u32 = 0x0040_8338;
 
 /// Which bind the target select makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,12 +218,11 @@ pub(crate) fn installed(call: &str) -> Arc<dyn Host> {
 
 pub static TARGET_SELECT: Arm = Arm::new("target_select");
 pub static SCENE_CLEAR: Arm = Arm::new("scene_clear");
-pub static FRAME_FINISH: Arm = Arm::new("frame_finish");
 
 /// The counters `render.scene` reports.
 pub fn counters() -> Vec<(String, u64)> {
-    TARGET_SELECT.counters().into_iter().chain(SCENE_CLEAR.counters()).chain(FRAME_FINISH.counters())
-        .chain(crate::frame_tail::counters()).chain(crate::view_setup::counters()).chain(crate::scene_begin::counters()).chain(crate::pass_setup::counters()).chain(crate::flare_setup::counters()).chain(crate::target_bind::counters()).chain(crate::water_end::counters()).collect()
+    TARGET_SELECT.counters().into_iter().chain(SCENE_CLEAR.counters())
+        .chain(crate::frame_tail::counters()).chain(crate::scene_begin::counters()).chain(crate::pass_setup::counters()).chain(crate::flare_setup::counters()).chain(crate::target_bind::counters()).chain(crate::water_end::counters()).collect()
 }
 
 /// Halo's render-target table (`0x004b4b58`, stride `0x98`): entry `n`'s
@@ -360,48 +351,6 @@ pub fn prelude(mem: &mut dyn GuestMemory, host: &dyn Host, scratch: u32) -> Resu
     Ok(())
 }
 
-/// The finish's cut (`0x00013cd0`, Code): the stage requests cleared and
-/// `[0x00467004]` set to -1; each stage whose committed texture is not
-/// null set to null through `host` and its cache cleared (`0x0001cf50`);
-/// `[0x00408338]` cleared; the pixel shader none through `host`. The
-/// body's index-buffer release (the device's `+0x7a0` and `+0x1c`) is the
-/// guest device's own state: no device exists, so nothing stands for it.
-/// `Err` names the call the cut could not make.
-pub fn cut_finish(mem: &mut dyn GuestMemory, host: &dyn Host) -> Result<(), &'static str> {
-    let unwritable = |_| "unwritable";
-    for stage in 0..4 {
-        mem.set_u32(STAGE_REQUESTED + 4 * stage, 0).map_err(unwritable)?;
-    }
-    mem.set_u32(FINISH_UNSET, u32::MAX).map_err(unwritable)?;
-    for stage in 0..4 {
-        let at = STAGE_COMMITTED + 4 * stage;
-        if mem.u32(at).map_err(|_| "unread")? == 0 {
-            continue;
-        }
-        if !host.texture(mem, stage, 0) {
-            return Err("device");
-        }
-        mem.set_u32(at, 0).map_err(unwritable)?;
-    }
-    mem.set_u32(FINISH_CLEARED, 0).map_err(unwritable)?;
-    if !host.pixel_shader(mem, 0) {
-        return Err("device");
-    }
-    Ok(())
-}
-
-fn finish_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    FRAME_FINISH.call();
-    let host = installed("frame_finish");
-    let rt = Arc::clone(ctx.runtime());
-    let made = cut_finish(&mut *rt.memory(), &*host);
-    if let Err(cause) = made {
-        unhandled("frame_finish", cause);
-    }
-    cpu.eax = 0;
-    ctx.memory().ret(cpu, 0)
-}
-
 /// Whether the native targets are placed: with the native renderer on,
 /// unless `native-targets=off`.
 pub fn on(switches: &hooks::Switches) -> bool {
@@ -451,7 +400,7 @@ pub struct NativeTargets;
 
 impl Feature for NativeTargets {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The scene's target select and clear and the frame's finish answered without their guest bodies").doc("docs/graphics/framescene.md")
+        Manifest::new(ID, "The scene's target select and clear answered without their guest bodies").doc("docs/graphics/framescene.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -462,21 +411,14 @@ impl Feature for NativeTargets {
         }
         b.raw().implement(&guest_layout::points::SCENE_TARGET_SELECT, "native_targets_select", select_call).context_only().replaces_guest();
         b.raw().implement(&guest_layout::points::SCENE_CLEAR, "native_targets_clear", clear_call).context_only().replaces_guest();
-        b.raw().implement(&guest_layout::points::RENDER_FRAME_FINISH, "native_targets_finish", finish_call).context_only().replaces_guest();
-        // The frame tail before it (docs/graphics/retire-d3d-display.md,
-        // "The frame tail").
-        crate::frame_tail::place(b);
-        // The view setup and view end every frame producer reaches D3D
-        // through ("Frames outside a game view").
-        crate::view_setup::place(b);
-        // The scene passes' begin (docs/graphics/render-loop.md).
+        // The depth range push (docs/graphics/render-loop.md).
         crate::scene_begin::place(b);
         // The target switch by index and the clear's prelude.
         crate::target_bind::place(b);
-        // A scene pass's setup and the combiner and vertex program
-        // helpers under it (docs/graphics/render-loop.md, "Pass setup").
+        // The combiner and vertex program helpers
+        // (docs/graphics/render-loop.md, "Pass setup").
         crate::pass_setup::place(b);
-        // The flares' pass setup and the stage texture commits.
+        // The stage texture commits.
         crate::flare_setup::place(b);
         Ok(())
     }
@@ -651,46 +593,4 @@ mod tests {
     }
 
     const SCRATCH_AT: u32 = 0x0061_0000;
-
-    /// The finish's globals with stages 0 and 2 committed.
-    fn finish_mem() -> FlatMemory {
-        let mut m = FlatMemory::new(0x0040_0000, 0x0030_0000);
-        for (stage, t) in [(0, A), (1, 0), (2, B), (3, 0)] {
-            m.set_u32(STAGE_REQUESTED + 4 * stage, t).unwrap();
-            m.set_u32(STAGE_COMMITTED + 4 * stage, t).unwrap();
-        }
-        m.set_u32(FINISH_CLEARED, 7).unwrap();
-        m
-    }
-
-    /// The frame's finish makes its texture and pixel-shader resets on the
-    /// device through the host, with the body's own writes, and no guest
-    /// D3D entry: only the stages the engine had committed are set.
-    #[test]
-    fn the_frame_finish_makes_no_d3d_entry() {
-        let dev = Device::default();
-        let mut m = finish_mem();
-        assert_eq!(cut_finish(&mut m, &dev), Ok(()));
-        assert_eq!(*dev.textures.lock().unwrap(), [(0, 0), (2, 0)], "the committed stages, in order");
-        assert_eq!(*dev.shaders.lock().unwrap(), [0], "the pixel shader none");
-        for stage in 0..4 {
-            assert_eq!(m.u32(STAGE_REQUESTED + 4 * stage).unwrap(), 0);
-            assert_eq!(m.u32(STAGE_COMMITTED + 4 * stage).unwrap(), 0);
-        }
-        assert_eq!(m.u32(FINISH_UNSET).unwrap(), u32::MAX);
-        assert_eq!(m.u32(FINISH_CLEARED).unwrap(), 0);
-        assert_eq!(cut_finish(&mut m, &dev), Ok(()), "a second finish");
-        assert_eq!(dev.textures.lock().unwrap().len(), 2, "nothing committed is left to set");
-    }
-
-    /// A refused stage is named.
-    #[test]
-    fn a_finish_the_cut_cannot_make_is_named() {
-        let dev = Device::default();
-        dev.refuse.store(true, Ordering::Relaxed);
-        let mut m = finish_mem();
-        assert_eq!(cut_finish(&mut m, &dev), Err("device"));
-        assert_eq!(m.u32(STAGE_COMMITTED).unwrap(), A, "the stage's cache kept");
-        assert_eq!(m.u32(FINISH_CLEARED).unwrap(), 7);
-    }
 }

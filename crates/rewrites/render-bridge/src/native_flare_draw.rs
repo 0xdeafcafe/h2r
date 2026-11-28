@@ -200,8 +200,7 @@ fn glow_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -
 
 /// The late loop's glow `0x00046ea0(eax datum, ecx at)` made here: its
 /// plan drawn by the host, or [`dropped`] with the cause. The guest's
-/// late loop calls it through [`glow_call`]; `flare_setup`'s port of that
-/// loop calls it directly.
+/// late loop calls it through [`glow_call`].
 pub fn late_glow(mem: &mut dyn GuestMemory, datum: u32, at: u32) {
     let arm = &GLOW;
     arm.calls.fetch_add(1, Ordering::Relaxed);
