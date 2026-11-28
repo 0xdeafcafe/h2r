@@ -123,7 +123,7 @@ flowchart TD
   N --> G{HUD_SHOWN}
   G -->|no| X[0x0013ac42]
   G -->|yes| F[fade scale into 0x004e69c0]
-  F --> D{engine and unit overlay only?}
+  F --> D{"engine runs 0x0015dea0, view faded: 0x00161b60 zero?"}
   D -->|no| R[record 0x0013992a, 0x001393f3]
   R --> W[walk_definitions]
   W --> M[sensor: anchor, row HudSensor, HUD_SENSOR_DRAW, row HudSensorEnd]
@@ -136,6 +136,14 @@ flowchart TD
 | Guest call kept | What it does | Its draws |
 |---|---|---|
 | `0x0014de70`, `0x00159170`, `0x00155760`, `HUD_SHOWN`, `0x0013ac42`, `0x001591e0`, `0x0015dea0`, `0x00161b60`, `0x0013992a`, `0x001393f3`, `0x0015fef0`, `0x0013a690`, `0x001396c7` | the unit, the gates, the fade scale, the record and the sensor's anchor | none |
+
+The widgets' gate (`0x00139596`..`0x001395a9`, `one_frame::hud::widgets_shown`):
+
+| `0x0015dea0` (an engine runs) | `0x00161b60` (the HUD shows through the engine's fade) | Widgets |
+|---|---|---|
+| 0 (a campaign) | not called | drawn |
+| 1 (multiplayer) | 1: no player, or its spawn fade under 1.0 | drawn |
+| 1 | 0: the view faded to black | left out; the black overlay draws |
 | navpoints `0x0019188c`, `0x0024da7d`; messages `0x0024cf66`; the engine's HUD `0x0015ea50`; indicators `0x00200462`; training `0x001e6fe0` | their state and layout | shader quads (`HUD_QUAD_SETUP`), strings (`STRING_DRAW`), the UI's inline rectangle (`0x0004b252`) |
 | `HUD_SENSOR_DRAW` | Rust's call ([the motion sensor in Rust](#the-motion-sensor-in-rust)), behind the Halo 1 HUD's hook | Rust's |
 | the teammates' markers `0x00192129` (not called) | `one_frame::hud::markers`: in a campaign (`[[0x004e6948] + 8]` 1) and out of a cinematic, each teammate with a unit other than the user's player: its head marker (`0x000caf60`) into the view (`0x00142570`) and the window (`0x00030710`), the HUD globals' bitmap 9 (`0x0013e615`, `0x00137610`) when resident (`0x00012360`) | one quad of `0x0013e703`'s corners (blend mode 7, `native_hud::ui_overlay::bitmaps::screen_image`) through `native_hud::place_part`; `0x00191fd8`, `0x0013e703` and its `0x00052040` do not run |
