@@ -1,6 +1,10 @@
 //! Build the views consumed by the native frame graph.
 
-mod menu;
+mod alternate;
+mod game;
+mod late;
+pub(crate) mod menu;
+mod tail;
 mod upkeep;
 
 use engine::view_records::{self as vr, Float};
@@ -12,15 +16,14 @@ use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 /// entry), which the tick reads.
 pub const FRAME_COUNTER: u32 = 0x004b_a034;
 
-/// The side view entered by a model widget.
-pub const SIDE_VIEW: &str = "one_frame: model widget has no scene producer";
-
 fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAbi, GuestFault> {
     let float = Float {
         mxcsr: cpu.mxcsr,
         x87_control: cpu.x87.control,
         x87_tag: cpu.x87.tag,
     };
+    let mut frame_cpu = *cpu;
+    let fpu = engine::light_constants::Fpu { mxcsr: cpu.mxcsr, x87_control: cpu.x87.control };
     hooks::entry::start_with(cpu, ctx, at, |cx| Box::pin(async move {
         let call = cx.write(|m| {
             let built = vr::build(m, float)
@@ -30,9 +33,21 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
         });
         let suspended = upkeep::suspend_pool(&cx).await?;
         upkeep::game_begin(&cx, &call).await?;
-        if call.eax != 0 {
-            panic!("one_frame: game view has no scene producer");
+        for i in 0..call.eax {
+            let addr = vr::RECORDS + i * vr::RECORD_SIZE;
+            if cx.read(|m| m.u32(addr))? == 0 {
+                game::environment(&cx, addr).await?;
+                let stack = cx.entry().esp;
+                let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack))?;
+                crate::native_first_person::frame_prepare(&cx).await?;
+                cx.write(|m| game::draw_view(m, key, camera, fpu, stack))?;
+                alternate::player(&cx, addr, fpu).await?;
+            } else {
+                alternate::draw(&cx, addr, fpu).await?;
+            }
         }
+        cx.write(|m| tail::finish(m, &mut frame_cpu))?;
+        cx.write(upkeep::finish)?;
         if suspended {
             cx.write(upkeep::resume_pool)?;
         }
@@ -53,12 +68,14 @@ pub fn install(b: &mut Builder) {
         )
         .replaces_guest();
     b.calls_guest_slice(GUEST_CALLS);
+    b.calls_guest_slice(alternate::GUEST_CALLS);
+    b.calls_guest_slice(game::GUEST_CALLS);
     menu::install(b);
     b.raw()
-        .implement(
+        .implement_async(
             &points::RENDER_SIDE_VIEW,
             "one_frame: the side view",
-            |_, _, _| unimplemented!("{SIDE_VIEW}"),
+            |cx| Box::pin(game::side(cx)),
         )
         .replaces_guest();
 }

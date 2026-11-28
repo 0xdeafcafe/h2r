@@ -3,26 +3,8 @@
 //! per-instance draws (docs/graphics/native-decorators.md). On with the
 //! native renderer (`impl.render.native`).
 //!
-//! One observer before the layer draw `LAYER_DRAW` (`0x00044550`), after
-//! the frame scene's (which puts the view's decorators in the open view,
-//! `scene_step`) and the native world's (so the decorators' pass is
-//! reserved after the world's and draws over it), so nothing here
-//! replaces guest code:
-//!
-//! - first it sets back the bits it cleared at the last layer 3, each only
-//!   if the item still holds the mask it left ([`restore_pending`]);
-//! - then, at the scene's layer 3 (`world_layers::layer_site`), it asks
-//!   the [`Host`] (boot's glue) to have each material of the open view's
-//!   decorator draws ready ([`Host::prepare`]: the set's geometry and the
-//!   pass's program), keeps those whose guest draws a skip leaves out
-//!   without changing a render state the device holds ([`Host::holds`]),
-//!   plans the view over them
-//!   (`native_render::decorators::plan`) and asks the host to reserve the
-//!   native pass and clear layer 3's bit on the planned items
-//!   ([`Host::ask`]): the layer then builds no entry for them.
-//!
-//! Context-only, like the fog's: it reads and writes the memory its
-//! context sees.
+//! The Rust view builds the visible model placements from its portal windows.
+//! The frame queues the material batches through the installed host.
 
 mod grid;
 
@@ -31,7 +13,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use guest_layout::points;
 use native_render::camera::{GuestRead, GuestWrite};
 use native_render::decorators::{Material, Plan, plan};
 use native_render::skip::{CURRENT_LAYER, Cleared, LIGHTMAP_LAYER};
@@ -64,6 +45,7 @@ pub trait Host: Send + Sync {
     /// surrendered), then clears layer 3's bit on the plan's items and
     /// commits. Returns what was cleared, or `None` to leave the view's
     /// decorators to the D3D path (the guest items untouched).
+    fn draw(&self, mem: &dyn GuestMemory, plan: Plan);
     fn ask(&self, mem: &mut dyn GuestMemory, plan: Plan) -> Option<Cleared>;
 }
 
@@ -152,6 +134,22 @@ fn open_materials() -> Vec<Material> {
         let mut seen = HashSet::new();
         scene.decorators_of(view).iter().map(Material::of).filter(|m| seen.insert(*m)).collect()
     })
+}
+
+pub(crate) fn draw_scene(mem: &dyn GuestMemory) {
+    let materials = open_materials();
+    if materials.is_empty() {
+        return;
+    }
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: decorator host");
+    let ready = host.prepare(mem, &materials);
+    let plan = crate::scene_step::with_open(|open| {
+        let (scene, view) = open.expect("one_frame: decorator view");
+        plan(scene, view, |m| ready.contains(m))
+    });
+    if !plan.batches.is_empty() {
+        host.draw(mem, plan);
+    }
 }
 
 /// The observer before the layer draw, on any guest memory: the last
@@ -245,16 +243,6 @@ impl Feature for NativeDecorators {
             return Ok(());
         }
         grid::install(b);
-        b.raw()
-            .observe_before(&points::LAYER_DRAW, "native_decorators_skip", |o| {
-                let mut g = o.guest();
-                let ret = g.u32(o.cpu.esp).unwrap_or(0);
-                before_layer(&mut *g, ret);
-            })
-            .after_feature(crate::render_timing::ID)
-            .after_feature(crate::scene_step::ID)
-            .after_feature(crate::native_world::ID)
-            .context_only();
         Ok(())
     }
 }

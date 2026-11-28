@@ -140,7 +140,7 @@ pub fn extract_with_windows(
     let selected = (|| {
         let windows = windows.ok_or(PlacementSource::NoWindows)?;
         let camera = builder.view().ok_or(PlacementSource::Unread)?.camera;
-        let candidates = model_items(mem, &k, camera.position, windows, layer)?;
+        let candidates = model_items(mem, &k, camera.position, windows, layer, true)?;
         let slots = list.matched_slots(mem, layer, &candidates)?;
         Ok(candidates.into_iter().zip(slots))
     })();
@@ -172,6 +172,21 @@ pub fn extract_with_windows(
     };
     builder.add_decorator_remainder(out.remainder)?;
     Ok(Some((out, source)))
+}
+
+/// Resolve visible model placements directly from the portal windows.
+pub fn frame(mem: &dyn GuestRead, windows: &WindowFrusta, builder: &mut SceneBuilder) {
+    let camera = builder.view().expect("one_frame: decorators without a view").camera;
+    let k = Constants::read(mem).expect("one_frame: decorator constants");
+    let items = model_items(mem, &k, camera.position, windows, 3, false)
+        .unwrap_or_else(|why| panic!("one_frame: decorator placement grid: {why:?}"));
+    for (slot, key) in items.into_iter().enumerate() {
+        let draw = read_placement(mem, &k, slot as u32, 3, key.shader, key.argument, key.pass, key.variant, Some(key.origin))
+            .unwrap_or_else(|why| panic!("one_frame: decorator placement: {why:?}"));
+        if let Some((draw, instances)) = draw {
+            builder.push_decorator(draw, &instances).expect("one_frame: decorator scene");
+        }
+    }
 }
 
 /// Clears `layer`'s bit on the current list's items at `slots` (a

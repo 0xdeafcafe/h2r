@@ -442,6 +442,8 @@ pub struct NearbyCaster {
 /// [`crate::SceneBuilder`], sealed, then read only.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct FrameScene {
+    /// The opening colour supplied by a full-screen menu or loading view.
+    pub clear_colour: Option<[f32; 4]>,
     pub id: SceneId,
     pub stamp: Stamp,
     pub cut: Cut,
@@ -504,6 +506,7 @@ fn slice<'a, T>(v: &'a [T], r: &Range<u32>) -> &'a [T] {
 impl FrameScene {
     /// Empties every array, keeping its allocation.
     pub fn clear(&mut self) {
+        self.clear_colour = None;
         self.id = SceneId::default();
         self.stamp = Stamp::default();
         self.cut = Cut::NONE;

@@ -1,0 +1,103 @@
+//! Per-view cluster, sky, fog and controller data consumed by the native
+//! stages. The streaming system evaluates the fog for this camera position.
+
+use engine::view_records::record;
+use guest_layout::entry::{Cx, EntryError, GuestCall};
+use guest_layout::memory::MemFault;
+
+const SELECT_FLARES: u32 = engine::render_loop::views::VIEW_PREPARE;
+const SELECT_SKY: u32 = 0x0014_b360;
+const FOG: u32 = 0x0012_e5e0;
+const CONTROLLER: u32 = 0x0015_4310;
+pub(crate) const GUEST_CALLS: &[u32] = &[SELECT_FLARES, SELECT_SKY, FOG, CONTROLLER];
+
+pub(crate) async fn environment(cx: &Cx, addr: u32) -> Result<(), EntryError> {
+    let index = cx.read(|m| m.u32(addr + 4))?;
+    assert!(index < 4, "one_frame: invalid view index {index}");
+    cx.call(GuestCall::new(SELECT_FLARES).eax(index)).await?;
+
+    // Locals of 0x2b790, pinned above each callee's stack.
+    const RESERVE: u32 = 0x180;
+    let local = cx.entry().esp.wrapping_sub(RESERVE);
+    let camera = addr + record::CAMERA;
+    let cluster = cx.write(|m| {
+        let loc = engine::visibility_setup::locate(m, m.vec3(camera)?)
+            .unwrap_or_else(|why| panic!("one_frame: view {index} BSP leaf: {why:?}"));
+        let cluster_at = 0x004b_a054 + 4 * index;
+        let leaf_at = 0x004b_a064 + 4 * index;
+        let (leaf, cluster) = if loc.0 != u32::MAX {
+            let cluster = loc.1 as i16 as i32 as u32;
+            m.set_u32(cluster_at, cluster)?;
+            m.set_u32(leaf_at, loc.0)?;
+            (loc.0, cluster)
+        } else {
+            let bsp = m.u32(crate::native_world::ACTIVE_BSP)?;
+            let (leaf, cluster) = (m.u32(leaf_at)?, m.u32(cluster_at)?);
+            if bsp != 0 && leaf < m.u32(bsp + 0x2c)? && cluster < m.u32(bsp + 0x9c)? {
+                (leaf, cluster)
+            } else {
+                (u32::MAX, u32::MAX)
+            }
+        };
+        m.set_u32(0x004b_9ee0, leaf)?;
+        m.set_u32(0x004b_9ee4, cluster)?;
+        m.set_u8(0x004b_9ee8, u8::from(loc.0 == u32::MAX))?;
+        let context = crate::view_setup::CONTEXT;
+        m.write(context, &[0; crate::view_setup::VIEW_SIZE as usize])?;
+        m.set_u16(context, index as u16)?;
+        m.set_u16(context + 8, 2)?;
+        m.set_u16(context + 4, u16::MAX)?;
+        m.set_u8(context + 0x26c, 1)?;
+        let mut defaults = [0; 16];
+        m.read(m.u32(0x0046_86d4)?, &mut defaults)?;
+        m.write(local + 0x48, &defaults)?;
+        m.set_u32(local + 0x40, 0)?;
+        m.set_u32(local + 0x44, 0)?;
+        Ok::<_, MemFault>(cluster)
+    })?;
+    let sky = cx.call(GuestCall::new(SELECT_SKY).ecx(cluster).ebx(local + 0x17)
+        .edi(local + 0x28).edx(local + 0x38).reserve(RESERVE)).await?.eax & 0xff;
+    cx.call(GuestCall::new(FOG).eax(local + 0x58).ecx(cluster)
+        .args([camera, camera + 0xc, sky, 1]).reserve(RESERVE)).await?;
+    let controller = cx.write(|m| {
+        if m.u8(local + 0x17)? != 0 {
+            let mut rgb = [0; 12];
+            m.read(local + 0x28, &mut rgb)?;
+            m.write(local + 0x5c, &rgb)?;
+        }
+        let mut fog = [0; 0x120];
+        m.read(local + 0x58, &mut fog)?;
+        let context = crate::view_setup::CONTEXT;
+        m.write(context + 0xc, &fog[4..16])?;
+        m.write(context + 0x14c, &fog)?;
+        m.write(0x004b_9ef0, &fog)?;
+        if m.u8(local + 0x70)? != 0 {
+            let far = m.f32(local + 0x6c)?;
+            if far < m.f32(camera + 0x44)? && far > m.f32(camera + 0x40)? {
+                m.set_u32(camera + 0x44, far.to_bits())?;
+            }
+        }
+        let user = m.u32(addr + 8)?;
+        let controller = if user == u32::MAX { u32::MAX } else {
+            let player = scene_extract::hud::player_record(m, user).flatten()
+                .expect("one_frame: view controller player");
+            m.u32(player + 0x24)?
+        };
+        m.set_u32(0x004b_9ed4, index)?;
+        m.set_u32(0x004b_9ed8, user)?;
+        m.set_u32(0x004b_9edc, controller)?;
+        m.set_u32(0x004b_9eec, m.u32(local + 0x38)?)?;
+        m.set_u8(0x004b_9ee9, sky as u8)?;
+        m.set_u32(0x004b_a038, m.u32(0x004b_a038)?.wrapping_add(1))?;
+        Ok::<_, MemFault>(controller)
+    })?;
+    if controller != u32::MAX {
+        cx.call(GuestCall::new(CONTROLLER).ecx(controller).esi(local + 0x40).reserve(RESERVE)).await?;
+    }
+    cx.write(|m| {
+        let mut controls = [0; 24];
+        m.read(local + 0x40, &mut controls)?;
+        m.write(crate::view_setup::CONTEXT + 0x270, &controls)
+    })?;
+    Ok(())
+}

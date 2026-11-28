@@ -74,6 +74,7 @@ pub(crate) fn model_items(
     camera: [f32; 3],
     windows: &WindowFrusta,
     layer: u8,
+    compare_guest_grid: bool,
 ) -> Result<Vec<ModelItem>, Refusal> {
     let mut items = Vec::new();
     if byte(mem, ENABLED, 0)? == 0 {
@@ -87,8 +88,17 @@ pub(crate) fn model_items(
     let scenario = word(mem, SCENARIO, 0)?;
     let mut visited = 0;
     let mut levels = std::collections::HashMap::new();
-    let cells = cells::build(mem, block, camera)?;
-    if !cells::matches(mem, &cells)? {
+    if block == 0 {
+        return Ok(items);
+    }
+    let cells = if compare_guest_grid {
+        cells::build(mem, block, camera)?
+    } else if let Some((_, frustum)) = windows.0.first() {
+        cells::build_view(mem, block, camera, frustum.bounds, frustum.planes)?
+    } else {
+        return Ok(items);
+    };
+    if compare_guest_grid && !cells::matches(mem, &cells)? {
         return Err(Refusal::GridMismatch);
     }
     for (slot, visible) in cells.into_iter().enumerate() {

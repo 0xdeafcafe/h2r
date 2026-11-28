@@ -2920,7 +2920,7 @@ impl ProgramSet {
             let Some(s) = self.rigid.get(&material).and_then(|r| r.stipple.as_ref()) else { continue };
             let program = &self.materials[&material].program;
             let sampled = selection.constants.get(&material);
-            let size = selection.texaccum.filter(|_| program.needs_texaccum()).map(|t| t.size);
+            let size = selection.texaccum.filter(|_| program.needs_texaccum());
             let mut pixel = sampled.map_or(program.pixel, |c| c.pixel(&program.pixel));
             if let Some(size) = size {
                 crate::object_program_gpu::texaccum_scale(&mut pixel, program.texaccum_stages(), size);
@@ -2975,7 +2975,7 @@ impl ProgramSet {
         for material in selection.materials.keys() {
             let sampled = selection.constants.get(material);
             let program = &self.materials[material].program;
-            let size = selection.texaccum.filter(|_| program.needs_texaccum()).map(|t| t.size);
+            let size = selection.texaccum.filter(|_| program.needs_texaccum());
             if sampled.is_none() && size.is_none() { continue; }
             let mut pixel = sampled.map_or(program.pixel, |s| s.pixel(&program.pixel));
             if let Some(size) = size {
@@ -2987,7 +2987,7 @@ impl ProgramSet {
         for &(material, instance) in &selection.vertices {
             let sampled = selection.constants.get(&material);
             let program = &self.materials[&material].program;
-            let size = selection.texaccum.filter(|_| program.needs_texaccum()).map(|t| t.size);
+            let size = selection.texaccum.filter(|_| program.needs_texaccum());
             if sampled.is_none() && size.is_none() { continue; }
             let vertex = |base: &VertexUniforms| {
                 let mut vertex = sampled.map_or_else(|| base.clone(), |s| s.vertex(base));

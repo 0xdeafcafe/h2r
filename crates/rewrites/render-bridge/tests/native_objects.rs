@@ -9,19 +9,13 @@ use hooks::{Registry, Switches};
 use native_render::objects::ItemKey;
 
 #[test]
-fn the_plan_orders_it_inside_render_timing_and_the_world() {
-    let switches = "render-timing=on,render-timing.deep=on";
-    let mut r = Registry::new(Switches::parse(switches).unwrap());
-    assert!(r.add(&render_bridge::render_timing::RenderTiming::new()).unwrap());
-    assert!(r.add(&render_bridge::native_world::NativeWorld).unwrap());
-    assert!(r.add(&NativeObjects).unwrap());
-    let plan = match r.build(&Base) {
-        Ok(p) => p,
-        Err(c) => panic!("refused: {c:?}"),
-    };
-    let text = plan.text();
-    assert!(text.contains("native_objects_skip"), "{text}");
-    assert!(!text.contains("native_objects_restore"), "nothing after the body: {text}");
+fn the_frame_owns_object_submission() {
+    let mut r = Registry::new(Switches::defaults());
+    r.add(&NativeObjects).unwrap();
+    let text = r.build(&Base).unwrap().text();
+    assert!(text.contains("native_objects_preload"), "{text}");
+    assert!(!text.contains("LAYER_DRAW"), "{text}");
+    assert!(!text.contains("LIGHT_GEOMETRY_DRAW"), "{text}");
 }
 
 /// On, its section (no bytes) drops the walk's layer at a load.
@@ -41,24 +35,6 @@ fn on_its_snapshot_policy_is_a_section() {
 
 const DEF_A: u32 = 0xe000_0100;
 const DEF_B: u32 = 0xe000_0200;
-
-/// Alone at the layer draw, and with the world, the chain runs on a second
-/// executor: context-only observers before, nothing after.
-#[test]
-fn its_layer_draw_chain_runs_on_the_render_thread() {
-    let mut r = Registry::new(Switches::defaults());
-    assert!(r.add(&render_bridge::native_world::NativeWorld).unwrap());
-    assert!(r.add(&NativeObjects).unwrap());
-    let plan = r.build(&Base).unwrap();
-    let chain = plan
-        .chains
-        .values()
-        .find(|c| c.point.name == "LAYER_DRAW")
-        .expect("placed at the layer draw");
-    assert_eq!(chain.observe_before.len(), 2, "the world's and the objects'");
-    assert!(!chain.needs_shadow());
-    assert!(chain.render_thread().is_ok());
-}
 
 /// Guest words for [`native_objects::item_refusal`].
 struct Words(std::collections::HashMap<u32, u32>);

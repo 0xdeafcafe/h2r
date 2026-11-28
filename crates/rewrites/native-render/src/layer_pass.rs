@@ -306,7 +306,7 @@ pub(crate) fn writes_material_c18(imp: &ResolvedImplementation) -> bool {
 
 /// One item's draw.
 pub fn plan_item(pass: &LayerPass, item: &LayerItem, materials: &mut dyn Materials) -> Result<LayerDraw, LayerRefusal> {
-    if !planned(pass.layer) {
+    if !planned(pass.layer) && pass.layer != crate::layers_load::TRANSPARENT_LAYER {
         return Err(LayerRefusal::Layer(pass.layer));
     }
     let shader = item.key.shader;

@@ -120,28 +120,22 @@ fn read_vertices(mem: &dyn GuestRead, at: u32, quads: u32) -> Option<Vec<DecalVe
 /// bucket's chain from its head. `None` when the tables do not read at
 /// all (the view has no decal state yet).
 pub fn extract(mem: &dyn GuestRead, builder: &mut SceneBuilder) -> Result<Option<Decals>, BuildError> {
-    let (Some(groups), Some(header), Some(list)) = (
+    let Some(list) = mem.read_u32(CLUSTERS).filter(|&l| l != 0) else { return Ok(None) };
+    let (Some(count), Some(values)) = (word16(mem, list + 4), mem.read_u32(list + 0xc)) else { return Ok(None) };
+    let clusters: Vec<_> = (0..count).filter_map(|n| mem.read_u32(values + 4 * n).map(|v| v as u16)).collect();
+    extract_clusters(mem, &clusters, builder)
+}
+
+pub fn extract_clusters(mem: &dyn GuestRead, clusters: &[u16], builder: &mut SceneBuilder) -> Result<Option<Decals>, BuildError> {
+    let (Some(groups), Some(header)) = (
         mem.read_u32(GROUPS).filter(|&g| g != 0),
         mem.read_u32(DECALS).filter(|&d| d != 0),
-        mem.read_u32(CLUSTERS).filter(|&l| l != 0),
-    ) else {
-        return Ok(None);
-    };
-    let (Some(data), Some(count), Some(values)) = (
-        mem.read_u32(header + 0x44),
-        word16(mem, list + 4),
-        mem.read_u32(list + 0xc),
-    ) else {
-        return Ok(None);
-    };
+    ) else { return Ok(None) };
+    let Some(data) = mem.read_u32(header + 0x44) else { return Ok(None) };
     let mut seen = HashSet::new();
     let mut out = Decals::default();
     for mode in 0..MODES {
-        for n in 0..count {
-            let Some(cluster) = mem.read_u32(values + 4 * n).map(|v| v as u16) else {
-                out.remainder += 1;
-                continue;
-            };
+        for &cluster in clusters {
             if u32::from(cluster) >= BUCKET_CLUSTERS {
                 continue;
             }

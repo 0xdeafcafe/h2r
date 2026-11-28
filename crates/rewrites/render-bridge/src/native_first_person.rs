@@ -24,14 +24,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use guest_layout::entry::{Cx, EntryError, EntryFuture, EntryResult, Ret};
+use guest_layout::entry::{Cx, EntryError};
 use engine::render::light_gather::{first_person_effects, first_person_items};
 use scene_extract::layout::skip::{CURRENT_LAYER, CURRENT_LIST};
 use frame_scene::{FrameScene, View, ViewKind, ViewSlot};
 use timeline::native::{Metric, Stage};
 
-use crate::cut;
-use crate::frame_step;
 use crate::native_objects::NativeSet;
 use hooks::{BuildError, Builder, Feature, Manifest};
 
@@ -146,6 +144,11 @@ pub trait Host: Send + Sync {
         mode: u32,
         parts: &[u32],
     ) -> Outcome;
+    /// Submit the open first-person view to the native graph.
+    fn draw_frame(&self, _mem: &mut dyn GuestMemory, _scene: &FrameScene, _view: &View) {
+        panic!("one_frame: first-person scene host unavailable");
+    }
+
     /// Plans `parts` as [`Host::draw`] would, reserving and drawing
     /// nothing ([`probe`]): `drawn` the parts it would draw.
     fn plan(
@@ -376,6 +379,37 @@ fn count(out: &Outcome) {
     }
 }
 
+// Select the camera unit and compose its posed arms and weapon models
+// (0x165f16). The function writes model data only.
+const POSE_GATHER: u32 = 0x0003_d2c0;
+
+pub(crate) async fn frame_prepare(cx: &Cx) -> Result<(), EntryError> {
+    cx.call(guest_layout::entry::GuestCall::new(POSE_GATHER)).await?;
+    if cx.read(|m| m.u32(0x004c_1bd4))? != 0 {
+        match first_person_effects::run(cx, cx.entry().esp).await {
+            Ok(_) => {}
+            Err(first_person_effects::Stop::Entry(e)) => return Err(e),
+            Err(first_person_effects::Stop::Refused(why)) => panic!("one_frame: first-person effects: {why:?}"),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, camera: frame_scene::Camera) {
+    if mem.u32(0x004c_1bd4).expect("one_frame: unreadable first-person model count") == 0 {
+        return;
+    }
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        .expect("one_frame: missing first-person GPU host");
+    crate::scene_step::with_builder(|builder| {
+        builder.open_view(frame_scene::ViewKey { kind: ViewKind::FirstPerson, ..key }, camera)
+            .expect("one_frame: first-person view outside frame");
+        crate::native_scene_lists::append_viewmodels(mem, camera, builder);
+        let (scene, view) = builder.open().expect("one_frame: first-person view closed");
+        host.draw_frame(mem, scene, view);
+    });
+}
+
 pub struct NativeFirstPerson;
 
 impl Feature for NativeFirstPerson {
@@ -389,62 +423,8 @@ impl Feature for NativeFirstPerson {
         if !on(b.switches()) {
             return Ok(());
         }
+        b.calls_guest_slice(&[POSE_GATHER]);
         b.calls_guest_slice(first_person_effects::GUEST_CALLS);
-        // A cut (`crate::cut::OWN_PRODUCER`): every call is answered here,
-        // after the frame step's writes for it, and the body never runs.
-        let point = cut::point(&CUT);
-        b.raw()
-            .implement(point, "native_first_person_skip", move |cpu, ctx, addr| {
-                if addr != point.base {
-                    return original(cpu, ctx, addr);
-                }
-                hooks::entry::start_render(cpu, ctx, addr, |cx: Cx| -> EntryFuture { Box::pin(cut_call(cx)) })
-            })
-            .optional()
-            .context_only();
         Ok(())
     }
-}
-
-/// The original body at `addr`.
-fn original(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    if let Some(original) = ctx.runtime().resolve_original(addr) {
-        return Ok(original.invoke(cpu, ctx, addr));
-    }
-    let event = ctx.emit(runtime::Event::UnsupportedTarget {
-        pc: cpu.eip,
-        target: addr,
-        kind: runtime::abi::JUMP,
-        route: runtime::abi::ENTRY,
-    });
-    Ok(runtime::TransferAbi::fault(event))
-}
-
-/// One call of `0x0003fdf0` (the view in EAX, the call on the
-/// stack): the frame step's writes, the prologue, the first-person effects
-/// (`0x00174220`, [`first_person_effects::run`], whose particle updates
-/// are guest calls), then the items and their draws ([`finish`]).
-async fn cut_call(cx: Cx) -> EntryResult {
-    let entry = cx.entry();
-    let ret = Ret::new(CUT.abi_result, CUT.pop);
-    cx.write(|m| frame_step::before(m, CUT.name))?;
-    // The call is the stack's first argument; one that does not read is
-    // a drop, never a guest draw.
-    let Ok(call) = cx.arg(0) else {
-        count(&Outcome { drawn: 0, dropped: vec![(Dropped::Unreadable, 1)] });
-        return Ok(ret);
-    };
-    if !cx.write(|m| begin(m)) {
-        count(&Outcome { drawn: 0, dropped: vec![(Dropped::Items, 1)] });
-    } else {
-        match first_person_effects::run(&cx, entry.esp).await {
-            Ok(_) => {}
-            Err(first_person_effects::Stop::Entry(e)) => return Err(e),
-            Err(first_person_effects::Stop::Refused(_)) => {
-                count(&Outcome { drawn: 0, dropped: vec![(Dropped::Effects, 1)] });
-            }
-        }
-    }
-    cx.write(|m| finish(m, entry.eax, call));
-    Ok::<_, EntryError>(ret)
 }

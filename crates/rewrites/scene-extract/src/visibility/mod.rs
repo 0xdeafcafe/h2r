@@ -130,6 +130,15 @@ pub struct GraphCache {
     placements: Option<placements::Index>,
 }
 
+/// The world and object stages share the same portal windows.
+pub struct GameSections {
+    pub start: u16,
+    pub clusters: Vec<u16>,
+    pub placements: Vec<u16>,
+    pub objects: Vec<u32>,
+    pub clip: objects::Clip,
+}
+
 impl GraphCache {
     pub fn graph(
         &mut self,
@@ -158,6 +167,44 @@ impl GraphCache {
             Some(Err(why)) => Err(*why),
             None => Err(Decline::Unread),
         }
+    }
+
+    /// Flood the view directly from its record, before any guest visibility
+    /// list exists. Keep rigid placements admitted through any portal window.
+    pub fn game_sections(
+        &mut self, mem: &dyn GuestRead, epoch: u64, camera: &RenderCamera,
+    ) -> Result<GameSections, Decline> {
+        // 0x2b720 retains the last valid leaf/cluster pair while the
+        // eye crosses solid BSP. The frame publishes its selected pair.
+        let start = mem.read_u32(0x004b_9ee4).ok_or(Decline::Unread)? as u16;
+        if start == u16::MAX {
+            return Ok(GameSections {
+                start, clusters: Vec::new(), placements: Vec::new(), objects: Vec::new(),
+                clip: objects::Clip::Frusta(frusta::WindowFrusta::default()),
+            });
+        }
+        let bsp = mem.read_u32(guest::ACTIVE_STRUCTURE).ok_or(Decline::Unread)?;
+        let graph = self.graph(mem, epoch, bsp)?;
+        let lens = flood::Lens::new(camera).ok_or(Decline::Camera)?;
+        let open = guest::open_portals(mem, graph.portals.len())?;
+        let reached = flood::flood(graph, &lens, &guest::tuning(mem)?, &open, start)?;
+        let inputs = guest::window_inputs(mem, camera.far, None)?;
+        let windows = frusta::WindowFrusta::build(&reached.windows, &lens, &inputs);
+        if self.placements.is_none() {
+            self.placements = placements::Index::read(mem, bsp);
+        }
+        let index = self.placements.as_ref().ok_or(Decline::Layout)?;
+        let placements = index.visible(&windows).into_iter().collect();
+        let clip = objects::Clip::Frusta(windows);
+        let list = mem.read_u32(MAIN_VIS + engine::render_loop::occlusion::guest::VIS_OBJECTS)
+            .filter(|&p| p != 0).ok_or(Decline::Unread)?;
+        let view = guest::ViewInputs {
+            structure: bsp, mode: 0, start, frusta: 1, flags: 0,
+            capacity: mem.read_u32(list).ok_or(Decline::Unread)? as usize,
+        };
+        let world = guest::object_world(mem, &view, &reached.clusters)?;
+        let objects = objects::object_set_with_clip(&world, &reached, &clip)?;
+        Ok(GameSections { start, clusters: reached.clusters, placements, objects, clip })
     }
 
     /// Placement spheres reached through the wide portals only. Also

@@ -2,7 +2,7 @@
 //! (docs/graphics/retire-d3d-display.md, "The frame tail"): its copy and
 //! composite as overlay items. The guest's tail is cut with the frame
 //! that called it (docs/graphics/render-loop.md, "One frame"); [`setup`]
-//! and [`finish`] are its producer, for the one frame to call.
+//! and [`finish`] produce the overlay at the end of the game views.
 //!
 //! The guest's body (Code, `0x00013b90..0x00013c17`):
 //!
@@ -25,9 +25,8 @@
 //! under it do not run. The copy's success is `0x0001fd00`'s write, a
 //! pass the host did not place `0x0001fcd0`'s.
 //!
-//! A tail [`setup`] does not cover is named: `target` (the view's target
-//! is not target 0, or target 0 is not the bound one), `size`, `window`,
-//! `blend`, `unread`. A pass the host did not place counts
+//! A tail [`setup`] cannot draw names the display rectangle, blend, or
+//! unread input. A pass the host did not place counts
 //! `frame_tail_refused_pass`, and a hold or held texture the GPU refused
 //! `frame_tail_refused_hold` ([`refused`]).
 
@@ -142,28 +141,18 @@ pub struct Setup {
     pub blend: OverlayBlend,
 }
 
-/// The tail's target and state, or the case it does not cover. The copy
-/// reads and the composite writes the view's target `[0x004858b8]`
-/// (`0x00014bc0`): covered when that is target 0 and target 0's colour
-/// `[0x0050935c]` is the bound one (the target select's cache
-/// `[0x0051f3f4]`), so the overlay draws where the guest's quads would.
+/// Freeze the complete native scene after its last view. Its logical extent
+/// comes from the display rectangle that the view builder divided among seats.
 pub fn setup(mem: &dyn GuestMemory) -> Result<Setup, &'static str> {
-    let unread = |_| "unread";
-    if mem.u32(VIEW_TARGET).map_err(unread)? as u16 != 0
-        || mem.u32(crate::native_targets::CACHE_COLOUR).map_err(unread)? != mem.u32(TARGET0_COLOUR).map_err(unread)?
-    {
-        return Err("target");
+    let screen = engine::view_records::SCREEN;
+    let edge = |offset| mem.u16(screen + offset).map(|v| i32::from(v as i16)).map_err(|_| "unread");
+    let width = edge(6)? - edge(2)?;
+    let height = edge(4)? - edge(0)?;
+    if width <= 0 || height <= 0 {
+        return Err("display rectangle");
     }
-    let size = target0_size(mem).map_err(unread)?;
-    if size.0 == 0 || size.1 == 0 {
-        return Err("size");
-    }
-    let window = read_window(mem).map_err(unread)?;
-    let [x0, y0, x1, y1] = window;
+    let window = [0.0, 0.0, width as f32, height as f32];
     let ro = Ro(mem);
-    if !(0.0 <= x0 && x0 < x1 && x1 <= size.0 as f32 && 0.0 <= y0 && y0 < y1 && y1 <= size.1 as f32) {
-        return Err("window");
-    }
     let blend = match Blend::read(&ro, COMPOSITE_BLEND).ok_or("blend")? {
         Blend::Off => OverlayBlend::Off,
         // A constant factor names the device's blend colour, which the
@@ -173,7 +162,7 @@ pub fn setup(mem: &dyn GuestMemory) -> Result<Setup, &'static str> {
         }
         Blend::On { source, dest, equation } => OverlayBlend::On { source, dest, equation },
     };
-    Ok(Setup { size: [size.0, size.1], window, blend })
+    Ok(Setup { size: [width as u32, height as u32], window, blend })
 }
 
 /// Target 0's size as `0x0001dd60` gives it: the table's, or 640 by 480
@@ -183,12 +172,6 @@ pub(crate) fn target0_size(mem: &dyn GuestMemory) -> Result<(u32, u32), MemFault
         return Ok((mem.u32(TARGETS + 0x80)?, mem.u32(TARGETS + 0x84)?));
     }
     Ok((640, 480))
-}
-
-/// Halo's window `(left, top, right, bottom)`.
-fn read_window(mem: &dyn GuestMemory) -> Result<[f32; 4], MemFault> {
-    let short = |at: u32| -> Result<f32, MemFault> { Ok(f32::from(mem.u16(at)? as i16)) };
-    Ok([short(WINDOW + 2)?, short(WINDOW)?, short(WINDOW + 6)?, short(WINDOW + 4)?])
 }
 
 /// `0x00022070`'s alpha for fade `fade` and exponent `exponent` (Code,
@@ -348,7 +331,6 @@ mod tests {
     use frame_scene::OverlayKind;
 
     const AT: u32 = 0x0050_0000;
-    const SURFACE: u32 = 0x0060_0000;
 
     #[derive(Default)]
     struct Device {
@@ -377,14 +359,7 @@ mod tests {
         m.set_u32(FLOOR, 0.0f32.to_bits()).unwrap();
         m.set_u32(ONE, 1.0f32.to_bits()).unwrap();
         m.set_u32(ALPHA_SCALE, 255.0f32.to_bits()).unwrap();
-        m.set_u32(TARGET0_COLOUR, SURFACE).unwrap();
-        m.set_u32(crate::native_targets::CACHE_COLOUR, SURFACE).unwrap();
-        let target0 = TARGETS;
-        m.set_u32(target0 + 0x80, 640).unwrap();
-        m.set_u32(target0 + 0x84, 480).unwrap();
-        m.set_u32(target0 + 0x88, SURFACE).unwrap();
-        // The window: top 0, left 0, bottom 480, right 640.
-        let w = WINDOW;
+        let w = engine::view_records::SCREEN;
         m.set_u32(w, 0).unwrap();
         m.set_u32(w + 4, 480 | 640 << 16).unwrap();
         let mode = 4 * u32::from(COMPOSITE_BLEND);
@@ -470,10 +445,8 @@ mod tests {
             setup(&m).err()
         };
         assert_eq!(refused(&|_| {}), None);
-        assert_eq!(refused(&|m| m.set_u32(VIEW_TARGET, 2).unwrap()), Some("target"), "another view target");
-        assert_eq!(refused(&|m| m.set_u32(crate::native_targets::CACHE_COLOUR, 0x0061_0000).unwrap()), Some("target"), "target 0 not bound");
-        assert_eq!(refused(&|m| m.set_u32(WINDOW + 4, 480 | 700 << 16).unwrap()), Some("window"), "past the target");
-        assert_eq!(refused(&|m| m.set_u32(WINDOW, 640 << 16).unwrap()), Some("window"), "empty");
+        let at = engine::view_records::SCREEN;
+        assert_eq!(refused(&|m| m.set_u32(at + 4, 0).unwrap()), Some("display rectangle"));
         let mode = 4 * u32::from(COMPOSITE_BLEND);
         assert_eq!(refused(&|m| m.set_u32(native_render::hud::BLEND_SOURCE + mode, 0x8001).unwrap()), Some("blend"), "a constant factor");
     }

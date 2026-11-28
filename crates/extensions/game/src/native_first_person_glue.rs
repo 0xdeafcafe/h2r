@@ -290,6 +290,58 @@ impl Host for Glue {
         settle(plan.refused, plan.draws.len(), committed)
     }
 
+    fn draw_frame(&self, mem: &mut dyn GuestMemory, scene: &frame_scene::FrameScene, view: &frame_scene::View) {
+        let Some(set) = self.native(mem, false) else { return };
+        let (models, running) = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(state) = state.as_ref().filter(|s| s.generation == set.generation
+                && s.map_generation == render_bridge::native_map_work::generation()) else { return };
+            (Arc::clone(&state.models), state.worker.as_ref().is_some_and(|w| w.running()))
+        };
+        let states = crate::native_objects_glue::opaque_states();
+        let time = native_render::layer_pass::render_time(&Ro(mem));
+        let mut draws = Vec::new();
+        {
+            let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
+            for instance in scene.instances_of(view) {
+                if !set.definitions.contains_key(&(instance.model as u16)) {
+                    if let Some(why) = models.failed.lock().unwrap_or_else(|e| e.into_inner()).get(&instance.model) {
+                        panic!("one_frame: first-person model {:#x} failed to load: {why}", instance.model);
+                    }
+                    if !running {
+                        panic!("one_frame: first-person model {:#x} loader stopped", instance.model);
+                    }
+                    self.want(instance.model);
+                    continue;
+                }
+                let lit = lit.as_ref().expect("one_frame: first-person geometry unavailable");
+                for part in scene.parts_of(instance) {
+                    let draw = lit.plan_part_of(instance.model, scene, instance, part, &states, time,
+                        view.structure_parameters.as_ref()).unwrap_or_else(|why| {
+                            panic!("one_frame: first-person model {:#x} part {:?}: {why}", instance.model, part.key)
+                        });
+                    draws.push((instance.model, draw));
+                }
+            }
+            if !draws.is_empty() {
+                let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
+                if !lit.as_mut().expect("one_frame: first-person geometry unavailable")
+                    .frame_pipelines_ready(&gpu, colour, depth, &draws)
+                    .unwrap_or_else(|why| panic!("one_frame: first-person pipeline: {why}"))
+                {
+                    return;
+                }
+            }
+        }
+        if !draws.is_empty() {
+            let texaccum = crate::native_objects_glue::frame_accumulation(&draws);
+            native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
+                slot: frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view.key.view },
+                stage: Box::new(FirstPersonPass { models, draws, texaccum }),
+            });
+        }
+    }
+
     /// The held cut's check (`render_bridge::native_first_person::check`):
     /// the parts planned as [`Host::draw`] plans them, with their
     /// pipelines warm, reserving and drawing nothing.
@@ -360,7 +412,7 @@ impl Glue {
         let pass = Box::new(FirstPersonPass {
             models: Arc::clone(gpu),
             draws: draws.to_vec(),
-            texaccum,
+            texaccum: texaccum.map(|t| t.size),
         });
         let view = mem
             .u32(engine::render_loop::occlusion::guest::VIEW_INDEX)
@@ -631,8 +683,8 @@ fn count_refusal(why: &str) {
 struct FirstPersonPass {
     models: Arc<Models>,
     draws: Vec<(u32, PlannedDraw)>,
-    /// The texture accumulation target, when a draw samples it.
-    texaccum: Option<native_render::world_layers::Texaccum>,
+    /// Logical dimensions used by engine texture 3.
+    texaccum: Option<(u32, u32)>,
 }
 
 impl FirstPersonPass {
@@ -654,9 +706,7 @@ impl FirstPersonPass {
             return Err("planned first-person geometry unavailable");
         }
         let view = ViewInputs { size: target.size, ..*request };
-        if self.texaccum.is_some() {
-            unimplemented!("first person: accumulation level for the stage");
-        }
+        let accumulation = crate::native_objects_glue::texaccum_level(target, self.texaccum)?;
         let draws = lit.draws(
             &target.device,
             &target.queue,
@@ -667,7 +717,7 @@ impl FirstPersonPass {
             &view,
             crate::native_world_glue::projection_factor(),
             &self.draws,
-            None,
+            accumulation,
         )?;
         Ok(draws)
     }
@@ -675,6 +725,10 @@ impl FirstPersonPass {
 
 impl native_render::stage::Stage for FirstPersonPass {
     fn name(&self) -> &'static str { "first_person" }
+
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        self.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().collect()
+    }
 
     fn record(
         &mut self,

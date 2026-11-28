@@ -193,6 +193,10 @@ pub fn screen_effect(mem: &mut dyn GuestMemory, eax: u32, esp: u32, fp: Fp) -> u
     EFFECTS.fetch_add(1, Ordering::Relaxed);
     let call = screen_call(&*mem, eax, esp).unwrap_or_else(|_| unhandled("screen effect args"));
     crate::scene_step::post_effect(&*mem, call.datum, call.values, call.columns, call.rows);
+    draw_effect(mem, call, fp)
+}
+
+pub(crate) fn draw_effect(mem: &mut dyn GuestMemory, call: ScreenEffect, fp: Fp) -> u32 {
     let values = (0..4)
         .map(|i| mem.u32(call.values.wrapping_add(4 * i)))
         .collect::<Result<Vec<_>, _>>()
@@ -205,7 +209,7 @@ pub fn screen_effect(mem: &mut dyn GuestMemory, eax: u32, esp: u32, fp: Fp) -> u
         EFFECTS_ENDED.fetch_add(1, Ordering::Relaxed);
         u32::MAX
     } else {
-        eax
+        call.datum
     }
 }
 

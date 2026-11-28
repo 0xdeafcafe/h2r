@@ -299,20 +299,29 @@ impl VisibleList {
 
 fn candidates(m: &dyn GuestMemory) -> Result<Vec<VisibleLight>> {
     let list = super::guest::List::read(m, ptr(m, CANDIDATES)?)?;
-    let mut out = Vec::new();
     if list.count == 0 {
+        return Ok(Vec::new());
+    }
+    let column = list.column(m, 0xc)?;
+    let handles = (0..list.count as u32)
+        .map(|i| Ok(m.u32(at(column, 4 * i)?)?))
+        .collect::<Result<Vec<_>>>()?;
+    candidate_rows(m, &handles)
+}
+
+fn candidate_rows(m: &dyn GuestMemory, handles: &[u32]) -> Result<Vec<VisibleLight>> {
+    let mut out = Vec::new();
+    if handles.is_empty() {
         return Ok(out);
     }
     let lights = lights(m)?;
     let tags = ptr(m, TAGS)?;
-    let handles = list.column(m, 0xc)?;
     let [x, y, z, w] = PROJECTION_DEPTH;
     let [x, y, z, w] = [m.f32(x)?, m.f32(y)?, m.f32(z)?, m.f32(w)?];
     let min = m.f32(MIN_DEPTH)?;
     let scale = m.f32(PIXEL_SCALE)?;
     let factor = m.f32(SIZE_FACTOR)?;
-    for index in 0..list.count as u32 {
-        let handle = m.u32(at(handles, index * 4)?)?;
+    for &handle in handles {
         if handle == NONE {
             continue;
         }
@@ -361,7 +370,19 @@ fn candidates(m: &dyn GuestMemory) -> Result<Vec<VisibleLight>> {
 /// [`CANDIDATE_ROWS`] rows).
 pub fn list(m: &dyn GuestMemory, output: u32, fpu: Fpu) -> Result<VisibleList> {
     fp_supported(fpu)?;
-    let mut rows = candidates(m)?;
+    let mut list = rank(m, candidates(m)?)?;
+    list.writes.array(output, list.rows.iter().flat_map(|r| r.encode()).collect());
+    Ok(list)
+}
+
+/// The same history and fade for handles supplied by the native portal flood.
+/// Only history writes remain when there is no guest output row buffer.
+pub fn from_handles(m: &dyn GuestMemory, handles: &[u32], fpu: Fpu) -> Result<VisibleList> {
+    fp_supported(fpu)?;
+    rank(m, candidate_rows(m, handles)?)
+}
+
+fn rank(m: &dyn GuestMemory, mut rows: Vec<VisibleLight>) -> Result<VisibleList> {
 
     let frame = m.u32(FRAME)?;
     let view = m.i32(VIEW_INDEX)?.clamp(0, 3) as u32;
@@ -386,6 +407,5 @@ pub fn list(m: &dyn GuestMemory, output: u32, fpu: Fpu) -> Result<VisibleList> {
     }
     let mut writes = Writes::new();
     history.encode(history_addr, &mut writes);
-    writes.array(output, rows.iter().flat_map(|r| r.encode()).collect());
     Ok(VisibleList { view, frame, history, rows, count: count as u32, writes })
 }

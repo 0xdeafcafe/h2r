@@ -6,6 +6,8 @@ mod palette;
 mod residency;
 mod sections;
 mod staged;
+mod viewmodels;
+pub(crate) use viewmodels::append as append_viewmodels;
 
 use records::ObjectRecord;
 use sections::Prepared;
@@ -395,14 +397,29 @@ pub struct DisplayGeometry<'a> {
 pub fn display_model(
     m: &dyn GuestMemory, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
 ) -> Option<(frame_scene::ObjectFrame, u32, Vec<DisplaySection>)> {
-    display_model_inner(m, handle, lod, geometry).ok()
+    let mut models = model_records(m, handle, lod, geometry, false).ok()?;
+    (models.len() == 1).then(|| models.pop().unwrap())
 }
 
-fn display_model_inner(
+type ModelSections = (frame_scene::ObjectFrame, u32, Vec<DisplaySection>);
+
+/// The root and its drawable attachments, in record order. A suppressed
+/// object or one without a selected model contributes no records.
+pub fn frame_models(
+    m: &dyn GuestMemory, handle: u32, lod: LodDetail,
+) -> std::result::Result<Vec<ModelSections>, String> {
+    model_records(m, handle, lod, None, true).map_err(|why| format!("{why:?}"))
+}
+
+fn model_records(
     m: &dyn GuestMemory, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
-) -> Result<(frame_scene::ObjectFrame, u32, Vec<DisplaySection>)> {
+    attachments: bool,
+) -> Result<Vec<ModelSections>> {
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let body = objects.body(m, handle)?;
+    if sections::suppressed(m, objects, handle)? {
+        return Ok(Vec::new());
+    }
     let (centre, radius, pixels, distance) = projected(m, body)?;
     let scene = Scene {
         tags: ptr(m, TAGS)?, objects, frame: m.u32(FRAME)?, vis: MAIN_VIS,
@@ -411,7 +428,10 @@ fn display_model_inner(
     let (opacity, _) = lod_bytes(m, scene.tags, handle, body, distance, radius)?;
     // The display gather supplies the object set, without the optional
     // secondary clipping plane, restriction list, or cluster subpart mask.
-    if opacity != u8::MAX || m.u32(at(body, 0x14)?)? != NONE
+    if opacity == 0 {
+        return Ok(Vec::new());
+    }
+    if opacity != u8::MAX || (!attachments && m.u32(at(body, 0x14)?)? != NONE)
         || m.u32(at(MAIN_VIS, VIS_FLAGS)?)? & 0x201 != 0
         || m.u8(at(body, 7)?)? & 0x80 != 0
     {
@@ -426,7 +446,6 @@ fn display_model_inner(
     let mut overlay = Staged::new(m);
     overlay.set_u32(palette::PALETTE_CURSOR, 0)?;
     let prepared = sections::prepare(&mut overlay, scene, handle, state)?;
-    let [model] = prepared.models.as_slice() else { return Err(Refusal::ObjectModel) };
     if prepared.first_person || prepared.overlay.is_some() || prepared.function_overlay.is_some()
         || prepared.variant_overlays.iter().any(Option::is_some)
     {
@@ -436,16 +455,28 @@ fn display_model_inner(
     // fresh display record. The palette still respects the live model cache.
     overlay.set_u32(records::COUNT, 0)?;
     overlay.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
-    Walk { scene, ancestors: Vec::new() }.emit(&mut overlay, &prepared, state, true)?;
+    let mut walk = Walk { scene, ancestors: Vec::new() };
+    if attachments {
+        walk.visit(&mut overlay, handle, &prepared, state, true, false)?;
+    } else {
+        walk.emit(&mut overlay, &prepared, state, true)?;
+    }
     let count = overlay.u32(records::COUNT)?;
     let read = crate::native_world::Mem(&mut overlay);
     use scene_extract::layout::object_lighting::LightingRead;
-    let mut frame = native_render::objects::read_object(&read, handle).ok_or(Refusal::ObjectModel)?;
-    frame.lighting = Some(frame_scene::Lighting::read(&read, model.lighting).ok_or(Refusal::Lighting)?);
-    let mut sections = Vec::new();
+    use native_render::{camera::GuestRead, object_nodes, objects, skip};
+    let mut models: Vec<ModelSections> = Vec::new();
     for i in 0..count {
-        use native_render::{camera::GuestRead, object_nodes, skip};
         let addr = skip::RENDER_RECORDS + i * skip::RENDER_RECORD_SIZE;
+        let model = read.read_u32(addr + object_nodes::RECORD_MODEL).ok_or(Refusal::Layout)?;
+        let lighting = read.read_u32(addr + objects::RECORD_LIGHTING).ok_or(Refusal::Lighting)?;
+        let owner = read.read_u32(lighting).ok_or(Refusal::Lighting)?;
+        if models.last().is_none_or(|(object, datum, _)| (object.handle, *datum) != (owner, model)) {
+            let mut frame = objects::read_object(&read, owner).ok_or(Refusal::ObjectModel)?;
+            frame.lighting = Some(frame_scene::Lighting::read(&read, lighting).ok_or(Refusal::Lighting)?);
+            models.push((frame, model, Vec::new()));
+        }
+        let (_, _, sections) = models.last_mut().expect("the record opened its model");
         let word = read.read_u32(addr).ok_or(Refusal::Layout)?;
         if word & (native_render::object_walk::RECORD_AUX_STATE | native_render::object_walk::RECORD_STENCIL_MARK) != 0 {
             return Err(Refusal::Unsupported);
@@ -457,7 +488,7 @@ fn display_model_inner(
             rows: object_nodes::node_rows(&read, addr).map_err(|_| Refusal::Palette)?,
         });
     }
-    Ok((frame, model.datum, sections))
+    Ok(models)
 }
 
 struct Walk<'a> {
@@ -478,6 +509,12 @@ impl Walk<'_> {
         let mut emit = true;
         if !prepared.models.is_empty() && !overlay_only {
             let mut group_set = false;
+            if self.scene.private && state.group_counter == 0
+                && (prepared.overlay.is_some() || prepared.function_overlay.is_some()
+                    || prepared.variant_overlays.iter().any(Option::is_some))
+            {
+                return Err(Refusal::Unsupported);
+            }
             if let Some(overlay) = &prepared.function_overlay {
                 state.group_depth = self.depth(m, state.centre)?;
                 Self::allocate_group(m, &mut state, 3)?;
@@ -887,6 +924,20 @@ mod setup_tests {
         publish(&mut m, out);
         assert_eq!(m.u32(MAIN_COUNT).unwrap(), 2);
         assert_eq!([pose(&m, ROOT), pose(&m, CHILD)], before);
+    }
+
+    #[test]
+    fn frame_models_distinguishes_attachments_hidden_objects_and_invalid_models() {
+        let (mut m, _) = fixture();
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail).unwrap();
+        let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
+        assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
+        m.put_u8(OBJECT_SLOTS + 2, 0x10);
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail).unwrap().is_empty());
+        m.put_u8(OBJECT_SLOTS + 2, 0).put_u32(DEFINITION + 0x38, NONE);
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail).unwrap().is_empty());
+        m.put_u32(DEFINITION + 0x38, 0xdead_beef);
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail).is_err());
     }
 
     #[test]

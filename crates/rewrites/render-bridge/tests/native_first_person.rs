@@ -20,18 +20,12 @@ const MODEL: u32 = 0xe200_0001;
 const SHADER: u32 = 0x10;
 
 #[test]
-fn the_plan_places_the_cut_when_on() {
+fn the_plan_keeps_the_pose_gather_for_the_frame() {
     let mut on = Registry::new(Switches::defaults());
     on.add(&NativeFirstPerson).unwrap();
     let plan = on.build(&Base).unwrap();
-    // The entry is the feature's, and the body never runs.
-    assert!(plan.text().contains("native_first_person_skip"));
-    let chain = plan
-        .chains
-        .values()
-        .find(|c| c.point.base == 0x0003_fdf0)
-        .expect("the cut's point is in the plan");
-    assert!(chain.render_thread().is_ok());
+    assert!(plan.calls_guest.contains_key(&0x0003_d2c0));
+    assert!(!plan.chains.contains_key(&0x0003_fdf0));
 }
 
 #[test]

@@ -58,7 +58,7 @@ impl Glue {
         } else {
             None
         };
-        push_objects(u32::from(view.key.view), ObjectsPass { slot: frame_scene::ViewSlot::OpaqueBase, models, draws, texaccum });
+        push_objects(u32::from(view.key.view), ObjectsPass { slot: frame_scene::ViewSlot::OpaqueBase, models, draws, texaccum: texaccum.map(|t| t.size) });
         Some(())
     }
 }

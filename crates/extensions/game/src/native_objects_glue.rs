@@ -34,6 +34,9 @@ use crate::native_map::{self, NativeMap};
 use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, palettes_hold, scene_load_palettes, stage_palette};
 
 mod display;
+mod sky;
+mod frame;
+pub(crate) use frame::opaque_states;
 pub(crate) mod model_view;
 mod palette;
 pub(crate) use palette::{palette_counters, palette_ready};
@@ -79,6 +82,7 @@ struct ModelCoverage {
 
 #[derive(Default)]
 struct Models {
+    skies: HashMap<TagId, Result<Vec<sky::Section>, String>>,
     retire: Option<native_map::RetireQueue>,
     sun_models: Option<native_render::sun_casters::SharedModels>,
     lit: Mutex<Option<LitObjects>>,
@@ -542,6 +546,14 @@ fn refresh_models(
 }
 
 impl Host for Glue {
+    fn frame_sky(&self, mem: &dyn GuestMemory, model: u32, inputs: frame_scene::LayerInputs, scene: &mut frame_scene::SceneBuilder) {
+        sky::draw(self, mem, TagId(model), inputs, scene);
+    }
+
+    fn frame_objects(&self, mem: &dyn GuestMemory, handles: &[u32], lod: render_bridge::native_scene_lists::LodDetail, scene: &mut frame_scene::SceneBuilder) {
+        self.draw_frame_objects(mem, handles, lod, scene);
+    }
+
     fn retire_map(&self) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let retired = if state.as_ref().is_some_and(|s| s.generation != native_map_work::generation()) {
@@ -642,7 +654,7 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, models: Arc::clone(&models), draws, texaccum });
+        push_objects(view, ObjectsPass { slot, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size) });
         Ok(())
     }
 }
@@ -650,7 +662,14 @@ impl Glue {
 /// Pushes an objects stage in view `view`'s opaque slot.
 fn push_objects(view: u32, pass: ObjectsPass) {
     native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
-        slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view as u8 },
+        slot: frame_types::SlotAt {
+            slot: match pass.slot {
+                ViewSlot::OpaqueBase => frame_types::Slot::Opaque,
+                ViewSlot::Late => frame_types::Slot::AfterLights,
+                slot => panic!("objects: unexpected view slot {slot:?}"),
+            },
+            view: view as u8,
+        },
         stage: Box::new(pass),
     });
 }
@@ -1346,7 +1365,8 @@ fn load_objects(
         .filter(|tag| tags::object::is_object_group(tag.group) && !prioritized.contains(&tag.id))
         .map(|tag| tag.id));
     let owns = |s: &MapState| s.owns(job, native_map_work::generation());
-    if definitions.is_empty() {
+    let sky_models = sky::model_ids(&opened);
+    if definitions.is_empty() && sky_models.is_empty() {
         let current = state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns);
         if current {
             native_map_work::map_stage_empty(generation, name, native_map_work::Stage::Objects);
@@ -1410,12 +1430,16 @@ fn load_objects(
             }
         }
     }
+    let skies = sky_models.into_iter().map(|mode| {
+        (mode, sky::load(&mut opened, mode, &device, &queue, &mut lit))
+    }).collect();
     let loaded = index.len();
     if lit.is_some() {
         // Flush queued texture writes before offering the models for draws.
         queue.submit([]);
     }
     let models = Arc::new(Models {
+        skies,
         retire: Some(retire),
         lit: Mutex::new(lit),
         coverage: RwLock::new(coverage.into_iter().filter_map(|(mode, result)| Some((mode, result.ok()?))).collect()),
@@ -1916,17 +1940,20 @@ struct ObjectsPass {
     models: Arc<Models>,
     /// The planned draws with their model index.
     draws: Vec<(u32, PlannedDraw)>,
-    /// Guest descriptor captured at the same boundary as the draws.
-    texaccum: Option<native_render::world_layers::Texaccum>,
+    /// Logical dimensions used by engine texture 3.
+    texaccum: Option<(u32, u32)>,
 }
 
 impl native_render::stage::Stage for ObjectsPass {
     fn name(&self) -> &'static str { "objects" }
 
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        self.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().collect()
+    }
+
     fn record(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
-        debug_assert_eq!(self.slot, ViewSlot::OpaqueBase);
         match self.packets(t, request) {
             Ok(draws) => native_render::stage::StageWork::Draws(draws),
             Err(why) => unimplemented!("objects: {why}"),
@@ -1938,9 +1965,7 @@ impl ObjectsPass {
     fn packets(
         &self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
-        if self.texaccum.is_some() {
-            unimplemented!("objects: accumulation level for the stage");
-        }
+        let accumulation = texaccum_level(t, self.texaccum)?;
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
         if self.draws.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
@@ -1951,9 +1976,16 @@ impl ObjectsPass {
         }
         let view = ViewInputs { size: t.size, ..*request };
         let draws = lit.draws(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            crate::native_world_glue::projection_factor(), &self.draws, None)?;
+            crate::native_world_glue::projection_factor(), &self.draws, accumulation)?;
         Ok(draws)
     }
+}
+
+/// The graph's logical dimensions for object programs sampling engine texture 3.
+pub(crate) fn frame_accumulation(draws: &[(u32, PlannedDraw)]) -> Option<(u32, u32)> {
+    draws.iter().any(|(_, draw)| draw.texaccum).then(|| {
+        native_render::frame_graph::targets::game(1).expect("object accumulation target").size
+    })
 }
 
 /// The texture accumulation level a pass sampling `target` (the guest's
@@ -1964,14 +1996,14 @@ impl ObjectsPass {
 /// an error when the level is not given or is one of the attachments
 /// the pass draws into (the layer that accumulates into it).
 pub(crate) fn texaccum_level(
-    t: &gfx::external::ExternalAttachments, target: Option<native_render::world_layers::Texaccum>,
+    t: &gfx::external::ExternalAttachments, size: Option<(u32, u32)>,
 ) -> Result<Option<Texaccum<'_>>, &'static str> {
-    let Some(target) = target else { return Ok(None) };
+    let Some(guest_size) = size else { return Ok(None) };
     let level = t.sampled.first().and_then(Option::as_ref).ok_or("object texture accumulation unavailable")?;
     if level.view.texture() == t.color.texture() || level.view.texture() == t.depth.texture() {
         return Err("object texture accumulation is an attachment");
     }
-    Ok(Some(Texaccum { view: &level.view, guest_size: target.size }))
+    Ok(Some(Texaccum { view: &level.view, guest_size }))
 }
 
 /// The texture accumulation target a pass whose draws sample it binds,

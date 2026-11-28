@@ -222,7 +222,14 @@ struct Glue {
     state: State,
 }
 
+mod frame;
+
 impl Host for Glue {
+    fn frame_layer(&self, mem: &dyn GuestMemory, scene: &mut frame_scene::SceneBuilder, placements: &[u16],
+        layer: u8, inputs: frame_scene::LayerInputs) {
+        frame::draw(&self.state, mem, scene, placements, layer, inputs);
+    }
+
     fn ask(&self, mem: &mut dyn GuestMemory, layer: u32, caller: LayerCaller, scene: &FrameScene, left: &mut Left) -> Option<native_render::skip::Cleared> {
         self.ask_at(mem, layer, caller, scene, left, None, &mut Run::Refused)
     }
@@ -1401,7 +1408,7 @@ impl LayerViewPass {
     /// The packets of `runs`, in order: the structure's from the world's
     /// layer set, the objects' with the accumulation target's level.
     fn draws(&self, t: &ExternalAttachments, view: &ViewInputs) -> Result<ExternalDraws, &'static str> {
-        let texaccum = crate::native_objects_glue::texaccum_level(t, self.texaccum)?;
+        let texaccum = crate::native_objects_glue::texaccum_level(t, self.texaccum.map(|t| t.size))?;
         let mut out = ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() };
         for run in &self.runs {
             let draws = match run {
@@ -1520,7 +1527,7 @@ impl LayerViewPass {
                 let target = self.texaccum.ok_or("texture accumulation target unavailable")?;
                 Some(Texaccum { view: &c.view, guest_size: target.size })
             }
-            _ => crate::native_objects_glue::texaccum_level(t, self.texaccum)?,
+            _ => crate::native_objects_glue::texaccum_level(t, self.texaccum.map(|t| t.size))?,
         };
         let view_copy = copy.as_ref().filter(|_| self.object_draws().any(|d| d.view))
             .map(|c| Texaccum { view: &c.view, guest_size: view.guest_size });

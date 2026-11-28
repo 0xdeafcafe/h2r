@@ -1,32 +1,14 @@
-//! Scene objects drawn through resident render models and the game's pose
-//! and material inputs. The walk reads the sorted layer-3 entries before
-//! the guest prepares their draws. A complete span of objects returns
-//! directly from the geometry handler after GPU reservation. It uses the
-//! render context's snapshot of guest memory.
-//!
-//! Objects draw from the scene, in [`SLOT`]. An object the walk cannot
-//! take (an unreadable part, an interleaved span, a refused reservation)
-//! keeps its guest handler's draw ([`keep`]): it is counted
-//! `native_objects_walk_fallback` with its cause's `walk_*` column, and
-//! `scene_kept_3_object_<cause>` in `render.scene`. Nothing is dropped.
-//! Their setup (`OBJECT_RENDER_SETUP`) is Rust's where it can build the
-//! call and the guest's where it cannot (docs/graphics/native-objects.md,
-//! "Object setup").
-
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+//! Third-person objects drawn from the frame's visible handles and pose rows.
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use guest_layout::points;
 use frame_scene::{FrameScene, View, ViewKind, ViewSlot};
 use native_render::camera::GuestRead;
-use native_render::object_walk::{self, Entry, Run, SortedObjects};
+use native_render::object_walk::{Entry, Run};
 use native_render::objects::ItemKey;
-use native_render::world_layers::{Site, layer_site};
-use timeline::native::{Metric, ObjectWalk, ReservationCause, Stage, Timer};
+use timeline::native::{ObjectWalk, ReservationCause, Stage};
 
-use crate::native_world::Mem;
 use hooks::{BuildError, Builder, Feature, Manifest};
 
 pub mod before;
@@ -121,6 +103,16 @@ use crate::native_scene_lists::{LodDetail, ViewLodScale};
 
 /// What draws the objects: boot's glue over the GPU models and the device.
 pub trait Host: Send + Sync {
+    /// Add the visible handles and their mounted geometry to the open scene,
+    /// then enqueue the view's object stage.
+    fn frame_objects(&self, _mem: &dyn GuestMemory, _handles: &[u32], _lod: LodDetail, _scene: &mut frame_scene::SceneBuilder) {
+        panic!("one_frame: visible objects have no frame producer");
+    }
+
+    fn frame_sky(&self, _mem: &dyn GuestMemory, _model: u32, _inputs: frame_scene::LayerInputs, _scene: &mut frame_scene::SceneBuilder) {
+        panic!("one_frame: selected sky has no model producer");
+    }
+
     fn retire_map(&self) {}
 
     /// Start the tag-index load on map activation or a snapshot's first view.
@@ -178,176 +170,36 @@ pub trait Host: Send + Sync {
     }
 }
 
-struct WalkLayer {
-    kind: ViewKind,
-    list: u32,
-    base: u32,
-    counter: u32,
-    initialized: bool,
-    entries: Vec<Entry>,
-    runs: VecDeque<Run>,
-    display_lod: Option<LodDetail>,
-}
-
-thread_local! {
-    static WALK_LAYER: RefCell<Option<WalkLayer>> = const { RefCell::new(None) };
-}
-
 fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-fn begin_walk(mem: &mut dyn GuestMemory, ret: u32, lod: Option<ViewLodScale>) {
-    WALK_LAYER.with(|state| *state.borrow_mut() = None);
-    before::restore_pending(mem);
-    let kind = match layer_site(3, ret) {
-        Site::Scene => ViewKind::Game,
-        Site::AlternateView => ViewKind::Alternate,
-        _ => return,
-    };
-    use crate::native_layers::{Keep, in_body, leave};
-    let lightmap = native_render::skip::LIGHTMAP_LAYER;
-    let Some(host) = host() else {
-        leave(&Mem(mem), lightmap, Keep::Object, "walk_host");
-        return;
-    };
-    // Use the same map generation check as activation on snapshot loads.
-    host.preload(mem);
-    let display = lod.map_or(LodDetail::Retail, |lod| lod.display(mem));
-    if kind == ViewKind::Game
-        && let Some(view) = crate::scene_step::open_view(mem)
-        && view.display_visibility.as_ref().is_some_and(|v| !v.objects.is_empty())
-    {
-        host.draw_display_objects(mem, &view, display);
+pub(crate) fn frame_sky(mem: &mut dyn GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
+    use scene_extract::layout::sky_rows::{REST_COUNT, REST_MADE, sky_and_model};
+    if mem.u8(0x004b_9ee9)? == 0 || mem.u32(0x004b_9eec)? == u32::MAX {
+        return Ok(());
     }
-    let Some(list) = Mem(mem).read_u32(native_render::skip::CURRENT_LIST) else {
-        leave(&Mem(mem), lightmap, Keep::Object, "walk_list");
-        return;
-    };
-    // The walk draws or counts each object item at its handler, or the
-    // draw before the call did.
-    in_body(&Mem(mem), lightmap, Keep::Object);
-    let display_lod = lod.filter(|lod| lod.read(mem) != display).map(|_| display);
-    if before::at_layer(mem, &*host, kind, list, display_lod) {
-        return;
+    let (sky, model) = sky_and_model(&crate::native_world::Mem(mem)).expect("one_frame: selected sky model");
+    let nodes = mem.u32(model + 0x48)?;
+    if mem.u32(REST_COUNT)? != nodes {
+        mem.set_u32(REST_COUNT, nodes)?;
+        mem.set_u8(REST_MADE, 0)?;
+    } else if mem.u8(REST_MADE)? != 0 {
+        let mode = mem.u32(sky + 4)?;
+        let host = host().expect("one_frame: selected sky has no model host");
+        let inputs = scene_extract::layout::layer_inputs::read(&crate::native_world::Mem(mem));
+        crate::scene_step::with_builder(|scene| host.frame_sky(mem, mode, inputs, scene));
     }
-    WALK_LAYER.with(|state| {
-        *state.borrow_mut() = Some(WalkLayer {
-            kind,
-            list,
-            base: 0,
-            counter: 0,
-            initialized: false,
-            entries: Vec::new(),
-            runs: VecDeque::new(),
-            display_lod: lod.filter(|lod| lod.read(mem) != display).map(|_| display),
-        })
-    });
+    Ok(())
 }
 
-fn initialize_walk(layer: &mut WalkLayer, mem: &mut dyn GuestMemory, esp: u32, esi: u32) {
-    let _planning = Timer::start(Stage::Objects, Metric::PrepareNs);
-    layer.initialized = true;
-    let site = kept_site(layer.kind);
-    let Some(SortedObjects { base, current, counter, entries, causes }) = object_walk::read(&Mem(mem), layer.list, esp, esi) else {
-        before::end_layer();
-        // The sorted entries do not read: every object keeps its handler's
-        // draw, one count for the list as `native_layers::count_kept`'s.
-        ObjectWalk::Unreadable.count(1);
-        crate::native_layers::count_kept_as(site, 3, "unreadable", "list", 1);
-        return;
-    };
-    if let Some(host) = host() {
-        before::compare(&*mem, &*host, &entries, current);
-    }
-    ObjectWalk::PartAuxState.count(causes.aux_state);
-    ObjectWalk::PartSubparts.count(causes.subparts);
-    ObjectWalk::PartShaderFlag.count(causes.shader_flag);
-    ObjectWalk::PartArgument.count(causes.argument);
-    ObjectWalk::PartProgram.count(causes.program);
-    ObjectWalk::PartLayout.count(causes.layout);
-    if !crate::scene_step::objects(&*mem, layer.kind, &entries) {
-        // The scene holds none of them: each keeps its handler's draw.
-        let n = scene_refused(&entries[current.min(entries.len())..]);
-        ObjectWalk::Fallback.count(n);
-        crate::native_layers::count_kept_as(site, 3, "object", SCENE_REFUSED, n as u64);
+pub(crate) fn frame_objects(mem: &dyn GuestMemory, handles: &[u32]) {
+    if handles.is_empty() {
         return;
     }
-    let decision = object_walk::decide(&entries, current);
-    // Neither span is a run: each of its objects keeps its guest handler's
-    // draw as the handler comes up (`walk_geometry`, [`HandlerAt::Guest`]).
-    keep(site, ObjectWalk::Unsupported, decision.unsupported);
-    keep(site, ObjectWalk::Order, decision.interleaved);
-    layer.base = base;
-    layer.counter = counter;
-    layer.entries = entries;
-    layer.runs = decision.runs.into();
-}
-
-fn walk_geometry(c: &mut hooks::Call) -> Result<hooks::Flow, runtime::GuestFault> {
-    use hooks::Flow;
-    if WALK_LAYER.with(|state| state.borrow().is_none()) {
-        return Ok(Flow::Continue);
-    }
-    let rt = Arc::clone(c.ctx.runtime());
-    let mut mem = rt.memory();
-    let esp = c.cpu.esp;
-    let esi = c.cpu.esi;
-    let Ok(caller) = mem.u32(esp) else { return Ok(Flow::Continue) };
-    if caller != native_render::light_list::HANDLER_RETURN {
-        return Ok(Flow::Continue);
-    }
-    // Move the plan out while interacting with the device. No RefCell
-    // borrow survives an external boundary.
-    let Some(mut layer) = WALK_LAYER.with(|state| state.borrow_mut().take()) else {
-        return Ok(Flow::Continue);
-    };
-    if !layer.initialized {
-        initialize_walk(&mut layer, &mut *mem, esp, esi);
-    }
-    let mut consumed = false;
-    let stride = native_render::skip::ITEM_SIZE;
-    let counter = layer.counter;
-    // The slot the handler is at, when it is one of the walk's entries.
-    let slot = esi.checked_sub(layer.base).filter(|d| d % stride == 0).map(|d| (d / stride) as usize);
-    if handler_at(layer.entries.len(), layer.runs.front(), slot) == HandlerAt::Run {
-        let run = layer.runs.pop_front().expect("matched the front");
-        let skipped = (run.slots.len() - 1) as u32;
-        let remaining = (layer.entries.len() - run.slots.start) as u32;
-        let last = esi + skipped * stride;
-        let mut consume = |mem: &mut dyn GuestMemory| {
-            mem.u32(counter) == Ok(remaining)
-                && mem.u32(esp) == Ok(caller)
-                && mem.set_u32(counter, remaining - skipped).is_ok()
-        };
-        let first = run.slots.start;
-        let result = host().ok_or_else(|| {
-            // No host installed: nothing took the run.
-            Stage::Objects.reservation_cause(ReservationCause::Declined);
-            ObjectWalk::Reservation
-        }).and_then(|host| {
-            crate::scene_step::with_open(|view| {
-                host.draw_walk(&mut *mem, view, SLOT, first, &layer.entries[run.slots], layer.display_lod, &mut consume)
-            })
-        });
-        match result {
-            Ok(()) => {
-                c.cpu.esi = last;
-                ObjectWalk::Native.count(run.objects);
-                consumed = true;
-            }
-            // The host took nothing: the run's handlers draw it, from this
-            // one on (each later slot is [`HandlerAt::Guest`]).
-            Err(reason) => keep(kept_site(layer.kind), reason, run.objects),
-        }
-    }
-    WALK_LAYER.with(|state| *state.borrow_mut() = Some(layer));
-    if consumed {
-        drop(mem);
-        c.ret(engine::render_loop::layer::HANDLER_CLEANUP).map(Flow::Return)
-    } else {
-        Ok(Flow::Continue)
-    }
+    let host = host().expect("one_frame: visible objects have no model host");
+    let lod = VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()).map_or(LodDetail::Retail, |setting| setting.display(mem));
+    crate::scene_step::with_builder(|scene| host.frame_objects(mem, handles, lod, scene));
 }
 
 /// The cause of the objects a walk keeps when the scene step refuses
@@ -403,6 +255,7 @@ pub fn kept_site(kind: ViewKind) -> &'static str {
     }
 }
 
+static VIEW_LOD: Mutex<Option<ViewLodScale>> = Mutex::new(None);
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 /// Installs the host (boot). Without one nothing is skipped.
 pub fn set_host(host: Arc<dyn Host>) {
@@ -413,7 +266,6 @@ pub fn set_host(host: Arc<dyn Host>) {
 /// memory it was read from. The loaded item lists are the loaded
 /// render's, built again each frame.
 pub fn forget_pending() {
-    WALK_LAYER.with(|state| *state.borrow_mut() = None);
     before::forget();
 }
 
@@ -467,30 +319,7 @@ impl Feature for SceneObjects {
                 }
             })
             .after_feature(crate::native_map_work::ID);
-        let lod = self.0;
-        b.raw()
-            .observe_before(&points::LAYER_DRAW, "native_objects_skip", move |o| {
-                if crate::native_map_work::Stage::Objects.standing_down() {
-                    return;
-                }
-                let mut g = o.guest();
-                let ret = g.u32(o.cpu.esp).unwrap_or(0);
-                begin_walk(&mut *g, ret, lod);
-            })
-            .after_feature(crate::render_timing::ID)
-            .after_feature(crate::scene_step::ID)
-            .after_feature(crate::native_world::ID)
-            .context_only();
-        b.raw()
-            .before(&points::LIGHT_GEOMETRY_DRAW, "native_object_walk", walk_geometry)
-            .after_feature(crate::native_lights::ID)
-            .context_only();
-        b.raw()
-            .observe_before(&points::LAYER_END, "native_object_walk_end", |_| {
-                WALK_LAYER.with(|state| *state.borrow_mut() = None);
-                before::end_layer();
-            })
-            .context_only();
+        *VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()) = self.0;
         Ok(())
     }
 }

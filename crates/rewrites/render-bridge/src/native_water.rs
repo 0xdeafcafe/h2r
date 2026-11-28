@@ -1,33 +1,11 @@
-//! `native-water`: the water edge blend, layer 6, drawn by the native
-//! renderer instead of the game's items (docs/graphics/native-water-fog.md,
-//! "Stage 4b: water and the rest"). On with the native renderer
-//! (`impl.render.native`, on by default).
-//!
-//! **The skip** (layer 6 only): one context-only observer before the
-//! layer draw `LAYER_DRAW` (`0x00044550`), after the fog's. It restores
-//! the last skip's bits, then when the current layer is 6, the caller is
-//! the late passes' call (`[esp] == [`SCENE_WATER_RETURN`]`), the
-//! water gate holds (bit 4 of `0x004b9fe0` clear: the wrapper
-//! `0x0003ba90` ran and the layer draws) and the list holds a structure
-//! item in the layer, asks the [`Host`] (boot's glue) for the native
-//! replacement. The host plans the skip over a preview, reserves the
-//! replacement through the ordered handoff (recording on every copy
-//! before anything is surrendered), applies the mask edits and commits;
-//! the hook stores what was cleared for the restore at the next layer
-//! draw. The setup wrapper `0x0003ba90` before is never skipped: the
-//! native draws land after it. The water end `0x0003c3c0` after is Rust
-//! ([`crate::water_end`]): its gates return, its ocean is
-//! [`crate::water_end::ocean`].
-//!
-//! Every item the guest's layer draw still draws after the decision keeps
-//! its guest draw and is counted `scene_kept_6_<kind>_<cause>`, as the
-//! fog's are (`crate::native_fog::count_late_kept`).
+//! Water edge blending at layer 6. The game frame supplies visible BSP
+//! clusters and placements, then runs the ocean teardown after the edges.
+//! See docs/graphics/native-water-fog.md.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use guest_layout::points;
 use native_render::camera::GuestRead;
 use native_render::skip::{self, Cleared, CURRENT_LAYER};
 
@@ -58,6 +36,10 @@ pub const WATER_LAYER: u32 = 6;
 /// commits; the setup wrapper `0x0003ba90` is never skipped, so the
 /// replacement lands after it and before the water end.
 pub trait Host: Send + Sync {
+    fn draw_view(&self, _mem: &dyn GuestMemory, _key: frame_scene::ViewKey, _clusters: &[u16], _placements: &[u16]) {
+        panic!("one_frame: missing water view producer");
+    }
+
     /// `left` takes why the items it does not clear keep their guest draw.
     fn ask(&self, mem: &mut dyn GuestMemory, display_clusters: &[u16], left: &mut crate::native_layers::Left) -> Option<Cleared>;
 
@@ -114,6 +96,11 @@ pub(crate) fn end_display_runs() {
 }
 
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
+pub(crate) fn draw_view(mem: &dyn GuestMemory, key: frame_scene::ViewKey, clusters: &[u16], placements: &[u16]) {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: water host");
+    host.draw_view(mem, key, clusters, placements);
+}
+
 /// Layer 6 held for its sorted entries (`crate::late_sorted`).
 static SORTED: Mutex<Option<crate::late_sorted::Deferred>> = Mutex::new(None);
 /// Bits cleared at the last layer 6, with each item's mask as it was
@@ -243,17 +230,6 @@ pub(crate) fn forget_pending() {
     crate::late_sorted::forget(&SORTED);
 }
 
-/// The host's ask for a run of layer 6's sorted entries.
-fn ask_run(mem: &mut dyn GuestMemory, at: &crate::late_sorted::RunAt<'_>, left: &mut crate::native_layers::Left) -> crate::late_sorted::Run {
-    match HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        Some(host) => host.ask_run(mem, at, left),
-        None => {
-            left.all("host");
-            crate::late_sorted::Run::Refused
-        }
-    }
-}
-
 pub struct NativeWater;
 
 impl Feature for NativeWater {
@@ -266,33 +242,6 @@ impl Feature for NativeWater {
         if !on(b.switches()) {
             return Ok(());
         }
-        b.raw()
-            .observe_before(&points::LAYER_DRAW, "native_water_skip", |o| {
-                if crate::native_map_work::Stage::Water.standing_down() {
-                    return;
-                }
-                let mut g = o.guest();
-                let ret = g.u32(o.cpu.esp).unwrap_or(0);
-                before_layer(&mut *g, ret);
-            })
-            .after_feature(crate::render_timing::ID)
-            .after_feature(crate::native_world::ID)
-            .after_feature(crate::native_fog::ID)
-            .context_only();
-        // Layer 6 per item, as the fog's (`crate::late_sorted`).
-        b.raw()
-            .observe_before(&points::scene_effects::LAYER_BUILT, "native_water_sorted", |o| {
-                let mut g = o.guest();
-                crate::late_sorted::at_built(&SORTED, &mut *g, o.cpu.esp, o.cpu.eax, &mut ask_run);
-            })
-            .after_feature(crate::native_world::ID)
-            .context_only();
-        b.raw()
-            .observe_before(&points::scene_effects::LAYER_ENTRY_DONE, "native_water_entry", |o| {
-                let mut g = o.guest();
-                crate::late_sorted::after_entry(&SORTED, &mut *g, o.cpu.esi, &mut ask_run);
-            })
-            .context_only();
         // The teardown after it: its gates and its ocean's steps in Rust
         // (docs/graphics/retire-d3d-display.md, "The water end").
         crate::water_end::place(b);

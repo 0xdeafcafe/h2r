@@ -39,6 +39,16 @@ The load runs at map load and on a BSP switch. The active BSP is `0x004e0348` an
 
 ### Per frame
 
+The Rust game view floods the BSP portals and selects visible clusters and placements.
+The material producer appends their parts to the open scene and plans each loaded
+layer through `layer_pass::plan_item` and `LayerViewPass`
+(`crates/extensions/game/src/native_layers_glue/frame.rs`).
+
+Layer 1 draws to graph target 1. World materials sample that target at its guest
+extent even when the GPU renders at another scale. The structure's layer 15
+draws its visible transparent parts back to front by the view depth of each part's
+bounds centre.
+
 | Step | What happens |
 |---|---|
 | Camera | Reads the render camera record and builds the view and projection |

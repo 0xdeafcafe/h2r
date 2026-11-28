@@ -64,10 +64,11 @@ impl MapState {
                     self.ready = Some(world);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.pending = None;
-                    return;
+                    let key = self.key.as_ref().expect("a pending load has a key");
+                    panic!("one_frame: {} BSP {} load ended before publishing the world", key.map, key.index);
                 }
-                _ => return,
+                Ok(_) => panic!("one_frame: BSP worker published another stage before its world"),
+                Err(mpsc::TryRecvError::Empty) => return,
             }
         }
         let ready = self.ready.as_ref().expect("world was published");

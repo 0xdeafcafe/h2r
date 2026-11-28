@@ -572,6 +572,17 @@ impl Host for Glue {
         out
     }
 
+    fn draw(&self, mem: &dyn GuestMemory, plan: Plan) {
+        let ready = self.ready(mem).expect("one_frame: decorator resources");
+        let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).expect("one_frame: decorator view index");
+        let token = crate::native_world_glue::view_token(crate::presents::presents() + 1, view);
+        let draw = DrawKey { stencil: Default::default(), cull: Some((None, wgpu::FrontFace::Ccw)) };
+        native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
+            slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view as u8 },
+            stage: Box::new(DecoratorPass { plan, ready, draw, token }),
+        });
+    }
+
     fn ask(&self, mem: &mut dyn GuestMemory, plan: Plan) -> Option<Cleared> {
         use timeline::native::{Metric, Stage};
         let ready = self.ready(mem)?;

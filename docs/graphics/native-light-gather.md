@@ -151,7 +151,7 @@ It never writes byte 3 (**E** `0x00033558`..`0x00033562`), which the ranking rea
 
 | Point | Address | The body | Fallback while it exists |
 |---|---|---|---|
-| `RENDER_DYNAMIC_LIGHTS` | `0x00031c80` | `light_gather::frame::run` | the guest function, with the leaf seams of `native_scene_lists` |
+| `RENDER_DYNAMIC_LIGHTS` | `0x00031c80` | the Rust view calls `native_lights::draw_view` | `light_gather::visible::from_handles` |
 | `SCENE_ITEMS` | `0x00040e90` | `light_gather::items::run` in a light's kind, installed by `render_bridge::native_lights::items` | the guest function: the main view's kind, a refused plan |
 | `RENDER_LIGHT_PASSES` | `0x00031170` | `light_gather::passes::run` with the walk off, called by the frame body, or the guest loop offering typed passes at `LIGHT_CONSTANTS` with the walk on | the guest function |
 | `FIRST_PERSON_LIGHTS` | `0x000404b0` | `light_gather::first_person::run_scene`, each slot drawn from the scene or dropped | none: a stand-down or a refused plan returns at once, counted |
@@ -204,7 +204,7 @@ Each slice lands on its own under `impl.render.native`, with the guest path whol
 
 Steps 6, 12 and 13 call the Rust functions of L1 and give the step to the guest function when they refuse. Steps 7 to 9 are inline. Steps 5, 10, 11, 14, 15 and 16 are guest calls (their existing hooks run inside them).
 
-`render_bridge::native_lights::frame` installs it with `implement` at `RENDER_DYNAMIC_LIGHTS` (one implementation; the observers before and after keep running), on the render thread (`context_only`). It runs the original when the lights stage stands down or the plan refuses.
+`render_bridge::native_lights::draw_view` takes the Rust view’s cluster order and clip. The game view calls it directly. The ranked handles select frame-scene light items for the native stages.
 
 **Call sites.** A hook that tests its caller's return address sees the body's continuation instead. While the body makes a guest call, `frame::call_site` names the guest's return site for it (per thread). `lod_distance.rs` takes its record-reset caller from it, so a light's records keep the world caller `0x00031ef5` ([occlusion-culling.md](occlusion-culling.md)).
 

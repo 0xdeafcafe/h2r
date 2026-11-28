@@ -39,7 +39,9 @@ Each drawn widget is read (`scene_extract::ui::read_widget`) and listed on its o
 
 After a guest draw, each run refreshes only its own entries at placement so changes to focus, colours or resource state reach the pass. List planning and run refresh time count toward `native_ui_extract_ns`.
 
-At the sorted call of a run's first entry, the host places one overlay pass with the run's items (`Host::ui_pass`, `game::hud_overlay::place_menu`, over the map's overlay assets) and the items join `FrameScene::overlay`. A run with no items needs no pass. Each entry of a placed run resumes at `0x00235448` with its draw skipped, as a host-drawn widget's is. A pass that is not placed panics, named `menus: pass: <cause>`: no overlay assets for the map, no map art to decode bitmaps from, the bitmap image that did not decode (named), a pass outside its UI scope, or the device not taking it.
+At the sorted call of a run's first entry, the host places one overlay pass with the run's items (`Host::ui_pass`, `game::hud_overlay::place_menu`, over the map's overlay assets) and the items join `FrameScene::overlay`. A run with no items needs no pass. Each entry of a placed run resumes at `0x00235448` with its draw skipped, as a host-drawn widget's is.
+
+Map-independent runs use the boot glyph pages before a map loads. A bitmap run needs the loaded map's art, including images referenced by shader stages.
 
 At `0x0023545c` (`LIST_DONE`) the claim closes. One whose left-out draws are not its claimed ones counts `menu_mismatch`, and its screen is the game's until the next map. A list drawn inside another's draw has its own frame and closes inside out.
 
@@ -146,7 +148,7 @@ The typed `UiDraw::Fade`, `Rect` and `Bitmap` of `scene_extract::ui` are not fil
 
 A proven fade's body does not run (`native_hud::fade`). At its entry Rust reads the mode, the fraction, the colour and the view's rectangle (`[0x00485648]`: top, left, bottom, right as `i16`), packs the colour and its complement as `0x00131e50` does (`fade::pack`: each channel times 255.0, rounded to nearest with ties to even, alpha in the top byte), writes the PSDEF words of the mode's case to `0x00484f68` (`fade::psdef`) and returns. The overlay gets one `Fill` in slot `Fade`, between the HUD's items and the UI's (`fade::plan`). Mode 0 draws nothing and returns at once.
 
-The read's memory guard is dropped before the return locks the memory again.
+The fade, screen rectangle fills and widget outlines append their items to the scene and enqueue their overlay stage at the draw.
 
 | Mode | Blend (source, dest, op) | Constant | Stage 0 inputs (alpha, colour) |
 |---|---|---|---|

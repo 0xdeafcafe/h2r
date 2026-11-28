@@ -18,7 +18,7 @@ fn stages() -> Vec<Stage> {
         Stage {
             name: "world",
             on: render_bridge::native_world::on,
-            label: "native_world_skip",
+            label: "native_world_visible_sections",
             feature: &render_bridge::native_world::NativeWorld,
         },
         Stage {
@@ -30,13 +30,13 @@ fn stages() -> Vec<Stage> {
         Stage {
             name: "objects",
             on: render_bridge::native_objects::on,
-            label: "native_objects_skip",
+            label: "native_objects_preload",
             feature: &render_bridge::native_objects::NativeObjects,
         },
         Stage {
             name: "first person",
             on: render_bridge::native_first_person::on,
-            label: "native_first_person_skip",
+            label: "feature native-first-person: on",
             feature: &render_bridge::native_first_person::NativeFirstPerson,
         },
         Stage {
@@ -60,7 +60,7 @@ fn stages() -> Vec<Stage> {
         Stage {
             name: "decals",
             on: render_bridge::native_decals::on,
-            label: "native_decals_begin",
+            label: "feature native-decals: on",
             feature: &render_bridge::native_decals::NativeDecals,
         },
         Stage {
@@ -78,7 +78,7 @@ fn stages() -> Vec<Stage> {
         Stage {
             name: "lights",
             on: render_bridge::native_lights::on,
-            label: "native_lights_view",
+            label: "native_lights_items",
             feature: &render_bridge::native_lights::NativeLights,
         },
         Stage {

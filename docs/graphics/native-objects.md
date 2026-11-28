@@ -1,6 +1,6 @@
 # Native renderer stage 2: objects and skinning
 
-Status: Built. Resident object passes and authenticated indexed ranges draw natively in the default configuration; the first-person lights' layers 12 and 13 draw from the scene ([native-lights.md](native-lights.md)), their layers 11 and 14 on D3D.
+Status: Built for opaque mounted sections. Each game view submits its visible objects to the native frame graph.
 Code: `crates/rewrites/native-render/src/{model,model_load,model_gpu,objects,instances,object_*}.rs`, `crates/rewrites/render-bridge/src/{native_objects,native_edits}.rs`, `crates/extensions/game/src/native_objects_glue.rs`. Tests: `crates/rewrites/native-render/tests/models_gpu.rs`, `crates/rewrites/render-bridge/tests/native_objects.rs`, `crates/rewrites/native-render/tests/object_lighting_differential.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
@@ -14,79 +14,30 @@ Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.m
 
 ```mermaid
 flowchart LR
-  S[guest: visibility, regions, LODs, OBJECT_RENDER_SETUP] --> R[render records and sorted entries]
-  R --> W[native scene walk: runs of layer-3 items]
-  W --> H[Host: plan every item, reserve on every copy]
-  H -- all ok --> D[native indexed draws + masks applied]
-  H -- refused --> G[guest handler draws: scene_kept_3_object_cause]
+  V[View visibility] --> M[Mounted model and live pose]
+  M --> S[FrameScene instances and parts]
+  S --> P[ObjectsPass in the opaque slot]
 ```
 
 Stage 2 of [native-renderer.md](native-renderer.md). It covers bipeds, vehicles, weapons, equipment, scenery, machines and crates: every object whose render model the game queues in the scene list. Geometry is resident per render-model tag, loaded once per map. Each frame the CPU hands over only the drawn objects' node matrices, read from the game's own computed transforms in guest memory, and skinning runs in the vertex shader.
-
-The rule that must hold: an object draws natively only when its material, state and inputs can be reproduced exactly. Otherwise its guest handler draws it, counted by cause. No object goes undrawn.
 
 ## Stage 2: objects and skinning
 
 ### Native scene object walk
 
-| Piece | Value |
-|---|---|
-| Covers | the third-person base-layer call to `LAYER_DRAW` (return `0x0002bed5`) |
-| Reads | the private sorted entries at the first `LIGHT_GEOMETRY_DRAW` (`0x0004d0b0`) reached from `LAYER_ENTRIES` (return `0x0003bc90`, or the layer port's authenticated continuation) |
-| The guest has done | visibility, objects, regions, permutations, LODs, shader implementations |
-| Left undone for the part | uploading mesh streams and node rows, evaluating shader parameters, setting render state, issuing the D3D draw |
-| Skipped on commit | `0x0004d0b0` and its per-part shader and geometry preparation, including `0x0001bbf0` and `0x00016b90` |
-
-The display gather supplies additional object handles for the wider view. At the scene's layer-3 call, `native_scene_lists::display_model` runs section selection, lighting, palette construction and record emission against a private overlay of guest memory. The display uses the record's chosen permutation, LOD, implementation and skinning rows. Hidden objects and the first-person owner are suppressed. `native_objects_glue/display.rs` submits resident opaque parts only to the display attachments.
-
-An object whose setup needs an animation update, effect overlay or attachment walk, or whose selected section has an unsupported material, can still be absent at the sides in protected sessions. When the unit pose tail (`0x000bd934`) can adjust either of its selected nodes, the shared object setup leaves palette construction to the guest. This also applies when both earlier actor pose overlays are idle.
+The Rust frame publishes the view camera and projection before its visibility gather. For each visible third-person handle, `native_scene_lists::frame_models` selects sections, lighting, LOD and palette rows for it and its attachments on a private memory overlay. Suppressed or model-less objects contribute no records. Each emitted model uses its lighting owner’s pose. The first-person owner goes through the first-person producer. The frame producer in `native_objects_glue/frame.rs` copies the chosen rows, sphere, node matrices and material keys into the open `FrameScene`.
 
 #### The entry and the run
 
-The stack holds the remaining entry count at handler ESP + `0x28`, with the array immediately after it.
-
-| Field | Where |
-|---|---|
-| item index | entry |
-| selected implementation byte | entry `+4` |
-| vertex classification | entry `+8` |
-| implementation pointer | entry `+0x10` |
-| dispatcher's exclusion | the vertex shader datum at implementation `+0x100` equal to `-1` |
-| model datum, chosen section (permutation and LOD) | the render record the item indexes |
-| section count and block | model `+0x24` and `+0x28` |
-| section geometry, part element | `+0x34`, `0x48` bytes |
-
-The walk checks the resulting index offset, count and topology against the uploaded part. It uses the record's node rows and the owner's live pose and lighting cache. The render target provides the view constants and W clip.
-
-A native run contains every live layer-3 dispatch of each object it covers. It may include parts interleaved with other eligible objects or slots the dispatcher excludes. An intervening guest draw, an earlier part, a special handler or an unsupported part can make the whole span run on the guest.
-
-The host checks the material and vertex program, render-state writes and restore lists, view and clip, buffer ranges, textures and current map generation. The layer's first shader begin runs on the guest because it initialises the shader and texture caches. A pass transition is eligible when its render-state changes are already reflected in the live state.
-
-Fog uses the fog mode, start, end, density and colour from the render-state shadow and the implementation. The vertex program supplies `oFog`. An implicit final combiner uses the fog factor and D3D's specular-enable bit, with normal alpha semantics.
-
-The walk handles the scene's zero-reference stencil state and its temporary stencil-off bracket when mode 1 is already set. Draws outside those conditions use the original handler.
-
-After every required target copy records the whole run, the hook adjusts ESI and the saved loop count and returns with the handler's normal stack cleanup. The guest loop advances to the next entry in its original order. If planning or reservation fails, the cursor stays put and the original handler runs.
+Each mounted opaque section supplies its parts, shader keys and topology. The producer reads the scene's instances in view order and calls `LitObjects::plan_part_of`. Unsupported model extraction, incomplete opaque section coverage and materials that need an accumulation target panic with the object or material gap.
 
 #### The entry state
 
-There is no device. The draw state the walk checks and inherits is what the guest's D3D library keeps in guest memory (`native_objects_glue::device_state`):
-
-| State | Where |
-|---|---|
-| Render states, fog words, stencil, stipple switch | shadow `0x00407498 + 4·slot`, 166 slots |
-| W buffer | slot 143 (`ZENABLE`) is `D3DZB_USEW`; `0x003f54f0` redoes `SET_CONTROL0` from it |
-| Texture-stage states | `0x00404dd0 + 4·(32·stage + state)`, as `0x003f5e30` stores them |
-| Vertex constants | `0x00407738 + 16·register`, as `SetVertexShaderConstant1` (`0x003f71d0`) keeps them |
-| `c[18]` | the material bank at setup context `+0x1630`: `0x00018e80` uploads it through `0x003f7230`, which keeps no shadow |
-| Stipple pattern | device `+0x197c`, as `SetStipple` (`0x003f8cc0`) stores it |
-| Program clip range and its owner | device `+0x1c10` and the flags at `+0x1c18` |
-
-The auxiliary toggle's rest check compares the cached byte and the stored clip. Its rows reach `c[0..3]` through the push buffer alone, which nothing reads.
-
-The scene list builders supply visibility, LOD inputs and supported records. The object setup tail supplies the palettes consumed by the walk, lights, shadows and later passes.
+The native opaque stage supplies W depth, depth writes and clockwise culling. Each mounted shader supplies its own state overrides. The stage owns its planned draws until the graph records them for the view's targets.
 
 #### Load and residency
+
+Objects enter the graph once their map load publishes resident models and the material pipelines are ready on a following frame. A completed load without models, a missing requested variant or a failed pipeline compilation raises a named error.
 
 The activation hook starts a utility-priority worker for the mounted map. It reads every object palette in the mounted scenario, including entries with no placement, and walks those definitions first, followed by the remaining object tags. It decodes each distinct render model once, creates its GPU resources and submits its texture uploads.
 

@@ -85,27 +85,26 @@ pub fn view(mem: &dyn GuestRead) -> Option<(u8, [i16; 4])> {
 /// the view, and how many elements did not read. `None` when the view's
 /// tables do not read at all.
 pub fn extract(mem: &dyn GuestRead, builder: &mut SceneBuilder) -> Result<Option<(u32, u32)>, BuildError> {
-    let (Some(scenario), Some(list)) = (mem.read_u32(SCENARIO).filter(|&s| s != 0), mem.read_u32(CLUSTERS).filter(|&l| l != 0)) else {
-        return Ok(None);
-    };
-    let (Some(palette_count), Some(palette), Some(clusters), Some(count), Some(values)) = (
-        mem.read_u32(scenario + 0x84),
-        mem.read_u32(scenario + 0x88),
-        mem.read_u32(scenario + 0xa0),
-        mem.read_u32(list + 4).map(|c| c & 0xffff),
-        mem.read_u32(list + 0xc),
-    ) else {
-        return Ok(None);
-    };
-    let Some((player, window)) = view(mem) else {
-        return Ok(None);
-    };
+    let Some(list) = mem.read_u32(CLUSTERS).filter(|&l| l != 0) else { return Ok(None) };
+    let (Some(count), Some(values)) = (mem.read_u32(list + 4), mem.read_u32(list + 0xc)) else { return Ok(None) };
+    let visible: Vec<_> = (0..(count & 0xffff)).filter_map(|n| mem.read_u32(values + 4 * n).map(|id| id as u16)).collect();
+    let Some((player, window)) = view(mem) else { return Ok(None) };
+    extract_clusters(mem, &visible, player, window, builder)
+}
+
+pub fn extract_clusters(mem: &dyn GuestRead, visible: &[u16], player: u8, window: [i16; 4],
+    builder: &mut SceneBuilder) -> Result<Option<(u32, u32)>, BuildError> {
+    let Some(scenario) = mem.read_u32(SCENARIO).filter(|&s| s != 0) else { return Ok(None) };
+    let (Some(palette_count), Some(palette), Some(clusters)) = (
+        mem.read_u32(scenario + 0x84), mem.read_u32(scenario + 0x88), mem.read_u32(scenario + 0xa0),
+    ) else { return Ok(None) };
     let mut used = [false; MAX_SYSTEMS as usize];
-    for n in 0..count {
-        let Some(cluster) = mem.read_u32(values + 4 * n) else { continue };
+    for &cluster in visible {
+        let cluster = u32::from(cluster);
         let Some(w) = mem.read_u32(clusters + cluster * CLUSTER_STRIDE + 0x74).map(|w| (w >> 16) as u16) else { continue };
-        let tag = mem.read_u32(palette + u32::from(w) * PALETTE_STRIDE + 0x24);
-        if w != 0xffff && u32::from(w) < palette_count.min(MAX_SYSTEMS) && tag.is_some_and(|t| t != u32::MAX) {
+        if u32::from(w) < palette_count.min(MAX_SYSTEMS)
+            && mem.read_u32(palette + u32::from(w) * PALETTE_STRIDE + 0x24).is_some_and(|t| t != u32::MAX)
+        {
             used[usize::from(w)] = true;
         }
     }

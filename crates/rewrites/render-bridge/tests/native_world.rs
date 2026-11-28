@@ -18,34 +18,11 @@ use native_render::skip::{CURRENT_LAYER, CURRENT_LIST, GEOMETRY_BUILD, RENDER_RE
 use native_render::world::Owner;
 
 #[test]
-fn the_plan_orders_it_inside_render_timing() {
-    let switches = "render-timing=on,render-timing.deep=on";
-    let mut r = Registry::new(Switches::parse(switches).unwrap());
-    assert!(r.add(&render_bridge::render_timing::RenderTiming::new()).unwrap());
-    assert!(r.add(&NativeWorld).unwrap());
-    let plan = match r.build(&Base) {
-        Ok(p) => p,
-        Err(c) => panic!("refused: {c:?}"),
-    };
-    let text = plan.text();
-    assert!(text.contains("native_world_skip"), "{text}");
-    assert!(!text.contains("native_world_restore"), "nothing after the body: {text}");
-}
-
-/// Alone at the layer draw (on by default), the chain runs on a second
-/// executor: one context-only observer before, nothing after.
-#[test]
-fn its_layer_draw_chain_runs_on_the_render_thread() {
+fn world_draws_without_a_guest_layer_draw_hook() {
     let mut r = Registry::new(Switches::parse("").unwrap());
     assert!(r.add(&NativeWorld).unwrap());
     let plan = r.build(&Base).unwrap();
-    let chain = plan
-        .chains
-        .values()
-        .find(|c| c.point.name == "LAYER_DRAW")
-        .expect("placed at the layer draw");
-    assert!(!chain.needs_shadow());
-    assert!(chain.render_thread().is_ok());
+    assert!(!plan.chains.values().any(|c| c.point.name == "LAYER_DRAW"));
 }
 
 /// Its section (no bytes) drops the pending restore at a load.
@@ -78,7 +55,7 @@ fn plan_text(switches: &str) -> String {
 fn it_is_on_by_default() {
     assert!(native_world::on(&Switches::parse("").unwrap()));
     let text = plan_text("");
-    assert!(text.contains("native_world_skip"), "{text}");
+    assert!(text.contains("native_world_visible_sections"), "{text}");
 }
 
 const LIST: u32 = 0x004c_1a48;

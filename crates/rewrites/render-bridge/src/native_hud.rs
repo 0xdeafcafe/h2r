@@ -298,6 +298,16 @@ fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+pub(crate) fn place_model_view(mem: &mut dyn GuestMemory, part: frame_scene::Overlay) {
+    let part = Arc::new(part);
+    if let Some(host) = host() {
+        assert!(host.ui_pass(mem, &part), "one_frame: model widget overlay stage");
+    }
+    crate::scene_step::with_overlay(|o| o.append(&part))
+        .expect("one_frame: model widget outside a scene")
+        .expect("one_frame: model widget overlay size");
+}
+
 /// A screen's sorted list at [`ui_overlay::LIST_READY`]: its claim, when
 /// the host draws menus, or why the game draws it.
 fn menu_list(mem: &mut dyn GuestMemory, ebp: u32, edi: u32) {

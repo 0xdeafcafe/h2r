@@ -1,50 +1,11 @@
-//! `native-fog`: planar fog, the scene list's layer 16, drawn by the
-//! native renderer instead of the game's entries
-//! (docs/graphics/native-water-fog.md, "Stage 4b"). On with the native
-//! renderer (`impl.render.native`, on by default).
-//!
-//! One observer before the layer draw `LAYER_DRAW` (`0x00044550`), an
-//! opaque point, so nothing here replaces guest code:
-//!
-//! - first it sets back the bits it cleared at the last layer 16 (the
-//!   layers after 16 on the scene list — 6 and up — come next in the
-//!   same view, so the bits are back before anything reads them again),
-//!   each only if the item still holds the mask it left
-//!   ([`restore_pending`]);
-//! - then, when the current layer is 16, the caller is the late passes'
-//!   call (`[esp] == native_render::fog::SCENE_FOG_RETURN`, the only
-//!   caller the lifted port names: other callers are counted and left to
-//!   the D3D path) and the layer draw's own gate holds
-//!   (`native_render::fog::layer_draws`: the layer would draw fog), it
-//!   asks the [`Host`] (boot's glue: the GPU fog materials and the D3D
-//!   device) for the native pass, and when it accepts, clears layer 16's
-//!   bit on the structure items whose part it draws, in the layer's item
-//!   order ([`native_render::fog::clear_fog`]): the layer then builds no
-//!   entry for them. Objects' fog items are never cleared (stage 2's),
-//!   and a placement draws natively when its rigid program and rows resolve.
-//!
-//! Every item the guest's layer draw still draws after the decision (the
-//! host's refusal, a caller other than the late passes', no host, or the
-//! items the walk leaves) keeps its guest draw and is counted
-//! `scene_kept_16_<kind>_<cause>` ([`count_late_kept`]): the walk's cause
-//! for its slot (`native_render::fog::LateRefusals::kept`), else the
-//! host's for the view, else the hook's (`caller`, `gate`, `host`). A
-//! record with no layer-16 entry draws nothing and is not counted.
-//!
-//! The fog the passes read is the device's at the layer (set by
-//! `0x00025d50` before the layer begins): the glue reads it through
-//! `d3d::Device::render_state` at the ask and resolves each material's
-//! words over it. Nothing runs after the body, so the chain needs no
-//! Rust continuation, and the observer is context-only: it reads and
-//! writes the memory its context sees. It sits inside `render-timing`'s observers at
-//! the point (`after_feature`), after the world's (which restores its
-//! own bits first).
+//! Planar fog at the game view’s layer 16. The frame passes its visible
+//! BSP clusters and placements to the GPU host after the lighting stage.
+//! See docs/graphics/native-water-fog.md.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use guest_layout::points;
 use native_render::camera::{GuestRead, GuestWrite};
 use native_render::fog::{self, FOG_LAYER};
 use native_render::skip::{self, Cleared};
@@ -61,6 +22,10 @@ pub fn on(_: &hooks::Switches) -> bool {
 
 /// What draws the fog: boot's glue over the GPU world and the device.
 pub trait Host: Send + Sync {
+    fn draw_view(&self, _mem: &dyn GuestMemory, _key: frame_scene::ViewKey, _clusters: &[u16], _placements: &[u16]) {
+        panic!("one_frame: missing fog view producer");
+    }
+
     /// Before layer 16 of a view (`mem` the guest): plans the skip over a
     /// preview, reserves the native replacement (the handoff's ordered
     /// reservation, recording on every copy before anything is
@@ -78,6 +43,11 @@ pub trait Host: Send + Sync {
 }
 
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
+pub(crate) fn draw_view(mem: &dyn GuestMemory, key: frame_scene::ViewKey, clusters: &[u16], placements: &[u16]) {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: fog host");
+    host.draw_view(mem, key, clusters, placements);
+}
+
 /// Layer 16 held for its sorted entries (`crate::late_sorted`).
 static SORTED: Mutex<Option<crate::late_sorted::Deferred>> = Mutex::new(None);
 /// Bits cleared at the last layer 16, with each item's mask as it was
@@ -277,17 +247,6 @@ pub(crate) fn forget_pending() {
     crate::late_sorted::forget(&SORTED);
 }
 
-/// The host's ask for a run of layer 16's sorted entries.
-fn ask_run(mem: &mut dyn GuestMemory, at: &crate::late_sorted::RunAt<'_>, left: &mut Left) -> crate::late_sorted::Run {
-    match HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        Some(host) => host.ask_run(mem, at, left),
-        None => {
-            left.all("host");
-            crate::late_sorted::Run::Refused
-        }
-    }
-}
-
 pub struct NativeFog;
 
 impl Feature for NativeFog {
@@ -300,34 +259,6 @@ impl Feature for NativeFog {
         if !on(b.switches()) {
             return Ok(());
         }
-        b.raw()
-            .observe_before(&points::LAYER_DRAW, "native_fog_skip", |o| {
-                if crate::native_map_work::Stage::Fog.standing_down() {
-                    return;
-                }
-                let mut g = o.guest();
-                let ret = g.u32(o.cpu.esp).unwrap_or(0);
-                before_layer(&mut *g, ret);
-            })
-            .after_feature(crate::render_timing::ID)
-            .after_feature(crate::native_world::ID)
-            .context_only();
-        // Layer 16 per item: the run from the first sorted entry, after
-        // the world's list parity has read the entries
-        // (`native_world::scene_walk`), and the run after each entry.
-        b.raw()
-            .observe_before(&points::scene_effects::LAYER_BUILT, "native_fog_sorted", |o| {
-                let mut g = o.guest();
-                crate::late_sorted::at_built(&SORTED, &mut *g, o.cpu.esp, o.cpu.eax, &mut ask_run);
-            })
-            .after_feature(crate::native_world::ID)
-            .context_only();
-        b.raw()
-            .observe_before(&points::scene_effects::LAYER_ENTRY_DONE, "native_fog_entry", |o| {
-                let mut g = o.guest();
-                crate::late_sorted::after_entry(&SORTED, &mut *g, o.cpu.esi, &mut ask_run);
-            })
-            .context_only();
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }

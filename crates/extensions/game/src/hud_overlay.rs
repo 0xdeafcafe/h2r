@@ -452,6 +452,8 @@ pub fn place_blit(mem: &mut dyn GuestMemory, blit: &render_bridge::render_frame:
 /// Whether it was placed.
 pub fn place_tail(mem: &mut dyn GuestMemory, overlay: Overlay) -> bool {
     let pass = OverlayPass { overlay: Arc::new(overlay), assets: None, movie: None, objects: None, fit: None, tail: true };
+    let (colour, depth) = native_render::frame_graph::FRAME_TARGETS;
+    native_render::frame_builder().push(native_render::FrameOp::Bind { colour, depth });
     crate::native_targets_glue::push(&*mem, FrameSlot::Outside, pass);
     true
 }
@@ -465,14 +467,17 @@ pub fn place_menu(
     mem: &mut dyn GuestMemory,
     part: &Arc<Overlay>,
 ) -> bool {
-    let Some((art, assets)) = slot(mem) else { unimplemented!("menus: pass: no map is loaded") };
-    let bitmaps = part.items.iter().any(|i| matches!(i.material.texture, OverlayTexture::Bitmap { .. }));
-    if bitmaps {
+    let map = slot(mem);
+    let assets = if part.textures().any(|t| matches!(t, OverlayTexture::Bitmap { .. })) {
+        let (art, assets) = map.unwrap_or_else(|| panic!("menus: bitmap draw with no loaded map"));
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(why) = decode_named(&mut a, part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
             unimplemented!("menus: pass: {why}");
         }
-    }
+        assets
+    } else {
+        map.map_or_else(|| NO_MAP_ASSETS.clone(), |(_, assets)| assets)
+    };
     // The pages hold the glyphs at the display's density, so text draws
     // near its texels 1:1. A window of another size rasterises them again;
     // the residency drops the old pages with the assets' generation.

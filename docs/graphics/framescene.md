@@ -205,21 +205,17 @@ pub enum CameraUse { Screen, View { view: u8, block: ViewBlock }, Unknown }
 
 ### 5.1 The step
 
-Once per guest frame, after the frame's ticks, the guest calls `render_frame_and_present` `0x00223240` (**Code**, [render-loop.md](render-loop.md)). That call is the frame step. It stays guest-driven: the guest builds the view records and runs its view loop. What changes is what runs under it.
+After the simulation ticks, `render_frame_and_present` enters the native frame.
+The game thread builds scene items and queues stages. The render owner draws
+the sealed frame. [Render loop](render-loop.md#one-frame)
 
-| Point (research points, **Code** unless marked) | Runs on the sim thread |
+| Point | Frame work |
 |---|---|
-| `render_game_views` `0x002234e0`, `0x00223080` per view | Rust once its byte arm is proven, else the guest ([native-visibility.md](native-visibility.md#the-view-records)) |
-| `render_views` `0x0002b5d0` entry | `SceneBuilder::begin(frame)`; the game-time bracket runs in the guest |
-| per view, visibility `0x00040e90` and the gathers | the Rust scene lists, with the guest's portal traversal and light frustum setup as their inputs |
-| first `LAYER_DRAW` `0x00044550` of the view (layer 1) | extract the view: camera, clusters, instances, parts, rows, world state. The world and object hooks already assume the lists are final here |
-| each typed stage's entry | replaced: tick-visible writes, then return (decision 4) |
-| each carried stage | guest, unchanged; its D3D draws land in the current slot (slice 6) or go to the D3D backend (before it) |
-| the layer-3 caller in `0x0003fdf0` | extract first person |
-| `render_screen_effects` `0x00013870` | extract `PostParams`; replaced when post is typed |
-| frame tail `0x00013b90`, `0x00013cd0`; present `0x00013f10` | guest, unchanged (the present counter is tick-visible); then `seal` and `publish` |
-
-"Tick end" in the review means this step. The guest computes visibility and object setup inside it, so the snapshot cannot be taken earlier without porting those, and does not need to be: it all runs on the sim thread before the publish.
+| Game view records | Build the cameras and split rectangles, suspend the borrowed Havok pool and run display upkeep. |
+| Per game view | Flood the visible portals, extract world and object items, queue the view's native stages and player overlay. |
+| Final record | Draw the full-screen UI and apply the freeze frame. |
+| Outside or loop view | Build the full-screen camera and collect movie, menu or loading overlays. |
+| Present | Update the present counter, seal the scene and publish it to the render owner. |
 
 ### 5.2 Writes the tick reads
 
@@ -232,8 +228,8 @@ The render census ([notes/pipelined-render.md](notes/pipelined-render.md), "Ever
 | Particle system visibility and location stamps | the per-view update `0x00174420`, reached from the object and effect draw paths `0x0003fdf0` and `0x00040e90` | made in Rust beside the guest and compared (`effects_shadow::view_update`, retire-d3d.md "R2's shadow arm"); while the arm answers, Rust makes the call. The stamps (system `+0x0d` bit 2 and `+0xc` bit `0x400`, particle `+0x30`) stay in a render-private table and never reach the arena; the singletons and the rows it queues are written (`effects_shadow::stamps`, sim-render-split.md, "6. Render scratch and stamps") |
 | Animation cache use stamps (`+0x14` per entry) | `animation_resource_get` `0x001237e0` | replayed in visit order, as the pipelined prototype does |
 | Present counter `0x00485aa0`, frame timing `0x004e63a8` | `0x00013f10`, the frame wait `0x0012b2e0` | guest code keeps running |
-| Game-time bracket | `0x00146de0` and `0x00146b80` around `render_views` | guest code keeps running |
-| Render frame counter `0x004ba034`, the one-shot byte `0x004e6098` | `render_views`, `0x00223080` | guest code keeps running |
+| Game-time bracket | `0x00146de0` and `0x00146b80` around `render_views` | `one_frame::upkeep` suspends and reconstructs the borrowed Havok pool |
+| Render frame counter `0x004ba034`, the one-shot byte `0x004e6098` | `render_views`, `0x00223080` | frame upkeep and `engine::view_records` update the words |
 | Texture, geometry and animation residency, the async I/O pool | the render's cache requests | the object setup (`0x00133790`, [native-objects.md](native-objects.md), "Object setup") makes the guest's stamps and requests in its own turn; a request that needs a new queue entry is the guest cache's service; the renderer's own resources come from the tags and do not depend on them |
 | Object visit marks, the object `+0xcc` handle, light render fields, the render-state cache | the gathers and the object setup | the frame writes the render's own copy, and the tick's bytes go back at the frame's end (`game::render_scratch`, [sim-render-split.md](../engine/sim-render-split.md), "6. Render scratch and stamps"); the visit marks are not in the store |
 

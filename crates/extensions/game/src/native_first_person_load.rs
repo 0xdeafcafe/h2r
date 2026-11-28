@@ -38,6 +38,7 @@ pub struct Models {
     /// Upload-side sharing tables, separate from the render-side lock.
     uploads: Mutex<Option<LitObjects>>,
     pub palettes: Mutex<StagePalettes>,
+    pub failed: Mutex<HashMap<u32, String>>,
 }
 
 impl Drop for Models {
@@ -60,7 +61,22 @@ pub struct MapState {
     /// live edit of its `mode` asks the worker for it again under the
     /// same key.
     pub requested: HashMap<u16, u32>,
-    pub worker: Option<mpsc::Sender<u32>>,
+    pub worker: Option<ModelWorker>,
+}
+
+pub struct ModelWorker {
+    sender: mpsc::Sender<u32>,
+    lifetime: Weak<()>,
+}
+
+impl ModelWorker {
+    pub fn send(&self, model: u32) -> Result<(), mpsc::SendError<u32>> {
+        self.sender.send(model)
+    }
+
+    pub fn running(&self) -> bool {
+        self.lifetime.strong_count() != 0
+    }
 }
 
 impl MapState {
@@ -89,9 +105,12 @@ pub fn spawn_worker(
     formats: Option<StreamFormats>,
     (device, queue): (wgpu::Device, wgpu::Queue),
     map_generation: u64,
-) -> Option<mpsc::Sender<u32>> {
+) -> Option<ModelWorker> {
     let (tx, rx) = mpsc::channel::<u32>();
+    let lifetime = Arc::new(());
+    let worker = ModelWorker { sender: tx, lifetime: Arc::downgrade(&lifetime) };
     background::spawn("native-first-person load", move || {
+        let _lifetime = lifetime;
         let name = set.map.clone();
         let worker_generation = set.generation;
         let current = || {
@@ -186,6 +205,7 @@ pub fn spawn_worker(
                             let Some(current) = st.as_mut().filter(|s| {
                                 s.generation == set.generation && s.map_generation == render_bridge::native_map_work::generation()
                             }) else { return };
+                            models.failed.lock().unwrap_or_else(|e| e.into_inner()).remove(&definition);
                             current.next = Some((timeline::frames(), Arc::clone(&set)));
                         }
                         loaded += 1;
@@ -196,6 +216,7 @@ pub fn spawn_worker(
                         }
                     }
                     Err(why) => {
+                        models.failed.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, why.to_string());
                         refused += 1;
                         if hooks::native_verbose() {
                             eprintln!("native-first-person: {name}: definition {definition:#010x} left out ({why})");
@@ -206,7 +227,7 @@ pub fn spawn_worker(
         }
         eprintln!("native-first-person: {name}: {loaded} models native, {refused} left out");
     }).ok()?;
-    Some(tx)
+    Some(worker)
 }
 
 /// Applies the images of one drain of live edits to `models`, the first-person

@@ -1,17 +1,16 @@
 # Native decorators: the BSP's grass and rocks in layer 3
 
-Status: Built, not verified in a run. The read, the build's implementation lookup, extraction, the plan, the loader, the recording and the glue that reserves the pass and skips the guest's items are built and unit-tested; no frame has been compared with the D3D path.
-Code: `crates/rewrites/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`, `set_geometry`), `crates/rewrites/scene-extract/src/decorators.rs` (`extract`, `clear_slots`), `crates/rewrites/frame-scene/src/decorator.rs`, `crates/rewrites/native-render/src/decorators.rs` (`plan`), `crates/rewrites/native-render/src/decorators_load.rs` (`decorator_look`, `skip_holds`, `compile`, `buffers`), `crates/rewrites/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/rewrites/render-bridge/src/native_decorators.rs` (the observer, `plan_held`), `crates/extensions/game/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
+Status: Implemented. Runtime verification is pending.
+Code: `crates/rewrites/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`, `set_geometry`), `crates/rewrites/scene-extract/src/decorators.rs` (`extract`, `clear_slots`), `crates/rewrites/frame-scene/src/decorator.rs`, `crates/rewrites/native-render/src/decorators.rs` (`plan`), `crates/rewrites/native-render/src/decorators_load.rs` (`decorator_look`, `skip_holds`, `compile`, `buffers`), `crates/rewrites/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/rewrites/render-bridge/src/native_decorators.rs` (the frame producer), `crates/extensions/game/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
 Switch: `impl.render.native` (the stage; extraction runs with the frame step, `frame-scene`).
 
 ```mermaid
 flowchart LR
-  L[guest layer-3 list: items of build 0x0004de20] --> X[extract: DecoratorDraw + DecoratorInstance v11..v15]
+  L[visible decorator grid cells] --> X[extract: DecoratorDraw + DecoratorInstance v11..v15]
   X --> P[plan: batches of one material]
-  P --> G[glue: ready, state rule, reserve, mask]
+  P --> G[prepare resident materials and queue DecoratorPass]
   LD[loader: passes, geometry, GPU material] --> G
   G --> E[encode: one instanced draw_indexed per batch]
-  G -. skip .-> S[guest items' layer-3 bit cleared]
 ```
 
 Model decorators are the structure BSP's placed scatter. Each placement is one item of the layer list, and its draw sets five vertex registers and issues one indexed draw per instance. They have no render record and are not objects, so neither the world nor the object stage takes them ([framescene.md](framescene.md), slice 4).

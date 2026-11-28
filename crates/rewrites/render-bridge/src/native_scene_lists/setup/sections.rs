@@ -357,7 +357,7 @@ fn prepare_model(
     }))
 }
 
-fn suppressed(m: &dyn GuestMemory, objects: Pool, mut handle: u32) -> Result<bool> {
+pub(super) fn suppressed(m: &dyn GuestMemory, objects: Pool, mut handle: u32) -> Result<bool> {
     for _ in 0..objects.end {
         let slot = objects.slot(m, handle)?;
         let body = ptr(m, at(slot, 8)?)?;

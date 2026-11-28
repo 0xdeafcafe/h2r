@@ -172,6 +172,12 @@ impl SceneBuilder {
         self.scene.as_ref()
     }
 
+    /// Set the colour of the frame graph's opening clear.
+    pub fn set_clear_colour(&mut self, rgba: [f32; 4]) -> Result<(), BuildError> {
+        self.scene_mut()?.clear_colour = Some(rgba);
+        Ok(())
+    }
+
     /// The open view.
     pub fn view(&self) -> Option<&View> {
         Some(&self.scene.as_ref()?.views[self.open?])

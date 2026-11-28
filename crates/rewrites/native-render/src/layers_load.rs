@@ -29,9 +29,7 @@ use crate::world::{LightmapKey, Owner, World};
 /// resolved once, at the load.
 pub const PER_DRAW: &str = "per-draw inputs";
 
-/// Layer 15, the sorted transparent geometry's: compiled and uploaded with
-/// the planned layers, drawn only for the entries R2's geometry arm answers
-/// (`effects_shadow::geometry`), never planned from the scene.
+/// The structure material passes drawn in back-to-front order.
 pub const TRANSPARENT_LAYER: u8 = 15;
 
 pub type Part = ((Owner, u8), (u32, u32, Option<LightmapKey>, u16));
@@ -78,6 +76,8 @@ pub fn refusal_name(r: &LayerRefusal) -> &'static str {
 /// One layer of one loaded world: what compiled and the parts that draw.
 #[derive(Default)]
 pub struct LayerData {
+    /// Parts with a declared layer whose material or streams could not be loaded.
+    pub unavailable: Vec<(Owner, u8, u16, &'static str)>,
     /// Each material's compiled passes, in draw order.
     pub programs: HashMap<u16, Vec<FogProgram>>,
     /// Each material's own fog words, resolved over the device's at the ask.
@@ -142,6 +142,7 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
         .draws
         .iter()
         .map(|d| d.material)
+        .chain(world.transparents.iter().map(|d| d.material))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
@@ -223,17 +224,24 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
                 Err(why) => *refused.entry(why).or_default() += 1,
             }
         }
-        for d in &world.draws {
-            let Some(passes) = data.programs.get(&d.material) else {
+        let parts = world.draws.iter().map(|d| (d.owner, d.part, d.material, d.inputs, d.lightmap, d.first_index, d.index_count))
+            .chain(world.transparents.iter().filter(|_| layer == TRANSPARENT_LAYER)
+                .map(|d| (d.owner, d.part, d.material, d.inputs, d.lightmap, d.first_index, d.index_count)));
+        for (owner, part, material, inputs, lightmap, first, count) in parts {
+            let Some(passes) = data.programs.get(&material) else {
+                if resolved.get(&material).is_some_and(|m| m.layers.iter().any(|l| l.lod == 0 && l.layer == usize::from(layer) && !l.passes.is_empty())) {
+                    data.unavailable.push((owner, part, material, "material program"));
+                }
                 continue;
             };
-            if !passes.iter().all(|p| match d.owner {
-                Owner::Cluster(_) => p.program.inputs & !d.inputs == 0,
+            if !passes.iter().all(|p| match owner {
+                Owner::Cluster(_) => p.program.inputs & !inputs == 0,
                 Owner::Instance(i) => {
                     world.rows(i).is_some()
-                        && p.rigid.as_ref().is_some_and(|r| r.inputs & !d.inputs == 0)
+                        && p.rigid.as_ref().is_some_and(|r| r.inputs & !inputs == 0)
                 }
             }) {
+                data.unavailable.push((owner, part, material, "vertex inputs"));
                 continue;
             }
             let samples_lightmap = passes.iter().any(|p| {
@@ -243,12 +251,13 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
                     .zip(&p.program.dims)
                     .any(|(s, dim)| *s == Stage::Lightmap && dim.is_some())
             });
-            if samples_lightmap && !d.lightmap.is_some_and(|k| lightmaps.contains_key(&k)) {
+            if samples_lightmap && !lightmap.is_some_and(|k| lightmaps.contains_key(&k)) {
+                data.unavailable.push((owner, part, material, "lightmap page"));
                 continue;
             }
             data.parts.push((
-                (d.owner, d.part),
-                (d.first_index, d.index_count, d.lightmap, d.material),
+                (owner, part),
+                (first, count, lightmap, material),
             ));
         }
         data.part_set = data

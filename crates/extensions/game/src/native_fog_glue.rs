@@ -316,7 +316,58 @@ pub(super) fn display_late_part(
     selected
 }
 
+/// Select the loaded layer geometry in map order for the visible sections.
+pub(super) fn scene_parts(parts: &[((Owner, u8), (u32, u32, Option<LightmapKey>, u16))],
+    clusters: &[u16], placements: &[u16]) -> Vec<(LatePart, u16)> {
+    let owners: BTreeSet<_> = clusters.iter().map(|&c| Owner::Cluster(c.into()))
+        .chain(placements.iter().map(|&p| Owner::Instance(p.into()))).collect();
+    parts.iter().filter_map(|&((owner, part), (_, _, _, mat))| {
+        owners.contains(&owner).then_some((LatePart { owner, part }, mat))
+    }).collect()
+}
+
+pub(super) fn scene_layer(mem: &dyn GuestMemory, key: frame_scene::ViewKey, layer: u8,
+    selected: &[(LatePart, u16)], words: &HashMap<u16, FogWords>) -> render_bridge::scene_step::LateStage {
+    let shadow = device_fog_words(mem);
+    let materials = selected.iter().map(|&(_, mat)| mat).collect::<BTreeSet<_>>().into_iter()
+        .map(|material| LateMaterial {
+            material,
+            words: words.get(&material).and_then(|w| w.resolve(&shadow))
+                .unwrap_or_else(|| panic!("one_frame: layer {layer} material {material} fog state")),
+        }).collect::<Vec<_>>();
+    let parts: Vec<_> = selected.iter().map(|&(p, _)| p).collect();
+    render_bridge::scene_step::record_late(key, layer, true, shadow, Some(parts.len() as u32), &materials, &parts)
+        .expect("one_frame: late geometry without view")
+}
+
 impl Host for Glue {
+    fn draw_view(&self, mem: &dyn GuestMemory, key: frame_scene::ViewKey, clusters: &[u16], placements: &[u16]) {
+        let ready = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(ready) = current_ready(&state, mem) else { return };
+            Arc::clone(ready)
+        };
+        let Some((fog, _)) = ready.fog.get() else { return };
+        let selected = scene_parts(&fog.parts, clusters, placements);
+        if selected.is_empty() { return; }
+        let late = scene_layer(mem, key, FOG_LATE_LAYER, &selected, &fog.words);
+        let mut samples = fog_gpu::LayerSamples::new();
+        let inputs = fog_gpu::PlanarInputs::read(&ReadMemory(mem));
+        for m in &late.materials {
+            let passes = &fog.programs[&m.material];
+            if passes.iter().any(|p| p.planar.is_some()) {
+                let inputs = inputs.as_ref().expect("one_frame: planar fog inputs");
+                samples.insert(m.material, passes.iter().map(|p| {
+                    p.planar.as_ref().map(|b| b.sample(&p.program.pixel, inputs))
+                }).collect());
+            }
+        }
+        crate::native_targets_glue::push(mem, frame_types::Slot::AfterLights, FogViewPass {
+            ready, selected: late_selected(&late.parts), samples: Arc::new(samples), fogs: late_fogs(&late.materials),
+        });
+        render_bridge::scene_step::late_drawn(key, FOG_LATE_LAYER);
+    }
+
     fn ask(&self, mem: &mut dyn GuestMemory, display_clusters: &[u16], left: &mut Left) -> Option<native_render::skip::Cleared> {
         self.ask_at(mem, display_clusters, left, None, &mut Run::Refused)
     }
@@ -545,6 +596,15 @@ pub fn install(state: State) {
     render_bridge::native_fog::set_host(Arc::new(Glue { state }));
 }
 
+/// The graph encodes the guest viewport half extent and centre in c10/c11.
+pub(super) fn late_viewport(view: &ViewInputs) -> [f32; 4] {
+    let half = view.constants[10];
+    let centre = view.constants[11];
+    let scale = (view.size.0 as f32 / view.guest_size.0 as f32, view.size.1 as f32 / view.guest_size.1 as f32);
+    [(centre[0] - half[0]) * scale.0, (centre[1] + half[1]) * scale.1,
+        2.0 * half[0] * scale.0, -2.0 * half[1] * scale.1]
+}
+
 /// One view's fog.
 struct FogViewPass {
     ready: Arc<Ready>,
@@ -568,7 +628,7 @@ impl native_render::Stage for FogViewPass {
         }
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("fog: world geometry unavailable") };
-        let viewport = [0.0, 0.0, t.size.0 as f32, t.size.1 as f32];
+        let viewport = late_viewport(view);
         match gpu.fog_draws(&t.device, t.color_format, t.depth_format, t.size, viewport, &self.selected, view, &self.fogs, &self.samples) {
             Ok(draws) => native_render::StageWork::Draws(draws),
             Err(why) => unimplemented!("fog: {why}"),

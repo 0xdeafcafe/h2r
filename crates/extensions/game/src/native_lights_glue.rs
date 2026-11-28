@@ -837,6 +837,18 @@ impl Glue {
 }
 
 impl Host for Glue {
+    fn draw_view_lights(
+        &self,
+        mem: &mut dyn GuestMemory,
+        lights: &[frame_scene::Light],
+        host_lights: &[frame_scene::Light],
+        clusters: &[u16],
+        placements: &[u16],
+        fpu: engine::light_constants::Fpu,
+    ) {
+        self.frame_light_items(mem, lights, host_lights, clusters, placements, fpu);
+    }
+
     fn retire_map(&self) {
         self.models.invalidate();
         tiles::retire(&self.run);

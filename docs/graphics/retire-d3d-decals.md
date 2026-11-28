@@ -1,31 +1,27 @@
 # Retiring D3D: R1, the decal call
 
 Status: Built from the scene; not verified in a run (no pixel check, and the decal vertex program's constants are the view's alone, see [Limits](#tests-and-limits)).
-Code: `crates/rewrites/render-bridge/src/native_decals.rs` (the hooks, `Host`), `crates/extensions/game/src/native_decals_glue.rs` (the scene host, `MapData`, `mode_state`, `DecalPass`), `crates/rewrites/native-render/src/decal_scene.rs` (groups), `decal_material.rs` (material, `tint`), `decal_gpu.rs` (the draw). Tests: in those files.
+Code: `crates/rewrites/render-bridge/src/native_decals.rs` (the frame producer and `Host`), `crates/extensions/game/src/native_decals_glue.rs` (the scene host, `MapData`, `mode_state`, `DecalPass`), `crates/rewrites/native-render/src/decal_scene.rs` (groups), `decal_material.rs` (material, `tint`), `decal_gpu.rs` (the draw). Tests: in those files.
 
 A slice of [retire-d3d.md](retire-d3d.md); the callback and its records are in [native-decals-research.md](native-decals-research.md).
 
-The decal callback `0x00044040` returns without its body. The decals are the
-scene's: `scene_extract::decals` reads each view's records at its layer 3
-(`frame_scene::decal::DecalItem`, in the guest's order), so the callback
-reads nothing and writes no marker, and no texture bind, tint set or
-`D3DDevice_DrawVertices` reaches D3D.
+The game frame collects each visible cluster's decal records into the open
+view. It queues the native decal stage in mode order around the lighting passes.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  E[layer 3: scene_extract::decals] --> S[(open view's DecalItems)]
-  M[0x0002c370, EAX the mode] --> H[Host::mode]
+  E[native visible clusters] --> S[(open view's DecalItems)]
+  M[Rust game view, decal mode] --> H[Host::mode]
   S --> H
   H --> G[decal_scene::groups: the mode's items]
   G --> P[one Prepared per item] --> F[FrameOp::Stage in the carried slot]
-  C[0x00044040 per cluster] --> R[return, ret 8]
 ```
 
 | Piece | Rust | Guest equivalent |
 |---|---|---|
-| The call | `native_decals` observes `RENDER_DECAL_MODE` (`0x0002c370`, EAX the mode) and asks the host for that mode | the mode wrapper `0x00043a40`, then `0x00163cd0` calling the callback per cluster |
+| The call | `native_decals::draw` takes the mode range for this part of the Rust frame | the mode wrapper `0x00043a40`, then `0x00163cd0` calling the callback per cluster |
 | The items | `scene_step::with_open`, `decal_scene::groups` (slot 2 mode 0, slot 5 mode 1, slot 7 modes 2 to 6) | `0x00044040`'s bucket walk |
 | State and combiner | `decal_material::material` applied with `RenderState::set_guest` (`mode_state`) | `0x00043a40` |
 | Vertex program | engine vertex shader 3's program 0 in the map's `vrtx` tag (`MapData::load`); the register of semantic 3 is the packed input | `0x0001cc30` |

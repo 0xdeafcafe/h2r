@@ -8,15 +8,15 @@ Part of [native-renderer.md](native-renderer.md).
 
 | Layer | What | Caller | Native stage |
 |---|---|---|---|
-| 16 | planar fog | the late scene passes (`[esp] == 0x0002c0e9`) | `native_fog` over the world's loaded BSP |
-| 6 | water edge blend | the late scene passes (`[esp] == 0x0002c120`) | `native_water`, inside the setup wrapper's window |
+| 16 | planar fog | `one_frame::late::draw` after lights | `native_fog` over the world's loaded BSP |
+| 6 | water edge blend | `one_frame::late::draw` after fog | `native_water`, inside the setup wrapper's window |
 | 15 | pool surfaces | the sorted layer-15 handler | `IndexedPass::for_pool`, or D3D under a named refusal |
 | 18, 19 | active camouflage | the sorted handler `0x00041cc0` | `native_layers` (`LayerCaller::Sorted`) |
 | 21 | hologram | the sorted handler `0x000423c0` | `native_layers` |
 
 ## Stage 4b: water, fog and camouflage
 
-The late scene-list passes include the water edge blend (6), planar fog (16), active camouflage (18, 19) and holograms (21). They use the layer draw (`0x00044550`) and scene list (`0x004c1a48`) also used by layer 3. A whole-layer native replacement clears the layer bit for the items it draws and restores the bit at the next layer draw. The water passes can read scene-copy and reflection inputs.
+The Rust game view selects planar fog and water edge parts from the resident BSP using its visible clusters and placements. Each producer writes the selected parts and resolved material fog words to the keyed frame scene, then submits the existing fog or water stage at `AfterLights`. The water end reads the view's edge-part count for its alpha clear and records ocean quads in the same scene. The framebuffer viewport comes from the camera's scale and centre constants for this split-screen slot.
 
 ### The census
 

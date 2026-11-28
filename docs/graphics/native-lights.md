@@ -1,7 +1,7 @@
 # Native renderer stage 4: lights and shadows
 
-Status: Partly built. Rust gathers visible lights and their lists, and the guest's light frame `0x00031c80` and passes `0x00031170` never run. Each light's groups go into the scene, and the host draws all five layers from them on the single 1x backend; a light it cannot take panics by cause. First-person lights (`0x000404b0`) draw from the scene too, and a slot it refuses panics the same way. Live coverage, pixel parity and timing of whole passes remain unverified.
-Code: `crates/rewrites/engine/src/render/light_gather/typed.rs`, `crates/rewrites/render-bridge/src/native_lights/typed.rs`, `crates/rewrites/native-render/src/light_graph.rs`, `crates/rewrites/render-bridge/src/native_lights.rs`, `native_lights/walk.rs`, `native_lights/scene_frame.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/walk.rs`, `native_lights_glue/models.rs`, `native_lights_glue/scene.rs`, `crates/rewrites/native-render/src/lights.rs`, `light_gpu.rs`, `light_scene.rs`, `light_models.rs`, `crates/rewrites/scene-extract/src/layout/light_passes.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/scene-extract/src/lights/gather.rs`, `crates/rewrites/frame-scene/src/light_group.rs`. Constants, implementations and the native look are in [native-lights-constants.md](native-lights-constants.md). Tests: `scene_extract::lights::gather::tests`, `crates/rewrites/render-bridge/tests/native_lights.rs`, `native_lights_split.rs`, `crates/rewrites/engine/tests/light_passes.rs`, `light_constants.rs`.
+Status: Partly built. The Rust game view gathers light references from its portal flood and runs the per-view retail ranking and fade. Native diffuse and specular stages draw the ranked lights and host lights over visible BSP sections, placements and posed scene objects. A projected light requiring caster and receiver groups panics with its handle. First-person relighting, object-shadow masks and animated gels need scene producers in the Rust frame. Live coverage is unverified.
+Code: `crates/rewrites/engine/src/render/light_gather/typed.rs`, `crates/rewrites/render-bridge/src/native_lights/typed.rs`, `crates/rewrites/native-render/src/light_graph.rs`, `crates/rewrites/render-bridge/src/native_lights.rs`, `native_lights/view.rs`, `native_lights/walk.rs`, `native_lights/scene_frame.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/walk.rs`, `native_lights_glue/models.rs`, `native_lights_glue/scene.rs`, `crates/rewrites/native-render/src/lights.rs`, `light_gpu.rs`, `light_scene.rs`, `light_models.rs`, `crates/rewrites/scene-extract/src/layout/light_passes.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/scene-extract/src/lights/gather.rs`, `crates/rewrites/frame-scene/src/light_group.rs`. Constants, implementations and the native look are in [native-lights-constants.md](native-lights-constants.md). Tests: `scene_extract::lights::gather::tests`, `crates/rewrites/render-bridge/tests/native_lights.rs`, `native_lights_split.rs`, `crates/rewrites/engine/tests/light_passes.rs`, `light_constants.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 Part of [native-renderer.md](native-renderer.md). The dynamic lights are not layers of the scene list: after layer 7, `render_scene_passes` calls `render_dynamic_lights` (`0x00031c80`, `points::RENDER_DYNAMIC_LIGHTS`), which gathers each visible light's geometry into a list of its own and draws layers 10 to 14 over it, one light at a time.
@@ -17,11 +17,10 @@ Part of [native-renderer.md](native-renderer.md). The dynamic lights are not lay
 
 ```mermaid
 flowchart LR
-  G[visible-light gather] --> F[frame body: lists, records]
-  F --> P[per light: item lists]
-  P --> S[scene_frame: groups into the scene]
-  S --> H[draw_cut_light: layers 10, 11, 14, 12, 13]
-  S -.refused.-> D[dropped, counted by cause]
+  G[view portal flood] --> F[visible handles]
+  F --> R[rank and fade per view]
+  R --> C[frame scene light items]
+  C --> P[diffuse and specular stages]
 ```
 
 ## Stage 4: lights and shadows
@@ -563,7 +562,7 @@ The layer draw `0x00044550` of layers 10 to 14 returns without its body on the o
 
 - A whole scene group of layer 12 or 13 can skip its handlers for both structure and model entries. Individual indexed emissions keep the handler's ordering and use its resolved draw as the fallback.
 - A material with an unsupplied input or unsupported shadow map binding can decline the resident plan. The indexed path requires a supported resolved shader and state and all sampled resources on each target copy.
-- The visible-light gather, first-person record replay and ranked object-shadow list run as Rust bodies. The light frame's guest leaves still run as guest calls: the re-pose markers, the visibility `0x001320f0`, the records reset `0x0002cb30`, the object records `0x00133720` and the part visibility `0x00044720`, and a volume, frusta, geometry-flag, extra-caster or record-walk leaf that refuses. None of them draws. See [native-light-gather.md](native-light-gather.md).
+- The game view owns the light gather and ranking. The per-light guest gather and its record walks are outside this path. See [native-light-gather.md](native-light-gather.md).
 - Diagnostics print as `native-lights:` on stderr: at load, each light texture with its size or why it did not load, plus resident structure parts and unread materials; at run time, each refusal reason on its first occurrence, and counts by reason every 1800 host decisions.
 
 ## Not verified

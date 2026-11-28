@@ -170,7 +170,7 @@ fn sky_model(mem: &dyn GuestRead) -> Result<u32, &'static str> {
     Ok(sky_and_model(mem)?.1)
 }
 
-fn sky_and_model(mem: &dyn GuestRead) -> Result<(u32, u32), &'static str> {
+pub fn sky_and_model(mem: &dyn GuestRead) -> Result<(u32, u32), &'static str> {
     let table = mem.read_u32(TAG_INSTANCES).ok_or("sky")?;
     let scenario = mem.read_u32(SCENARIO).ok_or("sky")?;
     let index = u32::from(mem.read_u32(SKY_INDEX).ok_or("sky")? as u16);

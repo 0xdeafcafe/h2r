@@ -254,9 +254,7 @@ pub(super) fn enter(c: &mut Call<'_>) -> TransferAbi {
     if planned.is_empty() {
         return out;
     }
-    if crate::scene_step::with_overlay(|o| o.append(&planned).is_ok()) != Some(true) {
-        unimplemented!("fade: append");
-    }
+    super::screen_draw::place_part(&mut *rt.memory(), planned, "fade");
     Ui::OverlayFadeQuads.count();
     out
 }

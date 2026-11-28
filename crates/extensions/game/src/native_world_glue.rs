@@ -76,10 +76,11 @@ pub struct Ready {
     parts: Arc<PartSet>,
     /// Resident layer-3 parts in each rigid placement or cluster, in section order.
     section_parts: HashMap<Owner, Vec<u8>>,
+    missing_opaque: HashMap<Owner, Vec<u8>>,
     /// Each drawn part's world bounds, what the guest's admission culls
     /// by; a live edit's refresh recomputes an edited section's
     /// ([`refresh_world`]).
-    part_bounds: RwLock<HashMap<(Owner, u8), native_render::world::Aabb>>,
+    pub(super) part_bounds: RwLock<HashMap<(Owner, u8), native_render::world::Aabb>>,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
     bsp_tag: Option<TagId>,
@@ -285,6 +286,52 @@ impl Host for Glue {
             retired.retire();
         }
         self.refresh_edits();
+    }
+
+    fn draw_scene(&self, mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
+        view: &frame_scene::View, placements: &[u16]) {
+        let ready = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            // BSP residency is published at the frame boundary. A loading
+            // frame has no resident world to submit.
+            let Some(ready) = current_ready(&state, mem) else { return };
+            Arc::clone(ready)
+        };
+        let cull_camera = native_render::camera::display_camera(view.camera, projection_factor());
+        let frustum = GpuWorld::draw_frustum(&cull_camera.view_projection(), true);
+        let owners = scene.clusters_of(view).iter().map(|&id| Owner::Cluster(id.into()))
+            .chain(placements.iter().map(|&id| Owner::Instance(id.into())));
+        let bounds = ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
+        if let Some((owner, part)) = display_section_parts(owners.clone(), &ready.missing_opaque,
+            &bounds, &frustum).first() {
+            panic!("one_frame: visible BSP {owner:?} part {part} has no opaque material program");
+        }
+        let parts = display_section_parts(owners, &ready.section_parts, &bounds, &frustum);
+        drop(bounds);
+        if parts.is_empty() { return; }
+        let stencil = (gfx::state::StencilState::default(), Vec::new());
+        let (device, color, depth) = pipeline_target();
+        let selection = {
+            let mut guard = ready.gpu();
+            let gpu = guard.as_mut().expect("one_frame: resident world missing GPU resources");
+            configure_world(gpu, depth, None, &stencil);
+            let mut selection = gpu.select_unculled(&parts).expect("one_frame: BSP part selection");
+            let size = native_render::frame_graph::targets::game(1).expect("world: accumulation target").size;
+            gpu.select_accumulation_size(&mut selection, Some(size));
+            gpu.animate_selection(&mut selection, native_render::layer_pass::render_time(&ReadMemory(mem)))
+                .expect("one_frame: BSP material animation");
+            if !gpu.prepare_selection(&device, color, depth, &selection) {
+                panic!("one_frame: BSP material bindings");
+            }
+            Arc::new(selection)
+        };
+        native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
+            slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view.key.view },
+            stage: Box::new(WorldPass {
+                selection, ready, camera: view.camera, cull_camera, stencil, cull: None,
+                token: view_token(scene.id.frame, view.key.view.into()),
+            }),
+        });
     }
 
     fn ask(&self, mem: &mut dyn GuestMemory, bsp: u32, scene_view: &frame_scene::View, plan: &StencilPlan, fades: &render_bridge::native_world::PlacementFades, claim_guest: bool) -> Result<native_render::skip::Cleared, &'static str> {
@@ -663,6 +710,9 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
         for d in gpu.world().draws.iter().filter(|d| edited.contains(&d.owner)) {
             bounds.insert((d.owner, d.part), d.bounds);
         }
+        for d in gpu.world().transparents.iter().filter(|d| edited.contains(&d.owner)) {
+            bounds.insert((d.owner, d.part), d.bounds);
+        }
     }
     drop(guard);
     // Flush the writes before the next admitted draw.
@@ -853,8 +903,8 @@ fn display_section_parts(
 
 /// The accumulation level layer 3 samples (target 1), when the bound
 /// surfaces hold one of the descriptor's size.
-fn accumulation_target(_mem: &ReadMemory<'_>) -> Option<native_render::world_layers::Texaccum> {
-    unimplemented!("world: accumulation level from the bound targets")
+fn accumulation_target(mem: &ReadMemory<'_>) -> Option<native_render::world_layers::Texaccum> {
+    native_render::world_layers::Texaccum::read(mem)
 }
 
 /// One view's world pass.
@@ -934,10 +984,11 @@ pub(crate) fn projection_factor() -> f32 {
     crate::render_glue::ui_state().projection_factor
 }
 
-/// The view's rectangle in guest pixels: the whole target, as there is
-/// no guest viewport.
+/// Recover the view rectangle from the clip-to-pixel scale and translation.
 pub(crate) fn view_rect(view: &ViewInputs) -> (u32, u32, u32, u32) {
-    (0, 0, view.guest_size.0, view.guest_size.1)
+    let [sx, sy, ..] = view.constants[10];
+    let [cx, cy, ..] = view.constants[11];
+    ((cx - sx) as u32, (cy + sy) as u32, (2.0 * sx) as u32, (-2.0 * sy) as u32)
 }
 
 /// The viewport `(x, y, width, height)` in `texels` of a view whose
@@ -952,6 +1003,10 @@ pub(crate) fn stage_viewport(view: &native_render::program::ViewInputs, texels: 
 
 impl native_render::stage::Stage for WorldPass {
     fn name(&self) -> &'static str { "world" }
+
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        self.selection.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().collect()
+    }
 
     /// The material programs' parts as commands for the frame's encoder:
     /// the view rows and the guest cull's inputs copied in draw order, the
@@ -969,16 +1024,18 @@ impl native_render::stage::Stage for WorldPass {
             unimplemented!("world: part or program binding unavailable");
         }
         let view = ViewInputs { size: t.size, ..*request };
-        if selection.texaccum.is_some() {
-            unimplemented!("world: accumulation level from the targets");
-        }
+        let accumulation = selection.texaccum.map(|_| {
+            let level = t.sampled.first().and_then(Option::as_ref).expect("world: accumulation target is unbound");
+            (&t.device, &level.view)
+        });
         // The pyramid's screen: the lens into the request's rectangle.
         let lens = native_render::camera::display_camera(self.camera, projection_factor());
         let [x, y, width, height] = stage_viewport(request, t.size);
         let occlusion = Some((t.depth.texture(), &lens, PassViewport { x, y, width, height }, self.token));
         let culled = gpu.culled_selection_draws(&t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size,
-            selection, &view, &self.cull_camera, t.lighting, None, occlusion);
-        let encoded = culled.map(|culled| encoded_world(t, culled.draws, culled.late, culled.dispatch));
+            selection, &view, &self.cull_camera, t.lighting, accumulation, occlusion);
+        let encoded = culled.map(|culled| encoded_world(t, culled.draws, culled.late, culled.dispatch,
+            gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }));
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
             Err(why) => unimplemented!("world: {why}"),
@@ -993,7 +1050,7 @@ impl native_render::stage::Stage for WorldPass {
 /// that depth, the late cull and the late packets in a second pass.
 fn encoded_world(
     t: &gfx::external::ExternalAttachments, draws: gfx::external::ExternalDraws, late: Vec<gfx::RecordedDraw>,
-    dispatch: native_render::cull_gpu::GuestDispatch,
+    dispatch: native_render::cull_gpu::GuestDispatch, scissor: gfx::ScissorRect,
 ) -> gfx::external::ExternalEncoded {
     let writes: Vec<_> = draws.writes.iter()
         .map(|(dst, offset, bytes)| (t.uploads.stage(&t.device, &t.queue, bytes), dst.clone(), *offset, bytes.len() as u64))
@@ -1002,8 +1059,10 @@ fn encoded_world(
     let has_stencil = t.depth_format.has_stencil_aspect();
     let size = t.size;
     let ranges = draws.ranges;
-    let packets = draws.packets;
-    let late = dispatch.has_late().then_some(late);
+    let clipped = |packets: Vec<gfx::RecordedDraw>| packets.into_iter()
+        .map(|p| p.with_scissor(scissor, size)).collect::<Vec<_>>();
+    let packets = clipped(draws.packets);
+    let late = dispatch.has_late().then(|| clipped(late));
     let count = packets.len() + late.as_ref().map_or(0, Vec::len);
     let passes = 1 + usize::from(late.is_some());
     let draw = move |encoder: &mut wgpu::CommandEncoder, packets: &[gfx::RecordedDraw]| {
@@ -1257,6 +1316,7 @@ fn load_ready(
     };
     if !key.current() { return Ok(()); }
     let native: HashSet<u16> = out.programs.keys().copied().collect();
+    let absent_opaque = out.absent_opaque;
     let prepared_parts = out.parts;
     let palettized = out.palettized;
     let rigid_refused = out.rigid_refused;
@@ -1288,6 +1348,10 @@ fn load_ready(
     let missed_lit_parts = if relight_requested {
         world.draws.iter().filter(|d| d.lightmap.is_some() && !accepts(d)).count()
     } else { 0 };
+    let mut missing_opaque = HashMap::<Owner, Vec<u8>>::new();
+    for draw in world.draws.iter().filter(|d| !accepts(d) && !absent_opaque.contains(&d.material)) {
+        missing_opaque.entry(draw.owner).or_default().push(draw.part);
+    }
     let world = keep_draws(world, &accepts);
     let parts = part_set(&world, &layer3.shaders);
     let mut section_parts = HashMap::<Owner, Vec<u8>>::new();
@@ -1295,7 +1359,8 @@ fn load_ready(
         section_parts.entry(owner).or_default().push(part);
     }
     for group in section_parts.values_mut() { group.sort_unstable(); }
-    let part_bounds = RwLock::new(world.draws.iter().map(|d| ((d.owner, d.part), d.bounds)).collect());
+    let part_bounds = RwLock::new(stage_world.draws.iter().map(|d| ((d.owner, d.part), d.bounds))
+        .chain(stage_world.transparents.iter().map(|d| ((d.owner, d.part), d.bounds))).collect());
     let empty_world = parts.is_empty();
     let stage_bitmap = |images: &StageImages, stage: Stage| match stage {
         Stage::Bitmap { bitmap, image } => images.get(&(bitmap, image)).cloned(),
@@ -1340,7 +1405,7 @@ fn load_ready(
     if !send(StageReady::World(Arc::new(Ready {
         sun_world: Some(sun_world),
         relit: AtomicBool::new(gpu.has_relight()),
-        retire: Some(retire), part_bounds, bsp_tag: Some(bsp_tag), gpu: Mutex::new(Some(gpu)), parts: Arc::new(parts), section_parts,
+        retire: Some(retire), part_bounds, bsp_tag: Some(bsp_tag), gpu: Mutex::new(Some(gpu)), parts: Arc::new(parts), section_parts, missing_opaque,
         layer3, pages: page_set,
         upload_device: Some((device.clone(), queue.clone())), palettes: decoder.used().clone(),
         fog: OnceLock::new(), water: OnceLock::new(), ocean: OnceLock::new(), layers: OnceLock::new(),
@@ -1565,6 +1630,7 @@ impl Layer3Materials {
 /// What [`material_programs`] gives.
 #[derive(Default)]
 struct Programs {
+    absent_opaque: HashSet<u16>,
     parts: HashSet<(Owner, u8)>,
     programs: HashMap<u16, MaterialProgram>,
     images: StageImages,
@@ -1594,6 +1660,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
 ) -> Programs {
     let mut out = Programs::default();
     let Programs {
+        absent_opaque,
         parts,
         programs,
         images,
@@ -1631,6 +1698,15 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         };
         // An animated pass compiles at clock 0 and keeps its animation,
         // sampled at the render clock each frame (`GpuWorld::animate_selection`).
+        if let Ok(instance) = lib.shader(shader)
+            && let Ok(template) = lib.template(instance.template.id)
+            && let Ok(compiled) = template.compiled()
+            && let Some(lod) = compiled.lods.first()
+            && lod.layer_mask & (1 << look::LIGHTMAP_LAYER) == 0
+        {
+            absent_opaque.insert(m);
+            continue;
+        }
         let properties = native_render::layer_pass::instance_properties(&lib, shader);
         let implementation = layer3.implementations[usize::from(m)];
         let selection = tags::material::PassSelection { lod: 0, layer: look::LIGHTMAP_LAYER, pass: 0, implementation };

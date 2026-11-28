@@ -1,51 +1,18 @@
-//! `native-world`: the static world drawn by the native renderer instead
-//! of the game's layer-3 entries (docs/graphics/native-world.md, stage
-//! 1). On with the native renderer (`impl.render.native`, on by default;
-//! `=off` returns the world to the D3D path with every other native
-//! stage).
-//!
-//! One observer before the layer draw `LAYER_DRAW` (`0x00044550`), an
-//! opaque point, so nothing here replaces guest code:
-//!
-//! - first it sets back the bits it cleared at the last layer 3 (the
-//!   layers after 3 on the scene list, 5 and up, come next in the same
-//!   view, so the bits are back before anything reads them again), each
-//!   only if the item still holds the mask it left ([`restore_pending`]);
-//! - then, when the current layer is 3 and its list holds a BSP item
-//!   ([`native_render::skip::has_structure_items`]: not the first-person
-//!   render's layer 3, models only): read how its items switch the
-//!   stencil ([`native_render::skip::stencil_plan`]: the native pass
-//!   draws a marked section's parts with the reference the game's mode 2
-//!   writes), the render camera and the active BSP, ask the [`Host`]
-//!   (boot's glue: the GPU world and the D3D device) for the native pass,
-//!   and when it accepts, clear layer 3's bit
-//!   on the BSP items whose part it draws, by cluster or placement and
-//!   part index, with the part's shader ([`native_render::skip::clear_parts`]):
-//!   the layer then builds no entry for them. A structure item the native
-//!   pass does not draw keeps its guest draw and is counted by cause
-//!   (`scene_kept_3_world_<cause>`) until the scene draws it: no wall is
-//!   left undrawn.
-//!
-//! Nothing runs after the body, so the chain needs no Rust continuation,
-//! and the observer is context-only: it reads and writes the memory its
-//! context sees, and the host's pass request goes to the D3D device in
-//! render order, as the render's own D3D calls do.
-//!
-//! It sits inside `render-timing`'s observers at the point
-//! (`after_feature`), so its layer stage holds it.
+//! The frame graph's opaque BSP stage. A game view supplies visible
+//! clusters and instanced geometry from its Rust portal flood. The host
+//! resolves the sections against the resident BSP and queues a WorldPass.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use guest_layout::points;
 use frame_scene::View;
 use native_render::camera::{GuestRead, GuestWrite};
 use native_render::skip::{self, Cleared, LIGHTMAP_LAYER, StencilPlan};
 use native_render::world::Owner;
 
-use crate::native_map_work::{self, BSP_LOAD_PENDING, Stage};
+use crate::native_map_work::{self, BSP_LOAD_PENDING};
 use hooks::{BuildError, Builder, Feature, Manifest};
 
 pub const ID: &str = "native-world";
@@ -91,6 +58,12 @@ pub trait Host: Send + Sync {
     /// Starts the shared BSP load once the scene binds its world palettes.
     fn load_bsp(&self, _mem: &dyn GuestMemory, _bsp: u32) -> bool {
         false
+    }
+
+    /// Draw the opaque sections of a Rust-built frame scene.
+    fn draw_scene(&self, _mem: &dyn GuestMemory, _scene: &frame_scene::FrameScene,
+        _view: &View, _placements: &[u16]) {
+        unimplemented!("one_frame: world host has no scene producer")
     }
 
     /// Before layer 3 of a view (`mem` the guest, read only): `bsp` the active BSP's address, `view`
@@ -199,7 +172,16 @@ pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
-/// Removes the host: layer 3 is left alone.
+/// Queue the open view on the installed renderer.
+pub(crate) fn draw_scene(mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
+    view: &View, placements: &[u16]) {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(host) = host {
+        host.draw_scene(mem, scene, view, placements);
+    }
+}
+
+/// Detach the renderer.
 pub fn clear_host() {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -430,19 +412,6 @@ impl Feature for NativeWorld {
             forget_pending();
             Ok(())
         }));
-        b.raw()
-            .observe_before(&points::LAYER_DRAW, "native_world_skip", |o| {
-                if Stage::World.standing_down() {
-                    return;
-                }
-                let mut g = o.guest();
-                let ret = g.u32(o.cpu.esp).unwrap_or(0);
-                before_layer(&mut *g, ret);
-            })
-            .after_feature(crate::render_timing::ID)
-            .after_feature(crate::scene_step::ID)
-            .after_feature(native_map_work::ID)
-            .context_only();
         Ok(())
     }
 }

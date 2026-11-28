@@ -68,6 +68,7 @@ enum Issue {
     Now,
     /// As a retained stage of E3 alone: a chosen light.
     E3Stage,
+    Frame,
 }
 
 /// The whole target: [`intersect_scissor`] crops it to the view's.
@@ -111,6 +112,28 @@ pub(super) fn parts<'a>(
 }
 
 impl Glue {
+    pub(super) fn frame_light_items(
+        &self,
+        mem: &mut dyn GuestMemory,
+        lights: &[frame_scene::Light],
+        host_lights: &[frame_scene::Light],
+        clusters: &[u16],
+        placements: &[u16],
+        fpu: engine::light_constants::Fpu,
+    ) {
+        let Some(ready) = scene_drawn(self.ready(mem)) else { return };
+        for light in lights {
+            let draw = render_bridge::native_lights::chosen::ready(light, false)
+                .unwrap_or_else(|| panic!("one_frame: light {:#x} constants or animated gel", light.handle));
+            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), Issue::Frame, Some((clusters, placements))));
+        }
+        for light in host_lights {
+            let draw = render_bridge::native_lights::host::constants(mem, light, fpu)
+                .expect("one_frame: host light constants");
+            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), Issue::Frame, Some((clusters, placements))));
+        }
+    }
+
     /// Counts one sphere light's answer with the others' ([`Tally`]).
     fn count_host(&self, answer: Result<(), Keep>) {
         let mut tally = self.tally.lock().unwrap_or_else(|e| e.into_inner());
@@ -150,7 +173,7 @@ impl Glue {
         };
         let mut drawn = 0;
         for &light in lights {
-            let answer = self.host_light(mem, &ready, light, issue);
+            let answer = self.host_light(mem, &ready, light, issue, None);
             drawn += usize::from(answer.is_ok());
             self.count_host(answer);
         }
@@ -167,11 +190,17 @@ impl Glue {
         ready: &Arc<Ready>,
         light: Sphere<'_>,
         issue: Issue,
+        visible: Option<(&[u16], &[u16])>,
     ) -> Result<(), Keep> {
         let world = ready.lights.get().ok_or(Keep::NoWorld)?;
         let c = light.constants;
         let wanted = parts(
-            world.clusters.values().map(|(_, draw)| draw),
+            world.clusters.values().map(|(_, draw)| draw).filter(|d| {
+                visible.is_none_or(|(clusters, placements)| match d.owner {
+                    Owner::Cluster(i) => u16::try_from(i).is_ok_and(|v| clusters.contains(&v)),
+                    Owner::Instance(i) => u16::try_from(i).is_ok_and(|v| placements.contains(&v)),
+                })
+            }),
             &world.materials,
             light,
         );
@@ -195,16 +224,60 @@ impl Glue {
                     }
                 }
                 Err(Keep::MaterialPending) => pending = true,
+                Err(why) if issue == Issue::Frame => return Err(why),
                 Err(_) => {}
+            }
+        }
+        if issue == Issue::Frame {
+            let objects = render_bridge::scene_step::with_open(|open| {
+                let (scene, view) = open.expect("one_frame: object lights without view");
+                let mut parts = Vec::new();
+                for instance in scene.instances_of(view) {
+                    let (centre, radius) = instance.sphere;
+                    let distance2: f32 = (0..3).map(|i| (centre[i] - light.origin[i]).powi(2)).sum();
+                    if distance2 > (radius + light.radius).powi(2) {
+                        continue;
+                    }
+                    for part in scene.parts_of(instance) {
+                        if part.flags.contains(frame_scene::PartFlags::AUX_DEPTH) || part.subparts.is_some() {
+                            return Err(Keep::Unsupported("object light needs auxiliary depth or subparts"));
+                        }
+                        parts.push(render_bridge::native_lights::chosen::first_person::FirstPersonPart {
+                            model: instance.model,
+                            section: part.key.section,
+                            part: part.key.part,
+                            shader: part.key.shader,
+                            rows: scene.rows_of(part).to_vec(),
+                        });
+                    }
+                }
+                Ok(parts)
+            })?;
+            if !objects.is_empty() {
+                let models = self.model_lights(mem, ready)?;
+                let int_input = |shader| models.instances.get(&shader).map(|(_, i)| i.ints[4] as u16);
+                for (layer, imp, k) in first_person::wanted(&objects, int_input, c) {
+                    let part = &objects[k];
+                    let entry = first_person::model_entry(&models, part, imp as u8)
+                        .ok_or(Keep::Unsupported("object light stream unavailable"))?;
+                    planned.extend(world.resolve_model(c, &models, layer, &entry, &part.rows, None, false)?);
+                }
+                planned.sort_by_key(|p| p.layer);
             }
         }
         if pending {
             return Err(Keep::MaterialPending);
         }
+        if planned.is_empty() && issue == Issue::Frame {
+            return Ok(());
+        }
         if planned.is_empty() {
             return Err(Keep::Unsupported(
                 "a sphere light meets no part with a native light pass",
             ));
+        }
+        if issue == Issue::Frame && planned.iter().any(|p| p.compiled.program.inherits_cull) {
+            return Err(Keep::Unsupported("light material requires inherited culling"));
         }
         let prepared = self.prepare_planned(&*mem, Arc::clone(ready), *c, planned, None, Some(WHOLE))?;
         if issue == Issue::E3Stage {

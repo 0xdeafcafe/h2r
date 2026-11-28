@@ -65,7 +65,7 @@ The tick `0x00156040` is the movie's: the service's stop path (`0x001565a0`, `0x
 
 ## Frames outside a game view
 
-`0x002232a0` draws what is not a game view: the menus, the loading screen and the movie. The tick `0x00156040` has two callers, `0x0002bc31` and `0x0002c99d` (**Code**; **S**: which views they sit in). Its draws are the overlay producers' ([native-post-hud.md](native-post-hud.md#the-fade-the-bars-and-the-loading-screen), [native-menus-overlay.md](native-menus-overlay.md)) and the movie's. `one_frame` implements it; with no producer yet it panics, named `one_frame: outside view: ...` ([render-loop.md](render-loop.md#one-frame)).
+`one_frame::menu` builds a full-screen view for the menus, loading screen and movie. The scene graph clears to the view colour and draws the overlay stages. The loop view seals at its own present. [One frame](render-loop.md#one-frame)
 
 The view setup `0x000132d0(view)` and the view end `0x00013c20()` are called only under the four view entries (callers `0x0002c990` in `0x0002c8a0`, `0x0002cafd` in `0x0002ca00`, `0x00013c60` in the view end, and `0x0002bc1b`, `0x0002c755`, `0x0002c863` in the game views), so they do not run.
 
@@ -149,7 +149,7 @@ The frame's own calls:
 | `+0xa0` set, target `0x12` live (`0x0001de20`) | the copy `0x000351a0([0x004858b8], 0x12)`, then `0x0001fd00` (`+0xa0` = 0); refused: `0x0001fcd0` (the record zeroed, `[0x004b569d]` = 1 when `[0x004b5690]` is set) | the target switch `0x00014bc0` (through the native select `0x0001cd30`, then `0x003fdb20` and `SetViewport` `0x003f8100`), `SetTexture` through `0x00014f60`, render states `0x000222d0` (`0x3b`, `0x3c`, `0x90`), `0x003f59b0(0)`, `0x003f53d0(0)`, the combiner `0x0001ccf0`, the vertex program `0x0001c590`, then `0x00034a90`'s states and fan |
 | always, after | the composite `0x00022070(+0xa4, +0xa8)`: an alpha from both through `0x00372d48` (`pow`), packed `<< 24` into the PSDEF constant `0x00485014`; target `0x12` over `[0x004858b8]` with blend mode 7 | `SetTexture`, the combiner, `0x00034a90`'s states and fan |
 
-The tail is cut with the frame ([render-loop.md](render-loop.md#one-frame)). `render_bridge::frame_tail` is its producer, for the one frame to call, with no guest D3D entry:
+The Rust frame calls `one_frame::tail::finish` after its final view. It updates the fade record and submits the active freeze frame through the overlay stage ([render-loop.md](render-loop.md#one-frame)).
 
 | Guest | Rust |
 |---|---|
@@ -158,18 +158,11 @@ The tail is cut with the frame ([render-loop.md](render-loop.md#one-frame)). `re
 | `0x0001dc40`, `0x0001de20`: target `0x12` | never allocated; the cache's drain does not run |
 | the copy `0x000351a0` | an `OverlayKind::Hold` of texture `0x12`: the bound target copied whole into a texture of its size and format, kept across frames in the overlay's residency (`ui_gpu::OverlayResidency::hold`), one per target copy |
 | `0x0001fd00`, `0x0001fcd0` | the same writes: a placed pass is the copy's success, a pass the host did not place its refusal |
-| the composite `0x00022070` | a quad over Halo's window `0x004b9dd0` sampling `OverlayTexture::Held`, each corner its own pixel; the guest's combiner block (`frame_tail::composite_words`, alpha from `frame_tail::composite_alpha`), blend mode 7, all four channels written |
+| the composite `0x00022070` | a quad over the display rectangle sampling `OverlayTexture::Held`, each corner its own pixel; the guest's combiner block (`frame_tail::composite_words`, alpha from `frame_tail::composite_alpha`), blend mode 7, all four channels written |
 
-`hud_overlay::place_tail` places the list as one unfitted overlay pass over the bound target. A frame with no copy samples the texture an earlier frame kept.
+`hud_overlay::place_tail` binds the frame graph’s scene targets and places the list as one unfitted overlay pass. A frame with no copy samples the texture an earlier frame kept.
 
-A tail `frame_tail::setup` does not cover is named:
-
-|---|---|
-| `target` | `[0x004858b8]` is not target 0, or target 0's colour `[0x0050935c]` is not the bound one (the select's cache `[0x0051f3f4]`) |
-| `size` | target 0 has no size |
-| `window` | the window is empty or outside target 0 |
-| `blend` | blend mode 7 is past the tables or names the constant colour |
-| `unread` | a word that does not read |
+`frame_tail::setup` reads the display rectangle used to divide the views and the blend-mode tables. An empty rectangle, an unsupported blend or an unreadable word names the missing input.
 
 `frame_tail_refused_pass` counts a pass the host did not place (a pending copy is then refused as `0x0001fcd0` refuses it); `frame_tail_refused_hold` a copy with no texture or over a target that cannot be copied, `frame_tail_refused_held` a composite whose held texture or combiner the GPU did not take.
 
@@ -314,7 +307,7 @@ Tests: `a_resize_writes_the_table_and_both_headers`, `the_end_writes_the_saved_s
 - A movie on screen with the native display: its placement against the guest's draw at 1x and at render scale.
 - That `d3d_entries` grow only under `outside_render` from boot to gameplay and back (the R8 exit); it needs R1 to R7.
 - The graph's targets in a game: which headers panic `d3d targets: <header> has no role`, and whether two levels of one entry's texture are ever bound at once.
-- The freeze frame once the one frame calls its producer: on screen against the guest's, at 1x and at render scale.
+- The freeze frame: on screen against the guest's, at 1x and at render scale.
 - What a frame loop shows over a map load: no scene is sealed outside the frame step.
 - The water end's ocean in a game (Delta Towers' bay is one): its pass on screen against the guest's, its copy on `Game(0x16)`, and which steps panic `water ocean: <cause>` (bit 19's reflection: the sky in `Game(0x15)` mirrored, and whether the native sky's replay draws with no depth bound).
 - The brightness: a changed brightness setting changes the window's gamma (`display::ramp`, `gfx::display_gamma`).

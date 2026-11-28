@@ -357,7 +357,7 @@ impl<'a, 'g> Walk<'a, 'g> {
 fn view_inputs(cameras: &Cameras, slot: SlotAt, size: (u32, u32)) -> ViewInputs {
     let camera = slot.slot.in_game_view().then(|| cameras.get(slot.view)).flatten();
     match camera {
-        Some(camera) => ViewInputs { guest_size: GUEST, ..ViewInputs::from_camera(&camera, size) },
+        Some(camera) => crate::model_view::view_inputs(&camera, [GUEST.0, GUEST.1], [size.0, size.1]),
         None => ViewInputs {
             constants: std::array::from_fn(|_| [0.0; 4]),
             guest_size: GUEST,
@@ -393,7 +393,8 @@ pub(crate) fn walk(
     // The graph opens every frame on the scene's targets, cleared: no
     // guest view setup binds or clears them (`render_bridge::one_frame`).
     let (colour, depth) = FRAME_TARGETS;
-    walk.clear(colour, depth, FRAME_CLEAR);
+    let clear = Clear { color: scene.clear_colour.or(FRAME_CLEAR.color), ..FRAME_CLEAR };
+    walk.clear(colour, depth, clear);
     for (i, op) in ops.iter_mut().enumerate() {
         walk.op(op, &view);
         for (slot, mut stage) in extra.remove(&i).unwrap_or_default() {

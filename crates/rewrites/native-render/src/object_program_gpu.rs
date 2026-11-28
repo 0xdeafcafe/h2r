@@ -1717,6 +1717,25 @@ impl LitObjects {
         ready
     }
 
+    /// Queue every requested variant. A completed compilation failure is
+    /// distinct from a variant whose publication is still pending.
+    pub fn frame_pipelines_ready(
+        &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
+        draws: &[(u32, PlannedDraw)],
+    ) -> Result<bool, &'static str> {
+        let mut ready = true;
+        for (model, draw) in draws {
+            let (pipeline, _) = self.request_draw(device, color, depth, *model, draw)
+                .ok_or("model or shader variant unavailable")?;
+            match pipeline.previous_frame() {
+                None => ready = false,
+                Some(None) => return Err("shader variant compilation failed"),
+                Some(Some(_)) => {}
+            }
+        }
+        Ok(ready)
+    }
+
     fn request_draw(
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
         model: u32, draw: &PlannedDraw,

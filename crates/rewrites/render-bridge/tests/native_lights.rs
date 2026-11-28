@@ -21,12 +21,8 @@ fn its_chains_run_on_the_render_thread() {
     assert_eq!(ret, None);
     let text = plan.text();
     assert!(text.contains("native_lights_geometry"), "{text}");
-    assert!(text.contains("native_lights_view"), "{text}");
-    // The light frame body is the implementation at RENDER_DYNAMIC_LIGHTS.
-    assert!(
-        text.contains("implement native-lights:native_lights_frame"),
-        "{text}"
-    );
+    assert!(!text.contains("native_lights_view"), "{text}");
+    assert!(!text.contains("native_lights_frame"), "{text}");
     // And the light's item lists' at SCENE_ITEMS (slice L4).
     assert!(
         text.contains("implement native-lights:native_lights_items"),
@@ -62,7 +58,6 @@ fn its_chains_run_on_the_render_thread() {
         "FIRST_PERSON_LIGHT_RECORDS",
         "RENDER_LIGHT_PASSES",
         "LIGHT_CONSTANTS",
-        "RENDER_DYNAMIC_LIGHTS",
         "SCENE_ITEMS",
         "LAYER_DRAW",
         "LIGHT_GEOMETRY_DRAW",

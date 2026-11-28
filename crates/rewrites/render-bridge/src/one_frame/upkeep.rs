@@ -28,6 +28,15 @@ pub(super) async fn menu_begin(cx: &Cx, mode: u32) -> Result<(), EntryError> {
     Ok(())
 }
 
+/// End-of-frame texture selection (0x13cd0 and its commit 0x1cf50).
+pub(super) fn finish(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    use crate::native_targets::{STAGE_COMMITTED, STAGE_REQUESTED};
+
+    m.write(STAGE_REQUESTED, &[0; 16])?;
+    m.set_u32(0x0046_7004, u32::MAX)?;
+    m.write(STAGE_COMMITTED, &[0; 16])
+}
+
 // Both temporary Havok directories use the non-deleting destructor at
 // 0x1470f0 with argument zero. The cache owns the secondary one's block.
 fn destroy(m: &mut dyn GuestMemory, object: u32) -> Result<(), MemFault> {

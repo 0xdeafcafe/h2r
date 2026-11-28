@@ -45,10 +45,6 @@ pub const ID: &str = "frame-scene";
 /// The game-time record's tick count (`[GAME_TIME] + 8`).
 const GAME_TIME_TICK: u32 = 8;
 
-/// The return address of `render_scene_passes`' decal mode 1 call
-/// (`0x0002c048`), the next call after `render_dynamic_lights` returns.
-const DECALS_AFTER_LIGHTS: u32 = 0x0002_c04d;
-
 /// Guest memory, read only.
 struct Ro<'a>(&'a dyn GuestMemory);
 
@@ -131,10 +127,6 @@ struct Step {
     /// The main view's window volumes when the Rust visibility equalled the
     /// guest's, for the decorator placements ([`decorators`]).
     decorator_windows: Option<scene_extract::visibility::frusta::WindowFrusta>,
-    /// The open game view's visible clusters, in the order reached, and
-    /// the clip of its mode: the inputs of the Rust light gather
-    /// ([`scene_extract::lights::gather::main_view`]).
-    light_view: Option<(Vec<u16>, scene_extract::visibility::objects::Clip)>,
     /// The gather lens's objects for a game view whose window is wider
     /// than that lens, keyed by frame and view index
     /// ([`gather_lens_object`]).
@@ -309,6 +301,10 @@ fn with_step<R>(f: impl FnOnce(&mut Step) -> R) -> R {
     f(step.get_or_insert_with(Step::default))
 }
 
+pub(crate) fn with_builder<R>(f: impl FnOnce(&mut SceneBuilder) -> R) -> R {
+    with_step(|step| f(&mut step.builder))
+}
+
 /// Horizontal lens used by the view's portal flood and object planes.
 #[derive(Clone, Copy, Default)]
 pub enum VisibilityLens {
@@ -393,7 +389,6 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
     step.sequence = step.sequence.wrapping_add(1);
     step.builder.begin(id(m));
     step.decorator_windows = None;
-    step.light_view = None;
     step.light_open = false;
     step.shadow_open = false;
 }
@@ -421,18 +416,55 @@ pub fn begin(mem: &dyn GuestMemory, present: Option<&Arc<dyn PresentObserver>>) 
 }
 
 /// Append an overlay camera without gathering a BSP or inheriting a world layer.
-pub(crate) fn overlay_view(mem: &dyn GuestMemory, record: u32) {
-    use scene_extract::{layout::camera, visibility::view};
-    let m = Ro(mem);
-    let mut cam = camera::read(&m, record)
-        .unwrap_or_else(|| panic!("one_frame: unreadable menu camera at {record:#x}"));
-    let lens = view::LensInputs::read(&m)
-        .unwrap_or_else(|why| panic!("one_frame: menu projection: {}", why.name()));
-    cam.projection_xy = Some(view::projection_terms(cam.fov, cam.viewport, &lens));
+pub(crate) fn overlay_view(mem: &dyn GuestMemory, rgba: [f32; 4]) {
+    let cam = extract::camera(&Ro(mem)).expect("one_frame: unreadable menu camera");
     let key = ViewKey { kind: ViewKind::Alternate, player: u8::MAX, view: 0 };
     with_step(|step| {
+        step.builder.set_clear_colour(rgba).expect("one_frame: menu scene is closed");
         step.builder.open_view(key, cam).expect("one_frame: menu scene is closed");
     });
+}
+
+/// Open a game view from its Rust-built record and draw the visible BSP
+/// sections. The graph consumes the queued stage at this view's opaque slot.
+pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera) -> scene_extract::visibility::GameSections {
+    let m = Ro(mem);
+    let (visible, observer) = with_step(|step| {
+        if !step.builder.is_building() {
+            begin_step(step, &m);
+        }
+        let epoch = crate::native_map_work::bsp_generation();
+        let visible = step.visibility.game_sections(&m, epoch, &camera)
+            .unwrap_or_else(|why| panic!("one_frame: view {} BSP visibility: {}", key.view, why.name()));
+        step.builder.open_view(key, camera).expect("one_frame: open game view");
+        let casters = scene_extract::layout::nearby_casters::extract(&m, &camera);
+        step.builder.add_nearby_casters(casters).expect("one_frame: nearby shadow casters");
+        step.builder.set_clusters(visible.clusters.iter().copied()).expect("one_frame: game view clusters");
+        step.builder.set_cluster_gather(frame_scene::scene::ClusterGather {
+            mode: 0, visible: visible.clusters.clone(), structure: visible.clusters.clone(),
+            objects: visible.objects.clone(), source: frame_scene::scene::VisibilitySource::Rust,
+        }).expect("one_frame: game visibility");
+        crate::native_layers::frame_layer(mem, &mut step.builder, &visible.placements, 1);
+        let (scene, view) = step.builder.open().expect("one_frame: missing game view");
+        if !view.clusters.is_empty() {
+            crate::native_world::draw_scene(mem, scene, view, &visible.placements);
+        }
+        for layer in [5, 8, 20, 7] {
+            crate::native_layers::frame_layer(mem, &mut step.builder, &visible.placements, layer);
+        }
+        (visible, step.presentation.as_ref().and_then(|p| p.observer.upgrade()))
+    });
+    if let Some(observer) = observer {
+        let horizontal_factor = observer.horizontal_factor();
+        with_step(|step| {
+            if let Some(present) = &mut step.presentation
+                && let Some(slot) = present.image.views.get_mut(usize::from(key.view))
+            {
+                *slot = Some(CapturedView { camera, horizontal_factor });
+            }
+        });
+    }
+    visible
 }
 
 /// The open view's camera at a base-layer layer 3, opening the view
@@ -499,7 +531,6 @@ fn open_kind_at_layer(mem: &dyn GuestMemory, kind: ViewKind, layer_hook: bool) -
             VIEWS.fetch_add(1, Ordering::Relaxed);
             step.based = false;
             step.decorator_windows = None;
-            step.light_view = None;
             step.light_open = false;
             step.shadow_open = false;
         }
@@ -528,9 +559,6 @@ fn open_kind_at_layer(mem: &dyn GuestMemory, kind: ViewKind, layer_hook: bool) -
                         let (gather, mut extra, windows) = with_arms(|arms| {
                             visibility_arm(&m, record.as_ref(), key, &mut step.visibility, guest, display_factor, arms)
                         });
-                        step.light_view = gather
-                            .as_ref()
-                            .and_then(|g| light_clip(&m, g.mode, windows.as_ref()).map(|clip| (g.visible.clone(), clip)));
                         step.decorator_windows = windows;
                         if let Some(gather) = gather {
                             if let VisibilityLens::Guest { .. } = step.visibility_lens
@@ -792,62 +820,24 @@ fn host_lights(mem: &dyn GuestMemory) -> Vec<frame_scene::Light> {
     source.map(|f| f(mem)).unwrap_or_default()
 }
 
-/// The main view's light pass is over (at the decal mode that follows
-/// it). Fill the candidate data alongside the original draw steps, which
-/// already hold their final group indices, then add the host's lights
-/// ([`set_host_lights`]) after them. Returns what the light passes' owner
-/// draws next: the host lights it added
-/// ([`crate::native_lights::host::draw`]) and E3's chosen lights beyond
-/// the guest's ([`chosen_lights`]); none for a view that is not a game
-/// view.
-fn light_candidates(mem: &dyn GuestMemory, fpu: engine::light_constants::Fpu) -> ViewLights {
+/// Publish the flood's candidates to this game view before lighting submits
+/// any stages. Return the same scene items in the retail ranking order.
+pub(crate) fn frame_lights(
+    mem: &dyn GuestMemory,
+    candidates: Vec<frame_scene::Light>,
+    ranked: &[u32],
+) -> (Vec<frame_scene::Light>, Vec<frame_scene::Light>) {
     let host = host_lights(mem);
-    let mut added = ViewLights::default();
     with_step(|step| {
-        let Some((scene, view)) = step.builder.open() else {
-            return;
-        };
-        if view.key.kind != ViewKind::Game {
-            return;
-        }
-        step.light_open = false;
-        let start = Instant::now();
-        let drawn: Vec<u32> = scene
-            .lights_of(view)
-            .iter()
-            .filter(|l| l.guest_selected)
-            .map(|l| l.handle)
-            .collect();
-        let eligible = |record, definition, flags| {
-            crate::native_scene_lists::light_candidate_eligible(mem, record, definition, flags)
-        };
-        // The visible-light list from Rust (docs/graphics/native-lights.md,
-        // "The visible-light gather in Rust"); the guest's own list is not
-        // read. A view whose visibility or light data did not read lists
-        // only the lights the guest drew.
-        let gathered = step.light_view.as_ref().and_then(|(clusters, clip)| {
-            let view = scene_extract::visibility::guest::view(&Ro(mem)).ok()?;
-            scene_extract::lights::gather::main_view(mem, view.flags, view.start, clusters, clip)
-        });
-        if let Some(candidates) = scene_extract::lights::candidates(mem, fpu, gathered.as_deref(), &drawn, eligible) {
-            if step.builder.add_light_candidates(candidates).is_err() {
-                REFUSED.fetch_add(1, Ordering::Relaxed);
-            }
-        } else {
-            LIGHT_EXTRACT_UNREAD.fetch_add(1, Ordering::Relaxed);
-        }
-        if !host.is_empty() {
-            if step.builder.add_light_candidates(host.clone()).is_err() {
-                REFUSED.fetch_add(1, Ordering::Relaxed);
-            } else {
-                added.host = host;
-            }
-        }
-        (added.chosen, added.unread) = chosen_lights(&step.builder);
-        LIGHT_EXTRACT_VIEWS.fetch_add(1, Ordering::Relaxed);
-        LIGHT_EXTRACT_NS.fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
-    });
-    added
+        step.builder.add_light_candidates(candidates).expect("one_frame: light candidates without a view");
+        step.builder.add_light_candidates(host.clone()).expect("one_frame: host lights without a view");
+        let (scene, view) = step.builder.open().expect("one_frame: no light view");
+        let selected = ranked.iter().map(|handle| {
+            scene.lights_of(view).iter().find(|l| l.handle == *handle)
+                .unwrap_or_else(|| panic!("one_frame: ranked light {handle:#x} has no scene item")).clone()
+        }).collect();
+        (selected, host)
+    })
 }
 
 /// The open view's last light, while it is open: the light whose passes
@@ -875,65 +865,10 @@ pub(crate) fn open_object_shadow_passes() -> Vec<crate::native_lights::object_sh
     })
 }
 
-/// The clip the light gather takes for the guest's visibility `mode`: the
-/// window frusta of the mode 0 flood (when the Rust visibility held), the
-/// view's sphere (mode 1), none (mode 2). `None` when the mode's inputs
-/// did not read.
-fn light_clip(
-    m: &Ro<'_>,
-    mode: u32,
-    windows: Option<&scene_extract::visibility::frusta::WindowFrusta>,
-) -> Option<scene_extract::visibility::objects::Clip> {
-    use scene_extract::visibility::objects::Clip;
-    match mode {
-        0 => windows.cloned().map(Clip::Frusta),
-        1 => {
-            let (centre, radius) = scene_extract::visibility::guest::view_sphere(m, engine::render_loop::occlusion::guest::MAIN_VIS).ok()?;
-            Some(Clip::Sphere { centre, radius })
-        }
-        2 => Some(Clip::All),
-        _ => None,
-    }
-}
-
-/// What the light passes' owner draws once a game view's light pass is
-/// over ([`light_candidates`]).
-#[derive(Default)]
-struct ViewLights {
-    host: Vec<frame_scene::Light>,
-    chosen: Vec<crate::native_lights::chosen::ChosenLight>,
-    /// Chosen lights with nothing to draw from.
-    unread: usize,
-}
-
-/// The open view's chosen lights beyond the guest's
-/// ([`crate::native_lights::chosen::beyond_guest`]), under its share of
-/// the cap and of the shadow slots among the views of this scene so far
-/// and the scene before ([`native_render::light_choice::share_of`],
-/// [`native_render::cone_shadows::slot_share_of`]): the shares the render
-/// thread's choice gives it when the frame has the views the last one
-/// had.
-fn chosen_lights(
-    builder: &frame_scene::SceneBuilder,
-) -> (Vec<crate::native_lights::chosen::ChosenLight>, usize) {
-    let Some((scene, view)) = builder.open() else {
-        return (Vec::new(), 0);
-    };
-    let keys: Vec<frame_scene::ViewKey> = scene
-        .views
-        .iter()
-        .map(|v| v.key)
-        .chain(builder.previous_views().iter().copied())
-        .collect();
-    let cap = native_render::light_choice::share_of(&keys, view.key);
-    let slots = native_render::cone_shadows::slot_share_of(&keys, view.key);
-    crate::native_lights::chosen::beyond_guest(scene.lights_of(view), cap, slots)
-}
-
 /// Retail's first-person pass (`0x000404b0`) begins: the game view's
 /// first-person lights it did not record
 /// ([`crate::native_lights::chosen::first_person::choose`]), chosen under
-/// the view's share of the cap as [`chosen_lights`] chooses it, the eye
+/// the view's share of the cap, the eye
 /// the first-person view's camera, with that view's object parts so far
 /// ([`crate::native_lights::chosen::first_person::parts`]). `None` when
 /// the slots do not read or the scene holds no game or first-person view
@@ -1154,12 +1089,11 @@ fn late_key(mem: &dyn GuestMemory) -> Option<ViewKey> {
         player: 0,
         view: m.read_u32(VIEW_INDEX).unwrap_or(0) as u8,
     };
-    let has = with_step(|step| {
-        step.builder
-            .scene()
-            .is_some_and(|s| s.views.iter().any(|v| v.key == key))
-    });
-    if !has && open_kind(mem, ViewKind::Game)?.key != key {
+    if let Some(current) = with_step(|step| step.builder.scene()?.views.iter().rev()
+        .find(|v| v.key.kind == ViewKind::Game && v.key.view == key.view).map(|v| v.key)) {
+        return Some(current);
+    }
+    if open_kind(mem, ViewKind::Game)?.key != key {
         return None;
     }
     Some(key)
@@ -1218,9 +1152,17 @@ pub fn late_layer(
     materials: &[LateMaterial],
     parts: &[LatePart],
 ) -> Option<LateStage> {
-    let i = late_index(layer)?;
     let key = late_key(mem)?;
     let items = scene_extract::late::layer_items(&Ro(mem), layer);
+    record_late(key, layer, draws, device, items, materials, parts)
+}
+
+/// Records the native producer's resolved materials and visible geometry.
+pub fn record_late(
+    key: ViewKey, layer: u8, draws: bool, device: DeviceFog, items: Option<u32>,
+    materials: &[LateMaterial], parts: &[LatePart],
+) -> Option<LateStage> {
+    let i = late_index(layer)?;
     with_step(|step| {
         let input = LateInput {
             draws,
@@ -1342,6 +1284,24 @@ pub fn post_effect(mem: &dyn GuestMemory, datum: u32, values: u32, columns: u32,
             POST_UNPLACED.fetch_add(1, Ordering::Relaxed);
         }
     });
+}
+
+/// Stores the native view's full post plan and returns its scene-owned inputs.
+pub(crate) fn record_post(key: ViewKey, params: frame_scene::late::PostParams, colour: Option<[u32; 7]>,
+    effects: &[frame_scene::late::PostEffect]) -> (Option<[u32; 7]>, Vec<frame_scene::late::PostEffect>) {
+    with_step(|step| {
+        step.builder.set_post(key, params).expect("one_frame: post view");
+        if let Some(args) = colour {
+            step.builder.post_colour(key, args).expect("one_frame: glow view");
+        }
+        for effect in effects {
+            step.builder.push_post_effect(key, *effect).expect("one_frame: screen effect view");
+        }
+        let scene = step.builder.scene().expect("one_frame: post scene");
+        let post = scene.views.iter().find(|view| view.key == key)
+            .and_then(|view| view.post.as_ref()).expect("one_frame: post parameters");
+        (post.colour_pass, scene.post_effects_of(post).to_vec())
+    })
 }
 
 /// Adds `item` to the open view's effects, after those it has. `Err` when
@@ -2346,8 +2306,6 @@ impl Feature for FrameSceneStep {
             forget();
             Ok(())
         }));
-        // Context-only like the layer-draw observer: it reads guest
-        // memory and writes only the step's own state, behind its lock.
         let present = self.present.clone();
         b.raw()
             .observe_before(&points::RENDER_GAME_VIEWS, "frame_scene_begin", move |o| {
@@ -2355,67 +2313,6 @@ impl Feature for FrameSceneStep {
                 begin(&*g, present.as_ref());
             })
             .context_only();
-        b.raw()
-            .observe_before(&points::LAYER_DRAW, "frame_scene_view", |o| {
-                let g = o.guest();
-                let ret = g.u32(o.cpu.esp).unwrap_or(0);
-                at_layer(&*g, ret);
-            })
-            .after_feature(crate::render_timing::ID)
-            .context_only();
-        // The light candidates once the light pass is over: before the
-        // decal mode 1 call, the next call after `render_dynamic_lights`
-        // returns, with nothing between them. A before there, not an
-        // after on the lights, keeps the lights' chain on the render
-        // thread. Render-timing's scene-call observer on the same point
-        // goes first, like at the layer draw.
-        b.raw()
-            .observe_before(
-                &points::RENDER_DECAL_MODE,
-                "frame_scene_light_candidates",
-                |o| {
-                    let mut g = o.guest();
-                    if g.u32(o.cpu.esp).ok() != Some(DECALS_AFTER_LIGHTS) {
-                        return;
-                    }
-                    let fpu = engine::light_constants::Fpu {
-                        mxcsr: o.cpu.mxcsr,
-                        x87_control: o.cpu.x87.control,
-                    };
-                    let lights = light_candidates(&*g, fpu);
-                    // The host's own lights and E3's chosen lights have no
-                    // guest passes: the light passes' owner draws their
-                    // layers here, where the pass is over and the view's
-                    // target is still bound.
-                    let mem: &mut dyn GuestMemory = &mut *g;
-                    if !lights.host.is_empty() {
-                        crate::native_lights::host::draw(mem, &lights.host, fpu);
-                    }
-                    crate::native_lights::chosen::draw(mem, &lights.chosen, lights.unread);
-                    // The cut frame's dynamic lights drew at their own
-                    // passes (`native_lights::scene_frame`).
-                },
-            )
-            .after_feature(crate::render_timing::ID)
-            .context_only();
-        // The view's post passes: `render_screen_effects`' two stack
-        // bytes (`late`, `colour`). Its callees' calls are put in the
-        // scene by `native_post`'s hooks.
-        b.raw()
-            .observe_before(&points::RENDER_SCREEN_EFFECTS, "frame_scene_post", |o| {
-                let g = o.guest();
-                let byte = |n: u32| {
-                    o.cpu
-                        .esp
-                        .checked_add(4 + 4 * n)
-                        .and_then(|a| g.u32(a).ok())
-                        .is_some_and(|w| w as u8 != 0)
-                };
-                let (late, colour) = (byte(0), byte(1));
-                post(&*g, late, colour);
-            })
-            .context_only()
-            .optional();
         b.raw()
             .observe_after(&points::RENDER_FRAME, "frame_scene_seal", |_| seal());
         // R2's shadow arm: the sorted dispatch's state made in Rust and

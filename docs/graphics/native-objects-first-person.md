@@ -1,7 +1,9 @@
 # Native objects: the first person
 
-Status: Built. The first-person arms and weapon draw from the scene once a frame proves the native path; the lights' layers 12 and 13 draw from the scene ([native-lights.md](native-lights.md)), their layers 11 and 14 on D3D. Part of stage 2 ([native-objects.md](native-objects.md)).
-Code: `crates/rewrites/render-bridge/src/native_first_person.rs` (the cut, `cut_call`, `build`), `crates/extensions/game/src/native_first_person_glue.rs`, `native_first_person_load.rs`, `crates/rewrites/engine/src/render/light_gather/{first_person_items,first_person_effects}.rs`. Tests: `crates/rewrites/render-bridge/tests/native_first_person.rs`, `crates/rewrites/engine/tests/light_gather_differential.rs`.
+Status: The Rust game frame gathers each local player's pose and submits
+its opaque weapon and arm parts to the graph. Part of stage 2
+([native-objects.md](native-objects.md)).
+Code: `crates/rewrites/render-bridge/src/native_first_person.rs` (`frame_prepare`, `frame_draw`), `crates/extensions/game/src/native_first_person_glue.rs`, `native_first_person_load.rs`, `crates/rewrites/engine/src/render/light_gather/{first_person_items,first_person_effects}.rs`. Tests: `crates/rewrites/render-bridge/tests/native_first_person.rs`, `crates/rewrites/engine/tests/light_gather_differential.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 | Piece | Value |
@@ -15,6 +17,8 @@ Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.m
 | Call 0 | layers 1, 3, 8, 20 and 7, then layer 2 when `0x00044370` says so (`0x00040284`) |
 | Call 1 | layer 16 only (`0x0003ffbf` sets it, `0x00040010` jumps to the same draw at `0x00040284`); `native_first_person::LATE_LAYER` is 16 |
 
+Viewmodel requests draw once the map worker publishes their definition and the pipeline is ready on a following frame. A failed model reports its datum and load error. A stopped worker and a refused pipeline each report their own error.
+
 ## Third person and first person
 
 The first-person weapon and arms are drawn by `0x0003fdf0`, called twice from `render_scene_passes` (`0x0002c2b3` with argument 0, `0x0002c2c2` with argument 1, the first-person lights `0x000404b0` between them), after the transparents. They are not drawn by the base layers' layer-3 call, which the caller check pins.
@@ -25,18 +29,25 @@ The local player's third-person body draws natively like any biped when the game
 
 ## The cut
 
-`0x0003fdf0` is a cut from the first frame, for both arguments. The entry makes the frame step's writes for the row, answers the call and draws from the scene (`native_first_person::cut_call`). The body never runs, and a part the native path cannot draw is a named drop (`native_first_person::Dropped`).
+The game frame calls `native_first_person::frame_prepare` for each view.
+The pose gather selects the camera unit and composes the weapon and arm
+matrices. Private section and palette scratch supplies the frame scene
+with the selected parts and shader rows. `frame_draw` queues the mounted
+models in the existing first-person pass; a missing non-base shader pass
+panics with the shader and its layer mask.
 
 ## Items
 
-Each call builds its items before it draws, and the answer builds them in Rust (`engine::render::light_gather::first_person_items`):
+The pose gather fills the camera unit and its model rows at
+`0x004c1bd0`. Each row names its model and lighting owner and supplies
+its posed matrices. The section chooser uses the highest first-person
+LOD and the model's section remaps. A private record table holds the
+selected sections and their palette offsets for this view.
 
-1. **Prologue** (`prologue`). List 0 at `0x004c1a48` saves its layers at `+0x10`, clears them and starts at its count. The sorted list's mark `0x004b6284` takes its count.
-2. **Effects** (below).
-3. **Records** (`records`, reading list 0 and the sorted list as the effects left them). Each record index of `0x004c8740` (`[0x0050943c]` of them) that passes the mode's filter (mode 0 all, 2 `0x10`, else `0x20`), part by part as `0x000449e0`, `0x00045ce0`, `0x000460d0` and `0x00041040` in kind 0 make it. One list-0 item per part with layers, and a sorted entry (`0x0001e2d0`, depth along the view's forward vector less the record's bias) for a part with layer 15.
-4. **Build** (`native_first_person::build`). It applies those writes, sets the current layer and list for each layer the call draws and puts its items in the first person's view. Then it makes the epilogue (list 0's layers back, its first item 0).
-
-A record or shader the build does not read (a structure record, a virtual shader, a level table with no levels, a record with no node matrices) is the drop `items`.
+`first_person_items::records` reads the private record indices, selects
+the visible parts and their shader levels, and returns their layer masks.
+The scene stores the base parts, their owners, subparts and matrix rows
+under the view's player and viewport.
 
 ## Effects
 
@@ -53,49 +64,24 @@ The selection is read again after each update. A particle model's definition (`P
 
 ## Drops
 
-There is no D3D draw and no mask edit. A part that does not draw is a named drop (`native_first_person::Dropped`), counted as `first_person_dropped_<cause>` (`native_first_person::drops`) and in the stage's `scene_dropped`.
-
-| Drop | Cause |
-|---|---|
-| `items` | the item build does not read a record or shader |
-| `effects` | a particle system's definition does not read |
-| `no_view`, `no_host` | no first-person view, no host |
-| `unreadable` | its instance, rows or order range are not in the scene |
-| `unresident` | its model is asked for |
-| `unsupported` | the model is resident, not this part or implementation |
-| `reservation` | the host's |
-
-`render.scene` reports them with `first_person_calls`, `first_person_drawn` and `first_person_dropped_<cause>` (`native_first_person::counters`). A part is readable when its instance and rows are in the scene.
+A model still loading can draw on a later frame. An unreadable section
+or palette or unsupported part names its
+cause on the Rust frame.
 
 ## Host
 
-`native_first_person_glue` loads the models (`native_first_person_load`: a utility-priority worker opens the map, waits for requested record models and uploads each into private GPU storage). It implements `Host::draw` for the offered parts.
-
-Record `+4`, not the owner definition's third-person model, names the `mode` to load. Every section of that mode is built because the record key selects the permutation and LOD.
-
-`Host::draw` draws the offered parts as one external pass, the way the scene's objects draw theirs. It reads the device's entry state at the call, plans each part from its instance and rows as extraction copied them (`plan_parts`, `LitObjects::plan_part_of`), warms the pipelines, reserves the pass on the bound attachments and commits it while the load it planned against is current. A part the plan refuses is `unsupported` (its reason logged once). A pass that cannot be reserved drops its parts as `reservation`.
-
-The per-part rules are those of scene objects: the topology and subparts the record picks (`part_ranges`), the fade byte and the flagged shader ([native-objects-fade.md](native-objects-fade.md)), the auxiliary depth state (`aux_depth::read`) and the texture accumulation target (`sampled_texaccum`).
-
-The stencil follows layer 3's walk ([native-objects.md](native-objects.md)):
-
-| At the call | A part draws | Needs |
-|---|---|---|
-| stencil-off flags set (`skip::STENCIL_OFF_FLAGS`, bits 8..24) | with the test off (mode 0) | the device in mode 1 |
-| a marked record (`PartFlags::STENCIL_MARK`) | in mode 2 (`object_state::mark`) | the device in mode 1 |
-| neither | under the device's stencil | its fields read |
-
-Mode 1 is what both brackets' epilogues leave (`native_objects_glue::in_stencil_mode_1`); without it the part is `unsupported`. The pass reports a depth-stencil write when a draw writes either (`draws_write_depth_stencil`).
+`native_first_person_load` mounts the requested render model. Each
+part's program inherits the native opaque pass state. The host plans
+the frame scene's parts through `LitObjects::plan_part_of`, warms their
+pipelines and appends a `FirstPersonPass` at the view's transparent slot.
+A part sampling engine texture 3 binds the frame graph's accumulation
+colour target, Game(1), at its logical size.
 
 ## Tests
 
 | Test | Shows |
 |---|---|
-| `the_plan_places_the_cut_when_on` | the plan places the cut |
-| `a_frame_passes_when_both_calls_draw_every_part_the_guest_would` | the gate passes |
-| `a_frame_with_a_dropped_or_missing_part_holds_the_cut` | the cut stays held |
-| `the_cut_is_released_by_the_first_passing_frame_and_counted` | release and its counter |
-| `the_guests_parts_are_its_items_in_the_layers_the_call_draws` | the guest's part count |
+| `the_plan_keeps_the_pose_gather_for_the_frame` | the frame retains the pose gather |
 | `first_person_draws_after_the_world_transparents` | slot order |
 | `each_call_draws_its_layers` | the call split |
 | `an_unreadable_part_is_a_named_drop` | the drop name |

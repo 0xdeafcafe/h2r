@@ -50,7 +50,7 @@ impl Index {
         Some(Self { clusters, spheres })
     }
 
-    fn visible(&self, windows: &WindowFrusta) -> BTreeSet<u16> {
+    pub(super) fn visible(&self, windows: &WindowFrusta) -> BTreeSet<u16> {
         let mut ids = BTreeSet::new();
         for &(cluster, ref frustum) in &windows.0 {
             for &id in self.clusters.get(usize::from(cluster)).into_iter().flatten() {

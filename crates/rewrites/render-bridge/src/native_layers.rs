@@ -146,6 +146,10 @@ pub fn on(switches: &hooks::Switches) -> bool {
 /// What draws the layers: boot's glue over the plan, the GPU world and
 /// the device.
 pub trait Host: Send + Sync {
+    fn frame_layer(&self, _mem: &dyn GuestMemory, _scene: &mut SceneBuilder, _placements: &[u16], layer: u8, _inputs: frame_scene::LayerInputs) {
+        panic!("one_frame: no host for BSP layer {layer}");
+    }
+
     /// Before `layer` of a scene view or of the first person (`caller`;
     /// `mem` the guest; `scene` one view holding the layer's one pass,
     /// extracted here, [`extract`]): plans the layer's items, clears the
@@ -255,6 +259,15 @@ impl Left {
     pub fn all(&mut self, why: &'static str) {
         self.layer.get_or_insert(why);
     }
+}
+
+pub(crate) fn frame_layer(mem: &dyn GuestMemory, scene: &mut SceneBuilder, placements: &[u16], layer: u8) {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: no world layer producer");
+    host.frame_layer(mem, scene, placements, layer, scene_extract::layout::layer_inputs::read(&Ro(mem)));
+}
+
+pub(crate) fn frame_late(mem: &dyn GuestMemory, placements: &[u16], layer: u8) {
+    crate::scene_step::with_builder(|scene| frame_layer(mem, scene, placements, layer));
 }
 
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);

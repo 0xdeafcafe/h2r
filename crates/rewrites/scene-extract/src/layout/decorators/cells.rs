@@ -89,9 +89,23 @@ impl Grid<'_> {
 
 /// Rebuild the visible grid from the input view and the BSP's octree.
 pub fn build(mem: &dyn GuestRead, block: u32, camera: [f32; 3]) -> Result<Vec<Cell>, Refusal> {
-    let count = word(mem, block, 0x20)? as i32;
     let frustum = word(mem, MAIN_VIS, 0)?;
-    let mut bounds: [f32; 6] = floats(mem, frustum.checked_add(0xf4).ok_or(Refusal::Unread)?)?;
+    let bounds = floats(mem, frustum.checked_add(0xf4).ok_or(Refusal::Unread)?)?;
+    let mut planes = [[0.0; 4]; 6];
+    for (i, plane) in planes.iter_mut().enumerate() {
+        *plane = floats(
+            mem,
+            frustum
+                .checked_add(0x10c + 16 * i as u32)
+                .ok_or(Refusal::Unread)?,
+        )?;
+    }
+    build_view(mem, block, camera, bounds, planes)
+}
+
+pub(super) fn build_view(mem: &dyn GuestRead, block: u32, camera: [f32; 3], mut bounds: [f32; 6],
+    planes: [[f32; 4]; 6]) -> Result<Vec<Cell>, Refusal> {
+    let count = word(mem, block, 0x20)? as i32;
     let distance = float(mem, DRAW_DISTANCE, 0)?;
     for (axis, position) in camera.into_iter().enumerate() {
         let min = position - distance;
@@ -105,15 +119,6 @@ pub fn build(mem: &dyn GuestRead, block: u32, camera: [f32; 3]) -> Result<Vec<Ce
     }
     if count <= 0 {
         return Ok(Vec::new());
-    }
-    let mut planes = [[0.0; 4]; 6];
-    for (i, plane) in planes.iter_mut().enumerate() {
-        *plane = floats(
-            mem,
-            frustum
-                .checked_add(0x10c + 16 * i as u32)
-                .ok_or(Refusal::Unread)?,
-        )?;
     }
     let mut grid = Grid {
         mem,

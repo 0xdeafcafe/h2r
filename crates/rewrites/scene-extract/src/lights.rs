@@ -62,7 +62,19 @@ pub fn candidates(
     guest: &[u32],
     eligible: impl Fn(u32, u32, u32) -> Option<bool>,
 ) -> Option<Vec<Light>> {
-        let list = gathered.or_else(|| (!guest.is_empty()).then_some(&[][..]))?;
+    candidates_with_weights(m, fpu, gathered, guest, eligible, |_| None)
+}
+
+/// Supply the per-view ranked weight to the constants of drawn lights.
+pub fn candidates_with_weights(
+    m: &dyn GuestMemory,
+    fpu: lc::Fpu,
+    gathered: Option<&[u32]>,
+    guest: &[u32],
+    eligible: impl Fn(u32, u32, u32) -> Option<bool>,
+    weight: impl Fn(u32) -> Option<f32>,
+) -> Option<Vec<Light>> {
+    let list = gathered.or_else(|| (!guest.is_empty()).then_some(&[][..]))?;
     if list.is_empty() && guest.is_empty() {
         return Some(Vec::new());
     }
@@ -97,7 +109,7 @@ pub fn candidates(
                     continue;
                 }
                 if record.check().is_ok() {
-                    light.candidate = candidate(m, fpu, &light, address, definition, &record, view_eligible);
+                    light.candidate = candidate(m, fpu, &light, address, definition, &record, view_eligible, weight(handle));
                 }
             }
         }
@@ -134,6 +146,7 @@ fn candidate(
     definition: u32,
     record: &LightRecord,
     view_eligible: Option<bool>,
+    ranked_weight: Option<f32>,
 ) -> Option<LightCandidate> {
     let weight = m.f32(record_address.checked_add(WEIGHT)?).ok()?;
     if !weight.is_finite() {
@@ -148,7 +161,7 @@ fn candidate(
         let memory = volume.at(m);
         let call = lc::Call {
             frame, context: volume::ADDRESS, light: light.handle, definition,
-            shadow: 0, weight: weight.to_bits(),
+            shadow: 0, weight: ranked_weight.unwrap_or(weight).to_bits(),
         };
         variants(&memory, &call, fpu, light.definition_flags, gel_bitmap, gel_shader)
     });

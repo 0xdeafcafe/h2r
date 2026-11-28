@@ -283,7 +283,7 @@ impl PassStencil {
 /// A single guest list in draw order. Only uniform destinations are deduplicated.
 #[derive(Default)]
 pub struct WorldSelection {
-    pub texaccum: Option<crate::world_layers::Texaccum>,
+    pub texaccum: Option<(u32, u32)>,
     spans: Vec<(usize, usize, usize)>,
     pub(crate) materials: HashMap<u16, MaterialUse>,
     pub(crate) vertices: HashSet<(u16, Option<u32>)>,
@@ -1597,9 +1597,14 @@ impl GpuWorld {
     /// Bind the live target descriptor only for selections whose sampled stages or
     /// vertex constants use it. A missing descriptor prevents their reservation.
     pub fn select_texaccum(&self, selection: &mut WorldSelection, target: Option<crate::world_layers::Texaccum>) -> bool {
+        self.select_accumulation_size(selection, target.map(|target| target.size))
+    }
+
+    /// Screen-space material inputs use the target's logical extent at every render scale.
+    pub fn select_accumulation_size(&self, selection: &mut WorldSelection, size: Option<(u32, u32)>) -> bool {
         let needed = self.programs.as_ref().is_some_and(|p| selection.materials.keys()
             .any(|&m| p.program(m).is_some_and(|p| p.needs_texaccum())));
-        selection.texaccum = target.filter(|_| needed);
+        selection.texaccum = size.filter(|_| needed);
         !needed || selection.texaccum.is_some()
     }
 

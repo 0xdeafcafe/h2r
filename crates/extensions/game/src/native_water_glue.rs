@@ -345,6 +345,26 @@ impl Glue {
 }
 
 impl Host for Glue {
+    fn draw_view(&self, mem: &dyn GuestMemory, key: frame_scene::ViewKey, clusters: &[u16], placements: &[u16]) {
+        let ready = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(ready) = current_ready(&state, mem) else { return };
+            Arc::clone(ready)
+        };
+        let Some((water, _)) = ready.water.get() else { return };
+        let selected = crate::native_fog_glue::scene_parts(&water.parts, clusters, placements);
+        if selected.is_empty() { return; }
+        let late = crate::native_fog_glue::scene_layer(mem, key, WATER_LATE_LAYER, &selected, &water.words);
+        let targets = water.targets.iter().map(|&id| TargetRef::Game(u8::try_from(id)
+            .expect("one_frame: water target index"))).collect();
+        let samples_view = water.samples_view;
+        crate::native_targets_glue::push(mem, Slot::AfterLights, WaterViewPass {
+            ready, selected: crate::native_fog_glue::late_selected(&late.parts),
+            fogs: crate::native_fog_glue::late_fogs(&late.materials), samples_view, targets,
+        });
+        render_bridge::scene_step::late_drawn(key, WATER_LATE_LAYER);
+    }
+
     fn draws_display_part(&self, mem: &dyn GuestMemory, part: &DisplayTransparentPart) -> bool {
         let ready = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -545,7 +565,7 @@ impl FrameStage for WaterViewPass {
         if let Err(why) = self.preflight(t) {
             unimplemented!("water: {why}");
         }
-        let viewport = [0.0, 0.0, t.size.0 as f32, t.size.1 as f32];
+        let viewport = crate::native_fog_glue::late_viewport(view);
         let sampled: Vec<Option<wgpu::TextureView>> = t.sampled.iter().map(|l| l.as_ref().map(|l| l.view.clone())).collect();
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("water: world geometry unavailable") };

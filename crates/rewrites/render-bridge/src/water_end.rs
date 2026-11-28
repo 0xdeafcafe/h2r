@@ -184,6 +184,15 @@ impl ocean::Device for Live {
     }
 }
 
+/// The water end of a native game view. The alpha clear runs when layer
+/// six had no parts, the same bit tested by 0x3ba90.
+pub(crate) fn draw_scene(mem: &mut dyn GuestMemory, clear: bool, scratch: u32, fp: engine::light_constants::Fpu) {
+    let End::Ocean { definition, clear } = water_end(mem, 1, u8::from(clear)).end else { return };
+    let host = crate::native_targets::host().unwrap_or_else(|| ocean_unported("host"));
+    let mut device = Live { host, scratch, mxcsr: fp.mxcsr, x87_control: fp.x87_control };
+    ocean::run(mem, &mut device, definition, clear, 0).unwrap_or_else(|cause| ocean_unported(cause));
+}
+
 fn end_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
     WATER_END.call();
     let esp = cpu.esp;

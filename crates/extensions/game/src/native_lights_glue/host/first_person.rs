@@ -83,7 +83,7 @@ pub(super) fn entry(
 
 /// `part`'s entry for `implementation`, when the map's model parts hold
 /// its part with one classification.
-fn model_entry(
+pub(super) fn model_entry(
     lights: &models::ModelLights,
     part: &FirstPersonPart,
     implementation: u8,

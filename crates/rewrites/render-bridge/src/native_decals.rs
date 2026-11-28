@@ -1,19 +1,9 @@
-//! `native-decals`: the dynamic decals drawn from the scene
-//! (docs/graphics/retire-d3d-decals.md).
-//!
-//! The decal callback `0x00044040` returns without its body: its records
-//! are already in the frame's scene (`scene_extract::decals`, extracted at
-//! the view's layer 3), so nothing in the callback is read. At each call
-//! of the mode wrapper's caller `0x0002c370` (`points::RENDER_DECAL_MODE`,
-//! EAX the mode) the installed [`Host`] draws the open view's decals of
-//! that mode from the scene's groups (`native_render::decal_scene`). With
-//! no host installed the callback has nothing to return to and the
-//! scene's decals are undrawn: a named gap, not the guest's draw.
+//! Dynamic decals and model decorators extracted from the native portal flood.
+//! Each decal mode queues its groups at the corresponding position in the frame.
 
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use guest_layout::points;
 use native_render::decal::Mode;
 
 use hooks::{BuildError, Builder, Feature, Manifest};
@@ -44,6 +34,56 @@ fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Read the current view's surface records from the Rust portal flood.
+pub(crate) fn collect(mem: &mut dyn GuestMemory, visible: &scene_extract::visibility::GameSections) {
+    if visible.clusters.is_empty() {
+        return;
+    }
+    let read = crate::native_world::Mem(mem);
+    crate::scene_step::with_builder(|builder| {
+        let view = builder.view().expect("one_frame: surface view");
+        let player = view.key.player;
+        let [top, left, bottom, right] = view.camera.viewport;
+        let decals = scene_extract::decals::extract_clusters(&read, &visible.clusters, builder)
+            .expect("one_frame: decal scene");
+        if let Some(decals) = decals {
+            assert_eq!(decals.remainder, 0, "one_frame: unreadable visible decal");
+        }
+        if let scene_extract::visibility::objects::Clip::Frusta(windows) = &visible.clip {
+            scene_extract::decorators::frame(&read, windows, builder);
+        }
+        if let Some((_, unread)) = scene_extract::weather::extract_clusters(&read, &visible.clusters, player,
+            [left, top, right, bottom], builder).expect("one_frame: weather scene") {
+            assert_eq!(unread, 0, "one_frame: unreadable weather element");
+            for plate in builder.view().expect("one_frame: weather view").effects.plates() {
+                let range = native_render::weather_place::Input {
+                    kind: 3,
+                    near: plate.extent[0],
+                    far: plate.extent[1],
+                    flags: [false, false, true],
+                    scale: read.0.f32(0x0048_565c).expect("one_frame: weather depth scale"),
+                };
+                if native_render::weather_place::place(range).is_some() {
+                    panic!("one_frame: weather plate {} scene colour composite", plate.element);
+                }
+            }
+        }
+    });
+    crate::native_decorators::draw_scene(mem);
+}
+
+/// Queue only the decal modes belonging at this position in the graph.
+pub(crate) fn draw(mem: &dyn GuestMemory, modes: std::ops::RangeInclusive<i16>) {
+    let Some(host) = host() else {
+        let has_decals = crate::scene_step::with_open(|v| v.is_some_and(|(scene, view)| !scene.decals_of(view).is_empty()));
+        assert!(!has_decals, "one_frame: decal stage host");
+        return;
+    };
+    for mode in modes {
+        host.mode(mem, Mode::from_guest(mode).expect("one_frame: decal mode"));
+    }
+}
+
 pub struct NativeDecals;
 
 impl Feature for NativeDecals {
@@ -53,49 +93,7 @@ impl Feature for NativeDecals {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        if !on(b.switches()) {
-            return Ok(());
-        }
-        // One call per mode of a view (`0x0002c370`, EAX the mode): the
-        // mode's decals from the scene.
-        b.raw()
-            .observe_before(&points::RENDER_DECAL_MODE, "native_decals_begin", |o| {
-                let Some(mode) = Mode::from_guest(o.cpu.eax as i16) else {
-                    return;
-                };
-                if let Some(host) = host() {
-                    let g = o.guest();
-                    host.mode(&*g, mode);
-                }
-            })
-            .context_only();
-        // The callback returns without its body, the one per visible
-        // cluster the mode's list names: its records are the scene's.
-        b.raw()
-            .implement(&points::DECAL_RENDER, "native_decals_cut", |cpu, ctx, addr| {
-                if addr == points::DECAL_RENDER.base {
-                    let rt = Arc::clone(ctx.runtime());
-                    let mut g = rt.memory();
-                    return g.ret(cpu, 8);
-                }
-                original(cpu, ctx, addr)
-            })
-            .context_only();
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }
-}
-
-/// The original body at `addr`.
-fn original(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    if let Some(original) = ctx.runtime().resolve_original(addr) {
-        return Ok(original.invoke(cpu, ctx, addr));
-    }
-    let event = ctx.emit(runtime::Event::UnsupportedTarget {
-        pc: cpu.eip,
-        target: addr,
-        kind: runtime::abi::JUMP,
-        route: runtime::abi::ENTRY,
-    });
-    Ok(runtime::TransferAbi::fault(event))
 }

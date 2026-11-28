@@ -63,9 +63,12 @@ fn outline(points: &[[i16; 2]; 5], color: [f32; 4]) -> Overlay {
     overlay
 }
 
-/// Lists `part` in the scene's overlay.
-fn append(part: &Overlay, what: &str) {
-    if crate::scene_step::with_overlay(|o| o.append(part).is_ok()) != Some(true) {
+/// Place the pass at this point in the graph and keep its items in the scene.
+pub(super) fn place_part(mem: &mut dyn GuestMemory, part: Overlay, what: &str) {
+    let part = Arc::new(part);
+    let host = super::host().unwrap_or_else(|| panic!("{what}: no overlay host"));
+    assert!(host.ui_pass(mem, &part), "{what}: the graph refused the overlay stage");
+    if crate::scene_step::with_overlay(|o| o.append(&part).is_ok()) != Some(true) {
         unimplemented!("{what}: no scene overlay to list it in");
     }
 }
@@ -73,7 +76,7 @@ fn append(part: &Overlay, what: &str) {
 /// `0x0013c050`: the rectangle fill.
 fn rect_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<TransferAbi, GuestFault> {
     let rt = Arc::clone(ctx.runtime());
-    let mem = rt.memory();
+    let mut mem = rt.memory();
     let esp = cpu.esp;
     let ret = mem.u32(esp)?;
     let read = Ro(&*mem);
@@ -84,7 +87,7 @@ fn rect_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<Transfer
             let mut part = Overlay::new(scene_extract::ui::CANVAS);
             scene_extract::ui::push_bitmap(&mut part, &quad)
                 .unwrap_or_else(|e| unimplemented!("ui rectangle: the overlay refused it: {e:?}"));
-            append(&part, "ui rectangle");
+            place_part(&mut *mem, part, "ui rectangle");
         }
         Ok(None) => {}
         Err(why) => unimplemented!("ui rectangle: {why:?}"),
@@ -96,7 +99,7 @@ fn rect_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<Transfer
 /// `0x00235d69`: a widget's outline.
 fn outline_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<TransferAbi, GuestFault> {
     let rt = Arc::clone(ctx.runtime());
-    let mem = rt.memory();
+    let mut mem = rt.memory();
     let esp = cpu.esp;
     let ret = mem.u32(esp)?;
     let colour = mem.u32(esp.wrapping_add(4))?;
@@ -115,7 +118,7 @@ fn outline_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<Trans
         },
         rect,
     );
-    append(&outline(&points, bitmaps::rgba(argb)), "ui outline");
+    place_part(&mut *mem, outline(&points, bitmaps::rgba(argb)), "ui outline");
     cpu.esp = esp.wrapping_add(8);
     Ok(TransferAbi::ret(ret))
 }

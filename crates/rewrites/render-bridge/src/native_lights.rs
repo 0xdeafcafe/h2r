@@ -27,6 +27,8 @@ mod object_shadows;
 pub mod object_shadow_scene;
 mod passes;
 pub mod scene_frame;
+mod view;
+pub(crate) use view::draw_view;
 mod typed;
 mod typed_groups;
 pub mod walk;
@@ -326,6 +328,19 @@ pub struct ShadowAlone<'a> {
 }
 
 pub trait Host: Send + Sync {
+    /// Submit the scene's ranked light and host-light items on its bound targets.
+    fn draw_view_lights(
+        &self,
+        _mem: &mut dyn GuestMemory,
+        _lights: &[frame_scene::Light],
+        _host_lights: &[frame_scene::Light],
+        _clusters: &[u16],
+        _placements: &[u16],
+        _fpu: engine::light_constants::Fpu,
+    ) {
+        panic!("one_frame: light host cannot draw scene light items")
+    }
+
     fn retire_map(&self) {}
 
     /// Plan a sorted prefix of one layer. The handlers still emit their
@@ -1054,22 +1069,11 @@ impl Feature for NativeLights {
             );
             return Ok(());
         }
-        frame::install(b);
         items::install(b);
         passes::install(b);
         additional::install(b);
         first_person::install(b);
         object_shadows::install(b);
-        b.raw()
-            .observe_before(&points::RENDER_DYNAMIC_LIGHTS, "native_lights_view", |o| {
-                if !Stage::Lights.standing_down() {
-                    let mem = o.guest();
-                    crate::native_world::load_active_bsp(&*mem);
-                    slot_visibility::begin(&*mem);
-                    new_view();
-                }
-            })
-            .context_only();
         b.raw()
             .observe_before(&points::RENDER_LIGHT_PASSES, "native_lights_begin", |o| {
                 if Stage::Lights.standing_down() {
