@@ -108,7 +108,7 @@ pub fn blend_constant(argb: u32) -> [f64; 4] {
 /// |---|---|
 /// | target 3 at stage 0: the depth buffer's `D24S8` words as `LIN_A8R8G8B8`, clamp, point | the bound depth written as those words into an `Rgba8Unorm` copy ([`FogQuadGpu::record_other`]), sampled at texel centres; its guest size the stage's scale (coordinate 0 is in its pixels) |
 /// | stages 1 and 2 `DOTPRODUCT` and `DOT_ST` of the `HILO_1` halves with coordinates 1 and 2 | the block translated as the post's are (`psh`'s texture shader) |
-/// | the rasterizer's bitmap `[[0x00485a80] + 0x14]` at stage 2, clamp, linear | the decoded bitmap ([`ramp_texture`]'s header), stage scale 1 (the dots are its normalised coordinates) |
+/// | the rasterizer's bitmap `[[0x00485a80] + 0x14]` at stage 2, clamp, linear | the bitmap decoded from the map ([`ramp_bitmap`]), stage scale 1 (the dots are its normalised coordinates) |
 /// | W-buffered `GL_GREATER`, no depth write, or no test with `[0x0048575d]` set | [`FogOtherDraw::depth_test`]: the strip's stored depth tested `Greater` against the bound depth |
 /// | the planar fog's blend, constant `0x00ffffff` | [`blend`] with [`blend_constant`] |
 /// | the weather plate's block when `0x0003a5c0` returns true: stage 0 alone, W-buffered `GL_LEQUAL` unless its depth was held | [`FogOtherDraw::plate`]: no ramp, the strip tested `LessEqual` |
@@ -125,8 +125,9 @@ pub struct FogOtherDraw {
     /// The weather plate's block (`engine::planar_fog::Other::Plate`):
     /// stage 0 alone, tested less or equal.
     pub plate: bool,
-    /// Stage 2's ramp header ([`ramp_texture`]); 0 for the plate.
-    pub ramp: u32,
+    /// Stage 2's ramp bitmap datum ([`ramp_bitmap`], image 0); `None` for
+    /// the plate.
+    pub ramp: Option<u32>,
 }
 
 impl FogOtherDraw {
@@ -142,23 +143,19 @@ impl FogOtherDraw {
             return Err(Shape::NotRectangle);
         }
         let at = |n: usize| ([p[n][0], p[n][1]], t[n]);
-        Ok(Self { combiner, strip: [at(0), at(1), at(3), at(2)], z: p[0][2], w: p[0][3], depth_test, plate: false, ramp: 0 })
+        Ok(Self { combiner, strip: [at(0), at(1), at(3), at(2)], z: p[0][2], w: p[0][3], depth_test, plate: false, ramp: None })
     }
 }
 
-/// The texture header `0x000143c0` binds at stage 2 for the other setup:
-/// image 0 of the rasterizer's bitmap `[[0x00485a80] + 0x14]`, or of its
-/// default bitmap `+0x64` when that is -1 or has no image 0; its header
-/// (`+0x50`) when `0x00012310`'s fast arm takes it: a header with a stamp
-/// `+0x70` past the cache's, or one not streamed (`+0x0f` bit 1 clear,
-/// `0x0012cd2c`). Otherwise [`Ramp::Streaming`]: the guest's `0x00012310`
-/// asks the texture cache, which may start the load and returns the header
-/// it has.
+/// Stage 2's ramp: image 0 of the rasterizer's bitmap
+/// `[[0x00485a80] + 0x14]`, or of its default bitmap `+0x64` when that is
+/// -1 or has no image 0, as the bitmap's datum. The renderer decodes the
+/// image from the map.
 ///
 /// `Err` names what the guest would do that this does not: `ramp_unbound`
 /// (nothing bound, the stage keeps the last texture), `ramp_image`,
 /// `ramp_unread`.
-pub fn ramp_texture(word: &dyn Fn(u32) -> Option<u32>) -> Result<Ramp, &'static str> {
+pub fn ramp_bitmap(word: &dyn Fn(u32) -> Option<u32>) -> Result<u32, &'static str> {
     use crate::decal_material::{RASTERIZER, image_at, tag_data};
     const UNREAD: &str = "ramp_unread";
     let rasterizer = word(RASTERIZER).ok_or(UNREAD)?;
@@ -178,27 +175,10 @@ pub fn ramp_texture(word: &dyn Fn(u32) -> Option<u32>) -> Result<Ramp, &'static 
     if tag == 0 || word(tag.wrapping_add(0x44)).ok_or(UNREAD)? as i32 <= 0 {
         return Err("ramp_unbound");
     }
-    let image = image_at(word, bitmap, 0).ok_or(UNREAD)?;
-    if image == 0 {
+    if image_at(word, bitmap, 0).ok_or(UNREAD)? == 0 {
         return Err("ramp_image");
     }
-    let stamp = word(image.wrapping_add(0x70)).ok_or(UNREAD)? as i32;
-    let header = word(image.wrapping_add(0x50)).ok_or(UNREAD)?;
-    let streamed = (word(image.wrapping_add(0xc)).ok_or(UNREAD)? >> 24) & 2 != 0;
-    let fresh = stamp > word(crate::effect_material::RESIDENT_STAMP).ok_or(UNREAD)? as i32;
-    if header != 0 && (fresh || !streamed) {
-        return Ok(Ramp::Header(header));
-    }
-    Ok(Ramp::Streaming { image })
-}
-
-/// What [`ramp_texture`] finds for stage 2.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ramp {
-    /// The resident header.
-    Header(u32),
-    /// Not resident: the image the guest's `0x00012310` is asked about.
-    Streaming { image: u32 },
+    Ok(bitmap)
 }
 
 #[cfg(feature = "gpu")]
@@ -528,7 +508,7 @@ mod tests {
     fn the_ramp_is_image_0_of_the_rasterizers_bitmap_or_its_default() {
         use crate::decal_material::{RASTERIZER, TAG_TABLE};
         use std::collections::HashMap;
-        let (raster, table, tag, images, image) = (0x1000, 0x2000, 0x3000, 0x4000, 0x4000);
+        let (raster, table, tag, images) = (0x1000, 0x2000, 0x3000, 0x4000);
         let mut m: HashMap<u32, u32> = HashMap::new();
         m.insert(RASTERIZER, raster);
         m.insert(raster + 0x14, 0xe000_0002);
@@ -537,26 +517,11 @@ mod tests {
         m.insert(table + 2 * 16 + 8, tag);
         m.insert(tag + 0x44, 1);
         m.insert(tag + 0x48, images);
-        m.insert(image + 0x70, 5);
-        m.insert(image + 0x50, 0x00ab_cd00);
-        // Not streamed (`+0x0f` bit 1 clear).
-        m.insert(image + 0xc, 0);
-        m.insert(crate::effect_material::RESIDENT_STAMP, 4);
         let word = |a: u32| m.get(&a).copied();
-        assert_eq!(ramp_texture(&word), Ok(Ramp::Header(0x00ab_cd00)));
-        // An old stamp: a header not streamed is still taken (0x0012cd2c),
-        // a streamed one (`+0x0f` bit 1) or none goes to the cache.
-        let mut stale = m.clone();
-        stale.insert(crate::effect_material::RESIDENT_STAMP, 5);
-        assert_eq!(ramp_texture(&|a| stale.get(&a).copied()), Ok(Ramp::Header(0x00ab_cd00)));
-        stale.insert(image + 0xc, 0x0200_0000);
-        assert_eq!(ramp_texture(&|a| stale.get(&a).copied()), Ok(Ramp::Streaming { image }));
-        let mut empty = m.clone();
-        empty.insert(image + 0x50, 0);
-        assert_eq!(ramp_texture(&|a| empty.get(&a).copied()), Ok(Ramp::Streaming { image }));
+        assert_eq!(ramp_bitmap(&word), Ok(0xe000_0002));
         let mut none = m.clone();
         none.insert(raster + 0x14, u32::MAX);
-        assert_eq!(ramp_texture(&|a| none.get(&a).copied()), Err("ramp_unbound"));
+        assert_eq!(ramp_bitmap(&|a| none.get(&a).copied()), Err("ramp_unbound"));
     }
 
     fn fan(x: [f32; 2], y: [f32; 2]) -> [[f32; 4]; 4] {

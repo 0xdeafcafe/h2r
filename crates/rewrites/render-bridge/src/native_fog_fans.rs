@@ -21,9 +21,8 @@
 //!
 //! What the cut cannot draw is `unimplemented!("fog fans: <cause>")`: no
 //! host (`host`), a pass the device does not place (`placed_<why>`), the
-//! host's (a texture it cannot decode, a stage or copy it cannot make), a
-//! bitmap that binds nothing (`texture_unbound`), a texture the cache
-//! would read from disc (`texture_request: <cause>`, [`crate::texture_cache`]), a view
+//! host's (a bitmap it cannot decode from the map, a stage or copy it
+//! cannot make), a bitmap that binds nothing (`texture_unbound`), a view
 //! target other than 0 (`composite into target <n>`), a target the guest
 //! has not made (no fan until it does, [`Made::Unmade`]), a weather plate
 //! call other than the composite's (`weather plate <cause>`: its kind,
@@ -52,9 +51,9 @@ pub const RASTERIZER_BITMAP: u32 = 0x14;
 pub enum Source {
     /// The surface at a header: a game target's (by role) or the view's.
     Surface(u32),
-    /// A bitmap image's texture header as `0x000143c0` binds it
-    /// ([`stage_texture`]), decoded from guest memory by the host.
-    Texture(u32),
+    /// A bitmap's image as `0x000143c0` binds it ([`stage_bitmap`]),
+    /// decoded from the map by the host.
+    Bitmap { bitmap: u32, image: u32 },
 }
 
 /// One fan to place: the draw, the surface header it draws into, and what
@@ -168,28 +167,20 @@ pub enum Turn {
 pub enum Made {
     /// The fan to place; the setup's writes are made.
     Draw(Fan),
-    /// The cache returned no header for a stage: the writes are made and
-    /// nothing is drawn that frame.
-    NoTexture,
     /// A target the fan reads or draws into is not made yet: the writes
     /// are made and nothing is drawn that frame; the fan draws once the
     /// guest has made the target.
     Unmade,
 }
 
-/// The header `0x000143c0` binds for `bitmap`'s `image`: the resident one
-/// (`native_render::effect_material::texture_cached`), else the texture
-/// cache's `0x00012310` (LOD 0) in Rust (`crate::texture_cache::header`),
-/// which may be 0. A bitmap that binds nothing panics (`texture_unbound`:
-/// the stage would keep the last texture), as does a get that would read
-/// the image from disc (`texture_request: <cause>`).
-pub fn stage_texture(mem: &mut dyn GuestMemory, bitmap: u32, image: i32) -> u32 {
-    use native_render::effect_material::{Cached, texture_cached};
-    let cached = texture_cached(&|a| mem.u32(a).ok(), bitmap, image).unwrap_or_else(|why| unported(why));
-    match cached {
-        Cached::Header(h) => h,
-        Cached::Streaming { image } => crate::texture_cache::header(mem, image, 0.0).unwrap_or_else(|why| unported(why)),
-    }
+/// The bitmap and image `0x000143c0` binds for `bitmap`'s `image`
+/// (`native_render::effect_material::bound_image`). A bitmap that binds
+/// nothing panics (`texture_unbound`: the stage would keep the last
+/// texture).
+pub fn stage_bitmap(mem: &dyn GuestMemory, bitmap: u32, image: i32) -> Source {
+    let (bitmap, image) =
+        native_render::effect_material::bound_image(&|a| mem.u32(a).ok(), bitmap, image).unwrap_or_else(|why| unported(why));
+    Source::Bitmap { bitmap, image }
 }
 
 /// Which of the three setups a cut is at.
@@ -232,7 +223,7 @@ fn refused(r: native_render::fog_fans::Refusal) -> ! {
 const PIXELS: Option<FanStage> = Some(FanStage { coords: Coords::Pixels, wrap: false });
 
 /// The fan of `setup` whose rectangle is at `rect_at`; `mem` takes the
-/// setup's and its callback's writes, and the texture cache's.
+/// setup's and its callback's writes.
 pub fn fan(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x87_control: u16) -> Made {
     Made::Draw(match setup {
         Setup::Composite => {
@@ -247,18 +238,11 @@ pub fn fan(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x8
         Setup::Layers => {
             // `0x000268cf`, per stage, before any write.
             let (bitmap, images) = ff::layers_bitmap(&*mem).unwrap_or_else(|_| unported("unread"));
-            let mut headers = [0; 4];
-            for (h, image) in headers.iter_mut().zip(images) {
-                *h = stage_texture(mem, bitmap, i32::from(image as i16));
-            }
+            let sources = images.map(|image| Some(stage_bitmap(&*mem, bitmap, i32::from(image as i16))));
             let l = ff::layers(mem, mxcsr, x87_control, rect_at).unwrap_or_else(|e| unported(cause(e)));
-            if headers.contains(&0) {
-                return Made::NoTexture;
-            }
             let stage = Some(FanStage { coords: Coords::Unit, wrap: true });
             let draw = FanDraw::from_fan(l.combiner, floats(l.positions), l.coordinates.map(floats), [stage; 4], FanRaster::Opaque)
                 .unwrap_or_else(|r| refused(r));
-            let sources = headers.map(|h| Some(Source::Texture(h)));
             let Some(dest) = game(&*mem, ff::LAYERS_TARGET) else { return Made::Unmade };
             Fan { draw, dest, sources }
         }
@@ -277,11 +261,8 @@ pub fn fan(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x8
                 .u32(RASTERIZER)
                 .and_then(|e| mem.u32(e.wrapping_add(RASTERIZER_BITMAP)))
                 .unwrap_or_else(|_| unported("unread"));
-            let header = stage_texture(mem, bitmap, 0);
+            let ramp = stage_bitmap(&*mem, bitmap, 0);
             let c = ff::layers_composite(mem, mxcsr, x87_control, rect_at).unwrap_or_else(|e| unported(cause(e)));
-            if header == 0 {
-                return Made::NoTexture;
-            }
             let unit = Some(FanStage { coords: Coords::Unit, wrap: false });
             let raster = if c.blue_only() { FanRaster::BlueOnly } else { FanRaster::Constant };
             let draw = FanDraw::from_fan(c.combiner, floats(c.positions), c.coordinates.map(floats), [PIXELS, None, unit, PIXELS], raster)
@@ -291,7 +272,7 @@ pub fn fan(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x8
                 LayersDest::View(n) => view_surface(&*mem, n),
                 LayersDest::Target3 => t3,
             };
-            let sources = [Some(Source::Surface(t3)), None, Some(Source::Texture(header)), Some(Source::Surface(layers))];
+            let sources = [Some(Source::Surface(t3)), None, Some(ramp), Some(Source::Surface(layers))];
             Fan { draw, dest, sources }
         }
     })
@@ -324,7 +305,7 @@ pub fn turn(mem: &mut dyn GuestMemory, setup: Setup, esp: u32, mxcsr: u32, x87_c
     };
     let fan = match fan(mem, setup, rect_at, mxcsr, x87_control) {
         Made::Draw(fan) => fan,
-        Made::NoTexture | Made::Unmade => return Turn::Return,
+        Made::Unmade => return Turn::Return,
     };
     let host = host.unwrap_or_else(|| unported("host"));
     if let Err(why) = host.fan(mem, &fan) {
@@ -432,18 +413,12 @@ mod tests {
         m.set_u32(RASTERIZER, 0x0050_5000).unwrap();
         m.set_u32(0x0050_5000 + RASTERIZER_BITMAP, 0xdcba_0002).unwrap();
         m.set_u32(0x0050_5000 + 0x64, u32::MAX).unwrap();
-        // The bitmaps' images, resident: the patch's (datum 1) sixteen,
-        // the rasterizer's (datum 2) one.
-        m.set_u32(native_render::effect_material::RESIDENT_STAMP, 4).unwrap();
-        for (datum, data, records, count, header) in [(1u32, 0x0050_6000u32, PATCH_IMAGES, 16u32, PATCH_HEADER), (2, 0x0050_8000, RASTER_IMAGE, 1, RASTER_HEADER)] {
+        // The bitmaps' images: the patch's (datum 1) sixteen, the
+        // rasterizer's (datum 2) one.
+        for (datum, data, records, count) in [(1u32, 0x0050_6000u32, PATCH_IMAGES, 16u32), (2, 0x0050_8000, RASTER_IMAGE, 1)] {
             m.set_u32(0x0050_3000 + (datum << 4) + 8, data).unwrap();
             m.set_u32(data + 0x44, count).unwrap();
             m.set_u32(data + 0x48, records).unwrap();
-            for n in 0..count {
-                let r = records + 0x74 * n;
-                m.set_u32(r + 0x50, header + 0x100 * n).unwrap();
-                m.set_u32(r + 0x70, 5).unwrap();
-            }
         }
         m.set_u8(lg::BRANCH, 1).unwrap();
         m.set_u8(global::FLAG_DL, 1).unwrap();
@@ -469,9 +444,10 @@ mod tests {
     }
 
     const PATCH_IMAGES: u32 = 0x0050_a000;
-    const PATCH_HEADER: u32 = 0x0051_0000;
+    /// The patch's and the rasterizer's bitmap datums.
+    const PATCH: u32 = 0xabcd_0001;
+    const RASTER: u32 = 0xdcba_0002;
     const RASTER_IMAGE: u32 = 0x0050_c000;
-    const RASTER_HEADER: u32 = 0x0051_8000;
 
     #[derive(Default)]
     struct Drawn(Mutex<Vec<Fan>>, Option<&'static str>);
@@ -540,7 +516,7 @@ mod tests {
         let fan = drawn(Setup::Layers, &mut m);
         assert_eq!(fan.dest, table(0x13));
         assert_eq!(crate::native_targets::role(fan.dest, &|_| None), Some(TargetRole::Game(0x13)));
-        assert_eq!(fan.sources[2], Some(Source::Texture(PATCH_HEADER + 0x100 * 9)));
+        assert_eq!(fan.sources[2], Some(Source::Bitmap { bitmap: PATCH, image: 9 }));
         assert_eq!(fan.draw.raster, FanRaster::Opaque);
         assert!(fan.draw.stages.iter().all(|s| *s == Some(FanStage { coords: Coords::Unit, wrap: true })));
         assert_eq!(fan.draw.combiner[54], 0x8421);
@@ -598,7 +574,7 @@ mod tests {
             [
                 Some(Source::Surface(T3)),
                 None,
-                Some(Source::Texture(RASTER_HEADER)),
+                Some(Source::Bitmap { bitmap: RASTER, image: 0 }),
                 Some(Source::Surface(table(0x13))),
             ]
         );
@@ -661,7 +637,7 @@ mod tests {
     fn a_refused_plate_takes_the_set_branch_with_the_scaled_lerp_at_stage_1() {
         let mut m = plate_mem(24.0, 24.0);
         let fan = drawn(Setup::LayersComposite, &mut m);
-        assert_eq!(fan.sources[2], Some(Source::Texture(RASTER_HEADER)));
+        assert_eq!(fan.sources[2], Some(Source::Bitmap { bitmap: RASTER, image: 0 }));
         assert_eq!(fan.draw.combiner[54], 0xa621);
         // The branch byte clear: attribute 2 is the scaled lerp, not the
         // dot vector.
@@ -675,87 +651,8 @@ mod tests {
         m.set_u32(0x0050_5000 + 0x64, 0xdcba_0002).unwrap();
         m.set_u16(lg::LAYERS + lg::LAYER_STRIDE, 40).unwrap();
         let fan = drawn(Setup::Layers, &mut m);
-        assert_eq!(fan.sources[1], Some(Source::Texture(RASTER_HEADER)));
-        assert_eq!(fan.sources[0], Some(Source::Texture(PATCH_HEADER)));
-    }
-
-    /// Image 2 of the patch streamed (`+0x0f` bit 1) at the cache's
-    /// stamp with no header, its level 0 in cache entry 0, loaded or not.
-    fn streaming_mem(loaded: bool) -> (FlatMemory, u32) {
-        use crate::texture_cache as tc;
-        let mut m = setup_mem(Setup::Layers);
-        let record = PATCH_IMAGES + 0x74 * 2;
-        m.set_u32(record + 0x70, 4).unwrap();
-        m.set_u32(record + 0x50, 0).unwrap();
-        m.set_u32(record + 0xc, 0x0200_0000).unwrap();
-        m.set_f32(record + 0x58, 1.0).unwrap();
-        m.set_u32(record + 0x1c, 0).unwrap();
-        m.set_u32(record + 0x34, 0x100).unwrap();
-        m.set_u32(record + 0x28, 0).unwrap();
-        for n in 1..3 {
-            m.set_u32(record + 0x1c + 4 * n, u32::MAX).unwrap();
-            m.set_u32(record + 0x28 + 4 * n, u32::MAX).unwrap();
-        }
-        for (a, v) in [
-            (tc::TEXTURES, 0x0051_e000),
-            (0x0051_e044, TEXTURE_ENTRIES),
-            (tc::TEXTURE_RESOURCES, 0x0051_f000),
-            (0x0051_f064, 0x0051_f100),
-            (0x0051_f144, 0x0051_f200),
-        ] {
-            m.set_u32(a, v).unwrap();
-        }
-        m.set_u8(TEXTURE_ENTRIES + 3, u8::from(loaded)).unwrap();
-        if !loaded {
-            // The level's read is queued, not done.
-            crate::texture_io::init(&mut m);
-            let id = crate::texture_io::queue(&mut m, crate::texture_io::Request {
-                handle: 1,
-                offset: 0,
-                size: 0x200,
-                dest: 0x0055_0000,
-                loaded_at: TEXTURE_ENTRIES + 3,
-                priority: 2,
-            })
-            .unwrap()
-            .unwrap();
-            m.set_u32(TEXTURE_ENTRIES + 0xc, id).unwrap();
-        }
-        m.set_u16(lg::LAYERS + 2 * lg::LAYER_STRIDE, 2).unwrap();
-        (m, record)
-    }
-
-    const TEXTURE_ENTRIES: u32 = 0x0051_e100;
-
-    #[test]
-    fn a_streaming_image_takes_the_texture_caches_header() {
-        let (mut m, record) = streaming_mem(true);
-        let fan = drawn(Setup::Layers, &mut m);
-        assert_eq!(fan.sources[2], Some(Source::Texture(TEXTURE_ENTRIES + 0x14)));
-        // The cache holds its level 0 as `0x0012ccf0` does.
-        assert_eq!(m.u32(record + 0x50).unwrap(), TEXTURE_ENTRIES + 0x14);
-        assert_eq!(m.u32(record + 0x70).unwrap(), 6);
-    }
-
-    #[test]
-    fn a_default_of_0_draws_nothing_and_makes_the_writes() {
-        let (mut m, _) = streaming_mem(false);
-        // Pinned under I/O load: the 2D default `[0x00485ae4]`, here 0.
-        m.set_u32(crate::texture_cache::PIN_COUNT, 2).unwrap();
-        m.set_u32(crate::texture_cache::IO_LOAD, 0x1a).unwrap();
-        let host = Drawn::default();
-        m.set_u32(cg::DEPTH, 0).unwrap();
-        assert_eq!(turn(&mut m, Setup::Layers, ESP, MXCSR, CONTROL, Some(&host)), Turn::Return);
-        assert!(host.0.lock().unwrap().is_empty());
-        assert_eq!(m.u32(cg::DEPTH).unwrap(), 1024.0f32.to_bits());
-    }
-
-    #[test]
-    fn a_level_still_loading_binds_nothing_that_frame() {
-        let (mut m, _) = streaming_mem(false);
-        let host = Drawn::default();
-        assert_eq!(turn(&mut m, Setup::Layers, ESP, MXCSR, CONTROL, Some(&host)), Turn::Return);
-        assert!(host.0.lock().unwrap().is_empty());
+        assert_eq!(fan.sources[1], Some(Source::Bitmap { bitmap: RASTER, image: 0 }));
+        assert_eq!(fan.sources[0], Some(Source::Bitmap { bitmap: PATCH, image: 0 }));
     }
 
     #[test]

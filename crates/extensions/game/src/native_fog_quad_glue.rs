@@ -11,7 +11,7 @@ use native_render::flare_gpu::DepthTest;
 use native_render::fog_quad::{FogOtherDraw, FogOtherTarget, FogQuadDraw, FogQuadGpu, FogQuadTarget};
 use render_bridge::native_fog_quad::{self, Host};
 
-use crate::native_decals_glue::{DecalBitmap, decode_bitmap, texture_view};
+use crate::native_decals_glue::{DecalBitmap, map_bitmap, texture_view};
 use crate::native_targets_glue::{encoded, push};
 use frame_types::Slot;
 use native_render::program::ViewInputs;
@@ -121,10 +121,9 @@ impl Host for Draw {
     }
 
     fn draw_other(&self, mem: &mut dyn GuestMemory, draw: &FogOtherDraw) -> bool {
-        // The bridge resolves stage 2's header (`FogOtherDraw::ramp`), asking
-        // the guest's texture cache when it streams; 0 for the plate.
-        let ramp = (draw.ramp != 0)
-            .then(|| decode_bitmap(&*mem, draw.ramp).unwrap_or_else(|why| native_fog_quad::unported(why)));
+        // Stage 2's ramp bitmap (`FogOtherDraw::ramp`, image 0) from the
+        // map; none for the plate.
+        let ramp = draw.ramp.map(|bitmap| map_bitmap(&*mem, bitmap, 0).unwrap_or_else(|why| native_fog_quad::unported(why)));
         push(&*mem, Slot::AfterLights, FogOtherPass { draw: Arc::new(draw.clone()), ramp });
         true
     }

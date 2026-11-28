@@ -192,17 +192,6 @@ reaches only the display draws.
   the mounted model's node maps even when the guest has yet to stream
   those sections. The exact reference and every guest readback keep the
   retail records.
-- **The D3D fallback.** In single-copy rendering the guest's own D3D draws
-  are the display: at the sorted geometry handler (`0x0004d0b0`, after the
-  native objects walk has taken its runs) the Highest choice swaps the
-  record's section, its palette block and the part's index range to the
-  finest tier that classifies and materials identically, whose geometry
-  is resident and whose remap rows are already in the palette
-  (`native_scene_lists/display_swap.rs`). No pose step runs for the
-  substituted tier, and numeric multipliers keep their retail D3D draws.
-  With a distinct reference copy (Live, System Link, co-op, Theater, or a
-  relit or multi-copy local run) the guest's D3D draws are that reference
-  and keep the retail geometry.
 - **BSP clusters and placements.** A legacy film's recorded multiplier
   scales the projection for the guest and Rust `world_walk` record
   builders; the local setting never touches it. A placement's world-space

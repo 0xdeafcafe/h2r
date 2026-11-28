@@ -3,9 +3,8 @@
 //! (docs/graphics/retire-d3d-fog-fans.md). Each fan binds its own target
 //! (`native_targets_glue::target_ref` of its header) and draws on it; a
 //! fan that samples that target reads a copy of it. A bitmap stage's
-//! texture is decoded from the guest header `0x000143c0` binds
-//! (`native_decals_glue::decode_bitmap`), which the bridge resolves
-//! through the guest's texture cache.
+//! texture is the image `0x000143c0` binds, decoded from the map
+//! (`native_decals_glue::map_bitmap`).
 
 use std::sync::{Arc, Mutex};
 
@@ -17,7 +16,7 @@ use native_render::program::ViewInputs;
 use native_render::{FrameOp, Stage, StageWork, frame_builder};
 use render_bridge::native_fog_fans::{self, Fan, Host, Source};
 
-use crate::native_decals_glue::{DecalBitmap, decode_bitmap, texture_view};
+use crate::native_decals_glue::{DecalBitmap, map_bitmap, texture_view};
 use crate::native_targets_glue::{encoded, push, target_ref};
 
 /// The fans' programs on the device last recorded with.
@@ -90,15 +89,7 @@ impl Host for Draw {
                 None => None,
                 Some(Source::Surface(header)) if header == fan.dest => Some(Bound::Dest),
                 Some(Source::Surface(header)) => unimplemented!("fog fans: sampled surface {header:#x}"),
-                Some(Source::Texture(header)) => {
-                    let b = decode_bitmap(&*mem, header)?;
-                    // A linear texture is fetched in texels; the fans' bitmap
-                    // stages are normalised.
-                    if b.linear() {
-                        return Err("bitmap_linear");
-                    }
-                    Some(Bound::Texture(b))
-                }
+                Some(Source::Bitmap { bitmap, image }) => Some(Bound::Texture(map_bitmap(&*mem, bitmap, image)?)),
             };
         }
         // The fan's setup selects its own target (`0x00014bc0`) and is cut,

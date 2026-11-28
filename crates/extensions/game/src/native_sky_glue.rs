@@ -8,11 +8,10 @@
 //! layer-15 pass's program and textures from the material
 //! (`decorators_load::decorator_look` at layer 15, the `vrtx`'s rigid
 //! classification, its bitmap stages decoded), checked against the strip
-//! the guest draws ([`look_of`], `SkyLook::check`, `sky_plan_<outcome>`),
+//! the guest draws ([`look_of`], `SkyLook::check`),
 //! and reads each sky model's sections from the map
 //! (`tags::model::RenderModelGeometry`), checked against the strip's
-//! streams and indices ([`section_of`], `SkySection::check`,
-//! `sky_geometry_<outcome>`).
+//! streams and indices ([`section_of`], `SkySection::check`).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek};

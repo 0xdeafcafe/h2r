@@ -1,7 +1,6 @@
 //! Retail scene list production, on with the native renderer. A builder reads under the
 //! guest-memory guard and proposes all its writes before any output
 //! becomes visible.
-mod display_swap;
 mod geometry;
 mod portal_merge;
 mod portal_regions;
@@ -126,12 +125,9 @@ impl ViewLodScale {
 
 impl NativeSceneLists {
     /// Install LOD adjustment at the guest functions invoked by the fallback
-    /// paths, and the D3D draw-boundary geometry swap when the guest's own
-    /// draws render the display (`d3d_display`: no distinct readback copy).
-    /// These hooks also apply when native scene lists are disabled.
-    pub fn install_guest_lod(b: &mut Builder, scale: ViewLodScale, d3d_display: bool) {
+    /// paths. These hooks also apply when native scene lists are disabled.
+    pub fn install_guest_lod(b: &mut Builder, scale: ViewLodScale) {
         object_lod::install(b, scale);
-        display_swap::install(b, scale, d3d_display);
     }
 
     /// Configure the replacement object setup and record writer for this view.

@@ -227,10 +227,9 @@ each mode's depth and blend (`state`); `native_render::weather_scene` turns
 a plate into its corners, layers and the depth test GREATER. Tests:
 `decal_items_match_the_datum_list`, `decal_modes_draw_in_their_three_slots`,
 `a_weather_plate_tests_against_scene_depth`, `a_plate_scrolls_per_player`,
-`an_undrawn_plate_counts_scene_dropped_weather_plate`.
-`native_decals::scene_draws()` is true when a host draws the decals from the
-scene; the callback `0x00044040` is then cut, and `0x00041cc0`, `0x000423c0`
-(object and camouflage layers) are not the decals'.
+`an_undrawn_plate_counts_scene_dropped_weather_plate`. No host draws the
+scene's decal groups yet; `0x00041cc0` and `0x000423c0` (object and
+camouflage layers) are not the decals'.
 
 The decal material is ported as data (`native_render::decal_material`:
 each mode's render states from `0x000222d0` calls and its 60-word combiner
@@ -250,37 +249,11 @@ A call of `0x00044040` is cut where its
 records draw from the mode's template, not the scene's items
 ([retire-d3d-decals.md](retire-d3d-decals.md)).
 
-The weather plates' host (**Code**): `render-bridge/src/native_weather.rs`
-observes each call of the plate draw `0x00037a60` (element at `[esp+4]`)
-and makes the plate's draw in Rust (`plan`). The game's admission
-(`game/src/native_weather_glue.rs`) takes the call's resolved quad strip.
+The weather plates draw from the scene's `WeatherPlate` items
+(`scene_extract::weather`, `native_render::weather_scene`, above); the
+plate draw `0x00037a60` has no observer.
 
-| Step | Kernel | Inputs |
-|---|---|---|
-| Placement `0x0003a5c0` | `weather_place::place`, kind 3, flags `(0, 0, 1)` | element `+0x80`, `+0x84`; scale `[0x0048565c]` |
-| Definition, setup skipped, result wanted | `weather_place::kind3` | the colours `0x00037a60` packs (`weather_quad::colours`); limit `[0x00485658]` |
-| Strip, scroll constants, depth | `weather_quad::quad` | the result; the view's near and far `[0x00485ad4]`, `[0x00485ad8]` |
-
-The guest's setup still runs. In a Rust draw the strip's vertices, its
-scroll constants (`c[21..24]`, hardware order) and the definition words
-the placement writes (`Plate::written`, 42 of 60) are Rust's, and the
-strip is recorded as an indexed pass (`IndexedPass`, two triangles in
-`PrimitiveType::to_host`'s corner order).
-
-| Arm | |
-|---|---|
-| Rust draws | every plate draw; `weather_plate_admitted`. No draw is the guest's for comparison |
-| Refused | the guest's draw stands for that call, `weather_plate_refused_<reason>`: `placement` (Rust's placement refuses a plate the guest draws), `view_unread`, `element_unread`, `globals_unread`, `geometry`, `vertex_streams`, `vertex_bytes`, `vertex_declaration`, `texture_unbound`, `texture_target`, `texture_binding`, `pass`, `second_draw`, and `unseen` (a call Rust expected to draw whose strip no admission saw) |
-
-Tests: `native_weather.rs`
-(`a_plate_is_drawn_at_its_placements_depth_result`,
-`every_plate_is_rusts_and_a_gap_is_a_named_refusal`,
-`a_call_hands_its_plan_to_its_first_draw_only`), `native_weather_glue.rs`
-(`rusts_strip_writes_its_floats_and_leaves_the_rest`,
-`a_strip_without_the_plates_registers_is_refused_by_name`).
-
-Not built: nothing draws the scene's decal items, and the plates' host
-draws the guest's call, not the scene's `WeatherPlate` items. Undrawn items are
+Not built: nothing draws the scene's decal items. Undrawn items are
 `scene_dropped_decal_<cause>` and `scene_dropped_weather_plate_<cause>`
 once a host takes the slots; until then the guest draws them.
 

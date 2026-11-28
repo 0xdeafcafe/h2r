@@ -89,7 +89,7 @@ impl Feature for LodDistance {
         self.view_scale
             .set(view_scale)
             .map_err(|_| BuildError("LOD distance already registered".into()))?;
-        NativeSceneLists::install_guest_lod(b, view_scale, false);
+        NativeSceneLists::install_guest_lod(b, view_scale);
         let setting = self.clone();
         b.raw()
             .before(

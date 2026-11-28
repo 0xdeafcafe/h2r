@@ -73,9 +73,6 @@ pub mod view_camera;
 #[cfg(feature = "native-render")]
 pub mod target_bind;
 #[cfg(feature = "native-render")]
-pub mod texture_cache;
-pub mod texture_io;
-#[cfg(feature = "native-render")]
 pub mod native_shadows;
 #[cfg(feature = "native-render")]
 pub mod native_sky;
@@ -85,8 +82,6 @@ pub mod native_transparents;
 pub mod native_water;
 #[cfg(feature = "native-render")]
 pub mod water_end;
-#[cfg(feature = "native-render")]
-pub mod native_weather;
 #[cfg(feature = "native-render")]
 pub mod native_world;
 #[cfg(feature = "native-render")]
