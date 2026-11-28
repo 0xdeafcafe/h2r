@@ -81,9 +81,6 @@ fn image(seed: u64) -> Guest {
         let def = DEFS + d * 0x100;
         g.set_u32(TAGS + 16 * d + 8, def).unwrap();
         g.set_u32(def, if r.below(4) == 0 { 0x80 } else { 0 }).unwrap();
-        for off in (0x08..0x0c).chain(0x34..0x35) {
-            let _ = off;
-        }
         for off in [0x08, 0x0c, 0x40, 0x44, 0x48, 0x4c, 0x50, 0x54, 0x58, 0x5c, 0x60, 0x64, 0x68, 0x6c, 0x70, 0x74] {
             g.set_u32(def + off, (r.unit() * 2.0).to_bits()).unwrap();
         }
@@ -331,8 +328,14 @@ impl In {
 
 fn old_table() -> Table {
     let t = Table::new(objects::BODIES.iter()).expect("consistent");
-    // The link is a callout on both sides.
-    assert!(t.guard(points::LIGHT_LINK.base));
+    // Every callee the typed side calls out is a callout here too, so
+    // [`fake`] answers it on both sides. `baf80` and `bab40` are bodies in
+    // the table: fused, they would run on this image instead, and `baf80`
+    // never ends on it (each object's parent field is 0, so object 0 is
+    // its own parent and the root walk loops inside `drive`).
+    for p in [&points::LIGHT_LINK, &points::OBJECT_ROOT, &points::OBJECT_FUNCTION_VALUE] {
+        assert!(t.guard(p.base), "{} is a body", p.name);
+    }
     t
 }
 
@@ -353,7 +356,6 @@ fn run_old(g: &mut Guest, entry_pc: u32, args: &[u32], log: &mut Vec<(u32, u32)>
     while out.kind == CALL {
         n += 1;
         assert!(n < 2000, "old side: never ends after {n} callouts, last {:?}", log.last());
-        WHERE.store(0x1_0000_0000 | u64::from(out.target_pc) | (n as u64) << 40, std::sync::atomic::Ordering::Relaxed);
         let sp = c.esp;
         let a = [0, 4, 8, 12].map(|k| g.u32(sp + 4 + k).unwrap_or(0));
         let i = In {
@@ -370,7 +372,6 @@ fn run_old(g: &mut Guest, entry_pc: u32, args: &[u32], log: &mut Vec<(u32, u32)>
         c.eax = o.eax;
         c.xmm[0] = u128::from(o.xmm0).to_le_bytes();
         c.esp = sp.wrapping_add(4 + o.pop);
-        WHERE.store(0x2_0000_0000 | u64::from(out.resume_pc) | (n as u64) << 40, std::sync::atomic::Ordering::Relaxed);
         out = objects::drive(&mut c, g, &table, out.resume_pc).unwrap();
     }
 }
@@ -422,10 +423,6 @@ where
                         }),
                         args: [0, 1, 2, 3].map(|k| c.args.get(k).copied().unwrap_or(0)),
                     };
-                    assert!(
-                        !(c.reserve == 0 && c.args.len() > 0 && false),
-                        "unreachable"
-                    );
                     fake(&mut g, &i, log)
                 };
                 entry::resume(&cx, Regs { eax: o.eax, xmm0: u128::from(o.xmm0), ..regs });
@@ -455,35 +452,14 @@ fn state(g: &Guest) -> Vec<u8> {
     v
 }
 
-static WHERE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A test that hangs aborts with where it was.
-fn watchdog() {
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(15));
-        eprintln!("watchdog: stuck at {:#x}", WHERE.load(std::sync::atomic::Ordering::Relaxed));
-        let out = std::process::Command::new("sample").args([std::process::id().to_string(), "1".into()]).output();
-        if let Ok(o) = out {
-            let text = String::from_utf8_lossy(&o.stdout);
-            for l in text.lines().filter(|l| l.contains("sim_bridge") || l.contains("engine")).take(60) {
-                eprintln!("{l}");
-            }
-        }
-        std::process::abort();
-    });
-}
-
 #[test]
 fn the_typed_walk_matches_the_register_level_walk() {
-    watchdog();
     let mut cases = 0;
     for seed in 1..=80u64 {
-        WHERE.store(seed << 8, std::sync::atomic::Ordering::Relaxed);
         let mut old = image(seed);
         let new = image(seed);
         let (mut old_log, mut new_log) = (Vec::new(), Vec::new());
         run_old(&mut old, points::LIGHTS_UPDATE.base, &[], &mut old_log);
-        WHERE.store(seed << 8 | 1, std::sync::atomic::Ordering::Relaxed);
         let new = run_new(new, |cx| Box::pin(walk_entry(cx)), &[], &mut new_log);
         assert_eq!(old_log, new_log, "seed {seed}: the callouts");
         assert_eq!(state(&old), state(&new), "seed {seed}: the lights array and objects");
