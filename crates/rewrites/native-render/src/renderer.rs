@@ -71,9 +71,10 @@ impl Renderer {
         (report, cameras)
     }
 
-    /// Shows the last drawn frame on `presenter`'s surface. `false` when
+    /// Shows the last drawn frame on `presenter`'s surface; `made` when it
+    /// is a display frame drawn between the game's frames. `false` when
     /// the surface had no frame to give (occluded, or just reconfigured).
-    pub fn present(&mut self, presenter: &mut gfx::Presenter) -> bool {
+    pub fn present(&mut self, presenter: &mut gfx::Presenter, made: bool) -> bool {
         let acquired = presenter.acquire(&self.ctx).unwrap_or_else(|e| panic!("renderer: present: {e}"));
         let gfx::Acquired::Frame(frame) = acquired else {
             return false;
@@ -86,7 +87,7 @@ impl Renderer {
             self.blitter.blit(&self.ctx, &mut encoder, &colour.view, target.color, target.color_format, opts);
         }
         self.ctx.queue.submit([encoder.finish()]);
-        presenter.present(&self.ctx, frame);
+        presenter.present(&self.ctx, frame, made);
         true
     }
 

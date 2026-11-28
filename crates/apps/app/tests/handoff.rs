@@ -198,6 +198,31 @@ fn concurrent_producer_and_consumer() {
     assert_eq!(s.shown + s.dropped, n as u64);
 }
 
+/// The frame owner's presenter: a sealed game frame is a guest present,
+/// a display frame drawn between them is a made one. The title's guest
+/// rate is `published - made`.
+#[test]
+fn presented_frames_count_made_only_between_game_frames() {
+    let Some(ctx) = gpu() else { return };
+    let (mut sink, source) = frame::channel(&ctx);
+    let mut presenter = gfx::Presenter::sink(
+        &ctx,
+        (8, 8),
+        Box::new(move |_ctx, view, size, made| sink.submit_presented(view, size, made)),
+    );
+    let mut present = |made: bool| {
+        let gfx::Acquired::Frame(f) = presenter.acquire(&ctx).unwrap() else {
+            panic!("a sink always gives a frame")
+        };
+        presenter.present(&ctx, f, made);
+    };
+    present(false);
+    present(true);
+    present(false);
+    let s = source.stats();
+    assert_eq!((s.published, s.made), (3, 1));
+}
+
 /// The D3D path: a gfx colour surface goes through the present hook.
 #[test]
 fn present_hook_copies_the_back_buffer() {

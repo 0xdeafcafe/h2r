@@ -393,13 +393,20 @@ follower to start again; on its own, `h2 play` starts itself again in place
 pid-named agent socket freed and SIGINT/SIGTERM unblocked first).
 
 The title bar shows guest presents per second, in-between frames the
-render thread made per second (`made`, only while there are any:
-publishes with present flags `frame::MADE_FRAME_FLAGS`, counted in
-`FrameStats::made`), frames shown per second (one decimal), and frames
+render thread made per second (`made`, only while there are any, counted
+in `FrameStats::made`), frames shown per second (one decimal), and frames
 dropped, all over the last 5 seconds
 (`pacing::WindowedRate`), refreshed once a second. Lab game windows keep their
 job title throughout the run. In both modes `log_status` also prints
 it. A one-second window read 0.0 for a game presenting 1.4 times a second.
+
+| Counted as | Frame owner (`native_render::frame_owner`) | Present hook |
+|---|---|---|
+| guest present | a sealed frame at its swap, drawn whole or blended toward | flags other than `frame::MADE_FRAME_FLAGS` |
+| made | a display frame between swaps (`Display::idle`) | flags `frame::MADE_FRAME_FLAGS` |
+
+The owner passes which it is through `gfx::Presenter::present`'s `made`
+to `FrameSink::submit_presented`.
 
 ## Tests
 

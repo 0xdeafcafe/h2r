@@ -77,7 +77,7 @@ impl FrameOwner {
             return true;
         }
         match self.display.idle(&mut self.renderer, Instant::now()) {
-            IdleTurn::Drawn(marks) => self.show(marks),
+            IdleTurn::Drawn(marks) => self.show(marks, true),
             IdleTurn::Wait(at) => std::thread::sleep(at.saturating_duration_since(Instant::now())),
             IdleTurn::Stop => match self.frames.take() {
                 Some(frame) => self.swap(frame),
@@ -91,12 +91,14 @@ impl FrameOwner {
         let kept = Kept::new(frame);
         self.newest = Some(kept.clone());
         let marks = self.display.at_swap(&mut self.renderer, kept);
-        self.show(marks);
+        // A sealed frame is the game's own, drawn whole or blended toward.
+        self.show(marks, false);
     }
 
-    fn show(&mut self, marks: Present) {
+    /// Presents the drawn frame; `made` for a display frame between ticks.
+    fn show(&mut self, marks: Present, made: bool) {
         let (renderer, presenter) = (&mut self.renderer, &mut self.presenter);
-        present_camera::with(Some(marks), || renderer.present(presenter));
+        present_camera::with(Some(marks), || renderer.present(presenter, made));
     }
 
     fn serve_captures(&mut self) {
