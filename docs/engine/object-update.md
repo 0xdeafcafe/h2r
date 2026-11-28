@@ -183,9 +183,11 @@ The rules, in `crates/rewrites/sim-bridge/src/callouts.rs`:
   back first and re-imported after.
 - **Scratch.** A callee that takes a pointer gets a block below the
   entry's `ESP` (`callouts::Scratch`), each call reserving it.
-- **x87 and MXCSR.** No callee of a typed entry takes or returns a value
-  on the x87 stack. The kernels compute `f32` in round-to-nearest with no
-  flush.
+- **x87 and MXCSR.** The x87 stack is empty at a callout but for the
+  callee's operands, which `GuestCall::st` loads in order (the last is
+  `st(0)`); a result in `st(0)` comes back in `Regs::st0`, 80-bit, and
+  the driver pops it (`hooks::entry`). The kernels compute `f32` in
+  round-to-nearest with no flush.
 - **Faults.** A failed callout panics with the callee named
   (`callouts::failed`).
 - **Tests.** Each typed entry runs against the register-level body it

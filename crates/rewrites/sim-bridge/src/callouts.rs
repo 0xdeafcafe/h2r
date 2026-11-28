@@ -18,11 +18,13 @@
 //! a callout is none of those: a kernel keeps its state in Rust, so
 //! nothing but the arguments goes in and nothing but the result comes out.
 //!
-//! **x87.** No callee here takes or returns a value on the x87 stack, and
-//! the stack is empty at every callout (the lifted C shows `fld`/`fstp`
-//! pairs inside each callee). The typed kernels do their own x87-width
-//! arithmetic ([`sim_objects::lights::record::channel`]) and leave the
-//! x87 status word as it was.
+//! **x87.** The stack is empty at every callout but for a callee's own
+//! operands: [`GuestCall::x87`] loads them (a CRT helper such as
+//! `_CIfmod` takes both there), and a callee that returns in `st(0)`
+//! (`24590`'s vector length) leaves it in [`Regs::st0`], popped by the
+//! driver. The typed kernels do their own x87-width arithmetic
+//! ([`sim_objects::lights::record::channel`]) and leave the x87 status
+//! word as it was.
 //!
 //! **MXCSR.** The kernels compute binary32 on the host in round-to-nearest
 //! with no flush; a callout runs under whatever MXCSR the guest holds, as
