@@ -21,6 +21,9 @@
 //!    difference is counted by word and falls back for the session: every
 //!    later world frame renders.
 //!
+//! A headless host ([`SimFrame::host`]) skips every kind of frame and has
+//! no guest view entry; see its doc.
+//!
 //! The other features' hooks on the point (the bots' pads before it and
 //! their views back after it) run around this one as they would around the
 //! original.
@@ -182,6 +185,9 @@ pub struct SimFrame {
     render_every: u32,
     shared: Arc<Shared>,
     on_skip: Option<Arc<OnSkip>>,
+    /// A headless host: every frame is a skipped frame and no guest view
+    /// entry is reachable ([`SimFrame::host`]).
+    host: bool,
 }
 
 impl SimFrame {
@@ -196,7 +202,24 @@ impl SimFrame {
             render_every,
             shared: Arc::default(),
             on_skip: None,
+            host: false,
         }
+    }
+
+    /// The headless host's frame (docs/live/dedicated-host.md, "Light
+    /// host"): menu, loading and movie frames skip like world frames, so
+    /// the original frame step never runs, and the view entries the guest
+    /// frame loops reach (`RENDER_GAME_VIEWS`, `RENDER_OUTSIDE_VIEW`,
+    /// `RENDER_LOOP_VIEW`, `RENDER_SIDE_VIEW`) and the present are Rust
+    /// that draws nothing. The frame wait, the tick writes and the present
+    /// counter are what stay.
+    pub fn host(mut self) -> Self {
+        self.host = true;
+        self
+    }
+
+    pub fn is_host(&self) -> bool {
+        self.host
     }
 
     /// `f` runs on the game thread after each skipped frame's stubs (the
@@ -230,6 +253,10 @@ impl SimFrame {
         let kind = frame_kind(&self.addrs, g);
         let s = &self.shared;
         *s.pending.lock().unwrap() = None;
+        if self.host {
+            s.world.fetch_add(u64::from(kind == FrameKind::World), Ordering::Relaxed);
+            return true;
+        }
         if kind != FrameKind::World {
             s.other.fetch_add(1, Ordering::Relaxed);
             return false;
@@ -336,19 +363,51 @@ impl Feature for SimFrame {
             b.snapshot(SnapshotPolicy::Stateless);
         }
         let me = self.clone();
-        b.raw().implement(
-            &points::RENDER_FRAME,
-            "sim: world frames skip the render",
-            move |cpu, ctx, addr| frame(&me, cpu, ctx, addr),
-        );
+        let run = move |cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32| frame(&me, cpu, ctx, addr);
+        let label = "sim: world frames skip the render";
+        if self.host {
+            // A host never enters the original frame step.
+            b.raw().implement(&points::RENDER_FRAME, label, run).replaces_guest();
+        } else {
+            b.raw().implement(&points::RENDER_FRAME, label, run);
+        }
         let me = self.clone();
         b.raw().observe_after(
             &points::RENDER_FRAME,
             "sim: a rendered frame's tick writes against the skip's",
             move |o| me.check(&*o.guest()),
         );
+        if self.host {
+            install_host_views(b);
+        }
         Ok(())
     }
+}
+
+/// The guest render entries a host's frame loops reach, as Rust that
+/// draws nothing: the views, the menu and loading frame, a loop's view and
+/// a loop's present (which keeps the present counter the tick reads).
+fn install_host_views(b: &mut Builder) {
+    for (point, label, cleanup) in [
+        (&points::RENDER_GAME_VIEWS, "host: no game views", 0),
+        (&points::RENDER_OUTSIDE_VIEW, "host: no menu or loading view", 0),
+        (&points::RENDER_LOOP_VIEW, "host: no frame loop view", 8),
+        (&points::RENDER_SIDE_VIEW, "host: no side view", 24),
+    ] {
+        b.raw()
+            .implement(point, label, move |cpu, ctx, _| ctx.memory().ret(cpu, cleanup))
+            .replaces_guest();
+    }
+    b.raw()
+        .implement(&points::RENDER_PRESENT, "host: a frame loop's present, undrawn", |cpu, ctx, _| {
+            let rt = Arc::clone(ctx.runtime());
+            let mut mem = rt.memory();
+            let a = tick_writes::Addrs::HALO2;
+            tick_writes::present_counter(&a, &mut *mem).map_err(fault)?;
+            cpu.eax = mem.u32(a.present_counter.wrapping_add(4)).map_err(fault)?;
+            mem.ret(cpu, 8)
+        })
+        .replaces_guest();
 }
 
 /// The implementation at `render_frame_and_present`.
@@ -506,6 +565,24 @@ mod tests {
         let mut g = world();
         g.put_u32(A.engine_globals, 0x9000_0000);
         assert_eq!(frame_kind(&A, &g), FrameKind::Unreadable);
+    }
+
+    /// A host skips menus, loading and unreadable frames as well as world
+    /// frames, whatever `render_every` says: no frame enters the original.
+    #[test]
+    fn a_host_skips_every_kind_of_frame() {
+        let f = SimFrame::with(A, 2).host();
+        let mut menu = world();
+        menu.put_u32(A.engine_globals, 0);
+        let mut loading = world();
+        loading.put_u32(A.cache_countdowns.1, 3);
+        let mut unreadable = world();
+        unreadable.put_u32(A.engine_globals, 0x9000_0000);
+        for g in [world(), world(), menu, loading, unreadable] {
+            assert!(f.decide(&g));
+        }
+        let s = f.stats();
+        assert_eq!((s.rendered_world, s.other), (0, 0));
     }
 
     #[test]

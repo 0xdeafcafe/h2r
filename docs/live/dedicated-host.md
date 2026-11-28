@@ -54,8 +54,15 @@ A donor controls their machine and can falsify the authoritative record. Start d
 Preserve ordinary custom games and abort an interrupted ranked round without awarding a partial result. [Live trust boundary](live-security.md) · [Gameplay telemetry](live-telemetry.md)
 
 **Light host (in progress).** Keep the network lobby and authoritative
-simulation running at real-time pace while skipping steady-state world
-drawing and using a silent audio clock. Make bot support optional. The
+simulation running at real-time pace while drawing nothing and using a
+silent audio clock. The host's frame step (`SimFrame::host`) runs the
+frame wait, the tick's frame writes (render frame counter, present
+counter, one-shot byte) and the vblank clock, for menu, loading and world
+
+frames alike. The guest's views, its menu and loading view, a frame
+loop's view and its present are Rust that draws nothing, so no guest
+render code runs on a host ([render loop](../graphics/render-loop.md#one-frame)).
+Make bot support optional. The
 goal is to reduce tick cost and memory enough to host matches on a small
 machine.
 

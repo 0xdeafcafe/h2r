@@ -357,6 +357,7 @@ pub(crate) fn registry_with_film(
                 AgentSource::None
             },
             allow_bot_add: !case.light || core.bots_on,
+            playback: case.replaying,
             xa: None,
             coop_probe: case.coop_probe.then(|| {
                 crate::coop_probe::parse(|k| (k == "H2_COOP_PROBE").then(|| "1".to_owned()))
@@ -420,7 +421,7 @@ pub(crate) fn registry_with_film(
     if case.light {
         assert!(
             features
-                .add(&sim_bridge::sim_frame::SimFrame::new(0))
+                .add(&sim_bridge::sim_frame::SimFrame::new(0).host())
                 .unwrap(),
             "light host requires sim-frame"
         );

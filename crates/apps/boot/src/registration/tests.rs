@@ -500,6 +500,68 @@ fn the_full_case_plans_every_feature_boot_adds_outside_the_registration_function
     assert!(!no_forge.features.iter().any(|f| f.id == "forge"));
 }
 
+/// The headless host draws nothing (docs/live/dedicated-host.md, "Light
+/// host"): its plan has no render frame step, and every entry a guest frame
+/// reaches a view or a present through is replaced by Rust, so no guest
+/// render code runs on it.
+#[test]
+fn a_host_plan_reaches_no_guest_view_entry() {
+    use guest_layout::points;
+    let mut case = Case::full("");
+    case.light = true;
+    case.takeover = false;
+    case.host_lobby = true;
+    case.telemetry = false;
+    let plan = plan(&case).unwrap();
+    assert!(plan.is_on(sim_bridge::sim_frame::ID));
+    assert!(!plan.is_on("render-frame"), "the render frame step is not on a host");
+    assert!(
+        !plan.features.iter().any(|f| f.id == "native-hud" || f.id == "frame-scene"),
+        "no native renderer feature on a host"
+    );
+    let entries = [
+        &points::RENDER_FRAME,
+        &points::RENDER_GAME_VIEWS,
+        &points::RENDER_OUTSIDE_VIEW,
+        &points::RENDER_LOOP_VIEW,
+        &points::RENDER_SIDE_VIEW,
+        &points::RENDER_PRESENT,
+    ];
+    let replaced = plan.replaced(&entries.iter().map(|p| p.base).collect());
+    for p in entries {
+        assert!(replaced.contains_key(&p.base), "{} still runs its guest body on a host", p.name);
+        let chain = plan.chains.get(&p.base).expect("a chain");
+        let by = chain.implement.as_ref().map(|h| h.feature);
+        assert_eq!(by, Some(sim_bridge::sim_frame::ID), "{} is not the host frame's", p.name);
+    }
+}
+
+/// Theater playback draws through one_frame whatever the film's render
+/// hook profile is, so its HUD and UI producers are in the plan for each.
+#[cfg(feature = "gpu")]
+#[test]
+fn a_playback_plan_has_the_hud_features_for_every_render_hook_profile() {
+    use film::RenderHooks::{Desktop, Gpu, Slim};
+    for profile in [Slim, Desktop, Gpu] {
+        if !super::compiled_render_hooks().supports(profile) {
+            continue;
+        }
+        let mut case = Case::full("");
+        case.replaying = true;
+        let plan = registry_for_profile(&case, profile)
+            .build(&hooks::Base)
+            .unwrap_or_else(|c| panic!("{profile:?}: the plan refused: {} conflicts", c.len()));
+        assert!(plan.is_on("render-frame"), "{profile:?}");
+        assert!(plan.is_on("native-hud"), "{profile:?}: no HUD for the frame step's one_frame");
+        assert!(plan.is_on(render_bridge::scene_step::ID), "{profile:?}: no scene seal");
+        // A live player with a slim profile keeps its hooks off.
+        let mut live = Case::full("");
+        live.replaying = false;
+        let live = registry_for_profile(&live, profile).build(&hooks::Base).unwrap();
+        assert_eq!(live.is_on("native-hud"), profile == Gpu, "{profile:?}");
+    }
+}
+
 /// The feature set `h2 serve --system-link --host-light` plans with
 /// `H2_HOST_LOBBY=1`: the core and late registrations, the light skips and
 /// `sim-frame`, the host metrics and the dedicated lobby. A production boot
