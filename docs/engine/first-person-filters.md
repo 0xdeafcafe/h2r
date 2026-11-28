@@ -23,6 +23,15 @@ environment leaves the segment's entry state available to its generated
 selector. The individual filter port remains available with the
 animation switch off.
 
+Phase 26 (`first_person`, docs/engine/sim-rewrite-tick.md) does not
+enter `166d75`: it runs the same steps as typed Rust,
+`engine::players_phases::finish::run`, with every callee one awaited
+guest call (the filter step `11eed0` among them) and the x87 values on
+the x87 crate. The module's tables list each callee and the registers it
+reads; `first_person_finish_matches_lifted` in
+`crates/rewrites/engine/tests/sim_tick_differential.rs` compares it with
+lifted `166d75`.
+
 ## How it works
 
 1. **The call.** `run(c, g, site)` is entered where the port would make

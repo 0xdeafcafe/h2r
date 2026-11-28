@@ -1,9 +1,10 @@
 //! The projectile update `f8de0` and the projectile step's timers `f8eb0`
 //! (slice 11 of docs/engine/sim-rewrite-objects.md) over typed views: the
 //! inputs are the projectile's body and definition fields, the outputs are
-//! writes to the body. No registers, no `runtime`; the guest calls the
-//! update makes (the early mover's displacement `109a00`, the step) are
-//! closures the caller supplies. The register-level bodies in
+//! writes to the body. No registers, no `runtime`; the update is `async`
+//! over [`ProjectileHost`], which makes its guest calls (the early mover's
+//! displacement `109a00`, the step) as typed guest callouts
+//! (docs/engine/object-update.md, "Typed guest callouts"). The register-level bodies in
 //! `engine::sim_objects::{projectile, projectile_step}` are what these are
 //! tested against (`engine::sim_objects::projectile_tests`).
 //!
@@ -11,6 +12,7 @@
 //! `addss` on every host this runs on, so results are bit-identical.
 
 use guest_layout::{Fault, Mem, MemMut};
+use std::future::Future;
 
 guest_layout::layout! {
     /// A projectile's body (`proj`), the fields the update and the step's
@@ -73,32 +75,50 @@ pub fn mover_request(latch: u8, body_flags: u32) -> Option<bool> {
     Some(body_flags & flags::MOVER_FLAG != 0)
 }
 
-/// `f8de0`. `mover(flag)` is `109a00`: the displacement when it answered
-/// non-zero. `step(velocity)` is `f8eb0` on a copy of the velocity taken
-/// before the mover is asked. The displacement is added to the body's
-/// velocity as the step left it.
-pub fn update<M: Mem + MemMut>(
-    m: &mut M,
-    body: Body,
-    mut mover: impl FnMut(&mut M, bool) -> Result<Option<Vec3>, Fault>,
-    mut step: impl FnMut(&mut M, Vec3) -> Result<(), Fault>,
-) -> Result<(), Fault> {
-    let velocity = body.velocity(m)?;
-    let latch = body.latch(m)?;
-    let body_flags = body.flags(m)?;
-    let displacement = match mover_request(latch, body_flags) {
-        Some(flag) => mover(m, flag)?,
+/// The body fields and guest calls of `f8de0`, answered by the caller:
+/// the live host reads the body and makes each call one awaited guest call
+/// (`sim_bridge::sim_projectile`), a test host answers in place.
+pub trait ProjectileHost {
+    /// Body `+88`.
+    fn velocity(&self) -> Vec3;
+    fn set_velocity(&mut self, v: Vec3);
+    /// Body `+c1`.
+    fn latch(&self) -> u8;
+    /// Body `+12c`.
+    fn flags(&self) -> u32;
+    /// The early mover's displacement `109a00(object, &displacement,
+    /// flag)`, `ret 0c`, with `ebx` = `velocity`, the copy of the velocity,
+    /// which it writes. `flag` is the whole argument dword: the object
+    /// handle with its low byte replaced by the flag. The displacement
+    /// when it answered non-zero (`al`).
+    fn mover(&mut self, object: u32, flag: u32, velocity: &mut Vec3) -> impl Future<Output = Option<Vec3>> + Send;
+    /// The step `f8eb0(object, &velocity)`, `ret 8`, on the copy.
+    fn step(&mut self, object: u32, velocity: Vec3) -> impl Future<Output = ()> + Send;
+}
+
+/// The argument dword `f8de0` passes `109a00` its flag in: the object
+/// argument slot with its low byte overwritten.
+pub fn mover_flag_arg(object: u32, flag: bool) -> u32 {
+    (object & !0xff) | u32::from(flag)
+}
+
+/// `f8de0 (object: stack 0) -> al`, always 1; `ret 4`. The step gets the
+/// copy of the velocity as the mover left it; the displacement is added
+/// to the body's velocity as the step left it.
+pub async fn update<H: ProjectileHost>(host: &mut H, object: u32) {
+    let mut velocity = host.velocity();
+    let displacement = match mover_request(host.latch(), host.flags()) {
+        Some(flag) => host.mover(object, mover_flag_arg(object, flag), &mut velocity).await,
         None => None,
     };
-    step(m, velocity)?;
+    host.step(object, velocity).await;
     if let Some(d) = displacement {
-        let mut v = body.velocity(m)?;
+        let mut v = host.velocity();
         for (v, d) in v.iter_mut().zip(d) {
             *v += d;
         }
-        body.set(m, Body::VELOCITY, v)?;
+        host.set_velocity(v);
     }
-    Ok(())
 }
 
 /// Whether `f8eb0` runs the attachment calls before the timers.
@@ -164,26 +184,54 @@ mod tests {
         assert_eq!(mover_request(0xfe, 0), Some(false));
     }
 
+    /// Runs a future whose host answers at once.
+    fn block_on<T>(f: impl Future<Output = T>) -> T {
+        let mut f = std::pin::pin!(f);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match f.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(v) => v,
+            std::task::Poll::Pending => panic!("the test host never answers"),
+        }
+    }
+
+    struct Host {
+        velocity: Vec3,
+        seen: Option<Vec3>,
+        flag: Option<u32>,
+    }
+
+    impl ProjectileHost for Host {
+        fn velocity(&self) -> Vec3 {
+            self.velocity
+        }
+        fn set_velocity(&mut self, v: Vec3) {
+            self.velocity = v;
+        }
+        fn latch(&self) -> u8 {
+            0
+        }
+        fn flags(&self) -> u32 {
+            0
+        }
+        async fn mover(&mut self, _: u32, flag: u32, velocity: &mut Vec3) -> Option<Vec3> {
+            self.flag = Some(flag);
+            velocity[0] = 4.0;
+            Some([0.5, 0.25, -1.0])
+        }
+        async fn step(&mut self, _: u32, v: Vec3) {
+            self.seen = Some(v);
+            self.velocity = [10.0, 20.0, 30.0];
+        }
+    }
+
     #[test]
     fn update_adds_the_displacement_after_the_step() {
-        let (mut m, b, _) = ram();
-        b.set(&mut m, Body::VELOCITY, [1.0, 2.0, 3.0]).unwrap();
-        let mut seen = None;
-        update(
-            &mut m,
-            b,
-            |_, flag| {
-                assert!(!flag);
-                Ok(Some([0.5, 0.25, -1.0]))
-            },
-            |m, v| {
-                seen = Some(v);
-                b.set(m, Body::VELOCITY, [10.0, 20.0, 30.0])
-            },
-        )
-        .unwrap();
-        assert_eq!(seen, Some([1.0, 2.0, 3.0]));
-        assert_eq!(b.velocity(&m).unwrap(), [10.5, 20.25, 29.0]);
+        let mut host = Host { velocity: [1.0, 2.0, 3.0], seen: None, flag: None };
+        block_on(update(&mut host, 0xe123_4567));
+        assert_eq!(host.flag, Some(0xe123_4500));
+        // The step sees the copy as the mover wrote it.
+        assert_eq!(host.seen, Some([4.0, 2.0, 3.0]));
+        assert_eq!(host.velocity, [10.5, 20.25, 29.0]);
     }
 
     #[test]

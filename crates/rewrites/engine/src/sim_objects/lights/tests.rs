@@ -6,7 +6,7 @@
 use super::*;
 use guest_layout::points;
 use crate::sim_objects::{TABLE, drive};
-use runtime::TransferAbi;
+use runtime::{Guest, TransferAbi};
 use runtime::guest::Permissions;
 
 const STACK: u32 = 0x0060_8000;
@@ -20,10 +20,8 @@ fn guest() -> (CpuAbi, Guest) {
     let mut g = Guest::new();
     g.map_zeroed(0x004e_0000, 0x4_0000, Permissions::RW).unwrap();
     g.map_zeroed(0x0060_0000, 0x1_0000, Permissions::RW).unwrap();
-    // The image constants the bodies read, and the code page the x87
-    // state's last-instruction opcode is read from (zero here).
+    // The image constants the bodies read.
     g.map_zeroed(0x0045_d000, 0x1000, Permissions::RW).unwrap();
-    g.map_zeroed(0x000c_0000, 0x1000, Permissions::RW).unwrap();
     g.set_u32(0x0045_dbc0, 1.0f32.to_bits()).unwrap();
     g.set_u32(0x0045_dbb4, (1.0f32 / 255.0).to_bits()).unwrap();
     g.set_u32(LIGHTS, ARRAY).unwrap();
@@ -199,6 +197,7 @@ fn phase_colour_scales_each_channel_by_its_byte() {
     // The x87 stack is balanced and its last instruction is `c0c48`.
     assert_eq!(c.x87.status & 0x3800, x87_before & 0x3800);
     assert_eq!(c.x87.instruction_pointer, 0xc0c48);
+    assert_eq!(c.x87.opcode, 0x15e);
     assert_eq!(c.x87.data_pointer, rgb + 8);
 }
 

@@ -63,7 +63,7 @@ fn divide_error() -> GuestFault {
 /// `fild dword [esp+18]; jge; fadd [UNSIGNED]; fmul dword [channel];
 /// fmul dword [BYTE_SCALE]; fstp dword [channel]`, with the sign test
 /// on `v` as the preceding `test` left it.
-fn channel(c: &mut CpuAbi, g: &mut Guest, v: u32, channel: u32, fstp_pc: u32) -> Result<()> {
+fn channel(c: &mut CpuAbi, g: &mut Guest, v: u32, channel: u32, fstp_pc: u32, fstp_opcode: u16) -> Result<()> {
     let mut x = fpu(c);
     fp::ld_int(&mut x, i64::from(v as i32));
     if (v as i32) < 0 {
@@ -74,7 +74,8 @@ fn channel(c: &mut CpuAbi, g: &mut Guest, v: u32, channel: u32, fstp_pc: u32) ->
     let (_, s) = fp::st_f32(&x, 0);
     g.set_u32(channel, s.value)?;
     fp::store_commit(&mut x, s.status, true);
-    fpu_done(c, g, &x, fstp_pc, channel)
+    fpu_done(c, &x, fstp_pc, fstp_opcode, channel);
+    Ok(())
 }
 
 /// `c0c79`: restore and `ret 10`.
@@ -193,13 +194,13 @@ pub(in crate::sim_objects) fn phase(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
             0xc0bd8 => {
                 c.edx = (c.eax >> 16) & 0xff;
                 g.set_u32(at(c.esp, 0x18), c.edx)?;
-                channel(c, g, c.edx, c.esi, 0xc0c0e)?;
+                channel(c, g, c.edx, c.esi, 0xc0c0e, 0x11e)?;
                 c.ecx = (c.eax >> 8) & 0xff;
                 g.set_u32(at(c.esp, 0x18), c.ecx)?;
-                channel(c, g, c.ecx, at(c.esi, 4), 0xc0c30)?;
+                channel(c, g, c.ecx, at(c.esi, 4), 0xc0c30, 0x15e)?;
                 c.eax &= 0xff;
                 g.set_u32(at(c.esp, 0x18), c.eax)?;
-                channel(c, g, c.eax, at(c.esi, 8), 0xc0c48)?;
+                channel(c, g, c.eax, at(c.esi, 8), 0xc0c48, 0x15e)?;
                 0xc0c4b
             }
             0xc0c4b => {

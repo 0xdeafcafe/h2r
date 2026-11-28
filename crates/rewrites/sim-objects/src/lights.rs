@@ -20,6 +20,8 @@
 use guest_layout::{DatumArray, Fault, Mem, MemMut, Off};
 use sim_world::{Fnv64, Handle, Pool, Reader, Record, RestoreError, StaleHandle, Writer, kind};
 
+use std::future::Future;
+
 use crate::table::{ImportError, ObjectTable};
 
 /// Slots in retail's lights array.
@@ -252,15 +254,91 @@ impl LightTable {
     }
 }
 
+/// The objects a light walk reads and writes: header flags and body words
+/// by object slot. [`ObjectTable`] answers from the pool; [`GuestObjects`]
+/// reads and writes the guest's array in place, which is what a walk in
+/// the middle of a tick needs (the pool is imported at the tick's edges).
+pub trait ObjectAccess {
+    /// The header flags of the live object in `slot`.
+    fn flags(&self, slot: u16) -> Option<u8>;
+    /// A body byte of the live object in `slot`; `None` when it is not
+    /// live or has no body.
+    fn body_u8(&self, slot: u16, at: usize) -> Option<u8>;
+    /// A body word of the live object in `slot`.
+    fn body_u32(&self, slot: u16, at: usize) -> Option<u32>;
+    /// Write a body word; `false` when the object is not live or has no
+    /// body.
+    fn set_body_u32(&mut self, slot: u16, at: usize, v: u32) -> bool;
+}
+
+impl ObjectAccess for ObjectTable {
+    fn flags(&self, slot: u16) -> Option<u8> {
+        self.get(self.handle_at(slot)?).map(|r| r.flags)
+    }
+    fn body_u8(&self, slot: u16, at: usize) -> Option<u8> {
+        self.get(self.handle_at(slot)?)?.body.get(at).copied()
+    }
+    fn body_u32(&self, slot: u16, at: usize) -> Option<u32> {
+        let body = &self.get(self.handle_at(slot)?)?.body;
+        Some(u32::from_le_bytes(body.get(at..at + 4)?.try_into().ok()?))
+    }
+    fn set_body_u32(&mut self, slot: u16, at: usize, v: u32) -> bool {
+        let Some(h) = self.handle_at(slot) else { return false };
+        let Some(body) = self.get_mut(h).map(|r| &mut r.body) else { return false };
+        match body.get_mut(at..at + 4) {
+            Some(w) => {
+                w.copy_from_slice(&v.to_le_bytes());
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// [`ObjectAccess`] over the guest's objects array, read at each call.
+/// A fault reads as "not live": the array is mapped whenever a light walk
+/// runs, and the walk's own element reads fault first.
+pub struct GuestObjects<'a, M: ?Sized> {
+    pub mem: &'a mut M,
+}
+
+impl<M: Mem + MemMut + ?Sized> GuestObjects<'_, M> {
+    fn body(&self, slot: u16) -> Option<(u8, u32)> {
+        let pool = crate::view::Objects::read(&*self.mem).ok()??;
+        let object = pool.slot(&*self.mem, slot).ok()??;
+        Some((object.flags(&*self.mem).ok()?, object.body.addr))
+    }
+}
+
+impl<M: Mem + MemMut + ?Sized> ObjectAccess for GuestObjects<'_, M> {
+    fn flags(&self, slot: u16) -> Option<u8> {
+        self.body(slot).map(|(flags, _)| flags)
+    }
+    fn body_u8(&self, slot: u16, at: usize) -> Option<u8> {
+        let (_, body) = self.body(slot).filter(|&(_, b)| b != 0)?;
+        Off::<u8>::new(at as u32).read(&*self.mem, body).ok()
+    }
+    fn body_u32(&self, slot: u16, at: usize) -> Option<u32> {
+        let (_, body) = self.body(slot).filter(|&(_, b)| b != 0)?;
+        Off::<u32>::new(at as u32).read(&*self.mem, body).ok()
+    }
+    fn set_body_u32(&mut self, slot: u16, at: usize, v: u32) -> bool {
+        let Some((_, body)) = self.body(slot).filter(|&(_, b)| b != 0) else { return false };
+        self.mem.write_bytes(body.wrapping_add(at as u32), &v.to_le_bytes()).is_ok()
+    }
+}
+
 /// The walk's callees that are not light data, and the reads it makes of
-/// the rest of the game. Each light callee gets the table.
+/// the rest of the game. Each light callee gets the table. The callees are
+/// guest calls in the live host, so each is awaited
+/// (docs/engine/object-update.md, "Typed guest callouts").
 pub trait LightHost {
     /// The record update `c0c80(handle)`.
-    fn record_update(&mut self, lights: &mut LightTable, light: Handle);
+    fn record_update(&mut self, lights: &mut LightTable, light: Handle) -> impl Future<Output = ()> + Send;
     /// The link `c2d00(handle)`.
-    fn link(&mut self, lights: &mut LightTable, light: Handle);
+    fn link(&mut self, lights: &mut LightTable, light: Handle) -> impl Future<Output = ()> + Send;
     /// The list removal `1cae40(handle, element +10)`.
-    fn list_remove(&mut self, light: Handle, record: u32);
+    fn list_remove(&mut self, lights: &mut LightTable, light: Handle, record: u32) -> impl Future<Output = ()> + Send;
     /// The light definition's lifetime word (`f32` bits at `+b0`) for the
     /// tag datum at element `+04`.
     fn lifetime(&self, definition: u32) -> u32;
@@ -276,13 +354,13 @@ pub struct Clock {
 
 /// `c3220 (light: eax)`: an active light is removed from the lists, then
 /// loses its linked bit.
-pub fn unlink(lights: &mut LightTable, host: &mut dyn LightHost, light: Handle) {
+pub async fn unlink<H: LightHost>(lights: &mut LightTable, host: &mut H, light: Handle) {
     let Some(r) = lights.get_mut(light) else { return };
     if r.flags() & flag::ACTIVE == 0 {
         return;
     }
     let record = r.u32(field::LIST);
-    host.list_remove(light, record);
+    host.list_remove(lights, light, record).await;
     let r = lights.get_mut(light).expect("a host callee frees no light");
     r.set_flags(r.flags() & !flag::LINKED);
 }
@@ -291,17 +369,17 @@ pub fn unlink(lights: &mut LightTable, host: &mut dyn LightHost, light: Handle) 
 /// With a marker parent and `notify`, the parent's body flags (`+4`) bit 6
 /// is set when another live light has the same parent and cleared when
 /// none has. Then the light is deleted.
-pub fn expire(
+pub async fn expire<H: LightHost, O: ObjectAccess>(
     lights: &mut LightTable,
-    objects: &mut ObjectTable,
-    host: &mut dyn LightHost,
+    objects: &mut O,
+    host: &mut H,
     light: Handle,
     notify: bool,
 ) {
     let Some(r) = lights.get(light) else { return };
     let (flags, record, parent) = (r.flags(), r.u32(field::LIST), r.u32(field::PARENT));
     if flags & flag::LINKED != 0 && flags & flag::ACTIVE != 0 {
-        host.list_remove(light, record);
+        host.list_remove(lights, light, record).await;
         let r = lights.get_mut(light).expect("a host callee frees no light");
         r.set_flags(r.flags() & !flag::LINKED);
     }
@@ -310,16 +388,11 @@ pub fn expire(
             .iter()
             .any(|(h, r)| h != light && r.u32(field::PARENT) == parent);
         let slot = (parent & 0xffff) as u16;
-        let object = objects
-            .handle_at(slot)
-            .unwrap_or_else(|| unimplemented!("lights: expire: marker parent {parent:#x} is no live object"));
-        let body = &mut objects.get_mut(object).expect("live").body;
-        if body.len() < 8 {
-            unimplemented!("lights: expire: marker parent {parent:#x} has no body flags");
-        }
-        let flags = u32::from_le_bytes(body[4..8].try_into().expect("four bytes"));
+        let Some(flags) = objects.body_u32(slot, 4) else {
+            unimplemented!("lights: expire: marker parent {parent:#x} is no live object with body flags")
+        };
         let flags = if shared { flags | PARENT_LIGHT } else { flags & !PARENT_LIGHT };
-        body[4..8].copy_from_slice(&flags.to_le_bytes());
+        objects.set_body_u32(slot, 4, flags);
     }
     lights.delete(light).expect("a host callee frees no light");
 }
@@ -337,17 +410,17 @@ pub fn expire(
 ///
 /// The age and the limit are `f32` (`cvtsi2ss`, `mulss`, `comiss`); an
 /// unordered compare does not expire.
-pub fn walk(
+pub async fn walk<H: LightHost, O: ObjectAccess>(
     lights: &mut LightTable,
-    objects: &mut ObjectTable,
-    host: &mut dyn LightHost,
+    objects: &mut O,
+    host: &mut H,
     clock: Clock,
 ) {
     let mut next = lights.next_live(0);
     while let Some(light) = next {
         let slot = u32::from(light.index());
         let definition = lights.get(light).expect("live").u32(field::DEFINITION);
-        host.record_update(lights, light);
+        host.record_update(lights, light).await;
         // The callee may have deleted the light; retail reads the element
         // in place, a freed element keeping its bytes. The Rust pool has
         // none, so a light the update deleted ends its own turn.
@@ -358,12 +431,12 @@ pub fn walk(
                 if anchor != NONE && is_post(&*objects, anchor) {
                     if flags & flag::ACTIVE != 0 {
                         let record = r.u32(field::LIST);
-                        host.list_remove(light, record);
+                        host.list_remove(lights, light, record).await;
                         if let Some(r) = lights.get_mut(light) {
                             r.set_flags(r.flags() & !flag::LINKED);
                         }
                     }
-                    host.link(lights, light);
+                    host.link(lights, light).await;
                 }
             }
             if let Some(r) = lights.get(light) {
@@ -372,7 +445,7 @@ pub fn walk(
                     let life = f32::from_bits(host.lifetime(definition));
                     let limit = f32::from(clock.ticks_per_second) * life;
                     if age > limit {
-                        expire(lights, objects, host, light, true);
+                        expire(lights, objects, host, light, true).await;
                     }
                 }
             }
@@ -381,14 +454,22 @@ pub fn walk(
     }
 }
 
-fn is_post(objects: &ObjectTable, handle: u32) -> bool {
-    objects
-        .handle_at((handle & 0xffff) as u16)
-        .and_then(|h| objects.get(h))
-        .is_some_and(|r| r.flags & OBJECT_POST != 0)
+fn is_post<O: ObjectAccess>(objects: &O, handle: u32) -> bool {
+    objects.flags((handle & 0xffff) as u16).is_some_and(|f| f & OBJECT_POST != 0)
 }
 
 pub mod record;
+
+/// Runs a future that never waits (the tests' hosts answer at once).
+#[cfg(test)]
+pub(crate) fn block_on<T>(f: impl Future<Output = T>) -> T {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match f.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(v) => v,
+        std::task::Poll::Pending => panic!("a test host awaited something that never answers"),
+    }
+}
 
 #[cfg(test)]
 mod tests;

@@ -596,6 +596,7 @@ fn post_game_matches_lifted() {
 
 mod players {
     use super::*;
+    use engine::players_phases::finish as fin;
     use engine::players_phases::slot as fp;
     use engine::{players_after as after, players_before as before};
 
@@ -1050,6 +1051,313 @@ mod players {
         }
         assert!(calls > 2000, "the cases called the leaves: {calls}");
         assert!(deep > 20, "the cases reached the track lookups: {deep}");
+    }
+
+    /// The first-person finish `0x166d75`: what it calls. Beside the
+    /// registers of [`Leaf`], `0` and `5` are the low words of `xmm0` and
+    /// `xmm5`, `l` is `dl`, and each `f` the next x87 operand from `st(0)`
+    /// up. The slot clear `168311`, the seat id `166561`, the channel reset
+    /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
+    /// run lifted on the other.
+    pub const FINISH: [Leaf; 28] = [
+        Leaf(fp::UNIT_TEST, "a", 0, 0),
+        Leaf(fin::SMOOTH, "0", 1, 4),
+        Leaf(fin::USER_TEST, "a", 0, 0),
+        Leaf(fin::ANIMATION_VALID, "a", 0, 0),
+        Leaf(fin::UPDATE, "s", 5, 0x14),
+        Leaf(fin::SLOT_EVENT, "", 2, 8),
+        Leaf(fin::LENGTH, "a", 0, 0),
+        Leaf(fin::UNIT_FLAG, "c", 0, 0),
+        Leaf(fin::UNIT_FLAG_2, "a", 0, 0),
+        Leaf(fin::LOOKUP, "as", 1, 4),
+        Leaf(fin::CHANNEL_LIVE, "a", 0, 0),
+        Leaf(fin::CHANNEL_STEP, "cd", 2, 8),
+        Leaf(fp::BIND, "cdsi", 2, 8),
+        Leaf(fin::CHANNEL_VALUE, "a", 0, 0),
+        Leaf(fin::FMOD, "ff", 0, 0),
+        Leaf(fin::CHANNEL_SET, "a", 1, 4),
+        Leaf(fin::FILTER, "sil5", 5, 0x14),
+        Leaf(fin::MANAGER_STEP, "s", 0, 0),
+        Leaf(fin::SPEED, "a", 0, 0),
+        Leaf(fin::HELD, "c", 0, 0),
+        Leaf(fin::RANGE, "c", 2, 8),
+        Leaf(fin::SECONDS, "", 1, 4),
+        Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
+        Leaf(fin::POSE, "", 2, 8),
+        Leaf(fin::IDLE_TEST, "", 0, 0),
+        Leaf(fp::TAG_EVENT, "", 1, 4),
+        Leaf(fin::TIMER, "c", 0, 0),
+        Leaf(fin::TRACK, "ac", 1, 4),
+    ];
+
+    /// The finish's leaves that answer in `xmm0`, and in `st(0)` with the
+    /// x87 operands each pops.
+    const XMM0_OUT: [u32; 3] = [fin::SMOOTH, fin::CHANNEL_VALUE, fin::SPEED];
+    const ST0_OUT: [(u32, u32); 3] = [(fin::LENGTH, 0), (fin::RANGE, 0), (fin::FMOD, 2)];
+
+    /// A leaf's `eax`: [`answer`], but `187a40` says "nothing held" as
+    /// `0xffff`.
+    fn int_answer(seed: u32, target: u32) -> u32 {
+        let a = answer(seed, target);
+        if target == fin::HELD { a * 0xffff } else { a }
+    }
+
+    /// A leaf's float, from two bits of the seed by target.
+    fn float_answer(seed: u32, target: u32) -> f32 {
+        let at = (target.wrapping_mul(0x9e37_79b1) >> 27) % 30;
+        [0.0, 0.5, 1.0, 4.0][((seed.rotate_right(at) >> 1) & 3) as usize]
+    }
+
+    fn x87_top(x: &ir::interp::X87) -> u32 {
+        u32::from((x.status >> 11) & 7)
+    }
+
+    fn x87_push(x: &mut ir::interp::X87, v: [u8; 10]) {
+        let top = x87_top(x).wrapping_sub(1) & 7;
+        x.st[top as usize] = v;
+        x.tag = x.tag & !(3 << (2 * top)) | (entry::x87_tag(v) << (2 * top));
+        x.status = x.status & !0x3800 | ((top as u16) << 11);
+    }
+
+    fn x87_pop(x: &mut ir::interp::X87) {
+        let top = x87_top(x);
+        x.tag |= 3 << (2 * top);
+        x.status = x.status & !0x3800 | ((((top + 1) & 7) as u16) << 11);
+    }
+
+    fn word_of(v: [u8; 10]) -> u32 {
+        let w = |i: usize| u32::from_le_bytes([v[i], v[i + 1], v[i + 2], v[i + 3]]);
+        w(0) ^ w(4) ^ u32::from(u16::from_le_bytes([v[8], v[9]])) << 16
+    }
+
+    /// Seeds what the finish reads beyond [`first_person_world`]: the game
+    /// time, the seat inputs, the session's idle range, the random seed,
+    /// the block's axes and the slots' channels, timers and clips, the
+    /// objects' vectors and the weapon tags' bounds.
+    fn finish_world(mem: &mut FlatMemory, r: &mut Rng) {
+        let w = |mem: &mut FlatMemory, at: u32, v: u32| put(mem, at, &v.to_le_bytes());
+        let f = |r: &mut Rng, of: &[f32]| r.pick(of).to_bits();
+        const CLOCK: u32 = 0x0078_0000;
+        const INPUTS: u32 = 0x0078_1000;
+        const RANGE: u32 = 0x0078_2000;
+        const SEED: u32 = 0x0078_3000;
+        w(mem, 0x0051_0c54, CLOCK);
+        w(mem, CLOCK + 4, f(r, &[1.0 / 30.0, 0.5, 0.0]));
+        w(mem, 0x004e_d284, INPUTS);
+        for u in 0..4 {
+            for k in 0..2 {
+                w(
+                    mem,
+                    INPUTS + 0x94 * u + 0x24 + 4 * k,
+                    f(r, &[0.0, 0.25, -1.0, 3.0]),
+                );
+            }
+        }
+        w(mem, 0x004e_9bc4, 0x0079_0000);
+        w(mem, 0x0071_0000 + 0x134, RANGE);
+        for off in [0x94, 0x98, 0x9c] {
+            w(mem, RANGE + off, f(r, &[0.0, 0.5, 2.0, 1000.0]));
+        }
+        w(mem, 0x004e_7408, SEED);
+        w(mem, SEED + 4, r.next());
+        for u in 0..4u32 {
+            let ub = FP_BLOCK + u * 0x20cc;
+            put(mem, ub + 0x202d, &[r.pick(&[0u8, 1])]);
+            for off in (0x2030..0x2060).step_by(4) {
+                w(mem, ub + off, f(r, &[0.0, 0.0, 0.5, -2.0, 1.0]));
+            }
+            for slot in 0..2u32 {
+                let s = ub + 0xc + slot * 0x1010;
+                put(mem, s + 0x19, &[r.next() as u8]);
+                w(
+                    mem,
+                    s + 0x84,
+                    r.pick(&[0x0400_000c, 0x0400_000c, 0x0b00_0067, 0x0600_005f, 0]),
+                );
+                w(mem, s + 0xa0, r.pick(&[0x0600_00d8, 0]));
+                w(mem, s + 0xd4, f(r, &[0.0, 0.5, 3.0]));
+                w(mem, s + 0xe4, f(r, &[0.0, 0.0, 1.0, 0.5]));
+                w(mem, s + 0xe8, f(r, &[0.0, 0.25]));
+                for off in [0xec, 0xee, 0xf0, 0xf2] {
+                    put(
+                        mem,
+                        s + off,
+                        &r.pick(&[0u16, 0, 1, 2, 0xffff]).to_le_bytes(),
+                    );
+                }
+                w(mem, s + 0x300, r.next());
+            }
+        }
+        for k in 0..4u32 {
+            let o = 0x0073_0000 + 0x400 * k;
+            for off in [0x1b0, 0x1b4, 0x188] {
+                w(mem, o + off, f(r, &[0.0, 0.5, 2.0]));
+            }
+        }
+        for t in 0..3u32 {
+            let d = 0x0075_0000 + 0x1000 * t;
+            for off in [0x2e0, 0x2e4, 0x2e8, 0x2ec] {
+                w(mem, d + off, f(r, &[0.0, 0.0, 0.75, 3.0]));
+            }
+        }
+    }
+
+    /// [`compare_args`] for the finish: its leaves also answer in `xmm0` and
+    /// `st(0)`, and the lifted body runs under the tick's x87 control word.
+    fn compare_finish(seed: u32, user: u32, mem: &mut FlatMemory, why: &str) -> usize {
+        let leaves = &FINISH;
+        let get = |t: u32| leaves.iter().find(|l| l.0 == t);
+        let xmm0 = |t: u32| {
+            XMM0_OUT
+                .contains(&t)
+                .then(|| float_answer(seed, t).to_bits())
+        };
+        let st0 = |t: u32| {
+            ST0_OUT
+                .iter()
+                .find(|(l, _)| *l == t)
+                .map(|_| entry::f80_from_f32(float_answer(seed, t)))
+        };
+        let shape =
+            |l: &Leaf, reg: &dyn Fn(char, usize) -> u32, word: &dyn Fn(usize) -> u32| -> Vec<u32> {
+                let mut v = vec![l.0];
+                let mut operand = 0;
+                for c in l.1.chars() {
+                    v.push(norm(reg(c, operand)));
+                    operand += usize::from(c == 'f');
+                }
+                v.extend((0..l.2).map(|n| norm(word(n))));
+                v
+            };
+        assert!(mem.load(STACK, &EXIT.to_le_bytes()));
+        assert!(mem.load(STACK + 4, &user.to_le_bytes()));
+        // Ours.
+        let mut g = FakeGuest::new();
+        g.put(0, &mem.bytes);
+        let f = move |cx: entry::Cx| -> EntryFuture {
+            Box::pin(async move {
+                fin::run(&cx, 0, user).await?;
+                Ok(entry::Ret::new(0, 4))
+            })
+        };
+        let run = entry::testing::run(
+            &f,
+            g,
+            Regs {
+                esp: STACK,
+                ..Default::default()
+            },
+            |c, _| Regs {
+                eax: int_answer(seed, c.target),
+                xmm0: xmm0(c.target).map_or(0, u128::from),
+                st0: st0(c.target),
+                ..Default::default()
+            },
+        );
+        assert!(run.result.is_ok(), "{why}: {:?}", run.result);
+        let ours: Vec<Vec<u32>> = run
+            .calls
+            .iter()
+            .map(|c| {
+                let l = get(c.target)
+                    .unwrap_or_else(|| panic!("{why}: unlisted callee {:#x}", c.target));
+                shape(
+                    l,
+                    &|r, i| match r {
+                        'a' => c.eax.unwrap_or(0),
+                        'c' => c.ecx.unwrap_or(0),
+                        'd' => c.edx.unwrap_or(0),
+                        'l' => c.edx.unwrap_or(0) & 0xff,
+                        'b' => c.ebx.unwrap_or(0),
+                        's' => c.esi.unwrap_or(0),
+                        '0' => c.xmm0.unwrap_or(0) as u32,
+                        '5' => c.xmm_hi[2].unwrap_or(0) as u32,
+                        'f' => word_of(c.x87[c.x87.len() - 1 - i]),
+                        _ => c.edi.unwrap_or(0),
+                    },
+                    &|n| c.args.get(n).copied().unwrap_or(0),
+                )
+            })
+            .collect();
+        // The lifted body.
+        let image = lifted::image::Image::get().expect("image");
+        let mut code = image.original();
+        code.prime(fin_entry());
+        let mut cpu = Cpu {
+            gpr: [0, 0, 0, 0, STACK, 0, 0, 0],
+            eip: fin_entry(),
+            eflags: 0x2,
+            mxcsr: 0x1fa0,
+            ..Default::default()
+        };
+        cpu.x87.control = 0x027f;
+        let mut lifted_calls = Vec::new();
+        for _ in 0..4_000_000 {
+            match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{e}")) {
+                Flow::Call { target, .. } if get(target).is_some() => {
+                    let l = get(target).unwrap();
+                    let sp = cpu.gpr[4];
+                    let w = |n: usize| mem.read_u32(sp + 4 + 4 * n as u32).unwrap();
+                    let x = cpu.x87.clone();
+                    let reg = |c: char, i: usize| match c {
+                        'a' => cpu.gpr[0],
+                        'c' => cpu.gpr[1],
+                        'd' => cpu.gpr[2],
+                        'l' => cpu.gpr[2] & 0xff,
+                        'b' => cpu.gpr[3],
+                        's' => cpu.gpr[6],
+                        '0' => cpu.xmm[0] as u32,
+                        '5' => cpu.xmm[5] as u32,
+                        'f' => word_of(x.st[((x87_top(&x) + i as u32) & 7) as usize]),
+                        _ => cpu.gpr[7],
+                    };
+                    lifted_calls.push(shape(l, &reg, &w));
+                    cpu.eip = mem.read_u32(sp).unwrap();
+                    cpu.gpr[4] = sp + 4 + l.3;
+                    cpu.gpr[0] = int_answer(seed, target);
+                    if let Some(v) = xmm0(target) {
+                        cpu.xmm[0] = u128::from(v);
+                    }
+                    if let Some(v) = st0(target) {
+                        let pops = ST0_OUT.iter().find(|(l, _)| *l == target).unwrap().1;
+                        for _ in 0..pops {
+                            x87_pop(&mut cpu.x87);
+                        }
+                        x87_push(&mut cpu.x87, v);
+                    }
+                }
+                Flow::Return { target } if target == EXIT => break,
+                _ => {}
+            }
+        }
+        assert_eq!(cpu.eip, EXIT, "{why}: the lifted body returned");
+        assert_eq!(ours, lifted_calls, "{why}: the leaves' calls");
+        same_ram(mem, &run.guest, why);
+        ours.len()
+    }
+
+    fn fin_entry() -> u32 {
+        engine::players_phases::FINISH
+    }
+
+    #[test]
+    fn first_person_finish_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let mut r = Rng(0x5a17_c0de);
+        let (mut calls, mut deep) = (0, 0);
+        for case in 0..800 {
+            let mut mem = ram.clone();
+            first_person_world(&mut mem, &mut r);
+            finish_world(&mut mem, &mut r);
+            let user = r.next() % 4;
+            let seed = r.next();
+            let why = format!("case {case}: user {user} seed {seed:#x}");
+            let n = compare_finish(seed, user, &mut mem, &why);
+            calls += n;
+            deep += usize::from(n >= 24);
+        }
+        assert!(calls > 4000, "the cases called the leaves: {calls}");
+        assert!(deep > 20, "the cases reached both slots' channels: {deep}");
     }
 }
 
