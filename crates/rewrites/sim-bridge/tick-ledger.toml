@@ -12,4 +12,4 @@ campaign = 21
 
 # Direct lifted entries among the six AI systems and their teardown.
 [ai_update]
-guest_systems = 3
+guest_systems = 2

@@ -363,6 +363,10 @@ fn ai_update_matches_lifted() {
         (0x621008, 1),
         (0x502420, 0x620000),
         (0x45dc68, 0.1f32.to_bits()),
+        (0x4e034c, 0),
+        (0x4f939c, 0x622000),
+        (0x6227d0, u32::MAX),
+        (0x622fac, u32::MAX),
         (0x620020, 0),
         (0x620038, 0),
     ] {
@@ -1047,5 +1051,7 @@ mod squads;
 mod maintenance;
 #[path = "ai_update/actors.rs"]
 mod actors;
+#[path = "ai_update/dialogue_queues.rs"]
+mod dialogue_queues;
 #[path = "ai_update/slot_updates.rs"]
 mod slot_updates;

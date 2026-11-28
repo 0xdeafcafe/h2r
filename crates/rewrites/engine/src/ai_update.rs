@@ -23,6 +23,7 @@ use std::sync::Mutex;
 pub mod squads;
 pub mod maintenance;
 pub mod actors;
+pub mod dialogue_queues;
 pub mod slot_updates;
 
 /// The phase's guest entry.
@@ -53,7 +54,7 @@ pub const GUEST_TARGETS: &[u32] = &[
     0x0020_1df0, 0x0020_1ea0, 0x0020_2370, 0x0020_24c0, 0x0020_2720, 0x0020_3360,
     0x0026_8700, 0x0026_8840, 0x0026_9870, 0x0026_a210, 0x0026_b290,
     0x0029_59c0, 0x001e_2a90, 0x000b_8540, 0x0028_e200, 0x001e_35f0, 0x001e_3b60, 0x001e_34e0,
-    0x0020_fb30,
+    0x0011_4680, 0x0020_d570, 0x0020_f960, 0x0020_fda0, 0x0020_fe20,
     0x0029_3b30,
     0x001e_3240,
 ];
@@ -142,7 +143,7 @@ pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
             squads::run(cx, reserve).await?;
             maintenance::run(cx, reserve).await?;
             actors::run(cx, reserve).await?;
-            guest_system(cx, reserve, SYSTEMS[4]).await?;
+            dialogue_queues::run(cx, reserve).await?;
             slot_updates::run(cx, reserve).await?;
             cx.write(|m| set_ran(m, true))?;
         }
@@ -175,6 +176,10 @@ mod tests {
         g.put_u32(0x621008, 1);
         g.put_u32(0x502420, 0x620000);
         g.put_u32(0x45dc68, 0.1f32.to_bits());
+        g.put_u32(0x4e034c, 0);
+        g.put_u32(0x4f939c, 0x622000);
+        g.put_u32(0x6227d0, u32::MAX);
+        g.put_u32(0x622fac, u32::MAX);
         g.put_u32(0x620020, 0);
         g.put_u32(0x620038, 0);
         g
@@ -198,7 +203,7 @@ mod tests {
     fn the_systems_run_in_order_and_the_countdown_falls() {
         let r = tick(guest(1, 1, 0, 1, 3));
         assert!(r.result.is_ok());
-        assert_eq!(targets(&r), [0x001c_81c0, 0x0020_1df0, 0x0029_59c0, 0x0020_fb30]);
+        assert_eq!(targets(&r), [0x001c_81c0, 0x0020_1df0, 0x0029_59c0, 0x0020_fe20, 0x0020_fe20]);
         assert_eq!((r.guest.u16(G + COUNTDOWN).unwrap(), r.guest.u8(G + RAN).unwrap()), (2, 1));
     }
 
