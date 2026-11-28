@@ -307,14 +307,14 @@ The guest keeps calling sound code until its callers are Rust. Each entry below 
 | Entry | Direct callers | Body |
 |---|---|---|
 | `0x1253d0`, `0x125600` | `0x12000`, `0x12080` | `sim_sound::lifecycle`: create and dispose in Rust ([Lifecycle](#lifecycle)), the pool and channel globals (`[0x4e637c]`, `[0x4e6378]`) left 0, then a fresh `Sounds`; the drop empties the table first |
-| `0x1257b0` | lifecycle slot 44, dispose from the old map | `sim_bridge::sim_sound::entries::map_state::map_dispose`: with sound on and not paused every sound stops (300 ms) and the table steps to the end of the fade, ending each `Faded`; then `0x1264c0(0)` (unpause, every sound cleared, the driver flush `0x21f290`, the pause time, the environment words and the dialogue's words reset), the table's loops and the guest loop and companion arrays deleted, `0x191270`, the driver's map words -1 |
+| `0x1257b0` | lifecycle slot 44, dispose from the old map | `sim_bridge::sim_sound::entries::map_state::map_dispose`: with sound on and not paused every sound is marked for a 300 ms fade (flags bit 7, the mixer told; retail then waits that long on `KeTickCount`, a wait the one logical clock cannot run, so no owner hears `stopping` or `Faded`); then `0x1264c0(0)` (unpause, the start rows deleted `0x21d4d0`, every sound cleared (its class exemptions need a non-zero argument and only this call exists), the driver flush `0x21f290`, the pause time, the environment words and the dialogue's words reset), the table's loops and the guest loop and companion arrays deleted, `0x191270`, the driver's map words -1 |
 | `0x125920` | lifecycle slot 44, a structure BSP loaded | `map_state::bsp_loaded`: each spatial sound's BSP location (source words 10, 11) from `0x11bed0`, each active listener's leaf and cluster, then `0x21dde0` and `0x21a100` |
 | `0x125b40` `SOUND_UPDATE` | main loop `0x12b450` | frame service: the outbox to the host, no sim work |
 | `0x125f10` | `0x18a40e`, `0x2a9d9b` | the cache request: nothing in the sim, the clip source decodes on demand |
 | `0x21d110` | `0x18a10c` | a start row for the sound's effect, the gate `0x126c30` and the rule `0x126ec0` (both Rust), then `request::read` and `admit` on the game's seed word, then the row's start ([The start layer](#the-start-layer)) |
 | `0x21d390`, `0x21d630`, `0x21d2c0`, `0x21d360` | `0x18c125`, `0x225da6`, `0x225ea5`, `0x225e42` | the start layer over its rows (`entries::start_layer`): the walk, a run in a mode, a tag start, a stop |
 | `0x126360` `SOUND_STOP_INSTANCE` | `0x166992`, `0x189ee0`, `0x18a380`, `0x22beb5` | `stopping`, then `Fading` over 300 ms (`0x1263e5`) |
-| `0x126400` | `0x159e20` | every instance finished with `Cleared` (reason `0xA`, `0x12646b`) |
+| `0x126400` | `0x159e20` | the start rows deleted (`0x21d4d0`, `Sounds::starts_free_all`), then each instance still playing (state byte `+2` 0) finished with `Cleared` (reason `0xA`, `0x12646b`); a fading one is left |
 | `0x126660` | `0x18be4b` | the blend of the two background ambience slots (sound globals `+0x1a8`, `0x1c` bytes each) toward the candidates in `eax`, ported (`sim_bridge::sim_sound::ambience::blend`); `0x127400` reads the slots |
 | `0x1272c0` | `0x18c0d0` | the environment words (sound globals `+0x1f8` to `+0x204`), ported |
 | `0x125360` | `0x18c57a` | the first mapped user's listener, or 0, ported |

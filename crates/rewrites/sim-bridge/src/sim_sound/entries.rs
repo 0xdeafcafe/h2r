@@ -859,7 +859,11 @@ async fn stop(cx: &Cx, table: &Shared) -> EntryResult {
 async fn stop_all(cx: &Cx, table: &Shared) -> EntryResult {
     let on = cx.read(|m| m.u32(points::SOUND_GLOBALS.base).and_then(|g| m.u8(g.wrapping_add(sg::ON[0])))).unwrap_or(0);
     if on != 0 {
-        let (events, calls) = with_units(cx, table, |t, host, tick| t.sounds.finish_all(Reason::Cleared, tick, host))?;
+        // `0x21d4d0` first, then each sound in state 0 (`0x12646b`).
+        let (events, calls) = with_units(cx, table, |t, host, tick| {
+            t.sounds.starts_free_all();
+            t.sounds.finish_playing(Reason::Cleared, tick, host)
+        })?;
         lock(table).outbox.extend(events);
         unit_calls(cx, table, calls).await?;
     }

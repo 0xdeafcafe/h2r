@@ -414,7 +414,7 @@ fn a_start_refuses_by_name_when_its_levels_do() {
 }
 
 #[test]
-fn a_stop_fades_the_sound_and_stop_all_clears_the_table() {
+fn a_stop_fades_the_sound_and_stop_all_clears_the_playing_ones() {
     let t = table(Arc::new(Flat(10.0)));
     let h = lock(&t).sounds.admit(&mut Rng::new(1), &tags(), Request { selection: Some((0, 0)), level: 10.0, ..Request::new(TAG) }, 0).unwrap();
     lock(&t).sounds.admit(&mut Rng::new(2), &tags(), Request { selection: Some((0, 0)), level: 10.0, ..Request::new(TAG) }, 0).unwrap();
@@ -422,9 +422,20 @@ fn a_stop_fades_the_sound_and_stop_all_clears_the_table() {
     assert_eq!(r.result, Ok(Ret::new(0, 0)));
     assert!(matches!(lock(&t).sounds.get(h).unwrap().phase, sim_sound::owners::Phase::Fading { since: 1, .. }));
     run_body(&t, Body::StopAll, guest(1), regs(), |_, _| Regs::default());
+    // `0x126400` finishes the sounds whose state byte is 0 only: the fading one stays.
     let t = lock(&t);
-    assert!(t.sounds.instances().is_empty());
-    assert_eq!(t.sounds.counters().ended(Reason::Cleared), 2);
+    assert_eq!(t.sounds.instances().len(), 1);
+    assert!(t.sounds.get(h).is_some());
+    assert_eq!(t.sounds.counters().ended(Reason::Cleared), 1);
+}
+
+#[test]
+fn stop_all_deletes_every_start_row_before_it_finishes_the_sounds() {
+    let t = table(Arc::new(Flat(10.0)));
+    lock(&t).sounds.start_new(sim_sound::starts::Start::tag(0x1000, 1.0, 0)).unwrap();
+    lock(&t).sounds.start_new(sim_sound::starts::Start::tag(0x2000, 1.0, 0)).unwrap();
+    run_body(&t, Body::StopAll, guest(1), regs(), |_, _| Regs::default());
+    assert!(lock(&t).sounds.starts().is_empty(), "`0x21d4d0` frees the rows");
 }
 
 #[test]
@@ -790,7 +801,7 @@ fn a_new_bsp_with_sound_off_does_nothing() {
 }
 
 #[test]
-fn the_map_dispose_fades_then_ends_every_sound_and_resets_the_manager() {
+fn the_map_dispose_marks_the_fade_then_clears_every_sound_and_resets_the_manager() {
     use super::map_state::{DELETE_ALL, DRIVER_FLUSH, MAP_INIT};
     let t = table(Arc::new(Flat(10.0)));
     for n in 1..=2 {
@@ -816,7 +827,7 @@ fn the_map_dispose_fades_then_ends_every_sound_and_resets_the_manager() {
         let t = lock(&t);
         assert!(t.sounds.instances().is_empty());
         let c = t.sounds.counters();
-        assert_eq!((c.ended(Reason::Faded), c.ended(Reason::Cleared)), (2, 0), "the fade ran out before the clear");
+        assert_eq!((c.ended(Reason::Faded), c.ended(Reason::Cleared)), (0, 2), "no owner hears the fade, the clear ends them");
     }
     let g = &r.guest;
     assert_eq!(g.u8(GLOBALS + sg::ON[2]), Ok(0));

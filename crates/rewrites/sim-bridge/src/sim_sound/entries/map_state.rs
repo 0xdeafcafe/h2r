@@ -10,7 +10,6 @@ use sim_sound::schedule::duration_ticks;
 
 use super::{NONE, STOP_FADE_MS, Shared, lock, sg, sound_on, unit_calls, with_units};
 use crate::sim_sound::clock::system_time;
-use crate::sim_sound::entries::start_layer;
 
 /// `0x16b7a0`: delete every datum of the array in `esi` (`data_delete_all`).
 pub const DELETE_ALL: u32 = 0x0016_b7a0;
@@ -47,8 +46,10 @@ const AFTER_PAUSE: u32 = 0x84;
 
 /// `0x1264c0(0)`: unpause, finish every sound (the table's stop-all), the
 /// driver's flush, then the pause time, the environment and the dialogue's
-/// words reset. The class rule that spares a sound (`0x1265a6`) and the
-/// start layer's walk (`0x21d4d0`) are the table's, as in `0x126400`.
+/// words reset. The start rows go first (`0x21d4d0`), then every sound
+/// ends `Cleared`. Called with 0, so the class rule that spares a sound
+/// (`0x1265a6`) is never reached: only `0x1257b0` calls it. The loops'
+/// query `0x21a1e0` and the pump `0x125d60` change nothing.
 async fn stop_all_sounds(cx: &Cx, table: &Shared) -> Result<u64, EntryError> {
     let mut calls = 0;
     let g = cx.read(|m| m.u32(points::SOUND_GLOBALS.base))?;
@@ -61,7 +62,10 @@ async fn stop_all_sounds(cx: &Cx, table: &Shared) -> Result<u64, EntryError> {
         Ok(())
     })?;
     if cx.read(|m| m.u8(g.wrapping_add(sg::ON[0])))? != 0 {
-        let (events, units) = with_units(cx, table, |t, host, tick| t.sounds.finish_all(Reason::Cleared, tick, host))?;
+        let (events, units) = with_units(cx, table, |t, host, tick| {
+            t.sounds.starts_free_all();
+            t.sounds.finish_all(Reason::Cleared, tick, host)
+        })?;
         lock(table).outbox.extend(events);
         unit_calls(cx, table, units).await?;
         cx.call(GuestCall::new(DRIVER_FLUSH)).await?;
@@ -80,9 +84,12 @@ async fn stop_all_sounds(cx: &Cx, table: &Shared) -> Result<u64, EntryError> {
     Ok(calls)
 }
 
-/// `0x1257b0`: with sound on and not paused, every sound fades over 300 ms
-/// and ends `Faded` (the retail wait pumps the channel walk until then; the
-/// table steps to the end of the fade); then `0x1264c0(0)`, the looping
+/// `0x1257b0`: with sound on and not paused, every sound is marked for a
+/// 300 ms fade (flags bit 7, the fade record) and retail waits that long on
+/// `KeTickCount`, pumping `0x125d60`. The wait is not run: the one logical
+/// clock does not move inside an entry, so a loop on it would never end;
+/// the mixer is told of the fade and the sounds end below. No owner hears
+/// `stopping` or `Faded`. Then `0x1264c0(0)`, the looping
 /// sounds and the companions deleted, the sound off flag (`+0x7a`) clear,
 /// the per-map driver init and the driver's map words at -1. Returns the
 /// guest calls made.
@@ -94,15 +101,8 @@ pub async fn map_dispose(cx: &Cx, table: &Shared) -> Result<u64, EntryError> {
     })?;
     if fade {
         let ticks = duration_ticks(STOP_FADE_MS);
-        let (events, units) = with_units(cx, table, |t, host, tick| {
-            for handle in t.sounds.instances().handles() {
-                t.sounds.stop(handle, tick, ticks, host);
-            }
-            t.sounds.step(tick.saturating_add(ticks), host)
-        })?;
+        let (events, _) = with_units(cx, table, |t, _, tick| t.sounds.fade_mark_all(tick, ticks))?;
         lock(table).outbox.extend(events);
-        unit_calls(cx, table, units).await?;
-        start_layer::drain_stops(cx, table).await?;
     }
     calls += stop_all_sounds(cx, table).await?;
     lock(table).sounds.loops_delete_all();
