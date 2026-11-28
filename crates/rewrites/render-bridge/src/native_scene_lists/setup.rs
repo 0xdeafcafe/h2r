@@ -385,11 +385,24 @@ pub struct DisplaySection {
     pub rows: Vec<frame_scene::Row>,
 }
 
-/// Section node remaps from the native renderer's mounted model.
+/// Section node remaps from the native renderer's mounted models, so no
+/// section reads the guest's geometry resource cache.
 #[derive(Clone, Copy)]
-pub struct DisplayGeometry<'a> {
-    pub model: u32,
-    pub node_maps: &'a [Vec<u8>],
+pub enum DisplayGeometry<'a> {
+    /// One model's remaps; any other model is refused.
+    One { model: u32, node_maps: &'a [Vec<u8>] },
+    /// Every mounted model's remaps, by model tag.
+    Mounted(&'a dyn Fn(u32) -> Option<&'a [Vec<u8>]>),
+}
+
+impl<'a> DisplayGeometry<'a> {
+    /// `model`'s section remaps, when mounted.
+    pub fn node_maps(self, model: u32) -> Option<&'a [Vec<u8>]> {
+        match self {
+            Self::One { model: m, node_maps } => (m == model).then_some(node_maps),
+            Self::Mounted(maps) => maps(model),
+        }
+    }
 }
 
 /// Produce an ordinary third-person object's records without publishing
@@ -405,10 +418,12 @@ type ModelSections = (frame_scene::ObjectFrame, u32, Vec<DisplaySection>);
 
 /// The root and its drawable attachments, in record order. A suppressed
 /// object or one without a selected model contributes no records.
+/// The root and its attachments' records for one_frame. Sections remap
+/// their nodes from `mounted`, the native renderer's models.
 pub fn frame_models(
-    m: &dyn GuestMemory, handle: u32, lod: LodDetail,
+    m: &dyn GuestMemory, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>,
 ) -> std::result::Result<Vec<ModelSections>, String> {
-    model_records(m, handle, lod, None, true).map_err(|why| format!("{why:?}"))
+    model_records(m, handle, lod, Some(mounted), true).map_err(|why| format!("{why:?}"))
 }
 
 fn model_records(
@@ -926,18 +941,25 @@ mod setup_tests {
         assert_eq!([pose(&m, ROOT), pose(&m, CHILD)], before);
     }
 
+    /// Every model mounted with two empty section remaps.
+    static TEST_MAPS: [Vec<u8>; 2] = [Vec::new(), Vec::new()];
+    fn test_maps(_: u32) -> Option<&'static [Vec<u8>]> {
+        Some(&TEST_MAPS)
+    }
+    const TEST_MOUNTED: DisplayGeometry<'static> = DisplayGeometry::Mounted(&test_maps);
+
     #[test]
     fn frame_models_distinguishes_attachments_hidden_objects_and_invalid_models() {
         let (mut m, _) = fixture();
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail).unwrap();
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap();
         let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
         assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
         m.put_u8(OBJECT_SLOTS + 2, 0x10);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail).unwrap().is_empty());
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap().is_empty());
         m.put_u8(OBJECT_SLOTS + 2, 0).put_u32(DEFINITION + 0x38, NONE);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail).unwrap().is_empty());
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap().is_empty());
         m.put_u32(DEFINITION + 0x38, 0xdead_beef);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail).is_err());
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).is_err());
     }
 
     #[test]
@@ -996,7 +1018,7 @@ mod setup_tests {
             .put_u8(resource + 0x38 + 0x1e, 0)
             .put_u32(resource + 0x38 + 8, 128)
             .put_u32(resource + 0x38 + 0x20, NONE);
-        let mounted = DisplayGeometry {
+        let mounted = DisplayGeometry::One {
             model: 0x4141_0003,
             node_maps: &[Vec::new(), Vec::new()],
         };

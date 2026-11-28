@@ -13,14 +13,17 @@ root=${0:A:h:h}
 image=/Volumes/Builds/h2recomp/image
 log=${RUSH_KEEP:-$TMPDIR}/boot-check.log
 cd $root
-if pgrep -f "h2 play disc" >/dev/null; then
+# The disc sits in the main checkout; a worktree finds it through git.
+iso=$(git rev-parse --path-format=absolute --git-common-dir)/../disc/halo2.iso
+[ -f $iso ] || { echo "boot-check: no disc at $iso" >&2; exit 2; }
+if pgrep -f "h2 play .*halo2.iso" >/dev/null; then
   echo "boot-check: a game is running; not starting one beside it" >&2
   exit 3
 fi
 export H2_TIER=fast
 cargo build --profile play -p cli 2>&1 | grep -E "^error" -A8 && exit 1
-target/play/h2 build disc/halo2.iso --tier fast --out $image 2>&1 | tail -1
-target/play/h2 play disc/halo2.iso --tier fast --out $image >$log 2>&1 &
+target/play/h2 build $iso --tier fast --out $image 2>&1 | tail -1
+target/play/h2 play $iso --tier fast --out $image >$log 2>&1 &
 pid=$!
 for _ in $(seq 1 $secs); do
   kill -0 $pid 2>/dev/null || break

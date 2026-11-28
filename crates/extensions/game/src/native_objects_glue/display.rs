@@ -118,7 +118,7 @@ pub(super) fn plan_lod(
             // the retail run submitted all of its opaque parts.
             let model = reference[start].0;
             let cover = coverage.get(&TagId(model))?;
-            let mounted = DisplayGeometry { model, node_maps: &cover.node_maps };
+            let mounted = DisplayGeometry::One { model, node_maps: &cover.node_maps };
             let (frame, model, sections) = native_scene_lists::display_model(mem, handle, lod, Some(mounted))?;
             if sections.is_empty() {
                 return None;

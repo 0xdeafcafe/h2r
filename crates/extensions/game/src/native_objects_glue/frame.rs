@@ -25,17 +25,10 @@ pub(crate) fn opaque_states() -> EntryStates {
 impl Glue {
     pub(super) fn draw_frame_objects(&self, mem: &dyn GuestMemory, handles: &[u32], lod: render_bridge::native_scene_lists::LodDetail, builder: &mut SceneBuilder) {
         let owner = mem.u32(0x004c_1bd0).expect("one_frame: first-person owner");
-        let mut extracted = Vec::new();
-        let mut seen = HashSet::new();
-        for &handle in handles {
-            if handle == owner || crate::forge_controls::parked() == Some(handle) {
-                continue;
-            }
-            let records = render_bridge::native_scene_lists::frame_models(mem, handle, lod)
-                .unwrap_or_else(|why| panic!("one_frame: object {handle:#x} model or pose extraction: {why}"));
-            extracted.extend(records.into_iter().filter(|(object, model, _)| seen.insert((object.handle, *model))));
-        }
-        if extracted.is_empty() {
+        let drawn: Vec<u32> = handles.iter().copied()
+            .filter(|&handle| handle != owner && crate::forge_controls::parked() != Some(handle))
+            .collect();
+        if drawn.is_empty() {
             return;
         }
         let Some((models, generation)) = self.load(mem) else {
@@ -54,6 +47,17 @@ impl Glue {
         let mut slot = 0;
         {
             let coverage = models.coverage.read().unwrap_or_else(|e| e.into_inner());
+            // Sections remap their nodes from the mounted models, not the
+            // guest's geometry cache, which one_frame never fills.
+            let maps = |model: u32| coverage.get(&TagId(model)).map(|cover| cover.node_maps.as_slice());
+            let mounted = render_bridge::native_scene_lists::DisplayGeometry::Mounted(&maps);
+            let mut extracted = Vec::new();
+            let mut seen = HashSet::new();
+            for &handle in &drawn {
+                let records = render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted)
+                    .unwrap_or_else(|why| panic!("one_frame: object {handle:#x} model or pose extraction: {why}"));
+                extracted.extend(records.into_iter().filter(|(object, model, _)| seen.insert((object.handle, *model))));
+            }
             for (object, model, sections) in extracted {
                 let handle = object.handle;
                 let cover = coverage.get(&TagId(model))

@@ -234,8 +234,7 @@ fn prepare_model(
         selector,
     } = slot;
     let node_maps = match scene.geometry {
-        Some(geometry) if geometry.model == model_datum => Some(geometry.node_maps),
-        Some(_) => return Err(Refusal::ObjectModel),
+        Some(geometry) => Some(geometry.node_maps(model_datum).ok_or(Refusal::ObjectModel)?),
         None => None,
     };
     let entry = lighting::cache(m, owner)?;
