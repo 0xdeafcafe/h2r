@@ -1216,8 +1216,7 @@ points! { ALL;
     /// when the second's is. Two stack arguments, `ret 8`, AL 1.
     WATER_TEARDOWN @ 0x0003_c3c0: [opaque]; "docs/graphics/retire-d3d-display.md";
     /// Selects the current view's sky and draws its model. Reads no
-    /// arguments and returns with `ret` (`h2 disasm 0x3ede0`), so the
-    /// sky's cut passes over it (`render_bridge::native_sky::before_sky`).
+    /// arguments and returns with `ret` (`h2 disasm 0x3ede0`).
     RENDER_SKY @ 0x0003_ede0: [fn() ret 0]; "docs/graphics/native-renderer.md";
     /// Builds the viewport clear flags and issues the device clear.
     SCENE_CLEAR @ 0x0001_4b60: [opaque]; "docs/graphics/native-renderer.md";

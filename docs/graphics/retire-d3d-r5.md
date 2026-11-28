@@ -187,20 +187,15 @@ the `vrtx`'s rigid classification (1), and every bitmap stage decoded into
 engine texture) leaves the pass without a look, named at the load.
 
 At the strip, `SkyLook::check` compares it with the guest's draw: the
-program's instruction words and the stages sampled. Counted
-`sky_plan_<outcome>`: `matched`, `program`, `textures`, or why there is no
-look (`unloaded`, `shader`, `look`, `extraction`). The strip draws with
-the draw's program and textures until the cut binds the look's.
+program's instruction words and the stages sampled. The strip draws with
+the draw's program and textures.
 
 The load also reads each sky render model's sections from the map
 (`tags::model::RenderModelGeometry`, the section raw blocks) into
 `SkySection`: every vertex stream's stride and bytes and every part's
 index run. At the strip, `SkySection::check` compares the draw's index
 list (absolute, or rebased by the part's smallest index) and each stream
-over the part's vertex window. Counted `sky_geometry_<outcome>`:
-`matched`, `indices`, `window`, `streams`, `part`, or why there is no
-section (`unloaded`, `model`, `section`, `extraction`), and `absolute` (a
-draw that indexes the whole section, not the part's window).
+over the part's vertex window.
 
 A strip whose geometry matches is drawn from the load's bytes
 (`SkySection::resident`): the load cuts each part's vertex window and
@@ -211,46 +206,13 @@ them, so the entry is uploaded once per part per BSP from the map, not
 from the guest's buffers. The draw's layout, state and constants stay the
 strip's.
 
-The cut's arm counts each strip `sky_cut_<outcome>`: `waiting`, `ready`
-(256 strips in a row with the made rows answering and the look and
-geometry matching), `stopped` (one strip that did not, until the next
-BSP).
-
 ## The sky's cut
 
-Once the cut's arm is ready, `0x0003ede0` (`RENDER_SKY`, `[fn() ret 0]`)
-is passed over at every pass for the BSP and the native pass draws the sky
-in slot 8. The guest's pass runs only while the arm waits or after it
-stops, to record the strips the cut replays.
-
-```mermaid
-flowchart LR
-  H[0x0003ede0 entry] -->|arm ready| C[SkyCut]
-  H -->|waiting or stopped| G[guest pass]
-  G -->|each admitted strip| K[kept strips]
-  K --> C
-  C -->|refused before commit| D[scene_dropped_sky_why, ret 0]
-  C -->|committed| R[ret 0]
-```
-
-| Step | Code | What it does |
-|---|---|---|
-| Hook | `native_world_layers` (`native_sky_cut`), `native_sky::before_sky` | at the entry, `cut_takes`: the arm ready for the BSP (`SkyTurn`) |
-| Keep | `native_sky_cut_glue::record` | over a guest pass, every admitted strip's `IndexedPass::sky_template` with its section, shader, pass and decompression; the device's view block (registers 0 to 17) at the entry checked against each strip's; each strip's stencil checked against the last complete pass's strip in its place (`stencil_holds`) |
-| Replay | `IndexedPass::sky_replay` | the template's draw, the rows from `sky_rows::rows_of` (no strip on the stack), the pass evaluated at the render clock; geometry, program, pipeline and stage views from the resident `SectionKey::Sky` entry |
-| Issue | `SkyCut`, `prepare_external_bound` | the strips as one pass at the boundary, the device's view block over each (`view_constants`), committed before the hook returns |
-
-A guest pass that keeps a strip on the guest leaves the kept strips empty
-until a complete one. A view block that differs stops the arm for the BSP
-(`sky_cut_view`), as does a strip whose stencil differs from the one its
-place drew with in the last complete pass (`sky_cut_stencil`): a replay
-draws with its template's stencil.
-
-A ready arm never returns a pass to
-the guest: a cut refused before its commit draws no sky that pass,
-`scene_dropped_sky_<why>` (`unloaded`, `strips`, `rows`, `constants`,
-`device`, `pass`). Counters: `sky_cut_drawn`, the drops, and the
-arm's `sky_cut_{waiting,ready,stopped}`.
+Not built. `0x0003ede0` (`RENDER_SKY`) runs and its strips are admitted at
+their indexed issue ([The sky from the plan](#the-sky-from-the-plan)). The
+ocean's reflection names the gap: its sky into `Game(0x15)` is
+`water ocean copy: copy_sky` until the sky draws from the BSP's own
+sections.
 
 ## Not built
 
@@ -285,8 +247,6 @@ Tests: `the_stage_draws_around_the_entry_the_guest_keeps`,
 `the_product_is_the_guests_composition` (`sky_rows`),
 `the_sky_look_from_the_material_is_checked_against_the_strip`,
 `the_sky_section_from_the_load_is_checked_against_the_strip` (`tests/world_layers_gpu.rs`),
-`the_cut_arm_is_ready_after_its_run_and_stops_at_a_miss` (`native_sky`),
-`a_strip_holds_the_view_block_bit_for_bit`, `a_strip_holds_the_stencil_its_place_drew_with` (`native_sky_cut_glue`),
 `the_rows_arm_answers_after_its_matches_and_stops_at_a_difference` (`native_sky`),
 `an_order_item_of_layer_2_holds_the_layer_for_its_sorted_entries`
 (`native_layers`); `a_passed_over_entry_reads_as_passed_and_keeps_its_slot_and_neighbours`,
