@@ -1,7 +1,7 @@
 # The Havok collide phase
 
-Status: Built as a frame replay, with the island collide and its broadphase pass. Their callees (pending operations, the pair passes, the agent pass, the listeners, merges and the queue) run lifted.
-Code: `crates/rewrites/engine/src/sim_physics/world.rs` (`collide`), `crates/hooking/guest-layout/src/points.rs` (`HAVOK_COLLIDE_PHASE`). Tests: `the_collide_phase_walks_the_islands_and_world_passes_in_retail_order` (`world.rs`), `havok_collide_phase` (`crates/rewrites/engine/tests/sim_physics_differential.rs`).
+Status: Built as frame replays: the phase, the island collide, its broadphase pass, the agent pass, both pair passes and the five world passes. Their callees (the pair manager's update, the agents' virtuals, merges, removals, listeners) run lifted.
+Code: `crates/rewrites/engine/src/sim_physics/` (`world.rs` `collide`, `island_broadphase.rs`, `agent_pass.rs`, `pair_pass.rs`, `world_passes.rs`), `crates/hooking/guest-layout/src/points.rs` (`HAVOK_COLLIDE_PHASE` and the points below). Tests: `the_collide_phase_walks_the_islands_and_world_passes_in_retail_order` (`world.rs`); `havok_collide_phase`, `havok_island_broadphase`, `havok_agent_pass`, `havok_pair_passes`, `havok_world_passes` (`crates/rewrites/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
 The first of the world step's two phases. The step tree, the censuses
@@ -70,6 +70,69 @@ leaves them, ecx the saved exception record, the flags from `add esp,
 0x4c`. As in the phase, the monitor stream turning on inside panics by
 name. Test: `havok_island_broadphase` (`sim_physics_differential.rs`, every
 boundary's registers and RAM against the lifted pass, all twelve resumes).
+
+## The agent pass
+
+`0x003173f0` (thiscall island, `(added, n, removed, m)`, `ret 16`), the
+broadphase pass's last call, is a frame replay at `HAVOK_AGENT_PASS`
+(`agent_pass.rs`). It returns at once when both counts are 0. **E**
+
+| Order | Does | Guest call |
+|---|---|---|
+| 1 | sort the added, then the removed pairs | cdecl `0x00372b50(pairs, n)` each |
+| 2 | scratch array for `I+0x6c + n` pairs | `0x0030d9a0` |
+| 3 | the collector: `I+0x9c`/`+0xa0` the old pairs' cursor and end, `I+0xa4` the scratch cursor, `I+0x98 = W+0xcc`; the manager's `+0x24 = I+0x1c` | |
+| 4 | the update, which creates and destroys agents through the collector | `[W+0x138].0x003728c0(added, n, removed, m, W+0xd0 ? W+0xd0 + 8 : 0)` |
+| 5 | manager `+0x24` back to its own `+0x100`; the old pairs left after the cursor copied on, 16 bytes each | |
+| 6 | when the new count passes `I+0x70 & 0x7fffffff`: free the owned storage (sign bit clear), allocate `count * 16` | LIFO `vt[+0x14](storage, bytes, 0x12)`, `vt[+0x10](bytes, 0x12)` |
+| 7 | the scratch pairs into `I+0x68`, the count to `I+0x6c`, the scratch array destroyed | `0x0030da30` |
+
+## The pair passes
+
+The island collide calls one of two passes on the island's pairs
+(`I+0x68`, count `I+0x6c`, 16 bytes each: the two collidables' `+0x10`,
+the agent, the pair's step state). Both are frame replays in
+`pair_pass.rs`: `0x00317950` (`HAVOK_PAIR_PASS_ADAPTIVE`) when the
+world's byte `+0x23e` is set, else `0x00317c00` (`HAVOK_PAIR_PASS`);
+thiscall island, `(input)`, `ret 4`. A point array (`0x00317060`, 64
+points of 48 bytes; `0x00317100` destroys it) collects each pair's
+points. **E**
+
+Per pair with an agent, the point count is cleared, the agent's
+`vt[+0x10](a, b, input, &points)` collides, and the agent's manager
+(`agent+8`) `vt[+0x0c](a, b, input, &points)` processes the points. The
+plain pass skips the process call when no point came back.
+
+The adaptive pass sets the collide input `[W+0x254]`: `+0x0c = 2`, and
+`+0x10` the pair's time of impact, `state * W+0x248 + W+0x244` (x87, `fild`
+of the state). After the collide, with `+0x0c` still set:
+
+| Pair state | Points | Then |
+|---|---|---|
+| ≥ 0 | one nearer (a point's `+0x0c` below the time of impact, ordered) | state + 1, `0x00316460(input, pair, &points, toi + W+0x248)` |
+| ≥ 0 | none nearer | when state > 0 and the earliest point (`0x003163c0`, in `st0`) is above `(state - 1) * W+0x248 + W+0x244`: state - 1 |
+| < 0 | | time of impact -1000; when the state is -2 and no point is below `[0x0045dbd8]`, state 0 |
+
+A collide that clears `+0x0c` goes straight to the queue call. The x87
+work runs under the caller's control word with retail's last-instruction
+and data pointers. Registers at each resume and at the return are
+retail's.
+
+## The world passes
+
+The phase's world calls are frame replays in `world_passes.rs`; every
+call inside stays a guest call. **E**
+
+| Pass | Point | Does |
+|---|---|---|
+| `0x0030f6b0` (thiscall W) | `HAVOK_PENDING_MERGES` | per pending pair at `W+0x20` (count `W+0x24`, read again each pair) whose islands (`entity+0x44`) differ: `0x00278eb0(a)`, `W.0x0030f030(a, b)`, `0x00278ed0(a)`; then the count is 0 |
+| `0x0030fc30` (thiscall W) | `HAVOK_ENTITY_REMOVALS` | per entity at `W+0xf0` (count `W+0xf4`): in an island, `W.0x0030f800(&scratch, e)`; reference count `+6` down; at 0, `0x00279740(e)` keeps it (count 1) or `vt[0](1)` destroys it; then the count is 0 |
+| `0x0030cda0` (thiscall W) | `HAVOK_CONSTRAINT_REMOVALS` | as above over `W+0xfc`/`+0x100`, the island read through `+0x0c` (the first entity), removal `W.0x0030ca30` |
+| `0x003188c0` (cdecl W, island, step) | `HAVOK_ISLAND_LISTENERS` | listeners at `W+0xa8` (count `W+0xac`), last first: `vt[+4](island, step)` |
+| `0x003187a0` (cdecl W, step) | `HAVOK_STEP_LISTENERS` | listeners at `W+0x90` (count `W+0x94`), last first: `vt[+4](W, step)` |
+
+After either listener walk the null slots a listener left are dropped,
+last first, the rest shifted down and the count reduced.
 
 ## Related
 
