@@ -79,8 +79,13 @@ pub const RULES: Kind = Kind::new("rules", 1, 64 * 1024);
 /// `ForgeExt`: emitter timers, logic node state, volume occupancy
 /// (docs/game/forge-design.md, slice F7). Opaque until F7 lands.
 pub const FORGE: Kind = Kind::new("forge", 1, 64 * 1024);
+/// `HsExt`: the HaloScript VM's threads, frames, globals and engine text
+/// (docs/engine/hs_vm.md, "Guest adapter"): `hs::vm::VmState::encode`, put
+/// here by `game::hs_runtime` after each script step, so checkpoint saves,
+/// snapshots and film keyframes carry it and a revert puts it back.
+pub const HS: Kind = Kind::new("hs", 1, 96 * 1024);
 /// The kinds every container knows from the start.
-pub const BUILT_IN: [Kind; 2] = [FORGE, RULES];
+pub const BUILT_IN: [Kind; 3] = [FORGE, HS, RULES];
 
 /// Why a record or a blob was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]

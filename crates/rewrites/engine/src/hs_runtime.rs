@@ -159,6 +159,25 @@ pub fn on_global_stored(hook: Stored) {
     }
 }
 
+/// Takes the VM's encoded state each time a script step changed it (empty
+/// with no map's scripts): the owner of the world's extension records.
+pub type Published = fn(&[u8]);
+
+static PUBLISHED: Mutex<Option<Published>> = Mutex::new(None);
+
+/// Send the VM's state to `hook` after every script step, so a checkpoint
+/// save, a snapshot or a film keyframe has it ([`save`]'s bytes).
+pub fn on_state(hook: Published) {
+    *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
+}
+
+fn publish() {
+    let hook = *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hook) = hook {
+        hook(&save());
+    }
+}
+
 /// A read-only look at the VM (`None` with no map's scripts loaded).
 pub fn inspect<T>(f: impl FnOnce(&Vm<'_>) -> T) -> Option<T> {
     with(|r| f(&r.vm))
@@ -311,6 +330,7 @@ pub fn command_thread_new(cx: &Cx, script: u32) -> Result<u32, EntryError> {
         })
         .unwrap_or(Ok(u32::MAX))
     })?;
+    publish();
     Ok(handle)
 }
 
@@ -403,6 +423,7 @@ pub async fn evaluate_immediate(cx: &Cx, reserve: u32, expr: u32) -> Result<u32,
         Started::Running { slot, .. } => {
             let value = with(|r| r.vm.finish_immediate(slot)).unwrap_or(Cell::ZERO);
             cx.write(|m| show(m))?;
+            publish();
             value.0
         }
     })
@@ -454,13 +475,8 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
             e.finish(pass)
         })?;
     }
-    cx.write(|m| -> Result<(), MemFault> {
-        if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
-            view.0?;
-            view.1?;
-        }
-        Ok(())
-    })?;
+    cx.write(|m| show(m))?;
+    publish();
     Ok(())
 }
 

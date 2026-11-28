@@ -260,6 +260,8 @@ new-map initialiser `0x002090a0`, so the guest never creates a thread:
 | Segment end | The guest's thread records and global cells mirror the VM. |
 | Segment start | Scenario globals are read back from the guest cells, so a store hook that changes a cell is seen. |
 | Machine snapshot | The VM's `VmState` is a snapshot section; a load rebuilds the VM on the restored map's tables. |
+| Checkpoint save | After each script step the VM's encoded state is the world's `hs` extension record (`sim_world::ext::HS`, `engine::hs_runtime::on_state`). `sim_bridge::sim_ext` copies the records into the slot the guest writes, `World::save` and film keyframes carry the record, and `lockstep::hash_sim` folds it into the arena hash. |
+| Checkpoint revert | The extension records of the reverted slot come back, then the VM is rebuilt from the `hs` record on the restored map's tables (`game::hs_runtime`, after `sim-ext`'s observer). The guest's own pools hold the mirror the checkpoint copied. |
 
 The VM's world queries run inside one `Cx::write` segment over guest memory
 (`hs_runtime::GuestEngine`): game time, tick rate, the `+0x1120` gate,
@@ -344,8 +346,8 @@ Open items, in the order the game wiring needs them:
    caches cold. Promotion requires matching thread and global state,
    engine effects and identical arena hashes on both architectures per
    the [verification ladder](sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it).
-2. Finish the wiring around the VM: the in-game checkpoint save and
-   revert copy the guest's thread and cell pools, not the VM's state.
+2. Check checkpoint revert against the guest: the VM state after a revert
+   matches the mirror the guest's pools hold, on both census B levels.
 3. Resolve the `+0x1120` gate, the category-4/command-script path
    (`ai_command_scripts_initialize` `0x00257d00`), and the console path
    `0x002093d0` in full.

@@ -55,6 +55,26 @@ impl hooks::Feature for HsRuntime {
                 Ok(Ret::new(engine::hs_runtime::command_thread_run(&cx, RESERVE, thread).await?, 0))
             })
         });
+        // The VM's state is the world's `hs` extension record, so a checkpoint
+        // save keeps it with its slot and a revert puts it back
+        // (`sim_bridge::sim_ext` moves the slots; this puts the record in the
+        // VM once that has run).
+        engine::hs_runtime::on_state(|bytes| {
+            let mut state = sim_world::ext::global();
+            if bytes.is_empty() {
+                state.ext.remove(&sim_world::ext::HS);
+            } else if let Err(e) = state.ext.set(&sim_world::ext::HS, bytes.to_vec()) {
+                eprintln!("hs-runtime: the script state is not kept with checkpoints: {e}");
+            }
+        });
+        b.raw()
+            .observe_after(&points::GAME_STATE_REVERT, "hs-runtime-revert", |o| {
+                let saved = sim_world::ext::global().ext.get(&sim_world::ext::HS).map(<[u8]>::to_vec);
+                if let Err(e) = engine::hs_runtime::restore(&*o.guest(), &saved.unwrap_or_default()) {
+                    eprintln!("hs-runtime: checkpoint revert: {e}");
+                }
+            })
+            .optional();
         // The VM's threads and cells live outside guest RAM: a machine
         // snapshot carries them as a section and a load rebuilds the VM on
         // the restored map's tables.
