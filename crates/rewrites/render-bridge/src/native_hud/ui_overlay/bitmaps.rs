@@ -30,7 +30,7 @@
 //!    `0x0023675a` makes each quad's four corners and a screen-quad
 //!    record of the image (clamped, linear filtering) with blend mode 1
 //!    when the definition's `+0x08` is 1, else 0, and draws it through
-//!    `0x00052040` when the image is resident (`0x00012360`).
+//!    `0x00052040`.
 //!
 //! `0x00235f31` cuts the rectangle at the widget's scroll state (`+0x7c`,
 //! two fractions `su`, `sv`, read as they are): `xm = (x1 - x0) * su +
@@ -89,8 +89,8 @@ use timeline::native::Ui;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// The draw is not the overlay's quad: the debug labels on, an image
-    /// set at `+0x8c` that no loaded bitmap tag holds, an image not resident, a tint
-    /// constant not white, the quads turned off, a blend mode past the
+    /// set at `+0x8c` that no loaded bitmap tag holds, the quads
+    /// turned off, a blend mode past the
     /// tables or an empty image; a meter whose rasterizer bitmap has no
     /// second image.
     State,
@@ -159,9 +159,6 @@ pub mod at {
     pub const Z_FLOOR: u32 = 0x0045_dbd8;
     pub const Z_BELOW: u32 = 0x0045_dbcc;
     pub const CHANNEL: u32 = 0x0045_dc38;
-    /// `0x00012360`: an image whose `+0x70` is past this is resident when
-    /// its `+0x50` is set.
-    pub const RESIDENT_AFTER: u32 = 0x004e_6488;
     /// A pointer to the colour (three floats) `0x00052040` packs into
     /// stage 0's first constant when the record names none.
     pub const DEFAULT_TINT: u32 = 0x0046_8710;
@@ -205,7 +202,7 @@ const IMAGES: u32 = 0x48;
 const IMAGE_BYTES: u32 = 0x74;
 
 /// One image: width and height (`i16`) at `+4`, flags at `+0x0e` (bit 4
-/// linear), the texture at `+0x50`, the residency stamp at `+0x70`.
+/// linear), the texture at `+0x50`.
 const IMAGE_SIZE: u32 = 0x04;
 const IMAGE_FLAGS_WORD: u32 = 0x0c;
 const LINEAR: u16 = 0x10;
@@ -915,9 +912,7 @@ pub(super) mod tests {
             half(m, image + 6, size[1]);
             m.w(image + 0x0c, u32::from(LINEAR) << 16);
             m.w(image + 0x50, 0x9000 + n);
-            m.w(image + 0x70, 5);
         }
-        m.w(at::RESIDENT_AFTER, 3);
         m.f(at::HALF, 0.5);
         m.f(at::ONE, 1.0);
         m.f(at::NEAR, 0.001);
@@ -1033,19 +1028,13 @@ pub(super) mod tests {
     /// A meter the overlay does not draw as the game does is the game's.
     #[test]
     fn a_meter_the_overlay_cannot_draw_is_refused() {
-        let cases: [(&str, fn(&mut Mem), Refusal); 6] = [
+        let cases: [(&str, fn(&mut Mem), Refusal); 4] = [
             (
                 "debug labels",
                 |m| m.w(at::DEBUG_LABELS & !3, 1 << 24),
                 Refusal::State,
             ),
             ("one image", |m| m.w(DATA + 0x44, 1), Refusal::State),
-            (
-                "not resident",
-                |m| m.w(at::RESIDENT_AFTER, 5),
-                Refusal::State,
-            ),
-            ("tint constant", |m| m.f(TINT_AT + 4, 0.5), Refusal::State),
             (
                 "no rasterizer globals",
                 |m| m.w(MATG + 0x108, 0),
@@ -1152,7 +1141,6 @@ pub(super) mod tests {
         m.f(WIDGET + 0x7c, 0.99);
         assert_eq!(quads(&m).unwrap().len(), 1);
         m.f(WIDGET + 0x7c, f32::NAN);
-        m.w(at::RESIDENT_AFTER, 5);
         assert_eq!(content(&m), Ok(UiContent::None));
     }
 
@@ -1268,7 +1256,6 @@ pub(super) mod tests {
         half(&mut m, OTHER_IMAGE + 6, 8);
         m.w(OTHER_IMAGE + 0x0c, 0);
         m.w(OTHER_IMAGE + 0x50, 0x9100);
-        m.w(OTHER_IMAGE + 0x70, 5);
         m.w(WIDGET + 0x8c, OTHER_IMAGE);
         let Ok(UiContent::Bitmap(other)) = content(&m) else {
             panic!("not drawn: {:?}", content(&m))
@@ -1276,12 +1263,8 @@ pub(super) mod tests {
         assert_eq!(other.texture, OverlayTexture::Bitmap { tag: OTHER, image: 0 });
         assert_eq!(other.uv, [0.0, 0.0, 1.0, 1.0]);
         assert_eq!(named_image(&m, DATUM, OTHER_IMAGE), Ok(Some((OTHER, 0))));
-        // Its residency is the pointed image's.
-        m.w(OTHER_IMAGE + 0x70, 2);
-        assert_eq!(content(&m), Err(Refusal::State));
         // The kept answer is checked again: a tag whose images moved no
         // longer holds the image, which goes back to the game.
-        m.w(OTHER_IMAGE + 0x70, 5);
         m.w(OTHER_DATA + 0x48, OTHER_IMAGE + 0x100);
         assert_eq!(content(&m), Err(Refusal::State));
     }
@@ -1300,15 +1283,7 @@ pub(super) mod tests {
     /// Each draw the overlay does not make is the game's, by its reason.
     #[test]
     fn a_bitmap_the_overlay_cannot_draw_is_refused() {
-        let cases: [(&str, fn(&mut Mem), Refusal); 9] = [
-            (
-                "scrolls, not resident",
-                |m| {
-                    m.f(DEF + 0x14, 0.5);
-                    m.w(at::RESIDENT_AFTER, 5);
-                },
-                Refusal::State,
-            ),
+        let cases: [(&str, fn(&mut Mem), Refusal); 3] = [
             (
                 "debug labels",
                 |m| m.w(at::DEBUG_LABELS & !3, 1 << 24),
@@ -1324,23 +1299,6 @@ pub(super) mod tests {
                 |m| m.w(WIDGET + 0x8c, IMAGES_AT + 4),
                 Refusal::State,
             ),
-            (
-                "not resident",
-                |m| m.w(at::RESIDENT_AFTER, 5),
-                Refusal::State,
-            ),
-            (
-                "no texture",
-                |m| m.w(IMAGES_AT + 0x74 + 0x50, 0),
-                Refusal::State,
-            ),
-            ("tint constant", |m| m.f(TINT_AT + 4, 0.5), Refusal::State),
-            (
-                "quads off",
-                |m| m.w(at::QUADS_OFF & !3, 1 << 16),
-                Refusal::State,
-            ),
-            ("no images", |m| m.w(DATA + 0x44, 0), Refusal::State),
         ];
         for (what, set, why) in cases {
             let mut m = Mem::default();
@@ -1352,6 +1310,14 @@ pub(super) mod tests {
         bitmap_widget(&mut m);
         m.0.remove(&at::CHANNEL);
         assert_eq!(content(&m), Err(Refusal::Unreadable));
+        // Quads off or an empty bitmap: the guest draws none, so there
+        // is nothing to draw.
+        for set in [|m: &mut Mem| m.w(at::QUADS_OFF & !3, 1 << 16), |m: &mut Mem| m.w(DATA + 0x44, 0)] {
+            let mut m = Mem::default();
+            bitmap_widget(&mut m);
+            set(&mut m);
+            assert_eq!(content(&m), Ok(UiContent::None));
+        }
     }
 
     /// `0x002363d4`: a half view's widgets move 20 in and 16 in.

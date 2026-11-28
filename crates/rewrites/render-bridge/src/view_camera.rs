@@ -753,10 +753,18 @@ mod tests {
         (0..n).map(|k| m.u32(at + 4 * k).unwrap()).collect()
     }
 
+    /// A depth range with a near plane: `+0x44` over `+0x44 − +0x40` is
+    /// finite, as the camera's always is (0 over 0 is not).
+    fn depth(m: &mut FlatMemory) {
+        put(m, c(0x40), -0.5);
+        put(m, c(0x44), 1.5);
+    }
+
     #[test]
     fn the_axes_are_normalised_and_inverted() {
         let mut m = image();
         camera(&mut m, [2.0, 0.0, 0.0]);
+        depth(&mut m);
         for (k, v) in [5.0f32, 6.0, 7.0].into_iter().enumerate() {
             put(&mut m, c(4 * k as u32), v);
         }
@@ -776,6 +784,7 @@ mod tests {
         let mut m = image();
         put(&mut m, MIN_LENGTH, 5.0);
         camera(&mut m, [2.0, 0.0, 0.0]);
+        depth(&mut m);
         finish(&mut m, LOCAL, ESP, MXCSR, X87_CONTROL).unwrap();
         assert_eq!(f(&m, p(0x3c)), -2.0);
         assert_eq!(f(&m, p(0x4c)), 4.0);
