@@ -86,20 +86,22 @@ pub fn clang_dylib(out: &Path) -> PathBuf {
 /// The fast tier's stamp: the image, everything that turns it into the
 /// module (the generator's sources plus crates/recompiler/clif and Cargo.lock, for the
 /// Cranelift version), the registered retail instruction entries
-/// ([`crate::register_retail_entries`]), the IR passes, Cranelift's optimisation level and
-/// the module ABI. It never equals a clang stamp (it starts `tier fast`),
+/// ([`crate::register_retail_entries`]), the lift pruning inputs, the IR passes,
+/// Cranelift's optimisation level and the module ABI. It never equals a
+/// clang stamp (it starts `tier fast`),
 /// so neither tier's module passes for the other.
 pub fn fast_stamp(xbe_bytes: &[u8]) -> String {
     fast_stamp_with(
         xbe_bytes,
         &emit::opt::Passes::from_env().map_or_else(|e| e, |p| p.spec()),
         &emit::compile::clif_opt_level().map_or_else(|e| e, str::to_owned),
+        crate::prune::stamp_digest(),
     )
 }
 
-fn fast_stamp_with(xbe_bytes: &[u8], passes: &str, opt: &str) -> String {
+pub(super) fn fast_stamp_with(xbe_bytes: &[u8], passes: &str, opt: &str, pruning: u64) -> String {
     format!(
-        "tier fast xbe {:016x} generator {} entries {:016x} passes {passes} cranelift opt {opt} abi {}\n",
+        "tier fast xbe {:016x} generator {} entries {:016x} pruning {pruning:016x} passes {passes} cranelift opt {opt} abi {}\n",
         crate::fallback::fnv64(xbe_bytes),
         env!("FAST_TIER_SOURCE_HASH"),
         crate::render_entries::entries_hash(),
@@ -465,11 +467,12 @@ mod tests {
 
     #[test]
     fn the_fast_stamp_names_passes_and_optimisation() {
-        let s = fast_stamp_with(b"x", "all", "speed");
+        let pruning = crate::prune::stamp_digest();
+        let s = fast_stamp_with(b"x", "all", "speed", pruning);
         assert!(s.starts_with("tier fast "), "{s}");
-        assert_ne!(s, fast_stamp_with(b"x", "none", "speed"));
-        assert_ne!(s, fast_stamp_with(b"x", "all", "none"));
-        assert_ne!(s, fast_stamp_with(b"y", "all", "speed"));
+        assert_ne!(s, fast_stamp_with(b"x", "none", "speed", pruning));
+        assert_ne!(s, fast_stamp_with(b"x", "all", "none", pruning));
+        assert_ne!(s, fast_stamp_with(b"y", "all", "speed", pruning));
     }
 
     #[cfg(feature = "desktop-runtime")]

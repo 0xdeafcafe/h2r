@@ -81,8 +81,9 @@ pub fn read_xbe(path: &Path) -> Result<Vec<u8>> {
 
 /// What a module is built from: the image's hash, the generator sources'
 /// hash (build.rs), the registered retail instruction entries
-/// ([`register_retail_entries`]), the IR passes `H2_PASSES` selects, the code generation
-/// choices (`H2_ACCESS_COUNT`), the module ABI and the compiler flags,
+/// ([`register_retail_entries`]), the lift pruning inputs, the IR passes
+/// `H2_PASSES` selects, the code generation choices (`H2_ACCESS_COUNT`),
+/// the module ABI and the compiler flags,
 /// with the optimisation tiers when they are on (`emit::compile::Tiers`).
 /// [`build`] writes it next to the dylib
 /// (`<dylib>.stamp`) once linked; [`run`] refuses a dylib whose stamp
@@ -110,6 +111,7 @@ fn full_build_stamp(xbe_bytes: &[u8], arch: emit::compile::Arch) -> String {
             &emit::Codegen::from_env().map_or_else(|e| e, |c| format!("{c:?}")),
             &flags,
             arch,
+            prune::stamp_digest(),
         ),
         Err(e) => format!("invalid compiler flags: {e}"),
     }
@@ -117,7 +119,14 @@ fn full_build_stamp(xbe_bytes: &[u8], arch: emit::compile::Arch) -> String {
 
 #[cfg(test)]
 fn stamp_with(xbe_bytes: &[u8], passes: &str, codegen: &str, flags: &[String]) -> String {
-    stamp_for(xbe_bytes, passes, codegen, flags, stamp_target())
+    stamp_for(
+        xbe_bytes,
+        passes,
+        codegen,
+        flags,
+        stamp_target(),
+        prune::stamp_digest(),
+    )
 }
 
 /// The compiler flags a stamp for `target` records: the target's own flags
@@ -147,6 +156,7 @@ fn stamp_for(
     codegen: &str,
     flags: &[String],
     target: emit::compile::Arch,
+    pruning: u64,
 ) -> String {
     let target = match target {
         emit::compile::Arch::Arm64Tvos
@@ -158,7 +168,7 @@ fn stamp_for(
         emit::compile::Arch::Arm64 | emit::compile::Arch::X86_64 => String::new(),
     };
     format!(
-        "xbe {:016x} generator {} entries {:016x} passes {passes} codegen {codegen} abi {} flags {flags:?}{target}\n",
+        "xbe {:016x} generator {} entries {:016x} pruning {pruning:016x} passes {passes} codegen {codegen} abi {} flags {flags:?}{target}\n",
         fallback::fnv64(xbe_bytes),
         env!("GENERATOR_SOURCE_HASH"),
         render_entries::entries_hash(),
@@ -948,25 +958,40 @@ mod tests {
     }
 
     #[test]
+    fn new_guest_call_roots_invalidate_both_module_stamps() {
+        let mut replaced = emit::pruned::Replaced::default();
+        replaced.calls.insert(0x1000);
+        let before = prune::declared_digest(&replaced);
+        replaced.calls.insert(0x2000);
+        let after = prune::declared_digest(&replaced);
+
+        let clang = |pruning| stamp_for(b"synthetic", "all", "c", &[], stamp_target(), pruning);
+        let fast = |pruning| tier::fast_stamp_with(b"synthetic", "all", "speed", pruning);
+        assert_ne!(clang(before), clang(after));
+        assert_ne!(fast(before), fast(after));
+    }
+
+    #[test]
     fn device_stamps_name_their_target_and_a_macos_one_is_unchanged() {
         use emit::compile::Arch;
         let flags = vec!["-O1".to_owned()];
-        let mac = stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64);
+        let pruning = prune::stamp_digest();
+        let mac = stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64, pruning);
         assert_eq!(
             mac,
-            stamp_for(b"synthetic", "all", "c", &flags, Arch::X86_64)
+            stamp_for(b"synthetic", "all", "c", &flags, Arch::X86_64, pruning)
         );
         assert!(
             !mac.contains("target"),
             "macOS stamps stay as they were: {mac}"
         );
-        let tv = stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64Tvos);
+        let tv = stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64Tvos, pruning);
         assert_ne!(mac, tv);
         assert!(
             tv.trim_end().ends_with(" target arm64-apple-tvos17.0"),
             "{tv}"
         );
-        let ios = stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64Ios);
+        let ios = stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64Ios, pruning);
         assert_ne!(ios, mac);
         assert_ne!(ios, tv);
         assert!(
@@ -979,12 +1004,13 @@ mod tests {
     fn a_windows_stamp_names_its_target_and_its_module_is_a_dll() {
         use emit::compile::Arch;
         let flags = vec!["-O1".to_owned()];
-        let mac = stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64);
-        let win = stamp_for(b"synthetic", "all", "c", &flags, Arch::X86_64Windows);
+        let pruning = prune::stamp_digest();
+        let mac = stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64, pruning);
+        let win = stamp_for(b"synthetic", "all", "c", &flags, Arch::X86_64Windows, pruning);
         assert_ne!(mac, win);
         assert_ne!(
             win,
-            stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64Tvos)
+            stamp_for(b"synthetic", "all", "c", &flags, Arch::Arm64Tvos, pruning)
         );
         assert!(
             win.trim_end().ends_with(" target x86_64-pc-windows-msvc"),

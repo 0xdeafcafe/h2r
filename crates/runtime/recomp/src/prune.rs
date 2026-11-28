@@ -2,22 +2,47 @@
 //! the replaced list the composition root registers, the keep set both
 //! tiers' builds lift, and the pruned table a loaded module carries.
 
-use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use anyhow::Result;
 use emit::pruned::{Replaced, Table};
 
 /// What the composition root says the lift may leave out.
-pub type ReplacedFn = fn(&BTreeSet<u32>) -> Replaced;
+pub type ReplacedFn = fn() -> Replaced;
 
 static REPLACED: OnceLock<ReplacedFn> = OnceLock::new();
+static DECLARED: OnceLock<Replaced> = OnceLock::new();
 
 /// Register the replaced list (`boot::registration::lift_replaced`), as
 /// [`crate::register_retail_entries`] registers the instruction entries.
 /// Idempotent; with none registered the build lifts everything.
 pub fn register_lift_replaced(f: ReplacedFn) {
     let _ = REPLACED.set(f);
+}
+
+fn declared() -> Option<&'static Replaced> {
+    let f = *REPLACED.get()?;
+    Some(DECLARED.get_or_init(f))
+}
+
+/// Hash the effective pruning switch and the declared inputs for a module
+/// stamp. The build filters the candidates against the image later.
+pub(super) fn stamp_digest() -> u64 {
+    match emit::pruned::enabled() {
+        Ok(false) => crate::fallback::fnv64(&[0]),
+        Ok(true) => declared().map_or_else(|| crate::fallback::fnv64(&[1]), declared_digest),
+        Err(error) => crate::fallback::fnv64(error.as_bytes()),
+    }
+}
+
+pub(super) fn declared_digest(replaced: &Replaced) -> u64 {
+    let mut bytes = vec![1];
+    // Frame the two sorted address lists so moving an address between them changes the hash.
+    bytes.extend((replaced.entries.len() as u64).to_le_bytes());
+    for addr in replaced.entries.keys().chain(&replaced.calls) {
+        bytes.extend(addr.to_le_bytes());
+    }
+    crate::fallback::fnv64(&bytes)
 }
 
 /// A pruned lift's plan: the keep set and what it was cut by.
@@ -32,9 +57,12 @@ pub fn plan(x: &xbe::Xbe, analysis: &analyze::Analysis) -> Result<Option<Plan>> 
     if !emit::pruned::enabled().map_err(anyhow::Error::msg)? {
         return Ok(None);
     }
-    let Some(f) = REPLACED.get() else { return Ok(None) };
-    let entries: BTreeSet<u32> = analysis.functions.keys().copied().collect();
-    let replaced = f(&entries);
+    let Some(mut replaced) = declared().cloned() else {
+        return Ok(None);
+    };
+    replaced
+        .entries
+        .retain(|addr, _| analysis.functions.contains_key(addr));
     if replaced.entries.is_empty() {
         return Ok(None);
     }
