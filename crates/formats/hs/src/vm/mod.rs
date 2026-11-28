@@ -18,6 +18,7 @@ mod eval;
 mod image;
 pub mod mock;
 mod state;
+mod suspend;
 mod thread;
 mod value;
 
@@ -27,6 +28,7 @@ pub use eval::{ArgumentStep, argument_step};
 pub use image::{Native, SLEEP_UNTIL_INDEX, VmImage};
 pub use thread::{Category, DORMANT, FINISHED, Schedule, ScheduleSlot, Thread, ThreadState};
 pub use state::{StateError, VmState};
+pub use suspend::{Answer, Pass, PendingCall};
 pub use value::{Cell, HsType, StringRef, Value};
 
 use crate::{Catalog, Datum, Node, Scenario};
@@ -89,10 +91,13 @@ pub enum VmError {
         index: u16,
         error: EngineError,
     },
+    /// The pass is parked at an engine call ([`Vm::pending`]); not a fault.
+    Parked,
 }
 impl fmt::Display for VmError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Parked => f.write_str("parked at a pending engine call"),
             Self::Node(m) => write!(f, "bad node: {m}"),
             Self::InvalidCast { from, to } => write!(f, "no cast from type {} to {}", from.0, to.0),
             Self::NullEvaluator { index } => write!(f, "builtin {index} has a null evaluator"),
@@ -176,6 +181,11 @@ pub struct Vm<'a> {
     last_result: Option<Cell>,
     /// Frame index of the evaluator being dispatched.
     frame: usize,
+    /// The engine call a parked pass waits on, and where the pass resumes.
+    pending: Option<PendingCall>,
+    resume_at: Option<suspend::Resume>,
+    /// The answer [`Vm::resume`] hands the parked dispatch.
+    answer: Option<(u16, Answer)>,
 }
 
 impl<'a> Vm<'a> {
@@ -196,6 +206,9 @@ impl<'a> Vm<'a> {
             stats: Stats::default(),
             last_result: None,
             frame: 0,
+            pending: None,
+            resume_at: None,
+            answer: None,
         }
     }
 
@@ -332,26 +345,30 @@ impl<'a> Vm<'a> {
     /// on a category-1 thread (running it to completion when it is a call),
     /// then create one thread per startup, dormant and continuous script in
     /// script-table order. Static and stub scripts get no thread.
-    pub fn initialize(&mut self, e: &mut dyn Engine) -> VmResult<()> {
+    pub fn initialize(&mut self, e: &mut dyn Engine) -> VmResult<Pass> {
         self.pool.clear();
         self.enabled = true;
         self.current = None;
+        self.pending = None;
+        self.resume_at = None;
         let t = self
             .pool
             .allocate(Category::GlobalInit, None, false)
             .ok_or(VmError::ThreadPoolFull)?;
-        for i in 0..self.scenario.globals.len() {
-            if let Err(error) = self.initialize_global(e, t, i) {
-                let th = self.th(t);
-                let expression = th.frames.last().map_or(Datum::NULL, |f| f.expr);
-                th.frames.truncate(1);
-                self.current = None;
-                self.faults.push(Fault {
-                    thread: t,
-                    script: None,
-                    expression,
-                    error,
-                });
+        self.globals_from(e, t, 0)
+    }
+
+    /// Initializers `from..` on the category-1 thread `t`, then the script
+    /// threads. Parks at a pending engine call.
+    fn globals_from(&mut self, e: &mut dyn Engine, t: usize, from: usize) -> VmResult<Pass> {
+        for i in from..self.scenario.globals.len() {
+            match self.initialize_global(e, t, i) {
+                Err(VmError::Parked) => {
+                    self.resume_at = Some(suspend::Resume::Init { global: i, thread: t });
+                    return Ok(Pass::Pending);
+                }
+                Err(error) => self.initializer_fault(t, error),
+                Ok(()) => {}
             }
         }
         self.pool.delete(t);
@@ -360,7 +377,20 @@ impl<'a> Vm<'a> {
                 self.create_script_thread(i as u16)?;
             }
         }
-        Ok(())
+        Ok(Pass::Done)
+    }
+
+    fn initializer_fault(&mut self, t: usize, error: VmError) {
+        let th = self.th(t);
+        let expression = th.frames.last().map_or(Datum::NULL, |f| f.expr);
+        th.frames.truncate(1);
+        self.current = None;
+        self.faults.push(Fault {
+            thread: t,
+            script: None,
+            expression,
+            error,
+        });
     }
 
     /// Create an ordinary script thread at its root frame. Map initialization
@@ -375,8 +405,7 @@ impl<'a> Vm<'a> {
     }
 
     fn initialize_global(&mut self, e: &mut dyn Engine, t: usize, i: usize) -> VmResult<()> {
-        let g = &self.scenario.globals[i];
-        let (root, ty) = (g.root, HsType(g.value_type));
+        let root = self.scenario.globals[i].root;
         let slot = EXTERNAL_GLOBALS + i;
         self.globals[slot] = Cell::ZERO;
         {
@@ -387,27 +416,41 @@ impl<'a> Vm<'a> {
         }
         self.eval(e, t, root, Dest::Global(slot))?;
         if self.th(t).flags & FIRST_ENTRY != 0 {
-            self.execute(e, t)?;
-            if self.th(t).frames.len() > 1 {
-                return Err(VmError::InitializerYielded);
-            }
-            if ty == HsType::OBJECT_LIST && self.globals[slot] != Cell::NONE {
-                e.object_list_reference(self.globals[slot].0, 1);
-            }
+            self.execute(e, t, false)?;
+            self.global_executed(e, t, i)?;
         }
         self.write_back(e, i as u16)
+    }
+
+    /// After a call initializer ran to completion (`0x002091a5`).
+    fn global_executed(&mut self, e: &mut dyn Engine, t: usize, i: usize) -> VmResult<()> {
+        let ty = HsType(self.scenario.globals[i].value_type);
+        let slot = EXTERNAL_GLOBALS + i;
+        if self.th(t).frames.len() > 1 {
+            return Err(VmError::InitializerYielded);
+        }
+        if ty == HsType::OBJECT_LIST && self.globals[slot] != Cell::NONE {
+            e.object_list_reference(self.globals[slot].0, 1);
+        }
+        Ok(())
     }
 
     /// `hs_update` (`0x00209310`): read the tick once, then walk occupied
     /// thread slots in order, running every thread that is not category 4,
     /// not negative-wake and due (wake <= tick). Stops early if the scheduler
     /// is disabled. Faulting threads are stopped and reported.
-    pub fn update(&mut self, e: &mut dyn Engine) {
+    /// Parks at a pending engine call ([`Vm::resume`] finishes the pass).
+    pub fn update(&mut self, e: &mut dyn Engine) -> Pass {
         if !self.enabled {
-            return;
+            return Pass::Done;
         }
         self.stats.updates += 1;
-        let mut schedule = Schedule::new(e.game_time());
+        let schedule = Schedule::new(e.game_time());
+        self.pass(e, schedule)
+    }
+
+    /// The scheduler loop of `0x00209310` from `schedule`.
+    fn pass(&mut self, e: &mut dyn Engine, mut schedule: Schedule) -> Pass {
         while self.enabled {
             let Ok(next) = schedule.next_ready(|start| {
                 Ok::<_, std::convert::Infallible>(self.pool.next(start).map(|i| {
@@ -422,8 +465,13 @@ impl<'a> Vm<'a> {
             });
             let Some(i) = next else { break };
             self.run(e, i);
+            if self.pending.is_some() {
+                self.resume_at = Some(suspend::Resume::Update(schedule));
+                return Pass::Pending;
+            }
         }
         e.after_update();
+        Pass::Done
     }
 
     /// Evaluate an expression on a new transient thread, like the console
@@ -460,6 +508,12 @@ impl<'a> Vm<'a> {
         let faults = self.faults.len();
         self.last_result = None;
         self.run(e, t);
+        if let Some(call) = self.pending.take() {
+            // The console path (`0x002093d0`) has no resumable pass.
+            self.pool.delete(t);
+            self.current = None;
+            return Err(VmError::Engine { index: call.index, error: EngineError::Pending });
+        }
         if let Some(f) = self.faults.get(faults) {
             return Err(f.error.clone());
         }
@@ -513,7 +567,19 @@ impl<'a> Vm<'a> {
 
     /// Execute with fault containment.
     fn run(&mut self, e: &mut dyn Engine, t: usize) {
-        if let Err(error) = self.execute(e, t) {
+        self.run_from(e, t, false)
+    }
+
+    /// [`Self::run`], or with `resumed` the rest of a parked dispatch.
+    fn run_from(&mut self, e: &mut dyn Engine, t: usize, resumed: bool) {
+        match self.execute(e, t, resumed) {
+            Ok(()) | Err(VmError::Parked) => {}
+            Err(error) => self.thread_fault(t, error),
+        }
+    }
+
+    fn thread_fault(&mut self, t: usize, error: VmError) {
+        {
             let th = self.th(t);
             let expression = th.frames.last().map_or(Datum::NULL, |f| f.expr);
             let fault = Fault {
@@ -534,12 +600,16 @@ impl<'a> Vm<'a> {
     }
 
     /// `hs_thread_execute` (`0x00209850`).
-    fn execute(&mut self, e: &mut dyn Engine, t: usize) -> VmResult<()> {
+    /// With `resumed`, the thread carries on from a parked dispatch: the
+    /// entry (wake reset, root evaluation) already happened.
+    fn execute(&mut self, e: &mut dyn Engine, t: usize, resumed: bool) -> VmResult<()> {
         self.current = Some(t);
-        self.stats.thread_executions += 1;
+        if !resumed {
+            self.stats.thread_executions += 1;
+            self.th(t).wake = 0;
+        }
         let (category, script) = {
             let th = self.th(t);
-            th.wake = 0;
             (th.category, th.script)
         };
         let definition = match category {
@@ -555,7 +625,9 @@ impl<'a> Vm<'a> {
             }
             _ => None,
         };
-        if self.th(t).frames.len() == 1 {
+        if resumed {
+            self.complete_pending(e, t)?;
+        } else if self.th(t).frames.len() == 1 {
             let d = definition.ok_or_else(|| VmError::Node("thread has no expression".into()))?;
             *self.stats.scripts.entry(script.unwrap()).or_default() += 1;
             let root = &mut self.th(t).frames[0];
@@ -674,6 +746,15 @@ impl<'a> Vm<'a> {
         let dest = th.top().pending;
         self.write(t, dest, v);
         Ok(())
+    }
+
+    /// The write and pop of `0x00209ae0` for a value already at the
+    /// call node's type.
+    fn ret_uncast(&mut self, t: usize, value: Cell) {
+        let th = self.th(t);
+        th.frames.pop();
+        let dest = th.top().pending;
+        self.write(t, dest, value);
     }
 
     /// Apply the cast rules (`0x0020a290` / `0x00209ae0`).
