@@ -244,14 +244,13 @@ pub fn draw(mem: &dyn GuestMemory, mxcsr: u32, control: u16, user: u32, point: [
 }
 
 /// The HUD's globals: `+0x110` whether `+0x114` holds the HUD's
-/// interface, whose `+0x64` and `+0x6c` are the blip bitmaps' tag indices.
+/// interface, whose `+0x64` and `+0x6c` are the blip bitmaps' tags and
+/// `+0x3c` and `+0x44` the composite's ([`interface_bitmap`]).
 pub const HUD_GLOBALS: u32 = 0x004e_034c;
 /// The tag instances, `0x10` bytes each, the definition at `+8`.
 pub const TAG_INSTANCES: u32 = 0x004e_3b44;
-/// The texture cache's stamp a resident bitmap's `+0x70` is past.
-pub const CACHE_STAMP: u32 = 0x004e_6488;
-/// The byte that lets a blip draw (`0x00254560`).
-pub const BLIPS_DRAW: u32 = 0x0051_ec9a;
+/// The interface's blip bitmaps: the plain blip's and the pulsing one's.
+pub const BLIP_BITMAPS: [u32; 2] = [0x64, 0x6c];
 /// The half size factor (`0x0025457c`) and the blip's depth (`0x002546fe`).
 const HALF: u32 = 0x0045_dc0c;
 const DEPTH: u32 = 0x0045_dd40;
@@ -260,10 +259,8 @@ const DEPTH: u32 = 0x0045_dd40;
 /// (Code, `h2 disasm 0x00254490 200`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BlipDraw {
-    /// `[0x0051ec9a]` is set: the body reaches its state and its quad.
-    pub draws: bool,
-    /// The bitmap's texture, for stage 0 (`[0x0051f3d8]`).
-    pub texture: u32,
+    /// The bitmap tag stage 0 samples: its first image.
+    pub bitmap: u32,
     /// The bitmap's `+4` and `+6`, widened.
     pub width: i32,
     pub height: i32,
@@ -277,39 +274,32 @@ pub struct BlipDraw {
 /// Why Rust cannot make a blip's draw as its body does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlipRefusal {
-    /// A bitmap is missing or not resident: the body asks the texture
-    /// cache (`0x0012ccf0`, `0x0012ce00`).
+    /// The HUD has no interface, or its bitmap tag has no bitmap.
     Bitmap,
     /// Guest memory did not read, or an SSE exception is unmasked.
     Unread,
 }
 
-/// A bitmap of the HUD's interface at `field`, as `0x002544b4`..
-/// `0x002544d6` finds it: the first bitmap of its tag.
-fn blip_bitmap(mem: &dyn GuestMemory, interface: u32, field: u32) -> Result<u32, BlipRefusal> {
+/// A bitmap of the HUD's interface at `field` (`+0x3c`, `+0x44`, `+0x64`
+/// or `+0x6c`), as `0x002544b4`..`0x002544d6` and `0x00254912`..
+/// `0x00254967` find it: its tag and the first bitmap of its definition.
+/// The guest's residency check (`0x00012360`, the texture cache) is not
+/// made: the renderer decodes the tag's image from the map.
+pub fn interface_bitmap(mem: &dyn GuestMemory, field: u32) -> Result<(u32, u32), BlipRefusal> {
     let read = |at: u32| mem.u32(at).map_err(|_| BlipRefusal::Unread);
-    let index = read(interface.wrapping_add(field))? & 0xffff;
-    let definition = read(read(TAG_INSTANCES)?.wrapping_add(index << 4).wrapping_add(8))?;
+    let globals = read(HUD_GLOBALS)?;
+    let interface = if read(globals.wrapping_add(0x110))? != 0 { read(globals.wrapping_add(0x114))? } else { 0 };
+    if interface == 0 {
+        return Err(BlipRefusal::Bitmap);
+    }
+    let tag = read(interface.wrapping_add(field))?;
+    let definition = read(read(TAG_INSTANCES)?.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))?;
     if definition == 0 || read(definition.wrapping_add(0x44))? as i32 <= 0 {
         return Err(BlipRefusal::Bitmap);
     }
     match read(definition.wrapping_add(0x48))? {
         0 => Err(BlipRefusal::Bitmap),
-        bitmap => Ok(bitmap),
-    }
-}
-
-/// `0x00012360` and `0x00012310` with no call: a bitmap whose `+0x70` is
-/// past the cache's stamp gives its texture `+0x50` at once.
-fn resident(mem: &dyn GuestMemory, bitmap: u32) -> Result<u32, BlipRefusal> {
-    let read = |at: u32| mem.u32(at).map_err(|_| BlipRefusal::Unread);
-    let stamp = read(bitmap.wrapping_add(0x70))? as i32;
-    if stamp <= read(CACHE_STAMP)? as i32 {
-        return Err(BlipRefusal::Bitmap);
-    }
-    match read(bitmap.wrapping_add(0x50))? {
-        0 => Err(BlipRefusal::Bitmap),
-        texture => Ok(texture),
+        bitmap => Ok((tag, bitmap)),
     }
 }
 
@@ -318,20 +308,11 @@ fn resident(mem: &dyn GuestMemory, bitmap: u32) -> Result<u32, BlipRefusal> {
 pub fn blip_draw(mem: &dyn GuestMemory, esp: u32, mxcsr: u32) -> Result<BlipDraw, BlipRefusal> {
     let read = |at: u32| mem.u32(at).map_err(|_| BlipRefusal::Unread);
     let arg = |n: u32| read(esp.wrapping_add(4 + 4 * n));
-    let globals = read(HUD_GLOBALS)?;
-    let interface = if read(globals.wrapping_add(0x110))? != 0 { read(globals.wrapping_add(0x114))? } else { 0 };
-    if interface == 0 {
-        return Err(BlipRefusal::Bitmap);
-    }
-    let first = blip_bitmap(mem, interface, 0x64)?;
-    let second = blip_bitmap(mem, interface, 0x6c)?;
-    resident(mem, first)?;
-    resident(mem, second)?;
-    let bitmap = if arg(4)? as u8 != 0 { second } else { first };
-    let texture = resident(mem, bitmap)?;
+    let first = interface_bitmap(mem, BLIP_BITMAPS[0])?;
+    let second = interface_bitmap(mem, BLIP_BITMAPS[1])?;
+    let (tag, bitmap) = if arg(4)? as u8 != 0 { second } else { first };
     let short = |at: u32| mem.u16(at).map(|v| i32::from(v as i16)).map_err(|_| BlipRefusal::Unread);
     let (width, height) = (short(bitmap.wrapping_add(4))?, short(bitmap.wrapping_add(6))?);
-    let draws = mem.u8(BLIPS_DRAW).map_err(|_| BlipRefusal::Unread)? != 0;
 
     let at = arg(0)?;
     let (px, py) = (read(at)?, read(at.wrapping_add(4))?);
@@ -354,8 +335,7 @@ pub fn blip_draw(mem: &dyn GuestMemory, esp: u32, mxcsr: u32) -> Result<BlipDraw
     let colour = (5u8, rgba.map(f));
     let corner = |u: f32, v: f32, x: u32, y: u32| [colour, (1u8, [u, v, 0.0, 1.0]), (0u8, [f(x), f(y), f(depth), f(depth)])];
     Ok(BlipDraw {
-        draws,
-        texture,
+        bitmap: tag,
         width,
         height,
         vertices: [
@@ -519,16 +499,15 @@ mod tests {
         let mut m = FakeGuest::new();
         m.put_u32(HUD_GLOBALS, 0x0073_0000).put_u32(0x0073_0110, 1).put_u32(0x0073_0114, INTERFACE);
         m.put_u32(INTERFACE + 0x64, 0xe001_0002).put_u32(INTERFACE + 0x6c, 0xe002_0003);
-        m.put_u32(TAG_INSTANCES, 0x0074_0000).put_u32(CACHE_STAMP, 100);
+        m.put_u32(TAG_INSTANCES, 0x0074_0000);
         for (index, (definition, bitmap)) in [(2u32, (0x0075_0000u32, BITMAPS[0])), (3, (0x0075_1000, BITMAPS[1]))] {
             m.put_u32(0x0074_0000 + 16 * index + 8, definition);
             m.put_u32(definition + 0x44, 1).put_u32(definition + 0x48, bitmap);
         }
-        for (bitmap, texture, [w, h]) in [(BITMAPS[0], 0x7100, [16u16, 8]), (BITMAPS[1], 0x7200, [32, 0xfffe])] {
-            m.put_u32(bitmap + 0x70, 101).put_u32(bitmap + 0x50, texture);
+        for (bitmap, [w, h]) in [(BITMAPS[0], [16u16, 8]), (BITMAPS[1], [32, 0xfffe])] {
             m.put_u16(bitmap + 4, w).put_u16(bitmap + 6, h);
         }
-        m.put_u8(BLIPS_DRAW, 1).put_f32(ONE, 1.0).put_f32(HALF, 0.5).put_f32(DEPTH, 16_777_215.0);
+        m.put_f32(ONE, 1.0).put_f32(HALF, 0.5).put_f32(DEPTH, 16_777_215.0);
         m.put_u32(ESP, 0x001a_2219).put_u32(ESP + 4, 0x0076_0000).put_f32(ESP + 8, 0.5).put_f32(ESP + 12, 4.0);
         m.put_u32(ESP + 16, 0x0077_0000).put_u32(ESP + 20, u32::from(pulse) | 0xab00);
         m.put_f32(0x0076_0000, 10.0).put_f32(0x0076_0004, 20.0);
@@ -540,8 +519,7 @@ mod tests {
     fn a_blips_quad_is_its_bodys_corners_colour_and_texture() {
         let m = blip_image(false);
         let d = blip_draw(&m, ESP, MXCSR).unwrap();
-        assert!(d.draws);
-        assert_eq!((d.texture, d.width, d.height), (0x7100, 16, 8));
+        assert_eq!((d.bitmap, d.width, d.height), (0xe001_0002, 16, 8));
         let colour = (5, [0.25, 0.125, 0.5, 1.0]);
         let z = 16_777_215.0;
         // Half the size about the position, y up first, in the body's order.
@@ -552,22 +530,24 @@ mod tests {
     }
 
     #[test]
-    fn a_pulsing_blip_takes_the_second_bitmap_widened_and_a_held_flag_draws_nothing() {
-        let mut m = blip_image(true);
+    fn a_pulsing_blip_takes_the_second_bitmap_widened() {
+        let m = blip_image(true);
         let d = blip_draw(&m, ESP, MXCSR).unwrap();
-        assert_eq!((d.texture, d.width, d.height), (0x7200, 32, -2));
-        m.put_u8(BLIPS_DRAW, 0);
-        assert!(!blip_draw(&m, ESP, MXCSR).unwrap().draws);
+        assert_eq!((d.bitmap, d.width, d.height), (0xe002_0003, 32, -2));
     }
 
     #[test]
-    fn a_bitmap_the_cache_must_load_is_refused() {
-        // The stamp not past the cache's: the body calls the cache.
+    fn a_bitmap_not_in_the_texture_cache_still_draws_and_a_missing_one_is_refused() {
+        // No texture and no stamp: the renderer loads the tag's image.
+        let m = blip_image(false);
+        assert_eq!([BITMAPS[0] + 0x50, BITMAPS[0] + 0x70].map(|a| m.u32(a).unwrap_or(0)), [0, 0]);
+        assert!(blip_draw(&m, ESP, MXCSR).is_ok());
+        // A tag with no bitmaps, or no definition.
         let mut m = blip_image(false);
-        m.put_u32(BITMAPS[1] + 0x70, 100);
+        m.put_u32(0x0075_1000 + 0x44, 0);
         assert_eq!(blip_draw(&m, ESP, MXCSR), Err(BlipRefusal::Bitmap));
         let mut m = blip_image(false);
-        m.put_u32(BITMAPS[0] + 0x50, 0);
+        m.put_u32(0x0074_0000 + 16 * 2 + 8, 0);
         assert_eq!(blip_draw(&m, ESP, MXCSR), Err(BlipRefusal::Bitmap));
         let mut m = blip_image(false);
         m.put_u32(0x0073_0110, 0);

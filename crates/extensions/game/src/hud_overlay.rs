@@ -160,10 +160,8 @@ pub(crate) fn place_text(
 /// and their shader stages': whether each did.
 /// [`decode_images`], naming the image that did not decode.
 fn decode_named(a: &mut MenuArt, part: &Overlay, assets: &mut OverlayAssets) -> Result<(), String> {
-    let named = part.items.iter().flat_map(|item| {
-        std::iter::once(item.material.texture).chain(item.shader_stages.iter().flatten().copied())
-    });
-    for texture in named {
+    // An offscreen's items too: the motion sensor's blips and passes.
+    for texture in part.textures() {
         let OverlayTexture::Bitmap { tag, image } = texture else { continue };
         if assets.images.contains_key(&(tag, image)) {
             continue;
@@ -178,10 +176,8 @@ fn decode_named(a: &mut MenuArt, part: &Overlay, assets: &mut OverlayAssets) -> 
 }
 
 fn decode_images(a: &mut MenuArt, part: &Overlay, assets: &mut OverlayAssets) -> bool {
-    let named = part.items.iter().flat_map(|item| {
-        std::iter::once(item.material.texture).chain(item.shader_stages.iter().flatten().copied())
-    });
-    for texture in named {
+    // An offscreen's items too: the motion sensor's blips and passes.
+    for texture in part.textures() {
         let OverlayTexture::Bitmap { tag, image } = texture else { continue };
         if assets.images.contains_key(&(tag, image)) {
             continue;

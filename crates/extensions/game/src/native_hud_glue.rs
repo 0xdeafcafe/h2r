@@ -1,7 +1,9 @@
 //! The game's UI callbacks' host (`render_bridge::native_hud`). The Rust
 //! HUD draws its quads, widgets and strings from their shaders' Rust
 //! materials (`crate::hud_native`), and the menus' runs, model views,
-//! skull widgets and the modal blur are stages placed on the overlay. A
+//! skull widgets, the modal blur and the motion sensor (its offscreen
+//! target and composite, `render_bridge::native_hud::sensor::overlay`)
+//! are stages placed on the overlay. A
 //! draw the guest itself would issue (a captured fan, bar or outline) has
 //! no device behind it and panics by name.
 
@@ -58,8 +60,13 @@ impl Host for Glue {
         guest("backdrop composite")
     }
 
-    fn motion_sensor(&self, _: &mut dyn GuestMemory, _: &render_bridge::native_hud::sensor::Draw) -> bool {
-        unimplemented!("hud: the motion sensor's offscreen target (0x00254200), blips (0x00254490) and composite fans (0x002548f0) have no overlay item")
+    fn motion_sensor(&self, mem: &mut dyn GuestMemory, draw: &render_bridge::native_hud::sensor::Draw) -> bool {
+        let overlay = render_bridge::native_hud::sensor::overlay(&*mem, draw)
+            .unwrap_or_else(|why| unimplemented!("hud: the motion sensor does not draw ({why})"));
+        if !crate::hud_overlay::place_hud(mem, overlay) {
+            unimplemented!("hud: the motion sensor is not placed (no map art, or a bitmap did not decode)");
+        }
+        true
     }
 
     fn inline_ui_quad(&self, _: &mut dyn GuestMemory, primitive: u32, _: Vec<u8>) -> bool {
