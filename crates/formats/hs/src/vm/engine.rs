@@ -38,12 +38,18 @@ pub enum EngineError {
     /// No binding exists for this builtin.
     Unimplemented,
     Failed(String),
+    /// The engine answers later: the VM parks the pass at this call and
+    /// [`super::Vm::resume`] finishes it (docs/engine/hs_vm.md, "Guest
+    /// adapter"). A host whose builtins call into the guest returns this
+    /// because a guest call can only be made between VM steps.
+    Pending,
 }
 impl fmt::Display for EngineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unimplemented => f.write_str("unimplemented"),
             Self::Failed(m) => f.write_str(m),
+            Self::Pending => f.write_str("pending"),
         }
     }
 }

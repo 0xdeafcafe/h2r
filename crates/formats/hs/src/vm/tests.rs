@@ -974,3 +974,132 @@ fn exported_state_round_trips_and_resumes_like_the_original() {
     more.push(0);
     assert_eq!(VmState::decode(&more).unwrap_err(), StateError::Trailing);
 }
+
+/// Parks every `test` and `probe` call; the driver answers from the inner
+/// engine, as a guest adapter answers after its guest call.
+struct Parking {
+    inner: RecordingEngine,
+}
+impl Engine for Parking {
+    fn game_time(&self) -> i32 {
+        self.inner.game_time()
+    }
+    fn random_seed(&mut self) -> &mut u32 {
+        self.inner.random_seed()
+    }
+    fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
+        if matches!(call.index, op::TEST | op::PROBE) {
+            return Err(EngineError::Pending);
+        }
+        self.inner.call(call)
+    }
+    fn object_type(&mut self, object: u32) -> Option<u8> {
+        self.inner.object_type(object)
+    }
+    fn object_from_name(&mut self, name: i16) -> u32 {
+        self.inner.object_from_name(name)
+    }
+    fn object_list_new(&mut self, objects: &[u32]) -> u32 {
+        self.inner.object_list_new(objects)
+    }
+    fn object_list_from_ai(&mut self, ai: u32) -> u32 {
+        self.inner.object_list_from_ai(ai)
+    }
+}
+impl Parking {
+    fn answer(&mut self, p: &PendingCall) -> Answer {
+        let call = EngineCall {
+            index: p.index,
+            name: None,
+            evaluate: p.evaluate,
+            return_type: p.return_type,
+            parameters: &p.parameters,
+            arguments: &p.arguments,
+            thread: p.thread,
+        };
+        match self.inner.call(call) {
+            Ok(v) => Answer::Returned(v),
+            Err(e) => Answer::Failed(e),
+        }
+    }
+    fn finish(&mut self, vm: &mut Vm<'_>, mut pass: Pass) -> usize {
+        let mut parks = 0;
+        while pass == Pass::Pending {
+            parks += 1;
+            let p = vm.pending().unwrap().clone();
+            let answer = self.answer(&p);
+            pass = vm.resume(self, answer).unwrap();
+        }
+        assert!(vm.pending().is_none());
+        parks
+    }
+}
+
+fn parked_scripts() -> Scenario {
+    let mut b = B::default();
+    let two = b.real(2.0);
+    let probe = b.call(op::PROBE, REAL, &[two]);
+    let g = b.define_global("g", REAL, probe);
+    let one = log(&mut b, 1);
+    let three = b.real(3.0);
+    let probe = b.call(op::PROBE, REAL, &[three]);
+    let target = b.global(g, REAL);
+    let set = b.call(op::SET, REAL, &[target, probe]);
+    let two = log(&mut b, 2);
+    let root = b.call(op::BEGIN, VOID, &[one, set, two]);
+    b.script("main", 0, VOID, root);
+    let test = b.call(op::TEST, BOOL, &[]);
+    let three = log(&mut b, 3);
+    let root = b.call(op::IF, VOID, &[test, three]);
+    b.script("loop", 2, VOID, root);
+    b.build()
+}
+
+#[test]
+fn a_parked_engine_call_resumes_to_the_synchronous_result() {
+    let (s, c, image) = (parked_scripts(), catalog(), image());
+    let mut sync = Vm::new(&s, &c, &image);
+    let mut run = Run::new(Policy::Truthy);
+    let mut parked = Vm::new(&s, &c, &image);
+    let mut e = Parking { inner: RecordingEngine::new(Policy::Truthy) };
+    e.inner.keep = 1000;
+
+    assert_eq!(sync.initialize(&mut run.engine).unwrap(), Pass::Done);
+    let pass = parked.initialize(&mut e).unwrap();
+    assert_eq!(e.finish(&mut parked, pass), 1, "the call initializer parks once");
+    for tick in 0..3 {
+        run.engine.time = tick;
+        e.inner.time = tick;
+        assert_eq!(sync.update(&mut run.engine), Pass::Done);
+        let pass = parked.update(&mut e);
+        let parks = e.finish(&mut parked, pass);
+        assert_eq!(parks, if tick == 0 { 2 } else { 1 });
+        assert_eq!(parked.global_by_name("g"), sync.global_by_name("g"));
+        assert_eq!(parked.export_state().encode(), sync.export_state().encode());
+    }
+    assert!(parked.faults().is_empty() && sync.faults().is_empty());
+    assert_eq!(format!("{:?}", parked.stats()), format!("{:?}", sync.stats()), "nothing is counted twice");
+    let calls = |l: &[mock::Call]| l.iter().map(|c| (c.tick, c.index, c.arguments.clone())).collect::<Vec<_>>();
+    assert_eq!(calls(&e.inner.log), calls(&run.engine.log));
+}
+
+#[test]
+fn a_failed_answer_faults_the_thread_and_the_pass_goes_on() {
+    let (s, c, image) = (parked_scripts(), catalog(), image());
+    let mut vm = Vm::new(&s, &c, &image);
+    let mut e = Parking { inner: RecordingEngine::new(Policy::Truthy) };
+    let pass = vm.initialize(&mut e).unwrap();
+    e.finish(&mut vm, pass);
+    assert_eq!(vm.update(&mut e), Pass::Pending);
+    let first = vm.pending().unwrap().clone();
+    assert_eq!((first.index, first.thread), (op::PROBE, 0));
+    assert_eq!(first.arguments, [Cell(3.0f32.to_bits())]);
+    let pass = vm.resume(&mut e, Answer::Failed(EngineError::Failed("guest fault".into()))).unwrap();
+    // The continuous thread still runs in the same pass.
+    assert_eq!(pass, Pass::Pending);
+    assert_eq!(vm.pending().unwrap().index, op::TEST);
+    e.finish(&mut vm, pass);
+    assert_eq!(vm.faults().len(), 1);
+    assert_eq!(vm.thread(0).unwrap().state(), ThreadState::Finished);
+    assert!(vm.resume(&mut e, Answer::Returned(Cell::ZERO)).is_err(), "nothing is parked");
+}
