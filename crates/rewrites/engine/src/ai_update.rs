@@ -25,6 +25,7 @@ pub mod maintenance;
 pub mod actors;
 pub mod dialogue_queues;
 pub mod slot_updates;
+pub mod teardown;
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x001c_83c0;
@@ -56,7 +57,7 @@ pub const GUEST_TARGETS: &[u32] = &[
     0x0029_59c0, 0x001e_2a90, 0x000b_8540, 0x0028_e200, 0x001e_35f0, 0x001e_3b60, 0x001e_34e0,
     0x0011_4680, 0x0020_d570, 0x0020_f960, 0x0020_fda0, 0x0020_fe20,
     0x0029_3b30,
-    0x001e_3240,
+    0x0029_0040, 0x001e_31b0,
 ];
 
 /// What one tick's update does, decided from the globals.
@@ -133,7 +134,7 @@ pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
         Plan::Idle | Plan::Off { teardown: false } => {}
         Plan::Off { teardown: true } => {
             count(|s| s.teardowns += 1);
-            guest_system(cx, reserve, TEARDOWN).await?;
+            teardown::run(cx, reserve).await?;
             cx.write(|m| set_ran(m, false))?;
         }
         Plan::Run => {
@@ -227,7 +228,8 @@ mod tests {
     #[test]
     fn ai_off_tears_down_once() {
         let r = tick(guest(0, 1, 1, 1, 3));
-        assert_eq!(targets(&r), [TEARDOWN]);
+        assert!(r.result.is_ok());
+        assert!(r.calls.is_empty());
         assert_eq!(r.guest.u8(G + RAN).unwrap(), 0);
         let r = tick(r.guest);
         assert!(r.calls.is_empty(), "the teardown ran last tick");

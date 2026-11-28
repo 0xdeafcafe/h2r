@@ -1055,3 +1055,5 @@ mod actors;
 mod dialogue_queues;
 #[path = "ai_update/slot_updates.rs"]
 mod slot_updates;
+#[path = "ai_update/teardown.rs"]
+mod teardown;

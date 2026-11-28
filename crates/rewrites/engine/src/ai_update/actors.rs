@@ -14,22 +14,25 @@ const CURRENT_ACTOR: u32 = 0x0046_fc80;
 
 // The actor iterator here includes dormant actors. The array is captured at
 // the start of a pass, but a callee can remove a later slot or disable AI.
-struct Actors {
+pub(super) struct Actors {
     array: DatumArray,
     next_slot: i32,
 }
 
 impl Actors {
-    fn start(m: &dyn GuestMemory, globals: u32) -> Result<Self, MemFault> {
+    pub(super) fn start(m: &dyn GuestMemory, globals: u32) -> Result<Self, MemFault> {
         let array = if m.u8(globals.wrapping_add(1))? != 0 { m.u32(ACTORS.base)? } else { 0 };
         Ok(Self { array: DatumArray::at(array), next_slot: 0 })
     }
 
-    fn next(&mut self, m: &dyn GuestMemory) -> Result<Option<(u32, u32)>, MemFault> {
+    pub(super) fn next(&mut self, m: &dyn GuestMemory) -> Result<Option<(u32, u32)>, MemFault> {
         if m.u8(m.u32(GLOBALS)?.wrapping_add(1))? == 0 {
             return Ok(None);
         }
-        let Some(i) = self.array.next_index(m, self.next_slot)? else { return Ok(None) };
+        let Some(i) = self.array.next_index(m, self.next_slot)? else {
+            self.next_slot = self.array.header_field(m, layout::MAXIMUM_COUNT)?;
+            return Ok(None);
+        };
         self.next_slot = i.wrapping_add(1);
         let actor = self.array.element_addr(m, i)?;
         let handle = (u32::from(m.u16(actor)?) << 16) | i as u32;
