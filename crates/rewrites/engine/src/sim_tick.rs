@@ -428,6 +428,7 @@ pub async fn run_with(cx: Cx, ledger: &'static Mutex<Ledger>, present: Present, 
     let _scope = crate::render_census::TickScope::enter();
     ledger.lock().unwrap_or_else(|e| e.into_inner()).begin_tick(entered);
     // The tick's first row: the last tick's events go (`events_clear`).
+    #[cfg(feature = "runtime-glue")]
     crate::sim_objects::damage::tick_starts();
     let record = cx.entry().esp.wrapping_sub(RECORD_SIZE);
     let call = |target: u32| GuestCall::new(target).reserve(RECORD_SIZE);
