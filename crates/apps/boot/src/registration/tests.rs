@@ -1329,6 +1329,18 @@ fn every_guest_call_list_is_declared_in_a_boot_plan() {
     .unwrap();
     plans.push(maps.build(&hooks::Base).unwrap());
 
+    // The Skulls page is added by the layout glue once the menus load.
+    let mut skulls = hooks::Registry::new(hooks::Switches::defaults());
+    let store = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
+    skulls
+        .add(&crate::skulls_screen::DifficultyPage {
+            screen: Arc::new(crate::skulls_menu::SkullsScreen::new(Arc::clone(&store))),
+            flow: Arc::default(),
+            store,
+        })
+        .unwrap();
+    plans.push(skulls.build(&hooks::Base).unwrap());
+
     let declared: std::collections::BTreeSet<u32> = plans
         .iter()
         .flat_map(|plan| plan.calls_guest.keys().copied())
