@@ -232,17 +232,6 @@ pub fn probe(
     offer_by(host, mem, scene, view, mode, &mut |host, mem, parts| host.plan(mem, scene, view, parts))
 }
 
-/// The parts of `view` call `mode` draws, in the view's order.
-pub fn call_parts(scene: &FrameScene, view: &View, mode: u32) -> usize {
-    let range = view.order.start as usize..view.order.end as usize;
-    scene.order.get(range).map_or(0, |order| {
-        order
-            .iter()
-            .filter(|&&i| scene.parts.get(i as usize).is_some_and(|p| draws_layer(mode, p.layer)))
-            .count()
-    })
-}
-
 type Draw<'a> = dyn FnMut(&dyn Host, &mut dyn GuestMemory, &[u32]) -> Outcome + 'a;
 
 fn offer_by(

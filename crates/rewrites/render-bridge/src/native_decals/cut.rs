@@ -184,11 +184,6 @@ pub fn next_mode_call() {
     MODE_CALLS.fetch_add(1, Ordering::Relaxed);
 }
 
-/// The current `0x0002c370` call.
-pub fn mode_call() -> u64 {
-    MODE_CALLS.load(Ordering::Relaxed)
-}
-
 /// What a call did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Turn {
