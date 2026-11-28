@@ -3,11 +3,11 @@
 //! Phase 26, `first_person` `0x00165dc1`, is here: for each of the four
 //! local users it finds the user's player, refreshes the first-person
 //! block's unit and weapon-selection state when they differ, and for a user
-//! whose block holds a unit, checks its two weapon slots. Three leaves are
+//! whose block holds a unit, checks its two weapon slots. Five leaves are
 //! Rust: the selection map `0x16896f` ([`selection`]), the block refresh
-//! `0x1682bf` ([`refresh`]) and the slot id `0xcbd50` ([`slot_id`]); the
-//! slot refresh `0x167e86`, the finish `0x166d75` and the refresh's slot
-//! clear `0x168311` stay the lifted functions, one guest call each. Phase 1 (`players_before` `0x14d3a0`) is
+//! `0x1682bf` ([`refresh`]), the slot id `0xcbd50` ([`slot_id`]), the slot
+//! clear `0x168311` ([`slot::clear`]) and the slot refresh `0x167e86`
+//! ([`slot::refresh`]); the finish `0x166d75` stays one guest call. Phase 1 (`players_before` `0x14d3a0`) is
 //! [`crate::players_before`]; phase 18 (`players_after` `0x14d8b0`) is
 //! [`crate::players_after`].
 //!
@@ -19,13 +19,15 @@
 //! |---|---|---|
 //! | 1 | `i = [[0x4e8c20] + 0xc + 4 * user]`, the local user's player; `-1`: next user | |
 //! | 2 | `player = P + 0x21c * (i & 0xffff)`; `sel = (i8) player+0x88`; `found` = `16896f(sel)`: in mode 2 (`[[0x4e6948]+8]`) 0 is 2 and 1 is 3, else `sel` | |
-//! | 3 | `F+4 != player+0x2c` or `F+8 != found`: `1682bf(unit = player+0x2c, user, found)`; when `F+4 != unit` it clears each slot (`168311(user, slot, 0)`), clears `F` bit 0, sets `F+4` = unit and `F+8` = found, and refreshes each slot | `168311`, `167e86(user, slot)` |
+//! | 3 | `F+4 != player+0x2c` or `F+8 != found`: `1682bf(unit = player+0x2c, user, found)`; when `F+4 != unit` it clears each slot (`168311(user, slot, 0)`), clears `F` bit 0, sets `F+4` = unit and `F+8` = found, and refreshes each slot | [`slot::clear`], [`slot::refresh`] |
 //! | 4 | `F+4` still `-1`: next user | |
-//! | 5 | slots 0 and 1: the id `cbd50` gives for the unit's `(i8) +0x212+slot` (-1 for -1, else the unit object's word `+0x218 + 4 * slot byte`); `!= F+0x10+0x1010*slot`: refresh the slot | `167e86(user, slot)` |
+//! | 5 | slots 0 and 1: the id `cbd50` gives for the unit's `(i8) +0x212+slot` (-1 for -1, else the unit object's word `+0x218 + 4 * slot byte`); `!= F+0x10+0x1010*slot`: refresh the slot | [`slot::refresh`] |
 //! | 6 | the user's last step | `166d75(user)` |
 
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
+
+pub mod slot;
 
 /// Phase 26's guest entry (the table's name for the row).
 pub const FIRST_PERSON: u32 = 0x0016_5dc1;
@@ -54,11 +56,13 @@ pub const SLOT_STRIDE: u32 = 0x1010;
 
 /// The engine globals pointer; `+8` is the mode.
 pub const ENGINE: u32 = 0x004e_6948;
+/// The slot clear, in Rust as [`slot::clear`].
 pub const SLOT_CLEAR: u32 = 0x0016_8311;
-pub const SLOT_REFRESH: u32 = 0x0016_7e86;
+/// The slot refresh, in Rust as [`slot::refresh`].
+pub const SLOT_REFRESH: u32 = slot::REFRESH;
 pub const FINISH: u32 = 0x0016_6d75;
-/// Every function the phase calls as a guest call.
-pub const CALLEES: [u32; 3] = [SLOT_CLEAR, SLOT_REFRESH, FINISH];
+/// Every function the phase calls as a guest call, less the slot refresh's own ([`slot::CALLEES`]).
+pub const CALLEES: [u32; 1] = [FINISH];
 /// The unit's per-slot word table, `+ 4 * slot byte`.
 pub const SLOT_IDS: u32 = 0x218;
 
@@ -108,13 +112,12 @@ pub fn slot_id(m: &dyn GuestMemory, unit: u32, byte: u8) -> Result<u32, MemFault
 
 /// `0x1682bf`: the block's refresh to `unit` and `found` for `user`.
 pub async fn refresh(cx: &Cx, below: u32, unit: u32, user: u32, found: u32) -> Result<(), EntryError> {
-    let call = |target: u32| GuestCall::new(target).reserve(below);
     let block = cx.read(|m| m.u32(BLOCK))?.wrapping_add(user * USER_SIZE);
     if cx.read(|m| m.u32(block.wrapping_add(4)))? == unit {
         return Ok(());
     }
     for slot in 0..2 {
-        cx.call(call(SLOT_CLEAR).eax(user).ecx(slot).args([0])).await?;
+        cx.write(|m| slot::clear(m, user, slot, 0))?;
     }
     cx.write(|m| -> Result<(), MemFault> {
         let flags = m.u32(block)?;
@@ -123,7 +126,7 @@ pub async fn refresh(cx: &Cx, below: u32, unit: u32, user: u32, found: u32) -> R
         m.set_u32(block.wrapping_add(8), found)
     })?;
     for slot in 0..2 {
-        cx.call(call(SLOT_REFRESH).args([user, slot])).await?;
+        slot::refresh(cx, below, user, slot).await?;
     }
     Ok(())
 }
@@ -152,7 +155,7 @@ pub async fn first_person(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
             let id = cx.read(|m| slot_id(m, held, byte))?;
             let state = cx.read(|m| m.u32(block + SLOT_STATE + SLOT_STRIDE * slot))?;
             if state != id {
-                cx.call(call(SLOT_REFRESH).args([user, slot])).await?;
+                slot::refresh(cx, below, user, slot).await?;
             }
         }
         cx.call(call(FINISH).args([user])).await?;

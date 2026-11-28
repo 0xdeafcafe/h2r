@@ -56,11 +56,13 @@ and `tick-ledger.toml` counts them:
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | `HS_THREAD_EXECUTE` `0x209850` per thread; its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
-| 26 `first_person` `0x165dc1` | `engine/src/players_phases.rs` | three leaves: the slot clear `0x168311`, the slot refresh `0x167e86`, the finish `0x166d75`; the selection map `0x16896f`, the block refresh `0x1682bf` and the slot id `0xcbd50` are Rust |
+| 26 `first_person` `0x165dc1` | `engine/src/players_phases.rs`, `players_phases/slot.rs` | one leaf: the finish `0x166d75`; the selection map `0x16896f`, the block refresh `0x1682bf`, the slot id `0xcbd50`, the slot clear `0x168311` and the slot refresh `0x167e86` (with the state step `0x16834a`, the channel reset `0x1c63f0` and the flag search `0x1dd490`) are Rust; the refresh still calls eleven leaves (the weapon-entry index, the seat id, the channel and state events, the animation manager's initialiser, node lookup, transform query, graph, bind and track lookup, and the slot's last step) |
 | 29 `countdown_requests` `0x16f200` | `engine/src/countdown_requests.rs` | nothing |
 
 `ai_update_matches_lifted`, `hs_update_matches_lifted` and
-`post_game_matches_lifted` (`engine/tests/sim_tick_differential.rs`) hold
+`post_game_matches_lifted`, `players_before_matches_lifted`,
+`players_after_matches_lifted` and `first_person_slot_refresh_matches_lifted`
+(`engine/tests/sim_tick_differential.rs`) hold
 the bodies to the lifted functions with the guest callees stubbed. The in-place
 call that avoids the unwind per phase is a later speed-up, not a
 prerequisite.
