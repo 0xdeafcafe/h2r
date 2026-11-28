@@ -354,6 +354,12 @@ fn ai_update_matches_lifted() {
     // Empty AI pools and a running clock isolate the phase gates and countdown.
     for (addr, value) in [
         (0x4f55f0, 0x620000u32),
+        (0x51e9d8, 0x620000),
+        (0x45dc0c, 2.0f32.to_bits()),
+        (0x45dbbc, 0.5f32.to_bits()),
+        (0x510c54, 0x621000),
+        (0x621000, 30 << 16),
+        (0x621008, 1),
         (0x620020, 0),
         (0x620038, 0),
     ] {
@@ -1032,5 +1038,7 @@ mod players {
     }
 }
 
+#[path = "ai_update/squads.rs"]
+mod squads;
 #[path = "ai_update/actors.rs"]
 mod actors;

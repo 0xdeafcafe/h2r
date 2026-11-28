@@ -473,7 +473,7 @@ ratchet that only falls) and the proof are in [sim-rewrite-tick.md](sim-rewrite-
 ## AI: the port plan
 
 `ai_update` `0x1c83c0`, tick phase 3, is Rust (`engine/src/ai_update.rs`);
-its Rust system bodies cover `1e2f50`.
+its Rust system bodies cover `1e2f50`, `201c80`.
 The lifted call graph under the phase has 326
 functions no other phase reaches: about 272k lifted C lines, 85 leaves, 18
 indirect sites, 208k of it the actor update `0x1e2f50` (all listed in
