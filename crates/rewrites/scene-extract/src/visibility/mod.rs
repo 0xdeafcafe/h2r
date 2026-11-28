@@ -14,6 +14,8 @@
 //! - [`frusta`] builds the windows' frusta mode 0 tests objects against.
 //! - [`objects`] is the object set over [`objects::ObjectWorld`], the
 //!   references and spheres [`guest`] reads.
+//! - [`object_rows`] is the guest's object list rows over those sets: its
+//!   flags, clip masks, stamps and the main view's light candidates.
 //! - [`light`] is a light view's sets against its struct's lists.
 //! - [`parity`] compares sets with the guest's lists, and
 //!   [`frusta::compare`] the window frusta with the guest's
@@ -34,6 +36,7 @@ pub mod graph;
 pub mod guest;
 pub mod light;
 mod light_frusta;
+pub mod object_rows;
 pub mod objects;
 pub mod parity;
 mod placements;

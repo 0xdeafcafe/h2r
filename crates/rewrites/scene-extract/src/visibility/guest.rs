@@ -152,7 +152,7 @@ impl Pool {
 }
 
 /// The handles one cluster's references in one partition name, in order.
-fn references(
+pub fn references(
     mem: &dyn GuestRead,
     (heads, pool): (u32, u32),
     cluster: u16,
