@@ -37,6 +37,10 @@ use super::game_types::{self, Group};
 use super::quick::{self, QuickRow};
 use super::*;
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::OPEN_SCREEN);
+}
+
 /// B and Back's button words (`list_class::BUTTON_EVENT`): Game Setup takes
 /// them as its action, to ask before leaving with a draft.
 pub const B_BUTTON: u32 = 1;

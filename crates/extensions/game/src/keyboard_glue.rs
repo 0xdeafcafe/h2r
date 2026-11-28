@@ -197,6 +197,23 @@ fn apply_next(
     })
 }
 
+pub struct GuestCalls;
+
+impl hooks::Feature for GuestCalls {
+    fn manifest(&self) -> hooks::Manifest {
+        hooks::Manifest::new("keyboard-calls", "Retail keyboard guest calls").always_on()
+    }
+
+    fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
+        b.calls_guest_at(INSERT, "keyboard_glue_insert");
+        b.calls_guest_at(BACKSPACE, "keyboard_glue_backspace");
+        b.calls_guest_at(KEY_ACTION, "keyboard_glue_key_action");
+        b.calls_guest_at(EVENT, "keyboard_glue_event");
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        Ok(())
+    }
+}
+
 pub fn install(rt: &Runtime, keyboard: KeyboardMouse) -> anyhow::Result<bool> {
     install_at(rt, keyboard, PUMP)
 }

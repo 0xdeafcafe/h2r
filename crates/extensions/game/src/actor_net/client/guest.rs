@@ -7,6 +7,12 @@ use guest_layout::tags::GroupTag;
 use guest_layout::view::{Tags, objects};
 use guest_layout::{DatumHandle, GuestMemory, MemFault, points};
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::UNIT_APPLY_CONTROL);
+    b.calls_guest(&points::SOUND_START_AT_MARKER);
+    b.calls_guest(&points::BIPED_DIALOGUE_LIP_SYNC);
+}
+
 const DIST_CLIENT: u32 = 5;
 const WORLD: u32 = 0x4;
 const WORLD_MODE: u32 = 0x8;

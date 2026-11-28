@@ -30,6 +30,11 @@ use guest_layout::{DatumHandle, GuestMemory, points};
 use super::guest::{KitLayout, PodFall, call};
 use super::ship::{self, Launch, ShipPut};
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::UNIT_ENTER_VEHICLE);
+    b.calls_guest_at(UNIT_ACTION, "firefight_pods_unit_action");
+}
+
 /// The fall: 2.5 s at 30 ticks a second.
 pub const FALL_TICKS: u32 = 75;
 /// The rider is ejected this long after the pod lands.

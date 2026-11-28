@@ -188,6 +188,9 @@ fn declare_guest(b: &mut Builder) {
         (engine::players_before::NO_BODY, "players_before_no_body"),
         (engine::players_before::POINTER, "players_before_pointer"),
         (engine::players_before::DECIDE, "players_before_decide"),
+        (engine::players_before::MARK, "players_before_mark"),
+        (engine::players_before::CLIENT_MARK, "players_before_client_mark"),
+        (engine::players_before::LOCAL_MARK, "players_before_local_mark"),
         (engine::players_after::CONTROLS, "players_after_controls"),
         (engine::players_after::HOLDS, "players_after_holds"),
         (engine::players_after::FLAG_UNIT, "players_after_flag_unit"),
@@ -226,6 +229,12 @@ fn declare_guest(b: &mut Builder) {
         (engine::post_game::QUIET_A, "post_game_quiet_a"),
         (engine::post_game::QUIET_B, "post_game_quiet_b"),
         (engine::post_game::LOUD, "post_game_loud"),
+        (engine::round_state::END, "round_state_end"),
+        (engine::round_state::POINTER, "round_state_pointer"),
+        (engine::round_state::ROUND_RESET, "round_state_reset"),
+        (engine::round_state::NEXT_PLAYER, "round_state_next_player"),
+        (engine::round_state::OBJECT_FLAGS, "round_state_object_flags"),
+        (crate::sim_sound::mouth::CACHE_TOUCH, "sound_cache_touch"),
     ];
     calls.extend(engine::ai_update::SYSTEMS.iter().enumerate().map(|(i, &a)| (a, name("ai_system_", &i.to_string()))));
     for (addr, label) in calls {

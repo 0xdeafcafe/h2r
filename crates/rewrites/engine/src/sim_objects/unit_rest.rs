@@ -89,6 +89,22 @@ use crate::sim_physics::{byte, pop, push};
 use runtime::{CpuAbi, Guest};
 use x87::abi as fp;
 
+pub const GUEST_CALLS: &[u32] = &[
+    callee::INJURY,
+    callee::CFFC0,
+    callee::BFE60,
+    callee::B58C0,
+    points::UNIT_SEATS_BEGIN.base,
+    points::UNIT_SEATS_NEXT.base,
+    callee::C5890,
+    callee::C5740,
+    callee::S20B140,
+    callee::S1891D0,
+    callee::S20D220,
+    callee::S20D570,
+    callee::S20FD50,
+];
+
 const NONE: u32 = u32::MAX;
 const OBJECTS: u32 = points::OBJECTS.base;
 const TIME: u32 = points::GAME_TIME.base;

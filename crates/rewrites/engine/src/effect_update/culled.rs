@@ -25,6 +25,8 @@ use crate::sim_objects::alu::{cmp16, rmw8, shr};
 use crate::sim_objects::{Cx, Next, Result};
 use crate::sim_physics::{byte, logic, pop, push};
 
+pub const GUEST_CALLS: &[u32] = &[RETIRE, CLUSTER, SEEN_B, SEEN_A];
+
 pub(crate) const ENTRY: u32 = 0x0017_9730;
 const ARRAY: u32 = 0x004e_a93c;
 const TAGS: u32 = 0x004e_3b44;

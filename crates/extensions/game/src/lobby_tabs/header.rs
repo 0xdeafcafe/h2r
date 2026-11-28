@@ -44,6 +44,12 @@ use super::{Avail, Facts, Place, Present, RetailMode, Tab, look, row, seen_mode}
 use crate::layout_glue::ReadGm;
 use crate::lobby_start::Mode;
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::LOBBY_VARIANT_PANEL);
+    b.calls_guest(&points::TEXT_SET);
+    b.calls_guest(&points::LOBBY_START_STATE);
+}
+
 /// The lobby's header rectangle as the disc's tag has it: pane 0's text
 /// block 0 (`[135 -258 61 45]`, font 4). The tag edit shortens it to
 /// `[135 -258 95 45]` to make room for the prompt line; its width stays.

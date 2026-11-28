@@ -55,10 +55,10 @@
 //! collision flags, a float) are read from the loaded image, as are the
 //! `.rdata` constants and the jump table of `dd0d0`.
 
-mod input;
+pub(crate) mod input;
 mod leaves;
-mod probe;
-mod steps;
+pub(crate) mod probe;
+pub(crate) mod steps;
 
 pub(in crate::sim_objects) use input::{INPUT_SITES, physics_input};
 pub(in crate::sim_objects) use leaves::{crouch_forced, ground_flag, landing_update};
@@ -77,6 +77,34 @@ use crate::sim_objects::frame::{set_slot, slot};
 use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest};
+
+pub const GUEST_CALLS: &[u32] = &[
+    points::OBJECT_ROOT.base,
+    points::BIPED_CROUCH_STEP.base,
+    points::BIPED_GROUND_PROBE.base,
+    X1EC500,
+    points::DAMAGE_DATA_INIT.base,
+    D66D0,
+    D7B80,
+    points::BIPED_CROUCH_HEIGHT.base,
+    points::OBJECT_ROOT_VELOCITY.base,
+    points::OBJECT_SET_VELOCITY.base,
+    X1C4B00,
+    B9B90,
+    points::OBJECT_WAKE.base,
+    points::OBJECT_WAKE_FOR_POST.base,
+    points::BIPED_JUMP_UPDATE.base,
+    X1D1C10,
+    points::OBJECT_WORLD_POSITION.base,
+    points::BIPED_PHYSICS_INPUT.base,
+    X1E5A60,
+    X1EFB40,
+    X1EFD80,
+    X1CFDF0,
+    points::BIPED_LANDING_UPDATE.base,
+    X1201A0,
+    points::BIPED_CONTACT_UPDATE.base,
+];
 
 /// `dd990`'s locals.
 const FRAME: u32 = 0xb8;

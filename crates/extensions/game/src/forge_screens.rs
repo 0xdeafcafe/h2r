@@ -639,6 +639,9 @@ impl Feature for Driver {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        crate::ui_kit::dialog_tag::declare_guest(b);
+        crate::forge_screens::screen::declare_guest(b);
         hub().built.store(true, Ordering::SeqCst);
         hub()
             .text_pool

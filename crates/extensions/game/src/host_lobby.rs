@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::map_select::Catalogue;
 use crate::new_maps::{Disc, IsoDisc};
 
-mod retail;
+pub(crate) mod retail;
 pub(crate) use retail::{CONTROLLER_COUNTDOWN, LEAVE_SESSIONS, SET_VARIANT};
 pub use retail::{Machine as PlayerlessLobby, SimStart};
 pub(crate) use retail::{SimOpen, SquadId};
@@ -296,6 +296,7 @@ impl Feature for Lobby {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::host_lobby::retail::declare_guest(b);
         let (check, save, load) = (self.q.clone(), self.q.clone(), self.q.clone());
         b.snapshot(SnapshotPolicy::section_forbid_while(
             move || {

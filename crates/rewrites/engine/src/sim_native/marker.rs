@@ -2,6 +2,8 @@ use super::*;
 use crate::function_eval::constant::ONE;
 use guest_layout::points::{OBJECTS, TAG_ENTRIES};
 
+pub const GUEST_CALLS: &[u32] = &[PARENT_OBJECT];
+
 const PARENT_OBJECT: u32 = 0x000b_8ca0;
 const AFTER_PARENT: u32 = 0x000b_8d48;
 const AFTER_FIND: u32 = 0x000b_8dd4;

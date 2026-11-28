@@ -13,6 +13,10 @@ use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 
 use super::{cast, dialogue, leaders::guest_fault, reactions::Queue, visibility, *};
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest_at(visibility::COLLISION_TEST_VECTOR, "h1_conversation_physical_collision_test_vector");
+}
+
 const OBJECT_CAPACITY: u32 = 2048;
 const REGION_CAPACITY: u32 = 16;
 const REGION_DAMAGE: u32 = 24;

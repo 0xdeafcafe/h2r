@@ -2,6 +2,16 @@
 //! the outgoing node transforms while a new transition begins.
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x1c68c0,
+    0x1d9430,
+    0x1d9240,
+    0x1daea0,
+    0x1cb5f0,
+    0x1cb680,
+    0x1c66a0,
+];
+
 const BLEND_ENABLED: u32 = 0x46fbf4;
 
 pub(super) fn advance_one(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {

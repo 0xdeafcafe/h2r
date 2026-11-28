@@ -488,3 +488,20 @@ pub fn stream(
     NATIVE.fetch_add(1, Ordering::Relaxed);
     finish(c, g).map(Ok)
 }
+
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("engine::sim_anim::manager::actions", manager::actions::GUEST_CALLS),
+    ("engine::sim_anim::manager::advance", manager::advance::GUEST_CALLS),
+    ("engine::sim_anim::manager::channel_blend", manager::channel_blend::GUEST_CALLS),
+    ("engine::sim_anim::manager::channel_eval", manager::channel_eval::GUEST_CALLS),
+    ("engine::sim_anim::manager::channel_select", manager::channel_select::GUEST_CALLS),
+    ("engine::sim_anim::manager::final_channels", manager::final_channels::GUEST_CALLS),
+    ("engine::sim_anim::manager::graph", manager::graph::GUEST_CALLS),
+    ("engine::sim_anim::manager::low", manager::low::GUEST_CALLS),
+    ("engine::sim_anim::manager::queries", manager::queries::GUEST_CALLS),
+    ("engine::sim_anim::manager::tracks::advance", manager::tracks::advance::GUEST_CALLS),
+    ("engine::sim_anim::manager::tracks::bind", manager::tracks::bind::GUEST_CALLS),
+    ("engine::sim_anim::manager::tracks::reset", manager::tracks::reset::GUEST_CALLS),
+    ("engine::sim_anim::manager::upper", manager::upper::GUEST_CALLS),
+    ("engine::sim_anim::palette", palette::GUEST_CALLS),
+];

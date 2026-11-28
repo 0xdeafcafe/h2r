@@ -1097,6 +1097,12 @@ impl Feature for SoundTable {
             (0xba1d0, "sound_listener_unit"),
             (0x11bed0, "sound_listener_point"),
             (0x220790, "sound_listener_record"),
+            (map_state::DRIVER_FLUSH, "sound_driver_flush"),
+            (map_state::DELETE_ALL, "sound_delete_all"),
+            (map_state::MAP_INIT, "sound_map_init"),
+            (map_state::LEAF_FIND, "sound_leaf_find"),
+            (map_state::CLASS_ROWS_BSP, "sound_class_rows_bsp"),
+            (map_state::LOOPS_BSP, "sound_loops_bsp"),
         ] {
             b.calls_guest_at(addr, name);
         }

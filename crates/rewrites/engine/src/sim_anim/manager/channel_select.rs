@@ -5,6 +5,8 @@ use guest_layout::points::TAG_ENTRIES;
 use crate::sim_native::sub_flags;
 use crate::sim_physics::{arithmetic, byte, logic};
 
+pub const GUEST_CALLS: &[u32] = &[0x1cd070, 0x1cb410, 0x1ccc50, 0x1daea0, 0x1c6560, 0x1cc3f0];
+
 pub(super) const BODIES: &[Body] = &[
     body!(0x1ccae0, 0x1ccb36, &[0x1ccaff, 0x1ccb23, 0x1ccb30], start),
     body!(0x1ccb40, 0x1ccb7f, &[0x1ccb6e], duration),

@@ -22,6 +22,8 @@ use guest_layout::points;
 use crate::sim_physics::{arithmetic, logic, pop, push};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[OBJECT_LOOKUP];
+
 const NONE: u32 = u32::MAX;
 /// The handle lookup both call (`eax` the handle, the type mask on the
 /// stack; `ret 4`).

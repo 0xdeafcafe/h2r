@@ -251,6 +251,9 @@ impl hooks::Feature for RetailBack {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest(&points::UI_SOUND);
+        b.calls_guest(&points::LOBBY_VARIANT_LIST_LOAD);
+        b.calls_guest(&points::GAME_SETUP_LOAD);
         let request_at = b.guest_alloc(0x20, runtime::guest::Permissions::RW)?;
         let nav = Arc::clone(&self.0);
         b.raw().before(&points::SCREEN_PUSH, "remember the replaced lobby selector", move |c| {

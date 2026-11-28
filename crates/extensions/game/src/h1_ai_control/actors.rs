@@ -14,6 +14,15 @@ use hs::h1_ai_slots::ManeuverEdge;
 
 use super::{AI_KIND, NONE, SQUAD_COUNT, SQUAD_SIZE, SQUADS, squads};
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest_at(ACTOR_ATTACH, "h1_ai_control_actors_actor_attach");
+    b.calls_guest_at(ACTOR_MIGRATE, "h1_ai_control_actors_actor_migrate");
+    b.calls_guest_at(WORLD_VECTOR_TEST, "h1_ai_control_actors_world_vector_test");
+    b.calls_guest_at(UNIT_DETACH_FROM_PARENT, "h1_ai_control_actors_unit_detach_from_parent");
+    b.calls_guest_at(OBJECT_SET_TRANSFORM, "h1_ai_control_actors_object_set_transform");
+    b.calls_guest_at(OBJECT_WAKE_PHYSICS, "h1_ai_control_actors_object_wake_physics");
+}
+
 pub(super) const ACTORS: u32 = 0x004f_55f0;
 pub(super) const AI_GLOBALS: u32 = 0x004f_55d0;
 

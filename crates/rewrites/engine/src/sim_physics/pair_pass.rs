@@ -11,6 +11,8 @@
 use super::*;
 use super::spatial::{finish_fpu, fp_error, load_fpu};
 
+pub const GUEST_CALLS: &[u32] = &[POINTS_INIT, POINTS_FREE, EARLIEST, SUBSTEP];
+
 pub(super) const ADAPTIVE_SITES: &[u32] = &[0x3179a8, 0x317a41, 0x317aaa, 0x317aec, 0x317b22, 0x317b90, 0x317bba];
 pub(super) const PLAIN_SITES: &[u32] = &[0x317c5f, 0x317cb1, 0x317cd2, 0x317cf1];
 

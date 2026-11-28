@@ -914,6 +914,14 @@ impl Feature for PauseChangeMap {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        crate::ui_kit::dialog_tag::declare_guest(b);
+        crate::pause_change_map::setup::declare_guest(b);
+        b.calls_guest(&points::LOBBY_SET_MAP);
+        b.calls_guest_at(crate::host_lobby::SET_VARIANT.base, "pause_change_map_set_variant");
+        b.calls_guest(&points::LOBBY_START_STATE);
+        b.calls_guest_at(crate::host_lobby::CONTROLLER_COUNTDOWN, "pause_change_map_controller_countdown");
+        b.calls_guest(&points::UI_UPDATE);
         let base = b.guest_alloc((IDS.len * SLOT_LEN).next_multiple_of(0x1000), Permissions::RW)?;
         TEXTS.base.store(base, Ordering::SeqCst);
         TEXTS.set(ROW_SLOT, ROW_LABEL);

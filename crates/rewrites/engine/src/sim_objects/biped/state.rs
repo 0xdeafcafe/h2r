@@ -15,6 +15,16 @@ use crate::sim_objects::alu;
 use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{byte, logic};
 
+pub const GUEST_CALLS: &[u32] = &[
+    E5930,
+    X10F430,
+    BFA40,
+    X1FAF30,
+    E6900,
+    points::OBJECT_ROOT_VELOCITY.base,
+    E4D90,
+];
+
 /// `.rdata` constants: f32 at `45dc68` (a time in seconds), `45dbc0`,
 /// `45dc6c`, `44ac38`.
 const K_45DC68: u32 = 0x0045_dc68;

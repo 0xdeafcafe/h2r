@@ -329,6 +329,7 @@ fn burst_pattern(
 }
 
 pub(super) fn install(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+    b.calls_guest_at(0xb8d30, "h1_command_atoms_performance_0xb8d30");
     b.raw()
         .after(&points::AI_COMMAND_TARGETS, "resolve converted gaze", |c| {
             let mut memory = c.ctx.runtime().memory();

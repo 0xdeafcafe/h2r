@@ -130,6 +130,7 @@ fn flying_death(m: &dyn GuestMemory, stack: u32, unit: u32) -> Result<Option<u32
 }
 
 pub(super) fn install(b: &mut Builder, reactions: Queue) {
+    b.calls_guest_at(UNIT_SPEAK, "h1_conversation_automatic_unit_speak");
     b.raw().before(
         &points::UNIT_REANIMATE,
         "queue Halo 1 Flood revival dialogue",

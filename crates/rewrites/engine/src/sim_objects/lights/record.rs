@@ -31,6 +31,20 @@ use crate::sim_objects::{Cx, Next, Result, unowned};
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest, GuestFault};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::LIGHT_RECORD_PHASE.base,
+    FUNCTION_SOURCE,
+    FUNCTION_COLOR,
+    INTERPOLATE,
+    points::OBJECT_ROOT.base,
+    OWNER_TEST_2,
+    points::OBJECT_FUNCTION_VALUE.base,
+    FADE,
+    OWNER_TEST,
+    UNLINK,
+    LINK,
+];
+
 /// After each of `c0c80`'s calls.
 pub(in crate::sim_objects) const RECORD_SITES: [u32; 13] = [
     0xc0dc9, 0xc0dda, 0xc0dfc, 0xc0e1c, 0xc0e8c, 0xc0ebf, 0xc0edb, 0xc0f75, 0xc0f95, 0xc1275, 0xc1280, 0xc129c,

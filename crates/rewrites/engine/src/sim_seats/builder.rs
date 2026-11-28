@@ -33,6 +33,22 @@ use crate::sim_physics::{
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 use x87::abi::{arith_op, unary_op};
 
+pub const GUEST_CALLS: &[u32] = &[
+    DIALOG_TEST,
+    INPUT_BLOCKED,
+    FMOD,
+    CONTROL_UPDATE,
+    WEAPON_SELECT,
+    WEAPON_INDEX,
+    GRENADE_TEST,
+    CAMERA_MODE,
+    ZOOM_ALLOWED,
+    ZOOM_NEXT,
+    SCRIPT_LOOK,
+    INTERACTION,
+    ACTION_COPY,
+];
+
 pub const BUILD: u32 = 0x0018_6ab0;
 /// The return sites of the body's calls, sorted.
 pub const SITES: &[u32] = &[

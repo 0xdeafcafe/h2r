@@ -427,6 +427,11 @@ impl hooks::Feature for Driver {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        crate::ui_kit::dialog_tag::declare_guest(b);
+        b.calls_guest_at(list_class::LIST_SET_ROW, "theater_ui_pause_screen_list_set_row");
+        b.calls_guest(&points::OPEN_SCREEN);
+        b.calls_guest(&points::UI_UPDATE);
         // The menu is the host's; the mirror is rebuilt from it.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         let me = Arc::clone(&self.0);

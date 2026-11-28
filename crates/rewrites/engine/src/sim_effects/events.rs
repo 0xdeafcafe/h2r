@@ -10,6 +10,18 @@ use crate::sim_physics::spatial::{finish_fpu, fp_error, load_fpu};
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x17a380,
+    0x17add0,
+    0x177c20,
+    0x179fb0,
+    0x179190,
+    guest_layout::points::EFFECT_STEP_EMITTERS.base,
+    0x177610,
+    0x1782a0,
+    0x259d0,
+];
+
 const EFFECT_POOL: u32 = 0x004e_a93c;
 /// Mapped scalar used for an exhausted time budget and a new event's +68.
 const END_OF_STEP: u32 = 0x0045_dbcc;

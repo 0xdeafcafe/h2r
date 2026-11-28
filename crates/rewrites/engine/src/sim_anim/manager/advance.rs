@@ -6,6 +6,19 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::spatial::{finish_fpu, fp_error, load_fpu};
 use crate::sim_physics::{ARITH, arithmetic, byte, logic};
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x1d9320,
+    SAMPLE,
+    0x1cdf00,
+    0x1ce110,
+    MOTION,
+    0x20ab60,
+    LOOKUP,
+    0xb6760,
+    0x1c7380,
+    0x24590,
+];
+
 const SECONDARY_ENABLED: u32 = 0x46fbf4;
 const OVERRIDE_ENABLED: u32 = 0x46fbf5;
 const SMALL: u32 = crate::function_eval::constant::SMALL;

@@ -36,6 +36,8 @@ use runtime::{CpuAbi, Guest, GuestFault};
 use sse::Ss::{Add, Mul, Sub};
 use x87::abi::{self as fp, arith_op, src_kind};
 
+pub const GUEST_CALLS: &[u32] = &[FUNCTION, COLOUR, SOURCE];
+
 /// The function evaluators.
 const FUNCTION: u32 = 0x0013_b390;
 const COLOUR: u32 = 0x0013_bc00;

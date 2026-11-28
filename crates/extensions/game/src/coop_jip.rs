@@ -328,6 +328,7 @@ impl hooks::Feature for CoopJip {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest(&points::SESSION_JOIN_CHECK);
         let stages = self.stages;
         // docs/runtime/snapshots.md: armed, a join is a conversation with
         // a peer no snapshot holds; disarmed, the track only shapes log

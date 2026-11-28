@@ -10,6 +10,8 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{arithmetic, logic, pop, push};
 use runtime::{CpuAbi, Guest, GuestFault};
 
+pub const GUEST_CALLS: &[u32] = &[FREE_DATUM];
+
 const DOC: &str = "docs/engine/sim-rewrite.md";
 const SPAWN_CLOCK: Point = Point::new("CONTRAIL_POINT_SPAWN_CLOCK", 0x17c040, Sig::Opaque, DOC);
 const TEARDOWN: Point = Point::new("CONTRAIL_RELEASE_CHAINS", 0x17c880, Sig::Opaque, DOC);

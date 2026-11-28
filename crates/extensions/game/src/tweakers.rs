@@ -597,6 +597,15 @@ impl hooks::Feature for Tweakers {
             .doc("docs/game/community-gametypes.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest(&points::VARIANT_CATEGORY_ROW_CHOSEN);
+        b.calls_guest(&points::VARIANTS_ENUMERATE);
+        b.calls_guest_at(LOAD_VARIANT, "tweakers_load_variant");
+        b.calls_guest(&points::TEXT_SET);
+        b.calls_guest(&points::VARIANT_LIST_UPDATE);
+        b.calls_guest(&points::ITEM_TEXT);
+        b.calls_guest_at(SLAYER_SETTINGS_LOADER, "tweakers_slayer_settings_loader");
+        b.calls_guest_at(SLAYER_LOBBY_LOADER, "tweakers_slayer_lobby_loader");
+        b.calls_guest_at(SLAYER_PICK_LOADER, "tweakers_slayer_pick_loader");
         let scratch = b.guest_alloc(0x1000, Permissions::RW)?;
         // Each row's list's own loaders, one for each of Slayer's: for each
         // row in [`Row::ALL`]'s order, settings, lobby, pick.

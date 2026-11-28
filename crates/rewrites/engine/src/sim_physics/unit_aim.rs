@@ -6,6 +6,8 @@ use crate::light_constants::X87;
 use crate::sim_native::Memory;
 use x87::abi::{arith_op,unary_op};
 
+pub const GUEST_CALLS: &[u32] = &[0x30bf0, 0xc7300, 0xc75d0, 0xc7750, 0x322bd8];
+
 const TAU:u32=0x0043_f17c;
 const ONE:u32=0x0045_dbc0;
 const NEG_ONE:u32=0x0045_dbcc;

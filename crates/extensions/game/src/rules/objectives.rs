@@ -15,6 +15,10 @@ use guest_layout::entry::{Cx, EntryError, GuestCall};
 use engine::objectives::{self as objs, Registered};
 use guest_layout::{GuestMemory, MemFault, points};
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::ODDBALL_BALL_RETURN);
+}
+
 /// The engine index whose objectives a host returns.
 pub const ODDBALL: i32 = 3;
 /// In the Oddball globals: each ball's spawn flag index (`i32`, -1 none).

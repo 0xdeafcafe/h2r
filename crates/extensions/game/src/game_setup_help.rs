@@ -168,6 +168,10 @@ impl hooks::Feature for GameSetupHelp {
         .doc("docs/game/ui-builder.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest(&points::SQUAD_SETTINGS_UPDATE);
+        b.calls_guest_at(FOCUSED_ACTION, "game_setup_help_focused_action");
+        b.calls_guest(&points::ITEM_TEXT);
+        b.calls_guest(&points::TEXT_SET);
         b.raw().before(
             &points::SQUAD_SETTINGS_UPDATE,
             "our rows' picture and description",

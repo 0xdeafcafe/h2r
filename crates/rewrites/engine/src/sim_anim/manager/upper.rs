@@ -8,6 +8,23 @@ use runtime::{CpuAbi, GuestFault, TransferAbi};
 
 mod events;
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x1c6c80,
+    RESOURCE,
+    0x20ad40,
+    0x1c6dc0,
+    0x20aa70,
+    TRACK,
+    0x27a380,
+    0x1daff0,
+    0x1dd9d0,
+    0x1daf30,
+    0x279d40,
+    0x279e40,
+    0x279d80,
+    0x27a060,
+];
+
 pub(super) const BODIES: &[Body] = &[
     body!(0x1c6bb0, 0x1c6bfe, &[], graph),
     body!(0x1c6c00, 0x1c6c75, &[0x1c6c3a], velocity),

@@ -391,6 +391,8 @@ impl Feature for NativeFirstPerson {
         }
         // A cut (`crate::cut::OWN_PRODUCER`): every call is answered here,
         // after the frame step's writes for it, and the body never runs.
+        b.calls_guest_at(first_person_effects::DEFINITION, "first_person_effects_definition");
+        b.calls_guest_at(first_person_effects::VIEW_UPDATE, "first_person_effects_view_update");
         let point = cut::point(&CUT);
         b.raw()
             .implement(point, "native_first_person_skip", move |cpu, ctx, addr| {

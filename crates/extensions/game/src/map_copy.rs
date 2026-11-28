@@ -137,6 +137,8 @@ impl hooks::Feature for MapCopy {
         .doc("docs/runtime/cache-slots.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest(&guest_layout::points::CACHE_COPY_STEP);
+        b.calls_guest_at(SWITCH_TO_THREAD, "map_copy_switch_to_thread");
         let fast_boot = b.switches().feature("map-copy.boot", true);
         let lobby = b.switches().feature(LOBBY, false);
         b.raw().before(

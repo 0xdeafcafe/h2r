@@ -13,6 +13,25 @@
 use super::*;
 use crate::sim_native;
 
+pub const GUEST_CALLS: &[u32] = &[
+    ROOT_SCALE,
+    COMPONENT_NODES,
+    PARENT_NODE,
+    SEED_ORIENTATIONS,
+    HAS_ANIMATION,
+    ATTACHED,
+    MASK_EMPTY,
+    MASK_INVERT,
+    MASK_TRIM,
+    ANIMATE,
+    SET_FLAG,
+    ANIMATION_VALID,
+    ANIMATION_GRAPH,
+    MOTION_POSITION,
+    MOTION_BASIS,
+    AFTER_ROOT,
+];
+
 const OBJECTS: u32 = points::OBJECTS.base;
 const TAGS: u32 = points::TAG_ENTRIES.base;
 const COMPONENTS: u32 = 0x0051_e9b8;

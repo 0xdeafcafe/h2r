@@ -505,6 +505,8 @@ impl hooks::Feature for SetupRow {
         .doc("docs/game/rules-variants.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest(&points::LOBBY_SET_VARIANT);
+        b.calls_guest(&points::UI_UPDATE);
         use points::SQUAD_SETTINGS_ROW_CHOSEN;
         if !b.switches().feature(super::FEATURE, true) {
             return Ok(());

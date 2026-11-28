@@ -77,6 +77,42 @@ impl Body {
 }
 
 pub(super) fn install(b: &mut Builder) {
+    b.calls_guest_at(0x0003_2ac0, "caster_0x0003_2ac0");
+    b.calls_guest_at(0x0003_2ce0, "caster_0x0003_2ce0");
+    b.calls_guest_at(0x0003_d7f0, "caster_0x0003_d7f0");
+    b.calls_guest_at(0x0003_d7c0, "caster_0x0003_d7c0");
+    b.calls_guest_at(0x0003_1f50, "caster_0x0003_1f50");
+    b.calls_guest_at(0x0003_0bf0, "caster_0x0003_0bf0");
+    b.calls_guest_at(0x000c_1930, "caster_0x000c_1930");
+    b.calls_guest_at(0x000c_1a80, "caster_0x000c_1a80");
+    b.calls_guest_at(0x0003_20b0, "caster_0x0003_20b0");
+    b.calls_guest_at(engine::render::light_gather::frame::call::LIGHT_FRUSTA, "caster_light_frusta");
+    b.calls_guest_at(engine::render::light_gather::frame::call::SCENE_VISIBILITY, "caster_scene_visibility");
+    b.calls_guest_at(0x0016_5a20, "caster_0x0016_5a20");
+    b.calls_guest_at(0x0002_cbc0, "caster_0x0002_cbc0");
+    b.calls_guest_at(engine::render::light_gather::frame::call::PART_VISIBILITY, "caster_part_visibility");
+    b.calls_guest_at(0x0003_0ca0, "caster_0x0003_0ca0");
+    b.calls_guest_at(engine::render::light_gather::passes::call::CONSTANTS, "caster_constants");
+    b.calls_guest_at(engine::render::light_gather::passes::call::SHADOW_SETUP, "caster_shadow_setup");
+    b.calls_guest_at(engine::render::light_gather::passes::call::ITEMS, "caster_items");
+    b.calls_guest_at(engine::render::light_gather::passes::call::LAYER_BEGIN, "caster_layer_begin");
+    b.calls_guest_at(engine::render::light_gather::passes::call::LAYER_DRAW, "caster_layer_draw");
+    b.calls_guest_at(engine::render::light_gather::passes::call::LAYER_END, "caster_layer_end");
+    b.calls_guest_at(0x0002_22a0, "caster_0x0002_22a0");
+    b.calls_guest_at(engine::render::light_gather::passes::call::TARGET, "caster_target");
+    b.calls_guest_at(engine::render::light_gather::passes::call::CLIP_MODE, "caster_clip_mode");
+    b.calls_guest_at(engine::render::light_gather::passes::call::RECEIVER_BLEND, "caster_receiver_blend");
+    b.calls_guest_at(engine::render::light_gather::passes::call::STENCIL, "caster_stencil");
+    b.calls_guest_at(0x0004_a780, "caster_0x0004_a780");
+    b.calls_guest_at(rows::call::ELIGIBLE, "rows_eligible");
+    b.calls_guest_at(rows::call::LOCAL_OWNER, "rows_local_owner");
+    b.calls_guest_at(rows::call::MERGE, "rows_merge");
+    b.calls_guest_at(rows::call::RANK, "rows_rank");
+    b.calls_guest_at(0x0002_26d0, "object_shadows_0x0002_26d0");
+    b.calls_guest_at(0x0003_35c0, "object_shadows_0x0003_35c0");
+    b.calls_guest_at(0x0001_ddd0, "object_shadows_0x0001_ddd0");
+    b.calls_guest_at(points::GATHER_OBJECT_SHADOWS.base, "object_shadows_gather_object_shadows");
+    b.calls_guest_at(points::OBJECT_SHADOW.base, "object_shadows_object_shadow");
     for (entry, point, label, stage) in [
         (
             Entry::List,

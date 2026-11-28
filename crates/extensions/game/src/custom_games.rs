@@ -630,6 +630,10 @@ impl hooks::Feature for LiveMenuCursor {
         .doc("docs/game/bots.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_at(MENU_PLAYERS, "custom_games_menu_players");
+        b.calls_guest_at(MENU_FILL, "custom_games_menu_fill");
+        b.calls_guest_at(MENU_FINISH, "custom_games_menu_finish");
+        b.calls_guest_at(LIST_SET_ROW, "custom_games_list_set_row");
         use guest_layout::entry::EntryFuture;
         use hooks::Flow;
         b.raw().before(

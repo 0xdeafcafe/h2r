@@ -1,6 +1,8 @@
 //! Invalidate the three channel handles, initialize a manager, and rebind a channel.
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[0x1cd070, 0x1dd560, 0x1cb410, 0x1db170, 0x1dbc80];
+
 pub(super) fn invalidate(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> Transfer {
     c.eax = at(c.eax, 0x60);
     c.edx = 3;

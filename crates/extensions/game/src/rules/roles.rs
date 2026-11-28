@@ -12,6 +12,10 @@ use super::runtime::Runtime;
 use crate::actor_net::roles::State;
 use crate::firefight::guest as ff;
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::JUGGERNAUT_ROLE_SET);
+}
+
 /// Game-engine index of the retail role setter.
 pub const JUGGERNAUT: i32 = 7;
 /// In the Juggernaut globals: the role mask, a bit per player index (`u16`).

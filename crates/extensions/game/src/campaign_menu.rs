@@ -12,7 +12,7 @@
 //! [`prepare`] runs before the layouts install (which serve the picker's
 //! strings and register its class) and [`install`] after.
 
-mod options;
+pub(crate) mod options;
 mod inspect;
 pub use inspect::inspect;
 pub use options::options_capacity;
@@ -387,6 +387,9 @@ impl hooks::Feature for Campaigns {
             .doc("docs/halo1/campaign-picker.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::campaign_menu::options::declare_guest(b);
+        b.calls_guest(&CAMPAIGN_LEVEL_LIST);
+        b.calls_guest(&guest_layout::points::OPEN_SCREEN);
         let st = &self.state;
 
         let s = Arc::clone(st);

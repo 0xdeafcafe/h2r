@@ -20,6 +20,8 @@ use guest_layout::datum::layout;
 use crate::sim_objects::{Cx, Next, Result};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[D1410, D1210, WEAPON_IMPORT, RECORD_RATIO];
+
 const ENTRY: u32 = 0x000c_6b90;
 const D1210: u32 = 0x000d_1210;
 const D1410: u32 = 0x000d_1410;

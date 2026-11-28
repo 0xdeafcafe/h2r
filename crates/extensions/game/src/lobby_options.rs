@@ -360,6 +360,9 @@ impl hooks::Feature for LobbyOptions {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::lobby_tabs::header::declare_guest(b);
+        b.calls_guest(&points::LOBBY_VARIANT_PANEL);
+        b.calls_guest(&points::TEXT_SET);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         if !b.switches().feature("ui-strings", true) {
             return Ok(());

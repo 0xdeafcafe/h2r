@@ -1754,6 +1754,8 @@ impl hooks::Feature for HudKit {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_at(NOTIFY, "hud_kit_notify");
+        b.calls_guest(&points::GAME_TICK);
         let start = b.guest_alloc(REGION_LEN, runtime::guest::Permissions::RW)?;
         let points = b.guest_alloc(POINTS_LEN, runtime::guest::Permissions::RW)?;
         let notes = b.guest_alloc(NOTES_LEN, runtime::guest::Permissions::RW)?;

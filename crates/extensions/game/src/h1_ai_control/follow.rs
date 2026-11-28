@@ -13,6 +13,10 @@ use super::{
     AI_GROUP, GROUP_COUNT, NONE, actors, auto_migration, follow_geometry, points, squad_control, squads, state,
 };
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest_at(BUILD_AREA_SET, "h1_ai_control_follow_build_area_set");
+}
+
 const WORDS: u32 = Registry::Follow.words() as u32;
 const WIDTH: u32 = 3;
 const TARGET: u32 = state::STRIDE;

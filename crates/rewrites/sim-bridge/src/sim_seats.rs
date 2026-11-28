@@ -72,6 +72,9 @@ fn cause(pc: u32) -> String {
 }
 
 pub(crate) fn install(b: &mut Builder) {
+    for &(_, calls) in engine::sim_seats::GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
+    }
     b.raw().observe_before(&guest_layout::points::CACHE_TAGS_LOAD, DEVICE_RESET, |_| {
         sim_seats::leaf::reset();
         reset_stats();

@@ -7,6 +7,10 @@ use hs::h1_ai_slots::{MAX_PLATOON_TEXT, PlatoonRule, PlatoonTrigger, decode_word
 
 use super::{NONE, actors, speech, squad_control, state, uncover};
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest_at(SET_ORDERS, "h1_ai_control_platoons_set_orders");
+}
+
 const SQUAD_TOTAL: u32 = 8;
 const SQUAD_LIVING: u32 = 0x0a;
 const SQUAD_AVERAGE_VITALITY: u32 = 0x10;

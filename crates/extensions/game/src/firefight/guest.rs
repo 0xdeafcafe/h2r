@@ -103,6 +103,17 @@ pub mod scenario {
     pub const POINT_POSITION: u32 = 0x20;
 }
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::AI_SQUAD_PLACE);
+    b.calls_guest(&points::AI_SET_TEAM);
+    b.calls_guest(&points::AI_SET_ORDERS);
+    b.calls_guest(&points::AI_ERASE);
+    b.calls_guest(&points::SCORE_ADD);
+    b.calls_guest(&points::PLAYER_ENTITY_DIRTY);
+    b.calls_guest(&points::GAME_END);
+    b.calls_guest(&points::AI_LINE_OF_SIGHT);
+}
+
 /// The kit's squad and zone names (`crates/tools/firefight-kit/src/ai.rs`
 /// and `nav.rs`): `ff_slot_00` to `ff_slot_15`, drop zones `ff_drop_00`
 /// up, and one zone per base, `ff_base_00` (the home base) and

@@ -25,16 +25,16 @@
 //! hash's parameters) are read from the instruction bytes that hold them
 //! in the loaded image, as the per-function ports do.
 
-pub(super) mod base;
+pub(crate) mod base;
 pub(super) mod biped;
-pub(super) mod colors;
+pub(crate) mod colors;
 pub(super) mod device;
-pub(super) mod machine;
+pub(crate) mod machine;
 pub(super) mod projectile;
-pub(super) mod unit;
-pub(super) mod value;
-pub(super) mod vehicle;
-pub(super) mod weapon;
+pub(crate) mod unit;
+pub(crate) mod value;
+pub(crate) mod vehicle;
+pub(crate) mod weapon;
 /// The curve evaluator's capture arm, reached by `sim_bridge`.
 pub mod parity;
 /// The function value's shadow arm over the Rust evaluator

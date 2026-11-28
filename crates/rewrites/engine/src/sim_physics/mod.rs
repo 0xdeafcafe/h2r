@@ -31,10 +31,10 @@ mod support;
 pub(crate) mod observer;
 mod objects;
 mod object_update;
-pub(crate) mod node_matrices;
+pub mod node_matrices;
 pub(crate) mod spatial;
 pub(crate) mod visit;
-pub(crate) mod unit_aim;
+pub mod unit_aim;
 mod weld;
 mod weapon_slots;
 mod broadphase;
@@ -258,3 +258,16 @@ pub fn supported(port: &Port, cpu: &CpuAbi, guest: &Guest) -> bool {
         }
     }
 }
+
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("engine::sim_physics::island_broadphase", island_broadphase::GUEST_CALLS),
+    ("engine::sim_physics::pair_pass", pair_pass::GUEST_CALLS),
+    ("engine::sim_physics::agent_pass", agent_pass::GUEST_CALLS),
+    ("engine::sim_physics::world_passes", world_passes::GUEST_CALLS),
+    ("engine::sim_physics::first_person", first_person::GUEST_CALLS),
+    ("engine::sim_physics::pose_layers", pose_layers::GUEST_CALLS),
+    ("engine::sim_physics::node_matrices", node_matrices::GUEST_CALLS),
+    ("engine::sim_physics::unit_aim", unit_aim::GUEST_CALLS),
+    ("engine::sim_physics::weapon_slots", weapon_slots::GUEST_CALLS),
+    ("engine::sim_physics::world", world::GUEST_CALLS),
+];

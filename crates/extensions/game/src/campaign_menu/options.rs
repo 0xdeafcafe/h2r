@@ -15,6 +15,12 @@ use crate::campaigns::{CampaignProgress, RETAIL_CAMPAIGN, SELECTED_CAMPAIGN, SEL
 use crate::ui_kit::ids;
 use content::campaign_list::Built;
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::TEXT_SET);
+    b.calls_guest(&points::CAMPAIGN_LEVEL_LOOKUP);
+    b.calls_guest_at(0x0016_3890, "campaign_menu_options_0x0016_3890");
+}
+
 const IDS: ids::Family = ids::family("campaign actions");
 pub(super) const STRINGS: [(u32, &str); 3] = [
     (IDS.id(0), "New Game"),

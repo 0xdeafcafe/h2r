@@ -230,6 +230,8 @@ impl LobbyState {
 }
 
 pub(super) fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hooks::BuildError> {
+    b.calls_guest(&points::GAME_TICK);
+    crate::host_lobby::retail::declare_guest(b);
     let buffer = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;
     // Every bot is a phantom peer, so the host console plays no local
     // player of its own: its lobby is playerless and no local profile is

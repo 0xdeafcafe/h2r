@@ -26,6 +26,8 @@ use ::sim_anim::palette::{self, Overlay};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+pub const GUEST_CALLS: &[u32] = &[BUILD_MATRICES];
+
 /// The palettes table `[0x4e9bc4]` and the identity record pointer
 /// `[0x4687d8]`.
 const PALETTES: u32 = 0x004e_9bc4;

@@ -22,6 +22,20 @@ use crate::native_map_work::Stage;
 const POP: u16 = 0x10;
 
 pub(super) fn install(b: &mut Builder) {
+    b.calls_guest_at(passes::call::ITEMS, "passes_items");
+    b.calls_guest_at(passes::call::CONSTANTS, "passes_constants");
+    b.calls_guest_at(passes::call::SHADOW_SETUP, "passes_shadow_setup");
+    b.calls_guest_at(passes::call::LAYER_BEGIN, "passes_layer_begin");
+    b.calls_guest_at(passes::call::LAYER_DRAW, "passes_layer_draw");
+    b.calls_guest_at(passes::call::LAYER_END, "passes_layer_end");
+    b.calls_guest_at(passes::call::ADDITIONAL_CASTERS, "passes_additional_casters");
+    b.calls_guest_at(passes::call::STENCIL_ENABLE, "passes_stencil_enable");
+    b.calls_guest_at(passes::call::SCISSORS, "passes_scissors");
+    b.calls_guest_at(passes::call::DEPTH_RANGE, "passes_depth_range");
+    b.calls_guest_at(passes::call::TARGET, "passes_target");
+    b.calls_guest_at(passes::call::CLIP_MODE, "passes_clip_mode");
+    b.calls_guest_at(passes::call::RECEIVER_BLEND, "passes_receiver_blend");
+    b.calls_guest_at(passes::call::STENCIL, "passes_stencil");
     b.raw()
         .implement(
             &points::RENDER_LIGHT_PASSES,

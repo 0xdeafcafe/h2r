@@ -12,7 +12,7 @@ use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
 use guest_layout::{DatumHandle, points};
 use hooks::Builder;
 
-mod guest;
+pub(crate) mod guest;
 
 /// An actor-channel record can lead creation of its retail body by this
 /// many local simulation ticks.
@@ -405,6 +405,8 @@ pub fn install(
     b: &mut Builder,
     receive: impl Fn(&mut Client, u32) + Send + Sync + 'static,
 ) -> Arc<Mutex<Client>> {
+    crate::actor_net::client::guest::declare_guest(b);
+    b.calls_guest(&points::GAME_TICK);
     let state = Arc::new(Mutex::new(Client::default()));
     let new_match = Arc::clone(&state);
     b.game()

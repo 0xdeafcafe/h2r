@@ -41,9 +41,9 @@
 //! Exit: `al` the result byte over the last callee's `eax`; `ecx` and
 //! `edx` as the barrel loop left them; flags from `add esp, 38`.
 
-mod barrels;
-mod state;
-mod triggers;
+pub(crate) mod barrels;
+pub(crate) mod state;
+pub(crate) mod triggers;
 
 use super::sse;
 use super::{Cx, Next, Result, unowned};

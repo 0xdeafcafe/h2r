@@ -534,6 +534,8 @@ impl Feature for Driver {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest(&points::UI_UPDATE);
+        b.calls_guest(&points::OPEN_SCREEN);
         let theater = self.0.clone();
         b.raw()
             .before(&points::UI_UPDATE, "open a linked film page", move |c| {

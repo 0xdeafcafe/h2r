@@ -304,6 +304,7 @@ impl hooks::Feature for SwitchRow {
         .doc("docs/game/bots.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_at(SWITCH_TO_MATCHMAKING, "clankermatch_switch_to_matchmaking");
         use guest_layout::points::{
             SQUAD_SETTINGS_LIST_CTOR as CTOR, SQUAD_SETTINGS_ROW_CHOSEN, SQUAD_SETTINGS_ROW_TEXT,
         };

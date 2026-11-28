@@ -125,6 +125,10 @@ impl hooks::Feature for Firefight {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        crate::firefight::ship::declare_guest(b);
+        crate::firefight::runtime::declare_guest(b);
+        crate::firefight::pods::declare_guest(b);
+        crate::firefight::guest::declare_guest(b);
         use hooks::Flow;
         use std::sync::atomic::Ordering;
         // The two points of a line-of-sight test.

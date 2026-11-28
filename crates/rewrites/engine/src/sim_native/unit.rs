@@ -4,10 +4,10 @@ use super::*;
 use crate::function_eval::constant::{ONE, SMALL};
 use x87::abi as fp;
 
-mod aim_overlays;
-mod angles;
-mod layers;
-mod tail;
+pub(crate) mod aim_overlays;
+pub(crate) mod angles;
+pub(crate) mod layers;
+pub(crate) mod tail;
 
 pub use super::plan::SegmentMemory as PoseMemory;
 

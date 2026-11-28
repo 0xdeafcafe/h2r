@@ -295,6 +295,7 @@ impl Feature for Display {
             Box::pin(display_persist(cx))
         }).replaces_guest();
         // What the bodies call: kept whatever else reaches them.
+        b.calls_guest_at(VBLANK_CALLBACK, "display_vblank_callback");
         for (i, target) in calls::BEFORE.into_iter().enumerate() {
             b.calls_guest_at(target, ["display_before_0", "display_before_1", "display_before_2", "display_before_3"][i]);
         }

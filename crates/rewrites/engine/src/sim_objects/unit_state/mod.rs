@@ -21,9 +21,9 @@
 //! String IDs and float immediates are read from the instruction bytes
 //! that carry them in the loaded image ([`imm`]), never written here.
 
-pub(super) mod control;
-pub(super) mod seats;
-pub(super) mod state;
+pub(crate) mod control;
+pub(crate) mod seats;
+pub(crate) mod state;
 
 use super::functions::{fp_error, fpu, fpu_done};
 use super::{Result, unowned};

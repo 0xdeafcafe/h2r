@@ -217,6 +217,10 @@ impl Feature for ScriptBuiltins {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_at(EVALUATE_ARGUMENTS, "h1_script_builtins_evaluate_arguments");
+        b.calls_guest_at(RETURN_FROM_EXPRESSION, "h1_script_builtins_return_from_expression");
+        b.calls_guest(&points::GAME_UPDATE_TICKS);
+        b.calls_guest(&points::GAME_UPDATE_FRAME);
         action::install(b);
         flashlight::install(b);
         crate::h1_cinematics::hooks(b);

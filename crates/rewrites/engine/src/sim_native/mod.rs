@@ -279,3 +279,11 @@ fn tag_data(g: &impl Memory, table: u32, handle: u32) -> std::result::Result<u32
 fn test_byte(c: &mut CpuAbi, v: u8) {
     flags(c, szp(u32::from(v)) | u32::from(v & 0x80), STATUS & !0x10);
 }
+
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("engine::sim_native::marker", marker::GUEST_CALLS),
+    ("engine::sim_native::unit::aim_overlays", unit::aim_overlays::GUEST_CALLS),
+    ("engine::sim_native::unit::angles", unit::angles::GUEST_CALLS),
+    ("engine::sim_native::unit::layers", unit::layers::GUEST_CALLS),
+    ("engine::sim_native::unit::tail", unit::tail::GUEST_CALLS),
+];

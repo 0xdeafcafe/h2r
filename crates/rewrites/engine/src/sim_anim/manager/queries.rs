@@ -8,6 +8,30 @@ use crate::sim_physics::{
     spatial::{finish_fpu, fp_error, load_fpu},
 };
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x1dd560,
+    0x1ce180,
+    0x1cc3f0,
+    0x1cb520,
+    0x1cbad0,
+    0x1daea0,
+    0x1cb9d0,
+    0x1cb970,
+    0x1dc790,
+    0x1cb410,
+    0x1cbb50,
+    0x1ccc50,
+    0x1dcfa0,
+    0x1dd0b0,
+    0x1dd1c0,
+    0x1dd290,
+    0x1dd4c0,
+    0x1daff0,
+    0x1dd8f0,
+    0x1cbe50,
+    0x279d80,
+];
+
 pub(super) const BODIES: &[Body] = &[
     body!(0x1cb920, 0x1cb96b, &[0x1cb94c, 0x1cb966], select_mode),
     body!(0x1cb970, 0x1cb9ca, &[0x1cb9ab], lookup_action),

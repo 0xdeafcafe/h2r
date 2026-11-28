@@ -184,6 +184,7 @@ fn original(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAb
 /// and never answers.
 pub(super) fn install(b: &mut Builder, on: bool) {
     with(|s| s.on = on);
+    b.calls_guest(&points::RENDER_VIEWS);
     b.raw().implement(&points::RENDER_GAME_VIEWS, "native_view_records", body).optional();
     b.raw().observe_before(&points::RENDER_VIEWS, "compare the view records", compare).optional();
 }

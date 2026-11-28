@@ -44,6 +44,20 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_objects::{Cx, Next, Result, unowned};
 use runtime::CpuAbi;
 
+pub const GUEST_CALLS: &[u32] = &[
+    callee::STATE_SET,
+    callee::F113DA0,
+    callee::F113D20,
+    callee::F113DF0,
+    callee::F113D60,
+    callee::F110AB0,
+    callee::CBEC0,
+    points::UNIT_IDLE_TEST.base,
+    callee::F189210,
+    callee::F100430,
+    callee::D1540,
+];
+
 /// `c58f0`'s return sites, in address order.
 pub(in crate::sim_objects) const STATE_SITES: [u32; 18] = [
     0xc5968, 0xc5973, 0xc59dd, 0xc59ed, 0xc59f6, 0xc5a06, 0xc5a3f, 0xc5a4a, 0xc5a94, 0xc5aae, 0xc5ab9, 0xc5ad1,

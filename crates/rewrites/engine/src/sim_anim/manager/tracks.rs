@@ -7,9 +7,9 @@ use crate::sim_objects::sse::{Ss, comiss, cvtsi2ss, lane0 as lane, load as load_
 use crate::sim_physics::{arithmetic, byte, logic};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 
-mod advance;
-mod bind;
-mod reset;
+pub(crate) mod advance;
+pub(crate) mod bind;
+pub(crate) mod reset;
 
 type Transfer = Result<TransferAbi, GuestFault>;
 const NONE: u32 = u32::MAX;

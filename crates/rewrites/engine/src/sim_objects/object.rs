@@ -21,6 +21,23 @@ use guest_layout::points;
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    0xbba20,
+    0xa9570,
+    0x1cd4e0,
+    points::OBJECT_PRE_UPDATE.base,
+    points::OBJECT_TYPE_UPDATE.base,
+    0x1ced00,
+    0xbc5e0,
+    points::OBJECT_NODE_MATRICES.base,
+    0x1d3920,
+    points::OBJECT_POST_UPDATE.base,
+    points::OBJECT_TYPE_POST_UPDATE.base,
+    0xbdef0,
+    0xbef30,
+    0xbe1d0,
+];
+
 const COMPONENTS: u32 = 0x0051_e9b8;
 const COMPONENT_BYTES: u32 = 0xa0;
 const NEXT_SIBLING: u32 = 0xc;

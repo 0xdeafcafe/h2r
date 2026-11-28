@@ -300,6 +300,10 @@ impl hooks::Feature for CommandAtoms {
             .doc("docs/halo1/ai.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_at(0x25a130, "h1_command_atoms_0x25a130");
+        b.calls_guest_at(0x1f86a0, "h1_command_atoms_0x1f86a0");
+        b.calls_guest_at(0xc8200, "h1_command_atoms_0xc8200");
+        b.calls_guest_at(0x1a80e0, "h1_command_atoms_0x1a80e0");
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         control::install(b);
         performance::install(b)?;

@@ -1035,6 +1035,9 @@ impl hooks::Feature for Strings {
         Manifest::new("signin-strings", "The sign-in prompt's text").doc("docs/live/live.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        b.calls_guest_at(keyboard::OPEN, "signin_screen_open");
+        b.calls_guest(&guest_layout::points::OPEN_SCREEN);
         let base = b.guest_alloc(BUFFER * PAGE_BUFFERS, Permissions::RW)?;
         self.0.page.set(base).ok();
         let rows = Arc::clone(&self.0);

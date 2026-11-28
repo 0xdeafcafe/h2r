@@ -350,6 +350,8 @@ pub fn place(b: &mut hooks::Builder<'_>) {
         .context_only();
     b.calls_guest(&points::RENDER_STENCIL_MODE);
     b.calls_guest(&points::VISIBILITY_WALK);
+    b.calls_guest_at(FLARE_CALLBACK, "flare_visibility_callback");
+    b.calls_guest_at(DRAW_CALLBACK, "flare_draw_callback");
 }
 
 #[cfg(test)]

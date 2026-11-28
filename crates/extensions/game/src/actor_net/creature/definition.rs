@@ -16,6 +16,14 @@ use super::{
     movement_bits,
 };
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::CREATURE_PROBE_PLACEMENT_NEW);
+    b.calls_guest(&points::CREATURE_PROBE_OBJECT_NEW);
+    b.calls_guest(&points::CREATURE_PROBE_REPLICA_PHYSICS);
+    b.calls_guest(&points::SIM_OBJECT_CREATE_REPLICA);
+    b.calls_guest(&points::CREATURE_PROBE_OBJECT_POSITION);
+}
+
 const CREATURE_GROUP: GroupTag = GroupTag::from_chars(*b"crea");
 
 /// Resolve a wire index in this map's local tag table and require the

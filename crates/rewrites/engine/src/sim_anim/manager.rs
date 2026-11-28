@@ -40,17 +40,17 @@ macro_rules! body {
 
 pub mod arm;
 
-mod actions;
-mod advance;
-mod channel_blend;
-mod channel_eval;
-mod channel_select;
-mod final_channels;
-mod graph;
-mod low;
-mod queries;
-mod tracks;
-mod upper;
+pub(crate) mod actions;
+pub(crate) mod advance;
+pub(crate) mod channel_blend;
+pub(crate) mod channel_eval;
+pub(crate) mod channel_select;
+pub(crate) mod final_channels;
+pub(crate) mod graph;
+pub(crate) mod low;
+pub(crate) mod queries;
+pub(crate) mod tracks;
+pub(crate) mod upper;
 
 static BODIES: LazyLock<Vec<&'static Body>> = LazyLock::new(|| {
     let mut rows: Vec<_> = [

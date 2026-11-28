@@ -57,3 +57,8 @@ pub(crate) fn plan(m: &dyn GuestMemory, table: Option<&Table>, call: &VmCall) ->
         operand.and_then(|v| target::resolve(m, table, v)),
     ))
 }
+
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::VEHICLE_HOVER);
+    b.calls_guest(&points::VEHICLE_UNLOAD);
+}

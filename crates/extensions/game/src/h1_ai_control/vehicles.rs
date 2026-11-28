@@ -17,6 +17,10 @@ use super::{
     state,
 };
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest_at(ENTER, "h1_ai_control_vehicles_enter");
+}
+
 const ENTER: u32 = 0x0027_4a50;
 const COMMANDS: u32 = 0x90;
 const LAST_COMMAND: u32 = 0x190;

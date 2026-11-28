@@ -14,6 +14,10 @@ use super::{
     replies, visibility, *,
 };
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest_at(UNIT_SPEAK, "h1_conversation_search_unit_speak");
+}
+
 const ACTOR_COUNT: u32 = hs::h1_conversation::ACTOR_CAPACITY;
 const RECORD_SIZE: u32 = 0x10;
 const BYTES: u32 = ACTOR_COUNT * RECORD_SIZE;

@@ -5,6 +5,17 @@
 use super::*;
 use guest_layout::points::{OBJECTS, TAG_ENTRIES};
 
+pub const GUEST_CALLS: &[u32] = &[
+    EVALUATE,
+    SELECT,
+    0x1cc150,
+    0xc8fc0,
+    0x10f890,
+    RESOLVE,
+    0x1c7200,
+    0xb9fc0,
+];
+
 const EVALUATE: u32 = 0x1c6f60;
 const SELECT: u32 = 0x1c6470;
 const RESOLVE: u32 = 0x1cb490;

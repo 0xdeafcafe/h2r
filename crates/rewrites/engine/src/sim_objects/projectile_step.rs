@@ -66,6 +66,37 @@ use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest};
 use x87::abi::{self as fp, arith_op, src_kind};
 
+pub const GUEST_CALLS: &[u32] = &[
+    ATTACHMENT,
+    ATTACHMENT_STOP,
+    ATTACHMENT_FREE,
+    ATTACHMENT_SET,
+    OBJECT_LOOKUP,
+    ENGINE_SCALE,
+    TARGET_POINT,
+    NORMALIZE,
+    OBJECT_SET_TRANSFORM,
+    points::VECTOR_LENGTH_3D.base,
+    RAISE_STATE,
+    COLLIDE,
+    HIT_SURFACE,
+    HIT,
+    HIT_EFFECT,
+    FLYBY,
+    PERPENDICULAR,
+    OBJECT_SET_VELOCITY,
+    COMPONENT_SYNC,
+    OBJECT_MOVED,
+    points::OBJECT_WAKE.base,
+    points::OBJECT_WAKE_FOR_POST.base,
+    ATTACHMENT_UPDATE,
+    NEEDS_REFRESH,
+    ATTACHMENT_REFRESH,
+    REFRESH_DONE,
+    DETONATE,
+    points::OBJECT_DELETE.base,
+];
+
 const ENTRY: u32 = points::PROJECTILE_STEP.base;
 const NONE: u32 = u32::MAX;
 const SIGN32: u32 = 1 << 31;

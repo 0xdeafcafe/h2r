@@ -204,6 +204,11 @@ impl Feature for Presentation {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        crate::ui_kit::dialog_tag::declare_guest(b);
+        b.calls_guest(&points::TEXT_SET);
+        b.calls_guest(&points::UI_SYNC_NETWORK_SCREEN);
+        b.calls_guest_at(list_class::LIST_SET_ROW, "custom_games_browser_filters_guest_list_set_row");
         let texts = Arc::clone(&self.texts);
         let bytes = CHROME.len * SLOT_LEN;
         let base = b.guest_alloc(bytes.next_multiple_of(0x1000), Permissions::RW)?;

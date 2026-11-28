@@ -7,6 +7,17 @@ use guest_layout::points::TAG_ENTRIES;
 use crate::sim_native::sub_flags;
 use crate::sim_physics::{ARITH, arithmetic, byte, logic};
 
+pub const GUEST_CALLS: &[u32] = &[
+    RESOLVE,
+    0x1c69b0,
+    0x1c6560,
+    0x1c66a0,
+    DISPATCH_EVENTS,
+    0x1c6bb0,
+    0x1cb3b0,
+    0x1c6440,
+];
+
 pub(super) const BODIES: &[Body] = &[
     body!(0x1c6440, 0x1c6467, &[0x1c6466], find_clip),
     body!(0x1c6470, 0x1c64f6, &[], select_channel),

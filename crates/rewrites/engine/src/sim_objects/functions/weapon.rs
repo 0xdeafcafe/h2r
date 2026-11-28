@@ -35,6 +35,8 @@ use guest_layout::datum::layout;
 use crate::sim_objects::{Cx, Next, Result};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[FLAG_10CF50, TRIGGER_VALUE, MP_GATE, MP_VALUE];
+
 const ENTRY: u32 = 0x000f_f5f0;
 
 /// A trigger's value `(object: eax, trigger: stack 0)`, `xmm0` out; `ret 4`.

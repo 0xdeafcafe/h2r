@@ -452,6 +452,16 @@ impl Feature for Driver {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        crate::ui_kit::dialog_tag::declare_guest(b);
+        b.calls_guest_at(OPEN_LIVE, "join_link_open_live");
+        b.calls_guest_at(SIGNED_IN, "join_link_signed_in");
+        b.calls_guest_at(READ_INVITE, "join_link_read_invite");
+        b.calls_guest_at(SELECT_TARGET, "join_link_select_target");
+        b.calls_guest_at(JOIN_SELECTED, "join_link_join_selected");
+        b.calls_guest_at(crate::host_lobby::LEAVE_SESSIONS, "join_link_leave_sessions");
+        b.calls_guest_at(level_boot::REQUEST_MAINMENU, "join_link_request_mainmenu");
+        b.calls_guest(&points::UI_UPDATE);
         let outcome = Arc::new(Outcome::default());
         outcome.observe(b);
         let scratch = b.guest_alloc(0x1000, Permissions::RW)?;

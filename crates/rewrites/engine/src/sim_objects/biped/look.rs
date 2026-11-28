@@ -9,6 +9,13 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::byte;
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    X10F820,
+    points::SIM_MARKER_TRANSFORMS.base,
+    DE080,
+    points::UNIT_CLAMP_DIRECTION.base,
+];
+
 /// `de190`'s locals.
 const FRAME: u32 = 0x9c;
 /// `.rdata` constants: the step's lower and upper clamps.

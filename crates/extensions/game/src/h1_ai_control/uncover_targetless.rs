@@ -11,6 +11,10 @@ use hooks::{Builder, Call, Flow, points};
 
 use super::{actors, is_converted_campaign, uncover_limits};
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest_at(PLAN_POSITION, "h1_ai_control_uncover_targetless_plan_position");
+}
+
 const MARKER: u32 = 0x4831_554e;
 const MARKER_OFFSET: u32 = 0x3c;
 // The normal uncover continuation at 0x1b8c60 finishes on this byte.

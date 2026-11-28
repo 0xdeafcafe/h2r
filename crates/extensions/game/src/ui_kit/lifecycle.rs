@@ -28,6 +28,10 @@ use std::sync::Mutex;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::MemFault;
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest_at(SCREEN_CLOSE, "ui_kit_lifecycle_screen_close");
+}
+
 /// Retail's close of a window's top screen.
 pub const SCREEN_CLOSE: u32 = 0x0014_800c;
 /// Parent of a widget on the channel focus path.

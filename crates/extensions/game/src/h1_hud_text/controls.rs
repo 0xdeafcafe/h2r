@@ -116,6 +116,8 @@ impl render_bridge::native_hud::seam::Seam for ControlsSeam {
 }
 
 pub(super) fn register(b: &mut Builder) {
+    b.calls_guest_at(HS_EVALUATE_ARGUMENTS, "h1_hud_text_controls_hs_evaluate_arguments");
+    b.calls_guest_at(HS_RETURN, "h1_hud_text_controls_hs_return");
     // The scripted widget visibility is the Rust walk's gate answer
     // (docs/graphics/native-hud-overlay.md, "The override seam").
     #[cfg(feature = "desktop-runtime")]

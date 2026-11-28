@@ -25,6 +25,24 @@
 
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[
+    START,
+    STOP,
+    OWNER_TEST,
+    OWNER_SET,
+    CAN_FIRE,
+    FIRE,
+    0x1027b0,
+    OWNER_FIRE,
+    OWNER_SPARE,
+    0x102d60,
+    EFFECT_END,
+    0x102e10,
+    0x102f10,
+    0x1061c0,
+    0x103b70,
+];
+
 /// The state arms (`jmp [ff57c + state × 4]`).
 const STATES: [u32; 8] = [0xfe693, 0xfec28, 0xfecf2, 0xfed94, 0xfefb0, 0xfeddd, 0xfeec6, 0xfed94];
 /// State 0 by the trigger definition's `+6` (`ff59c`).

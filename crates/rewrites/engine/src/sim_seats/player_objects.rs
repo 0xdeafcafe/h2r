@@ -22,6 +22,8 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{arithmetic, logic, pop, push};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
+pub const GUEST_CALLS: &[u32] = &[QUERY, CANDIDATE];
+
 pub const ENTRY: u32 = 0x0015_08e0;
 const END: u32 = 0x0015_09e0;
 /// After the object query `bb050`.

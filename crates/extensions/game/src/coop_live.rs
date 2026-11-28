@@ -1670,6 +1670,14 @@ impl hooks::Feature for CoopScreens {
         .doc("docs/live/live-coop.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        b.calls_guest(&points::LOBBY_START_STATE);
+        b.calls_guest(&points::LOBBY_COUNTDOWN);
+        b.calls_guest(&points::LOBBY_ALL_READY);
+        b.calls_guest(&points::OPEN_SCREEN);
+        b.calls_guest(&points::GAME_TICK);
+        b.calls_guest(&points::LOBBY_SET_MAP);
+        b.calls_guest(&points::LOBBY_SET_DIFFICULTY);
         let base = b.guest_alloc(TEXT_SLOTS * TEXT_SLOT_LEN, Permissions::RW)?;
         self.lobby.set_text_base(base);
         let lobby = Arc::clone(&self.lobby);

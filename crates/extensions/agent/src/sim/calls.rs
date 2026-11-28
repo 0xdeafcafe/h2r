@@ -2157,6 +2157,40 @@ impl hooks::Feature for CallsFeature {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        use guest_layout::points;
+
+        for point in [
+            &points::STRUCTURE_BSP_DEACTIVATE,
+            &points::STRUCTURE_BSP_ACTIVATE,
+            &points::BARREL_PROJECTILE,
+            &points::GAME_TICK,
+            &points::OPTIONS_NEW,
+            &points::OPTIONS_QUEUE,
+        ] {
+            b.calls_guest(point);
+        }
+        for (addr, name) in [
+            (addr::PLACEMENT_NEW, "agent_placement_new"),
+            (addr::OBJECT_NEW, "agent_object_new"),
+            (addr::OBJECT_DELETE, "agent_object_delete"),
+            (addr::OBJECT_SET_POSITION, "agent_object_set_position"),
+            (addr::PLAYER_SET_FACING, "agent_player_set_facing"),
+            (addr::PLAYER_SET_UNIT, "agent_player_set_unit"),
+            (addr::PLAYER_PLACE_NEAR, "agent_player_place_near"),
+            (addr::SOUND_START_AT_MARKER, "agent_sound_start_at_marker"),
+            (addr::RECORDING_PLAYER, "agent_recording_player"),
+            (addr::UNIT_ADD_WEAPON, "agent_unit_add_weapon"),
+            (0x001d_bc80, "agent_animation_overlay"),
+            (0x001d_b170, "agent_animation_action"),
+            (0x001d_aea0, "agent_animation_resolve"),
+            (0x0013_8640, "options_players"),
+            (0x0013_8180, "options_check"),
+            (0x0019_d220, "variant_defaults"),
+            (0x0005_93e0, "leave_sessions"),
+            (0x0018_f1c0, "request_mainmenu"),
+        ] {
+            b.calls_guest_at(addr, name);
+        }
         let q = Arc::clone(&self.0);
         b.snapshot(hooks::SnapshotPolicy::forbid_while(move || {
             lock(&q).live()

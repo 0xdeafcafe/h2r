@@ -9,6 +9,8 @@
 use super::*;
 use crate::sim_objects::alu::cmp16;
 
+pub const GUEST_CALLS: &[u32] = &[MERGE, UNLOCK, LOCK, KEEP, ENTITIES.remove, CONSTRAINTS.remove];
+
 pub(super) const MERGE_SITES: &[u32] = &[0x30f6dd, 0x30f6e9, 0x30f6ef];
 pub(super) const ENTITY_RELEASE_SITES: &[u32] = &[0x30fc5f, 0x30fc79, 0x30fc90];
 pub(super) const CONSTRAINT_RELEASE_SITES: &[u32] = &[0x30cdd2, 0x30cdec, 0x30ce03];

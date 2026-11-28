@@ -365,6 +365,9 @@ impl hooks::Feature for Options {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest(&points::UI_LIST_SKIN);
+        b.calls_guest(&points::PANE_SHADER_ADD);
+        b.calls_guest(&points::EMBLEM_WIDGET_SET);
         b.raw().after(
             &points::RECENT_PLAYERS_BUILD,
             "restore bot display names in the recent history rows",

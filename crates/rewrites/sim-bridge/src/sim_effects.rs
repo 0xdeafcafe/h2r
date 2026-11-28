@@ -40,6 +40,9 @@ fn count_outside(name: &'static str) {
 
 /// Register and install every port.
 pub(crate) fn install(b: &mut Builder) {
+    for &(_, calls) in engine::sim_effects::GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
+    }
     for port in ports() {
         crate::shadow::register(port.point.name, GROUP, port.point, true);
         install_port(b, port);

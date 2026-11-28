@@ -215,6 +215,18 @@ impl hooks::Feature for Rules {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        crate::ui_kit::dialog_tag::declare_guest(b);
+        crate::rules::world::vehicles::declare_guest(b);
+        crate::rules::world::pick::declare_guest(b);
+        crate::rules::world::objects::declare_guest(b);
+        crate::rules::world::loadout::declare_guest(b);
+        crate::rules::world::audio::declare_guest(b);
+        crate::rules::start_line::declare_guest(b);
+        crate::rules::runtime::work::declare_guest(b);
+        crate::rules::roles::declare_guest(b);
+        crate::rules::objectives::declare_guest(b);
+        crate::rules::guest::declare_guest(b);
         use std::sync::atomic::Ordering;
         // The placement `set_loadout` builds each weapon in
         // (`super::world::loadout`).

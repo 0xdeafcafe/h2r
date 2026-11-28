@@ -873,6 +873,16 @@ impl hooks::Feature for LoadedMark {
         hooks::Manifest::new("level-boot", "Level boot loaded mark").doc("docs/runtime/level-boot.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
+        for (addr, name) in [
+            (OPTIONS_NEW, "options_new"),
+            (OPTIONS_PLAYERS, "options_players"),
+            (OPTIONS_CHECK, "options_check"),
+            (OPTIONS_QUEUE, "options_queue"),
+            (VARIANT_DEFAULTS, "variant_defaults"),
+            (REQUEST_MAINMENU, "request_mainmenu"),
+        ] {
+            b.calls_guest_at(addr, name);
+        }
         let req = self.0.clone();
         b.game().on_start("loaded mark", move |o| {
             if loaded_at().is_some() {

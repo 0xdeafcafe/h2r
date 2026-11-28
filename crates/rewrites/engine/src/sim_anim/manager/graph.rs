@@ -7,6 +7,8 @@ use crate::sim_physics::{arithmetic, byte, logic};
 
 mod lookup;
 
+pub const GUEST_CALLS: &[u32] = &[0x1dd9d0, 0x1dafc0, 0x1dd840, 0x1236f0, 0x1daea0, 0x1dd7c0];
+
 pub(super) const BODIES: &[Body] = &[
     body!(0x1daea0, 0x1daf26, &[0x1daf1f], element),
     body!(0x1dd560, 0x1dd5c3, &[], find_record),

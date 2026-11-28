@@ -16,6 +16,21 @@ use serde_json::{Value, json};
 
 mod checkpoint;
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::UI_LEAVE_SESSIONS);
+    b.calls_guest_at(CREATE_SQUAD, "host_lobby_retail_create_squad");
+    b.calls_guest(&points::BROWSER_CREATE_SQUAD);
+    b.calls_guest(&points::LOBBY_MODE_SET);
+    b.calls_guest(&points::LOBBY_SET_MAP);
+    b.calls_guest_at(level_boot::VARIANT_DEFAULTS, "host_lobby_retail_variant_defaults");
+    b.calls_guest_at(SET_VARIANT.base, "host_lobby_retail_set_variant");
+    b.calls_guest_at(CONTROLLER_COUNTDOWN, "host_lobby_retail_controller_countdown");
+    b.calls_guest_at(MACHINE_LOAD_REQUEST, "host_lobby_retail_machine_load_request");
+    b.calls_guest_at(LEAVE_SESSIONS, "host_lobby_retail_leave_sessions");
+    b.calls_guest_at(level_boot::REQUEST_MAINMENU, "host_lobby_retail_request_mainmenu");
+    b.calls_guest(&points::LOBBY_START_STATE);
+}
+
 const CREATE_SQUAD: u32 = 0x0005_9890;
 /// Retail lifecycle teardown, also used before a checkpoint scenario load.
 pub(crate) const LEAVE_SESSIONS: u32 = 0x0005_93e0;

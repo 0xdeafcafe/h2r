@@ -41,6 +41,11 @@ use crate::list_class::{
 };
 use crate::ui_kit::view::{Art, Justify, Kind, View};
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::SCREEN_TAG_BY_ID);
+    b.calls_guest_at(SCREEN_MESSAGE, "ui_kit_dialog_tag_screen_message");
+}
+
 /// A `wgit` root's flags (`+0`): bits 4, 3 and 0 pick header layouts 1, 2
 /// and 3 (`0x22fda6`, `tags::ui::Screen::header_layout`).
 pub const LAYOUT_BITS: u32 = 0x19;

@@ -33,6 +33,14 @@ use crate::sim_objects::{Cx, Next, Result};
 use runtime::{CpuAbi, Guest};
 use ::sim_objects::functions::{ExportCursor, ExportStop};
 
+pub const GUEST_CALLS: &[u32] = &[
+    OVERRIDE,
+    points::OBJECT_FUNCTION_IMPORT.base,
+    EVALUATE,
+    points::OBJECT_FUNCTION_VALUE.base,
+    FUNCTION,
+];
+
 /// Scripted override lookup `(name, value, out) -> al`, object in `ebx`.
 const OVERRIDE: u32 = 0x0010_aac0;
 /// The export evaluator.

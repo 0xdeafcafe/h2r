@@ -76,6 +76,9 @@ impl Feature for SimNative {
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         sim::set_simd(simd_on(b.switches()));
+        for &(_, calls) in engine::sim_native::GUEST_CALL_LISTS {
+            b.calls_guest_slice(calls);
+        }
         // The hand ports at points no subsystem body owns: the transform
         // composition, the root transform and the pose matrix, reached
         // from guest callers outside the object bodies.
@@ -228,6 +231,9 @@ pub(crate) fn owns_anim(addr: u32) -> bool {
 }
 
 fn install_anim(b: &mut Builder, exports: &[AnimBody]) {
+    for &(_, calls) in engine::sim_anim::GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
+    }
     install_anim_bodies(b, exports);
     install_anim_points(b);
     observe_anim_invalidate(b);

@@ -223,6 +223,7 @@ impl State {
 }
 
 pub(super) fn install(b: &mut Builder) {
+    b.calls_guest(&points::VIEW_WINDOW_BUILD);
     let state = Arc::new(Mutex::new(State::default()));
     let entry_state = Arc::clone(&state);
     b.raw()

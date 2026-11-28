@@ -812,6 +812,12 @@ impl hooks::Feature for CoopPlayers {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        crate::coop_players::save::declare_guest(b);
+        b.calls_guest(&points::PLAYER_PLACE_NEAR);
+        b.calls_guest(&points::PLAYER_SPAWN);
+        b.calls_guest(&points::SPAWN_LOCATION_FREE);
+        b.calls_guest(&points::PLAYER_SPAWN_LOCATION);
+        b.calls_guest(&points::PLAYER_UPDATE);
         // +0 a gather's spot, +0x10 a respawn's.
         let scratch = b.guest_alloc(0x20, Permissions::RW)?;
 

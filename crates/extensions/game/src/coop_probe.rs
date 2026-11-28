@@ -953,6 +953,9 @@ impl hooks::Feature for Probe {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest(&points::GAME_TICK);
+        b.calls_guest(&points::LOBBY_SET_MAP);
+        b.calls_guest(&points::LOBBY_SET_DIFFICULTY);
         // The peer-count refusal: show one peer from the start's entry to
         // OPTIONS_NEW.
         let st = Arc::clone(&self.state);

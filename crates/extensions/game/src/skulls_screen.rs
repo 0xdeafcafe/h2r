@@ -854,6 +854,9 @@ impl hooks::Feature for DifficultyPage {
         .doc("docs/game/skulls.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        b.calls_guest(&guest_layout::points::DIFFICULTY_ROW_CHOSEN);
+        b.calls_guest(&guest_layout::points::OPEN_SCREEN);
         let scratch = b.guest_alloc(0x1000, Permissions::RW)?;
         self.flow.scratch.set(scratch).ok();
         SKULLS_STORE.set(Arc::clone(&self.store)).ok();

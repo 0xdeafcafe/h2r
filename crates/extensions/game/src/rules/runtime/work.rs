@@ -126,3 +126,7 @@ pub async fn run_work(
     shared.reentry.store(false, Ordering::SeqCst);
     Ok(Ret::new(r?.eax, 0))
 }
+
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest(&points::GAME_TICK);
+}

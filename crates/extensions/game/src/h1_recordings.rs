@@ -108,6 +108,8 @@ impl Feature for Playback {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest(&UNIT_APPLY_CONTROL);
+        b.calls_guest_at(UNIT_ACTION, "h1_recordings_unit_action");
         b.raw()
             .before(&UNIT_APPLY_CONTROL, "apply a recorded unit control", |c| {
                 {

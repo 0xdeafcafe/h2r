@@ -41,6 +41,23 @@ use crate::map_select::Catalogue;
 
 // ---- the retail routines' parts ----
 
+pub(crate) fn declare_guest(b: &mut hooks::Builder) {
+    b.calls_guest_at(LOBBY_CHOICES_CLEAR, "lobby_tabs_switch_lobby_choices_clear");
+    b.calls_guest(&points::LOBBY_MODE_SET);
+    b.calls_guest_at(CUSTOM_SETUP, "lobby_tabs_switch_custom_setup");
+    b.calls_guest_at(CAMPAIGN_DIFFICULTY_READ, "lobby_tabs_switch_campaign_difficulty_read");
+    b.calls_guest_at(LOBBY_DIFFICULTY_HOLD, "lobby_tabs_switch_lobby_difficulty_hold");
+    b.calls_guest(&points::LOBBY_SET_DIFFICULTY);
+    b.calls_guest_at(MATCHMAKING_COMMIT, "lobby_tabs_switch_matchmaking_commit");
+    b.calls_guest_at(LOBBY_HOPPER_SET, "lobby_tabs_switch_lobby_hopper_set");
+    b.calls_guest_at(LOBBY_CHOICES_PUBLISH, "lobby_tabs_switch_lobby_choices_publish");
+    b.calls_guest(&points::PLAYLIST_REMEMBER);
+    b.calls_guest(&points::HOPPER_LISTED);
+    b.calls_guest(&points::QUICKMATCH_HOPPER);
+    b.calls_guest(&points::LOBBY_START_STATE);
+    b.calls_guest(&points::LOBBY_SET_MAP);
+}
+
 /// Clears the lobby's choices (the hopper, campaign, map and difficulty
 /// globals at `0x54e7b8..0x54e7c8`) and, on the leader's console,
 /// publishes the cleared choice. Every Switch To press and the playlist

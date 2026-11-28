@@ -841,6 +841,20 @@ fn original(rt: &runtime::Runtime, addr: u32) -> Option<Arc<runtime::exec::Origi
     o.map(Arc::new)
 }
 
+pub struct GuestCalls;
+
+impl hooks::Feature for GuestCalls {
+    fn manifest(&self) -> hooks::Manifest {
+        hooks::Manifest::new("community-variant-calls", "Retail community variants guest calls").always_on()
+    }
+
+    fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
+        b.calls_guest_at(BUILTINS_LOAD, "community_variants_builtins_load");
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        Ok(())
+    }
+}
+
 /// Install the three hooks. A missing original skips its hook and says so.
 pub fn install(rt: &runtime::Runtime) -> anyhow::Result<()> {
     install_with_live(rt, None)

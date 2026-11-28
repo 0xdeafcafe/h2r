@@ -546,6 +546,30 @@ fn announce(seen: &AtomicBool, name: &str) {
     }
 }
 
+struct LayoutGuestCalls;
+
+impl hooks::Feature for LayoutGuestCalls {
+    fn manifest(&self) -> hooks::Manifest {
+        hooks::Manifest::new("layout-guest-calls", "Retail layout guest calls").always_on()
+    }
+
+    fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
+        b.calls_guest_at(video_screen::OPEN_SCREEN, "layout_glue_open_screen");
+        b.calls_guest_at(custom_games::OK_DIALOG, "layout_glue_ok_dialog");
+        b.calls_guest_at(LIST_SELECT, "layout_glue_list_select");
+        b.calls_guest_at(SCREEN_TAG, "layout_glue_screen_tag");
+        b.calls_guest_at(SCREEN_REFRESH, "layout_glue_screen_refresh");
+        b.calls_guest_at(speaker_row::DATUM_NEW, "layout_glue_datum_new");
+        b.calls_guest_at(TEXT_WIDGET_GET, "layout_glue_text_widget_get");
+        b.calls_guest_at(TEXT_SET, "layout_glue_text_set");
+        b.calls_guest_at(speaker_row::ADD_CHILD, "layout_glue_add_child");
+        b.calls_guest_at(speaker_row::ITEM_CTOR, "layout_glue_item_ctor");
+        b.calls_guest_at(speaker_row::SET_PLAYER, "layout_glue_set_player");
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
+        Ok(())
+    }
+}
+
 /// Install every hook: the button layouts, and the rows of `model`
 /// (`crate::video_screen::model`): the controller options on Controls,
 /// the Video row on Settings and the screen it opens, and the camera hook
@@ -558,6 +582,7 @@ pub fn install(
     model: Option<Arc<Model>>,
     theater: Option<crate::theater_ui::Theater>,
 ) -> anyhow::Result<()> {
+    registry.add(&LayoutGuestCalls)?;
     let has = |list, kind| {
         model
             .as_ref()

@@ -237,6 +237,9 @@ fn show(mem: &mut dyn GuestMemory, user: u32, text: &[u8]) -> Result<(), MemFaul
 }
 
 pub(super) fn register(b: &mut Builder) {
+    b.calls_guest_at(ATTACH_OBJECT, "h1_hud_text_prompts_attach_object");
+    b.calls_guest_at(HIDE_OBJECT, "h1_hud_text_prompts_hide_object");
+    b.calls_guest_at(DETACH_OBJECT, "h1_hud_text_prompts_detach_object");
     let candidates: Arc<Mutex<Candidates>> = Arc::new(Mutex::new([None; PLAYER_LIMIT]));
     let scan = Arc::clone(&candidates);
     b.raw()

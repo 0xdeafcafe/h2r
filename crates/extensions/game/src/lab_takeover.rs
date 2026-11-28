@@ -541,6 +541,9 @@ impl Feature for Driver {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::ui_kit::lifecycle::declare_guest(b);
+        crate::ui_kit::dialog_tag::declare_guest(b);
+        b.calls_guest(&points::UI_UPDATE);
         self.0
             .texts
             .base

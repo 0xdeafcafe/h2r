@@ -8,25 +8,25 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use hooks::{BuildError, Builder, Flow, Manifest, points};
 use hs::h1_ai_slots::{self, Operation};
 
-mod actors;
-mod auto_migration;
+pub(crate) mod actors;
+pub(crate) mod auto_migration;
 mod contact;
-mod follow;
+pub(crate) mod follow;
 mod follow_geometry;
-mod platoons;
+pub(crate) mod platoons;
 mod playfight;
 mod preference;
 mod reports;
-mod speech;
+pub(crate) mod speech;
 #[path = "h1_ai_control/squads.rs"]
-mod squad_control;
+pub(crate) mod squad_control;
 mod state;
 mod teleport;
 mod timers;
-mod uncover;
+pub(crate) mod uncover;
 mod uncover_limits;
-mod uncover_targetless;
-mod vehicles;
+pub(crate) mod uncover_targetless;
+pub(crate) mod vehicles;
 
 const NONE: u32 = u32::MAX;
 const AI_GROUP: u32 = 0x4000_0000;
@@ -57,6 +57,18 @@ impl hooks::Feature for AiControl {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        crate::h1_ai_control::vehicles::declare_guest(b);
+        crate::h1_ai_control::uncover_targetless::declare_guest(b);
+        crate::h1_ai_control::uncover::declare_guest(b);
+        crate::h1_ai_control::squad_control::declare_guest(b);
+        crate::h1_ai_control::speech::declare_guest(b);
+        crate::h1_ai_control::platoons::declare_guest(b);
+        crate::h1_ai_control::follow::declare_guest(b);
+        crate::h1_ai_control::auto_migration::declare_guest(b);
+        crate::h1_ai_control::actors::declare_guest(b);
+        b.calls_guest_at(EVAL_ARGUMENTS, "h1_ai_control_eval_arguments");
+        b.calls_guest_at(EVAL_RETURN, "h1_ai_control_eval_return");
+        b.calls_guest_at(SEE_OBJECT, "h1_ai_control_see_object");
         b.raw().before(
             &points::HS_DISCARDED_EVALUATE,
             "ported Halo 1 AI controls",
