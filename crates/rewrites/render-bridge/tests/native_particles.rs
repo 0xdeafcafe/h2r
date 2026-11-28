@@ -23,7 +23,7 @@ fn no_parent_update_skip() {
     for point in [EFFECT_LAYERED_A, EFFECT_LAYERED_B] {
         assert!(!plan.chains.contains_key(&point.base), "layered geometry belongs to transparents");
     }
-    for point in [FLARE_REFLECTION_DRAW, guest_layout::points::LIGHT_VOLUME_SPRITES] {
+    for point in [&FLARE_REFLECTION_DRAW, &guest_layout::points::LIGHT_VOLUME_SPRITES] {
         assert!(plan.chains.contains_key(&point.base), "missing billboard producer {}", point.name);
     }
     assert!(!plan.chains.contains_key(&guest_layout::points::scene_effects::PARTICLE_EMIT_READY.base), "the walk answers or panics: no emitter hook");
