@@ -35,7 +35,7 @@ use render_bridge::native_map_work::{self, Stage as MapStage};
 use render_bridge::native_world::{Host, PartSet};
 use map::{Map, TagId};
 use native_render::camera::RenderCamera;
-use native_render::gpu::{DepthRule, GpuWorld, Image, PassStencil, PassViewport, WorldSelection};
+use native_render::gpu::{GpuWorld, Image, PassStencil, PassViewport, WorldSelection};
 use native_render::light_gpu::{LayeredImage, TextureDim};
 use native_render::load::{self, LoadedWorld};
 /// The decodes and the draw filter live in the renderer, where the editor
@@ -50,7 +50,6 @@ use native_render::stage_images::StageRefusal;
 use native_render::stage_images::{stage_image, with_blocks};
 use native_render::look::{self, Stage};
 use native_render::program::{self, MaterialProgram, ProgramSet, ViewInputs};
-use native_render::skip::StencilPlan;
 use native_render::world::{LightmapKey, Owner, World, WorldDraw};
 
 type LayeredImages = HashMap<(TagId, u32), LayeredImage>;
@@ -71,9 +70,6 @@ pub struct Ready {
     /// GPU lock. Testing scene ownership must never depend on lock contention.
     relit: AtomicBool,
     pub(crate) upload_device: Option<(wgpu::Device, wgpu::Queue)>,
-    /// The parts the native pass draws, with their shaders: what the skip
-    /// clears.
-    parts: Arc<PartSet>,
     /// Resident layer-3 parts in each rigid placement or cluster, in section order.
     section_parts: HashMap<Owner, Vec<u8>>,
     missing_opaque: HashMap<Owner, Vec<u8>>,
@@ -330,112 +326,6 @@ impl Host for Glue {
             }),
         });
     }
-
-    fn ask(&self, mem: &mut dyn GuestMemory, bsp: u32, scene_view: &frame_scene::View, plan: &StencilPlan, fades: &render_bridge::native_world::PlacementFades, claim_guest: bool) -> Result<native_render::skip::Cleared, &'static str> {
-        let ready = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            Arc::clone(current_ready(&state, mem).ok_or("world_pending")?)
-        };
-        // Everything here is extraction: the guest reads and the checks
-        // that can refuse, which decide what the guest skips. The render
-        // thread binds the worker-built resources and records the stage.
-        let planning = timeline::native::Timer::start(timeline::native::Stage::World, timeline::native::Metric::ExtractNs);
-        // The palettes the load expanded its palettized stage bitmaps
-        // through must still be the ones bound.
-        if !palettes_hold(&ready.palettes, &|s| stage_palette(&*mem, s)) {
-            return Err("palettes");
-        }
-        // The stencil the layer's draws take now, and how its items switch
-        // it (`skip::stencil_plan`).
-        let stencil = layer_stencil(&*mem).ok_or("stencil")?;
-        let drained_plan = native_render::skip::stencil_plan(&render_bridge::native_world::Mem(mem), native_render::skip::LIGHTMAP_LAYER)
-            .ok_or("stencil_plan")?;
-        if &drained_plan != plan { return Err("stencil_plan"); }
-        let stencil = pass_stencil(&stencil, plan).ok_or("stencil")?;
-        // The cull layer 3 starts in: what the passes that do not set
-        // `CULLMODE` inherit (`native_render::look::WorldPass::inherits_cull`).
-        let cull = layer_cull(&*mem).map(inherited_cull);
-        let factor = projection_factor();
-        let cull_camera = native_render::camera::display_camera(scene_view.camera, factor);
-        let frustum = GpuWorld::draw_frustum(&cull_camera.view_projection(), true);
-        let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX);
-        let run = crate::presents::presents().wrapping_add(1);
-        let (device, color, depth) = pipeline_target();
-        let time = native_render::layer_pass::render_time(&ReadMemory(mem));
-        let accumulation = accumulation_target(&ReadMemory(mem));
-        // The parts' selection, or why it does not draw: the GPU world not
-        // uploaded, a part or texaccum it cannot bind, an animation that
-        // does not read, pipelines still warming.
-        let select = |parts: &[(Owner, u8)], fades: Option<&render_bridge::native_world::PlacementFades>| -> Result<Arc<WorldSelection>, &'static str> {
-            let mut guard = ready.gpu();
-            let gpu = guard.as_mut().ok_or("gpu_pending")?;
-            configure_world(gpu, depth, cull, &stencil);
-            // The guest's list whole: the GPU culls it by the lens.
-            let mut selection = gpu.select_unculled(parts).ok_or("selection")?;
-            // The placements retail's LOD fade stipples.
-            if let Some(f) = fades && let Some(table) = f.table.as_deref() {
-                gpu.set_fades(&mut selection, &f.levels, table);
-            }
-            if !gpu.select_texaccum(&mut selection, accumulation) { return Err("texaccum"); }
-            gpu.animate_selection(&mut selection, time).map_err(|_| "animation")?;
-            gpu.prewarm_world(&device, color, depth, &selection).then(|| Arc::new(selection)).ok_or("warming")
-        };
-        let push = |selection| {
-            native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
-                slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view as u8 },
-                stage: Box::new(WorldPass {
-                    selection,
-                    ready: Arc::clone(&ready),
-                    camera: scene_view.camera,
-                    cull_camera,
-                    stencil: stencil.clone(),
-                    cull,
-                    token: view_token(run, view),
-                }),
-            });
-        };
-        // Sections only the wider display lens sees, flooded in.
-        if factor < 1.0 && let Some(visibility) = &scene_view.display_visibility && (!visibility.clusters.is_empty() || !visibility.placements.is_empty()) {
-            let sections = visibility.clusters.iter().map(|&id| Owner::Cluster(u32::from(id)))
-                .chain(visibility.placements.iter().copied().filter(|&id| {
-                    engine::render_loop::world_walk::fully_visible_placement(mem, bsp, id) == Some(true)
-                }).map(|id| Owner::Instance(u32::from(id))));
-            let parts = display_section_parts(sections, &ready.section_parts,
-                &ready.part_bounds.read().unwrap_or_else(|e| e.into_inner()), &frustum);
-            // Whole sections only, and none that samples an accumulation
-            // no stage wrote (`GpuWorld::display_complete_parts`).
-            let parts = ready.gpu().as_ref().map(|gpu| gpu.display_complete_parts(&parts)).unwrap_or_default();
-            if !parts.is_empty() && let Ok(selection) = select(&parts, None) {
-                push(selection);
-            }
-        }
-        if !claim_guest { return Err("display_only"); }
-        let (masks, cleared, selected) = {
-            let bounds = ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
-            render_bridge::native_world::plan_parts(
-                // Every loaded part of the guest's list: the GPU culls them.
-                &render_bridge::native_world::Mem(mem), &ready.parts, |owner, part| {
-                    bounds.contains_key(&(owner, part))
-                },
-            )
-            .ok_or("masks")?
-        };
-        if selected.is_empty() { return Err("part"); }
-        let counted = timeline::phase::enabled().then(|| selected.iter().map(|p| p.0).collect::<Vec<_>>());
-        let selection = select(&selected, Some(fades))?;
-        drop(planning);
-        if !masks.apply(&mut render_bridge::native_world::Mem(mem)) {
-            timeline::native::Stage::World.count(timeline::native::Metric::RefusedMasks, selected.len() as u64);
-            return Err("masks");
-        }
-        push(selection);
-        if let Some(owners) = counted {
-            crate::native_world_layers_glue::count_frontend(run, view, bsp,
-                timeline::native::WorldOpaque::Prereserved, owners);
-        }
-        Ok(cleared)
-    }
-}
 
 impl Glue {
     fn retire_stale_bsp(&self) {
@@ -894,12 +784,6 @@ fn display_section_parts(
     selected
 }
 
-/// The accumulation level layer 3 samples (target 1), when the bound
-/// surfaces hold one of the descriptor's size.
-fn accumulation_target(mem: &ReadMemory<'_>) -> Option<native_render::world_layers::Texaccum> {
-    native_render::world_layers::Texaccum::read(mem)
-}
-
 /// One view's world pass.
 struct WorldPass {
     selection: Arc<WorldSelection>,
@@ -908,7 +792,7 @@ struct WorldPass {
     /// The lens the GPU culls the selection by (`display_camera` at the
     /// view's projection factor).
     cull_camera: RenderCamera,
-    /// The stencil the pass draws with ([`pass_stencil`]).
+    /// The stencil the pass draws with, and the sections it marks.
     stencil: (gfx::state::StencilState, Vec<Owner>),
     /// The cull at the layer-3 call ([`inherited_cull`]; `None`: it did
     /// not read).
@@ -956,18 +840,6 @@ fn configure_world(
         stencil.marked = marked.clone();
     }
     gpu.set_stencil(stencil);
-}
-
-/// The stencil state layer 3 starts in: the guest's render-state shadow
-/// (`native_targets_glue::stencil_state`). `None` when it does not read.
-fn layer_stencil(mem: &dyn GuestMemory) -> Option<gfx::state::StencilState> {
-    crate::native_targets_glue::stencil_state(mem)
-}
-
-/// The `CULLMODE` and `FRONTFACE` layer 3 starts in, from the guest's
-/// render-state shadow (`native_targets_glue::cull_state`).
-fn layer_cull(mem: &dyn GuestMemory) -> Option<(gfx::state::CullMode, gfx::state::FrontFace)> {
-    crate::native_targets_glue::cull_state(mem)
 }
 
 /// The display lens over the retail one, for the one copy drawn: the
@@ -1091,32 +963,6 @@ fn encoded_world(
         }
     };
     gfx::external::ExternalEncoded { ranges, draws: count, passes, commands: Box::new(commands) }
-}
-
-/// The stencil the native pass draws layer 3 with, from the device's state
-/// as the layer starts (`now`) and how its items switch it (`plan`,
-/// `0x0004d640`/`0x0004d720`): the state and the sections drawn with mode
-/// 2's reference; `None` when that cannot be exact.
-///
-/// The native pass draws its parts before the layer's items and clears
-/// them, so their switches do not run. Without any switch, every item
-/// draws with `now`. With one, an item leaves mode 1, so `now` must be
-/// mode 1 for the items left to the guest to see what they would have: then the
-/// flags' mode 0 is the stencil off for every item, and otherwise a marked
-/// section draws with mode 1's state and reference `0xff` (mode 2), the
-/// rest with mode 1. Each part writes what its own item would have where
-/// it is drawn (`ALWAYS`; the depth test decides which part is last).
-fn pass_stencil(now: &gfx::state::StencilState, plan: &StencilPlan) -> Option<(gfx::state::StencilState, Vec<Owner>)> {
-    if !plan.switches {
-        return Some((*now, Vec::new()));
-    }
-    if !PassStencil::is_structure_mode(now) {
-        return None;
-    }
-    if plan.off {
-        return Some((gfx::state::StencilState { enable: false, ..*now }, Vec::new()));
-    }
-    Some((*now, plan.marked.clone()))
 }
 
 /// The palette bound at stage `stage` now, as the game records it
@@ -1398,7 +1244,7 @@ fn load_ready(
     if !send(StageReady::World(Arc::new(Ready {
         sun_world: Some(sun_world),
         relit: AtomicBool::new(gpu.has_relight()),
-        retire: Some(retire), part_bounds, bsp_tag: Some(bsp_tag), gpu: Mutex::new(Some(gpu)), parts: Arc::new(parts), section_parts, missing_opaque,
+        retire: Some(retire), part_bounds, bsp_tag: Some(bsp_tag), gpu: Mutex::new(Some(gpu)), section_parts, missing_opaque,
         layer3, pages: page_set,
         upload_device: Some((device.clone(), queue.clone())), palettes: decoder.used().clone(),
         fog: OnceLock::new(), water: OnceLock::new(), ocean: OnceLock::new(), layers: OnceLock::new(),
@@ -2118,138 +1964,6 @@ mod tests {
         assert_eq!(active_bsp_index(&m), Some(1));
         m.set_u32(globals, 0xffff_0000).unwrap();
         assert_eq!(active_bsp_index(&m), None, "-1: none active");
-    }
-
-    #[test]
-    fn the_pass_stencil_follows_the_items_switches() {
-        use gfx::state::{CompareFunc, StencilOp, StencilState};
-        let mode1 = StencilState {
-            enable: true,
-            func: CompareFunc::Always,
-            reference: 0,
-            read_mask: 0xff,
-            write_mask: 0xff,
-            fail: StencilOp::Keep,
-            depth_fail: StencilOp::Keep,
-            pass: StencilOp::Replace,
-        };
-        let other = StencilState { enable: true, func: CompareFunc::Equal, reference: 3, ..mode1 };
-        let none = StencilPlan::default();
-        assert_eq!(pass_stencil(&other, &none), Some((other, vec![])), "no switch: the state as it is");
-        let marked = StencilPlan { off: false, marked: vec![Owner::Cluster(4)], switches: true };
-        assert_eq!(pass_stencil(&mode1, &marked), Some((mode1, vec![Owner::Cluster(4)])));
-        assert_eq!(pass_stencil(&other, &marked), None, "a switch leaves mode 1, which the layer did not start in");
-        let object = StencilPlan { switches: true, ..StencilPlan::default() };
-        assert_eq!(pass_stencil(&mode1, &object), Some((mode1, vec![])), "an object's switch: mode 1 throughout");
-        let off = StencilPlan { off: true, marked: vec![], switches: true };
-        let (state, marked) = pass_stencil(&mode1, &off).unwrap();
-        assert!(!state.enable && marked.is_empty(), "mode 0: the stencil off");
-    }
-
-    /// The device's stencil state as `0x00015370` sets it for `mode`
-    /// (`engine::render::stencil::for_mode`); mode 0 only clears the
-    /// enable, over `before`.
-    fn device_mode(mode: u16, before: gfx::state::StencilState) -> gfx::state::StencilState {
-        use engine::render::stencil::{Compare, Op, for_mode};
-        use gfx::state::{CompareFunc, StencilOp, StencilState};
-        let op = |o| match o {
-            Op::Keep => StencilOp::Keep,
-            Op::Replace => StencilOp::Replace,
-        };
-        match for_mode(mode).expect("a mode the helper takes") {
-            None => StencilState { enable: false, ..before },
-            Some(s) => StencilState {
-                enable: s.enable,
-                func: match s.func {
-                    Compare::Equal => CompareFunc::Equal,
-                    Compare::NotEqual => CompareFunc::NotEqual,
-                    Compare::Always => CompareFunc::Always,
-                },
-                reference: s.reference,
-                read_mask: s.mask,
-                write_mask: s.write_mask,
-                fail: op(s.fail),
-                depth_fail: op(s.depth_fail),
-                pass: op(s.pass),
-            },
-        }
-    }
-
-    /// The stencil value a pixel keeps after the native pass draws
-    /// `owner`'s part over `stored` (depth passing), as the pass's
-    /// pipeline evaluates it: the device's state translated
-    /// (`PassStencil::from_device`, a D24S8 depth) with the owner's
-    /// reference (`PassStencil::reference_of`), `WorldPass::encode`'s.
-    fn native_write(state: &gfx::state::StencilState, marked: &[Owner], owner: Owner, stored: u8) -> u8 {
-        let mut s = PassStencil::from_device(state, wgpu::TextureFormat::Depth24PlusStencil8);
-        if s == PassStencil::default() {
-            return stored;
-        }
-        s.marked = marked.to_vec();
-        let reference = s.reference_of(owner) as u8;
-        let face = s.state.front;
-        let (read, write) = (s.state.read_mask as u8, s.state.write_mask as u8);
-        let passes = match face.compare {
-            wgpu::CompareFunction::Always => true,
-            wgpu::CompareFunction::Equal => reference & read == stored & read,
-            wgpu::CompareFunction::NotEqual => reference & read != stored & read,
-            other => panic!("not a compare the device's modes use: {other:?}"),
-        };
-        let op = if passes { face.pass_op } else { face.fail_op };
-        match op {
-            wgpu::StencilOperation::Keep => stored,
-            wgpu::StencilOperation::Replace => (stored & !write) | (reference & write),
-            other => panic!("not an op the device's modes use: {other:?}"),
-        }
-    }
-
-    /// What the game's layer 3 leaves in the stencil where a section's
-    /// item draws (`0x0004d640`, the draw, `0x0004d720`), against what the
-    /// native pass writes for its part, over every stored value; and the
-    /// device's state after the layer, which the native pass does not set
-    /// (the guest items left in the layer and the passes after it see the
-    /// state the layer started in): the same as the game's after its last
-    /// switching item, mode 1.
-    #[test]
-    fn the_native_stencil_writes_and_leaves_what_the_game_s_layer_3_does() {
-        let mode1 = device_mode(1, gfx::state::StencilState::default());
-        let marked = Owner::Cluster(4);
-        let plain = [Owner::Cluster(1), Owner::Instance(2)];
-        let cases = [
-            // (the layer's plan, the game's mode for the marked section and
-            // for the rest)
-            (StencilPlan { off: false, marked: vec![marked], switches: true }, 2, 1),
-            (StencilPlan { switches: true, ..StencilPlan::default() }, 1, 1),
-            (StencilPlan { off: true, marked: vec![], switches: true }, 0, 0),
-            (StencilPlan::default(), 1, 1),
-        ];
-        for (plan, marked_mode, plain_mode) in cases {
-            let (state, sections) = pass_stencil(&mode1, &plan).expect("mode 1 at the layer's start: drawn");
-            for stored in 0..=255u8 {
-                for (owner, mode) in std::iter::once((marked, marked_mode)).chain(plain.iter().map(|&o| (o, plain_mode))) {
-                    let game = device_mode(mode, mode1);
-                    let expect = if game.enable {
-                        let s = engine::render::stencil::for_mode(mode).unwrap().unwrap();
-                        if s.passes(stored) { s.after_pass(stored) } else { stored }
-                    } else {
-                        stored
-                    };
-                    assert_eq!(
-                        native_write(&state, &sections, owner, stored),
-                        expect,
-                        "{plan:?}: {owner:?} over {stored:#x} (game mode {mode})"
-                    );
-                }
-            }
-            // After the layer: the game's switching items end in mode 1
-            // (0x0004d720), and without a switch the state is the start's.
-            // The native pass sets no device state, so the device holds
-            // `mode1`, the start: equal either way.
-            let game_after = if plan.switches { device_mode(1, mode1) } else { mode1 };
-            assert_eq!(game_after, mode1, "{plan:?}");
-        }
-        // Mode 2's write is 0xff, mode 1's 0: the reference alone differs.
-        assert_eq!(device_mode(2, mode1), gfx::state::StencilState { reference: PassStencil::MARK as u8, ..mode1 });
     }
 
     /// A 2x2 level and its 1x1 mip as `assets` decodes a P8 image: the

@@ -6,8 +6,8 @@
 //! the frame block and the definition [`Blocks`] holds at addresses past
 //! guest RAM, read through the same `0x0004a1e0` port a light without a
 //! record takes (`Call::light` of `u32::MAX`), then the flag code's
-//! `pass_flags` with no shadow. The geometry it touches is the host's
-//! ([`HostDraw`]): the light passes' owner picks the parts, layers 12 and
+//! `pass_flags` with no shadow. The geometry it touches is the host's:
+//! the light passes' owner picks the parts, layers 12 and
 //! 13, from the sphere.
 
 use engine::light_constants as lc;
@@ -39,13 +39,6 @@ pub struct HostLight {
     pub origin: [f32; 3],
     pub radius: f32,
     pub constants: LightConstants,
-}
-
-/// What the host is asked to draw: each light's layers 12 and 13, in the
-/// order given, in the view whose target is `view_target`.
-pub struct HostDraw<'a> {
-    pub lights: &'a [HostLight],
-    pub view_target: [u32; 8],
 }
 
 fn put(bytes: &mut [u8], at: usize, word: u32) {

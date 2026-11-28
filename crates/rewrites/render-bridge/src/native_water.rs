@@ -2,12 +2,9 @@
 //! clusters and placements, then runs the ocean teardown after the edges.
 //! See docs/graphics/native-water-fog.md.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use native_render::camera::GuestRead;
-use native_render::skip::{self, Cleared, CURRENT_LAYER};
 
 use hooks::{BuildError, Builder, Feature, Manifest};
 
@@ -20,31 +17,13 @@ pub fn on(_: &hooks::Switches) -> bool {
 /// Bit 4 of `0x004b9fe0`: set, `0x0003c3c0(0, 0)` runs instead of the
 /// water setup and layer 6 does not draw (the lifted port's `0x0002c0ee`).
 pub const WATER_GATE: u32 = 0x004b_9fe0;
-/// The late passes' layer-6 call: the layer draw's return address
-/// (`[esp]` at its entry, the lifted port's `0x0002c11b` call). Other
-/// callers of the layer draw with layer 6 current are not the scene's
-/// water and stay on the D3D path.
-pub use scene_extract::late::SCENE_WATER_RETURN;
-/// The layer the skip draws.
-pub const WATER_LAYER: u32 = 6;
 
 /// What draws the water edge blend: boot's glue over the GPU world and
-/// the device. As the fog's ([`crate::native_fog::Host`]): plans the
-/// skip over a preview, reserves the replacement (recording on every
-/// copy before anything is surrendered), applies the mask edits and
-/// commits; the setup wrapper `0x0003ba90` is never skipped, so the
-/// replacement lands after it and before the water end.
+/// the device.
 pub trait Host: Send + Sync {
     fn draw_view(&self, _mem: &dyn GuestMemory, _key: frame_scene::ViewKey, _clusters: &[u16], _placements: &[u16]) {
         panic!("one_frame: missing water view producer");
     }
-
-    /// `left` takes why the items it does not clear keep their guest draw.
-    fn ask(&self, mem: &mut dyn GuestMemory, display_clusters: &[u16], left: &mut crate::native_layers::Left) -> Option<Cleared>;
-
-    /// One run of the layer's sorted entries, as the fog's
-    /// (`crate::native_fog::Host::ask_run`).
-    fn ask_run(&self, mem: &mut dyn GuestMemory, at: &crate::late_sorted::RunAt<'_>, left: &mut crate::native_layers::Left) -> crate::late_sorted::Run;
 }
 
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
@@ -53,128 +32,9 @@ pub(crate) fn draw_view(mem: &dyn GuestMemory, key: frame_scene::ViewKey, cluste
     host.draw_view(mem, key, clusters, placements);
 }
 
-/// Layer 6 held for its sorted entries (`crate::late_sorted`).
-static SORTED: Mutex<Option<crate::late_sorted::Deferred>> = Mutex::new(None);
-/// Bits cleared at the last layer 6, with each item's mask as it was
-/// left, until the next layer draw sets them back.
-static CLEARED: Mutex<Option<Pending>> = Mutex::new(None);
-
-use crate::native_fog::Pending;
-
-static WATER_VIEWS: AtomicU64 = AtomicU64::new(0);
-static WATER_DRAWN: AtomicU64 = AtomicU64::new(0);
-static WATER_ITEMS: AtomicU64 = AtomicU64::new(0);
-static WATER_GATED: AtomicU64 = AtomicU64::new(0);
-static WATER_WRONG_CALLER: AtomicU64 = AtomicU64::new(0);
-
 /// Installs the host (boot). Without one nothing is skipped.
 pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
-}
-
-/// Layer-6 calls seen, views replaced natively, items skipped, views the
-/// water gate left to the D3D path, calls from another caller.
-pub fn counts() -> (u64, u64, u64, u64, u64) {
-    (
-        WATER_VIEWS.load(Ordering::Relaxed),
-        WATER_DRAWN.load(Ordering::Relaxed),
-        WATER_ITEMS.load(Ordering::Relaxed),
-        WATER_GATED.load(Ordering::Relaxed),
-        WATER_WRONG_CALLER.load(Ordering::Relaxed),
-    )
-}
-
-/// Sets back the bits the last layer 6 cleared, on the items that still
-/// hold the mask it left.
-pub fn restore_pending(mem: &mut dyn GuestMemory) {
-    crate::native_fog::restore_from(&CLEARED, mem);
-}
-
-/// The observer before the layer draw, on any guest memory: the last
-/// layer 6's bits back, then this layer's skip. `ret` is the
-/// layer draw's return address (`[esp]` at entry).
-pub fn before_layer(mem: &mut dyn GuestMemory, ret: u32) {
-    restore_pending(mem);
-    crate::late_sorted::stale(&SORTED, &*mem);
-    if crate::native_fog::Mem(&mut *mem).read_u32(CURRENT_LAYER) != Some(WATER_LAYER) {
-        return;
-    }
-    WATER_VIEWS.fetch_add(1, Ordering::Relaxed);
-    let mut left = crate::native_layers::Left::default();
-    if claim(mem, ret, &mut left) {
-        crate::native_fog::count_late_kept(&crate::native_fog::Mem(&mut *mem), WATER_LAYER, &left);
-    }
-}
-
-/// The skip of one layer-6 call. `false` when the layer draws nothing (the
-/// water gate set); else what it did not clear keeps its guest draw under
-/// the cause named in `left`.
-fn claim(mem: &mut dyn GuestMemory, ret: u32, left: &mut crate::native_layers::Left) -> bool {
-    let m = crate::native_fog::Mem(mem);
-    if ret != SCENE_WATER_RETURN {
-        let n = WATER_WRONG_CALLER.fetch_add(1, Ordering::Relaxed);
-        if n % 1800 == 0 {
-            eprintln!(
-                "native-water: {} layer-6 calls from {ret:#010x}, not the late passes' ({:#010x}): left to the D3D path",
-                n + 1,
-                SCENE_WATER_RETURN
-            );
-        }
-        left.all(crate::native_layers::CALLER_CAUSE);
-        return true;
-    }
-    // The water gate (bit 4 of `0x004b9fe0`, the lifted port's
-    // `0x0002c0ee`): set, the wrapper does not draw and neither does the
-    // native pass. Unreadable, the D3D path.
-    match m.read_u32(WATER_GATE) {
-        Some(word) if word & 0x10 == 0 => {}
-        Some(_) => {
-            WATER_GATED.fetch_add(1, Ordering::Relaxed);
-            crate::scene_step::late_kept(&*m.0, WATER_LAYER as u8, false);
-            return false;
-        }
-        None => {
-            left.all("gate");
-            return true;
-        }
-    }
-    // The widened portal flood can reach water even when the retail list is empty.
-    let display = crate::scene_step::late_display_visibility(&*m.0, WATER_LAYER as u8);
-    let clusters = display.as_ref().map_or(&[][..], |extra| extra.whole_clusters.as_slice());
-    if clusters.is_empty() && skip::has_structure_items(&m, WATER_LAYER) != Some(true) {
-        crate::scene_step::late_kept(&*m.0, WATER_LAYER as u8, true);
-        left.all("object");
-        return true;
-    }
-    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
-        left.all("host");
-        return true;
-    };
-    let Some(cleared) = host.ask(&mut *m.0, clusters, left) else {
-        // Items beside a kept one: drawn per item over the sorted entries.
-        if crate::late_sorted::wants(left) && crate::late_sorted::defer(&SORTED, &m, WATER_LAYER, left) {
-            return false;
-        }
-        crate::scene_step::late_kept(&*m.0, WATER_LAYER as u8, true);
-        return true;
-    };
-    if cleared.items.is_empty() {
-        return true;
-    }
-    WATER_DRAWN.fetch_add(1, Ordering::Relaxed);
-    WATER_ITEMS.fetch_add(cleared.items.len() as u64, Ordering::Relaxed);
-    let views = WATER_VIEWS.load(Ordering::Relaxed);
-    if views % 1800 == 1 {
-        let (v, d, i, g, w) = counts();
-        eprintln!("native-water: {d} of {v} layer-6 views drawn natively ({g} gated off, {w} other callers), {i} items skipped");
-    }
-    crate::native_fog::hold_cleared(&CLEARED, &m, cleared);
-    true
-}
-
-pub(crate) fn forget_pending() {
-    CLEARED.lock().unwrap_or_else(|e| e.into_inner()).take();
-    crate::late_sorted::forget(&SORTED);
 }
 
 pub struct NativeWater;

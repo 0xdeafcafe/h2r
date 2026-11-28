@@ -127,7 +127,7 @@ re-keys them.
 | Feature | Off | On | What a load drops |
 |---|---|---|---|
 | `occlusion` | stateless | section, no bytes | `occlusion::forget`: every view's streaks, last camera and depth, the armed capture, the captures in flight, the published depth frames (`MAILBOX`), the last grid. `Tracker::begin` already reset on a camera cut or when the frame went backwards. A load to a later frame with the camera close by kept streaks keyed by handles that may now name other objects |
-| `native-world` | stateless | section, no bytes | `native_world::forget_pending`: the layer-3 bits waiting to be set back at the next layer draw, without setting them (the loaded item lists are the loaded render's) |
+| `native-world` | stateless | section, no bytes | nothing: the section holds no bytes and keeps no pending state |
 | `native-objects` | stateless | section, no bytes | `native_objects::forget_pending`: as the world's |
 | `native-lights` | stateless (also when not placed with render-timing on) | section, no bytes | `native_lights::forget_runs`: the open run, the split light and the split layer's pending restore. `VIEW_TARGET` is asked for again at every view |
 | `native-transparents` | stateless | stateless | nothing: the open run and the objects drawn last one view (`new_view` forgets them), and it never writes guest memory |

@@ -139,10 +139,6 @@ pub(crate) static BSP_LOAD_PENDING: AtomicBool = AtomicBool::new(true);
 /// Discard host-side coverage and queued mask restores on activation or
 /// after boot restores guest RAM from a machine snapshot.
 pub fn reset() {
-    crate::native_world::forget_pending();
-    crate::native_fog::forget_pending();
-    crate::native_water::forget_pending();
-    crate::native_decorators::forget_pending();
     crate::native_objects::forget_pending();
     MAP.reset();
     BSP_GENERATION.fetch_add(1, Ordering::Release);

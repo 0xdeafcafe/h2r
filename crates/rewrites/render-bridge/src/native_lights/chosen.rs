@@ -29,14 +29,6 @@ pub struct ChosenLight {
     pub shadowed: bool,
 }
 
-/// What the host is asked to draw: each light's layers 12 and 13, in the
-/// order given, in the view whose target is `view_target`, as scene
-/// stages of E3 alone.
-pub struct ChosenDraw<'a> {
-    pub lights: &'a [ChosenLight],
-    pub view_target: [u32; 8],
-}
-
 /// `light`'s draw, `shadowed` when the renderer shadows it, or `None`
 /// when its constants are missing or its gel needs the guest's target-13
 /// producer.

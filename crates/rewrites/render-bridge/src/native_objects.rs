@@ -118,9 +118,6 @@ pub trait Host: Send + Sync {
     /// Start the tag-index load on map activation or a snapshot's first view.
     fn preload(&self, _mem: &dyn GuestMemory) {}
 
-    /// Draw objects reached only by the presentation lens into the display attachments.
-    fn draw_display_objects(&self, _mem: &mut dyn GuestMemory, _view: &View, _lod: LodDetail) {}
-
     /// Reserve and commit all of a sorted run (`run`, the walk's entries
     /// from slot `first`). `view` is the frame step's open view with the
     /// scene it is in ([`crate::scene_step`]): the camera, and each

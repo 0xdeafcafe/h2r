@@ -20,12 +20,7 @@
 //!   uploads its buffers and images. The first view of each frame takes
 //!   finished materials from this load. A set that is not resident is
 //!   tried again at the next view.
-//! - **Per view** ([`Host::holds`]): the ready materials whose guest
-//!   draws a skip leaves out without changing a render state held at the
-//!   layer-3 call (`decorators_load::skip_holds`).
-//! - **Per view** ([`Host::ask`]): the stencil and cull for the pipelines
-//!   (`decorators_gpu::DrawKey`), the skip over a preview (`clear_slots`),
-//!   then the masks and the stage pushed at the opaque slot.
+//! - **Per view** ([`Host::draw`]): the stage pushed at the opaque slot.
 //! - **The pass** (`DecoratorPass`): the view's constants and W clip from
 //!   the frame graph, and the pass's pipeline for the attachments' formats
 //!   under the view's stencil and cull. `decorators_gpu::bind` and
@@ -39,11 +34,11 @@ use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use frame_scene::decorator::DecalDecorator;
 use guest_layout::memory::GuestMemory;
 use map::{FourCC, Map, TagId};
-use native_render::decorators::{DECAL_LAYER, Material, Plan, clear_slots};
+use native_render::decorators::{DECAL_LAYER, Material, Plan};
 use native_render::decorators_gpu::{DecoratorTarget, DrawKey, MaterialGpu, bind, encode};
 use native_render::decorators_load::{
     DECORATOR_CLASSIFICATION, DecoratorLook, SetGeometry, SetRefusal, buffers, compile, decorator_look, set_geometry_with,
-    DecalStream, compile_decal, load_decal_streams, skip_holds, stage_images,
+    DecalStream, compile_decal, load_decal_streams, stage_images,
 };
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use native_render::stage::StageWork;
@@ -51,7 +46,7 @@ use native_render::gpu::{Image, PassViewport};
 use native_render::look::{self, Stage};
 use native_render::object_streams::{StreamElement, StreamFormats};
 use native_render::program::ViewInputs;
-use native_render::skip::{Cleared, LIGHTMAP_LAYER};
+use native_render::skip::LIGHTMAP_LAYER;
 use render_bridge::native_decorators::Host;
 
 use crate::native_world_glue::{ReadMemory, Ready, StageDecoder, StageImages, StagePalettes, State, current_ready};
@@ -595,22 +590,6 @@ impl Host for Glue {
         out
     }
 
-    fn holds(&self, mem: &dyn GuestMemory, ready: &HashSet<Material>) -> HashSet<Material> {
-        let mut out = HashSet::new();
-        if ready.is_empty() {
-            return out;
-        }
-        let Some(load) = self.ready(mem) else { return out };
-        let Some(looks) = load.decorators.get() else { return out };
-        let device_state = |slot: u32| crate::native_objects_glue::device_state::render_state(mem, slot);
-        for m in ready {
-            if matches!(looks.look(m), Some(Ok(look)) if skip_holds(look, &device_state)) {
-                out.insert(*m);
-            }
-        }
-        out
-    }
-
     fn draw(&self, mem: &dyn GuestMemory, plan: Plan) {
         let ready = self.ready(mem).expect("one_frame: decorator resources");
         let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).expect("one_frame: decorator view index");
@@ -621,51 +600,6 @@ impl Host for Glue {
             stage: Box::new(DecoratorPass { plan, ready, draw, token }),
         });
     }
-
-    fn ask(&self, mem: &mut dyn GuestMemory, plan: Plan) -> Option<Cleared> {
-        use timeline::native::{Metric, Stage};
-        let ready = self.ready(mem)?;
-        let looks = ready.decorators.get()?;
-        {
-            // Every batch's material is prepared.
-            let p = looks.prepared.lock().ok()?;
-            for b in &plan.batches {
-                p.depth.get(&b.material).copied().flatten()?;
-            }
-        }
-        let inherits_cull = plan.batches.iter().any(|b| matches!(looks.look(&b.material), Some(Ok(l)) if l.inherits_cull));
-        let read = ReadMemory(mem);
-        let draw = layer_draw(&*mem, inherits_cull)?;
-
-        // The skip over a preview: nothing touches the guest until the
-        // reservation has recorded on every copy.
-        let planning = timeline::native::Timer::start(Stage::World, Metric::PrepareNs);
-        let mut preview = native_render::skip::MaskPreview::new(&read)?;
-        let cleared = clear_slots(&mut preview, LIGHTMAP_LAYER, &plan.slots)?;
-        let masks = preview.finish()?;
-        let ranges = plan.slots.len();
-        if ranges == 0 || cleared.items.len() != ranges {
-            return None;
-        }
-        let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX);
-        let token = crate::native_world_glue::view_token(crate::presents::presents() + 1, view);
-        let pass = Box::new(DecoratorPass { plan, ready: Arc::clone(&ready), draw, token });
-        drop(planning);
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if !current_ready(&state, mem).is_some_and(|current| Arc::ptr_eq(current, &ready)) {
-            return None;
-        }
-        if !masks.apply(&mut render_bridge::native_decorators::Mem(mem)) {
-            Stage::World.count(Metric::RefusedMasks, ranges as u64);
-            return None;
-        }
-        native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
-            slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view as u8 },
-            stage: pass,
-        });
-        Some(cleared)
-    }
-}
 
 impl render_bridge::native_decal_decorators::Host for Glue {
     fn draw(&self, mem: &dyn GuestMemory, item: &DecalDecorator) -> Result<(), String> {

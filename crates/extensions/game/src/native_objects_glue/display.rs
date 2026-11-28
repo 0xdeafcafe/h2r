@@ -1,72 +1,8 @@
-//! Draw an object outside the authoritative gather when the mounted model
-//! determines the whole opaque layer without a guest render record.
+//! Plans detail substitutions for a run of an object's opaque parts from
+//! the mounted model.
 use super::*;
 use frame_scene::ItemKey;
 use render_bridge::native_scene_lists::{self, DisplayGeometry, LodDetail};
-
-impl Glue {
-    pub(super) fn draw_display_models(&self, mem: &mut dyn GuestMemory, view: &View, lod: LodDetail) -> Option<()> {
-        let visibility = view.display_visibility.as_ref()?;
-        let handles = &visibility.objects;
-        let (models, _) = self.load(mem)?;
-        if !super::model_palettes_hold(&*mem, &models) {
-            return None;
-        }
-        let entry = LayerEntry::read(mem);
-        if !entry.w_buffered { return None; }
-        let fog = device_state::fog_words(mem);
-        let specular = device_specular(mem);
-        // A guest camera's objects outside the gather lens's set are drawn
-        // whatever the view's own factor.
-        if !visibility.guest_lens && projection_factor() >= 1.0 { return None; }
-        let (gpu, color, depth) = crate::native_world_glue::pipeline_target();
-        let mut draws = Vec::new();
-        {
-            let mut gpu_models = models.lit.try_lock().ok()?;
-            let lit = gpu_models.as_mut()?;
-            let covers = models.coverage.read().ok()?;
-            for &handle in handles {
-                if crate::forge_controls::parked() == Some(handle) { continue; }
-                let Some((frame, model, sections)) = native_scene_lists::display_model(mem, handle, lod, None) else { continue };
-                if models.index.get(&(frame.definition as u16)) != Some(&model) { continue; }
-                let Some(cover) = covers.get(&TagId(model)) else { continue };
-                let start = draws.len();
-                let complete = sections.iter().all(|section| {
-                    let Some(parts) = cover.display_parts.get(&section.section) else { return false };
-                    parts.iter().all(|&(part, shader)| {
-                        let key = ItemKey { record: 0, shader, section: section.section, part,
-                            implementation: section.implementation };
-                        let Ok(mut draw) = lit.plan_scene(model, &frame, &key, &section.rows, &entry.states) else { return false };
-                        if layer_draw_fog(lit, model, &mut draw, &fog, specular).is_none() { return false; }
-                        draws.push((model, draw));
-                        true
-                    })
-                });
-                // Each object stands alone: one whose parts do not all plan
-                // or whose pipelines are still compiling is left out, and
-                // the rest draw.
-                if !complete
-                    || !lit.prewarm_draws(&gpu, color, depth, &draws[start..])
-                {
-                    draws.truncate(start);
-                }
-            }
-            if draws.is_empty() { return None; }
-        }
-        let texaccum = if draws.iter().any(|(_, d)| d.texaccum) {
-            Some(native_render::world_layers::Texaccum::read(&Ro(mem))?)
-        } else {
-            None
-        };
-        push_objects(u32::from(view.key.view), ObjectsPass { slot: frame_scene::ViewSlot::OpaqueBase, models, draws, texaccum: texaccum.map(|t| t.size) });
-        Some(())
-    }
-}
-
-/// The view's projection factor (display lens over the retail one).
-fn projection_factor() -> f32 {
-    crate::native_world_glue::projection_factor()
-}
 
 /// Plans detail substitutions, only for complete objects within one run:
 /// the run's draws with each such object's display detail in place of

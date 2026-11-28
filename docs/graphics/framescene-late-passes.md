@@ -32,11 +32,10 @@ The late passes run after the view's opaque block, after the first person's view
 
 ## Extraction
 
-The fog's and the water's glue (`boot::native_fog_glue`, `native_water_glue`) read the device's fog words, resolve each material's words over them and plan the skip. Then `render_bridge::scene_step::late_layer` writes the view's layer (with `scene_extract::late::layer_items`) and hands back the scene's copy. The pass is built from that copy: the parts it draws and each material's fog unit.
+The fog's and the water's glue (`boot::native_fog_glue`, `native_water_glue`) read the device's fog words, resolve each material's words over them and plan the skip. Then `render_bridge::scene_step::record_late` writes the view's layer into the scene. The pass is built from that copy: the parts it draws and each material's fog unit.
 
 - For mixed fog and water lists the guest sorts all the entries, and the native renderer offers indexed ranges at the geometry emitter with the handler's state bound.
 - The scene stage clears masks only for a fully accepted layer.
-- A layer whose gate does not hold, with no structure item, or that the glue leaves to the guest is written as the guest draws it (`late_kept`).
 - The frame step observes `RENDER_SCREEN_EFFECTS` for `PostParams`; `native_post`'s colour-pass and screen-effect hooks add their calls (`post_colour`, `post_effect`).
 
 ## Recording on the render thread

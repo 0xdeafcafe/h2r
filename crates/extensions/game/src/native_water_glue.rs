@@ -3,21 +3,17 @@
 //! the transparent parts' layer-6 passes at the load ([`load`]), and at
 //! the layer-6 call puts the view's water in the frame step's scene
 //! (`frame_scene::WaterState`) and pushes a stage that draws the scene's
-//! copy (`render_bridge::native_water`, `native_fog_glue::commit_late`).
+//! copy (`render_bridge::native_water`).
 //!
 //! A sampled render target is the frame graph's surface for its role
-//! (`TargetRef::Game`, [`sampled_targets`]), which the stage names
-//! (`native_render::Stage::samples`) and is handed in place. The resolver
-//! of its texture header at `+4` in the target descriptor (`0x004b4b58`,
-//! stride `0x98`), `0x0001dcc0`, requires a live surface at `+0x88` and a
-//! clear byte at `+0x95` ([`target_header`]). Engine texture 5 samples a
-//! copy of the bound colour for the view's own target.
+//! (`TargetRef::Game`), which the stage names
+//! (`native_render::Stage::samples`) and is handed in place. Engine
+//! texture 5 samples a copy of the bound colour for the view's own target.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use guest_layout::memory::GuestMemory;
-use engine::screen_effect::{TARGET_STRIDE, TARGETS};
 use render_bridge::native_water::Host;
 use map::{Map, TagId};
 use native_render::fog_gpu::{FogProgram, FogWords};
@@ -25,12 +21,10 @@ use native_render::look::{self, Stage};
 use native_render::program::ViewInputs;
 use native_render::water_gpu::{self, Supply, WaterSet, WATER_LAYER};
 use native_render::{Stage as FrameStage, StageWork};
-use frame_types::{Slot, TargetRef, TargetRole};
+use frame_types::{Slot, TargetRef};
 use native_render::world::{LightmapKey, Owner, World};
-use frame_scene::LatePart;
-use render_bridge::late_sorted::{Run, RunAt};
 
-use crate::native_world_glue::{ReadMemory, Ready, StageDecoder, StageImages, State, current_ready};
+use crate::native_world_glue::{Ready, StageDecoder, StageImages, State, current_ready};
 
 /// The water of one loaded world: what compiled, the parts the native
 /// pass draws, and the engine-texture supplies it needs per view.
@@ -55,29 +49,6 @@ pub struct WaterData {
     pub targets: Vec<u32>,
     /// Whether any pass samples the view's own target.
     pub samples_view: bool,
-    /// Each edge material's shader (tag index) with the implementation
-    /// each of its layer-6 passes binds: what skipping its guest draw is
-    /// checked against when a kept entry follows ([`WaterData::skip_holds`]).
-    pub implementations: HashMap<u16, Vec<tags::material::ResolvedImplementation>>,
-}
-
-impl WaterData {
-    /// As `native_fog_glue::FogView::skip_holds`, for layer 6.
-    pub fn skip_holds(&self, shader: u16, read: &dyn Fn(u32) -> Option<u32>) -> bool {
-        self.implementations
-            .get(&shader)
-            .is_some_and(|imps| imps.iter().all(|imp| native_render::layer_pass::skip_holds(imp, read)))
-    }
-}
-
-/// The embedded texture header returned by `0x0001dcc0` for a live target.
-pub(crate) fn target_header(mem: &dyn GuestMemory, target: u32) -> Option<u32> {
-    let descriptor = TARGETS.checked_add(TARGET_STRIDE.checked_mul(target)?)?;
-    let disabled = descriptor.checked_add(0x95)?;
-    if mem.u32(descriptor + 0x88).ok()? == 0 || mem.u8(disabled).ok()? != 0 {
-        return None;
-    }
-    Some(descriptor + 4)
 }
 
 /// Loads the water edge blend's passes over the world's transparent
@@ -99,7 +70,6 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let mut parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))> = Vec::new();
     let materials: Vec<u16> = world.transparents.iter().map(|t| t.material).collect::<BTreeSet<_>>().into_iter().collect();
     let mut pools = BTreeSet::new();
-    let mut implementations = HashMap::new();
     if !materials.is_empty() {
         if let Ok(mut lib) = tags::material::ShaderLibrary::read(map) {
             let rasterizer = map.tags().iter().find(|tag| tag.group.0 == *b"matg")
@@ -137,10 +107,6 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                 edge_materials += 1;
                 let compiled = lib.material(shader, None).map_err(|e| format!("material: {e}"))
                     .and_then(|mat| {
-                        // A water pass has one implementation (`supplied_layer_passes`).
-                        if let Some(imps) = native_render::fog_gpu::layer_implementations(&mat, WATER_LAYER, None) {
-                            implementations.insert(shader.0 as u16, imps);
-                        }
                         water_gpu::water_passes(&mat, rasterizer).map_err(|r| r.describe())
                     })
                     .and_then(|ps| {
@@ -247,7 +213,6 @@ pub fn load<R: std::io::Read + std::io::Seek>(
         part_set,
         targets,
         samples_view,
-        implementations,
     }
 }
 
@@ -286,24 +251,6 @@ struct Glue {
     state: State,
 }
 
-/// The frame targets of the render targets the passes sample, in
-/// `WaterData::targets`' order: each live ([`target_header`]) and named by
-/// its role's first surface, else `target_view`.
-fn sampled_targets(mem: &dyn GuestMemory, water: &WaterData) -> Result<Vec<TargetRef>, &'static str> {
-    water.targets.iter().map(|&t| frame_target(mem, t)).collect()
-}
-
-/// Render target `t`'s frame target, when it is live.
-fn frame_target(mem: &dyn GuestMemory, t: u32) -> Result<TargetRef, &'static str> {
-    target_header(mem, t).ok_or("target_view")?;
-    let role = TargetRole::Game(u8::try_from(t).map_err(|_| "target_view")?);
-    let header = render_bridge::native_targets::surface(role).ok_or("target_view")?;
-    match crate::native_targets_glue::target_ref(mem, header, true) {
-        r @ TargetRef::Game(_) => Ok(r),
-        _ => Err("target_view"),
-    }
-}
-
 impl Host for Glue {
     fn draw_view(&self, mem: &dyn GuestMemory, key: frame_scene::ViewKey, clusters: &[u16], placements: &[u16]) {
         let ready = {
@@ -324,121 +271,6 @@ impl Host for Glue {
         });
         render_bridge::scene_step::late_drawn(key, WATER_LATE_LAYER);
     }
-
-    fn ask(&self, mem: &mut dyn GuestMemory, display_clusters: &[u16], left: &mut render_bridge::native_layers::Left) -> Option<native_render::skip::Cleared> {
-        self.ask_at(mem, display_clusters, left, None, &mut Run::Refused)
-    }
-
-    fn ask_run(&self, mem: &mut dyn GuestMemory, at: &RunAt<'_>, left: &mut render_bridge::native_layers::Left) -> Run {
-        let mut run = Run::Refused;
-        self.ask_at(mem, &[], left, Some(at), &mut run);
-        run
-    }
-}
-
-impl Glue {
-    /// As the fog's (`native_fog_glue`): before the build, or for one run
-    /// of the sorted entries, whose outcome goes to `out`. The display
-    /// part stays the ask's before the build.
-    fn ask_at(
-        &self, mem: &mut dyn GuestMemory, display_clusters: &[u16], left: &mut render_bridge::native_layers::Left,
-        at: Option<&RunAt<'_>>, out: &mut Run,
-    ) -> Option<native_render::skip::Cleared> {
-        use timeline::native::{Metric, Stage};
-        let ready = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(ready) = current_ready(&state, mem) else { return crate::native_fog_glue::kept(left, "unloaded") };
-            Arc::clone(ready)
-        };
-        let Some((water, _)) = ready.water.get() else { return crate::native_fog_glue::kept(left, "unloaded") };
-        if water.parts.is_empty() {
-            return crate::native_fog_glue::kept(left, "no_parts");
-        }
-        let targets = match sampled_targets(mem, water) {
-            Ok(targets) => targets,
-            Err(cause) => return crate::native_fog_glue::refuse_view(left, WATER_LATE_LAYER, cause),
-        };
-        // The fog state, as the fog's.
-        let device_words = crate::native_fog_glue::device_fog_words(mem);
-        let Some(materials) = crate::native_fog_glue::resolve_materials(&water.words, &device_words) else {
-            unimplemented!("water: a fog word a material leaves to the render-state shadow does not read");
-        };
-        let pass = |selected, fogs| WaterViewPass {
-            ready: Arc::clone(&ready),
-            selected,
-            fogs,
-            samples_view: water.samples_view,
-            targets: targets.clone(),
-        };
-        if !display_clusters.is_empty() {
-            let selected = crate::native_fog_glue::display_late_part(mem, display_clusters, &water.part_set, WATER_LATE_LAYER, |_, _| true);
-            if let Some(selected) = selected {
-                crate::native_targets_glue::push(&*mem, Slot::AfterLights, pass(vec![selected], crate::native_fog_glue::late_fogs(&materials)));
-            }
-        }
-        let read = ReadMemory(mem);
-        let Some(mut preview) = native_render::skip::MaskPreview::new(&read) else { return crate::native_fog_glue::kept(left, "list") };
-        let (selected, cleared, run) = match at {
-            None => {
-                let Some((selected, cleared, refused)) = native_render::fog::clear_fog(&mut preview, WATER_LAYER as u32, &|item| {
-                    let accepted = water.part_set.get(&(item.owner, item.part)) == Some(&(item.shader));
-                    if !accepted {
-                        Stage::Water.count(Metric::Examined, 1);
-                        Stage::Water.count(Metric::RefusedOwnership, 1);
-                    }
-                    accepted
-                }) else { return crate::native_fog_glue::kept(left, "list") };
-                crate::native_fog_glue::count_late_refusals(WATER_LAYER as u32, refused, left);
-                (selected, cleared, None)
-            }
-            Some(at) => {
-                let Some(restore) = native_render::sorted_entries::cached_restore(&read) else {
-                    return crate::native_fog_glue::kept(left, "cached_state");
-                };
-                let state = native_render::sorted_entries::after_restore(&restore, &|_| None);
-                let Some(run) = native_render::fog::sorted_run(&read, WATER_LAYER as u32, &at.sorted, at.from, &|item| {
-                    if water.part_set.get(&(item.owner, item.part)) != Some(&item.shader) {
-                        Err("material")
-                    } else if !water.skip_holds(item.shader, &state) {
-                        Err("state")
-                    } else {
-                        Ok(())
-                    }
-                }) else { return crate::native_fog_glue::kept(left, "list") };
-                crate::native_fog_glue::run_stop(WATER_LAYER as u32, run.stop, left);
-                if run.drawn.is_empty() {
-                    *out = Run::Stopped;
-                    return None;
-                }
-                let cleared = native_render::skip::Cleared { layer: WATER_LAYER as u32, items: Vec::new() };
-                (run.drawn.clone(), cleared, Some((at, run)))
-            }
-        };
-        let Some(masks) = preview.finish() else { return crate::native_fog_glue::kept(left, "list") };
-        if selected.is_empty() {
-            return None;
-        }
-        // The view's water into the frame step's scene, the layer's
-        // earlier runs first; the stage draws the scene's copy of this run.
-        let prior = run.as_ref().map_or(&[][..], |(at, _)| at.prior);
-        let mut parts: Vec<LatePart> = prior.to_vec();
-        parts.extend(selected.iter().map(|item| LatePart { owner: item.owner, part: item.part }));
-        let Some(late) = render_bridge::scene_step::late_layer(&*mem, WATER_LATE_LAYER, true, device_words, &materials, &parts) else {
-            return crate::native_fog_glue::kept(left, "scene");
-        };
-        let fogs = crate::native_fog_glue::late_fogs(&late.materials);
-        let Some(this_run) = late.parts.get(prior.len()..) else { return crate::native_fog_glue::kept(left, "scene") };
-        let selected = crate::native_fog_glue::late_selected(this_run);
-        if !crate::native_fog_glue::commit_late(mem, &self.state, &ready, pass(selected, fogs), &masks) {
-            return crate::native_fog_glue::kept(left, "reservation");
-        }
-        render_bridge::scene_step::late_drawn(late.key, WATER_LATE_LAYER);
-        if let Some((_, run)) = run {
-            *out = Run::Drawn { slots: run.slots, entries: run.entries, parts: this_run.to_vec() };
-        }
-        Some(cleared)
-    }
-}
 
 /// The water's layer, as the scene names it.
 const WATER_LATE_LAYER: u8 = WATER_LAYER as u8;
@@ -511,39 +343,5 @@ impl FrameStage for WaterViewPass {
                 .map(StageWork::Draws)
         };
         work.unwrap_or_else(|why| unimplemented!("water: {why}"))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use guest_layout::memory::FlatMemory;
-
-    #[test]
-    fn target_header_uses_the_embedded_texture_of_a_live_target() {
-        let mut mem = FlatMemory::new(TARGETS, (2 * TARGET_STRIDE) as usize);
-        let descriptor = TARGETS + TARGET_STRIDE;
-        assert_eq!(target_header(&mem, 1), None);
-
-        mem.set_u32(descriptor + 0x88, 0x1000).unwrap();
-        mem.set_u8(descriptor + 0x94, 1).unwrap();
-        assert_eq!(target_header(&mem, 1), Some(native_render::object_nodes::TEXACCUM_HEADER));
-
-        mem.set_u8(descriptor + 0x95, 1).unwrap();
-        assert_eq!(target_header(&mem, 1), None);
-        assert_eq!(target_header(&mem, 2), None);
-    }
-
-    #[test]
-    fn a_sampled_target_is_its_roles_frame_target() {
-        let mut mem = FlatMemory::new(TARGETS, (0x20 * TARGET_STRIDE) as usize);
-        let descriptor = TARGETS + 0x16 * TARGET_STRIDE;
-        assert_eq!(frame_target(&mem, 0x16), Err("target_view"), "not made");
-        mem.set_u32(descriptor + 0x88, 0x1000).unwrap();
-        let header = descriptor + render_bridge::native_targets::TARGET_SURFACE;
-        mem.set_u32(header + 0x0c, (0x12 << 8) | (2 << 4)).unwrap();
-        mem.set_u32(header + 0x10, 639 | (479 << 12) | (39 << 24)).unwrap();
-        assert_eq!(frame_target(&mem, 0x16), Ok(TargetRef::Game(0x16)));
-        assert_eq!(frame_target(&mem, 0x100), Err("target_view"), "past the table");
     }
 }

@@ -4,11 +4,9 @@ mod host;
 mod materials;
 pub mod models;
 mod residency;
-mod scene;
-mod tiles;
 
 use crate::native_gels_glue::Binding;
-use std::collections::{BTreeMap, HashMap, HashSet, btree_map::Entry};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -25,7 +23,7 @@ use native_render::light_look::{
     DIFFUSE_LAYER, LightInputs, LightProgram, LightStage, SPECULAR_LAYER,
 };
 use native_render::light_models::LightModels;
-use native_render::lights::{Light, LightConstants};
+use native_render::lights::LightConstants;
 use native_render::look;
 use native_render::program::InheritedCull;
 use native_render::program::ViewInputs;
@@ -41,15 +39,11 @@ use crate::native_world_glue::{
 
 struct Glue {
     state: State,
-    /// What preparation returned, by reason ([`Tally`]).
-    tally: Mutex<Tally>,
     /// The map's model parts for object entries ([`models`]).
     models: models::Loader,
     /// A live edit's image refresh is running ([`Glue::refresh_edits`]);
     /// edits wait in the queue until it ends, so they apply in order.
     refreshing: Arc<std::sync::atomic::AtomicBool>,
-    /// The held run of slot 4's lights ([`tiles`]).
-    run: Mutex<tiles::Run>,
 }
 
 /// Why a native light plan declined a request.
@@ -57,8 +51,6 @@ struct Glue {
 pub enum Keep {
     /// The world (or its lights' part) is not loaded.
     NoWorld,
-    /// The hook did not compute the light's constants.
-    NoConstants,
     /// A part it meets has no material (its shader does not read).
     NoMaterial,
     /// The BSP worker has yet to publish this variant.
@@ -69,8 +61,6 @@ pub enum Keep {
     /// A texture a pass samples did not load: which.
     Unloaded(&'static str),
     Unsupported(&'static str),
-    /// A scene-caster refusal category reported by `native_shadows`.
-    Shadow(&'static str),
     /// The map's model parts for `what` are still loading.
     Loading(&'static str),
 }
@@ -98,94 +88,13 @@ impl std::fmt::Display for Keep {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Keep::NoWorld => f.write_str("the world's lights are not loaded"),
-            Keep::NoConstants => f.write_str("no constants from the hook"),
             Keep::NoMaterial => f.write_str("meets a part without a material"),
             Keep::MaterialPending => f.write_str("light material preparation pending"),
             Keep::Refused(why) => write!(f, "pass refused: {why}"),
             Keep::Unloaded(what) => write!(f, "samples an unloaded {what}"),
             Keep::Unsupported(why) => f.write_str(why),
-            Keep::Shadow(why) => write!(f, "scene caster refused: {why}"),
             Keep::Loading(what) => write!(f, "{what} loading"),
         }
-    }
-}
-
-/// Host planning decisions between summaries.
-pub const SUMMARY_EVERY: u64 = 1800;
-const REFUSAL_DETAIL_LIMIT: usize = 32;
-
-/// Whole-light, scene-group and resolved-layer preparation attempts. One
-/// light can reach more than one path. Per-emission GPU results are separate.
-#[derive(Debug, Default)]
-pub struct Tally {
-    pub asked: u64,
-    pub planned: u64,
-    pub shader_gels: u64,
-    pub kept: BTreeMap<Keep, u64>,
-    refusal_details: usize,
-    other_refusals: u64,
-}
-
-impl Tally {
-    /// Counts one answer; returns what to say on stderr: a reason the first
-    /// time it keeps a light, and every [`SUMMARY_EVERY`] lights the
-    /// counts.
-    pub fn count(&mut self, answer: Result<(), Keep>) -> Vec<String> {
-        self.asked += 1;
-        let mut say = match answer {
-            Ok(()) => {
-                self.planned += 1;
-                Vec::new()
-            }
-            Err(k) => self.count_kept(k),
-        };
-        if self.asked % SUMMARY_EVERY == 0 {
-            say.push(self.summary());
-        }
-        say
-    }
-
-    /// Counts a reason a light is not drawn natively; the line to
-    /// say the first time.
-    pub fn count_kept(&mut self, k: Keep) -> Vec<String> {
-        match self.kept.entry(k) {
-            Entry::Occupied(mut entry) => {
-                *entry.get_mut() += 1;
-                Vec::new()
-            }
-            Entry::Vacant(entry) => {
-                if matches!(entry.key(), Keep::Refused(_)) {
-                    if self.refusal_details >= REFUSAL_DETAIL_LIMIT {
-                        self.other_refusals += 1;
-                        return Vec::new();
-                    }
-                    self.refusal_details += 1;
-                }
-                let line = format!("native-lights: light plan declined: {}", entry.key());
-                entry.insert(1);
-                vec![line]
-            }
-        }
-    }
-
-    /// One line: lights asked, planned, and kept by reason, most first.
-    pub fn summary(&self) -> String {
-        let mut kept: Vec<_> = self.kept.iter().collect();
-        kept.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-        let mut kept: Vec<String> = kept.iter().map(|(k, n)| format!("{n} {k}")).collect();
-        if self.other_refusals != 0 {
-            kept.push(format!("{} other shader refusals", self.other_refusals));
-        }
-        format!(
-            "native-lights: {} of {} host planning requests accepted; declined: {}",
-            self.planned,
-            self.asked,
-            if kept.is_empty() {
-                "none".to_string()
-            } else {
-                kept.join(", ")
-            }
-        )
     }
 }
 
@@ -247,33 +156,11 @@ impl Glue {
         Ok(PreparedLight {
             ready,
             constants,
-            projection: None,
-            shadow_map: None,
-            frozen: None,
             draws,
             cull,
             scissor,
             binding,
         })
-    }
-
-    /// Resolve all the entries of a diffuse or specular group. The typed
-    /// light and the single-layer path use the same resident geometry and
-    /// material variants, including each object's pose at its sorted slot.
-    fn scene_light_draws(
-        &self,
-        mem: &dyn GuestMemory,
-        ready: &Ready,
-        group: &render_bridge::native_lights::SceneGroup,
-        c: &LightConstants,
-        produced_gel: bool,
-    ) -> Result<Vec<Planned>, Keep> {
-        self.gathered_draws(
-            mem, ready, usize::from(group.group.layer), c, produced_gel,
-            group.entries.iter().enumerate().map(|(i, e)| {
-                (e, group.rows.get(i).map_or(&[][..], Vec::as_slice))
-            }),
-        )
     }
 
     fn model_lights(
@@ -290,374 +177,12 @@ impl Glue {
             || crate::native_world_glue::scene_load_palettes(mem),
         ).ok_or(Keep::Loading("the map's model light parts"))
     }
-
-    fn gathered_draws<'a>(
-        &self,
-        mem: &dyn GuestMemory,
-        ready: &Ready,
-        layer: usize,
-        c: &LightConstants,
-        produced_gel: bool,
-        entries: impl Iterator<Item = (&'a LightEntry, &'a [Row])>,
-    ) -> Result<Vec<Planned>, Keep> {
-        let world = ready.lights.get().ok_or(Keep::NoWorld)?;
-        let mut model_lights = None;
-        let mut held = None;
-        // Runs of structure entries resolve together, as the sorted
-        // list's do; each object entry is a draw of its own (its rows).
-        let mut draws: Vec<Planned> = Vec::new();
-        let mut run = Vec::new();
-        // A flagged shader's entry before the frame's structure target
-        // copy: a pass of the layer with flag bit 20 would make the copy
-        // (`0x0003bea0`), which no native stage does.
-        let mut uncopied = false;
-        for (entry, rows) in entries {
-            let binding = entry.binding;
-            uncopied |= entry.state.shader_flag && entry.state.uncopied;
-            let selection = Some((binding.variant, binding.selector));
-            let aux = entry_state(mem, entry, &mut held)?;
-            if structure_key(entry).is_some() {
-                for (draw, flipped) in world.structure_entry(entry)? {
-                    run.push((layer, usize::from(binding.implementation), draw, selection, flipped));
-                }
-                continue;
-            }
-            if !run.is_empty() {
-                draws.extend(world.resolve_world_parts(c, run.drain(..), produced_gel)?);
-            }
-            let lights = model_lights
-                .get_or_insert_with(|| self.model_lights(mem, ready))
-                .as_ref()
-                .map_err(Clone::clone)?;
-            for mut planned in world.resolve_model(c, lights, layer, entry, rows, selection, produced_gel)? {
-                if let Some(model) = &mut planned.model {
-                    model.aux_depth = aux;
-                }
-                draws.push(planned);
-            }
-        }
-        if !run.is_empty() {
-            draws.extend(world.resolve_world_parts(c, run, produced_gel)?);
-        }
-        if uncopied && draws.iter().any(|p| p.compiled.program.copies_target) {
-            return Err(Keep::Unsupported(
-                "a flagged shader's pass with flag bit 20, before the frame's structure target copy",
-            ));
-        }
-        Ok(draws)
-    }
-
-    /// A shadow group's resolved draws with the state they take: its
-    /// constants (the dynamic light's, or the shadow's flags alone), its
-    /// projection and, for a receiver that samples one, the frozen map
-    /// `map` names. `typed_rect` is the target rectangle of a pass drawn
-    /// on explicit attachments.
-    #[allow(clippy::too_many_arguments)]
-    fn shadow_prepared(
-        &self,
-        mem: &dyn GuestMemory,
-        view: u32,
-        group: &render_bridge::native_lights::SceneGroup,
-        light: Option<LightConstants>,
-        map: ShadowMap,
-        typed_rect: Option<[u32; 4]>,
-        gel: Option<Binding>,
-    ) -> Result<PreparedLight, Keep> {
-        let layer = usize::from(group.group.layer);
-        if !matches!(layer, CASTER_LAYER | RECEIVER_LAYER | OPACITY_LAYER) {
-            return Err(Keep::Shadow(native_render::shadow_scene::Refusal::Layer.name()));
-        }
-        let shadow = group.group.pass.ok_or(Keep::Shadow(native_render::shadow_scene::Refusal::NoPass.name()))?;
-        let projection = group.group.projection;
-        let ready = self.ready(mem)?;
-        let world = ready.lights.get().ok_or(Keep::NoWorld)?;
-        let objects = group.entries.iter().any(|e| structure_key(e).is_none());
-        let model_lights = objects.then(|| self.model_lights(mem, &ready)).transpose()?;
-        let held = Held {
-            world,
-            models: model_lights.as_deref().map(|m| &m.models),
-        };
-        native_render::shadow_scene::plan_entries(
-            &group.group,
-            &group.entries,
-            &|e| group.rows_of(e),
-            &held,
-        )
-        .map_err(|why| Keep::Shadow(why.name()))?;
-        let mut draws: Vec<Planned> = Vec::new();
-        let mut run: Vec<(usize, WorldDraw, Option<(u8, u8)>, bool)> = Vec::new();
-        let mut state_held = None;
-        // A flagged shader's entry before the frame's structure target
-        // copy, as in `gathered_draws`.
-        let mut uncopied = false;
-        for e in &group.entries {
-            let imp = usize::from(e.binding.implementation);
-            uncopied |= e.state.shader_flag && e.state.uncopied;
-            let aux = entry_state(mem, e, &mut state_held)?;
-            if structure_key(e).is_some() {
-                // The entry's level of detail and pass, as the handler
-                // binds them (`selected_light_look`).
-                let selection = Some((e.binding.variant, e.binding.selector));
-                run.extend(
-                    world
-                        .structure_entry(e)?
-                        .into_iter()
-                        .map(|(draw, flipped)| (imp, draw, selection, flipped)),
-                );
-                continue;
-            }
-            if !run.is_empty() {
-                if layer == CASTER_LAYER {
-                    draws.extend(world.resolve_shadow_parts(std::mem::take(&mut run))?);
-                } else {
-                    draws.extend(world.resolve_receiver_parts(layer, std::mem::take(&mut run), gel.is_some())?);
-                }
-            }
-            let lights = model_lights.as_ref().ok_or(Keep::Loading("the map's model shadow parts"))?;
-            let mut planned = if layer == CASTER_LAYER {
-                world.resolve_shadow_model(lights, e, group.rows_of(e))?
-            } else {
-                world.resolve_receiver_model(lights, e, group.rows_of(e), layer, gel.is_some())?
-            };
-            for p in &mut planned {
-                if let Some(model) = &mut p.model {
-                    model.aux_depth = aux;
-                }
-            }
-            draws.extend(planned);
-        }
-        if !run.is_empty() {
-            if layer == CASTER_LAYER {
-                draws.extend(world.resolve_shadow_parts(run)?);
-            } else {
-                draws.extend(world.resolve_receiver_parts(layer, run, gel.is_some())?);
-            }
-        }
-        if uncopied && draws.iter().any(|p| p.compiled.program.copies_target) {
-            return Err(Keep::Unsupported(
-                "a flagged shader's pass with flag bit 20, before the frame's structure target copy",
-            ));
-        }
-        let constants = match light {
-            // A scene light's gel is drawn into target 13 ahead of its
-            // layers (`scene::Op::Gel`): its receivers sample it.
-            Some(constants) if constants.animated_gel && gel.is_none() => {
-                return Err(Keep::Unsupported(
-                    "an animated gel on a receiver",
-                ));
-            }
-            Some(constants) => constants,
-            None => LightConstants {
-                frame: [0; 36],
-                flags: shadow.flags,
-                colour_a: [0; 3],
-                colour_b: [0; 3],
-                mode: 0,
-                definition_flags: 0,
-                definition_8a: 0,
-                definition_80: 0,
-                falloff_0: 0,
-                gel: None,
-                animated_gel: false,
-            },
-        };
-        let needs_map = layer == RECEIVER_LAYER
-            && draws.iter().any(|draw| {
-                draw.compiled
-                    .program
-                    .stages
-                    .iter()
-                    .zip(draw.compiled.program.dims)
-                    .any(|(stage, dim)| {
-                        matches!(stage, LightStage::DepthShadow | LightStage::ColourMask)
-                            && dim.is_some()
-                    })
-            });
-        let (shadow_map, frozen) = if needs_map {
-            let projection = projection.ok_or(Keep::Shadow(native_render::shadow_scene::Refusal::NoProjection.name()))?;
-            let projection = std::array::from_fn(|n| projection[n / 4][n % 4]);
-            let kind = if shadow.colour_mask() {
-                native_render::shadow_gpu::MapKind::ColourMask
-            } else {
-                native_render::shadow_gpu::MapKind::Depth
-            };
-            match map {
-                ShadowMap::Latest => (None, Some(latest_receiver(view, projection, kind).ok_or(Keep::Shadow("target"))?)),
-                ShadowMap::Frozen(frozen) => (None, Some(frozen.ok_or(Keep::Shadow("target"))?)),
-            }
-        } else {
-            (None, None)
-        };
-        let mut prepared = self.prepare_planned(mem, Arc::clone(&ready), constants, draws, gel, typed_rect)?;
-        prepared.projection =
-            projection.map(|projection| std::array::from_fn(|n| projection[n / 4][n % 4]));
-        prepared.shadow_map = shadow_map;
-        prepared.frozen = frozen;
-        if prepared.draws.iter().any(|p| p.layer != layer) {
-            return Err(Keep::Unsupported(
-                "another layer's pass is in the shadow run",
-            ));
-        }
-        {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if !current_ready(&state, mem).is_some_and(|current| Arc::ptr_eq(current, &ready)) {
-                return Err(Keep::Unsupported("world changed during shadow preparation"));
-            }
-        }
-        Ok(prepared)
-    }
-}
-
-/// The scissor a light layer drawn alone takes: the whole target, cut by
-/// the view's rect when the pass records ([`RunPass::draws`]). The layer's
-/// target setter installs the viewport and resets the device scissor
-/// (docs/graphics/native-light-gather.md, step 3), and nothing sets one
-/// before the layer draws: no scissor holds a light's layers to its
-/// sphere (docs/graphics/native-light-tiles.md).
-const LAYER_SCISSOR: [u32; 4] = [0, 0, i32::MAX as u32, i32::MAX as u32];
-
-/// The caster layer drawn alone last: its view, projection and map kind,
-/// and the map its freeze records.
-struct LatestCaster {
-    view: u32,
-    projection: [u32; engine::shadow_constants::BLOCK_WORDS],
-    kind: native_render::shadow_gpu::MapKind,
-    frozen: scene::Frozen,
-}
-
-static LATEST: Mutex<Option<LatestCaster>> = Mutex::new(None);
-
-/// The frozen map of the caster layer drawn alone just before, if it
-/// belongs to this view, projection and map kind.
-fn latest_receiver(
-    view: u32,
-    projection: [u32; engine::shadow_constants::BLOCK_WORDS],
-    kind: native_render::shadow_gpu::MapKind,
-) -> Option<scene::Frozen> {
-    let latest = LATEST.lock().ok()?;
-    let latest = latest.as_ref()?;
-    (latest.view == view && latest.projection == projection && latest.kind == kind).then(|| latest.frozen.clone())
-}
-
-/// Where a receiver's frozen shadow map comes from.
-enum ShadowMap {
-    /// The caster layer drawn alone just before ([`latest_receiver`]).
-    Latest,
-    /// The caster of this light drawn from the scene, frozen on each copy
-    /// in the same sequence ([`scene::Frozen`]); `None` when the light has
-    /// no caster.
-    Frozen(Option<scene::Frozen>),
-}
-
-/// The parts the light passes hold, for [`native_render::light_scene`]:
-/// the world's structure parts in one stream (the world's buffers), each
-/// part's range there, for its own shader only; and the map's model parts
-/// ([`LightModels::part`]), a stream per model section.
-struct Held<'a> {
-    world: &'a LightsWorld,
-    models: Option<&'a LightModels>,
-}
-
-impl native_render::light_scene::Resident for Held<'_> {
-    /// The entry's part, or for visible subparts the span their native
-    /// ranges cover (a range that winds the other way draws with the front
-    /// face reversed, [`Planned::cull`]).
-    fn part(&self, e: &LightEntry) -> Option<native_render::light_scene::ResidentPart> {
-        if structure_key(e).is_none() {
-            let (_, wound) = self.models?.part_wound(e)?;
-            return Some(native_render::light_scene::ResidentPart {
-                stream: LightModels::stream(e),
-                indices: covering(wound.into_iter().map(|(r, _)| r))?,
-            });
-        }
-        let draws = self.world.structure_entry(e).ok()?;
-        let ranges = draws
-            .iter()
-            .map(|(d, _)| Some(d.first_index..d.first_index.checked_add(d.index_count)?))
-            .collect::<Option<Vec<_>>>()?;
-        Some(native_render::light_scene::ResidentPart {
-            stream: 0,
-            indices: covering(ranges.into_iter())?,
-        })
-    }
-}
-
-/// The span `ranges` cover, or `None` for none.
-fn covering(ranges: impl Iterator<Item = Range<u32>>) -> Option<Range<u32>> {
-    ranges.reduce(|a, b| a.start.min(b.start)..a.end.max(b.end))
-}
-
-/// The state an entry's draw takes (`frame_scene::EntryState`): the
-/// auxiliary state toggle's values for the current view when they read,
-/// a fade, and the structure's parameter block when it reads. Nothing
-/// else holds draw state, so skipping a handler leaves nothing behind.
-fn held_state(mem: &dyn GuestMemory) -> frame_scene::EntryState {
-    frame_scene::EntryState {
-        aux_depth: held_aux(mem).is_some(),
-        fade: true,
-        // A flagged shader asks for residency, which sets no state.
-        shader_flag: true,
-        structure: native_render::structure_parameters::read(&ReadMemory(mem)).is_some(),
-        // Whether the frame's copy is made is the entry's own; a pass with
-        // flag bit 20 is checked where the entry's draws resolve.
-        uncopied: false,
-    }
-}
-
-/// An entry's state (`frame_scene::EntryState`) as its draw takes it: the
-/// toggle's values for an object entry toggling the auxiliary state.
-/// `held` is asked once per layer. Every light and shadow layer draws
-/// through it.
-fn entry_state(
-    mem: &dyn GuestMemory,
-    entry: &LightEntry,
-    held: &mut Option<(frame_scene::EntryState, Option<frame_scene::AuxDepth>)>,
-) -> Result<Option<frame_scene::AuxDepth>, Keep> {
-    if entry.state.plain() {
-        return Ok(None);
-    }
-    let (now, values) = *held.get_or_insert_with(|| (held_state(mem), held_aux(mem)));
-    if entry.state.structure && !now.structure {
-        return Err(Keep::Unsupported("a flagged entry whose structure parameter block does not read"));
-    }
-    if !entry.state.aux_depth {
-        return Ok(None);
-    }
-    if structure_key(entry).is_some() {
-        return Err(Keep::Unsupported("a structure entry toggling the auxiliary state"));
-    }
-    values.map(Some).ok_or(Keep::Unsupported(
-        "an entry toggling the auxiliary state, whose values do not read",
-    ))
-}
-
-/// What the auxiliary state toggle sets for the current view.
-fn held_aux(mem: &dyn GuestMemory) -> Option<frame_scene::AuxDepth> {
-    native_render::aux_depth::read(&ReadMemory(mem))
 }
 
 /// Pushes `stage` into the frame at `slot` of the open view.
 fn push(mem: &dyn GuestMemory, slot: frame_types::Slot, stage: Box<dyn Stage>) {
     let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0);
     frame_builder().push(FrameOp::Stage { slot: frame_types::SlotAt { slot, view: view as u8 }, stage });
-}
-
-/// The frame's colour and depth targets the target select `0x00014bc0`
-/// binds for index `n` (`render_bridge::target_bind::surfaces`): the
-/// table entry's colour with the device's depth (1, 5 to 8, `0xf`,
-/// `0x12`) or none (`0xa` to `0xd`, `0x13` to `0x16`, `0x19` to `0x1b`);
-/// index 9 the static surface over entry 9's memory with entry 9 as the
-/// depth (the shadow map). An index the lights bind no table entry
-/// through panics by name.
-fn game_target(n: u32) -> (frame_types::TargetRef, frame_types::TargetRef) {
-    use frame_types::TargetRef;
-    let game = TargetRef::Game(n as u8);
-    match n {
-        1 | 5..=8 | 0xf | 0x12 => (game, TargetRef::SceneDepth),
-        9 => (TargetRef::Slot(render_bridge::target_bind::STATIC), game),
-        0xa..=0xd | 0x13..=0x16 | 0x19..=0x1b => (game, TargetRef::None),
-        _ => unimplemented!("lights: target select index {n}, which binds no table entry"),
-    }
 }
 
 /// A structure entry's key in [`ClusterParts`]; `None` for an object's.
@@ -752,44 +277,7 @@ impl Host for Glue {
 
     fn retire_map(&self) {
         self.models.invalidate();
-        tiles::retire(&self.run);
     }
-}
-
-/// The light's constants. A shadowed light's layers 12 and 13 are drawn
-/// like any other's: no stencil links them to its layers 10, 11 and 14
-/// (`light_passes`), and a pass sampling the shadow maps is refused by
-/// `light_look` by name.
-/// A scene light as the passes draw it, and its shader gel; `None` when
-/// the scene holds no constants for it. The constants are the shadowed or
-/// the unshadowed choice by the light's flag bit.
-fn scene_light(light: &frame_scene::Light) -> Option<(Light, Option<(u32, u32)>)> {
-    let c = light.candidate.as_ref()?;
-    let variants = c.constants.as_ref()?;
-    let shadow = light.shadowed();
-    let constants = if shadow { variants.shadowed } else { variants.unshadowed };
-    let gel = c.gel_bitmap.zip(c.gel_shader);
-    Some((
-        Light {
-            handle: light.handle,
-            definition: light.definition,
-            position: c.position,
-            forward: c.forward,
-            up: c.up,
-            colour_a: c.colour_a,
-            colour_b: c.colour_b,
-            intensity: c.intensity,
-            bounds: c.bounds,
-            shadow,
-            weight: light.guest_weight.unwrap_or(c.weight),
-            constants: Some(constants),
-        },
-        gel,
-    ))
-}
-
-fn constants(light: &Light) -> Result<LightConstants, Keep> {
-    light.constants.ok_or(Keep::NoConstants)
 }
 
 type ClusterParts = HashMap<(Owner, u8), (TagId, WorldDraw)>;
@@ -1031,10 +519,8 @@ pub fn install(state: State) {
     }
     render_bridge::native_lights::set_host(Arc::new(Glue {
         state,
-        tally: Mutex::new(Tally::default()),
         models: models::Loader::default(),
         refreshing: Arc::default(),
-        run: Mutex::default(),
     }));
 }
 
@@ -1435,244 +921,6 @@ impl LightsWorld {
         Ok(if forward.ranges.is_empty() { vec![backward] } else { vec![forward, backward] })
     }
 
-    /// Structure caster parts resolved with their instance inputs alone.
-    fn resolve_shadow_parts(
-        &self,
-        parts: Vec<(usize, WorldDraw, Option<(u8, u8)>, bool)>,
-    ) -> Result<Vec<Planned>, Keep> {
-        let mut out: Vec<Planned> = Vec::new();
-        let mut pending = false;
-        for (imp, draw, selection, flipped) in parts {
-            let m = draw.material;
-            let end = draw
-                .first_index
-                .checked_add(draw.index_count)
-                .ok_or(Keep::Unsupported("invalid shadow index range"))?;
-            let range = draw.first_index..end;
-            let lit = self.materials.get(&m).ok_or(Keep::NoMaterial)?;
-            let placement = self.placement(draw.owner)?;
-            let class = u32::from(residency::classification(draw.owner));
-            let resolved = match self.resolver.world_shadow(lit, imp, class, selection) {
-                Err(Keep::MaterialPending) => {
-                    pending = true;
-                    continue;
-                }
-                other => other?,
-            };
-            let compiled = resolved.compiled;
-            if compiled.program.inputs & !draw.inputs != 0 {
-                return Err(Keep::Unsupported(
-                    "cluster lacks a vertex stream read by its shadow program",
-                ));
-            }
-            self.binds(&compiled.program, None, false, &self.images)?;
-            if let Some(previous) = out.last_mut()
-                && previous.placement.is_none() && placement.is_none()
-                && previous.material == m
-                && previous.flipped == flipped
-                && Arc::ptr_eq(&previous.compiled, &compiled)
-            {
-                previous.ranges.push(range);
-                continue;
-            }
-            out.push(Planned {
-                compiled,
-                material: m,
-                layer: CASTER_LAYER,
-                implementation: imp,
-                ranges: vec![range],
-                flipped,
-                sample: None,
-                placement,
-                model: None,
-            });
-        }
-        if pending {
-            Err(Keep::MaterialPending)
-        } else {
-            Ok(out)
-        }
-    }
-
-    /// A model caster part over its resident section's vertex buffer: one
-    /// draw, and one more with the front face reversed for visible
-    /// subparts at an odd strip start ([`split_wound`]).
-    fn resolve_shadow_model(
-        &self,
-        lights: &Arc<models::ModelLights>,
-        entry: &LightEntry,
-        rows: &[Row],
-    ) -> Result<Vec<Planned>, Keep> {
-        let (section, wound) = lights
-            .models
-            .part_wound(entry)
-            .ok_or(Keep::Unsupported("scene shadow entry has no native stream"))?;
-        let (shader, instance) = lights
-            .instances
-            .get(&entry.binding.shader)
-            .ok_or(Keep::NoMaterial)?;
-        let resolved = self
-            .resolver
-            .model_shadow(*shader, instance, lights, entry)?;
-        let buffer = resolved
-            .buffer
-            .ok_or(Keep::Unsupported("model shadow buffer unavailable"))?;
-        let b = section
-            .buffers
-            .get(buffer)
-            .ok_or(Keep::Unsupported("model shadow buffer unavailable"))?;
-        let compiled = resolved.compiled;
-        if compiled.program.inputs & !b.provided() != 0 {
-            return Err(Keep::Unsupported(
-                "model section lacks a vertex stream read by its shadow program",
-            ));
-        }
-        if rows.is_empty() || rows.len() > 3 * native_render::object_program::MAX_PALETTE {
-            return Err(Keep::Unsupported(
-                "shadow entry's node rows do not fit the palette",
-            ));
-        }
-        self.binds(&compiled.program, None, false, &lights.images)?;
-        Ok(split_wound(wound, Planned {
-            material: MODEL_MATERIAL,
-            layer: CASTER_LAYER,
-            implementation: usize::from(entry.binding.implementation),
-            compiled,
-            ranges: Vec::new(),
-            flipped: false,
-            sample: None,
-            placement: None,
-            model: Some(ModelDraw {
-                lights: Arc::clone(lights),
-                model: entry.model,
-                section: entry.stream.section,
-                buffer,
-                rows: rows.to_vec(),
-                aux_depth: None,
-            }),
-        }))
-    }
-
-    /// Structure receiver parts resolved with their instance inputs alone.
-    fn resolve_receiver_parts(
-        &self,
-        layer: usize,
-        parts: Vec<(usize, WorldDraw, Option<(u8, u8)>, bool)>,
-        produced_gel: bool,
-    ) -> Result<Vec<Planned>, Keep> {
-        let mut out: Vec<Planned> = Vec::new();
-        let mut pending = false;
-        for (imp, draw, selection, flipped) in parts {
-            let m = draw.material;
-            let end = draw
-                .first_index
-                .checked_add(draw.index_count)
-                .ok_or(Keep::Unsupported("invalid receiver index range"))?;
-            let range = draw.first_index..end;
-            let lit = self.materials.get(&m).ok_or(Keep::NoMaterial)?;
-            let placement = self.placement(draw.owner)?;
-            let class = u32::from(residency::classification(draw.owner));
-            let resolved = match self.resolver.world_receiver(lit, layer, imp, class, selection) {
-                Err(Keep::MaterialPending) => {
-                    pending = true;
-                    continue;
-                }
-                other => other?,
-            };
-            let compiled = resolved.compiled;
-            if compiled.program.inputs & !draw.inputs != 0 {
-                return Err(Keep::Unsupported(
-                    "cluster lacks a vertex stream read by its receiver program",
-                ));
-            }
-            self.binds(&compiled.program, None, produced_gel, &self.images)?;
-            if let Some(previous) = out.last_mut()
-                && previous.placement.is_none() && placement.is_none()
-                && previous.material == m
-                && previous.flipped == flipped
-                && Arc::ptr_eq(&previous.compiled, &compiled)
-            {
-                previous.ranges.push(range);
-                continue;
-            }
-            out.push(Planned {
-                compiled,
-                material: m,
-                layer,
-                implementation: imp,
-                ranges: vec![range],
-                flipped,
-                sample: None,
-                placement,
-                model: None,
-            });
-        }
-        if pending {
-            Err(Keep::MaterialPending)
-        } else {
-            Ok(out)
-        }
-    }
-
-    /// A model receiver part over its resident section's vertex buffer,
-    /// split by winding as [`Self::resolve_shadow_model`].
-    fn resolve_receiver_model(
-        &self,
-        lights: &Arc<models::ModelLights>,
-        entry: &LightEntry,
-        rows: &[Row],
-        layer: usize,
-        produced_gel: bool,
-    ) -> Result<Vec<Planned>, Keep> {
-        let (section, wound) = lights.models.part_wound(entry).ok_or(Keep::Unsupported(
-            "scene receiver entry has no native stream",
-        ))?;
-        let (shader, instance) = lights
-            .instances
-            .get(&entry.binding.shader)
-            .ok_or(Keep::NoMaterial)?;
-        let resolved = self
-            .resolver
-            .model_receiver(*shader, instance, lights, entry, layer)?;
-        let buffer = resolved
-            .buffer
-            .ok_or(Keep::Unsupported("model receiver buffer unavailable"))?;
-        let b = section
-            .buffers
-            .get(buffer)
-            .ok_or(Keep::Unsupported("model receiver buffer unavailable"))?;
-        let compiled = resolved.compiled;
-        if compiled.program.inputs & !b.provided() != 0 {
-            return Err(Keep::Unsupported(
-                "model section lacks a vertex stream read by its receiver program",
-            ));
-        }
-        if rows.is_empty() || rows.len() > 3 * native_render::object_program::MAX_PALETTE {
-            return Err(Keep::Unsupported(
-                "receiver entry's node rows do not fit the palette",
-            ));
-        }
-        self.binds(&compiled.program, None, produced_gel, &lights.images)?;
-        Ok(split_wound(wound, Planned {
-            material: MODEL_MATERIAL,
-            layer,
-            implementation: usize::from(entry.binding.implementation),
-            compiled,
-            ranges: Vec::new(),
-            flipped: false,
-            sample: None,
-            placement: None,
-            model: Some(ModelDraw {
-                lights: Arc::clone(lights),
-                model: entry.model,
-                section: entry.stream.section,
-                buffer,
-                rows: rows.to_vec(),
-                aux_depth: None,
-            }),
-        }))
-    }
-
     /// Whether every texture `program` samples is loaded (its stage
     /// bitmaps in `images`), with `gel` the light's; the first that is
     /// not, when one is not.
@@ -1866,13 +1114,6 @@ fn gels<R: std::io::Read + std::io::Seek>(
 struct PreparedLight {
     ready: Arc<Ready>,
     constants: native_render::lights::LightConstants,
-    /// A scene caster group's projection; ordinary lit draws leave it out.
-    projection: Option<[u32; native_render::shadow_look::PROJECTION_DWORDS]>,
-    /// A receiver group's frozen map; lit and caster draws leave it out.
-    shadow_map: Option<native_render::shadow_gpu::SampledMap>,
-    /// A scene light's receiver: the map its caster froze on the copy
-    /// being recorded, in place of [`Self::shadow_map`].
-    frozen: Option<scene::Frozen>,
     draws: Vec<Planned>,
     cull: InheritedCull,
     scissor: [u32; 4],
@@ -1890,11 +1131,11 @@ impl PreparedLight {
             sample: p.sample.as_ref(),
             colours: [inputs.colour_a, inputs.colour_b],
             frame: &c.frame,
-            projection: self.projection.as_ref(),
+            projection: None,
             gel: c.gel,
             gel_view: None,
             gel_scale: self.binding.map(Binding::tex_scale),
-            shadow_map: self.shadow_map.as_ref(),
+            shadow_map: None,
             ranges: &p.ranges,
             placement: p.placement.as_ref(),
             model: None,
@@ -1939,75 +1180,22 @@ fn gpu_pending(why: &str) -> bool {
     matches!(why, "incomplete GPU resources" | "light pass busy")
 }
 
-/// Resources captured from this BSP and its material variants when the
-/// light is prepared.
-struct RetainedLight {
-    set: LightSet,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    materials: Vec<Arc<Mutex<LightGpu>>>,
-}
-
 /// One light's draws, appended as packets to the pass open on its
 /// attachments with the light passes' cached pipelines and texture groups
 /// and resident uniforms.
 struct RunPass {
-    /// Only the scene's sequences snapshot their materials, gel and geometry.
-    retained: Option<RetainedLight>,
     light: PreparedLight,
-    /// E3's chosen lights draw only in an E3 frame
-    /// (`render_bridge::native_lights::chosen`).
-    lighting_only: Option<native_render::lighting::Lighting>,
-    /// Target 13 as the light's gel step drew it, for a light whose
-    /// layers sample its shader gel ([`PreparedLight::binding`],
-    /// [`scene::GelTarget`]).
-    gel: Option<scene::GelTarget>,
 }
 
 impl RunPass {
     fn new(light: PreparedLight) -> Self {
-        Self { retained: None, light, lighting_only: None, gel: None }
-    }
-}
-
-impl RetainedLight {
-    /// `light`'s materials, gel and the world's geometry, held for the
-    /// pass's whole life.
-    fn of(ready: &Ready, light: &PreparedLight) -> Result<Self, Keep> {
-        let upload = &ready.upload_device.as_ref().ok_or(Keep::NoWorld)?.0;
-        let (set, vertices, indices) = ready
-            .gpu()
-            .as_mut()
-            .and_then(|gpu| gpu.retain_light(upload, light.constants.gel))
-            .ok_or(Keep::NoWorld)?;
-        let materials = light
-            .draws
-            .iter()
-            .map(|draw| {
-                let mut gpu = draw
-                    .compiled
-                    .gpu
-                    .try_lock()
-                    .map_err(|_| Keep::Loading("a light material its upload holds"))?;
-                Ok(gpu.retain())
-            })
-            .collect::<Result<Vec<_>, Keep>>()?;
-        Ok(Self {
-            set,
-            vertices,
-            indices,
-            materials,
-        })
+        Self { light }
     }
 }
 
 impl Stage for RunPass {
     fn name(&self) -> &'static str {
         "lights"
-    }
-
-    fn lighting_only(&self) -> Option<native_render::lighting::Lighting> {
-        self.lighting_only
     }
 
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {
@@ -2026,7 +1214,7 @@ impl Stage for RunPass {
 
 impl RunPass {
     /// The scissor cut to the view's rect and scaled to the target's
-    /// texels, the gel and frozen map sampled where the light has them.
+    /// texels.
     fn draws(
         &self,
         t: &gfx::external::ExternalAttachments,
@@ -2048,33 +1236,17 @@ impl RunPass {
         )
         .ok_or("unsupported scissor scale")?;
         let view = ViewInputs { size: t.size, ..*request };
-        // A shader gel's layers sample target 13's level 0 as the gel
-        // step left it, its coordinates in guest texels (`gel_scale`).
-        let gel = match (self.light.binding, &self.gel) {
-            (Some(_), Some(gel)) => Some(gel.get().ok_or("no gel drawn into target 13")?),
-            (Some(_), None) => unimplemented!("lights: a shader gel's layers outside its light's sequence"),
-            (None, _) => None,
-        };
-        let sample = gel.as_ref();
-        // A scene light's receivers sample the map its caster froze.
-        let frozen = match &self.light.frozen {
-            Some(frozen) => Some(frozen.get().ok_or("no caster map frozen")?),
-            None => None,
-        };
+        // A shader gel's layers sample target 13, which only a scene
+        // light's sequence draws into.
+        if self.light.binding.is_some() {
+            unimplemented!("lights: a shader gel's layers outside its light's sequence");
+        }
         let draws: Vec<_> = self
             .light
             .draws
             .iter()
-            .enumerate()
-            .map(|(i, p)| {
+            .map(|p| {
                 let mut draw = self.light.draw(p);
-                if let Some(map) = &frozen {
-                    draw.shadow_map = Some(map);
-                }
-                if let Some(held) = &self.retained {
-                    draw.gpu = &held.materials[i];
-                }
-                draw.gel_view = sample;
                 if let Some(m) = &p.model {
                     draw.model = Some(
                         m.geometry(&t.device)
@@ -2094,9 +1266,6 @@ impl RunPass {
             depth_format: t.depth_format,
             size: t.size,
         };
-        if let Some(held) = &self.retained {
-            return held.set.draws(&target, &held.vertices, &held.indices, &view, scissor, &draws);
-        }
         let mut gpu = self.light.ready.gpu();
         gpu.as_mut().ok_or("world upload failed")?.prepare_lights(&target, scissor, &view, &draws)
     }
@@ -2105,34 +1274,6 @@ impl RunPass {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_shadow_gel_and_mask_targets_bind_as_the_select_does() {
-        use frame_types::TargetRef;
-        use native_render::frame_graph::targets;
-        assert_eq!(render_bridge::target_bind::STATIC, targets::STATIC_SLOT);
-        assert_eq!(game_target(9), (TargetRef::Slot(targets::STATIC_SLOT), TargetRef::Game(9)), "the shadow map's depth is entry 9");
-        assert_eq!(game_target(10), (TargetRef::Game(10), TargetRef::None));
-        assert_eq!(game_target(native_render::gels::TARGET), (TargetRef::Game(13), TargetRef::None));
-        assert_eq!(game_target(1), (TargetRef::Game(1), TargetRef::SceneDepth));
-        let (colour, depth) = game_target(9);
-        assert_eq!(targets::guest_target(depth).unwrap().format.native(), wgpu::TextureFormat::Depth32FloatStencil8);
-        assert_eq!(targets::guest_target(colour).unwrap().size, targets::guest_target(depth).unwrap().size);
-    }
-
-    #[test]
-    #[should_panic(expected = "target select index 4, which binds no table entry")]
-    fn an_index_with_no_entry_is_named() {
-        game_target(4);
-    }
-
-    #[test]
-    fn a_layer_drawn_alone_is_cut_to_the_views_rect_alone() {
-        for view in [(0, 0, 640, 480), (320, 0, 320, 240), (12, 34, 100, 50)] {
-            let (x, y, w, h) = view;
-            assert_eq!(intersect_scissor(LAYER_SCISSOR, view), [x, y, w, h]);
-        }
-    }
 
     #[test]
     fn a_pass_whose_gpu_work_is_still_being_made_waits_and_other_refusals_do_not() {
@@ -2144,34 +1285,6 @@ mod tests {
         // A material its upload worker holds is loading, drawn a frame later.
         assert!(Keep::Loading("a light material its upload holds").loading());
         assert!(scene_drawn::<()>(Err(Keep::Loading("a light material its upload holds"))).is_none());
-    }
-
-    #[test]
-    fn a_scene_light_draws_with_the_constants_of_its_shadow_choice() {
-        let consts = |flags| LightConstants {
-            frame: [0; 36],
-            flags,
-            colour_a: [0; 3],
-            colour_b: [0; 3],
-            mode: 0,
-            definition_flags: 0,
-            definition_8a: 0,
-            definition_80: 0,
-            falloff_0: 0,
-            gel: None,
-            animated_gel: false,
-        };
-        let mut light = frame_scene::Light::host_light(0, [1.0, 2.0, 3.0], [1.0; 3], 4.0);
-        assert!(scene_light(&light).is_none(), "no constants, no draw");
-        light.candidate.as_mut().unwrap().constants = Some(frame_scene::LightVariants {
-            unshadowed: consts(1),
-            shadowed: consts(5),
-            projection: None,
-        });
-        let (l, gel) = scene_light(&light).unwrap();
-        assert_eq!((l.constants.unwrap().flags, l.position, gel), (1, [1.0, 2.0, 3.0], None));
-        light.flags = 4;
-        assert_eq!(scene_light(&light).unwrap().0.constants.unwrap().flags, 5);
     }
 
     fn level(face: u32, level: u32, depth: u32) -> assets::bitmap::Level {
@@ -2441,61 +1554,6 @@ mod tests {
     }
 
     #[test]
-    fn the_tally_says_each_reason_once_and_sums_up() {
-        let mut t = Tally::default();
-        assert_eq!(
-            t.count(Err(Keep::Unloaded("normalization cube"))),
-            vec!["native-lights: light plan declined: samples an unloaded normalization cube".to_string()]
-        );
-        assert!(
-            t.count(Err(Keep::Unloaded("normalization cube")))
-                .is_empty(),
-            "once per reason"
-        );
-        assert_eq!(
-            t.count(Err(Keep::Unsupported("missing pose"))),
-            vec!["native-lights: light plan declined: missing pose".to_string()]
-        );
-        assert!(t.count(Ok(())).is_empty());
-        assert_eq!(
-            t.summary(),
-            "native-lights: 1 of 4 host planning requests accepted; declined: 2 samples an unloaded normalization cube, 1 missing pose"
-        );
-        for _ in 5..SUMMARY_EVERY {
-            assert!(t.count(Ok(())).is_empty());
-        }
-        let said = t.count(Ok(()));
-        assert_eq!(t.asked, SUMMARY_EVERY);
-        assert_eq!(
-            said,
-            vec![t.summary()],
-            "the counts every SUMMARY_EVERY lights"
-        );
-        assert_eq!(
-            Tally::default().summary(),
-            "native-lights: 0 of 0 host planning requests accepted; declined: none"
-        );
-    }
-
-    #[test]
-    fn the_tally_bounds_unique_shader_diagnostics_without_losing_counts() {
-        let mut tally = Tally::default();
-        for i in 0..4 * REFUSAL_DETAIL_LIMIT {
-            tally.count(Err(Keep::Refused(format!("shader {i}").into())));
-        }
-        assert_eq!(tally.kept.len(), REFUSAL_DETAIL_LIMIT);
-        assert_eq!(tally.other_refusals, (3 * REFUSAL_DETAIL_LIMIT) as u64);
-        assert!(tally.count(Err(Keep::Refused("shader 0".into()))).is_empty());
-        assert_eq!(tally.kept[&Keep::Refused("shader 0".into())], 2);
-        assert_eq!(tally.count(Err(Keep::NoMaterial)).len(), 1);
-        assert!(tally.summary().contains("other shader refusals"));
-        assert_eq!(
-            tally.kept.values().sum::<u64>() + tally.other_refusals,
-            tally.asked
-        );
-    }
-
-    #[test]
     fn cube_and_volume_shapes_from_decoded_levels() {
         let faces: Vec<_> = (0..6)
             .flat_map(|f| [level(f, 0, 1), level(f, 1, 1)])
@@ -2511,55 +1569,4 @@ mod tests {
             "no level 0"
         );
     }
-
-    #[test]
-    fn lights_with_constants_are_drawable_shadowed_or_not() {
-        use native_render::lights::LightConstants;
-        let c = LightConstants {
-            frame: [0; 36],
-            flags: 0,
-            colour_a: [0; 3],
-            colour_b: [0; 3],
-            mode: 0,
-            definition_flags: 0,
-            definition_8a: 0,
-            definition_80: 0,
-            falloff_0: 0,
-            gel: None,
-            animated_gel: false,
-        };
-        let light = |constants| Light {
-            handle: 1,
-            definition: 2,
-            position: [0.0; 3],
-            forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            colour_a: [1.0; 3],
-            colour_b: [0.0; 3],
-            intensity: 1.0,
-            bounds: ([0.0; 3], 1.0),
-            shadow: false,
-            weight: 1.0,
-            constants,
-        };
-        assert!(constants(&light(Some(c))).is_ok());
-        assert!(
-            constants(&light(Some(LightConstants {
-                flags: 4 | 0x20,
-                ..c
-            })))
-            .is_ok(),
-            "shadowed"
-        );
-        assert!(
-            constants(&light(Some(LightConstants {
-                animated_gel: true,
-                ..c
-            })))
-            .unwrap()
-            .animated_gel
-        );
-        assert!(matches!(constants(&light(None)), Err(Keep::NoConstants)));
-    }
-
 }

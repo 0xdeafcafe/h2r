@@ -2,7 +2,7 @@
 //! begun at `render_views`, a game view opened from its Rust-built record
 //! ([`game_record`]) with its visible clusters and BSP sections, the items
 //! of its layers, its lights and its late passes (fog and water,
-//! [`late_layer`]; the post passes, [`post`]) written into it, and the
+//! [`record_late`]; the post passes, [`post`]) written into it, and the
 //! scene sealed and published after `render_frame_and_present`.
 //!
 //! Nothing here writes guest memory.
@@ -306,28 +306,8 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
     visible
 }
 
-/// The open view's camera at a base-layer layer 3, opening the view
-/// (camera, visible clusters, world state) when none is open for the
-/// current guest view and camera. `None` when the render camera does
-/// not read as a camera: the stages leave the view to the guest.
-pub fn view(mem: &dyn GuestMemory) -> Option<Camera> {
-    open_view(mem).map(|v| v.camera)
-}
-
-/// Additions from the base layer of this same view. A late-layer hook may
-/// run without a new base view, so check its camera and view index.
-pub(crate) fn late_display_visibility(mem: &dyn GuestMemory, layer: u8) -> Option<Arc<frame_scene::DisplayVisibility>> {
-    with_step(|step| {
-        let view = step.builder.view()?;
-        let extra = view.display_visibility.as_ref()?;
-        (view.key.kind == ViewKind::Game && u32::from(view.key.view) == mem.u32(VIEW_INDEX).ok()?
-            && !extra.whole_clusters.is_empty() && view.camera == extract::camera(&Ro(mem))?
-            && scene_extract::late::layer_items(&Ro(mem), layer)? == 0).then(|| Arc::clone(extra))
-    })
-}
-
-/// [`view`], returning the view itself (a copy: its ranges index the
-/// scene being written).
+/// The open game view (a copy: its ranges index the scene being
+/// written).
 pub fn open_view(mem: &dyn GuestMemory) -> Option<View> {
     open_kind(mem, ViewKind::Game)
 }
@@ -530,26 +510,6 @@ pub fn set_ocean(mem: &dyn GuestMemory, ocean: frame_scene::late::Ocean, indices
     })
 }
 
-/// The late layer `layer` (16 the fog, 6 the water) of the view being
-/// drawn (docs/graphics/framescene.md, slice 5): whether its gate held,
-/// the device's fog words, the items the current list holds in it, and
-/// what its stage would draw (`materials`, `parts`), not yet taken
-/// ([`late_drawn`]). Returns the scene's copy, which the stage records
-/// from; `None` when no view opens or the builder refuses, and then the
-/// stage leaves the layer to the guest.
-pub fn late_layer(
-    mem: &dyn GuestMemory,
-    layer: u8,
-    draws: bool,
-    device: DeviceFog,
-    materials: &[LateMaterial],
-    parts: &[LatePart],
-) -> Option<LateStage> {
-    let key = late_key(mem)?;
-    let items = scene_extract::late::layer_items(&Ro(mem), layer);
-    record_late(key, layer, draws, device, items, materials, parts)
-}
-
 /// Records the native producer's resolved materials and visible geometry.
 pub fn record_late(
     key: ViewKey, layer: u8, draws: bool, device: DeviceFog, items: Option<u32>,
@@ -583,22 +543,6 @@ pub fn record_late(
             state,
         })
     })
-}
-
-/// The late layer `layer` of the view being drawn ran with its gate
-/// `draws` and its stage did not take it: written as the guest draws it
-/// (no device words, no parts) unless the stage's glue wrote it already.
-pub fn late_kept(mem: &dyn GuestMemory, layer: u8, draws: bool) {
-    let Some(key) = late_key(mem) else { return };
-    let written = with_step(|step| {
-        step.builder
-            .scene()
-            .and_then(|s| s.views.iter().rev().find(|v| v.key == key))
-            .is_some_and(|v| v.late(layer).is_some())
-    });
-    if !written {
-        late_layer(mem, layer, draws, [None; frame_scene::FOG_WORDS], &[], &[]);
-    }
 }
 
 /// The stage took the late layer `layer` of the view `key`: the guest

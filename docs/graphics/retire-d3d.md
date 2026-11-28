@@ -22,7 +22,7 @@ Switch: `impl.render.native` (on), removed with the crate; R4's producers have `
 | R5, layers 2 and 17 | structure and object items draw from the scene's plan as layers 1, 5, 7, 8 and 20 do (layer 2 at the main, alternate and first-person calls); both are cut world layers (`cut::LAYER_CUTS`, layer 17 in slot 12) | [native-renderer.md](native-renderer.md) |
 | R5, sky | the sky stage draws supported strips with the view's node palette, the material inputs at issue and the draw's own cull mode | [native-renderer.md](native-renderer.md) |
 | R5, earlier stages | fog, water, layers 18, 19 and 21, the flares' colour fans and the post | "By caller" |
-| R5, fog and water per item | layers 16 and 6 draw every item their stage takes in the guest's sorted order, interleaved with the items it keeps (`late_sorted`) | [retire-d3d-r5.md](retire-d3d-r5.md) |
+| R5, fog and water per item | layers 16 and 6 draw from the scene's late layers (`scene_step::record_late`) | [retire-d3d-r5.md](retire-d3d-r5.md) |
 | R5, layers 2 and 17 per item | the items the order rule holds back draw in the sorted order the same way; no layer-2 draw is admitted at its resolved inputs | [retire-d3d-r5.md](retire-d3d-r5.md) |
 | R5, the layer draws' return | layers 2, 17, 18, 19 and 21 at the sites R5 takes, and the scene's water 6 and fog 16, return without the guest body when no item holds the bit; fog with its gate off returns with its items held (`kept` in the census) | [retire-d3d-r5.md](retire-d3d-r5.md) |
 | R5, what is kept | every layer 2, 6, 16, 17, 18, 19 and 21 item, sky strip, post call and flare fan left to its guest draw is a `scene_kept_*` count by cause | [retire-d3d-r5.md](retire-d3d-r5.md) |

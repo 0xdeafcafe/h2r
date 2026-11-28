@@ -1,19 +1,16 @@
-//! E3's chosen first-person lights the guest did not record
+//! The open view's object parts as gathered object entries
 //! (`render_bridge::native_lights::chosen::first_person`,
 //! docs/graphics/e3-lighting.md, "The flashlight and the first-person
-//! pass"). Retail's pass (`0x000404b0`) draws only its recorded slots'
-//! groups; a light with no slot has none. Each such light draws its layers
-//! 12 and 13 over the first-person view's object parts, posed by their
+//! pass"): a light draws its layers 12 and 13 over them, posed by their
 //! node rows, from its constants and each part's material: the part's
 //! model section from the map's model parts ([`models`]), its pass
 //! resolved as a gathered object entry's ([`LightsWorld::resolve_model`]),
 //! the implementation the engine picks for the light's flags and the
-//! material's integer input 4. Each light is one scene stage of E3 alone
-//! ([`Glue::e3_stage`]), with the whole view as its clip.
+//! material's integer input 4 ([`wanted`], [`model_entry`]).
 use super::*;
 use frame_scene::{InstanceKey, LayerOwner, LightBinding, LightPose, LightStream};
 use native_render::light_models::LightPart;
-use render_bridge::native_lights::chosen::first_person::{FirstPersonDraw, FirstPersonPart};
+use render_bridge::native_lights::chosen::first_person::FirstPersonPart;
 
 /// The passes a light draws over `parts`, as `(layer, implementation,
 /// part)` in the order retail's lists draw them: layer 12 over every part
@@ -96,89 +93,6 @@ pub(super) fn model_entry(
         .get(&part.section)?;
     let held = section.parts.get(&part.part)?;
     Some(entry(part, held, held.vertex_class?, implementation))
-}
-
-impl Glue {
-    /// Draws `draw`'s lights over its parts, each a scene stage of E3
-    /// alone at the view's target, and returns how many it queued. A
-    /// light the passes cannot draw (the world or the models not loaded,
-    /// a variant still building, no part with a light pass) is counted
-    /// and drawn by nobody this frame.
-    pub(in super::super) fn first_person_lights(
-        &self,
-        mem: &mut dyn GuestMemory,
-        draw: FirstPersonDraw<'_>,
-    ) -> usize {
-        let held = self.ready(&*mem).and_then(|ready| {
-            let models = self.model_lights(&*mem, &ready)?;
-            Ok((ready, models))
-        });
-        let (ready, models) = match held {
-            Ok(held) => held,
-            Err(why) => {
-                for _ in draw.lights {
-                    self.count_host(Err(why.clone()));
-                }
-                return 0;
-            }
-        };
-        let mut drawn = 0;
-        for light in draw.lights {
-            let answer = self.first_person_light(mem, &ready, &models, draw.parts, light);
-            drawn += usize::from(answer.is_ok());
-            self.count_host(answer);
-        }
-        drawn
-    }
-
-    /// One light's passes over the first-person parts: each part's pass
-    /// resolved with the light's constants, posed by its rows. A part
-    /// whose section is not held or whose material has no pass in the
-    /// layer is left out; a variant still building keeps the light for
-    /// this frame.
-    fn first_person_light(
-        &self,
-        mem: &mut dyn GuestMemory,
-        ready: &Arc<Ready>,
-        lights: &Arc<models::ModelLights>,
-        parts: &[FirstPersonPart],
-        light: &ChosenLight,
-    ) -> Result<(), Keep> {
-        let world = ready.lights.get().ok_or(Keep::NoWorld)?;
-        let c = &light.constants;
-        let int_input = |shader: u32| {
-            lights
-                .instances
-                .get(&shader)
-                .map(|(_, instance)| instance.ints[4] as u16)
-        };
-        let mut planned: Vec<Planned> = Vec::new();
-        let mut pending = false;
-        for (layer, imp, k) in wanted(parts, int_input, c) {
-            let part = &parts[k];
-            let Some(entry) = u8::try_from(imp)
-                .ok()
-                .and_then(|imp| model_entry(lights, part, imp))
-            else {
-                continue;
-            };
-            match world.resolve_model(c, lights, layer, &entry, &part.rows, None, false) {
-                Ok(next) => planned.extend(next),
-                Err(Keep::MaterialPending) => pending = true,
-                Err(_) => {}
-            }
-        }
-        if pending {
-            return Err(Keep::MaterialPending);
-        }
-        if planned.is_empty() {
-            return Err(Keep::Unsupported(
-                "a first-person light meets no part with a native light pass",
-            ));
-        }
-        let prepared = self.prepare_planned(&*mem, Arc::clone(ready), *c, planned, None, Some(WHOLE))?;
-        self.e3_stage(&*mem, ready, prepared, None)
-    }
 }
 
 #[cfg(test)]
