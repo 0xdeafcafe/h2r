@@ -51,9 +51,9 @@ use crate::ui_kit::spec::{Describe, Press, RowSpec, ScreenSpec};
 pub const GUEST_CALLS: &[u32] = &[
     crate::mod_slots::CONTENT_SCAN,
     crate::mod_slots::MP_ARRAY_BUILD,
-    GAME_TICK.base,
-    LOBBY_START_STATE.base,
-    LOBBY_SET_MAP.base,
+    points::GAME_TICK.base,
+    points::LOBBY_START_STATE.base,
+    points::LOBBY_SET_MAP.base,
     CHANGE_MAP_LOADER,
 ];
 
