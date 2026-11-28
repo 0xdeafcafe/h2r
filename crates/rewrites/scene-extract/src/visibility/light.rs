@@ -91,7 +91,7 @@ pub fn light_view(mem: &dyn GuestRead) -> Result<LightView, Decline> {
 /// The guest's lists in the struct at `struct_at`: its regions' clusters and its
 /// object list, as sets.
 pub fn guest_lists(mem: &dyn GuestRead, struct_at: u32) -> Result<VisibilitySets, Decline> {
-    let field = |base: u32, offset: u32| at(base, offset).ok_or(Decline::layout());
+    let field = |base: u32, offset: u32| at(base, offset).ok_or_else(|| Decline::layout());
     let regions = required!(ptr_at, mem, struct_at)?;
     let count = required!(u16_at, mem, field(regions, vis::REGION_COUNT)?)? as i16;
     if count < 0 || count as usize > MAX_CLUSTERS {
@@ -124,7 +124,7 @@ pub fn guest_lists(mem: &dyn GuestRead, struct_at: u32) -> Result<VisibilitySets
 /// owner's first ancestor whose type byte (body `+0xaa`) is 0 or that has
 /// no parent; `None` for a light with no owner.
 fn extra_caster(mem: &dyn GuestRead, light: u32) -> Result<Option<u32>, Decline> {
-    let field = |base: u32, offset: u32| at(base, offset).ok_or(Decline::layout());
+    let field = |base: u32, offset: u32| at(base, offset).ok_or_else(|| Decline::layout());
     if light == NONE {
         return Err(Decline::layout());
     }
@@ -140,7 +140,7 @@ fn extra_caster(mem: &dyn GuestRead, light: u32) -> Result<Option<u32>, Decline>
     crate::guest::with_objects(mem, |pool| {
         let mut handle = owner;
         for _ in 0..0x1_0000 {
-            let view = sim_state::object(pool, sim_state::ObjectId(handle)).map_err(|_| Decline::field("object datum"))?.ok_or(Decline::layout())?;
+            let view = sim_state::object(pool, sim_state::ObjectId(handle)).map_err(|_| Decline::field("object datum"))?.ok_or_else(|| Decline::layout())?;
             let parent = view.parent().map_err(|_| Decline::field("parent object"))?.map_or(NONE, |p| p.0);
             if view.body_kind().map_err(|_| Decline::field("object body kind"))? == 0 || parent == NONE {
                 return Ok(Some(handle));

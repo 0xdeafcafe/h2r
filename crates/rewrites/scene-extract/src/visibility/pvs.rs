@@ -24,21 +24,21 @@ pub fn row(graph: &PortalGraph, open: &OpenPortals, from: u16) -> Result<Vec<u32
     let cluster = graph
         .clusters
         .get(usize::from(from))
-        .ok_or(Decline::layout())?;
+        .ok_or_else(|| Decline::layout())?;
     if graph.pvs_words > MAX_WORDS {
         return Err(Decline::layout());
     }
-    let own = graph.pvs_row(from).ok_or(Decline::layout())?;
+    let own = graph.pvs_row(from).ok_or_else(|| Decline::layout())?;
     if !cluster.computed_pvs {
         return Ok(own.to_vec());
     }
-    let alt = |c: u16| graph.pvs_alt_row(c).ok_or(Decline::layout());
+    let alt = |c: u16| graph.pvs_alt_row(c).ok_or_else(|| Decline::layout());
     let mut current = alt(from)?.to_vec();
     let mut next = current.clone();
     let mut looked = vec![false; graph.portals.len()];
     loop {
         for c in set_bits(&current) {
-            let listed = graph.clusters.get(c).ok_or(Decline::layout())?;
+            let listed = graph.clusters.get(c).ok_or_else(|| Decline::layout())?;
             for &p in &listed.portals {
                 let index = usize::from(p);
                 let (Some(seen), Some(portal)) = (looked.get_mut(index), graph.portals.get(index))

@@ -16,7 +16,7 @@ pub(super) struct Index {
 
 impl Index {
     pub fn read(m: &dyn GuestRead, bsp: u32) -> Result<Self, Decline> {
-        let field = |base, offset| at(base, offset).ok_or(Decline::layout());
+        let field = |base, offset| at(base, offset).ok_or_else(|| Decline::layout());
         let count = required!(u32_at, m, field(bsp, 0x140)?)?;
         let n = required!(u32_at, m, field(bsp, graph::layout::CLUSTER_COUNT)?)?;
         if count > MAX_PLACEMENTS || n as usize > graph::MAX_CLUSTERS { return Err(Decline::layout()); }

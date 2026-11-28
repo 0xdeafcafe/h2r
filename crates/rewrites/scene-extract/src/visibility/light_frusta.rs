@@ -33,7 +33,7 @@ pub(super) fn frusta(
     volume: u32,
     count: u16,
 ) -> Result<Vec<LightLens>, Decline> {
-    let field = |base, offset| at(base, offset).ok_or(Decline::layout());
+    let field = |base, offset| at(base, offset).ok_or_else(|| Decline::layout());
     let word = |p| required!(f32_at, mem, p);
     let vec = |p| required!(vec3_at, mem, p);
     let kind = required!(u16_at, mem, volume)?;

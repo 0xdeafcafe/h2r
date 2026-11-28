@@ -47,7 +47,7 @@ impl Window {
 fn words<const N: usize>(mem: &dyn GuestRead, base: u32) -> Result<[u32; N], Decline> {
     let mut out = [0; N];
     for (i, word) in out.iter_mut().enumerate() {
-        *word = required!(read::u32_at, mem, base.checked_add(4 * i as u32).ok_or(Decline::layout())?)?;
+        *word = required!(read::u32_at, mem, base.checked_add(4 * i as u32).ok_or_else(|| Decline::layout())?)?;
         if !f32::from_bits(*word).is_finite() {
             return Err(Decline::Frusta);
         }
@@ -62,7 +62,7 @@ impl WindowInputs {
         rect: u32,
         ordinal: u32,
     ) -> Result<Self, Decline> {
-        let field = |n| frustum.checked_add(n).ok_or(Decline::layout());
+        let field = |n| frustum.checked_add(n).ok_or_else(|| Decline::layout());
         let [far] = words(mem, field(0x88)?)?;
         let clip = match required!(read::u8_at, mem, field(0x6c)?)? {
             0 => None,

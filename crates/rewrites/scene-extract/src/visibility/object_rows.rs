@@ -164,7 +164,7 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn object(&self, handle: u32) -> Result<&RowObject, Decline> {
-        self.world.objects.get(&handle).ok_or(Decline::layout())
+        self.world.objects.get(&handle).ok_or_else(|| Decline::layout())
     }
 
     /// `0x00133050` for one reference.

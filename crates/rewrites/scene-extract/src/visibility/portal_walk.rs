@@ -142,11 +142,11 @@ fn build(
         for &id in &graph
             .clusters
             .get(usize::from(cluster))
-            .ok_or(Decline::layout())?
+            .ok_or_else(|| Decline::layout())?
             .portals
         {
             let index = usize::from(id);
-            let portal = graph.portals.get(index).ok_or(Decline::layout())?;
+            let portal = graph.portals.get(index).ok_or_else(|| Decline::layout())?;
             if !portal.clusters.contains(&cluster) || index / 32 >= 16 {
                 return Err(Decline::layout());
             }
@@ -273,13 +273,13 @@ pub fn scene_visibility(
         vec![]
     } else {
         let regions = required!(read::ptr_at, mem, MAIN_VIS)?;
-        let frustum = read::at(regions, guest::view_frustum::FIRST).ok_or(Decline::layout())?;
+        let frustum = read::at(regions, guest::view_frustum::FIRST).ok_or_else(|| Decline::layout())?;
         let (walk, merge) = walk_view(mem, cache, epoch, frustum, view.start, factor)?;
         let (clusters, windows) = walk.regions(merge)?;
         let window = WindowInputs::read(
             mem,
             frustum,
-            read::at(frustum, 0xa0).ok_or(Decline::layout())?,
+            read::at(frustum, 0xa0).ok_or_else(|| Decline::layout())?,
             0,
         )?;
         for (cluster, rect) in windows {

@@ -81,7 +81,7 @@ pub fn view(mem: &dyn GuestRead) -> Result<ViewInputs, Decline> {
 /// The visibility inputs of the struct at `struct_at`, whichever view it
 /// is: the caller checks that it is the one it means.
 pub fn view_at(mem: &dyn GuestRead, struct_at: u32) -> Result<ViewInputs, Decline> {
-    let field = |offset: u32| at(struct_at, offset).ok_or(Decline::layout());
+    let field = |offset: u32| at(struct_at, offset).ok_or_else(|| Decline::layout());
     let list = required!(ptr_at, mem, field(VIS_OBJECTS)?)?;
     Ok(ViewInputs {
         structure: required!(ptr_at, mem, ACTIVE_STRUCTURE)?,
@@ -128,11 +128,11 @@ struct Pool {
 
 impl Pool {
     fn read(mem: &dyn GuestRead, header: u32) -> Result<Self, Decline> {
-        let stride = required!(u32_at, mem, at(header, 0x24).ok_or(Decline::layout())?)?;
-        let end = required!(u32_at, mem, at(header, 0x38).ok_or(Decline::layout())?)?;
-        let data = required!(ptr_at, mem, at(header, 0x44).ok_or(Decline::layout())?)?;
+        let stride = required!(u32_at, mem, at(header, 0x24).ok_or_else(|| Decline::layout())?)?;
+        let end = required!(u32_at, mem, at(header, 0x38).ok_or_else(|| Decline::layout())?)?;
+        let data = required!(ptr_at, mem, at(header, 0x44).ok_or_else(|| Decline::layout())?)?;
         // A reference is at least its handle and next (`+4`, `+8`).
-        ((12..=0x1_0000).contains(&stride) && end <= 0x1_0000).then_some(Self { data, end, stride }).ok_or(Decline::layout())
+        ((12..=0x1_0000).contains(&stride) && end <= 0x1_0000).then_some(Self { data, end, stride }).ok_or_else(|| Decline::layout())
     }
 
     fn slot(&self, mem: &dyn GuestRead, datum: u32) -> Result<u32, Decline> {
@@ -143,7 +143,7 @@ impl Pool {
         let slot = index
             .checked_mul(self.stride)
             .and_then(|o| at(self.data, o))
-            .ok_or(Decline::layout())?;
+            .ok_or_else(|| Decline::layout())?;
         if required!(u16_at, mem, slot)? != (datum >> 16) as u16 {
             return Err(Decline::layout());
         }
@@ -159,19 +159,19 @@ pub fn references(
 ) -> Result<Vec<u32>, Decline> {
     let heads = required!(ptr_at, mem, heads)?;
     let pool = Pool::read(mem, required!(ptr_at, mem, pool)?)?;
-    let mut reference = required!(u32_at, mem, at(heads, 4 * u32::from(cluster)).ok_or(Decline::layout())?)?;
+    let mut reference = required!(u32_at, mem, at(heads, 4 * u32::from(cluster)).ok_or_else(|| Decline::layout())?)?;
     let mut handles = Vec::new();
     for _ in 0..=pool.end {
         if reference == NONE {
             return Ok(handles);
         }
         let node = pool.slot(mem, reference)?;
-        let handle = required!(u32_at, mem, at(node, 4).ok_or(Decline::layout())?)?;
+        let handle = required!(u32_at, mem, at(node, 4).ok_or_else(|| Decline::layout())?)?;
         if handle == NONE {
             return Ok(handles);
         }
         handles.push(handle);
-        reference = required!(u32_at, mem, at(node, 8).ok_or(Decline::layout())?)?;
+        reference = required!(u32_at, mem, at(node, 8).ok_or_else(|| Decline::layout())?)?;
     }
     Err(Decline::layout())
 }
@@ -187,7 +187,7 @@ pub fn sky_cluster(mem: &dyn GuestRead, structure: u32) -> Result<Option<u16>, D
     if index == NONE {
         return Ok(None);
     }
-    let length = required!(u32_at, mem, at(structure, 0xac).ok_or(Decline::layout())?)?;
+    let length = required!(u32_at, mem, at(structure, 0xac).ok_or_else(|| Decline::layout())?)?;
     if index >= length {
         return if length == 0 {
             Ok(None)
@@ -195,8 +195,8 @@ pub fn sky_cluster(mem: &dyn GuestRead, structure: u32) -> Result<Option<u16>, D
             Err(Decline::layout())
         };
     }
-    let table = required!(ptr_at, mem, at(structure, 0xb0).ok_or(Decline::layout())?)?;
-    let cluster = required!(u16_at, mem, at(table, 2 * index).ok_or(Decline::layout())?)?;
+    let table = required!(ptr_at, mem, at(structure, 0xb0).ok_or_else(|| Decline::layout())?)?;
+    let cluster = required!(u16_at, mem, at(table, 2 * index).ok_or_else(|| Decline::layout())?)?;
     Ok((cluster != u16::MAX).then_some(cluster))
 }
 
@@ -211,7 +211,7 @@ fn object(
     }
     let view = sim_state::object(objects, sim_state::ObjectId(handle))
         .map_err(|_| Decline::field("object datum"))?
-        .ok_or(Decline::layout())?;
+        .ok_or_else(|| Decline::layout())?;
     let sphere = if light { view.dynamic_sphere() } else { view.bounding_sphere() }.map_err(|_| Decline::field("object sphere"))?;
     Ok(ObjectInfo {
         centre: sphere.center,
@@ -365,7 +365,7 @@ pub fn projection_rows(mem: &dyn GuestRead) -> Result<super::sphere::Rows, Decli
             *axis = u8::try_from(a)
                 .ok()
                 .filter(|&a| a < 3)
-                .ok_or(Decline::layout())?;
+                .ok_or_else(|| Decline::layout())?;
         }
     }
     Ok(rows)
@@ -378,7 +378,7 @@ pub fn sphere_flood_min(mem: &dyn GuestRead) -> Result<f32, Decline> {
 /// The view sphere of the struct at `vis` (`0x00132b80` stores the
 /// position and radius it was given).
 pub fn view_sphere(mem: &dyn GuestRead, vis: u32) -> Result<([f32; 3], f32), Decline> {
-    let field = |offset: u32| at(vis, offset).ok_or(Decline::layout());
+    let field = |offset: u32| at(vis, offset).ok_or_else(|| Decline::layout());
     Ok((
         required!(vec3_at, mem, field(VIS_SPHERE_CENTRE)?)?,
         required!(f32_at, mem, field(VIS_SPHERE_RADIUS)?)?,
@@ -408,7 +408,7 @@ pub mod view_frustum {
 fn floats<const N: usize>(mem: &dyn GuestRead, base: u32) -> Result<[f32; N], Decline> {
     let mut out = [0.0; N];
     for (i, v) in out.iter_mut().enumerate() {
-        let addr = at(base, 4 * i as u32).ok_or(Decline::layout())?;
+        let addr = at(base, 4 * i as u32).ok_or_else(|| Decline::layout())?;
         *v = required!(f32_at, mem, addr)?;
     }
     Ok(out)
@@ -419,14 +419,14 @@ pub fn frustum_inputs(mem: &dyn GuestRead) -> Result<(super::frusta::Inputs, Opt
     let view = ptr_at(mem, MAIN_VIS)
         .and_then(|f| at(f, view_frustum::FIRST))
         .ok_or(Decline::field("main view frustum"))?;
-    let clip_plane = if required!(u8_at, mem, at(view, view_frustum::HAS_CLIP_PLANE).ok_or(Decline::layout())?)? != 0
+    let clip_plane = if required!(u8_at, mem, at(view, view_frustum::HAS_CLIP_PLANE).ok_or_else(|| Decline::layout())?)? != 0
     {
-        Some(floats(mem, at(view, view_frustum::CLIP_PLANE).ok_or(Decline::layout())?)?)
+        Some(floats(mem, at(view, view_frustum::CLIP_PLANE).ok_or_else(|| Decline::layout())?)?)
     } else {
         None
     };
-    let far = required!(f32_at, mem, at(view, view_frustum::FAR).ok_or(Decline::layout())?)?;
-    let test_far = required!(u8_at, mem, at(view, view_frustum::TEST_PORTAL_FAR).ok_or(Decline::layout())?)?;
+    let far = required!(f32_at, mem, at(view, view_frustum::FAR).ok_or_else(|| Decline::layout())?)?;
+    let test_far = required!(u8_at, mem, at(view, view_frustum::TEST_PORTAL_FAR).ok_or_else(|| Decline::layout())?)?;
     Ok((window_inputs(mem, far, clip_plane)?, (test_far != 0).then_some(far)))
 }
 

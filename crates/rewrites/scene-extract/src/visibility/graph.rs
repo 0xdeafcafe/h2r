@@ -153,52 +153,52 @@ pub fn read(mem: &dyn GuestRead, structure: u32) -> Result<PortalGraph, Decline>
     use layout::*;
 
     let cluster_count =
-        required!(u32_at, mem, at(structure, CLUSTER_COUNT).ok_or(Decline::layout())?)? as usize;
+        required!(u32_at, mem, at(structure, CLUSTER_COUNT).ok_or_else(|| Decline::layout())?)? as usize;
     let portal_count =
-        required!(u32_at, mem, at(structure, PORTAL_COUNT).ok_or(Decline::layout())?)? as usize;
+        required!(u32_at, mem, at(structure, PORTAL_COUNT).ok_or_else(|| Decline::layout())?)? as usize;
     if cluster_count > MAX_CLUSTERS || portal_count > MAX_PORTALS {
         return Err(Decline::layout());
     }
-    let bsp = required!(ptr_at, mem, at(structure, COLLISION_BSP).ok_or(Decline::layout())?)?;
-    let plane_count = required!(u32_at, mem, at(bsp, BSP_PLANE_COUNT).ok_or(Decline::layout())?)?;
+    let bsp = required!(ptr_at, mem, at(structure, COLLISION_BSP).ok_or_else(|| Decline::layout())?)?;
+    let plane_count = required!(u32_at, mem, at(bsp, BSP_PLANE_COUNT).ok_or_else(|| Decline::layout())?)?;
     let planes = if portal_count == 0 {
         0
     } else {
-        required!(ptr_at, mem, at(bsp, BSP_PLANES).ok_or(Decline::layout())?)?
+        required!(ptr_at, mem, at(bsp, BSP_PLANES).ok_or_else(|| Decline::layout())?)?
     };
     let mut portals = Vec::with_capacity(portal_count);
     if portal_count != 0 {
-        let base = required!(ptr_at, mem, at(structure, PORTALS).ok_or(Decline::layout())?)?;
+        let base = required!(ptr_at, mem, at(structure, PORTALS).ok_or_else(|| Decline::layout())?)?;
         for i in 0..portal_count as u32 {
-            let p = at(base, i.checked_mul(PORTAL_STRIDE).ok_or(Decline::layout())?).ok_or(Decline::layout())?;
+            let p = at(base, i.checked_mul(PORTAL_STRIDE).ok_or_else(|| Decline::layout())?).ok_or_else(|| Decline::layout())?;
             let clusters = [
                 required!(u16_at, mem, p)?,
-                required!(u16_at, mem, at(p, 2).ok_or(Decline::layout())?)?,
+                required!(u16_at, mem, at(p, 2).ok_or_else(|| Decline::layout())?)?,
             ];
             if clusters.iter().any(|&c| usize::from(c) >= cluster_count) {
                 return Err(Decline::layout());
             }
-            let plane_index = required!(u32_at, mem, at(p, PORTAL_PLANE).ok_or(Decline::layout())?)?;
+            let plane_index = required!(u32_at, mem, at(p, PORTAL_PLANE).ok_or_else(|| Decline::layout())?)?;
             if plane_index >= plane_count {
                 return Err(Decline::layout());
             }
             let plane_at =
-                at(planes, plane_index.checked_mul(16).ok_or(Decline::layout())?).ok_or(Decline::layout())?;
+                at(planes, plane_index.checked_mul(16).ok_or_else(|| Decline::layout())?).ok_or_else(|| Decline::layout())?;
             let [nx, ny, nz] = required!(vec3_at, mem, plane_at)?;
-            let d = required!(f32_at, mem, at(plane_at, 12).ok_or(Decline::layout())?)?;
-            let [sx, sy, sz] = required!(vec3_at, mem, at(p, PORTAL_SPHERE).ok_or(Decline::layout())?)?;
-            let sr = required!(f32_at, mem, at(p, PORTAL_SPHERE + 12).ok_or(Decline::layout())?)?;
-            let flags = required!(u32_at, mem, at(p, PORTAL_FLAGS).ok_or(Decline::layout())?)?;
+            let d = required!(f32_at, mem, at(plane_at, 12).ok_or_else(|| Decline::layout())?)?;
+            let [sx, sy, sz] = required!(vec3_at, mem, at(p, PORTAL_SPHERE).ok_or_else(|| Decline::layout())?)?;
+            let sr = required!(f32_at, mem, at(p, PORTAL_SPHERE + 12).ok_or_else(|| Decline::layout())?)?;
+            let flags = required!(u32_at, mem, at(p, PORTAL_FLAGS).ok_or_else(|| Decline::layout())?)?;
             let count =
-                required!(u32_at, mem, at(p, PORTAL_VERTEX_COUNT).ok_or(Decline::layout())?)? as usize;
+                required!(u32_at, mem, at(p, PORTAL_VERTEX_COUNT).ok_or_else(|| Decline::layout())?)? as usize;
             if count > MAX_PORTAL_VERTICES {
                 return Err(Decline::layout());
             }
             let mut vertices = Vec::with_capacity(count);
             if count != 0 {
-                let v = required!(ptr_at, mem, at(p, PORTAL_VERTICES).ok_or(Decline::layout())?)?;
+                let v = required!(ptr_at, mem, at(p, PORTAL_VERTICES).ok_or_else(|| Decline::layout())?)?;
                 for k in 0..count as u32 {
-                    vertices.push(required!(vec3_at, mem, at(v, 12 * k).ok_or(Decline::layout())?)?);
+                    vertices.push(required!(vec3_at, mem, at(v, 12 * k).ok_or_else(|| Decline::layout())?)?);
                 }
             }
             portals.push(Portal {
@@ -212,20 +212,20 @@ pub fn read(mem: &dyn GuestRead, structure: u32) -> Result<PortalGraph, Decline>
     }
     let mut clusters = Vec::with_capacity(cluster_count);
     if cluster_count != 0 {
-        let base = required!(ptr_at, mem, at(structure, CLUSTERS).ok_or(Decline::layout())?)?;
+        let base = required!(ptr_at, mem, at(structure, CLUSTERS).ok_or_else(|| Decline::layout())?)?;
         for i in 0..cluster_count as u32 {
-            let c = at(base, i * CLUSTER_STRIDE).ok_or(Decline::layout())?;
-            let flags = required!(u8_at, mem, at(c, CLUSTER_FLAGS).ok_or(Decline::layout())?)?;
+            let c = at(base, i * CLUSTER_STRIDE).ok_or_else(|| Decline::layout())?;
+            let flags = required!(u8_at, mem, at(c, CLUSTER_FLAGS).ok_or_else(|| Decline::layout())?)?;
             let count =
-                required!(u32_at, mem, at(c, CLUSTER_PORTAL_COUNT).ok_or(Decline::layout())?)? as i32;
+                required!(u32_at, mem, at(c, CLUSTER_PORTAL_COUNT).ok_or_else(|| Decline::layout())?)? as i32;
             let mut list = Vec::new();
             if count > 0 {
                 if count as usize > MAX_PORTALS {
                     return Err(Decline::layout());
                 }
-                let indices = required!(ptr_at, mem, at(c, CLUSTER_PORTALS).ok_or(Decline::layout())?)?;
+                let indices = required!(ptr_at, mem, at(c, CLUSTER_PORTALS).ok_or_else(|| Decline::layout())?)?;
                 for k in 0..count as u32 {
-                    let index = required!(u16_at, mem, at(indices, 2 * k).ok_or(Decline::layout())?)?;
+                    let index = required!(u16_at, mem, at(indices, 2 * k).ok_or_else(|| Decline::layout())?)?;
                     if usize::from(index) >= portal_count {
                         return Err(Decline::layout());
                     }
@@ -241,18 +241,18 @@ pub fn read(mem: &dyn GuestRead, structure: u32) -> Result<PortalGraph, Decline>
     let pvs_words = cluster_count.div_ceil(32);
     let table = (cluster_count * pvs_words) as u32;
     let rows = |first: u32| -> Result<Vec<u32>, Decline> {
-        let data = required!(ptr_at, mem, at(structure, PVS).ok_or(Decline::layout())?)?;
+        let data = required!(ptr_at, mem, at(structure, PVS).ok_or_else(|| Decline::layout())?)?;
         (first..first + table)
             .map(|w| u32_at(mem, at(data, 4 * w)?))
             .collect::<Option<Vec<u32>>>()
             .ok_or(Decline::field("PVS row"))
     };
     let (mut pvs, mut pvs_alt) = (Vec::new(), Vec::new());
-    if cluster_count != 0 && ptr_at(mem, at(structure, PVS).ok_or(Decline::layout())?).is_some() {
+    if cluster_count != 0 && ptr_at(mem, at(structure, PVS).ok_or_else(|| Decline::layout())?).is_some() {
         pvs = rows(0)?;
         // `0x0016e150` reads the second table when the size is above one
         // table's bytes; a size short of two tables would read past it.
-        let size = required!(u32_at, mem, at(structure, PVS_SIZE).ok_or(Decline::layout())?)?;
+        let size = required!(u32_at, mem, at(structure, PVS_SIZE).ok_or_else(|| Decline::layout())?)?;
         if size > 4 * table {
             if size < 8 * table {
                 return Err(Decline::layout());

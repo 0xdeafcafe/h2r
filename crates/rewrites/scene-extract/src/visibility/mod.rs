@@ -183,7 +183,7 @@ impl GraphCache {
         structure: u32,
     ) -> Result<&PortalGraph, Decline> {
         let count = |offset| {
-            let addr = structure.checked_add(offset).ok_or(Decline::layout())?;
+            let addr = structure.checked_add(offset).ok_or_else(|| Decline::layout())?;
             mem.read_u32(addr).ok_or(Decline::Unread(ReadSite::Address(addr)))
         };
         let clusters = count(graph::layout::CLUSTER_COUNT)?;
@@ -229,7 +229,7 @@ impl GraphCache {
         if self.placements.is_none() {
             self.placements = Some(placements::Index::read(mem, bsp)?);
         }
-        let index = self.placements.as_ref().ok_or(Decline::layout())?;
+        let index = self.placements.as_ref().ok_or_else(|| Decline::layout())?;
         let placements = index.visible(&windows).into_iter().collect();
         let clip = objects::Clip::Frusta(windows);
         let world = guest::object_world(mem, view, &reached.clusters)?;

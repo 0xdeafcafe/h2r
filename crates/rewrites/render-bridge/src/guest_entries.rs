@@ -212,7 +212,16 @@ fn call(
         }
         Answer::Gap => {
             let caller = mem.u32(cpu.esp).unwrap_or(0);
-            unimplemented!("d3d entry {name} ({addr:#x}, {convention}): caller {caller:#x}");
+            // Words on the guest stack that fall in the image's code: the
+            // return sites up the chain, nearest first (with some stale
+            // ones), so the panic names who reached the D3D library.
+            let chain: Vec<String> = (1..96u32)
+                .filter_map(|k| mem.u32(cpu.esp.wrapping_add(4 * k)).ok())
+                .filter(|w| (0x0001_1000..0x003f_5000).contains(w))
+                .take(16)
+                .map(|w| format!("{w:#x}"))
+                .collect();
+            unimplemented!("d3d entry {name} ({addr:#x}, {convention}): caller {caller:#x}; stack code words {}", chain.join(" "));
         }
     };
     if let Some(eax) = eax {

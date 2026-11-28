@@ -104,7 +104,7 @@ pub fn sphere_clusters(
     if rows.iter().flatten().any(|&a| a > 2) {
         return Err(Decline::layout());
     }
-    let cluster = |c: u16| graph.clusters.get(usize::from(c)).ok_or(Decline::layout());
+    let cluster = |c: u16| graph.clusters.get(usize::from(c)).ok_or_else(|| Decline::layout());
     cluster(start)?;
     let mut seen = vec![false; graph.clusters.len()];
     seen[usize::from(start)] = true;
@@ -117,7 +117,7 @@ pub fn sphere_clusters(
             continue;
         };
         top.1 += 1;
-        let portal = graph.portals.get(usize::from(p)).ok_or(Decline::layout())?;
+        let portal = graph.portals.get(usize::from(p)).ok_or_else(|| Decline::layout())?;
         let other = portal.across(from);
         cluster(other)?;
         if seen[usize::from(other)] || !crosses(portal, rows, centre, radius) {
