@@ -12,6 +12,15 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/agent-cargo-guard.py\""
           }
         ]
+      },
+      {
+        "matcher": "Bash|Monitor|ScheduleWakeup|TaskOutput",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/lane-no-wait.py\""
+          }
+        ]
       }
     ]
   }

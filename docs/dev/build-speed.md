@@ -566,6 +566,20 @@ an agent harness that makes its worktrees without the post-checkout hook
 would otherwise build cold onto the source volume. People at a shell are
 not affected. Tests: `python3 scripts/agent_cargo_guard_test.py`.
 
+Lanes never wait. `scripts/lane-no-wait.py` runs before every Bash,
+Monitor, ScheduleWakeup and TaskOutput call. In a subagent, or in any
+`.claude/worktrees/<lane>` worktree except the coordinator's, it refuses
+these calls:
+
+| Refused | Why |
+|---|---|
+| Bash with `run_in_background` | the lane idles until it's notified, then reloads its whole context |
+| `sleep`, `wait`, `while`/`until` loops, `rush watch` | polling |
+| Monitor, ScheduleWakeup, TaskOutput | waiting |
+
+Foreground `cargo check` and `cargo xtask test` still run. The coordinator
+builds and tests the lanes' branches in one batch.
+
 ## Measurement plan
 
 Run on a quiet machine, in one checkout moved between the two commits
