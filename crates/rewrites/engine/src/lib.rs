@@ -69,6 +69,7 @@ pub mod shadow_arm;
 pub mod shadow_constants;
 pub mod skull_gate;
 pub mod hs_actions;
+pub mod hs_guest;
 pub mod hs_object_lists;
 pub mod hs_pool;
 pub mod hs_syntax;

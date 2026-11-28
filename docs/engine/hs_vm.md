@@ -213,6 +213,33 @@ The `Engine` trait also supplies:
 `mock::RecordingEngine` answers by a `Neutral`, `Truthy` or `Random` policy
 and records calls. `mock::Coverage` aggregates runs.
 
+## Guest adapter
+
+The Rust VM owns threads, frames, globals and scheduling. A builtin with
+no Rust body still runs its recompiled evaluator. Guest calls are
+continuations (a Rust body awaits `Cx::call`), so `Engine::call` cannot
+make one: it returns `EngineError::Pending` and the VM parks the pass
+(`crates/formats/hs/src/vm/suspend.rs`).
+
+```
+Vm::update / initialize ──▶ Pass::Pending ──▶ vm.pending(): PendingCall
+        ▲                                         │ mirror, provision
+        │                                         ▼
+  vm.resume(answer) ◀── answer() ◀── guest evaluate(index, thread, 0)
+```
+
+| Part | Contract | Code |
+|---|---|---|
+| Suspension | The frame stays on the thread with every argument evaluated. `resume` completes that same dispatch and carries the pass (update or map initialisation) on from the next slot or global. Dispatch, builtin and thread-execution counts are not repeated. A parked console evaluation is an error. | `Vm::resume`, `Pass`, `Answer` |
+| Thread records | Before each guest call the guest pool `[0x4f9384]` mirrors the VM: same slot and salt, category `+2`, flags `+3`, script `+4`, wake `+8`, saved wake `+0xc`, current frame `+0x10` at the root `+0x18`. Other slots are freed. The VM's state is the truth; the guest records are a view of it. | `engine::hs_guest::mirror` |
+| Call frame | On the caller's record the root's destination is its own first local (`+0x26`). One frame above it (`+0x2a`) holds the call node, the arguments, the argument index at the count and next datum -1. `0x00209d50` entered with `first` 0 then returns the arguments at once. | `hs_guest::provision` |
+| Call | `evaluate(index, salt << 16 \| slot, 0)`, stdcall, `ret 0Ch`. | `hs_guest::provision` |
+| Answer | The evaluator's `0x00209ae0` casts to the node's type, writes the root's local and pops. The adapter hands that to the VM as `Answer::AtNodeType`, stored uncast. A frame left above the root means the body is not fixed-signature: `Answer::Failed`, and the thread faults. | `hs_guest::answer` |
+| Strings | A string cell is a script-string blob offset or a host-table index (bit 31), never a guest pointer. A string argument reaches the guest as its blob offset plus the scenario's string-data address, the address the load fixup `0x002a0a28` gives it. Engine text the guest returns is interned with `Vm::host_string`. | not built |
+
+Custom-argument builtins (descriptor flag 2) evaluate their own arguments
+and stay `UnsupportedCustom`. Rust bodies (`Bindings::bind`) never park.
+
 ## Host policies
 
 These are not retail behaviour. Each reports a `Fault`, stops that thread and
@@ -242,6 +269,13 @@ performed and the share of scripts started are in
 printed by the test; they come from map tokens, so they are not reproduced
 here.
 
+The adapter differential in the same file runs the Rust VM with every
+engine-facing call parked and answered by the lifted evaluator through
+`engine::hs_guest` on a second copy of the guest, for map initialisation
+and 12 ticks. Its threads, globals, dispatch counts and engine calls match
+the lifted scheduler's run, and the mirrored records hold the lifted
+scheduler's header words.
+
 The synthetic guest differential in
 `crates/rewrites/sim-bridge/src/sim_native/hs_differential.rs` runs the
 owner's lifted map initialiser and five updates on invented tables. Its
@@ -262,22 +296,15 @@ Open items, in the order the game wiring needs them:
    caches cold. Promotion requires matching thread and global state,
    engine effects and identical arena hashes on both architectures per
    the [verification ladder](sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it).
-2. Define the guest adapter contract. `EngineCall` suits synchronous Rust
-   bodies and mocks, but two things are missing before recompiled
-   evaluators can sit behind it:
-   - **strings**: string cells are VM blob offsets or host-table indices,
-     not guest pointers. The adapter needs a way to resolve a cell to bytes
-     (and a guest address) and to intern engine-returned text, and
-     `Engine::call` cannot reach the VM's host-string table today;
-   - **suspension**: `call` returns a value or an error. A guest evaluator
-     runs on a guest thread frame (`0x00209d50`, `0x00209ae0`) and can leave
-     its frame pending. The adapter needs either provisioned guest
-     thread/frame records with those helpers intercepted, or a
-     suspend/resume result, plus integration tests for both.
-   Then build the guest-backed `Engine`: its `call` builds an argument frame and calls the
-   recompiled evaluator at `EngineCall::evaluate`. Fixed-signature evaluators
-   only read argument slots after `0x00209d50` returns, so the adapter can
-   pre-fill them.
+2. Wire the adapter into tick phase 8. `hs_update` still calls the
+   lifted `0x00209850` per thread. The swap needs: `Scenario`, `Catalog`
+   and `VmImage` read at map load (`Scenario::read_memory`,
+   `Catalog::from_memory`; `VmImage` has no memory reader yet); the
+   new-map initialiser `0x002090a0` replaced so the guest's own threads
+   are never created; string arguments translated to guest addresses;
+   and the engine queries the VM makes synchronously
+   (`object_list_new`, `object_list_from_ai`, external globals) answered
+   from guest memory or parked like calls.
 3. Resolve the `+0x1120` gate, the category-4/command-script path
    (`ai_command_scripts_initialize` `0x00257d00`), and the console path
    `0x002093d0` in full.

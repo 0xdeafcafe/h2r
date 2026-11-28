@@ -162,16 +162,24 @@ impl Oracle {
     }
 
     fn call(&mut self, entry: u32) {
+        self.call_with(entry, &[]);
+    }
+
+    /// `entry` with stdcall `args` (the callee pops them).
+    fn call_with(&mut self, entry: u32, args: &[u32]) {
         let mut cpu = Cpu {
             eip: entry,
             ..Cpu::default()
         };
         cpu.gpr[4] = STACK;
         assert!(self.ram.load(STACK, &HARNESS_EXIT.to_le_bytes()));
+        for (i, a) in args.iter().enumerate() {
+            assert!(self.ram.load(STACK + 4 + 4 * i as u32, &a.to_le_bytes()));
+        }
         for _ in 0..100_000 {
             match cpu.eip {
                 HARNESS_EXIT => {
-                    assert_eq!(cpu.gpr[4], STACK + 4);
+                    assert_eq!(cpu.gpr[4], STACK + 4 + 4 * args.len() as u32);
                     return;
                 }
                 pc if pc == points::HS_THREAD_EXECUTE.base => self.trace.thread_executions += 1,
@@ -200,6 +208,11 @@ impl Oracle {
     }
 
     fn compare(&self, vm: &Vm<'_>, engine: &RecordingEngine) {
+        let calls: Vec<_> = engine.log.iter().map(|c| (c.tick, c.index)).collect();
+        self.compare_calls(vm, engine.time, &calls);
+    }
+
+    fn compare_calls(&self, vm: &Vm<'_>, time: i32, calls: &[(i32, u16)]) {
         let word = |a| self.ram.read_u32(a).unwrap();
         let threads = word(THREADS + layout::DATA);
         assert_eq!(
@@ -219,7 +232,7 @@ impl Oracle {
                 w if w >= 0 => ThreadState::Waiting(w),
                 w => ThreadState::Suspended(w),
             };
-            assert_eq!(state, thread.state(), "slot {slot} at tick {}", engine.time);
+            assert_eq!(state, thread.state(), "slot {slot} at tick {time}");
             let root = record + 0x18;
             let mut frame = word(record + 0x10);
             let mut depth = 0;
@@ -238,22 +251,14 @@ impl Oracle {
             assert_eq!(
                 Some(Cell(bits)),
                 vm.global(index),
-                "global {index} at tick {}",
-                engine.time
+                "global {index} at tick {time}"
             );
         }
         assert!(vm.faults().is_empty(), "{:?}", vm.faults());
         assert_eq!(self.trace.builtins, vm.stats().builtins);
         assert_eq!(self.trace.dispatches, vm.stats().dispatches);
         assert_eq!(self.trace.thread_executions, vm.stats().thread_executions);
-        assert_eq!(
-            self.trace.engine_calls,
-            engine
-                .log
-                .iter()
-                .map(|c| (c.tick, c.index))
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(self.trace.engine_calls, calls);
     }
 }
 
@@ -293,4 +298,115 @@ fn lifted_map_init_and_ticks_match_the_vm_on_invented_scripts() {
         assert_eq!(vm.global(1), Some(Cell::from_bool(tick >= 2)));
     }
     assert_eq!(engine.log.len(), 5);
+}
+
+/// The game's adapter shape: every engine-facing call parks the pass.
+struct Parks<'e>(&'e mut RecordingEngine);
+impl hs::vm::Engine for Parks<'_> {
+    fn game_time(&self) -> i32 {
+        self.0.time
+    }
+    fn random_seed(&mut self) -> &mut u32 {
+        hs::vm::Engine::random_seed(self.0)
+    }
+    fn call(&mut self, _: hs::vm::EngineCall<'_>) -> Result<Cell, hs::vm::EngineError> {
+        Err(hs::vm::EngineError::Pending)
+    }
+    fn object_type(&mut self, o: u32) -> Option<u8> {
+        self.0.object_type(o)
+    }
+    fn object_from_name(&mut self, n: i16) -> u32 {
+        self.0.object_from_name(n)
+    }
+    fn object_list_new(&mut self, o: &[u32]) -> u32 {
+        self.0.object_list_new(o)
+    }
+    fn object_list_from_ai(&mut self, a: u32) -> u32 {
+        self.0.object_list_from_ai(a)
+    }
+}
+
+/// Finish a parked pass: mirror the threads into `adapter`'s pool, lay
+/// out each pending call there and run its lifted evaluator.
+fn drive(vm: &mut Vm<'_>, e: &mut RecordingEngine, adapter: &mut Oracle, mut pass: hs::vm::Pass) {
+    use engine::hs_guest;
+    while pass == hs::vm::Pass::Pending {
+        let call = vm.pending().unwrap().clone();
+        let mut mem = Shim::new(&mut adapter.ram);
+        hs_guest::mirror(&mut mem, vm).unwrap();
+        let guest = hs_guest::provision(&mut mem, &call, 0).unwrap();
+        drop(mem);
+        adapter.call_with(guest.target, &guest.args);
+        let answer = hs_guest::answer(&Shim::new(&mut adapter.ram), &call).unwrap();
+        pass = vm.resume(&mut Parks(e), answer).unwrap();
+    }
+    hs_guest::mirror(&mut Shim::new(&mut adapter.ram), vm).unwrap();
+}
+
+#[test]
+fn the_vm_with_lifted_evaluators_behind_the_adapter_matches_the_lifted_scheduler() {
+    let Some(image) = Image::get() else { return };
+    let catalog = Catalog::from_xbe(image.xbe).unwrap();
+    let vm_image = VmImage::from_xbe(image.xbe, &catalog).unwrap();
+    let tables = tables(&catalog);
+    let scenario = tables.scenario();
+    scenario.validate(&catalog).unwrap();
+    let mut vm = Vm::new(&scenario, &catalog, &vm_image);
+    let mut engine = RecordingEngine::new(Policy::Neutral);
+    let mut guest = Oracle::new(image, &tables);
+    // The adapter's guest: the same map, but no lifted scheduler runs on it.
+    let mut adapter = Oracle::new(image, &tables);
+
+    guest.call(CASTS_INITIALIZE);
+    adapter.call(CASTS_INITIALIZE);
+    guest.call(points::HS_NEW_MAP.base);
+    let pass = vm.initialize(&mut Parks(&mut engine)).unwrap();
+    drive(&mut vm, &mut engine, &mut adapter, pass);
+    guest.compare_calls(&vm, 0, &adapter.trace.engine_calls);
+    same_records(&guest, &adapter, &vm);
+    for tick in 0_i32..12 {
+        engine.time = tick;
+        let enabled = tick % 3 != 1;
+        for o in [&mut guest, &mut adapter] {
+            assert!(o.ram.load(TIME + 8, &tick.to_le_bytes()));
+            assert!(o.ram.load(AI, &[enabled as u8]));
+        }
+        guest.call(points::SCRIPT_UPDATE.base);
+        let pass = vm.update(&mut Parks(&mut engine));
+        drive(&mut vm, &mut engine, &mut adapter, pass);
+        guest.compare_calls(&vm, tick, &adapter.trace.engine_calls);
+        same_records(&guest, &adapter, &vm);
+        assert_eq!(vm.global(0), Some(Cell::from_bool(!enabled)), "the evaluator's value at tick {tick}");
+    }
+    assert_eq!(adapter.trace.engine_calls.len(), 12, "one lifted AI query per tick");
+}
+
+/// The adapter's mirrored records hold the lifted scheduler's header words.
+fn same_records(guest: &Oracle, adapter: &Oracle, vm: &Vm<'_>) {
+    let word = |o: &Oracle, a| o.ram.read_u32(a).unwrap();
+    let (a, b) = (word(guest, THREADS + layout::DATA), word(adapter, THREADS + layout::DATA));
+    for (slot, _) in vm.threads() {
+        for field in [0, 4, 8, 0xc] {
+            let at = slot as u32 * 0x418 + field;
+            assert_eq!(word(adapter, b + at), word(guest, a + at), "slot {slot} word +{field:#x}");
+        }
+    }
+}
+
+/// The interpreter's RAM as guest memory, for the adapter's writes.
+struct Shim<'m>(std::cell::RefCell<&'m mut FlatMemory>);
+impl<'m> Shim<'m> {
+    fn new(ram: &'m mut FlatMemory) -> Self {
+        Self(std::cell::RefCell::new(ram))
+    }
+}
+impl GuestMemory for Shim<'_> {
+    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::MemFault> {
+        ir::interp::Memory::read(&mut **self.0.borrow_mut(), addr, buf)
+            .map_err(|_| guest_layout::MemFault { addr, len: buf.len() as u32, write: false })
+    }
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), guest_layout::MemFault> {
+        ir::interp::Memory::write(&mut **self.0.borrow_mut(), addr, data)
+            .map_err(|_| guest_layout::MemFault { addr, len: data.len() as u32, write: true })
+    }
 }
