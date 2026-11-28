@@ -340,17 +340,41 @@ fn put(mem: &mut FlatMemory, at: u32, bytes: &[u8]) {
 
 #[test]
 fn ai_update_matches_lifted() {
-    use engine::ai_update::{self, ENGINE, GLOBALS, SYSTEMS, TEARDOWN};
+    use engine::ai_update::{self, ENGINE, GLOBALS, GUEST_CALLS};
     let Some(ram) = image_ram() else { return };
     const G: u32 = 0x0060_0000;
     const MODE: u32 = 0x0060_1000;
-    let stubs: Vec<u32> = SYSTEMS.iter().copied().chain([TEARDOWN]).collect();
     let f: fn(entry::Cx) -> EntryFuture = |cx| {
         Box::pin(async move {
             ai_update::run(&cx, 0x40).await?;
             Ok(entry::Ret::new(0, 0))
         })
     };
+    let mut ram = ram;
+    // Empty AI pools and a running clock isolate the phase gates and countdown.
+    for (addr, value) in [
+        (0x4f55f0, 0x620000u32),
+        (0x51e9d8, 0x620000),
+        (0x45dc0c, 2.0f32.to_bits()),
+        (0x45dbbc, 0.5f32.to_bits()),
+        (0x51ecb4, 0x620000),
+        (0x510c54, 0x621000),
+        (0x621000, 30 << 16),
+        (0x621008, 1),
+        (0x502420, 0x620000),
+        (0x45dc68, 0.1f32.to_bits()),
+        (0x4e034c, 0),
+        (0x4f939c, 0x622000),
+        (0x6227d0, u32::MAX),
+        (0x622fac, u32::MAX),
+        (0x4f55cc, 0x624000),
+        (0x624000, u32::MAX),
+        (0x62401c, u32::MAX),
+        (0x620020, 0),
+        (0x620038, 0),
+    ] {
+        put(&mut ram, addr, &value.to_le_bytes());
+    }
     let mut cases = 0;
     for on in [0u8, 1] {
         for enabled in [0u8, 1] {
@@ -365,7 +389,7 @@ fn ai_update_matches_lifted() {
                         put(&mut mem, G, &[on, enabled, ran]);
                         put(&mut mem, G + 0x22, &countdown.to_le_bytes());
                         let (ours, guest) = rust_phase(f, &mem);
-                        let lifted = lifted_phase(ai_update::ENTRY, &stubs, &mut mem);
+                        let lifted = lifted_phase_popping(ai_update::ENTRY, GUEST_CALLS, &[(0x20fe20, 4)], &mut mem);
                         let targets = |v: &[Stubbed]| v.iter().map(|c| c.0).collect::<Vec<_>>();
                         assert_eq!(targets(&ours), targets(&lifted), "{why}");
                         same_ram(&mem, &guest, &why);
@@ -1028,3 +1052,18 @@ mod players {
         assert!(deep > 20, "the cases reached the track lookups: {deep}");
     }
 }
+
+#[path = "ai_update/player_slots.rs"]
+mod player_slots;
+#[path = "ai_update/squads.rs"]
+mod squads;
+#[path = "ai_update/maintenance.rs"]
+mod maintenance;
+#[path = "ai_update/actors.rs"]
+mod actors;
+#[path = "ai_update/dialogue_queues.rs"]
+mod dialogue_queues;
+#[path = "ai_update/slot_updates.rs"]
+mod slot_updates;
+#[path = "ai_update/teardown.rs"]
+mod teardown;
