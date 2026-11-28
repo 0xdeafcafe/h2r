@@ -11,8 +11,8 @@
 //!     default: break;
 //!     }
 //!     ...stop with H2SHIM_BAD_ENTRY...
-//! L_002d21c6:
-//!     /* 0x002d21c6 */ { uint32_t t0 = ebp; ... }
+//! L_002d21c6:;
+//!     { uint32_t t0 = ebp; ... }
 //! }
 //! ```
 //!
@@ -587,6 +587,20 @@ fn ulit(w: Width, bits: u128) -> String {
     }
 }
 
+/// The guest instruction address carried by a generated C source line.
+pub fn instruction_address(line: &[u8]) -> Option<u32> {
+    let (address, suffix) = if let Some(rest) = line.strip_prefix(b"L_") {
+        (rest, &b":;"[..])
+    } else {
+        (line.trim_ascii_start().strip_prefix(b"/* 0x")?, &b" */"[..])
+    };
+    let hex = address.get(..8)?;
+    if !hex.iter().all(u8::is_ascii_hexdigit) || !address[8..].starts_with(suffix) {
+        return None;
+    }
+    u32::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
+}
+
 /// C running `arms[i]` when `lzk` is `kinds[i]`: the arm alone for one
 /// kind, a `switch` for several.
 fn by_kind(kinds: &[u32], arms: &[String]) -> String {
@@ -762,8 +776,12 @@ impl Emitter<'_> {
         self.line(1, format!("H2_FLAT_OWNER({:#x}u);", f.entry));
         self.line(1, format!("H2_LOCALS_HOMED({:#x}u);", self.home));
         if let Some(l) = &self.lazy {
-            let slots: Vec<String> = (0..l.slots).map(|i| format!("lz{i} = 0")).collect();
-            self.line(1, format!("uint32_t lzk = 0, lzm = 0; uint64_t {};", slots.join(", ")));
+            let mut locals = String::from("uint32_t lzk = 0, lzm = 0;");
+            if l.slots != 0 {
+                let slots: Vec<String> = (0..l.slots).map(|i| format!("lz{i} = 0")).collect();
+                locals.push_str(&format!(" uint64_t {};", slots.join(", ")));
+            }
+            self.line(1, locals);
         }
         let x87 = self.x87;
         if x87 {
@@ -813,7 +831,8 @@ impl Emitter<'_> {
                 let last = i + 1 == b.insns.len();
                 // A selector inside a block (a REP restart point): every
                 // local is live from H2_LOCALS, so entering here is sound.
-                if i > 0 && self.shape.selectors.contains(&insn.pc) {
+                let selector = i > 0 && self.shape.selectors.contains(&insn.pc);
+                if selector {
                     self.fp_ready = false;
                     self.line(0, format!("L_{:08x}:;", insn.pc));
                 }
@@ -827,7 +846,7 @@ impl Emitter<'_> {
                             insn.pc, span.start, span.len, span.rights));
                         self.span = Some((insn.pc, span));
                     }
-                self.insn(insn, last);
+                self.insn(insn, last, i == 0 || selector);
                 if self.span.as_ref().is_some_and(|(_, s)| s.offsets.is_empty()) {
                     self.span = None;
                 }
@@ -840,7 +859,7 @@ impl Emitter<'_> {
             // The epilogue, with everything still pending settled first.
             self.line(0, "h2_exit:;");
             let call = self.settle_call("lzm");
-            self.line(1, format!("if (lzm) {{ fl = {call}; fd |= lzm; }}"));
+            self.line(1, format!("H2_LZ_SETTLE(lzm, fl = {call});"));
             if x87 {
                 self.line(1, "H2X87_SPILL();");
             }
@@ -853,45 +872,54 @@ impl Emitter<'_> {
         self.line(0, "}");
     }
 
-    /// `h2lz_<entry>(kind, mask, slots..., fl)`: EFLAGS with the flags in
-    /// `mask` of formula `kind` computed from the slots.
+    /// Emit each formula once. The dispatcher shares those bodies with
+    /// reads and settles that can call a known formula directly.
     fn settle_fn(&mut self, entry: u32) {
         let l = self.lazy.as_ref().unwrap();
         let formulas = l.formulas.clone();
-        let slots: Vec<String> = (0..l.slots).map(|i| format!("uint64_t a{i}")).collect();
-        self.line(0, format!("static uint32_t h2lz_{entry:08x}(uint32_t k, uint32_t m, {}, uint32_t fl) {{", slots.join(", ")));
-        self.line(1, "switch (k) {");
+        let slots = l.slots;
         for (k, fm) in formulas.iter().enumerate() {
-            self.line(1, format!("case {k}u: {{"));
+            let params: String = (0..fm.params.len()).map(|i| format!(", uint64_t a{i}")).collect();
+            self.line(0, format!("static inline uint32_t h2lz_{entry:08x}_{k}(uint32_t m, uint32_t fl{params}) {{"));
             for (i, w) in fm.params.iter().enumerate() {
-                self.line(2, format!("{t} t{i} = ({t})a{i};", t = ty(*w)));
+                self.line(1, format!("{t} t{i} = ({t})a{i};", t = ty(*w)));
             }
             for (t, e) in &fm.body {
                 let rhs = self.expr(*t, e);
-                self.line(2, format!("{} t{} = {rhs};", ty(t.width), t.id));
+                self.line(1, format!("{} t{} = {rhs};", ty(t.width), t.id));
             }
             for (flag, v) in &fm.flags {
-                let b = flag.eflags_bit();
-                self.line(2, format!("if (m & {:#x}u) fl = (fl & ~{:#x}u) | ((uint32_t)({} & 1u) << {b});", 1u32 << b, 1u32 << b, val(v)));
+                self.line(1, format!("H2_LZ_MERGE({}, {});", flag.eflags_bit(), val(v)));
             }
-            self.line(2, "break;");
-            self.line(1, "}");
+            self.line(1, "return fl;");
+            self.line(0, "}");
         }
-        self.line(1, "default: break;");
+        let params: String = (0..slots).map(|i| format!(", uint64_t a{i}")).collect();
+        self.line(0, format!("static uint32_t h2lz_{entry:08x}(uint32_t k, uint32_t m, uint32_t fl{params}) {{"));
+        self.line(1, "switch (k) {");
+        for (k, fm) in formulas.iter().enumerate() {
+            let args: String = (0..fm.params.len()).map(|i| format!(", a{i}")).collect();
+            self.line(1, format!("case {k}u: return h2lz_{entry:08x}_{k}(m, fl{args});"));
+        }
+        self.line(1, "default: return fl;");
         self.line(1, "}");
-        self.line(1, "return fl;");
         self.line(0, "}");
     }
 
     fn settle_call(&self, mask: &str) -> String {
-        let l = self.lazy.as_ref().unwrap();
-        let slots: Vec<String> = (0..l.slots).map(|i| format!("lz{i}")).collect();
-        format!("h2lz_{}(lzk, {mask}, {}, fl)", self.entry_of_settle, slots.join(", "))
+        let slots = self.lazy.as_ref().unwrap().slots;
+        let args: String = (0..slots).map(|i| format!(", lz{i}")).collect();
+        format!("h2lz_{}(lzk, {mask}, fl{args})", self.entry_of_settle)
+    }
+
+    fn formula_call(&self, k: u32, mask: &str, flags: &str) -> String {
+        let fm = &self.lazy.as_ref().unwrap().formulas[k as usize];
+        let args: String = (0..fm.params.len()).map(|i| format!(", lz{i}")).collect();
+        format!("h2lz_{}_{k}({mask}, {flags}{args})", self.entry_of_settle)
     }
 
     /// Settle the flags in `mask` that may be pending, before they are read
-    /// or the slots change: in place when the formula is known, else
-    /// through the handler's switch.
+    /// or the slots change.
     fn settle(&mut self, mask: u32, d: usize) {
         let m = mask & self.pend.mask;
         if m == 0 {
@@ -901,57 +929,27 @@ impl Emitter<'_> {
             Some(kinds) => {
                 let arms: Vec<String> = kinds
                     .iter()
-                    .map(|&k| {
-                        let (mut body, values) = self.formula_inline(k);
-                        for (flag, v) in values.iter().filter(|(f, _)| m & (1 << f.eflags_bit()) != 0) {
-                            let b = flag.eflags_bit();
-                            body.push_str(&format!(
-                                "if (m_ & {:#x}u) fl = (fl & ~{:#x}u) | ((uint32_t)({v} & 1u) << {b}); ",
-                                1u32 << b,
-                                1u32 << b,
-                            ));
-                        }
-                        body
-                    })
+                    .map(|&k| format!("fl = {}; ", self.formula_call(k, "m_", "fl")))
                     .collect();
                 by_kind(&kinds, &arms)
             }
             None => format!("fl = {}; ", self.settle_call("m_")),
         };
-        self.line(d, format!("{{ uint32_t m_ = lzm & {m:#x}u; if (m_) {{ {set}fd |= m_; lzm &= ~m_; }} }}"));
+        self.line(d, format!("H2_LZ_SETTLE({m:#x}u, {set});"));
         self.pend = self.pend.without(m);
     }
 
-    /// Formula `k` computed from the slots, as declarations (temps renamed
-    /// clear of the instruction's own) and each flag's C value.
-    fn formula_inline(&self, k: u32) -> (String, Vec<(Flag, String)>) {
-        const BASE: u32 = 1 << 20;
-        let fm = &self.lazy.as_ref().unwrap().formulas[k as usize];
-        let rn = |v: &Value| match v {
-            Value::Temp(t) => Value::Temp(Temp { id: t.id + BASE, width: t.width }),
-            c => *c,
-        };
-        let mut body = String::new();
-        for (i, w) in fm.params.iter().enumerate() {
-            body.push_str(&format!("{t} t{} = ({t})lz{i}; ", i as u32 + BASE, t = ty(*w)));
-        }
-        for (t, e) in &fm.body {
-            let e = match *e {
-                Expr::Unary { op, a } => Expr::Unary { op, a: rn(&a) },
-                Expr::Binary { op, a, b } => Expr::Binary { op, a: rn(&a), b: rn(&b) },
-                Expr::Compare { op, a, b } => Expr::Compare { op, a: rn(&a), b: rn(&b) },
-                Expr::Cast { op, a } => Expr::Cast { op, a: rn(&a) },
-                Expr::Select { cond, a, b } => Expr::Select { cond: rn(&cond), a: rn(&a), b: rn(&b) },
-            };
-            let t = Temp { id: t.id + BASE, width: t.width };
-            body.push_str(&format!("{} t{} = {}; ", ty(t.width), t.id, self.expr(t, &e)));
-        }
-        (body, fm.flags.iter().map(|(f, v)| (*f, val(&rn(v)))).collect())
-    }
-
-    fn insn(&mut self, insn: &IrInsn, last: bool) {
+    fn insn(&mut self, insn: &IrInsn, last: bool, labeled: bool) {
         let pc = insn.pc;
-        self.line(1, format!("/* {pc:#010x} */ {{"));
+        // Only IR statements (or an atomic) declare instruction locals.
+        // Their temporary names can be reused by the next instruction.
+        let scoped = !insn.stmts.is_empty() || insn.atomic.is_some();
+        match (labeled, scoped) {
+            (false, true) => self.line(1, format!("/* {pc:#010x} */ {{")),
+            (false, false) => self.line(1, format!("/* {pc:#010x} */")),
+            (true, true) => self.line(1, "{"),
+            (true, false) => {}
+        }
         match &insn.atomic {
             Some(a) => {
                 // The runtime reads the spilled flags.
@@ -962,8 +960,10 @@ impl Emitter<'_> {
             }
             None => self.stmts(&insn.stmts, insn, 2, self.top.get(&pc).copied()),
         }
-        self.control(insn, last);
-        self.line(1, "}");
+        self.control(insn, last, if scoped { 2 } else { 1 });
+        if scoped {
+            self.line(1, "}");
+        }
     }
 
     /// With accounting, charge the handler's count before something that
@@ -1101,19 +1101,11 @@ impl Emitter<'_> {
                             let arms: Vec<String> = kinds
                                 .iter()
                                 .map(|&k| {
-                                    let (body, values) = self.formula_inline(k);
-                                    let v = &values.iter().find(|(f, _)| f == flag).unwrap().1;
-                                    format!("{body}t{id} = (uint8_t)({v} & 1u); ")
+                                    let call = self.formula_call(k, &format!("{:#x}u", 1u32 << b), "0u");
+                                    format!("t{id} = H2_FLAG_BIT({call}, {b}); ")
                                 })
                                 .collect();
-                            self.line(
-                                d,
-                                format!(
-                                    "uint8_t t{id} = H2_FLAG({b}); if (lzm & {:#x}u) {{ {}}}",
-                                    1u32 << b,
-                                    by_kind(&kinds, &arms)
-                                ),
-                            );
+                            self.line(d, format!("H2_LZ_READ(t{id}, {b}, {});", by_kind(&kinds, &arms)));
                         }
                         _ => self.line(d, format!("uint8_t t{} = H2_FLAG({b});", dst.id)),
                     }
@@ -1133,7 +1125,7 @@ impl Emitter<'_> {
                 Stmt::Load { dst, addr } => {
                     let a = self.addr(addr);
                     let w = dst.width;
-                    let args = format!("{}, {}, t{}, {pc:#x}u, {a}", ty(w), w.bytes(), dst.id);
+                    let args = format!("{}, t{}, {pc:#x}u, {a}", w.bytes(), dst.id);
                     if let Some((start, group)) = &mut self.span {
                         let off = group.offsets.pop_front().expect("group covers this load");
                         let call = format!("H2_SPAN_LD(sp_{start:08x}, {off}u, {args});");
@@ -1146,7 +1138,7 @@ impl Emitter<'_> {
                 Stmt::Store { addr, value } => {
                     let a = self.addr(addr);
                     let w = value.width();
-                    let args = format!("{}, {}, {pc:#x}u, {a}, {}", ty(w), w.bytes(), val(value));
+                    let args = format!("{}, {pc:#x}u, {a}, {}", w.bytes(), val(value));
                     if let Some((start, group)) = &mut self.span {
                         let off = group.offsets.pop_front().expect("group covers this store");
                         let call = format!("H2_SPAN_ST(sp_{start:08x}, {off}u, {args});");
@@ -1337,9 +1329,8 @@ impl Emitter<'_> {
         }
     }
 
-    fn control(&mut self, insn: &IrInsn, last: bool) {
+    fn control(&mut self, insn: &IrInsn, last: bool, d: usize) {
         let pc = insn.pc;
-        let d = 2;
         // The entry index of a static call's or tail jump's target, when it
         // may be invoked directly.
         let direct = match &insn.control {

@@ -4,7 +4,7 @@
 //! `c::symbol`), so a PC whose symbol has that name is in the guest
 //! function at `<entry>`. The instruction comes from the line tables the
 //! default `H2_DEBUG=lines` build keeps: the PC's C source line, then the
-//! nearest `/* 0x........ */` instruction marker at or above that line in
+//! nearest guest label or instruction comment at or above that line in
 //! the same shard (emit's `c.rs` writes one before every instruction),
 //! read from `src/` beside the dylib (see [`source_path`]). No
 //! sidecar is needed while the shard sources and objects exist; with
@@ -182,15 +182,8 @@ pub fn markers(text: &str) -> Vec<Marker> {
             function = Some(entry);
             continue;
         }
-        let t = l.trim_start();
-        let Some(rest) = t.strip_prefix("/* 0x") else {
-            continue;
-        };
-        let hex = &rest[..rest.len().min(8)];
         if let Some(function) = function
-            && hex.len() == 8
-            && rest[8..].starts_with(" */")
-            && let Ok(pc) = u32::from_str_radix(hex, 16)
+            && let Some(pc) = emit::c::instruction_address(l.as_bytes())
         {
             out.push(Marker {
                 line: i as u32 + 1,
@@ -491,7 +484,7 @@ mod tests {
     fn source_lines_map_to_the_instruction_above_them() {
         let c = "TransferAbi h2fn_00001000(CpuAbi *cpu) {\n\
                  L_00001000:;\n\
-                 \x20   /* 0x00001000 */ {\n\
+                 \x20   {\n\
                  \x20       uint32_t t0 = eax;\n\
                  \x20   }\n\
                  \x20   /* 0x00001003 */ {\n\
@@ -507,7 +500,7 @@ mod tests {
         assert_eq!(
             m,
             vec![
-                mk(3, 0x1000, 0x1000),
+                mk(2, 0x1000, 0x1000),
                 mk(6, 0x1003, 0x1000),
                 mk(12, 0x2000, 0x2000)
             ]

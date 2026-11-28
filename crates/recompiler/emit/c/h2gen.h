@@ -651,6 +651,16 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
 #define H2_ALIAS_FENCE() ((void)0)
 #endif
 
+/* Storage type for a guest byte width. The same literal selects the
+ * flat access, and 80-bit operands occupy the low ten bytes of h2u128. */
+#define H2_MEM_T_0 uint8_t
+#define H2_MEM_T_1 uint8_t
+#define H2_MEM_T_2 uint16_t
+#define H2_MEM_T_4 uint32_t
+#define H2_MEM_T_8 uint64_t
+#define H2_MEM_T_10 h2u128
+#define H2_MEM_T_16 h2u128
+
 #if H2_FLAT_
 /* A load or store, flat (h2fastmem.h, H2_FLAT_LD_n and H2_FLAT_ST_n): one
  * host instruction at the window base plus the guest address, then for a
@@ -660,8 +670,8 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
  * attempt, and without accounting the inline access charges the block as
  * the paged view's does. `n` is the literal width every emitted site
  * passes. */
-#define H2_LD_(T, n, dst, pc, addr, restore)                                    \
-    T dst = 0;                                                                  \
+#define H2_LD_(n, dst, pc, addr, restore)                                      \
+    H2_MEM_T_##n dst = 0;                                                      \
     do {                                                                        \
         __label__ slow_, done_;                                                 \
         uint32_t a_ = (addr);                                                   \
@@ -677,10 +687,10 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
         memcpy(&dst, b_, (n));                                                  \
     done_:;                                                                     \
     } while (0)
-#define H2_ST_(T, n, pc, addr, value, restore)                                  \
+#define H2_ST_(n, pc, addr, value, restore)                                    \
     do {                                                                        \
         __label__ slow_, done_;                                                 \
-        T v_ = (value);                                                         \
+        H2_MEM_T_##n v_ = (value);                                             \
         uint32_t a_ = (addr);                                                   \
         uint8_t b_[16];                                                         \
         uint32_t s_;                                                            \
@@ -703,8 +713,8 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
  * ordinary helper staged through b_; the handler adopts the gate state it
  * leaves, and a failure leaves through the fault exit. Either way the
  * handler's count (H2_ACC_ONE) takes the attempt. */
-#define H2_LD_(T, n, dst, pc, addr, restore)                                    \
-    T dst = 0;                                                                  \
+#define H2_LD_(n, dst, pc, addr, restore)                                      \
+    H2_MEM_T_##n dst = 0;                                                      \
     do {                                                                        \
         __label__ slow_, done_;                                                 \
         uint32_t a_ = (addr);                                                   \
@@ -726,10 +736,10 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
     done_:;                                                                     \
     } while (0)
 #endif
-#define H2_LD(T, n, dst, pc, addr) H2_LD_(T, n, dst, pc, addr, (void)0)
+#define H2_LD(n, dst, pc, addr) H2_LD_(n, dst, pc, addr, (void)0)
 /* Inside a REP body: a fault reports the EFLAGS the instruction began with
  * (rfl_/rfd_, saved before the loop). */
-#define H2_LDR(T, n, dst, pc, addr) H2_LD_(T, n, dst, pc, addr, (fl = rfl_, fd = rfd_))
+#define H2_LDR(n, dst, pc, addr) H2_LD_(n, dst, pc, addr, (fl = rfl_, fd = rfd_))
 
 /* A guest exception or stop recorded through h2shim_v1_event. */
 #define H2_RAISE(pc, saved, code, arg)                                          \
@@ -746,10 +756,10 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
     } while (0)
 
 #if !H2_FLAT_
-#define H2_ST_(T, n, pc, addr, value, restore)                                  \
+#define H2_ST_(n, pc, addr, value, restore)                                    \
     do {                                                                        \
         __label__ slow_, done_;                                                 \
-        T v_ = (value);                                                         \
+        H2_MEM_T_##n v_ = (value);                                             \
         uint32_t a_ = (addr);                                                   \
         uint8_t *p_, b_[16];                                                    \
         H2FastPage pg_;                                                         \
@@ -769,8 +779,8 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
     done_:;                                                                     \
     } while (0)
 #endif
-#define H2_ST(T, n, pc, addr, value) H2_ST_(T, n, pc, addr, value, (void)0)
-#define H2_STR(T, n, pc, addr, value) H2_ST_(T, n, pc, addr, value, (fl = rfl_, fd = rfd_))
+#define H2_ST(n, pc, addr, value) H2_ST_(n, pc, addr, value, (void)0)
+#define H2_STR(n, pc, addr, value) H2_ST_(n, pc, addr, value, (fl = rfl_, fd = rfd_))
 
 /* The emitter proved each member uses the same base plus its literal
  * displacement. No selector, gate drop or host call occurs inside a
@@ -781,25 +791,25 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
 #if H2_FLAT_SPAN && H2_FASTMEM
 #define H2_SPAN(name, addr, n, rw)                                              \
     uint8_t *const name = h2_begin_span(h2_mem_, &h2g_, (addr), (n), (rw))
-#define H2_SPAN_LD(span, off, T, n, dst, pc, addr)                              \
-    T dst = 0;                                                                  \
+#define H2_SPAN_LD(span, off, n, dst, pc, addr)                                \
+    H2_MEM_T_##n dst = 0;                                                      \
     if (span) {                                                                 \
         H2_FLAT_NOTE(H2FC_TOTAL, 1); H2_FLAT_NOTE(H2FC_FLAT, 1);                \
         H2_ACC_ONE(); H2_FAST_CHARGE(h2_mem_);                                  \
         memcpy(&dst, (span) + (off), n);                                        \
-    } else { H2_LD(T, n, slow_value_, pc, addr); dst = slow_value_; }
-#define H2_SPAN_ST(span, off, T, n, pc, addr, value)                            \
+    } else { H2_LD(n, slow_value_, pc, addr); dst = slow_value_; }
+#define H2_SPAN_ST(span, off, n, pc, addr, value)                              \
     do {                                                                        \
         if (span) {                                                             \
             H2_FLAT_NOTE(H2FC_TOTAL, 1); H2_FLAT_NOTE(H2FC_FLAT, 1);            \
-            T v_ = (value); H2_ACC_ONE(); H2_FAST_CHARGE(h2_mem_);              \
+            H2_MEM_T_##n v_ = (value); H2_ACC_ONE(); H2_FAST_CHARGE(h2_mem_);  \
             H2_ALIAS_FENCE(); memcpy((span) + (off), &v_, n); H2_ALIAS_FENCE(); \
-        } else { H2_ST(T, n, pc, addr, value); }                                \
+        } else { H2_ST(n, pc, addr, value); }                                \
     } while (0)
 #else
 #define H2_SPAN(name, addr, n, rw) ((void)0)
-#define H2_SPAN_LD(span, off, T, n, dst, pc, addr) H2_LD(T, n, dst, pc, addr)
-#define H2_SPAN_ST(span, off, T, n, pc, addr, value) H2_ST(T, n, pc, addr, value)
+#define H2_SPAN_LD(span, off, n, dst, pc, addr) H2_LD(n, dst, pc, addr)
+#define H2_SPAN_ST(span, off, n, pc, addr, value) H2_ST(n, pc, addr, value)
 #endif
 
 /* Locals to CpuAbi and back, around a runtime call that reads and writes
@@ -916,7 +926,26 @@ static inline uint32_t h2x87i_st80(X87Abi *s, uint32_t i, uint32_t bcd, h2u128 *
     return r;
 }
 
-#define H2_FLAG(bit) ((uint8_t)((fl >> (bit)) & 1u))
+#define H2_FLAG_BIT(flags, bit) ((uint8_t)(((flags) >> (bit)) & 1u))
+#define H2_FLAG(bit) H2_FLAG_BIT(fl, bit)
+
+/* Formula helpers merge only the requested bits into their copy of fl.
+ * Reads leave pending state alone. Settles commit the selected pending bits
+ * and mark them defined before removing them from the pending mask. */
+#define H2_LZ_MERGE(bit, v)                                                     \
+    do {                                                                        \
+        if (m & (1u << (bit)))                                                   \
+            fl = (fl & ~(1u << (bit))) | ((uint32_t)((v) & 1u) << (bit));         \
+    } while (0)
+#define H2_LZ_READ(dst, bit, ...)                                                \
+    uint8_t dst = H2_FLAG(bit);                                                  \
+    if (lzm & (1u << (bit))) { __VA_ARGS__; }
+#define H2_LZ_SETTLE(mask, ...)                                                 \
+    do {                                                                        \
+        uint32_t m_ = lzm & (mask);                                              \
+        if (m_) { __VA_ARGS__; fd |= m_; lzm &= ~m_; }                            \
+    } while (0)
+
 #define H2_SETF(bit, v)                                                         \
     do {                                                                        \
         fl = (fl & ~(1u << (bit))) | ((uint32_t)((v) & 1u) << (bit));           \

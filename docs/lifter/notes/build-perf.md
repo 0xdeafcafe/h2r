@@ -2,6 +2,36 @@
 
 Evidence for [BUILD-CACHE.md](../BUILD-CACHE.md) and [cranelift-tier.md](../cranelift-tier.md). Method: the commands and cases named in each section, run by hand on the owner's machine; there is no single reproduce script. Base commit `a41dae4`.
 
+## 2026-11-28: Lean C source estimate
+
+Read four existing retail shards in `/Volumes/Builds/h2recomp/image/src`
+from the worktree based on `ee1e6cd0c`. Sizes are source bytes. The formulas
+column counts the original per-handler `h2lz_` dispatcher bodies.
+
+| Shard | Source | Inline reads | Inline settles | Formulas | Estimated bytes saved |
+|---|---:|---:|---:|---:|---:|
+| `00012` | 536,280 | 98,983 | 80,585 | 96,472 | 157,781 (29.4%) |
+| `000f1` | 547,033 | 131,561 | 59,689 | 83,737 | 160,929 (29.4%) |
+| `00223` | 558,793 | 118,730 | 65,093 | 126,221 | 166,584 (29.8%) |
+| `003a9` | 795,398 | 256,284 | 86,872 | 166,835 | 310,938 (39.1%) |
+
+Count bytes including newlines in lines containing both `= H2_FLAG(` and
+`if (lzm &` for reads, and lines containing `{ uint32_t m_ = lzm &` for
+settles. For each matched line, subtract an allowance of 160 bytes for
+the replacement plus 140 bytes per `case` on that line. Add 17 bytes for
+each instruction comment matching the preceding `L_` label, and the
+length of the removed type and following comma and space on each
+`H2_LD`, `H2_ST`, REP or span access. The estimate holds the total formula
+helper bytes fixed and omits brace removal and partition changes.
+
+To measure the actual delta, retain the baseline shard byte counts
+(`wc -c src/shard_*.c` from the image directory), then repeat after emitting
+the same input with the same switches on the change containing this note.
+Use the emit receipt and cold clang timings for wall time, with the same
+compiler, optimisation level, job count and cache state for both versions.
+This pass measured existing source only. The timing and output delta await
+a fresh emit.
+
 ## 2026-11-15
 
 Measured on 2026-11-15, Apple M1 Max (10 CPUs, 64 GiB), Apple clang 21.0.0,

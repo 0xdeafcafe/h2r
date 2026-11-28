@@ -80,9 +80,11 @@ Every generated handler is the C function `h2fn_<entry>` (`emit::c::symbol`),
 so a PC whose symbol has that name belongs to the guest function at
 `<entry>`. The guest instruction comes from the line tables kept by emit's
 default `H2_DEBUG=lines`. The PC gives a C source line, and the nearest
-`/* 0x........ */` marker at or above that line in the same shard is the
-instruction (emit's `c.rs` writes one before every instruction's block). So
-no sidecar map is needed. Line tables name the shard relative to its source
+guest label (`L_00012340:;`) or instruction comment (`/* 0x00012340 */`) at
+or above that line identifies the instruction. Emit's `c.rs` writes a comment
+for each instruction without a label.
+
+Line tables name the shard relative to its source
 directory (`./shard_NNNNN.c`, docs/lifter/BUILD-CACHE.md), which the symbolizer
 reads from `src/` beside the dylib: the layout `h2 emit`, boot and the hot
 loops all use. Objects shared through `H2_OBJ_CACHE` therefore resolve

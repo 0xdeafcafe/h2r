@@ -176,6 +176,7 @@ ENV_ABI = {
     "H2_EXPORT", "H2_FIX_ABS", "H2_FLAT_NOTE", "H2_FLAT_OWNER", "H2_GATE_DROP",
     "H2_H", "H2_HALT", "H2_ICALL", "H2_IJUMP", "H2_LOCALS_HOMED", "H2_PART_GOTO",
     "H2_PART_LENT", "H2_PART_RELEND", "H2_PREEMPT_LOCALS", "H2_RAISE", "H2_SETF",
+    "H2_LZ_MERGE", "H2_LZ_READ", "H2_LZ_SETTLE",
     "H2_SPAN", "H2_SPAN_LD", "H2_SPAN_ST", "H2_SSE_RUN", "H2_UNDEFF",
     "H2_WRITE_XMM", "H2_XFER",
     # A -D macro that only keys the compiler cache (emit/src/compile/pgo.rs).

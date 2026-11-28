@@ -173,9 +173,10 @@ the profiles in docs/perf (`emit::compile::Tiers::from_settings`). At the
 default `H2_OPT=1` and below, tiers are off. `H2_OPT_COLD=<level>` (`0`,
 `1`, `g`, `s` or `2`) names another cold level and turns tiers on at any
 `H2_OPT`; `H2_OPT_COLD=off` turns them off. `H2_HOT=<file>` replaces the
-shipped list; giving it while tiers are off is an error. A source is hot
-when it holds the instruction marker (`/* 0x0001234 */`) of any listed
-address. The file can be a profiler's `profile.folded` or `profile.txt`
+shipped list; giving it while tiers are off is an error.
+
+A source is hot when it holds a guest label (`L_00012340:;`) or instruction comment
+(`/* 0x00012340 */`) for any listed address. The file can be a profiler's `profile.folded` or `profile.txt`
 as written (`guest 0x…` and `@0x…` frames), or any list of `0x…`
 addresses or `h2fn_…` names; `hot.txt` says how to regenerate it from a
 profile.

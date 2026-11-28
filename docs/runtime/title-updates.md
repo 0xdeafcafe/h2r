@@ -324,8 +324,8 @@ with iced-x86, table contents.
   synthetic tests. The generic dispatch scan works on any image. The retail
   tables are extra coverage, and they fail closed.
 - **Lift, IR, opt, emit, x87**: no image addresses. Generated symbols
-  (`h2fn_XXXXXXXX`) and the `/* 0x... */` comments carry each image's own
-  addresses, and perf symbolisation reads them back
+  (`h2fn_XXXXXXXX`), block labels and instruction comments carry each
+  image's own addresses, and perf symbolisation reads them back
   (`perf/src/symbolize.rs:153`).
 - **Kernel**: imports go by ordinal. The thunk table is decoded from the
   header (`kernel/src/image.rs:127`), the title ID comes from the certificate

@@ -15,8 +15,8 @@
 //! `off`; `H2_HOT` a file naming the hot guest addresses instead of
 //! [`HOT_LIST`].
 //!
-//! A source is hot when it holds the instruction marker (`/* 0x0001234 */`,
-//! which `c.rs` writes before every guest instruction) of any hot address.
+//! A source is hot when it holds the block label or instruction comment
+//! that `c.rs` emits for a hot guest address.
 //! Every other source, the registry included, is cold. A profile's
 //! `profile.folded` or `profile.txt` (`guest 0x…`, `@0x…`) works as the
 //! list as it is, and so does a hand-written list of addresses or
@@ -123,7 +123,10 @@ impl Tiers {
 
     /// Whether `source` holds a hot guest instruction.
     pub fn is_hot(&self, source: &[u8]) -> bool {
-        markers(source).any(|pc| self.hot.binary_search(&pc).is_ok())
+        source
+            .split(|&b| b == b'\n')
+            .filter_map(crate::c::instruction_address)
+            .any(|pc| self.hot.binary_search(&pc).is_ok())
     }
 
     /// What decides the tiers, for a build stamp: the cold level and the
@@ -176,37 +179,6 @@ pub fn hot_addresses(text: &str) -> Vec<u32> {
     v
 }
 
-/// The guest instruction markers in generated C: `/* 0x` eight hex digits
-/// ` */`.
-fn markers(source: &[u8]) -> impl Iterator<Item = u32> + '_ {
-    const OPEN: &[u8] = b"/* 0x";
-    let mut at = 0;
-    std::iter::from_fn(move || {
-        while let Some(off) = find(&source[at..], OPEN) {
-            let start = at + off + OPEN.len();
-            at = start;
-            let hex = source.get(start..start + 8)?;
-            if hex.iter().all(u8::is_ascii_hexdigit) && source[start + 8..].starts_with(b" */") {
-                return u32::from_str_radix(std::str::from_utf8(hex).unwrap(), 16).ok();
-            }
-        }
-        None
-    })
-}
-
-fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    let first = needle[0];
-    let mut i = 0;
-    while let Some(p) = hay[i..].iter().position(|&c| c == first) {
-        let at = i + p;
-        if hay[at..].starts_with(needle) {
-            return Some(at);
-        }
-        i = at + 1;
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,12 +198,12 @@ mod tests {
     #[test]
     fn a_source_is_hot_only_when_it_holds_a_hot_instruction() {
         let t = Tiers::new("0", "guest 0x00073100").unwrap();
-        let src = b"L_00073100:;\n    /* 0x00073100 */ {\n    }\n";
-        assert!(t.is_hot(src));
+        assert!(t.is_hot(b"L_00073100:;\n    {\n    }\n"));
+        assert!(t.is_hot(b"    /* 0x00073100 */ {\n    }\n"));
         // A call to it, a prototype or a resume selector is not its code.
         let caller = b"TransferAbi h2fn_00073100(CpuAbi *, ExecCtxOpaque *, uint32_t);\n    case 0x00073100u: goto L;\n    /* 0x00073105 */ {\n";
         assert!(!t.is_hot(caller));
-        assert!(!t.is_hot(b"/* 0x0007310 */ /* 0x"));
+        assert!(!t.is_hot(b"/* 0x0007310 */ /* 0x\nL_00073100:\nP_00073100:;"));
     }
 
     #[test]

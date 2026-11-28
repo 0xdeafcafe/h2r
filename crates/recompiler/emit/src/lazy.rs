@@ -19,11 +19,12 @@
 //!   (transfer, fault, stop, poll) spills exact flags and defined bits.
 //!
 //! Where the dataflow knows which formulas may be pending (a few, as where
-//! a loop's back edge meets the way in), settling computes the flags in
-//! place from the slots, in a `switch` on `lzk` when there is more than
-//! one, and clang keeps only what is needed; elsewhere (the epilogue, merges
-//! of many formulas) it calls the handler's `h2lz_<entry>`, a switch over
-//! all its formulas that returns the updated EFLAGS. The defined bits of settled flags are set (lazy flags are
+//! a loop's back edge meets the way in), settling calls the inline
+//! formula helpers directly from the slots, in a `switch` on `lzk` when
+//! there is more than one. The epilogue and merges of many formulas call
+//! `h2lz_<entry>`, which dispatches to the same helpers. Each helper merges
+//! the requested bits into EFLAGS, allowing clang to discard unused flag
+//! computations when the mask is constant. The defined bits of settled flags are set (lazy flags are
 //! always defined values). Handlers are
 //! entered with nothing pending (`lzm = 0`), so start selectors need
 //! nothing. Each settle and clear is only emitted where a forward dataflow
@@ -59,7 +60,7 @@ pub(crate) struct Pend {
     pub kinds: u64,
 }
 
-/// Most formulas a settle or read handles in place, as a `switch` on
+/// Most formulas a settle or read can call directly, as a `switch` on
 /// `lzk`; more than that calls the handler's `h2lz_` function.
 const INLINE_KINDS: u32 = 3;
 
@@ -79,7 +80,7 @@ impl Pend {
     }
 
     /// The formulas the pending flags may be from, if few enough (and all
-    /// known) to handle in place.
+    /// known) to call directly.
     pub fn known(&self) -> Option<Vec<u32>> {
         let ok = self.kinds & (1 << 63) == 0 && self.kinds.count_ones() <= INLINE_KINDS;
         ok.then(|| (0..63).filter(|k| self.kinds & (1 << k) != 0).collect())
