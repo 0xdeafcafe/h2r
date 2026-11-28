@@ -80,14 +80,13 @@ fn object_sphere_replays_the_scalar_ports_cpu_and_memory() {
 #[test]
 fn object_sphere_declines_before_changing_cpu_or_memory() {
     let world = CollisionWorld::new(&EPOCH);
-    for case in 0..5 {
+    for case in [0, 1, 2, 4] {
         let (mut g, mut cpu) = fixture([2.0, 0.0, 0.0], [0.0; 3], DELTA, [-2.0, 0.0, 0.0]);
         match case {
             0 => g.set_u32(STACK, BASE).unwrap(),
             // Rounding toward zero; PE clear alone runs (the live MXCSR).
             1 => cpu.mxcsr |= 0x6000,
             2 => cpu.edx = UNMAPPED,
-            3 => g.set_u32(DELTA, 1).unwrap(),
             4 => {
                 // The return word is mapped through an alias of the first
                 // word of the spill frame.
@@ -101,12 +100,29 @@ fn object_sphere_declines_before_changing_cpu_or_memory() {
         }
         let before = cpu;
         let ram = bytes(&g);
-        assert_eq!(object_sphere_pretest(&mut cpu, &mut g, &world).unwrap(), None);
+        assert_eq!(object_sphere_pretest(&mut cpu, &mut g, &world).unwrap(), None, "case {case}");
         assert_eq!(cpu, before);
         assert_eq!(bytes(&g), ram);
     }
     let stats = &world.stats().entries[Entry::ObjectSphere as usize];
-    for bail in [Bail::Env, Bail::Fault, Bail::Float, Bail::Alias] {
+    for bail in [Bail::Env, Bail::Fault, Bail::Alias] {
         assert_eq!(stats.bails[bail as usize], 1);
+    }
+    assert_eq!(stats.bails[Bail::Float as usize], 0, "the guest's MXCSR runs any operand");
+}
+
+/// A denormal or NaN delta runs as the scalar port does, under the guest's MXCSR.
+#[test]
+fn object_sphere_runs_denormal_and_nan_operands_as_the_scalar_port_does() {
+    let world = CollisionWorld::new(&EPOCH);
+    for word in [1, f32::NAN.to_bits()] {
+        let (mut guest, mut cpu) = fixture([2.0, 0.0, 0.0], [0.0; 3], DELTA, [-2.0, 0.0, 0.0]);
+        guest.set_u32(DELTA, word).unwrap();
+        let (mut oracle_guest, mut oracle_cpu) = fixture([2.0, 0.0, 0.0], [0.0; 3], DELTA, [-2.0, 0.0, 0.0]);
+        oracle_guest.set_u32(DELTA, word).unwrap();
+        let transfer = geometry_test(&mut oracle_cpu, &mut oracle_guest).unwrap();
+        assert_eq!(object_sphere_pretest(&mut cpu, &mut guest, &world).unwrap(), Some(transfer), "{word:#x}");
+        assert_eq!(cpu, oracle_cpu, "{word:#x}");
+        assert_eq!(bytes(&guest), bytes(&oracle_guest), "{word:#x}");
     }
 }
