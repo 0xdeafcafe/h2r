@@ -44,6 +44,16 @@ pub const TEARDOWN: u32 = 0x001e_3240;
 /// The systems, in the order the guest calls them.
 pub const SYSTEMS: [u32; 6] = [0x001c_81c0, 0x0020_1c80, 0x0026_8510, 0x001e_2f50, 0x0020_fb30, 0x0029_3830];
 
+pub const GUEST_CALLS: &[u32] = &[
+    TEARDOWN,
+    SYSTEMS[0],
+    SYSTEMS[1],
+    SYSTEMS[2],
+    SYSTEMS[3],
+    SYSTEMS[4],
+    SYSTEMS[5],
+];
+
 /// What one tick's update does, decided from the globals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {

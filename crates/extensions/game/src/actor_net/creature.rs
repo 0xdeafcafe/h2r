@@ -12,6 +12,8 @@ use guest_layout::ObjectType;
 use hooks::{BuildError, Builder, Flow, GuestCall, Manifest};
 use runtime::guest::{Access, FaultReason, GuestFault, Permissions};
 
+pub const GUEST_CALLS: &[u32] = &[points::SIM_ENROLL_OBJECT.base];
+
 pub const FEATURE: &str = "creature-probe";
 pub const SLOT: u32 = 17;
 const CREATURE: u8 = ObjectType::Creature as u8;
@@ -329,8 +331,8 @@ impl hooks::Feature for CreatureProbe {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::actor_net::creature::definition::declare_guest(b);
-        b.calls_guest(&points::SIM_ENROLL_OBJECT);
+        b.calls_guest_slice(crate::actor_net::creature::definition::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let definition = b.guest_alloc(STORAGE_LEN, Permissions::RW)?;
         let overrides = definition::entries(b, definition)?;
         b.raw().after(

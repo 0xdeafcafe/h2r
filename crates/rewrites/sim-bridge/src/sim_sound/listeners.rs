@@ -69,6 +69,16 @@ const CAMERA_FLYING: u32 = 0x0023_d090;
 const BLEND_FIRST_PERSON: u32 = 0x0045_dbd8;
 const FLYING_MODE: u32 = 0x0051_ec10;
 
+const UNIT_POSITION: u32 = 0xcaf60;
+const PERPENDICULAR_QUATERNION: u32 = 0x11d000;
+const UNIT_EAR: u32 = 0xba1d0;
+const BSP_LOCATION: u32 = 0x11bed0;
+const ENVIRONMENT_RECORD: u32 = 0x220790;
+
+pub const GUEST_CALLS: &[u32] = &[
+    UNIT_POSITION, PERPENDICULAR_QUATERNION, UNIT_EAR, BSP_LOCATION, ENVIRONMENT_RECORD,
+];
+
 /// The call frame below the entry `ESP`: the scratch the guest calls read
 /// and write, and the environment record `0x220790` reads.
 const FRAME: u32 = 0x200;
@@ -362,7 +372,7 @@ async fn step(cx: &Cx, base: u32, user: u32) -> Result<(), EntryError> {
         }
         Seat::Camera { camera } => cx.read(|m| from_camera(m, camera))?,
         Seat::Unit { camera, unit, obj, node } => {
-            cx.call(GuestCall::new(0xcaf60).eax(unit).esi(base.wrapping_add(AT_POSITION)).reserve(FRAME)).await?;
+            cx.call(GuestCall::new(UNIT_POSITION).eax(unit).esi(base.wrapping_add(AT_POSITION)).reserve(FRAME)).await?;
             let (blend, quat) = cx.write(|m| -> Result<(f32, Option<[f32; 4]>), MemFault> {
                 let blend = f(m, node.wrapping_add(0x40))?;
                 let moved = vec3(m, base.wrapping_add(AT_POSITION))?;
@@ -378,7 +388,7 @@ async fn step(cx: &Cx, base: u32, user: u32) -> Result<(), EntryError> {
                 None => {
                     // The degenerate axis (`0x11d000`), the fourth word 0.
                     let quat_at = base.wrapping_add(AT_QUAT);
-                    cx.call(GuestCall::new(0x11d000).eax(quat_at).ecx(camera.wrapping_add(0x20)).reserve(FRAME)).await?;
+                    cx.call(GuestCall::new(PERPENDICULAR_QUATERNION).eax(quat_at).ecx(camera.wrapping_add(0x20)).reserve(FRAME)).await?;
                     cx.write(|m| m.set_u32(quat_at.wrapping_add(0xc), 0))?;
                     cx.read(|m| -> Result<[f32; 4], MemFault> {
                         let v = vec3(m, quat_at)?;
@@ -394,8 +404,8 @@ async fn step(cx: &Cx, base: u32, user: u32) -> Result<(), EntryError> {
                 Ok((basis, vec3(m, base.wrapping_add(AT_POINT))?))
             })?;
             let ear = base.wrapping_add(AT_EAR);
-            cx.call(GuestCall::new(0xba1d0).eax(unit).ecx(ear).args([0]).reserve(FRAME)).await?;
-            cx.call(GuestCall::new(0x11bed0).edx(base.wrapping_add(AT_POINT)).esi(base.wrapping_add(AT_LOCATION)).reserve(FRAME)).await?;
+            cx.call(GuestCall::new(UNIT_EAR).eax(unit).ecx(ear).args([0]).reserve(FRAME)).await?;
+            cx.call(GuestCall::new(BSP_LOCATION).edx(base.wrapping_add(AT_POINT)).esi(base.wrapping_add(AT_LOCATION)).reserve(FRAME)).await?;
             cx.read(|m| -> Result<Pose, MemFault> {
                 let at = base.wrapping_add(AT_LOCATION);
                 let (leaf, cluster) = (m.u32(at)?, m.u32(at.wrapping_add(4))?);
@@ -452,7 +462,7 @@ async fn environment(cx: &Cx, base: u32) -> Result<(), EntryError> {
         m.set_u32(record(0xe8), record(0x84))?;
         Ok(record(0xb4))
     })?;
-    cx.call(GuestCall::new(0x220790).edx(record(0x84)).args([arg]).reserve(FRAME)).await?;
+    cx.call(GuestCall::new(ENVIRONMENT_RECORD).edx(record(0x84)).args([arg]).reserve(FRAME)).await?;
     Ok(())
 }
 

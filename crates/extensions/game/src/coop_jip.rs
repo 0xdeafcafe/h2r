@@ -37,6 +37,8 @@ use hooks::Flow;
 use crate::coop_probe::{Arm, Session, layout, read_session, read_session_at};
 use crate::layout_glue::Gm;
 
+pub const GUEST_CALLS: &[u32] = &[points::SESSION_JOIN_CHECK.base];
+
 /// The feature id (`H2_FEATURES=-coop-jip` turns it off).
 pub const FEATURE: &str = "coop-jip";
 
@@ -328,7 +330,7 @@ impl hooks::Feature for CoopJip {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        b.calls_guest(&points::SESSION_JOIN_CHECK);
+        b.calls_guest_slice(GUEST_CALLS);
         let stages = self.stages;
         // docs/runtime/snapshots.md: armed, a join is a conversation with
         // a peer no snapshot holds; disarmed, the track only shapes log

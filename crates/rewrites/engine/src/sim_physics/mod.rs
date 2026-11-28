@@ -31,10 +31,10 @@ mod support;
 pub(crate) mod observer;
 mod objects;
 mod object_update;
-pub mod node_matrices;
+pub(crate) mod node_matrices;
 pub(crate) mod spatial;
 pub(crate) mod visit;
-pub mod unit_aim;
+pub(crate) mod unit_aim;
 mod weld;
 mod weapon_slots;
 mod broadphase;
@@ -270,4 +270,17 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_physics::unit_aim", unit_aim::GUEST_CALLS),
     ("engine::sim_physics::weapon_slots", weapon_slots::GUEST_CALLS),
     ("engine::sim_physics::world", world::GUEST_CALLS),
+];
+
+/// Physics segments also installed by the object bodies in sim-native.
+pub const OBJECT_GUEST_CALL_LISTS: &[&[u32]] = &[
+    node_matrices::GUEST_CALLS,
+    unit_aim::GUEST_CALLS,
+];
+
+/// Physics segments also installed by the animation bodies in sim-native.
+pub const ANIM_GUEST_CALL_LISTS: &[&[u32]] = &[
+    first_person::GUEST_CALLS,
+    unit_aim::GUEST_CALLS,
+    weapon_slots::GUEST_CALLS,
 ];

@@ -16,6 +16,12 @@ use h1_contract::hud::{
 
 use super::{HUD, TEXT, TEXT_ID, events, flash, mission_hud};
 
+pub const GUEST_CALLS: &[u32] = &[
+    ATTACH_OBJECT,
+    HIDE_OBJECT,
+    DETACH_OBJECT,
+];
+
 const OBJECTS: u32 = 0x004e_0300;
 const LOCAL_USERS: u32 = 0x004e_8c20;
 const PLAYERS: u32 = 0x004e_8c24;
@@ -237,9 +243,7 @@ fn show(mem: &mut dyn GuestMemory, user: u32, text: &[u8]) -> Result<(), MemFaul
 }
 
 pub(super) fn register(b: &mut Builder) {
-    b.calls_guest_at(ATTACH_OBJECT, "h1_hud_text_prompts_attach_object");
-    b.calls_guest_at(HIDE_OBJECT, "h1_hud_text_prompts_hide_object");
-    b.calls_guest_at(DETACH_OBJECT, "h1_hud_text_prompts_detach_object");
+    b.calls_guest_slice(GUEST_CALLS);
     let candidates: Arc<Mutex<Candidates>> = Arc::new(Mutex::new([None; PLAYER_LIMIT]));
     let scan = Arc::clone(&candidates);
     b.raw()

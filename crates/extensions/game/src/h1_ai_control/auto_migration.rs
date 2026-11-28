@@ -11,9 +11,7 @@ use super::{
     points, squad_control, squads, state,
 };
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest_at(0x0027_5cb0, "h1_ai_control_auto_migration_0x0027_5cb0");
-}
+pub const GUEST_CALLS: &[u32] = &[0x0027_5cb0];
 
 const WORDS: u32 = Registry::Follow.words() as u32;
 pub(super) const ALLOWED: u32 = FOLLOW_WORDS as u32;

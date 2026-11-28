@@ -28,6 +28,12 @@ mod uncover_limits;
 pub(crate) mod uncover_targetless;
 pub(crate) mod vehicles;
 
+pub const GUEST_CALLS: &[u32] = &[
+    EVAL_ARGUMENTS,
+    EVAL_RETURN,
+    SEE_OBJECT,
+];
+
 const NONE: u32 = u32::MAX;
 const AI_GROUP: u32 = 0x4000_0000;
 const AI_KIND: u32 = 0xc000_0000;
@@ -57,18 +63,16 @@ impl hooks::Feature for AiControl {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::h1_ai_control::vehicles::declare_guest(b);
-        crate::h1_ai_control::uncover_targetless::declare_guest(b);
-        crate::h1_ai_control::uncover::declare_guest(b);
-        crate::h1_ai_control::squad_control::declare_guest(b);
-        crate::h1_ai_control::speech::declare_guest(b);
-        crate::h1_ai_control::platoons::declare_guest(b);
-        crate::h1_ai_control::follow::declare_guest(b);
-        crate::h1_ai_control::auto_migration::declare_guest(b);
-        crate::h1_ai_control::actors::declare_guest(b);
-        b.calls_guest_at(EVAL_ARGUMENTS, "h1_ai_control_eval_arguments");
-        b.calls_guest_at(EVAL_RETURN, "h1_ai_control_eval_return");
-        b.calls_guest_at(SEE_OBJECT, "h1_ai_control_see_object");
+        b.calls_guest_slice(crate::h1_ai_control::vehicles::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_ai_control::uncover_targetless::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_ai_control::uncover::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_ai_control::squad_control::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_ai_control::speech::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_ai_control::platoons::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_ai_control::follow::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_ai_control::auto_migration::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_ai_control::actors::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         b.raw().before(
             &points::HS_DISCARDED_EVALUATE,
             "ported Halo 1 AI controls",

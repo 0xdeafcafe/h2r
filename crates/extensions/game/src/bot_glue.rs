@@ -69,7 +69,7 @@ impl hooks::Feature for Bots {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::bot_glue::retail_input::animation::declare_guest(b);
+        b.calls_guest_slice(crate::bot_glue::retail_input::animation::GUEST_CALLS);
         party_leave::install(b, &self.phantoms);
 
         // A phantom's machine has no simulation view, so the game's "is

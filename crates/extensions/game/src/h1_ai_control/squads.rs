@@ -15,9 +15,7 @@ use super::{
     SQUAD_GROUP, actors, points, squads, state,
 };
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest_at(ACTIVATE, "h1_ai_control_squads_activate");
-}
+pub const GUEST_CALLS: &[u32] = &[ACTIVATE];
 
 const SQUAD_ARRAY: u32 = 0x0051_e9d8;
 const FLAGS: u32 = 2;

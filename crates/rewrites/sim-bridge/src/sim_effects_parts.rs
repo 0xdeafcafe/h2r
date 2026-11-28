@@ -54,6 +54,24 @@ const ID: &str = "sim-effects-parts";
 const POP: u32 = 0x14;
 /// Where the switch's damage arm calls `0xd6c80` from.
 pub const DAMAGE_RETURN: u32 = 0x0017_aa4f;
+
+pub const GUEST_CALLS: &[u32] = &[
+    points::DAMAGE_AREA_APPLY.base,
+    points::SOUND_START_ON_OBJECT.base,
+    points::SOUND_START_AT_POINT.base,
+    points::EFFECT_PART_CHARACTER.base,
+    object::INIT,
+    object::CHECK,
+    object::PLACE,
+    object::VELOCITY,
+    object::NEW,
+    object::AFTER_NEW,
+    object::ATTACH,
+    character::TICKS,
+    decal::NEAR,
+    decal::CREATE,
+    light::CREATE,
+];
 /// EFLAGS' arithmetic bits, left undefined by an answered part.
 const ARITH: u32 = 0x8d5;
 /// The switch's frame below its entry `ESP`: `0x100` of locals and the four
@@ -555,29 +573,7 @@ impl Feature for SimEffectsParts {
         // game's.
         b.snapshot(SnapshotPolicy::Stateless);
         b.raw().implement(&points::EFFECT_PART_CREATE, "effect part arm", enter).context_only();
-        for point in [
-            &points::DAMAGE_AREA_APPLY,
-            &points::SOUND_START_ON_OBJECT,
-            &points::SOUND_START_AT_POINT,
-            &points::EFFECT_PART_CHARACTER,
-        ] {
-            b.calls_guest(point);
-        }
-        for (addr, name) in [
-            (object::INIT, "effect_part_object_init"),
-            (object::CHECK, "effect_part_object_check"),
-            (object::PLACE, "effect_part_object_place"),
-            (object::VELOCITY, "effect_part_object_velocity"),
-            (object::NEW, "effect_part_object_new"),
-            (object::AFTER_NEW, "effect_part_object_after_new"),
-            (object::ATTACH, "effect_part_object_attach"),
-            (character::TICKS, "effect_part_character_ticks"),
-            (decal::NEAR, "effect_part_decal_near"),
-            (decal::CREATE, "effect_part_decal_create"),
-            (light::CREATE, "effect_part_light_create"),
-        ] {
-            b.calls_guest_at(addr, name);
-        }
+        b.calls_guest_slice(GUEST_CALLS);
         // The effect walk's four callees, through their own arm.
         crate::effect_update::install(b);
         b.raw().observe_before(&points::CACHE_TAGS_LOAD, "effect part arm: reset", |_| {

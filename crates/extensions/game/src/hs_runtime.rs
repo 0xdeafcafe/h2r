@@ -20,8 +20,7 @@ impl hooks::Feature for HsRuntime {
     }
 
     fn build(&self, b: &mut Builder<'_>) -> Result<(), BuildError> {
-        b.calls_guest(&guest_layout::points::HS_NEW_MAP);
-        b.calls_guest_at(0x0020_9290, "hs_conversation_dispose");
+        b.calls_guest_slice(engine::hs_runtime::GUEST_CALLS);
         let text = b.guest_alloc(TEXT_BYTES, runtime::guest::Permissions::RW)?;
         engine::hs_runtime::set_text_region(text, TEXT_BYTES);
         b.raw().implement_async(&points::HS_NEW_MAP, "initialise the script VM", |cx| {

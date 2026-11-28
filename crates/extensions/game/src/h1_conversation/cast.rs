@@ -3,9 +3,7 @@ use super::*;
 use crate::coop_players::layout::OBJECT_PARENT;
 use hs::h1_conversation::{ACTOR_CAPACITY, ROLE_STRIDE};
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest_at(DELETE_COMMAND, "h1_conversation_cast_delete_command");
-}
+pub const GUEST_CALLS: &[u32] = &[DELETE_COMMAND];
 
 pub(super) const ACTORS: u32 = 0x004f_55f0;
 pub(super) const UNIT_ACTOR: u32 = 0x12c;

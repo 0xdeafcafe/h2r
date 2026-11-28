@@ -51,8 +51,9 @@ pub const GRAPH: u32 = 0x001c_c2d0;
 pub const BIND: u32 = 0x001c_b520;
 pub const TRACK: u32 = 0x001c_b9d0;
 /// Every function the refresh calls as a guest call.
-pub const CALLEES: [u32; 10] =
-    [UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, GRAPH, BIND, TRACK];
+pub const GUEST_CALLS: &[u32] = &[
+    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, GRAPH, BIND, TRACK,
+];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
 /// and three saved registers, and the return word.

@@ -72,6 +72,11 @@ use hooks::{BuildError, Builder, Call, Flow, Manifest};
 use runtime::GuestFault;
 use runtime::guest::Permissions;
 
+pub const GUEST_CALLS: &[u32] = &[
+    guest_layout::points::DIFFICULTY_ROW_CHOSEN.base,
+    guest_layout::points::OPEN_SCREEN.base,
+];
+
 /// The screen id `Open` rows and the loader registry know it by.
 pub const SCREEN: &str = "skulls";
 /// The difficulty list handler's vtable (`0x2c9c12` stores it): the kept
@@ -854,9 +859,8 @@ impl hooks::Feature for DifficultyPage {
         .doc("docs/game/skulls.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::ui_kit::lifecycle::declare_guest(b);
-        b.calls_guest(&guest_layout::points::DIFFICULTY_ROW_CHOSEN);
-        b.calls_guest(&guest_layout::points::OPEN_SCREEN);
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let scratch = b.guest_alloc(0x1000, Permissions::RW)?;
         self.flow.scratch.set(scratch).ok();
         SKULLS_STORE.set(Arc::clone(&self.store)).ok();

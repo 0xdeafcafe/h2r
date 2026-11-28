@@ -9,7 +9,7 @@ use hooks::{BuildError, Builder, Flow, Manifest, points};
 use hs::h1_conversation::{AI, BUILTINS, LONG, NONE, OBJECT, Op, REAL, SHORT, SOUND};
 use runtime::guest::Permissions;
 
-mod automatic;
+pub(crate) mod automatic;
 pub(crate) mod cast;
 mod combat;
 pub mod dialogue;
@@ -22,6 +22,15 @@ pub(crate) mod search;
 mod tactics;
 pub(crate) mod visibility;
 mod voices;
+
+pub const GUEST_CALLS: &[u32] = &[
+    EVAL_ARGUMENTS,
+    EVAL_RETURN,
+    RADIO_START,
+    SPATIAL_START,
+    BIPED_LIP_SYNC,
+    STOP_INSTANCE,
+];
 
 const BUILTIN_TABLE: u32 = 0x0047_44e0;
 const EVAL_ARGUMENTS: u32 = 0x0020_9d50;
@@ -47,16 +56,11 @@ impl hooks::Feature for Conversations {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::h1_conversation::visibility::declare_guest(b);
-        crate::h1_conversation::search::declare_guest(b);
-        crate::h1_conversation::physical::declare_guest(b);
-        crate::h1_conversation::cast::declare_guest(b);
-        b.calls_guest_at(EVAL_ARGUMENTS, "h1_conversation_eval_arguments");
-        b.calls_guest_at(EVAL_RETURN, "h1_conversation_eval_return");
-        b.calls_guest_at(RADIO_START, "h1_conversation_radio_start");
-        b.calls_guest_at(SPATIAL_START, "h1_conversation_spatial_start");
-        b.calls_guest_at(BIPED_LIP_SYNC, "h1_conversation_biped_lip_sync");
-        b.calls_guest_at(STOP_INSTANCE, "h1_conversation_stop_instance");
+        b.calls_guest_slice(crate::h1_conversation::visibility::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_conversation::search::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_conversation::physical::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_conversation::cast::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let data = b.guest_alloc(0x100, Permissions::RW)?;
         let pending = b.guest_alloc(voices::BOOTSTRAP_BYTES, Permissions::RW)?;
         leaders::install(b, pending);

@@ -1,7 +1,7 @@
 //! Tick phase 1, `players_before` `0x0014d3a0`, in Rust (docs/engine/sim-rewrite-tick.md).
 //! The control flow, the player scans, the spawn pick (the engine's linear
 //! congruential generator) and the respawn timer are here; the leaves are
-//! still the lifted functions, one guest call each ([`CALLEES`]).
+//! still the lifted functions, one guest call each ([`GUEST_CALLS`]).
 //!
 //! The guest body (`0x14d3a0..0x14d8aa`, read from `h2 disasm`). `H` is the
 //! players datum array `[0x4e8c24]` (count `+0x38`, valid bits `+0x48`,
@@ -69,9 +69,9 @@ pub const MARK: u32 = 0x0022_59a0;
 pub const CLIENT_MARK: u32 = 0x000a_9400;
 pub const LOCAL_MARK: u32 = 0x0016_2d00;
 /// Every function the phase calls as a guest call.
-pub const CALLEES: [u32; 20] = [
+pub const GUEST_CALLS: &[u32] = &[
     PROLOGUE, SPAWN_OK, RESPAWN_A, SPAWN_AT, SPAWN_DONE, SEAT_A, SEAT_B, SEAT_C, TAIL, ENTRY_OK, DISPLAY_TEST, REBUILD,
-    REPLY_A, REPLY_B, REPLY_C, REPLY_D, NO_BODY, POINTER, DECIDE, MARK,
+    REPLY_A, REPLY_B, REPLY_C, REPLY_D, NO_BODY, POINTER, DECIDE, MARK, CLIENT_MARK, LOCAL_MARK,
 ];
 
 /// The guest's frame under the argument: `sub esp, 0x7c`, four pushes, the

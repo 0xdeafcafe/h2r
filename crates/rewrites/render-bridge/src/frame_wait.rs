@@ -28,6 +28,9 @@ const NT_YIELD_EXECUTION: u32 = 238;
 /// Diagnostic name of the vblank interrupt.
 pub const VBLANK_SOURCE: &str = "vertical-blank callback";
 
+/// The guest callback delivered by the periodic source.
+pub const GUEST_CALLS: &[u32] = &[crate::display::VBLANK_CALLBACK];
+
 /// Yields in a row with neither a vblank nor any logical time passing
 /// after which the wait panics.
 pub const MAX_IDLE_YIELDS: u32 = 100_000;

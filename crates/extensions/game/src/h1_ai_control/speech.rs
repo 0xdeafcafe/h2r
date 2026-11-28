@@ -4,9 +4,7 @@ use guest_layout::{entry::{Cx, EntryError, GuestCall}, memory::MemFault};
 
 use super::{NONE, actors};
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest_at(VOCALIZE, "h1_ai_control_speech_vocalize");
-}
+pub const GUEST_CALLS: &[u32] = &[VOCALIZE];
 
 const VOCALIZE: u32 = 0x0020_ba60;
 const ADVANCE: u32 = 111;

@@ -144,103 +144,38 @@ async fn answer(cx: guest_layout::entry::Cx, flow: hooks::TickFlow) -> guest_lay
 /// lifted form ([`sim_tick::Bodies::NONE`]) is the tests' reference only.
 pub const BODIES: sim_tick::Bodies = sim_tick::Bodies::ALL;
 
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("engine::sim_tick", sim_tick::GUEST_CALLS),
+    ("engine::ai_update", engine::ai_update::GUEST_CALLS),
+    ("engine::effects_phase", engine::effects_phase::GUEST_CALLS),
+    ("engine::players_before", engine::players_before::GUEST_CALLS),
+    ("engine::players_after", engine::players_after::GUEST_CALLS),
+    ("engine::players_phases", engine::players_phases::GUEST_CALLS),
+    ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),
+    ("engine::post_game", engine::post_game::GUEST_CALLS),
+    ("engine::round_state", engine::round_state::GUEST_CALLS),
+    ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
+    ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
+];
+
 /// What the driver replaces and calls (docs/lifter/lift-pruning.md): the
 /// phases whose Rust body runs are replaced, with no hook at their entries
 /// (`SYSTEMS` rows owned by Rust), and the guest functions the driver and
 /// those bodies call stay in the lift.
 fn declare_guest(b: &mut Builder) {
-    use engine::sim_tick::{self, Owner, SYSTEMS};
+    use engine::sim_tick::{Owner, SYSTEMS};
     let name = |prefix: &str, phase: &str| -> &'static str { Box::leak(format!("{prefix}{phase}").into_boxed_str()) };
     for phase in SYSTEMS {
-        match phase.owner {
-            Owner::Rust => b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name)),
-            Owner::Guest => b.calls_guest_at(phase.entry, name("tick_phase_", phase.name)),
+        if matches!(phase.owner, Owner::Rust) {
+            b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name));
         }
     }
-    let mut calls: Vec<(u32, &'static str)> = vec![
-        (sim_tick::CONTROL_WORD_FN, "tick_control_word"),
-        (sim_tick::RECORD_BUILD, "tick_record_build"),
-        (sim_tick::RECORD_BEFORE, "tick_record_before"),
-        (sim_tick::RECORD_AFTER, "tick_record_after"),
-        (engine::ai_update::TEARDOWN, "ai_teardown"),
-        (engine::hs_update::EXECUTE, "hs_execute"),
-        (sim_effects::walk::ALIVE, "effects_alive"),
-        (sim_effects::walk::CULLED, "effects_culled"),
-        (sim_effects::walk::DELETE, "effects_delete"),
-        (sim_effects::walk::UPDATE, "effects_update"),
-        (engine::players_phases::SLOT_REFRESH, "first_person_slot_refresh"),
-        (engine::players_before::PROLOGUE, "players_before_prologue"),
-        (engine::players_before::SPAWN_OK, "players_before_spawn_ok"),
-        (engine::players_before::RESPAWN_A, "players_before_respawn_a"),
-        (engine::players_before::SPAWN_AT, "players_before_spawn_at"),
-        (engine::players_before::SPAWN_DONE, "players_before_spawn_done"),
-        (engine::players_before::SEAT_A, "players_before_seat_a"),
-        (engine::players_before::SEAT_B, "players_before_seat_b"),
-        (engine::players_before::SEAT_C, "players_before_seat_c"),
-        (engine::players_before::TAIL, "players_before_tail"),
-        (engine::players_before::ENTRY_OK, "players_before_entry_ok"),
-        (engine::players_before::DISPLAY_TEST, "players_before_display_test"),
-        (engine::players_before::REBUILD, "players_before_rebuild"),
-        (engine::players_before::REPLY_A, "players_before_reply_a"),
-        (engine::players_before::REPLY_B, "players_before_reply_b"),
-        (engine::players_before::REPLY_C, "players_before_reply_c"),
-        (engine::players_before::REPLY_D, "players_before_reply_d"),
-        (engine::players_before::NO_BODY, "players_before_no_body"),
-        (engine::players_before::POINTER, "players_before_pointer"),
-        (engine::players_before::DECIDE, "players_before_decide"),
-        (engine::players_before::MARK, "players_before_mark"),
-        (engine::players_before::CLIENT_MARK, "players_before_client_mark"),
-        (engine::players_before::LOCAL_MARK, "players_before_local_mark"),
-        (engine::players_after::CONTROLS, "players_after_controls"),
-        (engine::players_after::HOLDS, "players_after_holds"),
-        (engine::players_after::FLAG_UNIT, "players_after_flag_unit"),
-        (engine::players_after::EVENT_SEND, "players_after_event_send"),
-        (engine::players_after::EVENT_QUEUE, "players_after_event_queue"),
-        (engine::players_after::REPLY_BUILD, "players_after_reply_build"),
-        (engine::players_after::REPLY_UNIT, "players_after_reply_unit"),
-        (engine::players_after::REPLY_SEND, "players_after_reply_send"),
-        (engine::players_after::ACTIVE, "players_after_active"),
-        (engine::players_after::FADE, "players_after_fade"),
-        (engine::players_after::SOUND, "players_after_sound"),
-        (engine::players_after::CHECK, "players_after_check"),
-        (engine::players_after::RECORD_TEST, "players_after_record_test"),
-        (engine::players_after::RECORD_USE, "players_after_record_use"),
-        (engine::players_after::STEP, "players_after_step"),
-        (engine::players_after::SLOT_STEP, "players_after_slot_step"),
-        (engine::players_phases::slot::UNIT_TEST, "first_person_unit_test"),
-        (engine::players_phases::slot::CHANNEL_EVENT, "first_person_channel_event"),
-        (engine::players_phases::slot::TAG_EVENT, "first_person_tag_event"),
-        (engine::players_phases::slot::STATE_EVENT, "first_person_state_event"),
-        (engine::players_phases::slot::MANAGER_INIT, "first_person_manager_init"),
-        (engine::players_phases::slot::NODE_NAME, "first_person_node_name"),
-        (engine::players_phases::slot::TRANSFORM, "first_person_transform"),
-        (engine::players_phases::slot::GRAPH, "first_person_graph"),
-        (engine::players_phases::slot::BIND, "first_person_bind"),
-        (engine::players_phases::slot::TRACK, "first_person_track"),
-        (engine::players_phases::FINISH, "first_person_finish"),
-        (engine::post_game::STATE_CHANGE, "post_game_state_change"),
-        (engine::post_game::LAST, "post_game_last"),
-        (engine::post_game::END, "post_game_end"),
-        (engine::post_game::SCORE, "post_game_score"),
-        (engine::post_game::SCORED, "post_game_scored"),
-        (engine::post_game::FINISH, "post_game_finish"),
-        (engine::post_game::REQUEST, "post_game_request"),
-        (engine::post_game::POINTER, "post_game_pointer"),
-        (engine::post_game::QUIET_A, "post_game_quiet_a"),
-        (engine::post_game::QUIET_B, "post_game_quiet_b"),
-        (engine::post_game::LOUD, "post_game_loud"),
-        (engine::round_state::END, "round_state_end"),
-        (engine::round_state::POINTER, "round_state_pointer"),
-        (engine::round_state::ROUND_RESET, "round_state_reset"),
-        (engine::round_state::NEXT_PLAYER, "round_state_next_player"),
-        (engine::round_state::OBJECT_FLAGS, "round_state_object_flags"),
-        (crate::sim_sound::mouth::CACHE_TOUCH, "sound_cache_touch"),
-    ];
-    calls.extend(engine::ai_update::SYSTEMS.iter().enumerate().map(|(i, &a)| (a, name("ai_system_", &i.to_string()))));
-    for (addr, label) in calls {
-        b.calls_guest_at(addr, label);
+    for &(_, calls) in GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
     }
-    b.calls_guest(&points::OBJECT_NODE_MATRICES);
+    // These Rust phase ports do not own every caller of the original path.
+    b.calls_guest_at(engine::hs_update::EXECUTE, "hs_execute");
+    b.calls_guest_at(engine::players_phases::SLOT_REFRESH, "first_person_slot_refresh");
 }
 
 impl Feature for TickDriver {

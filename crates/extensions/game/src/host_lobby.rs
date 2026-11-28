@@ -289,6 +289,8 @@ fn keep_on_title_reset(
 /// Return site of the controller reset's UI_LEAVE_SESSIONS(0).
 const TITLE_RESET_AFTER_LEAVE: u32 = 0x0019_06d8;
 
+pub const GUEST_CALLS: &[u32] = &[points::GAME_TICK.base];
+
 impl Feature for Lobby {
     fn manifest(&self) -> Manifest {
         Manifest::new("host-lobby", "Playerless dedicated network lobby")
@@ -296,7 +298,8 @@ impl Feature for Lobby {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::host_lobby::retail::declare_guest(b);
+        b.calls_guest_slice(GUEST_CALLS);
+        b.calls_guest_slice(crate::host_lobby::retail::GUEST_CALLS);
         let (check, save, load) = (self.q.clone(), self.q.clone(), self.q.clone());
         b.snapshot(SnapshotPolicy::section_forbid_while(
             move || {

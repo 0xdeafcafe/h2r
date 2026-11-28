@@ -37,6 +37,8 @@ pub fn stats() -> Stats {
 /// return address, its four saved registers and the tick length.
 pub const FRAME: u32 = 0x18;
 
+pub const GUEST_CALLS: &[u32] = &[walk::ALIVE, walk::CULLED, walk::DELETE, walk::UPDATE];
+
 /// The tick length: the game-time record's `+4`, as bits.
 pub const TIME_LENGTH: u32 = 4;
 

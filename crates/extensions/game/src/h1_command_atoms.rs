@@ -9,10 +9,17 @@ use guest_layout::view::{Tags, objects};
 use hooks::{Flow, points};
 
 mod control;
-mod motion;
-mod performance;
+pub(crate) mod motion;
+pub(crate) mod performance;
 
 type R<T> = Result<T, MemFault>;
+pub const GUEST_CALLS: &[u32] = &[
+    0x25a130,
+    0x1f86a0,
+    0xc8200,
+    0x1a80e0,
+];
+
 const COMMANDS: u32 = 0x0050_2408;
 const ACTORS: u32 = 0x004f_55f0;
 const COMMAND_SIZE: u32 = 212;
@@ -300,10 +307,7 @@ impl hooks::Feature for CommandAtoms {
             .doc("docs/halo1/ai.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        b.calls_guest_at(0x25a130, "h1_command_atoms_0x25a130");
-        b.calls_guest_at(0x1f86a0, "h1_command_atoms_0x1f86a0");
-        b.calls_guest_at(0xc8200, "h1_command_atoms_0xc8200");
-        b.calls_guest_at(0x1a80e0, "h1_command_atoms_0x1a80e0");
+        b.calls_guest_slice(GUEST_CALLS);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         control::install(b);
         performance::install(b)?;

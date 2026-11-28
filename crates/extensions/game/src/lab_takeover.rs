@@ -32,6 +32,8 @@ use crate::ui_kit::spec::{ListPlace, Press, RowSpec, ScreenSpec};
 use crate::ui_kit::view::Opener;
 use crate::{coop_probe, level_boot, ui_kit, ui_watch};
 
+pub const GUEST_CALLS: &[u32] = &[points::UI_UPDATE.base];
+
 pub const SCREEN: &str = "lab.takeover";
 /// The start question with a Start alongside row.
 pub const ALONGSIDE_SCREEN: &str = "lab.takeover.alongside";
@@ -541,9 +543,9 @@ impl Feature for Driver {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::ui_kit::lifecycle::declare_guest(b);
-        crate::ui_kit::dialog_tag::declare_guest(b);
-        b.calls_guest(&points::UI_UPDATE);
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         self.0
             .texts
             .base

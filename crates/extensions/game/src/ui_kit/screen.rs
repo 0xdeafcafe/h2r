@@ -343,9 +343,7 @@ enum Pending {
     Keyboard(usize),
 }
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest_at(crate::signin_keyboard::OPEN, "ui_kit_screen_open");
-}
+pub const GUEST_CALLS: &[u32] = &[crate::signin_keyboard::OPEN];
 
 /// Bytes per text slot (UTF-8 and its NUL).
 pub const SLOT_LEN: u32 = 0x100;
@@ -1460,7 +1458,7 @@ impl hooks::Feature for KitTexts {
         hooks::Manifest::new(self.id(), "A kit screen's texts").doc("docs/game/ui-screens.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        crate::ui_kit::screen::declare_guest(b);
+        b.calls_guest_slice(crate::ui_kit::screen::GUEST_CALLS);
         let s = &self.0;
         let len = s.texts.family.len * SLOT_LEN + KEYBOARD_UNITS * 2;
         let base = b.guest_alloc(len.next_multiple_of(0x1000), Permissions::RW)?;

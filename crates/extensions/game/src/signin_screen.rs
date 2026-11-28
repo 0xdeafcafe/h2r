@@ -56,6 +56,11 @@ use crate::ui_kit::view::Opener;
 use live_hle::account_setup::SetupError;
 use live_hle::signin::{Call, Typed};
 
+pub const GUEST_CALLS: &[u32] = &[
+    keyboard::OPEN,
+    guest_layout::points::OPEN_SCREEN.base,
+];
+
 /// The screen id and feature id.
 pub const SCREEN: &str = "signin-code";
 pub const FEATURE: &str = "signin-code";
@@ -1035,9 +1040,8 @@ impl hooks::Feature for Strings {
         Manifest::new("signin-strings", "The sign-in prompt's text").doc("docs/live/live.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::ui_kit::lifecycle::declare_guest(b);
-        b.calls_guest_at(keyboard::OPEN, "signin_screen_open");
-        b.calls_guest(&guest_layout::points::OPEN_SCREEN);
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let base = b.guest_alloc(BUFFER * PAGE_BUFFERS, Permissions::RW)?;
         self.0.page.set(base).ok();
         let rows = Arc::clone(&self.0);

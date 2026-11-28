@@ -31,9 +31,7 @@ use guest_layout::view::objects;
 use guest_layout::{DatumHandle, GuestMemory, points};
 use guest_layout::object::{Object, ObjectHeader, header::DELETE};
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest(&points::OBJECT_SET_TRANSFORM);
-}
+pub const GUEST_CALLS: &[u32] = &[points::OBJECT_SET_TRANSFORM.base];
 
 /// How far up an attachment chain a read looks for the root.
 const MAX_DEPTH: usize = 8;

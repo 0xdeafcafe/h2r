@@ -28,6 +28,11 @@ use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use hooks::{BuildError, Builder, Manifest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::ITEM_TEXT.base,
+    points::TEXT_SET.base,
+];
+
 /// The feature id.
 pub const ID: &str = "controls-text";
 
@@ -180,8 +185,7 @@ impl hooks::Feature for ControlsText {
                 |cx| -> EntryFuture { Box::pin(row_text(cx)) },
             )
             .replaces_guest();
-        b.calls_guest(&points::ITEM_TEXT);
-        b.calls_guest(&points::TEXT_SET);
+        b.calls_guest_slice(GUEST_CALLS);
         // The port's state is its future, parked in a continuation the
         // machine's quiescence check reports.
         b.snapshot(hooks::SnapshotPolicy::Stateless);

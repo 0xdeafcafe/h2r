@@ -34,6 +34,11 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use hooks::{BuildError, Builder, Flow, Manifest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    guest_layout::points::CACHE_COPY_STEP.base,
+    SWITCH_TO_THREAD,
+];
+
 pub const FEATURE: &str = "map-copy";
 
 /// Where the loading-screen loop's call to the copy machine returns
@@ -137,8 +142,7 @@ impl hooks::Feature for MapCopy {
         .doc("docs/runtime/cache-slots.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        b.calls_guest(&guest_layout::points::CACHE_COPY_STEP);
-        b.calls_guest_at(SWITCH_TO_THREAD, "map_copy_switch_to_thread");
+        b.calls_guest_slice(GUEST_CALLS);
         let fast_boot = b.switches().feature("map-copy.boot", true);
         let lobby = b.switches().feature(LOBBY, false);
         b.raw().before(

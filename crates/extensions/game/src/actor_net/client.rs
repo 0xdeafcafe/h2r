@@ -14,6 +14,8 @@ use hooks::Builder;
 
 pub(crate) mod guest;
 
+pub const GUEST_CALLS: &[u32] = &[points::GAME_TICK.base];
+
 /// An actor-channel record can lead creation of its retail body by this
 /// many local simulation ticks.
 const WAIT_TICKS: u32 = 30;
@@ -405,8 +407,8 @@ pub fn install(
     b: &mut Builder,
     receive: impl Fn(&mut Client, u32) + Send + Sync + 'static,
 ) -> Arc<Mutex<Client>> {
-    crate::actor_net::client::guest::declare_guest(b);
-    b.calls_guest(&points::GAME_TICK);
+    b.calls_guest_slice(crate::actor_net::client::guest::GUEST_CALLS);
+    b.calls_guest_slice(GUEST_CALLS);
     let state = Arc::new(Mutex::new(Client::default()));
     let new_match = Arc::clone(&state);
     b.game()

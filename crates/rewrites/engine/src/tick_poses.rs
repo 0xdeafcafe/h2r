@@ -35,6 +35,8 @@ const MAX_SLOTS: u32 = 0x1_0000;
 /// The longest parent chain followed; a longer one is a loop.
 const MAX_DEPTH: usize = 32;
 
+pub const GUEST_CALLS: &[u32] = &[points::OBJECT_NODE_MATRICES.base];
+
 static PHASES: AtomicU64 = AtomicU64::new(0);
 static BUILT: AtomicU64 = AtomicU64::new(0);
 static LEFT_DIRTY: AtomicU64 = AtomicU64::new(0);

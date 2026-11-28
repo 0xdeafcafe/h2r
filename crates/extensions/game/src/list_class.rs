@@ -57,6 +57,24 @@ pub mod game_list;
 use crate::ui_kit::animation::TransitionStyle;
 use crate::ui_kit::{dialog::DialogBase, dialog_tag};
 
+pub const GUEST_CALLS: &[u32] = &[
+    GENERIC_SCREEN_CTOR,
+    CONTROLS_LIST_CTOR,
+    SCREEN_TAG_FN,
+    points::SCREEN_TAG_BY_ID.base,
+    points::UI_ALLOC.base,
+    points::CONTROLS_SCREEN_CTOR.base,
+    points::SCREEN_PUSH.base,
+    points::ITEM_TEXT.base,
+    points::TEXT_SET.base,
+    points::OPEN_SCREEN.base,
+    points::LIST_FOCUSED_ROW.base,
+    LIST_SET_ROW,
+    points::SCREEN_SETUP_PANE.base,
+    points::PANE_TEXT_ADD.base,
+    points::PANE_BITMAP_ADD.base,
+];
+
 /// The Controls list's row chosen, which the press record holds until we
 /// adopt the screen.
 pub const CONTROLS_ROW_CHOSEN: u32 = 0x002c_8719;
@@ -3010,26 +3028,12 @@ impl hooks::Feature for ListClass {
             .doc("docs/engine/feature-engine.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        crate::ui_kit::screen::declare_guest(b);
-        crate::ui_kit::picker::declare_guest(b);
-        crate::ui_kit::lifecycle::declare_guest(b);
-        crate::ui_kit::dialog_tag::declare_guest(b);
-        crate::ui_kit::card_screen::declare_guest(b);
-        b.calls_guest_at(GENERIC_SCREEN_CTOR, "list_class_generic_screen_ctor");
-        b.calls_guest_at(CONTROLS_LIST_CTOR, "list_class_controls_list_ctor");
-        b.calls_guest_at(SCREEN_TAG_FN, "list_class_screen_tag_fn");
-        b.calls_guest(&points::SCREEN_TAG_BY_ID);
-        b.calls_guest(&points::UI_ALLOC);
-        b.calls_guest(&points::CONTROLS_SCREEN_CTOR);
-        b.calls_guest(&points::SCREEN_PUSH);
-        b.calls_guest(&points::ITEM_TEXT);
-        b.calls_guest(&points::TEXT_SET);
-        b.calls_guest(&points::OPEN_SCREEN);
-        b.calls_guest(&points::LIST_FOCUSED_ROW);
-        b.calls_guest_at(LIST_SET_ROW, "list_class_list_set_row");
-        b.calls_guest(&points::SCREEN_SETUP_PANE);
-        b.calls_guest(&points::PANE_TEXT_ADD);
-        b.calls_guest(&points::PANE_BITMAP_ADD);
+        b.calls_guest_slice(crate::ui_kit::screen::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::picker::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::card_screen::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let rows = Arc::clone(&self.rows);
         let title = rows.title();
         let tables = b.guest_alloc(0x1000, Permissions::RW)?;

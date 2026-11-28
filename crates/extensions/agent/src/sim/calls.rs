@@ -148,6 +148,38 @@ pub mod addr {
     pub const MODE_REPLACE: u32 = 2;
 }
 
+pub const GUEST_CALLS: &[u32] = &[
+    addr::PLACEMENT_NEW,
+    addr::OBJECT_NEW,
+    addr::OBJECT_DELETE,
+    addr::OBJECT_SET_POSITION,
+    addr::PLAYER_SET_FACING,
+    addr::PLAYER_SET_UNIT,
+    addr::PLAYER_PLACE_NEAR,
+    addr::SOUND_START_AT_MARKER,
+    addr::RECORDING_PLAYER,
+    addr::UNIT_ADD_WEAPON,
+    guest_layout::points::STRUCTURE_BSP_DEACTIVATE.base,
+    guest_layout::points::STRUCTURE_BSP_ACTIVATE.base,
+    guest_layout::points::BARREL_PROJECTILE.base,
+    guest_layout::points::GAME_TICK.base,
+    // GameStep::Call targets supplied by the game transition producers.
+    guest_layout::points::OPTIONS_NEW.base,
+    guest_layout::points::OPTIONS_QUEUE.base,
+    guest_layout::game::OPTIONS_PLAYERS,
+    guest_layout::game::OPTIONS_CHECK,
+    guest_layout::game::VARIANT_DEFAULTS,
+    guest_layout::game::LEAVE_SESSIONS,
+    guest_layout::game::REQUEST_MAINMENU,
+];
+
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    (module_path!(), GUEST_CALLS),
+    ("agent::probe::animation", crate::probe::animation::GUEST_CALLS),
+    ("agent::sim::calls::placement::definition", placement::definition::GUEST_CALLS),
+    ("agent::sim::calls::placement::edit", placement::edit::GUEST_CALLS),
+];
+
 /// Scratch layout: the placement, then three vectors, then a game options
 /// block.
 const SCRATCH_POS: u32 = 0xd0;
@@ -1838,7 +1870,7 @@ async fn run_call(
                         // The default variant's name lookup reads the running map's
                         // globals; a map without the multiplayer tag it reads
                         // would fault, so that lookup is skipped for the call.
-                        let hidden = if *target == 0x0019_d220
+                        let hidden = if *target == guest_layout::game::VARIANT_DEFAULTS
                             && cx.read(|m| variant_name_lookup_faults(m))
                         {
                             let matg = cx.read(|m| m.u32(GLOBALS_TAG))?;
@@ -2157,39 +2189,8 @@ impl hooks::Feature for CallsFeature {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        use guest_layout::points;
-
-        for point in [
-            &points::STRUCTURE_BSP_DEACTIVATE,
-            &points::STRUCTURE_BSP_ACTIVATE,
-            &points::BARREL_PROJECTILE,
-            &points::GAME_TICK,
-            &points::OPTIONS_NEW,
-            &points::OPTIONS_QUEUE,
-        ] {
-            b.calls_guest(point);
-        }
-        for (addr, name) in [
-            (addr::PLACEMENT_NEW, "agent_placement_new"),
-            (addr::OBJECT_NEW, "agent_object_new"),
-            (addr::OBJECT_DELETE, "agent_object_delete"),
-            (addr::OBJECT_SET_POSITION, "agent_object_set_position"),
-            (addr::PLAYER_SET_FACING, "agent_player_set_facing"),
-            (addr::PLAYER_SET_UNIT, "agent_player_set_unit"),
-            (addr::PLAYER_PLACE_NEAR, "agent_player_place_near"),
-            (addr::SOUND_START_AT_MARKER, "agent_sound_start_at_marker"),
-            (addr::RECORDING_PLAYER, "agent_recording_player"),
-            (addr::UNIT_ADD_WEAPON, "agent_unit_add_weapon"),
-            (0x001d_bc80, "agent_animation_overlay"),
-            (0x001d_b170, "agent_animation_action"),
-            (0x001d_aea0, "agent_animation_resolve"),
-            (0x0013_8640, "options_players"),
-            (0x0013_8180, "options_check"),
-            (0x0019_d220, "variant_defaults"),
-            (0x0005_93e0, "leave_sessions"),
-            (0x0018_f1c0, "request_mainmenu"),
-        ] {
-            b.calls_guest_at(addr, name);
+        for &(_, addresses) in GUEST_CALL_LISTS {
+            b.calls_guest_slice(addresses);
         }
         let q = Arc::clone(&self.0);
         b.snapshot(hooks::SnapshotPolicy::forbid_while(move || {

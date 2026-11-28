@@ -12,6 +12,8 @@ use sim_bench::metrics::SetupStage;
 use std::sync::Arc;
 use std::time::Instant;
 
+pub const GUEST_CALLS: &[u32] = &[points::GAME_TICK.base];
+
 /// Hold the eighth port of a block for the lifetime of this process. Retail
 /// uses base through base+6, and discovery stays on this host's own endpoint.
 pub struct Network {
@@ -230,8 +232,8 @@ impl LobbyState {
 }
 
 pub(super) fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hooks::BuildError> {
-    b.calls_guest(&points::GAME_TICK);
-    crate::host_lobby::retail::declare_guest(b);
+    b.calls_guest_slice(GUEST_CALLS);
+    b.calls_guest_slice(crate::host_lobby::retail::GUEST_CALLS);
     let buffer = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;
     // Every bot is a phantom peer, so the host console plays no local
     // player of its own: its lobby is playerless and no local profile is

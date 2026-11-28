@@ -18,6 +18,12 @@ use crate::ui_kit::{
     screen::{KitScreen, KitTexts, Row, Then},
 };
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::UI_LIST_SKIN.base,
+    points::PANE_SHADER_ADD.base,
+    points::EMBLEM_WIDGET_SET.base,
+];
+
 pub const SCREEN: &str = "clanker_player_options";
 const SELECTED: u32 = 0x0054_dc6c;
 
@@ -365,9 +371,7 @@ impl hooks::Feature for Options {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        b.calls_guest(&points::UI_LIST_SKIN);
-        b.calls_guest(&points::PANE_SHADER_ADD);
-        b.calls_guest(&points::EMBLEM_WIDGET_SET);
+        b.calls_guest_slice(GUEST_CALLS);
         b.raw().after(
             &points::RECENT_PLAYERS_BUILD,
             "restore bot display names in the recent history rows",

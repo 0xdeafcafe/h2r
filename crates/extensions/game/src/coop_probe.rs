@@ -60,6 +60,12 @@ use runtime::GuestFault;
 use crate::layout_glue::Gm;
 use crate::level_boot::{self, Difficulty};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::GAME_TICK.base,
+    points::LOBBY_SET_MAP.base,
+    points::LOBBY_SET_DIFFICULTY.base,
+];
+
 /// The feature id (`H2_FEATURES=-coop-probe` turns it off again).
 pub const ID: &str = "coop-probe";
 
@@ -953,9 +959,7 @@ impl hooks::Feature for Probe {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        b.calls_guest(&points::GAME_TICK);
-        b.calls_guest(&points::LOBBY_SET_MAP);
-        b.calls_guest(&points::LOBBY_SET_DIFFICULTY);
+        b.calls_guest_slice(GUEST_CALLS);
         // The peer-count refusal: show one peer from the start's entry to
         // OPTIONS_NEW.
         let st = Arc::clone(&self.state);

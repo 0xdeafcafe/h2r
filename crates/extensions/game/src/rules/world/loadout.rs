@@ -23,13 +23,13 @@ use agent::sim::calls::addr;
 use guest_layout::entry::{Cx, GuestCall};
 use guest_layout::points;
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest(&points::STARTING_WEAPON_PICK);
-    b.calls_guest_at(addr::PLACEMENT_NEW, "rules_world_loadout_placement_new");
-    b.calls_guest_at(addr::OBJECT_NEW, "rules_world_loadout_object_new");
-    b.calls_guest_at(addr::UNIT_ADD_WEAPON, "rules_world_loadout_unit_add_weapon");
-    b.calls_guest_at(addr::OBJECT_DELETE, "rules_world_loadout_object_delete");
-}
+pub const GUEST_CALLS: &[u32] = &[
+    points::STARTING_WEAPON_PICK.base,
+    addr::PLACEMENT_NEW,
+    addr::OBJECT_NEW,
+    addr::UNIT_ADD_WEAPON,
+    addr::OBJECT_DELETE,
+];
 
 /// The scratch block's size: a placement, rounded up.
 pub const SCRATCH_SIZE: u32 = 0x100;

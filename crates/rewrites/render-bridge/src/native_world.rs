@@ -55,6 +55,7 @@ pub fn on(_: &hooks::Switches) -> bool {
 }
 
 mod layer_build;
+pub(crate) use layer_build::GUEST_CALLS as LAYER_BUILD_GUEST_CALLS;
 pub(crate) use layer_build::counters as geometry_list_counters;
 pub(crate) mod scene_build;
 mod scene_walk;

@@ -78,6 +78,11 @@ use hud_kit_core::world::{Pose, Shape};
 use crate::h1_particle_physics::fault;
 use crate::ui_kit::ids::{Family, family};
 
+pub const GUEST_CALLS: &[u32] = &[
+    NOTIFY,
+    points::GAME_TICK.base,
+];
+
 /// The feature's id.
 pub const FEATURE: &str = "hud-kit";
 
@@ -1754,8 +1759,7 @@ impl hooks::Feature for HudKit {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        b.calls_guest_at(NOTIFY, "hud_kit_notify");
-        b.calls_guest(&points::GAME_TICK);
+        b.calls_guest_slice(GUEST_CALLS);
         let start = b.guest_alloc(REGION_LEN, runtime::guest::Permissions::RW)?;
         let points = b.guest_alloc(POINTS_LEN, runtime::guest::Permissions::RW)?;
         let notes = b.guest_alloc(NOTES_LEN, runtime::guest::Permissions::RW)?;

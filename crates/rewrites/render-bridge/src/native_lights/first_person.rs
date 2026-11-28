@@ -37,21 +37,7 @@ use crate::native_map_work::Stage;
 pub(super) fn forget() {}
 
 pub(super) fn install(b: &mut Builder) {
-    b.calls_guest_at(first_person::call::LIGHT_VOLUME, "first_person_light_volume");
-    b.calls_guest_at(first_person::call::RECORDS, "first_person_records");
-    b.calls_guest_at(first_person::call::CONSTANTS, "first_person_constants");
-    b.calls_guest_at(first_person::call::STENCIL_ENABLE, "first_person_stencil_enable");
-    b.calls_guest_at(first_person::call::SCISSORS, "first_person_scissors");
-    b.calls_guest_at(first_person::call::TARGET, "first_person_target");
-    b.calls_guest_at(first_person::call::CLIP_MODE, "first_person_clip_mode");
-    b.calls_guest_at(first_person::call::RECEIVER_BLEND, "first_person_receiver_blend");
-    b.calls_guest_at(first_person::call::STENCIL, "first_person_stencil");
-    b.calls_guest_at(first_person::call::LAYER_DRAW, "first_person_layer_draw");
-    b.calls_guest_at(first_person::call::LAYER_END, "first_person_layer_end");
-    b.calls_guest_at(engine::render::light_gather::items::call::RECORD_GEOMETRY, "first_person_record_geometry");
-    b.calls_guest_at(engine::render::light_gather::items::call::PART_MATERIAL, "first_person_part_material");
-    b.calls_guest_at(engine::render::light_gather::items::call::PART_VISIBLE, "first_person_part_visible");
-    b.calls_guest_at(engine::render::light_gather::items::call::PART_ITEMS, "first_person_part_items");
+    b.calls_guest_slice(first_person::GUEST_CALLS);
     b.raw()
         .implement(
             &points::FIRST_PERSON_LIGHTS,

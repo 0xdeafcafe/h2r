@@ -71,8 +71,9 @@ pub const QUIET_A: u32 = 0x0015_c6f0;
 pub const QUIET_B: u32 = 0x0019_6430;
 pub const LOUD: u32 = 0x0019_6390;
 /// Every function the phase calls as a guest call.
-pub const CALLEES: [u32; 11] =
-    [STATE_CHANGE, LAST, END, SCORE, SCORED, FINISH, REQUEST, POINTER, QUIET_A, QUIET_B, LOUD];
+pub const GUEST_CALLS: &[u32] = &[
+    STATE_CHANGE, LAST, END, SCORE, SCORED, FINISH, REQUEST, POINTER, QUIET_A, QUIET_B, LOUD,
+];
 
 /// The guest's frame under its return address: `sub esp, 0x24`, `esi`,
 /// `ebx`, and the return address's own slot.

@@ -91,7 +91,23 @@ mod calls {
     pub const NOISE: u32 = 0x003f_57a0;
     /// The lightmap cycle's step.
     pub const CYCLE: u32 = 0x0002_2850;
+    pub const LOADING_STATE: u32 = 0x0012_bf40;
+    pub const PERSIST_TAIL: u32 = 0x0006_cb60;
 }
+
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    calls::BEFORE[0],
+    calls::BEFORE[1],
+    calls::BEFORE[2],
+    calls::BEFORE[3],
+    calls::RELEASE,
+    calls::RESET,
+    calls::NOISE,
+    calls::CYCLE,
+    calls::LOADING_STATE,
+    calls::PERSIST_TAIL,
+];
 
 /// The largest depth word: 2^24 - 1.
 const DEPTH_MAX: f32 = 16_777_215.0;
@@ -265,9 +281,9 @@ pub async fn vblank_install(cx: Cx) -> Result<Ret, EntryError> {
 /// `D3DDevice_PersistDisplay` call, which has no display to keep here.
 pub async fn display_persist(cx: Cx) -> Result<Ret, EntryError> {
     let mode = cx.arg(0)?;
-    cx.call(GuestCall::new(0x0012_bf40)).await?;
+    cx.call(GuestCall::new(calls::LOADING_STATE)).await?;
     if mode != 4 {
-        cx.call(GuestCall::new(0x0006_cb60)).await?;
+        cx.call(GuestCall::new(calls::PERSIST_TAIL)).await?;
     }
     Ok(Ret::new(0, 4))
 }
@@ -294,21 +310,8 @@ impl Feature for Display {
         b.raw().implement_async(&points::DISPLAY_PERSIST, "display persist", |cx| -> EntryFuture {
             Box::pin(display_persist(cx))
         }).replaces_guest();
-        // What the bodies call: kept whatever else reaches them.
-        b.calls_guest_at(VBLANK_CALLBACK, "display_vblank_callback");
-        for (i, target) in calls::BEFORE.into_iter().enumerate() {
-            b.calls_guest_at(target, ["display_before_0", "display_before_1", "display_before_2", "display_before_3"][i]);
-        }
-        for (target, name) in [
-            (calls::RELEASE, "display_release"),
-            (calls::RESET, "display_reset"),
-            (calls::NOISE, "display_noise"),
-            (calls::CYCLE, "display_cycle"),
-            (0x0012_bf40, "display_loading_state"),
-            (0x0006_cb60, "display_persist_tail"),
-        ] {
-            b.calls_guest_at(target, name);
-        }
+        b.calls_guest_slice(GUEST_CALLS);
+        b.calls_guest_slice(crate::frame_wait::GUEST_CALLS);
         Ok(())
     }
 }

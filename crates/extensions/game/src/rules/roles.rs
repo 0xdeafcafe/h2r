@@ -12,9 +12,7 @@ use super::runtime::Runtime;
 use crate::actor_net::roles::State;
 use crate::firefight::guest as ff;
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest(&points::JUGGERNAUT_ROLE_SET);
-}
+pub const GUEST_CALLS: &[u32] = &[points::JUGGERNAUT_ROLE_SET.base];
 
 /// Game-engine index of the retail role setter.
 pub const JUGGERNAUT: i32 = 7;

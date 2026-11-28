@@ -17,11 +17,7 @@ use super::handoff;
 use crate::native_map_work::Stage;
 
 pub(super) fn install(b: &mut Builder) {
-    b.calls_guest_at(items::call::RECORD_GEOMETRY, "items_record_geometry");
-    b.calls_guest_at(items::call::PART_MATERIAL, "items_part_material");
-    b.calls_guest_at(items::call::PART_VISIBLE, "items_part_visible");
-    b.calls_guest_at(items::call::PART_ITEMS, "items_part_items");
-    b.calls_guest_at(items::call::ATTACHMENTS, "items_attachments");
+    b.calls_guest_slice(items::GUEST_CALLS);
     b.raw()
         .implement(
             &points::SCENE_ITEMS,

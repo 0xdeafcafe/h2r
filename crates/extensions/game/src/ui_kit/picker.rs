@@ -53,9 +53,7 @@ use crate::ui_kit::screen::{SLOT_LEN, SlotTexts};
 use crate::ui_kit::spec::{Describe, ListPlace, RowSpec, ScreenSpec};
 use crate::ui_kit::view::Opener;
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest_at(crate::list_class::LIST_SET_ROW, "ui_kit_picker_list_set_row");
-}
+pub const GUEST_CALLS: &[u32] = &[crate::list_class::LIST_SET_ROW];
 
 /// The main menu's picker: a dialog on `low_level_settings` itself.
 pub const NAME: &str = "kit.picker";

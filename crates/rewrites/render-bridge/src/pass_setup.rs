@@ -46,6 +46,12 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use crate::device_state;
 use crate::native_targets::{self, Arm, Host, unhandled};
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    guest_layout::points::BITMAP_STAGE_SET.base,
+    guest_layout::points::VERTEX_DECLARATION_BUILD.base,
+];
+
 /// The setup's mode word and the decal cache it resets: the last bitmap
 /// (-1), two words (0) and the dirty byte (1).
 pub const MODE: u32 = 0x004c_8790;
@@ -624,8 +630,7 @@ pub fn place(b: &mut hooks::Builder<'_>) {
             load_call,
         )
         .context_only();
-    b.calls_guest(&points::BITMAP_STAGE_SET);
-    b.calls_guest(&points::VERTEX_DECLARATION_BUILD);
+    b.calls_guest_slice(GUEST_CALLS);
 }
 
 #[cfg(test)]

@@ -48,6 +48,15 @@ use crate::ui_kit::lifecycle;
 use crate::ui_kit::page::{ListPage, StackPage};
 use crate::ui_kit::spec::{Describe, Press, RowSpec, ScreenSpec};
 
+pub const GUEST_CALLS: &[u32] = &[
+    crate::mod_slots::CONTENT_SCAN,
+    crate::mod_slots::MP_ARRAY_BUILD,
+    GAME_TICK.base,
+    LOBBY_START_STATE.base,
+    LOBBY_SET_MAP.base,
+    CHANGE_MAP_LOADER,
+];
+
 /// The categories' screen and the maps' screen, by the names `Open` rows
 /// and `list_class::loader_of` use.
 pub const CATEGORIES: &str = "map-categories";
@@ -1222,12 +1231,7 @@ impl hooks::Feature for MapSelect {
             .doc("docs/game/map-select.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        b.calls_guest_at(crate::mod_slots::CONTENT_SCAN, "map_select_content_scan");
-        b.calls_guest_at(crate::mod_slots::MP_ARRAY_BUILD, "map_select_mp_array_build");
-        b.calls_guest(&GAME_TICK);
-        b.calls_guest(&LOBBY_START_STATE);
-        b.calls_guest(&LOBBY_SET_MAP);
-        b.calls_guest_at(CHANGE_MAP_LOADER, "map_select_change_map_loader");
+        b.calls_guest_slice(GUEST_CALLS);
         use guest_layout::points::{
             GAME_TICK, LOBBY_SET_MAP, LOBBY_START_STATE, MAP_LIST_ROW_CHOSEN, MAP_LIST_ROW_TEXT, MAP_SCREEN_FREE,
             MP_LEVEL_ARRAY, MP_LEVEL_NAME, UI_LANGUAGE,

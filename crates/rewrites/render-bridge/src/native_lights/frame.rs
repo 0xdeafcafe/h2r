@@ -19,20 +19,7 @@ use crate::native_map_work::Stage;
 /// and after it (the view, the carried slots, the census) keep running
 /// around it.
 pub(super) fn install(b: &mut Builder) {
-    b.calls_guest_at(frame::call::REPOSE_MARKER, "frame_repose_marker");
-    b.calls_guest_at(frame::call::FIRST_PERSON_MARKER, "frame_first_person_marker");
-    b.calls_guest_at(frame::call::REPOSE_BASIS, "frame_repose_basis");
-    b.calls_guest_at(frame::call::LIGHT_VOLUME, "frame_light_volume");
-    b.calls_guest_at(frame::call::LIGHT_FRUSTA, "frame_light_frusta");
-    b.calls_guest_at(frame::call::SCENE_VISIBILITY, "frame_scene_visibility");
-    b.calls_guest_at(frame::call::GEOMETRY_FLAGS, "frame_geometry_flags");
-    b.calls_guest_at(frame::call::EXTRA_CASTER, "frame_extra_caster");
-    b.calls_guest_at(frame::call::RESET_RECORDS, "frame_reset_records");
-    b.calls_guest_at(frame::call::CLUSTER_RECORDS, "frame_cluster_records");
-    b.calls_guest_at(frame::call::PLACEMENT_RECORDS, "frame_placement_records");
-    b.calls_guest_at(frame::call::OBJECT_RECORDS, "frame_object_records");
-    b.calls_guest_at(frame::call::PART_VISIBILITY, "frame_part_visibility");
-    b.calls_guest_at(frame::call::LIGHT_PASSES, "frame_light_passes");
+    b.calls_guest_slice(frame::GUEST_CALLS);
     b.raw()
         .implement(
             &points::RENDER_DYNAMIC_LIGHTS,

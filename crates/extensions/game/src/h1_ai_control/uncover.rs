@@ -11,9 +11,7 @@ use hooks::{Builder, Flow, points};
 
 use super::{actors, playfight, preference, uncover_limits, uncover_targetless};
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest_at(INSTALL_BEHAVIOR, "h1_ai_control_uncover_install_behavior");
-}
+pub const GUEST_CALLS: &[u32] = &[INSTALL_BEHAVIOR];
 
 const UNCOVER: u16 = 35;
 const OBEY: u16 = 4;

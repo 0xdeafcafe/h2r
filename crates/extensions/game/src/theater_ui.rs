@@ -2,11 +2,11 @@
 
 pub mod adapter;
 pub mod hud;
-mod link;
+pub(crate) mod link;
 mod overlay;
 pub use link::external_link;
 mod pages;
-mod pause_screen;
+pub(crate) mod pause_screen;
 mod playback_page;
 pub mod preview;
 mod selector;

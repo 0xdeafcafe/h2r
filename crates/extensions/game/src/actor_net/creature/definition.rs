@@ -16,13 +16,13 @@ use super::{
     movement_bits,
 };
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest(&points::CREATURE_PROBE_PLACEMENT_NEW);
-    b.calls_guest(&points::CREATURE_PROBE_OBJECT_NEW);
-    b.calls_guest(&points::CREATURE_PROBE_REPLICA_PHYSICS);
-    b.calls_guest(&points::SIM_OBJECT_CREATE_REPLICA);
-    b.calls_guest(&points::CREATURE_PROBE_OBJECT_POSITION);
-}
+pub const GUEST_CALLS: &[u32] = &[
+    points::CREATURE_PROBE_PLACEMENT_NEW.base,
+    points::CREATURE_PROBE_OBJECT_NEW.base,
+    points::CREATURE_PROBE_REPLICA_PHYSICS.base,
+    points::SIM_OBJECT_CREATE_REPLICA.base,
+    points::CREATURE_PROBE_OBJECT_POSITION.base,
+];
 
 const CREATURE_GROUP: GroupTag = GroupTag::from_chars(*b"crea");
 

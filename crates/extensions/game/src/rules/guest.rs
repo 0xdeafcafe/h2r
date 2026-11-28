@@ -14,12 +14,12 @@ use guest_layout::game::{PLAYER_STATS, PLAYER_STATS_STRIDE, TEAM_STATS, TEAM_STA
 
 use crate::firefight::guest as ff;
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest(&points::SCORE_ADD);
-    b.calls_guest(&points::PLAYER_ENTITY_DIRTY);
-    b.calls_guest(&points::ROUND_END);
-    b.calls_guest(&points::GAME_ENGINE_AUTHORITATIVE);
-}
+pub const GUEST_CALLS: &[u32] = &[
+    points::SCORE_ADD.base,
+    points::PLAYER_ENTITY_DIRTY.base,
+    points::ROUND_END.base,
+    points::GAME_ENGINE_AUTHORITATIVE.base,
+];
 
 /// The active variant record in the game globals (`G+0x13c`,
 /// docs/live/live-gamestate.md).

@@ -36,6 +36,13 @@ use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use hooks::{BuildError, Builder, Flow, Manifest};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::SQUAD_SETTINGS_UPDATE.base,
+    FOCUSED_ACTION,
+    points::ITEM_TEXT.base,
+    points::TEXT_SET.base,
+];
+
 /// The feature (`features.game-setup-help` switches it).
 pub const FEATURE: &str = "game-setup-help";
 
@@ -168,10 +175,7 @@ impl hooks::Feature for GameSetupHelp {
         .doc("docs/game/ui-builder.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        b.calls_guest(&points::SQUAD_SETTINGS_UPDATE);
-        b.calls_guest_at(FOCUSED_ACTION, "game_setup_help_focused_action");
-        b.calls_guest(&points::ITEM_TEXT);
-        b.calls_guest(&points::TEXT_SET);
+        b.calls_guest_slice(GUEST_CALLS);
         b.raw().before(
             &points::SQUAD_SETTINGS_UPDATE,
             "our rows' picture and description",

@@ -31,10 +31,10 @@
 //! shows no reader at any slice 5 entry or site, nor at any call of these
 //! entries from `bef30`.
 
-pub(crate) mod list;
-pub(crate) mod phase;
-pub(crate) mod record;
-pub(crate) mod walk;
+pub(in crate::sim_objects) mod list;
+pub(in crate::sim_objects) mod phase;
+pub(in crate::sim_objects) mod record;
+pub(in crate::sim_objects) mod walk;
 
 use super::Result;
 use crate::sim_physics::ARITH;

@@ -34,9 +34,7 @@ use crate::ui_kit::ids::Family;
 use crate::ui_kit::screen::{Filled, KitScreen, Row, Then};
 use crate::ui_kit::spec::{ScreenSpec, ValueStyle};
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest_at(list_class::LIST_SET_ROW, "ui_kit_card_screen_list_set_row");
-}
+pub const GUEST_CALLS: &[u32] = &[list_class::LIST_SET_ROW];
 
 /// The most cards a carousel holds: a row slot each in its text family.
 pub const MAX_CARDS: usize = 12;

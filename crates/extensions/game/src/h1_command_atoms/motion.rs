@@ -28,6 +28,12 @@ fn world_velocity(local: [f32; 3], heading: [f32; 3]) -> [f32; 3] {
     ]
 }
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::CHARACTER_MOTION_STATE.base,
+    0x1c6d00,
+    0xb75a0,
+];
+
 const SLOT: u32 = 32;
 
 struct Step {
@@ -141,9 +147,7 @@ async fn apply(cx: Cx, s: Step) -> Result<Ret, EntryError> {
 }
 
 pub(super) fn install(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-    b.calls_guest(&points::CHARACTER_MOTION_STATE);
-    b.calls_guest_at(0x1c6d00, "h1_command_atoms_motion_0x1c6d00");
-    b.calls_guest_at(0xb75a0, "h1_command_atoms_motion_0xb75a0");
+    b.calls_guest_slice(GUEST_CALLS);
     b.raw().before(
         &points::OBJECT_ANIMATION_BLEND,
         "six-tick command animation blend",

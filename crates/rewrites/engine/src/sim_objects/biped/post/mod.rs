@@ -55,10 +55,10 @@
 //! collision flags, a float) are read from the loaded image, as are the
 //! `.rdata` constants and the jump table of `dd0d0`.
 
-pub(crate) mod input;
+pub(in crate::sim_objects) mod input;
 mod leaves;
-pub(crate) mod probe;
-pub(crate) mod steps;
+pub(in crate::sim_objects) mod probe;
+pub(in crate::sim_objects) mod steps;
 
 pub(in crate::sim_objects) use input::{INPUT_SITES, physics_input};
 pub(in crate::sim_objects) use leaves::{crouch_forced, ground_flag, landing_update};

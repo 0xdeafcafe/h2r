@@ -58,7 +58,7 @@ pub(crate) fn plan(m: &dyn GuestMemory, table: Option<&Table>, call: &VmCall) ->
     ))
 }
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest(&points::VEHICLE_HOVER);
-    b.calls_guest(&points::VEHICLE_UNLOAD);
-}
+pub const GUEST_CALLS: &[u32] = &[
+    points::VEHICLE_HOVER.base,
+    points::VEHICLE_UNLOAD.base,
+];

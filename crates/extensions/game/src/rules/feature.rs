@@ -215,18 +215,18 @@ impl hooks::Feature for Rules {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        crate::ui_kit::lifecycle::declare_guest(b);
-        crate::ui_kit::dialog_tag::declare_guest(b);
-        crate::rules::world::vehicles::declare_guest(b);
-        crate::rules::world::pick::declare_guest(b);
-        crate::rules::world::objects::declare_guest(b);
-        crate::rules::world::loadout::declare_guest(b);
-        crate::rules::world::audio::declare_guest(b);
-        crate::rules::start_line::declare_guest(b);
-        crate::rules::runtime::work::declare_guest(b);
-        crate::rules::roles::declare_guest(b);
-        crate::rules::objectives::declare_guest(b);
-        crate::rules::guest::declare_guest(b);
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::vehicles::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::pick::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::objects::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::loadout::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::audio::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::start_line::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::runtime::work::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::roles::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::objectives::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::guest::GUEST_CALLS);
         use std::sync::atomic::Ordering;
         // The placement `set_loadout` builds each weapon in
         // (`super::world::loadout`).

@@ -9,6 +9,11 @@ use guest_layout::view::objects;
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy};
 use map::recording;
 
+pub const GUEST_CALLS: &[u32] = &[
+    UNIT_APPLY_CONTROL.base,
+    UNIT_ACTION,
+];
+
 const PLAYBACK_RETURN: u32 = 0x001f_b635;
 const UNIT_ACTION: u32 = 0x000e_68c0;
 const THROW_GRENADE: u32 = 1 << 26;
@@ -108,8 +113,7 @@ impl Feature for Playback {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        b.calls_guest(&UNIT_APPLY_CONTROL);
-        b.calls_guest_at(UNIT_ACTION, "h1_recordings_unit_action");
+        b.calls_guest_slice(GUEST_CALLS);
         b.raw()
             .before(&UNIT_APPLY_CONTROL, "apply a recorded unit control", |c| {
                 {

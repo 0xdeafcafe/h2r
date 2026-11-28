@@ -276,6 +276,40 @@ pub const RECORD_BUILD: u32 = 0x0006_82e0;
 pub const RECORD_BEFORE: u32 = 0x0006_83a0;
 /// Closes the record (`ESI` = record).
 pub const RECORD_AFTER: u32 = 0x0006_84e0;
+
+const fn guest_call_count() -> usize {
+    let mut count = 4;
+    let mut index = 0;
+    while index < SYSTEMS.len() {
+        if matches!(SYSTEMS[index].owner, Owner::Guest) {
+            count += 1;
+        }
+        index += 1;
+    }
+    count
+}
+
+const fn guest_calls() -> [u32; guest_call_count()] {
+    let mut calls = [0; guest_call_count()];
+    calls[0] = CONTROL_WORD_FN;
+    calls[1] = RECORD_BUILD;
+    calls[2] = RECORD_BEFORE;
+    calls[3] = RECORD_AFTER;
+
+    let mut index = 0;
+    let mut next = 4;
+    while index < SYSTEMS.len() {
+        let phase = &SYSTEMS[index];
+        if matches!(phase.owner, Owner::Guest) {
+            calls[next] = phase.entry;
+            next += 1;
+        }
+        index += 1;
+    }
+    calls
+}
+
+pub const GUEST_CALLS: &[u32] = &guest_calls();
 /// The tick count in the game-time record.
 pub const TIME_TICK: u32 = 8;
 /// The record byte (a `u8`) that says the tick runs its phases. Read after

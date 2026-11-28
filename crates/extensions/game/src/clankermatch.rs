@@ -61,6 +61,8 @@ use runtime::GuestFault;
 
 use crate::h1_options_row as h1row;
 
+pub const GUEST_CALLS: &[u32] = &[SWITCH_TO_MATCHMAKING];
+
 /// The feature (`features.clankermatch`).
 pub const FEATURE: &str = "clankermatch";
 /// The lobby's "Switch To: Clankermatch" row (`features.clankermatch-switch`).
@@ -304,7 +306,7 @@ impl hooks::Feature for SwitchRow {
         .doc("docs/game/bots.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        b.calls_guest_at(SWITCH_TO_MATCHMAKING, "clankermatch_switch_to_matchmaking");
+        b.calls_guest_slice(GUEST_CALLS);
         use guest_layout::points::{
             SQUAD_SETTINGS_LIST_CTOR as CTOR, SQUAD_SETTINGS_ROW_CHOSEN, SQUAD_SETTINGS_ROW_TEXT,
         };

@@ -153,9 +153,7 @@ pub(super) fn install(b: &mut Builder) {
         crate::render_loop::world_states(c.cpu, &mut m).map(Flow::Return)
     }).context_only();
 
-    b.calls_guest(&points::LAYER_SORT);
-    b.calls_guest_at(0x0003_bb80, "layer_build_default_compare");
-    b.calls_guest_at(0x0003_bbd0, "layer_build_distance_compare");
+    b.calls_guest_slice(super::layer_build::GUEST_CALLS);
 
     b.raw().observe_before(&points::scene_effects::LAYER_BUILT, "native_geometry_list_parity", |o| {
         super::layer_build::finish(&*o.guest(), o.cpu);

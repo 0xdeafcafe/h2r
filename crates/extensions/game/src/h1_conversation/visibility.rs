@@ -2,10 +2,10 @@
 
 use super::*;
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest_at(0x000b_8d30, "h1_conversation_visibility_0x000b_8d30");
-    b.calls_guest_at(COLLISION_TEST_VECTOR, "h1_conversation_visibility_collision_test_vector");
-}
+pub const GUEST_CALLS: &[u32] = &[
+    0x000b_8d30,
+    COLLISION_TEST_VECTOR,
+];
 
 const ACTIVE_BSP: u32 = 0x004e_0348;
 pub(super) const COLLISION_TEST_VECTOR: u32 = 0x0016_97c0;

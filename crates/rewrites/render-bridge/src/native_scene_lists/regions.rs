@@ -11,6 +11,9 @@ use super::*;
 const GATHER_RETURN: u32 = 0x0013_2157;
 const GEOMETRY_RETURN: u32 = 0x0013_219a;
 const WINDOW_BUILD: u32 = 0x0016_3db0;
+
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[WINDOW_BUILD];
 const CAMERA_BYTES: u32 = 0x1bc;
 pub(super) const REGION_COUNT: u32 = 0xa6c;
 pub(super) const REGIONS: u32 = 0xa6e;
@@ -223,7 +226,7 @@ impl State {
 }
 
 pub(super) fn install(b: &mut Builder) {
-    b.calls_guest(&points::VIEW_WINDOW_BUILD);
+    b.calls_guest_slice(GUEST_CALLS);
     let state = Arc::new(Mutex::new(State::default()));
     let entry_state = Arc::clone(&state);
     b.raw()

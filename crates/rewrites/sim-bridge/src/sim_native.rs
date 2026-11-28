@@ -234,6 +234,9 @@ fn install_anim(b: &mut Builder, exports: &[AnimBody]) {
     for &(_, calls) in engine::sim_anim::GUEST_CALL_LISTS {
         b.calls_guest_slice(calls);
     }
+    for calls in engine::sim_physics::ANIM_GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
+    }
     install_anim_bodies(b, exports);
     install_anim_points(b);
     observe_anim_invalidate(b);

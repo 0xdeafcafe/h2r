@@ -10,6 +10,8 @@ use super::{
     *,
 };
 
+pub const GUEST_CALLS: &[u32] = &[UNIT_SPEAK];
+
 pub(super) const UNIT_SPEAK: u32 = 0x0011_4b60;
 const DAMAGE_EFFECT: GroupTag = GroupTag::from_chars(*b"jpt!");
 
@@ -130,7 +132,7 @@ fn flying_death(m: &dyn GuestMemory, stack: u32, unit: u32) -> Result<Option<u32
 }
 
 pub(super) fn install(b: &mut Builder, reactions: Queue) {
-    b.calls_guest_at(UNIT_SPEAK, "h1_conversation_automatic_unit_speak");
+    b.calls_guest_slice(GUEST_CALLS);
     b.raw().before(
         &points::UNIT_REANIMATE,
         "queue Halo 1 Flood revival dialogue",

@@ -109,6 +109,14 @@ pub struct Facts {
 /// take what their text needs ([`TextPool`]), not a full slot each.
 const TEXT_POOL_LEN: u32 = 0x10000;
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::OPEN_SCREEN.base,
+    crate::signin_keyboard::OPEN,
+    crate::host_lobby::LEAVE_SESSIONS,
+    crate::level_boot::REQUEST_MAINMENU,
+    points::UI_UPDATE.base,
+];
+
 /// The longest name Save as takes: a map variant's.
 pub const NAME_CHARS: u32 = forge_doc::MAX_VARIANT_NAME as u32;
 
@@ -639,9 +647,10 @@ impl Feature for Driver {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::ui_kit::lifecycle::declare_guest(b);
-        crate::ui_kit::dialog_tag::declare_guest(b);
-        crate::forge_screens::screen::declare_guest(b);
+        b.calls_guest_slice(GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(crate::forge_screens::screen::GUEST_CALLS);
         hub().built.store(true, Ordering::SeqCst);
         hub()
             .text_pool

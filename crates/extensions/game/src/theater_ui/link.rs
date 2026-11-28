@@ -36,6 +36,11 @@ fn defer_reply(ctx: &mut agent::GameCtx<'_>, rx: mpsc::Receiver<Result<Value, St
 }
 
 type Reply = mpsc::Sender<Result<Value, String>>;
+pub const GUEST_CALLS: &[u32] = &[
+    points::UI_UPDATE.base,
+    points::OPEN_SCREEN.base,
+];
+
 static EXTERNAL: Mutex<Option<TheaterLink>> = Mutex::new(None);
 
 /// Launch Services can deliver the event before the front end has installed Theater.
@@ -534,8 +539,7 @@ impl Feature for Driver {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        b.calls_guest(&points::UI_UPDATE);
-        b.calls_guest(&points::OPEN_SCREEN);
+        b.calls_guest_slice(GUEST_CALLS);
         let theater = self.0.clone();
         b.raw()
             .before(&points::UI_UPDATE, "open a linked film page", move |c| {

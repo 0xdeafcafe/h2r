@@ -127,6 +127,4 @@ pub async fn run_work(
     Ok(Ret::new(r?.eax, 0))
 }
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest(&points::GAME_TICK);
-}
+pub const GUEST_CALLS: &[u32] = &[points::GAME_TICK.base];

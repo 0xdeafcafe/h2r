@@ -54,6 +54,20 @@ use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, TransferAbi};
 
 // ---- guest addresses (hook points; see docs/input/controller-layouts.md) ----
 
+pub const GUEST_CALLS: &[u32] = &[
+    video_screen::OPEN_SCREEN,
+    custom_games::OK_DIALOG,
+    LIST_SELECT,
+    SCREEN_TAG,
+    SCREEN_REFRESH,
+    speaker_row::DATUM_NEW,
+    TEXT_WIDGET_GET,
+    TEXT_SET,
+    speaker_row::ADD_CHILD,
+    speaker_row::ITEM_CTOR,
+    speaker_row::SET_PLAYER,
+];
+
 const ACTION_TABLE_BUILD: u32 = 0x0019_0c34;
 const LIST_DATA_NEW: u32 = 0x001a_480d;
 const ROW_TEXT: u32 = 0x002c_6512;
@@ -554,17 +568,7 @@ impl hooks::Feature for LayoutGuestCalls {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
-        b.calls_guest_at(video_screen::OPEN_SCREEN, "layout_glue_open_screen");
-        b.calls_guest_at(custom_games::OK_DIALOG, "layout_glue_ok_dialog");
-        b.calls_guest_at(LIST_SELECT, "layout_glue_list_select");
-        b.calls_guest_at(SCREEN_TAG, "layout_glue_screen_tag");
-        b.calls_guest_at(SCREEN_REFRESH, "layout_glue_screen_refresh");
-        b.calls_guest_at(speaker_row::DATUM_NEW, "layout_glue_datum_new");
-        b.calls_guest_at(TEXT_WIDGET_GET, "layout_glue_text_widget_get");
-        b.calls_guest_at(TEXT_SET, "layout_glue_text_set");
-        b.calls_guest_at(speaker_row::ADD_CHILD, "layout_glue_add_child");
-        b.calls_guest_at(speaker_row::ITEM_CTOR, "layout_glue_item_ctor");
-        b.calls_guest_at(speaker_row::SET_PLAYER, "layout_glue_set_player");
+        b.calls_guest_slice(GUEST_CALLS);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }

@@ -56,10 +56,10 @@
 
 mod actions;
 mod leaves;
-pub(crate) mod look;
+pub(in crate::sim_objects) mod look;
 // Slice 7b: the biped post-physics update and its tree.
-pub(crate) mod post;
-pub(crate) mod state;
+pub(in crate::sim_objects) mod post;
+pub(in crate::sim_objects) mod state;
 
 pub(super) use actions::{ACTIONS_SITES, actions_update};
 pub(super) use leaves::{airborne_test, animation_kind, carrier, seconds_to_ticks};

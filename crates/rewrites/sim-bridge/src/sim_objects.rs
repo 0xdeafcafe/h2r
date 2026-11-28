@@ -80,8 +80,9 @@ pub(crate) fn install(b: &mut Builder) {
     for &(_, calls) in engine::sim_objects::GUEST_CALL_LISTS {
         b.calls_guest_slice(calls);
     }
-    b.calls_guest_slice(engine::sim_physics::node_matrices::GUEST_CALLS);
-    b.calls_guest_slice(engine::sim_physics::unit_aim::GUEST_CALLS);
+    for calls in engine::sim_physics::OBJECT_GUEST_CALL_LISTS {
+        b.calls_guest_slice(calls);
+    }
     let bodies = table();
     for point in SHADOW_POINTS {
         crate::shadow::register(point.name, OBJECTS, point, bodies.owns(point.base));

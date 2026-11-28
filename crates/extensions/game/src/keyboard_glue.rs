@@ -4,6 +4,13 @@ use input::backend::keyboard::{KeyboardMouse, TextAction};
 use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, Runtime, TransferAbi, guest::Permissions};
 use std::{collections::VecDeque, sync::Arc};
 
+pub const GUEST_CALLS: &[u32] = &[
+    INSERT,
+    BACKSPACE,
+    KEY_ACTION,
+    EVENT,
+];
+
 /// Per-frame UI update (one float argument, ret 4), called by 0x12b450.
 pub const PUMP: u32 = 0x0014_79c3;
 pub const FACTORY: u32 = 0x0023_784f;
@@ -205,10 +212,7 @@ impl hooks::Feature for GuestCalls {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
-        b.calls_guest_at(INSERT, "keyboard_glue_insert");
-        b.calls_guest_at(BACKSPACE, "keyboard_glue_backspace");
-        b.calls_guest_at(KEY_ACTION, "keyboard_glue_key_action");
-        b.calls_guest_at(EVENT, "keyboard_glue_event");
+        b.calls_guest_slice(GUEST_CALLS);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }

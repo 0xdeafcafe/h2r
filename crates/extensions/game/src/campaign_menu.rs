@@ -35,6 +35,11 @@ use crate::layout_glue::Gm;
 use crate::list_class::{ListClass, LiveText, Rows};
 use crate::ui::{Chosen, GuestArg};
 
+pub const GUEST_CALLS: &[u32] = &[
+    CAMPAIGN_LEVEL_LIST.base,
+    guest_layout::points::OPEN_SCREEN.base,
+];
+
 /// The picker's screen id.
 pub const SCREEN: &str = "campaigns";
 /// The main menu's level-select loader (flag 0; the lobby's is
@@ -387,9 +392,8 @@ impl hooks::Feature for Campaigns {
             .doc("docs/halo1/campaign-picker.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        crate::campaign_menu::options::declare_guest(b);
-        b.calls_guest(&CAMPAIGN_LEVEL_LIST);
-        b.calls_guest(&guest_layout::points::OPEN_SCREEN);
+        b.calls_guest_slice(crate::campaign_menu::options::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let st = &self.state;
 
         let s = Arc::clone(st);

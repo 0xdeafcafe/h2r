@@ -44,16 +44,16 @@ pub struct ShipPut {
     pub forward: [f32; 3],
 }
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest(&points::OBJECT_SET_TRANSFORM);
-    b.calls_guest(&points::AI_SQUAD_PLACE);
-    b.calls_guest(&points::AI_SET_TEAM);
-    b.calls_guest(&points::OBJECT_DELETE);
-    b.calls_guest(&points::OBJECT_LIST_FROM_AI);
-    b.calls_guest(&points::VEHICLE_LOAD);
-    b.calls_guest(&points::VEHICLE_HOVER);
-    b.calls_guest(&points::VEHICLE_UNLOAD);
-}
+pub const GUEST_CALLS: &[u32] = &[
+    points::OBJECT_SET_TRANSFORM.base,
+    points::AI_SQUAD_PLACE.base,
+    points::AI_SET_TEAM.base,
+    points::OBJECT_DELETE.base,
+    points::OBJECT_LIST_FROM_AI.base,
+    points::VEHICLE_LOAD.base,
+    points::VEHICLE_HOVER.base,
+    points::VEHICLE_UNLOAD.base,
+];
 
 /// The ticks a ship's flight in or out takes: 8 s at 30 ticks a second.
 /// `firefight.rules` times its unload and its leaving by the same

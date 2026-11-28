@@ -20,6 +20,19 @@ const GATHER_ACTIVE: u32 = 0x0050_9413;
 /// The immediate loaded into EDI before sizing target 9.
 const SIZE_WORD: u32 = 0x0003_35fc;
 
+const LIGHTMAP_GATE: u32 = 0x0002_26d0;
+const OVERRIDE_GATE: u32 = 0x0003_35c0;
+const SIZE_TARGET: u32 = 0x0001_ddd0;
+
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    LIGHTMAP_GATE,
+    OVERRIDE_GATE,
+    SIZE_TARGET,
+    points::GATHER_OBJECT_SHADOWS.base,
+    points::OBJECT_SHADOW.base,
+];
+
 pub mod site {
     pub const LIGHTMAP: u32 = 0x0003_35eb;
     pub const OVERRIDE: u32 = 0x0003_35f4;
@@ -52,7 +65,7 @@ pub fn plan(m: &dyn GuestMemory, entry_esp: u32) -> Result<Plan> {
 pub async fn run(cx: &Cx, p: Plan) -> Result<Ret, EntryError> {
     let esp = p.entry_esp;
     let rows = esp - ROW_BYTES;
-    for (callee, site) in [(0x0002_26d0, site::LIGHTMAP), (0x0003_35c0, site::OVERRIDE)] {
+    for (callee, site) in [(LIGHTMAP_GATE, site::LIGHTMAP), (OVERRIDE_GATE, site::OVERRIDE)] {
         let r = passes::named(cx, esp, ROW_BYTES, site, GuestCall::new(callee)).await?;
         if r.eax as u8 == 0 {
             return Ok(Ret::new(r.eax, 4));
@@ -67,7 +80,7 @@ pub async fn run(cx: &Cx, p: Plan) -> Result<Ret, EntryError> {
         m.set_u32(rows - 12, entry.edi)?;
         m.set_u8(SHADOW_MODE, 1)
     })?;
-    let size_target = GuestCall::new(0x0001_ddd0)
+    let size_target = GuestCall::new(SIZE_TARGET)
         .ebx((entry.ebx & !0xff) | 1)
         .ecx(9)
         .esi(size)

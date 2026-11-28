@@ -17,6 +17,14 @@ pub mod call {
     pub const RANK: u32 = 0x0004_ac30;
 }
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    call::ELIGIBLE,
+    call::LOCAL_OWNER,
+    call::MERGE,
+    call::RANK,
+];
+
 pub mod site {
     pub const ELIGIBLE: u32 = 0x0003_348b;
     pub const LOCAL_OWNER: u32 = 0x0003_355b;

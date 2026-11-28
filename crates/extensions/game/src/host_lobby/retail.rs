@@ -16,24 +16,24 @@ use serde_json::{Value, json};
 
 mod checkpoint;
 
-pub(crate) fn declare_guest(b: &mut hooks::Builder) {
-    b.calls_guest(&points::UI_LEAVE_SESSIONS);
-    b.calls_guest_at(CREATE_SQUAD, "host_lobby_retail_create_squad");
-    b.calls_guest(&points::BROWSER_CREATE_SQUAD);
-    b.calls_guest(&points::LOBBY_MODE_SET);
-    b.calls_guest(&points::LOBBY_SET_MAP);
-    b.calls_guest_at(level_boot::VARIANT_DEFAULTS, "host_lobby_retail_variant_defaults");
-    b.calls_guest_at(SET_VARIANT.base, "host_lobby_retail_set_variant");
-    b.calls_guest_at(CONTROLLER_COUNTDOWN, "host_lobby_retail_controller_countdown");
-    b.calls_guest_at(MACHINE_LOAD_REQUEST, "host_lobby_retail_machine_load_request");
-    b.calls_guest_at(LEAVE_SESSIONS, "host_lobby_retail_leave_sessions");
-    b.calls_guest_at(level_boot::REQUEST_MAINMENU, "host_lobby_retail_request_mainmenu");
-    b.calls_guest(&points::LOBBY_START_STATE);
-}
+pub const GUEST_CALLS: &[u32] = &[
+    points::UI_LEAVE_SESSIONS.base,
+    CREATE_SQUAD,
+    points::BROWSER_CREATE_SQUAD.base,
+    points::LOBBY_MODE_SET.base,
+    points::LOBBY_SET_MAP.base,
+    level_boot::VARIANT_DEFAULTS,
+    points::LOBBY_SET_VARIANT.base,
+    CONTROLLER_COUNTDOWN,
+    MACHINE_LOAD_REQUEST,
+    LEAVE_SESSIONS,
+    level_boot::REQUEST_MAINMENU,
+    points::LOBBY_START_STATE.base,
+];
 
 const CREATE_SQUAD: u32 = 0x0005_9890;
 /// Retail lifecycle teardown, also used before a checkpoint scenario load.
-pub(crate) const LEAVE_SESSIONS: u32 = 0x0005_93e0;
+pub(crate) const LEAVE_SESSIONS: u32 = guest_layout::game::LEAVE_SESSIONS;
 /// The lobby variant setter (`points::LOBBY_SET_VARIANT`): stack the
 /// `0x130`-byte record; AL nonzero when taken. The pause menu's Change
 /// Rules and Quick Options set the next game's variant with it
