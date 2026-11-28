@@ -2044,6 +2044,7 @@ dependencies = [
  "analyze",
  "emit",
  "guest-layout",
+ "hs",
  "ir",
  "lift",
  "lifted",

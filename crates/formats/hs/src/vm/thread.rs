@@ -158,6 +158,18 @@ impl Thread {
     pub fn salt(&self) -> u16 {
         self.salt
     }
+    /// The guest record's wake word `+8`.
+    pub fn wake(&self) -> i32 {
+        self.wake
+    }
+    /// The guest record's saved wake `+0xc` (flag bit 1).
+    pub fn saved_wake(&self) -> i32 {
+        self.saved_wake
+    }
+    /// The guest record's flag byte `+3`.
+    pub fn flags(&self) -> u8 {
+        self.flags
+    }
     pub fn depth(&self) -> usize {
         self.frames.len() - 1
     }

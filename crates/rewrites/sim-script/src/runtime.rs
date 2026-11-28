@@ -1,6 +1,6 @@
 //! The per-tick script update over the world's scripts section.
 use crate::table::{Shared, lock};
-use hs::vm::{Engine, Fault, Vm, VmImage, VmResult, VmState};
+use hs::vm::{Answer, Engine, Fault, Pass, Vm, VmImage, VmResult, VmState};
 use hs::{Catalog, Scenario};
 
 /// A VM bound to the world's scripts section: it reads the section before
@@ -43,18 +43,34 @@ impl<'a> ScriptRuntime<'a> {
     }
 
     /// New-map initialization: threads and global initializers (`0x002090a0`).
-    pub fn initialize(&mut self, e: &mut dyn Engine) -> VmResult<()> {
+    /// A pass parked at an engine call ([`Pass::Pending`]) is finished with
+    /// [`Self::resume`]; the section is written when the pass is done.
+    pub fn initialize(&mut self, e: &mut dyn Engine) -> VmResult<Pass> {
         let r = self.vm.initialize(e);
-        self.commit();
-        r
+        self.settle(r)
     }
 
-    /// One scheduler pass (`0x00209310`).
-    pub fn update(&mut self, e: &mut dyn Engine) -> Result<(), hs::vm::StateError> {
+    /// One scheduler pass (`0x00209310`), parked as [`Self::initialize`]'s.
+    pub fn update(&mut self, e: &mut dyn Engine) -> Result<Pass, hs::vm::StateError> {
         self.pull()?;
-        self.vm.update(e);
-        self.commit();
-        Ok(())
+        let pass = self.vm.update(e);
+        if pass == Pass::Done {
+            self.commit();
+        }
+        Ok(pass)
+    }
+
+    /// Finish the parked call and carry the pass on.
+    pub fn resume(&mut self, e: &mut dyn Engine, answer: Answer) -> VmResult<Pass> {
+        let r = self.vm.resume(e, answer);
+        self.settle(r)
+    }
+
+    fn settle(&mut self, r: VmResult<Pass>) -> VmResult<Pass> {
+        if !matches!(r, Ok(Pass::Pending)) {
+            self.commit();
+        }
+        r
     }
 
     pub fn take_faults(&mut self) -> Vec<Fault> {

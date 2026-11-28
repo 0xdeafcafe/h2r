@@ -8,8 +8,8 @@
 use super::thread::{Dest, FINISHED, INSPECT, SAVED_SLEEP};
 use super::value::{Cell, HsType};
 use super::{
-    Binding, EXTERNAL_GLOBALS, Engine, EngineCall, Native, ScenarioGlobals, VmError, VmResult,
-    convert,
+    Binding, EXTERNAL_GLOBALS, Engine, EngineCall, EngineError, Native, PendingCall,
+    ScenarioGlobals, VmError, VmResult, convert,
 };
 use crate::{Datum, Node};
 
@@ -129,8 +129,25 @@ impl super::Vm<'_> {
                             definitions: &self.scenario.globals,
                         },
                     ),
-                }
-                .map_err(|error| VmError::Engine { index, error })?;
+                };
+                let result = match result {
+                    Err(EngineError::Pending) => {
+                        let salt = self.th(t).salt;
+                        self.pending = Some(PendingCall {
+                            index,
+                            evaluate: f.evaluate,
+                            expr,
+                            thread: t as u16,
+                            salt,
+                            return_type: HsType(f.return_type),
+                            node_type: HsType(n.value_type),
+                            parameters,
+                            arguments: args,
+                        });
+                        return Err(VmError::Parked);
+                    }
+                    r => r.map_err(|error| VmError::Engine { index, error })?,
+                };
                 self.ret(e, t, result)
             }
         }
