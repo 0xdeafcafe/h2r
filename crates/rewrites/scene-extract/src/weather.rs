@@ -11,9 +11,8 @@
 //! `element + 0xb8 * player` (`player` is `[0x00485600]`).
 //!
 //! What is not here: whether the guest draws a plate at all depends on its
-//! placement test `0x0003a5c0`, and a plate samples the view's colour
-//! target. Both are native-render's: a plate it cannot place or sample is
-//! `scene_dropped_weather_plate` (`native_render::weather_scene`).
+//! placement test `0x0003a5c0`, which is native-render's
+//! (`native_render::weather_scene::placed`).
 
 use frame_scene::effect::{EffectItem, WeatherPlate};
 use frame_scene::{BuildError, SceneBuilder};
@@ -31,6 +30,10 @@ pub const CLUSTERS: u32 = 0x0054_7f94;
 pub const PLAYER: u32 = 0x0048_5600;
 pub const WINDOW_TOP_LEFT: u32 = 0x0048_5648;
 pub const WINDOW_BOTTOM_RIGHT: u32 = 0x0048_564c;
+/// The depth scale (`[0x0048565c]`) and least result (`[0x00485658]`) the
+/// plate's placement reads.
+pub const DEPTH_SCALE: u32 = 0x0048_565c;
+pub const DEPTH_LIMIT: u32 = 0x0048_5658;
 
 const PALETTE_STRIDE: u32 = 0x88;
 const CLUSTER_STRIDE: u32 = 0xb0;
@@ -68,6 +71,8 @@ pub fn plate(mem: &dyn GuestRead, at: u32, index: u16, player: u8, window: [i16;
         size: [s(0x134)?, s(0x138)?, s(0x13c)?],
         tint: [clamp01(s(0xec)? * gain), clamp01(s(0xf0)? * gain), clamp01(s(0xf4)? * gain)],
         fill: [clamp01(f(0x98)?), clamp01(f(0x9c)?), clamp01(f(0xa0)?)],
+        scale: mem.read_f32(DEPTH_SCALE)?,
+        limit: mem.read_f32(DEPTH_LIMIT)?,
     })
 }
 
@@ -168,6 +173,8 @@ mod tests {
         m.w(WEAT + 8, 2);
         m.w(WEAT + 0xc, ELEMENTS);
         m.w(PLAYER, player);
+        m.f(DEPTH_SCALE, 2.0);
+        m.f(DEPTH_LIMIT, 0.25);
         // Window: left 10, top 20, right 650, bottom 500.
         m.w(WINDOW_TOP_LEFT, 10 << 16 | 20);
         m.w(WINDOW_BOTTOM_RIGHT, 650 << 16 | 500);
@@ -237,6 +244,7 @@ mod tests {
         assert_eq!(p0[0].tint, [1.0, 0.25, 0.0]);
         assert_eq!(p0[0].fill, [0.25, 0.5, 1.0], "the element's fill, clamped");
         assert_eq!((p0[0].window, p0[0].extent), ([10, 20, 650, 500], [1.5, 2.5]));
+        assert_eq!((p0[0].scale, p0[0].limit), (2.0, 0.25));
         assert_eq!(p0[1].bitmaps, [0xe600_0001, 0xe600_0010, 0xe600_0020]);
     }
 }

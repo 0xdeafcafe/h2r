@@ -5,14 +5,13 @@
 //! so it falls behind nearer geometry) and blended `ONE / INVSRCALPHA`
 //! over the scene colour, in slot 9 ([`WeatherPlate::SLOT`]).
 //!
-//! A plate samples the view's colour target, and the guest places it with
-//! the test `0x0003a5c0`. A host without either draws no plate, and each
-//! undrawn plate is counted `scene_dropped_weather_plate` under its cause
-//! ([`Dropped`]); the guest's plate draw is never the answer.
-
-use std::sync::atomic::{AtomicU64, Ordering};
+//! The guest places a plate with the test `0x0003a5c0`; a refused plate is
+//! not drawn. The ribbon stage draws each placed plate ([`placed`],
+//! `frame_graph::ribbons`); the guest's plate draw is never the answer.
 
 use frame_scene::effect::WeatherPlate;
+
+use crate::{weather_place, weather_quad};
 
 /// The depth comparison of a plate: `GREATER`, no depth write.
 pub const DEPTH_GREATER: bool = true;
@@ -48,46 +47,57 @@ pub fn plan(plate: &WeatherPlate) -> Plan {
     }
 }
 
-/// Why a plate is not drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dropped {
-    /// The placement test `0x0003a5c0` is not native: the plate's sub-rect
-    /// and fade are unknown.
-    Placement,
-    /// No snapshot of the view's colour for the plate to sample.
-    Snapshot,
-    /// A bitmap of its layers is not resident.
-    Bitmap,
-    /// The device could not take the pass in slot 9.
-    Reservation,
+/// The globals the plate's state function reads that no plate carries:
+/// the engine target id (`[0x004858b8]`), which the draw does not use.
+const TARGET: u16 = 0;
+
+/// One plate ready to draw: its strip, and what its shader reads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    /// Four vertices in strip order, [`STRIDE`] bytes each: the pixel
+    /// position, then the three layers' coordinates.
+    pub vertices: Vec<u8>,
+    /// The sheet's window edges, half a pixel in: left, top, right, bottom.
+    pub window: [f32; 4],
+    /// Each layer's scroll, added to its coordinates.
+    pub scroll: [[f32; 2]; 3],
+    pub tint: [f32; 3],
+    /// The sheet's W-buffer value: the scene draws behind it.
+    pub w: f32,
 }
 
-impl Dropped {
-    pub const ALL: [Dropped; 4] = [Dropped::Placement, Dropped::Snapshot, Dropped::Bitmap, Dropped::Reservation];
+/// A vertex's bytes: eight floats.
+pub const STRIDE: u32 = 32;
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Dropped::Placement => "scene_dropped_weather_plate_placement",
-            Dropped::Snapshot => "scene_dropped_weather_plate_snapshot",
-            Dropped::Bitmap => "scene_dropped_weather_plate_bitmap",
-            Dropped::Reservation => "scene_dropped_weather_plate_reservation",
+/// The plate placed for a view whose clip range is `near` to `far`
+/// ([`weather_place::place`], kind 3, then the state function's result and
+/// [`weather_quad::quad`]); `None` when the guest's placement refuses it,
+/// as it draws nothing then either.
+pub fn placed(plate: &WeatherPlate, near: f32, far: f32) -> Option<Placed> {
+    let range = weather_place::place(weather_place::Input {
+        kind: 3,
+        near: plate.extent[0],
+        far: plate.extent[1],
+        flags: [false, false, true],
+        scale: plate.scale,
+    })?;
+    let globals = weather_place::Globals { scale: plate.scale, limit: plate.limit, target: TARGET };
+    let result = weather_place::kind3(&range, &weather_quad::colours(plate), false, true, globals).result?;
+    let quad = weather_quad::quad(plate, result, near, far);
+    let mut vertices = Vec::with_capacity(4 * STRIDE as usize);
+    for v in &quad.vertices {
+        for f in v.position.iter().chain(v.layers.iter().flatten()) {
+            vertices.extend_from_slice(&f.to_le_bytes());
         }
     }
-}
-
-static DROPS: [AtomicU64; Dropped::ALL.len()] = [const { AtomicU64::new(0) }; Dropped::ALL.len()];
-static DROPPED: AtomicU64 = AtomicU64::new(0);
-
-/// Counts `n` undrawn plates under `cause` and in `scene_dropped_weather_plate`.
-pub fn drop_plates(cause: Dropped, n: u64) {
-    DROPS[cause as usize].fetch_add(n, Ordering::Relaxed);
-    DROPPED.fetch_add(n, Ordering::Relaxed);
-}
-
-/// The plate counts: the total, then each cause.
-pub fn counters() -> impl Iterator<Item = (&'static str, u64)> {
-    std::iter::once(("scene_dropped_weather_plate", DROPPED.load(Ordering::Relaxed)))
-        .chain(Dropped::ALL.into_iter().map(|c| (c.name(), DROPS[c as usize].load(Ordering::Relaxed))))
+    let [left, top, right, bottom] = plate.window.map(|v| f32::from(v) - 0.5);
+    Some(Placed {
+        vertices,
+        window: [left, top, right, bottom],
+        scroll: std::array::from_fn(|i| quad.constants[i][..2].try_into().unwrap()),
+        tint: plate.tint,
+        w: quad.w,
+    })
 }
 
 #[cfg(test)]
@@ -106,6 +116,8 @@ mod tests {
             size: [1.0; 3],
             tint: [1.0, 0.5, 0.25],
             fill: [0.0; 3],
+            scale: 1.0,
+            limit: 0.0,
         }
     }
 
@@ -128,12 +140,16 @@ mod tests {
     }
 
     #[test]
-    fn an_undrawn_plate_counts_scene_dropped_weather_plate() {
-        let total = |name: &str| counters().find(|c| c.0 == name).unwrap().1;
-        let (all, snap) = (total("scene_dropped_weather_plate"), total("scene_dropped_weather_plate_snapshot"));
-        drop_plates(Dropped::Snapshot, 2);
-        drop_plates(Dropped::Placement, 1);
-        assert_eq!(total("scene_dropped_weather_plate"), all + 3);
-        assert_eq!(total("scene_dropped_weather_plate_snapshot"), snap + 2);
+    fn a_placed_plate_is_a_strip_of_four_vertices() {
+        let mut p = plate(0, 0.25);
+        p.extent = [1.0, 4.0];
+        let placed = placed(&p, 0.0625, 1024.0).unwrap();
+        assert_eq!(placed.vertices.len(), 4 * STRIDE as usize);
+        assert_eq!(placed.window, [9.5, 19.5, 649.5, 499.5]);
+        assert_eq!(placed.scroll[1], [0.25, 0.5]);
+        assert!(placed.w > 0.0);
+        // A far end nearer than the near end is refused.
+        p.extent = [2.0, 1.0];
+        assert_eq!(super::placed(&p, 0.0625, 1024.0), None);
     }
 }

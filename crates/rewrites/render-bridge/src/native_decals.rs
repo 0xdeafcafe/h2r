@@ -55,38 +55,28 @@ pub(crate) fn collect(mem: &mut dyn GuestMemory, visible: &scene_extract::visibi
         if let Some((_, unread)) = scene_extract::weather::extract_clusters(&read, &visible.clusters, player,
             [left, top, right, bottom], builder).expect("one_frame: weather scene") {
             assert_eq!(unread, 0, "one_frame: unreadable weather element");
-            let scale = read.0.f32(0x0048_565c).expect("one_frame: weather depth scale");
-            settle_plates(&builder.view().expect("one_frame: weather view").effects, scale);
+            register_plates(&*read.0, &builder.view().expect("one_frame: weather view").effects);
         }
     });
     crate::native_decorators::draw_scene(mem);
 }
 
-/// The weather plates already in the view's effects (they reach the frame
-/// with the rest of the view's scene), placed by the guest's range test
-/// (`native_render::weather_place`, kind 3). A refused plate is one the
-/// guest does not draw either. A placed plate has no slot 9 pass that
-/// samples the view's colour yet, so it is counted
-/// `scene_dropped_weather_plate_snapshot` (`native_render::weather_scene`).
-/// Returns (placed, refused).
-pub(crate) fn settle_plates(effects: &frame_scene::effect::Effects, scale: f32) -> (u64, u64) {
-    let (mut placed, mut refused) = (0, 0);
+/// Registers the bitmaps of the view's weather plates with the effect
+/// stage (`native_render::effect_bitmaps`), which draws each plate the
+/// guest places (`native_render::weather_scene::placed`). A bitmap the host
+/// cannot register panics by name.
+fn register_plates(mem: &dyn GuestMemory, effects: &frame_scene::effect::Effects) {
+    let Some(host) = crate::native_particles::HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        assert!(effects.plates().next().is_none(), "one_frame: weather plate host");
+        return;
+    };
     for plate in effects.plates() {
-        let range = native_render::weather_place::Input {
-            kind: 3,
-            near: plate.extent[0],
-            far: plate.extent[1],
-            flags: [false, false, true],
-            scale,
-        };
-        if native_render::weather_place::place(range).is_some() {
-            placed += 1;
-        } else {
-            refused += 1;
+        for bitmap in plate.bitmaps {
+            if let Err(cause) = host.register_bitmap(mem, bitmap, 0) {
+                unimplemented!("one_frame: weather plate bitmap {bitmap:#x}: {cause}");
+            }
         }
     }
-    native_render::weather_scene::drop_plates(native_render::weather_scene::Dropped::Snapshot, placed);
-    (placed, refused)
 }
 
 /// Queue only the decal modes belonging at this position in the graph.
@@ -133,6 +123,8 @@ mod tests {
             size: [1.0; 3],
             tint: [1.0; 3],
             fill: [0.0; 3],
+            scale: 1.0,
+            limit: 0.0,
         }
     }
 
@@ -156,13 +148,8 @@ mod tests {
         .unwrap();
         b.push_effect(EffectItem::WeatherPlate(plate(0, [1.0, 2.0]))).unwrap();
         b.push_effect(EffectItem::WeatherPlate(plate(1, [2.0, 1.0]))).unwrap();
-        let before = native_render::weather_scene::counters().find(|c| c.0 == "scene_dropped_weather_plate").unwrap().1;
         let scene = b.seal(Stamp::default()).unwrap();
         let effects = &scene.views[0].effects;
         assert_eq!(effects.plates().map(|p| p.element).collect::<Vec<_>>(), [0, 1]);
-        // Plate 0's range places; plate 1's far end is nearer than its near end.
-        assert_eq!(settle_plates(effects, 1.0), (1, 1));
-        let after = native_render::weather_scene::counters().find(|c| c.0 == "scene_dropped_weather_plate").unwrap().1;
-        assert!(after > before);
     }
 }

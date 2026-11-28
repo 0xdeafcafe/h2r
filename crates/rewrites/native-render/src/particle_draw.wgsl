@@ -245,3 +245,60 @@ fn strip_combined(in: Out) -> vec4<f32> {
 fn fs_strip_w(in: Out) -> Stored {
     return w_stored(in, strip_combined(in));
 }
+
+// The weather plate (ribbon_draw.rs `PLATE_STRIDE`; docs/graphics/
+// native-particles.md, "Weather"): a view-sized sheet of four vertices in
+// guest pixels, each with the three layers' coordinates. The layers'
+// bitmaps are bound to stages 0 to 2 (`sprite`, `plate_layer1`,
+// `plate_layer2`), scrolled by the layers' constants, laid over one another
+// as the plate's own alpha and tinted; the sheet's depth is one W-buffer
+// value, so the scene's depth decides where it shows.
+struct PlateDraw {
+    // The sheet's window edges in guest pixels: left, top, right, bottom.
+    window: vec4<f32>,
+    // Each layer's scroll in xy.
+    scroll: array<vec4<f32>, 3>,
+    // The tint in rgb, the sheet's W-buffer value in w.
+    tint: vec4<f32>,
+}
+
+@group(0) @binding(5) var<uniform> plate: PlateDraw;
+@group(0) @binding(6) var plate_layer1: texture_2d<f32>;
+@group(0) @binding(7) var plate_layer2: texture_2d<f32>;
+
+struct PlateOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv0: vec2<f32>,
+    @location(1) uv1: vec2<f32>,
+    @location(2) uv2: vec2<f32>,
+}
+
+@vertex
+fn vs_strip_plate(
+    @location(0) pixel: vec2<f32>,
+    @location(1) a: vec2<f32>,
+    @location(2) b: vec2<f32>,
+    @location(3) c: vec2<f32>,
+) -> PlateOut {
+    let unit = (pixel - plate.window.xy) / (plate.window.zw - plate.window.xy);
+    var out: PlateOut;
+    out.clip = vec4<f32>(unit.x * 2.0 - 1.0, 1.0 - unit.y * 2.0, 0.0, 1.0);
+    out.uv0 = a + plate.scroll[0].xy;
+    out.uv1 = b + plate.scroll[1].xy;
+    out.uv2 = c + plate.scroll[2].xy;
+    return out;
+}
+
+@fragment
+fn fs_strip_plate(in: PlateOut) -> Stored {
+    let t0 = textureSample(sprite, sprite_sampler, in.uv0);
+    let t1 = textureSample(plate_layer1, sprite_sampler, in.uv1);
+    let t2 = textureSample(plate_layer2, sprite_sampler, in.uv2);
+    // Premultiplied, for the ONE / INVSRCALPHA blend.
+    let rgb = plate.tint.rgb * (t0.rgb * t0.a + t1.rgb * t1.a + t2.rgb * t2.a);
+    let alpha = 1.0 - (1.0 - t0.a) * (1.0 - t1.a) * (1.0 - t2.a);
+    var out: Stored;
+    out.colour = clamp(vec4<f32>(rgb, alpha), vec4<f32>(0.0), vec4<f32>(1.0));
+    out.depth = clamp(plate.tint.w / view.depth.x, 0.0, 1.0);
+    return out;
+}
