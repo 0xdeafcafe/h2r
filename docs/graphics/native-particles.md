@@ -170,6 +170,17 @@ handlers. The palette is `sbsp+0x84`, stride 0x88, weather datum +0x24;
 cluster weather selection is +0x76. All updates, exclusions and cluster
 selection stay in the guest.
 
+The plates of the layer block (+8/+12) are read in Rust
+(`scene_extract::weather::extract_clusters`, over the portal flood's
+visible clusters) and pushed into the view's effects as
+`EffectItem::WeatherPlate`, so they reach the frame with the view's scene.
+`native_decals::settle_plates` runs the placement test
+(`native_render::weather_place`, kind 3) on each. A refused plate is not
+drawn by the guest either. A placed plate has no slot 9 pass that samples
+the view's colour yet: it is counted `scene_dropped_weather_plate_snapshot`
+(`native_render::weather_scene`) and the ribbon stage skips it. It does not
+panic.
+
 | Block | Stride | Update | Draw |
 |---|---|---|---|
 | +8/+12 (layer) | 0x3a8 | `0x00037260`, in the loop around `0x00036e32` | `0x00037a60` |
