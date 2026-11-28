@@ -46,7 +46,10 @@ async fn draw_record(cx: &Cx, addr: u32, fpu: Fpu) -> Result<(), EntryError> {
     let stack = cx.entry().esp;
     let (key, camera) = cx.write(|m| game::open_view(m, addr, fpu, stack))?;
     crate::native_first_person::frame_prepare(cx).await?;
-    cx.write(|m| game::draw_view(m, key, camera, fpu, stack))?;
+    let late = cx.write(|m| game::draw_view(m, key, camera, fpu, stack))?;
+    if late {
+        late::reflections(cx, key.view).await?;
+    }
     alternate::player(cx, addr).await
 }
 
@@ -111,7 +114,7 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
     })
 }
 
-pub const GUEST_CALLS: &[u32] = &[upkeep::CACHE_RELEASE];
+pub const GUEST_CALLS: &[u32] = &[upkeep::CACHE_RELEASE, late::WALK];
 
 /// Places the four entries, each replacing its guest body.
 pub fn install(b: &mut Builder) {

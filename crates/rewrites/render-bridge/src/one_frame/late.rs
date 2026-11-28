@@ -2,10 +2,52 @@
 
 use engine::{colour_pass, light_constants::Fpu, screen_effects};
 use frame_scene::{ViewKey, late::PostEffect};
+use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::points::VISIBILITY_WALK;
 
 use crate::{native_flare_query as query, native_post, native_world::Mem, scene_step};
 use scene_extract::flares;
+
+/// The flare walker `0x00020bb0`, which `0x0002df00` calls with the
+/// reflection callback.
+pub(super) const WALK: u32 = VISIBILITY_WALK.base;
+
+/// The reflection callback `0x0002e9e0` and the class mask the draw pass
+/// walks (`0x0002e18c`..`0x0002e194`).
+const REFLECTION_CALLBACK: u32 = 0x0002_e9e0;
+const REFLECTION_CLASSES: u32 = 0xf;
+/// The late list's flag byte (`0x0002e197`); its count is
+/// [`flares::LATE_COUNT`] (`0x0002e19d`).
+const LATE_FLAG: u32 = 0x004c_19c0;
+
+/// `0x00020bb0(view, classes, 0, 0, 0, callback)`: the draw pass's walk,
+/// with no query.
+fn walk(view: u8) -> GuestCall {
+    GuestCall::new(WALK).args([
+        u32::from(view),
+        REFLECTION_CLASSES,
+        0,
+        0,
+        0,
+        REFLECTION_CALLBACK,
+    ])
+}
+
+/// The flare draw pass's reflections for a late view: the late list reset
+/// as `0x0002e197` does, then the guest's walker over the view's class
+/// 0..3 flares. The callback's culls and per-reflection set-up stay the
+/// guest's; its billboard site (`FLARE_REFLECTION_DRAW`) is
+/// `native_billboards`' hook, which pushes each reflection to the open
+/// view's effects, drawn by the frame graph's ribbon stage.
+pub(super) async fn reflections(cx: &Cx, view: u8) -> Result<(), EntryError> {
+    cx.write(|m| -> Result<(), MemFault> {
+        m.set_u8(LATE_FLAG, 0)?;
+        m.set_u32(flares::LATE_COUNT, 0)
+    })?;
+    cx.call(walk(view)).await?;
+    Ok(())
+}
 
 pub(super) fn draw(
     mem: &mut dyn GuestMemory,
@@ -14,7 +56,7 @@ pub(super) fn draw(
     fp: Fpu,
     scratch: u32,
     camera: frame_scene::Camera,
-) -> Result<(), MemFault> {
+) -> Result<bool, MemFault> {
     let clusters = scene_step::with_open(|open| {
         let (scene, view) = open.expect("one_frame: late view");
         assert_eq!(view.key, key, "one_frame: late view key");
@@ -123,53 +165,20 @@ pub(super) fn draw(
             );
         }
     }
-    if late {
-        reflections(mem, u32::from(key.view))?;
-    }
-    Ok(())
+    Ok(late)
 }
 
-/// The reflection writer resets the four-entry list before visiting this
-/// view's class 0..3 flares. Only entries with visible reflections need
-/// the per-reflection material, transform and billboard producer.
-fn reflections(mem: &mut dyn GuestMemory, view: u32) -> Result<(), MemFault> {
-    mem.set_u8(0x004c_19c0, 0)?;
-    mem.set_u32(flares::LATE_COUNT, 0)?;
-    if flares::walk_frame(&Mem(mem), view).is_none() {
-        return Ok(());
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The walk is the draw pass's: the reflection callback with no query,
+    /// which `native_flare_query` hands to the guest's walker.
+    #[test]
+    fn the_walk_is_the_draw_passes_with_the_reflection_callback() {
+        let call = walk(2);
+        assert_eq!(call.target, 0x0002_0bb0);
+        assert_eq!(call.args, [2, 0xf, 0, 0, 0, 0x0002_e9e0]);
     }
-    let count = flares::count(&Mem(mem)).expect("one_frame: reflection entry count");
-    for i in 0..count {
-        let entry = flares::Entry::read(&Mem(mem), i).expect("one_frame: reflection entry");
-        if !entry.active() || entry.view() != view || entry.class() >= 4 || entry.datum == u32::MAX
-        {
-            continue;
-        }
-        let table = mem.u32(flares::TAGS)?;
-        let lens = mem.u32(table.wrapping_add((entry.datum & 0xffff) * 16 + 8))?;
-        if mem.u32(lens.wrapping_add(0x40))? as i32 <= 0 {
-            continue;
-        }
-        if mem.u8(lens.wrapping_add(0x28))? & 2 == 0 && entry.flags & 1 != 0 {
-            let scale = mem.f32(0x0052_34c8)?;
-            let visible = |byte: u8| (f32::from(byte) * scale).clamp(0.0, 1.0) > 0.0;
-            if !visible(entry.byte()) {
-                continue;
-            }
-            let linked = entry.flags >> 7 & 0x1ff;
-            if linked != 0x1ff && linked < count {
-                let other = flares::Entry::read(&Mem(mem), linked)
-                    .expect("one_frame: linked reflection entry");
-                if other.view() == view && other.flags & 0xff83 == 0xff83 && !visible(other.byte())
-                {
-                    continue;
-                }
-            }
-        }
-        unimplemented!(
-            "one_frame: reflection billboards for lens {:#x}",
-            entry.datum
-        );
-    }
-    Ok(())
 }
