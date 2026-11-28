@@ -49,8 +49,8 @@ mod pixel;
 mod texture_transform;
 
 pub use animation::{
-    ObjectInputs, PassAnimation, StageFrames, frame_image, property_value, render_time, sample_constants, sample_with_frames,
-    sample_with_inputs,
+    FRAME_COMPONENT, ObjectInputs, PassAnimation, StageFrames, frame_image, property_value, render_time, sample_constants, sample_with_frames,
+    sample_with_inputs, sample_with_inputs_and_frames,
 };
 
 use std::ops::Range;

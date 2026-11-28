@@ -103,7 +103,14 @@ struct State {
     generation: Option<u64>,
     library: Option<ShaderLibrary>,
     shaders: HashMap<u32, Result<Arc<HudShader>, HudRefusal>>,
+    /// The per-draw shaders resolved with a draw's inputs, by shader and
+    /// [`HudShader::input_key`].
+    drawn: HashMap<(u32, Vec<u32>), Result<Arc<HudShader>, HudRefusal>>,
 }
+
+/// The per-draw resolutions kept before the cache starts again: the
+/// inputs (an emblem's colours, a waypoint's) take few values a map.
+const DRAWN_CAP: usize = 256;
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Mutex::default);
 
@@ -139,6 +146,30 @@ fn shader(mem: &dyn GuestMemory, datum: u32) -> Result<Arc<HudShader>, Unpredict
     resolved.map_err(Unpredicted::Refused)
 }
 
+/// The shader as this draw's setup resolves it: `hud` itself, or, for a
+/// shader whose engine inputs change per draw, its material resolved
+/// again with the inputs the draw evaluates ([`HudShader::draw_inputs`]:
+/// the render context's, and the colour slots of the HUD's lighting
+/// record the quad makes current), as the layer planner does an item's.
+fn for_draw(mem: &dyn GuestMemory, datum: u32, hud: Arc<HudShader>) -> Result<Arc<HudShader>, Unpredicted> {
+    if !hud.per_draw() {
+        return Ok(hud);
+    }
+    let inputs = hud.draw_inputs(&crate::native_world_glue::ReadMemory(mem)).map_err(Unpredicted::Refused)?;
+    let key = (datum, hud.input_key(&inputs));
+    let mut s = state();
+    if let Some(known) = s.drawn.get(&key) {
+        return known.clone().map_err(Unpredicted::Refused);
+    }
+    let library = s.library.as_mut().ok_or(Unpredicted::Loading)?;
+    let resolved = HudShader::resolve_with(library, TagId(datum), Some(inputs)).map(Arc::new);
+    if s.drawn.len() >= DRAWN_CAP {
+        s.drawn.clear();
+    }
+    s.drawn.insert(key, resolved.clone());
+    resolved.map_err(Unpredicted::Refused)
+}
+
 fn render_time(mem: &dyn GuestMemory) -> Option<f64> {
     let lo = mem.u32(RENDER_TIME).ok()?;
     let hi = mem.u32(RENDER_TIME + 4).ok()?;
@@ -163,7 +194,7 @@ fn corners(vertices: &HudVertices) -> Option<[OverlayVertex; 4]> {
 
 /// The quad from its shader's Rust material and its vertices.
 pub fn predict(mem: &dyn GuestMemory, at: &HudTagQuad, vertices: &HudVertices) -> Result<Predicted, Unpredicted> {
-    let hud = shader(mem, at.shader)?;
+    let hud = for_draw(mem, at.shader, shader(mem, at.shader)?)?;
     predict_with(&hud, mem, at, vertices)
 }
 
@@ -173,12 +204,13 @@ fn predict_with(hud: &HudShader, mem: &dyn GuestMemory, at: &HudTagQuad, vertice
     }
     let corners = corners(vertices).ok_or(Unpredicted::Inputs)?;
     let inputs = |name: u32| hud_inputs::function_input(mem, name);
-    let words = hud.words(render_time(mem), &inputs).map_err(Unpredicted::Refused)?;
+    let sample = hud.sample(render_time(mem), &inputs).map_err(Unpredicted::Refused)?;
+    let words = sample.words;
     let sampled = sampled_stages(&words);
     let mut stages = [None; 4];
     for (n, stage) in stages.iter_mut().enumerate() {
         if sampled[n] {
-            *stage = Some(hud.stages[n].overlay(at.bitmap, at.image).ok_or(Unpredicted::Refused(HudRefusal::Texture { stage: n }))?);
+            *stage = Some(sample.stages[n].overlay(at.bitmap, at.image).ok_or(Unpredicted::Refused(HudRefusal::Texture { stage: n }))?);
         }
     }
     let first = sampled.iter().position(|&v| v);
@@ -301,7 +333,7 @@ pub struct TextMaterial {
 /// stage 0 alone, the text stage's place (`TEXT_STAGE_SOURCE`) or the
 /// widget bitmap's: a text run carries one set of coordinates.
 pub fn predict_text(mem: &dyn GuestMemory, datum: u32) -> Result<TextMaterial, Unpredicted> {
-    let hud = shader(mem, datum)?;
+    let hud = for_draw(mem, datum, shader(mem, datum)?)?;
     if !hud_inputs::provider_installed(mem) {
         return Err(Unpredicted::Inputs);
     }

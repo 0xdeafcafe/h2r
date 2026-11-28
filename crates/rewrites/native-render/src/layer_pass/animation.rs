@@ -177,6 +177,21 @@ pub fn sample_with_inputs(
     sample_at(imp, properties, time, false, pass, None, Some(inputs))
 }
 
+/// [`sample_with_inputs`] for a caller that binds the image an animated
+/// frame selects (the HUD's emblems): the registers and each stage's
+/// frame, the frame's property read through the provider as the others.
+pub fn sample_with_inputs_and_frames(
+    imp: &ResolvedImplementation,
+    properties: &[AnimatedProperty],
+    time: Option<f64>,
+    inputs: ObjectInputs<'_>,
+    pass: usize,
+) -> Result<(ResolvedImplementation, StageFrames), LayerRefusal> {
+    let mut frames = StageFrames::default();
+    let out = sample_at(imp, properties, time, false, pass, Some(&mut frames), Some(inputs))?;
+    Ok((out, frames))
+}
+
 /// [`sample_constants`] for a caller that binds the image an animated
 /// frame selects: the registers and each stage's frame.
 pub fn sample_with_frames(

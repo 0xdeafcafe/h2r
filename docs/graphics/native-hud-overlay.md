@@ -72,7 +72,8 @@ flowchart LR
 |---|---|---|
 | Material | `native_render::hud_material::HudShader::resolve` | the shader's one pass implementation across its template's layers; its stages, samplers, alpha kill and entry render states |
 | Inputs | `render_bridge::native_hud::hud_inputs::function_input` | the HUD's function inputs, the callback `0x0022ace7` in Rust |
-| Constants | `HudShader::words`, `layer_pass::sample_with_inputs` | the definition's words with animated constants at the render clock `0x004858a0`; each property's `x` from its `input`, the range input `y` from `input_a` (`0x0001b230` with a provider) |
+| Engine inputs | `HudShader::draw_inputs`, `layer_pass::give`, `HudShader::resolve_with` | a shader whose pass reads an engine input per draw (`per_draw_inputs`) is resolved again with the draw's inputs, as the layer planner resolves an item's; `hud_native::for_draw` keeps each resolution by `HudShader::input_key` |
+| Constants | `HudShader::sample`, `layer_pass::sample_with_inputs_and_frames` | the definition's words with animated constants at the render clock `0x004858a0`; each property's `x` from its `input`, the range input `y` from `input_a` (`0x0001b230` with a provider); an animated bitmap frame's image per stage |
 | Prediction | `game::hud_native::predict` | the item but for its target and clip; corners from the quad's own vertices |
 | Compare | `game::hud_native::compare` | words, then blend and write state, then stages and sampler, then corners and coordinates, for tests of a prediction against an item |
 | Draw | `game::hud_native::draw`, `hud_overlay::place_hud` | the shader's quad as one overlay pass at the setup site, on the UI's 640 by 480 frame and its whole clip (`hud_native::FRAME`) |
@@ -87,13 +88,24 @@ The callback's names (string IDs) and values (Code, `h2 disasm 0x22ace7 100`):
 | `0x090005ce`; `0x0d0005ff`, `0x170005fa`, `0x170005fb`, `0x180005fc`, `0x1d0005fd`, `0x1d0005fe` | a call (the user's unit state `0x0022acb4`; the UI's `0x0014cca0`, `0x0014ccf0`): not read, the shader stays on the guest's setup |
 | any other | 1.0 (`[0x0045dbc0]`) |
 
+The engine inputs a retail HUD or menu pass reads (`shared.map`, `mainmenu.map`; spas `+0x104..+0x114` and its engine constants):
+
+| Inputs | Passes (`shaders\shader_passes\hud\`) | Value at the quad |
+|---|---|---|
+| scalar 40 | `widget_simple_flash`, `widget_gradient_flash`, `widget_legacy_meter`, `widget_meter_custom`, `widget_simple_custom`, `shield_test`, `text_flash`, `player_training` | the view's: `[0x004e69c0 + 4 * [0x004b9ed8]]`, 1.0 outside users 0..3 (`layer_inputs::scalar`) |
+| vectors 33, 34, 36..38 | `waypoint_arrow`, `waypoint_arrow_meter`, `waypoint_icon_meter`, `shield_test`, `widget_meter_custom`, `widget_simple_custom` | `[0x004e6950]` from `+0` (33, 34) and `+0x40` (36..39) (`layer_inputs::vector`) |
+| vectors 3, 4, 21, 22 | `waypoint_emblem` (`ui_small_emblem`, `ui_med_emblem`, `ui_emblem`) | colour slots 0..3 of the lighting `0x005021d0` (`hud_material::HUD_LIGHTING`), which the quad makes current (`0x0001bd50`); `0x001392f8` packs the emblem's four colours there and sets the count byte `+0x74` to 4 (`object_lighting::vector_input`) |
+
+The emblem's bitmaps are instance bitmaps whose frame (component 0) its animated properties set through the provider: a stage binds `frame_image(frame, images)` of its bitmap (`HudSample::stages`).
+
 The widget's bitmap is engine texture 16 (`0x00019530`'s entry `0x00019817` binds `[0x004e6978]`, `[0x004e697c]`).
 
 | Rule | Why |
 |---|---|
 | A quad is drawn on its first draw, with no proof against a guest draw | the guest's setup is a device draw, which is deleted |
 | A shader or quad Rust cannot draw panics by name (`hud: quad of shader ... does not predict`) | no draw falls back to the guest's setup |
-| Refused: more than one pass implementation, per-draw engine inputs, engine-driven or animated states, a stage that is not the widget's bitmap, the text stage, an instance bitmap or none, a blend the implementation does not set | each is something the guest's setup reads that the material does not |
+| Refused: more than one pass implementation, an engine input the draw does not give (`engine_inputs`), engine-driven render or stage states, animated render or stage states, a stage that is not the widget's bitmap, the text stage, an instance bitmap or none, an animated frame that binds no image of its stage's bitmap, a blend the implementation does not set | each is something the guest's setup reads that the material does not |
+| An emblem's vertex constant animations (`waypoint_emblem`'s `c[18]`, `c[19]`, its stencil program's coordinate rows) are not sampled | the overlay draws each stage at the quad's own coordinates (`stage_uv`) |
 | A text shader's stage 0 is engine texture 15 (`hud_material::TEXT_STAGE_SOURCE`; `text_flash`, `dim_text_flash`): `StageTexture::Glyphs`. A text material takes it as the glyphs (`hud_native::predict_text`); a widget quad has no texture for it (`texture`) | the string draw's batch binds the glyph cache to stage 0 in its place and keeps the shader's combiner (`0x00035b90`, `+0x97`) |
 
 Skipping the setup leaves the shader cache at `0x00485b48` as the last guest setup left it, which is what the device holds, so the next guest setup compares against the right state.
