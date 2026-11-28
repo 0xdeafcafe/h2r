@@ -1,7 +1,7 @@
 # Native light gather and passes
 
 Status: Partly built. L1 to L7 implement the visible list and history, light volumes, frame and per-light passes, record and item walks, scene hand-off, first-person lights and the object-shadow list, rows and mask casters. L8 admits complete, same-target diffuse and specular passes for dynamic lights and the final first-person slot. Shadow targets, filters and shader gels use the existing layer bodies. L9 and the live parity and timing gates are open.
-Code: `crates/rewrites/engine/src/render/light_gather.rs` and `light_gather/` (including `object_shadows.rs`, `object_shadows/rows.rs`, `object_shadows/caster.rs`, `typed.rs` and `typed_tail.rs`), `crates/rewrites/engine/src/render_loop/world_walk.rs` (the record walks), `crates/rewrites/render-bridge/src/native_lights/` (`frame.rs`, `items.rs`, `passes.rs`, `first_person.rs` and `object_shadows.rs` install the bodies, `handoff.rs` supplies the scene lights, `typed.rs` and `typed_groups.rs` admit whole passes), `crates/rewrites/native-render/src/light_graph.rs`, `crates/platform/d3d/src/device/external_sequence.rs`, `crates/rewrites/render-bridge/src/native_scene_lists/lights.rs` (fallback leaves). Tests: [native-light-gather-checks.md](native-light-gather-checks.md) names them per slice.
+Code: `crates/rewrites/engine/src/render/light_gather.rs`, `crates/rewrites/render-bridge/src/native_lights/{handoff,walk,typed,typed_groups}.rs`, `crates/extensions/game/src/native_lights_glue/`, and `crates/rewrites/native-render/src/{light_gpu,light_scene,shadow_scene}.rs`. Tests: [native-light-gather-checks.md](native-light-gather-checks.md).
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md). No slice adds a switch.
 
 Slice R3 of [retire-d3d.md](retire-d3d.md): the guest's light front-end is replaced by Rust bodies. Three guest entries draw lights, and each becomes a body that owns the decisions as typed data (a `LightFrame`), makes the guest's writes while a guest consumer is left, and puts the lights, their groups and their passes into the `FrameScene`. The one rule: a body that has made its first guest write finishes the frame; it never hands a half-run frame back to the guest function.
@@ -152,13 +152,8 @@ It never writes byte 3 (**E** `0x00033558`..`0x00033562`), which the ranking rea
 | Point | Address | The body | Fallback while it exists |
 |---|---|---|---|
 | `RENDER_DYNAMIC_LIGHTS` | `0x00031c80` | the Rust view calls `native_lights::draw_view` | `light_gather::visible::from_handles` |
-| `SCENE_ITEMS` | `0x00040e90` | `light_gather::items::run` in a light's kind, installed by `render_bridge::native_lights::items` | the guest function: the main view's kind, a refused plan |
-| `RENDER_LIGHT_PASSES` | `0x00031170` | `light_gather::passes::run` with the walk off, called by the frame body, or the guest loop offering typed passes at `LIGHT_CONSTANTS` with the walk on | the guest function |
 | `FIRST_PERSON_LIGHTS` | `0x000404b0` | `light_gather::first_person::run_scene`, each slot drawn from the scene or dropped | none: a stand-down or a refused plan returns at once, counted |
 | `FIRST_PERSON_LIGHT_RECORDS` | `0x000402b0` | `light_gather::first_person::run_records`, called by the first-person body and installed at the point | the guest function: a refused plan |
-| `OBJECT_SHADOW_LIST` | `0x000335e0` | `light_gather::object_shadows::run` | the guest function |
-| `GATHER_OBJECT_SHADOWS` | `0x00033400` | `light_gather::object_shadows::rows::run` | the guest function |
-| `OBJECT_SHADOW` | `0x00032350` | `light_gather::object_shadows::caster::run` | the guest function |
 
 `FIRST_PERSON_LIGHTS` and `FIRST_PERSON_LIGHT_RECORDS` are named points (`crates/hooking/guest-layout/src/points.rs`). Named points to come, all `[fn]` with the signatures above: `FIRST_PERSON_RESET` `0x0003fd70`, `LIGHT_VOLUME` `0x000c17f0`, `LIGHT_FRUSTA` `0x000c1d90`, `SCENE_VISIBILITY` `0x001320f0`, `SCENE_PART_VISIBILITY` `0x00044720`, `SCENE_ITEMS` `0x00040e90`, `RECORD_ITEMS` `0x00044ac0`, `LIGHT_REPOSE_BASIS` `0x00031b40`, `FIRST_PERSON_MARKER` `0x0016640f`.
 
@@ -238,7 +233,7 @@ After `items::run` the scene's light is made from `Source::handed`: the `ligh` d
 
 `light_gather::passes::run(cx, plan)` runs the body in Rust order control: the item lists call, the constants call, the shadow setup when the flags have bit 2, layer 10 (begin, draw, end), layer 11 when the flags ask, the additional casters, layers 14, 12 and 13, and the tail's four calls. Each is a guest call with the guest's registers and stack words, so the stage's whole-group draws apply unchanged. Each layer block writes the mask byte, the target and layer words and `[0x004858b4]` as the guest does, and re-reads the byte before its draw.
 
-The flags are `light_passes::flags_of`, the same function `pass_flags` uses. `render_bridge::native_lights::passes` installs it at `RENDER_LIGHT_PASSES`; the hand-off's pairing at entry still runs, as an observer before the implementation. The body writes `[0x004ba014]`, `[0x004ba018]`, the colour B words `0x00485950`.., the layer words and `[0x004858b4]`.
+The light scene hand-off carries the selected light's constants and typed groups to the native renderer; the guest owns any producer call the scene path does not take.
 
 **Return sites.** A guest call from the body returns to a continuation, not to the guest's site inside `0x00031170`. While a call runs, `passes::return_site(slot)` names the guest's site for its return slot, and `passes::caller(m, slot)` gives it, or the word in memory outside the body. The hooks that tell layers apart by their caller (`native_lights` layer draws, the item lists' take, the walk's restore and layer builds, `native_shadows` draw and end) read the site through `caller`.
 

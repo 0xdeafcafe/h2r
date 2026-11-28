@@ -223,7 +223,13 @@ The sorted contrail handler's draw (`0x0004b220`, builder `0x00042cf0`, 24-byte 
 
 `frame_graph/ribbons.rs` gives each game view with such items one stage in slot 9, after the particles and before the sorted transparents. It draws the items in the guest's order, each as one triangle strip of its own vertex bytes (`ribbon_draw`): culling off, colour write RGB, depth tested `LESSEQUAL` against the guest's W-buffer value and not written, no alpha test, the blend factors and operation of the setup's blend mode (`0x000142f0`'s tables).
 
-Mode 10 blends nothing. Modes 8 and 9 blend by the device's blend colour, which no effect tag carries (`0x000142f0` sets only the factors) and no disc contrail takes ([the note](notes/2026-11-28-effect-leaves.md)): they are refused by name (`blend_constant`). The material block's flag bit 1 selects the three-stage combiner: the bitmap's colour squared twice, then blended to the bitmap by the vertex colour (`(1 - v) t^4 + v t`), with alpha as the two-stage combiner's. The combiner is stage 0 (the bitmap times the vertex colour) plus the stage the mode adds (`contrail_material::material`): modes 0 and 7 take alpha from the vertex alpha too, 1 and 5 fade the colour to white by it, 2 to grey, 3, 4, 6 and 7 multiply the colour by it. The map flags set the sampler (bit 0 point filter, bit 1 clamp U, bit 2 clamp V).
+Mode 10 blends nothing. Modes 8 and 9 blend by the device's blend colour, which no effect tag carries (`0x000142f0` sets only the factors) and no disc contrail takes ([the note](notes/2026-11-28-effect-leaves.md)): they are refused by name (`blend_constant`).
+
+The material block's flag bit 1 selects the three-stage combiner: the bitmap's colour squared twice, then blended to the bitmap by the vertex colour (`(1 - v) t^4 + v t`), with alpha as the two-stage combiner's. The combiner is stage 0 (the bitmap times the vertex colour) plus the stage the mode adds (`contrail_material::material`).
+
+Modes 0 and 7 take alpha from the vertex alpha too, 1 and 5 fade the colour to white by it, 2 to grey, 3, 4, 6 and 7 multiply the colour by it.
+
+The map flags set the sampler (bit 0 point filter, bit 1 clamp U, bit 2 clamp V).
 
 Refused by name, as a panic: modes 8, 9 (`blend_constant`) and 11 (`blend_mode`), a bitmap that does not decode, a contrail with no setup's inputs, and an effect quad that is not the UI's inline rectangle (the HUD's own, `native_hud::ui`). The image has no other effect-quad producer: the builder `0x00052020` is passed at one site, `0x00052cd3` in `0x00052040`, whose callers are the UI's.
 
@@ -382,7 +388,6 @@ comes from the tag's shader template ([Templates](#templates)) and the
 sprites' image from the running map, found by its tag data address (`SpriteBitmap`, one a bitmap and
 image).
 
-Counters, `layer_plan_15_particle_walk_<outcome>`:
 
 | Outcome | Counts |
 |---|---|
