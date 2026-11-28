@@ -2,6 +2,19 @@
 use super::*;
 use guest_layout::points::OBJECTS;
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x11df30,
+    0x111590,
+    0x1c7100,
+    EVALUATE,
+    SET_WEIGHT,
+    0x1cb490,
+    0x1daf30,
+    GET_WEIGHT,
+    SELECT,
+    0x1cb410,
+];
+
 const ACTIVE_WEIGHT: u32 = 0x0044_54e4;
 const INACTIVE_WEIGHT: u32 = 0x0045_dcd0;
 const NEAR_ONE: u32 = 0x0045_dc78;

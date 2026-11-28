@@ -55,6 +55,18 @@ use crate::community_variants::{self as community, Row};
 use crate::h1_options_row;
 use crate::list_class;
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::VARIANT_CATEGORY_ROW_CHOSEN.base,
+    points::VARIANTS_ENUMERATE.base,
+    LOAD_VARIANT,
+    points::TEXT_SET.base,
+    points::VARIANT_LIST_UPDATE.base,
+    points::ITEM_TEXT.base,
+    SLAYER_SETTINGS_LOADER,
+    SLAYER_LOBBY_LOADER,
+    SLAYER_PICK_LOADER,
+];
+
 /// The feature (`features.tweakers` switches it).
 pub const FEATURE: &str = "tweakers";
 
@@ -597,6 +609,7 @@ impl hooks::Feature for Tweakers {
             .doc("docs/game/community-gametypes.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
         let scratch = b.guest_alloc(0x1000, Permissions::RW)?;
         // Each row's list's own loaders, one for each of Slayer's: for each
         // row in [`Row::ALL`]'s order, settings, lobby, pick.

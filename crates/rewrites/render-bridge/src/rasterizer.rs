@@ -47,6 +47,38 @@ use crate::device_state;
 
 pub const ID: &str = "rasterizer";
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    points::DISPLAY_DEFAULTS.base,
+    points::DISPLAY_WINDOW.base,
+    points::LAYER_SETUP.base,
+    points::RASTERIZER_TABLES_RESET.base,
+    points::TEXTURE_SWITCH_RESET.base,
+    points::RASTERIZER_ARRAYS_RESET.base,
+    points::SMALL_TARGETS_CREATE.base,
+    points::TARGETS_CREATE.base,
+    points::RASTERIZER_BUFFER_CREATE.base,
+    points::RASTERIZER_POOL_CREATE.base,
+    points::FADE_RECORD_CREATE.base,
+    points::GEOMETRY_CACHE_CREATE.base,
+    points::TEXTURE_CACHE_CREATE.base,
+    points::RASTERIZER_BIT_CLEAR.base,
+    points::GAME_STATE_SIZE_CRC.base,
+    points::RASTERIZER_STATE_CREATE.base,
+    points::PALETTE_ALLOCATE.base,
+    points::TEXTURE_ALLOCATE.base,
+    points::VOLUME_ALLOCATE.base,
+    points::CUBE_ALLOCATE.base,
+    points::VIDEO_MODE_READ.base,
+    points::RASTERIZER_BUFFER_DISPOSE.base,
+    points::RASTERIZER_POOL_DISPOSE.base,
+    points::CACHE_BLOCK_UNLINK.base,
+    points::TEXTURE_CACHE_DISPOSE.base,
+    points::GEOMETRY_CACHE_DISPOSE.base,
+    points::VIRTUAL_FREE.base,
+    points::FREE_FAILED.base,
+];
+
 /// The game's device pointer: nonzero once a display exists.
 pub const GAME_DEVICE: u32 = 0x0050_93b0;
 /// Set by the boot device, cleared at shutdown.
@@ -670,38 +702,7 @@ impl Feature for Rasterizer {
             },
             8,
         );
-        for p in [
-            &points::DISPLAY_DEFAULTS,
-            &points::DISPLAY_WINDOW,
-            &points::LAYER_SETUP,
-            &points::RASTERIZER_TABLES_RESET,
-            &points::TEXTURE_SWITCH_RESET,
-            &points::RASTERIZER_ARRAYS_RESET,
-            &points::SMALL_TARGETS_CREATE,
-            &points::TARGETS_CREATE,
-            &points::RASTERIZER_BUFFER_CREATE,
-            &points::RASTERIZER_POOL_CREATE,
-            &points::FADE_RECORD_CREATE,
-            &points::GEOMETRY_CACHE_CREATE,
-            &points::TEXTURE_CACHE_CREATE,
-            &points::RASTERIZER_BIT_CLEAR,
-            &points::GAME_STATE_SIZE_CRC,
-            &points::RASTERIZER_STATE_CREATE,
-            &points::PALETTE_ALLOCATE,
-            &points::TEXTURE_ALLOCATE,
-            &points::VOLUME_ALLOCATE,
-            &points::CUBE_ALLOCATE,
-            &points::VIDEO_MODE_READ,
-            &points::RASTERIZER_BUFFER_DISPOSE,
-            &points::RASTERIZER_POOL_DISPOSE,
-            &points::CACHE_BLOCK_UNLINK,
-            &points::TEXTURE_CACHE_DISPOSE,
-            &points::GEOMETRY_CACHE_DISPOSE,
-            &points::VIRTUAL_FREE,
-            &points::FREE_FAILED,
-        ] {
-            b.calls_guest(p);
-        }
+        b.calls_guest_slice(GUEST_CALLS);
         Ok(())
     }
 }

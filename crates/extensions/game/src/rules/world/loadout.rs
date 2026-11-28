@@ -23,6 +23,14 @@ use agent::sim::calls::addr;
 use guest_layout::entry::{Cx, GuestCall};
 use guest_layout::points;
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::STARTING_WEAPON_PICK.base,
+    addr::PLACEMENT_NEW,
+    addr::OBJECT_NEW,
+    addr::UNIT_ADD_WEAPON,
+    addr::OBJECT_DELETE,
+];
+
 /// The scratch block's size: a placement, rounded up.
 pub const SCRATCH_SIZE: u32 = 0x100;
 const _: () = assert!(addr::PLACEMENT_SIZE <= SCRATCH_SIZE);

@@ -58,6 +58,8 @@ use runtime::guest::{Access, FaultReason};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub const GUEST_CALLS: &[u32] = &[points::GAME_EVENT_ANNOUNCE.base, points::GAME_EVENT_POST.base];
+
 /// The stack words `ret` pops besides the return address.
 pub const ARGS: u32 = 0;
 /// `15de0a`, after `call 19eb90`: where the gate resumes after a call

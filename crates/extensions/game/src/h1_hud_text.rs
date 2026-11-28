@@ -16,10 +16,10 @@ use h1_contract::hud::{
     SCENARIO_HMT, SIZE, glyph,
 };
 
-mod controls;
+pub(crate) mod controls;
 mod events;
 mod flash;
-mod prompts;
+pub(crate) mod prompts;
 mod silhouettes;
 mod timer;
 mod tint;

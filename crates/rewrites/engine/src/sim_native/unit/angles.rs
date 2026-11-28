@@ -4,6 +4,8 @@ use super::*;
 use crate::light_constants::{Error, X87};
 use x87::abi::{arith_op, unary_op};
 
+pub const GUEST_CALLS: &[u32] = &[FIND_TRACK];
+
 const FIND_TRACK: u32 = 0x001d_af30;
 const AFTER_BASIS: u32 = 0x0011_24e6;
 const FIRST_TRACK: u32 = 0x0011_259f;

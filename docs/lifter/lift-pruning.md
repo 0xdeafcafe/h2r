@@ -74,9 +74,14 @@ refusing and comparing arms. Marked so far:
 A function replaced with no hook at its entry is declared with
 `Builder::replaces_guest_at(addr, name)` (`Plan::replaced_at`); `Plan::replaced`
 counts it like a marked implement, and a call into it stops by name like
-any other left-out entry. `Builder::calls_guest_at(addr, name)` declares a
-guest function a body calls at an address it holds, where the points table
-has no name for it.
+any other left-out entry.
+
+Keep each Rust module's finite guest targets in its `GUEST_CALLS` list
+beside the address constants. The installing feature declares the list
+with `Builder::calls_guest_slice`. For the Rust tick phases, the tick
+driver declares the lists in `declare_guest`. The registration test
+`every_guest_call_list_is_declared_in_a_boot_plan` checks the inventories
+against the plans without a disc.
 
 ### Reachability
 
@@ -92,7 +97,7 @@ owner, since interior entries register against the canonical owner.
 | every function a data section points to: vtables, callback tables, handler tables | `Source::DataPointer`, `pointer_seeds`, `dispatch::tables`, `dispatch::catalog` | yes, always |
 | gap-scan candidates | `Source::GapScan` | yes: no known referrer means an unknown one |
 | every chain point in the plan that is not replaced | `Plan::chains` | yes |
-| every guest function Rust calls | `Builder::calls_guest(&POINT)`, a declaration beside the hook | yes |
+| every declared Rust call into guest code | `Plan::calls_guest`, fed by the calling modules' lists and phase tables | yes |
 | `resume_sites` and `generated_sites` owners | `Hook` | yes |
 
 | Edge | From |
@@ -203,6 +208,8 @@ set, so a pruned function still lifts on demand. **Code**:
 |---|---|
 | `HookRef::replaces_guest(self) -> Self` | marks an `implement` hook; any other kind carrying it fails the feature's build (`BuildError`) |
 | `Builder::calls_guest(&mut self, point: &'static Point)` | declares a guest function the feature's Rust calls; a point missing from the image turns the feature off, as a hook's does |
+| `Builder::calls_guest_at(&mut self, addr: u32, name: &'static str)` | declares a target by address, with a diagnostic name for addresses outside the points table |
+| `Builder::calls_guest_slice(&mut self, addresses: &[u32])` | declares a module's targets with point names where available and address labels elsewhere |
 | `Plan::calls_guest: BTreeMap<u32, &'static Point>` | the on features' declared calls, by address: roots for `prune::keep` |
 | `Plan::replaced(&self, entries: &BTreeSet<u32>) -> BTreeMap<u32, &'static Point>` | the conditions above |
 | `hooks::replaced_in_every(plans, entries) -> BTreeMap<u32, &'static Point>` | `Plan::replaced` in every plan; none given, none replaced |
@@ -305,11 +312,6 @@ lifted: a fallback arm runs the body.
 
 ## Not verified
 
-- That every guest function the newly replaced bodies call is declared.
-  One that is not stops by name (`Event::Pruned`) and is added to its
-  feature's declaration.
-- That every Rust call into guest code goes through a named point that
-  `calls_guest` can declare. An undeclared one shows as `Event::Pruned`.
 - That a hooked hot callee is already reached through dispatch, not a
   static direct call, in both tiers.
 - Whether the headless host and Theater playback register the same

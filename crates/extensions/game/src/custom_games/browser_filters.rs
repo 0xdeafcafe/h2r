@@ -5,7 +5,7 @@
 //! here by name ([`bindings`]), and X CLEAR FILTERS. It is in the
 //! lobby-dialog window, leaving the higher dialogs window for each picker.
 
-mod guest;
+pub(crate) mod guest;
 
 use std::collections::BTreeMap;
 use std::fs;

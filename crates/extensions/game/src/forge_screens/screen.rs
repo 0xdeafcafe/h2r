@@ -36,6 +36,8 @@ use crate::ui_kit::screen::{SlotTexts, TextPool};
 use crate::ui_kit::spec::{Describe, ListPlace, Press, RowSpec, ScreenSpec, ValueStyle};
 use crate::ui_kit::view::Opener;
 
+pub const GUEST_CALLS: &[u32] = &[crate::list_class::LIST_SET_ROW];
+
 /// Slots: the title, the body, the footer, the focused row's description,
 /// then a label and a value per row.
 const TITLE: u32 = 0;

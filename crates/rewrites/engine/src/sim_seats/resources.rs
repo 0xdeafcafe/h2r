@@ -9,6 +9,19 @@ use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 use guest_layout::tags::{TAG_ENTRIES_GLOBAL, entry_layout};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x0003_bcb0,
+    0x0012_cc10,
+    0x0016_ea60,
+    0x0012_dcb0,
+    0x0016_e770,
+    0x0016_e7b0,
+    0x0016_e820,
+    0x0016_e890,
+    0x0016_e8f0,
+    0x0016_e950,
+];
+
 const ENTRY: u32 = points::PREDICT_RESOURCES.base;
 const DISPATCH: u32 = 0x0016_e748;
 const BITMAP: u32 = 0x0016_e61c;

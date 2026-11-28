@@ -7,6 +7,8 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{arithmetic, logic, pop, push};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
+pub const GUEST_CALLS: &[u32] = &[0x13aa27, 0x2003dc, 0x13992a, 0x13a720];
+
 pub const ENTRY: u32 = 0x0013_a838;
 const END: u32 = 0x0013_aa27;
 const USER_PREPARED: u32 = 0x13a85c;

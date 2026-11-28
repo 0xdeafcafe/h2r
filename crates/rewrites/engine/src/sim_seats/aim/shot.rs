@@ -6,6 +6,19 @@ use crate::light_constants::X87;
 use crate::sim_physics::{arithmetic, spatial::{finish_fpu, fp_error, load_fpu}};
 use x87::abi::{arith_op, unary_op};
 
+pub const GUEST_CALLS: &[u32] = &[
+    NORMALIZE,
+    0xb9dd0,
+    0xbaf80,
+    0x1a6d30,
+    0xcb6d0,
+    points::AIM_ASSIST_PARAMS.base,
+    0x1557c0,
+    0x1a6a80,
+    0x1697c0,
+    0x11d3b0,
+];
+
 pub const SHOT_ENTRY: u32 = 0x001a_4c00;
 const UNIT: u32 = 0x1a4c31;
 const REMOTE_DIRECTION: u32 = 0x1a4c8a;

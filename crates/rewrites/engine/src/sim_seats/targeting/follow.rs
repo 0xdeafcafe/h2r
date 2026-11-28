@@ -5,6 +5,16 @@ use crate::light_constants::X87;
 use crate::sim_physics::spatial::{finish_fpu, load_fpu};
 use x87::abi::{arith_op, unary_op};
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x1a5370,
+    0xcb810,
+    0x155760,
+    0xcb6d0,
+    0x1a50a0,
+    0xbaf40,
+    0x1a68a0,
+];
+
 const FRAME: u32 = 0xb8;
 const LOCAL_USERS: u32 = 0x4e8c20;
 const PLAYERS: u32 = 0x4e8c24;

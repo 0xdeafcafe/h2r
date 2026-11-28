@@ -99,6 +99,25 @@ pub mod call {
     pub const PUSH_STATE: u32 = 0x003f_6190;
 }
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    call::LIGHT_VOLUME,
+    call::RECORDS,
+    call::CONSTANTS,
+    call::STENCIL_ENABLE,
+    call::SCISSORS,
+    call::TARGET,
+    call::CLIP_MODE,
+    call::RECEIVER_BLEND,
+    call::STENCIL,
+    call::LAYER_DRAW,
+    call::LAYER_END,
+    items::call::RECORD_GEOMETRY,
+    items::call::PART_MATERIAL,
+    items::call::PART_VISIBLE,
+    items::call::PART_ITEMS,
+];
+
 /// The guest's return address after each of its calls.
 pub mod site {
     pub const LIGHT_VOLUME: u32 = 0x0004_0528;

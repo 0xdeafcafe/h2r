@@ -47,6 +47,14 @@ pub const VIEW_KIND: u32 = 0x0048_5898;
 pub const FLARES: u32 = 0x004b_9ed4;
 pub const FLARE_CALLBACK: u32 = 0x0002_e540;
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    guest_layout::points::RENDER_STENCIL_MODE.base,
+    guest_layout::points::VISIBILITY_WALK.base,
+    FLARE_CALLBACK,
+    DRAW_CALLBACK,
+];
+
 pub static FLARE_SETUP: Arm = Arm::new("flare_setup");
 pub static STAGE_TEXTURES: Arm = Arm::new("stage_textures");
 pub static DRAW_SETUP: Arm = Arm::new("flare_draw_setup");
@@ -348,8 +356,7 @@ pub fn place(b: &mut hooks::Builder<'_>) {
             textures_call(false),
         )
         .context_only();
-    b.calls_guest(&points::RENDER_STENCIL_MODE);
-    b.calls_guest(&points::VISIBILITY_WALK);
+    b.calls_guest_slice(GUEST_CALLS);
 }
 
 #[cfg(test)]

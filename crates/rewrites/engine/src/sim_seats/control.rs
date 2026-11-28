@@ -22,6 +22,8 @@ type Result<T> = std::result::Result<T, GuestFault>;
 type Step = Result<Option<TransferAbi>>;
 type Vector = [u32; 3];
 
+pub const GUEST_CALLS: &[u32] = &[MOVEMENT_BASIS, points::UNIT_APPLY_CONTROL.base, PROJECT_VIEW];
+
 pub const ACTION_SITES: &[u32] = &[0x150651, 0x15066a, 0x150673, 0x150760, 0x15077a];
 pub const NEUTRAL_SITES: &[u32] = &[0x1507b4, 0x15080d];
 const PROJECT_VIEW: u32 = 0xcb810;

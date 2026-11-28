@@ -28,6 +28,17 @@
 
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[
+    STOP,
+    0x1023d0,
+    0x102100,
+    0x102fb0,
+    0x103f60,
+    0x103dd0,
+    OVERHEAT_EFFECT,
+    FTOL,
+];
+
 /// The barrel states (`jmp [ff5d4 + state × 4]`).
 const STATES: [u32; 4] = [0xff0c3, 0xff165, 0xff205, 0xff215];
 

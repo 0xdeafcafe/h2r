@@ -9,6 +9,8 @@ use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{arithmetic, byte, logic};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
+pub const GUEST_CALLS: &[u32] = &[0x002b_a3a0, 0x0024_8340, 0x0016_ba40, 0x0013_7bd0];
+
 const PARTICLE_POOL: u32 = 0x0051_ec84;
 const LIFE_END: u32 = 0x0045_dbc0;
 const EMISSION_THRESHOLD: u32 = 0x0045_dbd8;

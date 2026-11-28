@@ -55,6 +55,15 @@ pub mod call {
     pub const PART_ITEMS: u32 = 0x0004_1040;
 }
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    call::RECORD_GEOMETRY,
+    call::PART_MATERIAL,
+    call::PART_VISIBLE,
+    call::PART_ITEMS,
+    call::ATTACHMENTS,
+];
+
 /// The guest's frame below the entry `ESP`, which the calls reserve.
 pub mod stack {
     /// `0x00040e90` saves four registers before the attachment walk.

@@ -11,6 +11,12 @@ use guest_layout::{
 use live_telemetry::layout as l;
 use serde_json::json;
 
+const OVERLAY_LOOKUP: u32 = 0x001d_bc80;
+const ACTION_LOOKUP: u32 = 0x001d_b170;
+const RESOLVE: u32 = 0x001d_aea0;
+
+pub const GUEST_CALLS: &[u32] = &[OVERLAY_LOOKUP, ACTION_LOOKUP, RESOLVE];
+
 fn unavailable(why: impl Into<String>) -> RpcError {
     RpcError::new(code::UNAVAILABLE, why)
 }
@@ -49,7 +55,7 @@ pub(crate) async fn lookup(
     // and optional fallback outputs. EAX is the requested action SID.
     cx.write(|m| m.write(scratch, &[0xff; 16]))?;
     cx.call(
-        GuestCall::new(if overlay { 0x1dbc80 } else { 0x1db170 })
+        GuestCall::new(if overlay { OVERLAY_LOOKUP } else { ACTION_LOOKUP })
             .eax(action)
             .args([
                 root,
@@ -71,7 +77,7 @@ pub(crate) async fn lookup(
         ))));
     }
     let entry = cx
-        .call(GuestCall::new(0x1daea0).edx(root).args([pair]))
+        .call(GuestCall::new(RESOLVE).edx(root).args([pair]))
         .await?
         .eax;
     if entry == 0 {

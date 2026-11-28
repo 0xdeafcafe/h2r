@@ -963,6 +963,8 @@ impl hooks::Feature for LobbyMode {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::lobby_tabs::switch::GUEST_CALLS);
+        b.calls_guest_slice(crate::lobby_tabs::header::GUEST_CALLS);
         use guest_layout::points::{
             SQUAD_SETTINGS_LIST_CTOR as CTOR, SQUAD_SETTINGS_ROW_CHOSEN, SQUAD_SETTINGS_ROW_TEXT,
         };

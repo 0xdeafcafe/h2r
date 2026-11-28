@@ -13,6 +13,8 @@ use super::{
     AI_GROUP, GROUP_COUNT, NONE, actors, auto_migration, follow_geometry, points, squad_control, squads, state,
 };
 
+pub const GUEST_CALLS: &[u32] = &[BUILD_AREA_SET];
+
 const WORDS: u32 = Registry::Follow.words() as u32;
 const WIDTH: u32 = 3;
 const TARGET: u32 = state::STRIDE;

@@ -23,6 +23,8 @@ use guest_layout::points;
 use crate::sim_physics::{arithmetic, logic, pop, push};
 use runtime::{CpuAbi, Guest};
 
+pub const GUEST_CALLS: &[u32] = &[VEHICLE_POSE_CHANNELS, CHANNEL_EVALUATE];
+
 const NONE: u32 = u32::MAX;
 /// The vehicle pose `f0f50` hands its frame to; `ret c`.
 const VEHICLE_POSE_CHANNELS: u32 = points::VEHICLE_POSE_CHANNELS.base;

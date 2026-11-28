@@ -16,9 +16,24 @@ use serde_json::{Value, json};
 
 mod checkpoint;
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::UI_LEAVE_SESSIONS.base,
+    CREATE_SQUAD,
+    points::BROWSER_CREATE_SQUAD.base,
+    points::LOBBY_MODE_SET.base,
+    points::LOBBY_SET_MAP.base,
+    level_boot::VARIANT_DEFAULTS,
+    points::LOBBY_SET_VARIANT.base,
+    CONTROLLER_COUNTDOWN,
+    MACHINE_LOAD_REQUEST,
+    LEAVE_SESSIONS,
+    level_boot::REQUEST_MAINMENU,
+    points::LOBBY_START_STATE.base,
+];
+
 const CREATE_SQUAD: u32 = 0x0005_9890;
 /// Retail lifecycle teardown, also used before a checkpoint scenario load.
-pub(crate) const LEAVE_SESSIONS: u32 = 0x0005_93e0;
+pub(crate) const LEAVE_SESSIONS: u32 = guest_layout::game::LEAVE_SESSIONS;
 /// The lobby variant setter (`points::LOBBY_SET_VARIANT`): stack the
 /// `0x130`-byte record; AL nonzero when taken. The pause menu's Change
 /// Rules and Quick Options set the next game's variant with it

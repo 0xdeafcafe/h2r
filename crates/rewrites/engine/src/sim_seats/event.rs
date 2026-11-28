@@ -25,6 +25,8 @@ use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 type Result<T> = std::result::Result<T, GuestFault>;
 type Boundary = std::result::Result<Option<TransferAbi>, GuestFault>;
 
+pub const GUEST_CALLS: &[u32] = &[SEND, SHOW, MESSAGE, SUBJECTS, NEXT_PLAYER, ROW, ANNOUNCE];
+
 const MODE: u32 = 0x004e_6948;
 const PLAYERS: u32 = 0x004e_8c24;
 const POST_TAG: u32 = 0x004c_edf0;

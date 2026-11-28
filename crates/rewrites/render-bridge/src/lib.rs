@@ -106,3 +106,44 @@ pub mod render_timing;
 pub mod scene_step;
 pub mod scope_zoom_hud;
 pub mod ui_layout;
+
+/// Guest-call lists for the render features shared by all boot profiles.
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("display", display::GUEST_CALLS),
+    ("frame_wait", frame_wait::GUEST_CALLS),
+    ("rasterizer", rasterizer::GUEST_CALLS),
+];
+
+/// Guest-call lists for render features installed by GPU boot profiles.
+#[cfg(feature = "native-render")]
+pub const GPU_GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("flare_setup", flare_setup::GUEST_CALLS),
+    ("layer_build", native_world::LAYER_BUILD_GUEST_CALLS),
+    ("pass_setup", pass_setup::GUEST_CALLS),
+    ("regions", native_scene_lists::REGION_GUEST_CALLS),
+    ("render_frame", render_frame::GUEST_CALLS),
+    ("view_records", native_scene_lists::view_records::GUEST_CALLS),
+    ("light_gather::frame", engine::render::light_gather::frame::GUEST_CALLS),
+    (
+        "light_gather::first_person",
+        engine::render::light_gather::first_person::GUEST_CALLS,
+    ),
+    (
+        "light_gather::first_person_effects",
+        engine::render::light_gather::first_person_effects::GUEST_CALLS,
+    ),
+    ("light_gather::items", engine::render::light_gather::items::GUEST_CALLS),
+    ("light_gather::passes", engine::render::light_gather::passes::GUEST_CALLS),
+    (
+        "light_gather::object_shadows",
+        engine::render::light_gather::object_shadows::GUEST_CALLS,
+    ),
+    (
+        "light_gather::object_shadows::rows",
+        engine::render::light_gather::object_shadows::rows::GUEST_CALLS,
+    ),
+    (
+        "light_gather::object_shadows::caster",
+        engine::render::light_gather::object_shadows::caster::GUEST_CALLS,
+    ),
+];

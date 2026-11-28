@@ -63,6 +63,14 @@ impl Addrs {
     };
 }
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[
+    Addrs::HALO2.world_skip,
+    Addrs::HALO2.views,
+    Addrs::HALO2.outside_view,
+    Addrs::HALO2.frame_wait,
+];
+
 /// Where the frame is in its body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -209,15 +217,7 @@ impl Feature for RenderFrame {
         b.raw().implement(&points::RENDER_PRESENT, "render: a frame loop's present", move |cpu, ctx, _| {
             loop_present(&me, cpu, ctx)
         }).replaces_guest();
-        // The frame step's guest calls stay in the lift.
-        for (target, name) in [
-            (self.addrs.world_skip, "render_frame_world_skip"),
-            (self.addrs.views, "render_frame_views"),
-            (self.addrs.outside_view, "render_frame_outside_view"),
-            (self.addrs.frame_wait, "render_frame_wait"),
-        ] {
-            b.calls_guest_at(target, name);
-        }
+        b.calls_guest_slice(GUEST_CALLS);
         Ok(())
     }
 }

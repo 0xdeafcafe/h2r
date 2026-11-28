@@ -7,6 +7,16 @@ use crate::sim_physics::spatial::fp_error;
 use crate::sim_physics::{Result, byte, logic, pop, push};
 use runtime::{CpuAbi, Guest, TransferAbi};
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x3f500,
+    0x3f450,
+    0x16f570,
+    0x16fe90,
+    0x16ebf0,
+    0x14a280,
+    0x170fd0,
+];
+
 const FRAME_SCALE: u32 = 0x0046_8d28;
 const FRAME_STEP: u32 = 0x004e_9bd0;
 const FIRST_OBSERVER: u32 = 0x004e_9c8c;

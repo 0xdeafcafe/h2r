@@ -12,7 +12,7 @@
 //! [`prepare`] runs before the layouts install (which serve the picker's
 //! strings and register its class) and [`install`] after.
 
-mod options;
+pub(crate) mod options;
 mod inspect;
 pub use inspect::inspect;
 pub use options::options_capacity;
@@ -34,6 +34,11 @@ use crate::campaigns::{
 use crate::layout_glue::Gm;
 use crate::list_class::{ListClass, LiveText, Rows};
 use crate::ui::{Chosen, GuestArg};
+
+pub const GUEST_CALLS: &[u32] = &[
+    CAMPAIGN_LEVEL_LIST.base,
+    guest_layout::points::OPEN_SCREEN.base,
+];
 
 /// The picker's screen id.
 pub const SCREEN: &str = "campaigns";
@@ -387,6 +392,8 @@ impl hooks::Feature for Campaigns {
             .doc("docs/halo1/campaign-picker.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::campaign_menu::options::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let st = &self.state;
 
         let s = Arc::clone(st);

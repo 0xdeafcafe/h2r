@@ -39,6 +39,9 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 
 const PREFIX: &str = "scene_view_records";
 
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[vr::RENDER_VIEWS];
+
 /// `render.scene`'s counters of the arm (`scene_view_records_*`).
 pub(crate) fn counters() -> Vec<(&'static str, u64)> {
     with(|s| s.arm.counters(PREFIX))
@@ -184,6 +187,7 @@ fn original(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAb
 /// and never answers.
 pub(super) fn install(b: &mut Builder, on: bool) {
     with(|s| s.on = on);
+    b.calls_guest_slice(GUEST_CALLS);
     b.raw().implement(&points::RENDER_GAME_VIEWS, "native_view_records", body).optional();
     b.raw().observe_before(&points::RENDER_VIEWS, "compare the view records", compare).optional();
 }

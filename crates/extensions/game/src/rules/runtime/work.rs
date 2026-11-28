@@ -126,3 +126,5 @@ pub async fn run_work(
     shared.reentry.store(false, Ordering::SeqCst);
     Ok(Ret::new(r?.eax, 0))
 }
+
+pub const GUEST_CALLS: &[u32] = &[points::GAME_TICK.base];

@@ -1,6 +1,8 @@
 //! Command-specific inputs to the regular H2 actor and animation updates.
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[0xb8d30];
+
 const NONE: u32 = u32::MAX;
 
 // H1 calls _ftol at 0x16b738. Quantize at the source rate before
@@ -329,6 +331,7 @@ fn burst_pattern(
 }
 
 pub(super) fn install(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .after(&points::AI_COMMAND_TARGETS, "resolve converted gaze", |c| {
             let mut memory = c.ctx.runtime().memory();

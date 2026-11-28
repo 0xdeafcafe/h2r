@@ -43,7 +43,7 @@ pub const ROUND_RESET: u32 = 0x0015_7ae0;
 pub const NEXT_PLAYER: u32 = 0x0019_f240;
 pub const OBJECT_FLAGS: u32 = 0x000b_58c0;
 /// Every fixed function a change calls (the virtual is read from the engine).
-pub const CALLEES: [u32; 5] = [END, POINTER, ROUND_RESET, NEXT_PLAYER, OBJECT_FLAGS];
+pub const GUEST_CALLS: &[u32] = &[END, POINTER, ROUND_RESET, NEXT_PLAYER, OBJECT_FLAGS];
 /// The engine virtual's slot.
 pub const VIRTUAL: u32 = 0x90;
 

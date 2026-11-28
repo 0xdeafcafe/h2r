@@ -17,6 +17,8 @@ use super::{
     state,
 };
 
+pub const GUEST_CALLS: &[u32] = &[ENTER];
+
 const ENTER: u32 = 0x0027_4a50;
 const COMMANDS: u32 = 0x90;
 const LAST_COMMAND: u32 = 0x190;

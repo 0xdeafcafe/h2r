@@ -31,6 +31,10 @@ impl Feature for NativePhysics {
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.snapshot(SnapshotPolicy::Stateless);
+        for &(_, calls) in engine::sim_physics::GUEST_CALL_LISTS {
+            b.calls_guest_slice(calls);
+        }
+        b.calls_guest_slice(engine::sim_anim::palette::GUEST_CALLS);
         for port in PORTS {
             // A subsystem body owns this entry and its return sites where
             // there is one; the independent port remains a differential

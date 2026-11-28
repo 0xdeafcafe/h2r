@@ -29,6 +29,8 @@ use crate::sim_objects::{Cx, Next, Result};
 use runtime::{CpuAbi, Guest};
 use x87::abi::{arith_op, unary_op};
 
+pub const GUEST_CALLS: &[u32] = &[RATIO, FLAG, AXIS, MAGNITUDE, D1210, F5D70, E6FE0, DIFFERENCE];
+
 const ENTRY: u32 = 0x000f_6d10;
 
 /// Unit function value `(unit: eax) -> xmm0`, plain `ret` (a slice 3 body).

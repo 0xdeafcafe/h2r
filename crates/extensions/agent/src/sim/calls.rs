@@ -148,6 +148,38 @@ pub mod addr {
     pub const MODE_REPLACE: u32 = 2;
 }
 
+pub const GUEST_CALLS: &[u32] = &[
+    addr::PLACEMENT_NEW,
+    addr::OBJECT_NEW,
+    addr::OBJECT_DELETE,
+    addr::OBJECT_SET_POSITION,
+    addr::PLAYER_SET_FACING,
+    addr::PLAYER_SET_UNIT,
+    addr::PLAYER_PLACE_NEAR,
+    addr::SOUND_START_AT_MARKER,
+    addr::RECORDING_PLAYER,
+    addr::UNIT_ADD_WEAPON,
+    guest_layout::points::STRUCTURE_BSP_DEACTIVATE.base,
+    guest_layout::points::STRUCTURE_BSP_ACTIVATE.base,
+    guest_layout::points::BARREL_PROJECTILE.base,
+    guest_layout::points::GAME_TICK.base,
+    // GameStep::Call targets supplied by the game transition producers.
+    guest_layout::points::OPTIONS_NEW.base,
+    guest_layout::points::OPTIONS_QUEUE.base,
+    guest_layout::game::OPTIONS_PLAYERS,
+    guest_layout::game::OPTIONS_CHECK,
+    guest_layout::game::VARIANT_DEFAULTS,
+    guest_layout::game::LEAVE_SESSIONS,
+    guest_layout::game::REQUEST_MAINMENU,
+];
+
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    (module_path!(), GUEST_CALLS),
+    ("agent::probe::animation", crate::probe::animation::GUEST_CALLS),
+    ("agent::sim::calls::placement::definition", placement::definition::GUEST_CALLS),
+    ("agent::sim::calls::placement::edit", placement::edit::GUEST_CALLS),
+];
+
 /// Scratch layout: the placement, then three vectors, then a game options
 /// block.
 const SCRATCH_POS: u32 = 0xd0;
@@ -1838,7 +1870,7 @@ async fn run_call(
                         // The default variant's name lookup reads the running map's
                         // globals; a map without the multiplayer tag it reads
                         // would fault, so that lookup is skipped for the call.
-                        let hidden = if *target == 0x0019_d220
+                        let hidden = if *target == guest_layout::game::VARIANT_DEFAULTS
                             && cx.read(|m| variant_name_lookup_faults(m))
                         {
                             let matg = cx.read(|m| m.u32(GLOBALS_TAG))?;
@@ -2157,6 +2189,9 @@ impl hooks::Feature for CallsFeature {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        for &(_, addresses) in GUEST_CALL_LISTS {
+            b.calls_guest_slice(addresses);
+        }
         let q = Arc::clone(&self.0);
         b.snapshot(hooks::SnapshotPolicy::forbid_while(move || {
             lock(&q).live()

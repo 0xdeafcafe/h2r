@@ -59,6 +59,45 @@ use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest};
 use x87::abi::unary_op;
 
+pub const GUEST_CALLS: &[u32] = &[
+    STACK_PROBE,
+    points::VEHICLE_UPDATE_GATE.base,
+    COMPONENT_RATE,
+    COMPONENT_COMMIT,
+    GATED,
+    REATTACH,
+    EF4F0,
+    EF870,
+    EFB60,
+    X205510,
+    NODE_MATRIX,
+    X1CFB90,
+    F6670,
+    BA3D0,
+    points::VEHICLE_CONTACTS_RESET.base,
+    BA1D0,
+    CONTACTS,
+    points::VEHICLE_TREAD_UPDATE.base,
+    points::VEHICLE_WHEEL_UPDATE.base,
+    F2360,
+    F3010,
+    F4800,
+    points::VEHICLE_CONTACT_SOLVE.base,
+    F6010,
+    F6BD0,
+    CC380,
+    POW,
+    B77D0,
+    D6660,
+    D7B80,
+    BA7F0,
+    X113E40,
+    points::OBJECT_WAKE_FOR_POST.base,
+    E6830,
+    X111650,
+    B9EF0,
+];
+
 const NONE: u32 = u32::MAX;
 /// `efde0`'s locals.
 const FRAME: u32 = 0x1984;

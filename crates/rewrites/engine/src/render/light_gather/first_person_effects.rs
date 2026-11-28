@@ -34,6 +34,10 @@ pub const ENTRY: u32 = 0x0017_4220;
 pub const VIEW_UPDATE: u32 = 0x0017_4420;
 /// A system's definition, `0x001751d0` (ECX the system).
 pub const DEFINITION: u32 = 0x0017_51d0;
+
+/// Image entries this module calls.
+pub const GUEST_CALLS: &[u32] = &[DEFINITION, VIEW_UPDATE];
+
 /// The particle systems' data array.
 pub const SYSTEMS: u32 = 0x0051_0c74;
 /// A system's size (`0x00174271`).

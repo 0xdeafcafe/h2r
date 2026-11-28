@@ -12,6 +12,13 @@ use crate::sim_physics::{arithmetic, byte, logic, pop, push, Result};
 use crate::sim_physics::spatial::{finish_fpu, fp_error, load_fpu};
 use runtime::{CpuAbi, Guest, TransferAbi};
 
+pub const GUEST_CALLS: &[u32] = &[
+    DELETE_DATUM,
+    CLOCK_STEP.base,
+    RELEASE_GEOMETRY,
+    FLOAT_TO_INTEGER,
+];
+
 const DOC: &str = "docs/engine/sim-rewrite.md";
 const DECALS: u32 = 0x004e_a950;
 const GROUPS: u32 = 0x004e_a94c;

@@ -19,6 +19,17 @@ use runtime::{CpuAbi, Guest};
 use ::sim_objects::events::{self, SimEvent};
 use ::sim_objects::walk;
 
+pub const GUEST_CALLS: &[u32] = &[
+    PRE_LIST_VISIT,
+    PRE_OBJECT,
+    POST_LIST_VISIT,
+    POST_OBJECT,
+    DEFERRED_FIRE,
+    DELETE_FINISH,
+    DELETE,
+    COLLECT,
+];
+
 const LIST_OWNER: u32 = 0x0051_07f0;
 const PHASE_STATE: u32 = 0x004d_e2f4;
 const LIST: u32 = 0x1d00;

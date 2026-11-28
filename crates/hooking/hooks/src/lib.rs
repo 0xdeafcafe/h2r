@@ -636,8 +636,19 @@ impl<'r> Builder<'r> {
     /// address constant). The address names its own point, made once per
     /// address.
     pub fn calls_guest_at(&mut self, addr: u32, name: &'static str) {
-        let point = self.made_point(addr, name);
+        let point = self.made_point(addr, || name);
         self.calls_guest(point);
+    }
+
+    /// Declares the targets in a module's guest-call list. Targets without
+    /// a named point use their address as the name.
+    pub fn calls_guest_slice(&mut self, addresses: &[u32]) {
+        for &addr in addresses {
+            let point = self.made_point(addr, || {
+                Box::leak(format!("guest_{addr:08x}").into_boxed_str())
+            });
+            self.calls_guest(point);
+        }
     }
 
     /// Says the function at `addr` is replaced outright by this feature's
@@ -647,13 +658,13 @@ impl<'r> Builder<'r> {
     /// call into it stops by name. Only when nothing runs the body: no
     /// fallback, no comparison against it.
     pub fn replaces_guest_at(&mut self, addr: u32, name: &'static str) {
-        let point = self.made_point(addr, name);
+        let point = self.made_point(addr, || name);
         if !self.calls.iter().any(|(p, _)| p.name == point.name) {
             self.calls.push((point, true));
         }
     }
 
-    fn made_point(&self, addr: u32, name: &'static str) -> &'static Point {
+    fn made_point(&self, addr: u32, name: impl FnOnce() -> &'static str) -> &'static Point {
         use std::collections::HashMap;
         use std::sync::Mutex;
         static MADE: Mutex<Option<HashMap<u32, &'static Point>>> = Mutex::new(None);
@@ -662,7 +673,7 @@ impl<'r> Builder<'r> {
             None => {
                 let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
                 *made.get_or_insert_with(HashMap::new).entry(addr).or_insert_with(|| {
-                    Box::leak(Box::new(Point::new(name, addr, points::Sig::Opaque, "docs/lifter/lift-pruning.md")))
+                    Box::leak(Box::new(Point::new(name(), addr, points::Sig::Opaque, "docs/lifter/lift-pruning.md")))
                 })
             }
         }

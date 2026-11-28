@@ -1288,6 +1288,48 @@ fn the_controls_row_text_is_replaced_in_every_profile() {
     assert!(lift.calls.contains(&guest_layout::points::TEXT_SET.base), "{:x?}", lift.calls);
 }
 
+#[test]
+fn every_guest_call_list_is_declared_in_a_boot_plan() {
+    // The lift uses the union of the default window, playback and host
+    // plans. Also exercise features selected only by explicit switches.
+    let mut plans = super::profiles::profile_plans();
+    plans.push(plan(&Case::full(ALL_ON)).unwrap());
+    plans.push(
+        plan(&Case {
+            coop_probe: true,
+            live: false,
+            ..Case::full("")
+        })
+        .unwrap(),
+    );
+
+    let declared: std::collections::BTreeSet<u32> = plans
+        .iter()
+        .flat_map(|plan| plan.calls_guest.keys().copied())
+        .collect();
+    let level_boot = [("game::level_boot", crate::level_boot::GUEST_CALLS)];
+    let lists = [
+        &level_boot[..],
+        agent::sim::calls::GUEST_CALL_LISTS,
+        game::GUEST_CALL_LISTS,
+        render_bridge::GUEST_CALL_LISTS,
+        #[cfg(feature = "gpu")]
+        render_bridge::GPU_GUEST_CALL_LISTS,
+    ];
+    for &(module, addresses) in lists
+        .into_iter()
+        .chain(sim_bridge::GUEST_CALL_GROUPS.iter().copied())
+        .flatten()
+    {
+        for &address in addresses {
+            assert!(
+                declared.contains(&address),
+                "{module} calls guest {address:#010x} without a plan declaration"
+            );
+        }
+    }
+}
+
 /// A pruned module whose cut root's feature is switched off refuses the
 /// boot, naming the point, the feature and `H2_LIFT_PRUNE=0`
 /// (docs/lifter/lift-pruning.md, "Boot safety").

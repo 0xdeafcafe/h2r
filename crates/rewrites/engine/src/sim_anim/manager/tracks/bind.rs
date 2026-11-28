@@ -1,6 +1,16 @@
 //! Resolve a channel handle from a graph, then apply the requested mode.
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x1dd630,
+    0x1cb3b0,
+    0x1c6470,
+    0x1c6560,
+    0x1cb410,
+    0x1dd0b0,
+    0x1dbc80,
+];
+
 pub(super) fn remap(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {
     match pc {
         0x1cb3b0 => {

@@ -58,6 +58,14 @@ use crate::map_select::{self, Catalogue, Category, Map};
 use crate::ui_kit::ids::{self, Family};
 use crate::ui_kit::screen::{SLOT_LEN, SlotTexts};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::LOBBY_SET_MAP.base,
+    points::LOBBY_SET_VARIANT.base,
+    points::LOBBY_START_STATE.base,
+    crate::host_lobby::CONTROLLER_COUNTDOWN,
+    points::UI_UPDATE.base,
+];
+
 /// The feature (`features.pause-change-map` switches the row, Game Setup
 /// and the restart).
 pub const FEATURE: &str = "pause-change-map";
@@ -914,6 +922,10 @@ impl Feature for PauseChangeMap {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(crate::pause_change_map::setup::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let base = b.guest_alloc((IDS.len * SLOT_LEN).next_multiple_of(0x1000), Permissions::RW)?;
         TEXTS.base.store(base, Ordering::SeqCst);
         TEXTS.set(ROW_SLOT, ROW_LABEL);

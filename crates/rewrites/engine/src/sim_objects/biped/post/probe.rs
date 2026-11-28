@@ -10,6 +10,16 @@ use crate::sim_objects::frame::{set_slot, slot};
 use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{arithmetic, byte, logic, pop, push};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::GAME_SECONDS_TO_TICKS.base,
+    points::OBJECT_WORLD_POSITION.base,
+    points::BIPED_GROUND_FLAG.base,
+    points::SIM_COLLISION_QUERY.base,
+    points::OBJECT_ROOT_VELOCITY.base,
+    X1E20B0,
+    X114B60,
+];
+
 /// `e30c0`'s locals.
 const FRAME: u32 = 0xa0;
 

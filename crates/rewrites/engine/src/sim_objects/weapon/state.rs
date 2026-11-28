@@ -40,6 +40,29 @@
 
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x101690,
+    0xd1490,
+    0x101fb0,
+    0xbadc0,
+    0x105e80,
+    0x1daea0,
+    0x1cb710,
+    0x105740,
+    0x105800,
+    0x10d4e0,
+    0x105840,
+    0x1039a0,
+    0x101f20,
+    0xc86e0,
+    0x105fa0,
+    0x1685a6,
+    0x103a60,
+    0x177610,
+    0x177260,
+    0xfdd50,
+];
+
 pub(super) fn step(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> R {
     match pc {
         0xfdfb0 => {

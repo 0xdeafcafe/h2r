@@ -19,6 +19,44 @@ use guest_layout::points;
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, status};
 use runtime::{CpuAbi, Guest, abi};
 
+pub const GUEST_CALLS: &[u32] = &[
+    0xa9640,
+    0xa9820,
+    0xa9a70,
+    0xa9b40,
+    0xa99f0,
+    0xbaeb0,
+    0xfd980,
+    0xb9ce0,
+    0xb9d20,
+    0xbef30,
+    0x10a250,
+    0x15b220,
+    0xbb950,
+    0xa7a60,
+    0x10ace0,
+    0xb8b70,
+    0xbf090,
+    0x109400,
+    points::OBJECT_DELETE.base,
+    0xcc590,
+    0xb9a90,
+    points::OBJECT_DELETE_TREE.base,
+    0xb9890,
+    0xb87b0,
+    0xbee60,
+    0x278f00,
+    0x146bf0,
+    0xbc300,
+    0xb7300,
+    0xd4a60,
+    points::OBJECT_FREE_TREE.base,
+    0x1c37f0,
+    0x108bf0,
+    STACK_PROBE,
+    0xbf1c0,
+];
+
 const NONE: u32 = u32::MAX;
 const SIGN: u32 = 1 << 31;
 /// The type descriptors, by object type.

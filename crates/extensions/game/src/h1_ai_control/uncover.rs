@@ -11,6 +11,8 @@ use hooks::{Builder, Flow, points};
 
 use super::{actors, playfight, preference, uncover_limits, uncover_targetless};
 
+pub const GUEST_CALLS: &[u32] = &[INSTALL_BEHAVIOR];
+
 const UNCOVER: u16 = 35;
 const OBEY: u16 = 4;
 const VEHICLE: u16 = 76;

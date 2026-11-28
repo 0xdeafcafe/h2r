@@ -189,6 +189,15 @@ pub(crate) fn register_core_film(
         Arc::new(crate::loaded_map::EditorSources::new(vfs, handle))
     });
     let rt: &Runtime = i.rt;
+    // These runtime overrides are installed outside the hook plan, but
+    // their guest callees must be visible to the image lift.
+    features
+        .add(&crate::community_variants::GuestCalls)
+        .map_err(|e| anyhow::anyhow!("community variant guest calls: {e}"))?;
+    #[cfg(feature = "desktop-runtime")]
+    features
+        .add(&crate::keyboard_glue::GuestCalls)
+        .map_err(|e| anyhow::anyhow!("keyboard guest calls: {e}"))?;
     // A film turns the player features below off while it records and
     // when it plays back, so both run the same plan. A player session's
     // default recording, and its replay, keep them on

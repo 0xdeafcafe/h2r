@@ -1,7 +1,7 @@
 //! Tick phase 18, `players_after` `0x0014d8b0`, in Rust (docs/engine/sim-rewrite-tick.md).
 //! The scan over the players datum array and every field it keeps are here;
 //! the leaves are still the lifted functions, one guest call each
-//! ([`CALLEES`]).
+//! ([`GUEST_CALLS`]).
 //!
 //! The guest body (`0x14d8b0..0x14ddb6`, read from `h2 disasm`, checked
 //! against the lifted C `h2fn_0014d8b0`). It takes no argument and ends in a
@@ -68,7 +68,7 @@ pub const RECORD_USE: u32 = 0x0012_b850;
 pub const STEP: u32 = 0x0015_08e0;
 pub const SLOT_STEP: u32 = 0x001e_6bd0;
 /// Every function the phase calls as a guest call.
-pub const CALLEES: [u32; 16] = [
+pub const GUEST_CALLS: &[u32] = &[
     CONTROLS,
     HOLDS,
     FLAG_UNIT,

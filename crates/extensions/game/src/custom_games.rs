@@ -79,6 +79,13 @@ use crate::setting_defs::{
     LIVE_VISIBILITY, VISIBILITY_FRIENDS, VISIBILITY_INVITE, VISIBILITY_PUBLIC,
 };
 
+pub const GUEST_CALLS: &[u32] = &[
+    MENU_PLAYERS,
+    MENU_FILL,
+    MENU_FINISH,
+    LIST_SET_ROW,
+];
+
 /// The Xbox Live menu's list name and retail row count.
 pub const LIST_NAME: u32 = 0x0045_8c80;
 pub const VANILLA_ROWS: u32 = 4;
@@ -630,6 +637,7 @@ impl hooks::Feature for LiveMenuCursor {
         .doc("docs/game/bots.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
         use guest_layout::entry::EntryFuture;
         use hooks::Flow;
         b.raw().before(

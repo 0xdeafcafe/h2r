@@ -5,6 +5,18 @@ use crate::sim_native::sub_flags;
 use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::{arithmetic, byte, logic};
 
+pub const GUEST_CALLS: &[u32] = &[
+    CLIP,
+    0xb6760,
+    0x1c7380,
+    0x20ab60,
+    0x1cd8a0,
+    SAMPLE,
+    0x1cdf00,
+    0x1c6c80,
+    0x1c6500,
+];
+
 pub(super) const BODIES: &[Body] = &[
     body!(
         0x1cdb00,

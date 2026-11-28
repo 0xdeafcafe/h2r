@@ -9,19 +9,28 @@ use hooks::{BuildError, Builder, Flow, Manifest, points};
 use hs::h1_conversation::{AI, BUILTINS, LONG, NONE, OBJECT, Op, REAL, SHORT, SOUND};
 use runtime::guest::Permissions;
 
-mod automatic;
-mod cast;
+pub(crate) mod automatic;
+pub(crate) mod cast;
 mod combat;
 pub mod dialogue;
 mod leaders;
-mod physical;
+pub(crate) mod physical;
 mod postcombat;
 mod reactions;
 mod replies;
-mod search;
+pub(crate) mod search;
 mod tactics;
-mod visibility;
+pub(crate) mod visibility;
 mod voices;
+
+pub const GUEST_CALLS: &[u32] = &[
+    EVAL_ARGUMENTS,
+    EVAL_RETURN,
+    RADIO_START,
+    SPATIAL_START,
+    BIPED_LIP_SYNC,
+    STOP_INSTANCE,
+];
 
 const BUILTIN_TABLE: u32 = 0x0047_44e0;
 const EVAL_ARGUMENTS: u32 = 0x0020_9d50;
@@ -47,6 +56,11 @@ impl hooks::Feature for Conversations {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::h1_conversation::visibility::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_conversation::search::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_conversation::physical::GUEST_CALLS);
+        b.calls_guest_slice(crate::h1_conversation::cast::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let data = b.guest_alloc(0x100, Permissions::RW)?;
         let pending = b.guest_alloc(voices::BOOTSTRAP_BYTES, Permissions::RW)?;
         leaders::install(b, pending);

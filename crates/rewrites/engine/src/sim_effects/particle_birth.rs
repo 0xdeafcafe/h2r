@@ -9,6 +9,8 @@ use crate::sim_physics::{arithmetic, logic, pop, push, spatial::{finish_fpu, fp_
 use runtime::{CpuAbi, Guest, GuestFault};
 use x87::abi::arith_op;
 
+pub const GUEST_CALLS: &[u32] = &[0x16b840, 0x173ba0, 0x1751d0, 0x249170];
+
 const BIRTH: Point = Point::new("PARTICLE_BIRTH", 0x247950, Sig::Fn {
     args: &[("properties", Loc::Eax), ("emitter", Loc::Ecx), ("system", Loc::Stack(0))],
     ret: None, pop: 24,

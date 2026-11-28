@@ -61,8 +61,8 @@ pub const SLOT_CLEAR: u32 = 0x0016_8311;
 /// The slot refresh, in Rust as [`slot::refresh`].
 pub const SLOT_REFRESH: u32 = slot::REFRESH;
 pub const FINISH: u32 = 0x0016_6d75;
-/// Every function the phase calls as a guest call, less the slot refresh's own ([`slot::CALLEES`]).
-pub const CALLEES: [u32; 1] = [FINISH];
+/// Every function the phase calls as a guest call, less the slot refresh's own ([`slot::GUEST_CALLS`]).
+pub const GUEST_CALLS: &[u32] = &[FINISH];
 /// The unit's per-slot word table, `+ 4 * slot byte`.
 pub const SLOT_IDS: u32 = 0x218;
 

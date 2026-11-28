@@ -16,6 +16,14 @@ use crate::sim_objects::sse::{self, Ss, lane0, load, movaps, ss, ss_reg};
 use crate::sim_physics::{arithmetic, logic, pop, push};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
+pub const GUEST_CALLS: &[u32] = &[
+    SPATIAL_QUERY,
+    WEAPON_TEST,
+    DEVICE_TEST,
+    VEHICLE_TEST,
+    BIPED_TEST,
+];
+
 pub const SEARCH: u32 = 0x0015_1110;
 /// The return sites, sorted.
 pub const SITES: &[u32] = &[0x1511bc, 0x151281, 0x151291, 0x1512a1, 0x1512b1];

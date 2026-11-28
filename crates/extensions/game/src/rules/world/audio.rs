@@ -43,6 +43,8 @@ use crate::firefight::runtime::read_players;
 /// A host's lookup of a sound tag's datum by its path.
 pub type Resolver = Box<dyn Fn(&str) -> Option<u32> + Send + Sync>;
 
+pub const GUEST_CALLS: &[u32] = &[addr::SOUND_START_AT_MARKER];
+
 static RESOLVER: Mutex<Option<Resolver>> = Mutex::new(None);
 
 fn resolver() -> MutexGuard<'static, Option<Resolver>> {

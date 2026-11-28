@@ -41,6 +41,23 @@ use crate::map_select::Catalogue;
 
 // ---- the retail routines' parts ----
 
+pub const GUEST_CALLS: &[u32] = &[
+    LOBBY_CHOICES_CLEAR,
+    points::LOBBY_MODE_SET.base,
+    CUSTOM_SETUP,
+    CAMPAIGN_DIFFICULTY_READ,
+    LOBBY_DIFFICULTY_HOLD,
+    points::LOBBY_SET_DIFFICULTY.base,
+    MATCHMAKING_COMMIT,
+    LOBBY_HOPPER_SET,
+    LOBBY_CHOICES_PUBLISH,
+    points::PLAYLIST_REMEMBER.base,
+    points::HOPPER_LISTED.base,
+    points::QUICKMATCH_HOPPER.base,
+    points::LOBBY_START_STATE.base,
+    points::LOBBY_SET_MAP.base,
+];
+
 /// Clears the lobby's choices (the hopper, campaign, map and difficulty
 /// globals at `0x54e7b8..0x54e7c8`) and, on the leader's console,
 /// publishes the cleared choice. Every Switch To press and the playlist

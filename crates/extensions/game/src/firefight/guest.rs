@@ -103,6 +103,17 @@ pub mod scenario {
     pub const POINT_POSITION: u32 = 0x20;
 }
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::AI_SQUAD_PLACE.base,
+    points::AI_SET_TEAM.base,
+    points::AI_SET_ORDERS.base,
+    points::AI_ERASE.base,
+    points::SCORE_ADD.base,
+    points::PLAYER_ENTITY_DIRTY.base,
+    points::GAME_END.base,
+    points::AI_LINE_OF_SIGHT.base,
+];
+
 /// The kit's squad and zone names (`crates/tools/firefight-kit/src/ai.rs`
 /// and `nav.rs`): `ff_slot_00` to `ff_slot_15`, drop zones `ff_drop_00`
 /// up, and one zone per base, `ff_base_00` (the home base) and

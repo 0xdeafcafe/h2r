@@ -11,12 +11,15 @@ use guest_layout::view::{Tags, objects};
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, points};
 use tags::effects::h1_attachment::PointPhysics;
 
+pub const GUEST_CALLS: &[u32] = &[0x0016_97c0];
+
 pub struct H1Flag;
 impl Feature for H1Flag {
     fn manifest(&self) -> Manifest {
         Manifest::new("h1-flag", "Halo 1 cloth panels").doc("docs/halo1/objects.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(GUEST_CALLS);
         // Every panel, point and seam is in the guest's cloth array and
         // tags. The async integration's guest calls are continuations,
         // which the machine's own check refuses while one runs.

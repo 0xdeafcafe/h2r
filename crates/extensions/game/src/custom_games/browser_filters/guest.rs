@@ -20,6 +20,12 @@ use crate::ui_kit::lifecycle::SCREEN_STATE;
 use crate::ui_kit::screen::{SLOT_LEN, SlotTexts};
 use crate::ui_watch::{ACTIVE, SHARED, channel};
 
+pub const GUEST_CALLS: &[u32] = &[
+    points::TEXT_SET.base,
+    points::UI_SYNC_NETWORK_SCREEN.base,
+    list_class::LIST_SET_ROW,
+];
+
 const BROWSER_WINDOW: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,6 +210,9 @@ impl Feature for Presentation {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let texts = Arc::clone(&self.texts);
         let bytes = CHROME.len * SLOT_LEN;
         let base = b.guest_alloc(bytes.next_multiple_of(0x1000), Permissions::RW)?;

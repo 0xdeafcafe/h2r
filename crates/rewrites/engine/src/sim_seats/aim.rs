@@ -9,8 +9,10 @@ use crate::sim_physics::{byte, logic, pop, push};
 use runtime::{CpuAbi, GuestFault};
 
 pub mod arm;
-mod shot;
+pub(crate) mod shot;
 pub use shot::{SHOT_ENTRY, SHOT_SITES, shot};
+
+pub const GUEST_CALLS: &[u32] = &[TRACKING, ZOOM, ACQUISITION];
 
 const PRIMARY_ZOOM: u32 = 0x001a_5137;
 const AFTER_TRACKING: u32 = 0x001a_51c6;

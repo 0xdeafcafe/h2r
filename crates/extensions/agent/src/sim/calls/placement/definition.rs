@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use super::super::{Outcome, RespawnTarget, Shared, addr, lock, object_delete, prepare_spawn};
 use super::{BLOCKS, Entry, Previews, fault, read, record, resolve};
 
+pub const GUEST_CALLS: &[u32] = &[addr::OBJECT_NEW];
+
 /// One placement that names the definition, and what the engine path makes
 /// of its record.
 struct Candidate {

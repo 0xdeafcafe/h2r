@@ -14,6 +14,7 @@ mod records;
 mod setup;
 pub use setup::{DisplayGeometry, DisplaySection, display_model};
 mod regions;
+pub(crate) use regions::GUEST_CALLS as REGION_GUEST_CALLS;
 mod sphere_regions;
 mod transparents;
 pub(crate) mod view_records;

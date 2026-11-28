@@ -87,6 +87,8 @@ const CODE_END: u32 = 0x0040_0000;
 const EMPTY_STRING: u32 = 0x0047_0010;
 /// The conversation dispose the console path runs after it loaded the map.
 const CONVERSATION_DISPOSE: u32 = 0x0020_9290;
+
+pub const GUEST_CALLS: &[u32] = &[points::HS_NEW_MAP.base, CONVERSATION_DISPOSE];
 /// The scenario header's string-data address.
 const STRINGS: u32 = 0x1b4;
 

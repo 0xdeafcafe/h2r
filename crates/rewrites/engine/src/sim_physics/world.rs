@@ -6,6 +6,23 @@
 //! dispatcher.
 use super::*;
 
+pub const GUEST_CALLS: &[u32] = &[
+    0x30fcb0,
+    0x30fef0,
+    0x278e60,
+    0x3175e0,
+    0x317950,
+    0x317c00,
+    0x278e80,
+    ISLAND_COLLIDE,
+    PENDING,
+    MERGES,
+    QUEUE,
+    STEP_LISTENERS,
+    ISLAND_LISTENERS,
+    0x31c100,
+];
+
 const MONITOR_HEAD: u32 = 0x0048_0154;
 const MONITOR_END: u32 = 0x0048_0158;
 const WORLD: u32 = 0x20;

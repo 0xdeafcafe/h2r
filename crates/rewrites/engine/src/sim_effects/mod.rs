@@ -71,3 +71,11 @@ pub fn ports() -> impl Iterator<Item = &'static Port> {
 
 #[cfg(test)]
 mod tests;
+
+pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
+    ("engine::sim_effects::contrails", contrails::GUEST_CALLS),
+    ("engine::sim_effects::decals", decals::GUEST_CALLS),
+    ("engine::sim_effects::events", events::GUEST_CALLS),
+    ("engine::sim_effects::particle_birth", particle_birth::GUEST_CALLS),
+    ("engine::sim_effects::particles", particles::GUEST_CALLS),
+];

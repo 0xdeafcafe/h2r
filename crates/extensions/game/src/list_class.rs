@@ -57,6 +57,24 @@ pub mod game_list;
 use crate::ui_kit::animation::TransitionStyle;
 use crate::ui_kit::{dialog::DialogBase, dialog_tag};
 
+pub const GUEST_CALLS: &[u32] = &[
+    GENERIC_SCREEN_CTOR,
+    CONTROLS_LIST_CTOR,
+    SCREEN_TAG_FN,
+    points::SCREEN_TAG_BY_ID.base,
+    points::UI_ALLOC.base,
+    points::CONTROLS_SCREEN_CTOR.base,
+    points::SCREEN_PUSH.base,
+    points::ITEM_TEXT.base,
+    points::TEXT_SET.base,
+    points::OPEN_SCREEN.base,
+    points::LIST_FOCUSED_ROW.base,
+    LIST_SET_ROW,
+    points::SCREEN_SETUP_PANE.base,
+    points::PANE_TEXT_ADD.base,
+    points::PANE_BITMAP_ADD.base,
+];
+
 /// The Controls list's row chosen, which the press record holds until we
 /// adopt the screen.
 pub const CONTROLS_ROW_CHOSEN: u32 = 0x002c_8719;
@@ -3010,6 +3028,12 @@ impl hooks::Feature for ListClass {
             .doc("docs/engine/feature-engine.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        b.calls_guest_slice(crate::ui_kit::screen::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::picker::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::card_screen::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
         let rows = Arc::clone(&self.rows);
         let title = rows.title();
         let tables = b.guest_alloc(0x1000, Permissions::RW)?;

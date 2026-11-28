@@ -30,7 +30,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-mod animation;
+pub(crate) mod animation;
 mod body;
 use animation::AnimationRead;
 

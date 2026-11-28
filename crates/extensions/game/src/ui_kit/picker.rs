@@ -53,6 +53,8 @@ use crate::ui_kit::screen::{SLOT_LEN, SlotTexts};
 use crate::ui_kit::spec::{Describe, ListPlace, RowSpec, ScreenSpec};
 use crate::ui_kit::view::Opener;
 
+pub const GUEST_CALLS: &[u32] = &[crate::list_class::LIST_SET_ROW];
+
 /// The main menu's picker: a dialog on `low_level_settings` itself.
 pub const NAME: &str = "kit.picker";
 /// A game's picker: the large dialog laid out as `low_level_settings`.
