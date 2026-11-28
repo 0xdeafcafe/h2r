@@ -115,6 +115,13 @@ fn actor_net_is_on_unless_switched_off_with_the_host_capture_and_the_client_pupp
                     .map(move |hook| (chain.point.name, hook.kind().as_str()))
             })
             .collect();
+        // The tick's hooks are tick rows (`hooks::tick`).
+        hooks.extend(
+            plan.tick_rows
+                .iter()
+                .filter(|row| row.feature == "actor-net")
+                .map(|row| ("GAME_TICK", row.run.kind().as_str())),
+        );
         hooks.sort_unstable();
         if enabled {
             assert_eq!(

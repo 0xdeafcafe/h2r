@@ -66,7 +66,6 @@ feature engine-leaves: on
 feature aim-assist: on
 0x000d9640 DAMAGE_REPORT: observe_before [live-telemetry:hits] -> original
 0x00104150 WEAPON_FIRE: observe_before [live-telemetry:shots] -> original
-0x00137fe0 GAME_TICK: original -> observe_after [live-telemetry:sample, lockstep:hash]
 0x001389c0 GAME_END: original -> observe_after [live-telemetry:end]
 0x0015ce70 PLAYER_KILLED: observe_before [live-telemetry:kill] -> original
 0x00185be0 PLAYER_CONTROL_UPDATE: before [aim-assist:touch player's aim assist (open)] -> original -> after [aim-assist:touch player's aim assist (close)]
@@ -77,6 +76,7 @@ feature aim-assist: on
 0x001a50a0 AIM_ASSIST_PARAMS: original -> after [aim-assist:touch player's weapon cone]
 0x002b1d6e SETTINGS_ROW_TEXT: before [settings-rows:our rows' text] -> original
 0x002b1da9 SETTINGS_ROW_CHOSEN: before [settings-rows:our rows' press] -> original
+tick end: observe_after [live-telemetry:sample, lockstep:hash]
 0xa0c82000 entry video-screen:loader
 0xa0c82010 entry video-screen:row text
 0xa0c82020 entry video-screen:row chosen
@@ -144,7 +144,7 @@ fn the_agent_observes_the_tick_last_and_the_cutscenes() {
     let _ = std::fs::remove_file(path);
     assert!(text.contains("feature agent: on\n"), "{text}");
     assert!(
-        text.contains("GAME_TICK: original -> observe_after [live-telemetry:sample, lockstep:hash, agent:serve]\n"),
+        text.contains("tick end: observe_after [live-telemetry:sample, lockstep:hash, agent:serve]\n"),
         "{text}"
     );
     assert!(

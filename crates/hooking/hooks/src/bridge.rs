@@ -20,11 +20,7 @@ impl<'b> Frame<'b, '_> {
         label: &'static str,
         f: impl Fn(&Obs) + Send + Sync + 'static,
     ) -> HookRef<'b> {
-        self.0.push(
-            &points::GAME_TICK,
-            Run::ObserveAfter(std::sync::Arc::new(f)),
-            label,
-        )
+        self.0.tick().observe_after(label, f)
     }
 }
 

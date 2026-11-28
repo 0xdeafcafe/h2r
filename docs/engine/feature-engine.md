@@ -128,8 +128,8 @@ them on and off together), so a clash fails the test;
 `the_sweep_finds_a_clash_that_needs_two_or_three_pieces` injects the unordered and
 the two-names refusals to prove the sweep sees them;
 `the_light_host_with_the_dedicated_lobby_plans_with_no_refusal` builds the
-light host's set with the dedicated lobby (`H2_HOST_LOBBY=1`). At `GAME_TICK`
-the lobby's drive sits inside the map select's refresh
+light host's set with the dedicated lobby (`H2_HOST_LOBBY=1`). At the tick's
+start row the lobby's drive sits inside the map select's refresh
 (`host_lobby.rs`, `.after_feature(map_select::FEATURE)`).
 
 ### Conflicts
@@ -263,7 +263,7 @@ observer after the guest function returned, so any number share one point:
 
 | Event | Point | When |
 |---|---|---|
-| `frame().on_tick` | `GAME_TICK` | after each simulated tick |
+| `frame().on_tick` | tick row, `At::End` | after each simulated tick |
 | `game().on_start` | `GAME_ACTIVATE` | activation returned success (AL non-zero) |
 | `game().on_end` | `GAME_END` | the game-end path returned |
 

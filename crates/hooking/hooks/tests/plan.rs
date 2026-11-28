@@ -14,24 +14,24 @@ fn two_tick_observers_share_one_chain() {
     // before the registry, the second refused (or displaced) the first.
     let mut r = Registry::new(Switches::defaults());
     r.add(&from_fn("lockstep", |b| {
-        b.frame().on_tick("hash", |_| {});
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "hash", |_| {});
         Ok(())
     }))
     .unwrap();
     r.add(&from_fn("live-telemetry", |b| {
-        b.frame().on_tick("sample", |_| {});
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "sample", |_| {});
         Ok(())
     }))
     .unwrap();
     let plan = r.build(&Base).unwrap();
-    let chain = &plan.chains[&points::GAME_TICK.base];
+    let chain = &plan.chains[&points::AI_SQUADS_ALLOCATE.base];
     let ids: Vec<_> = chain.observe_after.iter().map(|h| h.feature).collect();
     assert_eq!(ids, ["live-telemetry", "lockstep"], "observers by id");
     assert!(chain.shadow.is_some(), "something runs after the tick");
     assert_eq!(
         plan.text(),
         "feature lockstep: on\nfeature live-telemetry: on\n\
-         0x00137fe0 GAME_TICK: original -> observe_after [live-telemetry:sample, lockstep:hash]\n"
+         0x00200930 AI_SQUADS_ALLOCATE: original -> observe_after [live-telemetry:sample, lockstep:hash]\n"
     );
 }
 
@@ -169,14 +169,14 @@ fn unordered_mutating_hooks_are_refused_and_an_order_resolves_them() {
     let build = |order_b: bool| {
         let mut r = Registry::new(Switches::defaults());
         r.add(&from_fn("a", |b| {
-            noop_before(b, &points::GAME_TICK);
+            noop_before(b, &points::AI_SQUADS_ALLOCATE);
             Ok(())
         }))
         .unwrap();
         r.add(&from_fn("b", move |b| {
             let h = b
                 .raw()
-                .before(&points::GAME_TICK, "b", |_| Ok(Flow::Continue));
+                .before(&points::AI_SQUADS_ALLOCATE, "b", |_| Ok(Flow::Continue));
             if order_b {
                 h.after_feature("a");
             }
@@ -198,7 +198,7 @@ fn unordered_mutating_hooks_are_refused_and_an_order_resolves_them() {
         }]
     ));
     let plan = build(true).unwrap();
-    let ids: Vec<_> = plan.chains[&points::GAME_TICK.base]
+    let ids: Vec<_> = plan.chains[&points::AI_SQUADS_ALLOCATE.base]
         .before
         .iter()
         .map(|h| h.feature)
@@ -215,7 +215,7 @@ fn order_classes_and_after_feature_sort_the_chain() {
         ("y", false, None),
     ] {
         r.add(&from_fn(id, move |b| {
-            let h = b.raw().observe_after(&points::GAME_TICK, "o", |_| {});
+            let h = b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "o", |_| {});
             let h = if first { h.first() } else { h };
             if let Some(a) = after {
                 h.after_feature(a);
@@ -225,7 +225,7 @@ fn order_classes_and_after_feature_sort_the_chain() {
         .unwrap();
     }
     let plan = r.build(&Base).unwrap();
-    let ids: Vec<_> = plan.chains[&points::GAME_TICK.base]
+    let ids: Vec<_> = plan.chains[&points::AI_SQUADS_ALLOCATE.base]
         .observe_after
         .iter()
         .map(|h| h.feature)
@@ -239,7 +239,7 @@ fn a_cycle_is_refused() {
     for (id, after) in [("a", "b"), ("b", "a")] {
         r.add(&from_fn(id, move |b| {
             b.raw()
-                .observe_after(&points::GAME_TICK, "o", |_| {})
+                .observe_after(&points::AI_SQUADS_ALLOCATE, "o", |_| {})
                 .after_feature(after);
             Ok(())
         }))
@@ -270,7 +270,7 @@ fn a_before_on_an_opaque_point_is_refused() {
 
 static ALIAS: Point = Point::new(
     "TICK_AGAIN",
-    0x0013_7fe0,
+    0x0020_0930,
     Sig::Opaque,
     "docs/engine/feature-engine.md",
 );
@@ -279,7 +279,7 @@ static ALIAS: Point = Point::new(
 fn one_address_with_two_names_is_refused() {
     let mut r = Registry::new(Switches::defaults());
     r.add(&from_fn("x", |b| {
-        b.frame().on_tick("t", |_| {});
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
         b.raw().observe_after(&ALIAS, "t", |_| {});
         Ok(())
     }))
@@ -287,18 +287,18 @@ fn one_address_with_two_names_is_refused() {
     assert!(matches!(
         r.build(&Base).err().unwrap()[..],
         [Conflict::TwoNames {
-            a: "GAME_TICK",
+            a: "AI_SQUADS_ALLOCATE",
             b: "TICK_AGAIN",
             ..
         }]
     ));
 }
 
-/// A second copy of GAME_TICK, as a `const` inlined into another crate is:
+/// A second copy of AI_SQUADS_ALLOCATE, as a `const` inlined into another crate is:
 /// the same point at a different address in memory.
 static TICK_COPY: Point = Point::new(
-    "GAME_TICK",
-    0x0013_7fe0,
+    "AI_SQUADS_ALLOCATE",
+    0x0020_0930,
     Sig::Opaque,
     "docs/engine/engine-map.md",
 );
@@ -307,13 +307,13 @@ static TICK_COPY: Point = Point::new(
 fn copies_of_one_point_share_its_chain() {
     let mut r = Registry::new(Switches::defaults());
     r.add(&from_fn("x", |b| {
-        b.frame().on_tick("t", |_| {});
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
         b.raw().observe_after(&TICK_COPY, "u", |_| {});
         Ok(())
     }))
     .unwrap();
     let plan = r.build(&Base).unwrap();
-    assert_eq!(plan.chains[&points::GAME_TICK.base].observe_after.len(), 2);
+    assert_eq!(plan.chains[&points::AI_SQUADS_ALLOCATE.base].observe_after.len(), 2);
 }
 
 #[test]
@@ -337,7 +337,7 @@ impl hooks::Feature for Always {
             .always_on()
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), BuildError> {
-        b.frame().on_tick("t", |_| {});
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
         Ok(())
     }
 }
@@ -361,14 +361,14 @@ fn switched_off_and_failed_features_declare_nothing() {
     let mut r = Registry::new(Switches::parse("-quiet").unwrap());
     assert_eq!(
         r.add(&from_fn("quiet", |b| {
-            b.frame().on_tick("t", |_| {});
+            b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
             Ok(())
         })),
         Ok(false)
     );
     assert!(
         r.add(&from_fn("broken", |b| {
-            b.frame().on_tick("t", |_| {});
+            b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
             Err(BuildError("no config".into()))
         }))
         .is_err()
@@ -392,7 +392,7 @@ fn a_missing_point_turns_its_feature_off_or_drops_an_optional_hook() {
     }))
     .unwrap();
     r.add(&from_fn("needs-tick", |b| {
-        b.frame().on_tick("t", |_| {});
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
         b.game().on_start("start", |_| {});
         Ok(())
     }))
@@ -417,7 +417,7 @@ fn a_missing_point_turns_its_feature_off_or_drops_an_optional_hook() {
     assert!(
         plan.notes
             .iter()
-            .any(|n| n.contains("needs-tick: off: GAME_TICK"))
+            .any(|n| n.contains("needs-tick: off: AI_SQUADS_ALLOCATE"))
     );
 }
 
@@ -462,7 +462,7 @@ fn small_allocations_entries_and_shadows_share_pages() {
             got.push(b.guest_alloc(8, Permissions::RW)?);
             got.push(b.entry("e", |_| unreachable!())?);
             got.push(b.entry("f", |_| unreachable!())?);
-            b.frame().on_tick("t", |_| {});
+            b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
             Ok(())
         }))
         .unwrap();
@@ -486,9 +486,9 @@ fn small_allocations_entries_and_shadows_share_pages() {
             rx + 3 * hooks::ENTRY_STRIDE,
         ]
     );
-    // GAME_TICK and GAME_END: one shadow page, 4 bytes apart.
+    // AI_SQUADS_ALLOCATE and GAME_END: one shadow page, 4 bytes apart.
     let shadow_page = ARENA_START + 2 * PAGE;
-    let tick = plan.chains[&points::GAME_TICK.base].shadow.unwrap();
+    let tick = plan.chains[&points::AI_SQUADS_ALLOCATE.base].shadow.unwrap();
     let end = plan.chains[&points::GAME_END.base].shadow.unwrap();
     assert_eq!((tick, end), (shadow_page, shadow_page + hooks::arena::SHADOW_STRIDE));
     let pages: Vec<_> = plan
@@ -518,7 +518,7 @@ fn a_full_arena_refuses_the_plan_naming_the_points() {
     let mut r = Registry::new(Switches::defaults());
     r.add(&from_fn("big", |b| {
         b.guest_alloc(ARENA_SIZE, runtime::guest::Permissions::RW)?;
-        b.frame().on_tick("t", |_| {});
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
         b.game().on_end("e", |_| {});
         Ok(())
     }))
@@ -527,14 +527,14 @@ fn a_full_arena_refuses_the_plan_naming_the_points() {
     assert_eq!(
         c,
         [Conflict::ArenaFull {
-            points: vec!["GAME_TICK", "GAME_END"],
+            points: vec!["AI_SQUADS_ALLOCATE", "GAME_END"],
             used: ARENA_SIZE,
             size: ARENA_SIZE,
         }]
     );
     assert_eq!(
         c[0].to_string(),
-        "guest arena full (0x34f000 of 0x34f000 bytes used): no return shadow for 2 hooked points: GAME_TICK, GAME_END"
+        "guest arena full (0x34f000 of 0x34f000 bytes used): no return shadow for 2 hooked points: AI_SQUADS_ALLOCATE, GAME_END"
     );
 }
 

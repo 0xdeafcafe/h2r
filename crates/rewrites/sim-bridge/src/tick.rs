@@ -53,13 +53,60 @@ pub async fn run(
     bodies: sim_tick::Bodies,
     sound: crate::sim_sound::entries::Shared,
 ) -> guest_layout::entry::EntryResult {
+    body(cx, &sim_tick::Rows::NONE, present, bodies, sound).await
+}
+
+/// [`run`] with the tick rows (docs/engine/engine-design.md, S-3): the
+/// rows at the start, one after each `SYSTEMS` row that has any, and the
+/// rows at the end. A row's answer ends the tick, as a `before` hook's did.
+pub async fn run_hosted(
+    cx: guest_layout::entry::Cx,
+    host: hooks::TickHost,
+    present: sim_tick::Present,
+    bodies: sim_tick::Bodies,
+    sound: crate::sim_sound::entries::Shared,
+) -> guest_layout::entry::EntryResult {
+    if let Some(flow) = run_rows(&host, hooks::At::Start)? {
+        return answer(cx, flow).await;
+    }
+    let after = |name: &'static str| -> Option<sim_tick::RowAnswer> {
+        if !host.has_after(name) {
+            return None;
+        }
+        match host.run(hooks::At::After(name)) {
+            Ok(Some(hooks::TickFlow::Answer(a))) => Some(a),
+            Ok(Some(hooks::TickFlow::Skip)) => {
+                Some(Box::new(|_| Box::pin(async { Ok(guest_layout::entry::Ret::new(0, 0)) })))
+            }
+            Ok(_) => None,
+            Err(f) => {
+                eprintln!("tick: a row after {name} faulted: {f:?}");
+                None
+            }
+        }
+    };
+    let rows = sim_tick::Rows { rate_hz: sim_tick::TICK_RATE_HZ, after: &after };
+    let ret = body(cx.clone(), &rows, present, bodies, sound).await?;
+    if let Some(flow) = run_rows(&host, hooks::At::End)? {
+        return answer(cx, flow).await;
+    }
+    Ok(ret)
+}
+
+async fn body(
+    cx: guest_layout::entry::Cx,
+    rows: &sim_tick::Rows<'_>,
+    present: sim_tick::Present,
+    bodies: sim_tick::Bodies,
+    sound: crate::sim_sound::entries::Shared,
+) -> guest_layout::entry::EntryResult {
     // The World holds the tick's live objects and players: read in at the entry and
     // again at the exit. The guest's phases still write the arena
     // (creates, deletes, bodies) between the two; a scatter of the entry's
     // table at the exit would undo them, so the exit imports.
     cx.read(|m| crate::world::import_objects(m, &crate::world::OBJECT_TABLE));
     cx.read(|m| crate::world::import_players(m, &crate::world::PLAYERS_STATE));
-    let ret = sim_tick::run_with(cx.clone(), &LEDGER, present, bodies).await?;
+    let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, rows).await?;
     cx.read(|m| crate::world::import_objects(m, &crate::world::OBJECT_TABLE));
     cx.read(|m| crate::world::import_players(m, &crate::world::PLAYERS_STATE));
     // The Havok heap as the step left it: the guest's Havok code still
@@ -68,6 +115,28 @@ pub async fn run(
     engine::tick_poses::run(&cx, sim_tick::RECORD_SIZE).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
     Ok(ret)
+}
+
+/// Runs the rows at `at`; a row's answer ends the tick.
+fn run_rows(
+    host: &hooks::TickHost,
+    at: hooks::At,
+) -> Result<Option<hooks::TickFlow>, guest_layout::entry::EntryError> {
+    host.run(at).map_err(|f| {
+        guest_layout::entry::EntryError::Fault(guest_layout::memory::MemFault {
+            addr: f.addr,
+            len: f.len as _,
+            write: false,
+        })
+    })
+}
+
+/// What a row's answer returns in place of the tick.
+async fn answer(cx: guest_layout::entry::Cx, flow: hooks::TickFlow) -> guest_layout::entry::EntryResult {
+    match flow {
+        hooks::TickFlow::Answer(make) => make(cx).await,
+        _ => Ok(guest_layout::entry::Ret::new(0, 0)),
+    }
 }
 
 /// The Rust phase bodies: every one (AI, the scheduler, effects, post_game, the
@@ -87,8 +156,8 @@ impl Feature for TickDriver {
         let present = crate::present::mode(b.switches());
         let bodies = BODIES;
         let sound = Arc::clone(&crate::sim_sound::entries::SHARED);
-        b.raw().implement_async(&points::GAME_TICK, "tick driver", move |cx| -> EntryFuture {
-            Box::pin(run(cx, present, bodies, sound.clone()))
+        b.raw().implement_tick(&points::GAME_TICK, "tick driver", move |cx, host| -> EntryFuture {
+            Box::pin(run_hosted(cx, host, present, bodies, sound.clone()))
         });
         b.raw()
             .observe_before(&points::PARTICLE_LOCATION_MOVE, AS_SEEN, |o| {
@@ -114,7 +183,6 @@ mod tests {
     }
     use guest_layout::memory::GuestMemory;
     use guest_layout::testing::FakeGuest;
-    use hooks::Flow;
 
     const STACK: u32 = 0x0030_0000;
     const TIME: u32 = 0x0052_0000;
@@ -134,7 +202,7 @@ mod tests {
     /// step sets the run flag to `flag`; the close sets it to `after`.
     fn tick_with(from: u32, flag: u8, after: u8) -> (entry::testing::Run, &'static Mutex<Ledger>) {
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
-        let f = move |cx: guest_layout::entry::Cx| -> EntryFuture { Box::pin(sim_tick::run(cx, ledger)) };
+        let f = move |cx: guest_layout::entry::Cx| -> EntryFuture { Box::pin(sim_tick::run_rows(cx, ledger, sim_tick::Present::Always, sim_tick::Bodies::NONE, &sim_tick::Rows::TESTS)) };
         let regs = Regs { esp: STACK, ..Default::default() };
         let callee = move |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
             let at = RECORD + sim_tick::RUN_FLAG;
@@ -333,16 +401,16 @@ mod tests {
         );
     }
 
-    /// Every hook kind on `GAME_TICK` stays in its place around the driver:
-    /// before the body, after it, and the observers outside both.
+    /// Every row kind sits in its place around the driver: the observers and
+    /// `before` rows at the start, the `after` rows and observers at the end.
     #[test]
-    fn existing_tick_hooks_still_fire() {
+    fn existing_tick_rows_keep_their_places() {
         let hooked = hooks::from_fn("tick-hooks", |b: &mut Builder| {
-            let p = &points::GAME_TICK;
-            b.raw().observe_before(p, "obs-before", |_| {});
-            b.raw().before(p, "before", |_| Ok(Flow::Continue));
-            b.raw().after(p, "after", |_| Ok(()));
-            b.raw().observe_after(p, "obs-after", |_| {});
+            b.tick().observe_before("obs-before", |_| {});
+            b.tick().before("before", |_| Ok(hooks::TickFlow::Continue));
+            b.tick().after("after", |_| Ok(()));
+            b.tick().observe_after("obs-after", |_| {});
+            b.tick().observe_after("mid", |_| {}).after_row("hud");
             Ok(())
         });
         let mut r = hooks::Registry::new(hooks::Switches::parse("").unwrap());
@@ -352,9 +420,15 @@ mod tests {
         let text = plan.text();
         assert!(
             text.contains(
-                "0x00137fe0 GAME_TICK: observe_before [tick-hooks:obs-before] -> before [tick-hooks:before] \
-                 -> implement sim-tick:tick driver -> after [tick-hooks:after] \
-                 -> observe_after [tick-hooks:obs-after]\n"
+                "0x00137fe0 GAME_TICK: implement sim-tick:tick driver\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "tick start: observe_before [tick-hooks:obs-before] -> before [tick-hooks:before]\n\
+                 tick after hud: observe_after [tick-hooks:mid]\n\
+                 tick end: after [tick-hooks:after] -> observe_after [tick-hooks:obs-after]\n"
             ),
             "{text}"
         );

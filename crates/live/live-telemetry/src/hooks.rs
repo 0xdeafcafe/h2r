@@ -1278,7 +1278,8 @@ mod tests {
             names,
             [
                 Some("plan:GAME_ACTIVATE[live-telemetry]".into()),
-                Some("plan:GAME_TICK[live-telemetry]".into()),
+                // The tick sample is a tick row, not a chain.
+                None,
                 Some("plan:GAME_END[live-telemetry]".into()),
                 Some("plan:PLAYER_KILLED[live-telemetry]".into()),
                 Some("plan:WEAPON_FIRE[live-telemetry]".into()),
@@ -1297,7 +1298,7 @@ mod tests {
     #[test]
     fn install_without_the_fire_entry_still_installs() {
         let (names, notes) = install_on_fixture(0x40_5000);
-        assert!(names[..4].iter().all(Option::is_some), "{names:?}");
+        assert!([0, 2, 3].iter().all(|i| names[*i].is_some()), "{names:?}");
         assert_eq!(names[4], None);
         assert_eq!(notes.len(), 3, "{notes:?}");
         assert!(

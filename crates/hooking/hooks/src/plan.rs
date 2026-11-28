@@ -236,6 +236,8 @@ pub struct Plan {
     /// Guest functions the on features' Rust calls, by this image's
     /// address ([`crate::Builder::calls_guest`]): lift roots.
     pub calls_guest: BTreeMap<u32, &'static Point>,
+    /// The rows the tick driver runs ([`crate::tick`]), in run order.
+    pub tick_rows: Vec<crate::tick::Row>,
 }
 
 /// The `locale` facade's declarations (see [`crate::locale`]).
@@ -386,6 +388,11 @@ pub(crate) fn build(
     entries.retain(|e| !off.contains_key(e.feature));
     let locale_lines = place_locale(locale, &off, &mut placed, &mut notes, addrs);
 
+    // Tick rows are not chain hooks: the driver runs them at their places.
+    let (rows, placed): (Vec<_>, Vec<_>) =
+        placed.into_iter().partition(|(_, h)| matches!(h.run, crate::Run::Tick(..)));
+    let tick_rows = order_rows(rows, &mut conflicts);
+
     // Group by address; one name per address.
     let mut by_addr: BTreeMap<u32, Vec<Hook>> = BTreeMap::new();
     for (addr, h) in placed {
@@ -499,10 +506,30 @@ pub(crate) fn build(
             locale: locale_lines,
             snapshot: Vec::new(),
             calls_guest,
+            tick_rows,
         })
     } else {
         Err(conflicts)
     }
+}
+
+/// The rows in run order: by place, then kind, each group sorted as hooks
+/// at one point are ([`order`]).
+fn order_rows(rows: Vec<(u32, Hook)>, conflicts: &mut Vec<Conflict>) -> Vec<crate::tick::Row> {
+    let mut groups: BTreeMap<((u8, &'static str), Kind), (u32, &'static Point, Vec<Hook>)> = BTreeMap::new();
+    for (addr, h) in rows {
+        let crate::Run::Tick(at, _) = &h.run else { continue };
+        let key = (crate::tick::place_order(at), h.kind());
+        groups.entry(key).or_insert_with(|| (addr, h.point, Vec::new())).2.push(h);
+    }
+    let mut out = Vec::new();
+    for (((_, _), kind), (addr, point, list)) in groups {
+        match order(point, addr, kind, list) {
+            Ok(sorted) => out.extend(sorted.iter().filter_map(crate::tick::Row::of)),
+            Err(mut c) => conflicts.append(&mut c),
+        }
+    }
+    out
 }
 
 /// Sorts one kind's hooks at one point; refuses unordered mutating pairs
@@ -618,6 +645,7 @@ impl Plan {
                 links.join(" -> ")
             ));
         }
+        s.push_str(&self.tick_text());
         for e in &self.entries {
             s.push_str(&format!(
                 "{:#010x} entry {}:{}\n",
@@ -632,6 +660,59 @@ impl Plan {
         }
         for w in &self.warnings {
             s.push_str(&format!("warning: {w}\n"));
+        }
+        s
+    }
+
+    /// The tick rows, one line per place: `tick start: observe_before [f:l]
+    /// -> before [f:l]`, `tick after <row>: ...`, `tick end: after [...]
+    /// -> observe_after [...]` (`after` rows listed in run order).
+    pub fn tick_text(&self) -> String {
+        use crate::tick::{At, RowRun};
+        let mut places: Vec<At> = Vec::new();
+        for r in &self.tick_rows {
+            if !places.contains(&r.at) {
+                places.push(r.at);
+            }
+        }
+        places.sort_by_key(crate::tick::place_order);
+        let mut s = String::new();
+        for at in places {
+            let mut links = Vec::new();
+            for (name, pick) in [
+                ("observe_before", 0u8),
+                ("before", 1),
+                ("after", 2),
+                ("observe_after", 3),
+            ] {
+                let mut names: Vec<String> = self
+                    .tick_rows
+                    .iter()
+                    .filter(|r| r.at == at)
+                    .filter(|r| {
+                        matches!(
+                            (&r.run, pick),
+                            (RowRun::ObserveBefore(_), 0)
+                                | (RowRun::Before(_), 1)
+                                | (RowRun::After(_), 2)
+                                | (RowRun::ObserveAfter(_), 3)
+                        )
+                    })
+                    .map(|r| format!("{}:{}", r.feature, r.label))
+                    .collect();
+                if pick == 2 {
+                    names.reverse();
+                }
+                if !names.is_empty() {
+                    links.push(format!("{name} [{}]", names.join(", ")));
+                }
+            }
+            let place = match at {
+                At::Start => "start".to_owned(),
+                At::After(n) => format!("after {n}"),
+                At::End => "end".to_owned(),
+            };
+            s.push_str(&format!("tick {place}: {}\n", links.join(" -> ")));
         }
         s
     }

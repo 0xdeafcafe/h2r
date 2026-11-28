@@ -55,7 +55,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use guest_layout::points::{self, Point};
 use hooks::{Call, Flow};
-use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
+use runtime::GuestFault;
 
 use crate::layout_glue::Gm;
 use crate::level_boot::{self, Difficulty};
@@ -900,13 +900,13 @@ impl Probe {
     }
 }
 
-/// Every point the probe hooks.
+/// Every point the probe hooks (the tick it runs on is a tick row,
+/// `hooks::tick`, not a point).
 pub static HOOKED: &[&Point] = &[
     &points::SESSION_GAME_START,
     &points::OPTIONS_NEW,
     &points::SESSION_JOINABLE,
     &points::SESSION_GAME_LIMITS,
-    &points::GAME_TICK,
     &points::GAME_ACTIVATE,
     &points::GAME_END,
     &points::GAME_STATE_SAVE,
@@ -1091,11 +1091,11 @@ impl hooks::Feature for Probe {
         if !self.arm.is_forced() || self.arm.want().is_some() {
             let st = Arc::clone(&self.state);
             let arm = Arc::clone(&self.arm);
-            b.raw()
-                .before(&points::GAME_TICK, "host lobby setup", move |c| {
+            b.tick()
+                .before("host lobby setup", move |c| {
                     match arm.want() {
                         Some(want) => lobby_setup(&st, &want, arm.max_players(), c),
-                        None => Ok(Flow::Continue),
+                        None => Ok(hooks::TickFlow::Continue),
                     }
                 })
                 // Our skulls' calls re-enter the tick; the setup runs
@@ -1207,15 +1207,15 @@ fn lobby_setup(
     st: &Arc<Mutex<State>>,
     want: &Want,
     max: u32,
-    c: &mut Call,
-) -> Result<Flow, GuestFault> {
+    c: &mut hooks::TickCall,
+) -> Result<hooks::TickFlow, GuestFault> {
     let rt = Arc::clone(c.ctx.runtime());
     let (s, tick) = {
         let mem = rt.memory();
         (read_session(&*mem), game_tick(&*mem))
     };
     let Some(s) = s else {
-        return Ok(Flow::Continue);
+        return Ok(hooks::TickFlow::Continue);
     };
     {
         let mut state = lock(st);
@@ -1233,7 +1233,7 @@ fn lobby_setup(
                 }
                 state.setup_wait = Some(why);
                 state.setup_done = false;
-                return Ok(Flow::Continue);
+                return Ok(hooks::TickFlow::Continue);
             }
             Setup::Done => {
                 if !state.setup_done {
@@ -1244,18 +1244,18 @@ fn lobby_setup(
                     ));
                 }
                 state.setup_wait = None;
-                return Ok(Flow::Continue);
+                return Ok(hooks::TickFlow::Continue);
             }
             Setup::Due => {}
         }
         state.setup_done = false;
         if state.setup_attempts >= SETUP_ATTEMPTS {
-            return Ok(Flow::Continue);
+            return Ok(hooks::TickFlow::Continue);
         }
         if let (Some(last), Some(now)) = (state.setup_last_tick, tick)
             && now.wrapping_sub(last) < SETUP_EVERY
         {
-            return Ok(Flow::Continue);
+            return Ok(hooks::TickFlow::Continue);
         }
         state.setup_attempts += 1;
         state.setup_last_tick = tick;
@@ -1264,57 +1264,44 @@ fn lobby_setup(
             want.name, want.campaign, want.map, want.difficulty, state.setup_attempts
         ));
     }
-    let saved = *c.cpu;
     let calls = setup_calls(want).to_vec();
-    match run_calls(c.cpu, c.ctx, calls, saved) {
-        Ok(t) => Ok(Flow::Return(t)),
-        Err(e) => {
-            *c.cpu = saved;
-            say(&format!("host: the lobby setter call faulted: {e:?}"));
-            Ok(Flow::Continue)
-        }
-    }
+    c.answer_async(move |cx| -> guest_layout::entry::EntryFuture { Box::pin(run_calls(cx, calls)) })
 }
 
-/// Makes `calls` in order, then re-enters the tick with the registers it
-/// was entered with (its chain runs again, this time continuing).
-fn run_calls(
-    cpu: &mut CpuAbi,
-    ctx: &mut ExecCtx,
-    mut calls: Vec<SetupCall>,
-    saved: CpuAbi,
-) -> Result<TransferAbi, GuestFault> {
-    if calls.is_empty() {
-        *cpu = saved;
-        return Ok(TransferAbi::jump(points::GAME_TICK.base));
-    }
-    let call = calls.remove(0);
-    let rt = Arc::clone(ctx.runtime());
-    let mut mem = rt.memory();
-    *cpu = saved;
-    for a in call.args.iter().rev().flatten() {
-        cpu.esp = cpu.esp.wrapping_sub(4);
-        mem.set_u32(cpu.esp, *a)?;
-    }
-    if let Some(v) = call.eax {
-        cpu.eax = v;
-    }
-    if let Some(v) = call.esi {
-        cpu.esi = v;
-    }
-    ctx.call_guest(cpu, &mut mem, call.point.base, move |cpu, ctx| {
-        let ok = cpu.eax & 0xff != 0;
-        say(&format!(
-            "host: {} returned {}",
-            call.point.name,
-            if ok { "1" } else { "0 (refused)" }
-        ));
-        if !ok {
-            *cpu = saved;
-            return Ok(TransferAbi::jump(points::GAME_TICK.base));
+/// Makes `calls` in order, stopping at a refusal or a fault, then runs the
+/// tick (its rows run again, this time continuing).
+async fn run_calls(
+    cx: guest_layout::entry::Cx,
+    calls: Vec<SetupCall>,
+) -> Result<guest_layout::entry::Ret, guest_layout::entry::EntryError> {
+    for call in calls {
+        let mut g = guest_layout::entry::GuestCall::new(call.point.base).args(call.args.iter().flatten().copied());
+        if let Some(v) = call.eax {
+            g = g.eax(v);
         }
-        run_calls(cpu, ctx, calls, saved)
-    })
+        if let Some(v) = call.esi {
+            g = g.esi(v);
+        }
+        match cx.call(g).await {
+            Ok(r) => {
+                let ok = r.eax & 0xff != 0;
+                say(&format!(
+                    "host: {} returned {}",
+                    call.point.name,
+                    if ok { "1" } else { "0 (refused)" }
+                ));
+                if !ok {
+                    break;
+                }
+            }
+            Err(e) => {
+                say(&format!("host: the lobby setter call faulted: {e:?}"));
+                break;
+            }
+        }
+    }
+    let r = cx.call(guest_layout::entry::GuestCall::new(points::GAME_TICK.base)).await?;
+    Ok(guest_layout::entry::Ret::new(r.eax, 0))
 }
 
 fn on_tick(st: &Mutex<State>, g: &runtime::Guest) {

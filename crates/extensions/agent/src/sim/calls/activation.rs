@@ -103,13 +103,13 @@ pub(crate) fn install_reload_recovery(
     // A dropped continuation might never reach a transition return. Recover
     // before the next editor call, outside the ordinary agent tick chain.
     let tick = queue.clone();
-    b.raw().before(&guest_layout::points::GAME_TICK, "recover an abandoned reload", move |c| {
+    b.tick().before("recover an abandoned reload", move |c| {
         let (interrupted, transition) = {
             let q = lock(&tick);
             (q.repair.is_some() || q.handoff.as_ref().is_some_and(|h| h.interrupted), q.transition)
         };
         if interrupted {
-            recover_before(c, &tick)?;
+            recover_before(c.ctx.runtime(), &tick)?;
         }
         if let Some(t) = transition
             && !t.live_at_tick(c.ctx.thread_id, c.cpu.esp, || {
@@ -118,18 +118,18 @@ pub(crate) fn install_reload_recovery(
         {
             let _ = lock(&tick).transition.take_if(|current| *current == t);
         }
-        Ok(hooks::Flow::Continue)
+        Ok(hooks::TickFlow::Continue)
     }).first();
     let before_queue = queue.clone();
     b.raw().before(&guest_layout::points::OPTIONS_QUEUE, "reconcile interrupted queue", move |c| {
-        recover_before(c, &before_queue)?;
+        recover_before(c.ctx.runtime(), &before_queue)?;
         lock(&before_queue).transition = None;
         Ok(hooks::Flow::Continue)
     }).first();
 
     let process = queue.clone();
     b.raw().before(&PROCESS_TRANSITION, "reconcile editor reload", move |c| {
-        recover_before(c, &process)?;
+        recover_before(c.ctx.runtime(), &process)?;
         let guest = c.ctx.runtime().memory();
         lock(&process).begin_transition(&*guest, c.ctx.thread_id, c.cpu.esp);
         Ok(hooks::Flow::Continue)

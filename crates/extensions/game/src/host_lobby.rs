@@ -337,11 +337,11 @@ impl Feature for Lobby {
             runtime::guest::Permissions::RW,
         )?;
         let (shared, live, machine_start) = (self.q.clone(), self.live.clone(), self.machine_start);
-        b.raw()
-            .before(&points::GAME_TICK, "drive dedicated lobby", move |c| {
+        b.tick()
+            .before("drive dedicated lobby", move |c| {
                 let mut q = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if q.stage != TickStage::Idle || (q.job.is_none() && q.readers.is_empty()) {
-                    return Ok(Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 q.stage = TickStage::GuestCalls;
                 let (mut machine, mut job, readers) = (

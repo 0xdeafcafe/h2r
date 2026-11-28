@@ -90,6 +90,18 @@ unsafe extern "C" fn tick(cpu: *mut CpuAbi, ctx: *mut ExecCtxOpaque, _pc: u32) -
     let mut g = ctx.memory();
     let result = step(&mut g).and_then(|()| g.u32(cpu.esp));
     drop(g);
+    // This guest's tick is its own driver: the tick rows at its end
+    // (`hooks::tick`) are what a real tick's `observe_after` hooks were.
+    let host = hooks::TickHost::new(
+        std::sync::Arc::clone(ctx.runtime()),
+        ctx.thread_id,
+        *cpu,
+        TICK,
+        &guest_layout::points::GAME_TICK,
+    );
+    if let Err(fault) = host.run(hooks::At::End) {
+        return ctx.fault(TICK, fault);
+    }
     match result {
         Ok(ret) => {
             cpu.esp = cpu.esp.wrapping_add(4);

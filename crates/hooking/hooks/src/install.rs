@@ -195,6 +195,7 @@ impl Plan {
                 .map(|body| (chain.clone(), body))
                 .ok_or_else(|| format!("{} has no generated original", chain.point.name))
         }).collect::<Result<Vec<_>, _>>()?;
+        crate::tick::table(rt).extend(self.tick_rows.clone());
         rt.edit_dispatch(|dispatch| {
             if dispatch.override_handler(shadow).is_none() {
                 return Err("the boot return shadow is unavailable".into());
@@ -229,6 +230,7 @@ impl Plan {
     /// Resolves originals before taking the dispatch write lock.
     pub fn install(&self, rt: &Runtime) -> Result<Installed, InstallError> {
         let mut out = Installed::default();
+        crate::tick::table(rt).set(self.tick_rows.clone());
         // Bodies, and the hooks a missing original leaves out.
         let mut off: Vec<(&'static str, String)> = Vec::new();
         let mut bodies = Vec::new();

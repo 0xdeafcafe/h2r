@@ -65,18 +65,18 @@ fn late_observers_preserve_the_boot_handler_and_reuse_its_shadow_page() {
         let seen = seen.clone();
         from_fn(id, move |b| {
             let seen = seen.clone();
-            b.frame().on_tick("count", move |o| seen.lock().unwrap().push((id, o.cpu.eax)));
+            b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "count", move |o| seen.lock().unwrap().push((id, o.cpu.eax)));
             Ok(())
         })
     };
     let mut boot = Registry::new(Switches::default());
     boot.add(&feature("boot")).unwrap();
-    let plan = boot.build(&at(&points::GAME_TICK)).unwrap();
+    let plan = boot.build(&at(&points::AI_SQUADS_ALLOCATE)).unwrap();
     plan.install(&rt).unwrap();
     let page = plan.chains[&LEAF].shadow.unwrap();
     let mut late = Registry::new(Switches::default());
     late.add(&feature("editor")).unwrap();
-    let late = late.build(&at(&points::GAME_TICK)).unwrap();
+    let late = late.build(&at(&points::AI_SQUADS_ALLOCATE)).unwrap();
 
     assert_eq!(call(&rt, LEAF, 0).eax, 41);
     assert!(rt.read_dispatch(|d| d.override_name(page + 4).is_none()));
@@ -98,12 +98,12 @@ fn stops_when_asked(from_before: bool) -> Vec<Vec<&'static str>> {
     let mut r = Registry::new(Switches::defaults());
     r.add(&from_fn("asker", move |b| {
         if from_before {
-            b.raw().before(&points::GAME_TICK, "ask before", |c| {
+            b.raw().before(&points::AI_SQUADS_ALLOCATE, "ask before", |c| {
                 c.ctx.runtime().request_preempt(runtime::preempt::REQUEST);
                 Ok(Flow::Continue)
             });
         }
-        b.frame().on_tick("ask after", move |o| {
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "ask after", move |o| {
             if !from_before {
                 o.runtime.request_preempt(runtime::preempt::REQUEST);
             }
@@ -111,7 +111,7 @@ fn stops_when_asked(from_before: bool) -> Vec<Vec<&'static str>> {
         Ok(())
     }))
     .unwrap();
-    let plan = r.build(&at(&points::GAME_TICK)).unwrap();
+    let plan = r.build(&at(&points::AI_SQUADS_ALLOCATE)).unwrap();
     plan.install(&rt).unwrap();
     rt.memory().set_u32(STACK, HARNESS_EXIT).unwrap();
     let mut cpu = CpuAbi {
@@ -175,13 +175,13 @@ fn two_tick_observers_both_run_after_the_tick() {
         let log = Arc::clone(&log);
         r.add(&from_fn(id, move |b| {
             let log = Arc::clone(&log);
-            b.frame()
-                .on_tick("t", move |o| log.lock().unwrap().push((id, o.cpu.eax)));
+            b.raw()
+                .observe_after(&points::AI_SQUADS_ALLOCATE, "t", move |o| log.lock().unwrap().push((id, o.cpu.eax)));
             Ok(())
         }))
         .unwrap();
     }
-    let plan = r.build(&at(&points::GAME_TICK)).unwrap();
+    let plan = r.build(&at(&points::AI_SQUADS_ALLOCATE)).unwrap();
     let installed = plan.install(&rt).unwrap();
     assert_eq!(installed.placed.len(), 2, "the tick and one shadow");
     for _ in 0..2 {
@@ -298,12 +298,12 @@ fn an_override_the_plan_did_not_place_is_refused() {
     });
     let mut r = Registry::new(Switches::defaults());
     r.add(&from_fn("lockstep", |b| {
-        b.frame().on_tick("t", |_| {});
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
         Ok(())
     }))
     .unwrap();
     let e = r
-        .build(&at(&points::GAME_TICK))
+        .build(&at(&points::AI_SQUADS_ALLOCATE))
         .unwrap()
         .install(&rt)
         .unwrap_err();
@@ -325,7 +325,7 @@ fn a_point_without_an_original_turns_its_feature_off() {
     let rt = runtime();
     let mut r = Registry::new(Switches::defaults());
     r.add(&from_fn("needs-both", |b| {
-        b.frame().on_tick("t", |_| {});
+        b.raw().observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {});
         b.game().on_start("s", |_| {});
         Ok(())
     }))
@@ -333,21 +333,21 @@ fn a_point_without_an_original_turns_its_feature_off() {
     r.add(&from_fn("fine", |b| {
         b.game().on_start("s", |_| {});
         b.raw()
-            .observe_after(&points::GAME_TICK, "t", |_| {})
+            .observe_after(&points::AI_SQUADS_ALLOCATE, "t", |_| {})
             .optional();
         Ok(())
     }))
     .unwrap();
     let addrs = Remap::new(&[
         (&points::GAME_ACTIVATE, LEAF),
-        (&points::GAME_TICK, 0x40_4100),
+        (&points::AI_SQUADS_ALLOCATE, 0x40_4100),
     ]);
     let installed = r.build(&addrs).unwrap().install(&rt).unwrap();
     assert!(
         installed
             .off_reason("needs-both")
             .unwrap()
-            .contains("GAME_TICK has no generated original")
+            .contains("AI_SQUADS_ALLOCATE has no generated original")
     );
     assert!(
         installed
@@ -462,7 +462,7 @@ fn a_reserved_guest_call_leaves_the_bodys_frame_alone() {
         let (placed, callee) = (Arc::clone(&placed), Arc::clone(&callee));
         r.add(&from_fn("framed", move |b| {
             let callee = Arc::clone(&callee);
-            b.raw().observe_before(&points::GAME_TICK, "callee esp", move |o| {
+            b.raw().observe_before(&points::AI_SQUADS_ALLOCATE, "callee esp", move |o| {
                 let esp = o.cpu.esp;
                 let arg = o.guest().u32(esp + 4).unwrap();
                 callee.lock().unwrap().push((esp, arg));
@@ -480,7 +480,7 @@ fn a_reserved_guest_call_leaves_the_bodys_frame_alone() {
         }))
         .unwrap();
     }
-    r.build(&at(&points::GAME_TICK)).unwrap().install(&rt).unwrap();
+    r.build(&at(&points::AI_SQUADS_ALLOCATE)).unwrap().install(&rt).unwrap();
     let at = placed.load(Ordering::SeqCst);
 
     rt.memory().set_u32(STACK, HARNESS_EXIT).unwrap();
@@ -639,7 +639,7 @@ fn only_context_only_chains_run_on_a_second_executor() {
         let rt = runtime();
         let mut r = Registry::new(Switches::defaults());
         r.add(&from_fn("test", move |b| {
-            let h = b.raw().before(&points::GAME_TICK, "bump", |c| {
+            let h = b.raw().before(&points::AI_SQUADS_ALLOCATE, "bump", |c| {
                 c.cpu.ebx += 1;
                 Ok(Flow::Continue)
             });
@@ -647,7 +647,7 @@ fn only_context_only_chains_run_on_a_second_executor() {
                 h.context_only();
             }
             if after {
-                let h = b.raw().after(&points::GAME_TICK, "bump after", |c| {
+                let h = b.raw().after(&points::AI_SQUADS_ALLOCATE, "bump after", |c| {
                     c.cpu.ebx += 1;
                     Ok(())
                 });
@@ -658,7 +658,7 @@ fn only_context_only_chains_run_on_a_second_executor() {
             Ok(())
         }))
         .unwrap();
-        r.build(&at(&points::GAME_TICK))
+        r.build(&at(&points::AI_SQUADS_ALLOCATE))
             .unwrap()
             .install(&rt)
             .unwrap();
@@ -679,7 +679,7 @@ fn only_context_only_chains_run_on_a_second_executor() {
             Err(ExecutorError::Refused(r)) => {
                 assert!(!runs, "{what}: refused");
                 assert_eq!(r.target, LEAF, "{what}");
-                assert!(r.name.starts_with("plan:GAME_TICK"), "{what}: {}", r.name);
+                assert!(r.name.starts_with("plan:AI_SQUADS_ALLOCATE"), "{what}: {}", r.name);
             }
             Err(e) => panic!("{what}: {e}"),
         }
@@ -705,7 +705,7 @@ fn render_setter_uses_the_runner_only_at_a_refused_device_boundary() {
     });
     let mut registry = Registry::new(Switches::defaults());
     registry.add(&from_fn("register-writer", |b| {
-        b.raw().before(&points::GAME_TICK, "write", |c| {
+        b.raw().before(&points::AI_SQUADS_ALLOCATE, "write", |c| {
             let setter = hooks::entry::RegisterSetter {
                 address: SETTER,
                 name: "test register setter",
@@ -729,7 +729,7 @@ fn render_setter_uses_the_runner_only_at_a_refused_device_boundary() {
         }).context_only();
         Ok(())
     })).unwrap();
-    registry.build(&at(&points::GAME_TICK)).unwrap().install(&rt).unwrap();
+    registry.build(&at(&points::AI_SQUADS_ALLOCATE)).unwrap().install(&rt).unwrap();
     let cpu = call(&rt, LEAF, 0);
     assert_eq!((cpu.ecx, cpu.edx), (REGISTER, 3));
     assert_eq!(invoked.load(Ordering::Relaxed), 1);

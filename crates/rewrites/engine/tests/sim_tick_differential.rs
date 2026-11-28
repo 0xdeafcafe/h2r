@@ -158,7 +158,7 @@ fn driver_calls() -> (Vec<Seen>, u32, FakeGuest) {
     g.put_u32(points::GAME_TIME.base, TIME).put_u32(TIME + 8, TICK).put_f32(TIME + 4, LENGTH);
     g.put_u32(points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
     let ledger: &'static Mutex<sim_tick::Ledger> = Box::leak(Box::new(Mutex::new(sim_tick::Ledger::new())));
-    let f = move |cx: entry::Cx| -> EntryFuture { Box::pin(sim_tick::run(cx, ledger)) };
+    let f = move |cx: entry::Cx| -> EntryFuture { Box::pin(sim_tick::run_rows(cx, ledger, sim_tick::Present::Always, sim_tick::Bodies::NONE, &sim_tick::Rows::TESTS)) };
     let regs = Regs { esp: STACK, ..Default::default() };
     let record = STACK - sim_tick::RECORD_SIZE;
     let callee = |c: &entry::GuestCall, m: &mut dyn GuestMemory| {

@@ -45,7 +45,6 @@ use guest_layout::points;
 use hooks::Flow;
 use live_proto::session::Campaign;
 use runtime::guest::Permissions;
-use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 
 use crate::coop_probe::{self, Arm, Want};
 use crate::list_class::{Action, ListClass, Rows};
@@ -1733,24 +1732,18 @@ impl hooks::Feature for CoopScreens {
         }
         if auto_join_screen() {
             let lobby = Arc::clone(&self.lobby);
-            b.raw()
-                .before(&points::GAME_TICK, "open the co-op join screen", move |c| {
+            b.tick()
+                .before("open the co-op join screen", move |c| {
                     if !lobby.take_open_join() {
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     }
                     let Some(loader) = crate::list_class::loader_of(JOIN) else {
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     };
                     eprintln!("coop-live: guest: opening the join screen");
-                    let saved = *c.cpu;
-                    match open_then_tick(c.cpu, c.ctx, loader, saved) {
-                        Ok(t) => Ok(Flow::Return(t)),
-                        Err(e) => {
-                            *c.cpu = saved;
-                            eprintln!("coop-live: guest: the join screen did not open: {e:?}");
-                            Ok(Flow::Continue)
-                        }
-                    }
+                    c.answer_async(move |cx| -> EntryFuture {
+                        Box::pin(open_then_tick(cx, loader))
+                    })
                 })
                 // Inside the co-op hooks' lobby setup: it runs first, and
                 // both re-enter the tick when they call the guest.
@@ -1809,24 +1802,13 @@ async fn start_state(
 }
 
 /// Opens our screen `loader` for player 0 (`OPEN_SCREEN(1, loader)`), then
-/// re-enters the tick with the registers it was entered with.
-fn open_then_tick(
-    cpu: &mut CpuAbi,
-    ctx: &mut ExecCtx,
-    loader: u32,
-    saved: CpuAbi,
-) -> Result<TransferAbi, GuestFault> {
-    let rt = Arc::clone(ctx.runtime());
-    let mut mem = rt.memory();
-    *cpu = saved;
-    for v in [loader, 1] {
-        cpu.esp = cpu.esp.wrapping_sub(4);
-        mem.set_u32(cpu.esp, v)?;
+/// runs the tick it answered.
+async fn open_then_tick(cx: Cx, loader: u32) -> Result<Ret, EntryError> {
+    if let Err(e) = cx.call(GuestCall::new(points::OPEN_SCREEN.base).args([1, loader])).await {
+        eprintln!("coop-live: guest: the join screen did not open: {e:?}");
     }
-    ctx.call_guest(cpu, &mut mem, points::OPEN_SCREEN.base, move |cpu, _| {
-        *cpu = saved;
-        Ok(TransferAbi::jump(points::GAME_TICK.base))
-    })
+    let r = cx.call(GuestCall::new(points::GAME_TICK.base)).await?;
+    Ok(Ret::new(r.eax, 0))
 }
 
 /// The guest watcher: once a second, while this console is in a squad

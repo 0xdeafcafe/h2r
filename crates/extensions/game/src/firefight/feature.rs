@@ -235,13 +235,11 @@ impl hooks::Feature for Firefight {
             eprintln!("{line}");
         });
         let s = Arc::clone(&self.0);
-        b.raw()
-            .before(
-                &guest_layout::points::GAME_TICK,
-                "apply Firefight's entries",
+        b.tick()
+            .before("apply Firefight's entries",
                 move |c| {
                     if s.reentry.load(Ordering::SeqCst) {
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     }
                     let work = {
                         let rt = Arc::clone(c.ctx.runtime());
@@ -249,7 +247,7 @@ impl hooks::Feature for Firefight {
                         s.lock().pre_tick(&mut *mem)
                     };
                     let Some(work) = work else {
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     };
                     let s = Arc::clone(&s);
                     c.answer_async(move |cx| -> EntryFuture {

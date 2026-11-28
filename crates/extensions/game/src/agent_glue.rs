@@ -595,8 +595,12 @@ impl AgentGlue {
         let Some(scratch) = plan.allocs.iter().find(|a| a.feature == agent::sim::calls::FEATURE)
             .map(|a| a.addr)
         else { return };
-        let Some(shadow) = plan.chains.get(&hooks::points::GAME_TICK.base)
-            .and_then(|c| c.shadow).filter(|s| installed.placed.contains(s))
+        // The late plan's chains take free slots on a boot return shadow
+        // page; the tick has none of its own (its hooks are tick rows,
+        // `hooks::tick`), so any editor point's will do.
+        let Some(shadow) = editor_points()
+            .filter_map(|p| plan.chains.get(&p.base).and_then(|c| c.shadow))
+            .find(|s| installed.placed.contains(s))
         else { return };
         // A late wrapper can invoke the active handler at entry. A native
         // implementation with separate resume PCs owns additional dispatch
@@ -1143,7 +1147,7 @@ mod tests {
         }
         let rt = runtime::Runtime::new(runtime::Guest::new(), d);
         let mut installed = hooks::Installed::default();
-        installed.placed.push(plan.chains[&hooks::points::GAME_TICK.base].shadow.unwrap());
+        installed.placed.extend(plan.chains.values().filter_map(|c| c.shadow));
         if let Some(feature) = off {
             installed.off.push((feature, "missing generated tick entry".into()));
         }

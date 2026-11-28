@@ -1242,11 +1242,11 @@ impl hooks::Feature for MapSelect {
         }
 
         let (sel, slots) = (Arc::clone(&self.sel), Arc::clone(&self.slots));
-        b.raw()
-            .before(&GAME_TICK, "refresh installed map offers", move |c| {
+        b.tick()
+            .before("refresh installed map offers", move |c| {
                 use std::sync::atomic::Ordering;
                 if slots.passing.swap(false, Ordering::SeqCst) {
-                    return Ok(F::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 let main_menu = {
                     let mem = c.ctx.runtime().memory();
@@ -1254,7 +1254,7 @@ impl hooks::Feature for MapSelect {
                         && mem.u32(LEVEL_ARRAY).unwrap_or(0) != 0
                 };
                 if !main_menu || !sel.take_content_changed() {
-                    return Ok(F::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 let (sel, slots) = (Arc::clone(&sel), Arc::clone(&slots));
                 c.answer_async(move |cx| -> guest_layout::entry::EntryFuture {
@@ -1275,9 +1275,9 @@ impl hooks::Feature for MapSelect {
         // The built-in Firefight kits finished building while the lobby
         // waited on a map without the kit: put it on Coagulation's
         // (`lobby_start::landing_map`), as switching to Firefight does.
-        b.raw().before(&GAME_TICK, "land a Firefight lobby on its kit map", move |c| {
+        b.tick().before("land a Firefight lobby on its kit map", move |c| {
             if !crate::lobby_start::take_kit_landing() {
-                return Ok(F::Continue);
+                return Ok(hooks::TickFlow::Continue);
             }
             let landing = {
                 let mem = c.ctx.runtime().memory();
@@ -1293,7 +1293,7 @@ impl hooks::Feature for MapSelect {
                     .flatten()
             };
             let Some(map) = landing else {
-                return Ok(F::Continue);
+                return Ok(hooks::TickFlow::Continue);
             };
             c.answer_async(move |cx| -> guest_layout::entry::EntryFuture {
                 Box::pin(async move {
@@ -1321,10 +1321,10 @@ impl hooks::Feature for MapSelect {
         // The lobby's game type needs a map it supports: Firefight or Siege
         // chosen on a map without their support moves the lobby to the map
         // last used with them, else the first the picker lists.
-        b.raw().before(&GAME_TICK, "pick a map the game type supports", move |c| {
+        b.tick().before("pick a map the game type supports", move |c| {
             let state = crate::lobby_start::state();
             if !state.lobby {
-                return Ok(F::Continue);
+                return Ok(hooks::TickFlow::Continue);
             }
             let to = {
                 let mem = c.ctx.runtime().memory();
@@ -1334,7 +1334,7 @@ impl hooks::Feature for MapSelect {
                 auto_pick(&state, map, record.as_ref())
             };
             let Some(map) = to else {
-                return Ok(F::Continue);
+                return Ok(hooks::TickFlow::Continue);
             };
             c.answer_async(move |cx| -> guest_layout::entry::EntryFuture {
                 Box::pin(async move {

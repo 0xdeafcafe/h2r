@@ -6,7 +6,7 @@ use crate::layout_glue::{Gm, ReadGm};
 use crate::{coop_probe, level_boot};
 use anyhow::{Result, bail};
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
-use hooks::{Flow, points};
+use hooks::points;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use sim_bench::metrics::SetupStage;
 use std::sync::Arc;
@@ -239,16 +239,16 @@ pub(super) fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hoo
     crate::host_lobby::playerless_hooks(b, move || {
         guard.lock().unwrap_or_else(|e| e.into_inner()).owned_squad
     });
-    b.raw()
-        .before(&points::GAME_TICK, "sim: System Link host", move |c| {
+    b.tick()
+        .before("sim: System Link host", move |c| {
             if sim.lock().phase != Phase::Waiting {
-                return Ok(Flow::Continue);
+                return Ok(hooks::TickFlow::Continue);
             }
             let g = c.ctx.runtime().memory();
             let mut state = stage.lock().unwrap_or_else(|e| e.into_inner());
             let step = state.step;
             if state.in_tick || step == Step::Loading {
-                return Ok(Flow::Continue);
+                return Ok(hooks::TickFlow::Continue);
             }
             let facts = Facts::read(&*g);
             if let Some(stage) = facts.setup_stage() {
@@ -256,12 +256,12 @@ pub(super) fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hoo
             }
             let Some(req) = sim.hosted_map.get() else {
                 state.update(step, Some("waiting for the match map".into()), facts);
-                return Ok(Flow::Continue);
+                return Ok(hooks::TickFlow::Continue);
             };
             let map = req.map;
             if let Some(why) = facts.wait() {
                 state.update(step, Some(why.into()), facts);
-                return Ok(Flow::Continue);
+                return Ok(hooks::TickFlow::Continue);
             }
             let current = state.owned_squad.and_then(|id| id.is_current(&*g));
             if facts.lost_after(step, current) {
@@ -272,11 +272,11 @@ pub(super) fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hoo
                     Some("the hosted squad retired or was replaced".into()),
                     facts,
                 );
-                return Ok(Flow::Continue);
+                return Ok(hooks::TickFlow::Continue);
             }
             if state.owned_squad.is_some() && current.is_none() {
                 state.update(step, Some("the owned squad is unreadable".into()), facts);
-                return Ok(Flow::Continue);
+                return Ok(hooks::TickFlow::Continue);
             }
             if step == Step::Start {
                 let seats = sim.matched.bots.len();
@@ -284,7 +284,7 @@ pub(super) fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hoo
                 let why = start_gate(session.as_ref(), facts.session_type, map, seats, seats + 1);
                 if why.is_some() {
                     state.update(step, why, facts);
-                    return Ok(Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
             }
             drop(g);

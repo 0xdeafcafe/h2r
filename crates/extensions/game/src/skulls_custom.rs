@@ -1258,18 +1258,17 @@ impl hooks::Feature for SkullsCustom {
             .doc("docs/game/skulls.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        use hooks::points::GAME_TICK;
         let scratch = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;
         let _ = PLACEMENT_SIZE;
         let s = Arc::clone(&self.0);
-        b.raw()
-            .before(&GAME_TICK, "our skulls' calls", move |c| {
+        b.tick()
+            .before("our skulls' calls", move |c| {
                 if s.reentry.load(Ordering::SeqCst) {
-                    return Ok(hooks::Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 let work = std::mem::take(&mut *s.work.lock().unwrap_or_else(|e| e.into_inner()));
                 if work.is_empty() {
-                    return Ok(hooks::Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 let s = Arc::clone(&s);
                 c.answer_async(move |cx| -> EntryFuture {
@@ -1280,8 +1279,8 @@ impl hooks::Feature for SkullsCustom {
             .first()
             .after_feature(agent::sim::calls::FEATURE);
         let s = Arc::clone(&self.0);
-        b.raw()
-            .after(&GAME_TICK, "our skulls", move |c| {
+        b.tick()
+            .after("our skulls", move |c| {
                 let rt = Arc::clone(c.ctx.runtime());
                 s.after_tick(&rt);
                 Ok(())
@@ -1364,14 +1363,13 @@ pub fn report(plan: &hooks::Plan, installed: &hooks::Installed) -> String {
     if !plan.is_on(FEATURE) {
         return "skulls-custom: NOT installed: not in the feature plan".into();
     }
+    // The tick hooks are tick rows (`hooks::tick`), placed with the driver.
+    let base = guest_layout::points::GAME_TICK.base;
     let placed = plan
-        .chains
-        .values()
-        .find(|c| {
-            std::ptr::eq(c.point, &guest_layout::points::GAME_TICK)
-                && c.hooks().any(|h| h.feature == FEATURE)
-        })
-        .map(|c| (c.addr, installed.placed.contains(&c.addr)));
+        .tick_rows
+        .iter()
+        .any(|r| r.feature == FEATURE)
+        .then(|| (base, installed.placed.contains(&base)));
     let levels: Vec<String> = SPOTS
         .iter()
         .map(|s| format!("{} on {}", SKULLS[s.skull].label, ABOUT[s.skull].level))

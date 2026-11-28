@@ -733,8 +733,8 @@ impl super::Session {
 
 pub(super) fn install(session: &Arc<super::Session>, b: &mut hooks::Builder) {
     let s = Arc::clone(session);
-    b.raw()
-        .observe_before(&hooks::points::GAME_TICK, "initial film seed", move |o| {
+    b.tick()
+        .observe_before("initial film seed", move |o| {
             let mut state = s.lock();
             if let super::Mode::Record(rec) = &mut state.mode
                 && rec.meta.descriptor.seed.is_none()

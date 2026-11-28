@@ -215,7 +215,6 @@ impl hooks::Feature for Rules {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-        use hooks::Flow;
         use std::sync::atomic::Ordering;
         // The placement `set_loadout` builds each weapon in
         // (`super::world::loadout`).
@@ -309,13 +308,11 @@ impl hooks::Feature for Rules {
             }
         });
         let s = Arc::clone(&self.shared);
-        b.raw()
-            .before(
-                &guest_layout::points::GAME_TICK,
-                "make the rules script's calls",
+        b.tick()
+            .before("make the rules script's calls",
                 move |c| {
                     if s.reentry.load(Ordering::SeqCst) {
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     }
                     let work = {
                         let rt = Arc::clone(c.ctx.runtime());
@@ -324,7 +321,7 @@ impl hooks::Feature for Rules {
                         s.lock().pre_tick(m)
                     };
                     let Some(work) = work else {
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     };
                     let s = Arc::clone(&s);
                     c.answer_async(move |cx| -> EntryFuture {

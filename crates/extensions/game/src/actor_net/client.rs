@@ -10,7 +10,7 @@ use std::sync::{
 use ::actor_net::{Actor, ActorChange, Check, Control, Packet, Record, Replica, SetError, Verdict};
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
 use guest_layout::{DatumHandle, points};
-use hooks::{Builder, Flow};
+use hooks::Builder;
 
 mod guest;
 
@@ -419,13 +419,11 @@ pub fn install(
 
     let client = Arc::clone(&state);
     let reentry = Arc::new(AtomicBool::new(false));
-    b.raw()
-        .before(
-            &points::GAME_TICK,
-            "apply replicated actor presentation",
+    b.tick()
+        .before("apply replicated actor presentation",
             move |call| {
                 if reentry.load(Ordering::Relaxed) {
-                    return Ok(Flow::Continue);
+                    return Ok(hooks::TickFlow::Continue);
                 }
                 let tick = {
                     let m = call.ctx.runtime().memory();
@@ -445,7 +443,7 @@ pub fn install(
                         #[cfg(feature = "rules")]
                         crate::rules::world::pick::client_reset();
                         super::report::clear(agent::actors::Role::Client);
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     };
                     receive(&mut current, tick);
                     super::report::publish_client(tick, &current);
@@ -462,7 +460,7 @@ pub fn install(
                         && current.pending_show.is_empty()
                         && !asks_waiting
                     {
-                        return Ok(Flow::Continue);
+                        return Ok(hooks::TickFlow::Continue);
                     }
                     (std::mem::take(&mut *current), tick)
                 };
