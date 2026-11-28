@@ -767,9 +767,17 @@ allocation order is covered.
   that change bodies, remove contacts and queue world operations, as
   `sim_physics_differential.rs` does for child calls. This is the test of
   §7.3.
-- **Multi-step.** 600 steps of a fixture world, comparing `havok.digest`
+- **Multi-step.** 600 steps of a fixture world, comparing a digest
   every step. Divergence that needs history (cached features, welding,
-  deactivation timers) shows here.
+  deactivation timers) shows here. The corpus is
+  `the_integrate_phase_corpus_holds_for_600_steps`
+  (`sim_havok_differential.rs`): three seeded worlds of one to four
+  islands, each stepped 600 times through the integrate phase by the
+  lifted phase and by `sim_havok::integrate_phase`, the RAM digest equal
+  after every step. A step the model declines runs lifted on both sides
+  and is counted. Its deactivation periods outlast the run, so the
+  timers accumulate and no island deactivates. The collide phase joins
+  it when its callees have models.
 
 ### 9.4 Runs
 
