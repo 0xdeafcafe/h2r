@@ -451,8 +451,34 @@ fn view_record(s: &mut Shadowed<'_>, index: usize, view: u32, player: u32, obser
     copy_camera(s, CAMERA[index], rec)
 }
 
-/// `0x002234e0` up to its `render_views` call, in `float`.
-pub fn build(m: &dyn GuestMemory, float: Float) -> Result<Built> {
+/// The player globals' local users as `0x002234e0` reads them
+/// ([`PLAYER_GLOBALS`] `+8` the count, `+0xc` the four player indices).
+/// The players are Rust-owned, so the frame passes the sim's copy, not
+/// guest memory's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Locals {
+    pub count: i16,
+    pub players: [u32; 4],
+}
+
+impl Locals {
+    /// No local users (the menu before a game).
+    pub const NONE: Locals = Locals { count: 0, players: [u32::MAX; 4] };
+
+    /// Read from memory laid out as retail's player globals.
+    pub fn read(m: &dyn GuestMemory) -> std::result::Result<Locals, MemFault> {
+        let globals = m.u32(PLAYER_GLOBALS)?;
+        Ok(Locals {
+            count: m.u16(globals + 8)? as i16,
+            players: [0, 1, 2, 3].map(|i| m.u32(globals + 0xc + 4 * i)).into_iter()
+                .collect::<std::result::Result<Vec<_>, _>>()?.try_into().expect("four users"),
+        })
+    }
+}
+
+/// `0x002234e0` up to its `render_views` call, in `float`, for the local
+/// users `locals`.
+pub fn build(m: &dyn GuestMemory, float: Float, locals: Locals) -> Result<Built> {
     if float.mxcsr & !0x3f != 0x1f80 || float.x87_control != 0x027f || float.x87_tag != u16::MAX {
         return Err(Refusal::FloatState);
     }
@@ -468,8 +494,7 @@ pub fn build(m: &dyn GuestMemory, float: Float) -> Result<Built> {
     let count: i32 = if display != 0 && s.u8(display + 5)? != 0 {
         1
     } else {
-        let players = s.u32(PLAYER_GLOBALS)?;
-        let n = s.u16(players + 8)? as i16;
+        let n = locals.count;
         if n < 1 { 1 } else if n > 4 { 4 } else { i32::from(n) }
     };
     let split = if count > 1 {
@@ -486,9 +511,8 @@ pub fn build(m: &dyn GuestMemory, float: Float) -> Result<Built> {
         if player >= 4 {
             player = -1;
         } else {
-            let players = s.u32(PLAYER_GLOBALS)?;
             loop {
-                if s.u32(players + 0xc + 4 * player as u32)? != u32::MAX {
+                if locals.players[player as usize] != u32::MAX {
                     break;
                 }
                 player += 1;
@@ -620,10 +644,22 @@ mod tests {
         Float { mxcsr: 0x1f80, x87_control: 0x027f, x87_tag: u16::MAX }
     }
 
+    /// The sim's locals win over guest memory's stale player globals: with
+    /// no local users the one view has no player.
+    #[test]
+    fn the_locals_passed_in_choose_the_views_player() {
+        let m = image();
+        assert_ne!(Locals::read(&m).unwrap().players[0], u32::MAX, "guest memory names a player");
+        let built = build(&m, float(), Locals::NONE).unwrap();
+        let mut out = m.clone();
+        built.proposal.apply(&mut out).unwrap();
+        assert_eq!(out.u32(RECORDS + 8).unwrap(), u32::MAX, "no player");
+    }
+
     #[test]
     fn one_view_builds_its_record_and_the_last_one() {
         let m = image();
-        let built = build(&m, float()).unwrap();
+        let built = build(&m, float(), Locals::read(&m).unwrap()).unwrap();
         let mut out = m.clone();
         built.proposal.apply(&mut out).unwrap();
         let rec = RECORDS;
@@ -651,7 +687,7 @@ mod tests {
         m.put_u16(0x0060_0008, 2);
         m.put_u32(0x0060_0010, 0x0004_0003);
         m.put_u8(WIDESCREEN, 1);
-        let built = build(&m, float()).unwrap();
+        let built = build(&m, float(), Locals::read(&m).unwrap()).unwrap();
         let mut out = m.clone();
         built.proposal.apply(&mut out).unwrap();
         let second = RECORDS + RECORD_SIZE;
@@ -684,7 +720,7 @@ mod tests {
             m.put_u32(0x0063_0170, screen);
             m.put_u32(UI_CLOCK, clock);
             let mut out = m.clone();
-            build(&m, float()).unwrap().proposal.apply(&mut out).unwrap();
+            build(&m, float(), Locals::read(&m).unwrap()).unwrap().proposal.apply(&mut out).unwrap();
             let camera = RECORDS + record::CAMERA;
             if take {
                 for k in 0..9 {
@@ -703,9 +739,9 @@ mod tests {
         let mut m = image();
         m.put_u32(SPLIT_COUNTDOWN, 2);
         m.put_u8(SPLIT_ONE_SHOT, 1);
-        assert_eq!(build(&m, float()), Err(Refusal::OneShot));
+        assert_eq!(build(&m, float(), Locals::read(&m).unwrap()), Err(Refusal::OneShot));
         let m = image();
-        assert_eq!(build(&m, Float { x87_control: 0x037f, ..float() }), Err(Refusal::FloatState));
+        assert_eq!(build(&m, Float { x87_control: 0x037f, ..float() }, Locals::NONE), Err(Refusal::FloatState));
         assert_eq!(Refusal::ALL.map(Refusal::name).len(), 5);
     }
 }

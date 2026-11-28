@@ -257,7 +257,7 @@ fn cases(image: &FlatMemory, mut lifted: Lifted<'_>) {
             put(&mut m, esp, HARNESS_EXIT);
             let (ebx, ebp, esi, edi, ecx) = (r.u32(), r.u32(), r.u32(), r.u32(), r.u32());
             let float = Float { mxcsr: 0x1f80, x87_control: 0x027f, x87_tag: u16::MAX };
-            let port = vr::build(&Eng(&m), float);
+            let port = vr::build(&Eng(&m), float, vr::Locals::read(&Eng(&m)).unwrap());
             let mut want = m.clone();
             let mut c = Cpu {
                 gpr: [r.u32(), ecx, r.u32(), ebx, esp, ebp, esi, edi],

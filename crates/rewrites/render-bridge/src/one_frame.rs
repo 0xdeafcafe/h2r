@@ -19,6 +19,25 @@ use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 /// entry), which the tick reads.
 pub const FRAME_COUNTER: u32 = 0x004b_a034;
 
+/// The local users from the Rust-owned player globals: guest memory's copy
+/// is not kept once the sim owns the players.
+fn sim_locals() -> vr::Locals {
+    use guest_layout::Off;
+    let state = sim_bridge::world::lock_players(&sim_bridge::world::PLAYERS_STATE);
+    let m = sim_players::PlayersMem::new(&state);
+    let globals = guest_layout::global::PLAYER_GLOBALS
+        .pointer(&m)
+        .expect("one_frame: unreadable player globals pointer");
+    let Some(globals) = globals else {
+        return vr::Locals::NONE;
+    };
+    let word = |o: u32| Off::<u32>::new(o).read(&m, globals).expect("one_frame: unreadable player globals");
+    vr::Locals {
+        count: Off::<u16>::new(8).read(&m, globals).expect("one_frame: unreadable local user count") as i16,
+        players: [0, 1, 2, 3].map(|i| word(0xc + 4 * i)),
+    }
+}
+
 async fn draw_record(cx: &Cx, addr: u32, fpu: Fpu) -> Result<(), EntryError> {
     if cx.read(|m| m.u32(addr))? != 0 {
         return alternate::draw(cx, addr, fpu).await;
@@ -46,7 +65,7 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
     hooks::entry::start_with(cpu, ctx, at, |cx| {
         Box::pin(async move {
             let call = cx.write(|m| {
-                let built = vr::build(m, float)
+                let built = vr::build(m, float, sim_locals())
                     .unwrap_or_else(|why| panic!("one_frame: view records: {}", why.name()));
                 built
                     .proposal
