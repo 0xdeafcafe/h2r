@@ -13,6 +13,11 @@
 //! 3. The viewport (`0x00014d47..0x00014ebe`, [`viewport`]), then
 //!    `D3DDevice_SetViewport` (`0x003f8100`).
 //!
+//! Every guest call of `0x00014bc0` runs [`bind`] ([`place`]), and so
+//! does the clear's prelude `0x00014ac0` ([`native_targets::prelude`]):
+//! neither guest body runs. Counted `target_switch_calls` and
+//! `clear_prelude_calls`.
+//!
 //! A bind this does not cover is an error naming it: `index` (an index
 //! the tables send nowhere), `colour` (no colour surface to size the
 //! viewport by), `unread`, `unwritable`, `device`.
@@ -150,6 +155,54 @@ pub fn bind(mem: &mut dyn GuestMemory, host: &dyn Host, index: i32, lvl: i32, ke
         return Err("device");
     }
     Ok(())
+}
+
+pub static TARGET_SWITCH: native_targets::Arm = native_targets::Arm::new("target_switch");
+pub static CLEAR_PRELUDE: native_targets::Arm = native_targets::Arm::new("clear_prelude");
+
+/// The counters `render.scene` reports.
+pub fn counters() -> Vec<(String, u64)> {
+    TARGET_SWITCH.counters().into_iter().chain(CLEAR_PRELUDE.counters()).collect()
+}
+
+/// Every guest call of `0x00014bc0`: AL the depth's keep, the stack's
+/// index and level words, `ret 8`, EAX 0.
+fn switch_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
+    TARGET_SWITCH.call();
+    let host = native_targets::installed("target_switch");
+    let rt = std::sync::Arc::clone(ctx.runtime());
+    {
+        let mut mem = rt.memory();
+        let arg = |at: u32| mem.u16(cpu.esp.wrapping_add(at)).map(|w| w as i16 as i32);
+        let made = match (arg(4), arg(8)) {
+            (Ok(index), Ok(lvl)) => bind(&mut *mem, &*host, index, lvl, cpu.eax as u8 != 0, cpu.esp.wrapping_sub(view_setup::SCRATCH)),
+            _ => Err("unread"),
+        };
+        made.unwrap_or_else(|cause| native_targets::unhandled("target_switch", cause));
+    }
+    cpu.eax = 0;
+    ctx.memory().ret(cpu, 8)
+}
+
+/// Every guest call of the clear's prelude `0x00014ac0`
+/// ([`native_targets::prelude`]): no arguments, `ret`.
+fn prelude_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
+    CLEAR_PRELUDE.call();
+    let host = native_targets::installed("clear_prelude");
+    let rt = std::sync::Arc::clone(ctx.runtime());
+    {
+        let mut mem = rt.memory();
+        native_targets::prelude(&mut *mem, &*host, cpu.esp.wrapping_sub(view_setup::SCRATCH))
+            .unwrap_or_else(|cause| native_targets::unhandled("clear_prelude", cause));
+    }
+    ctx.memory().ret(cpu, 0)
+}
+
+/// Places the switch's and the prelude's implementations (`native_targets`'
+/// build).
+pub fn place(b: &mut hooks::Builder<'_>) {
+    b.raw().implement(&guest_layout::points::LIGHT_RESTORE_TARGET, "native_target_switch", switch_call).context_only();
+    b.raw().implement(&guest_layout::points::SCENE_CLEAR_PRELUDE, "native_clear_prelude", prelude_call).context_only();
 }
 
 #[cfg(test)]

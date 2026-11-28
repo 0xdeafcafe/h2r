@@ -17,15 +17,16 @@
 //!    under its gate ([`native_targets::prelude`]) and
 //!    `D3DDevice_Clear(0, null, 0xf3, 0, 1.0, 0)`.
 //! 4. The device's viewport depth range set to near and far and pushed
-//!    (the device's `+0x1c10`, `+0x1c14`, dirty bit 2, `0x003f6190`): the
-//!    bound viewport ([`Host::bound`]) set again with this range.
+//!    (the device's `+0x1c10`, `+0x1c14`, dirty bit 2, `0x003f6190`), the
+//!    body of the range push `0x00015720` too ([`push_range`]).
 //! 5. `[0x004b8344] = 0`, the depth clip control `SetRenderState_Simple
 //!    (0x00041d78, 0)`, then `[0x004075e0]`, `[0x004b6280]`, `[0x004b6284]`
 //!    0, the bytes `[0x004b6290]`, `[0x004b6291]` 1 and `[0x004b893c]` 0.0.
 //!
 //! No guest body runs. A call this cannot make panics, named
-//! `scene_begin: <cause>` (`host`, `unread`, `unwritable`, `device`, or
-//! the target bind's). Counted `scene_begin_calls`.
+//! `scene_begin: <cause>` or `depth_range_push: <cause>` (`host`, `unread`, `unwritable`, `device`, or
+//! the target bind's). Counted `scene_begin_calls` and
+//! `depth_range_push_calls`.
 
 use std::sync::Arc;
 
@@ -62,6 +63,7 @@ const ROW_SCALE: u32 = 0x0045_dd40;
 pub const SCRATCH: u32 = crate::view_setup::SCRATCH;
 
 pub static SCENE_BEGIN: Arm = Arm::new("scene_begin");
+pub static RANGE_PUSH: Arm = Arm::new("depth_range_push");
 
 type Cause = &'static str;
 
@@ -105,6 +107,20 @@ pub fn range(mem: &dyn GuestMemory, mode: u32, fraction: f32) -> Result<(f32, f3
     Ok((near, far))
 }
 
+/// The depth range push `0x00015720` (Code `0x00015720..0x00015776`, its
+/// two stack words unread, `ret 8`), also the begin's step 4: the bound
+/// viewport ([`Host::bound`]) set again with `[0x00485adc]` and
+/// `[0x00485ae0]` as its depth, staged at `scratch`.
+pub fn push_range(mem: &mut dyn GuestMemory, host: &dyn Host, scratch: u32) -> Result<(), Cause> {
+    let near = mem.u32(RANGE_NEAR).map_err(unread)?;
+    let far = mem.u32(RANGE_FAR).map_err(unread)?;
+    let bound = host.bound().ok_or("device")?;
+    let viewport = [bound[2], bound[3], bound[4], bound[5], near, far];
+    let staged: Vec<u8> = viewport.iter().flat_map(|w| w.to_le_bytes()).collect();
+    mem.write(scratch, &staged).map_err(unwritable)?;
+    if host.viewport(mem, scratch) { Ok(()) } else { Err("device") }
+}
+
 /// `0x00013450` with ECX `record`, `esp` its entry.
 pub fn begin(mem: &mut dyn GuestMemory, host: &dyn Host, record: u32, esp: u32) -> Result<(), Cause> {
     let scratch = esp.wrapping_sub(SCRATCH);
@@ -127,13 +143,7 @@ pub fn begin(mem: &mut dyn GuestMemory, host: &dyn Host, record: u32, esp: u32) 
             return Err("device");
         }
     }
-    let bound = host.bound().ok_or("device")?;
-    let viewport = [bound[2], bound[3], bound[4], bound[5], near.to_bits(), far.to_bits()];
-    let staged: Vec<u8> = viewport.iter().flat_map(|w| w.to_le_bytes()).collect();
-    mem.write(scratch, &staged).map_err(unwritable)?;
-    if !host.viewport(mem, scratch) {
-        return Err("device");
-    }
+    push_range(mem, host, scratch)?;
     mem.set_u32(DEPTH_CLIP_WORD, 0).map_err(unwritable)?;
     if !host.simple_state(mem, DEPTH_CLIP, 0) {
         return Err("device");
@@ -160,14 +170,27 @@ fn begin_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32)
     ctx.memory().ret(cpu, 0)
 }
 
-/// The counters `render.scene` reports.
-pub fn counters() -> Vec<(String, u64)> {
-    SCENE_BEGIN.counters()
+fn push_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
+    RANGE_PUSH.call();
+    let host = native_targets::installed("depth_range_push");
+    let rt = Arc::clone(ctx.runtime());
+    {
+        let mut mem = rt.memory();
+        push_range(&mut *mem, &*host, cpu.esp.wrapping_sub(SCRATCH)).unwrap_or_else(|cause| unhandled("depth_range_push", cause));
+    }
+    ctx.memory().ret(cpu, 8)
 }
 
-/// Places the begin's implementation (`native_targets`' build).
+/// The counters `render.scene` reports.
+pub fn counters() -> Vec<(String, u64)> {
+    SCENE_BEGIN.counters().into_iter().chain(RANGE_PUSH.counters()).collect()
+}
+
+/// Places the begin's and the range push's implementations
+/// (`native_targets`' build).
 pub fn place(b: &mut hooks::Builder<'_>) {
     b.raw().implement(&guest_layout::points::RENDER_SCENE_BEGIN, "native_scene_begin", begin_call).context_only();
+    b.raw().implement(&guest_layout::points::DEPTH_RANGE_PUSH, "native_depth_range_push", push_call).context_only();
 }
 
 #[cfg(test)]
@@ -279,5 +302,14 @@ mod tests {
         assert_eq!(*d.clears.lock().unwrap(), vec![[MODE2_CLEAR, 0, 1f32.to_bits(), 0]]);
         let last = *d.viewports.lock().unwrap().last().unwrap();
         assert_eq!(&last[4..], &[0.5f32.to_bits(), 0.4f32.to_bits()]);
+    }
+
+    #[test]
+    fn the_range_push_sets_the_globals_range_on_the_bound_viewport() {
+        let (mut m, d) = (mem(0, 0.0), device());
+        m.set_u32(RANGE_NEAR, 0.125f32.to_bits()).unwrap();
+        m.set_u32(RANGE_FAR, 0.75f32.to_bits()).unwrap();
+        push_range(&mut m, &d, ESP - SCRATCH).unwrap();
+        assert_eq!(*d.viewports.lock().unwrap(), vec![[0, 0, 640, 480, 0.125f32.to_bits(), 0.75f32.to_bits()]]);
     }
 }
