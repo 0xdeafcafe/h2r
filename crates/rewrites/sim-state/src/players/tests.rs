@@ -98,3 +98,85 @@ fn an_object_without_a_manager_has_no_animation_state() {
     ram.write_bytes(body + Object::ANIMATION_MANAGER.offset, &(-1i16).to_le_bytes()).unwrap();
     assert!(anim(&ram, Object::at(body)).unwrap().is_none());
 }
+
+/// The guest-word reads the HUD made before it read the views: the users'
+/// `+0xc` table, the players' table and its datum check, word by word.
+mod words {
+    use guest_layout::{Mem, Off};
+
+    const USERS: u32 = 0x004e_8c20;
+    const PLAYERS: u32 = 0x004e_8c24;
+    const PLAYER_SIZE: u32 = 0x21c;
+
+    fn word(m: &dyn Mem, at: u32) -> Option<u32> {
+        Off::<u32>::new(0).read(m, at).ok()
+    }
+
+    pub fn player_record(m: &dyn Mem, user: u32) -> Option<Option<u32>> {
+        let player = if user == u32::MAX {
+            u32::MAX
+        } else {
+            word(m, word(m, USERS)?.checked_add(user.checked_mul(4)?)?.checked_add(0xc)?)?
+        };
+        if player == u32::MAX {
+            return Some(None);
+        }
+        let table = word(m, word(m, PLAYERS)?.checked_add(0x44)?)?;
+        Some(Some(table.checked_add((player & 0xffff) * PLAYER_SIZE)?))
+    }
+
+    pub fn player_by_datum(m: &dyn Mem, datum: u32) -> Option<Option<u32>> {
+        if datum == u32::MAX {
+            return Some(None);
+        }
+        let table = word(m, PLAYERS)?;
+        let index = datum & 0xffff;
+        if index as i32 >= word(m, table.checked_add(0x38)?)? as i32 {
+            return Some(None);
+        }
+        let size = word(m, table.checked_add(0x24)?)?;
+        let at = word(m, table.checked_add(0x44)?)?.checked_add(size.checked_mul(index)?)?;
+        let salt = word(m, at)? as u16 as i16;
+        Some((salt != 0 && i32::from(salt) == (datum as i32) >> 16).then_some(at))
+    }
+}
+
+/// The sim's views answer as the guest-word reads do, over the same
+/// memory: the arena image (players scattered where the guest has them) and
+/// the pool the views read.
+#[test]
+fn the_player_views_answer_as_the_guest_word_reads_do() {
+    let mut s = state();
+    // Users 1 and 2 map to the other two slots, user 3 to a slot past the
+    // table, which the word read lets through without a check.
+    s.globals.bytes[0x10..0x14].copy_from_slice(&2u32.to_le_bytes());
+    s.globals.bytes[0x14..0x18].copy_from_slice(&0xec71_0001u32.to_le_bytes());
+    s.globals.bytes[0x8..0xa].copy_from_slice(&3u16.to_le_bytes());
+    let mem = PlayersMem::new(&s);
+    for user in [0, 1, 2, 3, 4, u32::MAX] {
+        let sim = local_player(&mem, user).unwrap().map(|p| p.addr);
+        let read = words::player_record(&mem, user);
+        // The views name four users; the guest read past them (garbage).
+        if user < 4 {
+            assert_eq!(Some(sim), read, "user {user}");
+        } else {
+            assert_eq!(sim, None, "user {user}");
+        }
+    }
+    let listed = players(&mem).unwrap();
+    let mut datums = vec![u32::MAX, 0, 1, 2, 3, 0x8000_0000, 0xffff_0002, 0x0001_0000];
+    datums.extend(listed.iter().map(|p| p.id.0));
+    // Stale salts and the freed middle slot.
+    datums.extend(listed.iter().map(|p| p.id.0 ^ 0x0100_0000));
+    datums.push(0xec71_0001);
+    for datum in datums {
+        let sim = player_by_datum(&mem, datum).unwrap().map(|p| p.addr);
+        assert_eq!(Some(sim), words::player_by_datum(&mem, datum), "datum {datum:#x}");
+    }
+    assert_eq!(local_player_count(&mem).unwrap(), Some(3));
+    // A named player resolves, and a free slot's datum does not.
+    let alex = listed[0].id.0;
+    let player = player_by_datum(&mem, alex).unwrap().unwrap();
+    assert_eq!(player.name(&mem).unwrap(), "Alex");
+    assert!(player_by_datum(&mem, 0xec71_0001).unwrap().is_none());
+}

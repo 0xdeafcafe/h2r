@@ -50,6 +50,7 @@ pub const CAMERA_OVERRIDE: u32 = 0x004e_6948;
 /// The near and far planes `0x0002f800` stores.
 pub const NEAR: u32 = 0x0048_5ad4;
 pub const FAR: u32 = 0x0048_5ad8;
+#[cfg(test)]
 const PLAYER_GLOBALS: u32 = 0x004e_8c20;
 /// The whole screen's viewport (`i16` top, left, bottom, right).
 pub const SCREEN: u32 = 0x0048_5a8a;
@@ -248,8 +249,10 @@ fn viewport_layout(
     let count = if lens.display_flag {
         1
     } else {
-        let globals = ptr_at(mem, PLAYER_GLOBALS).ok_or(Decline::Unread)?;
-        i32::from(half_at(mem, at(globals, 8).ok_or(Decline::Layout)?)?).clamp(1, 4)
+        let count = crate::guest::with_players(mem, |players| sim_state::local_player_count(players))
+            .map_err(|_| Decline::Unread)?
+            .ok_or(Decline::Unread)?;
+        i32::from(count).clamp(1, 4)
     };
     if index >= count as u32 {
         return Err(Decline::Layout);

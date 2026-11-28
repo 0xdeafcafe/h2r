@@ -113,6 +113,10 @@ crate::layout! {
         /// Full replication entity index, or all ones until attachment
         /// (`0x000b7e78` initialises it, `0x0009dea0` attaches a unit).
         ENTITY entity @ 0xd4: u32,
+        /// The render-state cache handle (salt in the high half, slot in the
+        /// low; all ones for none): the draw's lighting lives in that cache
+        /// record (`0x0003ddd0`).
+        RENDER_STATE render_state @ 0xcc: u32,
         /// Body vitality, 1.0 full. `object_get_health` (`0x002a1a20`)
         /// returns it, 0 instead while [`DEPLETED`] is set.
         HEALTH health @ 0xec: f32,

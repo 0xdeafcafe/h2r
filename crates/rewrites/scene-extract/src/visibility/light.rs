@@ -308,6 +308,7 @@ mod tests {
         m.w(header + 0x24, stride);
         m.w(header + 0x38, end);
         m.w(header + 0x44, data);
+        m.w(header + 0x48, header + 0x800);
     }
 
     /// Object `index` (salt 1): its main sphere far away, its second
@@ -315,6 +316,7 @@ mod tests {
     fn object(m: &mut Mem, index: u32, centre: [f32; 3]) {
         let (slot, body) = (0xa100 + 12 * index, 0xb000 + 0x100 * index);
         m.w(slot, 1);
+        m.w(0xa800, m.0.get(&0xa800).copied().unwrap_or(0) | 1 << index);
         m.w(slot + 8, body);
         for (i, v) in centre.into_iter().enumerate() {
             m.f(body + 0x30 + 4 * i as u32, 1000.0);

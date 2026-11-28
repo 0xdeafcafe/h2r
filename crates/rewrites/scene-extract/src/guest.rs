@@ -48,6 +48,21 @@ pub fn with_objects<R>(mem: &dyn GuestRead, f: impl FnOnce(&dyn guest_layout::Me
     out.expect("f ran")
 }
 
+/// Runs `f` over the live object `handle` names, with the memory its view
+/// reads: `None` for a stale or absent handle, an object with no body or a
+/// fault, else what `f` answers.
+pub fn with_object<R>(
+    mem: &dyn GuestRead,
+    handle: u32,
+    f: impl for<'a> FnOnce(&'a dyn guest_layout::Mem, sim_state::ObjectView<'a, dyn guest_layout::Mem + 'a>) -> Option<R>,
+) -> Option<R> {
+    with_objects(mem, |pool| {
+        let view = sim_state::object(pool, sim_state::ObjectId(handle)).ok()??;
+        (view.body().addr != 0).then_some(())?;
+        f(pool, view)
+    })
+}
+
 /// [`with_objects`] for the players.
 pub fn with_players<R>(mem: &dyn GuestRead, f: impl FnOnce(&dyn guest_layout::Mem) -> R) -> R {
     let (mut f, mut out) = (Some(f), None);
