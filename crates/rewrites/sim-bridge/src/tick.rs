@@ -397,16 +397,16 @@ mod tests {
         );
     }
 
-    /// Every hook kind on `GAME_TICK` stays in its place around the driver:
-    /// before the body, after it, and the observers outside both.
+    /// Every row kind sits in its place around the driver: the observers and
+    /// `before` rows at the start, the `after` rows and observers at the end.
     #[test]
-    fn existing_tick_hooks_still_fire() {
+    fn existing_tick_rows_keep_their_places() {
         let hooked = hooks::from_fn("tick-hooks", |b: &mut Builder| {
-            let p = &points::GAME_TICK;
-            b.raw().observe_before(p, "obs-before", |_| {});
-            b.raw().before(p, "before", |_| Ok(Flow::Continue));
-            b.raw().after(p, "after", |_| Ok(()));
-            b.raw().observe_after(p, "obs-after", |_| {});
+            b.tick().observe_before("obs-before", |_| {});
+            b.tick().before("before", |_| Ok(hooks::TickFlow::Continue));
+            b.tick().after("after", |_| Ok(()));
+            b.tick().observe_after("obs-after", |_| {});
+            b.tick().observe_after("mid", |_| {}).after_row("hud");
             Ok(())
         });
         let mut r = hooks::Registry::new(hooks::Switches::parse("").unwrap());
@@ -416,9 +416,15 @@ mod tests {
         let text = plan.text();
         assert!(
             text.contains(
-                "0x00137fe0 GAME_TICK: observe_before [tick-hooks:obs-before] -> before [tick-hooks:before] \
-                 -> implement sim-tick:tick driver -> after [tick-hooks:after] \
-                 -> observe_after [tick-hooks:obs-after]\n"
+                "0x00137fe0 GAME_TICK: implement sim-tick:tick driver\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "tick start: observe_before [tick-hooks:obs-before] -> before [tick-hooks:before]\n\
+                 tick after hud: observe_after [tick-hooks:mid]\n\
+                 tick end: after [tick-hooks:after] -> observe_after [tick-hooks:obs-after]\n"
             ),
             "{text}"
         );
