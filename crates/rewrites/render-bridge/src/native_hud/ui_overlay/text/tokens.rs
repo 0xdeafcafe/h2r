@@ -754,6 +754,7 @@ mod tests {
     fn a_string_the_table_lacks_is_the_empty_one_and_no_tag_writes_nothing() {
         let mut m = locale(&[0x0600_00b8], &["Rockets"]);
         m.0.insert(EMPTY_STRING & !3, 0);
+        m.0.insert(SESSION_ON & !3, 0);
         assert_eq!(write(&m, 0xe40b, 0x0022_d62b), Ok(Vec::new()));
         m.0.insert(SCREENS, 0);
         assert_eq!(write(&m, 0xe40e, 0x0022_d67c), Ok(Vec::new()));
@@ -792,7 +793,8 @@ mod tests {
         assert_eq!(write(&m, 0xe42d, 0x0022_da65), Ok(Vec::new()));
         m.0.insert(0x2000 + HUD_SCORES, 0x3000);
         for (unit, at) in [(0xe42d, 0x1bc), (0xe42e, 0x208), (0xe42f, 0x134), (0xe430, 0x176)] {
-            for (i, u) in format!("s{unit:x}").encode_utf16().enumerate() {
+            // The string and the terminator the record ends it with.
+            for (i, u) in format!("s{unit:x}").encode_utf16().chain([0]).enumerate() {
                 let a = 0x3000 + at + 2 * i as u32;
                 *m.0.entry(a & !3).or_insert(0) |= u32::from(u) << ((a & 2) * 8);
             }

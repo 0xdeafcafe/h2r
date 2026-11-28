@@ -391,6 +391,9 @@ mod tests {
         let mut m = other_mem();
         for (a, v) in [
             (native_render::effect_material::RESIDENT_STAMP, 5),
+            // The level bounds the lookup picks level 0 under.
+            (tc::LEVEL_ONE, 1.0f32.to_bits()),
+            (tc::LEVEL_TWO, 2.0f32.to_bits()),
             (RAMP_IMAGE + 0x50, 0),
             (RAMP_IMAGE + 0xc, 0x0200_0000),
             (RAMP_IMAGE + 0x58, 1.0f32.to_bits()),

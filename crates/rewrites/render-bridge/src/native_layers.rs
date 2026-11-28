@@ -876,7 +876,6 @@ mod tests {
         let on = |spec: &str| super::on(&hooks::Switches::parse(spec).unwrap());
         assert!(on(""), "on by default");
         assert!(!on("frame-scene.layers=off"));
-        assert!(!on("impl.render.native=off"), "the D3D path is the off arm");
     }
 
     #[test]

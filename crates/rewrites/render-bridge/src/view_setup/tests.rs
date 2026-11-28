@@ -46,7 +46,8 @@ impl Host for Device {
         true
     }
     fn bound(&self) -> Option<[u32; 8]> {
-        None
+        // The host holds the zeroed viewport the prelude restores.
+        Some([0; 8])
     }
     fn render_state(&self, _: &mut dyn GuestMemory, slot: u32, value: u32) -> bool {
         if self.refuse_states {
