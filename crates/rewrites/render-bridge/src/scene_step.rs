@@ -420,6 +420,21 @@ pub fn begin(mem: &dyn GuestMemory, present: Option<&Arc<dyn PresentObserver>>) 
     });
 }
 
+/// Append an overlay camera without gathering a BSP or inheriting a world layer.
+pub(crate) fn overlay_view(mem: &dyn GuestMemory, record: u32) {
+    use scene_extract::{layout::camera, visibility::view};
+    let m = Ro(mem);
+    let mut cam = camera::read(&m, record)
+        .unwrap_or_else(|| panic!("one_frame: unreadable menu camera at {record:#x}"));
+    let lens = view::LensInputs::read(&m)
+        .unwrap_or_else(|why| panic!("one_frame: menu projection: {}", why.name()));
+    cam.projection_xy = Some(view::projection_terms(cam.fov, cam.viewport, &lens));
+    let key = ViewKey { kind: ViewKind::Alternate, player: u8::MAX, view: 0 };
+    with_step(|step| {
+        step.builder.open_view(key, cam).expect("one_frame: menu scene is closed");
+    });
+}
+
 /// The open view's camera at a base-layer layer 3, opening the view
 /// (camera, visible clusters, world state) when none is open for the
 /// current guest view and camera. `None` when the render camera does

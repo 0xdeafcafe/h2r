@@ -310,8 +310,12 @@ code at `0x13d24` (in `0x13cd0`) and teardown at `0x3fc611`, release device
 ## Brightness and gamma
 
 The brightness setting builds a 768-byte gamma ramp (256 red, 256 green, 256
-blue) in the view begin `0x12a50` (`render_bridge::display`, an `implement`
-hook; the retail code loaded it through the miniport `0x3ff5c6`). The ramp is
+blue) in `render_bridge::display::begin_frame`. Both the Rust frame and the
+view begin entry `0x12a50` use this body. It advances the cache clocks,
+retires target cache blocks and clears the display reset and noise latches.
+The native graph owns the render targets.
+
+The ramp is
 `(i / 255) ^ brightness * 255` per channel; the brightness is the view's
 setting, faded toward `0x4e673c` by `0x4e6738` at 640 x 480 with one player,
 and 1 below 0.1. The ramp is kept in `frame_types::display`; the present

@@ -92,7 +92,9 @@ pub mod frame_wait;
 pub mod device_state;
 pub mod guest_entries;
 pub mod game_random;
+#[cfg(feature = "native-render")]
 pub mod one_frame;
+#[cfg(feature = "native-render")]
 pub mod render_frame;
 pub mod producers;
 pub mod rasterizer;
@@ -117,6 +119,7 @@ pub const GPU_GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("layer_build", native_world::LAYER_BUILD_GUEST_CALLS),
     ("pass_setup", pass_setup::GUEST_CALLS),
     ("regions", native_scene_lists::REGION_GUEST_CALLS),
+    ("one_frame", one_frame::GUEST_CALLS),
     ("render_frame", render_frame::GUEST_CALLS),
     ("light_gather::frame", engine::render::light_gather::frame::GUEST_CALLS),
     (

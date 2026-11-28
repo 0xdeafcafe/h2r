@@ -253,7 +253,11 @@ fn loop_present(me: &RenderFrame, cpu: &mut CpuAbi, ctx: &mut ExecCtx) -> Result
         }
         cpu.eax = me.present(&mut *mem).map_err(fault)?.eax;
     }
-    crate::frame_wait::swapped();
+    if crate::scene_step::open_identity().is_some() {
+        crate::scene_step::seal();
+    } else {
+        crate::frame_wait::swapped();
+    }
     me.stats.loop_presents.fetch_add(1, Ordering::Relaxed);
     ctx.memory().ret(cpu, 8)
 }

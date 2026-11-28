@@ -10,9 +10,9 @@
 //! |---|---|---|
 //! | `0x12a50..0x12af4` | the record to `0x485898..0x4858ac`; the clip range `0x485adc`/`0x485ae0` from `0x485ad8`/`0x485ad4` | [`begin_words`] |
 //! | `0x12af4..0x12b6e` | `0x485ad4`/`0x485ad8` from the view's setting `0x5093e0` (`+0x190`, `+0x194`) or `0x467014`/`0x467018` | [`begin_words`] |
-//! | `0x12b6e..0x12b7d` | `0x206a0`, `0x12dd80`, `0x12c600`, `0x1de50` | the same calls |
-//! | `0x12b82..0x12ba3` | with `[0x5093bc]` and `[0x485aa0]` bit 0: `0x14980`, `0x14600`, the latch cleared | the same calls |
-//! | `0x12baa..0x12bb1` | `[0x4b8478] = 0`, `SetRenderState_Dxt1NoiseEnable(0)` | the same call |
+//! | `0x12b6e..0x12b7d` | `0x206a0`, `0x12dd80`, `0x12c600`, `0x1de50` | cache upkeep and target retirement |
+//! | `0x12b82..0x12ba3` | with `[0x5093bc]` and `[0x485aa0]` bit 0: `0x14980`, `0x14600`, the latch cleared | the graph owns the targets |
+//! | `0x12baa..0x12bb1` | `[0x4b8478] = 0`, `SetRenderState_Dxt1NoiseEnable(0)` | clear the noise latch |
 //! | `0x12bb6..0x12d0d` | the brightness: the setting at the view's `+0x3f8`, faded toward `0x4e673c` by `0x4e6738` at 640 x 480, then the gamma ramp `(i / 255) ^ brightness * 255` for each channel | [`brightness`], [`ramp`] |
 //! | `0x12d1d..0x12d39` | the four latch bytes, `0x22850` | the same |
 //!
@@ -84,11 +84,8 @@ mod at {
 
 /// Guest functions the begin calls, in order.
 mod calls {
-    pub const BEFORE: [u32; 4] = [0x0002_06a0, 0x0012_dd80, 0x0012_c600, 0x0001_de50];
-    pub const RELEASE: u32 = 0x0001_4980;
-    pub const RESET: u32 = 0x0001_4600;
-    /// `D3DDevice_SetRenderState_Dxt1NoiseEnable`, stdcall(value).
-    pub const NOISE: u32 = 0x003f_57a0;
+    pub const BEFORE: [u32; 3] = [0x0002_06a0, 0x0012_dd80, 0x0012_c600];
+    pub const FREE_CACHE_BLOCK: u32 = 0x0012_d520;
     /// The lightmap cycle's step.
     pub const CYCLE: u32 = 0x0002_2850;
     pub const LOADING_STATE: u32 = 0x0012_bf40;
@@ -100,10 +97,7 @@ pub const GUEST_CALLS: &[u32] = &[
     calls::BEFORE[0],
     calls::BEFORE[1],
     calls::BEFORE[2],
-    calls::BEFORE[3],
-    calls::RELEASE,
-    calls::RESET,
-    calls::NOISE,
+    calls::FREE_CACHE_BLOCK,
     calls::CYCLE,
     calls::LOADING_STATE,
     calls::PERSIST_TAIL,
@@ -133,9 +127,21 @@ fn clamp_depth(x: f32) -> f32 {
 /// `0x12a50..0x12b6e`: the record copied, the clip range and the two clip
 /// words set.
 pub fn begin_words(m: &mut dyn GuestMemory, record: u32) -> Result<(), MemFault> {
-    for i in 0..6 {
-        let word = m.u32(record.wrapping_add(4 * i))?;
-        m.set_u32(at::RECORD_COPY + 4 * i, word)?;
+    let words = read_words(m, record)?;
+    apply_words(m, words)
+}
+
+fn read_words(m: &dyn GuestMemory, record: u32) -> Result<[u32; 6], MemFault> {
+    let mut words = [0; 6];
+    for (i, word) in words.iter_mut().enumerate() {
+        *word = m.u32(record.wrapping_add(4 * i as u32))?;
+    }
+    Ok(words)
+}
+
+fn apply_words(m: &mut dyn GuestMemory, words: [u32; 6]) -> Result<(), MemFault> {
+    for (i, word) in words.into_iter().enumerate() {
+        m.set_u32(at::RECORD_COPY + 4 * i as u32, word)?;
     }
     let (near, far) = (m.f32(at::NEAR)?, m.f32(at::FAR)?);
     let inverse = 1.0f32 / far;
@@ -212,21 +218,60 @@ fn update_brightness(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     Ok(())
 }
 
-/// The view begin's body (`0x00012a50`, EAX = the record).
+/// Retire Halo's cache allocations from the target table (0x1de50).
+/// Native passes own their uploaded data, so a submitted pass holds no
+/// guest cache block busy. The graph allocates its held image on copy.
+async fn retire_targets(cx: &Cx) -> Result<(), EntryError> {
+    for base in (0x004b_4b58..0x004b_6280).step_by(0x98) {
+        let (block, retiring) = cx.read(|m| {
+            Ok::<_, MemFault>((m.u32(base + 0x88)?, m.u8(base + 0x95)? != 0))
+        })?;
+        if (retiring && block == 0) || (!retiring && block != 0) {
+            continue;
+        }
+        if retiring {
+            cx.call(GuestCall::new(calls::FREE_CACHE_BLOCK).esi(block)).await?;
+        }
+        cx.write(|m| {
+            for offset in [0x80, 0x84, 0x88, 0] {
+                m.set_u32(base + offset, 0)?;
+            }
+            m.set_u8(base + 0x95, 0)
+        })?;
+    }
+    cx.write(|m| {
+        let display = m.u32(0x0051_0c50)?;
+        let mode = m.u32(0x004b_9970)?;
+        if (display == 0 || m.u8(display + 5)? == 0)
+            && (mode == u32::MAX || mode == 0)
+            && m.u32(0x004b_5690)? != 0
+        {
+            m.set_u8(0x004b_569d, 1)?;
+        }
+        Ok::<_, MemFault>(())
+    })?;
+    Ok(())
+}
+
+/// The view begin's body (0x12a50, EAX = the record).
 pub async fn view_begin(cx: Cx) -> Result<Ret, EntryError> {
-    let record = cx.entry().eax;
-    cx.write(|m| begin_words(m, record))?;
+    let words = cx.read(|m| read_words(m, cx.entry().eax))?;
+    begin_frame(&cx, words).await
+}
+
+/// Begin a native frame from the six words the view entry builds.
+pub(crate) async fn begin_frame(cx: &Cx, words: [u32; 6]) -> Result<Ret, EntryError> {
+    cx.write(|m| apply_words(m, words))?;
     for target in calls::BEFORE {
         cx.call(GuestCall::new(target)).await?;
     }
-    let reset = cx.read(|m| Ok::<_, MemFault>(m.u8(at::RESET_LATCH)? != 0 && m.u32(at::PRESENTS)? & 1 != 0))?;
-    if reset {
-        cx.call(GuestCall::new(calls::RELEASE)).await?;
-        cx.call(GuestCall::new(calls::RESET)).await?;
-        cx.write(|m| m.set_u8(at::RESET_LATCH, 0))?;
-    }
-    cx.write(|m| m.set_u32(at::NOISE_LATCH, 0))?;
-    cx.call(GuestCall::new(calls::NOISE).args([0])).await?;
+    retire_targets(cx).await?;
+    cx.write(|m| {
+        if m.u8(at::RESET_LATCH)? != 0 && m.u32(at::PRESENTS)? & 1 != 0 {
+            m.set_u8(at::RESET_LATCH, 0)?;
+        }
+        m.set_u32(at::NOISE_LATCH, 0)
+    })?;
     cx.write(update_brightness)?;
     cx.write(|m| {
         for a in at::END_CLEAR {
@@ -441,6 +486,7 @@ mod tests {
         frame_types::display::clear_ramp();
         let mut g = guest();
         g.put_f32(SETTINGS + at::SETTING_BRIGHTNESS, 2.0);
+        g.put_u32(0x004b_4be0, 0x0060_0800).put_u8(0x004b_4bed, 1);
         g.put_u8(at::RESET_LATCH, 1).put_u32(at::PRESENTS, 1);
         let f = |cx: Cx| -> EntryFuture { Box::pin(view_begin(cx)) };
         let regs = Regs { eax: RECORD, esp: STACK, ..Default::default() };
@@ -449,9 +495,10 @@ mod tests {
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         assert_eq!(
             targets,
-            [0x206a0, 0x12dd80, 0x12c600, 0x1de50, calls::RELEASE, calls::RESET, calls::NOISE, calls::CYCLE]
+            [0x206a0, 0x12dd80, 0x12c600, calls::FREE_CACHE_BLOCK, calls::CYCLE]
         );
-        assert_eq!(run.calls[6].args, [0]);
+        assert_eq!(run.calls[3].esi, Some(0x0060_0800));
+        assert_eq!(run.guest.u32(0x004b_4be0).unwrap(), 0);
         assert_eq!(run.guest.u8(at::RESET_LATCH).unwrap(), 0);
         assert_eq!(run.guest.f32(at::LAST).unwrap(), 2.0);
         assert_eq!(frame_types::display::gamma(), Some(ramp(2.0)));

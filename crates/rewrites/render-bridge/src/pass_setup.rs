@@ -20,7 +20,7 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use crate::device_state;
 use crate::native_targets::{self, Arm, Host, unhandled};
 
-pub const GUEST_CALLS: &[u32] = &[points::VERTEX_DECLARATION_BUILD.base];
+pub const GUEST_CALLS: &[u32] = &[guest_layout::points::VERTEX_DECLARATION_BUILD.base];
 
 /// The tag table (16 bytes an entry, the data at `+8`).
 pub const TAGS: u32 = 0x004e_3b44;

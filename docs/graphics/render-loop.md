@@ -25,15 +25,15 @@ what only they reach drop out of the lift.
 | Entry | Guest | Rust |
 |---|---|---|
 | `render_game_views` `0x002234e0` | the view records, `render_views` `0x0002b5d0`, per record `render_game_view` `0x0002b790` or the alternate view `0x0002c790` | the records (`engine::view_records`), the frame counter `0x004ba034`, then the first record's gap |
-| outside view `0x002232a0` | `0x0002c8a0`: view begin, view setup, movie `0x00156040`, UI walk `0x00147af1`, loading text `0x00213f10`, `0x00214940`, view end | gap |
-| loop view `0x0002ca00` (from `0x0012b6f0`) | view setup, draw callback `0x002233a0`, view end | gap |
+| outside view `0x002232a0` | `0x0002c8a0`: view begin, view setup, movie `0x00156040`, UI walk `0x00147af1`, loading text `0x00213f10`, `0x00214940`, view end | full-screen camera and native overlay stages |
+| loop view `0x0002ca00` (from `0x0012b6f0`) | view setup, draw callback `0x002233a0`, view end | full-screen camera and progress overlay |
 | side view `0x0002c560` (from `0x002b0e12`) | a view with its own `render_scene_passes` | gap |
 
 ```text
 render_frame_and_present (Rust)
   world skip 0x00068290 (guest)
   game views -> one_frame::game_views   records, counter, gap
-  or outside -> one_frame               gap
+  or outside -> one_frame               menu camera, movie, UI and loading text
 frame graph walk
   bind SceneColour + SceneDepth, clear (FRAME_TARGETS, FRAME_CLEAR)
   stages from the frame's scene (scene-extract, frame-scene)
@@ -43,14 +43,14 @@ The frame graph owns the frame's targets, binds and clears: its walk
 opens on `FRAME_TARGETS`, cleared with `FRAME_CLEAR`. Views, passes and
 their draws come from the frame's scene.
 
+View begin applies the six display words, retires target allocations and advances resource caches. Game views suspend the borrowed Havok directory while drawing and rebuild it at frame end.
+
 A frame with no producer yet panics, named:
 
 | Panic | Cause |
 |---|---|
 | `one_frame: game view <n>: no scene view build ...` | no Rust view build (camera `0x0002f970`, visibility `0x00040e90`) or stage producers for a game view |
 | `one_frame: alternate view <n> (kind <k>): ...` | no producer for the HUD and UI over the views |
-| `one_frame: outside view: ...` | no producer for the menus, the movie or the loading text |
-| `one_frame: loop view 0x0002ca00: ...` | no producer for the frame loop's draw callback |
 | `one_frame: side view 0x0002c560: ...` | no producer for the side view's passes |
 | `one_frame: view records: <refusal>` | `engine::view_records::build` refused the frame |
 

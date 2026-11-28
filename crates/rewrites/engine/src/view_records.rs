@@ -333,6 +333,17 @@ fn camera(s: &mut Shadowed<'_>, name: &'static str, out: u32, observer: u32, spa
     Ok(())
 }
 
+/// The full-screen menu camera built by the outside view and frame loop.
+pub fn menu_camera(m: &mut dyn GuestMemory, out: u32) -> std::result::Result<(), Refusal> {
+    let mut s = Shadowed::new(m);
+    let rects = s.bytes(SCREEN, 16)?;
+    s.put("menu_rects", out + record::VIEWPORT, &rects)?;
+    camera(&mut s, "menu_camera", out, 0, (1, 1), (1, 1), Mode::from_cw(0x027f))?;
+    let proposal = s.proposal;
+    proposal.apply(m)?;
+    Ok(())
+}
+
 /// `0x0002c490` for `count` views.
 fn split_globals(s: &mut Shadowed<'_>, count: u32) -> Result<()> {
     const N: &str = "split_globals";
