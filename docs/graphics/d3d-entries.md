@@ -297,7 +297,7 @@ still reads a device field faults at that field's offset.
 | `0x14600` frame buffers (also from `0x12b9e`, `0x137f33`) | `0x50935c`, `0x509360`, `0x509364` the surfaces; the textures `0x509354`, `0x509358` over back and display, `0x509368`, `0x50936c` over the depth; `0x509370` the back buffer's header over the depth's `Data` | `AddRef`; the allocations (the headers are the feature's) |
 | `0x18900` state block (from `0x16b10` and two more) | each entry's slot of `D3D__RenderState`; a state from `0x88` stores what its setter (`[0x4038d8 + 4 * state]`) stores | the pushes; the dirty word |
 | `0x1d0e0` default textures | the 2D, volume and cube textures (`0x158f0`, `0x15a60`, `0x159b0`) and their checker texels (`0x0f00`, `0xf0f0`) | `BlockOnResource`; the lock (`0x3fdbc0`: its face offset is ported) |
-| `0x1d3f0` palette | `0x15b10`'s palette, its colours copied from the source | `BlockOnTime` |
+| `0x1d3f0` palette | `0x15b10`'s palette, its colours copied from the source: the kind's entry count from `[0x43e8e8 + 4 * kind]` (32, 64, 128, 256), four bytes each (`0x1d452` shifts it left by two); the default palette at `[0x484dbc]` is kind 3, the 256 bump-map normals at `0x468848` | `BlockOnTime` |
 | `0x141c0` shutdown | the fade record cleared; `0x1e310`, `0x1f2b0`, `0x12c190`, `0x12d970`; `[0x5093b0]`, `[0x509350]` = 0 | the device's release |
 | `0x14980`, `0x14a60`, `0x1d2a0` | the globals cleared | `Release` (the memory of `0x14850`'s and `0x1d0e0`'s textures is not freed; only the shutdown drops them) |
 | `0x1359d0` cache block | `0x12c770`; `+0x50` cleared; the frees (`0x3312fa`) | `Release` of `+0x50` |

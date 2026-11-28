@@ -109,12 +109,39 @@ fn data(out: u32) -> u32 {
     0x0060_0000 + (out & 0xff) * 0x400
 }
 
+/// The default palette is the bump maps' normals (`P8Bump` samples it at
+/// stages 0..2): all 256 entries reach it. Copying the count as bytes
+/// left entries 64..255 zero, which read as the normal (-1, -1, -1) and
+/// drew every bump map's higher indices black.
+#[test]
+fn a_palette_copies_every_entry_of_its_kind() {
+    let mut g = guest();
+    let (at, source, data) = (0x0048_0000, 0x0041_0000, 0x0060_0000);
+    g.set_u32(at + 4, data).unwrap();
+    for (kind, entries) in [(0u32, 32u32), (1, 64), (2, 128), (3, 256)] {
+        g.set_u32(PALETTE_ENTRIES + 4 * kind, entries).unwrap();
+    }
+    for e in 0..257 {
+        g.set_u32(source + 4 * e, 0xff00_0000 | e).unwrap();
+    }
+    palette_fill(&mut g, at, PALETTE_KIND, source).unwrap();
+    let entry = |g: &FakeGuest, e: u32| g.u32(0x8000_0000 | (data + 4 * e)).unwrap();
+    assert_eq!(entry(&g, 0), 0xff00_0000);
+    assert_eq!(entry(&g, 64), 0xff00_0040, "past the first 64 entries");
+    assert_eq!(entry(&g, 255), 0xff00_00ff, "the last entry");
+    assert_eq!(entry(&g, 256), 0, "nothing past the palette");
+    // Kind 0: 32 entries, the 33rd left as it was.
+    palette_fill(&mut g, at, 0, source + 4 * 8).unwrap();
+    let small = (entry(&g, 0), entry(&g, 31), entry(&g, 32));
+    assert_eq!(small, (0xff00_0008, 0xff00_0027, 0xff00_0020));
+}
+
 #[test]
 fn the_start_up_calls_the_games_functions_in_order() {
     let mut g = guest();
     g.set_u32(0x0046_8788, 0x0046_8790).unwrap();
     g.set_u32(0x0046_8790, 0x11).unwrap();
-    g.set_u32(PALETTE_BYTES + 4 * PALETTE_KIND, 4).unwrap();
+    g.set_u32(PALETTE_ENTRIES + 4 * PALETTE_KIND, 1).unwrap();
     g.set_u32(PALETTE_SOURCE, 0x0102_0304).unwrap();
     let f = |cx: Cx| -> EntryFuture { Box::pin(initialize(cx, BLOCK)) };
     let regs = Regs { esp: STACK, ..Default::default() };
