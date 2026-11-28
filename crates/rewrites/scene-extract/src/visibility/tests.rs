@@ -396,7 +396,7 @@ fn views_it_does_not_cover_decline_by_name() {
     let mut m = scene();
     m.w(OPEN_PORTALS, 0);
     assert_eq!(run(&m), Err(Decline::Unread(ReadSite::Address(OPEN_PORTALS))));
-    assert_eq!(Decline::ALL.map(Decline::name).len(), 7);
+    assert_eq!(Decline::ALL.map(Decline::name).len(), 6);
 }
 
 #[test]

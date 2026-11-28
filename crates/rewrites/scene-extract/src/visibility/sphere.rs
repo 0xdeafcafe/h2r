@@ -20,7 +20,6 @@
 //! own BSP.
 
 use super::Decline;
-use super::flood::MAX_REGIONS;
 use super::graph::{Portal, PortalGraph};
 
 /// The image's projection rows (`0x00440b94`): for row `2 · axis +
@@ -134,8 +133,10 @@ pub fn sphere_clusters(
 /// `0x00132d60`: the sphere mode's clusters. None outside the structure
 /// (`start` is `0xffff`); the start cluster alone when the radius is not
 /// above `flood_min` (the float at `0x0045dbd8`, read each frame); else the
-/// flood, clamped to [`CAPACITY`]. More than [`MAX_REGIONS`] would run the
-/// guest's region list into what follows it: that declines.
+/// flood, clamped to [`CAPACITY`]. `0x00132d60` makes a region of each
+/// with no check against the region list's 128 (`super::flood::MAX_REGIONS`),
+/// so neither does this: past 128 the guest's records run on into its
+/// region index list and windows, which nothing here copies.
 pub fn view_clusters(
     graph: &PortalGraph,
     rows: &Rows,
@@ -149,15 +150,11 @@ pub fn view_clusters(
     }
     // `comiss radius, min` then `jbe`: a NaN radius takes the single
     // cluster.
-    let clusters = if radius > flood_min {
-        sphere_clusters(graph, rows, start, centre, radius, CAPACITY)?
+    if radius > flood_min {
+        sphere_clusters(graph, rows, start, centre, radius, CAPACITY)
     } else {
-        vec![start]
-    };
-    if clusters.len() > MAX_REGIONS {
-        return Err(Decline::Overflow);
+        Ok(vec![start])
     }
-    Ok(clusters)
 }
 
 #[cfg(test)]
@@ -206,6 +203,11 @@ pub(crate) mod tests {
         assert_eq!(v(1, f32::NAN).unwrap(), [1]);
         assert_eq!(v(0xffff, 1.0).unwrap(), Vec::<u16>::new());
         assert_eq!(v(9, 1.0), Err(Decline::layout()));
+        // A sphere over a corridor of 201 rooms reaches all of them: past
+        // the region list's 128, up to the flood's capacity.
+        let long = corridor(&[0.0; 200]);
+        let all = view_clusters(&long, &ROWS, 0, [400.0, 0.0, 0.0], 500.0, 0.5).unwrap();
+        assert_eq!(all, (0..=200).collect::<Vec<u16>>());
         let mut bad = ROWS;
         bad[0][0] = 3;
         assert_eq!(
