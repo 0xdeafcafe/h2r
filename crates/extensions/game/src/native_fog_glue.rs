@@ -118,10 +118,9 @@ pub fn load<R: std::io::Read + std::io::Seek>(
             Ok(mut lib) => {
                 let mut refused: HashMap<String, usize> = HashMap::new();
                 let mut rigid_refused: HashMap<String, usize> = HashMap::new();
-                // Every material resolved first: whether any pass of the
-                // layer sets a cull other than the layer's start decides
-                // whether a pass that leaves it unset can be drawn
-                // (`fog_gpu::layer_sets_other_cull`).
+                // Every material resolved first. A pass that leaves the
+                // cull unset draws with the one the draw before it left
+                // (`fog_gpu::RunningCull`).
                 let resolved: Vec<(u16, TagId, Result<tags::material::Material, String>)> = materials
                     .iter()
                     .filter_map(|&m| {
@@ -146,10 +145,6 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                     // The fog set binds 2D stage images only.
                     normalization: None,
                     implementation: Some(usize::from(LOADED_IMPLEMENTATION)),
-                    layer_cull: !resolved
-                        .iter()
-                        .filter_map(|(_, _, mat)| mat.as_ref().ok())
-                        .any(|mat| fog_gpu::layer_sets_other_cull(mat, native_render::fog::FOG_LAYER)),
                 };
                 for (m, shader, mat) in resolved {
                     if mat.as_ref().is_ok_and(|mat| fog_gpu::layer_has_choice(mat, native_render::fog::FOG_LAYER)) {

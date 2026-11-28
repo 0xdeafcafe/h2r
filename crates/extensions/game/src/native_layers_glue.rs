@@ -247,9 +247,12 @@ impl LayerViewPass {
     fn draws(&self, t: &ExternalAttachments, view: &ViewInputs) -> Result<ExternalDraws, &'static str> {
         let texaccum = crate::native_objects_glue::texaccum_level(t, self.texaccum.map(|t| t.size))?;
         let mut out = ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() };
+        // The structure runs carry the cull from one to the next
+        // (`fog_gpu::RunningCull`).
+        let mut cull = native_render::fog_gpu::RunningCull::layer_start();
         for run in &self.runs {
             let draws = match run {
-                LayerRun::World(selected) => self.world_run(t, view, selected)?,
+                LayerRun::World(selected) => self.world_run(t, view, selected, &mut cull)?,
                 LayerRun::Objects(draws) => self.object_run(t, view, draws, texaccum, None, None)?,
             };
             out.ranges += draws.ranges;
@@ -260,16 +263,18 @@ impl LayerViewPass {
         Ok(out)
     }
 
-    /// One run of structure parts, from the world's layer set, unculled.
+    /// One run of structure parts, from the world's layer set, unculled,
+    /// from the cull the runs before it left (`cull`).
     fn world_run(
         &self, t: &ExternalAttachments, view: &ViewInputs, selected: &[(Owner, u8)],
+        cull: &mut native_render::fog_gpu::RunningCull,
     ) -> Result<ExternalDraws, &'static str> {
         let ready = self.ready.as_ref().ok_or("world geometry unavailable")?;
         let mut guard = ready.gpu();
         let gpu = guard.as_mut().ok_or("world geometry unavailable")?;
-        gpu.layer_draws(
+        gpu.layer_draws_from(
             self.layer, &t.device, t.color_format, t.depth_format, t.size, selected, view,
-            &self.fogs, &self.stencil, &self.samples,
+            &self.fogs, &self.stencil, &self.samples, cull,
         )
     }
 
@@ -391,6 +396,9 @@ impl LayerViewPass {
         };
         let mut writes = Vec::new();
         let mut recorded = Vec::with_capacity(segments.len());
+        // The unculled structure runs carry the cull from one to the next,
+        // as `culled_layer_draws` does (`fog_gpu::RunningCull`).
+        let mut cull = native_render::fog_gpu::RunningCull::layer_start();
         let (mut ranges, mut count) = (0, 0);
         for s in &segments {
             let mut out = ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() };
@@ -414,7 +422,7 @@ impl LayerViewPass {
                         }
                         match culled.as_mut() {
                             Some(world) => world.next().ok_or("a structure run drew nothing")?,
-                            None => self.world_run(t, view, parts)?,
+                            None => self.world_run(t, view, parts, &mut cull)?,
                         }
                     }
                     LayerRun::Objects(draws) => {

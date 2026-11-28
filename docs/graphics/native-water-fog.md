@@ -63,7 +63,7 @@ The world layers' load (`layers_load::load_with`: 1, 2, 5, 7, 8, 15, 17 and 20) 
 | `Look: EngineStates` | engine-driven states from a source other than the instance's |
 | `Compile` with a sampler cause (`LayerRefusal::name`) | an animation the sampler cannot apply: render or stage state, a missing texture transform field, a frame under a size constant |
 | `DeviceState`, `NoFinalCombiner` | bump-env, BRDF or reflection texture modes; no final combiner of its own |
-| `State`, `InheritsCull` | blend or depth left to the previous draw; an unset cull in a layer that sets another |
+| `State` | blend or depth left to the previous draw |
 | `Compile: per-draw engine inputs` | inputs evaluated per draw (lighting, object functions) |
 
 The fog pass draws before layer 6 and touches no target but the bound one. The water edge blend reads the alpha of the bound target (the teardown clears it after), so its native pass runs inside the wrapper's window, before `0x0003c3c0`'s clear. The pass is issued at the next D3D entry, and the teardown's clear is an entry.
@@ -153,9 +153,17 @@ The load compiles implementation 2 (`native_fog_glue::LOADED_IMPLEMENTATION`, th
 
 #### The cull
 
-`fog_gpu::Selection::layer_cull`. A pass that leaves `CULLMODE` unset draws with the cull the layer starts with. The shader draw begin (`0x0001bbf0`) runs the layer setup on the first draw after a layer draw (byte `0x004670bc`), which calls `0x003f53d0` and `0x003f5450` with `0x900` (`SET_CULL_FACE_ENABLE` `0x40308`, `SET_FRONT_FACE` `0x403a0`). `CULLMODE` and `FRONTFACE` are both `CW` (`fog_gpu::layer_cull`; `RenderState`'s own default is `CCW`).
+`fog_gpu::RunningCull`. A pass that leaves `CULLMODE` unset draws with the cull the draw before it left. The shader draw begin (`0x0001bbf0`) runs the layer setup on the first draw after a layer draw (byte `0x004670bc`), which calls `0x003f53d0` and `0x003f5450` with `0x900` (`SET_CULL_FACE_ENABLE` `0x40308`, `SET_FRONT_FACE` `0x403a0`). `CULLMODE` and `FRONTFACE` are both `CW` (`fog_gpu::layer_cull`; `RenderState`'s own default is `CCW`).
 
-Nothing restores the cull between draws, so a later unset pass inherits what an earlier pass set. The load therefore admits an unset pass only when no implementation of any pass of that layer, in any world material, sets `CULLMODE` or `FRONTFACE` to something else (`fog_gpu::layer_sets_other_cull`; `restore_states` are not credited with putting it back). A whole-layer native pass starts from the layer setup. The world layers (`layers_load`: 1, 5, 7, 8 and 20) apply the same rule.
+Nothing restores the cull between draws, so a later unset pass inherits what an earlier pass set.
+
+| Step | Cull |
+|---|---|
+| Layer start (`RunningCull::layer_start`) | `CW` / `CW`: the front culled |
+| A pass that sets `CULLMODE` | its own; it becomes the running cull |
+| A pass that leaves it unset (`FogPass::inherits_cull`) | the running cull |
+
+The set walks its packets in draw order: items in the order given (layer 15's sorted), each item's passes in order. A layer drawn in several structure runs carries one running cull through them (`GpuWorld::layer_draws_from`, `culled_layer_draws`); object runs between them are not credited with changing it. An inheriting pass has a pipeline for each cull it can meet: the start and every cull a pass of the set sets (`fog_gpu::met_culls`, keyed by `program::WorldPipelines`' cull). The fog (16), the water edge blend (6) and the world layers (`layers_load`) all draw this way.
 
 #### The fog state
 

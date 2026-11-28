@@ -291,13 +291,16 @@ impl WaterSet {
     ) -> bool {
         if self.ready_formats.contains(&(color, depth)) { return true; }
         let stencil = wgpu::StencilState::default();
+        let met = crate::fog_gpu::met_culls(self.materials.values().flat_map(|m| m.passes.iter().map(|(g, state, _)| (g, state))));
         let mut ready = true;
         for m in self.materials.values_mut() {
             for (g, state, rigid) in &mut m.passes {
-                if let Some(r) = rigid {
-                    ready &= r.pipelines.prepare(device, color, depth, Some(state), None, &stencil, usage);
+                for cull in crate::fog_gpu::pipeline_culls(&g.program, &met) {
+                    if let Some(r) = rigid {
+                        ready &= r.pipelines.prepare(device, color, depth, Some(state), cull, &stencil, usage);
+                    }
+                    ready &= g.pipelines.prepare(device, color, depth, Some(state), cull, &stencil, usage);
                 }
-                ready &= g.pipelines.prepare(device, color, depth, Some(state), None, &stencil, usage);
             }
         }
         // Only an admission check observes the frame boundary. Direct rendering
@@ -388,6 +391,9 @@ impl WaterSet {
     ) -> Result<Vec<WaterItem>, &'static str> {
         let mut groups: HashMap<(u16, Option<LightmapKey>), Vec<wgpu::BindGroup>> = HashMap::new();
         let stencil = wgpu::StencilState::default();
+        // A pass that leaves the cull unset draws with the one the pass
+        // before it left, from the layer's start.
+        let mut cull = crate::fog_gpu::RunningCull::layer_start();
         let mut items = Vec::new();
         for key in selected {
             let &(first, count, lightmap, material) = self.parts.get(key).ok_or("a selected water part did not bind")?;
@@ -412,9 +418,10 @@ impl WaterSet {
                         (&r.pipelines, &r.uniforms, Some(r.offset(i).ok_or("a water placement has no slot")?))
                     }
                 };
-                let pipeline = pipelines.get(color_format, depth_format, &wgpu::StencilState::default(), None).ok_or("a water pipeline is not made")?;
+                let pass_cull = cull.draw(g.program.inherits_cull, state);
+                let pipeline = pipelines.get(color_format, depth_format, &wgpu::StencilState::default(), pass_cull).ok_or("a water pipeline is not made")?;
                 items.push(WaterItem {
-                    key: described_pipeline(WATER_PROGRAM, color_format, depth_format, Some(state), None, stencil.clone()),
+                    key: described_pipeline(WATER_PROGRAM, color_format, depth_format, Some(state), pass_cull, stencil.clone()),
                     pipeline: pipeline.clone(),
                     uniforms: uniforms.clone(),
                     offset,
