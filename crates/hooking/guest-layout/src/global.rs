@@ -56,9 +56,16 @@ crate::globals! { GLOBALS;
     /// Pointer to the players datum array (`0x21c`-byte
     /// [`crate::player::Player`]s).
     PLAYERS @ 0x004e_8c24; "docs/live/live-gamestate.md";
+    /// Pointer to the first-person state: four local users' blocks of
+    /// `0x20cc` bytes (`first_person` phase `0x00165dc1`), each holding the
+    /// user's unit at `+4` and two `0x1010`-byte weapon slots from `+0x10`.
+    FIRST_PERSON @ 0x004e_9bc8; "docs/engine/sim-world.md";
     /// Pointer to the objects datum array (`0xc`-byte
     /// [`crate::object::ObjectHeader`]s).
     OBJECTS @ 0x004e_0300; "docs/formats/objects.md";
+    /// Pointer to the lights datum array (`0x110`-byte elements, the salt
+    /// first: docs/engine/object-update.md, "Slice 5 bodies").
+    LIGHTS @ 0x004e_030c; "docs/engine/object-update.md";
     /// Pointer to the loaded scenario tag (`scnr`): player starting
     /// locations at `+0x100` (count) and `+0x104`, `0x34` each.
     SCENARIO @ 0x004e_0350; "docs/editor/scenario-editor.md";

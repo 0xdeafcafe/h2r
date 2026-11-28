@@ -2,9 +2,10 @@
 
 Status: `crates/rewrites/sim-world` is built with unit tests. Sound
 (`sim_sound::instances::Sounds`) and the object table
-(`sim_objects::ObjectTable`) are on its pools: the process's `World`
-(`sim_bridge::world::WORLD`) holds both at boot, and no other store is
-filled.
+(`sim_objects::ObjectTable`) are on its pools, and the Havok heap
+(`sim_havok::heap::Heap`) is its physics store: the process's `World`
+(`sim_bridge::world::WORLD`) holds all three at boot, and no other store
+is filled.
 
 The native simulation keeps its state in a Rust `World`, and that is the
 truth ([sim-rewrite.md](sim-rewrite.md)). The crate is pure: it depends on
@@ -80,6 +81,11 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | sound | `sim_sound::instances::Sounds` ([sound-instances.md](sound-instances.md)) | instances (384), loops (128), starts (16), and the chooser | `sim_bridge::sim_sound::entries::SoundTable`, every run; the `World` holds it as `world::SoundStore` |
 | objects | `sim_objects::ObjectTable` (`crates/rewrites/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | `sim_bridge::world::OBJECT_TABLE`; the `World` holds it as `world::ObjectStore` |
 | ext | `sim_world::ext::State` (`crates/rewrites/sim-world/src/ext`) | the rules VM and Forge records, and one copy of both per checkpoint slot | `sim_world::ext::global`; the `World` holds it as `ext::store::ExtStore`, attached by `sim_bridge::world` |
+| lights | `sim_objects::LightTable` (`crates/rewrites/sim-objects/src/lights.rs`) | the lights array (`[4e030c]`, `0x110`-byte elements), each slot the element bytes | `sim_bridge::world::LIGHT_TABLE`, imported with the objects; the `World` holds it as `world::LightStore` |
+| effects | `sim_objects::EffectTable` (`crates/rewrites/sim-objects/src/effects.rs`) | the effects array (`[4ea93c]`, `0x190`-byte elements), each slot the element bytes | `sim_bridge::world::EFFECT_TABLE`, imported with the objects; the `World` holds it as `world::EffectStore` |
+| scripts | `sim_script::ScriptTable`, holding `hs::vm::VmState` (`crates/rewrites/sim-script/src/table.rs`) | the thread pool (`0x140` slots, salts and allocation cursor kept), each thread's frames, the global cells and the host strings | `sim_script::ScriptRuntime` updates it each tick; the `World` holds it as `sim_script::ScriptStore` |
+| players | `sim_players::PlayersState` (`crates/rewrites/sim-players`) | the players array (16 slots of `0x21c` bytes), the players' globals block (`0x130` bytes), the first-person block (`0x8330` bytes) | `sim_bridge::world::PLAYERS_STATE`; the `World` holds it as `world::PlayersStore` |
+| physics | `sim_havok::heap::Heap` (`crates/rewrites/sim-havok/src/heap.rs`) | none: one byte store, the heap at its retail addresses | `sim_bridge::world::HAVOK_HEAP`; the `World` holds it as `world::PhysicsStore` |
 | test | `Probe` | one | the unit tests |
 
 ### The object table
@@ -108,13 +114,60 @@ pool in the table and the arena returns with its snapshot. Tests:
 `the_object_table_reads_as_the_arena_does` (`sim-state`),
 `the_world_saves_the_object_table_and_restores_it_into_its_table` (`sim-bridge`).
 
+### The players store
+
+`PlayersState` is retail's players array (`players_initialize` `0x0014b4b0`)
+as a `Pool<PlayerRecord>`, with two blocks the simulation owns beside it.
+A record is the datum's bytes after its salt, kept whole, so the retail
+layout (`guest_layout::player::Player`) is the state and the views read the
+offsets it names. Allocation is `datum_new` over the name seed `"pl"`
+(`0x6c70`), so handles match retail's; the save keeps free slots in place.
+
+| Block | Global | Bytes | Holds |
+|---|---|---|---|
+| players' globals | `guest_layout::global::PLAYER_GLOBALS` (`0x4e8c20`) | `0x130` | the local-user map at `+0xc`: four player indices, `-1` for an unmapped user |
+| first-person state | `guest_layout::global::FIRST_PERSON` (`0x4e9bc8`) | `0x8330` | four users' `0x20cc`-byte blocks (`first_person` phase `0x00165dc1`): the unit shown at `+4`, a key at `+8`, two `0x1010`-byte weapon slots from `+0x10` |
+
+Each block keeps the address the guest's allocator gave it, which is state.
+`PlayersState::import` reads the three arrays at the tick's entry and exit
+(`sim_bridge::tick::run`), `scatter` writes them back, and `PlayersMem` shows
+the state to the typed views as guest memory, as `PoolMem` does for objects.
+`sim-state` reads it: `players`, `local_users`, `first_person` and `anim`
+(an object's three animation channels, which live in its body in the objects
+pool, so the animation state is saved with the objects section). Tests:
+`import_reads_the_array_and_its_allocation_state`,
+`scatter_writes_the_state_back_bit_for_bit`, `allocation_follows_datum_new`,
+`players_mem_reads_as_the_arena_does` (`sim-players`),
+`the_players_list_in_slot_order_without_free_slots`,
+`anim_reads_the_manager_channels` (`sim-state`),
+`the_world_saves_the_players_and_restores_them_into_its_state` (`sim-bridge`).
+
 A subsystem whose records live here is the truth for them. Where guest code
 still reads that state, `sim-bridge` is the only place that touches guest
 memory for it: the sound readers are `sim-bridge/src/sim_sound/`.
 
-The physics heap will be a byte store with the retail allocation order kept,
-since Havok is ported bit for bit ([sim-rewrite-havok.md](sim-rewrite-havok.md)).
-Its kind is reserved, and a pool's section already keeps free slots in place.
+### The physics heap
+
+Havok is ported bit for bit ([sim-rewrite-havok.md](sim-rewrite-havok.md)),
+so its state is the heap's bytes at their retail addresses, in retail's
+allocation order. `Heap` holds the memory system's six globals
+(`0x00479888..0x004798a0`: the base, the pool mode and the three pool
+objects) and the block `[base - 8, base + 0x105470)`: the size and offset
+words `0x00146b30` stores below the base, then every pool, world, island,
+body and agent the allocator ([havok-step.md](havok-step.md), "Allocator")
+hands out. A section is `globals | u32 len | bytes`; a base of 0 (no heap
+reserved) has no bytes, and a length or size word other than retail's is
+`Corrupt`.
+
+`sim_bridge::world::import_heap` reads the guest's heap in at the tick's
+exit, after the object table, since the guest's Havok code still writes
+it; `Heap::scatter` gives the writes that put it back. A checkpoint is
+the section plus the machine snapshot, as for the objects. Tests:
+`the_heap_imports_from_its_base_and_scatters_back_byte_for_byte`,
+`a_save_restores_the_same_heap_and_a_bad_one_is_refused_by_name`,
+`no_base_is_an_empty_heap_and_a_fault_or_a_foreign_size_is_none`
+(`sim-havok`), `the_world_saves_the_havok_heap_and_restores_it_into_its_heap`
+(`sim-bridge`).
 
 ## Rules
 

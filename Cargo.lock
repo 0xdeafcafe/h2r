@@ -6669,7 +6669,10 @@ dependencies = [
  "runtime",
  "sim-core",
  "sim-effects",
+ "sim-havok",
  "sim-objects",
+ "sim-players",
+ "sim-script",
  "sim-sound",
  "sim-world",
  "simd",
@@ -6710,6 +6713,7 @@ name = "sim-havok"
 version = "0.1.0"
 dependencies = [
  "sim-core",
+ "sim-world",
  "simd",
  "x87",
 ]
@@ -6720,6 +6724,22 @@ version = "0.1.0"
 dependencies = [
  "guest-layout",
  "sim-core",
+ "sim-world",
+]
+
+[[package]]
+name = "sim-players"
+version = "0.1.0"
+dependencies = [
+ "guest-layout",
+ "sim-world",
+]
+
+[[package]]
+name = "sim-script"
+version = "0.1.0"
+dependencies = [
+ "hs",
  "sim-world",
 ]
 
@@ -6738,6 +6758,7 @@ version = "0.1.0"
 dependencies = [
  "guest-layout",
  "sim-objects",
+ "sim-players",
 ]
 
 [[package]]
