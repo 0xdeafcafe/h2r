@@ -131,6 +131,8 @@ pub(crate) mod testing {
         let mut record = PlayerRecord::default();
         edit(&mut record.bytes[..]);
         state.alloc(record).expect("a free slot");
+        // A game imported the globals: an address of 0 is "no game".
+        state.globals.addr = 0x0050_0000;
         state.globals.bytes[0xc..0x10].copy_from_slice(&0u32.to_le_bytes());
         for user in 1..4 {
             state.globals.bytes[0xc + 4 * user..0x10 + 4 * user].copy_from_slice(&u32::MAX.to_le_bytes());
