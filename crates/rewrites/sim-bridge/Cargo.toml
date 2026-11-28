@@ -45,6 +45,7 @@ map.workspace = true
 [dev-dependencies]
 hs = { workspace = true, features = ["fixture"] }
 ir.workspace = true
+xiso.workspace = true
 
 [lints]
 workspace = true

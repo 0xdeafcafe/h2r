@@ -21,7 +21,7 @@ use guest_layout::DatumHandle;
 use guest_layout::datum::{DatumArray, layout};
 use guest_layout::entry::GuestCall;
 use guest_layout::memory::MemFault;
-use hs::vm::{Answer, Category, EngineError, PendingCall, Vm};
+use hs::vm::{Answer, Category, Cell, EngineError, HsType, PendingCall, StringRef, Vm};
 
 use crate::hs_pool::THREADS;
 
@@ -89,7 +89,12 @@ pub fn mirror(m: &mut dyn GuestMemory, vm: &Vm<'_>) -> Result<(), MemFault> {
 /// Lay out `call`'s frame on its thread's record and return the guest call
 /// of its evaluator. `reserve` is the stack the driver keeps below its
 /// entry.
-pub fn provision(m: &mut dyn GuestMemory, call: &PendingCall, reserve: u32) -> Result<GuestCall, MemFault> {
+pub fn provision(
+    m: &mut dyn GuestMemory,
+    call: &PendingCall,
+    reserve: u32,
+    strings: u32,
+) -> Result<GuestCall, MemFault> {
     let r = record(m, call.thread)?;
     let (root, frame) = (r + ROOT, r + CALL);
     m.set_u32(root + PARENT, 0)?;
@@ -103,7 +108,8 @@ pub fn provision(m: &mut dyn GuestMemory, call: &PendingCall, reserve: u32) -> R
     m.set_u16(frame + CURSOR, 0)?;
     let locals = frame + LOCALS;
     for (i, a) in call.arguments.iter().enumerate() {
-        m.set_u32(locals + 4 * i as u32, a.0)?;
+        let cell = if call.parameters.get(i) == Some(&HsType::STRING.0) { string_address(*a, strings) } else { a.0 };
+        m.set_u32(locals + 4 * i as u32, cell)?;
     }
     let after = locals + 4 * call.arguments.len() as u32;
     m.set_u16(after, call.arguments.len() as u16)?;
@@ -111,6 +117,45 @@ pub fn provision(m: &mut dyn GuestMemory, call: &PendingCall, reserve: u32) -> R
     m.set_u32(r + FRAME, frame)?;
     let handle = (u32::from(call.salt) << 16) | u32::from(call.thread);
     Ok(GuestCall::new(call.evaluate).reserve(reserve).args([u32::from(call.index), handle, 0]))
+}
+
+/// A string argument as the guest holds it: the script-string blob offset
+/// plus the scenario's string-data address (what the load fixup `0x002a0a28`
+/// gives it). Text the engine made has no guest address.
+fn string_address(cell: Cell, strings: u32) -> u32 {
+    match StringRef::from_cell(cell) {
+        StringRef::Script(offset) => strings.wrapping_add(offset),
+        StringRef::Host(_) => unimplemented!("hs_guest: a string made by the engine passed to a guest builtin"),
+    }
+}
+
+/// A string the guest returned as a VM cell: an address inside the
+/// scenario's string data is its blob offset; other text is read out and
+/// interned with [`Vm::host_string`]. The null address and the engine's
+/// empty string (`empty`) are the empty string.
+pub fn string_result(
+    m: &dyn GuestMemory,
+    vm: &mut Vm<'_>,
+    address: u32,
+    strings: u32,
+    empty: u32,
+) -> Result<Cell, MemFault> {
+    let length = vm.scenario().strings().len() as u32;
+    if address >= strings && address - strings < length {
+        return Ok(StringRef::Script(address - strings).cell());
+    }
+    if address == 0 || address == empty {
+        return Ok(Cell::EMPTY_STRING);
+    }
+    let mut text = Vec::new();
+    loop {
+        let byte = m.u8(address.wrapping_add(text.len() as u32))?;
+        if byte == 0 {
+            break;
+        }
+        text.push(byte);
+    }
+    Ok(vm.host_string(&text))
 }
 
 /// The evaluator's answer, read back after its guest call returned.

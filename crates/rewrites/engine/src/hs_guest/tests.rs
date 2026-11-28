@@ -82,7 +82,7 @@ fn a_parked_call_is_laid_out_on_the_mirrored_record_and_answered_from_it() {
     assert_eq!(g.u16(r).unwrap(), call.salt);
     assert_eq!(g.u8(r + CATEGORY).unwrap(), 1, "the global-initializer thread");
 
-    let guest_call = provision(&mut g, &call, 0).unwrap();
+    let guest_call = provision(&mut g, &call, 0, 0).unwrap();
     assert_eq!(guest_call, GuestCall::new(call.evaluate).reserve(0).args([
         u32::from(PROBE),
         (u32::from(call.salt) << 16) | u32::from(call.thread),
@@ -114,4 +114,27 @@ fn a_parked_call_is_laid_out_on_the_mirrored_record_and_answered_from_it() {
     assert_eq!((g.u8(r + CATEGORY).unwrap(), g.u16(r + SCRIPT).unwrap()), (0, 0));
     assert_eq!(g.u32(r + WAKE).unwrap(), 0);
     assert_eq!(g.u32(r + FRAME).unwrap(), r + ROOT);
+}
+
+#[test]
+fn a_string_argument_is_the_string_data_address_plus_its_offset() {
+    let mut g = guest();
+    g.map(0x0090_0000, 0x1000);
+    g.put_u16(DATA, 0x8000).put_u32(BITMAP, 1);
+    let call = PendingCall {
+        index: PROBE,
+        evaluate: 0x0020_0000,
+        expr: hs::Datum(0),
+        thread: 0,
+        salt: 0x8000,
+        return_type: HsType::VOID,
+        node_type: HsType::VOID,
+        parameters: vec![HsType::STRING.0, HsType::SHORT.0],
+        arguments: vec![Cell(0x24), Cell(7)],
+    };
+    let guest_call = provision(&mut g, &call, 0, 0x0090_0000).unwrap();
+    let frame = DATA + ROOT + LOCALS + 4 + LOCALS;
+    assert_eq!(g.u32(frame).unwrap(), 0x0090_0024, "a string is its address");
+    assert_eq!(g.u32(frame + 4).unwrap(), 7, "other types go as they are");
+    assert_eq!(guest_call.target, 0x0020_0000);
 }

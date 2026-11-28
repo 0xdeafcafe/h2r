@@ -4,7 +4,7 @@
 use guest_layout::datum::{DatumArray, layout};
 use guest_layout::{GuestMemory, points};
 use engine::{hs_pool, hs_syntax};
-use hs::Catalog;
+use hs::{Catalog, Scenario};
 use hs::fixture::Tables;
 use hs::vm::mock::{Policy, RecordingEngine};
 use hs::vm::{Cell, HsType, Native, ThreadState, Vm, VmImage};
@@ -17,14 +17,20 @@ use std::collections::BTreeMap;
 // Owned fixture addresses in the test interpreter's flat RAM.
 const ARENA: u32 = 0x0090_0000;
 const SCENARIO: u32 = ARENA + 0x1000;
+/// Up to 320 thread records.
 const THREADS: u32 = ARENA + 0x3000;
-const GLOBALS: u32 = ARENA + 0x6000;
-const NODES: u32 = ARENA + 0x9000;
-const LISTS: u32 = ARENA + 0xa000;
-const TIME: u32 = ARENA + 0xb000;
-const GAME: u32 = ARENA + 0xc000;
-const AI: u32 = ARENA + 0xe000;
-const STACK: u32 = ARENA + 0x1fff0;
+/// The global cells.
+const GLOBALS: u32 = ARENA + 0x64000;
+/// The syntax node pool's header and bitmap.
+const NODES: u32 = ARENA + 0x94000;
+const LISTS: u32 = ARENA + 0x98000;
+const LIST_NODES: u32 = ARENA + 0x99000;
+const TIME: u32 = ARENA + 0x9a000;
+const GAME: u32 = ARENA + 0x9b000;
+const AI: u32 = ARENA + 0x9d000;
+const STACK: u32 = ARENA + 0x9ff00;
+/// The scenario's tables, as long as they are.
+const TABLES: u32 = ARENA + 0xa0000;
 
 // Guest research points: map-loaded guard, object-list cleanup at tick end,
 // AI query and its source byte, cast-table initializer, indirect dispatch.
@@ -33,6 +39,7 @@ const OBJECT_LISTS: u32 = 0x004f_55d8;
 const AI_QUERY: u32 = 0x002a_4d40;
 const AI_GLOBALS: u32 = 0x004f_55d0;
 const CASTS_INITIALIZE: u32 = 0x0020_a1a0;
+const STRING_FIXUP: u32 = 0x002a_09c0;
 const DISPATCH_BUILTIN: u32 = 0x0020_995b;
 const DISPATCH_SCRIPT: u32 = 0x0020_996b;
 
@@ -95,17 +102,27 @@ struct Oracle {
     code: Original,
     ram: FlatMemory,
     trace: Trace,
+    /// Interpreter steps one guest call may take.
+    budget: u64,
+    /// Where a lifted builtin faulted on this world-less memory, once.
+    faulted: Option<u32>,
+    /// A fault is the world's absence, not a harness error (the disc test).
+    faults_allowed: bool,
 }
 
 impl Oracle {
-    fn new(image: &Image, tables: &Tables) -> Self {
-        let mut arena = guest_layout::FlatMemory::new(ARENA, 0x20000);
+    fn new(image: &Image, scenario: &Scenario) -> Self {
+        let tables = scenario.table_bytes();
+        let total: usize = tables.iter().map(|t| t.2.len().next_multiple_of(4)).sum();
+        let mut arena = guest_layout::FlatMemory::new(ARENA, (TABLES - ARENA) as usize + total + 0x1000);
         arena.write(ARENA, b"hs fixture\0").unwrap();
         let external = hs_pool::EXTERNALS as i32;
+        let (threads, cells) = hs_pool::capacities(scenario.globals().len() as u32).expect("the globals fit");
         for (addr, count, width) in [
-            (THREADS, 4, 0x418),
-            (GLOBALS, external + 2, 8),
-            (LISTS, 1, 12),
+            (THREADS, threads as i32, 0x418),
+            (GLOBALS, cells as i32, 8),
+            (LISTS, 64, 12),
+            (LIST_NODES, 64, 16),
         ] {
             let pool = DatumArray::at(addr);
             pool.initialize_contiguous(&mut arena, ARENA, count, width, 0, 0)
@@ -118,9 +135,19 @@ impl Oracle {
                 .unwrap()
                 .unwrap();
         }
-        let mut payload = vec![0; 0x1800];
-        tables.write(&mut payload, SCENARIO, 0x300);
-        arena.write(SCENARIO, &payload).unwrap();
+        // The header, its five table descriptors pointing at the tables
+        // laid out from TABLES on.
+        let mut header = vec![0u8; 0x240];
+        let mut cursor = TABLES;
+        for (field, stride, bytes) in &tables {
+            let count = bytes.len() / stride;
+            let address = if count == 0 { 0 } else { cursor };
+            header[*field..*field + 4].copy_from_slice(&(count as u32).to_le_bytes());
+            header[*field + 4..*field + 8].copy_from_slice(&address.to_le_bytes());
+            arena.write(cursor, bytes).unwrap();
+            cursor += bytes.len().next_multiple_of(4) as u32;
+        }
+        arena.write(SCENARIO, &header).unwrap();
         let nodes = DatumArray::at(NODES);
         let count = arena.u32(SCENARIO + 0x238).unwrap() as i32;
         let data = arena.u32(SCENARIO + 0x23c).unwrap();
@@ -150,6 +177,7 @@ impl Oracle {
             (hs_pool::GLOBALS, GLOBALS),
             (hs_syntax::NODES, NODES),
             (OBJECT_LISTS, LISTS),
+            (engine::hs_object_lists::NODES, LIST_NODES),
             (AI_GLOBALS, AI),
         ] {
             assert!(ram.load(addr, &value.to_le_bytes()));
@@ -158,6 +186,9 @@ impl Oracle {
             code: image.original(),
             ram,
             trace: Trace::default(),
+            budget: 100_000,
+            faulted: None,
+            faults_allowed: false,
         }
     }
 
@@ -176,7 +207,7 @@ impl Oracle {
         for (i, a) in args.iter().enumerate() {
             assert!(self.ram.load(STACK + 4 + 4 * i as u32, &a.to_le_bytes()));
         }
-        for _ in 0..100_000 {
+        for _ in 0..self.budget {
             match cpu.eip {
                 HARNESS_EXIT => {
                     assert_eq!(cpu.gpr[4], STACK + 4 + 4 * args.len() as u32);
@@ -199,7 +230,11 @@ impl Oracle {
                 }
                 _ => {}
             }
-            lifted::code::step(&mut self.code, &mut cpu, &mut self.ram).unwrap();
+            if let Err(e) = lifted::code::step(&mut self.code, &mut cpu, &mut self.ram) {
+                assert!(self.faults_allowed, "guest entry {entry:#x} faulted at {:#x}: {e:?}", cpu.eip);
+                self.faulted = Some(cpu.eip);
+                return;
+            }
         }
         panic!(
             "guest entry {entry:#x} exceeded step budget at {:#x}",
@@ -247,11 +282,18 @@ impl Oracle {
         }
         let cells = word(GLOBALS + layout::DATA) + hs_pool::EXTERNALS * 8;
         for index in 0..vm.scenario().globals().len() {
-            let bits = word(cells + index as u32 * 8 + 4);
+            let mut bits = word(cells + index as u32 * 8 + 4);
+            if vm.scenario().globals()[index].value_type() == HsType::STRING.0 {
+                // The guest holds the address of the text, the VM its offset.
+                let strings = word(SCENARIO + 0x1b4);
+                bits = bits.wrapping_sub(strings);
+            }
             assert_eq!(
                 Some(Cell(bits)),
                 vm.global(index),
-                "global {index} at tick {time}"
+                "global {index} `{}` (type {}) at tick {time}",
+                vm.scenario().globals()[index].name().unwrap_or("?"),
+                vm.scenario().globals()[index].value_type(),
             );
         }
         assert!(vm.faults().is_empty(), "{:?}", vm.faults());
@@ -273,7 +315,7 @@ fn lifted_map_init_and_ticks_match_the_vm_on_invented_scripts() {
     let mut vm = Vm::new(&scenario, &catalog, &vm_image);
     let mut engine = RecordingEngine::new(Policy::Neutral);
     engine.keep = 16;
-    let mut guest = Oracle::new(image, &tables);
+    let mut guest = Oracle::new(image, &scenario);
 
     guest.call(CASTS_INITIALIZE);
     guest.call(points::HS_NEW_MAP.base);
@@ -334,7 +376,7 @@ fn drive(vm: &mut Vm<'_>, e: &mut RecordingEngine, adapter: &mut Oracle, mut pas
         let call = vm.pending().unwrap().clone();
         let mut mem = Shim::new(&mut adapter.ram);
         hs_guest::mirror(&mut mem, vm).unwrap();
-        let guest = hs_guest::provision(&mut mem, &call, 0).unwrap();
+        let guest = hs_guest::provision(&mut mem, &call, 0, 0).unwrap();
         drop(mem);
         adapter.call_with(guest.target, &guest.args);
         let answer = hs_guest::answer(&Shim::new(&mut adapter.ram), &call).unwrap();
@@ -353,9 +395,9 @@ fn the_vm_with_lifted_evaluators_behind_the_adapter_matches_the_lifted_scheduler
     scenario.validate(&catalog).unwrap();
     let mut vm = Vm::new(&scenario, &catalog, &vm_image);
     let mut engine = RecordingEngine::new(Policy::Neutral);
-    let mut guest = Oracle::new(image, &tables);
+    let mut guest = Oracle::new(image, &scenario);
     // The adapter's guest: the same map, but no lifted scheduler runs on it.
-    let mut adapter = Oracle::new(image, &tables);
+    let mut adapter = Oracle::new(image, &scenario);
 
     guest.call(CASTS_INITIALIZE);
     adapter.call(CASTS_INITIALIZE);
@@ -409,4 +451,164 @@ impl GuestMemory for Shim<'_> {
         ir::interp::Memory::write(&mut **self.0.borrow_mut(), addr, data)
             .map_err(|_| guest_layout::MemFault { addr, len: data.len() as u32, write: true })
     }
+}
+
+/// The interpreter's RAM as the entry's memory, owned for one entry.
+struct Ram(FlatMemory);
+impl GuestMemory for Ram {
+    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::MemFault> {
+        let fault = || guest_layout::MemFault { addr, len: buf.len() as u32, write: false };
+        let from = addr.checked_sub(self.0.base).ok_or_else(fault)? as usize;
+        let bytes = self.0.bytes.get(from..from + buf.len()).ok_or_else(fault)?;
+        buf.copy_from_slice(bytes);
+        Ok(())
+    }
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), guest_layout::MemFault> {
+        ir::interp::Memory::write(&mut self.0, addr, data)
+            .map_err(|_| guest_layout::MemFault { addr, len: data.len() as u32, write: true })
+    }
+}
+
+/// Run the production entry `f` on `o`: its memory is `o`'s RAM and each
+/// guest call it makes runs on the lifted original there.
+fn run_entry(o: &mut Oracle, f: impl Fn(guest_layout::entry::Cx) -> guest_layout::entry::EntryFuture) {
+    use guest_layout::entry::{Cx, Regs, Step, poll, resume};
+    let mem = std::sync::Arc::new(std::sync::Mutex::new(Ram(std::mem::replace(&mut o.ram, FlatMemory::new(0, 0)))));
+    let regs = Regs { esp: STACK, ..Regs::default() };
+    let cx = Cx::new(std::sync::Arc::clone(&mem), regs);
+    let mut fut = f(cx.clone());
+    loop {
+        match poll(&mut fut, &cx) {
+            Step::Done(r) => {
+                r.expect("the entry finished");
+                break;
+            }
+            Step::Call(call) => {
+                let mut g = mem.lock().unwrap();
+                std::mem::swap(&mut g.0, &mut o.ram);
+                o.call_with(call.target, &call.args);
+                std::mem::swap(&mut g.0, &mut o.ram);
+                drop(g);
+                if o.faulted.is_some() {
+                    break;
+                }
+                resume(&cx, Regs::default());
+            }
+        }
+    }
+    drop(fut);
+    drop(cx);
+    o.ram = std::sync::Arc::try_unwrap(mem).ok().expect("the entry kept no memory").into_inner().unwrap().0;
+}
+
+/// Every map on the disc: the lifted map initialiser and scheduler against
+/// the production entries (`engine::hs_runtime::initialize`,
+/// `engine::hs_update::run`) on a second copy of the guest, for map
+/// initialisation and `H2_HS_TICKS` updates (default 60). Each lifted
+/// evaluator runs on the same world-less guest memory on both sides.
+///
+/// `H2_HS_REPORT` names a file that gets one line per map.
+///
+/// ```sh
+/// H2_DISC=disc/halo2.iso H2_XBE=disc/default.xbe cargo xtask test -p sim-bridge --disc --no-ledger
+/// ```
+#[test]
+#[ignore = "needs H2_DISC pointing at your own disc image, and H2_XBE"]
+fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
+    use std::{fs::File, io::BufReader};
+    let Some(image) = Image::get() else { return };
+    let path = std::env::var_os("H2_DISC").expect("set H2_DISC to your disc image");
+    let ticks: i32 = std::env::var("H2_HS_TICKS").ok().map_or(60, |t| t.parse().expect("a tick count"));
+    let only = std::env::var("H2_HS_MAP").ok();
+    let mut iso = xiso::Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
+    let mut catalog = Catalog::from_xbe(image.xbe).unwrap();
+    let mut scenarios = Vec::new();
+    for e in iso
+        .entries()
+        .unwrap()
+        .iter()
+        .filter(|e| !e.is_dir && e.path.ends_with(".map"))
+        .filter(|e| only.as_ref().is_none_or(|m| e.path.contains(m.as_str())))
+    {
+        let base = iso.partition_offset() + u64::from(e.sector) * xiso::SECTOR;
+        let mut map = map::Map::from_region(BufReader::new(File::open(&path).unwrap()), base, e.size.into()).unwrap();
+        let s = Scenario::read(&mut map).unwrap();
+        catalog.observe(&s).unwrap();
+        scenarios.push((e.path.clone(), s));
+    }
+    let vm_image = VmImage::from_xbe(image.xbe, &catalog).unwrap();
+    // The runtime reads its own tables from the guest; the same image.
+    assert!(!scenarios.is_empty(), "no maps on the disc");
+    let mut matched = 0;
+    let mut report = Vec::new();
+    for (path, scenario) in &scenarios {
+        let _ = &vm_image;
+        let mut guest = Oracle::new(image, scenario);
+        let mut adapter = Oracle::new(image, scenario);
+        guest.budget = 2_000_000_000;
+        adapter.budget = guest.budget;
+        guest.faults_allowed = true;
+        adapter.faults_allowed = true;
+        let mut stopped = None;
+        guest.call(CASTS_INITIALIZE);
+        adapter.call(CASTS_INITIALIZE);
+        // The load fixup (`0x20a750` calls it): string nodes get addresses.
+        guest.call(STRING_FIXUP);
+        adapter.call(STRING_FIXUP);
+        guest.call(points::HS_NEW_MAP.base);
+        run_entry(&mut adapter, |cx| {
+            Box::pin(async move {
+                engine::hs_runtime::initialize(&cx, 0x100).await?;
+                Ok(guest_layout::entry::Ret::new(0, 0))
+            })
+        });
+        let check = |guest: &Oracle, adapter: &Oracle, time: i32| {
+            engine::hs_runtime::inspect(|vm| {
+                guest.compare_calls(vm, time, &adapter.trace.engine_calls);
+                same_records(guest, adapter, vm);
+            })
+            .unwrap_or_else(|| panic!("{path}: the runtime holds no scripts at tick {time}"));
+        };
+        assert_eq!(guest.faulted.is_some(), adapter.faulted.is_some(), "{path}: map initialisation");
+        if guest.faulted.is_none() {
+            check(&guest, &adapter, -1);
+        }
+        for tick in 0..ticks {
+            if let Some(at) = guest.faulted {
+                stopped = Some((tick, at));
+                break;
+            }
+            let enabled = tick % 3 != 1;
+            for o in [&mut guest, &mut adapter] {
+                assert!(o.ram.load(TIME + 8, &tick.to_le_bytes()));
+                assert!(o.ram.load(AI, &[enabled as u8]));
+            }
+            guest.call(points::SCRIPT_UPDATE.base);
+            run_entry(&mut adapter, |cx| {
+                Box::pin(async move {
+                    engine::hs_update::run(&cx, 0x100).await?;
+                    Ok(guest_layout::entry::Ret::new(0, 0))
+                })
+            });
+            assert_eq!(guest.faulted.is_some(), adapter.faulted.is_some(), "{path}: tick {tick}");
+            if guest.faulted.is_none() {
+                check(&guest, &adapter, tick);
+            }
+        }
+        assert!(engine::hs_runtime::take_faults().is_empty(), "{path}: a script faulted");
+        matched += 1;
+        let (globals, scripts) = (scenario.globals().len(), scenario.scripts().len());
+        let line = match stopped {
+            None => format!("{path}: {globals} globals, {scripts} scripts, initialisation and {ticks} ticks match"),
+            Some((tick, at)) => format!(
+                "{path}: {globals} globals, {scripts} scripts, initialisation and {tick} ticks match; both stopped in a lifted evaluator that needs a world, at {at:#x}"
+            ),
+        };
+        println!("{line}");
+        report.push(line);
+        if let Some(file) = std::env::var_os("H2_HS_REPORT") {
+            std::fs::write(file, report.join("\n") + "\n").unwrap();
+        }
+    }
+    println!("{matched} maps match");
 }
