@@ -27,20 +27,26 @@
 //! | list references | `+4` of the 12-byte list record | [`GuestEngine::object_list_reference`] |
 //! | external globals | `0x0020a2e0`, `0x0020a490` | [`GuestEngine::external_global_read`], [`GuestEngine::external_global_write`] |
 //! | object marking | `0x0020a490` tail | [`GuestEngine::global_stored`] |
-//! | AI object list | `0x00272ea0` | not ported: `unimplemented!` |
+//! | AI object list | `0x00272ea0` | [`ai::object_list_from_ai`] |
+//! | engine text | none | [`set_text_region`]: one guest slot per host string |
 //!
 //! The VM value is the truth; the guest's thread pool and global cells are
 //! a view of it ([`hs_guest::mirror`], [`sync_globals`]).
+
+mod ai;
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
 use crate::hs_pool::{EXTERNALS, GLOBALS, THREADS};
 use guest_layout::datum::{DatumArray, layout};
-use guest_layout::entry::{Cx, EntryError};
+use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
-use hs::vm::{Answer, Cell, Engine, EngineCall, EngineError, HsType, Pass, StringRef, Vm, VmImage};
+use hs::vm::{
+    Answer, Category, Cell, Engine, EngineCall, EngineError, GuestText, HsType, Pass, Started, StringRef, TextRef,
+    Vm, VmImage,
+};
 use hs::{Catalog, Scenario};
 use std::sync::Mutex;
 
@@ -79,8 +85,46 @@ const NODE_NEXT: u32 = 8;
 const CODE_END: u32 = 0x0040_0000;
 /// The word holding the address of the empty string.
 const EMPTY_STRING: u32 = 0x0047_0010;
+/// The conversation dispose the console path runs after it loaded the map.
+const CONVERSATION_DISPOSE: u32 = 0x0020_9290;
 /// The scenario header's string-data address.
 const STRINGS: u32 = 0x1b4;
+
+/// Guest memory for the text the engine makes: a region of `SLOT`-byte
+/// slots, slot `i` holding host string `i` (so a text's address follows from
+/// its index alone, and survives a snapshot load).
+static TEXT: Mutex<(u32, u32)> = Mutex::new((0, 0));
+/// Bytes of one text slot, with its terminator.
+const SLOT: u32 = 0x200;
+
+/// Give the engine's text a region of guest memory (`len` bytes at `base`),
+/// once, when the feature is built.
+pub fn set_text_region(base: u32, len: u32) {
+    *TEXT.lock().unwrap_or_else(|e| e.into_inner()) = (base, len);
+}
+
+/// The guest address of host string `index`, its text written there. The
+/// empty string is the engine's own.
+pub(crate) fn put_text(m: &mut dyn GuestMemory, index: u32, text: &[u8]) -> Result<u32, MemFault> {
+    if index == 0 {
+        return m.u32(EMPTY_STRING);
+    }
+    let (base, len) = *TEXT.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(base != 0, "hs_runtime: text the engine made needs a guest region (set_text_region)");
+    let at = index.checked_mul(SLOT).filter(|at| at + SLOT <= len).unwrap_or_else(|| {
+        panic!("hs_runtime: host string {index} is past the {len:#x}-byte text region")
+    });
+    assert!(
+        (text.len() as u32) < SLOT,
+        "hs_runtime: host string {index} is {} bytes; a text slot holds {}",
+        text.len(),
+        SLOT - 1
+    );
+    let mut bytes = text.to_vec();
+    bytes.push(0);
+    m.write(base + at, &bytes)?;
+    Ok(base + at)
+}
 
 /// What the VM held at a map's load: the tables are leaked for the life of
 /// the process, one set per map load (a few hundred KB).
@@ -112,6 +156,25 @@ pub fn on_global_stored(hook: Stored) {
     let mut hooks = STORED.lock().unwrap_or_else(|e| e.into_inner());
     if !hooks.iter().any(|h| *h as usize == hook as usize) {
         hooks.push(hook);
+    }
+}
+
+/// Takes the VM's encoded state each time a script step changed it (empty
+/// with no map's scripts): the owner of the world's extension records.
+pub type Published = fn(&[u8]);
+
+static PUBLISHED: Mutex<Option<Published>> = Mutex::new(None);
+
+/// Send the VM's state to `hook` after every script step, so a checkpoint
+/// save, a snapshot or a film keyframe has it ([`save`]'s bytes).
+pub fn on_state(hook: Published) {
+    *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
+}
+
+fn publish() {
+    let hook = *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hook) = hook {
+        hook(&save());
     }
 }
 
@@ -239,12 +302,137 @@ fn start(cx: &Cx) -> Result<Pass, EntryError> {
     Ok(pass)
 }
 
+/// Start of every segment that runs the VM: threads the guest deleted are
+/// gone from the VM, and a global the guest changed is the VM's.
+fn refresh(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let refreshed = with(|r| -> Result<(), MemFault> {
+        hs_guest::adopt_deletions(m, &mut r.vm)?;
+        pull_globals(m, &mut r.vm, r.strings)
+    });
+    refreshed.unwrap_or(Ok(()))
+}
+
+/// `0x00209520`: the guest handle of a new command-script thread (`script`
+/// is the word in `ax`), or -1.
+pub fn command_thread_new(cx: &Cx, script: u32) -> Result<u32, EntryError> {
+    let handle = cx.write(|m| -> Result<u32, MemFault> {
+        refresh(m)?;
+        let mut e = GuestEngine::new(m)?;
+        let made = with(|r| r.vm.create_command_thread(&mut e, script as u16))
+            .map(|made| made.unwrap_or_else(|er| panic!("hs_runtime: command thread: {er}")))
+            .flatten();
+        e.finish(made)?;
+        let Some(slot) = made else { return Ok(u32::MAX) };
+        with(|r| -> Result<u32, MemFault> {
+            hs_guest::mirror(m, &r.vm)?;
+            let salt = r.vm.thread(slot).map_or(0, |t| u32::from(t.salt()));
+            Ok((salt << 16) | slot as u32)
+        })
+        .unwrap_or(Ok(u32::MAX))
+    })?;
+    publish();
+    Ok(handle)
+}
+
+/// `0x00209580`: run the command thread `handle` if it is due. Answers 0
+/// when it finished, 1 when held by a release, 2 otherwise.
+pub async fn command_thread_run(cx: &Cx, reserve: u32, handle: u32) -> Result<u32, EntryError> {
+    let (slot, salt) = ((handle & 0xffff) as usize, (handle >> 16) as u16);
+    let pass = cx.write(|m| -> Result<Option<Pass>, MemFault> {
+        refresh(m)?;
+        let mut e = GuestEngine::new(m)?;
+        let pass = with(|r| {
+            if r.vm.thread(slot).is_none_or(|t| t.salt() != salt) {
+                return None;
+            }
+            r.vm.run_command_thread(&mut e, slot)
+        })
+        .flatten();
+        e.finish(pass)
+    })?;
+    let Some(pass) = pass else { return Ok(2) };
+    finish(cx, reserve, pass).await?;
+    Ok(with(|r| r.vm.command_status(slot)).unwrap_or(0))
+}
+
+/// An expression evaluated on a new thread of `category`: its value when it
+/// is an atom, else the thread the call runs on.
+async fn evaluate_on(
+    cx: &Cx,
+    reserve: u32,
+    expr: u32,
+    category: Category,
+    inspect: bool,
+) -> Result<Started, EntryError> {
+    let started = cx.write(|m| -> Result<Option<Started>, MemFault> {
+        refresh(m)?;
+        let mut e = GuestEngine::new(m)?;
+        let started = with(|r| r.vm.start_evaluation(&mut e, hs::Datum(expr), category, inspect))
+            .map(|s| s.unwrap_or_else(|er| panic!("hs_runtime: evaluation: {er}")));
+        e.finish(started)
+    })?;
+    let Some(started) = started else { return Ok(Started::Value(Cell::NONE)) };
+    if let Started::Running { pass, .. } = started {
+        finish(cx, reserve, pass).await?;
+    } else {
+        cx.write(|m| show(m))?;
+    }
+    Ok(started)
+}
+
+/// Show the guest the VM's state.
+fn show(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
+        view.0?;
+        view.1?;
+    }
+    Ok(())
+}
+
+/// `0x002093d0`: evaluate an expression the way the console does. Answers
+/// the value of an atom and -1 for a call. With scripts off it loads the
+/// map's scripts first and disposes of them after, as the guest does.
+pub async fn evaluate_console(cx: &Cx, reserve: u32, expr: u32, inspect: bool) -> Result<u32, EntryError> {
+    if expr == u32::MAX {
+        return Ok(u32::MAX);
+    }
+    let loaded = cx.read(|m| m.u8(crate::hs_update::ENABLED))? == 0;
+    if loaded {
+        // Through the guest's entry, so every hook on the new-map point runs.
+        cx.call(GuestCall::new(points::HS_NEW_MAP.base).reserve(reserve)).await?;
+    }
+    let mut result = u32::MAX;
+    if cx.read(|m| m.u8(crate::hs_update::ENABLED))? != 0 {
+        if let Started::Value(value) = evaluate_on(cx, reserve, expr, Category::Transient, inspect).await? {
+            result = value.0;
+        }
+    }
+    if loaded {
+        cx.call(GuestCall::new(CONVERSATION_DISPOSE).reserve(reserve)).await?;
+    }
+    Ok(result)
+}
+
+/// `0x00209490`: evaluate an expression for its value, with scripts on.
+pub async fn evaluate_immediate(cx: &Cx, reserve: u32, expr: u32) -> Result<u32, EntryError> {
+    if expr == u32::MAX || cx.read(|m| m.u8(crate::hs_update::ENABLED))? == 0 {
+        return Ok(u32::MAX);
+    }
+    Ok(match evaluate_on(cx, reserve, expr, Category::Immediate, false).await? {
+        Started::Value(value) => value.0,
+        Started::Running { slot, .. } => {
+            let value = with(|r| r.vm.finish_immediate(slot)).unwrap_or(Cell::ZERO);
+            cx.write(|m| show(m))?;
+            publish();
+            value.0
+        }
+    })
+}
+
 /// One scheduler pass (`0x00209310` without its tail sweep).
 pub async fn update(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let pass = cx.write(|m| {
-        if let Some(pulled) = with(|r| pull_globals(m, &mut r.vm, r.strings)) {
-            pulled?;
-        }
+        refresh(m)?;
         let mut e = GuestEngine::new(m)?;
         let Some(pass) = with(|r| r.vm.update(&mut e)) else { return Ok(Pass::Done) };
         e.finish(pass)
@@ -263,7 +451,8 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
                 view.1?;
             }
             let strings = with(|r| r.strings).unwrap_or(0);
-            hs_guest::provision(m, &call, reserve, strings)
+            let host = with(|r| r.vm.host_strings().to_vec()).unwrap_or_default();
+            hs_guest::provision(m, &call, reserve, strings, &host)
         })?;
         cx.call(guest).await?;
         pass = cx.write(|m| {
@@ -286,13 +475,8 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
             e.finish(pass)
         })?;
     }
-    cx.write(|m| -> Result<(), MemFault> {
-        if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
-            view.0?;
-            view.1?;
-        }
-        Ok(())
-    })?;
+    cx.write(|m| show(m))?;
+    publish();
     Ok(())
 }
 
@@ -321,8 +505,10 @@ pub fn sync_globals(m: &mut dyn GuestMemory, vm: &Vm<'_>, strings: u32) -> Resul
             // The guest holds the address of the text.
             value = Cell(match StringRef::from_cell(value) {
                 StringRef::Script(offset) => strings.wrapping_add(offset),
-                StringRef::Host(_) if value == Cell::EMPTY_STRING => m.u32(EMPTY_STRING)?,
-                StringRef::Host(_) => unimplemented!("hs_runtime: a script global holds text the engine made"),
+                StringRef::Host(index) => {
+                    let text = vm.host_strings().get(index as usize).map_or(&[][..], Vec::as_slice);
+                    put_text(m, index, text)?
+                }
             });
         }
         if let Some(at) = cell_address(m, i as u16)? {
@@ -511,8 +697,8 @@ impl Engine for GuestEngine<'_> {
             Ok(list)
         })
     }
-    fn object_list_from_ai(&mut self, _: u32) -> u32 {
-        unimplemented!("hs_runtime: object_list_from_ai (0x00272ea0) reads the AI actor tables, not ported")
+    fn object_list_from_ai(&mut self, ai: u32) -> u32 {
+        self.at(|m| ai::object_list_from_ai(m, ai))
     }
     fn object_list_reference(&mut self, list: u32, delta: i16) {
         self.at(|m| {
@@ -558,12 +744,40 @@ impl Engine for GuestEngine<'_> {
             Ok(match ty.external_storage_width() {
                 1 => Some(Cell(u32::from(m.u8(at)?))),
                 2 => Some(Cell(u32::from(m.u16(at)?))),
-                4 if ty == HsType::STRING => {
-                    unimplemented!("hs_runtime: a string external global holds a guest pointer, not a VM string")
-                }
                 4 => Some(Cell(m.u32(at)?)),
                 _ => None,
             })
+        })
+    }
+    /// The text at a guest pointer: empty, inside the scenario's string
+    /// data (an offset), or read out.
+    fn external_text(&mut self, address: u32, script_len: u32) -> GuestText {
+        self.at(|m| {
+            let base = m.u32(points::SCENARIO.base)?;
+            let strings = m.u32(base.wrapping_add(STRINGS))?;
+            if address >= strings && address - strings < script_len {
+                return Ok(GuestText::Script(address - strings));
+            }
+            if address == 0 || address == m.u32(EMPTY_STRING)? {
+                return Ok(GuestText::Empty);
+            }
+            let mut text = Vec::new();
+            loop {
+                let byte = m.u8(address.wrapping_add(text.len() as u32))?;
+                if byte == 0 {
+                    return Ok(GuestText::Text(text));
+                }
+                text.push(byte);
+            }
+        })
+    }
+    fn text_address(&mut self, text: TextRef<'_>) -> u32 {
+        self.at(|m| match text {
+            TextRef::Script(offset) => {
+                let base = m.u32(points::SCENARIO.base)?;
+                Ok(m.u32(base.wrapping_add(STRINGS))?.wrapping_add(offset))
+            }
+            TextRef::Host { index, text } => put_text(m, index, text),
         })
     }
     fn external_global_write(&mut self, index: u16, ty: HsType, value: Cell) {

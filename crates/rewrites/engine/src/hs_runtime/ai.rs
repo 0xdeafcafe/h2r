@@ -1,0 +1,315 @@
+//! `object_list_from_ai` (`0x00272ea0`): the objects of an AI reference's
+//! actors, in a new object list.
+//!
+//! The AI handle's top two bits choose what it names (iterator setup
+//! `0x00272d90`, step `0x00272e20`):
+//!
+//! | Bits 31..30 | Names | Actors visited |
+//! |---|---|---|
+//! | 0 | one squad (low word) | the squad's actor chain |
+//! | 1 | a squad group (low word) | every squad of the group's subtree, children first |
+//! | 2 | one actor (low word, `0x00272b70` adds the salt) | that actor |
+//! | 3 | a squad's member (`0x00272b70`) | the first actor of the squad whose `+0x38` matches |
+//!
+//! For each actor the list gets its unit (`+0x18`) and then the chain of
+//! objects that hangs off its `+0x1c` link, each at the head of the list
+//! (`0x001dedb0`). The structures are named by their guest roles only; the
+//! offsets are those the disassembly reads.
+use super::{GuestEngine, OBJECTS};
+use guest_layout::datum::layout;
+use guest_layout::memory::{GuestMemory, MemFault};
+
+/// The AI globals: byte `+1` is the enabled flag, `+0x14` the first actor
+/// of the whole actor chain.
+const AI_GLOBALS: u32 = 0x004f_55d0;
+/// The datum arrays: actors, squads, squad groups and the actor-to-object
+/// links.
+const ACTORS: u32 = 0x004f_55f0;
+const SQUADS: u32 = 0x0051_e9d8;
+const GROUPS: u32 = 0x0051_e9dc;
+const LINKS: u32 = 0x0050_44c8;
+/// The scenario's encounter tables: `+0x160` count, `+0x164` records.
+const ENCOUNTERS: u32 = 0x004e_0350;
+const ENCOUNTER_COUNT: u32 = 0x160;
+const ENCOUNTER_RECORDS: u32 = 0x164;
+const ENCOUNTER: u32 = 0x74;
+/// An encounter's members: `+0x48` count, `+0x4c` records.
+const MEMBER_COUNT: u32 = 0x48;
+const MEMBER_RECORDS: u32 = 0x4c;
+const MEMBER: u32 = 0x64;
+
+/// Record sizes of the arrays above.
+const ACTOR: u32 = 0x888;
+const SQUAD: u32 = 0x98;
+const GROUP: u32 = 0x38;
+const LINK: u32 = 0x34;
+/// An object datum's record in the object array.
+const OBJECT: u32 = 12;
+
+/// Actor fields: unit, link, next in the chain, and the member key.
+const ACTOR_UNIT: u32 = 0x18;
+const ACTOR_LINK: u32 = 0x1c;
+const ACTOR_NEXT: u32 = 0x20;
+const ACTOR_KEY: u32 = 0x38;
+/// A link's first object.
+const LINK_OBJECT: u32 = 0x18;
+/// Squad fields: first actor, next squad of its group.
+const SQUAD_ACTORS: u32 = 0x68;
+const SQUAD_NEXT: u32 = 0x74;
+/// Group fields: first child, first squad, next sibling, parent.
+const GROUP_CHILD: u32 = 4;
+const GROUP_SQUADS: u32 = 8;
+const GROUP_SIBLING: u32 = 0xc;
+const GROUP_PARENT: u32 = 0x10;
+/// An object's next-in-chain: a word at `+0x134` blocks the chain, else
+/// the offset at `+0x13a` locates a record whose `+0xc` is the next.
+const OBJECT_BLOCK: u32 = 0x134;
+const OBJECT_OFFSET: u32 = 0x13a;
+const OBJECT_NEXT: u32 = 0xc;
+
+const NONE: u32 = u32::MAX;
+/// Steps after which a walk is cut off: a corrupt chain would never end in
+/// the guest either, but the host does not hang.
+const LIMIT: u32 = 0x10_0000;
+
+/// A datum array's record `handle & 0xffff`, `stride` bytes each.
+fn row(m: &dyn GuestMemory, array: u32, handle: u32, stride: u32) -> Result<u32, MemFault> {
+    let data = m.u32(m.u32(array)?.wrapping_add(layout::DATA))?;
+    Ok(data.wrapping_add((handle & 0xffff).wrapping_mul(stride)))
+}
+
+/// `0x00204d30`/`0x00204d70`: the actors of one squad (all actors for
+/// `NONE`), following each actor's `+0x20`.
+struct Actors {
+    enabled: bool,
+    /// The last actor handle returned.
+    last: u32,
+    next: u32,
+}
+
+impl Actors {
+    fn new(m: &dyn GuestMemory, squad: u32) -> Result<Self, MemFault> {
+        let globals = m.u32(AI_GLOBALS)?;
+        if m.u8(globals.wrapping_add(1))? == 0 {
+            return Ok(Self { enabled: false, last: NONE, next: NONE });
+        }
+        let next = if squad == NONE {
+            m.u32(globals.wrapping_add(0x14))?
+        } else {
+            m.u32(row(m, SQUADS, squad, SQUAD)?.wrapping_add(SQUAD_ACTORS))?
+        };
+        Ok(Self { enabled: true, last: NONE, next })
+    }
+
+    /// The next actor's address.
+    fn step(&mut self, m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
+        if !self.enabled || self.next == NONE {
+            return Ok(None);
+        }
+        let actor = row(m, ACTORS, self.next, ACTOR)?;
+        self.last = self.next;
+        self.next = m.u32(actor.wrapping_add(ACTOR_NEXT))?;
+        Ok(Some(actor))
+    }
+}
+
+/// `0x00204db0`/`0x00204e10`: the squads of a group's subtree, children
+/// before their parent, each group's squads by `+0x74`.
+struct Tree {
+    /// The group being walked (0 once finished) and the subtree's root.
+    node: u32,
+    start: u32,
+    /// The squad last returned and the one after it.
+    squad: u32,
+    next: u32,
+}
+
+impl Tree {
+    fn new(m: &dyn GuestMemory, group: u32) -> Result<Self, MemFault> {
+        let start = row(m, GROUPS, group, GROUP)?;
+        let mut node = start;
+        loop {
+            let child = m.u32(node.wrapping_add(GROUP_CHILD))?;
+            if child == NONE {
+                break;
+            }
+            node = row(m, GROUPS, child, GROUP)?;
+        }
+        let next = m.u32(node.wrapping_add(GROUP_SQUADS))?;
+        Ok(Self { node, start, squad: NONE, next })
+    }
+
+    /// Whether another squad was found (it is `self.squad`).
+    fn step(&mut self, m: &dyn GuestMemory) -> Result<bool, MemFault> {
+        for _ in 0..LIMIT {
+            if self.node == 0 {
+                return Ok(false);
+            }
+            if self.next != NONE {
+                self.squad = self.next;
+                let squad = row(m, SQUADS, self.squad, SQUAD)?;
+                self.next = i32::from(m.u16(squad.wrapping_add(SQUAD_NEXT))? as i16) as u32;
+                return Ok(true);
+            }
+            if self.node == self.start {
+                self.node = 0;
+                return Ok(false);
+            }
+            let sibling = m.u32(self.node.wrapping_add(GROUP_SIBLING))?;
+            if sibling == NONE {
+                let parent = m.u32(self.node.wrapping_add(GROUP_PARENT))?;
+                self.node = row(m, GROUPS, parent, GROUP)?;
+            } else {
+                let mut at = sibling;
+                loop {
+                    self.node = row(m, GROUPS, at, GROUP)?;
+                    at = m.u32(self.node.wrapping_add(GROUP_CHILD))?;
+                    if at == NONE {
+                        break;
+                    }
+                }
+            }
+            self.next = m.u32(self.node.wrapping_add(GROUP_SQUADS))?;
+        }
+        Ok(false)
+    }
+}
+
+/// `0x00272b70`: the actor handle an actor or member reference names, or
+/// `NONE`.
+fn actor_handle(m: &dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+    match ai >> 30 {
+        2 => {
+            let index = ai & 0xffff;
+            let stride = m.u32(m.u32(ACTORS)?.wrapping_add(layout::ELEMENT_SIZE))?;
+            let data = m.u32(m.u32(ACTORS)?.wrapping_add(layout::DATA))?;
+            let salt = i32::from(m.u16(data.wrapping_add(stride.wrapping_mul(index)))? as i16);
+            Ok(((salt as u32) << 16) | index)
+        }
+        3 => {
+            let encounters = m.u32(ENCOUNTERS)?;
+            let group = (ai >> 16) & 0x3fff;
+            if group as i32 >= m.i32(encounters.wrapping_add(ENCOUNTER_COUNT))? {
+                return Ok(NONE);
+            }
+            let member = i32::from(ai as u16 as i16);
+            let encounter = m
+                .u32(encounters.wrapping_add(ENCOUNTER_RECORDS))?
+                .wrapping_add(group * ENCOUNTER);
+            if member < 0 || member >= m.i32(encounter.wrapping_add(MEMBER_COUNT))? {
+                return Ok(NONE);
+            }
+            let record = m
+                .u32(encounter.wrapping_add(MEMBER_RECORDS))?
+                .wrapping_add((member as u32).wrapping_mul(MEMBER));
+            let key = m.u32(record)?;
+            let mut actors = Actors::new(m, group)?;
+            for _ in 0..LIMIT {
+                let Some(actor) = actors.step(m)? else { break };
+                if m.u32(actor.wrapping_add(ACTOR_KEY))? == key {
+                    return Ok(actors.last);
+                }
+            }
+            Ok(NONE)
+        }
+        _ => Ok(NONE),
+    }
+}
+
+/// The walk `0x00272d90` sets up and `0x00272e20` steps.
+struct Walk {
+    /// The squad whose actors are being visited (`NONE` for none).
+    squad: u32,
+    actors: Actors,
+    tree: Option<Tree>,
+    /// The one actor of a single-actor reference, until it is returned.
+    single: Option<u32>,
+}
+
+impl Walk {
+    fn new(m: &dyn GuestMemory, ai: u32) -> Result<Self, MemFault> {
+        let none = Actors { enabled: false, last: NONE, next: NONE };
+        Ok(match ai >> 30 {
+            0 => {
+                let squad = ai & 0xffff;
+                Self { squad, actors: Actors::new(m, squad)?, tree: None, single: None }
+            }
+            1 => {
+                let mut tree = Tree::new(m, ai & 0xffff)?;
+                tree.step(m)?;
+                let squad = tree.squad;
+                let actors = if squad == NONE { none } else { Actors::new(m, squad)? };
+                Self { squad, actors, tree: Some(tree), single: None }
+            }
+            2 | 3 => Self { squad: NONE, actors: none, tree: None, single: Some(actor_handle(m, ai)?) },
+            _ => Self { squad: NONE, actors: none, tree: None, single: None },
+        })
+    }
+
+    /// The next actor's address.
+    fn step(&mut self, m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
+        for _ in 0..LIMIT {
+            if self.squad == NONE {
+                return match self.single.take() {
+                    Some(handle) if handle != NONE => Ok(Some(row(m, ACTORS, handle, ACTOR)?)),
+                    _ => Ok(None),
+                };
+            }
+            if let Some(actor) = self.actors.step(m)? {
+                return Ok(Some(actor));
+            }
+            let Some(tree) = self.tree.as_mut() else { return Ok(None) };
+            let more = tree.step(m)?;
+            self.squad = tree.squad;
+            if !more {
+                return Ok(None);
+            }
+            self.actors = Actors::new(m, self.squad)?;
+        }
+        Ok(None)
+    }
+}
+
+/// `0x00272ea0`.
+pub(super) fn object_list_from_ai(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+    if ai == NONE {
+        return Ok(NONE);
+    }
+    let list = GuestEngine::new_list(m)?;
+    if list == NONE {
+        return Ok(NONE);
+    }
+    let mut walk = Walk::new(m, ai)?;
+    while let Some(actor) = walk.step(m)? {
+        let unit = m.u32(actor.wrapping_add(ACTOR_UNIT))?;
+        if unit != NONE {
+            GuestEngine::append(m, list, unit)?;
+        }
+        let link = m.u32(actor.wrapping_add(ACTOR_LINK))?;
+        if link == NONE {
+            continue;
+        }
+        let mut object = m.u32(row(m, LINKS, link, LINK)?.wrapping_add(LINK_OBJECT))?;
+        for _ in 0..LIMIT {
+            if object == NONE {
+                break;
+            }
+            let data = m.u32(m.u32(OBJECTS)?.wrapping_add(layout::DATA))?;
+            let at = m.u32(
+                data.wrapping_add((object & 0xffff).wrapping_mul(OBJECT)).wrapping_add(8),
+            )?;
+            let next = if m.u32(at.wrapping_add(OBJECT_BLOCK))? != 0 {
+                NONE
+            } else {
+                let offset = i32::from(m.u16(at.wrapping_add(OBJECT_OFFSET))? as i16) as u32;
+                match at.wrapping_add(offset) {
+                    0 => NONE,
+                    record => m.u32(record.wrapping_add(OBJECT_NEXT))?,
+                }
+            };
+            GuestEngine::append(m, list, object)?;
+            object = next;
+        }
+    }
+    Ok(list)
+}

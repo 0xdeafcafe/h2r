@@ -51,6 +51,7 @@ fn category_byte(c: Category) -> u8 {
         Category::GlobalInit => 1,
         Category::Transient => 2,
         Category::External => 4,
+        Category::Immediate => 3,
     }
 }
 
@@ -58,6 +59,26 @@ fn category_byte(c: Category) -> u8 {
 pub fn record(m: &dyn GuestMemory, slot: u16) -> Result<u32, MemFault> {
     let data = DatumArray::at(m.u32(THREADS)?).header_field(m, layout::DATA)? as u32;
     Ok(data.wrapping_add(u32::from(slot) * RECORD))
+}
+
+/// Forget the command threads the guest deleted itself: the command-script
+/// code frees its thread with the pool's own delete, so a VM thread whose
+/// slot no longer holds its salt is gone.
+pub fn adopt_deletions(m: &dyn GuestMemory, vm: &mut Vm<'_>) -> Result<(), MemFault> {
+    let pool = DatumArray::at(m.u32(THREADS)?);
+    let gone: Vec<usize> = vm
+        .threads()
+        .filter(|(_, t)| t.category() == Category::External)
+        .map(|(slot, t)| (slot, t.salt()))
+        .filter_map(|(slot, salt)| match pool.salt_at(m, slot as i32) {
+            Ok(held) if held == salt => None,
+            _ => Some(slot),
+        })
+        .collect();
+    for slot in gone {
+        vm.stop_thread(slot);
+    }
+    Ok(())
 }
 
 /// Make the guest pool a mirror of `vm`'s threads.
@@ -88,12 +109,14 @@ pub fn mirror(m: &mut dyn GuestMemory, vm: &Vm<'_>) -> Result<(), MemFault> {
 
 /// Lay out `call`'s frame on its thread's record and return the guest call
 /// of its evaluator. `reserve` is the stack the driver keeps below its
-/// entry.
+/// entry. `host` is the VM's engine text, whose strings are written to the
+/// text region as the arguments need them.
 pub fn provision(
     m: &mut dyn GuestMemory,
     call: &PendingCall,
     reserve: u32,
     strings: u32,
+    host: &[Vec<u8>],
 ) -> Result<GuestCall, MemFault> {
     let r = record(m, call.thread)?;
     let (root, frame) = (r + ROOT, r + CALL);
@@ -108,7 +131,11 @@ pub fn provision(
     m.set_u16(frame + CURSOR, 0)?;
     let locals = frame + LOCALS;
     for (i, a) in call.arguments.iter().enumerate() {
-        let cell = if call.parameters.get(i) == Some(&HsType::STRING.0) { string_address(*a, strings) } else { a.0 };
+        let cell = if call.parameters.get(i) == Some(&HsType::STRING.0) {
+            string_address(m, *a, strings, host)?
+        } else {
+            a.0
+        };
         m.set_u32(locals + 4 * i as u32, cell)?;
     }
     let after = locals + 4 * call.arguments.len() as u32;
@@ -121,12 +148,16 @@ pub fn provision(
 
 /// A string argument as the guest holds it: the script-string blob offset
 /// plus the scenario's string-data address (what the load fixup `0x002a0a28`
-/// gives it). Text the engine made has no guest address.
-fn string_address(cell: Cell, strings: u32) -> u32 {
-    match StringRef::from_cell(cell) {
+/// gives it). Text the engine made is written to its slot in the text
+/// region ([`crate::hs_runtime::put_text`]).
+fn string_address(m: &mut dyn GuestMemory, cell: Cell, strings: u32, host: &[Vec<u8>]) -> Result<u32, MemFault> {
+    Ok(match StringRef::from_cell(cell) {
         StringRef::Script(offset) => strings.wrapping_add(offset),
-        StringRef::Host(_) => unimplemented!("hs_guest: a string made by the engine passed to a guest builtin"),
-    }
+        StringRef::Host(index) => {
+            let text = host.get(index as usize).map_or(&[][..], Vec::as_slice);
+            crate::hs_runtime::put_text(m, index, text)?
+        }
+    })
 }
 
 /// A string the guest returned as a VM cell: an address inside the

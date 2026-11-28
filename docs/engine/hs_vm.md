@@ -95,6 +95,15 @@ Thread datum `0x418` bytes (array `0x004f9384`, 320 slots, `0x00208ff0`):
 0. The VM allocates slots the way `datum_new` does: lowest free slot from the
 scan start, then the high-water slot. Scheduling order is slot order.
 
+The guest never calls it: its four callers
+are replaced (`hs_runtime`): new-map initialisation (`0x002090a0`), the
+console evaluation (`0x002093d0`, category 2, `evaluate_console`), the value
+evaluation (`0x00209490`, category 3, `evaluate_immediate`) and the command
+script thread (`0x00209520` creates it, category 4; `0x00209580` runs it when
+due and answers 0 finished, 1 released, 2 going). The guest frees a command
+thread with the pool's own delete, so each VM entry first drops the VM
+threads whose guest slot lost its salt (`hs_guest::adopt_deletions`).
+
 New map (`0x002090a0`): delete all threads, then enable the scheduler. Then,
 on one category-1 thread, evaluate each scenario global's initialiser in table
 order straight into its cell (EBX = cell, `0x00209191`). A call initialiser
@@ -237,7 +246,7 @@ Vm::update / initialize ──▶ Pass::Pending ──▶ vm.pending(): PendingC
 | Call frame | On the caller's record the root's destination is its own first local (`+0x26`). One frame above it (`+0x2a`) holds the call node, the arguments, the argument index at the count and next datum -1. `0x00209d50` entered with `first` 0 then returns the arguments at once. | `hs_guest::provision` |
 | Call | `evaluate(index, salt << 16 \| slot, 0)`, stdcall, `ret 0Ch`. | `hs_guest::provision` |
 | Answer | The evaluator's `0x00209ae0` casts to the node's type, writes the root's local and pops. The adapter hands that to the VM as `Answer::AtNodeType`, stored uncast. A frame left above the root means the body is not fixed-signature: `Answer::Failed`, and the thread faults. | `hs_guest::answer` |
-| Strings | A string cell is a script-string blob offset or a host-table index (bit 31), never a guest pointer. A string argument reaches the guest as its blob offset plus the scenario's string-data address (`scnr+0x1b4`), the address the load fixup `0x002a0a28` gives it. A string the guest returns inside that data is its offset; the null address and the empty string `[0x470010]` are the empty string; other text is read out and interned with `Vm::host_string`. A string global's guest cell holds the address. Engine text passed to a guest builtin, or held in a global, has no guest address: `unimplemented!`. | `hs_guest::provision`, `hs_guest::string_result`, `hs_runtime::sync_globals` |
+| Strings | A string cell is a script-string blob offset or a host-table index (bit 31), never a guest pointer. A string argument reaches the guest as its blob offset plus the scenario's string-data address (`scnr+0x1b4`), the address the load fixup `0x002a0a28` gives it. A string the guest returns inside that data is its offset; the null address and the empty string `[0x470010]` are the empty string; other text is read out and interned with `Vm::host_string`. A string global's guest cell holds the address. Engine text has a guest address by its host index: slot `i` of a region the feature reserves (`hs_runtime::set_text_region`, 512-byte slots), written when a guest builtin argument, a script global's cell or an external string global needs it. A string external global's pointer is read back as an offset, the empty string or interned text (`Engine::external_text`). | `hs_guest::provision`, `hs_guest::string_result`, `hs_runtime::sync_globals` |
 
 ### The runtime in the game
 
@@ -253,6 +262,8 @@ new-map initialiser `0x002090a0`, so the guest never creates a thread:
 | Segment end | The guest's thread records and global cells mirror the VM. |
 | Segment start | Scenario globals are read back from the guest cells, so a store hook that changes a cell is seen. |
 | Machine snapshot | The VM's `VmState` is a snapshot section; a load rebuilds the VM on the restored map's tables. |
+| Checkpoint save | After each script step the VM's encoded state is the world's `hs` extension record (`sim_world::ext::HS`, `engine::hs_runtime::on_state`). `sim_bridge::sim_ext` copies the records into the slot the guest writes, `World::save` and film keyframes carry the record, and `lockstep::hash_sim` folds it into the arena hash. |
+| Checkpoint revert | The extension records of the reverted slot come back, then the VM is rebuilt from the `hs` record on the restored map's tables (`game::hs_runtime`, after `sim-ext`'s observer). The guest's own pools hold the mirror the checkpoint copied. |
 
 The VM's world queries run inside one `Cx::write` segment over guest memory
 (`hs_runtime::GuestEngine`): game time, tick rate, the `+0x1120` gate,
@@ -262,7 +273,10 @@ the random seed `[[0x4e7408]]`, object type and name, new object lists
 `0x00473468`), and the object marking a stored object global does. Retail
 hooks on `0x0020a490` (`HS_GLOBAL_STORED`) run from the VM's write-back
 through `hs_runtime::on_global_stored`. `object_list_from_ai`
-(`0x00272ea0`) and a string external global are `unimplemented!`.
+(`0x00272ea0`) walks the AI squad, squad-group, actor and member tables in
+Rust (`hs_runtime/ai.rs`) and puts each actor's unit and linked object chain
+in a new list. A string external global is the guest pointer
+(`Engine::external_text`, `Engine::text_address`).
 
 Custom-argument builtins (descriptor flag 2) evaluate their own arguments
 and stay `UnsupportedCustom`. Rust bodies (`Bindings::bind`) never park.
@@ -310,9 +324,11 @@ into two copies of the guest after the string fixup. One runs the lifted
 and `engine::hs_update::run` themselves, with each parked evaluator running
 lifted. It compares threads, globals (string cells by offset), dispatch and
 builtin counts, and the mirrored record words after initialisation and
-each tick. With no world in the guest, an evaluator that dereferences an
-object or AI handle faults on both sides at the same tick; the comparison
-stops there and says so.
+each tick. Both guests hold an empty world: valid object, AI actor, squad,
+squad-group and link pools and encounter and object-name tables with
+nothing placed (`hs_differential.rs`, `POOLS`). An evaluator that reaches
+past it faults on both sides at the same tick; the comparison stops there
+and says so.
 
 The synthetic guest differential in
 `crates/rewrites/sim-bridge/src/sim_native/hs_differential.rs` runs the
@@ -334,11 +350,8 @@ Open items, in the order the game wiring needs them:
    caches cold. Promotion requires matching thread and global state,
    engine effects and identical arena hashes on both architectures per
    the [verification ladder](sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it).
-2. Finish the wiring around the VM: the in-game checkpoint save and
-   revert copy the guest's thread and cell pools, not the VM's state;
-   `object_list_from_ai` and string external globals are not ported; and
-   threads the guest creates itself (`0x002097c0`, for command scripts and
-   other engine callers) are not in the VM.
+2. Check checkpoint revert against the guest: the VM state after a revert
+   matches the mirror the guest's pools hold, on both census B levels.
 3. Resolve the `+0x1120` gate, the category-4/command-script path
    (`ai_command_scripts_initialize` `0x00257d00`), and the console path
    `0x002093d0` in full.

@@ -23,12 +23,14 @@ mod thread;
 mod value;
 
 pub use convert::{Cast, PureCast, apply as apply_pure_cast, classify, cvttss2si, fistp};
-pub use engine::{Binding, Bindings, Engine, EngineCall, EngineError, Override, ScenarioGlobals};
+pub use engine::{
+    Binding, Bindings, Engine, EngineCall, EngineError, GuestText, Override, ScenarioGlobals, TextRef,
+};
 pub use eval::{ArgumentStep, argument_step};
 pub use image::{Native, SLEEP_UNTIL_INDEX, VmImage};
 pub use thread::{Category, DORMANT, FINISHED, Schedule, ScheduleSlot, Thread, ThreadState};
 pub use state::{StateError, VmState};
-pub use suspend::{Answer, Pass, PendingCall};
+pub use suspend::{Answer, Pass, PendingCall, Started};
 pub use value::{Cell, HsType, StringRef, Value};
 
 use crate::{Catalog, Datum, Node, Scenario};
@@ -310,6 +312,10 @@ impl<'a> Vm<'a> {
             StringRef::Host(i) => self.host_strings.get(i as usize).map(Vec::as_slice),
         }
     }
+    /// The engine's text, by host index (0 is the empty string).
+    pub fn host_strings(&self) -> &[Vec<u8>] {
+        &self.host_strings
+    }
     /// Intern engine-supplied text as a string slot value.
     pub fn host_string(&mut self, text: &[u8]) -> Cell {
         if let Some(i) = self.host_strings.iter().position(|s| s == text) {
@@ -523,6 +529,112 @@ impl<'a> Vm<'a> {
         })
     }
 
+    /// `0x002093d0` and `0x00209490`: evaluate `expr` on a new thread of
+    /// `category` ([`Category::Transient`] or [`Category::Immediate`]). An
+    /// atom is its value at once. A call runs until it completes, sleeps or
+    /// parks; a parked pass finishes with [`Vm::resume`].
+    pub fn start_evaluation(
+        &mut self,
+        e: &mut dyn Engine,
+        expr: Datum,
+        category: Category,
+        inspect: bool,
+    ) -> VmResult<Started> {
+        let t = self
+            .pool
+            .allocate(category, None, false)
+            .ok_or(VmError::ThreadPoolFull)?;
+        if inspect {
+            self.th(t).flags |= thread::INSPECT;
+        }
+        self.th(t).frames[0].bytes = 4;
+        if let Err(error) = self.eval(e, t, expr, Dest::Local(0)) {
+            self.pool.delete(t);
+            return Err(error);
+        }
+        if self.th(t).flags & FIRST_ENTRY == 0 {
+            let v = self.th(t).frames[0].local(0);
+            self.pool.delete(t);
+            return Ok(Started::Value(v));
+        }
+        self.run(e, t);
+        let pass = if self.pending.is_some() {
+            self.resume_at = Some(suspend::Resume::Thread);
+            Pass::Pending
+        } else {
+            Pass::Done
+        };
+        Ok(Started::Running { slot: t, pass })
+    }
+
+    /// The value an [`Category::Immediate`] thread holds, and delete it.
+    pub fn finish_immediate(&mut self, slot: usize) -> Cell {
+        let value = self
+            .pool
+            .slots
+            .get(slot)
+            .and_then(Option::as_ref)
+            .map_or(Cell::ZERO, |t| t.frames[0].local(0));
+        self.pool.delete(slot);
+        value
+    }
+
+    /// `0x00209520`: a command script's thread (category 4), its root
+    /// expression evaluated into the thread at once. `None` for a script
+    /// that is not a command script, or a full pool.
+    pub fn create_command_thread(
+        &mut self,
+        e: &mut dyn Engine,
+        script: u16,
+    ) -> VmResult<Option<usize>> {
+        let Some(definition) = self.scenario.scripts.get(usize::from(script)) else {
+            return Ok(None);
+        };
+        let (kind, root) = (definition.kind, definition.root);
+        if kind != 5 {
+            return Ok(None);
+        }
+        let Some(t) = self.pool.allocate(Category::External, Some(script), false) else {
+            return Ok(None);
+        };
+        self.th(t).frames[0].bytes = 4;
+        if let Err(error) = self.eval(e, t, root, Dest::Local(0)) {
+            self.pool.delete(t);
+            return Err(error);
+        }
+        Ok(Some(t))
+    }
+
+    /// `0x00209580`: run a command thread if it is due (a wake of -3 is
+    /// released first). `None` when it is not due; otherwise the pass, and
+    /// [`Vm::command_status`] answers once the pass is done.
+    pub fn run_command_thread(&mut self, e: &mut dyn Engine, slot: usize) -> Option<Pass> {
+        let now = e.game_time();
+        let thread = self.pool.slots.get_mut(slot)?.as_mut()?;
+        if thread.wake == -3 {
+            thread.wake = 0;
+        }
+        if thread.wake < 0 || thread.wake > now {
+            return None;
+        }
+        self.run(e, slot);
+        if self.pending.is_some() {
+            self.resume_at = Some(suspend::Resume::Thread);
+            return Some(Pass::Pending);
+        }
+        Some(Pass::Done)
+    }
+
+    /// What `0x00209580` answers after it ran a thread: 0 finished, 1 held
+    /// by an outside release (wake -3), 2 still going.
+    pub fn command_status(&self, slot: usize) -> u32 {
+        match self.thread(slot).map(Thread::wake) {
+            None | Some(FINISHED) => 0,
+            Some(-3) => 1,
+            Some(_) => 2,
+        }
+    }
+
     /// Run a script's body on a transient thread, as a console call of it
     /// would. Used to exercise static scripts.
     pub fn call_script(
@@ -664,6 +776,7 @@ impl<'a> Vm<'a> {
                     }
                 }
                 Category::External => self.th(t).wake = FINISHED,
+                Category::Immediate => {}
                 Category::Transient => {
                     self.last_result = Some(self.th(t).frames[0].local(0));
                     self.pool.delete(t);
@@ -817,9 +930,19 @@ impl<'a> Vm<'a> {
         if word & 0x8000 != 0 {
             let ty = self.global_type(word)?;
             if ty.external_storage_width() != 0 {
-                let v = e
-                    .external_global_read(word & 0x7fff, ty)
-                    .unwrap_or(Cell(ty.unbound_external()));
+                let v = match e.external_global_read(word & 0x7fff, ty) {
+                    // A string global holds a guest pointer: take its text.
+                    Some(raw) if ty == HsType::STRING => {
+                        let len = self.scenario.strings().len() as u32;
+                        match e.external_text(raw.0, len) {
+                            GuestText::Empty => Cell::EMPTY_STRING,
+                            GuestText::Script(offset) => StringRef::Script(offset).cell(),
+                            GuestText::Text(text) => self.host_string(&text),
+                        }
+                    }
+                    Some(raw) => raw,
+                    None => Cell(ty.unbound_external()),
+                };
                 self.globals[slot] = self.globals[slot].store(ty, v);
             }
         }
@@ -831,9 +954,22 @@ impl<'a> Vm<'a> {
         let slot = self.global_slot(word)?;
         let ty = self.global_type(word)?;
         let v = self.globals[slot];
-        e.global_written(word, ty, v);
+        // The guest holds a string as the address of its text.
+        let stored = if ty == HsType::STRING {
+            let text = match StringRef::from_cell(v) {
+                StringRef::Script(offset) => TextRef::Script(offset),
+                StringRef::Host(index) => TextRef::Host {
+                    index,
+                    text: self.host_strings.get(index as usize).map_or(&[][..], Vec::as_slice),
+                },
+            };
+            Cell(e.text_address(text))
+        } else {
+            v
+        };
+        e.global_written(word, ty, stored);
         if word & 0x8000 != 0 {
-            e.external_global_write(word & 0x7fff, ty, v);
+            e.external_global_write(word & 0x7fff, ty, stored);
         }
         if (ty.is_object() || ty == HsType::OBJECT_LIST) && v != Cell::NONE {
             e.global_stored(ty, v);

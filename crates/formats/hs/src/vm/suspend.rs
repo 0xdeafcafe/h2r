@@ -46,11 +46,22 @@ pub enum Pass {
     Pending,
 }
 
+/// How [`Vm::start_evaluation`] began.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Started {
+    /// An atom: its value, no thread kept.
+    Value(Cell),
+    /// A call, on the thread in `slot`.
+    Running { slot: usize, pass: Pass },
+}
+
 /// Where a parked pass carries on.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Resume {
     Update(Schedule),
     Init { global: usize, thread: usize },
+    /// One thread run on its own (a command thread, an evaluation).
+    Thread,
 }
 
 impl Vm<'_> {
@@ -75,6 +86,14 @@ impl Vm<'_> {
                     return Ok(Pass::Pending);
                 }
                 Ok(self.pass(e, schedule))
+            }
+            Resume::Thread => {
+                self.run_from(e, t, true);
+                if self.pending.is_some() {
+                    self.resume_at = Some(Resume::Thread);
+                    return Ok(Pass::Pending);
+                }
+                Ok(Pass::Done)
             }
             Resume::Init { global, thread } => {
                 let r = self
