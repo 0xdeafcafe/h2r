@@ -427,7 +427,9 @@ impl VisibilitySource {
     }
 }
 
-/// A root object outside the frustum whose shadow can reach this view.
+/// A root object whose shadow can reach this view: its sphere meets the
+/// view's frustum, or lies outside it within reach of its shadow
+/// (`scene_extract::layout::nearby_casters`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct NearbyCaster {
     pub handle: u32,
@@ -455,7 +457,8 @@ pub struct FrameScene {
     /// Visible cluster ids; views index ranges of it.
     pub clusters: Vec<u16>,
     pub instances: Vec<Instance>,
-    /// Shadow-only poses indexed by scene view, in guest pool order.
+    /// Each view's object shadow casters, indexed by scene view, in pool
+    /// order: the frame graph's object-shadow stage draws them.
     pub nearby_casters: Vec<(u32, NearbyCaster)>,
     pub nodes: Vec<NodeMatrix>,
     pub parts: Vec<PartDraw>,

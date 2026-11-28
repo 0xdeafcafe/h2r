@@ -1,7 +1,7 @@
 # E3 lighting: sun shadows from objects
 
 Status: Partly built. The tile plan, cache, atlas, caster and receiver draws, the scene's marks, the models and world receivers, and the frame graph's stage are built and tested on invented scenes. The materials' layer-10 and layer-11 programs are not used yet, and the scaled display and the mixed-size private draw take no sun stage. Live captures and timing are pending.
-Code: `crates/rewrites/native-render/src/sun_tiles.rs` (plan and cache), `sun_tiles_gpu.rs` (atlas, tiles, receivers), `sun_casters.rs` (casters and receivers from the scene, world receivers), `frame_graph/sun.rs` (the stage). Tests: `crates/rewrites/native-render/tests/world_layers_gpu/sun_tiles.rs`, `tests/world_layers_gpu/frame_graph.rs`, the unit tests in `sun_tiles.rs` and `sun_casters.rs`.
+Code: `crates/rewrites/native-render/src/sun_tiles.rs` (plan and cache), `sun_tiles_gpu.rs` (atlas, tiles, receivers), `sun_casters.rs` (casters and receivers from the scene, world receivers), `frame_graph/shadows.rs` (the stage). Tests: `crates/rewrites/native-render/tests/world_layers_gpu/sun_tiles.rs`, `tests/world_layers_gpu/frame_graph.rs`, the unit tests in `sun_tiles.rs` and `sun_casters.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../runtime/switches.md).
 
 One depth map per caster replaces retail's object-shadow masks (**Design**). The section "Sun shadows from objects" of [e3-lighting.md](e3-lighting.md) is the summary; this page is the design and what is built.
@@ -12,7 +12,7 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 | Admit casters, name refusals | render thread | `sun_casters::gather`, `CasterRefusal` |
 | Place tiles in a 4096-square depth atlas | render thread | `SunTilePlanner::plan` |
 | Draw changed tiles, depth only | first stage of the frame | `SunShadows::draw_tiles` |
-| Multiply the scene by each tile at the object-shadow point | scene stage | `frame_graph::sun` |
+| Multiply the scene by each tile after the view's opaque block | scene stage | `frame_graph::shadows` |
 
 ## How it works
 
@@ -20,8 +20,8 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 
 - **Which objects.** **R**. With an active lightmap and the shadow mode enabled, `0x000335e0` calls `0x00033400`. The gather applies the view-mode bits and `0x0003d7f0`'s object, definition, distance and fade tests. It admits up to 32 objects, then ranks them with a history and a target of four.
 - **The draw.** The draw at `0x00032350` requires a root object and a valid visible hierarchy. Creature roots take a separate ground-shadow path at `0x00032ce0`, which E3 keeps for creatures.
-- **Offscreen casters.** Once per game view at layer 3, `scene_extract::layout::nearby_casters` walks live root objects in slot order. It keeps up to 32 outside-frustum spheres whose sweep away from the light meets the view within eight world units. It checks the definition's shadow policy and uses the default or owner-checked cache sample from `0x0003dc90`. Node matrices are copied only after the sweep passes.
-- **Where they live.** The extra instances are in `FrameScene::nearby_casters`. Each caster without a drawn guest mask draws on opaque parts of visible BSP clusters after that view's opaque slot, with the same atlas and W-depth test. Test: `a_caster_behind_the_camera_shadows_the_ground_in_view`.
+- **The scene's casters.** Once per game view at its open, `scene_extract::layout::nearby_casters` walks live root objects in slot order. It keeps up to 32: spheres that meet the frustum, and outside-frustum spheres whose sweep away from the light meets the view within eight world units. It checks the definition's shadow policy and uses the default or owner-checked cache sample from `0x0003dc90`. Node matrices are copied only after the sweep passes.
+- **Where they live.** The casters are in `FrameScene::nearby_casters`. The frame graph's object-shadow stage (`frame_graph::shadows`) draws each one's tile and its receivers (opaque parts of the view's clusters, and the view's instances its tile reaches) after that view's last opaque stage, with the same atlas and W-depth test ([native-renderer.md](native-renderer.md), "Object shadows"). Test: `the_shadow_stage_runs_for_a_view_with_casters`.
 
 ### Direction and strength
 

@@ -2,7 +2,8 @@
 //! flows"): walks a [`Frame`]'s ops in order on [`Targets`]. A bind sets
 //! the attachments, a clear and a copy are their own commands, and each
 //! [`Stage`] records on the bound attachments with its view's inputs. The
-//! graph adds its own stages after each game view's last op: the GPU
+//! graph adds its own stages: the object shadows after each game view's
+//! last opaque op ([`shadows`]), and after each game view's last op the GPU
 //! particles ([`particles`]), the contrails and effect quads ([`ribbons`]), the Forge monitors' bodies ([`bodies`]) and
 //! the marker skin ([`markers`]).
 //!
@@ -14,6 +15,7 @@ mod bodies;
 mod markers;
 mod particles;
 mod ribbons;
+mod shadows;
 pub mod targets;
 
 use std::collections::HashMap;
@@ -127,6 +129,7 @@ fn graph_stages(ops: &[FrameOp], cameras: &Cameras, scene: &std::sync::Arc<Frame
             after.entry(i).or_default().push((at, stage));
         }
     };
+    add(shadows::plan(ops, cameras, scene));
     add(particles::plan(ops, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));

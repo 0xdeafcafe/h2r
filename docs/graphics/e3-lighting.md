@@ -83,7 +83,7 @@ One depth map per caster, in place of retail's object-shadow masks (**Design**).
 
 | Rule | Value |
 |---|---|
-| Casters | ordinary object-mask draws in the guest's shadow list, plus up to 32 nearby offscreen roots (`scene_extract::layout::nearby_casters`); creatures keep retail's ground shadow |
+| Casters | ordinary object-mask draws in the guest's shadow list, plus the view's roots from `scene_extract::layout::nearby_casters` (up to 32, in or near the frustum); creatures keep retail's ground shadow |
 | Direction and strength | the object's lighting sample (`0x0003dc90`), strength above retail's 0.09 |
 | Map | orthographic depth tile fitted to the caster's sphere, 128 to 2048 texels, in a 4096-square atlas |
 | Receivers | the caster, the instances and the structure parts the tile's box meets |

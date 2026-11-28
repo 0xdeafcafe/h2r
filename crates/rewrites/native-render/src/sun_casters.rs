@@ -48,8 +48,8 @@ pub type SharedModels = Arc<dyn CasterModels + Send + Sync>;
 static MODELS: Mutex<Option<(u64, Weak<dyn CasterModels + Send + Sync>)>> = Mutex::new(None);
 
 /// The game's object loader offers map `map_epoch`'s caster models to the
-/// render thread, or withdraws them (`None`). Only the frame graph's E3
-/// sun tiles read them ([`models_for`]); retail never does.
+/// render thread, or withdraws them (`None`). The frame graph's object
+/// shadows read them ([`models_for`], `frame_graph::shadows`).
 pub fn set_models(map_epoch: u64, models: Option<&SharedModels>) {
     let mut slot = MODELS.lock().unwrap_or_else(|e| e.into_inner());
     match models {
@@ -117,8 +117,8 @@ pub type SharedWorld = Arc<dyn WorldReceivers + Send + Sync>;
 static WORLD: Mutex<Option<(u64, Weak<dyn WorldReceivers + Send + Sync>)>> = Mutex::new(None);
 
 /// The world loader offers map `map_epoch`'s structure to the render
-/// thread, or withdraws it (`None`). Only the frame graph's E3 sun tiles
-/// read it ([`world_for`]); retail never does.
+/// thread, or withdraws it (`None`). The frame graph's object shadows
+/// read it ([`world_for`], `frame_graph::shadows`).
 pub fn set_world(map_epoch: u64, world: Option<&SharedWorld>) {
     let mut slot = WORLD.lock().unwrap_or_else(|e| e.into_inner());
     match world {
