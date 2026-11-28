@@ -338,9 +338,12 @@ impl Mem for PlayersMem<'_> {
             let pointer = if addr == PLAYERS.base {
                 Some(VIRT_ARRAY)
             } else if addr == PLAYER_GLOBALS.base {
-                Some(VIRT_GLOBALS)
+                // A block no game has imported is null, as the guest's
+                // pointer is before the first game: its zeroed local
+                // users would read as player 0.
+                Some(if self.state.globals.addr == 0 { 0 } else { VIRT_GLOBALS })
             } else if addr == FIRST_PERSON.base {
-                Some(VIRT_FIRST_PERSON)
+                Some(if self.state.first_person.addr == 0 { 0 } else { VIRT_FIRST_PERSON })
             } else {
                 None
             };

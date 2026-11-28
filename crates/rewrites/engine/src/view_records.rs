@@ -103,9 +103,6 @@ pub enum Refusal {
     /// An MXCSR other than masked round-to-nearest, an x87 control word
     /// other than `0x027f`, or a used x87 stack.
     FloatState,
-    /// The one-shot byte is set while the split countdown runs:
-    /// `0x00223080` calls `0x0003f450`.
-    OneShot,
     /// A division the guest would fault on.
     Divide,
     /// The default camera's tangent is out of the x87's range.
@@ -113,10 +110,9 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    pub const ALL: [Refusal; 5] = [
+    pub const ALL: [Refusal; 4] = [
         Self::Unread,
         Self::FloatState,
-        Self::OneShot,
         Self::Divide,
         Self::Tangent,
     ];
@@ -125,7 +121,6 @@ impl Refusal {
         match self {
             Self::Unread => "unread",
             Self::FloatState => "float_state",
-            Self::OneShot => "one_shot",
             Self::Divide => "divide",
             Self::Tangent => "tangent",
         }
@@ -445,9 +440,11 @@ fn view_record(s: &mut Shadowed<'_>, index: usize, view: u32, player: u32, obser
     split_globals(s, count as u32)?;
     if s.i32(SPLIT_COUNTDOWN)? <= 0 {
         s.put_u8("one_shot", SPLIT_ONE_SHOT, 0)?;
-    } else if s.u8(SPLIT_ONE_SHOT)? != 0 {
-        return Err(Refusal::OneShot);
     }
+    // With the one-shot byte set while the countdown runs, retail calls
+    // `0x0003f450`, the predicted-resources pass: it only asks the guest's
+    // bitmap and geometry caches to prefetch the player's clusters. The
+    // native renderer loads its own resources, so nothing here runs it.
     copy_camera(s, CAMERA[index], rec)
 }
 
@@ -739,9 +736,9 @@ mod tests {
         let mut m = image();
         m.put_u32(SPLIT_COUNTDOWN, 2);
         m.put_u8(SPLIT_ONE_SHOT, 1);
-        assert_eq!(build(&m, float(), Locals::read(&m).unwrap()), Err(Refusal::OneShot));
+        assert!(build(&m, float(), Locals::read(&m).unwrap()).is_ok(), "the prefetch is not the record's");
         let m = image();
         assert_eq!(build(&m, Float { x87_control: 0x037f, ..float() }, Locals::NONE), Err(Refusal::FloatState));
-        assert_eq!(Refusal::ALL.map(Refusal::name).len(), 5);
+        assert_eq!(Refusal::ALL.map(Refusal::name).len(), 4);
     }
 }

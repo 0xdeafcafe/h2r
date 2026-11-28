@@ -164,3 +164,13 @@ fn players_mem_reads_as_the_arena_does() {
     let mut nothing = [0u8; 4];
     assert!(mem.read_bytes(0x1234, &mut nothing).is_err());
 }
+
+/// Before a game imports them, the globals and first-person pointers are
+/// null: zeroed local users must not read as player 0.
+#[test]
+fn an_unimported_state_has_no_globals() {
+    let s = PlayersState::default();
+    let mem = PlayersMem::new(&s);
+    assert_eq!(guest_layout::global::PLAYER_GLOBALS.pointer(&mem).unwrap(), None);
+    assert_eq!(guest_layout::global::FIRST_PERSON.pointer(&mem).unwrap(), None);
+}
