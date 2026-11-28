@@ -17,7 +17,7 @@ impl Glue {
         let fog = device_state::fog_words(mem);
         let specular = device_specular(mem);
         // A guest camera's objects outside the gather lens's set are drawn
-        // whatever the view's own factor (`scene_step::gather_lens_object`).
+        // whatever the view's own factor.
         if !visibility.guest_lens && projection_factor() >= 1.0 { return None; }
         let (gpu, color, depth) = crate::native_world_glue::pipeline_target();
         let mut draws = Vec::new();

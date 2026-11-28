@@ -7,7 +7,7 @@ use super::Decline;
 use super::flood::Lens;
 use super::guest::{FRUSTUM_NEGATIVE_UNIT, FRUSTUM_UNIT, NORMALIZE_EPSILON};
 use super::read::{at, f32_at, ptr_at, u16_at, vec3_at};
-use super::view::lens::HALF;
+use engine::view_projection::guest::HALF;
 use crate::GuestRead;
 
 const CUBE_REFERENCE: u32 = 0x0046_87a8;

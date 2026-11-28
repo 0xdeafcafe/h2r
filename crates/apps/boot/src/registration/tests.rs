@@ -84,7 +84,6 @@ fn a_desktop_player_registers_only_the_films_render_groups() {
         assert_eq!(ids.contains(&"native-world"), profile == Gpu);
         assert_eq!(ids.contains(&"native-hud"), profile == Gpu);
         assert_eq!(ids.contains(&"native-scene-lists"), profile == Gpu);
-        assert_eq!(ids.contains(&"native-light-walk"), profile == Gpu);
         assert!(ids.contains(&"h1-scope-zoom"));
         if profile == Slim {
             assert!(

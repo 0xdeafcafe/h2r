@@ -992,17 +992,12 @@ pub(crate) fn register_late_for_profile(
             .map_err(|e| anyhow::anyhow!("native particles: {e}"))?;
         // The dynamic lights on the native GPU renderer
         // (on by default since 2026-11-20;
-        // docs/graphics/native-lights.md, stage 4): a context-only skip on
-        // each light's passes, in the game's light order. Its host
-        // (native_lights_glue) does the device side of a skipped light's tail
-        // and reports the bound target, but takes no light yet, so every light
-        // keeps its D3D passes.
+        // docs/graphics/native-lights.md): the one frame's light pass
+        // draws them through its host (native_lights_glue); the feature
+        // places no guest hook.
         features
             .add(&render_bridge::native_lights::NativeLights)
             .map_err(|e| anyhow::anyhow!("native lights: {e}"))?;
-        features
-            .add(&render_bridge::native_lights::walk::NativeLightWalk)
-            .map_err(|e| anyhow::anyhow!("native light walk: {e}"))?;
         features
             .add(&render_bridge::native_shadows::NativeShadows)
             .map_err(|e| anyhow::anyhow!("native shadows: {e}"))?;

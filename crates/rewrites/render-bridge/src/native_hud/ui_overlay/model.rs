@@ -6,7 +6,6 @@
 use scene_extract::{
     GuestRead,
     ui::{UiContent, UiModel, Unread},
-    visibility::view::LensInputs,
 };
 
 use super::Gap;
@@ -284,7 +283,7 @@ mod tests {
         assert_eq!(model.view.camera.position, [0.0, 1.0, 2.0]);
         assert_eq!((model.view.camera.fov_y, model.view.camera.planes), (0.75, [0.0625, 200.0]));
         let lens = scene_extract::visibility::view::read_lens(&mem).unwrap();
-        let expected = scene_extract::visibility::view::projection_terms(0.75, [228, 310, 252, 330], &lens);
+        let expected = engine::view_projection::terms(0.75, [228, 310, 252, 330], &lens);
         assert_eq!(model.view.camera.projection, Some(expected), "the lens its camera call builds");
         mem.0.insert(0x6004, u32::MAX);
         assert!(matches!(read(&mem, 0x1000, PARENT), Ok(UiContent::None)), "an absent datum draws nothing");

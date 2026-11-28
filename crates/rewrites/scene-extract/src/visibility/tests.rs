@@ -1,7 +1,8 @@
 //! The whole computation over invented guest memory: two rooms joined by a
 //! square portal (`graph::tests::two_rooms`), three objects, and the main
 //! view's visibility struct; then the differential against guest lists,
-//! one equal and one deliberately not.
+//! one equal and one deliberately not. The walks are
+//! [`GraphCache::game_sections`]'s, in each of its three modes.
 
 use engine::render_loop::occlusion::guest::{
     MAIN_VIS, OBJECTS, VIEW_PLAYER, VIS_KIND, VIS_OBJECTS,
@@ -122,20 +123,15 @@ pub(super) fn window_fields(m: &mut Mem) {
     }
 }
 
-/// The origin the fixture's struct holds: the Rust view record's when it
-/// equals the guest's.
-fn origin(m: &Mem) -> Origin {
-    guest::view(m).map_or(Origin { start: 0, mode: 0 }, |v| Origin { start: v.start, mode: v.mode })
+/// The sets of the fixture's view, walked from `camera`.
+fn sets(m: &Mem, camera: &RenderCamera, cache: &mut GraphCache) -> Result<VisibilitySets, Decline> {
+    let view = guest::view(m)?;
+    let sections = cache.game_sections(m, 1, camera, &view)?;
+    Ok(VisibilitySets::new(sections.clusters, sections.objects))
 }
 
 fn run(m: &Mem) -> Result<VisibilitySets, Decline> {
-    compute(
-        m,
-        &camera_at([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
-        origin(m),
-        &mut GraphCache::default(),
-        1,
-    )
+    sets(m, &camera_at([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]), &mut GraphCache::default())
 }
 
 fn guest_lists(visible: Vec<u16>, objects: Vec<u32>) -> VisibilitySets {
@@ -195,13 +191,15 @@ fn the_rust_cluster_set_from_the_view_record_equals_the_guests() {
     m.w(MAIN_VIS + vis::START_CLUSTER, 0xffff);
     m.w(MAIN_VIS + vis::MODE, 2);
     let camera = camera_at([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
-    let record = Origin { start: 0, mode: 0 };
-    let rust = compute(&m, &camera, record, &mut GraphCache::default(), 1).unwrap();
+    let record = guest::ViewInputs { start: 0, mode: 0, ..guest::view(&m).unwrap() };
+    let walked = GraphCache::default().game_sections(&m, 1, &camera, &record).unwrap();
+    let rust = VisibilitySets::new(walked.clusters, walked.objects);
     let p = compare(&rust, &guest_lists(vec![1, 0], vec![0x0001_0002, 0x0001_0001]));
     assert!(p.holds(), "{p:?}");
     // Room 1's record lists only room 1's objects in mode 2.
-    let rust = compute(&m, &camera, Origin { start: 1, mode: 2 }, &mut GraphCache::default(), 1).unwrap();
-    assert_eq!(rust.clusters, [1]);
+    let record = guest::ViewInputs { start: 1, mode: 2, ..record };
+    let walked = GraphCache::default().game_sections(&m, 1, &camera, &record).unwrap();
+    assert_eq!(walked.clusters, [1]);
 }
 
 #[test]
@@ -233,7 +231,7 @@ fn a_side_portal_and_its_object_enter_the_wider_view_together() {
     let mut cache = GraphCache::default();
     let mut visible = |m: &Mem, aspect: f32| {
         camera.projection_xy = Some([1.0 / aspect, 1.0, 0.0, 0.0]);
-        compute(m, &camera, origin(m), &mut cache, 1).unwrap()
+        sets(m, &camera, &mut cache).unwrap()
     };
     let narrow = visible(&m, 4.0 / 3.0);
     assert_eq!(narrow.clusters, [0]);
@@ -386,9 +384,6 @@ fn views_it_does_not_cover_decline_by_name() {
     m.w(MAIN_VIS + vis::MODE, 3);
     assert_eq!(run(&m), Err(Decline::Mode));
     let mut m = scene();
-    m.w(MAIN_VIS + vis::FRUSTA, 2);
-    assert_eq!(run(&m), Err(Decline::Frusta));
-    let mut m = scene();
     m.w(ACTIVE_VIS, MAIN_VIS + 8);
     assert_eq!(run(&m), Err(Decline::NotMain));
     let mut m = scene();
@@ -424,32 +419,6 @@ fn the_cache_keeps_a_graph_until_the_map_or_its_shape_changes() {
         "kept as declined"
     );
     assert_eq!(cache.graph(&m, 2, 0x4_0000).err(), Some(Decline::Unread(ReadSite::Address(0x4_0000 + graph::layout::CLUSTER_COUNT))));
-}
-
-#[test]
-fn the_answer_takes_the_rust_sets_of_the_arms_that_answer() {
-    let rust = run(&scene()).unwrap();
-    let gather = || ClusterGather {
-        mode: 0,
-        visible: vec![1, 0, 7],
-        structure: vec![1],
-        objects: vec![0x0001_0002, 0x0001_0001],
-        source: VisibilitySource::Guest,
-    };
-    let both = answer(gather(), rust.clone(), 0, true, true);
-    assert_eq!(both.source, VisibilitySource::Rust);
-    assert_eq!(
-        (both.visible, both.objects),
-        (vec![0, 1], vec![0x0001_0001, 0x0001_0002])
-    );
-    assert_eq!(both.structure, [1], "the structure list stays the guest's");
-    // The clusters answer, the objects fell back: the guest's objects in
-    // its order, and the gather is not marked Rust.
-    let clusters = answer(gather(), rust.clone(), 0, true, false);
-    assert_eq!(clusters.source, VisibilitySource::Guest);
-    assert_eq!(clusters.visible, [0, 1]);
-    assert_eq!(clusters.objects, [0x0001_0002, 0x0001_0001]);
-    assert_eq!(answer(gather(), rust, 0, false, false), gather(), "the guest's, untouched");
 }
 
 /// `v` at the half-word `addr`.
@@ -496,15 +465,11 @@ fn guest_regions(m: &mut Mem, frusta: &frusta::WindowFrusta) {
 #[test]
 fn the_guest_window_frusta_read_back_equal_to_the_rust_ones() {
     let mut m = scene();
-    let (_, windows) = compute_with_windows(
-        &m,
-        &camera_at([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
-        origin(&m),
-        &mut GraphCache::default(),
-        1,
-    )
-    .unwrap();
-    let rust = windows.expect("mode 0 has frusta");
+    let view = guest::view(&m).unwrap();
+    let sections = GraphCache::default()
+        .game_sections(&m, 1, &camera_at([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]), &view)
+        .unwrap();
+    let objects::Clip::Frusta(rust) = sections.clip else { panic!("mode 0 has frusta") };
     assert!(!rust.0.is_empty(), "the flood made window frusta");
     guest_regions(&mut m, &rust);
     let guest = guest::window_frusta(&m).unwrap();
@@ -527,107 +492,4 @@ fn the_guest_window_frusta_read_back_equal_to_the_rust_ones() {
     // Another mode has no window frusta to compare.
     m.w(MAIN_VIS + vis::MODE, 1);
     assert_eq!(guest::window_frusta(&m), Err(Decline::Mode));
-}
-
-#[test]
-fn the_window_far_distance_can_end_before_the_render_camera_far_plane() {
-    let mut m = scene();
-    m.f(0xf000 + view_frustum::FIRST + view_frustum::FAR, 6.0);
-    let sets = run(&m).unwrap();
-    assert_eq!(sets.clusters, [0, 1]);
-    assert_eq!(sets.objects, [0x0001_0001]);
-    let parity = compare(&sets, &guest_lists(vec![0, 1], vec![0x0001_0001, 0x0001_0002]));
-    assert_eq!(parity.first, Some(Mismatch::ObjectGuestOnly(0x0001_0002)));
-}
-
-#[test]
-fn the_portal_far_test_is_optional_even_with_a_finite_window_distance() {
-    let mut m = scene();
-    let view = 0xf000 + view_frustum::FIRST;
-    m.f(view + view_frustum::FAR, 2.5);
-    assert_eq!(run(&m).unwrap().clusters, [0]);
-    m.w(view + view_frustum::TEST_PORTAL_FAR, 0);
-    let sets = run(&m).unwrap();
-    assert_eq!(sets.clusters, [0, 1]);
-    assert_eq!(sets.objects, [0x0001_0001]);
-}
-
-#[test]
-fn the_stored_gather_frustum_adds_only_the_side_room_to_the_display() {
-    let mut m = scene();
-    let frustum = 0xf000 + view_frustum::FIRST;
-    fn floats(m: &mut Mem, base: u32, values: &[f32]) {
-        for (i, &value) in values.iter().enumerate() {
-            m.f(base + 4 * i as u32, value);
-        }
-    }
-    fn operand(m: &mut Mem, base: u32, value: f32) {
-        for (i, byte) in value.to_le_bytes().into_iter().enumerate() {
-            let addr = base + i as u32;
-            let shift = 8 * (addr % 4);
-            let w = m.0.entry(addr & !3).or_default();
-            *w = (*w & !(0xff << shift)) | (u32::from(byte) << shift);
-        }
-    }
-    // An eye at (0, 7, 0), facing +x: local right is -y and up is +z.
-    floats(&mut m, frustum + 4, &[1., 0.,0.,-1., -1.,0.,0., 0.,1.,0., 7.,0.,0.]);
-    floats(&mut m, frustum + 0x38, &[1., 0.,-1.,0., 0.,0.,1., -1.,0.,0., 0.,7.,0.]);
-    let root = flood::Rect([-4./3., 4./3., -1., 1.]);
-    floats(&mut m, frustum + 0xa0, &root.0);
-    m.w(frustum + 0x198, 4);
-    for (i, p) in root.corners().iter().enumerate() {
-        floats(&mut m, frustum + 0x19c + 8*i as u32, p);
-    }
-    operand(&mut m, 0x0017_35a9, 0.03);
-    operand(&mut m, 0x0017_3acc, 0.02);
-    operand(&mut m, 0x0017_338a, 0.0002);
-    m.f(0x0045_ddfc, -0.0001);
-    m.f(0x0044_aed4, 5000.);
-    m.w(0x0046_87dc, 0xf500);
-    floats(&mut m, 0xf500, &[10000., -10000., 10000., -10000.]);
-    for r in 0..6 {
-        for (k, v) in [0u32, 1, 2].into_iter().enumerate() {
-            let a = PROJECTION_ROWS + 6*r + 2*k as u32;
-            *m.0.entry(a & !3).or_default() |= v << (8 * (a % 4));
-        }
-    }
-    object(&mut m, 2, [10., -9., 0.]);
-    let mut cache = GraphCache::default();
-    let (retail,_) = portal_walk::scene_visibility(&m, &mut cache, 1, 1., origin(&m)).unwrap();
-    assert_eq!(retail.clusters, [0]);
-    let (wide,volumes) = portal_walk::scene_visibility(&m, &mut cache, 1, 0.75, origin(&m)).unwrap();
-    assert_eq!(wide.clusters, [0,1]);
-    assert!(volumes.admits(1, [10.,-9.,0.], 0.5));
-    assert!(wide.objects.contains(&0x0001_0002));
-    m.w(OPEN,0);
-    assert_eq!(portal_walk::scene_visibility(&m,&mut cache,1,0.75,origin(&m)).unwrap().0.clusters,[0]);
-}
-
-/// The display supplement (`render_bridge::scene_step::display_additions`)
-/// keeps what the wide lens reaches beyond both retail sets, whether or not
-/// the guest-lens sets equal the guest's lists. Here they are equal, the
-/// arm takes the Rust sets, and the side room and its object still come
-/// through as display-only additions.
-#[test]
-fn display_additions_survive_equal_guest_lens_sets() {
-    let mut m = scene();
-    object(&mut m, 2, [10.0, -9.0, 0.0]);
-    local_player(&mut m, 0x0001_0001, FIRST_PERSON_CAMERA);
-    let mut camera = camera_at([0.0, 7.0, 0.0], [1.0, 0.0, 0.0]);
-    let mut cache = GraphCache::default();
-    camera.projection_xy = Some([3.0 / 4.0, 1.0, 0.0, 0.0]);
-    let narrow = compute(&m, &camera, origin(&m), &mut cache, 1).unwrap();
-    let gather = ClusterGather {
-        mode: 0,
-        visible: vec![0],
-        structure: Vec::new(),
-        objects: vec![0x0001_0001],
-        source: VisibilitySource::Guest,
-    };
-    let taken = answer(gather.clone(), narrow.clone(), 0, true, true);
-    assert_eq!(taken.source, VisibilitySource::Rust);
-    camera.projection_xy = Some([9.0 / 16.0, 1.0, 0.0, 0.0]);
-    let mut wide = compute(&m, &camera, origin(&m), &mut cache, 1).unwrap();
-    wide.retain_display_additions(&narrow, &gather);
-    assert_eq!(wide, VisibilitySets::new(vec![1], vec![0x0001_0002]));
 }

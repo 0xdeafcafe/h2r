@@ -32,7 +32,7 @@ use native_render::program::ViewInputs;
 use native_render::stage::{FrameOp, Stage, StageWork, frame_builder};
 use native_render::shadow_look::{CASTER_LAYER, OPACITY_LAYER, RECEIVER_LAYER};
 use native_render::world::{ModelRows, Owner, World, WorldDraw};
-use render_bridge::native_lights::{Alone, Dispatch, Host, ShadowAlone};
+use render_bridge::native_lights::Host;
 use tags::material::{EngineInputs, Material, ShaderLibrary, TextureSource};
 
 use crate::native_world_glue::{
@@ -347,48 +347,6 @@ impl Glue {
         Ok(draws)
     }
 
-    /// A light layer drawn from its scene group alone
-    /// ([`render_bridge::native_lights::draw_alone`]): the group's
-    /// structure parts resolved, its object entries from the map's model
-    /// parts ([`models`], [`LightsWorld::resolve_model`]) with their node
-    /// rows, in the sorted order, pushed as one stage. A part not held (or
-    /// object entries before the models load) or a shader gel refuses,
-    /// pushing nothing.
-    fn alone(&self, mem: &mut dyn GuestMemory, a: Alone<'_>) -> Result<(), Keep> {
-        if a.shader_gel.is_some() {
-            return Err(Keep::Unsupported("a shader gel draws through its handler"));
-        }
-        let c = constants(&a.light)?;
-        let ready = self.ready(mem)?;
-        if u32::from(a.group.group.layer) != a.layer {
-            return Err(Keep::Unsupported("light group names another layer"));
-        }
-        let layer = a.layer as usize;
-        let draws = self.scene_light_draws(mem, &ready, a.group, &c, false)?;
-        let prepared = self.prepare_planned(mem, Arc::clone(&ready), c, draws, None, Some(LAYER_SCISSOR))?;
-        use native_render::light_passes;
-        let drawn = light_passes::read(&ReadMemory(&*mem), c.flags, c.definition_flags)
-            .map_or(0, |i| light_passes::steps(&i).drawn());
-        if drawn & 1 << a.layer == 0 || prepared.draws.iter().any(|p| p.layer != layer) {
-            return Err(Keep::Unsupported(
-                "active light layers changed during setup",
-            ));
-        }
-        if mem.u32(engine::light_passes::global::PASS_FLAGS).ok() != Some(c.flags)
-            || c.frame.iter().enumerate().any(|(i, word)| {
-                mem.u32(engine::light_constants::global::FRAME + 4 * i as u32)
-                    .ok()
-                    != Some(*word)
-            })
-        {
-            return Err(Keep::Unsupported(
-                "light globals differ from the prepared frame or flags",
-            ));
-        }
-        push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::new(prepared)));
-        Ok(())
-    }
-
     /// A shadow group's resolved draws with the state they take: its
     /// constants (the dynamic light's, or the shadow's flags alone), its
     /// projection and, for a receiver that samples one, the frozen map
@@ -547,64 +505,6 @@ impl Glue {
             }
         }
         Ok(prepared)
-    }
-
-    /// A shadow group drawn from the scene with no geometry handler, as
-    /// one stage: a caster or opacity layer bound to its map's target
-    /// first, a receiver on the view's.
-    fn shadow_alone(&self, mem: &mut dyn GuestMemory, a: ShadowAlone<'_>) -> Result<(), Keep> {
-        let group = a.group;
-        let layer = usize::from(group.group.layer);
-        if !matches!(layer, CASTER_LAYER | RECEIVER_LAYER | OPACITY_LAYER) {
-            return Err(Keep::Shadow(native_render::shadow_scene::Refusal::Layer.name()));
-        }
-        let shadow = group.group.pass.ok_or(Keep::Shadow(native_render::shadow_scene::Refusal::NoPass.name()))?;
-        let colour_mask = layer == CASTER_LAYER && shadow.colour_mask();
-        if render_bridge::scene_step::shadow_pass(&ReadMemory(&*mem), layer as u8) != Some(shadow) {
-            return Err(Keep::Shadow("state: the group's shadow pass is not the one the layer set"));
-        }
-        let prepared = self.shadow_prepared(
-            &*mem,
-            a.view,
-            group,
-            a.light,
-            ShadowMap::Latest,
-            Some(LAYER_SCISSOR),
-            None,
-        )?;
-        let caster_projection = if layer == CASTER_LAYER { prepared.projection } else { None };
-        let pass: Box<dyn Stage> = Box::new(RunPass::new(prepared));
-        // An object mask the shadow host offered a private chain draws into
-        // that chain's pair, not target 10 (native-shadow-layers.md).
-        let private = if colour_mask {
-            crate::native_shadow_chain::take()
-        } else {
-            None
-        };
-        let privately = private.is_some();
-        let pass: Box<dyn Stage> = match private {
-            Some(chain) => Box::new(crate::native_shadow_chain::PrivateCasters::new(pass, chain)),
-            None => pass,
-        };
-        if layer != RECEIVER_LAYER {
-            let (colour, depth) = game_target(shadow.target);
-            frame_builder().push(FrameOp::Bind { colour, depth });
-        }
-        push(&*mem, frame_types::Slot::AfterLights, pass);
-        // The receivers after the casters sample what they drew, frozen
-        // here on the target they were bound to ([`latest_receiver`]).
-        if let (Some(projection), false) = (caster_projection, privately) {
-            let kind = if colour_mask {
-                native_render::shadow_gpu::MapKind::ColourMask
-            } else {
-                native_render::shadow_gpu::MapKind::Depth
-            };
-            let frozen = scene::Frozen::default();
-            *LATEST.lock().unwrap_or_else(|e| e.into_inner()) =
-                Some(LatestCaster { view: a.view, projection, kind, frozen: frozen.clone() });
-            push(&*mem, frame_types::Slot::AfterLights, scene::freeze_stage(frozen, kind));
-        }
-        Ok(())
     }
 }
 
@@ -846,144 +746,13 @@ impl Host for Glue {
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
     ) {
+        self.refresh_edits(&*mem);
         self.frame_light_items(mem, lights, host_lights, clusters, placements, fpu);
     }
 
     fn retire_map(&self) {
         self.models.invalidate();
         tiles::retire(&self.run);
-    }
-
-    fn hold_scene_light(&self, mem: &mut dyn GuestMemory, draw: &render_bridge::native_lights::SceneDraw<'_>) -> bool {
-        self.hold_light(mem, draw)
-    }
-
-    fn flush_light_run(&self, mem: &mut dyn GuestMemory) -> usize {
-        self.flush_run(mem)
-    }
-
-    /// A sorted dispatch through the guest's handlers has no native draw:
-    /// the scene draws every light layer ([`Host::draw_scene`]).
-    fn submit(&self, mem: &mut dyn GuestMemory, _dispatch: Dispatch) -> bool {
-        self.refresh_edits(&*mem);
-        unimplemented!("lights: sorted dispatch through the guest's handlers")
-    }
-
-    fn clear_admission(&self) {}
-
-    fn checkpoint_gel(&self, _serial: u64) {}
-
-    fn target(&self) -> Option<[u32; 8]> {
-        // The target the frame's binds and viewport left, as the targets
-        // host keeps it: no device holds it any more.
-        render_bridge::native_targets::bound()
-    }
-
-    fn draw_alone(&self, mem: &mut dyn GuestMemory, alone: Alone<'_>) -> bool {
-        let result = self.alone(mem, alone);
-        let ok = result.is_ok();
-        let mut t = self.tally.lock().unwrap_or_else(|e| e.into_inner());
-        for msg in t.count(result) {
-            eprintln!("{msg}");
-        }
-        ok
-    }
-
-    /// The scene draws every layer of the cut light frame ([`scene`])
-    /// while the native shadows are on.
-    fn draws_scene(&self) -> bool {
-        crate::native_shadows_glue::enabled()
-    }
-
-    /// The state an entry's draw takes ([`held_state`]).
-    fn held_state(&self, mem: &dyn GuestMemory) -> frame_scene::EntryState {
-        held_state(mem)
-    }
-
-    fn draw_scene(
-        &self,
-        mem: &mut dyn GuestMemory,
-        draw: render_bridge::native_lights::SceneDraw<'_>,
-    ) -> usize {
-        // One sequence per light: its layers are consecutive in draw order.
-        let mut drawn = 0;
-        let mut rest = draw.passes;
-        while let Some(first) = rest.first() {
-            let n = rest
-                .iter()
-                .take_while(|p| p.slot == first.slot && p.light.handle == first.light.handle)
-                .count();
-            let (light, after) = rest.split_at(n);
-            rest = after;
-            drawn += scene_drawn(self.scene_light_passes(mem, light, draw.view_target)).unwrap_or(0);
-        }
-        drawn
-    }
-
-    fn draw_scene_light(
-        &self,
-        mem: &mut dyn GuestMemory,
-        draw: render_bridge::native_lights::SceneDraw<'_>,
-    ) -> bool {
-        // A light still loading is not drawn this frame and is not a
-        // refusal: it draws once its parts have loaded.
-        scene_drawn(self.scene_light_passes(mem, draw.passes, draw.view_target));
-        true
-    }
-
-    /// Each object shadow of the open view is one sequence
-    /// ([`scene::object_ops`]): the mask cleared and drawn on target 10,
-    /// the filter, the mask frozen, its receivers on the view's target.
-    fn draw_object_shadows(
-        &self,
-        mem: &mut dyn GuestMemory,
-        draw: render_bridge::native_lights::object_shadow_scene::ObjectShadowDraw<'_>,
-    ) -> usize {
-        let mut drawn = 0;
-        for pass in draw.passes {
-            drawn += usize::from(scene_drawn(self.scene_object_shadow(mem, pass, draw.view_target)).is_some());
-        }
-        drawn
-    }
-
-    fn draw_host(
-        &self,
-        mem: &mut dyn GuestMemory,
-        draw: render_bridge::native_lights::host::HostDraw<'_>,
-    ) -> usize {
-        self.host_lights(mem, draw)
-    }
-
-    fn draw_chosen(
-        &self,
-        mem: &mut dyn GuestMemory,
-        draw: render_bridge::native_lights::chosen::ChosenDraw<'_>,
-    ) -> usize {
-        self.chosen_lights(mem, draw)
-    }
-
-    fn draw_first_person(
-        &self,
-        mem: &mut dyn GuestMemory,
-        draw: render_bridge::native_lights::chosen::first_person::FirstPersonDraw<'_>,
-    ) -> usize {
-        self.first_person_lights(mem, draw)
-    }
-
-    fn draw_shadow_alone(
-        &self,
-        mem: &mut dyn GuestMemory,
-        alone: ShadowAlone<'_>,
-    ) -> Result<(), &'static str> {
-        self.shadow_alone(mem, alone).map_err(|why| {
-            let category = match &why {
-                Keep::Shadow(category) => *category,
-                Keep::NoWorld | Keep::NoConstants => "device",
-                _ => "program",
-            };
-            eprintln!("native-shadows: a scene caster layer is not drawn: {why}");
-            category
-        })
     }
 }
 

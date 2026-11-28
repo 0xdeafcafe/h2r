@@ -1,6 +1,5 @@
 #![cfg(feature = "native-render")]
 use frame_scene::ViewSlot;
-use guest_layout::points;
 use hooks::{Registry, Switches, plan::Base};
 use render_bridge::{
     cut::{self, CUTS},
@@ -26,18 +25,9 @@ fn object_shadows_draw_before_layer_7() {
 }
 
 #[test]
-fn on_places_the_layer_end_and_filter_hooks_with_lights() {
-    let switches = Switches::parse("").unwrap();
-    let mut r = Registry::new(switches);
+fn on_places_no_guest_hook() {
+    let mut r = Registry::new(Switches::parse("").unwrap());
     r.add(&NativeLights).unwrap();
     r.add(&NativeShadows).unwrap();
-    let plan = r.build(&Base).unwrap();
-    for point in [&points::LAYER_END, &points::SCREEN_CONVOLUTION_BLUR] {
-        let chain = plan
-            .chains
-            .values()
-            .find(|c| c.point.base == point.base)
-            .unwrap();
-        assert!(chain.render_thread().is_ok(), "{}", point.name);
-    }
+    assert!(r.build(&Base).unwrap().chains.is_empty());
 }

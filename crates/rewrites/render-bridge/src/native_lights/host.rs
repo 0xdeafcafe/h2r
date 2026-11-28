@@ -8,15 +8,14 @@
 //! record takes (`Call::light` of `u32::MAX`), then the flag code's
 //! `pass_flags` with no shadow. The geometry it touches is the host's
 //! ([`HostDraw`]): the light passes' owner picks the parts, layers 12 and
-//! 13, from the sphere. The frame step calls [`draw`] once the main view's
-//! light pass is over, after it has added the same lights to the scene.
+//! 13, from the sphere.
 
 use engine::light_constants as lc;
 use engine::light_passes as lp;
 use guest_layout::memory::{GuestMemory, MemFault};
 use frame_scene::{LightVolume, SceneLight};
 
-use super::{LightConstants, Stage, VIEW_TARGET, constants_of};
+use super::{LightConstants, constants_of};
 
 /// The light frame block's address (`record + 0x84`'s, in the call) and
 /// its size: the last field read is the falloff word at `+0x84`.
@@ -190,69 +189,6 @@ pub fn constants(mem: &dyn GuestMemory, light: &SceneLight, fpu: lc::Fpu) -> Opt
         radius,
         constants,
     })
-}
-
-/// The host's lights, drawn for the view whose light pass is over: each
-/// light's constants are made ([`constants`]), then the host is asked for
-/// the lot. Returns the lights it drew. The view's target is the one the
-/// light passes saw ([`super::new_view`]).
-pub fn draw(mem: &mut dyn GuestMemory, lights: &[SceneLight], fpu: lc::Fpu) -> usize {
-    use std::sync::atomic::Ordering;
-    if lights.is_empty() || Stage::Lights.standing_down() {
-        return 0;
-    }
-    let Some(view_target) = VIEW_TARGET.get() else {
-        super::refused("light view target unavailable");
-        return 0;
-    };
-    let Some(host) = super::HOST
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-    else {
-        return 0;
-    };
-    let made: Vec<HostLight> = lights
-        .iter()
-        .filter_map(|l| constants(&*mem, l, fpu))
-        .collect();
-    HOST_UNREAD.fetch_add((lights.len() - made.len()) as u64, Ordering::Relaxed);
-    if made.is_empty() {
-        return 0;
-    }
-    let drawn = host.draw_host(
-        mem,
-        HostDraw {
-            lights: &made,
-            view_target,
-        },
-    );
-    HOST_DRAWN.fetch_add(drawn as u64, Ordering::Relaxed);
-    HOST_KEPT.fetch_add(
-        (made.len() - drawn.min(made.len())) as u64,
-        Ordering::Relaxed,
-    );
-    drawn
-}
-
-static HOST_DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static HOST_KEPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static HOST_UNREAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// Host lights the host drew (`scene_host_lights_drawn`).
-pub fn drawn() -> u64 {
-    HOST_DRAWN.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Host lights whose constants were made but that the host did not draw
-/// (`scene_host_lights_kept`).
-pub fn kept() -> u64 {
-    HOST_KEPT.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Host lights whose constants could not be made (`scene_host_lights_unread`).
-pub fn unread() -> u64 {
-    HOST_UNREAD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 #[cfg(test)]

@@ -70,24 +70,6 @@ fn stages() -> Vec<Stage> {
             feature: &render_bridge::native_particles::NativeParticles,
         },
         Stage {
-            name: "lights",
-            on: render_bridge::native_lights::on,
-            label: "native_lights_end",
-            feature: &render_bridge::native_lights::NativeLights,
-        },
-        Stage {
-            name: "light walk",
-            on: render_bridge::native_lights::walk::on,
-            label: "light walk end layer",
-            feature: &render_bridge::native_lights::walk::NativeLightWalk,
-        },
-        Stage {
-            name: "shadows",
-            on: render_bridge::native_shadows::on,
-            label: "shadow layer",
-            feature: &render_bridge::native_shadows::NativeShadows,
-        },
-        Stage {
             name: "post",
             on: render_bridge::native_post::on,
             label: "native_post_screen_effect",
@@ -115,6 +97,22 @@ fn every_stage_is_on_by_default() {
         assert!((stage.on)(&Switches::defaults()), "{}", stage.name);
         let on = placed(stage.feature, "");
         assert!(on.contains(stage.label), "{}: {on}", stage.name);
+    }
+}
+
+/// The one frame draws the lights and shadows itself: their features place
+/// no guest hook, and are on all the same.
+#[test]
+fn lights_and_shadows_place_no_guest_hook() {
+    assert!(render_bridge::native_lights::on(&Switches::defaults()));
+    assert!(render_bridge::native_shadows::on(&Switches::defaults()));
+    for feature in [
+        &render_bridge::native_lights::NativeLights as &dyn Feature,
+        &render_bridge::native_shadows::NativeShadows,
+    ] {
+        let mut r = Registry::new(Switches::parse("").unwrap());
+        assert!(r.add(feature).unwrap());
+        assert!(r.build(&Base).unwrap().chains.is_empty());
     }
 }
 

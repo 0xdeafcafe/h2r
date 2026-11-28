@@ -3,7 +3,6 @@
 //! visible through that cluster.
 use super::{Decline, frusta::WindowFrusta, graph, read::*};
 use crate::GuestRead;
-use engine::render_loop::occlusion::guest::MAIN_VIS;
 use std::collections::BTreeSet;
 
 const MAX_PLACEMENTS: u32 = 0x7ff;
@@ -62,21 +61,14 @@ impl Index {
         ids
     }
 
-    pub fn extra(&self, retail: &WindowFrusta, wide: &WindowFrusta, mut excluded: BTreeSet<u16>) -> Vec<u16> {
-        excluded.extend(self.visible(retail));
-        self.visible(wide).difference(&excluded).copied().collect()
+    /// Every placement the `clusters` reference, for the views that have no
+    /// portal windows (the sphere and the potentially visible set).
+    pub(super) fn in_clusters(&self, clusters: &[u16]) -> BTreeSet<u16> {
+        clusters
+            .iter()
+            .flat_map(|&cluster| self.clusters.get(usize::from(cluster)).into_iter().flatten().copied())
+            .collect()
     }
-}
-
-/// The live placement list's low word in each 4-byte ID slot, as read
-/// by the structure placement record walk.
-pub(super) fn submitted(m: &dyn GuestRead) -> Option<BTreeSet<u16>> {
-    let list = ptr_at(m, MAIN_VIS + 0x18)?;
-    let count = u32::from(u16_at(m, at(list, 4)?)?);
-    if count == 0 { return Some(BTreeSet::new()); }
-    if count > MAX_PLACEMENTS || count > u32_at(m, list)? { return None; }
-    let ids = ptr_at(m, at(list, 0xc)?)?;
-    (0..count).map(|i| u16_at(m, at(ids, 4*i)?)).collect()
 }
 
 #[cfg(test)]
@@ -85,9 +77,9 @@ mod tests {
     use crate::visibility::frusta::Frustum;
 
     #[test]
-    fn references_are_halfwords_and_submitted_placement_slots_are_words() {
+    fn references_are_halfwords() {
         let mut m = crate::testing::Mem::default();
-        let (bsp, cluster, instances, refs, list, ids) = (0x1000, 0x2000, 0x3000, 0x4000, 0x5000, 0x6000);
+        let (bsp, cluster, instances, refs) = (0x1000, 0x2000, 0x3000, 0x4000);
         m.w(bsp + 0x140, 2);
         m.w(bsp + 0x144, instances);
         for i in 0..2 {
@@ -105,17 +97,10 @@ mod tests {
         assert_eq!(Index::read(&m, bsp).unwrap_err(), Decline::layout());
         m.0.remove(&refs);
         assert_eq!(Index::read(&m, bsp).unwrap_err(), Decline::Unread(crate::visibility::ReadSite::Address(refs)));
-        m.w(MAIN_VIS + 0x18, list);
-        m.w(list, 2);
-        m.w(list + 4, 2);
-        m.w(list + 0xc, ids);
-        m.w(ids, 1 << 16 | 7);
-        m.w(ids + 4, 2 << 16 | 9);
-        assert_eq!(submitted(&m).unwrap(), [7, 9].into());
     }
 
     #[test]
-    fn shared_placements_enter_once_through_any_open_window() {
+    fn a_placement_shared_between_clusters_is_admitted_once_through_any_open_window() {
         let window = |width: f32| Frustum {
             bounds: [-width, width, -1., 1., -1., 1.],
             planes: [[0., 0., 0., 0.]; 6],
@@ -124,8 +109,22 @@ mod tests {
             clusters: vec![vec![0, 1, 2], vec![1, 1, 2, 3]],
             spheres: vec![([0., 0., 0.], 0.1), ([1.6, 0., 0.], 0.1), ([2., 0., 0.], 0.1), ([5., 0., 0.], 0.1)],
         };
-        let retail = WindowFrusta(vec![(0, window(1.))]);
+        let narrow = WindowFrusta(vec![(0, window(1.))]);
         let wide = WindowFrusta(vec![(0, window(2.)), (1, window(2.))]);
-        assert_eq!(index.extra(&retail, &wide, [2].into()), [1]);
+        // Placement 2 is in both clusters and, shared, is listed once.
+        let mut kept: BTreeSet<u16> = [2].into();
+        kept.extend(index.visible(&narrow));
+        let extra: Vec<u16> = index.visible(&wide).difference(&kept).copied().collect();
+        assert_eq!(extra, [1]);
+    }
+
+    #[test]
+    fn without_windows_every_placement_a_cluster_references_is_visible() {
+        let index = Index {
+            clusters: vec![vec![0, 1], vec![1, 2], vec![3]],
+            spheres: vec![([0., 0., 0.], 0.1); 4],
+        };
+        assert_eq!(index.in_clusters(&[0, 1]), [0, 1, 2].into());
+        assert!(index.in_clusters(&[9]).is_empty(), "a cluster outside the table");
     }
 }
