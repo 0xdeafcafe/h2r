@@ -611,16 +611,25 @@ pub(super) fn check_frame(mem: &dyn GuestMemory) -> Result<(), MenuRefusal> {
 }
 
 /// Claim the list at LIST_READY. A drawn widget the overlay does not
-/// draw panics, named ([`MenuRefusal::panic`]).
+/// draw panics, named ([`MenuRefusal::panic`]). A custom widget
+/// (`Host::ui_custom_widget`) is the host's: it draws at its item call
+/// (`Host::replace_widget`), outside every run. With no fonts to lay text
+/// out from, the claim panics by name before any widget is read.
 pub(super) fn claim_list(mem: &dyn GuestMemory, list: &UiList, host: &dyn super::Host) -> Claim {
-    let fonts = host.ui_text(mem);
+    let Some(fonts) = host.ui_text(mem) else { unimplemented!("menus: the disc's fonts do not read") };
     let custom = |widget| host.ui_custom_widget(mem, widget);
     let arrows = |vtable, height| host.ui_list_arrows(vtable, height);
-    let (claim, refused) = plan_with_text(&Ro(mem), list, fonts.as_deref().unwrap_or(&NoText), &custom, &arrows);
-    if let Some((_, why)) = refused.into_iter().next() {
+    let (claim, refused) = plan_with_text(&Ro(mem), list, &*fonts, &custom, &arrows);
+    if let Some((_, why)) = refused.into_iter().find(|(_, why)| !host_draws(*why)) {
         why.panic();
     }
     claim
+}
+
+/// Whether a refused entry is drawn by the host at its item call: a
+/// custom widget's.
+fn host_draws(why: MenuRefusal) -> bool {
+    why == MenuRefusal::from(Gap::class("draw_custom"))
 }
 
 #[cfg(test)]
@@ -784,6 +793,14 @@ mod tests {
         let (claim, refused) = plan_with_text(&mem, &list(0x8000, [0.0; 5]), &NoText, &|w| w == 0x1200, &|_, _| None);
         assert_eq!(refused, [(2, MenuRefusal::from(Gap::class("draw_custom")))]);
         assert_eq!(claim.run_of, [Some(0), Some(0), None, Some(1), Some(1)]);
+        assert!(refused.iter().all(|(_, why)| host_draws(*why)), "the custom picture is the host's, not a gap");
+    }
+
+    #[test]
+    fn only_a_custom_widget_is_drawn_by_the_host() {
+        assert!(host_draws(MenuRefusal::from(Gap::class("draw_custom"))));
+        assert!(!host_draws(MenuRefusal::from(Gap::class("draw_class"))));
+        assert!(!host_draws(MenuRefusal::Unlisted));
     }
 
     /// A run's items move to its pass at its first draw: the claim keeps
