@@ -184,8 +184,9 @@ const TEXCOORDINDEX: u32 = 0x1c;
 const STATE_SETTERS: u32 = 0x0040_38d8;
 const FIRST_SETTER_STATE: u32 = 0x88;
 
-/// The palette sizes by kind (`0x1d452`).
-const PALETTE_BYTES: u32 = 0x0043_e8e8;
+/// The palette sizes by kind, in entries (dwords): 32, 64, 128, 256
+/// (`0x1d452` shifts the count left by two for the copy's bytes).
+const PALETTE_ENTRIES: u32 = 0x0043_e8e8;
 /// The default palette's kind, colours and header (`0x125f9..0x12608`).
 const PALETTE_KIND: u32 = 3;
 const PALETTE_SOURCE: u32 = 0x0046_8848;
@@ -426,11 +427,12 @@ pub fn checker(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
     Ok(())
 }
 
-/// `0x1d3f0` palette copy: `bytes` from `source` into the palette at
-/// `header`'s memory.
+/// `0x1d3f0` palette copy: the kind's entries, four bytes each, from
+/// `source` into the palette at `header`'s memory (`0x1d452..0x1d46c`:
+/// the count shifted left by two, `rep movsd` then `rep movsb`).
 pub fn palette_fill(mem: &mut dyn GuestMemory, header: u32, kind: u32, source: u32) -> Result<(), MemFault> {
     let to = word(mem, header + 4)? | 0x8000_0000;
-    let bytes = word(mem, PALETTE_BYTES + 4 * kind)?;
+    let bytes = 4 * word(mem, PALETTE_ENTRIES + 4 * kind)?;
     let mut buf = vec![0; bytes as usize];
     mem.read(source, &mut buf)?;
     mem.write(to, &buf)
