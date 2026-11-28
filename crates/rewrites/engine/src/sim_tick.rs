@@ -54,8 +54,8 @@ const fn rust(entry: u32, name: &'static str) -> System {
     System { entry, name, owner: Owner::Rust, form: Form::EbxRecord }
 }
 
-const fn guest_first(entry: u32, name: &'static str) -> System {
-    System { entry, name, owner: Owner::Guest, form: Form::StackRecordEcx }
+const fn rust_first(entry: u32, name: &'static str) -> System {
+    System { entry, name, owner: Owner::Rust, form: Form::StackRecordEcx }
 }
 
 /// The 29 phases in the order `game_tick` calls them
@@ -65,7 +65,8 @@ const fn guest_first(entry: u32, name: &'static str) -> System {
 /// (`0x1917b2`) are odd addresses; the differential test checks the whole
 /// table against the lifted body.
 pub const SYSTEMS: &[System] = &[
-    guest_first(0x0014_d3a0, "players_before"),
+    // The spawn scans and the per-player records, crate::players_before.
+    rust_first(0x0014_d3a0, "players_before"),
     guest(0x0013_8db0, "input_random"),
     // The AI update, crate::ai_update; its seven systems stay guest.
     rust(0x001c_83c0, "ai"),
@@ -492,6 +493,10 @@ pub async fn run_rows(
             let sim = if isolate { cx.write(|m| PRESENT_SEEDS.swap_in(m)) } else { None };
             let guest = !bodies.runs(phase)
                 || match phase.entry {
+                    crate::players_before::ENTRY => {
+                        crate::players_before::run(&cx, RECORD_SIZE, record).await?;
+                        false
+                    }
                     crate::players_phases::FIRST_PERSON => {
                         crate::players_phases::first_person(&cx, RECORD_SIZE).await?;
                         false
@@ -663,6 +668,8 @@ mod tests {
         for user in 0..4 {
             g.put_u32(PLAYERS_GLOBALS + 0xc + 4 * user, u32::MAX);
         }
+        // Players before: an empty players array (count 0).
+        g.map(crate::players_phases::PLAYERS, 4).put_u32(crate::players_phases::PLAYERS, GAME_GLOBALS);
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
         let f = move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
         let record = STACK - RECORD_SIZE;
@@ -685,6 +692,7 @@ mod tests {
         assert!(!targets_of(&run).contains(&crate::ai_update::ENTRY));
         assert!(!targets_of(&run).contains(&crate::post_game::ENTRY));
         assert!(!targets_of(&run).contains(&crate::players_phases::FIRST_PERSON));
+        assert!(!targets_of(&run).contains(&crate::players_before::ENTRY));
         assert_eq!(l.total_calls(), guest_phases() as u64);
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         assert!(!targets.contains(&EFFECTS));
