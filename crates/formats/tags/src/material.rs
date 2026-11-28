@@ -405,6 +405,14 @@ const PROPERTY_BITMAP_INDEX: u32 = 0x10;
 /// element); `+0xd0` the datum of its shader reference.
 const RASTERIZER_DATA: u32 = 0x108;
 const RASTERIZER_SHADER: u32 = 0xd0;
+/// The rasterizer data element's bitmap datum engine texture 1 binds
+/// (`+0xc`, the datum word of the tag reference at `+8`: the vector
+/// normalization cube, `0x00019581` reads `[[0x00485a80]+0xc]`).
+pub const RASTERIZER_NORMALIZATION: u32 = 0xc;
+/// The element's bitmap datum engine textures 14 and 15 bind (`+0x14`,
+/// the datum word of the tag reference at `+0x10`: `0x000197e6` and
+/// `0x00019801` read `[[0x00485a80]+0x14]`); 15 is its image 1.
+pub const RASTERIZER_BITMAP_14: u32 = 0x14;
 const MATG: FourCC = FourCC(*b"matg");
 
 /// Tag lookup plus decoded caches over one map's metadata.
@@ -518,18 +526,28 @@ impl ShaderLibrary {
     /// its own index, taken as is (`0x00019a90`..`0x00019aae`).
     fn rasterizer_property(&self) -> Option<BitmapParameter> {
         *self.rasterizer_property.get_or_init(|| {
-            let globals = self.tags.values().find(|(g, _)| *g == MATG)?.1;
-            let block = self.meta.bytes(globals.checked_add(RASTERIZER_DATA)?, 8).ok()?;
-            let (count, first) = (u32_at(block, 0), u32_at(block, 4));
-            if count == 0 {
-                return None;
-            }
-            let datum = u32_at(self.meta.bytes(first.checked_add(RASTERIZER_SHADER)?, 4).ok()?, 0);
-            let shader = self.shader(TagId(datum)).ok()?;
+            let shader = self.shader(self.rasterizer_datum(RASTERIZER_SHADER)?).ok()?;
             let sp = shader.compiled().ok()?;
             let index = usize::try_from(self.property_index(sp)?).ok()?;
             sp.bitmaps.get(index).copied()
         })
+    }
+
+    /// The datum word at `offset` of the globals' first rasterizer data
+    /// element (`[0x00485a80] + offset`, `0x00022590` keeps the element's
+    /// address there, zero when the block is empty): a tag reference's
+    /// datum such as [`RASTERIZER_NORMALIZATION`] or
+    /// [`RASTERIZER_BITMAP_14`]. `None` when the map has no `matg`, the
+    /// block is empty, the word does not read or is null.
+    pub fn rasterizer_datum(&self, offset: u32) -> Option<TagId> {
+        let globals = self.tags.values().find(|(g, _)| *g == MATG)?.1;
+        let block = self.meta.bytes(globals.checked_add(RASTERIZER_DATA)?, 8).ok()?;
+        let (count, first) = (u32_at(block, 0), u32_at(block, 4));
+        if count == 0 {
+            return None;
+        }
+        let datum = u32_at(self.meta.bytes(first.checked_add(offset)?, 4).ok()?, 0);
+        (datum != u32::MAX).then_some(TagId(datum))
     }
 
     /// What engine texture 26 binds for a shader whose postprocess is `sp`

@@ -20,6 +20,44 @@ pub type StagePalettes = [Option<Vec<u32>>; 4];
 /// Stage images by (bitmap, image index).
 pub type StageImages = HashMap<(TagId, u32), Image>;
 
+/// Stage images that are not 2D (cubes, volumes), by (bitmap, image
+/// index): what [`layered_dimension`] decodes.
+pub type LayeredImages = HashMap<(TagId, u32), crate::light_gpu::LayeredImage>;
+
+/// The shape of image `index` of `bitmap` as a stage samples it, a cube or
+/// a volume decoded whole into `images` (2D images are left to the stage
+/// decoder, [`StageDecoder`]). Keep cube faces and volume slices together:
+/// passing face zero to the two-dimensional image decoder changes both
+/// the fetch and its coordinates. A palettized or linear layered bitmap is
+/// refused, named.
+pub fn layered_dimension<R: std::io::Read + std::io::Seek>(
+    map: &mut Map<R>, files: &mut assets::ResourceFiles, bitmap: TagId, index: u32,
+    images: &mut LayeredImages,
+) -> Result<crate::light_gpu::TextureDim, String> {
+    let tags::TagData::Bitmap(tag) = tags::DecodedTag::read(map, bitmap).map_err(|e| e.to_string())?.data else {
+        return Err("stage datum is not a bitmap".into());
+    };
+    let image = tag.images.get(index as usize).ok_or("bitmap has no such image")?;
+    let dim = match image.kind {
+        tags::TextureKind::D2 => return Ok(crate::light_gpu::TextureDim::D2),
+        tags::TextureKind::D3 => crate::light_gpu::TextureDim::D3,
+        tags::TextureKind::Cube => crate::light_gpu::TextureDim::Cube,
+        tags::TextureKind::Unknown(kind) => return Err(format!("unknown bitmap shape {kind}")),
+    };
+    if matches!(image.format, tags::PixelFormat::P8 | tags::PixelFormat::P8Bump) {
+        return Err("layered bitmap requires a stage palette".into());
+    }
+    let decoded = assets::bitmap::decode_image(image, files).map_err(|e| e.to_string())?;
+    if decoded.desc.format.layout() == gfx::format::Layout::Linear {
+        return Err("layered bitmap uses linear addressing".into());
+    }
+    let pixels = crate::light_gpu::layered(decoded.levels, dim)
+        .ok_or("incomplete layered bitmap")?;
+    images.insert((bitmap, index), pixels);
+    Ok(dim)
+}
+
+
 /// Stage images as their stages sample them, for every native pass that
 /// loads with the world (its layer 3, the transparents; the objects can
 /// take it too): a palettized bitmap (P8, P8 bump) is expanded through the

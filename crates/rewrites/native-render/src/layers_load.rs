@@ -22,7 +22,7 @@ use crate::layer_pass::{self, Instance, LayerRefusal, Materials};
 use crate::look::{self, Stage};
 use crate::object_lighting::ShaderValues;
 use crate::program;
-use crate::stage_images::{StageDecoder, StageImages};
+use crate::stage_images::{LayeredImages, StageDecoder, StageImages};
 use crate::world::{LightmapKey, Owner, World};
 
 /// The cause a per-draw resolution is refused with: the materials are
@@ -90,6 +90,9 @@ pub struct LayerData {
     /// Why each material that has passes of the layer does not draw, with
     /// how many are refused for each cause.
     pub refused: BTreeMap<String, usize>,
+    /// Each refused material's cause, for a host that names it when a
+    /// part of it is to be drawn.
+    pub material_refused: HashMap<u16, String>,
 }
 
 /// The layers of one loaded world and what the plan reads of its shaders.
@@ -103,6 +106,10 @@ pub struct LayersView {
     /// tags not reading at all, or one material's), with how many: they
     /// have no layer passes to compile.
     pub unresolved: BTreeMap<String, usize>,
+    /// The stage images that are not 2D (engine texture 1's normalization
+    /// cube, a material's own cube or volume), which the layer sets bind
+    /// as their shapes (`fog_gpu::FogSet::with_layered`).
+    pub layered: LayeredImages,
 }
 
 /// Compiles every world material's passes of the layers the stage takes
@@ -161,6 +168,11 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             return out;
         }
     };
+    // Engine texture 1, the globals' vector normalization cube, and 14 and
+    // 15, the rasterizer data's bitmap, as the D3D path binds them
+    // (`0x00019581`, `0x000197e6`).
+    let normalization = lib.rasterizer_datum(tags::material::RASTERIZER_NORMALIZATION);
+    let rasterizer = lib.rasterizer_datum(tags::material::RASTERIZER_BITMAP_14);
     let mut resolved: HashMap<u16, Arc<Material>> = HashMap::new();
     for &m in &materials {
         let Some(&shader) = shaders.get(usize::from(m)) else {
@@ -202,7 +214,8 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
         let selection = fog_gpu::Selection {
             implementation: None,
             layer_cull: !resolved.values().any(|m| fog_gpu::layer_sets_other_cull(m, usize::from(layer))),
-            rasterizer: None,
+            rasterizer,
+            normalization,
         };
         for (&m, material) in &resolved {
             if !material
@@ -213,14 +226,17 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
                 continue; // the layer draws nothing of it
             }
             let properties = out.instances.get(&material.shader.0).map_or(&[][..], |i| i.properties.as_slice());
-            match compile(map, files, &lib, images, decoder, material, layer, selection, given, properties) {
+            match compile(map, files, &lib, images, &mut out.layered, decoder, material, layer, selection, given, properties) {
                 Ok(p) => {
                     data.words
                         .insert(m, p.first().map(|p| p.words).unwrap_or_default());
                     data.writes_depth |= p.iter().any(|p| p.state.writes_depth_stencil());
                     data.programs.insert(m, p);
                 }
-                Err(why) => *refused.entry(why).or_default() += 1,
+                Err(why) => {
+                    *refused.entry(why.clone()).or_default() += 1;
+                    data.material_refused.insert(m, why);
+                }
             }
         }
         let parts = world.draws.iter().map(|d| (d.owner, d.part, d.material, d.inputs, d.lightmap, d.first_index, d.index_count))
@@ -279,13 +295,20 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
 
 /// One material's passes of `layer`, compiled (with the rigid
 /// classification for its placements where it compiles) and their stage
-/// images decoded, or why it stays on the D3D path. With `given`, a vertex
-/// program reading a view constant outside it refuses the material.
+/// images decoded, or why it stays on the D3D path. Each stage compiles
+/// with its image's shape: a cube or volume (engine texture 1's
+/// normalization map) is decoded whole into `layered`
+/// (`stage_images::layered_dimension`), a 2D image by the stage decoder;
+/// every image of a stage an animated frame reaches is decoded
+/// (`FogProgram::frames`). With `given`, a vertex program reading a view
+/// constant outside it refuses the material.
+#[allow(clippy::too_many_arguments)]
 fn compile<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
     lib: &tags::material::ShaderLibrary,
     images: &mut StageImages,
+    layered: &mut LayeredImages,
     decoder: &mut StageDecoder,
     material: &Material,
     layer: u8,
@@ -301,18 +324,45 @@ fn compile<R: std::io::Read + std::io::Seek>(
         if let Some(why) = given.and_then(|g| program::ungiven_view_read(&code, g)) {
             return Err(why);
         }
-        let mut program = FogProgram::compile(p, &code)?;
+        let mut dims = [None; 4];
+        for (n, (dim, stage)) in dims.iter_mut().zip(p.look.textures).enumerate() {
+            *dim = match stage {
+                Stage::Bitmap { bitmap, image } => Some(
+                    crate::stage_images::layered_dimension(map, files, bitmap, image, layered)
+                        .map_err(|why| format!("stage {n}: {why}"))?,
+                ),
+                Stage::Empty => None,
+                _ => Some(shaders::psh::TextureDim::D2),
+            };
+        }
+        if fog_gpu::frame_choices(p.frames).is_none() {
+            return Err(format!(
+                "animated frames over {:?} images wrap a slot with no image or make more than {} texture groups",
+                p.frames, fog_gpu::MAX_FRAME_GROUPS,
+            ));
+        }
+        let mut program = FogProgram::compile_with_dims(p, &code, None, dims)?;
         if let Some(rigid) = look::rigid_program(map, lib.metadata(), p.look.vertex_shader)
             && given.is_none_or(|g| program::ungiven_view_read(&rigid, g).is_none())
-            && let Ok(r) = program::compile_pass_rigid(&p.look, p.state.alpha_test, &rigid)
+            && let Ok(r) = program::compile_section_rigid(&p.look, p.state.alpha_test, &rigid, dims)
         {
             program.rigid = Some(r);
         }
         for (n, s) in program.program.stages.iter().enumerate() {
-            if let Stage::Bitmap { bitmap, image } = *s
-                && program.program.dims[n].is_some()
-            {
-                decoder.decode(map, files, images, bitmap, image, n, false)?;
+            let Stage::Bitmap { bitmap, image } = *s else { continue };
+            if program.program.dims[n].is_none() {
+                continue;
+            }
+            if layered.contains_key(&(bitmap, image)) {
+                if program.frames[n].is_some() {
+                    return Err(format!("stage {n}'s animated frame reaches a bitmap that is not 2D"));
+                }
+                continue;
+            }
+            decoder.decode(map, files, images, bitmap, image, n, false)?;
+            // Every image the frame can select ([`FogProgram::frames`]).
+            for i in (0..program.frames[n].unwrap_or(0)).filter(|&i| i != image) {
+                decoder.decode(map, files, images, bitmap, i, n, false)?;
             }
         }
         out.push(program);
@@ -601,6 +651,7 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
         state,
         fog: FogWords::default(),
         planar: None,
+        frames: [None; 4],
     };
     let mut p = FogProgram::compile(&fog_pass, &code)?;
     if let Some(rigid) = look::rigid_program(map, lib.metadata(), fog_pass.look.vertex_shader)
@@ -736,7 +787,7 @@ pub fn upload_static(
         .filter(|(m, _)| plan.drawn.contains(m))
         .map(|(&m, p)| (m, p.clone()))
         .collect();
-    let set = fog_gpu::FogSet::new(
+    let set = fog_gpu::FogSet::with_layered(
         device,
         queue,
         world,
@@ -747,6 +798,7 @@ pub fn upload_static(
             _ => None,
         },
         lightmap,
+        &view.layered,
     );
     let selected: Vec<(Owner, u8)> = plan
         .parts
@@ -779,11 +831,12 @@ pub fn upload_layers(
     lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
 ) -> Vec<(u8, fog_gpu::FogSet)> {
     let mut sets = Vec::new();
-    for (&layer, data) in &mut view.layers {
+    let LayersView { layers, layered, .. } = view;
+    for (&layer, data) in layers {
         if data.programs.is_empty() {
             continue;
         }
-        let set = fog_gpu::FogSet::new(
+        let set = fog_gpu::FogSet::with_layered(
             device,
             queue,
             world,
@@ -791,6 +844,7 @@ pub fn upload_layers(
             data.programs.clone(),
             stage_image,
             lightmap,
+            layered,
         );
         data.part_set
             .retain(|&(owner, part), _| set.draws_part(owner, part));

@@ -30,7 +30,8 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
     let Some((layers, _)) = ready.layers.get() else { return };
     let Some(data) = layers.layers.get(&layer) else { return };
     if let Some((owner, part, material, reason)) = data.unavailable.iter().find(|(owner, ..)| owners.contains(owner)) {
-        panic!("one_frame: BSP layer {layer} {owner:?} part {part}, material {material}: {reason}");
+        let why = data.material_refused.get(material).map_or("", String::as_str);
+        panic!("one_frame: BSP layer {layer} {owner:?} part {part}, material {material}: {reason}: {why}");
     }
     let mut parts: Vec<_> = data.parts.iter().map(|&(part, _)| part)
         .filter(|(owner, _)| owners.contains(owner)).collect();

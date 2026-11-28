@@ -231,6 +231,7 @@ pub fn base_program(material: u16, lit: bool) -> Result<FogProgram, String> {
         state: state(),
         fog: FogWords::default(),
         planar: None,
+        frames: [None; 4],
     };
     let extra = base_coordinates();
     FogProgram::compile_rigid_pass(

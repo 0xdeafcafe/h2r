@@ -1343,3 +1343,30 @@ fn particles_draw_their_embedded_postprocess_and_model_particles_their_shad_unde
     assert!(lib.drawn_shader(BITM_ID).is_err());
     assert!(lib.drawn_shader(TagId(0xe0ff_00ff)).is_err());
 }
+
+/// The globals' rasterizer data element names engine texture 1's cube at
+/// `+0xc` and engine textures 14 and 15's bitmap at `+0x14`; a null word,
+/// an empty block or a map without globals names nothing.
+#[test]
+fn the_globals_rasterizer_data_names_its_bitmaps() {
+    let mut a = Arena::default();
+    let mut element = vec![0u8; 0x18];
+    w32(&mut element, RASTERIZER_NORMALIZATION as usize, 0xe001_0002);
+    w32(&mut element, RASTERIZER_BITMAP_14 as usize, u32::MAX);
+    let element = a.put(&element);
+    let mut matg = vec![0u8; 0x110];
+    w32(&mut matg, 0x108, 1);
+    w32(&mut matg, 0x10c, element);
+    let globals = a.put(&matg);
+    let mut empty = matg.clone();
+    w32(&mut empty, 0x108, 0);
+    let empty = a.put(&empty);
+    let id = TagId(0xe000_0001);
+    let lib = ShaderLibrary::new(a.meta(), [(id, FourCC(*b"matg"), globals)]);
+    assert_eq!(lib.rasterizer_datum(RASTERIZER_NORMALIZATION), Some(TagId(0xe001_0002)));
+    assert_eq!(lib.rasterizer_datum(RASTERIZER_BITMAP_14), None, "a null reference");
+    let lib = ShaderLibrary::new(a.meta(), [(id, FourCC(*b"matg"), empty)]);
+    assert_eq!(lib.rasterizer_datum(RASTERIZER_NORMALIZATION), None, "an empty block");
+    let lib = ShaderLibrary::new(a.meta(), []);
+    assert_eq!(lib.rasterizer_datum(RASTERIZER_NORMALIZATION), None, "no globals");
+}

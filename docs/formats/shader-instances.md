@@ -329,8 +329,8 @@ may use any slot fields supplied by this draw. A required inherited
 field, animated pipeline state, an unavailable wave table, or a curve
 requiring an object callback leaves the affected draw with its refusal.
 On an object a ranged curve refuses too: its range input is the lighting
-record's callback. An animated bitmap frame draws on objects (below) and
-is refused on the other paths. The
+record's callback. An animated bitmap frame draws on objects and on the
+structure's world layers (below) and is refused on the other paths. The
 `native_shader_animation_*` counters
 ([native-renderer.md](../graphics/native-renderer.md#frame-counters))
 count the passes each path samples and refuses.
@@ -365,7 +365,9 @@ and pick one per draw with `layer_pass::frame_image`, the same rule as
 `0x0001b0a0`; the draw's bind group is cached per image choice, and in
 a pass that binds an engine target per encode (the hologram's scan
 lines beside the scene copy) per image choice and target views
-(`LitProgram::accum_groups`). A frame that resolves to the default
+(`LitProgram::accum_groups`). The world layers' sets do the same per
+structure item (`fog_gpu::FogSet`'s frame groups, the frame from
+`LayerDraw::frames`). A frame that resolves to the default
 texture, a frame on a stage whose size a vertex constant reads
 (`LayerRefusal::FrameSize`, since `0x00018b31` refreshes the size from
 the picked image), or a stage with no bitmap is refused.

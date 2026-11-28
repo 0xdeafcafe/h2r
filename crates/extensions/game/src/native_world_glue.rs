@@ -36,7 +36,7 @@ use render_bridge::native_world::{Host, PartSet};
 use map::{Map, TagId};
 use native_render::camera::RenderCamera;
 use native_render::gpu::{DepthRule, GpuWorld, Image, PassStencil, PassViewport, WorldSelection};
-use native_render::light_gpu::{LayeredImage, TextureDim};
+use native_render::light_gpu::TextureDim;
 use native_render::load::{self, LoadedWorld};
 /// The decodes and the draw filter live in the renderer, where the editor
 /// and Theater's host view share them.
@@ -53,7 +53,7 @@ use native_render::program::{self, MaterialProgram, ProgramSet, ViewInputs};
 use native_render::skip::StencilPlan;
 use native_render::world::{LightmapKey, Owner, World, WorldDraw};
 
-type LayeredImages = HashMap<(TagId, u32), LayeredImage>;
+use native_render::stage_images::{LayeredImages, layered_dimension};
 
 #[path = "native_world_setup.rs"]
 mod setup;
@@ -1671,9 +1671,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
             return out;
         }
     };
-    let normalization = map.tags().iter().find(|tag| tag.group.0 == *b"matg")
-        .and_then(|tag| tag.location.as_ref())
-        .and_then(|loc| crate::native_lights_glue::matg_light_bitmaps(lib.metadata(), loc.address).0);
+    let normalization = lib.rasterizer_datum(tags::material::RASTERIZER_NORMALIZATION);
     let mut dimensions = HashMap::new();
     for m in materials {
         if !key.current() { break; }
@@ -1719,7 +1717,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 for (slot, stage) in dims.iter_mut().zip(pass.look.textures) {
                     *slot = match stage {
                         Stage::Bitmap { bitmap, image } => Some(*dimensions.entry((bitmap, image))
-                            .or_insert_with(|| bitmap_dimension(map, files, bitmap, image, layered))
+                            .or_insert_with(|| layered_dimension(map, files, bitmap, image, layered))
                             .as_ref().map_err(Clone::clone)?),
                         Stage::Lightmap | Stage::Engine(native_render::object_program::TEXACCUM_TEXTURE) => Some(TextureDim::D2),
                         Stage::Empty => None,
@@ -1803,35 +1801,6 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
     }
     palettized.sort_unstable();
     out
-}
-
-/// Keep cube faces and volume slices together. Passing face zero to the
-/// two-dimensional image decoder changes both the fetch and its coordinates.
-fn bitmap_dimension<R: std::io::Read + std::io::Seek>(
-    map: &mut Map<R>, files: &mut assets::ResourceFiles, bitmap: TagId, index: u32,
-    images: &mut LayeredImages,
-) -> Result<TextureDim, String> {
-    let tags::TagData::Bitmap(tag) = tags::DecodedTag::read(map, bitmap).map_err(|e| e.to_string())?.data else {
-        return Err("stage datum is not a bitmap".into());
-    };
-    let image = tag.images.get(index as usize).ok_or("bitmap has no such image")?;
-    let dim = match image.kind {
-        tags::TextureKind::D2 => return Ok(TextureDim::D2),
-        tags::TextureKind::D3 => TextureDim::D3,
-        tags::TextureKind::Cube => TextureDim::Cube,
-        tags::TextureKind::Unknown(kind) => return Err(format!("unknown bitmap shape {kind}")),
-    };
-    if matches!(image.format, tags::PixelFormat::P8 | tags::PixelFormat::P8Bump) {
-        return Err("layered bitmap requires a stage palette".into());
-    }
-    let decoded = assets::bitmap::decode_image(image, files).map_err(|e| e.to_string())?;
-    if decoded.desc.format.layout() == gfx::format::Layout::Linear {
-        return Err("layered bitmap uses linear addressing".into());
-    }
-    let pixels = crate::native_lights_glue::layered(decoded.levels, dim)
-        .ok_or("incomplete layered bitmap")?;
-    images.insert((bitmap, index), pixels);
-    Ok(dim)
 }
 
 /// A light stage uses normalized 2D coordinates. Decode all mip levels

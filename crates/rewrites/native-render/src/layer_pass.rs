@@ -36,8 +36,10 @@
 //!   and mapped onto the function's range. A property driven by an object
 //!   function calls the lighting record's callbacks and refuses.
 //!
-//! The stage applies the values of pixel- and vertex-constant animations;
-//! a bitmap frame, render-state or stage-state animation refuses
+//! The stage applies the values of pixel- and vertex-constant animations,
+//! and a structure item's bitmap frames ([`LayerDraw::frames`], the image
+//! the layer set binds); an object item's bitmap frame, and a
+//! render-state or stage-state animation, refuses
 //! ([`LayerRefusal::Animation`]).
 
 pub use crate::layer_items::{Held, ListItem, SkipItem, WORLD_LAYERS, held_items, world_slot};
@@ -159,8 +161,10 @@ pub struct LayerDraw {
     pub material: Arc<Material>,
     pub passes: Vec<PassDraw>,
     pub inputs: EngineInputs,
-    /// Only passes with animated constants need a private register image.
-    sampled: Vec<(PassDraw, ResolvedImplementation)>,
+    /// Only passes with animated constants need a private register image,
+    /// with each stage's animated bitmap frame (a structure item's: the
+    /// layer set binds the image it selects; an object item's refuses).
+    sampled: Vec<(PassDraw, ResolvedImplementation, StageFrames)>,
     /// An object item's palette rows (into [`FrameScene::rows`]).
     pub rows: Range<u32>,
 }
@@ -168,8 +172,14 @@ pub struct LayerDraw {
 impl LayerDraw {
     /// The implementation drawn for `pass`.
     pub fn implementation(&self, pass: &PassDraw) -> Option<&ResolvedImplementation> {
-        self.sampled.iter().find(|(p, _)| p == pass).map(|(_, imp)| imp)
+        self.sampled.iter().find(|(p, ..)| p == pass).map(|(_, imp, _)| imp)
             .or_else(|| implementation(&self.material, self.layer, pass))
+    }
+
+    /// Each stage's animated bitmap frame for `pass` at the draw's clock,
+    /// `None` where none reaches the stage.
+    pub fn frames(&self, pass: &PassDraw) -> StageFrames {
+        self.sampled.iter().find(|(p, ..)| p == pass).map_or([None; 4], |&(_, _, frames)| frames)
     }
 }
 
@@ -334,8 +344,16 @@ pub fn plan_item(pass: &LayerPass, item: &LayerItem, materials: &mut dyn Materia
     for p in &passes {
         let imp = implementation(&material, pass.layer, p).expect("planned from this material");
         if !imp.animated.is_empty() {
-            match sample_constants(imp, &instance.properties, pass.inputs.time, object, p.pass) {
-                Ok(at_time) => sampled.push((*p, at_time)),
+            // A structure item's layer set binds the image an animated
+            // frame selects (`fog_gpu::FogSet`'s frame groups); an object
+            // item's draw refuses one here.
+            let at = if object {
+                sample_constants(imp, &instance.properties, pass.inputs.time, object, p.pass).map(|at| (at, [None; 4]))
+            } else {
+                sample_with_frames(imp, &instance.properties, pass.inputs.time, object, p.pass)
+            };
+            match at {
+                Ok((at_time, frames)) => sampled.push((*p, at_time, frames)),
                 Err(r) => {
                     if !object {
                         timeline::native::ShaderAnimation::LayersRefused.count(1);
@@ -1209,11 +1227,19 @@ pub(crate) mod tests {
             assert_eq!(d.implementation(&d.passes[0]).unwrap().vertex_constants[0].value, [0., 0., expected, 0.]);
             assert_eq!(d.material.layers[0].passes[0].implementations[0].vertex_constants[0].value, [0.; 4]);
         }
-        let b = animated(AnimationKind::Bitmap, &[(0, 0)]);
+        let b = frame_target(&[(1, 4)], &[(0, 0)]);
         let m = material(8, vec![vec![implementation(0, InputReads::default(), vec![b])]], own_inputs());
         let mut lib = library(m);
-        lib.instance.properties = vec![timed(4.0, identity([0.0, 2.0], 0))];
-        let r = plan_item(&pass(8, view_inputs()), &item(LayerOwner::Cluster(1), 0, None), &mut lib).unwrap_err();
+        lib.instance.properties = vec![timed(4.0, identity([0.0, 8.0], 0))];
+        // A structure item's frame is the draw's, for the layer set to bind.
+        let mut timed_pass = pass(8, view_inputs());
+        timed_pass.inputs.time = Some(1.0);
+        let d = plan_item(&timed_pass, &item(LayerOwner::Cluster(1), 0, None), &mut lib).unwrap();
+        assert_eq!(d.frames(&d.passes[0]), [None, Some(2.0), None, None], "1 s over 4 s: a quarter of 0..8");
+        let sampled = crate::fog_gpu::sampled_constants(&d).unwrap();
+        assert_eq!(sampled[0].as_ref().unwrap().frames(), [None, Some(2.0), None, None]);
+        // An object item's draw binds one image per stage: refused.
+        let r = plan_item(&timed_pass, &item(LayerOwner::Object(frame_scene::InstanceKey(1)), 0, None), &mut lib).unwrap_err();
         assert_eq!(r, LayerRefusal::Animation { pass: 0, kind: AnimationKind::Bitmap });
         let c = animated(AnimationKind::PixelConstant, &[(5, 0)]);
         let m = material(8, vec![vec![implementation(0, InputReads::default(), vec![c])]], own_inputs());
