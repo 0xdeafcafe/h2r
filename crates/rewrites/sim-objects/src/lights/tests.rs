@@ -2,7 +2,7 @@ use super::*;
 use crate::table::{ObjectRecord, ObjectTable};
 use guest_layout::FlatRam;
 
-const BASE: u32 = 0x1000_0000;
+const BASE: u32 = 0x004e_0000;
 const ARRAY: u32 = BASE + 0x1000;
 const DATA: u32 = BASE + 0x2000;
 const BITMAP: u32 = BASE + 0x1800;
@@ -214,6 +214,6 @@ fn the_section_round_trips_and_a_rewritten_light_changes_the_hash() {
 
 #[test]
 fn no_map_is_no_table() {
-    let ram = FlatRam::new(BASE, 0x1000);
+    let ram = FlatRam::new(BASE, 0x1_0000);
     assert!(LightTable::import(&ram).unwrap().is_none());
 }
