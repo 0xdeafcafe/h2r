@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ::firefight::director::{Kill, SQUAD_SLOTS};
 use ::firefight::script::{SLOT_LABEL, SLOT_OBJECT_BASE, ZONE_LABEL};
-use ::firefight::{MAX_TEAMS, PlayerKill, ShipKind};
+use ::firefight::script::SKULLS;
+use ::firefight::{Arrival, Command, MAX_TEAMS, Outcome, PlayerKill, ScoreReason, ShipKind, Skull};
 use ::rules::caps::id;
 use ::rules::vm::{Arg, Call, Game as VmGame, Input, Placed};
 use ::firefight::script::{self, ScriptRefusal};
@@ -81,9 +82,10 @@ impl FirefightHost {
     /// `on init` once, `on join` for each player present for the first
     /// time (in slot order), `on actor_kill` and `on actor_assist` for each
     /// kill in event order, `on kill` for each player killed by a player,
-    /// then the per-tick group; every call the script makes, in program order,
-    /// is returned.
-    pub fn step(&mut self, tick: u32, seen: &GameState) -> Vec<Call> {
+    /// then the per-tick group; every call the script makes is a host-log
+    /// [`Command`] ([`command`]), returned in program order. A call no command
+    /// stands for is a gap in the host and panics, naming the call.
+    pub fn step(&mut self, tick: u32, seen: &GameState) -> Vec<Command> {
         let mut host = Reads {
             seen,
             present: present(seen),
@@ -134,6 +136,11 @@ impl FirefightHost {
         self.vm.update(&mut host);
         self.vm.flush_queue(&mut host);
         host.out
+            .iter()
+            .map(|call| {
+                command(call).unwrap_or_else(|| panic!("Firefight: no host command for script call {call:?}"))
+            })
+            .collect()
     }
 
 }
@@ -387,3 +394,125 @@ impl VmGame for Reads<'_> {
     fn script_error(&mut self, _error: &ScriptError) {}
 }
 
+/// The command a script call stands for.
+fn command(call: &Call) -> Option<Command> {
+    let narrow_u8 = |v: i32| u8::try_from(v).ok();
+    let narrow_u16 = |v: i32| u16::try_from(v).ok();
+    Some(match (call.entry.id, call.args.as_slice()) {
+        (
+            id::PLACE_SQUAD_AT,
+            [
+                Arg::Squad(slot),
+                Arg::Class(Some(class)),
+                Arg::Int(count),
+                Arg::Int(zone),
+                Arg::Int(tier),
+            ],
+        ) => Command::PlaceSquad {
+            slot: *slot,
+            class: class.clone(),
+            count: narrow_u16(*count)?,
+            zone: narrow_u8(*zone)?,
+            weapon_tier: narrow_u8(*tier)?,
+        },
+        (
+            id::FF_DROP_SQUAD,
+            [
+                Arg::Squad(slot),
+                Arg::Class(Some(class)),
+                Arg::Int(count),
+                Arg::Int(zone),
+                Arg::Int(tier),
+                Arg::Int(arrival),
+                Arg::Int(ship),
+            ],
+        ) => Command::DropSquad {
+            slot: *slot,
+            class: class.clone(),
+            count: narrow_u16(*count)?,
+            zone: narrow_u8(*zone)?,
+            weapon_tier: narrow_u8(*tier)?,
+            arrival: [Arrival::Auto, Arrival::Foot, Arrival::Ship, Arrival::Pod]
+                .into_iter()
+                .find(|a| a.number() == *arrival)?,
+            ship: ShipKind::from_index(*ship)?,
+        },
+        (id::FF_SHIP_HOVER, [Arg::Int(ship), Arg::Bool(on)]) => Command::ShipHover {
+            ship: ShipKind::from_index(*ship)?,
+            on: *on,
+        },
+        (id::FF_SHIP_UNLOAD, [Arg::Int(ship)]) => Command::ShipUnload {
+            ship: ShipKind::from_index(*ship)?,
+        },
+        (id::FF_SHIP_LEAVE, [Arg::Int(ship), Arg::Int(zone)]) => Command::ShipLeave {
+            ship: ShipKind::from_index(*ship)?,
+            zone: narrow_u8(*zone)?,
+        },
+        (id::HUNT, [Arg::Squad(slot)]) => Command::Hunt { slot: *slot },
+        (id::ERASE_SQUAD, [Arg::Squad(slot)]) => Command::EraseSquad { slot: *slot },
+        (id::FF_SET, [Arg::Int(index)]) => Command::Set {
+            index: narrow_u8(*index)?,
+        },
+        (id::FF_ROUND, [Arg::Int(index)]) => Command::Round {
+            index: narrow_u8(*index)?,
+        },
+        (id::FF_WAVE, [Arg::Int(index)]) => Command::Wave {
+            index: narrow_u8(*index)?,
+        },
+        (id::FF_SKULL, [Arg::Int(skull), Arg::Bool(on)]) => Command::Skull {
+            id: SKULLS
+                .iter()
+                .chain([&Skull::Iron])
+                .find(|&&s| s as i32 == *skull)
+                .copied()?,
+            on: *on,
+        },
+        (id::FF_BONUS, [Arg::Bool(on), Arg::Int(ticks)]) => Command::Bonus {
+            on: *on,
+            ticks: u32::try_from(*ticks).ok()?,
+        },
+        (id::FF_LIVES, [Arg::Player(player), Arg::Int(pool)]) => Command::Lives {
+            player: *player,
+            pool: narrow_u16(*pool)?,
+        },
+        (id::FF_SCORE, [Arg::Player(Some(player)), Arg::Int(points), Arg::Bool(assist)]) => {
+            Command::Score {
+                player: *player,
+                points: u32::try_from(*points).ok()?,
+                reason: if *assist {
+                    ScoreReason::Assist
+                } else {
+                    ScoreReason::Kill
+                },
+            }
+        }
+        (id::FF_RESPAWN, [Arg::Player(Some(player))]) => Command::Respawn { player: *player },
+        (id::FF_FINISH, [Arg::Bool(won)]) => Command::Finish {
+            outcome: if *won { Outcome::Won } else { Outcome::Lost },
+        },
+        (id::FF_TARGET, [Arg::Squad(slot), Arg::Team(Some(team))]) => Command::Target {
+            slot: *slot,
+            team: *team,
+        },
+        (id::FF_ALLY, [Arg::Squad(slot), Arg::Team(Some(team))]) => Command::Ally {
+            slot: *slot,
+            team: *team,
+        },
+        (id::FF_TEAM_LIVES, [Arg::Team(Some(team)), Arg::Int(pool)]) => Command::TeamLives {
+            team: *team,
+            pool: narrow_u16(*pool)?,
+        },
+        (id::FF_PLAYER_SCORE, [Arg::Player(Some(player)), Arg::Int(points)]) => Command::Score {
+            player: *player,
+            points: u32::try_from(*points).ok()?,
+            reason: ScoreReason::PlayerKill,
+        },
+        (id::FF_TEAM_FINISH, [Arg::Team(team)]) => Command::Finish {
+            outcome: match *team {
+                Some(team) => Outcome::TeamWon { team },
+                None => Outcome::Draw,
+            },
+        },
+        _ => return None,
+    })
+}
