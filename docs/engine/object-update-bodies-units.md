@@ -230,9 +230,19 @@ length test `45dbdc`, two `fpatan` angles on the x87 model
 is `body_tests::the_steering_matches_the_lifted_ef070`). `2053c0` is
 `vehicle_leaves::slide`: the x87 products at 53-bit precision (`f64`)
 stored as `f32`, the lean moved by the two rates and floored or capped by
-the limits. Their callees (`eec90`, `b7740`, `1c4b00`, `b9b90`,
-`ba1d0`) are guest calls through `AttachHost` and `ImpulseHost`; the
-differentials place the scratch slots at retail's stack addresses.
+the limits. `eec90` is `vehicle_follow::follow` (the attach follow: the
+signed angle between the body's axis and the cross of its two vectors by
+`fpatan` on the x87 model, clamped to `45df50..45dddc`; the CRT `pow`
+`372d48` answered as the 80-bit `st(0)` through `FollowHost::pow_st0` and
+multiplied on the x87 before it is stored as `f32`; the input cells `+354`
+and `+358` approach zero (`2054b0`, over `f42f0` and the import fraction
+`d1210`) or the limits scaled by `+1b0` and `+1b4`; the follow cell `+35c`
+approaches the value at the definition's rate; its one guest call is `pow`,
+and its differential is `body_tests::the_attach_matches_the_lifted_ef4f0`
+with the lifted `eec90` running on the oracle side). The callees
+`b7740`, `1c4b00`, `b9b90` and `ba1d0` are guest calls through
+`ImpulseHost`; the differentials place the scratch slots at retail's
+stack addresses.
 
 **Body.** The kernel works on a copy of the object's body
 (`ObjectRecord`). The live host writes the bytes the kernel changed
@@ -258,8 +268,7 @@ Halo 1 drive model's hooks on them run as before.
 `f4800`, `2056e0`; the contact gather `205be0`; `f6060`, `f62f0`,
 `f6670` (the contact sound and slip effects over the `1dceb0` iterator,
 `b8d30`, `11f470`, `189060`, `182800`, `168f40`); `d7b80` (the child
-damage apply, 530 instructions); and `eec90` (175 samples), which
-`efde0` does not call directly. `VEHICLE_UPDATE` stays an entry whose
+damage apply, 530 instructions). `VEHICLE_UPDATE` stays an entry whose
 `replaces_guest` holds, but those callees are still guest code.
 
 ### Not verified for slice 10
