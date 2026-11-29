@@ -1,6 +1,6 @@
 # firefight
 
-Portable Firefight definitions and admission rules for a one-team Slayer match. A definition carries authored tuning and kit class names; `ScriptDirector` loads it as data for `content/modes/rules/firefight.rules`, which turns the host’s observations into commands.
+Portable Firefight definitions and admission rules for a one-team Slayer match. A definition carries authored tuning and kit class names; `firefight::script::load` loads it as data for `content/modes/rules/firefight.rules`, which the rules runtime runs (`FirefightHost`) to turn the game's state into commands.
 
 ## Where it sits
 
