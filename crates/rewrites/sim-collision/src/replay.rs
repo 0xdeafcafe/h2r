@@ -106,3 +106,36 @@ impl Fpu {
         c.x87.data_selector = s.data_selector;
     }
 }
+
+/// The instructions of the `0x211060` slide sweep: a double load, a
+/// single-precision store, the unordered compare into EFLAGS and the pop.
+impl Fpu {
+    /// `fld qword`.
+    pub fn fld64(&mut self, bits: u64) {
+        Self::done(fp::ld_f64(&mut self.0, bits), "fld qword");
+    }
+
+    /// `fst dword [m]` of ST(0): the bits to store; the stack is unchanged.
+    pub fn fst32_store(&mut self) -> u32 {
+        let (code, store) = fp::st_f32(&self.0, 0);
+        Self::done(code, "fst dword");
+        fp::store_commit(&mut self.0, store.status, false);
+        store.value
+    }
+
+    /// `fucomip st, st(1)`: the (ZF, PF, CF) it leaves in EFLAGS.
+    pub fn fucomip_flags(&mut self) -> (bool, bool, bool) {
+        let r = fp::cmp(&mut self.0, 1, x87::abi::src_kind::ST, 1, 1, true);
+        Self::done(r, "fucomip");
+        (
+            r & x87::abi::EFL_ZF != 0,
+            r & x87::abi::EFL_PF != 0,
+            r & x87::abi::EFL_CF != 0,
+        )
+    }
+
+    /// `fstp st(0)`: pop ST(0).
+    pub fn pop_st0(&mut self) {
+        Self::done(fp::st_st(&mut self.0, 0, true), "fstp st(0)");
+    }
+}

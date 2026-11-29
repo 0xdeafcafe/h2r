@@ -595,12 +595,13 @@ fn install_collision(b: &mut Builder) {
             .observe_before(point, label, |_| sim_collision::invalidate());
     }
     crate::collision_ports::install(b);
+    crate::collision_sweep_ports::install(b);
     crate::collision_lists::install(b);
     crate::collision_locations::install(b);
     crate::collision_light_lists::install(b);
+    crate::collision_geometry::install(b);
     crate::display_layout_ports::install(b);
 }
-    crate::collision_geometry::install(b);
 
 /// `BSP_SWITCH` `0x11c1b0`: the structure switch and its listener loop,
 /// with each callout finished through a runner continuation

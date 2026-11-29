@@ -2138,16 +2138,6 @@ points! { ALL;
     OBJECT_STATE_THUNK_C @ 0x0021_1680: [fn(object: ecx, arg: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
     /// The handle in ECX: a zero state calls `0x28fe50` with it.
     OBJECT_STATE_THUNK_D @ 0x0021_16c0: [fn(object: ecx, arg: stack 0) ret 8], Optional; "docs/engine/collision-queries.md";
-    /// Validates the variant in EAX (`0x2161d0`), then re-checks a stack copy
-    /// (`0x19d650`); skipped when EDX is `-1`.
-    VARIANT_CHECK @ 0x0021_2bc0: [fn(variant: eax, index: edx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
-    /// Copies the variant in EAX to the stack, `0x19d650`, then `0x216240`
-    /// stores it; skipped when the index is `-1`.
-    VARIANT_SAVE @ 0x0021_2ec0: [fn(variant: eax, index: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
-    /// `0x19d650` then `0x2173d0` over the variant in EAX; skipped when ECX
-    /// is `-1`.
-    VARIANT_LOAD @ 0x0021_2f10: [fn(variant: eax, index: ecx, arg: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
-    /// Closes the handle at `0x470024` (`0x2d67c7`) and resets it to `-1`;
     /// The collision BSP's plane-tree walk for a volume: a leaf (bit 15 of the node word) goes to `0x1de2c0`; a plane node's front side recurses and its back side iterates, each while the radius reaches it.
     COLLISION_VOLUME_WALK @ 0x001d_e220: [fn(context: stack 0, node: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";
     /// Allocates the collision reference lists' heads array through the list manager's vtable (`0x510c2c`) and initialises it and the node pool (`0x4f55d8`, `0x4f55d4`).
@@ -2166,6 +2156,16 @@ points! { ALL;
     COLLISION_LIST_PRUNE @ 0x001d_eed0: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
     /// The count of a head's objects whose flags byte (`+0x10a`) has bit 2 clear, in AX.
     COLLISION_LIST_COUNT @ 0x001d_efb0: [fn(head: eax) -> eax ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Validates the variant in EAX (`0x2161d0`), then re-checks a stack copy
+    /// (`0x19d650`); skipped when EDX is `-1`.
+    VARIANT_CHECK @ 0x0021_2bc0: [fn(variant: eax, index: edx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Copies the variant in EAX to the stack, `0x19d650`, then `0x216240`
+    /// stores it; skipped when the index is `-1`.
+    VARIANT_SAVE @ 0x0021_2ec0: [fn(variant: eax, index: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// `0x19d650` then `0x2173d0` over the variant in EAX; skipped when ECX
+    /// is `-1`.
+    VARIANT_LOAD @ 0x0021_2f10: [fn(variant: eax, index: ecx, arg: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Closes the handle at `0x470024` (`0x2d67c7`) and resets it to `-1`;
     /// AL is 1 when the close returned zero.
     HANDLE_CLOSE @ 0x0021_3380: [fn(arg: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
     /// Clears the flag bytes of a record.
@@ -2186,6 +2186,32 @@ points! { ALL;
     /// Whether the object (EDX) carries bit `arg` in the bit table of the
     /// record row ECX names (`-1` passes every object); AL is the answer.
     OBJECT_FILTER @ 0x0021_1830: [fn(key: ecx, object: edx, bit: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Collects the objects of a query (EDX) that pass the object filter and
+    /// the row bit test into the output array; EAX is the count copied, up to
+    /// the capacity.
+    OBJECT_COLLECT @ 0x0021_16f0: [fn(query: edx, filter: stack 0, mode: stack 1, test: stack 2, out: stack 3, capacity: stack 4) -> eax ret 20], Optional; "docs/engine/collision-queries.md";
+    /// The per-tick update of the effect table: each live entry's three
+    /// scalars random-walk and clamp, and its direction is rebuilt (x87
+    /// `fpatan`, `fsqrt`, `fcos`, `fsin`); the entry count is published.
+    EFFECT_UPDATE @ 0x0021_18c0: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The offset an effect entry (AX) places on an object: the output vector
+    /// in EDI, the object handle word and a flag byte on the stack.
+    EFFECT_OFFSET @ 0x0021_1b70: [fn(entry: eax, out: edi, object: stack 0, flags: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// A point on a curve through four control points (EAX, EDX, ECX, ESI);
+    /// the output vector, two knot spacings and the parameter on the stack.
+    CURVE_POINT @ 0x0021_2100: [fn(p0: eax, p1: edx, p2: ecx, p3: esi, out: stack 0, a: stack 1, b: stack 2, t: stack 3) ret 16], Optional; "docs/engine/collision-queries.md";
+    /// Finds a game variant by name across the nine variant kinds; AL is 1
+    /// when found. An empty name with a record asks for the built-in default.
+    VARIANT_FIND @ 0x0021_2c20: [fn(name: stack 0, record: stack 1, handle: stack 2) -> al ret 12], Optional; "docs/engine/collision-queries.md";
+    /// The built-in default of one game type kind (EDI, `0..=0x1b`) into the
+    /// variant record in ESI.
+    VARIANT_DEFAULTS @ 0x0021_2f40: [fn(record: esi, kind: edi) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The slide sweep: moves the position vector in EAX along the surfaces
+    /// a swept sphere meets, up to three rounds of the segment test
+    /// (`0x1697c0`), folding each contact into the position, the velocity
+    /// and the step left, or resolving it (`0x11bed0`) when no round runs.
+    /// Ten stack arguments; EAX is the contact flags.
+    SLIDE_SWEEP @ 0x0021_1060: [fn(position: eax, a0: stack 0, params: stack 1, a2: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6, a7: stack 7, a8: stack 8, step: stack 9) -> eax ret 40], Optional; "docs/engine/collision-queries.md";
     /// HaloScript `cinematic_start`.
     CINEMATIC_START @ 0x002a_9740: [opaque], Optional; "docs/runtime/level-boot.md";
     /// HaloScript `cinematic_stop`.

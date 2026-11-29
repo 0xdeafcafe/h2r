@@ -21,20 +21,26 @@ use std::sync::Arc;
 pub mod anim_records;
 pub mod bsp_switch;
 pub mod light_lists;
-pub mod plane;
+pub mod lists;
 pub mod cone_flood;
 pub mod model_hit;
 pub mod plane;
-pub mod lists;
 pub mod display_layout;
 pub mod locations;
 pub mod model_postprocess;
+pub mod slide_sweep;
 pub mod spatial;
 pub mod thunks;
+pub mod volume_walk;
+pub mod curve_point;
+pub mod effect_offset;
+pub mod effect_update;
+pub mod object_collect;
+pub mod variant_defaults;
+pub mod variant_find;
 
 /// The x87 state the flood's sequences run under: every exception masked,
 /// any precision and rounding, two free registers. The commit sets the
-pub mod volume_walk;
 /// flags the sequences raise ([`x87_after`]).
 fn x87_ready(c: &CpuAbi) -> bool {
     det::x87_env(c.x87.control, c.x87.status, c.x87.tag, 2)
