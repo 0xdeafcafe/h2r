@@ -183,9 +183,12 @@ async fn sections<H: ApplyHost + Send>(
                 let past = length - h.f32_at(e.wrapping_add(4));
                 let dist = if past > 0.0 { past } else { 0.0 };
                 if range4 >= dist {
-                    let v = |k: u32| f64::from(h.f32_at(vector.wrapping_add(4 * k)));
-                    let d = |k: u32| f64::from(h.f32_at(at(MARKER_DIRECTION + 4 * k)));
-                    let dot = d(2) * v(2) + d(1) * v(1) + d(0) * v(0);
+                    // The closures borrow the host, so they end before the await.
+                    let dot = {
+                        let v = |k: u32| f64::from(h.f32_at(vector.wrapping_add(4 * k)));
+                        let d = |k: u32| f64::from(h.f32_at(at(MARKER_DIRECTION + 4 * k)));
+                        d(2) * v(2) + d(1) * v(1) + d(0) * v(0)
+                    };
                     let angle = h.arc_cosine(dot).await;
                     if f64::from(h.f32_at(e.wrapping_add(8))) > angle {
                         let range = range4 - range0;

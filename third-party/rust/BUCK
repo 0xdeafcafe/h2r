@@ -4770,29 +4770,29 @@ cargo.rust_library(
 )
 
 http_archive(
-    name = "dear-imgui-build-support-0.22.0.crate",
-    sha256 = "5d2683d46e026a93eceeb815ca0f5709b21e089bd99029adc2e52eb1029c5ecb",
-    strip_prefix = "dear-imgui-build-support-0.22.0",
-    urls = ["https://static.crates.io/crates/dear-imgui-build-support/0.22.0/download"],
+    name = "dear-imgui-build-support-0.23.0.crate",
+    sha256 = "f9b6f9397ddc6d4f900d56814b7015a93b5dd389a2e3a03f37b102d6098e167d",
+    strip_prefix = "dear-imgui-build-support-0.23.0",
+    urls = ["https://static.crates.io/crates/dear-imgui-build-support/0.23.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "dear-imgui-build-support-0.22",
-    srcs = [":dear-imgui-build-support-0.22.0.crate"],
+    name = "dear-imgui-build-support-0.23",
+    srcs = [":dear-imgui-build-support-0.23.0.crate"],
     crate = "build_support",
-    crate_root = "dear-imgui-build-support-0.22.0.crate/src/lib.rs",
+    crate_root = "dear-imgui-build-support-0.23.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "build_support",
-        "CARGO_MANIFEST_DIR": "dear-imgui-build-support-0.22.0.crate",
+        "CARGO_MANIFEST_DIR": "dear-imgui-build-support-0.23.0.crate",
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Build helpers for dear-imgui-sys family: compose archive names, prebuilt download/extract, manifest helpers",
         "CARGO_PKG_NAME": "dear-imgui-build-support",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
-        "CARGO_PKG_VERSION": "0.22.0",
+        "CARGO_PKG_VERSION": "0.23.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
@@ -4810,174 +4810,183 @@ cargo.rust_library(
 
 alias(
     name = "dear-imgui-rs",
-    actual = ":dear-imgui-rs-0.22",
+    actual = ":dear-imgui-rs-0.23",
     visibility = ["PUBLIC"],
 )
 
 http_archive(
-    name = "dear-imgui-rs-0.22.0.crate",
-    sha256 = "ad13a535a4e605dbab22a3e3870bfbcf4e53d9873fdb7f7d713895da511879ad",
-    strip_prefix = "dear-imgui-rs-0.22.0",
-    urls = ["https://static.crates.io/crates/dear-imgui-rs/0.22.0/download"],
+    name = "dear-imgui-rs-0.23.0.crate",
+    sha256 = "262df86c99f316a4bc451946cb43a60c8783acdfec7520d71794a958789ab66a",
+    strip_prefix = "dear-imgui-rs-0.23.0",
+    urls = ["https://static.crates.io/crates/dear-imgui-rs/0.23.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "dear-imgui-rs-0.22",
-    srcs = [":dear-imgui-rs-0.22.0.crate"],
+    name = "dear-imgui-rs-0.23",
+    srcs = [":dear-imgui-rs-0.23.0.crate"],
     crate = "dear_imgui_rs",
-    crate_root = "dear-imgui-rs-0.22.0.crate/src/lib.rs",
+    crate_root = "dear-imgui-rs-0.23.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "dear_imgui_rs",
-        "CARGO_MANIFEST_DIR": "dear-imgui-rs-0.22.0.crate",
+        "CARGO_MANIFEST_DIR": "dear-imgui-rs-0.23.0.crate",
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "High-level Rust bindings to Dear ImGui v1.93.1 WIP with docking, WGPU/GL backends, and extensions (ImPlot/ImPlot3D, ImNodes, ImGuizmo, file browser, reflection-based UI)",
         "CARGO_PKG_NAME": "dear-imgui-rs",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
-        "CARGO_PKG_VERSION": "0.22.0",
+        "CARGO_PKG_VERSION": "0.23.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
         "default",
         "test-engine",
+        "wasm",
+        "wasm-font-atlas-experimental",
     ],
     visibility = [],
     deps = [
         ":bitflags-2",
-        ":dear-imgui-sys-0.22",
+        ":dear-imgui-sys-0.23",
         ":parking_lot-0.13",
         ":thiserror-2",
     ],
 )
 
 http_archive(
-    name = "dear-imgui-sys-0.22.0.crate",
-    sha256 = "7b82f66d6c4165fb1e40888e48765d7175ecf96b7c411d351304c8fa8ca6f365",
-    strip_prefix = "dear-imgui-sys-0.22.0",
-    urls = ["https://static.crates.io/crates/dear-imgui-sys/0.22.0/download"],
+    name = "dear-imgui-sys-0.23.0.crate",
+    sha256 = "d0720bb68e5c57787f094f8d71400cdbfccdae684cdadd686a3aa76ad03fe50e",
+    strip_prefix = "dear-imgui-sys-0.23.0",
+    urls = ["https://static.crates.io/crates/dear-imgui-sys/0.23.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "dear-imgui-sys-0.22",
-    srcs = [":dear-imgui-sys-0.22.0.crate"],
+    name = "dear-imgui-sys-0.23",
+    srcs = [":dear-imgui-sys-0.23.0.crate"],
     crate = "dear_imgui_sys",
-    crate_root = "dear-imgui-sys-0.22.0.crate/src/lib.rs",
+    crate_root = "dear-imgui-sys-0.23.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "dear_imgui_sys",
-        "CARGO_MANIFEST_DIR": "dear-imgui-sys-0.22.0.crate",
+        "CARGO_MANIFEST_DIR": "dear-imgui-sys-0.23.0.crate",
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Low-level FFI bindings to Dear ImGui v1.93.1 WIP (docking branch) via cimgui (C API)",
         "CARGO_PKG_NAME": "dear-imgui-sys",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
-        "CARGO_PKG_VERSION": "0.22.0",
+        "CARGO_PKG_VERSION": "0.23.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
-        "OUT_DIR": "$(location :dear-imgui-sys-0.22-build-script-run[out_dir])",
+        "OUT_DIR": "$(location :dear-imgui-sys-0.23-build-script-run[out_dir])",
     },
     features = [
         "build-from-source",
         "test-engine",
+        "wasm",
     ],
-    rustc_flags = ["@$(location :dear-imgui-sys-0.22-build-script-run[rustc_flags])"],
+    rustc_flags = ["@$(location :dear-imgui-sys-0.23-build-script-run[rustc_flags])"],
     visibility = [],
     deps = [":mint-0.5"],
 )
 
 cargo.rust_binary(
-    name = "dear-imgui-sys-0.22-build-script-build",
-    srcs = [":dear-imgui-sys-0.22.0.crate"],
+    name = "dear-imgui-sys-0.23-build-script-build",
+    srcs = [":dear-imgui-sys-0.23.0.crate"],
     crate = "build_script_build",
-    crate_root = "dear-imgui-sys-0.22.0.crate/build.rs",
+    crate_root = "dear-imgui-sys-0.23.0.crate/build.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "build_script_build",
-        "CARGO_MANIFEST_DIR": "dear-imgui-sys-0.22.0.crate",
+        "CARGO_MANIFEST_DIR": "dear-imgui-sys-0.23.0.crate",
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Low-level FFI bindings to Dear ImGui v1.93.1 WIP (docking branch) via cimgui (C API)",
         "CARGO_PKG_NAME": "dear-imgui-sys",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
-        "CARGO_PKG_VERSION": "0.22.0",
+        "CARGO_PKG_VERSION": "0.23.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
         "build-from-source",
         "test-engine",
+        "wasm",
     ],
     visibility = [],
     deps = [
         ":cc-1",
-        ":dear-imgui-build-support-0.22",
+        ":dear-imgui-build-support-0.23",
     ],
 )
 
 buildscript_run(
-    name = "dear-imgui-sys-0.22-build-script-run",
+    name = "dear-imgui-sys-0.23-build-script-run",
     package_name = "dear-imgui-sys",
-    buildscript_rule = ":dear-imgui-sys-0.22-build-script-build",
+    buildscript_rule = ":dear-imgui-sys-0.23-build-script-build",
     env = {
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Low-level FFI bindings to Dear ImGui v1.93.1 WIP (docking branch) via cimgui (C API)",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
         "build-from-source",
         "test-engine",
+        "wasm",
     ],
     rustc_link_lib = True,
     rustc_link_search = True,
-    version = "0.22.0",
+    version = "0.23.0",
 )
 
 alias(
     name = "dear-imgui-wgpu",
-    actual = ":dear-imgui-wgpu-0.22",
+    actual = ":dear-imgui-wgpu-0.23",
     visibility = ["PUBLIC"],
 )
 
 http_archive(
-    name = "dear-imgui-wgpu-0.22.0.crate",
-    sha256 = "dd1cda5fb3f24d21cefbd0571cc8c03c7ac52ebe2696bd578967f0dc194f1432",
-    strip_prefix = "dear-imgui-wgpu-0.22.0",
-    urls = ["https://static.crates.io/crates/dear-imgui-wgpu/0.22.0/download"],
+    name = "dear-imgui-wgpu-0.23.0.crate",
+    sha256 = "745a09c2da0aa965d9902d7f36fd17cceced42c577117d59ed05bdac2eb9e7f7",
+    strip_prefix = "dear-imgui-wgpu-0.23.0",
+    urls = ["https://static.crates.io/crates/dear-imgui-wgpu/0.23.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "dear-imgui-wgpu-0.22",
-    srcs = [":dear-imgui-wgpu-0.22.0.crate"],
+    name = "dear-imgui-wgpu-0.23",
+    srcs = [":dear-imgui-wgpu-0.23.0.crate"],
     crate = "dear_imgui_wgpu",
-    crate_root = "dear-imgui-wgpu-0.22.0.crate/src/lib.rs",
+    crate_root = "dear-imgui-wgpu-0.23.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "dear_imgui_wgpu",
-        "CARGO_MANIFEST_DIR": "dear-imgui-wgpu-0.22.0.crate",
+        "CARGO_MANIFEST_DIR": "dear-imgui-wgpu-0.23.0.crate",
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "WGPU renderer backend for dear-imgui-rs (native + WebAssembly)",
         "CARGO_PKG_NAME": "dear-imgui-wgpu",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
-        "CARGO_PKG_VERSION": "0.22.0",
+        "CARGO_PKG_VERSION": "0.23.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
         "default",
+        "wasm",
+        "wasm-font-atlas-experimental",
+        "webgpu",
+        "webgpu-wgpu30",
         "wgpu-30",
     ],
     named_deps = {
@@ -4986,48 +4995,48 @@ cargo.rust_library(
     visibility = [],
     deps = [
         ":bytemuck-1",
-        ":dear-imgui-rs-0.22",
+        ":dear-imgui-rs-0.23",
         ":thiserror-2",
     ],
 )
 
 alias(
     name = "dear-imgui-winit",
-    actual = ":dear-imgui-winit-0.22",
+    actual = ":dear-imgui-winit-0.23",
     visibility = ["PUBLIC"],
 )
 
 http_archive(
-    name = "dear-imgui-winit-0.22.0.crate",
-    sha256 = "9ae7e00eb8be05f5aee2fab146374cf0e8962f293cb6937e878df8971b7ae756",
-    strip_prefix = "dear-imgui-winit-0.22.0",
-    urls = ["https://static.crates.io/crates/dear-imgui-winit/0.22.0/download"],
+    name = "dear-imgui-winit-0.23.0.crate",
+    sha256 = "a16bce4a131939cd0a3c9b2dea5ab4a825c145f87adfe998670d2047832ef8dd",
+    strip_prefix = "dear-imgui-winit-0.23.0",
+    urls = ["https://static.crates.io/crates/dear-imgui-winit/0.23.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "dear-imgui-winit-0.22",
-    srcs = [":dear-imgui-winit-0.22.0.crate"],
+    name = "dear-imgui-winit-0.23",
+    srcs = [":dear-imgui-winit-0.23.0.crate"],
     crate = "dear_imgui_winit",
-    crate_root = "dear-imgui-winit-0.22.0.crate/src/lib.rs",
+    crate_root = "dear-imgui-winit-0.23.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "dear_imgui_winit",
-        "CARGO_MANIFEST_DIR": "dear-imgui-winit-0.22.0.crate",
+        "CARGO_MANIFEST_DIR": "dear-imgui-winit-0.23.0.crate",
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Winit platform backend for dear-imgui-rs",
         "CARGO_PKG_NAME": "dear-imgui-winit",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
-        "CARGO_PKG_VERSION": "0.22.0",
+        "CARGO_PKG_VERSION": "0.23.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["default"],
     visibility = [],
     deps = [
-        ":dear-imgui-rs-0.22",
+        ":dear-imgui-rs-0.23",
         ":thiserror-2",
         ":winit-0.30",
     ],
@@ -5035,125 +5044,125 @@ cargo.rust_library(
 
 alias(
     name = "dear-imguizmo",
-    actual = ":dear-imguizmo-0.22",
+    actual = ":dear-imguizmo-0.23",
     visibility = ["PUBLIC"],
 )
 
 http_archive(
-    name = "dear-imguizmo-0.22.0.crate",
-    sha256 = "a27078cf884a2eb7451126a91a202b0575d97e3de269122f2573e3371ae47544",
-    strip_prefix = "dear-imguizmo-0.22.0",
-    urls = ["https://static.crates.io/crates/dear-imguizmo/0.22.0/download"],
+    name = "dear-imguizmo-0.23.0.crate",
+    sha256 = "5a71658103a730e56cbf1c0fb8e2536d060ecbb230b28267fe8c37ccbd51e349",
+    strip_prefix = "dear-imguizmo-0.23.0",
+    urls = ["https://static.crates.io/crates/dear-imguizmo/0.23.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "dear-imguizmo-0.22",
-    srcs = [":dear-imguizmo-0.22.0.crate"],
+    name = "dear-imguizmo-0.23",
+    srcs = [":dear-imguizmo-0.23.0.crate"],
     crate = "dear_imguizmo",
-    crate_root = "dear-imguizmo-0.22.0.crate/src/lib.rs",
+    crate_root = "dear-imguizmo-0.23.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "dear_imguizmo",
-        "CARGO_MANIFEST_DIR": "dear-imguizmo-0.22.0.crate",
+        "CARGO_MANIFEST_DIR": "dear-imguizmo-0.23.0.crate",
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "High-level Rust bindings for ImGuizmo (C API) with Dear ImGui integration",
         "CARGO_PKG_NAME": "dear-imguizmo",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
-        "CARGO_PKG_VERSION": "0.22.0",
+        "CARGO_PKG_VERSION": "0.23.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
     deps = [
         ":bitflags-2",
-        ":dear-imgui-rs-0.22",
-        ":dear-imgui-sys-0.22",
-        ":dear-imguizmo-sys-0.22",
+        ":dear-imgui-rs-0.23",
+        ":dear-imgui-sys-0.23",
+        ":dear-imguizmo-sys-0.23",
         ":thiserror-2",
     ],
 )
 
 http_archive(
-    name = "dear-imguizmo-sys-0.22.0.crate",
-    sha256 = "aa647f05238bac32ac56baaa68cb58f697aeab335858413d3d0fd55cec71735b",
-    strip_prefix = "dear-imguizmo-sys-0.22.0",
-    urls = ["https://static.crates.io/crates/dear-imguizmo-sys/0.22.0/download"],
+    name = "dear-imguizmo-sys-0.23.0.crate",
+    sha256 = "b749f11163120d7bfccd8753c5c682e9010cd60693f05b38697d41e5cde92cdb",
+    strip_prefix = "dear-imguizmo-sys-0.23.0",
+    urls = ["https://static.crates.io/crates/dear-imguizmo-sys/0.23.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "dear-imguizmo-sys-0.22",
-    srcs = [":dear-imguizmo-sys-0.22.0.crate"],
+    name = "dear-imguizmo-sys-0.23",
+    srcs = [":dear-imguizmo-sys-0.23.0.crate"],
     crate = "dear_imguizmo_sys",
-    crate_root = "dear-imguizmo-sys-0.22.0.crate/src/lib.rs",
+    crate_root = "dear-imguizmo-sys-0.23.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "dear_imguizmo_sys",
-        "CARGO_MANIFEST_DIR": "dear-imguizmo-sys-0.22.0.crate",
+        "CARGO_MANIFEST_DIR": "dear-imguizmo-sys-0.23.0.crate",
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Low-level FFI bindings for ImGuizmo via cimguizmo (C API)",
         "CARGO_PKG_NAME": "dear-imguizmo-sys",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
-        "CARGO_PKG_VERSION": "0.22.0",
+        "CARGO_PKG_VERSION": "0.23.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
-        "OUT_DIR": "$(location :dear-imguizmo-sys-0.22-build-script-run[out_dir])",
+        "OUT_DIR": "$(location :dear-imguizmo-sys-0.23-build-script-run[out_dir])",
     },
-    rustc_flags = ["@$(location :dear-imguizmo-sys-0.22-build-script-run[rustc_flags])"],
+    rustc_flags = ["@$(location :dear-imguizmo-sys-0.23-build-script-run[rustc_flags])"],
     visibility = [],
     deps = [
-        ":dear-imgui-sys-0.22",
+        ":dear-imgui-sys-0.23",
         ":mint-0.5",
     ],
 )
 
 cargo.rust_binary(
-    name = "dear-imguizmo-sys-0.22-build-script-build",
-    srcs = [":dear-imguizmo-sys-0.22.0.crate"],
+    name = "dear-imguizmo-sys-0.23-build-script-build",
+    srcs = [":dear-imguizmo-sys-0.23.0.crate"],
     crate = "build_script_build",
-    crate_root = "dear-imguizmo-sys-0.22.0.crate/build.rs",
+    crate_root = "dear-imguizmo-sys-0.23.0.crate/build.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "build_script_build",
-        "CARGO_MANIFEST_DIR": "dear-imguizmo-sys-0.22.0.crate",
+        "CARGO_MANIFEST_DIR": "dear-imguizmo-sys-0.23.0.crate",
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Low-level FFI bindings for ImGuizmo via cimguizmo (C API)",
         "CARGO_PKG_NAME": "dear-imguizmo-sys",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
-        "CARGO_PKG_VERSION": "0.22.0",
+        "CARGO_PKG_VERSION": "0.23.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
     deps = [
         ":cc-1",
-        ":dear-imgui-build-support-0.22",
+        ":dear-imgui-build-support-0.23",
     ],
 )
 
 buildscript_run(
-    name = "dear-imguizmo-sys-0.22-build-script-run",
+    name = "dear-imguizmo-sys-0.23-build-script-run",
     package_name = "dear-imguizmo-sys",
-    buildscript_rule = ":dear-imguizmo-sys-0.22-build-script-build",
+    buildscript_rule = ":dear-imguizmo-sys-0.23-build-script-build",
     env = {
         "CARGO_PKG_AUTHORS": "Mingzhen Zhuang <superfrankie621@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Low-level FFI bindings for ImGuizmo via cimguizmo (C API)",
         "CARGO_PKG_REPOSITORY": "https://github.com/Latias94/dear-imgui-rs",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "22",
+        "CARGO_PKG_VERSION_MINOR": "23",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     rustc_link_lib = True,
     rustc_link_search = True,
-    version = "0.22.0",
+    version = "0.23.0",
 )
 
 http_archive(
@@ -7886,12 +7895,14 @@ cargo.rust_library(
         "equivalent",
         "inline-more",
         "raw-entry",
+        "serde",
     ],
     visibility = [],
     deps = [
         ":allocator-api2-0.2",
         ":equivalent-1",
         ":foldhash-0.1",
+        ":serde-1",
     ],
 )
 
@@ -10088,6 +10099,36 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_MAJOR": "1",
         "CARGO_PKG_VERSION_MINOR": "5",
         "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+http_archive(
+    name = "leb128fmt-0.1.0.crate",
+    sha256 = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2",
+    strip_prefix = "leb128fmt-0.1.0",
+    urls = ["https://static.crates.io/crates/leb128fmt/0.1.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "leb128fmt-0.1",
+    srcs = [":leb128fmt-0.1.0.crate"],
+    crate = "leb128fmt",
+    crate_root = "leb128fmt-0.1.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "leb128fmt",
+        "CARGO_MANIFEST_DIR": "leb128fmt-0.1.0.crate",
+        "CARGO_PKG_AUTHORS": "Bryant Luk <code@bryantluk.com>",
+        "CARGO_PKG_DESCRIPTION": "A library to encode and decode LEB128 compressed integers.",
+        "CARGO_PKG_NAME": "leb128fmt",
+        "CARGO_PKG_REPOSITORY": "https://github.com/bluk/leb128fmt",
+        "CARGO_PKG_VERSION": "0.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
@@ -12775,6 +12816,68 @@ cargo.rust_library(
     ],
 )
 
+alias(
+    name = "objc2-avf-audio",
+    actual = ":objc2-avf-audio-0.3",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "objc2-avf-audio-0.3.2.crate",
+    sha256 = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be",
+    strip_prefix = "objc2-avf-audio-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-avf-audio/0.3.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "objc2-avf-audio-0.3",
+    srcs = [":objc2-avf-audio-0.3.2.crate"],
+    crate = "objc2_avf_audio",
+    crate_root = "objc2-avf-audio-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "objc2_avf_audio",
+        "CARGO_MANIFEST_DIR": "objc2-avf-audio-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the AVFAudio framework",
+        "CARGO_PKG_NAME": "objc2-avf-audio",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "AVAudioChannelLayout",
+        "AVAudioEngine",
+        "AVAudioEnvironmentNode",
+        "AVAudioFormat",
+        "AVAudioIONode",
+        "AVAudioMixerNode",
+        "AVAudioMixing",
+        "AVAudioNode",
+        "AVAudioSession",
+        "AVAudioSessionTypes",
+        "AVAudioSourceNode",
+        "AVAudioTypes",
+        "alloc",
+        "bitflags",
+        "block2",
+        "objc2-core-audio-types",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":objc2-0.6",
+        ":objc2-core-audio-types-0.3",
+        ":objc2-foundation-0.3",
+    ],
+)
+
 http_archive(
     name = "objc2-core-audio-0.3.2.crate",
     sha256 = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2",
@@ -12818,6 +12921,12 @@ cargo.rust_library(
         ":objc2-core-foundation-0.3",
         ":objc2-foundation-0.3",
     ],
+)
+
+alias(
+    name = "objc2-core-audio-types",
+    actual = ":objc2-core-audio-types-0.3",
+    visibility = ["PUBLIC"],
 )
 
 http_archive(
@@ -19135,6 +19244,7 @@ cargo.rust_library(
         "once",
         "rwlock",
         "spin_mutex",
+        "std",
     ],
     named_deps = {
         "lock_api_crate": ":lock_api-0.4",
@@ -21539,6 +21649,12 @@ cargo.rust_library(
     visibility = [],
 )
 
+alias(
+    name = "tracing",
+    actual = ":tracing-0.1",
+    visibility = ["PUBLIC"],
+)
+
 http_archive(
     name = "tracing-0.1.44.crate",
     sha256 = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100",
@@ -21729,6 +21845,12 @@ cargo.rust_library(
         ":once_cell-1",
         ":tracing-core-0.1",
     ],
+)
+
+alias(
+    name = "tracing-subscriber",
+    actual = ":tracing-subscriber-0.3",
+    visibility = ["PUBLIC"],
 )
 
 http_archive(
@@ -22968,6 +23090,239 @@ cargo.rust_library(
     deps = [":try-lock-0.2"],
 )
 
+alias(
+    name = "wasm-encoder",
+    actual = ":wasm-encoder-0.263",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "wasm-encoder-0.263.0.crate",
+    sha256 = "0b883a26aea02eaabe2d2c3fba7eb039ef5cdcb5d5201ae5551e73d5e251a81f",
+    strip_prefix = "wasm-encoder-0.263.0",
+    urls = ["https://static.crates.io/crates/wasm-encoder/0.263.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wasm-encoder-0.263",
+    srcs = [":wasm-encoder-0.263.0.crate"],
+    crate = "wasm_encoder",
+    crate_root = "wasm-encoder-0.263.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "wasm_encoder",
+        "CARGO_MANIFEST_DIR": "wasm-encoder-0.263.0.crate",
+        "CARGO_PKG_AUTHORS": "Nick Fitzgerald <fitzgen@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "A low-level WebAssembly encoder. ",
+        "CARGO_PKG_NAME": "wasm-encoder",
+        "CARGO_PKG_REPOSITORY": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder",
+        "CARGO_PKG_VERSION": "0.263.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "263",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [":leb128fmt-0.1"],
+)
+
+alias(
+    name = "wasmi",
+    actual = ":wasmi-2",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "wasmi-2.0.4.crate",
+    sha256 = "b06ee7447f036b62e13390af6fb5499cf5f21512b13d4b7a352790f5012d845f",
+    strip_prefix = "wasmi-2.0.4",
+    urls = ["https://static.crates.io/crates/wasmi/2.0.4/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wasmi-2",
+    srcs = [":wasmi-2.0.4.crate"],
+    crate = "wasmi",
+    crate_root = "wasmi-2.0.4.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "wasmi",
+        "CARGO_MANIFEST_DIR": "wasmi-2.0.4.crate",
+        "CARGO_PKG_AUTHORS": "Robin Freyler <robin.freyler@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "WebAssembly interpreter",
+        "CARGO_PKG_NAME": "wasmi",
+        "CARGO_PKG_REPOSITORY": "https://github.com/wasmi-labs/wasmi",
+        "CARGO_PKG_VERSION": "2.0.4",
+        "CARGO_PKG_VERSION_MAJOR": "2",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "4",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "std",
+        "validate",
+    ],
+    visibility = [],
+    deps = [
+        ":spin-0.9",
+        ":wasmi_collections-2",
+        ":wasmi_core-2",
+        ":wasmi_ir-2",
+        ":wasmparser-0.228",
+    ],
+)
+
+http_archive(
+    name = "wasmi_collections-2.0.4.crate",
+    sha256 = "5079dab971891022b8bc56c40187ec9122fef30bb0c9a6d8fd65fb704f4c1ad9",
+    strip_prefix = "wasmi_collections-2.0.4",
+    urls = ["https://static.crates.io/crates/wasmi_collections/2.0.4/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wasmi_collections-2",
+    srcs = [":wasmi_collections-2.0.4.crate"],
+    crate = "wasmi_collections",
+    crate_root = "wasmi_collections-2.0.4.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "wasmi_collections",
+        "CARGO_MANIFEST_DIR": "wasmi_collections-2.0.4.crate",
+        "CARGO_PKG_AUTHORS": "Robin Freyler <robin.freyler@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Specialized data structures for the Wasmi interpreter",
+        "CARGO_PKG_NAME": "wasmi_collections",
+        "CARGO_PKG_REPOSITORY": "https://github.com/wasmi-labs/wasmi",
+        "CARGO_PKG_VERSION": "2.0.4",
+        "CARGO_PKG_VERSION_MAJOR": "2",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "4",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+)
+
+http_archive(
+    name = "wasmi_core-2.0.4.crate",
+    sha256 = "941ef10980c1dcb476cc50ff3c2367f74a1b05e45c271355ba1587dce4534e2a",
+    strip_prefix = "wasmi_core-2.0.4",
+    urls = ["https://static.crates.io/crates/wasmi_core/2.0.4/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wasmi_core-2",
+    srcs = [":wasmi_core-2.0.4.crate"],
+    crate = "wasmi_core",
+    crate_root = "wasmi_core-2.0.4.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "wasmi_core",
+        "CARGO_MANIFEST_DIR": "wasmi_core-2.0.4.crate",
+        "CARGO_PKG_AUTHORS": "Robin Freyler <robin.freyler@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Core primitives for the wasmi WebAssembly interpreter",
+        "CARGO_PKG_NAME": "wasmi_core",
+        "CARGO_PKG_REPOSITORY": "https://github.com/wasmi-labs/wasmi",
+        "CARGO_PKG_VERSION": "2.0.4",
+        "CARGO_PKG_VERSION_MAJOR": "2",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "4",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [":libm-0.2"],
+)
+
+http_archive(
+    name = "wasmi_ir-2.0.4.crate",
+    sha256 = "70b9cc45839ef9c5e8ba8a6fa95e4d568ce0b0678531ad53601104d25a3fcf9d",
+    strip_prefix = "wasmi_ir-2.0.4",
+    urls = ["https://static.crates.io/crates/wasmi_ir/2.0.4/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wasmi_ir-2",
+    srcs = [":wasmi_ir-2.0.4.crate"],
+    crate = "wasmi_ir",
+    crate_root = "wasmi_ir-2.0.4.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "wasmi_ir",
+        "CARGO_MANIFEST_DIR": "wasmi_ir-2.0.4.crate",
+        "CARGO_PKG_AUTHORS": "Robin Freyler <robin.freyler@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "WebAssembly interpreter internal bytecode representation",
+        "CARGO_PKG_NAME": "wasmi_ir",
+        "CARGO_PKG_REPOSITORY": "https://github.com/wasmi-labs/wasmi",
+        "CARGO_PKG_VERSION": "2.0.4",
+        "CARGO_PKG_VERSION_MAJOR": "2",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "4",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [":wasmi_core-2"],
+)
+
+alias(
+    name = "wasmparser",
+    actual = ":wasmparser-0.228",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "wasmparser-0.228.0.crate",
+    sha256 = "4abf1132c1fdf747d56bbc1bb52152400c70f336870f968b85e89ea422198ae3",
+    strip_prefix = "wasmparser-0.228.0",
+    urls = ["https://static.crates.io/crates/wasmparser/0.228.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wasmparser-0.228",
+    srcs = [":wasmparser-0.228.0.crate"],
+    crate = "wasmparser",
+    crate_root = "wasmparser-0.228.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "wasmparser",
+        "CARGO_MANIFEST_DIR": "wasmparser-0.228.0.crate",
+        "CARGO_PKG_AUTHORS": "Yury Delendik <ydelendik@mozilla.com>",
+        "CARGO_PKG_DESCRIPTION": "A simple event-driven library for parsing WebAssembly binary files. ",
+        "CARGO_PKG_NAME": "wasmparser",
+        "CARGO_PKG_REPOSITORY": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser",
+        "CARGO_PKG_VERSION": "0.228.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "228",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "component-model",
+        "default",
+        "features",
+        "hash-collections",
+        "serde",
+        "simd",
+        "std",
+        "validate",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":hashbrown-0.15",
+        ":indexmap-2",
+        ":semver-1",
+        ":serde-1",
+    ],
+)
+
 http_archive(
     name = "wasmtime-internal-core-50.0.2.crate",
     sha256 = "0188c3e530af2407cb868818701df371ddd7061e2d73182d6d0cdc5b7e1a7a5f",
@@ -23631,6 +23986,7 @@ cargo.rust_library(
     features = [
         "default",
         "dx12",
+        "fragile-send-sync-non-atomic-wasm",
         "gles",
         "metal",
         "parking_lot",
@@ -23684,6 +24040,7 @@ cargo.rust_binary(
     features = [
         "default",
         "dx12",
+        "fragile-send-sync-non-atomic-wasm",
         "gles",
         "metal",
         "parking_lot",
@@ -23714,6 +24071,7 @@ buildscript_run(
     features = [
         "default",
         "dx12",
+        "fragile-send-sync-non-atomic-wasm",
         "gles",
         "metal",
         "parking_lot",
@@ -23758,6 +24116,7 @@ cargo.rust_library(
     features = [
         "default",
         "dx12",
+        "fragile-send-sync-non-atomic-wasm",
         "gles",
         "macro_rules_attribute",
         "metal",
@@ -23841,6 +24200,7 @@ cargo.rust_binary(
     features = [
         "default",
         "dx12",
+        "fragile-send-sync-non-atomic-wasm",
         "gles",
         "macro_rules_attribute",
         "metal",
@@ -23888,6 +24248,7 @@ buildscript_run(
     features = [
         "default",
         "dx12",
+        "fragile-send-sync-non-atomic-wasm",
         "gles",
         "macro_rules_attribute",
         "metal",
@@ -24015,7 +24376,10 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PRE": "",
         "OUT_DIR": "$(location :wgpu-hal-30-build-script-run[out_dir])",
     },
-    features = ["portable-atomic"],
+    features = [
+        "fragile-send-sync-non-atomic-wasm",
+        "portable-atomic",
+    ],
     platform = {
         "linux-arm64": dict(
             features = [
@@ -24145,7 +24509,10 @@ cargo.rust_binary(
         "CARGO_PKG_VERSION_PATCH": "2",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["portable-atomic"],
+    features = [
+        "fragile-send-sync-non-atomic-wasm",
+        "portable-atomic",
+    ],
     platform = {
         "linux-arm64": dict(
             features = [
@@ -24195,7 +24562,10 @@ buildscript_run(
         "CARGO_PKG_VERSION_PATCH": "2",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["portable-atomic"],
+    features = [
+        "fragile-send-sync-non-atomic-wasm",
+        "portable-atomic",
+    ],
     platform = {
         "linux-arm64": dict(
             features = [
@@ -24293,6 +24663,7 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "fragile-send-sync-non-atomic-wasm",
         "serde",
         "std",
         "web",
