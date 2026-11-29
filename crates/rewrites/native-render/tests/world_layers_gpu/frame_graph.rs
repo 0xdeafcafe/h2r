@@ -999,3 +999,130 @@ fn a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail() {
     assert_eq!(counts.light_draws, 2);
     assert_eq!(retail.scene_hash, ultra.scene_hash, "the scene does not know the option");
 }
+
+mod reflections_full {
+    //! Reflections: Full (docs/graphics/graphics-options.md, "Slices" 8):
+    //! the colour and depth are copied before each view's first layer-8
+    //! stage, which then sees the copies; Retail and Planar copy nothing
+    //! and give no stage copies.
+
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use frame_scene::{RenderCamera, ViewKey, ViewKind};
+    use gfx::external::ReflectionCopies;
+    use native_render::options::{Reflections, RenderOptions};
+
+    type Held = Arc<Mutex<Vec<(u8, Option<ReflectionCopies>)>>>;
+
+    /// A stage of retail layer `layer`, keeping the copies it is given.
+    struct Layer {
+        layer: u8,
+        held: Held,
+    }
+
+    impl Stage for Layer {
+        fn name(&self) -> &'static str {
+            "layers"
+        }
+        fn layer(&self) -> Option<u8> {
+            Some(self.layer)
+        }
+        fn marches(&self) -> bool {
+            self.layer == 8
+        }
+        fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            self.held.lock().unwrap().push((self.layer, t.reflections.clone()));
+            StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+        }
+    }
+
+    fn view_frame(held: &Held) -> Frame {
+        let camera = RenderCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.5,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 100.0,
+        };
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+        let scene = b.seal(Stamp::default()).expect("a scene");
+        let at = SlotAt { slot: Slot::Opaque, view: 0 };
+        let layer = |layer| FrameOp::Stage { slot: at, stage: Box::new(Layer { layer, held: Arc::clone(held) }) };
+        Frame {
+            scene,
+            ops: vec![
+                FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+                clear([1.0, 0.0, 0.0, 1.0]),
+                layer(7),
+                layer(8),
+            ],
+            present: Present::Guest { image: None, reference: false },
+            readback: None,
+            observe: None,
+        }
+    }
+
+    /// The first `len` bytes of `buffer`.
+    fn read_buffer(ctx: &GfxContext, buffer: &wgpu::Buffer, len: u64) -> Vec<u8> {
+        let out = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: len,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(buffer, 0, &out, 0, len);
+        ctx.queue.submit([encoder.finish()]);
+        let slice = out.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        ctx.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+        let data = slice.get_mapped_range().expect("mapped").to_vec();
+        data
+    }
+
+    /// Retail and Planar give no stage copies and record two stages; Full
+    /// records the copy between layer 7 and layer 8, holds the scene's
+    /// colour (the clear's red) in it, and gives every scene stage the
+    /// same textures.
+    #[test]
+    fn full_copies_before_layer_8_and_the_other_rows_do_not() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let mut renderer = Renderer::new(ctx.clone(), (640, 480));
+        for reflections in [Reflections::Retail, Reflections::Planar] {
+            let held: Held = Arc::new(Mutex::new(Vec::new()));
+            let drawn = renderer.capture_frame_with(
+                &mut view_frame(&held),
+                (640, 480),
+                RenderOptions { reflections, ..Default::default() },
+            );
+            assert_eq!(drawn.report.stages, 2, "{reflections:?}: no copy stage");
+            assert!(held.lock().unwrap().iter().all(|(_, r)| r.is_none()), "{reflections:?}: no copies");
+        }
+        let held: Held = Arc::new(Mutex::new(Vec::new()));
+        let drawn = renderer.capture_frame_with(
+            &mut view_frame(&held),
+            (640, 480),
+            RenderOptions { reflections: Reflections::Full, ..Default::default() },
+        );
+        assert_eq!(drawn.report.stages, 3, "layer 7, the copy, layer 8");
+        let held = held.lock().unwrap();
+        assert_eq!(held.iter().map(|(l, r)| (*l, r.is_some())).collect::<Vec<_>>(), [(7, true), (8, true)]);
+        let copies = held[1].1.clone().unwrap();
+        assert_eq!((copies.colour_texture.width(), copies.colour_texture.height()), (640, 480));
+        assert_eq!(copies.depth_texture.format(), wgpu::TextureFormat::Depth24PlusStencil8);
+        let read = gfx::readback::read_texture(&ctx, &copies.colour_texture, wgpu::TextureAspect::All, 4, (640, 480));
+        assert!(read.chunks(4).all(|p| p == [255, 0, 0, 255]), "the scene's colour before layer 8");
+        // The march's uniform is the view's: the basis' forward row is the
+        // camera's forward, and the depth scale is the far plane.
+        let bytes = read_buffer(&ctx, &copies.view, shaders::psh::ssr::UNIFORM_SIZE as u64);
+        let f = |at: usize| f32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().unwrap());
+        assert_eq!([f(8), f(9), f(10)], [1.0, 0.0, 0.0]);
+        assert_eq!(f(14), 100.0);
+    }
+}

@@ -17,6 +17,7 @@ mod contact;
 mod markers;
 pub mod mirror;
 mod particles;
+pub mod reflections;
 mod ribbons;
 mod shadows;
 pub mod targets;
@@ -249,6 +250,7 @@ fn graph_stages(
     if options.ambient_occlusion == AmbientOcclusion::Contact {
         add(contact::plan(ops, cameras, scene));
     }
+    add(reflections::plan(ops, cameras, *options, reflections::march()));
     add(shadows::plan(ops, cameras, scene));
     add(particles::plan(ops, cameras));
     add(ribbons::plan(ops, cameras, scene));
@@ -517,6 +519,12 @@ impl<'a, 'g> Walk<'a, 'g> {
             },
         };
         let sampled = self.sampled(&*stage, (colour, depth));
+        // Reflections: Full's copies are the scene's: a stage on another
+        // target of another size has none.
+        let reflections = (self.options.reflections == Reflections::Full
+            && colour == TargetRef::SceneColour
+            && c.size == self.targets.size())
+        .then(|| self.targets.reflection(self.gpu.device));
         let attachments = ExternalAttachments {
             uploads: self.arena.clone(),
             device: self.gpu.device.clone(),
@@ -532,10 +540,14 @@ impl<'a, 'g> Walk<'a, 'g> {
             single_display: true,
             lighting: self.options.lighting,
             sharp_shadows: self.options.shadows != crate::options::Shadows::Retail,
+            reflections,
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
-        let key = gfx::timing::StageKey { stage: stage.name(), view: slot.view, slot: slot.slot.name() };
+        // The layer-8 stage that marches the copies is timed apart from the
+        // layers that do not (`reflections`).
+        let timed = if stage.marches() && attachments.reflections.is_some() { "reflection_march" } else { stage.name() };
+        let key = gfx::timing::StageKey { stage: timed, view: slot.view, slot: slot.slot.name() };
         let inputs = match mirrored {
             Some((words, height)) => mirror::inputs(&inputs, words, height),
             None => inputs,

@@ -160,6 +160,21 @@ pub trait Stage: Send {
     /// row ranges when the display loop substitutes an interpolated pose.
     fn set_model_rows(&mut self, _rows: &[frame_scene::Row]) {}
 
+    /// The retail layer the stage draws (`world_layers::layer_site`), for a
+    /// stage that is one: the frame graph copies the view's colour and
+    /// depth before the first stage of layer 8 when Reflections is Full
+    /// ([`crate::frame_graph::reflections`]).
+    fn layer(&self) -> Option<u8> {
+        None
+    }
+
+    /// Whether the stage's draws march the view's copies when the frame
+    /// has them (`ExternalAttachments::reflections`): its stage timing is
+    /// then reported as `reflection_march`.
+    fn marches(&self) -> bool {
+        false
+    }
+
     /// The stage's work on `t` for `view`: packets appended to the open
     /// pass, or commands encoded on their own.
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork;

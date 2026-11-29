@@ -485,7 +485,29 @@ pub struct ExternalAttachments {
     /// light's shadow map takes the Sharp edge instead of retail's 2x2
     /// filter (docs/graphics/graphics-options.md, "Shadows").
     pub sharp_shadows: bool,
+    /// The Reflections row is Full and these attachments are the scene's:
+    /// the copies a cube fetch in layer 8 marches (docs/graphics/
+    /// graphics-options.md, "Reflections"). `None` otherwise.
+    pub reflections: Option<ReflectionCopies>,
     pub copy: TargetCopy,
+}
+
+/// The view's colour and depth as they were before layer 8, and the
+/// march's per-view uniform (`shaders::psh::ssr`), kept across frames by
+/// the frame graph. The copy stage before layer 8 fills them; a layer-8
+/// pass whose program marches binds [`Self::colour`], [`Self::depth`] and
+/// [`Self::view`] in `shaders::psh::ssr::GROUP`.
+#[cfg(feature = "gpu")]
+#[derive(Clone, Debug)]
+pub struct ReflectionCopies {
+    pub colour_texture: wgpu::Texture,
+    pub depth_texture: wgpu::Texture,
+    /// The colour copy, sampled as `texture_2d<f32>`.
+    pub colour: wgpu::TextureView,
+    /// The depth copy's depth aspect, sampled as `texture_depth_2d`.
+    pub depth: wgpu::TextureView,
+    /// `shaders::psh::ssr::View`'s bytes, filled by the copy stage.
+    pub view: wgpu::Buffer,
 }
 
 

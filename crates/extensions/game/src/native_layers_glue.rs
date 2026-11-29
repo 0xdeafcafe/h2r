@@ -287,8 +287,16 @@ impl Stage for LayerViewPass {
         "layers"
     }
 
+    /// The layer the stage draws: the frame graph's reflection copy goes
+    /// before layer 8's first stage of a view.
     fn layer(&self) -> Option<u8> {
         Some(self.layer)
+    }
+
+    /// Layer 8's env-map passes march the reflection copies
+    /// (`shaders::psh::ssr`); the layer's time is the march's.
+    fn marches(&self) -> bool {
+        self.layer == native_render::frame_graph::reflections::LAYER
     }
 
     /// The engine textures the structure's passes sample, and the

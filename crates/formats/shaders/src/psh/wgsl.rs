@@ -125,6 +125,15 @@ pub struct PixelOptions {
     /// With explicit LOD the same filter uses a zero-width screen footprint.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub sharp_shadow: u8,
+    /// Stages (bit `i` for stage `i`) whose cube fetch is a reflection to
+    /// march in screen space before the cube answers ([`super::ssr`]):
+    /// `CUBEMAP`, `DOT_RFLCT_SPEC`, `DOT_RFLCT_SPEC_CONST` and
+    /// `DOT_STR_CUBE` stages with a cube bound. The module then reads the
+    /// resources of [`super::ssr::GROUP`] ([`PixelShader::ssr`]). Zero (the
+    /// default) is retail's, byte for byte, and is left out of persisted
+    /// keys.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ssr: u8,
 }
 
 impl PixelOptions {
@@ -246,6 +255,9 @@ pub struct PixelShader {
     /// the polygon stipple. A program with nothing to kill has no
     /// `discard` at all.
     pub discards: bool,
+    /// Whether the module reads the screen-space reflection resources in
+    /// [`super::ssr::GROUP`] ([`PixelOptions::ssr`] marked a cube fetch).
+    pub ssr: bool,
     /// Things that were approximated or dropped (unsupported modes, invalid
     /// registers). Empty for a faithful translation.
     pub warnings: Vec<String>,
@@ -556,6 +568,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         );
     }
 
+    // The marked stages that fetch a reflection from a cube.
+    let ssr_stage = |i: usize| {
+        options.ssr & (1 << i) != 0 && super::ssr::is_reflection(c.texture_modes[i], textures[i])
+    };
+    let ssr_used = (0..4).any(ssr_stage);
+    if ssr_used {
+        s.push_str(super::ssr::WGSL);
+    }
+
     s.push_str("\nfn xps_program(i: XpsInputs) -> XpsResult {\n    var kill = false;\n");
     let mut kills = false;
     if options.two_sided_lighting {
@@ -626,6 +647,10 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 _ => e,
             }
         };
+        // A reflection the screen is marched for first (`PixelOptions::ssr`).
+        let reflect = |i: usize, cube: String, r: &str| {
+            if ssr_stage(i) { format!("xps_ssr_fetch({cube}, {r})") } else { cube }
+        };
         let _ = writeln!(s, "    // texture stage {i}: {}", mode.name());
         let valid_stage = match mode {
             TexMode::BumpEnvMap
@@ -687,7 +712,10 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                     ),
                     TextureDim::D2 => format!("t{i} = {};", sample2(&format!("{tc}.xy / {tc}.w"))),
                     TextureDim::D3 => format!("t{i} = {};", sample(&format!("{tc}.xyz / {tc}.w"))),
-                    TextureDim::Cube => format!("t{i} = {};", sample(&format!("{tc}.xyz"))),
+                    TextureDim::Cube => {
+                        let r = format!("{tc}.xyz");
+                        format!("t{i} = {};", reflect(i, sample(&r), &r))
+                    }
                 }
             }
             TexMode::Passthru => format!("t{i} = clamp({tc}, vec4f(0.0), vec4f(1.0));"),
@@ -748,13 +776,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 };
                 format!(
                     "dot{i} = dot({tc}.xyz, {mapped_src});\n    {{\n        let n = vec3f(dot1, dot2, dot3);\n        let e = {eye};\n        let r = 2.0 * n * dot(n, e) / dot(n, n) - e;\n        t{i} = {};\n    }}",
-                    sample("r")
+                    reflect(i, sample("r"), "r")
                 )
             }
             TexMode::DotStr3d | TexMode::DotStrCube => {
                 format!(
                     "dot{i} = dot({tc}.xyz, {mapped_src});\n    t{i} = {};",
-                    sample("vec3f(dot1, dot2, dot3)")
+                    reflect(i, sample("vec3f(dot1, dot2, dot3)"), "vec3f(dot1, dot2, dot3)")
                 )
             }
             TexMode::DependentAr => format!("t{i} = {};", sample2(&format!("{src}.ar"))),
@@ -960,7 +988,13 @@ fn fs_count_depth(@builtin(position) position: vec4f) -> XpsOut {
 @fragment
 fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> XpsOut {
     let depth = xps_w_depth(v.position);
-    let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
+"#,
+        );
+        if ssr_used {
+            s.push_str("    xps_frag = v.position;\n");
+        }
+        s.push_str(
+            r#"    let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
 "#,
         );
     } else {
@@ -968,7 +1002,13 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> XpsOut {
             r#"
 @fragment
 fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-    let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
+"#,
+        );
+        if ssr_used {
+            s.push_str("    xps_frag = v.position;\n");
+        }
+        s.push_str(
+            r#"    let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
 "#,
         );
     }
@@ -1004,6 +1044,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
         textures,
         flat_shading: options.flat_shading,
         discards: kills || options.stipple,
+        ssr: ssr_used,
         warnings,
     }
 }
