@@ -224,7 +224,13 @@ requests cache priority while the map is pending, and opens error
 `0x22` once if the selection is missing or the cache reports failure.
 A ready map starts the campaign when the menu music fade has finished and the
 progress float is within the retail epsilon of 1. The tick then advances
-progress and moves bitmap child 1 across the width of the screen.
+progress with a direct Rust call to the progress step (`loading_progress::advance`,
+the body of `0x2c52e7`; no guest call) and moves bitmap child 1 across the
+width of the screen. The widget bodies still call the common screen, window,
+dialog and session services through `GuestCall` (`UPDATE_CHILDREN 0x22e391`,
+`0x22e957`, `0x22e9c6`, `ITEM_TEXT`, `0x14800c`, `0x19b527`, `0x1901fc`, the
+cache queue and the map-status reads); these are shared engine code, not
+loading-screen code, and are not yet Rust.
 
 The loading music callback (`0x235c4a`) keeps menu music on for an absent
 or failed selection and starts the fade when the map is ready. During a

@@ -14,7 +14,6 @@ const PLAYER_MASK: u32 = 0x0019_01fc;
 const SHOW_ERROR: u32 = 0x0019_b527;
 const MUSIC_FADE_COMPLETE: u32 = 0x0014_a217;
 const SEND_MESSAGE: u32 = 0x0022_e957;
-const UPDATE_PROGRESS: u32 = points::UI_LOADING_PROGRESS.base;
 const GET_RECT: u32 = 0x0022_e9c6;
 const PROGRESS: u32 = 0x0050_9334;
 const RESET_SESSIONS: [u32; 2] = [0x0005_9360, 0x0005_93a0];
@@ -140,8 +139,8 @@ async fn update(cx: Cx) -> EntryResult {
         }
     }
     if path != 0 {
-        cx.call(GuestCall::new(UPDATE_PROGRESS).args([path]))
-            .await?;
+        // Our own Rust (0x2c52e7); the XMM0 return is unused here.
+        cx.write(|m| super::super::loading_progress::advance(m, path))?;
     }
     let width = cx.read(|m| -> Result<i16, MemFault> {
         Ok(m.u16(screen + 0x26)?.wrapping_sub(m.u16(screen + 0x22)?) as i16)
@@ -222,7 +221,6 @@ pub(super) fn place(b: &mut hooks::Builder) {
         0x0023_0130,
         0x0023_012c,
     ]);
-    b.calls_guest(&points::UI_LOADING_PROGRESS);
     b.calls_guest(&points::ITEM_TEXT);
     b.calls_guest(&points::CAMPAIGN_START);
 }
@@ -320,7 +318,12 @@ mod tests {
             .put_f32(PROGRESS, share)
             .put_f32(0x0045_dbc0, 1.0)
             .put_f32(0x0045_dbdc, 0.0001)
-            .map(STACK - 0x100, 0x200);
+            .map(STACK - 0x100, 0x200)
+            // The progress port reads the cache tables, the scenario path and
+            // the tick clock; zeroed pages stand in for an idle cache.
+            .map(0, 0x1000)
+            .map(PATH, 0x100)
+            .map(0x0040_0000, 0x0022_0000);
         let regs = Regs {
             ecx: SCREEN,
             esp: STACK,
@@ -341,10 +344,6 @@ mod tests {
                     3
                 }
                 MUSIC_FADE_COMPLETE => 1,
-                UPDATE_PROGRESS => {
-                    assert_eq!(call.args, [PATH]);
-                    0
-                }
                 0x230130 => 4,
                 0x23012c => 5,
                 CLOSE => {
@@ -402,7 +401,7 @@ mod tests {
                 CACHE_STATE,
             ];
             wanted.extend(expected);
-            wanted.extend([UPDATE_PROGRESS, points::ITEM_TEXT.base, GET_RECT]);
+            wanted.extend([points::ITEM_TEXT.base, GET_RECT]);
             assert_eq!(calls, wanted);
             let left = (320.0 * share) as i16 - 160;
             assert_eq!(run.guest.u16(CHILD + 0x20).unwrap(), 10);
