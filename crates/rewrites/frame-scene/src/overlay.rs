@@ -226,7 +226,7 @@ pub enum OverlayKind {
     /// draws nothing itself.
     Hold,
     /// A list of its own ([`OverlayOffscreen`], the item's `detail`)
-    /// drawn into a target of its own, cleared first, before the items
+    /// drawn into a target of its own at this point, before the items
     /// after it sample it ([`OverlayTexture::Offscreen`]). No corners;
     /// draws nothing on the list's own target.
     Offscreen,
@@ -235,13 +235,14 @@ pub enum OverlayKind {
 /// An offscreen target and what is drawn into it (the motion sensor's
 /// target `0x1d`, docs/graphics/native-hud-overlay.md, "The motion sensor
 /// in Rust"): `items` is a list over a target of `items.size`, positions
-/// in its pixels, cleared to `clear` (RGBA, 0 to 1) and drawn in order. A
+/// in its pixels. A clear supplies RGBA (0 to 1), otherwise it loads what the
+/// previous pass left in the target. A
 /// list in an offscreen holds no offscreen of its own.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OverlayOffscreen {
     /// The id [`OverlayTexture::Offscreen`] names it by.
     pub target: u32,
-    pub clear: [f32; 4],
+    pub clear: Option<[f32; 4]>,
     pub items: Overlay,
 }
 
@@ -657,13 +658,14 @@ impl Overlay {
         (item.kind == OverlayKind::Hold).then_some(item.detail).flatten()
     }
 
-    /// `items` drawn into offscreen target `target`, cleared to `clear`
+    /// `items` drawn into offscreen target `target`, optionally cleared
     /// first, for the items after it to sample
     /// ([`OverlayTexture::Offscreen`]). `items` has a size, checks, and
     /// holds no offscreen of its own ([`OverlayError::Geometry`]).
-    pub fn push_offscreen(&mut self, target: u32, clear: [f32; 4], items: Overlay) -> Result<u32, OverlayError> {
+    pub fn push_offscreen(&mut self, target: u32, clear: impl Into<Option<[f32; 4]>>, items: Overlay) -> Result<u32, OverlayError> {
+        let clear = clear.into();
         let clip = self.clip(ClipRect::full(self.size))?;
-        if items.size[0] == 0 || items.size[1] == 0 || !finite(&clear) || items.check().is_err()
+        if items.size[0] == 0 || items.size[1] == 0 || clear.is_some_and(|c| !finite(&c)) || items.check().is_err()
             || !items.offscreens.is_empty()
         {
             return Err(OverlayError::Geometry);
@@ -964,7 +966,11 @@ pub(crate) fn summary_words(overlay: &Overlay, word: &mut dyn FnMut(u32)) {
         }
         if let Some(off) = overlay.offscreen_of(item) {
             word(off.target);
-            floats(&mut *word, &off.clear);
+            if let Some(clear) = off.clear {
+                floats(&mut *word, &clear);
+            } else {
+                word(u32::MAX);
+            }
             summary_words(&off.items, &mut *word);
         }
         if let Some(b) = overlay.blur_of(item) {

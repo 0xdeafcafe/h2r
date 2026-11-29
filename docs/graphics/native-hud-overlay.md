@@ -332,7 +332,9 @@ flowchart LR
 | What does not read, or an interface bitmap tag with no bitmap, is a gap: logged once by name (`hud: the motion sensor does not work out (...)`, `hud: the motion sensor's draw has no host`), nothing drawn | no guest draw is left to fall back to |
 | Each blip's SSE runs under the MXCSR the one before it leaves | the body's operations are the guest's, in order |
 
-The host draws the call as one HUD list (`sensor::overlay` builds `native_render::hud_sensor::Sensor`, `hud_sensor::list` makes the items, `place_hud` places them): the guest's target `0x1d` is an offscreen of the list (`OverlayKind::Offscreen`, 64 texels square, cleared to zero, drawn before the list's batches), and the final pass samples it (`OverlayTexture::Offscreen`). Every pass is one stage over one bitmap's first image, its PSDEF as `0x00015180` is given translated as every HUD shader's, colour channels written (`0x10101`), the target's alpha never.
+The host draws the call as one HUD list (`sensor::overlay` builds `native_render::hud_sensor::Sensor`, `hud_sensor::list` makes the items, `place_hud` places them): the guest's target `0x1d` is an offscreen of the list (`OverlayKind::Offscreen`, 64 texels square, cleared to zero at its position in the list), and the final pass samples it (`OverlayTexture::Offscreen`). Every pass is one stage over one bitmap's first image, its PSDEF as `0x00015180` is given translated as every HUD shader's, colour channels written (`0x10101`), the target's alpha never.
+
+An overlay can return to the same offscreen target with a load operation and sample another target drawn earlier in the list. The GPU runs these passes between the surrounding batches. A sealed frame retains the starting pixels for each target it loads. A second rendering of the frame uses scratch targets so it can reproduce the same feedback without writing into the next frame's history.
 
 | Pass | Guest | Into | Blend | Combiner (PSDEF words) | Corners |
 |---|---|---|---|---|---|

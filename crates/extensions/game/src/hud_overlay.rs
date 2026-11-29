@@ -422,7 +422,7 @@ fn place_with(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mute
     let previous_display = overlay.textures().any(|t| t == OverlayTexture::PreviousDisplay);
     let fit = if previous_display { None } else { ui_fit().map(|f| f.transform) };
     let objects = model_view_objects(&*mem, &overlay);
-    let pass = OverlayPass { overlay, assets: Some(assets), movie: None, objects, fit, tail: false, widen };
+    let pass = OverlayPass { history: Default::default(), overlay, assets: Some(assets), movie: None, objects, fit, tail: false, widen };
     crate::native_targets_glue::push(&*mem, FrameSlot::Overlay, pass);
     true
 }
@@ -445,7 +445,7 @@ fn model_view_objects(mem: &dyn GuestMemory, overlay: &Overlay) -> Option<crate:
 /// the stage records. Whether it was placed.
 pub fn place_movie(mem: &mut dyn GuestMemory, overlay: Overlay, movie: native_render::overlay::MovieImage) -> bool {
     let fit = ui_fit().map(|f| f.transform);
-    let pass = OverlayPass { overlay: Arc::new(overlay), assets: None, movie: Some(movie), objects: None, fit, tail: false, widen: false };
+    let pass = OverlayPass { history: Default::default(), overlay: Arc::new(overlay), assets: None, movie: Some(movie), objects: None, fit, tail: false, widen: false };
     crate::native_targets_glue::push(&*mem, FrameSlot::Overlay, pass);
     true
 }
@@ -462,7 +462,7 @@ pub fn place_blit(mem: &mut dyn GuestMemory, blit: &render_bridge::render_frame:
         height: blit.size[1],
         bgra: Arc::from(blit.bgra.as_slice()),
     };
-    let pass = OverlayPass { overlay: Arc::new(blit::overlay(blit)), assets: None, movie: Some(picture), objects: None, fit: None, tail: false, widen: false };
+    let pass = OverlayPass { history: Default::default(), overlay: Arc::new(blit::overlay(blit)), assets: None, movie: Some(picture), objects: None, fit: None, tail: false, widen: false };
     crate::native_targets_glue::push(&*mem, FrameSlot::Outside, pass);
     Ok(())
 }
@@ -472,7 +472,7 @@ pub fn place_blit(mem: &mut dyn GuestMemory, blit: &render_bridge::render_frame:
 /// unfitted (the guest's quads are the window's, in the target's pixels).
 /// Whether it was placed.
 pub fn place_tail(mem: &mut dyn GuestMemory, overlay: Overlay) -> bool {
-    let pass = OverlayPass { overlay: Arc::new(overlay), assets: None, movie: None, objects: None, fit: None, tail: true, widen: false };
+    let pass = OverlayPass { history: Default::default(), overlay: Arc::new(overlay), assets: None, movie: None, objects: None, fit: None, tail: true, widen: false };
     let (colour, depth) = native_render::frame_graph::FRAME_TARGETS;
     native_render::frame_builder().push(native_render::FrameOp::Bind { colour, depth });
     crate::native_targets_glue::push(&*mem, FrameSlot::Outside, pass);
@@ -550,6 +550,7 @@ fn fit_overlay(overlay: &mut Overlay, fit: Option<[f32; 4]>) {
 /// the placed draw's UI fit ([`render_bridge::ui_layout`]): the same
 /// placement the guest's own draws carry at this point in the frame.
 struct OverlayPass {
+    history: native_render::ui_gpu::OverlayHistory,
     overlay: Arc<Overlay>,
     /// The map's images and glyph pages; `None` for a list that names
     /// neither (a movie's frame).
@@ -646,9 +647,9 @@ impl Stage for OverlayPass {
         let prepared = match &self.objects {
             Some(planned) => {
                 let mut objects = crate::native_objects_glue::model_view::Objects { planned, t };
-                gpu.prepare_with_objects(&t.device, &t.color, &plan, &textures, &mut objects)
+                gpu.prepare_frame(&t.device, &t.color, &plan, &textures, &mut objects, Some(&mut self.history))
             }
-            None => gpu.prepare(&t.device, &t.color, &plan, &textures),
+            None => gpu.prepare_frame(&t.device, &t.color, &plan, &textures, &mut native_render::ui_gpu::NoObjects, Some(&mut self.history)),
         };
         let (encoded, stats) = match prepared {
             Ok(result) => result,

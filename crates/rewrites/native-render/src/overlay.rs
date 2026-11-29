@@ -46,16 +46,23 @@ pub struct PlanHold {
     pub hold: u32,
 }
 
-/// An offscreen target drawn before the batches (`frame_scene::OverlayKind::Offscreen`):
-/// its list planned at its own size, texel for guest pixel, cleared to
-/// `clear` and drawn whole before any batch of the list that holds it, so
-/// a batch after it samples what it drew (`frame_scene::OverlayTexture::Offscreen`).
-/// Nothing on the list's own target feeds it.
+/// A draw into another target in the overlay's command order. Its batches
+/// use its own pixel coordinates and may sample earlier targets.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlanOffscreen {
     pub target: u32,
-    pub clear: [f32; 4],
+    pub clear: Option<[f32; 4]>,
     pub plan: OverlayPlan,
+}
+
+/// A pass or copy between ordinary overlay batches. The index names its
+/// parameters in the plan, including when several commands share a boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OverlayCommand {
+    Offscreen(usize),
+    ModelView(usize),
+    Hold(usize),
+    Blur(usize),
 }
 
 /// The six corners a quad draws as two triangles, as indices into its four
@@ -393,8 +400,9 @@ pub struct OverlayPlan {
     pub holds: Vec<PlanHold>,
     /// In list order, as the blurs.
     pub model_views: Vec<crate::model_view::PlanModelView>,
-    /// In list order; each drawn before every batch.
+    /// Offscreen passes, in list order.
     pub offscreens: Vec<PlanOffscreen>,
+    pub(crate) commands: Vec<(usize, OverlayCommand)>,
     pub stats: OverlayStats,
 }
 
@@ -444,6 +452,7 @@ impl OverlayPlan {
                 // Checked by the list: an offscreen item names its entry.
                 if let Some(off) = overlay.offscreen_of(item) {
                     let inner = OverlayPlan::new(&off.items, off.items.size, atlas);
+                    plan.commands.push((plan.batches.len(), OverlayCommand::Offscreen(plan.offscreens.len())));
                     plan.offscreens.push(PlanOffscreen { target: off.target, clear: off.clear, plan: inner });
                 }
                 continue;
@@ -453,7 +462,10 @@ impl OverlayPlan {
                 let planned = overlay.model_view_of(item).ok_or(crate::model_view::Refusal::Camera)
                     .and_then(|view| crate::model_view::plan(view, &item.clip, guest, target, before, plan.blurs.len() as u32));
                 match planned {
-                    Ok(Some(view)) => plan.model_views.push(view),
+                    Ok(Some(view)) => {
+                        plan.commands.push((plan.batches.len(), OverlayCommand::ModelView(plan.model_views.len())));
+                        plan.model_views.push(view);
+                    }
                     // No pixel to draw: the view draws nothing.
                     Ok(None) => {}
                     Err(why) => {
@@ -464,7 +476,10 @@ impl OverlayPlan {
             }
             if item.kind == OverlayKind::Hold {
                 match overlay.hold_of(item) {
-                    Some(hold) => plan.holds.push(PlanHold { before: plan.batches.len() as u32, hold }),
+                    Some(hold) => {
+                        plan.commands.push((plan.batches.len(), OverlayCommand::Hold(plan.holds.len())));
+                        plan.holds.push(PlanHold { before: plan.batches.len() as u32, hold });
+                    }
                     None => plan.stats.refused_hold += 1,
                 }
                 continue;
@@ -485,6 +500,7 @@ impl OverlayPlan {
                     continue;
                 };
                 let (w, h) = (guest[0] as f32, guest[1] as f32);
+                plan.commands.push((plan.batches.len(), OverlayCommand::Blur(plan.blurs.len())));
                 plan.blurs.push(PlanBlur {
                     before: plan.batches.len() as u32,
                     scissor,
@@ -543,12 +559,10 @@ impl OverlayPlan {
                 }
             }
             let count = plan.indices.len() as u32 - start;
-            let after_blur = plan.blurs.last().is_some_and(|b| b.before as usize == plan.batches.len())
-                || plan.holds.last().is_some_and(|h| h.before as usize == plan.batches.len())
-                || plan.model_views.last().is_some_and(|m| m.before as usize == plan.batches.len());
+            let after_command = plan.commands.last().is_some_and(|(before, _)| *before == plan.batches.len());
             let magnified = target[0] > guest[0] || target[1] > guest[1];
             let glyph_cache = if magnified { item.glyph_cache & 15 } else { 0 };
-            let joins = !after_blur && plan.batches.last().is_some_and(|b| {
+            let joins = !after_command && plan.batches.last().is_some_and(|b| {
                 b.material == item.material && b.color_write == item.color_write && b.glyph_cache == glyph_cache
                     && b.alpha_test == item.alpha_test && b.alpha_kill == item.alpha_kill
                     && b.shader_stages == item.shader_stages

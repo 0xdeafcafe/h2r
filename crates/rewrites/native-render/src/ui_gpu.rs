@@ -165,7 +165,7 @@ impl<'a> Holding<'a> {
         size: wgpu::Extent3d,
         format: wgpu::TextureFormat,
     ) -> Holding<'a> {
-        let sampled = plan.batches.iter().flat_map(|b| {
+        let sampled = plan.batches.iter().chain(plan.offscreens.iter().flat_map(|o| &o.plan.batches)).flat_map(|b| {
             std::iter::once(b.material.texture).chain(b.shader_stages.iter().flatten().copied())
         });
         let ids = plan.holds.iter().map(|h| h.hold).chain(sampled.filter_map(|t| match t {
@@ -326,14 +326,41 @@ pub struct OverlayGpu {
     depth: Vec<wgpu::TextureView>,
     /// The offscreen targets ([`OverlayGpu::offscreen_target`]), by id,
     /// size and format.
-    offscreens: HashMap<(u32, [u32; 2], wgpu::TextureFormat), wgpu::TextureView>,
+    offscreens: OffscreenTargets,
+    replay_targets: OffscreenTargets,
+}
+
+type OffscreenKey = (u32, [u32; 2], wgpu::TextureFormat);
+type OffscreenTargets = HashMap<OffscreenKey, wgpu::TextureView>;
+
+/// Initial contents of the offscreen targets loaded by one sealed overlay.
+/// Interpolating or capturing that frame again starts from the same pixels.
+#[derive(Default)]
+pub struct OverlayHistory {
+    device: Option<wgpu::Device>,
+    initial: HashMap<OffscreenKey, Option<wgpu::TextureView>>,
+}
+
+fn offscreen_texture(device: &wgpu::Device, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::TextureView {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("native overlay offscreen"),
+        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    }).create_view(&Default::default())
 }
 
 /// An offscreen target as recorded: its view, cleared, and its own list's
 /// batches over its own vertices.
 struct PreparedOffscreen {
     view: wgpu::TextureView,
-    clear: wgpu::Color,
+    copy: Option<(wgpu::Texture, wgpu::Texture)>,
+    clear: Option<wgpu::Color>,
     size: [u32; 2],
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -357,7 +384,6 @@ struct BlurStep {
 /// A blur as recorded: after the draws before it, the target copied to
 /// scratch 0, its steps, then the result written back inside the scissor.
 struct PreparedBlur {
-    before: usize,
     steps: Vec<BlurStep>,
     result: wgpu::BindGroup,
     scissor: crate::overlay::Scissor,
@@ -396,15 +422,6 @@ impl ModelViewObjects for NoObjects {
     ) -> Result<Vec<RecordedDraw>, &'static str> {
         Err("no object stage")
     }
-}
-
-/// A model view as recorded: after the batches and blurs before it, one
-/// pass over the target and the overlay's depth (cleared), its objects'
-/// packets in order.
-struct PreparedView {
-    before: usize,
-    blurs: usize,
-    packets: Vec<RecordedDraw>,
 }
 
 /// The packets `objects` makes for `view` on a `format` target of `size`,
@@ -532,12 +549,13 @@ impl OverlayGpu {
             blur_scratch: Vec::new(),
             depth: Vec::new(),
             offscreens: HashMap::new(),
+            replay_targets: HashMap::new(),
         }
     }
 
     /// Offscreen target `target` of `size` and `format`
     /// (`frame_scene::OverlayKind::Offscreen`): made the first time, then
-    /// kept. Each frame's offscreen item clears it before its list draws.
+    /// kept. An offscreen pass loads or clears it before its list draws.
     pub fn offscreen_target(
         &mut self,
         device: &wgpu::Device,
@@ -547,42 +565,58 @@ impl OverlayGpu {
     ) -> wgpu::TextureView {
         self.offscreens
             .entry((target, size, format))
-            .or_insert_with(|| {
-                device
-                    .create_texture(&wgpu::TextureDescriptor {
-                        label: Some("native overlay offscreen"),
-                        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        format,
-                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                            | wgpu::TextureUsages::TEXTURE_BINDING
-                            | wgpu::TextureUsages::COPY_SRC,
-                        view_formats: &[],
-                    })
-                    .create_view(&Default::default())
-            })
+            .or_insert_with(|| offscreen_texture(device, size, format))
             .clone()
     }
 
-    /// `plan`'s offscreens, each its batches over buffers of its own, and
-    /// their views by id. Their refusals count in `stats`.
+    /// Prepares offscreen batches in submission order. A later pass can
+    /// bind views published by an earlier one.
     fn prepare_offscreens(
         &mut self,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         plan: &crate::overlay::OverlayPlan,
-        textures: &dyn OverlayTextures,
+        textures: &mut Holding<'_>,
+        mut history: Option<&mut OverlayHistory>,
         stats: &mut crate::overlay::OverlayStats,
-    ) -> (Vec<PreparedOffscreen>, HashMap<u32, wgpu::TextureView>) {
+    ) -> Vec<PreparedOffscreen> {
         use wgpu::util::DeviceExt;
         let mut prepared = Vec::with_capacity(plan.offscreens.len());
-        let mut views = HashMap::new();
+        let mut frame_targets = OffscreenTargets::new();
         for off in &plan.offscreens {
-            let view = self.offscreen_target(device, off.target, off.plan.target, format);
+            let size = off.plan.target;
+            let key = (off.target, size, format);
+            let mut copy = None;
+            let view = frame_targets.entry(key).or_insert_with(|| {
+                let Some(frame) = history.as_deref_mut() else {
+                    return self.offscreen_target(device, off.target, size, format);
+                };
+                if frame.device.as_ref() != Some(device) {
+                    frame.initial.clear();
+                    frame.device = Some(device.clone());
+                }
+                if let Some(initial) = frame.initial.get(&key) {
+                    // A second rendering writes only scratch. The live target
+                    // might already belong to a later game frame.
+                    let scratch = self.replay_targets.entry(key).or_insert_with(|| offscreen_texture(device, size, format));
+                    copy = initial.as_ref().map(|src| (src.texture().clone(), scratch.texture().clone()));
+                    return scratch.clone();
+                }
+                let live = self.offscreen_target(device, off.target, size, format);
+                let initial = off.clear.is_none().then(|| offscreen_texture(device, size, format));
+                copy = initial.as_ref().map(|dst| (live.texture().clone(), dst.texture().clone()));
+                frame.initial.insert(key, initial);
+                live
+            }).clone();
+            // A pass can sample an earlier target, never its own attachment.
+            textures.offscreen.remove(&off.target);
             let mut own = off.plan.stats;
             let draws = self.batch_draws(device, format, &off.plan, textures, &mut own);
+            stats.items += own.items;
+            stats.quads += own.quads;
+            stats.fills += own.fills;
+            stats.text_runs += own.text_runs;
+            stats.glyphs += own.glyphs;
             stats.refused_material += own.refused_material;
             stats.refused_clip += own.refused_clip;
             stats.refused_glyph += own.refused_glyph;
@@ -596,18 +630,21 @@ impl OverlayGpu {
             };
             let vertices = buffer("native overlay offscreen vertices", bytemuck::cast_slice(&off.plan.vertices), wgpu::BufferUsages::VERTEX);
             let indices = buffer("native overlay offscreen indices", bytemuck::cast_slice(&off.plan.indices), wgpu::BufferUsages::INDEX);
-            let [r, g, b, a] = off.clear.map(f64::from);
-            views.insert(off.target, view.clone());
+            textures.offscreen.insert(off.target, view.clone());
             prepared.push(PreparedOffscreen {
+                copy,
                 view,
-                clear: wgpu::Color { r, g, b, a },
+                clear: off.clear.map(|rgba| {
+                    let [r, g, b, a] = rgba.map(f64::from);
+                    wgpu::Color { r, g, b, a }
+                }),
                 size: off.plan.target,
                 vertices,
                 indices,
                 draws,
             });
         }
-        (prepared, views)
+        prepared
     }
 
     /// The overlay's depth target for a colour target of `size`: made the
@@ -743,7 +780,7 @@ impl OverlayGpu {
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&copy) },
                 ],
             });
-            blurs.push(PreparedBlur { before: blur.before as usize, steps, result, scissor: blur.scissor });
+            blurs.push(PreparedBlur { steps, result, scissor: blur.scissor });
         }
         Some((views, blurs))
     }
@@ -988,15 +1025,30 @@ impl OverlayGpu {
         textures: &dyn OverlayTextures,
         objects: &mut dyn ModelViewObjects,
     ) -> Result<(ExternalEncoded, crate::overlay::OverlayStats), &'static str> {
+        self.prepare_frame(device, target, plan, textures, objects, None)
+    }
+
+    /// Records a sealed overlay. A frame that loads retained targets supplies
+    /// its history so another draw of the frame cannot advance the feedback.
+    pub fn prepare_frame(
+        &mut self,
+        device: &wgpu::Device,
+        target: &wgpu::TextureView,
+        plan: &crate::overlay::OverlayPlan,
+        textures: &dyn OverlayTextures,
+        objects: &mut dyn ModelViewObjects,
+        history: Option<&mut OverlayHistory>,
+    ) -> Result<(ExternalEncoded, crate::overlay::OverlayStats), &'static str> {
         let size = target.texture().size();
         if [size.width, size.height] != plan.target {
             return Err("overlay target size changed");
         }
         let format = target.texture().format();
         let mut stats = plan.stats;
-        let (offscreens, offscreen_views) = self.prepare_offscreens(device, format, plan, textures, &mut stats);
         let mut textures = Holding::new(textures, plan, size, format);
-        textures.offscreen = offscreen_views;
+        // A purely clearing list has no inter-frame dependency.
+        let history = history.filter(|_| plan.offscreens.iter().any(|pass| pass.clear.is_none()));
+        let offscreens = self.prepare_offscreens(device, format, plan, &mut textures, history, &mut stats);
         let mut own = stats;
         let draws = self.batch_draws(device, format, plan, &textures, &mut own);
         own.batches += stats.batches;
@@ -1008,19 +1060,16 @@ impl OverlayGpu {
             && target.texture().sample_count() == 1;
         let mut holds = Vec::with_capacity(plan.holds.len());
         for hold in &plan.holds {
-            match textures.held.get(&hold.hold).filter(|_| copyable) {
-                Some(view) => holds.push((hold.before as usize, view.clone())),
-                None => stats.refused_hold += 1,
+            let view = textures.held.get(&hold.hold).filter(|_| copyable).cloned();
+            if view.is_none() {
+                stats.refused_hold += 1;
             }
+            holds.push(view);
         }
         let mut model_views = Vec::with_capacity(plan.model_views.len());
         for view in &plan.model_views {
             match model_view_packets(objects, view, plan.target, format) {
-                Ok(packets) => model_views.push(PreparedView {
-                    before: view.before as usize,
-                    blurs: view.blurs as usize,
-                    packets,
-                }),
+                Ok(packets) => model_views.push(Some(packets)),
                 // A gap: the view draws nothing, logged once by its cause.
                 Err(why) => {
                     static SEEN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
@@ -1029,10 +1078,13 @@ impl OverlayGpu {
                         seen.push(why);
                         eprintln!("overlay model view: {why}; it draws as nothing");
                     }
+                    model_views.push(None);
                 }
             }
         }
-        let depth = (!model_views.is_empty()).then(|| self.depth_target(device, size));
+        let view_count = model_views.iter().flatten().count();
+        let hold_count = holds.iter().flatten().count();
+        let depth = (view_count != 0).then(|| self.depth_target(device, size));
         let blurs = if plan.blurs.is_empty() {
             None
         } else {
@@ -1042,7 +1094,7 @@ impl OverlayGpu {
             }
             prepared
         };
-        if draws.is_empty() && blurs.is_none() && holds.is_empty() && model_views.is_empty() {
+        if draws.is_empty() && blurs.is_none() && hold_count == 0 && view_count == 0 && offscreens.is_empty() {
             return Ok((
                 ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) },
                 stats,
@@ -1096,26 +1148,40 @@ impl OverlayGpu {
         let target = target.clone();
         let (width, height) = (size.width as f32, size.height as f32);
         let steps: usize = blurs.iter().map(|b| b.steps.len()).sum();
-        let count = draws.len() + steps + blurs.len() + model_views.iter().map(|v| v.packets.len()).sum::<usize>()
+        let count = draws.len() + steps + blurs.len() + model_views.iter().flatten().map(Vec::len).sum::<usize>()
             + offscreens.iter().map(|o| o.draws.len()).sum::<usize>();
-        let passes = 1 + holds.len() + blurs.iter().map(|b| b.steps.len() + 2).sum::<usize>() + 2 * model_views.len()
-            + offscreens.len();
+        let commands = plan.commands.clone();
+        // Each nonempty run of main-target batches uses one render pass.
+        let mut ranges = commands.iter().map(|(before, _)| *before).peekable();
+        let mut main_passes = 0;
+        let mut first = true;
+        for draw in &draws {
+            while ranges.next_if(|before| *before <= draw.batch).is_some() {
+                first = true;
+            }
+            if first {
+                main_passes += 1;
+                first = false;
+            }
+        }
+        let passes = main_passes + view_count + steps + blurs.len() + offscreens.len();
         Ok((
             ExternalEncoded {
                 ranges: plan.batches.len(),
                 draws: count,
                 passes,
                 commands: Box::new(move |encoder| {
-                    // The offscreens first, each cleared and its list
-                    // drawn whole: the batches after sample them.
-                    for off in &offscreens {
+                    let offscreen = |encoder: &mut wgpu::CommandEncoder, off: &PreparedOffscreen| {
+                        if let Some((src, dst)) = &off.copy {
+                            encoder.copy_texture_to_texture(src.as_image_copy(), dst.as_image_copy(), src.size());
+                        }
                         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some("native overlay offscreen"),
                             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                                 view: &off.view,
                                 depth_slice: None,
                                 resolve_target: None,
-                                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(off.clear), store: wgpu::StoreOp::Store },
+                                ops: wgpu::Operations { load: off.clear.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear), store: wgpu::StoreOp::Store },
                             })],
                             depth_stencil_attachment: None,
                             timestamp_writes: None,
@@ -1133,7 +1199,7 @@ impl OverlayGpu {
                             pass.set_blend_constant(d.blend_constant);
                             pass.draw_indexed(d.indices.clone(), 0, 0..1);
                         }
-                    }
+                    };
                     let begin = |encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, label: &'static str| {
                         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some(label),
@@ -1151,6 +1217,9 @@ impl OverlayGpu {
                     };
                     let mut next = 0;
                     let segment = |encoder: &mut wgpu::CommandEncoder, until: usize, next: &mut usize| {
+                        if draws.get(*next).is_none_or(|draw| draw.batch >= until) {
+                            return;
+                        }
                         let mut pass = begin(encoder, &target, "native overlay");
                         pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
                         pass.set_vertex_buffer(0, vertices.slice(..));
@@ -1165,9 +1234,6 @@ impl OverlayGpu {
                             *next += 1;
                         }
                     };
-                    // A hold copies what the batches before it drew; at a
-                    // blur's or a model view's point it runs first.
-                    let mut held = holds.iter().peekable();
                     let hold = |encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView| {
                         encoder.copy_texture_to_texture(
                             target.texture().as_image_copy(),
@@ -1178,7 +1244,7 @@ impl OverlayGpu {
                     // A model view's objects: a pass of their own over the
                     // target and the depth, cleared, which the overlay's
                     // own items never test.
-                    let view_pass = |encoder: &mut wgpu::CommandEncoder, view: &PreparedView| {
+                    let view_pass = |encoder: &mut wgpu::CommandEncoder, packets: &[RecordedDraw]| {
                         let Some(depth) = depth.as_ref() else { return };
                         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some("native overlay model view"),
@@ -1200,28 +1266,10 @@ impl OverlayGpu {
                         pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
                         // Checked when the packets were made: every
                         // pipeline built, none counted.
-                        let _ = gfx::renderer::encode_in_pass(&mut pass, &view.packets);
+                        let _ = gfx::renderer::encode_in_pass(&mut pass, packets);
                     };
-                    let mut model = model_views.iter().peekable();
-                    for (index, blur) in blurs.iter().enumerate() {
-                        let (Some(views), Some((copy, step))) = (scratch.as_ref(), write_back.as_ref())
-                        else {
-                            break;
-                        };
-                        // The views before this blur in the list.
-                        while let Some(view) = model.next_if(|v| v.blurs <= index) {
-                            while let Some((before, h)) = held.next_if(|(before, _)| *before <= view.before) {
-                                segment(encoder, *before, &mut next);
-                                hold(encoder, h);
-                            }
-                            segment(encoder, view.before, &mut next);
-                            view_pass(encoder, view);
-                        }
-                        while let Some((before, view)) = held.next_if(|(before, _)| *before <= blur.before) {
-                            segment(encoder, *before, &mut next);
-                            hold(encoder, view);
-                        }
-                        segment(encoder, blur.before, &mut next);
+                    let blur_pass = |encoder: &mut wgpu::CommandEncoder, blur: &PreparedBlur| {
+                        let (Some(views), Some((copy, step))) = (scratch.as_ref(), write_back.as_ref()) else { return };
                         encoder.copy_texture_to_texture(
                             target.texture().as_image_copy(),
                             views[0].texture().as_image_copy(),
@@ -1242,18 +1290,22 @@ impl OverlayGpu {
                         let c = blur.scissor;
                         pass.set_scissor_rect(c.x, c.y, c.width, c.height);
                         pass.draw_indexed(whole.clone(), 0, 0..1);
-                    }
-                    for view in model {
-                        while let Some((before, h)) = held.next_if(|(before, _)| *before <= view.before) {
-                            segment(encoder, *before, &mut next);
-                            hold(encoder, h);
+                    };
+                    for &(before, command) in &commands {
+                        use crate::overlay::OverlayCommand;
+                        segment(encoder, before, &mut next);
+                        match command {
+                            OverlayCommand::Offscreen(i) => offscreen(encoder, &offscreens[i]),
+                            OverlayCommand::ModelView(i) => {
+                                if let Some(packets) = &model_views[i] { view_pass(encoder, packets); }
+                            }
+                            OverlayCommand::Hold(i) => {
+                                if let Some(view) = &holds[i] { hold(encoder, view); }
+                            }
+                            OverlayCommand::Blur(i) => {
+                                if let Some(blur) = blurs.get(i) { blur_pass(encoder, blur); }
+                            }
                         }
-                        segment(encoder, view.before, &mut next);
-                        view_pass(encoder, view);
-                    }
-                    for (before, view) in held {
-                        segment(encoder, *before, &mut next);
-                        hold(encoder, view);
                     }
                     segment(encoder, usize::MAX, &mut next);
                 }),
@@ -1978,6 +2030,69 @@ mod tests {
         let (stats, row) = draw(&mut gpu, &residency, &second);
         assert_eq!((stats.holds, stats.refused_texture), (0, 0));
         assert_eq!(row, [[255, 0, 0], [255, 0, 0]], "the next frame samples what the hold kept");
+    }
+
+    #[test]
+    fn offscreens_load_chain_and_resume_in_submission_order() {
+        use frame_scene::{ClipRect, Combiner, Overlay, OverlayBlend, OverlayMaterial, OverlayTexture, OverlayVertex, Program, Sampler};
+        use crate::overlay::{NoGlyphs, OverlayPlan};
+
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let size = [2, 1];
+        let clip = ClipRect::full(size);
+        let target = gfx::OffscreenTarget::new(&ctx, (2, 1), wgpu::TextureFormat::Rgba8Unorm);
+        let view = target.texture.create_view(&Default::default());
+        let mut gpu = OverlayGpu::new(&ctx.device, &ctx.queue);
+        let sample = |list: &mut Overlay, id, x0, x1| {
+            let material = OverlayMaterial {
+                program: Program::Fixed(Combiner::Texture),
+                texture: OverlayTexture::Offscreen { target: id },
+                sampler: Sampler { wrap: false, point: true },
+                blend: OverlayBlend::Off,
+            };
+            let corners = [[x0, 0.0], [x1, 0.0], [x1, 1.0], [x0, 1.0]].map(|position| {
+                OverlayVertex { position, uv: [position[0] / 2.0, position[1]], color: [1.0; 4] }
+            });
+            list.push_quad(material, clip, corners).unwrap();
+        };
+        let mut draw = |list: &Overlay, history: &mut OverlayHistory| {
+            let plan = OverlayPlan::new(list, size, &NoGlyphs);
+            let (encoded, stats) = gpu.prepare_frame(&ctx.device, &view, &plan, &NoTextures, &mut NoObjects, Some(history)).unwrap();
+            assert_eq!(stats.refused_texture, 0);
+            let mut encoder = ctx.device.create_command_encoder(&Default::default());
+            (encoded.commands)(&mut encoder);
+            ctx.queue.submit([encoder.finish()]);
+            target.read_pixels(&ctx)
+        };
+        let mut first = Overlay::new(size);
+        first.push_offscreen(1, [1.0, 0.0, 0.0, 1.0], Overlay::new(size)).unwrap();
+        sample(&mut first, 1, 0.0, 1.0);
+        let mut overwrite = Overlay::new(size);
+        overwrite.push_fill(clip, [0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.0], OverlayBlend::Off).unwrap();
+        first.push_offscreen(1, None, overwrite).unwrap();
+        let mut copy = Overlay::new(size);
+        sample(&mut copy, 1, 0.0, 2.0);
+        first.push_offscreen(3, None, copy).unwrap();
+        sample(&mut first, 3, 1.0, 2.0);
+        let mut first_history = OverlayHistory::default();
+        let pixels = draw(&first, &mut first_history);
+        assert_eq!(&pixels[0..3], &[255, 0, 0], "left read before the second write");
+        assert_eq!(&pixels[4..7], &[255, 0, 0], "right retained across the second pass and copied through target 3");
+
+        let mut second = Overlay::new(size);
+        second.push_offscreen(1, None, Overlay::new(size)).unwrap();
+        sample(&mut second, 1, 0.0, 2.0);
+        let mut second_history = OverlayHistory::default();
+        let second_pixels = draw(&second, &mut second_history);
+        assert_eq!(&second_pixels[0..3], &[0, 255, 0], "the second pass survived the frame boundary");
+        assert_eq!(&second_pixels[4..7], &[255, 0, 0]);
+
+        let mut later = Overlay::new(size);
+        later.push_offscreen(1, [0.0, 0.0, 1.0, 1.0], Overlay::new(size)).unwrap();
+        draw(&later, &mut OverlayHistory::default());
+        assert_eq!(draw(&second, &mut second_history), second_pixels, "redrawing the same sealed frame reuses its input");
+        let live = draw(&second, &mut OverlayHistory::default());
+        assert_eq!(&live[0..3], &[0, 0, 255], "the private redraw preserved the later frame's feedback");
     }
 
     /// A 4 by 4 overlay: white on the left half, black on the right, a
