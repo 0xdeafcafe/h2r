@@ -56,6 +56,7 @@ fn tree() -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("forge-build-tags-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         testkit::write_elite_tree(&dir);
+        testkit::store_donor(&dir, testkit::DONOR, &testkit::donor());
         dir
     })
     .clone()
@@ -334,10 +335,9 @@ fn with_classes(names: &[&str]) -> GroundRecipe {
     }
 }
 
-/// The class table of the invented donor: its schema and `char` paths.
-fn table(schema: &tags::schema::Schema) -> ClassTable<'_> {
+/// The class table of the invented donor: its `char` paths.
+fn table() -> ClassTable {
     ClassTable {
-        schema,
         paths: testkit::donor_classes()
             .into_iter()
             .map(|c| (c.name, c.path))
@@ -348,8 +348,7 @@ fn table(schema: &tags::schema::Schema) -> ClassTable<'_> {
 
 /// `doc` built over `base` and the invented donor with the donor's table.
 fn with_donor(doc: &ForgeDoc, base: &MapSource, donor: &MapSource) -> Result<Built, Error> {
-    let schema = testkit::donor_schema();
-    build_with(doc, None, &table(&schema), |name| match name {
+    build_with(doc, None, &table(), |name| match name {
         NAME => Some(base.clone()),
         testkit::DONOR => Some(donor.clone()),
         _ => None,
@@ -364,14 +363,11 @@ fn a_document_with_classes_builds_the_kits_stage_two_ground() {
     doc.recipes.push(with_classes(&["grunt", "jackal"]).to_recipe());
     let built = with_donor(&doc, &source, &donor_source()).unwrap();
 
-    let (donor, schema) = (testkit::donor(), testkit::donor_schema());
+    let tree = tree();
     let all = testkit::donor_classes();
     let classes = firefight_kit::Classes {
-        schema: &schema,
-        donors: vec![firefight_kit::Donor {
-            name: testkit::DONOR,
-            bytes: &donor,
-        }],
+        tree: &tree,
+        donors: vec![testkit::DONOR],
         specs: all[..2].to_vec(),
         cut_to_fit: true,
     };
@@ -423,8 +419,7 @@ fn a_donor_of_another_hash_is_refused_by_name() {
     );
     assert!(error.to_string().contains("donor.map"), "{error}");
     // And a machine with no such map is refused by its name.
-    let schema = testkit::donor_schema();
-    let error = build_with(&doc, None, &table(&schema), |name| {
+    let error = build_with(&doc, None, &table(), |name| {
         (name == NAME).then(|| source.clone())
     })
     .err()

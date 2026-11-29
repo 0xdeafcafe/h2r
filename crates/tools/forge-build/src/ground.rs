@@ -20,7 +20,6 @@ use firefight_kit::{
 };
 use forge_doc::{BlockKind, GroundLabel, GroundMark, GroundRecipe};
 use scenario_edit::Scenario;
-use tags::schema::Schema;
 
 use crate::Error;
 
@@ -48,8 +47,7 @@ pub struct GroundReport {
 /// class's `char` tag on its donor. [`ClassTable::retail`] is the game's;
 /// a test hands its invented donor's.
 #[derive(Clone, Debug)]
-pub struct ClassTable<'a> {
-    pub schema: &'a Schema,
+pub struct ClassTable {
     /// `(class name, char path)`.
     pub paths: Vec<(String, String)>,
     /// The tag tree the ground's Elite takes its behaviour rows from: the
@@ -59,11 +57,10 @@ pub struct ClassTable<'a> {
     pub tree: Option<std::path::PathBuf>,
 }
 
-impl ClassTable<'static> {
+impl ClassTable {
     /// The checked-in schema and `firefight_kit::retail::CLASSES`.
     pub fn retail() -> Self {
         Self {
-            schema: Schema::builtin(),
             paths: firefight_kit::retail::CLASSES
                 .iter()
                 .map(|c| (c.name.to_owned(), c.path.to_owned()))
@@ -73,7 +70,7 @@ impl ClassTable<'static> {
     }
 }
 
-impl ClassTable<'_> {
+impl ClassTable {
     /// This table with the Elite's rows read from the tag tree at `tree`.
     pub fn in_tree(mut self, tree: impl Into<std::path::PathBuf>) -> Self {
         self.tree = Some(tree.into());
@@ -81,7 +78,7 @@ impl ClassTable<'_> {
     }
 }
 
-impl ClassTable<'_> {
+impl ClassTable {
     /// The `char` path of class `name`.
     pub(crate) fn path(&self, name: &str) -> Result<&str, Error> {
         self.paths

@@ -229,7 +229,7 @@ pub fn build_in(
 pub fn build_with(
     doc: &ForgeDoc,
     engine: Option<i32>,
-    table: &ClassTable<'_>,
+    table: &ClassTable,
     mut lookup: impl FnMut(&str) -> Option<MapSource>,
 ) -> Result<Built, Error> {
     let mut limits = Limits {
@@ -263,20 +263,22 @@ pub fn build_with(
     }
     let needs_kit = requests_kit(&doc.recipes)?;
     let asked = doc.ground_recipe()?;
-    // The ground's class donors, each read once and checked against the
-    // recipe's hash before anything is built: a machine whose disc lacks
-    // one, or has another, is refused by the donor's name.
-    let mut donors: Vec<(String, Arc<[u8]>)> = Vec::new();
+    // The ground's class donors, each checked against the recipe's hash
+    // before anything is built: a machine whose disc lacks one, or has
+    // another, is refused by the donor's name. The classes' tags are read
+    // from the tag tree, as that donor map had them, not from the disc map.
+    let mut donors: Vec<String> = Vec::new();
     for class in asked.iter().flat_map(|r| &r.classes) {
         if donors
             .iter()
-            .any(|(map, _)| map.eq_ignore_ascii_case(&class.donor.map))
+            .any(|map| map.eq_ignore_ascii_case(&class.donor.map))
         {
             continue;
         }
         let source =
             lookup(&class.donor.map).ok_or_else(|| Error::MissingMap(class.donor.map.clone()))?;
-        donors.push((class.donor.map.clone(), check_map(&class.donor, &source, false)?));
+        check_map(&class.donor, &source, false)?;
+        donors.push(class.donor.map.clone());
     }
     if needs_kit && asked.is_some() {
         return Err(Error::Recipe(format!(
@@ -327,7 +329,7 @@ pub fn build_with(
             .bytes
             .clone()
             .ok_or(scenario_edit::Error::Invalid("the base map is not in memory"))?;
-        let mut copier = bodies::Disc::new(tags::schema::Schema::builtin(), &mut lookup);
+        let mut copier = bodies::Tree::new(table.tree.as_deref());
         let (bytes, report) = bodies::install(&base, blockout::headroom(&base)?, &mut copier)?;
         if let Some(bytes) = bytes {
             base_source.bytes = Some(bytes.into());
@@ -419,7 +421,7 @@ pub fn build_with(
                     name: class.name.clone(),
                     donor: donors
                         .iter()
-                        .position(|(map, _)| map.eq_ignore_ascii_case(&class.donor.map))
+                        .position(|map| map.eq_ignore_ascii_case(&class.donor.map))
                         .expect("every donor was read above"),
                     path: table.path(&class.name)?.to_owned(),
                     // The ground's enemy classes are the retail Covenant
@@ -428,26 +430,20 @@ pub fn build_with(
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
+        // The classes and the Elite's behaviour rows are tags of the tag
+        // tree; a table with no tree, or a tree without a tag, refuses the
+        // build by name.
+        let tree = table.tree.as_deref().ok_or_else(|| {
+            Error::Ground(
+                "the AI ground takes its classes and the campaign Elite's behaviour rows from the tag tree, and this build was given none".into(),
+            )
+        })?;
         let classes = (!specs.is_empty()).then(|| firefight_kit::Classes {
-            schema: table.schema,
-            donors: donors
-                .iter()
-                .map(|(name, bytes)| firefight_kit::Donor {
-                    name: name.as_str(),
-                    bytes: &bytes[..],
-                })
-                .collect(),
+            tree,
+            donors: donors.iter().map(String::as_str).collect(),
             specs,
             cut_to_fit: true,
         });
-        // The Elite's behaviour rows are the campaign Elite's tag in the tag
-        // tree; a table with no tree, or a tree without the tag, refuses
-        // the build by name.
-        let tree = table.tree.as_deref().ok_or_else(|| {
-            Error::Ground(
-                "the AI ground takes the campaign Elite's behaviour rows from the tag tree, and this build was given none".into(),
-            )
-        })?;
         let elite = firefight_kit::EliteRows::from_tree(tree).map_err(Error::Ground)?;
         let built = firefight_kit::ground::build_with(
             &output,

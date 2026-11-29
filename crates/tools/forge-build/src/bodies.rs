@@ -15,16 +15,13 @@
 //! and the game refuses that body by name, or Forge itself when it is the
 //! Monitor. Nothing is swapped for another body.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::Cursor;
-use std::sync::Arc;
 
 use content_kit::blockout::{Cost, cost_since};
 use forge_doc::bodies::{Body, Refused, Spec, TagPath};
 use map::build::TagSet;
 use map::{FourCC, Map, TagQuery};
-use scenario_edit::MapSource;
-use tags::schema::Schema;
 
 use crate::Error;
 
@@ -59,8 +56,8 @@ impl Report {
     }
 }
 
-/// Copies a body's tags into a set: the donors on this machine's disc
-/// ([`Disc`]), or a test's.
+/// Copies a body's tags into a set: the donors in the tag tree
+/// ([`Tree`]), or a test's.
 pub trait Copier {
     /// Copy `spec`'s chair, then its unit, into `set` from one donor; the
     /// donor's name. Refused when no donor holds them or one cannot be
@@ -68,54 +65,50 @@ pub trait Copier {
     fn copy(&mut self, set: &mut TagSet, spec: &Spec) -> Result<String, (Refused, String)>;
 }
 
-/// The donors of the machine's disc, read when a body first asks for one.
-pub struct Disc<'a> {
-    schema: &'a Schema,
-    lookup: &'a mut dyn FnMut(&str) -> Option<MapSource>,
-    read: HashMap<String, Option<Arc<[u8]>>>,
+/// The donors' tags in the tag tree (`<data>/tags`), each read as its
+/// donor map had it. A build given no tree refuses every body by name.
+pub struct Tree<'a> {
+    tree: Option<&'a std::path::Path>,
 }
 
-impl<'a> Disc<'a> {
-    pub fn new(schema: &'a Schema, lookup: &'a mut dyn FnMut(&str) -> Option<MapSource>) -> Self {
-        Self {
-            schema,
-            lookup,
-            read: HashMap::new(),
-        }
-    }
-
-    fn bytes(&mut self, donor: &str) -> Option<Arc<[u8]>> {
-        let key = donor.to_ascii_lowercase();
-        if !self.read.contains_key(&key) {
-            let bytes = (self.lookup)(donor).and_then(|s| crate::source_bytes(donor, &s, false).ok());
-            self.read.insert(key.clone(), bytes);
-        }
-        self.read.get(&key).cloned().flatten()
+impl<'a> Tree<'a> {
+    pub fn new(tree: Option<&'a std::path::Path>) -> Self {
+        Self { tree }
     }
 }
 
-fn holds(bytes: &[u8], tag: &TagPath) -> bool {
-    Map::from_reader(Cursor::new(bytes))
-        .is_ok_and(|map| map.tag(TagQuery::NameInGroup(tag.path, FourCC(tag.group))).is_ok())
+/// The tags `donor`'s manifest in the tree lists, `None` when the tree has
+/// no manifest for it.
+fn listed(tree: &std::path::Path, donor: &str) -> Option<std::collections::HashSet<tags::repo::TagKey>> {
+    let manifest = tags::repo::TagRepo::open(tree).ok()?.manifest(donor).ok()?;
+    Some(manifest.tags.into_iter().map(|(k, _)| k).collect())
 }
 
-impl Copier for Disc<'_> {
+impl Copier for Tree<'_> {
     fn copy(&mut self, set: &mut TagSet, spec: &Spec) -> Result<String, (Refused, String)> {
+        let Some(tree) = self.tree else {
+            return Err((
+                Refused::NoDonor,
+                format!(
+                    "this build was given no tag tree, which holds the donors' tags ({})",
+                    spec.donors.join(", ")
+                ),
+            ));
+        };
         let tags: Vec<&TagPath> = spec.chair.iter().chain([&spec.unit]).collect();
         for &donor in spec.donors {
-            let Some(bytes) = self.bytes(donor) else { continue };
-            if !tags.iter().all(|t| holds(&bytes, t)) {
+            let Some(held) = listed(tree, donor) else { continue };
+            if !tags
+                .iter()
+                .all(|t| held.contains(&tags::repo::TagKey::new(FourCC(t.group), t.path)))
+            {
                 continue;
             }
-            let from = [firefight_kit::Donor {
-                name: donor,
-                bytes: &bytes,
-            }];
             for tag in &tags {
                 firefight_kit::copy_unit(
                     set,
-                    self.schema,
-                    &from,
+                    tree,
+                    &[donor],
                     spec.body.name(),
                     FourCC(tag.group),
                     tag.path,
@@ -127,7 +120,7 @@ impl Copier for Disc<'_> {
         Err((
             Refused::NoDonor,
             format!(
-                "none of {} on this machine holds {}",
+                "none of {} in the tag tree holds {}",
                 spec.donors.join(", "),
                 spec.unit.path
             ),
