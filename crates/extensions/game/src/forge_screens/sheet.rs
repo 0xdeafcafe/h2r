@@ -422,6 +422,7 @@ pub struct TypeSpec {
 pub enum Choice {
     /// Hold a new object: palette index `i` (the object menu).
     Select(usize),
+    PlaceBarrier,
     /// Place the next ground marker of a label (the AI and objectives
     /// page).
     Marker(forge::GroundLabel),
@@ -650,6 +651,7 @@ pub enum Group {
     Structure,
     /// The five rocks, eight seeds each.
     Natural,
+    Volumes,
 }
 
 /// A group's row: its name and what one of it is called in a line.
@@ -717,6 +719,11 @@ pub const GROUPS: &[GroupDef] = &[
         group: Group::Natural,
         name: "Natural",
         one: "Natural",
+    },
+    GroupDef {
+        group: Group::Volumes,
+        name: "Volumes",
+        one: "Barrier",
     },
 ];
 

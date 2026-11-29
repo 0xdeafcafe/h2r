@@ -49,12 +49,6 @@ pub struct Draw {
     pub look: Look,
 }
 
-fn all_clip(def: &PieceDef) -> bool {
-    Role::ALL
-        .iter()
-        .all(|r| *def.materials.get(*r) == Material::Clip)
-}
-
 fn any_nodraw(def: &PieceDef) -> bool {
     Role::ALL
         .iter()
@@ -72,7 +66,7 @@ pub fn draws(pieces: &[PieceInfo], overlay: bool, ghost: Option<(PieceDef, Frame
                 Look::Pending
             } else if !overlay {
                 return None;
-            } else if all_clip(&p.def) {
+            } else if p.def.is_barrier() {
                 Look::Barrier
             } else if any_nodraw(&p.def) {
                 Look::Nodraw

@@ -510,3 +510,48 @@ fn a_pieces_things_name_it_in_the_agents_spelling() {
     assert_eq!(PieceState::Slot.name(), "slot");
     assert_eq!(PieceState::Pending.name(), "pending");
 }
+
+#[test]
+fn barrier_enable_removes_and_remakes_only_the_collision_object() {
+    let mut session = session();
+    let barrier = PieceDef::barrier();
+    assert!(forge_shapes::Role::ALL.iter().all(|role| barrier.materials.get(*role) == &Material::Clip));
+    let block = block();
+    let mut game = Game::holding(&[&barrier, &block]);
+    let id = session.place_piece(&mut game, 1, barrier.clone(), at(2.)).unwrap();
+    let other = session.place_piece(&mut game, 2, block, at(4.)).unwrap();
+    let document = session.document().clone();
+    let log = session.log().to_vec();
+    game.calls.clear();
+
+    session.set_barrier_enabled(&mut game, id, false).unwrap();
+    session.set_barrier_enabled(&mut game, id, false).unwrap();
+    assert!(session.set_barrier_enabled(&mut game, other, false).is_err());
+    assert_eq!(session.piece(Endpoint::Added(id)).unwrap().state, PieceState::Disabled);
+    assert_eq!(session.pending_pieces(), 0);
+    assert_eq!(game.calls, [Call::Delete(1)]);
+
+    session.set_barrier_enabled(&mut game, id, true).unwrap();
+    assert_eq!(game.calls, [Call::Delete(1), Call::Place(3, path(&barrier), at(2.))]);
+    assert_eq!(session.document(), &document);
+    assert_eq!(session.log(), log.as_slice());
+}
+
+#[test]
+fn model_refresh_respawns_only_matching_live_pieces_without_a_log_entry() {
+    let mut session = session();
+    let def = block();
+    let ramp = ramp();
+    let mut game = Game::holding(&[&def, &ramp]);
+    session.place_piece(&mut game, 1, def.clone(), at(2.)).unwrap();
+    session.place_piece(&mut game, 2, ramp, at(4.)).unwrap();
+    let before = session.document().clone();
+    let log = session.log().to_vec();
+    game.calls.clear();
+
+    session.respawn_piece_models(&mut game, &[def.tag_path()].into()).unwrap();
+
+    assert_eq!(game.calls, [Call::Delete(1), Call::Place(3, def.tag_path(), at(2.))]);
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.log(), log.as_slice());
+}

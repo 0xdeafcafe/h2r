@@ -52,6 +52,8 @@ pub enum PieceState {
     Slot,
     /// In the document, with no object until **Rebuild map**.
     Pending,
+    /// A barrier whose enable input is off.
+    Disabled,
 }
 
 impl PieceState {
@@ -61,6 +63,7 @@ impl PieceState {
             Self::Live => "live",
             Self::Slot => "slot",
             Self::Pending => "pending",
+            Self::Disabled => "disabled",
         }
     }
 }

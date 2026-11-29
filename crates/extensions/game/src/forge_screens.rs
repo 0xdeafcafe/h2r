@@ -363,7 +363,10 @@ pub fn request(kind: Kind) -> Result<(), String> {
 pub(crate) fn prepare(kind: Kind) -> Result<(), String> {
     let f = facts();
     let sheet = match kind {
-        Kind::Tools => sheet::tools(f.tool.unwrap_or(sheet::Tool::Objects)),
+        Kind::Tools => blockout::with_volumes(
+            sheet::tools(f.tool.unwrap_or(sheet::Tool::Objects)),
+            &f.placed,
+        ),
         Kind::Settings => sheet::settings_with(
             f.rotation_snap,
             f.movement_snap,
