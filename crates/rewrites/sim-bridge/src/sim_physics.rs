@@ -2,11 +2,7 @@
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use guest_layout::points;
 use engine::sim_physics::PORTS;
-use runtime::{CpuAbi, ExecCtx, GuestFault, Inline, TransferAbi};
-
-/// The contact commit's one resume: the return from its world listener
-/// walk.
-static COMMIT_SITES: [u32; 1] = [engine::sim_physics::contact_commit::WALK_SITE];
+use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 
 pub struct NativePhysics;
 
@@ -238,29 +234,22 @@ fn install_physics(b: &mut Builder) {
         })
         .context_only()
         .after_feature("sim-submix");
-    // The contact commit: the Rust answers it to its world listener walk,
-    // which calls Halo's contact callback; the walk is called in place and
-    // the lifted tail runs from its site.
+    // The contact commit, as the process call: Halo's contact callback and
+    // the manager's removal run in Rust. `ret 0x10`.
     let commit = &points::HAVOK_CONTACT_COMMIT;
     b.raw()
         .implement(commit, PHYSICS, move |cpu, ctx, pc| {
-            use engine::sim_physics::contact_commit::{WALK_SITE, WORLD_WALK};
-            if pc != commit.base {
-                return original(cpu, ctx, pc, pc == WALK_SITE);
+            if pc == commit.base {
+                let step = {
+                    let mut mem = ctx.memory();
+                    parity::commit_call_enter(cpu, &mut mem)
+                };
+                if let Step::Answered { target } = step {
+                    return Ok(TransferAbi::ret(target));
+                }
             }
-            let step = {
-                let mut mem = ctx.memory();
-                parity::commit_enter(cpu, &mut mem)
-            };
-            if step != parity::Commit::Answered {
-                return original(cpu, ctx, pc, false);
-            }
-            match ctx.call_inline(cpu, WORLD_WALK, WALK_SITE) {
-                Inline::Returned => original(cpu, ctx, WALK_SITE, true),
-                Inline::Leave { transfer, .. } => Ok(transfer),
-            }
+            original(cpu, ctx, pc, false)
         })
-        .resumes(&COMMIT_SITES)
         .context_only()
         .after_feature("sim-submix");
     let test = &points::HAVOK_DEACTIVATION_TEST;
@@ -401,15 +390,11 @@ mod tests {
         }
         // The integrate phase and the deactivation test are implementations
         // with no resume sites.
-        for point in [&points::HAVOK_INTEGRATE_PHASE, &points::HAVOK_DEACTIVATION_TEST, &points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CONVEX_PROCESS, &points::HAVOK_CLOSEST_QUERY, &points::HAVOK_ADD_POINT] {
+        for point in [&points::HAVOK_INTEGRATE_PHASE, &points::HAVOK_DEACTIVATION_TEST, &points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CONVEX_PROCESS, &points::HAVOK_CLOSEST_QUERY, &points::HAVOK_ADD_POINT, &points::HAVOK_CONTACT_COMMIT] {
             let hook = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(hook.label, PHYSICS);
             assert!(hook.continuation_sites().0.is_empty(), "{:?}", point.name);
         }
-        // The contact commit resumes at its walk's return only.
-        let hook = plan.chains[&points::HAVOK_CONTACT_COMMIT.base].implement.as_ref().unwrap();
-        assert_eq!(hook.label, PHYSICS);
-        assert_eq!(hook.continuation_sites().0, &COMMIT_SITES[..]);
         // The broadphase batch is one implementation; both motion methods
         // and the MOPP box query keep their observer pairs.
         let chain = &plan.chains[&points::HAVOK_BROADPHASE_BATCH.base];

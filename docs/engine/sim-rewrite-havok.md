@@ -879,7 +879,8 @@ answered and declined since start.
   (`havok.islands`'s `polygon`).
 - **Convex agent.** The same at `2eeb40`, the convex agent's process
   call ([havok-convex.md](havok-convex.md)), on the separated-pair path
-  only: the bound's store with eax the point-count address, ecx the
+  only (a manifold with points has them removed through the manager, in
+  Rust): the bound's store with eax the point-count address, ecx the
   monitor head, edx the manager word, ebx, ebp, esi, edi and esp;
   declines `memory`, `closest` (the query path), `points`, `float`,
   `monitor`, `unobserved` (`havok.islands`'s `convex`).
@@ -889,14 +890,13 @@ answered and declined since start.
   ecx and edx the query's; declines `memory`, `shape` (a virtual with no
   port), `float`, `monitor`, `unobserved` (`havok.islands`'s `query`).
 - **Add-point.** The same at `302c70`, a point that moves the slot it
-  matches: the slot's words with eax the slot, ecx and edx the point's
-  distance and weight; declines `memory`, `commit` (the manager adds the
-  contact), `float`, `unobserved` (`havok.islands`'s `point`).
-- **Contact commit.** The same at `318c10`, up to
-  the world listener walk `318320`, whose listeners include Halo's
-  contact callback. An answer leaves the call at the walk's entry and
-  the hook calls the walk in place (`ExecCtx::call_inline`); the lifted
-  tail runs from its site `318d9b`. Declines `memory`, `full`, `first`, `grow`,
+  matches (the slot's words with eax the slot, ecx and edx the point's
+  distance and weight) or takes a new one (the manager's add run in Rust);
+  declines `memory`, `commit` (the manager refused it or the manifold was
+  cut back), `float`, `unobserved` (`havok.islands`'s `point`).
+- **Contact commit.** The same at `318c10`, the whole call: the world
+  listener walk `318320` runs Halo's contact callback in Rust
+  (`sim_havok::halo`), as does the manager's removal. Declines `memory`, `full`, `first`, `grow`,
   `motion`, `island`, `float`, `unobserved` (`havok.islands`'s `commit`;
   [havok-convex.md](havok-convex.md#the-commit-arm)).
 - **Declines.** A capture that refuses the state (float environment,

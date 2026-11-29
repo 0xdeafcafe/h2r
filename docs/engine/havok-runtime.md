@@ -362,6 +362,24 @@ by Halo's contact callback (`0x00277b80`, append `0x001d0400`). Count is
 The append compares capacity with count + 1, grows by `0x48`-byte elements,
 then stores the new count (`0x001d0507..0x001d0539`). Capacity can stay
 high after entries are removed.
+
+The array's code is Rust in `sim_havok::halo::object_contacts`, one
+function per guest function, each compared with the lifted original:
+
+| Guest | Rust | What |
+|---|---|---|
+| `0x001d0400` | `add_contact` | append; at `0x1c` entries evict the one with the smallest float at `+0x30` (object type `0` only, else `-1`); grow to the larger of twice the capacity and count + 1 |
+| `0x001cf400` | `fill_entry` | the entry's fields: halves at `+0x00`, `+0x10`, `+0x12`, hold `+0x08` = `-1`, body `+0x18`, flag byte `+0x44`, index byte `+0x45` (props key `0x2002`) |
+| `0x001d06c0` | `remove_contact` | release the hold (`+0x08`), copy the last entry over the gap |
+| `0x001d87b0` | `contact_response` | for entries with flag `0x20` and one index: the summed shape offsets, the response direction at the record's `+0x30`, state `+0x44`, props key `0x2003` |
+| `0x003123a0`, `0x00312530`, `0x001cf3b0` | `property_remove`, `property_add`, `property_set_2003` | the props array (`+0x30` data, `+0x34` count, `+0x38` capacity) of eight-byte key and value pairs |
+
+The response reads each shape's animation through `0x00181db0` and
+`0x000355e0`, which evaluate function records through `0x0013b390`;
+`function_value` ports the record types that need no helper and names
+the helper (`0x0017ca10`, `0x0017c900`, `0x0013bec0`, `0x00372d48`) for
+the rest.
+
 The component constructor initialises these three words at
 `0x001cf9c6..0x001cf9d2`. The existing
 `world.object` field `physics.support.contacts` decodes their keys, points,

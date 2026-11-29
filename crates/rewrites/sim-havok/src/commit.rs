@@ -115,7 +115,8 @@ pub enum Fallback {
     /// than the contact manager's ([`CONSTRAINT_VTABLE`]), or a listener
     /// array the add would call into (the world's constraint listeners
     /// `+0x60`, its activation listeners `+0x78`, or a body's `+0x70`) that
-    /// is not empty.
+    /// is not empty. Also a listener, removal or callee of Halo's contact
+    /// callback that `halo::calls::Halo` does not transcribe.
     First,
     /// The point, property or ID array is at its capacity.
     Grow,
@@ -175,7 +176,7 @@ pub fn grow_array(j: &mut Journal, array: u32, capacity: Option<u32>, bytes: u32
 
 /// `0x0031bd90`: the contact constraint's solver sizes for `n` properties,
 /// the four words `0x00315f60` adds to its island.
-fn contact_sizes(n: u32) -> [u32; 4] {
+pub(crate) fn contact_sizes(n: u32) -> [u32; 4] {
     let (row, more, words, rest) =
         (n.wrapping_mul(0x30).wrapping_add(0x80), n.wrapping_add(2).wrapping_mul(0x30), n.wrapping_mul(4).wrapping_add(0x2c), n.wrapping_add(2));
     if (n as i32) < 2 {
@@ -492,7 +493,7 @@ fn point_velocity(j: &mut Journal, sse: &mut Sse, motion: u32, point: u32, out: 
 /// `0x00315f60`, thiscall on the island, `(constraint, sizes)`: the
 /// largest of its `+0x08`, `s0` and `s1` (signed) to `+0x08`, `s1`, `s2`
 /// and `s3` added to `+0x0c`, `+0x10` and `+0x18`.
-fn island_sizes(j: &mut Journal, island: u32, s: [u32; 4]) -> Result<(), Fallback> {
+pub(crate) fn island_sizes(j: &mut Journal, island: u32, s: [u32; 4]) -> Result<(), Fallback> {
     let vt = word(j, island)?;
     if word(j, vt.wrapping_add(0x08))? != ISLAND_SIZES {
         return Err(Fallback::Island);

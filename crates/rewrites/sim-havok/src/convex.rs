@@ -16,6 +16,7 @@
 //! journal is discarded and nothing has been written.
 use crate::fp::Exact;
 use crate::jacobian::{above, vector, Fpu, Fx, Sse};
+use crate::manifold::PointCalls;
 use crate::mem::Journal;
 use crate::solver::{finite, load};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -57,12 +58,16 @@ pub struct Args {
     pub b: u32,
 }
 
-/// The separated path's result: the bound stored, and the manager word
-/// the removal call reads (edx at the return).
+/// The separated path's result: the bound stored, the manager word the
+/// removal call reads, and eax and edx at the return: the point count's
+/// address and the manager word when the manifold held no points, else the
+/// last point removal's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Separated {
     pub bound: u32,
     pub manager: u32,
+    pub eax: u32,
+    pub edx: u32,
 }
 
 /// Why a process call runs the guest. Each is counted ([`fallbacks`]).
@@ -131,6 +136,15 @@ fn vec(j: &Journal, at: u32) -> Result<u128, Fallback> {
 /// The whole call when the pair stays separated: the bound's store, and
 /// the manifold's point count found zero.
 pub fn process(j: &mut Journal, a: &Args, fpu: Fpu) -> Result<Separated, Fallback> {
+    process_with(j, a, fpu, None)
+}
+
+/// [`process`] with the manager's removal (`vt[+0x08]`) answered by `points`
+/// at a dead stack address `esp`: a manifold with points has each removed
+/// (`0x003029d0`, last slot first) and the call returns with the last
+/// removal's eax and edx. Without it, a manifold with points is
+/// [`Fallback::Points`].
+pub fn process_with(j: &mut Journal, a: &Args, fpu: Fpu, points: Option<(&mut dyn PointCalls, u32)>) -> Result<Separated, Fallback> {
     if !fpu.masked() {
         return Err(Fallback::Float);
     }
@@ -172,12 +186,28 @@ pub fn process(j: &mut Journal, a: &Args, fpu: Fpu) -> Result<Separated, Fallbac
     if !above(next, load(zero)) {
         return Err(Fallback::Closest);
     }
-    // 0x002eee44: the removal call finds no points and returns.
+    // 0x002eee44: the removal call (`0x003029d0`, cdecl `(slots, count,
+    // manager)`) takes the points from the last slot down, the manager's
+    // `vt[+0x08]` for each.
     let manager = word(j, at(field::MANAGER))?;
-    if word(j, at(field::POINTS))? != 0 {
-        return Err(Fallback::Points);
+    let count = at(field::POINTS);
+    let mut out = Separated { bound: stored, manager, eax: count, edx: manager };
+    if word(j, count)? == 0 {
+        return Ok(out);
     }
-    Ok(Separated { bound: stored, manager })
+    let Some((calls, esp)) = points else {
+        return Err(Fallback::Points);
+    };
+    for _ in 0..1 << 12 {
+        let last = word(j, count)?.wrapping_sub(1);
+        j.put(count, last).ok_or(Fallback::Memory)?;
+        let id = word(j, at(field::SLOTS).wrapping_add(last.wrapping_mul(0x30)).wrapping_add(0x1c))? & 0xffff;
+        (out.eax, out.edx) = calls.remove_regs(j, manager, id, esp)?;
+        if word(j, count)? == 0 {
+            return Ok(out);
+        }
+    }
+    Err(Fallback::Memory)
 }
 
 #[cfg(test)]

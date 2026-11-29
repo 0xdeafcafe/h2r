@@ -1,13 +1,15 @@
 //! The add-point call `0x00302c70` as the game calls it
 //! (docs/engine/havok-convex.md, "The add-point arm"): [`answer`] runs
 //! [`manifold::add_point`] when the new point moves a slot it matches,
-//! which makes no call out. A point that needs a new slot needs the
+//! which makes no call out, and a point that takes a new slot, whose
 //! manager's add (`vt[+0x04]`, the contact commit with Halo's contact
-//! callback), which stays the guest's ([`Fallback::Commit`]). On a
-//! [`Fallback`] the journal is discarded and nothing has been written.
+//! callback) runs in Rust ([`Halo`]). A point the manager refuses or that
+//! cuts the manifold back is [`Fallback::Commit`]. On a [`Fallback`] the
+//! journal is discarded and nothing has been written.
 use crate::convex;
 use crate::jacobian::Fpu;
-use crate::manifold::{self, Added, PointArgs, PointCalls};
+use crate::halo::calls::Halo;
+use crate::manifold::{self, Added, PointArgs};
 use crate::mem::Journal;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -18,7 +20,8 @@ pub enum Fallback {
     /// 16-byte aligned, a store is not plain writable memory, or the count
     /// is past 256.
     Memory,
-    /// No slot matches: the manager adds the contact.
+    /// The manager refused the new contact, or the manifold was cut back: the
+    /// registers the guest leaves are not modelled.
     Commit,
     /// An unmasked float exception or an x87 stack not empty at the entry.
     Float,
@@ -52,24 +55,9 @@ pub fn fallbacks() -> [(&'static str, u64); 4] {
     Fallback::ALL.map(|f| (f.name(), FALLBACKS[f as usize].load(Ordering::Relaxed)))
 }
 
-/// The manager's calls, which the arm leaves to the guest.
-struct Guest {
-    called: bool,
-}
-
-impl PointCalls for Guest {
-    fn add(&mut self, _: &mut Journal, _: u32, _: [u32; 4], _: u32) -> Result<u32, convex::Fallback> {
-        self.called = true;
-        Err(convex::Fallback::Memory)
-    }
-
-    fn remove(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), convex::Fallback> {
-        self.called = true;
-        Err(convex::Fallback::Memory)
-    }
-}
-
-/// The moved slot (eax) and ecx and edx at the return.
+/// The moved slot (eax) and ecx and edx at the return. A point that took
+/// a new slot (the manager's add ran, [`Added::Taken`]) leaves the count
+/// in eax and ecx and the ID word in edx.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Moved {
     pub slot: u32,
@@ -77,13 +65,17 @@ pub struct Moved {
     pub edx: u32,
 }
 
-/// `0x00302c70` on a matching point, or the reason it declines.
+/// `0x00302c70`, or the reason it declines. The manager's add and removal
+/// run in Rust ([`Halo`]); a point the manager refuses, or one that cuts
+/// the manifold back, leaves ecx and edx the guest sets and declines
+/// ([`Fallback::Commit`]).
 pub fn answer(j: &mut Journal, args: &PointArgs, fpu: Fpu) -> Result<Moved, Fallback> {
-    let mut calls = Guest { called: false };
-    match manifold::add_point(j, args, fpu, &mut calls) {
+    let mut calls = Halo::new(fpu);
+    let added = manifold::add_point(j, args, fpu, &mut calls);
+    match added {
         Ok(Added::Moved { slot, ecx, edx }) => Ok(Moved { slot, ecx, edx }),
-        // The other exits come after a manager call, which declines.
-        Ok(_) => Err(Fallback::Commit),
+        Ok(Added::Taken { count, id }) => Ok(Moved { slot: count, ecx: count, edx: id }),
+        Ok(Added::Refused { .. } | Added::Cut { .. }) => Err(Fallback::Commit),
         Err(_) if calls.called => Err(Fallback::Commit),
         Err(convex::Fallback::Float) => Err(Fallback::Float),
         Err(_) => Err(Fallback::Memory),

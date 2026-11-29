@@ -91,6 +91,13 @@ pub trait Calls {
     /// The manager's `vt[+0x08]`, thiscall `(id)`, `ret 4`: the point's
     /// contact removed.
     fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(), Fallback>;
+    /// [`PointCalls::remove`] with the eax and edx the call returns, for a
+    /// caller that reads them (the convex agent's process call). A calls
+    /// that does not model them declines.
+    fn remove_regs(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(u32, u32), Fallback> {
+        self.remove(j, manager, id, esp)?;
+        Err(Fallback::Memory)
+    }
 }
 
 /// The registers at the return.
@@ -301,6 +308,13 @@ pub trait PointCalls {
     fn add(&mut self, j: &mut Journal, manager: u32, args: [u32; 4], esp: u32) -> Result<u32, Fallback>;
     /// The manager's `vt[+0x08]`, `(id)`, `ret 4`: the contact removed.
     fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(), Fallback>;
+    /// [`PointCalls::remove`] with the eax and edx the call returns, for a
+    /// caller that reads them (the convex agent's process call). A calls
+    /// that does not model them declines.
+    fn remove_regs(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(u32, u32), Fallback> {
+        self.remove(j, manager, id, esp)?;
+        Err(Fallback::Memory)
+    }
 }
 
 /// How [`add_point`] ended, with the registers it leaves.
