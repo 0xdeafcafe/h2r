@@ -115,6 +115,15 @@ groups (`[4e0328]`, `c` bytes a group) and wakes the machine through
 result) and its cluster bit words. `115a40` is a leaf: exit `eax`,
 `ecx` (the range end), `edx` and the flags as retail's.
 
+The device update's leaves are Rust in `sim_bridge::sim_device`:
+`107cc0` (the step toward the target block, `sim_objects::device::step_toward`:
+the animation test, the rate from the two thresholds, the sign test that snaps
+to the target, the `0..=1` clamp, then `1c6920` and body `+12c |= 4`), `107980`
+(the trigger: nothing for none, else the tag group at `[4e3b44]`; `effe` calls
+`176780` at the body's marker, `snd!` calls `189060`) and `11eed0` (the limited
+step, `engine::filter_step::step`). `leaf_tests.rs` runs `107cc0` and `107980`
+against the lifted originals; the whole-update differential runs `11eed0`.
+
 **Crate `11bce0`.** With body `+c0` bit 12 and a physics component,
 `1d24a0(component record, 1.0)`; unless body `+c1` bit 0, the tick
 count into body `+bc`.
@@ -125,6 +134,19 @@ guest callouts in retail order (`1e5bb0` with 21 arguments, `1e6360`,
 `1e5af0`, `1e6120`, `1e55d0`; after physics `1ec500`, `1e68a0`,
 `1e5a60`), over the retail frame the callees fill through pointers. The
 timer at body `+204` is refilled by a round-to-nearest `fistp`.
+
+`118b10` (the state flag: body `+144` bit 4, `+12c` bit 5, `+134`, then the
+pending record at body `+13a`, `211680` and `290190` in one, then `b77d0`),
+`119c10` (the contact check: `ba1d0`, the spatial query `bb050`, per hit the
+pair test `1df560` and the ray `1696d0`, the damage record built in the frame,
+then the placement or the push along the normal) and the world position
+`b9dd0` are Rust (`sim_objects::creature::{state_flag, take_pending,
+parent::parent_check}`, `sim_objects::world_position`; the item host runs
+`b9dd0` the same way). `119c10`'s callees are callouts under its own frame
+(`CreatureHost::reserve`), at retail's addresses: `bb050`, `1df560`, `1696d0`,
+`d66d0`, `d7b80`, `11d180`, `b75a0`, `b93b0`, `b7740`, `b9b90`, `b7360`.
+`tests/unit_differential.rs` runs the update and post-update over them with
+those callees stubbed.
 
 **Projectile `f8de0`.** Asks the waking mover for its displacement
 (`109a00`, `ebx` = the velocity copy, which it rewrites), runs the step

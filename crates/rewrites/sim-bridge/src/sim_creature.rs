@@ -7,7 +7,9 @@
 //! the AI callees fill through pointers is the retail function's own, at the
 //! same place under the entry's `esp` (`Scratch`, rounded up and aligned to
 //! the entry's `esp`). `118b10` and its callee `211680` (with `290190`'s
-//! body) are Rust: `sim_objects::creature::{state_flag, take_pending}`.
+//! body), `119c10` and the world position `b9dd0` are Rust:
+//! `sim_objects::creature::{state_flag, take_pending, parent::parent_check}`,
+//! `sim_objects::world_position`.
 //!
 //! | Entry | In | Out |
 //! |---|---|---|
@@ -16,7 +18,6 @@
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
-//! | `b9dd0` | `eax` object, `esi` `&position` | the position |
 //! | `118f90` | `edx` block | the block |
 //! | `119380` | stack: object, `&block` | `al`; the block |
 //! | `1197b0` | stack: object | |
@@ -30,7 +31,17 @@
 //! | `1c4b00` | `eax` object, `ebx` `&velocity`, stack: 0, word | |
 //! | `119500` | `eax` object, `edx` `&block`, stack: word | `edx` |
 //! | `1195c0` | `edx` object, `ebx` the `edx` above | |
-//! | `119c10` | stack: object | |
+//! | `b050` | stack: 1, 3, body `+28`, `+30`, radius, `&hits`, 16 | `ax` the count |
+//! | `1df560` | `cx`, `si` words | `al` |
+//! | `1696d0` | `eax` `0x1800038`, `edi` `&out`, stack: object, start, direction, -1, -1 | `al`, the out block |
+//! | `d66d0` | stack: object, `&record + 8` | |
+//! | `d7b80` | stack: `&record`, child, three words, a pointer | |
+//! | `11d180` | `eax`, `esi` `&vector`, `ebx` body `+7c`, `edi` `&out`, stack: direction | |
+//! | `b75a0` | `eax` position, `ecx` forward, `edx` up, stack: object, pointer, 0 | |
+//! | `b93b0` | stack: best, object, word | |
+//! | `b7740` | `eax` object, `ecx` `&vector`, `edi` 0, stack: 0 | |
+//! | `b9b90` | `dl` 0, stack: object | |
+//! | `b7360` | `eax` object | |
 //! | `11a140` | `ebx` object | |
 //! | `bba20` | `eax` object | |
 //! | `d6bc0` | stack: object | |
@@ -44,7 +55,10 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
 use hooks::Builder;
-use sim_objects::creature::{self, CreatureHost, POST_FRAME, UPDATE_FRAME};
+use sim_effects::damage;
+use sim_objects::creature::parent::{QUERY_CAPACITY, QUERY_LISTS, QUERY_TYPES, RAY_FLAGS};
+use sim_objects::world_position;
+use sim_objects::creature::{self, CreatureHost, NONE, POST_FRAME, UPDATE_FRAME};
 
 use crate::callouts::{Scratch, call};
 
@@ -66,7 +80,13 @@ const SETTLE: u32 = 0x0011_9bc0;
 const CONTACT: u32 = 0x001c_4b00;
 const QUERY: u32 = 0x0011_9500;
 const QUERY_AFTER: u32 = 0x0011_95c0;
-const PARENT_CHECK: u32 = 0x0011_9c10;
+const PAIR_TEST: u32 = 0x001d_f560;
+const RAY: u32 = 0x0016_96d0;
+const DAMAGE_FILL: u32 = 0x000d_66d0;
+const CHILD_APPLY: u32 = 0x000d_7b80;
+const ORIENT: u32 = 0x0011_d180;
+const B93B0: u32 = 0x000b_93b0;
+const REPLICA_PHYSICS: u32 = 0x000b_9b90;
 const COUNTDOWN_END: u32 = 0x0011_a140;
 const TIMER_END: u32 = 0x000d_6bc0;
 const AI_HOOK: u32 = 0x001e_c500;
@@ -81,6 +101,8 @@ pub struct CreatureCalls {
     cx: Cx,
     scratch: Scratch,
     frame: u32,
+    /// Stack reserved under the frame beyond it (`reserve`).
+    extra: u32,
 }
 
 impl CreatureCalls {
@@ -88,7 +110,7 @@ impl CreatureCalls {
     pub fn new(cx: Cx, bytes: u32) -> Self {
         let scratch = Scratch::new(&cx, bytes);
         let frame = cx.entry().esp.wrapping_sub(bytes);
-        Self { cx, scratch, frame }
+        Self { cx, scratch, frame, extra: 0 }
     }
 
     fn put(&mut self, addr: u32, bytes: &[u8]) {
@@ -97,7 +119,8 @@ impl CreatureCalls {
 
     /// `g` made below the frame.
     async fn go(&self, what: &str, g: GuestCall) -> guest_layout::entry::Regs {
-        call(&self.cx, what, self.scratch.below(g)).await
+        let under = Scratch { base: self.scratch.base, bytes: self.scratch.bytes + self.extra };
+        call(&self.cx, what, under.below(g)).await
     }
 }
 
@@ -125,7 +148,18 @@ impl CreatureHost for CreatureCalls {
     }
 
     async fn world_position(&mut self, object: u32, out: u32) {
-        self.go("creature world position", GuestCall::new(points::OBJECT_WORLD_POSITION.base).eax(object).esi(out)).await;
+        // `b9dd0`, typed.
+        let words = world_position::world_position(
+            &|a, n| match n {
+                1 => u32::from(self.read8(a)),
+                2 => u32::from(self.read16(a)),
+                _ => self.read32(a),
+            },
+            object,
+        );
+        for (i, w) in words.iter().enumerate() {
+            self.put(out + 4 * i as u32, &w.to_le_bytes());
+        }
     }
     async fn frame_init(&mut self, block: u32) {
         self.go("creature frame init 118f90", GuestCall::new(FRAME_INIT).edx(block)).await;
@@ -173,8 +207,61 @@ impl CreatureHost for CreatureCalls {
     async fn query_after(&mut self, object: u32, block: u32) {
         self.go("creature query 1195c0", GuestCall::new(QUERY_AFTER).edx(object).ebx(block)).await;
     }
-    async fn parent_check(&mut self, object: u32) {
-        self.go("creature parent check 119c10", GuestCall::new(PARENT_CHECK).args([object])).await;
+    fn reserve(&mut self, bytes: u32) {
+        self.extra = bytes;
+    }
+    async fn spatial_visit(&mut self, location: u32, center: u32, radius: u32, out: u32) -> u16 {
+        let g = GuestCall::new(points::OBJECT_SPATIAL_VISIT.base)
+            .args([QUERY_LISTS, QUERY_TYPES, location, center, radius, out, QUERY_CAPACITY]);
+        self.go("creature spatial visit b050", g).await.eax as u16
+    }
+    async fn pair_test(&mut self, ecx: u32, esi: u32) -> u8 {
+        self.go("creature pair test 1df560", GuestCall::new(PAIR_TEST).ecx(ecx).esi(esi)).await.eax as u8
+    }
+    async fn ray(&mut self, object: u32, from: u32, direction: u32, out: u32) -> u8 {
+        let g = GuestCall::new(RAY).eax(RAY_FLAGS).edi(out).args([object, from, direction, NONE, NONE]);
+        self.go("creature ray 1696d0", g).await.eax as u8
+    }
+    async fn damage_record(&mut self, at: u32, link: u32) {
+        // `d6660`: the damage record's initial bytes in the frame's slot.
+        let record = damage::initial_record(
+            link,
+            self.read16(damage::INIT_WORD_7C),
+            self.read16(damage::INIT_WORD_22),
+            self.read32(damage::INIT_ONE),
+        );
+        self.put(at, &record);
+    }
+    async fn damage_fill(&mut self, object: u32, vector: u32) {
+        self.go("creature damage fill d66d0", GuestCall::new(DAMAGE_FILL).args([object, vector])).await;
+    }
+    async fn child_apply(&mut self, args: [u32; 6]) {
+        self.go("creature child apply d7b80", GuestCall::new(CHILD_APPLY).args(args)).await;
+    }
+    async fn orient(&mut self, vector: u32, body_7c: u32, out: u32, direction: u32) {
+        let g = GuestCall::new(ORIENT).eax(vector).esi(vector).ebx(body_7c).edi(out).args([direction]);
+        self.go("creature orient 11d180", g).await;
+    }
+    async fn place(&mut self, position: u32, forward: u32, up: u32, object: u32, pointer: u32) {
+        let g = GuestCall::new(points::CREATURE_PROBE_OBJECT_POSITION.base)
+            .eax(position)
+            .ecx(forward)
+            .edx(up)
+            .args([object, pointer, 0]);
+        self.go("creature place b75a0", g).await;
+    }
+    async fn b93b0(&mut self, best: u32, object: u32, word: u32) {
+        self.go("creature b93b0", GuestCall::new(B93B0).args([best, object, word])).await;
+    }
+    async fn set_velocity(&mut self, object: u32, vector: u32) {
+        let g = GuestCall::new(points::OBJECT_SET_VELOCITY.base).eax(object).ecx(vector).edi(0).args([0]);
+        self.go("creature set velocity b7740", g).await;
+    }
+    async fn replica_physics(&mut self, object: u32) {
+        self.go("creature replica physics b9b90", GuestCall::new(REPLICA_PHYSICS).edx(0).args([object])).await;
+    }
+    async fn wake_now(&mut self, object: u32) {
+        self.go("creature wake b7360", GuestCall::new(points::OBJECT_WAKE.base).eax(object)).await;
     }
     async fn countdown_end(&mut self, object: u32) {
         self.go("creature countdown end 11a140", GuestCall::new(COUNTDOWN_END).ebx(object)).await;
@@ -231,8 +318,7 @@ pub async fn creature_post_update(cx: Cx) -> EntryResult {
 }
 
 /// The guest functions the kernels call, declared so the lift keeps them.
-const CALLS: [u32; 24] = [
-    points::OBJECT_WORLD_POSITION.base,
+const CALLS: &[u32] = &[
     FRAME_INIT,
     ATTACHMENTS,
     UNPARENTED,
@@ -246,7 +332,17 @@ const CALLS: [u32; 24] = [
     CONTACT,
     QUERY,
     QUERY_AFTER,
-    PARENT_CHECK,
+    points::OBJECT_SPATIAL_VISIT.base,
+    PAIR_TEST,
+    RAY,
+    DAMAGE_FILL,
+    CHILD_APPLY,
+    ORIENT,
+    points::CREATURE_PROBE_OBJECT_POSITION.base,
+    B93B0,
+    points::OBJECT_SET_VELOCITY.base,
+    REPLICA_PHYSICS,
+    points::OBJECT_WAKE.base,
     COUNTDOWN_END,
     points::OBJECT_WAKE_FOR_POST.base,
     TIMER_END,
@@ -259,7 +355,7 @@ const CALLS: [u32; 24] = [
 ];
 
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(&CALLS);
+    b.calls_guest_slice(CALLS);
     // The opt-in creature probe's `before` (`game::actor_net::creature`)
     // answers a replica and otherwise continues into these; it never
     // transfers to the guest body, so they replace it.

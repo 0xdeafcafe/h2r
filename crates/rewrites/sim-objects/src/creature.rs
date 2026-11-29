@@ -50,6 +50,8 @@
 use guest_layout::datum::layout::DATA;
 use guest_layout::points;
 
+pub mod parent;
+
 /// The "none" handle and index.
 pub const NONE: u32 = u32::MAX;
 
@@ -146,8 +148,44 @@ pub trait CreatureHost {
     async fn query(&mut self, object: u32, block: u32, word: u32) -> u32;
     /// `1195c0`: `edx` the object, `ebx` the `edx` `119500` left.
     async fn query_after(&mut self, object: u32, block: u32);
-    /// `119c10`: stack: the object.
-    async fn parent_check(&mut self, object: u32);
+    /// Reserves `bytes` more of the stack under the frame for the calls
+    /// that follow, until reserved again (0 ends it): `119c10`'s own frame.
+    fn reserve(&mut self, bytes: u32);
+    /// The object's type (the header's `+3`).
+    fn kind(&self, object: u32) -> u8 {
+        let array = self.read32(points::OBJECTS.base);
+        let data = self.read32(array.wrapping_add(DATA));
+        self.read8(data.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(3))
+    }
+    /// `b050` (`OBJECT_SPATIAL_VISIT`), with the lists, types and capacity
+    /// `119c10` passes: the number of handles it wrote at `out`.
+    async fn spatial_visit(&mut self, location: u32, center: u32, radius: u32, out: u32) -> u16;
+    /// `1df560`: `ecx` and `esi` whose low halves are the two words; `al`.
+    async fn pair_test(&mut self, ecx: u32, esi: u32) -> u8;
+    /// `1696d0`: `eax` the flags, `edi` the out block, stack: the object,
+    /// the start, the direction, -1, -1; `al`.
+    async fn ray(&mut self, object: u32, from: u32, direction: u32, out: u32) -> u8;
+    /// `d6660`: the damage record for tag `link`, written at `at`.
+    async fn damage_record(&mut self, at: u32, link: u32);
+    /// `d66d0`: stack: the object, the record's `+8`.
+    async fn damage_fill(&mut self, object: u32, vector: u32);
+    /// `d7b80`: stack: the record, the child, three words, a pointer.
+    async fn child_apply(&mut self, args: [u32; 6]);
+    /// `11d180`: `eax` and `esi` the vector, `ebx` body `+7c`, `edi` the
+    /// out block, stack: the direction.
+    async fn orient(&mut self, vector: u32, body_7c: u32, out: u32, direction: u32);
+    /// `b75a0` (`CREATURE_PROBE_OBJECT_POSITION`): `eax` the position,
+    /// `ecx` the forward, `edx` the up, stack: the object, a pointer, 0.
+    async fn place(&mut self, position: u32, forward: u32, up: u32, object: u32, pointer: u32);
+    /// `b93b0`: stack: the best contact, the object, a word.
+    async fn b93b0(&mut self, best: u32, object: u32, word: u32);
+    /// `b7740` (`OBJECT_SET_VELOCITY`): `eax` the object, `ecx` the
+    /// vector, `edi` 0, stack: 0.
+    async fn set_velocity(&mut self, object: u32, vector: u32);
+    /// `b9b90`: `dl` 0, stack: the object.
+    async fn replica_physics(&mut self, object: u32);
+    /// `b7360` (`OBJECT_WAKE`): `eax` the object.
+    async fn wake_now(&mut self, object: u32);
     /// `11a140`: `ebx` the object.
     async fn countdown_end(&mut self, object: u32);
     /// `bba20` (`OBJECT_WAKE_FOR_POST`): `eax` the object.
@@ -300,7 +338,7 @@ pub async fn update<H: CreatureHost>(host: &mut H, object: u32) -> u8 {
         true
     } else {
         if !skip {
-            host.parent_check(object).await;
+            parent::parent_check(host, object).await;
         }
         host.read32(at(body, 0x14)) != NONE
     };

@@ -1618,6 +1618,14 @@ mod creature {
             }
             put(mem, body + 0xb4, r.pick(&[NONE, 3, 3, 3, 0x1_0003, 2]));
             put8(mem, body + 0x12a, &0x350u16.to_le_bytes());
+            // `b9dd0` is Rust: the node (a signed byte), the matrix offset
+            // and the matrix it reads, whose scale is 1.0 or not.
+            put8(mem, body + 0x18, &[r.pick(&[0u8, 0, 1])]);
+            put8(mem, body + 0x116, &0x200u16.to_le_bytes());
+            for w in (0..0x68).step_by(4) {
+                put(mem, body + 0x200 + w, r.float());
+            }
+            put(mem, body + 0x200, r.pick(&[1.0f32.to_bits(), 1.0f32.to_bits(), 2.0f32.to_bits(), f32::NAN.to_bits(), 0.5f32.to_bits()]));
             put8(mem, body + 0x12c, &[r.next() as u8, r.next() as u8]);
             put8(mem, body + 0xc0, &[r.next() as u8, r.next() as u8]);
             put8(mem, body + 0x10a, &[r.next() as u8]);
@@ -1648,7 +1656,6 @@ mod creature {
 
         fn callees() -> Vec<Callee> {
             vec![
-                c(0xb9dd0, 0, &[EAX, ESI], &[], &[]),
                 c(0x118f90, 0, &[EDX], &[], &[]),
                 c(0x119380, 2, &[], &[], &[]),
                 c(0x1197b0, 1, &[], &[], &[]),
@@ -1670,7 +1677,18 @@ mod creature {
                 c(0x1c4b00, 2, &[EAX, EBX], &[], &[(Src::Reg(EBX), 3)]),
                 c(0x119500, 1, &[EAX, EDX], &[], &[(Src::Reg(EDX), 3)]),
                 c(0x1195c0, 0, &[EDX, EBX], &[], &[(Src::Reg(EBX), 3)]),
-                c(0x119c10, 1, &[], &[], &[]),
+                // `119c10` is Rust: its callees are the stubs.
+                c(0xbb050, 7, &[], &[], &[]),
+                c(0x1df560, 0, &[ECX, ESI], &[], &[]),
+                c(0x1696d0, 5, &[EAX, EDI], &[], &[]),
+                c(0xd66d0, 2, &[], &[], &[]),
+                c(0xd7b80, 6, &[], &[], &[(Src::Arg(0), 36)]),
+                c(0x11d180, 1, &[EAX, ESI, EBX, EDI], &[], &[(Src::Reg(EAX), 3), (Src::Arg(0), 3)]),
+                c(0xb75a0, 3, &[EAX, ECX, EDX], &[], &[(Src::Reg(ECX), 3), (Src::Reg(EDX), 3)]),
+                c(0xb93b0, 3, &[], &[], &[]),
+                c(0xb7740, 1, &[EAX, ECX, EDI], &[], &[(Src::Reg(ECX), 3)]),
+                c(0xb9b90, 1, &[DL], &[], &[]),
+                c(0xb7360, 0, &[EAX], &[], &[]),
                 c(0x11a140, 0, &[EBX], &[], &[]),
                 c(0xbba20, 0, &[EAX], &[], &[]),
                 c(0xd6bc0, 1, &[], &[], &[]),
@@ -1681,10 +1699,6 @@ mod creature {
             move |n, s, ram| {
                 let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
                 match s.target {
-                    0xb9dd0 => {
-                        floats(ram, s.regs[ESI], 3, &mut r);
-                        0
-                    }
                     0x119380 => {
                         for i in 0..3 {
                             ram.put(s.args[1] + 4 * i, r.next());
@@ -1707,6 +1721,31 @@ mod creature {
                         ram.put(p + 4, r.next());
                         floats(ram, p + 0xc, 3, &mut r);
                         floats(ram, p + 0x18, 6, &mut r);
+                        0
+                    }
+                    // The handles it found, and how many (a signed word).
+                    0xbb050 => {
+                        for i in 0..16 {
+                            ram.put(s.args[5] + 4 * i, r.pick(&[UNIT, PARENT, UNIT]));
+                        }
+                        r.pick(&[0, 1, 2, 3, 0xffff, 0x1_0002])
+                    }
+                    0x1df560 => r.pick(&[0, 1, 1, 1]),
+                    // The out block: the kind, the distance, the fields
+                    // `119c10` copies and the object it hit.
+                    0x1696d0 => {
+                        let out = s.regs[EDI];
+                        for i in 0..0x17 {
+                            ram.put(out + 4 * i, r.next());
+                        }
+                        ram.put(out, r.pick(&[4, 4, 3]));
+                        floats(ram, out + 4, 1, &mut r);
+                        ram.put(out + 0x40, r.pick(&[UNIT, PARENT]));
+                        r.pick(&[0, 1, 1, 1])
+                    }
+                    0xb7740 | 0xb93b0 | 0xb75a0 | 0xb7360 => 0,
+                    0x11d180 => {
+                        floats(ram, s.regs[EDI], 6, &mut r);
                         0
                     }
                     0x119bc0 => r.pick(&[0, 1, 2, 0x80]),
@@ -1737,7 +1776,6 @@ mod creature {
             vec![
                 c(0xbaf80, 0, &[ECX], &[], &[]),
                 c(0x1ec500, 0, &[EDI], &[], &[]),
-                c(0xb9dd0, 0, &[EAX, ESI], &[], &[]),
                 c(0xb77d0, 1, &[ESI, EAX], &[], &[(Src::Arg(0), 3)]),
                 c(0x1d1c10, 0, &[ESI], &[], &[]),
                 c(0x1e68a0, 10, &[EAX, ECX, BL], &[], &[(Src::Arg(7), 3), (Src::Arg(8), 3)]),
@@ -1750,10 +1788,6 @@ mod creature {
                 let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
                 match s.target {
                     0xbaf80 => r.pick(&[UNIT, PARENT]),
-                    0xb9dd0 => {
-                        floats(ram, s.regs[ESI], 3, &mut r);
-                        0
-                    }
                     0x1d1c10 => r.pick(&[0, 0, 1, 0x100]),
                     0x1ec500 => r.pick(&[0, 1]),
                     // The flags byte `+4` into the block it is given.
