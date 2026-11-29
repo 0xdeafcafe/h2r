@@ -142,6 +142,7 @@ fn player_at<M: Mem + ?Sized>(m: &M, player: Datum) -> Option<Player> {
     (salt != 0 && salt == player.salt()).then_some(p)
 }
 
+pub mod destroyed;
 pub mod leaves;
 pub mod shield;
 

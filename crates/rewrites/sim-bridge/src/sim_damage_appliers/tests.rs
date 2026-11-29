@@ -15,6 +15,7 @@ const TAGS: u32 = 0x0060_2000;
 const DEF: u32 = 0x0060_2800;
 const LINK_DEF: u32 = 0x0060_2900;
 const INFO: u32 = 0x0060_3000;
+const SECTIONS_AT: u32 = 0x0060_3400;
 /// The object: slot 1.
 const OBJECT: u32 = 0xe200_0001;
 
@@ -65,6 +66,53 @@ fn the_typed_step_matches_the_lifted_one() {
                 };
                 let name = format!("d6a70 flags {flags:#x} vitality {vitality} info {with_info}");
                 if !check(&name, &case, &entry) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn destroyed_entry_fn(cx: Cx) -> EntryFuture {
+    Box::pin(destroyed_entry(cx))
+}
+
+/// What the destruction reads beside `d6a70`'s: the information's sections
+/// (count `+bc`, records at `+c0`, `0x38` apiece), and the type byte.
+fn destroyed_world(kind: u8, flags: &[u8], count: i32, with_info: bool) -> Vec<(u32, Vec<u8>)> {
+    let mut w = world(0, 0.0, with_info, 0, 0xfeed);
+    w.push((BODY + 0xaa, vec![kind]));
+    w.push((INFO + 0xbc, le(count as u32)));
+    w.push((INFO + 0xc0, le(SECTIONS_AT)));
+    for (i, &f) in flags.iter().enumerate() {
+        w.push((SECTIONS_AT + 0x38 * i as u32 + 4, vec![f]));
+    }
+    w
+}
+
+#[test]
+fn the_typed_destruction_matches_the_lifted_one() {
+    let stubs = [
+        Stub::new(DEPLETE, 4, 16, 0x1111),
+        Stub::new(SECTION_EFFECT, 5, 20, 0x2222),
+        Stub::new(UNIT_DESTROYED, 1, 4, 0x3333),
+        Stub::new(DETACH_CHILDREN, 1, 4, 0x4444),
+        Stub::new(FINISH, 1, 4, 0x5555_6666),
+    ];
+    for kind in [0u8, 1, 0xff] {
+        for with_info in [false, true] {
+            for (flags, count) in [(&[][..], 0i32), (&[8u8][..], 1), (&[0u8, 8, 0xf7, 0xff][..], 4), (&[8u8, 8][..], -1), (&[0u8][..], 1)] {
+                let w = destroyed_world(kind, flags, count, with_info);
+                let case = Case {
+                    point: points::DAMAGE_DESTROYED.base,
+                    writes: &w,
+                    regs: Regs { eax: 0xdead_beef, ecx: 0x1234, edx: 0x5678, ebx: 9, ebp: 10, esi: 11, edi: 12, ..Default::default() },
+                    stack: &[OBJECT],
+                    stubs: &stubs,
+                    watch: &[(BODY + 0xaa, 1)],
+                };
+                let name = format!("d6bc0 kind {kind} info {with_info} flags {flags:?} count {count}");
+                if !check(&name, &case, &destroyed_entry_fn) {
                     return;
                 }
             }
