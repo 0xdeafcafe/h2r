@@ -19,7 +19,6 @@
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
-//! | `c4970` | `ecx` unit | `al` |
 //! | `b9fc0` | `eax` unit, `esi` forward out, `edi` up out | |
 //! | `1420f0` | `eax` up, `ecx` forward, `edx` matrix out, `esi` the constant vector | |
 //! | `11d000` | `eax` out, `ecx` forward | |
@@ -29,10 +28,8 @@
 //! | `bba20` | `eax` unit | |
 //! | `d0d20` | `eax` unit | |
 //! | `d0080` | `eax` unit, `esi` the unit's `desired_facing` | |
-//! | `10f5f0` | `eax` linked | `eax` name |
-//! | `c7070` | `ecx` linked | `al` |
 //! | `10f720` | `eax` linked, stack: 1 | `eax` |
-//! | `1143d0`, `f42f0`, `cc380` | `eax` unit | `al` |
+//! | `1143d0` | `eax` unit | `al` |
 //! | `1c9c80` | `eax` unit, `edx` source, stack: word, amount, 0, 1 | |
 //! | `cffc0` | `edi` unit | |
 //! | `e6fe0` | `eax` unit, `ecx` state | `al` |
@@ -48,7 +45,6 @@
 //! | `20fd50` | `eax` unit, `ecx` sound | |
 //! | `d0c10` | `ebx` unit | |
 //! | `e68c0` | `ecx` state, stack: unit | |
-//! | `e4050` | `eax` unit | `al` |
 //! | `d1080` | `eax` unit, stack: `&frame`, `&gains` | `al`; the frame |
 //! | `113da0`, `113df0` | `eax` unit | `al` |
 //! | `113d20`, `113d60` | `eax` unit, stack: the half | |
@@ -58,6 +54,13 @@
 //! | `100430` | stack: weapon, flags, value | |
 //! | `d1540` | stack: unit | |
 //! | `138880` | none | `al` |
+//!
+//! The leaves `c4970` (with `c48f0`), `cc380`, `10f5f0`, `c7070`, `f42f0`
+//! and `e4050` are typed methods of the kinds' records
+//! (`sim_objects::kinds::{unit, biped}`); the host answers only the tag
+//! data and image constants they read. Their guest bodies stay in the lift
+//! for the callers outside this update (the vehicle's update, the
+//! register-level `unit_anim` and `unit_state`).
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_*.c`.
 
@@ -82,7 +85,6 @@ pub const LABEL: &str = "units: typed";
 pub const REPLACED: [&points::Point; 3] =
     [&points::UNIT_UPDATE, &points::UNIT_MOVEMENT, &points::UNIT_ANIMATION_STATE];
 
-const CLAMP_RUNS: u32 = 0x000c_4970;
 const UNIT_FRAME: u32 = 0x000b_9fc0;
 const FRAME_MATRIX: u32 = 0x0014_20f0;
 const PERPENDICULAR: u32 = 0x0011_d000;
@@ -104,6 +106,13 @@ const VECTOR_88: u32 = 0x0046_8788;
 const VECTOR_B0: u32 = 0x0046_87b0;
 const CLAMP_THRESHOLD: u32 = 0x0045_dbd8;
 const BYTE_SCALE: u32 = 0x0045_dc38;
+/// The five names `c7070` compares an animation overlay with.
+const LINK_NAMES: u32 = 0x0046_7430;
+/// The ramp limits `f42f0` picks by the ramp's kind.
+const RAMP_SHORT: u32 = 0x0046_78c0;
+const RAMP_LONG: u32 = 0x0046_78bc;
+/// The landing delay `e4050` waits for, in seconds.
+const LANDING_SECONDS: u32 = 0x0045_df20;
 const INJURY: u32 = 0x001c_9c80;
 const DELAY_ENDED: u32 = 0x000c_ffc0;
 const STATE_TEST: u32 = 0x000e_6fe0;
@@ -119,17 +128,12 @@ const SOUND_STEP: u32 = 0x0020_d570;
 const SOUND_END: u32 = 0x0020_fd50;
 const CONTROL_BEGIN: u32 = 0x000d_0c10;
 const STATE_SET: u32 = 0x000e_68c0;
-const ALIVE_TEST: u32 = 0x000e_4050;
 const CONTROL_FRAME: u32 = 0x000d_1080;
 const VIEW_TEST: u32 = 0x0013_8880;
 const CONTROL_READ: u32 = 0x000d_0d20;
 const SEAT_FACING: u32 = 0x000d_0080;
-const LINK_NAME: u32 = 0x0010_f5f0;
-const LINK_TEST: u32 = 0x000c_7070;
 const LINK_STATE: u32 = 0x0010_f720;
 const F1143D0: u32 = 0x0011_43d0;
-const F42F0: u32 = 0x000f_42f0;
-const CC380: u32 = 0x000c_c380;
 const VECTOR_A4: u32 = 0x0046_87a4;
 const VECTOR_A8: u32 = 0x0046_87a8;
 const RATE_SCALE: u32 = 0x0045_dc20;
@@ -407,9 +411,21 @@ impl UnitHost for UnitCalls {
         self.u16_at(at.wrapping_add(0x24)) as i16
     }
     fn seat_is_primary(&self, vehicle: Datum, seat: i16) -> bool {
+        (self.seat_flags(vehicle, seat) >> 0xb) & 1 != 0
+    }
+    fn seat_flags(&self, vehicle: Datum, seat: i16) -> u32 {
         let seats = self.u32_at(self.tag_data(vehicle).wrapping_add(0x1cc));
         let at = seats.wrapping_add((i32::from(seat) as u32).wrapping_mul(0xb0));
-        (self.u32_at(at) >> 0xb) & 1 != 0
+        self.u32_at(at)
+    }
+    fn link_names(&self) -> [u32; 5] {
+        std::array::from_fn(|n| self.u32_at(LINK_NAMES + 4 * n as u32))
+    }
+    fn ramp_limits(&self) -> (f32, f32) {
+        (self.f32_at(RAMP_SHORT), self.f32_at(RAMP_LONG))
+    }
+    fn landing_seconds(&self) -> f32 {
+        self.f32_at(LANDING_SECONDS)
     }
     fn camo_blend_rate(&self) -> f32 {
         self.f32_at(CAMO_BLEND_RATE)
@@ -594,9 +610,6 @@ impl UnitHost for UnitCalls {
     async fn state_set(&mut self, unit: Datum, n: u32) {
         self.callout("unit state set e68c0", GuestCall::new(STATE_SET).ecx(n).args([unit.raw()])).await;
     }
-    async fn unit_alive_test(&mut self, unit: Datum) -> bool {
-        self.callout("unit test e4050", GuestCall::new(ALIVE_TEST).eax(unit.raw())).await.eax as u8 != 0
-    }
     async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame> {
         // `d1080` fills the gains and limits (five floats) and, right
         // after them, the frame (thirteen), as the retail frame has them.
@@ -628,23 +641,11 @@ impl UnitHost for UnitCalls {
         let at = self.body(unit).wrapping_add((sim_objects::ObjectCore::SIZE as u32) + UnitPart::DESIRED_FACING.offset);
         self.callout("unit seat facing d0080", GuestCall::new(SEAT_FACING).eax(unit.raw()).esi(at)).await;
     }
-    async fn link_name(&mut self, linked: Datum) -> u32 {
-        self.callout("linked unit name 10f5f0", GuestCall::new(LINK_NAME).eax(linked.raw())).await.eax
-    }
-    async fn link_test(&mut self, linked: Datum) -> bool {
-        self.callout("linked unit test c7070", GuestCall::new(LINK_TEST).ecx(linked.raw())).await.eax as u8 != 0
-    }
     async fn link_state(&mut self, linked: Datum) -> u32 {
         self.callout("linked unit state 10f720", GuestCall::new(LINK_STATE).eax(linked.raw()).args([1])).await.eax
     }
     async fn unit_1143d0(&mut self, unit: Datum) -> bool {
         self.callout("unit 1143d0", GuestCall::new(F1143D0).eax(unit.raw())).await.eax as u8 != 0
-    }
-    async fn unit_f42f0(&mut self, unit: Datum) -> bool {
-        self.callout("unit f42f0", GuestCall::new(F42F0).eax(unit.raw())).await.eax as u8 != 0
-    }
-    async fn unit_cc380(&mut self, unit: Datum) -> bool {
-        self.callout("unit cc380", GuestCall::new(CC380).eax(unit.raw())).await.eax as u8 != 0
     }
     async fn unit_113da0(&mut self, unit: Datum) -> bool {
         self.callout("unit 113da0", GuestCall::new(F113DA0).eax(unit.raw())).await.eax as u8 != 0
@@ -700,9 +701,6 @@ impl UnitHost for UnitCalls {
     }
     fn byte_scale(&self) -> f32 {
         self.f32_at(BYTE_SCALE)
-    }
-    async fn clamp_runs(&mut self, unit: Datum) -> bool {
-        self.callout("unit clamp test c4970", GuestCall::new(CLAMP_RUNS).ecx(unit.raw())).await.eax as u8 != 0
     }
     async fn unit_frame(&mut self, unit: Datum) -> ([f32; 3], [f32; 3]) {
         let s = Scratch::new(&self.cx, 32);
@@ -795,12 +793,10 @@ pub async fn movement_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(did), 4))
 }
 
-/// The guest functions the typed movement calls out to: the clamp's test,
-/// the unit's frame, the matrix, the perpendicular, the world turn, the
+/// The guest functions the typed movement calls out to: the unit's frame, the matrix, the perpendicular, the world turn, the
 /// angle, the projection and the wake. (The other callouts' targets are
 /// declared by the engine's lists.)
 pub const GUEST_CALLS: &[u32] = &[
-    CLAMP_RUNS,
     UNIT_FRAME,
     FRAME_MATRIX,
     PERPENDICULAR,

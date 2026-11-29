@@ -5,6 +5,7 @@ use guest_layout::Datum;
 
 use super::{UnitHost, rec, rec_mut};
 use crate::ObjectCore;
+use crate::biped_leaves::seconds_to_ticks;
 use crate::unit_part::UnitPart;
 
 /// Unit flags bit 1: the unit is driven by its own control.
@@ -46,6 +47,13 @@ fn flags_of<H: UnitHost>(h: &H, unit: Datum) -> u32 {
 
 fn set_flags<H: UnitHost>(h: &mut H, unit: Datum, f: u32) {
     rec_mut(h.table_mut(), "seats", unit.raw()).set_unit_field(UnitPart::FLAGS, f);
+}
+
+/// `e4050`: the biped's landing test, with the delay in ticks the image's
+/// seconds make at the tick rate.
+fn landing<H: UnitHost>(h: &H, unit: Datum) -> bool {
+    let (rate, seconds) = (h.tick_rate(), h.landing_seconds());
+    rec(h.table(), "refresh", unit.raw()).biped_landing(|| seconds_to_ticks(rate, seconds))
 }
 
 /// `c5eb0`: nothing for a definition with its unpowered bit (definition
@@ -142,7 +150,7 @@ pub async fn refresh<H: UnitHost>(h: &mut H, unit: Datum) {
         let r = rec(h.table(), "refresh", unit.raw());
         (r.field(ObjectCore::DAMAGE_FLAGS) & DEAD != 0, r.field(ObjectCore::BODY_KIND))
     };
-    let skip = dead && (kind != 0 || !h.unit_alive_test(unit).await);
+    let skip = dead && (kind != 0 || !landing(h, unit));
     let frame = h.control_frame(unit).await;
     match frame {
         Some(frame) if !skip => respond(h, unit, &frame).await,

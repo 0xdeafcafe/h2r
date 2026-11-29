@@ -5,6 +5,7 @@
 use guest_layout::Datum;
 
 use super::{UnitHost, fistp, rec, rec_mut};
+use crate::kinds::unit::driver_has_actor;
 use crate::unit_part::UnitPart;
 use crate::{ObjectCore, ObjectRecord};
 
@@ -95,7 +96,11 @@ pub async fn control<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
 
     // The ramp.
     let ramp_kind = rec(h.table(), "control", u).field(ObjectCore::BODY_KIND) == RAMP_KIND;
-    let up = if ramp_kind && h.unit_f42f0(unit).await {
+    let held = ramp_kind && {
+        let (short, long) = h.ramp_limits();
+        rec(h.table(), "control", u).vehicle_ramp_held(h.tick_seconds(), short, long)
+    };
+    let up = if held {
         true
     } else {
         rec(h.table(), "control", u).unit_field(UnitPart::CONTROL_FLAGS) & RAMP_UP != 0
@@ -141,7 +146,7 @@ pub async fn control<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
         x1 = if not_above(d4, a) { dc } else { a / d4 * dc };
         x0 = (a + x1) * de / (dc + x2);
     }
-    if h.unit_cc380(unit).await {
+    if driver_has_actor(h.table(), unit) {
         x0 = h.small();
     }
     let r = rec_mut(h.table_mut(), "control", u);
@@ -191,6 +196,13 @@ fn timed<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     true
 }
 
+/// A linked unit's overlay name (`10f5f0`) and whether it is one of the
+/// image's five (`c7070`).
+fn overlay<H: UnitHost>(h: &H, linked: Datum) -> (u32, bool) {
+    let r = rec(h.table(), "control", linked.raw());
+    (r.animation_overlay_name(), r.animation_overlay_is(&h.link_names()))
+}
+
 /// The two linked units, the driver then the gunner, lend the unit their
 /// control; a high control flag stamps the game time. Answers whether
 /// anything was lent or stamped.
@@ -200,8 +212,8 @@ async fn links<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
 
     let driver = rec(h.table(), "control", u).unit_field(UnitPart::DRIVER);
     if !driver.is_none() && !damaged(rec(h.table(), "control", u)) {
-        let name = h.link_name(driver).await;
-        let lend = if h.link_test(driver).await {
+        let (name, listed) = overlay(h, driver);
+        let lend = if listed {
             let state = h.link_state(driver).await;
             let player = !rec(h.table(), "control", driver.raw()).unit_field(UnitPart::PLAYER).is_none();
             if !player || h.player_globals_flag() { state == 1 } else { state != 2 }
@@ -229,10 +241,10 @@ async fn links<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
 
     let gunner = rec(h.table(), "control", u).unit_field(UnitPart::GUNNER);
     if !gunner.is_none() && !damaged(rec(h.table(), "control", u)) && h.unit_1143d0(unit).await {
-        let name = h.link_name(gunner).await;
+        let (name, listed) = overlay(h, gunner);
         // `held` and `idle`: the two bytes the tests leave.
         let (mut held, mut idle) = (false, false);
-        if h.link_test(gunner).await {
+        if listed {
             let state = h.link_state(gunner).await;
             idle = state == 2 || state == 0;
         } else {

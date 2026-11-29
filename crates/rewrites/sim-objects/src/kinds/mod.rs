@@ -1,0 +1,14 @@
+//! The kinds' typed methods (docs/engine/sim-world-design.md, "Stores"):
+//! what retail's per-type functions compute, written as methods of the
+//! kind's record ([`ObjectRecord`](crate::ObjectRecord)) over the kind's
+//! part, with no guest address or register. A method here replaces the
+//! guest function its doc names; the host answers only what lives outside
+//! the object table (the image's constants, the tag data).
+//!
+//! | Module | Kind | Functions |
+//! |---|---|---|
+//! | [`unit`] | unit (shared by the biped and the vehicle) | `c4970`, `c48f0`, `cc380`, `10f5f0`, `c7070`, `f42f0` |
+//! | [`biped`] | biped | `e4050` |
+
+pub mod biped;
+pub mod unit;
