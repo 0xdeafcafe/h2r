@@ -46,6 +46,8 @@ sequenceDiagram
 | Export | Answers |
 |---|---|
 | `h2w_inspect_iso(handle)` | `DiscReport`: the XBE, each map, the files that didn't read |
+| `h2w_iso_list(handle)` | `IsoListing`: the files, the XBE, and the maps still to read; the page reads each with `h2w_iso_map` to show progress |
+| `h2w_iso_map(handle, path)` | `MapReport` for one map inside the image |
 | `h2w_inspect_xbe(handle, path)` | `XbeReport` |
 | `h2w_inspect_map(handle, path)` | `MapReport`: name, kind, scenario, tag count per group |
 | `h2w_map_tags(handle, path)` | every tag's group and name; `path` empty for a loose map, else the map's path in the image |

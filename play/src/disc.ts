@@ -38,20 +38,44 @@ export interface Opened {
 
 type Held<R> = { handle: number; report: R };
 
-export async function open(files: readonly File[]): Promise<Opened> {
+/** Where an open has got to: the step, maps read of all, and the file on now. */
+export interface Progress {
+  step: "starting" | "executable" | "maps";
+  done: number;
+  total: number;
+  current: string;
+}
+
+type Listing = Omit<DiscReport, "source" | "maps"> & { maps: { path: string; bytes: number }[] };
+
+export async function open(files: readonly File[], progress: (p: Progress) => void = () => {}): Promise<Opened> {
   await ask({ op: "forget" });
   const p = pick(files);
   if (p.kind === "none") throw new Error(p.why);
+  progress({ step: "starting", done: 0, total: 0, current: p.kind === "iso" ? p.image.name : "" });
   if (p.kind === "iso") {
-    const { handle, report } = await ask<Held<Omit<DiscReport, "source">>>({ op: "iso", file: p.image });
+    progress({ step: "executable", done: 0, total: 0, current: "default.xbe" });
+    const { handle, report: l } = await ask<Held<Listing>>({ op: "isoList", file: p.image });
+    const maps: MapReport[] = [];
+    const problems = [...l.problems];
+    for (const [i, m] of l.maps.entries()) {
+      progress({ step: "maps", done: i, total: l.maps.length, current: m.path.split("/").pop() ?? m.path });
+      try {
+        maps.push(await ask<MapReport>({ op: "isoMap", handle, path: m.path }));
+      } catch (e) {
+        problems.push({ path: m.path, error: (e as Error).message });
+      }
+    }
+    progress({ step: "maps", done: l.maps.length, total: l.maps.length, current: "" });
     return {
-      report: { ...report, source: "iso" },
+      report: { source: "iso", partition_offset: l.partition_offset, files: l.files, xbe: l.xbe, maps, problems },
       tags: (m) => ask<TagRow[]>({ op: "tags", handle, inside: m.path }),
     };
   }
   const problems: Problem[] = [];
   let xbe: XbeReport | null = null;
   if (p.xbe) {
+    progress({ step: "executable", done: 0, total: 0, current: pathOf(p.xbe) });
     try {
       xbe = (await ask<Held<XbeReport>>({ op: "xbe", file: p.xbe, path: pathOf(p.xbe) })).report;
     } catch (e) {
@@ -60,7 +84,8 @@ export async function open(files: readonly File[]): Promise<Opened> {
   }
   const maps: MapReport[] = [];
   const handles = new Map<string, number>();
-  for (const f of p.maps) {
+  for (const [i, f] of p.maps.entries()) {
+    progress({ step: "maps", done: i, total: p.maps.length, current: f.name });
     try {
       const { handle, report } = await ask<Held<MapReport>>({ op: "map", file: f, path: pathOf(f) });
       maps.push(report);
@@ -69,6 +94,7 @@ export async function open(files: readonly File[]): Promise<Opened> {
       problems.push({ path: pathOf(f), error: (e as Error).message });
     }
   }
+  progress({ step: "maps", done: p.maps.length, total: p.maps.length, current: "" });
   return {
     report: { source: "folder", partition_offset: 0, files: files.length, xbe, maps, problems },
     tags: (m) => ask<TagRow[]>({ op: "tags", handle: handles.get(m.path)! }),

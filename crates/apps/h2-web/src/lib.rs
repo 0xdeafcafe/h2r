@@ -148,6 +148,23 @@ mod exports {
         answer(report::iso(|| PageFile::new(handle)))
     }
 
+    /// The disc image `handle`'s files, executable and maps still to read.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_iso_list(handle: u32) -> u32 {
+        answer(report::iso_list(PageFile::new(handle)))
+    }
+
+    /// The map at `path` inside the disc image `handle`.
+    ///
+    /// # Safety
+    /// `path_ptr..+path_len` is from `h2w_alloc`.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_iso_map(handle: u32, path_ptr: *const u8, path_len: u32) -> u32 {
+        // SAFETY: the caller's contract.
+        let path = unsafe { arg(path_ptr, path_len) };
+        answer(report::iso_map(|| PageFile::new(handle), &path))
+    }
+
     /// The report on the loose XBE `handle`, named `path`.
     ///
     /// # Safety

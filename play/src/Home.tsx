@@ -6,7 +6,8 @@
 
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { listNav } from "./nav";
-import { open, type Opened } from "./disc";
+import { open, type Opened, type Progress } from "./disc";
+import { check } from "./report";
 import { Report } from "./Report";
 
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
@@ -21,6 +22,7 @@ export function Home() {
   const [opened, setOpened] = createSignal<Opened | null>(null);
   const [report, setReport] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
+  const [prog, setProg] = createSignal<Progress | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
   const [drag, setDrag] = createSignal(false);
 
@@ -37,13 +39,15 @@ export function Home() {
     if (!files.length) return;
     setErr(null);
     setBusy(what);
+    setProg(null);
     try {
-      setOpened(await open(files));
+      setOpened(await open(files, setProg));
       nav.setSel(0);
     } catch (e) {
       setErr((e as Error).message);
     } finally {
       setBusy(null);
+      setProg(null);
     }
   }
 
@@ -67,6 +71,20 @@ export function Home() {
     paused: () => busy() !== null || report(),
   });
 
+  const pct = () => {
+    const p = prog();
+    if (!p || p.step !== "maps" || p.total === 0) return 100;
+    return Math.round((p.done / p.total) * 100);
+  };
+  const stepText = () => {
+    const p = prog();
+    if (!p) return "Starting";
+    if (p.step === "starting") return p.current ? `Opening ${p.current}` : "Opening";
+    if (p.step === "executable") return "Reading the executable";
+    if (p.done >= p.total) return "Done";
+    return `Map ${p.done + 1} of ${p.total} · ${p.current}`;
+  };
+
   const sub = () => {
     const x = opened()?.report.xbe;
     if (x) return `${x.title_name} · ${x.title_id}`;
@@ -89,7 +107,14 @@ export function Home() {
             <span class="land-mark">h2r</span>
             <span class="land-disc">{sub()}</span>
           </header>
-          <ul role="listbox">
+          <Show when={busy()}>
+            <div class="load" role="status" aria-live="polite">
+              <p class="load-what">{busy()}</p>
+              <div class="load-bar"><i style={{ width: `${pct()}%` }} classList={{ sweep: !prog() || prog()!.step !== "maps" }} /></div>
+              <p class="load-file">{stepText()}</p>
+            </div>
+          </Show>
+          <ul role="listbox" classList={{ dim: !!busy() }}>
             <For each={items()}>
               {(it, i) => (
                 <li
@@ -105,8 +130,14 @@ export function Home() {
               )}
             </For>
           </ul>
-          <p class="land-hint">{busy() ? `${busy()}…` : items()[nav.sel()]?.hint}</p>
+          <p class="land-hint">{busy() ? "" : items()[nav.sel()]?.hint}</p>
           <Show when={err()}><p class="land-err" role="alert">{err()}</p></Show>
+          <Show when={opened() && !busy()}>
+            <ul class="checks">
+              <For each={check(opened()!.report)}>{(c) => <li classList={{ bad: !c.ok }}>{c.ok ? "✓" : "!"} {c.text}</li>}</For>
+            </ul>
+          </Show>
+          <Show when={!opened() && !busy()}><p class="land-drop">or drop a disc image anywhere</p></Show>
         </nav>
         <footer class="land-foot">
           <span><b class="btn-a">A</b> select</span>
