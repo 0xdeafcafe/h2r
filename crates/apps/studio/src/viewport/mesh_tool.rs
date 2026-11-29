@@ -1,0 +1,276 @@
+//! Edit mode on a picture of the level (docs/editor/modeling.md, "The
+//! tools in the window"): while a Modeling target is in edit mode, the
+//! pointer the viewport and the Game panel's picture share
+//! ([`super::tools`]) selects its vertices, edges or faces (a click, a
+//! box drag, a double-click for the loop), the keymap applies its ops,
+//! and the overlay draws the selection over the picture. The values are
+//! `app::mesh_tool`'s; this reads the mouse and the keys and draws.
+
+use dear_imgui_rs::{Key, Ui};
+use geometry_edit::Target;
+use geometry_edit::mesh_edit::{EdgeId, SelectMode};
+use scenario_edit::geometry::Camera;
+
+use super::{GizmoOp, GizmoSurface, Pointer, Press, ViewportView};
+use crate::app::mesh_tool::{self, Dispatch, Grab, KEYMAP, ToolKey};
+use crate::app::modeling::{self, ModelAction};
+use crate::app::{Action, App};
+
+/// A drag shorter than this on both axes, in the picture's 0..1, is a
+/// click.
+const CLICK_SLACK: f32 = 0.008;
+
+const WIRE: [f32; 4] = [0.05, 0.05, 0.05, 0.55];
+const DOT: [f32; 4] = [0.05, 0.05, 0.05, 0.9];
+const SELECTED: [f32; 4] = [1.0, 0.6, 0.1, 1.0];
+const SELECTED_FACE: [f32; 4] = [1.0, 0.6, 0.1, 0.3];
+const NORMAL: [f32; 4] = [0.2, 0.85, 0.95, 0.9];
+const BOX: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
+const HINT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
+
+/// What edit mode keeps between frames.
+#[derive(Debug, Default)]
+pub struct MeshInput {
+    /// Where the left button went down, and on which picture: a release
+    /// there is a click or the end of a box.
+    down: Option<(GizmoSurface, [f32; 2])>,
+    /// The edge under the cursor, and the picture it is on: a loop cut
+    /// goes through it.
+    hover: Option<(GizmoSurface, EdgeId)>,
+    /// Each surface's gizmo matrix while it is dragged.
+    pub(super) gizmo: [Option<[f32; 16]>; 2],
+    /// A gizmo drag has applied a step that is not sealed yet.
+    pub(super) dragging: bool,
+    /// Why the last command did nothing, drawn on the picture.
+    hint: Option<String>,
+}
+
+/// The target in edit mode, when its mesh is open.
+pub(crate) fn mesh_target(app: &App) -> Option<Target> {
+    let session = &app.modeling.session;
+    session.active.filter(|t| session.mesh(*t).is_some())
+}
+
+/// The ImGui key a chord of the keymap names.
+fn imgui_key(name: &str) -> Option<Key> {
+    Some(match name {
+        "1" => Key::Key1,
+        "2" => Key::Key2,
+        "3" => Key::Key3,
+        "A" => Key::A,
+        "B" => Key::B,
+        "D" => Key::D,
+        "E" => Key::E,
+        "F" => Key::F,
+        "G" => Key::G,
+        "I" => Key::I,
+        "J" => Key::J,
+        "L" => Key::L,
+        "M" => Key::M,
+        "R" => Key::R,
+        "S" => Key::S,
+        "T" => Key::T,
+        "X" => Key::X,
+        "Delete" => Key::Delete,
+        "=" => Key::Equal,
+        "-" => Key::Minus,
+        _ => return None,
+    })
+}
+
+fn inside(uv: [f32; 2]) -> bool {
+    uv.iter().all(|c| (0.0..=1.0).contains(c))
+}
+
+impl ViewportView {
+    /// The edge under the cursor on either picture.
+    pub(crate) fn mesh_hover(&self) -> Option<EdgeId> {
+        self.mesh.hover.map(|(_, e)| e)
+    }
+
+    /// One command of edit mode on `target`, from a key or a panel
+    /// button: its ops as one undo step, or the gizmo's operation.
+    pub(crate) fn mesh_command(&mut self, app: &App, target: Target, key: ToolKey, actions: &mut Vec<Action>) {
+        let Some(mesh) = app.modeling.session.mesh(target) else {
+            return;
+        };
+        match mesh_tool::key_ops(key, &app.modeling.tool.params, mesh, self.mesh_hover()) {
+            Ok(Dispatch::Ops(ops)) => {
+                self.mesh.hint = None;
+                actions.extend(modeling::step(target, ops));
+                // What an extrude or a copy made is selected: the gizmo
+                // moves it next.
+                if matches!(key, ToolKey::Extrude | ToolKey::Duplicate) {
+                    self.op = GizmoOp::Translate;
+                }
+            }
+            Ok(Dispatch::Gizmo(grab)) => {
+                self.mesh.hint = None;
+                self.op = match grab {
+                    Grab::Move => GizmoOp::Translate,
+                    Grab::Rotate => GizmoOp::Rotate,
+                    Grab::Scale => GizmoOp::Scale,
+                };
+            }
+            Err(why) => self.mesh.hint = Some(why),
+        }
+    }
+
+    /// The keymap, while a target is in edit mode: each chord pressed
+    /// this frame runs its command. Returns whether edit mode has the
+    /// keys, so the scenario's own (W, E, R, X, F, Delete) stand down.
+    pub(crate) fn mesh_keys(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
+        let Some(target) = mesh_target(app) else {
+            return false;
+        };
+        if self.looking() {
+            return true;
+        }
+        let io = ui.io();
+        let held = (io.key_ctrl() || io.key_super(), io.key_shift(), io.key_alt());
+        if held == (false, false, false) && ui.is_key_pressed_with_repeat(Key::Tab, false) {
+            actions.push(Action::Model(ModelAction::Close(target)));
+            return true;
+        }
+        for (chord, key) in KEYMAP {
+            if (chord.ctrl, chord.shift, chord.alt) == held
+                && imgui_key(chord.key).is_some_and(|k| ui.is_key_pressed_with_repeat(k, false))
+            {
+                self.mesh_command(app, target, key, actions);
+            }
+        }
+        true
+    }
+
+    /// The pointer on one picture while `target` is in edit mode: a
+    /// click selects the element under it, a drag the elements in its
+    /// box, a double-click the loop through the edge under it; Ctrl/Cmd
+    /// adds to the selection (a click toggles).
+    pub(crate) fn mesh_input(
+        &mut self,
+        app: &App,
+        target: Target,
+        surface: GizmoSurface,
+        pointer: &Pointer,
+        press: Press,
+        actions: &mut Vec<Action>,
+    ) {
+        let Some(mesh) = app.modeling.session.mesh(target) else {
+            return;
+        };
+        if inside(pointer.uv) {
+            self.mesh.hover = mesh_tool::pick(mesh, SelectMode::Edge, &pointer.ray).map(|e| (surface, EdgeId(e)));
+        } else if self.mesh.hover.is_some_and(|(s, _)| s == surface) {
+            self.mesh.hover = None;
+        }
+        if press.cancel {
+            self.mesh.down = None;
+            return;
+        }
+        if press.double {
+            self.mesh.down = None;
+            if let Some((_, edge)) = self.mesh.hover.filter(|(s, _)| *s == surface) {
+                let ops = mesh_tool::loop_ops(mesh, edge, false, press.extend);
+                if !ops.is_empty() {
+                    actions.extend(modeling::step(target, ops));
+                }
+            }
+            return;
+        }
+        if press.pressed {
+            self.mesh.down = Some((surface, pointer.uv));
+        }
+        if press.released
+            && let Some((from_surface, from)) = self.mesh.down
+            && from_surface == surface
+        {
+            self.mesh.down = None;
+            let to = pointer.uv;
+            let dragged = (to[0] - from[0]).abs() > CLICK_SLACK || (to[1] - from[1]).abs() > CLICK_SLACK;
+            let ops = if dragged {
+                mesh_tool::box_ops(mesh, &pointer.camera, pointer.aspect, from, to, press.extend)
+            } else {
+                mesh_tool::click_ops(mesh, &pointer.ray, press.extend)
+            };
+            if !ops.is_empty() {
+                actions.extend(modeling::step(target, ops));
+            }
+        }
+    }
+
+    /// The overlay on one picture drawn by `camera`: the edit mesh's
+    /// wire, its selection by mode, the normals when on, the box being
+    /// dragged, and the last command's refusal.
+    pub(crate) fn mesh_overlay(
+        &self,
+        ui: &Ui,
+        app: &App,
+        surface: GizmoSurface,
+        camera: &Camera,
+        origin: [f32; 2],
+        size: [f32; 2],
+    ) {
+        let Some(target) = mesh_target(app) else {
+            return;
+        };
+        let Some(mesh) = app.modeling.session.mesh(target) else {
+            return;
+        };
+        let aspect = size[0] / size[1].max(1.0);
+        let o = mesh_tool::overlay(mesh, &app.modeling.tool.overlays);
+        let px = |p: [f32; 3]| {
+            camera
+                .project(p, aspect)
+                .map(|s| [origin[0] + s[0] * size[0], origin[1] + s[1] * size[1]])
+        };
+        let list = ui.get_window_draw_list();
+        let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
+        for [a, b] in &o.wire {
+            if let (Some(a), Some(b)) = (px(*a), px(*b)) {
+                list.add_line(a, b, WIRE).thickness(1.0).build();
+            }
+        }
+        for p in &o.dots {
+            if let Some(p) = px(*p) {
+                list.add_circle(p, 2.0, DOT).filled(true).build();
+            }
+        }
+        for face in &o.faces {
+            let corners: Option<Vec<[f32; 2]>> = face.iter().map(|p| px(*p)).collect();
+            if let Some(c) = corners {
+                for k in 1..c.len().saturating_sub(1) {
+                    list.add_triangle(c[0], c[k], c[k + 1], SELECTED_FACE).filled(true).build();
+                }
+            }
+        }
+        for [a, b] in &o.edges {
+            if let (Some(a), Some(b)) = (px(*a), px(*b)) {
+                list.add_line(a, b, SELECTED).thickness(2.0).build();
+            }
+        }
+        for p in &o.verts {
+            if let Some(p) = px(*p) {
+                list.add_circle(p, 3.5, SELECTED).filled(true).build();
+            }
+        }
+        for [a, b] in &o.normals {
+            if let (Some(a), Some(b)) = (px(*a), px(*b)) {
+                list.add_line(a, b, NORMAL).thickness(1.0).build();
+            }
+        }
+        if let Some((down_on, from)) = self.mesh.down
+            && down_on == surface
+        {
+            let a = [origin[0] + from[0] * size[0], origin[1] + from[1] * size[1]];
+            let b = ui.io().mouse_pos();
+            let lo = [a[0].min(b[0]), a[1].min(b[1])];
+            let hi = [a[0].max(b[0]), a[1].max(b[1])];
+            if hi[0] - lo[0] > 2.0 || hi[1] - lo[1] > 2.0 {
+                list.add_rect(lo, hi, BOX).thickness(1.0).build();
+            }
+        }
+        if let Some(hint) = &self.mesh.hint {
+            list.add_text([origin[0] + 8.0, origin[1] + 8.0], HINT, hint);
+        }
+    }
+}

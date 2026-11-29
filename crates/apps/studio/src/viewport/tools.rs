@@ -1,0 +1,290 @@
+//! The viewport's editing tools, driven by a pointer on any picture of
+//! the level: Studio's viewport and the Game panel's picture of the game
+//! (docs/editor/game-view.md, "Editing in the panel"). Each surface turns
+//! its mouse into a [`Pointer`] (the camera its picture was drawn from
+//! and the ray under the cursor) and a [`Press`], and hands both to
+//! [`ViewportView::tool_input`]: select, place an entry or a ground label
+//! where the cursor meets the level, or draw a trigger volume there. The
+//! edits are actions on the document, so the paired game's sync carries
+//! them live. While a Modeling target is in edit mode the same pointer
+//! selects its vertices, edges and faces instead ([`super::mesh_tool`]).
+
+use std::collections::BTreeSet;
+
+use scenario_edit::volumes::Frame;
+use scenario_edit::{BlockKind, geometry};
+
+use super::{GizmoSurface, ViewportView, pick_click, snap_to_grid};
+use crate::app::{Action, App};
+
+/// Where a picture's cursor points: the camera the picture was drawn
+/// from (its yaw faces a new ground label) and the ray under the cursor.
+#[derive(Clone, Copy, Debug)]
+pub struct Pointer {
+    pub camera: geometry::Camera,
+    pub ray: geometry::Ray,
+    /// Where the cursor is on the picture (0..1, x right, y down; outside
+    /// that when it is off the picture), and the picture's aspect.
+    pub uv: [f32; 2],
+    pub aspect: f32,
+}
+
+impl Pointer {
+    /// The pointer at `uv` (0..1, x right, y down) on a picture `camera`
+    /// drew at `aspect`.
+    pub fn at(camera: geometry::Camera, uv: [f32; 2], aspect: f32) -> Self {
+        let ray = camera.ray(uv[0], uv[1], aspect);
+        Self {
+            camera,
+            ray,
+            uv,
+            aspect,
+        }
+    }
+}
+
+/// The left button on a picture this frame, as the tools read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Press {
+    /// Pressed on the picture, off any gizmo or handle, without Alt.
+    pub pressed: bool,
+    /// Released, anywhere: a volume drawn on this picture ends.
+    pub released: bool,
+    /// Ctrl/Cmd: a select adds to or takes from the selection.
+    pub extend: bool,
+    /// Escape: an armed tool goes back to select.
+    pub cancel: bool,
+    /// The press is the second of a double-click: in edit mode it selects
+    /// the loop through the edge under the cursor.
+    pub double: bool,
+}
+
+impl Press {
+    /// A click: pressed and released in one go.
+    pub fn click(extend: bool) -> Self {
+        Self {
+            pressed: true,
+            released: true,
+            extend,
+            cancel: false,
+            double: false,
+        }
+    }
+}
+
+/// The blocks the toolbar's Place menu offers, with its names for them.
+pub const PLACEABLE: [(BlockKind, &str); 9] = [
+    (BlockKind::StartingLocations, "Spawn point"),
+    (BlockKind::NetgameFlags, "Netgame flag"),
+    (BlockKind::NetgameEquipment, "Netgame equipment"),
+    (BlockKind::Weapons, "Weapon"),
+    (BlockKind::Equipment, "Equipment"),
+    (BlockKind::Vehicles, "Vehicle"),
+    (BlockKind::Scenery, "Scenery"),
+    (BlockKind::Machines, "Machine"),
+    (BlockKind::Crates, "Crate"),
+];
+
+/// The smallest side of a drawn trigger volume's footprint; a click
+/// without a drag draws [`CLICKED_SIDE`] square.
+const MIN_SIDE: f32 = 0.25;
+const CLICKED_SIDE: f32 = 2.0;
+/// A drawn volume's height above the lower of its two corners.
+const DRAWN_HEIGHT: f32 = 2.0;
+
+/// The trigger volume a drag from `from` to `to` on the level draws: an
+/// upright box whose footprint spans the two points (a click draws a
+/// small square round the point), [`DRAWN_HEIGHT`] tall over the lower.
+pub fn drawn_volume(from: geometry::Vec3, to: geometry::Vec3) -> Option<Frame> {
+    let d = [(to[0] - from[0]).abs(), (to[1] - from[1]).abs()];
+    let clicked = d[0] < MIN_SIDE && d[1] < MIN_SIDE;
+    let side = |d: f32| if clicked { CLICKED_SIDE } else { d.max(MIN_SIDE) };
+    let size = [side(d[0]), side(d[1]), DRAWN_HEIGHT + (to[2] - from[2]).abs()];
+    let centre = [0.5 * (from[0] + to[0]), 0.5 * (from[1] + to[1])];
+    let frame = Frame {
+        origin: [
+            centre[0] - 0.5 * size[0],
+            centre[1] - 0.5 * size[1],
+            from[2].min(to[2]),
+        ],
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        size,
+    };
+    frame.axes().map(|_| frame)
+}
+
+impl ViewportView {
+    /// Whether a tool other than select is armed: the next press places
+    /// or draws.
+    pub fn tool_armed(&self) -> bool {
+        self.placing.is_some() || self.placing_label.is_some() || self.drawing_volume
+    }
+
+    /// Back to select.
+    pub fn disarm(&mut self) {
+        self.placing = None;
+        self.placing_label = None;
+        self.drawing_volume = false;
+        self.volume_from = None;
+    }
+
+    /// Arm the Draw trigger volume tool.
+    pub fn arm_volume(&mut self) {
+        self.disarm();
+        self.drawing_volume = true;
+    }
+
+    /// Arm placing a new entry of `kind` (a copy of `like`, when given).
+    pub fn arm_place(&mut self, kind: BlockKind, like: Option<usize>) {
+        self.disarm();
+        self.placing = Some((kind, like));
+    }
+
+    /// The hint for the armed tool, or `None` for select.
+    pub fn tool_hint(&self) -> Option<String> {
+        if self.drawing_volume {
+            return Some("Drag on the level to draw a trigger volume · Esc cancels".into());
+        }
+        match (self.placing, self.placing_label) {
+            (Some((kind, _)), _) => Some(format!("Click the level to place {kind:?} · Esc cancels")),
+            (None, Some(label)) => Some(format!("Click the level to place {} · Esc cancels", label.text())),
+            (None, None) => None,
+        }
+    }
+
+    /// Where `pointer` meets the shown level, on the grid when snapping.
+    fn level_at(&self, app: &App, pointer: &Pointer) -> Option<geometry::Vec3> {
+        let at = app.session.surface_hit_visible(&pointer.ray, &app.layers)?;
+        Some(if self.snap.grid {
+            snap_to_grid(at, self.snap.grid_step)
+        } else {
+            at
+        })
+    }
+
+    /// The tools' frame on one surface: the armed tool acts on `press` at
+    /// `pointer`, else a press selects ([`pick_click`]). `linked` are the
+    /// placements a live object stands for on this surface (none on the
+    /// game's own picture, which draws every placement itself).
+    pub(crate) fn tool_input(
+        &mut self,
+        app: &mut App,
+        surface: GizmoSurface,
+        pointer: &Pointer,
+        press: Press,
+        linked: &BTreeSet<(BlockKind, usize)>,
+        actions: &mut Vec<Action>,
+    ) {
+        if press.cancel && self.tool_armed() {
+            self.disarm();
+            return;
+        }
+        if self.drawing_volume {
+            self.volume_input(app, surface, pointer, press, actions);
+            return;
+        }
+        // Edit mode: the pointer selects the open mesh's elements, not
+        // placements.
+        if !self.tool_armed()
+            && let Some(target) = super::mesh_tool::mesh_target(app)
+        {
+            self.mesh_input(app, target, surface, pointer, press, actions);
+            return;
+        }
+        if !press.pressed {
+            return;
+        }
+        // Placing a label: the flag goes where the cursor meets the level,
+        // facing the way the picture looks, as `scenario.add {block:
+        // "label"}` does.
+        if let Some(kind) = self.placing_label {
+            match self.level_at(app, pointer) {
+                Some(at) => {
+                    let (team, phase) = app
+                        .session
+                        .scenario()
+                        .map_or((0, 0), |s| crate::app::ground::next_team_phase(s, kind));
+                    actions.push(Action::PlaceLabelAt {
+                        kind,
+                        at,
+                        facing: pointer.camera.yaw,
+                        team,
+                        phase,
+                    });
+                    self.placing_label = None;
+                }
+                None => app.error("place it on the level: nothing is under the cursor"),
+            }
+            return;
+        }
+        // Placing: the new entry goes where the cursor meets the level.
+        if let Some((kind, like)) = self.placing {
+            match self.level_at(app, pointer) {
+                Some(at) => {
+                    actions.push(Action::PlaceAt(kind, like, at));
+                    self.placing = None;
+                }
+                None => app.error("place it on the level: nothing is under the cursor"),
+            }
+            return;
+        }
+        pick_click(app, &pointer.ray, press.extend, linked, actions);
+    }
+
+    /// Drawing a trigger volume: the press sets one corner on the level,
+    /// the release on the same surface the other, and the box between
+    /// them is added (and selected, so the gizmo's Scale resizes it).
+    fn volume_input(
+        &mut self,
+        app: &mut App,
+        surface: GizmoSurface,
+        pointer: &Pointer,
+        press: Press,
+        actions: &mut Vec<Action>,
+    ) {
+        let hit = self.level_at(app, pointer);
+        if press.pressed {
+            match hit {
+                Some(at) => self.volume_from = Some((surface, at)),
+                None => app.error("draw it on the level: nothing is under the cursor"),
+            }
+        }
+        if press.released
+            && let Some((from_surface, from)) = self.volume_from
+            && from_surface == surface
+        {
+            self.volume_from = None;
+            match drawn_volume(from, hit.unwrap_or(from)) {
+                Some(frame) => {
+                    actions.push(Action::AddVolume {
+                        frame: Some(frame),
+                        kill: false,
+                    });
+                    self.drawing_volume = false;
+                }
+                None => app.error("the drawn volume is not a box"),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_draws_the_box_between_its_corners() {
+        let f = drawn_volume([4.0, 1.0, 0.5], [1.0, 3.0, 0.5]).unwrap();
+        assert_eq!(f.origin, [1.0, 1.0, 0.5]);
+        assert_eq!(f.size, [3.0, 2.0, DRAWN_HEIGHT]);
+    }
+
+    #[test]
+    fn a_click_without_a_drag_draws_a_small_square_round_the_point() {
+        let f = drawn_volume([2.0, 2.0, 1.0], [2.05, 2.0, 1.0]).unwrap();
+        assert_eq!(f.size[..2], [CLICKED_SIDE, CLICKED_SIDE]);
+        let c = f.center().unwrap();
+        assert!((c[0] - 2.025).abs() < 1e-5 && (c[1] - 2.0).abs() < 1e-5, "{c:?}");
+    }
+}

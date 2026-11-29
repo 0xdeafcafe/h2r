@@ -2,10 +2,12 @@
 //! the picture ring (`play::picture`) to a texture and drawn above the
 //! session controls (docs/editor/game-view.md, "Attached mode").
 //!
-//! The game keeps its window and its input. With a pose Studio sent
-//! (Free and Editor cameras), the picture is edited like the viewport: a
-//! click selects what is under it and the viewport's gizmo is drawn over
-//! the selection (docs/editor/game-view.md, "Editing in the panel").
+//! With a pose Studio sent (Free and Editor cameras), the picture is
+//! edited like the viewport: the viewport's toolbar sits over it, and its
+//! tools (select, the gizmo, place, draw a trigger volume, delete,
+//! duplicate, what is shown) take the picture's clicks through the same
+//! code (`viewport::tools`) while the game does not hold the input
+//! (docs/editor/game-view.md, "Editing in the panel").
 
 use std::collections::BTreeSet;
 use std::time::Instant;
@@ -20,7 +22,7 @@ use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Picture, State, Stats};
 use crate::theme;
-use crate::viewport::{self, Gpu, ViewportView};
+use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView};
 
 struct Texture {
     texture: wgpu::Texture,
@@ -43,7 +45,8 @@ pub struct GameViewUi {
 impl GameViewUi {
     /// Draws the picture, or why there is none. `header` is the game's map,
     /// phase and the link plate's state.
-    /// `viewport` lends the picture its gizmo and its settings.
+    /// `viewport` lends the picture its tools, its gizmo and its
+    /// settings; `hint` is the status bar's.
     pub fn draw(
         &mut self,
         ui: &Ui,
@@ -51,6 +54,7 @@ impl GameViewUi {
         header: &str,
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
+        hint: &mut Option<String>,
     ) {
         let now = Instant::now();
         let Some(picture) = app.pairing.picture.as_mut() else {
@@ -76,6 +80,7 @@ impl GameViewUi {
             _ => {}
         }
         if let Some(texture) = self.upload(picture, gpu) {
+            toolbar(ui, app, viewport, hint);
             let (w, h) = self.texture.as_ref().map_or((1, 1), |t| t.size);
             let wide = ui.content_region_avail()[0].max(64.0);
             let size = [wide, wide * h as f32 / w as f32];
@@ -270,9 +275,36 @@ fn play_input(ui: &Ui, app: &mut App, hovered: bool) -> bool {
     false
 }
 
+/// The viewport's editing tools over the picture
+/// ([`super::toolbar::edit_tools`]): off while the game holds the input,
+/// and in Player, which has no pose to edit from.
+fn toolbar(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<String>) {
+    let off = !editable(app.pairing.input.captured(), app.pairing.view.drawn().is_some());
+    let disabled = ui.begin_disabled_with_cond(off);
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    let mut actions = Vec::new();
+    super::toolbar::edit_tools(ui, app, viewport, &mut actions, hint, right);
+    drop(disabled);
+    if off {
+        return;
+    }
+    super::dispatch_actions(app, actions);
+    if let Some(armed) = viewport.tool_hint()
+        && ui.is_window_hovered()
+    {
+        *hint = Some(armed);
+    }
+}
+
+/// Whether the picture's tools act: captured play keeps the mouse and
+/// keys, and only a pose Studio sent has a camera to aim them with.
+pub(crate) fn editable(captured: bool, posed: bool) -> bool {
+    !captured && posed
+}
+
 /// Editing in the picture, drawn from the pose Studio last sent: the
-/// gizmo over the selection, and a click that selects. In Player there
-/// is no pose to draw from, so the picture is only shown.
+/// gizmo over the selection, and the tools' presses. In Player there is
+/// no pose to draw from, so the picture is only shown.
 fn edit(
     ui: &Ui,
     app: &mut App,
@@ -290,29 +322,46 @@ fn edit(
     let aspect = size[0] / size[1].max(1.0);
     let camera = pose.camera(aspect);
     let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
+    // Edit mode's wire and selection, over the game's picture.
+    viewport.mesh_overlay(ui, app, GizmoSurface::Picture, &camera, origin, size);
     let io = ui.io();
-    let clicked = hovered
-        && !over
-        && !using
-        && !io.key_alt()
-        && ui.is_mouse_clicked(MouseButton::Left);
-    if clicked {
-        let m = io.mouse_pos();
-        let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
-        let extend = io.key_ctrl() || io.key_super();
-        click_picture(app, &camera, uv, aspect, extend);
-    }
+    let m = io.mouse_pos();
+    let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
+    let press = Press {
+        pressed: hovered
+            && !over
+            && !using
+            && !io.key_alt()
+            && ui.is_mouse_clicked(MouseButton::Left),
+        released: ui.is_mouse_released(MouseButton::Left),
+        extend: io.key_ctrl() || io.key_super(),
+        cancel: hovered && ui.is_key_pressed(Key::Escape),
+        double: hovered
+            && !over
+            && !using
+            && !io.key_alt()
+            && ui.is_mouse_double_clicked(MouseButton::Left),
+    };
+    press_picture(app, viewport, &camera, uv, aspect, press);
 }
 
-/// A left click on the picture at `uv` (0..1, x right, y down), drawn by
-/// `camera` at `aspect`: the selection a viewport click there makes, with
-/// `extend` (Ctrl/Cmd) adding to or taking from it.
-pub(crate) fn click_picture(app: &mut App, camera: &Camera, uv: [f32; 2], aspect: f32, extend: bool) {
-    let ray = camera.ray(uv[0], uv[1], aspect);
+/// The left button on the picture at `uv` (0..1, x right, y down), drawn
+/// by `camera` at `aspect`: what the same press in the viewport does
+/// with the viewport's armed tool, through the same
+/// [`ViewportView::tool_input`].
+pub(crate) fn press_picture(
+    app: &mut App,
+    viewport: &mut ViewportView,
+    camera: &Camera,
+    uv: [f32; 2],
+    aspect: f32,
+    press: Press,
+) {
+    let pointer = Pointer::at(*camera, uv, aspect);
     let mut actions = Vec::new();
     // The game draws every placement itself: none is drawn by a live
     // object in Studio's place.
-    viewport::pick_click(app, &ray, extend, &BTreeSet::new(), &mut actions);
+    viewport.tool_input(app, GizmoSurface::Picture, &pointer, press, &BTreeSet::new(), &mut actions);
     super::dispatch_actions(app, actions);
 }
 
