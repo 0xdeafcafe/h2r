@@ -34,6 +34,7 @@
 
 use guest_layout::memory::{GuestMemory, MemFault};
 
+use crate::havok_agent::{Destroy, drop_record};
 use crate::havok_passes::{Block, LIFO, lifo_alloc, lifo_free};
 use crate::havok_shell::{Callee, Want};
 
@@ -380,13 +381,13 @@ fn copy_record(m: &mut dyn GuestMemory, from: u32, to: u32) -> Result<(), MemFau
 /// point at objects whose key is the word at `+4`): the two sorted lists, `tmp` (`a`'s old records)
 /// and `b`, merge into `a`, ordered by the key of `first`, then the key of `second` (unsigned), a
 /// `tmp` record winning a tie in order; what is left of one list follows. `a`'s count word ends at
-/// `tmp`'s count plus `b`'s. A record of `b` that equals one of `tmp` (the same two keys) is dropped
-/// by retail through its agent's `vt[+0x14]` and its manager's `vt[+0x10]`: the agent classes (a
-/// dozen functions that nest further virtuals) are not ported, so that case is a named stop.
-pub fn merge_records(m: &mut dyn GuestMemory, a: u32, tmp: u32, b: u32) -> Result<(), MemFault> {
+/// `tmp`'s count plus `b`'s less the records dropped. A record of `b` that equals one of `tmp` (the
+/// same two keys) is dropped through its agent's `vt[+0x14]` and its manager's `vt[+0x10]`
+/// ([`crate::havok_agent::drop_record`]): it is skipped, and the calls the destroy owes are in `d`.
+pub fn merge_records(m: &mut dyn GuestMemory, a: u32, tmp: u32, b: u32, d: &mut Destroy) -> Result<(), MemFault> {
     let key = |m: &dyn GuestMemory, object: u32| m.u32(object.wrapping_add(4));
     let tmp_count = m.u32(tmp.wrapping_add(4))? as i32;
-    let (mut ia, mut ib, mut out) = (0i32, 0i32, 0u32);
+    let (mut ia, mut ib, mut out, mut dropped) = (0i32, 0i32, 0u32, 0u32);
     if tmp_count > 0 {
         loop {
             if ib >= m.u32(b.wrapping_add(4))? as i32 {
@@ -402,8 +403,16 @@ pub fn merge_records(m: &mut dyn GuestMemory, a: u32, tmp: u32, b: u32) -> Resul
                 let (a1, b1) = (m.u32(from_a.wrapping_add(4))?, m.u32(from_b.wrapping_add(4))?);
                 let (ka1, kb1) = (key(m, a1)?, key(m, b1)?);
                 if ka1 == kb1 {
+                    // The record of `b` is dropped: its agent and manager go, nothing is copied, and
+                    // neither list's place in the output moves.
                     let agent = m.u32(from_b.wrapping_add(8))?;
-                    panic!("physics.merge: two islands hold a record for the same pair (agent {agent:#x}): the agent's destroy virtual and its manager's release are not ported, and there is no lifted fallback");
+                    drop_record(m, d, agent)?;
+                    ib += 1;
+                    dropped = dropped.wrapping_add(1);
+                    if ia >= tmp_count {
+                        break;
+                    }
+                    continue;
                 }
                 ka1 < kb1
             };
@@ -421,8 +430,8 @@ pub fn merge_records(m: &mut dyn GuestMemory, a: u32, tmp: u32, b: u32) -> Resul
             }
         }
     }
-    // No record was dropped: the count is `tmp`'s plus `b`'s.
-    let total = (tmp_count as u32).wrapping_add(m.u32(b.wrapping_add(4))?);
+    // The count is `tmp`'s less the dropped records, plus `b`'s.
+    let total = (tmp_count as u32).wrapping_sub(dropped).wrapping_add(m.u32(b.wrapping_add(4))?);
     m.set_u32(a.wrapping_add(4), total)?;
     if ia == tmp_count {
         // `b`'s rest.
@@ -756,7 +765,9 @@ mod tests {
             let at = b_data + 0x10 * k as u32;
             g.put_u32(at, object(x)).put_u32(at + 4, object(y)).put_u32(at + 8, agent).put_u32(at + 12, agent + 0x100);
         }
-        merge_records(&mut g, a, tmp, b).unwrap();
+        let mut destroy = Destroy::new(BASE + 0x1f00);
+        merge_records(&mut g, a, tmp, b, &mut destroy).unwrap();
+        assert!(destroy.items.is_empty());
         // Keys (first, second): tmp (1,5) (5,5) (9,1); b (1,2) (5,2) (7,1) (9,9): merged (1,2)b (1,5)t (5,2)b (5,5)t (7,1)b (9,1)t (9,9)b.
         assert_eq!(g.u32(a + 4).unwrap(), 7);
         let agents: Vec<u32> = (0..7).map(|k| g.u32(a_data + 0x10 * k + 8).unwrap()).collect();
@@ -764,10 +775,12 @@ mod tests {
         assert_eq!(g.u32(a_data + 0x10 + 12).unwrap(), 0x1a0);
     }
 
-    /// Two records of the same pair stop the merge by name: the agents' classes are not ported.
+    /// Two records of the same pair: the record of `b` is dropped through its agent's destroy (the shared
+    /// empty agent's `vt[+0x14]` is a bare `ret`) and its manager's release, whose deleting destructor gives
+    /// the manager's block back; `a` keeps `tmp`'s record and its count is one.
     #[test]
-    #[should_panic(expected = "the same pair")]
-    fn a_repeated_pair_is_a_named_stop() {
+    fn a_repeated_pair_drops_the_record_of_b_through_its_agent_and_manager() {
+        use crate::havok_agent::Item;
         const BASE: u32 = 0x0062_0000;
         let mut g = FakeGuest::new();
         g.map(BASE, 0x2000);
@@ -775,10 +788,44 @@ mod tests {
         g.put_u32(x + 4, 3).put_u32(y + 4, 4);
         let (a, tmp, b) = (BASE, BASE + 0x20, BASE + 0x40);
         g.put_u32(a, BASE + 0x100).put_u32(tmp, BASE + 0x200).put_u32(tmp + 4, 1).put_u32(b, BASE + 0x300).put_u32(b + 4, 1);
+        let (agent, agent_table, manager, manager_table) = (BASE + 0x1100, BASE + 0x1200, BASE + 0x1400, BASE + 0x1600);
+        g.put_u32(agent, agent_table).put_u32(agent_table + 0x14, 0x0017_5f40).put_u32(agent + 8, manager);
+        g.put_u32(manager, manager_table).put_u32(manager_table, 0x0031_9190).put_u32(manager_table + 0x10, 0x0031_8a80);
+        g.put_u16(manager + 4, 0x120);
+        // The constraint part's three arrays are borrowed (top bit set): no frees but the manager's block.
+        for capacity in [0xa8, 0x4c, 0x38] {
+            g.put_u32(manager + capacity, 0x8000_0004);
+        }
         for at in [BASE + 0x200, BASE + 0x300] {
             g.put_u32(at, x).put_u32(at + 4, y);
         }
-        let _ = merge_records(&mut g, a, tmp, b);
+        g.put_u32(BASE + 0x200 + 8, 0x99).put_u32(BASE + 0x300 + 8, agent);
+        let mut destroy = Destroy::new(BASE + 0x1f00);
+        merge_records(&mut g, a, tmp, b, &mut destroy).unwrap();
+        assert_eq!(destroy.items, vec![Item::Free { storage: manager, bytes: 0x120, class: 0x1d }]);
+        assert_eq!(g.u32(a + 4).unwrap(), 1);
+        assert_eq!(g.u32(BASE + 0x100 + 8).unwrap(), 0x99);
+    }
+
+    /// A destroy function no agent table holds is a named stop.
+    #[test]
+    #[should_panic(expected = "not one of the fourteen")]
+    fn another_agent_destroy_is_a_named_stop() {
+        const BASE: u32 = 0x0062_0000;
+        let mut g = FakeGuest::new();
+        g.map(BASE, 0x2000);
+        let (x, y) = (BASE + 0x1000, BASE + 0x1010);
+        g.put_u32(x + 4, 3).put_u32(y + 4, 4);
+        let (a, tmp, b) = (BASE, BASE + 0x20, BASE + 0x40);
+        g.put_u32(a, BASE + 0x100).put_u32(tmp, BASE + 0x200).put_u32(tmp + 4, 1).put_u32(b, BASE + 0x300).put_u32(b + 4, 1);
+        let (agent, table) = (BASE + 0x1100, BASE + 0x1200);
+        g.put_u32(agent, table).put_u32(table + 0x14, 0x0070_0000);
+        for at in [BASE + 0x200, BASE + 0x300] {
+            g.put_u32(at, x).put_u32(at + 4, y);
+        }
+        g.put_u32(BASE + 0x300 + 8, agent);
+        let mut destroy = Destroy::new(BASE + 0x1f00);
+        let _ = merge_records(&mut g, a, tmp, b, &mut destroy);
     }
 
     /// The island's `vt[+4]` (`0x316060`): the pair leaves its array (the rest slides down), its

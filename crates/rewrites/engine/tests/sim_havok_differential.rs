@@ -6185,8 +6185,16 @@ fn havok_shell_matches_lifted() {
         grown += lifted_log.iter().filter(|c| c.target == SH_LIFO_TAKE).count();
         heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
     }
+    // A removal is one `vt[+0x0c]` query of the broadphase, made for an object of the world's removal
+    // list (`W+0xf0`, `sh_world`) that is still in an island, with the world unlocked (`+0x12c` is 0
+    // half the time) and the entity's key flag (`+0x0c`) set (three of four). The list's count is
+    // 0, 1, 2, 4 or -1, each a fifth of the seeds, over four objects drawn with replacement, and
+    // an object leaves its island at its first removal, so the entries that count are the distinct
+    // objects among the first `n`: 0, 1, 1.75, 2.73 and 0, 1.1 on average. Two thirds of the objects
+    // start in an island. A world is present in 15 of 16 seeds:
+    // 512 * 15/16 * 1.1 * 2/3 * 1/2 * 3/4 = 132 expected, with a spread near 12; the bound is half of that.
     assert!(
-        walked > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64 && removed > 16 && grown > 8 && heard > 32 && flagged > 8,
+        walked > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64 && removed > 64 && grown > 8 && heard > 32 && flagged > 8,
         "{flagged} flagged by a changed overflow use, {walked} syncs, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners, {removed} removals, {grown} array growths, {heard} deactivation listeners"
     );
 }
