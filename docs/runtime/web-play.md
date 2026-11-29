@@ -71,20 +71,11 @@ covers the view and pauses in a hidden tab.
 
 ## Menu music
 
-Choose **Load menu music** and select a retail `mainmenu.map` or a disc
-image. Opening a game folder or ISO through the main menu also supplies
-the music. The worker reads the intro and four loop permutations of
-`sound\ui\main_menu_music` from the map’s sound gestalt.
-
-The player plays the intro once and cycles through the four loops at the
-authored −6 dB gain. It decodes the next WAV while the current one plays.
-The five compressed streams stay in this browser’s IndexedDB so pressing
-Start on a later visit can play the music. **Forget menu music** or
-**Forget this disc** removes the saved score.
-
-`play/src/menuAsf.ts` loads the
-[ASF/WMA decoder](https://github.com/audiojs/decode/tree/master/packages/decode-wma)
-in the disc worker. The decoder is licensed under LGPL-2.1-or-later.
+Press Start or select **Music** to play the bundled `play/src/assets/menu-score.mp3`.
+It contains the intro and all four loop sections extracted from the retail
+`mainmenu.map` cue. The player returns to the first loop after the last
+section and applies the cue’s −6 dB gain. The Music control remembers mute,
+and switching away from the tab pauses playback.
 
 ## How it works
 

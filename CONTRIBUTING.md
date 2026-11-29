@@ -7,17 +7,19 @@ You need a stable Rust toolchain. Build the workspace with `cargo build
 
 ## The disc
 
-Game data never goes in the repo. Put your own disc image in `disc/`, which is
+Put your own disc image in `disc/`, which is
 git-ignored, or point `H2_DISC` at it. The `h2` commands pick it up from there.
 Tests that need the disc are marked `#[ignore]`. Downloaded tool data lives in
 `.tools/`, which is git-ignored too.
 
-Do not commit game data or anything derived from it. That includes disc
+Except for the presentation media listed below, do not commit game data or anything derived from it. That includes disc
 images, extracted files, XBE or map files, Ghidra projects and exports, and
 any output produced from them, even small snippets. If you are unsure whether
 something is derived from the disc, leave it out.
 
-Scripted documentation screenshots and gameplay footage are the exception.
+The project includes the web menu score at `play/src/assets/menu-score.mp3` in Git LFS.
+
+Scripted documentation screenshots and gameplay footage are also permitted.
 Render them from your own disc with a script in `scripts/` and commit the
 finished media under `docs/images/`. Every image in the repository
 (`.png`, `.jpg`, `.webp`, `.gif`) goes through Git LFS by `.gitattributes`.

@@ -13,7 +13,7 @@ import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
 import { Loading } from "./Loading";
 import { Report } from "./DiscReport";
-import { canRemember, forget, last, lastScore, forgetScore, keepScore, type MenuScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
+import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
 
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
@@ -36,20 +36,10 @@ export function Home() {
   const [drag, setDrag] = createSignal(false);
   const [kept, setKept] = createSignal<Remembered | null>(null);
 
-  const [score, setScore] = createSignal<MenuScore | null>(null);
-  function rememberScore(value: MenuScore) {
-    setScore(value);
-    void keepScore(value);
-  }
-  function forgetMusic() {
-    setScore(null);
-    void forgetScore();
-    nav.setSel(0);
-  }
   let gone = false;
   onMount(() => {
     void last().then(setKept);
-    void lastScore().then(value => { if (!gone && !score()) setScore(value); });
+    void discardLegacyScore();
     import("./city")
       .then(({ startCity }) => {
         if (!gone) setCity(startCity(canvas, { ready: () => setCityReady(true) }));
@@ -103,16 +93,12 @@ export function Home() {
       { label: "Open game folder", hint: "A folder with default.xbe and the maps folder", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
     ];
     const editor: Item = { label: "Editor", hint: "Edit your own maps' tags, in the browser", go: () => { location.href = "/editor/"; } };
-    if (!r) {
-      const items = [...open, editor];
-      if (score()) items.push({ label: "Forget menu music", hint: "Remove this browser’s saved soundtrack", go: forgetMusic });
-      return items;
-    }
+    if (!r) return [...open, editor];
     return [
       { label: "Continue", hint: `Your last ${r.kind === "iso" ? "disc image" : "game folder"}: ${r.name}`, go: () => void resume(r) },
       ...open,
       editor,
-      { label: "Forget this disc", hint: `Stop remembering ${r.name} in this browser`, go: () => { void forget(); setKept(null); forgetMusic(); } },
+      { label: "Forget this disc", hint: `Stop remembering ${r.name} in this browser`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
     ];
   };
   const items = (): Item[] => {
@@ -224,7 +210,7 @@ export function Home() {
         {(o) => <div class="land-report"><Loading opened={o()} onBack={() => setLoading(false)} /></div>}
       </Show>
       <footer class="land-foot">
-        <MenuMusic disc={opened()} score={score()} started={started()} remember={rememberScore} busy={busy() !== null} open={files => void take(files, "Reading the menu music")} />
+        <MenuMusic started={started()} />
         <a
           class="land-credit"
           title={ATTRIBUTION}
