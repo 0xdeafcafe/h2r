@@ -5,9 +5,7 @@
 //! **Answering arms.** The broadphase batch update (`broadphase`), the
 //! island integrate (`0x316a20`, `island_integrate`: the island solve or
 //! each entity's unconstrained virtuals, on a journal), the deactivation
-//! test (`0x316b30`, `deactivation`), the integrate phase (`0x30fef0`,
-//! `integrate_phase`: every island's test and integrate in the phase's
-//! order), the structure polygon builder (`0x1edd00`, `structure_polygon`),
+//! test (`0x316b30`, `deactivation`), the structure polygon builder (`0x1edd00`, `structure_polygon`),
 //! the convex agent's process call (`0x2eeb40`, `convex_agent`: the
 //! separated-pair path), the closest-feature query (`0x3048a0`,
 //! `convex_query`: the whole query, the triangle case and its penetration
@@ -32,7 +30,7 @@
 //! `eflags` is not modelled, and no differential test pins it, so an
 //! applied motion could not be shown to leave the guest's registers.
 
-use super::{broadphase, contact_commit, contact_point, convex_agent, convex_query, deactivation, integrate_phase, island_integrate, motion, structure_polygon};
+use super::{broadphase, contact_commit, contact_point, convex_agent, convex_query, deactivation, island_integrate, motion, structure_polygon};
 use sim_collision::mopp::abi::boxq as mopp_box;
 use runtime::{CpuAbi, Guest};
 use std::cell::RefCell;
@@ -78,21 +76,19 @@ pub static MOTION_FORCES: Arm = Arm::new("physics.motion.forces");
 pub static MOPP_BOX: Arm = Arm::new("physics.mopp.box");
 pub static ISLAND_INTEGRATE: Arm = Arm::new("physics.island.integrate");
 pub static DEACTIVATION: Arm = Arm::new("physics.island.deactivation");
-pub static INTEGRATE_PHASE: Arm = Arm::new("physics.integrate");
 pub static STRUCTURE_POLYGON: Arm = Arm::new("physics.structure.polygon");
 pub static CONVEX_AGENT: Arm = Arm::new("physics.agent.convex");
 pub static CONVEX_QUERY: Arm = Arm::new("physics.agent.query");
 pub static CONTACT_POINT: Arm = Arm::new("physics.agent.point");
 pub static CONTACT_COMMIT: Arm = Arm::new("physics.contact.commit");
 
-static ARMS: [&Arm; 12] = [
+static ARMS: [&Arm; 11] = [
     &BROADPHASE,
     &MOTION_POSE,
     &MOTION_FORCES,
     &MOPP_BOX,
     &ISLAND_INTEGRATE,
     &DEACTIVATION,
-    &INTEGRATE_PHASE,
     &STRUCTURE_POLYGON,
     &CONVEX_AGENT,
     &CONVEX_QUERY,
@@ -111,7 +107,7 @@ pub(super) fn compare(arm: &Arm, matched: bool) {
 
 /// The arms' counts since start, in table order, for tests and reports:
 /// (name, matched, mismatched, declined).
-pub fn status() -> [(&'static str, u64, u64, u64); 12] {
+pub fn status() -> [(&'static str, u64, u64, u64); 11] {
     ARMS.map(|a| {
         (
             a.name,
@@ -130,15 +126,14 @@ pub struct Takeover {
 }
 
 /// The answering arms' counts: the broadphase batch update's, the island
-/// integrate's, the deactivation test's, the integrate phase's, the
+/// integrate's, the deactivation test's, the
 /// structure polygon builder's, the convex agent's, the closest-feature
 /// query's, the add-point call's and the contact commit's.
-pub fn takeover() -> [Takeover; 9] {
+pub fn takeover() -> [Takeover; 8] {
     [
         BROADPHASE.take_over(),
         ISLAND_INTEGRATE.take_over(),
         DEACTIVATION.take_over(),
-        INTEGRATE_PHASE.take_over(),
         STRUCTURE_POLYGON.take_over(),
         CONVEX_AGENT.take_over(),
         CONVEX_QUERY.take_over(),
@@ -249,28 +244,6 @@ pub fn deactivation_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
                 model::count(model::Fallback::Memory);
             }
             applied
-        },
-    )
-}
-
-/// The integrate phase's arm, at its entry: as [`integrate_enter`]. Each
-/// island an answered phase solved in Rust is counted in `havok.islands`.
-pub fn phase_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
-    use sim_havok::{integrate_phase as model, island_solve};
-    enter(
-        &INTEGRATE_PHASE,
-        cpu,
-        guest,
-        |cpu, guest| integrate_phase::capture(cpu, guest).map_err(model::count).ok(),
-        |p, cpu, guest| {
-            if !p.apply(cpu, guest) {
-                model::count(model::Fallback::Memory);
-                return false;
-            }
-            for _ in 0..p.outcome.solved {
-                island_solve::count_solved();
-            }
-            true
         },
     )
 }
@@ -521,7 +494,6 @@ mod tests {
                 "physics.mopp.box",
                 "physics.island.integrate",
                 "physics.island.deactivation",
-                "physics.integrate",
                 "physics.structure.polygon",
                 "physics.agent.convex",
                 "physics.agent.query",
@@ -535,7 +507,6 @@ mod tests {
                 "physics.broadphase",
                 "physics.island.integrate",
                 "physics.island.deactivation",
-                "physics.integrate",
                 "physics.structure.polygon",
                 "physics.agent.convex",
                 "physics.agent.query",

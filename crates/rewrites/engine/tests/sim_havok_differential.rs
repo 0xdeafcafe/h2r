@@ -1579,7 +1579,7 @@ fn integrates_the_model_does_not_cover_are_declined_and_counted() {
 
 // ---- the deactivation test `0x00316b30` and the integrate phase `0x0030fef0`
 
-use engine::sim_physics::{deactivation as test_arm, integrate_phase as phase_arm};
+use engine::sim_physics::deactivation as test_arm;
 use sim_havok::deactivation::{self as deact, Deactivator, Fallback as TestDecline};
 use sim_havok::integrate_phase::{self as phase, Fallback as PhaseDecline};
 
@@ -2003,46 +2003,8 @@ fn phase_cpu(fpu: Fpu) -> runtime::CpuAbi {
     runtime::CpuAbi { ecx: WORLD, ..test_cpu(fpu) }
 }
 
-/// The phase arm end to end, as the integrate arm's test.
-#[test]
-fn the_phase_arm_answers_as_the_lifted_phase() {
-    let Some((image, base)) = ram() else { return };
-    let mut code = phase_code(image);
-    for seed in 0..32u64 {
-        let mut r = Rng(0x30ff_0000 + seed);
-        let mut mem = base.clone();
-        phase_world(&mut r, &mut mem);
-        word(&mut mem, STACK, EXIT);
-        word(&mut mem, STACK + 4, STEP_IN);
-        let fpu = Fpu { mxcsr: 0x1f80 | ((seed % 4) as u32) << 13, control: 0x027f };
-        let cpu = phase_cpu(fpu);
-        let prediction = match phase_arm::capture(&cpu, &guest(&mem)) {
-            Ok(p) => p,
-            Err(reason) => {
-                assert_eq!(reason, PhaseDecline::Island, "seed {seed}");
-                continue;
-            }
-        };
-        let mut lifted = mem.clone();
-        run_phase(&mut code, &mut lifted, fpu, &format!("seed {seed}"));
-        let monitor = (mem.read_u32(MONITOR_END).unwrap(), mem.read_u32(MONITOR_HEAD).unwrap());
-        let mut answered = cpu;
-        (answered.esp, answered.eax, answered.ecx, answered.edx) = (STACK + 8, monitor.0, monitor.1, u32::MAX);
-        assert!(prediction.matches(&answered, &guest(&lifted)), "seed {seed}: the audit matches the lifted answer");
-        let mut applied = guest(&mem);
-        let mut regs = cpu;
-        assert!(prediction.apply(&mut regs, &mut applied), "seed {seed}");
-        assert_eq!((regs.eax, regs.ecx, regs.edx, regs.esp), (monitor.0, monitor.1, u32::MAX, STACK + 8));
-        assert_eq!((regs.ebx, regs.ebp, regs.esi, regs.edi), (0x1111, 0x2222, 0x3333, 0x4444));
-        let start = applied.mappings()[0].physical_start as usize;
-        let mut model = FlatMemory { bytes: applied.physical_ram()[start..start + RAM].to_vec(), ..base.clone() };
-        clear_frame([&mut lifted, &mut model], 4);
-        assert_eq!(first_difference(&lifted, &model), None, "seed {seed}: first different byte");
-    }
-}
-
 /// Pending work, a step listener, a deactivating island, an island to
-/// split and the monitor stream: the phase arm declines with nothing
+/// split and the monitor stream: the phase model declines with nothing
 /// written and counts each reason.
 #[test]
 fn phases_the_model_does_not_cover_are_declined_and_counted() {

@@ -47,7 +47,7 @@ Sizes are address spans between function starts (**E**, `h2 analyze
 |---|---|---|
 | Row 11 | a `World` row: the shell `0x1c3d30` is Rust (`Shell`), with the step wrapper, the collide phase (island passes, pending and removal passes included), the integrate phase and all four listener walks inside it; the merge, removal, lock, island integrate, deactivation, array, LIFO, agent and broadphase calls, the glue and the walk's leaves are its 44 callouts, ten of them virtuals | `engine::havok_shell`, `engine::sim_tick::SYSTEMS` |
 | Checkpoint bracket | an async entry at `0x1c2b10` (`Bracket`): the save, revert and rebuild bracket, with the step as the shell's `Shell::step_only`; its six callees are guest calls, with no seam | `engine::havok_bracket`, `sim-bridge/src/sim_physics.rs` |
-| Island broadphase, two pair passes, agent pass (Rust in the shell, `engine::havok_passes`), three world passes | 7 frame ports with no caller left, each replaying retail's frame and returning into lifted callees at 39 resume sites | `engine/src/sim_physics/{world,island_broadphase,pair_pass,agent_pass,world_passes}.rs` |
+| Three world passes (Rust in the shell) | 3 frame ports with no caller left, each replaying retail's frame and returning into lifted callees at 9 resume sites | `engine/src/sim_physics/{world,world_passes}.rs` |
 | Island integrate | an answering arm, with a frame replay (4 sites) for a decline | `sim_physics::ISLAND_INTEGRATE`, `parity::integrate_enter` |
 | Deactivation test, broadphase batch, structure polygon, convex agent, closest-feature query, add-point | answering arms: capture a prediction on a `Journal`, apply its spans, decline by reason to the lifted entry | `engine/src/sim_physics/parity.rs`, `sim-bridge/src/sim_physics.rs` |
 | Contact commit | an answering arm to the listener walk; the tail resumes lifted at 1 site | `sim_physics::contact_commit` |
@@ -147,7 +147,7 @@ code per lane, less where ports exist (**S**).
 |---|---|---:|---|---:|
 | **HV1** space and overflow marks | `Space`; overflow use `0x147090`; the marks `0x278e60`, `0x278e80`, `0x278eb0`, `0x278ed0` | 0.25 KB, 5 fns | built | 0 |
 | **HV2** row 11's shell | `0x1c3d30` as a `World` row: 20 call sites, 12 callees (one a virtual); the MXCSR edit on a call (`GuestCall::mxcsr`); the x87 control word set by the lifted `_controlfp` the shell calls; the heap imported once when the row leaves (`import_callout` skips `Physics`) | 0.5 KB, 1 fn | built | 0 |
-| **HV3** step frames (built: `0x311100`, `0x30fcb0`, `0x317d30`, `0x3188c0` and `0x3187a0`, in `engine::havok_shell`, and `0x3175e0`, `0x3173f0`, `0x317950`, `0x317c00` in `engine::havok_passes`, with no hook and no lifted caller since the checkpoint bracket `0x1c2b10` is Rust, `engine::havok_bracket`; both leave the lift. Also built there: the pending pass `0x30f6b0` and the removal passes `0x30fc30` and `0x30cda0` are stages of the shell; their hooks and 9 resume sites stay and are reachable from no Rust or lifted caller, and go in HV4) | `0x311100`, `0x30fcb0`, `0x317d30`, `0x3175e0`, `0x317950`, `0x317c00`, `0x3173f0`, `0x30f6b0`, `0x30fc30`, `0x30cda0`, `0x3187a0`, `0x3188c0` as plain functions under `advance` | 3.7 KB, 12 fns | as register-level frame replays | 1 |
+| **HV3** step frames (built: `0x311100`, `0x30fcb0`, `0x317d30`, `0x3188c0` and `0x3187a0`, in `engine::havok_shell`, and `0x3175e0`, `0x3173f0`, `0x317950`, `0x317c00` in `engine::havok_passes`, with no hook, no frame replay and no lifted caller since the checkpoint bracket `0x1c2b10` is Rust, `engine::havok_bracket`; both leave the lift. Also built there: the pending pass `0x30f6b0` and the removal passes `0x30fc30` and `0x30cda0` are stages of the shell; their hooks and 9 resume sites stay and are reachable from no Rust or lifted caller, and go in HV4) | `0x311100`, `0x30fcb0`, `0x317d30`, `0x3175e0`, `0x317950`, `0x317c00`, `0x3173f0`, `0x30f6b0`, `0x30fc30`, `0x30cda0`, `0x3187a0`, `0x3188c0` as plain functions under `advance` | 3.7 KB, 12 fns | as register-level frame replays | 1 |
 | **HV4** integrate and solve, direct (built: `0x30fef0` and the listener walks `0x318830`, `0x318700` as shell stages, their sub-entries callouts) | `0x316b30`, `0x316a20`, `0x30ce20`, `0x30d400`; the solver `0x31c100..0x320560`; motions `0x319430..0x31b9e0`; the constraint base | 30 KB, 121 fns | yes, behind arms | 1 |
 | **HV5** island bookkeeping | pending operations, merge, split `0x30e720`, deactivate `0x30cc60`, entity and constraint removal, agent creation and release, activation, in `0x30a000..0x30fcb0` and `0x316a20..0x319110` | 15 KB in the step (**S**) of 31 KB | no | 2 |
 | **HV6** broadphase | `0x2e0000..0x2e6600`: add, remove, the batch update `0x2e0350`, pair lists, phantom overlaps | 25.5 KB, 61 fns | batch update (3.1 KB) | 1 |
@@ -239,10 +239,10 @@ below is one of those holds.
 
 | Hold | Count | Where | Goes in |
 |---|---:|---|---|
-| Frame-port resume sites | 39 | `island_broadphase::SITES` 12, `ADAPTIVE_SITES` 7, `PLAIN_SITES` 4, `agent_pass::SITES` 7, `MERGE_SITES` 3, the two release lists 3 each | HV3 |
+| Frame-port resume sites | 9 | `MERGE_SITES` 3, the two release lists 3 each | HV4 |
 | Island integrate's frame replay | 4 sites | `world::INTEGRATE_SITES`, `sim_physics::ISLAND_INTEGRATE` | HV4 |
 | Contact commit's tail | 1 site | `contact_commit::WALK_SITE` (`0x318d9b`) | HV9 |
-| Answering arms that decline to the lifted entry | 9 | `parity::{BROADPHASE, ISLAND_INTEGRATE, DEACTIVATION, INTEGRATE_PHASE, STRUCTURE_POLYGON, CONVEX_AGENT, CONVEX_QUERY, CONTACT_POINT, CONTACT_COMMIT}` | HV4, HV6, HV7, HV8a, HV9 |
+| Answering arms that decline to the lifted entry | 8 | `parity::{BROADPHASE, ISLAND_INTEGRATE, DEACTIVATION, STRUCTURE_POLYGON, CONVEX_AGENT, CONVEX_QUERY, CONTACT_POINT, CONTACT_COMMIT}` | HV4, HV6, HV7, HV8a, HV9 |
 | Compare-only arms | 3 | `parity::{MOTION_POSE, MOTION_FORCES, MOPP_BOX}` and their six observers | HV4, HV7 |
 | Ports that run lifted for an uncovered case | 5 | island solve, the four allocator entries (`Controls::{Island, Memory}`) | HV4, HV11 |
 | Shadow registrations and the audit sample (one call in 64) | all | `shadow::register(.., SIM_PHYSICS, ..)`, `sim.arms`' physics rows | HV12 |
@@ -258,10 +258,9 @@ replaced owner once every entry called from kept code is answered by a
 being roots. `h2 analyze --prune-report` is the proof; boot's pruned table
 stops by name on any transfer into the band.
 
-Deleted with them: `engine/src/sim_physics/{world, island_broadphase,
-pair_pass, agent_pass, world_passes, parity, answer, alloc, island_solve,
-broadphase, motion, contact_commit, contact_point, convex_agent,
-convex_query, deactivation, integrate_phase, island_integrate,
+Deleted with them: `engine/src/sim_physics/{world, world_passes, parity,
+answer, alloc, island_solve, broadphase, motion, contact_commit,
+contact_point, convex_agent, convex_query, deactivation, island_integrate,
 structure_polygon}.rs`, `sim-bridge/src/sim_physics.rs`'s `install_physics`,
 `HAVOK_HEAP`'s import, the `sim.native.physics` label and the physics
 lines of `seam-ledger.toml`.

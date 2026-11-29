@@ -1,7 +1,7 @@
 # The Havok collide phase
 
-Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. Their callees (the pair manager's update, the agents' virtuals, merges, removals) run lifted. The seven passes' frame replays (`sim_physics/{island_broadphase,agent_pass,pair_pass,world_passes}.rs`) have no caller left and stay as the second oracle until HV4 deletes them.
-Code: `crates/rewrites/engine/src/havok_passes.rs` (the four island passes), `crates/rewrites/engine/src/sim_physics/world_passes.rs`, `crates/rewrites/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `havok_island_broadphase`, `havok_agent_pass`, `havok_pair_passes`, `havok_world_passes` (`crates/rewrites/engine/tests/sim_physics_differential.rs`).
+Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. Their callees (the pair manager's update, the agents' virtuals, merges, removals) run lifted. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
+Code: `crates/rewrites/engine/src/havok_passes.rs` (the four island passes), `crates/rewrites/engine/src/sim_physics/world_passes.rs`, `crates/rewrites/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `havok_world_passes` (`crates/rewrites/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
 The first of the world step's two phases. The step tree, the censuses
@@ -38,11 +38,9 @@ Registers at the return: ebx, ebp, esi and edi as on entry, ecx the slot
 the entry pushed (the world), eax `[0x00480158]`, the flags from the last
 monitor compare. The port's entry condition holds the monitor stream off;
 a callee that turns it on inside the phase panics by name, since its
-records carry `rdtsc`. Tests:
-`the_collide_phase_walks_the_islands_and_world_passes_in_retail_order`
-(`world.rs`) and `havok_collide_phase` (`sim_physics_differential.rs`,
-against the lifted phase with seeded callees that change the island count,
-the pending count and the removal counts).
+records carry `rdtsc`. Test: `havok_shell_matches_lifted`
+(`sim_havok_differential.rs`, against the lifted phase with seeded callees
+that change the island count, the pending count and the removal counts).
 
 ## The island's broadphase pass
 
@@ -68,8 +66,9 @@ row 11. The added and removed arrays sit in the shell's block
 Registers at the return are retail's: eax and edx as the last destructor
 leaves them, ecx the saved exception record, the flags from `add esp,
 0x4c`. As in the phase, the monitor stream turning on inside panics by
-name. Test: `havok_island_broadphase` (`sim_physics_differential.rs`, every
-boundary's registers and RAM against the lifted pass, all twelve resumes).
+name. Test: `havok_shell_matches_lifted` (`sim_havok_differential.rs`): the
+lifted pass runs for real with its callees stubbed, and the stage makes the
+same calls, with the same registers and arguments, and leaves the same RAM.
 
 ## The agent pass
 
@@ -91,7 +90,7 @@ broadphase machine. It returns at once when both counts are 0. **E**
 
 The island collide calls one of two passes on the island's pairs
 (`I+0x68`, count `I+0x6c`, 16 bytes each: the two collidables' `+0x10`,
-the agent, the pair's step state). Both are frame replays in
+the agent, the pair's step state). Both are stages in
 `havok_passes::Pairs`: `0x00317950` when the
 world's byte `+0x23e` is set, else `0x00317c00`;
 thiscall island, `(input)`, `ret 4`. A point array (`0x00317060`, 64

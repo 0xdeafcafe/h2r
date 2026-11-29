@@ -674,17 +674,6 @@ points! { ALL;
     /// entry (`engine::havok_bracket`); the step wrapper `0x311100` and the
     /// collide phase `0x30fcb0` it replaces have no hooks and are pruned.
     HAVOK_CHECKPOINT_BRACKET @ 0x001c_2b10: [fn() ret 0]; "docs/engine/havok-step.md";
-    /// The island collide's broadphase pass: AABBs, the broadphase update,
-    /// the queued pairs and the agent pass (docs/engine/havok-collide.md).
-    HAVOK_ISLAND_BROADPHASE @ 0x0031_75e0: [fn(island: ecx, broadphase: stack 0, input: stack 1) ret 8], Hot; "docs/engine/havok-collide.md";
-    /// The island collide's pair passes: the adaptive one (time of impact
-    /// and sub-steps) and the plain one (docs/engine/havok-collide.md).
-    HAVOK_PAIR_PASS_ADAPTIVE @ 0x0031_7950: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/havok-collide.md";
-    HAVOK_PAIR_PASS @ 0x0031_7c00: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/havok-collide.md";
-    /// The broadphase pass's agent pass: the pair manager's update that
-    /// creates and destroys agents, and the island's pair array rebuilt
-    /// (docs/engine/havok-collide.md).
-    HAVOK_AGENT_PASS @ 0x0031_73f0: [fn(island: ecx, added: stack 0, added_count: stack 1, removed: stack 2, removed_count: stack 3) ret 16], Hot; "docs/engine/havok-collide.md";
     /// The collide phase's world passes: the pending merges, the entity
     /// and constraint removals, the island and step listener walks
     /// (docs/engine/havok-collide.md).
@@ -692,9 +681,6 @@ points! { ALL;
     HAVOK_ENTITY_REMOVALS @ 0x0030_fc30: [fn(world: ecx) ret 0], Hot; "docs/engine/havok-collide.md";
     HAVOK_CONSTRAINT_REMOVALS @ 0x0030_cda0: [fn(world: ecx) ret 0], Hot; "docs/engine/havok-collide.md";
     HAVOK_ISLAND_INTEGRATE @ 0x0031_6a20: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/sim-rewrite-havok.md";
-    /// The integrate phase and the island deactivation test it runs per
-    /// island (docs/engine/havok-integrate.md).
-    HAVOK_INTEGRATE_PHASE @ 0x0030_fef0: [fn(world: ecx, step: stack 0) ret 4], Hot; "docs/engine/havok-integrate.md";
     /// The structure polygon builder every child-shape getter of the
     /// structure's containers calls (docs/engine/havok-structure.md).
     HAVOK_STRUCTURE_POLYGON @ 0x001e_dd00: [fn(shape: ecx, transform: edi, bsp: stack 0, flag: stack 1, owner: stack 2, surface: stack 3, tail: stack 4) -> eax ret 20], Hot; "docs/engine/havok-structure.md";

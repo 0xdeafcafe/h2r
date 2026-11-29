@@ -1,7 +1,7 @@
 # The Havok integrate phase: deactivation and the island integrate
 
-Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), calling out to the deactivation test `0x00316b30`, the island integrate `0x00316a20` and the bookkeeping entries below; the test and the integrate run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase's own arm (`parity`, `sim_havok::integrate_phase`) has no caller left and goes with HV4's arm deletions.
-Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{integrate_phase,deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/rewrites/sim-havok/src/island_ops.rs`.
+Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), calling out to the deactivation test `0x00316b30`, the island integrate `0x00316a20` and the bookkeeping entries below; the test and the integrate run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
+Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/rewrites/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 
 Phase 5's integrate phase, entry by entry: what each reads and writes,
@@ -72,12 +72,13 @@ world step's resume `0x00311116`, pops and returns. **E**
 **The port.** `sim_havok::integrate_phase::phase` runs the entry on one
 journal, the deactivation test and the island integrate of every island
 in the phase's order, so each island reads what the one before it left,
-the solver buffer included. The engine's `sim_physics/integrate_phase.rs`
-captures the journal and the registers above, with edx `0xffffffff`, and
-`parity`'s `physics.integrate` arm answers with it from the first call. The out
-byte of each test lands in the phase's own argument slot, dead at the
-return, and is not stored. A call declines, counted by reason
-(`integrate_phase::fallbacks`, `havok.islands`'s `phase`):
+the solver buffer included. No arm answers the entry: the shell runs the
+phase as stages (`havok_shell`), and the model is their oracle
+(`integrate_phases_match_the_lifted_phase`,
+`the_integrate_phase_corpus_holds_for_600_steps`, `sim_havok_differential.rs`).
+The out byte of each test lands in the phase's own argument slot, dead at
+the return, and is not stored. A call the model does not cover is refused,
+counted by reason (`integrate_phase::fallbacks`):
 
 | Reason | When |
 |---|---|
@@ -91,8 +92,8 @@ return, and is not stored. A call declines, counted by reason
 | `monitor` | the monitor stream is on |
 | `unobserved` | kept on the wire; no call is audited, so it reads 0 |
 
-When the phase declines, the lifted phase runs and reaches the test and the
-integrate through the dispatcher, so their arms answer inside it.
+The shell's stages reach the test and the integrate through the
+dispatcher, so their arms answer inside the phase.
 
 ## Island bookkeeping
 

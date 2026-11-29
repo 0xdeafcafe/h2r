@@ -11,7 +11,7 @@ installed by `sim-bridge/src/sim_physics.rs`; the heap digest
 (`live-telemetry`'s `havok_agents::digest`, `havok.digest`, the sim
 report's `havok.world` component); the shadow's `compare_only` arm for
 guest-authoritative candidates; the broadphase batch update's, the
-island integrate's, the deactivation test's and the integrate phase's
+island integrate's and the deactivation test's
 answering arms (§9.5, [havok-integrate.md](havok-integrate.md)); the
 structure polygon builder's answering arm (slice 4,
 [havok-structure.md](havok-structure.md)); slice 5's answering arms
@@ -819,7 +819,6 @@ answered and declined since start.
 | `physics.mopp.box` | `300150` | compare-only |
 | `physics.island.integrate` | `316a20`, `ret 4` | answers |
 | `physics.island.deactivation` | `316b30`, `ret 8` | answers |
-| `physics.integrate` | `30fef0`, `ret 4` | answers |
 | `physics.structure.polygon` | `1edd00`, `ret 0x14` | answers |
 | `physics.agent.convex` | `2eeb40`, `ret 0x10` | answers |
 | `physics.agent.query` | `3048a0`, `ret 0x14` | answers |
@@ -861,16 +860,13 @@ answered and declined since start.
   runs it, and the solve inside is the island solve's own entry. Its
   declines are counted by reason as well (`memory`, `action`, `motion`,
   `float`, `solve`, `monitor`, `unobserved`; `havok.islands`).
-- **Deactivation test and integrate phase.** The same at `316b30` and `30fef0`, each one `implement` whose guest answer
+- **Deactivation test.** The same at `316b30`, one `implement` whose guest answer
   is the lifted original ([havok-integrate.md](havok-integrate.md)). The
   test's prediction is its journal (the timers, the counter, the
   deactivators' references, the out byte) with eax, ebx, ebp, esi, edi
-  and esp. The phase's is every island's test and integrate on one
-  journal, in the phase's order, with eax and ecx the monitor words, edx
-  `0xffffffff`, ebx, ebp, esi, edi and esp. Their declines are counted by
-  reason (`havok.islands`'s `deactivation` and `phase`). The phase
-  composes the other two models, so an answered phase answers the whole
-  island loop in one call.
+  and esp. Its declines are counted by reason (`havok.islands`'s
+  `deactivation`). The integrate phase `30fef0` is Rust stages in the
+  shell; `sim_havok::integrate_phase` is its oracle.
 - **Structure polygon.** The same at `1edd00`, the builder every
   child-shape getter of the structure's containers calls
   ([havok-structure.md](havok-structure.md)). The prediction is the
@@ -914,9 +910,8 @@ answered and declined since start.
   leave the guest's registers.
 - **Live check.** On Lockout, 1,800 ticks, the native world against the
   lifted build: `havok.digest` equal at every tick, `physics.broadphase`,
-  `physics.island.integrate`, `physics.island.deactivation` and
-  `physics.integrate` answered above zero
-  (`havok.islands` gives the last three's counts and declines). An answer drops no
+  `physics.island.integrate` and `physics.island.deactivation` answered
+  above zero (`havok.islands` gives the last two's counts and declines). An answer drops no
   write only if its spans or words cover every byte retail writes outside
   the stack below `esp`; the digest
   check covers the rest.

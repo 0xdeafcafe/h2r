@@ -10,16 +10,12 @@ mod answer;
 mod colors;
 mod havok;
 mod island_solve;
-mod island_broadphase;
-mod pair_pass;
-mod agent_pass;
 mod world_passes;
 pub mod contact_commit;
 pub mod contact_point;
 pub mod convex_agent;
 pub mod convex_query;
 pub mod deactivation;
-pub mod integrate_phase;
 pub mod island_integrate;
 pub mod structure_polygon;
 mod solver_rows;
@@ -102,19 +98,14 @@ pub const ISLAND_INTEGRATE: Port =
     port(&points::HAVOK_ISLAND_INTEGRATE, "sim.native.physics", Controls::World, world::INTEGRATE_SITES, world::integrate_island);
 
 /// The Havok world entries of phase 5, always installed
-/// (docs/engine/sim-rewrite-havok.md §7.8): the island's broadphase and
-/// pair passes and the world passes, which replay the retail frame, and the
-/// leaves below. The step wrapper, the collide phase and the island collide
-/// are Rust in `crate::havok_shell`. The integrate phase is its arm
-/// (`parity`, [`integrate_phase`]); the island integrate is
+/// (docs/engine/sim-rewrite-havok.md §7.8): the world passes, which replay
+/// the retail frame, and the leaves below. The step wrapper, the collide
+/// phase, the island collide and its passes, and the integrate phase are
+/// Rust in `crate::havok_shell`; the island integrate is
 /// [`ISLAND_INTEGRATE`].
 pub const PHYSICS_PORTS: &[Port] = {
     use points::*;
     &[
-        port(&HAVOK_ISLAND_BROADPHASE, "sim.native.physics", Controls::World, island_broadphase::SITES, island_broadphase::run),
-        port(&HAVOK_PAIR_PASS_ADAPTIVE, "sim.native.physics", Controls::World, pair_pass::ADAPTIVE_SITES, pair_pass::adaptive),
-        port(&HAVOK_PAIR_PASS, "sim.native.physics", Controls::World, pair_pass::PLAIN_SITES, pair_pass::plain),
-        port(&HAVOK_AGENT_PASS, "sim.native.physics", Controls::World, agent_pass::SITES, agent_pass::run),
         port(&HAVOK_PENDING_MERGES, "sim.native.physics", Controls::World, world_passes::MERGE_SITES, world_passes::merges),
         port(&HAVOK_ENTITY_REMOVALS, "sim.native.physics", Controls::World, world_passes::ENTITY_RELEASE_SITES, world_passes::entity_release),
         port(&HAVOK_CONSTRAINT_REMOVALS, "sim.native.physics", Controls::World, world_passes::CONSTRAINT_RELEASE_SITES, world_passes::constraint_release),
@@ -256,9 +247,6 @@ pub fn supported(port: &Port, cpu: &CpuAbi, guest: &Guest) -> bool {
 }
 
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
-    ("engine::sim_physics::island_broadphase", island_broadphase::GUEST_CALLS),
-    ("engine::sim_physics::pair_pass", pair_pass::GUEST_CALLS),
-    ("engine::sim_physics::agent_pass", agent_pass::GUEST_CALLS),
     ("engine::sim_physics::world_passes", world_passes::GUEST_CALLS),
     ("engine::sim_physics::first_person", first_person::GUEST_CALLS),
     ("engine::sim_physics::pose_layers", pose_layers::GUEST_CALLS),
