@@ -1,6 +1,6 @@
 //! Tick phase 19, `0x1df500` (`state_4f55ec_update`): the repeating timers
 //! in the table at `[0x4f55ec]`, a system over [`sim_game::timers::State`]
-//! (docs/engine/sim-world.md, "The game store"). This module is the retail
+//! (docs/engine/sim-world.md, "The phase stores"). This module is the retail
 //! layout: [`import`] reads the table into the typed state, [`scatter`]
 //! writes the fields the phase owns back, and the AI's notice of a fired
 //! pair (`0x1c9830`, the AI's) stays a guest call, made after each timer

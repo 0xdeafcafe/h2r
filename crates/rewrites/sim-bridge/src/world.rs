@@ -336,6 +336,14 @@ pub fn with_all_stores(
     w.attach(Box::new(PhysicsStore(heap))).expect("a world without one takes the physics store");
     w.attach(Box::new(SoundStore(sounds))).expect("a world without one takes the sound store");
     w.attach(Box::new(sim_world::ext::store::ExtStore)).expect("a world without one takes the extension store");
+    // The small tick phases' stores (docs/engine/sim-world.md, "The phase stores"):
+    // each lives in its owning crate, and the tick steps the process's copy.
+    w.attach(Box::new(sim_game::GameStore(Arc::clone(&sim_game::GAME)))).expect("a world without one takes the game store");
+    w.attach(Box::new(sim_havok::activity::ActivityStore(Arc::clone(&sim_havok::activity::ACTIVITY)))).expect("a world without one takes the activity store");
+    w.attach(Box::new(sim_sound::history::HistoryStore(Arc::clone(&sim_sound::history::HISTORY)))).expect("a world without one takes the sound history store");
+    w.attach(Box::new(sim_players::screen::ScreenStore(Arc::clone(&sim_players::screen::SCREEN)))).expect("a world without one takes the screen store");
+    w.attach(Box::new(sim_world::cache::CacheStore(Arc::clone(&sim_world::cache::CACHE)))).expect("a world without one takes the cache store");
+    w.attach(Box::new(sim_world::net::NetStore(Arc::clone(&sim_world::net::NET)))).expect("a world without one takes the net store");
     w
 }
 

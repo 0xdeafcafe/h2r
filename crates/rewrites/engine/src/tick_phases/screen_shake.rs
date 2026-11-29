@@ -1,7 +1,7 @@
 //! Tick phase 27, `0x153950` (`screen_shake_players`): the glue between
 //! retail's layout and the screen store. The system is
 //! [`sim_players::screen::Shake::step`] over the typed records
-//! (docs/engine/sim-world.md, "The screen store"); this module is the
+//! (docs/engine/sim-world.md, "The phase stores"); this module is the
 //! import (guest to typed), the scatter (typed to guest, owned fields
 //! only) and the named seams (the screen effects' rows `D`).
 //!

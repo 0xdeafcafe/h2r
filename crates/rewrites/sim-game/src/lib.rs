@@ -1,5 +1,5 @@
 //! The game state the small tick phases own, as the native simulation
-//! holds it (docs/engine/sim-world.md, "The game store"): each phase's
+//! holds it (docs/engine/sim-world.md, "The phase stores"): each phase's
 //! state is a typed record with `Record` write and read, and a system
 //! steps it. Retail's layout appears only at the engine's import and
 //! scatter (`engine::tick_phases`); this crate reads no guest memory.

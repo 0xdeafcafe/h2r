@@ -1,5 +1,5 @@
 //! The timed block (tick phase 23, `0x13c680`; docs/engine/sim-world.md,
-//! "The game store"): its countdown runs out to zero, its level ramps up
+//! "The phase stores"): its countdown runs out to zero, its level ramps up
 //! to 1 while it is rising and down to 0 otherwise, and each of its four
 //! timed slots expires (back to -1) once its ticks reach the length its
 //! table row names.

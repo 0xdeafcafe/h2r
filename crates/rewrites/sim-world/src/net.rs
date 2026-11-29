@@ -1,5 +1,5 @@
 //! The net levels and their system (phase 25, `0x225730`;
-//! docs/engine/sim-world.md, "The net store"), as typed records the world
+//! docs/engine/sim-world.md, "The phase stores"), as typed records the world
 //! saves under `kind::NET`. Pure: retail's layout, the kernel's millisecond
 //! clock and the local user's net index are the engine's import
 //! (`engine::tick_phases::net_flag_decay`).

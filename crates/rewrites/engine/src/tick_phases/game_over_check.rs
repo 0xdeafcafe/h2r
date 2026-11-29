@@ -3,7 +3,7 @@
 //! first set its countdown starts and the save-gate counter steps
 //! (`0x123ed0`); when the countdown runs out the end byte `0x547f6f` is
 //! set. A system over [`sim_game::over::State`] (docs/engine/sim-world.md,
-//! "The game store"); this module is the retail layout: [`inputs`] reads
+//! "The phase stores"); this module is the retail layout: [`inputs`] reads
 //! what other subsystems own, [`import`] and [`scatter`] move the phase's
 //! fields. `E` is `[0x4e6948]`, `P` is `[0x4e8c20]`:
 //!

@@ -1,6 +1,6 @@
 //! Tick phase 7 (`0x195ed0`, `stats_update`): the post-game results the
 //! game keeps while its results screen is up (docs/engine/sim-world.md,
-//! "The game store"). Teams, players, standings and machines are typed
+//! "The phase stores"). Teams, players, standings and machines are typed
 //! rows; the engine's import fills [`Inputs`] from the guest's players,
 //! teams and session, and its scatter writes the rows back at retail's
 //! addresses (`0x510cb0`, the block, and the rows around it).

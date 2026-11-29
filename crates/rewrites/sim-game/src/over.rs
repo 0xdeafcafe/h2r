@@ -1,5 +1,5 @@
 //! The end of the game (tick phases 20 and 21, `0x138e40` and
-//! `0x138eb0`; docs/engine/sim-world.md, "The game store"): the game-over
+//! `0x138eb0`; docs/engine/sim-world.md, "The phase stores"): the game-over
 //! flag follows the players' globals, its countdown starts and the save
 //! gate steps ([`State::check`]); once the game is over its after-game
 //! countdown falls, and when it is first at or under the fade's seconds the

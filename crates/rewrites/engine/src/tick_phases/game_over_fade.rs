@@ -2,7 +2,7 @@
 //! table): once the game is over, its after-game countdown falls, and when
 //! it is first at or under `[0x45dc0c]` seconds the sound classes fade for
 //! the end. A system over [`sim_game::over::State`] (docs/engine/sim-world.md,
-//! "The game store"); this module is the retail layout. `E` is
+//! "The phase stores"); this module is the retail layout. `E` is
 //! `[0x4e6948]`: `E+0x1128` the game is over, `E+0x1129` the fade ran,
 //! `E+0x112c` the ticks left. The fade's writes into the sound class rows
 //! ([`super::sound_classes::end_fade`]) are a named seam into the sound
