@@ -1191,8 +1191,11 @@ points! { ALL;
     /// Successful power-up application before the consumed equipment is deleted.
     POWERUP_TAKEN @ 0x000a_89c0: [fn(unit: ecx, definition: edx) ret 0], Optional; "docs/game/bots.md";
     /// A damage report is applied to its victim: the report in EDI, the
-    /// victim object datum on the stack. Called once per damage instance.
-    DAMAGE_REPORT @ 0x000d_9640: [fn(report: edi, victim: stack 0) ret 4], Optional; "docs/live/live-gamestate.md";
+    /// victim object datum on the stack. Called once per damage instance:
+    /// the heals, the source's bonus, the impulse by type, the event, the
+    /// contact and the destruction (`sim_objects::damage::report`); `eax`
+    /// from the last callee.
+    DAMAGE_REPORT @ 0x000d_9640: [fn(report: edi, victim: stack 0) -> eax ret 4], Optional; "docs/live/live-gamestate.md";
     /// A damage instance's shield step (`0xd7b80` calls it once, at
     /// `0xd80de`): stdcall `(object datum, ?, damage data, record)`. It
     /// takes the shield's share of the amount at `record+0x1c` (divided by
@@ -2633,8 +2636,6 @@ points! { ALL;
     /// Begins a magazine's reload state (the weapon in `edi`) when its state is 0 or 5 and the weapon is idle.
     WEAPON_MAGAZINE_BEGIN @ 0x0010_2cc0: [fn(magazine: stack 0, weapon: edi) -> eax ret 4], Hot; "docs/engine/object-update.md";
     // Slice K: the damage group's appliers (`sim_objects::damage::shield`).
-    /// A damage report's application to one object (the report in `edi`): the heals, the source's bonus, the impulse by type, the event, the contact and the destruction; `eax` from the last callee.
-    DAMAGE_REPORT @ 0x000d_9640: [fn(report: edi, object: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
     /// The area damage's victim pass: the radius, the sphere query, the proximity table's ring, each victim looked up and applied; `eax` the first live victim's handle, else the last applied.
     DAMAGE_AREA @ 0x000d_6c80: [fn(record: stack 0, skip: stack 1) -> eax ret 8], Hot; "docs/engine/object-update.md";
     /// The object's depletion: its flag set, the announce, the sections' effects, the children's, the shield step, the parent told and the record's effects.

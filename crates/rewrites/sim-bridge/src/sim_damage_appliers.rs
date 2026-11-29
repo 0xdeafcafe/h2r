@@ -427,20 +427,20 @@ impl DepleteHost for DepleteCalls {
         self.u8_of(object, KIND)
     }
 
-    fn attach_word(&self, object: u32) -> u32 {
-        self.u32_of(object, ATTACH_WORD)
+    fn attach_word(&self, object: Datum) -> Datum {
+        Datum(self.u32_of(object, ATTACH_WORD))
     }
 
-    fn first_child(&self, object: u32) -> u32 {
-        self.u32_of(object, 0x10)
+    fn first_child(&self, object: Datum) -> Datum {
+        Datum(self.u32_of(object, 0x10))
     }
 
-    fn next_sibling(&self, object: u32) -> u32 {
-        self.u32_of(object, 0x0c)
+    fn next_sibling(&self, object: Datum) -> Datum {
+        Datum(self.u32_of(object, 0x0c))
     }
 
-    fn parent(&self, object: u32) -> u32 {
-        self.u32_of(object, 0x14)
+    fn parent(&self, object: Datum) -> Datum {
+        Datum(self.u32_of(object, 0x14))
     }
 
     fn word_1fc(&self, object: Datum) -> u16 {

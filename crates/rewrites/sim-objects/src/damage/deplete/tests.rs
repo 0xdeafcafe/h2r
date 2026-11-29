@@ -11,7 +11,6 @@ const PARENT: Datum = Datum(0xe200_0002);
 const CHILD_A: Datum = Datum(0xe200_0003);
 const CHILD_B: Datum = Datum(0xe200_0004);
 
-#[derive(Default)]
 struct Fake {
     mode4: bool,
     flags: u16,
@@ -30,6 +29,30 @@ struct Fake {
     at: usize,
     calls: Vec<String>,
     high: Vec<u8>,
+}
+
+impl Default for Fake {
+    fn default() -> Self {
+        Self {
+            mode4: false,
+            flags: 0,
+            parent_flags: 0,
+            parent_kind: 0,
+            kind: 0,
+            child_kind: 0,
+            child_word: 0,
+            attach: 0,
+            parent: 0,
+            info: 0,
+            section_bits: Vec::new(),
+            record: [0; 0x34],
+            after_effect: [0; 0x34],
+            entries: Vec::new(),
+            at: 0,
+            calls: Vec::new(),
+            high: Vec::new(),
+        }
+    }
 }
 
 impl DepleteHost for Fake {

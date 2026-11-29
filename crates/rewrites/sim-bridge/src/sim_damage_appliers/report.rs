@@ -3,8 +3,8 @@
 //! frame is retail's: `sub esp, 3c` and three pushes, so the four vectors
 //! lie where the callees saw them: the normalised direction at `+18`, the
 //! doubled-and-lifted impulse at `+24`, the first at `+30`, the raw one at
-//! `+3c`. `edi` (the report) and `ebp` (the body) are set on every callout,
-//! as they are live through the whole function.
+//! `+3c`. `edi` (the report) is set on every callout, as it is live through the
+//! whole function; `ebp` (the body) is callee-saved and no callee reads it.
 //!
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
@@ -118,7 +118,7 @@ impl ReportCalls {
     }
 
     async fn go(&mut self, what: &str, c: GuestCall) -> u32 {
-        let c = c.edi(self.record).ebp(self.body);
+        let c = c.edi(self.record);
         call(&self.cx, what, self.scratch.below(c)).await.eax
     }
 }
