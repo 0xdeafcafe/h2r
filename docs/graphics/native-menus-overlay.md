@@ -198,7 +198,15 @@ and `0x298f0`. The scene pass retrieves five bitmap handles. It makes no
 string lookup and submits no glyphs. The scenario path read at `0x148d73`
 identifies the map for the widget's cache request.
 
-The widget update (`0x2c52e7`) measures cache progress from its starting
+The widget tick (`0x2c542b`) updates the child widgets before checking
+for a close or a conflicting dialog. It resolves the selected scenario,
+requests cache priority while the map is pending, and opens error
+`0x22` once if the selection is missing or the cache reports failure.
+A ready map starts the campaign when the session is ready and the
+progress float is within the retail epsilon of 1. The tick then advances
+progress and moves bitmap child 1 across the width of the screen.
+
+The progress callback (`0x2c52e7`) measures cache progress from its starting
 fraction and mixes it with the menu music timer at weights of 70% and 30%.
 The published progress can only increase. Elapsed kernel ticks and the
 selected scenario's loading duration limit each increase.

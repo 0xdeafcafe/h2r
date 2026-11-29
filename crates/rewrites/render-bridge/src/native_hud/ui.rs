@@ -1,5 +1,7 @@
 //! Live UI producer boundaries. An unavailable entry, stack or draw keeps
 //! the guest at the original instruction.
+mod loading_widget;
+
 use std::sync::Arc;
 
 use guest_layout::memory::GuestMemory;
@@ -211,6 +213,7 @@ fn tail_caller(mem: &dyn GuestMemory, stack: u32, caller: u32) -> bool {
 
 pub(super) fn place(b: &mut Builder<'_>) {
     super::screen_draw::place(b);
+    loading_widget::place(b);
     for (start, end, caller) in [
         (&TAIL_COPY, &TAIL_COPY_END, TAIL_COPY_CALLER),
     ] {
