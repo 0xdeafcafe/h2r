@@ -42,6 +42,9 @@ export interface Opened {
   report: DiscReport;
   tags(map: MapReport): Promise<TagRow[]>;
   where(map: MapReport): Where;
+  /** A folder's font files, for the boot load (boot.ts); a disc image's
+   * fonts are read inside it. */
+  fontFiles: readonly File[];
 }
 
 type Held<R> = { handle: number; report: R };
@@ -79,6 +82,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       report: { source: "iso", partition_offset: l.partition_offset, files: l.files, xbe: l.xbe, maps, problems },
       tags: (m) => ask<TagRow[]>({ op: "tags", handle, inside: m.path }),
       where: (m) => ({ handle, inside: m.path }),
+      fontFiles: [],
     };
   }
   const problems: Problem[] = [];
@@ -116,5 +120,6 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     },
     tags: (m) => ask<TagRow[]>({ op: "tags", handle: handles.get(m.path)! }),
     where: (m) => ({ handle: handles.get(m.path)! }),
+    fontFiles: p.fonts,
   };
 }

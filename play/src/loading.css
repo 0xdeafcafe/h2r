@@ -1,0 +1,178 @@
+/* The boot load's screen (Loading.tsx). Its own classes, all `boot-`, so it
+   sits over any page without touching the page's styles. */
+
+.boot {
+  --boot-fg: #e9eef2;
+  --boot-dim: #8d99a6;
+  --boot-line: rgba(233, 238, 242, 0.14);
+  --boot-on: #7fc8ff;
+  --boot-good: #8fd19e;
+  --boot-bad: #ff9b8a;
+  box-sizing: border-box;
+  width: min(36rem, 100%);
+  padding: 1.25rem 1.5rem;
+  color: var(--boot-fg);
+  background: rgba(10, 14, 20, 0.82);
+  border: 1px solid var(--boot-line);
+  border-radius: 6px;
+  backdrop-filter: blur(8px);
+  font-variant-numeric: tabular-nums;
+}
+
+.boot-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.boot-head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.boot-pct {
+  color: var(--boot-dim);
+}
+
+.boot-bar {
+  height: 3px;
+  margin: 0.75rem 0 1rem;
+  background: var(--boot-line);
+  overflow: hidden;
+}
+
+.boot-bar i {
+  display: block;
+  height: 100%;
+  background: var(--boot-on);
+  transition: width 0.2s ease-out;
+}
+
+.boot-stages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.boot-stage {
+  display: grid;
+  grid-template-columns: 1rem 8rem 5.5rem 1fr;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.3rem 0;
+  color: var(--boot-dim);
+}
+
+.boot-stage.running,
+.boot-stage.done {
+  color: var(--boot-fg);
+}
+
+.boot-mark {
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.boot-stage.running .boot-mark {
+  background: var(--boot-on);
+  border-color: var(--boot-on);
+  animation: boot-pulse 1s ease-in-out infinite alternate;
+}
+
+.boot-stage.done .boot-mark {
+  background: var(--boot-good);
+  border-color: var(--boot-good);
+}
+
+.boot-count {
+  color: var(--boot-dim);
+  font-size: 0.85em;
+}
+
+.boot-detail {
+  overflow: hidden;
+  color: var(--boot-dim);
+  font-size: 0.85em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.boot-err {
+  margin: 1rem 0 0;
+  color: var(--boot-bad);
+}
+
+.boot-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 1rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--boot-line);
+  font-size: 0.9em;
+}
+
+.boot-summary dt {
+  color: var(--boot-dim);
+}
+
+.boot-summary dd {
+  margin: 0;
+}
+
+.boot-problems {
+  margin-top: 0.75rem;
+  color: var(--boot-bad);
+  font-size: 0.85em;
+}
+
+.boot-problems ul {
+  max-height: 10rem;
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  overflow: auto;
+  color: var(--boot-dim);
+}
+
+.boot-foot {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.boot-back {
+  padding: 0.35rem 0.9rem;
+  color: var(--boot-fg);
+  background: transparent;
+  border: 1px solid var(--boot-line);
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.boot-back:hover,
+.boot-back:focus-visible {
+  border-color: var(--boot-on);
+  outline: none;
+}
+
+.boot-note {
+  color: var(--boot-dim);
+  font-size: 0.8em;
+}
+
+@keyframes boot-pulse {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-bar i { transition: none; }
+  .boot-stage.running .boot-mark { animation: none; }
+}

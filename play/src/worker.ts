@@ -25,6 +25,19 @@ interface Exports {
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
+  // The boot load (docs/runtime/web-play.md, "The boot load"); absent from
+  // a module built without the `boot` feature.
+  h2w_boot_begin?(ptr: number, len: number): number;
+  h2w_boot_step?(): number;
+  h2w_boot_summary?(): number;
+  h2w_boot_end?(): number;
+}
+
+/** The boot load's exports, or the error a build without them answers. */
+function bootOf(m: Exports) {
+  const { h2w_boot_begin: begin, h2w_boot_step: step, h2w_boot_summary: summary, h2w_boot_end: end } = m;
+  if (!begin || !step || !summary || !end) throw new Error("this build of the site has no boot load yet");
+  return { begin, step, summary, end };
 }
 
 const files = new Map<number, File>();
@@ -128,6 +141,28 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         reply({ ok: { ...info, blob: new Blob([bytes], { type: "application/octet-stream" }) } });
         break;
       }
+      case "boot.begin": {
+        const b = bootOf(m);
+        const place = (h: { handle: number; inside?: string }) => ({ handle: h.handle, inside: h.inside ?? null });
+        const spec = {
+          mainmenu: place(q.mainmenu),
+          shared: q.shared ? place(q.shared) : null,
+          single_player_shared: q.single_player_shared ? place(q.single_player_shared) : null,
+          fonts: q.fonts.map((f) => ({ handle: hold(f), name: f.name })),
+          fonts_in: q.fontsIn ?? null,
+        };
+        reply({ ok: call(m, (p, n) => b.begin(p, n), JSON.stringify(spec)) });
+        break;
+      }
+      case "boot.step":
+        reply({ ok: call(m, () => bootOf(m).step()) });
+        break;
+      case "boot.summary":
+        reply({ ok: call(m, () => bootOf(m).summary()) });
+        break;
+      case "boot.end":
+        reply({ ok: call(m, () => bootOf(m).end()) });
+        break;
     }
   } catch (e) {
     reply({ error: (e as Error).message });

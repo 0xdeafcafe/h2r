@@ -28,7 +28,7 @@ Route (a) is the design: one editor, one look, and each native part moves to the
 | `map` | cache reader, lossless `MapEditor` | `Map::<File>::open` only, unused | clean |
 | `tags` | definitions, schema, field registry, decoders | `repo/*` uses the filesystem; the registry is `include_str!` and `OnceLock` | clean |
 | `content`, `host-dirs` | pulled in by `tags` | filesystem and `process::id` behind calls the browser does not make; `host-dirs` reads only the environment | clean |
-| `h2-web` | `WebDoc`, `api` | the page imports (`h2w.read_at`) and `h2w_*` exports, behind its `module` feature, which Studio leaves off | clean |
+| `h2-web` | `WebDoc`, `api` | the page imports (`h2w.read_at`) and `h2w_*` exports, behind its `module` feature, and the boot load behind `boot`, both of which Studio leaves off | clean |
 | `dear-imgui-rs`, `-wgpu`, `-winit` 0.23 | the UI | `wasm` feature: cimgui from the `imgui-sys-v1` provider; no test engine, multi-viewport, clipboard or ini file on wasm32; the font atlas needs `wasm-font-atlas-experimental` | clean with the provider |
 | `editor-core` | map sources, undo, tag bundles | `h1-assets` takes `gfx` with its default `gpu` feature (wgpu); sources open paths | gate: `gfx` without defaults, an in-memory source |
 | `workspace` | package builds onto a `TagSet` | `game` always pulls `zstd` (C); `live-proto` needs wasm-bindgen on wasm32; `Instant::now` in `kits.rs` and `project_build.rs` | hard until `zstd` and `live-proto` are gated |
