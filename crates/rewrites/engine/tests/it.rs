@@ -49,6 +49,8 @@ mod ocean_grid_differential;
 mod particle_emission_differential;
 #[path = "particle_inputs_differential.rs"]
 mod particle_inputs_differential;
+#[path = "particle_emitter_differential.rs"]
+mod particle_emitter_differential;
 #[path = "particle_place_differential.rs"]
 mod particle_place_differential;
 #[path = "particle_shape_differential.rs"]

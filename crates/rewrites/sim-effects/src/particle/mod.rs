@@ -22,6 +22,7 @@
 //! (`Stepper::gaps`).
 
 pub mod birth;
+pub mod emitter;
 pub mod inputs;
 pub mod place;
 pub mod records;

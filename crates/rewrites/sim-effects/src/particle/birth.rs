@@ -54,7 +54,7 @@ fn short(sample: u32) -> u16 {
 
 /// Take a slot, link it at the head of `emitter`'s list and draw its five
 /// words. `None` when the pool is full (no draw is made).
-pub fn new_particle(table: &mut ParticleTable, emitter: Handle, stream: &mut u32, tag: u32) -> Option<Handle> {
+pub fn new_particle(table: &mut ParticleTable, emitter: Handle, stream: &mut u32, system_age: u32) -> Option<Handle> {
     let handle = table.particles.alloc(Particle::default())?;
     let first = {
         let e = table.emitters.get_mut(emitter).unwrap_or_else(|| panic!("particles: birth into emitter {:#x}, which is not live", emitter.raw()));
@@ -71,7 +71,7 @@ pub fn new_particle(table: &mut ParticleTable, emitter: Handle, stream: &mut u32
     for r in &mut p.random {
         *r = short(draw(stream));
     }
-    p.tag = tag;
+    p.system_age = system_age;
     Some(handle)
 }
 
