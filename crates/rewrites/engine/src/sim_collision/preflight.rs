@@ -62,11 +62,24 @@ pub trait CollisionMemory: Memory {
 
     /// Physical address of the first byte of a contiguous, readable range.
     fn physical_range(&self, addr: u32, len: u32) -> Option<u32>;
+    /// Every physical piece of a readable range, half-open, page by page:
+    /// the loader and the kernel map page by page onto unrelated storage, so
+    /// a range that crosses a page need not be contiguous. Providers whose
+    /// ranges are contiguous by construction keep this default.
+    fn spans(&self, addr: u32, len: u32) -> Option<Vec<(u64, u64)>> {
+        let p = u64::from(self.physical_range(addr, len)?);
+        Some(vec![(p, p + u64::from(len))])
+    }
     /// Every byte in this range can be written during this call.
     fn writable(&self, addr: u32, len: u32) -> bool;
 }
 
 impl CollisionMemory for Guest {
+    fn spans(&self, addr: u32, len: u32) -> Option<Vec<(u64, u64)>> {
+        self.check(addr, len.max(1) as usize, Access::Read, 1).ok()?;
+        Some(crate::sim_native::spans::Spans::of(self, addr, len as usize)?.iter().collect())
+    }
+
     fn frame_spans(&self, lo: u32, hi: u32) -> Result<Vec<(u32, u32)>, Bail> {
         let mut spans = Vec::new();
         for m in self.mappings() {
@@ -118,11 +131,16 @@ impl CollisionMemory for Guest {
     }
 }
 
+/// Whether any piece of `a` shares a physical byte with a piece of `b`.
+pub(super) fn spans_overlap(a: &[(u64, u64)], b: &[(u64, u64)]) -> bool {
+    a.iter().any(|&(lo, hi)| b.iter().any(|&(l, h)| lo < h && l < hi))
+}
+
 /// The physical frame below ESP and every other physical output span.
 /// The gathered return target lies outside all of them.
 pub(super) struct Outputs<const N: usize> {
-    frame: (u32, u32),
-    ranges: [(u32, u32); N],
+    frame: Vec<(u64, u64)>,
+    ranges: [Vec<(u64, u64)>; N],
     pub(super) target: u32,
 }
 
@@ -137,26 +155,24 @@ impl<const N: usize> Outputs<N> {
             if !g.writable(at, len) {
                 return Err(Bail::Fault);
             }
-            Ok((g.physical_range(at, len).ok_or(Bail::Alias)?, len))
+            g.spans(at, len).ok_or(Bail::Alias)
         };
         let mut writes = Self {
             frame: writable(sp.checked_sub(depth).ok_or(Bail::Fault)?, depth)?,
-            ranges: [(0, 0); N],
+            ranges: std::array::from_fn(|_| Vec::new()),
             target: g.u32(sp).map_err(|_| Bail::Fault)?,
         };
         for (i, (addr, len)) in ranges.into_iter().enumerate() {
             let span = writable(addr, len)?;
-            writes.check_span(span)?;
+            writes.check_span(&span)?;
             writes.ranges[i] = span;
         }
         writes.separate(g, sp, 4)?;
         Ok(writes)
     }
 
-    fn check_span(&self, (p, n): (u32, u32)) -> Result<(), Bail> {
-        if overlaps(p, n, self.frame.0, self.frame.1)
-            || self.ranges.iter().any(|&(q, m)| overlaps(p, n, q, m))
-        {
+    fn check_span(&self, span: &[(u64, u64)]) -> Result<(), Bail> {
+        if spans_overlap(span, &self.frame) || self.ranges.iter().any(|r| spans_overlap(span, r)) {
             return Err(Bail::Alias);
         }
         Ok(())
@@ -169,7 +185,7 @@ impl<const N: usize> Outputs<N> {
         len: u32,
     ) -> Result<(), Bail> {
         if len != 0 {
-            self.check_span((g.physical_range(addr, len).ok_or(Bail::Alias)?, len))?;
+            self.check_span(&g.spans(addr, len).ok_or(Bail::Alias)?)?;
         }
         Ok(())
     }
@@ -215,7 +231,7 @@ mod tests {
         bsp.write(BSP, |at, bytes| g.write_bytes(at, bytes, 1).unwrap());
         static EPOCH: Epoch = Epoch::new();
         let world = CollisionWorld::new(&EPOCH);
-        for entry in [Entry::PointToLeaf, Entry::VectorTest, Entry::VectorContext] {
+        for entry in [Entry::VectorTest, Entry::VectorContext] {
             let start = SP - 8;
             let mut cpu = CpuAbi {
                 esp: SP,
@@ -223,11 +239,6 @@ mod tests {
                 ..CpuAbi::default()
             };
             let call: fn(&mut CpuAbi, &mut Guest, &CollisionWorld) -> _ = match entry {
-                Entry::PointToLeaf => {
-                    cpu.ecx = BSP;
-                    cpu.edx = start;
-                    point_to_leaf
-                }
                 Entry::VectorTest => {
                     cpu.eax = RECORD;
                     cpu.edx = BSP;
@@ -260,5 +271,70 @@ mod tests {
                 1
             );
         }
+    }
+
+    /// A BSP plane at x = 0 with distinct leaves either side.
+    fn two_leaf_bsp(g: &mut Guest, at: u32) {
+        let mut bsp = Builder::default();
+        bsp.planes.push([1.0, 0.0, 0.0, 0.0]);
+        bsp.nodes.push((0, 0x80_0001, 0x80_0002));
+        bsp.write(at, |a, bytes| g.write_bytes(a, bytes, 1).unwrap());
+    }
+
+    fn map_constants(g: &mut Guest) {
+        g.map(layout::ZERO, 4, 0x9_0000, Permissions::RW).unwrap();
+        g.map(layout::PROJECTION, 36, 0x9_1000, Permissions::RW).unwrap();
+    }
+
+    fn leaf_at(g: &mut Guest, c: CpuAbi) -> u32 {
+        static EPOCH: Epoch = Epoch::new();
+        let world = CollisionWorld::new(&EPOCH);
+        let mut c = c;
+        assert!(point_to_leaf(&mut c, g, &world).unwrap().is_some());
+        c.eax
+    }
+
+    #[test]
+    fn point_to_leaf_reads_its_point_through_its_own_pushes() {
+        const SP: u32 = 0x1_8000;
+        const BSP: u32 = 0x1_0000;
+        let mut g = Guest::new();
+        g.map(BSP, 0x9000, 0, Permissions::RW).unwrap();
+        map_constants(&mut g);
+        two_leaf_bsp(&mut g, BSP);
+        let cpu = |edx, edi| CpuAbi {
+            esp: SP,
+            ecx: BSP,
+            edx,
+            edi,
+            mxcsr: 0x1fa0,
+            ..CpuAbi::default()
+        };
+        // The point's x lies in the slot EDI is pushed to.
+        g.set_u32(SP - 8, (-1.0f32).to_bits()).unwrap();
+        let aliased = leaf_at(&mut g, cpu(SP - 8, 1.0f32.to_bits()));
+        assert_eq!(g.u32(SP - 8).unwrap(), 1.0f32.to_bits(), "the push landed");
+        g.set_u32(0x1_5000, 1.0f32.to_bits()).unwrap();
+        let front = leaf_at(&mut g, cpu(0x1_5000, 0));
+        g.set_u32(0x1_5000, (-1.0f32).to_bits()).unwrap();
+        let back = leaf_at(&mut g, cpu(0x1_5000, 0));
+        assert_ne!(front, back);
+        assert_eq!(aliased, front, "x is the pushed EDI, not the old word");
+    }
+
+    #[test]
+    fn a_bsp_over_scattered_pages_does_not_alias_the_stack() {
+        const SP: u32 = 0x1_8000;
+        const BSP: u32 = 0x1_0ff0;
+        let mut g = Guest::new();
+        // Two virtual pages on unrelated physical pages, as the loader maps.
+        g.map(0x1_0000, 0x1000, 0x20_000, Permissions::RW).unwrap();
+        g.map(0x1_1000, 0x1000, 0x10_000, Permissions::RW).unwrap();
+        g.map(0x1_5000, 0x4000, 0x30_000, Permissions::RW).unwrap();
+        map_constants(&mut g);
+        two_leaf_bsp(&mut g, BSP);
+        g.set_u32(0x1_5000, 1.0f32.to_bits()).unwrap();
+        let c = CpuAbi { esp: SP, ecx: BSP, edx: 0x1_5000, mxcsr: 0x1fa0, ..CpuAbi::default() };
+        assert_ne!(leaf_at(&mut g, c), 0);
     }
 }
