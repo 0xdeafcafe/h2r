@@ -11,6 +11,8 @@ guest_layout::record! {
         o23 @ 0x23: u8,
         /// The other relation (`1df5d0`), set by `1c9a00`.
         o24 @ 0x24: u8,
+        /// A float `1c9c80` adds the amount to.
+        o28 @ 0x28: f32,
         /// A float the damage notice adds to (`1c95d0`).
         o2c @ 0x2c: f32,
     }

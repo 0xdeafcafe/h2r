@@ -16,6 +16,10 @@ guest_layout::record! {
         near_word @ 0x8: i16,
         /// Ticks left before `near_object` is dropped.
         near_timer @ 0xa: i16,
+        /// The tick the player was last noticed (`1c9c80`).
+        noticed_at @ 0x10: u32,
+        /// A value `0xbaf40` derives from the noticed unit (`1c9c80`).
+        noticed_value @ 0x14: u32,
         /// The vehicle seat state noticed last (`1c81c0`, signed byte).
         seat_state @ 0x18: i8,
         /// The flipped-vehicle notice's result (`20ba60` with `0x57`).

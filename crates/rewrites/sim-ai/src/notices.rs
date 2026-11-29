@@ -16,6 +16,8 @@ pub const PORTS: &[Port] = &[
     (0x1c8010, "notices::f1c8010"),
     (0x1c80f0, "notices::f1c80f0"),
     (0x1c8150, "notices::f1c8150"),
+    (0x1c8180, "notices::f1c8180"),
+    (0x1c9c80, "notices::f1c9c80"),
     (0x1c9500, "notices::f1c9500"),
     (0x1c95d0, "notices::f1c95d0"),
     (0x1c9a00, "notices::f1c9a00"),
@@ -293,4 +295,72 @@ pub fn f1c8150(cx: &mut AiCx, player: u32) -> i16 {
         }
     }
     -1
+}
+
+/// `1c8180` (`ebx` a player handle): the index of the player's slot, none when it has none.
+pub fn f1c8180(cx: &mut AiCx, player: u32) -> Option<usize> {
+    (0..PLAYER_SLOTS).find(|&i| cx.ai.player_slots.slot(i).player() == player)
+}
+
+/// `1c9c80` (`eax` the hurt object, `edx` the source; stdcall: `kind`, `amount`, `a`, `b`): a unit
+/// has been hurt by `source` for at least the least amount: the carrier's actor raises its prop of
+/// the object and the track, a player's slot notes the tick, and the object's actor is told (`1e2570`).
+pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, a: u32, b: bool) {
+    if cx.ai.globals.enabled() == 0 {
+        return;
+    }
+    // `[0x45dbd8]` is 0.0.
+    if amount < 0.0 {
+        return;
+    }
+    let carrier = f1c9580(cx, source, kind != 9);
+    let have_carrier = carrier != NONE;
+    let carrier_actor = if have_carrier { cx.obj(carrier).field(foreign::BODY_12C_WORD) } else { NONE };
+    if have_carrier && carrier_actor != NONE {
+        let r = crate::x::ai::f25d770(cx, carrier_actor, object);
+        if r != NONE {
+            let Some(rh) = cx.ai.prop_refs.handle_at(r as u16) else {
+                panic!("sim-ai: prop reference slot {:#x} is free", r & 0xffff);
+            };
+            let (prop, ) = (cx.ai.prop_refs.get(rh).expect("live").prop(),);
+            let track = crate::x::ai::f25d740(cx, rh);
+            if let Some(t) = track {
+                let tr = cx.ai.tracks.get_mut(t).expect("live");
+                tr.set_o54(tr.o54() + 0.2);
+            }
+            let Some(ph) = cx.ai.props.handle_at(prop as u16) else {
+                panic!("sim-ai: prop slot {:#x} is free", prop & 0xffff);
+            };
+            let p = cx.ai.props.get_mut(ph).expect("live");
+            p.set_o28(amount + p.o28());
+        }
+        let link = cx.obj(carrier).field(foreign::UNIT_ACTOR_13C);
+        let object_word: i16 = cx.obj(object).field(foreign::OBJECT_1FC);
+        if link != NONE && object_word != -1 {
+            let object_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);
+            let carrier_team: i16 = cx.obj(carrier).field(foreign::UNIT_TEAM_138);
+            if !crate::x::ai::f1df560(cx, carrier_team, object_team) {
+                if let Some(i) = f1c8180(cx, link) {
+                    let tick = cx.tick.tick;
+                    let value = crate::x::math::fbaf40(cx, cx.obj(object).field(foreign::OBJECT_14));
+                    let mut s = cx.ai.player_slots.slot(i);
+                    s.set_noticed_at(tick);
+                    s.set_noticed_value(value);
+                    cx.ai.player_slots.set_slot(i, &s);
+                }
+            }
+        }
+    }
+    let actor = cx.obj(object).field(foreign::BODY_12C_WORD);
+    if actor == NONE {
+        return;
+    }
+    if !b && kind != 1 {
+        crate::x::ai::f1e2570(cx, Handle::from_raw(actor), kind, carrier, amount, a);
+    }
+    if have_carrier {
+        let object_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);
+        let carrier_team: i16 = cx.obj(carrier).field(foreign::UNIT_TEAM_138);
+        crate::x::ai::f1df950(cx, object_team, carrier_team);
+    }
 }

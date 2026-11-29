@@ -51,6 +51,11 @@ pub const UNIT_3D8: Off<u32> = Off::new(0x3d8);
 /// Body `+12c` as a whole word (`1e1a00` sets it to none).
 pub const BODY_12C_WORD: Off<u32> = Off::new(0x12c);
 
+/// Body `+14`: a word `1c9c80` hands to `0xbaf40`.
+pub const OBJECT_14: Off<u32> = Off::new(0x14);
+/// Unit body `+1fc`: a word `1c9c80` tests against -1.
+pub const OBJECT_1FC: Off<i16> = Off::new(0x1fc);
+
 /// Unit body `+13c`: the actor that drives the unit, none when it has none.
 pub const UNIT_ACTOR_13C: Off<u32> = Off::new(0x13c);
 /// Unit body `+138`: the unit's team.
