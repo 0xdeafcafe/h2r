@@ -55,6 +55,18 @@ pub fn swapped() {
     timeline::frame();
     SWAPS.fetch_add(1, Ordering::Relaxed);
     SWAPPED.store(true, Ordering::Relaxed);
+    notify_present();
+}
+
+/// A frame shown by the host while guest execution is stopped inside
+/// map activation. The Xbox vblank callback only observes guest swaps.
+#[cfg(feature = "native-render")]
+pub(crate) fn loading_presented() {
+    timeline::frame();
+    notify_present();
+}
+
+fn notify_present() {
     if let Some(f) = ON_SWAP.get() {
         f();
     }

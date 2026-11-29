@@ -219,7 +219,7 @@ impl Feature for NativeMapWork {
         // as retail's ends with the whole cache file read.
         b.game().on_start("native_map_reset", |o| {
             reset();
-            crate::map_load::finish(o.runtime);
+            crate::map_load::finish_activation(o.runtime);
         });
         if needs_bsp {
             b.render_row(hooks::render_rows::At::Start, hooks::Kind::ObserveBefore, "native_bsp_publish", |rt, _| {

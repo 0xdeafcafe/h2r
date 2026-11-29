@@ -7,9 +7,9 @@
 //! BSP in. The native stages load their own sets from the map file on
 //! workers. Each registers a [`Set`]. When activation returns, and when a
 //! BSP switch or a revert asks for the BSP again, [`finish`] starts every
-//! set's load and waits on the guest's thread until each is resident: the
-//! loading screen's last frame stays up, and no game tick or game view
-//! runs before the sets are in. A game view that finds a set still not
+//! set's load and waits on the guest's thread until each is resident.
+//! Campaign activation presents its loading overlay during the wait.
+//! No game tick or game view runs before the sets are in. A game view that finds a set still not
 //! resident after that is a gap, which [`not_resident`] logs once by name
 //! and the stage draws as nothing.
 //!
@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use guest_layout::memory::GuestMemory;
 
+use crate::native_hud::{self, loading};
 use crate::native_map_work::{bsp_generation, generation};
 
 /// Where one set is for the map the guest has loaded.
@@ -87,6 +88,28 @@ pub fn not_resident(stage: &'static str, what: impl std::fmt::Display) {
     crate::frame_wait::hold(stage);
 }
 
+/// The scenario in the successfully activated campaign's game options.
+fn campaign_path(mem: &dyn GuestMemory) -> Option<String> {
+    use guest_layout::game::{GameGlobals, MODE_CAMPAIGN};
+    let options = GameGlobals::current(mem).ok()??.options();
+    if options.mode(mem).ok()? != MODE_CAMPAIGN {
+        return None;
+    }
+    // Game options scenario path, as published by the level boot request.
+    let bytes = mem.cstr(options.addr + 0x1c, 0x103).ok()?;
+    String::from_utf8(bytes).ok().filter(|path| !path.is_empty())
+}
+
+/// The whole-map activation is the owner of the loading overlay. A BSP
+/// change or revert uses the same wait, with the last game frame up.
+pub(crate) fn finish_activation(runtime: &runtime::Runtime) {
+    let screen = native_hud::host().and_then(|host| {
+        let path = campaign_path(&*runtime.memory())?;
+        Some((host, path))
+    });
+    finish_with(runtime, screen);
+}
+
 /// The map load's end: starts every registered set's load and waits until
 /// none is loading, polling each with the guest's memory (taken for the
 /// poll only, so other threads read it in between). Then the frame clock
@@ -95,12 +118,44 @@ pub fn not_resident(stage: &'static str, what: impl std::fmt::Display) {
 /// from the next. A set still loading after [`LIMIT`] stops by name. With
 /// no set registered (no native renderer) there is nothing to wait for.
 pub fn finish(runtime: &runtime::Runtime) {
+    finish_with(runtime, None);
+}
+
+fn finish_with(runtime: &runtime::Runtime, mut screen: Option<(Arc<dyn native_hud::Host>, String)>) {
     let sets = SETS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let key = (generation(), bsp_generation());
     if sets.is_empty() {
         return;
     }
-    let wait = wait_for(&sets, &|poll| poll(&*runtime.memory()), LIMIT);
+    let start = Instant::now();
+    let mut next_frame = start;
+    let mut timers = loading::Timers::default();
+    let wait = wait_for(&sets, &|poll| poll(&*runtime.memory()), LIMIT, |pending| {
+        let Some((host, path)) = &screen else { return };
+        let now = Instant::now();
+        if now < next_frame {
+            return;
+        }
+        // A ready or idle set contributes its share; the load ends when
+        // the last pending set publishes. Guest time is stopped here.
+        let inputs = loading::Inputs {
+            now: now.duration_since(start).as_secs_f32(),
+            start: 0.0,
+            progress: Some((sets.len() - pending) as f32 / sets.len() as f32),
+            duration: 0.0,
+        };
+        let placed = {
+            let mut mem = runtime.memory();
+            crate::scene_step::begin_loading(&*mem);
+            host.loading_copy(&mut *mem, path, inputs, &mut timers)
+        };
+        // Present callbacks and the renderer run without the guest lock.
+        crate::scene_step::finish_loading(placed);
+        if !placed {
+            screen = None;
+        }
+        next_frame = Instant::now() + Duration::from_secs_f64(1.0 / 30.0);
+    });
     if let Err(loading) = wait {
         panic!(
             "map load: {} still loading after {} s",
@@ -119,6 +174,7 @@ fn wait_for(
     sets: &[Arc<dyn Set>],
     with_memory: &dyn Fn(&mut dyn FnMut(&dyn GuestMemory)),
     limit: Duration,
+    mut while_loading: impl FnMut(usize),
 ) -> Result<(), Vec<&'static str>> {
     let start = Instant::now();
     loop {
@@ -136,6 +192,7 @@ fn wait_for(
         if start.elapsed() >= limit {
             return Err(loading);
         }
+        while_loading(loading.len());
         std::thread::sleep(POLL);
     }
 }
@@ -155,6 +212,23 @@ mod tests {
         fn write(&mut self, _: u32, _: &[u8]) -> Result<(), guest_layout::memory::MemFault> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn activation_selects_the_campaign_options_path() {
+        use guest_layout::game::{MODE_CAMPAIGN, MODE_MAIN_MENU, MODE_MULTIPLAYER, OPTIONS};
+        use guest_layout::global::GAME_GLOBALS;
+        use guest_layout::testing::FakeGuest;
+        let mut guest = FakeGuest::new();
+        let globals = 0x10000;
+        guest.put_u32(GAME_GLOBALS.base, globals);
+        guest.put(globals + OPTIONS + 0x1c, b"scenario\x00");
+        for mode in [MODE_MAIN_MENU, MODE_MULTIPLAYER] {
+            guest.put_u32(globals + OPTIONS, mode);
+            assert_eq!(campaign_path(&guest), None);
+        }
+        guest.put_u32(globals + OPTIONS, MODE_CAMPAIGN);
+        assert_eq!(campaign_path(&guest).as_deref(), Some("scenario"));
     }
 
     /// Loading for its first `polls` polls, then `then`.
@@ -197,8 +271,9 @@ mod tests {
             set("post", 0, Poll::Idle),
         );
         let sets: Vec<Arc<dyn Set>> = vec![objects.clone(), world.clone(), post.clone()];
+        let mut pending = Vec::new();
         assert_eq!(
-            wait_for(&sets, &|poll| poll(&Flat), Duration::from_secs(10)),
+            wait_for(&sets, &|poll| poll(&Flat), Duration::from_secs(10), |n| pending.push(n)),
             Ok(())
         );
         assert_eq!(
@@ -206,6 +281,7 @@ mod tests {
             8,
             "polled with the slowest set"
         );
+        assert_eq!(pending, [2, 2, 2, 1, 1, 1, 1]);
         assert_eq!(world.seen.load(Ordering::Relaxed), 8);
         assert_eq!(post.seen.load(Ordering::Relaxed), 8);
     }
@@ -218,7 +294,7 @@ mod tests {
             set("world", u32::MAX, Poll::Resident),
         ];
         assert_eq!(
-            wait_for(&sets, &|poll| poll(&Flat), Duration::from_millis(20)),
+            wait_for(&sets, &|poll| poll(&Flat), Duration::from_millis(20), |_| {}),
             Err(vec!["world"])
         );
     }
