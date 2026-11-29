@@ -25,7 +25,7 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use super::{Host, finish, slot};
 use crate::animation_manager::{
-    BEGIN_BLEND, BLEND_FLAGS, CHANNEL_EVENT_MASK, DISPATCH_EVENTS, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, REMAP_CLIP,
+    BEGIN_BLEND, CHANNEL_EVENT_MASK, DISPATCH_EVENTS, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, REMAP_CLIP,
     RESOLVE_ELEMENT,
 };
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
@@ -56,7 +56,6 @@ pub const CALLEES: &[Callee] = &[
     callee(slot::TAG_EVENT, "fp_tag_event"),
     callee(DISPATCH_EVENTS, "fp_dispatch_events"),
     callee(BEGIN_BLEND, "fp_begin_blend"),
-    callee(BLEND_FLAGS, "fp_blend_flags"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
     Callee { entry: finish::FMOD, name: "fp_fmod", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY },
     callee(finish::POSE, "fp_pose"),

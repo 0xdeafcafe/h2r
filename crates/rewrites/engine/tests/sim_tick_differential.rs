@@ -902,9 +902,8 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 12] = [
+    pub const FINISH: [Leaf; 11] = [
         Leaf(0x1cb5f0, "a", 4, 16),
-        Leaf(0x1cb680, "a", 0, 0),
         Leaf(fin::SLOT_EVENT, "", 2, 8),
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1c7450, "b", 6, 24),
@@ -1236,6 +1235,60 @@ mod players {
         assert_eq!(ours, lifted_calls, "{why}: the leaves' calls");
         same_ram(mem, &run.guest, why);
         ours.len()
+    }
+
+    #[test]
+    fn first_person_manager_blend_flags_match_lifted() {
+        use engine::animation_manager::{BLEND_FLAGS, Manager};
+
+        let Some(ram) = image_ram() else { return };
+        let image = lifted::image::Image::get().expect("image");
+        const MANAGER: u32 = 0x0070_0000;
+        for (case, (enabled, primary, secondary, weight)) in [
+            (false, true, true, 1.0f32),
+            (true, false, true, 0.0),
+            (true, true, false, 0.5),
+            (true, true, true, 0.0),
+            (true, true, true, 0.5),
+            (true, true, true, 1.0),
+            (true, false, true, 1.0),
+            (true, true, true, f32::NAN),
+        ].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            put(&mut mem, 0x0046_fbf4, &[u8::from(enabled)]);
+            for (channel, bound) in [(MANAGER, primary), (MANAGER + 32, secondary)] {
+                let graph: u32 = if bound { 0x8000_0001 } else { u32::MAX };
+                put(&mut mem, channel, &graph.to_le_bytes());
+                put(&mut mem, channel + 4, &0x0001_0000u32.to_le_bytes());
+                put(&mut mem, channel + 0x12, &0x0352u16.to_le_bytes());
+            }
+            put(&mut mem, MANAGER + 0x6c, &[0xa5]);
+            put(&mut mem, MANAGER + 0x80, &weight.to_le_bytes());
+            put(&mut mem, STACK, &EXIT.to_le_bytes());
+
+            let mut ours = FakeGuest::new();
+            ours.put(0, &mem.bytes);
+            Manager(MANAGER).update_blend_flags(&mut ours).unwrap();
+
+            let mut code = image.original();
+            code.prime(BLEND_FLAGS);
+            let mut cpu = Cpu {
+                gpr: [MANAGER, 0, 0, 0, STACK, 0, 0, 0],
+                eip: BLEND_FLAGS,
+                eflags: 0x2,
+                mxcsr: 0x1f80,
+                ..Default::default()
+            };
+            for _ in 0..128 {
+                if let Flow::Return { target: EXIT } =
+                    lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap()
+                {
+                    break;
+                }
+            }
+            assert_eq!(cpu.eip, EXIT, "manager blend flags case {case}");
+            same_ram(&mem, &ours, &format!("manager blend flags case {case}"));
+        }
     }
 
     #[test]

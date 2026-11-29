@@ -9,7 +9,7 @@ mod advance;
 use advance::Advance;
 pub use advance::DISPATCH_EVENTS;
 
-use sim_anim::manager_channels::{BlendTimer, ChannelStatus, ClipRef, Playback, clip_duration};
+use sim_anim::manager_channels::{BlendSide, BlendTimer, ChannelStatus, ClipRef, Playback, clip_duration};
 
 const ONE: u32 = 0x45dbc0;
 pub const RESOLVE_ELEMENT: u32 = 0x1daea0;
@@ -321,11 +321,36 @@ pub const GUEST_CALLS: &[u32] = &[
     REMAP_CLIP,
     INSTALL_TRANSITION,
     BEGIN_BLEND,
-    BLEND_FLAGS,
     DISPATCH_EVENTS,
 ];
 
 impl Manager {
+    /// Update the playback bits used by the first-person pose crossfade.
+    pub fn update_blend_flags(self, memory: &mut dyn GuestMemory) -> Result<(), MemFault> {
+        let primary = Channel(self.0);
+        let secondary = Channel(self.0.wrapping_add(32));
+        let primary_flags = memory.u16(primary.at(0x12))?;
+        let secondary_flags = memory.u16(secondary.at(0x12))?;
+        let blend = if memory.u8(0x46fbf4)? != 0 && secondary.is_bound(memory)? {
+            let weight = memory.u32(self.0.wrapping_add(0x80))?;
+            BlendSide::for_weight(weight, memory.u32(0x45de20)?, memory.u32(0x45dd24)?)
+        } else {
+            Some(BlendSide::Primary)
+        };
+        let Some(blend) = blend else { return Ok(()) };
+        let mode = self.0.wrapping_add(0x6c);
+        let (mode_flags, primary_flags, secondary_flags) =
+            blend.flags(memory.u8(mode)?, primary_flags, secondary_flags);
+        memory.set_u8(mode, mode_flags)?;
+        if primary.is_bound(memory)? {
+            memory.set_u16(primary.at(0x12), primary_flags)?;
+        }
+        if secondary.is_bound(memory)? {
+            memory.set_u16(secondary.at(0x12), secondary_flags)?;
+        }
+        Ok(())
+    }
+
     /// Initialise a weapon manager, which has no model compatibility check
     /// and starts with inherited graph lookup disabled.
     pub(crate) async fn initialize_weapon(
@@ -435,13 +460,7 @@ impl Manager {
             })?;
         }
 
-        cx.call(
-            GuestCall::new(BLEND_FLAGS)
-                .reserve(below)
-                .eax(self.0)
-                .esi(self.0),
-        )
-        .await?;
+        cx.write(|memory| self.update_blend_flags(memory))?;
         if cx.read(|memory| memory.u8(0x46fbf4))? == 0
             || !cx.read(|memory| secondary.is_bound(memory))?
         {

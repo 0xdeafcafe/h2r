@@ -120,6 +120,37 @@ impl ChannelStatus {
     }
 }
 
+/// Which channel carries the manager's blend playback flags.
+#[derive(Clone, Copy)]
+pub enum BlendSide {
+    Primary,
+    Secondary,
+}
+
+impl BlendSide {
+    /// Weights between the thresholds, and unordered comparisons, retain
+    /// the old configuration.
+    pub fn for_weight(weight: u32, lower: u32, upper: u32) -> Option<Self> {
+        use std::cmp::Ordering::Greater;
+
+        if sim_core::det::comiss(lower, weight) == Some(Greater) {
+            Some(Self::Primary)
+        } else if sim_core::det::comiss(weight, upper) == Some(Greater) {
+            Some(Self::Secondary)
+        } else {
+            None
+        }
+    }
+
+    pub fn flags(self, manager: u8, primary: u16, secondary: u16) -> (u8, u16, u16) {
+        const BLEND_MASK: u16 = 0x380;
+        match self {
+            Self::Primary => (manager & !0x20, primary & !BLEND_MASK, secondary | BLEND_MASK),
+            Self::Secondary => (manager | 0x20, primary | BLEND_MASK, secondary & !BLEND_MASK),
+        }
+    }
+}
+
 /// The animation interpolator stores its elapsed time and duration as
 /// signed bytes. Increment/decrement wraps before the boundary comparison.
 #[derive(Clone, Copy, Debug)]
