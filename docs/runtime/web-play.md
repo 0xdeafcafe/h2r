@@ -1,6 +1,6 @@
 # h2r in the browser
 
-Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, and runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it; it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
+Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it, then draws the main menu's level geometry on WebGPU ([web-scene.md](web-scene.md)); it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
 Code: `play/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load). Tests: `play/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`.
 Switch: none. The module's `boot` feature (on by default) holds the boot load.
 
@@ -14,6 +14,7 @@ visitor’s machine. The title scene loads its presentation assets separately.
 | Home | `play/src/Home.tsx` | Press Start, Enter, Space or A to open the menu, or drop a disc directly on the title screen. Open or resume a remembered disc, or open the Editor. After opening a disc, browse its tags or open another disc. |
 | Report, over Home | `play/src/DiscReport.tsx` | The XBE's certificate, sections and XDK libraries, each map, and a tag browser |
 | Loading, over Home | `play/src/Loading.tsx`, `loading.css` | The boot load: each stage with its count and what it read last, then the summary of what loaded |
+| The main menu's scene, over the page | `play/src/MenuScene.tsx`, `menuScene.css` | Once the boot load finishes: the main menu's BSP from the disc, drawn on WebGPU with a slow orbit; Esc returns ([web-scene.md](web-scene.md)) |
 
 ## The backdrop
 
@@ -172,9 +173,11 @@ step is short and `Loading.tsx` shows where it is.
   sections, vertices, triangles and instances, lightmaps and buckets,
   shaders, bitmaps and images decoded with their RGBA bytes, and the bytes
   read from the visitor's files (`boot::Counted`).
-- Nothing is kept for drawing yet: each decoded image is counted and
-  dropped. The load is the reading half of booting; the game runs it once
-  it builds for wasm32 ("Playing in the browser").
+- Nothing is kept for drawing: each decoded image is counted and
+  dropped. When the load finishes, `Home.tsx` opens the main menu's scene,
+  whose own module (`crates/apps/play-web`) reads the scene's geometry and
+  textures again in a worker of its own and draws them
+  ([web-scene.md](web-scene.md)).
 - `play/src/boot.ts` (`boot`) drives it from the page: `bootSources` finds
   the maps in the report (`opened.where`) and the fonts (a folder's font
   Files, `Opened.fontFiles`, or the image's own folder), then it steps and
@@ -221,7 +224,7 @@ site ships the World-based game and reads only the disc's data.
 | Simulation | `sim-world`, `sim-core` and the `sim-*` stores and systems | one tick per frame callback, on one thread |
 | Menus | `ui_kit` in `crates/extensions/game` running screens from content packages | slice U of the map: lobby, settings and pause screens as data, the HUD from `hud-kit-core` |
 | Frame | `scene-extract`, `frame-scene` | `scene-extract` joins once its sources are guest-free (slice R) |
-| Graphics | `native-render`, `gfx` on wgpu | WebGPU in the worker, drawing to an OffscreenCanvas |
+| Graphics | `native-render`, `gfx` on wgpu | WebGPU in the worker, drawing to an OffscreenCanvas. The first step is `play-web`'s own small renderer of the main menu's BSP ([web-scene.md](web-scene.md)): `native-render` depends on `scene-extract` and so on guest offsets, which do not build for wasm32 |
 | Host | `crates/platform/audio`, `crates/platform/input` | Web Audio for the mixer, the Gamepad API for `TickInput`, saves in OPFS |
 | Threads | none | the game runs in one worker without SharedArrayBuffer, which Pages can't serve (no COOP/COEP headers) |
 

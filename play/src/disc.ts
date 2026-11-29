@@ -51,6 +51,9 @@ export interface Opened {
   /** A folder's font files, for the boot load (boot.ts); a disc image's
    * fonts are read inside it. */
   fontFiles: readonly File[];
+  /** The File the worker holds under `handle` (a `where` handle), for the
+   * scene worker (sceneFiles.ts), which reads the same files itself. */
+  file(handle: number): File | undefined;
 }
 
 type Held<R> = { handle: number; report: R };
@@ -90,6 +93,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       where: (m) => ({ handle, inside: m.path }),
       menuAudioSource: (part, permutation = 0) => ask({ op: "menuAudioSource", handle, iso: true, part, permutation }),
       fontFiles: [],
+      file: (h) => (h === handle ? p.image : undefined),
     };
   }
   const problems: Problem[] = [];
@@ -104,12 +108,14 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
   }
   const maps: MapReport[] = [];
   const handles = new Map<string, number>();
+  const held = new Map<number, File>();
   for (const [i, f] of p.maps.entries()) {
     progress({ step: "maps", done: i, total: p.maps.length, current: f.name });
     try {
       const { handle, report } = await ask<Held<MapReport>>({ op: "map", file: f, path: pathOf(f) });
       maps.push(report);
       handles.set(report.path, handle);
+      held.set(handle, f);
     } catch (e) {
       problems.push({ path: pathOf(f), error: (e as Error).message });
     }
@@ -133,5 +139,6 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       return ask({ op: "menuAudioSource", handle: handles.get(menu.path)!, iso: false, part, permutation });
     },
     fontFiles: p.fonts,
+    file: (h) => held.get(h),
   };
 }

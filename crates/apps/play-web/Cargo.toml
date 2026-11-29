@@ -1,0 +1,48 @@
+[package]
+name = "play-web"
+description = "The main menu's scene in the browser: the mainmenu scenario's structure BSP, lightmaps and base maps read from the visitor's disc and drawn with wgpu on WebGPU (docs/runtime/web-scene.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["runtime/web-scene.md"]
+
+[lib]
+# cdylib: the wasm32-unknown-unknown module the scene worker loads
+# (play/src/menuSceneWorker.ts), built by scripts/play-web.sh. rlib: the host
+# tests, which load and draw a built map through the same code.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+map.workspace = true
+tags.workspace = true
+# Resource reads through a `Read + Seek` stream and the bitmap decodes.
+assets.workspace = true
+xiso.workspace = true
+# The boot load's readers (scenario BSPs, BSP materials, shader bitmaps) and
+# its `Part`, without the h2-web module's page imports.
+h2-web = { path = "../h2-web", default-features = false, features = ["boot"] }
+serde.workspace = true
+serde_json.workspace = true
+# The renderer. On wasm32 the default features leave the `webgpu` backend.
+wgpu = "30"
+bytemuck = { version = "1", features = ["derive"] }
+
+# The page glue (src/web.rs): the start function, the frame call and the
+# worker's file reads.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", features = ["OffscreenCanvas", "console"] }
+
+[dev-dependencies]
+# The invented textured, lit BSP map the host tests load and draw.
+scenario-edit = { path = "../../tools/scenario-edit" }
+pollster = "1"
+
+[lints]
+workspace = true
