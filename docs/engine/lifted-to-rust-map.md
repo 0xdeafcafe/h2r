@@ -584,7 +584,7 @@ The callees of the barrel fire `0x104150` (called from the deferred fire `0xfd91
 | `0x1039a0` effect start | `effects::start_effect` | `eax` effect, `ecx` weapon; stack: instance, scale, extra | `eax` | `0x101ec0`, `0x17b160`, `0x176780`, `0x189060` |
 | `0x103a60` holder effect | `effects::holder_effect` | `eax` weapon, `esi` effect | `eax` | `0x101ec0`, `0x1766b0` |
 | `0x1058b0` state setter | `state::set_state` (jump table `0x105a50`, eleven selectors) | stack: weapon, state, force | `al` | `0xb7360`, `0x101f20`, `0xcd660`, `0x1cd070`, `0xc9d00` |
-| `0x1055b0` spread rotation | `spread::rotate` (`fsin`/`fcos` as `f64` functions) | `eax` vector, `ecx` axis, `edx` index; stack: mode, scale, flags | the vector | none |
+| `0x1055b0` spread rotation | `spread::rotate` (`fsin`/`fcos` on the `x87` model) | `eax` vector, `ecx` axis, `edx` index; stack: mode, scale, flags | the vector | none |
 | `0x15cca0` shot record | `shots::shot_record` | stack: object, byte | `eax` | `0x196ef0`, `0x196e60` |
 | `0xfa100` barrel projectile | `shots::barrel_projectile` | `ecx` projectile | none | `0xf8eb0` |
 | `0xd1490` charge fraction | `leaves::charge` | `eax` unit, `esi` weapon | `xmm0` | none |
@@ -592,7 +592,7 @@ The callees of the barrel fire `0x104150` (called from the deferred fire `0xfd91
 | `0xcafc0` eye point | `eye::eye` (frame `0xb4`, the locals handed to the callees at retail's addresses) | `eax` out vector, `ecx` object | the vector | `0xb9dd0`, `0xe0dc0`, `0x11d090`, `0xdf380`, `0x30bf0`, `0x1697c0`, `0xb9ef0`, `0xb8d30` (the marker lookup reached through its Rust hook) |
 | `0xc8290` shot origin | `origin::shot_origin` (frame `0x34`; the eye runs as the Rust kernel `eye::eye`, not a guest call) | `eax` direction, `ecx` position; stack: object, velocity, spread, project, aim, clip | the vectors | `0x30bf0`, `0xbaf40`, `0x16a7c0`, `0xba1d0` (and the eye's) |
 
-`0x101690`, `0x106320`, `0x1058b0` and `0x109e00` answer `al`; the rest of `eax` is a callee's or a shifted word's, which no caller reads, so their differentials mask it. `0x1055b0` takes the angle's sine and cosine from the host's `f64` functions, rounded to `f32` as retail's `fstp dword` does; the lifted body's `fsin` and `fcos` may differ in the last bit of rare angles.
+`0x101690`, `0x106320`, `0x1058b0` and `0x109e00` answer `al`; the rest of `eax` is a callee's or a shifted word's, which no caller reads, so their differentials mask it. `0x1055b0` takes the angle's sine and cosine from the `x87` model's `fsin` and `fcos` under the game's 53-bit control word (`projectile_hit::fpu::Fpu`), so the last bit is the x87's.
 
 ### What is left of `0x104150`
 

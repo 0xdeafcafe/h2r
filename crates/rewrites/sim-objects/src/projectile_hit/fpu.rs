@@ -87,6 +87,16 @@ impl Fpu {
         self.unary(unary_op::SQRT);
     }
 
+    /// `fsin`.
+    pub fn sin(&mut self) {
+        self.unary(unary_op::SIN);
+    }
+
+    /// `fcos`.
+    pub fn cos(&mut self) {
+        self.unary(unary_op::COS);
+    }
+
     pub fn abs(&mut self) {
         self.unary(unary_op::ABS);
     }
