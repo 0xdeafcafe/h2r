@@ -12,7 +12,7 @@ import { buildTrack, ORIGIN, type Point } from "./track";
 import { loadMenuCarrier } from "./menuCarrier";
 import { magereBrug } from "./menuBridge";
 import { createMenuEffects } from "./menuEffects";
-import { carrierCamera } from "./menuFlight";
+import { CARRIER_CENTRE } from "./menuFlight";
 import { WATER } from "./water";
 import { overcast } from "./overcast";
 
@@ -34,7 +34,6 @@ export interface City {
   stop(): void;
   /** Something covers the backdrop (the disc report): crawl, and draw a third of the frames. */
   cover(on: boolean): void;
-  menu(open: boolean): void;
 }
 
 export interface CityEvents {
@@ -357,25 +356,18 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
 
   const track = buildTrack();
   const eye = new THREE.Vector3(), target = new THREE.Vector3();
-  // The title opens at river level. Entering the menu starts the hull pass.
-  // Both then follow the same 96-second reel.
-  const period = 96, wideEnd = 29, closeEnd = 55;
-  let menuOpen = false, reelStart = 0;
-  let menuCut: number | undefined;
-  const phase = (t: number) => ((t - reelStart) % period + period) % period;
   const aim = (cam: THREE.PerspectiveCamera, t: number, bank: boolean): string => {
-    const shot = phase(t);
-    if (shot < closeEnd) {
-      const close = shot >= wideEnd;
-      carrierCamera(cam, close ? shot - wideEnd : shot, close);
-      return "Amstel";
-    }
-    const lap = Math.floor((t - reelStart) / period);
-    const canalTime = lap * (period - closeEnd) + shot - closeEnd;
-    const p = track.pose(canalTime * 0.78);
+    const p = track.pose(t);
     cam.position.copy(place(p, eye));
-    cam.position.y += 80;
-    cam.lookAt(place(p.look, target));
+    place(p.look, target);
+    // Lift the gaze on the northbound approach to Magere Brug. Ease it
+    // back toward the route before the camera passes under the carrier.
+    const distance = CARRIER_CENTRE.z - eye.z;
+    const river = 1 - THREE.MathUtils.smoothstep(Math.abs(eye.x - CARRIER_CENTRE.x), 180, 420);
+    const approach = THREE.MathUtils.smoothstep(distance, 180, 430)
+      * (1 - THREE.MathUtils.smoothstep(distance, 690, 930)) * river;
+    target.lerp(CARRIER_CENTRE, approach * 0.65);
+    cam.lookAt(target);
     // rotateZ turns the camera anticlockwise as seen from behind it, which
     // is a bank to the left.
     if (bank) cam.rotateZ(-p.roll);
@@ -385,18 +377,6 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
 
   // The track runs on its own clock, so a hidden tab or a covered screen
   // slows or stops the flight instead of skipping it ahead.
-  // A short veil of horizon-coloured mist joins the independently photographed
-  // carrier angles and the city flight. The overlay also covers the sky.
-  const veilMaterial = new THREE.MeshBasicMaterial({
-    color: sky, transparent: true, depthTest: false, depthWrite: false, fog: false,
-  });
-  const veil = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), veilMaterial);
-  veilMaterial.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", "gl_Position = vec4(position.xy, 0.0, 1.0);");
-  };
-  veil.frustumCulled = false;
-  veil.renderOrder = 10000;
-  scene.add(veil);
   const cruise = calm ? 0 : 1;
   let pace = cruise, wanted = cruise, covered = false;
   let t = 0, last = 0, frames = 0, raf = 0, shown = false, over = "";
@@ -412,19 +392,9 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     t += dt * pace;
     if (covered && frames++ % 3) return;
 
-    if (menuCut !== undefined && t >= menuCut) {
-      reelStart = menuCut - (menuOpen ? wideEnd : 0);
-      menuCut = undefined;
-    }
     const at = aim(camera, t, true);
     if (fine && !calm) aim(scout, t + SCOUT * Math.max(pace, 0.2), false);
-    const shot = phase(t);
-    const edge = Math.min(shot, period - shot, Math.abs(shot - wideEnd), Math.abs(shot - closeEnd));
-    const scheduledFade = t < 1.4 && reelStart === 0 ? 0 : 1 - THREE.MathUtils.smoothstep(edge, 0, 1.4);
-    const menuFade = menuCut === undefined ? 0 : 1 - THREE.MathUtils.smoothstep(menuCut - t, 0, 0.45);
-    veilMaterial.opacity = calm ? 0 : Math.max(scheduledFade, menuFade);
-    veil.visible = veilMaterial.opacity > 0;
-    carrier?.update(camera, shot >= wideEnd && shot < closeEnd);
+    carrier?.update(camera);
     effects.update(t, carrier?.beamOrigin ?? null, carrier?.hasLiftMesh);
     tiles.update();
     renderer.render(scene, camera);
@@ -461,12 +431,6 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   visible();
 
   return {
-    menu(open) {
-      if (open === menuOpen) return;
-      menuOpen = open;
-      if (calm) reelStart = t - (open ? wideEnd : 0);
-      else menuCut = t + 0.45;
-    },
     cover(on) {
       covered = on;
       wanted = on ? 0.1 * cruise : cruise;
@@ -475,8 +439,6 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     stop() {
       stopped = true;
       carrier?.dispose();
-      veil.geometry.dispose();
-      veilMaterial.dispose();
       bridge.dispose();
       effects.dispose();
       cancelAnimationFrame(raf);
