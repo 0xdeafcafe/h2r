@@ -96,7 +96,13 @@ pub(super) fn prepare(
         if m.i32(at(model, 0x74)?)? > 0 {
             let extra = ptr(m, at(model, 0x78)?)?;
             let resource = at(extra, 0x34)?;
-            if residency::touch(m, resource, true)? {
+            // Mounted geometry has no guest queue to submit to: a lookup
+            // that needs a queue entry leaves the block not resident.
+            let resident = match residency::touch(m, resource, true) {
+                Err(Refusal::Residency) if scene.geometry.is_some() => false,
+                touched => touched?,
+            };
+            if resident {
                 return Err(Refusal::ObjectModel(ObjectModelRefusal::ModelResource {
                     model: datum,
                     resource,
@@ -593,9 +599,11 @@ fn pick(
         }
         let section = section_index(m, region, permutation, lod)?;
         let section_addr = palette::section_addr(m, model, u32::from(section))?;
-        if node_maps.is_some_and(|maps| maps.get(usize::from(section)).is_some())
-            || residency::touch(m, at(section_addr, 0x38)?, request)?
-        {
+        let resident = match node_maps {
+            Some(maps) => maps.get(usize::from(section)).is_some(),
+            None => residency::touch(m, at(section_addr, 0x38)?, request)?,
+        };
+        if resident {
             selection.sections[i] = section;
         }
     }
@@ -629,7 +637,13 @@ fn pick(
         let region = at(regions, i as u32 * 16)?;
         let prior_section = section_index(m, region, previous, lod)?;
         let section_addr = palette::section_addr(m, model, u32::from(prior_section))?;
-        if residency::touch(m, at(section_addr, 0x38)?, false)? {
+        // Mounted sections are resident by their node maps; the guest's
+        // cache is not consulted for them.
+        let resident = match node_maps {
+            Some(maps) => maps.get(usize::from(prior_section)).is_some(),
+            None => residency::touch(m, at(section_addr, 0x38)?, false)?,
+        };
+        if resident {
             *section = prior_section;
             selection.varied = true;
         } else {

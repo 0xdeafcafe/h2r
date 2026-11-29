@@ -183,15 +183,15 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a render record with the auxiliary-state or stencil bit | `RecordWord` | |
 | a root with camouflage, a function overlay or a variant overlay under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |
 | the record writer's model or section flags | `RecordModel`, `Quantize`, `Rect`, `RectLimits` | |
-| a model that is not opaque, has a parent (root only), is hidden by the view's flags or body `+7` bit 7 | `Presentation` | |
+| a model that has a parent (root only), is hidden by the view's flags or body `+7` bit 7; in the display views also one that is not opaque (`frame_models` draws a fading one: each record's fade byte, `DisplaySection::fade`, masks its layer 1 and 3 draws with the stipple, [native-objects-fade.md](native-objects-fade.md)) | `Presentation` | |
 | a first-person root, or a root with an overlay, in `frame_models` | `RootOverlay` | |
-| more model slots than the table, an extra resource that needs a load, an unmounted model's node maps | `ModelSlots`, `ModelResource`, `NodeMaps` | |
+| more model slots than the table, an extra resource that is already resident, an unmounted model's node maps | `ModelSlots`, `ModelResource`, `NodeMaps` | |
 | a saved LOD byte over 5; a chooser limit or fraction out of range; no tier that draws every active region (`Highest`) | `SavedLod`, `LodInputs`, `LodFraction`, `NoTier` | picks by distance and draws what the tier has |
 | region, permutation, section, variant or blend-group indices past their tables | `RegionCount`, `PermutationBytes`, `Permutation`, `Section`, `VariantIndex`, `VariantRegion`, `SectionIndex`, `BlendLod`, `BlendGroup` | reads the table as is |
 | an attachment with a non-zero object function or body `+0xc0` bit 9 | `FunctionOverlay` | runs the function and animation callbacks |
 | a render record's owner that does not read as a frame object | `OwnerRead` | |
 
-A record's lighting class (`0x0002d000`, `records::light_class`) is 2 for the structure's lightmap instance or an object with the default lighting, and 3 otherwise. An object with a lightmap placement (body `+0x134` for slot type 6, below `0x7ff`) in a map whose lightmap group matches the active structure is class 1 when the group's row for the placement names the model (`+8` of the tag data) and the block the placement maps to (`group +0x44`, `+0x64`, `+0x5c`) is resident (`0x0012de70(block + 0xc, 3)`, `setup::touch_resource`; its cache stamp joins the record's writes). A model the row does not name, or a block that is not resident, is class 3.
+A record's lighting class (`0x0002d000`, `records::light_class`) is 2 for the structure's lightmap instance or an object with the default lighting, and 3 otherwise. An object with a lightmap placement (body `+0x134` for slot type 6, below `0x7ff`) in a map whose lightmap group matches the active structure is class 1 when the group's row for the placement names the model (`+8` of the tag data) and the block the placement maps to (`group +0x44`, `+0x64`, `+0x5c`) is resident (`0x0012de70(block + 0xc, 3)`, `setup::touch_resource`; its cache stamp joins the record's writes). A model the row does not name, or a block that is not resident, is class 3. With mounted geometry (`frame_models`) nothing services the guest's resource queue, so a lookup that would need a queue entry, a priority raise or a stall (`Refusal::Residency`) leaves the block not resident: class 3, and the same for the model's extra resource (`ModelResource` names only a resident one). A mounted section is resident by its node map (`sections::pick`); the guest's cache is not consulted for it.
 
 #### Speaking units
 
