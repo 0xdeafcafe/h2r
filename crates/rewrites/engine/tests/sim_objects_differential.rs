@@ -338,7 +338,7 @@ const SPLITS: &[u32] = &[0xde336];
 /// bodies"). The lifted side steps through them as part of the tree, as
 /// `sim_physics_differential.rs` does, so neither side makes them a
 /// callout.
-const INLINED: &[u32] = &[0xbdc40, 0x1421f0, 0x142a60];
+const INLINED: &[u32] = &[0xbdc40, 0x1421f0, 0x142a60, 0xf1320, 0xf06c0];
 
 /// The type callbacks the dispatchers reach through the descriptors'
 /// slots (docs/engine/sim-rewrite-objects.md section 2): `+40` and `+44`
@@ -3246,6 +3246,7 @@ const SLICE_10_CALLEES: &[(u32, u32)] = &[
     (0x372d48, 0),
     (0xb77d0, 4),
     (0xd7b80, 24),
+    (0xe6830, 4),
     (0x113e40, 0),
     (0xb9ef0, 0),
 ];
@@ -3333,9 +3334,387 @@ fn dress_vehicle(g: &mut Guest, case: u32) {
     unit_actor(g, case);
 }
 
+/// Slice K4: the typed vehicle update (`sim_objects::vehicle::update`)
+/// against the lifted `efde0`, over [`dress_vehicle`]'s cases. The lifted
+/// run has an empty table: every callee but the gate `f1320` and the
+/// contact reset `f06c0` (run inline, as the kernel's own `gate` and
+/// `reset_contacts`) is a stubbed callout. The typed run answers each of
+/// its host's calls with the same stub, on a CPU built from the call's
+/// registers and stack arguments. Equal: the callee targets in order, the
+/// state at the end (all memory but the dead stack) and `eax`. The float
+/// state is not compared (the kernel does not keep retail's XMM and x87
+/// state across a call: [`FLOAT_OPT_OUT`]'s reason for the typed entries).
 #[test]
-fn vehicle_update() {
-    dressed_with(&points::VEHICLE_UPDATE, 11, dress_vehicle);
+fn vehicle_update_typed() {
+    use ::sim_objects::vehicle;
+    let Some((image, ram)) = image() else { return };
+    let empty = Table::new(std::iter::empty()).expect("an empty table");
+    let mut code = image.original();
+    for pc in [points::VEHICLE_UPDATE.base, 0xf1320, 0xf06c0] {
+        code.prime(pc);
+    }
+    FLOATS.with(|x| x.set(false));
+    let mut h = Harness { code: &mut code, table: &empty, root: points::VEHICLE_UPDATE.base, case: 0 };
+    for case in 0..11 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, points::VEHICLE_UPDATE.base, case);
+            dress(&mut g, case);
+            dress_vehicle(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> =
+            reference.callouts.iter().map(|c| c.target).filter(|&t| t != STACK_PROBE).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let object = object(case);
+        let mut host = TypedVehicle::new(&mut g, case);
+        let mut body = host.record(object);
+        let eax = block_on(vehicle::update(&mut host, &mut body, object));
+        host.flush(&body);
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
+        assert_eq!(eax, reference.end.gpr[0], "case {case}: eax");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "case {case}: the state at the end");
+    }
+}
+
+fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match f.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(v) => v,
+        std::task::Poll::Pending => panic!("a test host awaited something that never answers"),
+    }
+}
+
+/// The typed kernel's host over the harness guest: reads from the dressed
+/// pool, each callout one call to [`answer`].
+struct TypedVehicle<'a> {
+    g: &'a mut Guest,
+    case: u32,
+    /// The callout's index, as the lifted run counts it: the stack probe
+    /// is call 0.
+    n: usize,
+    targets: Vec<u32>,
+    body_addr: u32,
+    synced: Vec<u8>,
+    record: u32,
+}
+
+/// Where the kernel's frame is: below the root's, dead to the digest.
+const TYPED_FRAME: u32 = STACK - 0x4000;
+const TYPED_CALLS: u32 = STACK - 0x5000;
+
+impl<'a> TypedVehicle<'a> {
+    fn new(g: &'a mut Guest, case: u32) -> Self {
+        TypedVehicle { g, case, n: 1, targets: Vec::new(), body_addr: 0, synced: Vec::new(), record: 0 }
+    }
+
+    fn u32(&self, at: u32) -> u32 {
+        self.g.u32(at).unwrap()
+    }
+    fn f32(&self, at: u32) -> f32 {
+        f32::from_bits(self.u32(at))
+    }
+
+    fn header(&self, handle: u32) -> u32 {
+        DATA + 12 * (handle & 0xffff)
+    }
+
+    fn record(&mut self, handle: u32) -> ::sim_objects::ObjectRecord {
+        let h = self.header(handle);
+        let size = self.g.u16(h + 6).unwrap();
+        self.body_addr = self.u32(h + 8);
+        let body: Vec<u8> = (0..u32::from(size)).map(|i| self.g.u8(self.body_addr + i).unwrap()).collect();
+        self.synced = body.clone();
+        ::sim_objects::ObjectRecord {
+            flags: self.g.u8(h + 2).unwrap(),
+            kind: self.g.u8(h + 3).unwrap(),
+            cluster: self.g.u16(h + 4).unwrap(),
+            body_size: size,
+            body_addr: self.body_addr,
+            body,
+        }
+    }
+
+    fn flush(&mut self, body: &::sim_objects::ObjectRecord) {
+        for (i, (&new, &old)) in body.body.iter().zip(&self.synced).enumerate() {
+            if new != old {
+                byte(self.g, self.body_addr + i as u32, new);
+            }
+        }
+        self.synced.clone_from(&body.body);
+    }
+
+    fn reload(&mut self, body: &mut ::sim_objects::ObjectRecord) {
+        for (i, b) in body.body.iter_mut().enumerate() {
+            *b = self.g.u8(self.body_addr + i as u32).unwrap();
+        }
+        self.synced.clone_from(&body.body);
+    }
+
+    /// One callout: the registers (`eax`, `ecx`, `edx`, `ebx`, `esi`,
+    /// `edi`) and stack arguments the call sets, answered by the stub.
+    /// Returns the callee's `eax` and `edx`.
+    fn call(
+        &mut self,
+        body: Option<&mut ::sim_objects::ObjectRecord>,
+        target: u32,
+        regs: [Option<u32>; 6],
+        args: &[u32],
+    ) -> (u32, u32) {
+        if let Some(body) = body.as_deref() {
+            self.flush(body);
+        }
+        let sp = TYPED_CALLS - 4 * (args.len() as u32 + 1);
+        word(self.g, sp, EXIT);
+        for (i, a) in args.iter().enumerate() {
+            word(self.g, sp + 4 + 4 * i as u32, *a);
+        }
+        let stale = [0x1234_5678, 0x9876_5432, 0xfe3420, 0x7b1c, sp, 0xaabbcc, 0x5151, 0xe37];
+        let mut gpr = stale;
+        for (slot, v) in [0usize, 1, 2, 3, 6, 7].into_iter().zip(regs) {
+            if let Some(v) = v {
+                gpr[slot] = v;
+            }
+        }
+        let mut cpu = Cpu { gpr, eip: target, eflags: 0xa93, ..Default::default() };
+        self.targets.push(target);
+        answer(&mut cpu, self.g, target, self.n, self.case);
+        self.n += 1;
+        if let Some(body) = body {
+            self.reload(body);
+        }
+        (cpu.gpr[0], cpu.gpr[2])
+    }
+
+    fn al(&mut self, body: &mut ::sim_objects::ObjectRecord, target: u32, regs: [Option<u32>; 6], args: &[u32]) -> bool {
+        self.call(Some(body), target, regs, args).0 as u8 != 0
+    }
+
+    fn def(&self) -> u32 {
+        DEFINITION
+    }
+}
+
+impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
+    fn constants(&self) -> ::sim_objects::vehicle::Constants {
+        let base = u64::from(self.u32(0x45e610)) | u64::from(self.u32(0x45e614)) << 32;
+        ::sim_objects::vehicle::Constants {
+            one: self.f32(0x45dbc0),
+            rate_floor: self.f32(0x45dbd8),
+            step_scale: self.f32(0x45dbfc),
+            pow_base: f64::from_bits(base),
+            idle_name: self.u32(0xf061c),
+            pair: self.u32(0xf0641),
+        }
+    }
+    fn definition(&self, _: guest_layout::Datum) -> ::sim_objects::vehicle::Definition {
+        let d = self.def();
+        let count = self.u32(d + 0x2f0) as i32;
+        let block = self.u32(d + 0x2f4);
+        ::sim_objects::vehicle::Definition {
+            address: d,
+            kind: self.g.u16(d + 0x1f0).unwrap() as i16,
+            flags_1ec: self.u32(d + 0x1ec),
+            speed: self.f32(d + 0x214),
+            flier: self.g.u16(d + 0x218).unwrap(),
+            ramp_rate: self.f32(d + 0x25c),
+            flags_2ac: self.g.u8(d + 0x2ac).unwrap(),
+            contacts: self.u32(d + 0x2e8) as i32,
+            blocks: (0..count.max(0) as u32)
+                .map(|i| ::sim_objects::vehicle::Block {
+                    flags: self.u32(block + 0x4c * i + 4),
+                    id: self.u32(block + 0x4c * i + 0x48),
+                })
+                .collect(),
+        }
+    }
+    fn clock(&self) -> ::sim_objects::vehicle::Clock {
+        let t = self.u32(points::GAME_TIME.base);
+        ::sim_objects::vehicle::Clock { tick: self.u32(t + 8), step: self.f32(t + 4) }
+    }
+    fn network_mode(&self) -> u8 {
+        self.g.u8(self.u32(points::GAME_GLOBALS.base) + 0xc).unwrap()
+    }
+    fn structure(&self) -> ::sim_objects::vehicle::Structure {
+        let s = self.u32(STRUCTURE_GLOBAL);
+        ::sim_objects::vehicle::Structure {
+            top: self.f32(s + 0x1c),
+            bottom: self.f32(s + 0x20),
+            radius: self.f32(s + 0x1c0),
+            point: [0, 4, 8].map(|o| self.f32(s + 0x1c4 + o)),
+        }
+    }
+    fn matg(&self) -> ::sim_objects::vehicle::Matg {
+        let m = self.u32(self.u32(points::GLOBALS_TAG.base) + 0x144);
+        ::sim_objects::vehicle::Matg { link: self.u32(m + 0x28), floor: self.f32(m + 0x5c) }
+    }
+    fn component(&self, index: u32) -> u32 {
+        self.u32(self.u32(COMPONENT_ARRAY) + 0x44).wrapping_add(index * 0xa0)
+    }
+    fn child(&self, handle: guest_layout::Datum) -> ::sim_objects::vehicle::Child {
+        let body = self.u32(self.header(handle.raw()) + 8);
+        ::sim_objects::vehicle::Child {
+            kind: self.g.u8(body + 0xaa).unwrap(),
+            damage: self.g.u16(body + 0x10a).unwrap(),
+            next: guest_layout::Datum(self.u32(body + 0xc)),
+        }
+    }
+    fn contact_floats(&self, count: usize) -> Vec<f32> {
+        (0..count as u32).map(|i| self.f32(TYPED_FRAME + 0x104 + 0x134 + 0xa8 * i)).collect()
+    }
+    fn contacts_reset(&mut self) {
+        for i in 0..16 {
+            self.g.set_u16(TYPED_FRAME + 0x104 + 0xbc0 + 0xd8 * i, 0xffff).unwrap();
+        }
+    }
+    async fn component_rate(&mut self, component: u32, rate: f32) {
+        self.call(None, 0x1d24a0, [None; 6], &[component, rate.to_bits()]);
+    }
+    async fn component_commit(&mut self, component: u32) {
+        self.call(None, 0x1d2460, [None, Some(component), None, None, None, None], &[]);
+    }
+    async fn gated(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xefc30, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn reattach(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xb9b90, [None, None, Some(1), None, None, None], &[object]);
+    }
+    async fn attach(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, cell: &mut f32) {
+        word(self.g, TYPED_FRAME + 0x14, cell.to_bits());
+        self.call(Some(body), 0xef4f0, [None; 6], &[object, TYPED_FRAME + 0x14]);
+        *cell = self.f32(TYPED_FRAME + 0x14);
+    }
+    async fn ef870(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0xef870, [Some(object), None, None, None, None, None], &[])
+    }
+    async fn efb60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0xefb60, [Some(object), None, None, None, None, None], &[])
+    }
+    async fn mover(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        component: u32,
+        definition: u32,
+        vector: &mut [f32; 3],
+    ) -> bool {
+        let r = self.al(
+            body,
+            0x205510,
+            [None, Some(TYPED_FRAME + 0x20), Some(definition), None, Some(component), None],
+            &[],
+        );
+        *vector = [0, 4, 8].map(|o| self.f32(TYPED_FRAME + 0x20 + o));
+        r
+    }
+    async fn node_matrix(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> [u32; 13] {
+        self.call(Some(body), 0xba160, [Some(object), None, None, None, None, None], &[TYPED_FRAME + 0x48]);
+        std::array::from_fn(|i| self.u32(TYPED_FRAME + 0x48 + 4 * i as u32))
+    }
+    async fn mover_apply(&mut self, body: &mut ::sim_objects::ObjectRecord, vector: &[f32; 3], matrix: &[u32; 13]) {
+        for (i, v) in vector.iter().enumerate() {
+            f32w(self.g, TYPED_FRAME + 0x20 + 4 * i as u32, *v);
+        }
+        for (i, w) in matrix.iter().enumerate() {
+            word(self.g, TYPED_FRAME + 0x48 + 4 * i as u32, *w);
+        }
+        self.call(
+            Some(body),
+            0x1cfb90,
+            [Some(TYPED_FRAME + 0x20), Some(TYPED_FRAME + 0x48), None, None, None, None],
+            &[],
+        );
+    }
+    async fn f6670(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, flag: u32) {
+        self.call(Some(body), 0xf6670, [None; 6], &[object, flag]);
+    }
+    async fn ba3d0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xba3d0, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn root_velocity(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, vector: &mut [f32; 3]) {
+        self.call(
+            Some(body),
+            points::OBJECT_ROOT_VELOCITY.base,
+            [Some(object), Some(TYPED_FRAME + 0x20), None, None, None, None],
+            &[0],
+        );
+        *vector = [0, 4, 8].map(|o| self.f32(TYPED_FRAME + 0x20 + o));
+    }
+    async fn gather(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0x205be0, [None; 6], &[TYPED_FRAME + 0x104, object])
+    }
+    async fn physics(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, kind: u16, cell: f32) {
+        let buffer = TYPED_FRAME + 0x104;
+        let table = self.u32(0xf069c + 4 * u32::from(kind));
+        let (target, regs, args): (u32, [Option<u32>; 6], Vec<u32>) = match table {
+            0xf007f => (0xf1cd0, [None, None, None, Some(object), None, None], vec![buffer]),
+            0xf0090 => (0xf1f80, [None; 6], vec![object, buffer]),
+            0xf00a0 => (0xf2360, [None; 6], vec![object, buffer]),
+            0xf00b0 => (0xf3010, [None; 6], vec![object, buffer, cell.to_bits()]),
+            0xf00c5 => (0xf4800, [None; 6], vec![object, buffer]),
+            0xf00d5 => (0x2056e0, [None; 6], vec![object, buffer, 0, 0, 0]),
+            0xf00e9 => return,
+            other => panic!("jump table entry {other:#x}"),
+        };
+        self.call(Some(body), target, regs, &args);
+    }
+    async fn f6010(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xf6010, [None, Some(object), None, None, None, None], &[]);
+    }
+    async fn f6bd0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xf6bd0, [Some(object), None, None, None, None, None], &[TYPED_FRAME + 0x104]);
+    }
+    async fn cc380(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0xcc380, [Some(object), None, None, None, None, None], &[])
+    }
+    async fn pow(&mut self, _: f64, exponent: f32) -> f32 {
+        // The stub leaves the x87 stack as it found it: `fstp` stores the
+        // exponent.
+        self.call(None, 0x372d48, [None; 6], &[]);
+        exponent
+    }
+    async fn pull(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, vector: &[f32; 3]) {
+        for (i, v) in vector.iter().enumerate() {
+            f32w(self.g, TYPED_FRAME + 0x20 + 4 * i as u32, *v);
+        }
+        self.call(Some(body), 0xb77d0, [Some(0), None, None, None, Some(object), None], &[TYPED_FRAME + 0x20]);
+    }
+    async fn child_record(&mut self, body: &mut ::sim_objects::ObjectRecord, link: u32) {
+        self.g.set_u16(TYPED_FRAME + 0xf8, 0xffff).unwrap();
+        self.record =
+            self.call(Some(body), 0xd6660, [None, None, Some(TYPED_FRAME + 0x7c), None, None, None], &[link]).1;
+    }
+    async fn child_apply(&mut self, body: &mut ::sim_objects::ObjectRecord, child: guest_layout::Datum) {
+        let record = self.record;
+        self.call(Some(body), 0xd7b80, [None; 6], &[record, child.raw(), u32::MAX, u32::MAX, u32::MAX, 0]);
+    }
+    async fn ba7f0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, mask: u32) {
+        self.call(Some(body), 0xba7f0, [None; 6], &[object, u32::MAX, 0, mask]);
+    }
+    async fn post_state(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0x113e40, [Some(object), None, None, None, None, None], &[])
+    }
+    async fn wake_for_post(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xbba20, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn unit_actions(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0xe6830, [None; 6], &[object])
+    }
+    async fn unit_animation(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, words: [u32; 3]) -> bool {
+        for (i, w) in words.iter().enumerate() {
+            word(self.g, TYPED_FRAME + 0x20 + 4 * i as u32, *w);
+        }
+        self.al(body, 0x111650, [None; 6], &[object, TYPED_FRAME + 0x20])
+    }
+    async fn b9ef0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        let at = self.body_addr + 0x3d0;
+        self.call(Some(body), 0xb9ef0, [Some(object), Some(at), None, None, None, None], &[]).0
+    }
 }
 
 /// The dispatcher reaches the vehicle body by the `vehi` slot over the
@@ -4731,7 +5110,6 @@ fn walk_table_types() {
         dressed_with_in(&points::PROJECTILE_UPDATE, 12, dress_step, table, mxcsr);
         dressed_with_in(&points::PROJECTILE_STEP, 12, dress_step, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 13, undressed, table, mxcsr);
-        dressed_with_in(&points::VEHICLE_UPDATE, 11, dress_vehicle, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 11, dress_vehicle, table, mxcsr);
         dressed_with_in(&points::DEVICE_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::DEVICE_UPDATE, 16, dress_device, table, mxcsr);

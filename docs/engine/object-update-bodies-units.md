@@ -167,9 +167,13 @@ reset_contacts}` over `VehicleHost`, installed as typed entries by
 callouts" in object-update.md). The kernel's module doc has the table of
 each callee's registers and stack. The kind part of the body is
 `VehiclePart`, a `record!` (offsets from `+12c`; its untyped bytes are
-bounded in `sim-bridge/untyped-bytes.toml`). The entries are checked
-against the lifted original by the differential named in
-[sim-world-design.md](sim-world-design.md), slice K4.
+bounded in `sim-bridge/untyped-bytes.toml`). `vehicle_update_typed`
+(`tests/sim_objects_differential.rs`) runs the kernel over a host on the
+harness guest against the lifted `efde0` over `dress_vehicle`'s cases: the
+callees in order, `eax` and all memory outside the dead stack at the end
+are equal (the float state is not compared). `a_parented_vehicle_makes_the_callouts_with_their_registers`
+and its neighbours (`sim_bridge::sim_vehicle::tests`) pin each callout's
+registers.
 
 **Frame.** Retail's `efde0` makes a `1984`-byte frame through the stack
 probe. The typed entry keeps the slots a callee reads or writes through a

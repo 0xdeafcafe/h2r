@@ -10,7 +10,7 @@
 
 use guest_layout::Datum;
 use guest_layout::object::NODE_MATRIX_SIZE;
-use sim_objects::{ObjectCore, ObjectRecord, ObjectTable};
+use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, VehiclePart};
 
 use crate::{NodeMatrix, ObjectFlags, ObjectId, ObjectKind, Sphere, Transform, Vitality};
 
@@ -115,6 +115,12 @@ impl<'a> TableObject<'a> {
             center: self.rec.field(ObjectCore::DYNAMIC_CENTER),
             radius: self.rec.field(ObjectCore::DYNAMIC_RADIUS),
         }
+    }
+
+    /// A vehicle's kind part. Panics when the object's body is shorter
+    /// than a vehicle's (`ObjectRecord::part`).
+    pub fn vehicle(&self) -> VehiclePart {
+        self.rec.part()
     }
 
     /// The type byte the body repeats.
