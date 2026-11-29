@@ -185,64 +185,64 @@ pub fn unit_vector(r: &dyn Retail, stream: &mut u32) -> [u32; 3] {
 }
 
 /// The x87 the stage computes on.
-struct Fpu(X87Abi);
+pub(super) struct Fpu(X87Abi);
 
 impl Fpu {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self(event::state())
     }
 
-    fn step(&mut self, what: &str, run: impl FnOnce(&mut X87Abi) -> u32) {
+    pub(super) fn step(&mut self, what: &str, run: impl FnOnce(&mut X87Abi) -> u32) {
         let code = run(&mut self.0);
         if code & abi::status::MASK != abi::status::OK || self.0.status & abi::SW_ES != 0 {
             panic!("particles: shape: the x87 model refuses the {what} ({code:#x})");
         }
     }
 
-    fn fild(&mut self, v: u32) {
+    pub(super) fn fild(&mut self, v: u32) {
         self.step("fild", |s| abi::ld_int(s, i64::from(v)));
     }
 
-    fn fld(&mut self, bits: u32) {
+    pub(super) fn fld(&mut self, bits: u32) {
         self.step("fld", |s| abi::ld_f32(s, bits));
     }
 
-    fn dup(&mut self) {
+    pub(super) fn dup(&mut self) {
         self.step("fld st0", |s| abi::ld_st(s, 0));
     }
 
-    fn fxch(&mut self) {
+    pub(super) fn fxch(&mut self) {
         self.step("fxch", |s| abi::xch(s, 1));
     }
 
-    fn fmul(&mut self, bits: u32) {
+    pub(super) fn fmul(&mut self, bits: u32) {
         self.step("fmul", |s| abi::arith(s, arith_op::MUL, 0, src_kind::F32, u64::from(bits)));
     }
 
     /// `fmul st, st(i)`.
-    fn fmul_st(&mut self, i: u32) {
+    pub(super) fn fmul_st(&mut self, i: u32) {
         self.step("fmul st", |s| abi::arith(s, arith_op::MUL, 0, src_kind::ST, u64::from(i)));
     }
 
-    fn unary(&mut self, op: u32) {
+    pub(super) fn unary(&mut self, op: u32) {
         self.step("unary", |s| abi::unary(s, op));
     }
 
-    fn fsin(&mut self) {
+    pub(super) fn fsin(&mut self) {
         self.unary(unary_op::SIN);
     }
 
-    fn fcos(&mut self) {
+    pub(super) fn fcos(&mut self) {
         self.unary(unary_op::COS);
     }
 
     /// `fstp st(0)`.
-    fn pop(&mut self) {
+    pub(super) fn pop(&mut self) {
         self.step("fstp st0", |s| abi::st_st(s, 0, true));
     }
 
     /// `fst dword` (`pop` false) or `fstp dword`: the f32 bits.
-    fn store(&mut self, pop: bool) -> u32 {
+    pub(super) fn store(&mut self, pop: bool) -> u32 {
         let (code, st) = abi::st_f32(&self.0, 0);
         if code & abi::status::MASK != abi::status::OK {
             panic!("particles: shape: the x87 model refuses the store ({code:#x})");
@@ -253,7 +253,7 @@ impl Fpu {
 
     /// `fild draw; fmul [45dc50]; fmul [43f17c]`: a draw as an angle, left
     /// on the stack unrounded.
-    fn angle(&mut self, draw: u32) {
+    pub(super) fn angle(&mut self, draw: u32) {
         self.fild(draw);
         self.fmul(UNIT);
         self.fmul(TURN);
@@ -261,7 +261,7 @@ impl Fpu {
 
     /// `0x259d0(lo, hi)`: one draw of `stream` scaled into `[lo, hi)`, left in
     /// `st0`.
-    fn range(&mut self, stream: &mut u32, lo: f32, hi: f32) {
+    pub(super) fn range(&mut self, stream: &mut u32, lo: f32, hi: f32) {
         *stream = random::range(&mut self.0, *stream, UNIT, lo.to_bits(), hi.to_bits()).unwrap_or_else(|_| panic!("particles: shape: the x87 model refuses the range draw"));
     }
 }

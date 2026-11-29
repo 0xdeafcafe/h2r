@@ -23,6 +23,7 @@
 
 pub mod birth;
 pub mod inputs;
+pub mod place;
 pub mod records;
 pub mod shape;
 pub mod stepper;
