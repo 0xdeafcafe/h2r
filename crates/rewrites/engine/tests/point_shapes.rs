@@ -9,8 +9,6 @@
 //! H2_XBE=/abs/path/default.xbe cargo test -p engine --features differential \
 //!     --test it point_shapes::
 //! ```
-#![cfg(feature = "differential")]
-
 mod common;
 
 use guest_layout::point_shapes::{self, DECLARED, Verdict};
