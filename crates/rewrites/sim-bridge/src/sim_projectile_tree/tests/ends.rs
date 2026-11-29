@@ -191,7 +191,7 @@ fn det_world(d: &Det) -> Writes {
         putf(&mut w, s + 0x130 + 4 * i, 50.0 + i as f32);
     }
     put16(&mut w, s + 0xa8, 0x0077);
-    put(&mut w, s + 0x10c, 0x0100);
+    put(&mut w, s + 0x110, 0x0100);
     put(&mut w, s + 0xa0, 0x66);
     w
 }
