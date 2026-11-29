@@ -264,6 +264,28 @@ The host places the pass (`Host::modal_blur`, `game::modal_blur_glue`): slot 0 i
 
 A call the plan cannot take stops by name (`dialog blur: <reason>`): a word not the one the wrapper pushes (`Arguments`), steps past `engine::glow::MAX_BLUR_STEPS` (`Steps`), the `y` form or another stage count (`Combiner`), a draw outside targets 0 and 1 (`Targets`), or a pass the device does not take.
 
+## Widescreen menus
+
+A menu list is placed in the menu fit (`ui_layout::menu_fit`, [high-resolution.md](high-resolution.md), "HUD and UI"): the 640x480 canvas scaled uniformly by `min(w/640, h/480)`, so its size follows the window's height and text and art are never stretched, centred in the window. The frame of a screen touches the canvas edge, so the fitted bars would stop short of the window. `place_menu` therefore widens the list (`hud_overlay::widen`), from geometry alone:
+
+| Piece | Result |
+|---|---|
+| a quad or fill, axis-aligned, with an edge within 1 of x = 0 or 640 (y = 0 or 480) on a shrunk axis | a strip from its fitted edge to the window's edge, drawn after it, holding the piece's edge column (UVs and colours of the edge held constant); on both axes the eight cells of a nine-slice ring |
+| any other piece (text, model view, a piece away from the edges, a rotated quad) | fitted as it is |
+
+```
+ window 16:10
++------------------------------------------+
+|######## header bar (SETTINGS) ###########|   strips: edge column held
+|######+--------------------------+########|
+|      |  4:3 canvas, centred     |        |
+|######+--------------------------+########|
+|######## footer bar ######################|
++------------------------------------------+
+```
+
+The strips copy the piece's item (material, blend, clip mapped like the piece's), so they draw as it does. HUD lists are not widened: their groups hold their own anchors. Tests: `hud_overlay::widen::tests`.
+
 ## Related
 
 [native-post-hud.md](native-post-hud.md), [native-ui-producers.md](native-ui-producers.md), [native-hud-overlay.md](native-hud-overlay.md), [native-post.md](native-post.md), [retire-d3d.md](retire-d3d.md), [formats/ui.md](../formats/ui.md).
