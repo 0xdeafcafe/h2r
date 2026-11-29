@@ -213,11 +213,17 @@ impl RenderOptions {
         FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
     }
 
+    /// Whether the renderer shadows the cones it chose
+    /// (docs/graphics/e3-lighting-cones.md): E3 lighting, whose chosen
+    /// lights exist, with Shadows Ultra.
+    pub fn cones_shadowed(&self) -> bool {
+        self.lighting == Lighting::E3 && self.shadows == Shadows::Ultra
+    }
+
     /// The first option whose stage is not built, as the walk names it
     /// (`None` when every value is drawn).
     pub fn unbuilt(&self) -> Option<String> {
         let rows = [
-            ("Shadows", self.shadows == Shadows::Ultra, self.shadows.name()),
             ("Reflections", self.reflections == Reflections::Full, self.reflections.name()),
             ("Ambient Occlusion", self.ambient_occlusion != AmbientOcclusion::Off, self.ambient_occlusion.name()),
         ];
@@ -369,7 +375,7 @@ mod tests {
         let o = RenderOptions { anti_aliasing: AntiAliasing::Edge, ..Default::default() };
         assert_eq!(o.unbuilt(), None, "Edge has its stage");
         let o = RenderOptions { shadows: Shadows::Ultra, ..Default::default() };
-        assert!(o.unbuilt().unwrap().starts_with("Shadows ultra"));
+        assert_eq!(o.unbuilt(), None, "Ultra has its stage");
         let o = RenderOptions { lighting: Lighting::E3, shadows: Shadows::High, ..Default::default() };
         assert_eq!(o.unbuilt(), None, "E3 and High are drawn");
     }

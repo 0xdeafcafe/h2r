@@ -43,7 +43,7 @@ pub struct E3Report {
     /// Shadow maps left at the guest's size with retail's comparison.
     #[serde(default)]
     pub tiles_refused: u32,
-    /// Cones the renderer shadows itself, one atlas slot each.
+    /// Cones the renderer shadows itself, one shadow slot each.
     #[serde(default)]
     pub cones_shadowed: u32,
     /// Shadowed lights whose content flag was off.

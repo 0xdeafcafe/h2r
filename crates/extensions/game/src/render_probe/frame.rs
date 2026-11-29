@@ -41,7 +41,8 @@ pub fn names(options: &RenderOptions) -> CaptureOptions {
 }
 
 /// The E3 section of a report: what the render thread chose and the draws
-/// of the lights beyond the guest's. The passes this renderer has no
+/// of the lights beyond the guest's, and under Shadows Ultra the cones it
+/// shadowed. The passes this renderer has no
 /// separate stage for (the tiles, the sun, the marks) report no draws.
 fn e3_report(report: &FrameReport) -> Option<E3Report> {
     let e3 = report.e3?;
@@ -63,13 +64,13 @@ fn e3_report(report: &FrameReport) -> Option<E3Report> {
         sun_tiles_redrawn: 0,
         atlas_halved: 0,
         tiles_refused: 0,
-        cones_shadowed: 0,
-        cones_flagged_off: 0,
-        flashlight_shadowed: 0,
-        shadows_over_cap: 0,
-        cones_refused: 0,
-        cones_drawn: 0,
-        cones_kept: 0,
+        cones_shadowed: e3.cones_shadowed,
+        cones_flagged_off: e3.cones_flagged_off,
+        flashlight_shadowed: e3.flashlight_shadowed,
+        shadows_over_cap: e3.shadows_over_cap,
+        cones_refused: e3.cones_refused,
+        cones_drawn: e3.cones_drawn,
+        cones_kept: e3.cones_kept,
     })
 }
 
@@ -285,7 +286,20 @@ mod tests {
     #[test]
     fn an_e3_walk_reports_its_choice_and_the_draws_of_its_lights() {
         use native_render::frame_graph::E3Counts;
-        let e3 = E3Counts { lights_lit: 16, lights_over_cap: 4, lights_beyond_guest: 3, first_person_lights: 8, light_draws: 5 };
+        let e3 = E3Counts {
+            lights_lit: 16,
+            lights_over_cap: 4,
+            lights_beyond_guest: 3,
+            first_person_lights: 8,
+            light_draws: 5,
+            cones_shadowed: 3,
+            cones_flagged_off: 3,
+            flashlight_shadowed: 1,
+            shadows_over_cap: 2,
+            cones_refused: 0,
+            cones_drawn: 3,
+            cones_kept: 1,
+        };
         let report = FrameReport {
             id: SceneId::default(),
             options: RenderOptions { lighting: Lighting::E3, ..Default::default() },
@@ -297,6 +311,8 @@ mod tests {
         };
         let got = e3_report(&report).unwrap();
         assert_eq!((got.lights_lit, got.lights_over_cap, got.lights_beyond_guest), (16, 4, 3));
+        assert_eq!((got.cones_shadowed, got.cones_drawn, got.cones_kept), (3, 3, 1));
+        assert_eq!((got.cones_flagged_off, got.flashlight_shadowed, got.shadows_over_cap), (3, 1, 2));
         let lights = got.passes.iter().find(|p| p.name == E3PassName::Lights).unwrap();
         assert_eq!(lights.draws, 5);
         assert_eq!(got.passes.iter().map(|p| p.draws).sum::<u32>(), 5, "the other passes draw nothing here");
