@@ -160,10 +160,36 @@ impl<'a> Access<'a> {
 /// saved and never hashed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TickInput {
+    /// `R+8`: the slots whose entry the tick carries, bit `i` for player
+    /// index `i`. Zero is a tick with no input (and the default).
+    pub mask: u32,
+    /// `R+0xc`: one entry per player slot ([`ENTRIES`] once built, empty
+    /// before), each [`ENTRY_BYTES`] of the retail layout: the aim, the
+    /// sticks, the buttons and the action kind. The players' rows decode
+    /// them (`sim_players::system::entry::Entry`).
+    pub entries: Vec<[u8; ENTRY_BYTES]>,
     /// Row 2 (`input_random`): the sticks `(x, y)` of the record's set action
-    /// slots in slot order. `None` while a gate is closed (no game engine,
-    /// the game not running, or a mode other than 1).
+    /// slots in slot order ([`TickInput::sticks`]). `None` while a gate is
+    /// closed (no game engine, the game not running, or a mode other than 1).
     pub random: Option<Vec<(f32, f32)>>,
+}
+
+/// Bytes of one record entry.
+pub const ENTRY_BYTES: usize = 0x5c;
+/// Entries in the record, one per player slot.
+pub const ENTRIES: usize = 16;
+
+impl TickInput {
+    /// The sticks `(x, y)` (entry `+4`, `+8`) of the slots `mask` sets, in
+    /// slot order. A set slot with no entry is skipped.
+    pub fn sticks(&self) -> Vec<(f32, f32)> {
+        let word = |e: &[u8; ENTRY_BYTES], at: usize| f32::from_le_bytes([e[at], e[at + 1], e[at + 2], e[at + 3]]);
+        (0..ENTRIES)
+            .filter(|i| self.mask & (1 << i) != 0)
+            .filter_map(|i| self.entries.get(i))
+            .map(|e| (word(e, 4), word(e, 8)))
+            .collect()
+    }
 }
 
 /// The tick a row runs in.

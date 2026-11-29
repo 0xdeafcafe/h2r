@@ -18,7 +18,8 @@ original's order:
    built by `0x000682e0` and applied by `0x000683a0`: the open of the
    `envelope` `World` row (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`),
    whose callouts are the build, the apply and the close. The record stays
-   guest bytes; `GUEST_RESERVE` is the stack every guest call keeps clear;
+   guest bytes; after the apply the open builds `TickInput` from it
+   (`players_seam::tick_input`), which rows 1 and 2 read; `GUEST_RESERVE` is the stack every guest call keeps clear;
 3. the run flag, the byte at record `+4` (`RUN_FLAG`). When it is clear the
    phases and the clock step are skipped;
 4. the 27 phases (retail's 29, less the two frame services) of [the sim review](../reviews/2026-11-20-sim.md) section 2.1

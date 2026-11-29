@@ -302,7 +302,7 @@ lock. A reader between ticks takes the process world's lock
 driver lent it. Row 2, `input_random`, is a `World` row
 (`engine::players_seam::rows::RANDOM`) over
 `sim_players::input_random::input_random`, which reads `World::input`
-(the sticks of the record's set slots, `TickInput`) and steps `rng`; the
+(the sticks of the set slots of `TickInput`'s entries, which the envelope builds from the record once per tick: `players_seam::tick_input`) and steps `rng`; the
 seam in `engine::players_seam::random` imports the sticks and the seed
 word before the row and writes the seed back after it. Tests:
 `import_reads_the_array_and_its_allocation_state`,
