@@ -7,7 +7,7 @@
 //!
 //! - [`Spec`]s, the ported builtins. One function per evaluator, in the
 //!   module of its area ([`object`], [`unit`], [`ai`], [`camera`],
-//!   [`cinematic`], [`sound`], [`game`]), bound by the evaluator's address
+//!   [`cinematic`], [`sound`], [`game`], [`player`], [`volume`]), bound by the evaluator's address
 //!   (a builtin's name exists only in map tokens). A body unpacks its
 //!   arguments, makes the one engine call and answers the cell the lifted
 //!   evaluator hands to its return cast, at the descriptor's return type.
@@ -27,8 +27,10 @@ pub mod camera;
 pub mod cinematic;
 pub mod game;
 pub mod object;
+pub mod player;
 pub mod sound;
 pub mod unit;
+pub mod volume;
 
 #[cfg(test)]
 mod tests;
@@ -58,6 +60,8 @@ pub trait Host:
     + camera::CameraHost
     + cinematic::CinematicHost
     + sound::SoundHost
+    + player::PlayerHost
+    + volume::VolumeHost
 {
 }
 impl<T> Host for T where
@@ -68,6 +72,8 @@ impl<T> Host for T where
         + camera::CameraHost
         + cinematic::CinematicHost
         + sound::SoundHost
+    + player::PlayerHost
+    + volume::VolumeHost
 {
 }
 
@@ -103,6 +109,8 @@ pub fn specs() -> impl Iterator<Item = &'static Spec> {
         cinematic::SPECS,
         sound::SPECS,
         game::SPECS,
+        player::SPECS,
+        volume::SPECS,
     ]
     .into_iter()
     .flatten()

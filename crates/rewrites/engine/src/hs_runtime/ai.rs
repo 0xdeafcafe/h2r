@@ -1,5 +1,7 @@
-//! `object_list_from_ai` (`0x00272ea0`): the objects of an AI reference's
-//! actors, in a new object list.
+//! The AI walks `sim_script::natives::ai::AiHost` asks for, over guest memory
+//! (`sim-ai`'s store has no typed API yet): `object_list_from_ai`
+//! (`0x00272ea0`)'s objects, the squad counts, the first unit and the
+//! vehicle lookups.
 //!
 //! The AI handle's top two bits choose what it names (iterator setup
 //! `0x00272d90`, step `0x00272e20`):
@@ -15,7 +17,7 @@
 //! objects that hangs off its `+0x1c` link, each at the head of the list
 //! (`0x001dedb0`). The structures are named by their guest roles only; the
 //! offsets are those the disassembly reads.
-use super::{GuestEngine, OBJECTS};
+use super::OBJECTS;
 use guest_layout::datum::layout;
 use guest_layout::memory::{GuestMemory, MemFault};
 
@@ -270,20 +272,15 @@ impl Walk {
     }
 }
 
-/// `0x00272ea0`.
-pub(super) fn object_list_from_ai(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
-    if ai == NONE {
-        return Ok(NONE);
-    }
-    let list = GuestEngine::new_list(m)?;
-    if list == NONE {
-        return Ok(NONE);
-    }
+/// `0x00272ea0`'s walk: the objects it puts in its list, in the order it
+/// appends them (the caller makes the list).
+pub(super) fn object_list_from_ai(m: &dyn GuestMemory, ai: u32) -> Result<Vec<u32>, MemFault> {
+    let mut objects = Vec::new();
     let mut walk = Walk::new(m, ai)?;
     while let Some(actor) = walk.step(m)? {
         let unit = m.u32(actor.wrapping_add(ACTOR_UNIT))?;
         if unit != NONE {
-            GuestEngine::append(m, list, unit)?;
+            objects.push(unit);
         }
         let link = m.u32(actor.wrapping_add(ACTOR_LINK))?;
         if link == NONE {
@@ -307,23 +304,14 @@ pub(super) fn object_list_from_ai(m: &mut dyn GuestMemory, ai: u32) -> Result<u3
                     record => m.u32(record.wrapping_add(OBJECT_NEXT))?,
                 }
             };
-            GuestEngine::append(m, list, object)?;
+            objects.push(object);
             object = next;
         }
     }
-    Ok(list)
+    Ok(objects)
 }
 
-/// What `0x00273f30` totals over the squads an AI reference names.
-pub(super) struct Counts {
-    /// The mode's sum: the living (`0`) or the total (`1`) of each squad's
-    /// word, or the living above the total (`2`, floored at 0), by squad.
-    pub sum: i32,
-    /// The squads' members, and their strength: each squad's member count
-    /// times its float at `+0x10`, summed.
-    pub members: i32,
-    pub weighted: f32,
-}
+pub(super) use sim_script::natives::ai::Counts;
 
 /// A squad record's counts: members, living, total, strength per member.
 const SQUAD_MEMBERS: u32 = 8;

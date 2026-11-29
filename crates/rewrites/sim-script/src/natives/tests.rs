@@ -33,6 +33,10 @@ struct Mock {
     clock: i32,
     tick_seconds: f32,
     camera_settings: bool,
+    units: Vec<u32>,
+    inside: Vec<(i32, u32)>,
+    positions: BTreeMap<u32, [f32; 3]>,
+    counts_of: Option<ai::Counts>,
 }
 
 impl Mock {
@@ -151,6 +155,26 @@ impl object::ObjectHost for Mock {
         self.note(format!("stun {object:#x} {ticks:#x}"));
         Ok(())
     }
+    fn new_list(&mut self, objects: &[u32]) -> HostResult<u32> {
+        let handle = 0x7000 + self.lists.len() as u32;
+        self.lists.insert(handle, objects.iter().rev().copied().collect());
+        Ok(handle)
+    }
+    fn object_position(&mut self, object: u32) -> HostResult<[u32; 3]> {
+        Ok(self.positions.get(&object).copied().unwrap_or([0.0; 3]).map(f32::to_bits))
+    }
+}
+
+impl player::PlayerHost for Mock {
+    fn player_units(&mut self) -> HostResult<Vec<u32>> {
+        Ok(self.units.clone())
+    }
+}
+
+impl volume::VolumeHost for Mock {
+    fn volume_holds(&mut self, volume: i32, object: u32) -> HostResult<bool> {
+        Ok(self.inside.contains(&(volume, object)))
+    }
 }
 
 fn slot(word: unit::ActionWord) -> usize {
@@ -190,6 +214,22 @@ impl ai::AiHost for Mock {
     fn set_dialogue_enabled(&mut self, enabled: u8) -> HostResult<()> {
         self.note(format!("dialogue {enabled}"));
         Ok(())
+    }
+    fn ai_counts(&mut self, _: u32, mode: i16) -> HostResult<ai::Counts> {
+        self.note(format!("counts {mode}"));
+        Ok(self.counts_of.unwrap_or(ai::Counts { sum: 0, members: 0, weighted: 0.0 }))
+    }
+    fn ai_first_unit(&mut self, ai: u32) -> HostResult<u32> {
+        Ok(ai ^ 0x100)
+    }
+    fn ai_objects(&mut self, ai: u32) -> HostResult<Vec<u32>> {
+        Ok(vec![ai, ai + 1])
+    }
+    fn ai_vehicle(&mut self, ai: u32) -> HostResult<u32> {
+        Ok(ai + 2)
+    }
+    fn ai_vehicle_from_start(&mut self, ai: u32) -> HostResult<u32> {
+        Ok(ai + 3)
     }
 }
 
@@ -516,4 +556,65 @@ fn cinematic_and_misc_stores() {
         ["skip true", "skip false", "letterbox 1 1", "letterbox 0 0", "outro", "suppress ambience", "dialogue 1"],
         "the letterbox byte is the argument's low byte"
     );
+}
+
+#[test]
+fn players_lists_the_units_the_host_names() {
+    let mut m = Mock { units: vec![0x10, 0x20], ..Mock::default() };
+    let list = call(&mut m, 0x002a_0d10, &[]);
+    assert_eq!(m.lists[&list], [0x20, 0x10], "each unit goes at the head");
+}
+
+#[test]
+fn volume_tests_walk_to_the_first_none() {
+    let mut m = Mock { inside: vec![(3, 0x10), (3, 0x20)], ..Mock::default() };
+    m.lists.insert(1, vec![0x30, 0x10, NONE, 0x30]);
+    m.lists.insert(2, vec![0x20, 0x10, NONE, 0x30]);
+    m.lists.insert(3, vec![]);
+    assert_eq!(call(&mut m, 0x002a_0e40, &[3, 0x10]), 1);
+    assert_eq!(call(&mut m, 0x002a_0e40, &[3, NONE]), 0);
+    assert_eq!(call(&mut m, 0x002a_0e40, &[0xffff_0003, 0x10]), 1, "the volume is a short");
+    assert_eq!(call(&mut m, 0x002a_0ec0, &[3, 1]), 1, "the second object is inside");
+    assert_eq!(call(&mut m, 0x002a_0ec0, &[4, 1]), 0);
+    assert_eq!(call(&mut m, 0x002a_0f20, &[3, 1]), 0, "the first is outside");
+    assert_eq!(call(&mut m, 0x002a_0f20, &[3, 2]), 1, "the walk ends at the none");
+    for list in [3, NONE] {
+        assert_eq!(call(&mut m, 0x002a_0ec0, &[3, list]), 0);
+        assert_eq!(call(&mut m, 0x002a_0f20, &[3, list]), 1, "an empty list answers all");
+    }
+}
+
+#[test]
+fn distance_keeps_the_nearest_and_answers_minus_one_for_nothing() {
+    let mut m = Mock::default();
+    m.positions.insert(1, [0.0, 0.0, 0.0]);
+    m.positions.insert(2, [3.0, 4.0, 0.0]);
+    m.positions.insert(3, [0.0, 0.0, 1.0]);
+    m.lists.insert(9, vec![2, 3, NONE, 1]);
+    assert_eq!(f32::from_bits(call(&mut m, 0x002a_2820, &[9, 1])), 1.0);
+    assert_eq!(f32::from_bits(call(&mut m, 0x002a_2820, &[NONE, 1])), -1.0);
+    assert_eq!(f32::from_bits(call(&mut m, 0x002a_2820, &[9, NONE])), -1.0);
+}
+
+#[test]
+fn ai_counts_follow_their_modes() {
+    let mut m = Mock { counts_of: Some(ai::Counts { sum: 0x1_0003, members: 4, weighted: 6.0 }), ..Mock::default() };
+    assert_eq!(call(&mut m, 0x002a_5940, &[1]), 3, "the sum is a short");
+    assert_eq!(call(&mut m, 0x002a_5ad0, &[1]), 3);
+    assert_eq!(f32::from_bits(call(&mut m, 0x002a_5a10, &[1])), 1.5);
+    m.counts_of = Some(ai::Counts { sum: 0, members: 0, weighted: 5.0 });
+    assert_eq!(call(&mut m, 0x002a_5a10, &[1]), 0, "no members answer 0");
+    assert_eq!(m.log, ["counts 0", "counts 2", "counts 0", "counts 0"]);
+}
+
+#[test]
+fn ai_references_pass_none_through() {
+    let mut m = Mock::default();
+    assert_eq!(call(&mut m, 0x002a_4e10, &[NONE]), NONE);
+    assert_eq!(call(&mut m, 0x002a_4e10, &[0x40]), 0x140);
+    assert_eq!(call(&mut m, 0x002a_5b30, &[NONE]), NONE);
+    let list = call(&mut m, 0x002a_5b30, &[5]);
+    assert_eq!(m.lists[&list], [6, 5]);
+    assert_eq!(call(&mut m, 0x002a_5d70, &[5]), 7);
+    assert_eq!(call(&mut m, 0x002a_5db0, &[5]), 8);
 }

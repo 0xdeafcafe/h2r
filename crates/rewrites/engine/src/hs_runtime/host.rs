@@ -7,12 +7,14 @@
 //! Every method names the guest field it reads or writes in its comment.
 //! A fault is kept whole and answered as `sim_script::natives::Fault`;
 //! [`super::builtins::run`] hands the memory fault back to the segment.
-use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS};
+use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS, ai, builtins};
+use crate::players_phases::{PLAYER_SIZE, PLAYERS, UNIT};
 use guest_layout::datum::DatumArray;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_script::natives::{
-    Fault, HostResult, NONE, ai::AiHost, camera::CameraHost, cinematic::CinematicHost, game::GameHost,
-    object::{ObjectHost, Vitality}, sound::SoundHost, unit::{ActionWord, UnitHost},
+    Fault, HostResult, NONE, ai::{AiHost, Counts}, camera::CameraHost, cinematic::CinematicHost, game::GameHost,
+    object::{ObjectHost, Vitality}, player::PlayerHost, sound::SoundHost, unit::{ActionWord, UnitHost},
+    volume::VolumeHost,
 };
 
 /// The time globals (`[[0x00510c54] + 8]` the tick, `+4` the tick length).
@@ -295,6 +297,56 @@ impl ObjectHost for GuestHost<'_> {
     fn set_shield_stun(&mut self, object: u32, ticks: u16) -> HostResult<()> {
         self.at(|m| m.set_u16(unchecked_body(m, object)?.wrapping_add(BODY_STUN), ticks))
     }
+    fn new_list(&mut self, objects: &[u32]) -> HostResult<u32> {
+        self.at(|m| {
+            let list = GuestEngine::new_list(m)?;
+            if list != NONE {
+                for &object in objects {
+                    GuestEngine::append(m, list, object)?;
+                }
+            }
+            Ok(list)
+        })
+    }
+    fn object_position(&mut self, object: u32) -> HostResult<[u32; 3]> {
+        self.at(|m| {
+            let mut out = [0; 3];
+            builtins::object_position(m, object, &mut out)?;
+            Ok(out)
+        })
+    }
+}
+
+impl PlayerHost for GuestHost<'_> {
+    /// The player pool's records (`PLAYER_SIZE` bytes, the unit at `+0x2c`),
+    /// in table order.
+    fn player_units(&mut self) -> HostResult<Vec<u32>> {
+        self.at(|m| {
+            let table = DatumArray::at(m.u32(PLAYERS)?);
+            let mut units = Vec::new();
+            let mut at = table.next_index(&*m, 0)?;
+            while let Some(index) = at {
+                let data = m.u32(table.addr.wrapping_add(guest_layout::datum::layout::DATA))?;
+                let unit =
+                    m.u32(data.wrapping_add(PLAYER_SIZE.wrapping_mul(index as u32)).wrapping_add(UNIT))?;
+                if unit != NONE {
+                    units.push(unit);
+                }
+                at = table.next_index(&*m, index + 1)?;
+            }
+            Ok(units)
+        })
+    }
+}
+
+impl VolumeHost for GuestHost<'_> {
+    /// `0x0011c470` over the scenario's trigger-volume block (`+0x10c`).
+    fn volume_holds(&mut self, volume: i32, object: u32) -> HostResult<bool> {
+        self.at(|m| {
+            let position = unchecked_body(m, object)?.wrapping_add(0x30);
+            builtins::volume_contains(m, volume, position)
+        })
+    }
 }
 
 impl UnitHost for GuestHost<'_> {
@@ -333,6 +385,21 @@ fn action_offset(word: ActionWord) -> u32 {
 impl AiHost for GuestHost<'_> {
     fn set_dialogue_enabled(&mut self, enabled: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, AI_GLOBALS, 0x20)?, enabled))
+    }
+    fn ai_counts(&mut self, ai: u32, mode: i16) -> HostResult<Counts> {
+        self.at(|m| ai::counts(m, ai, mode))
+    }
+    fn ai_first_unit(&mut self, reference: u32) -> HostResult<u32> {
+        self.at(|m| ai::first_unit(m, reference))
+    }
+    fn ai_objects(&mut self, reference: u32) -> HostResult<Vec<u32>> {
+        self.at(|m| ai::object_list_from_ai(m, reference))
+    }
+    fn ai_vehicle(&mut self, reference: u32) -> HostResult<u32> {
+        self.at(|m| ai::vehicle(m, reference))
+    }
+    fn ai_vehicle_from_start(&mut self, reference: u32) -> HostResult<u32> {
+        self.at(|m| ai::vehicle_from_start(m, reference))
     }
 }
 

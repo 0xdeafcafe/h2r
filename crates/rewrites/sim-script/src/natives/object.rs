@@ -53,7 +53,17 @@ pub trait ObjectHost {
     fn set_shield(&mut self, object: u32, bits: u32) -> HostResult<()>;
     /// Unchecked store: the shield-stun short (`+0x104`).
     fn set_shield_stun(&mut self, object: u32, ticks: u16) -> HostResult<()>;
+    /// `0x001ded60` then `0x001dedb0` for each: a new object list holding
+    /// `objects`, each put at the head in turn. A full list pool is swept
+    /// once; none when it stays full.
+    fn new_list(&mut self, objects: &[u32]) -> HostResult<u32>;
+    /// `0x000b9dd0`: the object's world position (the float bits), from
+    /// its unchecked body.
+    fn object_position(&mut self, object: u32) -> HostResult<[u32; 3]>;
 }
+
+/// The largest float (`[0x0044aed4]`), the distance walk's starting best.
+const FURTHEST: u32 = 0x7f7f_ffff;
 
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_1010, "list_get", list_get as Body),
@@ -68,7 +78,33 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_1e20, "object_set_deleted_when_deactivated", set_deleted_when_deactivated),
     Spec::new(0x002a_2580, "object_set_shield", object_set_shield),
     Spec::new(0x002a_2660, "object_set_shield_stun_infinite", set_shield_stun_infinite),
+    Spec::new(0x002a_2820, "objects_distance_to_object", distance_to_object),
 ];
+
+/// `0x002a2820` (`objects_distance_to_object`, `0x0029fad0`): the smallest
+/// distance from `object` to the list's objects, each position through
+/// `0x000b9dd0`, the root taken in double precision and rounded to a
+/// single, the best kept against the unrounded value. No object, an empty
+/// list or a walk that improved nothing answers -1 (`[0x0045dbcc]`).
+fn distance_to_object(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let (list, object) = (handle(args, 0), handle(args, 1));
+    if object == NONE {
+        return Ok(Cell(NO_OBJECT_REAL));
+    }
+    let reference = h.object_position(object)?;
+    let objects = if list == NONE { Vec::new() } else { h.list_objects(list)? };
+    let mut best = FURTHEST;
+    for other in objects.into_iter().take_while(|&o| o != NONE) {
+        let position = h.object_position(other)?;
+        let d = |i: usize| f64::from(f32::from_bits(position[i])) - f64::from(f32::from_bits(reference[i]));
+        let (dx, dy, dz) = (d(0), d(1), d(2));
+        let distance = ((dx * dx + dz * dz) + dy * dy).sqrt();
+        if f64::from(f32::from_bits(best)) > distance {
+            best = (distance as f32).to_bits();
+        }
+    }
+    Ok(Cell(if best == FURTHEST { NO_OBJECT_REAL } else { best }))
+}
 
 /// `0x002a1010` (`list_get`): the object `index` nodes into `list`; a
 /// negative index is the first, one past the end answers -1.
