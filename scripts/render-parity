@@ -39,16 +39,16 @@ newest_frame() {
   echo $((10#${n#frame-}))
 }
 
-# frame_after <dir> <n>: the path of the newest frame numbered above n, once
-# the writer has moved on a second; empty if none turns up within the bound.
+# frame_after <dir> <n>: the path of a finished frame numbered above n; empty
+# if none turns up within the bound. The newest file may still be being
+# written, so the one before it is taken, once two are past n.
 frame_after() {
-  local d=$1 base=$2 t0=$SECONDS cur
+  local d=$1 base=$2 t0=$SECONDS
+  local -a f
   while (( SECONDS - t0 < call_secs )); do
-    cur=$(newest_frame $d)
-    if (( cur > base )); then
-      sleep 1
-      cur=$(newest_frame $d)
-      printf '%s/frame-%05d.png' $d $cur
+    f=($d/frame-<->.png(Nn))
+    if (( ${#f} >= 2 )) && (( 10#${${f[-2]:t:r}#frame-} > base )); then
+      print -r -- ${f[-2]}
       return
     fi
     sleep 0.5
