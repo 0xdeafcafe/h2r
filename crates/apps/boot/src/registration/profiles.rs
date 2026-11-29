@@ -57,7 +57,122 @@ pub fn lift_replaced() -> emit::pruned::Replaced {
         resume.iter().chain(generated).copied().collect::<Vec<_>>()
     });
     let calls = plans.iter().flat_map(|p| p.calls_guest.keys().copied()).chain(resumes).collect();
-    emit::pruned::Replaced { entries, calls }
+    emit::pruned::Replaced { entries, calls, declared: host_answers() }
+}
+
+/// Words of data that equal a library function's address and are no
+/// pointer: a number in a table, text, or an exception scope table's handler
+/// of code that goes with the library. Nothing enters these addresses, so a
+/// library whose only remaining entries are these is dropped whole; one
+/// reached anyway stops with `Event::Pruned`, naming it
+/// (docs/lifter/lift-pruning.md, "Library cuts"). Each says where the word is.
+const LIBRARY_DATA_WORDS: &[(u32, &str)] = &[
+    // Bink: the filter and handler of a `__try` scope table in `.rdata`
+    // (`0x43bf30`) that the Bink function around them sets up; and a number in
+    // a table of 24-bit values at `0x43de04`.
+    (0x003e_ab06, "Bink SEH filter (scope table 0x43bf30)"),
+    (0x003e_ab0c, "Bink SEH handler (scope table 0x43bf30)"),
+    (0x003e_cb00, "number in the .rdata table at 0x43de04"),
+    // D3D8: numbers in `.rdata`: a table of 24-bit values (`0x43cf44`), the
+    // pixel-format sizes `0x400000` (the words at `0x413ab4`, `0x414064` and
+    // four more are `{ size, name }` rows), and a field of a struct beside
+    // strings (`0x4456dc`).
+    (0x003f_c930, "number in the .rdata table at 0x43cf44"),
+    (0x0040_0000, "4 MB size in the .rdata rows at 0x413ab4"),
+    (0x0040_0380, "number in the .rdata struct at 0x4456dc"),
+    // XPP: numbers in the `.rdata` tables at `0x43df0c` and `0x43cca8`, UTF-16
+    // text at `0x416f88` (`"JA"`), and the immediate `0x40c400`, a value the
+    // debug print `0x216c70` is given from `0x148c9d`.
+    (0x0040_a3dd, "number in the .rdata table at 0x43df0c"),
+    (0x0040_c8b2, "number in the .rdata table at 0x43cca8"),
+    (0x0040_ff8c, "UTF-16 text at 0x416f88"),
+    (0x0040_c3f7, "value 0x40c400 passed to the debug print 0x216c70"),
+];
+
+/// Library entries the host answers in every boot, by the override of the
+/// layer that owns them: the Bink API ([`bink_hle`]), the D3D entries
+/// (`render_bridge::guest_entries`) and the XAPI input, memory unit and
+/// device-type statics ([`xapi`]); plus [`LIBRARY_DATA_WORDS`]. The lift
+/// reads them as answered (`Replaced::declared`); boot refuses a switch
+/// that leaves one without its override ([`check_host_answers`]).
+pub fn host_answers() -> BTreeMap<u32, emit::pruned::Root> {
+    use bink_hle::addr::*;
+    let mut out = BTreeMap::new();
+    let mut add = |entry: u32, point: &str, who: &str| {
+        out.entry(entry).or_insert_with(|| emit::pruned::Root {
+            entry,
+            point: point.to_owned(),
+            feature: format!("{}{who}", emit::pruned::HOST_PREFIX),
+        });
+    };
+    for (entry, point) in [
+        (BINK_SET_SOUND_SYSTEM, "BinkSetSoundSystem"),
+        (BINK_OPEN, "BinkOpen"),
+        (BINK_WAIT, "BinkWait"),
+        (BINK_SET_MIX_BINS, "BinkSetMixBins"),
+        (BINK_SET_MIX_BIN_VOLUMES, "BinkSetMixBinVolumes"),
+        (BINK_SET_MEMORY, "BinkSetMemory"),
+        (BINK_COPY_TO_BUFFER, "BinkCopyToBuffer"),
+        (BINK_DO_FRAME, "BinkDoFrame"),
+        (BINK_NEXT_FRAME, "BinkNextFrame"),
+        (BINK_CLOSE, "BinkClose"),
+        // Only BinkSetSoundSystem's argument; the HLE never calls it back.
+        (BINK_OPEN_DIRECT_SOUND, "Bink DirectSound opener (BinkSetSoundSystem's callback)"),
+    ] {
+        add(entry, point, "bink");
+    }
+    for &(entry, point, _) in render_bridge::guest_entries::ENTRIES {
+        add(entry, point, "d3d");
+    }
+    for o in xapi::register::OVERRIDES {
+        add(o.addr, o.name, "xapi");
+    }
+    for &(entry, point) in xapi::register::STATICS {
+        add(entry, point, "xapi");
+    }
+    for &(entry, point) in LIBRARY_DATA_WORDS {
+        add(entry, point, "data");
+    }
+    out
+}
+
+/// The layers of the host that answer [`host_answers`], as this boot has
+/// them.
+#[derive(Clone, Copy, Debug)]
+pub struct HostAnswers {
+    /// The Bink HLE (not `--no-bink`).
+    pub bink: bool,
+    /// The D3D entries (not `--no-d3d`).
+    pub d3d: bool,
+    /// The XAPI overrides (not `--no-xapi`).
+    pub xapi: bool,
+}
+
+/// Boot's check of a pruned module's host roots: each entry the lift cut as
+/// answered by the host needs its layer in this boot, or the entry would
+/// stop with `Event::Pruned`. Refuses naming the entry and the switch,
+/// before any guest code runs.
+pub fn check_host_answers(roots: &[emit::pruned::Root], host: HostAnswers) -> anyhow::Result<()> {
+    let missing: Vec<String> = roots
+        .iter()
+        .filter_map(|r| {
+            let who = r.feature.strip_prefix(emit::pruned::HOST_PREFIX)?;
+            let on = match who {
+                "bink" => host.bink,
+                "d3d" => host.d3d,
+                "xapi" => host.xapi,
+                _ => true,
+            };
+            (!on).then(|| format!("{} ({:#010x}): --no-{who}", r.point, r.entry))
+        })
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "the lift left out library code this boot would run: {}. Drop the switch, or rebuild with H2_LIFT_PRUNE=0",
+        missing.join("; ")
+    )
 }
 
 /// Boot's check of a pruned module against this boot's plan: every root
@@ -65,6 +180,9 @@ pub fn lift_replaced() -> emit::pruned::Replaced {
 /// reached. Refuses naming the point and its feature, before any guest
 /// code runs (docs/lifter/lift-pruning.md, "Boot safety").
 pub fn check_pruned(roots: &[emit::pruned::Root], plan: &hooks::Plan) -> anyhow::Result<()> {
+    // Host roots are answered by overrides, not plan hooks: `check_host_answers`.
+    let roots: Vec<&emit::pruned::Root> =
+        roots.iter().filter(|r| !r.feature.starts_with(emit::pruned::HOST_PREFIX)).collect();
     let entries: BTreeSet<u32> = roots.iter().map(|r| r.entry).collect();
     let live = plan.replaced(&entries);
     let missing: Vec<String> = roots

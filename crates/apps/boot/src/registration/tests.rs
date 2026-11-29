@@ -1521,6 +1521,40 @@ fn the_replaced_list_is_written_for_the_prune_report() {
     std::fs::write(out, text).unwrap();
 }
 
+/// Writes the host's declared library entries to `$H2_DECLARED_OUT`, one
+/// `0xENTRY NAME` line each: the file `h2 analyze --prune-report --libraries
+/// --declared FILE` reads beside the `--replaced` list above.
+#[test]
+#[ignore = "writes the file named by $H2_DECLARED_OUT"]
+fn the_declared_list_is_written_for_the_prune_report() {
+    let out = std::env::var_os("H2_DECLARED_OUT").expect("set H2_DECLARED_OUT");
+    let text: String = super::lift_replaced()
+        .declared
+        .values()
+        .map(|r| format!("{:#010x} {}\n", r.entry, r.point))
+        .collect();
+    std::fs::write(out, text).unwrap();
+}
+
+/// Every declared entry names the layer that answers it, and the host's
+/// answers include the Bink API, the D3D entries and XAPI's input.
+#[test]
+fn the_host_answers_name_their_layer() {
+    let declared = super::host_answers();
+    assert!(declared.values().all(|r| r.feature.starts_with(emit::pruned::HOST_PREFIX)), "{declared:?}");
+    for (entry, who) in [(bink_hle::addr::BINK_OPEN, "bink"), (0x003f_a680, "d3d"), (0x0040_9b6c, "xapi"), (0x003e_ab06, "data")] {
+        assert_eq!(declared[&entry].feature, format!("{}{who}", emit::pruned::HOST_PREFIX), "{entry:#x}");
+    }
+    // A host root is checked against the boot's switches, not its plan.
+    let roots: Vec<_> = declared.values().cloned().collect();
+    super::check_host_answers(&roots, super::HostAnswers { bink: true, d3d: true, xapi: true }).unwrap();
+    let err = super::check_host_answers(&roots, super::HostAnswers { bink: false, d3d: true, xapi: true })
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("BinkOpen") && err.contains("--no-bink") && err.contains("H2_LIFT_PRUNE=0"), "{err}");
+    super::check_pruned(&roots, &plan(&Case::full("")).unwrap()).unwrap();
+}
+
 /// What the retail plan must replace at least, and what the walk must then
 /// leave out. MIN_REPLACED is measured: 72 entries are replaced in every
 /// profile (`the_replacing_features_are_replaced_in_every_profile`); the
