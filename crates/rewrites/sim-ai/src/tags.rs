@@ -342,6 +342,7 @@ impl AiTags {
         let mut styles = BTreeMap::new();
         let mut l2 = crate::tags_l2::Lane2Tags::default();
         l2.read_scenario(src, scenario)?;
+        l2.read_bsp(src, bsp)?;
         for index in 0..src.tag_count().min(0x1_0000) {
             let index = index as u16;
             let Some(loc) = src.locate(index)? else { continue };

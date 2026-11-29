@@ -2,6 +2,7 @@
 
 use sim_world::Handle;
 
+use crate::actors::{ActorIter, f1e46c0};
 use crate::cx::AiCx;
 use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::fp;
@@ -10,6 +11,9 @@ use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
+    (0x249c20, "perception::f249c20"),
+    (0x249d60, "perception::f249d60"),
+    (0x249ed0, "perception::f249ed0"),
     (0x25a130, "perception::f25a130"),
     (0x25aa10, "perception::f25aa10"),
     (0x25aad0, "perception::f25aad0"),
@@ -26,7 +30,9 @@ pub const PORTS: &[Port] = &[
     (0x25c3e0, "perception::f25c3e0"),
     (0x25c440, "perception::f25c440"),
     (0x25c4e0, "perception::f25c4e0"),
+    (0x25c570, "perception::f25c570"),
     (0x25c780, "perception::f25c780"),
+    (0x25db60, "perception::f25db60"),
     (0x25c820, "perception::f25c820"),
     (0x25c860, "perception::f25c860"),
     (0x25cca0, "perception::f25cca0"),
@@ -809,4 +815,207 @@ pub fn f25dd20(key: u32) -> u32 {
 /// `25dd30` (stack 0 and 1 two keys): whether they are the same.
 pub fn f25dd30(a: u32, b: u32) -> bool {
     a == b
+}
+
+/// `25c570` (`eax` an actor, stack 0 a prop reference, stack 1 a level): the actor's eight slots of
+/// references make room for the reference and give it a new track. A slot that is free or holds a
+/// dead reference is taken at once; else the live reference of the lowest level below the given one
+/// (ties by the first word of its observation, lower first) is let go. A new track is made (when
+/// none is free, the stale ones are released, `25db60`); the reference holds it and the slot
+/// holds the reference. The result is the track, none when there is no room or no slot.
+pub fn f25c570(cx: &mut AiCx, actor: Handle, reference: u32, level: i16) -> u32 {
+    let mut chosen: Option<usize> = None;
+    let mut best: Option<(usize, i16, i32)> = None;
+    for i in 0..8 {
+        let slot = cx.actor(actor).slots_5c()[i];
+        if slot == NONE {
+            chosen = Some(i);
+            break;
+        }
+        let live = match cx.ai.prop_refs.handle_at(slot as u16) {
+            Some(h) => (h.raw() >> 16) as u16 == (slot >> 16) as u16,
+            None => false,
+        };
+        if !live {
+            let mut s = cx.actor(actor).slots_5c();
+            s[i] = NONE;
+            cx.actor_mut(actor).set_slots_5c(s);
+            chosen = Some(i);
+            break;
+        }
+        let di = l2::prop_ref(&cx.ai, slot).o1a();
+        if di >= level {
+            continue;
+        }
+        let take = match best {
+            None => true,
+            Some((_, b, _)) if di < b => true,
+            Some((_, b, _)) if di > b => false,
+            Some((_, _, key)) => (rd32(f25d690(cx, slot).bytes(&cx.ai), 0) as i32) < key,
+        };
+        if take {
+            let key = rd32(f25d690(cx, slot).bytes(&cx.ai), 0) as i32;
+            best = Some((i, di, key));
+        }
+    }
+    let Some(index) = chosen.or(best.map(|b| b.0)) else { return NONE };
+    let old = cx.actor(actor).slots_5c()[index];
+    if old != NONE {
+        let (track, owner) = {
+            let r = l2::prop_ref(&cx.ai, old);
+            (r.track(), r.actor())
+        };
+        if track != NONE {
+            f25c780(cx, Handle::from_raw(owner), old);
+        }
+        let r = l2::prop_ref_mut(&mut cx.ai, old);
+        r.set_o24(0);
+        r.set_o10(0.0);
+    }
+    let mut made = cx.ai.tracks.alloc(crate::records::Track::default()).map_or(NONE, |h| h.raw());
+    if made == NONE && f25db60(cx) {
+        made = cx.ai.tracks.alloc(crate::records::Track::default()).map_or(NONE, |h| h.raw());
+    }
+    let mut slots = cx.actor(actor).slots_5c();
+    if made == NONE {
+        slots[index] = NONE;
+        cx.actor_mut(actor).set_slots_5c(slots);
+        return NONE;
+    }
+    l2::prop_ref_mut(&mut cx.ai, reference).set_track(made);
+    slots[index] = reference;
+    cx.actor_mut(actor).set_slots_5c(slots);
+    {
+        let t = l2::track_mut(&mut cx.ai, made);
+        let b = &mut t.bytes;
+        wr32(b, 0x44, NONE);
+        wr8(b, 0x6a, 0);
+        wr8(b, 0x66, 0);
+        wr8(b, 0x62, 0);
+        wr8(b, 0x68, 0);
+        wr8(b, 0x65, 0);
+        wr8(b, 0x63, 0);
+        wr32(b, 4, NONE);
+        wr8(b, 0x64, 1);
+        wr8(b, 0x67, 0);
+        wr8(b, 0x6d, 0);
+        wr8(b, 0x69, 0);
+        wr32(b, 0x40, NONE);
+        wr8(b, 0x6b, 0);
+        l2::wr_vec(b, 0x4c, fp::ZERO);
+        wr16(b, 0x58, 0xffff);
+        wr32(b, 0x48, NONE);
+        wr8(b, 0x5c, 0);
+        empty_track_block(&mut b[0x70..0x70 + 0xb4]);
+    }
+    made
+}
+
+/// `25db60` (no arguments): the AI makes room in the tracks. Unless it ran within the last tick
+/// `[globals+0x370]` says, three passes over the actors let go of the references with tracks of
+/// the inactive ones: first those on another bsp that have been inactive over fifteen seconds, then
+/// those on another bsp or over fifteen seconds, then every inactive one; a pass is skipped when
+/// five or more were let go already. Whether any was.
+pub fn f25db60(cx: &mut AiCx) -> bool {
+    let limit = rd32(&cx.ai.globals.bytes, 0x370) as i32;
+    let now = cx.tick.tick;
+    if limit >= now as i32 {
+        return false;
+    }
+    let bsp = cx.ai.word_4686c4;
+    let mut count = 0u16;
+    for pass in 0..3 {
+        let mut it = ActorIter::new(false);
+        while let Some(h) = f1e46c0(cx, &mut it) {
+            let (active, o3e, since) = {
+                let a = cx.actor(h);
+                (a.active(), a.o3e(), a.inactive_since())
+            };
+            if active != 0 {
+                continue;
+            }
+            let release = match pass {
+                0 => o3e != bsp && stale(cx, now, since),
+                1 => o3e != bsp || stale(cx, now, since),
+                _ => true,
+            };
+            if release {
+                count = count.wrapping_add(f25dac0(cx, Handle::from_raw(it.handle())));
+            }
+        }
+        if pass < 2 && (count as i16) >= 5 {
+            break;
+        }
+    }
+    (count as i16) > 0
+}
+
+/// Whether `since` is more than fifteen seconds before `now`, as `25db60` tests it.
+fn stale(cx: &AiCx, now: u32, since: u32) -> bool {
+    (now.wrapping_sub(since) as i32) > l2::ticks(cx, 15.0)
+}
+
+/// `249ed0` (`eax` and `ecx` two clusters, `edi` the structure bsp): the coarse sound byte of the
+/// pair (the bsp's table at `+0xe8`, one byte a pair), 0 for the same cluster. A bsp without the
+/// table is where retail reads page 0: a named crash.
+pub fn f249ed0(cx: &AiCx, a: i16, b: i16) -> u8 {
+    if a == b {
+        return 0;
+    }
+    let s = cx.tags.l2.bsp_sound(0x249ed0);
+    let i = crate::tags_l2::pair_index(i32::from(a), i32::from(b), s.clusters);
+    let Some(table) = &s.coarse else {
+        panic!("sim-ai: perception (0x249ed0): the bsp has no coarse sound table, retail reads page 0");
+    };
+    match usize::try_from(i).ok().and_then(|i| table.get(i)) {
+        Some(&v) => v,
+        None => panic!("sim-ai: perception (0x249ed0): the pair index {i} is outside the coarse sound table"),
+    }
+}
+
+/// `249c20` (`eax` and `ecx` two clusters, `edx` the structure bsp): whether the pair is deafened:
+/// the bit of the pair in the bsp's audibility element (`+0x224`); with none, the top bit of the
+/// coarse byte (`249ed0`). A cluster with itself is not.
+pub fn f249c20(cx: &AiCx, a: i32, b: i32) -> bool {
+    if a == b {
+        return false;
+    }
+    let s = cx.tags.l2.bsp_sound(0x249c20);
+    let Some(fine) = &s.fine else {
+        return f249ed0(cx, a as i16, b as i16) >> 7 != 0;
+    };
+    let i = crate::tags_l2::pair_index(a, b, s.clusters);
+    match fine.bits.get((i >> 5) as usize) {
+        Some(w) if i >= 0 => w & (1u32 << (i & 31)) != 0,
+        _ => panic!("sim-ai: perception (0x249c20): the pair index {i} is outside the audibility bits"),
+    }
+}
+
+/// `249d60` (`eax` and `ecx` two clusters, `edx` the structure bsp; `xmm0`): the sound distance of
+/// the pair. The audibility element's byte of the pair maps between its range (`+4`, `+8`): 0 is 0,
+/// 0xff is 256; else `(byte - 1) / 253` of the way (`0x3b81848e`). With no element, the coarse byte's
+/// low seven bits times `0x40010204`. A cluster with itself is 0.
+pub fn f249d60(cx: &AiCx, a: i32, b: i32) -> f32 {
+    if a == b {
+        return 0.0;
+    }
+    let s = cx.tags.l2.bsp_sound(0x249d60);
+    let Some(fine) = &s.fine else {
+        let v = i32::from(f249ed0(cx, a as i16, b as i16) & 0x7f);
+        return v as f32 * f32::from_bits(0x4001_0204);
+    };
+    let i = crate::tags_l2::pair_index(a, b, s.clusters);
+    let byte = match usize::try_from(i).ok().and_then(|i| fine.distance.get(i)) {
+        Some(&v) => v,
+        None => panic!("sim-ai: perception (0x249d60): the pair index {i} is outside the audibility distances"),
+    };
+    match byte {
+        0 => 0.0,
+        0xff => f32::from_bits(0x4380_0000),
+        _ => {
+            let v = (i32::from(byte) - 1) as f32 * f32::from_bits(0x3b81_848e);
+            let span = fine.far - fine.near;
+            v * span + fine.near
+        }
+    }
 }

@@ -42,6 +42,19 @@ fn with_track(f: &mut Fixture) {
     f.ai.actors.get_mut(a).expect("live").set_prop_refs(0);
 }
 
+/// Three clusters, a fine audibility element (pairs 0-1, 0-2, 1-2: bits 0b101, bytes 0, 0xff, 7) and a coarse table.
+fn bsp_fine(f: &mut Fixture) {
+    use sim_ai::tags_l2::{BspSound, FineAudibility, Lane2Tags};
+    let fine = FineAudibility { near: 2.0, far: 40.0, bits: vec![0b101], distance: vec![0, 0xff, 7] };
+    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: Some(fine), coarse: Some(vec![0x00, 0x85, 0x03]) });
+}
+
+/// As `bsp_fine`, with no audibility element.
+fn bsp_coarse(f: &mut Fixture) {
+    use sim_ai::tags_l2::{BspSound, Lane2Tags};
+    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: None, coarse: Some(vec![0x00, 0x85, 0x03]) });
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -85,6 +98,16 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25dac0, "reference with a track", seed: with_track, args: Args::none().with_stack(0, 0), compare: [Ret, Actors, PropRefs, Tracks]),
         sim_ai::case!(0x25dd20, "the low byte", seed: |_| {}, args: Args::none().with_stack(0, 0x1234), compare: [Ret]),
         sim_ai::case!(0x25dd30, "equal keys", seed: |_| {}, args: Args::none().with_stack(0, 7).with_stack(1, 7), compare: [Ret]),
+        sim_ai::case!(0x249c20, "the same cluster", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 1).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249c20, "a deafened pair", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 2).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249c20, "a clear pair", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249c20, "no element: the coarse top bit", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 1).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249d60, "the same cluster", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 1).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249d60, "byte 0xff", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 2).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249d60, "a byte between the bounds", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 2).with_reg(Reg::Ecx, 1).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249d60, "no element: the coarse byte", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249ed0, "a pair, either order", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 2).with_reg(Reg::Ecx, 1).with_reg(Reg::Edi, 0), compare: [Ret]),
+        sim_ai::case!(0x249ed0, "the same cluster", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 1).with_reg(Reg::Edi, 0), compare: [Ret]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }
