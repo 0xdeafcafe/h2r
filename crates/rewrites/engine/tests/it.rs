@@ -7,16 +7,12 @@
 //! a `[[test]]` of its own in Cargo.toml when it must have a process to
 //! itself (the last test here fails until it has one or the other).
 
-#[path = "camera_frame_differential.rs"]
-mod camera_frame_differential;
 #[path = "colour_pass_differential.rs"]
 mod colour_pass_differential;
 #[path = "contrail_ribbon_differential.rs"]
 mod contrail_ribbon_differential;
 #[path = "differential.rs"]
 mod differential;
-#[path = "first_person_leaves_differential.rs"]
-mod first_person_leaves_differential;
 #[path = "glow_differential.rs"]
 mod glow_differential;
 #[path = "layer_differential.rs"]
