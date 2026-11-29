@@ -102,7 +102,7 @@ fn ids() -> IdList<'static> {
 fn encode_diff<E: Copy>(
     addr: u32,
     seed: u64,
-    gen: fn(&mut Rng) -> E,
+    make: fn(&mut Rng) -> E,
     write: fn(&mut FlatMemory, &E),
     mine: fn(&E, &Ctx<'_>, &mut Stream) -> Result<(), Refusal>,
 ) -> usize {
@@ -112,7 +112,7 @@ fn encode_diff<E: Copy>(
     let mut rng = Rng(seed);
     let (mut logged_cases, mut refused) = (0, 0);
     for case in 0..500 {
-        let e = gen(&mut rng);
+        let e = make(&mut rng);
         let size = random_size(&mut rng);
         let mut ram = image.ram.clone();
         put_unit_world(&mut ram);
@@ -142,7 +142,7 @@ fn encode_diff<E: Copy>(
 fn decode_diff<E: Copy>(
     addr: u32,
     seed: u64,
-    gen: fn(&mut Rng) -> E,
+    make: fn(&mut Rng) -> E,
     write: fn(&mut FlatMemory, &E),
     read: fn(&mut FlatMemory) -> E,
     enc: fn(&E, &Ctx<'_>, &mut Stream) -> Result<(), Refusal>,
@@ -156,14 +156,14 @@ fn decode_diff<E: Copy>(
     let (mut good, mut bad) = (0, 0);
     for case in 0..500 {
         let data = incoming(&mut rng, &mut |rng, w| {
-            let e = gen(rng);
+            let e = make(rng);
             let _ = enc(&e, &c, w);
         });
         let mut ram = image.ram.clone();
         put_unit_world(&mut ram);
         stream_in(&mut ram, &data, 3);
         clear(&mut ram);
-        let before = gen(&mut rng);
+        let before = make(&mut rng);
         write(&mut ram, &before);
         let cpu = run(addr, [0; 8], &[0, OBJ, STREAM_AT], &mut ram, &mut []);
         let mut want = before;
