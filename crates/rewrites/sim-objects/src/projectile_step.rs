@@ -20,8 +20,7 @@
 //!
 //! **Floating point.** The scalar SSE of retail is `f32` arithmetic here,
 //! in retail's operand order (every `f32` operation is the `ss` one on the
-//! hosts this runs on, the callers check the environment
-//! ([`default_float_env`](https://docs.rs) is the bridge's)). The x87
+//! hosts this runs on; the bridge's `default_float_env` is the check). The x87
 //! sequences run under the game thread's control word (53-bit precision,
 //! round to nearest, all exceptions masked), where an operation on `f32`
 //! operands is the `f64` operation: the speed is `fsqrt` of a `f64` sum

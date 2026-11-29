@@ -27,6 +27,9 @@ use crate::callouts::{Scratch, call};
 
 pub mod step;
 
+#[cfg(test)]
+mod step_tests;
+
 /// The label of the entry.
 pub const LABEL: &str = "projectile: typed";
 
