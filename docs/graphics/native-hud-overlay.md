@@ -391,6 +391,8 @@ A HUD item the overlay does not draw keeps its guest draw and is counted `scene_
 
 The overlay's text runs sample glyph pages (`native_render::overlay::GlyphPages`, one per engine font), which the host fills from the disc's fonts as the game serves them.
 
+Menu text path: `render_bridge::native_hud::ui_overlay` reads the widget, `scene_extract::ui` shapes it (`UiText`, `game::hud_overlay::menu_text`) and pushes each glyph's shadow then its face as text runs (`OverlayMaterial::text`). The shadow is the face in black at the run's alpha, moved by the layout scale in canvas pixels (1 at scale 1, `scene_extract::ui::shadow_lift`), so it grows with the window like the face and is drawn once per glyph. The pages are rasterised at the whole scale above the window's (`hud_overlay::atlas_for`: 4x for a 3.5x window), so the text material samples them linearly (`Sampler { point: false }`); a plain glyph's page border is transparent white, so a filtered edge keeps the run colour.
+
 | Symbol | Role |
 |---|---|
 | `game::hud_overlay::fonts` | reads `font_table.txt` and each font file it names once, through the VFS (the game's font rewrites applied), and shares them: engine font N is line N of the table. It reads the Latin table, not the `font_table_{cht,jpn,kor}.txt` of a CJK language |
