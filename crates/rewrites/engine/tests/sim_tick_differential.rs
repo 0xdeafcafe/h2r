@@ -604,21 +604,18 @@ mod players {
     /// `d` edx, `i` edi), the stack words compared and the words it pops.
     pub struct Leaf(pub u32, pub &'static str, pub usize, pub u32);
 
-    pub const AFTER: [Leaf; 16] = [
-        Leaf(after::CONTROLS, "", 4, 16),
-        Leaf(after::HOLDS, "", 1, 4),
+    /// `players_after`'s guest calls: its Rust callees (`players_after::{effect,
+    /// held, leaves, volumes}`) run on the lifted side as the lifted code.
+    pub const AFTER: [Leaf; 11] = [
+        Leaf(after::effect::CREATE, "", 1, 4),
+        Leaf(after::held::SHAPE_TYPE, "ac", 0, 0),
+        Leaf(after::held::QUERY, "acd", 4, 16),
         Leaf(after::FLAG_UNIT, "ac", 0, 0),
         Leaf(after::EVENT_SEND, "d", 0, 0),
         Leaf(after::EVENT_QUEUE, "i", 0, 0),
-        Leaf(after::REPLY_BUILD, "d", 1, 4),
-        Leaf(after::REPLY_UNIT, "", 2, 8),
         Leaf(after::REPLY_SEND, "", 6, 24),
-        Leaf(after::ACTIVE, "a", 0, 0),
-        Leaf(after::FADE, "c", 1, 4),
-        Leaf(after::SOUND, "", 2, 8),
-        Leaf(after::CHECK, "a", 0, 0),
-        Leaf(after::RECORD_TEST, "ai", 0, 0),
-        Leaf(after::RECORD_USE, "a", 0, 0),
+        Leaf(after::volumes::STRING, "ai", 1, 4),
+        Leaf(after::volumes::MESSAGE, "a", 1, 4),
         Leaf(after::STEP, "", 1, 4),
         Leaf(after::SLOT_STEP, "a", 0, 0),
     ];
@@ -715,6 +712,8 @@ mod players {
             put(mem, o + 0x134, &[r.next() as u8]);
             w(mem, o + 0x12c, r.pick(&[u32::MAX, 0]));
             put(mem, o + 0x2c, &(r.next() as u16).to_le_bytes());
+            // No driver: `players_after`'s damage owner `d66d0` stops here.
+            w(mem, o + 0x248, u32::MAX);
         }
         w(mem, 0x0061_0000 + 0x44, 0x0061_1000);
         w(mem, 0x0063_0000 + 8, mode);
@@ -743,9 +742,25 @@ mod players {
         let records = r.next() % 4;
         w(mem, 0x0064_5000 + 0x130, records);
         w(mem, 0x0064_5000 + 0x134, 0x0064_6000);
+        // Four trigger volumes with no object, forward x and up z, at
+        // (-1, -1, -1): the even ones hold the objects' centres (the origin).
+        w(mem, 0x0064_5000 + 0x10c, 0x0064_7000);
+        // Three structure BSPs, so a record's switch `+4` may be one.
+        w(mem, 0x0064_5000 + 0x210, 3);
+        for k in 0..4u32 {
+            let v = 0x0064_7000 + 0x44 * k;
+            put(mem, v + 4, &0xffffu16.to_le_bytes());
+            for (off, x) in [(0xc, 1.0f32), (0x20, 1.0), (0x24, -1.0), (0x28, -1.0), (0x2c, -1.0)] {
+                w(mem, v + off, x.to_bits());
+            }
+            let e = if k % 2 == 0 { 2.0f32 } else { 0.5 };
+            for off in [0x30, 0x34, 0x38] {
+                w(mem, v + off, e.to_bits());
+            }
+        }
         for k in 0..records {
             let a = 0x0064_6000 + 0xe * k;
-            put(mem, a, &(r.next() as u16).to_le_bytes());
+            put(mem, a, &((r.next() % 4) as u16).to_le_bytes());
             put(mem, a + 2, &r.pick(&[3u16, 4]).to_le_bytes());
             put(mem, a + 4, &(r.next() as u16).to_le_bytes());
         }
