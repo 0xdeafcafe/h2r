@@ -419,8 +419,8 @@ pub fn place(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex
 fn place_with(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>, widen: bool) -> bool {
     // The loading fans sample framebuffer coordinates. Keep their geometry
     // and their offscreen passes in the same rasterizer pixel space.
-    let previous_display = overlay.textures().any(|t| t == OverlayTexture::PreviousDisplay);
-    let fit = if previous_display { None } else { ui_fit().map(|f| f.transform) };
+    let raster_space = !overlay.offscreens.is_empty();
+    let fit = if raster_space { None } else { ui_fit().map(|f| f.transform) };
     let objects = model_view_objects(&*mem, &overlay);
     let pass = OverlayPass { history: Default::default(), overlay, assets: Some(assets), movie: None, objects, fit, tail: false, widen };
     crate::native_targets_glue::push(&*mem, FrameSlot::Overlay, pass);

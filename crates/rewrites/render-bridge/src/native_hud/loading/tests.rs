@@ -391,11 +391,12 @@ fn a_model_view_clips_bitmap_draws_and_clears_only_its_piece_of_the_target() {
             assert!(target.items.vertices_of(clear).iter().all(|v| v.color == [0.0; 4]));
         }
         assert!(target.items.items.iter().all(|i| i.clip == clip));
-        let copy = &plan.items[1];
+        assert_eq!(plan.hold_of(&plan.items[0]), Some(BACK_BUFFER), "the back buffer is kept first");
+        let copy = &plan.items[2];
         let positions: Vec<_> = plan.vertices_of(copy).iter().map(|v| v.position).collect();
         assert_eq!(positions, [[40.0, 48.0], [40.0, 128.0], [180.0, 128.0], [180.0, 48.0]]);
         assert_eq!(copy.clip, clip);
-        for (source, drawn) in foreground.items.iter().zip(&plan.items[2..]) {
+        for (source, drawn) in foreground.items.iter().zip(&plan.items[3..]) {
             assert_eq!(drawn.clip, clip);
             assert_eq!(drawn.material, source.material);
             assert_eq!(plan.vertices_of(drawn), foreground.vertices_of(source));
@@ -416,4 +417,55 @@ fn a_nested_scene_advances_the_same_loading_timer_and_releases_on_its_final_draw
     mem.set_f32(START, -4.0).unwrap();
     assert!(!draw_side(&mut mem, rect));
     assert!(!active(&mem).unwrap());
+}
+
+/// The end of a load fades the screen through the share alone: retail has
+/// no other fade-out (`0x28980` and `0x28950`, the only writers of the
+/// timed length `0x4670e0`, store 0). Over a two-second ramp to 1 at 30
+/// frames a second, `0x288e0` lags the share, the wordmark, bands and
+/// spinners fade by `1 - f^2`, the background dims to a quarter once
+/// `f^3` passes 0.25, and a share of 0.999 drops the factor to 1 at once.
+#[test]
+fn the_end_of_a_load_fades_the_screen_out_over_the_share() {
+    let mut timers = Timers::default();
+    let mut curve = Vec::new();
+    for n in 1..=61u32 {
+        let share = (n as f32 / 60.0).min(1.0);
+        let look = Look::new(timers.fade_in(share, 0.0));
+        let words = sprite_words(1.0, [1.0; 3], false, &look);
+        curve.push((look.fade, look.keep, words[43], logo_words(look.keep)[10]));
+    }
+    let at = |n: usize| curve[n - 1];
+    for (n, fade, keep) in [
+        (1, 0.001_333, 0.999_998),
+        (15, 0.113_207, 0.987_184),
+        (30, 0.324_044, 0.894_996),
+        (45, 0.562_831, 0.683_221),
+        (59, 0.793_066, 0.371_046),
+    ] {
+        let (f, k, _, _) = at(n);
+        assert!((f - fade).abs() < 1e-4, "frame {n}: fade {f}");
+        assert!((k - keep).abs() < 1e-4, "frame {n}: keep {k}");
+    }
+    // The background keeps its full scale while f^3 is under 0.25.
+    assert_eq!(at(45).2, 0xff00_0000);
+    // Frame 59: 1 - (0.793^3 - 0.25) = 0.7512, 191.6 of 255.
+    assert_eq!(at(59).2, 0xc000_0000);
+    // The share's last step: everything but the dimmed background is gone.
+    for n in [60, 61] {
+        let (f, k, background, logo) = at(n);
+        assert_eq!((f, k, logo), (1.0, 0.0, 0), "frame {n}");
+        assert_eq!(background, pack_alpha(0.25), "frame {n}");
+    }
+    assert_eq!(ring(0, &Look::new(1.0), 0.0).alpha, [0.0, 0.0]);
+    // No timed fade follows: a progress pointer keeps the screen until the
+    // widget's close (`0x2c52e2`, `0x28950`).
+    let mut mem = loaded();
+    const VALUE: u32 = 0x0052_f100;
+    mem.set_u32(PROGRESS, VALUE).unwrap();
+    mem.set_f32(VALUE, 1.0).unwrap();
+    for _ in 0..90 {
+        assert!(draw(&mut mem).unwrap());
+    }
+    assert!(active(&mem).unwrap());
 }

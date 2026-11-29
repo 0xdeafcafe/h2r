@@ -203,7 +203,7 @@ the world pass. The HUD and widget walk follow.
 | 1 | Target 1 | Background, image 0 at rasterizer record `+0x1c`, tinted by `[[0x4686cc] + 4]`. The first frame clears target 1. |
 | 2–4 | Target 1 | Three spinner rows from `+0x2c`. Each fan samples images 0 and 1 with separately rotated UVs. |
 | 5 | Target 1 | Multiply by the horizontal sweep, image 0 at `+0x24`. Its source window starts at `640 (1 − f)` texels. |
-| 6 | Target 1 | Composite the previous displayed frame with the feedback shader (`0x29080`). |
+| 6 | Target 1 | Add the back buffer, as the frame left it before the loading draw, to target 1 at 0.7 (`0x29080`): texture selector 0 (`0x14fa7`), kept by a hold at the head of the list (`loading::BACK_BUFFER`). |
 | 7 | Back buffer | Copy target 1 (`0x296c0`). |
 | 8 | Back buffer | Wordmark, image 0 at `+0x3c`, centred at y = 226 on the 640 × 480 canvas. Its alpha shader uses `1 − f²`. At zero alpha the helper skips this fan. |
 | 9–13 | Back buffer | Five scrolling bands, images 0 through 4 at `+0x44`, with the offsets and speeds of `0x2a2f0`. |
@@ -239,6 +239,22 @@ time divided by the timed fade length when the widget has released the
 pointer. `0x288e0` smooths the share each draw and sets the fade factor
 `f` to 1 at a share of 0.999. The first `f` above 0.15 stamps the sweep
 start.
+
+The end of a load fades out through `f` alone; retail has no separate
+fade-out timer.
+
+| Factor | Drives | At `f = 1` |
+|---|---|---|
+| `1 - f²` | wordmark, band and spinner alpha | 0 |
+| `1 - (f³ - 0.25)`, clamped | background scale (final combiner) | 0.25 |
+| `(1 - f) * 640` | sweep window | 0 |
+
+The widget starts the campaign once the progress float is within the
+retail epsilon of 1 (`0x2c5501`), the same share that sets `f` to 1, and
+its close (`0x2c52e2`) clears the state through `0x28950`. The timed
+length `0x4670e0` is written only by `0x28980` and `0x28950`, both as 0,
+so the timed path never runs in retail. Test:
+`the_end_of_a_load_fades_the_screen_out_over_the_share`.
 
 Each row accelerates quadratically for its own delay, then turns
 linearly. Completing a timed fade clears the loading state and releases

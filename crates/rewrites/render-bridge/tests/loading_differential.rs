@@ -55,6 +55,9 @@ fn rust_fans(list: &Overlay, target: u32, fans: &mut Vec<Fan>) {
             rust_fans(&pass.items, pass.target, fans);
             continue;
         }
+        if item.kind == OverlayKind::Hold {
+            continue;
+        }
         assert_eq!(item.kind, OverlayKind::Quad);
         fans.push(Fan {
             target,
@@ -225,9 +228,10 @@ impl Recorder {
                     8
                 }
                 0x14f60 => {
+                    // Selector 0 (0x14fa7) is the current back buffer.
                     let target = cpu.gpr[7];
                     self.bindings[cpu.gpr[3] as usize] = Some(if target == 0 {
-                        OverlayTexture::PreviousDisplay
+                        OverlayTexture::Held { hold: loading::BACK_BUFFER }
                     } else {
                         OverlayTexture::Offscreen { target }
                     });

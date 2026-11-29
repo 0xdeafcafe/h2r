@@ -1,7 +1,10 @@
 //! The four viewport fans issued by the loading draw, in submission order.
-//! Targets 1 and 3 survive a target switch. The stage-0 texture selected by
-//! index 0 at 0x14fa7 is the preceding flip, even though drawing to index
-//! 0 selects the current back buffer at 0x14be5.
+//! Targets 1 and 3 survive a target switch. Texture selector 0 at 0x14fa7
+//! is the current back buffer: 0x12b82 rebuilds the buffer textures on an
+//! odd present count with 0x509354 over the back buffer, so the buffer at
+//! count `n` is `[0x509354 + 4 * ((n - 1) % 2)]`. The feedback fan reads
+//! the back buffer as the frame left it before the loading draw, which a
+//! hold at the head of the list keeps ([`BACK_BUFFER`]).
 
 use super::{pack_argb, CANVAS, PSDEF_WORDS};
 use frame_scene::{
@@ -11,6 +14,8 @@ use frame_scene::{
 
 const ACCUMULATION: u32 = 1;
 const SCRATCH: u32 = 3;
+/// The hold that keeps the back buffer for the feedback fan (selector 0).
+pub const BACK_BUFFER: u32 = 0x0001_4fa7;
 
 #[derive(Clone, Copy)]
 enum Pass {
@@ -23,7 +28,7 @@ enum Pass {
 impl Pass {
     fn texture(self) -> OverlayTexture {
         match self {
-            Self::Feedback => OverlayTexture::PreviousDisplay,
+            Self::Feedback => OverlayTexture::Held { hold: BACK_BUFFER },
             Self::Copy | Self::ZoomCopy => OverlayTexture::Offscreen { target: ACCUMULATION },
             Self::Blur => OverlayTexture::Offscreen { target: SCRATCH },
         }
@@ -47,7 +52,7 @@ impl Pass {
         match self {
             Self::Feedback => {
                 // 0x29308, the path with [4b99b1] clear. The final
-                // combiner multiplies the preceding flip by the RGB tint.
+                // combiner multiplies the back buffer by the RGB tint.
                 ps[8] = 0x0801_0000;
                 ps[43] = pack_argb(0.0, tint);
             }
@@ -150,7 +155,10 @@ pub(super) fn plan(
     if clip.is_empty() {
         return Ok(list);
     }
+    // 0x29080 then blends the back buffer onto target 1 at one and the
+    // target at 0.7 (0x2920f..0x29248).
     fan(&mut background, Pass::Feedback, tint, rect)?;
+    list.push_hold(BACK_BUFFER)?;
     let full = clip == ClipRect::full(CANVAS);
     // Clear with no rectangles (0x3fa1a0) uses the current viewport.
     // A load-op clear covers the whole attachment; the partial clear
@@ -170,7 +178,8 @@ pub(super) fn plan(
     list.push_offscreen(ACCUMULATION, (first_frame && full).then_some([0.0; 4]), accumulation)?;
     fan(&mut list, Pass::Copy, tint, rect)?;
     list.append(&foreground)?;
-    for item in &mut list.items[1..] {
+    // The hold and the target 1 pass keep their own extents.
+    for item in &mut list.items[2..] {
         item.clip = clip;
     }
 
