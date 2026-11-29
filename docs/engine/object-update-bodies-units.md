@@ -260,11 +260,16 @@ seven-entry table at `f069c` (read from the image by the host),
 `f1cd0` (`VEHICLE_TREAD_UPDATE`, `ebx` the object), `f1f80`
 (`VEHICLE_WHEEL_UPDATE`), nothing, `f2360`, `f3010` (with the cell),
 `f4800` or `2056e0` (`VEHICLE_CONTACT_SOLVE`); above 6 none. A table
-word that is none of these is a named panic. These stay callouts, so the
-Halo 1 drive model's hooks on them run as before.
+word that is none of these is a named panic. `f2360` is a typed kernel
+(`sim_objects::vehicle_physics::f2360`, the registers `xmm0..xmm7` kept in
+`sim_objects::xmm::Xmm`, the slide `2053c0` as `vehicle_leaves::slide`, the
+orientation leaves `141590`, `142a60`, `141f60` and `11d790` and the
+solver `2056e0` as callouts, checked by `sim_vehicle::physics_tests`).
+The others stay callouts, so the Halo 1 drive model's hooks on them run as
+before.
 
 **Not ported.** The rest of the tree stays guest: the type physics
-`f1cd0`, `f1f80`, `f2360`, `f3010` (162 samples on Waterworks),
+`f1cd0`, `f1f80`, `f3010` (162 samples on Waterworks),
 `f4800`, `2056e0`. The contact gather `205be0` (`vehicle_gather`), the contact
 effects `f6060`, `f62f0` (`vehicle_effects`) and the contact sound `f6670`
 (`vehicle_contact_sound`, over the `1dceb0` iterator, `b8d30`, `11f470`,
@@ -482,7 +487,7 @@ marker is found the values are whatever earlier frames left there, and
 the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
-the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380`, `e0ef0` (4); `e01d0`, `dc5c0`, `b58c0`, `111650`,
+the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380` (4); `e01d0`, `dc5c0`, `b58c0`, `111650`,
 `10f340` (8); `e24f0`, `e4d90` (`c`); `e3910` (0: the state 3 turn); the notice's `1cd070` (`14`),
 `113740` (0), `1cc0a0` (0), `ba350` (4), `113410` (4); `1e54d0` (4: the
 movement state change) and the shared `1e5af0` (4), `b8d30` (`c`); the
@@ -523,10 +528,14 @@ third clamp step, for a function start (`h2 analyze --explain de336`:
 the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
-**Not ported.** The movement and animation steps `e01d0`, `dc5c0`,
-`e24f0`, `e0ef0` (with `df380` below them;
+**Not ported.** The movement and animation steps `e01d0`, `dc5c0` and
+`e24f0` (with `df380` below them;
 `e0dc0`, also below them, is a slice 7b body) and the seat updates `e3380`
-and `e3700`. The fall impact `e4d90` and its effect spawner `188180` are
+and `e3700`. The state 3 step `e0ef0` is `biped::state3_step`, a typed
+kernel over the retail frame (the state byte `+34b` picks the entry, the
+periodic or the fallback; the guest callees stay callouts, and the random
+range `259d0` answers in `st(0)`), checked by `sim_biped::state3_step_tests`.
+The fall impact `e4d90` and its effect spawner `188180` are
 `biped::impact`, a typed kernel over the retail frames (the spawns go
 through `1883e0`, `1765e0`, `188dd0` and `189400`). Each other body is a later
 lane's; the segments keep every frame slot and register they read.
