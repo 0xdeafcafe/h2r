@@ -24,6 +24,16 @@ MachinePower = 8
 MachineDoor = 6
 # 0x64 - 26 named (7 fields)
 MachineDefinition = 74
+# 0xe8 - 230 named (15 fields)
+MoverRecord = 2
+# 0x78 - 9 named (3 fields)
+MoverComponent = 111
+# 0x50 - 12 named (3 fields)
+MoverRigid = 68
+# 0x41 - 5 named (2 fields)
+MoverBody = 60
+# 0x7c - 36 named (3 fields)
+MoverState = 88
 # 0x21c - 2 (salt) - 88 named
 Player = 450
 # 0x130 - 18 named

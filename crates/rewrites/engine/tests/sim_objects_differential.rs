@@ -291,14 +291,9 @@ fn entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
         r if r == points::OBJECT_WAKE.base || r == points::OBJECT_WAKE_FOR_POST.base => Some(0),
         r if r == points::OBJECT_ROOT.base => Some(1),
         // The walks' callouts: the type new dispatch's object in `ebx`,
-        // the replicated transform's and the early-mover record's in
-        // `eax` (the record's list index in `ecx`).
+        // the replicated transform's in `eax`.
         r if r == points::OBJECT_TYPE_NEW.base => Some(3),
         r if r == points::OBJECT_REPLICATED_TRANSFORM.base => Some(0),
-        r if r == points::OBJECT_EARLY_MOVER_RECORD.base => {
-            cpu.gpr[1] = case % 3;
-            Some(0)
-        }
         _ => None,
     };
     if let Some(reg) = reg {
@@ -409,7 +404,8 @@ fn cleanup(target: u32) -> u32 {
 }
 
 /// Callouts after which the live set changes: type callbacks, damage,
-/// deletion, deferred weapon fire and the early-mover record.
+/// deletion, deferred weapon fire and the early-mover record (a typed
+/// entry, so a callout here).
 fn mutates(target: u32) -> bool {
     matches!(target, 0xbc470 | 0xbc820 | 0x109580 | 0xb83b0 | 0xdbfb0 | 0xd6800 | 0xfd910 | 0x109660)
         // The callees of the walks' callouts that change the live set:
@@ -4707,9 +4703,8 @@ fn after_root_slots() {
 // The walks' callouts (docs/engine/object-update.md, "Walk callouts"):
 // the replicated transform `a9570`, the type new dispatch `108a90`, the
 // deferred fire `fd910`, the delete `b8540`, the tree passes `b83b0` and
-// `b8460`, the collector `bf380`, the spatial visit `bb050`, the
-// early-mover record `109660` and `object_new` `b7b40`. Each is a root
-// over the dressed pool; the walks reach them through the table.
+// `b8460`, the collector `bf380`, the spatial visit `bb050`
+// and `object_new` `b7b40`. Each is a root over the dressed pool; the walks reach them through the table.
 
 /// Every guest function the walks' callouts call that no earlier table
 /// names, with the bytes its `ret` pops.
@@ -4769,7 +4764,8 @@ const CALLOUT_CALLEES: &[(u32, u32)] = &[
     (0x14a5b0, 20),
     (0xb8940, 8),
     (0xb8a10, 8),
-    // `109660` (`142a60` runs inline, `30bf0` is slice 4's).
+    // The early-mover record's callees (`142a60` runs inline, `30bf0` is
+    // slice 4's).
     (0x1d08e0, 0),
     (0x141590, 0),
     // `b7b40`.
@@ -4957,51 +4953,6 @@ fn dress_visit(g: &mut Guest, case: u32) {
     }
 }
 
-/// The early-mover record's physics model, shapes and rigid bodies.
-const RECORD_MODEL: u32 = 0x006c_3000;
-const RECORD_SHAPES: u32 = 0x006c_3100;
-const RECORD_SHAPE_LIST: u32 = 0x006c_3200;
-const RECORD_RIGID: u32 = 0x006c_4000;
-const RECORD_STATE: u32 = 0x006c_5000;
-
-/// `109660`: the definition's physics model (`+38`, none in one case) and
-/// its shape definition (`+24`), the component (odd cases, [`dress`]) with
-/// two rigid bodies whose shapes have the flag `+18` bit 4 in turn, the
-/// rigid body's state or the zero vector, and the record's `+e4` and
-/// `+e5` in every combination.
-fn dress_mover_record(g: &mut Guest, case: u32) {
-    let c = case as usize;
-    word(g, DEFINITION + 0x38, if c == 7 { u32::MAX } else { 0xe140_0040 });
-    word(g, TAGS + 16 * 0x40 + 8, RECORD_MODEL);
-    word(g, RECORD_MODEL + 0x24, if c == 5 { u32::MAX } else { 0xe142_0042 });
-    word(g, TAGS + 16 * 0x42 + 8, RECORD_SHAPES);
-    word(g, RECORD_SHAPES + 0x3c, RECORD_SHAPE_LIST);
-    for k in 0..4u32 {
-        byte(g, RECORD_SHAPE_LIST + 0x90 * k + 0x18, if (k + case) % 3 == 0 { 0x10 } else { 0 });
-    }
-    let component = COMPONENTS + 0x100 + 0xa0 * (case & 0xffff);
-    byte(g, component + 0x18, [0, 1, 0xff, 1][c % 4]);
-    word(g, component + 0x70, RECORD_RIGID);
-    word(g, component + 0x74, 2);
-    for r in 0..2u32 {
-        let rigid = RECORD_RIGID + 0x60 * r;
-        word(g, rigid + 0x48, RECORD_SHAPE_LIST + 0x800 + 8 * r);
-        word(g, rigid + 0x4c, 2);
-        word(g, rigid + 0x40, RECORD_STATE + 0x100 * r);
-        byte(g, RECORD_STATE + 0x100 * r + 0x40, u8::from((r + case) % 3 == 0));
-        word(g, RECORD_STATE + 0x100 * r + 0x3c, RECORD_STATE + 0x80);
-        for k in 0..2u32 {
-            byte(g, RECORD_SHAPE_LIST + 0x800 + 8 * r + k, (r + k) as u8);
-        }
-    }
-    for i in 0..12u32 {
-        f32w(g, RECORD_STATE + 0x80 + 0x40 + 4 * i, 0.25 * (i + case) as f32 - 1.0);
-    }
-    let record = LIST + 0xe8 * (case % 3);
-    byte(g, record + 0xe4, u8::from(c % 2 == 1));
-    byte(g, record + 0xe5, u8::from(c % 4 >= 2));
-}
-
 /// `object_new`'s placement.
 const PLACEMENT: u32 = 0x006c_6000;
 
@@ -5057,11 +5008,6 @@ fn objects_collect() {
 #[test]
 fn spatial_visit() {
     dressed_with(&points::OBJECT_SPATIAL_VISIT, 6, dress_visit);
-}
-
-#[test]
-fn early_mover_record() {
-    dressed_with(&points::OBJECT_EARLY_MOVER_RECORD, 8, dress_mover_record);
 }
 
 #[test]

@@ -72,7 +72,8 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let scenery = crate::sim_scenery::REPLACED.iter().map(|p| (p.base, crate::sim_scenery::LABEL));
     let device = crate::sim_device::REPLACED.iter().map(|p| (p.base, crate::sim_device::LABEL));
     let machine = crate::sim_machine::REPLACED.iter().map(|p| (p.base, crate::sim_machine::LABEL));
-    lights.chain(projectile).chain(scenery).chain(device).chain(machine).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let mover = crate::sim_mover_record::REPLACED.iter().map(|p| (p.base, crate::sim_mover_record::LABEL));
+    lights.chain(projectile).chain(scenery).chain(device).chain(machine).chain(mover).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -108,6 +109,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_scenery::install(b);
     crate::sim_device::install(b);
     crate::sim_machine::install(b);
+    crate::sim_mover_record::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -595,6 +597,7 @@ mod tests {
             .chain(&crate::sim_scenery::REPLACED)
             .chain(&crate::sim_device::REPLACED)
             .chain(&crate::sim_machine::REPLACED)
+            .chain(&crate::sim_mover_record::REPLACED)
         {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);

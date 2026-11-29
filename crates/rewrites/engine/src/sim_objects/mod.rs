@@ -26,9 +26,8 @@ mod after_root;
 mod wake;
 // The walks' callouts: the delete, the tree passes, the collector, the
 // deferred fire, the replicated transform, the type new dispatch, the
-// spatial visit, the early-mover record and object_new.
+// spatial visit and object_new.
 mod callouts;
-mod mover_record;
 mod object_new;
 mod walks;
 pub mod functions;
@@ -143,7 +142,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::OBJECT_FREE_TREE, sites: &callouts::FREE_TREE_SITES, run: callouts::free_tree },
     Body { point: &points::OBJECTS_COLLECT, sites: &callouts::COLLECT_SITES, run: callouts::collect },
     Body { point: &points::OBJECT_SPATIAL_VISIT, sites: &callouts::VISIT_SITES, run: callouts::spatial_visit },
-    Body { point: &points::OBJECT_EARLY_MOVER_RECORD, sites: &mover_record::RECORD_SITES, run: mover_record::record },
     Body { point: &points::CREATURE_PROBE_OBJECT_NEW, sites: &object_new::NEW_SITES, run: object_new::object_new },
     // The leaves `bd090` calls: the node matrix address, the animation and
     // attachment tests and the node-mask operations (`getters`).
@@ -562,7 +560,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::after_root", after_root::GUEST_CALLS),
     ("engine::sim_objects::wake", wake::GUEST_CALLS),
     ("engine::sim_objects::callouts", callouts::GUEST_CALLS),
-    ("engine::sim_objects::mover_record", mover_record::GUEST_CALLS),
     ("engine::sim_objects::object_new", object_new::GUEST_CALLS),
     ("engine::sim_objects::walks", walks::GUEST_CALLS),
     ("engine::sim_objects::functions::base", functions::base::GUEST_CALLS),

@@ -417,7 +417,7 @@ flowchart TD
 | **K4** vehicles | `vehicle.rs`, `vehicle_channels.rs` | `sim-objects` | their callouts | differential | every K |
 | **K5** items and weapons | `item.rs`, `weapon/` | `sim-objects` | their callouts | differential | every K |
 | **K6** projectiles | `projectile_step.rs` (2,073 lines: two lanes, flight then impact) | `sim-objects` | `f8de0`'s callouts | differential; `projectile_tests.rs` | every K |
-| **K7** devices, machines, scenery, damage (scenery, device and machine built: `scenery.rs`, `device.rs` and `machine.rs` are gone; open: `damage.rs`, `mover_record.rs`) | `device.rs`, `machine.rs`, `scenery.rs`, `damage.rs`, `mover_record.rs` | `sim-objects` | their callouts | differential | every K |
+| **K7** devices, machines, scenery, damage (scenery, device, machine and the mover record built: `scenery.rs`, `device.rs`, `machine.rs` and `mover_record.rs` are gone; open: `damage.rs`) | `device.rs`, `machine.rs`, `scenery.rs`, `damage.rs`, `mover_record.rs` | `sim-objects` | their callouts | differential | every K |
 | **W1** the walks | rows 10, 12, 13 as `World` rows over the kinds' systems; the type dispatchers as a `match` on `KindState` | `sim-objects` | three `Guest` rows; `sim_objects::BODIES` | `objects_walks_match_lifted` on a recorded tick; trace | H1 |
 | **H1** physics glue | `Component` and `Activity` pools; row 14 as a `World` row | `sim-havok` | row 14's four callouts | `physics_activity`'s differential | W1 |
 | **H2** the Havok step | row 11's shell in Rust over `Heap`; the heap is written by Rust only | `sim-havok` | row 11; `import_heap` | the heap digest per tick against the trace | G, P |

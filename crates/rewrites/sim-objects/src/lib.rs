@@ -25,6 +25,7 @@ pub mod heap;
 pub mod light;
 pub mod machine;
 pub mod lights;
+pub mod mover_record;
 pub mod phase;
 pub mod projectile;
 pub mod scenery;

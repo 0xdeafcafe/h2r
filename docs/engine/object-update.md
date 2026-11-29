@@ -169,6 +169,7 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 | `10a2f0` `SCENERY_UPDATE` | `sim_objects::scenery::update` | `sim_scenery::SceneryCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_scenery/tests.rs` runs the entry against the lifted body through `lifted_diff`) |
 | `106790` `DEVICE_UPDATE` | `sim_objects::device::update` | `sim_device::DeviceCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_device/tests.rs` runs the entry against the lifted body through `lifted_diff`) |
 | `1152e0` `MACHINE_UPDATE` | `sim_objects::machine::update` | `sim_machine::MachineCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_machine/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; its x87 sums (the cycling rate, the door's `fistp` word) run on the `x87` crate under control word `0x027f`, and the callouts that fill a block use retail's frame addresses under the entry's `ESP`. `115a40` (slot `+48`) is the lifted body's |
+| `109660` `OBJECT_EARLY_MOVER_RECORD` | `sim_objects::mover_record::update` | `sim_mover_record::MoverCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_mover_record/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; its record is stored before each callout and reloaded after, and the callees use retail's `0x58`-byte frame under the entry's `ESP` (the inverse's output at `+24`) |
 | `179730` `EFFECT_CULLED` | `sim_effects::bodies::culled` | `sim_effect_bodies::CullCalls` | `engine::effect_update::culled` |
 | `1774f0` `EFFECT_DELETE` | `sim_effects::bodies::delete` | `sim_effect_bodies::DeleteCalls` | `engine::effect_update::delete` |
 
@@ -405,7 +406,7 @@ Slot `+6c`, called by the pose dispatcher `109050` as `(object, s0, s1, s2)`. Bo
 
 ### Walk callouts
 
-The callouts the walks, the per-object updates and the type callbacks make that are bodies of their own, in the walk table (`native_walk::POINTS`). Bodies in `sim_objects::callouts`, `sim_objects::mover_record` (`109660`) and `sim_objects::object_new` (`b7b40`). Calls between them fuse: `b83b0` calls `b8540` and itself, `b8460` itself, `b7b40` calls `108a90` and `b8540`. Every other callee is a guest call, but the two table writers below. `bb050`, `109660` and `b7b40` use SSE, so they are not `FLOAT_FREE`.
+The callouts the walks, the per-object updates and the type callbacks make that are bodies of their own, in the walk table (`native_walk::POINTS`). Bodies in `sim_objects::callouts` and `sim_objects::object_new` (`b7b40`); `109660` is a typed entry ("Typed guest callouts"). Calls between them fuse: `b83b0` calls `b8540` and itself, `b8460` itself, `b7b40` calls `108a90` and `b8540`. Every other callee is a guest call, but the two table writers below. `bb050` and `b7b40` use SSE, so they are not `FLOAT_FREE`.
 
 | Entry | Point | ABI | What it does |
 |---|---|---|---|
@@ -417,10 +418,10 @@ The callouts the walks, the per-object updates and the type callbacks make that 
 | `b8460` | `OBJECT_FREE_TREE` | `(object: stack 0, top: stack 1)`; `ret 8` | With `top`: `b9890` when attached, `b7300`, `b87b0` when in the world. Then `d4a60`, `bee60`, `b8460(child, 0)` per child, `146bf0` around `1c37f0` and `278f00` when `+c0` bit 6, `108bf0`, `bc300(handle)` |
 | `bf380` | `OBJECTS_COLLECT` | no arguments; `ret`; frame `2a04` from the probe `320560` | The mode from phase state `+1`/`+2` (asked: 1 or 0), else 2 when memory is short, else 3. Each pass of `440578` whose type bits hold the mode runs while `bf1c0` says yes: `pre(mode, scratch, 2800)` once, `main(mode, scratch, 2800, &done, buffer, 200)` |
 | `bb050` | `OBJECT_SPATIAL_VISIT` | seven stack arguments; `ret 1c` | The register-level port `sim_physics::visit` taken into the table, as `bd090` takes `node_matrices`: the cluster flood `14a5b0` and the list heads `b8940`, `b8a10` are guest calls. `sim_native` has no hook here |
-| `109660` | `OBJECT_EARLY_MOVER_RECORD` | `(index: ecx, mover: eax)`; `ret` | The early-mover record ("What `109660` writes", [object-update-bodies-core.md](object-update-bodies-core.md)): `1d08e0`, `141590`, `142a60` and `30bf0` are guest calls |
+| `109660` | `OBJECT_EARLY_MOVER_RECORD` | `(index: ecx, mover: eax)`; `ret` | The early-mover record ("What `109660` writes", [object-update-bodies-core.md](object-update-bodies-core.md)): a typed entry; `1d08e0`, `141590`, `142a60` and `30bf0` are guest calls |
 | `b7b40` | `CREATURE_PROBE_OBJECT_NEW` | `(placement: stack 0) -> eax`; `ret 4` | `object_new`: -1 for a placement whose tag is none or whose allocation `bc280` fails; else the new handle, through `108a40`, `bc280`, the type new dispatch `108a90` and, on failure, `b8540` |
 
-The differential roots (`sim_objects_differential.rs`: `replicated_transform`, `type_new_dispatch`, `deferred_fire`, `object_delete`, `delete_tree`, `free_tree`, `objects_collect`, `spatial_visit`, `early_mover_record`, `object_new`) run each over the dressed pool; finalize's deletion events are counted against the `b9ce0` calls of the shallowest `b8540`.
+The differential roots (`sim_objects_differential.rs`: `replicated_transform`, `type_new_dispatch`, `deferred_fire`, `object_delete`, `delete_tree`, `free_tree`, `objects_collect`, `spatial_visit`, `object_new`) run each over the dressed pool; finalize's deletion events are counted against the `b9ce0` calls of the shallowest `b8540`.
 
 ### Callouts that stay guest in this phase
 

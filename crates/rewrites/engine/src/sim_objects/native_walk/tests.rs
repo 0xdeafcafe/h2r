@@ -66,6 +66,7 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
     for other in [
         &points::MACHINE_UPDATE,
         &points::MACHINE_SLOT_48,
+        &points::OBJECT_EARLY_MOVER_RECORD,
         &points::OBJECT_DAMAGE_UPDATE,
         &points::OBJECT_FUNCTION_VALUE,
         &points::UNIT_FUNCTION_IMPORT,
@@ -120,9 +121,9 @@ fn bd090_and_the_type_callbacks_need_the_float_environment_at_their_entries_and_
     assert!(TABLE.supports(&good) && !TABLE.supports(&ftz));
     for body in TABLE.bodies() {
         // `bd090`, the type callbacks and the walks' SSE callouts (the
-        // spatial visit, the early-mover record, `object_new`) use float
-        // state; every other walk body is float free.
-        let sse = [&points::OBJECT_SPATIAL_VISIT, &points::OBJECT_EARLY_MOVER_RECORD, &points::CREATURE_PROBE_OBJECT_NEW];
+        // spatial visit, `object_new`) use float state; every other walk
+        // body is float free.
+        let sse = [&points::OBJECT_SPATIAL_VISIT, &points::CREATURE_PROBE_OBJECT_NEW];
         let free = body.point.base != points::OBJECT_NODE_MATRICES.base
             && !TYPES.iter().any(|t| t.base == body.point.base)
             && !sse.iter().any(|p| p.base == body.point.base);
