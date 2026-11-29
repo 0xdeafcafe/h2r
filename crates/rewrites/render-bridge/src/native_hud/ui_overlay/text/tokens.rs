@@ -19,22 +19,27 @@
 //! | `0x0022d9e0` | `0xe422` (`hud_quantity`) | the HUD's quantity (`[[0x00510c4c] + 0x1b0]`) |
 //! | `0x0022da0d` | `0xe458` (`hud_betraying_player`) | the betrayer's name (the player datum at `[[0x00510c4c] + 0x1b8]`), else `??` |
 //! | `0x0022da75` | `0xe423` (`ge_round_time_left`) | the round's time left as `minutes:seconds` while the state `[0x004e6948] + 8` is 2 |
+//! | `0x0022d730` | `0xe413` (`countdown`) | `minutes:seconds` while the start state is 10 or the session type 2 or 3, else `-:--` |
+//! | `0x0022d82f` | `0xe416` (`leader`) | the name of the squad session's leader player, else the static buffer `0x0055c8e4` as it stands |
+//! | `0x0022d80b` | `0xe414` (`name_of_last_person_to_delay_countdown`) | the name of the player the session's delay record (`+0x49b8`) names |
+//! | `0x0022dad1` | `0xe425` (`game_player_count`) | a string of the UI tag's `unic` (`0x0100030a`..), by the larger of the two sessions' player counts |
+//! | `0x0022daa5` | `0xe424` (`target_player_gamertag`) | the target player's gamertag (`0x0054dc6c`) |
+//! | `0x0022d9b4` | `0xe421` (`live_ui_driver_clan_name`) | the Live driver's clan name (`0x0046e820`) while its record is set (`0x0046eeb6`) |
+//! | `0x0022dfa9` | `0xe437` (`target_player_clan_name`) | the target player's clan name (`0x0054dcf8`) |
 //! | `0x0022e148`, `0x0022e179`, `0x0022e196`, `0x0022e1b3`, `0x0022e1d0` | `hour_12`, `hour_24`, `minute`, `day`, `month`, `year` | the clock's field (`0x0054e7ce`..) |
 //!
 //! Any other body panics, named by its token (`ui text: token <name>`).
 //! Not ported, each reading a subsystem with no native model: `mapname`
 //! (`0x0022d5a7`, the session's map), `hopper_name` and
-//! `hopper_description` (`0x0022d52e`, `0x0022d566`), `countdown`
-//! (`0x0022d730`), `matchmaking_countdown` (`0x0022d775`),
-//! `map_load_percent` (`0x0022d7ce`), `name_of_last_person_to_delay_countdown`
-//! (`0x0022d80b`), `leader` (`0x0022d82f`), `network_quality`
-//! (`0x0022d85f`), `active_multiplayer_protocol` (`0x0022d93b`),
-//! `live_ui_driver_clan_name` (`0x0022d9b4`), `target_player_gamertag` (`0x0022daa5`),
-//! `game_player_count` (`0x0022dad1`), the coop names (`0x0022db96`,
-//! `0x0022dbe0`, `0x0022dc2a`), `storage_blocks` (`0x0022dc68`), the target
-//! player's clan and title (`0x0022dfa9`, `0x0022e001`, `0x0022e06c`),
-//! `live_ui_driver_clan_level` (`0x0022e0df`), and `player_profile_name`
-//! (`0x0022d68f`).
+//! `hopper_description` (`0x0022d52e`, `0x0022d566`),
+//! `matchmaking_countdown` (`0x0022d775`), `map_load_percent`
+//! (`0x0022d7ce`), `network_quality` (`0x0022d85f`),
+//! `active_multiplayer_protocol` (`0x0022d93b`), the coop names
+//! (`0x0022db96`, `0x0022dbe0`, `0x0022dc2a`), `storage_blocks`
+//! (`0x0022dc68`), the target player's title and level (`0x0022e001`,
+//! `0x0022e06c`), `live_ui_driver_clan_level` (`0x0022e0df`), and
+//! `player_profile_name` (`0x0022d68f`). `countdown` also panics in a
+//! pregame lobby's start state (`0x0019a2ce` past its lobby type 3 test).
 
 use scene_extract::GuestRead;
 use scene_extract::ui::Unread;
@@ -110,6 +115,59 @@ const GAMER_PLAYERS: u32 = 0x0054_e8e0 + 0x470 + 0xc;
 const GAMER_STRIDE: u32 = 0xc70;
 /// The scoreboard strings of the HUD state's `+0x1bc` record (`0x0013934d`).
 const HUD_SCORES: u32 = 0x1bc;
+/// The session a lobby or game runs in: the peer the party leads from
+/// `+0x50`, the players' count `+0x1118`, mask `+0x111c` and records
+/// (`+0x1120`, `0x13c` each: the machine at `+0xc`, the name at `+0xa8`),
+/// the delaying player's record `+0x49b0` (1 set) and `+0x49b8`.
+const SESSION_LEADER: u32 = 0x50;
+const SESSION_PLAYER_COUNT: u32 = 0x1118;
+const SESSION_PLAYER_MASK: u32 = 0x111c;
+const SESSION_PLAYERS: u32 = 0x1120;
+const SESSION_PLAYER_BYTES: u32 = 0x13c;
+const SESSION_PLAYER_MACHINE: u32 = 0xc;
+const SESSION_PLAYER_NAME: u32 = 0xa8;
+const SESSION_DELAY_FLAG: u32 = 0x49a8;
+const SESSION_DELAY_SET: u32 = 0x49b0;
+const SESSION_DELAY_ID: u32 = 0x49b8;
+/// A byte `0x0019a279` tests before the session type: 0 is no lobby.
+const LOBBY_ON: u32 = 0x004d_8ba0;
+/// `0x0019a279`'s jump table, by the session type: the lobby type.
+const LOBBY_TYPES: [u32; 10] = [0, 3, 3, 4, 6, 7, 2, 2, 4, 6];
+/// The static buffer `leader` copies the name into and the last player
+/// count `game_player_count` keeps, as the image holds them: the stale
+/// ones, when no leader or count is read.
+const LEADER_BUFFER: u32 = 0x0055_c8e4;
+const LAST_PLAYER_COUNT: u32 = 0x0055_cae4;
+/// `game_player_count`'s strings in the UI tag's `unic` by the count
+/// (0 to 16).
+const PLAYER_COUNT_STRINGS: [u32; 17] = [
+    0x0100_030a,
+    0x0100_030b,
+    0x0100_030c,
+    0x0100_030d,
+    0x0100_030e,
+    0x0100_030f,
+    0x0100_0310,
+    0x0100_0311,
+    0x0100_0312,
+    0x0100_0313,
+    0x0200_0314,
+    0x0200_0315,
+    0x0200_0316,
+    0x0200_0317,
+    0x0200_0318,
+    0x0200_0319,
+    0x0200_031a,
+];
+/// The target player (`0x0054dc6c`): a kind `+0`, a gamertag at `+4`
+/// (kind 3) or `+0x10` (kinds 1 and 2), the clan's id at `+4` and `+8`;
+/// the clan record `0x0054dcec` (an id at `+0`, its name at `+0xc`).
+const TARGET: u32 = 0x0054_dc6c;
+const TARGET_CLAN: u32 = 0x0054_dcec;
+/// The Live driver's clan record (`0x0046e814`, its name at `+0xc`),
+/// set when the byte `0x0046eeb6` is.
+const DRIVER_CLAN: u32 = 0x0046_e814;
+const DRIVER_CLAN_SET: u32 = 0x0046_eeb6;
 /// The static buffer the game type lookup writes (`0x0055c6e4`), read
 /// back whether or not the lookup wrote it.
 const GAMETYPE_BUFFER: u32 = 0x0055_c6e4;
@@ -186,6 +244,17 @@ pub(in crate::native_hud) fn try_write(mem: &dyn GuestRead, unit: u16, handler: 
         0x0022_e1b3 => Ok(decimal(i32::from(half(mem, MONTH, 0)?))),
         0x0022_e1d0 => Ok(decimal(i32::from(half(mem, YEAR, 0)?))),
         0x0022_da75 => round_clock(mem),
+        0x0022_d730 => countdown(mem),
+        0x0022_d82f => leader(mem),
+        0x0022_d80b => last_delayer_name(mem),
+        0x0022_dad1 => player_count(mem),
+        0x0022_daa5 => target_gamertag(mem),
+        0x0022_d9b4 => Ok(if byte(mem, DRIVER_CLAN_SET)? != 0 {
+            wide(mem, DRIVER_CLAN + 0xc)?
+        } else {
+            Vec::new()
+        }),
+        0x0022_dfa9 => target_clan_name(mem),
         _ => return Ok(None),
     };
     text.map(Some)
@@ -202,6 +271,202 @@ fn round_clock(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
     let (minutes, seconds) = (left / 60, left % 60);
     let minutes = if minutes == 0 { " ".to_string() } else { minutes.to_string() };
     Ok(format!("{minutes}:{seconds:02}").encode_utf16().collect())
+}
+
+/// `0x00059670` and `0x000596a0`: the session at `[slot]` while the
+/// networking byte is set and its mode (`+0x741c`) is not 0.
+fn session_at(mem: &dyn GuestRead, slot: u32) -> Result<Option<u32>, Unread> {
+    if byte(mem, SESSION_ON)? == 0 {
+        return Ok(None);
+    }
+    let session = word(mem, slot, 0)?;
+    Ok((word(mem, session, SESSION_MODE)? != 0).then_some(session))
+}
+
+/// [`session_at`] with the mode of a lobby or a game, 3 to 8 (`0x00058d70`).
+fn live_session_at(mem: &dyn GuestRead, slot: u32) -> Result<Option<u32>, Unread> {
+    Ok(match session_at(mem, slot)? {
+        Some(session) if (3..=8).contains(&word(mem, session, SESSION_MODE)?) => Some(session),
+        _ => None,
+    })
+}
+
+/// `0x000592d0`: the session type, 0 with no networking.
+fn session_type(mem: &dyn GuestRead) -> Result<u32, Unread> {
+    if byte(mem, SESSION_ON)? == 0 {
+        Ok(0)
+    } else {
+        word(mem, SESSION_STATE, 0)
+    }
+}
+
+/// `0x0019a2ce` with no progress out: 0 with no lobby, no squad session in
+/// a lobby mode, or a lobby type that is none; 1 for a session that is not
+/// a pregame one. `None` for a pregame session (type 3): its checks (the
+/// map, the co-op and teams rules, the leader, the countdown) are not read.
+fn start_state(mem: &dyn GuestRead) -> Result<Option<u32>, Unread> {
+    let lobby = if byte(mem, LOBBY_ON)? == 0 {
+        0
+    } else {
+        match LOBBY_TYPES.get(session_type(mem)? as usize) {
+            Some(&lobby) => lobby,
+            None => return Ok(None),
+        }
+    };
+    if lobby == 0 || live_session_at(mem, SESSIONS[0])?.is_none() {
+        return Ok(Some(0));
+    }
+    Ok(if lobby == 3 { None } else { Some(1) })
+}
+
+/// `0x0022d730` (`0x0019a902`, `0x0019a8d0`): `minutes:seconds` while the
+/// start state is 10 or the session type is 2 or 3, else `-:--`. The state
+/// 10 is behind the pregame checks, which are not read (`Gap`), so the
+/// time here is 0.
+fn countdown(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    if start_state(mem)?.is_none() {
+        return Err(Gap::text("pregame_start_state"));
+    }
+    let kind = if byte(mem, LOBBY_ON)? != 0 {
+        session_type(mem)?
+    } else {
+        0
+    };
+    let text = if matches!(kind, 2 | 3) {
+        "0:00"
+    } else {
+        "-:--"
+    };
+    Ok(text.encode_utf16().collect())
+}
+
+/// The address of player `slot`'s record in `session`, when its mask bit
+/// (`+0x111c`) is set.
+fn session_player(mem: &dyn GuestRead, session: u32, slot: u32) -> Result<Option<u32>, Unread> {
+    let mask = word(mem, session, SESSION_PLAYER_MASK)?;
+    if slot >= 32 || mask >> slot & 1 == 0 {
+        return Ok(None);
+    }
+    Ok(Some(
+        session
+            .wrapping_add(SESSION_PLAYERS)
+            .wrapping_add(slot * SESSION_PLAYER_BYTES),
+    ))
+}
+
+/// `0x0019aaa5`: the address of the name of the squad session's player
+/// `slot`, `None` with no session or no such player.
+fn player_name_at(mem: &dyn GuestRead, slot: u32) -> Result<Option<u32>, Unread> {
+    let Some(session) = live_session_at(mem, SESSIONS[0])? else {
+        return Ok(None);
+    };
+    Ok(session_player(mem, session, slot & 0xffff)?
+        .map(|player| player.wrapping_add(SESSION_PLAYER_NAME)))
+}
+
+/// `0x0022d82f` (`0x0019ac53`, `0x0019aaa5`): the name of the first player
+/// whose machine (`+0xc`) is the session's leader peer (`+0x50`); with
+/// none, the static buffer the last name was copied into.
+fn leader(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    let mut name = None;
+    if let Some(session) = live_session_at(mem, SESSIONS[0])? {
+        let peer = word(mem, session, SESSION_LEADER)?;
+        for slot in 0..16 {
+            if let Some(player) = session_player(mem, session, slot)? {
+                if word(mem, player, SESSION_PLAYER_MACHINE)? == peer {
+                    name = player_name_at(mem, slot)?;
+                    break;
+                }
+            }
+        }
+    }
+    Ok(wide(mem, name.unwrap_or(LEADER_BUFFER))?)
+}
+
+/// `0x0022d80b` (`0x00064b00`, `0x0019aaa5`): the name of the player whose
+/// first three words match the delay record (`+0x49b8`) the session keeps
+/// while its flag (`+0x49a8`) and `+0x49b0` (1) are set; nothing else.
+fn last_delayer_name(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    let Some(session) = live_session_at(mem, SESSIONS[0])? else {
+        return Ok(Vec::new());
+    };
+    if byte(mem, session.wrapping_add(SESSION_DELAY_FLAG))? == 0
+        || word(mem, session, SESSION_DELAY_SET)? != 1
+    {
+        return Ok(Vec::new());
+    }
+    let mut id = [0; 3];
+    for (n, word_of_id) in id.iter_mut().enumerate() {
+        *word_of_id = word(mem, session, SESSION_DELAY_ID + 4 * n as u32)?;
+    }
+    for slot in 0..16 {
+        let Some(player) = session_player(mem, session, slot)? else {
+            continue;
+        };
+        let mut same = true;
+        for (n, want) in id.iter().enumerate() {
+            same &= word(mem, player, 4 * n as u32)? == *want;
+        }
+        if same {
+            return Ok(match player_name_at(mem, slot)? {
+                Some(name) => wide(mem, name)?,
+                None => Vec::new(),
+            });
+        }
+    }
+    Ok(Vec::new())
+}
+
+/// `0x00199ef8` and `0x00199ebc`: a session's player count (`+0x1118`),
+/// 0 with no lobby or game in it.
+fn session_players(mem: &dyn GuestRead, slot: u32) -> Result<i32, Unread> {
+    Ok(match live_session_at(mem, slot)? {
+        Some(session) => word(mem, session, SESSION_PLAYER_COUNT)? as i32,
+        None => 0,
+    })
+}
+
+/// `0x0022dad1`: the string for the larger of the target session's and the
+/// squad session's counts, clamped to 16; with a count of 0 or below, the
+/// last one kept (`0x0055cae4`, read as the image holds it).
+fn player_count(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    let (target, squad) = (
+        session_players(mem, SESSIONS[1])?,
+        session_players(mem, SESSIONS[0])?,
+    );
+    let count = if squad > target { squad } else { target };
+    let count = if count > 0 {
+        count.min(16) as u32
+    } else {
+        word(mem, LAST_PLAYER_COUNT, 0)?
+    };
+    match PLAYER_COUNT_STRINGS.get(count as usize) {
+        Some(&id) => Ok(ui_string(mem, id)?),
+        None => Err(Gap::text("game_player_count")),
+    }
+}
+
+/// `0x0022daa5` (`0x00148956`): the target player's gamertag, a byte
+/// string, for the kinds 1 and 2 (`+0x10`) and 3 (`+4`); else nothing.
+fn target_gamertag(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    Ok(match word(mem, TARGET, 0)? {
+        1 | 2 => narrow(mem, TARGET + 0x10)?,
+        3 => narrow(mem, TARGET + 4)?,
+        _ => Vec::new(),
+    })
+}
+
+/// `0x0022dfa9`: the target player's clan name (`0x0054dcf8`) for the
+/// kinds 1 and 2 with a clan id (`+4`, `+8`) and a clan record in use.
+fn target_clan_name(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    let named = matches!(word(mem, TARGET, 0)?, 1 | 2)
+        && (word(mem, TARGET, 4)? | word(mem, TARGET, 8)?) != 0
+        && (word(mem, TARGET_CLAN, 0)? | word(mem, TARGET_CLAN, 4)?) != 0;
+    Ok(if named {
+        wide(mem, TARGET_CLAN + 0xc)?
+    } else {
+        Vec::new()
+    })
 }
 
 /// The token's name in the string draw's table (`0x00470204`).
@@ -854,5 +1119,170 @@ mod tests {
             }
             assert_eq!(write(&m, unit, 0x0022_da65), Ok(text(&format!("s{unit:x}"))));
         }
+    }
+
+    /// A lobby or game session at `0x10_0000` in the squad slot, in `mode`,
+    /// with the networking byte on.
+    fn squad(m: &mut Mem, mode: u32) {
+        m.0.insert(SESSION_ON & !3, 1);
+        m.0.insert(SESSIONS[0], SESSION_AT);
+        m.0.insert(SESSION_AT + SESSION_MODE, mode);
+    }
+
+    const SESSION_AT: u32 = 0x10_0000;
+
+    fn player_at(slot: u32) -> u32 {
+        SESSION_AT + SESSION_PLAYERS + slot * SESSION_PLAYER_BYTES
+    }
+
+    #[test]
+    fn the_countdown_is_dashes_unless_the_session_type_counts_down() {
+        let mut m = Mem(BTreeMap::new());
+        m.0.insert(LOBBY_ON, 0);
+        m.0.insert(SESSION_ON & !3, 0);
+        assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("-:--")), "no lobby");
+        m.0.insert(LOBBY_ON, 1);
+        squad(&mut m, 4);
+        // Type 5 is lobby type 7: not a countdown.
+        m.0.insert(SESSION_STATE, 5);
+        assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("-:--")));
+        // Type 3 is not a pregame lobby (start state 1), and counts down at 0.
+        m.0.insert(SESSION_STATE, 3);
+        assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("0:00")));
+        // Type 2 is the pregame lobby, whose checks are not read.
+        m.0.insert(SESSION_STATE, 2);
+        assert_eq!(
+            write(&m, 0xe413, 0x0022_d730),
+            Err(Gap::text("pregame_start_state"))
+        );
+        // With no session in a lobby mode the start state is 0 whatever the type.
+        m.0.insert(SESSION_AT + SESSION_MODE, 2);
+        assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("0:00")));
+    }
+
+    #[test]
+    fn the_leader_is_the_player_of_the_leader_peer_else_the_stale_buffer() {
+        let mut m = Mem(BTreeMap::new());
+        squad(&mut m, 4);
+        put_wide(&mut m, LEADER_BUFFER, "old");
+        m.0.insert(SESSION_AT + SESSION_LEADER, 7);
+        m.0.insert(SESSION_AT + SESSION_PLAYER_MASK, 0b110);
+        m.0.insert(player_at(1) + SESSION_PLAYER_MACHINE, 5);
+        m.0.insert(player_at(2) + SESSION_PLAYER_MACHINE, 7);
+        put_wide(&mut m, player_at(2) + SESSION_PLAYER_NAME, "Cy");
+        assert_eq!(write(&m, 0xe416, 0x0022_d82f), Ok(text("Cy")));
+        // Slot 0 holds the machine too, but its mask bit is clear.
+        m.0.insert(player_at(2) + SESSION_PLAYER_MACHINE, 8);
+        assert_eq!(
+            write(&m, 0xe416, 0x0022_d82f),
+            Ok(text("old")),
+            "no leader in the session"
+        );
+        m.0.insert(SESSION_AT + SESSION_MODE, 2);
+        assert_eq!(
+            write(&m, 0xe416, 0x0022_d82f),
+            Ok(text("old")),
+            "no session in a lobby mode"
+        );
+    }
+
+    #[test]
+    fn the_last_delayer_is_the_player_the_delay_record_names() {
+        let mut m = Mem(BTreeMap::new());
+        squad(&mut m, 4);
+        m.0.insert(SESSION_AT + SESSION_PLAYER_MASK, 0b10);
+        for n in 0..3 {
+            m.0.insert(SESSION_AT + SESSION_DELAY_ID + 4 * n, 0x10 + n);
+            m.0.insert(player_at(1) + 4 * n, 0x10 + n);
+        }
+        put_wide(&mut m, player_at(1) + SESSION_PLAYER_NAME, "Bo");
+        m.0.insert(SESSION_AT + SESSION_DELAY_FLAG, 0);
+        assert_eq!(write(&m, 0xe414, 0x0022_d80b), Ok(Vec::new()), "no delay");
+        m.0.insert(SESSION_AT + SESSION_DELAY_FLAG, 1);
+        m.0.insert(SESSION_AT + SESSION_DELAY_SET, 1);
+        assert_eq!(write(&m, 0xe414, 0x0022_d80b), Ok(text("Bo")));
+        m.0.insert(player_at(1) + 8, 0x99);
+        assert_eq!(
+            write(&m, 0xe414, 0x0022_d80b),
+            Ok(Vec::new()),
+            "no player matches"
+        );
+    }
+
+    #[test]
+    fn the_player_count_names_the_larger_sessions_count_clamped_else_the_last_one() {
+        let ids = [0x0100_030b, 0x0100_030c, 0x0200_031a];
+        let mut m = locale(&ids, &["One", "Two", "Sixteen"]);
+        squad(&mut m, 4);
+        m.0.insert(SESSION_AT + SESSION_PLAYER_COUNT, 0);
+        m.0.insert(SESSIONS[1], 0x11_0000);
+        m.0.insert(0x11_0000 + SESSION_MODE, 4);
+        m.0.insert(0x11_0000 + SESSION_PLAYER_COUNT, 2);
+        assert_eq!(
+            write(&m, 0xe425, 0x0022_dad1),
+            Ok(text("Two")),
+            "the target session's"
+        );
+        m.0.insert(SESSION_AT + SESSION_PLAYER_COUNT, 40);
+        assert_eq!(
+            write(&m, 0xe425, 0x0022_dad1),
+            Ok(text("Sixteen")),
+            "the squad's, clamped"
+        );
+        m.0.insert(SESSION_AT + SESSION_PLAYER_COUNT, 0);
+        m.0.insert(0x11_0000 + SESSION_PLAYER_COUNT, 0);
+        m.0.insert(LAST_PLAYER_COUNT, 1);
+        assert_eq!(
+            write(&m, 0xe425, 0x0022_dad1),
+            Ok(text("One")),
+            "none: the last kept"
+        );
+        m.0.insert(LAST_PLAYER_COUNT, 17);
+        assert_eq!(
+            write(&m, 0xe425, 0x0022_dad1),
+            Err(Gap::text("game_player_count"))
+        );
+    }
+
+    #[test]
+    fn the_target_gamertag_is_by_the_players_kind() {
+        let mut m = Mem(BTreeMap::new());
+        put_bytes(&mut m, TARGET + 4, b"Three\0");
+        put_bytes(&mut m, TARGET + 0x10, b"One\0");
+        for (kind, want) in [(1, "One"), (2, "One"), (3, "Three"), (4, ""), (0, "")] {
+            m.0.insert(TARGET, kind);
+            assert_eq!(
+                write(&m, 0xe424, 0x0022_daa5),
+                Ok(text(want)),
+                "kind {kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_clan_names_need_their_records() {
+        let mut m = Mem(BTreeMap::new());
+        m.0.insert(DRIVER_CLAN_SET & !3, 0);
+        put_wide(&mut m, DRIVER_CLAN + 0xc, "Mine");
+        assert_eq!(write(&m, 0xe421, 0x0022_d9b4), Ok(Vec::new()));
+        m.0.insert(DRIVER_CLAN_SET & !3, 1 << 16);
+        assert_eq!(write(&m, 0xe421, 0x0022_d9b4), Ok(text("Mine")));
+
+        m.0.insert(TARGET, 2);
+        m.0.insert(TARGET + 4, 1);
+        m.0.insert(TARGET + 8, 0);
+        m.0.insert(TARGET_CLAN, 3);
+        m.0.insert(TARGET_CLAN + 4, 0);
+        put_wide(&mut m, TARGET_CLAN + 0xc, "Crew");
+        assert_eq!(write(&m, 0xe437, 0x0022_dfa9), Ok(text("Crew")));
+        m.0.insert(TARGET_CLAN, 0);
+        assert_eq!(
+            write(&m, 0xe437, 0x0022_dfa9),
+            Ok(Vec::new()),
+            "no clan record"
+        );
+        m.0.insert(TARGET_CLAN, 3);
+        m.0.insert(TARGET, 3);
+        assert_eq!(write(&m, 0xe437, 0x0022_dfa9), Ok(Vec::new()), "kind 3");
     }
 }

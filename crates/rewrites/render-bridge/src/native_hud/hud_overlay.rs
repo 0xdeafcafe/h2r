@@ -285,7 +285,7 @@ fn looked_up(mem: &dyn GuestMemory, key: u32) -> Result<Vec<u16>, NoString> {
 /// The string draw's changes to `units` (`0x22d2ee`, on a buffer of 0x100
 /// units). At each unit in turn: a character of the glyph table with a
 /// handler is replaced by what the handler writes ([`handled`]; `Err`
-/// when that is not read or writes nothing at the string's end); otherwise the last replacement pattern that
+/// when that is not read); otherwise the last replacement pattern that
 /// starts there is replaced by its character. Either is made only when
 /// the result fits. A button glyph with no handler stays a character of
 /// the string.
@@ -322,11 +322,9 @@ fn substituted(mem: &dyn GuestMemory, mut units: Vec<u16>) -> Result<Vec<u16>, N
         if handler != 0 {
             let not_read = || NoString::Unported(Unported { unit, name: tokens::name(unit) });
             let put = handled(mem, unit, handler).map_err(NoString::Unported)?.ok_or_else(not_read)?;
-            // The draw steps one unit on whatever it wrote: past the
-            // string's end when it wrote nothing for the last unit.
-            if put.is_empty() && at + 1 == units.len() {
-                return Err(not_read());
-            }
+            // The draw steps one unit on whatever it wrote, over the unit
+            // that moved into the token's place; for the last unit that is
+            // the terminator the move leaves behind, so the string ends.
             if units.len() - 1 + put.len() <= MAX_UNITS {
                 drop(units.splice(at..=at, put));
             }
@@ -500,9 +498,9 @@ mod tests {
         // steps over the unit that moved into it.
         m.put_u32(player + 0x24, u32::MAX);
         assert_eq!(text(&m), Ok("A\u{e45a}".into()));
-        // Nothing in place of the string's last unit is not read.
+        // Nothing in place of the string's last unit ends the string there.
         m.put(0x6008, "A\u{e447}\0".as_bytes());
-        assert_eq!(text(&m), Err(NoString::Unported(Unported { unit: 0xe447, name: "button_action" })));
+        assert_eq!(text(&m), Ok("A".into()));
     }
 
     #[test]
@@ -542,11 +540,25 @@ mod tests {
         assert_eq!(localized_over(&m, 0x0500_0abc), Ok("T 2:05".into()));
         m.put_u16(0xa0e0, 9);
         assert_eq!(localized_over(&m, 0x0500_0abc), Ok("T  :09".into()), "no minutes: a space, as `0x00161be0` writes");
-        // Not in a round it writes nothing, and at the string's end that is not read.
+        // Not in a round it writes nothing, and at the string's end the string is empty.
         m.put_u32(0x9008, 1);
-        assert_eq!(localized_over(&m, 0x0500_0abc), Err(NoString::Unported(Unported { unit: 0xe423, name: "ge_round_time_left" })));
+        m.put(0x6008, "\u{e423}\0".as_bytes());
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok(String::new()));
         m.put(0x6008, "\u{e423} s\0".as_bytes());
         assert_eq!(localized_over(&m, 0x0500_0abc), Ok(" s".into()));
+    }
+
+    /// A multiplayer HUD's scoreboard line is the token alone (`0xe42f`,
+    /// `0x0022da65`): empty with no score record, else the record's string.
+    #[test]
+    fn the_scoreboard_token_alone_is_the_records_string_or_empty() {
+        let mut m = tables();
+        m.put_u32(GLYPHS + 2 * GLYPH_STRIDE, 0xe42f).put_u32(GLYPHS + 2 * GLYPH_STRIDE + 4, 0x0022_da65);
+        m.put(0x6008, "\u{e42f}\0".as_bytes());
+        m.put_u32(0x0051_0c4c, 0x9000).put_u32(0x9000 + 0x1bc, 0);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok(String::new()));
+        m.put_u32(0x9000 + 0x1bc, 0xb000).put(0xb000 + 0x134, &[b'1', 0, b'0', 0, 0, 0]);
+        assert_eq!(localized_over(&m, 0x0500_0abc), Ok("10".into()));
     }
 
     /// A menu shader bitmap's quad names its definition's bitmap, image and
