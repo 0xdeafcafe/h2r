@@ -9,6 +9,7 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{EntryFn, Regs};
 
 mod fire_effects;
+mod fire_eye;
 mod fire_leaves;
 mod fire_shots;
 mod fire_state;

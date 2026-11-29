@@ -2676,6 +2676,8 @@ points! { ALL;
     OBJECT_SUPPORT_VELOCITY @ 0x0010_9e00: [fn(object: stack 0, out: stack 1, flag: stack 2) -> al ret 12], Hot; "docs/engine/object-update.md";
     /// A unit's charge fraction (0 to 1) for a weapon: the held tick count of its primary or other slot, times the clock and the charge scale; 1 without a unit or weapon.
     WEAPON_CHARGE @ 0x000d_1490: [fn(unit: eax, weapon: esi) -> xmm0 ret 0], Hot; "docs/engine/object-update.md";
+    /// A unit's eye point into `out`: a free biped's world position raised by its eye height and pulled by two collision queries; another parentless object's or a child's marker position.
+    UNIT_EYE_POSITION @ 0x000c_afc0: [fn(out: eax, object: ecx) ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the weapon group's barrel and magazine writers (`sim_objects::weapon::writers`).
     /// Sets bit 2 of the weapon's barrel's flags (`+1a8 + 34 * barrel`); `al` 1 when the barrel exists.
     WEAPON_BARREL_MARK_4 @ 0x0010_0390: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";

@@ -18,6 +18,7 @@
 //! | `fa100` | `ecx` projectile | none |
 //! | `109e00` | stack: object, out, flag | `al` |
 //! | `d1490` | `eax` unit, `esi` weapon | `xmm0` |
+//! | `cafc0` | `eax` out vector, `ecx` object | the vector |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -27,7 +28,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, leaves, shots, spread, state, support};
+use sim_objects::weapon_fire::{addr, eye as eye_kernel, leaves, shots, spread, state, support};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -35,7 +36,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 13] = [
+pub const REPLACED: [&points::Point; 14] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -49,6 +50,7 @@ pub const REPLACED: [&points::Point; 13] = [
     &points::BARREL_PROJECTILE,
     &points::OBJECT_SUPPORT_VELOCITY,
     &points::WEAPON_CHARGE,
+    &points::UNIT_EYE_POSITION,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -67,6 +69,12 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::HOLDER_NOTICE,
     addr::SHOT_CODE,
     addr::SHOT_TELL,
+    eye_kernel::CROSS,
+    eye_kernel::EYE_SHIFT,
+    eye_kernel::NORMALIZE,
+    eye_kernel::CHILD_POSITION,
+    eye_kernel::QUERY,
+    eye_kernel::MARKER,
 ];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.
@@ -186,6 +194,14 @@ pub async fn charge(cx: Cx) -> EntryResult {
     Ok(Ret::new(e.eax, 0).with_xmm0(fraction))
 }
 
+/// `cafc0 (eax: out vector, ecx: object)`. `eax` is the vector's address.
+pub async fn eye(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(eye_kernel::FRAME));
+    eye_kernel::eye(&mut rt, e.esp, e.eax, e.ecx).await;
+    Ok(Ret::new(e.eax, 0))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -207,6 +223,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BARREL_PROJECTILE, LABEL, boxed!(barrel_projectile)).replaces_guest();
     b.raw().implement_async(&points::OBJECT_SUPPORT_VELOCITY, LABEL, boxed!(support_velocity)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_CHARGE, LABEL, boxed!(charge)).replaces_guest();
+    b.raw().implement_async(&points::UNIT_EYE_POSITION, LABEL, boxed!(eye)).replaces_guest();
 }
 
 #[cfg(test)]
