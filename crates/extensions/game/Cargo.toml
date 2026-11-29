@@ -28,6 +28,8 @@ h1-runtime = { path = "../h1-runtime" }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
 render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+# The data-point registry and the UI primitives (docs/game/ui-primitives.md).
+ui-prim = { path = "../../rewrites/ui-prim" }
 canvas-fit = { path = "../../platform/canvas-fit" }
 sim-bridge = { path = "../../rewrites/sim-bridge" }
 # The loop pool `audio.loops` reads (audio_loops.rs).

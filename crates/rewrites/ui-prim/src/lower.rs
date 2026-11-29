@@ -22,6 +22,11 @@ pub trait Host {
     fn bitmap(&mut self, tag: &str) -> Option<u32>;
     /// `text`'s glyphs in engine font `font`, placed in `rect`.
     fn glyphs(&mut self, font: u16, text: &str, rect: Bounds, justify: Justify) -> Option<Vec<OverlayGlyph>>;
+    /// The size in texels of image `image` of bitmap tag `tag`, for a
+    /// `nine-slice`; `None` when it is not loaded (a gap).
+    fn bitmap_size(&mut self, _tag: &str, _image: u16) -> Option<[f32; 2]> {
+        None
+    }
     /// The objects and camera a feature registers under `view`.
     fn model(&mut self, view: &str) -> Option<OverlayModelView>;
     /// Draws engine effect `name` with the package's `params` into `list`.
@@ -50,6 +55,17 @@ pub fn bitmap_material(datum: u32, image: u16, wrap: bool) -> OverlayMaterial {
     }
 }
 
+/// One axis of a nine-slice: the four screen stops and four texture stops
+/// of `[start, start + low, end - high, end]`, `low` and `high` texels at
+/// one pixel to a texel, shrunk together when they overrun the span.
+pub(crate) fn slice_axis(start: f32, end: f32, low: f32, high: f32, texels: f32) -> ([f32; 4], [f32; 4]) {
+    let (low, high) = (low.max(0.0), high.max(0.0));
+    let span = (end - start).max(0.0);
+    let fit = if low + high > span && low + high > 0.0 { span / (low + high) } else { 1.0 };
+    let (l, h) = (low * fit, high * fit);
+    ([start, start + l, end - h, end], [0.0, low / texels, 1.0 - high / texels, 1.0])
+}
+
 /// A clipped-out item draws nothing; any other refusal is the caller's.
 fn placed(r: Result<u32, OverlayError>) -> Result<(), OverlayError> {
     match r {
@@ -64,6 +80,38 @@ pub fn lower(shapes: &[Shape], host: &mut dyn Host, list: &mut Overlay) -> Resul
         match s {
             Shape::Fill { rect, colour, clip, .. } => {
                 placed(list.push_fill(clip_rect(*clip), [rect.x0, rect.y0, rect.x1, rect.y1], *colour, OverlayBlend::ALPHA))?;
+            }
+            Shape::Quad { corners, colour, clip, .. } => {
+                let vertices = std::array::from_fn(|n| OverlayVertex { position: corners[n], uv: [0.0; 2], color: *colour });
+                placed(list.push_quad(OverlayMaterial::fill(OverlayBlend::ALPHA), clip_rect(*clip), vertices))?;
+            }
+            Shape::NineSlice { tag, image, rect, edges, colour, clip, .. } => {
+                let Some(datum) = host.bitmap(tag) else {
+                    host.gap(&format!("ui primitive: bitmap `{tag}` is not loaded"));
+                    continue;
+                };
+                let Some(size) = host.bitmap_size(tag, *image).filter(|s| s[0] > 0.0 && s[1] > 0.0) else {
+                    host.gap(&format!("ui primitive: bitmap `{tag}` has no size for a nine-slice"));
+                    continue;
+                };
+                let material = bitmap_material(datum, *image, false);
+                let xs = slice_axis(rect.x0, rect.x1, edges[0], edges[2], size[0]);
+                let ys = slice_axis(rect.y0, rect.y1, edges[1], edges[3], size[1]);
+                for row in 0..3 {
+                    for col in 0..3 {
+                        let (x, u) = (xs.0[col], xs.1[col]);
+                        let (y, v) = (ys.0[row], ys.1[row]);
+                        let (x_end, u_end) = (xs.0[col + 1], xs.1[col + 1]);
+                        let (y_end, v_end) = (ys.0[row + 1], ys.1[row + 1]);
+                        if x_end <= x || y_end <= y {
+                            continue;
+                        }
+                        let at = [[x, y], [x_end, y], [x_end, y_end], [x, y_end]];
+                        let uv = [[u, v], [u_end, v], [u_end, v_end], [u, v_end]];
+                        let vertices = std::array::from_fn(|n| OverlayVertex { position: at[n], uv: uv[n], color: *colour });
+                        placed(list.push_quad(material, clip_rect(*clip), vertices))?;
+                    }
+                }
             }
             Shape::Bitmap { tag, image, corners, uv, colour, wrap, clip, .. } => {
                 let Some(datum) = host.bitmap(tag) else {
