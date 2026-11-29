@@ -13,6 +13,11 @@ members = [
     "crates/apps/*",
 ]
 
+# Terminal Decline's parser adds bulk ASCII and bounded string callbacks to vte 0.15.
+# Cargo reads patches from this root when term-core is a git dependency.
+[patch.crates-io]
+vte = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95" }
+
 [workspace.package]
 edition = "2024"
 version = "0.1.0"

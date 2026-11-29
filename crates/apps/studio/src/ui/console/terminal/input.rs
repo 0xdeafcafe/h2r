@@ -1,149 +1,129 @@
 //! Translate ImGui's platform text (including composed characters) and its
 //! non-text keys into the sequences consumed by the PTY's foreground program.
+mod keys;
+
+use super::backend::{KeyStroke, TerminalBackend};
 use dear_imgui_rs::{Key, Ui, sys};
 use std::ffi::{CStr, CString};
-use vt100::Screen;
 
-pub(super) fn bytes(ui: &Ui, screen: &Screen) -> Vec<u8> {
+pub(super) fn copy(ui: &Ui, backend: &dyn TerminalBackend) -> bool {
     let io = ui.io();
-    let pressed = |key| ui.is_key_pressed_with_repeat(key, true);
-    let clipboard_shortcut = io.key_super() || (io.key_ctrl() && io.key_shift());
-    if clipboard_shortcut && pressed(Key::V) {
-        return paste(ui, screen.bracketed_paste());
+    if !(io.key_super() || (io.key_ctrl() && io.key_shift())) || !ui.is_key_pressed(Key::C) {
+        return false;
     }
-    if clipboard_shortcut && pressed(Key::C) {
-        if let Ok(text) = CString::new(screen.contents()) {
-            // SAFETY: the caller supplies this frame's active context and the
-            // owned C string lives through ImGui's synchronous clipboard call.
-            ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
-        }
-        return Vec::new();
+    if let Ok(text) = CString::new(backend.copy_text()) {
+        // SAFETY: the owned C string outlives the synchronous clipboard call.
+        ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
+    }
+    true
+}
+
+pub(super) fn bytes(
+    ui: &Ui,
+    backend: &mut dyn TerminalBackend,
+    application_cursor: bool,
+    bracketed_paste: bool,
+) -> Vec<u8> {
+    let io = ui.io();
+    let shift = io.key_shift();
+    let ctrl = io.key_ctrl();
+    let alt = io.key_alt();
+    if (io.key_super() || (ctrl && shift)) && ui.is_key_pressed(Key::V) {
+        return paste(ui, bracketed_paste);
     }
     if io.key_super() {
         return Vec::new();
     }
+    let stroke = KeyStroke {
+        keycode: None,
+        plain: None,
+        text: "",
+        shift,
+        alt,
+        ctrl,
+        repeat: false,
+    };
+    let repeat = |key| !ui.is_key_pressed_with_repeat(key, false);
     let mut out = Vec::new();
-    if io.key_ctrl() && !io.key_alt() {
-        const LETTERS: [Key; 26] = [
-            Key::A,
-            Key::B,
-            Key::C,
-            Key::D,
-            Key::E,
-            Key::F,
-            Key::G,
-            Key::H,
-            Key::I,
-            Key::J,
-            Key::K,
-            Key::L,
-            Key::M,
-            Key::N,
-            Key::O,
-            Key::P,
-            Key::Q,
-            Key::R,
-            Key::S,
-            Key::T,
-            Key::U,
-            Key::V,
-            Key::W,
-            Key::X,
-            Key::Y,
-            Key::Z,
-        ];
-        for (i, key) in LETTERS.iter().enumerate() {
-            if pressed(*key) {
-                out.push(i as u8 + 1);
+    if ctrl && !alt {
+        for &(key, keycode, plain, shifted) in keys::PRINTABLE {
+            if !ui.is_key_pressed(key) {
+                continue;
             }
-        }
-        for (key, byte) in [
-            (Key::Space, 0),
-            (Key::LeftBracket, 27),
-            (Key::Backslash, 28),
-            (Key::RightBracket, 29),
-            (Key::Key6, 30),
-            (Key::Minus, 31),
-        ] {
-            if pressed(key) {
+            let mut buf = [0; 4];
+            let text = if shift { shifted } else { plain }.encode_utf8(&mut buf);
+            if let Some(encoded) = backend.encode_key(KeyStroke {
+                keycode: Some(keycode),
+                plain: Some(plain),
+                text,
+                repeat: repeat(key),
+                ..stroke
+            }) {
+                out.extend(encoded);
+            } else if let Some(byte) = keys::control(plain) {
                 out.push(byte);
             }
         }
     } else {
-        ui.with_bound_context(|| {
-            // SAFETY: the Unicode queue belongs to the bound context for this
-            // frame. Copy it before leaving the closure or calling ImGui again.
+        // ImGui's queue carries text committed by the OS, including IME and
+        // dead keys. Associate a physical key only when ImGui has a matching
+        // key down. An IME commit can contain text without any key event.
+        let committed = ui.with_bound_context(|| {
+            // SAFETY: copy the bound context's queue before the next ImGui call.
             let queue = unsafe { &(*sys::igGetIO_Nil()).InputQueueCharacters };
-            if queue.Size > 0 {
-                let chars = unsafe { std::slice::from_raw_parts(queue.Data, queue.Size as usize) };
-                for c in chars.iter().filter_map(|&n| char::from_u32(n)) {
-                    if !c.is_control() {
-                        if io.key_alt() && !io.key_ctrl() && c.is_ascii() {
-                            out.push(27);
-                        }
-                        out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
-                    }
-                }
+            if queue.Size == 0 {
+                return String::new();
             }
+            let chars = unsafe { std::slice::from_raw_parts(queue.Data, queue.Size as usize) };
+            chars
+                .iter()
+                .filter_map(|&n| char::from_u32(n))
+                .filter(|c| !c.is_control())
+                .collect()
         });
-    }
-
-    let modifier =
-        1 + u8::from(io.key_shift()) + 2 * u8::from(io.key_alt()) + 4 * u8::from(io.key_ctrl());
-    for (key, seq) in [
-        (Key::Enter, "\r"),
-        (Key::KeypadEnter, "\r"),
-        (Key::Backspace, "\x7f"),
-        (Key::Escape, "\x1b"),
-        (Key::Tab, if io.key_shift() { "\x1b[Z" } else { "\t" }),
-    ] {
-        if pressed(key) {
-            out.extend_from_slice(seq.as_bytes());
-        }
-    }
-    for (key, code) in [
-        (Key::UpArrow, 'A'),
-        (Key::DownArrow, 'B'),
-        (Key::RightArrow, 'C'),
-        (Key::LeftArrow, 'D'),
-        (Key::Home, 'H'),
-        (Key::End, 'F'),
-        (Key::F1, 'P'),
-        (Key::F2, 'Q'),
-        (Key::F3, 'R'),
-        (Key::F4, 'S'),
-    ] {
-        if pressed(key) {
-            if modifier > 1 {
-                out.extend_from_slice(format!("\x1b[1;{modifier}{code}").as_bytes());
+        for ch in committed.chars() {
+            let physical = keys::PRINTABLE.iter().find(|&&(key, _, plain, shifted)| {
+                (ch == plain || ch == shifted) && ui.is_key_down(key)
+            });
+            let (keycode, plain, repeated) = physical
+                .map_or((None, None, false), |&(key, code, plain, _)| {
+                    (Some(code), Some(plain), repeat(key))
+                });
+            let mut buf = [0; 4];
+            let text = ch.encode_utf8(&mut buf);
+            // AltGr and Option may have been consumed to produce this text.
+            let meta = alt && !ctrl && ch.is_ascii();
+            if let Some(encoded) = backend.encode_key(KeyStroke {
+                keycode,
+                plain,
+                text,
+                alt: meta,
+                ctrl: false,
+                repeat: repeated,
+                ..stroke
+            }) {
+                out.extend(encoded);
             } else {
-                let ss3 = screen.application_cursor()
-                    || matches!(key, Key::F1 | Key::F2 | Key::F3 | Key::F4);
-                out.extend_from_slice(&[27, if ss3 { b'O' } else { b'[' }, code as u8]);
+                if meta {
+                    out.push(27);
+                }
+                out.extend_from_slice(text.as_bytes());
             }
         }
     }
-    for (key, code) in [
-        (Key::Insert, 2),
-        (Key::Delete, 3),
-        (Key::PageUp, 5),
-        (Key::PageDown, 6),
-        (Key::F5, 15),
-        (Key::F6, 17),
-        (Key::F7, 18),
-        (Key::F8, 19),
-        (Key::F9, 20),
-        (Key::F10, 21),
-        (Key::F11, 23),
-        (Key::F12, 24),
-    ] {
-        if pressed(key) {
-            let seq = if modifier > 1 {
-                format!("\x1b[{code};{modifier}~")
-            } else {
-                format!("\x1b[{code}~")
-            };
-            out.extend_from_slice(seq.as_bytes());
+    for &(key, keycode, legacy) in keys::SPECIAL {
+        if !ui.is_key_pressed(key) {
+            continue;
+        }
+        if let Some(encoded) = backend.encode_key(KeyStroke {
+            keycode: Some(keycode),
+            repeat: repeat(key),
+            ..stroke
+        }) {
+            out.extend(encoded);
+        } else {
+            let modifier = 1 + u8::from(shift) + 2 * u8::from(alt) + 4 * u8::from(ctrl);
+            legacy.append(&mut out, application_cursor, modifier);
         }
     }
     out

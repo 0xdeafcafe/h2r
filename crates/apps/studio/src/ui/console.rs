@@ -89,6 +89,7 @@ impl ConsoleUi {
             self.focus = 0;
             self.draw(ui, app, fonts);
         });
+        self.terminal.end_hidden_drag(ui);
         // The modal keeps the same parent ID when an API call changes scope.
         if let Some(id) = self.form.draw(ui, app) {
             self.selected = Some(id);
