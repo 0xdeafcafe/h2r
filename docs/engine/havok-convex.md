@@ -463,6 +463,10 @@ The query takes new support points through each shape's `vt[+0x30]`
 |---|---|---|---|---|
 | 7, capsule | `0x00455500` (Halo's), `0x00455458` (Havok's); `0x002ddd30` | `(B - A) . d` (packed, `y + x` then `z +`), spilled and compared with `0.0` on the x87 (`fcomp`); end A `+0x10` only when below, else end B `+0x20` (equal and unordered too); the end to `out`, `w` the ID `0x3f000000` (A) or `0x3f000010` (B) | eax the ID, ecx `out` | `shape_support::capsule` |
 | `0x17`, biped wrapper | `0x004122f0`; `0x002dbd40` | the pill at `+0x30` answers through its own `vt[+0x30]`; then when `offset . d` is above zero (`test ah, 0x41`), the offset `+0x10` is added to `out`, all four lanes, and `out.w` goes back through `fld`, `fstp` as the child left it | ax the x87 status word over the child's eax, ecx the aligned frame word, the child's edx | `shape_support::biped` |
+| 4, sphere | `0x004554c0`, `0x00455418`; `0x002decf0` | the zero vector to `out`, all four lanes | eax `out`, ecx the shape | `shape_support::sphere` |
+| 5, triangle | `0x00456048`, `0x00455e78`; `0x002fcfd0` | the three vertices (`+0x10`, `+0x20`, `+0x30`) dotted with `d` packed (`x`, `y`, then `z` terms); the x87 takes vertex 1 when `d2 <= d1` (`fcomp`, `test ah, 0x41`: unordered too), else vertex 2, then vertex 0 only when `d0` is above that; the vertex to `out`, `w` its byte offset from `+0x10` with `0x3f000000` | eax `out`, ecx the shape, edx `w` | `shape_support::triangle` |
+| 6, box | `0x00455ef0`, `0x00455d88`; `0x002fe450` | the half extents (`+0x10`) xor `d` and the sign mask `0x004124a0`; the vector to `out`, `w` its three sign bits (`movmskps`) with `0x3f000000` | eax `out`, ecx `d`, edx `w` | `shape_support::box_support` |
+| 8, convex vertices | `0x00456008`, `0x00455d48`; `0x002fd260` | blocks of four vertices (`0x30` bytes: four x, four y, four z; pointer `+0x30`, block count `+0x34`, shifted left two and read signed); the four dots packed, `cmpltps` against the best (starting `-FLT_MAX`); a lane above picks the winner on the x87 (a lone lane, or a `fld`/`fcomp` chain over lanes 0 to 3 from `0x002fd320`, `0x002fd32f` or `0x002fd356` by the mask, the later lane on ties), its value through `fld`, `fstp` the new best; the vertex to `out`, `w` the index with `0x3f000000` | eax `w`, ecx the z word, edx the index and 3 | `shape_support::convex` |
 | `0x18`, convex polygon | `0x004560b8`; `0x001ee350` | over the signed count `+0x14`, the vertex at `+0x20 + 16 i` whose `v . d` `comiss`es above the best so far, starting at `-FLT_MAX` (`0x004409d4`): the first on ties, none for NaN; no vertices reads vertex 0 | eax `out`, ecx the shape, edx the count | `shape_support::polygon` |
 
 The query seeds its simplex through `vt[+0x34]` (thiscall shape; IDs,
@@ -473,6 +477,10 @@ count, out; `ret 0xc`), a vertex per 16-bit ID. **E**
 | 7, capsule | `0x002dddb0` | the end at `+0x10 + id`, `w` the ID with `0x3f000000` | `shape_support::capsule_vertices` |
 | `0x17`, biped wrapper | `0x002dbdb0` | the child's, whatever the count; then for each of `count` vertices (none when `count - 1` is below zero) the offset added, all four lanes, `w` through the x87 as the child left it | `shape_support::biped_vertices` |
 | `0x18`, convex polygon | `0x001ee3d0` | vertex `id` whole, last ID first | `shape_support::polygon_vertices` |
+| 4, sphere | `0x002ded10` | `count` zero vectors | `shape_support::sphere_vertices` |
+| 5, triangle | `0x002dddb0` | the capsule's: the vertex at `+0x10 + id` (the IDs are byte offsets) | `shape_support::capsule_vertices` |
+| 6, box | `0x002fe490` | the half extents times the corner `0x00413460 + 16 id`, `w` the ID with `0x3f000000` | `shape_support::box_vertices` |
+| 8, convex vertices | `0x002fd430` | the vertex `id` (block `id >> 2`, lane `id & 3`) word by word, `w` the ID with `0x3f000000` | `shape_support::convex_vertices` |
 
 - The biped wrapper takes its child as a callback; the port answers for
   whichever child the caller dispatches, and the differential test gives
@@ -495,7 +503,7 @@ reach it, `0x002ee47a` to `0x002ef02a`. `closest::query` runs
 
 | Call | Answered by |
 |---|---|
-| a shape's `vt[+0x30]`, `vt[+0x34]` | the port of the function its vtable holds, picked by address: capsule, biped wrapper (its child the same way, four deep at most), convex polygon |
+| a shape's `vt[+0x30]`, `vt[+0x34]` | the port of the function its vtable holds, picked by address: capsule, biped wrapper (its child the same way, four deep at most), convex polygon, sphere, triangle, box, convex vertices |
 | the triangle case `0x00303dd0` | `gjk::triangle_case` |
 | its penetration call `0x0030a6b0` | `penetration::Port`, the support virtuals as above |
 
@@ -513,14 +521,14 @@ reach it, `0x002ee47a` to `0x002ef02a`. `closest::query` runs
 | Reason | When |
 |---|---|
 | `memory` | a word is unmapped or unaligned, a store unwritable, an array past the port's bounds (256 simplex vertices, the polytope's 100 face slots) |
-| `shape` | a shape's `vt[+0x30]` or `vt[+0x34]` has no port |
+| `shape` | a shape's `vt[+0x30]` or `vt[+0x34]` has no port: multi-sphere (`0x00455e44`, `0x00456088`), transform (`0x004553f0`, `0x00455498`), and the non-convex classes (collection, BV tree, list, MOPP, welding and bounding-volume wrappers, phantom callback, `0x00456134`), whose slots hold stubs or tree walks the query does not take |
 | `float` | an unmasked exception, an x87 stack not empty at the entry |
 | `monitor` | the monitor stream is on |
 | `unobserved` | kept on the wire; no call is audited, so it reads 0 |
 
 `sim_havok_differential.rs` runs the arm against the lifted query with
-every callee lifted, 1024 seeds of capsules, polygons and biped wrappers
-over every pair, the stall byte clear in one of four.
+every callee lifted, 1024 seeds of capsules, polygons, biped wrappers,
+spheres, triangles, boxes and convex vertices shapes over every pair, the stall byte clear in one of four.
 
 ## The add-point arm
 
@@ -557,8 +565,8 @@ not decline it.
 - How often a match's commits are a constraint's first point (`first`
   on `havok.islands`'s `commit`).
 - How many query and add-point calls a match's shapes let answer:
-  `shape` and `commit` on `havok.islands` give it. Other shape classes
-  (spheres, boxes, triangles) have no port.
+  `shape` and `commit` on `havok.islands` give it. The classes the `shape`
+  row names have no port.
 
 ## Related
 

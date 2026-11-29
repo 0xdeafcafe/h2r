@@ -12,16 +12,25 @@
 //! - [`polygon`] `0x001ee350`, type `0x18`: the vertex with the largest
 //!   dot product.
 //!
+//! - [`sphere`] `0x002decf0`, type 4: the zero vector.
+//! - [`triangle`] `0x002fcfd0`, type 5: the vertex with the largest dot
+//!   product, picked by x87 compares.
+//! - [`box_support`] `0x002fe450`, type 6: the corner the direction's
+//!   signs name.
+//!
 //! And three shapes' `vt[+0x34]`, which seed the query's simplex from the
 //! cached vertex IDs (thiscall `(ids, count, out)`, `ret 0xc`):
 //! [`capsule_vertices`] `0x002dddb0`, [`polygon_vertices`] `0x001ee3d0`
-//! and [`biped_vertices`] `0x002dbdb0`.
+//! and [`biped_vertices`] `0x002dbdb0`; the triangle's is the capsule's
+//! (`0x002dddb0`). [`sphere_vertices`] `0x002ded10` and
+//! [`box_vertices`] `0x002fe490` are the same shape of call.
 //!
 //! On a [`Fallback`] the journal is discarded and the MXCSR and the x87
 //! state are left as they came.
 use crate::convex::Fallback;
 use crate::fp::Exact;
-use crate::jacobian::{Sse, lane, put_vector, vector};
+use crate::gjk::{below, shuf2, signs};
+use crate::jacobian::{Sse, lane, put_vector, splat, vector};
 use crate::layout::{CAPSULE_A, CAPSULE_B};
 use crate::mem::Journal;
 use crate::structure;
@@ -33,6 +42,22 @@ pub const POLYGON_SUPPORT: u32 = 0x001e_e350;
 pub const CAPSULE_VERTICES: u32 = 0x002d_ddb0;
 pub const POLYGON_VERTICES: u32 = 0x001e_e3d0;
 pub const BIPED_VERTICES: u32 = 0x002d_bdb0;
+pub const SPHERE_SUPPORT: u32 = 0x002d_ecf0;
+pub const SPHERE_VERTICES: u32 = 0x002d_ed10;
+pub const TRIANGLE_SUPPORT: u32 = 0x002f_cfd0;
+pub const BOX_SUPPORT: u32 = 0x002f_e450;
+pub const BOX_VERTICES: u32 = 0x002f_e490;
+pub const CONVEX_SUPPORT: u32 = 0x002f_d260;
+pub const CONVEX_VERTICES: u32 = 0x002f_d430;
+/// The convex vertices shape's `-FLT_MAX` starting best (an immediate).
+const CONVEX_LOWEST: u32 = 0xff7f_ffff;
+/// A convex vertices shape past this many groups of four declines.
+const CONVEX_GROUPS: u32 = 1024;
+/// The sign bits a box's support `and`s the direction with, and the
+/// table of corner sign vectors its vertices multiply the half extents by
+/// (16 bytes each).
+pub const SIGN_MASK: u32 = 0x0041_24a0;
+pub const BOX_CORNERS: u32 = 0x0041_3460;
 /// The `0.0` the x87 compares the dot product with, and `-FLT_MAX`, the
 /// polygon's starting best.
 pub const ZERO: u32 = 0x0045_dbd8;
@@ -225,6 +250,176 @@ pub fn polygon(j: &mut Journal, this: u32, dir: u32, out: u32, mxcsr: &mut u32) 
     Ok(Exit { eax: out, ecx: this, edx: count })
 }
 
+/// Type 4, `0x002decf0`: the zero vector, all four lanes, to `out`.
+/// Returns eax `out`, ecx the shape; edx is kept (0 here).
+pub fn sphere(j: &mut Journal, this: u32, out: u32) -> Result<Exit, Fallback> {
+    put(j, out, 0)?;
+    Ok(Exit { eax: out, ecx: this, edx: 0 })
+}
+
+/// Type 5, `0x002fcfd0`: the three vertices (`+0x10`, `+0x20`, `+0x30`)
+/// dotted with the direction four at a time (`x` and `y` terms, then
+/// `z`); the x87 picks the winner: vertex 1 when `d2 <= d1` or unordered
+/// (else vertex 2), then vertex 0 only when `d0` is above that. The whole
+/// vertex goes to `out`, its `w` the byte offset from `+0x10` with
+/// [`FEATURE_BITS`]. Returns eax `out`, ecx the shape, edx that `w`.
+pub fn triangle(j: &mut Journal, this: u32, dir: u32, out: u32, mxcsr: &mut u32, x: &mut X87Abi) -> Result<Exit, Fallback> {
+    masked(x)?;
+    let mut sse = sse(*mxcsr)?;
+    let mut fx = *x;
+    let at = |k: u32| this.wrapping_add(k);
+    let v2 = vec(j, at(0x30))?;
+    let v0 = vec(j, at(0x10))?;
+    let v1 = vec(j, at(0x20))?;
+    let d = vec(j, dir)?;
+    let (xy, hi) = (shuf2(v2, v2, 0x44), shuf2(v2, v2, 0xee));
+    let low = shuf2(v0, v1, 0x44);
+    let high = shuf2(v0, v1, 0xee);
+    let ys = sse.mul(shuf2(low, xy, 0xdd), splat(lane(d, 1)));
+    let xs = sse.mul(shuf2(low, xy, 0x88), splat(lane(d, 0)));
+    let zs = sse.mul(shuf2(high, hi, 0x88), splat(lane(d, 2)));
+    let sum = sse.add(xs, ys);
+    let dots = sse.add(sum, zs);
+    let m = done(&sse)?;
+    let (d0, d1, d2) = (lane(dots, 0), lane(dots, 1), lane(dots, 2));
+    // `test ah, 0x41; jne`: below, equal or unordered.
+    const BELOW_OR_EQUAL: u32 = 0x4100;
+    ok(abi::ld_f32(&mut fx, d2))?;
+    let first = ok(abi::cmp(&mut fx, 0, src_kind::F32, u64::from(d1), 1, false))?;
+    let (mut offset, winner) = if first & BELOW_OR_EQUAL != 0 { (0x10, d1) } else { (0x20, d2) };
+    ok(abi::ld_f32(&mut fx, winner))?;
+    ok(abi::ld_f32(&mut fx, d0))?;
+    let second = ok(abi::cmp(&mut fx, 0, src_kind::ST, 1, 1, false))?;
+    ok(abi::st_st(&mut fx, 0, true))?;
+    if second & BELOW_OR_EQUAL == 0 {
+        offset = 0;
+    }
+    let v = vec(j, at(offset).wrapping_add(0x10))?;
+    let id = offset | FEATURE_BITS;
+    put(j, out, v)?;
+    j.put(out.wrapping_add(0xc), id).ok_or(Fallback::Memory)?;
+    (*mxcsr, *x) = (m, fx);
+    Ok(Exit { eax: out, ecx: this, edx: id })
+}
+
+/// `fld a; fcomp b; test ah, 0x41`: `a` is below, equal to or unordered
+/// with `b`.
+fn at_most(x: &mut X87Abi, a: u32, b: u32) -> Result<bool, Fallback> {
+    ok(abi::ld_f32(x, a))?;
+    Ok(ok(abi::cmp(x, 0, src_kind::F32, u64::from(b), 1, false))? & 0x4100 != 0)
+}
+
+/// The lane of `l` the type 8 support's compare chains pick among the
+/// lanes above the best (`mask`, `0x002fd3f8` and the table after it): a
+/// lone lane, or a chain that moves on past a lane at most the next
+/// candidate, so the later lane wins ties.
+fn convex_lane(x: &mut X87Abi, l: [u32; 4], mask: u32) -> Result<usize, Fallback> {
+    // 0x002fd37d: lane 2 against lane 3.
+    fn two(x: &mut X87Abi, l: [u32; 4]) -> Result<usize, Fallback> {
+        Ok(if at_most(x, l[2], l[3])? { 3 } else { 2 })
+    }
+    // 0x002fd32f and 0x002fd356: lane `k` against 2, then against 3.
+    fn from(x: &mut X87Abi, l: [u32; 4], k: usize) -> Result<usize, Fallback> {
+        if at_most(x, l[k], l[2])? {
+            return two(x, l);
+        }
+        Ok(if at_most(x, l[k], l[3])? { 3 } else { k })
+    }
+    match mask {
+        1 | 2 | 4 | 8 => Ok(mask.trailing_zeros() as usize),
+        13 => from(x, l, 0),
+        14 => from(x, l, 1),
+        // 0x002fd320.
+        _ => {
+            if at_most(x, l[0], l[1])? {
+                from(x, l, 1)
+            } else {
+                from(x, l, 0)
+            }
+        }
+    }
+}
+
+/// Type 8, `0x002fd260`: the vertices `[+0x30]` holds in blocks of `0x30`
+/// bytes (four x, four y, four z), `[+0x34]` blocks. Each block's four
+/// dots (`x`, `y`, then `z` terms) are compared with the best so far,
+/// `cmpltps`, starting at `-FLT_MAX`; when a lane is above, the x87 picks
+/// the winner ([`convex_lane`]); its value through `fld`, `fstp` is the
+/// new best and its index the answer. The vertex goes to `out`, its `w`
+/// the index with [`FEATURE_BITS`]. Returns eax that `w`, ecx the z word
+/// and edx the index's low two bits.
+pub fn convex(j: &mut Journal, this: u32, dir: u32, out: u32, mxcsr: &mut u32, x: &mut X87Abi) -> Result<Exit, Fallback> {
+    masked(x)?;
+    let mut sse = sse(*mxcsr)?;
+    let mut fx = *x;
+    let blocks = word(j, this.wrapping_add(0x30))?;
+    let span = word(j, this.wrapping_add(0x34))?.wrapping_shl(2) as i32;
+    let mut best = splat(CONVEX_LOWEST);
+    let mut index = 0u32;
+    if span > 0 {
+        let n = (span as u32).div_ceil(4);
+        if n > CONVEX_GROUPS {
+            return Err(Fallback::Memory);
+        }
+        let dx = splat(word(j, dir)?);
+        let dy = splat(word(j, dir.wrapping_add(4))?);
+        let dz = splat(word(j, dir.wrapping_add(8))?);
+        for g in 0..n {
+            let at = blocks.wrapping_add(0x30 * g);
+            let vz = vec(j, at.wrapping_add(0x20))?;
+            let vy = vec(j, at.wrapping_add(0x10))?;
+            let vx = vec(j, at)?;
+            let pz = sse.mul(dz, vz);
+            let py = sse.mul(dy, vy);
+            let px = sse.mul(dx, vx);
+            let sum = sse.add(px, py);
+            let dots = sse.add(sum, pz);
+            let mask = signs(below(&mut sse, best, dots));
+            if mask == 0 {
+                continue;
+            }
+            let l = [0, 1, 2, 3].map(|k| lane(dots, k));
+            let k = convex_lane(&mut fx, l, mask)?;
+            ok(abi::ld_f32(&mut fx, l[k]))?;
+            let (r, stored) = abi::st_f32(&fx, 0);
+            ok(r)?;
+            abi::store_commit(&mut fx, stored.status, true);
+            best = splat(stored.value);
+            index = 4 * g + k as u32;
+        }
+    }
+    let block = blocks.wrapping_add(0x30 * (index >> 2));
+    let lane_at = block.wrapping_add(4 * (index & 3));
+    let mut z = 0;
+    for (k, off) in [0, 0x10, 0x20].into_iter().enumerate() {
+        let v = word(j, lane_at.wrapping_add(off))?;
+        j.put(out.wrapping_add(4 * k as u32), v).ok_or(Fallback::Memory)?;
+        z = v;
+    }
+    let id = index | FEATURE_BITS;
+    j.put(out.wrapping_add(0xc), id).ok_or(Fallback::Memory)?;
+    let m = done(&sse)?;
+    (*mxcsr, *x) = (m, fx);
+    Ok(Exit { eax: id, ecx: z, edx: index & 3 })
+}
+
+/// Type 6, `0x002fe450`: the half extents at `+0x10` with each lane's
+/// sign flipped by the direction's (`xorps` with `dir & `[`SIGN_MASK`]);
+/// the vector to `out`, its `w` the three sign bits with
+/// [`FEATURE_BITS`]. The half extents go to `out` first, so a direction
+/// at `out` reads them. Returns eax `out`, ecx `dir`, edx that `w`.
+pub fn box_support(j: &mut Journal, this: u32, dir: u32, out: u32) -> Result<Exit, Fallback> {
+    let half = vec(j, this.wrapping_add(0x10))?;
+    put(j, out, half)?;
+    let mask = vec(j, SIGN_MASK)?;
+    let d = vec(j, dir)?;
+    let v = half ^ (d & mask);
+    let id = signs(v) & 7 | FEATURE_BITS;
+    put(j, out, v)?;
+    j.put(out.wrapping_add(0xc), id).ok_or(Fallback::Memory)?;
+    Ok(Exit { eax: out, ecx: dir, edx: id })
+}
+
 /// `movzx r32, word ptr [at]`.
 fn half(j: &Journal, at: u32) -> Result<u32, Fallback> {
     let lo = j.byte(at).ok_or(Fallback::Memory)?;
@@ -255,6 +450,58 @@ pub fn capsule_vertices(j: &mut Journal, this: u32, ids_at: u32, count: u32, out
         let v = vec(j, this.wrapping_add(half(j, id_at)?).wrapping_add(0x10))?;
         put(j, slot, v)?;
         let id = half(j, id_at)?;
+        j.put(slot.wrapping_add(0xc), id | FEATURE_BITS).ok_or(Fallback::Memory)?;
+    }
+    Ok(())
+}
+
+/// Type 4's `vt[+0x34]`, `0x002ded10`: `count` zero vectors to `out`.
+pub fn sphere_vertices(j: &mut Journal, count: u32, out: u32) -> Result<(), Fallback> {
+    for i in 0..ids(count)? {
+        put(j, out.wrapping_add(16 * i), 0)?;
+    }
+    Ok(())
+}
+
+/// Type 6's `vt[+0x34]`, `0x002fe490`: for each 16-bit ID in turn, the
+/// half extents times the sign vector at [`BOX_CORNERS`]` + 16 id`, its
+/// `w` the ID with [`FEATURE_BITS`] (the ID read again after the store).
+pub fn box_vertices(
+    j: &mut Journal,
+    this: u32,
+    ids_at: u32,
+    count: u32,
+    out: u32,
+    mxcsr: &mut u32,
+) -> Result<(), Fallback> {
+    let mut sse = sse(*mxcsr)?;
+    for i in 0..ids(count)? {
+        let id_at = ids_at.wrapping_add(2 * i);
+        let slot = out.wrapping_add(16 * i);
+        let corner = vec(j, BOX_CORNERS.wrapping_add(half(j, id_at)? << 4))?;
+        let extents = vec(j, this.wrapping_add(0x10))?;
+        let v = sse.mul(extents, corner);
+        put(j, slot, v)?;
+        let id = half(j, id_at)?;
+        j.put(slot.wrapping_add(0xc), id | FEATURE_BITS).ok_or(Fallback::Memory)?;
+    }
+    *mxcsr = done(&sse)?;
+    Ok(())
+}
+
+/// Type 8's `vt[+0x34]`, `0x002fd430`: for each 16-bit ID in turn, the
+/// vertex's three words (block `id >> 2`, lane `id & 3`) to its slot of
+/// `out`, one word at a time, then `w` the ID with [`FEATURE_BITS`].
+pub fn convex_vertices(j: &mut Journal, this: u32, ids_at: u32, count: u32, out: u32) -> Result<(), Fallback> {
+    for i in 0..ids(count)? {
+        let id = half(j, ids_at.wrapping_add(2 * i))?;
+        let slot = out.wrapping_add(16 * i);
+        let blocks = word(j, this.wrapping_add(0x30))?;
+        let at = blocks.wrapping_add(0x30 * (id >> 2)).wrapping_add(4 * (id & 3));
+        for (k, off) in [0, 0x10, 0x20].into_iter().enumerate() {
+            let v = word(j, at.wrapping_add(off))?;
+            j.put(slot.wrapping_add(4 * k as u32), v).ok_or(Fallback::Memory)?;
+        }
         j.put(slot.wrapping_add(0xc), id | FEATURE_BITS).ok_or(Fallback::Memory)?;
     }
     Ok(())
