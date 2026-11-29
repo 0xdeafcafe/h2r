@@ -905,7 +905,7 @@ impl ScreenDoc {
                 return err(
                     "settings.icon".into(),
                     format!(
-                        "no icon {i:?}: one of {:?}, or image-N for an image added to mp_games2",
+                        "no icon {i:?}: one of {:?}, one of ours (ui_art::MP_GAMES2, such as firefight), or image-N for an image added to mp_games2",
                         crate::ui_kit::dialog::icon::NAMES
                     ),
                 );
