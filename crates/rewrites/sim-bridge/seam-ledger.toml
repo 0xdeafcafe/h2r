@@ -70,7 +70,8 @@
 # names the physics store only): 44 callees naming it, the objects row unchanged. The island integrate `0x316a20` is inline too, over
 # three virtuals (a constraint's step, a body's two) and the solver `0x31c100`: one
 # callee becomes four, so both rows rise by three (48 callees); the virtuals are the
-# classes' own and go with them.
+# classes' own and go with them. The deactivation test `0x316b30` is inline too, over
+# the bodies' two virtuals: one callee becomes two, both rows rise by one (49 callees).
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
@@ -126,8 +127,8 @@ seats = 0
 
 [callout_rows]
 rng = 19
-objects = 88
-physics = 47
+objects = 89
+physics = 48
 anim = 1
 players = 59
 sound = 2

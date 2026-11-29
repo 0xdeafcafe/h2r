@@ -1,6 +1,6 @@
 # The Havok integrate phase: deactivation and the island integrate
 
-Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline and a callout to the deactivation test `0x00316b30`; the island integrate `0x00316a20` is a shell stage over its virtuals and the solver `0x0031c100`; the test and the integrate's virtuals run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
+Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline and the deactivation test `0x00316b30`; the island integrate `0x00316a20` is a shell stage over its virtuals and the solver `0x0031c100`; the test and the integrate's virtuals run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
 Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/rewrites/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 
@@ -182,6 +182,8 @@ Every entity runs, none skipped; a null deactivator `entity+0x54` counts
 as awake. The count `I+0x40` is read again after each call. The step's
 argument slot holds the second timer and the deactivators' out bytes, and
 is dead at the return. **E**
+
+**The shell's stage.** `Stage::IntTest` and `Stage::Quiet*` in `engine::havok_shell` are the test: the timers and the periods at binary32 widened to binary64 and stored back (the shell runs at `X87_CONTROL`), the out byte in the frame (`OUT_SLOT`, which `Stage::IntTested` reads), and the deactivators as callouts (`Callee::Quiet` for slot `+0x14`, `Callee::QuietRest` for `+0x18`; the second timer's address is the frame's `TEST_SLOT`).
 
 **The port.** `sim_havok::deactivation::test` on a journal; the engine's
 `sim_physics/deactivation.rs` captures it with eax, ebx, ebp, esi, edi
