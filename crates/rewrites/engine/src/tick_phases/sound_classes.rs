@@ -3,6 +3,10 @@
 //! name holds a word), the CRT `strstr` `0x3217c0` it searches with, and
 //! `0x2197f0` (gain to dB, [`sim_sound::levels::to_decibels`]).
 //!
+//! A named seam: the class rows (`[0x502118]`) are the sound subsystem's
+//! memory, and the game-over fade ([`super::game_over_fade`], a system over
+//! `sim_game::over::State`) writes them only through here.
+//!
 //! `0x221980(word, decibels, seconds)`, `ret 0xc`:
 //!
 //! | Step | Guest |
