@@ -626,9 +626,18 @@ these calls:
 | Bash with `run_in_background` | the lane idles until it's notified, then reloads its whole context |
 | `sleep`, `wait`, `while`/`until` loops, `rush watch` | polling |
 | Monitor, ScheduleWakeup, TaskOutput | waiting |
-| cargo, rustc, clang, make, buck, `h2 build/emit/run/sim/serve/lab` | lanes write code; only the coordinator compiles |
+| cargo, rustc, clang, make, buck, `h2 build/emit/run/sim/serve/lab`, except the two forms below | builds, boots and full runs are the coordinator's |
 
-The coordinator builds and tests the lanes' branches in one batch.
+Two cargo forms pass, each alone in its command (`ALLOWED` in the script):
+
+| Allowed | Flags |
+|---|---|
+| `cargo check -p <crate>...` | `--tests`, `--all-features`, `--no-default-features`, `--features <list>` |
+| `cargo xtask test -p <crate>... -E '<filter>'` | `--disc`; the `-E` filter is required |
+
+A `cd <dir> &&` before and a `| tail`/`head`/`grep` after are allowed.
+The coordinator builds, boots and runs the full tests over the merged
+branches.
 
 ## Measurement plan
 
