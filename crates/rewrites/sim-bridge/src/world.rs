@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use guest_layout::memory::MemFault;
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
-use sim_objects::{EffectTable, LightTable, ObjectTable};
+use sim_objects::{LightTable, ObjectTable};
 use sim_players::PlayersState;
 use sim_script::{ScriptStore, Shared as SharedScripts};
 use sim_havok::heap::Heap;
@@ -73,7 +73,7 @@ pub fn import_objects(m: &(impl guest_layout::Mem + ?Sized), objects: &Mutex<Obj
     };
     *lock_objects(objects) = table;
     import_lights(m, &LIGHT_TABLE);
-    import_effects(m, &EFFECT_TABLE);
+    sim_effects::table::import(m, &effects());
 }
 
 /// The shared light table: the pool is the truth for the lights array, and
@@ -126,51 +126,15 @@ impl Store for LightStore {
 }
 
 /// The shared effect table: the pool is the truth for the effects array
-/// (`[4ea93c]`), and the world saves it in its effects section.
-pub type SharedEffects = Arc<Mutex<EffectTable>>;
+/// (`[4ea93c]`), and the world saves it in its effects section. The
+/// process's table is the one its [`WORLD`] holds ([`effects`]).
+pub type SharedEffects = sim_effects::table::Shared;
 
-/// The process's effect table.
-pub static EFFECT_TABLE: LazyLock<SharedEffects> = LazyLock::new(SharedEffects::default);
-
-pub fn lock_effects(t: &Mutex<EffectTable>) -> MutexGuard<'_, EffectTable> {
-    t.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Read the guest's effects array into `effects`, as [`import_lights`]
-/// does for the lights: no map loaded leaves an empty table.
-pub fn import_effects(m: &(impl guest_layout::Mem + ?Sized), effects: &Mutex<EffectTable>) {
-    let table = match EffectTable::import(m) {
-        Ok(Some(t)) => t,
-        Ok(None) | Err(sim_objects::ImportError::Fault(_)) => EffectTable::default(),
-        Err(e) => panic!("effects: the guest's effects array is corrupt: {e:?}"),
-    };
-    *lock_effects(effects) = table;
-}
-
-/// The effect table as the world's effects store, like [`LightStore`].
-pub struct EffectStore(pub SharedEffects);
-
-impl Store for EffectStore {
-    fn kind(&self) -> u16 {
-        kind::EFFECTS
-    }
-    fn version(&self) -> u16 {
-        EffectTable::VERSION
-    }
-    fn encode(&self) -> Vec<u8> {
-        lock_effects(&self.0).encode()
-    }
-    fn section_hash(&self) -> u64 {
-        lock_effects(&self.0).section_hash()
-    }
-    fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
-        Ok(Box::new(lock_effects(&self.0).decode(version, body)?))
-    }
-    fn install(&mut self, state: Box<dyn Any + Send>) {
-        if let Ok(table) = state.downcast::<EffectTable>() {
-            *lock_effects(&self.0) = *table;
-        }
-    }
+/// The effect table the process's [`WORLD`] holds as its effects store
+/// (`World::get`), for the seams that run outside a row's own borrow. The
+/// World's lock is held only to take the handle.
+pub fn effects() -> SharedEffects {
+    Arc::clone(lock(&WORLD).get::<SharedEffects>().expect("the process's World holds the effects store"))
 }
 
 /// The object table as the world's objects store. A restore puts the
@@ -338,7 +302,7 @@ pub fn with_all_stores(
 ) -> World {
     let mut w = World::new(1);
     w.attach(Box::new(ScriptStore(scripts))).expect("a world without one takes the scripts store");
-    w.attach(Box::new(EffectStore(effects))).expect("a world without one takes the effects store");
+    w.attach(Box::new(sim_effects::table::EffectsStore(effects))).expect("a world without one takes the effects store");
     w.attach(Box::new(LightStore(lights))).expect("a world without one takes the lights store");
     w.attach(Box::new(PlayersStore(players))).expect("a world without one takes the players store");
     w.attach(Box::new(ObjectStore(objects))).expect("an empty world takes the objects store");
@@ -366,9 +330,26 @@ pub static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| {
         Arc::clone(&PLAYERS_STATE),
         Arc::clone(&SCRIPT_TABLE),
         Arc::clone(&HAVOK_HEAP),
-        Arc::clone(&EFFECT_TABLE),
+        SharedEffects::default(),
     ))
 });
+
+/// What [`WORLD`] holds as a `World` row runs on the real world
+/// (`tick::ProcessWorld`): an empty world carrying the objects' and effects'
+/// handles, so the seam a callout makes (`scatter_dirty`, `import_stores`)
+/// reaches the stores the row is working on through [`objects`] and
+/// [`effects`].
+pub fn placeholder(real: &World) -> World {
+    let mut w = World::new(1);
+    if let Some(objects) = real.get::<SharedObjects>() {
+        w.attach(Box::new(ObjectStore(Arc::clone(objects)))).expect("an empty world takes the objects store");
+    }
+    if let Some(effects) = real.get::<SharedEffects>() {
+        w.attach(Box::new(sim_effects::table::EffectsStore(Arc::clone(effects))))
+            .expect("a world without one takes the effects store");
+    }
+    w
+}
 
 pub fn lock(w: &Mutex<World>) -> MutexGuard<'_, World> {
     w.lock().unwrap_or_else(|e| e.into_inner())
@@ -466,7 +447,8 @@ pub fn scatter_dirty(stores: StoreSet, m: &mut dyn guest_layout::memory::GuestMe
                 }
             }
             StoreId::Effects => {
-                let t = lock_effects(&EFFECT_TABLE);
+                let shared = effects();
+                let t = sim_effects::table::lock(&shared);
                 if t.is_dirty() {
                     let sent = t.scatter(&mut *m);
                     if sent.is_ok() {
@@ -503,7 +485,7 @@ pub fn import_stores(stores: StoreSet, m: &dyn guest_layout::memory::GuestMemory
             import_lights(m, &LIGHT_TABLE);
         }
         if stores.contains(StoreId::Effects) {
-            import_effects(m, &EFFECT_TABLE);
+            sim_effects::table::import(m, &effects());
         }
     }
     if stores.contains(StoreId::Players) {

@@ -39,8 +39,11 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
+        "//crates/rewrites/sim-objects:sim-objects",
+        "//crates/rewrites/sim-world:sim-world",
     ],
 )
 
@@ -55,7 +58,10 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
+        "//crates/rewrites/sim-objects:sim-objects",
+        "//crates/rewrites/sim-world:sim-world",
     ],
 )

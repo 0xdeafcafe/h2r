@@ -1,24 +1,156 @@
-//! Two of the per-effect bodies the effect walk calls, as typed Rust over
-//! typed guest callouts (docs/engine/effects-parts.md, "The per-effect
-//! bodies"; docs/engine/object-update.md, "Typed guest callouts"): the
-//! cull `179730` and the delete `1774f0`. Each is `async` over a host
-//! trait whose reads are the effect's fields and whose `async` methods are
-//! the guest functions the body calls, in retail order. The live hosts are
-//! `sim_bridge::sim_effect_bodies`; the register-level bodies they replace
-//! are `engine::effect_update::{culled, delete}`.
+//! The three per-effect bodies the effect walk runs in Rust, as typed
+//! kernels over typed guest callouts (docs/engine/effects-parts.md, "The
+//! per-effect bodies"; docs/engine/object-update.md, "Typed guest
+//! callouts"): the alive test `1794e0`, the cull `179730` and the delete
+//! `1774f0`. Each is `async` over a host trait whose reads are the
+//! effect's fields and whose `async` methods are the guest functions the
+//! body calls, in retail order. The walk's hosts are
+//! `engine::effects_seam` (a `World` row's callouts); the cull and the
+//! delete also run as guest entries for the lifted callers that remain
+//! (`sim_bridge::sim_effect_bodies`).
 
 use std::future::Future;
 
-/// No handle, no object.
-pub const NONE: u32 = u32::MAX;
+pub use crate::table::{NONE, flag};
 
-/// Bits of an effect's flags word `+2`.
-pub mod flag {
-    /// Either keeps a newly flagged effect from asking `177610`.
-    pub const KEEP_A: u16 = 1 << 1;
-    pub const KEEP_B: u16 = 1 << 9;
-    /// The bit the cull keeps equal to its answer.
-    pub const SEEN: u16 = 1 << 3;
+/// The effect's fields and callees `1794e0` reads and calls.
+pub trait AliveHost {
+    /// The object `+48`.
+    fn object(&self) -> u32;
+    /// The flags word `+2`, as it stands.
+    fn flags(&self) -> u16;
+    /// The definition's flags dword `+0`.
+    fn definition_flags(&self) -> u32;
+    /// The two function indices `+10` and `+14`, and the colour function
+    /// `+18`.
+    fn function_a(&self) -> u32;
+    fn function_b(&self) -> u32;
+    fn colour_function(&self) -> u16;
+    /// `badc0(-1)` with `eax` the object: whether the object is there.
+    fn object_valid(&mut self, object: u32) -> impl Future<Output = bool> + Send;
+    /// `baf80` (`ecx` the object): `eax`, the object's handle.
+    fn object_datum(&mut self, object: u32) -> impl Future<Output = u32> + Send;
+    /// The effect takes its object's placement: with the object's body
+    /// bit 8, its offset `+30..+3c` and location `+1c`, `+20` from the
+    /// body's `+88` and `+28`, `+2c`; otherwise -1 and the default marker.
+    /// `datum` is `object_datum`'s answer.
+    fn follow(&mut self, datum: u32);
+    /// `1794a0(object)`: `al`.
+    fn active(&mut self) -> impl Future<Output = bool> + Send;
+    /// `bab40(object, function, &value)`: the first value (`second` false,
+    /// `+10` into `+6c`) or the second (`+14` into `+70`); `al`.
+    fn function_value(&mut self, second: bool) -> impl Future<Output = bool> + Send;
+    /// `bad50` (`eax` the object, `edi` the colour function, `esi` the
+    /// effect's `+24`).
+    fn change_colour(&mut self) -> impl Future<Output = ()> + Send;
+    /// No function values: `+6c` and `+70` zero, and with a colour
+    /// function the default colour into `+24`.
+    fn no_values(&mut self);
+    /// `177260(0)`.
+    fn restart(&mut self) -> impl Future<Output = ()> + Send;
+    /// `177310(handle)`.
+    fn stop(&mut self) -> impl Future<Output = ()> + Send;
+    /// `177610` (`eax` the handle): `al`.
+    fn retire(&mut self) -> impl Future<Output = bool> + Send;
+    /// `3ddd0(datum)`, and from the render-state record it names (when it
+    /// names one and the record's byte `+2` is set) `+2c` into `+104` and
+    /// `+28` into `+108`.
+    fn light(&mut self, datum: u32) -> impl Future<Output = ()> + Send;
+    /// `1774f0` on this effect.
+    fn delete(&mut self) -> impl Future<Output = ()> + Send;
+}
+
+/// `1794e0 (effect: stack 0) -> al`: the effect's object bookkeeping before
+/// its update; true when the effect is gone (docs/engine/effects-parts.md).
+///
+/// With an object (`+48` not -1):
+///
+/// 1. `badc0` false: the effect is deleted and the answer is true;
+/// 2. the object's placement ([`AliveHost::follow`]);
+/// 3. with [`flag::KEEP_A`] or [`flag::KEEP_B`], `1794a0`: true reads the
+///    two function values and the change colour, false zeroes the values;
+/// 4. then, by the definition's bit 0 and the effect's bits: ended
+///    (`177610`, true answers true), stopped (`177310`) or restarted
+///    (`177260`);
+/// 5. with the definition's bit 3 or 4, the render-state record's words.
+pub async fn alive<H: AliveHost>(host: &mut H) -> bool {
+    /// The labels of retail's tail, in the order they lead to one another.
+    enum Step {
+        /// `17962b`: the definition's bit 0 ends the effect; else a
+        /// restart unless the effect is stopped.
+        Definition,
+        /// `179677`: stopped asks the end when ending, else stops.
+        Flags,
+        /// `17968c`: asks the end; true answers "gone".
+        Retire,
+        /// `1796ae`: the render-state record.
+        Light,
+    }
+    let object = host.object();
+    if object == NONE {
+        return false;
+    }
+    if !host.object_valid(object).await {
+        host.delete().await;
+        return true;
+    }
+    let datum = host.object_datum(object).await;
+    host.follow(datum);
+    let mut step = if host.flags() & (flag::KEEP_A | flag::KEEP_B) == 0 {
+        Step::Light
+    } else if !host.active().await {
+        host.no_values();
+        Step::Definition
+    } else {
+        let first = host.function_a() == 0 || host.function_value(false).await;
+        host.function_value(true).await;
+        if host.colour_function() != 0 {
+            host.change_colour().await;
+        }
+        if first { Step::Flags } else { Step::Definition }
+    };
+    loop {
+        step = match step {
+            Step::Definition => {
+                if host.definition_flags() & 1 != 0 {
+                    Step::Retire
+                } else {
+                    if host.flags() & flag::STOPPED == 0 {
+                        host.restart().await;
+                    }
+                    Step::Light
+                }
+            }
+            Step::Flags => {
+                let word = host.flags();
+                if word & flag::STOPPED == 0 {
+                    Step::Light
+                } else if word & flag::ENDING != 0 {
+                    Step::Retire
+                } else {
+                    host.stop().await;
+                    Step::Light
+                }
+            }
+            Step::Retire => {
+                if host.retire().await {
+                    return true;
+                }
+                Step::Light
+            }
+            Step::Light => {
+                let def = host.definition_flags();
+                if def & 8 != 0 || def & 0x10 != 0 {
+                    let object = host.object();
+                    if host.object_valid(object).await {
+                        let datum = host.object_datum(object).await;
+                        host.light(datum).await;
+                    }
+                }
+                return false;
+            }
+        };
+    }
 }
 
 /// The effect's fields and callees `179730` reads and calls.
@@ -261,5 +393,157 @@ mod tests {
             assert_eq!(block_on(delete(&mut h, handle)), eax, "{handle:#x}");
             assert!(h.calls.is_empty(), "{handle:#x}");
         }
+    }
+
+    #[derive(Default)]
+    struct Alive {
+        object: u32,
+        flags: u16,
+        definition: u32,
+        functions: (u32, u32, u16),
+        valid: [bool; 2],
+        active: bool,
+        first: bool,
+        retired: bool,
+        calls: Vec<&'static str>,
+    }
+
+    impl AliveHost for Alive {
+        fn object(&self) -> u32 {
+            self.object
+        }
+        fn flags(&self) -> u16 {
+            self.flags
+        }
+        fn definition_flags(&self) -> u32 {
+            self.definition
+        }
+        fn function_a(&self) -> u32 {
+            self.functions.0
+        }
+        fn function_b(&self) -> u32 {
+            self.functions.1
+        }
+        fn colour_function(&self) -> u16 {
+            self.functions.2
+        }
+        async fn object_valid(&mut self, _: u32) -> bool {
+            let n = self.calls.iter().filter(|c| **c == "valid").count();
+            self.calls.push("valid");
+            self.valid[n.min(1)]
+        }
+        async fn object_datum(&mut self, _: u32) -> u32 {
+            self.calls.push("datum");
+            3
+        }
+        fn follow(&mut self, datum: u32) {
+            assert_eq!(datum, 3);
+            self.calls.push("follow");
+        }
+        async fn active(&mut self) -> bool {
+            self.calls.push("active");
+            self.active
+        }
+        async fn function_value(&mut self, second: bool) -> bool {
+            self.calls.push(if second { "value b" } else { "value a" });
+            self.first
+        }
+        async fn change_colour(&mut self) {
+            self.calls.push("colour");
+        }
+        fn no_values(&mut self) {
+            self.calls.push("no values");
+        }
+        async fn restart(&mut self) {
+            self.calls.push("restart");
+        }
+        async fn stop(&mut self) {
+            self.calls.push("stop");
+        }
+        async fn retire(&mut self) -> bool {
+            self.calls.push("retire");
+            self.retired
+        }
+        async fn light(&mut self, datum: u32) {
+            assert_eq!(datum, 3);
+            self.calls.push("light");
+        }
+        async fn delete(&mut self) {
+            self.calls.push("delete");
+        }
+    }
+
+    fn an_alive(flags: u16, definition: u32) -> Alive {
+        Alive { object: 7, flags, definition, valid: [true, true], ..Alive::default() }
+    }
+
+    #[test]
+    fn no_object_is_not_gone_and_calls_nothing() {
+        let mut h = Alive { object: NONE, ..Alive::default() };
+        assert!(!block_on(alive(&mut h)));
+        assert!(h.calls.is_empty());
+    }
+
+    #[test]
+    fn a_missing_object_deletes_the_effect_and_is_gone() {
+        let mut h = Alive { object: 7, valid: [false, false], ..Alive::default() };
+        assert!(block_on(alive(&mut h)));
+        assert_eq!(h.calls, ["valid", "delete"]);
+    }
+
+    #[test]
+    fn an_effect_with_no_function_flags_goes_to_the_render_state() {
+        let mut h = an_alive(0, 8);
+        assert!(!block_on(alive(&mut h)));
+        assert_eq!(h.calls, ["valid", "datum", "follow", "valid", "datum", "light"]);
+        let mut h = an_alive(0, 0);
+        assert!(!block_on(alive(&mut h)));
+        assert_eq!(h.calls, ["valid", "datum", "follow"]);
+    }
+
+    #[test]
+    fn an_inactive_object_zeroes_the_values_and_restarts_unless_stopped() {
+        let mut h = an_alive(flag::KEEP_A, 0);
+        assert!(!block_on(alive(&mut h)));
+        assert_eq!(h.calls, ["valid", "datum", "follow", "active", "no values", "restart"]);
+        let mut h = an_alive(flag::KEEP_B | flag::STOPPED, 0);
+        assert!(!block_on(alive(&mut h)));
+        assert_eq!(h.calls, ["valid", "datum", "follow", "active", "no values"]);
+    }
+
+    #[test]
+    fn the_definition_ending_bit_asks_the_end_and_its_answer_is_the_result() {
+        let mut h = an_alive(flag::KEEP_A, 1);
+        h.retired = true;
+        assert!(block_on(alive(&mut h)));
+        assert_eq!(h.calls.last(), Some(&"retire"));
+        let mut h = an_alive(flag::KEEP_A, 1);
+        assert!(!block_on(alive(&mut h)));
+        assert_eq!(h.calls.last(), Some(&"retire"));
+    }
+
+    #[test]
+    fn active_values_read_both_functions_then_the_colour_then_the_flags() {
+        let mut h = an_alive(flag::KEEP_A | flag::STOPPED, 0);
+        h.active = true;
+        h.first = true;
+        h.functions = (5, 6, 2);
+        assert!(!block_on(alive(&mut h)));
+        assert_eq!(
+            h.calls,
+            ["valid", "datum", "follow", "active", "value a", "value b", "colour", "stop"]
+        );
+        // The first value false: the definition decides, not the flags.
+        let mut h = an_alive(flag::KEEP_A | flag::STOPPED, 0);
+        h.active = true;
+        h.functions = (5, 6, 0);
+        assert!(!block_on(alive(&mut h)));
+        assert_eq!(h.calls, ["valid", "datum", "follow", "active", "value a", "value b"]);
+        // No first function: no call for it, and the value is taken as set.
+        let mut h = an_alive(flag::KEEP_A | flag::STOPPED | flag::ENDING, 0);
+        h.active = true;
+        h.retired = true;
+        assert!(block_on(alive(&mut h)));
+        assert_eq!(h.calls, ["valid", "datum", "follow", "active", "value b", "retire"]);
     }
 }

@@ -14,20 +14,23 @@
 # `World` rows of `SYSTEMS` declare whose `reads` or `writes` name it, one per
 # callee per row. Rows 19 and 21 are `World` rows with a callee each: the
 # AI's notice `0x1c9830` (reads the game store, writes the AI's) and the end
-# fade `0x188cd0` (writes the sound classes). A slice that makes a row a
+# fade `0x188cd0` (writes the sound classes). Row 15 declares 17: the alive
+# test's, the cull's and the delete's guest functions and the event clock
+# `0x1792b0` (`engine::effects_seam::rows`); 12 name the objects, 13 the
+# effects and 2 the RNG. A slice that makes a row a
 # `World` row sets the lines its callees need in the same commit (the row's
 # own port or guest seam leaves the other two tables, which fall by more),
 # and the lines fall as slices port the callees. Rows 24 and 25 are frame
 # services (`engine::frame_services`), not rows of the table.
 
 [port_rows]
-rng = 5
-objects = 9
+rng = 4
+objects = 8
 physics = 4
 anim = 3
 players = 13
 sound = 4
-effects = 4
+effects = 3
 ai = 4
 scripts = 4
 ext = 3
@@ -53,13 +56,13 @@ input = 0
 seats = 1
 
 [callout_rows]
-rng = 0
-objects = 0
+rng = 2
+objects = 12
 physics = 0
 anim = 0
 players = 0
 sound = 1
-effects = 0
+effects = 13
 ai = 1
 scripts = 0
 ext = 0

@@ -465,7 +465,7 @@ pub fn answer(c: &mut CpuAbi, g: &mut runtime::Guest, store: &Store) -> Result<T
 /// call, and the register holding the object there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
-    /// The effect update's step 5 (`engine::effect_update::alive`): ESI.
+    /// The effect update's step 5 (`engine::effects_seam::host`'s alive test): ESI.
     Update,
     /// The effect new's `0x0017b5d0`: EDI.
     New,

@@ -531,8 +531,7 @@ pub fn drive_with(
 
 /// As [`drive_with`], fusing a transfer the table would fuse only when
 /// `admit(target)` says so, asked last; otherwise the transfer goes to the
-/// runtime. The per-effect bodies' arm admits a segment whose turn is an
-/// answer (`crate::effect_update::arm::admit`).
+/// runtime. A body's arm admits a segment whose turn is an answer.
 pub fn drive_admitting(
     cpu: &mut CpuAbi,
     g: &mut Guest,

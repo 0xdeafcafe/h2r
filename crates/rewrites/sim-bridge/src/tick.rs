@@ -171,13 +171,16 @@ impl sim_tick::Seam for WorldSeam {
 /// The process's World ([`crate::world::WORLD`]) as the driver lends it to a
 /// `World` row (`sim_tick::WorldLend`): the world is moved out for the row
 /// and put back after it, so the row's future holds no lock guard. `WORLD`
-/// holds an empty placeholder meanwhile; a `World` row and its callees reach
-/// the stores through `Access` and the seam, never through `WORLD`.
+/// holds a placeholder meanwhile ([`crate::world::placeholder`]: the objects'
+/// and effects' handles); a `World` row reaches the stores through `Access`,
+/// and the seam of its callouts through those handles.
 pub struct ProcessWorld;
 
 impl sim_tick::WorldLend for ProcessWorld {
     fn take(&self) -> sim_world::World {
-        std::mem::replace(&mut *crate::world::lock(&crate::world::WORLD), sim_world::World::new(1))
+        let mut guard = crate::world::lock(&crate::world::WORLD);
+        let placeholder = crate::world::placeholder(&guard);
+        std::mem::replace(&mut *guard, placeholder)
     }
 
     fn put(&self, world: sim_world::World) {
@@ -215,7 +218,7 @@ pub const BODIES: sim_tick::Bodies = sim_tick::Bodies::ALL;
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_tick", sim_tick::GUEST_CALLS),
     ("engine::ai_update", engine::ai_update::GUEST_CALLS),
-    ("engine::effects_phase", engine::effects_phase::GUEST_CALLS),
+    ("engine::effects_seam", engine::effects_seam::GUEST_CALLS),
     ("sim_bridge::sim_players", crate::sim_players::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
     ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),

@@ -34,7 +34,7 @@ sim-objects.workspace = true
 sim-game.workspace = true
 sim-players.workspace = true
 sim-world.workspace = true
-# The effects phase's walk behind src/effects_phase.rs (docs/engine/effects-parts.md).
+# The effects row's walk, kernels and store behind src/effects_seam (docs/engine/effects-parts.md).
 sim-effects.workspace = true
 # The gain-to-dB conversion the tick phases' sound-class fades take
 # (src/tick_phases/sound_classes.rs).

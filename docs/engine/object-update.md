@@ -166,8 +166,8 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 | `c1400` `LIGHTS_UPDATE` | `sim_objects::lights::walk` | `sim_lights::LightCalls` | `engine::sim_objects::lights` |
 | `c0c80` `LIGHT_RECORD_UPDATE` | `sim_objects::lights::record::update` | `sim_lights::LightCalls` | `engine::sim_objects::lights` |
 | `f8de0` `PROJECTILE_UPDATE` | `sim_objects::projectile::update` | `sim_projectile::ProjectileCalls` | `engine::sim_objects::projectile` |
-| `179730` `EFFECT_CULLED` | `sim_effects::bodies::culled` | `sim_effect_bodies::CullCalls` | `engine::effect_update::culled` |
-| `1774f0` `EFFECT_DELETE` | `sim_effects::bodies::delete` | `sim_effect_bodies::DeleteCalls` | `engine::effect_update::delete` |
+| `179730` `EFFECT_CULLED` | `sim_effects::bodies::culled` | `sim_effect_bodies::CullCalls` | row 15's host (`engine::effects_seam::host`) |
+| `1774f0` `EFFECT_DELETE` | `sim_effects::bodies::delete` | `sim_effect_bodies::DeleteCalls` | row 15's host (`engine::effects_seam::host`) |
 
 The rules, in `crates/rewrites/sim-bridge/src/callouts.rs`:
 
