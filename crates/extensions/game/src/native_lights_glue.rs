@@ -30,7 +30,7 @@ use native_render::lights::LightConstants;
 use native_render::look;
 use native_render::program::InheritedCull;
 use native_render::program::ViewInputs;
-use native_render::stage::{FrameOp, Stage, StageWork, frame_builder};
+use native_render::stage::{ConeMark, Cones, FrameOp, Stage, StageWork, frame_builder};
 use native_render::shadow_look::{CASTER_LAYER, OPACITY_LAYER, RECEIVER_LAYER};
 use native_render::world::{ModelRows, Owner, World, WorldDraw};
 use render_bridge::native_lights::Host;
@@ -1400,15 +1400,24 @@ struct RunPass {
     /// The lighting whose frames draw the pass, `None` for every one
     /// (E3's own lights draw in E3 alone, `Stage::lighting_only`).
     only: Option<native_render::lighting::Lighting>,
+    /// Whether the pass is a shadowed cone's or the unshadowed draw of a
+    /// cone the renderer shadows (`Stage::cones`).
+    cones: Option<Cones>,
 }
 
 impl RunPass {
     fn new(light: PreparedLight) -> Self {
-        Self { light, only: None }
+        Self { light, only: None, cones: None }
     }
 
     fn only(light: PreparedLight, lighting: native_render::lighting::Lighting) -> Self {
-        Self { light, only: Some(lighting) }
+        Self { light, only: Some(lighting), cones: None }
+    }
+
+    /// A pass of a cone's shadow sequence: drawn in E3 frames that shadow
+    /// cones alone.
+    fn shadowed_cone(light: PreparedLight) -> Self {
+        Self { light, only: Some(native_render::lighting::Lighting::E3), cones: Some(Cones::Shadowed) }
     }
 }
 
@@ -1427,6 +1436,10 @@ impl Stage for RunPass {
 
     fn lighting_only(&self) -> Option<native_render::lighting::Lighting> {
         self.only
+    }
+
+    fn cones(&self) -> Option<Cones> {
+        self.cones
     }
 
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {
