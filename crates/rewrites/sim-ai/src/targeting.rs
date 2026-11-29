@@ -104,7 +104,7 @@ fn weapon_f32(cx: &mut AiCx, weapon: u32, at: u32) -> f32 {
 ///
 /// The retail code reuses the actor's stack slot for the handle `1b9190` writes and the reference's
 /// for `f`; neither is read as the argument again. `eax` carries the reference's salt in its high
-/// word into the `15e020` team argument; the callee reads the low word, as `1df560` does.
+/// word into the `15e020` team argument: the call is made with that whole word.
 pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
     let (prop, o24, o28, o18, ref_object, ref_track) = {
         let r = l2::prop_ref(&cx.ai, reference);
@@ -240,7 +240,7 @@ pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
                 }
             }
             2 => {
-                if x::game::f15e020(cx, team, 1).await {
+                if x::game::f15e020(cx, (reference & 0xffff_0000) | u32::from(team as u16), 1u32).await {
                     break 'bonus;
                 }
             }
