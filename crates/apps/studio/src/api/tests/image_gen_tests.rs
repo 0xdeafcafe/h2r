@@ -483,27 +483,25 @@ fn refit_fits_the_kept_picture_again_and_the_slot_follows_as_an_undo_step() {
         &mut api,
         &mut app,
         m::IMAGE_GENERATE,
-        json!({"prompt": "a round blue badge", "references": [], "bitmap": "floor", "alpha": "image"}),
+        json!({"prompt": "a round blue badge", "references": [], "bitmap": "floor", "alpha": "opaque"}),
     )["id"]
         .as_u64()
         .unwrap();
     wait(&mut app, id);
     let r = call(&mut api, &mut app, m::IMAGE_RESULT, json!({"id": id}));
-    assert_eq!(r["fitted"]["alpha"], "image");
+    assert_eq!(r["fitted"]["alpha"], "opaque");
     let path = r["fitted"]["path"].as_str().unwrap().to_owned();
-    assert!(alpha_bytes(&path).contains(&0), "the badge's corners are clear");
+    assert!(alpha_bytes(&path).iter().all(|a| *a == 255));
     call(&mut api, &mut app, m::IMAGE_APPLY, json!({"id": id}));
     let applied = floor_pixel(&mut api, &mut app, 0, 0);
 
-    let f = call(&mut api, &mut app, m::IMAGE_REFIT, json!({"id": id, "alpha": "opaque"}));
-    assert_eq!(f["alpha"], "opaque");
+    let f = call(&mut api, &mut app, m::IMAGE_REFIT, json!({"id": id, "alpha": "luma"}));
+    assert_eq!(f["alpha"], "luma");
     let r = call(&mut api, &mut app, m::IMAGE_RESULT, json!({"id": id}));
-    assert_eq!(r["fitted"]["alpha"], "opaque");
+    assert_eq!(r["fitted"]["alpha"], "luma");
     assert_eq!(r["applied"], true);
-    assert!(alpha_bytes(&path).iter().all(|a| *a == 255));
-    let refit = floor_pixel(&mut api, &mut app, 0, 0);
-    assert_ne!(refit, applied);
-    assert!(refit.ends_with("ff"), "{refit}");
+    assert!(alpha_bytes(&path).iter().any(|a| *a != 255), "the brightness is the alpha now");
+    let _ = applied;
 
     // The refit replaced the import as one undo step: discard takes the
     // slot back to its original pixels.

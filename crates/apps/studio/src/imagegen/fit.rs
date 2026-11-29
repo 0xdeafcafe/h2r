@@ -19,9 +19,7 @@ use tags::PixelFormat;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Alpha {
     /// The picture's own alpha, except that a fully opaque picture going
-    /// into an alpha-only format (`A8`, `AY8`) takes its brightness, and
-    /// a picture whose alpha is noise ([`unreliable_alpha`]) is keyed
-    /// (colour slots) or takes its brightness (alpha-only slots).
+    /// into an alpha-only format (`A8`, `AY8`) takes its brightness.
     #[default]
     Auto,
     /// The picture's own alpha.
@@ -85,21 +83,6 @@ pub const KEY_CLEAR: f32 = 12.0;
 /// A pixel this far or more from the background is fully opaque under
 /// [`Alpha::Key`]; between the two the alpha ramps linearly.
 pub const KEY_OPAQUE: f32 = 48.0;
-/// [`Alpha::Auto`] calls the source alpha unreliable when more than a
-/// quarter of the pixels have an alpha strictly between these.
-pub const MID_LOW: u8 = 8;
-pub const MID_HIGH: u8 = 247;
-
-/// Whether more than a quarter of `src`'s (RGBA8) pixels have an alpha
-/// strictly between [`MID_LOW`] and [`MID_HIGH`]: noise, not a cut-out.
-pub fn unreliable_alpha(src: &[u8]) -> bool {
-    let mid = src
-        .chunks_exact(4)
-        .filter(|p| p[3] > MID_LOW && p[3] < MID_HIGH)
-        .count();
-    mid * 4 > src.len() / 4
-}
-
 /// The background colour: the per-channel median of the border pixels.
 fn background(src: &[u8], w: usize, h: usize) -> [u8; 3] {
     let mut ch: [Vec<u8>; 3] = Default::default();
@@ -182,13 +165,6 @@ pub fn fit(
     let alpha = match alpha {
         Alpha::Auto if opaque && matches!(format, Some(PixelFormat::A8 | PixelFormat::Ay8)) => {
             Alpha::Luma
-        }
-        Alpha::Auto if unreliable_alpha(src) => {
-            if matches!(format, Some(PixelFormat::A8 | PixelFormat::Ay8)) {
-                Alpha::Luma
-            } else {
-                Alpha::Key
-            }
         }
         Alpha::Auto => Alpha::Image,
         a => a,

@@ -48,10 +48,10 @@ jobs together. The last sixteen jobs are kept.
     the alpha ramps between. The colours are kept.
   - `opaque`: fully opaque.
   - `auto` (the default): `image`, except that an opaque picture going
-    into an `A8` or `AY8` image takes `luma`, and a picture whose alpha is
-    noise takes `key` (`luma` for `A8` and `AY8`). The alpha is noise when
-    more than a quarter of the pixels have one strictly between 8 and
-    247, as Codex's RGBA PNGs do: clean colours, mid-alpha everywhere.
+    into an `A8` or `AY8` image takes `luma`. A picture whose alpha is
+    noise (Codex's RGBA PNGs can have clean colours and mid-alpha
+    everywhere) is asked for on a plain background and fitted with `key`
+    or `luma`, or re-fitted with `image.refit`.
 
   `luma` and `key` ignore the source alpha. The result's `fitted.alpha`
   names the mode used (never `auto`).

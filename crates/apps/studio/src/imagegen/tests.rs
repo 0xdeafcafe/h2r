@@ -606,21 +606,6 @@ fn luma_and_key_ignore_the_source_alpha() {
 }
 
 #[test]
-fn auto_keys_noisy_alpha_in_a_colour_slot_and_takes_luma_in_an_alpha_only_one() {
-    let src = white_on_black(128);
-    let f = fit(&src, 4, 4, 4, 4, Some(F::Argb8888), Alpha::Auto).unwrap();
-    assert_eq!(f.alpha, Alpha::Key);
-    assert_eq!(f.rgba[3], 0);
-    assert_eq!(f.rgba[5 * 4 + 3], 255);
-    let f = fit(&src, 4, 4, 4, 4, None, Alpha::Auto).unwrap();
-    assert_eq!(f.alpha, Alpha::Key);
-    for format in [F::A8, F::Ay8] {
-        let f = fit(&src, 4, 4, 4, 4, Some(format), Alpha::Auto).unwrap();
-        assert_eq!(f.alpha, Alpha::Luma, "{format:?}");
-    }
-}
-
-#[test]
 fn auto_keeps_a_clean_alpha() {
     // A cut-out: every alpha 0 or 255, so none is in between.
     let mut src = white_on_black(255);
@@ -628,7 +613,7 @@ fn auto_keeps_a_clean_alpha() {
     let f = fit(&src, 4, 4, 4, 4, Some(F::Argb8888), Alpha::Auto).unwrap();
     assert_eq!(f.alpha, Alpha::Image);
     assert_eq!(f.rgba[3], 0);
-    // A few soft edge pixels (a quarter or fewer): still the image's own.
+    // Soft edge pixels: still the image's own.
     let mut src = white_on_black(255);
     for i in 0..4 {
         src[i * 4 + 3] = 128;
@@ -636,11 +621,6 @@ fn auto_keeps_a_clean_alpha() {
     let f = fit(&src, 4, 4, 4, 4, Some(F::Argb8888), Alpha::Auto).unwrap();
     assert_eq!(f.alpha, Alpha::Image);
     assert_eq!(f.rgba[3], 128);
-    // The edges of the band: 8 and 247 are clean, 9 and 246 are not.
-    assert!(!super::fit::unreliable_alpha(&solid(2, 2, [0, 0, 0, 8])));
-    assert!(!super::fit::unreliable_alpha(&solid(2, 2, [0, 0, 0, 247])));
-    assert!(super::fit::unreliable_alpha(&solid(2, 2, [0, 0, 0, 9])));
-    assert!(super::fit::unreliable_alpha(&solid(2, 2, [0, 0, 0, 246])));
 }
 
 #[test]
