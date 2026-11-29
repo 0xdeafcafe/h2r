@@ -380,6 +380,7 @@ fn view_inputs(cameras: &Cameras, slot: SlotAt, size: (u32, u32)) -> ViewInputs 
     match camera {
         Some(camera) => {
             let mut inputs = crate::model_view::view_inputs(&camera, [GUEST.0, GUEST.1], [size.0, size.1]);
+            crate::program::set_game_view_block(&mut inputs.constants, camera.position);
             if let Some(fog) = cameras.fog_constants(slot.view) {
                 let first = frame_scene::view_fog::FIRST;
                 inputs.constants[first..first + fog.len()].copy_from_slice(&fog);

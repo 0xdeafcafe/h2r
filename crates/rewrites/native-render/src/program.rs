@@ -1245,11 +1245,10 @@ impl ViewInputs {
     /// - `c[10]`, `c[11]`: the viewport scale and offset from clip x, y
     ///   over w to guest pixels, y down.
     /// - The rest 0 and not given ([`CAMERA_GIVEN`]): `c[4]`, `c[5].xyz`,
-    ///   `c[6]` (a world-space vector the game sets per view), `c[7..9]`,
-    ///   the `w` of `c[10]` and `c[11]`, are not known well enough to
-    ///   synthesise; the fog ramps at `c[12..17]` (`0x00025a10`) are a
-    ///   game view's, from its fog block ([`GAME_VIEW_GIVEN`]), which a
-    ///   camera alone does not have. A pass whose vertex program reads one
+    ///   `c[6]`, `c[7..9]`, the `w` of `c[10]` and `c[11]`, are not given
+    ///   on a camera alone; a game view gives some of them and the fog
+    ///   ramps at `c[12..17]` (`0x00025a10`) from its fog block
+    ///   ([`GAME_VIEW_GIVEN`]). A pass whose vertex program reads one
     ///   is refused
     ///   ([`ungiven_view_read`]), not drawn with the zeros.
     ///
@@ -1298,12 +1297,30 @@ pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
 };
 
 /// The view constants' components a game view gives its stages
-/// (`frame_graph::view_inputs`): [`CAMERA_GIVEN`] and all of `c[12..17]`,
-/// the fog ramps the view setup's `0x00025a10` uploads, which the frame
-/// graph makes from the view's fog block and its camera as drawn
-/// ([`frame_scene::ViewFog`]).
+/// (`frame_graph::view_inputs`): [`CAMERA_GIVEN`], and what the view
+/// setup `0x000132d0` uploads that a camera and the fog block make:
+///
+/// - `c[4].w` 1, `c[6].w` 2, `c[7].w` 767.8125: constants of
+///   `0x00012fa0`'s block (`[0x0045dbc0]`, `[0x0045dc0c]`,
+///   `[0x0045e460]`), as is `c[5].w` 0.5.
+/// - `c[7].xyz`: the camera's position, the first three words of the
+///   camera record (`0x00485618`, the view setup's ESI, whose `+0x30`
+///   rectangle is the viewport the `c[8..11]` come from).
+/// - the `w` of `c[10]` and `c[11]`: 0, uploaded as zero (`xmm4`).
+/// - all of `c[12..17]`, the fog ramps `0x00025a10` uploads, which the
+///   frame graph makes from the view's fog block and its camera as drawn
+///   ([`frame_scene::ViewFog`]).
+///
+/// Not given: `c[4..6].xyz` (nine floats of the view's context block at
+/// `0x004856c4`), `c[8]` and `c[9]` (from the viewport and the depth
+/// scale `[0x004670c8]`).
 pub const GAME_VIEW_GIVEN: [u8; VIEW_CONSTANTS] = {
     let mut given = CAMERA_GIVEN;
+    given[4] = 0b1000;
+    given[6] = 0b1000;
+    given[7] = 0xf;
+    given[10] = 0xf;
+    given[11] = 0xf;
     given[12] = 0xf;
     given[13] = 0xf;
     given[14] = 0xf;
@@ -1312,6 +1329,19 @@ pub const GAME_VIEW_GIVEN: [u8; VIEW_CONSTANTS] = {
     given[17] = 0xf;
     given
 };
+
+/// `c[4].w`, `c[6].w` and `c[7].w` as the view setup uploads them
+/// (`0x00012fa0`; see [`GAME_VIEW_GIVEN`]).
+pub const GAME_VIEW_W: [(usize, f32); 3] = [(4, 1.0), (6, 2.0), (7, 767.8125)];
+
+/// Sets a game view's `c[4].w`, `c[6].w`, `c[7]` in `constants` for a
+/// camera at `position`.
+pub fn set_game_view_block(constants: &mut [[f32; 4]; VIEW_CONSTANTS], position: [f32; 3]) {
+    for (register, w) in GAME_VIEW_W {
+        constants[register][3] = w;
+    }
+    constants[7][..3].copy_from_slice(&position);
+}
 const _: () = assert!(frame_scene::view_fog::FIRST == 12 && frame_scene::view_fog::REGISTERS == 6);
 
 /// The first view constant component (register, component) `microcode`
@@ -3357,6 +3387,71 @@ mod tests {
             ungiven_view_read(&reads(mov(O::c_rel(50))), &CAMERA_GIVEN),
             None
         );
+    }
+
+    /// Engine vertex shader 3 (`decal`, 01b_spacestation) reads `c[0..3]`,
+    /// `c[10]` (a `mul` into `oPos.xyz` whose `w` lane the swizzle
+    /// selects), `c[11].xyz`, `c[12]` (`dph`) and `c[15]` (`mul`): every
+    /// register of that list is given on a game view; on a camera alone the
+    /// first the camera lacks is named. The list is the decoded retail
+    /// program's, written here with the same operand forms.
+    #[test]
+    fn engine_vertex_shader_3s_registers_are_all_given_on_a_game_view() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let mut code = vec![
+            Inst::mac(MacOp::Mul, Some(O::r(1)), Some(O::c(10)), None).to_out(
+                false,
+                OutReg::Pos,
+                0xe,
+            ),
+            Inst::mac(
+                MacOp::Mad,
+                Some(O::r(1)),
+                Some(O::r(1).swz("wwww")),
+                Some(O::c(11).swz("xyzz")),
+            )
+            .to_out(false, OutReg::Pos, 0xe),
+            Inst::mac(MacOp::Dph, Some(O::v(0)), Some(O::c(12)), None).to_temp(8, 2),
+            Inst::mac(MacOp::Mul, Some(O::r(8)), Some(O::c(15)), None).to_temp(8, 2),
+        ];
+        for (k, mask) in [(0, 8), (1, 4), (2, 2), (3, 1)] {
+            code.push(
+                Inst::mac(MacOp::Dph, Some(O::v(0)), Some(O::c(k)), None).to_out(
+                    false,
+                    OutReg::Pos,
+                    mask,
+                ),
+            );
+        }
+        let code = program(&code);
+        assert_eq!(ungiven_view_read(&code, &GAME_VIEW_GIVEN), None);
+        assert_eq!(
+            ungiven_view_read(&code, &CAMERA_GIVEN).as_deref(),
+            Some("vertex program reads c[10].w, which the view does not give")
+        );
+        // What the game view still lacks is named by register.
+        for (operand, named) in [
+            (O::c(4).swz("x"), "c[4].x"),
+            (O::c(6).swz("y"), "c[6].y"),
+            (O::c(8), "c[8].x"),
+            (O::c(9), "c[9].x"),
+        ] {
+            let read = program(&[Inst::mac(MacOp::Mov, Some(operand), None, None).to_out(
+                false,
+                OutReg::Pos,
+                0xf,
+            )]);
+            let why = ungiven_view_read(&read, &GAME_VIEW_GIVEN).expect(named);
+            assert!(why.contains(named), "{why}");
+        }
+        // The block's constants: the camera's position, and the `w` lanes
+        // the view setup uploads.
+        let mut constants = [[0.0; 4]; VIEW_CONSTANTS];
+        set_game_view_block(&mut constants, [1.0, 2.0, 3.0]);
+        assert_eq!(constants[4], [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(constants[6], [0.0, 0.0, 0.0, 2.0]);
+        assert_eq!(constants[7], [1.0, 2.0, 3.0, 767.8125]);
     }
 
     /// A camera at the origin looking down +x, z up, 90 degrees vertical,
