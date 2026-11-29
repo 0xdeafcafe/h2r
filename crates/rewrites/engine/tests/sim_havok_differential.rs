@@ -5482,6 +5482,8 @@ const SH_DESTRUCTOR: u32 = SH_BASE + 0xff00;
 /// The virtual every listener's table names, slot 1.
 const SH_LISTENER: u32 = SH_BASE + 0xfe00;
 const SH_LISTENERS: u32 = SH_BASE + 0x6000;
+/// The pending pairs, the removal lists and the objects they name.
+const SH_PAIRS: u32 = SH_BASE + 0x7000;
 /// Where the model keeps its locals; inside the dead stack the compare skips.
 const SH_BLOCK: u32 = STACK - 0x800;
 
@@ -5503,18 +5505,20 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 21] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 23] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
-    (0x0030_f6b0, ShellCallee::Pending, 0, 0),
+    (0x0027_8eb0, ShellCallee::Lock, 1, 0),
+    (0x0027_8ed0, ShellCallee::Unlock, 1, 0),
+    (0x0030_f030, ShellCallee::Merge, 2, 8),
     (0x0027_8e60, ShellCallee::MarkOpen, 1, 0),
     (0x0031_75e0, ShellCallee::Broadphase, 2, 8),
     (0x0031_7950, ShellCallee::PairAdaptive, 1, 4),
     (0x0031_7c00, ShellCallee::PairPlain, 1, 4),
     (0x0027_8e80, ShellCallee::MarkClose, 1, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
-    (0x0030_fc30, ShellCallee::Merges, 0, 0),
-    (0x0030_cda0, ShellCallee::Queue, 0, 0),
+    (0x0030_f800, ShellCallee::EntityRemove, 2, 8),
+    (0x0030_ca30, ShellCallee::ConstraintRemove, 2, 8),
     (0x0030_fef0, ShellCallee::Integrate, 1, 4),
     (0x0032_12c5, ShellCallee::Clear, 0, 0),
     (0x0027_8f00, ShellCallee::Overflow, 0, 0),
@@ -5547,7 +5551,7 @@ enum ShellReply {
 impl ShellScript {
     fn new(r: &mut Rng) -> Self {
         let hits = (0..r.below(5)).map(|_| (r.below(2) as u8, r.below(3), r.below(4))).collect();
-        let kept = (0..8).map(|_| r.below(2) == 1).collect();
+        let kept = (0..16).map(|_| r.below(2) == 1).collect();
         let flags = (0..8).map(|_| r.below(2) as u8).collect();
         ShellScript { hits, kept, flags }
     }
@@ -5605,7 +5609,31 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     }
     // The collide phase's world words (docs/engine/havok-collide.md).
     word(mem, SH_WORLD + 0xc, [0u32, 1, 2, 3, u32::MAX][r.below(5) as usize]);
-    word(mem, SH_WORLD + 0x24, [0u32, 1, 2, u32::MAX][r.below(4) as usize]);
+    word(mem, SH_WORLD + 0x24, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
+    // The pending pairs (some of one island, some of two) and the removal lists:
+    // objects in an island or not, with reference counts that reach 0.
+    word(mem, SH_WORLD + 0x20, SH_PAIRS);
+    for k in 0..3 {
+        word(mem, SH_PAIRS + 0x100 + 0x40 * k, [0u32, 0x10, 0x20][r.below(3) as usize]);
+    }
+    for k in 0..4 {
+        word(mem, SH_PAIRS + 8 * k, SH_PAIRS + 0x100 - 0x44 + 0x40 * r.below(3));
+        word(mem, SH_PAIRS + 8 * k + 4, SH_PAIRS + 0x100 - 0x44 + 0x40 * r.below(3));
+    }
+    word(mem, SH_WORLD + 0xf0, SH_PAIRS + 0x40);
+    word(mem, SH_WORLD + 0xfc, SH_PAIRS + 0x60);
+    for k in 0..4 {
+        let (object, constraint, entity) = (SH_PAIRS + 0x200 + 0x40 * k, SH_PAIRS + 0x300 + 0x40 * k, SH_PAIRS + 0x400 + 0x40 * k);
+        word(mem, SH_PAIRS + 0x40 + 4 * k, SH_PAIRS + 0x200 + 0x40 * r.below(4));
+        word(mem, SH_PAIRS + 0x60 + 4 * k, SH_PAIRS + 0x300 + 0x40 * r.below(4));
+        word(mem, object, SH_TABLE);
+        word(mem, constraint, SH_TABLE);
+        word(mem, object + 0x44, [0u32, 0x10][r.below(2) as usize]);
+        word(mem, constraint + 0xc, entity);
+        word(mem, entity + 0x44, [0u32, 0x10][r.below(2) as usize]);
+        assert!(mem.load(object + 6, &(1 + r.below(3) as u16).to_le_bytes()));
+        assert!(mem.load(constraint + 6, &(1 + r.below(3) as u16).to_le_bytes()));
+    }
     // The island and step listeners: up to three entries, some already null, so the
     // walks' compaction runs; a count below 1 is no walk at all.
     for (list, count) in [(0xa8, 0xac), (0x90, 0x94)] {
@@ -5623,8 +5651,8 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_LISTENERS + 0x304, SH_LISTENER);
     word(mem, SH_WORLD + 0xc4, r.u32());
     word(mem, SH_WORLD + 0xcc, SH_INPUT);
-    word(mem, SH_WORLD + 0xf4, r.below(2));
-    word(mem, SH_WORLD + 0x100, r.below(2));
+    word(mem, SH_WORLD + 0xf4, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
+    word(mem, SH_WORLD + 0x100, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
     assert!(mem.load(SH_WORLD + 0x12c, &[r.below(2) as u8, r.below(2) as u8]));
     random_bytes(r, mem, SH_INPUT, 0x10);
     word(mem, SH_WORLD + 0x17c, [0u32, 1, 3, 4, 0xffff_fffe][r.below(5) as usize]);
@@ -5672,8 +5700,9 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
             call.ecx = ecx;
             (call.a0, call.a1) = (sh_word(bytes, a0), sh_word(bytes, a0 + 4));
         }
-        ShellCallee::Pending | ShellCallee::Merges | ShellCallee::Queue => call.ecx = ecx,
-        ShellCallee::MarkOpen | ShellCallee::MarkClose => call.a0 = a0,
+        ShellCallee::Merge => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
+        ShellCallee::EntityRemove | ShellCallee::ConstraintRemove => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), a1),
+        ShellCallee::Lock | ShellCallee::Unlock | ShellCallee::MarkOpen | ShellCallee::MarkClose => call.a0 = a0,
         ShellCallee::Broadphase => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
         ShellCallee::PairAdaptive | ShellCallee::PairPlain => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
@@ -5751,7 +5780,11 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_7d30);
     code.prime(0x0031_88c0);
     code.prime(0x0031_87a0);
+    code.prime(0x0030_f6b0);
+    code.prime(0x0030_fc30);
+    code.prime(0x0030_cda0);
     let (mut walked, mut pending, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0, 0);
+    let (mut merged, mut removed) = (0, 0);
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_3d30_0000 + seed);
         let mut mem = base.clone();
@@ -5781,10 +5814,12 @@ fn havok_shell_matches_lifted() {
         empty += usize::from(lifted_log.is_empty());
         islands += lifted_log.iter().filter(|c| c.target == 0x0031_75e0).count();
         listeners += lifted_log.iter().filter(|c| c.target == SH_LISTENER).count();
+        merged += lifted_log.iter().filter(|c| c.target == 0x0030_f030).count();
+        removed += lifted_log.iter().filter(|c| c.target == 0x0030_f800 || c.target == 0x0030_ca30).count();
     }
     assert!(
-        walked > 64 && pending > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64,
-        "{walked} syncs, {pending} pending, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners"
+        walked > 64 && pending > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64 && merged > 32 && removed > 32,
+        "{walked} syncs, {pending} pending, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners, {merged} merges, {removed} removals"
     );
 }
 
@@ -5958,6 +5993,9 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0031_7d30);
     code.prime(0x0031_88c0);
     code.prime(0x0031_87a0);
+    code.prime(0x0030_f6b0);
+    code.prime(0x0030_fc30);
+    code.prime(0x0030_cda0);
     let (mut released, mut overflowed, mut nexts, mut stepped, mut freed) = (0, 0, 0, 0, 0);
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_2b10_0000 + seed);
