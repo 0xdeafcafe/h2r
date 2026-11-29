@@ -7,4 +7,6 @@ pub mod camera_mode;
 pub mod command;
 pub mod control;
 pub mod crt;
+pub mod dialog;
 pub mod first_person;
+pub mod zoom;
