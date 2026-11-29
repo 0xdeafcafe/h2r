@@ -389,3 +389,41 @@ fn volume_test_objects_and_objects_all_walk_the_list() {
         assert_eq!(builtin(&mut g, 0x002a_0f20, &args), Cell(1), "all over nothing");
     }
 }
+
+/// Object 0 stands at the origin; object 1 rides it at node 1 (scaled 2
+/// at (5,5,5)), its local position (1,1,1) — so at (7,7,7).
+fn positions(g: &mut FakeGuest) {
+    const RIDER_MATRICES: u32 = 0x0063_6000;
+    g.map(0x0044_a000, 0x1000)
+        .put_u32(0x0044_aed4, f32::MAX.to_bits());
+    g.map(0x0045_d000, 0x1000)
+        .put_u32(0x0045_dbcc, (-1.0f32).to_bits());
+    g.map(RIDER_MATRICES, 0x1000);
+    g.put_u32(BODIES + 0x14, u32::MAX);
+    put3(g, BODIES + 0x64, [0.0, 0.0, 0.0]);
+    g.put_u32(BODIES + 0x200 + 0x14, 0x8000_0000);
+    g.put_u8(BODIES + 0x200 + 0x18, 1);
+    put3(g, BODIES + 0x200 + 0x64, [1.0, 1.0, 1.0]);
+    g.put_u16(BODIES + 0x116, (RIDER_MATRICES - BODIES) as u16);
+    node_matrix(g, RIDER_MATRICES, 1.0, [0.0, 0.0, 0.0]);
+    node_matrix(g, RIDER_MATRICES + 0x34, 2.0, [5.0, 5.0, 5.0]);
+}
+
+#[test]
+fn objects_distance_takes_the_closest_list_object() {
+    let mut g = guest();
+    positions(&mut g);
+    let both = engine(&mut g).object_list_new(&[0x8000_0000, 0x8001_0001]);
+    let origin = engine(&mut g).object_list_new(&[0x8000_0000]);
+    let want = ((49.0f64 + 49.0) + 49.0).sqrt() as f32;
+    let distance = |g: &mut FakeGuest, list: u32, object: u32| {
+        builtin(g, 0x002a_2820, &[Cell(list), Cell(object)])
+    };
+    assert_eq!(distance(&mut g, both, 0x8001_0001), Cell(0), "itself in the list");
+    assert_eq!(distance(&mut g, origin, 0x8001_0001), Cell(want.to_bits()), "the parented one");
+    assert_eq!(distance(&mut g, origin, 0x8000_0000), Cell(0), "the same object");
+    let empty = engine(&mut g).object_list_new(&[]);
+    assert_eq!(distance(&mut g, empty, 0x8000_0000), Cell((-1.0f32).to_bits()), "nothing in the list");
+    assert_eq!(distance(&mut g, u32::MAX, 0x8000_0000), Cell((-1.0f32).to_bits()), "no list");
+    assert_eq!(distance(&mut g, origin, u32::MAX), Cell((-1.0f32).to_bits()), "no object");
+}

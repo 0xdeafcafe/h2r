@@ -145,6 +145,17 @@ fn populate(o: &mut Oracle) -> World {
         m.set_u32(body + 0x3a8, if i == 1 { 7 } else { 0 }).unwrap();
     }
     volumes(&mut m, handles);
+    // The positions `objects_distance_to_object` reads: object 0 rides
+    // object 2 at node 1 (scaled 2 at (5,5,5)), its local position
+    // (1,1,1) — so at (7,7,7); objects 1 and 2 stand at (10,0,0) and the
+    // origin.
+    m.set_u8(BODIES + 0x18, 1).unwrap();
+    put3(&mut m, BODIES + 0x64, [1.0, 1.0, 1.0]);
+    put3(&mut m, BODIES + BODY_SIZE + 0x64, [10.0, 0.0, 0.0]);
+    put3(&mut m, BODIES + 2 * BODY_SIZE + 0x64, [0.0, 0.0, 0.0]);
+    m.set_u16(BODIES + 2 * BODY_SIZE + 0x116, 0x200).unwrap();
+    node_matrix(&mut m, BODIES + 2 * BODY_SIZE + 0x200, 1.0, [0.0, 0.0, 0.0]);
+    node_matrix(&mut m, BODIES + 2 * BODY_SIZE + 0x200 + 0x34, 2.0, [5.0, 5.0, 5.0]);
     // Unit 0 rides object 2 (type 1); the placed-object chain 0, 1, 2
     // carries member key 7 on object 1.
     for i in 0..3 {
@@ -174,6 +185,22 @@ fn populate(o: &mut Oracle) -> World {
     World { objects: handles, lists, ai }
 }
 
+/// Three floats at `at`.
+fn put3(m: &mut Shim<'_>, at: u32, v: [f32; 3]) {
+    for (i, word) in v.map(f32::to_bits).into_iter().enumerate() {
+        m.set_u32(at + i as u32 * 4, word).unwrap();
+    }
+}
+
+/// A 13-word node matrix: `scale` on identity axes at `position`.
+fn node_matrix(m: &mut Shim<'_>, at: u32, scale: f32, position: [f32; 3]) {
+    m.set_u32(at, scale.to_bits()).unwrap();
+    put3(m, at + 0x4, [1.0, 0.0, 0.0]);
+    put3(m, at + 0x10, [0.0, 1.0, 0.0]);
+    put3(m, at + 0x1c, [0.0, 0.0, 1.0]);
+    put3(m, at + 0x28, position);
+}
+
 /// The trigger volumes and the attachment they read: object 0 stands at
 /// (10,10,10) with its definition datum, its node-matrix array (node 0
 /// scaled 2 at the origin, node 1 at unit scale at (5,5,5)) and its
@@ -183,19 +210,6 @@ fn populate(o: &mut Oracle) -> World {
 /// marker; 4 whose name has no object; 5 whose name is out of range; 6
 /// attached at `CAFE`; 7 with a negative name.
 fn volumes(m: &mut Shim<'_>, handles: [u32; 3]) {
-    let f = |v: [f32; 3]| v.map(f32::to_bits);
-    let put3 = |m: &mut Shim<'_>, at: u32, v: [f32; 3]| {
-        for (i, word) in f(v).into_iter().enumerate() {
-            m.set_u32(at + i as u32 * 4, word).unwrap();
-        }
-    };
-    let matrix = |m: &mut Shim<'_>, at: u32, scale: f32, position: [f32; 3]| {
-        m.set_u32(at, scale.to_bits()).unwrap();
-        put3(m, at + 0x4, [1.0, 0.0, 0.0]);
-        put3(m, at + 0x10, [0.0, 1.0, 0.0]);
-        put3(m, at + 0x1c, [0.0, 0.0, 1.0]);
-        put3(m, at + 0x28, position);
-    };
     let volume = |m: &mut Shim<'_>,
                   index: u32,
                   name: i16,
@@ -226,8 +240,8 @@ fn volumes(m: &mut Shim<'_>, handles: [u32; 3]) {
     // positions the tests read.
     m.set_u32(BODIES, 0x8000_0000).unwrap();
     m.set_u16(BODIES + 0x116, 0x380).unwrap();
-    matrix(m, BODIES + 0x380, 2.0, [0.0, 0.0, 0.0]);
-    matrix(m, BODIES + 0x380 + 0x34, 1.0, [5.0, 5.0, 5.0]);
+    node_matrix(m, BODIES + 0x380, 2.0, [0.0, 0.0, 0.0]);
+    node_matrix(m, BODIES + 0x380 + 0x34, 1.0, [5.0, 5.0, 5.0]);
     put3(m, BODIES + 0x30, [10.0, 10.0, 10.0]);
     put3(m, BODIES + BODY_SIZE + 0x30, [100.0, 100.0, 100.0]);
     put3(m, BODIES + 2 * BODY_SIZE + 0x30, [200.0, 200.0, 200.0]);
@@ -342,6 +356,11 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         for list in [w.lists[0], w.lists[1], u32::MAX] {
             case(0x002a_0ec0, &[volume, list], game);
             case(0x002a_0f20, &[volume, list], game);
+        }
+    }
+    for object in [w.objects[0], w.objects[1], w.objects[2], u32::MAX, w.objects[0] ^ 0x0001_0000] {
+        for list in [w.lists[0], w.lists[1], u32::MAX] {
+            case(0x002a_2820, &[list, object], game);
         }
     }
     for (mode, difficulty, cooperative, bsp) in

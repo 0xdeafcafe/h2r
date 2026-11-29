@@ -37,6 +37,7 @@
 //! | `0x2a0e40` | `volume_test_object` | [`volume_test_object`] |
 //! | `0x2a0ec0` | `volume_test_objects` | [`volume_test_list`] |
 //! | `0x2a0f20` | `volume_test_objects_all` | [`volume_test_list_all`] |
+//! | `0x2a2820` | `objects_distance_to_object` | [`objects_distance`] |
 use super::ai;
 use super::{
     COUNT, EngineCall, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES,
@@ -74,6 +75,7 @@ pub const TABLE: &[(u32, &str, Body)] = &[
     (0x002a_0e40, "volume_test_object", volume_test_object),
     (0x002a_0ec0, "volume_test_objects", volume_test_list),
     (0x002a_0f20, "volume_test_objects_all", volume_test_list_all),
+    (0x002a_2820, "objects_distance_to_object", objects_distance),
 ];
 
 /// The Rust body of the builtin whose evaluator is at `evaluate`.
@@ -506,4 +508,104 @@ fn volume_test_list(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Ce
 fn volume_test_list_all(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
     let volume = call.arguments[0].0 as u16 as i16 as i32;
     volume_test_walk(m, volume, call.arguments[1].0, true)
+}
+
+/// The largest float, `[0x44aed4]`: the distance walk's starting best.
+const FURTHEST: u32 = 0x0044_aed4;
+/// An object's own position (no parent) and its local one (with).
+const OWN_POSITION: u32 = 0x64;
+/// The parent handle and the node the object occupies in it (a signed
+/// byte).
+const PARENT: u32 = 0x14;
+const PARENT_NODE: u32 = 0x18;
+
+/// `0x000b9dd0`: the object's world position into `out`. An object with
+/// no parent copies its own `+0x64`; one with a parent scales its local
+/// position by the parent node matrix's scale (unless it is 1) and takes
+/// it through the matrix — the node the byte `+0x18` names, in the
+/// parent's array at `+0x116`.
+fn object_position(m: &dyn GuestMemory, object: u32, out: &mut [u32; 3]) -> Result<(), MemFault> {
+    let body = unchecked_body(m, object)?;
+    let parent = m.u32(body.wrapping_add(PARENT))?;
+    if parent == NONE {
+        for (i, word) in out.iter_mut().enumerate() {
+            *word = m.u32(body.wrapping_add(OWN_POSITION + i as u32 * 4))?;
+        }
+        return Ok(());
+    }
+    let local = [
+        m.u32(body.wrapping_add(OWN_POSITION))?,
+        m.u32(body.wrapping_add(OWN_POSITION + 4))?,
+        m.u32(body.wrapping_add(OWN_POSITION + 8))?,
+    ];
+    let node = m.u8(body.wrapping_add(PARENT_NODE))? as i8 as i32 as u32;
+    let parent_body = unchecked_body(m, parent)?;
+    let at = parent_body
+        .wrapping_add(m.u16(parent_body.wrapping_add(NODE_MATRICES))? as i16 as i32 as u32)
+        .wrapping_add(node.wrapping_mul(NODE_MATRIX));
+    let t = |i: usize| f32::from_bits(m.u32(at.wrapping_add(i as u32 * 4))?);
+    let scale = t(0);
+    let f = |i: usize| f32::from_bits(local[i]);
+    // The components take the scale unless it is exactly 1.
+    let mut d = [f(0), f(1), f(2)];
+    if scale != 1.0 {
+        d = [d[0] * scale, d[1] * scale, d[2] * scale];
+    }
+    for (i, word) in out.iter_mut().enumerate() {
+        *word = (((t(7 + i) * d[2] + t(4 + i) * d[1]) + t(1 + i) * d[0]) + t(10 + i)).to_bits();
+    }
+    Ok(())
+}
+
+/// `0x29fad0`, from `0x2a2820` (`objects_distance_to_object`): the
+/// smallest distance from `object` to the objects of `list` — each
+/// position through `0x000b9dd0`, the root in the x87's double precision
+/// rounded to a single, the best kept against the unrounded value. No
+/// object, an empty list or a walk that improved nothing answers -1 (the
+/// word at `[0x45dbcc]`).
+fn objects_distance(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    let (list, object) = (call.arguments[0].0, call.arguments[1].0);
+    if object == NONE {
+        return Ok(Cell(m.u32(NO_OBJECT_VALUE)?));
+    }
+    let mut reference = [0u32; 3];
+    object_position(m, object, &mut reference)?;
+    let furthest = m.u32(FURTHEST)?;
+    let mut best = furthest;
+    let nodes = DatumArray::at(m.u32(NODES)?);
+    // The node the next step tests; `0x001dee80` advances it and answers
+    // its object.
+    let mut cursor = if list == NONE {
+        NONE
+    } else {
+        m.u32(GuestEngine::list(m, list)?.wrapping_add(FIRST))?
+    };
+    let step = |m: &dyn GuestMemory, cursor: &mut u32| -> Result<u32, MemFault> {
+        if *cursor == NONE {
+            return Ok(NONE);
+        }
+        let at = nodes.element_addr(m, (*cursor & 0xffff) as i32)?;
+        let object = m.u32(at.wrapping_add(NODE_OBJECT))?;
+        *cursor = m.u32(at.wrapping_add(NODE_NEXT))?;
+        Ok(object)
+    };
+    let mut object = step(m, &mut cursor)?;
+    loop {
+        if object == NONE {
+            break;
+        }
+        let mut position = [0u32; 3];
+        object_position(m, object, &mut position)?;
+        let d = |i: usize| {
+            f64::from(f32::from_bits(position[i])) - f64::from(f32::from_bits(reference[i]))
+        };
+        let (dx, dy, dz) = (d(0), d(1), d(2));
+        let distance = ((dx * dx + dz * dz) + dy * dy).sqrt();
+        if f64::from(f32::from_bits(best)) > distance {
+            best = (distance as f32).to_bits();
+        }
+        object = step(m, &mut cursor)?;
+    }
+    let none = m.u32(NO_OBJECT_VALUE)?;
+    Ok(Cell(if best == furthest { none } else { best }))
 }

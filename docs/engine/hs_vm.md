@@ -318,6 +318,7 @@ and `unit_get_health`) share a body.
 | `0x2a5d70`, `0x2a5db0` | `ai_vehicle_get`, `ai_vehicle_get_from_starting_location` (`0x00275e20`, `0x00272c90`) |
 | `0x2a0e40` | `volume_test_object` (`0x11c470`, the volume's world matrix `0x11c380`: the axes `0x1420f0`, the marker node `0x16da90` and the composition `0x142a60`) |
 | `0x2a0ec0`, `0x2a0f20` | `volume_test_objects`, `volume_test_objects_all` (`0x29f6c0` over `0x11c470`) |
+| `0x2a2820` | `objects_distance_to_object` (`0x29fad0` over the position `0xb9dd0`) |
 
 `sim_bridge::sim_native::hs_differential::builtins` runs each body against
 its lifted evaluator on two copies of one populated world and compares the
