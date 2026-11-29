@@ -1005,7 +1005,7 @@ pub fn update_hold(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32,
 /// and the entry's byte `+0x10` is 1 (a hold that is being let go), the hold
 /// is first run once more: [`pair_slots`] for its two slot numbers,
 /// [`raise_level`] with the level at `+0x14`, then [`update_hold`].
-/// `ebx` is kept; `eax`, `ecx`, `edx`, `esi` and the SSE registers are
+/// `ebx`, `esi` and `edi` are kept; `eax`, `ecx`, `edx` and the SSE registers are
 /// clobbered.
 pub fn release_hold(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, handle: u32) -> Result<(), Fallback> {
     if half(j, entry.wrapping_add(8))? == 1 && byte(j, entry.wrapping_add(0x10))? == 1 {
