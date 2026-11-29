@@ -109,6 +109,18 @@ impl Cx<'_, '_> {
         let x0 = ui.cursor_pos()[0];
         self.dot(r);
         let node = self.bar_node(r, open, n == 0);
+        // A tag dragged from the Browser becomes a new element (a
+        // palette's entry), when an element has a reference of its kind.
+        let doc = self.doc;
+        self.actions.extend(crate::ui::interact::drop_target(
+            ui,
+            |p| {
+                matches!(p, crate::app::interact::Payload::Tag(_)).then(|| {
+                    crate::app::interact::Target::List { tag, path: r.path.clone() }
+                })
+            },
+            |p, t| crate::app::interact::doc_drop_check(doc, p, t),
+        ));
         self.hover(at, layout, r);
         // An empty list's line does not fold: nothing is under it.
         let node = if n == 0 {
@@ -179,6 +191,8 @@ impl Cx<'_, '_> {
             ui.set_item_tooltip("The element shown. Click to pick another.");
         }
         let mut picked = None;
+        // A row dragged onto another takes its place.
+        let mut moved: Option<(Action, u32)> = None;
         if let Some(_popup) = ui.begin_popup("##elements") {
             let hits: Vec<u32> = if list.count > FILTER_AFTER {
                 let filter = self.st.filters.entry((tag, pair)).or_default();
@@ -213,12 +227,33 @@ impl Cx<'_, '_> {
                         {
                             picked = Some(i);
                         }
+                        let element = |k: u32| format!("{}[{k}]", r.path);
+                        crate::ui::interact::drag_source(ui, &text_of(i), || {
+                            crate::app::interact::Payload::Element { tag, path: element(i) }
+                        });
+                        if let Some(action) = crate::ui::interact::drop_target(
+                            ui,
+                            |p| {
+                                matches!(p, crate::app::interact::Payload::Element { .. }).then(|| {
+                                    crate::app::interact::Target::Element { tag, path: element(i) }
+                                })
+                            },
+                            |p, t| crate::app::interact::doc_drop_check(doc, p, t),
+                        ) {
+                            moved = Some((action, i));
+                        }
                     }
                 },
             );
             if picked.is_some() {
                 ui.close_current_popup();
             }
+        }
+        // The bar shows the element where it landed.
+        if let Some((action, to)) = moved {
+            self.st.settings.form.set_element(tag, &r.path, to);
+            self.st.settings_changed = true;
+            self.actions.push(action);
         }
         picked
     }

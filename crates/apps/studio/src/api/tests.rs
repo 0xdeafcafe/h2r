@@ -29,6 +29,7 @@ mod links_tests;
 mod tag_form_tests;
 mod mesh_tool_tests;
 mod areas_tests;
+mod interact_tests;
 mod forge_tests;
 mod mods_tests;
 mod packages_tests;
@@ -220,7 +221,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 .expect("a spawn point");
             app.session.select(Some((marker.block, marker.index)));
         }
-        m::SCENARIO_ADD | m::SCENARIO_DUPLICATE | m::TAG_BLOCK_ADD | m::TAG_BLOCK_DUPLICATE => {
+        // A cut spawn point is on the clipboard, and its slot is free.
+        m::CLIPBOARD_PASTE => c(
+            m::CLIPBOARD_CUT,
+            json!({"what": "placements", "placements": [{"block": "starting_locations", "index": 1}]}),
+        ),
+        m::SCENARIO_ADD
+        | m::SCENARIO_DUPLICATE
+        | m::TAG_BLOCK_ADD
+        | m::TAG_BLOCK_DUPLICATE
+        | m::CLIPBOARD_DUPLICATE => {
             // Every block of the invented map is full (the editor does
             // not grow blocks): make room in the starting locations, which
             // each example adds to.

@@ -28,6 +28,7 @@ use crate::App;
 mod ai;
 mod anim;
 mod areas;
+mod interact;
 mod assets;
 mod bitmaps;
 pub(crate) mod blockout;

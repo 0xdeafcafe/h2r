@@ -24,6 +24,7 @@ pub mod hud;
 pub mod kinds;
 pub mod live;
 pub mod image_gen;
+pub mod interact;
 mod editing;
 mod library;
 mod navigation;
@@ -45,6 +46,7 @@ pub mod shared_refs;
 pub mod shader;
 pub mod shader_override;
 pub mod shell;
+pub mod shortcuts;
 pub mod subject;
 pub mod tag_api;
 pub mod tag_browse;
@@ -380,6 +382,14 @@ pub enum Action {
     /// YAML) becomes an item of `package`, else of the edit target; any
     /// other file opens as a source (`app::assets::drop`).
     DropFile { file: PathBuf, package: Option<String> },
+    /// Copy, cut, paste, duplicate: the one clipboard (`app::interact`,
+    /// docs/editor/studio-redesign.md, "Interaction").
+    Clipboard(interact::ClipAction),
+    /// Something dragged and let go on a target (`app::interact`).
+    Drop { payload: interact::Payload, target: interact::Target },
+    /// Esc: leave edit mode, else clear the selection
+    /// (`App::step_out`).
+    StepOut,
     /// **Where used**: the Browser lists what uses the asset, the
     /// `used_by` rows of the link table (`app::assets::browse`).
     WhereUsed { asset: String },
@@ -575,6 +585,7 @@ impl Action {
             Action::OpenSource(_) => dirty_map(),
             // A dropped file that is no source file opens as a source.
             Action::DropFile { file, .. } if assets::DropKind::of(file).is_none() => dirty_map(),
+            Action::Drop { payload, .. } => app.drop_discards(payload),
             // A shared cache opens in the Tags tool, beside the open map.
             Action::SelectMap(name) if tag_browse::opens_as_tags(name) => None,
             Action::SelectMap(name)
@@ -785,6 +796,8 @@ pub struct App {
     /// Another map of the source shown read-only in the Tags tool (a
     /// shared cache), beside the open map's document ([`Self::tags`]).
     pub(crate) tag_browse: Option<tag_browse::Browse>,
+    /// The clipboard (`app::interact`).
+    pub(crate) interact: interact::Interact,
     nav: NavHistory,
     /// The documents brought to the front, for the header's Back and Forward.
     doc_trail: navigation::DocTrail,
@@ -899,6 +912,7 @@ impl App {
             tag_fields: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
+            interact: Default::default(),
             nav: NavHistory::default(),
             doc_trail: Default::default(),
             tag_preview: None,
@@ -1329,6 +1343,9 @@ impl App {
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
             Action::CreateAsset(request) => self.create_in_target(request),
             Action::DropFile { file, package } => self.drop_file(file, package),
+            Action::Clipboard(action) => self.run_clip(action),
+            Action::Drop { payload, target } => self.run_drop(payload, target),
+            Action::StepOut => self.step_out(),
             Action::WhereUsed { asset } => self.show_where_used(&asset),
             Action::ShowEdits { asset } => self.show_edits(&asset),
             Action::ClearBrowse => self.clear_browse(),

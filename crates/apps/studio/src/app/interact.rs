@@ -1,0 +1,1647 @@
+//! Interaction (docs/editor/studio-redesign.md, "Interaction"): the one
+//! clipboard and the drops, with no UI toolkit in sight.
+//!
+//! - [`Clip`] is what the clipboard holds: placements, a list element, a
+//!   whole list, a field's value, a tag's path or text. Every clip has a
+//!   text form ([`Clip::to_text`]) the window puts on the system clipboard,
+//!   and text read back from it is a clip again ([`Clip::from_text`]).
+//! - [`ClipAction`] is copy, cut, paste and duplicate; [`Payload`] dropped
+//!   on a [`Target`] is a drop. Both run through `App::dispatch` as
+//!   [`Action::Clipboard`] and [`Action::Drop`], so the window's keys and
+//!   drags and the agent API's `clipboard.*` and `drop.*` make the same
+//!   edits, each one undo step.
+//! - [`App::drop_check`] says what a drop would do, or why it is refused:
+//!   the window's highlight and its refusal line, and `drop.check`.
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use map::TagId;
+use scenario_edit::edit::Op;
+use scenario_edit::layers::LayerId;
+use scenario_edit::{BlockKind, Command, FieldType, Role};
+use serde_json::{Value, json};
+use tags::registry::{Field, Kind, Layout};
+
+use super::assets::DropKind;
+use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
+use super::{Action, App, Surface, ToolKind, tag_api, tag_browse, tag_tree};
+
+/// The key that marks a clip's JSON on the system clipboard.
+pub const ENVELOPE: &str = "h2studio";
+
+/// One copied placement: its block and its entry's bytes, placement
+/// included.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectClip {
+    pub block: BlockKind,
+    pub entry: Vec<u8>,
+    /// The map it was copied from: a palette index means that map's
+    /// palette.
+    pub map: Option<String>,
+}
+
+/// One copied list element: its bytes, and the layout they are laid out by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ElementClip {
+    pub layout: String,
+    pub size: u32,
+    pub bytes: Vec<u8>,
+}
+
+/// A copied list: every element.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockClip {
+    pub layout: String,
+    pub size: u32,
+    pub elements: Vec<Vec<u8>>,
+}
+
+/// What the clipboard holds.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Clip {
+    Objects(Vec<ObjectClip>),
+    Element(ElementClip),
+    Block(BlockClip),
+    /// A field's value as `tag.set` takes it.
+    Field { name: String, value: Value },
+    /// A tag's asset id, `tag:<group>:<path>`.
+    TagPath(String),
+    Text(String),
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn unhex(v: &Value, what: &str) -> Result<Vec<u8>, String> {
+    v.as_str()
+        .and_then(crate::fields::parse_hex)
+        .ok_or_else(|| format!("{what}: hex bytes wanted"))
+}
+
+impl Clip {
+    /// The kind's name, as `clipboard.get` gives it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Clip::Objects(_) => "placements",
+            Clip::Element(_) => "element",
+            Clip::Block(_) => "block",
+            Clip::Field { .. } => "field",
+            Clip::TagPath(_) => "tag",
+            Clip::Text(_) => "text",
+        }
+    }
+
+    /// One line for the status bar and `clipboard.get`.
+    pub fn summary(&self) -> String {
+        match self {
+            Clip::Objects(o) if o.len() == 1 => {
+                format!("1 {} placement", scenario_edit::layout::block(o[0].block).label)
+            }
+            Clip::Objects(o) => format!("{} placements", o.len()),
+            Clip::Element(e) => format!("1 {} element", e.layout),
+            Clip::Block(b) => format!("{} {} elements", b.elements.len(), b.layout),
+            Clip::Field { name, value } => format!("{name}: {value}"),
+            Clip::TagPath(asset) => asset.clone(),
+            Clip::Text(text) => {
+                let line = text.lines().next().unwrap_or("");
+                if line.chars().count() > 60 || text.lines().count() > 1 {
+                    format!("{}...", line.chars().take(60).collect::<String>())
+                } else {
+                    line.to_owned()
+                }
+            }
+        }
+    }
+
+    /// The clip as JSON, every kind in the envelope.
+    pub fn to_json(&self) -> Value {
+        let mut v = match self {
+            Clip::Objects(objects) => json!({
+                "objects": objects.iter().map(|o| json!({
+                    "block": o.block.name(),
+                    "entry": hex(&o.entry),
+                    "map": o.map,
+                })).collect::<Vec<_>>(),
+            }),
+            Clip::Element(e) => json!({ "layout": e.layout, "size": e.size, "bytes": hex(&e.bytes) }),
+            Clip::Block(b) => json!({
+                "layout": b.layout,
+                "size": b.size,
+                "elements": b.elements.iter().map(|e| json!(hex(e))).collect::<Vec<_>>(),
+            }),
+            Clip::Field { name, value } => json!({ "name": name, "value": value }),
+            Clip::TagPath(asset) => json!({ "asset": asset }),
+            Clip::Text(text) => json!({ "text": text }),
+        };
+        v[ENVELOPE] = json!(1);
+        v["kind"] = json!(self.kind());
+        v
+    }
+
+    /// A clip from [`Self::to_json`]'s form.
+    pub fn from_json(v: &Value) -> Result<Clip, String> {
+        let size = |v: &Value| {
+            v["size"]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("size: a whole number wanted")
+        };
+        let text = |key: &str| {
+            v[key]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| format!("{key}: a string wanted"))
+        };
+        match v["kind"].as_str() {
+            Some("placements") => {
+                let list = v["objects"].as_array().ok_or("objects: a list wanted")?;
+                let mut objects = Vec::new();
+                for o in list {
+                    let name = o["block"].as_str().unwrap_or_default();
+                    objects.push(ObjectClip {
+                        block: BlockKind::from_name(name)
+                            .ok_or_else(|| format!("no block {name:?}"))?,
+                        entry: unhex(&o["entry"], "entry")?,
+                        map: o["map"].as_str().map(str::to_owned),
+                    });
+                }
+                Ok(Clip::Objects(objects))
+            }
+            Some("element") => Ok(Clip::Element(ElementClip {
+                layout: text("layout")?,
+                size: size(v)?,
+                bytes: unhex(&v["bytes"], "bytes")?,
+            })),
+            Some("block") => {
+                let list = v["elements"].as_array().ok_or("elements: a list wanted")?;
+                Ok(Clip::Block(BlockClip {
+                    layout: text("layout")?,
+                    size: size(v)?,
+                    elements: list
+                        .iter()
+                        .map(|e| unhex(e, "elements"))
+                        .collect::<Result<_, _>>()?,
+                }))
+            }
+            Some("field") => Ok(Clip::Field { name: text("name")?, value: v["value"].clone() }),
+            Some("tag") => Ok(Clip::TagPath(text("asset")?)),
+            Some("text") => Ok(Clip::Text(text("text")?)),
+            other => Err(format!("no clip kind {other:?}")),
+        }
+    }
+
+    /// The clip as the system clipboard holds it: text and a tag's path
+    /// as they are, a field's value as its JSON (a string bare), and the
+    /// kinds only Studio reads as their envelope.
+    pub fn to_text(&self) -> String {
+        match self {
+            Clip::Text(text) => text.clone(),
+            Clip::TagPath(asset) => asset.clone(),
+            Clip::Field { value: Value::String(s), .. } => s.clone(),
+            Clip::Field { value, .. } => value.to_string(),
+            Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) => self.to_json().to_string(),
+        }
+    }
+
+    /// System clipboard text as a clip: an envelope as what it holds, a
+    /// tag's asset id as that tag's path, anything else as text.
+    pub fn from_text(text: &str) -> Clip {
+        if text.trim_start().starts_with('{')
+            && let Ok(v) = serde_json::from_str::<Value>(text)
+            && v.get(ENVELOPE).is_some()
+            && let Ok(clip) = Clip::from_json(&v)
+        {
+            return clip;
+        }
+        let one = text.trim();
+        if one.starts_with("tag:")
+            && one.matches(':').count() >= 2
+            && !one.contains(char::is_whitespace)
+        {
+            return Clip::TagPath(one.to_owned());
+        }
+        Clip::Text(text.to_owned())
+    }
+
+    /// The value the clip gives a field (`tag.set`'s form): a field's
+    /// value itself; text as the JSON it reads as, else as a string. A
+    /// tag's path is resolved against the open map by the paste.
+    pub fn value(&self) -> Option<Value> {
+        match self {
+            Clip::Field { value, .. } => Some(value.clone()),
+            Clip::Text(text) => Some(match serde_json::from_str::<Value>(text.trim()) {
+                Ok(v) if !v.is_object() => v,
+                _ => Value::String(text.trim().to_owned()),
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// What copy, cut and duplicate act on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    /// The level's selected placements.
+    Selection,
+    /// These placements (they become the selection).
+    Placements(Vec<(BlockKind, usize)>),
+    /// The field at `path` of a tag of the open map; a list field is
+    /// every element of the list.
+    Field { tag: TagId, path: String },
+    /// A list element, `parts[1]`.
+    Element { tag: TagId, path: String },
+    /// A tag, by its asset id.
+    Tag(String),
+    Text(String),
+}
+
+/// Where a paste lands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PasteTo {
+    /// The level, at a point: the cursor's (the viewport's pointer, else
+    /// the camera's focus) when none is given.
+    Cursor(Option<[f32; 3]>),
+    /// A field of a tag of the open map; a list field takes elements at
+    /// its end.
+    Field { tag: TagId, path: String },
+    /// Before a list element, `parts[1]`.
+    Element { tag: TagId, path: String },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClipAction {
+    Copy(Source),
+    Cut(Source),
+    /// `system` is the system clipboard's text when the window read it:
+    /// text another program put there replaces the clip first.
+    Paste { to: PasteTo, system: Option<String> },
+    Duplicate(Source),
+    Clear,
+}
+
+/// What is dragged.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Payload {
+    /// A tag from the Browser, by its asset id.
+    Tag(String),
+    /// Files from the Finder.
+    Files(Vec<PathBuf>),
+    /// A list element, `parts[1]`.
+    Element { tag: TagId, path: String },
+    /// Placements: Scene list rows, or the viewport's selection.
+    Placements(Vec<(BlockKind, usize)>),
+}
+
+/// What it is dropped on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    /// A reference field.
+    Field { tag: TagId, path: String },
+    /// The viewport, where the cursor met the level.
+    Viewport { at: [f32; 3] },
+    /// A list (a palette is one): the drop becomes a new element.
+    List { tag: TagId, path: String },
+    /// A list element: the dragged element takes its place.
+    Element { tag: TagId, path: String },
+    /// A Scene list row: the dragged placement takes its place.
+    Placement(BlockKind, usize),
+    /// A layer of the viewport's Show list.
+    Layer(LayerId),
+    /// The window: files go into `package`, else the edit target.
+    Window { package: Option<String> },
+}
+
+/// What a dropped file is, by its extension.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileDrop {
+    /// A source file that becomes a package item.
+    Item(DropKind),
+    /// A portable game variant.
+    Variant,
+    /// A map, a disc image or a folder: it opens as the source.
+    Source,
+    /// Not imported: why.
+    Refused(String),
+}
+
+impl FileDrop {
+    pub fn of(file: &Path) -> FileDrop {
+        if let Some(kind) = DropKind::of(file) {
+            return FileDrop::Item(kind);
+        }
+        let ext = file
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        match ext.as_deref() {
+            Some("h2variant") => FileDrop::Variant,
+            Some("map" | "iso") | None => FileDrop::Source,
+            Some("obj") => FileDrop::Refused(
+                "Studio has no .obj importer: a model item is a YAML description beside its atlas \
+                 PNG (import.model)"
+                    .into(),
+            ),
+            Some("glb" | "gltf") => FileDrop::Refused(
+                "a .glb or .gltf is read for its animation only (anim.transfer, from the Animation \
+                 window); a model item is a YAML description beside its atlas PNG (import.model)"
+                    .into(),
+            ),
+            Some(other) => FileDrop::Refused(format!(
+                "Studio does not import .{other} files: it takes a .wav, a .png, a model .yaml, a \
+                 .h2variant, a .map, a disc image or a folder of maps"
+            )),
+        }
+    }
+
+    /// What the drop does, in words.
+    pub fn does(&self, file: &Path) -> Result<String, String> {
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("the file");
+        match self {
+            FileDrop::Item(kind) => Ok(format!("import {name} as a {} item", kind.id())),
+            FileDrop::Variant => Ok(format!("open {name} as a new game variant")),
+            FileDrop::Source => Ok(format!("open {name} as the source")),
+            FileDrop::Refused(why) => Err(why.clone()),
+        }
+    }
+}
+
+/// The clipboard's state.
+#[derive(Clone, Debug, Default)]
+pub struct Interact {
+    clip: Option<Clip>,
+    /// Text the window has yet to put on the system clipboard.
+    outgoing: Option<String>,
+    /// The clip's text as the system clipboard last had it.
+    text: Option<String>,
+}
+
+impl Interact {
+    pub fn clip(&self) -> Option<&Clip> {
+        self.clip.as_ref()
+    }
+
+    /// Hold `clip`; its text goes to the system clipboard.
+    pub fn set(&mut self, clip: Clip) {
+        let text = clip.to_text();
+        self.outgoing = Some(text.clone());
+        self.text = Some(text);
+        self.clip = Some(clip);
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The text to put on the system clipboard, once.
+    pub fn take_outgoing(&mut self) -> Option<String> {
+        self.outgoing.take()
+    }
+
+    /// The system clipboard's text as the window read it: text this
+    /// clipboard did not put there replaces the clip.
+    pub fn sync_system(&mut self, system: &str) {
+        if system.is_empty() || self.text.as_deref() == Some(system) {
+            return;
+        }
+        self.clip = Some(Clip::from_text(system));
+        self.text = Some(system.to_owned());
+    }
+}
+
+/// `parts[1]` as the list's path and the index.
+pub fn split_element(path: &str) -> Result<(&str, u32), String> {
+    let (list, index) = path
+        .strip_suffix(']')
+        .and_then(|s| s.rsplit_once('['))
+        .ok_or_else(|| format!("{path}: an element's path ends with its index (parts[1])"))?;
+    let index = index.parse().map_err(|_| format!("bad index in {path:?}"))?;
+    Ok((list, index))
+}
+
+/// A placement entry's position, read from its bytes.
+fn entry_position(kind: BlockKind, entry: &[u8]) -> Option<[f32; 3]> {
+    let f = scenario_edit::layout::block(kind).role(Role::Position)?;
+    let o = f.offset as usize;
+    let b = entry.get(o..o + 12)?;
+    Some([0, 1, 2].map(|k| f32::from_le_bytes([b[4 * k], b[4 * k + 1], b[4 * k + 2], b[4 * k + 3]])))
+}
+
+fn set_entry_position(kind: BlockKind, entry: &mut [u8], p: [f32; 3]) {
+    let Some(f) = scenario_edit::layout::block(kind).role(Role::Position) else {
+        return;
+    };
+    let o = f.offset as usize;
+    if entry.len() < o + 12 {
+        return;
+    }
+    for (k, x) in p.iter().enumerate() {
+        entry[o + 4 * k..o + 4 * k + 4].copy_from_slice(&x.to_le_bytes());
+    }
+}
+
+/// The copies of `objects` with their middle at `at`: each entry's bytes
+/// with its position moved by the same offset. Entries with no position
+/// are as they were.
+pub fn placed_at(objects: &[ObjectClip], at: [f32; 3]) -> Vec<Vec<u8>> {
+    let points: Vec<[f32; 3]> = objects
+        .iter()
+        .filter_map(|o| entry_position(o.block, &o.entry))
+        .collect();
+    let n = points.len().max(1) as f32;
+    let middle = [0, 1, 2].map(|k| points.iter().map(|p| p[k]).sum::<f32>() / n);
+    objects
+        .iter()
+        .map(|o| {
+            let mut entry = o.entry.clone();
+            if let Some(p) = entry_position(o.block, &entry) {
+                let to = [0, 1, 2].map(|k| p[k] + at[k] - middle[k]);
+                set_entry_position(o.block, &mut entry, to);
+            }
+            entry
+        })
+        .collect()
+}
+
+/// The tail of a block's order after entry `from` takes slot `to`: the
+/// entries from the lower of the two to the end, by their old index.
+pub fn moved_order(len: usize, from: usize, to: usize) -> Vec<usize> {
+    let lo = from.min(to);
+    let mut order: Vec<usize> = (lo..len).collect();
+    let item = order.remove(from - lo);
+    order.insert(to - lo, item);
+    order
+}
+
+/// A list's elements `lo..=hi` after element `from` takes slot `to` (the
+/// two are `lo` and `hi`): the rest move one slot towards where it was.
+pub fn moved_elements(bytes: &[u8], size: usize, from: u32, to: u32) -> Vec<u8> {
+    let mut elements: Vec<&[u8]> = bytes.chunks(size).collect();
+    if from < to {
+        elements.rotate_left(1);
+    } else {
+        elements.rotate_right(1);
+    }
+    elements.concat()
+}
+
+/// `bytes` with every nested list and data reference blank: a pasted
+/// element does not share the copied one's children. How many were
+/// cleared.
+fn without_children(layout: &Layout, bytes: &mut [u8]) -> usize {
+    let blank = layout.blank();
+    let mut cleared = 0;
+    for f in &layout.fields {
+        if !matches!(f.kind, Kind::Block(_) | Kind::Data) {
+            continue;
+        }
+        let at = f.offset as usize;
+        let Some(now) = bytes.get(at..at + 8) else {
+            continue;
+        };
+        if now[..4] != [0; 4] {
+            cleared += 1;
+        }
+        bytes[at..at + 8].copy_from_slice(&blank[at..at + 8]);
+    }
+    cleared
+}
+
+/// How a tag is placed in the level.
+enum PlaceBy {
+    /// A block's palette lists it at this index.
+    Palette(i16),
+    /// The block's entry names it itself, in this field.
+    Reference(u32),
+}
+
+/// The tag of `doc` an asset id (`tag:<group>:<path>`) or a `group:name`
+/// names.
+fn asset_tag<'a>(doc: &'a TagDoc, asset: &str) -> Result<&'a TagEntry, String> {
+    let not_a_tag = || format!("{asset:?} is not a tag (tag:<group>:<path>)");
+    let rest = asset.strip_prefix("tag:").unwrap_or(asset);
+    let (group, path) = rest.split_once(':').ok_or_else(not_a_tag)?;
+    let group = tags::defs::parse_fourcc(group).ok_or_else(not_a_tag)?;
+    let path = path.replace('/', "\\");
+    doc.tags()
+        .iter()
+        .find(|t| t.group == group && t.name == path)
+        .ok_or_else(|| {
+            format!("{path} is not in the open map: a tag is placed and referenced where it lives")
+        })
+}
+
+/// The list field at `path`: its pair's address and its element's layout.
+fn list_at(doc: &TagDoc, tag: TagId, path: &str) -> Result<(u32, Arc<Layout>), String> {
+    let (at, _, f) = tag_api::resolve(doc, tag, path)?;
+    match &f.kind {
+        Kind::Block(child) => Ok((at + f.offset, child.clone())),
+        _ => Err(format!("{} is not a list", f.name)),
+    }
+}
+
+/// The reference field of a list's element that takes tag `t`.
+fn list_reference(doc: &TagDoc, child: &Layout, t: &TagEntry) -> Option<Field> {
+    child
+        .fields
+        .iter()
+        .find(|f| match &f.kind {
+            Kind::TagRef { groups } => doc.fits(t.group, groups),
+            _ => false,
+        })
+        .cloned()
+}
+
+/// What a drop inside one tag document would do, or why it is refused: a
+/// tag on a reference field or on a list of references, a list element
+/// on another of its list. The field panel checks its own document (the
+/// open map's, or a browsed map's, which refuses); [`App::drop_check`]
+/// checks the open map's.
+pub fn doc_drop_check(doc: &TagDoc, payload: &Payload, target: &Target) -> Result<String, String> {
+    match (payload, target) {
+        (Payload::Tag(asset), Target::Field { tag, path }) => {
+            let t = asset_tag(doc, asset)?;
+            let (_, _, f) = tag_api::resolve(doc, *tag, path)?;
+            let groups = match &f.kind {
+                Kind::TagRef { groups } | Kind::Datum { groups } => groups,
+                _ => return Err(format!("{} is not a tag reference", f.name)),
+            };
+            if let Some(why) = doc.refusal(*tag) {
+                return Err(why.to_owned());
+            }
+            if !doc.fits(t.group, groups) {
+                let kinds: Vec<String> = groups.iter().map(|g| tags::defs::fourcc_text(*g)).collect();
+                return Err(format!(
+                    "{} takes {}, not a {}",
+                    f.name,
+                    kinds.join(", "),
+                    tags::defs::fourcc_text(t.group)
+                ));
+            }
+            Ok(format!("set {} to {}", f.name, tag_tree::leaf(&t.name)))
+        }
+        (Payload::Tag(asset), Target::List { tag, path }) => {
+            let t = asset_tag(doc, asset)?;
+            let (pair, child) = list_at(doc, *tag, path)?;
+            if list_reference(doc, &child, t).is_none() {
+                return Err(format!(
+                    "an element of {path} has no reference a {} fits",
+                    tags::defs::fourcc_text(t.group)
+                ));
+            }
+            if let Some(why) = doc.refusal(*tag) {
+                return Err(why.to_owned());
+            }
+            if let Some(why) = doc.block_refusal(*tag, pair, &child, &BlockOp::Add) {
+                return Err(why.to_owned());
+            }
+            Ok(format!("add {} to {path}", tag_tree::leaf(&t.name)))
+        }
+        (Payload::Element { tag, path }, Target::Element { tag: onto, path: to }) => {
+            let (list, from) = split_element(path)?;
+            let (to_list, to) = split_element(to)?;
+            if tag != onto || list != to_list {
+                return Err(
+                    "an element moves within its own list: copy and paste it into another".into(),
+                );
+            }
+            let (pair, child) = list_at(doc, *tag, list)?;
+            let (n, _) = doc
+                .block(*tag, pair, &child)
+                .ok_or("the list is outside the tag's address space")?;
+            if from >= n || to >= n {
+                return Err(format!("{list} has {n} elements"));
+            }
+            if from == to {
+                return Err("it is already there".into());
+            }
+            if let Some(why) = doc.refusal(*tag) {
+                return Err(why.to_owned());
+            }
+            Ok(format!("move {list}[{from}] to {to}"))
+        }
+        _ => Err("nothing takes that drop".into()),
+    }
+}
+
+impl App {
+    /// What the clipboard holds.
+    pub fn clip(&self) -> Option<&Clip> {
+        self.interact.clip()
+    }
+
+    /// The text the window puts on the system clipboard, once per copy.
+    pub fn take_clipboard_text(&mut self) -> Option<String> {
+        self.interact.take_outgoing()
+    }
+
+    /// Before an edit of the open map's tags: the document is the map's,
+    /// and there is somewhere for the edit to go.
+    fn tag_gate(&mut self) -> Result<(), String> {
+        self.sync_tags();
+        if self.tag_browse.is_some() {
+            return Err(tag_browse::BROWSING.to_owned());
+        }
+        if let Some(why) = self.edit_refusal() {
+            self.edits.open_picker();
+            return Err(why.to_owned());
+        }
+        Ok(())
+    }
+
+    /// Run tag edits as one undo step named `label`: all of them, or none.
+    fn tag_step(
+        &mut self,
+        label: String,
+        edit: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.tag_gate()?;
+        let mark = self.tags.undo_len();
+        self.tags.seal();
+        if let Err(e) = edit(self) {
+            self.tags.rollback(mark);
+            return Err(e);
+        }
+        if self.tags.undo_len() > mark + 1 {
+            self.tags.squash(mark, label);
+        }
+        self.tags.seal();
+        self.push_tag_patches();
+        Ok(())
+    }
+
+    fn tag_edit(&mut self, action: TagAction) -> Result<(), String> {
+        match action {
+            TagAction::Write(w) => self.tags.write(w),
+            TagAction::Block { tag, pair, layout, op } => self.tags.block_op(tag, pair, &layout, &op),
+            TagAction::SetString { tag, address, text, label } => {
+                self.tags.set_string(tag, address, &text, &label)
+            }
+            _ => Err("not an edit of a field or a list".into()),
+        }
+    }
+
+    // --- Copy ---
+
+    fn copy_placements(&self) -> Result<Clip, String> {
+        let s = self.session.scenario().ok_or("no map is open")?;
+        let all = self.session.selection();
+        if all.is_empty() {
+            return Err("select a placement to copy".into());
+        }
+        let map = self.session.map_name().map(str::to_owned);
+        let mut objects = Vec::new();
+        for (kind, i) in all {
+            let entry = s
+                .block(kind)
+                .entry(i)
+                .ok_or_else(|| format!("no {kind:?} placement {i}"))?
+                .to_vec();
+            objects.push(ObjectClip { block: kind, entry, map: map.clone() });
+        }
+        Ok(Clip::Objects(objects))
+    }
+
+    fn copy_field(&self, tag: TagId, path: &str) -> Result<Clip, String> {
+        let (at, _, f) = tag_api::resolve(&self.tags, tag, path)?;
+        if let Kind::Block(child) = &f.kind {
+            let (n, first) = self
+                .tags
+                .block(tag, at + f.offset, child)
+                .ok_or("the list is outside the tag's address space")?;
+            let mut elements = Vec::new();
+            for i in 0..n {
+                elements.push(
+                    self.tags
+                        .read(tag, first + i * child.size, child.size)
+                        .ok_or("the list is outside the tag's address space")?,
+                );
+            }
+            return Ok(Clip::Block(BlockClip {
+                layout: child.name.clone(),
+                size: child.size,
+                elements,
+            }));
+        }
+        Ok(Clip::Field { name: f.name.clone(), value: tag_api::value(&self.tags, tag, at, &f) })
+    }
+
+    fn copy_element(&self, tag: TagId, path: &str) -> Result<Clip, String> {
+        split_element(path)?;
+        let (at, layout) = tag_api::field_element(&self.tags, tag, path)?;
+        let bytes = self
+            .tags
+            .read(tag, at, layout.size)
+            .ok_or("the element is outside the tag's address space")?;
+        Ok(Clip::Element(ElementClip { layout: layout.name.clone(), size: layout.size, bytes }))
+    }
+
+    /// The clip a source makes, with nothing changed yet.
+    fn clip_of(&mut self, source: &Source) -> Result<Clip, String> {
+        match source {
+            Source::Selection => self.copy_placements(),
+            Source::Placements(list) => {
+                self.select_placements(list)?;
+                self.copy_placements()
+            }
+            Source::Field { tag, path } => {
+                self.sync_tags();
+                self.copy_field(*tag, path)
+            }
+            Source::Element { tag, path } => {
+                self.sync_tags();
+                self.copy_element(*tag, path)
+            }
+            Source::Tag(asset) => {
+                super::assets::AssetId::parse(asset)?;
+                if !asset.starts_with("tag:") {
+                    return Err(format!("{asset} is not a tag: only a tag's path is copied"));
+                }
+                Ok(Clip::TagPath(asset.clone()))
+            }
+            Source::Text(text) => Ok(Clip::Text(text.clone())),
+        }
+    }
+
+    fn select_placements(&mut self, list: &[(BlockKind, usize)]) -> Result<(), String> {
+        let s = self.session.scenario().ok_or("no map is open")?;
+        if list.is_empty() {
+            return Err("no placement was named".into());
+        }
+        for &(kind, i) in list {
+            if i >= s.block(kind).len() {
+                return Err(format!("no {kind:?} placement {i}"));
+            }
+        }
+        self.session.select_many(list.to_vec());
+        Ok(())
+    }
+
+    /// Copy: the clip is held, and its text goes to the system clipboard.
+    pub fn clip_copy(&mut self, source: &Source) -> Result<String, String> {
+        let clip = self.clip_of(source)?;
+        let said = format!("copied {}", clip.summary());
+        self.interact.set(clip);
+        Ok(said)
+    }
+
+    /// Cut: copy, then take the placements or the element out as one undo
+    /// step. A field's value, a tag's path and text are not cut.
+    pub fn clip_cut(&mut self, source: &Source) -> Result<String, String> {
+        match source {
+            Source::Selection | Source::Placements(_) => {
+                let clip = self.clip_of(source)?;
+                if let Some(why) = self.session.remove_selection_refusal() {
+                    return Err(why.to_owned());
+                }
+                let n = self.session.remove_selection().map_err(|e| e.to_string())?;
+                self.interact.set(clip);
+                Ok(format!("cut {n} placement{}", if n == 1 { "" } else { "s" }))
+            }
+            Source::Element { tag, path } => {
+                let clip = self.clip_of(source)?;
+                let (list, index) = split_element(path)?;
+                let remove = tag_api::block(&self.tags, *tag, list, BlockOp::Remove(index))?;
+                self.tag_step(format!("cut {path}"), |app| app.tag_edit(remove))?;
+                self.interact.set(clip);
+                Ok(format!("cut {path}"))
+            }
+            Source::Field { .. } | Source::Tag(_) | Source::Text(_) => {
+                Err("only placements and list elements are cut: copy this instead".into())
+            }
+        }
+    }
+
+    // --- Paste ---
+
+    fn paste_objects(&mut self, objects: &[ObjectClip], at: Option<[f32; 3]>) -> Result<String, String> {
+        let at = at
+            .or(self.tool_options.pointer)
+            .unwrap_or(self.session.camera().target);
+        if !at.iter().all(|x| x.is_finite()) {
+            return Err("the paste point is not a finite position".into());
+        }
+        let s = self.session.scenario().ok_or("no map is open")?;
+        let here = self.session.map_name();
+        let mut counts: Vec<(BlockKind, usize)> = Vec::new();
+        for o in objects {
+            let def = scenario_edit::layout::block(o.block);
+            if o.entry.len() != def.stride as usize {
+                return Err(format!("the copied {} is not laid out as this map's are", def.label));
+            }
+            if def.role(Role::PaletteIndex).is_some() && o.map.as_deref() != here {
+                return Err(format!(
+                    "the {} placement was copied from {}: its palette entry names another object here",
+                    def.label,
+                    o.map.as_deref().unwrap_or("another map")
+                ));
+            }
+            match counts.iter_mut().find(|c| c.0 == o.block) {
+                Some(c) => c.1 += 1,
+                None => counts.push((o.block, 1)),
+            }
+        }
+        for &(kind, adding) in &counts {
+            if let Some(why) = s.add_refusal(kind) {
+                return Err(why.to_owned());
+            }
+            let b = s.block(kind);
+            let len = b.len() + adding;
+            if !self.session.allow_growth() && len > b.capacity() {
+                return Err(scenario_edit::GROWTH_REFUSAL.to_owned());
+            }
+            if scenario_edit::layout::block(kind).max_count.is_some_and(|m| len > m) {
+                return Err("the block is at the engine's entry limit".into());
+            }
+        }
+        let mut ops = Vec::new();
+        let mut placed: Vec<(BlockKind, usize)> = Vec::new();
+        for (o, entry) in objects.iter().zip(placed_at(objects, at)) {
+            let before = placed.iter().filter(|e| e.0 == o.block).count();
+            placed.push((o.block, s.block(o.block).len() + before));
+            ops.push(Op::Add { block: o.block, entry });
+        }
+        let n = ops.len();
+        let label = if n == 1 {
+            format!("paste {:?}", objects[0].block)
+        } else {
+            format!("paste {n} placements")
+        };
+        self.session
+            .apply(Command { label, ops, merge: None })
+            .map_err(|e| e.to_string())?;
+        self.session.select_many(placed);
+        Ok(format!(
+            "pasted {n} placement{} at {:.2}, {:.2}, {:.2}",
+            if n == 1 { "" } else { "s" },
+            at[0],
+            at[1],
+            at[2]
+        ))
+    }
+
+    /// Insert `elements` into the list at `list` of `tag`, the first at
+    /// index `at` (the end when none), as one undo step.
+    fn paste_elements(
+        &mut self,
+        tag: TagId,
+        list: &str,
+        at: Option<u32>,
+        layout: &str,
+        size: u32,
+        elements: &[Vec<u8>],
+    ) -> Result<String, String> {
+        self.sync_tags();
+        let (pair, child) = list_at(&self.tags, tag, list)?;
+        if child.name != layout || child.size != size {
+            return Err(format!(
+                "a {layout} element does not fit a list of {}",
+                child.name
+            ));
+        }
+        if elements.is_empty() {
+            return Err("the copied list has no elements".into());
+        }
+        let (n, _) = self
+            .tags
+            .block(tag, pair, &child)
+            .ok_or("the list is outside the tag's address space")?;
+        let first = at.unwrap_or(n);
+        if first > n {
+            return Err(format!("{list} has {n} elements: nothing is before {first}"));
+        }
+        if let Some(why) = self.tags.block_refusal(tag, pair, &child, &BlockOp::Insert(first)) {
+            return Err(why.to_owned());
+        }
+        let mut cleared = 0;
+        let count = elements.len();
+        let label = format!("paste {count} {layout}");
+        let cleared_in = &mut cleared;
+        self.tag_step(label, |app| {
+            for (k, bytes) in elements.iter().enumerate() {
+                let index = first + k as u32;
+                app.tags.block_op(tag, pair, &child, &BlockOp::Insert(index))?;
+                // The list may have moved to grown room: read where it is.
+                let (_, start) = app
+                    .tags
+                    .block(tag, pair, &child)
+                    .ok_or("the list is outside the tag's address space")?;
+                let mut bytes = bytes.clone();
+                *cleared_in += without_children(&child, &mut bytes);
+                app.tags.write(TagWrite {
+                    tag,
+                    address: start + index * child.size,
+                    bytes,
+                    label: format!("{layout} {index}"),
+                    merge: None,
+                })?;
+            }
+            Ok(())
+        })?;
+        let mut said = format!(
+            "pasted {count} {layout} element{} into {list}",
+            if count == 1 { "" } else { "s" }
+        );
+        if cleared > 0 {
+            said.push_str(&format!(
+                " ({cleared} nested list{} left empty: an element's children are not shared)",
+                if cleared == 1 { "" } else { "s" }
+            ));
+        }
+        Ok(said)
+    }
+
+    fn paste_value(&mut self, tag: TagId, path: &str, value: &Value) -> Result<String, String> {
+        self.sync_tags();
+        let set = tag_api::set_field(&self.tags, tag, path, value)?;
+        self.tag_step(format!("paste {path}"), |app| app.tag_edit(set))?;
+        Ok(format!("pasted {value} onto {path}"))
+    }
+
+    /// Paste the clip at `to`. `system` is the system clipboard's text as
+    /// the window read it.
+    pub fn clip_paste(&mut self, to: &PasteTo, system: Option<&str>) -> Result<String, String> {
+        if let Some(system) = system {
+            self.interact.sync_system(system);
+        }
+        let clip = self
+            .interact
+            .clip()
+            .cloned()
+            .ok_or("the clipboard is empty")?;
+        match (to, &clip) {
+            (PasteTo::Cursor(at), Clip::Objects(objects)) => self.paste_objects(objects, *at),
+            (PasteTo::Cursor(at), Clip::TagPath(asset)) => {
+                let at = at
+                    .or(self.tool_options.pointer)
+                    .unwrap_or(self.session.camera().target);
+                self.drop_apply(&Payload::Tag(asset.clone()), &Target::Viewport { at })
+            }
+            (PasteTo::Cursor(_), other) => Err(format!(
+                "the clipboard holds {}: the level takes placements and tags",
+                describe(other)
+            )),
+            (PasteTo::Field { tag, path }, Clip::Element(e)) => self.paste_elements(
+                *tag,
+                path,
+                None,
+                &e.layout,
+                e.size,
+                std::slice::from_ref(&e.bytes),
+            ),
+            (PasteTo::Field { tag, path }, Clip::Block(b)) => {
+                self.paste_elements(*tag, path, None, &b.layout, b.size, &b.elements)
+            }
+            (PasteTo::Field { tag, path }, Clip::TagPath(asset)) => {
+                self.sync_tags();
+                let t = asset_tag(&self.tags, asset)?;
+                let value = json!(format!("{}:{}", tags::defs::fourcc_text(t.group), t.name));
+                self.paste_value(*tag, path, &value)
+            }
+            (PasteTo::Field { tag, path }, Clip::Field { .. } | Clip::Text(_)) => {
+                let value = clip.value().ok_or("the clipboard holds no value")?;
+                self.paste_value(*tag, path, &value)
+            }
+            (PasteTo::Element { tag, path }, Clip::Element(e)) => {
+                let (list, index) = split_element(path)?;
+                self.paste_elements(
+                    *tag,
+                    list,
+                    Some(index),
+                    &e.layout,
+                    e.size,
+                    std::slice::from_ref(&e.bytes),
+                )
+            }
+            (PasteTo::Element { tag, path }, Clip::Block(b)) => {
+                let (list, index) = split_element(path)?;
+                self.paste_elements(*tag, list, Some(index), &b.layout, b.size, &b.elements)
+            }
+            (PasteTo::Field { .. } | PasteTo::Element { .. }, Clip::Objects(_)) => {
+                Err("the clipboard holds placements: they paste into the level".into())
+            }
+            (PasteTo::Element { .. }, other) => Err(format!(
+                "the clipboard holds {}: a list takes elements",
+                describe(other)
+            )),
+        }
+    }
+
+    /// Duplicate in place: the selected placements, or a list element
+    /// (the copy follows it). One undo step.
+    pub fn clip_duplicate(&mut self, source: &Source) -> Result<String, String> {
+        match source {
+            Source::Selection | Source::Placements(_) => {
+                if let Source::Placements(list) = source {
+                    self.select_placements(list)?;
+                }
+                if let Some(why) = self.session.duplicate_selection_refusal() {
+                    return Err(why.to_owned());
+                }
+                let copies = self
+                    .session
+                    .duplicate_selection()
+                    .map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "duplicated {} placement{}",
+                    copies.len(),
+                    if copies.len() == 1 { "" } else { "s" }
+                ))
+            }
+            Source::Element { tag, path } => {
+                self.sync_tags();
+                let (list, index) = split_element(path)?;
+                let copy = tag_api::block(&self.tags, *tag, list, BlockOp::Duplicate(index))?;
+                self.tag_step(format!("duplicate {path}"), |app| app.tag_edit(copy))?;
+                Ok(format!("duplicated {path}"))
+            }
+            Source::Field { .. } | Source::Tag(_) | Source::Text(_) => {
+                Err("only placements and list elements are duplicated".into())
+            }
+        }
+    }
+
+    /// [`Action::Clipboard`].
+    pub(super) fn run_clip(&mut self, action: ClipAction) {
+        let r = match action {
+            ClipAction::Copy(source) => self.clip_copy(&source),
+            ClipAction::Cut(source) => self.clip_cut(&source),
+            ClipAction::Paste { to, system } => self.clip_paste(&to, system.as_deref()),
+            ClipAction::Duplicate(source) => self.clip_duplicate(&source),
+            ClipAction::Clear => {
+                self.interact.clear();
+                Ok("cleared the clipboard".to_owned())
+            }
+        };
+        match r {
+            Ok(said) if said.is_empty() => {}
+            Ok(said) => self.info(said),
+            Err(why) => self.error(why),
+        }
+    }
+
+    // --- Drops ---
+
+    /// The block and slot a tag is placed by: a palette that lists it,
+    /// else a block whose entries name an item themselves.
+    fn place_slot(&self, t: &TagEntry) -> Result<(BlockKind, PlaceBy), String> {
+        let s = self.session.scenario().ok_or("no map is open")?;
+        for b in &s.blocks {
+            if b.def.role(Role::PaletteIndex).is_some()
+                && b.def.role(Role::Position).is_some()
+                && let Some(i) = b.palette.iter().position(|r| r.id == t.id)
+                && let Ok(i) = i16::try_from(i)
+            {
+                return Ok((b.def.kind, PlaceBy::Palette(i)));
+            }
+        }
+        if scenario_edit::layout::ITEM_GROUPS.contains(&t.group.0) {
+            for b in &s.blocks {
+                if b.def.role(Role::PaletteIndex).is_none()
+                    && b.def.role(Role::Position).is_some()
+                    && let Some(f) = b.def.fields.iter().find(|f| f.ty == FieldType::TagRef && f.editable)
+                {
+                    return Ok((b.def.kind, PlaceBy::Reference(f.offset)));
+                }
+            }
+        }
+        Err(format!(
+            "{} is in no palette of this level: the level places what its palettes list, and they \
+             are read from the map",
+            tag_tree::leaf(&t.name)
+        ))
+    }
+
+    fn reorder_refusal(&self, kind: BlockKind, from: usize, to: usize) -> Result<(), String> {
+        let s = self.session.scenario().ok_or("no map is open")?;
+        let def = scenario_edit::layout::block(kind);
+        let n = s.block(kind).len();
+        if from >= n || to >= n {
+            return Err(format!("{} has {n} entries", def.label));
+        }
+        if from == to {
+            return Err("it is already there".into());
+        }
+        if let Some(why) = s.remove_refusal(kind).or(def.add_refusal) {
+            return Err(why.to_owned());
+        }
+        if kind == BlockKind::NetgameFlags {
+            return Err(
+                "netgame flags keep their areas and labels by slot: they are not reordered".into(),
+            );
+        }
+        for i in from.min(to)..n {
+            if !s.names_of(kind, i).is_empty() {
+                return Err(format!(
+                    "{} {i} has a scenario object name: a reorder would take the name off it",
+                    def.label
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Entry `from` of a block takes slot `to`; the entries between move
+    /// one slot. One undo step.
+    fn move_entry(&mut self, kind: BlockKind, from: usize, to: usize) -> Result<String, String> {
+        self.reorder_refusal(kind, from, to)?;
+        let s = self.session.scenario().ok_or("no map is open")?;
+        let block = s.block(kind);
+        let n = block.len();
+        let lo = from.min(to);
+        let mut ops = Vec::new();
+        // The tail comes off from the end (a swap-remove of the last entry
+        // moves nothing) and goes back in its new order.
+        for index in (lo..n).rev() {
+            ops.push(Op::Remove { block: kind, index });
+        }
+        for i in moved_order(n, from, to) {
+            let entry = block.entry(i).ok_or("the block changed")?.to_vec();
+            ops.push(Op::Add { block: kind, entry });
+        }
+        self.session
+            .apply(Command { label: format!("move {kind:?} {from} to {to}"), ops, merge: None })
+            .map_err(|e| e.to_string())?;
+        self.session.select(Some((kind, to)));
+        Ok(format!("moved {kind:?} {from} to {to}"))
+    }
+
+    /// Element `from` of the list at `list` takes slot `to`: one write of
+    /// the elements between, one undo step.
+    fn move_element(&mut self, tag: TagId, list: &str, from: u32, to: u32) -> Result<String, String> {
+        self.sync_tags();
+        let (pair, child) = list_at(&self.tags, tag, list)?;
+        let (n, first) = self
+            .tags
+            .block(tag, pair, &child)
+            .ok_or("the list is outside the tag's address space")?;
+        if from >= n || to >= n {
+            return Err(format!("{list} has {n} elements"));
+        }
+        if from == to {
+            return Err("it is already there".into());
+        }
+        let (lo, hi) = (from.min(to), from.max(to));
+        let bytes = self
+            .tags
+            .read(tag, first + lo * child.size, (hi - lo + 1) * child.size)
+            .ok_or("the list is outside the tag's address space")?;
+        let write = TagAction::Write(TagWrite {
+            tag,
+            address: first + lo * child.size,
+            bytes: moved_elements(&bytes, child.size as usize, from, to),
+            label: format!("{list}: {from} to {to}"),
+            merge: None,
+        });
+        self.tag_step(format!("move {list} {from} to {to}"), |app| app.tag_edit(write))?;
+        Ok(format!("moved {list}[{from}] to {to}"))
+    }
+
+    fn placements_layer(list: &[(BlockKind, usize)], layer: LayerId) -> Result<(), String> {
+        for &(kind, _) in list {
+            if LayerId::Placement(kind) != layer && LayerId::gameplay(kind) != Some(layer) {
+                return Err(format!(
+                    "a {} placement is on the {} layer, not {}: a layer is the placement's block, \
+                     and a placement does not change block",
+                    scenario_edit::layout::block(kind).label,
+                    LayerId::Placement(kind).label(),
+                    layer.label()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// What dropping `payload` on `target` would do, or why it is
+    /// refused. Reads only: the tag document is as the last frame (or
+    /// `drop.check`) synced it.
+    pub fn drop_check(&self, payload: &Payload, target: &Target) -> Result<String, String> {
+        match (payload, target) {
+            (Payload::Files(files), _) => {
+                if files.is_empty() {
+                    return Err("no file was dropped".into());
+                }
+                let mut does = Vec::new();
+                for file in files {
+                    does.push(FileDrop::of(file).does(file)?);
+                }
+                Ok(does.join("; "))
+            }
+            (Payload::Tag(_), Target::Field { .. } | Target::List { .. })
+            | (Payload::Element { .. }, Target::Element { .. }) => {
+                doc_drop_check(&self.tags, payload, target)
+            }
+            (Payload::Tag(asset), Target::Viewport { at }) => {
+                if !at.iter().all(|x| x.is_finite()) {
+                    return Err("the drop point is not a finite position".into());
+                }
+                let t = asset_tag(&self.tags, asset)?;
+                let (kind, _) = self.place_slot(t)?;
+                if let Some(why) = self.session.add_refusal(kind) {
+                    return Err(why.to_owned());
+                }
+                Ok(format!(
+                    "place {} in {}",
+                    tag_tree::leaf(&t.name),
+                    scenario_edit::layout::block(kind).label
+                ))
+            }
+            (Payload::Tag(_), _) => Err(
+                "a tag drops on a reference field, on a list of references or on the viewport"
+                    .into(),
+            ),
+            (Payload::Element { .. }, _) => {
+                Err("a list element drops on another element of its list".into())
+            }
+            (Payload::Placements(list), Target::Placement(kind, to)) => {
+                let [(from_kind, from)] = list[..] else {
+                    return Err("one placement is reordered at a time".into());
+                };
+                if from_kind != *kind {
+                    return Err(format!(
+                        "a {} placement stays in its block: it does not become a {}",
+                        scenario_edit::layout::block(from_kind).label,
+                        scenario_edit::layout::block(*kind).label
+                    ));
+                }
+                self.reorder_refusal(*kind, from, *to)?;
+                Ok(format!("move {} {from} to {to}", scenario_edit::layout::block(*kind).label))
+            }
+            (Payload::Placements(list), Target::Layer(layer)) => {
+                if list.is_empty() {
+                    return Err("no placement is dragged".into());
+                }
+                Self::placements_layer(list, *layer)?;
+                Ok(format!("show the {} layer", layer.label()))
+            }
+            (Payload::Placements(_), _) => {
+                Err("placements drop on a Scene row of their block, or on their layer".into())
+            }
+        }
+    }
+
+    /// Run a drop: what [`Self::drop_check`] said, as one undo step. The
+    /// line for the status bar (empty when the edit logged its own).
+    pub fn drop_apply(&mut self, payload: &Payload, target: &Target) -> Result<String, String> {
+        if !matches!(payload, Payload::Files(_) | Payload::Placements(_)) {
+            self.sync_tags();
+        }
+        self.drop_check(payload, target)?;
+        match (payload, target) {
+            (Payload::Files(files), target) => {
+                let package = match target {
+                    Target::Window { package } => package.clone(),
+                    _ => None,
+                };
+                for file in files {
+                    match FileDrop::of(file) {
+                        FileDrop::Item(_) | FileDrop::Source => self.run(Action::DropFile {
+                            file: file.clone(),
+                            package: package.clone(),
+                        }),
+                        FileDrop::Variant => {
+                            self.run(Action::ImportVariantFile(file.clone()));
+                            self.run(Action::Show(Surface::Variants));
+                        }
+                        FileDrop::Refused(why) => return Err(why),
+                    }
+                }
+                Ok(String::new())
+            }
+            (Payload::Tag(asset), Target::Field { tag, path }) => {
+                let t = asset_tag(&self.tags, asset)?;
+                let value = json!(format!("{}:{}", tags::defs::fourcc_text(t.group), t.name));
+                let set = tag_api::set_field(&self.tags, *tag, path, &value)?;
+                self.tag_step(format!("drop onto {path}"), |app| app.tag_edit(set))?;
+                Ok(format!("set {path} to {value}"))
+            }
+            (Payload::Tag(asset), Target::Viewport { at }) => {
+                let t = asset_tag(&self.tags, asset)?;
+                let (group, id) = (t.group, t.id);
+                let name = tag_tree::leaf(&t.name).to_owned();
+                let (kind, by) = self.place_slot(t)?;
+                let s = self.session.scenario().ok_or("no map is open")?;
+                let mut entry = s.new_entry(kind, None, Some(*at)).map_err(|e| e.to_string())?;
+                match by {
+                    PlaceBy::Palette(i) => {
+                        let f = scenario_edit::layout::block(kind)
+                            .role(Role::PaletteIndex)
+                            .ok_or("the block has no palette")?;
+                        let o = f.offset as usize;
+                        entry[o..o + 2].copy_from_slice(&i.to_le_bytes());
+                    }
+                    PlaceBy::Reference(offset) => {
+                        let o = offset as usize;
+                        entry[o..o + 4].copy_from_slice(&group.as_u32().to_le_bytes());
+                        entry[o + 4..o + 8].copy_from_slice(&id.0.to_le_bytes());
+                    }
+                }
+                let index = s.block(kind).len();
+                let mut command = Command::add(kind, entry);
+                command.label = format!("place {name}");
+                self.session.apply(command).map_err(|e| e.to_string())?;
+                self.session.select(Some((kind, index)));
+                Ok(format!(
+                    "placed {name} as {kind:?} {index} at {:.2}, {:.2}, {:.2}",
+                    at[0], at[1], at[2]
+                ))
+            }
+            (Payload::Tag(asset), Target::List { tag, path }) => {
+                let t = asset_tag(&self.tags, asset)?;
+                let (group, id) = (t.group, t.id);
+                let name = tag_tree::leaf(&t.name).to_owned();
+                let (pair, child) = list_at(&self.tags, *tag, path)?;
+                let field = list_reference(&self.tags, &child, t)
+                    .ok_or("the list's elements take no such reference")?;
+                let tag = *tag;
+                self.tag_step(format!("add {name} to {path}"), |app| {
+                    app.tags.block_op(tag, pair, &child, &BlockOp::Add)?;
+                    let (n, start) = app
+                        .tags
+                        .block(tag, pair, &child)
+                        .ok_or("the list is outside the tag's address space")?;
+                    let mut bytes = group.as_u32().to_le_bytes().to_vec();
+                    bytes.extend_from_slice(&id.0.to_le_bytes());
+                    app.tags.write(TagWrite {
+                        tag,
+                        address: start + (n - 1) * child.size + field.offset,
+                        bytes,
+                        label: field.name.clone(),
+                        merge: None,
+                    })
+                })?;
+                Ok(format!("added {name} to {path}"))
+            }
+            (Payload::Element { tag, path }, Target::Element { path: to, .. }) => {
+                let (list, from) = split_element(path)?;
+                let (_, to) = split_element(to)?;
+                self.move_element(*tag, list, from, to)
+            }
+            (Payload::Placements(list), Target::Placement(kind, to)) => {
+                let [(_, from)] = list[..] else {
+                    return Err("one placement is reordered at a time".into());
+                };
+                self.move_entry(*kind, from, *to)
+            }
+            (Payload::Placements(list), Target::Layer(layer)) => {
+                let mut layers = self.layers.clone();
+                layers.set(*layer, true);
+                self.run(Action::SetLayers(layers));
+                self.session.select_many(list.clone());
+                Ok(format!("showing the {} layer", layer.label()))
+            }
+            _ => Err("nothing takes that drop".into()),
+        }
+    }
+
+    /// [`Action::Drop`].
+    pub(super) fn run_drop(&mut self, payload: Payload, target: Target) {
+        match self.drop_apply(&payload, &target) {
+            Ok(said) if said.is_empty() => {}
+            Ok(said) => self.info(said),
+            Err(why) => self.error(why),
+        }
+    }
+
+    /// The tool whose unsaved edits a drop would lose: a dropped map
+    /// replaces the open one, a dropped variant the open variant.
+    pub(super) fn drop_discards(&self, payload: &Payload) -> Option<ToolKind> {
+        let Payload::Files(files) = payload else {
+            return None;
+        };
+        files.iter().find_map(|file| match FileDrop::of(file) {
+            FileDrop::Source => [ToolKind::Scenario, ToolKind::Textures]
+                .into_iter()
+                .find(|t| self.tool_dirty(*t)),
+            FileDrop::Variant => {
+                self.tool_dirty(ToolKind::Variants).then_some(ToolKind::Variants)
+            }
+            FileDrop::Item(_) | FileDrop::Refused(_) => None,
+        })
+    }
+
+    // --- Stepping out, and the Scene list's rows ---
+
+    /// [`Action::StepOut`]: leave the innermost thing. Edit mode first,
+    /// then the selection (placements, a volume), then the picked BSP
+    /// area. With nothing to leave, nothing happens.
+    pub(super) fn step_out(&mut self) {
+        if let Some(target) = self.modeling.session.active {
+            return self.run(Action::Model(super::modeling::ModelAction::Close(target)));
+        }
+        if self.session.selected().is_some() || !self.session.selection().is_empty() {
+            return self.run(Action::Select(None));
+        }
+        if self.session.selected_volume().is_some() {
+            return self.run(Action::SelectVolume(None));
+        }
+        if self.areas.selected.is_some() {
+            self.run(Action::Area(super::bsp_areas::AreaAction::Select(None)));
+        }
+    }
+
+    /// The row of the Scene list `step` rows from the primary selection,
+    /// in its block (`-1` the one above); none at the block's end.
+    pub fn row_step(&self, step: i32) -> Option<(BlockKind, usize)> {
+        let (kind, index) = self.session.selected()?;
+        let n = self.session.scenario()?.block(kind).len();
+        let to = index.checked_add_signed(step as isize)?;
+        (to < n).then_some((kind, to))
+    }
+}
+
+/// A clip in a refusal's words.
+fn describe(clip: &Clip) -> String {
+    match clip {
+        Clip::Objects(_) => "placements".into(),
+        Clip::Element(e) => format!("a {} element", e.layout),
+        Clip::Block(b) => format!("a list of {}", b.layout),
+        Clip::Field { name, .. } => format!("the value of {name}"),
+        Clip::TagPath(_) => "a tag's path".into(),
+        Clip::Text(_) => "text".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn object(block: BlockKind, at: [f32; 3]) -> ObjectClip {
+        let def = scenario_edit::layout::block(block);
+        let mut entry = vec![0u8; def.stride as usize];
+        // A byte that is no part of the position, to see it kept.
+        *entry.last_mut().unwrap() = 0x5a;
+        set_entry_position(block, &mut entry, at);
+        ObjectClip { block, entry, map: Some("example".into()) }
+    }
+
+    fn clips() -> Vec<Clip> {
+        vec![
+            Clip::Objects(vec![
+                object(BlockKind::Weapons, [1.0, 2.0, 3.0]),
+                object(BlockKind::Scenery, [-4.5, 0.25, 9.0]),
+            ]),
+            Clip::Element(ElementClip { layout: "parts".into(), size: 4, bytes: vec![1, 2, 0xfe, 0xff] }),
+            Clip::Block(BlockClip {
+                layout: "parts".into(),
+                size: 2,
+                elements: vec![vec![1, 2], vec![3, 4], vec![0, 0xff]],
+            }),
+            Clip::Field { name: "speed".into(), value: json!(1.5) },
+            Clip::Field { name: "flags".into(), value: json!(["loud", "quiet"]) },
+            Clip::Field { name: "item".into(), value: json!("itmc:objects\\test\\kit") },
+            Clip::TagPath("tag:weap:objects\\weapons\\rifle".into()),
+            Clip::Text("two\nlines".into()),
+        ]
+    }
+
+    #[test]
+    fn every_clip_round_trips_through_its_json() {
+        for clip in clips() {
+            let json = clip.to_json();
+            assert_eq!(json[ENVELOPE], 1, "{json}");
+            assert_eq!(json["kind"], clip.kind());
+            assert_eq!(Clip::from_json(&json), Ok(clip.clone()), "{json}");
+            // And as text on the way: what the API hands back parses again.
+            let again: Value = serde_json::from_str(&json.to_string()).unwrap();
+            assert_eq!(Clip::from_json(&again), Ok(clip));
+        }
+        assert!(Clip::from_json(&json!({"kind": "sprocket"})).is_err());
+        assert!(Clip::from_json(&json!({"kind": "element", "layout": "p", "size": 2, "bytes": "zz"})).is_err());
+    }
+
+    #[test]
+    fn placements_elements_and_lists_round_trip_through_the_system_clipboard() {
+        for clip in clips() {
+            let text = clip.to_text();
+            match &clip {
+                Clip::Objects(_) | Clip::Element(_) | Clip::Block(_) | Clip::TagPath(_) | Clip::Text(_) => {
+                    assert_eq!(Clip::from_text(&text), clip, "{text}");
+                }
+                // A field's value is plain text outside Studio; read back,
+                // it is text that gives a field the same value.
+                Clip::Field { value, .. } => {
+                    let back = Clip::from_text(&text);
+                    assert!(matches!(back, Clip::Text(_)), "{back:?}");
+                    assert_eq!(back.value().as_ref(), Some(value), "{text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn text_from_another_program_is_text_a_tag_or_a_value() {
+        assert_eq!(Clip::from_text("hello there"), Clip::Text("hello there".into()));
+        assert_eq!(
+            Clip::from_text(" tag:bitm:ui\\hud\\cross \n"),
+            Clip::TagPath("tag:bitm:ui\\hud\\cross".into())
+        );
+        // Not an asset id: a sentence that starts like one, JSON that is
+        // not an envelope, and an envelope that does not read.
+        assert_eq!(Clip::from_text("tag: you are it"), Clip::Text("tag: you are it".into()));
+        assert_eq!(Clip::from_text("{\"a\":1}"), Clip::Text("{\"a\":1}".into()));
+        let broken = "{\"h2studio\":1,\"kind\":\"element\"}";
+        assert_eq!(Clip::from_text(broken), Clip::Text(broken.into()));
+        // Text gives a field a number, a list or a bare string.
+        assert_eq!(Clip::Text(" 2.5 ".into()).value(), Some(json!(2.5)));
+        assert_eq!(Clip::Text("[1,2,3]".into()).value(), Some(json!([1, 2, 3])));
+        assert_eq!(Clip::Text("auto".into()).value(), Some(json!("auto")));
+        assert_eq!(Clip::Text("null".into()).value(), Some(Value::Null));
+        assert_eq!(Clip::TagPath("tag:weap:x".into()).value(), None);
+    }
+
+    #[test]
+    fn the_clipboard_takes_outside_text_once_and_keeps_its_own_clip() {
+        let mut board = Interact::default();
+        let clip = clips().remove(0);
+        board.set(clip.clone());
+        let text = board.take_outgoing().expect("the copy goes to the system clipboard");
+        assert_eq!(board.take_outgoing(), None, "once");
+        // The window reads back what it put there: the clip stays typed.
+        board.sync_system(&text);
+        assert_eq!(board.clip(), Some(&clip));
+        // Another program copied since: its text is the clip now.
+        board.sync_system("from elsewhere");
+        assert_eq!(board.clip(), Some(&Clip::Text("from elsewhere".into())));
+        assert_eq!(board.take_outgoing(), None, "nothing to write back");
+        // An empty system clipboard changes nothing.
+        board.sync_system("");
+        assert_eq!(board.clip(), Some(&Clip::Text("from elsewhere".into())));
+        board.clear();
+        assert_eq!(board.clip(), None);
+    }
+
+    #[test]
+    fn pasted_placements_keep_their_layout_about_the_cursor() {
+        let objects = vec![
+            object(BlockKind::Weapons, [0.0, 0.0, 1.0]),
+            object(BlockKind::Weapons, [2.0, 4.0, 1.0]),
+        ];
+        let placed = placed_at(&objects, [10.0, 10.0, 5.0]);
+        let at = |i: usize| entry_position(BlockKind::Weapons, &placed[i]).unwrap();
+        // The middle (1, 2, 1) goes to the cursor; each keeps its offset.
+        assert_eq!(at(0), [9.0, 8.0, 5.0]);
+        assert_eq!(at(1), [11.0, 12.0, 5.0]);
+        // Nothing else of the entry changes.
+        assert_eq!(placed[0].last(), Some(&0x5a));
+        assert_eq!(placed[0].len(), objects[0].entry.len());
+        // One placement lands on the cursor itself.
+        let one = placed_at(&objects[..1], [3.0, 2.0, 1.0]);
+        assert_eq!(entry_position(BlockKind::Weapons, &one[0]), Some([3.0, 2.0, 1.0]));
+    }
+
+    #[test]
+    fn a_reorder_moves_one_and_shifts_the_rest() {
+        // Entry 1 to slot 3 of five: the tail from 1 is 2, 3, 1, 4.
+        assert_eq!(moved_order(5, 1, 3), [2, 3, 1, 4]);
+        // Entry 3 to slot 1: 3, 1, 2, 4.
+        assert_eq!(moved_order(5, 3, 1), [3, 1, 2, 4]);
+        assert_eq!(moved_order(2, 0, 1), [1, 0]);
+        // The same on a list's bytes, two bytes an element.
+        let bytes = [10, 11, 20, 21, 30, 31];
+        assert_eq!(moved_elements(&bytes, 2, 0, 2), [20, 21, 30, 31, 10, 11]);
+        assert_eq!(moved_elements(&bytes, 2, 2, 0), [30, 31, 10, 11, 20, 21]);
+    }
+
+    #[test]
+    fn an_elements_path_ends_with_its_index() {
+        assert_eq!(split_element("parts[1]"), Ok(("parts", 1)));
+        assert_eq!(split_element("parts[0].bones[12]"), Ok(("parts[0].bones", 12)));
+        assert!(split_element("parts").is_err());
+        assert!(split_element("parts[x]").is_err());
+    }
+
+    #[test]
+    fn a_dropped_file_is_imported_opened_or_refused_with_a_reason() {
+        let of = |f: &str| FileDrop::of(Path::new(f));
+        assert_eq!(of("boing.wav"), FileDrop::Item(DropKind::Sound));
+        assert_eq!(of("icon.PNG"), FileDrop::Item(DropKind::Bitmap));
+        assert_eq!(of("pogo.yaml"), FileDrop::Item(DropKind::Model));
+        assert_eq!(of("slayer pro.h2variant"), FileDrop::Variant);
+        assert_eq!(of("lockout.map"), FileDrop::Source);
+        assert_eq!(of("halo2.iso"), FileDrop::Source);
+        assert_eq!(of("/games/maps"), FileDrop::Source);
+        for (file, word) in [("crate.obj", ".obj"), ("walk.glb", "animation"), ("notes.docx", ".docx")] {
+            match of(file) {
+                FileDrop::Refused(why) => assert!(why.contains(word), "{why}"),
+                other => panic!("{file}: {other:?}"),
+            }
+        }
+        let wav = Path::new("/tmp/boing.wav");
+        assert_eq!(FileDrop::of(wav).does(wav), Ok("import boing.wav as a sound item".into()));
+        assert!(FileDrop::of(Path::new("a.obj")).does(Path::new("a.obj")).is_err());
+    }
+
+    #[test]
+    fn a_placement_drops_on_its_own_layer_only() {
+        let weapon = [(BlockKind::Weapons, 0)];
+        assert!(App::placements_layer(&weapon, LayerId::Placement(BlockKind::Weapons)).is_ok());
+        let why = App::placements_layer(&weapon, LayerId::Placement(BlockKind::Vehicles)).unwrap_err();
+        assert!(why.contains("does not change block"), "{why}");
+        // A spawn point is on its block's layer and on Spawn points.
+        let spawn = [(BlockKind::StartingLocations, 2)];
+        assert!(App::placements_layer(&spawn, LayerId::SpawnPoints).is_ok());
+        assert!(App::placements_layer(&spawn, LayerId::Placement(BlockKind::StartingLocations)).is_ok());
+        assert!(App::placements_layer(&spawn, LayerId::Structure).is_err());
+    }
+}

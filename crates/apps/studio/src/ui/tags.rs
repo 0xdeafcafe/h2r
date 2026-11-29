@@ -494,6 +494,7 @@ pub fn fields(
     // Show unnamed fields together.
     let mut settings = st.panel.settings.clone();
     ui.set_next_item_width(fields::LABEL);
+    super::interact::find_here(ui, super::interact::Panel::Fields);
     ui.input_text("##field-search", &mut settings.search)
         .hint(format!("{} Search fields", icon::SEARCH))
         .build();

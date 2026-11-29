@@ -1,0 +1,478 @@
+//! The window's side of interaction (docs/editor/studio-redesign.md,
+//! "Interaction"): what is being dragged, which panel has the keyboard,
+//! the keys pressed as chords of the shortcut table, the system
+//! clipboard, and the Cmd+/ sheet. The edits themselves are
+//! `app::interact`'s; this file turns a drag let go and a key pressed
+//! into `Action::Drop` and `Action::Clipboard`.
+//!
+//! A drag is one Dear ImGui payload type ([`DRAG`]) with no bytes: what
+//! is dragged is kept here as a [`Payload`], the same value `drop.check`
+//! takes, so a row checks a drop with `App::drop_check` and the window
+//! and the agent API refuse for the same reason.
+use std::cell::RefCell;
+use std::ffi::{CStr, CString};
+
+use dear_imgui_rs::{Condition, DragDropTargetFlags, FocusedFlags, Key, Ui, sys};
+use map::TagId;
+
+use crate::app::Action;
+use crate::app::interact::{Payload, Target};
+use crate::app::shortcuts::{self, Chord, Context, Run};
+use crate::theme;
+
+/// The Dear ImGui payload type of every Studio drag.
+const DRAG: &str = "h2studio";
+
+/// A panel whose focus picks the keys' context and whose search box
+/// Cmd+F goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Panel {
+    Outliner,
+    Browser,
+    Fields,
+    Tags,
+    Scripts,
+}
+
+/// The field last clicked in a field panel: what Cmd+C, Cmd+V, Cmd+X and
+/// Cmd+D act on there.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FieldPick {
+    pub tag: TagId,
+    /// The `tag.set` path.
+    pub path: String,
+    /// The field is a list.
+    pub list: bool,
+}
+
+#[derive(Default)]
+struct State {
+    /// What is being dragged.
+    drag: Option<Payload>,
+    /// A drag source was drawn this frame.
+    dragging: bool,
+    /// The panel whose window has the focus, as this frame's windows say.
+    focus: Option<Panel>,
+    /// The same, of the frame before (whole).
+    focused: Option<Panel>,
+    /// The panel whose search box takes the keyboard, and the frames the
+    /// request has left.
+    find: Option<(Panel, u8)>,
+    field: Option<FieldPick>,
+    /// The context the keys went to this frame.
+    context: Option<Context>,
+    sheet: bool,
+    /// Files from the Finder are over the window.
+    files: bool,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
+fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    STATE.with(|s| f(&mut s.borrow_mut()))
+}
+
+/// Start a frame: last frame's focus is whole, a drag whose source is no
+/// longer drawn has one more frame (the frame it is let go in) and ends.
+/// While a menu or a popup is open (`popup`) the panel that had the focus
+/// before it keeps the keys' context, so the Edit menu's Copy is that
+/// panel's.
+pub(crate) fn begin_frame(popup: bool) {
+    with(|s| {
+        match s.focus.take() {
+            Some(panel) => s.focused = Some(panel),
+            None if popup => {}
+            None => s.focused = None,
+        }
+        if !s.dragging {
+            s.drag = None;
+        }
+        s.dragging = false;
+        s.find = match s.find {
+            Some((panel, left)) if left > 0 => Some((panel, left - 1)),
+            _ => None,
+        };
+    });
+}
+
+/// Say the window being drawn is `panel`'s: it has the keys' context
+/// while it, or a child of it, has the focus.
+pub(crate) fn panel(ui: &Ui, panel: Panel) {
+    if ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) {
+        with(|s| s.focus = Some(panel));
+    }
+}
+
+/// The panel that had the focus last frame.
+pub(crate) fn focused() -> Option<Panel> {
+    with(|s| s.focused)
+}
+
+/// The context the keys go to this frame, for the menus.
+pub(crate) fn set_context(context: Context) {
+    with(|s| s.context = Some(context));
+}
+
+pub(crate) fn context() -> Context {
+    with(|s| s.context).unwrap_or(Context::Global)
+}
+
+/// Cmd+F: `panel`'s search box takes the keyboard when it is next drawn.
+pub(crate) fn find(panel: Panel) {
+    with(|s| s.find = Some((panel, 3)));
+}
+
+/// Before a panel's search box: give it the keyboard if Cmd+F asked.
+pub(crate) fn find_here(ui: &Ui, panel: Panel) {
+    let asked = with(|s| match s.find {
+        Some((p, _)) if p == panel => {
+            s.find = None;
+            true
+        }
+        _ => false,
+    });
+    if asked {
+        ui.set_keyboard_focus_here();
+    }
+}
+
+/// A field panel's label was clicked.
+pub(crate) fn pick_field(tag: TagId, path: &str, list: bool) {
+    with(|s| s.field = Some(FieldPick { tag, path: path.to_owned(), list }));
+}
+
+pub(crate) fn picked_field() -> Option<FieldPick> {
+    with(|s| s.field.clone())
+}
+
+/// What is being dragged, if anything is.
+pub(crate) fn dragged() -> Option<Payload> {
+    with(|s| s.drag.clone())
+}
+
+/// After an item: it can be dragged. `payload` is asked for once the drag
+/// starts; `label` is the line that follows the cursor.
+pub(crate) fn drag_source(ui: &Ui, label: &str, payload: impl FnOnce() -> Payload) {
+    let Some(tip) = ui.drag_drop_source_config(DRAG).begin() else {
+        return;
+    };
+    ui.text(label);
+    tip.end();
+    with(|s| {
+        if s.drag.is_none() {
+            s.drag = Some(payload());
+        }
+        s.dragging = true;
+    });
+}
+
+fn outline(ui: &Ui, colour: [f32; 4]) {
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    ui.get_foreground_draw_list()
+        .add_rect(min, max, colour)
+        .rounding(2.0)
+        .thickness(2.0)
+        .build();
+}
+
+/// After an item: it takes a drop. `target` says what the item is for
+/// the payload dragged (none: not for this kind of payload, and the item
+/// shows nothing); `check` is what the drop would do or why it is
+/// refused. While the drag is over the item it is outlined, green with
+/// what the drop does or red with the refusal; let go, the drop is
+/// returned to run (a refused one too: the app refuses it with the same
+/// reason, in the status bar).
+pub(crate) fn drop_target(
+    ui: &Ui,
+    target: impl FnOnce(&Payload) -> Option<Target>,
+    check: impl FnOnce(&Payload, &Target) -> Result<String, String>,
+) -> Option<Action> {
+    let payload = dragged()?;
+    let slot = ui.drag_drop_target()?;
+    let mut out = None;
+    if let Some(target) = target(&payload) {
+        let flags = DragDropTargetFlags::BEFORE_DELIVERY | DragDropTargetFlags::NO_DRAW_DEFAULT_RECT;
+        if let Some(hit) = slot.accept_payload_empty(DRAG, flags) {
+            match check(&payload, &target) {
+                Ok(does) => {
+                    outline(ui, theme::OK);
+                    ui.tooltip_text(does);
+                }
+                Err(why) => {
+                    outline(ui, theme::ERROR);
+                    ui.tooltip_text(format!("{} {why}", theme::icon::ALERT));
+                }
+            }
+            if hit.delivery {
+                out = Some(Action::Drop { payload, target });
+            }
+        }
+    }
+    slot.pop();
+    out
+}
+
+/// A drag is over the last item (a button that opens what the drop goes
+/// on, which its own hover does not see while something is dragged).
+pub(crate) fn dragging_over(ui: &Ui, kind: impl FnOnce(&Payload) -> bool) -> bool {
+    let Some(payload) = dragged() else {
+        return false;
+    };
+    if !kind(&payload) {
+        return false;
+    }
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    let m = ui.io().mouse_pos();
+    m[0] >= min[0] && m[0] < max[0] && m[1] >= min[1] && m[1] < max[1]
+}
+
+// --- Files from the Finder ---
+
+/// Files are over the window, or left it (the window's own events).
+pub fn files_hover(on: bool) {
+    with(|s| s.files = on);
+}
+
+/// The whole-window outline while files from the Finder are over it.
+pub(crate) fn files_overlay(ui: &Ui) {
+    if !with(|s| s.files) {
+        return;
+    }
+    let size = ui.io().display_size();
+    let list = ui.get_foreground_draw_list();
+    list.add_rect([3.0, 3.0], [size[0] - 3.0, size[1] - 3.0], theme::ACCENT)
+        .rounding(6.0)
+        .thickness(3.0)
+        .build();
+    let text = "Drop to import: .wav, .png, a model .yaml, .h2variant, or a map, disc image or folder to open";
+    let w = ui.calc_text_size(text)[0];
+    let at = [(size[0] - w) / 2.0, size[1] - 48.0];
+    list.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], theme::STATUS_BG)
+        .filled(true)
+        .rounding(4.0)
+        .build();
+    list.add_text(at, theme::TEXT, text);
+}
+
+// --- The system clipboard ---
+
+/// The system clipboard's text.
+pub(crate) fn system_text(ui: &Ui) -> Option<String> {
+    ui.with_bound_context(|| {
+        // SAFETY: the clipboard backend's NUL-terminated result is copied
+        // while the context is bound, before the next clipboard call.
+        let ptr = unsafe { sys::igGetClipboardText() };
+        if ptr.is_null() {
+            return None;
+        }
+        Some(unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned())
+    })
+    .filter(|s| !s.is_empty())
+}
+
+/// Put `text` on the system clipboard.
+pub(crate) fn set_system_text(ui: &Ui, text: &str) {
+    if let Ok(text) = CString::new(text.replace('\0', "")) {
+        // SAFETY: the owned C string outlives the synchronous clipboard call.
+        ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
+    }
+}
+
+// --- Keys ---
+
+/// The Dear ImGui key a table row names.
+pub(crate) fn key_of(name: &str) -> Option<Key> {
+    Some(match name {
+        "A" => Key::A,
+        "B" => Key::B,
+        "C" => Key::C,
+        "D" => Key::D,
+        "E" => Key::E,
+        "F" => Key::F,
+        "G" => Key::G,
+        "H" => Key::H,
+        "I" => Key::I,
+        "J" => Key::J,
+        "K" => Key::K,
+        "L" => Key::L,
+        "M" => Key::M,
+        "N" => Key::N,
+        "O" => Key::O,
+        "P" => Key::P,
+        "Q" => Key::Q,
+        "R" => Key::R,
+        "S" => Key::S,
+        "T" => Key::T,
+        "U" => Key::U,
+        "V" => Key::V,
+        "W" => Key::W,
+        "X" => Key::X,
+        "Y" => Key::Y,
+        "Z" => Key::Z,
+        "0" => Key::Key0,
+        "1" => Key::Key1,
+        "2" => Key::Key2,
+        "3" => Key::Key3,
+        "4" => Key::Key4,
+        "5" => Key::Key5,
+        "6" => Key::Key6,
+        "7" => Key::Key7,
+        "8" => Key::Key8,
+        "9" => Key::Key9,
+        "Enter" => Key::Enter,
+        "Delete" => Key::Delete,
+        "Backspace" => Key::Backspace,
+        "Escape" => Key::Escape,
+        "Tab" => Key::Tab,
+        "Space" => Key::Space,
+        "Home" => Key::Home,
+        "Left" => Key::LeftArrow,
+        "Right" => Key::RightArrow,
+        "Up" => Key::UpArrow,
+        "Down" => Key::DownArrow,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
+        "F2" => Key::F2,
+        "F5" => Key::F5,
+        "F12" => Key::F12,
+        "/" => Key::Slash,
+        "." => Key::Period,
+        "[" => Key::LeftBracket,
+        "]" => Key::RightBracket,
+        "=" => Key::Equal,
+        "-" => Key::Minus,
+        _ => return None,
+    })
+}
+
+/// The keys of the table's shell rows, each once.
+fn shell_keys() -> Vec<&'static str> {
+    let mut keys = Vec::new();
+    for row in shortcuts::TABLE {
+        if matches!(row.run, Run::Shell(_)) && !keys.contains(&row.chord.key) {
+            keys.push(row.chord.key);
+        }
+    }
+    keys
+}
+
+/// The chords pressed this frame, of the keys the shell answers. Cmd is
+/// Cmd or Ctrl, as everywhere in Studio. The arrows and undo repeat while
+/// held; nothing else does (a held Cmd+V pastes once).
+pub(crate) fn pressed(ui: &Ui) -> Vec<Chord> {
+    let io = ui.io();
+    let (cmd, shift, alt) = (io.key_ctrl() || io.key_super(), io.key_shift(), io.key_alt());
+    shell_keys()
+        .into_iter()
+        .filter(|name| {
+            let repeat = matches!(*name, "Up" | "Down" | "Z" | "Y");
+            key_of(name).is_some_and(|k| ui.is_key_pressed_with_repeat(k, repeat))
+        })
+        .map(|key| Chord { key, cmd, ctrl: false, shift, alt })
+        .collect()
+}
+
+// --- The Cmd+/ sheet ---
+
+pub(crate) fn toggle_sheet() {
+    with(|s| s.sheet = !s.sheet);
+}
+
+/// The keyboard shortcuts window: the table, a section per context.
+pub(crate) fn sheet(ui: &Ui) {
+    if !with(|s| s.sheet) {
+        return;
+    }
+    let mut open = true;
+    ui.window("Keyboard shortcuts###shortcut-sheet")
+        .size([460.0, 620.0], Condition::FirstUseEver)
+        .opened(&mut open)
+        .build(|| {
+            ui.text_disabled("Cmd is Ctrl on other keyboards. A panel's keys are live while it has the focus.");
+            for (context, lines) in shortcuts::cheat_sheet() {
+                ui.separator_with_text(context.title());
+                for (keys, does) in lines {
+                    ui.text(keys);
+                    ui.same_line_with_pos(150.0);
+                    ui.text_disabled(does);
+                }
+            }
+            if ui.is_window_focused() && ui.is_key_pressed_with_repeat(Key::Escape, false) {
+                with(|s| s.sheet = false);
+            }
+        });
+    if !open {
+        with(|s| s.sheet = false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every key the table names is one the window can read: a row with a
+    /// key this file does not know would never fire.
+    #[test]
+    fn every_key_of_the_table_is_a_key_the_window_reads() {
+        for row in shortcuts::all() {
+            assert!(key_of(row.chord.key).is_some(), "{:?} ({})", row.chord.key, row.label);
+        }
+        assert_eq!(key_of("Hyper"), None);
+    }
+
+    #[test]
+    fn the_shell_reads_each_of_its_keys_once() {
+        let keys = shell_keys();
+        for (i, k) in keys.iter().enumerate() {
+            assert!(!keys[i + 1..].contains(k), "{k}");
+        }
+        for want in ["C", "X", "V", "D", "Z", "F", "/", "Escape", "Delete", "Up", "Down"] {
+            assert!(keys.contains(&want), "{want}");
+        }
+    }
+
+    /// A drag lasts through the frame it is let go in (no source is drawn
+    /// then) and is gone the frame after.
+    #[test]
+    fn a_drag_ends_the_frame_after_its_source_stops() {
+        with(|s| *s = State::default());
+        begin_frame(false);
+        with(|s| {
+            s.drag = Some(Payload::Tag("tag:weap:x".into()));
+            s.dragging = true;
+        });
+        begin_frame(false);
+        assert!(dragged().is_some(), "the frame it is let go in");
+        begin_frame(false);
+        assert_eq!(dragged(), None);
+    }
+
+    #[test]
+    fn a_search_request_goes_to_its_panel_and_expires() {
+        with(|s| *s = State::default());
+        find(Panel::Browser);
+        begin_frame(false);
+        assert_eq!(with(|s| s.find.map(|f| f.0)), Some(Panel::Browser));
+        for _ in 0..4 {
+            begin_frame(false);
+        }
+        assert_eq!(with(|s| s.find), None, "a panel that is not drawn does not take it later");
+    }
+
+    #[test]
+    fn the_focused_panel_is_last_frames() {
+        with(|s| *s = State::default());
+        with(|s| s.focus = Some(Panel::Fields));
+        assert_eq!(focused(), None);
+        begin_frame(false);
+        assert_eq!(focused(), Some(Panel::Fields));
+        // A menu is open: no panel has the focus, and the one that had it
+        // keeps the keys.
+        begin_frame(true);
+        assert_eq!(focused(), Some(Panel::Fields));
+        begin_frame(false);
+        assert_eq!(focused(), None);
+    }
+}

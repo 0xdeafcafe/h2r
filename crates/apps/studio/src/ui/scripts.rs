@@ -81,6 +81,7 @@ pub fn list(
     external_row(ui, app, l, actions);
     eval_row(ui, app, st, actions);
     ui.set_next_item_width(-1.0);
+    super::interact::find_here(ui, super::interact::Panel::Scripts);
     ui.input_text("##scripts-filter", &mut st.filter)
         .hint(format!("{} Search names and source", icon::SEARCH))
         .build();

@@ -168,6 +168,18 @@ impl Cx<'_, '_> {
             }
             ui.set_item_tooltip(tip);
         }
+        // A tag dragged from the Browser sets the reference, when the
+        // field takes its kind.
+        let tag = self.tag;
+        self.actions.extend(crate::ui::interact::drop_target(
+            ui,
+            |p| {
+                matches!(p, crate::app::interact::Payload::Tag(_)).then(|| {
+                    crate::app::interact::Target::Field { tag, path: r.path.clone() }
+                })
+            },
+            |p, t| crate::app::interact::doc_drop_check(doc, p, t),
+        ));
         if fits {
             ui.same_line();
         }

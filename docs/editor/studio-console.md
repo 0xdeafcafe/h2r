@@ -7,7 +7,7 @@ Switch: `decline` (default Studio Cargo feature).
 |---|---|
 | Shell | Type a command or press Tab to complete an `h2` argument. The shell keeps its working directory when switching scopes. |
 | Shell history | Scroll the wheel to read earlier output. Drag over cells to select text. Cmd+C or Ctrl+Shift+C copies the selection, or the viewport when there is no selection. Typing returns to the live prompt. |
-| Run job... | Choose a job, fill in its fields and select Run. Cmd+R opens the form. |
+| Run job... | Choose a job, fill in its fields and select Run. Cmd+R opens the form, except while a mesh is in edit mode, where it is the loop cut. |
 | Job list | Select a job to follow its output, stop it, copy the displayed output or open the saved log. |
 | Problems | Open a job diagnostic to highlight its output line. Older lines open from the saved log. |
 

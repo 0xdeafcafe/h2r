@@ -1299,6 +1299,147 @@ as a tab, and each writes through
 | **Strings** | a table by name and language; a `strings` item for ours | `tags::localization` | N1 |
 | **Sky and fog** | a tag view with the dome | `tags::lighting` | LE8 |
 
+## Interaction
+
+Dragging, the clipboard and the keys are one model each, in
+`crates/apps/studio/src/app/interact.rs` and `app/shortcuts.rs`, with no
+UI toolkit in them. The window (`ui/interact.rs`) turns a drag let go
+and a key pressed into `Action::Drop` and `Action::Clipboard`; the agent
+API (`api/interact.rs`) makes the same actions from `drop.*` and
+`clipboard.*`. Every edit is one undo step of the document it changes.
+
+```
+ drag source            payload        target                 edit
+ Browser tag row   ──▶  tag       ──▶  reference field   ──▶  tag.set
+                                       list bar          ──▶  add + set, one step
+                                       viewport          ──▶  a placement at the cursor
+ Finder files      ──▶  files     ──▶  the window        ──▶  import, or open
+ list row          ──▶  element   ──▶  another row       ──▶  move in the list
+ Scene row         ──▶  placement ──▶  a row of its block ──▶ move in the block
+                                       its layer         ──▶  the layer shows
+```
+
+### Drag and drop
+
+| Dragged | Dropped on | Does | Refused when |
+|---|---|---|---|
+| A tag's row in the Browser | A reference field (its text) | Sets the reference | The field does not take the tag's kind (the kinds are named); the tag is read only; the tag is not in the open map |
+| | A list's bar | Adds an element and sets its first reference that takes the kind: a palette entry | No reference of an element takes the kind; the list is full; the tag is the scenario (its palettes are read from the map) |
+| | The viewport | Places the tag where the cursor meets the level, from the block whose palette lists it (an item collection goes to the block that names its item itself) | No palette lists the tag; the block is full and growth is off; the cursor is off the level |
+| Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | `.obj`: Studio has no mesh importer. `.glb`, `.gltf`: read for animation only (`anim.transfer`). Any other extension |
+| A row of a list's element drop-down | Another row of the list | The element takes that slot; the ones between move one | Another list; the tag is read only |
+| A Scene list row | A row of the same block | The placement takes that slot (the block's tail is removed and added in the new order, one step) | Another block; netgame flags (areas and labels are by slot); a placement from the slot on has a scenario object name |
+| A Scene list row (the whole selection when the row is in it) | A layer of the viewport's Show list (holding the drag over **Show** opens it) | Shows the layer and selects the placements | Any layer but the placement's own |
+
+A layer is a kind of placement, shown or hidden
+(`scenario_edit::layers`): a placement is on its block's layer and does
+not move to another, so a drop on another layer is refused with that
+reason. Viewport objects reach a layer through their Scene rows.
+
+While a drag is over a target the item is outlined: green with what the
+drop does, red with why it is refused. `App::drop_check` gives both
+lines, and `drop.check` returns them, so the window and the API refuse
+for the same reason. Let go on a refusal, the reason is the status
+bar's line. Files over the window outline the whole window with what it
+takes.
+
+### The clipboard
+
+One clipboard, `interact::Clip`:
+
+| Clip | Copied from | Pastes onto | On the system clipboard |
+|---|---|---|---|
+| Placements | The level's selection (Cmd+C, Cmd+X) | The level: the copies keep their layout, their middle at the cursor (where it last met the level, else the camera's focus), and become the selection | Studio's JSON envelope |
+| Element | A list's shown element (Cmd+X, Cmd+D on a list field) | A list of the same layout: before an element, or at the end | the envelope |
+| Block | A list field (Cmd+C): every element | A list of the same layout | the envelope |
+| Field | A field's value, in `tag.set`'s form | A field | The value as text |
+| Tag path | The Browser's selected tag (Cmd+C) | A reference field (sets it); the level (places it) | `tag:<group>:<path>` |
+| Text | Another program | A field: a number, a list or a string as the field reads it | The text |
+
+Text another program copies becomes the clip at the next paste: an
+envelope as what it holds, a tag's asset id as that tag's path, anything
+else as text.
+
+| Rule | Why |
+|---|---|
+| A pasted element's nested lists and data are left empty | An element does not share its children with the one it was copied from |
+| Placements of a block with a palette paste into the map they came from only | A palette index names another object elsewhere |
+| Cut is copy and remove, one step, for placements and list elements only | A field's value, a tag's path and text have nothing to remove |
+| Duplicate leaves the clipboard alone | It copies in place |
+
+### Shortcuts
+
+`app::shortcuts::TABLE` is every key Studio answers: the chord, the
+context it is live in and what runs. `ui::Studio::shortcuts` reads the
+keys pressed as chords and runs the row of the nearest context; a row
+with `Run::Panel` is run by the widget that owns it (the nudge keys,
+edit mode's keymap in `app/mesh_tool.rs`, a text field) and is in the
+table for the sheet and the check.
+
+```
+ global ─┬─ scene ─┬─ viewport   (the mouse is over it)
+         │         ├─ outliner   (the Scene list has the focus)
+         │         └─ mesh-edit  (a mesh is open)
+         ├─ fields      (a field panel has the focus)
+         ├─ browser
+         ├─ form        (a field being typed in)
+         └─ textures, ui-screens, script, console, game
+```
+
+A context's keys reach the contexts inside it. A row may hide an outer
+one only by saying so (`over`); `shortcuts::clashes` lists a chord bound
+twice in a context and a silent shadow, and the test
+`no_chord_is_bound_twice_and_every_shadow_says_so` fails on either. Edit
+mode's keys hide the level's: its Cmd+R is the loop cut, so the
+console's command form stays shut while a mesh is open, and the level's
+copy, paste, duplicate and delete stand down.
+
+| Keys | Where | Does |
+|---|---|---|
+| Cmd+Z, Shift+Cmd+Z (Cmd+Y) | Everywhere | Undo and redo in the front document |
+| Cmd+C, Cmd+X, Cmd+V, Cmd+D | A level; a field panel; the Browser (copy) | The clipboard, above |
+| Cmd+F | Everywhere | The keyboard goes to the focused panel's search box (the Scene list's, the Browser's, the field panel's, the Scripts list's) |
+| Delete, Backspace | A level | Delete the selection |
+| Esc | A level | Step out: the armed tool, then edit mode, then the selection, then the picked area |
+| Esc | A field panel in the Tags tool | Back from the tag followed |
+| F, Enter (Scene list) | A level | Frame the selection |
+| Up, Down | The Scene list | The placement above, below |
+| The arrows, PgUp, PgDn | The viewport | Nudge; with Shift, turn |
+| Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |
+| Cmd+/ | Everywhere | The shortcut sheet |
+
+The sheet (Cmd+/, **Help > Keyboard shortcuts**) is drawn from the table,
+a section per context. The menus take their key text from the table
+(`shortcuts::text`), and `shortcut.list` returns the rows.
+
+### Interaction over the API
+
+| Method | Does |
+|---|---|
+| `clipboard.get` | the clip: kind, summary, its text and its JSON |
+| `clipboard.copy {what, placements?, tag?, path?, text?}` | copy the selection, named placements, a field, a list element, a tag's path or text |
+| `clipboard.cut {what, ...}` | copy and remove placements or a list element |
+| `clipboard.paste {to?, at?, tag?, path?, text?}` | paste at the cursor (`at`), onto a field or before an element; `text` is the system clipboard's |
+| `clipboard.duplicate {what, ...}` | duplicate placements or a list element in place |
+| `clipboard.clear` | empty it |
+| `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal |
+| `drop.apply {payload, target, discard?}` | the drop; `REFUSED` with `drop.check`'s reason |
+| `shortcut.list {context?}` | the table's rows, the contexts and `clashes` (empty) |
+
+A payload is `{tag}`, `{files}`, `{element: {tag, path}}` or
+`{placements: [{block, index}]}`. A target is `{field: {tag, path}}`,
+`{viewport: [x, y, z]}`, `{list: {tag, path}}`, `{element: {tag, path}}`,
+`{placement: {block, index}}`, `{layer: id}` or `{window: {package?}}`.
+An edit of a tag with no edit target is `NO_TARGET`; a dropped map or
+variant over unsaved edits is `UNSAVED` without `discard`.
+
+Tests: `app/interact.rs` (each clip through its JSON and through the
+system clipboard's text, the layout a paste keeps, the reorders),
+`app/shortcuts.rs` (uniqueness, the nearest context, the standard set,
+the sheet), `ui/interact.rs` (every key of the table is one the window
+reads) and `api/tests/interact_tests.rs` (each method on the invented
+map and the invented weapon, with undo).
+
 ## Rules and limits
 
 - No game data in a package, in Git or on Live. A package names disc
@@ -1398,6 +1539,8 @@ need only SH1 to open as documents.
 
 ## Not verified
 
+- Interaction: its code and tests are written and have not been compiled
+  or run; no drag, paste or key has been tried in the window.
 - That a map built by `PackageRewrite` with every first-party package
   loads and plays as today's chain's does.
 - That an animation written by the editor plays in the game, and that a

@@ -42,7 +42,7 @@ pub(crate) enum MenuCommand {
 
 pub(crate) struct MenuItem {
     pub label: &'static str,
-    pub shortcut: &'static str,
+    pub shortcut: String,
     pub action: Option<Action>,
 }
 
@@ -67,15 +67,16 @@ impl MenuCommand {
     ];
 
     pub fn item(self, app: &App) -> MenuItem {
+        use super::shortcuts::Command as K;
         let map = matches!(app.tool, ToolKind::Scenario | ToolKind::Tags);
         let playlists = app.tool == ToolKind::Playlists;
         let open = app.session.is_open();
         let selected = app.session.selected().is_some();
         let (label, shortcut, action, enabled) = match self {
-            Self::Save => ("Save", "Cmd+S", Action::Save, map && open),
+            Self::Save => ("Save", Some(K::Save), Action::Save, map && open),
             Self::SaveVariant => (
                 "Save variant",
-                "Cmd+S",
+                Some(K::Save),
                 Action::SaveVariant,
                 app.tool == ToolKind::Variants
                     && app
@@ -85,57 +86,58 @@ impl MenuCommand {
             ),
             Self::SavePlaylist => (
                 "Save playlist file",
-                "Cmd+S",
+                Some(K::Save),
                 Action::SaveHopper,
                 playlists && app.hoppers.path().is_some(),
             ),
-            Self::NewPlaylist => ("New playlist file", "", Action::NewHopper, playlists),
+            Self::NewPlaylist => ("New playlist file", None, Action::NewHopper, playlists),
             Self::DefaultPlaylist => (
                 "New from the default lineup",
-                "",
+                None,
                 Action::NewDefaultHopper,
                 playlists,
             ),
-            Self::Undo => ("Undo", "Cmd+Z", Action::Undo, app.can_undo()),
-            Self::Redo => ("Redo", "Shift+Cmd+Z", Action::Redo, app.can_redo()),
-            Self::Check => ("Check", "", Action::RefreshProblems(None), true),
+            Self::Undo => ("Undo", Some(K::Undo), Action::Undo, app.can_undo()),
+            Self::Redo => ("Redo", Some(K::Redo), Action::Redo, app.can_redo()),
+            Self::Check => ("Check", None, Action::RefreshProblems(None), true),
             Self::Duplicate => (
                 "Duplicate",
-                "Cmd+D",
+                Some(K::Duplicate),
                 Action::Duplicate,
                 app.tool == ToolKind::Scenario && selected,
             ),
             Self::Delete => (
                 "Delete",
-                "Del",
+                Some(K::Delete),
                 Action::Delete,
                 app.tool == ToolKind::Scenario && selected,
             ),
             Self::AllowGrowth => (
                 "Allow growing full blocks",
-                "",
+                None,
                 Action::SetAllowGrowth(!app.session.allow_growth()),
                 open,
             ),
             Self::AllowUnverifiedGeometry => (
                 "Allow unverified geometry writes",
-                "",
+                None,
                 Action::SetAllowUnverifiedGeometry(!app.modeling.allow_unverified),
                 open,
             ),
-            Self::FrameAll => ("Frame map", "Home", Action::FrameAll, open),
-            Self::FocusSelected => ("Focus selection", "F", Action::FocusSelected, selected),
+            Self::FrameAll => ("Frame map", Some(K::FrameAll), Action::FrameAll, open),
+            Self::FocusSelected => ("Focus selection", Some(K::Frame), Action::FocusSelected, selected),
             Self::Overlay => (
                 "Halo 1 overlay",
-                "",
+                None,
                 Action::SetOverlay(!app.overlay_shown()),
                 app.compare().is_some_and(|c| c.view.is_ok()),
             ),
-            Self::Quit => ("Quit", "Cmd+Q", Action::Quit, true),
+            Self::Quit => ("Quit", Some(K::Quit), Action::Quit, true),
         };
         MenuItem {
             label,
-            shortcut,
+            // The key is the one table's (`app::shortcuts`).
+            shortcut: shortcut.map(super::shortcuts::text).unwrap_or_default(),
             action: enabled.then_some(action),
         }
     }
@@ -469,7 +471,7 @@ pub(crate) fn palette_with(app: &App, query: &str, assets: &Palette) -> Palette 
     for command in MenuCommand::ALL {
         let item = command.item(app);
         if let Some(action) = item.action
-            && words_match(query, item.label, item.shortcut)
+            && words_match(query, item.label, &item.shortcut)
         {
             results.add(Kind::Command, item.label, item.shortcut, action);
         }
