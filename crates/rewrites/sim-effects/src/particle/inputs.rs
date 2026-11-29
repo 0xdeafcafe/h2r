@@ -103,7 +103,8 @@ pub fn evaluate(r: &dyn Retail, mask: u32, rec: &Records, out: &mut [u32]) {
     while rest != 0 {
         let bit = rest.trailing_zeros();
         rest &= !(1 << bit);
-        let slot = out.get_mut(bit as usize).unwrap_or_else(|| panic!("particles: input {bit} past the {} values the particle holds", out.len()));
+        let len = out.len();
+        let slot = out.get_mut(bit as usize).unwrap_or_else(|| panic!("particles: input {bit} past the {len} values the particle holds"));
         *slot = input(r, bit, rec).to_bits();
     }
 }
