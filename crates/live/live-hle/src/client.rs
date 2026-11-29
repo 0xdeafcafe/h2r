@@ -2757,6 +2757,17 @@ pub(crate) fn presence_data(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn presence_carries_the_profile_look_but_not_a_sign_out() {
+        let look = live_proto::PlayerLook::from_bytes([3, 17, 255, 1, 1, 63, 31, 4]).unwrap();
+        let presence = Presence { look: Some(look), ..Presence::default() };
+        let software = Software { build: None, capabilities: Vec::new() };
+        let data = presence_data(Xuid(7), &presence, Some(&software));
+        assert_eq!(data["look"], json!([3, 17, 255, 1, 1, 63, 31, 4]));
+        assert!(presence_data(Xuid(7), &presence, None).get("look").is_none());
+        assert!(live_proto::PlayerLook::from_bytes([18, 0, 0, 0, 0, 0, 0, 0]).is_none());
+    }
+
+    #[test]
     fn synchronous_completion_consumes_one_reply_and_keeps_late_answers() {
         let p = super::Pending::new();
         assert!(p.wait(std::time::Duration::ZERO).is_none());

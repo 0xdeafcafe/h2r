@@ -5,16 +5,13 @@ use std::sync::Arc;
 
 use guest_layout::{
     GuestMemory,
-    points::{self, Point, Sig},
+    points::{self, lobby_sites::FRIEND_CELL_BIND},
 };
 use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use live_proto::{PlayerLook, Xuid};
 use live_telemetry::layout;
 
 const DOC: &str = "docs/live/live-api-social.md";
-/// Call to the player table binder in the Friends row update (0x2b2ed4).
-/// EAX points to the 0x74-byte cell, [EBP+0x7c] to the friend row.
-const FRIEND_CELL_BIND: Point = Point::new("LIVE_FRIEND_CELL_BIND", 0x002b_37ee, Sig::Site, DOC);
 const ROW_XUID: u32 = 4;
 const CELL_LOOK: u32 = 0x48;
 
