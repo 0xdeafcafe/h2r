@@ -85,7 +85,7 @@ export const HEAVY_BYTES = 1024 * 1024;
 export const MAX_BLOB_BYTES = 300 * 1024 * 1024;
 
 /** Binary data the page fetches: always a blob, whatever its size. */
-const DATA = new Set(["wasm", "glb", "ktx2", "webp", "png", "jpg", "jpeg", "bin", "mp3", "ogg"]);
+const DATA = new Set(["wasm", "glb", "ktx2", "webp", "png", "jpg", "jpeg", "bin", "mp3", "ogg", "mp4"]);
 
 /** Code and markup are loaded by URL from code or HTML, so they stay assets. */
 const CODE = new Set(["html", "js", "mjs", "css", "json", "map", "svg", "txt", "woff2"]);
@@ -119,6 +119,7 @@ const TYPES: Record<string, string> = {
   jpeg: "image/jpeg",
   mp3: "audio/mpeg",
   ogg: "audio/ogg",
+  mp4: "video/mp4",
 };
 
 /** The content type a blob is stored and served with. */

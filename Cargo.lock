@@ -2069,6 +2069,7 @@ dependencies = [
  "map",
  "mopp",
  "runtime",
+ "sim-ai",
  "sim-anim",
  "sim-collision",
  "sim-core",
@@ -6851,6 +6852,9 @@ name = "sim-ai"
 version = "0.1.0"
 dependencies = [
  "guest-layout",
+ "ir",
+ "lifted",
+ "runtime",
  "sim-core",
  "sim-game",
  "sim-objects",
@@ -6892,6 +6896,7 @@ dependencies = [
  "logging",
  "map",
  "runtime",
+ "sim-ai",
  "sim-anim",
  "sim-collision",
  "sim-core",

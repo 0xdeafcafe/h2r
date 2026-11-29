@@ -2,8 +2,9 @@
 // lamplight, a CRT on a walnut bench, an Xbox beside it, a beige PC humming
 // on a desk in the corner. The room is modelled and
 // its light baked in Blender (web/halo2/scripts/room.py); this file loads it,
-// puts the dashboard on the tube, and moves the tray, the lights and the
-// camera to follow what the page is doing. See docs/runtime/web-room.md.
+// plays the console's boot animation on the tube as the page loads, puts the
+// dashboard there after it, and moves the tray, the lights and the camera to
+// follow what the page is doing. See docs/runtime/web-room.md.
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -19,7 +20,7 @@ import { siteUrl } from "./siteBlobs";
 import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
 import { loadSeton } from "./setonLoad";
 import {
-  ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glowSet, invites, lower, noDisc, pickTier, restOn, ringLight, rowFor, tipFor, trayPlan, viewOf,
+  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glowSet, invites, lower, noDisc, onConsole, pickTier, restOn, ringLight, rowFor, tipFor, trayPlan, viewOf,
   type Act, type RoomState, type Target, type Tier, type Tip, type View,
 } from "./roomState";
 
@@ -102,9 +103,10 @@ function glossBaked(from: THREE.MeshStandardMaterial, tvLight: { value: THREE.Co
 }
 
 /** A game disc: a thin ring with a rainbow in its silver. */
-/** The disc's printed face, drawn here: a green print with "HALO 2" across it
- * and a thin ring, so it reads as the game's disc from the sofa. RingGeometry's
- * UVs are planar, so the circle drawn here lands on the disc as it is. */
+/** The disc's printed face while the cover loads: a green print with
+ * "HALO 2" across it and a thin ring, so it reads as the game's disc from the
+ * sofa. RingGeometry's UVs are planar, so the circle drawn here lands on the
+ * disc as it is. */
 function discLabel(): THREE.CanvasTexture {
   const n = 512, c = document.createElement("canvas");
   c.width = c.height = n;
@@ -140,6 +142,10 @@ function gameDisc(): THREE.Mesh {
   disc.visible = false;
   return disc;
 }
+
+/** The console's boot animation: the 16:9 original letterboxed to the tube's
+ * 4:3 (640 x 480) when it was imported, with its own sound. */
+const BOOT_ANIM = "room/xbox-boot.mp4";
 
 /** The disc's flight from its case to the tray: its height on the tray, how
  * high the path arcs, how it stands in the case (radians from flat), and its bob while it hangs. */
@@ -205,6 +211,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   let trayHome = 0, trayAt = 1, trayGoal = 1;
   let disc: THREE.Mesh | undefined, discAt = 0;
   let led: THREE.MeshBasicMaterial | undefined;
+  // The console's boot animation, played once on the tube as the page loads
+  // (ANIM in roomState.ts holds its light and its patience). The console has
+  // booted — and its recorded sound starts — when it ends.
+  const anim = { video: undefined as HTMLVideoElement | undefined, texture: undefined as THREE.VideoTexture | undefined, started: false, done: false };
+  const animLight = new THREE.Color(...ANIM.light);
+  let animTimer: ReturnType<typeof setTimeout> | undefined;
   const targets: { object: THREE.Object3D; target: Target }[] = [];
   const centres: Partial<Record<Target, THREE.Vector3>> = {};
   const disposables: { dispose(): void }[] = [dashboard];
@@ -320,6 +332,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       disc = gameDisc();
       (consoleRoot.getObjectByName("disc_seat") ?? tray).add(disc);
       disposables.push(disc.geometry, disc.material as THREE.Material);
+      coverTheDisc(disc);
     }
     scene.add(consoleRoot);
     centres.console = vec(layout.xbox.at).add(new THREE.Vector3(0, 0.05, 0.04));
@@ -332,6 +345,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     snap();
     resize();
     tube?.power(true);
+    startAnim();
     wake();
   });
   loaded.catch((error) => {
@@ -339,32 +353,115 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     if (!stopped) events.failed?.();
   });
 
+  // ---- the console's boot animation --------------------------------------
+  /** The animation is over — it played, failed, or was given up on — so the
+   * dashboard has the tube back and the console is on. */
+  function animOver() {
+    if (anim.done) return;
+    anim.done = true;
+    clearTimeout(animTimer);
+    if (anim.started && tube) tube.material.uniforms.picture!.value = dashboard.texture;
+    anim.texture?.dispose();
+    anim.video?.remove();
+    anim.video = undefined;
+    anim.texture = undefined;
+    sound.xbox(true);
+    wake();
+  }
+
+  /** Play the animation on the tube once the room is live. Reduced motion
+   * skips it: nothing moves by itself, and the console comes on at once. The
+   * set's switch-on leads by ANIM.after: the warming line opens, and the
+   * thump lands, before the animation plays. */
+  function startAnim() {
+    if (still || stopped) { animOver(); return; }
+    animTimer = setTimeout(() => {
+      void fetchAnim();
+      animTimer = setTimeout(animOver, (ANIM.patience - ANIM.after) * 1000);
+    }, ANIM.after * 1000);
+  }
+
+  function fetchAnim() {
+    return siteUrl(BOOT_ANIM).then((url) => {
+      if (stopped || anim.done) return;
+      const video = document.createElement("video");
+      video.muted = true; // until the room's sound can carry it (crtAudio, `play`)
+      video.playsInline = true;
+      video.preload = "auto";
+      video.src = url;
+      const go = () => {
+        if (stopped || anim.done || anim.started || !tube) return;
+        anim.started = true;
+        anim.video = video;
+        anim.texture = new THREE.VideoTexture(video);
+        anim.texture.colorSpace = THREE.SRGBColorSpace;
+        tube.material.uniforms.picture!.value = anim.texture;
+        void video.play().then(() => sound.play(video)).catch(animOver);
+      };
+      video.addEventListener("canplay", go, { once: true });
+      video.addEventListener("ended", animOver, { once: true });
+      video.addEventListener("error", animOver, { once: true });
+      video.load();
+    }).catch(animOver);
+  }
+
+  /** The disc's printed face is the game case's cover (`room/cover.webp`,
+   * whatever the owner last built it as): the square of its middle, cropped
+   * to the disc's circle. The drawn print shows until it loads. The cover is
+   * laid over the disc's own glow as an emissive map too, so it reads in the
+   * dim room and leaned in close. */
+  function coverTheDisc(disc: THREE.Mesh) {
+    void siteUrl("room/cover.webp")
+      .then((url) => new THREE.TextureLoader().loadAsync(url))
+      .then((art) => {
+        if (stopped) return;
+        const n = 512, c = document.createElement("canvas");
+        c.width = c.height = n;
+        const { width: w, height: h } = art.image as { width: number; height: number };
+        const s = Math.min(w, h);
+        c.getContext("2d")!.drawImage(art.image as CanvasImageSource, (w - s) / 2, (h - s) / 2, s, s, 0, 0, n, n);
+        const print = new THREE.CanvasTexture(c);
+        print.colorSpace = THREE.SRGBColorSpace;
+        print.anisotropy = 8;
+        disposables.push(print);
+        const material = disc.material as THREE.MeshPhysicalMaterial;
+        material.map?.dispose();
+        material.map = print;
+        material.emissiveMap = print;
+        material.emissive.setScalar(0.42);
+        material.needsUpdate = true;
+      })
+      .catch(() => {});
+  }
+
   // ---- the camera -------------------------------------------------------
   const views = () => (camera.aspect < 0.8 ? layout.portrait : layout.views) as unknown as Record<View, Pose>;
   const eye = new THREE.Vector3(), aim = new THREE.Vector3(), lean = new THREE.Vector3();
   let fov = 38, focus = 2.5;
   const pointer = new THREE.Vector2(), drift = new THREE.Vector2();
   let hovered: Target | null = null, hoveredRow = -1;
+  /** A click on the console has the camera leaned in on it (`viewOf`). */
+  let leanedIn = false;
 
   /** Put the camera, tray and picture where the state has them, without the journey. */
   function snap() {
-    const v = views()[viewOf(state.phase)];
+    const v = views()[viewOf(state.phase, leanedIn)];
     eye.copy(vec(v.pos));
     aim.copy(vec(v.at));
     fov = v.fov;
     trayAt = trayGoal = 0;
     discAt = noDisc(state.phase) ? 0 : 1;
-    focus = eye.distanceTo(centres[restOn(state.phase)] ?? aim);
+    focus = eye.distanceTo(centres[restOn(state.phase, leanedIn)] ?? aim);
   }
 
   function place(seconds: number, dt: number) {
-    const v = views()[viewOf(state.phase)];
+    const v = views()[viewOf(state.phase, leanedIn)];
     const travel = still ? 0 : ATTENTION.travelTime / 3;
     for (const axis of ["x", "y", "z"] as const) {
       eye[axis] = approach(eye[axis], v.pos[axis === "x" ? 0 : axis === "y" ? 1 : 2], dt, travel);
     }
     // The aim leans toward what the pointer is on, and the lens focuses there.
-    const rest = centres[restOn(state.phase)];
+    const rest = centres[restOn(state.phase, leanedIn)];
     const looking = (hovered && centres[hovered]) || null;
     const want = lean.copy(vec(v.at));
     if (looking && state.phase !== "boot") want.lerp(looking, ATTENTION.lean);
@@ -461,6 +558,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     const shown = label();
     tip.show(shown?.tip ?? null, shown?.x, shown?.y);
     surface.style.cursor = shown && hovered ? "pointer" : "";
+    // The console's sound leans in with the pointer.
+    sound.focus(!covered && onConsole(hovered));
     dashboard.choose(state.phase === "nodisc" && !covered && (hovered === "screen" || byKeys));
   }
 
@@ -485,6 +584,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     camera.updateMatrixWorld();
     const found = under();
     if (!found) return;
+    // A click on the console leans the camera in on it; a click anywhere else stands it back.
+    if (state.phase !== "reading" && state.phase !== "boot") leanedIn = onConsole(found.target) ? !leanedIn : false;
     const row = rowFor(found.target, state.phase, found.row);
     if (row >= 0) {
       if (!state.rows[row]?.off) { sound.cue("select"); events.pick?.(row); }
@@ -532,7 +633,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     lampLevel = Math.abs(lampLevel - want) < 0.002 ? want : approach(lampLevel, want, dt, still ? 0 : LAMP.time);
     dimRoom?.(lampLevel);
   }
-  const onGesture = () => sound.wake();
+  const onGesture = () => {
+    sound.wake();
+    // A first key or click while the set is still coming on gets its switch-on
+    // sound too (nothing plays before one): the thump, then the animation.
+    if (!anim.started && !anim.done) setTimeout(() => sound.thump(), 60);
+  };
   surface.addEventListener("pointermove", onMove);
   surface.addEventListener("pointerleave", onLeave);
   surface.addEventListener("click", onClick);
@@ -583,16 +689,16 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     const jewel = consoleParts.jewel?.material as THREE.MeshStandardMaterial | undefined;
     if (jewel) jewel.emissiveIntensity = 0.3 + (still ? 0 : 0.06 * Math.sin(seconds * 1.3));
 
-    // The picture, and its light on the room.
+    // The picture, and its light on the room: the boot animation's while it plays.
     const every = TIERS[tier].screenEvery;
-    if (frames % every === 0) dashboard.update(seconds, dt * every);
+    if (anim.done && frames % every === 0) dashboard.update(seconds, dt * every);
     tube?.update(seconds, dt);
     const on = tube?.level ?? 0;
     if (on > 0 && !wasOn) sound.thump();
     wasOn = on > 0;
     sound.tv(on);
     const lit = on * on * layout.screen.gain;
-    tvLight.value.copy(dashboard.glow).multiplyScalar((lit * layout.lightmap.tvBoost) / layout.lightmap.tvScale);
+    tvLight.value.copy(anim.started && !anim.done ? animLight : dashboard.glow).multiplyScalar((lit * layout.lightmap.tvBoost) / layout.lightmap.tvScale);
     tubeLamp.color.copy(dashboard.glow);
     tubeLamp.intensity = lit * 0.6;
     led?.color.setRGB(on > 0.5 ? 0.02 : 0.5, on > 0.5 ? 0.6 : 0, 0);
@@ -658,6 +764,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       wake();
     },
     set(next) {
+      if (next.phase === "reading" || next.phase === "boot") leanedIn = false;
       if (next.sel !== state.sel && next.phase === state.phase && next.rows.length === state.rows.length) {
         sound.cue("move");
         // A move the pointer did not make came from the keys or a pad.
@@ -670,6 +777,9 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     stop() {
       stopped = true;
       cancelAnimationFrame(raf);
+      clearTimeout(animTimer);
+      anim.texture?.dispose();
+      anim.video?.remove();
       surface.removeEventListener("pointermove", onMove);
       surface.removeEventListener("pointerleave", onLeave);
       surface.removeEventListener("click", onClick);

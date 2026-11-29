@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ATTENTION, BOB, DISC_HOLD, DISC_ROWS, TIERS, actFor, approach, bob, glowSet, invites, lower, noDisc, phaseOf, pickTier, restOn, ringLight, rowFor, tipFor, trayPlan, viewOf, type Phase, type Target } from "../src/roomState";
+import { ATTENTION, BOB, DISC_HOLD, DISC_ROWS, TIERS, actFor, approach, bob, glowSet, invites, lower, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, rowFor, tipFor, trayPlan, viewOf, type Phase, type Target } from "../src/roomState";
 import { HOME_ORBS, SCREEN_W, STYLE, orbSpot, panelBox, rowAtPoint, rowBox, screenOf } from "../src/dashboard";
 import layout from "../src/roomLayout.json";
 
@@ -83,6 +83,23 @@ test("the camera sits back for the title, close for the menu and on the tube for
   expect(viewOf("boot")).toBe("boot");
   expect(restOn("nodisc")).toBe("console");
   expect(restOn("disc")).toBe("screen");
+});
+
+test("a click on the console leans the camera in on it, and the eye rests there", () => {
+  for (const phase of ["title", "nodisc", "disc"] as const) {
+    expect(viewOf(phase, true)).toBe("console");
+    expect(restOn(phase, true)).toBe("console");
+  }
+  // A disc reading and the boot load take the view back, leaned or not.
+  expect(viewOf("reading", true)).toBe("menu");
+  expect(viewOf("boot", true)).toBe("boot");
+  expect(restOn("disc", true)).toBe("console");
+});
+
+test("only the console's own parts count as the console", () => {
+  for (const target of ["console", "tray", "eject"] as const) expect(onConsole(target)).toBe(true);
+  for (const target of ["case", "screen", "lamp", "github", "plaque"] as const) expect(onConsole(target)).toBe(false);
+  expect(onConsole(null)).toBe(false);
 });
 
 test("a click in the room means what the phase allows", () => {
@@ -255,7 +272,7 @@ test("the layout keeps the console at the 2001 Xbox's size and the picture at 4:
   expect(layout.xbox.size).toEqual([0.324, 0.1, 0.265]);
   expect(layout.screen.size[0]! / layout.screen.size[1]!).toBeCloseTo(4 / 3, 2);
   for (const set of [layout.views, layout.portrait]) {
-    for (const view of [set.title, set.menu, set.boot]) {
+    for (const view of [set.title, set.menu, set.boot, set.console]) {
       expect(view.pos).toHaveLength(3);
       expect(view.at).toHaveLength(3);
       // Inside the room, in front of the TV wall.

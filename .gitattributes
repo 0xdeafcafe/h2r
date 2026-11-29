@@ -13,6 +13,8 @@ web/halo2/public/room/room.glb filter=lfs diff=lfs merge=lfs -text
 web/halo2/public/room/xbox.glb filter=lfs diff=lfs merge=lfs -text
 
 web/halo2/src/assets/menu-score.mp3 filter=lfs diff=lfs merge=lfs -text
+web/halo2/public/room/sound/*.mp3 filter=lfs diff=lfs merge=lfs -text
+web/halo2/public/room/xbox-boot.mp4 filter=lfs diff=lfs merge=lfs -text
 
 web/halo2/scripts/fonts/*.ttf filter=lfs diff=lfs merge=lfs -text
 web/halo2/public/room/seton/*.ttf filter=lfs diff=lfs merge=lfs -text
