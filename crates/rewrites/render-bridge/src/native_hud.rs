@@ -660,15 +660,16 @@ mod walk_tests {
     }
 
     /// A shader quad from a caller with no Rust material does not continue
-    /// into the guest's shader draw (`0x0001bbf0` reads the D3D device):
-    /// it panics, naming its caller.
+    /// into the guest's shader draw (`0x0001bbf0` reads the D3D device): it
+    /// is a gap, logged once by its caller, and draws nothing.
     #[test]
-    #[should_panic(expected = "hud: a shader quad from 0x12345 has no Rust material")]
-    fn a_shader_quad_with_no_rust_material_panics_by_its_caller() {
+    fn a_shader_quad_with_no_rust_material_is_a_gap_not_a_panic() {
         let mut mem = FlatMemory::new(0x1000, 0x1000);
         let frame = 0x1800;
         mem.set_u32(frame + 4, 0x0001_2345).unwrap();
         setup_quad(&mut mem, frame, u32::MAX);
+        // Nothing was written: the quad left no globals behind.
+        assert_eq!(mem.u32(frame + 4).unwrap(), 0x0001_2345);
     }
 }
 
