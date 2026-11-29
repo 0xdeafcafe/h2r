@@ -17,7 +17,15 @@
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
-//! | `c60c0` | stack: unit | `al` did something |
+//! | `c4970` | `ecx` unit | `al` |
+//! | `b9fc0` | `eax` unit, `esi` forward out, `edi` up out | |
+//! | `1420f0` | `eax` up, `ecx` forward, `edx` matrix out, `esi` the constant vector | |
+//! | `11d000` | `eax` out, `ecx` forward | |
+//! | `11f0d0` | `esi` aim, `edi` desired, `ebx` velocity, stack: tick, yaw rate, pitch rate | |
+//! | `c7840` | `eax` desired, `edi` aim, `esi` frame, stack: tick, velocity, limits, yaw rate, pitch rate | |
+//! | `11ce20` | `ecx`, `edx` the vectors | `xmm0` the angle |
+//! | `1201a0` | `eax` the vector, `ecx` the axis | the vector in place |
+//! | `bba20` | `eax` unit | |
 //! | `d0d20` | `eax` unit | |
 //! | `d0080` | `eax` unit, `esi` the unit's `desired_facing` | |
 //! | `10f5f0` | `eax` linked | `eax` name |
@@ -55,7 +63,7 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
-use sim_objects::unit_update::{self, ControlFrame, IdleLines, Untyped, UnitHost};
+use sim_objects::unit_update::{self, ControlFrame, IdleLines, UnitHost};
 use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
@@ -65,10 +73,23 @@ pub const LABEL: &str = "units: typed";
 
 /// The points whose register-level bodies this replaces: `c6b30` and the
 /// children only it called (`c6740`, `c6810`, `c6990`, `114c60`, `c50a0`,
-/// `c5eb0`, `ce0c0`), which the kernel runs typed.
-pub const REPLACED: [&points::Point; 1] = [&points::UNIT_UPDATE];
+/// `c5eb0`, `ce0c0`), which the kernel runs typed, and the movement `c60c0`.
+/// The clamp `cba50` stays a body: the biped's look calls it too.
+pub const REPLACED: [&points::Point; 2] = [&points::UNIT_UPDATE, &points::UNIT_MOVEMENT];
 
-const MOVEMENT: u32 = points::UNIT_MOVEMENT.base;
+const CLAMP_RUNS: u32 = 0x000c_4970;
+const UNIT_FRAME: u32 = 0x000b_9fc0;
+const FRAME_MATRIX: u32 = 0x0014_20f0;
+const PERPENDICULAR: u32 = 0x0011_d000;
+const TURN: u32 = 0x0011_f0d0;
+const AIM_UPDATE: u32 = 0x000c_7840;
+const ANGLE: u32 = 0x0011_ce20;
+const PROJECT: u32 = 0x0012_01a0;
+const WAKE_FOR_POST: u32 = 0x000b_ba20;
+const VECTOR_88: u32 = 0x0046_8788;
+const VECTOR_B0: u32 = 0x0046_87b0;
+const CLAMP_THRESHOLD: u32 = 0x0045_dbd8;
+const BYTE_SCALE: u32 = 0x0045_dc38;
 const INJURY: u32 = 0x001c_9c80;
 const DELAY_ENDED: u32 = 0x000c_ffc0;
 const STATE_TEST: u32 = 0x000e_6fe0;
@@ -283,6 +304,19 @@ impl UnitCalls {
     fn vector(&self, global: u32) -> [f32; 3] {
         let at = self.u32_at(global);
         [0, 4, 8].map(|o| self.f32_at(at.wrapping_add(o)))
+    }
+
+    /// Three floats at `addr`.
+    fn floats(&self, addr: u32) -> [f32; 3] {
+        [0, 4, 8].map(|o| self.f32_at(addr.wrapping_add(o)))
+    }
+
+    /// Writes the floats `v` at `addr` (a scratch block).
+    fn put(&mut self, addr: u32, v: &[f32]) {
+        let bytes: Vec<u8> = v.iter().flat_map(|w| w.to_le_bytes()).collect();
+        self.cx
+            .write(|m| m.write(addr, &bytes))
+            .unwrap_or_else(|e| panic!("units: the scratch vector at {addr:#x} does not write: {e:?}"));
     }
 
     /// The unit's body in guest memory.
@@ -589,11 +623,100 @@ impl UnitHost for UnitCalls {
     async fn unit_finish(&mut self, unit: Datum) {
         self.callout("unit finish d1540", GuestCall::new(FINISH).args([unit.raw()])).await;
     }
-    async fn untyped(&mut self, callee: Untyped, unit: Datum) -> bool {
-        let (what, target) = match callee {
-            Untyped::Movement => ("unit movement c60c0", MOVEMENT),
-        };
-        self.callout(what, GuestCall::new(target).args([unit.raw()])).await.eax as u8 != 0
+
+    fn aim_rates(&self, def: Datum) -> [f32; 5] {
+        let at = self.tag_data(def);
+        [0x144, 0x148, 0x14c, 0x150, 0x154].map(|o| self.f32_at(at.wrapping_add(o)))
+    }
+    fn vector_88(&self) -> [f32; 3] {
+        self.vector(VECTOR_88)
+    }
+    fn clamp_threshold(&self) -> f32 {
+        self.f32_at(CLAMP_THRESHOLD)
+    }
+    fn byte_scale(&self) -> f32 {
+        self.f32_at(BYTE_SCALE)
+    }
+    async fn clamp_runs(&mut self, unit: Datum) -> bool {
+        self.callout("unit clamp test c4970", GuestCall::new(CLAMP_RUNS).ecx(unit.raw())).await.eax as u8 != 0
+    }
+    async fn unit_frame(&mut self, unit: Datum) -> ([f32; 3], [f32; 3]) {
+        let s = Scratch::new(&self.cx, 32);
+        let g = s.below(GuestCall::new(UNIT_FRAME).eax(unit.raw()).esi(s.at(0)).edi(s.at(16)));
+        self.callout("unit frame b9fc0", g).await;
+        (self.floats(s.at(0)), self.floats(s.at(16)))
+    }
+    async fn frame_matrix(&mut self, up: [f32; 3], forward: [f32; 3]) -> [f32; 13] {
+        let s = Scratch::new(&self.cx, 0x60);
+        self.put(s.at(0), &up);
+        self.put(s.at(16), &forward);
+        let constant = self.u32_at(VECTOR_88);
+        let g = s.below(GuestCall::new(FRAME_MATRIX).eax(s.at(0)).ecx(s.at(16)).edx(s.at(32)).esi(constant));
+        self.callout("unit frame matrix 1420f0", g).await;
+        let mut m = [0.0f32; 13];
+        for (i, w) in m.iter_mut().enumerate() {
+            *w = self.f32_at(s.at(32 + 4 * i as u32));
+        }
+        m
+    }
+    async fn perpendicular(&mut self, forward: [f32; 3]) -> [f32; 3] {
+        let s = Scratch::new(&self.cx, 32);
+        self.put(s.at(0), &forward);
+        let g = s.below(GuestCall::new(PERPENDICULAR).eax(s.at(16)).ecx(s.at(0)));
+        self.callout("unit perpendicular 11d000", g).await;
+        self.floats(s.at(16))
+    }
+    async fn turn(&mut self, unit: Datum, look: bool, tick: f32, yaw: f32, pitch: f32) {
+        let body = self.body(unit);
+        let (desired, current, velocity) = if look { (0x180, 0x18c, 0x198) } else { (0x15c, 0x168, 0x174) };
+        let g = GuestCall::new(TURN)
+            .esi(body.wrapping_add(current))
+            .edi(body.wrapping_add(desired))
+            .ebx(body.wrapping_add(velocity))
+            .args([tick.to_bits(), yaw.to_bits(), pitch.to_bits()]);
+        self.callout("unit turn 11f0d0", g).await;
+    }
+    async fn aim_update(&mut self, unit: Datum, look: bool, frame: [f32; 13], tick: f32, yaw: f32, pitch: f32) {
+        let body = self.body(unit);
+        let (desired, current, velocity, limits) =
+            if look { (0x180, 0x18c, 0x198, 0x14) } else { (0x15c, 0x168, 0x174, 4) };
+        // The limits record is the body's own, at the offset its word names.
+        let record = i32::from(self.u16_at(body.wrapping_add(0x33e)) as i16) as u32;
+        let s = Scratch::new(&self.cx, 0x40);
+        self.put(s.at(0), &frame);
+        let g = s.below(
+            GuestCall::new(AIM_UPDATE)
+                .eax(body.wrapping_add(desired))
+                .edi(body.wrapping_add(current))
+                .esi(s.at(0))
+                .args([
+                    tick.to_bits(),
+                    body.wrapping_add(velocity),
+                    body.wrapping_add(record).wrapping_add(limits),
+                    yaw.to_bits(),
+                    pitch.to_bits(),
+                ]),
+        );
+        self.callout("unit aim update c7840", g).await;
+    }
+    async fn angle(&mut self, a: [f32; 3], b: [f32; 3]) -> f32 {
+        let s = Scratch::new(&self.cx, 32);
+        self.put(s.at(0), &a);
+        self.put(s.at(16), &b);
+        let g = s.below(GuestCall::new(ANGLE).ecx(s.at(0)).edx(s.at(16)));
+        f32::from_bits(self.callout("unit angle 11ce20", g).await.xmm0 as u32)
+    }
+    async fn project(&mut self, v: [f32; 3]) -> [f32; 3] {
+        let s = Scratch::new(&self.cx, 16);
+        self.put(s.at(0), &v);
+        let axis = self.u32_at(VECTOR_B0);
+        let g = s.below(GuestCall::new(PROJECT).eax(s.at(0)).ecx(axis));
+        let regs = self.callout("unit projection 1201a0", g).await;
+        assert_eq!(regs.eax, s.at(0), "units: 1201a0 answered a vector other than the one it projects in place");
+        self.floats(s.at(0))
+    }
+    async fn wake_for_post(&mut self, unit: Datum) {
+        self.callout("unit wake for post bba20", GuestCall::new(WAKE_FOR_POST).eax(unit.raw())).await;
     }
 }
 
@@ -606,8 +729,19 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(did), 4))
 }
 
+/// `c60c0 (unit: stack 0) -> al`; `ret 4`: the movement alone, for the
+/// guest callers that remain.
+pub async fn movement_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::movement(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::UNIT_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
+    b.raw().implement_async(&points::UNIT_MOVEMENT, LABEL, |cx| -> EntryFuture { Box::pin(movement_entry(cx)) });
 }
 
 #[cfg(test)]
