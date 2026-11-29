@@ -26,6 +26,7 @@ use crate::dsound::{
 };
 use crate::fx::{DEFAULT_HF_REFERENCE_HZ, FxState, filter_path, headroom_gain};
 use crate::hrtf::Hrtf;
+use crate::objects::{self, OBJECT_TRIM, ObjectBlock, Slots, object_gain};
 use crate::reverb::{I3dl2Listener, Reverb};
 use crate::route::{self, Dest};
 
@@ -112,7 +113,32 @@ pub struct Mixer {
     pub(crate) packet_clock: bool,
     /// Bins whose sends are captured rather than mixed ([`Mixer::set_taps`]).
     pub(crate) taps: Vec<Tap>,
+    /// Spatial-object output ([`Mixer::set_object_slots`]): host layout,
+    /// not guest state.
+    pub(crate) objects: ObjectState,
 }
+
+/// Which positioned mix-ins are objects, and the scratch a wide render
+/// uses ([`crate::objects`]).
+#[derive(Debug)]
+pub(crate) struct ObjectState {
+    pub(crate) slots: Slots<MixInId>,
+    pub(crate) bed: Vec<f32>,
+    pub(crate) block: ObjectBlock,
+}
+
+impl Default for ObjectState {
+    fn default() -> Self {
+        Self {
+            slots: Slots::new(0),
+            bed: Vec::new(),
+            block: ObjectBlock::default(),
+        }
+    }
+}
+
+/// A slot's signal and direction, for [`route_voice`] to put a mix-in on.
+pub(crate) type Obj<'a> = (&'a mut [f32], &'a mut [f32; 3]);
 
 /// Makes room in each tap for a render of `frames` frames (zeros, the
 /// render's sends are added to the last `frames`), keeping at most `cap`
@@ -176,7 +202,91 @@ impl Mixer {
             health: StreamHealth::default(),
             packet_clock: false,
             taps: Vec::new(),
+            objects: ObjectState::default(),
         }
+    }
+
+    /// Offers `slots` spatial-object slots (at most
+    /// [`objects::MAX_OBJECTS`]; 0, the default, turns objects off).
+    /// [`render_wide`](Self::render_wide) and [`Synth::mix_wide`] then put
+    /// each playing, positioned mix-in that carries sound on a slot of its
+    /// own, and frames are [`objects::frame_width`] wide. Assignments start
+    /// over.
+    pub fn set_object_slots(&mut self, slots: usize) {
+        let slots = slots.min(objects::MAX_OBJECTS);
+        if slots != self.objects.slots.len() {
+            self.objects.slots = Slots::new(slots);
+        }
+    }
+
+    pub fn object_slots(&self) -> usize {
+        self.objects.slots.len()
+    }
+
+    /// Channels in a frame of [`render_wide`](Self::render_wide): 2 with
+    /// objects off.
+    pub fn frame_width(&self) -> usize {
+        objects::frame_width(self.object_slots())
+    }
+
+    /// The mix-in on each slot, by id (`audio.voices`).
+    pub fn object_assignments(&self) -> Vec<Option<u32>> {
+        self.objects.slots.keys().map(|k| k.map(|id| id.0)).collect()
+    }
+
+    /// Moves the slot assignment on to this block (see
+    /// [`objects::Slots::assign`]): a positioned mix-in is active when a
+    /// playing voice, or an active mix-in before it, sends to its input bin
+    /// at a level above silence.
+    pub(crate) fn assign_objects(&mut self) {
+        if self.objects.slots.is_empty() {
+            return;
+        }
+        let listener = &self.listener;
+        let positioned = |m: &MixIn| {
+            m.is_playing()
+                && m.params()
+                    .spatial
+                    .as_ref()
+                    .is_some_and(|s| listener.head_direction(s).is_some())
+        };
+        let feed = |p: &VoiceParams, fed: &mut Vec<u32>| {
+            if mb_to_gain(p.volume_mb) == 0.0 {
+                return;
+            }
+            for &(bin, mb) in p.mix_bins.iter().flatten() {
+                if let Dest::Send(b) = route::dest(bin)
+                    && mb_to_gain(mb) > 0.0
+                {
+                    fed.push(b);
+                }
+            }
+        };
+        let mut fed = Vec::new();
+        for b in self.buffers.values().filter(|b| b.is_playing()) {
+            feed(b.params(), &mut fed);
+        }
+        for s in self.streams.values().filter(|s| s.is_audible()) {
+            feed(s.params(), &mut fed);
+        }
+        let mut active = Vec::new();
+        for id in self.mix_in_order() {
+            let m = &self.mix_ins[&id];
+            if fed.contains(&m.input_bin()) {
+                feed(m.params(), &mut fed);
+                if positioned(m) {
+                    active.push(id);
+                }
+            }
+        }
+        let hold = u64::from(self.sample_rate) * objects::HOLD_MS / 1000;
+        let mix_ins = &self.mix_ins;
+        self.objects.slots.assign(
+            self.clock,
+            hold,
+            |id| mix_ins.get(&id).is_some_and(positioned),
+            &active,
+        );
     }
 
     /// Captures the FX sends to `bins` instead of leaving them to mix-ins:
@@ -469,7 +579,42 @@ impl Mixer {
     /// volume, with no pan, 3D, mix bins or reverb: a controller speaker is a
     /// single small driver held in the hand. `Side` voices are left out of
     /// `out`. With `side` `None` every voice goes to `out`.
-    pub fn render_split(&mut self, out: &mut [f32], mut side: Option<&mut [f32]>) {
+    pub fn render_split(&mut self, out: &mut [f32], side: Option<&mut [f32]>) {
+        self.render_core(out, side, None);
+    }
+
+    /// [`render_split`](Self::render_split) into frames
+    /// [`frame_width`](Self::frame_width) wide (`wide.len()` a multiple of
+    /// it, overwritten): the stereo bed, then each object slot's signal and
+    /// direction (the layout is in [`crate::objects`]). `side` stays
+    /// stereo, one frame per wide frame. With no slots this is
+    /// `render_split`.
+    pub fn render_wide(&mut self, wide: &mut [f32], side: Option<&mut [f32]>) {
+        let slots = self.object_slots();
+        if slots == 0 {
+            return self.render_split(wide, side);
+        }
+        let width = objects::frame_width(slots);
+        assert_eq!(wide.len() % width, 0, "whole wide frames");
+        let frames = wide.len() / width;
+        self.assign_objects();
+        let mut bed = std::mem::take(&mut self.objects.bed);
+        let mut block = std::mem::take(&mut self.objects.block);
+        bed.clear();
+        bed.resize(frames * 2, 0.0);
+        block.reset(slots, frames);
+        self.render_core(&mut bed, side, Some(&mut block));
+        block.interleave(&bed, wide);
+        self.objects.bed = bed;
+        self.objects.block = block;
+    }
+
+    fn render_core(
+        &mut self,
+        out: &mut [f32],
+        mut side: Option<&mut [f32]>,
+        mut objects: Option<&mut ObjectBlock>,
+    ) {
         out.fill(0.0);
         if let Some(s) = side.as_deref_mut() {
             assert_eq!(s.len(), out.len(), "side output must match the main block");
@@ -551,6 +696,7 @@ impl Mixer {
                     &mut b.fx_state,
                     out,
                     None,
+                    None,
                 );
             }
         }
@@ -609,6 +755,7 @@ impl Mixer {
                     &mut s.fx_state,
                     out,
                     None,
+                    None,
                 ) {
                     self.health.unrouted_frames += produced as u64;
                 }
@@ -620,6 +767,11 @@ impl Mixer {
             for (frame, v) in scratch.as_chunks_mut::<2>().0.iter_mut().zip(&input) {
                 *frame = [*v, *v];
             }
+            let slot = self.objects.slots.slot_of(buses[i].id);
+            let object = match (objects.as_deref_mut(), slot) {
+                (Some(o), Some(k)) if k < o.slots() => Some(o.slot_mut(k)),
+                _ => None,
+            };
             let mix = self.mix_ins.get_mut(&buses[i].id).expect("listed above");
             let params = mix.params().clone();
             let c0 = mix.fx_clock();
@@ -646,6 +798,7 @@ impl Mixer {
                 &mut mix.fx_state,
                 out,
                 mix.hrtf.as_mut(),
+                object,
             );
         }
         if let (Some(r), true) = (self.reverb.as_mut(), reverb_live) {
@@ -821,6 +974,12 @@ struct Route<'a> {
 /// mono voice is in both channels), into `out`, the mix-in buses and the
 /// reverb send. False when its routing reaches nothing at all (no bins, or
 /// only sends to buses that are not there), whatever the volumes.
+///
+/// With `object` (a positioned mix-in on an object slot) the directional
+/// paths (the crosstalk bins, or the 3D pan of a voice without bins) go to
+/// the slot as one mono signal at [`object_gain`] instead of being panned
+/// or filtered into `out`, and the slot takes the voice's direction.
+/// Speaker bins, sends and the reverb are routed as ever.
 fn route_voice(
     cx: &mut Route<'_>,
     p: &VoiceParams,
@@ -829,6 +988,7 @@ fn route_voice(
     fx: &mut FxState,
     out: &mut [f32],
     hrtf: Option<&mut Hrtf>,
+    object: Option<Obj<'_>>,
 ) -> bool {
     let (listener, master) = (cx.listener, cx.master);
     let spatial = p.spatial.as_ref().map(|s| listener.spatial(s));
@@ -868,13 +1028,17 @@ fn route_voice(
     } else {
         src
     };
+    let direction = p.spatial.as_ref().and_then(|s| listener.head_direction(s));
+    let object = object.zip(direction);
     let binaural = hrtf.and_then(|hrtf| {
-        let direction = p.spatial.as_ref().and_then(|s| listener.head_direction(s));
-        if let Some(direction) = direction {
-            Some((hrtf, direction))
-        } else {
-            hrtf.reset();
-            None
+        // An object's renderer does the binaural part; the filter starts
+        // clean if the voice comes back to the bed.
+        match (direction, &object) {
+            (Some(direction), None) => Some((hrtf, direction)),
+            _ => {
+                hrtf.reset();
+                None
+            }
         }
     });
     let hr = headroom_gain(p.fx.headroom_mb);
@@ -882,7 +1046,11 @@ fn route_voice(
         // A plain DirectSound voice: volume and pan, then the 3D panning.
         let s = spatial.unwrap_or(Spatial::DRY);
         let (l, r) = p.gains();
-        if let Some((hrtf, direction)) = binaural {
+        if let Some(((samples, at), direction)) = object {
+            let level = ((l * l + r * r) * 0.5).sqrt();
+            add_object(samples, dsrc, level * s.gain * master * direct * hr * OBJECT_TRIM);
+            *at = direction;
+        } else if let Some((hrtf, direction)) = binaural {
             let gains = [
                 l * s.gain * master * direct * hr,
                 r * s.gain * master * direct * hr,
@@ -919,7 +1087,7 @@ fn route_voice(
                 add(out, dsrc, ch, 1, g * right * master * direct);
             }
             Dest::Crosstalk { left, front } => {
-                if binaural.is_some()
+                if (binaural.is_some() || object.is_some())
                     && let Some(s) = spatial
                 {
                     let pair = &mut crosstalk_gains[if front { 0 } else { 1 }];
@@ -974,7 +1142,23 @@ fn route_voice(
     if let Some((hrtf, direction)) = binaural {
         hrtf.mix(dsrc, out, direction, crosstalk_gains);
     }
+    if let Some(((samples, at), direction)) = object {
+        let g = object_gain(crosstalk_gains, direction[2]) * OBJECT_TRIM;
+        add_object(samples, dsrc, g);
+        *at = direction;
+    }
     reached
+}
+
+/// `samples[i] += mean(src[2i], src[2i + 1]) * g`: a voice rendered as
+/// stereo frames onto an object slot's mono signal.
+fn add_object(samples: &mut [f32], src: &[f32], g: f32) {
+    if g == 0.0 {
+        return;
+    }
+    for (o, s) in samples.iter_mut().zip(src.as_chunks::<2>().0) {
+        *o += (s[0] + s[1]) * 0.5 * g;
+    }
 }
 
 /// Adds a voice rendered at unity gain (`src`, interleaved stereo) to the
@@ -1216,8 +1400,9 @@ mod tests {
         assert_eq!(first(&mut m, 4), (0.0, 0.0));
         m.mix_in_mut(mid).unwrap().play();
         let (l, r) = first(&mut m, 4);
-        assert_eq!(r, 0.5, "hard right, full right ear");
-        assert!(l > 0.05 && l < 0.15, "far ear down ~16 dB: {l}");
+        let (pl, pr) = crate::dsound::pan_gains(1.0);
+        assert!((r - 0.5 * pr).abs() < 1e-6, "hard right, the near share: {r}");
+        assert!((l - 0.5 * pl).abs() < 1e-6, "far ear down ~16 dB: {l}");
         // Moving the source to the left mirrors the pan.
         m.mix_in_mut(mid).unwrap().set_source_3d(Some(Source3d {
             position: Vec3::new(-5.0, 0.0, 0.0),
@@ -1232,7 +1417,7 @@ mod tests {
             .unwrap()
             .set_mix_bins(Some(vec![(0x17, -600)]));
         let (l3, _) = first(&mut m, 4);
-        assert!((l3 - 0.5 * mb_to_gain(-600) * mb_to_gain(-600)).abs() < 1e-6);
+        assert!((l3 - 0.5 * pr * mb_to_gain(-600) * mb_to_gain(-600)).abs() < 1e-6);
         // Distance attenuation through the listener.
         m.mix_in_mut(mid).unwrap().set_volume(0);
         m.stream_mut(sid)

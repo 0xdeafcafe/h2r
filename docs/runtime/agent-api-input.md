@@ -16,7 +16,9 @@ appears. Splitscreen reports each active human slot. The method returns
 `h2 agent audio.voices` takes no parameters and is registered with
 DirectSound (`crates/extensions/game/src/dsound_glue.rs`). The result has
 `distance_reverb` (host enhancement enabled), `reverb_active` (audible
-environment configured), and `voices`. Each playing buffer, queued
+environment configured), `objects` and `voices`. `objects` has one entry
+per spatial-object slot, the mix-in `id` on it or null; it is empty on a
+stereo output ([audio.md](../audio/spatial-output.md)). Each playing buffer, queued
 unpaused stream and playing mix-in has a mixer `id`, `kind`, `volume_mb`
 and `distance_units` (listener-relative world units, null for an
 unpositioned voice). `sends_to` lists the ids of the playing mix-ins the

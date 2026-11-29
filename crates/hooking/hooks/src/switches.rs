@@ -80,6 +80,12 @@ impl Switches {
         self.feature("audio.hrtf", true)
     }
 
+    /// The macOS spatial output (AVAudioEngine: positioned sounds as
+    /// objects, head-tracked on AirPods), on unless `audio.spatial=off`.
+    pub fn audio_spatial(&self) -> bool {
+        self.feature("audio.spatial", true)
+    }
+
     /// `features.<id>`.
     pub fn feature(&self, id: &str, default: bool) -> bool {
         self.set.get(id).copied().unwrap_or(default)
@@ -150,6 +156,14 @@ mod tests {
         assert!(Switches::parse("audio=on").unwrap().audio_hrtf());
         assert!(!Switches::parse("audio.hrtf=off").unwrap().audio_hrtf());
         assert!(Switches::parse("audio.hrtf=on").unwrap().audio_hrtf());
+    }
+
+    #[test]
+    fn audio_spatial_is_on_and_switches_off_exactly() {
+        assert!(Switches::defaults().audio_spatial());
+        assert!(Switches::parse("audio.hrtf=off").unwrap().audio_spatial());
+        assert!(!Switches::parse("audio.spatial=off").unwrap().audio_spatial());
+        assert!(!Switches::parse("-audio.spatial").unwrap().audio_spatial());
     }
 
     #[test]

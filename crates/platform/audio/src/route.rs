@@ -8,13 +8,14 @@
 //! agree (default 3D routing `{6, 8, 7, 9, 10}`, mix-in input bins `0x17..`,
 //! see `docs/audio/dsound.md`).
 //!
-//! This model keeps the routing and folds the result to stereo:
+//! This model keeps the routing and folds the result to stereo (the
+//! speaker bins by the ITU-R BS.775 downmix):
 //!
 //! | bins | name | goes to |
 //! |---|---|---|
-//! | 0, 4 | front left, back left | left |
-//! | 1, 5 | front right, back right | right |
+//! | 0 / 1 | front left / right | left / right |
 //! | 2 | centre | both, at -3 dB |
+//! | 4 / 5 | back left / right | left / right, at -3 dB |
 //! | 3 | LFE | dropped |
 //! | 6, 8 | crosstalk front/back left | left; a 3D voice is panned and split front/back |
 //! | 7, 9 | crosstalk front/back right | right; likewise |
@@ -63,6 +64,11 @@ pub const HOST_SUBMIX_FIRST: u32 = 0x100;
 /// Centre bin level in each output channel (-3 dB).
 pub const CENTER_GAIN: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
+/// Back (surround) bin level in its side's channel (-3 dB). With the
+/// centre's -3 dB and the LFE dropped this is the ITU-R BS.775 stereo
+/// downmix: `L = FL + 0.707 C + 0.707 BL`, `R = FR + 0.707 C + 0.707 BR`.
+pub const SURROUND_GAIN: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
 /// Where one mix bin's signal ends up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dest {
@@ -81,8 +87,10 @@ pub enum Dest {
 /// The destination of `bin`, per the table in the module docs.
 pub fn dest(bin: u32) -> Dest {
     match bin {
-        FRONT_LEFT | BACK_LEFT => Dest::Out { left: 1.0, right: 0.0 },
-        FRONT_RIGHT | BACK_RIGHT => Dest::Out { left: 0.0, right: 1.0 },
+        FRONT_LEFT => Dest::Out { left: 1.0, right: 0.0 },
+        FRONT_RIGHT => Dest::Out { left: 0.0, right: 1.0 },
+        BACK_LEFT => Dest::Out { left: SURROUND_GAIN, right: 0.0 },
+        BACK_RIGHT => Dest::Out { left: 0.0, right: SURROUND_GAIN },
         FRONT_CENTER => Dest::Out { left: CENTER_GAIN, right: CENTER_GAIN },
         XTLK_FRONT_LEFT => Dest::Crosstalk { left: true, front: true },
         XTLK_FRONT_RIGHT => Dest::Crosstalk { left: false, front: true },
@@ -108,7 +116,9 @@ mod tests {
     #[test]
     fn bins_fold_to_stereo() {
         assert_eq!(dest(0), Dest::Out { left: 1.0, right: 0.0 });
-        assert_eq!(dest(5), Dest::Out { left: 0.0, right: 1.0 });
+        assert_eq!(dest(1), Dest::Out { left: 0.0, right: 1.0 });
+        assert_eq!(dest(4), Dest::Out { left: SURROUND_GAIN, right: 0.0 });
+        assert_eq!(dest(5), Dest::Out { left: 0.0, right: SURROUND_GAIN });
         assert_eq!(dest(2), Dest::Out { left: CENTER_GAIN, right: CENTER_GAIN });
         assert_eq!(dest(3), Dest::Dropped);
         assert_eq!(dest(8), Dest::Crosstalk { left: true, front: false });

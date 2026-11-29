@@ -13,11 +13,13 @@
 //! - [`dsound`]: buffers, streams, 3D stub: the DirectSound-shaped model.
 //! - [`meter`]: peak, RMS and BS.1770 loudness of PCM (Studio's `sound.measure`, the game's `audio.meter`).
 //! - [`mixer`]: software mixer rendering voices to a host buffer.
+//! - [`objects`]: positioned mix-ins as spatial audio objects, and the wide frame that carries them.
 //! - [`route`]: Xbox mix bins folded down to stereo.
 //! - [`snap`]: the mixer's machine-snapshot section (feature `snapshot`).
 //! - [`sink`]: lock-free ring, `AudioSink`, headless `NullSink`, latency-targeting `Pump`.
 //! - [`voice`]: voice chat's host devices (the list; its cpal half is feature `device`).
-//! - [`output`]: the only device-touching code (feature `device`).
+//! - [`output`]: the cpal device output (feature `device`).
+//! - [`spatial_out`]: the AVAudioEngine output that renders objects (feature `device`, macOS).
 
 pub mod adpcm;
 pub mod devices;
@@ -28,6 +30,7 @@ mod hrtf;
 pub mod meter;
 pub mod mix_thread;
 pub mod mixer;
+pub mod objects;
 pub mod resample;
 pub mod reverb;
 pub mod route;
@@ -38,6 +41,8 @@ pub mod voice;
 
 #[cfg(feature = "device")]
 pub mod output;
+#[cfg(all(feature = "device", target_os = "macos"))]
+pub mod spatial_out;
 
 pub use dsound::{BufferId, MixIn, SoundBuffer, Stream, StreamId, VoiceOutput};
 pub use format::{Codec, WaveFormat};

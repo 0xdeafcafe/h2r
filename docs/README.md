@@ -19,7 +19,7 @@ flowchart LR
 | Runtime | `runtime/` | 33 | [BOOT.md](runtime/BOOT.md) |
 | Input | `input/` | 6 | [input.md](input/input.md) |
 | Graphics | `graphics/` | 50 | [graphics.md](graphics/graphics.md) |
-| Audio and movies | `audio/` | 6 | [audio.md](audio/audio.md) |
+| Audio and movies | `audio/` | 7 | [audio.md](audio/audio.md) |
 | Performance | `perf/` | 19 | [README.md](perf/README.md) |
 | Formats and tags | `formats/` | 22 | [map-format.md](formats/map-format.md) |
 | Engine | `engine/` | 40 | [engine-map.md](engine/engine-map.md) |
@@ -173,6 +173,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 ## Audio and movies (`audio/`)
 
 - [audio.md](audio/audio.md) (**start here**): the mixer behind DirectSound (`crates/platform/audio`): voices, ADPCM, mix bins, effects, output
+- [spatial-output.md](audio/spatial-output.md): positioned sounds as spatial objects through AVAudioEngine on macOS (head-tracked AirPods, multichannel)
 - [dsound.md](audio/dsound.md): the guest-facing DirectSound shim (`crates/platform/dsound`): call sites, buffers, streams, audio stats
 - [wma.md](audio/wma.md): ASF demuxing and native WMAv2 decoding (`crates/formats/asf`, `crates/platform/wma`)
 - [playstation-audio.md](audio/playstation-audio.md): DualSense/DS4 speaker routing, mute button and microphone design
