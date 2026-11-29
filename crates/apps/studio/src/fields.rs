@@ -12,8 +12,9 @@
 //! folded; a colour shows its swatch and numbers and opens the picker
 //! ([`colour`]); angles show degrees; bounds drag as a pair;
 //! string IDs edit as text (any string the map has); a tag reference
-//! shows its kind and name, with **...** (the dialog, every tag of the
-//! allowed kinds), **Open**, **Import...** and **Clear** ([`reference`]);
+//! shows its kind chip and name on one line, with **>** (open) and **...**
+//! (Pick, the dialog on every tag of the allowed kinds; **Import...**;
+//! **Clear**) ([`reference`]);
 //! data shows (and edits) as hex, a `view=function` data reference as its
 //! curve ([`curve`]). A section whose struct has a note shows it in a box
 //! ([`form::note`]). Counts, addresses
@@ -636,7 +637,7 @@ impl Cx<'_, '_> {
             if r.field.section != section {
                 section = r.field.section.clone();
                 if !section.is_empty() {
-                    ui.separator_with_text(row::section_title(layout, &section));
+                    ui.separator_with_text(row::section_label(self.doc, layout, &section));
                     if let Some(text) = form::note(layout, &section) {
                         form::note_box(ui, text);
                     }

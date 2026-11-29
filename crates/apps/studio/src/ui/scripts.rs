@@ -295,7 +295,7 @@ fn eval_row(ui: &Ui, app: &App, st: &mut ScriptsUi, actions: &mut Vec<Action>) {
             "Compile the expression and run it in the paired game, over a snapshot of the globals",
         );
     }
-    ui.same_line();
+    // The notice is a banner that starts at the row's left: on its own line.
     if !paired {
         states::stale_line(ui, "No game paired: pair with one to evaluate");
     }

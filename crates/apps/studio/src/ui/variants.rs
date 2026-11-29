@@ -809,8 +809,6 @@ pub fn inspector(
         }
         d.end();
     }
-    ui.spacing();
-    ui.text_disabled(format!("Schema: {}", e.schema().source));
 }
 
 fn export_dialog(dialogs: bool, v: Option<&GameVariant>) -> Option<PathBuf> {
@@ -871,7 +869,7 @@ fn suggest_section(ui: &Ui, app: &App, st: &mut VariantsUi) {
     }
     if !theme::fold(ui, "Suggest map variants", false) {
         return;
-    }
+    };
     if st.suggestable.is_none() || ui.small_button("Refresh##suggest") {
         let data = app.data_root();
         let set = crate::app::assets::read_set(&data);

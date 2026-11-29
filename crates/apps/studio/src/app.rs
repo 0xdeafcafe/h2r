@@ -655,6 +655,8 @@ pub struct LogLine {
     pub status: Status,
     /// Seconds since the app started.
     pub at: f64,
+    /// Kept in the Log only: the status bar never shows it.
+    pub quiet: bool,
 }
 
 /// The whole studio state.
@@ -1132,9 +1134,10 @@ impl App {
     pub fn log(&self) -> &[LogLine] {
         &self.log
     }
-    /// The latest log line, for the status bar.
+    /// The latest log line the status bar shows (a quiet line is only in
+    /// the Log).
     pub fn status(&self) -> Option<&Status> {
-        self.log.last().map(|l| &l.status)
+        self.log.iter().rev().find(|l| !l.quiet).map(|l| &l.status)
     }
 
     /// The document name and its unsaved mark, shared by both title bars.
@@ -1180,16 +1183,21 @@ impl App {
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {
-        self.push(Status::Info(msg.into()));
+        self.push(Status::Info(msg.into()), false);
+    }
+    /// A report for the Log alone: the status bar keeps what it showed.
+    pub fn log_only(&mut self, msg: impl Into<String>) {
+        self.push(Status::Info(msg.into()), true);
     }
     pub fn error(&mut self, msg: impl Into<String>) {
-        self.push(Status::Error(msg.into()));
+        self.push(Status::Error(msg.into()), false);
     }
-    fn push(&mut self, status: Status) {
+    fn push(&mut self, status: Status, quiet: bool) {
         self.logged += 1;
         self.log.push(LogLine {
             status,
             at: self.started.elapsed().as_secs_f64(),
+            quiet,
         });
         if self.log.len() > LOG_LIMIT {
             let extra = self.log.len() - LOG_LIMIT;

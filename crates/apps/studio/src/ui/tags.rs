@@ -367,7 +367,11 @@ pub fn fields(
                 disc::chip(ui, &crate::app::kinds::group_id(t.group));
             }
             Tone::Note => ui.text_disabled(text),
-            Tone::Warn => ui.text_colored(theme::WARN, text),
+            Tone::Warn => {
+                // A long notice wraps at the Inspector's edge.
+                let _warn = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::WARN);
+                ui.text_wrapped(text);
+            }
         }
     }
     let pinned = app.tag_is_favourite(id);
