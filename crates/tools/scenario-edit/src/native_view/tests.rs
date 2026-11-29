@@ -136,8 +136,9 @@ fn the_depth_rule_is_view_depth_over_far() {
     );
 }
 
-/// A draw with no base map, and a lit draw with no page, are left out;
-/// the stats count what is left.
+/// A draw with no base map is left out; a lit draw whose page did not
+/// decode is kept (it draws a white page) and counted as `pageless`, so
+/// a missing page leaves no hole. The stats count what is left.
 #[test]
 fn draws_without_their_images_are_left_out() {
     let w = world(&[(0, true), (1, true), (2, false), (3, false)]);
@@ -146,21 +147,23 @@ fn draws_without_their_images_are_left_out() {
         .map(|m| (m, Image::solid([m as u8; 4])))
         .collect();
     let load = NativeLoad::new(TagId(7), w.clone(), base.clone(), HashMap::new());
+    let s = load.stats(Lighting::Game);
     assert_eq!(
-        load.stats(Lighting::Game).draws,
-        1,
-        "only the unlit draw with a base map"
+        (s.draws, s.untextured, s.pageless),
+        (3, 1, 2),
+        "every draw with a base map, the two lit ones with no page"
     );
-    assert_eq!(load.stats(Lighting::Game).untextured, 3);
-    assert_eq!(load.world().draws[0].material, 2);
+    assert!(load.world().draws.iter().all(|d| d.material != 3));
+    assert_eq!(load.base_fallback(), None, "a pageless part binds a white page");
     let pages = HashMap::from([(PAGE, Image::solid([128; 4]))]);
     let load = NativeLoad::new(TagId(7), w, base, pages);
     let s = load.stats(Lighting::Game);
     assert_eq!(
-        (s.draws, s.untextured, s.materials, s.lightmap_pages),
-        (3, 1, 3, 1)
+        (s.draws, s.untextured, s.pageless, s.materials, s.lightmap_pages),
+        (3, 1, 0, 3, 1)
     );
     assert_eq!(s.batches, 3);
+    assert!(load.parts_refused().is_empty(), "nothing has drawn yet");
 }
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -383,7 +386,7 @@ fn the_invented_bsps_layers_name_what_does_not_draw() {
     let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
     let layers = load.layers().expect("read from the map");
     let planned: Vec<u8> = layers.plans().keys().copied().collect();
-    assert_eq!(planned, [1, 3, 5, 7, 8, 20], "layer 3 is planned too");
+    assert_eq!(planned, [1, 3, 5, 7, 8, 15, 20], "layer 3 and the transparents too");
     for plan in layers.plans().values() {
         assert_eq!(plan.compiled, 0, "{plan:?}");
         assert!(plan.drawn.is_empty() && plan.parts.is_empty(), "{plan:?}");
@@ -519,14 +522,67 @@ fn layer_1_is_refused_until_it_is_checked_against_the_game() {
 }
 
 /// The layers draw in the game's order around the base look: 1 before
-/// it, then 5, 8 and 20, then 7; each of the five once.
+/// it, then 5, 8 and 20, then 7, then the transparents (layer 15) last;
+/// every layer the editor plans is drawn once, and it plans every layer
+/// the game's stage plans and the transparents.
 #[test]
 fn the_layers_draw_in_the_games_order() {
     assert_eq!(LAYERS_BEFORE, [1]);
-    assert_eq!(LAYERS_AFTER, [5, 8, 20, 7]);
+    assert_eq!(LAYERS_AFTER, [5, 8, 20, 7, layers_load::TRANSPARENT_LAYER]);
     let mut all: Vec<u8> = LAYERS_BEFORE.iter().chain(&LAYERS_AFTER).copied().collect();
     all.sort_unstable();
-    assert_eq!(all, native_render::layer_pass::LAYERS);
+    let mut planned = PLANNED_LAYERS.to_vec();
+    planned.sort_unstable();
+    assert_eq!(all, planned, "each planned layer drawn once");
+    let mut game: Vec<u8> = native_render::layer_pass::LAYERS
+        .into_iter()
+        .chain([layers_load::TRANSPARENT_LAYER])
+        .collect();
+    game.sort_unstable();
+    assert_eq!(planned, game);
+    assert!(!planned.contains(&BASE_LAYER), "layer 3 draws in the base look's set");
+}
+
+/// The transparents draw back to front: farthest centre first, a part
+/// with no centre before every other, ties in the set's order.
+#[test]
+fn transparents_draw_back_to_front() {
+    let k = |n: u32| (Owner::Cluster(n), 0u8);
+    let centres = HashMap::from([
+        (k(0), [1.0, 0.0, 0.0]),
+        (k(1), [5.0, 0.0, 0.0]),
+        (k(2), [3.0, 0.0, 0.0]),
+        (k(3), [-3.0, 0.0, 0.0]),
+    ]);
+    let selected = [k(0), k(1), k(2), k(3), k(4)];
+    assert_eq!(
+        back_to_front(&selected, &centres, [0.0; 3]),
+        [k(4), k(1), k(2), k(3), k(0)]
+    );
+    assert_eq!(
+        back_to_front(&selected, &centres, [5.0, 0.0, 0.0]),
+        [k(4), k(3), k(0), k(2), k(1)]
+    );
+}
+
+/// A plan's parts that the uploaded set does not bind are named by layer
+/// and material, with how many.
+#[test]
+fn unbound_layer_parts_are_named() {
+    let part = |n: u32, m: u16| ((Owner::Cluster(n), 0u8), (0, 6, None, m));
+    let plan = StaticLayer {
+        parts: vec![part(0, 4), part(1, 4), part(2, 7)],
+        ..Default::default()
+    };
+    let refused = unbound_parts(15, &plan, &[(Owner::Cluster(2), 0)]);
+    assert_eq!(
+        refused,
+        BTreeMap::from([(
+            "layer 15: material 4: its images, page or rigid program did not bind".to_owned(),
+            2
+        )])
+    );
+    assert!(unbound_parts(15, &plan, &[(Owner::Cluster(0), 0), (Owner::Cluster(1), 0), (Owner::Cluster(2), 0)]).is_empty());
 }
 
 /// The invented layered BSP ([`crate::fixture::fixture_with_layered_bsp`])

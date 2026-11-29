@@ -7,7 +7,7 @@
 //! `world.wgsl` when that does not compile). The Lighting menu's modes
 //! swap the images the world is uploaded with ([`Lighting`]).
 //!
-//! Step 2 (slice P15) adds the world layers 1, 5, 7, 8 and 20 with their
+//! Step 2 (slice P15) adds the world layers 1, 5, 7, 8, 15 and 20 with their
 //! own translated passes ([`NativeLayers`]): loaded as the game loads
 //! them, planned with no game, drawn in the Game mode around the base
 //! look, and every material left out named with its cause in
@@ -194,9 +194,11 @@ pub struct NativeStats {
     pub batches: usize,
     pub materials: usize,
     pub lightmap_pages: usize,
-    /// Draws left out: no base map decoded, or a lit draw whose page did
-    /// not decode.
+    /// Draws left out: no base map decoded.
     pub untextured: usize,
+    /// Lit draws whose lightmap page did not decode: drawn, with a white
+    /// page in its place (`NativeLoad::new`).
+    pub pageless: usize,
     /// Sections that did not decode.
     pub failed_sections: u32,
 }
@@ -225,6 +227,10 @@ pub struct NativeLoad {
     /// Why the GPU did not bind the base look's passes, when a
     /// [`NativeWorld`] found that it could not (the check above passed).
     base_unbound: Arc<std::sync::OnceLock<String>>,
+    /// The parts the last [`NativeWorld`] made from this load leaves out,
+    /// as `layer N: material M: cause` with how many: found when it binds
+    /// its sets and when it first draws them ([`NativeLoad::parts_refused`]).
+    gpu_refused: Arc<std::sync::Mutex<BTreeMap<String, usize>>>,
 }
 
 /// The base look's programs by key ([`base_look::base_programs`]).
@@ -235,12 +241,16 @@ type BasePasses = HashMap<PassKey, Vec<native_render::fog_gpu::FogProgram>>;
 /// rigid program reads them; `FogSet::new` leaves such a part out). The
 /// world holds only draws with a base map, and a lit draw's page falls
 /// back to white, so every other part binds.
-fn base_passes_of(world: &World) -> Result<Arc<BasePasses>, String> {
-    let programs = base_look::base_programs(
+fn base_passes_of(
+    world: &World,
+    samplers: &dyn Fn(u16) -> base_look::BaseSamplers,
+) -> Result<Arc<BasePasses>, String> {
+    let programs = base_look::base_programs_sampled(
         world
             .draws
             .iter()
             .map(|d| (d.material, d.lightmap.is_some())),
+        samplers,
     )
     .map_err(|why| format!("the base look does not compile: {why}"))?;
     for d in &world.draws {
@@ -251,6 +261,55 @@ fn base_passes_of(world: &World) -> Result<Arc<BasePasses>, String> {
         }
     }
     Ok(Arc::new(programs))
+}
+
+/// Each material's base-look samplers ([`base_look::BaseSamplers`]) from
+/// the game's own layer-3 passes in `layers`: the base map's stage states
+/// where the material's pass samples its base-map bitmap (`base_bitmaps`),
+/// the lightmap's where it samples its page, and for a material whose
+/// pass did not compile the page's states most layer-3 passes of the BSP
+/// sample with (the game's filtering of the same pages).
+pub fn base_samplers(
+    layers: &NativeLayers,
+    base_bitmaps: &HashMap<u16, TagId>,
+) -> Box<dyn Fn(u16) -> base_look::BaseSamplers> {
+    use tags::shader::StageStates;
+    let mut own: HashMap<u16, base_look::BaseSamplers> = HashMap::new();
+    let mut pages: Vec<(StageStates, usize)> = Vec::new();
+    let mut materials: Vec<_> = layers.layer3.data.programs.iter().collect();
+    materials.sort_by_key(|(m, _)| **m);
+    for (&m, programs) in materials {
+        let Some(p) = programs.first().map(|p| &p.program) else { continue };
+        let at = |want: &dyn Fn(Stage) -> bool| {
+            (0..4)
+                .find(|&n| p.dims[n].is_some() && want(p.stages[n]))
+                .and_then(|n| p.samplers[n])
+        };
+        let lightmap = at(&|s| s == Stage::Lightmap);
+        let base = base_bitmaps
+            .get(&m)
+            .and_then(|&b| at(&|s| matches!(s, Stage::Bitmap { bitmap, .. } if bitmap == b)));
+        if let Some(l) = lightmap {
+            match pages.iter_mut().find(|(s, _)| *s == l) {
+                Some((_, n)) => *n += 1,
+                None => pages.push((l, 1)),
+            }
+        }
+        own.insert(m, base_look::BaseSamplers { base, lightmap });
+    }
+    // The first of the most common, in material order.
+    let common = pages
+        .iter()
+        .fold(None::<(StageStates, usize)>, |best, &(s, n)| match best {
+            Some((_, b)) if b >= n => best,
+            _ => Some((s, n)),
+        })
+        .map(|(s, _)| s);
+    Box::new(move |m| {
+        let mut s = own.get(&m).copied().unwrap_or_default();
+        s.lightmap = s.lightmap.or(common);
+        s
+    })
 }
 
 impl NativeLoad {
@@ -303,6 +362,9 @@ impl NativeLoad {
             loaded.lightmap_bitmap.is_none(),
         );
         let mut out = Self::new(loaded.bsp, loaded.world, base, pages);
+        // The base look samples as the game's own passes do.
+        let samplers = base_samplers(&layers, &base_bitmaps);
+        out.base_passes = base_passes_of(&out.world, &*samplers);
         out.base_bitmaps = base_bitmaps;
         out.layers = Some(Arc::new(layers));
         out.stats.failed_sections = loaded.failed_sections;
@@ -310,8 +372,9 @@ impl NativeLoad {
         Ok(out)
     }
 
-    /// A world and its images: the draws with no base map, or lit with no
-    /// page, are left out.
+    /// A world and its images: the draws with no base map are left out; a
+    /// lit draw whose page did not decode is kept and draws a white page
+    /// (counted as `pageless`), so a missing page leaves no hole.
     pub fn new(
         bsp: TagId,
         world: World,
@@ -319,18 +382,22 @@ impl NativeLoad {
         pages: HashMap<LightmapKey, Image>,
     ) -> Self {
         let all = world.draws.len();
-        let world = keep_draws(world, &|d| {
-            base.contains_key(&d.material) && d.lightmap.is_none_or(|k| pages.contains_key(&k))
-        });
+        let world = keep_draws(world, &|d| base.contains_key(&d.material));
+        let pageless = world
+            .draws
+            .iter()
+            .filter(|d| d.lightmap.is_some_and(|k| !pages.contains_key(&k)))
+            .count();
         let stats = NativeStats {
             draws: world.draws.len(),
             batches: world.batches.len(),
             materials: world.materials().len(),
             lightmap_pages: world.lightmap_keys().len(),
             untextured: all - world.draws.len(),
+            pageless,
             failed_sections: 0,
         };
-        let base_passes = base_passes_of(&world);
+        let base_passes = base_passes_of(&world, &|_| base_look::BaseSamplers::default());
         Self {
             bsp,
             world,
@@ -342,7 +409,19 @@ impl NativeLoad {
             layers: None,
             base_passes,
             base_unbound: Default::default(),
+            gpu_refused: Default::default(),
         }
+    }
+
+    /// The parts the viewport's world leaves out on the GPU, as `layer N:
+    /// material M: cause` with how many parts: a part its set did not
+    /// bind, and one the draw skips (`FogSet::refused`). Empty until a
+    /// world made from this load has drawn once.
+    pub fn parts_refused(&self) -> BTreeMap<String, usize> {
+        self.gpu_refused
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Why `world.wgsl` draws this BSP's base look in place of its
@@ -424,8 +503,15 @@ impl NativeLoad {
 /// it is uploaded until it is checked.
 pub const LAYERS_BEFORE: [u8; 1] = [1];
 /// The layers drawn after it, in the game's order: 5, 8 and 20 with the
-/// base layers, then 7 at the start of the middle passes.
-pub const LAYERS_AFTER: [u8; 4] = [5, 8, 20, 7];
+/// base layers, then 7 at the start of the middle passes, then the
+/// structure's transparents (layer 15) in the late passes, back to front
+/// (docs/graphics/render-loop.md, "Late passes").
+pub const LAYERS_AFTER: [u8; 5] = [5, 8, 20, 7, layers_load::TRANSPARENT_LAYER];
+
+/// Every layer the editor plans with no game: the game's planned layers
+/// and the transparents (layer 15); layer 3 is planned on its own
+/// (`layers_load::plan_layer3`).
+pub const PLANNED_LAYERS: [u8; 6] = [1, 5, 7, 8, 20, layers_load::TRANSPARENT_LAYER];
 
 /// Why the editor draws nothing of layer 1: the game draws it in a
 /// stencil mode, and the editor's stencil-free pass has not been checked
@@ -449,7 +535,7 @@ pub fn editor_plan(layer: u8, mut plan: StaticLayer) -> StaticLayer {
     plan
 }
 
-/// One BSP's world layers 1, 5, 7, 8 and 20 for the viewport (slice
+/// One BSP's world layers 1, 5, 7, 8, 15 and 20 for the viewport (slice
 /// P15), on the CPU. Loaded as the game loads them
 /// (`layers_load::load_with`) from the world's draws before the base-map
 /// filter, with the view constants the editor's camera gives
@@ -528,7 +614,7 @@ impl NativeLayers {
             unlit_bsp,
             Some(&CAMERA_GIVEN),
         );
-        let mut plans: BTreeMap<u8, StaticLayer> = native_render::layer_pass::LAYERS
+        let mut plans: BTreeMap<u8, StaticLayer> = PLANNED_LAYERS
             .into_iter()
             .map(|layer| {
                 let plan = layers_load::plan_without_game(&view, shaders, layer, time);
@@ -626,6 +712,31 @@ pub struct NativeWorld {
     /// The materials whose base map came from each bitmap, with the level
     /// count of the image uploaded for each ([`NativeWorld::repaint_base`]).
     base_of: HashMap<TagId, Vec<(u16, usize)>>,
+    /// The load's refused parts ([`NativeLoad::parts_refused`]), which the
+    /// first draw adds the parts it skips to.
+    refused: Arc<std::sync::Mutex<BTreeMap<String, usize>>>,
+    /// Whether the draw's skips have been counted (after the first
+    /// render, once the pipelines are made).
+    checked: bool,
+}
+
+/// Each part's bounds centre, the layered draws' and the transparents',
+/// for a layer drawn back to front ([`back_to_front`]).
+fn part_centres(world: &World) -> HashMap<(Owner, u8), [f32; 3]> {
+    let centre = |b: &native_render::world::Aabb| -> [f32; 3] {
+        std::array::from_fn(|i| (b.min[i] + b.max[i]) * 0.5)
+    };
+    world
+        .draws
+        .iter()
+        .map(|d| ((d.owner, d.part), centre(&d.bounds)))
+        .chain(
+            world
+                .transparents
+                .iter()
+                .map(|d| ((d.owner, d.part), centre(&d.bounds))),
+        )
+        .collect()
 }
 
 /// The key the base look's set is held under in the `GpuWorld` (the
@@ -670,9 +781,13 @@ pub fn base_parts<'a>(
 /// `load`'s base look in `lighting` as translated passes
 /// ([`NativeLoad::base_passes`], [`base_parts`]): each draw's base map
 /// (the mode's), times its lightmap page (the mode's, white where the
-/// mode has none) or white when unlit; in the Game mode a part its
-/// material's own layer-3 pass takes draws that pass instead. The cause
-/// when the passes did not compile or a part does not bind.
+/// mode has none or the page did not decode) or white when unlit; in the
+/// Game mode a part its material's own layer-3 pass takes draws that pass
+/// instead, with the layer-3 plan's sampled constants. A part whose own
+/// pass does not bind falls back to its base look; a part that binds
+/// neither is left out and named ([`DrawnLayer::refused`]), and the rest
+/// still draw. The cause when the passes did not compile or no part
+/// binds.
 fn base_set(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -680,16 +795,107 @@ fn base_set(
     lighting: Lighting,
 ) -> Result<(native_render::fog_gpu::FogSet, DrawnLayer), String> {
     let base = load.base_passes.as_ref().map_err(Clone::clone)?;
-    let w = &load.world;
     let layer3 = load
         .layers()
         .filter(|_| lighting == Lighting::Game)
         .map(|l| &l.layer3);
+    let mut chosen = base_parts(load, layer3.map(|l| &l.data));
+    let mut set = base_upload(device, queue, load, lighting, base, layer3, &chosen)?;
+    // A part its own layer-3 pass did not bind draws its base look.
+    let mut fell_back = 0usize;
+    for (d, key) in chosen.iter_mut() {
+        if let PassKey::Layer3(m) = *key {
+            let fallback = PassKey::Base {
+                material: m,
+                lit: d.lightmap.is_some(),
+            };
+            if !set.0.draws_part(d.owner, d.part) && base.contains_key(&fallback) {
+                *key = fallback;
+                fell_back += 1;
+            }
+        }
+    }
+    if fell_back > 0 {
+        set = base_upload(device, queue, load, lighting, base, layer3, &chosen)?;
+    }
+    let (set, keys, parts) = set;
+    let mut refused = BTreeMap::new();
+    if fell_back > 0 {
+        refused.insert(
+            "layer 3: own pass did not bind, base look drawn in its place".to_owned(),
+            fell_back,
+        );
+    }
+    let mut selected = Vec::with_capacity(parts.len());
+    for &((owner, part), (_, _, _, slot)) in &parts {
+        if set.draws_part(owner, part) {
+            selected.push((owner, part));
+            continue;
+        }
+        let what = match keys.key(slot) {
+            Some(PassKey::Layer3(m)) => format!("material {m} (own pass)"),
+            Some(PassKey::Base { material, .. }) => format!("material {material} (base look)"),
+            None => format!("slot {slot}"),
+        };
+        *refused
+            .entry(format!(
+                "layer 3: {what}: its images, page or rigid program did not bind"
+            ))
+            .or_default() += 1;
+    }
+    if selected.is_empty() {
+        return Err(format!("the base look binds none of {} parts", parts.len()));
+    }
+    let fogs = parts
+        .iter()
+        .map(|&(_, (_, _, _, m))| (m, (shaders::psh::fog::Fog::OFF, [0.0; 4])))
+        .collect();
+    // The layer-3 plan's sampled constants, by the set's slots.
+    let mut constants = native_render::fog_gpu::LayerSamples::new();
+    if let Some(plan) = load
+        .layers()
+        .filter(|_| lighting == Lighting::Game)
+        .and_then(|l| l.plans.get(&layers_load::LAYER_3))
+    {
+        for (slot, key) in keys.keys().iter().enumerate() {
+            if let PassKey::Layer3(m) = key
+                && let Some(c) = plan.constants.get(m)
+            {
+                constants.insert(slot as u16, c.clone());
+            }
+        }
+    }
+    Ok((
+        set,
+        DrawnLayer {
+            layer: BASE_LAYER,
+            constants,
+            selected,
+            fogs,
+            names: Some(keys),
+            centres: HashMap::new(),
+            refused,
+        },
+    ))
+}
+
+/// The base look's set for `chosen` (each part and what it draws), with
+/// the slots it keys the parts by and the parts list it was given.
+#[allow(clippy::type_complexity)]
+fn base_upload(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    load: &NativeLoad,
+    lighting: Lighting,
+    base: &BasePasses,
+    layer3: Option<&layers_load::Layer3>,
+    chosen: &[(&native_render::world::WorldDraw, PassKey)],
+) -> Result<(native_render::fog_gpu::FogSet, SetKeys, Vec<layers_load::Part>), String> {
     // Each part's key, through the set's slots (`FogSet` keys by `u16`).
     let mut keys = SetKeys::default();
     let mut programs = HashMap::new();
     let mut parts: Vec<layers_load::Part> = Vec::new();
-    for (d, key) in base_parts(load, layer3.map(|l| &l.data)) {
+    for &(d, key) in chosen {
         let slot = keys.slot(key)?;
         if let std::collections::hash_map::Entry::Vacant(entry) = programs.entry(slot) {
             let passes = match key {
@@ -708,7 +914,7 @@ fn base_set(
     let set = native_render::fog_gpu::FogSet::new(
         device,
         queue,
-        w,
+        &load.world,
         parts.clone(),
         programs,
         &mut |s| match s {
@@ -727,40 +933,97 @@ fn base_set(
             )
         },
     );
-    let selected: Vec<(Owner, u8)> = parts
-        .iter()
-        .map(|&(k, _)| k)
-        .filter(|&(owner, part)| set.draws_part(owner, part))
-        .collect();
-    if selected.len() != parts.len() {
-        return Err(format!(
-            "the base look binds {} of {} parts",
-            selected.len(),
-            parts.len()
-        ));
-    }
-    let fogs = parts
-        .iter()
-        .map(|&(_, (_, _, _, m))| (m, (shaders::psh::fog::Fog::OFF, [0.0; 4])))
-        .collect();
-    Ok((
-        set,
-        DrawnLayer {
-            layer: BASE_LAYER,
-            constants: Default::default(),
-            selected,
-            fogs,
-        },
-    ))
+    Ok((set, keys, parts))
 }
 
-/// One uploaded layer: the parts its set draws and the fog they draw
-/// with.
+/// One uploaded layer: the parts its set draws, the fog they draw with
+/// and the parts it leaves out.
 struct DrawnLayer {
     layer: u8,
     constants: native_render::fog_gpu::LayerSamples,
     selected: Vec<(Owner, u8)>,
     fogs: layers_load::Fogs,
+    /// What the base look's slots stand for (its set keys parts by slot,
+    /// not material), to name a refused part.
+    names: Option<SetKeys>,
+    /// Each part's bounds centre, for a layer drawn back to front
+    /// ([`layers_load::TRANSPARENT_LAYER`]): empty for the others.
+    centres: HashMap<(Owner, u8), [f32; 3]>,
+    /// The parts left out when the set was bound, as `layer N: material
+    /// M: cause` with how many.
+    refused: BTreeMap<String, usize>,
+}
+
+impl DrawnLayer {
+    /// The name of `material` in this layer's set: the base look's slot
+    /// as what it stands for.
+    fn material_name(&self, material: Option<u16>) -> String {
+        match (material, &self.names) {
+            (None, _) => "material ?".to_owned(),
+            (Some(slot), Some(keys)) => match keys.key(slot) {
+                Some(PassKey::Layer3(m)) => format!("material {m} (own pass)"),
+                Some(PassKey::Base { material, .. }) => format!("material {material} (base look)"),
+                None => format!("slot {slot}"),
+            },
+            (Some(m), None) => format!("material {m}"),
+        }
+    }
+
+    /// The parts to draw seen from `eye`: back to front by their bounds
+    /// centres for a sorted layer, else in the set's order.
+    fn order(&self, eye: [f32; 3]) -> std::borrow::Cow<'_, [(Owner, u8)]> {
+        if self.centres.is_empty() {
+            return std::borrow::Cow::Borrowed(&self.selected);
+        }
+        std::borrow::Cow::Owned(back_to_front(&self.selected, &self.centres, eye))
+    }
+}
+
+/// `selected` farthest first from `eye` by each part's centre in
+/// `centres` (a part with none first), ties in the given order: the
+/// order the game draws the structure's transparents in
+/// (docs/graphics/render-loop.md, layer 15 "drawn in back-to-front
+/// order").
+pub fn back_to_front(
+    selected: &[(Owner, u8)],
+    centres: &HashMap<(Owner, u8), [f32; 3]>,
+    eye: [f32; 3],
+) -> Vec<(Owner, u8)> {
+    let distance = |k: &(Owner, u8)| {
+        centres.get(k).map_or(f32::INFINITY, |c| {
+            (0..3).map(|i| (c[i] - eye[i]).powi(2)).sum::<f32>()
+        })
+    };
+    let mut out = selected.to_vec();
+    out.sort_by(|a, b| distance(b).total_cmp(&distance(a)));
+    out
+}
+
+/// The parts of `plan` that `selected` (what the uploaded set binds)
+/// leaves out, as `layer N: material M: cause` with how many.
+fn unbound_parts(
+    layer: u8,
+    plan: &StaticLayer,
+    selected: &[(Owner, u8)],
+) -> BTreeMap<String, usize> {
+    let bound: std::collections::HashSet<&(Owner, u8)> = selected.iter().collect();
+    let mut out = BTreeMap::new();
+    for (k, (_, _, _, m)) in &plan.parts {
+        if !bound.contains(k) {
+            *out.entry(format!(
+                "layer {layer}: material {m}: its images, page or rigid program did not bind"
+            ))
+            .or_default() += 1;
+        }
+    }
+    out
+}
+
+/// Adds `more` to the counts in `into`.
+fn add_counts(into: &mut BTreeMap<String, usize>, more: impl IntoIterator<Item = (String, usize)>) {
+    for (why, n) in more {
+        *into.entry(why).or_default() += n;
+    }
 }
 
 impl NativeWorld {
@@ -813,11 +1076,30 @@ impl NativeWorld {
                     continue;
                 };
                 gpu.set_layer(layer, set.set);
+                let mut refused = unbound_parts(layer, plan, &set.selected);
+                // The engine textures the host gives (the default texture
+                // for 16, 18 and 27); a part whose pass reads another is
+                // skipped at the draw and named there.
+                if let Err(why) =
+                    gpu.supply_layer(layer, device, &HashMap::new(), &set.selected)
+                {
+                    *refused
+                        .entry(format!("layer {layer}: engine textures: {why}"))
+                        .or_default() += 1;
+                }
+                let centres = if layer == layers_load::TRANSPARENT_LAYER {
+                    part_centres(&l.world)
+                } else {
+                    HashMap::new()
+                };
                 layers.push(DrawnLayer {
                     layer,
                     constants: plan.constants.clone(),
                     selected: set.selected,
                     fogs: set.fogs,
+                    names: None,
+                    centres,
+                    refused,
                 });
             }
         }
@@ -828,6 +1110,11 @@ impl NativeWorld {
             }
         }
         base_of.values_mut().for_each(|v| v.sort_unstable());
+        let mut refused = BTreeMap::new();
+        for l in base.iter().chain(&layers) {
+            add_counts(&mut refused, l.refused.clone());
+        }
+        *load.gpu_refused.lock().unwrap_or_else(|e| e.into_inner()) = refused;
         Self {
             bsp: load.bsp,
             gpu,
@@ -836,6 +1123,8 @@ impl NativeWorld {
             base,
             layers,
             base_of,
+            refused: Arc::clone(&load.gpu_refused),
+            checked: false,
         }
     }
 
@@ -905,11 +1194,13 @@ impl NativeWorld {
         depth: &wgpu::TextureView,
         depth_format: wgpu::TextureFormat,
         size: [u32; 2],
+        eye: [f32; 3],
     ) {
         for &layer in layers {
             let Some(l) = self.layers.iter().find(|l| l.layer == layer) else {
                 continue;
             };
+            let order = l.order(eye);
             self.gpu.encode_layer(
                 layer,
                 device,
@@ -919,10 +1210,44 @@ impl NativeWorld {
                 depth,
                 depth_format,
                 (size[0], size[1]),
-                &l.selected,
+                &order,
                 &l.constants,
             );
         }
+    }
+
+    /// Adds the parts the draws skip ([`GpuWorld::layer_refused`]) to the
+    /// load's refused parts, once: their pipelines are made by the first
+    /// render.
+    fn count_skips(
+        &mut self,
+        device: &wgpu::Device,
+        color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+    ) {
+        if self.checked {
+            return;
+        }
+        self.checked = true;
+        let mut skipped = BTreeMap::new();
+        for l in self.base.iter().chain(&self.layers) {
+            for (_, material, why) in self.gpu.layer_refused(
+                l.layer,
+                device,
+                color_format,
+                depth_format,
+                &l.selected,
+                &l.constants,
+            ) {
+                *skipped
+                    .entry(format!("layer {}: {}: {why}", l.layer, l.material_name(material)))
+                    .or_default() += 1;
+            }
+        }
+        add_counts(
+            &mut self.refused.lock().unwrap_or_else(|e| e.into_inner()),
+            skipped,
+        );
     }
 
     pub fn lighting(&self) -> Lighting {
@@ -931,9 +1256,13 @@ impl NativeWorld {
 
     /// Clear what `clear` names (the colour to its colour, the depth to the
     /// far plane), then draw the world seen by `camera` into the whole
-    /// `size` target: layer 1, the base look, then layers 5, 8, 20 and 7
-    /// ([`LAYERS_BEFORE`], [`LAYERS_AFTER`]) where they were uploaded,
-    /// with the camera's view constants (`ViewInputs::from_camera`). The
+    /// `size` target: layer 1, the base look, then layers 5, 8, 20, 7 and
+    /// the transparents, back to front ([`LAYERS_BEFORE`],
+    /// [`LAYERS_AFTER`]) where they were uploaded, with the camera's view
+    /// constants (`ViewInputs::from_camera`) and each layer's sampled
+    /// constants. A part a set cannot draw is skipped and the rest drawn;
+    /// the first render names the skipped ones
+    /// ([`NativeLoad::parts_refused`]). The
     /// world's cull runs on the GPU ([`NativeWorld::cull_stats`]).
     pub fn render(
         &mut self,
@@ -973,6 +1302,7 @@ impl NativeWorld {
             }
             self.gpu.prepare(&mut uploads, &view, viewport, DEPTH_RULE);
         }
+        let eye = camera.eye();
         self.encode_layers(
             &LAYERS_BEFORE,
             device,
@@ -982,6 +1312,7 @@ impl NativeWorld {
             depth,
             depth_format,
             size,
+            eye,
         );
         if let Some(b) = &self.base {
             self.gpu.encode_layer(
@@ -1017,10 +1348,12 @@ impl NativeWorld {
             depth,
             depth_format,
             size,
+            eye,
         );
         let patches = arena.upload_commands(queue);
         queue.submit(patches.into_iter().chain([encoder.finish()]));
         queue.on_submitted_work_done(move || drop(arena));
+        self.count_skips(device, color_format, depth_format);
     }
 
     /// What the last [`NativeWorld::render`]'s cull kept, read back from

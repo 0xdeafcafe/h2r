@@ -1434,6 +1434,44 @@ impl GpuWorld {
         let Some(set) = layers.get_mut(&layer) else { return 0 };
         encode_set(set, "native layer", program_vertices, indices, device, encoder, color, color_format, depth, depth_format, target_size, [0.0, 0.0, target_size.0 as f32, target_size.1 as f32], selected, samples)
     }
+
+    /// Makes `layer`'s texture groups of the passes `selected` draws that
+    /// sample engine textures, from `sampled` (by engine texture id; 16, 18
+    /// and 27 bind the set's default texture without one), before
+    /// [`GpuWorld::encode_layer`]: [`FogSet::supply`] for a host that owns
+    /// its passes. Refused as `supply` refuses; a layer with no set
+    /// supplies nothing.
+    pub fn supply_layer(
+        &mut self,
+        layer: u8,
+        device: &wgpu::Device,
+        sampled: &HashMap<u8, wgpu::TextureView>,
+        selected: &[(Owner, u8)],
+    ) -> Result<(), &'static str> {
+        match self.layers.get_mut(&layer) {
+            Some(set) => set.supply(device, sampled, selected),
+            None => Ok(()),
+        }
+    }
+
+    /// The parts of `selected` that [`GpuWorld::encode_layer`] skips, by
+    /// part with its material and cause ([`FogSet::refused`]); every part
+    /// when the layer has no set.
+    pub fn layer_refused(
+        &mut self,
+        layer: u8,
+        device: &wgpu::Device,
+        color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+        selected: &[(Owner, u8)],
+        samples: &crate::fog_gpu::LayerSamples,
+    ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
+        let Some(set) = self.layers.get_mut(&layer) else {
+            return selected.iter().map(|&k| (k, None, "the layer has no set")).collect();
+        };
+        set.pipelines(device, color_format, depth_format);
+        set.refused(color_format, depth_format, selected, samples)
+    }
     /// [`GpuWorld::prepare_fog`] and [`GpuWorld::encode_fog`] as packets for
     /// the D3D pass already open on these attachments, the uniforms as
     /// writes ahead of them ([`FogSet::draws`]).

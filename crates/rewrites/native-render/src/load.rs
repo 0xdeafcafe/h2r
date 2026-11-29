@@ -277,14 +277,13 @@ pub fn load_world<R: Read + Seek>(
             }
             None => def,
         };
-        if !inst.is_rigid() {
-            failed += 1;
-            continue;
-        }
         // Unscaled: the game draws a placement with its rows alone
         // (`0x0004d830` does not apply the scale at `+0`), so the placed
         // copy (bounds, culling, the lights and transparents) is where the
-        // D3D path draws it.
+        // D3D path draws it. A placement whose basis is not orthonormal
+        // (`is_rigid`) is drawn the same way: the structure draw uploads
+        // its rows whatever they hold, and its copy is placed by the same
+        // basis.
         let place = Placement {
             scale: 1.0,
             basis: inst.basis,
@@ -312,7 +311,7 @@ pub fn load_world<R: Read + Seek>(
 }
 
 /// What a live edit names in BSP `bsp`: a cluster, or an instanced
-/// definition, whose every rigid placement takes its section.
+/// definition, whose every placement takes its section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SectionOwner {
     Cluster(u32),
@@ -321,7 +320,7 @@ pub enum SectionOwner {
 
 /// The sections `wanted` of BSP tag `bsp`, decoded again from the map as
 /// [`load_world`] decodes them, each with the owner its draws carry: a
-/// definition once per rigid placement of it (the placement's own
+/// definition once per placement of it (the placement's own
 /// lightmap coordinates are the world's to keep,
 /// `World::replace_section`). For a live edit's native refresh
 /// (docs/editor/realtime-edits.md, "The native refresh"). An owner that
@@ -348,7 +347,7 @@ pub fn load_sections<R: Read + Seek>(
                     .instances
                     .iter()
                     .enumerate()
-                    .filter(|(_, inst)| usize::try_from(inst.definition).ok() == Some(i as usize) && inst.is_rigid())
+                    .filter(|(_, inst)| usize::try_from(inst.definition).ok() == Some(i as usize))
                     .map(|(ii, _)| Owner::Instance(ii as u32))
                     .collect();
                 (&d.geometry, placed)
