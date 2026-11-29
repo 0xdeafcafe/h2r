@@ -371,6 +371,15 @@ A menu list is placed in the menu fit (`ui_layout::menu_fit`, [high-resolution.m
 
 The strips copy the piece's item (material, blend, clip mapped like the piece's), so they draw as it does; one whose coordinates continue past the bitmap's own 0 to 1 carries a wrapping sampler, so the repeat renders. HUD lists are not widened: their groups hold their own anchors. Tests: `hud_overlay::widen::tests` (`a_repeating_piece_tiles_its_strips`, `only_a_repeat_tiles`, `a_bar_tiles_its_strips_without_a_repeat_of_its_own`, `a_bar_runs_to_the_window_edge`).
 
+### Quick Options on the matchmaking pane
+
+The matchmaking pane's six option rows call the Quick Options formatter
+`0x25092c` (returns `0x251ee4`..`0x251f6b`), which picks its page from the
+variant's engine index. A script record has none, so its page was empty.
+`MATCH_QUICK_OPTIONS_ENGINE` (`0x25094e`, `lobby_options.rs`) gives the
+formatter the filed retail type's index for those calls only; the values
+come from the session's own variant.
+
 ## Related
 
 [native-post-hud.md](native-post-hud.md), [native-ui-producers.md](native-ui-producers.md), [native-hud-overlay.md](native-hud-overlay.md), [native-post.md](native-post.md), [retire-d3d.md](retire-d3d.md), [formats/ui.md](../formats/ui.md).

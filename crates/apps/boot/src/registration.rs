@@ -694,6 +694,11 @@ pub(crate) fn register_core_film(
     if let Some(s) = &i.settings {
         crate::player_bot::follow_setting(s);
     }
+    if let Some(live) = &i.live {
+        features.add(&crate::live_appearance::Appearance(live.clone()))
+            .map_err(anyhow::Error::msg)
+            .context("installing Live player appearance")?;
+    }
     // Bots (docs/game/bots.md): phantom peers in a session this console
     // hosts. Idle with none.
     let mut bots_on = false;

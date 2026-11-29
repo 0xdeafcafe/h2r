@@ -146,6 +146,7 @@ pub mod lod_distance;
 mod lobby_quality;
 mod lobby_status;
 pub mod live_glue;
+pub mod live_appearance;
 pub mod live_hopper;
 pub mod live_notice;
 pub mod lobby_options;

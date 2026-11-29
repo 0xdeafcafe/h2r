@@ -295,15 +295,18 @@ skull, 4 King of the Hill the crown, 7 Juggernaut the helmet, 8
 Territories the squares, 9 Assault the bomb, any other the question
 mark; it stores it through `0x2b0a14` and shows the widget. The pregame
 lobby's panel update (`0x2501c0`, call at `0x2502b3`) and `0x251e8c` call
-it. A script variant plays on Slayer's template, so retail shows the
-Spartan for every script.
+it. The script index is not one of those, so retail's table gives a
+script record the question mark; the port gives it its filed type's
+image.
 
 `game_type_picture` is that function in Rust over the table
 (`GAME_TYPE_PICTURE`, installed with `lobby-options`). It reads the
 record, takes the type the record files under
 (`community_variants::filed_type`) and, for Siege, Firefight or Party
 Games, shows that mode's `icon::for_mode` image through
-`list_class::set_image`; every other record gets retail's image. An icon
+`list_class::set_image`; a script record of any other type gets the image
+of that type's engine index (a Slayer script the Spartan, never the
+question mark); every other record gets retail's image. An icon
 the user's `mainmenu.map` lacks leaves the widget's own image. No other
 caller of `0x2b0a14` picks a game type's image.
 

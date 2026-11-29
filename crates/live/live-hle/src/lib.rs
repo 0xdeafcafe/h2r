@@ -976,6 +976,16 @@ impl Hle {
     pub fn coop(&self) -> Option<live_proto::session::Campaign> {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).coop()
     }
+    /// Announce changes to the signed-in profiles, in controller order.
+    pub fn sync_player_looks(&self, looks: [Option<(live_proto::Xuid, live_proto::PlayerLook)>; 4]) {
+        self.lock().sync_player_looks(looks);
+    }
+
+    /// Last look read with the friends list for a signed-in controller.
+    pub fn friend_look(&self, user: live_proto::Xuid) -> Option<live_proto::PlayerLook> {
+        self.lock().friend_look(user)
+    }
+
     /// Presence's activity in words; None clears it. No guest memory access.
     pub fn set_activity(&self, activity: Option<&str>) -> Result<(), u32> {
         self.state

@@ -66,7 +66,8 @@ fn shape(
 /// characters (basic Latin and alphabetic European text), its line
 /// separator in its CRLF spelling too, tabs and the alignment units
 /// (`text_layout::segments`); inline markup (`|`, `0x0013fbd0`) and other
-/// controls are not laid out. With `buttons`, a button glyph is a
+/// controls are not laid out. The Clanker gear is a character from the
+/// glyph kit. With `buttons`, a button glyph is a
 /// character too: the scanner takes it as any other (`0x0013f5a0`: type
 /// 4).
 ///
@@ -90,7 +91,9 @@ fn shape_label(
     // The font's pictures (swatches, medals) are characters too, drawn as
     // they are: no active-device replacement.
     let icon = |u: &u16| buttons && ICON_GLYPHS.contains(u);
-    let laid = |u: &u16| matches!(*u, 9 | 10 | 13 | 32..=123 | 125..=126 | 0x00a0..=0x052f | 0xe405..=0xe407);
+    let laid = |u: &u16| {
+        matches!(*u, 9 | 10 | 13 | 32..=123 | 125..=126 | 0x00a0..=0x052f | 0xe405..=0xe407 | font::gear::GEAR)
+    };
     if font.header.unknown[0] != 0
         || !units.iter().all(|u| laid(u) || button(u) || icon(u))
         || !rect.iter().all(|v| v.is_finite() && v.fract() == 0.0 && v.abs() < 65536.0)
@@ -236,6 +239,44 @@ mod tests {
         assert_eq!(laid[0], OverlayGlyph { index: 1, rect: [10., 20., 26., 38.] });
         assert!(shape(&face, &units, rect, Justify::Left, false, &TextLayout::default(), &|u| u).is_none());
         assert!(hud_kit_core::walk::untinted(0xe010), "the swatch keeps its own colours");
+    }
+
+    #[test]
+    fn a_clanker_name_draws_its_gear_and_gamertag() {
+        let mut bytes = vec![0; font::RECORDS_OFFSET + font::RECORD_LEN];
+        let h = font::HEADER_OFFSET;
+        bytes[h..h + 4].copy_from_slice(&font::MAGIC.to_le_bytes());
+        bytes[h + 4] = 12; // ascent
+        bytes[h + 12] = 1; // empty record
+        let initial = Font::parse(&bytes).unwrap();
+        let gear = font::gear::replacement(&initial).unwrap();
+        let mark = gear.unit;
+        let tag_unit = u16::from(b'B');
+        let letter = font::patch::Replacement {
+            unit: tag_unit,
+            width: 4,
+            height: 5,
+            advance: 4,
+            x_offset: 0,
+            y_offset: None,
+            pixels: vec![0xffff; 20],
+        };
+        let bytes = font::patch::apply(&bytes, &[gear, letter]).unwrap();
+        let face = Font::parse(&bytes).unwrap();
+        let units = bots::phantom::session::marked_name("B");
+        let run = shape_label(
+            &face,
+            &units,
+            [0., 0., 216., 20.],
+            Justify::Left,
+            true,
+            &TextLayout::default(),
+            &|u| u,
+        )
+        .unwrap();
+        let indices: Vec<_> = run.iter().map(|g| g.glyph.index).collect();
+        assert_eq!(indices, [face.glyph_index(mark), face.glyph_index(tag_unit)]);
+        assert!(run.iter().all(|g| !g.untinted));
     }
 
     #[test]

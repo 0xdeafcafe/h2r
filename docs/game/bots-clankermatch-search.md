@@ -213,7 +213,12 @@ lobby never started.
   already follows it (`the game moved from session ... asking Live to
   carry its bots there`). With the bots in the target session the lobby
   reaches its fewest players within the fill's 15 s or so, far inside the
-  timeout. At the hopper's maximum, `0x1931d0` gives a zero start wait.
+  timeout. The start wait (`0x1931d0`, EAX the hopper, ESI the target session's
+  player count) is `0x7fffffff` below the hopper's fewest players (no
+  start), the table at `+0x5a0` by count from there, and 0 at the hopper's
+  maximum. The party's size is never tested: a party of 1 starts the
+  countdown once the target session, with its phantoms, holds the fewest
+  players.
   The host update (`0x71730`) compares the target membership count and IDs
   to its expected matchmaking roster (`+0x4a00`), then checks each peer's
   map status (`0x6e0f0`) and arbitration status (`0x72140`). For a full

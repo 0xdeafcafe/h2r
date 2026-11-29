@@ -267,6 +267,26 @@ try {
 (out.stream as Record<string, unknown>).replay_ms = +(performance.now() - t6).toFixed(1);
 replay.ws.close();
 
+// Authenticate the writer and read the same profile through both projections.
+await postEvent(api, aud, b!, {
+  stream: `account-${b!.xuid}`, type: "FriendAccepted", data: { from: a!.xuid, to: b!.xuid },
+});
+const look = [3, 17, 255, 1, 1, 63, 31, 4];
+await postEvent(api, aud, a!, {
+  stream: `presence-${a!.xuid}`, type: "SignedIn", data: { xuid: a!.xuid, state: "online", look },
+});
+const lookChecks = await Promise.all([
+  timed(`${api}/accounts/${encodeURIComponent(b!.gamertag)}/friends`),
+  timed(`${api}/presence`),
+]);
+for (const [i, response] of lookChecks.entries()) {
+  const rows = JSON.parse(response.body)[i === 0 ? "friends" : "items"];
+  const found = rows?.find((row: { xuid: string }) => row.xuid === a!.xuid);
+  if (!response.r.ok || JSON.stringify(found?.look) !== JSON.stringify(look))
+    fail("player-look", `${response.r.status} ${response.body}`);
+}
+out.playerLook = "ok";
+
 // A reader that signs in first (?auth=1), and one with a bad token.
 const authed = subscribe("?auth=1");
 try {
