@@ -271,30 +271,29 @@ fn run_pose(
         );
     }
     let mem = ctx.memory();
-    let caller = mem.u32(cpu.esp).ok();
-    let first_arg = mem.u32(cpu.esp.wrapping_add(4)).ok();
-    segment_declined(body.point.name, cpu, pc, caller, first_arg)
+    let stack = stack_words(|at| mem.u32(at).ok(), cpu.esp);
+    segment_declined(body.point.name, cpu, pc, stack)
+}
+
+/// The four words at `esp`, as a declined segment's panic prints them.
+pub(crate) fn stack_words(read: impl Fn(u32) -> Option<u32>, esp: u32) -> [Option<u32>; 4] {
+    std::array::from_fn(|i| read(esp.wrapping_add(4 * i as u32)))
 }
 
 /// A segment body declined at `pc`: no guest runs it.
 /// `plan::segment` declines before it plans when the float environment is
 /// not the ports', and otherwise on a fault inside the plan; either way it
 /// leaves `cpu` as it was. The panic names the access the plan refused
-/// (`sim::take_decline`), the guest return address at entry (`caller`,
-/// the word at `esp`), `esi`, the manager most entries take, `edx`, the
-/// graph the resolve entries take, and the first stack argument (the
-/// animation key of the graph entries: clip index in the high word,
-/// inherited graph in the low).
-fn segment_declined(name: &str, cpu: &CpuAbi, pc: u32, caller: Option<u32>, first_arg: Option<u32>) -> ! {
-    let from = match caller {
-        Some(ret) => format!(
-            "called from {ret:#x}, esi {:#x}, edx {:#x}, first argument {:#x}",
-            cpu.esi,
-            cpu.edx,
-            first_arg.unwrap_or(0)
-        ),
-        None => format!("caller unreadable, esi {:#x}", cpu.esi),
-    };
+/// (`sim::take_decline`), `esi` and `edx` as they are at `pc`, and the four
+/// stack words at `esp` as they are at `pc`. At a body's entry those are the
+/// return address and the first three arguments. At a resume site (the
+/// graph preload's `0x1dda11`, after its `1dafc0`) they are the body's own
+/// frame: the caller's saved `edi` and `esi`, the return address, then the
+/// key (clip index in the high word, inherited graph in the low); `edx` is
+/// the graph. They are not the entry's registers.
+fn segment_declined(name: &str, cpu: &CpuAbi, pc: u32, stack: [Option<u32>; 4]) -> ! {
+    let words = stack.map(|w| w.map_or("?".to_owned(), |w| format!("{w:#x}")));
+    let from = format!("esi {:#x}, edx {:#x}, stack at esp [{}]", cpu.esi, cpu.edx, words.join(", "));
     if !sim::supported(cpu) {
         unimplemented!("anim {name}: float at {pc:#x} ({from})")
     }
