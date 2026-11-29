@@ -808,18 +808,62 @@ mod biped {
             Callee { target, args, regs, masks: &[], reads: &[] }
         }
 
+        /// The handler every action descriptor names, and where the actors,
+        /// their request logs and the descriptors are.
+        const HANDLER: u32 = 0x001c_9500;
+        const ACTORS: u32 = 0x0061_0000;
+        const LOGS: u32 = 0x0061_4000;
+        const DESCRIPTORS: u32 = 0x0061_8000;
+
+        /// The handler answers a byte, with garbage above it, and may change
+        /// the request's kind.
+        fn handler(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            move |n, s, ram| {
+                if s.target != HANDLER {
+                    return 0;
+                }
+                let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+                if r.below(2) == 0 {
+                    ram.put(s.args[1], r.pick(&[0, 1, 5, 0x1e, 0x7fff_0003]));
+                }
+                r.next()
+            }
+        }
+
         #[test]
         fn the_action_request_matches_lifted() {
             let Some(ram) = image_ram() else { return };
             let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::action(cx)) };
-            let callees = [Callee { target: 0xe6900, args: 0, regs: &[EAX], masks: &[], reads: &[(Src::Reg(EDI), 8)] }];
-            for seed in 1..=40u64 {
+            let callees = [
+                callee(0xb7360, 0, &[EAX]),
+                Callee { target: HANDLER, args: 2, regs: &[], masks: &[(1, 0)], reads: &[(Src::Arg(1), 8)] },
+            ];
+            let kinds = [0x1e, 0, 1, 5];
+            for seed in 1..=60u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
                 let mut mem = ram.clone();
                 world(&mut mem, &mut r);
-                let action = r.pick(&[0x1e, 0, 1, 5, 0xffff_ffff]);
+                // The descriptors, the actors (three: a log, none, a log
+                // with a negative index) and their logs.
+                for k in kinds {
+                    put(&mut mem, 0x0046_77c8 + 4 * k, DESCRIPTORS + 16 * k);
+                    put(&mut mem, DESCRIPTORS + 16 * k, HANDLER);
+                }
+                put(&mut mem, 0x004e_8c24, ACTORS);
+                put(&mut mem, 0x0051_e9c0, LOGS);
+                put(&mut mem, guest_layout::points::GAME_TIME.base, TIME);
+                put(&mut mem, TIME + 8, r.next());
+                for (actor, index) in [(0u32, 0u16), (1, 0xffff), (2, 0xfffe)] {
+                    put8(&mut mem, ACTORS + 0x44 + actor * 0x21c + 0x28, &index.to_le_bytes());
+                }
+                for w in 0..(4 * 0x1b0 / 4u32) {
+                    let any = r.next();
+                    put(&mut mem, LOGS - 2 * 0x1b0 + 4 * w, r.pick(&[0, 3, 5, 0xffff_fff0, any]));
+                }
+                put(&mut mem, UNIT_BODY + 0x13c, r.pick(&[0, 1, 2, NONE]));
+                let action = r.pick(&kinds);
                 let init = Init { ecx: action, ..Default::default() };
-                case(0xe68c0, &f, &[UNIT], init, Cmp::Skip, &callees, &quiet, &mem, &format!("seed {seed}"));
+                case(0xe68c0, &f, &[UNIT], init, Cmp::Skip, &callees, &handler(seed), &mem, &format!("seed {seed}"));
             }
         }
 

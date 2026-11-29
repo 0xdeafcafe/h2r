@@ -43,7 +43,7 @@ fn below_or_equal(a: f32, b: f32) -> bool {
 /// `e68c0 (action: ecx, object: stack 0)`; `ret 4`: an eight-word request,
 /// its first word the action, handed to `e6900`.
 pub async fn action<H: BipedHost>(host: &mut H, object: u32, action: u32) {
-    host.request_action(object, [action, 0, 0, 0, 0, 0, 0, 0]).await;
+    super::request::request(host, object, [action, 0, 0, 0, 0, 0, 0, 0]).await;
 }
 
 /// The image's float `[43ff08]`: ticks to timer.

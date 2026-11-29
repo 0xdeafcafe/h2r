@@ -25,7 +25,7 @@
 //! | Callee | In | Out |
 //! |---|---|---|
 //! | an action callback | `eax` callback, `ecx` object, stack: object, index | `al` |
-//! | `e6900` | `eax` object, `edi` `&request` (eight words) | |
+//! | an action handler | stack: object, `&request` (eight words) | `al`; the request |
 //! | `1e54d0` | `edi` the body's `+3dc`, stack: state | |
 //! | `10f430` | `eax` 2, stack: object, four names, 0, 0 | |
 //! | `bfa40` | `eax` object, stack: 0 | |
@@ -103,7 +103,6 @@ pub const REPLACED: [&points::Point; 9] = [
     &points::BIPED_UPDATE,
 ];
 
-const REQUEST: u32 = 0x000e_6900;
 const ENTER_STATE: u32 = 0x001e_54d0;
 const TIMER_NOTICE: u32 = 0x0010_f430;
 const TIMER_UNWAKE: u32 = 0x000b_fa40;
@@ -315,12 +314,13 @@ impl BipedHost for BipedCalls {
         let g = GuestCall::new(callback).eax(callback).ecx(object).args([object, index]);
         self.go("biped action callback", g).await.eax as u8 != 0
     }
-    async fn request_action(&mut self, object: u32, request: [u32; 8]) {
+    async fn request_handler(&mut self, handler: u32, object: u32, request: [u32; 8]) -> (u8, u32) {
         let s = self.scratch(32);
         let bytes: Vec<u8> = request.iter().flat_map(|w| w.to_le_bytes()).collect();
         self.put(s.at(0), &bytes);
-        let g = s.below(GuestCall::new(REQUEST).eax(object).edi(s.at(0)));
-        self.go("biped action request e6900", g).await;
+        let g = s.below(GuestCall::new(handler).args([object, s.at(0)]));
+        let regs = self.go("biped action request handler", g).await;
+        (regs.eax as u8, self.read32(s.at(0)))
     }
     async fn enter_state(&mut self, object: u32, state: u32) {
         let body = self.body_addr(object).wrapping_add(0x3dc);
@@ -607,7 +607,6 @@ pub async fn animation_state(cx: Cx) -> EntryResult {
 
 /// The guest functions the kernels call, declared so the lift keeps them.
 const CALLS: &[u32] = &[
-    REQUEST,
     ENTER_STATE,
     TIMER_NOTICE,
     TIMER_UNWAKE,

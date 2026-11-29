@@ -16,6 +16,7 @@ use crate::{ObjectRecord, ObjectTable};
 pub mod actions;
 pub mod jump;
 pub mod look;
+pub mod request;
 pub mod post;
 pub mod state;
 pub mod update;
@@ -99,8 +100,10 @@ pub trait BipedHost {
     /// `(object, index)` on the stack; its `al`.
     async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool;
 
-    /// `e6900`: `eax` the object, `edi` an eight-word request.
-    async fn request_action(&mut self, object: u32, request: [u32; 8]);
+    /// An action request's handler (`call [descriptor]`): stack: the object,
+    /// `&request` (the eight words in a block); its `al` and the request's
+    /// first word as it left it.
+    async fn request_handler(&mut self, handler: u32, object: u32, request: [u32; 8]) -> (u8, u32);
     /// `1e54d0`: `edi` the body's `+3dc` (the movement state), stack: the
     /// state to enter (1, 2 or 3).
     async fn enter_state(&mut self, object: u32, state: u32);
@@ -314,8 +317,9 @@ pub(crate) mod fake {
             self.calls.push((callback, object, index));
             self.answers[&index]
         }
-        async fn request_action(&mut self, object: u32, request: [u32; 8]) {
-            self.log.push(format!("request_action({object:#x}, {request:x?})"));
+        async fn request_handler(&mut self, handler: u32, object: u32, request: [u32; 8]) -> (u8, u32) {
+            self.log.push(format!("request_handler({handler:#x}, {object:#x}, {request:x?})"));
+            (1, request[0])
         }
         async fn enter_state(&mut self, object: u32, state: u32) {
             self.log.push(format!("enter_state({object:#x}, {state})"));
