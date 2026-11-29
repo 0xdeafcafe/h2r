@@ -404,11 +404,17 @@ branch. `sim_script::natives` has its own unit tests over an in-memory host
 ## Host policies
 
 These are not retail behaviour. Each reports a `Fault`, stops that thread and
-leaves the others running:
+leaves the others running. The first two are `hs::vm::VmLimits`
+(`VmLimits::RETAIL` holds retail's numbers; `Vm::with_limits` and
+`ScriptRuntime::with_limits` take larger ones; a saved state needing more
+thread slots than the limit is refused on import):
 
 - the 1,024-byte stack, counted as `0x10` per frame plus the evaluator's
-  cursor reservations;
-- a dispatch limit of 2^20 per execution;
+  cursor reservations (`stack_bytes`);
+- a dispatch limit of 2^20 per execution (`step_limit`);
+- the thread pool's `0x140` slots (`thread_slots`; the guest mirror
+  ([`hs_guest`](#guest-adapter)) holds `0x140` records, so a larger pool
+  runs on the Rust VM only);
 - null casts and null evaluators;
 - argument type mismatches, which the guest would read as garbage;
 - an initialiser that sleeps.
