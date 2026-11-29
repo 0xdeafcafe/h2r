@@ -1605,14 +1605,16 @@ fn assault_a_bomb_armed_on_the_enemy_plate_scores() {
     assert_eq!(calls(&r, "reset_objective"), [(153, &[Arg::Object(Some(FIRST))][..])]);
 }
 
-/// Held for 68 ticks, the ball scores two whole seconds; dropped, it
-/// returns after retail's 40 seconds (`0x2bc9d8`).
+/// Held for 68 ticks, the ball scores two whole seconds; picked up again
+/// 5 ticks after the drop and held 25 ticks it scores none, as a pickup sets
+/// the ball's count to a whole second again (`0x2bc464`) and a drop clears it
+/// (`0x2bc5a6`); dropped, it returns after retail's 40 seconds (`0x2bc9d8`).
 #[test]
 fn oddball_scores_each_second_held_and_returns_a_dropped_ball() {
     let r = run_builtin(rules::builtin::ODDBALL, ODDBALL_TIME_HELD);
     assert_eq!(calls(&r, "spawn_objective").len(), 1);
     assert_eq!(r.game.players[&1].score, 2);
-    assert_eq!(calls(&r, "reset_objective"), [(1270, &[Arg::Object(Some(FIRST))][..])]);
+    assert_eq!(calls(&r, "reset_objective"), [(1300, &[Arg::Object(Some(FIRST))][..])]);
 }
 
 /// The lone holder scores a point a second; a contested hill scores none.
