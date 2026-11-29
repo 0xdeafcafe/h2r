@@ -1,0 +1,42 @@
+//! The tick phases ported from the lifted bodies one phase at a time
+//! (docs/engine/notes/2026-11-28-sim-guest-calls.md, "Per tick";
+//! docs/engine/sim-rewrite.md, "The tick driver"). Each module is one
+//! phase: its own body and the callees ported with it, over guest memory,
+//! with the guest's reads, writes and calls in retail order.
+//!
+//! A callee owned by another subsystem stays a guest call, named in the
+//! module's `GUEST_CALLS`. A path no port covers yet panics by name.
+//!
+//! The driver calls [`run`] for a row whose entry [`owns`] returns true;
+//! the row is [`crate::sim_tick::Owner::Rust`].
+
+use guest_layout::entry::{Cx, EntryError};
+
+pub mod game_over_fade;
+pub mod sound_classes;
+
+/// Every phase entry this module runs.
+pub const ENTRIES: &[u32] = &[game_over_fade::ENTRY];
+
+/// Whether `entry` is a phase this module runs.
+pub fn owns(entry: u32) -> bool {
+    ENTRIES.contains(&entry)
+}
+
+/// Runs phase `entry`. `reserve` is the stack the driver keeps below its
+/// entry `esp`; `record` is the update record (`EBX` in every phase after
+/// the first).
+pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), EntryError> {
+    let _ = record;
+    match entry {
+        game_over_fade::ENTRY => game_over_fade::run(cx, reserve).await,
+        _ => panic!("tick_phases: phase {entry:#x} is not one of ENTRIES"),
+    }
+}
+
+/// Lays out guest memory where every phase here does nothing: for the
+/// driver's tests, which run the whole tick on a sparse guest.
+#[cfg(test)]
+pub(crate) fn idle(g: &mut guest_layout::testing::FakeGuest) {
+    game_over_fade::tests::idle(g);
+}

@@ -20,16 +20,27 @@ which.
 | `eng/sim_tick.rs:417` | `683a0` | `SIM_UPDATE_APPLY`: the record's actions (theater and co-op hook it) | lifted |
 | `eng/sim_tick.rs:417` | `684e0` | the record's close; may clear the run flag | lifted |
 | `eng/sim_tick.rs:417` | `14d3a0` | phase 1, `players_before` | lifted ([players note](2026-11-28-players-phases-map.md)) |
-| `eng/sim_tick.rs:417` | `138db0`, `1fb510`, `20b660`, `195ed0`, `138c10` | phases 2, 4, 5, 7, 9 | lifted |
+| `eng/sim_tick.rs:417` | `138db0` | phase 2, `input_random` | lifted |
+| `eng/sim_tick.rs:417` | `1fb510` | phase 4, `pool_walk_4f5724` | lifted |
+| `eng/sim_tick.rs:417` | `20b660` | phase 5, `periodic_sound_walk` | lifted |
+| `eng/sim_tick.rs:417` | `195ed0` | phase 7, `stats_update` | lifted |
+| `eng/sim_tick.rs:417` | `138c10` | phase 9, `input_record_apply` | lifted |
 | `eng/sim_tick.rs:417` | `15c150` | phase 6, `ENGINE_UPDATE`, the game engine | lifted |
 | `eng/sim_tick.rs:417` | `b6f10` | phase 10, objects before physics | Rust (`sim_objects::walks::pre`) |
 | `eng/sim_tick.rs:417` | `1c3d30` | phase 11, `WORLD_PHYSICS` | lifted shell; the Havok step, collide, solve and allocator are Rust ports |
 | `eng/sim_tick.rs:417` | `b7060` | phase 12, objects after physics: every object's update | Rust (`walks::post`; unit, weapon, vehicle, item and damage bodies under it) |
 | `eng/sim_tick.rs:417` | `b7150` | phase 13, objects final | Rust (`walks::finalize`) |
-| `eng/sim_tick.rs:417` | `2268e0` | phase 14 | lifted |
+| `eng/sim_tick.rs:417` | `2268e0` | phase 14, `game_save_update` | lifted |
 | `eng/sim_tick.rs:417` | `c1400` | phase 16, the light walk | Rust (`lights::walk`) |
 | `eng/sim_tick.rs:417` | `14d8b0` | phase 18, `players_after` | lifted ([players note](2026-11-28-players-phases-map.md)) |
-| `eng/sim_tick.rs:417` | `1df500`, `138e40`, `138eb0`, `226050`, `13c680`, `123430`, `225730`, `153950` | phases 19 to 25, 27 | lifted |
+| `eng/sim_tick.rs:417` | `1df500` | phase 19, `state_4f55ec_update` | lifted |
+| `eng/sim_tick.rs:417` | `138e40` | phase 20, `game_over_check` | lifted |
+| `eng/sim_tick.rs:417` | `138eb0` | phase 21, `script_globals_step`: once the game is over, the after-game countdown falls; at `[0x45dc0c]` seconds left the sound classes fade once (`188cd0`, `221980`, `strstr`, `2197f0`) | **ported**: `engine::tick_phases::game_over_fade`, callees in `tick_phases::sound_classes` |
+| `eng/sim_tick.rs:417` | `226050` | phase 22, `game_save_policy` | lifted |
+| `eng/sim_tick.rs:417` | `13c680` | phase 23, `time_clock_13c680` | lifted |
+| `eng/sim_tick.rs:417` | `123430` | phase 24, `object_list_update` | lifted |
+| `eng/sim_tick.rs:417` | `225730` | phase 25, `net_flag_decay` | lifted |
+| `eng/sim_tick.rs:417` | `153950` | phase 27, `screen_shake_players` | lifted |
 | `eng/sim_tick.rs:417` | `165dc1`, `1917b2` | phases 26 and 28, first person and HUD (presentation) | lifted; the first-person pose and filters are Rust ports |
 | `eng/ai_update.rs:111` | `1c81c0`, `201c80`, `268510`, `1e2f50`, `20fb30`, `293830` | the six AI systems | lifted ([AI function list](2026-11-28-ai-function-list.md)) |
 | `eng/post_game.rs:165` | `15c550` | the round-state step: returns unless `G+0xc04` differs from the state `G+0x6c` | **ported**: `engine::round_state::run`; a change still calls the leaves below |

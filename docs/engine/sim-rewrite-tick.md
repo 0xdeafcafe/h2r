@@ -45,8 +45,11 @@ a rate becomes a step; no row holds a literal 30.
 
 Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
 with the record's bytes reserved below the call's stack); a Rust phase is a
-body in the driver. Eight phases are Rust; the other 21 are guest calls,
-and `tick-ledger.toml` counts them:
+body in the driver. Nine phases are Rust; the other 20 are guest calls,
+and `tick-ledger.toml` counts them. The phases ported whole from their
+lifted bodies are one module each under `engine/src/tick_phases/`
+(`tick_phases::owns`, `tick_phases::run`); a callee owned by another
+subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
@@ -56,11 +59,13 @@ and `tick-ledger.toml` counts them:
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | the evaluators of engine-facing builtins, parked by the Rust VM (`engine/src/hs_runtime.rs`); its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
+| 21 `script_globals_step` `0x138eb0` | `engine/src/tick_phases/game_over_fade.rs`; the end fade `0x188cd0`, the class target `0x221980`, `strstr` `0x3217c0` and gain to dB `0x2197f0` in `tick_phases/sound_classes.rs` | nothing |
 | 26 `first_person` `0x165dc1` | `engine/src/players_phases.rs`, `players_phases/slot.rs`, `players_phases/finish.rs` | the finish `0x166d75` is Rust (`players_phases/finish.rs`) over 24 leaves, with the length `0x24590`, the range `0x259d0` and the CRT `fmod` `0x373b6a` answering in `st(0)`; the selection map `0x16896f`, the block refresh `0x1682bf`, the slot id `0xcbd50`, the slot clear `0x168311` and the slot refresh `0x167e86` (with the state step `0x16834a`, the channel reset `0x1c63f0` and the flag search `0x1dd490`) are Rust; the refresh's own selection index `0x16898b`, seat id `0x166561` and last step `0x16840e` are Rust too, and it still calls ten leaves (the unit test, the channel, state and tag events, the animation manager's initialiser, node lookup, transform query, graph, bind and track lookup) |
 | 29 `countdown_requests` `0x16f200` | `engine/src/countdown_requests.rs` | nothing |
 
 `ai_update_matches_lifted`, `hs_update_matches_lifted` and
 `post_game_matches_lifted`, `players_before_matches_lifted`,
+`tick_phases_differential.rs` (one test per `tick_phases` module),
 `players_after_matches_lifted` and `first_person_slot_refresh_matches_lifted`
 (`engine/tests/sim_tick_differential.rs`) hold
 the bodies to the lifted functions with the guest callees stubbed. The in-place

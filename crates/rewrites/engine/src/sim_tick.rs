@@ -91,7 +91,8 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0014_d8b0, "players_after"),
     guest(0x001d_f500, "state_4f55ec_update"),
     guest(0x0013_8e40, "game_over_check"),
-    guest(0x0013_8eb0, "script_globals_step"),
+    // The after-game countdown and the end fade, crate::tick_phases.
+    rust(0x0013_8eb0, "script_globals_step"),
     guest(0x0022_6050, "game_save_policy"),
     guest(0x0013_c680, "time_clock_13c680"),
     guest(0x0012_3430, "object_list_update"),
@@ -560,6 +561,10 @@ pub async fn run_rows(
                         cx.write(|m| crate::countdown_requests::run(m))?;
                         false
                     }
+                    entry if crate::tick_phases::owns(entry) => {
+                        crate::tick_phases::run(&cx, RECORD_SIZE, record, entry).await?;
+                        false
+                    }
                     _ => true,
                 };
             if guest {
@@ -707,6 +712,8 @@ mod tests {
         for user in 0..4 {
             g.put_u32(PLAYERS_GLOBALS + 0xc + 4 * user, u32::MAX);
         }
+        // The phases in crate::tick_phases, each with nothing to do.
+        crate::tick_phases::idle(&mut g);
         // Players before: an empty players array (count 0).
         g.map(crate::players_phases::PLAYERS, 4).put_u32(crate::players_phases::PLAYERS, GAME_GLOBALS);
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));

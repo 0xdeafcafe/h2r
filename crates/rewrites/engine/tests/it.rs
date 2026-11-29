@@ -79,6 +79,8 @@ mod sim_tick_differential;
 mod sim_tier_differential;
 #[path = "states_differential.rs"]
 mod states_differential;
+#[path = "tick_phases_differential.rs"]
+mod tick_phases_differential;
 #[path = "variant_record_differential.rs"]
 mod variant_record_differential;
 #[path = "view_projection_differential.rs"]
