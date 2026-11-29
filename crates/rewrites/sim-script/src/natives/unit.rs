@@ -2,6 +2,7 @@
 //! action-test block, the training HUD flags (builtins at `0x2a3ce0`,
 //! `0x2a8ee0`..`0x2a9550`, `0x2aa7a0`, `0x2aa840`). Each body is checked
 //! against its evaluator's disassembly (`h2 disasm`).
+use super::object::{Access, Width, types};
 use super::{Body, Host, HostResult, NONE, Spec, VOID, answer, handle};
 use hs::vm::Cell;
 
@@ -74,7 +75,120 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_9550, "player_action_test_lookstick_backward", test_lookstick_backward),
     Spec::new(0x002a_a7a0, "hud_show_training_text", hud_show_training_text),
     Spec::new(0x002a_a840, "hud_enable_training", hud_enable_training),
+    Spec::new(0x002a_3200, "unit_flag_40000", unit_flag_40000),
+    Spec::new(0x002a_3970, "unit_flag_800", unit_flag_800),
+    Spec::new(0x002a_39c0, "unit_flag_1000_clear_on_true", unit_flag_1000),
+    Spec::new(0x002a_3a80, "unit_flag_80000000", unit_flag_80000000),
+    Spec::new(0x002a_3e10, "unit_flag_20000", unit_flag_20000),
+    Spec::new(0x002a_3910, "unit_read_138", unit_read_138),
+    Spec::new(0x002a_4270, "unit_read_248", unit_read_248),
+    Spec::new(0x002a_42c0, "unit_read_24c", unit_read_24c),
+    Spec::new(0x002a_4310, "unit_read_23e_23f", unit_read_23e_23f),
+    Spec::new(0x002a_4380, "unit_holds_definition", unit_holds_definition),
+    Spec::new(0x002a_43e0, "unit_holds_definition_in_hand", unit_holds_definition_in_hand),
 ];
+
+/// The unit flags word of a body.
+const UNIT_FLAGS: u32 = 0x134;
+
+bit_setter!(
+    /// `0x002a3200` (callee `0x0011a7f0`): bit 18 of the unit flags (`+0x134`).
+    unit_flag_40000, Access::Unchecked, UNIT_FLAGS, 0x4_0000, false
+);
+bit_setter!(
+    /// `0x002a3970` (callee `0x0011b3e0`): bit 11.
+    unit_flag_800, Access::Unchecked, UNIT_FLAGS, 0x800, false
+);
+bit_setter!(
+    /// `0x002a39c0` (callee `0x0011b420`): bit 12, which a true argument
+    /// clears (`jne` on the byte skips the set).
+    unit_flag_1000, Access::Unchecked, UNIT_FLAGS, 0x1000, true
+);
+bit_setter!(
+    /// `0x002a3a80` (callee `0x0011b460`): bit 31.
+    unit_flag_80000000, Access::Unchecked, UNIT_FLAGS, 0x8000_0000, false
+);
+bit_setter!(
+    /// `0x002a3e10`: bit 17, on a checked unit (`0x000badc0(handle, 3)`).
+    unit_flag_20000, Access::Checked(types::UNIT), UNIT_FLAGS, 0x2_0000, false
+);
+
+/// A checked unit read of `width` at `at`, `fallback` for no unit.
+fn unit_read(h: &mut dyn Host, args: &[Cell], at: u32, width: Width, fallback: u32) -> HostResult<Cell> {
+    let value = h.body_read(handle(args, 0), Access::Checked(types::UNIT), at, width)?;
+    Ok(Cell(value.unwrap_or(fallback)))
+}
+
+/// `0x002a3910`: the short at `+0x138` of a checked unit, -1 for none.
+fn unit_read_138(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    unit_read(h, args, 0x138, Width::Short, 0xffff)
+}
+
+/// `0x002a4270`: the long at `+0x248`, -1 for none.
+fn unit_read_248(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    unit_read(h, args, 0x248, Width::Long, NONE)
+}
+
+/// `0x002a42c0`: the long at `+0x24c`, -1 for none.
+fn unit_read_24c(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    unit_read(h, args, 0x24c, Width::Long, NONE)
+}
+
+/// `0x002a4310`: the sum of the signed bytes at `+0x23e` and `+0x23f`, as a
+/// short; 0 for none.
+fn unit_read_23e_23f(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let access = Access::Checked(types::UNIT);
+    let unit = handle(args, 0);
+    let Some(low) = h.body_read(unit, access, 0x23e, Width::Byte)? else { return Ok(Cell(0)) };
+    let Some(high) = h.body_read(unit, access, 0x23f, Width::Byte)? else { return Ok(Cell(0)) };
+    let sum = i16::from(low as u8 as i8) + i16::from(high as u8 as i8);
+    Ok(Cell(u32::from(sum as u16)))
+}
+
+/// The definition datum of the object `handle` names: the long at body `+0`.
+fn definition_of(h: &mut dyn Host, handle: u32) -> HostResult<u32> {
+    Ok(h.body_read(handle, Access::Unchecked, 0, Width::Long)?.unwrap_or(NONE))
+}
+
+/// `0x002a4380` (callee `0x000cd5c0`): whether any of the four words at
+/// `+0x218` names an object of definition `args[1]`. Either argument none
+/// answers false.
+fn unit_holds_definition(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let (unit, definition) = (handle(args, 0), handle(args, 1));
+    if unit == NONE || definition == NONE {
+        return Ok(Cell(0));
+    }
+    for i in 0..4 {
+        let held = h.body_read(unit, Access::Unchecked, 0x218 + i * 4, Width::Long)?.unwrap_or(NONE);
+        if held != NONE && definition_of(h, held)? == definition {
+            return Ok(Cell(1));
+        }
+    }
+    Ok(Cell(0))
+}
+
+/// `0x002a43e0` (callee `0x0011a4d0`): whether the item in either of the two
+/// hand slots (the signed bytes at `+0x212` and `+0x213` index the words at
+/// `+0x218`, -1 for empty) is of definition `args[1]`.
+fn unit_holds_definition_in_hand(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let (unit, definition) = (handle(args, 0), handle(args, 1));
+    if unit == NONE || definition == NONE {
+        return Ok(Cell(0));
+    }
+    let mut found = false;
+    for slot in [0x212, 0x213] {
+        let index = h.body_read(unit, Access::Unchecked, slot, Width::Byte)?.unwrap_or(0) as u8 as i8;
+        if index == -1 {
+            continue;
+        }
+        let at = 0x218u32.wrapping_add((i32::from(index) * 4) as u32);
+        let held = h.body_read(unit, Access::Unchecked, at, Width::Long)?.unwrap_or(NONE);
+        if held != NONE && definition_of(h, held)? == definition {
+            found = true;
+        }
+    }
+    Ok(answer(found))
+}
 
 /// `0x002a3ce0` (`unit_in_vehicle`): the seat word is not 0xffff; 0 for none.
 fn unit_in_vehicle(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {

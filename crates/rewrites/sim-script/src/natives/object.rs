@@ -60,6 +60,57 @@ pub trait ObjectHost {
     /// `0x000b9dd0`: the object's world position (the float bits), from
     /// its unchecked body.
     fn object_position(&mut self, object: u32) -> HostResult<[u32; 3]>;
+    /// The `width` bytes at body offset `at` of the object `object`
+    /// names, zero-extended; none when a checked access finds no object.
+    fn body_read(&mut self, object: u32, access: Access, at: u32, width: Width) -> HostResult<Option<u32>>;
+    /// Store `width` bytes of `value` at body offset `at`; false when a
+    /// checked access finds no object (nothing is stored).
+    fn body_write(&mut self, object: u32, access: Access, at: u32, width: Width, value: u32)
+        -> HostResult<bool>;
+}
+
+/// How an evaluator reaches an object body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// The handle's index alone, no salt or bound check.
+    Unchecked,
+    /// `0x000badc0(handle, types)`: the salt and the pool's bound must
+    /// hold, and the bit `1 << type` of the object's type byte (`+3` of its
+    /// datum) must be in `types`.
+    Checked(u32),
+}
+
+/// The type masks the checked reads use.
+pub mod types {
+    /// Bipeds and vehicles, the objects a unit builtin takes.
+    pub const UNIT: u32 = 0b11;
+    /// Devices.
+    pub const DEVICE: u32 = 0x80;
+}
+
+/// The width of a body access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Width {
+    Byte,
+    Short,
+    Long,
+}
+
+/// Set or clear `mask` in the long at body offset `at`; nothing when a
+/// checked access finds no object.
+pub(super) fn set_bits(
+    h: &mut dyn Host,
+    object: u32,
+    access: Access,
+    at: u32,
+    mask: u32,
+    on: bool,
+) -> HostResult<()> {
+    if let Some(word) = h.body_read(object, access, at, Width::Long)? {
+        let word = if on { word | mask } else { word & !mask };
+        h.body_write(object, access, at, Width::Long, word)?;
+    }
+    Ok(())
 }
 
 /// The largest float (`[0x0044aed4]`), the distance walk's starting best.
@@ -79,7 +130,54 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_2580, "object_set_shield", object_set_shield),
     Spec::new(0x002a_2660, "object_set_shield_stun_infinite", set_shield_stun_infinite),
     Spec::new(0x002a_2820, "objects_distance_to_object", distance_to_object),
+    Spec::new(0x002a_2140, "object_flag_80000", flag_80000),
+    Spec::new(0x002a_21e0, "object_flag_200000", flag_200000),
+    Spec::new(0x002a_2230, "object_flag_1000000", flag_1000000),
+    Spec::new(0x002a_2610, "object_set_shield_stun", set_shield_stun),
+    Spec::new(0x002a_46b0, "device_flag_10", device_flag_10),
+    Spec::new(0x002a_4a20, "device_flag_4", device_flag_4),
 ];
+
+bit_setter!(
+    /// `0x002a2140` (callee `0x000bbf40`): bit 19 of the object flags (`+4`).
+    flag_80000, Access::Unchecked, 4, 0x8_0000, false
+);
+bit_setter!(
+    /// `0x002a21e0` (callee `0x000bc150`): bit 21 of the object flags.
+    flag_200000, Access::Unchecked, 4, 0x20_0000, false
+);
+bit_setter!(
+    /// `0x002a2230` (callee `0x000bbf80`): bit 24 of the object flags.
+    flag_1000000, Access::Unchecked, 4, 0x100_0000, false
+);
+bit_setter!(
+    /// `0x002a46b0`: bit 4 of the device word `+0x1cc`, on a checked device.
+    device_flag_10, Access::Checked(types::DEVICE), 0x1cc, 0x10, false
+);
+bit_setter!(
+    /// `0x002a4a20`: bit 2 of the device word `+0x1cc`, on a checked device.
+    device_flag_4, Access::Checked(types::DEVICE), 0x1cc, 0x4, false
+);
+
+/// `0x002a2610` (callee `0x002a0310`): the shield-stun short (`+0x104`) from
+/// seconds: the tick rate (`[[0x00510c54] + 2]`) times the real, rounded by
+/// the x87 (`fistp`, to nearest even; out of range is the indefinite
+/// `0x80000000`), clamped to 0..=0x7ffe.
+fn set_shield_stun(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object != NONE {
+        let rate = h.ticks_per_second()?;
+        let ticks = fistp(f32::from(rate) * args[1].real());
+        h.set_shield_stun(object, ticks.clamp(0, 0x7ffe) as u16)?;
+    }
+    Ok(VOID)
+}
+
+/// The x87 `fistp` to a 32-bit integer in the default rounding mode.
+pub(super) fn fistp(x: f32) -> i32 {
+    let r = x.round_ties_even();
+    if r >= -2_147_483_648.0 && r < 2_147_483_648.0 { r as i32 } else { i32::MIN }
+}
 
 /// `0x002a2820` (`objects_distance_to_object`, `0x0029fad0`): the smallest
 /// distance from `object` to the list's objects, each position through

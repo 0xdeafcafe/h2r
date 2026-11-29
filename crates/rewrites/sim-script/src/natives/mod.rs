@@ -22,6 +22,22 @@
 use hs::Catalog;
 use hs::vm::{Cell, Engine, EngineCall, EngineError, Override, Vm};
 
+/// A body that sets (or, inverted, clears) one bit of a long in an object
+/// body when its boolean argument is true: `$access` reaches the body, `$at`
+/// is the word's offset. A none object is skipped. Answers void.
+macro_rules! bit_setter {
+    ($(#[$doc:meta])* $name:ident, $access:expr, $at:expr, $mask:expr, $inverted:expr) => {
+        $(#[$doc])*
+        fn $name(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+            let object = handle(args, 0);
+            if object != NONE {
+                $crate::natives::object::set_bits(h, object, $access, $at, $mask, args[1].boolean() != $inverted)?;
+            }
+            Ok(VOID)
+        }
+    };
+}
+
 pub mod ai;
 pub mod camera;
 pub mod cinematic;

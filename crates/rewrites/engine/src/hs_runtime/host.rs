@@ -13,7 +13,7 @@ use guest_layout::datum::DatumArray;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_script::natives::{
     Fault, HostResult, NONE, ai::{AiHost, Counts}, camera::CameraHost, cinematic::CinematicHost, game::GameHost,
-    object::{ObjectHost, Vitality}, player::PlayerHost, sound::SoundHost, unit::{ActionWord, UnitHost},
+    object::{Access, ObjectHost, Vitality, Width}, player::PlayerHost, sound::SoundHost, unit::{ActionWord, UnitHost},
     volume::VolumeHost,
 };
 
@@ -112,6 +112,13 @@ pub(super) fn unchecked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, Me
 
 /// `0x000badc0(handle, -1)`: the object's body, or 0.
 fn checked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+    typed_body(m, handle, u32::MAX)
+}
+
+/// `0x000badc0(handle, types)`: the object's body when the salt and the
+/// pool's bound hold and `1 << type` (the type byte `+3` of its datum, the
+/// count taken mod 32) is in `types`; else 0.
+fn typed_body(m: &dyn GuestMemory, handle: u32, types: u32) -> Result<u32, MemFault> {
     if handle == NONE {
         return Ok(0);
     }
@@ -125,7 +132,18 @@ fn checked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
     if salt == 0 || i32::from(salt as i16) != (handle as i32) >> 16 {
         return Ok(0);
     }
+    if types & (1u32 << (m.u8(at.wrapping_add(3))? & 31)) == 0 {
+        return Ok(0);
+    }
     m.u32(at.wrapping_add(8))
+}
+
+/// The body `access` reaches, 0 for none.
+fn reach(m: &dyn GuestMemory, object: u32, access: Access) -> Result<u32, MemFault> {
+    match access {
+        Access::Unchecked => unchecked_body(m, object),
+        Access::Checked(types) => typed_body(m, object, types),
+    }
 }
 
 /// A vitality read: no object, the depleted flag (bit 2 of the byte at
@@ -165,6 +183,10 @@ impl GameHost for GuestHost<'_> {
     }
     fn bsp_index(&mut self) -> HostResult<u16> {
         self.at(|m| m.u16(BSP_INDEX))
+    }
+    /// `[[0x00510c54] + 2]`.
+    fn ticks_per_second(&mut self) -> HostResult<i16> {
+        self.at(|m| m.u16(record(m, TIME, 2)?).map(|v| v as i16))
     }
     /// `[[0x00510c54] + 8]`.
     fn game_time(&mut self) -> HostResult<i32> {
@@ -308,6 +330,42 @@ impl ObjectHost for GuestHost<'_> {
             Ok(list)
         })
     }
+    fn body_read(&mut self, object: u32, access: Access, at: u32, width: Width) -> HostResult<Option<u32>> {
+        self.at(|m| {
+            let body = reach(m, object, access)?;
+            if body == 0 && matches!(access, Access::Checked(_)) {
+                return Ok(None);
+            }
+            let at = body.wrapping_add(at);
+            Ok(Some(match width {
+                Width::Byte => u32::from(m.u8(at)?),
+                Width::Short => u32::from(m.u16(at)?),
+                Width::Long => m.u32(at)?,
+            }))
+        })
+    }
+    fn body_write(
+        &mut self,
+        object: u32,
+        access: Access,
+        at: u32,
+        width: Width,
+        value: u32,
+    ) -> HostResult<bool> {
+        self.at(|m| {
+            let body = reach(m, object, access)?;
+            if body == 0 && matches!(access, Access::Checked(_)) {
+                return Ok(false);
+            }
+            let at = body.wrapping_add(at);
+            match width {
+                Width::Byte => m.set_u8(at, value as u8)?,
+                Width::Short => m.set_u16(at, value as u16)?,
+                Width::Long => m.set_u32(at, value)?,
+            }
+            Ok(true)
+        })
+    }
     fn object_position(&mut self, object: u32) -> HostResult<[u32; 3]> {
         self.at(|m| {
             let mut out = [0; 3];
@@ -400,6 +458,9 @@ impl AiHost for GuestHost<'_> {
     }
     fn ai_vehicle_from_start(&mut self, reference: u32) -> HostResult<u32> {
         self.at(|m| ai::vehicle_from_start(m, reference))
+    }
+    fn set_actor_byte_if_active(&mut self, actor: u32, value: u8) -> HostResult<()> {
+        self.at(|m| ai::set_byte_if_active(m, actor, value))
     }
 }
 

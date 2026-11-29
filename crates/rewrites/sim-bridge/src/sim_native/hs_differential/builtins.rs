@@ -107,7 +107,8 @@ fn blocks(m: &mut Shim<'_>) {
     }
     // The group pool's data pointer, at `+0x44`.
     m.set_u32(GROUP_POOL + 0x44, GROUP_DATA).unwrap();
-    // The tick, and the tick of the last revert.
+    // The tick rate, the tick, and the tick of the last revert.
+    m.set_u16(TIME + 2, 30).unwrap();
     m.set_u32(TIME + 8, 123).unwrap();
     m.set_u32(0x004e_6090, 123).unwrap();
 }
@@ -254,7 +255,45 @@ fn populate(o: &mut Oracle) -> World {
     }
     blocks(&mut m);
     let ai = populate_ai(&mut m, handles[0]);
+    // The actor word the unit builtins read: objects 0 and 2 name the actor,
+    // object 1 none; the actor is active, its `+0xb` byte seeded.
+    let actor = ai[3] & 0xffff;
+    for (i, word) in [actor, u32::MAX, actor].into_iter().enumerate() {
+        m.set_u32(BODIES + i as u32 * BODY_SIZE + 0x12c, word).unwrap();
+    }
+    let actors = DatumArray::at(WORLD + 0x1000);
+    let record = actors.element_addr(&m, actor as i32).unwrap();
+    m.set_u8(record + 0xa, 1).unwrap();
+    m.set_u8(record + 0xb, 0x55).unwrap();
     World { objects: handles, lists, ai }
+}
+
+/// The body words the object, unit and device flag builtins read and write,
+/// seeded with a pattern so a store, or a bit cleared, shows; and the
+/// references among them: each body's definition datum, the four item words
+/// and the two hand-slot bytes.
+fn seed_bodies(m: &mut Shim<'_>, handles: [u32; 3]) {
+    for i in 0..3u32 {
+        let body = BODIES + i * BODY_SIZE;
+        for (at, len) in [(4u32, 4u32), (0x134, 8), (0x1cc, 4), (0x23c, 0x14), (0x104, 2)] {
+            for k in 0..len {
+                m.set_u8(body + at + k, ((i * 0x35 + at + k) as u8).wrapping_mul(0x9d).wrapping_add(0x11)).unwrap();
+            }
+        }
+        // Definitions: object 0's stays the volume tests' datum.
+        if i > 0 {
+            m.set_u32(body, 0x8000_0000 + i).unwrap();
+        }
+        // Items: slot 0 object 1, slot 1 none, slot 2 object 2, slot 3 object 0.
+        for (slot, item) in [handles[1], u32::MAX, handles[2], handles[0]].into_iter().enumerate() {
+            m.set_u32(body + 0x218 + slot as u32 * 4, item).unwrap();
+        }
+        // Hand slots: the first names slot 1 (empty) and the second slot 2,
+        // except on object 2, whose first names slot 0 and second is empty.
+        let hands: [u8; 2] = if i == 2 { [0, 0xff] } else { [1, 2] };
+        m.set_u8(body + 0x212, hands[0]).unwrap();
+        m.set_u8(body + 0x213, hands[1]).unwrap();
+    }
 }
 
 /// Three floats at `at`.
@@ -575,6 +614,32 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
     }
     for group in [0u32, 1, 2, 0x1234_0001, u32::MAX] {
         add(0x002a_4910, &[group], none(), game);
+    }
+    // Flag setters (object, unit, checked unit, checked device), the unit
+    // reads and the shield stun.
+    let flag_setters = [
+        0x002a_2140, 0x002a_21e0, 0x002a_2230, 0x002a_3200, 0x002a_3970, 0x002a_39c0, 0x002a_3a80, 0x002a_3e10,
+        0x002a_46b0, 0x002a_4a20,
+    ];
+    for object in objects {
+        for on in [1u32, 0, 0x100, 0x101] {
+            for evaluate in flag_setters {
+                add(evaluate, &[object, on], none(), game);
+            }
+        }
+        for evaluate in [0x002a_3910, 0x002a_4270, 0x002a_42c0, 0x002a_4310, 0x002a_5cb0] {
+            add(evaluate, &[object], none(), game);
+        }
+        for seconds in [0.5f32, 0.0, -1.0, 2.0, 1.0e9, f32::NAN, 0.05, 0.049, 2000.0] {
+            add(0x002a_2610, &[object, seconds.to_bits()], none(), game);
+        }
+        for on in [0u32, 1, 0x101] {
+            add(0x002a_57b0, &[object, on], none(), game);
+        }
+        for definition in [0x8000_0000u32, 0x8000_0001, 0x8000_0002, u32::MAX, 0x8000_0007] {
+            add(0x002a_4380, &[object, definition], none(), game);
+            add(0x002a_43e0, &[object, definition], none(), game);
+        }
     }
 
     // Players: the control bytes, the action block and the HUD flags.

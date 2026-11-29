@@ -2,6 +2,7 @@
 //! (builtins at `0x2a4dc0`, `0x2a4e10`, `0x2a5940`..`0x2a5db0`). Each body is
 //! checked against its evaluator's disassembly (`h2 disasm`). The `cs_`
 //! family is another area's.
+use super::object::{Access, Width};
 use super::{Body, Host, HostResult, NONE, Spec, VOID, handle};
 use hs::vm::Cell;
 
@@ -35,7 +36,13 @@ pub trait AiHost {
     /// `0x00272c90`: the first object placed for an encounter member, or
     /// none.
     fn ai_vehicle_from_start(&mut self, ai: u32) -> HostResult<u32>;
+    /// `0x00275ad0`'s store: the actor `actor` (the actor pool's record, `0x888`
+    /// bytes) takes `value` at `+0xb` when its byte `+0xa` is set.
+    fn set_actor_byte_if_active(&mut self, actor: u32, value: u8) -> HostResult<()>;
 }
+
+/// The reference an object that has no actor answers (`0xc3e703e7`).
+pub const NO_REFERENCE: u32 = 0xc3e7_03e7;
 
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_4dc0, "ai_dialogue_enable", dialogue_enable as Body),
@@ -46,7 +53,47 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_5b30, "ai_actors", actors),
     Spec::new(0x002a_5d70, "ai_vehicle_get", vehicle_get),
     Spec::new(0x002a_5db0, "ai_vehicle_get_from_starting_location", vehicle_from_start),
+    Spec::new(0x002a_57b0, "unit_actor_byte", actor_byte),
+    Spec::new(0x002a_5cb0, "object_get_ai", object_get_ai),
 ];
+
+/// The actor word of an object body (`+0x12c`).
+const BODY_ACTOR: u32 = 0x12c;
+
+/// `0x002a57b0` (callee `0x00275ad0`): the unit's actor, when it has one,
+/// takes the argument byte if it is active. A none unit or actor is
+/// skipped.
+fn actor_byte(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let unit = handle(args, 0);
+    if unit != NONE {
+        let actor = h.body_read(unit, Access::Unchecked, BODY_ACTOR, Width::Long)?.unwrap_or(NONE);
+        if actor != NONE {
+            h.set_actor_byte_if_active(actor, args[1].0 as u8)?;
+        }
+    }
+    Ok(VOID)
+}
+
+/// `0x002a5cb0` (callee `0x00272ff0`): the reference to the actor of a
+/// biped or vehicle (the actor word's index with bit 31), else
+/// [`NO_REFERENCE`].
+fn object_get_ai(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object == NONE {
+        return Ok(Cell(NO_REFERENCE));
+    }
+    let kind = h.body_read(object, Access::Unchecked, 0xaa, Width::Byte)?.unwrap_or(0);
+    // `shl edx, cl; test dl, 3`: the count is taken mod 32 and only the low
+    // byte of the bit is tested.
+    if (1u32 << (kind & 31)) as u8 & 3 == 0 {
+        return Ok(Cell(NO_REFERENCE));
+    }
+    let actor = h.body_read(object, Access::Unchecked, BODY_ACTOR, Width::Long)?.unwrap_or(NONE);
+    if actor == NONE {
+        return Ok(Cell(NO_REFERENCE));
+    }
+    Ok(Cell((actor & 0xffff) | 0x8000_0000))
+}
 
 /// `0x002a4dc0` (`ai_dialogue_enable`): the argument byte as it is.
 fn dialogue_enable(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
