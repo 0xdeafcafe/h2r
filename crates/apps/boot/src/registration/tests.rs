@@ -669,9 +669,7 @@ const BOOT_SITES: &[(&str, &str)] = &[
         "registry_for_profile (a film's session is not covered: it needs a recording)",
     ),
     ("render_aspect::install", "Case::drawing (gpu)"),
-    ("render_rng::install", "every case but Case::light"),
-    ("render_scratch::install", "every case but Case::light"),
-    ("flare_store::install", "every case but Case::light"),
+    ("plan::register_render_stream", "every case but Case::light"),
     ("register_late_for_profile", "registry_for_profile"),
     (
         "forge_glue::install",
@@ -690,10 +688,9 @@ const BOOT_SITES: &[(&str, &str)] = &[
         "Attract::install",
         "not covered: its constructor is crate-private to game and needs the bink HLE",
     ),
-    ("SimNative", "every case (the registry helper adds it)"),
     (
-        "LightmapStore",
-        "not covered: its store reads the running map's lightmap files",
+        "plan::register_sim",
+        "its SimNative in every case (the registry helper adds it); its LightmapStore not covered: the store reads the running map's lightmap files",
     ),
     ("SimFrame", "Case::light"),
     (

@@ -49,7 +49,7 @@ pub const LOADING_LOOP_RETURN: u32 = 0x0016_39c2;
 /// ignores what it returns.
 pub const MAIN_LOOP_RETURN: u32 = 0x0012_b571;
 /// The sub-feature boosting the main loop's call: on by default on a light
-/// host (`profile_switches` in crates/apps/boot/src/registration.rs), off
+/// host (`profile_switches` in crates/extensions/game/src/registration.rs), off
 /// elsewhere; `-map-copy.lobby` is its A/B arm.
 pub const LOBBY: &str = "map-copy.lobby";
 /// The copy job's done byte: cleared when a job is submitted (`0x1a1286`),

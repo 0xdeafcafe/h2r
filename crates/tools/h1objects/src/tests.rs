@@ -3384,7 +3384,7 @@ fn rocket_warthog_drive_is_the_counterparts_and_the_rest_halo_1s() {
 #[test]
 fn no_halo1_drive_code_remains() {
     let game = include_str!("../../../extensions/game/src/lib.rs");
-    let boot = include_str!("../../../apps/boot/src/registration.rs");
+    let boot = include_str!("../../../extensions/game/src/registration.rs");
     let tags = include_str!("../../../formats/tags/src/object/mod.rs");
     assert!(!game.contains("h1_drive"));
     assert!(!boot.contains("h1_drive") && !boot.contains("DirectDrive"));

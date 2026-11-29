@@ -1,7 +1,7 @@
 # The runtime in the browser
 
-Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the feature plan's simulation rows and the worker's canvas entry are not written, and no boot has been run in a browser.
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::PageDraw`), `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
+Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker's canvas entry is not written, and no boot has been run in a browser.
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game with `?boot=lifted` on the page's address.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -57,6 +57,8 @@ sequenceDiagram
 4. `h2rt_init` takes the module's version, its `h2w.registry` and
    `h2w.strings` sections (`WebAssembly.Module.customSections`), `base`
    and the handler count, the options string and any saved hard disk.
+   It makes the page's clocks the host clock the simulation reads
+   (`PageClock::install_host_clock`, "The host clock"), then
    `WebMachine::init` loads `default.xbe` with `runtime::load_xbe_with`
    and Halo 2's physical arena, registers the registry's rows
    (`lifted::register`), and attaches `kernel::Kernel::for_image_with` and
@@ -178,7 +180,49 @@ device under it. Without feature `services` it does nothing.
 | DirectSound | `dsound::register`, `dsound::xwma::register` (tables from the XBE), a 48 kHz `audio::Mixer`, `Hle::spawn_output` with `Pacing::Logical`, the completion DPC | `game::dsound_glue::install_parts` |
 | XAPI | `xapi::register` over `xapi::VfsStorage` on the kernel's VFS, an `InputManager` with `PagePads` as its one backend | `game::xapi_glue::register_with` |
 | Movies | `bink_hle::register_skip` (`bink-hle` without `playback`): the movie-start wrapper `0x00156090` starts nothing and the Bink API answers as with no movie | `game::movies_glue::install` with no movie source |
-| Feature plan | `hooks::leaves::EngineLeaves`, `render_bridge`'s `Rasterizer`, `DecalPool`, `RenderTiming`, `Display`, `CampaignLoading`, `NativeMapWork`, `FrameSceneStep`, `RenderFrame`, built and installed with `hooks::Registry` | `boot::registration::register_core` and the boot's frame step |
+| Feature plan | `game::plan::register_game` with the page's services ("The feature plan"), built and installed with `hooks::Registry` | the same functions in `boot::run_hosted_with_live` |
+
+### The feature plan
+
+The browser builds boot's plan, from boot's functions, with the page's
+services where boot passes the host's. `game::registration`
+(`crates/extensions/game/src/registration.rs`) holds `register_core` and
+`register_late`, which boot calls (re-exported as `boot::registration`,
+with the plan's checks against the lift in
+`crates/apps/boot/src/registration/`); `game::plan` holds the rows boot adds
+outside them that every player's game runs, `register_render_stream` and
+`register_sim`, and `register_game`, a player's game from all of them in
+boot's order: `register_core`, the render stream, `register_late`, Forge
+(`registration::local_forge`), the simulation (`SimNative`, the lightmap
+store), the viewer skips and, in a `gpu` build that presents, the frame
+step (`RenderFrame`). `services::install_plan` calls `register_game` with
+`registration::profile_switches(Switches::defaults(), false)` and these
+services:
+
+| Service | The page's | The native host's |
+|---|---|---|
+| Files | the kernel's VFS; settings in memory at their defaults (`plan::memory_settings`); no data root | the VFS, the settings store, `<data>` and its packages |
+| Network | none: no Live HLE, no telemetry transport, no agent socket | the Live HLE, telemetry, `H2_AGENT` |
+| Pads | XAPI over `PagePads` | XAPI over the host's backends |
+| Presenter | `presents`; with feature `draw` the plan is the `gpu` profile (`game/gpu`), so the frame step, the scene step and the native stages are in it; without it the plan is the Slim profile, as a native build without `gpu` | the window |
+| Clock | the page's (`PageClock`, "The host clock") | std's |
+
+What boot adds around the two calls for its host alone stays out: the
+Theater, the render aspect (the window's size), the lab takeover, the host
+metrics, film and lockstep runs, the light host and `h2 sim`.
+
+### The host clock
+
+`timeline::host_clock` (`crates/runtime/timeline/src/host_clock.rs`) is
+the monotonic and wall clock the code shared with the native host reads:
+the tick driver's ledger (`engine::sim_tick`), the sound phase's time
+(`sim_sound::entries`), the sound seed's `time(0)` (`sim_sound::lifecycle`)
+and the lightmap store's load time (`engine::sim_lightmap`). Natively its
+`Instant` is std's and `since_unix_epoch` reads `SystemTime`, so host
+timings do not change. On wasm32 both read the `Source` installed by
+`h2rt_init` before the machine is made: `PageClock::install_host_clock`, the
+page's `performance.now()` and `Date.now()`. None of it drives the game: the
+kernel's logical clock does.
 
 `services::service` runs between steps (`h2rt_service`): `xapi::service_input`,
 then `Output::advance_to` at the kernel's logical time. `services::GuestRam`
@@ -209,9 +253,10 @@ posts them to an AudioWorklet, which plays them; the worklet is the page's.
 
 ### The frame
 
-The frame step runs inside the guest: `FrameSceneStep` begins a scene at
-`render_views` and seals it after `render_frame_and_present`, whose Rust
-body (`RenderFrame`) presents. The seal raises `PresentSignal`, and the
+The frame step runs inside the guest, in the plan's `gpu` profile
+(feature `draw`): `FrameSceneStep` begins a scene at `render_views` and
+seals it after `render_frame_and_present`, whose Rust body (`RenderFrame`)
+presents. The seal raises `PresentSignal`, and the
 step that sees it hands its `Presenter` the frame. With feature `draw`,
 `services::draw::PageDraw` is that presenter: its seal observer turns each
 sealed scene into a `native_render::Frame` on a paced mailbox, and its
@@ -250,12 +295,11 @@ The worker builds it once its canvas is up (`GfxContext::for_offscreen_canvas`,
 
 - Audio time and input move once per step, not per slice as on the host:
   a step is a frame at most.
-- The feature plan has no simulation rows: `sim_bridge`'s tick driver,
-  sound table, World and physics are left out, because the tick's ledger
-  reads `Instant` (`engine::sim_tick`), so the lifted tick runs. The game
-  crate's rows (agent, HUD, UI kit, the native stages' glue) are not in it
-  either; a frame draws what the frame step's scene holds, with no stage
-  ops.
+- The feature plan needs the `game` crate, which does not build for
+  wasm32 yet ([wasm32-port.md](wasm32-port.md), `game`): `services` and
+  `draw` stop there until it does. Its rows run in the browser with no
+  thread: one that starts a thread, opens a host file or reads std's clock
+  at install or in a hook fails there, and none has been run.
 - Every movie is skipped, the intro included: the page has no movie
   decoder, and the retail player's draw (`0x00156960`) begins its
   screen-quad batch (`0x00035b90`) through the D3D device `[0x00407488]`,
@@ -293,9 +337,9 @@ The worker builds it once its canvas is up (`GfxContext::for_offscreen_canvas`,
   `wasm32-unknown-unknown`: CI's wasm32 job runs it as an advisory step.
   The services build on the host only with the feature, which no host job
   turns on.
-- That the feature plan builds and installs over Halo's image with only
-  the rows above, and that the guest reaches its first `Swap` without the
-  rows left out.
+- That boot's plan (`game::plan::register_game`) builds for wasm32, and
+  installs over Halo's image with the page's services, and that the
+  guest reaches its first `Swap` with it.
 - A boot in a browser: it needs the lifter backend's module.
 - The cost of an import call per guest access in a browser engine.
 

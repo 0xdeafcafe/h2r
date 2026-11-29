@@ -8,7 +8,7 @@ designs ([below](#not-built)).
 Code: `crates/hooking/hooks/src` (`lib.rs`, `plan.rs`, `install.rs`, `switches.rs`,
 `bridge.rs`, `leaves.rs`, `entry.rs`, `locale.rs`, `arena.rs`,
 `snapshot.rs`), `crates/rewrites/engine/src` (`points.rs`, `entry.rs`, `view.rs`,
-`testing.rs`), `crates/formats/settings/src`, and `crates/apps/boot/src/registration.rs`.
+`testing.rs`), `crates/formats/settings/src`, and `crates/extensions/game/src/registration.rs`.
 Tests: `crates/hooking/hooks/tests/plan.rs`, `crates/hooking/hooks/tests/install.rs`,
 `crates/apps/boot/tests/feature_plan.rs`, `crates/apps/boot/src/registration/tests.rs`,
 `crates/rewrites/engine/tests/views.rs`.
@@ -32,7 +32,7 @@ Nothing on this page was established by running the game.
 1. Boot builds one `feature::Registry` from `Switches::from_env`
    (`crates/hooking/hooks/src/switches.rs`) and adds every feature in
    `register_core` and `register_late`
-   (`crates/apps/boot/src/registration.rs`).
+   (`crates/extensions/game/src/registration.rs`).
 2. `Registry::add` asks the feature's `Manifest` (`id`, `title`,
    `default_on`, `always_on`, `doc`), checks its switch, and runs `Feature::build`
    against a `Builder`. A switched-off feature declares nothing. A feature
@@ -113,7 +113,7 @@ hooks sort by `Order` (`First`, `Default`, `Last`), then by declared
 feature's), then by feature id. Two mutating hooks (`before` or `after`) of
 different features in one `Order` class with no `after_feature` between them
 are a conflict, so boot refuses the plan and the game stops at boot
-(`crates/apps/boot/src/registration.rs`). A hook on a `hot` point makes the plan
+(`crates/extensions/game/src/registration.rs`). A hook on a `hot` point makes the plan
 warn: an overridden entry leaves the direct-call fast path; its calls
 run in place through the host-call thunk, one runner step each
 (`crates/runtime/runtime/src/direct.rs`).

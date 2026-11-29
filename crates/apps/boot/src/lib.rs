@@ -15,8 +15,28 @@ mod idle_audio;
 pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
 pub mod store_status;
+/// The feature registration (`game::registration`, shared with the
+/// browser's plan, `game::plan`) and, here, its checks against the lift
+/// (`src/registration/`).
+pub mod registration {
+    pub use game::registration::*;
+    // What the checks below call as `super::compiled_render_hooks`.
+    #[allow(unused_imports)]
+    use crate::run_plan::compiled_render_hooks;
+
+    mod declared;
+    mod profiles;
+    pub use profiles::{
+        HookRow, HostAnswers, PlanFacts, check_host_answers, check_pruned, host_answers, lift_replaced,
+        plan_facts, replaced_entries,
+    };
+
+    #[cfg(test)]
+    mod prune_check;
+    #[cfg(test)]
+    pub(crate) mod tests;
+}
 // maps.test.*: test maps from recipes (docs/game/test-maps.md).
-pub mod registration;
 #[cfg(feature = "test-maps")]
 pub mod forge_maps;
 #[cfg(feature = "test-maps")]
@@ -1127,13 +1147,11 @@ fn run_configured(
     // Its scratch in the arena (the render-state cache, object `+0xcc`,
     // the light render fields) is the render's own copy while it draws
     // (docs/engine/sim-render-split.md, "6. Render scratch and stamps").
+    // The flare state is the render's: the simulation's bytes are put back
+    // after every frame (docs/engine/sim-render-split.md, "4. The flare
+    // visibility byte"). The browser's plan adds the same rows (game::plan).
     if opts.d3d && !host_light {
-        render_rng::install(&mut features)?;
-        render_scratch::install(&mut features)?;
-        // The flare state is the render's: the simulation's bytes are
-        // put back after every frame (docs/engine/sim-render-split.md,
-        // "4. The flare visibility byte").
-        flare_store::install(&mut features)?;
+        game::plan::register_render_stream(&mut features)?;
     }
     // Vblanks on the 60 Hz logical clock (docs/graphics/d3d.md "Vertical blank"),
     // delivered as DPCs; the frame wait above is the clocked one.
@@ -1571,15 +1589,11 @@ fn run_configured(
         }
     }
     // Every profile runs the Rust simulation: the played game, `h2 sim`
-    // and the headless host (docs/engine/sim-rewrite.md).
-    features
-        .add(&sim_bridge::sim_native::SimNative::new(&loaded.runtime))
-        .map_err(anyhow::Error::msg)?;
-    // The simulation's lightmap sample (docs/engine/sim-render-split.md,
-    // "6. Render scratch and stamps"): the tick's effect tint.
-    features
-        .add(&sim_bridge::sim_lightmap::LightmapStore)
-        .map_err(anyhow::Error::msg)?;
+    // and the headless host (docs/engine/sim-rewrite.md), with the
+    // simulation's lightmap sample, the tick's effect tint
+    // (docs/engine/sim-render-split.md, "6. Render scratch and stamps").
+    // The browser's plan adds the same rows (game::plan).
+    game::plan::register_sim(&mut features, &loaded.runtime)?;
     registration::register_viewer_skips(&mut features, host_light)?;
     if host_light {
         let frame = match &sim_mode {

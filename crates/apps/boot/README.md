@@ -9,7 +9,7 @@ The composition root. It runs a built module on the runtime with the kernel HLE 
 ## Layout
 
 - `src/lib.rs`: `run`, `run_hosted`, `run_with_live`, `run_hosted_with_live`, `run_hosted_with_publisher`, `run_sim` and `run_theater`, one per way to start the game. `game` is re-exported whole.
-- `src/registration.rs`, `src/registration/`: the feature plan that attaches every feature to the hooks.
+- `registration` (in `src/lib.rs`), `src/registration/`: the feature plan that attaches every feature to the hooks. Its functions are `game::registration`'s, which the browser's plan (`game::plan`) calls too; `src/registration/` holds its checks against the lift and its plan tests.
 - `src/test_maps_recipes.rs`: `game`'s `Recipes` over the scenario editor and the Firefight kit, for `maps.test.*` (`test-maps` feature).
 - `tests/`: headless runs of the guest (interpreter, hosted, live, sign-in, audio, render points).
 - `examples/`: small drivers.

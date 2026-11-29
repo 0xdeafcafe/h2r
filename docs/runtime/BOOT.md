@@ -1,7 +1,7 @@
 # Booting the recompiled XBE natively
 
 Status: Built.
-Code: `crates/runtime/recomp/src/lib.rs` (`build`, `load_module`, the build stamp), `crates/apps/boot/src/lib.rs` (`run`, `run_hosted`), `crates/apps/boot/src/registration.rs`, `crates/apps/cli/src/boot_cmd.rs` (`h2 build`, `h2 run`, `h2 serve`). Tests: `crates/runtime/recomp/` (unit tests, `tests/fast_tier.rs`), `crates/apps/boot/tests/`.
+Code: `crates/runtime/recomp/src/lib.rs` (`build`, `load_module`, the build stamp), `crates/apps/boot/src/lib.rs` (`run`, `run_hosted`), `crates/extensions/game/src/registration.rs`, `crates/apps/cli/src/boot_cmd.rs` (`h2 build`, `h2 run`, `h2 serve`). Tests: `crates/runtime/recomp/` (unit tests, `tests/fast_tier.rs`), `crates/apps/boot/tests/`.
 Switches: the boot runner's own are below; every other one is in [switches.md](switches.md).
 
 `h2 build` lifts the whole `default.xbe` and compiles it to a host dylib.

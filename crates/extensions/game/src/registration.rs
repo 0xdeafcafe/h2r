@@ -1,6 +1,12 @@
 //! Boot's feature registration, in one place a test can call.
 //!
-//! [`run_hosted_with_live`](crate::run_hosted_with_live) builds the feature
+//! It lives in `game`, beside the features it adds, so boot and the
+//! browser's runtime build the plan from the same functions (`crate::plan`,
+//! docs/runtime/web-runtime.md, "The feature plan"); boot re-exports it as
+//! `boot::registration` with the plan's checks
+//! (`crates/apps/boot/src/registration/`).
+//!
+//! Boot's `run_hosted_with_live` builds the feature
 //! plan from a registry that many installs add to. Two features that hook
 //! the same point with no order between them make the plan refuse, and the
 //! game stops at boot (docs/engine/feature-engine.md, "Hook ordering").
@@ -30,7 +36,7 @@ use crate::{
 };
 
 /// The light host's switch defaults.
-pub(crate) fn profile_switches(mut switches: hooks::Switches, light: bool) -> hooks::Switches {
+pub fn profile_switches(mut switches: hooks::Switches, light: bool) -> hooks::Switches {
     if light {
         // The lobby's background map copy, several steps a frame
         // (docs/runtime/cache-slots.md, "Copy speed on the loading screen");
@@ -42,7 +48,7 @@ pub(crate) fn profile_switches(mut switches: hooks::Switches, light: bool) -> ho
 }
 
 /// The light profile requires a headless backend and the clock-only DirectSound shim.
-pub(crate) fn register_viewer_skips(
+pub fn register_viewer_skips(
     features: &mut hooks::Registry,
     host_light: bool,
 ) -> anyhow::Result<()> {
@@ -100,7 +106,7 @@ pub struct Core {
 /// the header decides, never whether this boot records or replays it, so a
 /// recording and its replay plan the same hooks
 /// (docs/game/film-format.md, "Recording every game").
-pub(crate) fn non_player(
+pub fn non_player(
     film: Option<&crate::theater::Session>,
     replaying: bool,
     host_light: bool,
@@ -118,7 +124,7 @@ pub(crate) fn non_player(
 /// `-forge`, a light host or lockstep. With a film the header decides as
 /// in [`non_player`]: a default recording and its replay both plan Forge,
 /// any other film neither.
-pub(crate) fn local_forge(
+pub fn local_forge(
     switches: &hooks::Switches,
     film: Option<&crate::theater::Session>,
     replaying: bool,
@@ -136,7 +142,7 @@ pub(crate) fn local_forge(
 
 /// What decides the lab takeover ([`lab_takeover`]).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct TakeoverInputs {
+pub struct TakeoverInputs {
     /// The boot has a window (or a Theater observer window).
     pub window: bool,
     /// The guest's own D3D draws.
@@ -154,7 +160,7 @@ pub(crate) struct TakeoverInputs {
 /// before a job"): whether a boot plans its dialog's hooks, and whether it
 /// takes a lab's request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Takeover {
+pub struct Takeover {
     pub plan: bool,
     pub accept: bool,
 }
@@ -167,7 +173,7 @@ pub(crate) struct Takeover {
 /// window or none. Only a windowed game that is not a replay takes a
 /// request, so the dialog never opens in a replay; its hooks act on a
 /// request only.
-pub(crate) fn lab_takeover(i: TakeoverInputs) -> Takeover {
+pub fn lab_takeover(i: TakeoverInputs) -> Takeover {
     let plan = i.d3d && i.xapi && !i.lockstep && !i.host_light && !i.sim;
     Takeover {
         plan,
@@ -180,7 +186,7 @@ pub fn register_core(features: &mut hooks::Registry, i: CoreInputs<'_>) -> anyho
     register_core_film(features, i, None, false, None)
 }
 
-pub(crate) fn register_core_film(
+pub fn register_core_film(
     features: &mut hooks::Registry,
     i: CoreInputs<'_>,
     film: Option<Arc<crate::theater::Session>>,
@@ -623,23 +629,23 @@ pub(crate) fn register_core_film(
     // A Forge spawner's spare clips (docs/game/forge-map-variants.md): each
     // weapon the spawner makes takes the session's clips in reserve.
     features
-        .add(&game::forge_spare_clips::SpareClips)
+        .add(&crate::forge_spare_clips::SpareClips)
         .map_err(|e| anyhow::anyhow!("forge spare clips: {e}"))?;
     // A Forge starting point's weight: its bias added to the spawn
     // chooser's weight for the location.
     features
-        .add(&game::forge_spawn_weight::SpawnWeight)
+        .add(&crate::forge_spawn_weight::SpawnWeight)
         .map_err(|e| anyhow::anyhow!("forge spawn weight: {e}"))?;
     // A Forge spawner's place at start: a held-back item waits its respawn
     // time after each round reset.
     features
-        .add(&game::forge_place_at_start::PlaceAtStart)
+        .add(&crate::forge_place_at_start::PlaceAtStart)
         .map_err(|e| anyhow::anyhow!("forge place at start: {e}"))?;
     // A built Forge map's record of the three, read at activation, so a
     // match on the variant has them with no session.
     if let Some(vfs) = i.vfs.clone() {
         features
-            .add(&game::forge_record::Record { vfs })
+            .add(&crate::forge_record::Record { vfs })
             .map_err(|e| anyhow::anyhow!("forge record: {e}"))?;
     }
     // Halo 1's or Halo 2's HUD on converted Halo 1 maps (docs/halo1/hud.md):
@@ -661,7 +667,7 @@ pub(crate) fn register_core_film(
     // No black overlay over a private playerless view (Forge's monitor,
     // the agent camera, the Pogo chase camera, Theater's cameras).
     features
-        .add(&game::spectator_view::PrivateViewOverlay)
+        .add(&crate::spectator_view::PrivateViewOverlay)
         .map_err(|e| anyhow::anyhow!("private-view-overlay: {e}"))?;
     // Teabags in every game, for the incel medal (docs/game/teabag.md):
     // recorded to Live and the film on the console that records the game.
@@ -806,7 +812,7 @@ pub fn register_late(features: &mut hooks::Registry, i: LateInputs<'_>) -> anyho
     register_late_for_profile(features, i, compiled_render_hooks())
 }
 
-pub(crate) fn register_late_for_profile(
+pub fn register_late_for_profile(
     features: &mut hooks::Registry,
     i: LateInputs<'_>,
     render_hooks: film::RenderHooks,
@@ -1188,15 +1194,3 @@ pub(crate) fn register_late_for_profile(
     let snapshot_probe = snapshot_probe::Probe::from_env(features)?;
     Ok(Late { harness, agent, snapshot_probe })
 }
-
-mod declared;
-mod profiles;
-pub use profiles::{
-    HookRow, HostAnswers, PlanFacts, check_host_answers, check_pruned, host_answers, lift_replaced,
-    plan_facts, replaced_entries,
-};
-
-#[cfg(test)]
-mod prune_check;
-#[cfg(test)]
-pub(crate) mod tests;

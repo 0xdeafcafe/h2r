@@ -16,12 +16,14 @@
 //! - **Movies** (`bink_hle::register_skip`): every movie skipped at the
 //!   engine's movie-start wrapper, as on a host with no movie source.
 //! - **D3D**: the guest's Direct3D entries (`render_bridge::guest_entries`),
-//!   the frame wait and the 60 Hz vblank (`render_bridge::frame_wait`), and
-//!   a feature plan with the boot's every-run render rows and the frame step
-//!   (`render_bridge::render_frame`, `scene_step`). Each `Swap` raises the
-//!   machine's `PresentSignal`, so the step that saw it ends there and
-//!   hands its presenter the frame; with feature `draw`, `draw::PageDraw`
-//!   is that presenter and draws the sealed scene on the canvas.
+//!   the frame wait and the 60 Hz vblank (`render_bridge::frame_wait`).
+//!   Each `Swap` raises the machine's `PresentSignal`, so the step that saw
+//!   it ends there and hands its presenter the frame; with feature `draw`,
+//!   `draw::PageDraw` is that presenter and draws the sealed scene on the
+//!   canvas.
+//! - **The feature plan**: the one boot builds, from the same functions
+//!   (`game::plan::register_game`), with the page's services in place of
+//!   the host's.
 //!
 //! [`attach`] is the one call `WebMachine::init` makes. Without feature
 //! `services` it does nothing.
@@ -67,6 +69,9 @@ mod enabled {
         audio: Audio,
         /// The feature plan's hooks, installed for the machine's life.
         _plan: hooks::Installed,
+        /// What the plan's rows hold (telemetry, skulls, the bots, the
+        /// harness), kept as long.
+        _game: game::plan::Game,
         /// `xapi::service_input` calls that failed.
         input_errors: u64,
     }
@@ -104,7 +109,7 @@ mod enabled {
         let audio = install_dsound(&runtime, &kernel, xbe)?;
         let (xapi, pads) = install_xapi(&runtime, &kernel)?;
         install_movies(&runtime);
-        let plan = install_plan(&runtime)?;
+        let (plan, game) = install_plan(&runtime, &kernel, &xapi)?;
         SERVICES.with(|s| {
             *s.borrow_mut() = Some(Services {
                 runtime,
@@ -113,6 +118,7 @@ mod enabled {
                 pads,
                 audio,
                 _plan: plan,
+                _game: game,
                 input_errors: 0,
             })
         });
@@ -418,45 +424,43 @@ mod enabled {
         });
     }
 
-    /// The feature plan: the boot's every-run rows that need neither the
-    /// game crate nor a clock (`crates/apps/boot/src/registration.rs`,
-    /// `register_core`), and the frame step a windowed run adds. Left out:
-    /// the simulation rows (`sim_bridge`'s tick driver, sound table, World,
-    /// physics), whose tick ledger reads `Instant` (`engine::sim_tick`), so
-    /// the lifted tick runs; and every row of the game crate (agent, HUD,
-    /// UI kit, the native stages' glue).
-    fn install_plan(rt: &Runtime) -> Result<hooks::Installed, String> {
-        let mut features = hooks::Registry::new(hooks::Switches::defaults());
-        let leaves = hooks::leaves::EngineLeaves;
-        let rasterizer = render_bridge::rasterizer::Rasterizer;
-        let decal_pool = render_bridge::decal_pool::DecalPool;
-        let cache_flush = render_bridge::cache_flush::CacheFlush;
-        let timing = render_bridge::render_timing::RenderTiming::new();
-        let display = render_bridge::display::Display;
-        let loading = render_bridge::native_hud::CampaignLoading;
-        let map_work = render_bridge::native_map_work::NativeMapWork;
-        let scene = render_bridge::scene_step::FrameSceneStep::default();
-        let frame = render_bridge::render_frame::RenderFrame::default();
-        let rows: [&dyn hooks::Feature; 10] = [
-            &leaves,
-            &rasterizer,
-            &decal_pool,
-            &cache_flush,
-            &timing,
-            &display,
-            &loading,
-            &map_work,
-            &scene,
-            &frame,
-        ];
-        for row in rows {
-            features.add(row).map_err(|e| format!("feature plan: {e}"))?;
-        }
+    /// The feature plan: a player's game from the functions boot builds
+    /// its plan with (`game::plan::register_game` over
+    /// `game::registration`'s `register_core` and `register_late`, the
+    /// render stream, Forge and the simulation), with the page's services:
+    /// the kernel's VFS for files, XAPI with the page's pads, settings in
+    /// memory, no network (no Live HLE, no telemetry transport) and the
+    /// canvas as the presenter. The sim's clock is the page's
+    /// (`PageClock::install_host_clock`, before the machine).
+    fn install_plan(
+        rt: &Arc<Runtime>,
+        k: &kernel::Kernel,
+        xapi: &SharedXapi,
+    ) -> Result<(hooks::Installed, game::plan::Game), String> {
+        let mut features = hooks::Registry::new(game::registration::profile_switches(hooks::Switches::defaults(), false));
+        let nowhere = std::path::Path::new("");
+        let game = game::plan::register_game(
+            &mut features,
+            game::plan::Host {
+                rt,
+                vfs: k.vfs(),
+                settings: Some(game::plan::memory_settings()),
+                data_root: nowhere,
+                packages: nowhere,
+                disc: nowhere,
+                live: None,
+                telemetry: Err("the browser has no telemetry transport".to_owned()),
+                xa: Some(xapi),
+                presents: true,
+            },
+        )
+        .map_err(|e| format!("feature plan: {e:#}"))?;
         let plan = features.build(&hooks::Base).map_err(|conflicts| {
             let c: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
             format!("feature plan refused: {}", c.join("; "))
         })?;
-        plan.install(rt).map_err(|e| format!("installing the feature plan: {e}"))
+        let installed = plan.install(rt).map_err(|e| format!("installing the feature plan: {e}"))?;
+        Ok((installed, game))
     }
 
     /// The page's entry points for the services (wasm32 only), beside

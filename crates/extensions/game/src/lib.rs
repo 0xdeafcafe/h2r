@@ -257,6 +257,10 @@ pub mod retail_rows;
 #[cfg(feature = "gpu")]
 pub mod return_to_menu;
 pub mod run_plan;
+// The feature registration boot and the browser share (registration.rs),
+// and the browser's whole plan over it (plan.rs).
+pub mod registration;
+pub mod plan;
 pub mod sampling;
 pub mod bot_accuracy;
 pub mod bot_glue;

@@ -194,7 +194,7 @@ the final result through that directory.
 | `h2 live invite grant <gamertag> [--open-cap N]` | grants invite access, optionally limiting a non-admin's open invites ([Live admins](../live/live-admin.md#5-the-dashboards-server-screen-and-admin-invites)) |
 | `h2 live invite ungrant <gamertag>` | removes the explicit grant and closes a non-admin's open invites |
 | `H2_LIVE_SCREENSHOT_CLASSIFIER_URL` | optional native screenshot classifier at a literal loopback HTTP address. Unset holds captures for review when no classifier is installed ([Screenshot review](../live/live-admin-moderation.md#screenshot-review)) |
-| `H2_NO_COOP_ROW` | If present, hides the co-op row (`crates/apps/boot/src/registration.rs`). |
+| `H2_NO_COOP_ROW` | If present, hides the co-op row (`crates/extensions/game/src/registration.rs`). |
 | `H2_HOST_*`, `H2_LEASE`, `H2_TOKEN`, `H2_LIVE`, `H2_DATA_*` | Dedicated host settings, leased credentials and bundle selection (`crates/apps/cli/src/host_cmd`, [host build](../live/dedicated-host-build.md)). |
 | `H2_IMAGE` (`h2 host run --out`) | the game module directory a dedicated host runs. Unset: the verified host-data bundle's `image/`; the host stops with a named error when the bundle has none or its stamp does not match this `h2` ([The game module](../live/dedicated-host-build.md#the-game-module)) |
 | `H2_HOST_COVERAGE` | `deploy/host/build.sh --module`: the coverage list for a slim module ([slim host](../live/dedicated-host-build.md#slim-host)) |

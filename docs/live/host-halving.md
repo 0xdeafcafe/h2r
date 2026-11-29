@@ -96,7 +96,7 @@ on large maps.
 *k* = 2 (10.77 of 14.12 ms after phase 3), with the local-seat share
 removed from the denominator. Phase 7 (seats) is skipped for hosts.
 The light profile offers animation, collision and object rewrites together through
-`host-light-native` in `crates/apps/boot/src/registration.rs`.
+`host-light-native` in `crates/extensions/game/src/registration.rs`.
 
 Explicit subsystem
 and group selections take precedence. The profile switch defaults off pending

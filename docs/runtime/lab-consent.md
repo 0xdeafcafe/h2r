@@ -52,7 +52,7 @@ light host and the sim, plans the dialog's hooks, with a window or
 without one. Only a windowed game that is not a Theater replay takes a
 request; in the others the hooks stay idle. A film's replay therefore
 installs the hooks its recording did, and its hook digest matches
-(`registration::lab_takeover` in `crates/apps/boot/src/registration.rs`,
+(`registration::lab_takeover` in `crates/extensions/game/src/registration.rs`,
 [film-format.md](../game/film-format.md#determinism-and-verification)).
 
 **Start alongside** (the request's `alongside` answer) starts the job at

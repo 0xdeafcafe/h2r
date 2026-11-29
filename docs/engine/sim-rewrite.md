@@ -170,7 +170,7 @@ every 30 ticks), telemetry, and the agent API.
 Code: `crates/rewrites/sim-world/src/ext` (the container and its byte
 form; `store.rs` is the world's `kind::EXT` section),
 `crates/rewrites/sim-bridge/src/sim_ext.rs` (the hooks, feature `sim-ext`,
-registered in every run by `crates/apps/boot/src/registration.rs`),
+registered in every run by `crates/extensions/game/src/registration.rs`),
 `lockstep::fold_ext` (the hash).
 
 - **Records.** A feature registers a `sim_world::ext::Kind` (name, layout

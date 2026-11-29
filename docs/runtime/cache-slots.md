@@ -292,7 +292,7 @@ same way, with the 16-step budget: the same calls in the same order with
 the same job results, in fewer frames. The main loop calls the machine
 every frame, idle too; an idle machine gets the original call, and a copy
 that call starts is boosted from the next frame. It is on by default there
-(`profile_switches`, `crates/apps/boot/src/registration.rs`) and off
+(`profile_switches`, `crates/extensions/game/src/registration.rs`) and off
 elsewhere; `H2_FEATURES=-map-copy.lobby` is its A/B arm. The title still owns reads, checksums, invalidation, flushes and header
 publication in either mode.
 
