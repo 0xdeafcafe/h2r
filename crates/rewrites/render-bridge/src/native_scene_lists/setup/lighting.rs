@@ -1,9 +1,11 @@
-//! Object lighting cache lookup and the render setup's lighting copies.
+//! Object lighting cache lookup, the frame's light samples and the render
+//! setup's lighting copies.
 
 use super::staged::Staged;
 use super::*;
 use engine::light_constants::{Error, Fpu};
 use engine::render::object_lighting;
+use std::sync::Mutex;
 
 const LIGHTING_CACHE: u32 = 0x0050_9434;
 const DEFAULT_LIGHTING: u32 = 0x004d_e2f4;
@@ -69,6 +71,11 @@ pub(super) fn refresh(
         } else {
             let root = lights::root_owner(m, handle)?;
             if root == handle {
+                let cause = match pass_result(frame, handle) {
+                    Some(Ok(())) => return Ok(()),
+                    Some(Err(cause)) => cause,
+                    None => SampleCause::NotRun,
+                };
                 return match light_sample(m, entry, body, frame, pixels)? {
                     Sample::Kept => Ok(()),
                     Sample::Due { period } => Err(Refusal::Lighting(LightingRefusal::SampleDue {
@@ -80,6 +87,7 @@ pub(super) fn refresh(
                         lit: m.u8(at(entry, 3)?)?,
                         period,
                         pixels: pixels.to_bits(),
+                        cause,
                     })),
                 };
             }
@@ -101,6 +109,131 @@ pub(super) fn refresh(
     let light = m.bytes(source, 0x54)?;
     m.write(at(entry, 0x54)?, &light)?;
     Ok(())
+}
+
+/// The frame's pass: which roots `0x0003dfe0` refreshed on `frame`, and
+/// why it stopped for the others.
+struct Pass {
+    frame: u32,
+    roots: Vec<(u32, std::result::Result<(), SampleCause>)>,
+}
+
+static PASS: Mutex<Pass> = Mutex::new(Pass {
+    frame: NONE,
+    roots: Vec::new(),
+});
+
+fn pass_result(frame: u32, handle: u32) -> Option<std::result::Result<(), SampleCause>> {
+    let pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
+    if pass.frame != frame {
+        return None;
+    }
+    pass.roots
+        .iter()
+        .rev()
+        .find(|(h, _)| *h == handle)
+        .map(|(_, r)| *r)
+}
+
+fn record_pass(frame: u32, handle: u32, result: std::result::Result<(), SampleCause>) {
+    let mut pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
+    if pass.frame != frame {
+        pass.frame = frame;
+        pass.roots.clear();
+    }
+    pass.roots.push((handle, result));
+}
+
+/// Where the pass's `0x0003dfe0` frame sits below the caller's ESP: past
+/// the scratch the one_frame entry uses there (`stack - 80` and up).
+pub const SAMPLE_FRAME_DEPTH: u32 = 0x100;
+
+/// The light samples of one view's setup, before `frame_models`: for each
+/// handle the setup draws (not suppressed, opacity above 0) that is a
+/// root lit by its own record (body `+7` bit 0 clear, no BSP light
+/// `+0xd0`), its record (`0x0003ddd0`) and `0x0003dfe0` over it, as
+/// `0x0003db00` makes them at `0x0003db67` and `0x0003db98`, with the
+/// pixels the setup gives it. The call's frame is at `esp` (its return
+/// address there); the centre sample's rays run entry J under `cpu`'s
+/// float state. A root the port stops on is left for the setup, whose
+/// `SampleDue` names the cause; a handle that does not read is an error.
+pub fn sample_roots(
+    g: &mut Guest,
+    cpu: &CpuAbi,
+    handles: &[u32],
+    esp: u32,
+) -> std::result::Result<(), String> {
+    use engine::render::object_lighting::refresh;
+    use engine::sim_lightmap::{self as lightmap, Gap, Store, object};
+    let fpu = Fpu {
+        mxcsr: cpu.mxcsr,
+        x87_control: cpu.x87.control,
+    };
+    let (frame, roots) = sample_targets(&*g, handles).map_err(|why| format!("{why:?}"))?;
+    if roots.is_empty() {
+        return Ok(());
+    }
+    let store = match lightmap::ensure(g) {
+        Ok(store) => Some(store),
+        Err(Gap::NoStructure) => Some(std::sync::Arc::new(Store::empty())),
+        Err(_) => None,
+    };
+    for (handle, pixels) in roots {
+        let Some(store) = store.as_ref() else {
+            record_pass(frame, handle, Err(SampleCause::Store));
+            continue;
+        };
+        let record = match object_lighting::record(&mut *g, handle, fpu) {
+            Ok(NONE) => continue,
+            Ok(record) => record,
+            Err(e) => {
+                record_pass(frame, handle, Err(SampleCause::Port(e)));
+                continue;
+            }
+        };
+        let c = *cpu;
+        let j = |g: &mut Guest, esp| object::collide(&c, g, esp);
+        let mut r = object::Run::new(&mut *g, store, fpu, j);
+        let args = [record, handle];
+        let done = object::push_args(&mut r, esp, refresh::RETURN, &args)
+            .map_err(|f| {
+                Error::Memory(MemFault {
+                    addr: f.addr,
+                    len: f.len as u32,
+                    write: true,
+                })
+            })
+            .and_then(|()| refresh::refresh(&mut r, esp, args, pixels.to_bits()));
+        record_pass(frame, handle, done.map(|_| ()).map_err(SampleCause::Port));
+    }
+    Ok(())
+}
+
+/// The render frame and the roots [`sample_roots`] refreshes, with each
+/// one's pixels.
+fn sample_targets(m: &dyn GuestMemory, handles: &[u32]) -> Result<(u32, Vec<(u32, f32)>)> {
+    let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
+    let tags = ptr(m, TAGS)?;
+    let mut roots = Vec::new();
+    for &handle in handles {
+        let body = objects.body(m, handle)?;
+        if sections::suppressed(m, objects, handle)? {
+            continue;
+        }
+        let (_, radius, pixels, distance) = projected(m, body)?;
+        if lod_bytes(m, tags, handle, body, distance, radius)?.0 == 0 {
+            continue;
+        }
+        if lights::root_owner(m, handle)? != handle
+            || m.u8(at(body, 7)?)? & 1 != 0
+            || m.u16(at(body, 0xd0)?)? != u16::MAX
+            || roots.iter().any(|(h, _)| *h == handle)
+        {
+            continue;
+        }
+        roots.push((handle, pixels));
+    }
+    Ok((m.u32(FRAME)?, roots))
 }
 
 /// What `0x0003dfe0` does with a root's record this frame, as far as the
@@ -259,6 +392,7 @@ mod tests {
             lit: 0,
             period: 60,
             pixels: 0.5f32.to_bits(),
+            cause: SampleCause::NotRun,
         });
         let text = format!("{why:?}");
         assert!(
@@ -268,6 +402,9 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("at 0.5 pixels"), "{text}");
-        assert!(text.contains("0x0003dfe0 is not built"), "{text}");
+        assert!(
+            text.contains("0x0003dfe0 did not run for it this frame"),
+            "{text}"
+        );
     }
 }

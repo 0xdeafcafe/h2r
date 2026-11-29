@@ -11,7 +11,9 @@ mod setup;
 #[cfg(test)]
 mod sim_view_tests;
 pub(crate) use setup::append_viewmodels;
-pub use setup::{DisplayGeometry, DisplaySection, display_model, frame_models};
+pub use setup::{
+    DisplayGeometry, DisplaySection, SAMPLE_FRAME_DEPTH, display_model, frame_models, sample_roots,
+};
 mod transparents;
 pub(crate) mod visibility_setup;
 pub(crate) use transparents::{bsp as transparent_bsp, display_sort_key};
@@ -237,11 +239,12 @@ enum LightingRefusal {
     /// structure's `count` (`+0x22c`).
     BspLight { object: u32, index: u16, count: u32 },
     /// The root `object`'s record is due a sample: `0x0003db00` calls the
-    /// sample `0x0003dfe0` at `0x0003db98`, which the setup does not
-    /// build. `last` is the record's sample frame `+8` (`-1`: never
-    /// sampled), `frame` the render frame `0x004ba034`, `sampled` and
-    /// `lit` the record's bytes `+2` and `+3`, `period` the frames a sample
-    /// lasts at the object's `pixels`.
+    /// sample `0x0003dfe0` at `0x0003db98`, which the frame's pass
+    /// (`sample_roots`) runs before the setup, and `cause` says why it did
+    /// not refresh this record. `last` is the record's sample frame `+8`
+    /// (`-1`: never sampled), `frame` the render frame `0x004ba034`,
+    /// `sampled` and `lit` the record's bytes `+2` and `+3`, `period` the
+    /// frames a sample lasts at the object's `pixels`.
     SampleDue {
         object: u32,
         record: u32,
@@ -252,6 +255,7 @@ enum LightingRefusal {
         period: u32,
         /// The object's projected size, as `f32` bits.
         pixels: u32,
+        cause: SampleCause,
     },
     /// The child `object`'s record is owned by `owner` (`+4`) when it
     /// takes its root's sample.
@@ -273,6 +277,29 @@ enum LightingRefusal {
     LightingRead { lighting: u32, owner: u32 },
     /// A first-person part's render record `record` has no object owner.
     FirstPersonOwner { record: u16 },
+}
+
+/// Why the frame's `0x0003dfe0` pass left a root's record due.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SampleCause {
+    /// The pass did not reach the root this frame: the guest's setup call
+    /// (`OBJECT_RENDER_SETUP`) has no pass before it.
+    NotRun,
+    /// The lightmap store did not load (`engine::sim_lightmap::Gap`).
+    Store,
+    /// The port stopped: a memory fault, or a float exception or operation
+    /// the x87 and SSE models stop on.
+    Port(engine::light_constants::Error),
+}
+
+impl std::fmt::Display for SampleCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotRun => write!(f, "did not run for it this frame"),
+            Self::Store => write!(f, "has no lightmap store to sample"),
+            Self::Port(e) => write!(f, "stopped: {e:?}"),
+        }
+    }
 }
 
 /// The panic text: the source, then its values.
@@ -304,11 +331,12 @@ impl std::fmt::Debug for LightingRefusal {
                 lit,
                 period,
                 pixels,
+                cause,
             } => write!(
                 f,
                 "sample due: {object:#010x}'s record {record:#x} last sampled at frame {} (now {frame}, \
                  sampled {sampled}, lit {lit}, a sample lasts {period} frames at {pixels} pixels): \
-                 0x0003dfe0 is not built",
+                 0x0003dfe0 {cause}",
                 last as i32,
                 pixels = f32::from_bits(pixels)
             ),
@@ -729,8 +757,9 @@ fn result_of(reason: Refusal) -> SceneListResult {
 /// call the setup cannot build runs the guest body, counted `fallback` and
 /// under its cause ([`install`]); the guest's setup issues no draw, it
 /// writes the records the native scene then draws. The body owns what the
-/// build refuses: a root object's fresh light sample (`LightingRefusal::SampleDue`:
-/// the first person's arms, and the light the weapon copies from them), a
+/// build refuses: a root object's due light sample when no `sample_roots`
+/// pass ran before the call (`LightingRefusal::SampleDue`: the first
+/// person's arms, and the light the weapon copies from them), a
 /// locked pose (`Refusal::Palette`), a view other than the main and light
 /// views (`Refusal::Unsupported`: the menus' model views, Choose Profile's
 /// Spartan) and a residency request that needs a new queue entry
