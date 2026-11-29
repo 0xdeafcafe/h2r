@@ -211,7 +211,7 @@ fn the_settings_item_adds_our_pages_to_the_goof() {
         std::str::from_utf8(&ui.files["settings/more-options.yaml"]).unwrap(),
     )
     .unwrap();
-    assert_eq!(report.added.len(), doc.settings.len());
+    assert_eq!(report.added.len(), doc.rows().len());
     assert_eq!(report.changed.len(), 1, "the goof");
     let mut rebuilt = Map::from_reader(Cursor::new(&built)).unwrap();
     rebuilt.validate_checksum().unwrap();
@@ -222,8 +222,8 @@ fn the_settings_item_adds_our_pages_to_the_goof() {
         .filter_map(|t| t.name.clone())
         .filter(|n| n.starts_with(inject::settings::TAG_DIR))
         .collect();
-    assert_eq!(sily.len(), doc.settings.len());
-    for s in &doc.settings {
+    assert_eq!(sily.len(), doc.rows().len());
+    for s in &doc.rows() {
         assert!(sily.contains(&inject::settings::tag_name("more-options", &s.key)));
     }
     // A map with no goof is a named error, not a quiet skip.

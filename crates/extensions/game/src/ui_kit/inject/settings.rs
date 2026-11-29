@@ -72,6 +72,72 @@ pub struct SettingsDoc {
     /// The `goof` page's id, what `0x236a3a` looks the page up by.
     pub page_id: u32,
     pub settings: Vec<SettingDoc>,
+    /// Rows that vary at run time (a script's options): a repeat over a
+    /// list the feed answers ([`ListDoc`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lists: Vec<ListDoc>,
+}
+
+/// A list data point: `max` setting slots numbered from `number`, one per
+/// row of the list `source` names (`script_options`; see
+/// [`crate::setting_feed::lists`]). The page has every slot as a `sily` of
+/// `choices` options (the values `0..choices`, the index of the row's
+/// choice); the feed fills each slot's title, help and choice labels with
+/// the row the list has for the record, and a slot past the list's length
+/// has no row. The slot's feed is `list.<source>.<slot>`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListDoc {
+    pub key: String,
+    /// The first slot's setting number.
+    pub number: u32,
+    pub source: String,
+    pub max: u32,
+    pub choices: u32,
+    /// What a slot shows when the list does not name it.
+    pub title: String,
+}
+
+/// The most slots a list has and the most choices a slot has.
+pub const MAX_LIST_SLOTS: u32 = 64;
+pub const MAX_LIST_CHOICES: u32 = 16;
+
+impl ListDoc {
+    /// The slots as settings.
+    fn slots(&self) -> Vec<SettingDoc> {
+        (0..self.max)
+            .map(|i| SettingDoc {
+                key: format!("{}{i}", self.key),
+                number: self.number + i,
+                feed: format!("list.{}.{i}", self.source),
+                title: self.title.clone(),
+                help: String::new(),
+                default: 0,
+                options: (0..self.choices as i32)
+                    .map(|v| OptionDoc {
+                        value: v,
+                        label: v.to_string(),
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if !ident(&self.key) || !ident(&self.source) {
+            return Err(format!("list {:?}: key and source are letters, digits, '-' and '_'", self.key));
+        }
+        if self.number < FIRST_NUMBER {
+            return Err(format!("list {}: number {} is under {FIRST_NUMBER}", self.key, self.number));
+        }
+        if !(1..=MAX_LIST_SLOTS).contains(&self.max) {
+            return Err(format!("list {}: max is 1 to {MAX_LIST_SLOTS}", self.key));
+        }
+        if !(2..=MAX_LIST_CHOICES).contains(&self.choices) {
+            return Err(format!("list {}: choices is 2 to {MAX_LIST_CHOICES}", self.key));
+        }
+        Ok(())
+    }
 }
 
 /// One setting: a `sily`.
@@ -122,7 +188,19 @@ impl SettingsDoc {
         Ok(doc)
     }
 
+    /// Every setting of the page: the written ones, then each list's slots.
+    pub fn rows(&self) -> Vec<SettingDoc> {
+        let mut rows = self.settings.clone();
+        for l in &self.lists {
+            rows.extend(l.slots());
+        }
+        rows
+    }
+
     fn check(&self) -> Result<(), String> {
+        for l in &self.lists {
+            l.check()?;
+        }
         if !ident(&self.page) {
             return Err(format!("page {:?}: letters, digits, '-' and '_'", self.page));
         }
@@ -134,7 +212,7 @@ impl SettingsDoc {
         }
         let mut keys = BTreeSet::new();
         let mut numbers = BTreeSet::new();
-        for s in &self.settings {
+        for s in &self.rows() {
             if !ident(&s.key) {
                 return Err(format!("key {:?}: letters, digits, '-' and '_'", s.key));
             }
@@ -178,7 +256,7 @@ pub fn check_all(docs: &[SettingsDoc]) -> Result<(), String> {
         if !pages.insert(d.page_id) {
             return Err(format!("{}: page_id {} is another page's", d.page, d.page_id));
         }
-        for s in &d.settings {
+        for s in &d.rows() {
             if let Some(other) = numbers.insert(s.number, &d.page) {
                 return Err(format!(
                     "{}: number {} is already {other}'s",
@@ -211,7 +289,7 @@ pub fn string_name(page: &str, key: &str, text: TextName) -> String {
 pub fn texts(docs: &[SettingsDoc]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for d in docs {
-        for s in &d.settings {
+        for s in &d.rows() {
             out.insert(string_name(&d.page, &s.key, TextName::Title), s.title.clone());
             out.insert(string_name(&d.page, &s.key, TextName::Help), s.help.clone());
             for (i, o) in s.options.iter().enumerate() {
@@ -336,8 +414,9 @@ pub fn add_settings_to(
     let mut pages = Block::new(bytes);
     let mut injected = Vec::new();
     for (i, d) in docs.iter().enumerate() {
-        let mut refs = Block::zeroed(8 * d.settings.len());
-        for (j, s) in d.settings.iter().enumerate() {
+        let rows = d.rows();
+        let mut refs = Block::zeroed(8 * rows.len());
+        for (j, s) in rows.iter().enumerate() {
             let name = tag_name(&d.page, &s.key);
             if set.find(SILY, &name).is_some() {
                 bail!("{}: the map has a sily {name} already", d.page);
@@ -352,7 +431,7 @@ pub fn add_settings_to(
         }
         let at = (old + i) * PAGE_SIZE;
         pages.put_u32(at, d.page_id);
-        pages.block((at + PAGE_SETTINGS) as u32, d.settings.len() as u32, refs);
+        pages.block((at + PAGE_SETTINGS) as u32, rows.len() as u32, refs);
     }
     let tag = set.tag_mut(facts.goof).context("the goof left the set")?;
     let TagPayload::Pinned { bytes, .. } = &tag.payload else {

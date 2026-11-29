@@ -121,16 +121,22 @@ fn a_value_the_row_does_not_offer_changes_nothing() {
 fn the_shipped_more_options_page_feeds_the_record() {
     let feed = Feed::from_files([("more-options", MORE_OPTIONS)]).unwrap();
     let store = store();
-    let rows: Vec<_> = feed.rows().collect();
-    assert_eq!(rows.len(), 6);
+    let (lists, rows): (Vec<_>, Vec<_>) = feed
+        .rows()
+        .partition(|(_, r)| matches!(r.source, Source::List { .. }));
+    // Gravity, grenades, teams, four scales and two weapons; the list's slots apart.
+    assert_eq!(rows.len(), 9);
+    assert_eq!(lists.len(), 32);
     for (n, row) in rows {
         let mut bytes = record();
-        assert_eq!(
-            feed.get(n, &bytes, &store),
-            Some(row.doc.default),
-            "{}: the default is the game's own",
-            row.doc.key
-        );
+        if !matches!(row.source, Source::Record(_)) {
+            assert_eq!(
+                feed.get(n, &bytes, &store),
+                Some(row.doc.default),
+                "{}: the default is the game's own",
+                row.doc.key
+            );
+        }
         for o in &row.doc.options {
             feed.set(n, o.value, &mut bytes, &store)
                 .unwrap_or_else(|e| panic!("{}: {}: {e}", row.doc.key, o.value));
@@ -161,4 +167,68 @@ fn the_pages_rows_come_from_the_goof() {
         assert!(names.contains(&inject::tag_name("more-options", &row.doc.key)));
     }
     assert!(built_map.validate_checksum().is_ok());
+}
+
+const SCRIPT: [u8; 8] = *b"scriptid";
+
+fn option(label: &str, kind: crate::variant_page::OptionKind, lo: i32, hi: i32, offset: u32, bits: u32) -> crate::variant_page::OptionRow {
+    crate::variant_page::OptionRow {
+        label: label.into(),
+        description: format!("{label} help"),
+        kind,
+        lo,
+        hi,
+        offset,
+        bits,
+    }
+}
+
+/// A record whose block names the rules script `SCRIPT`, and a list over
+/// two invented options of it.
+fn scripted() -> ([u8; RECORD_SIZE], Feed) {
+    use crate::variant_page::OptionKind;
+    let mut e = Ext::default();
+    e.script = ext::Script {
+        mode: ext::Mode::Rules,
+        prefix: SCRIPT,
+        options: 0,
+    };
+    let mut bytes = record();
+    bytes[ext::AT..ext::AT + ext::LEN].copy_from_slice(&e.encode());
+    let list = lists::ScriptOptions::with(Arc::new(|p| {
+        (p == SCRIPT).then(|| {
+            vec![
+                option("Lives", OptionKind::Int, 1, 3, 0, 2),
+                option("Mode", OptionKind::Enum(vec!["A".into(), "B".into()]), 0, 1, 2, 1),
+            ]
+        })
+    }));
+    (bytes, feed().with_list(Arc::new(list)))
+}
+
+/// The list data point: slots of the shipped page answer from the script's
+/// options in the record, and a step keeps every other bit.
+#[test]
+fn a_list_slot_is_a_row_of_the_scripts_options() {
+    let (mut bytes, feed) = scripted();
+    let store = store();
+    let first = number(&feed, "script-option0");
+    let second = number(&feed, "script-option1");
+    let rows = feed.list_rows("script_options", &bytes);
+    assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["Lives", "Mode"]);
+    assert_eq!(rows[0].choices, ["1", "2", "3"]);
+    assert_eq!(feed.get(first, &bytes, &store), Some(0));
+    feed.set(first, 2, &mut bytes, &store).unwrap();
+    feed.set(second, 1, &mut bytes, &store).unwrap();
+    assert_eq!(feed.get(first, &bytes, &store), Some(2));
+    assert_eq!(feed.get(second, &bytes, &store), Some(1));
+    let e = GameVariant::from_bytes(&bytes).unwrap().ext();
+    assert_eq!(e.script.options, 0b1_10);
+    assert_eq!((e.script.mode, e.script.prefix), (ext::Mode::Rules, SCRIPT));
+    // A slot past the script's rows has no value and refuses a set.
+    let third = number(&feed, "script-option2");
+    assert_eq!(feed.get(third, &bytes, &store), None);
+    assert!(feed.set(third, 0, &mut bytes, &store).is_err());
+    // A record with no script has no rows.
+    assert!(feed.list_rows("script_options", &record()).is_empty());
 }

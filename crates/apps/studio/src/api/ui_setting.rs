@@ -118,6 +118,7 @@ fn add(app: &mut App, p: &P) -> Reply {
                 None => free(&mut others.iter().map(|d| d.page_id)),
             },
             settings: Vec::new(),
+            lists: Vec::new(),
         },
     };
     let default = match p.get("default").and_then(Value::as_i64) {
@@ -132,7 +133,7 @@ fn add(app: &mut App, p: &P) -> Reply {
             &mut others
                 .iter()
                 .chain(std::iter::once(&doc))
-                .flat_map(|d| d.settings.iter().map(|s| s.number)),
+                .flat_map(|d| d.rows().into_iter().map(|s| s.number)),
         ),
     };
     let row = SettingDoc {

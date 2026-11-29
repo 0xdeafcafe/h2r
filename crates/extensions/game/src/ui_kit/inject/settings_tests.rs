@@ -142,3 +142,34 @@ fn a_page_that_cannot_be_ours_is_a_named_error() {
     two.page_id = 8192;
     assert!(check_all(&[one, two]).unwrap_err().contains("number"));
 }
+
+/// A list is a repeat of slots: `max` settings of `choices` options, fed
+/// by `list.<source>.<slot>`, in the page after the written ones.
+#[test]
+fn a_list_is_a_repeat_of_slots() {
+    let text = format!(
+        "{GRAVITY}lists:\n  - key: opt\n    number: 4200\n    source: script_options\n    max: 3\n    choices: 4\n    title: Option\n"
+    );
+    let doc = SettingsDoc::parse("more-options", &text).unwrap();
+    let rows = doc.rows();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(
+        (rows[2].key.as_str(), rows[2].number, rows[2].feed.as_str()),
+        ("opt0", 4200, "list.script_options.0")
+    );
+    assert_eq!(rows[4].options.len(), 4);
+    // The file keeps the list as written, not its slots.
+    let back = SettingsDoc::parse("more-options", &doc.to_yaml()).unwrap();
+    assert_eq!((back.settings.len(), back.lists.len()), (2, 1));
+    let refused = |from: &str, to: &str| SettingsDoc::parse("more-options", &text.replace(from, to)).unwrap_err();
+    assert!(refused("max: 3", "max: 0").contains("max"));
+    assert!(refused("choices: 4", "choices: 17").contains("choices"));
+    assert!(refused("number: 4200", "number: 4097").contains("twice"));
+    // Every slot is a sily of the page, the written rows first.
+    let built = add_settings(&menu_with_goof(), &[doc]).unwrap();
+    let mut map = Map::from_reader(Cursor::new(built)).unwrap();
+    let page = pages(&mut map).pop().unwrap();
+    assert_eq!(page.0, 4096);
+    assert_eq!(page.1.len(), 5);
+    assert_eq!(sily(&mut map, page.1[2]).0, 4200);
+}

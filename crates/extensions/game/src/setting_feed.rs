@@ -9,7 +9,9 @@
 //! | Feed | The value | Who else reads it |
 //! |---|---|---|
 //! | `ext.<field>` | a field of the record's extension block ([`variants::ext`], `+0x10c`) | the sim, Studio, `variants.get` |
+//! | `record.<n>` | retail setting `n` of the record itself (`variants::record::field`), for a setting retail has no row for (the team count, 93) | the record's own reader |
 //! | `store.<key>` | a [`settings::Store`] setting | `h2 settings get/set`, the settings file |
+//! | `list.<source>.<slot>` | slot `<slot>` of a [`lists::ListSource`], the rows a list data point has for the record | the lists' own readers |
 //!
 //! [`Feed::get`] and [`Feed::set`] are the whole feed: they read and write
 //! the record bytes or the store, so the page, `h2 settings` and the record
@@ -17,15 +19,15 @@
 //! is never ours ([`Feed::owns`] is false for it), so the setter and getter
 //! hooks answer ours and leave the rest to the retail code.
 //!
-//! Not here: the guest hooks on the setter (`0x2373be`, EAX setting, EBX
-//! value, ESI record) and on its getter. Neither has a hook point or a
-//! known return convention yet; they call these two functions once they do.
+//! The guest hooks on the setter (`0x2373be`) and the getter (`0x2374f0`)
+//! that call these two functions are in [`guest`].
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use settings::{Kind as DefKind, Store, Value};
 use variants::ext::{self, Ext};
-use variants::record::RECORD_SIZE;
+use variants::record::{GameVariant, RECORD_SIZE, SettingId};
 
 use crate::ui_kit::inject::settings::{SettingDoc, SettingsDoc};
 
@@ -39,6 +41,9 @@ pub enum Field {
     Speed,
     UnlimitedGrenades,
     TeamSize,
+    /// Our weapon id for the starting weapon (`ext_weapons`).
+    Primary,
+    Secondary,
 }
 
 impl Field {
@@ -51,6 +56,8 @@ impl Field {
             "speed" => Self::Speed,
             "unlimited_grenades" => Self::UnlimitedGrenades,
             "team_size" => Self::TeamSize,
+            "primary" => Self::Primary,
+            "secondary" => Self::Secondary,
             _ => return None,
         })
     }
@@ -64,6 +71,8 @@ impl Field {
             Self::Speed => e.speed.into(),
             Self::UnlimitedGrenades => e.unlimited_grenades.into(),
             Self::TeamSize => e.team_size.into(),
+            Self::Primary => e.primary.into(),
+            Self::Secondary => e.secondary.into(),
         }
     }
 
@@ -82,6 +91,8 @@ impl Field {
                 0 | 1 => next.unlimited_grenades = v == 1,
                 _ => return Err(format!("{v}: 0 or 1")),
             },
+            Self::Primary => next.primary = word(v)?,
+            Self::Secondary => next.secondary = word(v)?,
             Self::TeamSize => {
                 next.team_size =
                     u8::try_from(v).map_err(|_| format!("{v} does not fit a team size"))?
@@ -100,6 +111,10 @@ impl Field {
 pub enum Source {
     Ext(Field),
     Store(String),
+    /// A retail setting of the record, by its number.
+    Record(u32),
+    /// Slot `slot` of the list `source` ([`lists`]).
+    List { source: String, slot: usize },
 }
 
 impl Source {
@@ -109,6 +124,24 @@ impl Source {
             return Field::parse(field)
                 .map(Self::Ext)
                 .ok_or_else(|| format!("feed {feed:?}: no extension field {field:?}"));
+        }
+        if let Some(n) = feed.strip_prefix("record.") {
+            return n
+                .parse()
+                .map(Self::Record)
+                .map_err(|_| format!("feed {feed:?}: record.<setting number>"));
+        }
+        if let Some(rest) = feed.strip_prefix("list.") {
+            return rest
+                .rsplit_once('.')
+                .and_then(|(source, slot)| {
+                    Some(Self::List {
+                        source: source.to_owned(),
+                        slot: slot.parse().ok()?,
+                    })
+                })
+                .filter(|s| matches!(s, Self::List { source, .. } if !source.is_empty()))
+                .ok_or_else(|| format!("feed {feed:?}: list.<source>.<slot>"));
         }
         match feed.strip_prefix("store.") {
             Some(key) if !key.is_empty() => Ok(Self::Store(key.to_owned())),
@@ -128,6 +161,7 @@ pub struct Row {
 #[derive(Clone, Debug, Default)]
 pub struct Feed {
     rows: BTreeMap<u32, Row>,
+    lists: Vec<Arc<dyn lists::ListSource>>,
 }
 
 fn ext_of(record: &[u8]) -> Result<[u8; ext::LEN], String> {
@@ -143,7 +177,7 @@ impl Feed {
         crate::ui_kit::inject::settings::check_all(docs)?;
         let mut rows = BTreeMap::new();
         for d in docs {
-            for s in &d.settings {
+            for s in &d.rows() {
                 let source =
                     Source::parse(&s.feed).map_err(|e| format!("{}: {}: {e}", d.page, s.key))?;
                 rows.insert(
@@ -155,7 +189,26 @@ impl Feed {
                 );
             }
         }
-        Ok(Self { rows })
+        Ok(Self {
+            rows,
+            lists: Vec::new(),
+        })
+    }
+
+    /// The feed with list `source` answered by `list`.
+    pub fn with_list(mut self, list: Arc<dyn lists::ListSource>) -> Self {
+        self.lists.push(list);
+        self
+    }
+
+    fn list(&self, source: &str) -> Option<&Arc<dyn lists::ListSource>> {
+        self.lists.iter().find(|l| l.name() == source)
+    }
+
+    /// The rows list `source` has for `record`: what the page shows in its
+    /// slots, in slot order. Empty for a list nobody answers.
+    pub fn list_rows(&self, source: &str, record: &[u8]) -> Vec<lists::ListRow> {
+        self.list(source).map(|l| l.rows(record)).unwrap_or_default()
     }
 
     /// The feed of the settings files the loaded packages carry, each as
@@ -194,6 +247,10 @@ impl Feed {
                 Value::Bool(b) => Some(b.into()),
                 Value::Int(i) => i32::try_from(i).ok(),
             },
+            Source::Record(n) => GameVariant::from_bytes(record).ok()?.get(SettingId(*n)),
+            Source::List { source, slot } => {
+                Some(self.list(source)?.rows(record).get(*slot)?.index)
+            }
         }
     }
 
@@ -233,9 +290,22 @@ impl Feed {
                 };
                 store.set(key, v).map(|_| ()).map_err(|e| e.to_string())
             }
+            Source::Record(n) => {
+                let mut v = GameVariant::from_bytes(record).map_err(|e| e.to_string())?;
+                v.set(SettingId(*n), value).map_err(|e| e.to_string())?;
+                record.copy_from_slice(&v.to_bytes());
+                Ok(())
+            }
+            Source::List { source, slot } => self
+                .list(source)
+                .ok_or_else(|| format!("no list {source:?} is answered"))?
+                .set(record, *slot, value),
         }
     }
 }
+
+pub mod guest;
+pub mod lists;
 
 #[cfg(test)]
 mod tests;

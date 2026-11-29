@@ -97,6 +97,10 @@ the `goof` as a template (`Injection::templates`).
 record's extension block, `store.<key>` a `settings::Store` setting, so the page,
 `h2 settings` and the record share one copy of each value.
 
+A `lists:` entry is a repeat: `max` slots from `number`, each a `sily` of `choices` options
+fed by `list.<source>.<slot>` ([adding-ui.md](adding-ui.md#rows-that-vary)). The page file keeps
+the entry; the build writes the slots (`SettingsDoc::rows`).
+
 ## Interfaces
 
 - `inject::id_of(name)`, `is_injected_id(id)`, `tag_name(name)`, `list_id(name)` (only a `list` doc opens on its tag).

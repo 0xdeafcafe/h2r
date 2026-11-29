@@ -18,6 +18,30 @@ settings:
       - { value: 200, label: "200%" }
       - { value: 300, label: "300%" }
       - { value: 400, label: "400%" }
+  - key: grenades
+    number: 4101
+    feed: ext.unlimited_grenades
+    title: Unlimited Grenades
+    help: Grenades never run out. Everyone keeps at least four of each. Not on System Link.
+    default: 0
+    options:
+      - { value: 0, label: "Off" }
+      - { value: 1, label: "On" }
+  - key: teams
+    number: 4102
+    feed: record.93
+    title: Team Count
+    help: How many teams a team game makes, at most the map's. Every build plays it.
+    default: 0
+    options:
+      - { value: 0, label: "Map Default" }
+      - { value: 2, label: "2" }
+      - { value: 3, label: "3" }
+      - { value: 4, label: "4" }
+      - { value: 5, label: "5" }
+      - { value: 6, label: "6" }
+      - { value: 7, label: "7" }
+      - { value: 8, label: "8" }
   - key: damage
     number: 4097
     feed: ext.damage
@@ -86,12 +110,32 @@ settings:
       - { value: 200, label: "200%" }
       - { value: 300, label: "300%" }
       - { value: 400, label: "400%" }
-  - key: grenades
-    number: 4101
-    feed: ext.unlimited_grenades
-    title: Unlimited Grenades
-    help: Grenades never run out. Everyone keeps at least four of each. Not on System Link.
+  - key: primary
+    number: 4103
+    feed: ext.primary
+    title: Primary Weapon
+    help: A weapon the map's list lacks, given as the starting weapon in place of the one above. The map must carry it. Not on System Link.
     default: 0
     options:
-      - { value: 0, label: "Off" }
-      - { value: 1, label: "On" }
+      - { value: 0, label: "Not Used" }
+      - { value: 1, label: "Silenced SMG" }
+      - { value: 2, label: "Gravity Hammer" }
+      - { value: 3, label: "Spiker" }
+  - key: secondary
+    number: 4104
+    feed: ext.secondary
+    title: Secondary Weapon
+    help: A weapon the map's list lacks, given as the secondary weapon in place of the one above. The map must carry it. Not on System Link.
+    default: 0
+    options:
+      - { value: 0, label: "Not Used" }
+      - { value: 1, label: "Silenced SMG" }
+      - { value: 2, label: "Gravity Hammer" }
+      - { value: 3, label: "Spiker" }
+lists:
+  - key: script-option
+    number: 4352
+    source: script_options
+    max: 32
+    choices: 16
+    title: Script option
