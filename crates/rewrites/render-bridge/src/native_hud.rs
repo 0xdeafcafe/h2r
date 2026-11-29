@@ -10,6 +10,7 @@ pub mod hud_overlay;
 pub mod kept;
 pub mod loading;
 mod loading_lifecycle;
+mod loading_progress;
 pub mod modal_blur;
 mod screen_draw;
 pub mod seam;
@@ -593,6 +594,7 @@ impl Feature for NativeHud {
         }
         ui::place(b);
         loading_lifecycle::place(b);
+        loading_progress::place(b);
         modal_blur::place(b);
         place_strings(b);
         place_screen_quads(b);
