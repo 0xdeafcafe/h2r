@@ -279,3 +279,190 @@ pub async fn impulse_tick<H: ImpulseHost>(
     body.set_field(COUNT, n.wrapping_add(1));
     true
 }
+
+const F12A: Off<i16> = Off::new(0x12a);
+
+/// `ba3d0 (object: eax)`: bytes `+0`, `+1` and `+3` of the record at the
+/// body's `+12a` offset plus `0x64` are cleared, then `b7360` wakes the
+/// object (a tail call: its answer is the function's).
+pub async fn clear_marks<H: ImpulseHost>(host: &mut H, body: &mut ObjectRecord, object: u32) {
+    let at = usize::try_from(i32::from(body.field(F12A)) + 0x64)
+        .unwrap_or_else(|_| panic!("vehicle ba3d0: the record offset {:#x} is negative", body.field(F12A)));
+    assert!(at + 4 <= body.body.len(), "vehicle ba3d0: the record at {at:#x} is outside the body");
+    for n in [1, 0, 3] {
+        body.body[at + n] = 0;
+    }
+    host.wake(body, object).await;
+}
+
+const F148: Off<u32> = Off::new(0x148);
+const F1B0: Off<f32> = Off::new(0x1b0);
+const F334: Off<f32> = Off::new(0x334);
+const F338: Off<f32> = Off::new(0x338);
+const F350: Off<u8> = Off::new(0x350);
+const F354: Off<f32> = Off::new(0x354);
+const F358: Off<f32> = Off::new(0x358);
+const F3DC: Off<f32> = Off::new(0x3dc);
+const F3E0: Off<f32> = Off::new(0x3e0);
+const F3E4: Off<[u32; 3]> = Off::new(0x3e4);
+const F3F0: Off<[f32; 3]> = Off::new(0x3f0);
+const F116: Off<i16> = Off::new(0x116);
+
+/// What `ef4f0` reads besides the body: the definition's `+1f0`, `+1f2`,
+/// `+1ec`, `+bc`, `+22c`, `+230`, `+1f4` and `+1f8`, the step, the float
+/// `4678d4` and the three vectors the globals `4687a8`, `4687ac` and
+/// `4687b8` point at.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AttachInputs {
+    pub kind: i16,
+    pub style: i16,
+    pub flags_1ec: u32,
+    pub flags_bc: u32,
+    pub d22c: f32,
+    pub d230: f32,
+    pub d1f4: f32,
+    pub d1f8: f32,
+    pub step: f32,
+    pub k_limit: f32,
+    pub vector_a: [u32; 3],
+    pub vector_b: [u32; 3],
+    pub vector_c: [u32; 3],
+}
+
+/// The calls `ef4f0` makes.
+pub trait AttachHost {
+    /// Stores the float the caller's cell holds.
+    fn cell(&mut self, v: f32);
+    /// `f42f0(object) -> al`.
+    fn f42f0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = bool> + Send;
+    /// `eec90(object, &cell)`.
+    fn eec90(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `ef070(object)`.
+    fn ef070(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
+    /// `2053c0(direction, step)` with `ecx` the body's `+3dc` and `edx` the
+    /// definition's `+1f4`.
+    fn slide(&mut self, body: &mut ObjectRecord, direction: f32, step: f32) -> impl Future<Output = ()> + Send;
+}
+
+fn set_vector(body: &mut ObjectRecord, v: [u32; 3]) {
+    body.set_field(Off::<[u32; 3]>::new(0x1b0), v);
+}
+
+/// `ef4f0 (object: stack 0, cell: stack 1)`; `ret 8`: a vehicle's attach
+/// state. `found` (`f42f0`'s answer) or bit 11 of `+148` holds the vehicle
+/// (`dl`); the state byte `+348` follows the signs of `+1b0` and `+354`
+/// and the flags; a held vehicle with the definition's flag takes the
+/// globals' vectors (`4687a8`, then by `+350` `4687ac` or `4687b8`); the
+/// type calls `eec90` (style 0) or `ef070` (style 2); with bit 7 of the
+/// state the lean `+3e0` slides `+3dc` (`2053c0`) and the animation
+/// block's first vector moves into `+3e4`, its change into `+3f0`.
+pub async fn attach<H: AttachHost>(host: &mut H, body: &mut ObjectRecord, object: u32, i: &AttachInputs) {
+    let found = host.f42f0(body, object).await;
+    let held = found || flag(body.field(F148), 11);
+    if i.kind == 5 {
+        // `ef545`..`ef595`: a value within `0..=k` is set to `k`.
+        let v = body.field(F1B0);
+        let clamped = if 0.0 > v {
+            0.0
+        } else if v > i.k_limit {
+            i.k_limit
+        } else {
+            v
+        };
+        if clamped == v {
+            body.set_field(F1B0, i.k_limit);
+        }
+    }
+    host.cell(0.0);
+    // `ef59d`..`ef5e6`: the sign of `+1b0` opposes the sign of `+354`.
+    let v = body.field(F1B0);
+    let t = body.field(F354);
+    let opposed = flag(body.field(F148), 1)
+        || (flag(i.flags_1ec, 4) && ((v > 0.0 && 0.0 > t) || (0.0 > v && t > 0.0)));
+    let mut state = body.field(STATE);
+    if opposed {
+        state |= 0x08;
+    } else {
+        state &= 0xf7;
+    }
+    if flag(i.flags_1ec, 17) {
+        if flag(body.field(F148), 11) {
+            state |= 0x20;
+        } else {
+            state &= 0xdf;
+        }
+    }
+    state &= 0xef;
+    body.set_field(STATE, state);
+    'tail: {
+        if !flag(i.flags_bc, 28) {
+            break 'tail;
+        }
+        if !held && !(body.field(F334) > 0.0) {
+            break 'tail;
+        }
+        let mut state = body.field(STATE);
+        if body.field(F334) > body.field(F338) {
+            state |= 0x10;
+        } else {
+            state &= 0xef;
+        }
+        body.set_field(STATE, state);
+        if !held {
+            break 'tail;
+        }
+        set_vector(body, i.vector_a);
+        if !found {
+            break 'tail;
+        }
+        match body.field(F350) {
+            1 => {
+                set_vector(body, i.vector_b);
+                let d = i.d22c;
+                body.set_field(F358, if d >= 0.0 { d } else { 0.0 - d });
+            }
+            2 => {
+                set_vector(body, i.vector_c);
+                let d = i.d230;
+                let x = if d >= 0.0 { d } else { 0.0 - d };
+                body.set_field(F358, 0.0 - x);
+            }
+            _ => {}
+        }
+    }
+    match i.style {
+        0 => host.eec90(body, object).await,
+        2 => host.ef070(body, object).await,
+        _ => {}
+    }
+    if !flag(u32::from(body.field(STATE)), 7) {
+        return;
+    }
+    // `ef785`: the animation block's vector is read at `+116 + 0x28`, the
+    // target is the definition's rate by the lean.
+    let step = i.step;
+    let lean = body.field(F3E0);
+    let anim = (i32::from(body.field(F116)) + 0x28) as usize;
+    let rate = if 0.0 > lean { i.d1f8 } else { i.d1f4 };
+    let target = rate * lean;
+    let current = body.field(F3DC);
+    if current > target {
+        host.slide(body, -1.0, step).await;
+        if target >= body.field(F3DC) {
+            body.set_field(F3DC, target);
+        }
+    } else if target > body.field(F3DC) {
+        host.slide(body, 1.0, step).await;
+        if body.field(F3DC) >= target {
+            body.set_field(F3DC, target);
+        }
+    }
+    let words: [u32; 3] = std::array::from_fn(|n| {
+        let at = anim + 4 * n;
+        u32::from_le_bytes(body.body[at..at + 4].try_into().expect("four bytes"))
+    });
+    let old = body.field(F3E4);
+    let delta = [0, 1, 2].map(|n| f32::from_bits(words[n]) - f32::from_bits(old[n]));
+    body.set_field(F3F0, delta);
+    body.set_field(F3E4, words);
+}

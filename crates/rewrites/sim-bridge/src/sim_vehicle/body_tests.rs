@@ -298,3 +298,112 @@ fn the_scripted_impulse_matches_the_lifted_ef870() {
         check_masked(&format!("ef870 case {n} type {kind} mode {mode}"), &case, &tick_entry, 0xff);
     }
 }
+
+fn marks_entry(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let object = cx.entry().eax;
+        let (addr, mut body) = VehicleCalls::record(&cx, object);
+        let mut host = VehicleCalls::new(cx, addr, &body);
+        host.ba3d0(&mut body, object).await;
+        host.flush(&body);
+        Ok(Ret::new(0, 0))
+    })
+}
+
+#[test]
+fn the_marks_match_the_lifted_ba3d0() {
+    for (n, offset) in [0x100i16, 0x200, 0x0f0].into_iter().enumerate() {
+        let mut body = vec![0x5au8; SIZE];
+        body[..4].copy_from_slice(&0xe000_0012u32.to_le_bytes());
+        body[0x12a..0x12c].copy_from_slice(&offset.to_le_bytes());
+        let mut writes = world(0);
+        writes.push((BODY, body));
+        let stubs = [Stub::new(0x000b_7360, 0, 0, 0)];
+        let case = Case {
+            point: 0x000b_a3d0,
+            writes: &writes,
+            regs: Regs { eax: OBJECT, ecx: 0x1111, edx: 0x2222, ..Default::default() },
+            stack: &[],
+            stubs: &stubs,
+            watch: &[(BODY, SIZE as u32)],
+        };
+        check_masked(&format!("ba3d0 case {n}"), &case, &marks_entry, u32::MAX);
+    }
+}
+
+const CELL_AT: u32 = 0x0060_b000;
+const PTR_A: u32 = 0x0060_b100;
+const PTR_B: u32 = 0x0060_b200;
+const PTR_C: u32 = 0x0060_b300;
+
+/// `ef4f0 (object: stack 0, cell: stack 1)`; `ret 8`.
+fn attach_entry(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let object = cx.arg(0)?;
+        let cell_at = cx.arg(1)?;
+        let (addr, mut body) = VehicleCalls::record(&cx, object);
+        let mut host = VehicleCalls::new(cx, addr, &body);
+        host.scratch.base = cell_at - CELL;
+        let mut cell = host.f32_at(cell_at);
+        host.attach(&mut body, object, &mut cell).await;
+        host.flush(&body);
+        Ok(Ret::new(0, 8))
+    })
+}
+
+#[test]
+fn the_attach_matches_the_lifted_ef4f0() {
+    let mut rng = Rng(0x7e57_ab1e_5eed_0001);
+    let reals = [0.0f32, 0.5, -0.5, 1.0, -1.0, 5.0, f32::NAN];
+    for n in 0..600 {
+        let kind = rng.pick(&[5u16, 5, 2]);
+        let style = rng.pick(&[0u16, 2, 1]);
+        let mut body = vec![0u8; SIZE];
+        body[..4].copy_from_slice(&0xe000_0012u32.to_le_bytes());
+        let b148 = rng.pick(&[0u32, 2, 0x800, 0x802]);
+        body[0x148..0x14c].copy_from_slice(&b148.to_le_bytes());
+        for at in [0x1b0usize, 0x334, 0x338, 0x354, 0x358, 0x3dc, 0x3e0, 0x3e4, 0x3e8, 0x3ec] {
+            body[at..at + 4].copy_from_slice(&rng.pick(&reals).to_bits().to_le_bytes());
+        }
+        body[0x348] = rng.next() as u8;
+        body[0x350] = rng.pick(&[0u8, 1, 2, 3]);
+        body[0x116..0x118].copy_from_slice(&0x418i16.to_le_bytes());
+        for n in 0..3 {
+            let at = 0x440 + 4 * n;
+            body[at..at + 4].copy_from_slice(&rng.pick(&reals).to_bits().to_le_bytes());
+        }
+        let mut writes = world(kind);
+        writes.push((DEFINITION + 0x1f2, style.to_le_bytes().to_vec()));
+        writes.push((DEFINITION + 0x1ec, le(rng.pick(&[0u32, 0x10, 0x2_0000, 0x2_0010]))));
+        writes.push((DEFINITION + 0xbc, le(rng.pick(&[0u32, 0x1000_0000]))));
+        for at in [0x22cu32, 0x230, 0x1f4, 0x1f8] {
+            writes.push((DEFINITION + at, f(rng.pick(&reals))));
+        }
+        writes.push((points::GAME_TIME.base, le(TIME)));
+        writes.push((TIME + 4, f(rng.pick(&[0.0333f32, 1.0]))));
+        writes.push((K_ATTACH_LIMIT, f(rng.pick(&[0.5f32, 2.0]))));
+        for (global, ptr) in [(G_VECTOR_A, PTR_A), (G_VECTOR_B, PTR_B), (G_VECTOR_C, PTR_C)] {
+            writes.push((global, le(ptr)));
+            writes.push((ptr, vector_bytes([rng.pick(&reals), rng.pick(&reals), rng.pick(&reals)])));
+        }
+        writes.push((CELL_AT, f(7.0)));
+        writes.push((BODY, body));
+        let found = rng.pick(&[0u32, 1]);
+        let slid = rng.pick(&reals);
+        let stubs = [
+            Stub::new(0x000f_42f0, 0, 0, found),
+            Stub::new(0x000e_ec90, 1, 4, 0),
+            Stub::new(0x000e_f070, 0, 0, 0),
+            Stub { effect: Some((BODY + 0x3dc, slid.to_bits())), ..Stub::new(0x0020_53c0, 2, 8, 0) },
+        ];
+        let case = Case {
+            point: 0x000e_f4f0,
+            writes: &writes,
+            regs: Regs { ecx: 0x1111, edx: 0x2222, ..Default::default() },
+            stack: &[OBJECT, CELL_AT],
+            stubs: &stubs,
+            watch: &[(BODY, SIZE as u32), (CELL_AT, 4)],
+        };
+        check_masked(&format!("ef4f0 case {n} type {kind} style {style} found {found}"), &case, &attach_entry, 0);
+    }
+}
