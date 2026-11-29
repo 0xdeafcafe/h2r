@@ -13,6 +13,7 @@ const NONE: u32 = u32::MAX;
 pub const PORTS: &[Port] = &[
     (0x293830, "flocks::f293830"),
     (0x295600, "flocks::f295600"),
+    (0x295970, "flocks::f295970"),
     (0x295bd0, "flocks::f295bd0"),
     (0x2959c0, "flocks::f2959c0"),
 ];
@@ -84,6 +85,18 @@ pub fn f293830(cx: &mut AiCx) {
 pub fn f293b30(cx: &mut AiCx, flock: Handle) {
     let _ = (cx, flock);
     crate::gap!("flocks::f293b30: one flock's step", 0x293b30u32)
+}
+
+/// `295970`: the script globals' state is reset: mode, ticks and counts zero, no pick time, nobody picked.
+pub fn f295970(cx: &mut AiCx) {
+    let g = &mut cx.ai.script_globals;
+    g.set_mode(0);
+    g.set_ticks(0);
+    g.set_waited(0);
+    g.set_o6(0);
+    g.set_picked_at(NONE);
+    g.set_countdown([0; 3]);
+    g.set_picked([NONE; 3]);
 }
 
 /// `292130`: the flock direction tables at `0x5046a0..0x504860`, computed once from the static

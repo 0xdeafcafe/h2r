@@ -25,8 +25,18 @@ guest_layout::record! {
         secondary_next @ 0xe: i16,
         /// Cleared at the start of each actor update.
         pending_10 @ 0x10: u8,
+        /// A handle the level init sets to none (`1c8010`).
+        o14 @ 0x14: u32,
+        /// A flag the level init sets (`1c8010`).
+        o20 @ 0x20: u8,
         /// Spent one a tick when positive (`1c83c0`).
         countdown @ 0x22: i16,
+        /// Three pairs of handles the level init sets to none (`1c8010`).
+        pairs @ 0x24: [u32; 6],
+        /// Handle at `+0x364`, none after the level init.
+        o364 @ 0x364: u32,
+        /// Handle at `+0x36c`, none after the level init.
+        o36c @ 0x36c: u32,
         /// A byte `1e2a90` tests.
         o340 @ 0x340: u8,
         /// Active actors; `1e35f0` takes one off as it deactivates an actor.
