@@ -48,9 +48,6 @@ mod transform;
 mod xform;
 // Slice 6a: the unit's leaves.
 mod unit;
-// Slice 6c: the unit update's seat iterator (the rest of the update is
-// typed, `sim_bridge::sim_units`).
-mod unit_rest;
 // Slice 7a: the biped leaves (the biped update and its post-physics update
 // are typed entries: `sim_bridge::sim_biped`).
 mod biped;
@@ -152,7 +149,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::BASE_OBJECT_IMPORT, sites: &functions::base::BASE_SITES, run: functions::base::base },
     Body { point: &points::OBJECT_CHANGE_COLORS, sites: &functions::colors::COLORS_SITES, run: functions::colors::colors },
     Body { point: &points::UNIT_FUNCTION_IMPORT, sites: &functions::unit::UNIT_SITES, run: functions::unit::unit },
-    Body { point: &points::UNIT_IMPORT_FRACTION, sites: &[], run: functions::unit::d1210 },
     Body { point: &points::UNIT_IMPORT_ANIMATION, sites: &functions::unit::D1410_SITES, run: functions::unit::d1410 },
     Body { point: &points::BIPED_FUNCTION_IMPORT, sites: &[], run: functions::biped::biped },
     Body { point: &points::VEHICLE_FUNCTION_IMPORT, sites: &functions::vehicle::VEHICLE_SITES, run: functions::vehicle::vehicle },
@@ -180,16 +176,10 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::OBJECT_WORLD_POSITION, sites: &[], run: transform::world_position },
     Body { point: &points::OBJECT_WORLD_BASIS, sites: &[], run: transform::world_basis },
     Body { point: &points::OBJECT_ROOT_VELOCITY, sites: &transform::VELOCITY_SITES, run: transform::root_velocity },
-    // Slice 6a: the direction clamp (the biped's look calls it), the idle
-    // test and the aim update (the port `sim_physics::unit_aim`, run as a
-    // body). The shell and movement are typed (`sim_objects::unit_update`).
-    Body { point: &points::UNIT_CLAMP_DIRECTION, sites: &unit::CLAMP_SITES, run: unit::clamp },
-    Body { point: &points::UNIT_IDLE_TEST, sites: &unit::IDLE_SITES, run: unit::idle },
+    // Slice 6a: the aim update (the port `sim_physics::unit_aim`, run as a
+    // body). The shell, movement, clamp, idle test and seat iterator are
+    // typed (`sim_objects::unit_update`).
     Body { point: &points::UNIT_AIM_UPDATE, sites: unit::AIM_SITES, run: unit::aim },
-    // Slice 6c: the team's seat iterator (`d0620`, `d0690`, which other
-    // callers use).
-    Body { point: &points::UNIT_SEATS_BEGIN, sites: &[], run: unit_rest::seats_begin },
-    Body { point: &points::UNIT_SEATS_NEXT, sites: &[], run: unit_rest::seats_next },
     // Slice 7a: the biped leaves (`biped`); the update itself is typed.
     Body { point: &points::OBJECT_CARRIER, sites: &[], run: biped::carrier },
     Body { point: &points::GAME_SECONDS_TO_TICKS, sites: &[], run: biped::seconds_to_ticks },
@@ -498,6 +488,4 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::bounds", bounds::GUEST_CALLS),
     ("engine::sim_objects::post", post::GUEST_CALLS),
     ("engine::sim_objects::transform", transform::GUEST_CALLS),
-    ("engine::sim_objects::unit", unit::GUEST_CALLS),
-    ("engine::sim_objects::unit_rest", unit_rest::GUEST_CALLS),
 ];

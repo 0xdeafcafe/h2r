@@ -56,6 +56,30 @@ impl ObjectRecord {
         self.body_u32(word) >> (n & 31) & 1 != 0
     }
 
+    /// `d1210`: the unit's import fraction. Nothing while the ramp's level
+    /// (`RAMP_A`) is not above zero. With its hold (`RAMP_B`) zero, the level
+    /// over the definition's rise (`+0x1d4`), or one when the rise is not
+    /// above the level; else, while the level is above the hold, the level
+    /// less the hold over the definition's fall (`+0x1dc`), or nothing. NaN
+    /// takes the compares' retail side: a NaN level is nothing, a NaN hold is
+    /// a held ramp. `ramp` answers the definition's four ramp floats, asked
+    /// only when the level is above zero.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    pub fn unit_import_fraction(&self, ramp: impl FnOnce() -> [f32; 4]) -> f32 {
+        let (level, hold) = (self.unit_field(UnitPart::RAMP_A), self.unit_field(UnitPart::RAMP_B));
+        if !(level > 0.0) {
+            return 0.0;
+        }
+        let [rise, _, fall, _] = ramp();
+        if hold == 0.0 {
+            if rise > level { level / rise } else { 1.0 }
+        } else if level > hold {
+            (level - hold) / fall
+        } else {
+            0.0
+        }
+    }
+
     /// `113da0`: the channels block's gate is clear. Its presence byte is
     /// zero, or the flag byte has bit 1 set and bit 0 clear.
     pub fn unit_gate_clear(&self) -> bool {
@@ -339,6 +363,30 @@ mod tests {
         let mut r = unit(0);
         r.set_unit_field(UnitPart::RECORD_OFFSET, 0x45c - 4);
         r.unit_state(0);
+    }
+
+    #[test]
+    fn the_import_fraction_follows_the_ramp() {
+        let mut r = unit(0);
+        let ramp = || [2.0, 0.0, 4.0, 0.0];
+        let at = |r: &mut ObjectRecord, level: f32, hold: f32| {
+            r.set_unit_field(UnitPart::RAMP_A, level);
+            r.set_unit_field(UnitPart::RAMP_B, hold);
+        };
+        at(&mut r, 0.0, 0.0);
+        assert_eq!(r.unit_import_fraction(|| panic!("the definition is not read")), 0.0);
+        at(&mut r, f32::NAN, 0.0);
+        assert_eq!(r.unit_import_fraction(|| panic!("the definition is not read")), 0.0);
+        at(&mut r, 1.0, 0.0);
+        assert_eq!(r.unit_import_fraction(ramp), 0.5);
+        at(&mut r, 2.0, 0.0);
+        assert_eq!(r.unit_import_fraction(ramp), 1.0, "the rise is not above the level");
+        at(&mut r, 3.0, 1.0);
+        assert_eq!(r.unit_import_fraction(ramp), 0.5);
+        at(&mut r, 1.0, 3.0);
+        assert_eq!(r.unit_import_fraction(ramp), 0.0);
+        at(&mut r, 1.0, f32::NAN);
+        assert_eq!(r.unit_import_fraction(ramp), 0.0, "a NaN hold is held, and not below the level");
     }
 
     #[test]

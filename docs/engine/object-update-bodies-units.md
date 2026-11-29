@@ -274,8 +274,9 @@ with `h2 disasm`, and compared with the lifted original by
 `tests/sim_objects_differential.rs` (a root per body over the unit
 dressing, the shell `c6b30` fusing its five slice 6c children, and the
 vehicle roots, which reach `111650`). Field names are ours and **L**.
-The headers of `unit_rest.rs` and `unit_anim.rs` record each body's
-frame, the registers it keeps across calls and the order of its calls;
+The seat iterator, idle test, direction clamp and import fraction are
+typed entries (`sim_bridge::sim_units::leaves`). The header of
+`unit_anim.rs` records its body's frame, the registers it keeps across calls and the order of its calls;
 this section records what a caller or a later lane relies on.
 
 **Transfers.** The eight integer registers, the `xmm` registers, MXCSR

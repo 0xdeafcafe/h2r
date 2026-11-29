@@ -1014,3 +1014,158 @@ fn the_light_state_callout_holds_the_unit_in_esi() {
         (0x000c_5890, Some(5), Some(0xe3c8_0159), Some(0x0061_0400))
     );
 }
+
+/// `c85c0 (unit: eax) -> al`, `ret 0`, as the entry runs it but ending in a
+/// flush (the entry keeps its table for the next one).
+async fn idle_leaf(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.entry().eax);
+    let mut host = UnitCalls::new(cx, unit);
+    let idle = unit_update::idle(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(idle), 0))
+}
+
+#[test]
+fn the_typed_idle_test_matches_c85c0() {
+    // The state test `e6fe0` is typed in the kernel and lifted in the
+    // original: it runs inline there. The weapon test `100880` is a callout
+    // in both.
+    body(&points::UNIT_IDLE_TEST, &[0xe6fe0], 400, |cx| idle_leaf(cx));
+}
+
+/// The seat iterator's record, in the pool's free RAM.
+const ITER: u32 = 0x0063_0000;
+
+/// A seed's hierarchy over the pool: the vehicle, the unit, its driver and
+/// gunner and the two weapons, each (but the first) under an earlier one or
+/// none, the units' kinds and carried bits and seats varied.
+fn seat_tree(g: &mut Guest, seed: u64) {
+    let mut r = Rng(seed.wrapping_mul(0xd1b5_4a32_d192_ed03) | 1);
+    let nodes = [VEHICLE, UNIT, DRIVER_SLOT, GUNNER_SLOT, WEAPON_A, WEAPON_B];
+    for &s in &nodes {
+        let b = body_at(s);
+        for off in [0x0c, 0x10, 0x14] {
+            w32(g, b + off, NONE);
+        }
+        let kind = match s {
+            VEHICLE => 1,
+            WEAPON_A | WEAPON_B => 2,
+            _ => r.below(2) as u8,
+        };
+        w8(g, b + 0xaa, kind);
+        w32(g, b + 4, r.below(2) << 26);
+        w16(g, b + 0x1fc, r.next() as u16);
+    }
+    for (i, &s) in nodes.iter().enumerate().skip(1) {
+        if r.chance(4) {
+            continue;
+        }
+        let p = nodes[r.below(i as u32) as usize];
+        let (b, pb) = (body_at(s), body_at(p));
+        w32(g, b + 0x14, handle(p));
+        // Prepend: the new child's sibling is the old first child.
+        let first = g.u32(pb + 0x10).unwrap();
+        w32(g, b + 0x0c, first);
+        w32(g, pb + 0x10, handle(s));
+    }
+}
+
+/// The lifted leaf at `root` over `g`, with `eax`, `ebx` and `edx` set; it
+/// makes no callout. Answers `eax`.
+fn lifted_leaf(image: &Image, g: &mut Guest, root: u32, eax: u32, ebx: u32, edx: u32) -> u32 {
+    let mut code = image.original();
+    code.prime(root);
+    let mut cpu = Cpu {
+        gpr: [eax, 0x9876_5432, edx, ebx, STACK, 0xaabbcc, 0x5151, 0xe37],
+        eip: root,
+        eflags: 0xa93,
+        ..Default::default()
+    };
+    cpu.x87.control = 0x027f;
+    w32(g, STACK, HARNESS_EXIT);
+    for _ in 0..STEPS {
+        if cpu.eip == HARNESS_EXIT {
+            return cpu.gpr[0];
+        }
+        let flow = lifted::code::step(&mut code, &mut cpu, &mut OnGuest(g))
+            .unwrap_or_else(|e| panic!("root {root:#x}: {e}"));
+        if let Flow::Call { target, .. } = flow {
+            panic!("root {root:#x} called {target:#x}");
+        }
+    }
+    panic!("root {root:#x}: no end in {STEPS} steps");
+}
+
+/// The typed entry `entry` over the shared guest `mem`; it makes no callout.
+fn typed_leaf<F>(mem: &Arc<Mutex<Guest>>, regs: Regs, entry: impl FnOnce(Cx) -> F) -> u32
+where
+    F: std::future::Future<Output = EntryResult> + Send + 'static,
+{
+    w32(&mut mem.lock().unwrap(), STACK, 0xdead);
+    let cx = entry::Cx::new(Arc::clone(mem), regs);
+    let mut fut: entry::EntryFuture = Box::pin(entry(cx.clone()));
+    match entry::poll(&mut fut, &cx) {
+        Step::Done(r) => r.unwrap().eax,
+        Step::Call(c) => panic!("a seat leaf called {:#x}", c.target),
+    }
+}
+
+async fn begin_leaf(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut host = UnitCalls::new(cx, Datum(e.eax));
+    leaves::seats_begin(&host, Datum(e.eax), e.ebx);
+    host.flush();
+    Ok(Ret::new(e.eax, 0))
+}
+
+async fn next_leaf(cx: Cx) -> EntryResult {
+    let it = cx.entry().edx;
+    let root = cx.read(|m| m.u32(it)).unwrap();
+    let mut host = UnitCalls::new(cx, Datum(root));
+    let found = leaves::seats_next(&host, it);
+    host.flush();
+    Ok(Ret::new(u32::from(found), 0))
+}
+
+#[test]
+fn the_typed_seat_iterator_matches_d0620_and_d0690() {
+    let Some(image) = Image::get() else { return };
+    let mut ram = image.ram.clone();
+    ram.bytes.truncate(RAM as usize);
+    let (mut found, mut walks) = (0, 0);
+    for seed in 1..=400u64 {
+        let unit = handle([UNIT, DRIVER_SLOT, GUNNER_SLOT, VEHICLE][(seed % 4) as usize]);
+        let mut lifted_g = pool_image(&ram, seed);
+        let typed_g = pool_image(&ram, seed);
+        seat_tree(&mut lifted_g, seed);
+        let mem = Arc::new(Mutex::new(typed_g));
+        seat_tree(&mut mem.lock().unwrap(), seed);
+        // The words the walk leaves unset stay as the frame had them.
+        for k in 0..6 {
+            w32(&mut lifted_g, ITER + 4 * k, 0xdead_0000 + k);
+            w32(&mut mem.lock().unwrap(), ITER + 4 * k, 0xdead_0000 + k);
+        }
+        lifted_leaf(image, &mut lifted_g, points::UNIT_SEATS_BEGIN.base, unit, ITER, 0);
+        let regs = Regs { esp: STACK, eax: unit, ebx: ITER, ..Default::default() };
+        typed_leaf(&mem, regs, |cx| begin_leaf(cx));
+        let same = |lifted_g: &Guest, mem: &Arc<Mutex<Guest>>, what: &str| {
+            let t = mem.lock().unwrap();
+            assert_eq!(words(lifted_g, ITER, 6), words(&t, ITER, 6), "seed {seed}: the iterator after {what}");
+            assert!(objects(lifted_g) == objects(&t), "seed {seed}: the objects after {what}");
+        };
+        same(&lifted_g, &mem, "d0620");
+        walks += 1;
+        for step in 0..12 {
+            let l = lifted_leaf(image, &mut lifted_g, points::UNIT_SEATS_NEXT.base, 0, 0, ITER) as u8;
+            let regs = Regs { esp: STACK, edx: ITER, ..Default::default() };
+            let t = typed_leaf(&mem, regs, |cx| next_leaf(cx)) as u8;
+            assert_eq!(l, t, "seed {seed} step {step}: d0690's answer");
+            same(&lifted_g, &mem, "d0690");
+            if l == 0 {
+                break;
+            }
+            found += 1;
+        }
+    }
+    assert!(found > 0 && walks > 0, "the cases find seated units ({found} in {walks} walks)");
+}
