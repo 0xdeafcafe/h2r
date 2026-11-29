@@ -14,7 +14,7 @@ use sim_players::PlayersState;
 use sim_script::{ScriptStore, Shared as SharedScripts};
 use sim_havok::heap::Heap;
 use sim_sound::instances::Sounds;
-use sim_world::{RestoreError, Store, World, kind};
+use sim_world::{RestoreError, Store, StoreId, StoreSet, World, kind};
 
 use crate::sim_sound::entries::{self, Shared};
 
@@ -385,6 +385,95 @@ impl Feature for SimWorld {
         Ok(())
     }
 }
+
+// The row seams (docs/engine/sim-world-design.md, "Guest memory and the
+// seams"): before a `Port` or `Guest` row the dirty slots of its stores go to
+// the arena, and after it the stores it writes are read back. The driver
+// calls these through `crate::tick::WorldSeam`.
+
+/// What a row seam does for `store`: the stores the bridge holds are
+/// scattered and imported; the rest live in the guest's arena only until
+/// their slice moves them, so a seam has nothing to copy for them.
+pub const fn seam_held(store: StoreId) -> bool {
+    match store {
+        StoreId::Objects | StoreId::Lights | StoreId::Effects | StoreId::Players | StoreId::Physics => true,
+        StoreId::Rng
+        | StoreId::Anim
+        | StoreId::Sound
+        | StoreId::Ai
+        | StoreId::Scripts
+        | StoreId::Ext
+        | StoreId::Game
+        | StoreId::Input
+        | StoreId::Seats => false,
+    }
+}
+
+/// Before a row: write the dirty slots of each held store in `stores` to
+/// the arena and mark the store clean. A store with no dirty slot costs a
+/// check. The Havok heap has no Rust writer yet, so it is never dirty and
+/// has nothing to scatter. A fault is an arena that is not there (no map
+/// loaded), which [`import_objects`] reads as an empty table too: nothing
+/// is written and the slots stay dirty.
+pub fn scatter_dirty(stores: StoreSet, m: &mut dyn guest_layout::memory::GuestMemory) {
+    for store in stores.iter() {
+        match store {
+            StoreId::Objects => {
+                let t = lock_objects(&OBJECT_TABLE);
+                if t.is_dirty() && t.scatter(&mut *m).is_ok() {
+                    t.clear_dirty();
+                }
+            }
+            StoreId::Lights => {
+                let t = lock_lights(&LIGHT_TABLE);
+                if t.is_dirty() && t.scatter(&mut *m).is_ok() {
+                    t.clear_dirty();
+                }
+            }
+            StoreId::Effects => {
+                let t = lock_effects(&EFFECT_TABLE);
+                if t.is_dirty() && t.scatter(&mut *m).is_ok() {
+                    t.clear_dirty();
+                }
+            }
+            StoreId::Players => {
+                let t = lock_players(&PLAYERS_STATE);
+                if t.players.is_dirty() && t.scatter(&mut *m).is_ok() {
+                    t.players.clear_dirty();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// After a row: read each held store in `stores` back from the arena. An
+/// import replaces the store's slots, which is right because the guest was
+/// handed the truth before it ran; it leaves the store clean. The objects'
+/// import reads the lights and effects arrays with them.
+pub fn import_stores(stores: StoreSet, m: &dyn guest_layout::memory::GuestMemory) {
+    if stores.contains(StoreId::Objects) {
+        import_objects(m, &OBJECT_TABLE);
+    } else {
+        if stores.contains(StoreId::Lights) {
+            import_lights(m, &LIGHT_TABLE);
+        }
+        if stores.contains(StoreId::Effects) {
+            import_effects(m, &EFFECT_TABLE);
+        }
+    }
+    if stores.contains(StoreId::Players) {
+        import_players(m, &PLAYERS_STATE);
+    }
+    if stores.contains(StoreId::Physics) {
+        import_heap(m, &HAVOK_HEAP);
+    }
+}
+
+/// The stores a tick's first seam reads in whole: what the guest wrote
+/// since the last tick (the loader, the frame loop, a hook), so the world
+/// starts the tick equal to the arena.
+pub const TICK_ENTRY: StoreSet = StoreSet::of(&[StoreId::Objects, StoreId::Players]);
 
 #[cfg(test)]
 mod tests {

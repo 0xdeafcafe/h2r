@@ -29,6 +29,34 @@ A store is a `Pool<T: Record>`. `Record::write` and `Record::read` carry
 simulation state only. Derived state (caches a rebuild recomputes) and static
 state (tag data) are not written, so they are not saved and not hashed.
 
+### Dirty slots
+
+A pool tracks the slots that changed since it last agreed with the guest's
+arena, one bit per slot index. `alloc` marks the slot it takes, `free` the
+slot whose salt and bit clear in the guest, and `get_mut` the slot it lends.
+`dirty_slots` lists them in slot order, `is_dirty` asks, and `clear_dirty`
+is what a scatter or an import does afterwards. A pool built by `from_parts`
+(an import) is clean; one built by `decode` (a restore) has every slot dirty,
+because its guest copy is not known to agree. The bits are not state: they
+are not saved and not hashed. `ObjectTable`, `LightTable` and `EffectTable`
+pass the three calls through, and `PlayersState.players` is the pool itself.
+
+## The schedule's types
+
+`sim_world::schedule` holds what a tick row declares
+([sim-world-design.md](sim-world-design.md), "The schedule"):
+
+| Type | Role |
+|---|---|
+| `StoreId` | one store (or the state a row touches that the world does not hold yet: `Game`, `Input`, `Seats`); the bit in a set |
+| `StoreSet` | a const set of stores; `StoreSet::EVERY` is what a row declares while its sets are unmapped |
+| `Access` | a `World` row's borrow: `read(store)` and `write(store)` panic with the row's and the store's names for a store outside the row's `reads` and `writes` |
+| `Tick` | the tick number, the rate and `dt` |
+
+`engine::sim_tick::SYSTEMS` rows carry the sets; the bridge reads them to
+decide which stores a seam copies ([sim-rewrite-tick.md](sim-rewrite-tick.md),
+"Row seams").
+
 ## Save and restore
 
 `World::save` writes `H2WS`, a length-prefixed build stamp (`BUILD_STAMP`),

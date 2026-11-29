@@ -13,6 +13,8 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use guest_layout::entry::{Cx, EntryResult, GuestCall, Ret};
+use sim_world::StoreId as S;
+use sim_world::{Access, StoreId, StoreSet, Tick};
 
 /// Who runs a phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +36,21 @@ pub enum Form {
     EbxRecord,
 }
 
+/// Who runs a row's body, as the design's `Run` (docs/engine/sim-world-design.md,
+/// "The schedule"). A `Port` or `Guest` row is a seam: guest memory must
+/// agree with the world before it runs and the world must read what it
+/// wrote after.
+#[derive(Clone, Copy, Debug)]
+pub enum Run {
+    /// Rust over typed stores; touches no guest memory and has no seam. No
+    /// row is one yet: the first come with L1 and G1.
+    World(fn(&mut Access<'_>, &Tick)),
+    /// Rust that still addresses guest memory: a seam.
+    Port,
+    /// The lifted body: a seam. The row's [`Form`] says how it is called.
+    Guest,
+}
+
 /// One phase of the tick.
 #[derive(Clone, Copy, Debug)]
 pub struct System {
@@ -42,21 +59,54 @@ pub struct System {
     /// compares against).
     pub entry: u32,
     pub name: &'static str,
-    pub owner: Owner,
+    /// The stores the row reads.
+    pub reads: StoreSet,
+    /// The stores the row writes: what its seam imports after it.
+    pub writes: StoreSet,
+    pub run: Run,
     pub form: Form,
 }
 
-const fn guest(entry: u32, name: &'static str) -> System {
-    System { entry, name, owner: Owner::Guest, form: Form::EbxRecord }
+impl System {
+    /// Who runs the row, as the ledger counts it: the guest, or Rust (a
+    /// `World` or `Port` row).
+    pub const fn owner(&self) -> Owner {
+        match self.run {
+            Run::Guest => Owner::Guest,
+            Run::World(_) | Run::Port => Owner::Rust,
+        }
+    }
+
+    /// Whether the row needs a seam: guest memory is in play.
+    pub const fn is_seam(&self) -> bool {
+        !matches!(self.run, Run::World(_))
+    }
+
+    /// The stores a seam scatters before the row: its reads and writes.
+    pub const fn seam_before(&self) -> StoreSet {
+        self.reads.union(self.writes)
+    }
 }
 
-const fn rust(entry: u32, name: &'static str) -> System {
-    System { entry, name, owner: Owner::Rust, form: Form::EbxRecord }
+const fn guest(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> System {
+    System { entry, name, reads, writes, run: Run::Guest, form: Form::EbxRecord }
 }
 
-const fn rust_first(entry: u32, name: &'static str) -> System {
-    System { entry, name, owner: Owner::Rust, form: Form::StackRecordEcx }
+const fn rust(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> System {
+    System { entry, name, reads, writes, run: Run::Port, form: Form::EbxRecord }
 }
+
+const fn rust_first(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> System {
+    System { entry, name, reads, writes, run: Run::Port, form: Form::StackRecordEcx }
+}
+
+/// The store sets of the table's rows, spelled once.
+const fn set(ids: &[StoreId]) -> StoreSet {
+    StoreSet::of(ids)
+}
+
+const NONE: StoreSet = StoreSet::EMPTY;
+const EVERY: StoreSet = StoreSet::EVERY;
 
 /// The 29 phases in the order `game_tick` calls them
 /// (docs/reviews/2026-11-20-sim.md, section 2.1). Phase 1 takes the record
@@ -64,57 +114,89 @@ const fn rust_first(entry: u32, name: &'static str) -> System {
 /// see `EBX` = record ([`Form`]). Phases 26 (`0x165dc1`) and 28
 /// (`0x1917b2`) are odd addresses; the differential test checks the whole
 /// table against the lifted body.
+///
+/// Each row's `reads` and `writes` are the stores of
+/// docs/engine/sim-world-design.md, "End-state rows". A row whose sets the
+/// design leaves open declares every store, so its seam copies all of them;
+/// the slice that ports it narrows them. Rows 10 and 12 also write the
+/// physics store: their guest bodies still wake and move Havok bodies in the
+/// heap.
 pub const SYSTEMS: &[System] = &[
     // The spawn scans and the per-player records, crate::players_before.
-    rust_first(0x0014_d3a0, "players_before"),
+    rust_first(0x0014_d3a0, "players_before", set(&[S::Game, S::Objects]), set(&[S::Players, S::Objects])),
     // crate::tick_phases::input_random.
-    rust(0x0013_8db0, "input_random"),
+    rust(0x0013_8db0, "input_random", set(&[S::Input]), set(&[S::Rng])),
     // The AI update, crate::ai_update; its seven systems stay guest.
-    rust(0x001c_83c0, "ai"),
-    guest(0x001f_b510, "pool_walk_4f5724"),
+    rust(0x001c_83c0, "ai", set(&[S::Objects, S::Players, S::Scripts]), set(&[S::Ai, S::Objects])),
+    guest(0x001f_b510, "pool_walk_4f5724", EVERY, EVERY),
     // crate::tick_phases::sound_history.
-    rust(0x0020_b660, "periodic_sound_walk"),
-    guest(0x0015_c150, "game_engine"),
+    rust(0x0020_b660, "periodic_sound_walk", set(&[S::Game]), set(&[S::Sound])),
+    guest(0x0015_c150, "game_engine", set(&[S::Players, S::Objects]), set(&[S::Game, S::Ext])),
     // crate::tick_phases::game_results.
-    rust(0x0019_5ed0, "stats_update"),
+    rust(0x0019_5ed0, "stats_update", set(&[S::Players]), set(&[S::Game])),
     // The HaloScript scheduler, crate::hs_update; its threads stay guest.
-    rust(0x0020_9310, "script_scheduler"),
-    guest(0x0013_8c10, "input_record_apply"),
-    guest(0x000b_6f10, "objects_before_physics"),
-    guest(0x001c_3d30, "havok_step"),
-    guest(0x000b_7060, "objects_after_physics"),
-    guest(0x000b_7150, "objects_final"),
+    rust(0x0020_9310, "script_scheduler", EVERY, EVERY),
+    guest(0x0013_8c10, "input_record_apply", set(&[S::Input]), set(&[S::Players])),
+    guest(0x000b_6f10, "objects_before_physics", set(&[S::Physics]), set(&[S::Objects, S::Physics])),
+    guest(0x001c_3d30, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects])),
+    guest(
+        0x000b_7060,
+        "objects_after_physics",
+        set(&[S::Physics, S::Players, S::Game]),
+        set(&[S::Objects, S::Effects, S::Lights, S::Sound, S::Rng, S::Physics]),
+    ),
+    guest(0x000b_7150, "objects_final", NONE, set(&[S::Objects])),
     // crate::tick_phases::physics_activity.
-    rust(0x0022_68e0, "game_save_update"),
+    rust(0x0022_68e0, "game_save_update", set(&[S::Players]), set(&[S::Physics])),
     // The effect walk, crate::effects_phase (docs/engine/effects-parts.md).
-    rust(0x0017_6e40, "effects"),
-    guest(0x000c_1400, "lights"),
+    rust(0x0017_6e40, "effects", set(&[S::Objects]), set(&[S::Effects, S::Objects, S::Rng])),
+    guest(0x000c_1400, "lights", set(&[S::Objects]), set(&[S::Lights])),
     // The game engine's round countdown and end, crate::post_game.
-    rust(0x0015_ca10, "post_game"),
+    rust(0x0015_ca10, "post_game", set(&[S::Players]), set(&[S::Game])),
     // The players' counters, replies and records, crate::players_after.
-    rust(0x0014_d8b0, "players_after"),
+    rust(0x0014_d8b0, "players_after", set(&[S::Objects, S::Game, S::Input]), set(&[S::Players])),
     // crate::tick_phases::state_4f55ec.
-    rust(0x001d_f500, "state_4f55ec_update"),
+    rust(0x001d_f500, "state_4f55ec_update", NONE, set(&[S::Game, S::Ai])),
     // crate::tick_phases::game_over_check.
-    rust(0x0013_8e40, "game_over_check"),
+    rust(0x0013_8e40, "game_over_check", set(&[S::Players]), set(&[S::Game])),
     // The after-game countdown and the end fade, crate::tick_phases.
-    rust(0x0013_8eb0, "script_globals_step"),
-    // crate::tick_phases::game_save_policy.
-    rust(0x0022_6050, "game_save_policy"),
+    rust(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game, S::Sound])),
+    // crate::tick_phases::game_save_policy; it asks the driver for the save.
+    rust(0x0022_6050, "game_save_policy", EVERY, set(&[S::Game])),
     // crate::tick_phases::time_clock.
-    rust(0x0013_c680, "time_clock_13c680"),
-    // crate::tick_phases::object_list_update.
-    rust(0x0012_3430, "object_list_update"),
-    // crate::tick_phases::net_flag_decay.
-    rust(0x0022_5730, "net_flag_decay"),
-    // The first-person block's per-user refresh, crate::players_phases.
-    rust(0x0016_5dc1, "first_person"),
+    rust(0x0013_c680, "time_clock_13c680", NONE, set(&[S::Game])),
+    // crate::tick_phases::object_list_update; leaves for the frame loop.
+    rust(0x0012_3430, "object_list_update", set(&[S::Objects]), set(&[S::Objects])),
+    // crate::tick_phases::net_flag_decay; leaves for the frame loop.
+    rust(0x0022_5730, "net_flag_decay", set(&[S::Players, S::Game]), set(&[S::Players, S::Game])),
+    // The first-person block's per-user refresh, crate::players_phases. The
+    // block is still in the players store, so the row writes it too.
+    rust(0x0016_5dc1, "first_person", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
     // crate::tick_phases::screen_shake.
-    rust(0x0015_3950, "screen_shake_players"),
-    guest(0x0019_17b2, "hud"),
+    rust(0x0015_3950, "screen_shake_players", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
+    guest(0x0019_17b2, "hud", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
     // The countdown requests, crate::countdown_requests.
-    rust(0x0016_f200, "countdown_requests"),
+    rust(0x0016_f200, "countdown_requests", set(&[S::Players, S::Game]), set(&[S::Players, S::Game])),
 ];
+
+/// What a row's seam does around the row, on the driver's behalf. `engine`
+/// owns the table and the call order; the bridge owns the stores, so it
+/// implements this (`sim_bridge::tick::WorldSeam`) and the driver calls it
+/// around every `Port` and `Guest` row. A `World` row has no seam.
+pub trait Seam: Sync {
+    /// Before the row: scatter the dirty slots of `row.seam_before()`.
+    fn before(&self, row: &System, m: &mut dyn guest_layout::memory::GuestMemory);
+    /// After the row: import `row.writes`.
+    fn after(&self, row: &System, m: &dyn guest_layout::memory::GuestMemory);
+}
+
+/// No seam: the lifted-reference tests, whose world is not in play.
+pub struct NoSeam;
+
+impl Seam for NoSeam {
+    fn before(&self, _: &System, _: &mut dyn guest_layout::memory::GuestMemory) {}
+    fn after(&self, _: &System, _: &dyn guest_layout::memory::GuestMemory) {}
+}
 
 /// The tick rate, in ticks per second. The rate is a parameter of the
 /// driver's clock, not a literal in a system: [`tick_length`] is the one
@@ -134,7 +216,7 @@ pub const fn guest_phases() -> usize {
     let mut n = 0;
     let mut i = 0;
     while i < SYSTEMS.len() {
-        if matches!(SYSTEMS[i].owner, Owner::Guest) {
+        if matches!(SYSTEMS[i].owner(), Owner::Guest) {
             n += 1;
         }
         i += 1;
@@ -293,7 +375,7 @@ const fn guest_call_count() -> usize {
     let mut count = 4;
     let mut index = 0;
     while index < SYSTEMS.len() {
-        if matches!(SYSTEMS[index].owner, Owner::Guest) {
+        if matches!(SYSTEMS[index].owner(), Owner::Guest) {
             count += 1;
         }
         index += 1;
@@ -312,7 +394,7 @@ const fn guest_calls() -> [u32; guest_call_count()] {
     let mut next = 4;
     while index < SYSTEMS.len() {
         let phase = &SYSTEMS[index];
-        if matches!(phase.owner, Owner::Guest) {
+        if matches!(phase.owner(), Owner::Guest) {
             calls[next] = phase.entry;
             next += 1;
         }
@@ -358,7 +440,7 @@ impl Bodies {
     pub const ALL: Bodies = Bodies { rust: true };
 
     fn runs(self, phase: &System) -> bool {
-        phase.owner == Owner::Rust && self.rust
+        phase.owner() == Owner::Rust && self.rust
     }
 }
 
@@ -457,7 +539,9 @@ pub const LOCAL_USER_COUNT: u32 = 4;
 
 /// Mapped local users now.
 pub fn local_users(m: &dyn guest_layout::memory::GuestMemory) -> u32 {
-    let Ok(base) = m.u32(LOCAL_USERS) else { return LOCAL_USER_COUNT };
+    let Ok(base) = m.u32(LOCAL_USERS) else {
+        return LOCAL_USER_COUNT;
+    };
     let mut n = 0;
     for u in 0..LOCAL_USER_COUNT {
         match m.u32(base.wrapping_add(LOCAL_USER_SLOTS + 4 * u)) {
@@ -481,14 +565,16 @@ pub struct Rows<'a> {
     /// Runs the rows placed after `SYSTEMS` row `name`; `Some` answers the
     /// tick.
     pub after: &'a (dyn Fn(&'static str) -> Option<RowAnswer> + Send + Sync),
+    /// What the driver does around every `Port` and `Guest` row.
+    pub seam: &'a dyn Seam,
 }
 
 impl Rows<'static> {
     /// The tick rate and no rows.
-    pub const NONE: Rows<'static> = Rows { rate_hz: TICK_RATE_HZ, after: &|_| None };
+    pub const NONE: Rows<'static> = Rows { rate_hz: TICK_RATE_HZ, after: &|_| None, seam: &NoSeam };
     /// 4 Hz, a tick length of 0.25 s: the step the tests' game-time records
     /// hold, so the driver's clock equals the lifted body's.
-    pub const TESTS: Rows<'static> = Rows { rate_hz: 4, after: &|_| None };
+    pub const TESTS: Rows<'static> = Rows { rate_hz: 4, after: &|_| None, seam: &NoSeam };
 }
 
 /// [`run`] with a presentation mode and the Rust phase bodies on.
@@ -538,6 +624,13 @@ pub async fn run_rows(
             // Rust or in the guest.
             let isolate = present == Present::LocalOnly && is_presentation(i);
             let sim = if isolate { cx.write(|m| PRESENT_SEEDS.swap_in(m)) } else { None };
+            // A row that touches guest memory is a seam: the world's dirty
+            // slots go to the arena before it, and what it wrote comes back
+            // after. A `World` row has none.
+            if let Run::World(_) = phase.run {
+                unreachable!("row {} is a World row: the driver has no World to give it yet", phase.name);
+            }
+            cx.write(|m| rows.seam.before(phase, m));
             let guest = !bodies.runs(phase)
                 || match phase.entry {
                     crate::players_after::ENTRY => {
@@ -587,6 +680,7 @@ pub async fn run_rows(
                 };
                 cx.call(c).await?;
             }
+            cx.read(|m| rows.seam.after(phase, m));
             if let Some(sim) = sim {
                 cx.write(|m| PRESENT_SEEDS.swap_out(m, sim));
             }
@@ -728,7 +822,8 @@ mod tests {
         // Players before: an empty players array (count 0).
         g.map(crate::players_phases::PLAYERS, 4).put_u32(crate::players_phases::PLAYERS, GAME_GLOBALS);
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
-        let f = move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
+        let f =
+            move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
         let record = STACK - RECORD_SIZE;
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
             if c.target == RECORD_BEFORE {
@@ -739,11 +834,11 @@ mod tests {
         assert_eq!(run.result, Ok(Ret::new(0, 0)));
         let l = ledger.lock().unwrap();
         let effects = SYSTEMS.iter().position(|p| p.entry == EFFECTS).unwrap();
-        assert_eq!(SYSTEMS[effects].owner, Owner::Rust);
+        assert_eq!(SYSTEMS[effects].owner(), Owner::Rust);
         for i in 0..SYSTEMS.len() {
-            assert_eq!(l.calls(i), u32::from(SYSTEMS[i].owner == Owner::Guest), "{}", SYSTEMS[i].name);
+            assert_eq!(l.calls(i), u32::from(SYSTEMS[i].owner() == Owner::Guest), "{}", SYSTEMS[i].name);
         }
-        assert_eq!(SYSTEMS[28].owner, Owner::Rust, "the countdown requests");
+        assert_eq!(SYSTEMS[28].owner(), Owner::Rust, "the countdown requests");
         assert!(!targets_of(&run).contains(&crate::countdown_requests::ENTRY));
         assert!(!targets_of(&run).contains(&crate::hs_update::ENTRY));
         assert!(!targets_of(&run).contains(&crate::ai_update::ENTRY));

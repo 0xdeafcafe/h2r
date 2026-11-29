@@ -2058,6 +2058,7 @@ dependencies = [
  "sim-havok",
  "sim-objects",
  "sim-sound",
+ "sim-world",
  "simd",
  "tags",
  "variants",
