@@ -430,6 +430,25 @@ fn an_idle_barrel_moves_to_firing_and_fires() {
 }
 
 #[test]
+fn a_barrel_that_fires_a_shot_heats_spins_and_raises_its_value() {
+    // `ff1b6..ff1b8`: `push edi; push ebx; mov byte [esp+1d], 1` sets
+    // `[S+15]`, the fired byte, before `102fb0`. The tick of a shot heats
+    // the barrel and raises its spin and value like any firing tick.
+    let b = barrels::Barrel { heat_up: 0.5, heat_down: 0.5, spin_up: 2.0, spin_down: 2.0, value_up: 1.0, value_down: 1.0, ..Default::default() };
+    let mut host = Fake { def: with_barrel(b), can_fire: true, ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x1a4 + 1, 1);
+    body.putf(0x1a4 + 0x10, 0.5);
+    body.putf(0x1a4 + 0x1c, 0.25);
+    body.putf(0x1a4 + 0x20, 1.0);
+    run(&mut host, &mut body);
+    assert!(host.calls.contains(&"102fb0 0".to_string()), "{:?}", host.calls);
+    assert_eq!(body.bf(0x1a4 + 0x10), 0.75, "the heat rises by heat_up × the tick");
+    assert_eq!(body.bf(0x1a4 + 0x20), 2.0, "the spin rises by spin_up × the tick");
+    assert!(body.bf(0x1a4 + 0x1c) > 0.25, "the value rises");
+}
+
+#[test]
 fn an_unstarted_idle_barrel_asks_1023d0_with_its_own_index() {
     // Two barrels, neither started: each idle one calls `1023d0` with its
     // index in `eax` (`ff14c`), which the callee scales by `ec`.
