@@ -13,9 +13,11 @@ the three evaluation wrappers `0x00279d80` (plain frame), `0x00279e40`
 them: `2798a0`, the ~60 per-node evaluators `27a6e0..28c090`, every codec
 function and the codec table dispatch at `1c73a8`. Their callers have
 resolved the resource (the 12-byte view built by `1ddb40`), so the boundary
-makes no resource-cache calls and calls no guest code. Slice 1d owns `1c6f60`
-and the preload at `1dd9d0`. Cache request and get (`1236f0`, `1237e0`) and
-`1dd630` (with its RNG draw at `1dd6e1`) stay guest.
+makes no resource-cache calls and calls no guest code.
+
+Slice 1d owns `1c6f60`
+and the preload at `1dd9d0`. The manager owns cache request and get
+(`1236f0`, `1237e0`). The RNG path at `1dd630` calls `1dd6e1`.
 
 | Crate or file | Holds |
 |---|---|

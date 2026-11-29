@@ -3,7 +3,8 @@
 use super::{Bus, CLIPS};
 use crate::sim_native::Memory;
 use ::sim_anim::graph_resolve::{CLIP_BYTES, Dependencies};
-use runtime::{Guest, WatchId};
+use super::super::watch::Watch;
+use runtime::Guest;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -31,12 +32,6 @@ impl Block {
 }
 
 #[derive(Default)]
-struct Watch {
-    sim_epoch: u64,
-    subscription: Option<((u64, u64), WatchId)>,
-}
-
-#[derive(Default)]
 struct Cache<T> {
     watch: Watch,
     tables: T,
@@ -50,27 +45,6 @@ static CLIPS_CACHE: LazyLock<Mutex<Cache<HashMap<(u32, u32), Arc<Dependencies>>>
 /// data across calls; the guest write watch governs the lifetime of each copy.
 #[derive(Default)]
 pub struct GraphNames(Cache<HashMap<Block, Box<[i32]>>>);
-
-impl Watch {
-    fn refresh(&mut self, ram: &mut Guest, owner_name: &'static str, full: bool) -> (WatchId, bool) {
-        let epoch = ram.write_watch_epoch();
-        let sim_epoch = sim_core::epoch::SIM.get();
-        if let Some((old, id)) = self.subscription
-            && old == epoch && self.sim_epoch == sim_epoch && !full && !ram.has_dirty(id)
-        {
-            return (id, false);
-        }
-        for (id, owner) in ram.write_watch_owners() {
-            if owner == owner_name {
-                ram.unsubscribe_writes(id);
-            }
-        }
-        let id = ram.subscribe_writes(owner_name);
-        self.sim_epoch = sim_epoch;
-        self.subscription = Some((epoch, id));
-        (id, true)
-    }
-}
 
 impl GraphNames {
     pub(super) fn block(

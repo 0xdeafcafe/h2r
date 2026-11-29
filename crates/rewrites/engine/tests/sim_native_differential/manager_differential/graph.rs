@@ -28,7 +28,9 @@ fn graphs(mem: &mut FlatMemory) {
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
-    overlay_cases(h);
+    for (entry, offset) in [(0x1db170, 4), (0x1dbc80, 12)] {
+        lookup_cases(h, entry, offset);
+    }
     for seed in 0..4 {
         h.case(0x1dd4c0, seed, |c, m| {
             graphs(m);
@@ -212,7 +214,7 @@ pub(super) fn cases(h: &mut Harness<'_>) {
 
 /// Each graph contains exact and wildcard names at all three levels.
 /// Requests visit all five dependency paths in both graphs twice.
-fn overlay_tree(mem: &mut FlatMemory, graph: u32, tree: u32, only_any_overlay: bool) {
+fn lookup_tree(mem: &mut FlatMemory, graph: u32, tree: u32, only_any_overlay: bool, offset: u32) {
     const ANY: u32 = 0x0300_00d9;
     word(mem, graph + 0xb0, RESOURCES);
     word(mem, graph + 0x34, 2);
@@ -233,8 +235,8 @@ fn overlay_tree(mem: &mut FlatMemory, graph: u32, tree: u32, only_any_overlay: b
                 let kind = types + type_index as u32 * 0x34;
                 let overlay = tree + 0x400;
                 word(mem, kind, type_name);
-                word(mem, kind + 0xc, u32::from(!only_any_overlay || type_name == ANY));
-                word(mem, kind + 0x10, overlay);
+                word(mem, kind + offset, u32::from(!only_any_overlay || type_name == ANY));
+                word(mem, kind + offset + 4, overlay);
                 word(mem, overlay, 4);
                 word(mem, overlay + 4, 0x0002_ffff);
                 word(mem, kind + 0x24, 2);
@@ -246,7 +248,7 @@ fn overlay_tree(mem: &mut FlatMemory, graph: u32, tree: u32, only_any_overlay: b
     }
 }
 
-fn overlay_cases(h: &mut Harness<'_>) {
+fn lookup_cases(h: &mut Harness<'_>, entry: u32, offset: u32) {
     const ANY: u32 = 0x0300_00d9;
     for (seed, class, kind, wildcard_type) in [
         (0, 2, 3, false),
@@ -255,10 +257,10 @@ fn overlay_cases(h: &mut Harness<'_>) {
         (3, 2, 99, true),
     ] {
         let mut requests = 0;
-        let mem = h.overlay_case(seed, |c, m| {
+        let mem = h.lookup_case(entry, seed, |c, m| {
             graphs(m);
-            overlay_tree(m, GRAPH, DATA + 0x8000, wildcard_type);
-            overlay_tree(m, PARENT, DATA + 0x9000, false);
+            lookup_tree(m, GRAPH, DATA + 0x8000, wildcard_type, offset);
+            lookup_tree(m, PARENT, DATA + 0x9000, false, offset);
             m.bytes[(RESOURCES + 0x10) as usize] = 0;
             m.bytes[(RESOURCES + 20 + 0x10) as usize] = 1;
             m.bytes[0x510c20] = 0; // bypass the streaming cache for the clip
@@ -285,7 +287,7 @@ fn overlay_cases(h: &mut Harness<'_>) {
         }
     }
     // A wholly empty hierarchy exhausts the exact/any cursor.
-    let mem = h.overlay_case(4, |c, m| {
+    let mem = h.lookup_case(entry, 4, |c, m| {
         c.eax = 4;
         word(m, GRAPH + 0x34, 0);
         for (i, value) in [GRAPH, VIEW, 1, 2, 3, VIEW + 4, VIEW + 8, VIEW + 12].into_iter().enumerate() {

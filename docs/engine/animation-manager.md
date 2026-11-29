@@ -50,6 +50,12 @@ filter on object flags and playback direction. Each callback gets its
 own record in the guest frame. The dispatcher reloads the endpoints and
 reads subsequent records after the callback.
 
+The object consumer `bf600`
+routes sound, effect and biped events. The first-person callbacks `166d50`
+and `166d62` select a hand for the sound consumer `166cd1`. Its slot
+records the sound handle and current frame after playback starts.
+The World holds a decoded event payload while its source bytes are valid.
+
 Channel advance can write the packed clip at channel `+4`, playback flags
 at `+0x11`, event masks at
 `+0x14` and `+0x16`, and speed at `+0x18`. It checks the saved clip
@@ -104,13 +110,20 @@ the cache at `1237e0` and reads the live resource offset on return. The
 view stores interleave with register pops, so writes through an alias of
 the saved stack frame affect the returned registers.
 
-`1dbc80` resolves an overlay. Its typed path cursor (`2963f0`) tries
+Action lookup (`1db170`) searches weapon type +4 and overlay lookup
+(`1dbc80`) searches weapon type +12. Their typed path cursor (`2963f0`) tries
 exact names and `any` through the mode, weapon class and weapon type
-blocks. After finding the overlay it preloads the clip, then visits the
+blocks. After a match the lookup preloads the clip, then visits the
 requested and selected states in the local and inherited graphs.
 
-The cache request `1236f0` is a guest callout. The separate action lookup
-`1db170` also still runs in the lifted image.
+A request (`1236f0`) ages a resident entry or queues the resource. Get
+(`1237e0`) cancels a pending request, resolves or loads the entry and
+returns its data address.
+
+The World holds decoded resource handles, ages
+and block indices. Writes through aliases invalidate these projections.
+The cache still calls the datum services, block allocator, clock, I/O
+submission and thread wait services.
 
 The World holds decoded signed name blocks for `1dd560`
 (`manager/graph/lookup.rs`). A write through a physical alias, a new
@@ -129,7 +142,7 @@ and all fixture RAM, including bytes outside the predicted write set.
 For the six arm entries it also checks that predicting leaves RAM intact
 and compares the prediction to the lifted result.
 
-The `H2_XBE` overlay case follows both versions through the named
+The `H2_XBE` action and overlay differential follows both versions through the named
 searches and preload entry, stubbing the cache request at its call
 boundary. The pose and event cases also exercise callback edits to the
 pose mask and event records. The chained lookup case exercises a shared

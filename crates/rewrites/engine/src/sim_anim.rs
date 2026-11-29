@@ -902,6 +902,10 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
         manager::queries::GUEST_CALLS,
     ),
     (
+        "engine::sim_anim::manager::resource",
+        manager::resource::GUEST_CALLS,
+    ),
+    (
         "engine::sim_anim::manager::tracks::advance",
         manager::tracks::advance::GUEST_CALLS,
     ),
@@ -917,5 +921,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
         "engine::sim_anim::manager::upper",
         manager::upper::GUEST_CALLS,
     ),
+    ("engine::sim_anim::manager::consumers", manager::consumers::GUEST_CALLS),
+    ("engine::sim_anim::manager::resource_services", manager::resource_services::GUEST_CALLS),
     ("engine::sim_anim::palette", palette::GUEST_CALLS),
 ];

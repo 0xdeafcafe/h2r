@@ -7,6 +7,7 @@ pub(super) fn run(
     cpu: &mut CpuAbi,
     ctx: &mut ExecCtx,
     pc: u32,
+    entry: u32,
     name: &str,
 ) -> Result<TransferAbi, GuestFault> {
     let transfer = if pc == manager::GRAPH_RECORD {
@@ -14,6 +15,16 @@ pub(super) fn run(
         let mut ram = ctx.memory();
         let mut names = names.lock().unwrap_or_else(|e| e.into_inner());
         manager::run_graph_record(cpu, &mut ram, &mut names)
+    } else if manager::is_event_consumer(entry) {
+        let events = crate::world::animation_events();
+        let mut ram = ctx.memory();
+        let mut payloads = events.lock().unwrap_or_else(|e| e.into_inner());
+        manager::run_event_consumer(cpu, &mut ram, pc, &mut payloads)
+    } else if manager::uses_resource_state(entry) {
+        let resources = crate::world::animation_resources();
+        let mut ram = ctx.memory();
+        let mut state = resources.lock().unwrap_or_else(|e| e.into_inner());
+        manager::run_resource(cpu, &mut ram, pc, &mut state)
     } else {
         manager::run(cpu, &mut ctx.memory(), pc)
     };
@@ -78,7 +89,7 @@ mod tests {
         let before = counts();
         for _ in 0..8 {
             let mut cpu = entry;
-            let t = run(&mut cpu, &mut ctx, AFTER_CALLBACK, "graph view").unwrap();
+            let t = run(&mut cpu, &mut ctx, AFTER_CALLBACK, VIEW, "graph view").unwrap();
             assert_eq!(t, TransferAbi::call(RESOURCE, RETURN_TO));
             assert_eq!((cpu.esp, cpu.ecx, cpu.esi), (SP - 8, 0x35, 0x123456));
             assert_eq!(ctx.memory().u32(SP - 8).unwrap(), RETURN_TO);

@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 pub const GUEST_CALLS: &[u32] = &[RESOURCE_GET];
 
 const RESOURCE_GET: u32 = 0x1237e0;
+const ANIMATION_DATA: u32 = 0x1dd7c0;
 const ANIMATION_DATA_RETURN: u32 = 0x1dd830;
 const CACHE_ENTRIES: u32 = 0x4e3b48;
 
@@ -40,34 +41,40 @@ fn needs_worker(m: &Guest, record: u32) -> Result<bool, GuestFault> {
 
 pub(super) fn intercept_cold_reads(rt: &Runtime) -> ColdRead {
     let cold = ColdRead::default();
-    if let Some(original) = rt.resolve_original(RESOURCE_GET) {
+    let point = engine::sim_anim::manager::bodies()
+        .find(|b| b.entry == ANIMATION_DATA)
+        .expect("animation resource caller");
+    let origin = guest_layout::points::by_base(ANIMATION_DATA).unwrap_or(&point.point).name;
+    rt.edit_dispatch(|d| {
+        let resident = d.override_handler(RESOURCE_GET);
         let signal = Arc::clone(&cold);
-        rt.edit_dispatch(|d| {
-            d.register_override(
-                RESOURCE_GET,
-                "phantom: resident animation data",
-                move |cpu, ctx, selector| {
-                    let read = {
-                        let m = ctx.memory();
-                        if m.u32(cpu.esp)? == ANIMATION_DATA_RETURN && needs_worker(&m, cpu.eax)? {
-                            Some(AnimationRead {
-                                record: cpu.eax,
-                                animation: cpu.esi,
-                                owner: DatumHandle(m.u32(cpu.eax)?),
-                            })
-                        } else {
-                            None
-                        }
-                    };
-                    if let Some(read) = read {
-                        *signal.lock().unwrap_or_else(|e| e.into_inner()) = Some(read);
-                        return Ok(TransferAbi::stop(0));
+        d.register_override(
+            RESOURCE_GET,
+            "phantom: resident animation data",
+            move |cpu, ctx, selector| {
+                let read = {
+                    let m = ctx.runtime().memory();
+                    let caller = m.u32(cpu.esp)?;
+                    if needs_worker(&m, cpu.eax)? && (caller == ANIMATION_DATA_RETURN ||
+                        ctx.live_continuations().iter().any(|c|
+                            c.token == caller && c.origin == origin && c.target == RESOURCE_GET)) {
+                        Some(AnimationRead {
+                            record: cpu.eax,
+                            animation: cpu.esi,
+                            owner: DatumHandle(m.u32(cpu.eax)?),
+                        })
+                    } else {
+                        None
                     }
-                    Ok(original.invoke(cpu, ctx, selector))
-                },
-            );
-        });
-    }
+                };
+                if let Some(read) = read {
+                    *signal.lock().unwrap_or_else(|e| e.into_inner()) = Some(read);
+                    return Ok(TransferAbi::stop(0));
+                }
+                Ok(resident.as_ref().expect("phantom: native animation cache read").invoke(cpu, ctx, selector))
+            },
+        );
+    });
     cold
 }
 
@@ -202,18 +209,28 @@ mod tests {
             cpu.eax = RECORD;
             cpu.esp -= 4;
             m.set_u32(cpu.esp, NAME)?;
-            m.call(cpu, RESOURCE_GET, ANIMATION_DATA_RETURN)
+            if m.u32(RECORD + 12)? == u32::MAX {
+                return m.call(cpu, RESOURCE_GET, ANIMATION_DATA_RETURN);
+            }
+            drop(m);
+            let rt = ctx.runtime().clone();
+            ctx.call_guest_named(cpu, &mut rt.memory(), RESOURCE_GET, "ANIM_MANAGER_0x1dd7c0", |cpu, ctx| {
+                let mut m = ctx.memory();
+                let out = m.u32(cpu.esp + 16)?;
+                m.write(out, [cpu.eax as u8; ACTION_SIZE])?;
+                m.ret(cpu, 0)
+            })
         })
         .unwrap();
         d.register_resume(ANIMATION_DATA_RETURN, 0x186ab0, ANIMATION_DATA_RETURN)
             .unwrap();
-        d.register_generated_rust(RESOURCE_GET, |cpu, ctx, _| {
+        d.register_override(RESOURCE_GET, "native cache read", |cpu, ctx, _| {
             let m = ctx.memory();
             assert!(!needs_worker(&m, cpu.eax)?);
             cpu.eax = 42;
             m.ret(cpu, 4)
-        })
-        .unwrap();
+        });
+        d.mark_context_only(RESOURCE_GET);
         let rt = Runtime::new(g, d);
         for (handle, job, completed, fill, calls) in [
             (u32::MAX, u32::MAX, 0, true, 1),  // cold

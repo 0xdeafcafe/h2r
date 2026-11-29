@@ -228,11 +228,13 @@ const POSE_BODIES: [AnimBody; 3] = [
 // These manager bodies own their callout continuations and can run after
 // the corresponding retail text has been omitted from the lifted image.
 const MANAGER_CONTINUATIONS: &[u32] = &[
+    0xbf600, 0x1234a0, 0x123550, 0x1235b0, 0x123680, 0x1236f0, 0x1237a0, 0x1237e0,
+    0x123970, 0x1239d0, 0x166cd1, 0x166d50, 0x166d62,
     0x1c6440, 0x1c6470, 0x1c6560, 0x1c68c0, 0x1c69b0, 0x1c6bb0, 0x1c6e30, 0x1c6ea0,
     0x1c7380, 0x1c73a0, 0x1c7450,
     0x1cb0d0, 0x1cb3b0, 0x1cb520, 0x1cb5b0, 0x1cb5f0, 0x1cb680, 0x1cb710, 0x1cb9d0, 0x1cbdb0, 0x1cbde0,
     0x1cc260, 0x1cc2d0, 0x1ccba0, 0x1cd070, 0x1cd4e0, 0x1cd510, 0x1cdf00, 0x1ce110,
-    0x1d9320, 0x1dafc0, 0x1daff0, 0x1dbc80, 0x1dd4c0, manager::GRAPH_RECORD, 0x1dd7c0, 0x1dd840,
+    0x1d9320, 0x1dafc0, 0x1daff0, 0x1db170, 0x1dbc80, 0x1dd4c0, manager::GRAPH_RECORD, 0x1dd7c0, 0x1dd840,
     0x2963f0,
     0x279d80, 0x279e40, 0x27a060, 0x27a380,
 ];
@@ -314,7 +316,7 @@ fn run_manager(
     ctx: &mut ExecCtx,
     pc: u32,
 ) -> Result<TransferAbi, GuestFault> {
-    let transfer = manager_arm::run(cpu, ctx, pc, body.point.name)?;
+    let transfer = manager_arm::run(cpu, ctx, pc, body.point.base, body.point.name)?;
     crate::port_callout::finish(
         cpu, ctx, transfer, body.sites, body.point.name,
         move |cpu, ctx, site| run_manager(body, cpu, ctx, site),

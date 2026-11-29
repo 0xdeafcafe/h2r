@@ -49,19 +49,48 @@ pub(crate) mod final_channels;
 pub(crate) mod graph;
 pub use graph::GraphNames;
 pub const GRAPH_RECORD: u32 = 0x1dd560;
+pub(crate) mod consumers;
+pub use consumers::EventPayloads;
+
+pub fn is_event_consumer(entry: u32) -> bool {
+    matches!(entry, 0xbf600 | 0x166cd1 | 0x166d50 | 0x166d62)
+}
+
+/// Run the callback with its payload projection owned by the active World.
+pub fn run_event_consumer(
+    c: &mut CpuAbi, g: &mut Guest, pc: u32, payloads: &mut EventPayloads,
+) -> Result<Option<TransferAbi>, GuestFault> {
+    let Some(body) = lookup(pc).filter(|body| is_event_consumer(body.entry)) else { return Ok(None); };
+    segment::<128, _>(c, g, pc, body.entry..body.end, body.sites, |c, g, pc| {
+        g.allow_large_segment();
+        match body.entry {
+            0xbf600 => consumers::object_event_with(c, g, pc, Some(payloads)),
+            0x166cd1 => consumers::weapon_event_with(c, g, pc, Some(payloads)),
+            _ => (body.handler)(c, g, pc),
+        }
+    })
+}
+
 pub(crate) mod low;
 pub(crate) mod queries;
+pub(crate) mod resource;
+pub use resource::ResourceState;
+mod watch;
+pub(crate) mod resource_services;
 pub(crate) mod sampling;
 pub(crate) mod tracks;
 pub(crate) mod upper;
 
 static BODIES: LazyLock<Vec<&'static Body>> = LazyLock::new(|| {
     let mut rows: Vec<_> = [
+        consumers::BODIES,
         low::BODIES,
         upper::BODIES,
         sampling::BODIES,
         tracks::BODIES,
         queries::BODIES,
+        resource::BODIES,
+        resource_services::BODIES,
         actions::BODIES,
         channel_eval::BODIES,
         channel_select::BODIES,
@@ -130,6 +159,18 @@ pub fn run(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<Option<TransferAbi>
         return Ok(None);
     };
     run_body(body, c, g, pc)
+}
+
+/// Run the request, pending lookup or get with the World's resource records.
+pub fn run_resource(
+    c: &mut CpuAbi, g: &mut Guest, pc: u32, state: &mut ResourceState,
+) -> Result<Option<TransferAbi>, GuestFault> {
+    let Some(body) = lookup(pc) else { return Ok(None) };
+    resource::run_with(body, c, g, pc, state)
+}
+
+pub fn uses_resource_state(entry: u32) -> bool {
+    matches!(entry, 0x123680 | 0x1236f0 | 0x1237e0)
 }
 
 /// Run the named-block lookup with the graph data held by the World.
