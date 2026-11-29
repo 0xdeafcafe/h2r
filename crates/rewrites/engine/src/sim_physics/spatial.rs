@@ -1,15 +1,17 @@
 //! Sphere against a cluster portal. Reject by plane, then bounding sphere.
 //! Survivors are projected onto the dominant plane and tested against the
-//! portal polygon. The dominant-axis and polygon helpers are guest calls.
+//! portal polygon. The dominant-axis `0x00120850` and polygon `0x0023a160`
+//! helpers run in Rust here ([`dominant_axis`], [`polygon_test`]). They
+//! leave the registers, flags, x87 state and stack bytes the guest callees
+//! leave, behind the return addresses below.
 use super::*;
 use crate::light_constants::{Error, Sse, X87};
+use crate::sim_objects::sse::{self, Ss};
 use x87::abi::{arith_op, unary_op};
 
-pub(super) const SITES: [u32; 2] = [0x14a431, 0x14a52e];
-const DOMINANT_AXIS: u32 = 0x0012_0850;
-const POLYGON_TEST: u32 = 0x0023_a160;
-/// Guest functions the portal test calls.
-pub(super) const GUEST_CALLS: &[u32] = &[DOMINANT_AXIS, POLYGON_TEST];
+/// Where the guest callees return to in the portal test.
+const AXIS_RETURN: u32 = 0x14a431;
+const POLYGON_RETURN: u32 = 0x14a52e;
 const STRUCTURE_GLOBAL: u32 = 0x004e_033c;
 const PROJECTION_AXES: u32 = 0x0044_0b94;
 const SCRATCH_SIZE: u32 = 0x420;
@@ -58,16 +60,7 @@ fn leave(c: &mut CpuAbi, g: &Guest, hit: bool) -> Result<TransferAbi> {
     g.ret(c, 4)
 }
 
-pub(super) fn portal(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<TransferAbi> {
-    if pc == SITES[1] {
-        let hit = c.eax as u8 != 0;
-        c.esi = pop(c, g)?;
-        c.ebx = pop(c, g)?;
-        return leave(c, g, hit);
-    }
-    if pc == SITES[0] {
-        return project(c, g);
-    }
+pub(super) fn portal(c: &mut CpuAbi, g: &mut Guest, _pc: u32) -> Result<TransferAbi> {
     c.esp = c.esp.wrapping_sub(SCRATCH_SIZE);
     push(c, g, c.ebp)?;
     push(c, g, c.edi)?;
@@ -134,7 +127,152 @@ pub(super) fn portal(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<TransferA
     let base = g.u32(c.eax.wrapping_add(12))?;
     c.esi = arithmetic(c, base, c.ecx, false);
     c.eax = c.esi;
-    g.call(c, DOMINANT_AXIS, SITES[0])
+    push(c, g, AXIS_RETURN)?;
+    dominant_axis(c, g)?;
+    project(c, g)
+}
+
+fn magnitude(g: &Guest, x: &mut X87, at: u32) -> Result<u32> {
+    x.fld(g.u32(at)?).map_err(fp_error)?;
+    x.unary(unary_op::ABS).map_err(fp_error)?;
+    x.fstp_m32().map_err(fp_error)
+}
+
+/// `0x00120850` (`eax`: vector; `-> ax`): 2 when `|z|` is at least `|y|` and
+/// `|x|`, else 1 when `|y| >= |x|`, else 0. The call's return address is
+/// pushed; the `ret` pops it.
+fn dominant_axis(c: &mut CpuAbi, g: &mut Guest) -> Result<()> {
+    let entry = c.esp;
+    let frame = entry.wrapping_sub(12);
+    let vector = c.eax;
+    let mut x = load_fpu(c);
+    let abs_x = magnitude(g, &mut x, vector)?;
+    g.set_u32(frame.wrapping_add(8), abs_x)?;
+    let abs_y = magnitude(g, &mut x, vector.wrapping_add(4))?;
+    sse::load(c, 0, abs_x);
+    g.set_u32(frame.wrapping_add(4), abs_y)?;
+    let abs_z = magnitude(g, &mut x, vector.wrapping_add(8))?;
+    g.set_u32(frame, abs_z)?;
+    x.fld(g.u32(frame.wrapping_add(4))?).map_err(fp_error)?;
+    x.fld(g.u32(frame)?).map_err(fp_error)?;
+    let compare = x.fcomip(1).map_err(fp_error)?;
+    x.fstp_st(0).map_err(fp_error)?;
+    finish_fpu(c, g, x, 0x0012_087b, frame)?;
+    let mut axis = 0;
+    // `jb` on the x87 compare of |z| with |y|.
+    let mut y_next = compare & 1 != 0;
+    if !y_next {
+        sse::load(c, 1, abs_z);
+        if sse::comiss(c, abs_z, abs_x) & 1 == 0 {
+            axis = 2;
+        } else {
+            y_next = true;
+        }
+    }
+    if y_next {
+        sse::load(c, 1, abs_y);
+        axis = u32::from(sse::comiss(c, abs_y, abs_x) & 1 == 0);
+    }
+    c.eax = (c.eax & 0xffff_0000) | axis;
+    arithmetic(c, frame, 12, false);
+    c.esp = entry.wrapping_add(4);
+    Ok(())
+}
+
+/// `cmp r16, r16` flags.
+fn compare16(c: &mut CpuAbi, a: u16, b: u16) {
+    let v = a.wrapping_sub(b);
+    let flags = status(u32::from(v), 0x8000)
+        | u32::from(a < b)
+        | u32::from((a ^ b ^ v) & 0x10)
+        | u32::from((((a ^ b) & (a ^ v)) >> 4) & 0x800);
+    c.eflags = (c.eflags & !ARITH) | flags;
+    c.eflags_defined |= ARITH;
+}
+
+/// `0x0023a160` (`xmm0`: radius; `ecx`: 2D vertices, 8 bytes each; `edi`: the
+/// point; stack: the vertex count; `-> al`, `ret 4`): whether the circle at
+/// the point is inside every edge of the polygon. The return address and
+/// the count are pushed; the `ret` pops both.
+fn polygon_test(c: &mut CpuAbi, g: &mut Guest) -> Result<()> {
+    let entry = c.esp;
+    let raw_count = g.u16(entry.wrapping_add(4))?;
+    c.edx = (c.edx & 0xffff_0000) | u32::from(raw_count);
+    let (ebp, ebx, esi) = (c.ebp, c.ebx, c.esi);
+    push(c, g, ebp)?;
+    c.ebp = 0;
+    logic(c, u32::from(raw_count), 0x8000);
+    sse::movaps(c, 6, 0);
+    c.eax = byte(c.eax, 1);
+    sse::ss_reg(c, Ss::Mul, 6, 0);
+    let count = raw_count as i16;
+    if count <= 0 {
+        c.ebp = ebp;
+        c.esp = entry.wrapping_add(8);
+        return Ok(());
+    }
+    sse::zero(c, 5);
+    push(c, g, ebx)?;
+    c.ebx = i32::from(count) as u32;
+    push(c, g, esi)?;
+    let (vertices, point) = (c.ecx, c.edi);
+    let mut i: u16 = 0;
+    let outside = loop {
+        let at = i as i16 as i32 as u32;
+        c.eax = at;
+        let a = vertices.wrapping_add(at.wrapping_mul(8));
+        sse::load(c, 0, g.u32(point)?);
+        sse::ss(c, Ss::Sub, 0, g.u32(a)?);
+        sse::load(c, 3, g.u32(point.wrapping_add(4))?);
+        sse::ss(c, Ss::Sub, 3, g.u32(a.wrapping_add(4))?);
+        let next = at.wrapping_add(1);
+        c.esi = next;
+        c.edx = if next as i32 >= c.ebx as i32 { 0 } else { next };
+        let b = vertices.wrapping_add(c.edx.wrapping_mul(8));
+        sse::load(c, 1, g.u32(b)?);
+        sse::ss(c, Ss::Sub, 1, g.u32(a)?);
+        sse::load(c, 2, g.u32(b.wrapping_add(4))?);
+        sse::ss(c, Ss::Sub, 2, g.u32(a.wrapping_add(4))?);
+        c.esi = a.wrapping_add(4);
+        sse::movaps(c, 4, 1);
+        sse::movaps(c, 7, 2);
+        sse::ss_reg(c, Ss::Mul, 4, 1);
+        sse::ss_reg(c, Ss::Mul, 7, 2);
+        sse::ss_reg(c, Ss::Add, 4, 7);
+        sse::ucomiss(c, sse::lane0(c, 4), sse::lane0(c, 5));
+        sse::lahf(c);
+        logic(c, (c.eax >> 8) & 0x44, 0x80);
+        // `jnp` skips the edge when its length is ordered and zero.
+        if c.eflags & 4 != 0 {
+            sse::ss_reg(c, Ss::Mul, 0, 2);
+            sse::ss_reg(c, Ss::Mul, 3, 1);
+            sse::ss_reg(c, Ss::Sub, 0, 3);
+            // `jbe` skips an edge the point is not in front of.
+            if sse::comiss(c, sse::lane0(c, 0), sse::lane0(c, 5)) & 0x41 == 0 {
+                sse::movaps(c, 1, 0);
+                sse::ss_reg(c, Ss::Mul, 1, 0);
+                sse::ss_reg(c, Ss::Mul, 4, 6);
+                // `ja`: the circle is outside this edge.
+                if sse::comiss(c, sse::lane0(c, 1), sse::lane0(c, 4)) & 0x41 == 0 {
+                    break true;
+                }
+            }
+        }
+        i = i.wrapping_add(1);
+        compare16(c, i, raw_count);
+        if (i as i16) >= count {
+            break false;
+        }
+    };
+    if outside {
+        c.eax = byte(c.eax, 0);
+        logic(c, 0, 0x80);
+    } else {
+        c.eax = byte(c.eax, 1);
+    }
+    (c.esi, c.ebx, c.ebp) = (esi, ebx, ebp);
+    c.esp = entry.wrapping_add(8);
+    Ok(())
 }
 
 fn project(c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
@@ -198,5 +336,10 @@ fn project(c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
     logic(c, 0, 1 << 31);
     finish_fpu(c, g, x, 0x14a51f, sp.wrapping_add(20))?;
     c.mxcsr = s.mxcsr;
-    g.call(c, POLYGON_TEST, SITES[1])
+    push(c, g, POLYGON_RETURN)?;
+    polygon_test(c, g)?;
+    let hit = c.eax as u8 != 0;
+    c.esi = pop(c, g)?;
+    c.ebx = pop(c, g)?;
+    leave(c, g, hit)
 }

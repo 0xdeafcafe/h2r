@@ -147,7 +147,7 @@ pub const ORACLES: &[Port] = {
         port(&HAVOK_CLOSEST_QUERY, "oracle.havok_support_vertices", Mixed, support::SITES, support::vertices),
         port(&HAVOK_WELD_CONTACTS, "oracle.havok_weld", Weld, weld::SITES, weld::contacts),
         port(&OBJECT_SPATIAL_VISIT, "oracle.spatial_visit", Sse, &visit::SITES, visit::objects),
-        port(&OBJECT_SPATIAL_PORTAL, "oracle.spatial_portal", Mixed, &spatial::SITES, spatial::portal),
+        port(&OBJECT_SPATIAL_PORTAL, "oracle.spatial_portal", Mixed, &[], spatial::portal),
         port(&OBJECTS_PRE_PHYSICS, "oracle.objects_pre_physics", Integer, &objects::PRE_SITES, objects::pre),
         port(&OBJECTS_POST_PHYSICS, "oracle.objects_post_physics", Integer, &objects::POST_SITES, objects::post),
         port(&OBJECT_PRE_UPDATE, "oracle.object_pre_update", Integer, &object_update::PRE, object_update::pre),
@@ -254,7 +254,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_physics::unit_aim", unit_aim::GUEST_CALLS),
     ("engine::sim_physics::weapon_slots", weapon_slots::GUEST_CALLS),
     ("engine::sim_physics::world", world::GUEST_CALLS),
-    ("engine::sim_physics::spatial", spatial::GUEST_CALLS),
 ];
 
 /// Physics segments also installed by the object bodies in sim-native.
