@@ -229,7 +229,10 @@ is `UnitPart`, a `record!` record beside the core
 of the guest-memory `UnitView`. The unit update's typed systems
 (`sim-objects/src/unit_update/`) read and write it through a `UnitHost`
 that also carries their callouts; see [sim-world-design.md](sim-world-design.md),
-slice K1.
+slice K1. The live host is `sim_bridge::sim_units::UnitCalls`: the entry for
+`c6b30` imports the objects array into a table, writes the slots the
+systems changed before each callout (`scatter_slots`) and imports again
+after it, since a callee may write any object.
 
 `PoolMem` shows the table as guest memory (the objects global, the array
 header, headers, bitmap, and bodies at their real addresses) for the
