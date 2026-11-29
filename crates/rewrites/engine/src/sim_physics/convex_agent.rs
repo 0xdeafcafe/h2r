@@ -6,7 +6,8 @@
 //!
 //! Registers: eax is the agent's point-count address (`0x002eee48`), ecx
 //! the monitor head (`0x002eee58`), edx the agent's manager word
-//! (`0x002eee44`); ebx, ebp, esi and edi are restored, and esp is past the
+//! (`0x002eee44`), or the last point removal's eax and edx when the
+//! manifold held points, which the manager's removal takes out in Rust; ebx, ebp, esi and edi are restored, and esp is past the
 //! return and the four arguments. The arithmetic flags are scratch: the
 //! callers (the pair pass's `vt[+0x10]` calls, `0x002db5e0`) write before
 //! they test. The frame is below esp at the return. The x87 stack is empty
@@ -17,6 +18,7 @@ use super::answer::{Answer, Reg, callee_saved};
 use runtime::{CpuAbi, Guest};
 use sim_core::det;
 use sim_havok::convex::{self as model, Args, Fallback};
+use sim_havok::halo::calls::Halo;
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::Journal;
 
@@ -58,12 +60,16 @@ pub fn capture(cpu: &CpuAbi, g: &Guest) -> Result<Prediction, Fallback> {
     let view = View(g);
     let mut j = Journal::new(&view);
     let fpu = Fpu { mxcsr: cpu.mxcsr, control: cpu.x87.control };
-    let separated = model::process(&mut j, &a, fpu)?;
-    let mut regs = vec![
-        (Reg::Eax, a.agent.wrapping_add(model::field::POINTS)),
-        (Reg::Ecx, head),
-        (Reg::Edx, separated.manager),
-    ];
+    // The removals' frames lie below the call's own: dead at the return.
+    let frame = cpu.esp.wrapping_sub(0x200);
+    let mut calls = Halo::new(fpu);
+    let separated = match model::process_with(&mut j, &a, fpu, Some((&mut calls, frame))) {
+        Ok(s) => s,
+        // A removal the ports do not transcribe leaves the call to the guest.
+        Err(_) if calls.called => return Err(Fallback::Points),
+        Err(f) => return Err(f),
+    };
+    let mut regs = vec![(Reg::Eax, separated.eax), (Reg::Ecx, head), (Reg::Edx, separated.edx)];
     regs.extend(callee_saved(cpu));
     let answer = Answer::new(j.finish(), regs, end_sp, g).ok_or(Fallback::Memory)?;
     Ok(Prediction { answer, bound: separated.bound })

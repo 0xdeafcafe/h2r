@@ -70,11 +70,13 @@ pub struct Moved {
 /// the manifold back, leaves ecx and edx the guest sets and declines
 /// ([`Fallback::Commit`]).
 pub fn answer(j: &mut Journal, args: &PointArgs, fpu: Fpu) -> Result<Moved, Fallback> {
-    let mut calls = Halo { fpu };
-    match manifold::add_point(j, args, fpu, &mut calls) {
+    let mut calls = Halo::new(fpu);
+    let added = manifold::add_point(j, args, fpu, &mut calls);
+    match added {
         Ok(Added::Moved { slot, ecx, edx }) => Ok(Moved { slot, ecx, edx }),
         Ok(Added::Taken { count, id }) => Ok(Moved { slot: count, ecx: count, edx: id }),
         Ok(Added::Refused { .. } | Added::Cut { .. }) => Err(Fallback::Commit),
+        Err(_) if calls.called => Err(Fallback::Commit),
         Err(convex::Fallback::Float) => Err(Fallback::Float),
         Err(_) => Err(Fallback::Memory),
     }

@@ -371,8 +371,9 @@ pub fn contact_removal(j: &mut Journal, fpu: Fpu, event: u32) -> Result<(), Fall
 /// the point out of the constraint, and, when no properties remain, the
 /// world's remove (with its `+0x12c` byte held at `0`). eax is
 /// the properties count when any remain, else the address of the ID's
-/// stack slot (the guest's `out`).
-pub fn remove(j: &mut Journal, fpu: Fpu, manager: u32, id: u32, esp: u32) -> Result<u32, Fallback> {
+/// stack slot (the guest's `out`); edx is the island's `+0x18` after the
+/// point's sizes are taken back when properties remain, else the world.
+pub fn remove(j: &mut Journal, fpu: Fpu, manager: u32, id: u32, esp: u32) -> Result<(u32, u32), Fallback> {
     let world = word(j, manager.wrapping_add(8))?;
     let entity_b = word(j, manager.wrapping_add(0x20))?;
     let entity_a = word(j, manager.wrapping_add(0x1c))?;
@@ -392,7 +393,8 @@ pub fn remove(j: &mut Journal, fpu: Fpu, manager: u32, id: u32, esp: u32) -> Res
     remove_point(j, k, id)?;
     let properties = word(j, manager.wrapping_add(0xa4))?;
     if properties != 0 {
-        return Ok(properties);
+        let island = word(j, k.wrapping_add(0x14))?;
+        return Ok((properties, word(j, island.wrapping_add(0x18))?));
     }
     let world = word(j, manager.wrapping_add(8))?;
     let held = byte(j, world.wrapping_add(0x12c))?;
@@ -401,5 +403,5 @@ pub fn remove(j: &mut Journal, fpu: Fpu, manager: u32, id: u32, esp: u32) -> Res
     world_remove(j, fpu, world, out, k)?;
     let world = word(j, manager.wrapping_add(8))?;
     put_byte(j, world.wrapping_add(0x12c), held)?;
-    Ok(out)
+    Ok((out, world))
 }

@@ -19,6 +19,14 @@ pub const CONTACT_LISTENER: u32 = 0x0027_7a00;
 #[derive(Clone, Copy, Debug)]
 pub struct Halo {
     pub fpu: Fpu,
+    /// A manager call (the add or the removal) was made.
+    pub called: bool,
+}
+
+impl Halo {
+    pub fn new(fpu: Fpu) -> Self {
+        Self { fpu, called: false }
+    }
 }
 
 /// A port's decline as the commit's: a listener the ports do not
@@ -61,7 +69,7 @@ impl Calls for Halo {
     }
 
     fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<u32, commit::Fallback> {
-        removal::remove(j, self.fpu, manager, id, esp).map_err(commit_decline)
+        removal::remove(j, self.fpu, manager, id, esp).map(|(eax, _)| eax).map_err(commit_decline)
     }
 }
 
@@ -70,6 +78,7 @@ impl PointCalls for Halo {
     /// registers the caller does not own as zero: the words it saves are
     /// below the caller's stack pointer.
     fn add(&mut self, j: &mut Journal, manager: u32, args: [u32; 4], esp: u32) -> Result<u32, convex::Fallback> {
+        self.called = true;
         let vt = word(j, manager).map_err(point_decline)?;
         if word(j, vt.wrapping_add(4)).map_err(point_decline)? != commit::ADD {
             return Err(convex::Fallback::Memory);
@@ -97,11 +106,21 @@ impl PointCalls for Halo {
     }
 
     fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(), convex::Fallback> {
+        self.called = true;
         let vt = word(j, manager).map_err(point_decline)?;
         if word(j, vt.wrapping_add(8)).map_err(point_decline)? != removal::MANAGER_REMOVE {
             return Err(convex::Fallback::Memory);
         }
         removal::remove(j, self.fpu, manager, id, esp).map(|_| ()).map_err(point_decline)
+    }
+
+    fn remove_regs(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(u32, u32), convex::Fallback> {
+        self.called = true;
+        let vt = word(j, manager).map_err(point_decline)?;
+        if word(j, vt.wrapping_add(8)).map_err(point_decline)? != removal::MANAGER_REMOVE {
+            return Err(convex::Fallback::Memory);
+        }
+        removal::remove(j, self.fpu, manager, id, esp).map_err(point_decline)
     }
 }
 

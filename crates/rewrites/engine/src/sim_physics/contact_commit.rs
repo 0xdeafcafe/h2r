@@ -162,7 +162,7 @@ pub fn capture_call(cpu: &CpuAbi, g: &Guest) -> Result<Whole, Fallback> {
     let view = View(g);
     let mut j = Journal::new(&view);
     let fpu = Fpu { mxcsr: cpu.mxcsr, control: cpu.x87.control };
-    let committed = model::add(&mut j, &args, fpu, &mut Halo { fpu })?;
+    let committed = model::add(&mut j, &args, fpu, &mut Halo::new(fpu))?;
     let mut regs = match committed {
         Committed::Added { eax, ecx, edx } | Committed::Full { eax, ecx, edx } => {
             vec![(Reg::Eax, eax), (Reg::Ecx, ecx), (Reg::Edx, edx)]
