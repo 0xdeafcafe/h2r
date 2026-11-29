@@ -456,6 +456,11 @@ fn run_configured(
     } else {
         live_glue::install_configured(&loaded.runtime, &k, live, None, map_gate.clone(), publisher)?
     };
+    // No Live: the boundary still answers XOnline and XNet, offline, so the
+    // lift can leave both libraries out (`host_answers`).
+    if _live.is_none() {
+        live_glue::install_offline(&loaded.runtime)?;
+    }
     let mut film_path = host.film_out.take().or_else(|| {
         std::env::var_os("H2_FILM_OUT").filter(|p| !p.is_empty()).map(PathBuf::from)
     });

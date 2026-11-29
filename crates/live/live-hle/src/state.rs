@@ -1803,7 +1803,9 @@ impl State {
             );
         }
         match op {
-            Link => return Ok(crate::PHY_LINK),
+            // A boot with Live off reads the cable as out, the answer of
+            // a console with no network ([`crate::register_entries`]).
+            Link => return Ok(if self.config.enabled { crate::PHY_LINK } else { 0 }),
             NetStartup => {
                 if a[0] != 0 {
                     m.check(a[0], 12, Access::Read, 1)?;

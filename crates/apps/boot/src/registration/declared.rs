@@ -3,8 +3,9 @@
 //! "Library cuts"). Each address counts only while its library (XOnline,
 //! XNet) is cut, so the set changes nothing for a library that stays.
 //!
-//! Audited against the prune report's `inbound` rows for XOnline and XNet;
-//! the same page lists what is still unanswered.
+//! Audited against the prune report's `inbound` rows for XOnline and XNet:
+//! with these answered, the only rows left are edges between the two
+//! libraries and a D3D body, which go once those are cut.
 
 use std::collections::BTreeSet;
 
@@ -28,18 +29,37 @@ pub(super) const COINCIDENT_OWNERS: [u32; 15] = [
     0x003b_fe71, 0x003c_02af, 0x003c_04ed, 0x003d_00de, 0x003c_ff82, 0x003d_0003, 0x003d_ffcc,
 ];
 
+/// The code pointers in `XON_RD` (`0x56ade0`, 8,616 bytes), XOnline's own
+/// read-only data: the message and handler tables its functions index. Each
+/// word lands on a function of XOnline. The words are read only by XOnline
+/// code: no code outside the library names an address in the section (the
+/// five `.text` byte runs that hold one are the displacement of a `call`,
+/// not an operand), and the 51 `.data` words that point into it lie in
+/// `0x4653c0..0x466d50`, which only XOnline names. They cannot be marked as
+/// the section's own (`Library::data`) for that reason; they are declared
+/// instead, and count only while XOnline is cut.
+pub(super) const XON_RD_WORDS: [u32; 21] = [
+    0x003b_c2e1, 0x003b_c77a, 0x003b_c8a6, 0x003b_caa1, 0x003b_d2c8, 0x003b_d402, 0x003b_d5bc, 0x003b_d60e,
+    0x003b_d660, 0x003b_d6b2, 0x003b_d973, 0x003b_da51, 0x003b_db6c, 0x003b_dcef, 0x003b_df6b, 0x003b_e3d9,
+    0x003b_e58d, 0x003b_e9ed, 0x003b_ebd8, 0x003b_ebf2, 0x003b_ec3c,
+];
+
 /// Every entry address the host answers, for [`emit::pruned::Replaced::declared`]:
 ///
-/// - each `live_hle::entries::ENTRIES` address: the Live boundary installs a
-///   runtime override there (`live_hle::register`), so a call lands in Rust;
-/// - the `.XTLID` words and the coincident data words above, which no call
-///   reaches.
+/// - each `live_hle::entries::ENTRIES` address and each
+///   `live_hle::LIBRARY_ANSWERS` address: the Live boundary installs a
+///   runtime override there (`live_hle::register_entries`, in every boot),
+///   so a call lands in Rust;
+/// - the `.XTLID` words, the `XON_RD` words and the coincident data words
+///   above, which no call reaches.
 #[cfg(test)]
 pub(super) fn declared() -> BTreeSet<u32> {
     live_hle::entries::ENTRIES
         .iter()
         .map(|e| e.va)
+        .chain(live_hle::LIBRARY_ANSWERS.iter().map(|&(va, _)| va))
         .chain(XTLID_WORDS)
+        .chain(XON_RD_WORDS)
         .chain(COINCIDENT_OWNERS)
         .collect()
 }
@@ -54,12 +74,15 @@ mod tests {
         for e in live_hle::entries::ENTRIES {
             assert!(declared.contains(&e.va), "{} ({:#010x})", e.name, e.va);
         }
+        for &(va, name) in live_hle::LIBRARY_ANSWERS {
+            assert!(declared.contains(&va), "{name} ({va:#010x})");
+        }
     }
 
     #[test]
     fn the_data_lists_name_library_code() {
         // XOnline starts at `0x3a0620`, XNet ends at `0x3e0400`.
-        for a in XTLID_WORDS.iter().chain(&COINCIDENT_OWNERS) {
+        for a in XTLID_WORDS.iter().chain(&COINCIDENT_OWNERS).chain(&XON_RD_WORDS) {
             assert!((0x003a_0620..0x003e_0400).contains(a), "{a:#010x}");
         }
     }

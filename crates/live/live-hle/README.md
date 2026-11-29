@@ -23,8 +23,11 @@ endpoint. `Hle::with_address` supplies an explicit endpoint, while
 `Hle::with_network` also selects local discovery peers. Create one Hle per
 Runtime, call `register` on its Dispatch before execution, and configure the
 kernel's `ConsoleConfig::phy_link` when enabled. Boot's `live_glue::install`
-does both and reads the optional host-network environment settings. Disabled
-configuration installs nothing.
+does both and reads the optional host-network environment settings. `register`
+with a disabled configuration installs nothing; a boot with Live off instead
+calls `register_entries` over a disabled Hle (`live_glue::install_offline`), so
+the boundary answers offline (no user, link out) and the lift leaves XOnline
+and XNet out.
 
 Calls use checked guest memory and stdcall cleanup. No guest-memory or HLE lock
 is retained across socket waits. Socket failures use guest-thread Winsock last
