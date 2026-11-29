@@ -429,16 +429,16 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_OPEN,
-        "Open a document: a map of the source (or a .map path), a package, a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
-        r#"{"map?":"string","path?":"string","package?":"string","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
-        r#"{"doc":"string","name":"string|null","log":"[string]"}"#,
+        "Open a document: a map of the source (or a .map path), a package, a project (built and written as project.build does, then its output opened; the map's edits are then lines in the project's own edit file <data>/workspace/edits/<name>.yaml), a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
+        r#"{"map?":"string","path?":"string","package?":"string","project?":"string (a map's name, or a package directory with one map item)","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
+        r#"{"doc":"string","name":"string|null","log":"[string]","project?":"{name,edit_file,dir,map_id,file,unchanged}"}"#,
         r#"{"map":"example"}"#,
     ),
     def(
         m::DOC_SAVE,
-        "Save a variant, rules script or playlist as an item of the edit target (NO_TARGET when unset). Save a map to its destination or record its edit lines in the edit target",
+        "Save a variant, rules script or playlist as an item of the edit target (NO_TARGET when unset). Save a map to its destination or record its edit lines in the edit target (a project's build: in the project's own edit file)",
         r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)"}"#,
-        r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
+        r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","project?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(

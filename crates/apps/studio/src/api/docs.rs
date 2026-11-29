@@ -323,17 +323,48 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
 
 fn open(app: &mut App, p: &P) -> Reply {
     let discard = p.bool("discard")?;
-    let given: Vec<&str> = ["map", "path", "package", "variant", "playlists"]
+    let given: Vec<&str> = ["map", "path", "package", "project", "variant", "playlists"]
         .into_iter()
         .filter(|k| p.has(k))
         .collect();
     let [what] = given[..] else {
         return Err(err(
             code::INVALID_PARAMS,
-            "doc.open takes one of map, path, package, variant, playlists",
+            "doc.open takes one of map, path, package, project, variant, playlists",
         ));
     };
+    let mut project = None;
     let (doc, log) = match what {
+        // The project built and written, its output opened, and the map's
+        // edits sent to the project's own edit file
+        // (docs/editor/tag-workspace.md, "Interfaces").
+        "project" => {
+            if app.tool_dirty(ToolKind::Scenario) && !discard {
+                return Err(err(
+                    code::UNSAVED,
+                    "the map has unsaved edits: save them, or pass \"discard\": true",
+                ));
+            }
+            let roots = app.project_roots();
+            let made = super::projects::build_and_write(&roots, p)?;
+            let path = Path::new(&made.wrote.dir).join(&made.wrote.file);
+            let log = run(app, Action::OpenSource(path), discard)?;
+            if is_open(app, ToolKind::Scenario) {
+                let name = made.file.project.name.clone();
+                let edit_file = app
+                    .edit_into_project(&name)
+                    .map_err(|e| err(code::FAILED, e))?;
+                project = Some(json!({
+                    "name": name,
+                    "edit_file": edit_file,
+                    "dir": made.wrote.dir,
+                    "map_id": made.wrote.map_id,
+                    "file": made.wrote.file,
+                    "unchanged": made.wrote.unchanged,
+                }));
+            }
+            (ToolKind::Scenario, log)
+        }
         "map" => {
             let name = p.str("map")?;
             if !app.maps().iter().any(|m| m == name) {
@@ -430,7 +461,11 @@ fn open(app: &mut App, p: &P) -> Reply {
             format!("{} did not open: {}", doc_name(doc), log.join("; ")),
         ));
     }
-    Ok(json!({ "doc": doc_name(doc), "name": name_of(app, doc), "log": log }))
+    let mut out = json!({ "doc": doc_name(doc), "name": name_of(app, doc), "log": log });
+    if let Some(project) = project {
+        out["project"] = project;
+    }
+    Ok(out)
 }
 
 pub fn game_type(t: &str) -> Result<GameType, RpcError> {
@@ -495,6 +530,9 @@ fn save(app: &mut App, t: ToolKind) -> Reply {
                 })),
                 SaveTarget::EditTarget(Some(id)) => Ok(json!({
                     "saved": true, "edit_target": id, "log": log,
+                })),
+                SaveTarget::Project { name, file } => Ok(json!({
+                    "saved": true, "project": name, "path": file.display().to_string(), "log": log,
                 })),
                 SaveTarget::EditTarget(None) => Err(err(
                     code::NO_TARGET,

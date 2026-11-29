@@ -1,7 +1,7 @@
 # The tag workspace: Studio as the whole tools suite
 
-Status: In progress. Built: the tag repository and its extraction versions ([tag-repo.md](../formats/tag-repo.md)); Studio's first start (W3: the start page, `workspace.*`, the game's `maps.load` rescan); edit files over the tree, the layers with the authored layer, projects (a package's `map` item) and the build of a project into its map package, `onto` adding new tags, with the stage as its first kit (`project.*`, `edits.*`, `h2 tags project`, `h2 tags edits`). Not built: Studio's save writing edit lines and `doc.open {project}` (W5's journal), `project.play`, import layers' store (W9), the incremental cache (W6), `ContentKit` (W4). None of the built parts has run on the disc yet. "Open questions" records the owner's decisions.
-Code: `crates/formats/tags/src/repo` (the tree, extraction, closure, `to_tag_set`, `onto_retail_adding`), `crates/tools/workspace/src/{edits.rs, layer.rs, authored.rs, project.rs, project_build.rs, maps.rs}` (edit files, layers, the authored layer, projects, the build, the `map` item), `crates/tools/workspace/src/stage/project_kit.rs` (the stage as a kit), `crates/apps/studio/src/api/{workspace.rs, projects.rs}` (`workspace.*`, `project.*`, `edits.*`), `crates/apps/h2-tools/src/{tag_repo_cmd.rs, tag_project_cmd.rs}` (`h2 tags`). Tests: `crates/formats/tags/src/repo/tests.rs`, `crates/tools/workspace/src/{tests.rs, edits_tests.rs, project_tests.rs}`, `crates/apps/studio/src/api/tests.rs` (`projects_and_edit_files_resolve_over_an_invented_tree`), `crates/formats/tags/tests/tag_repo.rs` (`#[ignore]`, the disc).
+Status: In progress. Built: the tag repository and its extraction versions ([tag-repo.md](../formats/tag-repo.md)); Studio's first start (W3: the start page, `workspace.*`, the game's `maps.load` rescan); edit files over the tree, the layers with the authored layer, projects (a package's `map` item) and the build of a project into its map package, `onto` adding new tags, with the stage as its first kit (`project.*`, `edits.*`, `h2 tags project`, `h2 tags edits`); `doc.open {project}` with the map's edits written as lines in the project's own edit file, and `project.play`. Not built: a save that also rebuilds, import layers' store (W9), the incremental cache (W6), `ContentKit` (W4). None of the built parts has run on the disc yet. "Open questions" records the owner's decisions.
+Code: `crates/formats/tags/src/repo` (the tree, extraction, closure, `to_tag_set`, `onto_retail_adding`), `crates/tools/workspace/src/{edits.rs, layer.rs, authored.rs, project.rs, project_build.rs, maps.rs}` (edit files, layers, the authored layer, projects, the build, the `map` item), `crates/tools/workspace/src/stage/project_kit.rs` (the stage as a kit), `crates/apps/studio/src/api/{workspace.rs, projects.rs, docs.rs}` (`workspace.*`, `project.*`, `edits.*`, `doc.open {project}`), `crates/apps/studio/src/app/edit_target.rs` (a project's edit lines), `crates/apps/h2-tools/src/{tag_repo_cmd.rs, tag_project_cmd.rs}` (`h2 tags`). Tests: `crates/formats/tags/src/repo/tests.rs`, `crates/tools/workspace/src/{tests.rs, edits_tests.rs, project_tests.rs}`, `crates/apps/studio/src/api/tests.rs` (`projects_and_edit_files_resolve_over_an_invented_tree`, `doc_open_project_opens_the_build_and_edits_are_its_edit_lines`, `project_play_needs_a_game_and_loads_the_build_by_its_map_id`), `crates/formats/tags/tests/tag_repo.rs` (`#[ignore]`, the disc).
 Switch: none.
 
 Studio is the one tool for content: it edits levels (the scenario tool),
@@ -40,8 +40,7 @@ on the map being edited. "Build slices" orders the slices of all five.
 | Layers, projects, the build | `workspace::project` (`Roots`, `open_stack`, `load`), `workspace::project_build` (`Kit`, `build`, `write`) | built; invented trees, not run on the disc |
 | Our own tags as a layer | `workspace::authored` (`make`, `keep`): the `tag` items a map takes, generated under `<data>/workspace/generated/` | built; invented trees |
 
-What is missing: Studio's save writing edit lines, Studio opening a
-project instead of a map, import layers' store, the kits other than the
+What is missing: a save that also rebuilds, import layers' store, the kits other than the
 stage as steps, and a build fast enough to run on every save.
 
 ## How it works
@@ -182,6 +181,19 @@ Studio's document stays what it is, an open map with a journal and
 undo. What changes is what a save writes: the journal as edit lines in
 the project's edit file, then a build. The scenario tool's placement
 edits are edit lines on the `scnr`.
+
+`doc.open {project}` builds and writes the project, opens the output as
+the map, and sends the map's edits to the project's own edit file
+(`<data>/workspace/edits/<name>.yaml`, `app/edit_target.rs`):
+
+| Tag | Its lines in the file after each edit, undo and save |
+|---|---|
+| not changed in this session | as the file has them |
+| changed | the file's lines from when the build opened, with the document's `set` lines in place of those for the same fields |
+
+The build already holds the file's lines, so an undo back to the build's
+bytes leaves the lines it was made with. Opening another map ends it. A
+save writes the lines; it does not build yet.
 
 ### Projects
 
@@ -361,8 +373,8 @@ Studio ([agent-api.md](agent-api.md)):
 | `edits.list` | read | every edit file, Git then local, with entries, tags and problems |
 | `edits.check` | read | `{project}`: every edit applied once; problems with file, line and tag; overrides |
 | `edits.set` | act | `{file, tag, path, value, project?}` writes one set line into a local file |
-| `project.play` | act | builds, then loads the output in the paired game (not built) |
-| `doc.open {project}` | act | opens a project's last build as the document; saves write edit lines (not built, W5) |
+| `project.play` | act | `{project}`: refused with no paired game before anything is built; builds and writes, then the game's `maps.load {map_id}`; `{dir, map_id, file, unchanged, took_ms, game}` |
+| `doc.open {project}` | act | builds and writes the project, opens the output as the map; every edit, undo and save writes the map's changes as lines in `<data>/workspace/edits/<name>.yaml` (`App::edit_into_project`, `sync_edit_lines`) |
 | `import.model`, `import.bitmap`, `import.sound` | act | an importer on a source file, into the authored layer (`import.bitmap` and `import.sound` are built) |
 
 The CLI, over the same crate: `h2 tags extract --update`, `h2 tags

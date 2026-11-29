@@ -132,6 +132,7 @@ pub mod method {
     pub const PROJECT_LIST: &str = "project.list";
     pub const PROJECT_READ: &str = "project.read";
     pub const PROJECT_BUILD: &str = "project.build";
+    pub const PROJECT_PLAY: &str = "project.play";
     pub const EDITS_LIST: &str = "edits.list";
     pub const EDITS_CHECK: &str = "edits.check";
     pub const EDITS_SET: &str = "edits.set";
