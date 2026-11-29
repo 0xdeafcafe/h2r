@@ -612,6 +612,18 @@ points! { ALL;
     AI_MELEE_LEAP_ENTER @ 0x001a_b380: [fn(actor: stack 0, state: stack 1) -> al ret 8]; "docs/halo1/ai.md";
     /// Dispatches the global vocalization stimulus and its two participants.
     AI_DIALOGUE_STIMULUS @ 0x0020_ba60: [fn(event: stack 0, speaker: stack 1, object: stack 2, relation: stack 3, other: stack 4, context: stack 5) -> al ret 24]; "docs/halo1/ai.md";
+    // The AI's functions the guest calls from outside the AI, ported in `sim-ai`
+    // (`sim_bridge::sim_ai_entries` installs them).
+    /// Whether `1ca2d0` with the flag finds an actor.
+    AI_ACTOR_FOUND @ 0x001c_a670: [fn() -> al ret 0]; "docs/engine/ai-port-plan.md";
+    /// Whether the actor's command script has a positive timer in state 0 or 1; the float goes to `out`.
+    AI_SCRIPT_TIMER @ 0x0025_aad0: [fn(actor: eax, out: stack 0) -> al ret 4]; "docs/engine/ai-port-plan.md";
+    /// The actor reports its target to the unit and the player slot.
+    AI_TARGET_REPORT @ 0x0025_c050: [fn(player: eax, actor: ecx) ret 0]; "docs/engine/ai-port-plan.md";
+    /// The actor's prop reference to an object, none when there is none.
+    AI_PROP_REF_OF @ 0x0025_d770: [fn(actor: eax, object: stack 0) -> eax ret 4]; "docs/engine/ai-port-plan.md";
+    /// The clump's prop of an object, none when it has none.
+    AI_CLUMP_PROP @ 0x0026_b230: [fn(clump: ecx, object: edi) -> eax ret 0]; "docs/engine/ai-port-plan.md";
     /// Enters native postcombat behavior.
     AI_POSTCOMBAT_ENTER @ 0x001b_4240: [fn(actor: stack 0, state: stack 1) -> al ret 8]; "docs/halo1/ai.md";
     HS_CONVERSATION_MAP_DISPOSE @ 0x0020_9290: [fn() ret 0]; "docs/halo1/ai.md";

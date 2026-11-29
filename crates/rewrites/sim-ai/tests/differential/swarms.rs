@@ -3,7 +3,7 @@
 //! object store's).
 
 use sim_ai::case::{Case, Cmp, Fixture};
-use sim_ai::entry::{Args, Reg};
+use sim_ai::entry::{Args, Reg, Slot};
 use sim_ai::records::{Actor, Swarm};
 
 use crate::seed;
@@ -64,6 +64,17 @@ fn no_object_block(f: &mut Fixture) {
     seed::set_u32(f, object, 0x134, 1);
 }
 
+/// One swarm object with its block, the next-object link none, the block's point at (1, 2, 3).
+fn one_object(f: &mut Fixture) {
+    let actor = seed::swarm_actor(f, true);
+    let object = seed::swarm_object(f, actor);
+    let at = seed::SWARM_BLOCK as u32;
+    seed::set_u32(f, object, at + 0xc, u32::MAX);
+    for (i, v) in [1.0f32, 2.0, 3.0].into_iter().enumerate() {
+        seed::set_u32(f, object, at + 0x14 + 4 * i as u32, v.to_bits());
+    }
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -95,6 +106,8 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x28f700, "a swarm's tick", seed: swarm_and_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
         sim_ai::case!(0x28fd90, "drop a prop reference from a swarm", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Esi, 0), compare: [Objects]),
         sim_ai::case!(0x28ff90, "idle packet for an object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),
+        sim_ai::case!(0x28fb50, "a swarm with no object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_mem(Slot::Stack(0), &[0; 6]).with_stack(1, u32::MAX), compare: [Ret]),
+        sim_ai::case!(0x28fb50, "the one object, not the given one", seed: one_object, args: Args::none().with_reg(Reg::Ecx, 0).with_mem(Slot::Stack(0), &[0, 0, 0, 0, 0, 0]).with_stack(1, u32::MAX), compare: [Ret, Mem]),
         sim_ai::case!(0x290040, "idle packets for a swarm", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Swarms, Objects]),
     ]
 }

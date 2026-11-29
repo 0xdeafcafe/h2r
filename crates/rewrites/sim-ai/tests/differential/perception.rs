@@ -2,7 +2,8 @@
 
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
-use sim_ai::records::Actor;
+use super::seed;
+use sim_ai::records::{Actor, Clump, Prop, PropRef, Track};
 
 /// One actor, no command script, no clump, no prop references.
 fn lone(f: &mut Fixture) {
@@ -15,6 +16,88 @@ fn lone(f: &mut Fixture) {
     a.set_prop_refs(u32::MAX);
     a.set_team(-1);
     a.set_unit(u32::MAX);
+}
+
+/// `lone`, one prop (slot 0) and one reference to it (slot 0): kind 1, no track, no object, state 0.
+fn with_ref(f: &mut Fixture) {
+    lone(f);
+    f.ai.props.alloc(Prop::default()).expect("room");
+    let r = f.ai.prop_refs.alloc(PropRef::default()).expect("room");
+    let rr = f.ai.prop_refs.get_mut(r).expect("live");
+    rr.set_prop(0);
+    rr.set_track(u32::MAX);
+    rr.set_object(u32::MAX);
+    rr.set_next(u32::MAX);
+    rr.set_o18(1);
+}
+
+/// `with_ref`, with a track (slot 0) the reference holds and the actor chained to the reference.
+fn with_track(f: &mut Fixture) {
+    with_ref(f);
+    f.ai.tracks.alloc(Track::default()).expect("room");
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    let rr = f.ai.prop_refs.get_mut(r).expect("live");
+    rr.set_track(0);
+    rr.set_o24(3);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_prop_refs(0);
+}
+
+/// Three clusters, a fine audibility element (pairs 0-1, 0-2, 1-2: bits 0b101, bytes 0, 0xff, 7) and a coarse table.
+fn bsp_fine(f: &mut Fixture) {
+    use sim_ai::tags_l2::{BspSound, FineAudibility, Lane2Tags};
+    let fine = FineAudibility { near: 2.0, far: 40.0, bits: vec![0b101], distance: vec![0, 0xff, 7] };
+    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: Some(fine), coarse: Some(vec![0x00, 0x85, 0x03]) });
+}
+
+/// As `bsp_fine`, with no audibility element.
+fn bsp_coarse(f: &mut Fixture) {
+    use sim_ai::tags_l2::{BspSound, Lane2Tags};
+    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: None, coarse: Some(vec![0x00, 0x85, 0x03]) });
+}
+
+/// The handle of the first object a fresh fixture allocates.
+fn first_object() -> u32 {
+    seed::object(&mut Fixture::new(), 6, 0).raw()
+}
+
+/// `with_ref` and a clump (slot 0) whose first prop is the prop of the reference; the prop is object 5.
+fn with_clump(f: &mut Fixture) {
+    with_ref(f);
+    let p = f.ai.props.handle_at(0).expect("seeded");
+    let prop = f.ai.props.get_mut(p).expect("live");
+    prop.set_object(5);
+    prop.set_next(u32::MAX);
+    let c = f.ai.clumps.alloc(Clump::default()).expect("room");
+    f.ai.clumps.get_mut(c).expect("live").set_first_prop(0);
+}
+
+/// The tags `267550` to `267680` read: a character in slot 7 whose element float is 2.0, the globals floats
+/// 1.0 and 0.5, and the definition in slot 0 with `+0x238` 1.0.
+fn hold_tags(f: &mut Fixture) {
+    use sim_ai::tags::{AiTags, CharacterTag};
+    let tag = CharacterTag { general_f8: Some(2.0), ..CharacterTag::default() };
+    f.tags = AiTags::default().with_character(seed::CHAR, tag).with_hold(Some((1.0, 0.5))).with_definition_f238(0, 1.0);
+}
+
+/// `with_ref`, the actor with that character, the hold tags, and an object of kind 0 the reference holds.
+fn with_hold(f: &mut Fixture) {
+    with_ref(f);
+    hold_tags(f);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_character(seed::CHAR);
+    let o = seed::object(f, 0, 0);
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    f.ai.prop_refs.get_mut(r).expect("live").set_object(o.raw());
+    let p = f.ai.props.handle_at(0).expect("seeded");
+    f.ai.props.get_mut(p).expect("live").set_actor(0);
+}
+
+/// `with_clump`, the prop hostile (`+0x23`).
+fn with_hostile_clump(f: &mut Fixture) {
+    with_clump(f);
+    let p = f.ai.props.handle_at(0).expect("seeded");
+    f.ai.props.get_mut(p).expect("live").set_o23(1);
 }
 
 pub fn cases() -> Vec<Case> {
@@ -34,7 +117,58 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25c050, "no target reference", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Ecx, 0), compare: [Actors, PlayerSlots]),
         sim_ai::case!(0x25c3e0, "the empty observation", seed: |_| {}, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &[0; 27]), compare: [Mem]),
         sim_ai::case!(0x25c440, "the empty track block", seed: |_| {}, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &[0; 46]), compare: [Mem]),
-        sim_ai::case!(0x25c4e0, "reference with no track", seed: |_| {}, args: Args::none().with_reg(Reg::Eax, 0), compare: [Tracks, Props]),
+        sim_ai::case!(0x25c4e0, "reference with no track", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Tracks, Props]),
+        sim_ai::case!(0x25c780, "a reference held in an actor slot", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ebx, 0), compare: [Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25c820, "reference without a track", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [PropRefs, Tracks]),
+        sim_ai::case!(0x25c820, "reference with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25c860, "reference already at 3", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0), compare: [PropRefs, Tracks]),
+        sim_ai::case!(0x25cca0, "word is not 3", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25d510, "reference with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0), compare: [Tracks]),
+        sim_ai::case!(0x25d510, "no references", seed: lone, args: Args::none().with_reg(Reg::Eax, 0), compare: [Tracks]),
+        sim_ai::case!(0x25d580, "reference with a track", seed: with_track, args: Args::none().with_stack(0, 0), compare: [Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25d610, "prop not at state 1", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25d610, "prop at state 1, kind row 1", seed: |f| { with_ref(f); let p = f.ai.props.handle_at(0).expect("seeded"); f.ai.props.get_mut(p).expect("live").set_o4(1); }, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25d670, "no track: the prop's block", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25d690, "a track: its block", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25d700, "no track", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25d740, "a track", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25d770, "no references", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, u32::MAX), compare: [Ret]),
+        sim_ai::case!(0x25d970, "reference below 3", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x25d970, "reference at 3 with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x25d9b0, "no track", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25d9b0, "a track", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
+        sim_ai::case!(0x25da00, "reference below 3", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x25da00, "reference at 3 with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x25da40, "no track", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x25dac0, "reference with a track", seed: with_track, args: Args::none().with_stack(0, 0), compare: [Ret, Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25dd20, "the low byte", seed: |_| {}, args: Args::none().with_stack(0, 0x1234), compare: [Ret]),
+        sim_ai::case!(0x25dd30, "equal keys", seed: |_| {}, args: Args::none().with_stack(0, 7).with_stack(1, 7), compare: [Ret]),
+        sim_ai::case!(0x249c20, "the same cluster", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 1).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249c20, "a deafened pair", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 2).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249c20, "a clear pair", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249c20, "no element: the coarse top bit", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 1).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249d60, "the same cluster", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 1).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249d60, "byte 0xff", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 2).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249d60, "a byte between the bounds", seed: bsp_fine, args: Args::none().with_reg(Reg::Eax, 2).with_reg(Reg::Ecx, 1).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249d60, "no element: the coarse byte", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 0), compare: [Ret]),
+        sim_ai::case!(0x249ed0, "a pair, either order", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 2).with_reg(Reg::Ecx, 1).with_reg(Reg::Edi, 0), compare: [Ret]),
+        sim_ai::case!(0x249ed0, "the same cluster", seed: bsp_coarse, args: Args::none().with_reg(Reg::Eax, 1).with_reg(Reg::Ecx, 1).with_reg(Reg::Edi, 0), compare: [Ret]),
+        sim_ai::case!(0x26b230, "the clump's prop of the object", seed: with_clump, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Edi, 5), compare: [Ret]),
+        sim_ai::case!(0x26b230, "no prop of the object", seed: with_clump, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Edi, 6), compare: [Ret]),
+        sim_ai::case!(0x2641c0, "the actor's own block", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_mem(Slot::Reg(Reg::Ecx), &[0; 14]).with_mem(Slot::Stack(0), &[0; 3]), compare: [Ret, Mem]),
+        sim_ai::case!(0x2640c0, "an object without a parent", seed: |f| { seed::object(f, 6, 0); }, args: Args::none().with_mem(Slot::Reg(Reg::Edi), &[0; 14]).with_stack(0, first_object()), compare: [Mem]),
+        sim_ai::case!(0x263ed0, "no perception block for the character", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_mem(Slot::Reg(Reg::Ecx), &[0; 3]).with_mem(Slot::Reg(Reg::Edx), &[0; 14]).with_mem(Slot::Stack(0), &[u32::MAX, 0]).with_stack(1, 0).with_stack(2, 0), compare: [Ret]),
+        sim_ai::case!(0x25ac00, "an actor without a unit", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ebx, 0), compare: [Ret]),
+        sim_ai::case!(0x25af70, "a reference that is not the target", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),
+        sim_ai::case!(0x25ccd0, "an object, no view", seed: |f| { seed::object(f, 6, 0); }, args: Args::none().with_mem(Slot::Stack(0), &[0; 27]).with_stack(1, first_object()).with_stack(2, 0), compare: [Ret, Mem]),
+        sim_ai::case!(0x267550, "an actor over the globals float", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x2675b0, "a reference whose prop has an actor", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x2675f0, "a unit with an occupant", seed: with_hold, args: Args::none().with_reg(Reg::Eax, first_object()), compare: [Ret]),
+        sim_ai::case!(0x267680, "a reference to a biped", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
+        sim_ai::case!(0x26b7a0, "a hostile prop in a clump, first time", seed: with_hostile_clump, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_stack(0, 0).with_mem(Slot::Stack(1), &[0]).with_mem(Slot::Stack(2), &[0]).with_mem(Slot::Stack(3), &[0]), compare: [Ret, Mem, Props, Clumps]),
+        sim_ai::case!(0x26b7a0, "a prop that is not hostile", seed: with_clump, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_stack(0, 0).with_mem(Slot::Stack(1), &[0]).with_mem(Slot::Stack(2), &[0]).with_mem(Slot::Stack(3), &[0]), compare: [Ret, Mem, Props, Clumps]),
+        sim_ai::case!(0x25d810, "a none object", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_stack(0, 0).with_stack(1, 1), compare: [Ret]),
+        sim_ai::case!(0x25d810, "the actor's reference to its object", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 5).with_stack(0, 0).with_stack(1, 0), compare: [Ret, Props, PropRefs]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

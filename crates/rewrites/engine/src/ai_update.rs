@@ -27,6 +27,8 @@ pub mod actors;
 pub mod dialogue_queues;
 pub mod slot_updates;
 pub mod teardown;
+pub mod callees;
+pub mod row;
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x001c_83c0;

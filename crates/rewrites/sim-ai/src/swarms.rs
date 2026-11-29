@@ -30,6 +30,7 @@ pub const PORTS: &[Port] = &[
     (0x28f700, "swarms::f28f700"),
     (0x28fc50, "swarms::f28fc50"),
     (0x28fdf0, "swarms::f28fdf0"),
+    (0x28fb50, "swarms::f28fb50"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -749,4 +750,39 @@ pub fn f28fdf0(cx: &mut AiCx, swarm_raw: u32) {
         cx.obj_mut(object).set_field(foreign::block_word(block, 0x20), NONE);
         object = next;
     }
+}
+
+/// `28fb50` (`ecx` a swarm, stack 0 a pointer to a record whose three floats at `+0xc` are a point,
+/// stack 1 an object): the swarm's object nearest the point, none (all ones) when it has none. The
+/// squared distance (`z`, then `x`, then `y` added up) is scaled by 2.25 for an object whose swarm
+/// block has flag bit 0 and by 0.36 for the given object when it does not; the first object with the
+/// least scaled distance wins (a later one only when strictly below). An object without a block
+/// stops by name: retail reads the flag byte at address 0.
+pub fn f28fb50(cx: &mut AiCx, swarm_raw: u32, point_at: u32, preferred: u32) -> u32 {
+    let mut best = f32::from_bits(0x7f7f_ffff);
+    let mut found = NONE;
+    let point = [0xc, 0x10, 0x14].map(|o| f32::from_bits(cx.mem_u32(point_at.wrapping_add(o))));
+    let mut object = swarm(cx, swarm_raw).object();
+    while object != NONE {
+        let body = cx.obj(object);
+        let Some(block) = foreign::swarm_block(body) else {
+            panic!("sim-ai: swarm object {object:#x} has no block (0x28fb50 reads its flag byte at address 0)");
+        };
+        let next = body.field(foreign::block_word(block, 0xc));
+        let at = [0x14, 0x18, 0x1c].map(|o| body.field(foreign::block_at::<f32>(block, o)));
+        let flags = body.field(foreign::block_at::<u8>(block, 0));
+        let (dx, dy, dz) = (point[0] - at[0], point[1] - at[1], point[2] - at[2]);
+        let mut d = (dz * dz + dx * dx) + dy * dy;
+        if flags & 1 != 0 {
+            d *= f32::from_bits(0x4010_0000);
+        } else if object == preferred {
+            d *= f32::from_bits(0x3eb8_51ec);
+        }
+        if best > d {
+            best = d;
+            found = object;
+        }
+        object = next;
+    }
+    found
 }
