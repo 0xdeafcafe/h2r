@@ -17,6 +17,7 @@ use super::step::entry;
 use engine::sim_objects::{self as objects, Table};
 use guest_layout::entry::{self, Regs, Step};
 use guest_layout::points;
+use lifted::image::Image;
 use runtime::abi::{CALL, TransferAbi};
 use runtime::guest::{Guest, Permissions};
 use runtime::CpuAbi;
@@ -39,6 +40,8 @@ const OBJECT: u32 = 0xe200_0001;
 const TARGET: u32 = 0xe300_0002;
 const VELOCITY_ARGUMENT: u32 = 0x0060_4000;
 const NONE: u32 = u32::MAX;
+/// The retail code the register-level body marks its x87 instructions from.
+const CODE: u32 = 0x0020_0000;
 const BODY_LEN: usize = 0x1b0;
 
 struct Rng(u64);
@@ -71,11 +74,17 @@ fn image(seed: u64) -> Guest {
         r.next();
     }
     let mut g = Guest::new();
+    // The register-level body reads the retail code at each x87 instruction
+    // it marks (the opcode it leaves in the environment): the image's code.
+    if let Some(image) = Image::get() {
+        let code = CODE.min(image.ram.bytes.len() as u32);
+        g.map_zeroed(0, CODE, Permissions::RW).unwrap();
+        g.write_bytes(0, &image.ram.bytes[..code as usize], 1).unwrap();
+    }
     for (at, len) in [
         (0x0044_a000, 0x1000),
         (0x0045_d000, 0x1000),
         (0x004d_0000, 0x4_0000),
-        (0x004e_a000, 0x1000),
         (0x0051_0000, 0x1_0000),
         (0x0060_0000, 0x1_0000),
     ] {
@@ -513,6 +522,10 @@ fn body(g: &Guest) -> Vec<u8> {
 
 #[test]
 fn the_typed_step_matches_the_register_level_step() {
+    // The register-level side needs retail's code.
+    if Image::get().is_none() {
+        return;
+    }
     let mut callouts = 0;
     let mut kinds = std::collections::BTreeSet::new();
     for seed in 1..=400u64 {

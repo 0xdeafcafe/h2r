@@ -450,7 +450,7 @@ fn a_firing_barrel_heats_and_starts_the_overheat_effect() {
     run(&mut host, &mut body);
     assert_eq!(body.bf(0x1a4 + 0x10), 1.0, "capped");
     assert_eq!(body.b8(0x1a4 + 4) & 8, 8);
-    assert!(host.calls.contains(&"overheat effect 0x8001_0002".replace('_', "")));
+    assert!(host.calls.contains(&"overheat effect 0x80010002 [4294967295, 0, 4294967295]".to_string()));
     assert_eq!(body.b8(0x175), 0x42, "the host's x87 byte");
     assert!(host.calls.contains(&"heat byte 4 6".to_string()));
 }

@@ -171,7 +171,6 @@ fn the_object_table_reads_as_the_arena_does() {
     }
     p.attach(b, a);
     let set = |ram: &mut FlatRam, at: u32, v: &[u8]| guest_layout::MemMut::write_bytes(ram, synth::POOL + at, v).unwrap();
-    set(&mut p.ram, 0x34, &1i32.to_le_bytes());
     set(&mut p.ram, 0x40, &0xef65u16.to_le_bytes());
     let table = ObjectTable::import(&p.ram).unwrap().unwrap();
     let summary = |m: &dyn Fn() -> Vec<(ObjectId, Option<ObjectKind>, u8, [f32; 3], Vec<ObjectId>)>| m();
@@ -221,7 +220,6 @@ fn the_table_reads_a_unit_as_the_arena_does() {
     u.set(r, Unit::WEAPON_INDEX, 1).unwrap();
     u.set(r, Unit::AIM, [0.0, 0.0, -1.0]).unwrap();
     let set = |ram: &mut FlatRam, at: u32, v: &[u8]| guest_layout::MemMut::write_bytes(ram, synth::POOL + at, v).unwrap();
-    set(&mut p.ram, 0x34, &1i32.to_le_bytes());
     set(&mut p.ram, 0x40, &0x8009u16.to_le_bytes());
     let table = ObjectTable::import(&p.ram).unwrap().unwrap();
     let unit = table_object(&table, ObjectId::from(a)).unwrap().as_unit().unwrap();

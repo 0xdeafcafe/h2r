@@ -115,7 +115,7 @@ pub fn seconds_to_ticks(rate: i16, seconds: f32) -> i32 {
 mod tests {
     use super::*;
 
-    const K: KindIds = KindIds { a: 100, b: 50, c: 40, d: 30, e: 45, f: 48, g: 200, step: 4, i: 8 };
+    const K: KindIds = KindIds { a: 100, b: 50, c: 40, d: 30, e: 60, f: 70, g: 200, step: 4, i: 8 };
 
     #[test]
     fn the_carrier_is_the_first_object_up_the_chain_without_bit_26() {
@@ -139,7 +139,7 @@ mod tests {
         assert_eq!([kind(100), kind(50), kind(40)], [0, 0, 0]);
         assert_eq!([kind(30), kind(29), kind(31)], [1, 2, 2]);
         // Between b and a: 2 below e, 1 up to f, 2 above.
-        assert_eq!([kind(44), kind(45), kind(48), kind(49), kind(99)], [2, 1, 1, 2, 2]);
+        assert_eq!([kind(55), kind(60), kind(70), kind(71), kind(99)], [2, 1, 1, 2, 2]);
         // Above a: reduced by g, then step, then i.
         assert_eq!([kind(200), kind(204), kind(212), kind(201)], [1, 1, 1, 2]);
         assert_eq!(kind(-5), 2);

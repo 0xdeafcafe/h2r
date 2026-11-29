@@ -374,6 +374,9 @@ impl Host {
         rec.set_unit_field(UnitPart::DRIVER, Datum::NONE);
         rec.set_unit_field(UnitPart::GUNNER, Datum::NONE);
         rec.set_unit_field(UnitPart::INJURY_SOURCE, Datum::NONE);
+        // The limits record's offset is the word at body +33e: point it at
+        // zeroed bytes (no clamp armed), where the definition's -1 would arm all.
+        rec.set_unit_field(UnitPart::CHANNELS_OFFSET, 0x3c0);
         rec.set_field(ObjectCore::ENTITY, u32::MAX);
         Datum(self.table.alloc(rec).expect("a free slot").raw())
     }
@@ -598,7 +601,8 @@ fn a_units_team_is_its_players_or_its_actors_and_damage_bit_2_holds_it() {
 fn the_update_calls_every_callee_in_order_and_ors_the_first_five() {
     let mut h = Host::default();
     let u = h.add(0);
-    h.rec(u).set_unit_field(UnitPart::DESIRED_AIM, [0.0, 1.0, 0.0]);
+    // The control update zeroes the desired aim, so the movement turns this aim back to it.
+    h.rec(u).set_unit_field(UnitPart::AIM, [0.0, 1.0, 0.0]);
     assert!(block_on(update(&mut h, u)));
     let at = |h: &Host, what: &str| h.log.iter().position(|l| l == what).unwrap_or_else(|| panic!("{what} not called"));
     assert_eq!(h.log[0], "control_read");
@@ -701,11 +705,11 @@ fn the_player_flag_swaps_the_light_for_the_camouflage_toggle() {
     assert_eq!(h.rec(u).unit_field(UnitPart::CAMO_MODE), 0);
 }
 
-/// A unit whose dialogue block is at body `0x300`.
+/// A unit whose dialogue block is at body `0x348`, after the unit part.
 fn talker(h: &mut Host) -> (Datum, usize) {
     let u = h.add(0);
-    h.rec(u).set_unit_field(UnitPart::DIALOGUE_OFFSET, 0x300);
-    (u, 0x300)
+    h.rec(u).set_unit_field(UnitPart::DIALOGUE_OFFSET, 0x348);
+    (u, 0x348)
 }
 
 fn put16(h: &mut Host, u: Datum, at: usize, v: u16) {
@@ -729,7 +733,7 @@ fn a_line_starts_steps_and_ends_in_order() {
     // The sound is begun by the host from the block's `+0x1c`: the test's
     // host does not set it, so the sound stays none and `20fd50` is not
     // called.
-    assert_eq!(h.log, ["voice(4001,318)", "start(f1a9,4001)", "begin(ffffffff,9,320)", "step(ffffffff,9,320)"]);
+    assert_eq!(h.log, ["voice(4001,360)", "start(f1a9,4001)", "begin(ffffffff,9,368)", "step(ffffffff,9,368)"]);
     assert_eq!(h.rec(u).body[b + 0x48], 1);
     assert_eq!(h.rec(u).body[b + 0x49], 1);
     assert_eq!(h.rec(u).body[b + 0x4a], 1, "the lead flag");
@@ -746,10 +750,10 @@ fn a_line_with_a_running_timer_waits_and_a_sound_is_ended() {
     h.rec(u).body[b + 0x48] = 1;
     put32(&mut h, u, b + 0x1c, 0x66);
     block_on(dialogue(&mut h, u));
-    assert_eq!(h.log, ["step(66,0,320)"], "the sound steps once; the +4c timer holds the line");
+    assert_eq!(h.log, ["step(66,0,368)"], "the sound steps once; the +4c timer holds the line");
     block_on(dialogue(&mut h, u));
     assert_eq!(u32::from_le_bytes(h.rec(u).body[b + 0x54..b + 0x58].try_into().unwrap()), u32::MAX);
-    assert_eq!(h.log, ["step(66,0,320)", "end(66)"]);
+    assert_eq!(h.log, ["step(66,0,368)", "end(66)"]);
 }
 
 #[test]

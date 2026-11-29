@@ -60,6 +60,10 @@ crate::layout! {
         /// The object this one is attached to; its transform is then
         /// parent-relative.
         PARENT parent @ 0x14: Datum,
+        /// The node of the parent this object rides, signed.
+        PARENT_NODE parent_node @ 0x18: i8,
+        /// The byte after the first flag byte: bit 3 (`c58f0`).
+        GATE_FLAGS gate_flags @ 0x19: u8,
         /// The scenario placement index (`i16`, -1 for objects the scenario
         /// did not place). Confirmed: `object_new` copies it from the
         /// placement data's `+0x10` (`0x000b7c87`).

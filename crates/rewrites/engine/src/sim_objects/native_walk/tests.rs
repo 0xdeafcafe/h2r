@@ -147,13 +147,13 @@ fn a_segment_and_a_refusal_are_counted_on_their_body() {
     assert_eq!(after.refused[0], before.refused[0] + 1);
     assert_eq!(after.segments, before.segments);
     assert_eq!(Refusal::ALL.map(Refusal::name), ["float_env"]);
-    // And one at a scenery update's site on 10a2f0, not on the dispatcher
+    // And one at a projectile update's site on f8de0, not on the dispatcher
     // that called it.
-    let scenery = points::SCENERY_UPDATE.base;
-    let site = TABLE.at(scenery).unwrap().0.sites[1];
-    let (before, dispatcher) = (of(scenery), of(points::OBJECT_TYPE_UPDATE.base));
+    let projectile = points::PROJECTILE_UPDATE.base;
+    let site = TABLE.at(projectile).unwrap().0.sites[1];
+    let (before, dispatcher) = (of(projectile), of(points::OBJECT_TYPE_UPDATE.base));
     refused(site, Refusal::FloatEnv);
-    assert_eq!(of(scenery).refused[0], before.refused[0] + 1);
+    assert_eq!(of(projectile).refused[0], before.refused[0] + 1);
     assert_eq!(of(points::OBJECT_TYPE_UPDATE.base), dispatcher);
     // Outside the table: nothing.
     refused(0x1234, Refusal::FloatEnv);

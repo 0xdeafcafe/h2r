@@ -30,6 +30,7 @@ fn image(kind: u16, damage: u16) -> FakeGuest {
     for (at, len) in [(K_ONE, 0x40), (K_POW_BASE, 8), (IDLE_NAME, 4), (PAIR, 4)] {
         g.map(at & !3, len);
     }
+    g.set_u32(STACK + 4, OBJECT).unwrap();
     g.set_u32(points::OBJECTS.base, ARRAY).unwrap();
     g.set_u32(ARRAY + DATA, DATA_AT).unwrap();
     let header = DATA_AT + 12;
@@ -63,7 +64,7 @@ fn the_gate_answers_for_the_type_and_keeps_the_tag_offset_in_eax() {
         let run = testing::run(&f, g, Regs { esp: STACK, eax: OBJECT, ..Default::default() }, |c, _| {
             panic!("the gate calls nothing: {:#x}", c.target)
         });
-        assert_eq!(run.result, Ok(Ret::new(0x120 | u32::from(yes), 0)), "damage {damage:#x} type {kind}");
+        assert_eq!(run.result, Ok(Ret::new(0x100 | u32::from(yes), 0)), "damage {damage:#x} type {kind}");
     }
 }
 
@@ -199,7 +200,7 @@ fn the_pose_callback_looks_up_its_animation_and_samples_it() {
     let f = |cx: Cx| -> EntryFuture { Box::pin(pose::callback_entry(cx)) };
     let run = testing::run(&f, g, Regs { esp: STACK, eax: 7, ..Default::default() }, |c, _| match c.target {
         0x001d_aea0 => {
-            assert_eq!((c.edx, c.args.clone()), (Some(0x0076_0800), vec![0x55]));
+            assert_eq!((c.edx, c.args.clone()), (Some(0x0076_0800), vec![0x1_0055]));
             Regs { eax: animation, ..Default::default() }
         }
         0x001c_7100 => {

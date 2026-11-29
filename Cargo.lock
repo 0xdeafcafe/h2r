@@ -6863,6 +6863,7 @@ dependencies = [
  "guest-layout",
  "sim-core",
  "sim-world",
+ "x87",
 ]
 
 [[package]]

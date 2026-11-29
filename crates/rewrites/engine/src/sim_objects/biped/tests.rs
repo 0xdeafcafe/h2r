@@ -223,9 +223,30 @@ fn an_unparented_update_calls_the_movement_steps_in_order() {
     let s = STACK - FRAME - 16;
     let mut out = drive(&mut cpu, &mut g, &table, points::BIPED_UPDATE.base).unwrap();
     let mut called = Vec::new();
-    let answers = [(E01D0, 8, 0x02u32), (DC5C0, 8, 0x40), (X1E5AF0, 4, 0x80), (E24F0, 12, 0x04), (E6830, 4, 0x08), (X111650, 8, 0x10)];
-    for (target, cleanup, al) in answers {
-        assert_eq!(out.target_pc, target, "after {called:x?}");
+    while out != TransferAbi::ret(CALLER) {
+        let target = out.target_pc;
+        // The pops and the answers of each callout, in the order `dd360` makes them.
+        let (cleanup, al) = match target {
+            E01D0 => (8, 0xabcd_0002u32),
+            DC5C0 => (8, 0xabcd_0040),
+            X1E5AF0 => (4, 0xabcd_0080),
+            E24F0 => (12, 0xabcd_0004),
+            E6830 => (4, 0xabcd_0008),
+            X111650 => (8, 0xabcd_0010),
+            // The typed entries `dd360` calls: the timer answers 0 (`bl` starts
+            // at 0), the carrier none (unparented), the animation kind 2 (the
+            // name matches none), the rest 0.
+            t if t == points::BIPED_TIMER_UPDATE.base => (4, 0xabcd_0000),
+            t if t == points::OBJECT_CARRIER.base => (0, NONE),
+            t if t == points::GAME_SECONDS_TO_TICKS.base => (4, 0),
+            t if t == points::BIPED_ACTION.base => (4, 0),
+            t if t == points::BIPED_ANIMATION_KIND.base => (0, 2),
+            t if t == points::BIPED_AIRBORNE_TEST.base => (0, 0),
+            t if t == points::BIPED_FALL_UPDATE.base => (0, 0),
+            t if t == points::BIPED_ANIMATION_STATE_UPDATE.base => (0, 0),
+            t if t == points::BIPED_LOOK_UPDATE.base => (0, 0),
+            t => panic!("UNKNOWN callout {t:x} after {called:x?}, esp {:x}", cpu.esp),
+        };
         called.push(target);
         match target {
             E01D0 => {
@@ -262,9 +283,13 @@ fn an_unparented_update_calls_the_movement_steps_in_order() {
         assert_eq!((cpu.edi, cpu.ebp), (BIPED, BODY));
         let site = returned(&mut cpu, &g, cleanup);
         assert_eq!(site, out.resume_pc);
-        cpu.eax = 0xabcd_0000 | al;
+        cpu.eax = al;
         out = drive(&mut cpu, &mut g, &table, site).unwrap();
     }
+    let order = [points::BIPED_TIMER_UPDATE.base, E01D0, DC5C0, X1E5AF0, E24F0, points::BIPED_ANIMATION_STATE_UPDATE.base, points::BIPED_LOOK_UPDATE.base, E6830, X111650];
+    assert_eq!(called, order, "the movement steps run in order");
+    let order = [points::BIPED_TIMER_UPDATE.base, E01D0, DC5C0, X1E5AF0, E24F0, points::BIPED_ANIMATION_STATE_UPDATE.base, points::BIPED_LOOK_UPDATE.base, E6830, X111650];
+    assert_eq!(called, order, "the movement steps run in order");
     assert_eq!(out, TransferAbi::ret(CALLER));
     // `bl`: 0 from the timer, or'd with `e01d0`'s 2 and `e24f0`'s 4, then
     // replaced by `mov bl, 1` before `b58c0`'s test (`dd78b`, on the woken

@@ -91,7 +91,9 @@ mod tests {
                 assert_eq!(sig, 0);
             } else if v.is_finite() {
                 let e = i32::from(se & 0x7fff) - 0x3fff;
-                let back = (sig as f64) * 2f64.powi(e - 63);
+                // Two steps: `2^(e - 63)` alone underflows for the smallest denormal.
+                let half = (e - 63) / 2;
+                let back = (sig as f64) * 2f64.powi(half) * 2f64.powi(e - 63 - half);
                 assert_eq!(back.copysign(if se >> 15 == 1 { -1.0 } else { 1.0 }), v);
             }
         }
