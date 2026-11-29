@@ -542,6 +542,8 @@ pub(crate) mod tests {
         let mut tag = vec![0u8; 0x6c];
         let index_at = tag.len() as u32;
         tag.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
+        // Tag blocks sit on four-byte addresses (`TagView` refuses others).
+        tag.resize(tag.len().next_multiple_of(4), 0);
         let table_at = tag.len() as u32;
         let vertices: Vec<u8> = (0..vertex_count * usize::from(stride)).map(|i| i as u8).collect();
         let mut table = [0u8; 16];

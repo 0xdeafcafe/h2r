@@ -642,6 +642,12 @@ pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl 
         .build(ui, body);
 }
 
+/// A pane of a fixed `size` that scrolls on its own, in a popup that sizes
+/// itself (the Cmd+K bar's results, preview and argument form).
+pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    ui.child_window(id).size(size).build(ui, body);
+}
+
 /// A list with a scroll of its own, in a dialog or popup: `rows` rows of
 /// `row_height`, at most `cap_rows`, and never more than half the
 /// viewport's height.

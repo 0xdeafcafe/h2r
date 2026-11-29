@@ -312,6 +312,10 @@ mod tests {
         bytes[start + 2..start + 4].copy_from_slice(&2i16.to_le_bytes());
         let other = start + 0x54;
         bytes[other + 2..other + 4].copy_from_slice(&(-1i16).to_le_bytes());
+        // The fixture's name 0 targets weapon 1; unlink it so weapon 1 has
+        // no object name and falls to its palette entry.
+        let unlinked = fixture::sfile(fixture::NAMES_AT) + 0x22;
+        bytes[unlinked..unlinked + 2].copy_from_slice(&(-1i16).to_le_bytes());
         let mut map = map::Map::from_reader(Cursor::new(bytes.clone())).unwrap();
         let scenario = Scenario::read(&mut map).unwrap();
         assert_eq!(placement_label(&scenario, BlockKind::Weapons, 0), "0: nm");
