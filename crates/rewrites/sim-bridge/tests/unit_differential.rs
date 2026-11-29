@@ -93,6 +93,8 @@ const ESI: usize = 4;
 const EDI: usize = 5;
 /// `dl` alone.
 const DL: usize = 6;
+/// `bl` alone.
+const BL: usize = 7;
 
 #[derive(Clone, Copy)]
 enum Src {
@@ -117,13 +119,13 @@ struct Callee {
 /// A call as the callee gets it: every register and stack argument.
 struct Raw {
     target: u32,
-    regs: [u32; 7],
+    regs: [u32; 8],
     args: Vec<u32>,
 }
 
 impl Raw {
     fn new(target: u32, r: [u32; 6], args: Vec<u32>) -> Self {
-        Raw { target, regs: [r[0], r[1], r[2], r[3], r[4], r[5], r[2] & 0xff], args }
+        Raw { target, regs: [r[0], r[1], r[2], r[3], r[4], r[5], r[2] & 0xff, r[3] & 0xff], args }
     }
 }
 
@@ -241,6 +243,9 @@ fn stub(c: &Callee, cpu: &mut Cpu, mem: &mut FlatMemory, log: &mut Vec<Seen>, an
     cpu.gpr[0] = eax;
     cpu.gpr[1] = 0;
     cpu.gpr[2] = 0;
+    if c.target == 0x1e20b0 {
+        cpu.xmm[0] = u128::from(eax);
+    }
 }
 
 /// The typed entry `f` on a guest holding `mem`.
@@ -259,7 +264,7 @@ fn ours(f: &entry::EntryFn, stack: &[u32], init: Init, callees: &[Callee], answe
         let s = seen(callee, &raw, &Guest(m));
         let eax = answer(log.len(), &raw, &mut Guest(m));
         log.push(s);
-        Regs { eax, ..Default::default() }
+        Regs { eax, xmm0: if c.target == 0x1e20b0 { u128::from(eax) } else { 0 }, ..Default::default() }
     });
     let ret = run.result.expect("the typed entry finished");
     (log, ret.eax, run.guest)
@@ -830,6 +835,339 @@ mod biped {
                 // clears nothing itself, the update does.
                 let answer = |n: usize, s: &Raw, _: &mut dyn Ram| mix(seed, n, s.target) & 1;
                 case(0xe6830, &f, &[UNIT], Init::default(), Cmp::Truth, &callees, &answer, &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+
+    /// The post update `dd990` with every guest callee stubbed: the root,
+    /// the AI hook, the damage packet, the velocity calls, the wakes, the
+    /// component, the world position, the physics step and its input, the
+    /// contact shape, the landing gate, the contact basis, the actor speed,
+    /// the collision query, the stuck report, the rigid body and the
+    /// callees of the step kernels. The crouch step, the crouch height, the
+    /// ground probe, the jump, the physics input, the landing and the contact
+    /// updates run lifted on one side and typed on the other.
+    mod post {
+        use super::*;
+        use guest_layout::points;
+
+        const TIME: u32 = 0x0062_0000;
+        const GLOBALS: u32 = 0x0062_0100;
+        const MATG: u32 = 0x0062_0200;
+        const MATG_RECORD: u32 = 0x0062_0300;
+        const GRAVITY: u32 = 0x0062_0400;
+        const DOWN: u32 = 0x0062_0440;
+        const COMP_ARRAY: u32 = 0x0062_1000;
+        const COMP_DATA: u32 = 0x0062_1100;
+        const COMPONENT: u32 = COMP_DATA + 3 * 0xa0;
+        const CONTACTS: u32 = 0x0062_2000;
+        const ACTOR_ARRAY: u32 = 0x0062_3000;
+        const ACTOR_DATA: u32 = 0x0062_3100;
+        const CONTACT_DEF: u32 = 0x0062_6000;
+        const MODEL: u32 = 0x0062_6100;
+        const PARTS: u32 = 0x0062_6200;
+        const SHAPE: u32 = 0x0062_6400;
+        const SURFACE_OWNER: u32 = 0x0062_6500;
+        const STRUCT: u32 = 0x0062_6600;
+        const BSP_RECORDS: u32 = 0x0062_6800;
+        const CLUSTERS: u32 = 0x0062_6a00;
+        const CLUSTER_B4: u32 = 0x0062_6c00;
+        const CLUSTER_C: u32 = 0x0062_6c40;
+        const CONTACT_OBJECTS: u32 = 0x0062_6e00;
+        const PART_SURFACES: u32 = 0x0062_7000;
+        const SURFACE_FLAGS: u32 = 0x0062_8000;
+        const STRUCT_FLAGS: u32 = 0x0062_8400;
+        const BLOCK: u32 = 0x350;
+        const DATA: u32 = guest_layout::datum::layout::DATA;
+
+        fn c(target: u32, args: usize, regs: &'static [usize], masks: &'static [(usize, u32)], reads: &'static [(Src, usize)]) -> Callee {
+            Callee { target, args, regs, masks, reads }
+        }
+
+        fn callees() -> Vec<Callee> {
+            vec![
+                c(0xbaf80, 0, &[ECX], &[], &[]),
+                c(0x1ec500, 0, &[EDI], &[], &[]),
+                c(0xd6660, 1, &[], &[], &[]),
+                c(0xd66d0, 2, &[], &[(1, 0)], &[(Src::Arg(1), 32)]),
+                c(0xd7b80, 6, &[], &[(0, 0)], &[(Src::Arg(0), 34)]),
+                c(0xba1d0, 1, &[EAX], &[], &[]),
+                c(0xb7740, 1, &[EAX, EDI], &[], &[(Src::Reg(ECX), 3)]),
+                c(0x1c4b00, 2, &[EAX], &[], &[(Src::Reg(EBX), 3)]),
+                c(0xb9b90, 1, &[DL], &[], &[]),
+                c(0xb7360, 0, &[EAX], &[], &[]),
+                c(0xbba20, 0, &[EAX], &[], &[]),
+                c(0x1d1c10, 0, &[ESI], &[], &[]),
+                // The out pointer is the body's or a frame: only the answer
+                // and the bytes written there are compared.
+                c(0xb9dd0, 0, &[EAX], &[], &[]),
+                c(0x1e5a60, 0, &[EBX], &[], &[(Src::Reg(EAX), 22)]),
+                c(0x1efb40, 1, &[EDI], &[], &[]),
+                c(0x1efd80, 2, &[], &[(0, 0)], &[]),
+                c(0x1cfdf0, 0, &[EDX, ESI], &[], &[]),
+                c(0x1201a0, 0, &[ECX, ESI], &[], &[(Src::Reg(ESI), 3)]),
+                c(0x1e20b0, 0, &[EAX], &[], &[]),
+                c(0x1697c0, 6, &[], &[(1, 0), (2, 0), (5, 0)], &[(Src::Arg(1), 3), (Src::Arg(2), 3)]),
+                c(0x114b60, 3, &[EAX, EDX], &[], &[]),
+                c(0xba160, 1, &[EAX], &[(0, 0)], &[]),
+                // The booleans are bytes and the pointers frames.
+                c(0x1e68a0, 10, &[ECX, BL], &[(3, 0xff), (4, 0xff), (5, 0xff), (7, 0), (8, 0)], &[]),
+                c(0x1d0870, 0, &[EAX], &[], &[]),
+                c(0x25aad0, 1, &[EAX, EDX], &[(0, 0)], &[(Src::Arg(0), 1)]),
+                c(0xe4770, 1, &[EDI, ESI], &[], &[]),
+                c(0xbadc0, 1, &[EAX], &[], &[]),
+                c(0x1c9c00, 0, &[EAX], &[], &[]),
+                c(0x1fb6f0, 1, &[], &[], &[]),
+            ]
+        }
+
+        fn answer(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            move |n, s, ram| {
+                let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+                match s.target {
+                    0xbaf80 => r.pick(&[UNIT, PARENT, UNIT]),
+                    0xd6660 => {
+                        for i in 0..34 {
+                            ram.put(s.regs[EDX] + 4 * i, r.next());
+                        }
+                        0
+                    }
+                    0xba1d0 => {
+                        for i in 0..3 {
+                            let v = r.pick(&[0.0f32.to_bits(), 0.01f32.to_bits(), r.float()]);
+                            ram.put(s.regs[ECX] + 4 * i, v);
+                        }
+                        0
+                    }
+                    0x1c4b00 => {
+                        if r.below(2) == 0 {
+                            for i in 0..3 {
+                                ram.put(s.regs[EBX] + 4 * i, r.float());
+                            }
+                        }
+                        0
+                    }
+                    0x1697c0 => {
+                        for i in 0..3 {
+                            ram.put(s.args[5] + 8 + 4 * i, r.float());
+                        }
+                        r.pick(&[0, 1, 1])
+                    }
+                    0x1e20b0 => r.pick(&[0.0f32.to_bits(), 0.5f32.to_bits(), 6.0f32.to_bits(), r.float()]),
+                    0xba160 => {
+                        for i in 0..4 {
+                            ram.put(s.args[0] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0x1e68a0 => {
+                        for i in 0..22 {
+                            ram.put(s.regs[EAX] + 4 * i, r.next());
+                        }
+                        0
+                    }
+                    0x1e5a60 => {
+                        let out = s.regs[ECX];
+                        let flags = r.pick(&[0, 1, 2, 3]) | (r.next() & 0xff00);
+                        ram.put(out + 4, flags);
+                        let index = r.pick(&[NONE, 0, 1, 2, 3, 4, 0xffff_fffe, 7, 0x8000_0000]);
+                        ram.put(out + 8, index);
+                        let object = r.pick(&[NONE, UNIT, PARENT]);
+                        ram.put(out + 12, object);
+                        0
+                    }
+                    0x1d0870 => {
+                        for i in 0..3 {
+                            ram.put(s.regs[EDI] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0x25aad0 => {
+                        ram.put(s.args[0], r.pick(&[0.5f32.to_bits(), 3.0f32.to_bits(), r.float()]));
+                        0
+                    }
+                    0xb9dd0 | 0x1201a0 => {
+                        for i in 0..3 {
+                            ram.put(s.regs[ESI] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0x1efd80 => SHAPE,
+                    0xbadc0 => r.pick(&[0, 1, NONE]),
+                    _ => r.pick(&[0, 0, 1, 1, 0x100]),
+                }
+            }
+        }
+
+        fn f32s(mem: &mut FlatMemory, at: u32, v: f32) {
+            put(mem, at, v.to_bits());
+        }
+
+        /// The globals, the tables and the records the post update reads.
+        fn dress(mem: &mut FlatMemory, r: &mut Rng) {
+            put(mem, points::GAME_TIME.base, TIME);
+            put8(mem, TIME + 2, &(r.pick(&[30, 60, 2]) as u16).to_le_bytes());
+            put(mem, TIME + 4, r.pick(&[(1.0f32 / 30.0).to_bits(), 0.5f32.to_bits(), 0, f32::NAN.to_bits()]));
+            put(mem, TIME + 8, r.pick(&[0, 1, 5, 1000, 0xffff_fff0]));
+            put(mem, points::GAME_GLOBALS.base, GLOBALS);
+            put8(mem, GLOBALS + 0xc, &[r.pick(&[4, 1, 2]) as u8]);
+            put(mem, points::GLOBALS_TAG.base, MATG);
+            put(mem, MATG + 0x144, MATG_RECORD);
+            put(mem, MATG_RECORD + 0x28, r.next());
+            f32s(mem, MATG_RECORD + 0x64, [3.0, 0.5, 0.0][r.below(3) as usize]);
+            put(mem, 0x0051_e9c4, GRAVITY);
+            f32s(mem, GRAVITY, 4.5);
+            put(mem, 0x0046_87bc, DOWN);
+            for (i, v) in [0.0f32, 0.0, if r.below(2) == 0 { -1.0 } else { 1.0 }].into_iter().enumerate() {
+                f32s(mem, DOWN + 4 * i as u32, v);
+            }
+            put(mem, 0x0046_87b0, r.next());
+
+            put(mem, points::PHYSICS_COMPONENTS.base, COMP_ARRAY);
+            put(mem, COMP_ARRAY + DATA, COMP_DATA);
+            put(mem, COMPONENT + 0x88, CONTACTS);
+            put(mem, COMPONENT + 0x8c, 3);
+            put(mem, COMPONENT + 0x70, r.next());
+            f32s(mem, COMPONENT + 0x14, 0.75);
+            put8(mem, COMPONENT + 0x18, &[r.pick(&[0, 2, 0x80, 7]) as u8]);
+            put(mem, COMPONENT + 0x74, 3);
+
+            put(mem, points::ACTORS.base, ACTOR_ARRAY);
+            put(mem, ACTOR_ARRAY + DATA, ACTOR_DATA);
+            for i in 0..2u32 {
+                put(mem, ACTOR_DATA + 0x888 * i + 0x858, r.pick(&[NONE, 0]));
+            }
+
+            // The contact object: PARENT, a definition with a model of parts
+            // of surfaces; the structure and the shape's surface flags.
+            put(mem, PARENT_BODY, 0xe300_0004);
+            put(mem, PARENT_BODY + 4, r.pick(&[1 << 22, 0, 1 << 22]));
+            put8(mem, PARENT_BODY + 0xc1, &[r.below(2) as u8]);
+            put(mem, guest_layout::points::TAG_ENTRIES.base, TAGS);
+            put(mem, TAGS + 16 * 4 + 8, CONTACT_DEF);
+            put(mem, CONTACT_DEF + 0x38, 5);
+            put(mem, TAGS + 16 * 5 + 8, MODEL);
+            put(mem, MODEL + 0x74, PARTS);
+            for p in 0..32u32 {
+                put8(mem, PARTS + 16 * p + 4, &[r.next() as u8]);
+                put(mem, PARTS + 16 * p + 0xc, PART_SURFACES);
+            }
+            for s in 0..0x100u32 {
+                put8(mem, PART_SURFACES + 8 * s + 5, &[r.next() as u8]);
+            }
+            put(mem, SURFACE_OWNER + 0x2c, SURFACE_FLAGS);
+            put(mem, 0x004e_0340, SURFACE_OWNER);
+            put(mem, SHAPE + 0x2c, SURFACE_FLAGS);
+            for s in 0..64u32 {
+                put8(mem, SURFACE_FLAGS + 8 * s + 4, &[r.below(2) as u8]);
+            }
+            put(mem, 0x004e_0348, STRUCT);
+            put(mem, STRUCT + 0x144, BSP_RECORDS);
+            put(mem, STRUCT + 0x13c, CLUSTERS);
+            for i in 0..4u32 {
+                put8(mem, BSP_RECORDS + 0x58 * i + 0x34, &(r.below(2) as u16).to_le_bytes());
+            }
+            for j in 0..2u32 {
+                put(mem, CLUSTERS + 0xc8 * j + 0xb4, CLUSTER_B4);
+            }
+            put(mem, CLUSTER_B4 + 0xc, CLUSTER_C);
+            put(mem, CLUSTER_C + 0x2c, STRUCT_FLAGS);
+            for s in 0..0x80u32 {
+                put8(mem, STRUCT_FLAGS + 8 * s + 4, &[r.below(2) as u8]);
+            }
+            put(mem, 0x0051_e9cc, CONTACT_OBJECTS);
+            for i in 0..4u32 {
+                put(mem, CONTACT_OBJECTS + 4 * i, r.pick(&[NONE, PARENT, PARENT]));
+            }
+            for i in 0..4u32 {
+                let record = CONTACTS + 0x48 * i;
+                let kind = r.pick(&[
+                    NONE,
+                    1 << 29 | r.below(8),
+                    4 << 29 | r.below(0x2000) << 16 | r.below(4),
+                    5 << 29 | r.below(0x20) << 16 | r.below(4),
+                    2 << 29,
+                    4 << 29,
+                ]);
+                put(mem, record + 4, kind);
+                put(mem, record + 0xc, r.below(8));
+                put(mem, record + 0x18, r.pick(&[NONE, PARENT, UNIT]));
+                for w in 0..6 {
+                    put(mem, record + 0x1c + 4 * w, r.float());
+                }
+            }
+
+            for d in 0..4u32 {
+                let def = DEFS + d * 0x400;
+                f32s(mem, def + 0x250, [2.0, 0.0, 1.5][r.below(3) as usize]);
+                put(mem, def + 0x264, r.pick(&[0, 2, 8, 0xa]));
+                f32s(mem, def + 0x268, 1.5);
+                f32s(mem, def + 0x26c, 0.5);
+                put(mem, def + 0x1f0, r.pick(&[0, 4, 0, 5]));
+                for (off, v) in [(0x1fc, 0.5f32), (0x200, 1.0), (0x204, 1.0), (0x208, 4.0), (0x20c, 8.0)] {
+                    f32s(mem, def + off, if r.below(4) == 0 { r.float() } else { v });
+                }
+            }
+        }
+
+        /// The biped's body.
+        fn body(mem: &mut FlatMemory, r: &mut Rng, name: u32) {
+            let b = UNIT_BODY;
+            put(mem, b + 0x14, r.pick(&[NONE, NONE, NONE, PARENT]));
+            put(mem, b + 0xb4, r.pick(&[3, 3, 3, 0x1_0003, NONE]));
+            put(mem, b + 0xb8, PARENT);
+            put8(mem, b + 0xc0, &[r.pick(&[0x40, 0, 0x42, 0x44, 0x40, 0x02, 0x06]) as u8]);
+            put8(mem, b + 0xc1, &[u8::from(r.below(4) == 0)]);
+            put8(mem, b + 0x12a, &(BLOCK as u16).to_le_bytes());
+            put(mem, b + 0x12c, r.pick(&[NONE, 1, 1]));
+            put(mem, b + BLOCK + 0x7c, r.pick(&[name, 0x1234, 0x1234]));
+            put(mem, b + 0x134, r.pick(&[0, 1 << 23, 1 << 9, 1 << 23]));
+            put(mem, b + 0x13c, r.pick(&[NONE, 7]));
+            put(mem, b + 0x148, r.pick(&[2, 0, 2]));
+            for i in 0..3 {
+                put(mem, b + 0x168 + 4 * i, r.float());
+            }
+            put(mem, b + 0x2c4, r.pick(&[0.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0.25f32.to_bits(), f32::NAN.to_bits()]));
+            put8(mem, b + 0x33e, &(0x1e8u16).to_le_bytes());
+            put8(mem, b + 0x1e8, &(r.pick(&[0, 4, 0x14, 0x10]) as u16).to_le_bytes());
+            put8(mem, b + 0x348, &(r.pick(&[0, 0x2000, 0x40, 0x80, 0x2041, 1, 0x2001, 0x2080]) as u16).to_le_bytes());
+            put8(mem, b + 0x349, &[r.next() as u8]);
+            put8(mem, b + 0x34b, &[r.below(2) as u8]);
+            put8(mem, b + 0x34c, &(r.pick(&[0, 1, 5]) as u16).to_le_bytes());
+            for off in [0x354, 0x358, 0x35c, 0x360, 0x364] {
+                put(mem, b + off, NONE);
+            }
+            put(mem, b + 0x354, r.pick(&[NONE, 1, 2, 5]));
+            if r.below(5) == 0 {
+                put(mem, b + 0x35c, PARENT);
+            }
+            put(mem, b + 0x38c, r.pick(&[0, 1, 0x1000]));
+            put(mem, b + 0x394, r.pick(&[NONE, PARENT, UNIT]));
+            put8(mem, b + 0x398, &[r.pick(&[0, 5, 0x80, 0xfe]) as u8]);
+            put8(mem, b + 0x399, &[r.pick(&[0, 1, 5, 40, 0x7f, 0x80, 0xff]) as u8]);
+            put8(mem, b + 0x39c, &[r.pick(&[0, 0x7f, 20, 1]) as u8]);
+            put8(mem, b + 0x39e, &[r.pick(&[0, 0x7f, 3]) as u8]);
+            put8(mem, b + 0x3ab, &[r.pick(&[0, 0xfe, 3, 59, 60]) as u8]);
+            put8(mem, b + 0x3dc, &[r.pick(&[1, 3, 1, 6, 2, 4, 5, 1, 3]) as u8]);
+            put8(mem, b + 0x3f8, &[r.below(2) as u8]);
+            put(mem, b + 0x404, r.pick(&[NONE, 1]));
+            put(mem, b + 0x408, r.next());
+            put(mem, b + 0x45c, r.pick(&[2.5f32.to_bits(), 0.0f32.to_bits(), 6.0f32.to_bits()]));
+        }
+
+        #[test]
+        fn the_post_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::post_update(cx)) };
+            let callees = callees();
+            let name = ram.read_u32(0xe314e).unwrap();
+            for seed in 1..=400u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                dress(&mut mem, &mut r);
+                body(&mut mem, &mut r, name);
+                case(0xdd990, &f, &[UNIT], Init::default(), Cmp::Skip, &callees, &answer(seed), &mem, &format!("seed {seed}"));
             }
         }
     }
