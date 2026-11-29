@@ -1,6 +1,6 @@
 //! Game-thread loading screen (scene call `0x2bd0f`). The screen record
 //! supplies five bitmap datums. The first five draws build target 1. Four
-//! full-screen fans composite the current and previous frames around the
+//! full-screen fans composite the back buffer and the frame history around the
 //! wordmark and band draws (docs/graphics/native-menus-overlay.md).
 //! All animation reads the loading widget's progress and game clock.
 
@@ -9,6 +9,7 @@ mod composite;
 
 use bitmap_draw::{bands, ring_item, sprite};
 pub use bitmap_draw::{rotated_uv, strip};
+pub use composite::BACK_BUFFER;
 use frame_scene::{
     ClipRect, Overlay, OverlayBlend, OverlayError, OverlayItem, OverlayMaterial, OverlayTexture, OverlayVertex, Program,
     Sampler,

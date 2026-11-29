@@ -6,7 +6,7 @@
 #[path = "fixtures/loading_tutorial.rs"]
 mod fixture;
 
-use frame_scene::{Overlay, OverlayItem, OverlayKind, OverlayTexture};
+use frame_scene::{Overlay, OverlayBlend, OverlayItem, OverlayKind, OverlayTexture, Sampler};
 use render_bridge::native_hud::loading::{self, Art, Bitmaps, Frame};
 
 type Corners = [[f32; 2]; 4];
@@ -19,6 +19,8 @@ fn gather<'a>(list: &'a Overlay, target: u32, draws: &mut Vec<(u32, &'a OverlayI
     for item in &list.items {
         if let Some(off) = list.offscreen_of(item) {
             gather(&off.items, off.target, draws);
+        } else if item.kind == OverlayKind::Hold {
+            assert_eq!(list.hold_of(item), Some(loading::BACK_BUFFER));
         } else {
             assert_eq!(item.kind, OverlayKind::Quad);
             let positions = list.vertices[item.vertices.start as usize..item.vertices.end as usize]
@@ -128,7 +130,8 @@ fn first_tutorial_frame_pins_each_target_bitmap_and_fan() {
         full,
         bitmap_rect(0.3125, 0.625, 0.0, 120.0),
     );
-    expect(5, 1, single(OverlayTexture::PreviousDisplay), fan, fan_unit);
+    let back_buffer = OverlayTexture::Held { hold: loading::BACK_BUFFER };
+    expect(5, 1, single(back_buffer), fan, fan_unit);
     expect(6, 0, single(accumulation), fan, fan_unit);
     expect(
         7,
@@ -169,4 +172,80 @@ fn first_tutorial_frame_pins_each_target_bitmap_and_fan() {
             }
         }
     }
+}
+
+/// One draw's raster state as the retail setup leaves it: the blend
+/// (`0x40304`..`0x40350` writes), the blend colour, stage 0's addressing
+/// and filter (`0x404dd0`..`0x404de0`) and the combiner's count, texture
+/// modes and final inputs (PSDEF words 53, 54 and 8).
+#[derive(Clone, Debug, PartialEq)]
+struct Raster {
+    blend: OverlayBlend,
+    constant: Option<[f32; 4]>,
+    sampler: Sampler,
+    color_write: u32,
+    words: [u32; 3],
+}
+
+#[test]
+fn first_tutorial_frame_pins_each_draws_blend_and_stage_state() {
+    let art = tutorial_bitmaps();
+    let frame = Frame::new(0.0, [0.0; 3], 0.0, [1.0; 3]);
+    let plan = loading::plan(&frame, &art, true, [0.0, 640.0, 0.0, 480.0]).unwrap();
+    let mut draws = Vec::new();
+    gather(&plan, 0, &mut draws);
+    let got: Vec<Raster> = draws
+        .iter()
+        .map(|(_, item, _)| {
+            let w = item.shader_words.as_ref().unwrap();
+            Raster {
+                blend: item.material.blend,
+                constant: matches!(item.material.blend, OverlayBlend::On { dest: 0x8001, .. })
+                    .then_some(item.blend_constant),
+                sampler: item.material.sampler,
+                color_write: item.color_write,
+                words: [w[53], w[54], w[8]],
+            }
+        })
+        .collect();
+    let on = |source, dest| OverlayBlend::On { source, dest, equation: 0x8006 };
+    // 0.7 times 255 is 178.5: the x87 store rounds it to even.
+    let k = 178.0 / 255.0;
+    let feedback = Some([k, k, k, 0.0]);
+    let rgb = OverlayItem::RGB_WRITE;
+    let (wrap, clamp_point, clamp) = (
+        Sampler { wrap: true, point: false },
+        Sampler { wrap: false, point: true },
+        Sampler { wrap: false, point: false },
+    );
+    let r = |blend, constant, sampler, words| Raster { blend, constant, sampler, color_write: rgb, words };
+    let ring = r(on(1, 0x303), None, clamp, [0x0001_1002, 0x21, 0x0c]);
+    let band = || r(on(1, 0x303), None, wrap, [0x0001_1001, 1, 0x0818_0000]);
+    let copy = || r(OverlayBlend::Off, None, clamp_point, [0x0001_1001, 1, 8]);
+    let mut want = vec![
+        // 0x2aa02..0x2aa81, 0x2ab85..0x2aba1: the background.
+        r(on(1, 0x303), None, wrap, [0x0001_1002, 1, 0x0f20_0000]),
+        // 0x29bb0..0x29c14, 0x29d2c..0x29d55: three spinners.
+        ring.clone(),
+        ring.clone(),
+        ring,
+        // The multiply flag: DESTCOLOR, ZERO.
+        r(on(0x306, 0), None, wrap, [0x0001_1002, 1, 0x0f11_0000]),
+        // 0x291de..0x29270: the back buffer at one, target 1 at 0.7.
+        r(on(1, 0x8001), feedback, clamp_point, [0x0001_1001, 1, 0x0801_0000]),
+        // 0x29796..0x297a2: blending off for the copy.
+        copy(),
+        // The wordmark's alpha form.
+        band(),
+    ];
+    want.extend((0..5).map(|_| band()));
+    want.push(copy());
+    // 0x293c0..0x29423: four linear stages; 0x29448..0x29531 the blend.
+    want.push(r(on(1, 0x8001), feedback, clamp, [0x0001_1003, 0x8421, 0x0d]));
+    assert_eq!(got.len(), want.len());
+    for (n, (got, want)) in got.iter().zip(&want).enumerate() {
+        assert_eq!(got, want, "draw {n}");
+    }
+    let feedback_words = draws[5].1.shader_words.as_ref().unwrap();
+    assert_eq!(feedback_words[43], 0x00ff_ffff, "the final constant is the RGB tint");
 }
