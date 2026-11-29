@@ -979,6 +979,7 @@ pub fn install(
             let sh = alias(d, &mut next_shadow, &o, PANE_SET);
             let seen = AtomicBool::new(false);
             let declined = Arc::new(AtomicBool::new(false));
+            let pane_model = Arc::clone(&model);
             d.register_override(PANE_SET, "layouts:pane", move |cpu, ctx, _| {
                 announce(&seen, "layouts: pane");
                 let rt = Arc::clone(ctx.runtime());
@@ -995,7 +996,19 @@ pub fn install(
                 if crate::variant_page::skip_pane(id, row) {
                     return mem.ret(cpu, 4);
                 }
-                // Our rows on the Settings list have none either.
+                // Our rows on the Settings list show Game Variants' pane
+                // with their own title, description and picture.
+                if with_settings
+                    && let Some(help) = video_screen::settings_pane(&pane_model, id, row)
+                {
+                    let base = mem.u8(screen + 0x5f3)? as i8;
+                    drop(mem);
+                    let word = live.2 + 8;
+                    return hooks::entry::start_with(cpu, ctx, PANE_SET, move |cx| {
+                        Box::pin(crate::tweakers::settings_pane(cx, help, sh, screen, base, word))
+                    });
+                }
+                // Any other of ours keeps the pane shown.
                 if with_settings && video_screen::skip_settings_pane(id, row) {
                     return mem.ret(cpu, 4);
                 }

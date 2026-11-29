@@ -544,6 +544,64 @@ pub async fn pane(
     Ok(Ret::new(0, 4))
 }
 
+/// Game Variants' row on the Settings list: its pane is the one our
+/// Video and Voice rows borrow.
+pub const SETTINGS_VARIANTS_ROW: i16 = 1;
+/// The bitmap widgets (kind 8) a pane's picture is searched among, by
+/// index, in [`settings_pane`].
+const PICTURE_SEARCH: u32 = 8;
+const BITMAP_WIDGET: u32 = 8;
+
+/// One of our Settings rows' pane, for `layout_glue`'s pane hook: Game
+/// Variants' pane through `original` (same call as [`pane`]), then our
+/// title and description over its texts (blocks [`PANE_TITLE_BLOCK`] and
+/// [`PANE_DESCRIPTION_BLOCK`]) and our picture on the first bitmap widget
+/// that has the image (`list_class::set_image` refuses an image its bitmap
+/// lacks, which leaves retail's skull).
+pub async fn settings_pane(
+    cx: Cx,
+    help: crate::ui::PaneHelp,
+    original: u32,
+    screen: u32,
+    base: i8,
+    word: u32,
+) -> Result<Ret, EntryError> {
+    let row = SETTINGS_VARIANTS_ROW.wrapping_sub(i16::from(base));
+    cx.write(|m| m.set_u16(word, row as u16))?;
+    cx.call(GuestCall::new(original).ecx(screen).args([word]))
+        .await?;
+    for (block, id) in [
+        (PANE_DESCRIPTION_BLOCK, help.description),
+        (PANE_TITLE_BLOCK, help.title),
+    ] {
+        let text = cx.read(|m| pane_text(m, screen, block)).unwrap_or(0);
+        set_text(&cx, screen, text, id).await?;
+    }
+    if let Some(image) = help.image.and_then(|i| u16::try_from(i).ok()) {
+        let mut shown = false;
+        for index in 0..PICTURE_SEARCH {
+            let picture = cx
+                .call(
+                    GuestCall::new(points::ITEM_TEXT.base)
+                        .ecx(screen)
+                        .args([BITMAP_WIDGET, index, 0]),
+                )
+                .await?
+                .eax;
+            if picture != 0 && cx.write(|m| list_class::set_image(m, picture, image))? {
+                shown = true;
+                break;
+            }
+        }
+        if !shown {
+            once(&SETTINGS_PICTURE_MISSING, "settings pane: no picture widget has our image");
+        }
+    }
+    Ok(Ret::new(0, 4))
+}
+
+static SETTINGS_PICTURE_MISSING: AtomicBool = AtomicBool::new(false);
+
 fn row_text(c: &mut Call, seen: &AtomicBool) -> Result<Flow, GuestFault> {
     let (item, word) = {
         let mem = c.ctx.runtime().memory();

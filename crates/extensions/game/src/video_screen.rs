@@ -145,6 +145,14 @@ pub const VIDEO_NAME: &str = "Video";
 pub const GRAPHICS_NAME: &str = "Graphics";
 pub const GRAPHICS_PAGE: u32 = 4608;
 pub const VOICE_NAME: &str = "Voice";
+/// What the Settings list's pane says for each (the pane keeps the title
+/// above the description) and the `ui_art::MP_GAMES2` picture it shows.
+pub const VIDEO_HELP: &str =
+    "Choose the resolution, frame rate and field of view, and how the picture is drawn.";
+pub const VOICE_HELP: &str =
+    "Choose your microphone and speakers, how you talk to other players, and how loud they sound.";
+pub const VIDEO_ART: &str = "icon-video";
+pub const VOICE_ART: &str = "icon-voice";
 
 #[path = "video_screen_resolution.rs"]
 pub(crate) mod resolution;
@@ -221,8 +229,8 @@ pub fn model_with_native_target(
     // screen has no rows is dropped). Voice is the install's
     // (`Scope::Host`), so it is a row here, not on Edit Profile.
     let settings = ui::extend(List::Settings, SETTINGS_ROWS)
-        .row(Row::open(SCREEN))
-        .row(Row::open(VOICE_SCREEN));
+        .row(Row::open(SCREEN).help(VIDEO_NAME, VIDEO_HELP, VIDEO_ART))
+        .row(Row::open(VOICE_SCREEN).help(VOICE_NAME, VOICE_HELP, VOICE_ART));
     let mut voice = Screen::new(VOICE_SCREEN).title(VOICE_NAME);
     if on.voice_screen {
         voice = voice.rows_from_settings(&store.defs());
@@ -270,6 +278,15 @@ pub fn settings_third_item(name: u32, count: u32) -> bool {
 /// Settings list, which has no pane (the shown one stays).
 pub fn skip_settings_pane(id: i16, row: i16) -> bool {
     id == SETTINGS_SCREEN_ID && row >= SETTINGS_ROWS as i16
+}
+
+/// The pane of our row `row` on the Settings list (screen `id`): its title,
+/// description and picture. `None` for any other screen or row.
+pub fn settings_pane(m: &Model, id: i16, row: i16) -> Option<ui::PaneHelp> {
+    if id != SETTINGS_SCREEN_ID || row < SETTINGS_ROWS as i16 {
+        return None;
+    }
+    m.pane(List::Settings, row)
 }
 
 /// What a Settings list row text call draws for row `row`: our row's label
@@ -587,6 +604,35 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn video_and_voice_show_their_own_pane() {
+        let m = all();
+        let video = settings_pane(&m, SETTINGS_SCREEN_ID, 2).unwrap();
+        let voice = settings_pane(&m, SETTINGS_SCREEN_ID, 3).unwrap();
+        let text = |id: u32| m.strings().iter().find(|(i, _)| *i == id).unwrap().1.as_str();
+        assert_eq!(text(video.title), "Video");
+        assert_eq!(text(video.description), VIDEO_HELP);
+        assert_eq!(text(voice.title), "Voice");
+        assert_eq!(text(voice.description), VOICE_HELP);
+        assert_eq!(video.image, crate::ui_art::MP_GAMES2.image("icon-video"));
+        assert_eq!(voice.image, crate::ui_art::MP_GAMES2.image("icon-voice"));
+        assert_ne!(video.image, voice.image);
+        assert!(video.image.is_some() && voice.image.is_some());
+        // Retail rows and other screens keep retail's pane.
+        assert_eq!(settings_pane(&m, SETTINGS_SCREEN_ID, 0), None);
+        assert_eq!(settings_pane(&m, SETTINGS_SCREEN_ID, 1), None);
+        assert_eq!(settings_pane(&m, speaker_row::SCREEN_ID, 2), None);
+        assert_eq!(settings_pane(&m, SETTINGS_SCREEN_ID, 4), None);
+    }
+
+    #[test]
+    fn the_pane_copy_is_short_plain_british() {
+        for t in [VIDEO_HELP, VOICE_HELP] {
+            assert!(t.ends_with('.') && !t.contains('\u{2014}') && !t.contains('\u{2013}'), "{t}");
+            assert!(t.len() <= 100, "{t}");
+        }
     }
 
     #[test]
