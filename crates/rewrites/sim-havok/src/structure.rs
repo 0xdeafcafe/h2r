@@ -62,9 +62,13 @@ pub const FEATURE_BITS: u32 = 0x3f00_0000;
 pub const BSP_SURFACES: u32 = 0x2c;
 pub const BSP_EDGES: u32 = 0x34;
 pub const BSP_VERTICES: u32 = 0x3c;
-/// A ring longer than this declines: retail's shape buffers hold a few
-/// dozen vertices, and a broken ring would not end.
-pub const MAX_RING: u32 = 256;
+/// The longest ring that closes. The next edge is a function of the edge
+/// (its right surface fixes the side), and an edge index is a half-word, so
+/// a walk that has taken this many edges without returning to the first
+/// has repeated one: retail's loop never ends and the call declines
+/// ([`Fallback::Ring`]). A ring of any shorter length builds, the shape's
+/// vertices and feature words growing past the header as retail's stores do.
+pub const MAX_RING: u32 = 1 << 16;
 
 /// The shape's fields, by byte offset.
 pub mod field {
@@ -102,7 +106,8 @@ pub enum Fallback {
     /// A word the builder reads is unmapped, a half-word straddles a word,
     /// a store is unaligned or not plain writable memory.
     Memory,
-    /// The ring has more than [`MAX_RING`] vertices.
+    /// The ring does not close within [`MAX_RING`] edges: retail's loop
+    /// does not end.
     Ring,
     /// A transform under an MXCSR that does not mask every exception.
     Float,

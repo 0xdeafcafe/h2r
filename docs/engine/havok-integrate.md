@@ -1,7 +1,7 @@
 # The Havok integrate phase: deactivation and the island integrate
 
 Status: Partly built. The integrate phase `0x0030fef0`, the deactivation test `0x00316b30` and the island integrate `0x00316a20` run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built.
-Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{integrate_phase,deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests.
+Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{integrate_phase,deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/rewrites/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 
 Phase 5's integrate phase, entry by entry: what each reads and writes,
@@ -19,21 +19,24 @@ supposed).
 ```mermaid
 flowchart TD
     E[0x0030fef0 world; step] --> T[step copy and terms W+0x150..+0x1a4]
-    T --> P{W+0x24 > 0 or W+0x10c?}
-    P -- yes --> G[pending: guest]
-    P -- no --> L[islands last to first]
+    T --> P{W+0x24 > 0?}
+    P -- yes --> G[merges 0x0030f030: guest]
+    P -- no --> DF[W+0x10c: deactivate first, 0x0030ce20]
+    DF --> L[islands last to first]
     L --> D{W+0x23d?}
     D -- yes --> X[0x00316b30 test]
-    X -- out 1 --> C[0x0030cc60 deactivate: guest]
+    X -- out 1 --> C[0x0030cc60 deactivate]
+    C --> A
     X -- out 0 --> I
     D -- no --> I[0x00316a20 integrate, I+0x30 = 0]
     I --> A{W+0xa0?}
-    A -- yes --> G2[listeners: guest]
+    A -- yes --> G2[0x00318830: null slots dropped]
     A -- no --> L
+    G2 --> L
     L -- done --> S{W+0x23c?}
     S -- yes --> SP[0x0030e720 split pass]
     S -- no --> Q
-    SP --> Q[W+0x12c = 0; merges, queue, releases; 0x00318700 listeners]
+    SP --> Q[W+0x12c = 0; removals: guest; releases; 0x00318700 listeners]
 ```
 
 `0x0030fef0`, thiscall on the world, one stack argument (the step
@@ -79,10 +82,10 @@ return, and is not stored. A call declines, counted by reason
 | Reason | When |
 |---|---|
 | `memory` | a word is unreadable or unaligned, more than 65,536 islands, a store unwritable, or two stores share physical bytes |
-| `pending` | `W+0x24 > 0`, `W+0x10c`, `W+0xf4` or `W+0x100` non-zero, or `W+0x118 > 0` |
-| `deactivate` | an island's test returns 1 |
-| `listener` | `W+0xa0`, `W+0x88` or `W+0xc0` non-zero |
-| `split` | the split pass would remove or split an island |
+| `pending` | `W+0x24 > 0` (merges, `0x0030f030`), `W+0xf4` or `W+0x100` non-zero (removals, `0x0030f800`, `0x0030ca30`), or a released object whose reference count reaches zero (`0x00279740`, its virtual destructor) |
+| `deactivate` | a deactivating island's listeners hold a listener to call (`0x00318620`) |
+| `listener` | `W+0x9c`, `W+0x84` or the entities' arrays hold a listener, or `W+0xc0` is set |
+| `split` | the split pass would split an island with entities |
 | `island` | the test or the integrate declines an island; the guest's own call to it counts the reason in that arm |
 | `float` | an unmasked exception, a non-empty x87 stack, or a non-finite float the x87 code loads |
 | `monitor` | the monitor stream is on |
@@ -90,6 +93,31 @@ return, and is not stored. A call declines, counted by reason
 
 When the phase declines, the lifted phase runs and reaches the test and the
 integrate through the dispatcher, so their arms answer inside it.
+
+## Island bookkeeping
+
+`sim_havok::island_ops` runs the calls the phase makes around its island
+loop, on the phase's journal. Arrays are Havok's (data, count, capacity);
+an append grows a full array through `0x002d91d0` and the allocator model
+(`sim_havok::mem`). **E**
+
+| Call | Does |
+|---|---|
+| `0x0030ce20` (`W+0x10c`) | per pending object `o`: when `[o+0x44]` is an island with `+0x29` set, `0x0030cc60`; then `o`'s reference count (word `+6`) down |
+| `0x0030cc60(W, I)` | `I` appended to the inactive array `W+0x14`; the last active island (`W+8`, count `W+0xc`) takes `I`'s slot and its `+0x24` index; the count down; `I+0x24` the inactive count less one, `I+0x29` = 0; `0x00318620` |
+| `0x00318620(W, I)` | the listeners `W+0x78` (count `W+0x7c`), then each entity's `+0x70` (count `+0x74`), last first, `vt[+8](I)`; null slots dropped |
+| `0x00318830`, `0x00318700` | the same walk over `W+0x9c` (count `W+0xa0`) and `W+0x84` (count `W+0x88`), `vt[+4]`; `0x00318700` then calls `W+0xc0` when set |
+| `0x0030e720`, no entity | `[W+8][i]` takes the last island, whose `+0x24` becomes `i`; `W+0xc` down; `vt[0](1)` (`0x00317fe0`): `0x00317280` frees the owned arrays of `I` (`+0x94`, `+0x88`, `+0x7c`, `+0x70`, `+0x60`, `+0x54`, `+0x44`, class `0x12`), then `I` itself (size word `+4`, class `0x2d`) |
+| `0x0030d400(e)`, `W+0x114` | `e`'s arrays at `+0x7c`, `+0x88` and `+0x94` packed to the front, nulls dropped, counts down; then `e`'s reference count down |
+
+The walks drop null slots from the last (a null entry shifts those above it
+down and lowers the count). A walk that finds a listener declines the phase
+(`listener`, or `deactivate` inside `0x0030cc60`). A reference count that
+reaches zero declines it (`pending`). The pending merges, the entity and
+constraint removals (their `W+0x12c` lock is clear when `0x0030fc30` and
+`0x0030cda0` run, so they take the removal path through `0x0030e140`,
+`0x0030e2c0` and the collision agents) and the split of an island with
+entities (`0x0030e720`'s union search and island creation) stay the guest's.
 
 ## The deactivation test
 
@@ -114,8 +142,9 @@ is dead at the return. **E**
 `sim_physics/deactivation.rs` captures it with eax, ebx, ebp, esi, edi
 and esp, and `physics.island.deactivation` answers with it from the first call.
 Declines (`deactivation::fallbacks`, `havok.islands`'s `deactivation`):
-`memory`, `deactivator` (a slot target below does not list), `object`
-(Halo's check reaches `0x000e4050`), `float`, `monitor`, `unobserved`.
+`memory`, `deactivator` (a slot target the table below does not list; the
+image installs none), `object` (always zero: `0x000e4050` is ported),
+`float`, `monitor`, `unobserved`.
 
 ## Deactivators
 
@@ -142,7 +171,11 @@ through the object's definition (`[[0x0051e9b8]+0x44]`, `+0xa0` each,
 `+0x70`) at node `+0x64` (`0x60` each, `+0x44`). By the entry's type byte
 `+3`: type 0 is not awake when the object's byte `+0x34b` is 1, awake when
 pinned, else `0x000e5240` (awake never, unless the byte `+0x3dc` is 1,
-which tail-calls `0x000e4050`); type 1 is awake when pinned or when
+which tail-calls `0x000e4050`, `deactivation::object_check`: awake when
+the object's byte `+0xc1` bit 0 is clear, byte `+0x348` bit 0 set, the
+signed byte `+0x399` not below the game-time half-word (`[[0x00510c54]+2]`)
+times `[0x0045df20]` (`mulss`, then `fistp` under the control word), the
+byte `+0x3dc` is 1 or 3, and the word `+0x14` is `-1`); type 1 is awake when pinned or when
 `0x000efb60` finds a tag-flagged speed not zero (`ucomiss`, unordered
 counting as not zero; DAZ ignored, as on the Pentium III); any other type
 is awake when pinned. **E**

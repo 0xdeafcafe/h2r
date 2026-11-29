@@ -16,8 +16,32 @@ const GROUP_ARRAY: u32 = 0x0060_4000;
 const GROUP_DATA: u32 = 0x0060_4100;
 const OBJECT: u32 = 0xe200_0001;
 const NONE: u32 = u32::MAX;
-/// The step's out word: the lifted frame's `[esp+20]`, the typed scratch.
-const OUT: u32 = STACK - 0x10;
+/// The tag table and the trigger tags the definition names (`0x11`, `0x22`,
+/// `0x33`, `0x44`, `0x55`): an effect, a sound and others.
+const TAG_BASE: u32 = 0x0060_5000;
+const GROUPS: [(u32, u32); 5] = [
+    (0x11, device::GROUP_EFFECT),
+    (0x22, device::GROUP_SOUND),
+    (0x33, 0x1234_5678),
+    (0x44, device::GROUP_EFFECT),
+    (0x55, device::GROUP_SOUND),
+];
+/// The blocks `107cc0` moves: still short of the target, and arrived.
+const MOVING: [f32; 7] = [0.25, 0.5, 0.0, 1.0, 0.5, 0.25, 2.0];
+const ARRIVED: [f32; 7] = [1.0, 0.5, 0.0, 1.0, 0.5, 0.25, 2.0];
+
+/// A word of the image, the case's constants on both sides.
+pub(super) fn image_word(at: u32, default: u32) -> u32 {
+    use ir::interp::Memory;
+    let Some(image) = lifted::image::Image::get() else { return default };
+    let mut ram = image.ram.clone();
+    let mut b = [0u8; 4];
+    ram.read(at, &mut b).map(|_| u32::from_le_bytes(b)).unwrap_or(default)
+}
+
+fn block(v: [f32; 7]) -> Vec<u8> {
+    v.iter().flat_map(|f| f.to_bits().to_le_bytes()).collect()
+}
 
 fn le(v: u32) -> Vec<u8> {
     v.to_le_bytes().to_vec()
@@ -41,14 +65,12 @@ struct Scene {
     sleep: u8,
     group: f32,
     dt: f32,
-    out: f32,
     clamp: u8,
-    /// What the step, the limited step and the valid check answer.
-    moved: bool,
-    limited: bool,
+    /// The blocks the power's and the position's steps move.
+    power_block: [f32; 7],
+    position_block: [f32; 7],
+    /// What the valid check answers.
     valid: bool,
-    /// The word the limited step writes: the power or the position.
-    effect: Option<(u32, f32)>,
 }
 
 impl Scene {
@@ -69,12 +91,10 @@ impl Scene {
             sleep: 0,
             group: 0.75,
             dt: 0.5,
-            out: 0.625,
             clamp: 0,
-            moved: true,
-            limited: true,
+            power_block: MOVING,
+            position_block: MOVING,
             valid: true,
-            effect: None,
         }
     }
 }
@@ -128,8 +148,23 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         (TIME + 4, le(s.dt.to_bits())),
         (DEVICE_GROUPS, le(GROUP_ARRAY)),
         (GROUP_ARRAY + DATA, le(GROUP_DATA)),
-        (OUT, le(s.out.to_bits())),
+        (BODY + at::POWER_TARGET, block(s.power_block)),
+        (BODY + at::POSITION_TARGET, block(s.position_block)),
+        (BODY + 0xc0, vec![0x5a; 0x20]),
+        (BODY + 0xc2, vec![0x34, 0x12]),
+        (BODY + 0xc4, le(0x3f00_0001)),
+        (BODY + 0xc8, le(0x3f00_0002)),
+        (0x004e_3b44, le(TAG_BASE)),
+        (0x0046_87a8, le(0x0071_0001)),
+        (0x0046_8788, le(0x0071_0002)),
+        (device::STEP_NEAR, le(image_word(device::STEP_NEAR, 0x38d1_b717))),
+        (device::STEP_TWO, le(image_word(device::STEP_TWO, 2.0f32.to_bits()))),
+        (device::STEP_ONE, le(image_word(device::STEP_ONE, 1.0f32.to_bits()))),
+        (0x0045_dbbc, le(image_word(0x0045_dbbc, 0.5f32.to_bits()))),
     ];
+    for (index, group) in GROUPS {
+        w.push((TAG_BASE + (index << 4), le(group)));
+    }
     for g in 0..4 {
         w.push((GROUP_DATA + 12 * g + 4, le(s.group.to_bits())));
     }
@@ -137,19 +172,13 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
 }
 
 fn stubs(s: &Scene) -> Vec<Stub> {
-    let limited = Stub {
-        edx_low: true,
-        effect: s.effect.map(|(at, v)| (at, v.to_bits())),
-        ..Stub::new(LIMITED_STEP, 5, 20, 0x7700_0000 | u32::from(s.limited))
-    };
     vec![
-        Stub::new(STEP_TOWARD, 3, 12, 0x5500_0000 | u32::from(s.moved)),
+        Stub::new(EFFECT_AT, 4, 16, 0x7777_7777),
+        Stub::new(SOUND_ON_OBJECT, 3, 12, 0x7878_7878),
         Stub::new(NOTIFY, 1, 4, 0x1111_1111),
-        Stub::new(TRIGGER, 0, 0, 0x2222_2222),
         Stub::new(ANIMATION_SET, 1, 4, 0x3333_3333),
         Stub::new(ANIMATION_PLAY, 4, 16, 0x4444_4444),
         Stub::new(ANIMATION_VALID, 0, 0, 0x6600_0000 | u32::from(s.valid)),
-        limited,
         Stub::new(MACHINE_WAKE, 1, 4, 0x8888_8888),
         Stub::new(MACHINE_WAKE_PATH, 1, 4, 0x9999_9900),
     ]
@@ -162,11 +191,9 @@ fn entry(cx: Cx) -> EntryFuture {
 fn scenes() -> Vec<(&'static str, Scene)> {
     let base = Scene::new;
     let powered = flags::POWERED;
-    let power_at = BODY + at::POWER;
-    let position_at = BODY + at::POSITION;
     vec![
         ("powered, moved", Scene { flags: powered, ..base() }),
-        ("powered, not moved", Scene { flags: powered, moved: false, ..base() }),
+        ("powered, not moved", Scene { flags: powered, power_block: ARRIVED, position_block: ARRIVED, ..base() }),
         ("powered with an animation", Scene { flags: powered, manager: 0x130, ..base() }),
         ("powered, done", Scene { flags: powered | flags::POWER_DONE, ..base() }),
         ("a stale moving bit", Scene { flags: powered | flags::MOVING | flags::POWER_DONE, ..base() }),
@@ -175,19 +202,19 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("power at its group, moving", Scene { power_group: 1, power: 0.75, power_rate: 0.5, ..base() }),
         (
             "group differs, long rested",
-            Scene { power_group: 1, delay: 8, power_rate: 100.0, effect: Some((power_at, 0.75)), ..base() },
+            Scene { power_group: 1, delay: 8, power_rate: 100.0, ..base() },
         ),
         (
             "group differs, falling rate clipped",
-            Scene { power_group: 1, delay: 8, power_rate: -100.0, effect: Some((power_at, 0.75)), ..base() },
+            Scene { power_group: 1, delay: 8, power_rate: -100.0, ..base() },
         ),
         (
             "group differs, limited step stands still",
-            Scene { power_group: 1, delay: 8, power_rate: 0.5, limited: false, ..base() },
+            Scene { power_group: 1, delay: 8, power_rate: 0.5, ..base() },
         ),
         (
             "rate turns down",
-            Scene { power_group: 1, delay: 8, power_rate: 0.5, limited: false, effect: None, ..base() },
+            Scene { power_group: 1, delay: 8, power_rate: 0.5, ..base() },
         ),
         (
             "group differs with animation, power moves",
@@ -196,7 +223,6 @@ fn scenes() -> Vec<(&'static str, Scene)> {
                 delay: 8,
                 power_rate: 2.0,
                 manager: 0x130,
-                effect: Some((power_at, 0.75)),
                 ..base()
             },
         ),
@@ -216,13 +242,13 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("a nan power", Scene { power_group: 1, delay: 8, power: f32::NAN, ..base() }),
         ("a nan rate", Scene { power_group: 1, delay: 8, power_rate: f32::NAN, ..base() }),
         ("positioned", Scene { flags: flags::POSITIONED, ..base() }),
-        ("positioned, not moved", Scene { flags: flags::POSITIONED, moved: false, manager: 0x130, ..base() }),
+        ("positioned, not moved", Scene { flags: flags::POSITIONED, power_block: ARRIVED, position_block: ARRIVED, manager: 0x130, ..base() }),
         ("positioned, done", Scene { flags: flags::POSITIONED | flags::POSITION_DONE, ..base() }),
         ("powered and positioned", Scene { flags: powered | flags::POSITIONED, ..base() }),
-        ("a position group, moves", Scene { position_group: 2, effect: Some((position_at, 0.75)), ..base() }),
+        ("a position group, moves", Scene { position_group: 2, ..base() }),
         (
             "a position group with animation",
-            Scene { position_group: 2, manager: 0x130, effect: Some((position_at, 0.75)), ..base() },
+            Scene { position_group: 2, manager: 0x130, ..base() },
         ),
         (
             "a position group, animation invalid",
@@ -230,7 +256,6 @@ fn scenes() -> Vec<(&'static str, Scene)> {
                 position_group: 2,
                 manager: 0x130,
                 valid: false,
-                effect: Some((position_at, 0.75)),
                 ..base()
             },
         ),
@@ -259,7 +284,7 @@ fn the_typed_update_matches_the_lifted_one() {
             regs: Regs { ecx: 0x1111, edx: 0x2222, ..Default::default() },
             stack: &[OBJECT],
             stubs: &st,
-            watch: &[(BODY + at::DEVICE, 0x20)],
+            watch: &[(BODY + at::DEVICE, 0x20), (BODY + at::POWER_TARGET, 0x40)],
         };
         if !check(name, &case, &entry) {
             return;
@@ -267,10 +292,10 @@ fn the_typed_update_matches_the_lifted_one() {
     }
 }
 
-/// Alone, over fake callees: the power's step gets the records, the value
-/// and an out pointer under the entry's stack.
+/// Alone, over fake callees: the power's step is Rust, so only the
+/// animation play and the notify are callouts.
 #[test]
-fn the_entry_steps_the_power_through_an_out_pointer() {
+fn the_entry_steps_the_power_in_rust() {
     use guest_layout::entry::testing;
     use guest_layout::memory::GuestMemory;
     let s = Scene { flags: flags::POWERED, ..Scene::new() };
@@ -280,29 +305,19 @@ fn the_entry_steps_the_power_through_an_out_pointer() {
         g.put(at, &b);
     }
     g.put_u32(STACK + 4, OBJECT);
-    let run = testing::run(&entry, g, Regs { esp: STACK, ..Default::default() }, |c, mem| match c.target {
-        STEP_TOWARD => {
-            mem.write(c.args[2], &0.75f32.to_bits().to_le_bytes()).unwrap();
-            Regs { eax: 0x100, ..Default::default() }
-        }
-        NOTIFY => Regs::default(),
+    let run = testing::run(&entry, g, Regs { esp: STACK, ..Default::default() }, |c, _| match c.target {
+        ANIMATION_PLAY | NOTIFY => Regs::default(),
         t => panic!("an unexpected callout {t:#x}"),
     });
     assert_eq!(run.result, Ok(Ret::new(1, 4)));
-    let c = &run.calls;
-    assert_eq!(c.len(), 2);
-    assert_eq!(
-        (c[0].eax, c[0].ecx, c[0].xmm0, c[0].args.clone()),
-        (
-            Some(BODY + 0x18c),
-            Some(BODY + 0x14c),
-            Some(u128::from(0.5f32.to_bits())),
-            vec![OBJECT, 0, OUT]
-        )
-    );
-    // al was zero: not moved, so the done bit stays clear; the power took
-    // the step's value and the rate its change over the tick.
-    assert_eq!(run.guest.u32(BODY + at::POWER).unwrap(), 0.75f32.to_bits());
-    assert_eq!(run.guest.u32(BODY + at::POWER_RATE).unwrap(), 0.5f32.to_bits());
-    assert_eq!(run.guest.u32(BODY + at::DEVICE).unwrap() & flags::POWER_DONE, 0);
+    let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
+    assert_eq!(targets, [ANIMATION_PLAY, NOTIFY]);
+    // The block short of its target at 0.25 steps past it: it arrives at
+    // 1.0, and the animation plays there.
+    let play = &run.calls[0];
+    assert_eq!((play.esi, play.args.clone()), (Some(BODY + 0x18c), vec![1.0f32.to_bits(), 0, CALLBACK, OBJECT]));
+    assert_eq!(run.guest.u32(BODY + at::POWER_TARGET).unwrap(), 1.0f32.to_bits());
+    assert_eq!(run.guest.u32(BODY + at::POWER).unwrap(), 1.0f32.to_bits());
+    assert_ne!(run.guest.u32(BODY + at::DEVICE).unwrap() & flags::POWER_DONE, 0);
+    assert_ne!(run.guest.u32(BODY + at::DEVICE).unwrap() & 4, 0);
 }

@@ -126,6 +126,10 @@ fn support(
     match virtual_of(j, shape, SUPPORT)? {
         shape::CAPSULE_SUPPORT => shape::capsule(j, shape, dir, out, m, x).map(|eax| Exit { eax, ecx: out, edx: 0 }),
         shape::POLYGON_SUPPORT => shape::polygon(j, shape, dir, out, m),
+        shape::SPHERE_SUPPORT => shape::sphere(j, shape, out),
+        shape::TRIANGLE_SUPPORT => shape::triangle(j, shape, dir, out, m, x),
+        shape::BOX_SUPPORT => shape::box_support(j, shape, dir, out),
+        shape::CONVEX_SUPPORT => shape::convex(j, shape, dir, out, m, x),
         shape::BIPED_SUPPORT if depth < DEPTH => shape::biped(j, shape, dir, out, esp, m, x, |j, child, esp, m, x| {
             support(j, child, dir, out, esp, m, x, unported, depth + 1)
         }),
@@ -153,6 +157,9 @@ fn vertices(
     match virtual_of(j, shape, VERTICES)? {
         shape::CAPSULE_VERTICES => shape::capsule_vertices(j, shape, ids, count, out),
         shape::POLYGON_VERTICES => shape::polygon_vertices(j, shape, ids, count, out),
+        shape::SPHERE_VERTICES => shape::sphere_vertices(j, count, out),
+        shape::CONVEX_VERTICES => shape::convex_vertices(j, shape, ids, count, out),
+        shape::BOX_VERTICES => shape::box_vertices(j, shape, ids, count, out, m),
         shape::BIPED_VERTICES if depth < DEPTH => shape::biped_vertices(j, shape, ids, count, out, esp, m, x, |j, child, esp, m, x| {
             vertices(j, child, ids, count, out, esp, m, x, unported, depth + 1)
         }),

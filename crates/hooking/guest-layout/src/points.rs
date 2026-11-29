@@ -2418,6 +2418,56 @@ points! { ALL;
     // Slice 9 of docs/engine/sim-rewrite-objects.md: the weapon update.
     /// Weapon update: slot `+40` of `weap`, after the item update.
     WEAPON_UPDATE @ 0x000f_dfb0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
+    // Slice K of docs/engine/lifted-to-rust-map.md: the weapon group's leaf queries (`sim_objects::weapon::leaves`).
+    /// The weapon definition's flags `+12c`, bit 3, shifted into `eax` (`al` the bit).
+    WEAPON_DEF_FLAG_3 @ 0x0010_1240: [fn(weapon: eax) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon definition's word at `+290` in `ax`, the definition's address above it.
+    WEAPON_DEF_WORD_290 @ 0x0010_1280: [fn(weapon: eax) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon definition's byte `+12f`, bit 0; `al` 0 for none.
+    WEAPON_DEF_BYTE_FLAG @ 0x0010_12c0: [fn(weapon: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon definition's flags `+12c`, bit 28.
+    WEAPON_DEF_FLAG_28 @ 0x0010_1300: [fn(weapon: eax) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon definition's flags `+12c`, bit 18; `al` 0 for none.
+    WEAPON_DEF_FLAG_18 @ 0x0010_1340: [fn(weapon: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon definition's flags `+12c`, bit 20, or 0 in game mode 2 while `0x159d40` is false; `al` 0 for none.
+    WEAPON_DEF_FLAG_20 @ 0x0010_1380: [fn(weapon: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon definition's flags `+12c`, bit 21, or 0 in game mode 2 while `0x159d40` is false; `al` 0 for none.
+    WEAPON_DEF_FLAG_21 @ 0x0010_13e0: [fn(weapon: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon definition's flags `+12c`, bit 6, or 1 while the body's state `+178` is 5 to 10; `al` 0 for none.
+    WEAPON_FLAG_OR_STATE @ 0x0010_1440: [fn(weapon: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon definition's flags `+12c`, bit 22 or bit 23.
+    WEAPON_DEF_FLAG_22_23 @ 0x0010_1640: [fn(weapon: eax) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon definition's word at `+1fe` above zero.
+    WEAPON_DEF_COUNT_POSITIVE @ 0x0010_0fd0: [fn(weapon: eax) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// 1 when the weapon's bytes `+20c` and `+218` and dword `+178` are all zero.
+    WEAPON_IDLE_HOLD @ 0x0010_1e80: [fn(weapon: eax) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// 1 when the weapon's trigger of the stack's index has state 2.
+    WEAPON_TRIGGER_IS_TWO @ 0x0010_29d0: [fn(weapon: eax, index: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
+    /// 0 when the weapon's heat `+184` has reached one; else 1 unless a trigger with a first word and idle body words remains.
+    WEAPON_HEAT_READY @ 0x0010_0f00: [fn(weapon: eax) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// The weapon's parent when its header, flags or definition `+38` say it is carried; else itself.
+    WEAPON_HOLDER @ 0x0010_1ec0: [fn(weapon: eax) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// The index in the holder's four weapon slots (`+218`) that holds the weapon; none otherwise.
+    WEAPON_HOLDER_SLOT @ 0x0010_1f50: [fn(weapon: esi) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// The effect of barrel 0 or 1 (`+30` of its definition block), or a default.
+    WEAPON_BARREL_EFFECT @ 0x0010_1b10: [fn(index: ecx, weapon: edx) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
+    /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
+    DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// The element `index` of the block kind `kind`'s descriptor (`[0x468630 + kind * 4]`) places at `[0x4e0350] + offset`; 0 for none.
+    DAMAGE_BLOCK_ELEMENT @ 0x000d_5260: [fn(index: esi, kind: edx) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// A section record's element in its kind's block (40 bytes apiece), from the stack's base; 0 for none.
+    DAMAGE_SECTION_ENTRY @ 0x000d_58a0: [fn(record: eax, base: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
+    /// `al` 1 for the kinds in `0x199f`, and for kind 6 when the tag's linked definition has a block (`+60` above zero).
+    DAMAGE_KIND_LIVE @ 0x000d_5990: [fn(kind: ecx, tag: edx) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// A section record's class from its bytes `+30` and `+2f`: 0, 1, 2 or none.
+    DAMAGE_SECTION_CLASS @ 0x000d_5a70: [fn(record: edx) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// `eax` 1 when the section record is ready: flags `+4` bit 0 clear and its kind live or its class not 1.
+    DAMAGE_SECTION_READY @ 0x000d_59f0: [fn(record: esi) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// `al` 1 when the section record passes its flags, the stack's flag and its ready test.
+    DAMAGE_SECTION_CHECK @ 0x000d_5910: [fn(record: eax, flag: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
+    /// `al` 1 when one of a block's records (`+70`, `+74` many, `0x60` apart from `+40`) has its byte `+40` set.
+    DAMAGE_ANY_SET @ 0x000d_74b0: [fn(block: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice 10 of docs/engine/sim-rewrite-objects.md: the vehicle update.
     /// Vehicle update: slot `+40` of `vehi`.
     VEHICLE_UPDATE @ 0x000e_fde0: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";

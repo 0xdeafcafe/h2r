@@ -414,6 +414,129 @@ async fn position<H: DeviceHost>(h: &mut H, object: u32, body: u32, animation: O
     *result = true;
 }
 
+/// The globals `107cc0` reads: `[440850]` (the distance under which the
+/// value is at its target), `[45dc0c]` (2.0) and `[45dbc0]` (1.0).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StepConstants {
+    pub near: f32,
+    pub two: f32,
+    pub one: f32,
+}
+
+/// Where `107cc0`'s constants are in the image.
+pub const STEP_NEAR: u32 = 0x0044_0850;
+pub const STEP_TWO: u32 = 0x0045_dc0c;
+pub const STEP_ONE: u32 = 0x0045_dbc0;
+
+/// What `107cc0` left in its block and answered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moved {
+    /// `bl`: the value reached (or crossed) its target and was set to it.
+    pub arrived: bool,
+    /// The block's rate (`+4`), when the step wrote it.
+    pub rate: Option<f32>,
+    /// The block's value (`+0`) as stored, clamped to `0..=1`; also the
+    /// value handed to the animation and written through the out pointer.
+    pub value: f32,
+}
+
+/// The sign `107cc0` takes of a difference: 0 when equal (`ucomiss` with
+/// ZF set and PF clear), else -1 when zero is above it, else 1 (a NaN
+/// gives 1).
+fn sign(v: f32) -> i32 {
+    if v == 0.0 {
+        0
+    } else if 0.0 > v {
+        -1
+    } else {
+        1
+    }
+}
+
+/// `107cc0`'s arithmetic (`eax`: the animation record, `ecx`: the block of
+/// seven floats: value, rate, a start, the target, two thresholds and an
+/// acceleration). `named` is false when the record's datum is none or its
+/// word `+6` is `0xffff`: the step then does nothing (`None`). The x87
+/// differences are `f32` operations stored as `f32`.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
+pub fn step_toward(named: bool, block: &[f32; 7], dt: f32, c: &StepConstants) -> Option<Moved> {
+    if !named {
+        return None;
+    }
+    let [value, rate, start, target, near_travel, far_travel, accel] = *block;
+    let delta = target - value;
+    let travel = (value - start).abs();
+    let reach = delta.abs();
+    let mut rate_out = None;
+    let mut rate_now = rate;
+    let (position, arrived);
+    if c.near > reach {
+        position = target;
+        arrived = true;
+    } else {
+        let mut t = travel;
+        if near_travel > t {
+            t = near_travel - t;
+            if !(c.near > t.abs()) {
+                let r = ((accel * accel - rate * rate) / (t * c.two)) * dt + rate;
+                rate_now = r;
+                rate_out = Some(r);
+            }
+        } else if t > far_travel {
+            t = reach;
+            if !(c.near > t.abs()) {
+                let r = (0.0 - (rate * rate) / (t * c.two)) * dt + rate;
+                rate_now = r;
+                rate_out = Some(r);
+            }
+        } else {
+            rate_now = accel;
+            rate_out = Some(accel);
+        }
+        let next = rate_now * dt + value;
+        let after = target - next;
+        if sign(after) != sign(delta) {
+            position = target;
+            arrived = true;
+        } else {
+            position = next;
+            arrived = false;
+        }
+    }
+    let value = if 0.0 > position {
+        0.0
+    } else if position > c.one {
+        c.one
+    } else {
+        position
+    };
+    Some(Moved { arrived, rate: rate_out, value })
+}
+
+/// The tag groups `107980` tells apart.
+pub const GROUP_EFFECT: u32 = 0x6566_6665;
+pub const GROUP_SOUND: u32 = 0x736e_6421;
+
+/// What `107980` does for the group of the trigger's tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TriggerKind {
+    /// The tag is an effect: `176780` at the object's marker.
+    Effect,
+    /// A sound: `189060` on the object.
+    Sound,
+    /// Anything else: nothing.
+    Nothing,
+}
+
+/// `107980`'s test of the trigger's tag group.
+pub fn trigger_kind(group: u32) -> TriggerKind {
+    match group {
+        GROUP_EFFECT => TriggerKind::Effect,
+        GROUP_SOUND => TriggerKind::Sound,
+        _ => TriggerKind::Nothing,
+    }
+}
+
 /// `106ce2`: the machine wake and the return.
 async fn finish<H: DeviceHost>(h: &mut H, object: u32, result: bool) -> u32 {
     let state = h.body();

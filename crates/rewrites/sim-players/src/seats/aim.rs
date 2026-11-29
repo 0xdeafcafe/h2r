@@ -106,3 +106,99 @@ pub fn scan_candidate(index: i32, count: i32, visible: bool) -> CandidateStep {
         CandidateStep::Exhausted
     }
 }
+
+/// The result of [`attach_point`]: the world point and the scalar
+/// registers retail leaves behind (`xmm0` to `xmm4`, lane 0).
+pub struct AttachPoint {
+    pub point: Vec3,
+    pub registers: [u32; 5],
+}
+
+/// An object's own point carried through the node matrix of the object it
+/// is attached to (`0xb9dd0`). `matrix` holds the thirteen words at
+/// offsets `0` to `0x30` of the node: scale at word 0, the rotation rows
+/// at words 1 to 9 (`+4` to `+0x24`) and the translation at words 10 to
+/// 12. The point is scaled first when the node's scale differs from
+/// `unit` (an unordered compare counts as different).
+pub fn attach_point(fp: &mut Fp, point: Vec3, matrix: &[u32; 13], unit: u32) -> AttachPoint {
+    let [mut p0, mut p1, mut p2] = point.0;
+    let scale = matrix[0];
+    if fp.ucomiss(scale, unit) != Some(std::cmp::Ordering::Equal) {
+        p0 = fp.mul(scale, p0);
+        p1 = fp.mul(scale, p1);
+        p2 = fp.mul(scale, p2);
+    }
+    let w = |offset: usize| matrix[offset / 4];
+    let row = |fp: &mut Fp, a: usize, b: usize, c: usize, t: usize| {
+        let l = fp.mul(w(a), p2);
+        let m = fp.mul(w(b), p1);
+        let lm = fp.add(l, m);
+        let r = fp.mul(w(c), p0);
+        let lmr = fp.add(lm, r);
+        (fp.add(lmr, w(t)), r)
+    };
+    let (x, _) = row(fp, 0x1c, 0x10, 0x4, 0x28);
+    let (y, y_term) = row(fp, 0x20, 0x14, 0x8, 0x2c);
+    // The z row reuses xmm2 and xmm1 for its middle products.
+    let z_l = fp.mul(w(0x24), p2);
+    let z_m = fp.mul(w(0x18), p1);
+    let z_r = fp.mul(w(0xc), p0);
+    let z_lm = fp.add(z_l, z_m);
+    let z_lmr = fp.add(z_lm, z_r);
+    let z = fp.add(z_lmr, w(0x30));
+    AttachPoint { point: Vec3([x, y, z]), registers: [p0, z_r, z_m, z, y_term] }
+}
+
+#[cfg(test)]
+mod attach_tests {
+    use super::*;
+
+    fn f(x: f32) -> u32 {
+        x.to_bits()
+    }
+
+    fn identity() -> [u32; 13] {
+        let mut m = [0; 13];
+        m[0] = f(1.0);
+        // rows at +4.. : x row picks word 1 (x), y row word 5, z row word 9
+        m[1] = f(1.0);
+        m[5] = f(1.0);
+        m[9] = f(1.0);
+        m
+    }
+
+    #[test]
+    fn identity_matrix_translates() {
+        let mut m = identity();
+        m[10] = f(10.0);
+        m[11] = f(20.0);
+        m[12] = f(30.0);
+        let mut fp = Fp::new();
+        let got = attach_point(&mut fp, Vec3([f(1.0), f(2.0), f(3.0)]), &m, f(1.0));
+        assert_eq!(got.point.0, [f(11.0), f(22.0), f(33.0)]);
+        assert!(fp.exact());
+    }
+
+    #[test]
+    fn scale_applies_when_it_differs_from_unit() {
+        let mut m = identity();
+        m[0] = f(2.0);
+        let mut fp = Fp::new();
+        let got = attach_point(&mut fp, Vec3([f(1.0), f(2.0), f(3.0)]), &m, f(1.0));
+        assert_eq!(got.point.0, [f(2.0), f(4.0), f(6.0)]);
+        assert_eq!(got.registers[0], f(2.0));
+    }
+
+    #[test]
+    fn rows_pick_their_own_words() {
+        let mut m = identity();
+        m[1] = 0;
+        m[2] = f(1.0);
+        let mut fp = Fp::new();
+        let got = attach_point(&mut fp, Vec3([f(1.0), f(2.0), f(3.0)]), &m, f(1.0));
+        // x row: words +4, +0x10 and +0x1c are all zero
+        assert_eq!(got.point.0[0], 0);
+        // y row: p0 * w(8) + p1 * w(0x14) = 1 + 2
+        assert_eq!(got.point.0[1], f(3.0));
+    }
+}

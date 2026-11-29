@@ -1,0 +1,185 @@
+//! Objects, devices and object lists (builtins at `0x2a1010`..`0x2a4910`).
+//! Each body is checked against its evaluator's disassembly (`h2 disasm`).
+//!
+//! Two reads of an object differ, as in the original. A *checked* read
+//! resolves the handle through the salt and the pool's bound
+//! (`0x000badc0`); an *unchecked* one takes the handle's index alone, as
+//! the evaluators that skip `0x000badc0` do. The host trait names which
+//! each method is.
+use super::{Body, Host, HostResult, NONE, Spec, VOID, handle};
+use hs::vm::Cell;
+
+/// What a vitality read found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Vitality {
+    /// No object for the handle.
+    NoObject,
+    /// The body's flag bit 2 is set: health and shield read as 0.
+    Depleted,
+    /// The float's bits.
+    Value(u32),
+}
+
+/// The real the object-less vitality query answers (`[0x0045dbcc]`, -1.0).
+pub const NO_OBJECT_REAL: u32 = 0xbf80_0000;
+
+/// Object and list state the builtins reach.
+pub trait ObjectHost {
+    /// The objects of `list` in chain order, none for a list handle that
+    /// names no list. The chain is the list's own; a body never walks
+    /// past its end.
+    fn list_objects(&mut self, list: u32) -> HostResult<Vec<u32>>;
+    /// The count word of a list record (`+6`), read by the handle's index.
+    fn list_count(&mut self, list: u32) -> HostResult<u16>;
+    /// Checked read of body `+0xec`.
+    fn object_health(&mut self, object: u32) -> HostResult<Vitality>;
+    /// Checked read of body `+0xf0`.
+    fn object_shield(&mut self, object: u32) -> HostResult<Vitality>;
+    /// Unchecked read: the device's position float (`+0x140`).
+    fn device_position(&mut self, device: u32) -> HostResult<u32>;
+    /// Unchecked read of a device group's float (the group pool's `+4`).
+    fn device_group_value(&mut self, group: u32) -> HostResult<u32>;
+    /// Unchecked read: the parent handle (`+0x14`).
+    fn object_parent(&mut self, object: u32) -> HostResult<u32>;
+    /// Unchecked store: the phantom-power bit (`+0xc1` bit 2).
+    fn set_phantom_power(&mut self, object: u32, on: bool) -> HostResult<()>;
+    /// Unchecked store: the cannot-die bit (`+0x10b` bit 6).
+    fn set_cannot_die(&mut self, object: u32, on: bool) -> HostResult<()>;
+    /// Unchecked store: the deleted-when-deactivated bit (flags `+4`, bit 17).
+    fn set_deleted_when_deactivated(&mut self, object: u32) -> HostResult<()>;
+    /// Unchecked read: the shield's full value (`+0xe8`), bits.
+    fn shield_maximum(&mut self, object: u32) -> HostResult<u32>;
+    /// Unchecked store: the shield (`+0xf0`), bits.
+    fn set_shield(&mut self, object: u32, bits: u32) -> HostResult<()>;
+    /// Unchecked store: the shield-stun short (`+0x104`).
+    fn set_shield_stun(&mut self, object: u32, ticks: u16) -> HostResult<()>;
+}
+
+pub const SPECS: &[Spec] = &[
+    Spec::new(0x002a_1010, "list_get", list_get as Body),
+    Spec::new(0x002a_1060, "list_count", list_count),
+    Spec::new(0x002a_1a20, "object_get_health", get_health),
+    Spec::new(0x002a_1a90, "object_get_shield", get_shield),
+    Spec::new(0x002a_4850, "device_get_position", device_get_position),
+    Spec::new(0x002a_4910, "device_group_get", device_group_get),
+    Spec::new(0x002a_1bd0, "object_get_parent", get_parent),
+    Spec::new(0x002a_1850, "object_set_phantom_power", set_phantom_power),
+    Spec::new(0x002a_1f90, "object_cannot_die", cannot_die),
+    Spec::new(0x002a_1e20, "object_set_deleted_when_deactivated", set_deleted_when_deactivated),
+    Spec::new(0x002a_2580, "object_set_shield", object_set_shield),
+    Spec::new(0x002a_2660, "object_set_shield_stun_infinite", set_shield_stun_infinite),
+];
+
+/// `0x002a1010` (`list_get`): the object `index` nodes into `list`; a
+/// negative index is the first, one past the end answers -1.
+fn list_get(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let list = handle(args, 0);
+    if list == NONE {
+        return Ok(Cell(NONE));
+    }
+    let index = args[1].short().max(0) as usize;
+    Ok(Cell(h.list_objects(list)?.get(index).copied().unwrap_or(NONE)))
+}
+
+/// `0x002a1060` (`list_count`): the objects in `list`, 0 for none.
+fn list_count(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let list = handle(args, 0);
+    if list == NONE {
+        return Ok(Cell(0));
+    }
+    Ok(Cell(u32::from(h.list_count(list)?)))
+}
+
+fn vitality(v: Vitality) -> Cell {
+    match v {
+        Vitality::NoObject => Cell(NO_OBJECT_REAL),
+        Vitality::Depleted => Cell(0),
+        Vitality::Value(bits) => Cell(bits),
+    }
+}
+
+/// `0x002a1a20` (`object_get_health`, `unit_get_health`).
+fn get_health(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(vitality(h.object_health(handle(args, 0))?))
+}
+
+/// `0x002a1a90` (`object_get_shield`, `unit_get_shield`).
+fn get_shield(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(vitality(h.object_shield(handle(args, 0))?))
+}
+
+/// `0x002a4850` (`device_get_position`): 0 for none.
+fn device_get_position(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let device = handle(args, 0);
+    if device == NONE {
+        return Ok(Cell(0));
+    }
+    Ok(Cell(h.device_position(device)?))
+}
+
+/// `0x002a4910` (`device_group_get`): no none test; the index alone.
+fn device_group_get(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.device_group_value(handle(args, 0))?))
+}
+
+/// `0x002a1bd0` (`object_get_parent`): -1 for none.
+fn get_parent(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object == NONE {
+        return Ok(Cell(NONE));
+    }
+    Ok(Cell(h.object_parent(object)?))
+}
+
+/// `0x002a1850` (`object_set_phantom_power`).
+fn set_phantom_power(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object != NONE {
+        h.set_phantom_power(object, args[1].boolean())?;
+    }
+    Ok(VOID)
+}
+
+/// `0x002a1f90` (`object_cannot_die`).
+fn cannot_die(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object != NONE {
+        h.set_cannot_die(object, args[1].boolean())?;
+    }
+    Ok(VOID)
+}
+
+/// `0x002a1e20` (`object_set_deleted_when_deactivated`).
+fn set_deleted_when_deactivated(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object != NONE {
+        h.set_deleted_when_deactivated(object)?;
+    }
+    Ok(VOID)
+}
+
+/// `0x002a2580` (`object_set_shield`): the fraction, clamped to 0..=1
+/// (a NaN passes both tests and stays), times the shield's full value.
+fn object_set_shield(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object != NONE {
+        let mut fraction = args[1].real();
+        if 0.0 > fraction {
+            fraction = 0.0;
+        } else if fraction > 1.0 {
+            fraction = 1.0;
+        }
+        let maximum = f32::from_bits(h.shield_maximum(object)?);
+        h.set_shield(object, (maximum * fraction).to_bits())?;
+    }
+    Ok(VOID)
+}
+
+/// `0x002a2660` (`object_set_shield_stun_infinite`): the stun short 0x7fff.
+fn set_shield_stun_infinite(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let object = handle(args, 0);
+    if object != NONE {
+        h.set_shield_stun(object, 0x7fff)?;
+    }
+    Ok(VOID)
+}

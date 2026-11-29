@@ -33,6 +33,9 @@ sim-objects.workspace = true
 # tick table's store sets and the World rows' borrow (docs/engine/sim-world-design.md).
 sim-game.workspace = true
 sim-players.workspace = true
+# The HaloScript builtins with Rust bodies: src/hs_runtime/host.rs gives their
+# area traits to guest memory (docs/engine/hs_vm.md, "Builtins in Rust").
+sim-script.workspace = true
 sim-world.workspace = true
 # The effects row's walk, kernels and store behind src/effects_seam (docs/engine/effects-parts.md).
 sim-effects.workspace = true

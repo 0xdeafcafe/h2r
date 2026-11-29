@@ -38,6 +38,7 @@ use crate::object_core::ObjectCore;
 use crate::table::ObjectRecord;
 
 pub mod barrels;
+pub mod leaves;
 pub mod state;
 pub mod triggers;
 

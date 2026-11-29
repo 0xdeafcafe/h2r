@@ -209,6 +209,23 @@ dispatch in the host on definition `+1f0` to `f6060` (type 3) or `f62f0`
 (type 4). `sim_bridge::sim_vehicle::leaf_tests` runs each against the
 lifted original over one memory.
 
+**Bodies in Rust** (`sim_objects::vehicle_leaves`, run by `body_tests`):
+`efb60` is `inputs_live` (any input the definition's `+1ec` flags name is
+non-zero); `f6bd0` is `contact_counters` (the saturating counters `+34c`,
+`+34f`, `+34b` over the contact buffer's flag bytes and the component's
+word `+8c`); `ba3d0` is `clear_marks` (three bytes of the animation
+record, then `b7360`); `b77d0` is `impulse` (`b7740` and `1c4b00` on the
+two optional vectors, then the wake `b9b90`, `b7360`, `bba20` over the
+`45dbdc` threshold); `ef870` is `impulse_tick` (the scripted impulse:
+`ba1d0`, the axis and spin cross products, the clamp by `+23c..+240`,
+the type-0 projection, `b77d0`; `fistp` is round to nearest even); and
+`ef4f0` is `attach` (the attach state byte `+348`, the globals' vectors,
+`eec90` or `ef070` by definition `+1f2`, the `+3dc` slide through
+`2053c0`, the animation vector into `+3e4` and `+3f0`). Their callees
+(`f42f0`, `eec90`, `ef070`, `2053c0`, `b7740`, `1c4b00`, `b9b90`,
+`ba1d0`) are guest calls through `AttachHost` and `ImpulseHost`; the
+differentials place the scratch slots at retail's stack addresses.
+
 **Body.** The kernel works on a copy of the object's body
 (`ObjectRecord`). The live host writes the bytes the kernel changed
 before each callout and reads the whole body after it.
@@ -230,9 +247,12 @@ Halo 1 drive model's hooks on them run as before.
 
 **Not ported.** The rest of the tree stays guest: the type physics
 `f1cd0`, `f1f80`, `f2360`, `f3010` (162 samples on Waterworks),
-`f4800`, `2056e0`; the contact gather `205be0`; `f6060`, `f62f0`, `ef4f0`,
-`ef870`, `efb60`, `f6670`, `f6bd0`; and `eec90` (175 samples), which
-`efde0` does not call directly. Each is a later lane's body.
+`f4800`, `2056e0`; the contact gather `205be0`; `f6060`, `f62f0`,
+`f6670` (the contact sound and slip effects over the `1dceb0` iterator,
+`b8d30`, `11f470`, `189060`, `182800`, `168f40`); `d7b80` (the child
+damage apply, 530 instructions); and `eec90` (175 samples), which
+`efde0` does not call directly. `VEHICLE_UPDATE` stays an entry whose
+`replaces_guest` holds, but those callees are still guest code.
 
 ### Not verified for slice 10
 

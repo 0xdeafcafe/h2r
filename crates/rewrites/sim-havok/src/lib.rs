@@ -14,6 +14,7 @@ pub mod gjk;
 pub mod heap;
 pub mod integrate_phase;
 pub mod island_integrate;
+pub mod island_ops;
 pub mod island_solve;
 pub mod jacobian;
 pub mod joint;

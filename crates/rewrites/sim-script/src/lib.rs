@@ -4,7 +4,7 @@
 //! scripts section and runs the per-tick update over it.
 #![deny(clippy::disallowed_methods)]
 
-mod natives;
+pub mod natives;
 mod runtime;
 mod table;
 

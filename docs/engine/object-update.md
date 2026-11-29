@@ -37,11 +37,11 @@ The tag-function curve evaluator `13b390` is answered by the idiomatic kernel `s
 
 ## The walks in Rust
 
-The walk table installs with every body (`engine::sim_objects::native_walk::TABLE`, installer `sim_bridge::sim_objects::install_walk`). No switch runs the guest's walks: a call outside the float environment (`bd090` or a type callback) is counted as `float_env` and the Rust still answers. The differential tests (`walk_table_roots`, `walk_table_types`) call the lifted walks directly as the reference.
+The walk table installs with every body (`engine::sim_objects::native_walk::TABLE`, installer `sim_bridge::sim_objects::install_walk`), but the three walks and the type update `108c60`, which are typed entries ([Typed guest callouts](#typed-guest-callouts); `sim_bridge::sim_walks`). No switch runs the guest's walks: a call outside the float environment (`bd090` or a type callback) is counted as `float_env` and the Rust still answers. The differential tests (`walk_table_roots`, `walk_table_types`) call the lifted walks directly as the reference.
 
 | In Rust | The guest's |
 |---|---|
-| walks (`native_walk::POINTS`): the walks `b6f10`, `b7060` and finalize `b7150`, the per-object updates `bc470` and `bc820`, the node matrices `bd090`, the four type dispatchers, the wake leaves, the early-mover wake `109580`, the eight leaves `bd090` calls (below), the walks' callouts ("Walk callouts") | change colours `be8e0`, the rest of the post-update shell (`bc5e0`, `bdef0`, `bef30`, `be1d0`), functions, lights; finalize's `fd910`, `b83b0` and `b8460` |
+| walks (`native_walk::POINTS`): the per-object updates `bc470` and `bc820`, the node matrices `bd090`, the type dispatchers but `108c60`, the wake leaves, the early-mover wake `109580`, the eight leaves `bd090` calls (below), the walks' callouts ("Walk callouts") | change colours `be8e0`, the rest of the post-update shell (`bc5e0`, `bdef0`, `bef30`, `be1d0`), functions, lights; finalize's `fd910`, `b83b0` and `b8460` |
 | type callbacks (`native_walk::TYPES`): the unit update `c6b30` (slot `+40` of `unit`, which bipeds and vehicles inherit) with every body of slices 6a, 6b and 6c, the aim update `c7840` among them; the biped post-physics update `dd990` (slot `+44`) with every body of slice 7b (the biped update `dd360` is the typed entry `sim_bridge::sim_biped::update`); the weapon update `fdfb0` (slot `+40`, slice 9); the item level `10b4d0` (slot `+40` of `item`, run first by weapons, equipment and garbage, which have no other slot); the vehicle update `efde0` with `f1320` and `f06c0` (slice 10); the projectile update `f8de0` with its step `f8eb0`, the crate update `11bce0` and the creature update `118700` (slot `+40`) and post-physics update `118b80` (slot `+44`) (slice 11); the vehicle and device pose slots `f0f50` and `107000` (slot `+6c`, "Slot pose callees"), the after-root slots `112dc0` (`unit`) and `10a390` (`scen`) | the unit tree's own guest callees ([object-update-bodies-units.md](object-update-bodies-units.md)), the creature's AI calls, the machine's slot `+48` query `115a40` (no dispatcher calls it), the unit pose `112070`, the pose slots' own callees `f0760` and `1c6f60` |
 
 Units, bipeds and weapons first because a multiplayer game is mostly
@@ -163,6 +163,7 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 | Typed entry | Kernel (pure) | Live host (`sim-bridge`) | Replaces |
 |---|---|---|---|
 | `f8de0` `PROJECTILE_UPDATE` | `sim_objects::projectile::update` | `sim_projectile::ProjectileCalls` | `engine::sim_objects::projectile` |
+| `b6f10`, `b7060`, `b7150` `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS`, `OBJECTS_FINALIZE`; `108c60` `OBJECT_TYPE_UPDATE` | `sim_objects::object_walks::{pre_physics, post_physics, finalize, type_update}` | `sim_walks::WalkCalls` | (none: the register-level bodies are gone from the installed table, `engine::sim_objects::{walks, object}` stay as test oracles; `sim-bridge/src/sim_walks/tests.rs` runs each entry against the lifted body through `lifted_diff`). The entries are `replaces_guest`. The walks read the objects array, the list and the headers through the host at retail's points (the high-water mark and the bitmap once per scan, never cached across a callout) and call `bc470`, `bc820`, `109580`, `109660`, `fd910`, `b83b0`, `b8460`, `bf380` and each type slot as guest calls; finalize records its `ObjectDeleted` event before each delete. Each returns retail's `eax` |
 | `10a2f0` `SCENERY_UPDATE` | `sim_objects::scenery::update` | `sim_scenery::SceneryCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_scenery/tests.rs` runs the entry against the lifted body through `lifted_diff`) |
 | `106790` `DEVICE_UPDATE` | `sim_objects::device::update` | `sim_device::DeviceCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_device/tests.rs` runs the entry against the lifted body through `lifted_diff`) |
 | `1152e0` `MACHINE_UPDATE` | `sim_objects::machine::update` | `sim_machine::MachineCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_machine/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; its x87 sums (the cycling rate, the door's `fistp` word) run on the `x87` crate under control word `0x027f`, and the callouts that fill a block use retail's frame addresses under the entry's `ESP`. `115a40` (slot `+48`) is the lifted body's |
@@ -170,6 +171,20 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 | `d5de0` `OBJECT_DAMAGE_UPDATE` | `sim_objects::damage_update::update` | `sim_damage_update::DamageCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_damage_update/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; the Halo 1 health model's `before` and `after` run around it by the point's chain. The body is stored before each callout and reloaded after, the callees that take pointers get retail's `0x80`-byte frame under the entry's `ESP` (the damage owner at `+34` and `+40`, the origin block at `+28`, `da110`'s result block at `+4c`), and the dword `d8b50` is passed is built over the frame slot at `+24` as retail leaves it |
 | `179730` `EFFECT_CULLED` | `sim_effects::bodies::culled` | `sim_effect_bodies::CullCalls` | row 15's host (`engine::effects_seam::host`) |
 | `1774f0` `EFFECT_DELETE` | `sim_effects::bodies::delete` | `sim_effect_bodies::DeleteCalls` | row 15's host (`engine::effects_seam::host`) |
+
+Leaf queries with no callee of their own, or with a callee that is itself
+Rust, are typed entries too, one kernel per leaf and one differential case
+set per entry in `sim-bridge/src/{sim_weapon_leaves,sim_damage_leaves}/tests.rs`
+(`lifted_diff`, no stubs for the leaves that call each other):
+
+| Typed entries | Kernels | Host |
+|---|---|---|
+| weapon definition flag and field getters, the holder and its slot, the barrel effect, the heat test (`0x100f00` to `0x1029d0`, 16 entries) | `sim_objects::weapon::leaves` | `sim_weapon_leaves` (`0x159d40` is its one guest call) |
+| the damage section queries (`0xd5260` to `0xd5b60`, `0xd74b0`, 8 entries) | `sim_objects::damage::leaves` | `sim_damage_leaves` (no guest call) |
+
+Each answers the whole `eax` retail leaves: `al` over the bytes the last
+instruction that wrote the register left, so the differential compares the
+register, not its low byte.
 
 The rules, in `crates/rewrites/sim-bridge/src/callouts.rs`:
 

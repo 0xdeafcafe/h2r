@@ -146,6 +146,32 @@ impl<'a> Journal<'a> {
         Some((self.get(addr & !3)? >> (8 * (addr & 3))) as u8)
     }
 
+    /// One byte stored: its aligned word read, changed and put.
+    pub fn put_byte(&mut self, addr: u32, value: u8) -> Option<()> {
+        let at = addr & !3;
+        let shift = 8 * (addr & 3);
+        let word = self.get(at)? & !(0xff << shift) | u32::from(value) << shift;
+        self.put(at, word)
+    }
+
+    /// A little-endian value of `bytes` (1 to 4) bytes at any alignment, as
+    /// retail's unaligned loads see it.
+    pub fn load(&self, addr: u32, bytes: u32) -> Option<u32> {
+        let mut value = 0;
+        for i in 0..bytes {
+            value |= u32::from(self.byte(addr.wrapping_add(i))?) << (8 * i);
+        }
+        Some(value)
+    }
+
+    /// The store matching [`Journal::load`].
+    pub fn store(&mut self, addr: u32, bytes: u32, value: u32) -> Option<()> {
+        for i in 0..bytes {
+            self.put_byte(addr.wrapping_add(i), (value >> (8 * i)) as u8)?;
+        }
+        Some(())
+    }
+
     pub fn put(&mut self, addr: u32, value: u32) -> Option<()> {
         if addr & 3 != 0 {
             return None;

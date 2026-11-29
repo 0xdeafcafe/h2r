@@ -1568,3 +1568,79 @@ fn pose_timer_restart_matches_lifted() {
         }
     }
 }
+
+/// `0xb9dd0(eax = object; esi = out)` against
+/// `engine::sim_seats::aim::object_position`.
+mod object_position {
+    use super::zoom_world::{Lcg, Ram};
+    use super::*;
+    use runtime::CpuAbi;
+
+    const OBJECTS: u32 = 0x004e_0300;
+    const HEADER: u32 = 0x0079_0000;
+    const BODIES: u32 = 0x0079_1000;
+    const CHILD: u32 = 0x0079_2000;
+    const PARENT: u32 = 0x0079_3000;
+    const OUT: u32 = 0x0079_8000;
+    const CHILD_HANDLE: u32 = 0x4321_0001;
+    const PARENT_HANDLE: u32 = 0x4321_0002;
+
+    fn w32(mem: &mut FlatMemory, at: u32, v: u32) {
+        put(mem, at, &v.to_le_bytes());
+    }
+
+    #[test]
+    fn object_position_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED object_position_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let floats = [0.0f32, 1.0, -1.0, 2.5, -0.375, 100.0, 1e-3, 3.0e7];
+        let mut rng = Lcg(5);
+        let mut attached = 0;
+        for round in 0..800 {
+            let mut mem = ram.clone();
+            w32(&mut mem, OBJECTS, HEADER);
+            w32(&mut mem, HEADER + 0x44, BODIES);
+            w32(&mut mem, BODIES + 12 + 8, CHILD);
+            w32(&mut mem, BODIES + 24 + 8, PARENT);
+            let has_parent = rng.next(4) != 0;
+            w32(&mut mem, CHILD + 0x14, if has_parent { PARENT_HANDLE } else { u32::MAX });
+            let node = rng.next(3) as u8;
+            put(&mut mem, CHILD + 0x18, &[node]);
+            for i in 0..3 {
+                w32(&mut mem, CHILD + 0x64 + i * 4, floats[rng.next(8) as usize].to_bits());
+            }
+            let offset = [0i16, 0x40, -0x20, 0x100][rng.next(4) as usize];
+            put(&mut mem, PARENT + 0x116, &offset.to_le_bytes());
+            let matrix = (PARENT + u32::from(node) * 0x34).wrapping_add(offset as i32 as u32);
+            for i in 0..13 {
+                // Word 0 is the scale: one half the time.
+                let value = if i == 0 && rng.next(2) == 0 {
+                    1.0
+                } else {
+                    floats[rng.next(8) as usize]
+                };
+                w32(&mut mem, matrix + i * 4, value.to_bits());
+            }
+            let mut lifted = mem.clone();
+            let cpu = lifted_call(0xb9dd0, &mut lifted, &[], |cpu| {
+                cpu.gpr[0] = CHILD_HANDLE;
+                cpu.gpr[6] = OUT;
+            });
+            let mut native = mem.clone();
+            let mut c = CpuAbi { eax: CHILD_HANDLE, esi: OUT, mxcsr: 0x1f80, ..Default::default() };
+            engine::sim_seats::aim::object_position(&mut c, &mut Ram(&mut native)).unwrap();
+            assert_eq!(
+                lifted.bytes[OUT as usize..OUT as usize + 12],
+                native.bytes[OUT as usize..OUT as usize + 12],
+                "round {round}"
+            );
+            assert_eq!(cpu.gpr[0], c.eax, "eax, round {round}");
+            assert_eq!(cpu.gpr[1], c.ecx, "ecx, round {round}");
+            assert_eq!(cpu.gpr[2], c.edx, "edx, round {round}");
+            attached += usize::from(has_parent);
+        }
+        assert!(attached > 100 && attached < 750, "{attached}");
+    }
+}

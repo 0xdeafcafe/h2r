@@ -103,7 +103,7 @@ record ("Who reads it, and when" above).
 
 **Scenery `10a2f0`.** Advances the animation block at body `+12a`
 (`1cb710`) and, when the block's animation has more than one frame
-(`1daea0`'s answer `+14`), wakes the scenery for the post walk.
+(`sim_anim::graph_resolve::element`'s answer `+14`; the lookup `1daea0` runs in Rust with the graph preload `1dd9d0` as its one callout), wakes the scenery for the post walk.
 
 **Device `106790`, machine `1152e0`, `115a40`.** The device update
 moves the power (`+140`) and position (`+134`) toward their targets or

@@ -1,6 +1,6 @@
 # The Havok convex agent
 
-Status: Partly built. Three answering arms: the convex agent's process call `0x002eeb40` on separated pairs; the closest-feature query `0x003048a0` whole, its shapes' virtuals (capsule, biped wrapper, convex polygon), its triangle case `0x00303dd0` and the penetration call `0x0030a6b0` all in Rust; the add-point call `0x00302c70` on a point that moves its slot; and the contact commit `0x00318c10` (the manager's add) to its listener walk, the walk with Halo's contact callback and the tail staying lifted. The manifold refresh `0x00302eb0`, the add-point call's other paths with its cut `0x00302a10` and the whole commit are ported and compared with the lifted code; a constraint's first point (`0x0030d2b0`), array growth and the manager's removal stay guest code.
+Status: Partly built. Three answering arms: the convex agent's process call `0x002eeb40` on separated pairs; the closest-feature query `0x003048a0` whole, its shapes' virtuals (capsule, biped wrapper, convex polygon), its triangle case `0x00303dd0` and the penetration call `0x0030a6b0` all in Rust; the add-point call `0x00302c70` on a point that moves its slot; and the contact commit `0x00318c10` (the manager's add) to its listener walk, the walk with Halo's contact callback and the tail staying lifted. The manifold refresh `0x00302eb0`, the add-point call's other paths with its cut `0x00302a10` and the whole commit are ported and compared with the lifted code; the commit's array growth (`array::reserve`, `array::expand` on the allocator model) and a constraint's first point (`commit::world_add`) are answered in the commit arm; the listeners (Halo's contact callback) and the manager's removal (`0x00318e60`: the world's removal listeners, the island's remove virtual) stay guest code.
 Code: `crates/rewrites/sim-havok/src/convex.rs` (`process`), `crates/rewrites/sim-havok/src/gjk.rs` (the query, its leaves and the triangle case), `crates/rewrites/sim-havok/src/shape_support.rs` (the support and vertex virtuals), `crates/rewrites/sim-havok/src/manifold.rs` (the refresh, the add-point call and its cut), `crates/rewrites/sim-havok/src/penetration.rs` (the penetration call), `crates/rewrites/sim-havok/src/closest.rs` (the query with every call out in Rust), `crates/rewrites/sim-havok/src/contact_point.rs` (the add-point arm's model), `crates/rewrites/sim-havok/src/commit.rs` (the contact commit); `crates/rewrites/engine/src/sim_physics/convex_agent.rs`, `convex_query.rs`, `contact_point.rs` and `contact_commit.rs` (the captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (`physics.agent.convex`, `physics.agent.query`, `physics.agent.point`, `physics.contact.commit`), `crates/rewrites/sim-bridge/src/sim_physics.rs` (the hooks). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` (seeded pairs, the arms, the declines) and the unit tests in `convex.rs`, `gjk.rs`, `shape_support.rs`, `manifold.rs`, `penetration.rs`, `closest.rs`, `contact_point.rs` and `commit.rs`.
 Always installed: the physics entries have no switch.
 
@@ -221,16 +221,17 @@ stubs that log their arguments and the contact.
 
 `commit::add` runs the manager's add `0x00318c10` (thiscall on the
 manager; A, B, input, contact; `ret 0x10`) on a journal. Its calls out,
-the first point's world add `0x0030d2b0`, the array growth `0x002d9160`
-and `0x002d91d0`, each listener's `vt[+0x00]` and the manager's removal
-`vt[+0x08]`, go through `commit::Calls`. **E**
+the first point's world add `0x0030d2b0` (`commit::world_add`), the array
+growth `0x002d9160` and `0x002d91d0` (`commit::grow_array`), each
+listener's `vt[+0x00]` and the manager's removal `vt[+0x08]`, go through
+`commit::Calls`. **E**
 
 | Step | Does |
 |---|---|
 | frame | `push ebp`, `and esp,-16`, `sub esp,0x74`, three pushes: `F` is 16-aligned |
 | limit | more than 250 properties (`+0xa4`, signed): eax `\| 0xffff`, return |
 | bodies | each collidable's `+0x0c` to its root, the root's `+0x20` the entity |
-| first | no property yet: `0x0030d2b0` adds the constraint (`+0x10`) to the world |
+| first | no property yet: `0x0030d2b0` adds the constraint (`+0x10`) to the world: it goes to the second body's island when the first body's is the fixed island (`world+0x2c`), else to the first's, the two bodies queued as a pair (`world+0x20`, `0x0030d160`) unless the second's island is the fixed one or the same; the island appends it (`0x00316cf0`: array `+0x58`, the sizes `0x0031bd90` added through `0x00315f60`, reference half-word `+6`, island `+0x14`); an inactive island (`+0x29` clear) is activated (`0x0030ccd0`: appended to the active list `+0x08`, swapped out of the inactive list `+0x14`, timers `+0x34`, `+0x38` cleared) |
 | point | `0x0031be80`: the island's `vt[+0x08]` (`0x00315f60`) gets `(0x30 n + 0xb0, 0x30, 4, 1)`, or `(0x30 n + 0xb0, 0x50, 8, 2)` with one property; flags `+0x50 \| 6`; a point appended (`+0x34`, `0x20` bytes); a property inserted at the old point count (`+0x90`, `0x1c` bytes; those past it move up, last first), `+0x00` and `+0x04` zero, half-word `+0x18` one when the one before it is zero; the ID from `0x0031be20` (the last `0xff` byte of `+0x20`, else appended) |
 | speed | each motion's `vt[+0x58]` (`0x003198b0`: `w x (p - c) + v`, the cross product stored first) at the contact; `(vB - vA) . n` by `subps`, `mulps`, `y + x`, `z + that` |
 | combine | friction `sqrt(fB fA)` and restitution `sqrt(rB rA)` on the x87 to `+0x08`, `+0x0c` |
@@ -267,8 +268,8 @@ flowchart LR
 |---|---|
 | `memory` | a word is unmapped or unaligned, a store unwritable |
 | `full` | more than 250 properties |
-| `first` | the constraint's first point: the world add runs |
-| `grow` | the point, property or ID array is full |
+| `first` | the constraint's first point whose world add the model does not cover: a class other than the contact constraint's (`0x004153c8`), or a non-empty constraint listener array (world `+0x60`), activation listener array (world `+0x78`) or body listener array (`+0x70`) |
+| `grow` | the point, property or ID array is full and the memory system is not the dispatcher the allocator model transcribes, or its pool has no room |
 | `motion` | a motion's `vt[+0x58]` is not `0x003198b0` |
 | `island` | the island's `vt[+0x08]` is not `0x00315f60` |
 | `float` | an unmasked exception, an x87 stack not empty, a non-finite x87 load |
@@ -463,6 +464,10 @@ The query takes new support points through each shape's `vt[+0x30]`
 |---|---|---|---|---|
 | 7, capsule | `0x00455500` (Halo's), `0x00455458` (Havok's); `0x002ddd30` | `(B - A) . d` (packed, `y + x` then `z +`), spilled and compared with `0.0` on the x87 (`fcomp`); end A `+0x10` only when below, else end B `+0x20` (equal and unordered too); the end to `out`, `w` the ID `0x3f000000` (A) or `0x3f000010` (B) | eax the ID, ecx `out` | `shape_support::capsule` |
 | `0x17`, biped wrapper | `0x004122f0`; `0x002dbd40` | the pill at `+0x30` answers through its own `vt[+0x30]`; then when `offset . d` is above zero (`test ah, 0x41`), the offset `+0x10` is added to `out`, all four lanes, and `out.w` goes back through `fld`, `fstp` as the child left it | ax the x87 status word over the child's eax, ecx the aligned frame word, the child's edx | `shape_support::biped` |
+| 4, sphere | `0x004554c0`, `0x00455418`; `0x002decf0` | the zero vector to `out`, all four lanes | eax `out`, ecx the shape | `shape_support::sphere` |
+| 5, triangle | `0x00456048`, `0x00455e78`; `0x002fcfd0` | the three vertices (`+0x10`, `+0x20`, `+0x30`) dotted with `d` packed (`x`, `y`, then `z` terms); the x87 takes vertex 1 when `d2 <= d1` (`fcomp`, `test ah, 0x41`: unordered too), else vertex 2, then vertex 0 only when `d0` is above that; the vertex to `out`, `w` its byte offset from `+0x10` with `0x3f000000` | eax `out`, ecx the shape, edx `w` | `shape_support::triangle` |
+| 6, box | `0x00455ef0`, `0x00455d88`; `0x002fe450` | the half extents (`+0x10`) xor `d` and the sign mask `0x004124a0`; the vector to `out`, `w` its three sign bits (`movmskps`) with `0x3f000000` | eax `out`, ecx `d`, edx `w` | `shape_support::box_support` |
+| 8, convex vertices | `0x00456008`, `0x00455d48`; `0x002fd260` | blocks of four vertices (`0x30` bytes: four x, four y, four z; pointer `+0x30`, block count `+0x34`, shifted left two and read signed); the four dots packed, `cmpltps` against the best (starting `-FLT_MAX`); a lane above picks the winner on the x87 (a lone lane, or a `fld`/`fcomp` chain over lanes 0 to 3 from `0x002fd320`, `0x002fd32f` or `0x002fd356` by the mask, the later lane on ties), its value through `fld`, `fstp` the new best; the vertex to `out`, `w` the index with `0x3f000000` | eax `w`, ecx the z word, edx the index and 3 | `shape_support::convex` |
 | `0x18`, convex polygon | `0x004560b8`; `0x001ee350` | over the signed count `+0x14`, the vertex at `+0x20 + 16 i` whose `v . d` `comiss`es above the best so far, starting at `-FLT_MAX` (`0x004409d4`): the first on ties, none for NaN; no vertices reads vertex 0 | eax `out`, ecx the shape, edx the count | `shape_support::polygon` |
 
 The query seeds its simplex through `vt[+0x34]` (thiscall shape; IDs,
@@ -473,6 +478,10 @@ count, out; `ret 0xc`), a vertex per 16-bit ID. **E**
 | 7, capsule | `0x002dddb0` | the end at `+0x10 + id`, `w` the ID with `0x3f000000` | `shape_support::capsule_vertices` |
 | `0x17`, biped wrapper | `0x002dbdb0` | the child's, whatever the count; then for each of `count` vertices (none when `count - 1` is below zero) the offset added, all four lanes, `w` through the x87 as the child left it | `shape_support::biped_vertices` |
 | `0x18`, convex polygon | `0x001ee3d0` | vertex `id` whole, last ID first | `shape_support::polygon_vertices` |
+| 4, sphere | `0x002ded10` | `count` zero vectors | `shape_support::sphere_vertices` |
+| 5, triangle | `0x002dddb0` | the capsule's: the vertex at `+0x10 + id` (the IDs are byte offsets) | `shape_support::capsule_vertices` |
+| 6, box | `0x002fe490` | the half extents times the corner `0x00413460 + 16 id`, `w` the ID with `0x3f000000` | `shape_support::box_vertices` |
+| 8, convex vertices | `0x002fd430` | the vertex `id` (block `id >> 2`, lane `id & 3`) word by word, `w` the ID with `0x3f000000` | `shape_support::convex_vertices` |
 
 - The biped wrapper takes its child as a callback; the port answers for
   whichever child the caller dispatches, and the differential test gives
@@ -495,7 +504,7 @@ reach it, `0x002ee47a` to `0x002ef02a`. `closest::query` runs
 
 | Call | Answered by |
 |---|---|
-| a shape's `vt[+0x30]`, `vt[+0x34]` | the port of the function its vtable holds, picked by address: capsule, biped wrapper (its child the same way, four deep at most), convex polygon |
+| a shape's `vt[+0x30]`, `vt[+0x34]` | the port of the function its vtable holds, picked by address: capsule, biped wrapper (its child the same way, four deep at most), convex polygon, sphere, triangle, box, convex vertices |
 | the triangle case `0x00303dd0` | `gjk::triangle_case` |
 | its penetration call `0x0030a6b0` | `penetration::Port`, the support virtuals as above |
 
@@ -513,14 +522,14 @@ reach it, `0x002ee47a` to `0x002ef02a`. `closest::query` runs
 | Reason | When |
 |---|---|
 | `memory` | a word is unmapped or unaligned, a store unwritable, an array past the port's bounds (256 simplex vertices, the polytope's 100 face slots) |
-| `shape` | a shape's `vt[+0x30]` or `vt[+0x34]` has no port |
+| `shape` | a shape's `vt[+0x30]` or `vt[+0x34]` has no port: multi-sphere (`0x00455e44`, `0x00456088`), transform (`0x004553f0`, `0x00455498`), and the non-convex classes (collection, BV tree, list, MOPP, welding and bounding-volume wrappers, phantom callback, `0x00456134`), whose slots hold stubs or tree walks the query does not take |
 | `float` | an unmasked exception, an x87 stack not empty at the entry |
 | `monitor` | the monitor stream is on |
 | `unobserved` | kept on the wire; no call is audited, so it reads 0 |
 
 `sim_havok_differential.rs` runs the arm against the lifted query with
-every callee lifted, 1024 seeds of capsules, polygons and biped wrappers
-over every pair, the stall byte clear in one of four.
+every callee lifted, 1024 seeds of capsules, polygons, biped wrappers,
+spheres, triangles, boxes and convex vertices shapes over every pair, the stall byte clear in one of four.
 
 ## The add-point arm
 
@@ -557,8 +566,8 @@ not decline it.
 - How often a match's commits are a constraint's first point (`first`
   on `havok.islands`'s `commit`).
 - How many query and add-point calls a match's shapes let answer:
-  `shape` and `commit` on `havok.islands` give it. Other shape classes
-  (spheres, boxes, triangles) have no port.
+  `shape` and `commit` on `havok.islands` give it. The classes the `shape`
+  row names have no port.
 
 ## Related
 
