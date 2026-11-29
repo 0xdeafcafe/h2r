@@ -4,7 +4,10 @@
 //! (the `glyphs` kit runs it on every font the game opens,
 //! `workspace::kits`): each icon set of `font::icons` at code units of its
 //! own, next to the retail button glyphs. [`install`] hooks the game's glyph lookups and, for
-//! a button's code unit, substitutes the unit of the set that is showing.
+//! a button's code unit, substitutes the unit of the set that is showing. It
+//! also keeps the icons for the native text path ([`shown_unit_now`]), which
+//! lays out and draws menu and HUD strings from the fonts without the
+//! guest's lookups.
 //! The glyph cache is keyed by code unit, so changing set needs no flush: the
 //! next string drawn looks up the other units.
 use std::sync::Arc;
@@ -271,10 +274,23 @@ fn alias_bit(unit: u16) -> Option<u128> {
         })
 }
 
+/// The icons the native text path swaps button units with: set by
+/// [`install`], read by [`shown_unit_now`].
+static SHOWING: std::sync::Mutex<Option<Arc<Icons>>> = std::sync::Mutex::new(None);
+
+/// The code unit the native text path lays out and draws for `unit` right
+/// now: a button's unit becomes the showing set's. Any other unit, and
+/// every unit while no icons are installed (retail, headless), is unchanged.
+pub fn shown_unit_now(unit: u16) -> u16 {
+    let showing = SHOWING.lock().unwrap_or_else(|e| e.into_inner());
+    showing.as_ref().map_or(unit, |icons| icons.shown(unit))
+}
+
 /// Hook the glyph lookups so a button's code unit draws the showing set's
 /// glyph. Each hook rewrites the code-unit argument on the guest stack and
 /// then runs the original function.
 pub fn install(rt: &runtime::Runtime, icons: Arc<Icons>) -> anyhow::Result<()> {
+    *SHOWING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&icons));
     let (first, last) = (BUTTON_UNITS[0].0, BUTTON_UNITS[BUTTON_UNITS.len() - 1].0);
     for (addr, name, arg) in [
         (GLYPH_LOOKUP, "boot:icons-glyph-lookup", 4u32),
