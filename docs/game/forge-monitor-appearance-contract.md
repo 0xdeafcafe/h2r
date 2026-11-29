@@ -191,13 +191,15 @@ Gaps, named:
 - That a model's node frames under the pose (`bodies::nodes`) put every
   biped model upright and facing along its yaw, and which models a
   census entry's tag rule reads.
-- The Appearance screen's name. The picture draws only when the active
-  screen is `monitor_model::APPEARANCE_SCREEN`, which is `None`, so it
-  draws nowhere yet and no other screen's model widget (the lobby's
-  players, the profile preview) gets it. To set it: open the page in a
-  running game, run `h2 agent ui.stack`, read the top screen's tag name,
-  put it in `APPEARANCE_SCREEN` and give `monitor_model::gpu::active_screen`
-  a reader of the same screen.
+- The Appearance screen's id. `monitor_model::appearance_screen` reads
+  the screen taking player one's input (`ui_watch::top`, in
+  `monitor_model::gpu::active_screen`) and offers the picture on any
+  screen but the lobby, the players' screen and the loading screen
+  (`monitor_model::OTHER_SCREENS`), so Choose Profile shows it too. The
+  first offer on each screen logs its id (target `monitor_model`). To
+  narrow it to the page: open the page in a running game, read the id
+  from that line or `ui.stack`, and put it in
+  `monitor_model::APPEARANCE_SCREENS`.
 - That the Appearance page's picture shows in the widget's right share
   at the page's own widths, and which model widgets offer a view.
 - That the models read in the background do so in the mounted game
