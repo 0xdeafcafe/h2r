@@ -1,11 +1,12 @@
 # Studio Console
 
 Status: Built. Code: `crates/apps/studio/src/ui/console.rs`, `crates/apps/studio/src/app/jobs.rs`, `crates/apps/cli/build.rs`.
-Switch: none.
+Switch: `decline` (default Studio Cargo feature).
 
 | In the bottom Console tab | Action |
 |---|---|
 | Shell | Type a command or press Tab to complete an `h2` argument. The shell keeps its working directory when switching scopes. |
+| Shell history | Scroll the wheel to read earlier output. Drag over cells to select text. Cmd+C or Ctrl+Shift+C copies the selection, or the viewport when there is no selection. Typing returns to the live prompt. |
 | Run job... | Choose a job, fill in its fields and select Run. Cmd+R opens the form. |
 | Job list | Select a job to follow its output, stop it, copy the displayed output or open the saved log. |
 | Problems | Open a job diagnostic to highlight its output line. Older lines open from the saved log. |
@@ -15,7 +16,7 @@ Switch: none.
 ```text
 Shell keystrokes --> PTY <--> interactive shell
                       |
-                      +--> vt100 screen --> Dear ImGui cells
+                      +--> Terminal Decline --> viewport --> Dear ImGui
 
 Run job / job.start --> job catalogue --> h2 child or Studio operation
                                               |
@@ -25,6 +26,12 @@ Run job / job.start --> job catalogue --> h2 child or Studio operation
 ```
 
 Each scope has a Console tab. The window owns one shell session across the five tabs. The PTY gives the foreground command its terminal dimensions and carries control keys, including Ctrl+C. Bash, Zsh and Fish use their own line editor with a completion function for `h2`.
+
+Studio embeds the MIT-licensed Rust core from [Terminal Decline v0.4.0](https://github.com/0xdeafcafe/terminal-decline/releases/tag/v0.4.0). The workspace pins its `vte` fork alongside `term-core`.
+
+The PTY reader feeds byte chunks to `Term::advance` and sends terminal replies back to the foreground program. Dear ImGui draws glyphs, backgrounds, selection and cursor from a reusable viewport snapshot. The core retains up to 2,000 history rows. A selection follows its text into scrollback as new output arrives.
+
+On macOS, Terminal Decline’s `term-keys` encodes keyboard input using the active terminal modes. Other platforms use Studio’s xterm key mapping. Building `studio` with `--no-default-features` selects the `vt100` backend. Both backends use the same PTY, renderer and clipboard shortcuts.
 
 The CLI generates its completion forms from its command declarations and the tools it forwards to. Studio supplies tag names for the active workspace. For example, `h2 complete -- tags project ''` lists the next words after `h2 tags project `. An empty final argument places the cursor after the space.
 
@@ -51,6 +58,8 @@ The CLI generates its completion forms from its command declarations and the too
 
 | Check | Source |
 |---|---|
+| **Test**. Split UTF-8 and escape sequences, cursor reports, colours, scrollback and resize across both backends. | `decline_terminal_contract`, `vt100_terminal_contract` |
+| **Test**. Selected text stays attached to its history row and wide characters copy once. | `selection_follows_output_into_history_and_back_to_the_view`, `fallback_copies_wrapped_text_and_both_columns_of_a_wide_cell` |
 | **Test**. Completion resolves nested commands in both executables. | `completion_follows_desktop_forwarded_and_nested_command_tables` |
 | **Code**. UI and API validate job fields against one catalogue. | `crates/apps/studio/src/app/jobs/catalog.rs` |
 | **Test**. A failed child writes both streams and publishes a diagnostic. | `child_streams_finish_before_terminal_state_and_errors_reach_problems` |

@@ -1,7 +1,9 @@
 //! One interactive shell for the Studio window. Its reader consumes output even
 //! when another scope is open. Only the visible terminal child receives input.
+mod backend;
 mod input;
 mod paint;
+mod selection;
 mod session;
 mod streams;
 
@@ -15,6 +17,7 @@ pub(super) struct Terminal {
     session: Option<Session>,
     error: Option<String>,
     focused: bool,
+    selection: selection::Drag,
 }
 
 impl Terminal {
@@ -24,6 +27,14 @@ impl Terminal {
 
     pub(super) fn blur(&mut self) {
         self.focused = false;
+    }
+
+    pub(super) fn end_hidden_drag(&mut self, ui: &Ui) {
+        if self.selection.hidden(ui)
+            && let Some(session) = &self.session
+        {
+            self.selection.end(&mut **session.screen.lock().unwrap());
+        }
     }
 
     pub(super) fn draw(&mut self, ui: &Ui, app: &App) {
@@ -38,6 +49,7 @@ impl Terminal {
                     ui.text_wrapped(error);
                     if ui.button("Restart shell") {
                         self.session = None;
+                        self.selection = Default::default();
                         self.error = None;
                     }
                     return;
@@ -72,6 +84,7 @@ impl Terminal {
                     ui.same_line();
                     if ui.small_button("New shell") {
                         self.session = None;
+                        self.selection = Default::default();
                         return;
                     }
                 }
@@ -79,23 +92,37 @@ impl Terminal {
                 if self.focused {
                     ui.set_next_frame_want_capture_keyboard(true);
                 }
-                let mut parser = session.screen.lock().unwrap();
-                let screen = parser.screen_mut();
+                let mut backend = session.screen.lock().unwrap();
                 let wheel = ui.io().mouse_wheel();
                 if ui.is_window_hovered() && wheel != 0.0 {
-                    let delta = (wheel * 3.0).round() as isize;
-                    screen.set_scrollback(screen.scrollback().saturating_add_signed(delta));
+                    backend.scroll((wheel * 3.0).round() as isize);
+                }
+                let view = backend.view();
+                let (rows, cols) = (view.rows, view.cols);
+                let origin = ui.cursor_screen_pos();
+                ui.invisible_button(
+                    "##shell-grid",
+                    [f32::from(cols) * cell[0], f32::from(rows) * cell[1]],
+                );
+                self.selection
+                    .update(ui, &mut **backend, origin, cell, rows, cols);
+                let view = backend.view();
+                paint::draw(ui, &view, origin, cell, self.focused);
+                let application_cursor = view.application_cursor;
+                let bracketed_paste = view.bracketed_paste;
+                if ui.is_window_focused() && input::copy(ui, &**backend) {
+                    return;
                 }
                 if self.focused {
-                    let bytes = input::bytes(ui, screen);
+                    let bytes =
+                        input::bytes(ui, &mut **backend, application_cursor, bracketed_paste);
                     if !bytes.is_empty() {
-                        screen.set_scrollback(0);
+                        backend.scroll_to_bottom();
                         if let Err(e) = session.input.try_send(bytes) {
                             self.error = Some(format!("Shell input: {e}"));
                         }
                     }
                 }
-                paint::draw(ui, screen, cell, self.focused);
             });
     }
 }

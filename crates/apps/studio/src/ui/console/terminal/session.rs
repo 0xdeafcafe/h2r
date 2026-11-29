@@ -1,4 +1,5 @@
 use super::super::completion::{self, Completion};
+use super::backend::{self, TerminalBackend};
 use super::streams;
 use crate::app::App;
 use anyhow::{Context, Result};
@@ -10,7 +11,6 @@ use std::sync::{
     mpsc::{self, Receiver, SyncSender},
 };
 use std::thread;
-use vt100::{Callbacks, Parser, Screen};
 
 pub(super) struct Session {
     master: Box<dyn MasterPty + Send>,
@@ -20,34 +20,8 @@ pub(super) struct Session {
     _stop_io: streams::Stop,
     errors: Receiver<std::io::Error>,
     pub(super) exit: Option<ExitStatus>,
-    pub(super) screen: Arc<Mutex<Parser<Reports>>>,
+    pub(super) screen: Arc<Mutex<Box<dyn TerminalBackend>>>,
     pub(super) input: SyncSender<Vec<u8>>,
-}
-
-/// Replies to the cursor/status queries sent by interactive editors and shells.
-pub(super) struct Reports(SyncSender<Vec<u8>>);
-
-impl Callbacks for Reports {
-    fn unhandled_csi(
-        &mut self,
-        screen: &mut Screen,
-        first: Option<u8>,
-        _: Option<u8>,
-        params: &[&[u16]],
-        action: char,
-    ) {
-        let n = params.first().and_then(|p| p.first()).copied().unwrap_or(0);
-        let response = match (first, action, n) {
-            (None, 'n', 5) => "\x1b[0n".into(),
-            (None, 'n', 6) => {
-                let (row, col) = screen.cursor_position();
-                format!("\x1b[{};{}R", row + 1, col + 1)
-            }
-            (None, 'c', 0) => "\x1b[?1;2c".into(),
-            _ => return,
-        };
-        let _ = self.0.try_send(response.into_bytes());
-    }
 }
 
 impl Session {
@@ -65,22 +39,22 @@ impl Session {
             mut writer,
             stop,
         } = streams::open(&*pair.master)?;
+        // Keyboard writes (especially a paste to a stopped process) never block a UI frame.
+        let (input, keyboard) = mpsc::sync_channel::<Vec<u8>>(128);
+        let (errors, received) = mpsc::channel();
+        let screen = backend::open(size.rows, size.cols, input.clone());
         let child = pair
             .slave
             .spawn_command(cmd)
             .with_context(|| shell.display().to_string())?;
         drop(pair.slave);
-        // Keyboard writes (especially a paste to a stopped process) never block a UI frame.
-        let (input, keyboard) = mpsc::sync_channel::<Vec<u8>>(128);
-        let (errors, received) = mpsc::channel();
-        let parser = Parser::new_with_callbacks(size.rows, size.cols, 2000, Reports(input.clone()));
         let session = Self {
             master: pair.master,
             child,
             size,
             completion,
             _stop_io: stop,
-            screen: Arc::new(Mutex::new(parser)),
+            screen: Arc::new(Mutex::new(screen)),
             input,
             errors: received,
             exit: None,
@@ -104,7 +78,7 @@ impl Session {
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
-                        Ok(n) => screen.lock().unwrap().process(&buf[..n]),
+                        Ok(n) => screen.lock().unwrap().feed(&buf[..n]),
                         Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                         Err(e) => {
                             let _ = errors.send(e);
@@ -128,9 +102,11 @@ impl Session {
         }
         self.completion.refresh(app)?;
         if self.size != size {
-            let mut parser = self.screen.lock().unwrap();
+            let mut screen = self.screen.lock().unwrap();
             self.master.resize(size)?;
-            parser.screen_mut().set_size(size.rows, size.cols);
+            if (size.rows, size.cols) != (self.size.rows, self.size.cols) {
+                screen.resize(size.rows, size.cols);
+            }
             self.size = size;
         }
         Ok(())

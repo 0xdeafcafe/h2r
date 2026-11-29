@@ -729,7 +729,7 @@ dependencies = [
  "snapshot",
  "tags",
  "timeline",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "variants",
  "vfs",
  "voice",
@@ -1098,7 +1098,7 @@ dependencies = [
  "time",
  "timeline",
  "tokio",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "tungstenite 0.26.2",
  "ureq",
  "vfs",
@@ -1266,7 +1266,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "zune-core",
  "zune-jpeg",
 ]
@@ -1294,7 +1294,7 @@ dependencies = [
  "serde_yaml_ng",
  "tags",
  "thiserror 2.0.21",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "vfs",
  "workspace",
  "xiso",
@@ -1968,7 +1968,7 @@ dependencies = [
  "serde",
  "snapshot",
  "thiserror 2.0.21",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "wma",
 ]
 
@@ -2008,7 +2008,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tags",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "variants",
  "xbe",
  "xiso",
@@ -2572,7 +2572,7 @@ dependencies = [
  "superbounce",
  "tags",
  "timeline",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "ui-raster",
  "variants",
  "vfs",
@@ -2683,6 +2683,15 @@ dependencies = [
  "timeline",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "gif"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
+dependencies = [
+ "weezl",
 ]
 
 [[package]]
@@ -3648,7 +3657,7 @@ dependencies = [
  "objc2-io-kit",
  "serde",
  "thiserror 2.0.21",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -3814,6 +3823,12 @@ dependencies = [
  "getrandom 0.4.3",
  "libc",
 ]
+
+[[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
 
 [[package]]
 name = "js-sys"
@@ -4026,7 +4041,7 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "tungstenite 0.26.2",
  "ureq",
  "url",
@@ -4236,6 +4251,12 @@ dependencies = [
  "serde_json",
  "serde_repr",
 ]
+
+[[package]]
+name = "lz4_flex"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ecbdfe44b1bd960b68170b417450a628c43f7cf56bb3c5317e61cb230ee7f226"
 
 [[package]]
 name = "mach2"
@@ -6372,7 +6393,7 @@ dependencies = [
  "shaders",
  "tags",
  "thiserror 2.0.21",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "wgpu",
  "xiso",
 ]
@@ -6587,7 +6608,7 @@ dependencies = [
 name = "settings"
 version = "0.1.0"
 dependencies = [
- "toml",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -6743,7 +6764,7 @@ dependencies = [
  "live-proto",
  "serde",
  "serde_json",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -7375,6 +7396,8 @@ dependencies = [
  "superbounce",
  "tags",
  "tempfile",
+ "term-core",
+ "term-keys",
  "ureq",
  "variants",
  "vfs",
@@ -7497,6 +7520,38 @@ dependencies = [
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "term-core"
+version = "0.0.1"
+source = "git+https://github.com/0xdeafcafe/terminal-decline?rev=266927935de5af0205e710078cbb9f81bc571e95#266927935de5af0205e710078cbb9f81bc571e95"
+dependencies = [
+ "lz4_flex",
+ "memchr",
+ "term-image",
+ "vte",
+]
+
+[[package]]
+name = "term-image"
+version = "0.0.1"
+source = "git+https://github.com/0xdeafcafe/terminal-decline?rev=266927935de5af0205e710078cbb9f81bc571e95#266927935de5af0205e710078cbb9f81bc571e95"
+dependencies = [
+ "gif",
+ "image-webp",
+ "jpeg-decoder",
+ "miniz_oxide 0.9.1",
+ "png",
+]
+
+[[package]]
+name = "term-keys"
+version = "0.0.1"
+source = "git+https://github.com/0xdeafcafe/terminal-decline?rev=266927935de5af0205e710078cbb9f81bc571e95#266927935de5af0205e710078cbb9f81bc571e95"
+dependencies = [
+ "serde",
+ "toml 1.1.8+spec-1.1.0",
 ]
 
 [[package]]
@@ -7739,6 +7794,21 @@ dependencies = [
  "toml_parser",
  "toml_writer",
  "winnow 0.7.15",
+]
+
+[[package]]
+name = "toml"
+version = "1.1.8+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20489e00e4d8741d6be680764cc12e270655e375a20d1011e844a9c3379e678d"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime 1.1.3+spec-1.1.0",
+ "toml_parser",
+ "toml_writer",
+ "winnow 1.0.5",
 ]
 
 [[package]]
@@ -8263,8 +8333,7 @@ dependencies = [
 [[package]]
 name = "vte"
 version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
+source = "git+https://github.com/0xdeafcafe/terminal-decline?rev=266927935de5af0205e710078cbb9f81bc571e95#266927935de5af0205e710078cbb9f81bc571e95"
 dependencies = [
  "arrayvec",
  "memchr",
@@ -8565,6 +8634,12 @@ checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
 ]
+
+[[package]]
+name = "weezl"
+version = "0.1.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "wgpu"
@@ -9230,7 +9305,7 @@ dependencies = [
  "sound-edit",
  "tags",
  "thiserror 2.0.21",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
  "variants",
  "vfs",
 ]
