@@ -779,6 +779,7 @@ pub fn seal() {
             ticks_run,
             menu: step.menu,
         })?;
+        native_render::part_scene::account(&scene);
         step.tick = Some(tick);
         // Publish under the same lock that retires the open and sealed scenes.
         // A slow observer may return after a map change.
@@ -895,6 +896,7 @@ pub fn counters() -> Vec<(&'static str, u64)> {
     .chain(crate::native_lights::slot_visibility::counters())
     .chain(crate::native_decorators::counters())
     .chain(native_render::decal_scene::counters())
+    .chain(native_render::part_scene::counters())
     .chain(native_render::light_tiles::counters())
     .chain(native_render::shader_cache::counters())
     .chain(native_render::object_pass_memo_counters())
