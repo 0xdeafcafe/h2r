@@ -880,6 +880,10 @@ pub struct Object {
     /// Machines only: the device position, 0 to 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<f64>,
+    /// Machines only: the device update's state, for a machine that does
+    /// not move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<Device>,
     /// Distance from the `near` point, when the query had one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distance: Option<f64>,
@@ -887,6 +891,29 @@ pub struct Object {
     /// movement bugs tick by tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub physics: Option<Physics>,
+}
+
+/// What decides whether a machine moves and draws moved
+/// (docs/engine/object-update-bodies-types.md, "Device 106790, machine
+/// 1152e0, 115a40").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Device {
+    /// Header flags bit 0: in an active cluster.
+    pub active: bool,
+    /// Header flags bit 1: awake, so the object walk updates it.
+    pub awake: bool,
+    /// Power, body `+0x134`.
+    pub power: f64,
+    /// Position, body `+0x140`, as stored.
+    pub position: f64,
+    /// The position channel has a graph and an animation.
+    pub animated: bool,
+    /// Body flags bit 30: the node matrices are stale.
+    pub pose_dirty: bool,
+    /// Node 0's forward axis, what the root node is drawn with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_forward: Option<[f64; 3]>,
 }
 
 /// A unit's crouch and character-physics state as the engine holds it.

@@ -3762,6 +3762,7 @@ mod tests {
             forward: [1.0, 0.0, 0.0],
             up: [0.0, 0.0, 1.0],
             position,
+            device: None,
         }
     }
 

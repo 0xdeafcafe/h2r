@@ -6,7 +6,7 @@ use runtime::{Guest, GuestFault};
 
 use crate::event::{
     ActorState, Animation, Appearance, CharacterContact, GameInfo, HitRecord, ItemState,
-    MachineState, Motion, ObjectState, PlacedObject, Placements, PlayerState, PlayerStats, Pose,
+    DeviceState, MachineState, Motion, ObjectState, PlacedObject, Placements, PlayerState, PlayerStats, Pose,
     ProjectileState, Snapshot, Support, VehicleState, Weapon, World,
 };
 use crate::layout;
@@ -752,6 +752,36 @@ fn machine_position(guest: &Guest, body: u32) -> ReadResult<Option<f64>> {
     Ok((0.0..=1.0).contains(&position).then_some(position))
 }
 
+/// The device update's state of the machine whose header flags are
+/// `flags` ([`DeviceState`]).
+fn device_state(guest: &Guest, flags: u8, body: u32) -> ReadResult<DeviceState> {
+    use guest_layout::object::header;
+    let channel = body + layout::DEVICE_POSITION_CHANNEL;
+    let animated = guest.u32(channel + layout::CHANNEL_GRAPH)? != u32::MAX
+        && (guest.u16(channel + layout::CHANNEL_ANIMATION + 2)? as i16) >= 0;
+    let body_flags = guest.u32(body + layout::BODY_FLAGS)?;
+    let nodes = guest.u16(body + layout::BODY_NODES_OFFSET)? as i16;
+    let node_forward = if nodes < 0 {
+        None
+    } else {
+        let at = body + nodes as u32 + 4;
+        Some([
+            f64::from(guest.f32(at)?),
+            f64::from(guest.f32(at + 4)?),
+            f64::from(guest.f32(at + 8)?),
+        ])
+    };
+    Ok(DeviceState {
+        active: flags & header::ACTIVE != 0,
+        awake: flags & header::AWAKE != 0,
+        power: f64::from(guest.f32(body + layout::DEVICE_POWER)?),
+        position: f64::from(guest.f32(body + layout::DEVICE_POSITION)?),
+        animated,
+        pose_dirty: body_flags & (1 << 30) != 0,
+        node_forward,
+    })
+}
+
 /// Every live AI-controlled biped: object type biped, an actor datum at
 /// `+0x12c`, no player at `+0x13c`, and not body-depleted.
 pub fn actors(guest: &Guest) -> ReadResult<Vec<ActorState>> {
@@ -910,6 +940,9 @@ fn scan(guest: &Guest, buffers: &mut ScanBuffers, out: &mut World) -> ReadResult
                     .ok()
                     .filter(|p| (*p as i16) >= 0);
                 let position = placement.and_then(|_| machine_position(guest, body).ok().flatten());
+                let flags = headers[(datum & 0xffff) as usize * layout::OBJECT_HEADER_SIZE as usize
+                    + layout::OBJECT_HEADER_FLAGS as usize];
+                let device = device_state(guest, flags, body).ok();
                 out.machines.push(MachineState {
                     datum,
                     definition,
@@ -918,6 +951,7 @@ fn scan(guest: &Guest, buffers: &mut ScanBuffers, out: &mut World) -> ReadResult
                     forward,
                     up,
                     position,
+                    device,
                 });
             }
             _ => {}
