@@ -679,6 +679,7 @@ mod tests {
     fn replaced_owner_kept_by_an_interior_entry_says_which() {
         let mut g = graph();
         g.interior.insert(0x2008, 0x2000);
+        g.jump_targets.insert(0x2008);
         g.stored.insert(0x2008);
         let k = keep_in(&g, &set(&[0x2000]), &set(&[]));
         assert_eq!(k.path(0x2000).unwrap(), vec![(0x2000, Why::Stored { at: 0x2008 })]);
