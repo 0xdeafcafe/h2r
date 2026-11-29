@@ -23,20 +23,23 @@ use sim_havok::mem::Journal;
 
 pub use sim_havok::commit::{WALK_SITE, WORLD_WALK};
 
-/// The calls the head makes out, which the arm does not answer.
+/// The calls the head makes out: the array growth is answered on the
+/// journal, and the first point's world add when no listener array it
+/// walks holds an entry; the contact listeners stay the guest's.
 struct Refuse;
 
 impl Calls for Refuse {
-    fn world_add(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), Fallback> {
-        Err(Fallback::First)
+    fn world_add(&mut self, j: &mut Journal, world: u32, constraint: u32, _: u32) -> Result<(), Fallback> {
+        model::world_add(j, world, constraint)
     }
 
-    fn reserve(&mut self, _: &mut Journal, _: u32, _: u32, _: u32, _: u32) -> Result<(), Fallback> {
-        Err(Fallback::Grow)
+    // The array growth runs through the allocator model on the journal.
+    fn reserve(&mut self, j: &mut Journal, array: u32, capacity: u32, bytes: u32, _: u32) -> Result<(), Fallback> {
+        model::grow_array(j, array, Some(capacity), bytes)
     }
 
-    fn expand(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), Fallback> {
-        Err(Fallback::Grow)
+    fn expand(&mut self, j: &mut Journal, array: u32, bytes: u32, _: u32) -> Result<(), Fallback> {
+        model::grow_array(j, array, None, bytes)
     }
 
     // The head reaches neither.

@@ -1599,13 +1599,15 @@ const HALO_TAGS: u32 = 0x0069_2000;
 const HALO_NODES: u32 = 0x0069_3000;
 const HALO_TAG_DATA: u32 = 0x0069_8000;
 const HALO_OBJECTS: u32 = 0x006a_0000;
+/// The game-time record `0x000e4050` scales: its half-word `+2`.
+const HALO_TIME: u32 = 0x0069_6000;
 /// Islands past the first, 0x100 apart, with their own arrays.
 const MORE_ISLANDS: u32 = 0x0063_0000;
 
 fn phase_code(image: &Image) -> lifted::Original {
     let mut code = integrate_code(image);
     let deactivators = [Deactivator::NEVER, Deactivator::HAVOK_A, Deactivator::HAVOK_B, Deactivator::HALO_A, Deactivator::HALO_B];
-    for f in [DEACTIVATION, PHASE, 0x1d1910, 0xe5240, 0xefb60, 0x175f40, 0x318700, 0x30c180, 0x30e720].into_iter().chain(deactivators) {
+    for f in [DEACTIVATION, PHASE, 0x1d1910, 0xe5240, deact::OBJECT_CHECK, 0xefb60, 0x175f40, 0x318700, 0x30c180, 0x30e720].into_iter().chain(deactivators) {
         code.prime(f);
     }
     code
@@ -1676,7 +1678,15 @@ fn seed_deactivator(r: &mut Rng, m: &mut FlatMemory, entity: u32, motion: u32, n
     word(m, object, (r.u32() & 0xffff_0000) | n);
     word(m, object + 0xb4, (r.u32() & 0xffff_0000) | n);
     put_byte(m, object + 0x34b, u8::from(r.below(4) == 0));
-    put_byte(m, object + 0x3dc, 0);
+    // The kinds 1 and 3 reach `0x000e4050`; its bytes, age and word are
+    // seeded either side of each test.
+    put_byte(m, object + 0x3dc, [0, 1, 1, 3][r.below(4) as usize]);
+    put_byte(m, object + 0xc1, u8::from(r.below(4) == 0));
+    put_byte(m, object + 0x348, u8::from(r.below(4) != 0));
+    put_byte(m, object + 0x399, r.below(8) as u8);
+    word(m, object + 0x14, if r.below(4) == 0 { r.u32() } else { 0xffff_ffff });
+    word(m, deact::GAME_TIME, HALO_TIME);
+    word(m, HALO_TIME, r.below(6) << 16);
     put_byte(m, object + 0x38b, if r.below(2) == 0 { 0xff } else { r.below(8) as u8 });
     for off in [0x354, 0x35c, 0x25c, 0x260, 0x358] {
         let v = match r.below(4) {
@@ -1817,23 +1827,13 @@ fn the_deactivation_arm_answers_as_the_lifted_test() {
     }
 }
 
-/// A deactivator slot the model does not know, Halo's object check
-/// reaching `0x000e4050`, and the monitor stream: declined with nothing
+/// A deactivator slot the model does not know and the monitor stream: declined with nothing
 /// written, each reason counted.
 #[test]
 fn deactivation_tests_the_model_does_not_cover_are_declined_and_counted() {
     let Some((_, base)) = ram() else { return };
-    let cases: [(TestDecline, fn(&mut FlatMemory)); 3] = [
+    let cases: [(TestDecline, fn(&mut FlatMemory)); 2] = [
         (TestDecline::Deactivator, |m| word(m, DEACTIVATOR_VTABLES + 0x20 + deact::SLOT_A, 0x0012_3456)),
-        (TestDecline::Object, |m| {
-            let (header, object) = (HALO_HEADERS + 0x100, HALO_OBJECTS);
-            put_byte(m, header + 3, 0);
-            put_byte(m, object + 0x34b, 0);
-            put_byte(m, object + 0x3dc, 1);
-            let nodes = m.read_u32(HALO_DEFINITIONS + 0x100 + 0x70).unwrap();
-            let node = m.read_u32(DEACTIVATORS + 0x64).unwrap();
-            put_byte(m, nodes + 0x60 * node + 0x44, 0);
-        }),
         (TestDecline::Monitor, |m| word(m, MONITOR_END, 0x0060_0900)),
     ];
     for (reason, spoil) in cases {
@@ -1846,7 +1846,7 @@ fn deactivation_tests_the_model_does_not_cover_are_declined_and_counted() {
         // the object case and a Havok one otherwise.
         let period = mem.read_u32(WORLD + deact::WORLD_PERIOD_A).unwrap();
         word(&mut mem, ISLAND + deact::ISLAND_TIMER_A, period);
-        let kind = if reason == TestDecline::Object { 3 } else { 2 };
+        let kind = 2;
         seed_deactivator(&mut r, &mut mem, ENTITY, MOTION, 0, kind);
         for (i, v) in [EXIT, OUT, STEP_IN].into_iter().enumerate() {
             word(&mut mem, STACK + 4 * i as u32, v);
@@ -2359,7 +2359,7 @@ fn every_disc_surface_polygon_matches_the_lifted_builder() {
     let mut code = builder_code(image);
     let mut mem = base.clone();
     mem.bytes.resize(0x0400_0000, 0);
-    let span = POLY_SHAPE as usize..POLY_SHAPE as usize + 0x20 + 16 * structure::MAX_RING as usize;
+    let span = POLY_SHAPE as usize..POLY_SHAPE as usize + 0x20 + 16 * 256;
     let (mut surfaces, mut bsps, mut declined) = (0u64, 0u64, 0u64);
     let (coll, sbsp) = (FourCC(*b"coll"), FourCC(*b"sbsp"));
     for_each_tag(&[coll, sbsp], |label, group, view, address| {
@@ -4178,16 +4178,16 @@ fn listen(mem: &mut FlatMemory, listener: u32, event: u32) {
 struct StubCommit;
 
 impl commit::Calls for StubCommit {
-    fn world_add(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), CommitDecline> {
-        Err(CommitDecline::First)
+    fn world_add(&mut self, j: &mut Journal, world: u32, constraint: u32, _: u32) -> Result<(), CommitDecline> {
+        commit::world_add(j, world, constraint)
     }
 
-    fn reserve(&mut self, _: &mut Journal, _: u32, _: u32, _: u32, _: u32) -> Result<(), CommitDecline> {
-        Err(CommitDecline::Grow)
+    fn reserve(&mut self, j: &mut Journal, array: u32, capacity: u32, bytes: u32, _: u32) -> Result<(), CommitDecline> {
+        commit::grow_array(j, array, Some(capacity), bytes)
     }
 
-    fn expand(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), CommitDecline> {
-        Err(CommitDecline::Grow)
+    fn expand(&mut self, j: &mut Journal, array: u32, bytes: u32, _: u32) -> Result<(), CommitDecline> {
+        commit::grow_array(j, array, None, bytes)
     }
 
     fn listener(&mut self, j: &mut Journal, listener: u32, event: u32, _: u32) -> Result<(), CommitDecline> {
@@ -4382,6 +4382,189 @@ fn the_contact_commit_matches_the_lifted_call() {
     assert!(exits.len() == 3 && exits.values().all(|&n| n >= 16), "{exits:?}");
 }
 
+/// Commits whose point, property or ID arrays are at capacity (never
+/// owned, so nothing is freed): the model grows them through the
+/// allocator model as the lifted `0x002d9160` and `0x002d91d0` do, in both
+/// pool modes, so the new blocks, the allocator's words and the copies
+/// equal the lifted call's.
+#[test]
+fn the_contact_commit_grows_its_arrays_as_the_lifted_call() {
+    use sim_havok::layout::ARRAY_NOT_OWNED;
+    let Some((image, base)) = ram() else { return };
+    let mut code = commit_code(image);
+    for f in [0x2d9160, 0x2d91d0, 0x2d8db0, 0x2d7020, 0x2d7090, 0x1472c0, 0x147320, 0x22c3e0] {
+        code.prime(f);
+    }
+    let k = CM_MANAGER + commit::manager::CONSTRAINT;
+    let mut grown = 0;
+    for seed in 0..256u64 {
+        if seed % 16 == 15 {
+            continue;
+        }
+        let mut r = Rng(0x318d_0000 + seed);
+        let mut mem = base.clone();
+        heap(&mut code, &mut mem, 1 + (seed % 2) as u32);
+        commit_world(&mut r, &mut mem, seed);
+        commit_stack(&mut mem);
+        let (points, properties, ids) = (seed % 4 != 3, seed % 3 != 0, seed % 2 == 0 || (seed % 4 == 3 && seed % 3 == 0));
+        if points {
+            let p = mem.read_u32(k + commit::constraint::POINTS + 4).unwrap();
+            word(&mut mem, k + commit::constraint::POINTS + 8, p | ARRAY_NOT_OWNED);
+        }
+        if properties {
+            let n = mem.read_u32(k + commit::constraint::PROPERTIES + 4).unwrap();
+            word(&mut mem, k + commit::constraint::PROPERTIES + 8, n | ARRAY_NOT_OWNED);
+        }
+        if ids {
+            // No free byte among the IDs: the map appends and, at capacity, grows.
+            let n = mem.read_u32(k + commit::constraint::ID_MAP + 4).unwrap();
+            for i in 0..2 {
+                let bytes: [u8; 4] = std::array::from_fn(|_| r.below(8) as u8);
+                word(&mut mem, CM_IDS + 4 * i, u32::from_le_bytes(bytes));
+            }
+            word(&mut mem, k + commit::constraint::ID_MAP + 8, n | ARRAY_NOT_OWNED);
+        }
+        let fpu = test_fpu(seed);
+        let why = format!("seed {seed} {fpu:x?} points {points} properties {properties} ids {ids}");
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let done = commit::add(&mut j, &commit_args(), fpu, &mut StubCommit).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+        let mut expected = before.clone();
+        apply(&mut expected, j);
+        let mut cpu = lifted::cpu::to_interp(&commit_cpu(fpu));
+        cpu.eip = commit::ADD;
+        run_commit(&mut code, &mut cpu, &mut mem, None);
+        let after = abi_cpu(&cpu);
+        if let Committed::Added { eax, ecx, edx } = done {
+            assert_eq!((after.eax, after.ecx, after.edx), (eax, ecx, edx), "{why}: added");
+            grown += 1;
+        }
+        clear_frame([&mut mem, &mut expected], 4 * CM_ARGS.len() as u32);
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
+    }
+    assert!(grown > 100, "{grown}");
+}
+
+const FW_ISLANDS: u32 = 0x007c_0000;
+const FW_ACTIVE: u32 = 0x007c_1000;
+const FW_INACTIVE: u32 = 0x007c_1100;
+const FW_QUEUE: u32 = 0x007c_1200;
+const FW_CONSTRAINTS: u32 = 0x007c_1400;
+const FW_ENTITIES: u32 = 0x007c_1800;
+
+/// A manager whose constraint has no property yet, two bodies in the
+/// fixed island, one island or two others (each active or not), and the
+/// world's active, inactive and merge-queue arrays and each island's
+/// constraint array with room or at capacity (never owned).
+fn first_world(r: &mut Rng, m: &mut FlatMemory, seed: u64) {
+    use sim_havok::layout::ARRAY_NOT_OWNED;
+    commit_world(r, m, seed);
+    let k = CM_MANAGER + commit::manager::CONSTRAINT;
+    word(m, k + commit::constraint::PROPERTIES + 4, 0);
+    word(m, k + commit::constraint::POINTS + 4, 0);
+    word(m, k + commit::constraint::ID_MAP + 4, 0);
+    word(m, k, commit::CONSTRAINT_VTABLE);
+    word(m, k + 4, 0x1234_0003);
+    word(m, k + 0x0c, CM_ENTITY_A);
+    word(m, k + 0x10, CM_ENTITY_B);
+    let island = |i: u32| FW_ISLANDS + 0x100 * i;
+    let a = if r.below(3) == 0 { 0 } else { 1 };
+    let b = [0, 1, 2, 2][r.below(4) as usize];
+    word(m, CM_ENTITY_A + 0x44, island(a));
+    word(m, CM_ENTITY_B + 0x44, island(b));
+    word(m, CM_ENTITY_A + 0x74, 0);
+    word(m, CM_ENTITY_B + 0x74, 0);
+    word(m, CM_WORLD + 0x2c, island(0));
+    word(m, CM_WORLD + 0x64, 0);
+    word(m, CM_WORLD + 0x7c, 0);
+    let mut inactive = Vec::new();
+    for i in 0..3 {
+        let at = island(i);
+        word(m, at, ISLAND_VTABLE);
+        for o in [0x08, 0x0c, 0x10, 0x18] {
+            word(m, at + o, r.below(0x400));
+        }
+        let active = r.below(2) == 0;
+        put_byte(m, at + 0x29, u8::from(active));
+        if active {
+            word(m, at + 0x24, r.u32());
+        } else {
+            word(m, at + 0x24, inactive.len() as u32);
+            inactive.push(at);
+        }
+        word(m, at + 0x34, r.u32());
+        word(m, at + 0x38, r.u32());
+        put_byte(m, at + 0x30, 1);
+        word(m, at + 0x3c, FW_ENTITIES + 0x10 * i);
+        word(m, at + 0x40, 1);
+        word(m, FW_ENTITIES + 0x10 * i, CM_ENTITY_A);
+        let c = r.below(3);
+        random_bytes(r, m, FW_CONSTRAINTS + 0x100 * i, 0x40);
+        word(m, at + 0x58, FW_CONSTRAINTS + 0x100 * i);
+        word(m, at + 0x5c, c);
+        word(m, at + 0x60, if r.below(3) == 0 { c | ARRAY_NOT_OWNED } else { c + 1 + r.below(2) });
+    }
+    random_bytes(r, m, FW_ACTIVE, 0x20);
+    let active = r.below(3);
+    word(m, CM_WORLD + 0x08, FW_ACTIVE);
+    word(m, CM_WORLD + 0x0c, active);
+    word(m, CM_WORLD + 0x10, if r.below(3) == 0 { active | ARRAY_NOT_OWNED } else { active + 1 + r.below(2) });
+    for (i, at) in inactive.iter().enumerate() {
+        word(m, FW_INACTIVE + 4 * i as u32, *at);
+    }
+    word(m, CM_WORLD + 0x14, FW_INACTIVE);
+    word(m, CM_WORLD + 0x18, inactive.len() as u32);
+    random_bytes(r, m, FW_QUEUE, 0x40);
+    let queued = r.below(3);
+    word(m, CM_WORLD + 0x20, FW_QUEUE);
+    word(m, CM_WORLD + 0x24, queued);
+    word(m, CM_WORLD + 0x28, if r.below(3) == 0 { queued | ARRAY_NOT_OWNED } else { queued + 1 + r.below(3) });
+}
+
+/// A constraint's first point: the model adds it to its island, queues the
+/// merge, activates an inactive island and grows what is full, as the
+/// lifted world add `0x0030d2b0` does, so the commit's memory and
+/// registers equal the lifted call's, in both pool modes.
+#[test]
+fn the_contact_commit_adds_its_first_point_as_the_lifted_call() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = commit_code(image);
+    for f in [0x30d2b0, 0x316cf0, 0x30d160, 0x30ccd0, 0x318540, 0x318240, 0x31bd90, 0x2d9160, 0x2d91d0, 0x2d8db0, 0x2d7020, 0x2d7090, 0x1472c0, 0x147320, 0x22c3e0] {
+        code.prime(f);
+    }
+    let mut added = 0;
+    for seed in 0..256u64 {
+        if seed % 16 == 15 {
+            continue;
+        }
+        let mut r = Rng(0x30d2_0000 + seed);
+        let mut mem = base.clone();
+        heap(&mut code, &mut mem, 1 + (seed % 2) as u32);
+        first_world(&mut r, &mut mem, seed);
+        commit_stack(&mut mem);
+        let fpu = test_fpu(seed);
+        let why = format!("seed {seed} {fpu:x?}");
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        let done = commit::add(&mut j, &commit_args(), fpu, &mut StubCommit).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+        let mut expected = before.clone();
+        apply(&mut expected, j);
+        let mut cpu = lifted::cpu::to_interp(&commit_cpu(fpu));
+        cpu.eip = commit::ADD;
+        run_commit(&mut code, &mut cpu, &mut mem, None);
+        let after = abi_cpu(&cpu);
+        if let Committed::Added { eax, ecx, edx } = done {
+            assert_eq!((after.eax, after.ecx, after.edx), (eax, ecx, edx), "{why}: added");
+            added += 1;
+        }
+        clear_frame([&mut mem, &mut expected], 4 * CM_ARGS.len() as u32);
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
+    }
+    assert!(added > 100, "{added}");
+}
+
 /// The arm end to end: its state at the world listener walk's entry
 /// matches the lifted call's there, and the lifted call carried on from
 /// an applied one (the walk, the listeners, the tail) leaves memory and
@@ -4434,7 +4617,7 @@ fn the_commit_arm_stops_at_the_walk_as_the_lifted_call() {
     assert!(answered > 400, "{answered}");
 }
 
-/// A first point, a full point array, a motion and an island whose
+/// A first point, a full point array with no memory system, a motion and an island whose
 /// virtual has no port, an unmasked MXCSR, an unmapped contact and a
 /// constraint past the property limit: declined with nothing written,
 /// each reason counted.
@@ -4446,6 +4629,8 @@ fn commits_the_arm_does_not_cover_are_declined_and_counted() {
         (CommitDecline::Grow, |m, _| {
             let p = m.read_u32(CM_MANAGER + 0x10 + commit::constraint::POINTS + 4).unwrap();
             word(m, CM_MANAGER + 0x10 + commit::constraint::POINTS + 8, p);
+            // No memory system to allocate from: the growth is the guest's.
+            word(m, sim_havok::layout::MEMORY_SYSTEM, 0);
         }),
         (CommitDecline::Motion, |m, _| word(m, CM_MOTION_B, CM_VTABLE)),
         (CommitDecline::Island, |m, _| word(m, CM_ISLAND, CM_VTABLE)),

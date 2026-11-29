@@ -80,7 +80,7 @@ edx the tail, ebx, ebp, esi and edi, and `parity`'s
 | Reason | When |
 |---|---|
 | `memory` | a word is unmapped, a half-word straddles a word, a store unaligned or unwritable, or two stores share physical bytes |
-| `ring` | more than 256 vertices, or a ring that does not close |
+| `ring` | a ring that does not close within 65,536 edges (the next edge is a function of the edge, and an edge index is a half-word, so retail's loop never ends); longer rings build |
 | `float` | a transform under an MXCSR that does not mask every exception |
 | `unobserved` | kept on the wire; no call is audited, so it reads 0 |
 
