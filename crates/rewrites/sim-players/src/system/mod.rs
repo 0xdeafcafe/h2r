@@ -8,7 +8,7 @@
 //! outside the stores, taken once when the phase starts. What is still guest
 //! code is a seam: a trait ([`before::BeforeSeams`], [`after::AfterSeams`])
 //! whose methods take the stores. The adapter that implements it
-//! (`sim_bridge::sim_players`) writes the stores to the guest before the
+//! (`engine::players_seam::seams`, one callout each) writes the stores to the guest before the
 //! call and reads them back after it, so a seam sees the arena as the
 //! system left it and the system sees what the seam wrote.
 //!

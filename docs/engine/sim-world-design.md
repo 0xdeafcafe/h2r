@@ -160,7 +160,7 @@ slice fixes its row's sets, and `Access` proves them).
 
 | # | Row | System | Reads | Writes |
 |---|---|---|---|---|
-| 1 | `players_before` | `sim_players::spawn` | game, objects | players, objects |
+| 1 | `players_before` | `sim_players::spawn` | game, objects, input, players | players, objects, rng |
 | 2 | `input_random` | `sim_players::input_random` | input | rng |
 | 3 | `ai` | `sim_ai::update` | objects, players, scripts | ai, objects |
 | 4 | `pool_walk_4f5724` | named by its slice (**S**: no map of it yet) | | |
@@ -177,7 +177,7 @@ slice fixes its row's sets, and `Access` proves them).
 | 15 | `effects` | `sim_effects::walk` | objects | effects, objects, rng |
 | 16 | `lights` | `sim_objects::lights::walk` | objects | lights |
 | 17 | `post_game` | `sim_game::round` | players | game |
-| 18 | `players_after` | `sim_players::after` | objects, game, input | players |
+| 18 | `players_after` | `sim_players::after` | objects, game, input, players | players, objects, rng |
 | 19 | `state_4f55ec_update` | `sim_game::timers` | | game, ai |
 | 20 | `game_over_check` | `sim_game::game_over` | players | game |
 | 21 | `script_globals_step` | `sim_game::game_over_fade` | | game, sound |
@@ -423,7 +423,7 @@ flowchart TD
 | **H2** the Havok step | row 11's shell in Rust over `Heap`; the heap is written by Rust only | `sim-havok` | row 11; `import_heap` | the heap digest per tick against the trace | G, P |
 | **G2** game engine | game engine globals typed; row 6 and its virtuals | `sim-game` | row 6 | differential per engine virtual; scoring trace per game type | O2, P2 |
 | **G3** results, rounds, checkpoint | rows 7, 17, 22; `round_state`, `post_game` | `sim-game` | their leaves; retail's save `0x12b790` | their differentials | G2 |
-| **P2** players rows | rows 1 and 18 as `World` rows (`players_before` and its `leaves`, `calls`; `players_after`) | `sim-players` | the spawn, respawn and reply leaves | `players_before_matches_lifted`, `players_after_matches_lifted` | G2 |
+| **P2** players rows (built: rows 1 and 18 as `World` rows, their 31 guest calls the callees of `engine::players_seam::calls`; `sim_bridge::sim_players` and `Rows::players` gone; the systems are tested over the stores in `sim-players`, the seam in `engine::players_seam`) | rows 1 and 18 as `World` rows (`players_before` and its `leaves`, `calls`; `players_after`) | `sim-players` | the spawn, respawn and reply leaves | the system tests of `sim-players` (`system/tests.rs`) over fake seams, `engine::players_seam` tests of the seam; no lifted-body differential for either row | G2 |
 | **P3** input | `TickInput` replaces the update record; row 9; the record build, apply and close, with theater's and co-op's hooks as tick rows | `sim-players` | `682e0`, `683a0`, `684e0`; row 9 | `tick_matches_lifted`'s envelope; a co-op lockstep run | G3 |
 | **S1** seats | `Seats` for screen-space values only; rows 26 to 29 as the pass after the table; first-person, HUD and shake state stay in the World, each field checked for screen-space values | `sim-players` | row 28; the first-person leaves | `hash_equal_with_0_and_4_views`; `first_person_slot_refresh_matches_lifted` | G3, P3 |
 | **SC** scripts | the Rust VM answers every thread; builtins as `World` functions; object lists in the scripts store | `sim-script` | `209850` and the evaluators | the hs differential over every disc map (`sim_native/hs_differential.rs`) | A |
@@ -453,7 +453,8 @@ kept as a fallback.
 | W1 | `engine/src/sim_objects/{walks,native_walk,object,post,after_root,frame,mod}.rs`; `sim_objects::BODIES`; the `sim_physics::object_update` oracles |
 | H1, H2 | `engine/src/tick_phases/physics_activity.rs`; `HAVOK_HEAP`, `import_heap`; the capture arms of `engine/src/sim_physics/` |
 | G2, G3 | `engine/src/{post_game,round_state}.rs`, `post_game/`, `round_state/`; `tick_phases/{game_results,game_save_policy,sound_history,sound_classes}.rs` |
-| P2, P3 | `engine/src/{players_before,players_after}.rs` and their folders; the update record's constants in `sim_tick.rs` (`RECORD_SIZE`, `RUN_FLAG`) |
+| P2 (built) | `sim-bridge/src/sim_players.rs`, `Rows::players` and `PlayersHook` (the engine files `players_before.rs`, `players_after.rs` were already gone) |
+| P3 | the update record's constants in `sim_tick.rs` (`RECORD_SIZE`, `RUN_FLAG`) |
 | S1 | `engine/src/{players_phases,countdown_requests}.rs`, `players_phases/`, `tick_phases/screen_shake.rs`; `impl.sim.present` and `PRESENT_SEEDS`' swap (the pass owns its seeds) |
 | SC | `engine/src/{hs_update,hs_runtime,hs_guest,hs_pool,hs_syntax,hs_object_lists}.rs` and their folders |
 | A1.. | `engine/src/{ai_update,squad_pool,campaign_squad_pool}.rs`, `ai_update/` |

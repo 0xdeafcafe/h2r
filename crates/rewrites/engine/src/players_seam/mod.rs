@@ -22,14 +22,18 @@ use sim_world::{Rng, Tick, World};
 
 use crate::sim_tick::{Ledger, Rows, Run, SYSTEMS, Seam, System, WorldLend};
 
+pub mod calls;
+pub mod env;
 pub mod random;
 pub mod rows;
+pub mod seams;
+pub mod system;
 
 /// The guest functions the rows call.
-pub const GUEST_CALLS: &[u32] = &[];
+pub const GUEST_CALLS: &[u32] = calls::GUEST_CALLS;
 
 /// Every row entry this module serves.
-pub const ENTRIES: &[u32] = &[random::ENTRY];
+pub const ENTRIES: &[u32] = &[system::BEFORE_ENTRY, random::ENTRY, system::AFTER_ENTRY];
 
 /// The `SYSTEMS` row at `entry`, when it is one of [`ENTRIES`].
 pub fn row(entry: u32) -> Option<&'static System> {
@@ -68,9 +72,11 @@ pub fn scatter_seed(rng: &Rng, m: &mut dyn GuestMemory) -> Result<(), MemFault> 
 /// Before the `World` row `row`, with the tick record at `record`: import
 /// what it reads from the guest. A row this module does not serve has
 /// nothing to import.
-pub fn enter(row: &System, record: u32, world: &mut World, m: &dyn GuestMemory) -> Result<(), MemFault> {
+pub fn enter(row: &System, record: u32, world: &mut World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     match row.entry {
-        random::ENTRY => random::enter(m, record, world),
+        random::ENTRY => random::enter(&*m, record, world),
+        system::BEFORE_ENTRY => system::enter(world, m, Some(record)),
+        system::AFTER_ENTRY => system::enter(world, m, None),
         _ => Ok(()),
     }
 }
@@ -80,6 +86,7 @@ pub fn enter(row: &System, record: u32, world: &mut World, m: &dyn GuestMemory) 
 pub fn leave(row: &System, world: &mut World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     match row.entry {
         random::ENTRY => random::leave(world, m),
+        system::BEFORE_ENTRY | system::AFTER_ENTRY => system::leave(world, m),
         _ => Ok(()),
     }
 }
@@ -95,7 +102,7 @@ impl Seam for RowSeam {
     fn after(&self, _: &System, _: &dyn GuestMemory) -> Result<(), MemFault> {
         Ok(())
     }
-    fn enter(&self, row: &System, record: u32, world: &mut World, m: &dyn GuestMemory) -> Result<(), MemFault> {
+    fn enter(&self, row: &System, record: u32, world: &mut World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
         enter(row, record, world, m)
     }
     fn leave(&self, row: &System, world: &mut World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
@@ -124,7 +131,7 @@ pub async fn run_row(cx: &Cx, world: &mut World, row: &System, tick: &Tick) -> R
     };
     let index = SYSTEMS.iter().position(|r| r.entry == row.entry).expect("a row of the table");
     let lend = Lend(Mutex::new(Some(std::mem::replace(world, World::new(1)))));
-    let rows = Rows { rate_hz: tick.rate_hz, players: None, after: &|_| None, seam: &RowSeam, world: Some(&lend) };
+    let rows = Rows { rate_hz: tick.rate_hz, after: &|_| None, seam: &RowSeam, world: Some(&lend) };
     let ledger = Mutex::new(Ledger::new());
     let done = crate::sim_tick::run_world_row(cx, &rows, &ledger, index, row, step, tick).await;
     *world = lend.take();

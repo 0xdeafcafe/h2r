@@ -139,7 +139,7 @@ pub async fn run_row(
     cx.read(|m| import_for(row.entry, m, game))?;
     let lend = Lend(Mutex::new(Some(std::mem::replace(world, World::new(1)))));
     let seam = RowSeam(game);
-    let rows = Rows { rate_hz: tick.rate_hz, players: None, after: &|_| None, seam: &seam, world: Some(&lend) };
+    let rows = Rows { rate_hz: tick.rate_hz, after: &|_| None, seam: &seam, world: Some(&lend) };
     let ledger = Mutex::new(Ledger::new());
     let done = crate::sim_tick::run_world_row(cx, &rows, &ledger, index, row, step, tick).await;
     *world = lend.take();
