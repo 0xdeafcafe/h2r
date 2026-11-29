@@ -1,0 +1,733 @@
+//! Static checks that catch a pruning crash before a boot
+//! (docs/lifter/lift-pruning.md, "Static checks").
+//!
+//! Three crashes each needed a boot to find: Rust called a guest function
+//! that was left out with the replaced root that alone reached it; a port
+//! resumed into the left-out body of a replaced entry; the plan named one
+//! address twice. The checks run over the feature plan of every boot
+//! profile and the keep set the retail image gets from it:
+//!
+//! | Test | Catches |
+//! |---|---|
+//! | [`every_profile_plan_resolves_without_conflicts`] | two names at an address, two implementations, an unordered pair: every conflict of every profile, not the first panic |
+//! | [`rust_calls_and_resumes_land_in_kept_code`] | a guest target Rust calls or resumes at, found in the source or declared by a feature, that lies in dropped code with no replaced root to blame |
+//! | [`callees_of_replaced_bodies_are_not_called_by_rust`] | the same, for dropped code a replaced body alone reaches: the report names the root and the call path from it |
+//!
+//! The image-backed checks read `$H2_XBE` (or `disc/default.xbe` in the
+//! checkout) and skip without one, as the lifted differential tests do.
+//! The scanner and the resolver have tests of their own that need no image.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use super::profiles::{profile_cases, profile_plans, registry};
+
+// ---------------------------------------------------------------------------
+// The source scan.
+// ---------------------------------------------------------------------------
+
+/// What a source site does with the address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// `GuestCall::new(X)`, `g.call(c, X, ret)`: runs the guest at `X`.
+    Call,
+    /// `TransferAbi::resume(X)`, `TransferAbi::jump(X)`, the return
+    /// address of `g.call`: control continues in generated code at `X`.
+    Resume,
+    /// An element of a `GUEST_CALLS`-style list.
+    List,
+}
+
+/// One place Rust names a guest address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Site {
+    /// Relative to `crates/`.
+    file: String,
+    line: usize,
+    kind: Kind,
+    /// The argument as written.
+    expr: String,
+}
+
+/// Every `.rs` file under `dir`, sorted, not following symlinks.
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = read.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.path());
+    for e in entries {
+        let Ok(kind) = e.file_type() else { continue };
+        let path = e.path();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
+            if name != "target" && name != "node_modules" && !name.starts_with('.') {
+                walk(&path, out);
+            }
+        } else if name.ends_with(".rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// Test, bench and example sources, and this file: what runs in a test
+/// does not run in the game.
+fn is_test_file(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    rel.split('/').any(|c| matches!(c, "tests" | "benches" | "examples"))
+        || name == "tests.rs"
+        || name.ends_with("_tests.rs")
+        || name == "prune_check.rs"
+}
+
+/// The file's non-test code with comment lines blanked, line numbers kept:
+/// everything before a `#[cfg(test)]` module.
+fn live_text(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim();
+        if t == "#[cfg(test)]" {
+            let next = lines[i + 1..].iter().map(|l| l.trim()).find(|l| !l.is_empty()).unwrap_or("");
+            let is_mod = ["mod ", "pub mod ", "pub(crate) mod ", "pub(super) mod "].iter().any(|p| next.starts_with(p));
+            if is_mod {
+                break;
+            }
+        }
+        if !t.starts_with("//") {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// The text up to the delimiter that closes the one `s` is inside.
+fn balanced(s: &str, open: char, close: char) -> Option<&str> {
+    let mut depth = 1usize;
+    for (i, ch) in s.char_indices() {
+        if i > 4000 {
+            return None;
+        }
+        if ch == open {
+            depth += 1;
+        } else if ch == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&s[..i]);
+            }
+        }
+    }
+    None
+}
+
+/// `s` split at the commas outside any bracket.
+fn split_top(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&s[start..]);
+    out.into_iter().map(str::trim).filter(|p| !p.is_empty()).collect()
+}
+
+fn line_of(text: &str, at: usize) -> usize {
+    text.as_bytes()[..at].iter().filter(|&&b| b == b'\n').count() + 1
+}
+
+fn is_ident(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The guest addresses a file's live text names, by the shapes Rust uses:
+/// `GuestCall::new(X)`, `TransferAbi::resume(X)` / `jump(X)`,
+/// `g.call(c, X, ret)` and the elements of a `..CALLS: &[u32]` list.
+fn find_sites(file: &str, text: &str) -> Vec<Site> {
+    let mut out = Vec::new();
+    let mut push = |at: usize, kind: Kind, expr: &str| {
+        out.push(Site { file: file.to_owned(), line: line_of(text, at), kind, expr: expr.trim().to_owned() });
+    };
+    for (pat, kind) in [
+        ("GuestCall::new(", Kind::Call),
+        ("TransferAbi::resume(", Kind::Resume),
+        ("TransferAbi::jump(", Kind::Resume),
+    ] {
+        for (at, _) in text.match_indices(pat) {
+            if let Some(args) = balanced(&text[at + pat.len()..], '(', ')') {
+                push(at, kind, args);
+            }
+        }
+    }
+    // `g.call(c, target, return_site)`: the first argument is the context
+    // and the other two address the guest. A call of another shape (one
+    // argument, a path first) is not this one.
+    for (at, _) in text.match_indices(".call(") {
+        let Some(args) = balanced(&text[at + ".call(".len()..], '(', ')') else { continue };
+        let parts = split_top(args);
+        if parts.len() < 2 || !is_ident(parts[0]) {
+            continue;
+        }
+        push(at, Kind::Call, parts[1]);
+        if let Some(ret) = parts.get(2).filter(|r| !r.contains('(')) {
+            push(at, Kind::Resume, ret);
+        }
+    }
+    for (at, _) in text.match_indices("CALLS: &[u32]") {
+        let rest = &text[at..];
+        // The list is the first `&[` after the `=`, not the type's.
+        let Some(eq) = rest.find('=').filter(|&eq| eq < 40) else { continue };
+        let Some(list) = rest[eq..].find("&[").map(|i| eq + i + 2) else { continue };
+        if let Some(body) = balanced(&rest[list..], '[', ']') {
+            for element in split_top(body) {
+                push(at + list, Kind::List, element);
+            }
+        }
+    }
+    out
+}
+
+/// One identifier-or-literal of an address expression: its path, and
+/// whether `.base` followed it (a `Point`).
+type Token = (String, bool);
+
+/// The address-shaped tokens of `expr`: hex literals and `UPPER_CASE`
+/// paths, with `.base` noted. A local variable or a field read yields none.
+fn tokens(expr: &str) -> Vec<Token> {
+    let mut out = Vec::new();
+    for part in expr.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':' || c == '.')) {
+        let part = part.trim_matches('.');
+        let (path, base) = match part.strip_suffix(".base") {
+            Some(p) => (p, true),
+            None => (part, false),
+        };
+        if path.is_empty() || path.contains('.') {
+            continue;
+        }
+        let last = path.rsplit("::").next().unwrap_or(path);
+        let literal = last.starts_with("0x");
+        let upper = last.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+            && last.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        if literal || upper {
+            out.push((path.to_owned(), base));
+        }
+    }
+    out
+}
+
+/// `0x000b_8d30` (with an optional `u32` suffix) as a number.
+fn literal(tok: &str) -> Option<u32> {
+    let hex = tok.strip_prefix("0x")?;
+    let digits: String = hex.chars().take_while(|c| c.is_ascii_hexdigit() || *c == '_').filter(|c| *c != '_').collect();
+    u32::from_str_radix(&digits, 16).ok()
+}
+
+/// What the source says an `UPPER_CASE` name is: the points table and every
+/// `const NAME: u32 = ...;` of the tree.
+#[derive(Default)]
+struct Names {
+    /// `NAME @ 0xADDR` rows of the points tables.
+    points: BTreeMap<String, u32>,
+    /// Name to the (file, right-hand side) of each definition.
+    consts: BTreeMap<String, Vec<(String, String)>>,
+}
+
+impl Names {
+    fn add_file(&mut self, file: &str, text: &str) {
+        let lines: Vec<&str> = text.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            let t = line.trim();
+            if t.starts_with("//") {
+                continue;
+            }
+            // A points row: `NAME @ 0x0013_7fe0: [...]`.
+            if let Some((name, rest)) = t.split_once(" @ 0x") {
+                if is_ident(name) && name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                    if let Some(v) = literal(&format!("0x{rest}")) {
+                        self.points.insert(name.to_owned(), v);
+                    }
+                }
+                continue;
+            }
+            // `const NAME: u32 = rhs;`, the right-hand side on this line or
+            // the next two.
+            let Some(at) = t.find("const ") else { continue };
+            let after = &t[at + "const ".len()..];
+            let name: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            let Some(rest) = after[name.len()..].strip_prefix(": u32") else { continue };
+            let mut rhs = rest.trim_start().strip_prefix('=').unwrap_or("").to_owned();
+            for extra in lines.iter().skip(i + 1).take(2) {
+                if rhs.contains(';') {
+                    break;
+                }
+                rhs.push(' ');
+                rhs.push_str(extra.trim());
+            }
+            let Some(end) = rhs.find(';') else { continue };
+            self.consts.entry(name).or_default().push((file.to_owned(), rhs[..end].trim().to_owned()));
+        }
+    }
+
+    /// The addresses a token can mean, from `file`. A name defined in more
+    /// than one other file with different values is ambiguous and gives none.
+    fn token(&self, tok: &Token, file: &str, depth: u8) -> BTreeSet<u32> {
+        let (path, base) = tok;
+        if let Some(v) = literal(path) {
+            return BTreeSet::from([v]);
+        }
+        let name = path.rsplit("::").next().unwrap_or(path);
+        if !base {
+            if let Some(defs) = self.consts.get(name) {
+                let own: Vec<_> = defs.iter().filter(|(f, _)| f == file).collect();
+                let from_own = !own.is_empty();
+                let chosen: Vec<_> = if from_own { own } else { defs.iter().collect() };
+                let mut out = BTreeSet::new();
+                for (f, rhs) in chosen {
+                    let toks = tokens(rhs);
+                    if depth < 4 && toks.len() == 1 {
+                        out.extend(self.token(&toks[0], f, depth + 1));
+                    }
+                }
+                if from_own || out.len() <= 1 {
+                    return out;
+                }
+                return BTreeSet::new();
+            }
+        }
+        self.points.get(name).map(|&v| BTreeSet::from([v])).unwrap_or_default()
+    }
+
+    fn expr(&self, expr: &str, file: &str) -> BTreeSet<u32> {
+        tokens(expr).iter().flat_map(|t| self.token(t, file, 0)).collect()
+    }
+}
+
+/// The scan of the tree: every site, and the names to read them with.
+struct Scan {
+    sites: Vec<Site>,
+    names: Names,
+}
+
+fn crates_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn scan() -> &'static Scan {
+    static SCAN: OnceLock<Scan> = OnceLock::new();
+    SCAN.get_or_init(|| {
+        let root = crates_dir();
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        let mut names = Names::default();
+        let mut sites = Vec::new();
+        for path in files {
+            let rel = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            if rel.starts_with("hooking/guest-layout/") || !is_test_file(&rel) {
+                names.add_file(&rel, &text);
+            }
+            if is_test_file(&rel) {
+                continue;
+            }
+            sites.extend(find_sites(&rel, &live_text(&text)));
+        }
+        Scan { sites, names }
+    })
+}
+
+// ---------------------------------------------------------------------------
+// The image and its keep set.
+// ---------------------------------------------------------------------------
+
+/// The retail image, its call graph and the keep set the profiles' plans
+/// give it, built once per test binary.
+struct Ctx {
+    x: &'static xbe::Xbe<'static>,
+    replaced: emit::pruned::Replaced,
+    keep: analyze::prune::Keep,
+    graph: analyze::prune::Graph,
+}
+
+/// A guest address Rust names, and where.
+#[derive(Clone, Debug)]
+struct Target {
+    addr: u32,
+    kind: Kind,
+    /// `file:line` of the site, or the feature that declared it.
+    at: String,
+}
+
+/// A target in code the lift left out.
+#[derive(Debug)]
+struct Finding {
+    target: Target,
+    /// The function the target lies in.
+    owner: u32,
+    /// The replaced entries whose bodies reach it; empty when none does.
+    roots: BTreeSet<u32>,
+}
+
+/// `$H2_XBE`, or `disc/default.xbe` in the checkout, parsed and analysed
+/// once. `None` (with a note) without an image; a named file that is not
+/// there panics.
+fn ctx() -> Option<&'static Ctx> {
+    static CTX: OnceLock<Option<Ctx>> = OnceLock::new();
+    CTX.get_or_init(|| {
+        let path = match std::env::var_os("H2_XBE") {
+            Some(p) => {
+                let p = PathBuf::from(p);
+                assert!(p.is_file(), "H2_XBE={}: no such file", p.display());
+                p
+            }
+            None => {
+                let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/default.xbe");
+                if !p.is_file() {
+                    eprintln!("prune_check: no retail image ($H2_XBE or disc/default.xbe); skipping");
+                    return None;
+                }
+                p
+            }
+        };
+        let data: &'static [u8] = Box::leak(std::fs::read(&path).unwrap().into_boxed_slice());
+        let x: &'static xbe::Xbe<'static> = Box::leak(Box::new(xbe::Xbe::parse(data).unwrap()));
+        let analysis = analyze::analyze(x).unwrap();
+        // What `recomp::prune::plan` does with the registered list.
+        let mut replaced = super::lift_replaced();
+        replaced.entries.retain(|addr, _| analysis.functions.contains_key(addr));
+        replaced.declared.retain(|addr, _| analysis.functions.contains_key(addr));
+        let keep = replaced.keep(x, &analysis);
+        let graph = analyze::prune::Graph::build(x, &analysis);
+        Some(Ctx { x, replaced, keep, graph })
+    })
+    .as_ref()
+}
+
+impl Ctx {
+    fn in_code(&self, va: u32) -> bool {
+        self.x
+            .sections
+            .iter()
+            .any(|s| analyze::is_code_section(s) && va >= s.va && va < s.va.wrapping_add(s.vsize))
+    }
+
+    /// The function an address is in: its entry, a CFG interior entry, or
+    /// the function before it.
+    fn owner(&self, va: u32) -> Option<u32> {
+        if !self.in_code(va) {
+            return None;
+        }
+        self.graph
+            .interior
+            .get(&va)
+            .copied()
+            .or_else(|| self.graph.functions.contains_key(&va).then_some(va))
+            .or_else(|| self.graph.functions.range(..=va).next_back().map(|(&f, _)| f))
+    }
+
+    /// The targets that lie in dropped code. An installed hook entry is no
+    /// finding: Rust answers it.
+    fn findings(&self, targets: &[Target]) -> Vec<Finding> {
+        let mut out = Vec::new();
+        for t in targets {
+            if self.replaced.entries.contains_key(&t.addr) {
+                continue;
+            }
+            let Some(owner) = self.owner(t.addr) else { continue };
+            let Some(dropped) = self.keep.dropped.get(&owner) else { continue };
+            out.push(Finding { target: t.clone(), owner, roots: dropped.by.clone() });
+        }
+        out
+    }
+
+    /// The shortest chain of dropped functions from the replaced `root` to
+    /// `to`, as entries.
+    fn path(&self, root: u32, to: u32) -> Vec<u32> {
+        let mut prev: BTreeMap<u32, u32> = BTreeMap::new();
+        let mut seen = BTreeSet::from([root]);
+        let mut queue = VecDeque::from([root]);
+        while let Some(f) = queue.pop_front() {
+            if f == to {
+                break;
+            }
+            let Some(node) = self.graph.functions.get(&f) else { continue };
+            for &t in node.targets.iter().chain(&node.refs) {
+                let Some(o) = self.owner(t) else { continue };
+                if self.keep.dropped.contains_key(&o) && seen.insert(o) {
+                    prev.insert(o, f);
+                    queue.push_back(o);
+                }
+            }
+        }
+        let mut out = vec![to];
+        let mut cur = to;
+        while let Some(&p) = prev.get(&cur) {
+            out.push(p);
+            cur = p;
+        }
+        out.reverse();
+        out
+    }
+
+    fn root_name(&self, root: u32) -> String {
+        match self.replaced.entries.get(&root) {
+            Some(r) => format!("{} ({root:#010x})", r.point),
+            None => format!("{root:#010x}"),
+        }
+    }
+
+    fn describe(&self, f: &Finding) -> String {
+        let t = &f.target;
+        let kind = match t.kind {
+            Kind::Call => "calls",
+            Kind::Resume => "resumes at",
+            Kind::List => "lists",
+        };
+        let mut s = format!("{}: {kind} {:#010x}, in {:#010x}, left out of the lift", t.at, t.addr, f.owner);
+        if let Some(&root) = f.roots.iter().next() {
+            let chain: Vec<String> = self.path(root, f.owner).iter().map(|a| format!("{a:#x}")).collect();
+            let others = f.roots.len() - 1;
+            s.push_str(&format!(
+                "; cut with {}{}, reached through {}",
+                self.root_name(root),
+                if others > 0 { format!(" and {others} more") } else { String::new() },
+                chain.join(" -> ")
+            ));
+        }
+        s
+    }
+}
+
+/// What the plans declare Rust calls or resumes at: `calls_guest` points
+/// and every hook's continuation sites.
+fn declared_targets(plans: &[hooks::Plan]) -> Vec<Target> {
+    let mut out = Vec::new();
+    for plan in plans {
+        for (&addr, point) in &plan.calls_guest {
+            out.push(Target { addr, kind: Kind::Call, at: format!("declared call {}", point.name) });
+        }
+        for chain in plan.chains.values() {
+            for hook in chain.hooks() {
+                let (resume, generated) = hook.continuation_sites();
+                for &addr in resume.iter().chain(generated) {
+                    out.push(Target {
+                        addr,
+                        kind: Kind::Resume,
+                        at: format!("{} resume site of {}", hook.feature, chain.point.name),
+                    });
+                }
+            }
+        }
+    }
+    out.sort_by_key(|t| (t.addr, t.at.clone()));
+    out.dedup_by(|a, b| a.addr == b.addr && a.at == b.at);
+    out
+}
+
+/// What the source names, resolved. The sites no name or literal resolves
+/// are counted, not failed: a variable's value is not static.
+fn scanned_targets() -> Vec<Target> {
+    let scan = scan();
+    let mut out = Vec::new();
+    let mut unresolved = 0usize;
+    for site in &scan.sites {
+        let addrs = scan.names.expr(&site.expr, &site.file);
+        if addrs.is_empty() {
+            unresolved += 1;
+        }
+        for addr in addrs {
+            out.push(Target { addr, kind: site.kind, at: format!("crates/{}:{}", site.file, site.line) });
+        }
+    }
+    eprintln!("prune_check: {} sites in the source, {unresolved} with no static address", scan.sites.len());
+    out
+}
+
+fn all_targets() -> Vec<Target> {
+    let mut targets = declared_targets(&profile_plans());
+    targets.extend(scanned_targets());
+    targets
+}
+
+const FIX: &str = "declare the callee (Builder::calls_guest_at, or a GUEST_CALLS list passed to calls_guest_slice) \
+                   or port it, and for a resume site port the continuation or declare it with `resumes`";
+
+// ---------------------------------------------------------------------------
+// The checks.
+// ---------------------------------------------------------------------------
+
+/// Every profile's plan resolves: no two names at an address, no two
+/// implementations of a point, no unordered pair. The boot panics at the
+/// first profile that refuses; this lists every conflict of every profile
+/// (the render profiles too).
+#[test]
+fn every_profile_plan_resolves_without_conflicts() {
+    use film::RenderHooks::{Desktop, Gpu, Slim};
+    let mut refused = Vec::new();
+    for (name, case) in profile_cases() {
+        if let Err(conflicts) = registry(&case).build(&hooks::Base) {
+            refused.extend(conflicts.iter().map(|c| format!("{name}: {c}")));
+        }
+        for (label, render) in [("Slim", Slim), ("Desktop", Desktop), ("Gpu", Gpu)] {
+            if !super::compiled_render_hooks().supports(render) {
+                continue;
+            }
+            if let Err(conflicts) = super::profiles::registry_for_profile(&case, render).build(&hooks::Base) {
+                refused.extend(conflicts.iter().map(|c| format!("{name} with {label} render hooks: {c}")));
+            }
+        }
+    }
+    refused.sort();
+    refused.dedup();
+    assert!(refused.is_empty(), "the boot plan refuses:\n{}", refused.join("\n"));
+}
+
+/// Every guest address Rust calls or resumes at (the plans' declarations
+/// and the source scan: `GuestCall::new`, `g.call`, `TransferAbi::resume`,
+/// `GUEST_CALLS` lists) is kept in the lift, unless it is an installed hook
+/// entry. A target in dropped code that no replaced root reaches (a cut
+/// library, code nothing reaches) is reported here; one a replaced body
+/// reaches is [`callees_of_replaced_bodies_are_not_called_by_rust`]'s.
+#[test]
+fn rust_calls_and_resumes_land_in_kept_code() {
+    let Some(c) = ctx() else { return };
+    let mut found: Vec<String> = c
+        .findings(&all_targets())
+        .iter()
+        .filter(|f| f.roots.is_empty())
+        .map(|f| c.describe(f))
+        .collect();
+    found.sort();
+    found.dedup();
+    assert!(found.is_empty(), "Rust names guest code the lift left out; {FIX}:\n{}", found.join("\n"));
+}
+
+/// The callees of replaced bodies that only replaced bodies reach are not
+/// called by Rust: each such callee is either ported (an installed hook
+/// entry) or not named by any Rust entry. The report names the replaced
+/// root and the call path from it, so the fix is one declaration.
+#[test]
+fn callees_of_replaced_bodies_are_not_called_by_rust() {
+    let Some(c) = ctx() else { return };
+    let mut found: Vec<String> = c
+        .findings(&all_targets())
+        .iter()
+        .filter(|f| !f.roots.is_empty())
+        .map(|f| c.describe(f))
+        .collect();
+    found.sort();
+    found.dedup();
+    assert!(
+        found.is_empty(),
+        "Rust calls code that only a replaced body reaches, which the lift left out; {FIX}:\n{}",
+        found.join("\n")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The scanner, with no image.
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod scanner {
+    use super::*;
+
+    fn names(file: &str, text: &str) -> Names {
+        let mut n = Names::default();
+        n.add_file(file, text);
+        n
+    }
+
+    #[test]
+    fn literals_read_underscores_and_suffixes() {
+        assert_eq!(literal("0x000b_8d30"), Some(0xb8d30));
+        assert_eq!(literal("0x1cd070u32"), Some(0x1cd070));
+        assert_eq!(literal("12"), None);
+    }
+
+    #[test]
+    fn tokens_keep_addresses_and_drop_variables() {
+        let t = tokens("if overlay { OVERLAY_LOOKUP } else { crate::a::ACTION_LOOKUP }");
+        assert_eq!(t, vec![("OVERLAY_LOOKUP".into(), false), ("crate::a::ACTION_LOOKUP".into(), false)]);
+        assert_eq!(tokens("points::GAME_TICK.base"), vec![("points::GAME_TICK".into(), true)]);
+        assert!(tokens("call.point.base").is_empty());
+        assert!(tokens("*target").is_empty());
+        assert_eq!(tokens("0xb8d30"), vec![("0xb8d30".into(), false)]);
+    }
+
+    #[test]
+    fn consts_and_points_resolve_through_aliases() {
+        let n = names(
+            "a.rs",
+            "const OPEN: u32 = 0x000b_8d30;\npub const ALIAS: u32 = OPEN;\nconst VIA: u32 =\n    points::GAME_TICK.base;\n    GAME_TICK @ 0x0013_7fe0: [fn() ret 0], hot; \"x\";\n",
+        );
+        assert_eq!(n.expr("OPEN", "a.rs"), BTreeSet::from([0xb8d30]));
+        assert_eq!(n.expr("m::ALIAS", "a.rs"), BTreeSet::from([0xb8d30]));
+        assert_eq!(n.expr("points::GAME_TICK.base", "b.rs"), BTreeSet::from([0x137fe0]));
+        assert_eq!(n.expr("VIA", "a.rs"), BTreeSet::from([0x137fe0]));
+    }
+
+    #[test]
+    fn a_name_with_two_values_in_other_files_is_ambiguous() {
+        let mut n = Names::default();
+        n.add_file("a.rs", "const HIT: u32 = 0x1000;");
+        n.add_file("b.rs", "const HIT: u32 = 0x2000;");
+        assert_eq!(n.expr("HIT", "a.rs"), BTreeSet::from([0x1000]));
+        assert!(n.expr("HIT", "c.rs").is_empty());
+    }
+
+    #[test]
+    fn sites_are_found_with_their_lines() {
+        let text = "fn f() {\n    cx.call(GuestCall::new(addr::OBJECT_NEW).args([1])).await;\n    Ok(TransferAbi::resume(0x31c9b4))\n    g.call(c, LOOKUP, 0x1cc0d9)\n}\n";
+        let sites = find_sites("x.rs", text);
+        let got: Vec<_> = sites.iter().map(|s| (s.line, s.kind, s.expr.as_str())).collect();
+        assert!(got.contains(&(2, Kind::Call, "addr::OBJECT_NEW")), "{got:?}");
+        assert!(got.contains(&(3, Kind::Resume, "0x31c9b4")), "{got:?}");
+        assert!(got.contains(&(4, Kind::Call, "LOOKUP")), "{got:?}");
+        assert!(got.contains(&(4, Kind::Resume, "0x1cc0d9")), "{got:?}");
+    }
+
+    #[test]
+    fn a_call_of_another_shape_is_no_site() {
+        let sites = find_sites("x.rs", "rig.call(method::MARKS, json!({}));\ncx.call(thing).await;\n");
+        assert!(sites.is_empty(), "{sites:?}");
+    }
+
+    #[test]
+    fn guest_call_lists_give_one_site_per_element() {
+        let text = "pub const GUEST_CALLS: &[u32] =\n    &[0xb8d30, OPEN];\n";
+        let sites = find_sites("x.rs", text);
+        let exprs: Vec<_> = sites.iter().map(|s| (s.kind, s.expr.as_str())).collect();
+        assert_eq!(exprs, vec![(Kind::List, "0xb8d30"), (Kind::List, "OPEN")]);
+    }
+
+    #[test]
+    fn comments_and_test_modules_are_not_scanned() {
+        let text = "// GuestCall::new(0x1000)\nfn f() { GuestCall::new(0x2000); }\n#[cfg(test)]\nmod tests {\n    fn t() { GuestCall::new(0x3000); }\n}\n";
+        let live = live_text(text);
+        let sites = find_sites("x.rs", &live);
+        let exprs: Vec<_> = sites.iter().map(|s| s.expr.as_str()).collect();
+        assert_eq!(exprs, vec!["0x2000"]);
+        assert_eq!(sites[0].line, 2);
+        // A `cfg(test)` item that is no module cuts nothing.
+        assert!(live_text("#[cfg(test)]\nuse a::b;\nfn f() { GuestCall::new(0x4000); }\n").contains("0x4000"));
+    }
+
+    #[test]
+    fn test_files_are_recognised() {
+        assert!(is_test_file("rewrites/engine/tests/common/mod.rs"));
+        assert!(is_test_file("apps/boot/src/registration/tests.rs"));
+        assert!(is_test_file("rewrites/sim-bridge/src/x_tests.rs"));
+        assert!(!is_test_file("rewrites/sim-bridge/src/sim_damage_update.rs"));
+    }
+}

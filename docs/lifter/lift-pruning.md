@@ -1,7 +1,7 @@
 # Leave replaced guest code out of the lift
 
 Status: Built. Slices 1 to 5 are in; the retail measurement is in the Measured section.
-Code: `crates/recompiler/analyze/src/prune.rs` (keep set), `crates/hooking/hooks/src/plan.rs` (`Plan::replaced`), `crates/recompiler/emit/src/lib.rs` (`plan_image`), `crates/recompiler/emit/src/pruned.rs` (the stop). Tests: `crates/recompiler/analyze/src/prune.rs`, `crates/recompiler/emit/tests/prune.rs`, `crates/apps/boot/src/registration/tests.rs`.
+Code: `crates/recompiler/analyze/src/prune.rs` (keep set), `crates/hooking/hooks/src/plan.rs` (`Plan::replaced`), `crates/recompiler/emit/src/lib.rs` (`plan_image`), `crates/recompiler/emit/src/pruned.rs` (the stop). Tests: `crates/recompiler/analyze/src/prune.rs`, `crates/recompiler/emit/tests/prune.rs`, `crates/apps/boot/src/registration/tests.rs`, `crates/apps/boot/src/registration/prune_check.rs` ("Static checks").
 Switch: `H2_LIFT_PRUNE` (on; `0` lifts the whole image), listed in [switches.md](../runtime/switches.md).
 
 ```mermaid
@@ -337,6 +337,38 @@ reaches it. **Code**: `crates/recompiler/emit/src/pruned.rs`,
 There is no fallback arm. The message names the dropped address, the
 replaced point it hangs from, and the caller: a call's return address,
 else the EIP the transfer left.
+
+### Static checks
+
+The stop above finds a pruning crash at run time. The checks in
+`crates/apps/boot/src/registration/prune_check.rs` find the same crashes
+before a boot. They run in the normal suite over the plan of every boot
+profile (`profile_cases`: window, Theater playback, host) and, for the
+image checks, the retail keep set (`$H2_XBE`, else `disc/default.xbe`;
+skipped without one, as the lifted differentials are).
+
+| Test | Fails when | Fix |
+|---|---|---|
+| `every_profile_plan_resolves_without_conflicts` | any profile's plan, or a profile with Slim, Desktop or Gpu render hooks, refuses: two names at an address (`TwoNames`), two implementations of a point, an unordered pair. It lists every conflict, where boot panics at the first | remove one of the two hooks, or order them |
+| `rust_calls_and_resumes_land_in_kept_code` | a guest address Rust calls or resumes at lies in a dropped function that no replaced body reaches | declare it (`calls_guest_at`, or a `GUEST_CALLS` list passed to `calls_guest_slice`), or port it |
+| `callees_of_replaced_bodies_are_not_called_by_rust` | the same address lies in a dropped function that a replaced body reaches. The line names the replaced point and the call path from it | declare the callee, or port it and install the hook (an installed hook entry is no finding) |
+
+The addresses come from two places:
+
+- the plans: every `calls_guest` point and every hook's `resumes` and
+  `generated_resumes` site;
+- a scan of the non-test source under `crates/` (comment lines and
+  `#[cfg(test)]` modules skipped). It reads `GuestCall::new(X)`,
+  `TransferAbi::resume(X)` and `jump(X)`, `g.call(c, X, ret)` and the
+  elements of `..CALLS: &[u32]` lists. `X` is a hex literal or an
+  `UPPER_CASE` path: `NAME.base` reads the points tables, any other name the
+  `const NAME: u32` of the same file, else the one value every file gives it.
+  A variable, a field or a name with two values is not static; the test
+  prints how many sites that leaves, and each finding names `file:line`.
+
+A target is a finding when its owner function is in `Keep::dropped`, unless
+it is a replaced entry in the plan (Rust answers it). The scanner's own
+tests (`registration::prune_check::scanner`) need no image.
 
 ### Differential tests
 
