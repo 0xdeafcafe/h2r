@@ -522,6 +522,24 @@ device; a bitmap no longer published is dropped. The stage counts as
 `frame_scene::effect::ParticleQuad` (an emitter's registers) is not what
 the stage draws.
 
+#### Part events
+
+`FrameScene::part_events` holds the decal, light and lens flare parts the
+sim's effects phase made ([effects-parts.md](../engine/effects-parts.md)).
+`native_render::part_scene` names the stage that owns each and counts it at
+every seal (`scene_part_<kind>_<owner>` in `render.scene`); it adds no
+stage, pipeline or shader.
+
+| Event | Owner | Drawn from the event |
+|---|---|---|
+| decal or light, made by the guest too | the decal stage (`DecalItem`) or the light stages, from the guest's datum | no: an event carries a tag, a place and a scale, no geometry, so drawing it too would draw the part twice |
+| flare, not made by the guest | none | no: retail draws no flare for `lens` and `MGS2` parts |
+| decal or light the guest did not make | none (`unowned`) | no: the decal stage's input is the vertex build, which is not ported |
+
+A decal event becomes a stage input when the decal vertex build is Rust's
+and the guest stops making the datum; a light event when the light arm
+stops calling `0xc0350`.
+
 ## Rules and limits
 
 - Coverage comes from the `particles` stage counters in `H2_FRAME_STATS` (suppressed, and positive reference and display ranges in view bucket `other`). Resource and range refusals are named counters, not receipts.

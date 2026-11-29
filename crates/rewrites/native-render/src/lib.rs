@@ -44,6 +44,7 @@ pub mod cull_gpu;
 pub mod decal;
 pub mod decal_material;
 pub mod decal_scene;
+pub mod part_scene;
 pub mod shader_cache;
 pub mod weather_place;
 pub mod weather_quad;
