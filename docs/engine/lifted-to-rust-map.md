@@ -494,6 +494,7 @@ a multiple of 16 below `0x2d0000` is UI unless its window is first person
 
 - [sim-world-design.md](sim-world-design.md): the stores, the schedule, the seams and the slice order this page follows.
 - [sim-rewrite.md](sim-rewrite.md): the float rules and the AI port plan.
+- [ai-port-plan.md](ai-port-plan.md): slice A as six lanes, with the AI's census, store and seams.
 - [sim-render-split.md](sim-render-split.md): what the renderer may read from the sim.
 - [lift-pruning.md](../lifter/lift-pruning.md): how a replaced function leaves the build.
 - [engine-map.md](engine-map.md): the retail engine's subsystems.
