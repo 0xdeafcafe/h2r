@@ -185,7 +185,7 @@ enum AnimRun {
     Pose(fn(&mut CpuAbi, &mut Guest, u32) -> Result<Option<TransferAbi>, GuestFault>),
     Manager,
     // Its segments always dispatch. Fusion only indexes Manager rows.
-    ManagerArm,
+    ManagerContinuation,
 }
 
 #[derive(Clone, Copy)]
@@ -199,7 +199,7 @@ impl AnimBody {
     fn replaces_guest(self) -> bool {
         self.point.base == points::UNIT_AIM_UPDATE.base
             || self.point.base == points::FIRST_PERSON_FILTER_UPDATE.base
-            || matches!(self.run, AnimRun::ManagerArm)
+            || matches!(self.run, AnimRun::ManagerContinuation)
     }
 
     fn hook_sites(self) -> &'static [u32] {
@@ -230,7 +230,9 @@ const POSE_BODIES: [AnimBody; 3] = [
 const MANAGER_CONTINUATIONS: &[u32] = &[
     0x1c6440, 0x1c6470, 0x1c6560, 0x1c68c0, 0x1c69b0, 0x1c6e30, 0x1c6ea0, 0x1c7450,
     0x1cb0d0, 0x1cb3b0, 0x1cb520, 0x1cb5b0, 0x1cb5f0, 0x1cb680, 0x1cb710, 0x1cb9d0, 0x1cbdb0, 0x1cbde0,
-    0x1cc260, 0x1cc2d0, 0x1cd070, 0x1cd4e0, 0x1cdf00, 0x1ce110, 0x1d9320, 0x1dafc0, 0x1daff0, 0x1dd4c0, 0x1dd7c0, 0x1dd840, 0x279d80, 0x279e40, 0x27a060, 0x27a380,
+    0x1cc260, 0x1cc2d0, 0x1cd070, 0x1cd4e0, 0x1cdf00, 0x1ce110,
+    0x1d9320, 0x1dafc0, 0x1daff0, 0x1dd4c0, 0x1dd7c0, 0x1dd840,
+    0x279d80, 0x279e40, 0x27a060, 0x27a380,
 ];
 
 // A manager row owns its static point. When the hook catalogue already
@@ -240,7 +242,7 @@ static ANIM_BODIES: std::sync::LazyLock<Vec<AnimBody>> = std::sync::LazyLock::ne
         point: points::by_base(body.entry).unwrap_or(&body.point),
         sites: body.sites,
         run: if manager::arm::ENTRIES.contains(&body.entry) || MANAGER_CONTINUATIONS.contains(&body.entry) {
-            AnimRun::ManagerResource
+            AnimRun::ManagerContinuation
         } else {
             AnimRun::Manager
         },
@@ -276,7 +278,7 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
                         assert!(pc == body.point.base || body.hook_sites().contains(&pc));
                         return run_pose(body, run, cpu, ctx, pc);
                     }
-                    AnimRun::ManagerArm => {
+                    AnimRun::ManagerContinuation => {
                         return run_manager(body, cpu, ctx, pc);
                     }
                     AnimRun::Manager => {
