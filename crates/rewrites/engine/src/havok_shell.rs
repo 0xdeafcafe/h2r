@@ -33,8 +33,8 @@
 //! removal passes `0x30fc30` and `0x30cda0` are stages of the shell too
 //! (slice HV3), with the overflow marks `0x278e60`, `0x278e80`, `0x278eb0` and
 //! `0x278ed0` inline over the use sum `0x147090`; what they call (the island
-//! merge, the removals, `0x279740` and the destructor) is a callout
-//! ([`Callee::PairsMerge`] to [`Callee::ConstraintLeave`]). The island collide's
+//! merge `0x30ed40` (a merge of two sorted record lists, inline), the removals, `0x279740`
+//! and the destructor) is inline or a callout; the island's `vt[+4]` `0x316060` is inline too. The island collide's
 //! passes, the integrate phase `0x30fef0` and all four listener walks are
 //! Rust too, the integrate phase's step terms and island loop over the
 //! callouts [`Callee::ConstraintStep`] to [`Callee::Listener1`] (the island integrate `0x316a20` is inline); its island
@@ -43,7 +43,7 @@
 //! the release `0x30d400` with `0x30d320` and `0x30d390`
 //! (`sim_havok::island_ops` is their model), and so is the split pass
 //! `0x30e720` ([`crate::havok_split`]), whose callouts are
-//! [`Callee::EntityBytes`] to [`Callee::PairMove`] (the pair collector `0x317d90` and the union-find `0x372200`, `0x372390`, `0x372300` are inline). Halo's own call of
+//! [`Callee::LifoBlock`] to [`Callee::LifoFree`] (the pair collector `0x317d90` and the union-find `0x372200`, `0x372390`, `0x372300` are inline). Halo's own call of
 //! `0x30cc60`, `0x1c50c0`, runs the same stage ([`Shell::deactivation`],
 //! [`crate::havok_rebuild`]). `0x311100`
 //! and `0x30fcb0` have no hook and no
@@ -73,7 +73,7 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use sim_havok::island_solve;
 
-use crate::havok_array::{ArrayOp, entity_bytes};
+use crate::havok_array::{ArrayOp, ISLAND_CONSTRAINT_LEAVE, entity_bytes, island_constraint_leave, merge_records};
 use crate::havok_passes::{Agents, Broadphase, Pairs, Step, frame};
 use crate::havok_split::Split;
 use crate::sim_tick::{Callee as Declared, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
@@ -129,8 +129,6 @@ pub enum Callee {
     Pressure,
     /// `0x3212d6`: `_controlfp(new, mask)`.
     Control,
-    /// `0x30ed40`: merges the pair arrays of two islands (`esi` = the first's `+0x68`, `(second's)`, cdecl).
-    PairsMerge,
     /// A listener's virtual `[[l] + 4]` (thiscall, `ecx` = the listener,
     /// `(first, step)`, `ret 8`): the island listeners' `(island, step)` and
     /// the step listeners' `(world, step)`.
@@ -189,12 +187,6 @@ pub enum Callee {
     LifoAlloc,
     /// The LIFO's `vt[+4]`: storage freed (thiscall LIFO, `(block)`, `ret 4`).
     LifoFree,
-    /// A constraint's `vt[+0x18]`: its entities into an array (thiscall, `(array)`, `ret 4`).
-    ConstraintEntities,
-    /// A pair's `vt[+0x28]`: it fills the sixteen-byte scratch (thiscall, `(scratch)`, `ret 4`).
-    PairMove,
-    /// An island's `vt[+4]`: a constraint leaves it (thiscall island, `(constraint)`).
-    ConstraintLeave,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -208,10 +200,9 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 32] = [
+pub const CALLEES: [Declared; 28] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
-    declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
     declared(0, "havok_broadphase_query", BOTH, BOTH),
@@ -246,18 +237,12 @@ pub const CALLEES: [Declared; 32] = [
     // Not functions: the targets are the LIFO's table's, read at the call.
     declared(0, "havok_lifo_alloc", PHYSICS, PHYSICS),
     declared(0, "havok_lifo_free", PHYSICS, PHYSICS),
-    // Not functions: the targets are the body's, the constraint's, the pair's and
-    // the islands' tables', read at the call.
-    declared(0, "havok_constraint_entities", BOTH, BOTH),
-    declared(0, "havok_pair_move", BOTH, BOTH),
-    declared(0, "havok_constraint_leave", BOTH, BOTH),
 ];
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
 pub const GUEST_CALLS: &[u32] = &[
     0x0014_6bf0,
     0x0032_12d6,
-    0x0030_ed40,
     0x0032_12c5,
     0x0027_8f00,
     0x001c_4260,
@@ -1072,11 +1057,40 @@ impl Shell {
                             }
                         }
                         2 => {
-                            // `0x30ed40`: the pair arrays, `esi` = a's, its argument b's.
+                            // `0x30ed40(a+0x68; b+0x68)`, inline: `a`'s records are copied into a stack
+                            // array of sixteen-byte records (`0x30d9a0`, made for `a`'s count), `a` is
+                            // reserved for both lists, the lists merge into it, the stack array goes back.
+                            let tmp = frame(self.block).wrapping_add(REMOVE_ARRAY);
+                            let count = m.u32(a.wrapping_add(0x6c))?;
+                            self.stage = Stage::Merge { a, b, step: 20 };
+                            self.op = Some(ArrayOp::init(tmp, count, 16));
+                        }
+                        20 => {
+                            let tmp = frame(self.block).wrapping_add(REMOVE_ARRAY);
+                            let held = m.u32(a.wrapping_add(0x6c))?;
+                            // The stack array's capacity is the count it was made for: no reserve.
+                            m.set_u32(tmp.wrapping_add(4), held)?;
+                            let (from, to) = (m.u32(a.wrapping_add(0x68))?, m.u32(tmp)?);
+                            for i in 0..held as i32 {
+                                let (at, into) = (from.wrapping_add((i as u32).wrapping_shl(4)), to.wrapping_add((i as u32).wrapping_shl(4)));
+                                for word in 0..4u32 {
+                                    let v = m.u32(at.wrapping_add(4 * word))?;
+                                    m.set_u32(into.wrapping_add(4 * word), v)?;
+                                }
+                            }
+                            let total = m.u32(b.wrapping_add(0x6c))?.wrapping_add(held);
+                            self.stage = Stage::Merge { a, b, step: 21 };
+                            if let Some(op) = merge_reserve(m, a.wrapping_add(0x68), a.wrapping_add(0x70), total, 16)? {
+                                self.op = Some(op);
+                            }
+                        }
+                        21 => {
+                            let tmp = frame(self.block).wrapping_add(REMOVE_ARRAY);
+                            let total = m.u32(b.wrapping_add(0x6c))?.wrapping_add(m.u32(tmp.wrapping_add(4))?);
+                            m.set_u32(a.wrapping_add(0x6c), total)?;
+                            merge_records(m, a.wrapping_add(0x68), tmp, b.wrapping_add(0x68))?;
                             self.stage = Stage::Merge { a, b, step: 3 };
-                            let mut want = Want::new(Callee::PairsMerge).args(&[b.wrapping_add(0x68)]);
-                            want.esi = Some(a.wrapping_add(0x68));
-                            return Ok(self.call(want));
+                            self.op = Some(ArrayOp::free(tmp, 16));
                         }
                         3 => {
                             // The entities (`+0x3c`, count `+0x40`, capacity `+0x44`).
@@ -1519,11 +1533,26 @@ impl Shell {
                     }
                 }
                 Stage::RemoveConstraint { island, object } => {
-                    // The island's virtual at slot 1: the constraint leaves it.
+                    // The island's `vt[+4]` (`0x316060`), inline: the one island class's; another
+                    // function in the slot is a named stop.
                     let table = m.u32(island)?;
                     let target = m.u32(table.wrapping_add(4))?;
+                    assert_eq!(
+                        target, ISLAND_CONSTRAINT_LEAVE,
+                        "physics.shell: an island's constraint-leave virtual is {target:#x}, not {ISLAND_CONSTRAINT_LEAVE:#x}: no lifted fallback"
+                    );
                     self.stage = Stage::RemoveDone;
-                    return Ok(self.call(Want::new(Callee::ConstraintLeave).ecx(island).args(&[object]).at(target)));
+                    let refs = island_constraint_leave(m, island, object)?;
+                    if refs == 0 {
+                        if pending_kept(m, object)? {
+                            m.set_u16(object.wrapping_add(6), 1)?;
+                        } else {
+                            // The destructor is slot 0 of the object's table.
+                            let table = m.u32(object)?;
+                            let target = m.u32(table)?;
+                            return Ok(self.call(Want::new(Callee::Destroy).ecx(object).args(&[1]).at(target)));
+                        }
+                    }
                 }
                 Stage::RemoveDone => {
                     m.set_u8(self.block.wrapping_add(FLAG_SLOT), 1)?;
@@ -2971,16 +3000,15 @@ mod tests {
                 }
             }
         }
-        // The pair arrays' merge first, the three reserves (entities 2 + 3 = 5 over a capacity of 2,
-        // constraints 1 + 2, records 1 + 1; the pairs had room), the destroy last.
-        // Each reserve takes the new storage and returns the old by its capacity.
+        // The pair arrays' merge is inline (both lists are empty: no call), then the three reserves
+        // (entities 2 + 3 = 5 over a capacity of 2, constraints 1 + 2, records 1 + 1; the pairs had
+        // room), the destroy last. Each reserve takes the new storage and returns the old by its capacity.
         let kinds: Vec<_> = calls.iter().map(|c| c.callee).collect();
-        assert_eq!(kinds, [C::PairsMerge, C::LifoTake, C::LifoGrow, C::LifoTake, C::LifoGrow, C::LifoTake, C::LifoGrow, C::Destroy]);
-        assert_eq!((calls[0].esi, calls[0].args.clone()), (Some(a + 0x68), vec![b + 0x68]));
-        assert_eq!((calls[1].args.clone(), calls[2].args.clone()), (vec![20, 0x12], vec![a_ents, 8, 0x12]));
-        assert_eq!((calls[3].args.clone(), calls[4].args.clone()), (vec![12, 0x12], vec![a_cons, 4, 0x12]));
-        assert_eq!((calls[5].args.clone(), calls[6].args.clone()), (vec![16, 0x12], vec![a_recs, 8, 0x12]));
-        assert_eq!((calls[7].ecx, calls[7].target, calls[7].args.clone()), (Some(b), 0x0070_0020, vec![1]));
+        assert_eq!(kinds, [C::LifoTake, C::LifoGrow, C::LifoTake, C::LifoGrow, C::LifoTake, C::LifoGrow, C::Destroy]);
+        assert_eq!((calls[0].args.clone(), calls[1].args.clone()), (vec![20, 0x12], vec![a_ents, 8, 0x12]));
+        assert_eq!((calls[2].args.clone(), calls[3].args.clone()), (vec![12, 0x12], vec![a_cons, 4, 0x12]));
+        assert_eq!((calls[4].args.clone(), calls[5].args.clone()), (vec![16, 0x12], vec![a_recs, 8, 0x12]));
+        assert_eq!((calls[6].ecx, calls[6].target, calls[6].args.clone()), (Some(b), 0x0070_0020, vec![1]));
         // The entities: five in a's array, the three from b pointing at a with their slots.
         let ents = g.u32(a + 0x3c).unwrap();
         assert_eq!(g.u32(a + 0x40).unwrap(), 5);
@@ -3161,7 +3189,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::ConstraintEntities, C::PairMove, C::ConstraintLeave]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");

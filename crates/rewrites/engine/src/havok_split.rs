@@ -8,13 +8,13 @@
 //! |---|---|---|
 //! | 0 | no entity: the last island takes its slot and index, the count falls, the island's virtual destructor `vt[0](1)` | [`Callee::Destroy`] |
 //! | 1 | split byte `+0x28` clear: next | [`S::Top`] |
-//! | 2 | the pair array `A` (`0x30d870`, inline: a stack array of eight-byte elements, as `B` and `C` are of four; capacity `+0x6c + 4 * +0x50 + +0x5c`), the island's entity pairs into it (`0x317d90`, inline: `A` cleared, `T` on ten inline slots, each constraint's entities by `vt[+0x18]`, the first unflagged entity (`+0x40` clear) paired with each later one, then the pairs and the records whose two entities are unflagged, each element growing `A` through `0x2d9160` ([`ArrayOp`]) when full, then `T`'s storage released by the LIFO's `vt[+0x14]` when it grew) | [`Callee::LifoBlock`], [`Callee::ConstraintEntities`], [`Callee::LifoTake`], [`Callee::LifoGrow`] |
+//! | 2 | the pair array `A` (`0x30d870`, inline: a stack array of eight-byte elements, as `B` and `C` are of four; capacity `+0x6c + 4 * +0x50 + +0x5c`), the island's entity pairs into it (`0x317d90`, inline: `A` cleared, `T` on ten inline slots, each action's entities by `vt[+0x18]` ([`action_entities`]: no action class exists, a held action is a named stop), the first unflagged entity (`+0x40` clear) paired with each later one, then the pairs and the records whose two entities are unflagged, each element growing `A` through `0x2d9160` ([`ArrayOp`]) when full, then `T`'s storage released by the LIFO's `vt[+0x14]` when it grew) | [`Callee::LifoBlock`], [`Callee::LifoTake`], [`Callee::LifoGrow`] |
 //! | 3 | two LIFO arrays of integers, `B` (one per entity) and `C` (one per pair) (`0x2e1ab0`, inline: the cursor moves or `vt[+0x24]`); the union-find `{B, C}` (`0x3720a0`, two stores) built over the pairs (`0x372200`, inline: `B` made `n` roots of -1, `C` room for a root per pair, each pair united by `0x3720c0` (lower index first; path compression, the lower root wins, sizes add), then `0x372180` points every entry at its root) | [`Callee::LifoBlock`], [`Callee::LifoTake`], [`Callee::LifoGrow`] |
 //! | 4 | `B[0] == -count`: one component, nothing to split; else `0x372390` groups the entities into `G` (twelve bytes a group: members, size, fill; inline: a root of `B` opens a group of its size, its slot becomes the group index, a member joins its root's group in index order; `B` and `C` end empty) | [`Callee::LifoTake`], [`Callee::LifoGrow`], [`Callee::LifoAlloc`] |
 //! | 5 | each group from the second: a new island (`vt[+0x10](0xb0, 0x2d)`, its constructor `0x3171a0` inline), appended to the world's array (growth `0x2d91d0`), its index, its `+0x30` byte, its entity array reserved twice (`0x2d9160`), the `+0xae` byte copied; each member entity moved (island `+0x44`, index `+0x58`, its body's `vt[+0x14]` bytes moved from `+0x14` of the old island to the new) | [`Callee::LifoTake`], [`ArrayOp`] |
 //! | 6 | the island's entities that left it are squeezed out, the rest re-indexed | [`S::Compact`] |
-//! | 7 | each constraint from the last: its entities (`vt[+0x18]`, into `T`, a sixteen-slot LIFO-borrowed array), the island of the first placed one (else the last) stored at `+0x10`; one outside the island moves to that island's array `+0x4c` | [`Callee::ConstraintEntities`], [`ArrayOp`], [`Callee::LifoGrow`] |
-//! | 8 | each pair `+0x58` from the last: the island of its first entity (the second when the first is unplaced); one outside moves to that island's array `+0x58`, its `+0x14` set, `vt[+0x28](&buf)`, the other island's `vt[+8](p, &buf)` (`0x315f60`, inline) and this island's `vt[+0x0c](p, &buf)` (`0x315fb0`, inline; another class's slot is a named panic) | [`Callee::PairMove`] |
+//! | 7 | each action from the last: its entities (`vt[+0x18]`, [`action_entities`], a named stop, into `T`, a sixteen-slot LIFO-borrowed array), the island of the first placed one (else the last) stored at `+0x10`; one outside the island moves to that island's array `+0x4c` | [`ArrayOp`], [`Callee::LifoGrow`] |
+//! | 8 | each pair `+0x58` from the last: the island of its first entity (the second when the first is unplaced); one outside moves to that island's array `+0x58`, its `+0x14` set, `vt[+0x28](&buf)` ([`pair_scratch`], inline: the seven constraint classes' functions, another is a named stop), the other island's `vt[+8](p, &buf)` (`0x315f60`, inline) and this island's `vt[+0x0c](p, &buf)` (`0x315fb0`, inline; another class's slot is a named panic) | none |
 //! | 9 | each sixteen-byte record `+0x68`: the island of its first object's entity (the second when unplaced); one outside moves to that island, the others are packed; the array shrinks to the kept count (`0x2d9160`) | [`ArrayOp`] |
 //! | 10 | `G` freed (`0x372300`, inline: each group's members through the LIFO's `vt[+4]`, then the storage `vt[+0x14]` unless borrowed), the split byte cleared; `C`, `B` (`0x2e1b40`: the cursor steps back, or `vt[+0x28]`, then the storage `vt[+0x14]` unless borrowed) and `A` (`0x30d900`) freed | [`Callee::LifoFree`], [`Callee::LifoRelease`], [`Callee::LifoGrow`] |
 //!
@@ -31,7 +31,7 @@ use std::collections::VecDeque;
 
 use guest_layout::memory::{GuestMemory, MemFault};
 
-use crate::havok_array::{ArrayOp, entity_bytes};
+use crate::havok_array::{ArrayOp, ISLAND_JOIN, ISLAND_LEAVE, action_entities, entity_bytes, island_join, island_leave, pair_scratch};
 use crate::havok_passes::{Block, LIFO, Step, frame, lifo_alloc, lifo_free};
 use crate::havok_shell::{Callee, Want};
 
@@ -172,42 +172,9 @@ enum S {
     Finished,
 }
 
-/// The island class's virtuals this pass calls inline: `vt[+8]` and `vt[+0x0c]`.
-const ISLAND_JOIN: u32 = 0x0031_5f60;
-const ISLAND_LEAVE: u32 = 0x0031_5fb0;
-
-/// `0x00315f60(island; pair, scratch)`, `ret 8`: the island's `+8` takes the larger of itself and the
-/// scratch's first two words (signed), and its `+0x0c`, `+0x10` and `+0x18` take the scratch's `+4`,
-/// `+8` and `+0x0c` added.
-fn island_join(m: &mut dyn GuestMemory, island: u32, scratch: u32) -> R<()> {
-    let at = |off: u32| island.wrapping_add(off);
-    let mut v = m.u32(scratch)?;
-    let held = m.u32(at(8))?;
-    if (held as i32) > (v as i32) {
-        v = held;
-    }
-    m.set_u32(at(8), v)?;
-    let second = m.u32(scratch.wrapping_add(4))?;
-    if (v as i32) <= (second as i32) {
-        v = second;
-    }
-    m.set_u32(at(8), v)?;
-    for (off, word) in [(0x0c, 4), (0x10, 8), (0x18, 0x0c)] {
-        let sum = m.u32(at(off))?.wrapping_add(m.u32(scratch.wrapping_add(word))?);
-        m.set_u32(at(off), sum)?;
-    }
-    Ok(())
-}
-
-/// `0x00315fb0(island; pair, scratch)`, `ret 8`: the scratch's `+4`, `+8` and `+0x0c` come off the island's
-/// `+0x0c`, `+0x10` and `+0x18`.
-fn island_leave(m: &mut dyn GuestMemory, island: u32, scratch: u32) -> R<()> {
-    let at = |off: u32| island.wrapping_add(off);
-    for (off, word) in [(0x0c, 4), (0x10, 8), (0x18, 0x0c)] {
-        let rest = m.u32(at(off))?.wrapping_sub(m.u32(scratch.wrapping_add(word))?);
-        m.set_u32(at(off), rest)?;
-    }
-    Ok(())
+/// The scratch the pair virtual filled, read back from the frame.
+fn scratch_words(m: &mut dyn GuestMemory, at: u32) -> R<[u32; 4]> {
+    Ok([m.u32(at)?, m.u32(at.wrapping_add(4))?, m.u32(at.wrapping_add(8))?, m.u32(at.wrapping_add(12))?])
 }
 
 /// The union-find's `B` data (`[[uf]]`), read afresh as retail does.
@@ -538,10 +505,9 @@ impl Split {
                     m.set_u32(self.at(T + 4), 0)?;
                     let all = m.u32(isl.wrapping_add(I_CONSTRAINTS))?;
                     let constraint = m.u32(all.wrapping_add(self.c.wrapping_mul(4)))?;
-                    let table = m.u32(constraint)?;
-                    let target = m.u32(table.wrapping_add(0x18))?;
+                    // The action's `vt[+0x18](T)`: no action class exists, so this is a named stop.
+                    action_entities(m, constraint, self.at(T))?;
                     self.stage = S::ColEntities;
-                    return Ok(Step::Call(Want::new(Callee::ConstraintEntities).ecx(constraint).args(&[self.at(T)]).at(target)));
                 }
                 S::ColEntities => {
                     // The first entity whose byte `+0x40` is clear, then a pair of it with each later clear one.
@@ -962,10 +928,9 @@ impl Split {
                     m.set_u32(self.at(T + 8), 0x8000_0010)?;
                     let all = m.u32(isl.wrapping_add(I_CONSTRAINTS))?;
                     let constraint = m.u32(all.wrapping_add((self.i as u32).wrapping_mul(4)))?;
-                    let table = m.u32(constraint)?;
-                    let target = m.u32(table.wrapping_add(0x18))?;
+                    // The action's `vt[+0x18](T)`: no action class exists, so this is a named stop.
+                    action_entities(m, constraint, self.at(T))?;
                     self.stage = S::ConstraintArray;
-                    return Ok(Step::Call(Want::new(Callee::ConstraintEntities).ecx(constraint).args(&[self.at(T)]).at(target)));
                 }
                 S::ConstraintArray => {
                     let count = m.u32(self.at(T + 4))? as i32;
@@ -1077,11 +1042,13 @@ impl Split {
                     m.set_u32(data.wrapping_add(at.wrapping_mul(4)), pair)?;
                     let count = m.u32(array.wrapping_add(4))?;
                     m.set_u32(array.wrapping_add(4), count.wrapping_add(1))?;
-                    let table = m.u32(pair)?;
                     m.set_u32(pair.wrapping_add(0x14), other)?;
-                    let target = m.u32(table.wrapping_add(0x28))?;
+                    // The pair's `vt[+0x28](scratch)` is inline: the seven constraint classes' functions.
+                    let scratch = pair_scratch(m, pair)?;
+                    for (k, v) in scratch.into_iter().enumerate() {
+                        m.set_u32(self.at(SCRATCH).wrapping_add(4 * k as u32), v)?;
+                    }
                     self.stage = S::PairMoved;
-                    return Ok(Step::Call(Want::new(Callee::PairMove).ecx(pair).args(&[self.at(SCRATCH)]).at(target)));
                 }
                 S::PairMoved => {
                     // The islands' join (`0x315f60`) and leave (`0x315fb0`) are inline; another class's is a stop.
@@ -1089,14 +1056,16 @@ impl Split {
                     let table = m.u32(other)?;
                     let target = m.u32(table.wrapping_add(8))?;
                     assert_eq!(target, ISLAND_JOIN, "physics.split: an island's join virtual is {target:#x}, not {ISLAND_JOIN:#x}");
-                    island_join(m, other, self.at(SCRATCH))?;
+                    let scratch = scratch_words(m, self.at(SCRATCH))?;
+                    island_join(m, other, &scratch)?;
                     self.stage = S::PairJoined;
                 }
                 S::PairJoined => {
                     let table = m.u32(isl)?;
                     let target = m.u32(table.wrapping_add(0xc))?;
                     assert_eq!(target, ISLAND_LEAVE, "physics.split: an island's leave virtual is {target:#x}, not {ISLAND_LEAVE:#x}");
-                    island_leave(m, isl, self.at(SCRATCH))?;
+                    let scratch = scratch_words(m, self.at(SCRATCH))?;
+                    island_leave(m, isl, &scratch)?;
                     self.stage = S::PairNext;
                 }
                 S::PairNext => {
@@ -1431,15 +1400,13 @@ mod tests {
         assert_eq!((g.u32(CDATA).unwrap(), g.u32(CDATA + 4).unwrap()), (0, 0));
     }
 
-    /// The collector (`0x317d90`) pairs the first unflagged entity of each constraint with the later
-    /// unflagged ones, then the island's pairs and its records whose entities are both unflagged;
-    /// a full `A` grows through `0x2d9160(A, max(2 * capacity, size), 8)` first.
+    /// The collector (`0x317d90`) pairs the island's pairs and its records whose entities are both
+    /// unflagged, in that order (no action exists to add entity pairs: see below).
     #[test]
     fn the_collector_fills_the_pair_array() {
         const E: u32 = 0x0060_7000;
         const MISC: u32 = 0x0060_8000;
         const ABUF: u32 = 0x0060_9000;
-        const CONSTRAINT_TARGET: u32 = 0x0071_0000;
         let entity = |k: u32| E + 0x80 * k;
         let mut g = guest();
         for page in [E, MISC, ABUF] {
@@ -1448,12 +1415,10 @@ mod tests {
         for k in 0..8 {
             g.put_u32(entity(k) + E_INDEX, 10 + k).put_u8(entity(k) + 0x40, (k == 1 || k == 7) as u8);
         }
-        // The island: one constraint, one pair (entities 2 and 4), two records (4 and 5, then 6 and 7).
-        let (constraints, constraint, pairs, pair, records) = (MISC, MISC + 0x10, MISC + 0x20, MISC + 0x30, MISC + 0x100);
+        // The island: one pair (entities 2 and 4), two records (4 and 5, then 6 and 7).
+        let (pairs, pair, records) = (MISC + 0x20, MISC + 0x30, MISC + 0x100);
         g.put_u32(W + W_ISLANDS, ARRAY).put_u32(W + W_COUNT, 1).put_u32(ARRAY, ISLAND).put_u8(ISLAND + I_SPLIT, 1);
         g.put_u32(ISLAND + I_ENTITY_COUNT, 1);
-        g.put_u32(ISLAND + I_CONSTRAINTS, constraints).put_u32(ISLAND + I_CONSTRAINT_COUNT, 1).put_u32(constraints, constraint);
-        g.put_u32(constraint, TABLE).put_u32(TABLE + 0x18, CONSTRAINT_TARGET);
         g.put_u32(ISLAND + I_PAIRS, pairs).put_u32(ISLAND + I_PAIR_COUNT, 1).put_u32(pairs, pair);
         g.put_u32(pair + 0x0c, entity(2)).put_u32(pair + 0x10, entity(4));
         g.put_u32(ISLAND + I_RECORDS, records).put_u32(ISLAND + I_RECORD_COUNT, 2);
@@ -1465,7 +1430,7 @@ mod tests {
         lifo(&mut g);
         let frame = frame(BLOCK);
         let mut pass = Split::new(BLOCK, W);
-        let (mut eax, mut calls, mut blocks, mut entities_of) = (0, Vec::new(), 0, 0);
+        let (mut eax, mut blocks) = (0, 0);
         loop {
             let Step::Call(want) = pass.advance(&mut g, eax).unwrap() else { panic!("done early") };
             eax = 0xdead_beef;
@@ -1478,38 +1443,39 @@ mod tests {
                     }
                     eax = ABUF;
                 }
-                Callee::ConstraintEntities => {
-                    assert_eq!((want.ecx, want.target, want.args.clone()), (Some(constraint), CONSTRAINT_TARGET, vec![frame + T]));
-                    let data = g.u32(frame + T).unwrap();
-                    for (k, e) in [0u32, 1, 2, 3].into_iter().enumerate() {
-                        g.put_u32(data + 4 * k as u32, entity(e));
-                    }
-                    g.put_u32(frame + T + 4, 4);
-                    // `A` holds one element: each append past it regrows.
-                    g.put_u32(frame + A + 8, 0x8000_0001);
-                    entities_of += 1;
-                }
-                Callee::LifoTake => {
-                    calls.push((want.callee, want.target, want.args.clone()));
-                    eax = ABUF + 0x400 * calls.len() as u32;
-                }
-                Callee::LifoGrow => calls.push((want.callee, want.target, want.args.clone())),
                 other => panic!("the collector called {other:?}"),
             }
         }
-        assert_eq!(entities_of, 1);
-        // Two elements, then four (the old storage, the first block, goes back): `A` is regrown twice.
-        assert_eq!(
-            calls,
-            vec![(Callee::LifoTake, TAKE, vec![16, 0x12]), (Callee::LifoTake, TAKE, vec![32, 0x12]), (Callee::LifoGrow, GROW, vec![ABUF + 0x400, 16, 0x12])]
-        );
-        // The constraint: 10 with 12 and 13 (11 is flagged); the pair: 12 with 14; the records: 14 with 15
-        // (16 with 17 has a flagged entity).
-        assert_eq!(g.u32(frame + A + 4).unwrap(), 4);
+        // The pair: 12 with 14; the records: 14 with 15 (16 with 17 has a flagged entity).
+        assert_eq!(g.u32(frame + A + 4).unwrap(), 2);
         let data = g.u32(frame + A).unwrap();
-        let got: Vec<u32> = (0..8).map(|k| g.u32(data + 4 * k).unwrap()).collect();
-        assert_eq!(got, vec![10, 12, 10, 13, 12, 14, 14, 15]);
+        let got: Vec<u32> = (0..4).map(|k| g.u32(data + 4 * k).unwrap()).collect();
+        assert_eq!(got, vec![12, 14, 14, 15]);
         // `T` stayed on its inline slots: no storage was released.
         assert_eq!(g.u32(frame + T + 8).unwrap(), 0x8000_000a);
+    }
+
+    /// An island that holds an action stops the pass by name: no action class exists.
+    #[test]
+    #[should_panic(expected = "no action class exists")]
+    fn an_action_is_a_named_stop() {
+        const MISC: u32 = 0x0060_8000;
+        const ABUF: u32 = 0x0060_9000;
+        let mut g = guest();
+        for page in [MISC, ABUF] {
+            g.map(page, 0x1000);
+        }
+        let (actions, action) = (MISC, MISC + 0x10);
+        g.put_u32(W + W_ISLANDS, ARRAY).put_u32(W + W_COUNT, 1).put_u32(ARRAY, ISLAND).put_u8(ISLAND + I_SPLIT, 1);
+        g.put_u32(ISLAND + I_ENTITY_COUNT, 1);
+        g.put_u32(ISLAND + I_CONSTRAINTS, actions).put_u32(ISLAND + I_CONSTRAINT_COUNT, 1).put_u32(actions, action);
+        g.put_u32(action, TABLE).put_u32(TABLE + 0x18, 0x0071_0000);
+        lifo(&mut g);
+        let mut pass = Split::new(BLOCK, W);
+        let mut eax = 0;
+        loop {
+            let Step::Call(_) = pass.advance(&mut g, eax).unwrap() else { panic!("done early") };
+            eax = ABUF;
+        }
     }
 }

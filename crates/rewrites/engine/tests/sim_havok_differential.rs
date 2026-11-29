@@ -5447,8 +5447,8 @@ const SH_DESTRUCTOR: u32 = SH_BASE + 0xff00;
 const SH_LISTENER: u32 = SH_BASE + 0xfe00;
 /// The virtual the deactivation listeners' table names, slots 1 and 2.
 const SH_LISTENER1: u32 = SH_BASE + 0xfe80;
-/// The virtual the islands' table names, slot 1: a constraint leaves.
-const SH_CLEAVE: u32 = SH_BASE + 0xfd80;
+/// The pair records a merge folds together, and the objects they name, past the shell's other words.
+const SH_RECORDS: u32 = SH_BASE + 0x10000;
 /// The broadphase's virtual, slot 3: the proxies of a key into an array.
 const SH_BP_QUERY: u32 = SH_BASE + 0xfb80;
 /// What the query returns, and the pair manager's collector's second home.
@@ -5529,13 +5529,11 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 23] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
-    (0x0030_ed40, ShellCallee::PairsMerge, 1, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
-    (SH_CLEAVE, ShellCallee::ConstraintLeave, 1, 4),
     (0x0032_12c5, ShellCallee::Clear, 0, 0),
     (0x0027_8f00, ShellCallee::Overflow, 0, 0),
     (0x001c_4260, ShellCallee::Bodies, 0, 0),
@@ -5612,7 +5610,7 @@ impl ShellScript {
             ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
             ShellCallee::Quiet | ShellCallee::QuietRest => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap_or(1) },
             ShellCallee::LifoTake | ShellCallee::LifoBlock => ShellReply::Take { bytes: arg },
-            ShellCallee::PairsMerge | ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
+            ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
             ShellCallee::BroadphaseQuery => ShellReply::Query { array: args[1], n: self.queries.pop_front().unwrap_or(0) },
             ShellCallee::PairUpdate => ShellReply::Collect { manager: ecx, n: self.collects.pop_front().unwrap_or(0) },
             _ => ShellReply::Eax(0xdead_beef),
@@ -5739,8 +5737,12 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, SH_WORLD + count, [0u32, 1, 2, 3, 3, u32::MAX][r.below(6) as usize]);
         listener_array(r, mem, array);
     }
-    // Islands a removed constraint's entities are in: the table's slot 1 is the leave stub.
-    word(mem, SH_TABLE + 4, SH_CLEAVE);
+    // Islands a removed constraint's entities are in: the table's slot 1 is the island's constraint
+    // leave `0x316060`, slot 3 the island's leave `0x315fb0`, and slot 10 the constraints' scratch
+    // virtual (a contact's `0x31bd90`), all the model's own and run lifted on the other side.
+    word(mem, SH_TABLE + 4, 0x0031_6060);
+    word(mem, SH_TABLE + 0xc, 0x0031_5fb0);
+    word(mem, SH_TABLE + 0x28, 0x0031_bd90);
     // The islands' adjust is the model's own and runs lifted on the other side.
     word(mem, SH_TABLE + 0x10, 0x0031_5fe0);
     // The body's bytes (slot 5 of the shared table) is the model's own and runs lifted.
@@ -5759,6 +5761,23 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         // The amounts a merge adds.
         for offset in [8, 0xc, 0x10, 0x14, 0x18] {
             word(mem, island + offset, r.below(100));
+        }
+        // The pair records a merge folds together (sixteen bytes each, `+0x68`): sorted by the keys of
+        // their two objects, no two islands holding the same pair (a repeat would destroy an agent,
+        // whose classes are not ported).
+        let records = SH_RECORDS + 0x400 * j;
+        let count = r.below(4);
+        word(mem, island + 0x68, records);
+        word(mem, island + 0x6c, count);
+        word(mem, island + 0x70, (count + r.below(3)) | (r.below(4) / 3) << 31);
+        for k in 0..count {
+            let first = SH_RECORDS + 0x1000 + 0x40 * (4 * j + k);
+            let second = first + 0x20;
+            word(mem, first + 4, 10 * k + j);
+            word(mem, second + 4, r.below(5));
+            for (w, v) in [first, second, r.u32(), r.u32()].into_iter().enumerate() {
+                word(mem, records + 0x10 * k + 4 * w as u32, v);
+            }
         }
         // The arrays a merge or a removal moves: entities, constraints, pairs and the eight-byte
         // records, each with a count and a capacity that is short or not, and room behind them.
@@ -6037,9 +6056,7 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::Quiet | ShellCallee::QuietRest => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), a1),
         ShellCallee::ConstraintStep | ShellCallee::EntityFinish => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::EntityStep => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
-        ShellCallee::PairsMerge => (call.esi, call.a0) = (edi, a0),
         ShellCallee::BroadphaseQuery => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
-        ShellCallee::ConstraintLeave => (call.ecx, call.a0) = (sh_norm(ecx), a0),
         // The island passes' callees: stack-held arrays and frames folded to one value.
         ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate | ShellCallee::Substep => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
@@ -6068,7 +6085,7 @@ fn sh_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
         let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
-        let (ecx, edi) = (cpu.gpr[1], if callee == ShellCallee::PairsMerge { cpu.gpr[6] } else { cpu.gpr[7] });
+        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
         log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
         let reply = script.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
@@ -6090,7 +6107,7 @@ fn sh_model(bytes: Vec<u8>, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCa
                 }
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
-                let (ecx, edi) = (want.ecx.unwrap_or(0), if want.callee == ShellCallee::PairsMerge { want.esi.unwrap_or(0) } else { want.edi.unwrap_or(0) });
+                let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
                 log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, mx));
                 let reply = script.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
@@ -6126,7 +6143,7 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too, and the split pass
     // (the islands here have no entity, so it only removes and destroys them).
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0027_8300, 0x0031_6a20, 0x0031_6b30] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0027_8300, 0x0031_6a20, 0x0031_6b30, 0x0030_ed40, 0x0031_6060, 0x0031_bd90, 0x0031_5fb0] {
         code.prime(entry);
     }
     // The island passes run lifted beside the model's machines; their callees are stubbed.
@@ -6134,7 +6151,7 @@ fn havok_shell_matches_lifted() {
         code.prime(pass);
     }
     let (mut walked, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0);
-    let (mut merged, mut removed, mut grown, mut heard, mut flagged) = (0, 0, 0, 0, 0);
+    let (mut removed, mut grown, mut heard, mut flagged) = (0, 0, 0, 0);
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_3d30_0000 + seed);
         let mut mem = base.clone();
@@ -6164,14 +6181,13 @@ fn havok_shell_matches_lifted() {
         islands += lifted_log.iter().filter(|c| c.target == SH_BP_UPDATE).count();
         flagged += usize::from(mem.bytes[0x0055_e4fc] != 0);
         listeners += lifted_log.iter().filter(|c| c.target == SH_LISTENER).count();
-        merged += lifted_log.iter().filter(|c| c.target == 0x0030_ed40).count();
-        removed += lifted_log.iter().filter(|c| c.target == SH_BP_QUERY || c.target == SH_CLEAVE).count();
+        removed += lifted_log.iter().filter(|c| c.target == SH_BP_QUERY).count();
         grown += lifted_log.iter().filter(|c| c.target == SH_LIFO_TAKE).count();
         heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
     }
     assert!(
-        walked > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64 && merged > 32 && removed > 32 && grown > 8 && heard > 32 && flagged > 8,
-        "{flagged} flagged by a changed overflow use, {walked} syncs, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners, {merged} merges, {removed} removals, {grown} array growths, {heard} deactivation listeners"
+        walked > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64 && removed > 16 && grown > 8 && heard > 32 && flagged > 8,
+        "{flagged} flagged by a changed overflow use, {walked} syncs, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners, {removed} removals, {grown} array growths, {heard} deactivation listeners"
     );
 }
 
@@ -6296,7 +6312,7 @@ fn br_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Brac
         let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
-        let (ecx, edi) = (cpu.gpr[1], if callee == ShellCallee::PairsMerge { cpu.gpr[6] } else { cpu.gpr[7] });
+        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
         log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
         let reply = script.shell.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
@@ -6324,7 +6340,7 @@ fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32) -> (Vec<Shell
                 }
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
-                let (ecx, edi) = (want.ecx.unwrap_or(0), if want.callee == ShellCallee::PairsMerge { want.esi.unwrap_or(0) } else { want.edi.unwrap_or(0) });
+                let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
                 log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, mx));
                 let reply = script.shell.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
@@ -6356,7 +6372,7 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0031_8830);
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too.
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0031_6a20, 0x0031_6b30] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0031_6a20, 0x0031_6b30, 0x0030_ed40, 0x0031_6060, 0x0031_bd90, 0x0031_5fb0] {
         code.prime(entry);
     }
     for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
@@ -6499,7 +6515,7 @@ fn rb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
         let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
-        let (ecx, edi) = (cpu.gpr[1], if callee == ShellCallee::PairsMerge { cpu.gpr[6] } else { cpu.gpr[7] });
+        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
         log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
         let reply = script.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
@@ -6517,7 +6533,7 @@ fn rb_model(bytes: Vec<u8>, mut script: ShellScript) -> (Vec<ShellCall>, Vec<u8>
             ShellNext::Call(want) => {
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
-                let (ecx, edi) = (want.ecx.unwrap_or(0), if want.callee == ShellCallee::PairsMerge { want.esi.unwrap_or(0) } else { want.edi.unwrap_or(0) });
+                let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
                 log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, 0));
                 let reply = script.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
@@ -6579,7 +6595,6 @@ const SP_HEAP_WORD: u32 = SP_BASE + 0x10;
 /// LIFO object's (slots 0, 1, 4, 5, 9, 10).
 const SP_TABLE: u32 = SP_BASE + 0x800;
 const SP_BODY_TABLE: u32 = SP_BASE + 0x840;
-const SP_CON_TABLE: u32 = SP_BASE + 0x880;
 const SP_PAIR_TABLE: u32 = SP_BASE + 0x8c0;
 const SP_LIFO_TABLE: u32 = SP_BASE + 0x900;
 const SP_ISLANDS: u32 = SP_BASE + 0x1000;
@@ -6587,7 +6602,6 @@ const SP_ENTITY_ARRAYS: u32 = SP_BASE + 0x3000;
 const SP_ENTITIES: u32 = SP_BASE + 0x4000;
 const SP_BODIES: u32 = SP_BASE + 0x5000;
 const SP_CONSTRAINT_ARRAYS: u32 = SP_BASE + 0x5400;
-const SP_CONSTRAINTS: u32 = SP_BASE + 0x5800;
 const SP_PAIR_ARRAYS: u32 = SP_BASE + 0x5c00;
 const SP_PAIRS: u32 = SP_BASE + 0x6000;
 const SP_RECORD_ARRAYS: u32 = SP_BASE + 0x6400;
@@ -6607,21 +6621,17 @@ enum SpKind {
     StorageGrow,
     Block,
     Release,
-    ConstraintEntities,
-    PairMove,
     Destroy,
 }
 
 /// The callees answered by the harness: entry, kind, stack arguments, bytes the callee pops.
-const SP_STUBS: [(u32, SpKind, u32, u32); 9] = [
+const SP_STUBS: [(u32, SpKind, u32, u32); 7] = [
     (SP_BASE + 0xff00, SpKind::Take, 2, 8),
     (SP_BASE + 0xff10, SpKind::Alloc, 2, 8),
     (SP_BASE + 0xff20, SpKind::Free, 1, 4),
     (SP_BASE + 0xff30, SpKind::StorageGrow, 3, 12),
     (SP_BASE + 0xff40, SpKind::Block, 1, 4),
     (SP_BASE + 0xff50, SpKind::Release, 2, 8),
-    (SP_BASE + 0xff70, SpKind::ConstraintEntities, 1, 4),
-    (SP_BASE + 0xff80, SpKind::PairMove, 1, 4),
     (SH_DESTRUCTOR, SpKind::Destroy, 1, 4),
 ];
 
@@ -6638,6 +6648,7 @@ fn sp_stub(kind: SpKind) -> u32 {
 
 /// What the stubs answer, drawn once per case.
 #[derive(Clone)]
+#[allow(dead_code)]
 struct SpScript {
     picks: std::collections::VecDeque<u32>,
     counts: Vec<u32>,
@@ -6670,31 +6681,9 @@ impl Sp<'_> {
     }
 
     /// A stub's effect; the value is `eax`.
-    fn stub(&mut self, kind: SpKind, ecx: u32, args: [u32; 3]) -> u32 {
+    fn stub(&mut self, kind: SpKind, _ecx: u32, args: [u32; 3]) -> u32 {
         match kind {
             SpKind::Take | SpKind::Alloc | SpKind::Block => self.bump(args[0]),
-            SpKind::PairMove => {
-                // The pair's sixteen-byte scratch: words the island's join and leave read.
-                for k in 0..4 {
-                    let v = self.script.picks.pop_front().unwrap();
-                    self.put(args[0] + 4 * k, v);
-                }
-                0xdead_beef
-            }
-            SpKind::ConstraintEntities => {
-                // The entities of the island the constraint began in (a constraint is at `4 * i + k`).
-                let array = args[0];
-                let island = ((ecx - SP_CONSTRAINTS) / 0x40 / 4) as usize;
-                let have = self.script.counts[island];
-                let n = if have == 0 { 0 } else { self.script.picks.pop_front().unwrap() % 5 };
-                let data = self.word(array);
-                for k in 0..n {
-                    let pick = self.script.picks.pop_front().unwrap() % have;
-                    self.put(data + 4 * k, SP_ENTITIES + 0x80 * (6 * island as u32 + pick));
-                }
-                self.put(array + 4, n);
-                0xdead_beef
-            }
             _ => 0xdead_beef,
         }
     }
@@ -6743,8 +6732,10 @@ fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
     word(mem, SP_TABLE + 8, 0x0031_5f60);
     word(mem, SP_TABLE + 0xc, 0x0031_5fb0);
     word(mem, SP_BODY_TABLE + 0x14, 0x0031_aac0);
-    word(mem, SP_CON_TABLE + 0x18, stub(SpKind::ConstraintEntities));
-    word(mem, SP_PAIR_TABLE + 0x28, stub(SpKind::PairMove));
+    // The pairs' scratch virtual is one of the seven constraint classes' (the model's own, run lifted
+    // on the other side); no island holds an action, whose entities virtual no class answers.
+    let classes = [0x0031_bd90u32, 0x0031_41f0, 0x0031_3c90, 0x0031_49b0, 0x0031_3520, 0x0031_4dd0, 0x0031_2b30];
+    word(mem, SP_PAIR_TABLE + 0x28, classes[r.below(7) as usize]);
     for (slot, kind) in [(0, SpKind::Alloc), (4, SpKind::Free), (0x10, SpKind::Take), (0x14, SpKind::StorageGrow), (0x24, SpKind::Block), (0x28, SpKind::Release)] {
         word(mem, SP_LIFO_TABLE + slot, stub(kind));
     }
@@ -6787,17 +6778,11 @@ fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
         let pick = |r: &mut Rng| -> u32 {
             if count == 0 || r.below(7) == 0 { SP_DUMMY_ENTITY } else { SP_ENTITIES + 0x80 * (6 * i + r.below(count)) }
         };
-        let constraints = r.below(4);
+        let constraints = 0u32;
         let (data, cap) = (SP_CONSTRAINT_ARRAYS + 0x40 * i, constraints + 2 * r.below(2));
         word(mem, island + 0x4c, data);
         word(mem, island + 0x50, constraints);
         word(mem, island + 0x54, cap);
-        for k in 0..constraints {
-            let constraint = SP_CONSTRAINTS + 0x40 * (4 * i + k);
-            word(mem, data + 4 * k, constraint);
-            word(mem, constraint, SP_CON_TABLE);
-            word(mem, constraint + 0x10, island);
-        }
         let pairs = r.below(4);
         let (data, cap) = (SP_PAIR_ARRAYS + 0x40 * i, pairs + 2 * r.below(2));
         word(mem, island + 0x58, data);
@@ -6884,10 +6869,10 @@ fn sp_model(code: &mut lifted::Original, mem: FlatMemory, script: SpScript) -> (
 fn havok_split_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
-    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_aac0, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0031_5f60, 0x0031_5fb0] {
+    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_aac0, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0031_5f60, 0x0031_5fb0, 0x0031_bd90, 0x0031_41f0, 0x0031_3c90, 0x0031_49b0, 0x0031_3520, 0x0031_4dd0, 0x0031_2b30] {
         code.prime(entry);
     }
-    let (mut created, mut grouped, mut destroyed, mut moved) = (0, 0, 0, 0);
+    let (mut created, mut grouped, mut destroyed) = (0, 0, 0);
     for seed in 0..256u64 {
         let mut r = Rng(0x0030_e720_0000 + seed);
         let mut mem = base.clone();
@@ -6910,7 +6895,6 @@ fn havok_split_matches_lifted() {
         created += lifted_log.iter().filter(|c| c.target == sp_stub(SpKind::Take) && c.a1 == 0x2d).count();
         grouped += lifted_log.iter().filter(|c| c.target == sp_stub(SpKind::Alloc)).count();
         destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
-        moved += lifted_log.iter().filter(|c| c.target == sp_stub(SpKind::PairMove)).count();
     }
-    assert!(created > 0 && grouped > 0 && destroyed > 0 && moved > 0, "{created} islands made, {grouped} groupings, {destroyed} destroyed, {moved} pairs moved");
+    assert!(created > 0 && grouped > 0 && destroyed > 0, "{created} islands made, {grouped} groupings, {destroyed} destroyed");
 }
