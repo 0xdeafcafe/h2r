@@ -476,9 +476,16 @@ mod tests {
         // The bodies hold no state; the manager keeps the "sim-native"
         // section, with no bytes.
         assert!(plan.save_sections().iter().all(|(_, bytes)| bytes.is_empty()));
-        // Every walk entry has resume sites, so the lift keeps its body.
+        // Every walk entry has resume sites, so the lift keeps its body,
+        // but the typed entries that replaced their guest bodies outright
+        // (the projectile update and its step, docs/lifter/lift-pruning.md,
+        // "The replaced list") are pruned.
         let entries: std::collections::BTreeSet<u32> = native_walk::TABLE.bodies().iter().map(|b| b.point.base).collect();
-        assert!(plan.replaced(&entries).is_empty());
+        assert_eq!(
+            plan.replaced(&entries).keys().copied().collect::<Vec<_>>(),
+            vec![points::PROJECTILE_UPDATE.base, points::PROJECTILE_STEP.base],
+            "the typed projectile entries are the walk's only replaced bodies"
+        );
         // The switches are gone.
         for gone in ["impl.sim.native.objects", "impl.sim.native.objects.functions"] {
             assert!(Switches::parse(gone).is_err(), "{gone}");
