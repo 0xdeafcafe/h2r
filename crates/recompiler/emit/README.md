@@ -14,7 +14,7 @@ The C11 back end: planned semantic IR in, disposable C out, written against the 
 - `src/clock.rs`, `src/backedge.rs`: block-clock accounting and polled loop headers.
 - `src/x87.rs`: x87 output.
 - `src/sim.rs`: the sim tier, a second compile of the same IR under a looser contract.
-- `src/host.rs`: a minimal host for generated code, for tests and `--run-entry`.
+- `src/host.rs`: a minimal host for generated code, for tests and `--run-entry`; native only (feature `host`, not on wasm32).
 - `src/par.rs`, `src/output.rs`: parallel emit and publishing files without truncating an existing inode.
 
 ## Features

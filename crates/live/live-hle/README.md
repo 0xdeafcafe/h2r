@@ -18,6 +18,15 @@ listener traffic and guest result allocation live in `qos.rs` and
 `qos_memory.rs`. Every remaining
 boundary is a named runtime stop. No executable bytes or lookup tables are embedded.
 
+The transport under it is a host service. HTTP goes through `live_net::http`
+(ureq natively, the page's fetch on wasm32). The sockets (`host.rs`), socket
+readiness (`socket_wait.rs`, `polling`) and the dedicated tunnel's WebSocket
+(`tunnel_client.rs`, `tunnel_host.rs`, tungstenite) are native only; on
+wasm32 the socket adapter is `host_windows.rs` (WSASYSNOTREADY),
+`socket_wait_web.rs` opens no readiness source, `tunnel_client_web.rs`
+reports not connected and `tunnel_host_web.rs` has no peers
+(docs/runtime/wasm32-port.md, "Host services").
+
 `Hle::new(LiveConfig)` reads account identities once and chooses a host LAN
 endpoint. `Hle::with_address` supplies an explicit endpoint, while
 `Hle::with_network` also selects local discovery peers. Create one Hle per

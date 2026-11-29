@@ -67,7 +67,7 @@ pub struct ClipWithFilm {
 }
 
 pub struct Archive {
-    agent: ureq::Agent,
+    agent: live_net::http::Agent,
     api: String,
     server_id: String,
     account: Account,
@@ -84,7 +84,7 @@ impl Archive {
             .find(|account| xuid == Some(Xuid(account.xuid)) && account.key.is_some())
             .ok_or("Sign in to Live to see account films")?;
         let (api, server_id) = account_setup::discover(server).map_err(|e| e.to_string())?;
-        let agent = ureq::AgentBuilder::new()
+        let agent = live_net::http::AgentBuilder::new()
             .timeout_connect(account_setup::TIMEOUT)
             .timeout_read(std::time::Duration::from_secs(60))
             .redirects(0)
@@ -101,7 +101,7 @@ impl Archive {
         Xuid(self.account.xuid)
     }
 
-    fn request(&self, method: &str, url: &str, permission: &str) -> ureq::Request {
+    fn request(&self, method: &str, url: &str, permission: &str) -> live_net::http::Request {
         let issuer = Author::Account {
             xuid: self.xuid(),
             server: self.server_id.clone(),
@@ -132,7 +132,7 @@ impl Archive {
             )
             .call()
         {
-            Ok(_) | Err(ureq::Error::Status(404, _)) => Ok(()),
+            Ok(_) | Err(live_net::http::Error::Status(404, _)) => Ok(()),
             Err(e) => Err(http_error(e)),
         }
     }
@@ -260,7 +260,7 @@ impl Archive {
             .map_err(|e| e.to_string())
     }
 
-    fn exact(&self, game: &str) -> Result<ureq::Request, String> {
+    fn exact(&self, game: &str) -> Result<live_net::http::Request, String> {
         check_id(game)?;
         Ok(self.request(
             "GET",
@@ -273,7 +273,7 @@ impl Archive {
     pub fn revision(&self, game: &str) -> Result<Option<(u64, String)>, String> {
         let response = match self.exact(game)?.set("Range", "bytes=0-0").call() {
             Ok(r) => r,
-            Err(ureq::Error::Status(409, _)) => return Ok(None),
+            Err(live_net::http::Error::Status(409, _)) => return Ok(None),
             Err(e) => return Err(http_error(e)),
         };
         let size = response
@@ -371,9 +371,9 @@ fn check_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn http_error(error: ureq::Error) -> String {
+fn http_error(error: live_net::http::Error) -> String {
     match error {
-        ureq::Error::Status(code, response) => {
+        live_net::http::Error::Status(code, response) => {
             let body =
                 serde_json::from_reader::<_, serde_json::Value>(response.into_reader().take(4096))
                     .ok();
@@ -386,11 +386,11 @@ fn http_error(error: ureq::Error) -> String {
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("Live films: HTTP {code}"))
         }
-        ureq::Error::Transport(_) => "Could not reach Live films".into(),
+        live_net::http::Error::Transport(_) => "Could not reach Live films".into(),
     }
 }
 
-fn read_list<T: DeserializeOwned>(request: ureq::Request) -> Result<Page<T>, String> {
+fn read_list<T: DeserializeOwned>(request: live_net::http::Request) -> Result<Page<T>, String> {
     let response = request
         .timeout(account_setup::TIMEOUT)
         .call()
@@ -501,7 +501,7 @@ mod tests {
             )
             .unwrap();
         });
-        let request = ureq::get(&format!("{api}/films?player={}&kind=recent", Xuid(2)))
+        let request = live_net::http::get(&format!("{api}/films?player={}&kind=recent", Xuid(2)))
             .set("Authorization", "Bearer read-token");
         let rows = read_list::<RecentFilm>(request).unwrap().items;
         server.join().unwrap();

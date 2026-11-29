@@ -45,7 +45,8 @@ pub mod backedge;
 pub mod c;
 pub mod clock;
 pub mod compile;
-#[cfg(feature = "host")]
+// Loading generated dylibs is a host service: none on wasm32.
+#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 pub mod host;
 mod lazy;
 pub mod output;

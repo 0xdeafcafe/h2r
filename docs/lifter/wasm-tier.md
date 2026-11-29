@@ -75,7 +75,9 @@ handler never addresses it directly (**Design**).
 
 `emit` builds without its `host` feature (the test host, dylib loading,
 `libc`, `hostfault`), which is how `wasmgen` depends on it; with the feature
-on, its default, host behaviour is unchanged.
+on, its default, host behaviour is unchanged. On wasm32 the `host` module
+and its dependencies are left out by `cfg(target_arch)` whatever the
+feature says, so `emit` builds there with its default features.
 
 ## Rules and limits
 

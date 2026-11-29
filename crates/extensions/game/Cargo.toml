@@ -65,7 +65,6 @@ ui-raster = { path = "../../formats/ui-raster" }
 # Our added game variant choices (variant_options, docs/game/game-options.md).
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true
-libloading = { workspace = true }
 gfx = { path = "../../platform/gfx", default-features = false }
 # The frame's view and stage types the glue hands the native renderer.
 frame-types = { path = "../../platform/frame-types" }

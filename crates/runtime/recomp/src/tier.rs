@@ -8,7 +8,7 @@
 //! compile at once unless `bridge` asks. Nothing swaps while the game runs.
 
 use std::path::{Path, PathBuf};
-#[cfg(feature = "desktop-runtime")]
+#[cfg(all(feature = "desktop-runtime", not(target_arch = "wasm32")))]
 use emit::usage::Stage;
 
 #[cfg(feature = "desktop-runtime")]
@@ -238,7 +238,16 @@ pub fn check_fast_target(arch: emit::compile::Arch) -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "desktop-runtime")]
+/// No Cranelift in the browser: the code there is the lifted wasm module
+/// the page makes (`wasmgen`) and web-runtime loads (`crate::set_loader`).
+#[cfg(all(feature = "desktop-runtime", target_arch = "wasm32"))]
+pub fn build_fast_for(xbe_bytes: &[u8], out: &Path, jobs: usize, arch: emit::compile::Arch) -> Result<PathBuf> {
+    check_fast_target(arch)?;
+    let _ = (xbe_bytes, out, jobs);
+    bail!("the fast tier is native code; in the browser the lifted wasm module runs")
+}
+
+#[cfg(all(feature = "desktop-runtime", not(target_arch = "wasm32")))]
 pub fn build_fast_for(xbe_bytes: &[u8], out: &Path, jobs: usize, arch: emit::compile::Arch) -> Result<PathBuf> {
     check_fast_target(arch)?;
     let total = Stage::start();
@@ -320,7 +329,7 @@ pub fn build_fast_for(xbe_bytes: &[u8], out: &Path, jobs: usize, arch: emit::com
 /// The fast tier's code generator, for the shard object cache's keys
 /// (`clif::ObjCache::codegen`): what lowers an owner to an object
 /// (`CLIF_CODEGEN_SOURCE_HASH`, build.rs) and the module ABI.
-#[cfg(feature = "desktop-runtime")]
+#[cfg(all(feature = "desktop-runtime", not(target_arch = "wasm32")))]
 fn fast_codegen_identity() -> String {
     format!("clif codegen {} abi {}", env!("CLIF_CODEGEN_SOURCE_HASH"), runtime::cpu::ABI_VERSION)
 }

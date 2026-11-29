@@ -11,18 +11,22 @@ lift.workspace = true
 analyze.workspace = true
 xbe.workspace = true
 x87.workspace = true
-# The test host (src/host.rs): loading generated dylibs, and its flat RAM
-# window (contract slice F3).
-libloading = { workspace = true, optional = true }
-libc = { workspace = true, optional = true }
-hostfault = { path = "../hostfault", optional = true }
 # Independent execution only for opt-in native-lowering validation.
 oracle = { path = "../oracle", optional = true, features = ["unicorn"] }
 
+# The test host (src/host.rs): loading generated dylibs, and its flat RAM
+# window (contract slice F3). Loading code is a host service, so these are
+# not on wasm32 even with `host` on: the module there is the page's lifted
+# wasm module (docs/runtime/wasm32-port.md, "Host services").
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libloading = { workspace = true, optional = true }
+libc = { workspace = true, optional = true }
+hostfault = { path = "../hostfault", optional = true }
+
 [features]
 default = ["host"]
-# The test host and PGO profile writing, which load generated dylibs. With
-# it off the planner and the C writer build for wasm32-unknown-unknown (the
+# The test host and PGO profile writing, which load generated dylibs; native
+# only. On wasm32 the planner and the C writer build with or without it (the
 # wasm tier, crates/recompiler/wasmgen).
 host = ["dep:libloading", "dep:libc", "dep:hostfault"]
 oracle-tests = ["dep:oracle", "host"]

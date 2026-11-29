@@ -1,9 +1,11 @@
-//! Windows stand-in for the socket adapter (host.rs). The Live HLE is opt-in
-//! (`h2 play --live`, `--live-server` or `--live-local`) and has no Winsock
-//! port yet, so every socket fails to open with WSASYSNOTREADY and the
-//! game sees the network as down. The API matches host.rs so network.rs
-//! compiles unchanged; a Winsock port (the same calls, `SOCKET` handles, `ioctlsocket`, `WSAPoll`, DWORD timeouts)
-//! replaces this file.
+//! Windows and browser stand-in for the socket adapter (host.rs). The Live
+//! HLE is opt-in (`h2 play --live`, `--live-server` or `--live-local`) and
+//! has no Winsock port yet, and the browser has no sockets (its transport is
+//! the page's, `live_net::page`), so every socket fails to open with
+//! WSASYSNOTREADY and the game sees the network as down. The API matches
+//! host.rs so network.rs compiles unchanged; a Winsock port (the same calls,
+//! `SOCKET` handles, `ioctlsocket`, `WSAPoll`, DWORD timeouts) replaces this
+//! file on Windows.
 use std::{io, net::SocketAddrV4};
 
 /// What the guest sees when it asks for a socket here.

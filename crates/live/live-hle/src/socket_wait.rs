@@ -1,5 +1,6 @@
 //! One connection worker sleeps until a socket, its output queue or a
 //! deadline needs attention. Only that worker consumes socket readiness.
+//! Native only: the browser's build is `socket_wait_web.rs`.
 
 use std::{
     io,
@@ -8,7 +9,9 @@ use std::{
     time::Duration,
 };
 
-use polling::{Event, Events, Poller};
+use polling::{Event, Events};
+// The readiness source the workers share (the browser has none).
+pub(crate) use polling::Poller;
 
 pub(crate) struct SocketWait {
     poller: Arc<Poller>,

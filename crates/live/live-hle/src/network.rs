@@ -4,7 +4,9 @@
 // Dedicated host transport selection and channel delivery (contract 6).
 mod tunnel;
 
-#[path = "tunnel_host.rs"]
+// The tunnel host listens on a TCP port: native only (a browser has none).
+#[cfg_attr(not(target_arch = "wasm32"), path = "tunnel_host.rs")]
+#[cfg_attr(target_arch = "wasm32", path = "tunnel_host_web.rs")]
 mod tunnel_host;
 
 use crate::{NetworkConfig, host, qos, qos_memory::QosMemory, traffic};

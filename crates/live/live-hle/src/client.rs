@@ -431,7 +431,7 @@ impl Service {
         std::thread::Builder::new()
             .name("h2-live-http".into())
             .spawn(move || {
-                let agent = ureq::AgentBuilder::new()
+                let agent = live_net::http::AgentBuilder::new()
                     .timeout(options.request_timeout)
                     .redirects(0)
                     .build();
@@ -714,7 +714,7 @@ struct Worker {
     addon_hoppers: Arc<AtomicU32>,
     software: Software,
     replication: crate::qos::Version,
-    agent: ureq::Agent,
+    agent: live_net::http::Agent,
     connection: Option<Connection>,
     active: Option<Active>,
     metrics: Arc<Metrics>,
@@ -843,7 +843,7 @@ fn lost(error: u32) -> u32 {
 impl Worker {
     fn response(
         &self,
-        req: ureq::Request,
+        req: live_net::http::Request,
         body: Option<&str>,
         limit: usize,
     ) -> Result<Vec<u8>, Error> {
@@ -852,7 +852,7 @@ impl Worker {
             None => req.call(),
         }
         .map_err(|e| match e {
-            ureq::Error::Status(code, response) => {
+            live_net::http::Error::Status(code, response) => {
                 self.retry_after.set(
                     response
                         .header("retry-after")
@@ -900,7 +900,7 @@ impl Worker {
     /// request afresh: a bearer token is spent by the first.
     fn retried(
         &self,
-        build: impl Fn() -> ureq::Request,
+        build: impl Fn() -> live_net::http::Request,
         body: Option<&str>,
         limit: usize,
     ) -> Result<Vec<u8>, Error> {
@@ -936,7 +936,7 @@ impl Worker {
         }
     }
     /// A GET's JSON, retried.
-    fn json<T: DeserializeOwned>(&self, build: impl Fn() -> ureq::Request) -> Result<T, Error> {
+    fn json<T: DeserializeOwned>(&self, build: impl Fn() -> live_net::http::Request) -> Result<T, Error> {
         serde_json::from_slice(&self.retried(build, None, 64 * 1024)?).map_err(|_| Error::Protocol)
     }
     fn discover(&mut self) -> Result<(), Error> {
@@ -988,7 +988,7 @@ impl Worker {
         }
         .to_string()
     }
-    fn request(&self, method: &str, path: &str, user: &Identity, lxm: &str) -> ureq::Request {
+    fn request(&self, method: &str, path: &str, user: &Identity, lxm: &str) -> live_net::http::Request {
         let c = self.connection.as_ref().unwrap();
         let token = issue_token(&user.key, &self.author(user), &c.id, lxm, now());
         self.agent
@@ -2861,7 +2861,7 @@ mod tests {
             maps: None,
             addon_hoppers: Arc::new(AtomicU32::new(0)),
             software: Software::default(),
-            agent: ureq::AgentBuilder::new().timeout(Duration::from_secs(2)).build(),
+            agent: live_net::http::AgentBuilder::new().timeout(Duration::from_secs(2)).build(),
             connection: Some(Connection {
                 api: format!("{base}/v1"),
                 id: "live.test".into(),

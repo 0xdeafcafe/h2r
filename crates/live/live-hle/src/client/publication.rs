@@ -112,7 +112,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    pub(super) fn post(self, worker: &Worker, path: &str) -> ureq::Request {
+    pub(super) fn post(self, worker: &Worker, path: &str) -> live_net::http::Request {
         match self {
             Self::Account(user) => worker.request("POST", path, user, lxm::SESSIONS_WRITE),
             Self::Host(host) => {

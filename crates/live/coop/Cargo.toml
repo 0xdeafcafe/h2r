@@ -7,7 +7,13 @@ license.workspace = true
 
 [dependencies]
 xapi = { path = "../../platform/xapi" }
+
+# The relay's WebSocket is a host service: natively tungstenite over TCP and
+# rustls (src/relay.rs), in the browser the page's (src/relay_web.rs).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+live-net.workspace = true
 
 [dev-dependencies]
 lockstep = { path = "../../extensions/lockstep" }

@@ -63,9 +63,9 @@ fn upload_object(
     let size = file.metadata()?.len();
     ensure!(size <= MAX_UPLOAD, "film exceeds 2 GiB");
     ensure!(size > 0, "empty host film");
-    let agent = ureq::AgentBuilder::new().redirects(0).build();
+    let agent = live_net::http::AgentBuilder::new().redirects(0).build();
     let deadline = Instant::now() + UPLOAD_TIMEOUT;
-    let request = |method: &str, url: &url::Url, len: u64| -> Result<ureq::Request> {
+    let request = |method: &str, url: &url::Url, len: u64| -> Result<live_net::http::Request> {
         let left = deadline
             .checked_duration_since(Instant::now())
             .context("film upload timed out")?;
@@ -118,12 +118,12 @@ fn upload_object(
 
 /// A response can be lost after Live has stored the bytes or advanced its
 /// cursor. The upload protocol makes repeating that exact request safe.
-fn send_status(mut send: impl FnMut() -> Result<ureq::Response>) -> Result<u16> {
+fn send_status(mut send: impl FnMut() -> Result<live_net::http::Response>) -> Result<u16> {
     let response = match send() {
         Err(error)
             if matches!(
-                error.downcast_ref::<ureq::Error>(),
-                Some(ureq::Error::Transport(_) | ureq::Error::Status(500..=599, _))
+                error.downcast_ref::<live_net::http::Error>(),
+                Some(live_net::http::Error::Transport(_) | live_net::http::Error::Status(500..=599, _))
             ) => send()?,
         result => result?,
     };
