@@ -14,6 +14,9 @@ use anyhow::{Context, Result};
 use film::file::{FilmReader, StateBlock};
 use film::state::{Frame, Object, SoundStart, Transform};
 
+use frame_scene::RenderCamera;
+use sim_effects::particle::stepper::Scene;
+
 use crate::particles::{EffectDefs, MAX_LIFE_TICKS, Particles, TICK};
 
 /// Blocks kept decoded: the one playing, the next, and one a seek left.
@@ -276,6 +279,9 @@ pub struct Playback<B: Blocks> {
     pub track: Track<B>,
     pub clock: Clock,
     pub particles: Particles,
+    /// The view the particle inputs 12 and 13 read: position, forward and
+    /// up, set from the camera the frame was last drawn with.
+    view: [f32; 9],
     /// The sound starts of the ticks stepped since [`Playback::take_sounds`].
     sounds: Vec<SoundStart>,
 }
@@ -284,7 +290,7 @@ impl<B: Blocks> Playback<B> {
     /// Playback at the track's first tick.
     pub fn new(track: Track<B>, defs: &dyn EffectDefs) -> Result<Self> {
         let first = track.first().context("the film holds no state track")?;
-        let mut p = Self { track, clock: Clock::at(first), particles: Particles::new(), sounds: Vec::new() };
+        let mut p = Self { track, clock: Clock::at(first), particles: Particles::new(), view: Scene::default().view, sounds: Vec::new() };
         p.seek(first, defs)?;
         Ok(p)
     }
@@ -295,7 +301,7 @@ impl<B: Blocks> Playback<B> {
         let (first, last) = (self.track.first().unwrap_or(0), self.track.last().unwrap_or(0));
         let tick = tick.clamp(first, last);
         let frames = self.track.frames(tick.saturating_sub(MAX_LIFE_TICKS), tick)?;
-        self.particles.rebuild(&frames, tick, defs);
+        self.particles.rebuild(&frames, tick, self.view, defs);
         self.track.load(tick)?;
         self.clock.tick = tick;
         self.clock.carry = 0.0;
@@ -329,7 +335,7 @@ impl<B: Blocks> Playback<B> {
             return Ok(());
         }
         self.clock.tick = tick;
-        self.particles.tick(defs);
+        self.particles.tick(defs, Scene { ticks: tick as i32, view: self.view });
         if let Some(frame) = self.track.get(tick) {
             for start in &frame.effects {
                 self.particles.start(start, frame, defs);
@@ -337,6 +343,12 @@ impl<B: Blocks> Playback<B> {
             self.sounds.extend_from_slice(&frame.sounds);
         }
         Ok(())
+    }
+
+    /// Take the particle view from the camera the scene is drawn with.
+    pub fn set_view(&mut self, camera: &RenderCamera) {
+        let [p, f, u] = [camera.position, camera.forward, camera.up];
+        self.view = [p[0], p[1], p[2], f[0], f[1], f[2], u[0], u[1], u[2]];
     }
 
     /// What to draw now.
