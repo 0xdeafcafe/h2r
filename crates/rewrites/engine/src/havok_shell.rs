@@ -34,7 +34,7 @@
 //! (slice HV3), with the overflow marks `0x278e60`, `0x278e80`, `0x278eb0` and
 //! `0x278ed0` inline over the use sum `0x147090`; what they call (the island
 //! merge, the removals, `0x279740` and the destructor) is a callout
-//! ([`Callee::IslandWake`] to [`Callee::ConstraintLeave`]). The island collide's
+//! ([`Callee::PairsMerge`] to [`Callee::ConstraintLeave`]). The island collide's
 //! passes, the integrate phase `0x30fef0` and all four listener walks are
 //! Rust too, the integrate phase's step terms and island loop over the
 //! callouts [`Callee::Test`] to [`Callee::Listener1`]; its island
@@ -121,8 +121,6 @@ pub enum Callee {
     Pressure,
     /// `0x3212d6`: `_controlfp(new, mask)`.
     Control,
-    /// `0x30ccd0`: wakes an island, an inactive one joins the active array (thiscall world, `(island)`, `ret 4`).
-    IslandWake,
     /// `0x30ed40`: merges the pair arrays of two islands (`esi` = the first's `+0x68`, `(second's)`, cdecl).
     PairsMerge,
     /// A listener's virtual `[[l] + 4]` (thiscall, `ecx` = the listener,
@@ -230,10 +228,9 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 47] = [
+pub const CALLEES: [Declared; 46] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
-    declared(0x0030_ccd0, "havok_island_wake", BOTH, BOTH),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
@@ -291,7 +288,6 @@ pub const CALLEES: [Declared; 47] = [
 pub const GUEST_CALLS: &[u32] = &[
     0x0014_6bf0,
     0x0032_12d6,
-    0x0030_ccd0,
     0x0030_ed40,
     0x0032_12c5,
     0x0027_8f00,
@@ -558,6 +554,15 @@ enum Stage {
     RemoveProxiesEnd { object: u32 },
     /// The agent pass for a removal is running.
     RemoveAgents,
+    /// `0x30ccd0`: the island wakes, in steps between its listeners.
+    Wake { island: u32 },
+    WakeLink { island: u32 },
+    WakeWorld { island: u32, i: u32 },
+    WakeWorldCompact { island: u32 },
+    WakeEntity { island: u32, b: u32 },
+    WakeEntityListen { island: u32, b: u32, entity: u32, i: u32 },
+    WakeEntityCompact { island: u32, b: u32, entity: u32 },
+    WakeDone { island: u32 },
     /// `0x30f030`: island `b` folds into `a`, in steps between its callouts.
     Merge { a: u32, b: u32, step: u8 },
     /// The world is locked: the object joins the deferred list.
@@ -614,6 +619,8 @@ pub struct Shell {
     after_remove: Stage,
     /// Where a merge returns to.
     after_merge: Stage,
+    /// Where a wake returns to.
+    after_wake: Stage,
     /// Where an agent pass run for a removal returns to.
     agents_next: Stage,
     /// Where the releases loop returns to, when a removal ran it (else the integrate phase's walk).
@@ -678,7 +685,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -983,6 +990,92 @@ impl Shell {
                     }
                 }
 
+
+                // `0x30ccd0(world; island)`: an inactive island joins the active array and its
+                // listeners hear of it (`0x318540`, inline).
+                Stage::Wake { island } => {
+                    let w = self.step_world;
+                    let count = m.u32(w.wrapping_add(W_ISLAND_COUNT))?;
+                    let capacity = m.u32(w.wrapping_add(W_ISLAND_COUNT + 4))? & 0x7fff_ffff;
+                    self.stage = Stage::WakeLink { island };
+                    if count == capacity {
+                        return Ok(self.call(Want::new(Callee::ArrayGrow).args(&[w.wrapping_add(W_ISLANDS), 4])));
+                    }
+                }
+                Stage::WakeLink { island } => {
+                    let w = self.step_world;
+                    let at = |off: u32| w.wrapping_add(off);
+                    let data = m.u32(at(W_ISLANDS))?;
+                    let n = m.u32(at(W_ISLAND_COUNT))?;
+                    m.set_u32(data.wrapping_add(n.wrapping_mul(4)), island)?;
+                    let n = m.u32(at(W_ISLAND_COUNT))?;
+                    m.set_u32(at(W_ISLAND_COUNT), n.wrapping_add(1))?;
+                    // The last inactive island takes the slot the island leaves.
+                    let inactive = m.u32(at(W_INACTIVE))?;
+                    let live = m.u32(at(W_INACTIVE + 4))?;
+                    let last = m.u32(inactive.wrapping_add(live.wrapping_mul(4)).wrapping_sub(4))?;
+                    let slot = m.u32(island.wrapping_add(ISLAND_INDEX))?;
+                    m.set_u32(inactive.wrapping_add(slot.wrapping_mul(4)), last)?;
+                    let slot = m.u32(island.wrapping_add(ISLAND_INDEX))?;
+                    let inactive = m.u32(at(W_INACTIVE))?;
+                    let moved = m.u32(inactive.wrapping_add(slot.wrapping_mul(4)))?;
+                    m.set_u32(moved.wrapping_add(ISLAND_INDEX), slot)?;
+                    let live = m.u32(at(W_INACTIVE + 4))?;
+                    m.set_u32(at(W_INACTIVE + 4), live.wrapping_sub(1))?;
+                    let active = m.u32(at(W_ISLAND_COUNT))?;
+                    m.set_u32(island.wrapping_add(ISLAND_INDEX), active.wrapping_sub(1))?;
+                    m.set_u8(island.wrapping_add(ISLAND_ACTIVE), 1)?;
+                    m.set_u32(island.wrapping_add(0x34), 0)?;
+                    m.set_u32(island.wrapping_add(0x38), 0)?;
+                    // `0x318540(world, island)`: the world's listeners, slot 1, last first.
+                    let count = m.u32(at(W_DEACT_LISTENERS + 4))?.wrapping_sub(1) as i32;
+                    self.stage = if count < 0 { Stage::WakeWorldCompact { island } } else { Stage::WakeWorld { island, i: count as u32 } };
+                }
+                Stage::WakeWorld { island, i } => {
+                    let w = self.step_world;
+                    let array = m.u32(w.wrapping_add(W_DEACT_LISTENERS))?;
+                    let listener = m.u32(array.wrapping_add(i.wrapping_mul(4)))?;
+                    self.stage = if (i as i32) > 0 { Stage::WakeWorld { island, i: i - 1 } } else { Stage::WakeWorldCompact { island } };
+                    if listener != 0 {
+                        let table = m.u32(listener)?;
+                        let target = m.u32(table.wrapping_add(4))?;
+                        return Ok(self.call(Want::new(Callee::Listener1).ecx(listener).args(&[island]).at(target)));
+                    }
+                }
+                Stage::WakeWorldCompact { island } => {
+                    compact_listeners(m, self.step_world, W_DEACT_LISTENERS, W_DEACT_LISTENERS + 4)?;
+                    let entities = m.u32(island.wrapping_add(ISLAND_ENTITY_COUNT))? as i32;
+                    self.stage = if entities <= 0 { Stage::WakeDone { island } } else { Stage::WakeEntity { island, b: 0 } };
+                }
+                Stage::WakeEntity { island, b } => {
+                    let array = m.u32(island.wrapping_add(ISLAND_ENTITIES))?;
+                    let entity = m.u32(array.wrapping_add(b.wrapping_mul(4)))?;
+                    let count = m.u32(entity.wrapping_add(ENTITY_LISTENERS + 4))?.wrapping_sub(1) as i32;
+                    self.stage = if count < 0 { Stage::WakeEntityCompact { island, b, entity } } else { Stage::WakeEntityListen { island, b, entity, i: count as u32 } };
+                }
+                Stage::WakeEntityListen { island, b, entity, i } => {
+                    let array = m.u32(entity.wrapping_add(ENTITY_LISTENERS))?;
+                    let listener = m.u32(array.wrapping_add(i.wrapping_mul(4)))?;
+                    self.stage = if (i as i32) > 0 { Stage::WakeEntityListen { island, b, entity, i: i - 1 } } else { Stage::WakeEntityCompact { island, b, entity } };
+                    if listener != 0 {
+                        // Slot 2, with the island's entity read again.
+                        let entities = m.u32(island.wrapping_add(ISLAND_ENTITIES))?;
+                        let arg = m.u32(entities.wrapping_add(b.wrapping_mul(4)))?;
+                        let table = m.u32(listener)?;
+                        let target = m.u32(table.wrapping_add(8))?;
+                        return Ok(self.call(Want::new(Callee::Listener1).ecx(listener).args(&[arg]).at(target)));
+                    }
+                }
+                Stage::WakeEntityCompact { island, b, entity } => {
+                    compact_listeners(m, entity, ENTITY_LISTENERS, ENTITY_LISTENERS + 4)?;
+                    let b = b.wrapping_add(1);
+                    let entities = m.u32(island.wrapping_add(ISLAND_ENTITY_COUNT))?;
+                    self.stage = if (b as i32) < entities as i32 { Stage::WakeEntity { island, b } } else { Stage::WakeDone { island } };
+                }
+                Stage::WakeDone { island } => {
+                    m.set_u8(island.wrapping_add(0x30), 0)?;
+                    self.stage = self.after_wake;
+                }
                 // `0x30f030(world; a, b)`: island `b` folds into island `a`.
                 Stage::Merge { a, b, step } => {
                     let w = self.step_world;
@@ -994,13 +1087,15 @@ impl Shell {
                             }
                             self.stage = Stage::Merge { a, b, step: 1 };
                             if m.u8(a.wrapping_add(0x29))? == 0 {
-                                return Ok(self.call(Want::new(Callee::IslandWake).ecx(w).args(&[a])));
+                                self.after_wake = self.stage;
+                                self.stage = Stage::Wake { island: a };
                             }
                         }
                         1 => {
                             self.stage = Stage::Merge { a, b, step: 2 };
                             if m.u8(b.wrapping_add(0x29))? == 0 {
-                                return Ok(self.call(Want::new(Callee::IslandWake).ecx(w).args(&[b])));
+                                self.after_wake = self.stage;
+                                self.stage = Stage::Wake { island: b };
                             }
                         }
                         2 => {
