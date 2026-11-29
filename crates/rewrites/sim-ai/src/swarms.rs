@@ -33,14 +33,14 @@ pub const PORTS: &[Port] = &[
 pub const ENTRIES: &[Entry] = &[];
 
 /// The swarm in the slot `raw` names.
-fn swarm(cx: &AiCx, raw: u32) -> &crate::records::Swarm {
+fn swarm<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Swarm {
     match cx.ai.swarms.handle_at(raw as u16).and_then(|h| cx.ai.swarms.get(h)) {
         Some(s) => s,
         None => panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff),
     }
 }
 
-fn swarm_mut(cx: &mut AiCx, raw: u32) -> &mut crate::records::Swarm {
+fn swarm_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Swarm {
     let Some(h) = cx.ai.swarms.handle_at(raw as u16) else {
         panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff);
     };

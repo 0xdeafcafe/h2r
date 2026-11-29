@@ -220,7 +220,7 @@ pub fn held_weapon_of_actor(cx: &mut AiCx, actor: Handle) -> u32 {
 /// `+0x4ba` has bit 15 or when the flag is clear `1f86a0`; resets the four six-byte entries at `+0x402` (all, or
 /// those whose second word has bit 15); then the behaviour hook at slot `+0x34` of every layer.
 pub fn f1e22d0(cx: &mut AiCx, flag: bool, actor: Handle) {
-    x::ai::f2628f0(cx, actor, WORD_470FA0);
+    x::ai::f2628f0(cx, actor);
     let (state, bit15) = {
         let a = cx.actor(actor);
         (a.o4ac(), a.o4b8() & 0x8000_0000 != 0)
@@ -384,7 +384,7 @@ pub fn unit_control(cx: &mut AiCx, actor: Handle) {
         let u = cx.obj(unit_raw);
         (u.field(guest_layout::Off::<u32>::new(0x13c)) != NONE, u.field(guest_layout::Off::<u32>::new(0x130)))
     };
-    if guarded && cx.players.globals.record.u8_at(foreign::PLAYERS_GLOBALS_BYTE_6) == 0 {
+    if guarded && cx.players.globals.record.bytes[foreign::PLAYERS_GLOBALS_BYTE_6] == 0 {
         return;
     }
     let mut p: UnitControl = x::unit::fc6ef0(cx);
@@ -714,7 +714,7 @@ pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
             f1e1740(cx, other, actor.raw());
         }
     }
-    x::ai::f2628f0(cx, actor, WORD_470FA0);
+    x::ai::f2628f0(cx, actor);
     if cx.actor(actor).o3f4() != NONE {
         x::ai::f26dc20(cx, actor);
     }
@@ -837,7 +837,7 @@ pub fn f1e34e0(cx: &mut AiCx, actor: Handle) {
     x::ai::f1a6f70(cx, actor);
     f1e3790(cx, actor);
     x::ai::f262ba0(cx, actor);
-    x::ai::f204ca0(cx);
+    x::ai::f204ca0(cx, actor);
     x::ai::f26dde0(cx, actor);
     x::ai::f266640(cx, actor);
     x::ai::f267c50(cx, actor);

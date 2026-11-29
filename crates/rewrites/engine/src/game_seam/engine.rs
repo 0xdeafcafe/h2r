@@ -130,6 +130,7 @@ pub fn env(m: &dyn GuestMemory) -> Result<Env, MemFault> {
         game,
         globals,
         client: m.u8(globals.wrapping_add(0xc))? == CLIENT,
+        mode: m.u32(globals.wrapping_add(8))?,
         engine,
         vtable,
         state_virtual,

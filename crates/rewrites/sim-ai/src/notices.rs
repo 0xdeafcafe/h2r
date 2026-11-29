@@ -128,7 +128,7 @@ pub fn f1c9500(cx: &mut AiCx, object: u32, actor: Handle, flag: bool) -> bool {
         return false;
     }
     let team = cx.actor(actor).team();
-    if crate::x::ai::f1df560(cx, team, other_team) {
+    if crate::x::game::f1df560(cx, team, other_team) {
         return false;
     }
     if flag {
@@ -268,7 +268,7 @@ pub fn f1c9a00(cx: &mut AiCx) {
                 let Some(h) = cx.ai.props.handle_at(prop as u16) else {
                     panic!("sim-ai: prop slot {:#x} is free", prop & 0xffff);
                 };
-                let hostile = crate::x::ai::f1df560(cx, team, object_team);
+                let hostile = crate::x::game::f1df560(cx, team, object_team);
                 let other = crate::actors::f1df5d0(cx, team, object_team);
                 let p = cx.ai.props.get_mut(h).expect("live");
                 p.set_team(object_team);
@@ -339,11 +339,11 @@ pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, 
         if link != NONE && object_word != -1 {
             let object_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);
             let carrier_team: i16 = cx.obj(carrier).field(foreign::UNIT_TEAM_138);
-            if !crate::x::ai::f1df560(cx, carrier_team, object_team) {
+            if !crate::x::game::f1df560(cx, carrier_team, object_team) {
                 if let Some(i) = f1c8180(cx, link) {
                     let tick = cx.tick.tick;
                     let word = cx.obj(object).field(foreign::OBJECT_14);
-                    let value = crate::x::math::fbaf40(cx, word);
+                    let value = crate::x::obj::fbaf40(cx, word);
                     let mut s = cx.ai.player_slots.slot(i);
                     s.set_noticed_at(tick);
                     s.set_noticed_value(value);
@@ -357,7 +357,7 @@ pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, 
         return;
     }
     if !b && kind != 1 {
-        crate::x::ai::f1e2570(cx, Handle::from_raw(actor), kind, carrier, amount, a);
+        crate::actors::f1e2570(cx, Handle::from_raw(actor), kind, carrier, amount, a);
     }
     if have_carrier {
         let object_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);

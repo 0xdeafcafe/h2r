@@ -1,1 +1,286 @@
-//! `x::ai`: AI functions another lane owns. Generated from the `PORTS` tables; do not edit.
+//! `x::ai`: AI functions another lane owns, bound to the lifted callee through
+//! [`Host::callout`](super::Host::callout) until that lane's port lands and the
+//! row of its `PORTS` rebinds the call (docs/engine/ai-port-plan.md, "How `x::`
+//! is bound"). Each wrapper's arguments are the registers and stack slots the
+//! callee's own prologue reads (`h2 disasm <addr>`); the doc line names them.
+
+use sim_world::Handle;
+
+use super::{Word, call, call_mem};
+use crate::cx::AiCx;
+use crate::entry::{Mem, Reg, Slot};
+
+/// `1a6d80` (no arguments): builds the behaviour descriptor tables `0x4f0a60` and `0x4f2cc0`.
+pub fn f1a6d80(cx: &mut AiCx) {
+    call(cx, 0x1a6d80, &[], &[]);
+}
+
+/// `1a6f70` (`eax` an actor).
+pub fn f1a6f70(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x1a6f70, &[(Reg::Eax, actor.raw())], &[]);
+}
+
+/// `1a7cc0` (stack 0 an actor): the behaviour table's per-tick pass.
+pub fn f1a7cc0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x1a7cc0, &[], &[actor.raw()]);
+}
+
+/// `1a82d0` (`edx` an actor).
+pub fn f1a82d0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x1a82d0, &[(Reg::Edx, actor.raw())], &[]);
+}
+
+/// `1a8320` (`edx` an actor).
+pub fn f1a8320(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x1a8320, &[(Reg::Edx, actor.raw())], &[]);
+}
+
+/// `1df950` (`di` a team, `bx` another): the pair's value is marked from the first
+/// table row that holds both.
+pub fn f1df950(cx: &mut AiCx, a: i16, b: i16) {
+    call(cx, 0x1df950, &[(Reg::Edi, a.word()), (Reg::Ebx, b.word())], &[]);
+}
+
+/// `1f3190` (`eax` an actor).
+pub fn f1f3190(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x1f3190, &[(Reg::Eax, actor.raw())], &[]);
+}
+
+/// `1f38c0` (`eax` an actor).
+pub fn f1f38c0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x1f38c0, &[(Reg::Eax, actor.raw())], &[]);
+}
+
+/// `1f86a0` (`eax` an actor).
+pub fn f1f86a0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x1f86a0, &[(Reg::Eax, actor.raw())], &[]);
+}
+
+/// `1fc7e0` (stack 0 an actor).
+pub fn f1fc7e0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x1fc7e0, &[], &[actor.raw()]);
+}
+
+/// `200930` (no arguments): the squad arrays' init after `1c7790`'s allocation.
+pub fn f200930(cx: &mut AiCx) {
+    call(cx, 0x200930, &[], &[]);
+}
+
+/// `200b30` (no arguments): empties the squad arrays.
+pub fn f200b30(cx: &mut AiCx) {
+    call(cx, 0x200b30, &[], &[]);
+}
+
+/// `201c80` (no arguments): the squads' tick.
+pub fn f201c80(cx: &mut AiCx) {
+    call(cx, 0x201c80, &[], &[]);
+}
+
+/// `203ed0` (`edi` an actor, stack 0 a flag): takes the actor out of its squad.
+pub fn f203ed0(cx: &mut AiCx, actor: Handle, flag: impl Word) {
+    call(cx, 0x203ed0, &[(Reg::Edi, actor.raw())], &[flag.word()]);
+}
+
+/// `203f60` (`ecx` an actor).
+pub fn f203f60(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x203f60, &[(Reg::Ecx, actor.raw())], &[]);
+}
+
+/// `203fb0` (`edi` an actor).
+pub fn f203fb0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x203fb0, &[(Reg::Edi, actor.raw())], &[]);
+}
+
+/// `204ca0` (`ebx` an actor).
+pub fn f204ca0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x204ca0, &[(Reg::Ebx, actor.raw())], &[]);
+}
+
+/// `20b930` (no arguments): the vocalisation arrays' allocation.
+pub fn f20b930(cx: &mut AiCx) {
+    call(cx, 0x20b930, &[], &[]);
+}
+
+/// `20b9b0` (no arguments): empties the vocalisation array.
+pub fn f20b9b0(cx: &mut AiCx) {
+    call(cx, 0x20b9b0, &[], &[]);
+}
+
+/// `20ba60` (six stack words: `a`, `b`, `c`, `d`, `e`, and a pointer to three words or null): queues
+/// a notice of kind `a` for the object `b`; the byte it returns is whether it was taken.
+#[allow(clippy::too_many_arguments)]
+pub fn f20ba60(
+    cx: &mut AiCx,
+    a: impl Word,
+    b: impl Word,
+    c: impl Word,
+    d: impl Word,
+    e: impl Word,
+    notice: Option<[u32; 3]>,
+) -> u8 {
+    let stack = [a.word(), b.word(), c.word(), d.word(), e.word(), 0];
+    let mut mem = [notice.map(|w| Mem::new(Slot::Stack(5), &w)), None];
+    call_mem(cx, 0x20ba60, &[], &stack, &mut mem).eax as u8
+}
+
+/// `20fb30` (no arguments): the dialogue's tick.
+pub fn f20fb30(cx: &mut AiCx) {
+    call(cx, 0x20fb30, &[], &[]);
+}
+
+/// `20ff50` (stack 0 an object).
+pub fn f20ff50(cx: &mut AiCx, object: Handle) {
+    call(cx, 0x20ff50, &[], &[object.raw()]);
+}
+
+/// `210180` (stack 0 an object).
+pub fn f210180(cx: &mut AiCx, object: Handle) {
+    call(cx, 0x210180, &[], &[object.raw()]);
+}
+
+/// `257d00` (no arguments): the command script arrays' init.
+pub fn f257d00(cx: &mut AiCx) {
+    call(cx, 0x257d00, &[], &[]);
+}
+
+/// `258600` (`edi` an actor).
+pub fn f258600(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x258600, &[(Reg::Edi, actor.raw())], &[]);
+}
+
+/// `258660` (stack 0 an actor).
+pub fn f258660(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x258660, &[], &[actor.raw()]);
+}
+
+/// `25a380` (stack 0 an actor).
+pub fn f25a380(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x25a380, &[], &[actor.raw()]);
+}
+
+/// `25c050` (`eax` a link, `ecx` an actor).
+pub fn f25c050(cx: &mut AiCx, link: impl Word, actor: Handle) {
+    call(cx, 0x25c050, &[(Reg::Eax, link.word()), (Reg::Ecx, actor.raw())], &[]);
+}
+
+/// `25c170` (no arguments): the prop arrays' init.
+pub fn f25c170(cx: &mut AiCx) {
+    call(cx, 0x25c170, &[], &[]);
+}
+
+/// `25d740` (`ecx` a prop reference): the reference's track, none when it has none. Typed
+/// here: the callee only follows the reference's `+0x14` into the track array.
+pub fn f25d740(cx: &mut AiCx, reference: sim_world::Handle) -> Option<Handle> {
+    let track = cx.ai.prop_refs.get(reference).expect("the reference is live").track();
+    if track == u32::MAX {
+        return None;
+    }
+    match cx.ai.tracks.handle_at(track as u16) {
+        Some(h) => Some(h),
+        None => panic!("sim-ai: track slot {:#x} is free", track & 0xffff),
+    }
+}
+
+/// `25d770` (`eax` an actor, stack 0 an object): the actor's prop reference to the object, none
+/// (all ones) when it has none.
+pub fn f25d770(cx: &mut AiCx, actor: impl Word, object: impl Word) -> u32 {
+    call(cx, 0x25d770, &[(Reg::Eax, actor.word())], &[object.word()]).eax
+}
+
+/// `2628f0` (stack 0 an actor): the actor lets go of its prop reference to its target
+/// (`[0x470fa0]`, none).
+pub fn f2628f0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x2628f0, &[], &[actor.raw()]);
+}
+
+/// `262ba0` (`eax` an actor).
+pub fn f262ba0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x262ba0, &[(Reg::Eax, actor.raw())], &[]);
+}
+
+/// `265d30` (stack 0 a prop reference, stack 1 an actor): the reference's priority, in `st0`.
+pub fn f265d30(cx: &mut AiCx, actor: Handle, reference: Handle) -> f32 {
+    call(cx, 0x265d30, &[], &[reference.raw(), actor.raw()]).float
+}
+
+/// `266640` (stack 0 an actor).
+pub fn f266640(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x266640, &[], &[actor.raw()]);
+}
+
+/// `267c50` (stack 0 an actor).
+pub fn f267c50(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x267c50, &[], &[actor.raw()]);
+}
+
+/// `268510` (no arguments): the squads' second tick pass.
+pub fn f268510(cx: &mut AiCx) {
+    call(cx, 0x268510, &[], &[]);
+}
+
+/// `2694d0` (`eax` a clump, `edx` an actor): the clump forgets the actor.
+pub fn f2694d0(cx: &mut AiCx, clump: impl Word, actor: Handle) {
+    call(cx, 0x2694d0, &[(Reg::Eax, clump.word()), (Reg::Edx, actor.raw())], &[]);
+}
+
+/// `26ae30` (stack 0 an object).
+pub fn f26ae30(cx: &mut AiCx, object: Handle) {
+    call(cx, 0x26ae30, &[], &[object.raw()]);
+}
+
+/// `26b230` (`ecx` a clump, `edi` an object): the clump's prop of the object, none (all ones)
+/// when it has none.
+pub fn f26b230(cx: &mut AiCx, clump: impl Word, object: impl Word) -> u32 {
+    call(cx, 0x26b230, &[(Reg::Ecx, clump.word()), (Reg::Edi, object.word())], &[]).eax
+}
+
+/// `26c120` (`eax` an actor): whether the actor can report a notice (`al`).
+pub fn f26c120(cx: &mut AiCx, actor: Handle) -> bool {
+    call(cx, 0x26c120, &[(Reg::Eax, actor.raw())], &[]).eax as u8 != 0
+}
+
+/// `26dc20` (`eax` an actor).
+pub fn f26dc20(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x26dc20, &[(Reg::Eax, actor.raw())], &[]);
+}
+
+/// `26dde0` (stack 0 an actor).
+pub fn f26dde0(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x26dde0, &[], &[actor.raw()]);
+}
+
+/// `272a00` (`ecx` an actor): a pointer into the character tag's stance block, none when the
+/// actor has no stance record: `(byte +0x32, word +0x24)`. The pointer cannot cross the host,
+/// so the tag's view (`AiTags`) will answer it when lane 5 lands the port.
+pub fn f272a00(cx: &mut AiCx, actor: Handle) -> Option<(u8, u16)> {
+    let _ = (cx, actor);
+    crate::gap!("x::ai::f272a00: the stance record is a pointer into tag data", 0x272a00u32)
+}
+
+/// `298370` (`eax` an actor).
+pub fn f298370(cx: &mut AiCx, actor: Handle) {
+    call(cx, 0x298370, &[(Reg::Eax, actor.raw())], &[]);
+}
+
+/// `1fbac0` (stack words as `1c95d0` and `1c9c80` push them): tells the actor of the object. The
+/// callee reads stack 0, 1, 3 and 4 and a block of six words; its ABI is not read to the end, so
+/// this stays a named gap rather than a guess.
+pub fn f1fbac0(cx: &mut AiCx, actor: Handle, object: Handle, a: u32, b: u32, block: [u32; 6]) {
+    let _ = (cx, actor, object, a, b, block);
+    crate::gap!("x::ai::f1fbac0: the actor notice (stack layout not verified)", 0x1fbac0u32)
+}
+
+/// The behaviour table's callback at `slot` (`+0x1c`, `+0x24`, `+0x28`, `+0x34`) of the behaviour
+/// `id` on `layer` of the actor's stack, called with `arg`: an indirect call through the
+/// descriptor at `0x46eeb8 + id * 4`, which lane 6's `TABLE` replaces with a `match`.
+pub fn behaviour_hook(
+    cx: &mut AiCx,
+    slot: u32,
+    id: i16,
+    actor: Handle,
+    layer: Option<i16>,
+    arg: impl Word,
+) {
+    let _ = (cx, id, actor, layer, arg.word());
+    crate::gap!("x::ai::behaviour_hook: the behaviour table (lane 6's TABLE)", 0x46eeb8u32 + slot)
+}

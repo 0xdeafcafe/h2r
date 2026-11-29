@@ -1,1 +1,75 @@
-//! `x::unit`: units. Generated; do not edit.
+//! `x::unit`: units (`0xc....`, `0x110....`, `0x118....`), as the AI calls them. Each
+//! wrapper's doc line names the registers and stack slots the callee's prologue reads.
+
+use sim_world::Handle;
+
+use super::{Word, call, call_mem};
+use crate::cx::AiCx;
+use crate::entry::{Mem, Reg, Slot};
+use crate::records::UnitControl;
+
+/// `114b60` (`eax` a first word, stack 1 to 4 four words, stack 0 unread): a unit's
+/// notice call: `(none, code, unit, 0xe, 0)` from `flocks`. It draws the seed in its callees,
+/// so a seam on it declares `Rng` in `writes`. The callee's stack 0 is not read in the first
+/// ninety instructions, so it is passed as 0; the mapping of the five arguments is as the
+/// lane's call site has them.
+pub fn f114b60(cx: &mut AiCx, a: impl Word, code: impl Word, unit: Handle, d: impl Word, e: impl Word) {
+    let stack = [0, code.word(), unit.raw(), d.word(), e.word()];
+    call(cx, 0x114b60, &[(Reg::Eax, a.word())], &stack);
+}
+
+/// `118e80` (`eax` a unit, `esi` a pointer to three floats, written): the unit's position vector.
+pub fn f118e80(cx: &mut AiCx, unit: Handle) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
+    call_mem(cx, 0x118e80, &[(Reg::Eax, unit.raw())], &[], &mut mem);
+    mem[0].expect("the block comes back").to_floats::<3>()
+}
+
+/// `c6de0` (`eax` a unit, `ecx` a pointer to the `0x7c`-byte control packet): applies the packet
+/// to the unit (`UnitPart`'s `control_flags` to `control_aim_assist`).
+pub fn fc6de0(cx: &mut AiCx, unit: Handle, packet: &UnitControl) {
+    let words: [u32; 31] = std::array::from_fn(|i| {
+        u32::from_le_bytes([packet.bytes[i * 4], packet.bytes[i * 4 + 1], packet.bytes[i * 4 + 2], packet.bytes[i * 4 + 3]])
+    });
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &words)), None];
+    call_mem(cx, 0xc6de0, &[(Reg::Eax, unit.raw())], &[], &mut mem);
+}
+
+/// `c6ef0` (`edx` a pointer to the packet, written): the empty control packet. Typed: the
+/// callee clears the `0x7c` bytes, then sets the animation mode `0x6000086`, `-1` in the words
+/// at `+6`, `+0xa`, `+0xc` and the bytes at `+8`, `+9`, `-1` in the words at `+0x58`, `+0x5c`,
+/// `+0x60`, and the forward vector `[[0x4687a8]]` at `+0x28`, `+0x34` and `+0x40`.
+pub fn fc6ef0(_cx: &mut AiCx) -> UnitControl {
+    let mut p = UnitControl::default();
+    p.bytes[0..4].copy_from_slice(&0x0600_0086u32.to_le_bytes());
+    p.bytes[6..8].copy_from_slice(&(-1i16).to_le_bytes());
+    p.bytes[8] = 0xff;
+    p.bytes[9] = 0xff;
+    p.bytes[0xa..0xc].copy_from_slice(&(-1i16).to_le_bytes());
+    p.bytes[0xc..0xe].copy_from_slice(&(-1i16).to_le_bytes());
+    for at in [0x58, 0x5c, 0x60] {
+        p.bytes[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    }
+    p.set_vector_28(crate::fp::FORWARD);
+    p.set_vector_34(crate::fp::FORWARD);
+    p.set_vector_40(crate::fp::FORWARD);
+    p
+}
+
+/// `cbd50` (`eax` a unit, `cx` a weapon slot): the weapon handle the slot holds, none (all ones)
+/// for a slot of -1.
+pub fn fcbd50(cx: &mut AiCx, unit: Handle, slot: i16) -> u32 {
+    call(cx, 0xcbd50, &[(Reg::Eax, unit.raw()), (Reg::Ecx, slot.word())], &[]).eax
+}
+
+/// `cbf60` (stack 0 a unit, stack 1 a flag): lets the unit go, or takes it up, for the control
+/// hand-off.
+pub fn fcbf60(cx: &mut AiCx, unit: Handle, flag: impl Word) {
+    call(cx, 0xcbf60, &[], &[unit.raw(), flag.word()]);
+}
+
+/// `c6f80` (`eax` a unit, stack 0 and 1 two words): sets the unit's two timer words at `+0x1ec`
+/// and `+0x1f0`.
+pub fn fc6f80(cx: &mut AiCx, unit: Handle, first: impl Word, second: impl Word) {
+    call(cx, 0xc6f80, &[(Reg::Eax, unit.raw())], &[first.word(), second.word()]);
+}
