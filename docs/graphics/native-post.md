@@ -4,7 +4,9 @@ Status: Built. The colour pass and the screen effect are Rust; pixel identity wi
 Code: `crates/rewrites/render-bridge/src/native_post.rs`, `crates/extensions/game/src/native_post_glue.rs`, `crates/rewrites/native-render/src/glow.rs`, `screen_gpu.rs`, `crates/rewrites/engine/src/colour_pass.rs`, `glow.rs`, `screen_effect.rs`. Tests: `crates/rewrites/engine/tests/colour_pass_differential.rs`, `glow_differential.rs`, `crates/rewrites/render-bridge/tests/native_post.rs`, the glue's `post_slots_name_the_view_and_table_roles`, `a_calls_ranges_and_slots_are_its_strips_and_targets`, `a_screen_pass_rasters_from_its_template` (`native_post_glue.rs`).
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
-The colour pass `0x000214f0` and the screen effect `0x0002d140` are implemented in Rust (`hooks` `implement`): no guest body runs. Each body makes the guest's choices and its guest-visible writes, and the host draws what the guest would as one native pass on the frame graph's targets. A call the body or the host does not cover panics, `post: <cause>`. The call order is in [native-post-frame.md](native-post-frame.md); the screen effects' plan is in [native-screen-effects.md](native-screen-effects.md).
+The colour pass `0x000214f0` and the screen effect `0x0002d140` are implemented in Rust (`hooks` `implement`): no guest body runs. Each body makes the guest's choices and its guest-visible writes, and the host draws what the guest would as one native pass on the frame graph's targets. 
+
+A glow or screen effect the host does not draw, or the graph's targets cannot record, is a gap: logged once (`post: glow: <cause>`, `post: screen effect: <cause>`) and drawn as nothing. A call whose inputs do not read, or with no host, panics, `post: <cause>`. The call order is in [native-post-frame.md](native-post-frame.md); the screen effects' plan is in [native-screen-effects.md](native-screen-effects.md).
 
 ```mermaid
 flowchart LR

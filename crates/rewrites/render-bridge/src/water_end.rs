@@ -110,10 +110,12 @@ pub fn water_end(mem: &dyn GuestMemory, draw: u8, clear: u8) -> Call {
 
 /// An ocean step the native renderer cannot make: no guest body runs
 /// instead.
+/// A gap: logged once, the ocean not drawn ([`crate::gap::raise`], caught
+/// at the call's entry).
 pub fn ocean_unported(cause: &str) -> ! {
     match cause.strip_prefix("copy_") {
-        Some(copy) => unimplemented!("water ocean copy: {copy}"),
-        None => unimplemented!("water ocean: {cause}"),
+        Some(copy) => crate::gap::raise(format_args!("water ocean copy: {copy}")),
+        None => crate::gap::raise(format_args!("water ocean: {cause}")),
     }
 }
 
@@ -193,9 +195,13 @@ impl ocean::Device for Live {
 /// six had no parts, the same bit tested by 0x3ba90.
 pub(crate) fn draw_scene(mem: &mut dyn GuestMemory, clear: bool, scratch: u32, fp: engine::light_constants::Fpu) {
     let End::Ocean { definition, clear } = water_end(mem, 1, u8::from(clear)).end else { return };
-    let host = crate::native_targets::host().unwrap_or_else(|| ocean_unported("host"));
-    let mut device = Live { host, scratch, mxcsr: fp.mxcsr, x87_control: fp.x87_control };
-    ocean::run(mem, &mut device, definition, clear, 0).unwrap_or_else(|cause| ocean_unported(cause));
+    let drawn = crate::gap::catch(|| {
+        let host = crate::native_targets::host().unwrap_or_else(|| ocean_unported("host"));
+        let mut device = Live { host, scratch, mxcsr: fp.mxcsr, x87_control: fp.x87_control };
+        ocean::run(mem, &mut device, definition, clear, 0).unwrap_or_else(|cause| ocean_unported(cause));
+    });
+    // A gap is logged and the ocean is not drawn.
+    drop(drawn);
 }
 
 fn end_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
@@ -209,11 +215,22 @@ fn end_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -
     (cpu.eax, cpu.ecx) = match call.end {
         End::Ocean { definition, clear } => {
             WATER_OCEAN.call();
-            let host = crate::native_targets::host().unwrap_or_else(|| ocean_unported("host"));
-            let mut device = Live { host, scratch: esp.wrapping_sub(SCRATCH), mxcsr: cpu.mxcsr, x87_control: cpu.x87.control };
-            let ended = ocean::run(&mut *mem, &mut device, definition, clear, cpu.ecx).unwrap_or_else(|cause| ocean_unported(cause));
-            cpu.mxcsr = device.mxcsr;
-            (ended.eax, ended.ecx)
+            let (scratch, mxcsr, x87_control, ecx) = (esp.wrapping_sub(SCRATCH), cpu.mxcsr, cpu.x87.control, cpu.ecx);
+            // A gap leaves the ocean undrawn: the call returns as if it had
+            // skipped it.
+            let made = crate::gap::catch(|| {
+                let host = crate::native_targets::host().unwrap_or_else(|| ocean_unported("host"));
+                let mut device = Live { host, scratch, mxcsr, x87_control };
+                let ended = ocean::run(&mut *mem, &mut device, definition, clear, ecx).unwrap_or_else(|cause| ocean_unported(cause));
+                (ended, device.mxcsr)
+            });
+            match made {
+                Ok((ended, mxcsr)) => {
+                    cpu.mxcsr = mxcsr;
+                    (ended.eax, ended.ecx)
+                }
+                Err(_) => call.registers(),
+            }
         }
         _ => call.registers(),
     };
@@ -284,15 +301,15 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "water ocean: program")]
-    fn an_unported_ocean_step_is_named() {
-        ocean_unported("program");
+    fn an_unported_ocean_step_is_a_named_gap() {
+        let gap = crate::gap::catch(|| ocean_unported("program"));
+        assert_eq!(gap.unwrap_err(), "water ocean: program");
     }
 
     #[test]
-    #[should_panic(expected = "water ocean copy: sky")]
-    fn an_unported_copy_is_named() {
-        ocean_unported("copy_sky");
+    fn an_unported_copy_is_a_named_gap() {
+        let gap = crate::gap::catch(|| ocean_unported("copy_sky"));
+        assert_eq!(gap.unwrap_err(), "water ocean copy: sky");
     }
 
     #[test]

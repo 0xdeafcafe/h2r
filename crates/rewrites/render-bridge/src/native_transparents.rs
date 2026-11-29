@@ -30,7 +30,11 @@ impl Feature for NativeTransparents {
                 match result {
                     Ok(true) => c.ret(4).map(Flow::Return),
                     Ok(false) => Ok(Flow::Continue),
-                    Err(cause) => panic!("sorted transparent geometry: {cause}"),
+                    // A gap: logged once, the geometry draws as nothing.
+                    Err(cause) => {
+                        crate::gap::once(format_args!("sorted transparent geometry: {cause}"));
+                        c.ret(4).map(Flow::Return)
+                    }
                 }
             })
             .context_only()

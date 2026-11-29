@@ -85,13 +85,19 @@ pub struct Presented {
 /// scene's seal). A blit the host does not place is a gap.
 pub fn present(a: &Addrs, place: Option<PlaceBlit>, g: &mut dyn GuestMemory) -> Result<Presented, MemFault> {
     let blit = match super::blit::read(&a.blit, g)? {
-        Some(blit) => {
-            let place = place.unwrap_or_else(|| unimplemented!("render: the present's blit 0x00013d80: no host places it"));
-            if let Err(cause) = place(g, &blit) {
-                unimplemented!("render: the present's blit 0x00013d80: not placed ({cause})");
+        Some(blit) => match place {
+            None => {
+                crate::gap::once("render: the present's blit 0x00013d80: no host places it");
+                false
             }
-            true
-        }
+            Some(place) => match place(g, &blit) {
+                Ok(()) => true,
+                Err(cause) => {
+                    crate::gap::once(format_args!("render: the present's blit 0x00013d80: not placed ({cause})"));
+                    false
+                }
+            },
+        },
         None => false,
     };
     let display = latch(a, g)?;
@@ -208,19 +214,20 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "not placed (pass)")]
     fn a_blit_the_host_does_not_place_is_a_named_gap() {
         let mut g = guest();
         set_blit(&mut g);
-        let _ = present(&A, Some(refuse), &mut g);
+        assert!(!present(&A, Some(refuse), &mut g).unwrap().blit);
+        assert!(!crate::gap::once("render: the present's blit 0x00013d80: not placed (pass)"), "logged");
+        assert_eq!(counter(&g), 42, "the present still counts");
     }
 
     #[test]
-    #[should_panic(expected = "no host places it")]
     fn a_blit_with_no_host_is_a_named_gap() {
         let mut g = guest();
         set_blit(&mut g);
-        let _ = present(&A, None, &mut g);
+        assert!(!present(&A, None, &mut g).unwrap().blit);
+        assert!(!crate::gap::once("render: the present's blit 0x00013d80: no host places it"), "logged");
     }
 
     #[test]

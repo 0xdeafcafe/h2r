@@ -253,11 +253,11 @@ fn the_grid_is_built_before_the_gates() {
 
 /// An unmasked exception in the grid is a named gap.
 #[test]
-#[should_panic(expected = "water ocean grid: simd")]
-fn an_unmasked_grid_exception_is_unimplemented() {
+fn an_unmasked_grid_exception_is_a_gap() {
     // A zero raster: 0 / 0, with the invalid operation unmasked.
     let mut m = grid_mem([0; 4]);
-    run_with(&mut m, false, Recorder { mxcsr: 0x1f80 & !0x80, ..Recorder::new() });
+    let gap = crate::gap::catch(|| run_with(&mut m, false, Recorder { mxcsr: 0x1f80 & !0x80, ..Recorder::new() }));
+    assert_eq!(gap.unwrap_err(), "water ocean grid: simd");
 }
 
 /// The implementation's copy bit picks the copy, once a frame; the clear

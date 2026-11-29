@@ -130,8 +130,15 @@ fn stack(mem: &dyn GuestMemory, esp: u32, n: u32) -> Result<Vec<u32>, MemFault> 
 
 /// The glow through the host, on the view's target.
 pub fn glow(mem: &mut dyn GuestMemory, p: &Parameters, fp: Fp) {
-    host().glow(mem, p, fp).unwrap_or_else(|cause| unhandled(format!("glow: {cause}")));
-    GLOWS.fetch_add(1, Ordering::Relaxed);
+    match host().glow(mem, p, fp) {
+        Ok(_) => {
+            GLOWS.fetch_add(1, Ordering::Relaxed);
+        }
+        // A glow the host cannot draw is a gap: logged once, not drawn.
+        Err(cause) => {
+            crate::gap::once(format_args!("post: glow: {cause}"));
+        }
+    }
 }
 
 /// Where `0x0002d140` copies the call's four values (`0x0002d140..0x0002d16a`),
@@ -163,7 +170,11 @@ pub(crate) fn draw_effect(mem: &mut dyn GuestMemory, call: ScreenEffect, fp: Fp)
     for (i, v) in values.iter().enumerate() {
         mem.set_u32(SCREEN_VALUES + 4 * i as u32, *v).unwrap_or_else(|_| unhandled("screen effect values"));
     }
-    let ended = host().screen_effect(mem, call, fp).unwrap_or_else(|cause| unhandled(format!("screen effect: {cause}")));
+    let ended = host().screen_effect(mem, call, fp).unwrap_or_else(|cause| {
+        // A screen effect the host cannot draw is a gap: logged once, not drawn.
+        crate::gap::once(format_args!("post: screen effect: {cause}"));
+        false
+    });
     if ended {
         EFFECTS_ENDED.fetch_add(1, Ordering::Relaxed);
         u32::MAX

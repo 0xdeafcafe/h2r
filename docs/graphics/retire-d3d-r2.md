@@ -114,7 +114,7 @@ The modelled bodies do not run:
 
 | Body | Made by |
 |---|---|
-| particle walk `0x00175610` | [`native_particle_walk`](native-particles.md#walking-a-systems-particles) answers the whole walk and a refusal panics by name (`particle walk ... refused: <name>`); the callback `0x00224550` and the emitter never run |
+| particle walk `0x00175610` | [`native_particle_walk`](native-particles.md#walking-a-systems-particles) answers the whole walk and a refusal is a gap, logged once by name (`particle walk ... refused: <name>`), the walk drawing no particles; the callback `0x00224550` and the emitter never run |
 | contrail builder `0x00042cf0` | the ribbon from `contrail_ribbon` written at its first argument, its writes, AL; `ret 0xc`. The polygon handler draws it by the native effect path |
 
 The handlers' material setups run unless [R2's materials](#r2s-materials)

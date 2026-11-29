@@ -246,11 +246,13 @@ pub fn begin(mem: &dyn GuestMemory, present: Option<&Arc<dyn PresentObserver>>) 
 /// blended layers. The frame graph clears the whole frame once, so the
 /// first game view sets the colour and every later one must clear to the
 /// same. A view without a clear, or one whose colour differs (split
-/// screen with another fog or sky), stops the frame by name.
+/// screen with another fog or sky), is a gap logged once: the frame keeps
+/// the clear it has.
 fn set_game_clear(builder: &mut SceneBuilder, key: ViewKey, clear: Option<[f32; 4]>) {
     let view = key.view;
     let Some(clear) = clear else {
-        panic!("one_frame: game view {view} has no clear (context +8 0)");
+        crate::gap::once(format_args!("one_frame: game view {view} has no clear (context +8 0)"));
+        return;
     };
     let scene = builder.scene().expect("one_frame: game scene is closed");
     let first = scene.views.iter().all(|v| v.key.kind != ViewKind::Game);
@@ -259,9 +261,9 @@ fn set_game_clear(builder: &mut SceneBuilder, key: ViewKey, clear: Option<[f32; 
         let set = builder.set_clear_colour(clear);
         set.expect("one_frame: game scene is closed");
     } else if held != Some(clear) {
-        panic!(
+        crate::gap::once(format_args!(
             "one_frame: game view {view} clears to {clear:?}, the frame to {held:?}: per-view clears"
-        );
+        ));
     }
 }
 
@@ -958,22 +960,31 @@ mod tests {
     }
 
     /// The frame graph clears once per frame: split views that clear to
-    /// different colours stop the frame by name.
+    /// different colours are a gap, and the first clear stays.
     #[test]
-    #[should_panic(expected = "per-view clears")]
-    fn split_views_with_other_clears_stop_the_frame() {
+    fn split_views_with_other_clears_keep_the_first() {
         let mut b = SceneBuilder::default();
         b.begin(SceneId::default());
         set_game_clear(&mut b, game(0), Some(GREY));
         b.open_view(game(0), camera()).unwrap();
         set_game_clear(&mut b, game(1), Some([0.0, 0.0, 0.0, 0.0]));
+        assert_eq!(b.scene().unwrap().clear_colour, Some(GREY));
+        assert!(
+            !crate::gap::once(format_args!(
+                "one_frame: game view 1 clears to {:?}, the frame to {:?}: per-view clears",
+                [0.0f32, 0.0, 0.0, 0.0],
+                Some(GREY)
+            )),
+            "logged"
+        );
     }
 
     #[test]
-    #[should_panic(expected = "has no clear")]
-    fn a_game_view_without_a_clear_stops_the_frame() {
+    fn a_game_view_without_a_clear_is_a_gap() {
         let mut b = SceneBuilder::default();
         b.begin(SceneId::default());
         set_game_clear(&mut b, game(0), None);
+        assert_eq!(b.scene().unwrap().clear_colour, None);
+        assert!(!crate::gap::once("one_frame: game view 0 has no clear (context +8 0)"), "logged");
     }
 }

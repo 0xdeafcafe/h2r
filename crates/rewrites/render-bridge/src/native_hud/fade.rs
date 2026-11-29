@@ -239,7 +239,11 @@ pub(super) fn enter(c: &mut Call<'_>) -> TransferAbi {
         Err(cause) => unimplemented!("fade: {cause}"),
     };
     let size = target(&*rt.memory());
-    let planned = plan(&fade, size).unwrap_or_else(|cause| unimplemented!("fade: {cause}"));
+    // A fade the plan cannot make is a gap, logged once: it draws nothing.
+    let planned = plan(&fade, size).unwrap_or_else(|cause| {
+        crate::gap::once(format_args!("fade: {cause}"));
+        Overlay::new(size)
+    });
     let out = c.ret(0).unwrap_or_else(|_| unimplemented!("fade: return"));
     {
         let mut mem = rt.memory();

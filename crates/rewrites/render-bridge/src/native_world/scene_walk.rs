@@ -36,7 +36,9 @@ pub(super) fn install(b: &mut Builder) {
                 world_walk::publish(&mut *m, vis, walk, c.cpu.mxcsr, c.cpu.x87.control)
             };
             let Some(sections) = visited else {
-                unimplemented!("world walk: the {walk:?} record walk does not publish (rounding mode or visibility)");
+                // A gap: the walk's sections draw as nothing.
+                crate::gap::once(format_args!("world walk: the {walk:?} record walk does not publish (rounding mode or visibility)"));
+                return c.ret(cleanup).map(Flow::Return);
             };
             Stage::World.count(Metric::WalkSections, u64::from(sections));
             c.ret(cleanup).map(Flow::Return)
@@ -57,7 +59,10 @@ pub(super) fn install(b: &mut Builder) {
                 world_walk::publish_slice(&mut *m, vis, walk, c.cpu.mxcsr, c.cpu.x87.control, Some(index))
             });
             let Some(sections) = sections else {
-                unimplemented!("world walk: the {walk:?} resident row {index} does not publish");
+                // A gap: the row draws as nothing.
+                crate::gap::once(format_args!("world walk: the {walk:?} resident row {index} does not publish"));
+                c.cpu.esp = c.cpu.esp.wrapping_add(8);
+                return Ok(Flow::Return(runtime::TransferAbi::resume(resume)));
             };
             (resume, sections)
         };

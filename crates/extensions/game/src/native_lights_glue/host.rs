@@ -105,20 +105,26 @@ impl Glue {
             // with no caster it draws unshadowed, as the passes drop the
             // shadow byte (`0x0003119b`).
             if light.shadowed() {
-                let draw = render_bridge::native_lights::chosen::ready(light, true)
-                    .unwrap_or_else(|| panic!("one_frame: light {:#x} constants or animated gel", light.handle));
+                let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
+                    render_bridge::gap::once(format_args!("one_frame: light {:#x} constants or animated gel", light.handle));
+                    continue;
+                };
                 let view = (clusters, placements);
                 if scene_drawn(self.shadowed_light(mem, &ready, light, &draw, view)) != Some(false) {
                     continue;
                 }
             }
-            let draw = render_bridge::native_lights::chosen::ready(light, false)
-                .unwrap_or_else(|| panic!("one_frame: light {:#x} constants or animated gel", light.handle));
+            let Some(draw) = render_bridge::native_lights::chosen::ready(light, false) else {
+                render_bridge::gap::once(format_args!("one_frame: light {:#x} constants or animated gel", light.handle));
+                continue;
+            };
             let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None));
         }
         for light in host_lights {
-            let draw = render_bridge::native_lights::host::constants(mem, light, fpu)
-                .expect("one_frame: host light constants");
+            let Some(draw) = render_bridge::native_lights::host::constants(mem, light, fpu) else {
+                render_bridge::gap::once(format_args!("one_frame: host light {:#x} constants", light.handle));
+                continue;
+            };
             let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None));
         }
         // E3's own lights: the lit ones the guest did not draw, unshadowed,
@@ -286,7 +292,7 @@ impl Glue {
         if groups.casters.is_empty() {
             return Ok(false);
         }
-        let (projection, map) = shadow::projection(scene);
+        let (projection, map) = shadow::projection(scene).map_err(Keep::Unsupported)?;
         let resolve = |layer: usize, parts: &shadow::LayerParts, gel: Option<u32>| -> Result<Vec<Planned>, Keep> {
             let mut out = world.resolve_shadow_parts(layer, parts.world.clone(), gel)?;
             for &(imp, k) in &parts.objects {

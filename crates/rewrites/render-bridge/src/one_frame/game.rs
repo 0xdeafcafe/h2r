@@ -37,12 +37,12 @@ const LAST_FORWARD: u32 = 0x0048_5b14;
 const CAMERA_FORWARD: u32 = camera::RENDER_CAMERA + 0xc;
 
 /// `0x00025820` for a game record. The texture camera's extra view is
-/// not built; a requested one stops the frame by name. Unless the
+/// not built; a requested one is a gap, logged once by name. Unless the
 /// cinematic byte holds it, the camera is cleared for the next frame.
 pub(super) fn texture_camera(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     let object = m.u32(TEXTURE_CAMERA)?;
     if m.u32(SCENARIO)? != 0 && object != u32::MAX && object != 0 {
-        unimplemented!("one_frame: the texture camera view (object {object:#010x})");
+        crate::gap::once(format_args!("one_frame: the texture camera view (object {object:#010x})"));
     }
     let cinematic = m.u32(CINEMATIC)?;
     if cinematic == 0 || m.u8(cinematic + 5)? == 0 {
@@ -319,12 +319,12 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "the texture camera view")]
-    fn a_requested_texture_camera_stops_the_frame() {
+    fn a_requested_texture_camera_is_a_gap() {
         let mut mem = frame_memory();
         mem.set_u32(SCENARIO, 0x1000).unwrap();
         mem.set_u32(TEXTURE_CAMERA, 0xe123_0004).unwrap();
-        let _ = texture_camera(&mut mem);
+        assert!(texture_camera(&mut mem).is_ok());
+        assert!(!crate::gap::once("one_frame: the texture camera view (object 0xe1230004)"), "logged");
     }
 
     #[test]

@@ -180,10 +180,12 @@ impl Glue {
             // MapState and its loader are the job token's only owners.
             // Publication becomes visible on the following frame.
             if state.published.is_none() && Arc::strong_count(&state.job) == 1 {
-                panic!(
+                // A gap: the objects draw as nothing on this map.
+                render_bridge::gap::once(format_args!(
                     "one_frame: object loader for {} finished without resident models",
                     state.name
-                );
+                ));
+                return;
             }
             state.check_held_back("object models");
             render_bridge::map_load::not_resident(
@@ -347,9 +349,10 @@ impl Glue {
         let mut passes = Vec::new();
         {
             let lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-            let lit = lit
-                .as_ref()
-                .expect("one_frame: mounted object geometry unavailable");
+            let Some(lit) = lit.as_ref() else {
+                render_bridge::gap::once("one_frame: mounted object geometry unavailable");
+                return;
+            };
             for layer in ITEM_LAYERS {
                 let of_layer: Vec<usize> = (0..candidates.len())
                     .filter(|&i| candidates[i].layer == layer)
@@ -426,9 +429,10 @@ impl Glue {
         let mut layered: Vec<(u8, Vec<(u32, PlannedDraw)>, Vec<usize>)> = Vec::new();
         {
             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-            let lit = lit
-                .as_mut()
-                .expect("one_frame: mounted object geometry unavailable");
+            let Some(lit) = lit.as_mut() else {
+                render_bridge::gap::once("one_frame: mounted object geometry unavailable");
+                return;
+            };
             // While the cinematic's reflection tint is set, a reflective
             // model draws from the variant built for it.
             let tint = crate::h1_cinematics::reflection_tint(mem);
@@ -593,9 +597,13 @@ fn fade_rows(
         return None;
     }
     // The guest's MXCSR: nearest, every exception masked.
-    let rows = faded_rows(mem, fade, &[u32::MAX; 32], 0x1f80).unwrap_or_else(|| {
-        panic!("one_frame: object {:#x} fade {fade}: its stipple pattern differs between x87 modes", owner.0)
-    });
+    let Some(rows) = faded_rows(mem, fade, &[u32::MAX; 32], 0x1f80) else {
+        render_bridge::gap::once(format_args!(
+            "one_frame: object {:#x} fade {fade}: its stipple pattern differs between x87 modes",
+            owner.0
+        ));
+        return None;
+    };
     (rows != [u32::MAX; 32]).then_some(rows)
 }
 
