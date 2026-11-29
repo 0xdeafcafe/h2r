@@ -1015,7 +1015,7 @@ pub struct SceneLateRecord {
 }
 
 /// A view's post passes in a sealed scene.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ScenePostRecord {
     /// `render_screen_effects`' two stack bytes.
     pub colour: bool,
@@ -1029,6 +1029,27 @@ pub struct ScenePostRecord {
     pub colour_pass: bool,
     /// Screen effects drawn under the call.
     pub effects: u32,
+    /// Every screen-effect entry of the scenario, drawn or not: its
+    /// function indices, the functions' state inputs and their values
+    /// (`engine::screen_effects::entries`). An entry draws when either
+    /// value is not 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub functions: Vec<ScenePostFunction>,
+}
+
+/// One scenario screen-effect entry's functions in a sealed scene.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct ScenePostFunction {
+    /// The entry's index in the scenario's screen-effect block.
+    pub entry: u32,
+    /// Its `egor` tag datum (`u32::MAX` for none).
+    pub datum: u32,
+    /// Its two function indices (65535 for none).
+    pub indices: [u16; 2],
+    /// The functions' state inputs (`[0x004e6740]` entry `+4`).
+    pub inputs: [f32; 2],
+    /// The functions' values (`0x00134fc0`), 0 for no function.
+    pub values: [f32; 2],
 }
 
 /// The counter prefix of a sealed frame's stage census: `frame_stage_<name>`
@@ -1327,6 +1348,27 @@ mod tests {
         assert_eq!(v["post"]["effects"], 1);
         assert!(v.get("water").is_none());
         assert_eq!(serde_json::from_value::<SceneViewRecord>(v).unwrap(), r);
+    }
+
+    #[test]
+    fn a_posts_entry_functions_print_their_indices_inputs_and_values() {
+        let none = serde_json::to_value(ScenePostRecord::default()).unwrap();
+        assert!(none.get("functions").is_none());
+        let post = ScenePostRecord {
+            screen_effects: 1,
+            functions: vec![ScenePostFunction {
+                entry: 0,
+                datum: 0xe432_0212,
+                indices: [3, u16::MAX],
+                inputs: [0.5, 0.0],
+                values: [0.25, 0.0],
+            }],
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&post).unwrap();
+        assert_eq!(v["functions"][0]["indices"], serde_json::json!([3, 65535]));
+        assert_eq!(v["functions"][0]["values"], serde_json::json!([0.25, 0.0]));
+        assert_eq!(serde_json::from_value::<ScenePostRecord>(v).unwrap(), post);
     }
 
     #[test]

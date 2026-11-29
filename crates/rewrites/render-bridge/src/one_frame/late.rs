@@ -71,8 +71,20 @@ pub(super) fn draw(
             .expect("one_frame: flare visibility read");
     }
     let float = fp;
-    let post = scene_extract::late::post(&Mem(mem), late, colour)
+    let mut post = scene_extract::late::post(&Mem(mem), late, colour)
         .expect("one_frame: post scene parameters");
+    // Diagnostic only (render.scene): an unreadable entry reads as none.
+    post.functions = screen_effects::entries(mem, fp.mxcsr, fp.x87_control)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|e| frame_scene::PostFunction {
+            entry: e.entry,
+            datum: e.datum,
+            indices: e.functions,
+            inputs: e.inputs,
+            values: e.values,
+        })
+        .collect();
     let args = if colour {
         colour_pass::arguments(mem, fp.mxcsr, fp.x87_control).expect("one_frame: glow arguments")
     } else {

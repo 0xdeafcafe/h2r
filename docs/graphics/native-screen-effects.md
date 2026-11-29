@@ -49,6 +49,7 @@ No guest body runs: `native_post::screen_effect` is the call (`implement`), and 
 - `function_value` (`0x00134fc0` and `0x00134fe0`) is the state's input plus its `+0x1c`. Without a parent (`+0x16` -1 or past the count) it is the function through `0x0013bb90`, its output range unless a flag in `0xf0`. With one (itself without a parent, else 0) it is the parent's value times its own raw value, then its range.
 - `full_screen_single_view` (`0x00022710`): the viewport `0x00485648` is 0, 0, 480, 640 and at most one view `[0x004ba04c]`.
 - `gated`, `corners` and `drawn` are the loop: each entry's datum and four values.
+- `entries` lists every entry, drawn or not, with its function indices, the functions' state inputs and their values. `render.scene` prints them as the view's `post.functions` ([agent-api-render-checks.md](../runtime/agent-api-render-checks.md)), so an entry that does not draw shows which function value was 0 and what input it read.
 
 Tests: unit tests, and `engine/tests/screen_effects_differential.rs` (`0x00134fc0` over random functions of every type with parents, and the loop from `0x000139ba` with `0x0002d140` stubbed, against the lifted original, bit for bit).
 
