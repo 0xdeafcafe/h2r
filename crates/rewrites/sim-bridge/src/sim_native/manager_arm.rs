@@ -29,9 +29,9 @@ pub(super) fn run(
         manager::run(cpu, &mut ctx.memory(), pc)
     };
     let Some(transfer) = transfer? else {
-        let caller = ctx.memory().u32(cpu.esp).ok();
-        let first_arg = ctx.memory().u32(cpu.esp.wrapping_add(4)).ok();
-        super::segment_declined(name, cpu, pc, caller, first_arg);
+        let mem = ctx.memory();
+        let stack = super::stack_words(|at| mem.u32(at).ok(), cpu.esp);
+        super::segment_declined(name, cpu, pc, stack);
     };
     arm::answered(pc);
     Ok(transfer)
