@@ -21,7 +21,7 @@
 //!  0x8bbd0  read     the same back, into 0x80-byte entries (control kind 9, state kind 10)
 //!  0xaaef0 / 0xab2f0   the control record's write / read (+ validate 0xab510)
 //!  0xab7f0 / 0xab960   the state record's write / read (+ validate 0xab9f0)
-//!  0xab5e0 / 0xab700   the effect code's write / read
+//!  0xab5e0 / 0xab700   the effect code's write / read ([`crate::aim`])
 //! ```
 //!
 //! The control record is 0x34 bytes: yaw (13 bits, `0..2 pi`), pitch (12
@@ -40,6 +40,7 @@
 // The comparisons are retail's: a NaN falls on the side `!(a > b)` says.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use crate::aim::{self, Aim};
 use crate::object::Refusal;
 use crate::quantize::fistp;
 use crate::range::low_bits;
@@ -53,7 +54,7 @@ use crate::vector::{read_magnitude_vector, read_orientation, write_magnitude_vec
 pub const SLOTS: usize = 32;
 /// The candidate client id this client's candidates carry.
 pub const CLIENT_ID: u32 = 3;
-/// No entity or effect id.
+/// No entity id.
 pub const NONE: u32 = u32::MAX;
 /// The entry kinds `0x8bbd0` stamps on what it reads (`+0x42`, `+0x4a`).
 pub const KIND_CONTROL: u16 = 9;
@@ -71,9 +72,8 @@ const TWO_PI: f32 = f32::from_bits(0x40c9_0fdb);
 /// `0x45df54`: 1 / 8191; `0x45dd44`: 1 / 4095.
 const INV_YAW: f32 = f32::from_bits(0x3900_0400);
 const INV_PITCH: f32 = f32::from_bits(0x3980_0801);
-/// `0x45dc6c`: 1 / 30; `0x45dd34`: 1 / 15.
+/// `0x45dc6c`: 1 / 30.
 const INV_30: f32 = f32::from_bits(0x3d08_8889);
-const INV_15: f32 = f32::from_bits(0x3d88_8889);
 /// `0x45dbf8`.
 const FIFTEEN: f32 = 15.0;
 /// `0x45dc70`: the tolerance of the unit and perpendicular checks.
@@ -87,23 +87,6 @@ const MAX_ANGULAR_SQ: f32 = 900.0;
 const MIN_LENGTH: f32 = f32::from_bits(0x3cf5_c28f);
 /// The position grid's bits (`0xab7f0` passes 0x10).
 const POSITION_BITS: u32 = 16;
-
-/// The effect code (`0xab5e0`, `0xab700`): two 4-bit strengths, an entity
-/// and a 5-bit value.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EffectCode {
-    pub strength: [f32; 2],
-    pub id: u32,
-    /// `-1` when none.
-    pub extra: i32,
-}
-
-impl Default for EffectCode {
-    /// What `0xab2f0` and `0xab700` leave before they read.
-    fn default() -> Self {
-        Self { strength: [0.0; 2], id: NONE, extra: -1 }
-    }
-}
 
 /// The control record (`0x34` bytes).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,7 +104,7 @@ pub struct ControlRecord {
     /// `+0x18` to `+0x1c`; the fifth says an effect follows.
     pub flags: [bool; 5],
     /// `+0x20`.
-    pub effect: EffectCode,
+    pub effect: Aim,
     /// `+0x30` to `+0x32`.
     pub tail: [bool; 3],
 }
@@ -135,7 +118,7 @@ impl Default for ControlRecord {
             mask: 0,
             counts: [0; 4],
             flags: [false; 5],
-            effect: EffectCode::default(),
+            effect: Aim::default(),
             tail: [false; 3],
         }
     }
@@ -168,53 +151,6 @@ fn put(w: &mut Stream, field: &'static str, value: i64, limit: i64, bits: u32) {
     w.write_bits(low_bits(field, value, limit), bits);
 }
 
-// The effect code.
-
-/// `0xab5e0`: a present bit; if the code has a strength over 0 and an
-/// entity, the two strengths in 4 bits (`v * 15`, the one not over 0 sent as
-/// 0), the entity and a bit and 5 bits for the value.
-pub fn write_effect(w: &mut Stream, e: &EffectCode) {
-    let [a, b] = e.strength;
-    if !((a > 0.0 || b > 0.0) && e.id != NONE) {
-        w.write_bit(false);
-        return;
-    }
-    w.write_bit(true);
-    let a = if a > 0.0 { a } else { 0.0 };
-    let b = if b > 0.0 { b } else { 0.0 };
-    w.write_bits(fistp(a * FIFTEEN) as u32, 4);
-    w.write_bits(fistp(b * FIFTEEN) as u32, 4);
-    write_entity_id(w, e.id);
-    w.write_bit(e.extra != -1);
-    if e.extra != -1 {
-        put(w, "control.effect.extra", i64::from(e.extra), 0x20, 5);
-    }
-}
-
-fn strength(code: u32) -> f32 {
-    match code {
-        0 => 0.0,
-        15.. => 1.0,
-        v => ((15 - v) as f32 * 0.0 + v as f32) * INV_15,
-    }
-}
-
-/// `0xab700`: the code and whether it is good (the entity is not none).
-pub fn read_effect(r: &mut Stream) -> (EffectCode, bool) {
-    let mut e = EffectCode::default();
-    if !r.read_bit() {
-        return (e, true);
-    }
-    e.strength[0] = strength(r.read_bits(4));
-    e.strength[1] = strength(r.read_bits(4));
-    e.id = read_entity_id(r);
-    let good = e.id != NONE;
-    if r.read_bit() {
-        e.extra = r.read_bits(5) as i32;
-    }
-    (e, good)
-}
-
 // The control record.
 
 /// `0xaaef0`.
@@ -235,7 +171,7 @@ pub fn write_control(w: &mut Stream, c: &ControlRecord) {
         w.write_bit(f);
     }
     if c.flags[4] {
-        write_effect(w, &c.effect);
+        aim::write(w, &c.effect);
     }
     for f in c.tail {
         w.write_bit(f);
@@ -280,7 +216,7 @@ pub fn read_control(r: &mut Stream) -> (ControlRecord, bool) {
     }
     let mut good = true;
     if c.flags[4] {
-        let (e, ok) = read_effect(r);
+        let (e, ok) = aim::read(r);
         c.effect = e;
         good = ok;
     }
@@ -631,7 +567,7 @@ mod tests {
             mask: 5,
             counts: [3, 1, 2, 1],
             flags: [true, false, true, false, false],
-            effect: EffectCode::default(),
+            effect: Aim::default(),
             tail: [false, true, false],
         }
     }
@@ -660,20 +596,6 @@ mod tests {
         assert!((got.pitch - want.pitch).abs() < 2e-3);
         assert_eq!(got.axes, want.axes);
         assert_eq!((got.mask, got.counts, got.flags, got.tail), (want.mask, want.counts, want.flags, want.tail));
-    }
-
-    #[test]
-    fn the_effect_code_is_a_bit_when_absent_and_reads_back_when_present() {
-        let mut w = Stream::writer(16);
-        write_effect(&mut w, &EffectCode::default());
-        assert_eq!(w.pos, 1);
-        let e = EffectCode { strength: [1.0, 0.0], id: 12, extra: 7 };
-        let mut w = Stream::writer(16);
-        write_effect(&mut w, &e);
-        assert_eq!(w.pos, 1 + 4 + 4 + 14 + 1 + 5);
-        let (got, ok) = read_effect(&mut Stream::reader(w.bytes()));
-        assert!(ok);
-        assert_eq!((got.strength, got.id, got.extra), ([1.0, 0.0], 12, 7));
     }
 
     #[test]

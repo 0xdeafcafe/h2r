@@ -9,7 +9,8 @@
 
 use super::*;
 use sim_net::NetTuning;
-use sim_net::control::{self, Client, ControlRecord, EffectCode, Gathered, Manager, StateRecord};
+use sim_net::aim::{self, Aim};
+use sim_net::control::{self, Client, ControlRecord, Gathered, Manager, StateRecord};
 use sim_net::stream::Stream;
 
 const CLIENT: u32 = 0x0062_0000;
@@ -41,20 +42,21 @@ fn pick_id(rng: &mut Rng) -> u32 {
     }
 }
 
-fn gen_effect(rng: &mut Rng) -> EffectCode {
-    let s = |rng: &mut Rng| match rng.next() % 4 {
+fn gen_effect(rng: &mut Rng) -> Aim {
+    let strength = |rng: &mut Rng| match rng.next() % 4 {
         0 => 0.0,
         1 => -0.5,
         2 => (rng.next() % 16) as f32 / 15.0,
         _ => 1.5,
     };
-    EffectCode {
-        strength: [s(rng), s(rng)],
+    Aim {
+        x: strength(rng),
+        y: strength(rng),
         id: pick_id(rng),
-        extra: match rng.next() % 4 {
-            0 => -1,
-            1 => (rng.next() % 40) as i32,
-            _ => (rng.next() % 32) as i32,
+        value: match rng.next() % 4 {
+            0 => aim::NONE,
+            1 => rng.next() % 40,
+            _ => rng.next() % 32,
         },
     }
 }
@@ -98,11 +100,11 @@ fn gen_state(rng: &mut Rng) -> StateRecord {
     }
 }
 
-fn put_effect(ram: &mut FlatMemory, at: u32, e: &EffectCode) {
-    put_u32(ram, at, e.strength[0].to_bits());
-    put_u32(ram, at + 4, e.strength[1].to_bits());
+fn put_effect(ram: &mut FlatMemory, at: u32, e: &Aim) {
+    put_u32(ram, at, e.x.to_bits());
+    put_u32(ram, at + 4, e.y.to_bits());
     put_u32(ram, at + 8, e.id);
-    put_u32(ram, at + 0xc, e.extra as u32);
+    put_u32(ram, at + 0xc, e.value);
 }
 
 fn put_control(ram: &mut FlatMemory, at: u32, c: &ControlRecord) {
@@ -120,11 +122,12 @@ fn put_control(ram: &mut FlatMemory, at: u32, c: &ControlRecord) {
     put(ram, at + 0x30, &c.tail.map(u8::from));
 }
 
-fn read_effect_ram(ram: &mut FlatMemory, at: u32) -> EffectCode {
-    EffectCode {
-        strength: [f32::from_bits(word(ram, at)), f32::from_bits(word(ram, at + 4))],
+fn read_effect_ram(ram: &mut FlatMemory, at: u32) -> Aim {
+    Aim {
+        x: f32::from_bits(word(ram, at)),
+        y: f32::from_bits(word(ram, at + 4)),
         id: word(ram, at + 8),
-        extra: word(ram, at + 0xc) as i32,
+        value: word(ram, at + 0xc),
     }
 }
 
@@ -179,46 +182,6 @@ fn same_state(a: &StateRecord, b: &StateRecord) -> bool {
 
 fn sized_stream(ram: &mut FlatMemory, size: usize, mode: u32) {
     stream_in(ram, &vec![0; size], mode);
-}
-
-#[test]
-fn the_effect_code_matches_the_lifted_one() {
-    let Some(image) = Image::get() else { return };
-    let mut rng = Rng(0x1d2c_3b4a_5968_7786);
-    for case in 0..400 {
-        let e = gen_effect(&mut rng);
-        let size = random_size(&mut rng);
-        let mut ram = image.ram.clone();
-        put_unit_world(&mut ram);
-        sized_stream(&mut ram, size, 1);
-        put_effect(&mut ram, OBJ, &e);
-        let mut range = |cpu: &mut Cpu, ram: &mut FlatMemory| ret(cpu, ram, 0);
-        // `0xab5e0`: eax the record, edi the stream.
-        let mut regs = [0; 8];
-        regs[0] = OBJ;
-        regs[7] = STREAM_AT;
-        run(0xab5e0, regs, &[], &mut ram, &mut [(RANGE_LOG, &mut range)]);
-        let mut w = Stream::writer(size);
-        control::write_effect(&mut w, &e);
-        assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, w.pos, "write case {case}: position");
-        assert_eq!(bytes_of(&mut ram, BUF, size), w.bytes(), "write case {case}: bytes");
-
-        // `0xab700`: esi the record, eax the stream; al the verdict.
-        let data = incoming(&mut rng, &mut |rng, w| control::write_effect(w, &gen_effect(rng)));
-        let mut ram = image.ram.clone();
-        put_unit_world(&mut ram);
-        stream_in(&mut ram, &data, 3);
-        put_effect(&mut ram, OBJ, &gen_effect(&mut rng));
-        let mut regs = [0; 8];
-        regs[0] = STREAM_AT;
-        regs[6] = OBJ;
-        let cpu = run(0xab700, regs, &[], &mut ram, &mut []);
-        let mut r = Stream::reader(&data);
-        let (want, ok) = control::read_effect(&mut r);
-        assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, r.pos, "read case {case}: position");
-        assert_eq!(read_effect_ram(&mut ram, OBJ), want, "read case {case}: fields");
-        assert_eq!(cpu.gpr[0] as u8 != 0, ok, "read case {case}: verdict");
-    }
 }
 
 #[test]
