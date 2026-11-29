@@ -887,13 +887,18 @@ impl Glue {
         let (scene, scene_view) = view.ok_or(ObjectWalk::Inputs)?;
         // Before the call the cache is the one the layer setup clears.
         let cached = if before { Some(0) } else { None };
-        let draws = plan_walk(&models, mem, scene, scene_view, first, run, cached, before)?;
-        let texaccum = sampled_texaccum(mem, draws.iter().any(|(_, draw)| draw.texaccum))
-            .map_err(|()| ObjectWalk::Inputs)?;
-        // The display's detail substitution, when one plans.
-        let draws = display_lod
-            .and_then(|lod| display::plan_lod(&models, mem, scene, scene_view, run, &draws, lod))
-            .unwrap_or(draws);
+        // The planning reads the objects of the run from the sim's pool
+        // (`render_bridge::sim_view`), not the guest's stale arena.
+        let (draws, texaccum) = render_bridge::sim_view::with_sim_owned(&*mem, |mem| {
+            let draws = plan_walk(&models, mem, scene, scene_view, first, run, cached, before)?;
+            let texaccum = sampled_texaccum(mem, draws.iter().any(|(_, draw)| draw.texaccum))
+                .map_err(|()| ObjectWalk::Inputs)?;
+            // The display's detail substitution, when one plans.
+            let draws = display_lod
+                .and_then(|lod| display::plan_lod(&models, mem, scene, scene_view, run, &draws, lod))
+                .unwrap_or(draws);
+            Ok::<_, ObjectWalk>((draws, texaccum))
+        })?;
         let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(u32::MAX);
         drop(planning);
         // The load the run was planned against, held to the push.

@@ -245,19 +245,23 @@ pub(crate) fn frame_objects(mem: &dyn GuestMemory, handles: &[u32]) -> Option<Ma
         return None;
     };
     crate::scene_step::with_builder(|scene| {
-        let markers = host.prepare_markers(mem, scene);
-        let kept;
-        let handles = if let Some(held) = markers.as_ref().and_then(|m| m.replaced) {
-            kept = handles.iter().copied().filter(|h| *h != held).collect::<Vec<_>>();
-            kept.as_slice()
-        } else {
-            handles
-        };
-        if !handles.is_empty() {
-            let lod = VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()).map_or(LodDetail::Retail, |setting| setting.display(mem));
-            host.frame_objects(mem, handles, lod, scene);
-        }
-        markers
+        // The markers and the objects read the sim's pool and players
+        // (`crate::sim_view`), not the guest's stale copies.
+        crate::sim_view::with_sim_owned(mem, |mem| {
+            let markers = host.prepare_markers(mem, scene);
+            let kept;
+            let handles = if let Some(held) = markers.as_ref().and_then(|m| m.replaced) {
+                kept = handles.iter().copied().filter(|h| *h != held).collect::<Vec<_>>();
+                kept.as_slice()
+            } else {
+                handles
+            };
+            if !handles.is_empty() {
+                let lod = VIEW_LOD.lock().unwrap_or_else(|e| e.into_inner()).map_or(LodDetail::Retail, |setting| setting.display(mem));
+                host.frame_objects(mem, handles, lod, scene);
+            }
+            markers
+        })
     })
 }
 
