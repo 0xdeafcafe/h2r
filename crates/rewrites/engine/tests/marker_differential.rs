@@ -1,23 +1,22 @@
-//! `b8d30`'s marker lookup against the lifted guest with the phase 1c
-//! kernel on: the register-level port (`sim_native::marker`) runs the
-//! entry, and `engine::sim_anim::markers` fills the records where the
-//! port would call `1d8f50`. Nothing is stubbed: the lifted side runs
-//! `b8d30`, `1d8f00`, `1d8f50`, `141e10` and `142a60` on the IR
-//! interpreter from the same state. Private XBE as the oracle, synthetic
-//! models.
+//! `b8d30`'s marker lookup against the lifted guest: the register-level
+//! port (`sim_native::marker`) is the whole entry (the parent resolver
+//! `b8ca0` and its test `10cf50`, the kernel `engine::sim_anim::markers`
+//! for `1d8f00` and `1d8f50`, the root-marker fill and the epilogue), and
+//! returns to its caller. Nothing is stubbed: the lifted side runs
+//! `b8d30`, `b8ca0`, `10cf50`, `1d8f00`, `1d8f50`, `141e10` and `142a60`
+//! on the IR interpreter from the same state. Private XBE as the oracle,
+//! synthetic models. The lifted bodies are this test's oracle only; no
+//! run executes them.
 //!
 //! The kernel replaces a whole subtree, so the comparison is final state,
 //! not the store transcript: guest memory outside the dead stack below
-//! the entry (the pushed arguments and the family's frames), the
+//! the entry (the pushed arguments and the family's frames), `ax`, the
 //! callee-saved registers, `esp`, the next pc, MXCSR and the x87 control,
 //! status and tag words. Each case runs on host lanes and on the scalar
 //! loop; both must match the guest. A declined call panics `anim marker:
-//! <reason>` in the port (no guest call runs); the test counts it and
-//! skips the comparison.
+//! <reason>` in the port; the test counts it and skips the comparison.
 //!
-//! This file is its own test binary (Cargo.toml): it flips the marker
-//! kernel's process-global switch on, which the stubbed port differential
-//! in the `it` binary needs off.
+//! This file is its own test binary (Cargo.toml).
 #![cfg(feature = "differential")]
 
 mod common;
@@ -28,7 +27,7 @@ use engine::sim_native as sim;
 use ir::interp::{self, Cpu};
 use lift::harness::HARNESS_EXIT;
 use lifted::cpu::to_interp as ir_cpu;
-use runtime::{CpuAbi, TransferAbi};
+use runtime::CpuAbi;
 use std::collections::{BTreeMap, BTreeSet};
 
 const STACK: u32 = 0x007f_f000;
@@ -116,10 +115,11 @@ impl interp::Memory for Ram<'_> {
     }
 }
 
-/// What the comparison covers: `ebx`, `esp`, `ebp`, `esi`, `edi`, the
-/// next pc, MXCSR, x87 control/status/tag.
-fn visible(c: &Cpu) -> [u32; 10] {
+/// What the comparison covers: `ax`, `ebx`, `esp`, `ebp`, `esi`, `edi`,
+/// the next pc, MXCSR, x87 control/status/tag.
+fn visible(c: &Cpu) -> [u32; 11] {
     [
+        c.gpr[0] & 0xffff,
         c.gpr[3],
         c.gpr[4],
         c.gpr[5],
@@ -285,8 +285,16 @@ fn case(rng: &mut Rng, n: u32, c: &mut CpuAbi, m: &mut Ram<'_>) -> bool {
     // at +0x4000, and a byte size the divide magic turns into a count.
     let mirror = rng.next() % 2 == 0;
     w(m, OBJECT, DEF_HANDLE);
-    w(m, OBJECT + 4, if mirror { 1 << 10 } else { 0 });
+    // Every other `cl`-clear case is an attached object (kind 3,
+    // `10cf50`'s flags) hosted by itself.
+    let attached = n % 3 == 0 && n % 2 == 1;
+    w(m, OBJECT + 4, u32::from(attached) | if mirror { 1 << 10 } else { 0 });
     w(m, OBJECT + 0x14, u32::MAX);
+    if attached {
+        m.store(OBJECT + 0xaa, &[3]);
+        m.store(OBJECT + 0x12c, &[1]);
+        w(m, OBJECT + 0x154, HANDLE);
+    }
     m.store(OBJECT + 0x114, &(0x34u16 * 5).to_le_bytes());
     m.store(OBJECT + 0x116, &((MATRICES - OBJECT) as u16).to_le_bytes());
     m.store(
@@ -320,7 +328,7 @@ fn case(rng: &mut Rng, n: u32, c: &mut CpuAbi, m: &mut Ram<'_>) -> bool {
     w(m, STACK + 0xc, capacity);
     *c = CpuAbi {
         eax: 0x1234_5678,
-        ecx: 1, // `cl` set: no parent resolution
+        ecx: u32::from(n % 3 != 0), // `cl` clear: the parent resolver runs
         edx: 0x2345_6789,
         ebx: OUT,
         esp: STACK,
@@ -340,12 +348,13 @@ fn case(rng: &mut Rng, n: u32, c: &mut CpuAbi, m: &mut Ram<'_>) -> bool {
     n % 11 != 10 // the model is present
 }
 
-/// Run the port on `(c, m)` and continue lifted from its transfer; then
-/// compare with the guest run from the entry. `false` when the kernel
+/// Run the port on `(c, m)`; then compare with the guest run from the
+/// entry. `false` when the kernel
 /// declined (the port panicked `anim marker: <reason>`; nothing to compare).
 fn check(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) -> bool {
     let mut reference: Option<(Cpu, Ram<'_>)> = None;
     let mut native = false;
+    let before = adapter::stats().native;
     for (simd, label) in [(true, "host lanes"), (false, "scalar")] {
         let (mut nc, mut nm) = (*c, m.clone());
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -359,9 +368,9 @@ fn check(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) -> bool {
                 return false;
             }
         };
-        // The kernel's handoff is the continuation at `b8ded`; anything
-        // else (the scan bail, the fallback) did not fill.
-        native = transfer == TransferAbi::resume(adapter::AFTER_MARKERS);
+        // The port returns to the harness exit, as the guest does.
+        assert_eq!(transfer.target_pc, HARNESS_EXIT, "{case} {label}: returns to the caller");
+        native = adapter::stats().native > before;
         let mut got = ir_cpu(&nc);
         oracle.run(&mut got, &mut nm, transfer.target_pc);
         let (guest_cpu, guest_mem) = reference.get_or_insert_with(|| {

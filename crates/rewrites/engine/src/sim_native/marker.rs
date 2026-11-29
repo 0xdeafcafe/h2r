@@ -1,177 +1,82 @@
+//! `b8d30`: a marker lookup, whole in Rust (docs/engine/markers.md). The
+//! parent resolver `b8ca0` and its attached test `10cf50` are read-only
+//! and run here; the scan and transform fill are the kernel in
+//! `sim_anim::markers`; the count test, the root-marker fill and the
+//! epilogue from `b8ded` run here too. No guest body of the family runs,
+//! and the entry returns to its caller, never into its own text.
 use super::*;
 use crate::function_eval::constant::ONE;
 use guest_layout::points::{OBJECTS, TAG_ENTRIES};
 
-pub const GUEST_CALLS: &[u32] = &[PARENT_OBJECT];
+/// No guest function is called: the lookup answers every call itself.
+pub const GUEST_CALLS: &[u32] = &[];
 
-const PARENT_OBJECT: u32 = 0x000b_8ca0;
-const AFTER_PARENT: u32 = 0x000b_8d48;
-const AFTER_FIND: u32 = 0x000b_8dd4;
+/// The parent chain's length bound. A cycle loops forever in retail; here
+/// it panics by name.
+const CHAIN: u32 = 4096;
+/// The immediate of `mov eax, imm` at `b8db7`: `floor(2^36 / 0x34) + 1`,
+/// the reciprocal the compiler divides the matrix bytes by `sizeof(matrix)`
+/// with. A constant, so no read of the image's text.
+const DIVISOR_RECIPROCAL: u32 = ((1u64 << 36) / 0x34 + 1) as u32;
+/// The capacity argument, `[esp + 28]` once the frame is built.
+const ROOT_CAPACITY_SLOT: u32 = 28;
 
-// The object may inherit markers from its parent. The parent resolver
-// tail-calls itself after replacing the argument in its caller's frame.
-fn parent(
-    c: &mut CpuAbi,
-    g: &mut impl Memory,
-) -> std::result::Result<Option<TransferAbi>, GuestFault> {
-    push(c, g, c.esi)?;
-    push(c, g, AFTER_PARENT)?;
-    for _ in 0..256 {
-        c.ecx = g.u32(OBJECTS.base)?;
-        c.edx = g.u32(at(c.ecx, 0x44))?;
-        for saved in [c.esi, c.edi] {
-            push(c, g, saved)?;
-        }
-        c.edi = g.u32(at(c.esp, 12))?;
-        c.esi = g.u32(at(c.edx, object_slot(c.edi) + 8))?;
-        c.eax = g.u32(at(c.esi, 20))?;
-        if c.eax != u32::MAX {
-            c.edx = g.u32(TAG_ENTRIES.base)?;
-            c.ecx = tag_data(g, c.edx, g.u32(c.esi)?)?;
-            let flags = g.u8(at(c.ecx, 2))? >> 4;
-            c.edx = low(c.edx, flags);
-            if flags & 1 != 0 {
-                c.edi = pop(c, g)?;
-                c.esi = pop(c, g)?;
-                g.set_u32(at(c.esp, 4), c.eax)?;
+/// `10cf50`: body `+0x12c` bit 0 set and bit 1 clear.
+fn attached(g: &impl Memory, objects: u32, handle: u32) -> std::result::Result<bool, GuestFault> {
+    let slots = g.u32(at(objects, 0x44))?;
+    let body = g.u32(at(slots, object_slot(handle) + 8))?;
+    let flags = g.u8(at(body, 0x12c))?;
+    Ok(flags & 1 != 0 && flags >> 1 & 1 == 0)
+}
+
+/// `b8ca0`: the object whose model holds the markers. A child whose
+/// definition inherits (definition `+2` bit 4) hands the lookup to its
+/// parent (body `+0x14`); an attached object (body `+4` bit 0, kind byte
+/// `+0xaa` of 2 to 4, `10cf50`) to the object at `+0x154`. The resolver
+/// tail-calls itself after replacing its argument; here that is the loop.
+fn owner(g: &impl Memory, mut handle: u32) -> std::result::Result<u32, GuestFault> {
+    let objects = g.u32(OBJECTS.base)?;
+    let tags = g.u32(TAG_ENTRIES.base)?;
+    for _ in 0..CHAIN {
+        let slots = g.u32(at(objects, 0x44))?;
+        let body = g.u32(at(slots, object_slot(handle) + 8))?;
+        let parent = g.u32(at(body, 20))?;
+        if parent != u32::MAX {
+            let definition = tag_data(g, tags, g.u32(body)?)?;
+            if g.u8(at(definition, 2))? >> 4 & 1 != 0 {
+                handle = parent;
                 continue;
             }
         }
-        if g.u8(at(c.esi, 4))? & 1 != 0 {
-            c.ecx = low(c.ecx, g.u8(at(c.esi, 0xaa))?);
-            c.eax = 1u32.wrapping_shl(c.ecx);
-            let bits = (c.eax as u8) & 0x1c;
-            if bits != 0 {
-                test_byte(c, bits);
-                c.ecx = c.edi;
-                const ATTACHED_OBJECT: u32 = 0x0010_cf50;
-                const AFTER_ATTACHED: u32 = 0x000b_8d0e;
-                return call(c, g, ATTACHED_OBJECT, AFTER_ATTACHED).map(Some);
+        if g.u8(at(body, 4))? & 1 != 0 {
+            let kind = g.u8(at(body, 0xaa))?;
+            if (1u32.wrapping_shl(u32::from(kind)) as u8) & 0x1c != 0 && attached(g, objects, handle)? {
+                return g.u32(at(body, 0x154));
             }
         }
-        c.eax = c.edi;
-        c.edi = pop(c, g)?;
-        c.esi = pop(c, g)?;
-        pop(c, g)?;
-        c.esp = at(c.esp, 4);
-        return Ok(None);
+        return Ok(handle);
     }
-    Ok(Some(TransferAbi::jump(PARENT_OBJECT)))
+    unimplemented!("anim marker: parent chain deeper than {CHAIN}")
 }
 
-// The search returns the first matching group index (or the sentinel).
-// Its caller passes that index and the node matrices to the model.
-fn lookup(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    push(c, g, AFTER_FIND)?;
-    c.eax = u32::MAX;
-    sub_flags(c, c.ecx, u32::MAX, 32);
-    if c.ecx != u32::MAX {
-        sub_flags(c, c.edi, u32::MAX, 32);
-        if c.edi != u32::MAX {
-            logic_flags(c, c.edi);
-            if c.edi != 0 {
-                c.edx = g.u32(TAG_ENTRIES.base)?;
-                c.ecx = tag_data(g, c.edx, c.ecx)?;
-                push(c, g, c.esi)?;
-                c.esi = g.u32(at(c.ecx, 88))?;
-                c.edx = 0;
-                logic_flags(c, c.esi);
-                if (c.esi as i32) > 0 {
-                    c.ecx = g.u32(at(c.ecx, 92))?;
-                    for _ in 0.. {
-                        if c.edx == 256 {
-                            const NEXT_GROUP: u32 = 0x001d_8f31;
-                            return Ok(TransferAbi::resume(NEXT_GROUP));
-                        }
-                        let name = g.u32(c.ecx)?;
-                        sub_flags(c, name, c.edi, 32);
-                        if name == c.edi {
-                            c.eax = c.edx;
-                            break;
-                        }
-                        c.edx = at(c.edx, 1);
-                        c.ecx = at(c.ecx, 12);
-                        sub_flags(c, c.edx, c.esi, 32);
-                        if c.edx == c.esi {
-                            break;
-                        }
-                    }
-                }
-                c.esi = pop(c, g)?;
-            }
-        }
-    }
-    pop(c, g)?;
-    c.edx = g.u16(at(c.esp, 32))? as i16 as u32;
-    c.ecx = g.u32(at(c.esp, 12))?;
-    for arg in [c.edx, c.ebx, c.ecx] {
-        push(c, g, arg)?;
-    }
-    c.ecx = g.u32(at(c.esp, 28))?;
-    for arg in [c.ebp, 0, c.esi] {
-        push(c, g, arg)?;
-    }
-    const MODEL_MARKERS: u32 = 0x001d_8f50;
-    const AFTER_MARKERS: u32 = 0x000b_8ded;
-    call(c, g, MODEL_MARKERS, AFTER_MARKERS)
+/// The epilogue `b8ecc` with the count in `bp`: restore the saved
+/// registers, `ax` the count, `ret 12`.
+fn leave(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    c.edi = pop(c, g)?;
+    c.esi = pop(c, g)?;
+    c.eax = (c.eax & 0xffff_0000) | (c.ebp & 0xffff);
+    c.ebp = pop(c, g)?;
+    add_flags(c, c.esp, 8);
+    c.esp = at(c.esp, 8);
+    ret(g, c, 12)
 }
 
-/// Select the model and its node matrices for a marker lookup. When the
-/// model is absent, produce the object's root marker, including mirroring.
-pub fn transforms(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    c.esp = c.esp.wrapping_sub(8);
-    for saved in [c.ebp, c.esi] {
-        push(c, g, saved)?;
-    }
-    c.esi = g.u32(at(c.esp, 20))?;
-    c.ebp = 0;
-    test_byte(c, c.ecx as u8);
-    let saved = c.edi;
-    push(c, g, saved)?;
-    c.eax = c.esi;
-    if c.ecx as u8 == 0
-        && let Some(transfer) = parent(c, g)?
-    {
-        return Ok(transfer);
-    }
-    let sp = c.esp;
-    if c.eax != u32::MAX {
-        let objects = g.u32(OBJECTS.base)?;
-        let slots = g.u32(at(objects, 0x44))?;
-        let obj = g.u32(at(slots, object_slot(c.eax) + 8))?;
-        let tags = g.u32(TAG_ENTRIES.base)?;
-        let def = tag_data(g, tags, g.u32(obj)?)?;
-        let model = g.u32(at(def, 0x38))?;
-        if model != u32::MAX {
-            c.esi = at(obj, g.u16(at(obj, 0x11a))? as i16 as u32);
-            c.ebp = at(obj, g.u16(at(obj, 0x116))? as i16 as u32);
-            let model = tag_data(g, tags, model)?;
-            let bytes = g.u16(at(obj, 0x114))? as i16 as u32;
-            g.set_u8(at(sp, 12), ((g.u32(at(obj, 4))? >> 10) & 1) as u8)?;
-            // The compiler divides the byte count by sizeof(matrix).
-            // EAX retains the low half of the widening multiply on entry
-            // to the lookup. Recover its reciprocal from the instruction.
-            const DIVISOR_RECIPROCAL: u32 = 0x000b_8db7;
-            let wide = u64::from(bytes) * u64::from(g.u32(DIVISOR_RECIPROCAL)?);
-            c.eax = wide as u32;
-            c.ecx = g.u32(at(model, 4))?;
-            c.edi = g.u32(at(sp, 28))?;
-            let high = (wide >> 32) as u32;
-            c.edx = high >> 4;
-            let carry = (high >> 3) & 1;
-            flags(c, szp(c.edx) | carry, STATUS & !(0x800 | 0x10));
-            g.set_u32(at(sp, 16), c.edx)?;
-            g.set_u32(at(sp, 16), c.ecx)?;
-            // Phase 1c: the scan and the transform fill as one Rust call
-            // (engine::sim_anim::markers). The port's own path, with the
-            // guest `1d8f50`, runs only when the kernel is off; a decline
-            // panics.
-            if let Some(transfer) = crate::sim_anim::markers::run(c, g)? {
-                return Ok(transfer);
-            }
-            return lookup(c, g);
-        }
-    }
+/// `b8df8`: no marker was found, so the answer is the object's own root
+/// frame at `ebx`: identity matrices, then the object's node matrix
+/// (negated on the left column when the object is mirrored). The object is
+/// the entry's argument, not the resolved owner.
+fn root(c: &mut CpuAbi, g: &mut impl Memory, sp: u32) -> Result {
+    c.esi = g.u32(at(sp, 24))?;
     let objects = g.u32(OBJECTS.base)?;
     let slots = g.u32(at(objects, 0x44))?;
     let one = g.u32(ONE)?;
@@ -209,7 +114,7 @@ pub fn transforms(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
             g.set_u32(at(c.ebx, offset), v)?;
         }
     }
-    c.eax = g.u32(at(sp, 28))?;
+    c.eax = g.u32(at(sp, ROOT_CAPACITY_SLOT))?;
     c.eax = if c.eax == 0 { 1 } else { c.eax & 0xffff_0000 };
     c.ecx = 0;
     c.edi = pop(c, g)?;
@@ -218,4 +123,137 @@ pub fn transforms(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     add_flags(c, c.esp, 8);
     c.esp = at(c.esp, 8);
     ret(g, c, 12)
+}
+
+/// Select the model and its node matrices for a marker lookup. When the
+/// model is absent, produce the object's root marker, including mirroring.
+pub fn transforms(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    c.esp = c.esp.wrapping_sub(8);
+    for saved in [c.ebp, c.esi] {
+        push(c, g, saved)?;
+    }
+    c.esi = g.u32(at(c.esp, 20))?;
+    c.ebp = 0;
+    test_byte(c, c.ecx as u8);
+    let saved = c.edi;
+    push(c, g, saved)?;
+    c.eax = c.esi;
+    if c.ecx as u8 == 0 {
+        c.eax = owner(g, c.esi)?;
+    }
+    let sp = c.esp;
+    if c.eax != u32::MAX {
+        let objects = g.u32(OBJECTS.base)?;
+        let slots = g.u32(at(objects, 0x44))?;
+        let obj = g.u32(at(slots, object_slot(c.eax) + 8))?;
+        let tags = g.u32(TAG_ENTRIES.base)?;
+        let def = tag_data(g, tags, g.u32(obj)?)?;
+        let model = g.u32(at(def, 0x38))?;
+        if model != u32::MAX {
+            c.esi = at(obj, g.u16(at(obj, 0x11a))? as i16 as u32);
+            c.ebp = at(obj, g.u16(at(obj, 0x116))? as i16 as u32);
+            let model = tag_data(g, tags, model)?;
+            let bytes = g.u16(at(obj, 0x114))? as i16 as u32;
+            g.set_u8(at(sp, 12), ((g.u32(at(obj, 4))? >> 10) & 1) as u8)?;
+            // The compiler divides the byte count by sizeof(matrix).
+            // EAX retains the low half of the widening multiply on entry
+            // to the lookup.
+            let wide = u64::from(bytes) * u64::from(DIVISOR_RECIPROCAL);
+            c.eax = wide as u32;
+            c.ecx = g.u32(at(model, 4))?;
+            c.edi = g.u32(at(sp, 28))?;
+            let high = (wide >> 32) as u32;
+            c.edx = high >> 4;
+            let carry = (high >> 3) & 1;
+            flags(c, szp(c.edx) | carry, STATUS & !(0x800 | 0x10));
+            g.set_u32(at(sp, 16), c.edx)?;
+            g.set_u32(at(sp, 16), c.ecx)?;
+            // The scan `1d8f00` and the transform fill `1d8f50` as one
+            // Rust call (engine::sim_anim::markers); a decline panics.
+            let count = crate::sim_anim::markers::run(c, g)?;
+            // `b8ded`: `mov ebp, eax; test bp, bp; jne b8ecc`.
+            c.ebp = count;
+            logic_flags(c, count & 0xffff);
+            if count as u16 != 0 {
+                return leave(c, g);
+            }
+            return root(c, g, sp);
+        }
+    }
+    root(c, g, sp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runtime::Guest;
+    use runtime::guest::Permissions;
+
+    const HEADER: u32 = 0x0050_0000;
+    const SLOTS: u32 = 0x0050_1000;
+    const TAGS: u32 = 0x0061_0000;
+    const DEF: u32 = 0x0061_1000;
+    const CHILD: u32 = 0x0060_0000;
+    const PARENT: u32 = 0x0060_1000;
+    const ATTACHED: u32 = 0x0060_2000;
+    const CHILD_HANDLE: u32 = 4;
+    const PARENT_HANDLE: u32 = 5;
+    const ATTACHED_HANDLE: u32 = 6;
+
+    fn world() -> Guest {
+        let mut g = Guest::new();
+        g.map_zeroed(0, 0x0080_0000, Permissions::RW).unwrap();
+        let word = |g: &mut Guest, a: u32, v: u32| g.set_u32(a, v).unwrap();
+        word(&mut g, OBJECTS.base, HEADER);
+        word(&mut g, HEADER + 0x44, SLOTS);
+        word(&mut g, TAG_ENTRIES.base, TAGS);
+        word(&mut g, TAGS + 16 + 8, DEF);
+        for (handle, body) in [(CHILD_HANDLE, CHILD), (PARENT_HANDLE, PARENT), (ATTACHED_HANDLE, ATTACHED)] {
+            word(&mut g, SLOTS + 12 * handle + 8, body);
+            word(&mut g, body, 1);
+            word(&mut g, body + 0x14, u32::MAX);
+        }
+        g
+    }
+
+    /// `b8ca0`: a child whose definition inherits hands the lookup to its
+    /// parent; one whose definition does not answers itself.
+    #[test]
+    fn an_inheriting_child_resolves_to_its_parent() {
+        let mut g = world();
+        g.set_u32(CHILD + 0x14, PARENT_HANDLE).unwrap();
+        g.set_u8(DEF + 2, 0x10).unwrap();
+        assert_eq!(owner(&g, CHILD_HANDLE).unwrap(), PARENT_HANDLE);
+        g.set_u8(DEF + 2, 0).unwrap();
+        assert_eq!(owner(&g, CHILD_HANDLE).unwrap(), CHILD_HANDLE);
+    }
+
+    /// `b8ca0` with `10cf50`: an attached object (body `+4` bit 0, kind 2
+    /// to 4) whose `+0x12c` has bit 0 set and bit 1 clear hands the lookup
+    /// to the object at `+0x154`; no other flags do.
+    #[test]
+    fn an_attached_object_resolves_to_its_host() {
+        let mut g = world();
+        g.set_u32(ATTACHED + 4, 1).unwrap();
+        g.set_u8(ATTACHED + 0xaa, 3).unwrap();
+        g.set_u32(ATTACHED + 0x154, CHILD_HANDLE).unwrap();
+        for (flags, answer) in [(1, CHILD_HANDLE), (3, ATTACHED_HANDLE), (0, ATTACHED_HANDLE), (2, ATTACHED_HANDLE)] {
+            g.set_u8(ATTACHED + 0x12c, flags).unwrap();
+            assert_eq!(owner(&g, ATTACHED_HANDLE).unwrap(), answer, "flags {flags}");
+        }
+        // A kind outside 2 to 4 is never attached.
+        g.set_u8(ATTACHED + 0x12c, 1).unwrap();
+        g.set_u8(ATTACHED + 0xaa, 5).unwrap();
+        assert_eq!(owner(&g, ATTACHED_HANDLE).unwrap(), ATTACHED_HANDLE);
+    }
+
+    /// A parent cycle loops forever in retail; here it panics by name.
+    #[test]
+    #[should_panic(expected = "anim marker: parent chain deeper than")]
+    fn a_parent_cycle_panics_by_name() {
+        let mut g = world();
+        g.set_u32(CHILD + 0x14, CHILD_HANDLE).unwrap();
+        g.set_u8(DEF + 2, 0x10).unwrap();
+        let _ = owner(&g, CHILD_HANDLE);
+    }
 }

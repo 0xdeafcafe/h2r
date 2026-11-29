@@ -71,10 +71,12 @@ limits and updates direction and angular velocity. First-person filters
 advance four seat axes and visit both weapon slots, including their motion
 tracks and idle timers.
 
-Each body resumes after a guest callee using the live guest frame. A declined
-segment panics, naming the body, the reason (`float` or `fault`) and the
-selector; no guest runs it. An image must
-export the entry and every return selector for that body.
+Each body resumes after a guest callee using the live guest frame, through a
+runner continuation (`port_callout::finish`) that re-enters the body at the
+return site it named. A declined segment panics, naming the body, the reason
+(`float` or `fault`) and the selector; no guest runs it. Every body replaces
+its guest body outright (`replaces_guest`, no resume site), so the image
+need export nothing of them and the lift leaves them out.
 
 The differential in
 `engine/tests/sim_physics_differential.rs` checks the transfer, CPU and memory

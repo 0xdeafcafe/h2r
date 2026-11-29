@@ -220,7 +220,6 @@ differential!(keyed_translation, ANIM_KEYED_TRANSLATION, codec_cases);
 differential!(unit_pose, SIM_UNIT_POSE, animation_cases);
 differential!(animation_stream, SIM_ANIMATION_STREAM, animation_cases);
 differential!(graph_resolve, SIM_GRAPH_RESOLVE, animation_cases);
-differential!(marker_transforms, SIM_MARKER_TRANSFORMS, animation_cases);
 differential!(mopp_ray, SIM_MOPP_RAY, traversal_cases);
 differential!(mopp_box, SIM_MOPP_BOX, traversal_cases);
 differential!(bsp_segment, COLLISION_BSP_SEGMENT, traversal_cases);
@@ -717,38 +716,6 @@ fn animation_cases(o: &mut Oracle<'_>) {
                 m.callbacks.insert(0x001c_6f60, (16, 0));
             },
             |c, m| sim::unit::pose(c, m),
-        );
-        o.case(
-            &points::SIM_MARKER_TRANSFORMS,
-            n,
-            |c, m| {
-                objects(m);
-                m.word(DEFINITION + 56, if n % 3 == 0 { u32::MAX } else { 3 });
-                m.store(OBJECT + 0x116, &0x480u16.to_le_bytes());
-                m.store(OBJECT + 0x114, &52u16.to_le_bytes());
-                for i in 0..13 {
-                    m.word(OBJECT + 0x480 + 4 * i, sample(n + i as usize, 56));
-                }
-                m.word(OBJECT + 4, if n % 2 == 0 { 1 << 10 } else { 0 });
-                m.word(MODEL + 0x200 + 88, 2);
-                m.word(MODEL + 0x200 + 92, MODEL + 0x300);
-                m.word(MODEL + 0x300, 7);
-                m.word(MODEL + 0x30c, 2);
-                if n % 6 == 2 {
-                    m.word(OBJECT + 20, HANDLE + 1);
-                    m.store(DEFINITION + 2, &[16]);
-                    m.word(B + 4 * 12 + 8, OBJECT + 0x800);
-                    m.word(OBJECT + 0x800, 2);
-                    m.word(OBJECT + 0x814, u32::MAX);
-                }
-                c.ecx = (n % 2) as u32;
-                c.ebx = OUT;
-                m.word(STACK + 4, HANDLE);
-                m.word(STACK + 8, (n % 4) as u32);
-                m.word(STACK + 12, 1);
-                m.callbacks.insert(0x001d_8f50, (24, (n % 2) as u32));
-            },
-            |c, m| sim::marker::transforms(c, m),
         );
         o.case(
             &points::SIM_ANIMATION_STREAM,

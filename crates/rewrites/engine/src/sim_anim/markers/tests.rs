@@ -1,18 +1,14 @@
 //! The adapter against the kernel called by hand on the same fixture
 //! (synthetic guest memory, no image): the port must deliver the same
-//! records, the count and the continuation, and a decline must leave the
-//! port exactly as it is with the kernel off. The port itself, and with
-//! it this path, is held equal to the lifted guest by
+//! records and the count, return to its caller (never into `b8d30`'s own
+//! text), and a decline must panic by name. The port itself, and with it
+//! this path, is held equal to the lifted guest by
 //! `tests/marker_differential.rs`.
 use super::*;
 use guest_layout::points::{OBJECTS, TAG_ENTRIES};
 use runtime::Guest;
 use runtime::guest::Permissions;
-use std::sync::Mutex;
-
-/// The kernel switch is process-global; the tests that flip it serialise
-/// on this lock so none of them runs another's setting.
-static SWITCH: Mutex<()> = Mutex::new(());
+use runtime::TransferAbi;
 
 const RAM: u32 = 0x0080_0000;
 const STACK: u32 = 0x007f_0000;
@@ -35,6 +31,8 @@ const DEF_HANDLE: u32 = 1;
 const MODEL_HANDLE: u32 = 2;
 const RENDER_HANDLE: u32 = 3;
 const NAME: u32 = 0x2a;
+/// The caller's return address in the fixture.
+const RETURN: u32 = 0x7000_0000;
 
 struct Rng(u64);
 
@@ -99,9 +97,6 @@ fn machine(w: &World) -> (CpuAbi, Guest) {
     let mut rng = Rng(w.seed * 0x9e37_79b9 + 1);
     let word = |g: &mut Guest, a: u32, v: u32| g.set_u32(a, v).unwrap();
 
-    // The divide-by-0x34 magic the port reads out of its own instruction
-    // stream at `0x0b8db7`: `floor(2^36 / 0x34) + 1`.
-    word(&mut g, 0x000b_8db7, ((1u64 << 36) / 0x34 + 1) as u32);
     word(&mut g, ONE, 1.0f32.to_bits());
     word(&mut g, SMALL, 1.0e-4f32.to_bits());
     word(&mut g, TWO, 2.0f32.to_bits());
@@ -161,7 +156,7 @@ fn machine(w: &World) -> (CpuAbi, Guest) {
             .unwrap();
     }
 
-    word(&mut g, STACK, 0x7000_0000);
+    word(&mut g, STACK, RETURN);
     word(&mut g, STACK + 4, HANDLE);
     word(&mut g, STACK + 8, NAME);
     word(&mut g, STACK + 0xc, w.capacity as u32);
@@ -240,24 +235,19 @@ fn reference(w: &World) -> Vec<Marker> {
     ::sim_anim::markers::model_markers(&k, &w.instances, &sel, &w.matrices, w.mirror).unwrap()
 }
 
-/// Run the port with the kernel on; the port must hand back the records,
-/// the count and the continuation at `b8ded`.
+/// Run the port: it returns to the caller with the records and the count
+/// in `ax`, the callee-saved registers as they came in, and the arguments
+/// popped. Nothing transfers into `b8d30`'s own text.
 fn fills(w: &World) {
-    let _guard = SWITCH.lock().unwrap();
-    set_enabled(true);
     let expected = reference(w);
     let (mut cpu, mut g) = machine(w);
+    let entry = cpu;
     let transfer = crate::sim_native::marker::transforms(&mut cpu, &mut g).unwrap();
-    set_enabled(false);
-    assert_eq!(transfer, TransferAbi::resume(AFTER_MARKERS));
-    assert_eq!(cpu.eax, expected.len() as u32);
-    // The guest call leaves the stack at `b8d30`'s own frame, and the
-    // callee-saved registers as the port set them for the call.
-    assert_eq!(cpu.esp, STACK - 0x14);
+    assert_eq!(transfer, TransferAbi::ret(RETURN));
+    assert_eq!(cpu.eax & 0xffff, expected.len() as u32);
+    assert_eq!(cpu.esp, STACK + 16);
     assert_eq!(cpu.ebx, OUT);
-    assert_eq!(cpu.ebp, MATRICES);
-    assert_eq!(cpu.esi, NODE_ARRAY);
-    assert_eq!(cpu.edi, NAME);
+    assert_eq!((cpu.ebp, cpu.esi, cpu.edi), (entry.ebp, entry.esi, entry.edi));
     for (n, m) in expected.iter().enumerate() {
         let at = OUT + ::sim_anim::markers::MARKER_BYTES as u32 * n as u32;
         let mut bytes = [0u8; ::sim_anim::markers::MARKER_BYTES];
@@ -276,16 +266,13 @@ fn a_fresh_mxcsr_fills_the_same_markers_and_sets_precision() {
     // 03a_oldmombasa: `anim marker: float`. Retail's SSE runs whatever the
     // MXCSR holds; here PE is not yet sticky, as after the guest's own
     // `ldmxcsr`. The records are the sticky run's and PE comes out set.
-    let _guard = SWITCH.lock().unwrap();
-    set_enabled(true);
     let w = populated(1);
     let expected = reference(&w);
     assert!(!expected.is_empty());
     let (mut cpu, mut g) = machine(&w);
     cpu.mxcsr = 0x1f80;
     let transfer = crate::sim_native::marker::transforms(&mut cpu, &mut g).unwrap();
-    set_enabled(false);
-    assert_eq!(transfer, TransferAbi::resume(AFTER_MARKERS));
+    assert_eq!(transfer, TransferAbi::ret(RETURN));
     assert_eq!(cpu.mxcsr, 0x1fa0);
     for (n, m) in expected.iter().enumerate() {
         let at = OUT + ::sim_anim::markers::MARKER_BYTES as u32 * n as u32;
@@ -328,22 +315,16 @@ fn a_model_without_groups_fills_nothing() {
     fills(&w);
 }
 
-/// A declined call panics `anim marker: <reason>` at the port; no guest
-/// `1d8f50` call runs.
+/// A declined call panics `anim marker: <reason>` at the port.
 fn declines(w: &World, edit: impl Fn(&mut CpuAbi, &mut Guest), why: Decline) {
-    let _guard = SWITCH.lock().unwrap();
-    set_enabled(true);
     let (mut cpu, mut g) = machine(w);
     edit(&mut cpu, &mut g);
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _ = crate::sim_native::marker::transforms(&mut cpu, &mut g);
     }));
-    set_enabled(false);
     let message = panic.expect_err("a decline panics").downcast_ref::<String>().cloned().unwrap_or_default();
     assert!(message.ends_with(&format!("anim marker: {}", why.name())), "{why:?}: {message}");
 }
-
-const MODEL_MARKERS: u32 = 0x001d_8f50;
 
 #[test]
 fn calls_off_the_fast_path_decline_untouched() {
@@ -384,18 +365,28 @@ fn calls_off_the_fast_path_decline_untouched() {
     declines(&w, |c, _| c.ebx = INSTANCES_AT + 8, Decline::Alias);
 }
 
+/// A call that finds no marker answers the root frame itself and returns
+/// to its caller: `b8ded` falls into `b8df8` in Rust, not in the guest.
 #[test]
-fn the_switch_turns_the_kernel_off() {
-    let _guard = SWITCH.lock().unwrap();
-    let w = populated(9);
+fn a_call_with_no_marker_returns_the_root_frame_to_its_caller() {
+    let w = World {
+        groups: 0,
+        ..populated(10)
+    };
     let (mut cpu, mut g) = machine(&w);
-    set_enabled(false);
     let transfer = crate::sim_native::marker::transforms(&mut cpu, &mut g).unwrap();
-    assert_eq!(transfer, TransferAbi::call(MODEL_MARKERS, AFTER_MARKERS));
+    assert_eq!(transfer, TransferAbi::ret(RETURN));
+    assert_eq!(cpu.esp, STACK + 16);
+    // The root frame starts with a zero word and the identity matrix.
+    assert_eq!(g.u16(OUT).unwrap(), 0);
+    assert_eq!(g.u32(OUT + 4).unwrap(), 1.0f32.to_bits());
+    assert_eq!(g.u32(OUT + 108).unwrap(), 0);
+}
+
+/// The kernel counts one call in `stats`.
+#[test]
+fn a_fill_is_counted() {
     let was = stats().native;
-    set_enabled(true);
-    let (mut cpu, mut g) = machine(&w);
-    crate::sim_native::marker::transforms(&mut cpu, &mut g).unwrap();
-    set_enabled(false);
-    assert_eq!(stats().native, was + 1);
+    fills(&populated(9));
+    assert!(stats().native > was);
 }

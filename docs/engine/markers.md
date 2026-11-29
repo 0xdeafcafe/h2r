@@ -1,8 +1,10 @@
 # Marker transforms (`b8d30`'s lookup)
 
-Status: Partly built. The group scan `1d8f00` and the transform fill
-`1d8f50` run as one Rust call wherever the marker port runs; the unit
-pose, aim and first-person parts of phase 1c are not. Code:
+Status: Built. `b8d30` runs whole in Rust: the parent resolver `b8ca0` with
+its attached test `10cf50`, the group scan `1d8f00` and the transform fill
+`1d8f50` as one Rust call, the count test, the root-marker fill and the
+epilogue. No guest body of the family runs, so `b8d30`, `b8ca0`, `1d8f00`
+and `1d8f50` are left out of the lift. Code:
 `crates/rewrites/sim-anim/src/markers.rs` (`find_group`, `select`,
 `basis`, `model_markers`), `crates/rewrites/engine/src/sim_anim/markers.rs`
 (`run`, `fill`). Tests: `crates/rewrites/sim-anim/src/markers_tests.rs`,
@@ -16,10 +18,15 @@ Phase 1c of the [simulation rewrite](sim-rewrite.md). `b8d30` finds a
 model's marker groups by string ID and turns a group's instances into
 marker records for the caller: where a weapon attaches, where a grenade
 leaves, where a seat sits. The register-level port
-(`engine::sim_native::marker`) takes the entry, walks the parent chain in
-guest code and reads the model; where it would call `1d8f50`, the
-adapter `engine::sim_anim::markers` gathers the inputs, the kernel
-builds every record in Rust, and the scatter writes what `1d8f50` writes.
+(`engine::sim_native::marker`) takes the entry, walks the parent chain
+(`owner`: an inheriting definition hands the lookup to the parent, an
+attached object to the object at `+0x154`) and reads the model; where
+retail calls `1d8f50`, the adapter `engine::sim_anim::markers` gathers the
+inputs, the kernel builds every record in Rust, and the scatter writes
+what `1d8f50` writes. The port then runs `b8ded` onward itself and returns
+to its caller: a non-zero count returns through the epilogue `b8ecc`; a
+zero count, like a lookup with no model, writes the object's root frame
+(`root`, `b8df8`). Nothing transfers into the entry's own text.
 
 ## How it works
 
@@ -48,11 +55,9 @@ builds every record in Rust, and the scatter writes what `1d8f50` writes.
    trailing float.
 3. **Scatter** (`scatter`). The `0x70`-byte records - node `u16` at
    `+0`, local matrix `+4`, world matrix `+0x38`, the trailing float at
-   `+0x6c` - and the count in `eax`. The execution continues at
-   `b8ded`, the instruction after the guest call, with the stack at the
-   port's own frame: the six arguments the guest pushes and `1d8f50`'s
-   frame are dead bytes below `esp`, written by neither side of the
-   comparison.
+   `+0x6c` - and the count in `eax`. The stack stays at the port's own
+   frame: the six arguments the guest pushes and `1d8f50`'s frame are
+   dead bytes below `esp`, written by neither side of the comparison.
 
 A mirrored object (the object's flags bit 10) negates the left column of
 the world transform as `0 - x` through [`Fp`](../../crates/rewrites/sim-core/src/det.rs),
@@ -81,8 +86,13 @@ with each `s`-product and each sum one rounded binary32 operation.
 
 - Entered only from the marker port's model path, by the port and the
   subsystem entry in `sim_native`'s `install_anim`; nothing else calls
-  it. The port's fallback (no model, no group) and parent resolution
-  stay guest.
+  it. Rust callers (`g.call` in the manager's event consumer, the
+  `GuestCall`s of the biped, unit, machine, damage and projectile bodies)
+  reach the port through the entry's hook. No path returns into the left-out
+  text (the crash `Pruned { caller: b8d30, target: b8ded }` was the old
+  handoff to `b8ded`).
+- A parent chain deeper than 4096 panics `anim marker: parent chain
+  deeper than 4096`; retail loops forever on a cycle.
 - Writes nothing outside the marker records and `eax`; the dead stack
   below the port's frame stays unwritten.
 - `engine::sim_anim::markers::stats()` counts fills and records.
@@ -94,8 +104,7 @@ with each `s`-product and each sum one rounded binary32 operation.
 ## Rules and limits
 
 The fill declines, writing nothing, and the port panics
-`anim marker: <reason>` (no guest `1d8f50` call runs; the guest call is
-the path of the switched-off kernel), when:
+`anim marker: <reason>`, when:
 
 - an operation raises an SSE exception the guest's MXCSR leaves
   unmasked (`Unmasked`, the guest's `#XM`). Any other MXCSR runs: the
@@ -122,21 +131,19 @@ arm64 and x86-64 and MXCSR does not change.
   `f32`, the identity branch, the fill against the leaves called
   instance by instance, the mirror negation, the record layout.
 - `markers/tests.rs` (engine, no image): the port against the kernel
-  called by hand on the same synthetic world - records, count,
-  continuation and registers - plus every decline leaving the port
-  exactly as it is with the kernel off, and the switch.
-- `marker_differential.rs` (`H2_XBE`, its own test binary because it
-  flips the kernel's process-global switch on): the port, with the
-  kernel inside, against the lifted `b8d30` with nothing stubbed,
-  `1d8f00`, `1d8f50`, `141e10` and `142a60` all run on the IR
-  interpreter. Final guest state outside the dead stack, the
-  callee-saved registers, `esp`, the next pc, MXCSR and the x87 words,
-  on host lanes and the scalar loop, over synthetic groups, instances,
-  matrices, mirrors, capacities and names.
-- `tests/sim_native_differential.rs` (`marker_transforms`) keeps the
-  port itself - including the handoff it makes when the kernel declines
-  - equal to the lifted entry with `1d8f50` stubbed at the call
-  boundary.
+  called by hand on the same synthetic world - records, count, the return
+  to the caller and the callee-saved registers - the root frame of a
+  lookup with no marker, and every decline panicking by name. The
+  `owner` tests in `sim_native/marker.rs` cover the parent and attached
+  resolution and the cycle panic.
+- `marker_differential.rs` (`H2_XBE`, its own test binary): the port,
+  with the kernel inside, against the lifted `b8d30` with nothing
+  stubbed; `b8ca0`, `10cf50`, `1d8f00`, `1d8f50`, `141e10` and `142a60`
+  all run on the IR interpreter as the oracle. Final guest state outside
+  the dead stack, `ax`, the callee-saved registers, `esp`, the next pc,
+  MXCSR and the x87 words, on host lanes and the scalar loop, over
+  synthetic groups, instances, matrices, mirrors, capacities, names,
+  `cl` set and clear, and attached objects.
 
 ## Not verified
 
