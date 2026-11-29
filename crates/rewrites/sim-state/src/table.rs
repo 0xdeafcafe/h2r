@@ -10,7 +10,7 @@
 
 use guest_layout::Datum;
 use guest_layout::object::NODE_MATRIX_SIZE;
-use sim_objects::{ObjectCore, ObjectRecord, ObjectTable};
+use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, ProjectilePart};
 
 use crate::{NodeMatrix, ObjectFlags, ObjectId, ObjectKind, Sphere, Transform, Vitality};
 
@@ -95,6 +95,12 @@ impl<'a> TableObject<'a> {
             up: self.rec.field(ObjectCore::UP),
             scale: self.rec.field(ObjectCore::SCALE),
         }
+    }
+
+    /// A projectile's own part of the body (slice K6). Panics for a body
+    /// shorter than a projectile's, as [`ObjectRecord::projectile`] does.
+    pub fn projectile(&self) -> ProjectilePart {
+        self.rec.projectile()
     }
 
     /// World units a second.
