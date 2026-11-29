@@ -246,12 +246,13 @@ fn build_one(
     })
 }
 
-/// Why a build failed, short enough for a lobby panel line.
+/// Why a build failed: the error's first line, whole, so it names what
+/// is missing (the lobby panel trims it to fit).
 fn reason(error: &anyhow::Error) -> String {
     let text = format!("{error:#}");
     overflow_reason(&text).unwrap_or_else(|| {
         let line = text.lines().next().unwrap_or_default();
-        line.chars().take(60).collect::<String>().trim_end_matches('.').to_owned()
+        line.trim_end_matches('.').to_owned()
     })
 }
 
