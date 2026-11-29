@@ -128,29 +128,43 @@ const CURVE_ARM_RESET: &str = "objects: reset the curve arm";
 /// The map-load observer that clears the function arm and its data.
 const FUNCTION_ARM_RESET: &str = "objects: reset the function arm";
 
+// These bodies use a Rust continuation for each guest call. Their retail
+// return PCs remain selectors in the differential tests and the body table.
+const CONTINUED_BODIES: &[u32] = &[
+    points::OBJECTS_PRE_PHYSICS.base,
+    points::OBJECTS_POST_PHYSICS.base,
+    points::OBJECT_NODE_MATRICES.base,
+    points::OBJECT_FUNCTION_VALUE.base,
+    points::UNIT_CLAMP_DIRECTION.base,
+];
+
+fn continued_body(table: &Table, site: u32) -> Option<&'static objects::Body> {
+    let (body, role) = table.at(site)?;
+    (role == objects::Role::Site && CONTINUED_BODIES.contains(&body.point.base)).then_some(body)
+}
+
 /// Every body of `table`, each entry and site answered by the Rust
 /// ([`segment`]). The walks and the per-object updates are also marked
 /// [`hooks::HookRef::replaces_guest`] (`native_walk::REPLACES_GUEST`).
 fn install_bodies(b: &mut Builder, table: &'static Table) {
     for &body in table.bodies() {
         let point = body.point;
+        let continued = CONTINUED_BODIES.contains(&point.base);
+        let sites = if continued { &[][..] } else { body.sites };
         let hook = b
             .raw()
             .implement(point, OBJECTS, move |cpu, ctx, pc| {
-                let site = pc != point.base && body.sites.contains(&pc);
-                if pc != point.base && !site {
-                    return original(cpu, ctx, pc, site);
-                }
-                segment(cpu, ctx, table, pc, site)
+                assert!(pc == point.base || sites.contains(&pc), "{}: entry at {pc:#x}", point.name);
+                segment(cpu, ctx, table, pc)
             })
-            .resumes(body.sites)
+            .resumes(sites)
             .context_only()
             // Another feature hooks this point too: calls go through the
             // chain (`hooks::install::guard_shared_bodies`).
             .when_shared(move |entry| {
                 table.guard(entry);
             });
-        if native_walk::REPLACES_GUEST.contains(&point.base) {
+        if continued || native_walk::REPLACES_GUEST.contains(&point.base) {
             hook.replaces_guest();
         }
     }
@@ -166,22 +180,30 @@ fn segment(
     ctx: &mut ExecCtx,
     table: &'static Table,
     pc: u32,
-    site: bool,
 ) -> Result<TransferAbi, GuestFault> {
     drive_in_place(
         cpu,
         ctx,
         table,
         pc,
-        site,
+        pc != table.at(pc).expect("installed object segment").0.point.base,
         |cpu, pc| {
             if !table.supports_at(pc, cpu) {
                 native_walk::refused(pc, Refusal::FloatEnv);
             }
             true
         },
-        |cpu, g, pc| drive(cpu, g, table, pc),
+        |cpu, g, pc| drive(cpu, g, table, pc, |_, transfer| {
+            transfer.kind != runtime::abi::CALL || continued_body(table, transfer.resume_pc).is_none()
+        }),
         native_walk::callout,
+        |cpu, ctx, transfer| {
+            let body = continued_body(table, transfer.resume_pc)?;
+            Some(crate::port_callout::finish(
+                cpu, ctx, transfer, body.sites, body.point.name,
+                move |cpu, ctx, site| segment(cpu, ctx, table, site),
+            ))
+        },
     )
 }
 
@@ -194,8 +216,9 @@ fn segment(
 /// `pc` the original runs, at its resume when `pc` is a site (only the
 /// sound table, `crate::sim_sound`, refuses; the object bodies' `admit`
 /// counts and admits). Only a call to a body site is made in place, so
-/// the runner's resume registration is the one a fallback returns
-/// through.
+/// the runner's resume registration is the one an inline handoff returns
+/// through. `continue_in_rust` handles callouts whose bodies use a
+/// continuation token instead of an image resume.
 fn drive_in_place(
     cpu: &mut CpuAbi,
     ctx: &mut ExecCtx,
@@ -205,6 +228,8 @@ fn drive_in_place(
     mut admit: impl FnMut(&CpuAbi, u32) -> bool,
     mut drive: impl FnMut(&mut CpuAbi, &mut Guest, u32) -> objects::Result<TransferAbi>,
     mut note: impl FnMut(u32, Option<Fallback>),
+    continue_in_rust: impl Fn(&mut CpuAbi, &mut ExecCtx, TransferAbi)
+        -> Option<Result<TransferAbi, GuestFault>>,
 ) -> Result<TransferAbi, GuestFault> {
     loop {
         if !admit(cpu, pc) {
@@ -217,6 +242,9 @@ fn drive_in_place(
         let at = transfer.resume_pc;
         if transfer.kind != runtime::abi::CALL || !table.resumes(at) {
             return Ok(transfer);
+        }
+        if let Some(next) = continue_in_rust(cpu, ctx, transfer) {
+            return next;
         }
         match ctx.call_inline(cpu, transfer.target_pc, at) {
             Inline::Returned => {
@@ -256,9 +284,15 @@ fn install_curve_arm(b: &mut Builder) {
 /// Run the body at `pc` and every body it reaches in `table`, each
 /// segment counted (`native_walk::segment`). At `bab40`'s entry the
 /// function arm may answer first.
-fn drive(cpu: &mut CpuAbi, g: &mut Guest, table: &Table, pc: u32) -> objects::Result<TransferAbi> {
+fn drive(
+    cpu: &mut CpuAbi,
+    g: &mut Guest,
+    table: &Table,
+    pc: u32,
+    admit: impl FnMut(u32, TransferAbi) -> bool,
+) -> objects::Result<TransferAbi> {
     use engine::sim_objects::functions::arm::{self as function_arm, Step};
-    objects::drive_with(cpu, g, table, pc, |body, cpu, g, pc| {
+    objects::drive_admitting(cpu, g, table, pc, admit, |body, cpu, g, pc| {
         let value = body.point.base == points::OBJECT_FUNCTION_VALUE.base;
         if value && pc == body.point.base {
             if let Step::Answered { target } = function_arm::enter(cpu, g) {
@@ -311,8 +345,9 @@ pub(crate) fn install_table(
                     pc,
                     site,
                     |cpu, _| table.supports(cpu),
-                    |cpu, g, pc| drive(cpu, g, table, pc),
+                    |cpu, g, pc| drive(cpu, g, table, pc, |_, _| true),
                     |_, _| {},
+                    |_, _, _| None,
                 )
             })
             .resumes(body.sites)
@@ -380,10 +415,11 @@ mod tests {
                 continue;
             }
             assert_eq!(implement.label, OBJECTS, "{}", body.point.name);
-            assert_eq!(implement.continuation_sites().0, body.sites);
+            let continued = CONTINUED_BODIES.contains(&body.point.base);
+            assert_eq!(implement.continuation_sites().0, if continued { &[][..] } else { body.sites });
             assert_eq!(
                 implement.replaces_guest(),
-                native_walk::REPLACES_GUEST.contains(&body.point.base),
+                continued || native_walk::REPLACES_GUEST.contains(&body.point.base),
                 "{}",
                 body.point.name
             );
@@ -391,13 +427,72 @@ mod tests {
         // The bodies hold no state; the manager keeps the "sim-native"
         // section, with no bytes.
         assert!(plan.save_sections().iter().all(|(_, bytes)| bytes.is_empty()));
-        // Every walk entry has resume sites, so the lift keeps its body.
-        let entries: std::collections::BTreeSet<u32> = native_walk::TABLE.bodies().iter().map(|b| b.point.base).collect();
-        assert!(plan.replaced(&entries).is_empty());
+        let entries = CONTINUED_BODIES.iter().copied().collect();
+        assert_eq!(plan.replaced(&entries).len(), CONTINUED_BODIES.len());
         // The switches are gone.
         for gone in ["impl.sim.native.objects", "impl.sim.native.objects.functions"] {
             assert!(Switches::parse(gone).is_err(), "{gone}");
         }
+    }
+
+    #[test]
+    fn pre_physics_finishes_after_two_callouts_without_image_resumes() {
+        use guest_layout::datum::layout;
+        use runtime::{Dispatch, Event, Runner, Runtime, guest::Permissions, runner::HARNESS_EXIT};
+
+        const STACK: u32 = 0x007f_0800;
+        const LIST: u32 = 0x0054_0000;
+        const PHASE: u32 = 0x0054_2000;
+        const POOL: u32 = 0x0054_3000;
+        const HEADER: u32 = 0x0054_4000;
+        const HANDLE: u32 = 0x1234_0000;
+        const VISIT: u32 = 0x0010_9580;
+        let pre = points::OBJECT_PRE_UPDATE.base;
+        let mut g = Guest::new();
+        for code in [pre & !0xfff, VISIT & !0xfff] {
+            g.map_zeroed(code, 0x1000, Permissions::RX).unwrap();
+        }
+        g.map_zeroed(0x004d_0000, 0x0009_0000, Permissions::RW).unwrap();
+        g.map_zeroed(STACK & !0xfff, 0x1000, Permissions::RW).unwrap();
+        for (addr, value) in [
+            (STACK, HARNESS_EXIT),
+            (0x0051_07f0, LIST),
+            (0x004d_e2f4, PHASE),
+            (LIST + 0x1d00, HANDLE),
+            (LIST + 0x1d80, 1),
+            (points::OBJECTS.base, POOL),
+            (POOL + layout::DATA, HEADER),
+        ] {
+            g.set_u32(addr, value).unwrap();
+        }
+        g.set_u8(HEADER + 2, 3).unwrap();
+
+        let mut dispatch = Dispatch::default();
+        dispatch.register_generated_rust(pre, |cpu, ctx, _| {
+            let mut mem = ctx.memory();
+            assert_eq!(mem.u32(cpu.esp + 4)?, HANDLE);
+            assert_eq!(mem.u8(PHASE + 3)?, 1);
+            mem.set_u8(HEADER + 2, 4)?;
+            mem.ret(cpu, 4)
+        }).unwrap();
+        dispatch.register_generated_rust(VISIT, |cpu, ctx, _| {
+            let mut mem = ctx.memory();
+            assert_eq!(mem.u32(cpu.esp + 4)?, HANDLE);
+            assert_eq!(mem.u8(HEADER + 2)?, 4);
+            mem.set_u8(HEADER + 2, 8)?;
+            mem.ret(cpu, 4)
+        }).unwrap();
+
+        let mut ctx = ExecCtx::new(Runtime::new(g, dispatch), 1);
+        let mut cpu = CpuAbi { esp: STACK, ..CpuAbi::default() };
+        let first = segment(&mut cpu, &mut ctx, table(), points::OBJECTS_PRE_PHYSICS.base).unwrap();
+        assert_eq!(first.target_pc, pre);
+        let done = Runner::default().run_from(&mut cpu, &mut ctx, first);
+        assert!(matches!(ctx.event(done.event_id), Some(Event::HarnessExit)), "{done:?}");
+        assert_eq!(cpu.esp, STACK + 4);
+        assert_eq!(ctx.memory().u8(HEADER + 2).unwrap(), 8);
+        assert_eq!(ctx.memory().u8(PHASE + 3).unwrap(), 0);
+        assert!(ctx.live_continuations().is_empty());
     }
 
     #[test]
@@ -481,7 +576,7 @@ mod tests {
         let mut cpu = CpuAbi { esp: STACK, ecx: 0xaabb_ccdd, mxcsr: 0x1fa0, ..Default::default() };
         cpu.x87.control = 0x027f;
         let value = points::OBJECT_FUNCTION_VALUE.base;
-        let transfer = drive(&mut cpu, &mut g, &objects::TABLE, value).unwrap();
+        let transfer = drive(&mut cpu, &mut g, &objects::TABLE, value, |_, _| true).unwrap();
         assert_eq!(transfer, TransferAbi::ret(0x0001_2345));
         assert_eq!(g.u32(OUT).unwrap(), 1.0f32.to_bits());
         let s = arm::status();
@@ -570,7 +665,7 @@ mod tests {
         };
         let before = (count(root), count(pose));
         let mut cpu = ftz();
-        let t = segment(&mut cpu, &mut ctx, table(), root, false).unwrap();
+        let t = segment(&mut cpu, &mut ctx, table(), root).unwrap();
         assert_eq!(t, TransferAbi::ret(CALLER));
         assert_eq!((cpu.eax, cpu.esp), (u32::MAX, STACK + 4));
         assert_eq!(count(root).segments, before.0.segments + 1);
@@ -578,7 +673,7 @@ mod tests {
         // bd090 on an object pool the guest does not map: the Rust body
         // runs, and faults or calls out, but never enters its original.
         let mut cpu = ftz();
-        let _ = segment(&mut cpu, &mut ctx, table(), pose, false);
+        let _ = segment(&mut cpu, &mut ctx, table(), pose);
         assert_eq!(count(pose).refused[0], before.1.refused[0] + 1);
     }
 
