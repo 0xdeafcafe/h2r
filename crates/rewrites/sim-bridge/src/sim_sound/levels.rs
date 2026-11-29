@@ -334,10 +334,11 @@ mod tests {
         assert!((GuestLevels::new(&g).channel_gain(gain_db(0.5), TAG, selection, &source, -2.0).unwrap() + 29.0206).abs() < 0.001);
         g.put_u8(state + 0xc, 0);
         let duck = CLASSES + CLASS * CLASS_ROW + DUCKS + 16;
-        g.put_u32(SOUND_STATE + DUCK_STATE + 8, 1)
-            .put_f32(duck, -8.0)
-            .put_f32(duck + 4, 1.0);
-        // The duck is halfway through its rise and adds -4 dB.
+        // Duck 1 is coming in (current 1, previous -1 from `guest`), so it
+        // fades in alone (`0x127010` takes the one-duck branch only when
+        // both slots hold the same duck) and is halfway through its rise.
+        g.put_f32(duck, -8.0).put_f32(duck + 4, 1.0);
+        // The duck adds -4 dB.
         assert!((GuestLevels::new(&g).channel_gain(-6.0, TAG, selection, &source, -2.0).unwrap() + 33.0).abs() < 0.001);
     }
 
