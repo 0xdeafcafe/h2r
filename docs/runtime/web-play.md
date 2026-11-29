@@ -24,7 +24,8 @@ on screen). Coarse tiles arrive first, then finer tiles fade in as a
 second camera requests tiles ahead of the flight.
 
 `play/src/track.ts` follows the Herengracht, Prinsengracht and Damrak,
-then crosses the IJ and Oosterdok. On slower devices the renderer uses
+then crosses the IJ and Oosterdok. Distance fog and denser mist near
+the water soften the city into the indigo sky. On slower devices the renderer uses
 fewer pixels and coarser tiles. Flight holds still with reduced motion
 enabled, slows during disc loading or the report and pauses in a hidden
 tab.

@@ -98,7 +98,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   min-height: 100%;
   display: grid;
   grid-template-rows: 1fr auto auto;
-  background: #23366b;
+  background: #344d99;
   color: #e8eeff;
   font-family: var(--font-ui);
 }
@@ -110,29 +110,35 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   pointer-events: none;
   z-index: -1;
 }
-.land-city { opacity: 0; transition: opacity 600ms ease; }
+.land-city { opacity: 0; filter: blur(.55px); transition: opacity 600ms ease; }
 .land-city.ready { opacity: 1; }
 .land-shade {
   background:
-    linear-gradient(0deg, #050a19 0%, transparent 24%, transparent 77%, #0b122866 100%),
-    radial-gradient(ellipse 29rem 15rem at 50% 53%, #080d22bc, #080d2200);
+    radial-gradient(ellipse 28rem 11rem at 50% 51%, #0c123a9c, #0c123a00 100%),
+    radial-gradient(ellipse 75% 22% at 3% 23%, #8692e134, #8692e100 100%),
+    radial-gradient(ellipse 63% 27% at 88% 65%, #707ed635, #707ed600 100%),
+    linear-gradient(0deg, #060a1d 0%, transparent 23%, transparent 77%, #0c163c65 100%);
 }
 .land-signal {
   overflow: hidden;
-  background: repeating-linear-gradient(0deg, #04103029 0 1px, transparent 1px 4px);
+  background: repeating-linear-gradient(0deg, #090c2a20 0 1px, transparent 1px 3px);
 }
 .land-signal i {
   position: absolute;
   inset-inline: 0;
-  height: 9px;
-  border-top: 1px solid #a2c0ff60;
-  border-bottom: 1px solid #456ff46b;
-  background: repeating-linear-gradient(90deg, transparent 0 4px, #74a1ff40 4px 5px, transparent 5px 9px, #5084e837 9px 13px);
-  mask-image: linear-gradient(90deg, #0005, #000 17%, #000 82%, #0005);
+  height: 12px;
+  background:
+    repeating-linear-gradient(96deg, transparent 0 4px, #8ba8ff63 4px 6px, transparent 6px 11px,
+      #6989f54f 11px 13px, transparent 13px 17px) 3px 1px / auto 4px repeat-x,
+    repeating-linear-gradient(86deg, #6b87fa2b 0 3px, transparent 3px 8px,
+      #a2b4ff5e 8px 9px, transparent 9px 16px) 7px 5px / auto 6px repeat-x,
+    linear-gradient(180deg, transparent, #7398ff36 32%, #5075ed27 65%, transparent);
+  mask-image: linear-gradient(90deg, #000a, #000 11%, #0006 24%, #000 43%, #0009 69%, #000 87%, #000c);
+  filter: blur(.45px);
 }
 .land-signal i:nth-child(1) { top: 34%; }
-.land-signal i:nth-child(2) { top: 51%; opacity: .7; }
-.land-signal i:nth-child(3) { top: 85%; opacity: .8; }
+.land-signal i:nth-child(2) { top: 51%; opacity: .6; transform: scaleX(-1); }
+.land-signal i:nth-child(3) { top: 85%; opacity: .7; }
 .land-menu {
   align-self: center;
   justify-self: center;
@@ -161,7 +167,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   position: relative;
   display: block;
   width: 100%;
-  padding: .43rem 1rem;
+  padding: .33rem 1rem;
   border: 0;
   background: transparent;
   color: #b3c4e8;
@@ -169,15 +175,15 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   font-family: var(--font-tech);
   font-size: clamp(.9rem, 2.7vw, 1.15rem);
   font-weight: 700;
-  letter-spacing: .11em;
+  letter-spacing: .055em;
   text-transform: uppercase;
   text-shadow: 0 1px 6px #050a19;
 }
 .land-options button.on {
   color: #f4f8ff;
   background:
-    radial-gradient(ellipse at 50% 50%, #408deb8c, transparent 71%),
-    linear-gradient(90deg, transparent 3%, #7bbdff80 50%, transparent 97%) center / 100% 1px no-repeat;
+    radial-gradient(ellipse 49% 42% at 50% 56%, #6abaff9c 0%, #346be070 36%, #285ad500 100%),
+    linear-gradient(90deg, transparent 3%, #8dcbff8c 50%, transparent 97%) center / 100% 1px no-repeat;
   text-shadow: 0 0 10px #91c8ff, 0 1px 5px #050a19;
 }
 .land-options button:focus-visible, .land-credit:focus-visible { outline: 1px solid #b9ddff; outline-offset: 2px; }

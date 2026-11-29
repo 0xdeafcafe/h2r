@@ -25,7 +25,7 @@ const DEG = Math.PI / 180;
 /** The ellipsoid height of street level at Dam Square (NAP is about 43 m above WGS 84 here). */
 const STREET = 44;
 /** The night sky, and the haze everything fades to. `.land` in styles.css paints the same colour under the canvas. */
-const SKY = "#23366b";
+const SKY = "#344d99";
 /** Screen-space error, in pixels, for the first tiles and once they are in. */
 const ERROR_FIRST = 40;
 const ERROR = { strong: 20, weak: 30 };
@@ -115,6 +115,30 @@ function waterLayers(): { water: THREE.BufferGeometry; quays: THREE.BufferGeomet
   return { water: new THREE.ShapeGeometry(shapes).rotateX(-Math.PI / 2), quays: points(lines), lamps: points(posts) };
 }
 
+/** Distance fog with denser, uneven mist over the canals and rooftops. */
+function atmosphere(shader: { vertexShader: string; fragmentShader: string }): void {
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
+    .replace("#include <fog_fragment>", `
+      #ifdef USE_FOG
+        float depth = length(cameraPosition - vWorld);
+        vec3 bank = mix(vWorld, cameraPosition, 0.25);
+        float ripples = sin(bank.x * 0.013 + bank.z * 0.004)
+          * cos(bank.z * 0.009 - bank.x * 0.006);
+        float cloud = 0.5 + 0.5 * sin(bank.z * 0.018 + ripples * 1.9);
+        float groundMist = exp(-max(vWorld.y, 0.0) / 38.0);
+        float damp = depth * fogDensity;
+        float haze = 1.0 - exp(-damp * damp - damp * groundMist * (0.12 + 0.55 * cloud));
+        vec3 air = mix(fogColor, vec3(0.33, 0.40, 0.76),
+          0.46 * groundMist * cloud * (1.0 - smoothstep(250.0, 1500.0, depth)));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, air, haze);
+      #endif
+    `);
+}
+
 /**
  * Adds lit windows to a building material. The tiles have no texture
  * coordinates, so the windows are a grid in world space on every wall,
@@ -122,11 +146,8 @@ function waterLayers(): { water: THREE.BufferGeometry; quays: THREE.BufferGeomet
  * they blend into a faint glow instead of shimmering.
  */
 function windows(shader: { vertexShader: string; fragmentShader: string }): void {
-  shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
-    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+  atmosphere(shader);
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
     .replace(
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
@@ -143,7 +164,7 @@ function windows(shader: { vertexShader: string; fragmentShader: string }): void
         float lit = step(0.84, pick) * (0.55 + 0.45 * fract(pick * 57.0));
         float near = 1.0 - smoothstep(0.35, 1.1, max(fwidth(uv.x), fwidth(uv.y)));
         float low = smoothstep(2.0, 5.0, vWorld.y);
-        totalEmissiveRadiance += vec3(1.0, 0.68, 0.36) * wall * low * mix(0.035, pane * lit, near);
+        totalEmissiveRadiance += vec3(0.30, 0.39, 0.68) * wall * low * mix(0.018, pane * lit * 0.48, near);
         // Walls darken toward the street, so the roofs carry the skyline.
         diffuseColor.rgb *= mix(0.5, 1.0, smoothstep(0.0, 26.0, vWorld.y));
       }`,
@@ -152,11 +173,8 @@ function windows(shader: { vertexShader: string; fragmentShader: string }): void
 
 /** Water lightens toward the horizon, where it mirrors the sky's glow, and carries a faint swell up close. */
 function sheen(shader: { vertexShader: string; fragmentShader: string }): void {
-  shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
-    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+  atmosphere(shader);
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", "#include <common>\nvarying vec3 vWorld;")
     .replace(
       "#include <color_fragment>",
       `#include <color_fragment>
@@ -164,7 +182,7 @@ function sheen(shader: { vertexShader: string; fragmentShader: string }): void {
         vec3 toEye = normalize(cameraPosition - vWorld);
         float graze = pow(1.0 - clamp(toEye.y, 0.0, 1.0), 4.0);
         float swell = sin(vWorld.x * 0.9 + sin(vWorld.z * 0.35) * 2.0) * sin(vWorld.z * 0.7 + sin(vWorld.x * 0.3) * 2.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.39, 0.63), graze * 0.85) * (1.0 + 0.07 * swell * (1.0 - graze));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.29, 0.66), graze * 0.85) * (1.0 + 0.07 * swell * (1.0 - graze));
       }`,
     );
 }
@@ -175,7 +193,7 @@ function sheen(shader: { vertexShader: string; fragmentShader: string }): void {
  * way, and a city with half its walls culled looks melted.
  */
 function stone(): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ color: "#465487", flatShading: true, side: THREE.DoubleSide });
+  const m = new THREE.MeshLambertMaterial({ color: "#414a91", flatShading: true, side: THREE.DoubleSide });
   m.onBeforeCompile = windows;
   return m;
 }
@@ -190,12 +208,12 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   const scene = new THREE.Scene();
   const sky = new THREE.Color(SKY);
   scene.background = sky;
-  scene.fog = new THREE.FogExp2(sky, weak ? 0.0007 : 0.00055);
+  scene.fog = new THREE.FogExp2(sky, 0.0011);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 4, weak ? 2600 : 3600);
   const scout = camera.clone();
-  scene.add(new THREE.HemisphereLight("#7f9bd8", "#060b18", 1.35));
-  const moon = new THREE.DirectionalLight("#b9ccff", 1.4);
+  scene.add(new THREE.HemisphereLight("#7b8ff1", "#101334", 1.1));
+  const moon = new THREE.DirectionalLight("#a8b1ff", 1.7);
   moon.position.set(500, 700, -600);
   scene.add(moon);
 
@@ -203,10 +221,12 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   // buildings over both. Nothing lies under the ground, so there is no
   // z-fighting to resolve at any distance.
   const flat = { depthWrite: false, depthTest: false };
-  const land = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#111d40", ...flat }));
+  const ground = new THREE.MeshBasicMaterial({ color: "#141c46", ...flat });
+  ground.onBeforeCompile = atmosphere;
+  const land = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), ground);
   land.renderOrder = -3;
   const layers = waterLayers();
-  const wet = new THREE.MeshBasicMaterial({ color: "#243e81", ...flat });
+  const wet = new THREE.MeshBasicMaterial({ color: "#354aa0", ...flat });
   wet.onBeforeCompile = sheen;
   const water = new THREE.Mesh(layers.water, wet);
   water.renderOrder = -2;
@@ -214,8 +234,8 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   // the buildings; they test depth, and a building in front hides them.
   // The lamps keep their size in pixels: far off they run together into
   // the lit line of a canal.
-  const quays = new THREE.LineSegments(layers.quays, new THREE.LineBasicMaterial({ color: "#f2b866", transparent: true, opacity: 0.32, depthWrite: false }));
-  const lampLight = new THREE.PointsMaterial({ color: "#ffc978", size: 2.6, sizeAttenuation: false, transparent: true, opacity: 0.9, depthWrite: false });
+  const quays = new THREE.LineSegments(layers.quays, new THREE.LineBasicMaterial({ color: "#8299e6", transparent: true, opacity: 0.23, depthWrite: false }));
+  const lampLight = new THREE.PointsMaterial({ color: "#b5c5fa", size: 1.8, sizeAttenuation: false, transparent: true, opacity: 0.62, depthWrite: false });
   const lamps = new THREE.Points(layers.lamps, lampLight);
   scene.add(land, water, quays, lamps);
 
