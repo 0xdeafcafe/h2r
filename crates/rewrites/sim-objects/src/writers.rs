@@ -194,6 +194,79 @@ pub fn free_in_guest<M: MemMut + ?Sized>(m: &mut M, object: Handle) -> Result<()
     Ok(())
 }
 
+/// Bring the table level with the arena before a writer reads it: a table
+/// that disagrees on allocation state is replaced by an import, else the
+/// slots in `touch` are re-read (the guest may have written them since the
+/// last seam).
+fn resync<M: Mem + ?Sized>(m: &M, table: &mut ObjectTable, touch: &[Handle]) -> Result<(), WriterError> {
+    if !table.agrees_with(m)? {
+        *table = import_live(m)?;
+        return Ok(());
+    }
+    for &h in touch {
+        table.refresh(m, h)?;
+    }
+    Ok(())
+}
+
+/// Write the slots the writer (and earlier Rust edits) changed, and mark
+/// the table level with the arena.
+fn flush<M: MemMut + ?Sized>(m: &mut M, table: &ObjectTable) -> Result<(), WriterError> {
+    table.scatter_slots(m, &table.dirty_slots())?;
+    table.clear_dirty();
+    Ok(())
+}
+
+/// `bc280` on the World's table: [`alloc_object`] with no whole-arena
+/// import or scatter, only the allocation-state check and the changed slots.
+pub fn alloc_synced<M: MemMut + ?Sized>(
+    m: &mut M,
+    table: &mut ObjectTable,
+    size: i16,
+) -> Result<Option<Handle>, WriterError> {
+    resync(&*m, table, &[])?;
+    let h = alloc_object(m, table, size)?;
+    flush(m, table)?;
+    Ok(h)
+}
+
+/// `bc300` on the World's table: the object is re-read, freed, and the
+/// changed slots written.
+pub fn free_synced<M: MemMut + ?Sized>(m: &mut M, table: &mut ObjectTable, object: Handle) -> Result<(), WriterError> {
+    resync(&*m, table, &[object])?;
+    free_object(m, table, object)?;
+    flush(m, table)
+}
+
+/// `b9890` on the World's table: the object, its parent and the parent's
+/// child list up to the object are re-read, then the detach, then the
+/// changed slots are written.
+pub fn detach_synced<M: MemMut + ?Sized>(m: &mut M, table: &mut ObjectTable, object: Handle) -> Result<(), WriterError> {
+    resync(&*m, table, &[object])?;
+    let me = at(table, object.raw())?;
+    let parent = u32_at(&table.get(me).expect("live").body, body::PARENT);
+    let parent = at(table, parent)?;
+    table.refresh(&*m, parent)?;
+    let mut next = u32_at(&table.get(parent).expect("live").body, body::CHILD);
+    for _ in 0..table.capacity() {
+        if next == NONE || next == object.raw() {
+            break;
+        }
+        let cur = at(table, next)?;
+        table.refresh(&*m, cur)?;
+        next = u32_at(&table.get(cur).expect("live").body, body::SIBLING);
+    }
+    detach_from_parent(table, object)?;
+    flush(m, table)
+}
+
+/// After `18e470` moved blocks and rewrote the headers' body addresses in
+/// the arena: the table reads the arena again.
+pub fn compacted<M: Mem + ?Sized>(m: &M, table: &mut ObjectTable) -> Result<(), WriterError> {
+    *table = import_live(m)?;
+    Ok(())
+}
+
 fn import_live<M: Mem + ?Sized>(m: &M) -> Result<ObjectTable, WriterError> {
     match ObjectTable::import(m) {
         Ok(Some(t)) => Ok(t),

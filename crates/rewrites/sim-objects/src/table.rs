@@ -342,6 +342,71 @@ impl ObjectTable {
         words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
 
+    /// Whether the guest's array holds this table's allocation state
+    /// (`free_scan_start`, `high_water`, `active_count`, `next_salt`). A
+    /// guest that allocated or deleted outside the writers leaves it
+    /// false; no array loaded is false too.
+    pub fn agrees_with<M: Mem + ?Sized>(&self, m: &M) -> Result<bool, Fault> {
+        let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
+            return Ok(false);
+        };
+        let array = DatumArray::at(addr);
+        let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
+        let count = Off::<i32>::new(0x3c).read(m, addr)?.max(0) as u32;
+        let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
+        Ok(array.high_water(m)?.max(0) as u32 == self.high_water()
+            && scan == self.free_scan_start()
+            && count == self.len()
+            && next_salt == self.next_salt())
+    }
+
+    /// Write only `slots` to the guest: each one's header (zero for a free
+    /// slot), the bitmap word it sits in, its body when live, and the
+    /// array's allocation state. What [`Self::scatter`] writes for the
+    /// whole pool, for the few slots a writer changed. A slot past the
+    /// guest's capacity is skipped.
+    pub fn scatter_slots<M: MemMut + ?Sized>(&self, m: &mut M, slots: &[u16]) -> Result<(), Fault> {
+        let Some(addr) = guest_layout::global::OBJECTS.pointer(&*m)? else {
+            return Ok(());
+        };
+        let array = DatumArray::at(addr);
+        let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
+        let capacity = array.maximum_count(&*m)?.max(0) as u32;
+        let image = self.array_image(data, bitmap);
+        for at in [0x34usize, 0x38, 0x3c, 0x40] {
+            let len = if at == 0x40 { 2 } else { 4 };
+            m.write_bytes(addr.wrapping_add(at as u32), &image[at..at + len])?;
+        }
+        for &slot in slots {
+            if u32::from(slot) >= capacity {
+                continue;
+            }
+            let mut header = [0u8; STRIDE as usize];
+            let live = self.pool.handle_at(slot).and_then(|h| self.pool.get(h).map(|r| (h, r)));
+            if let Some((h, r)) = live {
+                header[..2].copy_from_slice(&h.salt().to_le_bytes());
+                header[2] = r.flags;
+                header[3] = r.kind;
+                header[4..6].copy_from_slice(&r.cluster.to_le_bytes());
+                header[6..8].copy_from_slice(&r.body_size.to_le_bytes());
+                header[8..12].copy_from_slice(&r.body_addr.to_le_bytes());
+                if r.body_addr != 0 {
+                    m.write_bytes(r.body_addr, &r.body)?;
+                }
+            }
+            m.write_bytes(data.wrapping_add(u32::from(slot) * STRIDE), &header)?;
+            let first = u32::from(slot) & !31;
+            let mut word = 0u32;
+            for bit in 0..32u32 {
+                if first + bit < capacity && self.pool.handle_at((first + bit) as u16).is_some() {
+                    word |= 1 << bit;
+                }
+            }
+            m.write_bytes(bitmap.wrapping_add((first >> 5) * 4), &word.to_le_bytes())?;
+        }
+        Ok(())
+    }
+
     /// Write the pool to the guest's objects array and bodies: the array's
     /// allocation state, every header and bitmap word up to the larger of
     /// the old and new high water (so a freed slot's salt and bit clear),

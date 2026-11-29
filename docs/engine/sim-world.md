@@ -42,6 +42,14 @@ because its guest copy is not known to agree. The bits are not state: they
 are not saved and not hashed. `ObjectTable`, `LightTable` and `EffectTable`
 pass the three calls through, and `PlayersState.players` is the pool itself.
 
+`ObjectTable::scatter_slots` writes only the given slots (header, bitmap
+word, body, allocation state), and `agrees_with` compares the table's
+allocation state with the arena's. The object writers (`b9890`, `bc300`,
+`bc280`) use them on the World's table instead of a whole-arena import and
+scatter per call ([object-update.md](object-update.md), "Table writers").
+The pool's block headers (`[4de2ec]`) and register-level bodies such as
+`object_new` still address guest memory; `PoolMem` is read-only.
+
 ## The schedule's types
 
 `sim_world::schedule` holds what a tick row declares

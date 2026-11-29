@@ -539,7 +539,7 @@ In [object-update-liveness.md](object-update-liveness.md).
 
 ## Table writers
 
-The object table is a Rust pool ([sim-world.md](sim-world.md)), imported from the guest's objects array at the tick's entry and exit (`sim_bridge::tick::run`, `world::import_objects`). The writers on it are `sim_objects::writers`, each installed over its guest function (`sim_bridge::sim_object_writers`, `replaces_guest`) as import, write, scatter, so the arena is authoritative between calls:
+The object table is a Rust pool ([sim-world.md](sim-world.md)), the World's `OBJECT_TABLE`, kept level with the guest's objects array by the row seams (`sim_bridge::tick::WorldSeam`). The writers on it are `sim_objects::writers`, each installed over its guest function (`sim_bridge::sim_object_writers`, `replaces_guest`) as `alloc_synced`, `free_synced` and `detach_synced`: the table's allocation state is checked against the array (`ObjectTable::agrees_with`; a table that disagrees is imported whole), the objects the writer reads are re-read (`ObjectTable::refresh`), the writer runs, and the slots it changed are written to the arena (`ObjectTable::scatter_slots`, the table's dirty slots). The pool's block headers stay in guest memory. `18e470` rewrites the headers' body addresses in the arena, so the table is imported again after it (`writers::compacted`):
 
 | Function | Point | Writer |
 |---|---|---|

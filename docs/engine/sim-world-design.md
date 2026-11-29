@@ -1,6 +1,6 @@
 # The simulation world: end state and migration
 
-Status: Design. The pools, save, hash and RNG it builds on are built ([sim-world.md](sim-world.md)); the typed stores, the schedule's store sets and the seams are not.
+Status: Design. O1 is partly built: the object writers run on the World's table with per-slot sync; the pool's block headers, `object_new` on `PoolMem` and the tick-start import are not (see the O1 row). The pools, save, hash and RNG it builds on are built ([sim-world.md](sim-world.md)); the typed stores, the schedule's store sets and the seams are not.
 Code: `crates/rewrites/sim-world/src/lib.rs` (`World`), `crates/rewrites/engine/src/sim_tick.rs` (`SYSTEMS`), `crates/rewrites/sim-bridge/src/world.rs` (`WORLD`, the imports). Tests: the differential suites named per slice under "Migration order".
 Switch: none.
 
@@ -441,7 +441,7 @@ kept as a fallback.
 |---|---|
 | F1 | the entry and exit imports in `sim_bridge::tick::body`; `Owner` and `Form` on `System` (folded into `Run`) |
 | L1 | `engine/src/sim_objects/lights/`; the import and scatter in `sim-bridge/src/sim_lights.rs`; `LIGHT_TABLE`, `LightStore`, `import_lights` |
-| O1 | `sim-bridge/src/sim_object_writers.rs`'s `GuestMem` path; `import_objects` at the tick's edges; `OBJECT_TABLE` (the `World` owns the store) |
+| O1 | `sim-bridge/src/sim_object_writers.rs`'s `GuestMem` path; `import_objects` at the tick's edges; `OBJECT_TABLE` (the `World` owns the store). Done: the per-call import and scatter (the writers use `*_synced`), the tick's exit import (F1). Open: `GuestMem` for the pool's block headers, the tick-start `TICK_ENTRY` import (the loader and frame loop still write the arena), `OBJECT_TABLE` (the `World` holds its stores as `dyn Store`, with no typed access yet) |
 | G1 | `engine/src/tick_phases/{time_clock,game_over_check,game_over_fade,state_4f55ec,object_list_update,net_flag_decay}.rs` |
 | P1 | `PLAYERS_STATE`, `PlayersStore`, `import_players`; `engine/src/tick_phases/input_random.rs` |
 | O2 | the offset constants in `sim-objects` and `sim-state` that `ObjectCore` replaces |

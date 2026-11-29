@@ -187,3 +187,69 @@ fn alloc_in_a_full_pool_deletes_the_datum_again() {
     assert_eq!(word(&ram, HEAP_AT + 0x30), 1000);
     assert_eq!(table(&ram).high_water(), 4);
 }
+
+/// The bytes the writers own: headers, bitmap, array state, heap header and
+/// the bodies with their block headers.
+fn arena(ram: &FlatRam) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (at, len) in [
+        (synth::DATA, 8 * 12),
+        (synth::BITMAP, 4),
+        (synth::POOL + 0x30, 0x14),
+        (HEAP_AT, 0x40),
+        (block(0), 6 * synth::BODY_SIZE as usize),
+    ] {
+        let mut b = vec![0u8; len];
+        Mem::read_bytes(ram, at, &mut b).unwrap();
+        out.extend(b);
+    }
+    out
+}
+
+/// A writer on the World's table, kept across calls, leaves the arena the
+/// per-call import and scatter left.
+#[test]
+fn the_synced_writers_leave_the_arena_as_the_per_call_ones_do() {
+    let mut a = guest();
+    let mut b = guest();
+    for ram in [&mut a, &mut b] {
+        put(ram, HEAP_AT + 0x28, block(0));
+        put(ram, HEAP_AT + 0x2c, 0x2000);
+    }
+    let mut t = table(&b);
+    detach_in_guest(&mut a, handle(1, 0xef63)).unwrap();
+    detach_synced(&mut b, &mut t, handle(1, 0xef63)).unwrap();
+    let h = alloc_in_guest(&mut a, 0x40).unwrap().unwrap();
+    assert_eq!(alloc_synced(&mut b, &mut t, 0x40).unwrap(), Some(h));
+    free_in_guest(&mut a, handle(0, 0xef62)).unwrap();
+    free_synced(&mut b, &mut t, handle(0, 0xef62)).unwrap();
+    assert_eq!(arena(&a), arena(&b));
+    assert!(!t.is_dirty());
+    assert_eq!(t.encode(), table(&b).encode());
+}
+
+/// What the guest wrote to a body since the last seam survives a writer
+/// that touches other objects, and a writer that reads an object sees it.
+#[test]
+fn a_synced_writer_keeps_the_guests_own_writes() {
+    let mut ram = guest();
+    let mut t = table(&ram);
+    let far = synth::BODIES + 2 * synth::BODY_SIZE;
+    ram.write_bytes(far, &[7, 7, 7, 7]).unwrap();
+    // The guest set object 0's child head to 3 directly.
+    put(&mut ram, synth::BODIES + 0x10, 0xef65_0003);
+    detach_synced(&mut ram, &mut t, handle(3, 0xef65)).unwrap();
+    let mut seen = [0u8; 4];
+    Mem::read_bytes(&ram, far, &mut seen).unwrap();
+    assert_eq!(seen, [7, 7, 7, 7]);
+    let t2 = table(&ram);
+    assert_eq!(u32_at(&t2.get(t2.handle_at(0).unwrap()).unwrap().body, 0x10), NONE);
+}
+
+#[test]
+fn a_table_that_disagrees_with_the_arena_is_imported_first() {
+    let mut ram = guest();
+    let mut t = ObjectTable::default();
+    free_synced(&mut ram, &mut t, handle(2, 0xef64)).unwrap();
+    assert_eq!(table(&ram).len(), 3);
+}
