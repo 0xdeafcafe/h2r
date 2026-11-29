@@ -1,7 +1,9 @@
 //! The three visibility leaves the cull `179730` asks (docs/engine/effects-parts.md):
-//! the cluster test `3eb20` and the two seen tests `11c050` and `11c080`. They
-//! read the render side's globals and write nothing, so the walk answers them
-//! in Rust instead of a guest call.
+//! the cluster test `3eb20` and the two seen tests `11c050` and `11c080`; and
+//! the surface test `11c120` with its mode switch `178020`, which the
+//! update's particle systems ask. They read the render side's globals and
+//! write nothing (`11c120`'s out word is its caller's), so the walk answers
+//! them in Rust instead of a guest call.
 //!
 //! The effect's cluster word is its record's `+20`, the word the seen tests
 //! read as `[datum + 1c + 4]`; the cluster test takes it sign-extended.
@@ -55,6 +57,70 @@ pub fn cluster_seen(m: &dyn GuestMemory, cluster: u16, second: bool) -> Result<b
     let array = if second { SEEN_B_ARRAY } else { SEEN_A_ARRAY };
     let at = record.wrapping_add(((word >> 5) as u32).wrapping_mul(4)).wrapping_add(array);
     Ok(m.u32(at)? & bit != 0)
+}
+
+/// `[4e0348]`'s cluster array (`+a0`, `0xb0` bytes each, the plane byte
+/// `+70`) and plane array (`+68`, `0x18` bytes each: `+2` a word, `+4`
+/// the normal, `+10` the offset).
+const CLUSTER_ARRAY: u32 = 0xa0;
+const CLUSTER: u32 = 0xb0;
+const PLANE_ARRAY: u32 = 0x68;
+const PLANE: u32 = 0x18;
+
+/// `11c120 (ecx: a location, edi: a point, stack: out or 0) -> al`:
+/// whether the point is under the surface of the location's cluster (the
+/// word at `location + 4`, sign-extended). A cluster of -1, a plane byte
+/// `+70` of `0xff` or a plane whose word `+2` is `0xffff` answers false.
+/// A plane byte with bit 7 clear answers true; with it set, true when
+/// `n.z * p.z + n.y * p.y + n.x * p.x - d` (SSE, in that order; the same
+/// as `f32` operations, and only its sign against 0 is used) is below 0. A
+/// true answer gives the plane's word `+2`, which retail stores through
+/// `out` when it is not 0.
+pub fn under_surface(m: &dyn GuestMemory, location: u32, point: u32) -> Result<Option<u16>, MemFault> {
+    let cluster = m.u16(location.wrapping_add(4))?;
+    if cluster == 0xffff {
+        return Ok(None);
+    }
+    let globals = m.u32(CLUSTERS)?;
+    let record = m
+        .u32(globals.wrapping_add(CLUSTER_ARRAY))?
+        .wrapping_add((i32::from(cluster as i16) as u32).wrapping_mul(CLUSTER));
+    let byte = m.u8(record.wrapping_add(0x70))?;
+    if byte == 0xff {
+        return Ok(None);
+    }
+    let plane = m.u32(globals.wrapping_add(PLANE_ARRAY))?.wrapping_add(u32::from(byte & 0x7f).wrapping_mul(PLANE));
+    let word = m.u16(plane.wrapping_add(2))?;
+    if word == 0xffff {
+        return Ok(None);
+    }
+    if byte & 0x80 != 0 {
+        let f = |at: u32| -> Result<f32, MemFault> { Ok(f32::from_bits(m.u32(at)?)) };
+        let d = f(plane.wrapping_add(0xc))? * f(point.wrapping_add(8))? + f(plane.wrapping_add(8))? * f(point.wrapping_add(4))?;
+        let d = d + f(plane.wrapping_add(4))? * f(point)?;
+        let d = d - f(plane.wrapping_add(0x10))?;
+        // `comiss 0, d`, `jbe`: below 0 and ordered.
+        let below = 0.0 > d;
+        if !below {
+            return Ok(None);
+        }
+    }
+    Ok(Some(word))
+}
+
+/// `178020 (ax: the mode, ecx: a location, edx: a point) -> al`: whether a
+/// particle system of `mode` is made at the point: 0 always, 1 when the
+/// point is not under the surface ([`under_surface`]), 2 when it is, 3
+/// never. Retail jumps through a four-entry table; another mode is a
+/// definition retail would read code bytes for, and panics by name.
+pub fn surface_allows(m: &dyn GuestMemory, mode: i16, location: u32, point: u32) -> Result<bool, MemFault> {
+    Ok(match mode {
+        0 => true,
+        1 => under_surface(m, location, point)?.is_none(),
+        2 => under_surface(m, location, point)?.is_some(),
+        3 => false,
+        _ => panic!("effects: a particle system's surface mode {mode} is past 178020's table"),
+    })
 }
 
 #[cfg(test)]

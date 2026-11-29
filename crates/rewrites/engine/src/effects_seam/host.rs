@@ -7,7 +7,6 @@
 //!
 //! | Callee | Registers in | Out |
 //! |---|---|---|
-//! | `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
 //! | `badc0` | `eax` object, stack -1; `edi` handle, `ebx` data, `esi` object | `eax` |
 //! | `baf80` | `ecx` object | `eax` the object's handle |
 //! | `1794a0` | stack: object | `al` |
@@ -25,13 +24,14 @@ use ::sim_effects::rows as effects;
 use ::sim_effects::attachment;
 use ::sim_effects::table::{Effect, EffectTable, flag};
 use ::sim_effects::event;
+use ::sim_effects::systems;
 use ::sim_effects::tree;
 use ::sim_effects::visibility;
 use ::sim_objects::ObjectCore;
 use sim_world::{Access, Handle, Rng, StoreId};
 
 use super::RESERVE;
-use super::rows::{self, CLEAR};
+use super::rows;
 use crate::sim_tick::{Callee, Callouts};
 
 /// The tag table's pointer (`[4e3b44]`): 16-byte records whose `+8` is the
@@ -134,13 +134,6 @@ impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
     /// A call below the body's frame, `local` bytes down.
     fn frame(&self, callee: &Callee, local: u32) -> GuestCall {
         self.c.guest_call(callee).reserve(RESERVE + local)
-    }
-
-    /// The delete's registers: `esi` the handle, `ebx` the header, `edi`
-    /// the datum.
-    fn delete_frame(&self, callee: &Callee) -> GuestCall {
-        let header = self.table(|t| t.header_addr());
-        self.frame(callee, 12).esi(self.handle).ebx(header).edi(self.datum())
     }
 
     /// The alive test's registers: `edi` the handle, `ebx` the data, `esi`
@@ -279,10 +272,12 @@ impl DeleteHost for Host<'_, '_, '_> {
         });
     }
 
+    /// `177460`, in Rust ([`systems::clear`]): the effect's words are the
+    /// store's record, the particle arrays guest memory.
     async fn clear(&mut self, index: u32) {
-        let datum = self.table(|t| t.datum_addr(index));
-        let call = self.delete_frame(&CLEAR).args([datum]);
-        self.call(&CLEAR, call).await;
+        let c = self.c;
+        effects::with(&mut *self.a, |t| c.write(|m| systems::clear(t, m, index as u16)))
+            .unwrap_or_else(|e| panic!("effects row: clearing the effect's particle systems: {e:?}"));
     }
 
     /// `16ba40`: the pool's `delete`. A handle the pool refuses is a bug in
