@@ -175,3 +175,44 @@ fn handle_close_and_flag_clear_match_the_guest() {
         }
     });
 }
+
+#[test]
+fn model_postprocess_matches_the_guest() {
+    use sim_collision::clusters::abi::model_postprocess as post;
+    with_oracle("model postprocess differential test", |oracle, image| {
+        let m0 = fresh(image);
+        const TAGS: u32 = 0x0068_0000;
+        const TAG: u32 = 0x0068_1000;
+        const REGIONS: u32 = 0x0068_2000;
+        const PERMS: u32 = 0x0068_3000;
+        const PHYSICS: u32 = 0x0068_4000;
+        const HAVOK: u32 = 0x0068_5000;
+        // Region and permutation counts, including empty levels.
+        for (n, (regions, perms, bsps)) in
+            [(0u32, 0u32, 0u32), (1, 0, 0), (1, 1, 0), (2, 2, 0), (3, 2, 0)].into_iter().enumerate()
+        {
+            let mut m = m0.clone();
+            m.word(0x004e_3b44, TAGS);
+            m.word(TAGS + 0x10 * 5 + 8, TAG);
+            m.word(TAG + 0x1c, regions);
+            m.word(TAG + 0x20, REGIONS);
+            for r in 0..regions {
+                let region = REGIONS + 0xc * r;
+                m.word(region + 4, perms);
+                m.word(region + 8, PERMS + 0x100 * r);
+                for p in 0..perms {
+                    let perm = PERMS + 0x100 * r + 0x14 * p;
+                    m.word(perm + 0xc, bsps);
+                    m.word(perm + 8, PHYSICS);
+                    m.word(perm + 0x10, HAVOK);
+                }
+            }
+            let mut rng = Rng(0x1234_5678_9abc_def0 ^ (n as u64 + 1));
+            let mut c = entry_cpu(&mut rng, post::ENTRY);
+            c.esp = STACK;
+            c.eax = 5 | (rng.next() & 0xffff_0000);
+            compare(oracle, &c, &m, &format!("postprocess {regions}x{perms}"), post::ENTRY, post::SITES,
+                &|c, g, pc| post::run(c, g, pc));
+        }
+    });
+}

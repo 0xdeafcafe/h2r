@@ -19,6 +19,7 @@ use sim_core::det;
 use std::sync::Arc;
 
 pub mod bsp_switch;
+pub mod model_postprocess;
 pub mod spatial;
 pub mod thunks;
 

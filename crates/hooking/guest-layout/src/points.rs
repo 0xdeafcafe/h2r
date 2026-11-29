@@ -2086,6 +2086,10 @@ points! { ALL;
     HANDLE_CLOSE @ 0x0021_3380: [fn(arg: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
     /// Clears the flag bytes of a record.
     RECORD_FLAGS_CLEAR @ 0x0021_35c0: [fn(record: eax) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The collision-model tag's post-process: for each region and
+    /// permutation, `0x246c60` builds one Havok slot per BSP physics block
+    /// (docs/formats/collision.md, "BSP physics").
+    COLLISION_MODEL_POSTPROCESS @ 0x0021_22b0: [fn(tag: eax) ret 0], Optional; "docs/engine/collision-queries.md";
     /// HaloScript `cinematic_start`.
     CINEMATIC_START @ 0x002a_9740: [opaque], Optional; "docs/runtime/level-boot.md";
     /// HaloScript `cinematic_stop`.
