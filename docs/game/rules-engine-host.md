@@ -71,8 +71,8 @@ action other than `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
 multiplayer weapon list (`rules::weapons`), by the weapon's path; a script
 that plays a sound while the host has no lookup of a sound tag by its
 path, by the sound's path.
-Then the VM starts with the record's option bits and seed 0 (as
-Firefight's, until the session carries one), `on init` runs, then the
+Then the VM starts with the record's option bits and the match seed
+(["The match seed"](#the-match-seed)), `on init` runs, then the
 first round's `on round_start` (that round's reset ran inside
 `GAME_ACTIVATE`, before the start observer), and its state becomes the
 `RULES` record. **A refused script is logged
@@ -316,6 +316,30 @@ stay with it. An object that is not registered, a ball number outside
 the variant's ball count (`G+0x230`) or a ball with no spawn flag is a
 refused call. The evidence is in
 [notes/2026-11-22-script-scoring-and-roles.md](../engine/notes/2026-11-22-script-scoring-and-roles.md).
+
+### The match seed
+
+Both rules VMs, this runtime's and Firefight's director, start from one
+match seed (`crate::match_seed`, `film::start::match_seed`): the game's
+two shared random words (the struct `RANDOM_SEED_PTR`, `0x4e7408`,
+points at) as one `u64`, through splitmix64's finaliser. The VM mixes it
+with its script's hash (`rules::vm::seed`), so two scripts in one game
+draw unrelated values.
+
+| Run | Where the words come from |
+|---|---|
+| host, peers | the guest at the start, which the game's sync shares |
+| a film's playback | the film's game start (`GameStart::random`, the `RAND` section), through `theater::Session::match_seed`; the playback writes them into the guest only at the first update, after the start |
+| a Forge wave test | none: `firefight::runtime::TEST_SEED` (0), so a test plays the same waves each run |
+
+A game whose words are not set refuses the script, "the match seed: the
+shared random words are not set". The `RULES` record holds the generator
+from then on, so a revert or a snapshot resumes its draws.
+
+Tests: `rules/runtime/tests/seed.rs` (the same start draws the same
+values, another start other values, a playback the live run's),
+`crates/live/film/src/start/tests.rs`
+(`the_match_seed_is_the_random_words_and_survives_the_file`).
 
 ### One scorer
 

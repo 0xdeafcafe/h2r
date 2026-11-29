@@ -558,8 +558,10 @@ only:
   multiplayer game (options mode 2) through `Host::start`. Outside one
   the runtime is idle; on a map without the kit the refusal is kept with
   its reason, "the map does not carry the Firefight kit", for
-  `firefight.state`. Until the session data carries them (FF9) the
-  definition is Holdout, the seed 0 and the difficulty Normal.
+  `firefight.state`. The seed is the match seed
+  ([rules-engine-host.md](rules-engine-host.md#the-match-seed)); until
+  the session data carries them (FF9) the definition is Holdout and the
+  difficulty Normal.
 - a `before` on `GAME_TICK`, in the default order class and inside the
   co-op lobby setups' and our skulls' (`coop-probe`, `coop-live`,
   `coop-screens`, `skulls-custom`), runs `Host::pre_tick`. Memory reads

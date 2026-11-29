@@ -192,7 +192,26 @@ fn from_json<T: DeserializeOwned>(bytes: &[u8], what: &str) -> Result<T> {
     serde_json::from_slice(bytes).with_context(|| format!("film game start {what} is not valid"))
 }
 
+/// The match seed of a game whose shared random words were `random` at
+/// its first update: the two words as one `u64`, mixed by splitmix64's
+/// finaliser so neighbouring words give unrelated seeds. Each rules VM
+/// mixes it with its script's hash (`rules::vm::seed`), so two scripts in
+/// one game draw unrelated values. The host, its peers (which share the
+/// words through the game's own sync) and a film's playback (whose
+/// [`GameStart::random`] are these words) all derive the same seed.
+pub fn match_seed(random: [u32; 2]) -> u64 {
+    let mut z = (u64::from(random[0]) | u64::from(random[1]) << 32).wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 impl GameStart {
+    /// The game's match seed ([`match_seed`] of its random words).
+    pub fn match_seed(&self) -> u64 {
+        match_seed(self.random)
+    }
+
     /// The sections, uncompressed.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         ensure!(

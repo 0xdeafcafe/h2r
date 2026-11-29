@@ -96,8 +96,6 @@ pub use guest_game::GuestGame;
 use publish::ShowCue;
 pub use work::{Refused, make_calls, run_work};
 
-/// The match seed until the session data carries one (as Firefight's).
-pub const SEED: u64 = 0;
 /// Engine indices whose built-in script runs for a record with no script
 /// mode (rules-engine.md, "A record with no mode"): Juggernaut (7), whose
 /// events and entries this host all delivers and makes.
@@ -745,6 +743,9 @@ pub struct Runtime {
     /// This run plays a film back (Theater): the start gate does not run,
     /// since the film's host passed it.
     film: bool,
+    /// Where the VM's match seed comes from (`crate::match_seed`): the
+    /// guest's shared random words, or the film this run plays back.
+    seed: crate::match_seed::MatchSeed,
     /// The next start is a Forge session's (`lobby_start::Mode::Forge`):
     /// a block refuses the script and does not end the game.
     forge: bool,
@@ -825,6 +826,7 @@ impl Runtime {
             census: Box::new(census::things_for),
             tags: Box::new(map_tags::current),
             film: false,
+            seed: crate::match_seed::MatchSeed::Guest,
             forge: false,
             walled: false,
             hud_on: false,
@@ -839,6 +841,12 @@ impl Runtime {
     /// The same runtime for a run that plays a film back, or not.
     pub fn with_film(mut self, film: bool) -> Self {
         self.film = film;
+        self
+    }
+
+    /// The same runtime with the match seed taken from `seed`.
+    pub fn with_seed(mut self, seed: crate::match_seed::MatchSeed) -> Self {
+        self.seed = seed;
         self
     }
 
@@ -1176,7 +1184,13 @@ impl Runtime {
         };
         let name = ir.header.name.clone();
         let damage = wants_damage(&ir);
-        let mut vm = match Vm::new(ir, options, SEED) {
+        // The match seed: the game's shared random words, which the host,
+        // its peers and the film's playback all have (`crate::match_seed`).
+        let seed = match self.seed.seed(m) {
+            Ok(seed) => seed,
+            Err(why) => return self.refuse(full, format!("the match seed: {why}")),
+        };
+        let mut vm = match Vm::new(ir, options, seed) {
             Ok(vm) => vm,
             Err(e) => return self.refuse(full, format!("the VM refused the blob: {e}")),
         };

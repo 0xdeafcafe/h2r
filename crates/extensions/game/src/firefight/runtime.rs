@@ -50,8 +50,9 @@ use crate::actor_net::squads::{SquadEntry, SquadOp};
 
 pub const GUEST_CALLS: &[u32] = &[points::GAME_TICK.base];
 
-/// The match seed until the session data carries one (FF9).
-pub const SEED: u64 = 0;
+/// The seed of a wave test: a test plays the same waves each time it is
+/// run, whatever the session's random words.
+pub const TEST_SEED: u64 = 0;
 
 /// How often the sight pass runs, in ticks.
 pub const SIGHT_EVERY: u32 = 15;
@@ -585,11 +586,11 @@ impl Game for GuestGame<'_> {
     }
 }
 
-/// The settings a wave test plays at: seed 0 and Normal, no skulls past
-/// the definition's own.
+/// The settings a wave test plays at: [`TEST_SEED`] and Normal, no skulls
+/// past the definition's own.
 pub fn test_settings() -> Settings {
     Settings {
-        seed: SEED,
+        seed: TEST_SEED,
         difficulty: Difficulty::Normal,
         skulls: BTreeSet::new(),
     }
@@ -723,6 +724,8 @@ pub struct Runtime {
     reports: Box<ReportSink>,
     /// Where the match a game about to start plays is published.
     session: Box<SessionSink>,
+    /// Where the match seed comes from (`crate::match_seed`).
+    seed: crate::match_seed::MatchSeed,
 }
 
 /// The loaded map's name, from the cache header copy.
@@ -823,7 +826,14 @@ impl Runtime {
             options: Box::new(|| Ok(Options::default())),
             reports: Box::new(|_| {}),
             session: Box::new(|_| {}),
+            seed: crate::match_seed::MatchSeed::Guest,
         }
+    }
+
+    /// Where the match seed comes from (`crate::match_seed`): the guest's
+    /// shared random words, or the film this run plays back.
+    pub fn set_seed(&mut self, seed: crate::match_seed::MatchSeed) {
+        self.seed = seed;
     }
 
     /// Where the host's scores and result go (`Report`).
@@ -1014,6 +1024,17 @@ impl Runtime {
                 return line;
             }
         };
+        // The match seed: the game's shared random words, which the host,
+        // its replicas and a film's playback all have.
+        let seed = match self.seed.seed(&*m) {
+            Ok(seed) => seed,
+            Err(why) => {
+                let why = format!("the match seed: {why}");
+                let line = format!("firefight: off on {map}: {why}");
+                self.status = Status::Refused { map, why };
+                return line;
+            }
+        };
         let mut skulls = BTreeSet::new();
         let started = {
             let game = GuestGame::new(m, kit.as_ref(), &[], &mut skulls, &*self.sink);
@@ -1021,7 +1042,7 @@ impl Runtime {
                 role,
                 definition,
                 Settings {
-                    seed: SEED,
+                    seed,
                     difficulty: options.difficulty,
                     skulls: BTreeSet::new(),
                 },

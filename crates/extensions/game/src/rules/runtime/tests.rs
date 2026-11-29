@@ -33,6 +33,8 @@ mod script_index;
 mod per_tick;
 /// `next_round` and the round reset.
 mod rounds;
+/// The match seed: the same game start draws the same values.
+mod seed;
 
 const GAME_GLOBALS: u32 = 0x1000_0000;
 const GAME_TIME: u32 = 0x1000_2000;
@@ -96,9 +98,13 @@ fn block(prefix: [u8; 8], options: u32) -> [u8; LEN] {
     .encode()
 }
 
+/// The shared random words of [`guest`]'s game.
+const WORDS: [u32; 2] = [0x5eed_0001, 0x5eed_0002];
+
 /// A multiplayer game at tick [`TICK`] whose record is engine `engine`
-/// with `block`, free for all. Players 0 and 1 are on teams 0 and 1, with
-/// no unit. Returns their salted datums.
+/// with `block`, free for all, and shared random words [`WORDS`]. Players
+/// 0 and 1 are on teams 0 and 1, with no unit. Returns their salted
+/// datums.
 fn guest(block: [u8; LEN], engine: i32) -> (FakeGuest, [u32; 2]) {
     let mut m = FakeGuest::new();
     m.put_u32(points::GAME_GLOBALS.base, GAME_GLOBALS)
@@ -113,6 +119,7 @@ fn guest(block: [u8; LEN], engine: i32) -> (FakeGuest, [u32; 2]) {
         .put(GAME_GLOBALS + crate::variant_ext::BLOCK, &block)
         .put_u16(GAME_TIME + 2, 30)
         .put_u32(GAME_TIME + 8, TICK);
+    crate::match_seed::testing::put_words(&mut m, WORDS);
     let players = fake::datums::<Player>(&mut m, PLAYERS, 16);
     let mut datums = [0; 2];
     for (i, team) in [0, 1].into_iter().enumerate() {

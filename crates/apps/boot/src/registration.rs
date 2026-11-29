@@ -515,9 +515,15 @@ pub(crate) fn register_core_film(
             hle.set_session_firefight(f)
         }) as Box<crate::firefight::runtime::SessionSink>
     });
+    // Both rules VMs seed from the game's shared random words, or the
+    // played film's (`crate::match_seed`).
+    let match_seed = film
+        .as_ref()
+        .map_or(crate::match_seed::MatchSeed::Guest, |f| f.match_seed());
     let firefight_on = crate::firefight::feature::install_with(
         features,
         features_off,
+        match_seed,
         firefight_options,
         firefight_reports,
         firefight_session,
@@ -565,6 +571,7 @@ pub(crate) fn register_core_film(
         features,
         i.live.clone(),
         features_off || film.as_ref().is_some_and(|f| f.plays_back()),
+        match_seed,
         i.vfs.clone(),
     )
     .context("installing rules scripts")?;

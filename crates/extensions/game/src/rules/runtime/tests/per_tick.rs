@@ -151,7 +151,7 @@ on tick {
     assert!(once > 0);
     let counted = CountingMemory::new(&m);
     let mut calls = Vec::new();
-    let mut vm = Vm::new(ir, 0, SEED).unwrap();
+    let mut vm = Vm::new(ir, 0, 0).unwrap();
     vm.begin_tick(TICK);
     {
         let mut g = GuestGame::new(&counted, &mut calls);
