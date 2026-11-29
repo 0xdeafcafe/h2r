@@ -8,7 +8,7 @@
 //! |---|---|
 //! | alive `1794e0` | `badc0`, `baf80`, `1794a0`, `bab40`, `bad50`, `177260`, `177310`, `177610`, `3ddd0` |
 
-//! | delete `1774f0` | `177590`, `1771a0`, `1773a0`, `177460` (the free is the pool's) |
+//! | delete `1774f0` | `1771a0`, `1773a0`, `177460` (the free is the pool's) |
 //! | update `1792b0` | itself |
 //!
 //! A callout's seam scatters the effects the row changed before the call
@@ -58,7 +58,9 @@ pub const CLUSTER: Callee = callee(0x0003_eb20, "cluster_test", &[OBJECTS, EFFEC
 /// entries stay for the guest-entry cull.
 pub const SEEN_B: Callee = callee(0x0011_c080, "seen_test_b", &[EFFECTS], &[]);
 pub const SEEN_A: Callee = callee(0x0011_c050, "seen_test_a", &[EFFECTS], &[]);
-/// `177590` (`esi` the handle): the delete's salt check.
+/// `177590` (`esi` the handle): the delete's salt check. Not a callee of the
+/// row: `sim_effects::attachment::forget_effect` does it; the entry stays for
+/// the guest-entry delete.
 pub const SALT_CHECK: Callee = callee(0x0017_7590, "effect_salt_check", &[EFFECTS], &[EFFECTS]);
 /// `1771a0(datum)`: releases the effect's resources.
 pub const RELEASE: Callee = callee(0x0017_71a0, "effect_release", &[EFFECTS, OBJECTS], &[EFFECTS, OBJECTS]);
@@ -86,7 +88,6 @@ pub const EFFECTS_ROW: WorldRow = WorldRow {
         STOP,
         RETIRE,
         RENDER_STATE,
-        SALT_CHECK,
         RELEASE,
         UNLINK,
         CLEAR,

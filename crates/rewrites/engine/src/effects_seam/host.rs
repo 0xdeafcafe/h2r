@@ -8,7 +8,6 @@
 //! | Callee | Registers in | Out |
 //! |---|---|---|
 //! | `177610` | `eax` handle; `ebx` handle, `esi` datum, `edi` definition (the cull's) | `al` |
-//! | `177590` | `esi` handle, `edx` salt sign-extended, `ecx` handle `>> 16`, `eax` salt; `ebx` header, `edi` datum | |
 //! | `1771a0`, `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
 //! | `1773a0` | `eax` handle; `esi`, `ebx`, `edi` as above | |
 //! | `badc0` | `eax` object, stack -1; `edi` handle, `ebx` data, `esi` object | `eax` |
@@ -28,6 +27,7 @@ use guest_layout::entry::{GuestCall, Regs};
 use guest_layout::memory::{GuestMemory, MemFault};
 use ::sim_effects::bodies::{self, AliveHost, CullHost, DeleteHost, NONE};
 use ::sim_effects::rows as effects;
+use ::sim_effects::attachment;
 use ::sim_effects::table::{Effect, EffectTable};
 use ::sim_effects::visibility;
 use ::sim_objects::ObjectCore;
@@ -229,13 +229,13 @@ impl DeleteHost for Host<'_, '_, '_> {
         effects::with(&mut *self.a, |t| t.detach(index as u16, attachment));
     }
 
-    async fn salt_check(&mut self, handle: u32, salt: u16) {
-        let call = self
-            .delete_frame(&rows::SALT_CHECK)
-            .eax(u32::from(salt))
-            .ecx(((handle as i32) >> 16) as u32)
-            .edx(salt as i16 as i32 as u32);
-        self.call(&rows::SALT_CHECK, call).await;
+    /// `177590`, in Rust (`sim_effects::attachment`): the effect's object
+    /// forgets it.
+    async fn salt_check(&mut self, handle: u32, _salt: u16) {
+        let object = effects::read(&*self.a, |t| t.get(Handle::from_raw(handle)).map(|e| e.object()));
+        if let Some(object) = object.filter(|&o| o != NONE) {
+            effects::with_objects_mut(&mut *self.a, |o| attachment::forget_effect(o, object, handle));
+        }
     }
 
     async fn release(&mut self, index: u32) {

@@ -147,7 +147,7 @@ fn targets(r: &Ran) -> Vec<u32> {
 fn row_15_is_a_world_row_declaring_its_callees() {
     let row = SYSTEMS.iter().find(|r| r.entry == EFFECTS).unwrap();
     assert!(!row.is_seam());
-    assert_eq!(row.callees().len(), 14);
+    assert_eq!(row.callees().len(), 13);
     for callee in row.callees() {
         let covered = row.reads.union(row.writes);
         assert!(callee.reads.union(callee.writes).iter().all(|s| covered.contains(s)), "{}", callee.name);
@@ -155,7 +155,7 @@ fn row_15_is_a_world_row_declaring_its_callees() {
     let mut entries: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
     entries.sort_unstable();
     entries.dedup();
-    assert_eq!(entries.len(), 14, "a callee is declared once");
+    assert_eq!(entries.len(), 13, "a callee is declared once");
     assert!(super::GUEST_CALLS.contains(&rows::UPDATE.entry));
 }
 
@@ -176,13 +176,13 @@ fn the_walk_calls_the_callees_in_retail_order() {
     hidden.set_flags(0);
     hidden.set_cluster(3);
     let hidden = t.alloc(hidden).unwrap();
-    let r = run_row(t, None, |c, _| {
+    let r = run_row(t, Some(Arc::new(Mutex::new(ObjectTable::default()))), |c, _| {
         // The object test says the orphan's object is not there; the end
         // test says the hidden effect ended.
         let eax = u32::from(c.target == rows::RETIRE.entry);
         Regs { eax, ..Default::default() }
     });
-    let delete = [rows::SALT_CHECK.entry, rows::RELEASE.entry, rows::UNLINK.entry, rows::CLEAR.entry];
+    let delete = [rows::RELEASE.entry, rows::UNLINK.entry, rows::CLEAR.entry];
     let mut want = vec![rows::UPDATE.entry];
     want.extend(delete);
     want.push(rows::OBJECT_TEST.entry);

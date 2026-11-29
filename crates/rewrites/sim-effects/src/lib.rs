@@ -6,6 +6,8 @@
 //! - [`walk`]: the effect array walk of the phase entry `0x176e40`, in
 //!   retail order, over the pool. `engine::effects_seam` runs it as a
 //!   `World` row, so the driver makes no guest call for the phase.
+//! - [`attachment`]: the delete's salt check, the object forgetting the
+//!   effect.
 //! - [`bodies`]: the alive test `0x1794e0`, the cull `0x179730` and the
 //!   delete `0x1774f0` the walk calls, `async` over hosts whose methods
 //!   are their guest calls.
@@ -30,6 +32,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod attachment;
 pub mod bodies;
 pub mod character;
 pub mod coln;

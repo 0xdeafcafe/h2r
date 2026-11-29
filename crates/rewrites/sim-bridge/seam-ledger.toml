@@ -15,10 +15,11 @@
 # callee per row. Rows 19 and 21 are `World` rows with a callee each: the
 # AI's notice `0x1c9830` (reads the game store, writes the AI's) and the end
 # fade `0x188cd0` (writes the sound classes). Row 15, the effects, declares
-# 14: the alive test's, the cull's and the delete's guest functions and the
+# 13: the alive test's, the cull's and the delete's guest functions and the
 # event clock `0x1792b0` (`engine::effects_seam::rows`; the cluster and seen
-# tests are `sim_effects::visibility`); 11 name the objects, 10 the effects
-# and 2 the RNG. Row 16, the lights, declares
+# tests are `sim_effects::visibility` and the delete's salt check is
+# `sim_effects::attachment`); 11 name the objects, 9 the effects and 2 the
+# RNG. Row 16, the lights, declares
 # thirteen: the link `0xc2d00` (reads lights and objects, writes lights), the
 # list removal `0x1cae40` (reads and writes lights), and six callees that
 # read objects (the owner's function value, source, root, two tests and the
@@ -77,7 +78,7 @@ physics = 1
 anim = 1
 players = 39
 sound = 2
-effects = 12
+effects = 11
 ai = 3
 scripts = 1
 ext = 3
