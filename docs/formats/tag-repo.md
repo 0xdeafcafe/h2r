@@ -273,6 +273,7 @@ SHA-256) and this build:
 | a map with no record or no manifest (new, or a run stopped inside it) | that map whole |
 | a map whose file hash changed | that map whole |
 | a map with no skeleton or extent table (`Why::Skeleton`: extracted before they existed) | that map whole |
+| a map recorded under another set (`Why::Set`, "The Map Pack") | that map whole |
 | a map whose groups' layout hashes moved | those groups' tags only (`extract::store_groups`); the manifest keeps its other entries |
 | nothing moved | nothing: no map is opened and no file written |
 
@@ -288,6 +289,40 @@ update, moves maps that read the old main file to a variant of it,
 writes the first map's content as the main file, and points that map's
 entries at it, in that order, so it can be stopped and run again. Every
 map reads the same tags before and after.
+
+### The Map Pack
+
+The Halo 2 Multiplayer Map Pack's maps are extracted into the same tree.
+They are ordinary cache maps that read the Halo 2 disc's shared caches
+(`mainmenu`, `shared`, `single_player_shared`; the pack ships none), so a
+run that extracts them holds the disc's too. The pack is an image or a
+folder holding the same tree (`editor_core::MapPack`,
+`MapPack::disc_maps`).
+
+| Part | Map Pack's maps |
+|---|---|
+| Set | `store::MapSet::MapPack`: the manifest has a `set\tmappack` line, and the map's `extract.toml` section has `set = "mappack"`. A disc map has neither, so a disc-only tree is byte for byte what it was |
+| Name | the file name in lower case (`Warlock.map` is `warlock`), one name for one map: a pack map named like a disc map is refused naming both files |
+| Manifest | its own, `maps/<name>.txt`, with its own header, skeleton and extent table; it reassembles to its file like a disc map |
+| Tags | stored by content hash with the disc's: a tag identical to a stored one is not stored again, another content is a variant. The disc's maps come first in extraction order (`store::extraction_key`: set, shared caches, name), so the disc's content is the main file of every key the two share, whatever the pack's names sort as (`TagRepo::settle`) |
+| Plan | as for the disc: new, file changed, no skeleton, moved layouts, versions. A map the record holds under the other set is taken whole (`Why::Set`) |
+
+`compile::prepare` takes each `DiscMap`'s `set` and passes the plan its
+sets (`extract::plan_sets`). A run given only the disc's maps leaves the
+pack's untouched, unless the versions changed and the tree is emptied; a
+run with no disc re-extracts from the store, each map under its recorded
+set. The pack's maps are read with the disc's shared caches opened
+whichever maps are wanted.
+
+```sh
+h2 tags extract halo2.iso mappack_dir --out REPO      # a folder is the Map Pack
+h2 tags extract halo2.iso --mappack mappack.iso --out REPO [--maps warlock]
+```
+
+Studio's first start and later starts pass the pack too
+([tag-workspace.md](../editor/tag-workspace.md), "First start"). The
+tree's maps are the levels a project's `map.toml` can name as its `base`,
+the pack's as the disc's (`workspace::project::base_maps`).
 
 ### Extraction on compile (`compile::prepare`)
 
@@ -511,5 +546,7 @@ name is the open question `h1convert::fresh` keeps them for
 - The builder's datums (`salt_base + slot`), the zero index tail and a
   retail header template are untested in game for maps built from scratch
   ([map-builder.md](map-builder.md), "Not verified").
-- The map pack's maps are not extracted yet (its shared caches are the
-  disc's).
+- The Map Pack's maps are extracted on invented maps only: the owner's
+  pack has not been read, so its tag counts, variants and size are not
+  recorded here (the report gives new, identical and variant tags per
+  map).

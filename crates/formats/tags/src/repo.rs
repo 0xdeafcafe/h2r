@@ -38,10 +38,11 @@ pub mod store;
 pub use build::{BuildOptions, to_tag_set, to_tag_set_reusing};
 pub use laid::{Laid, lay};
 pub use extract::{
-    EXTRACT_VERSION, Layouts, MapSource, Plan, SharedFiles, compare, plan, store_map, update,
+    EXTRACT_VERSION, Layouts, MapSource, Plan, SharedFiles, compare, plan, plan_sets, store_map,
+    store_map_of, update,
 };
 pub use skeleton::StoreFile;
-pub use store::{ExtractRecord, TagRepo};
+pub use store::{ExtractRecord, MapSet, TagRepo};
 
 /// What can go wrong reading, writing or building tags.
 #[derive(Debug, thiserror::Error)]

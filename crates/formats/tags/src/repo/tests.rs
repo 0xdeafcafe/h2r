@@ -979,6 +979,7 @@ fn disc_on_disk(dir: &std::path::Path, maps: &[(&str, Vec<u8>)]) -> Vec<DiscMap>
                 path,
                 base: 0,
                 len: bytes.len() as u64,
+                set: store::MapSet::Disc,
             }
         })
         .collect()
@@ -1993,4 +1994,269 @@ fn prepare_writes_the_catalogue_and_leaves_a_current_one_alone() {
         .reset(extract::EXTRACT_VERSION, format::VERSION)
         .unwrap();
     assert!(!root.join(catalogue::CATALOGUE_FILE).exists());
+}
+
+// --- The Map Pack's maps (docs/formats/tag-repo.md, "The Map Pack") ---
+
+const GLOBALS: &str = "globals\\globals";
+
+/// The tweak byte the main file of the globals holds (`invented_map`).
+fn main_tweak(repo: &mut TagRepo) -> u8 {
+    let tag = repo
+        .read(&TagKey::new(g(b"matg"), GLOBALS))
+        .unwrap()
+        .unwrap();
+    let Body::Tree(t) = &tag.body else {
+        panic!("a tree");
+    };
+    t.nodes[0].bytes[12]
+}
+
+/// `run_update` for a disc whose `pack` maps are the Map Pack's.
+fn run_update_sets(
+    repo: &mut TagRepo,
+    schema: &Schema,
+    d: &Disc,
+    pack: &[&str],
+    fail: &[&str],
+) -> (extract::Plan, Result<Vec<String>>) {
+    let layouts = extract::Layouts::new(schema);
+    let sets: BTreeMap<String, MapSet> = pack
+        .iter()
+        .map(|s| ((*s).to_owned(), MapSet::MapPack))
+        .collect();
+    let plan = extract::plan_sets(repo, &layouts, &identity(d), &sets, false).unwrap();
+    let mut shared = SharedFiles::<Cursor<Vec<u8>>>::default();
+    let mut open = |stem: &str| -> Result<Map<Cursor<Vec<u8>>>> {
+        if fail.contains(&stem) {
+            return Err(Error::Invalid(format!("interrupted at {stem}")));
+        }
+        Ok(Map::from_reader(Cursor::new(d[stem].clone()))?)
+    };
+    let mut done = Vec::new();
+    let mut on_map = |w: &extract::MapWork, _: &store::PutReport| done.push(w.map.clone());
+    let r = extract::update(
+        repo,
+        &plan,
+        &layouts,
+        schema,
+        &mut shared,
+        &mut open,
+        false,
+        &mut on_map,
+    );
+    (plan, r.map(|_| done))
+}
+
+#[test]
+fn the_set_is_in_the_manifest_and_the_record_for_the_map_packs_maps_only() {
+    let disc = store::Manifest {
+        map: "lockout".into(),
+        ..Default::default()
+    };
+    assert!(!disc.to_text().contains("set\t"), "the disc's manifests are as they were");
+    let pack = store::Manifest {
+        map: "warlock".into(),
+        set: MapSet::MapPack,
+        ..Default::default()
+    };
+    assert!(pack.to_text().contains("\nset\tmappack\n"));
+    assert_eq!(store::Manifest::parse(&pack.to_text()).unwrap(), pack);
+    assert_eq!(store::Manifest::parse(&disc.to_text()).unwrap(), disc);
+    assert!(store::Manifest::parse("map\tx\nset\tbonus\n").is_err());
+
+    let mut r = store::ExtractRecord {
+        extractor: 1,
+        format: 1,
+        ..Default::default()
+    };
+    r.maps.insert(
+        "lockout".into(),
+        store::MapRecord {
+            file: "aa".into(),
+            ..Default::default()
+        },
+    );
+    r.maps.insert(
+        "warlock".into(),
+        store::MapRecord {
+            file: "bb".into(),
+            set: MapSet::MapPack,
+            ..Default::default()
+        },
+    );
+    let text = r.to_text();
+    assert_eq!(text.matches("set = ").count(), 1, "{text}");
+    assert!(text.contains("set = \"mappack\""));
+    assert_eq!(store::ExtractRecord::parse(&text).unwrap(), r);
+    assert!(
+        store::ExtractRecord::parse(&text.replace("\"mappack\"", "\"bonus\"")).is_err()
+    );
+}
+
+/// Map Pack maps go in the same tree after the disc's, whatever their
+/// names: tags they share with the disc are stored once, their own
+/// contents are variants, each has a manifest of its own, and the source
+/// is recorded.
+#[test]
+fn the_map_packs_maps_extract_after_the_discs_and_share_tags_by_hash() {
+    let dir = TempDir::new("pack-extract");
+    let schema = Schema::parse(SCHEMA).unwrap();
+    // "aaa" sorts before the disc's names but is the Map Pack's.
+    let d = disc(&[("alpha", 1), ("beta", 2), ("aaa", 7)]);
+    let mut repo = TagRepo::create(&dir.0).unwrap();
+    let (plan, done) = run_update_sets(&mut repo, &schema, &d, &["aaa"], &[]);
+    assert_eq!(done.unwrap(), ["alpha", "beta", "aaa"]);
+    assert_eq!(
+        plan.maps.iter().map(|w| (w.map.as_str(), w.set)).collect::<Vec<_>>(),
+        [
+            ("alpha", MapSet::Disc),
+            ("beta", MapSet::Disc),
+            ("aaa", MapSet::MapPack)
+        ]
+    );
+    let record = repo.extract_record().unwrap().unwrap();
+    for (stem, set) in [
+        ("alpha", MapSet::Disc),
+        ("beta", MapSet::Disc),
+        ("aaa", MapSet::MapPack),
+    ] {
+        assert_eq!(record.maps[stem].set, set, "{stem}");
+        assert_eq!(repo.manifest(stem).unwrap().set, set, "{stem}");
+        assert!(repo.has_skeleton(stem), "{stem}");
+    }
+    // The disc's content is the main file; the pack map's own globals are
+    // a variant, and the tags it shares with the disc are the disc's files.
+    assert_eq!(main_tweak(&mut repo), 1);
+    let variants = |m: &str| -> Vec<TagKey> {
+        repo.manifest(m)
+            .unwrap()
+            .tags
+            .into_iter()
+            .filter(|(_, v)| v.is_some())
+            .map(|(k, _)| k)
+            .collect()
+    };
+    assert!(variants("alpha").is_empty());
+    let own = variants("aaa");
+    assert!(own.contains(&TagKey::new(g(b"matg"), GLOBALS)), "{own:?}");
+    assert!(
+        own.len() < repo.manifest("aaa").unwrap().tags.len(),
+        "tags the pack map shares with the disc's are stored once: {own:?}"
+    );
+    assert_eq!(
+        repo.manifest("aaa").unwrap().tags.len(),
+        repo.manifest("alpha").unwrap().tags.len()
+    );
+    // A pack map reads its own contents back.
+    let mut own = TagRepo::for_map(&dir.0, "aaa").unwrap();
+    let Body::Tree(t) = own
+        .read(&TagKey::new(g(b"matg"), GLOBALS))
+        .unwrap()
+        .unwrap()
+        .body
+    else {
+        panic!("a tree");
+    };
+    assert_eq!(t.nodes[0].bytes[12], 7);
+    for (stem, tweak) in [("alpha", 1u8), ("beta", 2), ("aaa", 7)] {
+        assert_eq!(reassembled(&dir.0, stem), invented_map(tweak), "{stem}");
+    }
+    // Nothing moved: nothing planned, nothing written.
+    let before = snapshot(&dir.0);
+    let (plan, done) = run_update_sets(&mut repo, &schema, &d, &["aaa"], &[]);
+    assert!(plan.is_empty() && done.unwrap().is_empty());
+    assert_eq!(snapshot(&dir.0), before);
+}
+
+/// A run stopped inside a Map Pack map redoes that map only; a map moved
+/// from one set to the other is taken whole; an extractor version change
+/// takes both discs' maps again.
+#[test]
+fn the_map_packs_maps_resume_change_set_and_follow_versions_like_the_discs() {
+    let dir = TempDir::new("pack-resume");
+    let schema = Schema::parse(SCHEMA).unwrap();
+    let d = disc(&[("alpha", 1), ("warlock", 3)]);
+    let mut repo = TagRepo::create(&dir.0).unwrap();
+    let (_, r) = run_update_sets(&mut repo, &schema, &d, &["warlock"], &["warlock"]);
+    assert!(r.is_err());
+    let rec = repo.extract_record().unwrap().unwrap();
+    assert_eq!(rec.maps.keys().collect::<Vec<_>>(), ["alpha"]);
+    let (plan, r) = run_update_sets(&mut repo, &schema, &d, &["warlock"], &[]);
+    assert_eq!(plan_maps(&plan), [("warlock", extract::Why::New)]);
+    assert_eq!(plan.maps[0].set, MapSet::MapPack);
+    assert_eq!(r.unwrap(), ["warlock"]);
+
+    // The same file read as the disc's is another source: whole again.
+    let (plan, _) = run_update_sets(&mut repo, &schema, &d, &[], &[]);
+    assert_eq!(plan_maps(&plan), [("warlock", extract::Why::Set)]);
+    assert_eq!(repo.manifest("warlock").unwrap().set, MapSet::Disc);
+    assert_eq!(
+        repo.extract_record().unwrap().unwrap().maps["warlock"].set,
+        MapSet::Disc
+    );
+    let (plan, _) = run_update_sets(&mut repo, &schema, &d, &["warlock"], &[]);
+    assert_eq!(plan_maps(&plan), [("warlock", extract::Why::Set)]);
+
+    // Another extractor version empties the tree; both come again, the
+    // Map Pack's last and still the Map Pack's.
+    let mut rec = repo.extract_record().unwrap().unwrap();
+    rec.extractor -= 1;
+    repo.put_extract_record(&rec).unwrap();
+    let (plan, r) = run_update_sets(&mut repo, &schema, &d, &["warlock"], &[]);
+    assert!(plan.reset);
+    assert_eq!(
+        plan_maps(&plan),
+        [("alpha", extract::Why::Versions), ("warlock", extract::Why::Versions)]
+    );
+    assert_eq!(r.unwrap(), ["alpha", "warlock"]);
+    assert_eq!(repo.manifest("warlock").unwrap().set, MapSet::MapPack);
+}
+
+/// Through `compile::prepare` (what Studio and `h2 build` call): the set
+/// is read from each [`DiscMap`], a name in both sets is refused, and with
+/// no disc the store re-extracts the Map Pack's maps under their set.
+#[test]
+fn compile_prepares_the_map_packs_maps_and_refuses_one_name_for_two_maps() {
+    let dir = TempDir::new("compile-pack");
+    let a = Schema::parse(SCHEMA).unwrap();
+    let b = schema_with_matg_word();
+    let mut disc = disc_on_disk(
+        &dir.0.join("disc"),
+        &[("alpha", invented_map(1)), ("warlock", invented_map(3))],
+    );
+    disc[1].set = MapSet::MapPack;
+    let root = dir.0.join("store");
+    let (p, done) = prepare_run(&root, &a, Some(&disc)).unwrap();
+    assert_eq!(done, ["alpha", "warlock"]);
+    assert_eq!(p.updated.unwrap().maps, 2);
+    let rec = TagRepo::create(&root).unwrap().extract_record().unwrap().unwrap();
+    assert_eq!(rec.maps["warlock"].set, MapSet::MapPack);
+    assert_eq!(rec.maps["alpha"].set, MapSet::Disc);
+    assert!(prepare_run(&root, &a, Some(&disc)).unwrap().0.plan.is_empty());
+
+    // The disc alone leaves the Map Pack's maps as they are.
+    let (p, _) = prepare_run(&root, &a, Some(&disc[..1])).unwrap();
+    assert!(p.plan.is_empty());
+    assert!(TagRepo::create(&root).unwrap().has_manifest("warlock"));
+
+    // Without the disc, a layout change takes both from the store.
+    std::fs::remove_dir_all(dir.0.join("disc")).unwrap();
+    let (p, done) = prepare_run(&root, &b, None).unwrap();
+    assert_eq!(p.input, Input::Store);
+    assert_eq!(done, ["alpha", "warlock"]);
+    let repo = TagRepo::create(&root).unwrap();
+    assert_eq!(repo.manifest("warlock").unwrap().set, MapSet::MapPack);
+    assert_eq!(reassembled(&root, "warlock"), invented_map(3));
+
+    // One name, two maps.
+    let mut twice = disc_on_disk(&dir.0.join("again"), &[("alpha", invented_map(1))]);
+    let mut other = disc_on_disk(&dir.0.join("pack"), &[("alpha", invented_map(5))]);
+    other[0].set = MapSet::MapPack;
+    twice.append(&mut other);
+    let e = prepare_run(&dir.0.join("fresh"), &a, Some(&twice))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(e.contains("alpha.map") && e.contains("one name cannot be two maps"), "{e}");
 }

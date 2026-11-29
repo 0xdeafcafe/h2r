@@ -58,7 +58,8 @@ reproduce. Beside it the extractor keeps `extract.toml`
 - `tags::repo::EXTRACT_VERSION` and the tag file format version the
   tree was extracted under;
 - the disc's identity (the SHA-256 of each map file, as packages name a
-  base) and which maps are extracted;
+  base) and which maps are extracted, with the set of each: the Halo 2
+  disc's, or the Multiplayer Map Pack's ("The Map Pack");
 - per map and group, the layout hash (`tags::schema::hash`) its tags
   were extracted under, and its counts of tags, lossy tags and refused
   tags.
@@ -81,6 +82,14 @@ every map with a progress bar. On later starts Studio runs the plan and shows a 
 the status line while stale parts re-extract in the background; work
 continues on the tree as it is. Headless, `workspace.extract` does the
 same.
+
+**The Map Pack.** Its maps go into the same tree after the disc's, each
+marked `mappack` in `extract.toml` ([tag-repo.md](../formats/tag-repo.md),
+"The Map Pack"). An extraction finds the pack from the window's open one,
+the recorded one (`MapPack=` beside `Disc=`), `$H2_MAPPACK_ISO` or the image
+beside the disc, then the copy installed under the data root. Opening a
+pack in a window with a tree plans its maps at once. `workspace.status`
+reports `mappack`, `tree.mappack_maps` and each planned map's `set`.
 
 **Size and cleanup.** The whole disc is about 2.7 GB of tag files and
 raw resources. The generated and imported layers, build caches and
@@ -199,7 +208,10 @@ save writes the lines; it does not build yet.
 
 A project is a package ([studio-redesign.md](studio-redesign.md),
 "Packages"); each `map` item is a level, whose `map.toml`
-(`workspace::MapSpec`) names one map. The tree build reads these fields; the game's boot
+(`workspace::MapSpec`) names one map. A level's `base` is any map the tree
+holds, the Map Pack's as the disc's (`project::base_maps` lists them, the
+disc's first), so one package can hold levels over both; a base the tree
+lacks is an error that lists the maps it holds. The tree build reads these fields; the game's boot
 builds the same item from the disc (`workspace::prepare`).
 
 ```toml

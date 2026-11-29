@@ -2964,6 +2964,7 @@ dependencies = [
  "cli-common",
  "content",
  "content-kit",
+ "editor-core",
  "firefight-kit",
  "forge-build",
  "forge-doc",
