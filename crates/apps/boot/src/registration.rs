@@ -1087,6 +1087,15 @@ pub(crate) fn register_late_for_profile(
             .add(&render_bridge::native_hud::NativeHud)
             .map_err(|e| anyhow::anyhow!("native hud: {e}"))?;
     }
+    // A profile with no native stage (the host, a Slim or Desktop film)
+    // never reaches the entries those stages replace: the frame step is
+    // replaced whole, so none of its passes run. Say so, so the lift leaves
+    // them out (render_bridge::render_unreached, lift-pruning.md).
+    if render_hooks != film::RenderHooks::Gpu {
+        features
+            .add(&render_bridge::render_unreached::RenderEntriesUnreached)
+            .map_err(|e| anyhow::anyhow!("render entries unreached: {e}"))?;
+    }
     // H2_UI_WATCH=1: the screen player one's input goes to, a line on each
     // change and `ui.screen` (`h2 coop test --drive`; ui_watch.rs).
     ui_watch::install(features, i.disc)?;
