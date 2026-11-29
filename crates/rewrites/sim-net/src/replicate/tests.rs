@@ -1,0 +1,195 @@
+use super::*;
+use crate::tags::read_entity_id;
+
+/// Eight bits of body for any entity, and the mask it wrote is the dirty one.
+struct Fixed;
+
+impl Bodies for Fixed {
+    fn create_body(&mut self, _id: u32, dirty: u32, _context: u32, w: &mut Stream, _reserve: i32, written: &mut u32) -> bool {
+        w.write_bits(0xa5, 8);
+        *written = dirty;
+        true
+    }
+
+    fn update_body(&mut self, _id: u32, dirty: u32, _context: u32, w: &mut Stream, _reserve: i32, written: &mut u32) -> bool {
+        w.write_bits(0x5a, 8);
+        *written = dirty;
+        true
+    }
+
+    fn estimate(&self, _id: u32, _update: bool) -> u32 {
+        8
+    }
+}
+
+fn layer() -> Replicator {
+    let mut r = Replicator::new(NetLimits::RETAIL, NetTuning::RETAIL, HostSettings::RETAIL);
+    let m = r.add_machine();
+    r.set_players(m, vec![ViewerPlayer { unit: 0xdead, position: [0.0; 3], forward: [0.0, 0.0, 1.0], zoom: 0xff }]);
+    r
+}
+
+fn unit_at(x: f32) -> Target {
+    Target { handle: 0, place: Some(Place { position: [x, 0.0, 0.0], aimable: true }) }
+}
+
+fn ack(sequence: u16, ack: u16) -> Header {
+    Header { sequence, ack, ack_mask: 0, tick: 5, input: 3 }
+}
+
+#[test]
+fn a_new_entity_is_created_on_the_machine_then_acknowledged_live() {
+    let mut r = layer();
+    let id = r.create_entity(9, None, unit_at(10.0), false);
+    let packets = r.step(1, 500, &mut Fixed);
+    assert_eq!(packets.len(), 1);
+    let p = &packets[0];
+    assert_eq!((p.machine, p.header.sequence, p.header.tick), (0, 0, 1));
+    let mut rd = Stream::reader(&p.body);
+    assert_eq!(rd.read_bits(3), 1, "a create");
+    assert_eq!(read_entity_id(&mut rd), id);
+    assert_eq!(rd.read_bits(8), 0xa5);
+    assert_eq!(rd.read_bits(3), TAG_END);
+    assert_eq!(r.machine(0).row(0), RowState::Creating);
+    assert_eq!(r.machine(0).dirty(0), 0, "the creation body carried every dirty field");
+    r.receive(0, &ack(0, 0));
+    assert_eq!(r.machine(0).row(0), RowState::Live);
+    assert_eq!((r.machine(0).peer_tick, r.machine(0).peer_input), (5, 3));
+    assert_eq!(r.machine(0).in_flight(), 0);
+}
+
+#[test]
+fn a_dirty_live_entity_is_updated_and_a_deleted_one_is_deleted() {
+    let mut r = layer();
+    let id = r.create_entity(9, None, unit_at(10.0), false);
+    r.step(1, 500, &mut Fixed);
+    r.receive(0, &ack(0, 0));
+    r.mark_dirty(id, 0b10);
+    let p = r.step(2, 600, &mut Fixed).remove(0);
+    let mut rd = Stream::reader(&p.body);
+    assert_eq!(rd.read_bits(3), 5, "an update");
+    assert_eq!(read_entity_id(&mut rd), id);
+    assert_eq!(r.machine(0).dirty(0), 0);
+    r.receive(0, &ack(1, 1));
+    r.delete_entity(id);
+    let p = r.step(3, 700, &mut Fixed).remove(0);
+    assert_eq!(Stream::reader(&p.body).read_bits(3), 2, "a delete");
+    assert_eq!(r.machine(0).row(0), RowState::Deleting);
+    r.receive(0, &ack(2, 2));
+    assert_eq!(r.machine(0).row(0), RowState::Absent);
+    r.step(4, 800, &mut Fixed);
+    assert!(r.entry(0).is_none(), "the row is freed once no machine holds it");
+}
+
+#[test]
+fn a_packet_the_machine_passed_over_is_taken_as_lost_and_resent() {
+    let mut r = layer();
+    r.create_entity(9, None, unit_at(10.0), false);
+    r.step(1, 500, &mut Fixed);
+    // The machine's packet acknowledges sequence 3 and not 0.
+    r.receive(0, &ack(0, 3));
+    assert_eq!(r.machine(0).row(0), RowState::Absent);
+    let p = r.step(2, 600, &mut Fixed);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].header.sequence, 1);
+}
+
+#[test]
+fn a_tight_packet_takes_what_fits_and_passes_over_the_rest() {
+    let mut r = layer();
+    r.create_entity(9, None, unit_at(10.0), false);
+    r.create_entity(9, None, unit_at(20.0), false);
+    // 48 bits less the end tag: one create (14 + 3 + 8 = 25 bits) fits, not two.
+    r.machine_mut(0).packet_bytes = 6;
+    r.step(1, 500, &mut Fixed);
+    let creating = (0..2).filter(|&s| r.machine(0).row(s) == RowState::Creating).count();
+    assert_eq!(creating, 1);
+}
+
+#[test]
+fn a_child_is_created_with_the_parent_the_machine_lacks() {
+    let mut r = layer();
+    let parent = r.create_entity(12, None, unit_at(10.0), false);
+    let child = r.create_entity(9, Some(parent), unit_at(10.0), false);
+    let p = r.step(1, 500, &mut Fixed).remove(0);
+    assert_eq!(r.machine(0).row(0), RowState::Creating);
+    assert_eq!(r.machine(0).row(1), RowState::Creating);
+    // However the two candidates were ordered, the parent is on the wire once.
+    let mut rd = Stream::reader(&p.body);
+    let mut created = Vec::new();
+    loop {
+        match rd.read_bits(3) {
+            1 => {
+                created.push(read_entity_id(&mut rd));
+                rd.read_bits(8);
+            }
+            3 => {
+                let n = rd.read_bits(2) + 2;
+                for _ in 0..n {
+                    created.push(read_entity_id(&mut rd));
+                    rd.read_bits(8);
+                }
+            }
+            _ => break,
+        }
+    }
+    created.sort_unstable();
+    let mut want = vec![parent, child];
+    want.sort_unstable();
+    assert_eq!(created, want);
+}
+
+#[test]
+fn an_event_goes_in_a_packet_and_is_done_when_acknowledged() {
+    let mut r = layer();
+    r.queue_event(&NetEvent::new(0, vec![], vec![0xff, 0x01], 9), 0);
+    let p = r.step(1, 10, &mut Fixed).remove(0);
+    let mut rd = Stream::reader(&p.body);
+    assert_eq!(rd.read_bits(3), TAG_EVENT);
+    assert_eq!(rd.read_bits(EVENT_KIND_BITS), 0);
+    assert_eq!(rd.read_bits(9), 0x1ff);
+    assert_eq!(r.machine(0).events.waiting().count(), 0);
+    r.receive(0, &ack(0, 0));
+    assert!(r.machine(0).events.is_empty());
+}
+
+#[test]
+fn the_wire_form_round_trips() {
+    let mut r = layer();
+    r.create_entity(9, None, unit_at(10.0), false);
+    let p = r.step(1, 500, &mut Fixed).remove(0);
+    let (h, body) = Packet::from_wire(&p.to_wire()).unwrap();
+    assert_eq!(h, p.header);
+    assert_eq!(body[..], p.body[..(p.bits as usize).div_ceil(8)]);
+}
+
+#[test]
+fn the_machines_acknowledgements_go_back_in_our_header() {
+    let mut r = layer();
+    r.receive(0, &ack(7, 0));
+    r.receive(0, &ack(9, 0));
+    r.create_entity(9, None, unit_at(10.0), false);
+    let h = r.step(1, 500, &mut Fixed).remove(0).header;
+    assert_eq!(h.ack, 9);
+    assert!(h.acks(9) && h.acks(7) && !h.acks(8));
+}
+
+#[test]
+#[should_panic(expected = "is full")]
+fn a_session_past_the_limit_panics() {
+    let mut r = Replicator::new(NetLimits { machines: 1, ..NetLimits::RETAIL }, NetTuning::RETAIL, HostSettings::RETAIL);
+    r.add_machine();
+    r.add_machine();
+}
+
+#[test]
+#[should_panic(expected = "an entity id names 1024")]
+fn a_table_wider_than_an_id_panics_by_name() {
+    Replicator::new(NetLimits { entities: 2048, ..NetLimits::RETAIL }, NetTuning::RETAIL, HostSettings::RETAIL);
+}
+
+#[test]
+#[should_panic(expected = "server rewind is a seam")]
+fn an_unbuilt_setting_panics_by_name() {
+    Replicator::new(NetLimits::RETAIL, NetTuning::RETAIL, HostSettings { rewind: true, ..HostSettings::RETAIL });
+}
