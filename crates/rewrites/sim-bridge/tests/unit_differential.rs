@@ -1122,7 +1122,8 @@ mod biped {
                 c(0xba160, 1, &[EAX], &[(0, 0)], &[]),
                 // The booleans are bytes and the pointers frames.
                 c(0x1e68a0, 10, &[ECX, BL], &[(3, 0xff), (4, 0xff), (5, 0xff), (7, 0), (8, 0)], &[]),
-                c(0x1d0870, 0, &[EAX], &[], &[]),
+                // `1d0870` reads the component record in `ecx` first.
+                c(0x1d0870, 0, &[EAX, ECX], &[], &[]),
                 c(0x25aad0, 1, &[EAX, EDX], &[(0, 0)], &[(Src::Arg(0), 1)]),
                 c(0xe4770, 1, &[EDI, ESI], &[], &[]),
                 c(0xbadc0, 1, &[EAX], &[], &[]),

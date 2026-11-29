@@ -147,9 +147,10 @@ pub trait BipedHost {
     /// `1e68a0`: `eax` the physics record, `ecx` `state` (the address of
     /// body `+3dc`), `bl` `supported`, stack: `args`, first first.
     async fn physics_prepare(&mut self, record: u32, state: u32, supported: bool, args: [u32; 10]);
-    /// `1d0870`: `eax` a rigid-body index (-1 for none), `edi` `out` (three
-    /// words it fills).
-    async fn body_velocity(&mut self, index: u32, out: u32);
+    /// `1d0870`: `eax` a rigid-body index (-1 for none), `ecx` `component`
+    /// (the physics component's record, whose `+4` and `+70` it reads),
+    /// `edi` `out` (three words it fills).
+    async fn body_velocity(&mut self, index: u32, component: u32, out: u32);
 
     /// `e3380`, a vehicle's seat update: stack: the object.
     async fn seat_update(&mut self, object: u32);
@@ -354,7 +355,9 @@ pub(crate) mod fake {
         }
         async fn input_velocity(&mut self, _: u32, _: u32) {}
         async fn physics_prepare(&mut self, _: u32, _: u32, _: bool, _: [u32; 10]) {}
-        async fn body_velocity(&mut self, _: u32, _: u32) {}
+        async fn body_velocity(&mut self, index: u32, component: u32, _: u32) {
+            self.log.push(format!("body_velocity({index:#x}, {component:#x})"));
+        }
         async fn seat_update(&mut self, object: u32) {
             self.log.push(format!("seat_update({object:#x})"));
         }

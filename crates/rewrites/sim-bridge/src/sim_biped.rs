@@ -63,7 +63,7 @@
 //! | `114b60` | `eax` -1, `edx` e, stack: object, d, 0 | |
 //! | `ba160` | `eax` object, stack: `&out` | the out block |
 //! | `1e68a0` | `eax` `&record`, `ecx` `&body[+3dc]`, `bl`, ten stack words | the record |
-//! | `1d0870` | `eax` index, `edi` `&out` | the out words |
+//! | `1d0870` | `eax` index, `ecx` component record, `edi` `&out` | the out words |
 //! | `e3380` | stack: object | |
 //! | `e3700` | `eax` object | |
 //! | `30bf0` | `eax` `&vector` | the vector, `xmm0` its length |
@@ -380,8 +380,9 @@ impl BipedHost for BipedCalls {
         let g = GuestCall::new(PHYSICS_PREPARE).eax(record).ecx(state).ebx(u32::from(supported)).args(args);
         self.go("biped physics prepare 1e68a0", g).await;
     }
-    async fn body_velocity(&mut self, index: u32, out: u32) {
-        self.go("biped body velocity 1d0870", GuestCall::new(BODY_VELOCITY).eax(index).edi(out)).await;
+    async fn body_velocity(&mut self, index: u32, component: u32, out: u32) {
+        let g = GuestCall::new(BODY_VELOCITY).eax(index).ecx(component).edi(out);
+        self.go("biped body velocity 1d0870", g).await;
     }
 
     async fn seat_update(&mut self, object: u32) {
