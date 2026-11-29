@@ -59,6 +59,17 @@ impl Add<Duration> for Instant {
     }
 }
 
+impl Sub<Duration> for Instant {
+    type Output = Instant;
+
+    /// `d` before this point; this point when that is before the clock's
+    /// earliest reading (where std's would panic).
+    #[inline]
+    fn sub(self, d: Duration) -> Instant {
+        Instant(imp::sub(self.0, d))
+    }
+}
+
 impl Sub<Instant> for Instant {
     type Output = Duration;
 
@@ -111,6 +122,11 @@ mod imp {
         at + d
     }
 
+    #[inline]
+    pub fn sub(at: Raw, d: Duration) -> Raw {
+        at.checked_sub(d).unwrap_or(at)
+    }
+
     pub fn since_unix_epoch() -> Duration {
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO)
     }
@@ -149,6 +165,11 @@ mod imp {
     #[inline]
     pub fn add(at: Raw, d: Duration) -> Raw {
         at.saturating_add(u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
+    }
+
+    #[inline]
+    pub fn sub(at: Raw, d: Duration) -> Raw {
+        at.saturating_sub(u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
     }
 
     pub fn since_unix_epoch() -> Duration {

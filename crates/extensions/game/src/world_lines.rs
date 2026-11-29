@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use agent::editor::EditorLink;
+use timeline::host_clock::Instant;
 use guest_layout::GuestMemory;
 use gfx::world_lines::ImageSamples;
 pub use gfx::world_lines::{ImageMarks, ImageValidity, LineStyle, WorldLine};
