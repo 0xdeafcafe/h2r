@@ -57,7 +57,7 @@ pub fn lift_replaced() -> emit::pruned::Replaced {
         resume.iter().chain(generated).copied().collect::<Vec<_>>()
     });
     let calls = plans.iter().flat_map(|p| p.calls_guest.keys().copied()).chain(resumes).collect();
-    emit::pruned::Replaced { entries, calls }
+    emit::pruned::Replaced { entries, calls, declared: super::declared::declared() }
 }
 
 /// Boot's check of a pruned module against this boot's plan: every root

@@ -213,6 +213,15 @@ flowchart TD
   entry into it is answered when it is a replaced entry (a Rust hook stands
   in) or is named in the `declared` set. Calls to answered entries stop at
   the cut as they do for any replaced function.
+- `declared` is `Replaced::declared`, built by
+  `boot::registration::declared` (`crates/apps/boot/src/registration/declared.rs`):
+  every `live_hle::entries::ENTRIES` address, which `live_hle::register`
+  answers with a runtime override, and the words that are no entry
+  (`.XTLID` table words, numbers in data that equal an instruction address).
+  A declared entry is answered only while its own library is cut; in a
+  library that stays it is lifted like any other function. A cut of XOnline
+  or XNet is valid only where every boot profile installs the overrides:
+  with Live off, `live_hle::register` installs none.
 - A library's own vtable is a table of code pointers in a data section
   whose every word that lands in the library is named, by instruction
   displacements or immediates (`Node::data_refs`), only by functions of

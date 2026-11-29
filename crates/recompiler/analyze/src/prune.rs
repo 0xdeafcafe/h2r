@@ -500,7 +500,14 @@ pub fn keep_libraries(
     cold: &[(u32, u32)],
     libs: &[Library],
 ) -> Cut {
-    let answered: BTreeSet<u32> = replaced.union(declared).copied().collect();
+    // The replaced entries are answered everywhere. A declared entry is
+    // answered only while its library is cut: in a library that stays, its
+    // body is lifted as any other, so a boot that does not answer it (Live
+    // off) still runs it.
+    let answered_in = |cut: &[(u32, u32)]| -> BTreeSet<u32> {
+        let own = declared.iter().filter(|&&d| cut.iter().any(|&(s, e)| (s..e).contains(&d)));
+        replaced.iter().chain(own).copied().collect()
+    };
     let ranges_of = |hot: &BTreeSet<usize>| -> Vec<(u32, u32)> {
         libs.iter().enumerate().filter(|(i, _)| !hot.contains(i)).flat_map(|(_, l)| l.ranges.iter().copied()).collect()
     };
@@ -508,7 +515,7 @@ pub fn keep_libraries(
     // Libraries that stay: a kept function in a cut library means an
     // unanswered entry. Hot only grows, so this ends.
     let mut hot: BTreeSet<usize> = BTreeSet::new();
-    let mut keep = walk(graph, &answered, extra_roots, cold, &ranges_of(&hot));
+    let mut keep = walk(graph, &answered_in(&ranges_of(&hot)), extra_roots, cold, &ranges_of(&hot));
     loop {
         let more: Vec<usize> = libs
             .iter()
@@ -520,7 +527,7 @@ pub fn keep_libraries(
             break;
         }
         hot.extend(more);
-        keep = walk(graph, &answered, extra_roots, cold, &ranges_of(&hot));
+        keep = walk(graph, &answered_in(&ranges_of(&hot)), extra_roots, cold, &ranges_of(&hot));
     }
     let audit = libs
         .iter()
@@ -534,7 +541,7 @@ pub fn keep_libraries(
                 // beside the libraries that are cut.
                 let mut cut = ranges_of(&hot);
                 cut.extend(l.ranges.iter().copied());
-                let k = walk(graph, &answered, extra_roots, cold, &cut);
+                let k = walk(graph, &answered_in(&cut), extra_roots, cold, &cut);
                 for &e in k.kept.iter().filter(|&&e| in_lib(l, e)) {
                     let why = k.why[&e];
                     let outside = match why {

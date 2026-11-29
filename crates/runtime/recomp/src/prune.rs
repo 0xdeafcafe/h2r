@@ -42,6 +42,10 @@ pub(super) fn declared_digest(replaced: &Replaced) -> u64 {
     for addr in replaced.entries.keys().chain(&replaced.calls) {
         bytes.extend(addr.to_le_bytes());
     }
+    bytes.extend((replaced.declared.len() as u64).to_le_bytes());
+    for addr in &replaced.declared {
+        bytes.extend(addr.to_le_bytes());
+    }
     crate::fallback::fnv64(&bytes)
 }
 

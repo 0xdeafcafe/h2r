@@ -58,6 +58,11 @@ pub struct Root {
 pub struct Replaced {
     pub entries: BTreeMap<u32, Root>,
     pub calls: BTreeSet<u32>,
+    /// Entries into a library section the host answers without a hook point
+    /// (a runtime override, or a word that is no entry), each counting only
+    /// while its library is cut ([`analyze::prune::keep_libraries`],
+    /// docs/lifter/lift-pruning.md, "Library cuts").
+    pub declared: BTreeSet<u32>,
 }
 
 /// Code the image holds that nothing live runs, `[start, end)`
@@ -82,7 +87,7 @@ impl Replaced {
         let graph = analyze::prune::Graph::build(xbe, analysis);
         let extra = self.calls.clone();
         let libs = analyze::prune::libraries(xbe);
-        analyze::prune::keep_libraries(&graph, &replaced, &BTreeSet::new(), &extra, COLD, &libs)
+        analyze::prune::keep_libraries(&graph, &replaced, &self.declared, &extra, COLD, &libs)
     }
 }
 

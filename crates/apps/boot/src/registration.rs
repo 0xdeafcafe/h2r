@@ -1152,6 +1152,7 @@ pub(crate) fn register_late_for_profile(
     Ok(Late { harness, agent, snapshot_probe })
 }
 
+mod declared;
 mod profiles;
 pub use profiles::{check_pruned, lift_replaced, replaced_entries};
 
