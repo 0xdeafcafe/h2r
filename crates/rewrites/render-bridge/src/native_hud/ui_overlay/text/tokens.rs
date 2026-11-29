@@ -28,7 +28,7 @@
 //! | `0x0022dfa9` | `0xe437` (`target_player_clan_name`) | the target player's clan name (`0x0054dcf8`) |
 //! | `0x0022e148`, `0x0022e179`, `0x0022e196`, `0x0022e1b3`, `0x0022e1d0` | `hour_12`, `hour_24`, `minute`, `day`, `month`, `year` | the clock's field (`0x0054e7ce`..) |
 //!
-//! Any other body panics, named by its token (`ui text: token <name>`).
+//! Any other body draws as nothing and logs its token once (`ui text: token <name> is not ported`).
 //! Not ported, each reading a subsystem with no native model: `mapname`
 //! (`0x0022d5a7`, the session's map), `hopper_name` and
 //! `hopper_description` (`0x0022d52e`, `0x0022d566`),
@@ -195,7 +195,21 @@ const UNKNOWN: u16 = 0x3f;
 pub(super) fn write(mem: &dyn GuestRead, unit: u16, handler: u32) -> Result<Vec<u16>, Gap> {
     match try_write(mem, unit, handler)? {
         Some(text) => Ok(text),
-        None => unimplemented!("ui text: token {}", name(unit)),
+        None => {
+            unported(name(unit));
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// A token whose body is not ported draws as nothing; its name is logged
+/// once a run. A draw gap never stops the game.
+fn unported(token: &'static str) {
+    static SEEN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.contains(&token) {
+        seen.push(token);
+        eprintln!("ui text: token {token} is not ported; it draws as nothing");
     }
 }
 
@@ -913,9 +927,8 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "ui text: token live_ui_driver_clan_level")]
-    fn a_body_not_ported_panics_named() {
-        let _ = write(&user(0, 0), 0xe43d, 0x0022_e0df);
+    fn a_body_not_ported_draws_as_nothing() {
+        assert_eq!(write(&user(0, 0), 0xe43d, 0x0022_e0df), Ok(Vec::new()));
     }
 
     fn put_wide(m: &mut Mem, at: u32, text: &str) {
