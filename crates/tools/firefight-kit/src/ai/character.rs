@@ -19,8 +19,11 @@ pub(crate) const ELITE_TAG: &str = r"objects\characters\elite\ai\elite";
 /// `0x1f911a` at an actor's first update (`[0+4]`). The authored Elite has
 /// no parent, so it carries the donor Elite's row of each, and a donor
 /// without one refuses the build. Not here: `variants` (the donor's string
-/// ids), `boss` and `boarding` (a row opts the class in), and `patterns`
-/// (authored for the map's weapon).
+/// ids), `boss` and `boarding` (a row opts the class in), `patterns`
+/// (authored for the map's weapon), and `swarm` (`+0x64`, the Flood
+/// infection's property: the retail Elite and `ai\generic` hold no row of
+/// it in 03a or any other map, so the retail Elite has none and the
+/// authored one has none).
 pub(crate) const PROPERTY_ROWS: &[&str] = &[
     "general",
     "vitality",
@@ -28,7 +31,6 @@ pub(crate) const PROPERTY_ROWS: &[&str] = &[
     "perception",
     "look",
     "movement",
-    "swarm",
     "ready",
     "engage",
     "charge",
@@ -300,6 +302,7 @@ pub(crate) fn invented_character(only: &[&str], skip: &[&str], parent: TagId) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tags::repo::LooseTag;
 
     /// Every property row is the donor's, but for the fields the kit
     /// authors and the donor's tag references, which are null in the kit.
@@ -343,6 +346,69 @@ mod tests {
             );
         }
         assert!(defs::to_built(def(), &root, &mut |_| None).is_ok());
+    }
+
+    /// The retail Elite and its parent hold no `swarm` row (only the Flood
+    /// infection does), so the rows are read without one; every other
+    /// property still comes from the chain, here split over the two tags.
+    #[test]
+    fn the_elite_chain_is_read_without_a_swarm_row() {
+        struct Two(Vec<LooseTag>);
+        impl TagSource for Two {
+            fn keys(&self) -> Vec<TagKey> {
+                self.0.iter().map(|t| t.key.clone()).collect()
+            }
+            fn read(&mut self, key: &TagKey) -> tags::repo::Result<Option<LooseTag>> {
+                Ok(self.0.iter().find(|t| &t.key == key).cloned())
+            }
+            fn raw(&mut self, _: &tags::repo::RawRes) -> tags::repo::Result<Vec<u8>> {
+                unreachable!("no raws")
+            }
+            fn groups(&self) -> Vec<map::TagGroup> {
+                Vec::new()
+            }
+        }
+        let def = def();
+        let generic = TagKey::new(CHAR, r"ai\generic");
+        let tree = |names: &[&str], parent: Option<&TagKey>| {
+            let mut root = tags::repo::Node {
+                bytes: vec![0; def.size as usize],
+                count: 1,
+                size: def.size,
+                align: 4,
+                fields: Vec::new(),
+            };
+            let mut nodes = Vec::new();
+            for &name in names {
+                let (at, size) = (def.field(name).unwrap().offset, def.child(name).unwrap().size);
+                root.bytes[at as usize..at as usize + 4].copy_from_slice(&1u32.to_le_bytes());
+                root.fields.push((at, Value::Block(nodes.len() as u32 + 1)));
+                nodes.push(tags::repo::Node {
+                    bytes: vec![0x20 + nodes.len() as u8; size as usize],
+                    count: 1,
+                    size,
+                    align: 4,
+                    fields: Vec::new(),
+                });
+            }
+            if let Some(parent) = parent {
+                root.fields.push((def.field("parent").unwrap().offset + 4, Value::Ref(parent.clone())));
+            }
+            root.fields.sort_by_key(|(o, _)| *o);
+            let mut all = vec![root];
+            all.extend(nodes);
+            Tree { nodes: all, ..Tree::default() }
+        };
+        let elite = LooseTag {
+            key: TagKey::new(CHAR, ELITE_TAG),
+            body: Body::Tree(tree(&["movement"], Some(&generic))),
+        };
+        let rest: Vec<&str> = PROPERTY_ROWS.iter().copied().filter(|&n| n != "movement").collect();
+        let parent = LooseTag { key: generic, body: Body::Tree(tree(&rest, None)) };
+        let rows = EliteRows::from_source(&mut Two(vec![elite, parent]), "two tags").unwrap();
+        assert_eq!(rows.rows.len(), PROPERTY_ROWS.len());
+        assert!(rows.rows.iter().all(|(n, _)| *n != "swarm"));
+        assert!(def.field("swarm").is_some(), "swarm is still a property of the definition");
     }
 
     /// A donor without a property's row is refused by the property's name.
