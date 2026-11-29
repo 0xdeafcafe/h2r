@@ -322,7 +322,7 @@ pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, 
             let Some(rh) = cx.ai.prop_refs.handle_at(r as u16) else {
                 panic!("sim-ai: prop reference slot {:#x} is free", r & 0xffff);
             };
-            let (prop, ) = (cx.ai.prop_refs.get(rh).expect("live").prop(),);
+            let prop = cx.ai.prop_refs.get(rh).expect("live").prop();
             let track = crate::x::ai::f25d740(cx, rh);
             if let Some(t) = track {
                 let tr = cx.ai.tracks.get_mut(t).expect("live");
@@ -342,7 +342,8 @@ pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, 
             if !crate::x::ai::f1df560(cx, carrier_team, object_team) {
                 if let Some(i) = f1c8180(cx, link) {
                     let tick = cx.tick.tick;
-                    let value = crate::x::math::fbaf40(cx, cx.obj(object).field(foreign::OBJECT_14));
+                    let word = cx.obj(object).field(foreign::OBJECT_14);
+                    let value = crate::x::math::fbaf40(cx, word);
                     let mut s = cx.ai.player_slots.slot(i);
                     s.set_noticed_at(tick);
                     s.set_noticed_value(value);
