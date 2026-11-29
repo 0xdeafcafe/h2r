@@ -16,6 +16,7 @@ clean.
 | 2 | `sim-anim`, `sim-havok`, `sim-game`, `sim-sound`, `sim-objects`, `sim-players`, `sim-effects`, `sim-state`, `sim-script`, `map`, `xbe`, `canvas-fit`, `mopp`, `hs`, `audio` without default features | no blocker found by reading; check, then add |
 | 3 | `sim-collision`, `tags` (checked through `assets`), `content`, `timeline`, `host-dirs`, `input` without default features | build, with run-time gaps |
 | 4 | `gfx`, `native-render`, `scene-extract` | need the web GPU path or guest-free sources |
+| web | `play-web` (wgpu 30 with its `webgpu` backend, wasm-bindgen), `h2-web`, `studio-web` | in CI's wasm32 check (`ci.yml`), not the Pages check; `play-web` is read, not yet built |
 
 ## How it works
 
@@ -66,7 +67,8 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `timeline` | none found: the Apple and Windows clocks are gated | the other-targets clock is `Instant` | a clock import |
 | `host-dirs` | none | every directory is unset | OPFS roots from the page |
 | `gfx` | without `gpu` (texture decoding and formats, as `assets` takes it): none found, `naga` is pure Rust; with it, `wgpu` 30's web backend is `webgpu` over web-sys and wasm-bindgen (**S**) | `context.rs` blocks on `pollster`; `compile.rs` starts compile threads; `pipeline_store` writes to disk | async device creation; pipelines compiled inline on wasm32; the pipeline cache off |
-| `native-render` | as `gfx`; `background` is `libc` on Linux only | `frame_owner` starts the render thread and sleeps; options from `std::env` | `gpu` on wasm32 runs on the worker's OffscreenCanvas, driven from its frame callback; options from the page |
+| `native-render` | as `gfx`; `background` is `libc` on Linux only; `scene-extract` is a plain dependency, and through it `engine`'s guest offsets | `frame_owner` starts the render thread and sleeps; options from `std::env` | `gpu` on wasm32 runs on the worker's OffscreenCanvas, driven from its frame callback; options from the page. Until `scene-extract` leaves it (the crate-domains exception), the browser draws with `play-web` |
+| `play-web` | wgpu 30 with default features: on wasm32 that is the `webgpu` backend over web-sys; wasm-bindgen for the exports | none by design: the device is made with `.await`, pipelines are made inline, no pipeline cache, no thread, the page's animation frame drives `Viewer::frame`, sizes come from the page | in CI's wasm32 check; see [web-scene.md](web-scene.md) |
 | `scene-extract` | `engine` (guest offsets; `runtime` only with `runtime-glue`), `hud-kit-core` | reads guest memory | builds once its sources are guest-free ([lifted-to-rust-map.md](../engine/lifted-to-rust-map.md), slice R) |
 
 Out of scope for the web build: `runtime`, `kernel`, `hostfault`, `vfs`,
@@ -90,8 +92,8 @@ browser never runs lifted code.
   `play/scripts/wasm.ts` still builds `h2-web` without its `boot` feature
   when the full build fails.
 - That `memmap2` 0.9 and `backtrace` 0.3 build for wasm32 without features.
-- `wgpu` 30 with WebGPU in a worker's OffscreenCanvas, and which features
-  `gfx` needs turned on for it.
+- `wgpu` 30 with WebGPU in a worker's OffscreenCanvas (`play-web`), and
+  which features `gfx` needs turned on for it.
 
 ## Related
 

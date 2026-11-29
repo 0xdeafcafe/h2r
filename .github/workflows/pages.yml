@@ -38,6 +38,9 @@ on:
       - crates/apps/studio/**
       - crates/apps/studio-web/**
       - scripts/studio-web.sh
+      # The main menu's scene at Play (docs/runtime/web-scene.md).
+      - crates/apps/play-web/**
+      - scripts/play-web.sh
       - web/src/styles/theme.css
       - web/src/assets/fonts/**
       - .github/workflows/pages.yml
@@ -85,6 +88,16 @@ jobs:
       - name: Build the Rust module
         working-directory: play
         run: bun run wasm
+      # The main menu's scene (docs/runtime/web-scene.md, "Building it"):
+      # the play-web module and its wasm-bindgen glue into
+      # play/public/scene/, which the scene worker loads after the boot
+      # load. Not yet seen passing, so continue-on-error like Studio's; when
+      # it fails, the scene screen says the module isn't in this build.
+      - name: Build the main menu scene for the browser
+        continue-on-error: true
+        run: |
+          command -v wasm-bindgen >/dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          scripts/play-web.sh
       # Studio in the browser (docs/editor/web-editor.md, "Building it"):
       # the studio-web module, its wasm-bindgen glue and the Dear ImGui
       # provider into play/public/studio/, which /editor/ loads. Not yet
