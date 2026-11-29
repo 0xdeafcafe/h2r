@@ -432,6 +432,9 @@ pub enum Action {
     OpenDoc(Doc),
     /// Bring a tab to the front, showing its document in its editor.
     FocusDoc(Doc),
+    /// Bring the Home tab to the front (`shell.front`): the levels, with
+    /// every document left open.
+    ShowHome,
     /// Close a tab: a tool's document (asking about its edits first), or a
     /// tag's tab (its edits stay the map's).
     CloseDoc(Doc),
@@ -1399,6 +1402,7 @@ impl App {
             }
             Action::OpenDoc(doc) => self.open_doc(doc),
             Action::FocusDoc(doc) => self.focus_doc(doc),
+            Action::ShowHome => self.show_home(),
             Action::CloseDoc(doc) => self.close_doc(doc),
             Action::UndoDoc(doc) => self.undo_redo_doc(doc, true),
             Action::RedoDoc(doc) => self.undo_redo_doc(doc, false),

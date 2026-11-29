@@ -92,7 +92,7 @@ pub mod method {
     pub const SHELL_OPEN: &str = "shell.open";
     pub const SHELL_FOCUS: &str = "shell.focus";
     pub const SHELL_CLOSE: &str = "shell.close";
-    pub const SHELL_SCOPE: &str = "shell.scope";
+    pub const SHELL_FRONT: &str = "shell.front";
     // What each panel shows before its content
     // (docs/editor/studio-redesign.md, "States").
     pub const SHELL_STATE: &str = "shell.state";

@@ -73,27 +73,28 @@ the calls before it):
 
 ### The shell
 
-One window, five **scopes**. A scope is a place to work with its own
-dock layout, its own tabs and its own panels; the scope bar switches
-between them and never changes with the selection.
+One window. The tabs are the only navigation: **Home** first, then one
+tab per open document. The kind of the tab in front picks the window's
+layout, a dock layout with its own panels. The layout is a private
+mapping (`app::shell::Scope`): nothing in the UI or the agent API sets
+it, and no bar names it.
 
-| Scope | Shows | Tools in it | Opens on |
-|---|---|---|---|
-| Project | the levels of the source, the browser | none: its home | start, with nothing open |
-| Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending | Scenario, Scripts, Textures; Forge variants | a level opening |
-| Engine | game types, playlists, screens, HUDs, the script editor, voices, Game | Variants, Playlists, UI screens, HUD | one of its editors or documents |
-| Disc | every tag field by field, bytes, the sound and animation editors, Game | Tags | a tag's tab, **Open as fields** |
-| Package | the package document, the browser | Package | a package opening |
+| Tab in front | Layout | Shows |
+|---|---|---|
+| Home | Project | the levels of the source (the only place the levels grid is drawn), the browser |
+| A level, its scripts, bitmaps or Forge variants | Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending |
+| A game variant, playlists, screen, HUD, the script editor or a voice | Engine | game types, playlists, screens, HUDs, the script editor, voices, Game |
+| A tag | Disc | every tag field by field, bytes, the sound and animation editors, Game |
+| A package | Package | the package document, the browser |
 
-Level, editing a level (the other scopes split the same way; Project and
-Package have no right column and no Game):
+A level in front (the other layouts split the same way; Home and Package
+have no right column and no Game):
 
 ```
 +--------------------------------------------------------------------------------------+
-| File  Edit  View  Help                                                               |
+| File  Edit  View  Help                                       [Pogo pack v]           |
 +--------------------------------------------------------------------------------------+
-| Project [Level: lockout][v] Engine Disc Package  Pogo pack > lockout  (o) Paired > ||  |
-| lockout x | bitmaps\crate.bitmap x | CTF remix x                                     |
+| Home | lockout x | bitmaps\crate.bitmap x | CTF remix x              (o) Paired > ||  |
 +----------------+---------------------------------------------------+-----------------+
 | Browser|Scripts| Forge variant | Canvas | [Viewport]               | INSPECTOR       |
 | [Scene]        | (o Disc . not in a project) [Add to project] ...  | Crate, large 7  |
@@ -106,45 +107,45 @@ Package have no right column and no Game):
 |   crate large  |                                                   |                 |
 |   crate small  |            the paired game, live                  |                 |
 +----------------+---------------------------------------------------+-----------------+
-| Cinematics | Pending | Review | Log | [Problems (2)]                                 |
+| Console | Log | [Problems (2)]                                                       |
 |  ! pogo  weapons\pogo_unsc.weap  barrels[0].rounds_per_second: no such field         |
 +--------------------------------------------------------------------------------------+
 | pogo: 14 items, built 0.8 s ago                         hint under the pointer  60fps|
 +--------------------------------------------------------------------------------------+
 ```
 
-- **Scopes** (`app::shell::Scope`). Each scope keeps the document it had
-  in front and the tool that showed it (`ScopeState`) while another is
-  shown, and brings them back: that document if its tab is still open,
-  else the scope's newest tab, else the tool it last showed.
-  `App::set_scope` is the one switch, run by the scope bar, Cmd+1 to
-  Cmd+5, View's scope items and `shell.scope`. It closes nothing. A
-  command that brings a document of another scope forward (a tab opened
-  or focused, an editor asked for, a level picked) moves the window to
-  that document's scope (`App::sync_scope`). A level or a package that
-  closes with no tab left shows Project (`App::close_doc`). A voice is
-  Engine's and a Forge variant its level's, whatever surface their
-  windows draw over.
-- **The menu bar** is File, Edit, View and Help. View lists the scopes
-  with their shortcuts, holds the Preview and Game submenus and **Reset
-  layout**, which puts the shown scope's panels back. Help lists the
-  shortcuts.
-- **The bar** (`ui/bar.rs`), one row, or two when the scope shown has
-  tabs. First row: the **scope bar** (`ui/scope.rs`), five buttons that
-  read as tabs: the shown scope is filled in the accent colour, the
-  others are flat. The Level button names the open level and carries a
-  small chevron at its right end; the chevron, a right click, or a click
-  while Level is shown lists the source's levels. Beside it the
-  **breadcrumb** (`App::shown_breadcrumb`, from `App::breadcrumb`): the
-  way down from the project (the edit target's name), the engine library
-  or the disc to the document in front, without the segments the buttons
-  already say (the scope's own name, `Project`, and in Level the open
-  level); with none left it is absent. A segment goes up to its scope or
-  to its document's tab; the last is where the window is. At the right
-  end: the game link pill and its Play, Pause and Step controls. Second
-  row, only when the scope has tabs: the tabs of the scope shown
-  (`ui/doc_tabs.rs`). A scope with none draws no hint row; the Levels
-  page carries the "Pick a level" line.
+- **Layouts.** Each keeps the document it had in front and the tool that
+  showed it (`ScopeState`) while another is shown, and brings them back:
+  that document if its tab is still open, else the layout's newest tab,
+  else the tool it last showed. A command that brings a document forward
+  (a tab opened or focused, an editor asked for, a level picked) moves
+  the window to that document's layout (`App::sync_scope`). A level or a
+  package that closes with no tab left shows Home (`App::close_doc`). A
+  voice is Engine's and a Forge variant its level's, whatever surface
+  their windows draw over. The commands that bring a panel of another
+  layout forward (`shell.panel`) switch the layout through
+  `App::set_scope`, which is crate-private.
+- **Home** is the first tab of the strip. It is not a document and has no
+  close button. In front, it shows the Project layout and leaves every
+  document open (`Action::ShowHome`, Cmd+1, View, `shell.front`). A click
+  on a document tab leaves it, also for the document that was in front
+  before. `App::home_front` says whether it is in front.
+- **The menu bar** is File, Edit, View and Help, with the **project
+  chip** at its end (`Studio::project_chip`): the name of the package
+  edits land in (the edit target, `No project` with none). Its menu lists
+  the local packages to switch to (`Action::ChooseEditTarget`), **New
+  project...** (the first-edit picker) and **Manage packages...**, which
+  is off until that document exists. View lists Home with its shortcut,
+  **Review** and **Chat** (floating windows, off until shown), the Preview
+  and Game submenus and **Reset layout**, which puts the shown layout's
+  panels back. Help lists the shortcuts.
+- **The bar** (`ui/bar.rs`) is one row, always: the tab strip
+  (`ui/doc_tabs.rs`) and, at the right end, the game link pill and its
+  Play, Pause and Step controls. The strip is Home, then the documents in
+  the order they opened, the one in front in the accent colour, each with
+  a close button. Tabs that do not fit go in a **More** menu at its end;
+  Home never does. The row is the whole bar, so the docks under it never
+  move.
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
   the tools as well (`ui/toolbar.rs`):
@@ -168,8 +169,8 @@ Package have no right column and no Game):
 
   Every tool is an icon with a one-line tooltip. The row never wraps:
   `toolbar::fit` counts the tools that fit before the preview switch and
-  the rest are listed under a last `...` button. The breadcrumb is the
-  bar's alone; a document names its path in the chip's tooltip.
+  the rest are listed under a last `...` button. A document names its
+  path in the chip's tooltip.
 
   | Command | Where |
   |---|---|
@@ -177,26 +178,31 @@ Package have no right column and no Game):
   | Check | Edit (`doc_header::edit_menu`), Go to anything; its rows are the Problems tab's |
   | Revert, Links, Open with, Show in Browser, New from this | Edit |
   | Save | File, Cmd+S |
-- **One dock layout a scope** (`ui/layout.rs`). Every scope has its own
-  dockspace and its own windows, so Dear ImGui keeps each scope's
+- **One dock layout each** (`ui/layout.rs`). Every layout has its own
+  dockspace and its own windows, so Dear ImGui keeps each layout's
   arrangement and the tab picked in each node apart from the others'.
-  The scopes not shown stay alive, hidden. A panel several scopes draw
-  (browser, viewport, inspector, Game, Pending, Log, Problems, Review) is one
-  window a scope: bare id in its home scope (`viewport` in Level,
-  `browser` in Project), the scope's name before it elsewhere
-  (`disc-viewport`, `engine-game`). The viewport's camera is the map's
+  The layouts not shown stay alive, hidden. A panel several layouts draw
+  (browser, viewport, inspector, Game, Pending, Log, Problems) is one
+  window a layout: bare id in its home layout (`viewport` in Level,
+  `browser` in Project), the layout's name before it elsewhere
+  (`disc-viewport`, `engine-game`). One Browser, one Inspector and one
+  Log for every layout need one dockspace for all of them. The viewport's camera is the map's
   and is shared by Level and Disc.
 - **Game** is docked under the centre in Level, Engine and Disc, with
-  Playtest beside it in Level and Pending beside it in Engine and Disc.
-  The game Studio started moves it to a tab beside the viewport, in
-  front ([game-view.md](game-view.md), "Editing in the panel").
+  Playtest, Cinematics and Pending beside it in Level and Pending beside
+  it in Engine and Disc. A game that appears, the one Studio started or
+  one paired to it, moves it to a centre tab beside the viewport, in
+  front ([game-view.md](game-view.md), "Editing in the panel"), where it
+  can be dragged anywhere. Its right-click menu and the Game submenu have
+  **Pop out**, off: an OS window a panel is Dear ImGui's multi-viewport
+  mode, which `lib.rs` does not turn on (`ui/play.rs`, `pop_out_item`).
 - **Editors as centre tabs.** The sound and animation editors dock
   beside Disc's viewport, the voice document in Engine's centre, a Forge
   variant in its level's. The Generate image window floats.
 - **Browser** (left). One tree for everything Studio can open, in place
   of the Maps list, the Tags tab, the Variants and Playlists lists, the
   screen folders and the HUD list.
-- **Documents.** One tab per open document, in its scope's strip. Each
+- **Documents.** One tab per open document, on the bar's one strip. Each
   has its own undo stack, as `doc.list` reports them. A tag's editor is
   the one `app::kinds::KINDS` names for its group; a group with no editor
   of its own gets the field panel full width.
@@ -212,13 +218,15 @@ Package have no right column and no Game):
   check and build error (`problems.list`); a double-click on a row opens
   its tag and field, its package or its tool. **Timeline** shows when the front document has time (an
   animation, a sound, a recording, a playtest run) and hides otherwise.
-  **Log** is beside it in every scope, and so is **Review**
-  (`ui/review.rs`), the work agents left for the owner's verdict
-  (`review.*`, [agent-api-media.md](agent-api-media.md#reviews)). **Playtest** (`ui/playtest.rs`),
-  the result of the last playtest run
-  ([playtest.md](playtest.md#the-layers-and-the-panel)), is beside Game
-  in Level. Level's bottom dock has **Cinematics** (`ui/cinematics.rs`,
-  [cinematics.md](cinematics.md)) and **Pending** too.
+  The **Console**, **Log** and **Problems** are the bottom dock of every
+  layout and nothing else. **Review** (`ui/review.rs`), the work agents
+  left for the owner's verdict (`review.*`,
+  [agent-api-media.md](agent-api-media.md#reviews)), and **Chat** float,
+  off till View, `shell.panel` or a new item shows them. **Playtest**
+  (`ui/playtest.rs`), the result of the last playtest run
+  ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
+  (`ui/cinematics.rs`, [cinematics.md](cinematics.md)) and **Pending** are
+  tabs beside Game in Level.
 **Command bar.** Cmd/Ctrl+K searches destinations and commands. Cmd/Ctrl+P
 opens the same bar with destinations selected. Recent places and successful
 commands rise among fuzzy matches. A tag shows its group and path beside the
@@ -242,7 +250,7 @@ list. An object shows its placement details in the open level.
 | `>` | Menu commands and actions registered with the Studio agent API. Shortcuts appear on the right. Tab or Enter opens the selected method's argument form. |
 | `#` | Tags in mounted maps, the extracted tree and active packages. The Disc browser's `group:` and `in:` filters work here. |
 | `@` | Objects in the open level. Enter selects the placement. |
-| `:` | The five scopes and their panels. Enter brings the destination forward. |
+| `:` | Home and the panels. Enter brings the destination forward. |
 | `?` | Send the question to `ai.ask`. The method reports that Studio chat is planned. |
 
 ### The browser
@@ -461,7 +469,7 @@ the window is stopped, and they cannot be cancelled.
 
 Tests, in `crates/apps/studio/src/headless.rs`:
 `with_nothing_open_every_panel_draws_its_state` (every panel of every
-scope, nothing open), `a_slow_command_runs_a_frame_after_its_notice_shows`
+layout, nothing open), `a_slow_command_runs_a_frame_after_its_notice_shows`
 and `tooltips_are_one_plain_line` (every tooltip literal in `ui.rs`,
 `ui/`, `fields.rs` and `fields/`). The widgets' own tests are in
 `ui/states.rs` and the states' in `app/panel_state.rs`.
