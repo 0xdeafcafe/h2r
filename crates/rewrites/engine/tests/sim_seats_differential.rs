@@ -61,10 +61,10 @@ fn cleanup(target: u32) -> u32 {
         0x000c_6ef0 | 0x0010_1090 | 0x0010_11d0 | 0x0010_1160 | 0x0014_ddc0
         | 0x0014_de70 | 0x0018_7b30 | 0x0012_cc10 | 0x0012_dcb0 | 0x0016_e770
         | 0x0016_e890 | 0x0016_e8f0 | 0x000c_6de0 | 0x000b_67a0 | 0x001d_08e0
-        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 | 0x001a_6d30 => 0,
+        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 => 0,
         0x0020_03dc | 0x0013_992a | 0x0003_bcb0 | 0x0016_ea60 | 0x0016_e7b0
         | 0x0016_e820 | 0x0016_e950 | 0x000c_b810 => 4,
-        0x0013_a720 | 0x0013_aa27 => 8,
+        0x0013_a720 | 0x0013_aa27 | 0x0011_d3b0 => 8,
         0x0015_0400 => 12,
         // The pickup scan's candidate.
         0x0015_0e30 => 8,
@@ -108,9 +108,9 @@ fn answer(target: u32, boundary: u32, case: u32) -> Answer {
             0x000c_8960 => [0xffff, 1][case as usize % 2],
             // The interaction query's count, at most the fixture's seven.
             0x000b_b050 => [0, 1, 3, 5, 7, 2][case as usize % 6],
-            // The next ranked target is visible. Accept the shot without bending it.
+            // The next ranked target is visible. Return success from the cone.
             0x001a_67f0 => 1,
-            0x001a_6d30 => 0,
+            0x0011_d3b0 => 0,
             _ => value,
         },
         zoom: (target == 0x0010_1090).then(|| match case {
@@ -159,8 +159,9 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
         match flow {
             Flow::Return { .. } if inside_leaf > 0 => inside_leaf -= 1,
             Flow::Return { target } => return TransferAbi::ret(target),
-            Flow::Call { target, .. }
-                if sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
+            Flow::Call { target, continuation }
+                if (target == 0x001a_6d30 && continuation == 0x001a_5003)
+                    || sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
             {
                 inside_leaf += 1;
             }
@@ -252,8 +253,14 @@ fn compare(
         regs.eip = actual.target_pc;
         assert_eq!(regs, abi_cpu(&cpu), "{}", why());
         let ram = &native.physical_ram()[start..start + RAM];
-        if mem.bytes != ram {
-            let first = mem.bytes.iter().zip(ram).position(|(a, b)| a != b).unwrap();
+        // The inlined shot mount check leaves its old return address and
+        // register save slot untouched, below the blend frame.
+        let dead = if seat.name == "sim.seats.shot_aim" {
+            (STACK - 0xe4) as usize..(STACK - 0xdc) as usize
+        } else {
+            0..0
+        };
+        if let Some(first) = first_outside(&mem.bytes, ram, &dead) {
             panic!("{} first different byte at {first:#x}: original {:#04x}, port {:#04x}", why(), mem.bytes[first], ram[first]);
         }
         if actual.kind == abi::RETURN {
@@ -694,8 +701,18 @@ fn aim_shot_blend_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
     for (i, v) in [0.25, 0.5, 0.75].into_iter().enumerate() {
         float(m, sp + 0x28 + 4 * i as u32, v);
     }
-    float(m, sp + 0x24, [0.25, 0.5, 1.0][case as usize]);
+    float(m, sp + 0x24, [0.25, 0.5, 1.0, 0.5, 1.0][case as usize]);
+    float(m, sp + 0xc8, 0.25);
+    word(m, sp + 0xe0, 0);
     word(m, sp + 0x44, 0x8333_0002);
+    word(m, 0x004e_8c24, HEADER);
+    word(m, HEADER + 0x44, DATA);
+    word(m, DATA + 0x2c, if case == 3 { u32::MAX } else { 0x8333_0000 });
+    word(m, points::OBJECTS.base, HEADER + 0x100);
+    word(m, HEADER + 0x144, DATA + 0x300);
+    word(m, DATA + 0x308, DATA + 0x500);
+    word(m, DATA + 0x514, if case == 1 { u32::MAX } else { 0x8333_0001 });
+    word(m, DATA + 0x6fc, if case == 4 { 0 } else { u32::MAX });
     word(m, 0x0051_0c54, PHASE);
     word(m, PHASE + 8, 42);
 }
@@ -718,7 +735,7 @@ fn aim_search_scan_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
 }
 
 differential!(aim_target_motion, "sim.seats.aim_target_update", 3, aim_motion_fixture);
-differential!(aim_shot_blend, "sim.seats.shot_aim", 3, aim_shot_blend_fixture);
+differential!(aim_shot_blend, "sim.seats.shot_aim", 5, aim_shot_blend_fixture);
 differential!(aim_search_scan, "sim.seats.aim_target_search", 3, aim_search_scan_fixture);
 
 // The action builder `0x186ab0` and the interaction search `0x151110`

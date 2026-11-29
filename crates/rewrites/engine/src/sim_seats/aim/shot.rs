@@ -5,14 +5,13 @@ use super::*;
 use crate::light_constants::X87;
 use crate::sim_physics::{arithmetic, spatial::{finish_fpu, fp_error, load_fpu}};
 use sim_core::{det::Fp, math::Vec3};
-use sim_players::seats::aim::blend_shot;
+use sim_players::seats::aim::{ShotMount, blend_shot, clamp_shot};
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
     NORMALIZE,
     0xb9dd0,
     0xbaf80,
-    0x1a6d30,
     0xcb6d0,
     points::AIM_ASSIST_PARAMS.base,
     0x1557c0,
@@ -33,11 +32,10 @@ const EYE_DIRECTION: u32 = 0x1a4e32;
 const IGNORE_OBJECT: u32 = 0x1a4ec2;
 const OBSTRUCTION: u32 = 0x1a4ed7;
 const OBSTRUCTION_DIRECTION: u32 = 0x1a4f12;
-const CLAMP: u32 = 0x1a5003;
 const CLAMPED_DIRECTION: u32 = 0x1a502e;
 pub const SHOT_SITES: &[u32] = &[
     UNIT, REMOTE_DIRECTION, CONE, BASIS, TARGET, TARGET_DIRECTION, EYE,
-    EYE_DIRECTION, IGNORE_OBJECT, OBSTRUCTION, OBSTRUCTION_DIRECTION, CLAMP, CLAMPED_DIRECTION,
+    EYE_DIRECTION, IGNORE_OBJECT, OBSTRUCTION, OBSTRUCTION_DIRECTION, CLAMPED_DIRECTION,
 ];
 
 const NORMALIZE: u32 = 0x30bf0;
@@ -193,8 +191,52 @@ fn blend(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     g.set_u32(at(sp, 12), x)?;
     g.set_u32(at(sp, 0x40), length2)?;
     if needs_normalize { normalize_blend(c, g, length2)?; }
-    c.ecx = g.u32(at(sp, 0xe0))?;
-    g.call(c, 0x1a6d30, CLAMP)
+    clamp(c, g)
+}
+
+// The player's unit and its seat decide whether the blend needs a cone.
+fn clamp(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    let sp = c.esp;
+    let player = g.u32(at(sp, 0xe0))?;
+    let players = g.u32(at(g.u32(PLAYER_TABLE)?, 0x44))?;
+    let unit = g.u32(at(players, (player & 0xffff) * 0x21c + 0x2c))?;
+    let mount = if unit == u32::MAX {
+        c.ecx = unit;
+        None
+    } else {
+        let objects = g.u32(at(g.u32(points::OBJECTS.base)?, 0x44))?;
+        let body = g.u32(at(objects, (unit & 0xffff) * 12 + 8))?;
+        c.ecx = body;
+        let has_parent = g.u32(at(body, 0x14))? != u32::MAX;
+        Some(ShotMount {
+            has_parent,
+            has_seat: has_parent && g.u16(at(body, 0x1fc))? != u16::MAX,
+        })
+    };
+    c.edx = u32::MAX;
+    if !clamp_shot(mount) {
+        c.edx = g.u32(at(sp, 12))?;
+        c.eax = g.u32(at(sp, 16))?;
+        c.ecx = g.u32(at(sp, 20))?;
+        for (offset, word) in [(0, c.edx), (4, c.eax), (8, c.ecx)] {
+            g.set_u32(at(c.edi, offset), word)?;
+        }
+        c.eax = byte(c.eax, 1);
+        return record(c, g);
+    }
+
+    let mut x = load_fpu(c);
+    x.fld(g.u32(at(sp, 0xc8))?).map_err(fp_error)?;
+    c.esp = arithmetic(c, sp, 8, true);
+    x.fcos().map_err(fp_error)?;
+    c.esi = c.edi;
+    c.eax = at(sp, 12);
+    g.set_u32(at(c.esp, 4), x.fstp_m32().map_err(fp_error)?)?;
+    x.fld(g.u32(at(c.esp, 0xd0))?).map_err(fp_error)?;
+    x.fsin().map_err(fp_error)?;
+    g.set_u32(c.esp, x.fstp_m32().map_err(fp_error)?)?;
+    finish_fpu(c, g, x, 0x1a5026, c.esp)?;
+    g.call(c, 0x11d3b0, CLAMPED_DIRECTION)
 }
 
 fn record(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
@@ -328,29 +370,6 @@ pub fn shot(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
         }
         OBSTRUCTION => normalize_delta(c,g,at(sp,0x60),at(sp,0x18),OBSTRUCTION_DIRECTION),
         OBSTRUCTION_DIRECTION => blend(c,g),
-        CLAMP => {
-            logic(c,c.eax&0xff,0x80);
-            if c.eax as u8 == 0 {
-                c.edx = g.u32(at(sp,12))?;
-                c.eax = g.u32(at(sp,16))?;
-                c.ecx = g.u32(at(sp,20))?;
-                for (offset,word) in [(0,c.edx),(4,c.eax),(8,c.ecx)] {g.set_u32(at(c.edi,offset),word)?;}
-                c.eax = byte(c.eax,1);
-                return record(c,g);
-            }
-            let mut x = load_fpu(c);
-            x.fld(g.u32(at(sp,0xc8))?).map_err(fp_error)?;
-            c.esp = arithmetic(c,sp,8,true);
-            x.fcos().map_err(fp_error)?;
-            c.esi = c.edi;
-            c.eax = at(sp,12);
-            g.set_u32(at(c.esp,4),x.fstp_m32().map_err(fp_error)?)?;
-            x.fld(g.u32(at(c.esp,0xd0))?).map_err(fp_error)?;
-            x.fsin().map_err(fp_error)?;
-            g.set_u32(c.esp,x.fstp_m32().map_err(fp_error)?)?;
-            finish_fpu(c,g,x,0x1a5026,c.esp)?;
-            g.call(c,0x11d3b0,CLAMPED_DIRECTION)
-        }
         CLAMPED_DIRECTION => {
             sse::load(c,4,g.u32(at(sp,0x24))?);
             c.eax = byte(c.eax,u8::from(c.eax as u8 == 0));

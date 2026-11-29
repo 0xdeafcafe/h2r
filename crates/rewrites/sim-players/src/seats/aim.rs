@@ -77,6 +77,18 @@ pub fn blend_shot(fp: &mut Fp, ray: Vec3, target: Vec3, weight: u32, one: u32) -
     }
 }
 
+/// Mount state of the firing player's unit.
+pub struct ShotMount {
+    pub has_parent: bool,
+    pub has_seat: bool,
+}
+
+/// The maximum bend cone applies to an unbound player or a unit seated
+/// in a parent. A unit with a parent and no seat uses the full blend.
+pub fn clamp_shot(mount: Option<ShotMount>) -> bool {
+    mount.is_none_or(|unit| unit.has_parent && unit.has_seat)
+}
+
 /// Decision after the visibility test of one ranked candidate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CandidateStep {
