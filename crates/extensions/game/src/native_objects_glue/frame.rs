@@ -341,11 +341,17 @@ impl Glue {
             let lit = lit
                 .as_mut()
                 .expect("one_frame: mounted object geometry unavailable");
+            // While the cinematic's reflection tint is set, a reflective
+            // model draws from the variant built for it.
+            let tint = crate::h1_cinematics::reflection_tint(mem);
             for instance in scene.instances_of(view) {
+                let model = Some(models.drawn_model(instance.model, tint))
+                    .filter(|&m| lit.has(m))
+                    .unwrap_or(instance.model);
                 for part in scene.parts_of(instance) {
                     let draw = lit
                         .plan_part_of(
-                            instance.model,
+                            model,
                             scene,
                             instance,
                             part,
@@ -359,7 +365,7 @@ impl Glue {
                                 instance.model, part.key
                             )
                         });
-                    draws.push((instance.model, draw));
+                    draws.push((model, draw));
                 }
             }
             for (layer, index, owners) in &passes {

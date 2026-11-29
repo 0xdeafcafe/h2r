@@ -1,29 +1,19 @@
 //! What the game view's overlay leaves to the guest's draws, by kind and
-//! cause (docs/graphics/retire-d3d.md, "R6's remainder"): each HUD item a
-//! producer offers and the overlay does not draw is one
+//! cause (docs/graphics/retire-d3d.md, "R6's remainder"): each HUD item
+//! its producer refuses or does not read is one
 //! `scene_kept_overlay_<kind>_<cause>` in `render.scene` ([`counters`]).
-//!
-//! A producer names its item's kind before it asks the host ([`begin`]).
-//! The host names why it refused ([`refuse`]; the first cause holds), or
-//! that the guest's resolved packet drew it in place of the overlay
-//! ([`carried`]: cause `packet`). [`end`] counts an item nothing drew
-//! under its cause. A HUD draw that reaches the device with no producer
-//! before it is `untraced` ([`untraced`]).
 //!
 //! The menus' draws (slice R7, docs/graphics/retire-d3d-menus.md, "What is
 //! kept") count the same way under `scene_kept_ui_<kind>_<cause>`
-//! ([`UiKind`]): a screen draw is offered with [`begin_ui`], a menu
-//! widget, list, outline or blur the game keeps is counted where
-//! its producer refuses it ([`ui`], [`count`]). A UI item's guest draws
-//! are not `untraced`: that is the HUD's.
+//! ([`UiKind`]): a menu widget, list, outline or blur the game keeps is
+//! counted where its producer refuses it ([`ui`], [`count`]).
 //!
 //! A game view's post calls and flare fans (slice R5, retire-d3d.md,
 //! "R5's remainder") count the same way under `scene_kept_<kind>_<cause>`
-//! ([`LateKind`]): `native_post` offers each colour pass and each screen
-//! effect outside the HUD, and the flare admission counts a fan it leaves
-//! to the device ([`count`]).
+//! ([`LateKind`]): `native_post` counts each colour pass and each screen
+//! effect it leaves outside the HUD, and the flare admission counts a fan
+//! it leaves to the device ([`count`]).
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -54,12 +44,10 @@ pub enum OverlayKind {
     ScreenEffect,
     /// A HUD shader quad of another caller.
     Other,
-    /// A HUD draw that reached the device with no producer before it.
-    Untraced,
 }
 
 impl OverlayKind {
-    pub const ALL: [OverlayKind; 11] = [
+    pub const ALL: [OverlayKind; 10] = [
         OverlayKind::Widget,
         OverlayKind::Crosshair,
         OverlayKind::Text,
@@ -70,7 +58,6 @@ impl OverlayKind {
         OverlayKind::Training,
         OverlayKind::ScreenEffect,
         OverlayKind::Other,
-        OverlayKind::Untraced,
     ];
 
     /// The kind's part of its counter's name.
@@ -86,7 +73,6 @@ impl OverlayKind {
             OverlayKind::Training => "training",
             OverlayKind::ScreenEffect => "screen_effect",
             OverlayKind::Other => "other",
-            OverlayKind::Untraced => "untraced",
         }
     }
 }
@@ -201,11 +187,6 @@ impl Kind {
             Kind::Late(kind) => kind.counter(cause),
         }
     }
-
-    /// A HUD item: its guest draw is owed to it, not `untraced`.
-    fn hud(self) -> bool {
-        matches!(self, Kind::Overlay(_))
-    }
 }
 
 /// The bitmap widget helper's calls of the shader quad (`0x0022aff1`,
@@ -255,123 +236,28 @@ pub fn quad_kind(caller: u32) -> OverlayKind {
     }
 }
 
-thread_local! {
-    /// Inside the per-user HUD scope (`HUD_DRAW` to its returns).
-    static IN_HUD: Cell<bool> = const { Cell::new(false) };
-}
-
-/// The HUD scope opens (`true`) or closes.
+/// The HUD scope closes: no bitmap widget's anchor is known after it.
 pub(super) fn set_in_hud(on: bool) {
-    IN_HUD.set(on);
     if !on {
         set_widget_anchor(None);
     }
 }
 
-/// Whether this thread is drawing a view's HUD.
-pub fn in_hud() -> bool {
-    IN_HUD.get()
-}
-
-/// The item being offered to the host, and the first cause it gave.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Pending {
-    kind: Kind,
-    cause: Option<&'static str>,
-}
-
 #[derive(Default)]
 struct Kept {
-    pending: Option<Pending>,
-    /// The last item ended undrawn: the guest's next draw is its own.
-    guest_next: bool,
-    /// A kept item's draws are still running ([`hold`]): all are its own.
-    held: bool,
     counts: BTreeMap<(Kind, &'static str), u64>,
 }
 
-static KEPT: Mutex<Kept> = Mutex::new(Kept { pending: None, guest_next: false, held: false, counts: BTreeMap::new() });
+static KEPT: Mutex<Kept> = Mutex::new(Kept {
+    counts: BTreeMap::new(),
+});
 
 fn kept() -> std::sync::MutexGuard<'static, Kept> {
     KEPT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A producer offers an item of `kind` to the host. A post call's offer
-/// leaves what the HUD's guest draws are owed as it is.
-pub fn begin(kind: impl Into<Kind>) {
-    let kind = kind.into();
-    let mut k = kept();
-    k.pending = Some(Pending { kind, cause: None });
-    if !matches!(kind, Kind::Late(_)) {
-        k.guest_next = false;
-        k.held = false;
-    }
-}
-
-/// The offered item has nothing to draw (a colour pass whose glow is off):
-/// the offer ends with nothing kept.
-pub fn empty() {
-    kept().pending = None;
-}
-
-/// A menu-frame screen draw of `kind` is offered to the host, unless an
-/// item is already being offered (a HUD item, or a menu shader bitmap
-/// whose quad falls back to a screen fan): whether this call began it,
-/// and so must [`end`] it.
-pub fn begin_ui(kind: UiKind) -> bool {
-    let mut k = kept();
-    if k.pending.is_some() {
-        return false;
-    }
-    k.pending = Some(Pending { kind: Kind::Ui(kind), cause: None });
-    true
-}
-
-/// The item just kept draws more than once (a screen effect's strips):
-/// every guest draw is its own until [`release`].
-pub fn hold() {
-    kept().held = true;
-}
-
-/// The held item's draws are done.
-pub fn release() {
-    let mut k = kept();
-    k.held = false;
-    k.guest_next = false;
-}
-
-/// The host refused the offered item for `cause`; the first holds.
-pub fn refuse(cause: &'static str) {
-    let mut k = kept();
-    if let Some(p) = k.pending.as_mut()
-        && p.cause.is_none()
-    {
-        p.cause = Some(cause);
-    }
-}
-
-/// The offered item was drawn from the guest's resolved packet (the
-/// native UI packet path), not the overlay: counted `packet`.
-pub fn carried() {
-    let mut k = kept();
-    if let Some(p) = k.pending.take() {
-        *k.counts.entry((p.kind, "packet")).or_default() += 1;
-    }
-}
-
-/// The offer is over: an item nothing drew keeps its guest draw, counted
-/// under the host's cause (`refused` when it gave none).
-pub fn end(drawn: bool) {
-    let mut k = kept();
-    let Some(p) = k.pending.take() else { return };
-    if !drawn {
-        *k.counts.entry((p.kind, p.cause.unwrap_or("refused"))).or_default() += 1;
-        k.guest_next |= p.kind.hud();
-    }
-}
-
-/// An item of `kind` keeps its guest draw for `cause` with no offer (its
-/// producer did not read it).
+/// An item of `kind` keeps its guest draw for `cause` (its producer
+/// refused it, or did not read it).
 pub fn count(kind: impl Into<Kind>, cause: &'static str) {
     count_n(kind, cause, 1);
 }
@@ -385,7 +271,6 @@ pub fn count_n(kind: impl Into<Kind>, cause: &'static str, n: u64) {
     let kind = kind.into();
     let mut k = kept();
     *k.counts.entry((kind, cause)).or_default() += n;
-    k.guest_next |= kind.hud();
 }
 
 /// The kept menu-frame draw a count of `counter` is, as its kind and
@@ -427,17 +312,6 @@ pub fn ui(counter: Ui) {
     if let Some((kind, cause)) = ui_kept(counter) {
         count(kind, cause);
     }
-}
-
-/// A guest draw reached the device in the HUD scope: the draw of the last
-/// kept item, or, when none is owed, one no producer offered, counted
-/// `untraced` under `cause` (`packet` when its packet drew it).
-pub fn untraced(cause: &'static str) {
-    let mut k = kept();
-    if k.held || std::mem::take(&mut k.guest_next) {
-        return;
-    }
-    *k.counts.entry((Kind::Overlay(OverlayKind::Untraced), cause)).or_default() += 1;
 }
 
 /// `scene_kept_overlay_<kind>_<cause>`, `scene_kept_ui_<kind>_<cause>`
@@ -483,54 +357,15 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_kept_item_counts_its_first_cause_and_a_drawn_one_nothing() {
+    fn a_kept_draw_counts_its_cause_per_item() {
         let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let name = "scene_kept_overlay_navpoint_sampler";
-        let before = kept_count(name);
-        begin(OverlayKind::Navpoint);
-        refuse("sampler");
-        refuse("device");
-        end(false);
-        assert_eq!(kept_count(name), before + 1);
-        let refused = kept_count("scene_kept_overlay_navpoint_refused");
-        begin(OverlayKind::Navpoint);
-        end(false);
-        assert_eq!(kept_count("scene_kept_overlay_navpoint_refused"), refused + 1, "no cause given");
-        let total: u64 = counters().iter().map(|(_, n)| n).sum();
-        begin(OverlayKind::Navpoint);
-        refuse("sampler");
-        end(true);
-        assert_eq!(counters().iter().map(|(_, n)| n).sum::<u64>(), total, "drawn: nothing kept");
-        // Outside an offer a refusal names nothing.
-        refuse("device");
-        end(false);
-        assert_eq!(counters().iter().map(|(_, n)| n).sum::<u64>(), total);
-    }
-
-    #[test]
-    fn a_menu_draw_counts_under_scene_kept_ui_and_owes_no_untraced_draw() {
-        let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        release();
-        let (fade, untraced_n) = (kept_count("scene_kept_ui_fade_clip_rects"), kept_count("scene_kept_overlay_untraced_packet"));
-        assert!(begin_ui(UiKind::Fade));
-        refuse("clip_rects");
-        end(false);
-        assert_eq!(kept_count("scene_kept_ui_fade_clip_rects"), fade + 1);
-        // A guest draw after a kept HUD item is owed to it; after a menu
-        // draw it is not.
-        untraced("packet");
-        assert_eq!(kept_count("scene_kept_overlay_untraced_packet"), untraced_n + 1);
-        // An offer already open is not replaced: the menu shader's.
-        let shader = kept_count("scene_kept_ui_menu_shader_combiner");
-        begin(UiKind::MenuShader);
-        refuse("combiner");
-        assert!(!begin_ui(UiKind::Quad));
-        end(false);
-        assert_eq!(kept_count("scene_kept_ui_menu_shader_combiner"), shader + 1);
         let pass = kept_count("scene_kept_ui_widget_pass");
         count_n(UiKind::Widget, "pass", 3);
         count_n(UiKind::Widget, "pass", 0);
         assert_eq!(kept_count("scene_kept_ui_widget_pass"), pass + 3);
+        let navpoint = kept_count("scene_kept_overlay_navpoint_sampler");
+        count(OverlayKind::Navpoint, "sampler");
+        assert_eq!(kept_count("scene_kept_overlay_navpoint_sampler"), navpoint + 1);
         let names: std::collections::BTreeSet<_> = UiKind::ALL.iter().map(|k| k.name()).collect();
         assert_eq!(names.len(), UiKind::ALL.len());
     }
@@ -538,8 +373,16 @@ pub(super) mod tests {
     #[test]
     fn a_kept_ui_counter_counts_its_draw() {
         let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        assert_eq!(ui_kept(Ui::OverlayMenuClaimed), None, "a claimed draw is the overlay's");
-        assert_eq!(ui_kept(Ui::OverlayMenuRefusedPass), None, "counted per draw of the run");
+        assert_eq!(
+            ui_kept(Ui::OverlayMenuClaimed),
+            None,
+            "a claimed draw is the overlay's"
+        );
+        assert_eq!(
+            ui_kept(Ui::OverlayMenuRefusedPass),
+            None,
+            "counted per draw of the run"
+        );
         let name = "scene_kept_ui_outline_inputs";
         let before = kept_count(name);
         ui(Ui::OutlineInputs);
@@ -547,78 +390,16 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_kept_post_call_or_flare_fan_counts_its_cause_and_owes_the_hud_nothing() {
+    fn a_kept_post_call_or_flare_fan_counts_its_cause() {
         let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        release();
         let colour = kept_count("scene_kept_post_colour_arm");
-        let untraced_n = kept_count("scene_kept_overlay_untraced_packet");
-        begin(LateKind::PostColour);
-        refuse("arm");
-        end(false);
+        count(LateKind::PostColour, "arm");
         assert_eq!(kept_count("scene_kept_post_colour_arm"), colour + 1);
-        untraced("packet");
-        assert_eq!(kept_count("scene_kept_overlay_untraced_packet"), untraced_n + 1, "not the HUD's");
-        let total: u64 = counters().iter().map(|(_, n)| n).sum();
-        begin(LateKind::PostColour);
-        empty();
-        end(false);
-        assert_eq!(counters().iter().map(|(_, n)| n).sum::<u64>(), total, "a pass with nothing to draw keeps nothing");
         let effect = kept_count("scene_kept_post_screen_effect_loading");
-        begin(LateKind::PostScreenEffect);
-        refuse("loading");
-        end(false);
+        count(LateKind::PostScreenEffect, "loading");
         assert_eq!(kept_count("scene_kept_post_screen_effect_loading"), effect + 1);
-        // A HUD screen effect's held strips stay held across a post offer.
-        begin(OverlayKind::ScreenEffect);
-        end(false);
-        hold();
-        begin(LateKind::PostColour);
-        end(true);
-        untraced("packet");
-        assert_eq!(kept_count("scene_kept_overlay_untraced_packet"), untraced_n + 1);
-        release();
         let fan = kept_count("scene_kept_flare_composite_geometry");
         count(LateKind::Flare("composite"), "geometry");
         assert_eq!(kept_count("scene_kept_flare_composite_geometry"), fan + 1);
-    }
-
-    #[test]
-    fn a_packet_drawn_item_is_counted_packet_once() {
-        let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let name = "scene_kept_overlay_text_packet";
-        let (before, texture) = (kept_count(name), kept_count("scene_kept_overlay_text_texture"));
-        begin(OverlayKind::Text);
-        refuse("texture");
-        carried();
-        end(true);
-        assert_eq!(kept_count(name), before + 1);
-        assert_eq!(kept_count("scene_kept_overlay_text_texture"), texture);
-    }
-
-    #[test]
-    fn a_kept_items_own_guest_draw_is_not_untraced_but_the_next_draw_is() {
-        let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let name = "scene_kept_overlay_untraced_packet";
-        let before = kept_count(name);
-        begin(OverlayKind::Widget);
-        end(false);
-        untraced("packet");
-        assert_eq!(kept_count(name), before, "the kept widget's draw");
-        untraced("packet");
-        assert_eq!(kept_count(name), before + 1, "a draw no producer offered");
-        count(OverlayKind::MotionSensor, "inputs");
-        untraced("packet");
-        assert_eq!(kept_count(name), before + 1, "the kept fan's draw");
-        // A kept screen effect's strips are all its own until released.
-        begin(OverlayKind::ScreenEffect);
-        end(false);
-        hold();
-        for _ in 0..3 {
-            untraced("packet");
-        }
-        assert_eq!(kept_count(name), before + 1);
-        release();
-        untraced("packet");
-        assert_eq!(kept_count(name), before + 2);
     }
 }

@@ -410,6 +410,33 @@ fn resolves_static_implementation() {
 }
 
 #[test]
+fn material_with_binds_the_edited_colours_and_vectors() {
+    let f = fixture();
+    let mut lib = library(&f);
+    let plain = lib.material(SHAD_ID, None).unwrap();
+    let same = lib.material_with(SHAD_ID, None, |_| {}).unwrap();
+    assert_eq!(
+        plain, same,
+        "an edit that changes nothing resolves as `material` does"
+    );
+    let edited = lib
+        .material_with(SHAD_ID, None, |sp| {
+            sp.colors[0] = 0x0000_ff00;
+            sp.vectors[1] = [9.0, 8.0, 7.0, 6.0];
+        })
+        .unwrap();
+    let c18 = edited.layers[0].passes[0].implementations[0]
+        .vertex_constants
+        .iter()
+        .find(|r| r.index == 18)
+        .unwrap();
+    assert_eq!(c18.value, [9.0, 8.0, 7.0, 6.0]);
+    assert_ne!(plain, edited);
+    // The library's own copy is untouched.
+    assert_eq!(lib.material(SHAD_ID, None).unwrap(), plain);
+}
+
+#[test]
 fn selected_rebinds_preserve_unwritten_lanes_stages_and_variant_words() {
     let mut f = fixture();
     // Compare mode in the embedded nonvariant definition. A later variant

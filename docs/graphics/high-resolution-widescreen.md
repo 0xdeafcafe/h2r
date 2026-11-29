@@ -1,7 +1,7 @@
 # High resolution: widescreen projection and the display fit
 
 Status: Built. The window's aspect drives the projection and the UI fit; the gather lens and display supplement keep every window up to 12:5 (and wider with the supplement) showing the same objects.
-Code: `crates/extensions/game/src/render_aspect.rs`, `crates/platform/d3d/src/device.rs`, `crates/platform/d3d/src/screen_rect.rs`, `crates/rewrites/render-bridge/src/ui_layout.rs`. Tests: named per section.
+Code: `crates/extensions/game/src/render_aspect.rs`, `crates/rewrites/render-bridge/src/ui_layout.rs`. Tests: named per section.
 Switch: HUD layout (`Centered` or `Pinned`), listed in [switches.md](../runtime/switches.md#settings).
 
 This page is the detail behind "Widescreen projection" in [high-resolution.md](high-resolution.md). The guest builds its camera for 640x480. The host widens the horizontal terms to the window's aspect, so the picture is Hor+ at any window shape, and fits menus and HUD inside a uniform safe area.
@@ -50,7 +50,7 @@ The full-view fades in `UI_RENDER_LAYERS`, the start-screen transition and the w
 
 The fill uses the full view through submission, then restores the widget fit. The current view can be a split-screen viewport. Tests in `render_aspect.rs`: `menu_view_fades_use_the_rectangle_their_shader_projects_over`, `screen_art_uses_raster_local_bounds_in_the_right_hand_view`, `quads_are_read_at_the_shader_screen_and_rect_sites`.
 
-The dialog then blurs the screen under it with `SCREEN_CONVOLUTION_BLUR` (called by the modal blur at `0x00235756`), which copies whole 640x480 targets back and forth. The device draws any draw that samples a render target the size of its own 640x480 target without the fit, so a frame copy covers the frame (`crates/platform/d3d/src/device.rs`, test `a_frame_copy_in_a_fitted_ui_scope_keeps_the_whole_frame`). With the fit, each copy would shrink the picture into the centred box and leave stale target contents at the sides.
+The dialog then blurs the screen under it with `SCREEN_CONVOLUTION_BLUR` (called by the modal blur at `0x00235756`), which copies whole 640x480 targets back and forth. The device draws any draw that samples a render target the size of its own 640x480 target without the fit, so a frame copy covers the frame. With the fit, each copy would shrink the picture into the centred box and leave stale target contents at the sides.
 
 ### Full-frame passes
 

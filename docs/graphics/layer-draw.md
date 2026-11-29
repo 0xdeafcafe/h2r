@@ -78,7 +78,7 @@ the scene's own plan, and the guest build and sort do not run.
 | Where | What | What would settle it |
 |---|---|---|
 | Per-layer rebuild | Every layer draw walks the whole item list, calls every item's build function and sorts again. A view draws about 15 layers (`0x00044550` has 15 call sites in the scene passes), so the same items are filtered and sorted about 15 times a view. Building once per view, bucketed by layer, and sorting once is the first batch opportunity | Reading the build functions of the common item types for side effects that depend on layer order |
-| Repeated shader begins | The loop makes one indirect call per entry; each handler begins its own shader draw and submits its own geometry, with no notion of "same shader as the previous entry". If the sort comparator `0x0003bb80` groups by shader, a Rust loop can skip repeated begins between neighbours | `layer_build`, `shader_begin` and `geometry` in `render-timing` size each part |
+| Repeated shader begins | The loop makes one indirect call per entry; each handler begins its own shader draw and submits its own geometry, with no notion of "same shader as the previous entry". If the sort comparator `0x0003bb80` groups by shader, a Rust loop can skip repeated begins between neighbours | `layer_build` and `geometry` in `render-timing` size each part |
 
 ## The port (Code, Test)
 
