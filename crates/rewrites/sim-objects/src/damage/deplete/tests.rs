@@ -20,8 +20,8 @@ struct Fake {
     kind: u8,
     child_kind: u8,
     child_word: u16,
-    attach: Datum,
-    parent: Datum,
+    attach: u32,
+    parent: u32,
     info: u32,
     section_bits: Vec<u8>,
     record: [u8; 0x34],
@@ -60,7 +60,7 @@ impl DepleteHost for Fake {
         }
     }
     fn attach_word(&self, _: Datum) -> Datum {
-        self.attach
+        Datum(self.attach)
     }
     fn first_child(&self, _: Datum) -> Datum {
         CHILD_A
@@ -69,7 +69,7 @@ impl DepleteHost for Fake {
         if h == CHILD_A { CHILD_B } else { NONE }
     }
     fn parent(&self, _: Datum) -> Datum {
-        self.parent
+        Datum(self.parent)
     }
     fn word_1fc(&self, _: Datum) -> u16 {
         self.child_word
@@ -145,7 +145,7 @@ fn an_already_depleted_body_does_nothing() {
 
 #[test]
 fn the_plain_path_runs_the_announce_and_the_shield_step() {
-    let mut h = Fake { parent: NONE, attach: NONE, ..Default::default() };
+    let mut h = Fake { parent: u32::MAX, attach: u32::MAX, ..Default::default() };
     block_on(deplete(&mut h, OBJECT, 0x77, 1, 1));
     assert_eq!(h.calls, ["flag 0x4", "announce", "shield"]);
     assert_eq!(u32::from_le_bytes(h.record[0x30..0x34].try_into().unwrap()), 0x400);
@@ -157,8 +157,8 @@ fn the_sections_children_and_record_run_in_order() {
     after[0x2c] = 1;
     after[0x30] = 4;
     let mut h = Fake {
-        parent: NONE,
-        attach: Datum(9),
+        parent: u32::MAX,
+        attach: 9,
         info: 0x1000,
         section_bits: vec![2, 0, 3],
         kind: 1,
@@ -192,14 +192,14 @@ fn mode_4_skips_the_effects_but_not_the_shield_step() {
     after[0x30] = 4;
     let mut h = Fake {
         mode4: true,
-        parent: PARENT,
+        parent: PARENT.0,
         info: 1,
         section_bits: vec![2],
         kind: 1,
         after_effect: after,
         ..Default::default()
     };
-    h.attach = NONE;
+    h.attach = u32::MAX;
     block_on(deplete(&mut h, OBJECT, 0, 1, 0));
     assert_eq!(h.calls, ["flag 0x4", "announce", "shield"]);
 }
@@ -207,8 +207,8 @@ fn mode_4_skips_the_effects_but_not_the_shield_step() {
 #[test]
 fn the_parent_is_noticed_only_when_every_entry_is_the_object_or_empty() {
     let base = || Fake {
-        parent: PARENT,
-        attach: NONE,
+        parent: PARENT.0,
+        attach: u32::MAX,
         parent_flags: 0x1000,
         parent_kind: 1,
         ..Default::default()
