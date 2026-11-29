@@ -1,7 +1,7 @@
 # The game view: the game's picture inside Studio
 
-Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel in attached mode (GV2: the ring's picture of the paired game, `game.status`, `game.snapshot`) and the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, `game.mode`, F5 through `game.start`) and the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) are built; input is not. F5 and `game.start` start the editor-mode game, paired, and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded.
-Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture) and `src/api/game.rs` (`game.status`, `game.snapshot`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `follow`, `OwnGame`), `play/pair.rs` (`Request::StartOwn`, `Request::Follow`, `PanelMode`) and `api/game.rs`; for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::camera::tests`, `studio::api::tests::game_tests::camera_is_refused_with_no_game_and_follows_the_choice_with_one`, `cli::play_cmd::editor::tests` (the Start gate), `studio::play::tests::the_mirror_follows_the_panel_mode_between_two_games`, `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `studio::api::tests::game_tests` (own status, mode, start and stop), `headless::tests::the_game_panel_shows_the_picture_and_its_stall`.
+Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel in attached mode (GV2: the ring's picture of the paired game, `game.status`, `game.snapshot`) and the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, `game.mode`, F5 through `game.start`) the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game, paired, and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded.
+Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture) and `src/api/game.rs` (`game.status`, `game.snapshot`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `follow`, `OwnGame`), `play/pair.rs` (`Request::StartOwn`, `Request::Follow`, `PanelMode`) and `api/game.rs`; for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `studio::api::tests::game_tests::camera_is_refused_with_no_game_and_follows_the_choice_with_one`, `cli::play_cmd::editor::tests` (the Start gate), `studio::play::tests::the_mirror_follows_the_panel_mode_between_two_games`, `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `studio::api::tests::game_tests` (own status, mode, start and stop), `headless::tests::the_game_panel_shows_the_picture_and_its_stall`.
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
@@ -86,6 +86,26 @@ id, or a play copy for a disc level, as Play does now.
   most once a frame, and only when it changed; the lens is the game's
   own. Choosing Player resets `render.view`. A new game is told the
   camera again.
+
+**Overlays.** In editor mode the game draws the editor's marks into
+its own picture, and the toolbar's Overlays menu turns each one off or
+on:
+
+| Overlay | Drawn by | On at start |
+|---|---|---|
+| Selection | `editor.marks` (`play::presence`) | yes |
+| Trigger volumes, kill volumes, invisible barriers | `debug.view` | yes |
+| Spawn points, netgame flags, nav | `debug.view` | yes |
+| Geometry edges, collision geometry, hitboxes, traces | `debug.view` | no |
+
+The `debug.view` kinds are the game's world debug views
+([debug-menu.md](../runtime/debug-menu.md#debug-views)), drawn as world
+lines with no pipeline of their own. A new game, or the same game paired
+again, is sent `{range: 512}` and every kind that is on; after that a
+toggle is one `debug.view` call. The lines come from the map file, so a
+spawn or flag moved live shows at its new place after the next reload.
+Nav is the BSP's AI pathfinding: the multiplayer maps have none, so it
+draws nothing there and `debug.views` gives the reason.
 
 **Edits.** Every edit made in any Studio tool reaches the own game by
 the route [live-editors.md](live-editors.md) gives its kind: fields at

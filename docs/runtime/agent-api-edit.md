@@ -326,7 +326,8 @@ the methods it added beside the agent's own are in
 
 Each row has `name`, `label`, `on` and an optional `why`. The names are
 `geometry_edges`, `trigger_volumes`, `kill_volumes`, `invisible_barriers`,
-`collision_geometry`, `hitboxes` and `traces`. For example,
+`collision_geometry`, `hitboxes`, `traces`, `spawn_points`, `netgame_flags`
+and `nav`. For example,
 `h2 agent debug.view '{"name":"hitboxes","on":true}'` enables the same
 switch as the window's Debug views section. Range accepts whole world
 units from 1 to 512 (default 48). Trace lifetime accepts 1 to 300 guest

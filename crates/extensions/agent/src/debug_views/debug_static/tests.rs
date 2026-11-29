@@ -278,3 +278,82 @@ fn a_committed_level_replaces_only_the_structure_lines() {
     );
     assert!(views.barriers.is_empty());
 }
+
+fn put_f32s(bytes: &mut [u8], at: usize, values: &[f32]) {
+    for (i, v) in values.iter().enumerate() {
+        bytes[at + 4 * i..at + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// Two starting locations and one netgame flag in an invented scenario:
+/// each is a glyph standing on its position, turned to its facing.
+#[test]
+fn starting_locations_and_netgame_flags_draw_a_glyph_at_each_position() {
+    let mut bytes = vec![0; 0x400];
+    pair(&mut bytes, 0x100, 2, 0x200);
+    pair(&mut bytes, 0x118, 1, 0x300);
+    put_f32s(&mut bytes, 0x200, &[1.0, 2.0, 3.0, 0.0]);
+    put_f32s(&mut bytes, 0x234, &[-4.0, 5.0, 6.0, std::f32::consts::FRAC_PI_2]);
+    put_f32s(&mut bytes, 0x300, &[10.0, 20.0, 30.0, 0.0]);
+    let mut out = StaticViews::default();
+    out.markers(&TagView::new(&bytes, BASE));
+    assert!(out.refusal(View::SpawnPoints).is_none());
+    assert!(out.refusal(View::NetgameFlags).is_none());
+    let per_spawn = out.spawns.len() / 2;
+    assert!(per_spawn > 0);
+    assert_eq!(out.spawns.len(), 2 * per_spawn);
+    // The post stands on the position.
+    assert!(out.spawns.contains(&[[1.0, 2.0, 3.0], [1.0, 2.0, 3.5]]));
+    assert!(out.spawns.contains(&[[-4.0, 5.0, 6.0], [-4.0, 5.0, 6.5]]));
+    // The first faces +x: its arrow runs along x at the post's top.
+    assert!(out.spawns.contains(&[[1.0, 2.0, 3.5], [1.5, 2.0, 3.5]]));
+    // The flag's pole stands on its position.
+    assert!(out.flags.contains(&[[10.0, 20.0, 30.0], [10.0, 20.0, 31.0]]));
+    let near = |edges: &[Edge], at: Point| {
+        edges.iter().flatten().all(|p| (0..3).all(|i| (p[i] - at[i]).abs() < 1.5))
+    };
+    assert!(near(&out.flags, [10.0, 20.0, 30.0]));
+    assert!(near(&out.spawns[..per_spawn], [1.0, 2.0, 3.0]));
+    assert!(near(&out.spawns[per_spawn..], [-4.0, 5.0, 6.0]));
+}
+
+#[test]
+fn a_damaged_flag_block_leaves_spawn_points_available() {
+    let mut bytes = vec![0; 0x120];
+    pair(&mut bytes, 0x118, 4, 0x500);
+    let mut out = StaticViews::default();
+    out.markers(&TagView::new(&bytes, BASE));
+    assert!(out.refusal(View::NetgameFlags).is_some());
+    assert!(out.refusal(View::SpawnPoints).is_none());
+    assert!(out.spawns.is_empty());
+}
+
+/// An invented pathfinding mesh of two sectors sharing one link: every
+/// link is one line, the shared edge once, and a link naming a missing
+/// vertex is left out.
+#[test]
+fn nav_draws_each_pathfinding_link_once() {
+    let vertices = [[0.0, 0.0, 1.0], [2.0, 0.0, 1.0], [2.0, 2.0, 1.0], [0.0, 2.0, 1.0]];
+    let link = |vertex1, vertex2, left_sector, right_sector| NavLink {
+        vertex1,
+        vertex2,
+        flags: 0,
+        hint: u16::MAX,
+        forward_link: 0,
+        reverse_link: 0,
+        left_sector,
+        right_sector,
+    };
+    let links = [
+        link(0, 1, 0, u16::MAX),
+        link(1, 2, 0, u16::MAX),
+        link(2, 0, 0, 1),
+        link(2, 3, 1, u16::MAX),
+        link(3, 0, 1, u16::MAX),
+        link(3, 9, 1, u16::MAX),
+    ];
+    let edges = nav_edges(&vertices, &links);
+    assert_eq!(edges.len(), 5);
+    assert_eq!(edges[2], [vertices[2], vertices[0]]);
+    assert_eq!(edges.iter().filter(|e| **e == [vertices[2], vertices[0]]).count(), 1);
+}

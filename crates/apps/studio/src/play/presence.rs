@@ -150,6 +150,8 @@ struct MarkInputs {
     matching: bool,
     live: Option<u32>,
     candidate: Option<u32>,
+    /// The Game panel's Selection overlay (`play::overlays`).
+    shown: bool,
 }
 
 #[derive(Default)]
@@ -268,6 +270,7 @@ impl Play {
             matching,
             live: select::selected_object(app),
             candidate: app.pairing.selection.candidate.map(|h| h.object),
+            shown: app.pairing.overlays.selection(),
         };
         let renew = self.presence.clear_required && due(self.presence.marks_sent, now);
         if self.presence.inputs == Some(inputs)
@@ -283,7 +286,7 @@ impl Play {
         let static_only = sample.is_none()
             && (self.presence.selection.is_some() || app.session.selected_volume().is_some())
             && self.map_refusal(app).is_none();
-        if matching || static_only {
+        if (matching || static_only) && inputs.shown {
             targets(
                 app,
                 self.presence.selection,

@@ -5,6 +5,7 @@ mod toasts;
 use std::path::PathBuf;
 
 use agent_proto::Endpoint;
+use agent_proto::debug::View;
 use dear_imgui_rs::{Key, TreeNodeFlags, Ui, WindowKey};
 
 use crate::app::App;
@@ -294,8 +295,12 @@ impl PlayUi {
         ui.window(key).build(|| {
             let view = self.play.displayed_link(app);
             self.pill(ui, app, &view, false);
-            if view.own.is_some() {
+            if let Some(own) = &view.own {
                 camera_picker(ui, app);
+                if own.editor {
+                    ui.same_line();
+                    overlay_menu(ui, app);
+                }
             }
             if view.paired {
                 theme::section(ui, "Picture");
@@ -512,6 +517,28 @@ fn camera_picker(ui: &Ui, app: &mut App) {
         }
     }
     ui.set_item_tooltip("Player: the game's own view. Free: a private view placed at the viewport's eye. Editor: follows the viewport's eye.");
+}
+
+/// The panel toolbar's overlays on the editor-mode game's picture: each
+/// `debug.view` kind and the selection (`play::overlays`).
+fn overlay_menu(ui: &Ui, app: &mut App) {
+    let overlays = &mut app.pairing.overlays;
+    let count = overlays.on().count() + usize::from(overlays.selection());
+    ui.set_next_item_width(124.0);
+    if let Some(_combo) = ui.begin_combo("##Game overlays", format!("Overlays ({count})")) {
+        let mut selection = overlays.selection();
+        if ui.checkbox("Selection##overlay-selection", &mut selection) {
+            overlays.set_selection(selection);
+        }
+        ui.separator();
+        for view in View::ALL {
+            let mut on = overlays.is_on(view);
+            if ui.checkbox(format!("{}##overlay-{}", view.label(), view.name()), &mut on) {
+                overlays.set(view, on);
+            }
+        }
+    }
+    ui.set_item_tooltip("What the game draws over its picture: the editor's volumes, spawn points, flags, nav and the selection.");
 }
 
 pub fn link_icon(tone: LinkTone) -> &'static str {

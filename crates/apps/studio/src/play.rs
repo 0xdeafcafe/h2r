@@ -21,6 +21,7 @@ pub mod launch;
 pub mod link;
 pub mod pair;
 pub mod objects;
+pub mod overlays;
 pub mod picture;
 pub mod playtest;
 pub mod recording_path;
@@ -970,6 +971,7 @@ impl Play {
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
         self.drive_camera(app);
+        self.drive_overlays(app);
         self.auto_pair(app);
         self.remember_place(app);
         self.maybe_spawn(app);
@@ -1385,7 +1387,7 @@ impl Play {
                     "claim" => self.controller = true,
                     "release" => self.controller = false,
                     // Once a frame while the viewport moves: not a line each.
-                    "camera" => return,
+                    "camera" | "overlays" => return,
                     _ => {}
                 }
                 app.info(format!("game: {what}"));
