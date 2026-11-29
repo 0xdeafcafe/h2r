@@ -75,7 +75,6 @@
 //! | `ba350` | `esi` object, stack: rate | |
 //! | `113410` | stack: object | |
 //! | `e3910` | `eax` object | |
-//! | `e40d0` | stack: object, `&record` | |
 //! | `10f340` | `eax` object, stack: request, name | `al` |
 //! | `113e40` | `eax` object | `al` |
 //! | `b58c0` | stack: entity, flags | |
@@ -145,7 +144,6 @@ const MOVE_VECTORS: u32 = 0x001e_5af0;
 const MOVEMENT_STEP: u32 = 0x000e_24f0;
 const STATE3_STEP: u32 = 0x000e_0ef0;
 const STATE3_TURN: u32 = 0x000e_3910;
-const AIRBORNE_MOVE: u32 = 0x000e_40d0;
 const ANIMATION_READY: u32 = 0x0010_f340;
 const POST_STATE: u32 = 0x0011_3e40;
 const ENTITY_EVENT: u32 = 0x000b_58c0;
@@ -531,9 +529,6 @@ impl BipedHost for BipedCalls {
     async fn state3_turn(&mut self, object: u32) {
         self.go("biped state 3 turn e3910", GuestCall::new(STATE3_TURN).eax(object)).await;
     }
-    async fn airborne_move(&mut self, object: u32, record: u32) {
-        self.go("biped airborne move e40d0", GuestCall::new(AIRBORNE_MOVE).args([object, record])).await;
-    }
     async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool {
         self.go("biped animation ready 10f340", GuestCall::new(ANIMATION_READY).eax(object).args([request, name])).await.eax as u8 != 0
     }
@@ -663,7 +658,6 @@ const CALLS: &[u32] = &[
     MOVEMENT_STEP,
     STATE3_STEP,
     STATE3_TURN,
-    AIRBORNE_MOVE,
     ANIMATION_READY,
     POST_STATE,
     ENTITY_EVENT,

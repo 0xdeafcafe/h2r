@@ -226,7 +226,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         match part(host, object, BipedPart::STATE) {
             1 => {
                 if post::landing_test(host, object) {
-                    host.airborne_move(object, record).await;
+                    super::airborne::airborne_move(host, object, record).await;
                 } else if part(host, object, BipedPart::LANDING_KIND) != 0xffff {
                     super::walk::walk_move(host, object, record).await;
                 } else if (part(host, object, BipedPart::FLAGS) >> 1) & 1 != 0 {

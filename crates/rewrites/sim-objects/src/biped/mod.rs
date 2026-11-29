@@ -14,6 +14,7 @@ use guest_layout::{Field, Off, points};
 use crate::{ObjectRecord, ObjectTable};
 
 pub mod actions;
+pub mod airborne;
 pub mod jump;
 pub mod look;
 pub mod notice;
@@ -235,8 +236,6 @@ pub trait BipedHost {
     async fn state3_step(&mut self, object: u32) -> bool;
     /// `e3910`, the state 3 turn: `eax` the object.
     async fn state3_turn(&mut self, object: u32);
-    /// `e40d0`, the airborne move: stack: the object, `record`.
-    async fn airborne_move(&mut self, object: u32, record: u32);
     /// `10f340`: `eax` the object, stack: a request word, an animation name;
     /// `al`, whether the object's animation can play it.
     async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool;
@@ -469,9 +468,6 @@ pub(crate) mod fake {
         }
         async fn state3_turn(&mut self, object: u32) {
             self.log.push(format!("state3_turn({object:#x})"));
-        }
-        async fn airborne_move(&mut self, object: u32, _: u32) {
-            self.log.push(format!("airborne_move({object:#x})"));
         }
         async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool {
             self.log.push(format!("animation_ready({object:#x}, {request:#x}, {name:#x})"));

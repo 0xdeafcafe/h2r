@@ -806,6 +806,8 @@ mod biped {
         // channel flags.
         put8(mem, b + 0x34b, &[r.pick(&[0, 0, 1, 2]) as u8]);
         put8(mem, b + 0x200 + 0x11, &[r.pick(&[0, 2, 8, 0xa, 1, 0x10]) as u8]);
+        // The airborne move (`e40d0`): the unit's second channel's name.
+        put(mem, b + 0x700 + 0x9c + 8, r.pick(&[0x0e00_0038, 0x0a00_0040, 7]));
     }
 
     /// The callees of the notice: the animation start and the block test
@@ -1165,14 +1167,13 @@ mod biped {
                 // blocks are frames: their pointers are not compared.
                 c(0xe3380, 1, &[], &[], &[]),
                 c(0xe3700, 0, &[EAX], &[], &[]),
-                c(0x30bf0, 0, &[EAX], &[], &[]),
+                c(0x30bf0, 0, &[], &[], &[(Src::Reg(EAX), 3)]),
                 c(0xe01d0, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
                 c(0xdc5c0, 2, &[], &[(1, 0)], &[]),
                 c(0x1e5af0, 1, &[ECX, EDX], &[], &[]),
                 c(0xe24f0, 3, &[], &[(1, 0), (2, 0)], &[(Src::Arg(1), 3)]),
                 c(0xe0ef0, 1, &[], &[], &[]),
                 c(0xe3910, 0, &[EAX], &[], &[]),
-                c(0xe40d0, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
                 c(0x10f340, 2, &[EAX], &[], &[]),
                 c(0x113e40, 0, &[EAX], &[], &[]),
                 c(0xb58c0, 2, &[], &[], &[]),
