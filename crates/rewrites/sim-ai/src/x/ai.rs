@@ -406,3 +406,10 @@ pub async fn f1f57f0(cx: &mut AiCx<'_>, actor: Handle, code: u32, v: [f32; 2]) {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edx), &v)), None];
     call_mem(cx, 0x1f57f0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, code)], &[], &mut mem).await;
 }
+
+/// `1e3480` (`ecx` an object): the actor of the unit or swarm object: a unit's (kinds 0 and 1) from its
+/// body `+0x12c`; a swarm's (kind 0xc) from `+0x134`, else the word `+4` of the record its `+0x13a`
+/// offset names; none (all ones) otherwise.
+pub async fn f1e3480(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    call(cx, 0x1e3480, &[(Reg::Ecx, object)], &[]).await.eax
+}

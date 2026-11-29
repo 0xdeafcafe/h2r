@@ -3,12 +3,20 @@
 guest_layout::record! {
     /// One prop, `0xc4` bytes with the salt word. Module `perception`.
     pub struct Prop: 0xc4, storage = bytes, salt_bytes = 2 {
+        /// The prop's word `+2`, copied to the reference's `+0x18` by `25c230`.
+        o2 @ 0x2: i16,
+        /// The prop's word `+4`: 1 and 0 matter to `25d610` and `25c230`.
+        o4 @ 0x4: i16,
+        /// A word `25c230` takes the maximum of.
+        oc @ 0xc: i16,
         /// The actor the prop belongs to, none when it has none (`1e1a00` clears it when the actor goes).
         actor @ 0x1c: u32,
         /// The prop's object (`1ca2d0`).
         object @ 0x8: u32,
         /// The team of the prop's object, set by `1c9a00`.
         team @ 0x20: i16,
+        /// A byte `25d770` tests.
+        o22 @ 0x22: u8,
         /// Whether the actor's team is hostile to it (`1df560`), set by `1c9a00`.
         o23 @ 0x23: u8,
         /// The other relation (`1df5d0`), set by `1c9a00`.

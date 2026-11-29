@@ -58,6 +58,8 @@ guest_layout::record! {
         character @ 0x54: u32,
         /// The first of the actor's prop references, none when it has none (`1e1a00`).
         prop_refs @ 0x58: u32,
+        /// The eight slots of prop references the actor keeps (`25c570`).
+        slots_5c @ 0x5c: [u32; 8],
         /// The clump handle (`1e2a90` counts on it).
         clump @ 0x7c: u32,
         /// The next actor of the actor's clump, none at the end (`1c89b0`).
@@ -79,6 +81,8 @@ guest_layout::record! {
         o254 @ 0x254: i16,
         o256 @ 0x256: i16,
         o266 @ 0x266: u8,
+        /// A byte `25da40` tests.
+        o267 @ 0x267: u8,
         o268 @ 0x268: u8,
         /// The target prop reference (`1e2570` tests it for none).
         o26c @ 0x26c: u32,

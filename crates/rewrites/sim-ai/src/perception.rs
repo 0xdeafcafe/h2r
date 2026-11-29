@@ -5,7 +5,7 @@ use sim_world::Handle;
 use crate::cx::AiCx;
 use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::fp;
-use crate::l2::{self, NONE, rd8, rd16, rd32, rdf, wr8, wr16, wr32, wrf};
+use crate::l2::{self, NONE, Obs, rd8, rd16, rd32, rdf, wr8, wr16, wr32, wrf};
 use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
@@ -26,6 +26,25 @@ pub const PORTS: &[Port] = &[
     (0x25c3e0, "perception::f25c3e0"),
     (0x25c440, "perception::f25c440"),
     (0x25c4e0, "perception::f25c4e0"),
+    (0x25c780, "perception::f25c780"),
+    (0x25c820, "perception::f25c820"),
+    (0x25c860, "perception::f25c860"),
+    (0x25cca0, "perception::f25cca0"),
+    (0x25d510, "perception::f25d510"),
+    (0x25d580, "perception::f25d580"),
+    (0x25d610, "perception::f25d610"),
+    (0x25d670, "perception::f25d670"),
+    (0x25d690, "perception::f25d690"),
+    (0x25d700, "perception::f25d700"),
+    (0x25d740, "perception::f25d740"),
+    (0x25d770, "perception::f25d770"),
+    (0x25d970, "perception::f25d970"),
+    (0x25d9b0, "perception::f25d9b0"),
+    (0x25da00, "perception::f25da00"),
+    (0x25da40, "perception::f25da40"),
+    (0x25dac0, "perception::f25dac0"),
+    (0x25dd20, "perception::f25dd20"),
+    (0x25dd30, "perception::f25dd30"),
 ];
 
 /// Functions of this module called from outside the AI: the biped's `25aad0`.
@@ -488,4 +507,306 @@ pub fn f25c4e0(cx: &mut AiCx, reference: u32) {
     wr8(&mut p.bytes, 0x32, 0);
     wr8(&mut p.bytes, 0x33, 0);
     wr8(&mut p.bytes, 0x34, 0);
+}
+
+/// `25c780` (`eax` an actor, `ebx` a prop reference): the reference's track is deleted and let go of; the
+/// actor's eight slots forget the reference; the reference's kind row decides how the reference
+/// carries on: kind rows with `+8` of 2 clear its word `+0x24`, otherwise 3 and above, and 2, become 1.
+pub fn f25c780(cx: &mut AiCx, actor: Handle, reference: u32) {
+    let track = l2::prop_ref(&cx.ai, reference).track();
+    // `16ba40` (`datum_delete`) of the track.
+    let th = l2::handle(&cx.ai.tracks, track, "track");
+    let _ = cx.ai.tracks.free(th);
+    l2::prop_ref_mut(&mut cx.ai, reference).set_track(NONE);
+    let mut slots = cx.actor(actor).slots_5c();
+    for s in slots.iter_mut() {
+        if *s == reference {
+            *s = NONE;
+            break;
+        }
+    }
+    cx.actor_mut(actor).set_slots_5c(slots);
+    let r = l2::prop_ref_mut(&mut cx.ai, reference);
+    if l2::kind_row(r.o18(), 0x25c780).1 == 2 {
+        r.set_o24(0);
+        return;
+    }
+    let o24 = r.o24();
+    if o24 >= 3 || o24 == 2 {
+        r.set_o24(1);
+    }
+}
+
+/// `25c820` (`eax` a prop reference, stack 0 an actor): a reference that has a track lets it go
+/// (`25c780`); its word `+0x24` and float `+0x10` are cleared.
+pub fn f25c820(cx: &mut AiCx, reference: u32, actor: Handle) {
+    if l2::prop_ref(&cx.ai, reference).track() != NONE {
+        f25c780(cx, actor, reference);
+    }
+    let r = l2::prop_ref_mut(&mut cx.ai, reference);
+    r.set_o24(0);
+    r.set_o10(0.0);
+}
+
+/// `25c860` (`eax` a prop reference): a reference with a track that has not yet reached 3 becomes 3:
+/// the track's block takes the observation's position (`+4` of its block) as the last seen point, a
+/// timer of thirty seconds, the tick it was seen, and the direction from that point to the
+/// reference's object (the zero vector when the block has no object), normalised.
+pub async fn f25c860(cx: &mut AiCx<'_>, reference: u32) {
+    let obs = f25d690(cx, reference);
+    let (track, object, o27, o24) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.track(), r.object(), rd8(&r.bytes, 0x27) as i8, r.o24())
+    };
+    l2::prop_ref_mut(&mut cx.ai, reference).set_o24(3);
+    if track == NONE || o24 >= 3 {
+        return;
+    }
+    let seen = {
+        let b = obs.bytes(&cx.ai);
+        [rd32(b, 4), rd32(b, 8), rd32(b, 12)]
+    };
+    let ticks = l2::ticks(cx, 30.0);
+    let now = cx.tick.tick;
+    {
+        let t = l2::track_mut(&mut cx.ai, track);
+        let b = l2::track_block_mut(t);
+        wr16(b, 0x90, 0);
+        wr8(b, 0xa2, 1);
+        for (i, w) in seen.iter().enumerate() {
+            wr32(b, 0xa4 + 4 * i, *w);
+        }
+        let w6 = rd16(b, 6);
+        wr16(b, 0x8c, w6);
+        wr16(b, 0x8a, i16::from(o27) as u16);
+    }
+    f25c4e0(cx, reference);
+    let object_handle = {
+        let t = l2::track_mut(&mut cx.ai, track);
+        let b = l2::track_block_mut(t);
+        wr16(b, 0x8e, ticks as u16);
+        wr32(b, 0xb0, now);
+        let h = rd32(b, 0x10);
+        wr8(b, 0x64, 0);
+        wr16(b, 0x66, 0);
+        h
+    };
+    if (object_handle as i32) < 0 {
+        let t = l2::track_mut(&mut cx.ai, track);
+        l2::wr_vec(l2::track_block_mut(t), 0x94, fp::ZERO);
+        return;
+    }
+    let p = x::obj::fb9dd0(cx, object).await;
+    let mut v = [p[0] - f32::from_bits(seen[0]), p[1] - f32::from_bits(seen[1]), p[2] - f32::from_bits(seen[2])];
+    l2::wr_vec(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x94, v);
+    x::math::f30bf0(cx, &mut v);
+    l2::wr_vec(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x94, v);
+}
+
+/// `25cca0` (`ecx` a prop reference): 3 when its word `+0x1c` is 3, else 0.
+pub fn f25cca0(cx: &AiCx, reference: u32) -> u32 {
+    if l2::prop_ref(&cx.ai, reference).o1c() == 3 { 3 } else { 0 }
+}
+
+/// `25d510` (`eax` an actor): every reference of the actor at 3 or above that has a track sets the
+/// byte `+0x69` of the track's block.
+pub fn f25d510(cx: &mut AiCx, actor: Handle) {
+    let mut r = cx.actor(actor).prop_refs();
+    while r != NONE {
+        let (o24, next, track) = {
+            let rr = l2::prop_ref(&cx.ai, r);
+            (rr.o24(), rr.next(), rr.track())
+        };
+        r = next;
+        if o24 < 3 || track == NONE {
+            continue;
+        }
+        wr8(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x69, 1);
+    }
+}
+
+/// `25d580` (stack 0 an actor): every reference of the actor at 3 or above is let go (`25c820`'s
+/// body).
+pub fn f25d580(cx: &mut AiCx, actor: Handle) {
+    let mut r = cx.actor(actor).prop_refs();
+    while r != NONE {
+        let (o24, next) = {
+            let rr = l2::prop_ref(&cx.ai, r);
+            (rr.o24(), rr.next())
+        };
+        let cur = r;
+        r = next;
+        if o24 < 3 {
+            continue;
+        }
+        f25c820(cx, cur, actor);
+    }
+}
+
+/// `25d610` (`ecx` a prop reference): whether the reference's prop counts: any prop that is not at
+/// state 1; at state 1 the kind row's word `+6` must be set, and the row's word `+8` of 2 or more,
+/// or the prop's byte `+0x25`, decides.
+pub fn f25d610(cx: &AiCx, reference: u32) -> bool {
+    let (kind, prop) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.o18(), r.prop())
+    };
+    let row = l2::kind_row(kind, 0x25d610);
+    let p = l2::prop(&cx.ai, prop);
+    if p.o4() != 1 {
+        return true;
+    }
+    if row.0 == 0 {
+        return false;
+    }
+    if row.1 >= 2 {
+        return true;
+    }
+    p.o25() != 0
+}
+
+/// `25d670` (`ecx` a prop reference): the reference's observation block (`25d690`).
+pub fn f25d670(cx: &AiCx, reference: u32) -> Obs {
+    f25d690(cx, reference)
+}
+
+/// `25d690` (`ecx` a prop reference's record): where its observation block is: in the prop (`+0x58`)
+/// when the kind row's word `+6` is 1 or the reference has no track, else in the track (`+4`).
+pub fn f25d690(cx: &AiCx, reference: u32) -> Obs {
+    let (kind, prop, track) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.o18(), r.prop(), r.track())
+    };
+    if l2::kind_row(kind, 0x25d690).0 == 1 || track == NONE {
+        return Obs::Prop(prop);
+    }
+    Obs::Track(track)
+}
+
+/// `25d700` (`ecx` a prop reference): the slot of the reference's track, whose block at `+0x70` is
+/// the result; none for a reference with no track.
+pub fn f25d700(cx: &AiCx, reference: u32) -> Option<u32> {
+    let track = l2::prop_ref(&cx.ai, reference).track();
+    (track != NONE).then_some(track)
+}
+
+/// `25d740` (`ecx` a prop reference's record): as `25d700`, for the record.
+pub fn f25d740(cx: &AiCx, reference: u32) -> Option<u32> {
+    f25d700(cx, reference)
+}
+
+/// `25d770` (`eax` an actor, stack 0 an object): the actor's prop reference to the object: one at
+/// state 1 or above whose object it is, or whose prop's flag `+0x22` is set and whose prop's actor is
+/// the actor of the object (`1e3480`); none (all ones) when there is none.
+pub async fn f25d770(cx: &mut AiCx<'_>, actor: Handle, object: u32) -> u32 {
+    let owner = x::ai::f1e3480(cx, object).await;
+    let mut r = cx.actor(actor).prop_refs();
+    while r != NONE {
+        let (prop, o24, next, robject) = {
+            let rr = l2::prop_ref(&cx.ai, r);
+            (rr.prop(), rr.o24(), rr.next(), rr.object())
+        };
+        let cur = r;
+        r = next;
+        if o24 < 1 {
+            continue;
+        }
+        if robject == object {
+            return cur;
+        }
+        let p = l2::prop(&cx.ai, prop);
+        if p.o22() == 0 {
+            continue;
+        }
+        let pa = p.actor();
+        if pa != NONE && pa == owner {
+            return cur;
+        }
+    }
+    NONE
+}
+
+/// `25d970` (`eax` a prop reference): a reference at 3 or above with a track whose block's byte
+/// `+0x88` is clear.
+pub fn f25d970(cx: &AiCx, reference: u32) -> bool {
+    let r = l2::prop_ref(&cx.ai, reference);
+    if r.o24() < 3 || r.track() == NONE {
+        return false;
+    }
+    rd8(l2::track_block(l2::track(&cx.ai, r.track())), 0x88) == 0
+}
+
+/// `25d9b0` (`ecx` a prop reference): whether the reference's track block has an object (`+0x50`).
+pub fn f25d9b0(cx: &AiCx, reference: u32) -> bool {
+    let track = l2::prop_ref(&cx.ai, reference).track();
+    if track == NONE {
+        return false;
+    }
+    rd32(l2::track_block(l2::track(&cx.ai, track)), 0x50) != NONE
+}
+
+/// `25da00` (`eax` a prop reference): the byte `+0x88` of the track's block of a reference at 3 or
+/// above that has one, else 0.
+pub fn f25da00(cx: &AiCx, reference: u32) -> u8 {
+    let r = l2::prop_ref(&cx.ai, reference);
+    if r.o24() < 3 || r.track() == NONE {
+        return 0;
+    }
+    rd8(l2::track_block(l2::track(&cx.ai, r.track())), 0x88)
+}
+
+/// `25da40` (`eax` a prop reference): with no track, the prop's flag `+0x25` set and `+0x23` clear;
+/// with one, true unless the prop's actor is at kind 0xf, or has `+0x267` set and `+0x268` clear.
+pub fn f25da40(cx: &AiCx, reference: u32) -> bool {
+    let (prop, track) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.prop(), r.track())
+    };
+    let p = l2::prop(&cx.ai, prop);
+    if track == NONE {
+        return p.o25() != 0 && p.o23() == 0;
+    }
+    let owner = p.actor();
+    if owner == NONE {
+        return true;
+    }
+    let a = cx.actor(Handle::from_raw(owner));
+    if a.o4() == 0xf {
+        return false;
+    }
+    a.o267() == 0 || a.o268() != 0
+}
+
+/// `25dac0` (stack 0 an actor): every reference of the actor that has a track lets it go; the number
+/// of those is the result.
+pub fn f25dac0(cx: &mut AiCx, actor: Handle) -> u16 {
+    let mut count = 0u16;
+    let mut r = cx.actor(actor).prop_refs();
+    while r != NONE {
+        let (track, next) = {
+            let rr = l2::prop_ref(&cx.ai, r);
+            (rr.track(), rr.next())
+        };
+        let cur = r;
+        r = next;
+        if track == NONE {
+            continue;
+        }
+        f25c780(cx, actor, cur);
+        count = count.wrapping_add(1);
+        let rr = l2::prop_ref_mut(&mut cx.ai, cur);
+        rr.set_o24(0);
+        rr.set_o10(0.0);
+    }
+    count
+}
+
+/// `25dd20` (stack 0 a key): the hash of the firing-position owners' cache: the key's low byte times 4.
+pub fn f25dd20(key: u32) -> u32 {
+    (key & 0xff) << 2
+}
+
+/// `25dd30` (stack 0 and 1 two keys): whether they are the same.
+pub fn f25dd30(a: u32, b: u32) -> bool {
+    a == b
 }
