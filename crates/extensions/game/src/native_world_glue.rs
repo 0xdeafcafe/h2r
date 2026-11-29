@@ -1748,9 +1748,9 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 }
                 Ok(p)
             })
-            .and_then(|p| {
-                for (n, s) in p.stages.iter().enumerate() {
-                    let Stage::Bitmap { bitmap, image } = *s else { continue };
+            .and_then(|mut p| {
+                for n in 0..p.stages.len() {
+                    let Stage::Bitmap { bitmap, image } = p.stages[n] else { continue };
                     if p.dims[n].is_none() || layered.contains_key(&(bitmap, image)) {
                         continue;
                     }
@@ -1758,6 +1758,8 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                     // path (`tex_scale`); the programs take normalised
                     // coordinates.
                     uses_palette |= decoder.decode(map, files, images, bitmap, image, n, true)?;
+                    // The stage binds the expansion through its own palette.
+                    p.stages[n] = Stage::Bitmap { bitmap, image: decoder.stage_key((bitmap, image), n).1 };
                 }
                 Ok(p)
             });
@@ -2164,7 +2166,8 @@ mod tests {
         // Stages 1 and 2 hold the default palette, stage 0 none: as at
         // 03a's layer 3. The world's pass expands a P8 bump map at stage
         // 2; a transparent pass (sharing the decoder and its images)
-        // takes it at stage 1, and is refused it at stage 0 and 3.
+        // takes it at stage 1, and at stage 3 (the same palette), and is
+        // refused it at stage 0.
         let mut d = StageDecoder::new([None, Some(normals()), Some(normals()), Some(normals())]);
         let mut images = StageImages::new();
         let bump = (TagId(0xe000_0040), 0);
@@ -2180,7 +2183,8 @@ mod tests {
         assert_eq!(d.used(), &[None, Some(normals()), Some(normals()), None]);
         assert!(!palettes_hold(d.used(), &|s| (s == 2).then(normals)));
         assert!(d.take(&mut images, bump, 0, &mut |pal| p8(0)(pal)).is_err(), "no palette at stage 0");
-        assert!(d.take(&mut images, bump, 3, &mut |pal| p8(3)(pal)).is_err(), "the lightmap's stage");
+        assert_eq!(d.take(&mut images, bump, 3, &mut |pal| p8(3)(pal)), Ok(true), "stage 3's palette is the same");
+        assert_eq!(decodes, 1, "still expanded once");
 
         // A transparent's own palettized bitmap at a stage without a
         // palette is refused, and not cached as failed: it still expands

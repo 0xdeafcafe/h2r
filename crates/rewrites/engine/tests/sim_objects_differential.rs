@@ -4412,8 +4412,8 @@ impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
     async fn c102f10(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
         self.call(Some(body), 0x102f10, [Some(object), None, Some(trigger), None, None, None], &[]);
     }
-    async fn c1023d0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u8 {
-        self.call(Some(body), 0x1023d0, [None; 6], &[object]).0 as u8
+    async fn c1023d0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) -> u8 {
+        self.call(Some(body), 0x1023d0, [Some(barrel), None, None, None, None, None], &[object]).0 as u8
     }
     async fn c102100(
         &mut self,

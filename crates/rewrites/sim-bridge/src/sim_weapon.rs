@@ -396,8 +396,8 @@ impl WeaponHost for WeaponCalls {
         self.0.on(body, "weapon 102f10", GuestCall::new(C102F10).eax(object).edx(trigger)).await;
     }
 
-    async fn c1023d0(&mut self, body: &mut ObjectRecord, object: u32) -> u8 {
-        self.0.on(body, "weapon 1023d0", GuestCall::new(C1023D0).args([object])).await.eax as u8
+    async fn c1023d0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> u8 {
+        self.0.on(body, "weapon 1023d0", GuestCall::new(C1023D0).eax(barrel).args([object])).await.eax as u8
     }
 
     async fn c102100(&mut self, body: &mut ObjectRecord, frame: &mut Frame, object: u32, barrel: u32) -> bool {

@@ -138,15 +138,17 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                                 })
                                 .collect::<Result<Vec<_>, String>>()
                         })
-                        .and_then(|passes| {
+                        .and_then(|mut passes| {
                             // Every stage image, or the material stays on
                             // the D3D path.
-                            for p in &passes {
-                                for (n, s) in p.program.stages.iter().enumerate() {
-                                    if let Stage::Bitmap { bitmap, image } = *s
+                            for p in &mut passes {
+                                for n in 0..p.program.stages.len() {
+                                    if let Stage::Bitmap { bitmap, image } = p.program.stages[n]
                                         && p.program.dims[n].is_some()
                                     {
                                         decoder.decode(map, files, images, bitmap, image, n, false)?;
+                                        // The stage binds the expansion through its own palette.
+                                        p.program.stages[n] = Stage::Bitmap { bitmap, image: decoder.stage_key((bitmap, image), n).1 };
                                     }
                                 }
                             }

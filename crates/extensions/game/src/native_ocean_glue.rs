@@ -102,6 +102,7 @@ fn load_shader<R: Read + Seek>(
     for (n, t) in supplied.textures.iter().enumerate() {
         let Some(TextureSource::Bitmap { bitmap, image, .. }) = t.as_ref().map(|t| t.source) else { continue };
         decoder.decode(map, files, images, bitmap, image, n, false)?;
+        let (_, image) = decoder.stage_key((bitmap, image), n);
         let decoded = images.get(&(bitmap, image)).cloned().ok_or_else(|| format!("stage {n} bitmap did not decode"))?;
         stages.push((Stage::Bitmap { bitmap, image }, decoded));
     }

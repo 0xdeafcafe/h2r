@@ -161,6 +161,7 @@ pub fn install(b: &mut Builder) {
     b.calls_guest_slice(hud::GUEST_CALLS);
     b.calls_guest_slice(hud::MARKER_CALLS);
     b.calls_guest_slice(game::GUEST_CALLS);
+    b.calls_guest_slice(&[game::LOADING_DRAW]);
     menu::install(b);
     b.raw()
         .implement_async(
