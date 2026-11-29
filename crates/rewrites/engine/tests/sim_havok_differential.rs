@@ -5270,3 +5270,193 @@ fn the_overflow_marks_match_the_lifted_hooks() {
     }
     assert!(changed > 128 && unchanged > 128 && empty > 8, "{changed} changed, {unchanged} unchanged, {empty} empty");
 }
+
+// ---- the broadphase batch update `0x002e0350` -----------------------------
+// (docs/engine/sim-rewrite-havok.md, "Capture arms and the answering arms")
+
+const BP_WORLD: u32 = 0x0050_0000;
+const BP_NODES: u32 = 0x0050_1000;
+const BP_AXES: [u32; 3] = [0x0050_2000, 0x0050_3000, 0x0050_4000];
+const BP_HANDLES: u32 = 0x0050_5000;
+const BP_OBJECTS: u32 = 0x0050_5100;
+const BP_BOXES: u32 = 0x0050_6000;
+const BP_ADDED: u32 = 0x0050_7000;
+const BP_REMOVED: u32 = 0x0050_7010;
+const BP_ADDED_DATA: u32 = 0x0050_8000;
+const BP_REMOVED_DATA: u32 = 0x0050_9000;
+const BP_MARKERS: u32 = 0x0050_a000;
+const BP_MARKER_DATA: [u32; 2] = [0x0050_b000, 0x0050_c000];
+
+fn bp16(m: &mut FlatMemory, at: u32, v: u16) {
+    assert!(m.load(at, &v.to_le_bytes()));
+}
+
+/// An array header at `header` over `data`: `count` live elements, `spare`
+/// slots left, owning its data one time in three (which the growth frees).
+fn bp_header(r: &mut Rng, m: &mut FlatMemory, header: u32, data: u32, count: u32, spare: u32) {
+    random_bytes(r, m, data, 0x100);
+    let flag = if r.below(3) == 0 { 0 } else { 0x8000_0000 };
+    word(m, header, data);
+    word(m, header + 4, count);
+    word(m, header + 8, (count + spare) | flag);
+}
+
+/// A world of a sentinel node and two to six others on three axes (a
+/// third of them phantom markers), the batch of one to three boxes that
+/// move them (one axis in eight inverted), and pair lists and marker
+/// arrays with no, one or two slots to spare. The quantizer maps a float
+/// of `128 * end` to the endpoint `end`. Returns the stack arguments and
+/// whether a box is inverted.
+fn bp_world(r: &mut Rng, m: &mut FlatMemory) -> ([u32; 5], bool) {
+    let others = 2 + r.below(5);
+    let total = others + 1;
+    for (at, v) in [(0x0041_25c0, 8388608.0f32), (0x0041_25d0, 8388607.0), (0x0041_25e0, 0.0)] {
+        put_lanes(m, at, [v; 4]);
+    }
+    for (off, v) in [(0x10, 0.0), (0x20, 0.0), (0x30, 1.0)] {
+        put_lanes(m, BP_WORLD + off, [v; 4]);
+    }
+    // Per node and axis, the slots of the lower and the upper endpoint.
+    let mut slots = vec![[[0u16; 2]; 3]; total as usize];
+    for axis in 0..3 {
+        let mut ends = vec![(0u32, 0u32, 0u32), (0x0fff, u32::MAX, 0)];
+        for node in 1..total {
+            let lower = 2 * (1 + r.below(28));
+            let upper = lower + 1 + 2 * r.below(10);
+            ends.push((lower, r.u32(), node));
+            ends.push((upper, r.u32(), node));
+        }
+        ends.sort_by_key(|&(value, tie, _)| (value, tie));
+        for (slot, &(value, _, node)) in ends.iter().enumerate() {
+            let at = BP_AXES[axis] + 4 * slot as u32;
+            bp16(m, at, value as u16);
+            bp16(m, at + 2, node as u16);
+            slots[node as usize][axis][(value & 1) as usize] = slot as u16;
+        }
+        let header = BP_WORLD + [0x4c, 0x58, 0x64][axis];
+        word(m, header, BP_AXES[axis]);
+        word(m, header + 4, ends.len() as u32);
+        word(m, header + 8, ends.len() as u32 + 8);
+    }
+    for node in 0..total {
+        let handle = match node {
+            0 => 0x20,
+            _ if node >= 2 && r.below(3) == 0 => 16 * r.below(2) | 1,
+            _ => 0x1000 + 16 * node,
+        };
+        let at = BP_NODES + 16 * node;
+        let s = &slots[node as usize];
+        for (off, v) in [(0, s[1][0]), (2, s[2][0]), (4, s[1][1]), (6, s[2][1]), (8, s[0][0]), (10, s[0][1])] {
+            bp16(m, at + off, v);
+        }
+        word(m, at + 12, handle);
+    }
+    word(m, BP_WORLD + 0x40, BP_NODES);
+    word(m, BP_WORLD + 0x44, total);
+    word(m, BP_WORLD + 0x48, total + 4);
+    word(m, BP_WORLD + 0x78, BP_MARKERS);
+    for (header, data) in [(BP_ADDED, BP_ADDED_DATA), (BP_REMOVED, BP_REMOVED_DATA)] {
+        let (count, spare) = (r.below(3), r.below(3));
+        bp_header(r, m, header, data, count, spare);
+    }
+    for (mk, data) in BP_MARKER_DATA.into_iter().enumerate() {
+        let (header, count, spare) = (BP_MARKERS + 16 * mk as u32 + 4, r.below(4), r.below(3));
+        bp_header(r, m, header, data, count, spare);
+        for i in 0..count {
+            bp16(m, data + 2 * i, (1 + r.below(others + 1)) as u16);
+        }
+    }
+    let n = 1 + r.below(3);
+    let mut inverted = false;
+    for i in 0..n {
+        word(m, BP_OBJECTS + 16 * i, 1 + r.below(others));
+        word(m, BP_HANDLES + 4 * i, BP_OBJECTS + 16 * i);
+        let (mut min, mut max) = ([0f32; 4], [0f32; 4]);
+        for axis in 0..3 {
+            let lower = 2 * (1 + r.below(28));
+            let upper = lower + 1 + 2 * r.below(12);
+            let (lower, upper) = if r.below(8) == 0 {
+                inverted = true;
+                (upper + 1 + 2 * r.below(3), upper)
+            } else {
+                (lower, upper)
+            };
+            min[axis] = (128 * lower) as f32;
+            max[axis] = (128 * upper) as f32;
+        }
+        put_lanes(m, BP_BOXES + 32 * i, min);
+        put_lanes(m, BP_BOXES + 32 * i + 16, max);
+    }
+    ([BP_HANDLES, BP_BOXES, n, BP_ADDED, BP_REMOVED], inverted)
+}
+
+/// Seeded worlds and batches in both pool modes, pair lists and marker
+/// arrays full or nearly so (the growth: the allocator's words, the copy,
+/// the free of owned data, the new pointer and capacity), markers that are
+/// not listed, and inverted boxes: the arm's answer (registers, the
+/// advanced box pointer and every byte of RAM outside the dead stack)
+/// equals the lifted entry's.
+#[test]
+fn the_broadphase_batch_matches_the_lifted_entry() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = original(image);
+    for f in [0x2e0350, 0x2d91d0, 0x2d8db0, 0x1472c0, 0x147320, 0x22c300, 0x22c320, 0x22c0d0, 0x22c280, 0x22c830, 0x22ca00, 0x22c3e0] {
+        code.prime(f);
+    }
+    let before = parity::broadphase_fallbacks();
+    let (mut answered, mut declined, mut inverted_seen) = (0, 0, 0);
+    let (mut grew_pairs, mut grew_markers) = (0, 0);
+    for mode in [1u32, 2] {
+        let mut heaped = base.clone();
+        heap(&mut code, &mut heaped, mode);
+        for seed in 0..320u64 {
+            let mut r = Rng(0x2e03_5000_0000 + 0x1_0000 * u64::from(mode) + seed);
+            let mut mem = heaped.clone();
+            let (args, inverted) = bp_world(&mut r, &mut mem);
+            for (i, v) in std::iter::once(EXIT).chain(args).enumerate() {
+                word(&mut mem, STACK + 4 * i as u32, v);
+            }
+            let why = format!("mode {mode} seed {seed}");
+            let fpu = fpu(seed);
+            let start = mem.clone();
+
+            let mut g = guest(&start);
+            let mut cpu = runtime::CpuAbi { ecx: BP_WORLD, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, edi: 0x4444, esp: STACK, mxcsr: fpu.mxcsr, ..runtime::CpuAbi::default() };
+            cpu.x87.control = fpu.control;
+            let step = parity::broadphase_enter(&mut cpu, &mut g);
+            if matches!(step, Step::Guest) {
+                declined += 1;
+                continue;
+            }
+            assert!(matches!(step, Step::Answered { target: EXIT }), "{why}");
+            answered += 1;
+            inverted_seen += usize::from(inverted);
+
+            let after = run_this(&mut code, &mut mem, 0x2e0350, BP_WORLD, &args, fpu);
+            assert_eq!((cpu.eax, cpu.ecx, cpu.edx), (after.eax, after.ecx, after.edx), "{why}: eax, ecx, edx");
+            assert_eq!((cpu.esp, cpu.ebx, cpu.ebp, cpu.esi, cpu.edi), (after.esp, after.ebx, after.ebp, after.esi, after.edi), "{why}: esp and callee-saved");
+            assert_eq!(cpu.eflags & 0x8d5, after.eflags & 0x8d5, "{why}: flags");
+            assert_eq!(cpu.mxcsr, after.mxcsr, "{why}: mxcsr");
+            assert!(cpu.xmm == after.xmm, "{why}: xmm");
+            assert_eq!(g.u32(STACK + 8).unwrap(), mem.read_u32(STACK + 8).unwrap(), "{why}: the advanced box pointer");
+            grew_pairs += usize::from(mem.read_u32(BP_ADDED) != start.read_u32(BP_ADDED) || mem.read_u32(BP_REMOVED) != start.read_u32(BP_REMOVED));
+            grew_markers += usize::from((0..2).any(|mk| mem.read_u32(BP_MARKERS + 16 * mk + 4) != start.read_u32(BP_MARKERS + 16 * mk + 4)));
+
+            let first = g.mappings()[0].physical_start as usize;
+            let mut arm = start.clone();
+            arm.bytes.copy_from_slice(&g.physical_ram()[first..first + RAM]);
+            clear_frame([&mut mem, &mut arm], 0x14);
+            assert_eq!(first_difference(&mem, &arm), None, "{why}: first different byte");
+        }
+    }
+    let after = parity::broadphase_fallbacks();
+    let delta = |name: &str| {
+        let at = |f: [(&str, u64); 6]| f.iter().find(|(n, _)| *n == name).unwrap().1;
+        at(after) - at(before)
+    };
+    for environment in ["memory", "float", "sweep", "alias", "apply"] {
+        assert_eq!(delta(environment), 0, "no seed should decline as {environment}");
+    }
+    assert!(answered >= 4 * declined, "{answered} answered, {declined} declined as grow ({})", delta("grow"));
+    assert!(grew_pairs > 16 && grew_markers > 16 && inverted_seen > 16, "pairs grew {grew_pairs}, markers {grew_markers}, inverted {inverted_seen}");
+}
