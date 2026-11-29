@@ -428,6 +428,7 @@ fn is_post<O: ObjectAccess>(objects: &O, handle: u32) -> bool {
     objects.flags((handle & 0xffff) as u16).is_some_and(|f| f & OBJECT_POST != 0)
 }
 
+pub mod colour;
 pub mod record;
 
 /// Runs a future that never waits (the tests' hosts answer at once).

@@ -8,15 +8,14 @@
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
 //! | `bab40` OBJECT_FUNCTION_VALUE | stack: owner, function argument `+50`, `&weight` | weight cell |
-//! | `131d60` | `eax` colour function (`def+34`), `ecx` `&out`, `ebx` `&staging`, `xmm7` weight, stack: two staging pointers | out triple |
-//! | `131c20` | `eax` function, `ecx` `&a`, `esi` `&b`, `edi` `&out`, `xmm5` weight | out triple |
 //! | `c2d00` | stack: light | the element's list |
 //! | `1cae40` | `edi` `LIGHT_LISTS`, stack: light, `&element[+10]` | the element's list |
 //!
 //! The owner's root `baf80`, tests `b9ce0` and `b9d20` and colour source
 //! `bad50` are `sim_effects::tree` over the objects store; the evaluator
 //! `13b390`, source `13bb90`, packed colour `13bc00` and fade curve `17ca10`
-//! are [`super::leaves`].
+//! are [`super::leaves`]; the colour curve `131d60` and blend `131c20` are
+//! `sim_objects::lights::colour`.
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_*.c`.
 //!
@@ -32,7 +31,7 @@ use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use sim_objects::LightTable;
 use sim_objects::lights::record::{self, Animated, Constants, DEFINITION_LEN, Evaluated, GameTime, RecordHost};
-use sim_objects::lights::{self, LightHost, LightRecord};
+use sim_objects::lights::{self, LightHost, LightRecord, colour};
 use sim_effects::tree;
 use sim_objects::store::{SharedLights, SharedObjectAccess, SharedObjects, lock_lights, lock_objects};
 use sim_world::Handle;
@@ -52,16 +51,18 @@ const RADIUS_SCALE: u32 = 0x0045_dc0c;
 const RADIUS_MAX: u32 = 0x0045_dc10;
 const BYTE_SCALE: u32 = 0x0045_dbb4;
 const COLOR_ORIGIN: u32 = 0x0046_8710;
+/// The colour blend's floats beside `ONE`; its hue offsets are
+/// `RADIUS_SCALE` and `RADIUS_MAX`, the same words.
+const COLOUR_ZERO: u32 = 0x0045_dbd8;
+const COLOUR_SMALL: u32 = 0x0045_dbdc;
+const COLOUR_HALF: u32 = 0x0045_dbbc;
+const COLOUR_SIX: u32 = 0x0045_dbfc;
+const COLOUR_SIXTH: u32 = 0x0045_dca8;
 
-/// The scratch the animated path builds its structures in: the staging
-/// block (`sp + 28 .. sp + 100` in the body), the weight cell, the two
-/// colour outputs, and the interpolation's three triples.
+/// The scratch the animated path leaves `OBJECT_FUNCTION_VALUE`'s weight
+/// cell in, with its frame below.
 const SCRATCH: u32 = 0x100;
-const STAGING: u32 = 0;
 const WEIGHT: u32 = 0x70;
-const OUT_A: u32 = 0x74;
-const OUT_B: u32 = 0x80;
-const LERP: u32 = 0x8c;
 
 fn dw(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().expect("four bytes"))
@@ -90,6 +91,20 @@ impl<'a> RowHost<'a> {
         *lights = std::mem::take(&mut *lock_lights(&self.lights));
     }
 
+    /// The image floats the colour curve and blend read.
+    fn colour_consts(&self) -> colour::Consts {
+        colour::Consts {
+            one: self.u32_at(ONE),
+            zero: self.u32_at(COLOUR_ZERO),
+            small: self.u32_at(COLOUR_SMALL),
+            half: self.u32_at(COLOUR_HALF),
+            six: self.u32_at(COLOUR_SIX),
+            green: self.u32_at(RADIUS_SCALE),
+            blue: self.u32_at(RADIUS_MAX),
+            sixth: self.u32_at(COLOUR_SIXTH),
+        }
+    }
+
     /// A Rust leaf over the guest's constants and tag data ([`leaves`]). A
     /// fault or an inexact SSE operation is a bug named here.
     fn run<T>(&self, what: &str, f: impl FnOnce(&dyn GuestMemory) -> Result<T, Error>) -> T {
@@ -102,11 +117,6 @@ impl<'a> RowHost<'a> {
 
     fn u32_at(&self, addr: u32) -> u32 {
         self.c.read(|m| m.u32(addr)).unwrap_or_else(|e| panic!("lights: read {addr:#x}: {e:?}"))
-    }
-
-    fn put(&self, addr: u32, words: &[u32]) {
-        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        self.c.write(|m| m.write(addr, &bytes)).unwrap_or_else(|e| panic!("lights: write {addr:#x}: {e:?}"));
     }
 
     fn triple_at(&self, addr: u32) -> [u32; 3] {
@@ -189,22 +199,13 @@ impl RecordHost for RowHost<'_> {
         p != 0 && self.c.read(|m| m.u8(p)).expect("object globals") != 0
     }
 
+    /// The animated path (`c0c80`'s staging block): the weight from
+    /// `OBJECT_FUNCTION_VALUE` (the one guest callee left here), the owner's
+    /// colour (`bad50`, in Rust) or the default `[468710]` points at, then
+    /// the two colour curves `131d60`, in Rust ([`colour::curve`]). The
+    /// staging's four leading weights are one.
     async fn animate(&mut self, light: &LightRecord, definition: &[u8], owner: u32) -> Animated {
-        // Staging, as the body builds it: four colour keys of a triple and
-        // a weight of one each; `bad50` fills the first triple.
-        // `[468710]` points at the default colour triple.
-        let origin = self.triple_at(self.u32_at(COLOR_ORIGIN));
-        let one = self.u32_at(ONE);
-        let triple = |at: usize| [dw(definition, at), dw(definition, at + 4), dw(definition, at + 8)];
-        let put = |off: u32, v: [u32; 3]| self.put(self.at(STAGING + off), &v);
-        put(28, origin);
-        put(60, triple(88));
-        put(44, triple(100));
-        put(92, triple(64));
-        put(76, triple(76));
-        for off in [40, 56, 72, 88] {
-            self.put(self.at(STAGING + off), &[one]);
-        }
+        let k = self.colour_consts();
         let weight = self.at(WEIGHT);
         let function_arg = light.u32(record::at::FUNCTION_ARG);
         self.go(&rows::FUNCTION_VALUE, self.below(&rows::FUNCTION_VALUE).args([owner, function_arg, weight])).await;
@@ -213,25 +214,15 @@ impl RecordHost for RowHost<'_> {
         // `bad50`, in Rust (`sim_effects::tree::change_colour`): a source
         // outside the owner's table writes nothing, and the staging keeps
         // the default colour.
-        let colour = tree::change_colour(&lock_objects(&self.objects), owner, source);
-        if let Some(words) = colour {
-            self.put(self.at(STAGING + 28), &words);
-        }
+        let owner_colour = tree::change_colour(&lock_objects(&self.objects), owner, source)
+            .unwrap_or_else(|| self.triple_at(self.u32_at(COLOR_ORIGIN)));
         let w = self.u32_at(weight);
         let function = dw(definition, 0x34);
-        for (out, first, second) in [(OUT_A, 40, 56), (OUT_B, 72, 88)] {
-            self.go(
-                &rows::COLOUR_CURVE,
-                self.below(&rows::COLOUR_CURVE)
-                    .eax(function)
-                    .ecx(self.at(out))
-                    .ebx(self.at(STAGING + 28))
-                    .xmm(7, u128::from(w))
-                    .args([self.at(STAGING + second), self.at(STAGING + first)]),
-            )
-            .await;
-        }
-        Animated { weight: w, colour_a: self.triple_at(self.at(OUT_A)), colour_b: self.triple_at(self.at(OUT_B)) }
+        let triple = |at: usize| [dw(definition, at), dw(definition, at + 4), dw(definition, at + 8)];
+        let curve = |first: [u32; 3], second: [u32; 3]| {
+            colour::curve(&k, function, w, (k.one, first), (k.one, second), Some(owner_colour))
+        };
+        Animated { weight: w, colour_a: curve(triple(88), triple(100)), colour_b: curve(triple(64), triple(76)) }
     }
 
     /// `17ca10`, in Rust ([`leaves::fade`]).
@@ -239,20 +230,10 @@ impl RecordHost for RowHost<'_> {
         self.run("the fade curve", |m| leaves::fade(m, function, t))
     }
 
+    /// `131c20`, in Rust ([`colour::blend`]).
     async fn interpolate(&mut self, function: u32, a: [u32; 3], b: [u32; 3], weight: u32) -> [u32; 3] {
-        self.put(self.at(LERP), &a);
-        self.put(self.at(LERP + 12), &b);
-        self.go(
-            &rows::INTERPOLATE,
-            self.below(&rows::INTERPOLATE)
-                .eax(function)
-                .ecx(self.at(LERP))
-                .esi(self.at(LERP + 12))
-                .edi(self.at(LERP + 24))
-                .xmm(5, u128::from(weight)),
-        )
-        .await;
-        self.triple_at(self.at(LERP + 24))
+        let k = self.colour_consts();
+        colour::blend(&k, function, a, b, weight)
     }
 
     /// `baf80`, in Rust (`sim_effects::tree::root`).

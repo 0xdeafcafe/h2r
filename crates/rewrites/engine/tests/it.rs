@@ -31,6 +31,8 @@ mod light_frusta_differential;
 mod light_gather;
 #[path = "light_gather_differential.rs"]
 mod light_gather_differential;
+#[path = "lights_colour_differential.rs"]
+mod lights_colour_differential;
 #[path = "light_passes.rs"]
 mod light_passes;
 #[path = "light_passes_differential.rs"]

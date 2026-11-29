@@ -9,13 +9,14 @@
 //! | `c2d00` link | lights, objects | lights | a light that turns on, or whose anchor is POST |
 //! | `1cae40` list removal | lights | lights | a light that leaves the lists |
 //! | `bab40` | objects | none | the owner's function value |
-//! | `131d60`, `131c20` | none | none | the colour curve and interpolation |
 //!
 //! The owner's root `baf80`, its two tests `b9ce0` and `b9d20` and the colour
 //! source `bad50` are Rust over the objects store (`sim_effects::tree`); the
 //! tag function evaluator `13b390`, the source function `13bb90`, the
 //! packed colour `13bc00` and the fade curve `17ca10` are Rust over the
-//! guest's tag data and constants ([`super::leaves`]). None is a callee.
+//! guest's tag data and constants ([`super::leaves`]); the colour curve
+//! `131d60` and its blend `131c20` are `sim_objects::lights::colour`. None is
+//! a callee.
 //!
 //! A callout's seam is the bridge's (`sim_bridge::world::scatter_dirty`,
 //! `import_stores`): the light table goes out before a callee that reads it
@@ -54,20 +55,12 @@ pub const FUNCTION_VALUE: Callee = Callee {
     reads: OBJECTS,
     writes: StoreSet::EMPTY,
 };
-/// `131d60`: a colour function's curve.
-pub const COLOUR_CURVE: Callee =
-    Callee { entry: 0x0013_1d60, name: "colour_curve", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `131c20`: the colour interpolation.
-pub const INTERPOLATE: Callee =
-    Callee { entry: 0x0013_1c20, name: "colour_interpolate", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
 
 /// Every callee of the row.
 pub const CALLEES: &[Callee] = &[
     LINK,
     LIST_REMOVE,
     FUNCTION_VALUE,
-    COLOUR_CURVE,
-    INTERPOLATE,
 ];
 
 /// Row 16.

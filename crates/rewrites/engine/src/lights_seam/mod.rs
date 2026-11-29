@@ -40,8 +40,6 @@ pub const GUEST_CALLS: &[u32] = &[
     rows::LINK.entry,
     rows::LIST_REMOVE.entry,
     rows::FUNCTION_VALUE.entry,
-    rows::COLOUR_CURVE.entry,
-    rows::INTERPOLATE.entry,
 ];
 
 /// The `SYSTEMS` row of the walk.

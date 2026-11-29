@@ -2710,7 +2710,8 @@ std::thread_local! {
     /// The lifted functions a lights root steps inline: the record update,
     /// its modulation step, the unlink and expiry, and the owner leaves
     /// `b9ce0`, `b9d20`, `baf80` and `bad50` (Rust on the typed side, over the
-    /// pool's objects). The link `c2d00` and
+    /// pool's objects) and the colour curve `131d60` with `131c20`, `1318d0`
+    /// and `131a00`. The link `c2d00` and
     /// the list removal `1cae40` are callouts on both sides.
     static LIGHTS_TREE: std::cell::Cell<&'static [u32]> = const { std::cell::Cell::new(&[]) };
     /// Whether `answer` answers by [`lights_fake`].
@@ -2755,10 +2756,6 @@ fn float_of(h: u32) -> u32 {
     (((h >> 8) & 0xfff) as f32 / 4096.0).to_bits()
 }
 
-fn words_at(g: &Guest, at: u32, n: u32) -> Vec<u32> {
-    (0..n).map(|i| g.u32(at + 4 * i).unwrap()).collect()
-}
-
 /// Answer a callee of the lights: a pure function of what it reads, with
 /// its writes to memory, `eax` and XMM0 (`LIGHTS_LOG` keeps a digest of the
 /// call). A pointer argument is read through, never hashed, so the lifted
@@ -2771,27 +2768,6 @@ fn lights_fake(g: &mut Guest, target: u32, c: &LightsIn) -> Option<LightsOut> {
         t if t == points::OBJECT_FUNCTION_VALUE.base => {
             let h = mix(&[a[0], a[1]]);
             word(g, a[2], float_of(h));
-            h
-        }
-        0x131d60 => {
-            let mut inputs = vec![c.eax, c.xmm7];
-            inputs.extend(words_at(g, c.ebx, 3));
-            inputs.extend(words_at(g, a[0], 3));
-            inputs.extend(words_at(g, a[1], 3));
-            let h = mix(&inputs);
-            for k in 0..3 {
-                word(g, c.ecx + 4 * k, float_of(h.rotate_left(k * 5)));
-            }
-            h
-        }
-        0x131c20 => {
-            let mut inputs = vec![c.eax, c.xmm5];
-            inputs.extend(words_at(g, c.ecx, 3));
-            inputs.extend(words_at(g, c.esi, 3));
-            let h = mix(&inputs);
-            for k in 0..3 {
-                word(g, c.edi + 4 * k, float_of(h.rotate_left(k * 3)));
-            }
             h
         }
         // The evaluator, the packed colour, the source function and the fade
@@ -3003,9 +2979,9 @@ fn lit(point: &points::Point, cases: u32) {
     FLOATS.with(|x| x.set(false));
     // The lifted functions the root steps inline.
     let inline: &'static [u32] = if point.base == points::LIGHTS_UPDATE.base {
-        &[0xc0c80, 0xc0b00, 0xc3220, 0xc3260, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50]
+        &[0xc0c80, 0xc0b00, 0xc3220, 0xc3260, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50, 0x131d60, 0x131c20, 0x1318d0, 0x131a00]
     } else {
-        &[0xc0b00, 0xc3220, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50]
+        &[0xc0b00, 0xc3220, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50, 0x131d60, 0x131c20, 0x1318d0, 0x131a00]
     };
     for &f in inline {
         code.prime(f);
