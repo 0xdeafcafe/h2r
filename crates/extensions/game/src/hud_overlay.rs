@@ -419,7 +419,10 @@ pub fn place(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex
 fn place_with(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>, widen: bool) -> bool {
     // The loading fans sample framebuffer coordinates. Keep their geometry
     // and their offscreen passes in the same rasterizer pixel space.
-    let raster_space = !overlay.offscreens.is_empty();
+    // Only the loading screen samples the back buffer; menus with offscreen
+    // passes (blurs, model views) keep the UI fit and widen.
+    let back_buffer = OverlayTexture::Held { hold: render_bridge::native_hud::loading::BACK_BUFFER };
+    let raster_space = overlay.textures().any(|t| t == back_buffer);
     let fit = if raster_space { None } else { ui_fit().map(|f| f.transform) };
     let objects = model_view_objects(&*mem, &overlay);
     let pass = OverlayPass { history: Default::default(), overlay, assets: Some(assets), movie: None, objects, fit, tail: false, widen };
