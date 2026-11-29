@@ -26,7 +26,7 @@ flowchart LR
 | Game features | `game/` | 74 | [settings-menu.md](game/settings-menu.md) |
 | Halo 1 | `halo1/` | 32 | [halo1 section](#halo-1-halo1) |
 | Xbox Live | `live/` | 70 | [live.md](live/live.md) |
-| Editor | `editor/` | 27 | [editor-guide.md](editor/editor-guide.md) |
+| Editor | `editor/` | 28 | [editor-guide.md](editor/editor-guide.md) |
 | Development | `dev/` | 5 | [crate-structure.md](dev/crate-structure.md) |
 
 The whole project starts at [ARCHITECTURE.md](ARCHITECTURE.md): goals,
@@ -521,6 +521,7 @@ Reading and converting Halo 1 data:
 - [cinematics.md](editor/cinematics.md): cutscenes in Studio: the timeline read from a script, play and stop in the paired game, camera point edits, scrub and look through, and the slices left
 - [modeling.md](editor/modeling.md): mesh kernel and the design for editing geometry, collision, lightmaps and textures
 - [modeling-targets.md](editor/modeling-targets.md): design for the Halo 2 round trip of each modeling target: read path, edit model, write classes, what is recomputed, limits and risks for `sbsp` render geometry and collision, portals, lightmaps, `mode`, `coll` and `phmo`
+- [studio-path-tool.md](editor/studio-path-tool.md): the curve tool's maths (`crates/tools/path-array`): a bezier path as a recipe, arc-length spacing, rotation-minimising frames with tilt, how pieces are fitted, and the placements it returns
 - [realtime-edits.md](editor/realtime-edits.md): design for sending geometry, placement add and remove, collision and texture edits to the running game without a reload: the raw overlay, the edit arena, the agent methods and the build slices
 - [tag-workspace.md](editor/tag-workspace.md): design for Studio as the whole tools suite: tags extracted from the user's disc into a local tree on first start and again when layouts improve, layers, edit files, projects, kits as build steps, the incremental map build, what the game can run, and the build slices
 - [announcer.md](editor/announcer.md): the Announcer: announcer lines from text with a Fish Audio voice, its key in the Keychain, trimmed and brought to the retail announcer's loudness, cached, saved under the data root, and the explicit step that copies one into `art/announcer`
