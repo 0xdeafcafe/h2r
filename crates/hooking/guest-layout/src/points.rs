@@ -2670,6 +2670,8 @@ points! { ALL;
     WEAPON_SPREAD_ROTATE @ 0x0010_55b0: [fn(vector: eax, axis: ecx, index: edx, mode: stack 0, scale: stack 1, flags: stack 2) ret 12], Hot; "docs/engine/object-update.md";
     /// Sets the weapon's animation state: gate, animation start, holder notice; `al` 1 once past the gate.
     WEAPON_SET_STATE @ 0x0010_58b0: [fn(weapon: stack 0, state: stack 1, force: stack 2) -> al ret 12], Hot; "docs/engine/object-update.md";
+    /// Stamps one of the object's eight shot records (id, byte, time) and tells the netcode; `ax` the id, none without a table or object.
+    WEAPON_SHOT_RECORD @ 0x0015_cca0: [fn(object: stack 0, byte: stack 1) -> eax ret 8], Hot; "docs/engine/object-update.md";
     // Slice K: the weapon group's barrel and magazine writers (`sim_objects::weapon::writers`).
     /// Sets bit 2 of the weapon's barrel's flags (`+1a8 + 34 * barrel`); `al` 1 when the barrel exists.
     WEAPON_BARREL_MARK_4 @ 0x0010_0390: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";

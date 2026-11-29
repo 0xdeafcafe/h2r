@@ -9,6 +9,7 @@
 
 pub mod effects;
 pub mod leaves;
+pub mod shots;
 pub mod spread;
 pub mod state;
 
@@ -44,6 +45,12 @@ pub mod addr {
     pub const ANIMATION_START: u32 = 0x001c_d070;
     /// `(; stack: holder, weapon, state); ret 0c`, a holder's notice of a weapon state.
     pub const HOLDER_NOTICE: u32 = 0x000c_9d00;
+    /// `(object, velocity ptr); ret 8`, the projectile step (typed, `PROJECTILE_STEP`).
+    pub const PROJECTILE_STEP: u32 = 0x000f_8eb0;
+    /// `(code: ecx) -> eax`, the shot's statistics bucket (`WEAPON_STAT_BUCKET`).
+    pub const SHOT_CODE: u32 = 0x0019_6ef0;
+    /// `(eax: 4, ebx: 1, ecx: slot; stack: code); ret 4`, the netcode's record of a shot.
+    pub const SHOT_TELL: u32 = 0x0019_6e60;
 }
 
 /// The weapon body's fields.

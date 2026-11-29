@@ -14,6 +14,8 @@
 //! | `103a60` | `eax` weapon, `esi` effect | `eax` |
 //! | `1055b0` | `eax` vector, `ecx` axis, `edx` index; stack: mode, scale, flags | the vector |
 //! | `1058b0` | stack: weapon, state, force | `al` |
+//! | `15cca0` | stack: object, byte | `eax` |
+//! | `fa100` | `ecx` projectile | none |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -23,7 +25,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, leaves, spread, state};
+use sim_objects::weapon_fire::{addr, leaves, shots, spread, state};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -31,7 +33,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 9] = [
+pub const REPLACED: [&points::Point; 11] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -41,6 +43,8 @@ pub const REPLACED: [&points::Point; 9] = [
     &points::WEAPON_HOLDER_EFFECT,
     &points::WEAPON_SPREAD_ROTATE,
     &points::WEAPON_SET_STATE,
+    &points::WEAPON_SHOT_RECORD,
+    &points::BARREL_PROJECTILE,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -57,6 +61,8 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::MARK_CHANGED,
     addr::ANIMATION_START,
     addr::HOLDER_NOTICE,
+    addr::SHOT_CODE,
+    addr::SHOT_TELL,
 ];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.
@@ -139,6 +145,24 @@ pub async fn set_state(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(ok), 12))
 }
 
+/// `fa100 (ecx: projectile)`. `eax` is the step's, or the body.
+pub async fn barrel_projectile(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    // The vector copy lies below the entry's `esp`; guest calls go below it.
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(0xc));
+    let eax = shots::barrel_projectile(&mut rt, e.ecx, e.esp).await;
+    Ok(Ret::new(eax, 0))
+}
+
+/// `15cca0 (stack: object, byte) -> eax`; `ret 8`.
+pub async fn shot_record(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, byte) = (cx.arg(0)?, cx.arg(1)? as u8);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let eax = shots::shot_record(&mut rt, object, byte).await;
+    Ok(Ret::new(eax, 8))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -156,6 +180,8 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_HOLDER_EFFECT, LABEL, boxed!(holder_effect)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_SPREAD_ROTATE, LABEL, boxed!(spread_rotate)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_SET_STATE, LABEL, boxed!(set_state)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_SHOT_RECORD, LABEL, boxed!(shot_record)).replaces_guest();
+    b.raw().implement_async(&points::BARREL_PROJECTILE, LABEL, boxed!(barrel_projectile)).replaces_guest();
 }
 
 #[cfg(test)]
