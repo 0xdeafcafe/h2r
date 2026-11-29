@@ -1,9 +1,17 @@
-//! Collision live: the Modeling tool's level collision edits sent to a
-//! paired game as `edit.collision.stage`, then `edit.collision.commit`
+//! Collision live: the Modeling tool's collision edits sent to a paired
+//! game as `edit.collision.stage`, then `edit.collision.commit`
 //! (docs/editor/realtime-edits.md, "Collision" and "The editor";
-//! docs/runtime/agent-api.md, "Collision edits").
+//! docs/editor/modeling.md, "In a running game"; docs/runtime/agent-api.md,
+//! "Collision edits"). Three documents make them:
 //!
-//! The model is [`super::raw_sync`]'s, per structure:
+//! * a solid added to a structure's level collision
+//!   (`Modeling::level_collision`);
+//! * a sculpted structure cluster, whose level collision the stroke
+//!   rebuilt (`geometry_edit::GeometrySession::live_collision`);
+//! * an edited `coll` BSP, compiled again the same way.
+//!
+//! The model is [`super::raw_sync`]'s, per BSP ([`Key`]: a tag and its
+//! [`Site`]):
 //!
 //! * The **baseline** ([`Held`]) is what the game holds for a structure's
 //!   level collision beyond its loaded file: the hash of the blocks it was
@@ -20,6 +28,14 @@
 //!   stage's reply says the game has one, so Havok bodies match the
 //!   collision rays see.
 //!
+//! A want goes once it has held still for [`QUIET`]: a drag or a run of
+//! strokes is one stage and one commit when it stops, not one per step.
+//! Only a structure's commit asks for the activation; a `coll` BSP's
+//! bodies keep their shape until the object is made again. A sculpted
+//! structure's commit, and an undo back to the file, say
+//! `keep_pathfinding`: the game keeps the pathfinding it holds (the
+//! file's), which the save writes again.
+//!
 //! Blocks over [`INLINE_BYTES`] go ahead in `edit.stage.put` chunks, so no
 //! request line passes the game's 1 MiB limit. A refusal holds the row
 //! under Reload, and a `MISMATCH` holds it as a conflict, until the
@@ -29,7 +45,8 @@
 //! The Modeling tool's collision box makes the edits
 //! (`ModelAction::AddCollisionBox`, `geometry.collision.add_box`;
 //! docs/editor/modeling.md) through `App::set_level_collision`; with
-//! `Modeling::level_collision` empty nothing is sent.
+//! `Modeling::level_collision` empty and no collision in the geometry
+//! session nothing is sent.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +55,7 @@ use std::sync::Arc;
 
 use agent_proto::hot::{COLLISION_BLOCKS, COLLISION_LEAF_CLUSTERS, COLLISION_MOPP, encode_base64};
 use geometry_edit::level_collision::LevelEdit;
+use geometry_edit::live::{LiveBlocks, LiveCollision, Site};
 use map::TagId;
 
 use super::tag_sync::{self, Effect};
@@ -54,6 +72,17 @@ pub(crate) const INLINE_BYTES: usize = 256 << 10;
 pub(crate) const APPEND_NOTE: &str = "rays see the new collision next tick; bodies after the BSP activation";
 /// What a Pending row says when indices change.
 pub(crate) const REBUILD_NOTE: &str = "the level rebuilds for a moment";
+/// What a Pending row adds when the game keeps a sculpted structure's
+/// pathfinding.
+pub(crate) const PATHFINDING_NOTE: &str = "AI pathfinding follows on a reload";
+/// What a Pending row says for a `coll` BSP.
+pub(crate) const COLL_NOTE: &str = "rays see the new collision next tick; bodies when the object is made again";
+/// How long a want holds still before it goes.
+pub(crate) const QUIET: Duration = Duration::from_millis(250);
+
+/// One BSP: its tag's datum and where in the tag.
+pub(crate) type Key = (u32, Site);
+
 /// What a Pending row says when the game has no BSP activation.
 pub(crate) const NO_ACTIVATION_NOTE: &str =
     "rays see the new collision next tick; bodies keep the old shape until the next BSP switch";
@@ -117,6 +146,12 @@ impl Blocks {
 #[derive(Clone, Debug)]
 pub struct CollisionWant {
     pub tag: TagId,
+    pub site: Site,
+    /// The target id the Pending row names.
+    pub path: String,
+    /// The save writes the structure's pathfinding again: the commit lets
+    /// the game keep the one it holds.
+    pub keep_pathfinding: bool,
     /// What the save writes.
     pub blocks: Arc<Blocks>,
     /// What the file holds, staged again to undo.
@@ -125,46 +160,48 @@ pub struct CollisionWant {
     pub file_pairs: Pairs,
 }
 
+impl Blocks {
+    fn of(b: &LiveBlocks) -> Self {
+        Blocks {
+            bsp: b.bsp.clone(),
+            leaves: b.leaves.clone().unwrap_or_default(),
+            mopp: b.mopp.clone().unwrap_or_default(),
+        }
+    }
+}
+
 impl CollisionWant {
     /// The want of a level collision edit: its staged blocks, and the
     /// file's blocks and pairs it was read from.
     pub fn of(edit: &LevelEdit) -> Self {
-        let new = edit.stage();
-        let s = &edit.source;
-        let blocks = Blocks {
-            bsp: new.blocks.iter().map(|b| (b.count, b.bytes.clone())).collect(),
-            leaves: (new.leaves.count, new.leaves.bytes.clone()),
-            mopp: new.mopp.clone(),
-        };
-        let file = Blocks {
-            bsp: s
-                .blocks
-                .iter()
-                .zip(&s.block_bytes)
-                .map(|(b, bytes)| (b.count, bytes.clone()))
-                .collect(),
-            leaves: (s.leaves.count, s.level.leaves.clone()),
-            mopp: s.level.mopp.clone(),
-        };
-        let mut file_pairs: Pairs = COLLISION_BLOCKS
-            .iter()
-            .zip(&s.blocks)
-            .map(|(n, b)| (*n, (b.count, b.address)))
-            .collect();
-        file_pairs.insert(COLLISION_LEAF_CLUSTERS, (s.leaves.count, s.leaves.address));
-        file_pairs.insert(COLLISION_MOPP, (s.mopp.count, s.mopp.address));
+        Self::live(&LiveCollision::structure(&edit.source, &edit.added.level, false))
+    }
+
+    /// The want of a BSP a geometry edit compiled again.
+    pub fn live(l: &LiveCollision) -> Self {
+        let names = COLLISION_BLOCKS.iter().copied().chain([COLLISION_LEAF_CLUSTERS, COLLISION_MOPP]);
+        let file_pairs: Pairs = names.zip(&l.file_pairs).map(|(n, b)| (n, (b.count, b.address))).collect();
         CollisionWant {
-            tag: s.tag,
-            blocks: Arc::new(blocks),
-            file: Arc::new(file),
+            tag: l.tag,
+            site: l.site,
+            path: l.id.clone(),
+            keep_pathfinding: l.pathfinding,
+            blocks: Arc::new(Blocks::of(&l.blocks)),
+            file: Arc::new(Blocks::of(&l.file)),
             file_pairs,
         }
+    }
+
+    fn key(&self) -> Key {
+        (self.tag.0, self.site)
     }
 }
 
 /// What the game holds for one structure beyond its file.
 #[derive(Clone, Debug, PartialEq)]
 struct Held {
+    /// The target id the Pending row names.
+    path: String,
     /// The hash of the blocks last committed; 0 when only the pairs are
     /// known (a mismatch's, adopted by a send-again).
     hash: u64,
@@ -177,7 +214,7 @@ struct Held {
 /// A stage the game holds and has not committed.
 #[derive(Clone, Debug, PartialEq)]
 struct Staged {
-    tag: u32,
+    key: Key,
     hash: u64,
     stage: u64,
     activation: bool,
@@ -186,7 +223,7 @@ struct Staged {
 /// An `edit.stage.put` buffer being filled for the stage of `(tag, hash)`.
 #[derive(Clone, Debug, PartialEq)]
 struct Put {
-    tag: u32,
+    key: Key,
     hash: u64,
     stage: u64,
     len: usize,
@@ -197,20 +234,21 @@ struct Put {
 enum Sent {
     Put {
         id: u64,
-        tag: u32,
+        key: Key,
         hash: u64,
     },
     Stage {
         id: u64,
-        tag: u32,
+        key: Key,
         hash: u64,
     },
     Commit {
         id: u64,
-        tag: u32,
+        key: Key,
         hash: u64,
         was: Pairs,
         file: Arc<Blocks>,
+        path: String,
     },
 }
 
@@ -236,52 +274,69 @@ struct Hold {
     rev: u64,
     why: String,
     conflict: bool,
-    /// A mismatch's structure, the pairs the game said it holds and the
-    /// file's blocks: adopted when the user sends again.
-    holds: Option<(u32, Pairs, Arc<Blocks>)>,
+    /// A mismatch's BSP, the pairs the game said it holds, the file's
+    /// blocks and the row's path: adopted when the user sends again.
+    holds: Option<Holds>,
 }
+
+/// A mismatch's BSP, pairs, file blocks and path.
+type Holds = (Key, Pairs, Arc<Blocks>, String);
 
 /// What a failed answer leaves: why, whether it is a conflict, and a
 /// mismatch's pairs.
-type Problem = (String, bool, Option<(u32, Pairs, Arc<Blocks>)>);
+type Problem = (String, bool, Option<Holds>);
 
 /// The collision half of a pairing.
 #[derive(Default)]
 pub(crate) struct CollisionSync {
-    held: BTreeMap<u32, Held>,
+    held: BTreeMap<Key, Held>,
     staged: Option<Staged>,
     put: Option<Put>,
     sent: Option<Sent>,
     hold: Option<Hold>,
     next: u64,
-    /// The wants at a level collision revision of the documents.
-    wants: (Option<u64>, Arc<Vec<CollisionWant>>),
+    /// The wants at a revision of the documents ([`doc_rev`]), and why
+    /// the geometry session's collision cannot be compiled: its tag,
+    /// target id and reason.
+    wants: (Option<u64>, Arc<Vec<CollisionWant>>, Option<(TagId, String, String)>),
+    /// The differences' hash and since when it has held.
+    settled: Option<(u64, Instant)>,
+    /// A stage waits for [`QUIET`]: the pending refresh runs again each
+    /// frame until it goes, though no document revision moves.
+    pub(super) due: bool,
 }
 
 /// The next request the documents need.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Step {
-    /// Stage `blocks` for `tag` (after `edit.stage.put` chunks when large).
-    Stage { tag: u32, hash: u64, blocks: Arc<Blocks> },
-    /// Commit the staged blocks of `tag`.
+    /// Stage `blocks` for `key` (after `edit.stage.put` chunks when large).
+    Stage { key: Key, hash: u64, blocks: Arc<Blocks> },
+    /// Commit the staged blocks of `key`.
     Commit {
-        tag: u32,
+        key: Key,
         hash: u64,
         stage: u64,
         rebuild: bool,
         activate: bool,
+        keep_pathfinding: bool,
         was: Pairs,
         file: Arc<Blocks>,
+        path: String,
     },
 }
 
-/// A structure that differs: what it wants, and the pairs the game holds.
+/// A BSP that differs: what it wants, and the pairs the game holds.
 struct Diff {
-    tag: u32,
+    key: Key,
     hash: u64,
     blocks: Arc<Blocks>,
     was: Pairs,
     file: Arc<Blocks>,
+    path: String,
+    /// The game keeps its pathfinding: a sculpt's, or the file's again.
+    keep_pathfinding: bool,
+    /// What the game holds then is the file's.
+    to_file: bool,
 }
 
 impl Diff {
@@ -324,11 +379,12 @@ impl CollisionSync {
     /// mismatch against the pairs the game said it holds.
     pub(super) fn retry(&mut self) {
         if let Some(Hold {
-            holds: Some((tag, pairs, file)),
+            holds: Some((key, pairs, file, path)),
             ..
         }) = self.hold.take()
         {
-            let held = self.held.entry(tag).or_insert(Held {
+            let held = self.held.entry(key).or_insert(Held {
+                path,
                 hash: 0,
                 pairs: Pairs::new(),
                 file,
@@ -343,13 +399,32 @@ impl CollisionSync {
         ID_BASE + self.next
     }
 
-    /// The wants of `app`'s level collision edits, converted once per
-    /// revision.
+    /// The wants of `app`'s level collision edits and of the geometry
+    /// session's collision, converted once per revision. A sculpt of a
+    /// structure with a level collision edit too wants the sculpt's.
     fn wants(&mut self, app: &App) -> Arc<Vec<CollisionWant>> {
-        let rev = app.modeling.level_collision_rev;
+        let rev = doc_rev(app);
         if self.wants.0 != Some(rev) {
-            let list = app.modeling.level_collision.values().map(CollisionWant::of).collect();
-            self.wants = (Some(rev), Arc::new(list));
+            let mut list: Vec<CollisionWant> = app.modeling.level_collision.values().map(CollisionWant::of).collect();
+            let mut refused = None;
+            match app.modeling.session.live_collision() {
+                Ok(live) => {
+                    for l in &live {
+                        let w = CollisionWant::live(l);
+                        list.retain(|o| o.key() != w.key());
+                        list.push(w);
+                    }
+                }
+                Err(e) => {
+                    let (target, why) = match &e {
+                        geometry_edit::Error::Refused { target, reason } => (target.clone(), reason.clone()),
+                        other => ("geometry".to_owned(), other.to_string()),
+                    };
+                    let tag = app.modeling.session.active.map_or(TagId(0), |t| t.tag);
+                    refused = Some((tag, target, why));
+                }
+            }
+            self.wants = (Some(rev), Arc::new(list), refused);
         }
         self.wants.1.clone()
     }
@@ -358,21 +433,32 @@ impl CollisionSync {
     /// `LevelEdit`: the tests' fakes.
     #[cfg(test)]
     pub(super) fn prime(&mut self, rev: u64, wants: Vec<CollisionWant>) {
-        self.wants = (Some(rev), Arc::new(wants));
+        self.wants = (Some(rev), Arc::new(wants), None);
     }
 
-    /// Every structure whose wanted collision differs from what the game
-    /// holds.
+    /// Every BSP whose wanted collision differs from what the game holds.
     fn diffs(&self, wants: &[CollisionWant]) -> Vec<Diff> {
-        let by_tag: BTreeMap<u32, &CollisionWant> = wants.iter().map(|w| (w.tag.0, w)).collect();
-        let tags: BTreeSet<u32> = by_tag.keys().chain(self.held.keys()).copied().collect();
+        let by_key: BTreeMap<Key, &CollisionWant> = wants.iter().map(|w| (w.key(), w)).collect();
+        let keys: BTreeSet<Key> = by_key.keys().chain(self.held.keys()).copied().collect();
         let mut out = Vec::new();
-        for tag in tags {
-            let held = self.held.get(&tag);
-            let (blocks, file, was) = match (by_tag.get(&tag), held) {
-                (Some(w), Some(h)) => (w.blocks.clone(), w.file.clone(), h.pairs.clone()),
-                (Some(w), None) => (w.blocks.clone(), w.file.clone(), w.file_pairs.clone()),
-                (None, Some(h)) => (h.file.clone(), h.file.clone(), h.pairs.clone()),
+        for key in keys {
+            let held = self.held.get(&key);
+            let (blocks, file, was, path, keep) = match (by_key.get(&key), held) {
+                (Some(w), Some(h)) => (
+                    w.blocks.clone(),
+                    w.file.clone(),
+                    h.pairs.clone(),
+                    w.path.clone(),
+                    w.keep_pathfinding,
+                ),
+                (Some(w), None) => (
+                    w.blocks.clone(),
+                    w.file.clone(),
+                    w.file_pairs.clone(),
+                    w.path.clone(),
+                    w.keep_pathfinding,
+                ),
+                (None, Some(h)) => (h.file.clone(), h.file.clone(), h.pairs.clone(), h.path.clone(), true),
                 (None, None) => continue,
             };
             let hash = Blocks::hash(&blocks);
@@ -380,15 +466,35 @@ impl CollisionSync {
             if hash == holds {
                 continue;
             }
+            let to_file = hash == Blocks::hash(&file);
             out.push(Diff {
-                tag,
+                key,
                 hash,
                 blocks,
                 was,
                 file,
+                path,
+                keep_pathfinding: keep || to_file,
+                to_file,
             });
         }
         out
+    }
+
+    /// Whether `diffs` have held still for [`QUIET`] by `now`.
+    fn quiet(&mut self, diffs: &[Diff], now: Instant) -> bool {
+        let mut h = DefaultHasher::new();
+        for d in diffs {
+            (d.key, d.hash).hash(&mut h);
+        }
+        let hash = h.finish();
+        match self.settled {
+            Some((held, since)) if held == hash => now.duration_since(since) >= QUIET,
+            _ => {
+                self.settled = Some((hash, now));
+                false
+            }
+        }
     }
 
     /// The next request: a commit of what the game has staged, else a
@@ -396,17 +502,20 @@ impl CollisionSync {
     fn step(&self, diffs: &[Diff]) -> Option<Step> {
         let d = diffs.first()?;
         Some(match &self.staged {
-            Some(s) if s.tag == d.tag && s.hash == d.hash => Step::Commit {
-                tag: d.tag,
+            Some(s) if s.key == d.key && s.hash == d.hash => Step::Commit {
+                key: d.key,
                 hash: d.hash,
                 stage: s.stage,
                 rebuild: d.rebuild(),
-                activate: s.activation,
+                // Only a structure's bodies are rebuilt by the activation.
+                activate: s.activation && d.key.1 == Site::Structure,
+                keep_pathfinding: d.keep_pathfinding && d.key.1 == Site::Structure,
                 was: d.was.clone(),
                 file: d.file.clone(),
+                path: d.path.clone(),
             },
             _ => Step::Stage {
-                tag: d.tag,
+                key: d.key,
                 hash: d.hash,
                 blocks: d.blocks.clone(),
             },
@@ -414,9 +523,12 @@ impl CollisionSync {
     }
 }
 
-/// The documents' revision of everything a collision want reads.
+/// The documents' revision of everything a collision want reads: the
+/// level collision edits and the geometry session.
 pub(crate) fn doc_rev(app: &App) -> u64 {
-    app.modeling.level_collision_rev
+    let mut h = DefaultHasher::new();
+    (app.modeling.level_collision_rev, app.modeling.session.rev()).hash(&mut h);
+    h.finish()
 }
 
 fn tag_name(app: &App, tag: u32) -> String {
@@ -425,29 +537,42 @@ fn tag_name(app: &App, tag: u32) -> String {
         .map_or_else(|| format!("{tag:#010x}"), |t| t.name.clone())
 }
 
-/// The Pending rows: one per structure that differs.
+/// The Pending rows: one per BSP that differs, and one under Reload for a
+/// geometry collision that does not compile.
 fn rows(app: &App, sync: &CollisionSync, diffs: &[Diff]) -> Vec<Value> {
     let activation = sync.staged.as_ref().is_none_or(|s| s.activation);
-    diffs
+    let mut out: Vec<Value> = diffs
         .iter()
         .map(|d| {
-            let why = if d.rebuild() {
-                REBUILD_NOTE
-            } else if activation {
-                APPEND_NOTE
-            } else {
-                NO_ACTIVATION_NOTE
-            };
-            let path = format!("structure_collision:{:08x}:0", d.tag);
+            let (tag, site) = d.key;
+            let mut why = match site {
+                Site::Coll { .. } => COLL_NOTE,
+                Site::Structure if d.rebuild() => REBUILD_NOTE,
+                Site::Structure if activation => APPEND_NOTE,
+                Site::Structure => NO_ACTIVATION_NOTE,
+            }
+            .to_owned();
+            let stale = site == Site::Structure && d.keep_pathfinding && !d.to_file;
+            if stale {
+                why = format!("{why}; {PATHFINDING_NOTE}");
+            }
+            let path = &d.path;
             let mut row = tag_sync::row(
                 "collision",
-                json!(format!("{:#010x}", d.tag)),
-                &path,
+                json!(format!("{tag:#010x}")),
+                path,
                 Effect::Now,
-                why,
+                &why,
             );
-            row["label"] = json!(format!("{} · level collision", tag_name(app, d.tag)));
+            let what = match site {
+                Site::Structure => "level collision",
+                Site::Coll { .. } => "collision BSP",
+            };
+            row["label"] = json!(format!("{} · {what}", tag_name(app, tag)));
             row["target"] = json!({"target": path});
+            if stale {
+                row["pathfinding"] = json!("reload");
+            }
             row["rebuild"] = json!(d.rebuild());
             if let Some(h) = &sync.hold {
                 row["why"] = json!(h.why);
@@ -460,12 +585,22 @@ fn rows(app: &App, sync: &CollisionSync, diffs: &[Diff]) -> Vec<Value> {
             }
             row
         })
-        .collect()
+        .collect();
+    if let Some((tag, target, why)) = &sync.wants.2 {
+        out.push(tag_sync::row(
+            "collision",
+            json!(format!("{:#010x}", tag.0)),
+            target,
+            Effect::Reload,
+            why,
+        ));
+    }
+    out
 }
 
 /// The stage request's blocks: base64 inline, or `{stage, at, len}` into
 /// the `edit.stage.put` buffer `put`, which holds [`Blocks::joined`].
-fn stage_params(tag: u32, b: &Blocks, put: Option<u64>) -> Value {
+fn stage_params((tag, site): Key, b: &Blocks, put: Option<u64>) -> Value {
     let mut at = 0usize;
     let mut bytes = |raw: &[u8]| -> Value {
         let v = match put {
@@ -479,14 +614,23 @@ fn stage_params(tag: u32, b: &Blocks, put: Option<u64>) -> Value {
     for (name, (count, raw)) in COLLISION_BLOCKS.iter().zip(&b.bsp) {
         blocks.insert((*name).to_owned(), json!({"count": count, "bytes": bytes(raw)}));
     }
-    let leaves = json!({"count": b.leaves.0, "bytes": bytes(&b.leaves.1)});
-    let mopp = bytes(&b.mopp);
-    json!({
-        "target": {"structure": format!("{tag:#010x}")},
-        "blocks": blocks,
-        "leaves": leaves,
-        "mopp": mopp,
-    })
+    let tag = format!("{tag:#010x}");
+    match site {
+        Site::Structure => {
+            let leaves = json!({"count": b.leaves.0, "bytes": bytes(&b.leaves.1)});
+            let mopp = bytes(&b.mopp);
+            json!({
+                "target": {"structure": tag},
+                "blocks": blocks,
+                "leaves": leaves,
+                "mopp": mopp,
+            })
+        }
+        Site::Coll { region, permutation, bsp } => json!({
+            "target": {"coll": {"tag": tag, "region": region, "permutation": permutation, "bsp": bsp}},
+            "blocks": blocks,
+        }),
+    }
 }
 
 fn pairs_json(pairs: &Pairs) -> Value {
@@ -542,7 +686,12 @@ impl Play {
         let wants = sync.wants(app);
         let diffs = sync.diffs(&wants);
         pending.extend(rows(app, sync, &diffs));
-        sync.step(&diffs)
+        // A commit of a stage goes at once; a new stage goes once the
+        // documents have held still.
+        let quiet = sync.quiet(&diffs, Instant::now());
+        let step = sync.step(&diffs);
+        sync.due = step.is_some() && !quiet;
+        step.filter(|s| quiet || matches!(s, Step::Commit { .. }))
     }
 
     /// Send the next request of `step`: a stage (its large bytes first, in
@@ -555,9 +704,9 @@ impl Play {
         }
         let id = sync.id();
         let (method, params) = match step {
-            Step::Stage { tag, hash, blocks } => {
+            Step::Stage { key, hash, blocks } => {
                 let total = blocks.len();
-                let put = sync.put.clone().filter(|p| p.tag == tag && p.hash == hash);
+                let put = sync.put.clone().filter(|p| p.key == key && p.hash == hash);
                 if total > INLINE_BYTES && put.as_ref().is_none_or(|p| p.len < total) {
                     // The next chunk: a new buffer, or more of this one.
                     let done = put.as_ref().map_or(0, |p| p.len);
@@ -568,27 +717,29 @@ impl Play {
                         Some(p) => params["stage"] = json!(p.stage),
                         None => sync.put = None,
                     }
-                    sync.sent = Some(Sent::Put { id, tag, hash });
+                    sync.sent = Some(Sent::Put { id, key, hash });
                     (agent_proto::hot::method::EDIT_STAGE_PUT, params)
                 } else {
                     let buffer = put.filter(|_| total > INLINE_BYTES).map(|p| p.stage);
-                    let mut params = stage_params(tag, &blocks, buffer);
+                    let mut params = stage_params(key, &blocks, buffer);
                     params["epoch"] = json!(epoch);
                     params["confirm_peers"] = json!(confirmed);
-                    sync.sent = Some(Sent::Stage { id, tag, hash });
+                    sync.sent = Some(Sent::Stage { id, key, hash });
                     (agent_proto::hot::method::EDIT_COLLISION_STAGE, params)
                 }
             }
             Step::Commit {
-                tag,
+                key,
                 hash,
                 stage,
                 rebuild,
                 activate,
+                keep_pathfinding,
                 was,
                 file,
+                path,
             } => {
-                let params = json!({
+                let mut params = json!({
                     "epoch": epoch,
                     "confirm_peers": confirmed,
                     "stage": stage,
@@ -596,12 +747,16 @@ impl Play {
                     "activate": activate,
                     "was": pairs_json(&was),
                 });
+                if rebuild && keep_pathfinding {
+                    params["keep_pathfinding"] = json!(true);
+                }
                 sync.sent = Some(Sent::Commit {
                     id,
-                    tag,
+                    key,
                     hash,
                     was,
                     file,
+                    path,
                 });
                 (agent_proto::hot::method::EDIT_COLLISION_COMMIT, params)
             }
@@ -620,10 +775,10 @@ impl Play {
         let sync = &mut self.edits.collision;
         let mut problem: Option<Problem> = None;
         match (sent, result) {
-            (Sent::Put { tag, hash, .. }, Ok(v)) => match (v["stage"].as_u64(), v["len"].as_u64()) {
+            (Sent::Put { key, hash, .. }, Ok(v)) => match (v["stage"].as_u64(), v["len"].as_u64()) {
                 (Some(stage), Some(len)) => {
                     sync.put = Some(Put {
-                        tag,
+                        key,
                         hash,
                         stage,
                         len: len as usize,
@@ -631,13 +786,13 @@ impl Play {
                 }
                 _ => problem = Some(("the game returned no stage".to_owned(), false, None)),
             },
-            (Sent::Stage { tag, hash, .. }, Ok(v)) => {
+            (Sent::Stage { key, hash, .. }, Ok(v)) => {
                 // The stage used the buffer up.
                 sync.put = None;
                 match v["stage"].as_u64() {
                     Some(stage) => {
                         sync.staged = Some(Staged {
-                            tag,
+                            key,
                             hash,
                             stage,
                             activation: v["activation"].as_bool().unwrap_or(false),
@@ -648,14 +803,19 @@ impl Play {
             }
             (
                 Sent::Commit {
-                    tag, hash, mut was, file, ..
+                    key,
+                    hash,
+                    mut was,
+                    file,
+                    path,
+                    ..
                 },
                 Ok(v),
             ) => {
                 sync.staged = None;
                 if same_map {
                     was.extend(pairs_of(&v["pairs"]));
-                    sync.held.insert(tag, Held { hash, pairs: was, file });
+                    sync.held.insert(key, Held { path, hash, pairs: was, file });
                 }
             }
             (sent, Err(e)) => {
@@ -664,11 +824,13 @@ impl Play {
                 }
                 let conflict = e.code == agent_proto::code::MISMATCH;
                 let (why, holds) = match sent {
-                    Sent::Commit { tag, mut was, file, .. } if conflict => {
+                    Sent::Commit {
+                        key, mut was, file, path, ..
+                    } if conflict => {
                         was.extend(mismatched(e.data.as_ref()));
                         (
                             "the game holds other collision pairs; change the edit or send again".to_owned(),
-                            Some((tag, was, file)),
+                            Some((key, was, file, path)),
                         )
                     }
                     _ => (

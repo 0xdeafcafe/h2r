@@ -42,7 +42,7 @@ pub(crate) fn plan(mem: &dyn GuestMemory, handles: &[u32]) -> Planned {
         let Some((frame, model, sections)) = native_scene_lists::display_model(mem, handle, LodDetail::Highest, None) else {
             unimplemented!("ui model: object {handle:#x} has no display records");
         };
-        if models.index.get(&(frame.definition as u16)) != Some(&model) {
+        if !models.supports_model(frame.definition, model) {
             unimplemented!("ui model: object {handle:#x}'s render model {model:#x} is not the mounted map's");
         }
         let Some(cover) = covers.get(&TagId(model)) else {

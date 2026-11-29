@@ -466,7 +466,7 @@ fn a_nodraw_role_is_in_the_coll_and_not_the_mode() {
 
 #[test]
 fn a_barrier_has_no_mode() {
-    let def = with(Shape::Block, [128, 16, 128], 0, Materials::All(Material::Clip));
+    let def = PieceDef::barrier();
     let (bytes, installed) = built(std::slice::from_ref(&def));
     let got = &installed[0];
     assert_eq!((got.render, got.dev_render), (None, None));

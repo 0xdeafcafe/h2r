@@ -313,6 +313,20 @@ editor takes the game to hold as `was`; when the game holds others the
 row is marked as a conflict and waits until the edit changes or **Send**
 is pressed again. Undo sends the old bytes. View mode sends nothing.
 
+**Collision.** A geometry edit that compiles a collision BSP again (a
+sculpt stroke on a structure cluster, whose level collision the stroke
+rebuilds, or an edit of a `coll` BSP) goes as a collision swap, not as raw
+entries (`play/collision_sync.rs`; [modeling.md](modeling.md), "In a
+running game"): one `edit.collision.stage` of the BSP's blocks and one
+`edit.collision.commit`, once the edit has held still for 250 ms, so each
+finished stroke or drag is one swap. A Pending row per BSP (`doc`
+`collision`) is **Now**: rays see it on the next tick, and a structure's
+commit asks for the BSP activation, which rebuilds the Havok world and
+finds every object's location again. A sculpt's row adds that AI
+pathfinding follows on a reload. The swap is refused for a structure that
+is not the active one with the activation; there it goes without, and the
+next BSP switch builds its bodies.
+
 The effect of a field is data, not a guess made in the UI: `tags::defs`
 has an `applies` attribute (`frame`, `use`, `creation`) with its
 evidence, as names have theirs, and the table in

@@ -173,6 +173,10 @@ pub enum MeshOp {
     /// Each selected edge replaced by a strip face, its ends cut `width`
     /// along the neighbouring edges.
     Bevel { width: f32 },
+    UvSelectIsland,
+    UvPin { pinned: bool },
+    UvTransform { matrix: [[f32; 3]; 2] },
+    UvProject { projection: crate::Projection },
     SetMaterial { material: u16 },
     /// One sculpt brush stroke (`ops/sculpt.rs`): refines the faces it
     /// reaches, then raises, lowers, smooths, flattens or cuts. It ignores
@@ -309,6 +313,10 @@ impl Mesh {
                 }
                 *self = mesh;
             }
+            MeshOp::UvSelectIsland => self.select_uv_island()?,
+            MeshOp::UvPin { pinned } => self.pin_uv(*pinned)?,
+            MeshOp::UvTransform { matrix } => self.transform_uv(*matrix)?,
+            MeshOp::UvProject { projection } => self.project_uv(*projection)?,
             MeshOp::SetMaterial { material } => {
                 let faces = self.selected_faces();
                 if faces.is_empty() {

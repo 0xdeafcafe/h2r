@@ -1,6 +1,6 @@
 # The game view: the game's picture inside Studio
 
-Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel in attached mode (GV2: the ring's picture of the paired game, `game.status`, `game.snapshot`) and the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, `game.mode`, F5 through `game.start`) the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game, paired, and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots").
+Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel in attached mode (GV2: the ring's picture of the paired game, `game.status`, `game.snapshot`) and the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, `game.mode`, F5 through `game.start`) the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game, paired, and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). The editor's tools work in the panel too, and the panel docks beside the viewport when the own game starts (PM6, "Editing in the panel").
 Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture) and `src/api/game.rs` (`game.status`, `game.snapshot`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `follow`, `OwnGame`), `play/pair.rs` (`Request::StartOwn`, `Request::Follow`, `PanelMode`) and `api/game.rs`; for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `studio::api::tests::game_tests::camera_is_refused_with_no_game_and_follows_the_choice_with_one`, `cli::play_cmd::editor::tests` (the Start gate), `studio::play::tests::the_mirror_follows_the_panel_mode_between_two_games`, `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `studio::api::tests::game_tests` (own status, mode, start and stop), `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
 Switch: none.
 
@@ -228,22 +228,35 @@ Input goes to the own game only, and only while the panel holds it.
 
 ### Editing in the panel
 
-With the Free or Editor camera, the picture is edited like the viewport.
+The own game plays inside Studio's window. When it starts, the Game
+panel joins the viewport's dock node as a tab beside it, in front
+(`layout::GameDock`, `layout::dock_beside` in `ui.rs`'s frame). Dear
+ImGui's settings keep where it is docked; each new start brings it back.
+
+With the Free or Editor camera, the picture is edited like the
+viewport: the viewport's toolbar sits over it, and its tools take the
+picture's presses through the viewport's own code.
 
 ```
- panel pixel ──uv──> Pose::camera(aspect) ──ray──> pick_click ──> selection
- gizmo drag ───────> gizmo_action ─────────> document edit ──> play::sync ──> edit.batch
+ viewport pixel ─uv─> session camera ─┐
+                                      ├─> Pointer {camera, ray, uv} + Press ─> ViewportView::tool_input ─> actions ─> document ─> play::sync ─> edit.batch
+ panel pixel ────uv─> Pose::camera ───┘
+ gizmo drag (either surface) ─> gizmo_action ─> document
 ```
 
 | Part | How |
 |---|---|
 | Camera | `Pose::camera` rebuilds the camera of the pose last sent (`Sync::drawn`) at the picture's aspect: its ray unprojects a pixel, its view and projection place the gizmo |
-| Click | `click_picture` (`ui/game_view.rs`) casts the ray through `viewport::pick_click`, the viewport's own pick: a live object first, else a placement, volume, nav piece or surface. Ctrl/Cmd adds to or takes from the selection |
+| Toolbar | `toolbar::edit_tools` (`ui/toolbar.rs`), the viewport toolbar's own group: Move, Rotate and Scale with local or world axes, grid and angle snapping, **Place** (spawn point, netgame flag, netgame equipment, weapon, equipment, vehicle, scenery, machine, crate), **Draw trigger volume**, Delete, Duplicate and **Show** (the layers). The viewport's toolbar adds its camera, lighting and AI ground controls |
+| Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
+| Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::picture_gizmo` draws the viewport's gizmo over the picture, with its operation, axes and snapping. Each surface has its own ImGuizmo id, and the gesture ends when neither holds a drag |
-| Edits | a drag dispatches the viewport's `gizmo_action` (`GestureSet`, `GestureScale`, `VolumeGesture`). It is the same document edit, so `play::sync` carries it to the game. There is no game method of its own |
+| Modeling | with a Modeling target in edit mode, `tool_input` hands the same `Pointer` and `Press` to `ViewportView::mesh_input` (`viewport/mesh_tool.rs`): click, box and loop selection of its vertices, edges and faces, the component gizmo and the overlay over the picture ([modeling.md](modeling.md), "The tools in the window") |
+| Edits | every tool dispatches the viewport's actions, so it is the same document edit and `play::sync` carries it to the game. There is no game method of its own |
+| Input | captured play keeps priority: while the game holds the input the toolbar is off and no press reaches the tools (`game_view::editable`) |
 
 In Player, and for an attached game, Studio sends no pose, so the
-picture is only shown.
+picture is only shown and its toolbar is off.
 
 ## Interfaces
 

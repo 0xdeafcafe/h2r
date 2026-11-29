@@ -388,3 +388,82 @@ fn a_signed_out_codex_says_to_sign_in() {
     assert!(why.contains("codex login"), "{why}");
     assert!(why.contains("Not logged in"), "{why}");
 }
+
+#[test]
+fn masked_edit_history_accept_and_bitmap_undo() {
+    let t = Temp::new("imagegen-masked");
+    let (mut api, mut app) = textured(&t);
+    fake(&mut app, &t);
+    let original = floor_pixel(&mut api, &mut app, 1, 1);
+    let edit = call(
+        &mut api,
+        &mut app,
+        m::IMAGE_EDIT,
+        json!({"bitmap":"floor","mask":[{"x":1,"y":1,"w":1,"h":1}],"prompt":"paint it blue"}),
+    )["id"].as_u64().unwrap();
+    wait(&mut app, edit);
+
+    let variants = call(&mut api, &mut app, m::IMAGE_VARIATIONS, json!({"bitmap":"floor","n":2}));
+    let ids = variants["ids"].as_array().unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    for id in ids {
+        wait(&mut app, id.as_u64().unwrap());
+        let r = call(&mut api, &mut app, m::IMAGE_RESULT, json!({"id":id}));
+        assert_eq!(r["state"], "done", "{r}");
+    }
+    assert_eq!(floor_pixel(&mut api, &mut app, 1, 1), original);
+    call(&mut api, &mut app, m::IMAGE_ACCEPT, json!({"id":edit}));
+    for y in 0..4 {
+        for x in 0..4 {
+            let pixel = floor_pixel(&mut api, &mut app, x, y);
+            if (x, y) == (1, 1) {
+                assert_ne!(pixel, original);
+            } else {
+                assert_eq!(pixel, original, "outside the mask at {x},{y}");
+            }
+        }
+    }
+    app.bitmap_action(crate::app::textures::BitmapAction::Undo).unwrap();
+    assert_eq!(floor_pixel(&mut api, &mut app, 1, 1), original);
+    call(&mut api, &mut app, m::IMAGE_ACCEPT, json!({"id":edit}));
+    assert_ne!(floor_pixel(&mut api, &mut app, 1, 1), original);
+}
+
+#[test]
+fn masked_edit_and_variations_validate_parameters_before_starting() {
+    let t = Temp::new("imagegen-invalid-mask");
+    let (mut api, mut app) = textured(&t);
+    fake(&mut app, &t);
+    for mask in [json!(null), json!([]), json!([{"x":0,"y":0,"w":0,"h":1}]), json!("")] {
+        let result = api.call(&mut app, m::IMAGE_EDIT, json!({"bitmap":"floor","prompt":"blue","mask":mask}));
+        assert_eq!(code_of(result), code::INVALID_PARAMS);
+    }
+    for n in [0, 9] {
+        let result = api.call(&mut app, m::IMAGE_VARIATIONS, json!({"bitmap":"floor","n":n}));
+        assert_eq!(code_of(result), code::INVALID_PARAMS);
+    }
+    assert!(app.image_jobs().last().is_none());
+}
+
+#[test]
+fn png_mask_alpha_selects_the_editable_region() {
+    let t = Temp::new("imagegen-png-mask");
+    let (mut api, mut app) = textured(&t);
+    fake(&mut app, &t);
+    let mut pixels = vec![255; 4 * 4 * 4];
+    pixels[(4 + 1) * 4 + 3] = 0;
+    let mask = t.path("mask.png");
+    std::fs::write(&mask, bitmap_edit::encode_png(4, 4, &pixels).unwrap()).unwrap();
+    let job = call(
+        &mut api,
+        &mut app,
+        m::IMAGE_EDIT,
+        json!({"bitmap":"floor","prompt":"paint it blue","mask":mask,"references":[{"bitmap":"floor"}]}),
+    );
+    let id = job["id"].as_u64().unwrap();
+    wait(&mut app, id);
+    call(&mut api, &mut app, m::IMAGE_ACCEPT, json!({"id":id}));
+    assert_ne!(floor_pixel(&mut api, &mut app, 1, 1), "c83c14ff");
+    assert_eq!(floor_pixel(&mut api, &mut app, 2, 1), "c83c14ff");
+}

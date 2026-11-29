@@ -6,8 +6,8 @@
 //! - [`ImageSource`]: what makes the picture. [`codex::CodexCli`] drives
 //!   the Codex CLI on the user's ChatGPT sign-in; [`fake::FakeSource`]
 //!   draws a picture of its own for tests. `H2_IMAGEGEN` picks one
-//!   ([`source_from_env`]). An OpenAI API key source (the key in the
-//!   Keychain, service `openai`) plugs in as another implementation.
+//!   ([`source_from_env`]). [`openai::OpenAi`] uses the key in the
+//!   Keychain, service `openai`.
 //! - [`ImageGen`]: the jobs. A generation takes minutes, so
 //!   [`ImageGen::start`] runs it on a thread of its own and answers with
 //!   an id at once; [`ImageGen::poll`] collects what finished. A job
@@ -25,7 +25,9 @@ use serde_json::{Value, json};
 use tags::PixelFormat;
 
 pub mod codex;
+pub mod edit;
 pub mod fake;
+pub mod openai;
 pub mod fit;
 
 #[cfg(test)]
@@ -33,8 +35,7 @@ pub(crate) mod tests;
 
 pub use fit::Alpha;
 
-/// The environment variable that picks the image source: `codex` (the
-/// default) or `fake`.
+/// The environment variable that picks the image source.
 pub const SOURCE_ENV: &str = "H2_IMAGEGEN";
 
 /// Jobs kept for `image.result`.
@@ -43,6 +44,7 @@ pub const KEEP: usize = 16;
 /// What an [`ImageSource`] is asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GenRequest {
+    pub edit: Option<EditFiles>,
     /// The whole prompt: the user's words and the slot's needs
     /// ([`compose_prompt`]).
     pub prompt: String,
@@ -53,6 +55,13 @@ pub struct GenRequest {
     pub size: Option<(u32, u32)>,
     /// A directory of the job's own the source may write into.
     pub work_dir: PathBuf,
+}
+
+/// Input pixels and an equal-sized PNG mask (transparent means editable).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditFiles {
+    pub image: PathBuf,
+    pub mask: PathBuf,
 }
 
 /// What a source made.
@@ -119,10 +128,12 @@ pub trait ImageSource: Send + Sync {
     fn generate(&self, req: &GenRequest) -> Result<Generated, GenError>;
 }
 
-/// The source `H2_IMAGEGEN` names: `fake`, else the Codex CLI.
+/// An explicit source takes precedence over Keychain discovery.
 pub fn source_from_env() -> Arc<dyn ImageSource> {
     match std::env::var(SOURCE_ENV).as_deref() {
         Ok("fake") => Arc::new(fake::FakeSource::new()),
+        Ok("openai") => Arc::new(openai::OpenAi::default()),
+        Err(_) if openai::key_present() => Arc::new(openai::OpenAi::default()),
         _ => Arc::new(codex::CodexCli::default()),
     }
 }
@@ -185,6 +196,8 @@ impl Reference {
 /// One generation, as asked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spec {
+    pub edit: Option<EditFiles>,
+    pub tile: bool,
     /// The user's words.
     pub prompt: String,
     pub references: Vec<Reference>,
@@ -215,6 +228,10 @@ impl Spec {
 /// the references are meant.
 pub fn compose_prompt(spec: &Spec) -> String {
     let mut out = spec.prompt.trim().to_owned();
+    if spec.edit.is_some() {
+        out.push_str("\n\nEdit the first image in place. Keep its framing, scale and alpha. Use additional reference pictures only for style.");
+        return out;
+    }
     match spec.references.len() {
         0 => {}
         1 => out.push_str(
@@ -325,6 +342,7 @@ impl Job {
             "slot": self.spec.slot.as_ref().map(Slot::json),
             "size": self.spec.target().map(|(w, h)| json!([w, h])),
             "dir": self.dir.display().to_string(),
+            "edit": self.spec.edit.as_ref().map(|e| json!({"image": e.image, "mask": e.mask, "tile": self.spec.tile})),
             "from": self.spec.from,
             "applied": self.applied.is_some(),
             "accepted": self.accepted.as_ref().map(|p| p.iter().map(|p| p.display().to_string()).collect::<Vec<_>>()),
@@ -367,6 +385,7 @@ impl Job {
             "references": self.spec.references.iter().map(Reference::json).collect::<Vec<_>>(),
             "slot": self.spec.slot.as_ref().map(Slot::json),
             "alpha": o.map(|o| o.alpha.name()),
+            "edit": self.spec.edit.as_ref().map(|e| json!({"image": e.image, "mask": e.mask, "tile": self.spec.tile})),
             "from": self.spec.from,
             "studio_job": self.id,
             "recorded_unix": created,
@@ -457,6 +476,11 @@ impl ImageGen {
                 busy.id
             ));
         }
+        self.start_member(spec)
+    }
+
+    /// Starts a member of an already admitted variation batch.
+    pub(crate) fn start_member(&mut self, spec: Spec) -> Result<u64, String> {
         if spec.prompt.trim().is_empty() {
             return Err("the prompt is empty".into());
         }
@@ -539,6 +563,7 @@ impl ImageGen {
 fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path) -> Result<Outcome, GenError> {
     let sent_prompt = compose_prompt(spec);
     let req = GenRequest {
+        edit: spec.edit.clone(),
         prompt: sent_prompt.clone(),
         references: spec.references.iter().map(|r| r.path.clone()).collect(),
         size: spec.target(),
@@ -554,7 +579,7 @@ fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path) -> Result<Outcome, Gen
     if made.png != raw {
         std::fs::write(&raw, &bytes).map_err(|e| GenError::Failed(format!("{}: {e}", raw.display())))?;
     }
-    let fitted = match spec.target() {
+    let mut fitted = match spec.target() {
         Some((w, h)) => fit::fit(
             &rgba,
             sw,
@@ -572,6 +597,9 @@ fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path) -> Result<Outcome, Gen
             alpha: Alpha::Image,
         },
     };
+    if let Some(files) = &spec.edit {
+        edit::composite(&mut fitted, files, spec.tile).map_err(GenError::Failed)?;
+    }
     let png = bitmap_edit::encode_png(fitted.width, fitted.height, &fitted.rgba)
         .map_err(|e| GenError::Failed(e.to_string()))?;
     let fitted_path = dir.join("fitted.png");

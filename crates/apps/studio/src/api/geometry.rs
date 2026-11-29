@@ -18,6 +18,8 @@ use crate::App;
 use crate::app::modeling::ModelAction;
 use crate::app::{Action, Refused};
 
+#[path = "mesh.rs"]
+mod mesh;
 mod physics;
 
 /// The Modeling tool's provider.
@@ -44,6 +46,9 @@ const fn def(
 /// `target` is `kind:tag:index` (`cluster:e1000004:0`, `instance_def:…`,
 /// `mode_section:…`, `coll_bsp:…`); the target in edit mode otherwise.
 const METHODS: &[MethodDef] = &[
+    mesh::GET,
+    mesh::TRANSFORM,
+    mesh::PROJECT,
     physics::SHAPES,
     physics::SET,
     def(
@@ -231,6 +236,7 @@ fn summary(app: &App, t: Target) -> Value {
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     app.sync_modeling();
     match method {
+        m::MESH_UV_GET | m::MESH_UV_PROJECT | m::MESH_UV_TRANSFORM => mesh::call(app, method, p),
         m::MODEL_PHYSICS_SHAPES | m::MODEL_PHYSICS_SET => physics::call(app, method, p),
         m::GEOMETRY_LIST => {
             let model = match p.opt_str("model")? {

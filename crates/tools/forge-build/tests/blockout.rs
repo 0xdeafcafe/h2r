@@ -163,7 +163,7 @@ fn with_headroom_set_low_the_kit_cuts_in_the_pages_order() {
         .unwrap()
         .report;
     assert!(free.cut.is_empty() && !free.dev_set_cut);
-    assert_eq!(free.rows.len(), 1 + STARTER.len());
+    assert_eq!(free.rows.len(), 2 + STARTER.len());
     assert!(free.dev_set.tag_memory > 0);
     let starters: Vec<String> = free.rows[1..].iter().map(|r| r.name.clone()).collect();
 
@@ -226,6 +226,6 @@ fn a_barrier_alone_lets_the_kit_cut_its_dev_set() {
         .unwrap()
         .report;
     assert!(report.dev_set_cut);
-    assert_eq!(report.cut.len(), STARTER.len());
+    assert_eq!(report.cut.len(), STARTER.len() + 1);
     assert_eq!(report.rows, alone.rows);
 }

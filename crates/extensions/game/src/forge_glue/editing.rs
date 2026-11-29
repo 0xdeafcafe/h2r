@@ -14,6 +14,7 @@ use forge::{BlockKind, Linkable, OpId, PaletteItem, Session, Thing, ThingKind};
 use forge_doc::{ActiveLink, Endpoint, Entry, Link as DocLink, LogHead, Op, Sha256};
 use serde_json::{Value, json};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Arc, atomic::Ordering, mpsc},
 };
@@ -42,10 +43,15 @@ enum After {
     Shared(Vec<forge::net::Stamped>),
     Load(String),
     Proposal(mpsc::Sender<Result<Entry, String>>),
+    ProposalBatch {
+        start: usize,
+        reply: mpsc::Sender<Result<Vec<Entry>, String>>,
+    },
     /// An edit that leaves the tool's state as it is.
     Edited,
     /// The world brought to the document after a reload.
     Reopened,
+    DevView(BTreeSet<String>),
 }
 
 struct Pending {
@@ -105,6 +111,7 @@ const FLY_DISTANCE: f32 = 5.;
 pub(super) struct Editor {
     pub session: Arc<Session>,
     tags: Arc<[u32]>,
+    piece_tags: Arc<BTreeMap<String, u32>>,
     walls: Vec<bots::los::Walls>,
     bsp: Option<usize>,
     guard: Guard,
@@ -128,6 +135,7 @@ pub(super) struct Editor {
     area: Option<area::Draft>,
     /// Dev view is on (`forge.blockout.dev_view`, docs/game/forge-blockout.md).
     dev_view: bool,
+    dev_models: super::dev_view::DevView,
     /// The map's surfaces the Material picker lists after Dev, as shader
     /// paths (`content_kit::blockout::palette::survey`); empty until a survey is read.
     surfaces: Vec<String>,
@@ -169,7 +177,7 @@ pub(super) struct Editor {
     /// The map's palette entries the Objects palette leaves out, with why.
     refused: Vec<String>,
     /// The map's item collections that hold a weapon (`forge_map::Opened::armed`).
-    armed: Arc<std::collections::BTreeSet<String>>,
+    armed: Arc<BTreeSet<String>>,
     /// Set in a shared session (docs/game/forge-design.md, F5).
     net: Option<net::Net>,
     /// A film's edit records handed over and not yet applied, in film
@@ -246,10 +254,12 @@ impl Editor {
         let saved_head = opened.session.head();
         let map_name = opened.session.document().title.clone();
         let wave_presets = screens::waves::presets(&opened.session.document().base.map);
-        let tool = Tool::with_extents(opened.extents.into());
+        let tool = Tool::with_extents(opened.extents.clone().into());
         let enter_at_start = crate::lobby_start::mode() == crate::lobby_start::Mode::Forge;
+        let piece_tags = Arc::new(piece_tags(&opened));
         Self {
             session: Arc::new(opened.session),
+            piece_tags,
             tags: opened.tags.into(),
             walls: opened.walls,
             bsp: None,
@@ -272,6 +282,7 @@ impl Editor {
             coordinates: None,
             area: None,
             dev_view: false,
+            dev_models: super::dev_view::DevView::new(&opened.names),
             surfaces: Vec::new(),
             setting_writes: Vec::new(),
             notice: None,
@@ -422,9 +433,22 @@ impl Editor {
         mut live: impl FnMut(BlockKind, u32) -> Option<u32>,
         tick: u32,
     ) -> Result<Self, (String, Opened)> {
-        if opened.session.palette() != self.session.palette() {
+        let regular = |item: &&PaletteItem| !forge::piece::is_piece_item(item);
+        if !opened.session.palette().iter().filter(regular)
+            .eq(self.session.palette().iter().filter(regular))
+        {
             return Err(("The rebuilt map's palette is not the session's.".into(), opened));
         }
+        // Document palette indices stay anchored to the original map.
+        // The rebuilt definitions are resolved separately by their paths.
+        let loaded_tags: BTreeMap<_, _> = opened.session.palette().iter()
+            .zip(&opened.tags)
+            .map(|(item, &datum)| ((item.block, &item.tag.group, &item.tag.path), datum))
+            .collect();
+        let tags: Vec<_> = self.session.palette().iter().map(|item| {
+            loaded_tags.get(&(item.block, &item.tag.group, &item.tag.path))
+                .copied().unwrap_or(u32::MAX)
+        }).collect();
         let baked = match self.session.baked_objects(&copy.built) {
             Ok(baked) => baked,
             Err(why) => return Err((why, opened)),
@@ -442,7 +466,9 @@ impl Editor {
             return Err((why, opened));
         }
         self.session = Arc::new(session);
-        self.tags = opened.tags.into();
+        self.piece_tags = Arc::new(piece_tags(&opened));
+        self.tags = tags.into();
+        self.dev_models = super::dev_view::DevView::new(&opened.names);
         self.bodies = opened.bodies;
         // The reload made a new world with no body in it: the player is
         // back in a biped, and goes back into the body once spawned.
@@ -1652,8 +1678,11 @@ impl Editor {
             &self.session,
             &self.calls,
             self.guard,
-            |tag| resolve(&self.session, &self.tags, tag),
-            edit,
+            |tag| resolve(&self.session, &self.tags, &self.piece_tags, tag),
+            |session, world| {
+                world.set_loaded_pieces(loaded_piece_names(&self.piece_tags));
+                edit(session, world)
+            },
         )?;
         self.pending = Some(Pending { edit, after });
         Ok(())
@@ -1671,6 +1700,19 @@ impl Editor {
         let (tx, rx) = mpsc::channel();
         self.stage(After::Proposal(tx), |s, w| {
             s.propose(w, tick, op, was).map(|_| ())
+        })?;
+        Ok(rx)
+    }
+
+    pub fn propose_batch(
+        &mut self,
+        tick: u32,
+        ops: Vec<Op>,
+    ) -> Result<local_api::BatchReply, String> {
+        let (reply, rx) = mpsc::channel();
+        let start = self.session.log().len();
+        self.stage(After::ProposalBatch { start, reply }, |s, w| {
+            s.propose_batch(w, tick, ops)
         })?;
         Ok(rx)
     }
@@ -1704,12 +1746,16 @@ impl Editor {
                         }
                     }
                     After::Area => self.area = None,
-                    After::Edited | After::Reopened => {}
+                    After::Edited | After::Reopened | After::DevView(_) => {}
                     After::Load(name) => {
                         self.area = None;
                         self.notice = Some((flows::loaded(&name), tick));
                         self.filename = Some(name);
                         self.saved_head = self.session.head();
+                        self.tool.clear_selection();
+                    }
+                    After::ProposalBatch { start, reply } => {
+                        let _ = reply.send(Ok(self.session.log()[start..].to_vec()));
                         self.tool.clear_selection();
                     }
                     After::Proposal(reply) => {
@@ -1725,10 +1771,33 @@ impl Editor {
                 }
             }
             Err(reason) => {
-                if let After::Proposal(reply) = after {
-                    let _ = reply.send(Err(reason.clone()));
+                match after {
+                    After::Proposal(reply) => { let _ = reply.send(Err(reason.clone())); }
+                    After::ProposalBatch { reply, .. } => { let _ = reply.send(Err(reason.clone())); }
+                    After::DevView(paths) => self.dev_models.respawn.extend(paths),
+                    _ => {}
                 }
                 self.refuse(reason, tick);
+            }
+        }
+    }
+
+    pub(super) fn apply_dev_view(&mut self, guest: &mut runtime::Guest, tick: u32) {
+        if self.busy() || !self.dev_models.needs_apply(self.dev_view) {
+            return;
+        }
+        let mut editor = hot_tags::Editor::new();
+        if let Err(reason) = self.dev_models.apply(guest, &mut editor, self.dev_view) {
+            self.refuse(reason, tick);
+            return;
+        }
+        if !self.dev_models.respawn.is_empty() {
+            let paths = self.dev_models.respawn.clone();
+            match self.stage(After::DevView(paths.clone()), |session, world| {
+                session.respawn_piece_models(world, &paths)
+            }) {
+                Ok(()) => self.dev_models.respawn.clear(),
+                Err(reason) => self.refuse(reason, tick),
             }
         }
     }
@@ -1945,7 +2014,9 @@ impl Editor {
                 Some((o.id, *group, name.clone(), o.frame.position))
             })
             .chain(self.session.pieces().iter().map(|p| {
-                let group = if p.def.shape.is_natural() {
+                let group = if p.def.is_barrier() {
+                    Group::Volumes
+                } else if p.def.shape.is_natural() {
                     Group::Natural
                 } else {
                     Group::Structure
@@ -2479,8 +2550,9 @@ impl Editor {
                     .objects()
                     .iter()
                     .find(|o| o.id == id)
+                    .map(|o| o.frame)
+                    .or_else(|| self.session.piece(Endpoint::Added(id)).map(|p| p.frame))
                     .ok_or("That object is gone.")?
-                    .frame
                     .position;
                 let eye = self.tool.camera.ok_or("The monitor has no view.")?;
                 self.tool.camera = Some(eye.toward(at, FLY_DISTANCE));
@@ -2610,6 +2682,7 @@ impl Editor {
                     Axes::World
                 });
             }
+            Choice::PlaceBarrier => self.tool.select_piece(forge::PieceDef::barrier()),
             Choice::Piece(shape, seed) => {
                 self.tool.select_piece(forge::piece::start(shape, seed));
             }
@@ -3048,10 +3121,11 @@ impl Editor {
     ) -> Result<(), String> {
         // The loaded document is another map's: the test's actors go.
         self.stop_test(tick);
-        let (data, session, tags, calls, guard) = (
+        let (data, session, tags, piece_tags, calls, guard) = (
             self.data.clone(),
             self.session.clone(),
             self.tags.clone(),
+            self.piece_tags.clone(),
             self.calls.clone(),
             self.guard,
         );
@@ -3063,8 +3137,11 @@ impl Editor {
                 &session,
                 &calls,
                 guard,
-                |tag| resolve(&session, &tags, tag),
-                |s, w| s.load_variant(w, tick, doc),
+                |tag| resolve(&session, &tags, &piece_tags, tag),
+                |s, w| {
+                    w.set_loaded_pieces(loaded_piece_names(&piece_tags));
+                    s.load_variant(w, tick, doc)
+                },
             )?;
             Ok(FileResult::Loaded(Pending {
                 edit,
@@ -3161,12 +3238,36 @@ fn thing_name(thing: &Thing) -> String {
         })
 }
 
-fn resolve(session: &Session, tags: &[u32], tag: &forge::TagKey) -> Result<u32, String> {
+fn piece_tags(opened: &Opened) -> BTreeMap<String, u32> {
+    opened.session.palette().iter().zip(&opened.tags)
+        .filter(|(item, _)| forge::piece::is_piece_item(item))
+        .map(|(item, &datum)| (item.tag.path.clone(), datum))
+        .collect()
+}
+
+fn loaded_piece_names(
+    tags: &BTreeMap<String, u32>,
+) -> BTreeSet<String> {
+    tags.keys().filter_map(|path| path.rsplit('\\').next().map(str::to_owned)).collect()
+}
+
+fn resolve(
+    session: &Session,
+    tags: &[u32],
+    pieces: &BTreeMap<String, u32>,
+    tag: &forge::TagKey,
+) -> Result<u32, String> {
+    if tag.group == forge_doc::PIECE_GROUP
+        && let Some(&datum) = pieces.get(&tag.path)
+    {
+        return Ok(datum);
+    }
     session
         .palette()
         .iter()
         .position(|p| p.tag == *tag)
         .and_then(|i| tags.get(i).copied())
+        .filter(|datum| *datum != u32::MAX)
         .ok_or_else(|| format!("The map has no {} tag named {}.", tag.group, tag.path))
 }
 

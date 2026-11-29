@@ -172,6 +172,8 @@ fn slot(format: tags::PixelFormat) -> Slot {
 
 fn spec(prompt: &str, refs: usize, slot: Option<Slot>) -> Spec {
     Spec {
+        edit: None,
+        tile: false,
         prompt: prompt.into(),
         references: (0..refs)
             .map(|i| Reference {
@@ -209,6 +211,7 @@ fn the_fake_draws_the_same_picture_for_the_same_prompt() {
     let t = Temp::new("fake");
     let f = FakeSource::new();
     let req = GenRequest {
+        edit: None,
         prompt: "a star".into(),
         references: Vec::new(),
         size: Some((4, 4)),
@@ -341,6 +344,7 @@ fn failures_are_sorted_by_what_the_user_does_next() {
 #[test]
 fn the_exec_call_puts_the_images_first_and_the_prompt_on_stdin() {
     let req = GenRequest {
+        edit: None,
         prompt: "a star".into(),
         references: vec![PathBuf::from("/a.png"), PathBuf::from("/b.png")],
         size: Some((40, 40)),
@@ -395,6 +399,7 @@ fn a_missing_codex_is_named_with_how_to_get_it() {
         ..CodexCli::default()
     };
     let req = GenRequest {
+        edit: None,
         prompt: "x".into(),
         references: Vec::new(),
         size: None,
@@ -418,6 +423,7 @@ fn a_signed_out_codex_is_named_before_any_run() {
         ..CodexCli::default()
     };
     let req = GenRequest {
+        edit: None,
         prompt: "x".into(),
         references: Vec::new(),
         size: None,
@@ -454,6 +460,7 @@ fn a_codex_run_is_driven_and_its_picture_taken() {
         ..CodexCli::default()
     };
     let req = GenRequest {
+        edit: None,
         prompt: "a star".into(),
         references: vec![reference.clone()],
         size: Some((40, 40)),
@@ -491,6 +498,7 @@ fn a_codex_run_out_of_allowance_says_so() {
     let work = t.path("job");
     std::fs::create_dir_all(&work).unwrap();
     let req = GenRequest {
+        edit: None,
         prompt: "a star".into(),
         references: Vec::new(),
         size: None,
@@ -499,4 +507,41 @@ fn a_codex_run_out_of_allowance_says_so() {
     let e = cli.generate(&req).unwrap_err();
     assert_eq!(e.kind(), "quota");
     assert!(e.message().contains("usage limit"), "{e}");
+}
+
+#[test]
+fn an_edit_preserves_pixels_outside_its_mask_after_fit() {
+    let t = Temp::new("fitted-edit");
+    let input = t.path("input.png");
+    let base = [19, 25, 31, 200].repeat(16);
+    std::fs::write(&input, bitmap_edit::encode_png(4, 4, &base).unwrap()).unwrap();
+    let mut spec = spec("replace a single pixel", 0, None);
+    spec.size = Some((4, 4));
+    spec.edit = Some(edit::prepare(&t.0, &input, edit::EditMask::Rects(vec![[1, 1, 1, 1]])).unwrap());
+    let outcome = run(&FakeSource::new(), &spec, &t.0).unwrap();
+    assert_eq!(outcome.raw_size, (64, 64));
+    let (_, _, pixels) = bitmap_edit::decode_png(&std::fs::read(outcome.fitted).unwrap()).unwrap();
+    for (index, (original, result)) in base.chunks_exact(4).zip(pixels.chunks_exact(4)).enumerate() {
+        assert_eq!(original != result, index == 5);
+    }
+}
+
+#[test]
+fn tileable_mask_repairs_wrapped_edges_and_restores_odd_sized_interior() {
+    let t = Temp::new("seam-edit");
+    let input = t.path("input.png");
+    let (w, h) = (9, 7);
+    let base: Vec<_> = (0..w*h).flat_map(|i| [i as u8, 2, 3, 255]).collect();
+    std::fs::write(&input, bitmap_edit::encode_png(w,h,&base).unwrap()).unwrap();
+    let files = edit::prepare(&t.0, &input, edit::EditMask::Tile).unwrap();
+    let replacement = [245,17,1,255];
+    let mut fit = super::fit::Fitted {width:w,height:h,rgba: replacement.repeat((w*h) as usize),alpha:Alpha::Image};
+    edit::composite(&mut fit,&files,true).unwrap();
+    for y in 0..h {
+        for x in 0..w {
+            let i=((y*w+x)*4) as usize;
+            let expected = if x==0 || y==0 || x==w-1 || y==h-1 { &replacement[..] } else { &base[i..i+4] };
+            assert_eq!(&fit.rgba[i..i+4],expected);
+        }
+    }
 }

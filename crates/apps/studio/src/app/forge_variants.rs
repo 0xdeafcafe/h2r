@@ -23,6 +23,8 @@
 //! was opened from when it is the target's, else a new one. Studio never
 //! writes the store's files; the game lists a package's variants with the
 //! ones saved there.
+mod prefabs;
+
 use std::path::{Path, PathBuf};
 
 use ::workspace::GameSet;
@@ -496,22 +498,12 @@ fn position(at: [f32; 3]) -> Result<FieldValue, String> {
 }
 
 /// Place `item` in `block` at `at`: a `Placement::Add` op with the
-/// palette index and the position written. Returns the op, as the own
+/// tag and position written. Returns the op, as the own
 /// game is sent it.
 pub fn place(doc: &mut ForgeDoc, block: BlockKind, item: ForgeTag, at: [f32; 3]) -> Result<Op, String> {
     let op = Op {
         id: next_op_id(doc),
-        edit: Edit::Placement(Placement::Add {
-            block,
-            like: None,
-            fields: vec![
-                forge_doc::FieldWrite {
-                    field: "palette index".into(),
-                    value: FieldValue::Tag(Some(item)),
-                },
-                forge_doc::FieldWrite { field: "position".into(), value: position(at)? },
-            ],
-        }),
+        edit: prefabs::add(block, item, at, None)?,
     };
     append(doc, op)
 }
@@ -706,6 +698,8 @@ pub struct Open {
     redo: Vec<ForgeDoc>,
     /// The entry the window shows the fields of ([`target_text`]).
     pub selected: Option<String>,
+    /// Ordered members of the palette selection, pivot first.
+    pub selection: Vec<String>,
 }
 
 impl Open {
@@ -721,6 +715,7 @@ impl Open {
             undo: Vec::new(),
             redo: Vec::new(),
             selected: None,
+            selection: Vec::new(),
         }
     }
 
@@ -806,6 +801,7 @@ pub enum ForgeAction {
     Save,
     /// Show an entry's fields.
     Select(Option<String>),
+    ToggleSelection(String),
     /// Place a palette item: a `Placement::Add` op. Sent to the own game
     /// in Forge as `forge.propose` (docs/editor/game-view.md, "Forge in
     /// the own game").
@@ -828,6 +824,8 @@ pub enum ForgeAction {
 /// The Forge variant document's state.
 #[derive(Default)]
 pub struct ForgeVariants {
+    /// The palette choice awaiting a surface click, scoped to its document.
+    pub armed: Option<(String, Value)>,
     pub open: Option<Open>,
     /// The own game's Forge session as its last `forge.things` answered.
     pub live: LiveThings,
@@ -1056,7 +1054,21 @@ impl App {
             return self.error("no Forge variant is open (shell.open {asset: forge:<map>:<file>})");
         };
         match action {
-            ForgeAction::Select(target) => open.selected = target,
+            ForgeAction::Select(target) => {
+                open.selection.clear();
+                open.selected = target;
+            }
+            ForgeAction::ToggleSelection(target) => {
+                if open.selection.is_empty() {
+                    open.selection.extend(open.selected.clone());
+                }
+                if open.selection.contains(&target) {
+                    open.selection.retain(|t| t != &target);
+                } else {
+                    open.selection.push(target);
+                }
+                open.selected = open.selection.last().cloned();
+            }
             ForgeAction::Set { target, field, value } => {
                 let before = open.doc.clone();
                 let done = parse_target(&target)

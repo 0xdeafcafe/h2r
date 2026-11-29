@@ -314,10 +314,12 @@ the next activation, and the old extents stay allocated until then.
 | `rebuild` | surfaces moved or deleted: indices change | always: the structure activation below, which rebuilds the Havok world over the structure and finds every object's location again | after a hitch of one activation; players and their state stay, as across a campaign switch |
 
 The editor sends `append` unless an indexed block shrinks, and asks for
-`activate: true` whenever the stage's reply says the game has an
-activation, so Havok bodies match the collision the rays see. Each
-activated commit costs one activation's hitch; the editor commits once
-per edit it sends, not per mouse event.
+`activate: true` on a structure whenever the stage's reply offers it (the
+game has an activation and the structure is the active one), so Havok
+bodies match the collision the rays see. Each activated commit costs one
+activation's hitch; the editor stages once the documents have held still
+for 250 ms (`collision_sync::QUIET`), so a drag or a run of strokes is one
+commit, not one per mouse event.
 
 The activation is a seam the game installs (`hot::collision::Activation`,
 `Agent::set_collision_activation`). `BSP_SWITCH` (`0x11c1b0`, stdcall
@@ -369,7 +371,10 @@ them all valid. `rebuild` relies on the switch to refresh the first two;
 pathfinding would have to be regenerated (`pathfind::generate`) and moved
 in the same commit. A stage does not take pathfinding (its blocks hold
 absolute pointers and no encoder exists), so a `rebuild` of a structure
-with pathfinding is refused.
+with pathfinding is refused unless the commit says `keep_pathfinding`.
+Studio says it for a sculpt: the game keeps the file's pathfinding, which
+names surfaces of the old BSP, until the map is reloaded with the saved
+one (the Pending row says so).
 
 - **Collision models (`coll`).** The same stage and commit on one
   permutation's BSP. Ray and sweep tests read the tag each query, so
@@ -675,7 +680,10 @@ reads the new bytes and writes its own copy at the same boundary.
   save wrote; pixel edits are not in the copy.
 - `play/collision_sync.rs` diffs `Modeling::level_collision` (one
   `geometry_edit::level_collision::LevelEdit` per structure, set through
-  `App::set_level_collision`) against what the game was last committed:
+  `App::set_level_collision`) and the geometry session's collision
+  (`GeometrySession::live_collision`: a sculpted structure's rebuilt
+  level, an edited `coll` BSP compiled again) against what the game was
+  last committed, per BSP:
   one stage of the blocks `LevelEdit::stage` makes, then one commit naming
   the pairs the game holds as `was`, `append` unless an indexed block
   shrinks, else `rebuild`. A structure the documents no longer change
@@ -724,6 +732,7 @@ reads the new bytes and writes its own copy at the same boundary.
 | Netgame flag | `world.placement.edit` | next game | |
 | Add a solid to level collision | stage, commit `append` with activation | rays and bodies after one structure activation, on every commit | reload if the arena is full |
 | Move or delete level collision | commit `rebuild` | after one structure activation | reload on retail maps |
+| Sculpt a structure cluster | `raw` for the mesh; stage, commit for its rebuilt level collision, `keep_pathfinding`; portal `writes` | rays and bodies after one structure activation | AI pathfinding on reload |
 | `coll` BSP | stage, commit | bullets next tick, bodies on respawn | |
 | `phmo` primitive | `writes` | on respawn | |
 | Paint pixels, same size and format | `raw` | next frame; native copies (world, lightmap pages, fog, water, layers, objects, first person, lights, decorators) after their refresh | |

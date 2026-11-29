@@ -133,17 +133,20 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
             let mut edited = false;
             for thing in &rows {
                 let target = target_text(thing.target);
-                let selected = open.selected.as_deref() == Some(target.as_str());
+                let focused = open.selected.as_deref() == Some(target.as_str());
+                let selected = focused || open.selection.contains(&target);
                 if ui
                     .selectable_config(format!("{}##forge-thing-{target}", row_label(thing)))
                     .selected(selected)
                     .build()
                 {
-                    actions.push(Action::Forge(ForgeAction::Select(
-                        (!selected).then(|| target.clone()),
-                    )));
+                    actions.push(Action::Forge(if ui.io().key_ctrl() || ui.io().key_super() {
+                        ForgeAction::ToggleSelection(target.clone())
+                    } else {
+                        ForgeAction::Select((!focused || !open.selection.is_empty()).then(|| target.clone()))
+                    }));
                 }
-                if !selected {
+                if !focused {
                     continue;
                 }
                 ui.indent();

@@ -267,6 +267,23 @@ block's objects have a group (`Group::of_block`).
   - A game with no map builder (`map_variant::install`) has no kit start:
     Forge runs on the map as it is.
 
+## Studio palette
+
+Open a Forge variant in Studio and choose a palette entry. Search by name
+or tag path, or pick Weapons, Vehicles, Scenery, Blockout or Prefabs.
+Click a surface in the map viewport or in the own game's Forge view to
+place the entry at the hit position. A click into empty space leaves the
+document alone.
+
+Ctrl-click or Command-click object rows to extend the selection. The first
+object is the pivot for **Save selection as prefab**.
+Studio writes the relative poses to `<data>/forge/prefabs/*.h2prefab`.
+
+Placing a prefab puts its pivot at the hit and adds its parts in one
+document undo step. With the own game running in Forge, Studio sends
+the whole placement in one `forge.propose` request. Document undo applies
+to Studio's copy. See the [Studio calls](../editor/agent-api-workspace.md#forge-variants-and-items).
+
 ## Properties
 
 X on the thing aimed at or held. One list page whose rows come from its

@@ -48,6 +48,7 @@ pub struct Session {
     palette: Vec<PaletteItem>,
     budget: usize,
     objects: Vec<PlacedObject>,
+    pub(crate) disabled_barriers: std::collections::BTreeSet<OpId>,
     /// The loaded map's teleporter flags with their own channels.
     teleporters: Vec<Teleporter>,
     /// The loaded map's rows as the session opened them. Shared by every
@@ -126,6 +127,7 @@ impl Session {
             palette,
             budget,
             objects: vec![],
+            disabled_barriers: Default::default(),
             teleporters: vec![],
             base: Arc::default(),
             own: OwnMap::new(),
@@ -1075,6 +1077,22 @@ impl Session {
             .clone())
     }
 
+    /// Admit every op together and retain the whole batch as one undo step.
+    pub fn propose_batch(
+        &mut self,
+        world: &mut impl World,
+        tick: u32,
+        ops: Vec<Op>,
+    ) -> Result<(), String> {
+        if self.shared.is_some() {
+            return Err("Batch proposals require a local Forge session.".into());
+        }
+        if ops.is_empty() || ops.iter().any(|op| op.edit == Edit::Undo) {
+            return Err("A proposal batch requires one or more forward edits.".into());
+        }
+        self.edit(world, tick, ops, None)
+    }
+
     pub fn undo(&mut self, world: &mut impl World, tick: u32) -> Result<(), String> {
         if self.shared.is_some() {
             return self.undo_shared();
@@ -1270,7 +1288,7 @@ impl Session {
             .collect()
     }
 
-    fn update_world(
+    pub(crate) fn update_world(
         &mut self,
         world: &mut impl World,
         doc: &ForgeDoc,
@@ -1278,7 +1296,11 @@ impl Session {
     ) -> Result<(), String> {
         let scene = scene::project(doc, &self.limits, &self.palette, self.budget)?;
         let kit_want = self.kit_want(&scene)?;
-        let desired = scene.objects;
+        let mut desired = scene.objects;
+        desired.retain(|o| {
+            !(self.disabled_barriers.contains(&o.id)
+                && o.piece.as_ref().is_some_and(forge_shapes::PieceDef::is_barrier))
+        });
         let own = things::desired(doc, &self.limits.base_counts, &self.base)?;
         // A removed flag's row is inert: no channel is written to it.
         let channels: Vec<_> = self
@@ -1485,7 +1507,11 @@ impl Session {
                 ));
             }
         }
-        self.update_world(world, &doc, false)?;
+        let disabled = std::mem::take(&mut self.disabled_barriers);
+        if let Err(error) = self.update_world(world, &doc, false) {
+            self.disabled_barriers = disabled;
+            return Err(error);
+        }
         self.held = None;
         self.last_id = doc.ops.iter().map(|op| op.id.0).max().unwrap_or(0);
         self.doc = doc;

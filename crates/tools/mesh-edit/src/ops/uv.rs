@@ -1,0 +1,236 @@
+//! Texture coordinates live on loops so adjacent faces may have a seam.
+use crate::{LoopId, Mesh, MeshError, SelectMode, dirty};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Projection {
+    Planar,
+    Box,
+    Cylindrical,
+}
+
+impl Mesh {
+    pub fn uv_selected(&self, l: LoopId) -> bool {
+        let corner = self.l(l);
+        match self.select.mode() {
+            SelectMode::Face => self.select.has_face(corner.f),
+            SelectMode::Vert => self.select.has_vert(corner.v),
+            SelectMode::Edge => {
+                self.select.has_edge(corner.e) || self.select.has_edge(self.loop_edge(corner.prev))
+            }
+        }
+    }
+
+    pub fn uv_pinned(&self, l: LoopId) -> bool {
+        self.l(l).uv_pinned
+    }
+
+    pub(crate) fn pin_uv(&mut self, pinned: bool) -> Result<(), MeshError> {
+        let selected: Vec<_> = self.loop_ids().filter(|&l| self.uv_selected(l)).collect();
+        if selected.is_empty() {
+            return Err(MeshError::NothingSelected);
+        }
+        for l in selected {
+            self.l_mut(l).uv_pinned = pinned;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn select_uv_island(&mut self) -> Result<(), MeshError> {
+        let mut pending: Vec<_> = self
+            .face_ids()
+            .filter(|&f| self.face_loops(f).into_iter().any(|l| self.uv_selected(l)))
+            .collect();
+        if pending.is_empty() {
+            return Err(MeshError::NothingSelected);
+        }
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(f) = pending.pop() {
+            if !visited.insert(f) {
+                continue;
+            }
+            for l in self.face_loops(f) {
+                let n = self.loop_next(l);
+                for other in self.edge_loops(self.loop_edge(l)) {
+                    let next = self.loop_next(other);
+                    let (a, b) = if self.loop_vert(l) == self.loop_vert(other) {
+                        (other, next)
+                    } else {
+                        (next, other)
+                    };
+                    if self.corner(l).uv == self.corner(a).uv
+                        && self.corner(n).uv == self.corner(b).uv
+                        && !visited.contains(&self.loop_face(other))
+                    {
+                        pending.push(self.loop_face(other));
+                    }
+                }
+            }
+        }
+        self.select_only(
+            SelectMode::Face,
+            &[],
+            &[],
+            &visited.into_iter().collect::<Vec<_>>(),
+        );
+        Ok(())
+    }
+
+    fn set_uv(&mut self, l: LoopId, uv: [f32; 2]) {
+        if self.uv_pinned(l) {
+            return;
+        }
+        let c = &mut self.l_mut(l).attrs;
+        if c.uv != uv {
+            c.uv = uv;
+            c.dirty |= dirty::UV;
+        }
+    }
+
+    pub(crate) fn transform_uv(&mut self, matrix: [[f32; 3]; 2]) -> Result<(), MeshError> {
+        let loops: Vec<_> = self.loop_ids().filter(|&l| self.uv_selected(l)).collect();
+        if loops.is_empty() {
+            return Err(MeshError::NothingSelected);
+        }
+        for l in loops {
+            let [u, v] = self.corner(l).uv;
+            self.set_uv(l, matrix.map(|[a, b, t]| a * u + b * v + t));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn project_uv(&mut self, projection: Projection) -> Result<(), MeshError> {
+        let mut any = false;
+        for f in self.face_ids().collect::<Vec<_>>() {
+            let loops = self.face_loops(f);
+            if !loops.iter().any(|&l| self.uv_selected(l)) {
+                continue;
+            }
+            any = true;
+            let normal = self.face_normal(f).map(f32::abs);
+            let mut coords: Vec<_> = loops
+                .iter()
+                .map(|&l| {
+                    let [x, y, z] = self.position(self.loop_vert(l));
+                    match projection {
+                        Projection::Box if normal[0] >= normal[1].max(normal[2]) => [y, z],
+                        Projection::Box if normal[1] >= normal[2] => [x, z],
+                        Projection::Cylindrical => [y.atan2(x) / std::f32::consts::TAU + 0.5, z],
+                        _ => [x, y],
+                    }
+                })
+                .collect();
+            if projection == Projection::Cylindrical {
+                let lo = coords.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+                let hi = coords
+                    .iter()
+                    .map(|p| p[0])
+                    .fold(f32::NEG_INFINITY, f32::max);
+                if hi - lo > 0.5 {
+                    for p in &mut coords {
+                        if p[0] < 0.5 {
+                            p[0] += 1.0;
+                        }
+                    }
+                }
+            }
+            for (l, uv) in loops.into_iter().zip(coords) {
+                if self.uv_selected(l) {
+                    self.set_uv(l, uv);
+                }
+            }
+        }
+        if any {
+            Ok(())
+        } else {
+            Err(MeshError::NothingSelected)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{FaceId, MeshOp, SelectHow, fixtures};
+
+    #[test]
+    fn cube_projections_preserve_neighbouring_corners() {
+        for (projection, expected) in [
+            (Projection::Planar, [-1., -1.]),
+            (Projection::Box, [-1., -1.]),
+            (Projection::Cylindrical, [1.125, -1.]),
+        ] {
+            let mut m = fixtures::cube(2.);
+            m.apply(&MeshOp::Mode {
+                mode: SelectMode::Face,
+            })
+            .unwrap();
+            m.apply(&MeshOp::Select {
+                ids: vec![4],
+                how: SelectHow::Set,
+            })
+            .unwrap();
+            let other = m.face_corners(FaceId(0));
+            m.apply(&MeshOp::UvProject { projection }).unwrap();
+            let corners = m.face_corners(FaceId(4));
+            assert_eq!(corners[0].uv, expected);
+            assert_eq!(
+                corners[1].uv[1],
+                if projection == Projection::Planar {
+                    -1.
+                } else {
+                    1.
+                }
+            );
+            assert_eq!(m.face_corners(FaceId(0)), other);
+        }
+    }
+
+    #[test]
+    fn island_crosses_a_continuous_edge_and_pins_hold() {
+        let mut m = fixtures::grid(2, 1, 1.);
+        m.apply(&MeshOp::Mode {
+            mode: SelectMode::Face,
+        })
+        .unwrap();
+        m.apply(&MeshOp::Select {
+            ids: vec![0],
+            how: SelectHow::Set,
+        })
+        .unwrap();
+        m.apply(&MeshOp::UvPin { pinned: true }).unwrap();
+        m.apply(&MeshOp::UvSelectIsland).unwrap();
+        assert_eq!(m.selection().faces().count(), 2);
+        let before = m.face_corners(FaceId(0));
+        m.apply(&MeshOp::UvTransform {
+            matrix: [[1., 0., 2.], [0., 1., 0.]],
+        })
+        .unwrap();
+        assert_eq!(m.face_corners(FaceId(0)), before);
+        assert_eq!(m.face_corners(FaceId(1))[0].uv, [2.5, 0.]);
+        m.apply(&MeshOp::Select {
+            ids: vec![1],
+            how: SelectHow::Set,
+        })
+        .unwrap();
+        m.apply(&MeshOp::UvSelectIsland).unwrap();
+        assert_eq!(m.selection().faces().count(), 1);
+    }
+
+    #[test]
+    fn uv_transform_round_trip() {
+        let mut m = fixtures::cube(2.);
+        let before = m.face_corners(FaceId(0));
+        m.apply(&MeshOp::SelectAll).unwrap();
+        for matrix in [
+            [[0., -2., 4.], [2., 0., 1.]],
+            [[0., 0.5, -0.5], [-0.5, 0., 2.]],
+        ] {
+            m.apply(&MeshOp::UvTransform { matrix }).unwrap();
+        }
+        for (a, b) in before.iter().zip(m.face_corners(FaceId(0))) {
+            assert_eq!(a.uv, b.uv);
+        }
+    }
+}

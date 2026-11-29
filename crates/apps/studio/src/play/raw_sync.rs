@@ -9,7 +9,7 @@
 //!   it acknowledged, each beside the file's byte under it, and each
 //!   grown section's appended block and the raw pointer the game gave it.
 //! * A **want** is what the documents say the game should hold now:
-//!   `GeometrySession::changes` (each patch with its owner and the file's
+//!   `GeometrySession::changes_live` (each patch with its owner and the file's
 //!   bytes, `geometry_edit::RawWrite::was`) and the painted layers of the
 //!   Textures tool encoded to their images' stored format.
 //! * A **plan** is the difference. A byte the baseline holds and the
@@ -25,6 +25,11 @@
 //! go as one batch: the stream bytes as `raw` and the bounds as `writes`.
 //! Pixels go as `raw` entries per LOD chain; during a stroke only mip 0's
 //! bytes go, and the rebuilt mips at the stroke's end.
+//!
+//! Collision a geometry edit compiles again (an edited `coll` BSP, a
+//! sculpted structure's level collision) is not in the want: it goes as a
+//! collision swap ([`super::collision_sync`]). A sculpted structure's
+//! portals go here, and its pathfinding stays the game's.
 //!
 //! Nothing is sent in View mode: the plan only fills Pending.
 
@@ -447,15 +452,9 @@ fn geometry_want(app: &mut App, want: &mut Want, live: bool) {
         .into_iter()
         .filter(|t| g.class(*t).is_some_and(|c| c != geometry_edit::WriteClass::Unchanged))
         .collect();
-    // A recompiled collision BSP grows blocks in the file; the game's copy
-    // is not patched half way, so the edit waits for a reload.
-    if let Some(t) = edited.iter().find(|t| t.kind == TargetKind::Coll) {
-        want.frozen.geometry = true;
-        let why = "a recompiled collision BSP takes effect on a reload";
-        want.rows.push(reload_row("geometry", t.tag, &t.id(), why));
-        return;
-    }
-    let p = match g.changes() {
+    // A recompiled collision BSP is swapped whole by `collision_sync`, not
+    // patched here: `changes_live` leaves it out.
+    let p = match g.changes_live() {
         Ok(p) => p,
         Err(e) => {
             want.frozen.geometry = true;
@@ -478,6 +477,13 @@ fn geometry_want(app: &mut App, want: &mut Want, live: bool) {
             }
             return;
         }
+    }
+    // A portal polygon that grows is a block the game's copy has no room
+    // for: it follows on a reload, the rest goes now.
+    for b in &p.grown {
+        let tag = edited.first().map_or(TagId(0), |t| t.tag);
+        let why = format!("the {} block grows; it takes effect on a reload", b.name);
+        want.rows.push(reload_row("geometry", tag, &format!("grown:{}:{:#010x}", b.name, b.pair), &why));
     }
     for w in p.raw {
         let owner = Owner::section(w.owner);

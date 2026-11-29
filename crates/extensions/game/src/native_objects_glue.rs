@@ -92,10 +92,20 @@ struct Models {
     lit: Mutex<Option<LitObjects>>,
     /// Definition index to render-model datum, shared across definitions.
     index: HashMap<u16, u32>,
+    /// The Dev view model, selected by the live scene records.
+    dev_models: HashMap<u16, u32>,
     /// Per render model, what the walk checks a part against; a live
     /// edit's refresh replaces a model's ([`refresh_models`]).
     coverage: RwLock<HashMap<TagId, ModelCoverage>>,
     palettes: StagePalettes,
+}
+
+impl Models {
+    fn supports_model(&self, definition: u32, model: u32) -> bool {
+        let definition = definition as u16;
+        self.index.get(&definition) == Some(&model)
+            || self.dev_models.get(&definition) == Some(&model)
+    }
 }
 
 impl Drop for Models {
@@ -848,9 +858,12 @@ fn plan_walk(
             _ => return Err(ObjectWalk::Unsupported),
         };
         let instance = scene.instance(view, InstanceKey(handle)).ok_or(ObjectWalk::Inputs)?;
-        let model = *models.index.get(&(instance.definition as u16)).ok_or(ObjectWalk::Model)?;
+        let model = part.mode;
+        if !models.supports_model(instance.definition, model) {
+            return Err(ObjectWalk::Model);
+        }
         let cover = coverage.get(&TagId(model)).ok_or(ObjectWalk::Model)?;
-        if model != part.mode || instance.nodes.len() != cover.nodes {
+        if instance.nodes.len() != cover.nodes {
             return Err(ObjectWalk::Model);
         }
         if !cover.ranges.get(&(part.key.section, part.key.part)).is_some_and(|range| range.matches(part)) {
@@ -1445,7 +1458,15 @@ fn load_objects(
         }
         return;
     }
+    let blockout_modes: HashMap<_, _> = opened.map.tags().iter()
+        .filter(|tag| tag.group == map::FourCC(*b"mode"))
+        .filter_map(|tag| {
+            let path = tag.name.as_ref().filter(|path| path.starts_with(r"forge\blockout\"))?;
+            Some((path.clone(), tag.id))
+        })
+        .collect();
     let mut index = HashMap::new();
+    let mut dev_models = HashMap::new();
     let mut coverage = HashMap::<TagId, Result<ModelCoverage, String>>::new();
     let mut lit = None;
     let mut refused = 0;
@@ -1466,17 +1487,8 @@ fn load_objects(
             // The geometry read for the first definition of a render model.
             let mut fresh = None;
             let cover = coverage.entry(mode).or_insert_with(|| {
-                let (cpu, cover, geo) = load_model(&mut opened, mode).map_err(|e| e.to_string())?;
+                let (cover, geo) = preload_model(&mut opened, &mut lit, &device, &queue, mode)?;
                 fresh = Some(geo);
-                let lit = lit.get_or_insert_with(|| LitObjects::new(&device));
-                if let Some(texture) = &cpu.normalization {
-                    lit.set_normalization(&device, &queue, texture);
-                }
-                // Model-local geometry and material ranges are validated
-                // before the model counts as resident.
-                if !lit.add_model(&device, &queue, mode.0, cpu.lit) || !lit.has(mode.0) {
-                    return Err("GPU refused the model's programs or textures".into());
-                }
                 Ok(cover)
             }).as_ref().map_err(Clone::clone)?;
             if model.node_count as usize != cover.nodes {
@@ -1492,6 +1504,20 @@ fn load_objects(
             Ok(Some((mode, gpu, all_parts))) => {
                 palette.resolve(definition, palette::Definition::Model { gpu, all_parts });
                 index.insert(definition.0 as u16, mode.0);
+                let twin = opened.map.tag(definition).ok()
+                    .and_then(|tag| tag.name.as_deref())
+                    .and_then(crate::forge_glue::dev_view::dev_model_path)
+                    .and_then(|path| blockout_modes.get(&path).copied())
+                    .filter(|twin| *twin != mode);
+                if let Some(twin) = twin {
+                    let result = coverage.entry(twin).or_insert_with(|| {
+                        preload_model(&mut opened, &mut lit, &device, &queue, twin)
+                            .map(|(cover, _)| cover)
+                    });
+                    if result.is_ok() {
+                        dev_models.insert(definition.0 as u16, twin.0);
+                    }
+                }
             }
             Err(why) => {
                 palette.resolve(definition, palette::Definition::Failed);
@@ -1516,6 +1542,7 @@ fn load_objects(
         lit: Mutex::new(lit),
         coverage: RwLock::new(coverage.into_iter().filter_map(|(mode, result)| Some((mode, result.ok()?))).collect()),
         index,
+        dev_models,
         palettes: opened.decoder.used().clone(),
         sun_models: Some(Arc::new(casters.finish())),
     });
@@ -1682,6 +1709,24 @@ fn log_override_refusal(shader: u32, layer: u8, why: &str) {
 /// uses the live indexed range, and the game never submits kinds 0 or 5.
 fn needs_object_program(part: &tags::geometry::Part) -> bool {
     part.is_drawn() && part.kind != load::PART_TRANSPARENT
+}
+
+fn preload_model(
+    opened: &mut Opened,
+    lit: &mut Option<LitObjects>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mode: TagId,
+) -> Result<(ModelCoverage, RenderModelGeometry), String> {
+    let (cpu, cover, geometry) = load_model(opened, mode).map_err(|error| error.to_string())?;
+    let lit = lit.get_or_insert_with(|| LitObjects::new(device));
+    if let Some(texture) = &cpu.normalization {
+        lit.set_normalization(device, queue, texture);
+    }
+    if !lit.add_model(device, queue, mode.0, cpu.lit) || !lit.has(mode.0) {
+        return Err("GPU refused the model's programs or textures".into());
+    }
+    Ok((cover, geometry))
 }
 
 /// Compile all sections, including runtime-selected damage variants,

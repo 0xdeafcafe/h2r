@@ -9,13 +9,25 @@
 //!    block and MOPP) into new edit arena extents (`hot_tags::arena`).
 //!    Nothing points at them, so a stage touches no byte the game reads.
 //! 2. **Commit** checks every pair's `was`, then writes them all at one
-//!    tick boundary, or none. With `activate` (always for `rebuild`) it
+//!    tick boundary, or none. With `activate` (and for a `rebuild` of the active structure) it
 //!    then runs the game's BSP activation ([`Activation`]) and answers
 //!    after it, so Havok's structure shape is rebuilt over the new blocks.
 //! 3. The arena extents the old pairs named are freed after the next
 //!    activation: until then Havok's shape may still read them. A `coll`
 //!    BSP's are never freed before the map changes, since a live body's
 //!    shape points at them until the object is made again.
+//!
+//! The activation rebuilds the active structure only. A stage of another
+//! structure's BSP (or one of its instanced definitions) answers
+//! `activation: false`, and a commit asking for one is refused: its pairs
+//! are swapped alone, and the next BSP switch to it builds its bodies from
+//! them. A `coll` BSP's stage answers `activation: false` too.
+//!
+//! A `rebuild` renumbers surfaces, which a structure's pathfinding names.
+//! The commit refuses it while the structure has pathfinding, unless it
+//! says `keep_pathfinding`: the game keeps the pathfinding it holds (a
+//! sculpt's save writes it again; an undo puts the file's collision back
+//! under the file's pathfinding).
 //!
 //! A structure commit also hands the new BSP to the debug views
 //! ([`crate::debug_views::CollisionEdits`]), whose collision lines are
@@ -76,6 +88,15 @@ pub mod coll {
     pub const PERMUTATION_SIZE: u32 = 0x14;
     /// A BSP element: a leading word, then the eight pairs.
     pub const BSP_SIZE: u32 = 0x44;
+}
+
+/// Whether `place` is of the active structure (`[0x4e0348]`): a `coll`
+/// BSP never is.
+fn of_active(g: &Guest, place: &Place) -> bool {
+    place.kind != Kind::Coll
+        && g
+            .u32(engine::sim_collision::layout::ACTIVE_STRUCTURE)
+            .is_ok_and(|at| at == place.root)
 }
 
 /// The game's BSP activation: a BSP switch to the active BSP
@@ -621,6 +642,8 @@ pub(super) fn add_methods<S>(
                     (place.slots[n.slot].name.to_owned(), json!({"count": n.count, "address": n.address}))
                 })
                 .collect();
+            // The activation rebuilds the active structure's bodies only.
+            let activation = activation && of_active(g, &place);
             me.staged.insert(
                 id,
                 Staged {
@@ -662,12 +685,16 @@ pub(super) fn add_methods<S>(
             Some("rebuild") => true,
             _ => return Err(invalid("mode: append or rebuild")),
         };
-        let activate = rebuild
-            || match o.get("activate") {
-                None | Some(Value::Null) => false,
-                Some(Value::Bool(b)) => *b,
-                Some(_) => return Err(invalid("activate: true or false")),
-            };
+        let asked = match o.get("activate") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(invalid("activate: true or false")),
+        };
+        let keep_pathfinding = match o.get("keep_pathfinding") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(invalid("keep_pathfinding: true or false")),
+        };
         let was = o
             .get("was")
             .and_then(Value::as_object)
@@ -697,18 +724,29 @@ pub(super) fn add_methods<S>(
             if place != staged.place {
                 return Err(refused("the target's pairs moved since the stage: stage again", json!({"stage": id})));
             }
+            let active = of_active(g, &place);
+            if asked && place.kind != Kind::Coll && !active {
+                return Err(refused(
+                    "the BSP is not of the active structure: the activation rebuilds the active one only; \
+                     commit without activate, and the next BSP switch to it builds its bodies",
+                    json!({"stage": id}),
+                ));
+            }
+            // A rebuild activates, except of a structure that is not active:
+            // no body is built over it.
+            let activate = asked || (rebuild && (place.kind == Kind::Coll || active));
             if activate && lock(&act).is_none() {
                 return Err(refused(
                     "this game has no BSP activation: commit append without activate",
                     json!({"stage": id, "mode": if rebuild { "rebuild" } else { "append" }}),
                 ));
             }
-            if rebuild && place.kind == Kind::Structure {
+            if rebuild && place.kind == Kind::Structure && !keep_pathfinding {
                 let (paths, _) = pair_at(g, place.root + sbsp::PATHFINDING)?;
                 if paths > 0 {
                     return Err(refused(
                         "rebuild changes surface indices and the structure's pathfinding names them; \
-                         the stage did not replace it",
+                         the stage did not replace it (keep_pathfinding keeps it as the game holds it)",
                         json!({"stage": id, "pathfinding": paths}),
                     ));
                 }
@@ -773,7 +811,10 @@ pub(super) fn add_methods<S>(
                     .collect()
             };
             let mode = if rebuild { "rebuild" } else { "append" };
-            let reply = json!({"at": ctx.at, "stage": id, "mode": mode, "pairs": pairs});
+            let mut reply = json!({"at": ctx.at, "stage": id, "mode": mode, "pairs": pairs});
+            if rebuild && keep_pathfinding && place.kind == Kind::Structure {
+                reply["pathfinding"] = json!("kept");
+            }
             if !activate {
                 if place.kind != Kind::Coll {
                     me.retired.extend(retire);
@@ -782,7 +823,6 @@ pub(super) fn add_methods<S>(
                     tell(&listeners_c, g, &place, &staged.bsp);
                     ed_edits.replace(place.tag, staged.bsp);
                 }
-                let mut reply = reply;
                 reply["activated"] = json!(false);
                 reply["freed"] = json!([]);
                 return Ok(reply);

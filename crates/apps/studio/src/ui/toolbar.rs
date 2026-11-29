@@ -7,6 +7,7 @@ use crate::app::{Action, App};
 use crate::camera::{MAX_SPEED, MIN_SPEED};
 use crate::play::{Play, presence::CameraMode};
 use crate::theme::{self, icon};
+use crate::viewport::tools::PLACEABLE;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS, GizmoOp, ViewportView};
 
 pub(super) fn draw(
@@ -19,6 +20,82 @@ pub(super) fn draw(
     let _padding = ui.push_style_var(StyleVar::FramePadding([6.0, 4.0]));
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     ui.dummy([0.0, 2.0]);
+    edit_tools(ui, app, viewport, actions, hint, right);
+    next_group(ui, right, 155.0);
+    ui.group(|| {
+        if button(ui, hint, icon::MAXIMIZE, "Frame map (Home)", false) {
+            actions.push(Action::FrameAll);
+        }
+        ui.same_line();
+        if button(ui, hint, icon::FOCUS, "Frame selection (F)", false) {
+            actions.push(Action::FocusSelected);
+        }
+        ui.same_line();
+        ui.set_next_item_width(76.0);
+        let mut speed = app.fly_speed();
+        if ui
+            .slider_config("##Fly speed", MIN_SPEED, MAX_SPEED)
+            .display_format(dear_imgui_rs::NumericFormat::new("%.1f u/s").expect("a valid float format"))
+            .flags(SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP)
+            .build(&mut speed)
+        {
+            actions.push(Action::SetFlySpeed(speed));
+        }
+        describe(ui, hint, "Fly speed (wheel while flying)");
+    });
+
+    next_group(ui, right, 40.0);
+    let building = app.ground_state() == crate::app::ground::GroundState::Building;
+    if button(ui, hint, icon::FLAG, "Build AI ground", building) {
+        actions.push(Action::BuildGround);
+    }
+
+    next_group(ui, right, 124.0);
+    ui.set_next_item_width(124.0);
+    let mode = app.pairing.camera.mode;
+    if let Some(_combo) = ui.begin_combo("##Camera mode", mode.label()) {
+        for choice in CameraMode::ALL {
+            if ui
+                .selectable_config(choice.label())
+                .selected(choice == mode)
+                .build()
+                && let Err(why) = Play::set_camera_mode(app, choice)
+            {
+                app.error(why);
+            }
+        }
+    }
+    describe(ui, hint, "Viewport camera mode");
+
+    next_group(ui, right, 132.0);
+    ui.set_next_item_width(132.0);
+    if let Some(_combo) = ui.begin_combo("##Lighting", app.lighting.name()) {
+        for choice in scenario_edit::native_view::Lighting::ALL {
+            if ui
+                .selectable_config(choice.name())
+                .selected(choice == app.lighting)
+                .build()
+            {
+                actions.push(Action::SetLighting(choice));
+            }
+        }
+    }
+    describe(ui, hint, "Lighting: what the level is drawn with");
+}
+
+/// The editing tools the viewport and the Game panel's picture share
+/// (docs/editor/game-view.md, "Editing in the panel"): the gizmo's
+/// operation and axes, snapping, placing and drawing, delete and
+/// duplicate, and what is shown. Both surfaces' presses go to the same
+/// [`ViewportView::tool_input`]. `right` is the row's right edge.
+pub(super) fn edit_tools(
+    ui: &Ui,
+    app: &mut App,
+    viewport: &mut ViewportView,
+    actions: &mut Vec<Action>,
+    hint: &mut Option<String>,
+    right: f32,
+) {
     ui.group(|| {
         for (index, (op, glyph, name)) in [
             (GizmoOp::Translate, icon::MOVE, "Move (W)"),
@@ -78,71 +155,70 @@ pub(super) fn draw(
         }
     });
 
-    next_group(ui, right, 155.0);
+    next_group(ui, right, 236.0);
     ui.group(|| {
-        if button(ui, hint, icon::MAXIMIZE, "Frame map (Home)", false) {
-            actions.push(Action::FrameAll);
-        }
+        place_menu(ui, app, viewport, hint);
         ui.same_line();
-        if button(ui, hint, icon::FOCUS, "Frame selection (F)", false) {
-            actions.push(Action::FocusSelected);
-        }
-        ui.same_line();
-        ui.set_next_item_width(76.0);
-        let mut speed = app.fly_speed();
-        if ui
-            .slider_config("##Fly speed", MIN_SPEED, MAX_SPEED)
-            .display_format(dear_imgui_rs::NumericFormat::new("%.1f u/s").expect("a valid float format"))
-            .flags(SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP)
-            .build(&mut speed)
-        {
-            actions.push(Action::SetFlySpeed(speed));
-        }
-        describe(ui, hint, "Fly speed (wheel while flying)");
-    });
-
-    next_group(ui, right, 40.0);
-    let building = app.ground_state() == crate::app::ground::GroundState::Building;
-    if button(ui, hint, icon::FLAG, "Build AI ground", building) {
-        actions.push(Action::BuildGround);
-    }
-
-    next_group(ui, right, 124.0);
-    ui.set_next_item_width(124.0);
-    let mode = app.pairing.camera.mode;
-    if let Some(_combo) = ui.begin_combo("##Camera mode", mode.label()) {
-        for choice in CameraMode::ALL {
-            if ui
-                .selectable_config(choice.label())
-                .selected(choice == mode)
-                .build()
-                && let Err(why) = Play::set_camera_mode(app, choice)
-            {
-                app.error(why);
+        let refusal = app
+            .session
+            .volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger);
+        let off = ui.begin_disabled_with_cond(refusal.is_some());
+        if button(ui, hint, icon::BOX, "Draw trigger volume", viewport.drawing_volume) {
+            if viewport.drawing_volume {
+                viewport.disarm();
+            } else {
+                viewport.arm_volume();
             }
         }
-    }
-    describe(ui, hint, "Viewport camera mode");
+        drop(off);
+        ui.same_line();
+        let any = !app.session.selection().is_empty() || app.session.selected_volume().is_some();
+        let off = ui.begin_disabled_with_cond(!any);
+        if button(ui, hint, icon::TRASH, "Delete (Del)", false) {
+            actions.push(Action::Delete);
+        }
+        drop(off);
+        ui.same_line();
+        let off = ui.begin_disabled_with_cond(app.session.selection().is_empty());
+        if button(ui, hint, icon::COPY, "Duplicate (Ctrl+D)", false) {
+            actions.push(Action::Duplicate);
+        }
+        drop(off);
+    });
 
     next_group(ui, right, 76.0);
     if layers::show_button(ui, app, actions) {
         *hint = Some("Choose what the viewport shows".to_owned());
     }
+}
 
-    next_group(ui, right, 132.0);
-    ui.set_next_item_width(132.0);
-    if let Some(_combo) = ui.begin_combo("##Lighting", app.lighting.name()) {
-        for choice in scenario_edit::native_view::Lighting::ALL {
-            if ui
-                .selectable_config(choice.name())
-                .selected(choice == app.lighting)
-                .build()
-            {
-                actions.push(Action::SetLighting(choice));
+/// The Place menu: arm placing a new entry of a block (a spawn point, a
+/// netgame flag, an object from its palette) at the next click on the
+/// level.
+fn place_menu(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<String>) {
+    let armed = viewport.placing.map(|(kind, _)| kind);
+    let label = PLACEABLE
+        .iter()
+        .find(|(kind, _)| Some(*kind) == armed)
+        .map_or("Place", |(_, name)| name);
+    ui.set_next_item_width(120.0);
+    let tone = armed.is_some().then(|| ui.push_style_color(StyleColor::FrameBg, theme::ACCENT));
+    let combo = ui.begin_combo("##Place", format!("{} {label}", icon::PLUS));
+    drop(tone);
+    if let Some(_combo) = combo {
+        for (kind, name) in PLACEABLE {
+            let refusal = app.session.add_refusal(kind);
+            let off = ui.begin_disabled_with_cond(refusal.is_some());
+            if ui.selectable_config(name).selected(armed == Some(kind)).build() {
+                viewport.arm_place(kind, None);
+            }
+            drop(off);
+            if let Some(why) = refusal {
+                ui.set_item_tooltip(why);
             }
         }
     }
-    describe(ui, hint, "Lighting: what the level is drawn with");
+    describe(ui, hint, "Place at the next click on the level");
 }
 
 fn next_group(ui: &Ui, right: f32, width: f32) {

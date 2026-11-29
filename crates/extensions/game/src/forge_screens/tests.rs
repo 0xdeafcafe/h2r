@@ -1363,7 +1363,9 @@ fn the_object_menu_offers_every_shape_and_each_start_is_in_the_starter_set() {
     let Act::Pick(structure) = &menu.rows[3].act else {
         panic!("a group opens the picker")
     };
-    assert_eq!(structure.values.len(), STRUCTURE.len());
+    assert_eq!(structure.values.len(), STRUCTURE.len() + 1);
+    assert_eq!(structure.values.last().unwrap(), "Barrier");
+    assert_eq!(structure.choices.last(), Some(&Choice::PlaceBarrier));
     assert_eq!(structure.choices[0], Choice::Piece(forge::Shape::Block, 0));
     assert!(structure.closes, "choosing a shape closes both");
     let Act::Pick(natural) = &menu.rows[4].act else {
@@ -1415,4 +1417,21 @@ fn the_tool_settings_have_the_block_out_grid_and_the_overlays_a_dev_view() {
     assert_eq!(o.rows.len(), sheet::OVERLAYS.len() + 1);
     assert_eq!(o.rows.last().unwrap().label, "Dev view");
     assert_eq!(o.rows.last().unwrap().value.as_deref(), Some("On"));
+}
+
+#[test]
+fn volumes_lists_only_barriers_and_offers_placement() {
+    let placed = sheet::placed_rows(&[
+        (forge::OpId(1), sheet::Group::Structure, "Block".into(), [0.; 3]),
+        (forge::OpId(2), sheet::Group::Volumes, "Barrier".into(), [1.; 3]),
+    ]);
+    let tools = blockout::with_volumes(sheet::tools(sheet::Tool::Objects), &placed);
+    let row = tools.rows.last().unwrap();
+    assert_eq!(row.label, "Volumes");
+    let Act::Dialog(volumes) = &row.act else {
+        panic!("Volumes opens a dialog");
+    };
+    assert_eq!(volumes.rows.len(), 2);
+    assert_eq!(volumes.rows[0].act, Act::Choose(Choice::PlaceBarrier));
+    assert_eq!(volumes.rows[1].act, Act::Choose(Choice::FlyTo(forge::OpId(2))));
 }

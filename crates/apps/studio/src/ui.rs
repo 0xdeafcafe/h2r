@@ -5,6 +5,8 @@
 mod bar;
 pub mod browser;
 pub mod forge_variant;
+pub(crate) mod forge_palette;
+mod forge_thumbnails;
 mod doc_tabs;
 mod doc_header;
 #[cfg(test)]
@@ -16,6 +18,7 @@ pub(crate) mod inspector;
 mod layers;
 pub mod map_list;
 mod modeling;
+mod uv;
 mod outliner;
 mod palette;
 mod package;
@@ -90,6 +93,8 @@ pub struct Studio {
     palette: palette::PaletteUi,
     reset_layout: bool,
     focus_game: bool,
+    /// Docks the Game panel beside the viewport when the own game starts.
+    game_dock: layout::GameDock,
     /// The Map tab asked to the front, with the frames left to ask.
     want_tab: Option<(MapTab, u8)>,
     previous_surface: Option<Surface>,
@@ -121,6 +126,7 @@ pub struct Studio {
     pub problems: problems::ProblemsUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
+    image_editor: image_gen::Editor,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
     /// The Animation window over the Tags tool's selected `jmad`.
@@ -129,12 +135,28 @@ pub struct Studio {
     voices: voices::VoicesUi,
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
+    forge_palette: forge_palette::Palette,
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     workspace: workspace::WorkspaceUi,
 }
 
 impl Studio {
+    /// Dock the Game panel on the next frame, as the own game's start does.
+    #[cfg(test)]
+    pub(crate) fn request_game_dock(&mut self) {
+        self.game_dock.request();
+    }
+
+    /// Whether the Game panel shares the viewport's dock node, and shows
+    /// in front there.
+    #[cfg(test)]
+    pub(crate) fn game_docked_central(&self) -> (bool, bool) {
+        let game = layout::dock_id(&self.keys.game);
+        let central = game.is_some() && game == layout::dock_id(&self.keys.viewport);
+        (central, layout::shows(&self.keys.game))
+    }
+
     pub fn new(fonts: Fonts) -> Self {
         let keys = Keys::new();
         let layout = keys.layout();
@@ -149,6 +171,7 @@ impl Studio {
             palette: Default::default(),
             reset_layout: false,
             focus_game: false,
+            game_dock: Default::default(),
             want_tab: None,
             previous_surface: None,
             previous_map: None,
@@ -170,10 +193,12 @@ impl Studio {
             package: package::PackageUi::default(),
             problems: problems::ProblemsUi::default(),
             map_list: map_list::MapListUi::default(),
+            image_editor: Default::default(),
             sound: sound::SoundUi::new(),
             anim: anim::AnimUi::default(),
             voices: voices::VoicesUi::default(),
             forge_variant: Default::default(),
+            forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
         }
     }
@@ -206,6 +231,14 @@ impl Studio {
         let focus_game = self.focus_game;
         bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
         let reset = self.dockspace(ui);
+        // The game this editor started plays in the central area, a tab
+        // beside the viewport and in front (docs/editor/game-view.md,
+        // "Editing in the panel").
+        let own = self.play.play.displayed_link(app).own.is_some();
+        if self.game_dock.update(own) && layout::dock_beside(&self.keys.game, &self.keys.viewport) {
+            self.game_dock.done();
+            self.focus_game = true;
+        }
         if !app.surface().is_map() {
             self.want_tab = None;
         }
@@ -276,7 +309,7 @@ impl Studio {
             Surface::Hud => self.hud_windows(ui, app, gpu, &mut actions),
             Surface::Textures => self.textures_windows(ui, app, gpu, &mut actions),
         }
-        self.play.window(ui, app, &self.keys.game, gpu, &mut self.viewport);
+        self.play.window(ui, app, &self.keys.game, gpu, &mut self.viewport, &mut self.hint);
         self.previous_surface = Some(app.surface());
         self.previous_map = app.loaded_map().or_else(|| app.loaded_halo1()).map(str::to_owned);
         self.play.pending_window(ui, app, &self.keys.pending_edits);
@@ -294,13 +327,14 @@ impl Studio {
         // The same seam for model poses (that page's slice M1).
         anim::window(ui, app, gpu, &mut self.anim);
         voices::window(ui, app, &mut self.voices, self.dialogs);
+        self.forge_palette.draw(ui, app, gpu, &mut self.map_list);
         forge_variant::window(ui, app, &mut self.forge_variant, &mut actions);
         // The tag workspace's first-start page (a floating window; the
         // shell is another lane's).
         workspace::start_page(ui, app, &mut self.workspace, &self.fonts, self.dialogs);
         // Image generation: the Generate window over any tool, opened from
         // a bitmap's slot (app::image_gen).
-        image_gen::window(ui, app, self.dialogs, &mut actions);
+        image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
         // After the Map tab: Game in the same frame would take its focus.
         if focus_game && self.want_tab.is_none() {
             self.focus_game = false;
@@ -372,6 +406,12 @@ impl Studio {
             {
                 actions.push(Action::Navigate(NavAction::Forward));
             }
+        }
+        // Edit mode has the keys: the Blender preset on the open mesh, in
+        // place of the scenario's own below (docs/editor/modeling.md,
+        // "Keys").
+        if self.viewport.mesh_keys(ui, app, actions) {
+            return;
         }
         if app.surface() == Surface::Scene && cmd && ui.is_key_pressed(Key::D) {
             actions.push(Action::Duplicate);
@@ -1013,13 +1053,12 @@ impl Studio {
                 volume_outliner(ui, session, &filter, &mut self.volume_shown, actions);
                 label_place = ground_outliner(ui, session, &filter, ground_state, actions);
         });
-                if place.is_some() {
-                    self.viewport.placing = place;
-                    self.viewport.placing_label = None;
+                if let Some((kind, like)) = place {
+                    self.viewport.arm_place(kind, like);
                 }
                 if label_place.is_some() {
+                    self.viewport.disarm();
                     self.viewport.placing_label = label_place;
-                    self.viewport.placing = None;
                 }
             });
     }
@@ -1051,13 +1090,9 @@ impl Studio {
                     viewport.draw(ui, app, gpu, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
                     if viewport.hovered() || viewport.looking() {
-                        self.hint = Some(match (viewport.placing, viewport.placing_label) {
-                            (Some((kind, _)), _) => format!("Click the level to place {kind:?} · Esc cancels"),
-                            (None, Some(label)) => {
-                                format!("Click the level to place {} · Esc cancels", label.text())
-                            }
-                            (None, None) => "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into(),
-                        });
+                        self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
+                            "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
+                        }));
                     }
                 } else if app.source().is_some() || app.halo1_source().is_some() {
                     map_list::source_grid(ui, app, &mut self.map_list, gpu, fonts, actions);
@@ -1120,7 +1155,7 @@ impl Studio {
                 compare_banner(ui, c);
             }
             inspector::draw(ui, &self.fonts, app, &mut state);
-            modeling::section(ui, app, &mut self.modeling, actions);
+            modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
         });
         self.inspector = state;
     }

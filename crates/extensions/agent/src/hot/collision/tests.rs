@@ -69,7 +69,8 @@ fn entry(g: &mut Guest, slot: u32, group: &[u8; 4], datum: u32, addr: u32, size:
 }
 
 /// A scenario and one structure BSP whose collision is [`bsp`]`(0)`, with
-/// `pathfinding` elements of pathfinding data.
+/// `pathfinding` elements of pathfinding data. The structure is the active
+/// one.
 fn level(pathfinding: u32) -> Guest {
     let mut g = Guest::new();
     g.map_zeroed(0x0040_0000, 0x0020_0000, Permissions::RW).unwrap();
@@ -90,6 +91,14 @@ fn level(pathfinding: u32) -> Guest {
     pair(&mut g, SBSP_AT + sbsp::COLLISION, 1, ELEMENT);
     pair(&mut g, SBSP_AT + sbsp::LEAVES, 1, LEAF_CLUSTERS_AT);
     pair(&mut g, SBSP_AT + sbsp::PATHFINDING, pathfinding, META + 0x900);
+    g.set_u32(engine::sim_collision::layout::ACTIVE_STRUCTURE, SBSP_AT).unwrap();
+    g
+}
+
+/// [`level`] with no structure active, as while another BSP is loaded.
+fn inactive_level(pathfinding: u32) -> Guest {
+    let mut g = level(pathfinding);
+    g.set_u32(engine::sim_collision::layout::ACTIVE_STRUCTURE, 0).unwrap();
     g
 }
 
@@ -209,8 +218,21 @@ impl Game {
     /// The leaf `point_to_leaf` (`sim_collision`'s native point query)
     /// finds for `(1, 0, 0)` in the structure's collision.
     fn leaf_at_one(&self) -> u32 {
+        self.leaf_at(1.0)
+    }
+
+    /// The first point of a ray from `(-0.9, 0, 0)` along +x, sampled
+    /// every 0.25, that `point_to_leaf` finds solid (no leaf).
+    fn ray_hit(&self) -> Option<f32> {
+        (0..20).map(|k| -0.9 + 0.25 * k as f32).find(|x| self.leaf_at(*x) != 0)
+    }
+
+    /// The leaf `point_to_leaf` finds for `(x, 0, 0)`.
+    fn leaf_at(&self, x: f32) -> u32 {
         let mut g = self.guest.lock().unwrap();
-        g.set_u32(QUERY, 1.0f32.to_bits()).unwrap();
+        g.set_u32(QUERY, x.to_bits()).unwrap();
+        g.set_u32(QUERY + 4, 0).unwrap();
+        g.set_u32(QUERY + 8, 0).unwrap();
         let mut c = CpuAbi {
             ecx: ELEMENT,
             edx: QUERY,
@@ -508,7 +530,7 @@ fn structure_listeners_hear_each_commit_once_with_its_bsp() {
 
 #[test]
 fn a_structure_that_is_not_active_is_heard_as_such() {
-    let mut game = Game::new(level(0), agent_proto::sim::SessionKind::Local, false);
+    let mut game = Game::new(inactive_level(0), agent_proto::sim::SessionKind::Local, false);
     let heard = listen(&game.agent);
     let staged = game.ok(method::EDIT_COLLISION_STAGE, stage_of(&grown(0.0)));
     let done = game.commit(&staged, "append", false);
@@ -546,4 +568,64 @@ fn the_queued_activation_is_one_reactivate_call_and_its_outcome() {
         Err(RpcError::new(REFUSED, "no structure BSP is loaded and active")),
     );
     assert_eq!(a.poll(&g), Some(Err("no structure BSP is loaded and active".into())));
+}
+
+/// A ray through the level after a commit hits the committed BSP's
+/// surface and passes where the file's was: the plane moves from x = 0 to
+/// x = 2.
+#[test]
+fn a_ray_hits_the_committed_surface_and_not_the_old() {
+    let mut game = Game::new(level(0), agent_proto::sim::SessionKind::Local, false);
+    let old = game.ray_hit().expect("the file's wall");
+    assert!((old - 0.1).abs() < 1e-4, "{old}");
+    let staged = game.ok(method::EDIT_COLLISION_STAGE, stage_of(&grown(2.0)));
+    assert_eq!(game.ray_hit(), Some(old), "a stage alone changes nothing");
+    let done = game.commit(&staged, "append", false);
+    assert!(done.get("error").is_none(), "{done}");
+    let new = game.ray_hit().expect("the committed wall");
+    assert!((new - 2.1).abs() < 1e-4, "{new}");
+    assert_eq!(game.leaf_at(old), 0, "the old wall is open now");
+}
+
+/// The activation rebuilds the active structure only: a stage of another
+/// says it has none, a commit asking for it is refused with nothing
+/// written, and a commit without it (a rebuild too) swaps the pairs and
+/// runs no switch.
+#[test]
+fn activation_is_refused_for_a_structure_that_is_not_active() {
+    let mut game = Game::new(inactive_level(0), agent_proto::sim::SessionKind::Local, true);
+    let before = game.pairs();
+    let staged = game.ok(method::EDIT_COLLISION_STAGE, stage_of(&grown(0.0)));
+    assert_eq!(staged["activation"], false);
+    let e = game.commit(&staged, "append", true);
+    assert_eq!(e["error"]["code"], agent_proto::sim::REFUSED, "{e}");
+    assert!(e["error"]["data"]["why"].as_str().unwrap().contains("not of the active structure"), "{e}");
+    assert_eq!(game.pairs(), before);
+    let done = game.commit(&staged, "append", false);
+    assert_eq!(done["result"]["activated"], false, "{done}");
+    let smaller = game.ok(method::EDIT_COLLISION_STAGE, stage_of(&bsp(1.0)));
+    let done = game.commit(&smaller, "rebuild", false);
+    assert_eq!(done["result"]["activated"], false, "{done}");
+    assert_eq!(game.switches.load(Ordering::SeqCst), 0);
+
+    // The active structure's stage offers it.
+    let mut game = Game::new(level(0), agent_proto::sim::SessionKind::Local, true);
+    let staged = game.ok(method::EDIT_COLLISION_STAGE, stage_of(&grown(0.0)));
+    assert_eq!(staged["activation"], true);
+}
+
+/// `keep_pathfinding` lets a rebuild commit over a structure with
+/// pathfinding, which the game keeps as it holds it.
+#[test]
+fn keep_pathfinding_lets_a_rebuild_commit_over_pathfinding() {
+    let mut game = Game::new(level(1), agent_proto::sim::SessionKind::Local, true);
+    let staged = game.ok(method::EDIT_COLLISION_STAGE, stage_of(&bsp(3.0)));
+    let was = game.pairs();
+    let done = game.call(
+        method::EDIT_COLLISION_COMMIT,
+        json!({"stage": staged["stage"], "mode": "rebuild", "keep_pathfinding": true, "was": was}),
+    );
+    assert_eq!(done["result"]["pathfinding"], "kept", "{done}");
+    assert_eq!(done["result"]["activated"], true, "{done}");
+    assert_eq!(game.switches.load(Ordering::SeqCst), 1);
 }

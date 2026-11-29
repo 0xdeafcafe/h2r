@@ -30,6 +30,7 @@ use tags::collision::{BSP_PHYSICS_SIZE, BSP_SIZE, BSP_STRIDES, COLL, Collision};
 use tags::geometry_write::changed_runs;
 
 use crate::level_collision::{BlockAt, LevelWrites};
+use crate::live::{LiveCollision, Site};
 use crate::session::{Error, RegionWrite};
 use crate::target::{Target, TargetKind};
 
@@ -219,6 +220,23 @@ impl CollSource {
             out.mopp((slot.mopp, &slot.mopp_bytes), (None, slot.address + 0x64), &new.mopp);
         }
         Ok(out)
+    }
+
+    /// BSP `index` compiled from `polygons` as a running game takes it
+    /// (`crate::live`): its eight blocks beside the file's. The physics
+    /// slot is the save's only.
+    pub fn live(&self, index: usize, polygons: &[Polygon]) -> Result<LiveCollision, String> {
+        let site = self.sites.get(index).ok_or("no such BSP")?;
+        let mut tag = self.collision.clone();
+        coll::rebuild(&mut tag, site.at, polygons, &Options::default()).map_err(|e| e.to_string())?;
+        let bsp = &tag.regions[site.at.region].permutations[site.at.permutation].bsps[site.at.bsp];
+        let at = Site::Coll {
+            region: site.at.region as u32,
+            permutation: site.at.permutation as u32,
+            bsp: site.at.bsp as u32,
+        };
+        let id = Target::new(TargetKind::Coll, self.tag, index as u32).id();
+        Ok(LiveCollision::coll(self.tag, at, id, bsp, (&site.blocks, &site.block_bytes)))
     }
 }
 

@@ -23,6 +23,7 @@ mod markers_tests;
 mod script_variants_tests;
 mod assets_tests;
 mod links_tests;
+mod mesh_tool_tests;
 mod forge_tests;
 mod mods_tests;
 mod packages_tests;
@@ -216,7 +217,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The invented map variant `Castle` of the map `fixture`, open.
             forge_tests::open_castle(api, app);
         }
-        m::FORGE_ITEMS => {
+        m::FORGE_PREFAB_SAVE | m::FORGE_PREFAB_PLACE => {
+            forge_tests::open_castle(api, app);
+            app.forge_variants.open.as_mut().unwrap().selected = Some("added:1".into());
+            if name == m::FORGE_PREFAB_PLACE {
+                call(api, app, m::FORGE_PREFAB_SAVE, json!({"name": "outpost"}));
+            }
+        }
+        m::FORGE_ITEMS | m::FORGE_PALETTE => {
             // The invented tree and the package `kit-test`, which adds a weapon.
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
@@ -437,6 +445,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::GEOMETRY_LOWER_LODS
         | m::MESH_MODE
         | m::MESH_SELECT
+        | m::MESH_UV_GET
+        | m::MESH_UV_TRANSFORM
+        | m::MESH_UV_PROJECT
         | m::MESH_TRANSFORM
         | m::MESH_OPS
         | m::MESH_APPLY
@@ -456,7 +467,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if !matches!(name, m::GEOMETRY_LIST | m::GEOMETRY_OPEN) {
                 c(m::GEOMETRY_OPEN, json!({"target": "cluster:e1000004:0"}));
             }
-            if name == m::MESH_TRANSFORM {
+            if matches!(name, m::MESH_TRANSFORM | m::MESH_UV_TRANSFORM | m::MESH_UV_PROJECT | m::MESH_UV_GET) {
                 c(m::MESH_SELECT, json!({"all": true}));
             }
         }
@@ -504,14 +515,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 c(m::BITMAP_SPRITE_ADD, json!({"bitmap": "floor", "sequence": 0}));
             }
         }
-        m::IMAGE_GENERATE | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD => {
+        m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD => {
             // The invented textured map's floor is the slot; the fake
             // source draws the picture (never the real generator).
             let map = t.path("textured.map");
             std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
             call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
             image_gen_tests::fake(app, t);
-            if name != m::IMAGE_GENERATE {
+            if !matches!(name, m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS) {
                 call(
                     api,
                     app,
@@ -1479,6 +1490,15 @@ fn every_method_in_methods_has_a_test() {
                     "{}",
                     d.name
                 );
+                // Keep the fixture alive until all example workers have written their PNGs.
+                if matches!(d.name, m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS) {
+                    let ids = v["ids"].as_array().cloned().unwrap_or_else(|| vec![v["id"].clone()]);
+                    for id in ids {
+                        let id = id.as_u64().unwrap();
+                        assert!(app.imagegen.wait(id, std::time::Duration::from_secs(20)));
+                        assert!(app.imagegen.job(id).unwrap().outcome().is_some(), "{}", d.name);
+                    }
+                }
                 if d.name.starts_with("anim.") {
                     let fields = shape_keys(d.result);
                     let result = v.as_object().expect("an animation result object");
