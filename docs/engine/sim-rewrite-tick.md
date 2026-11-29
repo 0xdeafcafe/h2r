@@ -50,7 +50,7 @@ and `tick-ledger.toml` counts them:
 
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
-| 1 `players_before` `0x14d3a0` | `engine/src/players_before.rs` | twenty leaves: the spawn checks and calls, the seat checks, the per-player record replies |
+| 1 `players_before` `0x14d3a0` | `engine/src/players_before.rs`, `players_before/leaves.rs`, `players_before/calls.rs` | the spawn gate, the spawn and its follow-up `15ed60`, the respawn `14f0f0`, the display test `163b60`, the record replies `14f820` and the seats `1505f0`, `150790`; under the Rust callees, the engine virtual `+0x18`, the co-op checks `cc170`, `1ca670` and placing `14e970`, the message `b5a70`, the event post and the peer drop |
 | 18 `players_after` `0x14d8b0` | `engine/src/players_after.rs` | sixteen leaves: the controls, the hold test, the reply build and send, the fades and sounds, the record test and use, the per-player steps |
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | 28 helper entries in `ai_update::GUEST_CALLS`; all six system bodies and teardown run in Rust |
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | the evaluators of engine-facing builtins, parked by the Rust VM (`engine/src/hs_runtime.rs`); its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |

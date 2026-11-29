@@ -19,7 +19,7 @@ which.
 | `eng/sim_tick.rs:417` | `682e0` | the update record: zero `0x4048` bytes, gather it (`69260`), flag a mismatch at `[4cf77c]+0x2c` | lifted |
 | `eng/sim_tick.rs:417` | `683a0` | `SIM_UPDATE_APPLY`: the record's actions (theater and co-op hook it) | lifted |
 | `eng/sim_tick.rs:417` | `684e0` | the record's close; may clear the run flag | lifted |
-| `eng/sim_tick.rs:417` | `14d3a0` | phase 1, `players_before` | lifted ([players note](2026-11-28-players-phases-map.md)) |
+| `eng/sim_tick.rs:417` | `14d3a0` | phase 1, `players_before` | Rust (`engine::players_before`, its callees in `players_before/leaves.rs` and `calls.rs`); `14f0f0`, `15ed60`, `163b60` and `14f820` are lifted ([players note](2026-11-28-players-phases-map.md)) |
 | `eng/sim_tick.rs:417` | `138db0`, `1fb510`, `20b660`, `195ed0`, `138c10` | phases 2, 4, 5, 7, 9 | lifted |
 | `eng/sim_tick.rs:417` | `15c150` | phase 6, `ENGINE_UPDATE`, the game engine | lifted |
 | `eng/sim_tick.rs:417` | `b6f10` | phase 10, objects before physics | Rust (`sim_objects::walks::pre`) |
