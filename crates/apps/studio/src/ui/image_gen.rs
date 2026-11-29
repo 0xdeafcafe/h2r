@@ -20,13 +20,14 @@ use crate::app::{Action, App};
 use crate::imagegen::Alpha;
 use crate::theme::{self, icon};
 
-const ALPHAS: [Alpha; 4] = [Alpha::Auto, Alpha::Image, Alpha::Luma, Alpha::Opaque];
+const ALPHAS: [Alpha; 5] = [Alpha::Auto, Alpha::Image, Alpha::Luma, Alpha::Key, Alpha::Opaque];
 
 fn alpha_label(a: Alpha) -> &'static str {
     match a {
         Alpha::Auto => "Auto",
         Alpha::Image => "The picture's own",
         Alpha::Luma => "From brightness",
+        Alpha::Key => "Cut out the background",
         Alpha::Opaque => "Opaque",
     }
 }

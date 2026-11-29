@@ -398,6 +398,7 @@ fn a_kind_with_no_builder_stops_by_name() {
             Kind::Tag,
             Kind::Edits,
             Kind::Bitmap,
+            Kind::BitmapImages,
             Kind::Model,
             Kind::Animation,
             Kind::Sound,

@@ -545,3 +545,87 @@ fn tileable_mask_repairs_wrapped_edges_and_restores_odd_sized_interior() {
         }
     }
 }
+
+// ---- alpha: key, luma, auto detection ----------------------------------------
+
+/// A 4 by 4 picture: a white 2 by 2 square on pure black, every pixel's
+/// source alpha `noise`.
+fn white_on_black(noise: u8) -> Vec<u8> {
+    let mut px = solid(4, 4, [0, 0, 0, noise]);
+    for y in 1..3 {
+        for x in 1..3 {
+            px[(y * 4 + x) * 4..][..4].copy_from_slice(&[255, 255, 255, noise]);
+        }
+    }
+    px
+}
+
+fn alphas(rgba: &[u8]) -> Vec<u8> {
+    rgba.chunks_exact(4).map(|p| p[3]).collect()
+}
+
+#[test]
+fn key_makes_alpha_from_the_distance_to_the_border_colour_and_keeps_the_colours() {
+    let src = white_on_black(128);
+    let f = fit(&src, 4, 4, 4, 4, Some(F::Argb8888), Alpha::Key).unwrap();
+    assert_eq!(f.alpha, Alpha::Key);
+    for (i, p) in f.rgba.chunks_exact(4).enumerate() {
+        let inside = matches!(i, 5 | 6 | 9 | 10);
+        assert_eq!(p[3], if inside { 255 } else { 0 }, "pixel {i}");
+        assert_eq!(p[..3], src[i * 4..i * 4 + 3], "pixel {i}");
+    }
+}
+
+#[test]
+fn key_ramps_between_the_clear_and_opaque_distances() {
+    use super::fit::{KEY_CLEAR, KEY_OPAQUE};
+    // A mid grey on black, a third of the way up the ramp, grey being
+    // gray*sqrt(3) away.
+    let want = (KEY_CLEAR + (KEY_OPAQUE - KEY_CLEAR) / 3.0) / 3f32.sqrt();
+    let g = want.round() as u8;
+    let mut src = solid(3, 3, [0, 0, 0, 255]);
+    src[4 * 4..4 * 4 + 4].copy_from_slice(&[g, g, g, 255]);
+    let f = fit(&src, 3, 3, 3, 3, Some(F::Argb8888), Alpha::Key).unwrap();
+    let a = f.rgba[4 * 4 + 3];
+    assert!((60..=110).contains(&a), "{a}");
+    // Within the clear distance: transparent.
+    let mut src = solid(3, 3, [10, 10, 10, 255]);
+    src[4 * 4..4 * 4 + 4].copy_from_slice(&[10, 10, 15, 255]);
+    let f = fit(&src, 3, 3, 3, 3, Some(F::Argb8888), Alpha::Key).unwrap();
+    assert_eq!(alphas(&f.rgba), [0; 9]);
+}
+
+#[test]
+fn luma_and_key_ignore_the_source_alpha() {
+    for noise in [0u8, 90, 255] {
+        let src = white_on_black(noise);
+        let k = fit(&src, 4, 4, 4, 4, Some(F::Argb8888), Alpha::Key).unwrap();
+        let l = fit(&src, 4, 4, 4, 4, Some(F::Argb8888), Alpha::Luma).unwrap();
+        assert_eq!(alphas(&k.rgba), alphas(&l.rgba), "noise {noise}");
+    }
+}
+
+#[test]
+fn auto_keeps_a_clean_alpha() {
+    // A cut-out: every alpha 0 or 255, so none is in between.
+    let mut src = white_on_black(255);
+    src[3] = 0;
+    let f = fit(&src, 4, 4, 4, 4, Some(F::Argb8888), Alpha::Auto).unwrap();
+    assert_eq!(f.alpha, Alpha::Image);
+    assert_eq!(f.rgba[3], 0);
+    // Soft edge pixels: still the image's own.
+    let mut src = white_on_black(255);
+    for i in 0..4 {
+        src[i * 4 + 3] = 128;
+    }
+    let f = fit(&src, 4, 4, 4, 4, Some(F::Argb8888), Alpha::Auto).unwrap();
+    assert_eq!(f.alpha, Alpha::Image);
+    assert_eq!(f.rgba[3], 128);
+}
+
+#[test]
+fn alpha_names_round_trip_with_key() {
+    for a in [Alpha::Auto, Alpha::Image, Alpha::Luma, Alpha::Key, Alpha::Opaque] {
+        assert_eq!(Alpha::parse(a.name()), Some(a));
+    }
+}

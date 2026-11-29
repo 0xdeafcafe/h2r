@@ -1,0 +1,134 @@
+//! The art our screens add to retail bitmaps: which ids, in which order
+//! (docs/game/adding-ui.md, "Art for a new screen").
+//!
+//! The UI package (`content/ui/package.toml`) lists each bitmap's PNGs as
+//! one `bitmap-images` item, `inputs = ["art/<id>.png", ...]`. The package
+//! build appends them in that order, so an id's image index is the bitmap's
+//! retail image count plus its position. The lists here are the same
+//! order: the game reads an index from them, and
+//! `workspace::bitmap_images::tests::the_ui_package_lists_the_art_the_game_reads`
+//! fails when the two differ.
+
+/// One bitmap that gets appended images.
+pub struct Art {
+    /// The retail bitmap's tag path, or its bare name when the package
+    /// names it so (the item's `tag`).
+    pub bitmap: &'static str,
+    /// Its image count before ours, when the game needs an index from it.
+    pub retail_images: Option<i16>,
+    /// The ids of the PNGs (`art/<id>.png`), in the order they are appended.
+    pub ids: &'static [&'static str],
+}
+
+impl Art {
+    /// The image index of `id`, if it is one of this bitmap's and the
+    /// retail count is known.
+    pub fn image(&self, id: &str) -> Option<i16> {
+        let retail = self.retail_images?;
+        let position = self.ids.iter().position(|i| *i == id)?;
+        Some(retail + position as i16)
+    }
+}
+
+/// The Xbox Live menu's pane pictures.
+pub const XBOX_LIVE: Art = Art {
+    bitmap: r"ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live",
+    retail_images: Some(XBOX_LIVE_RETAIL_IMAGES),
+    ids: &XBOX_LIVE_IDS,
+};
+/// Retail's `xbox_live` bitmap holds images 0 to 5.
+pub const XBOX_LIVE_RETAIL_IMAGES: i16 = 6;
+pub const XBOX_LIVE_IDS: [&str; 6] = [
+    "live-clankermatch",
+    "live-coop",
+    "live-forge",
+    "live-firefight",
+    "live-browser",
+    "live-mods",
+];
+
+/// The menu icons (40 by 40, shaped like retail image 0).
+pub const MP_GAMES2: Art = Art {
+    bitmap: "mp_games2",
+    // `ui_kit::dialog::icon::COUNT`.
+    retail_images: Some(11),
+    ids: &[
+        "icon-firefight",
+        "icon-clankers",
+        "icon-clankermatch",
+        "icon-halo1",
+        "icon-filters",
+        "icon-quick-options",
+        "icon-video",
+        "icon-voice",
+        "icon-siege",
+        "icon-forge",
+        "icon-party-games",
+    ],
+};
+
+/// The skull pictures' bases (shaped like retail image 3). The game reads
+/// no index from them yet.
+pub const DIFFICULTY_OPTIONS: Art = Art {
+    bitmap: "difficulty_options",
+    retail_images: None,
+    ids: &["skull-base-silver", "skull-base-gold"],
+};
+
+/// Every bitmap, in the order `content/ui/package.toml` lists its item.
+pub const ALL: [&Art; 3] = [&XBOX_LIVE, &MP_GAMES2, &DIFFICULTY_OPTIONS];
+
+/// The `xbox_live` image of `id`, in a constant: an id that is not in
+/// [`XBOX_LIVE_IDS`] is an error where the constant is evaluated.
+pub const fn xbox_live_image(id: &str) -> i16 {
+    let mut i = 0;
+    while i < XBOX_LIVE_IDS.len() {
+        if same(XBOX_LIVE_IDS[i], id) {
+            return XBOX_LIVE_RETAIL_IMAGES + i as i16;
+        }
+        i += 1;
+    }
+    panic!("not an id of XBOX_LIVE_IDS");
+}
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_is_the_retail_count_plus_its_position() {
+        assert_eq!(xbox_live_image("live-clankermatch"), 6);
+        assert_eq!(xbox_live_image("live-firefight"), 9);
+        assert_eq!(xbox_live_image("live-mods"), 11);
+        assert_eq!(XBOX_LIVE.image("live-forge"), Some(8));
+        assert_eq!(MP_GAMES2.image("icon-firefight"), Some(11));
+        assert_eq!(MP_GAMES2.image("icon-party-games"), Some(21));
+        assert_eq!(DIFFICULTY_OPTIONS.image("skull-base-gold"), None);
+        assert_eq!(XBOX_LIVE.image("nope"), None);
+    }
+
+    #[test]
+    fn the_ids_are_unique_within_a_bitmap() {
+        for art in ALL {
+            let mut ids = art.ids.to_vec();
+            ids.sort_unstable();
+            ids.dedup();
+            assert_eq!(ids.len(), art.ids.len(), "{}", art.bitmap);
+        }
+    }
+}

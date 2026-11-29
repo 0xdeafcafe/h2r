@@ -9314,13 +9314,16 @@ name = "workspace"
 version = "0.1.0"
 dependencies = [
  "anim-edit",
+ "assets",
  "audio",
+ "bitmap-edit",
  "content",
  "content-kit",
  "firefight",
  "font",
  "forge-doc",
  "game",
+ "gfx",
  "h1-assets",
  "h1convert",
  "hud-kit-core",

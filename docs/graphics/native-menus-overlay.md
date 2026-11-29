@@ -58,9 +58,13 @@ Every other draw is the game's, counted by what is not read (`render.stats`, `na
 - The list emits scroll arrows using the bound first and last rows, live row occupancy and the active skin. The sorted children carry the row layout and animated highlight. A button's bitmap uses its focus state and precedes its label in the same claim ([list and button draws](notes/2026-11-24-menu-list-button.md)).
 - An idle model scene or a selection without objects or lights can produce an empty claim. At the nested camera call an active scene records its viewport, camera and ordered object handles as a `ModelView`, and its geometry still draws through the model material hooks ([model selection and camera](notes/2026-11-24-menu-model-selection.md)).
 
-### What stays with the guest
+### Gaps
 
-The remaining guest draws count by reason in `render.stats`:
+No guest draw runs: the device is never made. A drawn widget the overlay does not make is a gap, and a gap never stops the game. Its guest draw is left out like a claimed one, nothing is drawn in its place, the gap is logged once a run by name (`gap: menus: <draw> <cause>`, one helper, `render_bridge::gap`) and the reason below counts each time in `render.stats`. 
+
+A refused entry is a run of its own with an empty part (`Claim::leave_out`); a list the host will not place, or whose viewport is not the full screen, is one empty run (`claim_nothing`); a list too long to read is logged and its guest draws run as the game has them. A text token whose body is not ported writes nothing and is logged once (`ui text: token <name> is not ported`). Sim and memory-corruption stops stay panics.
+
+The gaps count by reason in `render.stats`:
 
 | Reason | Draw | What keeps it on the guest |
 |---|---|---|
@@ -189,6 +193,8 @@ The record's viewport edges are the low halves of the call's arguments (`model_v
 
 `OverlayGpu::prepare_with_objects` draws each planned view in a pass of its own, in its place among the batches, holds and blurs: the target loaded, the overlay's depth target (`OverlayGpu::depth_target`, `OVERLAY_DEPTH`, D24 with stencil, one for each copy's size) cleared to the far plane, and the object stage's packets (`ModelViewObjects`) each scissored to the view. The overlay's own items draw with no depth. `OverlayGpu::prepare_packets`, which appends to a pass already open with no depth, refuses a plan with a model view.
 
+Before the hook, the sorted widget's hook (`native_hud::menu_item`) takes each of the run's views' objects' light samples natively (`native_hud::sample_model_views`: `native_scene_lists::sample_roots` over `native_hud::model_view_objects`, the frame below the hook's stack), as the game view does for the objects it draws (`one_frame::game::sample_lighting`). The object setup then finds the pass's result for the frame, so a root whose sample is due is not refused as `LightingRefusal::SampleDue`. No guest call runs and no draw falls back to the game's. The sample is the object's own lighting record's; the view's dynamic lights (`OverlayModelView::lights`) are layers 12 and 13, not part of it.
+
 The object stage is layer 3's object programs (`game::native_objects_glue::model_view`). At the overlay's hook (`hud_overlay::place`) each view's objects plan as the display path plans an object outside the gather: `native_scene_lists::display_model` at the highest detail, then `LitObjects::plan_scene` for each section's parts with the fog their passes take, over the layer-3 entry states.
 
 At record, `model_view::Objects` draws them with the view's constants (`LitObjects::draws` on `OVERLAY_DEPTH`, no display factor: the lens is the widget's own), in the widget's order. An object whose pipelines are still compiling waits a frame; a map whose models are still loading draws no object yet.
@@ -202,15 +208,16 @@ What the native code cannot take stops with a named `unimplemented!`; nothing fa
 | `ui model: object … has no display records`, `… is not the mounted map's`, `… has no native programs`, `… section … has no native parts` | an object the display planner or the mounted map's programs do not take |
 | `ui model: object … part …: …`, `… its fog does not resolve`, `… samples the accumulation target` | a part `plan_scene` refuses, whose fog does not resolve, or that samples the accumulation target |
 | `objects: render state from the device`, `objects: W-buffer control from the device`, `objects: fog words from the device` | the layer-3 entry states and fog the objects plan over, which have no native owner yet |
-| `ui model: the lights array does not read` | the lights array a live named light is read from (`scene_extract::lights::listed`) |
+| `model_lights_array`, `model_camera`, `model_lens`, `model_light_names`, `model_object_names`, `model_name_unterminated`, `model_scenario_rows` | a gap of the `model` reason (`ui_overlay::model`): the lights array a live named light is read from (`scene_extract::lights::listed`), a camera or lens that does not read, more than 8 light names or 32 object names, a name with no terminator, a scenario past an `i16` rows |
 | `a model view's dynamic lights: …` | a view with a live light: its lights (`OverlayModelView::lights`) reach the object stage (`PlanModelView::lights`, `native_objects_glue::model_view`), which has no light stage in the overlay's pass for layers 12 and 13 |
+| `ui model: object light samples: …` | `sample_roots` cannot read a run's model-view object (a handle that does not read) |
 | `ui model: … light names, past the draw's 8` | more than 8 light names |
 | `ui model: … object names, past the draw's 32` | more than 32 names |
 | `ui model: a name of 32 bytes with no terminator` | a name that fills its 32 bytes |
 | `ui model: … scenario object names, past an i16` | a scenario with more rows than an `i16` |
 | `ui model: a model widget the overlay did not take` | a model widget the sorted list leaves to the game |
 
-Tests: `native_render::model_view::tests::a_widgets_camera_is_the_record_the_guest_fills`, `a_widgets_lens_is_the_projection_its_call_builds`, `the_scissor_is_the_records_viewport_in_the_targets_pixels`, `the_view_constants_put_the_axis_on_the_viewports_centre`, `a_view_that_is_not_a_camera_is_refused_by_name`, `the_records_edges_are_the_arguments_low_halves`, `a_viewport_with_no_pixel_draws_nothing`, `native_render::overlay::tests::a_model_view_with_no_target_pixel_draws_nothing`, `native_render::overlay::tests::a_blur_splits_the_batches_and_carries_its_steps_as_fractions`, `native_render::ui_gpu::tests::the_depth_target_is_kept_for_each_copys_size`, `a_model_view_hands_its_objects_its_view_and_draws_over_the_depth`, `scene_extract::ui::tests::a_model_views_lens_is_the_projection_its_call_builds`, `ui_overlay::model::tests::a_live_selection_is_its_view_and_none_is_nothing`.
+Tests: `native_render::model_view::tests::a_widgets_camera_is_the_record_the_guest_fills`, `a_widgets_lens_is_the_projection_its_call_builds`, `the_scissor_is_the_records_viewport_in_the_targets_pixels`, `the_view_constants_put_the_axis_on_the_viewports_centre`, `a_view_that_is_not_a_camera_is_refused_by_name`, `the_records_edges_are_the_arguments_low_halves`, `a_viewport_with_no_pixel_draws_nothing`, `native_render::overlay::tests::a_model_view_with_no_target_pixel_draws_nothing`, `native_render::overlay::tests::a_blur_splits_the_batches_and_carries_its_steps_as_fractions`, `native_render::ui_gpu::tests::the_depth_target_is_kept_for_each_copys_size`, `a_model_view_hands_its_objects_its_view_and_draws_over_the_depth`, `scene_extract::ui::tests::a_model_views_lens_is_the_projection_its_call_builds`, `ui_overlay::model::tests::a_live_selection_is_its_view_and_none_is_nothing`, `render_bridge::native_hud::model_view_tests::a_runs_model_view_objects_are_sampled_in_order_once`, `render_bridge::native_scene_lists::setup::tests::a_model_view_object_whose_sample_was_taken_is_not_refused_as_due`.
 
 ## The blur under a dialog
 

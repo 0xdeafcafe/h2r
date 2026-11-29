@@ -38,9 +38,23 @@ jobs together. The last sixteen jobs are kept.
   [w, h]` fits it to that size as 32-bit RGBA; with neither, it is kept
   as it came. A slot and a size together are `INVALID_PARAMS` (a `new`
   slot is the one case that takes both).
-- `alpha`: `auto` (the default: the picture's own alpha, except that an
-  opaque picture going into an `A8` or `AY8` image takes its
-  brightness), `image`, `luma` or `opaque`.
+- `alpha`: where the slot's alpha comes from.
+  - `image`: the picture's own alpha.
+  - `luma`: the picture's brightness (Rec. 601), so white on black
+    becomes a cut-out.
+  - `key`: each pixel's colour distance from the background colour, the
+    median of the border pixels. A distance of `KEY_CLEAR` (12, in 8-bit
+    RGB) or less is transparent, `KEY_OPAQUE` (48) or more is opaque, and
+    the alpha ramps between. The colours are kept.
+  - `opaque`: fully opaque.
+  - `auto` (the default): `image`, except that an opaque picture going
+    into an `A8` or `AY8` image takes `luma`. A picture whose alpha is
+    noise (Codex's RGBA PNGs can have clean colours and mid-alpha
+    everywhere) is asked for on a plain background and fitted with `key`
+    or `luma`, or re-fitted with `image.refit`.
+
+  `luma` and `key` ignore the source alpha. The result's `fitted.alpha`
+  names the mode used (never `auto`).
 - `out`: a path to copy the fitted PNG to.
 - `from`: the job this one regenerates, with the same or a tweaked
   prompt. The result and the provenance name it.
@@ -107,6 +121,16 @@ Then:
 - `image.discard {id}` takes it out: the import's undo step while it is
   still the newest step of that bitmap, else the original pixels
   imported back.
+- `image.refit {id, alpha}` fits the job's kept `generated.png` again
+  with another `alpha` (`auto`, `image`, `luma`, `key` or `opaque`) and
+  rewrites `fitted.png` (and `out`). A job queued for review keeps the
+  same candidate path, so the Review item shows the new fit. A job in its
+  slot gets the new fit as an undo step of its own: its import is undone
+  first while it is still the bitmap's newest step, so `image.discard`
+  takes the slot back to its original pixels either way. A job still
+  generating or discarded is `REFUSED`, a failed one too (it has no
+  picture), and an unknown `alpha` or job is `INVALID_PARAMS`. The answer
+  is `{id, alpha, line}`, `alpha` the mode used.
 
 The provenance names the prompt, the prompt sent, the generator's
 rewrite of it, every reference with its origin, the generator (`codex-cli

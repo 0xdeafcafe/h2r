@@ -76,8 +76,8 @@ fn vertices(mem: &dyn GuestMemory, frame: u32, colour: u32) -> Option<HudVertice
 }
 
 /// The shader quad at [`HUD_QUAD_SETUP`] (`0x0022a7b3`, jumped to from
-/// `0x0022a664`): drawn from its shader's Rust material, or a panic by
-/// name. Past this site the guest's setup runs the shader draw
+/// `0x0022a664`): drawn from its shader's Rust material, or a gap
+/// ([`crate::gap`]) that draws nothing. Past this site the guest's setup runs the shader draw
 /// `0x0001bbf0` > `0x00016b90`, whose helpers read the D3D device
 /// `[0x00407488]`, which is never made: the push-buffer reservation
 /// `0x00018d70` (with the push size `[0x00408648]`), the shader draw state
@@ -92,16 +92,20 @@ fn setup_quad(mem: &mut dyn GuestMemory, frame: u32, colour: u32) {
     // A menu shader bitmap's quad (type 9) is predicted as a HUD one is.
     let Some(at) = hud_overlay::tag_quad(mem, frame).or_else(|| hud_overlay::menu_shader_quad(mem, frame)) else {
         let caller = frame.checked_add(4).and_then(|at| mem.u32(at).ok()).unwrap_or(0);
-        unimplemented!("hud: a shader quad from {caller:#x} has no Rust material (0x0001bbf0 reads the D3D device)");
+        crate::gap::once(format_args!("hud: a shader quad from {caller:#x} has no Rust material"));
+        return;
     };
     let Some(vertices) = vertices(mem, frame, colour) else {
-        unimplemented!("hud: a shader quad's vertices do not read (shader {:#x})", at.shader);
+        crate::gap::once(format_args!("hud: a shader quad's vertices do not read (shader {:#x})", at.shader));
+        return;
     };
     let Some(host) = host() else {
-        unimplemented!("hud: a shader quad has no host (shader {:#x})", at.shader);
+        crate::gap::once(format_args!("hud: a shader quad has no host (shader {:#x})", at.shader));
+        return;
     };
     if !host.rust_hud_quad(mem, &at, &vertices) {
-        unimplemented!("hud: the host did not draw a shader quad (shader {:#x})", at.shader);
+        crate::gap::once(format_args!("hud: the host did not draw a shader quad (shader {:#x})", at.shader));
+        return;
     }
     if at.widget {
         Ui::OverlayHudRustDrawn.count();
@@ -261,33 +265,76 @@ pub(crate) fn place_model_view(mem: &mut dyn GuestMemory, part: frame_scene::Ove
         .expect("one_frame: model widget overlay size");
 }
 
+/// The objects of `part`'s model views, in view and name order, each once:
+/// the roots the object light sampler runs over before the host plans them.
+pub(crate) fn model_view_objects(part: &frame_scene::Overlay) -> Vec<u32> {
+    let mut handles: Vec<u32> = Vec::new();
+    for handle in part.model_views.iter().flat_map(|view| view.objects.iter().copied()) {
+        if !handles.contains(&handle) {
+            handles.push(handle);
+        }
+    }
+    handles
+}
+
+/// The light samples of a run's model-view objects (`0x0003dfe0`, as the
+/// game view's `one_frame::game::sample_lighting` makes them for the
+/// objects it draws), made natively before the host plans the objects:
+/// the object setup refuses a root whose sample is due and no pass ran
+/// (`LightingRefusal::SampleDue`). The frame sits below the hook's stack;
+/// no guest call runs.
+fn sample_model_views(cpu: &runtime::CpuAbi, mem: &mut runtime::Guest, part: &frame_scene::Overlay) {
+    let handles = model_view_objects(part);
+    if handles.is_empty() {
+        return;
+    }
+    let esp = cpu.esp.wrapping_sub(crate::native_scene_lists::SAMPLE_FRAME_DEPTH);
+    crate::native_scene_lists::sample_roots(mem, cpu, &handles, esp)
+        .unwrap_or_else(|why| panic!("ui model: object light samples: {why}"));
+}
+
 /// A screen's sorted list at [`ui_overlay::LIST_READY`]: its claim, when
 /// the host draws menus, or why the game draws it.
 fn menu_list(mem: &mut dyn GuestMemory, ebp: u32, edi: u32) {
     let Some(host) = host() else { return };
-    match host.ui_overlay(mem) {
-        Some(true) => {}
-        Some(false) => MenuRefusal::Pass.panic(),
+    // A host that will not place the overlay, or a viewport that is not
+    // the full screen, leaves the whole list a gap: its guest draws are
+    // left out and nothing is drawn (`MenuRefusal::gap`).
+    let whole = match host.ui_overlay(mem) {
+        Some(true) => ui_overlay::check_frame(mem).err(),
+        Some(false) => Some(MenuRefusal::Pass),
         None => return,
-    }
-    if let Err(why) = ui_overlay::check_frame(mem) {
-        why.panic();
-    }
+    };
     let _extract = timeline::native::Timer::start(Stage::Ui, Metric::ExtractNs);
     let Some(list) = ui_overlay::at_list(&*mem, ebp, edi) else { return ui_overlay::unlisted(&*mem, ebp) };
-    let claim = ui_overlay::claim_list(mem, &list, host.as_ref());
-    Ui::OverlayMenuClaimed.count_n(u64::from(claim.claimed()));
+    let claim = match whole {
+        Some(why) => {
+            why.gap();
+            ui_overlay::claim_nothing(&list)
+        }
+        None => {
+            let claim = ui_overlay::claim_list(mem, &list, host.as_ref());
+            Ui::OverlayMenuClaimed.count_n(u64::from(claim.claimed()));
+            claim
+        }
+    };
     // A list at this frame left open is closed (and checked) first.
-    if let Some(stale) = ui_overlay::open(claim).first() {
-        unimplemented!("menus: claim at {:#x} left open, skipped {} of {} draws", stale.frame, stale.skipped, stale.claimed());
+    if !ui_overlay::open(claim).is_empty() {
+        left_open();
     }
+}
+
+/// A claim whose left-out draws are not its claimed ones: a gap, logged
+/// once and counted, not a stop.
+fn left_open() {
+    crate::gap::hit("menus: a list's skipped draws are not its claimed ones", Ui::OverlayMenuMismatch);
 }
 
 /// The sorted widget call (`points::ui_render::ITEM_CALL`, the argument
 /// pushed, `stack` above it) of a claimed entry: the run's pass placed at
 /// its first, then the draw left out, resuming after the call as a
 /// host-drawn widget does.
-pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut dyn GuestMemory, stack: u32) -> Option<TransferAbi> {
+pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut runtime::Guest, stack: u32) -> Option<TransferAbi> {
     use guest_layout::points::ui_render::ITEM_CONTINUATION;
     use ui_overlay::Item;
     let (frame, ordinal) = (c.cpu.ebp, c.cpu.ebx);
@@ -299,16 +346,25 @@ pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut dyn GuestMemory, stac
                 let _extract = timeline::native::Timer::start(Stage::Ui, Metric::ExtractNs);
                 ui_overlay::run_part(frame, run, mem)
             };
-            let part = part.unwrap_or_else(|why| why.panic());
+            // A run that does not list is a gap: it draws nothing.
+            let part = part.unwrap_or_else(|why| {
+                why.gap();
+                ui_overlay::empty_part()
+            });
             // A run of containers has nothing to draw: it needs no pass.
             // The pass and the scene's overlay share the run's items.
             let part = Arc::new(part);
+            // The run's model views' objects take their light samples
+            // before the host plans them (`model_view_objects`).
+            sample_model_views(c.cpu, mem, &part);
             let placed = part.is_empty() || host().is_some_and(|host| host.ui_pass(mem, &part));
+            // A pass the host did not place is a gap: the run's draws are
+            // left out all the same.
             if !placed {
-                MenuRefusal::Pass.panic();
+                MenuRefusal::Pass.gap();
             }
-            ui_overlay::placed(frame, run, placed);
-            if !part.is_empty() {
+            ui_overlay::placed(frame, run, true);
+            if placed && !part.is_empty() {
                 Ui::OverlayMenuPasses.count();
                 if crate::scene_step::with_overlay(|o| o.append(&part).is_ok()) == Some(false) {
                     eprintln!("ui overlay: the scene's overlay refused a menu run's items");
@@ -330,7 +386,7 @@ fn own_widget(mem: &mut dyn GuestMemory, widget: &WalkWidget, last: &[(u32, u32)
     let drawn = host().is_some_and(|host| host.rust_hud_widget(mem, widget));
     walk::owned(drawn);
     if !drawn {
-        unimplemented!("hud walk: the host did not draw a bitmap widget (shader {:#x})", widget.shader);
+        crate::gap::once(format_args!("hud walk: the host did not draw a bitmap widget (shader {:#x})", widget.shader));
     }
     for &(at, word) in last {
         if mem.write(at, &word.to_le_bytes()).is_err() {
@@ -348,7 +404,7 @@ fn own_text(mem: &mut dyn GuestMemory, text: &WalkText) {
     let drawn = host().is_some_and(|host| host.rust_hud_text(mem, text));
     walk::owned_text(drawn);
     if !drawn {
-        unimplemented!("hud walk: the host did not draw a text widget (shader {:#x})", text.shader);
+        crate::gap::once(format_args!("hud walk: the host did not draw a text widget (shader {:#x})", text.shader));
     }
     Ui::OverlayHudTextQuads.count_n(text.quads.len() as u64);
     Stage::Ui.count(Metric::BuildsSkipped, text.quads.len() as u64);
@@ -361,7 +417,7 @@ fn own_string(mem: &mut dyn GuestMemory, run: &strings::StringRun) {
         return;
     }
     if !host().is_some_and(|host| host.rust_string(mem, run)) {
-        unimplemented!("strings: the host did not draw a string of font {}", run.font);
+        crate::gap::once(format_args!("strings: the host did not draw a string of font {}", run.font));
     }
     Stage::Ui.count(Metric::BuildsSkipped, run.quads.len() as u64);
     ui::record(true);
@@ -376,7 +432,9 @@ fn string_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _: u32) ->
     match strings::enter(&mut *mem, cpu.esp, cpu.eax, cpu.ecx, fonts.as_deref()) {
         Ok(strings::Entry::Draw(run)) => own_string(&mut *mem, &run),
         Ok(strings::Entry::Off | strings::Entry::Nothing) => {}
-        Err(cause) => unimplemented!("strings: {cause}"),
+        Err(cause) => {
+            crate::gap::once(format_args!("strings: {cause}"));
+        }
     }
     let ret = mem.u32(cpu.esp)?;
     cpu.esp = cpu.esp.wrapping_add(4 + strings::ARGUMENT_BYTES);
@@ -488,10 +546,12 @@ fn place_sensor(b: &mut Builder) {
             Ok(None) => {}
             Ok(Some(draw)) => {
                 if !host().is_some_and(|host| host.motion_sensor(&mut *mem, &draw)) {
-                    unimplemented!("hud: the motion sensor's draw has no host");
+                    crate::gap::once("hud: the motion sensor's draw has no host");
                 }
             }
-            Err(why) => unimplemented!("hud: the motion sensor does not work out ({why})"),
+            Err(why) => {
+                crate::gap::once(format_args!("hud: the motion sensor does not work out ({why})"));
+            }
         }
         // `ret` pops the frame through guest memory: release it first.
         drop(mem);
@@ -546,8 +606,8 @@ impl Feature for NativeHud {
             Ok(Flow::Continue)
         }).context_only().optional();
         b.raw().before(&ui_overlay::LIST_DONE, "native_ui_overlay_list_done", |c| {
-            if let Some(claim) = ui_overlay::close(c.cpu.ebp).first() {
-                unimplemented!("menus: claim at {:#x} skipped {} of {} draws", claim.frame, claim.skipped, claim.claimed());
+            if !ui_overlay::close(c.cpu.ebp).is_empty() {
+                left_open();
             }
             Ok(Flow::Continue)
         }).context_only().optional();
@@ -604,5 +664,35 @@ mod walk_tests {
         let frame = 0x1800;
         mem.set_u32(frame + 4, 0x0001_2345).unwrap();
         setup_quad(&mut mem, frame, u32::MAX);
+    }
+}
+
+#[cfg(test)]
+mod model_view_tests {
+    use super::*;
+    use frame_scene::{ClipRect, Overlay, OverlayCamera, OverlayModelView};
+
+    fn view(objects: &[u32]) -> OverlayModelView {
+        let camera = OverlayCamera {
+            position: [0.0; 3],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov_y: 1.0,
+            planes: [0.1, 100.0],
+            projection: None,
+        };
+        OverlayModelView { camera, objects: objects.to_vec(), lights: Vec::new() }
+    }
+
+    /// The objects the light sampler runs over before the host plans them:
+    /// each view's, in order, once.
+    #[test]
+    fn a_runs_model_view_objects_are_sampled_in_order_once() {
+        let mut part = Overlay::new([640, 480]);
+        let clip = ClipRect { x: 0, y: 0, width: 64, height: 64 };
+        part.push_model_view(clip, view(&[0xe285_0016, 0xe285_0017])).unwrap();
+        part.push_model_view(clip, view(&[0xe285_0017, 0xe285_0018])).unwrap();
+        assert_eq!(model_view_objects(&part), [0xe285_0016, 0xe285_0017, 0xe285_0018]);
+        assert!(model_view_objects(&Overlay::new([640, 480])).is_empty());
     }
 }

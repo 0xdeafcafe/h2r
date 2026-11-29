@@ -97,6 +97,25 @@ hooks: list count, add items, pane, row text `0x230f36` and row chosen
 | 7 | Custom Game Browser (ours, pane 5) | the Live browser |
 | 8 | Mods (retail's Content Download, row 3, moved and renamed; pane 3) | Mods screen or the Map Pack dialog |
 
+**Pane pictures.** Each pane's picture block (`custom_games::PICTURE_BLOCK`)
+takes its image index (bitmap block `+0xa`) from `PANE_PICTURES`, images
+appended after retail's 0 to 5 in
+`ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live`:
+
+| Row | Image |
+|---|---|
+| Clankermatch | 6 |
+| Co-op Campaign | 7 |
+| Forge | 8 |
+| Firefight | 9 (no pane yet) |
+| Custom Game Browser | 10 |
+| Mods (pane 3, with the row on) | 11 |
+| Custom Games | retail's own |
+
+An index at or past the bitmap's image count (`bitm +0x44`), or a bitmap
+not loaded, leaves the pane's copied picture: Custom Game's for ours,
+Content Download's for Mods.
+
 A row that is off leaves the list and the rows under it close up
 (`custom_games::Menu::layout`): without the co-op row
 (`H2_NO_COOP_ROW=1`) Custom Games is 3 and Mods 7. The lobby switches to

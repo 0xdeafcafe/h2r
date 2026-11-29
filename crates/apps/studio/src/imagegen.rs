@@ -28,7 +28,9 @@ pub mod codex;
 pub mod edit;
 pub mod fake;
 pub mod openai;
-pub mod fit;
+// Moved to the workspace crate so a package build fits art the same way
+// (`workspace::fit`, the `bitmap-images` builder).
+pub use ::workspace::fit;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -368,6 +370,37 @@ impl Job {
         v
     }
 
+    /// Fits the kept `generated.png` again with `alpha` (`image.refit`):
+    /// rewrites `fitted.png` (and the spec's `out`) and records the alpha
+    /// used. The job must be done and not discarded.
+    pub fn refit(&mut self, alpha: Alpha) -> Result<(), String> {
+        let id = self.id;
+        if matches!(self.state, State::Running(_)) {
+            return Err(format!("image {id} is still being generated: image.result says when it is done"));
+        }
+        if self.discarded {
+            return Err(format!("image {id} was discarded: generate it again to fit it"));
+        }
+        let Some(o) = self.outcome().cloned() else {
+            return Err(format!("image {id} failed: it has no picture to fit"));
+        };
+        let bytes = std::fs::read(&o.raw).map_err(|e| format!("{}: {e}", o.raw.display()))?;
+        let (sw, sh, rgba) = bitmap_edit::decode_png(&bytes)
+            .map_err(|e| format!("{} is not a PNG Studio reads: {e}", o.raw.display()))?;
+        let fitted = fit_picture(&self.spec, sw, sh, rgba, alpha).map_err(|e| e.message().to_owned())?;
+        let png = bitmap_edit::encode_png(fitted.width, fitted.height, &fitted.rgba)
+            .map_err(|e| e.to_string())?;
+        for path in std::iter::once(&o.fitted).chain(o.out.as_ref()) {
+            std::fs::write(path, &png).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        self.spec.alpha = alpha;
+        if let State::Done(Ok(o)) = &mut self.state {
+            o.alpha = fitted.alpha;
+        }
+        let _ = self.write_provenance();
+        Ok(())
+    }
+
     /// The provenance record: the prompt, the references, the generator,
     /// the slot and what became of the picture.
     pub fn provenance(&self) -> Value {
@@ -559,6 +592,33 @@ impl ImageGen {
     }
 }
 
+/// The generator's picture (`sw` by `sh` RGBA8) fitted to `spec`'s slot or
+/// size with `alpha`, and composited into the original for an edit.
+fn fit_picture(spec: &Spec, sw: u32, sh: u32, rgba: Vec<u8>, alpha: Alpha) -> Result<fit::Fitted, GenError> {
+    let mut fitted = match spec.target() {
+        Some((w, h)) => fit::fit(
+            &rgba,
+            sw,
+            sh,
+            w,
+            h,
+            spec.slot.as_ref().map(|s| s.format),
+            alpha,
+        )
+        .map_err(GenError::Failed)?,
+        None => fit::Fitted {
+            width: sw,
+            height: sh,
+            rgba,
+            alpha: Alpha::Image,
+        },
+    };
+    if let Some(files) = &spec.edit {
+        edit::composite(&mut fitted, files, spec.tile).map_err(GenError::Failed)?;
+    }
+    Ok(fitted)
+}
+
 /// One job's work: generate, keep the picture, fit it, write it.
 fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path) -> Result<Outcome, GenError> {
     let sent_prompt = compose_prompt(spec);
@@ -579,27 +639,7 @@ fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path) -> Result<Outcome, Gen
     if made.png != raw {
         std::fs::write(&raw, &bytes).map_err(|e| GenError::Failed(format!("{}: {e}", raw.display())))?;
     }
-    let mut fitted = match spec.target() {
-        Some((w, h)) => fit::fit(
-            &rgba,
-            sw,
-            sh,
-            w,
-            h,
-            spec.slot.as_ref().map(|s| s.format),
-            spec.alpha,
-        )
-        .map_err(GenError::Failed)?,
-        None => fit::Fitted {
-            width: sw,
-            height: sh,
-            rgba,
-            alpha: Alpha::Image,
-        },
-    };
-    if let Some(files) = &spec.edit {
-        edit::composite(&mut fitted, files, spec.tile).map_err(GenError::Failed)?;
-    }
+    let fitted = fit_picture(spec, sw, sh, rgba, spec.alpha)?;
     let png = bitmap_edit::encode_png(fitted.width, fitted.height, &fitted.rgba)
         .map_err(|e| GenError::Failed(e.to_string()))?;
     let fitted_path = dir.join("fitted.png");

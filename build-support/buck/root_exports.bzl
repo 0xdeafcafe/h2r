@@ -175,6 +175,7 @@ def root_exports():
             "content/superbounce/huds/superbounce-readout.hud.yaml",
             "content/superbounce/huds/superbounce.hud.yaml",
             "content/superbounce/package.toml",
+            "content/ui/art/generate.yaml",
             "content/ui/design.yaml",
             "content/ui/package.toml",
             "content/ui/retail-edits/game_engine_category_listing.yaml",
@@ -272,6 +273,8 @@ def root_exports():
             "content/ui/screens/theater.playback.yaml",
             "content/ui/screens/variant-more-options.yaml",
             "content/ui/screens/variant-quick.yaml",
+            "content/ui/settings/graphics.yaml",
+            "content/ui/settings/more-options.yaml",
         ],
         visibility = ["PUBLIC"],
     )

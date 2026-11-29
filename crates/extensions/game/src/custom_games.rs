@@ -75,6 +75,7 @@ use std::sync::Arc;
 
 use crate::layout_glue::{Gm, ID_BASE};
 use crate::lobby_tabs::Tab;
+use crate::ui_art::xbox_live_image;
 use crate::setting_defs::{
     LIVE_VISIBILITY, VISIBILITY_FRIENDS, VISIBILITY_INVITE, VISIBILITY_PUBLIC,
 };
@@ -711,7 +712,7 @@ pub fn answer_error<M: Gm>(m: &mut M, entry: u32, error: u32) -> bool {
 // hint texts under the list, the "Y" callout, the row's help text and
 // picture; pane 0 also holds the list (anchor, up to eight visible items,
 // the default list skin). [`Menu::extend_tag`] adds a pane per row of ours (a
-// copy of the Custom Game pane, its picture included, with our help text),
+// copy of the Custom Game pane with our help text and picture, [`PANE_PICTURES`]),
 // puts our help on the Content Download pane the Mods row shows, and
 // ensures the list can show up to eight rows. It moves nothing: the list's
 // top and the hint block stay where retail has them.
@@ -741,6 +742,58 @@ const PANE_BITMAPS: usize = 0x24;
 pub const ITEM_HEIGHT: i16 = 43;
 pub const ITEM_TOP: i16 = 28;
 pub const ITEM_BOTTOM: i16 = -15;
+/// Which of a pane's bitmap blocks is its picture (the one the row's help
+/// describes); the other blocks (callout, decoration) are copied as they are.
+const PICTURE_BLOCK: usize = 0;
+/// A bitmap block's image index (`i16`, used when under the bitmap's image
+/// count) and its bitmap reference's datum (docs/formats/ui.md "Bitmap block").
+const BITMAP_IMAGE: usize = 0xa;
+const BITMAP_DATUM: u32 = 0x1c;
+/// The `bitm` tag's image count.
+const BITMAP_IMAGES: u32 = 0x44;
+
+/// The pictures of the panes with their own art: images appended after
+/// retail's 0 to 5 in the bitmap
+/// `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live`, in the
+/// order clankermatch 6, coop 7, forge 8, firefight 9, browser 10, mods 11.
+/// Each index is the retail count plus the id's position in
+/// [`crate::ui_art::XBOX_LIVE_IDS`], the order the UI package's
+/// `bitmap-images` item appends the PNGs in.
+/// Custom Games keeps retail's picture (not listed). Firefight has no pane
+/// yet; its image 9 is reserved. Mods is retail's Content Download pane
+/// ([`RETAIL_DOWNLOAD_ROW`]), its picture changed only while the Mods row
+/// is on.
+const PANE_PICTURES: [(i16, i16); 5] = [
+    (CLANKERMATCH_PANE, xbox_live_image("live-clankermatch")),
+    (COOP_PANE, xbox_live_image("live-coop")),
+    (FORGE_PANE, xbox_live_image("live-forge")),
+    (BROWSER_PANE, xbox_live_image("live-browser")),
+    (RETAIL_DOWNLOAD_ROW, xbox_live_image("live-mods")),
+];
+
+/// The new image of a pane's picture, if it has one.
+fn pane_picture(pane: i16, mods: bool) -> Option<i16> {
+    PANE_PICTURES
+        .iter()
+        .find(|&&(p, _)| p == pane && (p != RETAIL_DOWNLOAD_ROW || mods))
+        .map(|&(_, image)| image)
+}
+
+/// The image count of the bitmap the block at `block` names, or none while
+/// that tag is not loaded.
+fn bitmap_images<M: Gm>(m: &M, block: u32) -> Option<u32> {
+    let datum = m.u32(block.checked_add(BITMAP_DATUM)?)?;
+    if datum == u32::MAX {
+        return None;
+    }
+    let entries = m.u32(guest_layout::points::TAG_ENTRIES.base)?;
+    let tag = m.u32(entries.checked_add((datum & 0xffff) * 0x10 + 8)?)?;
+    if tag == 0 {
+        return None;
+    }
+    m.u32(tag.checked_add(BITMAP_IMAGES)?)
+}
+
 /// What the retail tag leaves between the fourth row's bottom and the hint
 /// block's top (`hint_top` at -70, the list anchored at 95).
 pub const RETAIL_GAP: i16 = 21;
@@ -932,6 +985,16 @@ fn extend_tag_with<M: Gm>(
                 }
             },
         )?;
+        // The picture's own image, only when the bitmap has it: past its
+        // count (or with its tag not loaded) the copy keeps the source
+        // pane's image, Custom Game's for ours.
+        let bitmaps = u32::from_le_bytes(pane[PANE_BITMAPS..PANE_BITMAPS + 4].try_into().ok()?);
+        let first = u32::from_le_bytes(pane[PANE_BITMAPS + 4..PANE_BITMAPS + 8].try_into().ok()?);
+        let picture = pane_picture(p as i16, mods).filter(|&image| {
+            bitmaps as i32 > PICTURE_BLOCK as i32
+                && bitmap_images(m, first + PICTURE_BLOCK as u32 * BITMAP_SIZE)
+                    .is_some_and(|images| (image as u32) < images)
+        });
         copy_block(
             m,
             &mut pane,
@@ -939,7 +1002,11 @@ fn extend_tag_with<M: Gm>(
             BITMAP_SIZE,
             &mut next,
             end,
-            |_, _| {},
+            |i, e| {
+                if let (PICTURE_BLOCK, Some(image)) = (i, picture) {
+                    put_i16(e, BITMAP_IMAGE, image);
+                }
+            },
         )?;
         if !m.wr(base + p * PANE_SIZE, &pane) {
             return None;
@@ -1384,6 +1451,9 @@ mod tests {
                 let b = bitmaps + i as u32 * BITMAP_SIZE;
                 m.wr(b, &[0x3c; BITMAP_SIZE as usize]);
                 put_i16s(m, b + 0xc, &xy);
+                m.set_u32(b + BITMAP_DATUM, PICTURE_DATUM);
+                // Each retail pane's picture is its own image.
+                m.set_u16(b + BITMAP_IMAGE as u32, p as u16);
             }
         }
         let list = 0x14_0000;
@@ -1467,6 +1537,94 @@ mod tests {
         // Once done, never again.
         assert_eq!(regular_menu(false).extend_tag(&mut m, wgit, BASE + TAG_SPACE), Some(false));
         assert_eq!(m.u32(wgit + 0x24), Some(BASE));
+    }
+
+    /// The bitmap's datum in the fake tag table.
+    const PICTURE_DATUM: u32 = 0x0123_0007;
+
+    /// Put the picture bitmap in the tag table with `images` images, or
+    /// leave it unloaded.
+    fn load_bitmap(m: &mut Fake, images: Option<u32>) {
+        let entries = 0x16_0000;
+        let tag = 0x17_0000;
+        m.set_u32(guest_layout::points::TAG_ENTRIES.base, entries);
+        m.set_u32(entries + 7 * 0x10 + 8, if images.is_some() { tag } else { 0 });
+        m.set_u32(tag + BITMAP_IMAGES, images.unwrap_or(0));
+    }
+
+    /// The image each pane's picture block (and the other block) shows.
+    fn images(m: &Fake) -> Vec<(i16, i16)> {
+        (0..ALL_PANES)
+            .map(|p| {
+                let b = |i| {
+                    let at = m.u32(BASE + p * PANE_SIZE + 0x28).unwrap() + i * BITMAP_SIZE;
+                    i16_at(m, at + BITMAP_IMAGE as u32)
+                };
+                (b(PICTURE_BLOCK as u32), b(1))
+            })
+            .collect()
+    }
+
+    fn extended(images_in_bitmap: Option<u32>, mods: bool) -> Vec<(i16, i16)> {
+        let mut m = Fake::default();
+        let wgit = live_tag(&mut m, 7);
+        load_bitmap(&mut m, images_in_bitmap);
+        assert_eq!(
+            extend_tag_with(&mut m, wgit, BASE, TAG_SPACE, Menu::ALL, mods),
+            Some(true)
+        );
+        images(&m)
+    }
+
+    /// Each added pane names its own image, appended after retail's six;
+    /// Custom Games keeps retail's picture, and only the picture block moves.
+    #[test]
+    fn each_added_pane_shows_its_own_picture() {
+        let got = extended(Some(12), true);
+        // Retail panes 0 to 2 keep their own; the other block is never touched.
+        assert_eq!(&got[..3], &[(0, 0), (1, 1), (2, 2)]);
+        // Mods is retail's pane 3, with the Mods row on.
+        assert_eq!(got[RETAIL_DOWNLOAD_ROW as usize], (11, 3));
+        for (pane, image) in [
+            (CLANKERMATCH_PANE, 6),
+            (COOP_PANE, 7),
+            (FORGE_PANE, 8),
+            (BROWSER_PANE, 10),
+        ] {
+            assert_eq!(got[pane as usize], (image, 2), "pane {pane}");
+        }
+        // Custom Games is the Custom Game pane's own.
+        assert_eq!(got[CUSTOM_GAMES_PANE as usize], (2, 2));
+        // Without the Mods row, pane 3 is retail's.
+        assert_eq!(extended(Some(12), false)[3], (3, 3));
+        // The table's images are all different and appended after retail's.
+        let mut seen: Vec<i16> = PANE_PICTURES.iter().map(|&(_, i)| i).collect();
+        assert!(seen.iter().all(|&i| i >= 6));
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), PANE_PICTURES.len());
+    }
+
+    /// An image past the bitmap's count (or a bitmap not loaded) falls back to
+    /// the Custom Game picture's, never an index the bitmap lacks.
+    #[test]
+    fn a_picture_past_the_bitmaps_images_falls_back() {
+        // Retail's six images: every added pane shows the Custom Game's (2).
+        for count in [Some(6), None] {
+            let got = extended(count, true);
+            for pane in [CLANKERMATCH_PANE, COOP_PANE, FORGE_PANE, BROWSER_PANE, CUSTOM_GAMES_PANE] {
+                assert_eq!(got[pane as usize].0, 2, "pane {pane}, {count:?}");
+            }
+            // Mods keeps its retail picture.
+            assert_eq!(got[3].0, 3);
+        }
+        // Some images made: those in range show, the rest fall back.
+        let got = extended(Some(9), true);
+        assert_eq!(got[CLANKERMATCH_PANE as usize].0, 6);
+        assert_eq!(got[COOP_PANE as usize].0, 7);
+        assert_eq!(got[FORGE_PANE as usize].0, 8);
+        assert_eq!(got[BROWSER_PANE as usize].0, 2);
+        assert_eq!(got[3].0, 3);
     }
 
     /// Every row of the menu has a line of help on the pane it shows.

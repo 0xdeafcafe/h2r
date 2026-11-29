@@ -839,6 +839,24 @@ impl Sounds {
         out
     }
 
+    /// `0x1264c0`'s walk when a class rule spares sounds: every sound in
+    /// slot order finishes with `reason` except those in `keep`, whose
+    /// start clock restarts at `tick` (retail sets the mixer clock word
+    /// `+0x8c` to -1).
+    pub fn finish_except(&mut self, keep: &[Handle], reason: Reason, tick: u32, owners: &mut dyn OwnerHost) -> Vec<TableEvent> {
+        let mut out = Vec::new();
+        for handle in self.instances.handles() {
+            if keep.contains(&handle) {
+                if let Some(i) = self.instances.get_mut(handle) {
+                    i.start = tick;
+                }
+            } else {
+                out.extend(self.finish(handle, reason, tick, owners));
+            }
+        }
+        out
+    }
+
     /// `0x21d4d0`: delete every start row. The walk frees each row's
     /// companion reference and the row itself; nothing runs a start's
     /// components, and a sound that belonged to a row finds it gone.

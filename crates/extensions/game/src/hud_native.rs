@@ -277,10 +277,12 @@ pub fn build(p: &Predicted, at: &HudTagQuad, size: [u32; 2], clip: ClipRect) -> 
     Some(overlay)
 }
 
-/// A named refusal: a quad whose shader the Rust material cannot draw, or
-/// a pass that is not placed. The guest's draw has no device behind it.
-fn refuse(what: &str, why: &dyn std::fmt::Debug) -> ! {
-    unimplemented!("hud: {what}: {why:?}")
+/// A named gap: a quad whose shader the Rust material cannot draw, or a
+/// pass that is not placed. The guest's draw has no device behind it, so
+/// the draw is left out and draws nothing; the gap is logged once by name
+/// (`render_bridge::gap`).
+fn refuse(what: &str, why: &dyn std::fmt::Debug) {
+    render_bridge::gap::once(format_args!("hud: {what}: {why:?}"));
 }
 
 /// A shader quad, before the guest's setup: drawn from the overlay (the
@@ -295,11 +297,13 @@ pub fn draw(
         Ok(p) => p,
         Err(why) => {
             refused(&why);
-            refuse(&format!("quad of shader {:#x} does not predict", at.shader), &why)
+            refuse(&format!("quad of shader {:#x} does not predict", at.shader), &why);
+            return true;
         }
     };
     let Some(overlay) = build(&p, at, FRAME, ClipRect::full(FRAME)) else {
-        refuse(&format!("quad of shader {:#x} does not build", at.shader), &"overlay")
+        refuse(&format!("quad of shader {:#x} does not build", at.shader), &"overlay");
+        return true;
     };
     if at.widget {
         if !crate::hud_overlay::place_hud(mem, overlay) {
@@ -422,9 +426,16 @@ pub fn draw_text(
             refuse("a text widget's global did not take its word", &text.shader);
         }
     }
-    let m = predict_text(mem, text.shader).unwrap_or_else(|why| refuse(&format!("text shader {:#x} does not predict", text.shader), &why));
+    let m = match predict_text(mem, text.shader) {
+        Ok(m) => m,
+        Err(why) => {
+            refuse(&format!("text shader {:#x} does not predict", text.shader), &why);
+            return true;
+        }
+    };
     let Some(overlay) = build_text(&m, text, FRAME, ClipRect::full(FRAME)) else {
-        refuse(&format!("text of shader {:#x} does not build", text.shader), &"overlay")
+        refuse(&format!("text of shader {:#x} does not build", text.shader), &"overlay");
+        return true;
     };
     let group = crate::render_aspect::hud_group_fit(text.anchor, text.point);
     let enclosing = crate::hud_overlay::ui_fit();
@@ -491,17 +502,27 @@ pub fn draw_widget(
             }
         }
         let Some(hud_input) = render_bridge::native_hud::hud_overlay::inputs(mem) else {
-            refuse("a widget's shader inputs do not read", &widget.shader)
+            refuse("a widget's shader inputs do not read", &widget.shader);
+            return true;
         };
         let at = HudTagQuad { bitmap: widget.bitmap, image: quad.image, shader: widget.shader, hud_input, widget: true };
-        let mut p = predict(mem, &at, &quad.vertices)
-            .unwrap_or_else(|why| refuse(&format!("widget shader {:#x} does not predict", widget.shader), &why));
+        let mut p = match predict(mem, &at, &quad.vertices) {
+            Ok(p) => p,
+            Err(why) => {
+                refuse(&format!("widget shader {:#x} does not predict", widget.shader), &why);
+                return true;
+            }
+        };
         if let Some(argb) = widget.colour {
             tint(&mut p.words, argb);
         }
-        let Some(one) = build(&p, &at, size, clip) else { refuse("a widget quad does not build", &widget.shader) };
+        let Some(one) = build(&p, &at, size, clip) else {
+            refuse("a widget quad does not build", &widget.shader);
+            return true;
+        };
         if all.append(&one).is_err() {
             refuse("a widget's quads do not join one pass", &widget.shader);
+            return true;
         }
     }
     if all.is_empty() {
@@ -557,9 +578,9 @@ mod refusal_tests {
     use super::*;
 
     #[test]
-    #[should_panic(expected = "hud: quad of shader 0xe2000009 does not predict")]
-    fn a_quad_that_does_not_predict_is_named_not_left_to_the_guest() {
+    fn a_quad_that_does_not_predict_is_a_named_gap_not_a_stop() {
         refuse("quad of shader 0xe2000009 does not predict", &Unpredicted::Inputs);
+        assert!(!render_bridge::gap::once("hud: quad of shader 0xe2000009 does not predict: Inputs"));
     }
 
     #[test]

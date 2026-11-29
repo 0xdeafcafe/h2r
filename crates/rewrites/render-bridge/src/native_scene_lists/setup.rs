@@ -1415,6 +1415,35 @@ mod setup_tests {
         );
     }
 
+    /// A menu model view's object: `sample_roots` runs over it before the
+    /// host plans it (`native_hud::sample_model_views`), so the setup finds
+    /// the pass's result for the frame and no longer refuses the due
+    /// sample.
+    #[test]
+    fn a_model_view_object_whose_sample_was_taken_is_not_refused_as_due() {
+        let (mut mem, cpu) = fixture();
+        let first = sections::FIRST_PERSON_MODELS;
+        let pose = mem.bytes(ROOT + 0x200, 0x34).unwrap();
+        mem.put_u32(sections::FIRST_PERSON_OWNER, ROOT_HANDLE)
+            .put_u16(sections::FIRST_PERSON_COUNT, 1)
+            .put_u32(first, 0x4141_0003)
+            .put_u32(first + 4, ROOT_HANDLE)
+            .put_u32(first + 8, 1)
+            .put(first + 0xc, &pose)
+            .put_u32(0x004b_9ed8, NONE)
+            .put_u16(0x17510 + 4, 1)
+            .put_u32(ROOT + 4, 1 << 19)
+            .put_u16(ROOT + 0xd0, u16::MAX)
+            .put_u32(CACHE_ENTRIES + 8, NONE)
+            // A frame no other test samples on: the pass is process-wide.
+            .put_u32(FRAME, 4141);
+        mem.map(0x0044_5000, 0x1000).map(0x0045_e000, 0x1000);
+        let due = |mem: &FakeGuest| matches!(setup(mem, &cpu, LodDetail::Highest).map(|o| o.al), Err(Refusal::Lighting(LightingRefusal::SampleDue { .. })));
+        assert!(due(&mem), "no pass ran: the sample is due");
+        lighting::record_pass(4141, ROOT_HANDLE, Ok(()));
+        assert!(!due(&mem), "the pass sampled the object this frame");
+    }
+
     /// A call the setup cannot build is the guest's, never the "not drawn"
     /// exit: the first person's arms whose light sample is due (the guest
     /// samples it, and the weapon copies it), and a model in a menu's view

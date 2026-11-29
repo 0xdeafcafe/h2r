@@ -609,7 +609,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 c(m::BITMAP_SPRITE_ADD, json!({"bitmap": "floor", "sequence": 0}));
             }
         }
-        m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD => {
+        m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD | m::IMAGE_REFIT => {
             // The invented textured map's floor is the slot; the fake
             // source draws the picture (never the real generator).
             let map = t.path("textured.map");

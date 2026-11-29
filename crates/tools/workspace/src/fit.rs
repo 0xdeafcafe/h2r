@@ -25,8 +25,14 @@ pub enum Alpha {
     /// The picture's own alpha.
     Image,
     /// The picture's brightness (Rec. 601 luma): a white-on-black
-    /// picture becomes a cut-out.
+    /// picture becomes a cut-out. The source alpha is ignored.
     Luma,
+    /// Each pixel's colour distance from the background colour (the
+    /// median of the border pixels), ramped from clear ([`KEY_CLEAR`])
+    /// to opaque ([`KEY_OPAQUE`]). The colours are kept and the source
+    /// alpha is ignored: for generators whose colours are clean and whose
+    /// alpha is noise.
+    Key,
     /// Fully opaque.
     Opaque,
 }
@@ -37,6 +43,7 @@ impl Alpha {
             "auto" => Alpha::Auto,
             "image" => Alpha::Image,
             "luma" => Alpha::Luma,
+            "key" => Alpha::Key,
             "opaque" => Alpha::Opaque,
             _ => return None,
         })
@@ -47,6 +54,7 @@ impl Alpha {
             Alpha::Auto => "auto",
             Alpha::Image => "image",
             Alpha::Luma => "luma",
+            Alpha::Key => "key",
             Alpha::Opaque => "opaque",
         }
     }
@@ -59,7 +67,7 @@ pub struct Fitted {
     pub height: u32,
     /// Row-major RGBA8.
     pub rgba: Vec<u8>,
-    /// The alpha used: `image`, `luma` or `opaque` (never `auto`).
+    /// The alpha used: `image`, `luma`, `key` or `opaque` (never `auto`).
     pub alpha: Alpha,
 }
 
@@ -67,6 +75,51 @@ pub struct Fitted {
 /// (`assets::encode::writable`).
 pub fn writable(format: PixelFormat) -> bool {
     assets::encode::writable(format)
+}
+
+/// A pixel this far (Euclidean, in 8-bit RGB) or less from the
+/// background is fully transparent under [`Alpha::Key`].
+pub const KEY_CLEAR: f32 = 12.0;
+/// A pixel this far or more from the background is fully opaque under
+/// [`Alpha::Key`]; between the two the alpha ramps linearly.
+pub const KEY_OPAQUE: f32 = 48.0;
+/// The background colour: the per-channel median of the border pixels.
+fn background(src: &[u8], w: usize, h: usize) -> [u8; 3] {
+    let mut ch: [Vec<u8>; 3] = Default::default();
+    for y in 0..h {
+        for x in 0..w {
+            if y != 0 && y != h - 1 && x != 0 && x != w - 1 {
+                continue;
+            }
+            let i = (y * w + x) * 4;
+            for (c, v) in ch.iter_mut().enumerate() {
+                v.push(src[i + c]);
+            }
+        }
+    }
+    let mut out = [0u8; 3];
+    for (o, v) in out.iter_mut().zip(&mut ch) {
+        v.sort_unstable();
+        *o = v[v.len() / 2];
+    }
+    out
+}
+
+/// Replaces each pixel's alpha with its colour distance from the
+/// background, ramped between [`KEY_CLEAR`] and [`KEY_OPAQUE`].
+fn key(px: &mut [u8], w: usize, h: usize) {
+    let bg = background(px, w, h);
+    for p in px.chunks_exact_mut(4) {
+        let d = (0..3)
+            .map(|c| {
+                let d = f32::from(p[c]) - f32::from(bg[c]);
+                d * d
+            })
+            .sum::<f32>()
+            .sqrt();
+        let t = ((d - KEY_CLEAR) / (KEY_OPAQUE - KEY_CLEAR)).clamp(0.0, 1.0);
+        p[3] = (t * 255.0).round() as u8;
+    }
 }
 
 fn luma(p: &[u8]) -> u8 {
@@ -123,6 +176,7 @@ pub fn fit(
                 p[3] = luma(p);
             }
         }
+        Alpha::Key => key(&mut px, sw as usize, sh as usize),
         Alpha::Opaque => {
             for p in px.chunks_exact_mut(4) {
                 p[3] = 255;

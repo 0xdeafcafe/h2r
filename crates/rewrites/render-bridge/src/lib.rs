@@ -20,6 +20,7 @@ pub mod native_fog;
 pub mod native_fog_fans;
 #[cfg(feature = "native-render")]
 pub mod native_fog_quad;
+pub mod gap;
 #[cfg(feature = "native-render")]
 pub mod native_hud;
 #[cfg(feature = "native-render")]

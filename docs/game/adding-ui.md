@@ -216,14 +216,49 @@ queues them in Studio.
 | 2 | Start Studio with `H2_IMAGEGEN=codex` and `H2_IMAGEGEN_CODEX_MODEL=gpt-6.2-astra` ([switches](../runtime/switches.md)), then run `scripts/ui-art-generate.py <id>` | `image.generate {review}` runs; the picture is a pending item |
 | 3 | Review it in Studio's Review panel ([Reviewing agent work](../editor/editor-guide-content.md#reviewing-agent-work)) | Accept, Comment or Discard |
 | 4 | Accept | the picture is written to the slot as one Textures undo step and saved with the map |
-| 5 | Comment, then run the script again | the job regenerates with the comment added to its prompt |
-| 6 | Point the screen's `art` or `icon` at the new image, then `ui.render` and `ui.check` ([6](#6-check-render-and-preview)) | the slot shows our art |
+| 5 | Export the accepted art to `content/ui/art/<id>.png` and list it in the bitmap's `bitmap-images` item in `content/ui/package.toml` | the package build appends it to the retail bitmap |
+| 6 | Comment, then run the script again | the job regenerates with the comment added to its prompt |
+| 7 | Point the screen's `art` or `icon` at the new image, then `ui.render` and `ui.check` ([6](#6-check-render-and-preview)) | the slot shows our art |
 
 The script skips a job whose review is accepted or still open. A job
 with `blocked:` is skipped until its bitmap is named. `--dry-run` prints
 the jobs. No Studio method reports its image source, so the script checks
 its own environment and the first answer's `generator`
 (`image.generate` in [agent-api-media.md](../editor/agent-api-media.md#generating-images)).
+
+Images added to a retail bitmap. A `bitmap-images` item
+(`crates/tools/workspace/src/bitmap_images.rs`) names the retail bitmap
+(`tag`), the retail image the new ones are shaped like (`like`, default 0)
+and the PNGs in `inputs`, in order. The build fits each PNG to that
+image's size and format (`workspace::fit`, the fit Studio previews with),
+encodes it with `assets::encode`, and appends it after the bitmap's own
+images. An image's index is the retail count plus its place in the list,
+so it stays put while the list only grows at the end.
+
+| Bitmap | Item's `tag` | `like` | Ids, in order |
+|---|---|---|---|
+| Xbox Live pane pictures | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` | 2 | `live-clankermatch`, `live-coop`, `live-forge`, `live-firefight`, `live-browser`, `live-mods` |
+| Menu icons | `mp_games2` | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games` |
+| Skull bases | `difficulty_options` | 3 | `skull-base-silver`, `skull-base-gold` |
+
+A bare `tag` name finds the one bitmap of the map that ends so; two that
+do is an error naming both. The build's report lists each appended image
+(`Report::images`: bitmap, id, index).
+
+The game reads the indices from `game::ui_art`, which lists the same ids
+in the same order. The Xbox Live panes pick images 6 to 11 of the
+`xbox_live` bitmap (`custom_games::PANE_PICTURES`, built from
+`ui_art::xbox_live_image`; table in
+[bots-clankermatch.md](bots-clankermatch.md), "Pane pictures"). A test in
+the workspace crate (`the_ui_package_lists_the_art_the_game_reads`) fails
+when `content/ui/package.toml` and `ui_art` differ.
+
+A missing PNG is a build error naming its path. The one exception: while
+`content/ui/art/` holds no `.png` file at all, the item is skipped, and the
+build's report names it (`Report::skipped`). Once the directory holds any
+PNG, every listed PNG is required. Until the images exist, an index past
+the bitmap's image count leaves the pane on the Custom Game picture, so
+nothing draws a missing image.
 
 Skulls take two jobs, a silver base and a gold base, then one composite
 per skull: its glyph on the base's forehead. Studio has no call that
