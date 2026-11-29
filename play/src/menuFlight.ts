@@ -20,20 +20,22 @@ const cameraRight = new Vector3().subVectors(CLOSE_TARGET, CLOSE_EYE).cross(new 
 /** The establishing shot looks up the Amstel from Magere Brug. The close
  * shot uses the camera fitted to the retail main-menu model in Studio. */
 export function carrierCamera(camera: PerspectiveCamera, seconds: number, close: boolean) {
+  // Traverse each shot at a steady speed, even while the title is waiting.
   const drift = Math.sin(seconds * 0.052);
   const { x, z } = CARRIER_CENTRE;
   if (close) {
     camera.position.copy(CLOSE_EYE);
-    camera.position.x += 3 * drift;
-    closeLook.copy(CLOSE_TARGET);
+    camera.position.addScaledVector(cameraRight, 64 * drift);
+    camera.position.y -= 19 * drift;
+    closeLook.copy(CLOSE_TARGET).addScaledVector(cameraRight, 28 * drift);
     // A portrait crop keeps the bow in frame.
     const shift = -150 * Math.max(0, 1 - camera.aspect);
     camera.position.addScaledVector(cameraRight, shift);
     closeLook.addScaledVector(cameraRight, shift);
     camera.lookAt(closeLook);
   } else {
-    camera.position.set(x - 215 + 12 * drift, 15, z - 750);
-    camera.lookAt(x - 112 + 365 * Math.max(0, 1 - camera.aspect), 46, z);
+    camera.position.set(x - 215 + 45 * drift, 15 + 18 * drift, z - 750 + 168 * drift);
+    camera.lookAt(x - 112 + 365 * Math.max(0, 1 - camera.aspect), 46 + 17 * drift, z);
   }
   camera.updateMatrixWorld();
 }

@@ -38,9 +38,9 @@ export function overcast(horizon: THREE.Color): THREE.DataTexture {
         + 0.14 * noise(east * 9 + warp, north * 7);
       const value = THREE.MathUtils.smoothstep(cloud, 0.23, 0.77);
       const i = 4 * (y * width + x);
-      pixels[i] = (1 - sky) * horizonSrgb.r + sky * (68 + 44 * value);
-      pixels[i + 1] = (1 - sky) * horizonSrgb.g + sky * (82 + 46 * value);
-      pixels[i + 2] = (1 - sky) * horizonSrgb.b + sky * (137 + 48 * value);
+      pixels[i] = (1 - sky) * horizonSrgb.r + sky * (35 + 39 * value);
+      pixels[i + 1] = (1 - sky) * horizonSrgb.g + sky * (47 + 41 * value);
+      pixels[i + 2] = (1 - sky) * horizonSrgb.b + sky * (73 + 47 * value);
       pixels[i + 3] = 255;
     }
   }

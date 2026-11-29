@@ -11,7 +11,17 @@ const ASPECT = 1920 / 1080;
 
 function plate(texture: Texture, width: number, height: number) {
   texture.colorSpace = SRGBColorSpace;
-  const material = new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+  const material = new MeshBasicMaterial({
+    map: texture, transparent: true, depthWrite: false, fog: false, toneMapped: false,
+  });
+  // Bring the brightly lit Studio plate into the same moonlight as the rooftops.
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+      #include <map_fragment>
+      float hullLight = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.88, 1.25) * hullLight, 0.58) * 0.78;
+    `);
+  };
   return new Mesh(new PlaneGeometry(width, height), material);
 }
 
@@ -53,7 +63,8 @@ export async function loadMenuCarrier() {
       wide.visible = !closeShot;
       close.visible = closeShot;
       if (closeShot) {
-        close.scale.setScalar(Math.max(1, camera.aspect / ASPECT));
+        // Overscan keeps the edges of the cropped hull offscreen as the eye trucks.
+        close.scale.setScalar(1.30 * Math.max(1, camera.aspect / ASPECT));
       } else {
         const scale = Math.min(1, camera.aspect / 1.15);
         wide.scale.setScalar(scale);

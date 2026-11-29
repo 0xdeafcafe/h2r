@@ -22,7 +22,7 @@ const DEG = Math.PI / 180;
 /** The ellipsoid height of street level at Dam Square (NAP is about 43 m above WGS 84 here). */
 const STREET = 44;
 /** The night sky, and the haze everything fades to. `.land` in styles.css paints the same colour under the canvas. */
-const SKY = "#495482";
+const SKY = "#354161";
 /** Screen-space error, in pixels, for the first tiles and once they are in. */
 const ERROR_FIRST = 40;
 const ERROR = { strong: 20, weak: 30 };
@@ -130,7 +130,7 @@ function atmosphere(shader: { vertexShader: string; fragmentShader: string }): v
         float groundMist = exp(-max(vWorld.y, 0.0) / 38.0);
         float damp = depth * fogDensity;
         float haze = 1.0 - exp(-damp * damp - damp * groundMist * (0.12 + 0.55 * cloud));
-        vec3 air = mix(fogColor, vec3(0.33, 0.40, 0.76),
+        vec3 air = mix(fogColor, vec3(0.22, 0.28, 0.43),
           0.46 * groundMist * cloud * (1.0 - smoothstep(250.0, 1500.0, depth)));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, air, haze);
       #endif
@@ -181,7 +181,7 @@ function windows(shader: CityShader, aerial: THREE.Texture): void {
         float lit = step(0.84, pick) * (0.55 + 0.45 * fract(pick * 57.0));
         float near = 1.0 - smoothstep(0.35, 1.1, max(fwidth(uv.x), fwidth(uv.y)));
         float low = smoothstep(2.0, 5.0, vWorld.y);
-        totalEmissiveRadiance += vec3(0.30, 0.39, 0.68) * wall * low * mix(0.018, pane * lit * 0.48, near);
+        totalEmissiveRadiance += vec3(0.22, 0.29, 0.42) * wall * low * mix(0.018, pane * lit * 0.48, near);
         // Gables and dormers pick up real roof markings from above.
         diffuseColor.rgb *= mix(0.40 + 2.3 * photoDetail(), 1.0, wall);
         // Walls darken toward the street, so the roofs carry the skyline.
@@ -202,7 +202,7 @@ function sheen(shader: CityShader, aerial: THREE.Texture): void {
         float graze = pow(1.0 - clamp(toEye.y, 0.0, 1.0), 4.0);
         float swell = sin(vWorld.x * 0.9 + sin(vWorld.z * 0.35) * 2.0) * sin(vWorld.z * 0.7 + sin(vWorld.x * 0.3) * 2.0);
         float detail = photoDetail();
-        vec3 reflection = mix(diffuseColor.rgb, vec3(0.18, 0.22, 0.47), graze * 0.7);
+        vec3 reflection = mix(diffuseColor.rgb, vec3(0.105, 0.14, 0.24), graze * 0.7);
         // Boats, wakes and bridge decks cross the water polygons in the photo.
         diffuseColor.rgb = reflection * (0.52 + 1.75 * detail)
           * (1.0 + 0.055 * swell * (1.0 - graze));
@@ -216,7 +216,7 @@ function sheen(shader: CityShader, aerial: THREE.Texture): void {
  * way, and a city with half its walls culled looks melted.
  */
 function stone(aerial: THREE.Texture): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ color: "#414a91", flatShading: true, side: THREE.DoubleSide });
+  const m = new THREE.MeshLambertMaterial({ color: "#343e60", flatShading: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => windows(shader, aerial);
   return m;
 }
@@ -247,8 +247,8 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
 
   const camera = new THREE.PerspectiveCamera(50, 1, 4, weak ? 2600 : 3600);
   const scout = camera.clone();
-  scene.add(new THREE.HemisphereLight("#7b8ff1", "#101334", 1.1));
-  const moon = new THREE.DirectionalLight("#a8b1ff", 1.7);
+  scene.add(new THREE.HemisphereLight("#8f9fc7", "#101334", 1.1));
+  const moon = new THREE.DirectionalLight("#a3b3d3", 1.7);
   moon.position.set(500, 700, -600);
   scene.add(moon);
 
@@ -357,14 +357,19 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
 
   const track = buildTrack();
   const eye = new THREE.Vector3(), target = new THREE.Vector3();
-  let menuOpen = false, cutAt = 0;
+  // The title opens at river level. Entering the menu starts the hull pass.
+  // Both then follow the same 96-second reel.
+  const period = 96, wideEnd = 29, closeEnd = 55;
+  let menuOpen = false, reelStart = 0;
+  const phase = (t: number) => ((t - reelStart) % period + period) % period;
   const aim = (cam: THREE.PerspectiveCamera, t: number, bank: boolean): string => {
-    const shotTime = (t - cutAt) % 58;
-    if (!menuOpen || shotTime < 17 || shotTime >= 43) {
-      carrierCamera(cam, shotTime, menuOpen && shotTime < 17);
+    const shot = phase(t);
+    if (shot < closeEnd) {
+      const close = shot >= wideEnd;
+      carrierCamera(cam, close ? shot - wideEnd : shot, close);
       return "Amstel";
     }
-    const p = track.pose(t);
+    const p = track.pose((shot - closeEnd) * 0.78);
     cam.position.copy(place(p, eye));
     cam.position.y += 80;
     cam.lookAt(place(p.look, target));
@@ -377,7 +382,19 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
 
   // The track runs on its own clock, so a hidden tab or a covered screen
   // slows or stops the flight instead of skipping it ahead.
-  const cruise = calm ? 0 : 0.52;
+  // A short veil of horizon-coloured mist joins the independently photographed
+  // carrier angles and the city flight. The overlay also covers the sky.
+  const veilMaterial = new THREE.MeshBasicMaterial({
+    color: sky, transparent: true, depthTest: false, depthWrite: false, fog: false,
+  });
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), veilMaterial);
+  veilMaterial.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", "gl_Position = vec4(position.xy, 0.0, 1.0);");
+  };
+  veil.frustumCulled = false;
+  veil.renderOrder = 10000;
+  scene.add(veil);
+  const cruise = calm ? 0 : 1;
   let pace = cruise, wanted = cruise, covered = false;
   let t = 0, last = 0, frames = 0, raf = 0, shown = false, over = "";
   const startedAt = performance.now();
@@ -394,7 +411,11 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
 
     const at = aim(camera, t, true);
     if (fine && !calm) aim(scout, t + SCOUT * Math.max(pace, 0.2), false);
-    carrier?.update(camera, menuOpen && (t - cutAt) % 58 < 17);
+    const shot = phase(t);
+    const edge = Math.min(shot, period - shot, Math.abs(shot - wideEnd), Math.abs(shot - closeEnd));
+    veilMaterial.opacity = calm || t < 1.4 ? 0 : 1 - THREE.MathUtils.smoothstep(edge, 0, 1.4);
+    veil.visible = veilMaterial.opacity > 0;
+    carrier?.update(camera, shot >= wideEnd && shot < closeEnd);
     effects.update(t, carrier?.beamOrigin ?? null, carrier?.hasLiftMesh);
     tiles.update();
     renderer.render(scene, camera);
@@ -434,7 +455,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     menu(open) {
       if (open === menuOpen) return;
       menuOpen = open;
-      cutAt = t;
+      reelStart = t - (open ? wideEnd : 0);
     },
     cover(on) {
       covered = on;
@@ -444,6 +465,8 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     stop() {
       stopped = true;
       carrier?.dispose();
+      veil.geometry.dispose();
+      veilMaterial.dispose();
       bridge.dispose();
       effects.dispose();
       cancelAnimationFrame(raf);
