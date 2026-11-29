@@ -359,8 +359,11 @@ The addresses come from two places:
   `generated_resumes` site;
 - a scan of the non-test source under `crates/` (comment lines and
   `#[cfg(test)]` modules skipped). It reads `GuestCall::new(X)`,
-  `TransferAbi::resume(X)` and `jump(X)`, `g.call(c, X, ret)` and the
-  elements of `..CALLS: &[u32]` lists. `X` is a hex literal or an
+  `TransferAbi::resume(X)` and `jump(X)`, the callee `X` of
+  `g.call(c, X, ret)` (its return site is a Rust segment boundary,
+  finished by `port_callout::finish`, so it is no resume) and the elements
+  of `..CALLS: &[u32]` lists. The `light_gather` bodies that run only under
+  the differential tests (`DIFFERENTIAL_ONLY`) are not scanned. `X` is a hex literal or an
   `UPPER_CASE` path: `NAME.base` reads the points tables, any other name the
   `const NAME: u32` of the same file, else the one value every file gives it.
   A variable, a field or a name with two values is not static; the test
