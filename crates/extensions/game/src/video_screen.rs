@@ -927,7 +927,7 @@ mod tests {
     #[test]
     fn video_shows_its_picture_and_the_pages_none() {
         let m = all();
-        assert_eq!(m.picture_image(SCREEN), Some(2), "picture-video, after the bitmap's two");
+        assert_eq!(m.picture_image(SCREEN), Some(3), "picture-video, after the bitmap's three (the third is a blank 4 by 4)");
         assert_eq!(m.picture_image(DISPLAY_SCREEN), None);
         assert_eq!(m.picture_image(VOICE_SCREEN), None);
         // The pane's blocks, as `h2 ui` prints them for screen 19, pane 1.
@@ -1025,11 +1025,15 @@ mod tests {
         assert_eq!(drawn(&m, DISPLAY_LIST, 4), s("LOD Distance", "Highest"));
         assert_eq!(drawn(&m, DISPLAY_LIST, 5), None);
         // Video's rows open their pages and show no value; the Graphics
-        // page's own rows (Lighting, Shadows, ...) are not on a list of ours.
+        // page's own rows (Lighting, Shadows, ...) stay on the page's list
+        // and never come to Video's.
         assert_eq!(drawn(&m, LIST, 0), s("Display", ""));
         assert_eq!(drawn(&m, LIST, 1), s("Graphics", ""));
         assert_eq!(drawn(&m, LIST, 2), None);
-        assert!(!m.strings().iter().any(|(_, t)| t == "Lighting"), "the page's rows are not Video's");
+        assert!(
+            m.rows(LIST).iter().all(|r| matches!(r.kind, RowKind::Open(_))),
+            "the page's rows are not Video's"
+        );
         assert_eq!(drawn(&m, DISPLAY_LIST, -1), None);
     }
 

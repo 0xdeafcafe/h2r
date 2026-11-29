@@ -8,7 +8,11 @@
 //! outer edge would stop short of the window's, so [`extensions`] makes the
 //! strip between the fitted edge and the window's edge: the same quad with
 //! its edge column of the bitmap held constant, a nine-slice with the middle
-//! cell the piece itself. Geometry only; it reads no names and no screen.
+//! cell the piece itself — unless the piece repeats (a wrapping sampler and
+//! coordinates past 0 to 1) or is a bar, whose strips instead continue the
+//! bitmap at the piece's own density with a wrapping sampler, so a bar's
+//! pattern carries on to the window's edge instead of smearing its last
+//! texel. Geometry only; it reads no names and no screen.
 
 use frame_scene::{ClipRect, Overlay, OverlayItem, OverlayKind, OverlayVertex};
 use render_bridge::ui_layout::{CANVAS, Fit, map_rect};
@@ -56,8 +60,13 @@ pub fn is_bar(x: (f32, f32), y: (f32, f32)) -> bool {
 /// (`0` to `1` across the piece) each samples. A strip of a `tile`d axis
 /// continues the bitmap at the piece's own density (parameters beyond 0
 /// and 1, which a wrapping sampler repeats); otherwise it holds the edge
-/// column. A `bar` grows to both window edges.
+/// column. A `bar` grows to both window edges and always continues the
+/// repeat: a bar is meant to run the screen's width whatever its art
+/// does at its far end, and its art is a repeated pattern drawn as one
+/// stretched copy, so holding its edge column smears a faded last pixel
+/// instead of carrying the pattern on.
 fn cells(lo: f32, hi: f32, scale: f32, offset: f32, size: f32, tile: bool, bar: bool) -> (Vec<(f32, f32, f32, f32)>, bool) {
+    let tile = tile || bar;
     let (flo, fhi) = (lo * scale + offset, hi * scale + offset);
     let mut out = vec![(flo, fhi, 0.0, 1.0)];
     if scale >= 1.0 {
@@ -175,6 +184,14 @@ pub fn extensions(overlay: &Overlay, fit: Fit) -> Vec<Extension> {
                 let mut item = item.clone();
                 item.clip = clip;
                 item.stage_uv = stage;
+                // A strip whose parameters continue past the bitmap's own
+                // 0 to 1 needs a sampler that repeats it: the piece's own
+                // may clamp, and a clamped repeat reads as its last
+                // texel held (a bar's pattern would smear, not carry on).
+                let leaves = |a: f32, b: f32| a < -UV_SLACK || b > 1.0 + UV_SLACK;
+                if leaves(cx.2, cx.3) || leaves(cy.2, cy.3) {
+                    item.material.sampler.wrap = true;
+                }
                 made.push(Extension { after: index, item, corners });
             }
         }
@@ -235,23 +252,27 @@ mod tests {
     }
 
     /// A header bar across the whole canvas gets a strip each side, from
-    /// the window's edge to the fitted bar's edge, holding the bitmap's
-    /// edge column; the bar itself is not made again.
+    /// the window's edge to the fitted bar's edge, continuing the bitmap's
+    /// repeat at the bar's density (a bar has no held edge column); the
+    /// bar itself is not made again.
     #[test]
     fn a_bar_across_the_canvas_grows_a_strip_each_side() {
         let f = fit();
         let o = quad([0.0, 0.0, 640.0, 60.0], [0.0, 1.0]);
         let made = extensions(&o, f);
         assert_eq!(made.len(), 2);
+        let span = 640.0 * f[0];
         let left = &made[0].corners;
         assert_eq!(left[0].position, [0.0, 0.0]);
         assert!((left[1].position[0] - f[2]).abs() < 1e-3, "to the fitted bar's left edge");
-        assert!(left.iter().all(|c| c.uv[0] == 0.0), "the edge column");
+        assert!((left[0].uv[0] + f[2] / span).abs() < 1e-3, "the repeat back from the first column");
+        assert_eq!(left[1].uv[0], 0.0);
         assert_eq!(left[2].position[1], 60.0);
         let right = &made[1].corners;
         assert!((right[0].position[0] - (640.0 * f[0] + f[2])).abs() < 1e-3);
         assert_eq!(right[1].position[0], 640.0);
-        assert!(right.iter().all(|c| c.uv[0] == 1.0));
+        assert_eq!(right[0].uv[0], 1.0);
+        assert!((right[1].uv[0] - (1.0 + (640.0 - span - f[2]) / span)).abs() < 1e-3);
         // The strips keep the bar's rows.
         assert_eq!(right[2].uv[1], 60.0 / 480.0);
     }
@@ -316,7 +337,8 @@ mod tests {
     }
 
     /// Without a wrapping sampler, or with coordinates inside 0 to 1, a
-    /// piece holds its edge column: only a repeat tiles.
+    /// piece that is not a bar holds its edge column: only a repeat
+    /// tiles. (A bar always tiles, below.)
     #[test]
     fn only_a_repeat_tiles() {
         assert!(repeats(true, [0.0, 2.0]));
@@ -324,9 +346,36 @@ mod tests {
         assert!(!repeats(true, [0.0, 1.0]), "wrap alone is not a repeat");
         assert!(!repeats(false, [0.0, 8.0]), "a clamped sampler cannot repeat");
         let f = fit();
-        let mut o = quad([0.0, 0.0, 640.0, 60.0], [0.0, 1.0]);
+        // A tall panel touching the left edge, its sampler wrapping but its
+        // coordinates one copy: its strip holds the edge column.
+        let mut o = quad([0.0, 100.0, 200.0, 400.0], [0.0, 1.0]);
         o.items[0].material.sampler.wrap = true;
-        assert!(extensions(&o, f).iter().all(|e| e.corners.iter().all(|c| c.uv[0] == 0.0 || c.uv[0] == 1.0)));
+        let made = extensions(&o, f);
+        assert_eq!(made.len(), 1, "only the left edge");
+        assert!(made[0].corners.iter().all(|c| c.uv[0] == 0.0 || c.uv[0] == 1.0));
+    }
+
+    /// A bar's strips continue the bitmap's repeat at the bar's own
+    /// density even when the bar draws one clamped copy (the title and
+    /// button bars' pattern, stretched once across the bar), and the
+    /// strip's sampler wraps so the carried-on pattern renders as a
+    /// repeat and not the last texel held.
+    #[test]
+    fn a_bar_tiles_its_strips_without_a_repeat_of_its_own() {
+        let f = fit();
+        let o = quad([0.0, 0.0, 469.0, 60.0], [0.0, 1.0]);
+        let made = extensions(&o, f);
+        assert_eq!(made.len(), 2);
+        let right = &made[1].corners;
+        assert!((right[0].uv[0] - 1.0).abs() < 1e-4, "the repeat meets the bar's last column");
+        let span = 469.0 * f[0];
+        assert!((right[1].uv[0] - (1.0 + (640.0 - (469.0 * f[0] + f[2])) / span)).abs() < 1e-3,
+            "then continues at the bar's density: {}", right[1].uv[0]);
+        assert!(right.iter().all(|c| c.uv[0] >= 1.0), "nothing before the bar's own end");
+        assert!(made.iter().all(|e| e.item.material.sampler.wrap), "the strips repeat, so they wrap");
+        let left = &made[0].corners;
+        assert!((left[0].uv[0] + f[2] / span).abs() < 1e-3 && left[1].uv[0] == 0.0,
+            "the left strip mirrors: back from the bar's first column");
     }
 
     /// A wide, shallow piece that starts or ends at a side runs to both
