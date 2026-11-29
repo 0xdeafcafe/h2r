@@ -591,6 +591,9 @@ The callees of the barrel fire `0x104150` (called from the deferred fire `0xfd91
 | `0x109e00` support velocity | `support::support_velocity` | stack: object, out, flag | `al` | `0xb9dd0` |
 | `0xcafc0` eye point | `eye::eye` (frame `0xb4`, the locals handed to the callees at retail's addresses) | `eax` out vector, `ecx` object | the vector | `0xb9dd0`, `0xe0dc0`, `0x11d090`, `0xdf380`, `0x30bf0`, `0x1697c0`, `0xb9ef0`, `0xb8d30` (the marker lookup reached through its Rust hook) |
 | `0xc8290` shot origin | `origin::shot_origin` (frame `0x34`; the eye runs as the Rust kernel `eye::eye`, not a guest call) | `eax` direction, `ecx` position; stack: object, velocity, spread, project, aim, clip | the vectors | `0x30bf0`, `0xbaf40`, `0x16a7c0`, `0xba1d0` (and the eye's) |
+| `0x1fddd0` aim source | `aim_source::aim_source` (frame `0x2c`) | `eax` player, `edi` out, `edx` reference; stack: aim, angle, id | `al` | `0x30bf0`, `0x1fe120` |
+| `0x105a80` trigger slot | `slot::install_slot` (jump table `0x105b80`, six selectors; `105ba0` inline) | `eax` selector; stack: object, slot | none | `0x1665c2`, `0x1685a6`, `0x105fa0` |
+| `0x1cd070` animation install | `engine::animation_manager::Manager::install_transition` (differential: `engine`'s `first_person_leaves_differential`) | `eax` word 3, `ecx` manager; stack: words 0 to 2, flags, setup | `al` | `0x1cc3f0`, `0x1ccda0`, `0x1cccd0`, `0x1ce010`, `0x1ce180` |
 
 `0x101690`, `0x106320`, `0x1058b0` and `0x109e00` answer `al`; the rest of `eax` is a callee's or a shifted word's, which no caller reads, so their differentials mask it. `0x1055b0` takes the angle's sine and cosine from the `x87` model's `fsin` and `fcos` under the game's 53-bit control word (`projectile_hit::fpu::Fpu`), so the last bit is the x87's.
 
@@ -602,10 +605,10 @@ One function of 1,198 instructions over a `0x1e98`-byte frame (the callees read 
 |---|---|---|
 | `104150..1042bf` | prologue; the barrel block (`+1a4 + 0x34 * barrel`) and its record (`+2d4 + 0xec * barrel`); the owner (`101fb0`), the in-hands test (`101690`), the charge (`d1490`); the game-mode flags | `d1490` |
 | `1042bf..104457` | the projectile count and the barrel's markers (`b8d30`, up to `0x40`), their mean position, the shot's random seed (the LCG `* 0x19660d + 0x3c6ef35f`), the shot record (`15cca0`) | `b8d30`, `15cca0` |
-| `104457..10556a` | the per-projectile loop (record `0x70` bytes from `+308`): the aim source (`106400`, `106320`, `1a4c00`, `1fddd0`), the error angle (`fsin`, `fcos` rotations about the aim), the spawn (`c8290`, `109e00`, `cafc0`, `16a7c0`) | `1fddd0` |
-| `104950..1055a9` | the error rotations (`fsin`, `fcos` about the aim, as `1055b0` does for the spread), the spawn through `fa100` and the stop and state calls (`1058b0`, `1039a0`, `1055b0`, `106400`, `106320`); read only to its first third | `1fddd0` |
+| `104457..10556a` | the per-projectile loop (record `0x70` bytes from `+308`): the aim source (`106400`, `106320`, `1a4c00`, `1fddd0`), the error angle (`fsin`, `fcos` rotations about the aim), the spawn (`c8290`, `109e00`, `cafc0`, `16a7c0`) | `16a7c0` |
+| `104950..1055a9` | the error rotations (`fsin`, `fcos` about the aim, as `1055b0` does for the spread), the spawn through `fa100` and the stop and state calls (`1058b0`, `1039a0`, `1055b0`, `106400`, `106320`); read only to its first third | none |
 
-`0x1fddd0` (190 instructions) is the next kernel, then `0x1cd070`; `0x1a4c00` is a seat port of the engine (`sim_seats`), which the root reaches through its hook. Then the root transcribes by region as `projectile_detonate` does.
+`0x1a4c00` is a seat port of the engine (`sim_seats`), which the root reaches through its hook; `0x1fddd0` and `0x1cd070` are typed (above). The root is next, by region as `projectile_detonate` is, with `0x1008f0` and `0x100b80` after it.
 ## Projectile hit
 
 The hit `0xfaa60` (`PROJECTILE_HIT`) is a typed entry over `sim_objects::projectile_hit` (`sim_bridge::sim_projectile_tree`; `tests/hit.rs`), the projectile step's callee on a collision. It is `1200` instructions in six regions, each a module of the kernel; every callee is a guest call with retail's registers and stack arguments (`Callout`), the frame is retail's (`ESP - 0x228`) and the x87 sequences run on the `x87` model in retail's order (`projectile_hit::fpu`).
