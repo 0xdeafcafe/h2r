@@ -9,6 +9,7 @@ import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { check } from "./report";
 import { Report } from "./Report";
+import { canRemember, forget, last, pickFolder, pickIso, reopen, type Remembered } from "./remember";
 
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
@@ -25,10 +26,12 @@ export function Home() {
   const [prog, setProg] = createSignal<Progress | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
   const [drag, setDrag] = createSignal(false);
+  const [kept, setKept] = createSignal<Remembered | null>(null);
 
   let stop: (() => void) | null = null;
   let gone = false;
   onMount(() => {
+    void last().then(setKept);
     import("./city")
       .then((m) => { if (!gone) stop = m.startCity(canvas); })
       .catch(() => setCityErr(true));
@@ -51,13 +54,44 @@ export function Home() {
     }
   }
 
-  const before: Item[] = [
-    { label: "Open disc image", hint: "An .iso or .xiso of your own disc", go: () => isoInput.click() },
-    { label: "Open game folder", hint: "A folder with default.xbe and the maps folder", go: () => dirInput.click() },
-  ];
+  /** A browser picker that also remembers the choice, or the plain input. */
+  async function choose(pickRemembered: () => Promise<File[]>, input: HTMLInputElement, what: string) {
+    if (!canRemember()) { input.click(); return; }
+    try {
+      const files = await pickRemembered();
+      void last().then(setKept);
+      await take(files, what);
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setErr((e as Error).message);
+    }
+  }
+
+  async function resume(r: Remembered) {
+    try {
+      await take(await reopen(r), `Reading ${r.name}`);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+
+  const before = (): Item[] => {
+    const r = kept();
+    const open: Item[] = [
+      { label: "Open disc image", hint: "An .iso or .xiso of your own disc", go: () => void choose(pickIso, isoInput, "Reading the disc image") },
+      { label: "Open game folder", hint: "A folder with default.xbe and the maps folder", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
+    ];
+    const editor: Item = { label: "Editor", hint: "Edit your own maps' tags, in the browser", go: () => { location.href = "/editor/"; } };
+    if (!r) return [...open, editor];
+    return [
+      { label: "Continue", hint: `Your last ${r.kind === "iso" ? "disc image" : "game folder"}: ${r.name}`, go: () => void resume(r) },
+      ...open,
+      editor,
+      { label: "Forget this disc", hint: `Stop remembering ${r.name} in this browser`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
+    ];
+  };
   const items = (): Item[] => {
     const o = opened();
-    if (!o) return before;
+    if (!o) return before();
     return [
       { label: "Play", hint: "Starts the game once the browser build can run it", disabled: true, go: () => {} },
       { label: "Browse tags", hint: `${o.report.maps.length} maps on this disc`, go: () => setReport(true) },

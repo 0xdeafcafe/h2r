@@ -80,6 +80,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-world.md](runtime/agent-api-world.md): the agent API, the world, Havok and Superbounce views
 - [agent-api-render.md](runtime/agent-api-render.md): the agent API, profiling and `render.*`
 - [web-play.md](runtime/web-play.md): h2r in the browser at h2r.forbes.red (`play/`, `crates/apps/h2-web`): reading a disc in a worker, the Pages deploy, and the plan for playing in the browser
+- [wasm32-port.md](runtime/wasm32-port.md): the game crates on `wasm32-unknown-unknown`: per crate, what stops the build and what fails at run time, and the Pages check that keeps the clean ones clean
 - [agent-api-render-checks.md](runtime/agent-api-render-checks.md): the agent API, FrameScene checks and residual D3D work
 - [agent-api-host.md](runtime/agent-api-host.md): the agent API, load timeline, `host.*`, lobby and `ui.*`
 - [agent-api-input.md](runtime/agent-api-input.md): the agent API, audio, HaloScript, input and `state.*`
@@ -513,6 +514,7 @@ Reading and converting Halo 1 data:
 - [rules-editors.md](editor/rules-editors.md): game type scripts in VS Code and Zed: the extensions in `editors/`, `h2 rules editors`, the language server's features, CI and troubleshooting
 - [variants.md](editor/variants.md): the game variant record, its schema and saved files (`crates/formats/variants`)
 - [hud-editor.md](editor/hud-editor.md): the HUD tool (`nhdt` tags): placement, checks, the save, what is not modelled
+- [web-editor.md](editor/web-editor.md): the editor in the browser at h2r.forbes.red/editor: why a Solid UI over the Rust model and not Studio ported, the per-crate wasm32 blockers, `WebDoc`, the shared agent API methods, the patched-copy download, and the slices
 - [agent-api.md](editor/agent-api.md): the editor's socket API: JSON methods over maps, tags, placements, variants, playlists and UI screens, and content previews in a paired game (`pair.preview`, `pair.audio`)
 - [agent-api-methods.md](editor/agent-api-methods.md): the editor API, method reference by namespace
 - [agent-api-pairing.md](editor/agent-api-pairing.md): the editor API, pairing, mirror, views and previews in a paired game

@@ -10,7 +10,14 @@
 //!
 //! No wasm-bindgen: the imports and exports are plain functions, so the
 //! build needs only the `wasm32-unknown-unknown` target.
+//!
+//! The web editor (docs/editor/web-editor.md) keeps one open map here: its
+//! document ([`doc::WebDoc`]) answers Studio's agent API methods
+//! ([`api`]) through `h2w_doc_call`, and `h2w_doc_save` writes the patched
+//! copy the page downloads.
 
+pub mod api;
+pub mod doc;
 pub mod report;
 
 use serde::Serialize;
@@ -136,6 +143,101 @@ pub unsafe extern "C" fn h2w_free(ptr: *mut u8, len: u32) {
 unsafe fn arg(ptr: *const u8, len: u32) -> String {
     // SAFETY: the caller's contract.
     String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(ptr, len as usize) }).into_owned()
+}
+
+/// The web editor's document for the map in `reader` at `base`, `len`
+/// bytes long, through the built-in field registry.
+pub fn doc_open<R: Read + Seek>(reader: R, base: u64, len: u64) -> Result<doc::WebDoc, String> {
+    let mut map = map::Map::from_region(reader, base, len).map_err(|e| e.to_string())?;
+    doc::WebDoc::load(&mut map, tags::registry::Registry::builtin()).map_err(|e| e.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+mod editor {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// The open map: its document and where its bytes are, for the save.
+    struct Open {
+        doc: doc::WebDoc,
+        handle: u32,
+        base: u64,
+        len: u64,
+    }
+
+    thread_local! {
+        static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
+        /// The last saved copy, until the page frees it.
+        static SAVED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Open a map for editing: the loose map `handle` when `path_len` is
+    /// 0, otherwise the map at `path` inside the disc image `handle`.
+    /// Answers `session.status`. Drops the map open before, and its edits.
+    ///
+    /// # Safety
+    /// `path_ptr..+path_len` is from `h2w_alloc` (or `path_len` is 0).
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_doc_open(handle: u32, path_ptr: *const u8, path_len: u32) -> u32 {
+        OPEN.with_borrow_mut(|o| *o = None);
+        let f = PageFile::new(handle);
+        let region = if path_len == 0 {
+            Ok((0, f.len))
+        } else {
+            // SAFETY: the caller's contract.
+            let path = unsafe { arg(path_ptr, path_len) };
+            report::iso_file(f, &path)
+        };
+        answer(region.and_then(|(base, len)| {
+            let mut doc = doc_open(PageFile::new(handle), base, len)?;
+            let status = api::call(Some(&mut doc), api::method::STATUS, &serde_json::Value::Null)?;
+            OPEN.with_borrow_mut(|o| *o = Some(Open { doc, handle, base, len }));
+            Ok(status)
+        }))
+    }
+
+    /// One agent API call on the open map: `{"method", "params"}`.
+    ///
+    /// # Safety
+    /// `ptr..+len` is from `h2w_alloc`.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_doc_call(ptr: *const u8, len: u32) -> u32 {
+        // SAFETY: the caller's contract.
+        let text = unsafe { arg(ptr, len) };
+        answer(OPEN.with_borrow_mut(|o| api::call_text(o.as_mut().map(|o| &mut o.doc), &text)))
+    }
+
+    /// Write the open map with its edits into the saved buffer
+    /// (`h2w_saved_ptr`, `h2w_saved_len`); answers its length and a file
+    /// name. The source is read again through the page; nothing else
+    /// changes.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_doc_save() -> u32 {
+        answer(OPEN.with_borrow(|o| -> Result<serde_json::Value, String> {
+            let o = o.as_ref().ok_or("no map is open")?;
+            let mut map = map::Map::from_region(PageFile::new(o.handle), o.base, o.len).map_err(|e| e.to_string())?;
+            let mut out = std::io::Cursor::new(Vec::new());
+            let n = o.doc.save(&mut map, &mut out)?;
+            SAVED.with_borrow_mut(|s| *s = out.into_inner());
+            Ok(serde_json::json!({ "bytes": n, "name": format!("{}.map", o.doc.name) }))
+        }))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_saved_ptr() -> *const u8 {
+        SAVED.with_borrow(|s| s.as_ptr())
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_saved_len() -> u32 {
+        SAVED.with_borrow(|s| s.len() as u32)
+    }
+
+    /// Drop the saved copy once the page has it.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_saved_free() {
+        SAVED.with_borrow_mut(|s| *s = Vec::new());
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
