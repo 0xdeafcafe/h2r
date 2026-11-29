@@ -65,8 +65,8 @@ fn retire(m: &mut dyn GuestMemory, phantoms: &Phantoms, target_only: bool) {
     let squad = (!target_only).then_some(squad);
     for s in [squad, target].into_iter().flatten() {
         if let Err(e) = phantoms.retire_solo_session(m, s) {
-            eprintln!(
-                "bots: could not retire phantoms from session {s:#x}, fault at {:#x}",
+            logging::warn!(
+                target: "bots", "could not retire phantoms from session {s:#x}, fault at {:#x}",
                 e.addr
             );
         }

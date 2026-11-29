@@ -122,10 +122,10 @@ pub fn remember_packs(items: &[ModEntry]) {
     match serde_json::to_vec(&*index) {
         Ok(bytes) => {
             if let Err(e) = content::store::write_atomic(&sources.data_root.join(INDEX), &bytes) {
-                eprintln!("mods: could not save installed pack metadata: {e}");
+                logging::warn!(target: "mods", "could not save installed pack metadata: {e}");
             }
         }
-        Err(e) => eprintln!("mods: could not encode pack metadata: {e}"),
+        Err(e) => logging::warn!(target: "mods", "could not encode pack metadata: {e}"),
     }
     let mut cat = lock(&sel.catalogue);
     let packs = index.installed(&cat);

@@ -133,8 +133,8 @@ mod imp {
                 hz,
                 until,
             });
-            eprintln!(
-                "sampling: {} at {hz} Hz{}",
+            logging::debug!(
+                target: "sampling", "{} at {hz} Hz{}",
                 names.join(", "),
                 until.map_or(String::new(), |u| format!(
                     " for {:.1} s",
@@ -167,8 +167,8 @@ mod imp {
         if let Err(e) = written {
             v["write_error"] = Value::from(format!("{}: {e}", file.display()));
         }
-        eprintln!(
-            "sampling: {} samples in {:.1} s ({} stacks) to {}{}",
+        logging::debug!(
+            target: "sampling", "{} samples in {:.1} s ({} stacks) to {}{}",
             dump.samples(),
             run.since.elapsed().as_secs_f64(),
             dump.stacks.len(),
@@ -215,7 +215,7 @@ mod imp {
                 .is_some_and(|u| Instant::now() >= u)
         });
         if due && let Err(e) = stop(StopParams::default()) {
-            eprintln!("sampling: {e}");
+            logging::debug!(target: "sampling", "{e}");
         }
     }
 }
@@ -281,7 +281,7 @@ pub fn seconds_from_env() -> Option<f64> {
 pub fn start_timed(seconds: f64) {
     match start(json!({ "seconds": seconds })) {
         Ok(_) => {}
-        Err(e) => eprintln!("sampling: not sampling: {e}"),
+        Err(e) => logging::debug!(target: "sampling", "not sampling: {e}"),
     }
 }
 

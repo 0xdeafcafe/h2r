@@ -203,7 +203,7 @@ pub(super) fn note_first_update(
     let tick = game.film.ticks() + 1;
     match game_start::first_update(memory, options, &header, store.map(|s| &**s), tick) {
         Ok(start) => rec.starts.hold(start),
-        Err(error) => eprintln!("theater: this game has no start in its film: {error:#}"),
+        Err(error) => logging::warn!(target: "theater", "this game has no start in its film: {error:#}"),
     }
 }
 

@@ -16,7 +16,7 @@ flowchart LR
 | Area | Folder | Pages | Start here |
 |---|---|---|---|
 | Lifter | `lifter/` | 20 | [LIFTER.md](lifter/LIFTER.md) |
-| Runtime | `runtime/` | 32 | [BOOT.md](runtime/BOOT.md) |
+| Runtime | `runtime/` | 33 | [BOOT.md](runtime/BOOT.md) |
 | Input | `input/` | 6 | [input.md](input/input.md) |
 | Graphics | `graphics/` | 50 | [graphics.md](graphics/graphics.md) |
 | Audio and movies | `audio/` | 6 | [audio.md](audio/audio.md) |
@@ -59,6 +59,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 ## Runtime: booting and running the game (`runtime/`)
 
 - [BOOT.md](runtime/BOOT.md) (**start here**): `h2 build` and `h2 run`, the boot runner's flags and environment, stopgaps, current state
+- [logging.md](runtime/logging.md): structured logging: levels, targets, `H2_LOG`, the `log.read` ring and the JSON lines file
 - [switches.md](runtime/switches.md): every env var and `H2_FEATURES` switch left, one line each, and the experiments still waiting for a measurement
 - [cli-tools.md](runtime/cli-tools.md): `h2-tools`, the offline map, tag and script tools in a binary without the game; `h2 <tool>` runs it, `cargo h2-tools` builds only it
 - [building.md](runtime/building.md): the root `justfile`: building every target (Mac, Apple TV, iPhone, Windows, Xbox) from your disc, `just doctor`, `maps=demo|all`

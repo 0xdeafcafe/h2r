@@ -98,7 +98,7 @@ fn skipped(handle: u32, why: &str) {
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.iter().any(|(h, k)| *h == handle && *k == kind) {
         seen.push((handle, kind));
-        eprintln!("ui model: object {handle:#x} is left out: {why}");
+        logging::warn!(target: "ui_model", "object {handle:#x} is left out: {why}");
     }
 }
 

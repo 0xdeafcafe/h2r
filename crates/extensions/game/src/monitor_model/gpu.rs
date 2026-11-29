@@ -53,18 +53,18 @@ pub fn asset(entry: &Entry) -> Option<Arc<Asset>> {
     let spawned = background::spawn("monitor model load", move || {
         let next = match load(&entry) {
             Ok(asset) => {
-                eprintln!("monitor model: {} is {}", entry.key, asset.source);
+                logging::info!(target: "monitor_model", "{} is {}", entry.key, asset.source);
                 State::Ready(Arc::new(asset))
             }
             Err(why) => {
-                eprintln!("monitor model: {} stays a marker: {why}", entry.key);
+                logging::info!(target: "monitor_model", "{} stays a marker: {why}", entry.key);
                 State::Failed
             }
         };
         set(&entry.key, &entry.sha256, next);
     });
     if let Err(e) = spawned {
-        eprintln!("monitor model: could not start the load: {e}");
+        logging::warn!(target: "monitor_model", "could not start the load: {e}");
         set(&id.0, &id.1, State::Failed);
     }
     None

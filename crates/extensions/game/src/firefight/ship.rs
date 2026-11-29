@@ -398,7 +398,7 @@ pub async fn drop_squad(cx: &Cx, kit: &KitLayout, b: Boarding) -> anyhow::Result
     let seated = match place_squad_in(cx, kit, b).await {
         Ok(n) => n,
         Err(why) => {
-            eprintln!("firefight: squad {} lands on foot: {why}", b.placement.slot);
+            logging::info!(target: "firefight", "squad {} lands on foot: {why}", b.placement.slot);
             0
         }
     };

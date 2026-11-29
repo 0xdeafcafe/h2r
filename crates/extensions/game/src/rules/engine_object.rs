@@ -165,7 +165,7 @@ pub fn register(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
                 let rt = Arc::clone(c.ctx.runtime());
                 let mut mem = rt.memory();
                 if let Err(e) = install(&mut *mem, object) {
-                    eprintln!("rules: the script index has no engine object: {e}");
+                    logging::info!(target: "rules", "the script index has no engine object: {e}");
                 }
                 Ok(Flow::Continue)
             },
@@ -189,8 +189,8 @@ pub fn register(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
                     return Ok(Flow::Continue);
                 }
                 let Some(to) = rt.read_dispatch(slayer_case) else {
-                    eprintln!(
-                        "rules: the spawn gather's Slayer case {SPAWN_TYPE_MASK_SLAYER:#010x} is not an entry of this image"
+                    logging::warn!(
+                        target: "rules", "the spawn gather's Slayer case {SPAWN_TYPE_MASK_SLAYER:#010x} is not an entry of this image"
                     );
                     return Ok(Flow::Continue);
                 };

@@ -61,7 +61,7 @@ impl Capture {
         }
         let count = self.drops.entry(source).or_default();
         if *count == 0 {
-            eprintln!("theater: dropped {source} observation (counts in film summary)");
+            logging::info!(target: "theater", "dropped {source} observation (counts in film summary)");
         }
         *count = count.saturating_add(n);
     }

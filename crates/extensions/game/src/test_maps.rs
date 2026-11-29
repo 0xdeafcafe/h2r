@@ -345,7 +345,7 @@ fn queue_load(
         )
     })?;
     let ticket = calls::submit(&q, Call::QueueGame { steps }).map_err(unavailable)?;
-    eprintln!("maps: queueing {name} ({}, map {:#x})", listed.path, listed.id);
+    logging::info!(target: "maps", "queueing {name} ({}, map {:#x})", listed.path, listed.id);
     ctx.defer(
         CALL_TICKS,
         Box::new(move |_: &mut GameCtx<'_>| {
@@ -454,13 +454,13 @@ pub fn install(
                 let Some(m) = jobs.maps.get_mut(&r2.name) else { return };
                 match out {
                     Ok((id, built)) => {
-                        eprintln!("test maps: {} built ({id})", r2.name);
+                        logging::info!(target: "test_maps", "{} built ({id})", r2.name);
                         m.state = State::Ready;
                         m.map_id = Some(id);
                         m.built = Some(built);
                     }
                     Err(e) => {
-                        eprintln!("test maps: {} failed: {e}", r2.name);
+                        logging::warn!(target: "test_maps", "{} failed: {e}", r2.name);
                         m.state = State::Failed;
                         m.error = Some(e);
                     }

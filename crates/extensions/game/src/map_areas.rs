@@ -38,7 +38,7 @@ pub fn activate(vfs: &Arc<Mutex<vfs::Vfs>>, path: Option<&str>) {
         .and_then(|mut f| match record::read_tail(&mut f) {
             Ok(rows) => rows,
             Err(e) => {
-                eprintln!("map areas: {e}; the map has none");
+                logging::info!(target: "map_areas", "{e}; the map has none");
                 None
             }
         })

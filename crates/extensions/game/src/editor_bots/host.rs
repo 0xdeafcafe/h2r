@@ -54,11 +54,11 @@ impl Default for State {
 impl State {
     fn update(&mut self, step: Step, why: Option<String>) {
         if step != self.step {
-            eprintln!("editor bots: System Link host {:?} -> {step:?}", self.step);
+            logging::info!(target: "editor_bots", "System Link host {:?} -> {step:?}", self.step);
         }
         if self.waiting != why || self.step != step {
             if let Some(w) = &why {
-                eprintln!("editor bots: System Link host at {step:?}: {w}");
+                logging::info!(target: "editor_bots", "System Link host at {step:?}: {w}");
             }
         }
         self.step = step;
@@ -212,8 +212,8 @@ pub(super) async fn advance(
 ) -> Result<(Step, Option<String>), EntryError> {
     if step == Step::Create && !cx.read(|m| bots::guest::signed_in(m, profile::PORT))? {
         let who = profile::sign_in(cx, buffer + PROFILE_SCRATCH).await?;
-        eprintln!(
-            "editor bots: controller 0 signed in as {:?} ({:?})",
+        logging::info!(
+            target: "editor_bots", "controller 0 signed in as {:?} ({:?})",
             who.name, who.source
         );
         return Ok((step, Some(format!("controller 0 signed in as {:?}; Create next", who.name))));
@@ -269,8 +269,8 @@ pub fn install(
         .add(request.count, request.difficulty, None)
         .map_err(|e| anyhow::anyhow!("editor bots: {e}"))?;
     let names: Vec<&str> = seated.iter().map(|s| s.name.as_str()).collect();
-    eprintln!(
-        "editor bots: {} {} bots ({}) join the System Link lobby as phantom peers",
+    logging::info!(
+        target: "editor_bots", "{} {} bots ({}) join the System Link lobby as phantom peers",
         seated.len(),
         request.difficulty.name(),
         names.join(", ")

@@ -194,13 +194,13 @@ pub(crate) fn start_gate(
 impl LobbyState {
     fn update(&mut self, step: Step, why: Option<String>, facts: Facts) {
         if step != self.step {
-            eprintln!("sim: System Link host {:?} -> {step:?}", self.step);
+            logging::info!(target: "sim", "System Link host {:?} -> {step:?}", self.step);
         }
         if self.waiting != why || self.step != step {
             if let Some(w) = &why {
-                eprintln!("sim: System Link host waits at {step:?}: {w}");
+                logging::info!(target: "sim", "System Link host waits at {step:?}: {w}");
             } else if self.step == step && self.waiting.is_some() {
-                eprintln!("sim: System Link host {step:?}: no longer waiting");
+                logging::warn!(target: "sim", "System Link host {step:?}: no longer waiting");
             }
         }
         self.step = step;

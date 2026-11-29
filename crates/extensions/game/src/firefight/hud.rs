@@ -719,7 +719,7 @@ impl Feed {
             Some(Err(e)) => {
                 let why = e.to_string();
                 if self.error.as_ref() != Some(&why) {
-                    eprintln!("firefight hud: not drawn: {why}");
+                    logging::warn!(target: "firefight_hud", "not drawn: {why}");
                 }
                 self.error = Some(why);
                 None

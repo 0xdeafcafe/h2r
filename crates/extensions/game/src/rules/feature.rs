@@ -490,7 +490,7 @@ fn register_bodies(b: &mut hooks::Builder, shared: &Arc<Shared>) {
                 if let Some((slot, body)) = body {
                     match super::world::body::put(m, slot, body) {
                         Ok(w) => swap = w,
-                        Err(e) => eprintln!("rules: player {slot}'s body was not set: {e:?}"),
+                        Err(e) => logging::info!(target: "rules", "player {slot}'s body was not set: {e:?}"),
                     }
                 }
             }
@@ -511,7 +511,7 @@ fn register_bodies(b: &mut hooks::Builder, shared: &Arc<Shared>) {
             let rt = Arc::clone(c.ctx.runtime());
             let mut mem = rt.memory();
             if let Err(e) = super::world::body::restore(&mut *mem, swap) {
-                eprintln!("rules: a player's own body was not put back: {e:?}");
+                logging::warn!(target: "rules", "a player's own body was not put back: {e:?}");
             }
             Ok(())
         },

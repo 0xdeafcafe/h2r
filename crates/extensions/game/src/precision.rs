@@ -157,8 +157,8 @@ impl hooks::Feature for Precision {
                 };
                 let precision = options != 0 && is_precision(&*mem, options).unwrap_or(false);
                 match apply(&mut *mem, swaps, precision) {
-                    Ok(n) if n > 0 => eprintln!(
-                        "precision: {name}: {n} item spawns {}",
+                    Ok(n) if n > 0 => logging::info!(
+                        target: "precision", "{name}: {n} item spawns {}",
                         if precision {
                             "swapped for the precision weapon"
                         } else {
@@ -166,7 +166,7 @@ impl hooks::Feature for Precision {
                         }
                     ),
                     Ok(_) => {}
-                    Err(e) => eprintln!("precision: {name}: items unreadable ({e:?})"),
+                    Err(e) => logging::warn!(target: "precision", "{name}: items unreadable ({e:?})"),
                 }
                 Ok(Flow::Continue)
             })
@@ -187,7 +187,7 @@ impl hooks::Feature for Precision {
 pub fn install(registry: &mut hooks::Registry, packages: &Path) -> anyhow::Result<bool> {
     let table = read_table(packages);
     if !table.is_empty() {
-        eprintln!("precision: swaps for {} converted maps", table.len());
+        logging::info!(target: "precision", "swaps for {} converted maps", table.len());
     }
     registry
         .add(&Precision {

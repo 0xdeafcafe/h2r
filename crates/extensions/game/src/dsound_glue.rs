@@ -431,8 +431,8 @@ fn playout_from(latency_ms: Option<&str>) -> dsound::Playout {
             p.target_ms = ms;
             p.max_target_ms = p.max_target_ms.max(ms + 2 * p.step_ms);
         }
-        Some(_) => eprintln!(
-            "audio: H2_AUDIO_LATENCY_MS wants 10..=500; using {} ms",
+        Some(_) => logging::info!(
+            target: "audio", "H2_AUDIO_LATENCY_MS wants 10..=500; using {} ms",
             p.target_ms
         ),
     }

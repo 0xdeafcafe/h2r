@@ -459,10 +459,10 @@ impl Hud {
         match store.set(SUPERBOUNCE_TUTORIAL_SEEN.key, settings::Value::Bool(true)) {
             Ok(o) => {
                 if let Some(e) = o.not_saved {
-                    eprintln!("superbounce: the tutorial's seen flag was not saved: {e}");
+                    logging::info!(target: "superbounce", "the tutorial's seen flag was not saved: {e}");
                 }
             }
-            Err(e) => eprintln!("superbounce: the tutorial's seen flag: {e}"),
+            Err(e) => logging::info!(target: "superbounce", "the tutorial's seen flag: {e}"),
         }
     }
 }

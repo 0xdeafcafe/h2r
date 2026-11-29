@@ -488,7 +488,7 @@ impl Continue {
 /// Ask the stack to close `page`, as B does.
 async fn close(cx: &Cx, page: u32) -> Result<(), EntryError> {
     let (window, slot) = lifecycle::window_slot(cx, page)?;
-    eprintln!("skulls page: close requested for the page {page:#x} (window {window}, slot {slot})");
+    logging::info!(target: "skulls_page", "close requested for the page {page:#x} (window {window}, slot {slot})");
     lifecycle::close_slot(cx, window, slot).await
 }
 
@@ -508,18 +508,18 @@ pub async fn action(cx: &Cx, flow: &PageFlow, page: u32, mode: Continue) -> Resu
                 Ok(())
             }
             Step::Nothing => {
-                eprintln!("skulls page: Start Level with no difficulty kept; nothing to start");
+                logging::info!(target: "skulls_page", "Start Level with no difficulty kept; nothing to start");
                 Ok(())
             }
             Step::Busy => {
-                eprintln!(
-                    "skulls page: Start Level again; already closing, the difficulty is set when the page is freed"
+                logging::info!(
+                    target: "skulls_page", "Start Level again; already closing, the difficulty is set when the page is freed"
                 );
                 Ok(())
             }
             Step::Close(p) => {
-                eprintln!(
-                    "skulls page: Start Level: setting the lobby's difficulty {} ({}) once the page is freed",
+                logging::info!(
+                    target: "skulls_page", "Start Level: setting the lobby's difficulty {} ({}) once the page is freed",
                     p.row,
                     difficulty_name(p.row)
                 );
@@ -532,16 +532,16 @@ pub async fn action(cx: &Cx, flow: &PageFlow, page: u32, mode: Continue) -> Resu
                 Ok(())
             }
             Err(Step::Busy) => {
-                eprintln!("skulls page: Start Level again; the level is already starting");
+                logging::info!(target: "skulls_page", "Start Level again; the level is already starting");
                 Ok(())
             }
             Err(_) => {
-                eprintln!("skulls page: Start Level with no difficulty kept; nothing to start");
+                logging::info!(target: "skulls_page", "Start Level with no difficulty kept; nothing to start");
                 Ok(())
             }
             Ok(p) => {
-                eprintln!(
-                    "skulls page: Start Level: difficulty {} ({}) now, the page stays under the loading screen",
+                logging::info!(
+                    target: "skulls_page", "Start Level: difficulty {} ({}) now, the page stays under the loading screen",
                     p.row,
                     difficulty_name(p.row)
                 );
@@ -558,15 +558,15 @@ pub async fn action(cx: &Cx, flow: &PageFlow, page: u32, mode: Continue) -> Resu
 pub async fn freed(cx: &Cx, flow: &PageFlow, page: u32) -> Result<(), EntryError> {
     match flow.freed(page) {
         Freed::Continue(p) => {
-            eprintln!("skulls page: the page {page:#x} is freed; back on the difficulty list");
+            logging::info!(target: "skulls_page", "the page {page:#x} is freed; back on the difficulty list");
             continue_level(cx, flow, &p, Continue::Freed).await.map(|_| ())
         }
         Freed::Back => {
-            eprintln!("skulls page: the page {page:#x} is freed (B); nothing started");
+            logging::info!(target: "skulls_page", "the page {page:#x} is freed (B); nothing started");
             Ok(())
         }
         Freed::AfterStart => {
-            eprintln!("skulls page: the page {page:#x} is freed under the loading screen");
+            logging::info!(target: "skulls_page", "the page {page:#x} is freed under the loading screen");
             Ok(())
         }
     }
@@ -582,7 +582,7 @@ pub async fn continue_level(
     mode: Continue,
 ) -> Result<bool, EntryError> {
     let Some(&scratch) = flow.scratch.get() else {
-        eprintln!("skulls page: no scratch page; not started");
+        logging::info!(target: "skulls_page", "no scratch page; not started");
         flow.done();
         return Ok(false);
     };
@@ -590,8 +590,8 @@ pub async fn continue_level(
     let list = match Target::of(p.list, vtable, mode, p.from_select) {
         Target::List(list) => list,
         Target::StandIn => {
-            eprintln!(
-                "skulls page: the difficulty list at {:#x} is gone under the page \
+            logging::info!(
+                target: "skulls_page", "the difficulty list at {:#x} is gone under the page \
                  (vtable {vtable:#x}); the press runs on a stand-in with its mode byte",
                 p.list
             );
@@ -604,16 +604,16 @@ pub async fn continue_level(
             }
         }
         Target::Gone => {
-            eprintln!(
-                "skulls page: the difficulty list at {:#x} is gone (vtable {vtable:#x}); not started",
+            logging::info!(
+                target: "skulls_page", "the difficulty list at {:#x} is gone (vtable {vtable:#x}); not started",
                 p.list
             );
             flow.done();
             return Ok(false);
         }
     };
-    eprintln!(
-        "skulls page: starting: the difficulty press ({} for {}, list {:#x}) with {}",
+    logging::info!(
+        target: "skulls_page", "starting: the difficulty press ({} for {}, list {:#x}) with {}",
         difficulty_name(p.row),
         p.profile,
         list,
@@ -634,8 +634,8 @@ pub async fn continue_level(
     };
     flow.done();
     let r = r?;
-    eprintln!(
-        "skulls page: the difficulty press returned ({:#x}); the level should be loading",
+    logging::info!(
+        target: "skulls_page", "the difficulty press returned ({:#x}); the level should be loading",
         r.eax
     );
     let after = cx.read(|m| ui_watch::stack(&ReadGm(m), PRESS_WINDOW, PRESS_SLOT));
@@ -823,10 +823,10 @@ fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<
         Decision::Page(p, options) => (p, options),
     };
     if !seen.swap(true, Ordering::Relaxed) {
-        eprintln!("skulls page: difficulty chosen; the Skulls page comes first");
+        logging::info!(target: "skulls_page", "difficulty chosen; the Skulls page comes first");
     }
     let Some(loader) = list_class::loader_of(SCREEN) else {
-        eprintln!("skulls page: its list class is off; starting as retail");
+        logging::info!(target: "skulls_page", "its list class is off; starting as retail");
         page.flow.done();
         return Ok(Flow::Continue);
     };

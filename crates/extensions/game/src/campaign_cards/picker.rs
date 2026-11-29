@@ -95,19 +95,19 @@ fn save_png(data: &Path, key: &str, art: &Card) -> Result<()> {
 pub fn prepare(data: &Path, disc: &Path, cards: &mut Vec<Card>) {
     let halo1 = halo1_tile(cards);
     if halo1.is_none() {
-        eprintln!("campaigns: no Halo 1 level pictures (run `h2 import halo1` again)");
+        logging::info!(target: "campaigns", "no Halo 1 level pictures (run `h2 import halo1` again)");
     }
     let halo2 = match halo2_tile(disc) {
         Ok(art) => Some(art),
         Err(e) => {
-            eprintln!("campaigns: game picker Halo 2 artwork unavailable: {e:#}");
+            logging::info!(target: "campaigns", "game picker Halo 2 artwork unavailable: {e:#}");
             None
         }
     };
     for (key, art) in [("halo1", halo1), ("halo2", halo2)] {
         if let Some(art) = art {
             if let Err(e) = save_png(data, key, &art) {
-                eprintln!("campaigns: could not save {key} picker picture: {e:#}");
+                logging::warn!(target: "campaigns", "could not save {key} picker picture: {e:#}");
             }
             cards.push(art);
         }

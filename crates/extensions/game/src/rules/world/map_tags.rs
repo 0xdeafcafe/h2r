@@ -116,7 +116,7 @@ pub fn activate(vfs: &Arc<Mutex<vfs::Vfs>>, path: Option<&str>) {
         .and_then(|f| match map::Map::from_reader(BufReader::with_capacity(64 * 1024, f)) {
             Ok(m) => Some(TagIndex::of_map(&m)),
             Err(e) => {
-                eprintln!("rules: the map's tag paths could not be read: {e}");
+                logging::warn!(target: "rules", "the map's tag paths could not be read: {e}");
                 None
             }
         })

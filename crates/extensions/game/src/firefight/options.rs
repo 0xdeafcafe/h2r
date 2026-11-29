@@ -554,12 +554,12 @@ fn row_text(c: &mut Call, screen: &KitScreen, seen: &AtomicBool) -> Result<Flow,
         // the page's footer, written before it is drawn.
         let id = screen.row_label_id();
         if let Err(e) = screen.write_texts(&mut *mem) {
-            eprintln!("firefight: the row's text: {e:?}");
+            logging::info!(target: "firefight", "the row's text: {e:?}");
         }
         (item, id)
     };
     if !seen.swap(true, Ordering::Relaxed) {
-        eprintln!("firefight: Game Setup row text");
+        logging::info!(target: "firefight", "Game Setup row text");
     }
     c.answer_async(move |cx| -> EntryFuture {
         Box::pin(async move {
@@ -589,11 +589,11 @@ fn row_chosen(c: &mut Call, request_at: u32) -> Result<Flow, GuestFault> {
     let (Some(player), Some((window, slot)), Some(loader)) =
         (player, stack, list_class::loader_of(SCREEN))
     else {
-        eprintln!("firefight: page not opened (player {player:?}, stack {stack:?})");
+        logging::warn!(target: "firefight", "page not opened (player {player:?}, stack {stack:?})");
         return c.ret(8).map(Flow::Return);
     };
-    eprintln!(
-        "firefight: opening the Firefight page (player {player}) on window {window}, slot {slot}"
+    logging::info!(
+        target: "firefight", "opening the Firefight page (player {player}) on window {window}, slot {slot}"
     );
     let request = crate::skulls_mp::open_request(1 << player, window, slot, loader);
     c.answer_async(move |cx| -> EntryFuture {
@@ -644,9 +644,9 @@ impl hooks::Feature for SetupRow {
                 }
                 match add_row(&mut *mem, list) {
                     Ok(n) => {
-                        eprintln!("firefight: Game Setup list: Firefight row added ({n} rows)")
+                        logging::info!(target: "firefight", "Game Setup list: Firefight row added ({n} rows)")
                     }
-                    Err(why) => eprintln!("firefight: Game Setup list: row not added: {why}"),
+                    Err(why) => logging::info!(target: "firefight", "Game Setup list: row not added: {why}"),
                 }
                 Ok(())
             })

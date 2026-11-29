@@ -217,7 +217,7 @@ fn install_dialog(
     let (Some(direct), Some(through_shadow)) =
         (rt.resolve_original(fill), rt.resolve_original(fill))
     else {
-        eprintln!("live notice: no generated entry at {fill:#x}; hook skipped");
+        logging::warn!(target: "live_notice", "no generated entry at {fill:#x}; hook skipped");
         return Ok(false);
     };
     // Wrapping another override would hide it; refuse before mapping anything.
@@ -246,7 +246,7 @@ fn install_dialog(
                     if let Err(e) = apply_for_map(&mut ctx.memory(), dialog, units, || {
                         editor_maps.as_ref().is_some_and(vfs::MapRebind::has_ever_bound)
                     }) {
-                        eprintln!("live notice: dialog {dialog:#x} not patched: {e:?}");
+                        logging::info!(target: "live_notice", "dialog {dialog:#x} not patched: {e:?}");
                     }
                     Ok(TransferAbi::ret(return_pc))
                 })

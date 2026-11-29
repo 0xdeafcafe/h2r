@@ -446,8 +446,8 @@ impl hooks::Feature for AimAssist {
                 let had = r.len();
                 let done = r.apply(&mut *mem, level);
                 if level != Level::Default || had != 0 {
-                    eprintln!(
-                        "aim-assist: {} ({} weapons, {} player controls, {} fields written)",
+                    logging::info!(
+                        target: "aim_assist", "{} ({} weapons, {} player controls, {} fields written)",
                         level.name(),
                         done.weapons,
                         done.player_controls,
@@ -526,8 +526,8 @@ pub fn install(
     store: Option<Arc<Store>>,
 ) -> anyhow::Result<bool> {
     let Some(store) = store else {
-        eprintln!(
-            "aim-assist: off: no settings store (a headless run); weapons keep retail aim assist"
+        logging::info!(
+            target: "aim_assist", "off: no settings store (a headless run); weapons keep retail aim assist"
         );
         return Ok(false);
     };
@@ -535,7 +535,7 @@ pub fn install(
         .add(&AimAssist::new(&store))
         .map_err(|e| anyhow::anyhow!("aim-assist: {e}"))?;
     if !added {
-        eprintln!("aim-assist: off: switched off (H2_FEATURES)");
+        logging::info!(target: "aim_assist", "off: switched off (H2_FEATURES)");
     }
     Ok(added)
 }

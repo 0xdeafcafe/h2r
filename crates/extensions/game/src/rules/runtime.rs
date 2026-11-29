@@ -946,7 +946,7 @@ impl Runtime {
             call: call.into(),
             error: error.to_string(),
         };
-        eprintln!("rules: {} at tick {tick}: {}", row.call, row.error);
+        logging::info!(target: "rules", "{} at tick {tick}: {}", row.call, row.error);
         if self.errors.len() == ERRORS_KEPT {
             self.errors.pop_front();
         }
@@ -1262,7 +1262,7 @@ impl Runtime {
     /// Stops the running script with `why`, removing its record.
     fn stop(&mut self, why: String) {
         let hash = self.hash();
-        eprintln!("rules: stopped: {why}");
+        logging::info!(target: "rules", "stopped: {why}");
         self.store.remove();
         ::bots::objective::script::clear(None);
         self.status = Status::Refused { hash, why };
@@ -1637,7 +1637,7 @@ impl Runtime {
                     "this machine is not the game engine's authority; the host runs the script",
                 );
                 self.show_cue.forget();
-                eprintln!("rules: idle: this machine is not the game engine's authority");
+                logging::info!(target: "rules", "idle: this machine is not the game engine's authority");
             }
             None => {}
         }
@@ -1669,7 +1669,7 @@ impl Runtime {
             Status::Running(r) => r.vm.ir().header.name.clone(),
             _ => return,
         };
-        eprintln!("rules: {name} ended with the game");
+        logging::info!(target: "rules", "{name} ended with the game");
         self.store.remove();
         // The script's bot goals end with it (`bots::objective::script`).
         ::bots::objective::script::clear(None);

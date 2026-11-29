@@ -823,12 +823,12 @@ fn row_text(c: &mut Call, seen: &AtomicBool) -> Result<Flow, GuestFault> {
             return Ok(Flow::Continue);
         };
         if let Err(e) = TEXTS.write(&mut *mem) {
-            eprintln!("lobby mode: the row's text: {e:?}");
+            logging::info!(target: "lobby_mode", "the row's text: {e:?}");
         }
         (item, IDS.id(slot))
     };
     if !seen.swap(true, Ordering::Relaxed) {
-        eprintln!("lobby mode: Game Setup row text");
+        logging::info!(target: "lobby_mode", "Game Setup row text");
     }
     c.answer_async(move |cx| -> EntryFuture {
         Box::pin(async move {
@@ -887,8 +887,8 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
     let what = "Map Variant";
     let loader = picker::offer_list(pick).and_then(list_class_loader);
     let (Some(player), Some((window, slot)), Some(loader)) = (player, stack, loader) else {
-        eprintln!(
-            "lobby mode: the {what} picker not opened (player {player:?}, stack {stack:?}, picker {})",
+        logging::warn!(
+            target: "lobby_mode", "the {what} picker not opened (player {player:?}, stack {stack:?}, picker {})",
             if list_class_loader(picker::NAME).is_some() {
                 "on"
             } else {
@@ -897,8 +897,8 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
         );
         return c.ret(8).map(Flow::Return);
     };
-    eprintln!(
-        "lobby mode: opening the {what} picker (player {player}) on window {window}, slot {slot}"
+    logging::info!(
+        target: "lobby_mode", "opening the {what} picker (player {player}) on window {window}, slot {slot}"
     );
     let request = crate::skulls_mp::open_request(1 << player, window, slot, loader);
     c.answer_async(move |cx| -> EntryFuture {
@@ -1014,16 +1014,16 @@ impl hooks::Feature for LobbyMode {
                     Ok(Some(rows)) if rows != actions => rows,
                     Ok(_) => return Ok(()),
                     Err(why) => {
-                        eprintln!("lobby mode: {why}");
+                        logging::info!(target: "lobby_mode", "{why}");
                         return Ok(());
                     }
                 };
                 match h1row::rewrite_rows(&mut *mem, list, &rows) {
                     Ok(n) => {
-                        eprintln!("lobby mode: Game Setup list in {} ({n} rows)", mode.label())
+                        logging::info!(target: "lobby_mode", "Game Setup list in {} ({n} rows)", mode.label())
                     }
                     Err(why) => {
-                        eprintln!("lobby mode: Game Setup list: rows not arranged: {why}")
+                        logging::info!(target: "lobby_mode", "Game Setup list: rows not arranged: {why}")
                     }
                 }
                 Ok(())

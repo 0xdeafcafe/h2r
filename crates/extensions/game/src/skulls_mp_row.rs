@@ -197,8 +197,8 @@ fn row_chosen(c: &mut Call, screen: &SkullsScreen, request_at: u32) -> Result<Fl
         });
     }
     let window = u32::from_le_bytes(o.request[4..8].try_into().unwrap_or_default());
-    eprintln!(
-        "skulls menu: opening the multiplayer Skulls screen for {} (player {}) on window {window}",
+    logging::info!(
+        target: "skulls_menu", "opening the multiplayer Skulls screen for {} (player {}) on window {window}",
         o.profile, o.player
     );
     screen.open(o.profile);

@@ -253,7 +253,7 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
         }
     }
     for line in &refused {
-        eprintln!("forge: the Objects palette leaves out {line}");
+        logging::info!(target: "forge", "the Objects palette leaves out {line}");
     }
     let mut palette = Vec::with_capacity(rows.len());
     let mut tags = Vec::with_capacity(rows.len());

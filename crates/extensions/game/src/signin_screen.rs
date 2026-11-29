@@ -437,8 +437,8 @@ impl SigninRows {
             return Ok(());
         };
         if let Some((field, text)) = self.typing.poll(m, buffer)? {
-            eprintln!(
-                "signin prompt: the {field:?} keyboard closed{}",
+            logging::info!(
+                target: "signin_prompt", "the {field:?} keyboard closed{}",
                 if text.is_some() {
                     " with text"
                 } else {
@@ -951,7 +951,7 @@ pub fn class(rows: Arc<SigninRows>, block: TextBlock) -> ListClass {
     let for_buttons = Arc::clone(&rows);
     let buttons: Buttons = Arc::new(move |kind, button| {
         let press = Press::from_event(kind, button);
-        eprintln!("signin prompt: event {kind}, button {button} ({press:?})");
+        logging::info!(target: "signin_prompt", "event {kind}, button {button} ({press:?})");
         match press {
             // Every direction is ours: up and down change the digit rather
             // than move the one-row list, left and right move the cursor.
@@ -988,7 +988,7 @@ async fn act(cx: &Cx, rows: &SigninRows, screen: u32) -> Result<(), EntryError> 
         return open_keyboard(cx, rows, field).await;
     }
     if effect == Effect::Close {
-        eprintln!("signin prompt: closing");
+        logging::info!(target: "signin_prompt", "closing");
         crate::ui_kit::lifecycle::close(cx, screen).await?;
     }
     Ok(())
@@ -998,7 +998,7 @@ async fn act(cx: &Cx, rows: &SigninRows, screen: u32) -> Result<(), EntryError> 
 /// for the signing-in controller ([`crate::signin_keyboard`]).
 pub async fn open_keyboard(cx: &Cx, rows: &SigninRows, field: Field) -> Result<(), EntryError> {
     let (Some(&base), Some(buffer)) = (rows.page.get(), rows.keyboard_buffer()) else {
-        eprintln!("signin prompt: no text page; the keyboard is not opened");
+        logging::warn!(target: "signin_prompt", "no text page; the keyboard is not opened");
         return Ok(());
     };
     let controller = rows.hle.signin().map_or(0, |p| p.controller);
@@ -1009,8 +1009,8 @@ pub async fn open_keyboard(cx: &Cx, rows: &SigninRows, field: Field) -> Result<(
         m.write(buffer, &keyboard::units(""))
     })?;
     rows.typing.start(field);
-    eprintln!(
-        "signin prompt: opening the keyboard for the {field:?} (context {}, controller {controller})",
+    logging::info!(
+        target: "signin_prompt", "opening the keyboard for the {field:?} (context {}, controller {controller})",
         field.context()
     );
     cx.call(GuestCall::new(keyboard::OPEN).ecx(controller).args([
@@ -1084,7 +1084,7 @@ pub fn install(
     match registry.add(&class(Arc::clone(&rows), TEXT_BLOCK)) {
         Ok(true) => {}
         Ok(false) => crate::say_once(format!("signin prompt: features.{FEATURE} is off")),
-        Err(e) => eprintln!("signin prompt: {e}"),
+        Err(e) => logging::info!(target: "signin_prompt", "{e}"),
     }
     let window = window(std::env::var("H2_SIGNIN_DIALOG").ok().as_deref());
     wrap_continue(rt, rows, window)
@@ -1106,13 +1106,13 @@ fn wrap_continue(rt: &Runtime, rows: Arc<SigninRows>, window: u32) -> anyhow::Re
             };
             match list_class::loader_of(SCREEN) {
                 Some(loader) if done.kind == abi::RETURN && controller < 4 => {
-                    eprintln!(
-                        "signin prompt: opening for controller {controller} (window kind {window})"
+                    logging::info!(
+                        target: "signin_prompt", "opening for controller {controller} (window kind {window})"
                     );
                     open_after(cpu, ctx, done, &rows, 1 << controller, loader, window)
                 }
                 _ => {
-                    eprintln!("signin prompt: its screen is off; the sign-in is cancelled");
+                    logging::info!(target: "signin_prompt", "its screen is off; the sign-in is cancelled");
                     hle.signin_cancel();
                     Ok(done)
                 }
@@ -1145,7 +1145,7 @@ fn open_after(
     let title = rows.page.get().map(|&base| (base, served(TITLE)));
     for (at, bytes) in title.iter().chain(&first.writes) {
         if let Err(e) = m.write_bytes(*at, bytes, 1) {
-            eprintln!("signin prompt: its text page is not mapped ({e:?}); opening without text");
+            logging::info!(target: "signin_prompt", "its text page is not mapped ({e:?}); opening without text");
             break;
         }
     }

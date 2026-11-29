@@ -66,7 +66,7 @@ pub fn install(
     let filters = match load(&path) {
         Ok(filters) => filters,
         Err(error) => {
-            eprintln!("custom games: {}: {error}", path.display());
+            logging::warn!(target: "custom_games", "{}: {error}", path.display());
             BrowserFilters::default()
         }
     };
@@ -146,7 +146,7 @@ impl Browser {
         if let Some(path) = &self.path
             && let Err(error) = save(path, &filters)
         {
-            eprintln!("custom games: could not save {}: {error}", path.display());
+            logging::warn!(target: "custom_games", "could not save {}: {error}", path.display());
         }
         *active = filters;
     }

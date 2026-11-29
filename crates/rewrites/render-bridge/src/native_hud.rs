@@ -368,7 +368,7 @@ pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut runtime::Guest, stack
             if placed && !part.is_empty() {
                 Ui::OverlayMenuPasses.count();
                 if crate::scene_step::with_overlay(|o| o.append(&part).is_ok()) == Some(false) {
-                    eprintln!("ui overlay: the scene's overlay refused a menu run's items");
+                    logging::warn!(target: "ui_overlay", "the scene's overlay refused a menu run's items");
                 }
             }
         }
@@ -391,7 +391,7 @@ fn own_widget(mem: &mut dyn GuestMemory, widget: &WalkWidget, last: &[(u32, u32)
     }
     for &(at, word) in last {
         if mem.write(at, &word.to_le_bytes()).is_err() {
-            eprintln!("hud walk: a widget's global at {at:#x} did not take its word");
+            logging::warn!(target: "hud_walk", "a widget's global at {at:#x} did not take its word");
         }
     }
     Ui::OverlayHudRustDrawn.count_n(widget.quads.len() as u64);

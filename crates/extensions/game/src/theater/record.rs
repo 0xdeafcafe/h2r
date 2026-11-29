@@ -82,7 +82,7 @@ impl GameFiles {
         for file in [film::file::stats_of(&path), path] {
             match std::fs::remove_file(&file) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    eprintln!("theater: could not delete {}: {e}", file.display());
+                    logging::warn!(target: "theater", "could not delete {}: {e}", file.display());
                 }
                 _ => {}
             }
@@ -287,11 +287,11 @@ impl Recording {
             match self.starts.release(&mut self.meta) {
                 Ok(Some(start)) => {
                     if let Err(error) = out.game_start(&start) {
-                        eprintln!("theater: this game has no start in its film: {error:#}");
+                        logging::warn!(target: "theater", "this game has no start in its film: {error:#}");
                     }
                 }
                 Ok(None) => {}
-                Err(error) => eprintln!("theater: this game has no start in its film: {error:#}"),
+                Err(error) => logging::warn!(target: "theater", "this game has no start in its film: {error:#}"),
             }
             // The records features gave this game tick come before its first
             // film tick. One that cannot be kept ends the film at the tick
@@ -302,8 +302,8 @@ impl Recording {
             let mut cut = false;
             for (tag, bytes) in outside {
                 if let Err(error) = out.extension(first_update, tag, &bytes) {
-                    eprintln!(
-                        "theater: a record of {} cannot be kept: {error:#}; this game's film ends at the tick before",
+                    logging::warn!(
+                        target: "theater", "a record of {} cannot be kept: {error:#}; this game's film ends at the tick before",
                         String::from_utf8_lossy(&tag)
                     );
                     self.frame.stamp_skipped = true;
@@ -410,8 +410,8 @@ impl Session {
         if let Some(stamp) = stamp {
             let last = r.frame.last_stamp.replace(stamp);
             if !super::actions::stamp_follows(last, stamp) && !r.frame.stamp_skipped {
-                eprintln!(
-                    "theater: the update at tick {tick} is stamped {stamp} after {}: this game's film ends at the tick before",
+                logging::info!(
+                    target: "theater", "the update at tick {tick} is stamped {stamp} after {}: this game's film ends at the tick before",
                     last.unwrap_or_default()
                 );
                 r.frame.stamp_skipped = true;

@@ -232,14 +232,14 @@ pub fn install_at(rt: &Runtime, keyboard: KeyboardMouse, pump: u32) -> anyhow::R
     });
     let original = match wrapped {
         Some((handler, name)) => {
-            eprintln!("keyboard: UI pump wraps {name}");
+            logging::info!(target: "keyboard", "UI pump wraps {name}");
             handler
         }
         None => match rt.resolve_original(pump) {
             Some(original) => original,
             None => {
                 keyboard.set_text_target(None);
-                eprintln!("keyboard: no original UI frame entry at {pump:#x}; hook skipped");
+                logging::warn!(target: "keyboard", "no original UI frame entry at {pump:#x}; hook skipped");
                 return Ok(false);
             }
         },

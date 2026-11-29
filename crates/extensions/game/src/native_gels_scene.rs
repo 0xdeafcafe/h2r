@@ -186,8 +186,8 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     }
     let mut why: Vec<&String> = out.refused.values().collect();
     why.sort();
-    eprintln!(
-        "native-lights: {} of {} gel shaders draw from the scene; kept: {why:?}",
+    logging::info!(
+        target: "native_lights", "{} of {} gel shaders draw from the scene; kept: {why:?}",
         out.shaders.len(),
         out.shaders.len() + out.refused.len(),
     );

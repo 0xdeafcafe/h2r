@@ -179,14 +179,14 @@ pub fn load<R: std::io::Read + std::io::Seek>(
             }
             let mut why: Vec<_> = refused.into_iter().collect();
             why.sort();
-            eprintln!(
-                "native-water: {} of {edge_materials} layer-6 edge materials translate, {} edge parts eligible ({unlit} without lightmap); {} sorted pool shaders use live layer 15; refusals: {why:?}",
+            logging::warn!(
+                target: "native_water", "{} of {edge_materials} layer-6 edge materials translate, {} edge parts eligible ({unlit} without lightmap); {} sorted pool shaders use live layer 15; refusals: {why:?}",
                 programs.len(),
                 parts.len(),
                 pools.len(),
             );
         } else {
-            eprintln!("native-water: shader library unreadable for {} transparent materials", materials.len());
+            logging::warn!(target: "native_water", "shader library unreadable for {} transparent materials", materials.len());
         }
     }
     let mut targets: Vec<u32> = passes
@@ -238,8 +238,8 @@ pub fn upload_water(
         stage_image, lightmap_image,
     );
     if hooks::native_verbose() {
-        eprintln!(
-            "native-water: {} materials' layer-6 passes uploaded, {} parts, targets {:?}, samples the view: {}",
+        logging::info!(
+            target: "native_water", "{} materials' layer-6 passes uploaded, {} parts, targets {:?}, samples the view: {}",
             set.len(),
             water.parts.len(),
             water.targets,

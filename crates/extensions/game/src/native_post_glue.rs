@@ -1178,7 +1178,7 @@ impl Glue {
             render_bridge::map_load::not_resident("post", "the map's screen effects");
             EFFECTS_LOADING.fetch_add(1, Ordering::Relaxed);
             if !LOADING_LOGGED.swap(true, Ordering::Relaxed) {
-                eprintln!("native-post: a screen effect waits for its map's effects to load (logged once)");
+                logging::info!(target: "native_post", "a screen effect waits for its map's effects to load (logged once)");
             }
             return Ok(());
         };

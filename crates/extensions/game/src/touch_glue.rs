@@ -347,7 +347,7 @@ pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<bool> {
         .map_err(|e| anyhow::anyhow!("touch glue: {e}"))?;
     input::touch_look::set_consumer(added);
     if !added {
-        eprintln!("touch glue: off (H2_FEATURES); touch look is a stick");
+        logging::info!(target: "touch_glue", "off (H2_FEATURES); touch look is a stick");
     }
     Ok(added)
 }

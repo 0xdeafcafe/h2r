@@ -19,6 +19,8 @@ agent-proto = { path = "../agent-proto" }
 forge = { path = "../forge" }
 forge-doc.workspace = true
 serde.workspace = true
+# `log.read` (src/logs.rs).
+logging.workspace = true
 serde_json.workspace = true
 runtime.workspace = true
 hooks = { path = "../../hooking/hooks", default-features = false }
@@ -58,6 +60,8 @@ hs.workspace = true
 libc = { workspace = true }
 
 [dev-dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
 # A synthetic lifted original for the shadow.* tests.
 lifted = { path = "../../runtime/lifted" }
 # sim.hashes' rows against the sim report's (src/sim/hashes.rs); renamed

@@ -161,7 +161,7 @@ impl Looks {
             match TrackReader::open(&self.stats) {
                 Ok(track) => self.track = Some(track.without_actions()),
                 Err(error) => {
-                    eprintln!("theater: the film's Forge monitor records are not read: {error:#}");
+                    logging::warn!(target: "theater", "the film's Forge monitor records are not read: {error:#}");
                     self.done = true;
                 }
             }

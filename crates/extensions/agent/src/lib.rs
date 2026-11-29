@@ -18,6 +18,7 @@
 //!   `render.stats` from what the host registers; `render.capture`
 //!   ([`render::CAPTURE`]), `render.scene` and `render.parity` over what
 //!   the host registers, and `render.compare` ([`compare`]).
+//! * [`logs`] answers `log.read`: recent log lines from `logging`'s ring.
 //! * [`hostpads`] answers `input.host`: the host controllers as the input
 //!   layer and the debug menu's gate see them.
 //! * [`menu`] connects the debug menu as an in-process client, and adds
@@ -83,6 +84,7 @@ pub mod hot;
 pub mod lightbar;
 mod live;
 mod loads;
+pub mod logs;
 pub mod forensics;
 mod memory;
 pub mod menu;

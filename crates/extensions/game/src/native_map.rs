@@ -234,7 +234,7 @@ pub(crate) fn set_loaded_slot(name: &str, path: Option<String>) {
         static LOGGED: Mutex<String> = Mutex::new(String::new());
         let mut last = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
         if !last.eq_ignore_ascii_case(name) {
-            eprintln!("native map: {name}: the active slot recorded no map path; the readers guess <cdrom>\\maps\\{name}.map");
+            logging::info!(target: "native_map", "{name}: the active slot recorded no map path; the readers guess <cdrom>\\maps\\{name}.map");
             *last = name.to_owned();
         }
     }

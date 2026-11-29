@@ -243,7 +243,7 @@ pub fn flush(t: &Shared) {
     if let Some(f) = &mut tr.out
         && let Err(e) = f.flush()
     {
-        eprintln!("trace: writing the kernel-call TSV: {e}");
+        logging::info!(target: "trace", "writing the kernel-call TSV: {e}");
     }
 }
 

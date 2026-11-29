@@ -265,7 +265,7 @@ fn log_refused_once(why: &str) {
     static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     let seen = SEEN.get_or_init(Mutex::default);
     if seen.lock().is_ok_and(|mut s| s.insert(why.to_string())) {
-        eprintln!("rules: the record stays on its retail engine: {why}");
+        logging::info!(target: "rules", "the record stays on its retail engine: {why}");
     }
 }
 
@@ -287,7 +287,7 @@ pub fn register(b: &mut hooks::Builder) {
                 let mut mem = rt.memory();
                 let m: &mut dyn GuestMemory = &mut *mem;
                 match move_onto_script_index(m, options) {
-                    Ok(Swap::Moved) => eprintln!("rules: the record starts on the script index"),
+                    Ok(Swap::Moved) => logging::info!(target: "rules", "the record starts on the script index"),
                     Ok(Swap::Refused(why)) => log_refused_once(&why),
                     _ => {}
                 }

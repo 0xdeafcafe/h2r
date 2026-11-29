@@ -239,7 +239,7 @@ impl hooks::Feature for Bots {
                     }
                     Err(e) if said.fault != Some(e.addr) => {
                         said.fault = Some(e.addr);
-                        eprintln!("bots: phantoms: fault at {:#x}", e.addr);
+                        logging::info!(target: "bots", "phantoms: fault at {:#x}", e.addr);
                     }
                     Err(_) => {}
                 }
@@ -464,7 +464,7 @@ fn map_reader(dir: std::path::PathBuf) -> Option<std::sync::mpsc::Sender<MapRead
     match spawned {
         Ok(_) => Some(tx),
         Err(e) => {
-            eprintln!("bots: cannot start map data reader: {e}");
+            logging::warn!(target: "bots", "cannot start map data reader: {e}");
             None
         }
     }
@@ -492,7 +492,7 @@ impl MapRead {
                             autonav::offer(&name, Arc::new(data), generation);
                         }
                     }
-                    Err(why) => eprintln!("bots: nav mesh for edited {name} unavailable: {why}"),
+                    Err(why) => logging::info!(target: "bots", "nav mesh for edited {name} unavailable: {why}"),
                 }
             }
             return;
@@ -503,8 +503,8 @@ impl MapRead {
         match autonav::load_cached(dir, &name, generation, None) {
             Ok(()) => {}
             Err(autonav::Status::Missing) if usage == MapUse::LoadOnly => {}
-            Err(why) => eprintln!(
-                "bots: {name}: nav mesh {} (bots walk straight until built with `h2 bots nav {name}`)",
+            Err(why) => logging::info!(
+                target: "bots", "{name}: nav mesh {} (bots walk straight until built with `h2 bots nav {name}`)",
                 why.why()
             ),
         }
@@ -547,7 +547,7 @@ pub fn install_for_maps(
         });
     }
     if !added {
-        eprintln!("bots: off: switched off (H2_FEATURES)");
+        logging::info!(target: "bots", "off: switched off (H2_FEATURES)");
     }
     Ok(added)
 }

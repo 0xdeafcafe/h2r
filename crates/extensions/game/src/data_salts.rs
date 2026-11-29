@@ -29,8 +29,8 @@ impl hooks::Feature for DataSalts {
             let rt = std::sync::Arc::clone(c.ctx.runtime());
             let mut mem = rt.memory();
             match reseed(&mut *mem) {
-                Ok(n) => eprintln!("data salts: {n} arrays seeded for the new game"),
-                Err(e) => eprintln!("data salts: arena unreadable ({e:?})"),
+                Ok(n) => logging::info!(target: "data_salts", "{n} arrays seeded for the new game"),
+                Err(e) => logging::warn!(target: "data_salts", "arena unreadable ({e:?})"),
             }
             Ok(hooks::Flow::Continue)
         })
@@ -100,17 +100,17 @@ impl hooks::Feature for ObjectPoolClear {
             let rt = std::sync::Arc::clone(c.ctx.runtime());
             let mut mem = rt.memory();
             match clear_object_pool(&mut *mem) {
-                Ok(Cleared::Zeroed(bytes)) => eprintln!("object pool: {bytes} bytes cleared for the new game"),
+                Ok(Cleared::Zeroed(bytes)) => logging::info!(target: "object_pool", "{bytes} bytes cleared for the new game"),
                 Ok(Cleared::Live(live)) => {
                     if NOT_EMPTY.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
-                        eprintln!(
-                            "object pool: {live} objects still live at the game load; not cleared \
+                        logging::info!(
+                            target: "object_pool", "{live} objects still live at the game load; not cleared \
                              (the hook is before the previous game's disposal)"
                         );
                     }
                 }
                 Ok(Cleared::NoPool) => {}
-                Err(e) => eprintln!("object pool: arena unreadable ({e:?})"),
+                Err(e) => logging::warn!(target: "object_pool", "arena unreadable ({e:?})"),
             }
             Ok(hooks::Flow::Continue)
         })

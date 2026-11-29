@@ -305,7 +305,7 @@ fn capture_32_actors_for_15_clients() {
         }
     }
     let us = start.elapsed().as_secs_f64() * 1e6 / f64::from(ticks);
-    eprintln!("actor capture and scheduling: {us:.1} microseconds/tick (32 actors, 15 clients)");
+    logging::info!(target: "actor_capture_and_scheduling", "{us:.1} microseconds/tick (32 actors, 15 clients)");
     assert!(
         us < 100.,
         "AN3 capture budget exceeded: {us:.1} microseconds/tick"
