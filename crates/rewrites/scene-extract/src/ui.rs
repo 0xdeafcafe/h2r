@@ -263,6 +263,13 @@ pub struct UiFrame {
     pub draws: Vec<UiDraw>,
 }
 
+/// One laid-out menu glyph and whether its face uses the glyph's own colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UiGlyph {
+    pub glyph: OverlayGlyph,
+    pub untinted: bool,
+}
+
 /// Lays out a text block in the renderer's fonts.
 pub trait UiText {
     /// `text` in engine font `font`, wrapped and cut to `rect` (`[x0, y0,
@@ -296,7 +303,8 @@ pub trait UiText {
 
     /// As [`UiText::shape_buttons`], laid out by `layout`'s scale, tab
     /// stops, indents and the scanner's alignment units (U+E405 to
-    /// U+E407). Fonts that lay out only plain lines give `None` for a
+    /// U+E407). Each glyph carries its face tint selection. Fonts that
+    /// lay out only plain lines give `None` for a
     /// layout that is not [`TextLayout::plain`] or a text with a tab or
     /// an alignment unit.
     fn shape_layout(
@@ -306,12 +314,20 @@ pub trait UiText {
         rect: [f32; 4],
         justify: Justify,
         layout: &TextLayout,
-    ) -> Option<Vec<OverlayGlyph>> {
+    ) -> Option<Vec<UiGlyph>> {
         let laid = |u: &u16| *u == 9 || (0xe405..=0xe407).contains(u);
         if !layout.plain() || text.iter().any(laid) {
             return None;
         }
-        self.shape_buttons(font, text, rect, justify)
+        let glyphs = self.shape_buttons(font, text, rect, justify)?;
+        let white: Vec<_> = text.iter().copied()
+            .filter(|&unit| hud_kit_core::walk::untinted(unit))
+            .filter_map(|unit| self.glyph(font, unit))
+            .collect();
+        Some(glyphs.into_iter().map(|glyph| UiGlyph {
+            untinted: white.contains(&glyph.index),
+            glyph,
+        }).collect())
     }
 
     /// The glyph index engine font `font` gives the character `unit`.
@@ -823,17 +839,22 @@ fn widget(overlay: &mut Overlay, text: &dyn UiText, w: &UiWidget) -> Result<Opti
             }
             // A button glyph left by the substitution pass is a character
             // to the line scanner (`0x0013f5a0`, type 4).
-            let glyphs = text
+            let mut glyphs = text
                 .shape_layout(*font, string, rect, *justify, layout)
                 .ok_or_else(|| format!("font {font} does not lay out the text"))?;
-            let glyphs: Vec<_> = glyphs
-                .into_iter()
-                .filter(|g| g.rect[2] > g.rect[0] && g.rect[3] > g.rect[1])
-                .collect();
-            if glyphs.is_empty() {
-                return Ok(None);
-            }
-            if *shadow && w.alpha * color[3] > 0.0 {
+            glyphs.retain(|g| {
+                let [x0, y0, x1, y1] = g.glyph.rect;
+                x1 > x0 && y1 > y0
+            });
+
+            let material = OverlayMaterial::text(*font);
+            let clip = clip_of(rect);
+            let face = faded(*color, w.alpha);
+            let face_colour = |untinted| {
+                if untinted { [1.0, 1.0, 1.0, face[3]] } else { face }
+            };
+            let mut first = None;
+            if *shadow && face[3] > 0.0 {
                 // The glyph callback clips a glyph first, then draws its
                 // shadow moved by the advance scale (`0x0001f530`)
                 // followed immediately by its face.
@@ -841,11 +862,7 @@ fn widget(overlay: &mut Overlay, text: &dyn UiText, w: &UiWidget) -> Result<Opti
                 let [x0, y0, x1, y1] = rect;
                 let shadow_clip = clip_of([x0.max(0.0) + lift, y0.max(0.0) + lift,
                     x1.min(overlay.size[0] as f32) + lift, y1.min(overlay.size[1] as f32) + lift]);
-                let clip = clip_of(rect);
-                let material = OverlayMaterial::text(*font);
-                let face = faded(*color, w.alpha);
-                let mut first = None;
-                for glyph in glyphs {
+                for UiGlyph { glyph, untinted } in glyphs {
                     let shifted = OverlayGlyph { rect: glyph.rect.map(|v| v + lift), ..glyph };
                     // A shadow moved off the canvas's edge is clipped away.
                     match overlay.push_text_run(material, shadow_clip, [0.0, 0.0, 0.0, face[3]], &[shifted]) {
@@ -855,20 +872,17 @@ fn widget(overlay: &mut Overlay, text: &dyn UiText, w: &UiWidget) -> Result<Opti
                         Err(OverlayError::Clip) => {}
                         Err(e) => return Err(refused(e)),
                     }
-                    let item = overlay.push_text_run(material, clip, face, &[glyph]).map_err(refused)?;
+                    let item = overlay.push_text_run(material, clip, face_colour(untinted), &[glyph]).map_err(refused)?;
                     first.get_or_insert(item);
                 }
-                return Ok(first);
+            } else {
+                for run in glyphs.chunk_by(|a, b| face_colour(a.untinted) == face_colour(b.untinted)) {
+                    let glyphs: Vec<_> = run.iter().map(|g| g.glyph).collect();
+                    let item = overlay.push_text_run(material, clip, face_colour(run[0].untinted), &glyphs).map_err(refused)?;
+                    first.get_or_insert(item);
+                }
             }
-            overlay
-                .push_text_run(
-                    OverlayMaterial::text(*font),
-                    clip_of(rect),
-                    faded(*color, w.alpha),
-                    &glyphs,
-                )
-                .map(Some)
-                .map_err(refused)
+            Ok(first)
         }
         UiContent::Model(model) => {
             let clip = model.clip().ok_or_else(|| refused(OverlayError::Clip))?;
@@ -1277,8 +1291,8 @@ mod tests {
             Cells.shape(font, text, rect, j)
         }
 
-        fn shape_layout(&self, font: u16, text: &[u16], rect: [f32; 4], j: Justify, _: &TextLayout) -> Option<Vec<OverlayGlyph>> {
-            self.shape(font, text, rect, j)
+        fn shape_layout(&self, font: u16, text: &[u16], rect: [f32; 4], j: Justify, _: &TextLayout) -> Option<Vec<UiGlyph>> {
+            Some(self.shape(font, text, rect, j)?.into_iter().map(|glyph| UiGlyph { glyph, untinted: false }).collect())
         }
     }
 
@@ -1292,6 +1306,10 @@ mod tests {
 
         fn shape_buttons(&self, font: u16, text: &[u16], rect: [f32; 4], j: Justify) -> Option<Vec<OverlayGlyph>> {
             self.shape(font, text, rect, j)
+        }
+
+        fn glyph(&self, font: u16, unit: u16) -> Option<u32> {
+            (font == 1).then_some(u32::from(unit))
         }
     }
 
@@ -1318,6 +1336,49 @@ mod tests {
         assert_eq!(glyphs[1].index, u32::from(*BUTTON_GLYPHS.start()));
         let mut o = Overlay::default();
         assert!(draw_list(&frame, &Cells, &mut o).iter().any(|l| l.note.is_some()));
+    }
+
+    #[test]
+    fn a_cancel_glyph_keeps_its_own_face_colour_and_the_labels_shadow() {
+        let draw = |shadow| {
+            let mut label = w(6, 0.0, 0);
+            label.alpha = 0.5;
+            label.content = UiContent::Text {
+                font: 1,
+                text: vec![u16::from(b'P'), 0xe102, 0xe106, u16::from(b't')],
+                justify: Justify::Left,
+                color: [0.2, 0.4, 0.6, 1.0],
+                shadow,
+                layout: TextLayout::default(),
+            };
+            let frame = UiFrame { draws: vec![UiDraw::Screen(UiScreen {
+                backdrop: None,
+                widgets: vec![label],
+            })] };
+            let mut overlay = Overlay::default();
+            let listed = draw_list(&frame, &Buttons, &mut overlay);
+            assert!(listed.iter().all(|l| l.note.is_none()), "{listed:?}");
+            overlay
+        };
+
+        let tinted = [0.2, 0.4, 0.6, 0.5];
+        let own = [1.0, 1.0, 1.0, 0.5];
+        let with_shadow = draw(true);
+        assert_eq!(with_shadow.items.len(), 8);
+        for (pair, face) in with_shadow.items.chunks_exact(2).zip([tinted, own, tinted, tinted]) {
+            assert_eq!(pair[0].color, [0.0, 0.0, 0.0, 0.5]);
+            assert_eq!(pair[1].color, face);
+            let shadow = with_shadow.glyphs_of(&pair[0])[0];
+            let glyph = with_shadow.glyphs_of(&pair[1])[0];
+            assert_eq!(shadow.index, glyph.index);
+            assert_eq!(shadow.rect, glyph.rect.map(|edge| edge + 1.0));
+        }
+        assert_eq!(with_shadow.glyphs_of(&with_shadow.items[3])[0].index, 0xe102);
+
+        let without_shadow = draw(false);
+        assert_eq!(without_shadow.items.iter().map(|item| item.color).collect::<Vec<_>>(), [tinted, own, tinted]);
+        assert_eq!(without_shadow.glyphs_of(&without_shadow.items[1])[0].index, 0xe102);
+        assert_eq!(without_shadow.glyphs_of(&without_shadow.items[2]).len(), 2);
     }
 
     /// The UI order test (retire-d3d.md, R7's proof) on a synthetic

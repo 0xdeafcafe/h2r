@@ -11,6 +11,8 @@
 //! | `0x0022d82c` | `0xe415`, `0xe40d` (`build_number`, `vehicle_set`) | nothing |
 //! | `0x0022d503` | `0xe40a` (`variant`) | the session's game variant's name (`+4`), else the default variant's (`0x0054e4a0`) |
 //! | `0x0022d456` | `0xe409` (`gametype`) | the variant's game type name from the UI tag's second `unic` (`+0x14c`), else the static buffer `0x0055c6e4` |
+//! | `0x0022d5a7` | `0xe408` (`mapname`) | a localized name from the UI level lists, or the last name |
+//! | `0x0022d93b` | `0xe41f` (`active_multiplayer_protocol`) | the UI string for the protocol and lobby kind, or the last string ID |
 //! | `0x0022d62b`, `0x0022d655`, `0x0022d67c` | `0xe40b` (`motion_sensor_enabled`), `0xe40c` (`teams_enabled`), `0xe40e` (`weapon_set`) | a string of the UI tag's `unic` (`+0x11c`), by the variant's flags |
 //! | `0x0022d6ee` | `0xe429` to `0xe42c` (`player_gamertag`) | the player's gamertag (`0x0054e8e0`, `0xc70` each) |
 //! | `0x0022d68f` | `0xe40f` to `0xe412` (`player_profile_name`), `0xe431` | the player record's profile name (record `0x0054e8e0 + 0xc70 * n`, wide at `+0x20`, empty while bit 7 of its first byte is clear), else the static name `0x0054e5e0` |
@@ -30,17 +32,21 @@
 //! | `0x0022e148`, `0x0022e179`, `0x0022e196`, `0x0022e1b3`, `0x0022e1d0` | `hour_12`, `hour_24`, `minute`, `day`, `month`, `year` | the clock's field (`0x0054e7ce`..) |
 //!
 //! Any other body draws as nothing and logs its token once (`ui text: token <name> is not ported`).
-//! Not ported, each reading a subsystem with no native model: `mapname`
-//! (`0x0022d5a7`, the session's map), `hopper_name` and
+//! Not ported, each reading a subsystem with no native model: `hopper_name` and
 //! `hopper_description` (`0x0022d52e`, `0x0022d566`),
 //! `matchmaking_countdown` (`0x0022d775`), `map_load_percent`
 //! (`0x0022d7ce`), `network_quality` (`0x0022d85f`),
-//! `active_multiplayer_protocol` (`0x0022d93b`), the coop names
+//! the coop names
 //! (`0x0022db96`, `0x0022dbe0`, `0x0022dc2a`), `storage_blocks`
 //! (`0x0022dc68`), the target player's title and level (`0x0022e001`,
 //! `0x0022e06c`) and `live_ui_driver_clan_level` (`0x0022e0df`).
+use guest_layout::memory::GuestMemory;
 use scene_extract::GuestRead;
 use scene_extract::ui::Unread;
+use tags::ui_levels::{
+    CAMPAIGN_LEVEL_SIZE, CAMPAIGN_NAME, LEVEL_DATA_CAMPAIGN, LEVEL_DATA_MP, MATG_LEVELS,
+    MP_LEVEL_SIZE, MP_NAME, NAME_UNITS,
+};
 
 use super::super::Gap;
 use super::{UI_CLOCK, half, word};
@@ -79,6 +85,17 @@ const SESSION_STATE: u32 = 0x0052_7334;
 const SESSIONS: [u32; 2] = [0x0052_7364, 0x0052_736c];
 const SESSION_MODE: u32 = 0x741c;
 const SESSION_VARIANT: u32 = 0x4db0;
+const SESSION_CAMPAIGN_ID: u32 = 0x4d08;
+const SESSION_MAP_ID: u32 = 0x4d0c;
+const SESSION_MAP_PATH: u32 = 0x4d10;
+const SQUAD_PROTOCOL: u32 = 0x18;
+const SQUAD_MODE: u32 = 0x49a4;
+const SELECTED_CAMPAIGN: u32 = 0x0054_e7c0;
+const SELECTED_MAP: u32 = 0x0054_e7c4;
+const MAP_NAME_BUFFER: u32 = 0x0055_c2e4;
+const PROTOCOL_STRING: u32 = 0x0055_cae8;
+pub(super) const MAP_NAME: u16 = 0xe408;
+pub(super) const MULTIPLAYER_PROTOCOL: u16 = 0xe41f;
 const NEW_CONTENT: u32 = 0x0051_055d;
 const LIVE_DRIVER_GAMERTAG: u32 = 0x0054_e438;
 /// The HUD's state (`[0x00510c4c]`): the quantity at `+0x1b0`, the
@@ -195,8 +212,13 @@ const UNKNOWN: u16 = 0x3f;
 
 /// The handler at `handler` for `unit`: what it writes, or the gap that
 /// keeps the text the game's.
-pub(super) fn write(mem: &dyn GuestRead, unit: u16, handler: u32) -> Result<Vec<u16>, Gap> {
-    match try_write(mem, unit, handler)? {
+pub(super) fn write(
+    mem: &dyn GuestRead,
+    unit: u16,
+    handler: u32,
+    remember: &mut impl FnMut(TokenState),
+) -> Result<Vec<u16>, Gap> {
+    match try_write_with_state(mem, unit, handler, remember)? {
         Some(text) => Ok(text),
         None => {
             unported(name(unit));
@@ -214,6 +236,15 @@ fn unported(token: &'static str) {
 /// [`write`], or `None` for a body not ported, for a caller that names
 /// the gap its own way.
 pub(in crate::native_hud) fn try_write(mem: &dyn GuestRead, unit: u16, handler: u32) -> Result<Option<Vec<u16>>, Gap> {
+    try_write_with_state(mem, unit, handler, &mut |_| {})
+}
+
+fn try_write_with_state(
+    mem: &dyn GuestRead,
+    unit: u16,
+    handler: u32,
+    remember: &mut impl FnMut(TokenState),
+) -> Result<Option<Vec<u16>>, Gap> {
     let text = match handler {
         0x0022_dcbc => button(mem, unit),
         0x0022_df04 => stick(mem, unit),
@@ -224,6 +255,8 @@ pub(in crate::native_hud) fn try_write(mem: &dyn GuestRead, unit: u16, handler: 
             Ok(wide(mem, variant.wrapping_add(VARIANT_NAME))?)
         }
         0x0022_d456 => gametype(mem),
+        0x0022_d5a7 => map_name(mem, remember),
+        0x0022_d93b => active_protocol(mem, remember),
         0x0022_d62b => {
             let on = session_variant(mem)?.map(|v| word(mem, v, VARIANT_FLAGS)).transpose()?.is_some_and(|f| f >> 1 & 1 != 0);
             Ok(ui_string(mem, if on { 0x0200_0181 } else { 0x0300_0182 })?)
@@ -271,6 +304,31 @@ pub(in crate::native_hud) fn try_write(mem: &dyn GuestRead, unit: u16, handler: 
         _ => return Ok(None),
     };
     text.map(Some)
+}
+
+/// The two lobby handlers' static writes, applied at the skipped draw.
+pub(super) enum TokenState {
+    MapName(Vec<u16>),
+    ProtocolString(u32),
+}
+
+impl TokenState {
+    pub(super) fn commit(self, mem: &mut dyn GuestMemory) {
+        let result = match self {
+            Self::MapName(name) => {
+                // `0x0008cc20` pads the whole destination, including its final NUL.
+                let mut bytes = [0; (MAX_UNITS + 1) * 2];
+                for (dst, unit) in bytes.chunks_exact_mut(2).zip(name) {
+                    dst.copy_from_slice(&unit.to_le_bytes());
+                }
+                mem.write(MAP_NAME_BUFFER, &bytes)
+            }
+            Self::ProtocolString(id) => mem.write(PROTOCOL_STRING, &id.to_le_bytes()),
+        };
+        if result.is_err() {
+            crate::gap::once("menus: lobby text token state does not write");
+        }
+    }
 }
 
 /// `0x0022d68f`: units `0xe40f` to `0xe412` name player records 0 to 3
@@ -525,7 +583,7 @@ pub(in crate::native_hud) fn name(unit: u16) -> &'static str {
         DUAL_FIRE => "button_dual_fire",
         STICK_MOVE | STICK_LOOK => "stick_action",
         ANIMATED_LEFT | ANIMATED_RIGHT => "animating_thumbstick",
-        0xe408 => "mapname",
+        MAP_NAME => "mapname",
         0xe409 => "gametype",
         0xe40b => "motion_sensor_enabled",
         0xe40c => "teams_enabled",
@@ -535,7 +593,7 @@ pub(in crate::native_hud) fn name(unit: u16) -> &'static str {
         0xe414 => "name_of_last_person_to_delay_countdown",
         0xe416 => "leader",
         0xe417..=0xe41e | 0xe432 => "network_quality",
-        0xe41f => "active_multiplayer_protocol",
+        MULTIPLAYER_PROTOCOL => "active_multiplayer_protocol",
         0xe421 => "live_ui_driver_clan_name",
         0xe423 => "ge_round_time_left",
         0xe424 => "target_player_gamertag",
@@ -700,13 +758,142 @@ fn ui_string(mem: &dyn GuestRead, id: u32) -> Result<Vec<u16>, Unread> {
     Ok(locale_string(mem, datum, id)?.unwrap_or_default())
 }
 
-/// `0x000649c0`: the session variant the UI reads: the session's at
-/// `+0x4db0` in a game (mode 3 to 8), else none.
+/// The session in one of the game modes tested by `0x00064970` and
+/// `0x000649c0`.
+fn game_session(mem: &dyn GuestRead) -> Result<Option<u32>, Unread> {
+    let Some(active) = session(mem)? else { return Ok(None) };
+    Ok((3..=8).contains(&word(mem, active, SESSION_MODE)?).then_some(active))
+}
+
+/// `0x000649c0`: the active session's variant (`+0x4db0`).
 fn session_variant(mem: &dyn GuestRead) -> Result<Option<u32>, Unread> {
-    Ok(match session(mem)? {
-        Some(session) if (3..=8).contains(&word(mem, session, SESSION_MODE)?) => Some(session.wrapping_add(SESSION_VARIANT)),
+    Ok(game_session(mem)?.map(|active| active.wrapping_add(SESSION_VARIANT)))
+}
+
+/// `0x0019a84e` and `0x0005b0d0`: the active session supplies a map only
+/// when both its map ID and its scenario path are set.
+fn session_map(mem: &dyn GuestRead) -> Result<Option<(u32, u32)>, Unread> {
+    let Some(active) = game_session(mem)? else {
+        return Ok(None);
+    };
+    map_in(mem, active)
+}
+
+fn map_in(mem: &dyn GuestRead, active: u32) -> Result<Option<(u32, u32)>, Unread> {
+    let map = word(mem, active, SESSION_MAP_ID)?;
+    if map == u32::MAX || byte(mem, active.wrapping_add(SESSION_MAP_PATH))? == 0 {
+        return Ok(None);
+    }
+    Ok(Some((word(mem, active, SESSION_CAMPAIGN_ID)?, map)))
+}
+
+/// Look up a map ID in the first UI level-data block. Campaign
+/// (`0x0019c1f0`) and multiplayer (`0x0019c5f0`) use distinct lists
+/// and field offsets. Both take the first row with the matching map ID.
+fn level_name(mem: &dyn GuestRead, map: u32, campaign: bool) -> Result<Option<Vec<u16>>, Unread> {
+    let globals = word(mem, GLOBALS, 0)?;
+    if globals == 0 || word(mem, globals, MATG_LEVELS as u32)? == 0 {
+        return Ok(None);
+    }
+    let levels = word(mem, globals, MATG_LEVELS as u32 + 4)?;
+    if levels == 0 {
+        return Ok(None);
+    }
+    let (block, stride, id, name) = if campaign {
+        (LEVEL_DATA_CAMPAIGN, CAMPAIGN_LEVEL_SIZE, 4, CAMPAIGN_NAME)
+    } else {
+        (LEVEL_DATA_MP, MP_LEVEL_SIZE, 0, MP_NAME)
+    };
+    let count = word(mem, levels, block as u32)? as i32;
+    if count <= 0 {
+        return Ok(None);
+    }
+    let mut row = word(mem, levels, block as u32 + 4)?;
+    for _ in 0..count {
+        if word(mem, row, id)? == map {
+            let language = word(mem, LANGUAGE, 0)?;
+            if language >= 9 {
+                // The UI initializes its language before drawing menu text.
+                return Err(Unread::Unreadable);
+            }
+            let at = row.wrapping_add(name as u32 + language * (NAME_UNITS as u32 * 2));
+            return wide(mem, at).map(Some);
+        }
+        row = row.checked_add(stride as u32).ok_or(Unread::Unreadable)?;
+    }
+    Ok(None)
+}
+
+/// `0x0022d5a7`: try the session's map, then the menu's campaign
+/// selection. If neither lookup finds a row, copy the name as last set.
+fn map_name(mem: &dyn GuestRead, remember: &mut impl FnMut(TokenState)) -> Result<Vec<u16>, Gap> {
+    let mut name = match session_map(mem)? {
+        Some((campaign, map)) => level_name(mem, map, campaign != u32::MAX)?,
+        None => None,
+    };
+    if name.is_none() && word(mem, SELECTED_CAMPAIGN, 0)? != u32::MAX {
+        let map = word(mem, SELECTED_MAP, 0)?;
+        if map != u32::MAX {
+            name = level_name(mem, map, true)?;
+        }
+    }
+    match name {
+        Some(name) => {
+            remember(TokenState::MapName(name.clone()));
+            Ok(name)
+        }
+        None => Ok(wide(mem, MAP_NAME_BUFFER)?),
+    }
+}
+
+/// `0x0019989d`: the squad session's protocol (`0x00064c40`), combined
+/// with the active session's map and variant and, on Live, the squad's
+/// mode (`0x00064160`). The target session can supply the map and variant
+/// even when the squad supplies the protocol.
+fn protocol_kind(mem: &dyn GuestRead) -> Result<Option<u32>, Unread> {
+    let Some(squad) = live_session_at(mem, SESSIONS[0])? else {
+        return Ok(None);
+    };
+    let protocol = word(mem, squad, SQUAD_PROTOCOL)?;
+    let active = game_session(mem)?;
+    let campaign = match active {
+        Some(active) => map_in(mem, active)?.is_some_and(|(campaign, _)| campaign != u32::MAX),
+        None => false,
+    };
+    let is_multiplayer = || -> Result<bool, Unread> {
+        match active {
+            Some(active) => Ok(matches!(word(mem, active, SESSION_VARIANT + VARIANT_TYPE)?, 1..=4 | 7..=9)),
+            None => Ok(false),
+        }
+    };
+    Ok(match protocol {
+        0 | 1 if campaign => Some(protocol * 2),
+        0 | 1 if is_multiplayer()? => Some(protocol * 2 + 1),
+        2 => match word(mem, squad, SQUAD_MODE)? {
+            1 if campaign => Some(4),
+            1 if is_multiplayer()? => Some(5),
+            2 => Some(6),
+            _ => None,
+        },
         _ => None,
     })
+}
+
+/// `0x0022d93b`: update the remembered ID for a recognized kind, then
+/// resolve that ID in the current UI locale.
+fn active_protocol(mem: &dyn GuestRead, remember: &mut impl FnMut(TokenState)) -> Result<Vec<u16>, Gap> {
+    let id = match protocol_kind(mem)? {
+        Some(0) => 0x1000_05be,
+        Some(1) => 0x1200_05c0,
+        Some(2) => 0x1000_05c1,
+        Some(3) => 0x1200_05c3,
+        Some(4) => 0x0900_05c4,
+        Some(5) => 0x0b00_05c6,
+        Some(6) => 0x0e00_05c8,
+        _ => return Ok(ui_string(mem, word(mem, PROTOCOL_STRING, 0)?)?),
+    };
+    remember(TokenState::ProtocolString(id));
+    Ok(ui_string(mem, id)?)
 }
 
 /// `0x0022d456`: the name of the variant's game type from the UI tag's
@@ -876,6 +1063,10 @@ fn animated(clock: u32, unit: u16) -> u16 {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    fn write(mem: &dyn GuestRead, unit: u16, handler: u32) -> Result<Vec<u16>, Gap> {
+        super::write(mem, unit, handler, &mut |_| {})
+    }
 
     struct Mem(BTreeMap<u32, u32>);
     impl GuestRead for Mem {
@@ -1098,6 +1289,94 @@ mod tests {
         m.0.insert(SESSIONS[1], 0x4_0000);
         m.0.insert(0x4_0000 + SESSION_MODE, 4);
         m.0.insert(0x4_0000 + SESSION_VARIANT + VARIANT_FLAGS, flags);
+    }
+
+    #[test]
+    fn map_name_uses_the_session_list_language_then_menu_selection_then_cache() {
+        let mut m = Mem(BTreeMap::new());
+        let (globals, levels, campaign, multiplayer) = (0x1_0000, 0x1_1000, 0x2_0000, 0x3_0000);
+        let active = 0x4_0000;
+        m.0.insert(GLOBALS, globals);
+        m.0.insert(globals + MATG_LEVELS as u32, 1);
+        m.0.insert(globals + MATG_LEVELS as u32 + 4, levels);
+        m.0.insert(levels + LEVEL_DATA_CAMPAIGN as u32, 2);
+        m.0.insert(levels + LEVEL_DATA_CAMPAIGN as u32 + 4, campaign);
+        m.0.insert(levels + LEVEL_DATA_MP as u32, 1);
+        m.0.insert(levels + LEVEL_DATA_MP as u32 + 4, multiplayer);
+        m.0.insert(LANGUAGE, 2);
+        m.0.insert(campaign + 4, 20);
+        m.0.insert(campaign + CAMPAIGN_LEVEL_SIZE as u32 + 4, 30);
+        m.0.insert(multiplayer, 20);
+        put_wide(&mut m, campaign + CAMPAIGN_NAME as u32 + 0x80, "Campaign");
+        put_wide(&mut m, campaign + CAMPAIGN_LEVEL_SIZE as u32 + CAMPAIGN_NAME as u32 + 0x80, "Sélection");
+        put_wide(&mut m, multiplayer + MP_NAME as u32, "English");
+        put_wide(&mut m, multiplayer + MP_NAME as u32 + 0x80, "Multijoueur");
+        put_wide(&mut m, MAP_NAME_BUFFER, "Last name");
+        m.0.insert(SELECTED_CAMPAIGN, 1);
+        m.0.insert(SELECTED_MAP, 30);
+        in_game(&mut m, 0);
+        m.0.insert(active + SESSION_CAMPAIGN_ID, u32::MAX);
+        m.0.insert(active + SESSION_MAP_ID, 20);
+        m.0.insert(active + SESSION_MAP_PATH, u32::from(b'm'));
+
+        let resolve = |m: &Mem| write(m, MAP_NAME, 0x0022_d5a7);
+        assert_eq!(resolve(&m), Ok(text("Multijoueur")));
+        m.0.insert(active + SESSION_CAMPAIGN_ID, 1);
+        assert_eq!(resolve(&m), Ok(text("Campaign")));
+        m.0.insert(active + SESSION_MAP_PATH, 0);
+        assert_eq!(resolve(&m), Ok(text("Sélection")), "session path is empty");
+        m.0.insert(active + SESSION_MAP_PATH, u32::from(b'm'));
+        m.0.insert(active + SESSION_MAP_ID, 40);
+        assert_eq!(resolve(&m), Ok(text("Sélection")), "session map has no row");
+        m.0.insert(SELECTED_MAP, u32::MAX);
+        assert_eq!(resolve(&m), Ok(text("Last name")));
+    }
+
+    #[test]
+    fn protocol_uses_the_squad_with_the_selected_sessions_map_or_variant() {
+        let ids = [
+            0x1000_05be, 0x1200_05c0, 0x1000_05c1, 0x1200_05c3,
+            0x0900_05c4, 0x0b00_05c6, 0x0e00_05c8,
+        ];
+        let labels = ["Type 0", "Type 1", "Type 2", "Type 3", "Type 4", "Type 5", "Type 6"];
+        let mut m = locale(&ids, &labels);
+        in_game(&mut m, 0);
+        let (active, squad) = (0x4_0000, 0x5_0000);
+        m.0.insert(SESSIONS[0], squad);
+        m.0.insert(squad + SESSION_MODE, 3);
+        m.0.insert(active + SESSION_MAP_ID, 20);
+        m.0.insert(active + SESSION_MAP_PATH, u32::from(b'm'));
+        m.0.insert(PROTOCOL_STRING, ids[2]);
+        for (protocol, campaign, mode, variant, expected) in [
+            (0, 1, 0, 5, 0),
+            (0, u32::MAX, 0, 1, 1),
+            (1, 1, 0, 5, 2),
+            (1, u32::MAX, 0, 4, 3),
+            (2, 1, 1, 0, 4),
+            (2, u32::MAX, 1, 9, 5),
+            (2, u32::MAX, 2, 0, 6),
+        ] {
+            m.0.insert(squad + SQUAD_PROTOCOL, protocol);
+            m.0.insert(active + SESSION_CAMPAIGN_ID, campaign);
+            m.0.insert(squad + SQUAD_MODE, mode);
+            m.0.insert(active + SESSION_VARIANT + VARIANT_TYPE, variant);
+            let mut remembered = None;
+            let resolve = try_write_with_state(&m, MULTIPLAYER_PROTOCOL, 0x0022_d93b, &mut |state| {
+                if let TokenState::ProtocolString(id) = state {
+                    remembered = Some(id);
+                }
+            });
+            assert_eq!(resolve, Ok(Some(text(labels[expected]))));
+            assert_eq!(remembered, Some(ids[expected]));
+        }
+        m.0.insert(squad + SQUAD_PROTOCOL, 2);
+        m.0.insert(squad + SQUAD_MODE, 1);
+        m.0.insert(active + SESSION_VARIANT + VARIANT_TYPE, 6);
+        assert_eq!(
+            write(&m, MULTIPLAYER_PROTOCOL, 0x0022_d93b),
+            Ok(text(labels[2])),
+            "variant 6 has no multiplayer label, so the remembered ID is localized",
+        );
     }
 
     #[test]

@@ -53,10 +53,17 @@ A shader bitmap's draw (`0x002b11c9`) sets its combiner and constants at its qua
 
 Every other draw is the game's, counted by what is not read (`render.stats`, `native_ui_overlay_menu_*`), except these, which the class readers in `render_bridge::native_hud::ui_overlay` list:
 
-- Text and button labels use the live UTF-16 interface, font, justification, colour, clipping rectangle, shadow and flash. The shaper uses the game font's advances and kerning to wrap and justify each line. Each pass fills the same glyph pages as the HUD before the guest draw is skipped ([text draw and interface reads](notes/2026-11-24-menu-text.md)).
+- Text and button labels use the live UTF-16 interface, font, justification, colour, clipping rectangle, shadow and flash. The shaper uses the game font's advances and kerning to wrap and justify each line. The glyph scanner's colour rule (`0x0013f660`) gives coloured button faces such as X white RGB at the label's alpha, preserving the glyph's colours and the separate shadow. Each pass fills the same glyph pages as the HUD before the guest draw is skipped ([text draw and interface reads](notes/2026-11-24-menu-text.md)).
 - The substitution pass `0x0022d2ee` runs in Rust over a copy of the string (`text::substitute`): each named sequence of `0x0044a3f0` becomes its unit, the last match at a position winning, and the scan moves one unit on. A private-use unit with no handler in `0x00470204` stays and is laid out as a character (`UiText::shape_buttons`, the scanner's type 4 at `0x0013f5a0`).
-- The list emits scroll arrows using the bound first and last rows, live row occupancy and the active skin. The sorted children carry the row layout and animated highlight. A button's bitmap uses its focus state and precedes its label in the same claim ([list and button draws](notes/2026-11-24-menu-list-button.md)).
+- The list emits scroll arrows using the bound first and last rows, live row occupancy and the active skin. The sorted children carry the row layout and animated highlight. A button's bitmap uses its focus state and precedes its label in the same claim. Button and arrow art resolve the selected tag image from the mounted map. The quad submit's disable word (`0x00485602`) suppresses the art ([list and button draws](notes/2026-11-24-menu-list-button.md)).
 - An idle model scene or a selection without objects or lights can produce an empty claim. At the nested camera call an active scene records its viewport, camera and ordered object handles as a `ModelView`, and its geometry still draws through the model material hooks ([model selection and camera](notes/2026-11-24-menu-model-selection.md)).
+
+The lobby token handlers in `ui_overlay::text::tokens` read the active session and keep their last result in the guest's original static storage when the draw is skipped.
+
+| Token | Resolution |
+|---|---|
+| `mapname` (`0x0022d5a7`) | The current language's UTF-16 name in the active session's campaign or multiplayer UI level list. A missing session map or level record falls through to the menu's campaign selection, then to the last name. |
+| `active_multiplayer_protocol` (`0x0022d93b`) | The squad's protocol, the active session's campaign map or multiplayer variant, and the squad's Live mode select a string ID. An unrecognized combination retains the previous ID. The UI globals' `unic` supplies the string in the current language. |
 
 ### Gaps
 
@@ -91,7 +98,7 @@ Each text and class refusal is a `ui_overlay::Gap`: the draw and the first check
 | `text_justify`, `text_case`, `text_colour`, `text_font` | an unknown justification; upper case of a non-ASCII unit; a channel outside 0 to 1; a font id past 16 bits |
 | `list_number`, `list_tree` | the arrows' or the art's lookups: a depth, alpha or offset not finite; a parent or sibling chain past 65536 links (a cycle, which hangs the guest) |
 | `button_focus`, `button_class` | a focus accessor not retail's (the button's `+0x2c`, `+0x30`, the screen's `+0x50`, `+0x54`); an image slot (`+0x44`) that is neither the button's `0x00254173` nor the keyboard key's `0x002377f6` |
-| `art_image`, `art_texture`, `art_scale` | image out of range, empty or not resident; projection not finite or not positive |
+| `art_image`, `art_scale` | an out-of-range or empty image, an alpha outside 0 to 1, or a non-finite or non-positive projection |
 | `draw_keyboard`, `draw_class`, `draw_runtime_class`, `draw_custom` | the virtual keyboard's draw (`0x00237c04`, its caret and selection quads); a draw no reader knows; a vtable outside the image's UI tables; a host-drawn picture (`Host::ui_custom_widget`) |
 
 The lookups that find nothing draw nothing, as the guest's do: no screen collection (`0x001482e8`), no UI globals (`0x00148350`), no skin, a none datum, a screen id no `wgit` has. A screen lookup that misses writes the id to `0x0047ff54` (`0x001480ff`); a left-out button or list draw writes it too (`ui_overlay::left_out`).
