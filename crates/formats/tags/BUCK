@@ -25,6 +25,7 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
+        "//:scripts",
     ],
 )
 
@@ -80,120 +81,10 @@ workspace_test(
 )
 
 workspace_test(
-    name = "map_build",
+    name = "it",
     buildscript = ":build-script",
-    crate = "map_build",
-    crate_root = "crates/formats/tags/tests/map_build.rs",
-    description = "",
-    features = [],
-    manifest = "crates/formats/tags",
-    package = "tags",
-    tree = ":test-tree",
-    version = "0.1.0",
-    deps = [
-        "//crates/formats/content:content",
-        "//crates/formats/map:map",
-        "//crates/formats/xiso:xiso",
-        "//third-party/rust:flate2",
-        "//third-party/rust:sha2-0_10",
-        "//third-party/rust:thiserror",
-        ":tags",
-    ],
-)
-
-workspace_test(
-    name = "map_write",
-    buildscript = ":build-script",
-    crate = "map_write",
-    crate_root = "crates/formats/tags/tests/map_write.rs",
-    description = "",
-    features = [],
-    manifest = "crates/formats/tags",
-    package = "tags",
-    tree = ":test-tree",
-    version = "0.1.0",
-    deps = [
-        "//crates/formats/content:content",
-        "//crates/formats/map:map",
-        "//crates/formats/xiso:xiso",
-        "//third-party/rust:flate2",
-        "//third-party/rust:sha2-0_10",
-        "//third-party/rust:thiserror",
-        ":tags",
-    ],
-)
-
-workspace_test(
-    name = "tag_defs",
-    buildscript = ":build-script",
-    crate = "tag_defs",
-    crate_root = "crates/formats/tags/tests/tag_defs.rs",
-    description = "",
-    features = [],
-    manifest = "crates/formats/tags",
-    package = "tags",
-    tree = ":test-tree",
-    version = "0.1.0",
-    deps = [
-        "//crates/formats/content:content",
-        "//crates/formats/map:map",
-        "//crates/formats/xiso:xiso",
-        "//third-party/rust:flate2",
-        "//third-party/rust:sha2-0_10",
-        "//third-party/rust:thiserror",
-        ":tags",
-    ],
-)
-
-workspace_test(
-    name = "tag_registry",
-    buildscript = ":build-script",
-    crate = "tag_registry",
-    crate_root = "crates/formats/tags/tests/tag_registry.rs",
-    description = "",
-    features = [],
-    manifest = "crates/formats/tags",
-    package = "tags",
-    tree = ":test-tree",
-    version = "0.1.0",
-    deps = [
-        "//crates/formats/content:content",
-        "//crates/formats/map:map",
-        "//crates/formats/xiso:xiso",
-        "//third-party/rust:flate2",
-        "//third-party/rust:sha2-0_10",
-        "//third-party/rust:thiserror",
-        ":tags",
-    ],
-)
-
-workspace_test(
-    name = "tag_repo",
-    buildscript = ":build-script",
-    crate = "tag_repo",
-    crate_root = "crates/formats/tags/tests/tag_repo.rs",
-    description = "",
-    features = [],
-    manifest = "crates/formats/tags",
-    package = "tags",
-    tree = ":test-tree",
-    version = "0.1.0",
-    deps = [
-        "//crates/formats/content:content",
-        "//crates/formats/map:map",
-        "//crates/formats/xiso:xiso",
-        "//third-party/rust:flate2",
-        "//third-party/rust:sha2-0_10",
-        "//third-party/rust:thiserror",
-        ":tags",
-    ],
-)
-
-workspace_test(
-    name = "tag_schema",
-    buildscript = ":build-script",
-    crate = "tag_schema",
-    crate_root = "crates/formats/tags/tests/tag_schema.rs",
+    crate = "it",
+    crate_root = "crates/formats/tags/tests/it.rs",
     description = "",
     features = [],
     manifest = "crates/formats/tags",
