@@ -17,6 +17,7 @@ interface Exports {
   h2w_iso_map(handle: number, ptr: number, len: number): number;
   h2w_inspect_xbe(handle: number, ptr: number, len: number): number;
   h2w_inspect_map(handle: number, ptr: number, len: number): number;
+  h2w_menu_music(handle: number, iso: number, looping: number, permutation: number): number;
   h2w_map_tags(handle: number, ptr: number, len: number): number;
   // The web editor (docs/editor/web-editor.md).
   h2w_doc_open(handle: number, ptr: number, len: number): number;
@@ -82,6 +83,11 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
   const q = ev.data;
   const reply = (r: Omit<Reply, "id">) => self.postMessage({ id: q.id, ...r } as Reply);
   try {
+    if (q.op === "decodeMenuAudio") {
+      const { decodeMenuAsf } = await import("./menuAsf");
+      reply({ ok: await decodeMenuAsf(new Uint8Array(await q.source.arrayBuffer())) });
+      return;
+    }
     const m = await load(q.wasm);
     switch (q.op) {
       case "iso": {
@@ -105,6 +111,19 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
       case "map": {
         const h = hold(q.file);
         reply({ ok: { handle: h, report: call(m, (p, n) => m.h2w_inspect_map(h, p, n), q.path) } });
+        break;
+      }
+      case "menuAudioSource": {
+        if (!Number.isInteger(q.permutation) || q.permutation < 0 || q.permutation > 3) {
+          throw new Error("Invalid menu music permutation.");
+        }
+        call(m, () => m.h2w_menu_music(q.handle, Number(q.iso), Number(q.part === "loop"), q.permutation));
+        try {
+          const bytes = new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len());
+          reply({ ok: new Blob([bytes], { type: "audio/x-ms-wma" }) });
+        } finally {
+          m.h2w_saved_free();
+        }
         break;
       }
       case "tags":

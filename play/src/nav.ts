@@ -27,6 +27,8 @@ export function listNav(opts: {
   back?: () => void;
   /** Ignore input while this is true (a file dialog or a busy screen). */
   paused?: () => boolean;
+  /** The title screen also accepts the controller Start button. */
+  startSelects?: () => boolean;
 }): ListNav {
   const first = () => Math.max(0, opts.items().findIndex((x) => !x.disabled));
   const [sel, setSel] = createSignal(first());
@@ -54,7 +56,8 @@ export function listNav(opts: {
     const y = pad.axes[1] ?? 0;
     const down = !!pad.buttons[13]?.pressed || y > 0.6;
     const up = !!pad.buttons[12]?.pressed || y < -0.6;
-    const a = !!pad.buttons[0]?.pressed, b = !!pad.buttons[1]?.pressed;
+    const a = !!pad.buttons[0]?.pressed || (!!opts.startSelects?.() && !!pad.buttons[9]?.pressed);
+    const b = !!pad.buttons[1]?.pressed;
     const repeat = (dir: "up" | "down", on: boolean, by: 1 | -1) => {
       if (!on) { held[dir] = 0; return; }
       if (held[dir] === 0 || t - held[dir] > 180) { move(by); held[dir] = held[dir] === 0 ? t + 220 : t; }

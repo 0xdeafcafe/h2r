@@ -1,11 +1,13 @@
 // Remembering the visitor's disc between visits, where the browser can
 // (the File System Access API: Chromium browsers). The handle to their own
-// file or folder is kept in this site's IndexedDB; nothing is copied or
-// uploaded. Opening it again asks the browser for permission, which needs a
+// file or folder is kept in this site's IndexedDB, alongside the compressed
+// menu score for repeat visits. Opening it again asks the browser for permission, which needs a
 // click, so the home screen offers "Continue with ..." rather than opening
 // it by itself. Elsewhere the page keeps using a plain file input.
 
-type Handle = FileSystemFileHandle | FileSystemDirectoryHandle;
+import { isFont } from "./files";
+
+type Handle =FileSystemFileHandle | FileSystemDirectoryHandle;
 
 interface PickerWindow {
   showOpenFilePicker?(o?: object): Promise<FileSystemFileHandle[]>;
@@ -50,6 +52,26 @@ export async function last(): Promise<Remembered | null> {
   }
 }
 
+/** Original ASF streams from the selected retail menu, kept only in this browser. */
+export interface MenuScore { intro: Blob; loops: Blob[] }
+const scoreKey = "mainmenu-score-v1";
+
+export async function lastScore(): Promise<MenuScore | null> {
+  try {
+    const score = await tx("readonly", s => s.get(scoreKey)) as MenuScore | undefined;
+    return score?.intro instanceof Blob && score.loops?.length === 4 &&
+      score.loops.every(part => part instanceof Blob) ? score : null;
+  } catch { return null; }
+}
+
+export async function keepScore(score: MenuScore) {
+  await tx("readwrite", s => s.put(score, scoreKey)).catch(() => {});
+}
+
+export async function forgetScore() {
+  await tx("readwrite", s => s.delete(scoreKey)).catch(() => {});
+}
+
 export async function forget(): Promise<void> {
   if (canRemember()) await tx("readwrite", (s) => s.delete("last")).catch(() => {});
 }
@@ -87,7 +109,8 @@ export async function reopen(r: Remembered): Promise<File[]> {
   return filesIn(r.handle);
 }
 
-/** A folder's disc files (.xbe, .map, .iso), with their paths from the folder, a few levels deep. */
+/** A folder's disc files (.xbe, .map, .iso, and everything in a fonts
+ * folder), with their paths from the folder, a few levels deep. */
 async function filesIn(dir: FileSystemDirectoryHandle, prefix = dir.name, depth = 0): Promise<File[]> {
   const out: File[] = [];
   const entries = (dir as unknown as { values(): AsyncIterable<Handle> }).values();
@@ -95,7 +118,7 @@ async function filesIn(dir: FileSystemDirectoryHandle, prefix = dir.name, depth 
     const path = `${prefix}/${h.name}`;
     if (h.kind === "directory") {
       if (depth < 3) out.push(...(await filesIn(h, path, depth + 1)));
-    } else if (/\.(xbe|map|iso|xiso)$/i.test(h.name)) {
+    } else if (/\.(xbe|map|iso|xiso)$/i.test(h.name) || isFont({ name: h.name, webkitRelativePath: path })) {
       const f = await h.getFile();
       // files.ts reads the path from webkitRelativePath, as a folder input sets it.
       Object.defineProperty(f, "webkitRelativePath", { value: path });
