@@ -336,6 +336,12 @@ impl PanelState {
 
 /// Width of the label column, in points.
 pub(crate) const LABEL: f32 = 210.0;
+
+/// Where the value column starts: two fifths of the panel, from 90 points
+/// up to [`LABEL`], so a narrow panel keeps room for the value.
+pub(crate) fn label_col(ui: &Ui) -> f32 {
+    (ui.window_size()[0] * 0.4).clamp(90.0, LABEL)
+}
 /// Width of the edited dot's column, in points.
 const DOT: f32 = 12.0;
 /// Space between a widget and its unit or chip, in points.
@@ -601,7 +607,7 @@ impl<'a> Cx<'a, '_> {
         let node = ui.tree_node_config(id).label(&r.label).push();
         self.hover(at, layout, r);
         if let Some(summary) = &r.summary {
-            ui.same_line_with_pos(LABEL);
+            ui.same_line_with_pos(label_col(ui));
             ui.text_disabled(summary);
             self.hover(at, layout, r);
         }
@@ -694,7 +700,7 @@ impl Cx<'_, '_> {
             .tree_node_config(format!("unnamed{at:x}"))
             .label(row::group_label(group.len()))
             .push();
-        ui.same_line_with_pos(LABEL);
+        ui.same_line_with_pos(label_col(ui));
         ui.text_disabled(row::summary(group.iter().map(|r| r.field)));
         let Some(_node) = node else { return };
         for r in group {
@@ -727,7 +733,7 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         self.dot(r);
         ui.align_text_to_frame_padding();
-        let width = (LABEL - ui.cursor_pos()[0] - GAP).max(1.0);
+        let width = (label_col(ui) - ui.cursor_pos()[0] - GAP).max(1.0);
         let dim = (!r.field.named).then(|| {
             ui.push_style_color(StyleColor::Text, ui.style_color(StyleColor::TextDisabled))
         });
@@ -737,7 +743,7 @@ impl Cx<'_, '_> {
             .build();
         drop(dim);
         self.hover(at, layout, r);
-        ui.same_line_with_pos(LABEL);
+        ui.same_line_with_pos(label_col(ui));
         self.trailing = self.tail_width(r);
         ui.set_next_item_width(-self.trailing.max(1.0));
     }
@@ -975,7 +981,7 @@ impl Cx<'_, '_> {
             .label("Unnamed bits")
             .push();
         let set = rest.iter().filter(|bit| v >> bit.bit & 1 == 1).count();
-        ui.same_line_with_pos(LABEL);
+        ui.same_line_with_pos(label_col(ui));
         ui.text_disabled(format!("{set} of {} on", rest.len()));
         if open.is_some() {
             self.bit_columns(at, layout, r, n, v, &rest);

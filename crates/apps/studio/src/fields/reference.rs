@@ -140,6 +140,18 @@ pub fn row_json(doc: &TagDoc, tag: TagId, path: &str) -> Result<Value, String> {
     }))
 }
 
+/// `text` cut at the end to fit `room` points, with ".." for what was cut.
+fn fit(ui: &dear_imgui_rs::Ui, text: &str, room: f32) -> String {
+    if ui.calc_text_size(text)[0] <= room {
+        return text.to_owned();
+    }
+    let mut cut: String = text.to_owned();
+    while !cut.is_empty() && ui.calc_text_size(format!("{cut}.."))[0] > room {
+        cut.pop();
+    }
+    format!("{cut}..")
+}
+
 /// The file a bundle is imported from: the Tags tool's own dialog.
 fn import_file(dialogs: bool) -> Option<std::path::PathBuf> {
     crate::ui::tags::import_dialog(dialogs)
@@ -171,7 +183,14 @@ impl Cx<'_, '_> {
             None if id == u32::MAX => "No tag".to_owned(),
             None => format!("Missing tag {id:#010x}"),
         };
-        ui.text(name);
+        // The name gives way to the two buttons: cut to the width left.
+        let style = ui.clone_style();
+        let pad = style.frame_padding()[0] * 2.0;
+        let gap = style.item_spacing()[0];
+        let buttons_w =
+            ui.calc_text_size(">")[0] + ui.calc_text_size("...")[0] + 2.0 * pad + 3.0 * gap;
+        let room = (ui.content_region_avail()[0] - buttons_w).max(0.0);
+        ui.text(fit(ui, &name, room));
         if ui.is_item_hovered() {
             let mut tip = doc.tag_label(id);
             if !groups.is_empty() {

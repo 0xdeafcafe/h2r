@@ -825,7 +825,7 @@ mod tests {
                 return;
             }
             if file.extension().and_then(|e| e.to_str()) != Some("rs")
-                || file.file_name().and_then(|n| n.to_str()) == Some("theme.rs")
+                || matches!(file.file_name().and_then(|n| n.to_str()), Some("theme.rs" | "headless.rs"))
             {
                 return;
             }
@@ -1545,7 +1545,8 @@ mod tests {
 
         // A reference in the list's first element: No tag, then the kit
         // again.
-        h.step(&mut app, &click("Parts")).unwrap();
+        // The header's left end: the element's title shares its row.
+        h.step(&mut app, &click("Parts@8,8")).unwrap();
         h.step(&mut app, &click("...##more")).unwrap();
         h.step(&mut app, &click("Pick...##ref-pick")).unwrap();
         let item = api
