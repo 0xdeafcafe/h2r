@@ -12,7 +12,9 @@ pub mod clock;
 pub mod clusters;
 pub mod over;
 pub mod results;
+pub mod rows;
 pub mod save_policy;
+pub mod time;
 pub mod timers;
 
 use std::any::Any;
@@ -38,6 +40,14 @@ pub struct GameState {
     pub clock: clock::State,
     /// Phase 22: the checkpoint request policy ([`save_policy`]).
     pub save_policy: save_policy::State,
+    /// The tick count and rate ([`time`]).
+    pub time: time::Clock,
+    /// What the `World` rows read from outside the store; derived, neither
+    /// saved nor hashed ([`rows::Env`]).
+    pub env: rows::Env,
+    /// The records a row changed since the guest's copy was written;
+    /// derived ([`rows::Dirty`]).
+    pub dirty: rows::Dirty,
 }
 
 impl GameState {
@@ -52,10 +62,12 @@ impl GameState {
         self.timers.write(&mut w);
         self.clock.write(&mut w);
         self.save_policy.write(&mut w);
+        self.time.write(&mut w);
         w.finish()
     }
 
-    /// A saved section, checked.
+    /// A saved section, checked. Every record is dirty, as a decoded pool's
+    /// slots are: the guest's copy is not yet written from it.
     pub fn decode(version: u16, body: &[u8]) -> Result<Self, RestoreError> {
         if version != VERSION {
             return Err(RestoreError::SectionVersion { kind: kind::GAME, version });
@@ -68,6 +80,9 @@ impl GameState {
             timers: timers::State::read(&mut r)?,
             clock: clock::State::read(&mut r)?,
             save_policy: save_policy::State::read(&mut r)?,
+            time: time::Clock::read(&mut r)?,
+            dirty: rows::Dirty::ALL,
+            ..Self::default()
         };
         r.end(kind::GAME)?;
         Ok(s)
@@ -106,6 +121,9 @@ impl Store for GameStore {
         if let Ok(s) = state.downcast::<GameState>() {
             *lock(&self.0) = *s;
         }
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        Some(self)
     }
 }
 

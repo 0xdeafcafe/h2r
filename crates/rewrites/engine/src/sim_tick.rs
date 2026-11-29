@@ -1,6 +1,6 @@
 //! The game tick `0x00137fe0` from Rust (docs/engine/sim-rewrite.md, "The
 //! tick driver"): the x87 control word, the simulation update record, the
-//! 29 phases in retail order, the record's close, and the tick count. Each
+//! phases in retail order, the record's close, and the tick count. Each
 //! phase is owned by the guest or by Rust ([`Owner`]); the [`Ledger`] counts
 //! the guest phases the driver still calls, and `tick-ledger.toml` in
 //! `sim-bridge` holds the number that may only fall.
@@ -111,6 +111,12 @@ pub struct Callouts<'a> {
 }
 
 impl Callouts<'_> {
+    /// The tick record's address (`EBX` in every phase after the first): the
+    /// record sits `RECORD_SIZE` below the entry stack.
+    pub fn record(&self) -> u32 {
+        self.cx.entry().esp.wrapping_sub(RECORD_SIZE)
+    }
+
     /// A guest call to `callee` with the tick record's stack room reserved;
     /// the body sets its registers and passes it to [`call`](Self::call).
     pub fn guest_call(&self, callee: &Callee) -> GuestCall {
@@ -135,10 +141,10 @@ impl Callouts<'_> {
             );
         }
         let seam_row = declared.as_row();
-        self.cx.write(|m| self.seam.before(&seam_row, m));
+        self.cx.write(|m| self.seam.before(&seam_row, m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
         let regs = self.cx.call(call).await?;
-        self.cx.read(|m| self.seam.after(&seam_row, m));
+        self.cx.read(|m| self.seam.after(&seam_row, m))?;
         Ok(regs)
     }
 }
@@ -151,6 +157,26 @@ impl Callouts<'_> {
 pub trait WorldLend: Sync {
     fn take(&self) -> World;
     fn put(&self, world: World);
+}
+
+/// A fresh World holding the game store over the process's game state
+/// (`sim_game::GAME`), lent to each `World` row and dropped after it. It is
+/// the lender of [`Rows::NONE`] and [`Rows::TESTS`], whose ticks have no
+/// bridge: the rows run over the game store with the defaults the guest's
+/// records give a fresh store, and the stores a row reaches by `Access` are
+/// otherwise empty.
+pub struct GameWorld;
+
+impl WorldLend for GameWorld {
+    fn take(&self) -> World {
+        let mut world = World::new(1);
+        world
+            .attach(Box::new(sim_game::GameStore(std::sync::Arc::clone(&sim_game::GAME))))
+            .expect("a world without one takes the game store");
+        world
+    }
+
+    fn put(&self, _: World) {}
 }
 
 /// One phase of the tick.
@@ -206,6 +232,10 @@ const fn rust(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet)
     System { entry, name, reads, writes, run: Run::Port, form: Form::EbxRecord }
 }
 
+const fn world(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet, row: WorldRow) -> System {
+    System { entry, name, reads, writes, run: Run::World(row), form: Form::EbxRecord }
+}
+
 const fn rust_first(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> System {
     System { entry, name, reads, writes, run: Run::Port, form: Form::StackRecordEcx }
 }
@@ -218,12 +248,14 @@ const fn set(ids: &[StoreId]) -> StoreSet {
 const NONE: StoreSet = StoreSet::EMPTY;
 const EVERY: StoreSet = StoreSet::EVERY;
 
-/// The 29 phases in the order `game_tick` calls them
-/// (docs/reviews/2026-11-20-sim.md, section 2.1). Phase 1 takes the record
-/// as a stack argument with `ECX` = record; phases 2-29 take no argument and
-/// see `EBX` = record ([`Form`]). Phases 26 (`0x165dc1`) and 28
-/// (`0x1917b2`) are odd addresses; the differential test checks the whole
-/// table against the lifted body.
+/// The phases in the order `game_tick` calls them
+/// (docs/reviews/2026-11-20-sim.md, section 2.1), less phases 24 and 25
+/// (`0x123430`, `0x225730`), which the frame's services run
+/// ([`crate::frame_services`]). Phase 1 takes the record as a stack argument
+/// with `ECX` = record; the rest take no argument and see `EBX` = record
+/// ([`Form`]). `first_person` (`0x165dc1`) and `hud` (`0x1917b2`) are odd
+/// addresses; the differential test checks the table, with those two
+/// services, against the lifted body.
 ///
 /// Each row's `reads` and `writes` are the stores of
 /// docs/engine/sim-world-design.md, "End-state rows". A row whose sets the
@@ -267,20 +299,18 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0015_ca10, "post_game", set(&[S::Players]), set(&[S::Game])),
     // The players' counters, replies and records, sim_players::system::after.
     rust(0x0014_d8b0, "players_after", set(&[S::Objects, S::Game, S::Input]), set(&[S::Players])),
-    // crate::tick_phases::state_4f55ec.
-    rust(0x001d_f500, "state_4f55ec_update", NONE, set(&[S::Game, S::Ai])),
-    // crate::tick_phases::game_over_check.
-    rust(0x0013_8e40, "game_over_check", set(&[S::Players]), set(&[S::Game])),
-    // The after-game countdown and the end fade, crate::tick_phases.
-    rust(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game, S::Sound])),
+    // The timers, a World row (crate::game_seam::rows): the AI's notice
+    // (0x1c9830) is its callee after each timer that fires.
+    world(0x001d_f500, "state_4f55ec_update", NONE, set(&[S::Game, S::Ai]), crate::game_seam::rows::TIMERS),
+    // The game-over check, a World row.
+    world(0x0013_8e40, "game_over_check", set(&[S::Players]), set(&[S::Game]), crate::game_seam::rows::CHECK),
+    // The after-game countdown, a World row. The end fade (0x188cd0, a write
+    // into the sound classes) is its callee.
+    world(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game, S::Sound]), crate::game_seam::rows::FADE),
     // crate::tick_phases::game_save_policy; it asks the driver for the save.
     rust(0x0022_6050, "game_save_policy", EVERY, set(&[S::Game])),
-    // crate::tick_phases::time_clock.
-    rust(0x0013_c680, "time_clock_13c680", NONE, set(&[S::Game])),
-    // crate::tick_phases::object_list_update; leaves for the frame loop.
-    rust(0x0012_3430, "object_list_update", set(&[S::Objects]), set(&[S::Objects])),
-    // crate::tick_phases::net_flag_decay; leaves for the frame loop.
-    rust(0x0022_5730, "net_flag_decay", set(&[S::Players, S::Game]), set(&[S::Players, S::Game])),
+    // The timed block, a World row.
+    world(0x0013_c680, "time_clock_13c680", NONE, set(&[S::Game]), crate::game_seam::rows::CLOCK),
     // The first-person block's per-user refresh, crate::players_phases. The
     // block is still in the players store, so the row writes it too.
     rust(0x0016_5dc1, "first_person", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
@@ -297,18 +327,23 @@ pub const SYSTEMS: &[System] = &[
 /// around every `Port` and `Guest` row and around each callout of a `World`
 /// row; a `World` row itself has no seam.
 pub trait Seam: Sync {
-    /// Before the row: scatter the dirty slots of `row.seam_before()`.
-    fn before(&self, row: &System, m: &mut dyn guest_layout::memory::GuestMemory);
-    /// After the row: import `row.writes`.
-    fn after(&self, row: &System, m: &dyn guest_layout::memory::GuestMemory);
+    /// Before the row: scatter the dirty slots of `row.seam_before()`. A
+    /// memory fault is returned, and ends the tick as any guest fault does.
+    fn before(&self, row: &System, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault>;
+    /// After the row: import `row.writes`. A memory fault is returned.
+    fn after(&self, row: &System, m: &dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault>;
 }
 
 /// No seam: the lifted-reference tests, whose world is not in play.
 pub struct NoSeam;
 
 impl Seam for NoSeam {
-    fn before(&self, _: &System, _: &mut dyn guest_layout::memory::GuestMemory) {}
-    fn after(&self, _: &System, _: &dyn guest_layout::memory::GuestMemory) {}
+    fn before(&self, _: &System, _: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
+        Ok(())
+    }
+    fn after(&self, _: &System, _: &dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
+        Ok(())
+    }
 }
 
 /// The tick rate, in ticks per second. The rate is a parameter of the
@@ -356,7 +391,7 @@ pub const fn guest_phases() -> usize {
 ///
 /// The loop time is the span from one tick's entry to the next's: the
 /// tick plus everything the game thread does between ticks, sound
-/// included, which runs outside the 29 phases. A pause, a menu or a
+/// included, which runs outside the phases. A pause, a menu or a
 /// stalled thread lengthens it, so read it over a window of play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ledger {
@@ -658,7 +693,7 @@ pub fn unisolated() -> u64 {
     UNISOLATED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Phases 26, 28 and 29: first person, HUD and the countdown requests
+/// The first-person, HUD and countdown-requests phases
 /// ([`crate::countdown_requests`]).
 pub fn is_presentation(phase: usize) -> bool {
     matches!(SYSTEMS[phase].entry, 0x0016_5dc1 | 0x0019_17b2 | 0x0016_f200)
@@ -684,6 +719,33 @@ pub fn local_users(m: &dyn guest_layout::memory::GuestMemory) -> u32 {
         }
     }
     n
+}
+
+/// One `World` row: the driver's [`WorldLend`] moves the world out for the
+/// row, the row's body runs over an `Access` of its declared sets with a
+/// [`Callouts`] handle, and the world goes back. `index` is the row's place
+/// in the ledger. The tests of a row's body call this with the tick they
+/// want; [`run_table`] calls it with the game's.
+pub async fn run_world_row(
+    cx: &Cx,
+    rows: &Rows<'_>,
+    ledger: &Mutex<Ledger>,
+    index: usize,
+    phase: &System,
+    world_row: WorldRow,
+    tick: &Tick,
+) -> Result<(), EntryError> {
+    let Some(host) = rows.world else {
+        panic!("row {} is a World row and the driver has no World to lend it", phase.name);
+    };
+    let callouts = Callouts { cx, seam: rows.seam, row: phase, callees: world_row.callees, index, ledger };
+    let mut world = host.take();
+    let done = {
+        let mut access = Access::new(&mut world, phase.name, phase.reads, phase.writes);
+        (world_row.body)(&mut access, tick, &callouts).await
+    };
+    host.put(world);
+    done
 }
 
 /// An answer to the tick from a row (hooks' `TickFlow::Answer`): the body
@@ -724,12 +786,12 @@ pub const PLAYERS_AFTER: u32 = 0x0014_d8b0;
 
 impl Rows<'static> {
     /// The tick rate and no rows; the players' phases run in the guest.
-    pub const NONE: Rows<'static> = Rows { rate_hz: TICK_RATE_HZ, players: None, after: &|_| None, seam: &NoSeam, world: None };
+    pub const NONE: Rows<'static> = Rows { rate_hz: TICK_RATE_HZ, players: None, after: &|_| None, seam: &NoSeam, world: Some(&GameWorld) };
     /// 4 Hz, a tick length of 0.25 s: the step the tests' game-time records
     /// hold, so the driver's clock equals the lifted body's. The players'
     /// phases are a system that does nothing, so a test counts no guest
     /// call for them.
-    pub const TESTS: Rows<'static> = Rows { rate_hz: 4, players: Some(&no_players), after: &|_| None, seam: &NoSeam, world: None };
+    pub const TESTS: Rows<'static> = Rows { rate_hz: 4, players: Some(&no_players), after: &|_| None, seam: &NoSeam, world: Some(&GameWorld) };
 }
 
 /// [`run`] with a presentation mode and the Rust phase bodies on.
@@ -797,25 +859,14 @@ pub async fn run_table(
             // slots go to the arena before it, and what it wrote comes back
             // after. A `World` row has none; it runs below over the World.
             if let Run::World(world_row) = phase.run {
-                let Some(host) = rows.world else {
-                    panic!("row {} is a World row and the driver has no World to lend it", phase.name);
-                };
                 // The tick number is the game-time record's, or the ledger's
                 // when the record is not mapped.
                 let number = cx
                     .read(|m| m.u32(guest_layout::points::GAME_TIME.base).and_then(|t| m.u32(t.wrapping_add(TIME_TICK))))
                     .unwrap_or_else(|_| ledger.lock().unwrap_or_else(|e| e.into_inner()).tick());
-                let tick = Tick::new(number, rows.rate_hz);
-                let callouts = Callouts { cx: &cx, seam: rows.seam, row: phase, callees: world_row.callees, index: i, ledger };
-                let mut world = host.take();
-                let done = {
-                    let mut access = Access::new(&mut world, phase.name, phase.reads, phase.writes);
-                    (world_row.body)(&mut access, &tick, &callouts).await
-                };
-                host.put(world);
-                done?;
+                run_world_row(&cx, rows, ledger, i, phase, world_row, &Tick::new(number, rows.rate_hz)).await?;
             } else {
-                cx.write(|m| rows.seam.before(phase, m));
+                cx.write(|m| rows.seam.before(phase, m))?;
                 let guest = !bodies.runs(phase)
                     || match phase.entry {
                         PLAYERS_BEFORE | PLAYERS_AFTER => match rows.players {
@@ -864,7 +915,7 @@ pub async fn run_table(
                     };
                     cx.call(c).await?;
                 }
-                cx.read(|m| rows.seam.after(phase, m));
+                cx.read(|m| rows.seam.after(phase, m))?;
             }
             if let Some(sim) = sim {
                 cx.write(|m| PRESENT_SEEDS.swap_out(m, sim));
@@ -949,8 +1000,6 @@ mod tests {
                 "script_globals_step",
                 "game_save_policy",
                 "time_clock_13c680",
-                "object_list_update",
-                "net_flag_decay",
                 "first_person",
                 "screen_shake_players",
                 "hud",
@@ -968,12 +1017,12 @@ mod tests {
     }
 
     #[test]
-    fn there_are_29_phases_each_entry_once() {
-        assert_eq!(SYSTEMS.len(), 29);
+    fn there_are_27_phases_each_entry_once() {
+        assert_eq!(SYSTEMS.len(), 27);
         let mut seen = std::collections::BTreeSet::new();
         assert!(SYSTEMS.iter().all(|p| seen.insert(p.entry)));
         assert_eq!(SYSTEMS[0].entry, 0x0014_d3a0);
-        assert_eq!(SYSTEMS[28].entry, 0x0016_f200);
+        assert_eq!(SYSTEMS[26].entry, 0x0016_f200);
     }
 
     /// With the Rust bodies on, the AI update (disabled), the scheduler
@@ -1023,7 +1072,7 @@ mod tests {
         for i in 0..SYSTEMS.len() {
             assert_eq!(l.calls(i), u32::from(SYSTEMS[i].owner() == Owner::Guest), "{}", SYSTEMS[i].name);
         }
-        assert_eq!(SYSTEMS[28].owner(), Owner::Rust, "the countdown requests");
+        assert_eq!(SYSTEMS[26].owner(), Owner::Rust, "the countdown requests");
         assert!(!targets_of(&run).contains(&crate::countdown_requests::ENTRY));
         assert!(!targets_of(&run).contains(&crate::hs_update::ENTRY));
         assert!(!targets_of(&run).contains(&crate::ai_update::ENTRY));
@@ -1138,11 +1187,13 @@ mod tests {
     }
 
     impl Seam for Log {
-        fn before(&self, row: &System, _: &mut dyn guest_layout::memory::GuestMemory) {
+        fn before(&self, row: &System, _: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
             self.push(format!("before {} {:?}", row.name, names(row.seam_before())));
+            Ok(())
         }
-        fn after(&self, row: &System, _: &dyn guest_layout::memory::GuestMemory) {
+        fn after(&self, row: &System, _: &dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
             self.push(format!("after {} {:?}", row.name, names(row.writes)));
+            Ok(())
         }
     }
 

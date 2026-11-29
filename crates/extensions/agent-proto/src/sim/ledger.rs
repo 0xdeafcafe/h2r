@@ -40,7 +40,7 @@ pub struct LedgerReply {
     pub tick_last_ns: u64,
     /// Nanoseconds from one tick's entry to the next's, summed over `loops`
     /// spans: the tick plus what the game thread does between ticks (sound
-    /// runs outside the 29 phases). Ms per tick is `loop_ns / loops / 1e6`.
+    /// runs outside the phases). Ms per tick is `loop_ns / loops / 1e6`.
     pub loop_ns: u64,
     /// The last such span.
     pub loop_last_ns: u64,

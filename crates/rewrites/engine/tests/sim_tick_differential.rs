@@ -186,10 +186,24 @@ fn driver_calls() -> (Vec<Seen>, u32, FakeGuest) {
     (seen, tick, run.guest)
 }
 
+/// The lifted body calls these and the driver does not: the frame's
+/// services (`engine::frame_services`) and the `World` rows, which run over
+/// the stores and call the guest only for their declared callees.
+fn driver_skips(target: u32) -> bool {
+    engine::frame_services::PHASES.iter().any(|p| p.0 == target)
+        || SYSTEMS.iter().any(|p| p.entry == target && matches!(p.run, sim_tick::Run::World(_)))
+}
+
 #[test]
 fn phases_run_in_retail_order() {
     let Some((lifted, _, _)) = lifted_calls() else { return };
-    let phases: Vec<u32> = lifted.iter().map(|c| c.target).filter(|&t| !is_envelope(t)).collect();
+    // The lifted body's phase calls are the table's, less phases 24 and 25
+    // (the frame's services), which sit after row 23 in the lifted order.
+    let phases: Vec<u32> = lifted
+        .iter()
+        .map(|c| c.target)
+        .filter(|&t| !is_envelope(t) && !engine::frame_services::PHASES.iter().any(|p| p.0 == t))
+        .collect();
     let want: Vec<u32> = SYSTEMS.iter().map(|p| p.entry).collect();
     assert_eq!(phases, want, "the lifted body's phase calls (both runs set the record's run flag at the before step)");
     let envelope: Vec<u32> = lifted.iter().map(|c| c.target).filter(|&t| is_envelope(t)).collect();
@@ -230,7 +244,7 @@ fn tick_matches_lifted() {
     // ECX, the rest take EBX = record.
     let phase_regs = |v: &[Seen]| -> Vec<(u32, u32, u32, u32)> {
         v.iter()
-            .filter(|c| !is_envelope(c.target))
+            .filter(|c| !is_envelope(c.target) && !driver_skips(c.target))
             .map(|c| {
                 if c.target == SYSTEMS[0].entry {
                     (c.target, c.args[0], c.ecx.unwrap_or(0), 0)
