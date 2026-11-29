@@ -11,6 +11,7 @@
 //! `read_mem` and `write_mem` are the guest's memory at a pointer an entry received.
 
 use guest_layout::entry::{Cx, GuestCall};
+use guest_layout::{Mem, MemMut};
 use sim_ai::entry::{Args, MEMS, Ret, Slot};
 use sim_ai::x::{Host, HostFuture, Stores};
 use sim_objects::ObjectTable;

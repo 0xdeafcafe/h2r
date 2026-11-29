@@ -22,7 +22,7 @@ use std::task::{Context, Poll, Waker};
 
 use guest_layout::{Fault, Mem, MemMut};
 use ir::interp::{Cpu, FlatMemory};
-use lifted::code::{Code, step};
+use lifted::code::{Code, Original, step};
 use lifted::image::Image;
 use runtime::exec::HARNESS_EXIT;
 use sim_ai::case::{Case, Cmp, Fixture};
@@ -80,7 +80,7 @@ impl MemMut for Ram<'_> {
 
 /// The lifted image the callees and the oracle run on.
 struct Lifted {
-    code: Code,
+    code: Original,
     ram: FlatMemory,
 }
 
