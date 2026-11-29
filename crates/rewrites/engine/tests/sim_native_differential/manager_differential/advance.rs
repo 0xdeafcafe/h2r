@@ -42,6 +42,22 @@ fn setup_channels(m: &mut FlatMemory, seed: u32) {
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
+    for (seed, timer) in [
+        [2, 0, 0, 0],
+        [2, 4, 0, 2],
+        [1, 4, 0, 1],
+        [3, 4, 0, 1],
+        [1, 4, 0, 0],
+        [2, 4, 0, 0],
+        [0x7f, 4, 0, 1],
+        [0x80, 4, 0, 0],
+    ].into_iter().enumerate() {
+        h.case(0x1d9320, seed as u32, |c, m| {
+            c.ecx = DATA;
+            assert!(m.load(DATA, &timer));
+        }, |target, _, _, _| panic!("timer called {target:#x}"));
+    }
+
     for seed in 0..2 {
         h.case(
             0x1cd4e0,

@@ -1,7 +1,7 @@
 //! Channel priority, outgoing motion, and the translation/rate blend.
 //! Every call uses the live guest stack; a callback can replace a channel.
 use super::*;
-use ::sim_anim::manager_channels::{ChannelMix, Mix};
+use ::sim_anim::manager_channels::{BlendTimer, ChannelMix, Mix};
 use crate::sim_objects::sse::{self, Ss};
 use crate::sim_physics::spatial::{finish_fpu, fp_error, load_fpu};
 use crate::sim_physics::{ARITH, arithmetic, byte, logic};
@@ -30,6 +30,7 @@ const SAMPLE: u32 = 0x1c6f60;
 const MOTION: u32 = 0x1c6d00;
 
 pub(super) const BODIES: &[Body] = &[
+    body!(0x1d9320, 0x1d9366, &[], tick_timer),
     body!(
         0x1cd4e0,
         0x1cd507,
@@ -86,6 +87,39 @@ fn clip_present(
 }
 fn valid(c: &mut CpuAbi, g: &Bus<'_>, channel: u32, sentinel: u32) -> Result<bool, GuestFault> {
     Ok(graph_present(c, g, channel, sentinel)? && clip_present(c, g, channel, sentinel)?)
+}
+
+fn tick_timer(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
+    push(c, g, c.ebx)?;
+    let duration = g.u8(at(c.ecx, 1))?;
+    c.ebx = byte(c.ebx, duration);
+    c.eax = byte(c.eax, 0);
+    if test_byte(c, duration) {
+        let flags = g.u8(at(c.ecx, 3))?;
+        c.edx = byte(c.edx, flags);
+        test_byte(c, flags & 2);
+        let timer = BlendTimer { duration, flags };
+        if timer.active() {
+            test_byte(c, flags & 1);
+            let step = timer.step(g.u8(c.ecx)?);
+            if timer.increasing() {
+                cmp(c, step.elapsed.into(), duration.into(), 8);
+            } else {
+                test_byte(c, step.elapsed);
+            }
+            g.set_u8(c.ecx, step.elapsed)?;
+            if let Some(stop) = step.stop_at {
+                let flags = flags | 2;
+                c.edx = byte(c.edx, flags);
+                logic(c, flags.into(), 0x80);
+                g.set_u8(c.ecx, stop)?;
+                g.set_u8(at(c.ecx, 3), flags)?;
+            }
+            c.eax = byte(c.eax, 1);
+        }
+    }
+    c.ebx = pop(c, g)?;
+    g.ret(c, 0)
 }
 
 fn tick_interpolators(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {

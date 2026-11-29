@@ -3,7 +3,7 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
-use sim_anim::manager_channels::ClipRef;
+use sim_anim::manager_channels::{BlendTimer, ClipRef};
 
 const ONE: u32 = 0x45dbc0;
 
@@ -44,6 +44,29 @@ impl Channel {
         memory.set_u8(self.at(0xd), u8::MAX)?;
         memory.set_u16(self.at(0xe), u16::MAX)
     }
+}
+
+/// Advance a four-byte animation timer (0x1d9320).
+pub(crate) fn tick_timer(memory: &mut dyn GuestMemory, address: u32) -> Result<bool, MemFault> {
+    let duration = memory.u8(address.wrapping_add(1))?;
+    if duration == 0 {
+        return Ok(false);
+    }
+    let flags_at = address.wrapping_add(3);
+    let timer = BlendTimer {
+        duration,
+        flags: memory.u8(flags_at)?,
+    };
+    if !timer.active() {
+        return Ok(false);
+    }
+    let step = timer.step(memory.u8(address)?);
+    memory.set_u8(address, step.elapsed)?;
+    if let Some(stop) = step.stop_at {
+        memory.set_u8(address, stop)?;
+        memory.set_u8(flags_at, timer.flags | 2)?;
+    }
+    Ok(true)
 }
 
 /// Address of the manager containing the three channel records.
@@ -107,6 +130,17 @@ impl Manager {
             memory.set_u32(at(0x80), 0)
         })?;
         Ok(())
+    }
+
+    pub(crate) fn tick_blends(self, memory: &mut dyn GuestMemory) -> Result<bool, MemFault> {
+        let secondary = self.0.wrapping_add(0x64);
+        let advanced = tick_timer(memory, secondary)?;
+        if memory.u8(secondary.wrapping_add(3))? & 2 != 0 {
+            memory.set_u8(secondary.wrapping_add(1), 0)?;
+            memory.set_u8(secondary, 0)?;
+            memory.set_u8(secondary.wrapping_add(3), 0)?;
+        }
+        Ok(tick_timer(memory, self.0.wrapping_add(0x60))? | advanced)
     }
 
     pub(crate) fn graph<E>(self, read: impl Fn(u32) -> Result<u32, E>) -> Result<GraphBinding, E> {

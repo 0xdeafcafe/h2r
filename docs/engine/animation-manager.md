@@ -1,11 +1,12 @@
 # Animation channel manager and graph lookup
 
-The phase 1d entries and the clip resource lookup run through Rust continuations.
+The phase 1d entries, clip resource lookup and blend tick run through Rust continuations.
 
 The channel manager selects, advances and blends the channels on a guest
 object. Its entry points and graph helpers are registered by
 `crates/rewrites/engine/src/sim_anim/manager.rs`. Each body declares its
-entry, instruction range and return selectors. The phase 1d hooks install with the animation group.
+entry, instruction range and return selectors. The phase 1d hooks install
+with the animation group.
 See [switches.md](../runtime/switches.md).
 
 ## Calls and fallback
@@ -22,8 +23,13 @@ rate class and channel mix on transient values gathered from the current
 frame. Threshold reads follow the guest's comparison order. The adapter
 reads the channel again after a callback.
 
-Channel advance can write the
-packed clip at channel `+4`, playback flags at `+0x11`, event masks at
+The first-person row uses `engine::animation_manager` to initialise its
+weapon manager, look up graph nodes and advance its blend timers. It
+shares channel reset with the unit update. Blend timers compare signed
+byte counters and wrap before the boundary test.
+
+Channel advance can write the packed clip at channel `+4`, playback flags
+at `+0x11`, event masks at
 `+0x14` and `+0x16`, and speed at `+0x18`. It checks the saved clip
 against the live channel before calling `1c6560` to commit the frame at
 `+0x1c`. The comparison includes the stack slots holding the saved clip,
@@ -72,8 +78,9 @@ invalidate the table. Blocks with staged writes use the ordered walk.
 The sampling wrappers consume the 12-byte view from `1ddb40`: the
 resource data and sizes pointers, node count, frame-info type and frame
 count. The typed resource lookup at `1dd7c0` resolves inline data or calls
-the cache at `1237e0` and reads the live resource offset on return. The view stores interleave
-with register pops, so writes through an alias of the saved stack frame affect the returned registers.
+the cache at `1237e0` and reads the live resource offset on return. The
+view stores interleave with register pops, so writes through an alias of
+the saved stack frame affect the returned registers.
 
 For the named record search at `1dd560`, `manager/graph/lookup.rs`
 indexes unique signed IDs in ascending blocks. The index tracks guest writes through

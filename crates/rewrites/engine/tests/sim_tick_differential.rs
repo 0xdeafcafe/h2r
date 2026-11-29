@@ -868,7 +868,7 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 27] = [
+    pub const FINISH: [Leaf; 25] = [
         Leaf(fp::UNIT_TEST, "a", 0, 0),
         Leaf(fin::SMOOTH, "0", 1, 4),
         Leaf(fin::USER_TEST, "a", 0, 0),
@@ -885,7 +885,6 @@ mod players {
         Leaf(fin::FMOD, "ff", 0, 0),
         Leaf(fin::CHANNEL_SET, "a", 1, 4),
         Leaf(fin::FILTER, "sil5", 5, 0x14),
-        Leaf(fin::MANAGER_STEP, "s", 0, 0),
         Leaf(fin::SPEED, "a", 0, 0),
         Leaf(fin::HELD, "c", 0, 0),
         Leaf(fin::RANGE, "c", 2, 8),
@@ -894,7 +893,6 @@ mod players {
         Leaf(fin::POSE, "", 2, 8),
         Leaf(fin::IDLE_TEST, "", 0, 0),
         Leaf(fp::TAG_EVENT, "", 1, 4),
-        Leaf(fin::TIMER, "c", 0, 0),
         Leaf(fin::TRACK, "ac", 1, 4),
     ];
 
@@ -970,13 +968,18 @@ mod players {
         w(mem, SEED + 4, r.next());
         for u in 0..4u32 {
             let ub = FP_BLOCK + u * 0x20cc;
-            put(mem, ub + 0x202d, &[r.pick(&[0u8, 1])]);
+            put(mem, ub + 0x202c, &[2, r.pick(&[0u8, 1, 4]), 0, r.pick(&[0u8, 1, 2])]);
             for off in (0x2030..0x2060).step_by(4) {
                 w(mem, ub + off, f(r, &[0.0, 0.0, 0.5, -2.0, 1.0]));
             }
             for slot in 0..2u32 {
                 let s = ub + 0xc + slot * 0x1010;
                 put(mem, s + 0x19, &[r.next() as u8]);
+                for timer in [0x68, 0x6c] {
+                    let elapsed = r.pick(&[0u8, 1, 2, 0x7f, 0x80, 0xff]);
+                    let duration = r.pick(&[0u8, 1, 3, 0x80, 0xff]);
+                    put(mem, s + timer, &[elapsed, duration, 0x77, r.pick(&[0u8, 1, 2, 3])]);
+                }
                 w(
                     mem,
                     s + 0x84,

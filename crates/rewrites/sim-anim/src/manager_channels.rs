@@ -75,6 +75,43 @@ impl ChannelStatus {
     }
 }
 
+/// The animation interpolator stores its elapsed time and duration as
+/// signed bytes. Increment/decrement wraps before the boundary comparison.
+#[derive(Clone, Copy, Debug)]
+pub struct BlendTimer {
+    pub duration: u8,
+    pub flags: u8,
+}
+
+impl BlendTimer {
+    pub fn active(self) -> bool {
+        self.duration != 0 && self.flags & 2 == 0
+    }
+
+    pub fn increasing(self) -> bool {
+        self.flags & 1 != 0
+    }
+
+    pub fn step(self, elapsed: u8) -> TimerStep {
+        let (elapsed, limit, finished) = if self.increasing() {
+            let elapsed = elapsed.wrapping_add(1);
+            (elapsed, self.duration, elapsed as i8 >= self.duration as i8)
+        } else {
+            let elapsed = elapsed.wrapping_sub(1);
+            (elapsed, 0, elapsed as i8 <= 0)
+        };
+        TimerStep {
+            elapsed,
+            stop_at: finished.then_some(limit),
+        }
+    }
+}
+
+pub struct TimerStep {
+    pub elapsed: u8,
+    pub stop_at: Option<u8>,
+}
+
 /// The interval to dispatch when advancing a looping clip past its end.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WrappedInterval {

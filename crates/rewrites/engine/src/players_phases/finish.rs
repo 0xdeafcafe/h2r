@@ -51,7 +51,7 @@ use x87::abi::arith_op;
 
 use super::slot::{self, BIND, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
-use crate::animation_manager::Channel;
+use crate::animation_manager::{Channel, Manager, tick_timer};
 use crate::light_constants::{Error, Sse, X87};
 
 /// The filter step (`ret 14h`).
@@ -124,14 +124,12 @@ pub const GUEST_CALLS: &[u32] = &[
     CHANNEL_VALUE,
     FMOD,
     CHANNEL_SET,
-    MANAGER_STEP,
     SPEED,
     HELD,
     RANGE,
     SECONDS,
     POSE,
     IDLE_TEST,
-    TIMER,
     TRACK,
 ];
 
@@ -371,7 +369,7 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
         put(cx, b, flags & !1)?;
     }
     if cx.read(|m| m.u8(at(0x202d)))? != 0 {
-        cx.call(call(TIMER).ecx(at(0x202c))).await?;
+        cx.write(|memory| tick_timer(memory, at(0x202c)))?;
     }
     Ok(())
 }
@@ -559,7 +557,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
     if fp("damped", sse.equal(word(cx, position)?, one)) {
         put(cx, sa(0xe8), 0)?;
     }
-    cx.call(call(MANAGER_STEP).esi(sa(8))).await?;
+    cx.write(|memory| Manager(sa(8)).tick_blends(memory))?;
     let moving = cx.call(call(SPEED).eax(user)).await?.xmm0 as u32;
     let mut rest = fp("speed", sse.equal(moving, 0));
     if rest {
