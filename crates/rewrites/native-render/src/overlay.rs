@@ -146,13 +146,20 @@ impl GlyphPages {
             return false;
         }
         let rgba: Vec<u8> = alpha.iter().flat_map(|&a| [255, 255, 255, a]).collect();
-        self.insert_rgba(font, index, width, height, &rgba)
+        self.insert_texels(font, index, width, height, &rgba, [255, 255, 255, 0])
     }
 
     /// As [`GlyphPages::insert`] for a glyph with colours of its own (a
     /// button, a medal): four bytes per texel, red, green, blue and its
     /// coverage. False when `rgba` is not `width * height * 4` bytes.
     pub fn insert_rgba(&mut self, font: u16, index: u32, width: u16, height: u16, rgba: &[u8]) -> bool {
+        self.insert_texels(font, index, width, height, rgba, [0; 4])
+    }
+
+    /// The texel round a glyph is `border`: a plain glyph's is transparent
+    /// white, so a linear tap across its edge blends towards no coverage
+    /// and keeps the run colour (a black border darkens every edge).
+    fn insert_texels(&mut self, font: u16, index: u32, width: u16, height: u16, rgba: &[u8], border: [u8; 4]) -> bool {
         let size = self.size;
         let (w, h) = (u32::from(width), u32::from(height));
         if rgba.len() != (w * h * 4) as usize {
@@ -188,6 +195,16 @@ impl GlyphPages {
             return false;
         }
         let (x0, y0) = (page.x + 1, page.y + 1);
+        if border != [0; 4] {
+            for row in 0..ph {
+                for col in 0..pw {
+                    if row == 0 || col == 0 || row == ph - 1 || col == pw - 1 {
+                        let at = (((page.y + row) * size + page.x + col) * 4) as usize;
+                        page.rgba[at..at + 4].copy_from_slice(&border);
+                    }
+                }
+            }
+        }
         for row in 0..h {
             for col in 0..w {
                 let at = (((y0 + row) * size + x0 + col) * 4) as usize;
@@ -708,6 +725,22 @@ mod tests {
         // A plain glyph beside it is white under its coverage.
         assert!(pages.insert(3, 65, 1, 1, &[9]));
         assert_eq!(&pages.page(3).unwrap().1[(8 + 5) * 4..(8 + 6) * 4], [255, 255, 255, 9]);
+    }
+
+    /// The texel round a plain glyph is transparent white (a linear tap
+    /// across its edge keeps the run colour); a coloured glyph's is clear.
+    #[test]
+    fn a_plain_glyphs_border_is_transparent_white() {
+        let mut pages = GlyphPages::new(8);
+        assert!(pages.insert(1, 65, 1, 1, &[200]));
+        assert!(pages.insert_rgba(1, 0xe100, 1, 1, &[0, 255, 0, 255]));
+        let (_, rgba, _) = pages.page(1).unwrap();
+        let texel = |x: usize, y: usize| &rgba[(y * 8 + x) * 4..(y * 8 + x) * 4 + 4];
+        assert_eq!(texel(0, 0), [255, 255, 255, 0]);
+        assert_eq!(texel(2, 1), [255, 255, 255, 0]);
+        assert_eq!(texel(1, 1), [255, 255, 255, 200]);
+        assert_eq!(texel(3, 1), [0, 0, 0, 0], "a coloured glyph's border is clear");
+        assert_eq!(texel(4, 1), [0, 255, 0, 255]);
     }
 
     /// Glyphs pack in shelves with a texel around each, keep their place

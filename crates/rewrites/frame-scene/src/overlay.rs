@@ -154,15 +154,18 @@ impl OverlayMaterial {
     /// Engine font `font`'s glyphs, alpha blended, the page's texel times
     /// the run's colour (`Combiner::Texture`): a plain glyph's texels are
     /// white, so it takes the run's colour with its coverage as alpha, and
-    /// a button or medal glyph keeps the colours of its own. Point
-    /// sampling: the pages hold glyphs rasterised at the display's density, so a page
-    /// texel draws near 1:1 and a texel keeps the coverage the page holds
-    /// (a covered texel of a 1x page draws at its full value).
+    /// a button or medal glyph keeps the colours of its own. Linear
+    /// sampling: the pages hold glyphs rasterised at the next whole scale
+    /// above the display's density (`atlas_for`), so a page texel rarely
+    /// lands 1:1 on a device pixel (a 3.5x window reads a 4x page). Point
+    /// sampling there drops and doubles texels along every stroke; linear
+    /// gives the smooth edge. The pages keep a transparent white texel
+    /// round each glyph, so the filter reads no neighbour.
     pub fn text(font: u16) -> OverlayMaterial {
         OverlayMaterial {
             program: Program::Fixed(Combiner::Texture),
             texture: OverlayTexture::Glyphs { font },
-            sampler: Sampler { wrap: false, point: true },
+            sampler: Sampler { wrap: false, point: false },
             blend: OverlayBlend::ALPHA,
         }
     }
@@ -1343,6 +1346,6 @@ mod tests {
         let m = OverlayMaterial::text(3);
         assert_eq!(m.program, Program::Fixed(Combiner::Texture), "a button glyph keeps its own colours");
         assert_eq!(m.texture, OverlayTexture::Glyphs { font: 3 });
-        assert!(m.sampler.point && m.sampled());
+        assert!(!m.sampler.point && !m.sampler.wrap && m.sampled(), "glyph pages are filtered, not nearest");
     }
 }
