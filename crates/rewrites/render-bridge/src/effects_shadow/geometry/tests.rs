@@ -7,7 +7,7 @@ use super::*;
 /// The counters and the pass hooks' state are global: these tests take turns.
 static TURN: Mutex<()> = Mutex::new(());
 
-const BASE: u32 = 0x004a_0000;
+const BASE: u32 = 0x0047_0000;
 const ESP: u32 = 0x0090_0000;
 const HESP: u32 = 0x0090_0100;
 const SLOT: u32 = 0x0090_1000;
@@ -31,7 +31,7 @@ fn kept(name: &str) -> u64 {
 
 /// A BSP part drawn by a shader whose template has two layer-15 passes.
 fn world() -> FlatMemory {
-    let mut m = FlatMemory::new(BASE, 0x0070_0000);
+    let mut m = FlatMemory::new(BASE, 0x0074_0000);
     let w = |m: &mut FlatMemory, at: u32, v: u32| m.set_u32(at, v).unwrap();
     w(&mut m, guest_layout::tags::TAG_ENTRIES_GLOBAL, TABLE);
     for (i, group, data) in [
@@ -117,11 +117,6 @@ fn what_the_model_cannot_make_is_a_named_refusal() {
     let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let mut m = world();
     frame(&mut m, 5);
-    m.set_u32(TABLE + 16, u32::from_be_bytes(*b"PRTM")).unwrap();
-    let before = kept("scene_kept_15_geometry_particle_material");
-    assert_eq!(build(&mut m, ESP), None, "the guest builds it");
-    assert_eq!(kept("scene_kept_15_geometry_particle_material"), before + 1);
-    assert_eq!(passes(&m, SHADER), Err(Refusal::ParticleMaterial));
     m.set_u32(TABLE + 16, u32::from_be_bytes(*b"foo ")).unwrap();
     assert_eq!(passes(&m, SHADER), Err(Refusal::NotShader));
 
@@ -173,7 +168,7 @@ fn a_cluster_or_placement_entry_is_drawn_by_the_host_and_a_refusal_names_its_cau
 
     frame(&mut m, 50);
     let drawn = counter("answer_geometry_draw");
-    assert_eq!(answer_handler(&mut m, HESP), Ok(true));
+    assert_eq!(answer_handler(&mut m, HESP), Ok(()));
     assert_eq!(*host.0.lock().unwrap(), [Request { item: frame_scene::transparent::SortedGeometryPart { shader: SHADER, source: Owner::Cluster(0), record: RECORD_INDEX as u16, part: 2, depth: 0.0, position: [0.0; 3] }, passes: 2 }]);
     assert_eq!(counter("answer_geometry_draw"), drawn + 1);
 
@@ -183,12 +178,12 @@ fn a_cluster_or_placement_entry_is_drawn_by_the_host_and_a_refusal_names_its_cau
     // A placement's entry is drawn as the placement's.
     set_answer_host(Some(host.clone()));
     m.set_u32(record + 0xc, 3 << 18).unwrap();
-    assert_eq!(answer_handler(&mut m, HESP), Ok(true));
+    assert_eq!(answer_handler(&mut m, HESP), Ok(()));
     assert_eq!(host.0.lock().unwrap()[1].item.source, Owner::Placement(3));
     // A shader with no admitted passes consumes the entry.
     m.set_u32(record + 0xc, 0x7ff << 18).unwrap();
     m.set_u32(0x0064_0000 + 4, 0).unwrap();
-    assert_eq!(answer_handler(&mut m, HESP), Ok(true), "no vertex class to draw");
+    assert_eq!(answer_handler(&mut m, HESP), Ok(()), "no vertex class to draw");
     assert_eq!(host.0.lock().unwrap().len(), 2);
     set_answer_host(None);
 }
@@ -220,7 +215,7 @@ fn an_object_entry_is_drawn_by_the_host_as_the_objects() {
     let host = Arc::new(Host(Mutex::default(), Ok(())));
     set_answer_host(Some(host.clone()));
     frame(&mut m, 51);
-    assert_eq!(answer_handler(&mut m, HESP), Ok(true));
+    assert_eq!(answer_handler(&mut m, HESP), Ok(()));
     assert_eq!(
         *host.0.lock().unwrap(),
         [Request { item: frame_scene::transparent::SortedGeometryPart { shader: SHADER, source: Owner::Object(handle), record: RECORD_INDEX as u16, part: 2, depth: 0.0, position: [0.0; 3] }, passes: 2 }]
@@ -231,4 +226,66 @@ fn an_object_entry_is_drawn_by_the_host_as_the_objects() {
         assert_eq!(answer_handler(&mut m, HESP), Err(why));
     }
     set_answer_host(None);
+}
+
+/// The same material reached through a particle singleton: a `prt3` reads
+/// its tag data's `+0x90`, a `PRTM` the `+0x24` of the tag at its `+0x1c`.
+fn particle_world(group: &[u8; 4]) -> FlatMemory {
+    let mut m = world();
+    let w = |m: &mut FlatMemory, at: u32, v: u32| m.set_u32(at, v).unwrap();
+    let instance = m.u32(0x0061_0000 + 0x24).unwrap();
+    w(&mut m, TABLE + 16, u32::from_be_bytes(*group));
+    for &(g, object, vtable, _) in engine::particle_walk::SINGLETONS.iter() {
+        if g == u32::from_be_bytes(*group) {
+            w(&mut m, object, vtable);
+        }
+    }
+    if group == b"prt3" {
+        w(&mut m, 0x0061_0000 + 0x90, instance);
+    } else {
+        // Tag 5, a `shad`, names the instance at its `+0x24`.
+        w(&mut m, TABLE + 5 * 16, u32::from_be_bytes(*b"shad"));
+        w(&mut m, TABLE + 5 * 16 + 8, 0x0061_5000);
+        w(&mut m, 0x0061_5000 + 0x24, instance);
+        w(&mut m, 0x0061_0000 + 0x1c, 5);
+    }
+    m
+}
+
+#[test]
+fn a_particle_materials_passes_and_build_are_the_shaders() {
+    let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let plain = world();
+    for group in [b"prt3", b"PRTM"] {
+        let mut m = particle_world(group);
+        assert_eq!(passes(&m, SHADER), Ok(2), "{group:?}");
+        let a = args(&m, ESP).unwrap();
+        assert_eq!(predict(&m, &a), predict(&plain, &a), "{group:?}");
+        // The handler draws its parts like a shader's.
+        frame(&mut m, 70);
+        let host = std::sync::Arc::new(Host(Mutex::default(), Ok(())));
+        set_answer_host(Some(host.clone()));
+        let record = engine::render_loop::opaque_material::RENDER_RECORDS + RECORD_INDEX * 0x20;
+        m.set_u32(record + 0xc, 0x7ff << 18).unwrap();
+        m.set_u32(DATA - 4, 0x0004_1020).unwrap();
+        assert_eq!(answer_handler(&mut m, HESP), Ok(()), "{group:?}");
+        assert_eq!(host.0.lock().unwrap().len(), 1, "{group:?}");
+        assert_eq!(host.0.lock().unwrap()[0].passes, 2);
+        set_answer_host(None);
+    }
+}
+
+#[test]
+fn a_particle_singleton_with_another_vtable_is_a_named_refusal() {
+    let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    for group in [b"prt3", b"PRTM"] {
+        let mut m = particle_world(group);
+        for &(g, object, _, _) in engine::particle_walk::SINGLETONS.iter() {
+            if g == u32::from_be_bytes(*group) {
+                m.set_u32(object, 0x1234).unwrap();
+            }
+        }
+        assert_eq!(passes(&m, SHADER), Err(Refusal::Singleton));
+        assert_eq!(answer_handler(&mut m, HESP), Err("singleton_vtable"));
+    }
 }

@@ -59,14 +59,9 @@ pub fn build(m: &dyn GuestMemory, shader: u32, lod: u8, layer: u32, selector: u8
     };
     let part = u32::from(argument as u8);
     if part >= m.u32(geometry).ok()? { return None; }
-    // Particle materials dispatch through a virtual function. Only shad's
-    // direct template accessor is side-effect free.
-    if shader as u16 > i16::MAX as u16 ||
-        m.u32(table.checked_add((shader & 0xffff)*16)?).ok()? != u32::from_be_bytes(*b"shad") {
-        return None;
-    }
-    let material = tag(m, table, shader)?;
-    let instance = ptr(m, material.checked_add(0x24)?)?;
+    // A particle material's instance comes through its singleton, read as
+    // data ([`crate::effects_shadow::geometry::instance`]).
+    let instance = crate::effects_shadow::geometry::instance(m, shader).ok().filter(|&i| i != 0)?;
     let template = tag(m, table, m.u32(instance).ok()?)?;
     let header = ptr(m, template.checked_add(0x5c)?)?;
     let lod_entry = ptr(m, header.checked_add(4)?)?.checked_add(u32::from(lod)*10)?;

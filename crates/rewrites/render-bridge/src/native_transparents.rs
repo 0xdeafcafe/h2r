@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use guest_layout::points;
-use hooks::{BuildError, Builder, Feature, Flow, Manifest};
+use hooks::{BuildError, Builder, Feature, Manifest};
 
 pub mod sort;
 
@@ -23,22 +23,19 @@ impl Feature for NativeTransparents {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        // The guest's handler never runs: a refusal is a gap and the entry
+        // draws nothing.
         b.raw()
-            .before(&points::TRANSPARENT_GEOMETRY, "native_transparents_entry", |c| {
-                let rt = Arc::clone(c.ctx.runtime());
-                let result = crate::effects_shadow::geometry::answer_handler(&mut *rt.memory(), c.cpu.esp);
-                match result {
-                    Ok(true) => c.ret(4).map(Flow::Return),
-                    Ok(false) => Ok(Flow::Continue),
-                    // A gap: logged once, the geometry draws as nothing.
-                    Err(cause) => {
-                        crate::gap::once(format_args!("sorted transparent geometry: {cause}"));
-                        c.ret(4).map(Flow::Return)
-                    }
+            .implement(&points::TRANSPARENT_GEOMETRY, "native_transparents_entry", |cpu, ctx, _| {
+                let rt = Arc::clone(ctx.runtime());
+                if let Err(cause) = crate::effects_shadow::geometry::answer_handler(&mut *rt.memory(), cpu.esp) {
+                    crate::gap::once(format_args!("sorted transparent geometry: {cause}"));
                 }
+                ctx.memory().ret(cpu, 4)
             })
             .context_only()
-            .optional();
+            .optional()
+            .replaces_guest();
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }

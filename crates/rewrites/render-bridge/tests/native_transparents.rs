@@ -28,5 +28,6 @@ fn the_sorted_handler_runs_on_the_render_thread() {
     assert!(text.contains("native_transparents_entry"), "{text}");
     let chain = plan.chains.values().find(|c| c.point.name == "TRANSPARENT_GEOMETRY").unwrap();
     assert!(!chain.needs_shadow());
+    assert!(chain.implement.as_ref().is_some_and(|h| h.replaces_guest()), "no case runs the guest handler");
     assert!(chain.render_thread().is_ok());
 }
