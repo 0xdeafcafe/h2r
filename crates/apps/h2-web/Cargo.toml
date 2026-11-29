@@ -1,0 +1,25 @@
+[package]
+name = "h2-web"
+description = "The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/runtime/web-play.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["runtime/web-play.md"]
+
+[lib]
+# cdylib: the wasm32-unknown-unknown module the page loads (play/). rlib: the
+# host tests of the reports.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+xiso = { path = "../../formats/xiso" }
+xbe = { path = "../../formats/xbe" }
+map = { path = "../../formats/map" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

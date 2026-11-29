@@ -79,6 +79,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-session.md](runtime/agent-api-session.md): the agent API, the live mirror and `session.*`
 - [agent-api-world.md](runtime/agent-api-world.md): the agent API, the world, Havok and Superbounce views
 - [agent-api-render.md](runtime/agent-api-render.md): the agent API, profiling and `render.*`
+- [web-play.md](runtime/web-play.md): h2r in the browser at h2r.forbes.red (`play/`, `crates/apps/h2-web`): reading a disc in a worker, the Pages deploy, and the plan for playing in the browser
 - [agent-api-render-checks.md](runtime/agent-api-render-checks.md): the agent API, FrameScene checks and residual D3D work
 - [agent-api-host.md](runtime/agent-api-host.md): the agent API, load timeline, `host.*`, lobby and `ui.*`
 - [agent-api-input.md](runtime/agent-api-input.md): the agent API, audio, HaloScript, input and `state.*`

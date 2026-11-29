@@ -1,0 +1,119 @@
+/* h2r in the browser. The dashboard uses the Live web app's tokens
+   (../web/src/styles/theme.css: --d-*, --font-tech); the game screen has
+   its own night-canal palette below. */
+
+:root {
+  --g-ink: #e6eefc;
+  --g-ink-soft: #9fb3d6;
+  --g-amber: #f3c27a;
+  --g-amber-2: #b97a2a;
+  --g-panel: rgba(4, 10, 24, 0.58);
+  --g-line: rgba(159, 179, 214, 0.28);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; background: #000; color: var(--g-ink); font-family: var(--font-ui); }
+button { font: inherit; }
+kbd { font-family: var(--font-tech); font-size: 10px; padding: 1px 5px; margin-right: 3px; border: 1px solid currentColor; border-radius: 3px; }
+
+/* ---- Dashboard ------------------------------------------------------- */
+
+.dash {
+  position: relative; height: 100%; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 40%, var(--d-deep), var(--d-black) 70%);
+  color: var(--d-ink); font-family: var(--font-tech);
+  display: grid; grid-template-rows: auto 1fr auto; justify-items: center;
+}
+.dash-top { padding: 36px 0 0; text-align: center; }
+.dash-mark { display: block; font-size: 44px; letter-spacing: 0.18em; color: var(--d-green); text-shadow: 0 0 18px var(--d-glow); }
+.dash-sub { font-size: 12px; letter-spacing: 0.4em; text-transform: uppercase; color: var(--d-ink-soft); }
+
+.dash-orb { position: absolute; top: 50%; left: 50%; width: 520px; height: 520px; transform: translate(-50%, -50%); pointer-events: none; }
+.orb-core {
+  position: absolute; inset: 160px; border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, var(--d-sel-1), var(--d-green) 40%, var(--d-green-3) 80%, transparent 82%);
+  box-shadow: 0 0 80px var(--d-glow); opacity: 0.32; animation: breathe 6s ease-in-out infinite;
+}
+.orb-ring { position: absolute; border-radius: 50%; border: 1px solid var(--d-line); }
+.orb-ring.r1 { inset: 100px; animation: spin 40s linear infinite; border-top-color: var(--d-green-2); }
+.orb-ring.r2 { inset: 40px; animation: spin 70s linear infinite reverse; border-left-color: var(--d-green-3); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes breathe { 50% { opacity: 0.48; transform: scale(1.04); } }
+
+.dash-blades { position: relative; align-self: center; list-style: none; margin: 0; padding: 0; width: min(460px, 90vw); display: grid; gap: 10px; }
+.dash-blades li {
+  padding: 14px 22px; border-radius: 28px 6px 28px 6px; cursor: pointer;
+  background: var(--d-panel); border: 1px solid var(--d-line);
+  display: grid; gap: 3px; transition: transform 120ms, background 120ms;
+}
+.dash-blades li.on { background: linear-gradient(180deg, var(--d-sel-1), var(--d-sel-2)); color: var(--d-sel-ink); border-color: var(--d-panel-edge); transform: translateX(8px); box-shadow: 0 0 22px var(--d-glow); }
+.dash-blades li.off { opacity: 0.45; cursor: default; }
+.blade-label { font-size: 18px; letter-spacing: 0.08em; }
+.blade-note { font-family: var(--font-ui); font-size: 12px; opacity: 0.8; }
+.dash-foot { display: flex; gap: 22px; padding: 18px; font-size: 11px; color: var(--d-ink-soft); }
+.dash-panel {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, 92vw);
+  padding: 24px 28px; background: rgba(2, 16, 2, 0.95); border: 1px solid var(--d-panel-edge); border-radius: 18px 4px 18px 4px;
+  font-family: var(--font-ui); line-height: 1.5;
+}
+.dash-panel h2 { font-family: var(--font-tech); font-size: 16px; color: var(--d-green); margin-top: 0; }
+.dash-button {
+  font-family: var(--font-tech); font-size: 12px; letter-spacing: 0.1em; padding: 8px 18px; cursor: pointer;
+  color: var(--d-sel-ink); background: linear-gradient(180deg, var(--d-sel-1), var(--d-sel-2)); border: 0; border-radius: 14px 3px 14px 3px;
+}
+
+/* ---- Game screen ----------------------------------------------------- */
+
+.game { position: relative; height: 100%; overflow: hidden; background: #02040a; }
+.skyline { position: absolute; inset: 0; width: 100%; height: 100%; }
+.star { fill: #dfe8ff; animation: twinkle 5s ease-in-out infinite; }
+@keyframes twinkle { 50% { opacity: 0.25; } }
+.game-veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(2, 5, 14, 0.82) 0%, rgba(2, 5, 14, 0.35) 45%, transparent 70%); }
+.game.dragging .game-veil { background: rgba(20, 30, 60, 0.6); outline: 2px dashed var(--g-amber); outline-offset: -18px; }
+
+.game-menu { position: absolute; left: 7vw; top: 50%; transform: translateY(-50%); width: min(440px, 86vw); }
+.game-title { margin: 0 0 34px; font-weight: 400; }
+.game-title-mark { display: block; font-family: var(--font-tech); font-size: 64px; letter-spacing: 0.22em; color: var(--g-ink); text-shadow: 0 0 24px rgba(159, 179, 214, 0.45); }
+.game-title-sub { display: block; margin-top: 6px; font-size: 13px; letter-spacing: 0.42em; text-transform: uppercase; color: var(--g-amber); }
+
+.game-menu ul { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--g-line); }
+.game-menu li {
+  position: relative; padding: 11px 18px; cursor: pointer;
+  font-family: var(--font-tech); font-size: 17px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--g-ink-soft);
+  transition: color 120ms, padding 120ms;
+}
+.game-menu li.on { color: var(--g-ink); padding-left: 30px; background: linear-gradient(90deg, rgba(243, 194, 122, 0.18), transparent 80%); }
+.game-menu li.on::before { content: ""; position: absolute; left: -2px; top: 6px; bottom: 6px; width: 3px; background: var(--g-amber); box-shadow: 0 0 12px var(--g-amber); }
+.game-menu li.off { opacity: 0.4; cursor: default; }
+.game-hint { min-height: 1.4em; margin: 18px 0 0; font-size: 13px; color: var(--g-ink-soft); }
+.game-busy { color: var(--g-amber); }
+.game-err { color: #ff9b7a; }
+.game-note { position: absolute; left: 7vw; bottom: 22px; margin: 0; font-size: 12px; color: var(--g-ink-soft); }
+
+/* ---- Report ---------------------------------------------------------- */
+
+.report { min-height: 100%; padding: 24px clamp(16px, 5vw, 60px) 60px; background: linear-gradient(180deg, #08142b, #02040a 400px); color: var(--g-ink); font-size: 14px; }
+.report-top { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
+.report-top h1 { margin: 0; font-family: var(--font-tech); font-weight: 400; font-size: 22px; letter-spacing: 0.1em; }
+.report-src { color: var(--g-ink-soft); }
+.report-warn { color: var(--g-amber); }
+.card { background: var(--g-panel); border: 1px solid var(--g-line); border-radius: 6px; padding: 16px 20px; margin-bottom: 16px; }
+.card h2 { margin: 0 0 12px; font-family: var(--font-tech); font-weight: 400; font-size: 14px; letter-spacing: 0.12em; text-transform: uppercase; }
+.card h2 small { margin-left: 8px; color: var(--g-ink-soft); text-transform: none; letter-spacing: 0; font-family: var(--font-ui); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; margin: 0 0 12px; }
+.kv dt { color: var(--g-ink-soft); }
+.kv dd { margin: 0; font-family: var(--font-mono); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid rgba(159, 179, 214, 0.12); }
+th { font-weight: 400; color: var(--g-ink-soft); font-size: 12px; }
+tr.on td { color: var(--g-amber); }
+.libs span { display: inline-block; margin: 0 12px 4px 0; font-family: var(--font-mono); font-size: 12px; color: var(--g-ink-soft); }
+button.link { background: none; border: 0; color: var(--g-amber); cursor: pointer; padding: 0; }
+.chip { margin: 0 6px 6px 0; padding: 3px 9px; border-radius: 10px; border: 1px solid var(--g-line); background: transparent; color: var(--g-ink); cursor: pointer; font-family: var(--font-mono); font-size: 12px; }
+.chip b { color: var(--g-amber); font-weight: 400; }
+.filter { width: 100%; padding: 8px 10px; margin: 6px 0; background: #02040a; color: var(--g-ink); border: 1px solid var(--g-line); border-radius: 4px; }
+.count { color: var(--g-ink-soft); }
+.tags { list-style: none; margin: 0; padding: 0; columns: 2 420px; font-family: var(--font-mono); font-size: 12px; }
+.tags li { break-inside: avoid; padding: 1px 0; }
+.tags code { color: var(--g-amber); display: inline-block; width: 4.5em; }
+.problems { margin: 0; padding-left: 18px; color: #ff9b7a; }
