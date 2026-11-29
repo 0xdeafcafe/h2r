@@ -1,7 +1,7 @@
 # The game crates on wasm32
 
-Status: Partly built. `sim-core`, `sim-world`, `frame-scene`, `assets` and `font` are checked for `wasm32-unknown-unknown` by CI's wasm32 check on every push and pull request, and again before each Pages deploy; `gfx`, `native-render` and `scene-extract` by CI's wasm32 check only; so is `web-runtime` without default features, and `web-runtime` with its machine (runtime, kernel, vfs) as an advisory step; the other crates below are read, not built, for that target.
-Code: `.github/workflows/ci.yml` (job `wasm32`), `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/runtime/web-runtime` ([web-runtime.md](web-runtime.md)), `crates/runtime/snapshot/src/compress.rs` (feature `zstd`), `crates/platform/audio/Cargo.toml` (feature `snapshot`), `crates/platform/assets/src/resource.rs` (`ReaderSource`), `crates/platform/gfx/src/context.rs` (`GfxContext::for_offscreen_canvas`), `crates/platform/gfx/src/options.rs`, `crates/rewrites/native-render/src/page.rs` (`PageFrames`). Tests: CI's wasm32 job and the Pages workflow's check step.
+Status: Partly built. `sim-core`, `sim-world`, `frame-scene`, `assets` and `font` are checked for `wasm32-unknown-unknown` by CI's wasm32 check on every push and pull request, and again before each Pages deploy; `gfx`, `native-render` and `scene-extract` by CI's wasm32 check only; so is `web-runtime` without default features, and `web-runtime` with its machine (runtime, kernel, vfs) and with its services and draw (`--features draw`) as advisory steps; the other crates below are read, not built, for that target.
+Code: `.github/workflows/ci.yml` (job `wasm32`), `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/runtime/web-runtime` ([web-runtime.md](web-runtime.md)), `crates/runtime/snapshot/src/compress.rs` (feature `zstd`), `crates/platform/audio/Cargo.toml` (features `snapshot`, `zstd`), `crates/platform/dsound/src/output.rs` (no output thread on wasm32), `crates/platform/input/src/backend/page.rs` (`PagePads`), `crates/rewrites/engine/src/filter_step.rs` and `camera_mode.rs` (guest-free, outside `runtime-glue`), `crates/platform/assets/src/resource.rs` (`ReaderSource`), `crates/platform/gfx/src/context.rs` (`GfxContext::for_offscreen_canvas`), `crates/platform/gfx/src/options.rs`, `crates/rewrites/native-render/src/page.rs` (`PageFrames`). Tests: CI's wasm32 job and the Pages workflow's check step.
 Switch: none.
 
 The browser runs our Rust game built to `wasm32-unknown-unknown`, reading the
@@ -18,6 +18,7 @@ clean.
 | 4 | `gfx`, `native-render`, `scene-extract` (with `engine` without `runtime-glue`, `hud-kit-core`, `guest-layout`, `sim-state`) | in CI's wasm32 check (`ci.yml`), not the Pages check |
 | web | `play-web` (wgpu 30 with its `webgpu` backend, wasm-bindgen), `h2-web`, `studio-web`, `lift-web` (the browser's lifter, [web-runtime.md](web-runtime.md)) | in CI's wasm32 check (`ci.yml`), not the Pages check; `play-web` is read, not yet built |
 | 5 | `runtime`, `kernel` and `snapshot` without default features, `vfs`, `hostfault`, `web-runtime` | the lifted game's runtime ([web-runtime.md](web-runtime.md)); advisory check |
+| 6 | `xapi`, `dsound` (with `playback`), `wma`, `audio` and `input` without default features, `hooks`, `render-bridge`, `sim-bridge`, `engine` with `runtime-glue` | the services under `web-runtime --features draw`; advisory check |
 
 ## How it works
 
@@ -48,13 +49,17 @@ The draw, from the page's side:
    page's own), `GfxContext::for_offscreen_canvas(canvas).await`, then
    `gfx::Presenter::new(&ctx, surface, size)`,
    `native_render::Renderer::with_options(ctx, size, options)` and
-   `native_render::PageFrames::new(renderer, presenter, receiver)` over a
-   paced `frame_scene::mailbox::channel`.
-2. Each frame callback: the tick, then the frame step over the guest
-   (`guest_layout::memory::GuestMemory` over the runtime's linear memory,
-   read through `scene_extract::GuestRead`) publishes a sealed
-   `native_render::Frame`; then `PageFrames::resize`, `set_options` and
-   `frame` draw and present it. Nothing blocks.
+   `web_runtime::services::draw::PageDraw::new(renderer, presenter)`, which
+   makes `native_render::PageFrames` over a paced
+   `frame_scene::mailbox::channel` and points the frame step's seal at it;
+   the machine takes it with `WebMachine::set_presenter`.
+2. Each frame callback: `h2rt_step` runs the guest, and the frame step
+   inside it (`render_bridge::scene_step`, hooks the services install, over
+   the runtime's guest as on the host) seals a scene, which the seal
+   observer publishes as a `native_render::Frame`. The `Swap` ends the
+   step, whose presenter calls `PageFrames::frame` to draw and present it;
+   `PageFrames::resize` and `set_options` run between steps. Nothing
+   blocks.
 
 ## Interfaces
 
@@ -76,8 +81,10 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `assets` | none found (`gfx` without `gpu`, `tags`, `map`, `png`) | `resource.rs` opens a `Region` by path, which answers `Unsupported` | `ReaderSource` (`ResourceFiles::set_reader`): a selector read from a region of a `Read + Seek` stream, which `h2-web`'s boot load feeds from the worker's `read_at`. In the check |
 | `font` | none | none outside tests: `Font::parse` takes bytes | in the check; the boot load reads each font file whole |
 | `canvas-fit`, `mopp`, `frame-types` | none | none outside tests | wave 2 |
-| `audio` | `snapshot` pulls `runtime` (`libc::mmap`) and `zstd-sys` (C); `cpal` behind `device` | `mix_thread` starts a thread; `output` reads `Instant` | `--no-default-features` drops both (`snapshot` is a feature). Output is an AudioWorklet that pulls from the mixer the worker steps |
-| `input` | `gilrs` (default) on wasm32 is web-sys (**S**); the `objc2` crates are Apple-only | `pad_hid` starts a thread; `Instant` | `--no-default-features`; a Gamepad API source the page fills once a frame |
+| `audio` | `zstd-sys` (C) through `snapshot` with `zstd`; `cpal` behind `device` | `mix_thread` starts a thread; `output` reads `Instant` | `--no-default-features` drops both (`snapshot` and `zstd` are features). Output is an AudioWorklet fed from the samples the worker's step renders (`web_runtime::services::Pcm`) |
+| `dsound`, `xapi`, `wma` | `zstd-sys` (C) through `snapshot`, behind their default `zstd` | `dsound`'s output thread and its stats clock; `register::spawn_pump` (unused there) | without default features (`dsound` with `playback`). On wasm32 `Hle::spawn_output` starts no thread and reads no `Instant`: logical pacing renders on the step and the sample tap is the output |
+| `input` | `gilrs` (default) on wasm32 is web-sys (**S**); the `objc2` crates are Apple-only | `pad_hid` starts a thread; `Instant` (`keyboard`, `remote`) | `--no-default-features`; `backend::page::PagePads`, the four reports the page sets once a frame |
+| `render-bridge`, `sim-bridge`, `hooks` | none found: `runtime`, `guest-layout` with `runtime-glue`, `engine` with `runtime-glue`, `native-render` without `gpu` | `scene_step::seal` stamps no `Instant` on wasm32; `map_load::wait_for` reads the clock and sleeps only while a set is loading; `engine::sim_tick` reads `Instant` (the tick driver, not registered on the web) | the services' feature plan ([web-runtime.md](web-runtime.md), "Services") |
 | `mem-watch` | none found: `libc` is `cfg(unix)`, `objc2-metal` macOS only, `backtrace` has a no-op backend | the recorder writes files; `Instant` | the recorder is off on wasm32 |
 | `timeline` | none found: the Apple and Windows clocks are gated | on wasm32 `now_ns` reads the cell `set_now_ns` sets; the host-sampling gauges still read `Instant` | collection off in the browser |
 | `runtime` | `libc` items gated; `window::VA_SIZE` is 0 on a 32-bit host, so there is no flat window | `hostfault` answers `Unsupported`; guest RAM is a heap block; a contended memory lock and profiling read `Instant` | the web runtime: every access through the checked helpers |
@@ -87,7 +94,7 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `gfx` | none found: without `gpu` (texture decoding and formats, as `assets` takes it) `naga` is pure Rust; with it, `wgpu` 30's `webgpu` backend over web-sys and wasm-bindgen, with `fragile-send-sync-non-atomic-wasm` on wasm32 so the WebGPU handles keep the host's `Send + Sync` bounds, and `web-sys`'s `OffscreenCanvas` (`Cargo.toml`) | `GfxContext::headless` blocks on `pollster` and is host-only; `readback::try_read_texture` answers an error on wasm32, where a WebGPU map completes only on the event loop | in the check. `GfxContext::for_offscreen_canvas(canvas).await` makes the WebGPU instance (`context::web_instance`), adapter and device on the worker's OffscreenCanvas, and its surface, as `play-web`'s `start` does. `gfx::options::set(GfxOptions)` passes the compile workers, pipeline cache and prewarm count in; `GfxOptions::web`, the wasm32 default, is none, off and 0. `compile::Compiler` starts no worker on wasm32, so each pipeline is built inline by its first draw and `Pending::get` never blocks; `pipeline_store` writes nothing without a path. `Presenter::acquire` and `Presenter::present` run once per page frame |
 | `native-render` | as `gfx`; `background` is `libc` on Linux only; `scene-extract` is a plain dependency | `FrameOwner` blocks on the mailbox and reads `Instant` (its `spawn` is host-only), as does the display-rate loop (`frame_graph::display_rate::Display::new`); `markers::note_drawn` skips its clock on wasm32; the cull and sort read-backs (`cull_gpu::read_back`, `TransparentSort::sort`) are for tests and tools | in the check. `PageFrames` (`page.rs`) is the page's frame owner: `PageFrames::new(Renderer::with_options(ctx, size, options), presenter, receiver)`, then each page frame `set_options`, `resize` and `frame`, which takes the newest sealed `Frame` from a paced mailbox with `try_take`, draws it whole and presents it. No display frames between ticks: their clock is the host's. Options come from the page (`RenderOptions::from_vars` over its values) |
 | `play-web` | wgpu 30 with default features: on wasm32 that is the `webgpu` backend over web-sys; wasm-bindgen for the exports | none by design: the device is made with `.await`, pipelines are made inline, no pipeline cache, no thread, the page's animation frame drives `Viewer::frame`, sizes come from the page | in CI's wasm32 check; see [web-scene.md](web-scene.md) |
-| `scene-extract` | none found: `engine` and `guest-layout` without `runtime-glue` (no `runtime`), `hud-kit-core` (`map`, `tags`, `assets`, `font`, `serde_yaml_ng`) | none of its own: it reads guest memory only through `scene_extract::GuestRead` | in the check. A wasm32 runtime implements `guest_layout::memory::GuestMemory` over the guest's region of its linear memory; the frame step (`render_bridge::scene_step`, which needs `runtime` and `hooks`) wraps it as a `GuestRead` (`Ro`) and builds the `FrameScene` from it |
+| `scene-extract` | none found: `engine` and `guest-layout` without `runtime-glue` (no `runtime`), `hud-kit-core` (`map`, `tags`, `assets`, `font`, `serde_yaml_ng`) | none of its own: it reads guest memory only through `scene_extract::GuestRead` | in the check. `engine` without `runtime-glue` keeps the players phases' guest-free leaves (`engine::filter_step`, `engine::camera_mode`). The frame step (`render_bridge::scene_step`) runs in the web runtime's guest hooks and reads the runtime's guest as a `GuestRead` (`Ro`); `web_runtime::services::GuestRam` is the same view between steps |
 
 The lift pipeline builds for wasm32 so the page can lift the visitor's XBE
 ([wasm-tier.md](../lifter/wasm-tier.md)): `xbe`, `analyze`, `lift`, `ir`,
@@ -114,7 +121,7 @@ code tiers (clang and Cranelift) and `emit`'s `host` feature.
   `play/scripts/wasm.ts` still builds `h2-web` without its `boot` feature
   when the full build fails.
 - That `memmap2` 0.9 and `backtrace` 0.3 build for wasm32 without features.
-- That wave 5 checks clean: its CI step is advisory until it does.
+- That waves 5 and 6 check clean: their CI steps are advisory until they do.
 - `wgpu` 30 with WebGPU in a worker's OffscreenCanvas through `gfx` and
   `native-render` (`play-web` draws there with its own renderer): the
   wasm32 check builds them; nothing yet runs them in a browser, so the

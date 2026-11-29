@@ -330,6 +330,9 @@ struct Shared {
     dropped: Mutex<TimedStats<u64>>,
     wakes: AtomicU64,
     rate: AtomicU32,
+    /// The stats' clock. The web worker (wasm32-unknown-unknown) has no
+    /// `Instant`: its stats carry no times.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     started: Instant,
     sink: Mutex<TimedStats<SinkStats>>,
     /// Logical pacing: rendered interleaved frames waiting to be played,
@@ -354,8 +357,14 @@ struct Shared {
 }
 
 impl Shared {
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     fn elapsed_us(&self) -> u64 {
         self.started.elapsed().as_micros() as u64
+    }
+
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    fn elapsed_us(&self) -> u64 {
+        0
     }
 
     fn gate(&self) -> MutexGuard<'_, Gate> {
@@ -841,6 +850,7 @@ impl Hle {
             dropped: Mutex::new(TimedStats::default()),
             wakes: AtomicU64::new(0),
             rate: AtomicU32::new(0),
+            #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
             started: Instant::now(),
             sink: Mutex::new(TimedStats::default()),
             queue: Mutex::new(VecDeque::new()),
@@ -892,7 +902,16 @@ impl Hle {
             let grid = Grid { origin, done: 0, rate: mixer_rate, max_queued: 0, slots: 0 };
             (None, Some(Mutex::new(grid)))
         };
-        #[cfg(feature = "playback")]
+        // The web worker (wasm32-unknown-unknown) starts no thread: with
+        // logical pacing, `advance_to` renders on the page's step and the
+        // sample tap ([`Output::tap_samples`]) is the output; the sink is
+        // never opened (docs/runtime/web-runtime.md, "Sound").
+        #[cfg(all(feature = "playback", target_arch = "wasm32", target_os = "unknown"))]
+        let join: Option<std::thread::JoinHandle<()>> = {
+            let _ = (mode, open, side, period);
+            None
+        };
+        #[cfg(all(feature = "playback", not(all(target_arch = "wasm32", target_os = "unknown"))))]
         let join = mode.map(|mode| {
             let hle = Arc::clone(self);
             let rt = Arc::clone(&runtime);

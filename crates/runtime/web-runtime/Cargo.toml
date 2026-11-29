@@ -22,6 +22,15 @@ default = ["machine"]
 # reader, store codec, frame clock) and the lifted module's contract
 # (wasmgen-abi).
 machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe", "dep:timeline"]
+# The HLE services on the machine (src/services.rs): XAPI with the page's
+# pads, DirectSound with its samples for the page, the guest's D3D entries,
+# the frame wait and vblank, and the render rows of the feature plan with
+# the frame step. Not default: the page contract and the machine check
+# without them (docs/runtime/web-runtime.md, "Services").
+services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge"]
+# The frame step's scenes drawn on the page's canvas: the seal observer and
+# `services::draw::PageDraw` over `native_render::PageFrames` (WebGPU).
+draw = ["services", "dep:native-render", "dep:gfx", "dep:frame-scene"]
 
 [dependencies]
 # The contract with the lifted module (docs/lifter/wasm-tier.md): imports,
@@ -36,6 +45,19 @@ x87 = { workspace = true, optional = true }
 ir = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
 timeline = { path = "../timeline", optional = true }
+# The services (feature `services`). No default features: no zstd (C), no
+# host input backends, no audio device.
+xapi = { path = "../../platform/xapi", default-features = false, optional = true }
+dsound = { path = "../../platform/dsound", default-features = false, features = ["playback"], optional = true }
+audio = { path = "../../platform/audio", default-features = false, optional = true }
+input = { path = "../../platform/input", default-features = false, optional = true }
+hooks = { path = "../../hooking/hooks", optional = true }
+guest-layout = { path = "../../hooking/guest-layout", features = ["runtime-glue"], optional = true }
+render-bridge = { path = "../../rewrites/render-bridge", optional = true }
+# The draw (feature `draw`).
+native-render = { path = "../../rewrites/native-render", optional = true }
+gfx = { path = "../../platform/gfx", optional = true }
+frame-scene = { path = "../../rewrites/frame-scene", optional = true }
 
 [dev-dependencies]
 # tests/retail_boot.rs: lift the retail XBE (wasmgen, with the image's

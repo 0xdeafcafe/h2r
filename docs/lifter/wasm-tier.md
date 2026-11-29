@@ -91,6 +91,9 @@ on, its default, host behaviour is unchanged.
 
 ## Evidence
 
+- **Measurement**: the retail image lifts in 8.2 s to a 136 MB module and
+  runs 569 handlers on the host before its first unanswered kernel call
+  ([2026-11-29 note](notes/2026-11-29-wasm-retail-boot.md)).
 - **Test**: `wasm_matches_the_interpreter` runs every fixture of emit's
   differential harness (integer, control flow, memory faults, traps,
   atomics, REP strings, x87, native SSE) from 48 random states each, through

@@ -48,7 +48,9 @@ pub mod aim;
 pub mod announce;
 pub mod builder;
 pub mod camera;
-pub mod camera_mode;
+// The director record layout is guest-free: it lives outside the
+// runtime-glue modules so the players phases build without them.
+pub use crate::camera_mode;
 pub mod control;
 pub mod device;
 pub mod event;

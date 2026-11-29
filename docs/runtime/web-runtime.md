@@ -1,7 +1,7 @@
 # The runtime in the browser
 
-Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter and the page's game worker are written; the HLE services (XAPI, D3D, DirectSound) and a renderer behind the present seam are not in it yet, and no boot has been run in a browser.
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `play/src/gameWorker.ts`, `play/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs` and `crates/runtime/vfs/src/memory.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `play/test/liftedRun.test.ts`.
+Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the feature plan's simulation rows and the worker's canvas entry are not written, and no boot has been run in a browser.
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::PageDraw`), `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `play/src/gameWorker.ts`, `play/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `play/test/liftedRun.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game with `?boot=lifted` on the page's address.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -61,8 +61,11 @@ sequenceDiagram
    and Halo 2's physical arena, registers the registry's rows
    (`lifted::register`), and attaches `kernel::Kernel::for_image_with` and
    `kernel::Machine` with the disc on `\Device\CdRom0` and the partitions
-   from `storage::Storage`.
-5. Once per animation frame the worker calls `h2rt_step`.
+   from `storage::Storage`, and installs the services (`services::attach`,
+   "Services").
+5. Once per animation frame the worker sets its pads (`h2rt_pad`), calls
+   `h2rt_step`, then `h2rt_service`, and moves the waiting samples to its
+   AudioWorklet (`h2rt_audio_take`).
    `WebMachine::step` runs `Machine::run(1)` slice by slice and stops at
    the first of: the guest presented (`PresentSignal` moved), logical time
    reached the frame's deadline (`frame::FrameClock`, on the periodic
@@ -109,6 +112,9 @@ The page (`src/exports.rs`):
 | `h2rt_step()` | one step; returns `StepOutcome::code` (0 presented, 1 frame deadline, 2 budget, 3 exited, 4 stopped, 5 deadlock, 6 host stop, 7 failed) |
 | `h2rt_result_ptr()`, `h2rt_result_len()`, `h2rt_saves()` | the last call's result; the saved hard disk's length at its start |
 | `h2rt_ram_base()`, `h2rt_ram_len()` | guest physical RAM in linear memory |
+| `h2rt_service()` | after a step (feature `services`): the pads into XInput, audio time up to the kernel's; returns the samples waiting, `u32::MAX` on an error |
+| `h2rt_pad(port, connected, buttons, analog_lo, analog_hi, left, right)` | port 0 to 3's report for the next service (`services::gamepad_from_words`); `connected` 0 unplugs it |
+| `h2rt_audio_take(out, max)`, `h2rt_audio_rate()` | up to `max` waiting samples, interleaved stereo `f32`, at 48 kHz |
 
 The lifter (`crates/apps/lift-web`): `h2lift_alloc`, `h2lift_free`,
 `h2lift_run(ptr, len)` (0 with the module's bytes in the result buffer, or
@@ -122,12 +128,12 @@ error): `slices` (20000), `frame_hz` (60), `preempt` (65536, or `off`),
 wall clock).
 
 The renderer (`src/machine.rs`): `PresentSignal::presented` is what the
-guest's swap calls (the D3D glue, once it runs here); `Presenter::present`
-is what the renderer implements to draw on the worker's
-`OffscreenCanvas`, called in the step that saw the present, with
-`Presented { frame, logical_ticks }`. It needs the frame's draw state from
-the D3D glue, which `gfx` and `native-render` do not take in the browser
-yet ([wasm32-port.md](wasm32-port.md)).
+guest's swap calls (`render_bridge::frame_wait::on_swap`, set by the
+services); `Presenter::present` is what the renderer implements to draw
+on the worker's `OffscreenCanvas`, called in the step that saw the
+present, with `Presented { frame, logical_ticks }`.
+`services::draw::PageDraw` implements it over `native_render::PageFrames`
+([wasm32-port.md](wasm32-port.md), the draw).
 
 Storage (`src/storage.rs`, `vfs::MemoryBackend`): five partitions in
 memory, sized and laid out as `vfs::Vfs::with_storage` lays out the host's,
@@ -156,12 +162,67 @@ from and adds handlers to its table) as `web_runtime.wasm`, the lifter with
 with `continue-on-error`; without the modules the panel says they are not
 in the build.
 
+## Services
+
+`services::attach` (`src/services.rs`) is the one call `WebMachine::init`
+makes after the kernel has its VFS. It installs what the host's boot
+installs around the kernel, in the boot's order, with no thread, clock or
+device under it. Without feature `services` it does nothing.
+
+| Service | Installed as | Host counterpart |
+|---|---|---|
+| D3D | `render_bridge::guest_entries::register`, `frame_wait::register`, the 60 Hz vblank source (`frame_wait::clocked_vblanks`), `frame_wait::on_swap` raising the machine's `PresentSignal` | `game::render_glue::install_headless`, `presents::install` |
+| DirectSound | `dsound::register`, `dsound::xwma::register` (tables from the XBE), a 48 kHz `audio::Mixer`, `Hle::spawn_output` with `Pacing::Logical`, the completion DPC | `game::dsound_glue::install_parts` |
+| XAPI | `xapi::register` over `xapi::VfsStorage` on the kernel's VFS, an `InputManager` with `PagePads` as its one backend | `game::xapi_glue::register_with` |
+| Feature plan | `hooks::leaves::EngineLeaves`, `render_bridge`'s `Rasterizer`, `DecalPool`, `RenderTiming`, `Display`, `CampaignLoading`, `NativeMapWork`, `FrameSceneStep`, `RenderFrame`, built and installed with `hooks::Registry` | `boot::registration::register_core` and the boot's frame step |
+
+`services::service` runs between steps (`h2rt_service`): `xapi::service_input`,
+then `Output::advance_to` at the kernel's logical time. `services::GuestRam`
+is a read-only `guest_layout::memory::GuestMemory` over the runtime's guest
+(virtual addresses, through the same translation the lifted code uses), for
+what the page reads between steps; the frame step reads the guest from
+inside its hooks, as on the host.
+
+### Input
+
+The page maps the Gamepad API and the keyboard to an Xbox report per port
+and passes it with `h2rt_pad` before each step. `PagePads`
+(`crates/platform/input/src/backend/page.rs`) is the backend: a slot with a
+report is a connected pad on that port, an empty slot is unplugged, and
+reports are already in Xbox units (`HostPadState::from_gamepad`, no
+deadzone). `input` builds without default features: no gilrs, no
+GameController, no HID.
+
+### Sound
+
+`dsound` with `playback` and logical pacing renders on the page's step:
+on wasm32 `Hle::spawn_output` starts no output thread and never opens the
+sink (`crates/platform/dsound/src/output.rs`), so the sample tap
+(`Output::tap_samples`) is the output. It feeds `services::Pcm`, a ring of
+one second of stereo at 48 kHz that drops the oldest frames when the page
+falls behind. The worker moves samples out with `h2rt_audio_take` and
+posts them to an AudioWorklet, which plays them; the worklet is the page's.
+
+### The frame
+
+The frame step runs inside the guest: `FrameSceneStep` begins a scene at
+`render_views` and seals it after `render_frame_and_present`, whose Rust
+body (`RenderFrame`) presents. The seal raises `PresentSignal`, and the
+step that sees it hands its `Presenter` the frame. With feature `draw`,
+`services::draw::PageDraw` is that presenter: its seal observer turns each
+sealed scene into a `native_render::Frame` on a paced mailbox, and its
+`present` calls `PageFrames::frame`, which draws and presents the newest.
+The worker builds it once its canvas is up (`GfxContext::for_offscreen_canvas`,
+`gfx::Presenter::new`, `Renderer::with_options`) and sets it with
+`WebMachine::set_presenter`.
+
 ## Rules and limits
 
 - Host behaviour is unchanged: the wasm32 paths are `cfg` gates
   (`runtime::window` has no window on a 32-bit host, the timeline's and
-  the VFS's clocks are settable cells on wasm32) or default-on features
-  (`snapshot`'s and `kernel`'s `zstd`).
+  the VFS's clocks are settable cells on wasm32, `dsound` starts no output
+  thread there) or default-on features (the `zstd` of `snapshot`, `kernel`,
+  `xapi`, `dsound`, `wma` and `audio`).
 - Without `zstd`, a snapshot's compressed sections fail with
   `Unsupported`; the browser takes no snapshots.
 - The kernel's pacer is off: the page's animation frame paces the steps.
@@ -183,6 +244,26 @@ in the build.
   collection must stay off (its gauges read `Instant`); there is no flat
   RAM fast path, so every guest access is an import call.
 
+- Audio time and input move once per step, not per slice as on the host:
+  a step is a frame at most.
+- The feature plan has no simulation rows: `sim_bridge`'s tick driver,
+  sound table, World and physics are left out, because the tick's ledger
+  reads `Instant` (`engine::sim_tick`), so the lifted tick runs. The game
+  crate's rows (agent, HUD, UI kit, the native stages' glue) are not in it
+  either; a frame draws what the frame step's scene holds, with no stage
+  ops.
+- The loader takes `LoadOptions::halo2()` without the boot's
+  write-combined window (`0xf0000000 | phys`, a boot stopgap in
+  `game::render_glue`); a guest CPU blit there faults.
+- Gaps that stop a boot: there is no fallback interpreter, so an address
+  the table does not cover stops the machine; the worker has no entry that
+  makes the canvas's `PageDraw` (it needs wasm-bindgen for the
+  `OffscreenCanvas`, and the machine lives in `src/exports.rs`); the cache
+  partitions live in memory and are lost unless the page keeps the blob
+  (OPFS sync access handles are the next step); `eprintln!` goes nowhere;
+  timeline collection must stay off (its gauges read `Instant`); there is
+  no flat RAM fast path, so every guest access is an import call.
+
 ## Not verified
 
 - That the `machine` feature, `lift-web` and the game worker build and run
@@ -197,6 +278,17 @@ in the build.
   host, through wasmi; it has not been run, so there are no numbers.
 - A boot in a browser, the lift's time and memory there, and the cost of
   an import call per guest access in a browser engine.
+
+- That `--features draw` (the services, render-bridge, sim-bridge,
+  engine's `runtime-glue`, native-render on WebGPU) checks for
+  `wasm32-unknown-unknown`: CI's wasm32 job runs it as an advisory step.
+  The services build on the host only with the feature, which no host job
+  turns on.
+- That the feature plan builds and installs over Halo's image with only
+  the rows above, and that the guest reaches its first `Swap` without the
+  rows left out.
+- A boot in a browser: it needs the lifter backend's module.
+- The cost of an import call per guest access in a browser engine.
 
 ## Related
 

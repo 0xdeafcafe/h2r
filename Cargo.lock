@@ -8810,9 +8810,17 @@ dependencies = [
 name = "web-runtime"
 version = "0.1.0"
 dependencies = [
+ "audio",
+ "dsound",
+ "frame-scene",
+ "gfx",
  "guest-layout",
+ "hooks",
+ "input",
  "ir",
  "kernel",
+ "native-render",
+ "render-bridge",
  "runtime",
  "timeline",
  "vfs",
@@ -8820,6 +8828,7 @@ dependencies = [
  "wasmgen-abi",
  "wasmi",
  "x87",
+ "xapi",
  "xbe",
 ]
 

@@ -213,6 +213,8 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
     let graph_id = r32(e2.wrapping_add(0xc))?;
     let mgr = s.wrapping_add(8);
     Manager(mgr).initialize_weapon(cx, below, graph_id).await?;
+    // The graph trace is sim_anim's, which builds with runtime-glue only.
+    #[cfg(feature = "runtime-glue")]
     if crate::sim_anim::manager::graph_trace::enabled() {
         cx.read(|m| {
             use crate::sim_anim::manager::graph_trace as trace;

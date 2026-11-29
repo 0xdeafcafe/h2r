@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+default = ["zstd"]
+# Compressed snapshot sections (snapshot's `zstd`, C). The web runtime
+# builds without it (docs/runtime/web-runtime.md).
+zstd = ["snapshot/zstd"]
 # Exposes `Tables::synthetic` for other crates' tests (no retail data).
 synthetic = []
 # The game's own decoder under Unicorn, the reference this one is checked
@@ -18,7 +22,7 @@ thiserror.workspace = true
 sha2 = { workspace = true }
 asf = { path = "../../formats/asf" }
 # Machine snapshots: a session's whole state (Session::save_state).
-snapshot = { path = "../../runtime/snapshot" }
+snapshot = { path = "../../runtime/snapshot", default-features = false }
 anyhow = { workspace = true, optional = true }
 unicorn-engine = { version = "=2.1.5", optional = true, default-features = false, features = ["arch_x86"] }
 

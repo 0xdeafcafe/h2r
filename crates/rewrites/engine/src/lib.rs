@@ -39,9 +39,11 @@
 //! Each function's recovered contract (registers, memory effects, failure
 //! paths, quirks reproduced on purpose) is in `docs/engine/`.
 
+pub mod camera_mode;
 pub mod colour_pass;
 pub mod contrail_ribbon;
 pub mod campaign_squad_pool;
+pub mod filter_step;
 pub mod fog_fans;
 pub mod fog_layers;
 pub mod function_eval;

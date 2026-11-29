@@ -120,7 +120,10 @@ fn wait_for(
     with_memory: &dyn Fn(&mut dyn FnMut(&dyn GuestMemory)),
     limit: Duration,
 ) -> Result<(), Vec<&'static str>> {
-    let start = Instant::now();
+    // Read on the first poll that finds a set loading: a load with nothing
+    // loading never reads the clock, which the web worker does not have
+    // (docs/runtime/wasm32-port.md).
+    let mut start = None;
     loop {
         let mut loading = Vec::new();
         with_memory(&mut |mem| {
@@ -133,7 +136,7 @@ fn wait_for(
         if loading.is_empty() {
             return Ok(());
         }
-        if start.elapsed() >= limit {
+        if start.get_or_insert_with(Instant::now).elapsed() >= limit {
             return Err(loading);
         }
         std::thread::sleep(POLL);
