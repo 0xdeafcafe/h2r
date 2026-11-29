@@ -53,6 +53,7 @@ pub mod light_passes;
 pub mod map_status;
 pub mod objectives;
 pub mod ocean_grid;
+pub mod parity_trace;
 pub mod particle_emission;
 pub mod particle_seen;
 pub mod particle_walk;

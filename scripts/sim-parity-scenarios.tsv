@@ -1,0 +1,16 @@
+# The sim parity scenarios (docs/engine/sim-rewrite.md, "Verification ladder", rung 2b).
+# One trace per row: set the moment up in the game, then capture it with
+#   scripts/sim-parity-capture.sh <scenario> [ticks]
+# and check every captured trace with scripts/sim-parity.sh.
+# Columns, tab-separated: scenario, map, ticks, what to do while it captures.
+scenario	map	ticks	do
+walk	lockout	90	on foot, walk forward across flat floor and turn
+jump	lockout	90	a standing jump from flat floor, through the landing
+ceiling-crouch	ascension	150	jump under a low ceiling (the lip near -10.85, 1.16), land, then crouch out under it
+stairs	midship	120	walk up a flight of steps and back down
+vehicle	coagulation	150	drive a Warthog over rough ground, then get out
+grenade	lockout	120	throw a frag grenade and stay until it detonates
+melee	lockout	60	melee a player or a phantom bot at close range
+ai-combat	01b_spacestation	150	a firefight with Covenant AI shooting and moving
+cutscene	01b_spacestation	150	a cutscene playing (the level's opening cinematic)
+forge-monitor	lockout	120	in Forge, swap from the player to the monitor and back

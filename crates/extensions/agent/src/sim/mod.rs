@@ -20,6 +20,8 @@
 //!   ([`events`]).
 //! - `sim.ledger`: the guest phases of the game tick the Rust driver still
 //!   calls ([`ledger`]); no guest reads.
+//! - `sim.parity.capture` / `status` / `stop`: a trace of the next N ticks
+//!   for the tick parity harness ([`parity`]).
 //! - `sim.render_writes`: the render-writes census ([`render_writes`]); no
 //!   guest reads.
 //! - `player.mark` / `player.recall`: a player's position and facing saved
@@ -42,6 +44,7 @@ pub mod events;
 pub mod hashes;
 pub mod ledger;
 pub mod objects;
+pub mod parity;
 pub mod pause;
 pub mod recording;
 pub mod quit;
@@ -239,6 +242,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::PLAYER_MARK, Access::Act, Sim::player_mark);
     add(method::PLAYER_RECALL, Access::Act, Sim::player_recall);
     ledger::install(agent);
+    parity::install(agent);
     render_writes::install(agent);
     pause::install(agent, agent_proto::host_pause::hub());
     quit::install(agent, agent_proto::host_quit::hub());

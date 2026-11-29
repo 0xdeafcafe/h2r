@@ -47,6 +47,10 @@ impl GuestMemory for RuntimeMemory<'_> {
         self.guest.take_dirty(id)
     }
 
+    fn machine(&self) -> Option<&Guest> {
+        Some(&*self.guest)
+    }
+
     fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
         self.guest
             .read_bytes(addr, buf, 1)
