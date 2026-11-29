@@ -35,20 +35,20 @@ by reset time and by touch; Assault: a bomb armed on the enemy plate
 scores; Territories: a territory held pays each interval). No port has
 a parity run. Every record of a type with a built-in starts as it on
 the script index (`rules::record::move_onto_script_index`), and the host
-refuses a built-in it cannot run yet (`runtime::host_refusal`): Slayer's,
-Juggernaut's, King's and Territories' entries are hostable; CTF, Assault
-and Oddball wait on `spawn_objective` and the `pickup` and `drop` events,
-so those games play no rules until they land
+refuses a built-in it cannot run yet (`runtime::host_refusal`): all seven
+built-ins' entries and events are hostable
 (`rules/runtime/tests.rs`,
-`every_builtin_compiles_and_the_hostable_ones_are_named`).
+`every_builtin_compiles_and_the_hostable_ones_are_named`). The retail
+rules CTF, Assault and Oddball follow, with their addresses, are in
+[rules-engine-modes.md](rules-engine-modes.md#capture-the-flag-and-assault).
 
 | Script | Waits on | Not reproduced |
 |---|---|---|
 | Slayer | nothing | |
-| Oddball | `spawn_objective`, the `pickup` and `drop` events | the Oddball globals; the carrier's speed and toughness; the reset delay and the ball count are script options; a dropped ball returns by `delete` and a new ball at its spawn |
+| Oddball | nothing | the Oddball globals; the carrier's speed and toughness; the ball count is a script option and the reset delay one (retail's 40 seconds by default); a ball out of the world waits for its reset |
 | King of the Hill | nothing: the start maps the record's `king_moving_hill` into the `move_time` option | the KotH globals; how the next hill is chosen (the script takes the next number); the type area's other King settings |
 | Juggernaut | nothing | who takes the role after a suicide or a quit (the script draws one); whether the kill that takes the role scores; the record's own Juggernaut settings (the script's options take their defaults); a Juggernaut out of lives keeps the role |
-| CTF and Assault | `spawn_objective`, the `pickup` and `drop` events | sudden death; the CTF and Assault globals; a team's second plate; detonation after arming; the flag type, reset time, touch return, flag at home and arming time are script options, and a flag or bomb returns by `delete` and a new one at its stand |
+| CTF and Assault | nothing | sudden death; the CTF and Assault globals; a team's second plate; detonation after arming; the reset timer's pause while a player stands at the flag; a flag out of the world waits for its reset; the flag type, reset time, touch return, flag at home and arming time are script options |
 | Territories | nothing | the Territories globals; the marker's index as its registration team; a capture's decay; the score interval is a script option |
 
 **Parity method.** The lifted engine is the oracle. A headless match is

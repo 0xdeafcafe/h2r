@@ -320,6 +320,22 @@ impl Game for GuestGame<'_> {
                 Some(Arg::Object(Some(o))) => Some(Call::ResetObjective(*o)),
                 _ => None,
             },
+            // Made at the boundary (`crate::rules::objectives::spawn`): the
+            // place is read now, from the flag or object `at` names.
+            id::SPAWN_OBJECTIVE => match (call.args.first(), call.args.get(1), call.args.get(2)) {
+                (Some(Arg::Tag(Some(path))), Some(Arg::Object(Some(at))), Some(Arg::Team(team))) => {
+                    Some(Call::SpawnObjective {
+                        path: path.clone(),
+                        at: crate::rules::world::objects::position(self.m, self.table, *at),
+                        team: *team,
+                    })
+                }
+                _ => None,
+            },
+            id::DELETE => match call.args.first() {
+                Some(Arg::Object(Some(o))) => Some(Call::Delete(*o)),
+                _ => None,
+            },
             // Shown and sent as a show cue at the boundary
             // (`crate::rules::world::show::publish`), not made as an engine call.
             id::MESSAGE | id::MESSAGE_TEAM | id::MESSAGE_ALL => {

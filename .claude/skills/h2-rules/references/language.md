@@ -265,8 +265,8 @@ game answers it from its `enter` and `leave` events.
 | `set_lives` | player, int | core | now | named |
 | `respawn` | player | core | now | named |
 | `register_objective` | object, team | core | now | traced |
-| `spawn_objective` | tag, object, team | core | queued | traced |
-| `reset_objective` | object | core | queued | untraced |
+| `spawn_objective` | tag, object, team | core | queued | named |
+| `reset_objective` | object | core | queued | named |
 | `role_traits` | player, bool | core | now | untraced |
 | `set_gravity` | fixed | `game.traits` | now | named |
 | `set_team` | player, team | `player.team` | now | untraced |

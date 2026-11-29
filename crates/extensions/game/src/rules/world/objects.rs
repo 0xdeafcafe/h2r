@@ -108,6 +108,21 @@ pub(super) fn placed_datum(m: &dyn GuestMemory, kind: u8, index: i16) -> Option<
     found
 }
 
+/// Where the object `object` names is: its root ancestor's position, or
+/// for a labelled netgame flag of `table` (a placement's handle), the
+/// flag's. None for `none`, an object that is gone and a place that is
+/// not finite.
+pub fn position(m: &dyn GuestMemory, table: Option<&crate::rules::census::Table>, object: u32) -> Option<[f32; 3]> {
+    let at = match table.and_then(|t| t.get(object)) {
+        Some(t) if t.block == forge_doc::BlockKind::NetgameFlags => {
+            engine::objectives::netgame_flags(m).ok()?.get(t.index as usize)?.0
+        }
+        Some(_) => return None,
+        None => root(m, DatumHandle::from_raw(object)?)?.1.position(m).ok()?,
+    };
+    at.iter().all(|v| v.is_finite()).then_some(at)
+}
+
 /// The root object's position and datum to ignore in a sight trace.
 pub(super) fn sight_endpoint(m: &dyn GuestMemory, object: u32) -> Option<([f32; 3], u32)> {
     let (root, body) = root(m, DatumHandle::from_raw(object)?)?;

@@ -1,20 +1,22 @@
 // Oddball (engine index 3): balls at the type-4 spawns, a point for each
 // second a player holds one, carrier traits, and a dropped ball's reset.
-// docs/game/rules-engine.md, "Porting the seven engines".
+// docs/game/rules-engine.md, "Porting the seven engines"; the retail rules
+// it follows are in docs/game/rules-engine-modes.md, "Oddball".
 //
-// The script owns its balls: it makes them one at a time at the spawns,
-// and returns a dropped one by removing it and making another at its spawn,
-// so the Oddball engine's own ball return (`reset_objective`) never runs.
+// The script owns its balls: it makes each at its spawn (`spawn_objective`,
+// retail's ball spawn 0x2bc1f0), returns a ball left lying for the reset
+// time to where it was made (`reset_objective`, the objective return
+// 0x15e360 that retail's ball return 0x2bc340 ends in), and makes a ball
+// again when its object is gone (the per-tick slot 0x2bcbb0). A ball's time
+// held is the ball's, as retail's per-ball count (`[0x51ecc4]+0x18+n`) is.
 // The record's type area is zero on the script index, so the ball count is
 // a script option. The weapon system attaches a carried item and keeps the
 // objective registry (`o.carrier`, `is_objective`); no engine slot runs.
-// Entries a host cannot make yet (`verify::unhostable`):
-//   spawn_objective  traced (Oddball's ball spawn 0x2bc1f0)
-// Not reproduced: the Oddball globals `[0x51ecc4]` (each ball's spawn index)
-// are not written; the carrier's speed and toughness settings are not
-// options yet; retail takes the ball tag from the globals tag's
-// multiplayer block, this script names the path; the reset delay is a
-// script option, as retail's is not traced.
+// Entries a host cannot make yet (`verify::unhostable`): none.
+// Not reproduced: the Oddball globals `[0x51ecc4]` are not written; the
+// carrier's speed and toughness settings are not options yet; retail takes
+// the ball tag from the globals tag's multiplayer block, this script names
+// the path; a ball that leaves the world (0x162b90) lies until its reset.
 rules "Oddball" 1
 type oddball
 requires objects.delete
@@ -34,8 +36,9 @@ waypoint ball_mark at odd.mark
 // Retail's init takes at most three type-4 spawns (0x2bc2e0).
 const most_balls = 3
 
+// Retail's idle limit is 40 seconds of ticks (0x2bc9d8..0x2bc9e4).
 option ball_count: int 1..3 = 1 "Ball count" "How many balls are in play"
-option reset_time: time 5s..60s = 30s "Ball reset" "How long a dropped ball lies before it returns"
+option reset_time: time 5s..60s = 40s "Ball reset" "How long a dropped ball lies before it returns"
 
 // A ball's spawn, by its place in the label's order. A made ball is not
 // an object the script can name until the next tick, so one is made at a
@@ -45,16 +48,20 @@ object var slot: int = -1
 object var gone: bool = false
 object var moved: bool = false
 object var idle: time = 0t
-player var held: time = 0t
-global var made: int = 0
+// The time the ball has been held towards its next point; a drop keeps
+// it, as retail's per-ball count (0x2bcae3) does.
+object var held: time = 0t
 global var pending: int = -1
+global var pending_ticks: int = 0
 global var walk: int = 0
+global var missing: int = -1
 global var holder: int = -1
 global var held_for: time = 0t
 global var banner_left: int = 0
 
 fn make(n: int) {
     pending = n
+    pending_ticks = 0
     walk = 0
     for each oddball_spawn s {
         if walk == n { spawn_objective("objects/weapons/multiplayer/ball/ball", s, none) }
@@ -63,19 +70,16 @@ fn make(n: int) {
 }
 
 on round_start {
-    made = 0
     pending = -1
     holder = -1
     held_for = 0t
     hud_show(ball_row, false)
-    for each players p { p.held = 0t }
-    // A ball left from the last round goes.
+    // A ball left from the last round goes, as the round's reset deletes
+    // the engines' objectives (0x2424c6).
     for each objectives b where not b.gone {
         b.gone = true
         delete(b)
     }
-    // The first ball at once; the others as each is seen.
-    made = 1
     make(0)
 }
 
@@ -105,15 +109,29 @@ on tick {
         banner_left = banner_left - 1
         if banner_left == 0 { hud_show(ball_row, false) }
     }
-    // The ball made last tick takes the spawn it was made at.
-    for each objectives b where not b.gone and b.slot < 0 {
-        b.slot = pending
-        pending = -1
+    // The ball made takes the spawn it was made at once it is seen, at the
+    // tick after the boundary that makes it; one still not seen a tick
+    // later was refused, and is made again below.
+    if pending >= 0 {
+        pending_ticks = pending_ticks + 1
+        if let b = first(objectives o where not o.gone and o.slot < 0) {
+            b.slot = pending
+            pending = -1
+        } else if pending_ticks > 2 {
+            pending = -1
+        }
     }
-    if pending < 0 and made < clamp(ball_count, 1, most_balls) {
-        make(made)
-        made = made + 1
+    // A spawn with no ball in play gets one, one at a time, as the per-tick
+    // slot 0x2bcbb0 makes a ball whose record is gone.
+    missing = -1
+    walk = 0
+    for each oddball_spawn s {
+        if missing < 0 and walk < clamp(ball_count, 1, most_balls) and count(objectives o where not o.gone and o.slot == walk) == 0 {
+            missing = walk
+        }
+        walk = walk + 1
     }
+    if pending < 0 and missing >= 0 { make(missing) }
     // The first ball's holder is the one the HUD names.
     let lead_ball = first(objectives o where not o.gone and o.carrier != none)
     if let ball = lead_ball {
@@ -129,7 +147,7 @@ on tick {
             hud_show(held_row, true)
         }
     } else {
-        if let loose = first(objectives) { mark(ball_mark, loose) } else { unmark(ball_mark) }
+        if let loose = first(objectives o where not o.gone) { mark(ball_mark, loose) } else { unmark(ball_mark) }
         hud_style(holder_row, 0)
         holder = -1
         held_for = 0t
@@ -139,18 +157,21 @@ on tick {
     for each objectives b where not b.gone {
         let p = b.carrier
         if p != none {
-            p.held = p.held + 1t
-            if p.held >= 1s {
+            // A point at each whole second held (0x2bcaf7..0x2bcb42).
+            b.idle = 0t
+            b.held = b.held + 1t
+            if b.held >= 1s {
                 score(p, 1)
-                p.held = 0t
+                b.held = 0t
             }
         } else if b.moved {
+            // Lying away from its spawn: back after the reset time
+            // (0x2bca03..0x2bcaca).
             b.idle = b.idle + 1t
-            if b.idle >= reset_time and pending < 0 {
-                b.gone = true
+            if b.idle >= reset_time {
                 b.moved = false
-                delete(b)
-                make(b.slot)
+                b.idle = 0t
+                reset_objective(b)
             }
         }
     }

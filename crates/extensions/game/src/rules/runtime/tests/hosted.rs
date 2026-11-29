@@ -1,8 +1,8 @@
-//! What a script game drives in the carrier engine on the host:
-//! `role_traits` sets Juggernaut's role through the engine
-//! (`rules::roles`), and the objective set, its carriers and
-//! `reset_objective` read and drive the engine's registry
-//! (`rules::objectives`).
+//! What a script game drives in the engine on the host: `role_traits`
+//! sets Juggernaut's role through the engine (`rules::roles`), and the
+//! objective set, its carriers, `spawn_objective`, `reset_objective`,
+//! `delete` and the pickup and drop events read and drive the engine's
+//! registry (`rules::objectives`).
 
 use super::*;
 use crate::rules::{objectives, roles};
@@ -10,7 +10,8 @@ use crate::rules::{objectives, roles};
 const JUGGERNAUT: i32 = 7;
 const ODDBALL: i32 = 3;
 const JUGGERNAUT_GLOBALS: u32 = 0x1005_0000;
-const ODDBALL_GLOBALS: u32 = 0x1005_1000;
+/// The placement scratch block the objective calls build in.
+const SCRATCH: u32 = 0x1005_2000;
 /// An objective object's salted datum: the salt is the high 16 bits and
 /// has bit 15 set, so the datum is at or above 2^31 like every real one.
 const BALL: u32 = 0xE1A3_0012;
@@ -33,20 +34,18 @@ fn juggernaut_guest(block: [u8; LEN], mask: u16) -> (FakeGuest, [u32; 2]) {
     (m, datums)
 }
 
-/// An Oddball game at game tick `tick` with one ball, [`BALL`], registered
-/// as ball 0 and carried by `carrier` (a salted player datum), its spawn
-/// flag 4.
+/// A script-index game at game tick `tick` with one objective, [`BALL`],
+/// registered with team 8 (neutral) and carried by `carrier` (a salted
+/// player datum), and the placement scratch block mapped.
 fn oddball_guest(block: [u8; LEN], tick: u32, carrier: Option<u32>) -> (FakeGuest, [u32; 2]) {
-    let (mut m, datums) = guest(block, ODDBALL);
+    let (mut m, datums) = guest(block, i32::from(::rules::SCRIPT_INDEX));
     m.put_u32(GAME_TIME + 8, tick);
-    m.put_u16(GAME_GLOBALS + objectives::BALL_COUNT, 1);
-    m.put_u32(points::ODDBALL_GLOBALS.base, ODDBALL_GLOBALS);
-    m.map(ODDBALL_GLOBALS, 0x40);
-    m.put_u32(ODDBALL_GLOBALS + objectives::ODDBALL_SPAWNS, 4);
+    m.map(SCRATCH, crate::rules::world::loadout::SCRATCH_SIZE);
+    crate::rules::world::loadout::set_scratch(SCRATCH);
     let record = ENGINE + engine::objectives::OBJECTIVES;
     m.put_u32(ENGINE + engine::objectives::OBJECTIVE_COUNT, 1);
     m.put_u32(record + engine::objectives::RECORD_OBJECT, BALL);
-    m.put_u16(record + engine::objectives::RECORD_TEAM, 0);
+    m.put_u16(record + engine::objectives::RECORD_TEAM, 8);
     m.put_u32(record + engine::objectives::RECORD_UNIT, u32::MAX);
     m.put_u32(record + engine::objectives::RECORD_PLAYER, carrier.unwrap_or(u32::MAX));
     (m, datums)
@@ -225,33 +224,27 @@ fn a_role_given_at_init_lasts_for_the_first_round_and_expires_at_the_next_reset(
 const RETURN: &str = "rules \"Return\" 1\ntype oddball\n\non tick {\n    for each objectives b {\n        if b.carrier == none { reset_objective(b) }\n    }\n}\n";
 
 #[test]
-fn a_ball_return_needs_the_actual_oddball_record_at_start_and_reload() {
-    let store = Local::default();
-    let src = RETURN.replace("type oddball", "type slayer");
-    let (s, id) = hosting(&store, &src);
-    let (m, _) = oddball_guest(block(prefix(&id), 0), TICK, None);
-    s.lock().start(&m, false);
-    assert!(s.lock().state().running, "the active record supplies the ball spawns");
-    for index in [SLAYER, i32::from(::rules::SCRIPT_INDEX)] {
+fn reset_objective_runs_on_every_record_and_reload() {
+    for index in [SLAYER, ODDBALL, i32::from(::rules::SCRIPT_INDEX)] {
+        let store = Local::default();
+        let (s, id) = hosting(&store, RETURN);
         let (m, _) = guest(block(prefix(&id), 0), index);
-        assert!(s.lock().start(&m, false).contains("Oddball record's ball spawns"));
-        assert!(s.lock().running().is_none());
-
-        let (m, _) = guest(block(prefix(&slayer().id), 0), index);
-        s.lock().start(&m, false);
+        let line = s.lock().start(&m, false);
+        assert!(s.lock().state().running, "{index}: {line}");
         let ir = ::rules::compile(RETURN).unwrap();
-        assert!(s.lock().swap(ir).unwrap_err().contains("Oddball record's ball spawns"));
-        assert_eq!(s.lock().state().hash, Some(slayer().id.to_string()));
+        assert!(s.lock().swap(ir).is_ok(), "{index}");
     }
 }
 
 #[test]
-fn reset_objective_returns_an_oddball_through_the_engines_ball_return() {
+fn reset_objective_returns_an_objective_to_where_it_was_made() {
     let store = Local::default();
     let (s, id) = hosting(&store, RETURN);
     let (m, _) = oddball_guest(block(prefix(&id), 0), TICK, None);
     let line = s.lock().start(&m, false);
     assert!(s.lock().state().running, "{line}");
+    // The start forgets the last game's places; this game made the ball.
+    objectives::remember_made(BALL, [1.0, -2.0, 0.5]);
     let work = s.lock().pre_tick(&m).unwrap();
     drive(&s, m, work, true);
     // The tick finds the ball on the ground and queues its return.
@@ -259,15 +252,167 @@ fn reset_objective_returns_an_oddball_through_the_engines_ball_return() {
     s.lock().post_tick(&m, &[]);
     let work = s.lock().pre_tick(&m).expect("the queued return");
     assert_eq!(work.calls, [Call::ResetObjective(BALL)]);
-    let calls = drive(&s, m, work, true);
+    let run = run_entry(&s, m, work);
     assert_eq!(
-        calls,
+        run.calls,
         [
-            GuestCall::new(points::ODDBALL_BALL_RETURN.base).eax(0),
+            GuestCall::new(points::OBJECTIVE_RETURN.base).esi(BALL).args([SCRATCH]),
             GuestCall::new(points::GAME_TICK.base),
         ]
     );
+    // The place the return reads: three floats at the scratch block.
+    assert_eq!(run.guest.vec3(SCRATCH), Ok([1.0, -2.0, 0.5]));
     assert!(s.lock().state().errors.is_empty(), "{:?}", s.lock().state().errors);
+}
+
+#[test]
+fn reset_objective_of_an_objective_this_game_did_not_make_is_refused_by_name() {
+    let store = Local::default();
+    let (s, id) = hosting(&store, RETURN);
+    let (m, _) = oddball_guest(block(prefix(&id), 0), TICK, None);
+    s.lock().start(&m, false);
+    let work = s.lock().pre_tick(&m).unwrap();
+    drive(&s, m, work, true);
+    let (m, _) = oddball_guest(block(prefix(&id), 0), TICK + 1, None);
+    s.lock().post_tick(&m, &[]);
+    let work = s.lock().pre_tick(&m).unwrap();
+    let calls = drive(&s, m, work, true);
+    assert_eq!(calls, [GuestCall::new(points::GAME_TICK.base)]);
+    let errors = s.lock().state().errors;
+    assert!(
+        errors.iter().any(|e| e.error.contains("was not made by spawn_objective")),
+        "{errors:?}"
+    );
+}
+
+/// Runs the boundary's body over `m` with no callee answering, and keeps
+/// the guest it leaves.
+fn run_entry(shared: &Arc<Shared>, m: FakeGuest, work: Work) -> testing::Run {
+    let s = Arc::clone(shared);
+    let entry =
+        move |cx: Cx| -> EntryFuture { Box::pin(run_work(cx, Arc::clone(&s), work.clone(), 0)) };
+    testing::run(&entry, m, Regs::default(), |_, _| Regs::default())
+}
+
+#[test]
+fn spawn_objective_makes_places_registers_and_enrolls_the_objective() {
+    const TAG: u32 = 0xE2B0_0444;
+    let (m, _) = oddball_guest([0; LEN], TICK, None);
+    let entry = move |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            let made = objectives::spawn(&cx, TAG, [4.0, 5.0, 6.0], Some(1)).await;
+            assert_eq!(made.ok(), Some(BALL));
+            Ok(Ret::new(0, 0))
+        })
+    };
+    let run = testing::run(&entry, m, Regs::default(), |c, _| Regs {
+        eax: if c.target == agent::sim::calls::addr::OBJECT_NEW { BALL } else { 0 },
+        ..Default::default()
+    });
+    assert_eq!(run.result, Ok(Ret::new(0, 0)));
+    use agent::sim::calls::addr;
+    assert_eq!(
+        run.calls,
+        [
+            GuestCall::new(addr::PLACEMENT_NEW).esi(SCRATCH).args([TAG, u32::MAX, 0]),
+            GuestCall::new(addr::OBJECT_NEW).args([SCRATCH]),
+            GuestCall::new(points::OBJECTIVE_REGISTER.base).args([BALL, 1]),
+            GuestCall::new(points::SIM_ENROLL_OBJECT.base).args([BALL]),
+        ]
+    );
+    assert_eq!(run.guest.vec3(SCRATCH + addr::PLACEMENT_POSITION), Ok([4.0, 5.0, 6.0]));
+    assert_eq!(objectives::made_at(BALL), Some([4.0, 5.0, 6.0]));
+}
+
+#[test]
+fn a_spawn_the_registry_did_not_take_is_refused() {
+    let (m, _) = guest([0; LEN], i32::from(::rules::SCRIPT_INDEX));
+    let mut m = m;
+    m.map(SCRATCH, crate::rules::world::loadout::SCRATCH_SIZE);
+    crate::rules::world::loadout::set_scratch(SCRATCH);
+    let entry = move |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            let why = objectives::spawn(&cx, 0xE2B0_0444, [0.0; 3], None).await.unwrap_err().to_string();
+            assert!(why.contains("the registry did not take"), "{why}");
+            Ok(Ret::new(0, 0))
+        })
+    };
+    let run = testing::run(&entry, m, Regs::default(), |c, _| Regs {
+        eax: if c.target == agent::sim::calls::addr::OBJECT_NEW { BALL } else { 0 },
+        ..Default::default()
+    });
+    assert_eq!(run.result, Ok(Ret::new(0, 0)));
+    // Registered with the neutral team, and not enrolled.
+    assert_eq!(
+        run.calls.last(),
+        Some(&GuestCall::new(points::OBJECTIVE_REGISTER.base).args([BALL, objectives::NEUTRAL]))
+    );
+}
+
+#[test]
+fn delete_unregisters_an_objective_first() {
+    use guest_layout::view::objects::Header;
+    const OBJECTS: u32 = 0x1007_0000;
+    const BODY: u32 = 0x1008_0000;
+    let (mut m, _) = oddball_guest([0; LEN], TICK, None);
+    m.put_u32(points::OBJECTS.base, OBJECTS);
+    let array = fake::datums::<Header>(&mut m, OBJECTS, 4);
+    let (flag, header) = fake::push(&mut m, &array);
+    m.map(BODY, 0x400);
+    header.set_body(&mut m, BODY).unwrap();
+    let flag = flag.raw();
+    // The registry's one record is the flag.
+    m.put_u32(ENGINE + engine::objectives::OBJECTIVES + engine::objectives::RECORD_OBJECT, flag);
+    let entry = move |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            objectives::delete(&cx, flag).await.unwrap();
+            Ok(Ret::new(0, 0))
+        })
+    };
+    let run = testing::run(&entry, m, Regs::default(), |_, _| Regs::default());
+    assert_eq!(run.result, Ok(Ret::new(0, 0)));
+    assert_eq!(
+        run.calls,
+        [
+            GuestCall::new(points::OBJECTIVE_UNREGISTER.base).eax(flag),
+            GuestCall::new(agent::sim::calls::addr::OBJECT_DELETE).args([flag]),
+        ]
+    );
+}
+
+#[test]
+fn delete_refuses_a_placement_and_an_object_that_is_gone() {
+    let (mut m, _) = oddball_guest([0; LEN], TICK, None);
+    m.put_u32(points::OBJECTS.base, 0);
+    let entry = move |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            // The objective's object is not in the fake's object list.
+            let why = objectives::delete(&cx, BALL).await.unwrap_err().to_string();
+            assert!(why.contains("not a live object"), "{why}");
+            let why = objectives::delete(&cx, crate::rules::census::HANDLE | 7).await.unwrap_err().to_string();
+            assert!(why.contains("map placement"), "{why}");
+            Ok(Ret::new(0, 0))
+        })
+    };
+    let run = testing::run(&entry, m, Regs::default(), |_, _| Regs::default());
+    assert_eq!(run.result, Ok(Ret::new(0, 0)));
+    assert!(run.calls.is_empty(), "{:?}", run.calls);
+}
+
+#[test]
+fn a_pickup_and_a_drop_reach_the_script_and_its_calls_wait_for_the_boundary() {
+    const HELD: &str = "rules \"Held\" 1\ntype oddball\n\non pickup(p, o) { if is_objective(o) { score(p, 1) } }\non drop(p, o) { score(p, -1) }\n";
+    let store = Local::default();
+    let (s, id) = hosting(&store, HELD);
+    let (m, _) = oddball_guest(block(prefix(&id), 0), TICK, None);
+    let line = s.lock().start(&m, false);
+    assert!(s.lock().state().running, "{line}");
+    s.lock().pickup(&m, 1, BALL);
+    s.lock().drop_objective(&m, 1, BALL);
+    assert_eq!(
+        s.lock().running().unwrap().pending(),
+        [Call::Score { player: 1, delta: 1 }, Call::Score { player: 1, delta: -1 }]
+    );
 }
 
 #[test]
@@ -294,24 +439,6 @@ fn a_carried_salted_objective_is_visited_and_its_carrier_read() {
     let queued = s.lock().pre_tick(&m).map(|w| w.calls);
     assert!(queued.as_ref().is_none_or(|c| c.is_empty()), "a carried ball is not returned: {queued:?}");
     assert!(s.lock().state().errors.is_empty(), "{:?}", s.lock().state().errors);
-}
-
-#[test]
-fn reset_objective_names_why_a_ball_cannot_return() {
-    let (m, _) = oddball_guest([0; LEN], TICK, None);
-    assert_eq!(objectives::ball_of(&m, BALL).unwrap(), 0);
-    let why = objectives::ball_of(&m, 0x0003_0006).unwrap_err().to_string();
-    assert!(why.contains("not a registered objective"), "{why}");
-    let mut m = m;
-    m.put_u32(ODDBALL_GLOBALS + objectives::ODDBALL_SPAWNS, u32::MAX);
-    let why = objectives::ball_of(&m, BALL).unwrap_err().to_string();
-    assert!(why.contains("ball 0 has no spawn flag"), "{why}");
-    m.put_u16(GAME_GLOBALS + objectives::BALL_COUNT, 0);
-    let why = objectives::ball_of(&m, BALL).unwrap_err().to_string();
-    assert!(why.contains("the variant has 0 balls"), "{why}");
-    let (m, _) = guest([0; LEN], SLAYER);
-    let why = objectives::ball_of(&m, BALL).unwrap_err().to_string();
-    assert!(why.contains("only on Oddball"), "{why}");
 }
 
 #[test]

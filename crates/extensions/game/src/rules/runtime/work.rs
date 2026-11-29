@@ -47,6 +47,14 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             Call::RoleTraits { player, on } => crate::rules::roles::set(cx, player, on).await,
             Call::Vehicle(action, object) => action.apply(cx, object).await,
             Call::ResetObjective(object) => crate::rules::objectives::reset(cx, object).await,
+            Call::SpawnObjective { ref path, at, team } => {
+                match (crate::rules::world::map_tags::current().find(path), at) {
+                    (Ok((_, tag)), Some(at)) => crate::rules::objectives::spawn(cx, tag, at, team).await.map(|_| ()),
+                    (Err(why), _) => Err(anyhow::anyhow!("spawn_objective: {path}: {why}")),
+                    (_, None) => Err(anyhow::anyhow!("spawn_objective: the place it names has no position")),
+                }
+            }
+            Call::Delete(object) => crate::rules::objectives::delete(cx, object).await,
             Call::BotOrder { player, order } => {
                 if crate::rules::world::bots::deliver(player, order) {
                     Ok(())
