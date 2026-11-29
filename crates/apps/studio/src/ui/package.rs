@@ -4,6 +4,8 @@ use dear_imgui_rs::{Ui, WindowKey};
 use serde_json::{Value, json};
 use studio_proto::method as m;
 
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::app::{Action, App};
 use crate::app::edit_target::slug_of;
 
@@ -113,6 +115,7 @@ pub(super) fn window(
 ) {
     ui.window(key).build(|| {
         let Some(read) = &app.package_document.read else {
+            states::panel(ui, app, Panel::Package);
             return;
         };
         let id = read["id"].as_str().unwrap_or_default();

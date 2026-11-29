@@ -11,6 +11,8 @@ use boot::ui_kit::input::Input;
 
 use crate::app::ui_screens::browse::{self, Browse, Folder, Item, Root};
 use crate::app::{Action, App, Pick};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::Gpu;
 
@@ -107,7 +109,7 @@ pub fn tree(
                     .is_some_and(|s| s.iter().any(|s| shown(s)))
         });
         if view.is_empty() {
-            ui.text_disabled("No screen of ours matches the filter.");
+            states::empty(ui, "No screen of ours matches the filter");
         } else {
             walk(ui, &view, Root::Ours, cx, ours_row);
         }
@@ -115,15 +117,15 @@ pub fn tree(
 
     root_node(ui, fonts, &mut cx, Root::Retail, |cx| {
         let Some(retail) = app.ui_screens.retail_tree() else {
-            ui.text_wrapped(match app.ui_screens.disc_error() {
-                Some(e) => format!("The disc did not open: {e}"),
-                None => "Open a disc image to list the game's own screens.".to_owned(),
-            });
+            match app.ui_screens.disc_error() {
+                Some(e) => states::failed(ui, "The disc did not open", e),
+                None => states::empty(ui, "Open a disc image to list the game's own screens"),
+            }
             return;
         };
         let view = retail.tree.filtered(&|i| shown(&i.name));
         if view.is_empty() {
-            ui.text_disabled("No retail screen matches the filter.");
+            states::empty(ui, "No retail screen matches the filter");
         } else {
             walk(ui, &view, Root::Retail, cx, retail_row);
         }
@@ -242,6 +244,9 @@ pub fn preview(
     gpu: &mut Gpu<'_>,
     actions: &mut Vec<Action>,
 ) {
+    if !states::panel(ui, app, Panel::ScreenPreview) {
+        return;
+    }
     // A folder or root shows its grid of previews; a picked screen says
     // where it is and goes back to its folder's grid.
     if let Some(at) = app.ui_screens.gallery.at.clone() {
@@ -454,6 +459,9 @@ pub fn inspector(
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
+    if !states::panel(ui, app, Panel::ScreenInspector) {
+        return;
+    }
     let heading = |t: &str| {
         let f = ui.push_font(fonts.bold);
         ui.text(t);
@@ -495,7 +503,7 @@ pub fn inspector(
     heading("Checks");
     st.hot = None;
     match s.shot() {
-        None => ui.text_disabled("Nothing drawn."),
+        None => states::empty(ui, "Nothing drawn yet: the checks run on the picture"),
         Some(shot) if shot.view.is_none() => {
             ui.text_wrapped("A retail screen: drawn as the disc has it, not checked.")
         }

@@ -5,7 +5,9 @@
 //! is what `doc.*` takes for it. `shell.open {asset, fields: true}` is the
 //! Browser's **Open as fields** ([`Action::OpenFields`]). `shell.scope`
 //! reads the scope shown and shows another, as the scope bar does
-//! ([`App::set_scope`]).
+//! ([`App::set_scope`]). `shell.state` lists each panel the window draws
+//! with its state ([`App::panel_states`]; docs/editor/studio-redesign.md,
+//! "States").
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};
@@ -192,6 +194,10 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::SHELL_TABS => Ok(tabs(app)),
         m::SHELL_SCOPE => scope(app, p),
+        m::SHELL_STATE => {
+            app.sync_tabs();
+            Ok(app.panel_states())
+        }
         m::SHELL_OPEN => open(app, p),
         m::SHELL_FOCUS => {
             let doc = doc_param(app, p)?;

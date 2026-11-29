@@ -404,9 +404,9 @@ fn override_box(
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(match (&checked, id_ok) {
-            (Err(_), _) => "The text does not parse.",
-            (_, None) => "Name the game's program: 16 hex digits from render.programs.",
-            _ => "Write the override file and tell the paired game to read it.",
+            (Err(_), _) => "The text does not parse",
+            (_, None) => "Name the game's program: its 16 hex digits",
+            _ => "Write the override file and tell the paired game to read it",
         });
     }
     let pushed = app.shader_overrides.pushed_for(&o.key);
@@ -682,7 +682,7 @@ fn colour_row(ui: &Ui, doc: &TagDoc, read: &ShaderRead, s: &Slot, panel: &mut Pa
         .size([THUMB, THUMB * 0.5])
         .build();
     if ui.is_item_hovered() {
-        ui.set_item_tooltip(format!("#{c:08x} (argb8). Click to pick."));
+        ui.set_item_tooltip(format!("#{c:08x}: click to pick"));
     }
     if clicked {
         let path = s.path();

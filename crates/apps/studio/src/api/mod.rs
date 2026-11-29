@@ -502,6 +502,13 @@ pub const METHODS: &[MethodDef] = &[
         "null",
     ),
     def(
+        m::SHELL_STATE,
+        "Each panel the window draws for the scope and tool shown, with what it shows before its own content: ready, loading (its step, the share done when known, whether it can be cancelled), empty (what goes there), error (what failed and why) or stale (out of date, or its source away: no game paired). `text` is the panel's one line and `action` the one command it offers",
+        "{}",
+        r#"{"scope":"string","panels":"[{panel,title,state,text?,why?,fraction?,cancel?,action?}]"}"#,
+        "null",
+    ),
+    def(
         m::SHELL_OPEN,
         "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `fields` a `tag:` asset opens as fields: its tab shows the field panel in place of its group's editor (`editor` field_panel and `fields` true on the tab) until it is opened without",
         r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","fields?":"boolean","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean"}"#,

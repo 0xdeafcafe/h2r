@@ -136,7 +136,7 @@ impl ConsoleUi {
                         self.reveal = None;
                     }
                     if ui.is_item_hovered() {
-                        ui.tooltip_text(format!("#{id}  {label}\n{state}"));
+                        ui.tooltip_text(format!("#{id} {label}: {state}"));
                     }
                 }
             });

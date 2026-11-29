@@ -118,7 +118,7 @@ impl Stream {
             ui.text_link_open_url("Open log", path);
         }
         if let Some(why) = &self.error {
-            ui.text_colored(theme::ERROR, why);
+            crate::ui::states::failed(ui, "The job did not do that", why);
         }
         let _font = ui.push_font(fonts.code);
         theme::panel_pane(ui, "##job-lines", 0.0, WindowFlags::HORIZONTAL_SCROLLBAR, || {

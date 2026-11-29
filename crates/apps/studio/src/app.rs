@@ -58,6 +58,7 @@ pub mod edit_target;
 pub mod mods;
 pub mod package_doc;
 pub mod package_set;
+pub mod panel_state;
 pub mod preview_switch;
 pub mod problems;
 pub mod jobs;

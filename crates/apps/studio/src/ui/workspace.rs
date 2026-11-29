@@ -134,13 +134,13 @@ pub fn start_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, d
                         ));
                     }
                     Some(Err(e)) => {
-                        ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
+                        crate::ui::states::failed(ui, "This disc image could not be read", e.to_string());
                     }
                     None => {}
                 }
             }
             if let Some(e) = &st.note {
-                ui.text_colored(theme::ERROR, format!("{} {e}", icon::ALERT));
+                crate::ui::states::failed(ui, "The extraction did not start", e);
             }
             let can = !st.disc.trim().is_empty();
             if ui.button(format!(

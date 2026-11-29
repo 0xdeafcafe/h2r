@@ -610,13 +610,13 @@ Halo 2 map from it:
 
 *While it converts, the button is greyed out and the line under it counts the seconds.*
 
-If it can't convert, the inspector says `Not converted` and why, and the
+If it can't convert, the inspector says `The map was not converted` and why, and the
 log says the same: for example `This level has 70,000 surfaces; Halo 2
 holds at most 65,536, so it can't be converted.`
 
 ![The Convert to Halo 2 section with the Halo 1 sandbox picked, and under the button: Not converted. The Halo 1 sandbox isn't built yet: convert with the Halo 2 sandbox.](../images/editor/convert-error.png)
 
-*Picking the **Halo 1** sandbox, which isn't built yet, ends in `Not converted` and the reason.*
+*Picking the **Halo 1** sandbox, which isn't built yet, ends in `The map was not converted` and the reason.*
 
 ![Halo 1's Blood Gulch, read only: the textured, lit canyon with its spawn points, flags and item spawns, a spawn point selected and the read-only banner in the inspector](../images/editor/halo1-map.jpg)
 

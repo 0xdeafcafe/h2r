@@ -15,7 +15,6 @@ use crate::App;
 use crate::app::Action;
 use crate::app::Doc;
 use crate::app::modeling::{self as model, BrushSettings, ModelAction};
-use crate::theme;
 
 mod physics;
 mod tools;
@@ -221,7 +220,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
             c.class.name().replace('_', " ")
         ));
         if let Some(why) = &c.refused {
-            ui.text_colored(theme::ERROR, why);
+            crate::ui::states::failed(ui, "The edit was refused", why.to_string());
         }
     }
     if let Some(why) = app.geometry_save_refusal() {
@@ -278,7 +277,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     ui.text("Sculpt");
     ui.checkbox("Brush in the viewport##sculpt-on", &mut b.on);
     if b.on && kind != TargetKind::Cluster {
-        ui.text_disabled("The viewport brush draws on structure clusters; mesh.sculpt takes any target.");
+        ui.text_disabled("The viewport brush draws on structure clusters only");
     }
     if let Some(_c) = ui.begin_combo("Brush##sculpt-brush", b.brush.name()) {
         for brush in Brush::ALL {

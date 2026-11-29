@@ -209,7 +209,7 @@ impl State {
             }
         }
         if doc.nodes().is_empty() {
-            ui.text_disabled("This graph has no nodes");
+            crate::ui::states::empty(ui, "This graph has no nodes");
             return;
         }
         if self.curves {

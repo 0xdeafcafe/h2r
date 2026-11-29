@@ -75,6 +75,19 @@ unsafe fn name_of(w: *const sys::ImGuiWindow) -> String {
         .into_owned()
 }
 
+/// The name of the window being built, or nothing outside a frame.
+pub fn current_window() -> String {
+    // SAFETY: called on the UI thread; the context and its current
+    // window are only read.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() {
+            return String::new();
+        }
+        name_of((*ctx).CurrentWindow)
+    }
+}
+
 unsafe extern "C" fn item_add(
     ctx: *mut sys::ImGuiContext,
     id: u32,

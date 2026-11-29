@@ -359,7 +359,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     let mouth = match st.mouth.as_ref().map(|m| &m.1) {
         Some(Ok(m)) => m.clone(),
         Some(Err(e)) => {
-            ui.text_colored(theme::ERROR, format!("{} {e}", icon::ALERT));
+            crate::ui::states::failed(ui, "The mouth curve could not be read", e.to_string());
             return;
         }
         None => return,
@@ -455,7 +455,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         drop(off);
     }
     if let Some(p) = &st.problem {
-        ui.text_colored(theme::ERROR, format!("{} {p}", icon::ALERT));
+        crate::ui::states::failed(ui, "The sound was not changed", p.to_string());
     }
     let ms = if here { state.position_ms } else { 0 };
     face(ui, app, gpu, st, id, face_key, ms);

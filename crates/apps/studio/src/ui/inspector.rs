@@ -32,6 +32,8 @@ use crate::fields;
 use crate::play::issues::{Issue, IssueIndex, Kind};
 use crate::play::pair::Request;
 use crate::play::{Apply, LinkTone};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, icon};
 
 /// Text typed into the searchable combos.
@@ -115,7 +117,7 @@ pub(super) fn marked_row<T>(
         let _colour =
             ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::link_colour(tone));
         let row = draw(format!("{label}  [{mark}]"));
-        ui.set_item_tooltip("See Pending for details.");
+        ui.set_item_tooltip("See Pending for details");
         row
     } else {
         draw(label)
@@ -538,12 +540,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         None => {
             state.focus = None;
             state.tag_panel.clear_field_focus();
-            let title = if app.session.is_open() {
-                "Click something in the level"
-            } else {
-                "Open a map to inspect it"
-            };
-            theme::empty_card(ui, fonts, title, || {});
+            states::panel(ui, app, Panel::Inspector);
             return;
         }
     };
@@ -587,7 +584,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
             format!("{} named by {named} scenario object name(s)", icon::ALERT),
         );
         ui.set_item_tooltip(
-            "Deleting this placement leaves its script name unassigned.",
+            "Deleting this placement leaves its script name unassigned",
         );
     }
 
@@ -597,7 +594,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         crate::play::tag_sync::Effect::NextSpawn.chip(),
     );
     ui.set_item_tooltip(
-        "Creation fields apply on the next spawn.",
+        "Creation fields apply on the next spawn",
     );
     let fields = app.session.shared_fields();
     let mut edits: Vec<(&'static str, FieldEdit)> = Vec::new();
@@ -708,7 +705,7 @@ fn tags(
     theme::section(ui, "Tags");
     let doc = &app.tags;
     if let Some(error) = &doc.error {
-        ui.text_colored(theme::ERROR, error);
+        states::failed(ui, "The map's tags could not be read", error);
         return;
     }
     if state.tag_world != doc.for_rev {
@@ -968,7 +965,7 @@ fn tag_node(
         && doc.layout(id).is_some_and(|layout| layout.size <= t.size)
     {
         if let Some(problem) = &panel.problem {
-            ui.text_colored(theme::ERROR, problem);
+            states::failed(ui, "The edit was not made", problem);
         }
         fields::panel_with_marks(
             ui,
@@ -1210,7 +1207,7 @@ fn field_row(
             let options: Vec<(i64, String)> = (0..=18).map(|v| (v, text(v))).collect();
             let r = search_combo(ui, &id("flagtype"), &text(x), x, &options, state)
                 .map(|v| FieldEdit::Set(Value::Int(v)));
-            ui.set_item_tooltip("Unidentified flag types are shown by their raw value.");
+            ui.set_item_tooltip("Unidentified flag types are shown by their raw value");
             r
         }
         (_, Value::Int(mut x)) => {
@@ -1233,9 +1230,9 @@ fn field_row(
                 .then_some(FieldEdit::Set(Value::Int(x)));
             match (f.name, kind) {
                 ("respawn time", _) => ui.set_item_tooltip("0: the collection's default"),
-                ("team", BlockKind::NetgameFlags) => ui.set_item_tooltip("Team 8 is neutral."),
+                ("team", BlockKind::NetgameFlags) => ui.set_item_tooltip("Team 8 is neutral"),
                 ("identifier", BlockKind::NetgameFlags) => {
-                    ui.set_item_tooltip("Teleporter channel or territory index.")
+                    ui.set_item_tooltip("Teleporter channel or territory index")
                 }
                 _ => {}
             }

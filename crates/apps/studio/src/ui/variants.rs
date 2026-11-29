@@ -13,6 +13,8 @@ use variants::record::{self, Kind};
 use variants::{GameType, GameVariant, SettingId, VariantEditor};
 
 use crate::app::{Action, App, rules_edit};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 
 /// Which script a record names, and the editor's open script it may be:
@@ -87,8 +89,10 @@ fn label_of(v: &GameVariant) -> String {
 
 /// The list: New, then the saves, then the built-ins.
 pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mut Vec<Action>) {
+    if !states::panel(ui, app, Panel::VariantList) {
+        return;
+    }
     let Some(e) = app.variants.as_ref() else {
-        ui.text_disabled("Loading the variant settings...");
         return;
     };
     ui.set_next_item_width(140.0);
@@ -123,15 +127,14 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
         }
     }
     ui.set_item_tooltip(
-        "A new variant of a game type script: its settings and option defaults, as the \
-         game's list would make it",
+        "A new variant of a game type script, with its settings and option defaults",
     );
     ui.separator();
     let open = e.origin().cloned();
     theme::panel_body(ui, "##variant-list", || {
         heading(ui, fonts, "Saved");
         if e.saved().is_empty() {
-            ui.text_disabled("No saved variants.");
+            states::empty(ui, "No saved variants: Save lists one here");
         }
         for (i, s) in e.saved().iter().enumerate() {
             let origin = Origin::Saved(s.dir.clone());
@@ -149,7 +152,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
         ui.spacing();
         heading(ui, fonts, "Built-in");
         if e.builtins().is_empty() {
-            ui.text_disabled("None (no disc).");
+            states::empty(ui, "No built-in variants: they are read from a disc");
         }
         for (i, v) in e.builtins().iter().enumerate() {
             let origin = Origin::Builtin(i);
@@ -171,11 +174,13 @@ fn heading(ui: &Ui, fonts: &Fonts, text: &str) {
 
 /// The open variant: its name, then each settings page.
 pub fn settings(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mut Vec<Action>) {
+    if !states::panel(ui, app, Panel::VariantSettings) {
+        return;
+    }
     let Some(e) = app.variants.as_ref() else {
         return;
     };
     let Some(v) = e.current() else {
-        ui.text_disabled("Pick a variant on the left, or make a new one.");
         return;
     };
     let read_only = e.is_read_only();
@@ -347,7 +352,7 @@ fn script_section(ui: &Ui, prefix: [u8; 8], view: Option<&ScriptView>, actions: 
         } else {
             o.description.as_str()
         };
-        ui.set_item_tooltip(format!("{help}\n\nDefault: {}", o.text(o.default)));
+        ui.set_item_tooltip(format!("{help} (default: {})", o.text(o.default)));
         if o.quick {
             ui.same_line();
             ui.text_disabled(icon::FLAG);
@@ -499,8 +504,7 @@ fn more_options(ui: &Ui, v: &GameVariant) -> Option<Action> {
     ui.align_text_to_frame_padding();
     ui.text("Unlimited grenades");
     ui.set_item_tooltip(
-        "Grenades never run out: everyone keeps at least four of each. \
-         The host tops them up (not on System Link).",
+        "Grenades never run out: everyone keeps at least four of each",
     );
     ui.table_next_column();
     let mut on = now.unlimited_grenades;
@@ -576,8 +580,7 @@ fn team_count_row(ui: &Ui, v: &GameVariant) -> Option<i32> {
     ui.align_text_to_frame_padding();
     ui.text("Team count");
     ui.set_item_tooltip(
-        "How many teams a team game makes, at most the map's. The game's \
-         own editor has no row for it. Played by every build.",
+        "How many teams a team game makes, at most the map's",
     );
     ui.table_next_column();
     ui.set_next_item_width(-1.0);
@@ -642,7 +645,7 @@ fn setting_row(
         .get(id)
         .map(|d| e.value_text(id, d))
         .unwrap_or_default();
-    ui.set_item_tooltip(format!("{help}\n\nDefault: {default_text}"));
+    ui.set_item_tooltip(format!("{help} (default: {default_text})"));
     if quick {
         ui.same_line();
         ui.text_disabled(icon::FLAG);
@@ -708,6 +711,9 @@ pub fn inspector(
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
+    if !states::panel(ui, app, Panel::VariantInspector) {
+        return;
+    }
     let Some(e) = app.variants.as_ref() else {
         return;
     };

@@ -176,7 +176,7 @@ impl Cx<'_, '_> {
             ui.open_popup("##elements");
         }
         if ui.is_item_hovered() {
-            ui.set_item_tooltip("The element shown. Click to pick another.");
+            ui.set_item_tooltip("The element shown: click to pick another");
         }
         let mut picked = None;
         if let Some(_popup) = ui.begin_popup("##elements") {

@@ -16,6 +16,8 @@ use crate::fields::{self, PanelState};
 use crate::play::issues::IssueIndex;
 use crate::play::pair::Request;
 use super::inspector;
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 use crate::ui::map_list::{self, MapListUi};
 use crate::viewport::Gpu;
@@ -114,9 +116,7 @@ pub fn tree(ui: &Ui, app: &App, st: &mut TagsUi, _fonts: &Fonts, actions: &mut V
         edited_scenario: scenario.filter(|s| s.is_modified()).map(|s| s.tag),
     };
     st.browser.draw(ui, app, &view, actions);
-    if let Some(e) = &doc.error {
-        ui.text_wrapped(format!("The map's tags could not be read: {e}"));
-    }
+    states::panel(ui, app, Panel::Tags);
     if scenario.is_none() || !app.disc.query.is_empty() || app.disc.values.is_some() {
         return;
     }
@@ -126,7 +126,7 @@ pub fn tree(ui: &Ui, app: &App, st: &mut TagsUi, _fonts: &Fonts, actions: &mut V
             scenario_rows(ui, &view, tree, &mut st.scenario.opened, actions);
             if let Some(_section) = ui.tree_node_config("##unreachable-tags").label("Not reachable from the scenario").push() {
                 if tree.incomplete {
-                    ui.text_disabled("The scenario reference walk is incomplete.");
+                    states::stale_line(ui, "Not listed: the walk from the scenario did not finish");
                 } else {
                     tag_rows(ui, &view, &tree.unreachable, actions);
                 }
@@ -320,7 +320,7 @@ fn scenario_rows(
             view.select(t.id, row.placements.as_deref(), actions);
         }
         if issue.is_none() && row.via.is_some() {
-            ui.set_item_tooltip("See the reference in About this tag.");
+            ui.set_item_tooltip("See the reference in About this tag");
         }
         if indent > 0.0 {
             ui.unindent_by(indent);
@@ -344,7 +344,7 @@ pub fn fields(
 ) {
     let doc = app.shown_tags();
     let Some(id) = doc.selected else {
-        ui.text_disabled("Select a tag to inspect its fields.");
+        states::panel(ui, app, Panel::Inspector);
         if app.browsing().is_none() && doc.is_open() {
             import_button(ui, None, dialogs, actions);
         }
@@ -416,12 +416,14 @@ pub fn fields(
         }
         return;
     }
-    if let Some(p) = &st.panel.problem {
-        ui.text_colored(theme::ERROR, p);
-        ui.same_line();
-        if ui.small_button("ok##problem") {
-            st.panel.problem = None;
-        }
+    if let Some(p) = &st.panel.problem
+        && states::error_action(
+            ui,
+            &crate::app::panel_state::Failure::new("The edit was not made", p),
+            "OK",
+        )
+    {
+        st.panel.problem = None;
     }
     ui.separator();
     // A group with tag views has a tab bar: Fields, then its views.
@@ -730,13 +732,13 @@ fn io_bar(
                 },
             });
         }
-        ui.set_item_tooltip("Save this tag as a tag bundle.");
+        ui.set_item_tooltip("Save this tag as a tag bundle");
         ui.same_line();
         ui.checkbox("references##tag-export-deps", &mut st.export_dependencies);
-        ui.set_item_tooltip("Include referenced tags.");
+        ui.set_item_tooltip("Include referenced tags");
         ui.same_line();
         ui.checkbox("resources##tag-export-raw", &mut st.export_resources);
-        ui.set_item_tooltip("Include resource bytes.");
+        ui.set_item_tooltip("Include resource bytes");
     }
     if app.browsing().is_none() && t.access == Access::Edit {
         ui.same_line();
@@ -761,8 +763,8 @@ fn import_button(ui: &Ui, target: Option<TagId>, dialogs: bool, actions: &mut Ve
         });
     }
     ui.set_item_tooltip(match target {
-        Some(_) => "Replace this tag from a bundle.",
-        None => "Replace matching tags from a bundle.",
+        Some(_) => "Replace this tag from a bundle",
+        None => "Replace matching tags from a bundle",
     });
 }
 
@@ -852,7 +854,7 @@ fn data(
         ));
     }
     if data.len() > RESOURCES_SHOWN || raw.len() > RESOURCES_SHOWN || res["truncated"] == true {
-        ui.text_disabled("(more not listed: tag.resources has them all)");
+        ui.text_disabled("More are not listed here");
     }
     ui.separator();
 }
@@ -872,7 +874,7 @@ pub fn hex(
 ) {
     let doc = app.shown_tags();
     let Some(id) = doc.selected else {
-        ui.text_disabled("No tag selected.");
+        states::panel(ui, app, Panel::Bytes);
         return;
     };
     if let Some(t) = doc.tag(id)
@@ -949,7 +951,7 @@ fn field_details(
     else {
         return;
     };
-    ui.text_disabled(format!("Path for tag.set: {}", r.path));
+    ui.text_disabled(format!("Field path: {}", r.path));
     ui.text_disabled(format!(
         "Offset +{:#x}, {width} bytes, {}",
         f.offset,
