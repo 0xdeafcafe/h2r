@@ -1,8 +1,9 @@
 //! The guest's Direct3D entries with no device behind them
 //! (docs/graphics/d3d-entries.md).
 //!
-//! Every entry the retail D3D library exposes to game code (88 of them) is
-//! overridden, and [`answer`] says how each one answers. A gap panics with
+//! Every entry the retail D3D library exposes to game code (88 of them) and
+//! its static initialiser is overridden, and [`answer`] says how each one
+//! answers. A gap panics with
 //! its name and caller; an entry is answered only while a guest caller
 //! that is not Rust yet reaches it:
 //!
@@ -16,6 +17,9 @@
 //! - **State setters**: the `SetRenderState_*` and `SetTextureState_*`
 //!   entries store their value in the guest's own state arrays, which the
 //!   guest draw code reads back, and push nothing ([`crate::device_state`]).
+//! - **The static initialiser** `0x3f76e0`, which the CRT's initialiser
+//!   table calls before the title runs: its constants are stored
+//!   ([`device_defaults`]).
 //! - **`D3DDevice_SetPalette`**: the scene reset `0x15b70`, the lightmap
 //!   bind `0x15c90` and `0x445d0` still call it.
 //! - **Gaps**: every other entry. `Swap` is a gap: the frame step seals
@@ -87,6 +91,7 @@ pub const ENTRIES: &[(u32, &str, &str)] = &[
     (0x003f7330, "D3DDevice_SetVertexShaderConstantNotInlineFast", "ECX = Register + 96, EDX = pConstantData, [esp+4] = DWORD count (pushed in batches of 16); ret 4"),
     (0x003f7410, "D3DDevice_SetVertexShaderConstantNotInline", "EBX = Register + 96, EDX = pConstantData, EAX = DWORD count; shadows at 0x407738 unless device flag 0x10, then NotInlineFast; ret"),
     (0x003f7440, "D3DDevice_SetVertexShaderInput", "stdcall(Handle, StreamCount, pStreamInputs); ret 0xC"),
+    (0x003f76e0, "D3D static initialiser (0x3f76e0)", "no args; stores the device defaults at 0x48004c..0x4800ac; ret"),
     (0x003f77c0, "D3DDevice_Reset", "EBX = pPresentationParameters"),
     (0x003f7870, "D3DDevice_SetRenderTarget", "stdcall(pRenderTarget, pNewZStencil); ret 8"),
     (0x003f7b30, "D3DDevice_SetRenderTarget (same size, 0x3f7b30)", "[esp+4] = pRenderTarget, EBX = pNewZStencil; ret 4"),
@@ -139,7 +144,50 @@ enum Answer {
     SetFence,
     /// A state setter's store ([`device_state::set`]).
     State(device_state::Setter),
+    /// The CRT initialiser `0x3f76e0` ([`device_defaults`]).
+    DeviceDefaults,
     Gap,
+}
+
+/// The constants the D3D static initialiser `0x3f76e0` stores in its
+/// defaults block at `0x48004c`, in the order its body stores them (the
+/// block's own meaning is the library's; nothing here reads it).
+const DEVICE_DEFAULTS: [(u32, u32); 24] = [
+    (0x0048_006c, 4),
+    (0x0048_0070, 4),
+    (0x0048_0080, 4),
+    (0x0048_008c, 0xffff),
+    (0x0048_0090, 0xffff),
+    (0x0048_004c, 0xccbe_bc20),
+    (0x0048_0050, 0xccbe_bc20),
+    (0x0048_0054, 0x4cbe_bc20),
+    (0x0048_0058, 0x4cbe_bc20),
+    (0x0048_005c, 0),
+    (0x0048_0060, 0xff),
+    (0x0048_0064, 0x0008_0004),
+    (0x0048_0068, 0x00ff_ffff),
+    (0x0048_0074, 0xbb),
+    (0x0048_0078, 8),
+    (0x0048_007c, 0),
+    (0x0048_0084, 0),
+    (0x0048_0088, 0x4280_0000),
+    (0x0048_0094, 0x10),
+    (0x0048_0098, 0xff),
+    (0x0048_009c, 0xffff_0101),
+    (0x0048_00a0, 0x60),
+    (0x0048_00a4, 0xffff_0101),
+    (0x0048_00a8, 0x3f80_0000),
+];
+
+/// `0x3f76e0`: the stores, then EAX = `0xffff0101`, ECX = 0, EDX = `0xff`.
+fn device_defaults(cpu: &mut CpuAbi, mem: &mut runtime::Guest) -> Result<(), GuestFault> {
+    for (addr, value) in DEVICE_DEFAULTS {
+        mem.set_u32(addr, value)?;
+    }
+    cpu.eax = 0xffff_0101;
+    cpu.ecx = 0;
+    cpu.edx = 0xff;
+    Ok(())
 }
 
 fn answer(addr: u32) -> Answer {
@@ -160,6 +208,9 @@ fn answer(addr: u32) -> Answer {
         // palette cache (`0x484dc0`,
         // `game::native_targets_glue::stage_palette_header`), never D3D's.
         0x003f_84d0 => Answer::Return { eax: None, cleanup: 4 },
+        // The CRT initialiser table calls it (`0x2d1d0b`) before the title
+        // runs; it stores constants and nothing else.
+        0x003f_76e0 => Answer::DeviceDefaults,
         _ => Answer::Gap,
     }
 }
@@ -195,6 +246,10 @@ fn call(
         Answer::Return { eax, cleanup } => (eax, cleanup),
         Answer::SetFence => (Some(FENCE.fetch_add(1, Ordering::Relaxed).wrapping_add(1)), 4),
         Answer::State(s) => (None, device_state::set(s, cpu, &mut mem)?),
+        Answer::DeviceDefaults => {
+            device_defaults(cpu, &mut mem)?;
+            (None, 0)
+        }
         Answer::Gap => {
             let caller = mem.u32(cpu.esp).unwrap_or(0);
             // Words on the guest stack that fall in the image's code: the
@@ -224,7 +279,7 @@ mod tests {
         let mut addrs: Vec<u32> = ENTRIES.iter().map(|e| e.0).collect();
         addrs.sort_unstable();
         addrs.dedup();
-        assert_eq!(addrs.len(), 88);
+        assert_eq!(addrs.len(), 89);
     }
 
     fn named(name: &str) -> Answer {
@@ -299,7 +354,7 @@ mod tests {
     #[test]
     fn the_rest_are_named_gaps() {
         let gaps: Vec<&str> = ENTRIES.iter().filter(|e| answer(e.0) == Answer::Gap).map(|e| e.1).collect();
-        assert_eq!(gaps.len(), 88 - 34 - 6, "{gaps:?}");
+        assert_eq!(gaps.len(), 89 - 34 - 7, "{gaps:?}");
         for name in [
             "D3DDevice_Swap",
             "D3DResource_AddRef",

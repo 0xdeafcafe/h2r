@@ -74,6 +74,15 @@ XGetDevices and XInputPoll remain unbound adapters until an address is verified.
 | `002d6031`, `002d6004` | Power-down init/reset | Native application policy disables the SMC timer/DPC. Install/remove both hooks in one dispatch-table edit using POWER_DOWN_OVERRIDES. |
 | `002d07f2` | XLaunchNewImageA | A successful title transition must stop/reload the host runner; a kernel wrapper alone cannot arrange that transition. |
 
+`register::STATICS` also answers XPP's three static initialisers, which the
+CRT's initialiser table calls before the title runs: `0x0040a04a` copies the
+kernel import slot at `0x411688` into the device-type callback slots
+`0x4087ec..0x408820`, and `0x0041130f` and `0x0041133f` fill four voice-object
+records each (at `0x4842b8` and `0x484328`, stride `0x1c`) with the vtable
+`0x417544` and zeros. With the input overrides above they are what the lift
+reads as the host's answers for the XPP section
+([lift-pruning.md](../lifter/lift-pruning.md), "Library cuts").
+
 By default no save or config replacement is retained (the opt-in native save
 games below are the exception). This removes SaveRecord,
 Disposition, DiskSpace, save cursors, Rust metadata packing, and the duplicate

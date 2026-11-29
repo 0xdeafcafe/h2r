@@ -1154,7 +1154,7 @@ pub(crate) fn register_late_for_profile(
 
 mod declared;
 mod profiles;
-pub use profiles::{check_pruned, lift_replaced, replaced_entries};
+pub use profiles::{HostAnswers, check_host_answers, check_pruned, host_answers, lift_replaced, replaced_entries};
 
 #[cfg(test)]
 pub(crate) mod tests;

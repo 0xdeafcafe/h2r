@@ -239,15 +239,33 @@ flowchart TD
   entry into it is answered when it is a replaced entry (a Rust hook stands
   in) or is named in the `declared` set. Calls to answered entries stop at
   the cut as they do for any replaced function.
-- `declared` is `Replaced::declared`, built by
-  `boot::registration::declared` (`crates/apps/boot/src/registration/declared.rs`):
-  every `live_hle::entries::ENTRIES` address, which `live_hle::register`
-  answers with a runtime override, and the words that are no entry
-  (`.XTLID` table words, numbers in data that equal an instruction address).
-  A declared entry is answered only while its own library is cut; in a
+- The `declared` set is `Replaced::declared`, which boot fills from the host
+  (`boot::registration::host_answers`): the Bink API and its DirectSound
+  callback (`bink_hle::addr`, answered in skip mode and playback mode alike),
+  the D3D entries (`render_bridge::guest_entries::ENTRIES`), XAPI's input
+  overrides and XPP static initialisers (`xapi::register`), the Live
+  entries (`live_hle::entries::ENTRIES`, which `live_hle::register` answers
+  only with Live on) with the `.XTLID` and coincident data words of XOnline
+  and XNet (`crates/apps/boot/src/registration/declared.rs`), and the words of
+  data that equal a library address and are no pointer (`LIBRARY_DATA_WORDS`,
+  each with where it lies). An entry outside every library is ignored. Each
+  root's feature is `host:` and its layer; the pruned table lists the ones
+  the lift cut, and boot refuses a switch that leaves a layer out
+  (`--no-bink`, `--no-d3d`, `--no-xapi`) while one of its entries is cut.
+  A declared entry that is reached anyway stops with `Event::Pruned`.
+- A data section only one library owns (`Library::data`: `BINKDATA`) holds its
+  own pointers whatever gaps its tables have: a stored word in it that lands
+  in the library is no root while no code outside the library names an
+  address in the section and no data outside it points in
+  (`Node::data_addrs`, `Graph::data_pointers`).
+- A stored word found only in a metadata section (`prune::METADATA_SECTIONS`:
+  `DOLBY`, `DSPImage`, `$$XTIMAGE`, `$$XSIMAGE`, `.XTLID`) that lands in a cut
+  library is no root (`Graph::blob_only`): those sections hold tables of
+  numbers, images and the XDK's library-ID table, not code pointers.
+- A declared entry is answered only while its own library is cut; in a
   library that stays it is lifted like any other function. A cut of XOnline
-  or XNet is valid only where every boot profile installs the overrides:
-  with Live off, `live_hle::register` installs none.
+  or XNet is valid only where every boot profile installs the Live
+  overrides: with Live off, `live_hle::register` installs none.
 - A library's own vtable is a table of code pointers in a data section
   whose every word that lands in the library is named, by instruction
   displacements or immediates (`Node::data_refs`), only by functions of
@@ -266,7 +284,9 @@ flowchart TD
   table as `range` rows with root 0. `H2_LIFT_PRUNE=0` lifts all of it.
 
 `h2 analyze --prune-report --replaced FILE --libraries [--declared FILE]`
-prints the audit after the usual report: a `library` row per library (name,
+(the declared list is what the ignored boot test
+`the_declared_list_is_written_for_the_prune_report` writes to
+`H2_DECLARED_OUT`) prints the audit after the usual report: a `library` row per library (name,
 `cut` or `kept`, functions, bytes, inbound count) and an `inbound` row per
 entry that keeps a library (library, entry, kind `stored`, `extra`, `edge`
 or `held`, the address, the caller or `-`). The `--replaced` list is the

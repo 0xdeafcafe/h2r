@@ -38,6 +38,10 @@ pub struct Node {
     /// table of code pointers (a vtable, a handler table). [`keep_libraries`]
     /// uses it to tell a library's own vtables from shared tables.
     pub data_refs: BTreeSet<u32>,
+    /// Addresses the function's instructions hold that lie in a data
+    /// section, whatever sits there: [`keep_libraries`] uses it to tell a
+    /// library's own data section from one other code reads.
+    pub data_addrs: BTreeSet<u32>,
     /// Bytes of code in the function's CFG.
     pub bytes: u32,
 }
@@ -66,7 +70,22 @@ pub struct Graph {
     /// pointer to a table of code pointers, held by data (a static object's
     /// vtable pointer).
     pub data_pointed: BTreeSet<u32>,
+    /// `[start, end)` of each data (non-code) section.
+    pub data_ranges: Vec<(u32, u32)>,
+    /// Aligned words outside the metadata sections that hold the location of
+    /// a [`Self::stored_at`] word, as (location, value): who points at a
+    /// table slot, so whether a library's own data section is shared.
+    pub data_pointers: Vec<(u32, u32)>,
+    /// Stored code addresses found only in [`METADATA_SECTIONS`]: blobs and
+    /// build tables, never code-pointer tables.
+    pub blob_only: BTreeSet<u32>,
 }
+
+/// Data sections that hold no code pointers: the Dolby encoder's tables, the
+/// DSP images, the title and save images, and the XDK's library-ID table
+/// (which only the debugger reads). A word there that equals a code address
+/// is a coincidence of the data or a build record, not a vtable.
+pub const METADATA_SECTIONS: &[&str] = &["DOLBY", "DSPImage", "$$XTIMAGE", "$$XSIMAGE", ".XTLID"];
 
 /// Why a function is left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,9 +159,12 @@ impl Graph {
     /// The graph of every function `analysis` found in `xbe`.
     pub fn build(xbe: &Xbe, analysis: &Analysis) -> Self {
         let builder = CfgBuilder::new(analysis, xbe);
-        let mut g = Graph::default();
+        let mut g = Graph {
+            data_ranges: xbe.sections.iter().filter(|s| !is_code_section(s)).map(|s| (s.va, s.va.wrapping_add(s.vsize))).collect(),
+            ..Graph::default()
+        };
         for (&entry, f) in &analysis.functions {
-            let mut node = Node { source: f.source, targets: BTreeSet::new(), refs: BTreeSet::new(), data_refs: BTreeSet::new(), bytes: 0 };
+            let mut node = Node { source: f.source, targets: BTreeSet::new(), refs: BTreeSet::new(), data_refs: BTreeSet::new(), data_addrs: BTreeSet::new(), bytes: 0 };
             let Some(cfg) = builder.build(entry) else {
                 g.functions.insert(entry, node);
                 continue;
@@ -210,9 +232,35 @@ impl Graph {
                 }
             }
         }
+        // Stored values found only in metadata sections, and the data words
+        // that point into a data section.
+        let data_ranges = g.data_ranges.clone();
+        let in_data = |v: u32| data_ranges.iter().any(|&(a, b)| (a..b).contains(&v));
+        let mut in_blob: BTreeSet<u32> = BTreeSet::new();
+        let mut in_other: BTreeSet<u32> = BTreeSet::new();
+        for s in xbe.sections.iter().filter(|s| !is_code_section(s)) {
+            if let Ok(bytes) = xbe.section_bytes(s) {
+                let blob = METADATA_SECTIONS.contains(&s.name.as_str());
+                for (i, w) in bytes.as_chunks::<4>().0.iter().enumerate() {
+                    let v = u32::from_le_bytes(*w);
+                    if g.stored.contains(&v) {
+                        if blob {
+                            in_blob.insert(v);
+                        } else {
+                            in_other.insert(v);
+                        }
+                    }
+                    if !blob && g.stored_at.contains_key(&v) {
+                        g.data_pointers.push((s.va.wrapping_add(4 * i as u32), v));
+                    }
+                }
+            }
+        }
+        g.blob_only = in_blob.difference(&in_other).copied().collect();
         let mut functions = std::mem::take(&mut g.functions);
         for node in functions.values_mut() {
             let refs = std::mem::take(&mut node.refs);
+            node.data_addrs = refs.iter().copied().filter(|&v| in_data(v)).collect();
             node.data_refs = refs.iter().copied().filter(|v| g.stored_at.contains_key(v)).collect();
             node.refs = refs.into_iter().filter(|&v| lands(&mut g, v)).collect();
         }
@@ -241,19 +289,24 @@ pub fn keep_in(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u
 /// held address in a kept function still reaches in and keeps what it
 /// names. What is left of a cold range is dropped with no owner.
 pub fn keep_cold(graph: &Graph, replaced: &BTreeSet<u32>, extra_roots: &BTreeSet<u32>, cold: &[(u32, u32)]) -> Keep {
-    walk(graph, replaced, extra_roots, cold, &[])
+    walk(graph, replaced, extra_roots, cold, &[], &[])
 }
 
 /// The walk behind [`keep_cold`] and [`keep_libraries`]. `cut` ranges are
 /// cold ranges whose own vtables are no roots either: a stored word whose
 /// value lies in a cut range, and that only functions of that range name
 /// ([`Node::data_refs`]), is reached when one of them is kept instead.
+/// `own_data` pairs the ranges of each cut library with a data section it
+/// owns ([`Library::data`]); a stored word in one that lands in the library
+/// is the library's own whatever its table's gaps, unless code outside the
+/// library names the section or data outside it points in.
 fn walk(
     graph: &Graph,
     replaced: &BTreeSet<u32>,
     extra_roots: &BTreeSet<u32>,
     cold: &[(u32, u32)],
     cut: &[(u32, u32)],
+    own_data: &[(Vec<(u32, u32)>, (u32, u32))],
 ) -> Keep {
     let in_cut = |va: u32| cut.iter().position(|&(s, e)| (s..e).contains(&va));
     let in_cold = |va: u32| cold.iter().any(|&(s, e)| (s..e).contains(&va));
@@ -282,10 +335,28 @@ fn walk(
         for &p in &graph.data_pointed {
             mark(p, u32::MAX);
         }
+        // The words of the libraries' own data sections.
+        let mut data_own: BTreeSet<u32> = BTreeSet::new();
+        for (lib_ranges, data) in own_data {
+            let (data_start, data_end) = *data;
+            let in_lib = |va: u32| lib_ranges.iter().any(|&(s, e)| (s..e).contains(&va));
+            let in_data = |va: u32| (data_start..data_end).contains(&va);
+            let shared = graph.functions.iter().any(|(&f, n)| !in_lib(f) && n.data_addrs.iter().any(|&a| in_data(a)))
+                || graph.data_pointers.iter().any(|&(loc, v)| in_data(v) && !in_data(loc));
+            if shared {
+                continue;
+            }
+            for (&loc, &v) in graph.stored_at.range(data_start..data_end) {
+                if in_lib(v) {
+                    data_own.insert(loc);
+                }
+            }
+        }
         let mut not_own: BTreeSet<u32> = BTreeSet::new();
         for (&loc, &v) in &graph.stored_at {
             let Some(range) = in_cut(v) else { continue };
-            let own = holders.get(&loc).is_some_and(|hs| hs.iter().all(|&h| in_cut(h) == Some(range)));
+            let own = data_own.contains(&loc)
+                || holders.get(&loc).is_some_and(|hs| hs.iter().all(|&h| in_cut(h) == Some(range)));
             if own {
                 own_words.insert(loc);
             } else {
@@ -331,7 +402,9 @@ fn walk(
         .chain(graph
                 .stored
                 .iter()
-                .filter(|&&at| !in_cold(at) && !coincidental(at) && !own_values.contains(&at))
+                .filter(|&&at| {
+                    !in_cold(at) && !coincidental(at) && !own_values.contains(&at) && !(in_cut(at).is_some() && graph.blob_only.contains(&at))
+                })
                 .map(|&at| (at, Why::Stored { at })))
         // An extra root inside a body that no branch names (a hook's
         // resume site after a call) keeps the function that holds it.
@@ -419,6 +492,11 @@ pub struct Library {
     pub name: String,
     /// `[start, end)` of each code section.
     pub ranges: Vec<(u32, u32)>,
+    /// `[start, end)` of each data section only this library owns (Bink's
+    /// `BINKDATA`). When no other code names an address in one and no data
+    /// outside it points into it, a stored word in it that lands in the
+    /// library is the library's own pointer, whatever gaps its tables have.
+    pub data: Vec<(u32, u32)>,
 }
 
 /// The libraries and the XBE code sections each is made of.
@@ -431,6 +509,9 @@ const LIBRARIES: &[(&str, &[&str], &str)] = &[
     ("DirectSound", &["DSOUND"], ""),
     ("XPP", &["XPP"], ""),
 ];
+
+/// The data sections only one library owns, by library name.
+const LIBRARY_DATA: &[(&str, &str)] = &[("Bink", "BINKDATA")];
 
 /// The libraries `xbe` carries, from its section table: a code section is
 /// a library's by exact name, or by prefix for Bink's several. Libraries
@@ -446,7 +527,13 @@ pub fn libraries(xbe: &Xbe) -> Vec<Library> {
                 .filter(|s| exact.contains(&s.name.as_str()) || (!prefix.is_empty() && s.name.starts_with(prefix)))
                 .map(|s| (s.va, s.va.wrapping_add(s.vsize)))
                 .collect();
-            (!ranges.is_empty()).then(|| Library { name: name.to_owned(), ranges })
+            let data: Vec<(u32, u32)> = LIBRARY_DATA
+                .iter()
+                .filter(|(lib, _)| *lib == name)
+                .flat_map(|(_, section)| xbe.sections.iter().filter(move |s| s.name == *section))
+                .map(|s| (s.va, s.va.wrapping_add(s.vsize)))
+                .collect();
+            (!ranges.is_empty()).then(|| Library { name: name.to_owned(), ranges, data })
         })
         .collect()
 }
@@ -511,11 +598,20 @@ pub fn keep_libraries(
     let ranges_of = |hot: &BTreeSet<usize>| -> Vec<(u32, u32)> {
         libs.iter().enumerate().filter(|(i, _)| !hot.contains(i)).flat_map(|(_, l)| l.ranges.iter().copied()).collect()
     };
+    // The data sections of the libraries that are cut (not in `hot`, or
+    // `also`), with the library's ranges.
+    let data_of = |hot: &BTreeSet<usize>, also: Option<usize>| -> Vec<(Vec<(u32, u32)>, (u32, u32))> {
+        libs.iter()
+            .enumerate()
+            .filter(|(i, _)| !hot.contains(i) || Some(*i) == also)
+            .flat_map(|(_, l)| l.data.iter().map(move |&d| (l.ranges.clone(), d)))
+            .collect()
+    };
     let in_lib = |l: &Library, va: u32| l.ranges.iter().any(|&(s, e)| (s..e).contains(&va));
     // Libraries that stay: a kept function in a cut library means an
     // unanswered entry. Hot only grows, so this ends.
     let mut hot: BTreeSet<usize> = BTreeSet::new();
-    let mut keep = walk(graph, &answered_in(&ranges_of(&hot)), extra_roots, cold, &ranges_of(&hot));
+    let mut keep = walk(graph, &answered_in(&ranges_of(&hot)), extra_roots, cold, &ranges_of(&hot), &data_of(&hot, None));
     loop {
         let more: Vec<usize> = libs
             .iter()
@@ -527,7 +623,7 @@ pub fn keep_libraries(
             break;
         }
         hot.extend(more);
-        keep = walk(graph, &answered_in(&ranges_of(&hot)), extra_roots, cold, &ranges_of(&hot));
+        keep = walk(graph, &answered_in(&ranges_of(&hot)), extra_roots, cold, &ranges_of(&hot), &data_of(&hot, None));
     }
     let audit = libs
         .iter()
@@ -541,7 +637,7 @@ pub fn keep_libraries(
                 // beside the libraries that are cut.
                 let mut cut = ranges_of(&hot);
                 cut.extend(l.ranges.iter().copied());
-                let k = walk(graph, &answered_in(&cut), extra_roots, cold, &cut);
+                let k = walk(graph, &answered_in(&cut), extra_roots, cold, &cut, &data_of(&hot, Some(i)));
                 for &e in k.kept.iter().filter(|&&e| in_lib(l, e)) {
                     let why = k.why[&e];
                     let outside = match why {
@@ -734,7 +830,7 @@ mod tests {
     use super::*;
 
     fn node(source: Source, targets: &[u32]) -> Node {
-        Node { source, targets: targets.iter().copied().collect(), refs: BTreeSet::new(), data_refs: BTreeSet::new(), bytes: 16 }
+        Node { source, targets: targets.iter().copied().collect(), refs: BTreeSet::new(), data_refs: BTreeSet::new(), data_addrs: BTreeSet::new(), bytes: 16 }
     }
 
     /// entry 0x1000 calls 0x2000 (replaced) and 0x3000. 0x2000 calls
@@ -1060,7 +1156,7 @@ mod tests {
         g.functions.insert(0xc000, node(Source::Call, &[]));
         g.stored = set(&[0x8200, 0x8300]);
         g.stored_at = BTreeMap::from([(0xa000, 0x8200), (0xa004, 0x8300)]);
-        let libs = vec![Library { name: "L".into(), ranges: vec![(0x8000, 0x9000), (0xc000, 0xd000)] }];
+        let libs = vec![Library { name: "L".into(), ranges: vec![(0x8000, 0x9000), (0xc000, 0xd000)], data: vec![] }];
         (g, libs)
     }
 
@@ -1123,11 +1219,11 @@ mod tests {
     fn a_kept_holder_reaches_the_vtable() {
         let (mut g, libs) = lib_graph();
         g.functions.get_mut(&0x1000).unwrap().targets.insert(0x8400);
-        let k = walk(&g, &set(&[0x8000]), &set(&[]), &[], &libs[0].ranges);
+        let k = walk(&g, &set(&[0x8000]), &set(&[]), &[], &libs[0].ranges, &[]);
         assert_eq!(k.kept, set(&[0x1000, 0x8400, 0x8200, 0x8300, 0xc000]));
         assert!(matches!(k.why[&0x8200], Why::Held { caller: 0x8400, at: 0x8200 }));
         // Without a kept holder the vtable is dropped.
-        let k = walk(&g, &set(&[0x8000, 0x8400]), &set(&[]), &[], &libs[0].ranges);
+        let k = walk(&g, &set(&[0x8000, 0x8400]), &set(&[]), &[], &libs[0].ranges, &[]);
         assert_eq!(k.kept, set(&[0x1000]));
     }
 
@@ -1167,7 +1263,7 @@ mod tests {
         g.functions.insert(0x20000, node(Source::GapScan, &[]));
         g.functions.insert(0x20100, node(Source::Call, &[]));
         g.functions.get_mut(&0x20000).unwrap().targets.insert(0x20100);
-        libs.push(Library { name: "M".into(), ranges: vec![(0x20000, 0x21000)] });
+        libs.push(Library { name: "M".into(), ranges: vec![(0x20000, 0x21000)], data: vec![] });
         g.functions.get_mut(&0x1000).unwrap().targets.insert(0x8400);
         let c = cut(&g, &libs, &[0x8000]);
         assert!(!c.audit[0].cut && c.audit[1].cut);
@@ -1180,11 +1276,64 @@ mod tests {
         let (mut g, mut libs) = lib_graph();
         g.functions.insert(0x20000, node(Source::Call, &[]));
         g.functions.get_mut(&0x8300).unwrap().targets.insert(0x20000);
-        libs.push(Library { name: "M".into(), ranges: vec![(0x20000, 0x21000)] });
+        libs.push(Library { name: "M".into(), ranges: vec![(0x20000, 0x21000)], data: vec![] });
         g.functions.get_mut(&0x1000).unwrap().targets.insert(0x8400);
         let c = cut(&g, &libs, &[0x8000]);
         assert!(!c.audit[0].cut && !c.audit[1].cut);
         assert_eq!(c.audit[1].inbound[0].entry, 0x20000);
+    }
+
+    /// Library `[0x8000, 0x9000)` with its own data section
+    /// `[0xb000, 0xb100)`. The entry 0x1000 calls 0x8000; 0x8200 is a
+    /// blitter only a word at 0xb010, in a gap-ridden table of that
+    /// section, names.
+    fn lib_data_graph() -> (Graph, Vec<Library>) {
+        let mut g = Graph::default();
+        g.functions.insert(0x1000, node(Source::Entry, &[0x8000]));
+        g.functions.insert(0x8000, node(Source::Call, &[]));
+        g.functions.insert(0x8200, node(Source::DataPointer, &[]));
+        g.stored = set(&[0x8200]);
+        g.stored_at = BTreeMap::from([(0xb010, 0x8200)]);
+        let libs = vec![Library { name: "L".into(), ranges: vec![(0x8000, 0x9000)], data: vec![(0xb000, 0xb100)] }];
+        (g, libs)
+    }
+
+    /// A word in the library's own data section is its own pointer: nothing
+    /// outside names the section, so the library is dropped whole.
+    #[test]
+    fn a_pointer_in_the_librarys_own_data_is_no_root() {
+        let (g, libs) = lib_data_graph();
+        let c = cut(&g, &libs, &[0x8000]);
+        assert!(c.audit[0].cut, "{:?}", c.audit[0]);
+        assert_eq!(c.keep.kept, set(&[0x1000]));
+    }
+
+    /// Code outside the library that names the section, or data outside it
+    /// that points in, makes the words shared: the library stays.
+    #[test]
+    fn a_shared_data_section_keeps_its_pointers_roots() {
+        let (mut g, libs) = lib_data_graph();
+        let mut user = node(Source::Call, &[]);
+        user.data_addrs.insert(0xb000);
+        g.functions.insert(0x2000, user);
+        g.functions.get_mut(&0x1000).unwrap().targets.insert(0x2000);
+        let c = cut(&g, &libs, &[0x8000]);
+        assert!(!c.audit[0].cut);
+        assert!(c.audit[0].inbound.iter().any(|i| i.entry == 0x8200 && matches!(i.why, Why::Stored { .. })));
+        let (mut g, libs) = lib_data_graph();
+        g.data_pointers.push((0xc000, 0xb010));
+        assert!(!cut(&g, &libs, &[0x8000]).audit[0].cut);
+    }
+
+    /// A code address found only in a metadata section is no root of a cut
+    /// library.
+    #[test]
+    fn a_blob_word_is_no_root_of_a_cut_library() {
+        let (mut g, mut libs) = lib_data_graph();
+        libs[0].data.clear();
+        assert!(!cut(&g, &libs, &[0x8000]).audit[0].cut);
+        g.blob_only.insert(0x8200);
+        assert!(cut(&g, &libs, &[0x8000]).audit[0].cut);
     }
 
     /// The same graph gives the same cut and audit.

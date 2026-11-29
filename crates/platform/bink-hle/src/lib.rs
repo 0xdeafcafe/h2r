@@ -203,15 +203,42 @@ pub fn register(dispatch: &mut Dispatch, hle: &Arc<BinkHle>) -> (Mode, Vec<Regis
     }
 }
 
-/// Only the wrapper-level skip stub.
+/// What each Bink API entry answers while no movie is open: address, name,
+/// EAX and the argument bytes the stdcall pops. The values are the playback
+/// overrides' with no stream (a failed `BinkOpen` is NULL; the wrapper never
+/// passes a handle on, since `ST_BINK` stays 0). The retail player is never
+/// run, so the lift leaves it out (docs/lifter/lift-pruning.md, "Library
+/// cuts").
+const NO_MOVIE_API: [(u32, &str, u32, u32); 10] = [
+    (addr::BINK_SET_SOUND_SYSTEM, "bink_hle::BinkSetSoundSystem (no movie)", 1, 8),
+    (addr::BINK_OPEN, "bink_hle::BinkOpen (no movie)", 0, 8),
+    (addr::BINK_WAIT, "bink_hle::BinkWait (no movie)", 0, 4),
+    (addr::BINK_SET_MIX_BINS, "bink_hle::BinkSetMixBins (no movie)", 1, 16),
+    (addr::BINK_SET_MIX_BIN_VOLUMES, "bink_hle::BinkSetMixBinVolumes (no movie)", 1, 20),
+    (addr::BINK_SET_MEMORY, "bink_hle::BinkSetMemory (no movie)", 0, 8),
+    (addr::BINK_COPY_TO_BUFFER, "bink_hle::BinkCopyToBuffer (no movie)", 0, 28),
+    (addr::BINK_DO_FRAME, "bink_hle::BinkDoFrame (no movie)", 0, 4),
+    (addr::BINK_NEXT_FRAME, "bink_hle::BinkNextFrame (no movie)", 0, 4),
+    (addr::BINK_CLOSE, "bink_hle::BinkClose (no movie)", 0, 4),
+];
+
+/// The wrapper-level skip stub, and the Bink API answered for no movie
+/// ([`NO_MOVIE_API`]): the wrapper's init still calls `BinkSetMemory`.
 pub fn register_skip(dispatch: &mut Dispatch, hle: &Arc<BinkHle>) -> Vec<Registered> {
     let h = Arc::clone(hle);
-    vec![install(
+    let mut out = vec![install(
         dispatch,
         addr::MOVIE_START,
         "bink_hle::movie_start_skip",
         move |cpu, ctx, _| h.skip_start(cpu, ctx),
-    )]
+    )];
+    for (entry, name, eax, cleanup) in NO_MOVIE_API {
+        out.push(install(dispatch, entry, name, move |cpu, ctx, _| {
+            cpu.eax = eax;
+            ctx.memory().ret(cpu, cleanup)
+        }));
+    }
+    out
 }
 
 #[cfg(feature = "playback")]
