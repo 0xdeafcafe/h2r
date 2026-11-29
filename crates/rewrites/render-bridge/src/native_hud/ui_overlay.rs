@@ -27,7 +27,7 @@ mod list;
 pub(super) mod model;
 pub(in crate::native_hud) mod text;
 
-pub use scene_extract::ui::{BUTTON_GLYPHS, Justify, TextLayout, UiText};
+pub use scene_extract::ui::{BUTTON_GLYPHS, Justify, TextLayout, UiGlyph, UiText};
 use std::cell::RefCell;
 
 use guest_layout::memory::GuestMemory;
@@ -580,7 +580,7 @@ pub fn run_part(frame: u32, run: usize, mem: &dyn GuestMemory) -> Result<Overlay
 
 /// Entry `ordinal` of the list at `frame` was left out: the guest state
 /// its draw writes, written in its place (a text or button's reveal
-/// cursor, `text::left_out`; a button's or list's screen id no screen tag
+/// cursor and lobby token state, `text::left_out`; a button's or list's screen id no screen tag
 /// has, which the screen lookup notes at `list::MISSED_SCREEN`). Other
 /// draws write none.
 pub fn left_out(mem: &mut dyn GuestMemory, frame: u32, ordinal: u32) {

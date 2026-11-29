@@ -440,7 +440,7 @@ pub fn white_tint(mem: &dyn GuestRead) -> Option<bool> {
 }
 
 /// `0x000142f0`'s blend for mode `mode` (0 or 1 here).
-fn blend(mem: &dyn GuestRead, mode: u32) -> Option<OverlayBlend> {
+pub(super) fn blend(mem: &dyn GuestRead, mode: u32) -> Option<OverlayBlend> {
     let entry = 4 * mode;
     Some(OverlayBlend::On {
         source: word(mem, at::BLEND_SOURCE + entry)?,
