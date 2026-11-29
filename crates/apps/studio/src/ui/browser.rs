@@ -411,7 +411,12 @@ pub fn draw(
 /// The row of a link view: the asset, the word it is grouped by and where
 /// the link was read from.
 fn browse_label(row: &assets::BrowseRow) -> String {
-    let mut text = format!("{}  [{}]", row.asset, row.role);
+    let mut text = match assets::AssetId::parse(&row.asset) {
+        Ok(assets::AssetId::Tag(key)) => format!("{}  [{}]  [{}]",
+            crate::app::tag_api::path_name(&key.path, key.group),
+            crate::app::kinds::group_id(key.group), row.role),
+        _ => format!("{}  [{}]", row.asset, row.role),
+    };
     if !row.via.is_empty() {
         text.push_str(&format!("  {}", row.via));
     }
@@ -665,19 +670,9 @@ fn glyph(row: &Value) -> &'static str {
 
 /// A row: the tag's path, the number of its variants and its badge.
 fn label(row: &Value) -> String {
-    let mut text = match row["root"].as_str() {
-        Some("tags") => format!(
-            "{}  {}  {}",
-            glyph(row),
-            row["path"].as_str().unwrap_or(""),
-            row["group"].as_str().unwrap_or("").trim()
-        ),
-        _ => format!(
-            "{}  {}",
-            glyph(row),
-            row["name"].as_str().unwrap_or(row["id"].as_str().unwrap_or(""))
-        ),
-    };
+    let name = row["name"].as_str().filter(|s| !s.trim().is_empty())
+        .or_else(|| row["kind"].as_str()).unwrap_or("Asset");
+    let mut text = format!("{}  {name}", glyph(row));
     let variants = row["variants"].as_array().map_or(0, Vec::len);
     if variants > 0 {
         text.push_str(&format!("  [{variants} variants]"));
@@ -708,6 +703,11 @@ fn row(
         ui.image(tex, thumb_size(w, h, ui.text_line_height()));
         ui.same_line();
     }
+    if let Some(group) = row["group"].as_str().filter(|_| tag) {
+        let code = tags::defs::parse_fourcc(group).map(crate::app::kinds::group_id);
+        theme::link_badge(ui, crate::play::LinkTone::View, code.as_deref().unwrap_or(group));
+        ui.same_line();
+    }
     let clicked = ui
         .selectable_config(format!("{}##browser-{asset}", label(row)))
         .selected(st.selected.as_deref() == Some(asset))
@@ -716,12 +716,12 @@ fn row(
         st.selected = Some(asset.to_owned());
     }
     if ui.is_item_hovered() {
-        tooltip(ui, row);
-        if let Some((tex, w, h)) = thumb {
-            // The picture at its own size, up to the thumbnail's edge.
-            ui.tooltip(|| {
-                ui.image(tex, [w as f32, h as f32]);
-            });
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::DELAY_NORMAL) {
+            if let Some((tex, w, h)) = thumb {
+                ui.tooltip(|| ui.image(tex, [w as f32, h as f32]));
+            } else {
+                tooltip(ui, row);
+            }
         }
         if ui.is_mouse_double_clicked(MouseButton::Left) {
             if tag {
@@ -778,16 +778,12 @@ fn item_map(app: &App, row: &Value) -> Option<String> {
 }
 
 fn tooltip(ui: &Ui, row: &Value) {
-    ui.tooltip(|| {
-        ui.text(row["asset"].as_str().unwrap_or(""));
-        if let Some(maps) = row["maps"].as_array().filter(|m| !m.is_empty()) {
-            let names: Vec<&str> = maps.iter().filter_map(Value::as_str).collect();
-            ui.text_disabled(format!("in {}", names.join(", ")));
-        }
-        if let Some(why) = row["why"].as_str().filter(|w| !w.is_empty()) {
-            ui.text_disabled(why);
-        }
-    });
+    if let Some(detail) = row["path"].as_str().or_else(|| row["why"].as_str()).filter(|s| !s.is_empty()) {
+        let mut chars = detail.lines().next().unwrap_or("").chars().rev();
+        let suffix: String = chars.by_ref().take(72).collect::<Vec<_>>().into_iter().rev().collect();
+        let detail = if chars.next().is_some() { format!("…{suffix}") } else { suffix };
+        ui.tooltip_text(detail);
+    }
 }
 
 /// One variant of a tag: the maps that hold it. A double-click opens the

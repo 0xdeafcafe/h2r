@@ -21,7 +21,7 @@ const TREE: MethodDef = def(
     m::TAG_TREE,
     "The open scenario's tag tree and the tags it cannot reach",
     r#"{"root?":"string (scenario)","depth?":"integer (references below palettes, default 3, max 8)"}"#,
-    r#"{"root":"{label,tag,group,name,placed,via,cycle,children:[row]}","unreachable":"[row]","incomplete":"boolean","truncated":"boolean"}"#,
+    r#"{"root":"{label,tag,group,name,display_name,placed,via,cycle,children:[row]}","unreachable":"[row]","incomplete":"boolean","truncated":"boolean"}"#,
     "{}",
 );
 
@@ -29,7 +29,7 @@ const REFS: MethodDef = def(
     m::TAG_REFS,
     "Direct links from a tag's fields or an aligned reference scan",
     r#"{"tag":"string|integer","limit?":"integer (default 500)"}"#,
-    r#"[{"to":"string","via":"string","found":"field|scan","path":"string","id":"string","group":"string|null","name":"string|null","missing?":"boolean"}]"#,
+    r#"[{"to":"string","via":"string","found":"field|scan","path":"string","id":"string","group":"string|null","name":"string|null","display_name":"string","missing?":"boolean"}]"#,
     r#"{"tag":"scnr"}"#,
 );
 
@@ -371,6 +371,7 @@ fn row_json(doc: &TagDoc, row: &Row) -> Value {
         "tag": row.tag.map(tag_id),
         "group": entry.map(|t| group_text(t.group)),
         "name": entry.map(|t| &t.name),
+        "display_name": row.tag.map(|id| tag_api::display_name(doc, id)),
         "placed": row.placements.as_ref().map(Vec::len),
         "via": row.via,
         "cycle": row.cycle,
@@ -429,6 +430,7 @@ fn refs_of(app: &mut App, p: &P, limit: usize) -> Result<Vec<Value>, RpcError> {
                 "id": to,
                 "group": target.map(|t| group_text(t.group)),
                 "name": target.map(|t| &t.name),
+                "display_name": tag_api::display_name(doc, link.tag),
             });
             if target.is_none() {
                 out["missing"] = json!(true);

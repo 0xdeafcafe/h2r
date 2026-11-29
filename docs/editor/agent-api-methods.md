@@ -566,13 +566,19 @@ Notes on some:
   Breadcrumbs begin with the placement when selected, followed by tags
   as `{tag,group,name}`. Back and forward restore the tag and field.
   At either end of history the call returns the current state.
+- **Disc catalogue.** `disc.search` applies a fuzzy query and grouping to the
+  Disc browser. `disc.values` searches the decoded fields of all source maps.
+  Both return map-qualified tags for `disc.open`. `disc.references` returns
+  incoming and outgoing links. `disc.unreferenced` scans for tags without
+  known incoming links. `disc.favourite` pins or unpins a tag, and
+  `disc.saved` lists favourites and recent visits. [Tag browsing](editor-tags.md)
 - **Other maps and tag bundles.** `tag.browse {"map": "shared"}` shows
   another map of the source in the Tags tool, read-only (`shared`,
   `single_player_shared`, `mainmenu`, any level); `tag.browse {}` goes
   back to the open map. `tag.list`, `tag.read`, `tag.set` (refused),
   `tag.resources` and `tag.export` then work on the browsed map;
   `tag.tree`, `tag.refs` and `tag.read {"raw": true}` use the open map.
-  `tag.list` searches like the Tags tool (`query`: words each in
+  `tag.list` searches the inspected map (`query`: words each in
   `group:name`; `path`: a folder) and marks each tag with `elsewhere`
   (the shared cache that has the data of a tag with none here) and, with
   `homes`, its raw pointers counted by file. `tag.resources` lists the

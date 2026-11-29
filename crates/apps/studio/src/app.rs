@@ -14,6 +14,10 @@ pub mod sound_mouth;
 pub mod bot_nav;
 pub mod ground;
 pub mod commands;
+pub mod disc;
+pub mod disc_search;
+pub mod disc_values;
+mod favourites;
 pub(crate) mod convert;
 pub(crate) mod new_map;
 pub mod hud;
@@ -502,6 +506,7 @@ pub enum Action {
     /// Show another map of the source in the Tags tool, read-only (a
     /// shared cache), or (`None`) the open map again.
     BrowseTags(Option<String>),
+    Disc(disc::DiscAction),
     /// Decode a bitmap tag of the map the Tags tool shows for its preview.
     TagPreview(map::TagId),
     /// Write tags of the map the Tags tool shows as a tag bundle: to
@@ -735,6 +740,9 @@ pub struct App {
     pub pairing: crate::play::pair::Bridge,
     /// The tag editor's document over the open map.
     pub tags: TagDoc,
+    pub disc: disc::DiscState,
+    pub(crate) disc_index: std::cell::RefCell<disc_search::DiscCache>,
+    pub(crate) favourites: favourites::Favourites,
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
     /// The playtest result the layers draw and the Playtest panel lists
@@ -861,6 +869,9 @@ impl App {
             cinematics: CinematicsTool::default(),
             pairing: Default::default(),
             tags: TagDoc::default(),
+            disc: Default::default(),
+            disc_index: Default::default(),
+            favourites: Default::default(),
             live: Default::default(),
             modeling: Default::default(),
             textures: Default::default(),
@@ -889,6 +900,7 @@ impl App {
     /// Packages are saved to and listed from `<root>/maps`, and variants
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
+        self.favourites = favourites::Favourites::at(root.clone());
         self.session.set_data_root(root.clone());
         self.hoppers.set_data_root(root.clone());
         self.data_root = Some(root);
@@ -1565,6 +1577,13 @@ impl App {
             }
             Action::BrowseSharedTag(tag) => self.browse_shared_tag(tag),
             Action::BrowseTags(name) => self.browse_tags(name.as_deref()),
+            Action::Disc(action) => {
+                self.disc.error = None;
+                if let Err(why) = self.disc_action(action) {
+                    self.disc.error = Some(why.clone());
+                    self.error(why);
+                }
+            }
             Action::TagPreview(id) => self.preview_tag(id),
             Action::TagExport { tags, out, options } => {
                 self.last_tag_export = None;
@@ -1791,6 +1810,8 @@ impl App {
             let r = match action {
                 TagAction::Select(id) if b.doc.tag(id).is_some() => {
                     b.doc.selected = Some(id);
+                    self.disc.browse_field = None;
+                    self.remember_tag(id, true);
                     Ok(())
                 }
                 TagAction::Select(id) => Err(format!("no tag {:#010x} in {}", id.0, b.map)),
@@ -1813,6 +1834,7 @@ impl App {
             TagAction::Select(id) => {
                 if self.tags.tag(id).is_some() {
                     self.tags.selected = Some(id);
+                    self.remember_tag(id, false);
                     Ok(())
                 } else {
                     Err(format!("no tag {:#010x} in this map", id.0))
@@ -2128,6 +2150,8 @@ impl App {
                     self.maps.len()
                 ));
                 self.source = Some(source);
+                self.disc = Default::default();
+                self.disc_index.get_mut().invalidate();
                 self.tag_browse = None;
                 self.read_halo2_cards(path.to_owned());
                 self.session.close();

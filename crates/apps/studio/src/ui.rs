@@ -231,6 +231,7 @@ impl Studio {
         app.poll_voice_batch();
         app.poll_bot_nav();
         app.poll_ground();
+        app.poll_disc_values();
         // The workspace's background extraction, before the status bar
         // reads its progress.
         app.poll_workspace();
@@ -1180,9 +1181,7 @@ impl Studio {
                 for b in &scenario.blocks {
                     let kind = b.def.kind;
                     let shown: Vec<usize> = (0..b.len())
-                        .filter(|&i| {
-                            outliner::matches(&filter, b.def.label, &scenario.label(kind, i), i)
-                        })
+                        .filter(|&i| outliner::placement_matches(&filter, scenario, kind, i))
                         .collect();
                     if !filter.is_empty() && shown.is_empty() {
                         continue;
@@ -1207,7 +1206,11 @@ impl Studio {
                     }
                     let Some(_node) = node else { continue };
                     for &i in &shown {
-                        let label = scenario.label(kind, i);
+                        let label = outliner::label(scenario, kind, i);
+                        if let Some(reference) = scenario.object_tag(kind, i).filter(|r| !r.is_none()) {
+                            theme::link_badge(ui, crate::play::LinkTone::View, &crate::app::kinds::group_id(reference.group));
+                            ui.same_line();
+                        }
                         let issue = inspector::issues(app).placement_row(kind, i);
                         if inspector::marked_row(ui, label, issue, |label| {
                             ui.selectable_config(format!("{label}###{kind:?}-{i}"))

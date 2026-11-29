@@ -79,6 +79,7 @@ impl Node {
             "tag": format!("{:#010x}", self.tag.0),
             "group": entry.map(|t| tags::defs::fourcc_text(t.group)),
             "name": entry.map(|t| &t.name),
+            "display_name": super::display_name(doc, self.tag),
             "via": (!self.via.is_empty()).then_some(&self.via),
             "label": self.shortcut,
             "where": entry.map(|t| if t.elsewhere.is_some() { "shared" } else { "here" }),
@@ -431,7 +432,7 @@ impl<'a> Walk<'a> {
         (variant != u32::MAX).then(|| {
             self.doc
                 .string(variant)
-                .map_or_else(|| format!("{variant:#010x}"), str::to_owned)
+                .map_or_else(|| "Unnamed variant".to_owned(), str::to_owned)
         })
     }
 }

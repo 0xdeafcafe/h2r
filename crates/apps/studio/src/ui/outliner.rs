@@ -1,8 +1,17 @@
 //! The outliner's search and click rules, apart from drawing: what a
 //! filter matches and what a click with modifiers selects.
-use scenario_edit::BlockKind;
+use scenario_edit::{BlockKind, Scenario};
 
-pub(super) use crate::app::commands::placement_matches as matches;
+pub(super) use crate::app::{commands::placement_matches as matches, tag_api::placement_label as label};
+
+/// Named placements can also be found by the palette object they use.
+pub(super) fn placement_matches(query: &str, scene: &Scenario, kind: BlockKind, index: usize) -> bool {
+    if query.is_empty() { return true; }
+    let block = scene.block(kind).def.label;
+    let name = label(scene, kind, index);
+    let palette = scene.object_tag(kind, index).and_then(|r| scene.tag_name(r.id)).unwrap_or("");
+    matches(query, block, &format!("{name} {palette}"), index)
+}
 
 /// What a click on entry `(kind, index)` selects: Ctrl/Cmd adds or takes
 /// it away, Shift takes the run from the primary selection to it (in the

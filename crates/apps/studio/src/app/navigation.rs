@@ -235,6 +235,14 @@ impl App {
     }
 
     pub(super) fn navigate(&mut self, action: NavAction) -> Result<(), String> {
+        self.navigate_location(action)?;
+        if let Some(id) = self.tags.selected {
+            self.remember_tag(id, false);
+        }
+        Ok(())
+    }
+
+    fn navigate_location(&mut self, action: NavAction) -> Result<(), String> {
         if matches!(action, NavAction::Back | NavAction::Forward) {
             if let Some(next) = self.nav.target(action == NavAction::Forward, &self.session) {
                 self.nav.cursor = next;

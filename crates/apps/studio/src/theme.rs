@@ -455,6 +455,12 @@ pub fn transport_button(ui: &Ui, icon: TransportIcon, tooltip: &str) -> bool {
 
 /// Apply the theme to a style.
 pub fn apply(style: &mut Style) {
+    // Field descriptions and reference paths open on a deliberate hover.
+    // Moving to another row restarts the wait for its details.
+    use dear_imgui_rs::TooltipHoveredFlags as Hover;
+    style.set_hover_delay_normal(0.7);
+    style.set_hover_flags_for_tooltip_mouse(Hover::STATIONARY | Hover::DELAY_NORMAL | Hover::NO_SHARED_DELAY);
+
     // Shape and spacing.
     style.set_window_rounding(4.0);
     style.set_child_rounding(3.0);

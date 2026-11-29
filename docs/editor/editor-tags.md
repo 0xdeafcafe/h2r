@@ -17,9 +17,11 @@ tags go out to and come back from tag bundles (below).
 ### Field names
 
 The editor reads names and `doc="..."` descriptions from the checked-in tag
-definitions. Hover a field to see its description, offset and evidence. The
+definitions. Hold the pointer over a field to see its description, offset and evidence. The
 detail row shows the same description, and `tag.fields` exposes it to
-scripts. Offset labels identify fields whose purpose is still unknown. See [the field-name research note](notes/tag-field-names.md).
+scripts.
+
+Offset labels identify fields whose purpose is still unknown. See [the field-name research note](notes/tag-field-names.md).
 
 ### The field registry
 
@@ -55,9 +57,13 @@ each field label directly from those layouts.
 `app/tag_doc.rs` (`TagDoc`) holds the open map's tags, ordinary metadata
 and BSP regions. `App::sync_tags` loads them when the tool first opens
 for a map revision. The BSP buffers use file offsets as keys because
-their virtual addresses can overlap. The overlay and undo stack track
+their virtual addresses can overlap.
+
+The overlay and undo stack track
 each write by region and address. Writes from a drag merge by key within
-the region until `TagAction::Seal`. The session stores the changed runs
+the region until `TagAction::Seal`.
+
+The session stores the changed runs
 through `Session::set_tag_patches` and `Session::set_bsp_patches`. The
 map's dirty mark, map files and packages include both. Undo and redo in
 the Tags tool step through tag edits.
@@ -86,6 +92,7 @@ ordinary metadata grow past that capacity while **Edit > Allow growing
 full blocks** is on (the session's switch, shared with the
 Scenario tool; off by default because the engine's headroom for more tag
 memory is not established, [scenario-editor.md](scenario-editor.md) §6).
+
 A grown block's elements are copied, with the new one, to room past the
 end of the metadata (provisional addresses only the document uses, with
 room for twice the elements so the next adds fit there) and its pair
@@ -94,7 +101,9 @@ to the metadata through `MapEditor::append_metadata` and its `(count,
 address)` pair patched to the real address
 (`scenario_edit::TagGrown`, `Changes::tag_grown`); the old elements
 stay as dead bytes, and the elements' own child blocks keep pointing
-where they did. A block inside grown elements does not grow until the
+where they did.
+
+A block inside grown elements does not grow until the
 map is saved and reopened. Growth needs the metadata to end the file (as
 on retail maps) and the engine's size limits to hold; the save refuses
 otherwise. An element with nonempty child blocks or data is not
@@ -122,7 +131,7 @@ is all in a shared cache has an index entry and no data. Its raw data
 bits name the file: the map itself, `mainmenu`, `shared` or
 `single_player_shared` (`assets::ResourceFile`).
 
-The tool shows one document at a time: the open map's (the session's,
+The inspector shows one document at a time: the open map's (the session's,
 editable) or a **browsed** map's (`app/tag_browse.rs`). Browsing opens
 another map of the source (`MapSource::open_map`) into a `TagDoc` of its
 own whose tags are all read-only (`TagDoc::read_only`), so the open map's
@@ -130,8 +139,7 @@ edits and undo are untouched; picking the open map again drops it.
 `shared` and `single_player_shared` are not levels: picking one in
 **Maps** browses it in the Tags tool and leaves the open map as it is
 (`App::select_map`). A map that fails to open as a level is browsed
-instead. `App::shown_tags` is the document the tree, fields, inspector
-and agent methods read.
+instead. `App::shown_tags` supplies the inspected fields and resources.
 
 Two marks say where a tag lives, both computed from the maps alone:
 
@@ -148,10 +156,41 @@ BSPs and lightmaps, skies, object palettes, globals and other references.
 Palette counts and scenario-owned reference fields use the current
 placements. The reference walker follows layout fields, reads BSP-region
 payloads, and scans aligned group and datum pairs for unlabelled tags.
+
 The reachability walk starts from the scenario and globals. The tree
-shows an incomplete walk in place of the unreachable list. All tags keeps
-the group and folder views, with a search matching each word in
-`group:name`. `tag.list` uses the same search.
+shows an incomplete walk in place of the unreachable list.
+
+**Disc** lists tags across the mounted maps, including shared caches.
+The map picker limits the catalogue. Selecting a result inspects its
+map.
+
+Each row shows the tag's leaf name, its group chip and its map.
+For a missing path, Studio reads the tag's name or string ID and falls
+back to its type. **About this tag** holds the full path and references.
+The naming rules live in `app/tag_api/names.rs`.
+
+| Find a tag | Use |
+| --- | --- |
+| Browse a collection | Choose **Folders**, **Kind**, **Level / map** or **Used by**. Folders follow the tag paths. |
+| Narrow the list | Type part of a name, path or group. `blstr group:weap in:example` matches the blaster in the example map. **AND** requires every word. **OR** accepts any word. Both apply the filters. |
+| Return to a tag | **Add favourite** in the tag header saves a bookmark. Open **Favourites** or **Recent** in the tree. Studio stores bookmarks for the source under the data root in `studio/tag-bookmarks.json`. |
+| Jump from another tool | Cmd+P (Ctrl+P on other platforms) opens **Go to anything**. Its tag results accept the same fuzzy query and filters. |
+| Find a field value | Enter a value in the same box and choose **Find values**. Studio searches decoded fields and nested list elements in the background, including unsaved tag edits. A result opens its map, tag and field. A reference hit also opens its target. Narrow searches that reach the 200-hit limit. |
+| Follow a reference | **About this tag** lists **Uses** and **Used by**. Open a target or its referring tag. A typed incoming link also focuses the source field. |
+| Check for unused tags | Expand **Unreferenced tags**. The scan looks for incoming references from other tags in the same map and identifies maps with an incomplete walk. |
+
+The socket exposes the same destinations. `disc.search` accepts `query`,
+`any`, `grouping` and `limit`. Its `tags` are ranked, and `groups`
+arranges the returned page.
+
+Pass a result's numeric `tag` and `map` to
+`disc.open`. For a hit from `disc.values`, also pass its `field`.
+`disc.references`, `disc.unreferenced`, `disc.favourite` and `disc.saved`
+serve the reference and bookmark views.
+
+`tag.list` lists only the
+inspected map. See `app/disc_search.rs`, `app/disc_values.rs` and
+`api/disc.rs`.
 
 The inspector lists a tag's **data and resources** (`tag_api::resources`):
 every data reference (path, size, address) and raw pointer (path, file,
@@ -218,12 +257,10 @@ step (`TagDoc::squash`) and saves with the map like any edit.
 
 ### The windows and the panel
 
-`ui/tags.rs` draws the tool: the **map picker** (the source maps in their
-sections with an **(open map)** marker for the Scenario tool's map),
-the **tag tree** (Scenario, All tags and Not reachable from the
-scenario, with edited and shared-cache marks), the **fields** of the selected tag with Export and
-Import, and **Data and bytes** (`tags::hex`), which follows the selected
-row, never the mouse. A click on a row's label (or any of its widgets)
+`ui/disc.rs` draws the source catalogue. `ui/tags.rs` draws the scenario
+hierarchy, the selected tag's fields, Export and Import, and **Data and
+bytes** (`tags::hex`). Data and bytes follows the selected row.
+A click on a row's label (or any of its widgets)
 selects it (`fields::PanelState::selected`). The window has three folding
 headers. **Field details** gives the label, description, type and unit,
 the value in the file with **Reset to file value** when it differs, when
@@ -265,12 +302,16 @@ and `UV` upper case; an unnamed field by its type and offset, `Value at
 (`play::tag_sync::Effect`). That chip shows only with a game connected
 on the open map (`fields::Link`, set by `PanelState::follow`), never on
 a read-only row, and for a field whose effect is not known only once it
-is changed. A changed field's chip is its state in the game instead
+is changed.
+
+A changed field's chip is its state in the game instead
 (`fields::row::Sending`): `Waiting` while viewing, `Not sent` with a
 refusal or a mismatch (the reason in the tooltip), `Waiting for reload`,
 else `Sent` with when the game reads it (`Sent · Not known`). The tooltip gives the type in words, the description, the
 read-only reason, the effect sentence with a game connected, and the
-evidence. A read-only row always has a sentence: the tag's refusal,
+evidence.
+
+A read-only row always has a sentence: the tag's refusal,
 `Edited in Scene.` for the scenario's placement lists, `Set by the
 editor. Add or remove list items to change it.` for internal values
 (`tag_doc::STRUCTURAL`). `PanelState::drawn` keeps what the last frame
@@ -283,8 +324,9 @@ folded **Unnamed fields (N)** row whose summary counts them by type
 itself (`fields::row::opens`) when **Show unnamed fields** is on, when
 nothing in the element has a name (under the line `No field of this kind
 of tag has a name yet.`), on the focused field, and once when it holds a
-changed field or a field with a mark, so it can be folded again. An
-unnamed value has **Show as** (Decimal, Whole number, Hex), kept per
+changed field or a field with a mark, so it can be folded again.
+
+An unnamed value has **Show as** (Decimal, Whole number, Hex), kept per
 group, element path and offset (`fields::show_as_key`, `weap:parts+0x8`)
 in `App::tag_fields`; without a choice it reads as its bits suggest
 (`fields::guess`). **Show unnamed fields** sits over the rows in the
@@ -296,14 +338,18 @@ dialog (`fields::picker`): a modal with a search box, the list (never
 capped; clipped as it scrolls) and Cancel, each pick one undo step. A
 choice's row shows its value's name (`Value 7 (not named)` when none
 names it); the dialog lists the named values and **Enter a number...**
-sets any value the field's width holds. A switches row shows `1 of 2 on:
+sets any value the field's width holds.
+
+A switches row shows `1 of 2 on:
 Loud` and opens to the named bits as checkboxes in two columns, then the
 rest folded as **Unnamed bits**, each `Bit N` (shown directly when no
-bit is named). A tag reference or datum shows the kind and the tag's last
+bit is named).
+
+A tag reference or datum shows the kind and the tag's last
 path segment (`Model  blaster`; the whole path on hover), with **Open**
 and **Change...**; the dialog lists **No tag**, then every tag of the
 allowed groups (and their child groups), searched by words of
-`group:name` as the tag tree is, with a `Kind` row when several kinds are
+`group:name`, with a `Kind` row when several kinds are
 allowed. Colours pick; angles show degrees; bounds drag as a pair;
 string IDs are text; data is hex. `tag.choices` returns the dialog's
 lists.
@@ -322,8 +368,9 @@ tool only) navigates to the element (`NavAction::Go` with `element`,
 kept in `NavLocation::element`, so Back returns to it): the panel shows
 it as the whole element (`fields::panel`'s `path`) under breadcrumbs,
 the tag then each list step (`Parts 1  scope`, `fields::row::breadcrumbs`),
-each a button back. `tag.elements` lists a list's element rows and
-`tag.view path` shows one alone.
+each a button back. `tag.elements` returns a display title for each row,
+using its name field, string ID, palette or element type where needed.
+`tag.view path` shows one element alone.
 
 `app/tag_api.rs` is the same editor as plain functions, for scripts and
 the agent API: `read_tag(doc, tag)` (the fields as JSON by name),

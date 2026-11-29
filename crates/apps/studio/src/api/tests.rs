@@ -22,6 +22,7 @@ mod image_gen_tests;
 mod markers_tests;
 mod script_variants_tests;
 mod assets_tests;
+mod disc_tests;
 mod links_tests;
 mod mesh_tool_tests;
 mod forge_tests;
@@ -744,8 +745,16 @@ fn ui_palette_lists_and_runs_fixture_maps_tags_and_placements() {
     // The tag row: the file name as its label, the path in its detail.
     assert_eq!(entries[1]["label"], "blaster");
     assert_eq!(entries[1]["detail"], "weap · objects\\test\\blaster");
-    assert_eq!(entries[2]["label"], "0: blaster");
+    assert_eq!(entries[2]["label"], "0: nm");
+    assert!(entries[2]["detail"].as_str().unwrap().contains("blaster"));
 
+    let fuzzy = call(&mut api, &mut app, m::UI_PALETTE,
+        json!({"query":"group:weap in:blast blstr"}));
+    assert_eq!(fuzzy["totals"]["tag"], 1);
+    assert_eq!(fuzzy["entries"][0]["label"], "blaster");
+    let elsewhere = call(&mut api, &mut app, m::UI_PALETTE,
+        json!({"query":"group:weap in:other blstr"}));
+    assert_eq!(elsewhere["totals"]["tag"], 0);
     let filtered = call(&mut api, &mut app, m::UI_PALETTE, json!({"query":"WEAP bla"}));
     assert_eq!(
         filtered["totals"],
@@ -999,7 +1008,7 @@ fn tag_bytes_tile_the_element_and_tag_reset_is_one_undo_step() {
 }
 
 /// `tag.elements` titles a list's elements by the block's `title=` field,
-/// else by the first named name or tag reference, else not at all; the
+/// else by a name, a tag reference, or its element type. The
 /// filter and paging follow the list's rows. `tag.view path` shows an
 /// element alone with its breadcrumbs, and the navigation carries it.
 #[test]
@@ -1015,9 +1024,8 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
 
     let parts = call(&mut api, &mut app, m::TAG_ELEMENTS, json!({"tag": weap, "path": "parts"}));
     assert_eq!((parts["count"].as_u64(), parts["truncated"].as_bool()), (Some(2), Some(false)));
-    // The first named tag reference titles an element; an empty one leaves
-    // the index alone.
-    assert_eq!(titles(&parts), [json!("kit"), Value::Null]);
+    // The referenced item names the first element. The empty element uses the block type.
+    assert_eq!(titles(&parts), [json!("kit"), json!("Parts")]);
     assert_eq!(parts["elements"][1]["path"], "parts[1]");
     let kit = call(
         &mut api,
@@ -1082,7 +1090,7 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     let t = Temp::new("tag-elements-titled");
     let (mut app, ..) = tag_tests::app_titled(&t.0);
     let titled = call(&mut api, &mut app, m::TAG_ELEMENTS, json!({"tag": weap, "path": "parts"}));
-    assert_eq!(titles(&titled), [json!("7"), json!("9")]);
+    assert_eq!(titles(&titled), [json!("Value 7"), json!("Value 9")]);
     let view = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "path": "parts[0]"}));
     assert_eq!(view["breadcrumbs"][1], "Parts 0  7");
     assert_eq!(view["header"][0], "Weapon  blaster");

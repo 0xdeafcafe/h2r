@@ -577,10 +577,10 @@ impl App {
             Doc::Tag(id) => match self.tags.tag(id) {
                 Some(t) => format!(
                     "{}.{}",
-                    super::tag_tree::leaf(&t.name),
-                    tags::defs::fourcc_text(t.group)
+                    super::tag_api::display_name(&self.tags, id),
+                    kinds::group_id(t.group)
                 ),
-                None => format!("{:#010x}", id.0),
+                None => "Missing tag".to_owned(),
             },
         }
     }
@@ -863,6 +863,18 @@ impl App {
             }
     }
 
+    /// Inspect a search result in Disc. Only a tab for this very tag of the
+    /// editable map can own the field panel's header and undo target.
+    pub(super) fn show_disc_inspector(&mut self, editable: Option<TagId>) {
+        self.set_tool(ToolKind::Tags);
+        self.tabs.front = editable.map(Doc::Tag).filter(|&doc| {
+            self.tabs.has(doc) && self.shows(doc, ToolKind::Tags)
+        });
+        self.tabs.scopes.shown = Scope::Disc;
+        self.tabs.scopes.seen = (self.tool, self.tabs.front);
+        self.sync_scope();
+    }
+
     /// [`super::Action::OpenDoc`]: a tool document that is open comes to
     /// the front; a tag of the open map gets a tab (the scenario tag is the
     /// map's own).
@@ -880,6 +892,7 @@ impl App {
                     return self.error(format!("no tag {:#010x} in the open map", id.0));
                 };
                 if kinds::kind(t.group).editor == Editor::Scenario {
+                    self.remember_tag(id, false);
                     Doc::Map
                 } else {
                     let map = self.loaded.clone();
@@ -926,6 +939,7 @@ impl App {
         }
         if let Doc::Tag(id) = doc {
             if tool == ToolKind::Textures {
+                self.remember_tag(id, false);
                 self.run(Action::Bitmap(BitmapAction::Select { tag: id, image: 0 }));
             } else {
                 self.run(Action::Tag(TagAction::Select(id)));
