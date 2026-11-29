@@ -11,6 +11,7 @@
 //!  NetLimits::RETAIL (slot widths, rows)          rate --> budget
 //! ```
 
+pub mod budget;
 pub mod correction;
 pub mod limits;
 pub mod priority;
