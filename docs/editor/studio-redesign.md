@@ -73,48 +73,89 @@ the calls before it):
 
 ### The shell
 
-One window and one layout. The tool tabs go and nothing takes their
-place: what is on screen follows the document in front. Documents are
-tabs in the centre.
+One window, five **scopes**. A scope is a place to work with its own
+dock layout, its own tabs and its own panels; the scope bar switches
+between them and never changes with the selection.
+
+| Scope | Shows | Tools in it | Opens on |
+|---|---|---|---|
+| Project | the levels of the source, the browser | none: its home | start, with nothing open |
+| Level | the outliner, scripts, viewport, inspector, Game, Playtest | Scenario, Scripts, Textures; Forge variants | a level opening |
+| Engine | game types, playlists, screens, HUDs, the script editor, voices, Game | Variants, Playlists, UI screens, HUD | one of its editors or documents |
+| Disc | every tag field by field, bytes, the sound and animation editors, Game | Tags | a tag's tab, **Open as fields** |
+| Package | the package document, the browser | Package | a package opening |
+
+Level, editing a level (the other scopes split the same way; Project and
+Package have no right column and no Game):
 
 ```
 +--------------------------------------------------------------------------------------+
-| File  Edit  View  Package  Game  Help                                                |
+| File  Edit  View  Help                                                               |
 +--------------------------------------------------------------------------------------+
-| [Go to anything........]     into: pogo *  [v]          (o) Paired: h2 fast  > || >| |
+| Project [Level: lockout][v] Engine Disc Package  Pogo pack > lockout  (o) Paired > ||  |
+| lockout x | bitmaps\crate.bitmap x | CTF remix x                                     |
 +----------------+---------------------------------------------------+-----------------+
-| BROWSER        | pogo_unsc.weap x | pogo_unsc.mode | lockout.scnr  | INSPECTOR       |
-| [search......] +---------------------------------------------------+ pogo_unsc       |
-| Kind: [All  v] |                                                   | Weapon          |
-| Map:  [All  v] |                                                   | > Handling      |
-| v Tags         |              the editor for this                  |   Ready time    |
-|   v objects    |               kind of tag, and                    |   0.25 s        |
-|     v weapons  |                its preview                        | > Barrel        |
-|       > rifle  |                                                   | > Model         |
-|       v pogo + |                                                   |   -> pogo_unsc  |
-|   > sound      |                                                   |      .hlmt      |
-|   > scenarios  |  Preview: (o) Studio  ( ) My game  ( ) Attached   |                 |
-|   > ui         |                                                   | Where used (3)  |
-| v Packages     |                                                   | Changed by: pogo|
-|   > pogo  (*)  |                                                   | In maps: 12     |
+| Browser|Scripts| Forge variant | Canvas | [Viewport]               | INSPECTOR       |
+| [Scene]        |                                                   | Crate, large 7  |
+| [filter......] |                                                   | Position        |
+| v Weapons      |                 3D viewport                       | Rotation        |
+|   battle rifle |                                                   | > Placement     |
+| v Vehicles     |                                                   |                 |
+|   warthog      +---------------------------------------------------+ Where used (3)  |
+| v Crates       | Playtest | Pending | [Game]                       | Changed by: pogo|
+|   crate large  |                                                   |                 |
+|   crate small  |            the paired game, live                  |                 |
 +----------------+---------------------------------------------------+-----------------+
-| Problems (2) | Timeline | Pending | Game | Log                                       |
+| Log | [Problems (2)]                                                                 |
 |  ! pogo  weapons\pogo_unsc.weap  barrels[0].rounds_per_second: no such field         |
 +--------------------------------------------------------------------------------------+
 | pogo: 14 items, built 0.8 s ago                         hint under the pointer  60fps|
 +--------------------------------------------------------------------------------------+
 ```
 
-- **The bar** (`ui/bar.rs`). Left: Go to anything. Middle: the **edit
-  target**, the package that receives every edit ("into: pogo"), with
-  `*` while it has unsaved edits. Right: the game link pill and its
-  Play, Pause and Step controls, as built.
+- **Scopes** (`app::shell::Scope`). Each scope keeps the document it had
+  in front and the tool that showed it (`ScopeState`) while another is
+  shown, and brings them back: that document if its tab is still open,
+  else the scope's newest tab, else the tool it last showed.
+  `App::set_scope` is the one switch, run by the scope bar, Cmd+1 to
+  Cmd+5, View's scope items and `shell.scope`. It closes nothing. A
+  command that brings a document of another scope forward (a tab opened
+  or focused, an editor asked for, a level picked) moves the window to
+  that document's scope (`App::sync_scope`). A voice is Engine's and a
+  Forge variant its level's, whatever surface their windows draw over.
+- **The menu bar** is File, Edit, View and Help. View lists the scopes
+  with their shortcuts, holds the Preview and Game submenus and **Reset
+  layout**, which puts the shown scope's panels back. Help lists the
+  shortcuts.
+- **The bar** (`ui/bar.rs`), two rows. First row: the **scope bar**
+  (`ui/scope.rs`), five buttons with the shown scope in the accent
+  colour; the Level button names the open level and its arrow lists the
+  source's levels. Beside it the **breadcrumb** (`App::breadcrumb`): the
+  way down from the project (the edit target's name), the engine library
+  or the disc to the document in front. A segment goes up to its scope
+  or to its document's tab; the last is where the window is. At the
+  right end: the game link pill and its Play, Pause and Step controls.
+  Second row: the tabs of the scope shown (`ui/doc_tabs.rs`).
+- **One dock layout a scope** (`ui/layout.rs`). Every scope has its own
+  dockspace and its own windows, so Dear ImGui keeps each scope's
+  arrangement and the tab picked in each node apart from the others'.
+  The scopes not shown stay alive, hidden. A panel several scopes draw
+  (browser, viewport, inspector, Game, Pending, Log, Problems) is one
+  window a scope: bare id in its home scope (`viewport` in Level,
+  `browser` in Project), the scope's name before it elsewhere
+  (`disc-viewport`, `engine-game`). The viewport's camera is the map's
+  and is shared by Level and Disc.
+- **Game** is docked under the centre in Level, Engine and Disc, with
+  Pending beside it, and Playtest in Level.
+- **Editors as centre tabs.** The sound and animation editors dock
+  beside Disc's viewport, the voice document in Engine's centre, a Forge
+  variant in its level's. The Generate image window floats.
 - **Browser** (left). One tree for everything Studio can open, in place
   of the Maps list, the Tags tab, the Variants and Playlists lists, the
   screen folders and the HUD list.
-- **Documents** (centre). One tab per open tag. Each has its own undo
-  stack, as `doc.list` reports them. The editor is the one
-  `app::kinds::KINDS` names for the tag's group; a group with no editor
+- **Documents.** One tab per open document, in its scope's strip. Each
+  has its own undo stack, as `doc.list` reports them. A tag's editor is
+  the one `app::kinds::KINDS` names for its group; a group with no editor
   of its own gets the field panel full width.
 - **Inspector** (right). The field panel's rows (`fields::rows`) for the
   selection in the front document, with **Where used**, **In maps** and
@@ -128,9 +169,10 @@ tabs in the centre.
   check and build error (`problems.list`); a double-click on a row opens
   its tag and field, its package or its tool. **Timeline** shows when the front document has time (an
   animation, a sound, a recording, a playtest run) and hides otherwise.
-  **Pending**, **Game** and **Log** are the built panels, and so is
-  **Playtest** (`ui/playtest.rs`), the result of the last playtest run
-  ([playtest.md](playtest.md#the-layers-and-the-panel)).
+  **Log** is beside it in every scope. **Playtest** (`ui/playtest.rs`),
+  the result of the last playtest run
+  ([playtest.md](playtest.md#the-layers-and-the-panel)), is beside Game
+  in Level.
 - **Go to anything** (`ui/palette.rs`) searches every tag, package,
   item and command (`asset.list`'s rows), with no map open.
 
