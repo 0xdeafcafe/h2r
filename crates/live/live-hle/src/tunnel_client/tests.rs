@@ -114,6 +114,7 @@ fn every_channel_delivers_the_original_payload_including_empty_datagrams() {
                 peer: PEER,
                 host: HOST,
                 actor_channel: false,
+                datagram: None,
             };
             let Incoming::Datagram(delivered) = incoming(hello, message).unwrap() else {
                 panic!("channel {port} did not produce a datagram");
@@ -129,6 +130,7 @@ fn control_and_foreign_frames_never_deliver_game_data() {
         peer: PEER,
         host: HOST,
         actor_channel: false,
+        datagram: None,
     };
     let bye = host_frame(Kind::Bye, 0, PEER, &[]);
     assert!(matches!(incoming(hello, bye), Ok(Incoming::Bye)));
@@ -194,6 +196,7 @@ fn a_drop_gets_one_fresh_hello_even_if_the_second_socket_drops_too() {
             peer: PEER,
             host: HOST,
             actor_channel: false,
+            datagram: None,
         },
         || {
             opened += 1;
@@ -230,6 +233,7 @@ fn a_clean_end_protocol_error_or_local_leave_prevents_reconnect() {
                 peer: PEER,
                 host: HOST,
                 actor_channel: false,
+                datagram: None,
             },
             || panic!("unexpected reconnect"),
             |_, _| outcome.map_err(io::Error::from),
@@ -247,6 +251,7 @@ fn reconnect_to_a_different_host_stops_before_game_traffic() {
             peer: PEER,
             host: HOST,
             actor_channel: false,
+            datagram: None,
         },
         || {
             let mut socket = FakeSocket::default();
@@ -276,9 +281,11 @@ fn game_send_checks_message_size_and_queue_capacity_before_reporting_success() {
                 peer: PEER,
                 host: HOST,
                 actor_channel: false,
+                datagram: None,
             }),
             inject: Mutex::default(),
             actor: Mutex::default(),
+            udp: Mutex::default(),
             stopping: AtomicBool::new(false),
             wake: Arc::new(Poller::new().unwrap()),
             closed: AtomicBool::new(false),
@@ -383,4 +390,70 @@ fn received_traffic_keeps_the_tunnel_alive_across_ping_intervals() {
         keepalive.heard(now + Duration::from_millis(2));
     }
     assert_eq!(wire.sent, vec![Message::Ping(Default::default()); 5]);
+}
+
+#[test]
+fn the_hello_reads_the_actor_version_then_the_datagram_offer() {
+    let offer = DatagramOffer {
+        ip: Ipv4Addr::new(192, 0, 2, 4),
+        port: 31200,
+        token: [3; DATAGRAM_TOKEN],
+    };
+    let mut payload = HOST.octets().to_vec();
+    payload.push(ACTOR_CHANNEL_VERSION);
+    payload.extend_from_slice(&offer.encode());
+    let hello = parse_hello(PEER, &payload).unwrap();
+    assert!(hello.actor_channel);
+    assert_eq!(hello.datagram, Some(offer));
+    let mut plain = HOST.octets().to_vec();
+    plain.extend_from_slice(&offer.encode());
+    let hello = parse_hello(PEER, &plain).unwrap();
+    assert!(!hello.actor_channel);
+    assert_eq!(hello.datagram, Some(offer));
+    assert!(parse_hello(PEER, &HOST.octets()).unwrap().datagram.is_none());
+    // A torn offer or trailing bytes refuse the hello.
+    assert!(parse_hello(PEER, &plain[..plain.len() - 1]).is_none());
+    plain.push(0);
+    assert!(parse_hello(PEER, &plain).is_none());
+}
+
+#[test]
+fn only_this_sessions_host_datagrams_are_accepted_on_the_udp_path() {
+    let token = [8; DATAGRAM_TOKEN];
+    let frame = |kind, port, peer, payload: &[u8]| Frame {
+        kind,
+        port,
+        peer,
+        payload: payload.to_vec(),
+    };
+    let game = frame(Kind::Datagram, 1, PEER, &[4]);
+    let wire = |token: &[u8; DATAGRAM_TOKEN], f: &Frame| live_proto::tunnel::encode_datagram(token, f);
+    assert_eq!(accept_udp(&token, PEER, &wire(&token, &game)), Some(game.clone()));
+    let echo = frame(Kind::DatagramProbe, 0, PEER, &[]);
+    assert_eq!(accept_udp(&token, PEER, &wire(&token, &echo)), Some(echo));
+    assert_eq!(accept_udp(&[0; DATAGRAM_TOKEN], PEER, &wire(&token, &game)), None);
+    assert_eq!(accept_udp(&token, PEER + 1, &wire(&token, &game)), None);
+    assert_eq!(accept_udp(&token, PEER, &wire(&token, &frame(Kind::DatagramProbe, 0, PEER, &[1]))), None);
+    assert_eq!(accept_udp(&token, PEER, &wire(&token, &frame(Kind::Actor, 0, PEER, &[]))), None);
+}
+
+#[test]
+fn the_udp_path_is_live_only_within_the_silence_limit() {
+    let offer = DatagramOffer {
+        ip: Ipv4Addr::LOCALHOST,
+        port: 9,
+        token: [1; DATAGRAM_TOKEN],
+    };
+    let path = UdpPath::open(offer, PEER, "ws://127.0.0.1:1/").unwrap();
+    let now = Instant::now();
+    assert!(!path.live(now));
+    *path.heard.lock().unwrap() = Some(now);
+    assert!(path.live(now));
+    assert!(!path.live(now + DATAGRAM_SILENCE));
+}
+
+#[test]
+fn an_unspecified_offer_resolves_to_the_tunnel_urls_host() {
+    assert_eq!(url_ipv4("wss://127.0.0.1:443/v1/hosts/x/tunnel").unwrap(), Ipv4Addr::LOCALHOST);
+    assert!(url_ipv4("not a url").is_err());
 }
