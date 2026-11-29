@@ -1,6 +1,6 @@
 # Xbox Live hub, concept C: the roster (docs/game/adding-ui.md, "The Xbox
 # Live hub"). Quickmatch focused. The news plate is swapped for our roster
-# plate (live-plate-roster, image 15 of the pane bitmap) with three friend
+# plate (live-plate-roster, image 16 of the pane bitmap) with three friend
 # rows of sample values (a name and what they are doing, copies of the
 # Latest news text); the bulletin moves below it as a label and the news
 # text. Same blocks in every pane, so the other panes carry the same edits
@@ -15,7 +15,7 @@ edits:
     rows: 8
   - op: set_image
     block: bitmap.1
-    image: 15
+    image: 16
   - op: hide
     block: bitmap.2
   - op: hide

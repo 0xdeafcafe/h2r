@@ -246,8 +246,8 @@ images no pane shows.
 
 | Bitmap | Item's `tag` | Retail images | `like` | Ids, in order |
 |---|---|---|---|---|
-| Xbox Live pane pictures | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` | 8 | 2 | `live-clankermatch`, `live-coop`, `live-forge`, `live-firefight`, `live-browser`, `live-mods` |
-| Xbox Live hub plates (512 by 256) | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` (the item after the pictures) | 14 (the 8 and the 6 pictures above) | 7 | `live-plate-bulletin`, `live-plate-roster` |
+| Xbox Live pane pictures | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` | 8 | 2 | `live-clankermatch`, `live-coop`, `live-forge`, `live-firefight`, `live-browser`, `live-mods`, `live-custom-games` |
+| Xbox Live hub plates (512 by 256) | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` (the item after the pictures) | 15 (the 8 and the 7 pictures above) | 7 | `live-plate-bulletin`, `live-plate-roster` |
 | Settings pane pictures | `ui\screens\game_shell\settings_screen\settings` | 3 | 1 | `picture-video`, `picture-voice` |
 | Select Game pane pictures | `ui\screens\game_shell\mp_game_select\mp_games` | 9 | 0 | `picture-party-games`, `picture-firefight`, `picture-siege` |
 | Menu icons | `mp_games2` | 11 | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games` |
@@ -290,9 +290,9 @@ panes share their blocks, so the edits are the same) under
 
 | Design | Directory | Plate art (index) | What it changes |
 |---|---|---|---|
-| A, bulletin plate (default) | `live-hub-a/` | `live-plate-bulletin` (14) | news plate swapped, bulletin title and date, a status line of counts, the Q hint as one line, eight rows |
+| A, bulletin plate (default) | `live-hub-a/` | `live-plate-bulletin` (15) | news plate swapped, bulletin title and date, a status line of counts, the Q hint as one line, eight rows |
 | B, setup sheet | `live-hub-b/` | none | five rows, a MATCHMAKING sheet (last playlist, search state), the picture moved, no plate |
-| C, roster | `live-hub-c/` | `live-plate-roster` (15) | news plate swapped for three friend rows (name and activity), the bulletin under it, eight rows |
+| C, roster | `live-hub-c/` | `live-plate-roster` (16) | news plate swapped for three friend rows (name and activity), the bulletin under it, eight rows |
 
 A is listed in `content/ui/package.toml`. To ship B or C, list its four
 files in place of A's.
@@ -311,7 +311,7 @@ Render one: open `mainmenu`, pick the hub, `ui.apply_edits`, `ui.render`
 ```sh
 h2 studio shell.open '{"map":"mainmenu"}'
 h2 studio ui.pick '{"retail":"ui\\screens\\game_shell\\xbox_live\\xbox_live_main_menu\\xbox_live_main_menu"}'
-h2 studio ui.apply_edits '{"file":"content/ui/retail-edits/live-hub-a/xbox_live_main_menu.yaml","art":{"14":"content/ui/art/live-plate-bulletin.png"}}'
+h2 studio ui.apply_edits '{"file":"content/ui/retail-edits/live-hub-a/xbox_live_main_menu.yaml","art":{"15":"content/ui/art/live-plate-bulletin.png"}}'
 h2 studio ui.render '{"out":"$OUT/live-hub-a.png"}'
 ```
 

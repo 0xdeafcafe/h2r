@@ -39,13 +39,14 @@ pub const XBOX_LIVE: Art = Art {
 /// Retail's `xbox_live` bitmap holds images 0 to 7 (3 and 5 are blank, 4
 /// by 4).
 pub const XBOX_LIVE_RETAIL_IMAGES: i16 = 8;
-pub const XBOX_LIVE_IDS: [&str; 6] = [
+pub const XBOX_LIVE_IDS: [&str; 7] = [
     "live-clankermatch",
     "live-coop",
     "live-forge",
     "live-firefight",
     "live-browser",
     "live-mods",
+    "live-custom-games",
 ];
 
 /// The Xbox Live hub's two plates (512 by 256, shaped like retail image 7,
@@ -157,6 +158,7 @@ mod tests {
         assert_eq!(xbox_live_image("live-clankermatch"), 8);
         assert_eq!(xbox_live_image("live-firefight"), 11);
         assert_eq!(xbox_live_image("live-mods"), 13);
+        assert_eq!(xbox_live_image("live-custom-games"), 14);
         assert_eq!(XBOX_LIVE.image("live-forge"), Some(10));
         assert_eq!(MP_GAMES2.image("icon-firefight"), Some(11));
         assert_eq!(MP_GAMES2.image("icon-party-games"), Some(21));

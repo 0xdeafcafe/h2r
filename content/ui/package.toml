@@ -187,6 +187,7 @@ inputs = [
     "art/live-firefight.png",
     "art/live-browser.png",
     "art/live-mods.png",
+    "art/live-custom-games.png",
 ]
 
 # The Xbox Live hub's two plates (512 by 256, like image 7, the retail news

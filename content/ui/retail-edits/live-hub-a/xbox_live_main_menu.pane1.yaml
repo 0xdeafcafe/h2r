@@ -1,8 +1,8 @@
 # Xbox Live hub, concept A: the bulletin plate (docs/game/ui-in-maps.md,
 # "Retail edits as data"; docs/game/adding-ui.md, "The Xbox Live hub").
 # Quickmatch focused. The retail news plate (and the logo drawn on it) is
-# swapped for our bulletin plate (live-plate-bulletin, image 14 of the pane
-# bitmap: 8 retail images and the 6 pane pictures before it); the bulletin's
+# swapped for our bulletin plate (live-plate-bulletin, image 15 of the pane
+# bitmap: 8 retail images and the 7 pane pictures before it); the bulletin's
 # title, date and the status line are copies of the Latest news text; the
 # Q hint becomes one line under the list. Pane 0 is Quickmatch; the other
 # panes have the same blocks, so they carry the same edits
@@ -17,7 +17,7 @@ edits:
     rows: 8
   - op: set_image
     block: bitmap.1
-    image: 14
+    image: 15
   - op: hide
     block: bitmap.2
   - op: hide
