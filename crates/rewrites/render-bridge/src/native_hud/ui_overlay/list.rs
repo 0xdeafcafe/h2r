@@ -107,9 +107,10 @@ impl Reader<'_> {
     /// `0x0022f871`: the screen widget's `wgit` by its id (`+0x70`),
     /// through `0x001480ff` (the collection's screens searched by
     /// `0x00148098`). `Err(id)`: no screen has the id, and the lookup
-    /// writes it to [`MISSED_SCREEN`] ([`missed_screen`]).
+    /// writes it to [`MISSED_SCREEN`] ([`missed_screen`]). The lookup is
+    /// not virtual: a runtime class (`game::list_class`, copies of the
+    /// Controls vtables) keeps its id at `+0x70` and is looked up the same.
     fn screen_of(&self, root: u32) -> Read<Result<u32, u32>> {
-        self.retail_table(root)?;
         let id = self.word(root, 0x70)?;
         let Some(group) = self.collection()? else { return Ok(Err(id)) };
         let count = self.word(group, 8)? as i32;
