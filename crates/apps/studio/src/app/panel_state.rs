@@ -541,7 +541,7 @@ impl App {
     }
 
     /// The game link is up: the bar's pill says so.
-    fn game_paired(&self) -> bool {
+    fn link_paired(&self) -> bool {
         self.pairing.link.as_ref().is_some_and(|l| l.paired)
     }
 
@@ -613,14 +613,14 @@ impl App {
                 Some(crate::play::LinkState::Blocked { why }) => {
                     State::Error(Failure::new("Edits are not reaching the game", why))
                 }
-                _ if self.game_paired() => State::Ready,
+                _ if self.link_paired() => State::Ready,
                 _ if self.session.is_open() => State::stale_with("No game paired", Fix::StartGame),
                 _ => State::stale("No game paired: open a map, then start or pair a game"),
             },
             P::Pending => {
                 if !self.pairing.pending.is_empty() || !self.pairing.journal.is_empty() {
                     State::Ready
-                } else if self.game_paired() {
+                } else if self.link_paired() {
                     State::empty("No pending edits: an edit the game has not taken waits here")
                 } else {
                     State::stale("No game paired: edits wait here once one is")

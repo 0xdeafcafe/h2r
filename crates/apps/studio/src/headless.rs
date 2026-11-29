@@ -1994,7 +1994,7 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         h.studio.finish_actions(&mut app, vec![Action::OpenSource(path)]);
         assert!(app.source().is_none(), "the command is held");
-        assert_eq!(h.studio.busy(), Some("Opening invented.map"));
+        assert_eq!(h.studio.held_step(), Some("Opening invented.map"));
         // The notice draws, and the command has still not run.
         h.frames(&mut app, 1).unwrap();
         assert!(app.source().is_none());
@@ -2010,7 +2010,7 @@ mod tests {
         // The next frame runs it.
         h.frames(&mut app, 1).unwrap();
         assert!(app.source().is_some());
-        assert_eq!(h.studio.busy(), None);
+        assert_eq!(h.studio.held_step(), None);
     }
 
     /// Tooltips in `ui.rs`, `ui/`, `fields.rs` and `fields/` are one line

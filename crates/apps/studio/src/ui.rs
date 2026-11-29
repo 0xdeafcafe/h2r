@@ -230,7 +230,7 @@ impl Studio {
     }
 
     /// The step of the notice on show, while a slow command is held.
-    pub(crate) fn busy(&self) -> Option<&str> {
+    pub(crate) fn held_step(&self) -> Option<&str> {
         self.held.as_ref().map(|h| h.step.as_str())
     }
 
