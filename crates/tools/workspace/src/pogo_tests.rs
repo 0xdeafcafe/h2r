@@ -100,7 +100,7 @@ fn the_package_reads_and_checks_clean() {
             count(Kind::Sound),
             count(Kind::Data)
         ),
-        (3, 3, 3, 4)
+        (3, 3, 3, 5)
     );
     assert_eq!(check_package(&p), vec![]);
     assert_eq!(check_set(&[p]), vec![]);
@@ -149,8 +149,8 @@ fn on_the_fixture_the_package_builds_the_tags_the_kit_builds() {
             );
         }
     }
-    // Three models, three weapons, four data files, three clips.
-    assert_eq!(report.packages, vec![("pogo".to_owned(), 13)]);
+    // Three models, three weapons, five data files, three clips.
+    assert_eq!(report.packages, vec![("pogo".to_owned(), 14)]);
 }
 
 #[test]
@@ -371,7 +371,7 @@ fn an_unknown_field_in_a_text_tag_is_refused_with_the_nearest_name() {
             &[("x.weap.yaml", format!("fields:\n  {typo}: 1\n").as_bytes())],
         );
         let found = check_package(&p);
-        let text = format!("{found:?}");
+        let text: String = found.iter().map(|f| f.what.as_str()).collect::<Vec<_>>().join("\n");
         assert!(text.contains(&format!("the nearest is {near:?}")), "{typo}: {text}");
         let err = build(&mut base(), &[p], &target(), None).unwrap_err();
         assert!(err.why.contains(near), "{typo}: {err}");
