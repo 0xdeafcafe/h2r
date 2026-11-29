@@ -92,6 +92,9 @@ use sim_objects::{ObjectCore, ObjectTable};
 
 use crate::callouts::{Scratch, call};
 
+#[cfg(test)]
+mod local_pose_tests;
+
 /// The label of the entries.
 pub const LABEL: &str = "biped: typed";
 
