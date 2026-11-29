@@ -106,7 +106,9 @@ manager's two block initialisers, are register-exact bodies in
 installed by `sim-bridge/src/collision_light_lists.rs`; their cases are in
 `engine/tests/sim_collision_differential/light_lists.rs` and
 `anim_records.rs`. A list record holds the cluster head table (`+0`), the
-cell array (`+4`) and the reference array (`+8`). The datum array's
+cell array (`+4`) and the reference array (`+8`).
+
+The datum array's
 allocate `0x16b840` and free `0x16ba40`, the cluster queries `0x14a550` and
 `0x14a5b0` and the visitor `0x2962e0` run as guest code between the
 segments. The two initialisers are not collision code; they sit here because
