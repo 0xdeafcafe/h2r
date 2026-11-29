@@ -149,7 +149,16 @@ impl Env {
     pub const fn shown(&self) -> bool {
         self.show && !self.held
     }
+
+    /// `0x162030`: the game's results block (`G+0x304`) when an engine
+    /// plays, else none.
+    pub const fn results_block(&self) -> Option<u32> {
+        if self.engine == 0 { None } else { Some(self.game.wrapping_add(RESULTS_BLOCK)) }
+    }
 }
+
+/// `G+0x304`: the game's results block, which `0x162030` names.
+pub const RESULTS_BLOCK: u32 = 0x304;
 
 impl State {
     /// `0x161e60`: whether `team` plays.

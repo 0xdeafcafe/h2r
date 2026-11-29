@@ -67,7 +67,6 @@ leaf!(SCORE, 0x0015_b330, "final_score");
 leaf!(SCORED, 0x0015_b3a0, "final_scored");
 leaf!(FINISH, 0x0015_dd10, "game_finish");
 leaf!(REQUEST, 0x0019_eb90, "results_request");
-leaf!(POINTER, 0x0016_2030, "results_flag");
 leaf!(QUIET_A, 0x0015_c6f0, "quiet_a");
 leaf!(QUIET_B, 0x0019_6430, "quiet_b");
 leaf!(LOUD, 0x0019_6390, "loud");
@@ -97,7 +96,6 @@ pub const GUEST_CALLS: &[u32] = &[
     SCORED.entry,
     FINISH.entry,
     REQUEST.entry,
-    POINTER.entry,
     QUIET_A.entry,
     QUIET_B.entry,
     LOUD.entry,
@@ -117,7 +115,6 @@ pub const POST_GAME: WorldRow = WorldRow {
         SCORED,
         FINISH,
         REQUEST,
-        POINTER,
         QUIET_A,
         QUIET_B,
         LOUD,
@@ -214,7 +211,7 @@ async fn over(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
     })?;
     c.call(a, &REQUEST, row_call(c, &REQUEST, g).ebx(1).eax(at).ecx(0)).await?;
     if steps::engine_read(a, |_, e| e.shown()) {
-        mark(a, c, || row_call(c, &POINTER, g).ebx(1), 0).await?;
+        mark(a, c, 0)?;
         steps::engine_write(a, |s, _| s.quiet = 0);
         c.call(a, &QUIET_A, row_call(c, &QUIET_A, g).ebx(1)).await?;
         c.call(a, &QUIET_B, row_call(c, &QUIET_B, g).ebx(1)).await?;
@@ -229,11 +226,11 @@ fn game(a: &mut Access<'_>) -> u32 {
     steps::engine_read(a, |_, e| e.game)
 }
 
-/// `162030`, and if it answers a pointer, `162030` again and that byte set
-/// to `to`: a flag of the results' sound, in memory no store holds.
-async fn mark(a: &mut Access<'_>, c: &Callouts<'_>, call: impl Fn() -> GuestCall, to: u8) -> Result<(), EntryError> {
-    if c.call(a, &POINTER, call()).await?.eax != 0 {
-        let p = c.call(a, &POINTER, call()).await?.eax;
+/// The byte the results' block starts with, set to `to` when an engine
+/// plays (`0x162030` names the block, `Env::results_block`): a flag of the
+/// results' sound, in memory no store holds.
+fn mark(a: &mut Access<'_>, c: &Callouts<'_>, to: u8) -> Result<(), EntryError> {
+    if let Some(p) = steps::engine_read(a, |_, e| e.results_block()) {
         c.frame(|m| m.set_u8(p, to))?;
     }
     Ok(())
@@ -252,12 +249,12 @@ async fn round_state(a: &mut Access<'_>, c: &Callouts<'_>, ebx: Option<u32>) -> 
             steps::engine_write(a, |s, e| s.one_second(e));
         }
         2 => {
-            mark(a, c, || round_call(POINTER.entry, g, ebx), 0).await?;
+            mark(a, c, 0)?;
             steps::engine_write(a, |s, e| s.five_seconds(e));
         }
         1 => {
             c.call(a, &ROUND_RESET, round_call(ROUND_RESET.entry, g, ebx)).await?;
-            mark(a, c, || round_call(POINTER.entry, g, ebx), 1).await?;
+            mark(a, c, 1)?;
             steps::engine_write(a, |s, e| s.began(e));
             if !steps::engine_read(a, |_, e| e.client) {
                 players(a, c, g, ebx).await?;

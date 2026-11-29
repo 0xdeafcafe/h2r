@@ -321,22 +321,16 @@ fn the_end_of_the_game_runs_once_and_builds_its_request_in_the_frame() {
 fn the_end_with_the_results_up_clears_the_flag_and_holds_the_sound_quiet_around_two_calls() {
     let mut g = round_guest(0, 0, 0);
     g.put_u8(E + 0x1128, 1).put_u8(engine::SHOW, 1);
-    let flag = 0x0051_2000;
-    let (run, _) = run_with(g, rounds::ENTRY, 0.25, |c, m| {
-        if c.target == rounds::POINTER.entry {
-            m.set_u8(flag, 5).unwrap();
-            return Regs { eax: flag, ..Default::default() };
-        }
-        Regs::default()
-    });
+    // `162030` names the results block, `G+0x304`, when an engine plays.
+    let flag = G + 0x304;
+    g.put_u8(flag, 5);
+    let (run, _) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
     assert_eq!(
         targets(&run),
         [
             rounds::END.entry,
             rounds::FINISH.entry,
             rounds::REQUEST.entry,
-            rounds::POINTER.entry,
-            rounds::POINTER.entry,
             rounds::QUIET_A.entry,
             rounds::QUIET_B.entry,
             rounds::LOUD.entry

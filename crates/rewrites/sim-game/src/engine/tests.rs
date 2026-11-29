@@ -43,3 +43,11 @@ fn the_results_show_when_up_and_not_held() {
     assert!(!Env { show: true, held: true, ..Env::default() }.shown());
     assert!(!Env::default().shown());
 }
+
+#[test]
+fn the_results_block_is_named_only_when_an_engine_plays() {
+    let e = Env { game: 0x1000, engine: 1, ..Env::default() };
+    assert_eq!(e.results_block(), Some(0x1304));
+    assert_eq!(Env { engine: 0, ..e }.results_block(), None);
+    assert_eq!(Env { game: u32::MAX - 3, engine: 1, ..Env::default() }.results_block(), Some(0x300), "the address wraps as the guest's does");
+}
