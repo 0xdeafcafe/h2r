@@ -8,12 +8,20 @@ use crate::sim_physics::{arithmetic, logic};
 
 pub const GUEST_CALLS: &[u32] = &[0x1daea0, 0x1ddb40, crate::sim_anim::STREAM];
 
-pub(super) const BODIES: &[Body] = &[body!(
-    0x279d80,
-    0x279e3c,
-    &[0x279d94, 0x279db5, 0x279e33],
-    sample_frames
-)];
+pub(super) const BODIES: &[Body] = &[
+    body!(
+        0x279d80,
+        0x279e3c,
+        &[0x279d94, 0x279db5, 0x279e33],
+        sample_frames
+    ),
+    body!(
+        0x27a060,
+        0x27a0f7,
+        &[0x27a075, 0x27a094, 0x27a0ed],
+        sample_fraction
+    ),
+];
 
 struct PoseSample {
     output: u32,
@@ -117,4 +125,79 @@ fn sample_frames(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result
     c.ebx = pop(c, g)?;
     c.esp = arithmetic(c, c.esp, 12, false);
     g.ret(c, 32)
+}
+
+/// Convert normalised clip position to a frame and sample with interpolation.
+fn sample_fraction(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    use sse::Ss;
+
+    match pc {
+        0x27a060 => {
+            c.esp = arithmetic(c, c.esp, 12, true);
+            for saved in [c.ebx, c.ebp, c.esi, c.edi] {
+                push(c, g, saved)?;
+            }
+            c.edi = g.u32(at(c.esp, 32))?;
+            c.esi = c.eax;
+            push(c, g, c.edi)?;
+            c.edx = c.esi;
+            return g.call(c, 0x1daea0, 0x27a075);
+        }
+        0x27a075 => {
+            c.ebx = 0;
+            logic(c, 0, 1 << 31);
+            push(c, g, c.edi)?;
+            push(c, g, c.esi)?;
+            c.edi = at(c.esp, 24);
+            c.ebp = c.eax;
+            g.set_u32(c.edi, 0)?;
+            g.set_u32(at(c.edi, 4), 0)?;
+            g.set_u8(at(c.edi, 8), 0)?;
+            g.set_u8(at(c.edi, 9), 0)?;
+            return g.call(c, 0x1ddb40, 0x27a094);
+        }
+        0x27a094 => {
+            let frames = g.u16(at(c.ebp, 20))? as i16;
+            c.eax = (i32::from(frames) - 1) as u32;
+            sse::zero(c, 2);
+            sse::cvtsi2ss(c, 0, c.eax);
+            let end = sse::ss(c, Ss::Add, 0, g.u32(crate::function_eval::constant::SMALL)?);
+            sse::movaps(c, 1, 0);
+            let frame = sse::ss(c, Ss::Mul, 1, g.u32(at(c.esp, 40))?);
+            if sse::comiss(c, 0, frame) == 0 {
+                sse::movaps(c, 1, 2);
+            } else if sse::comiss(c, frame, end) == 0 {
+                sse::movaps(c, 1, 0);
+            }
+
+            let view = at(c.esp, 16);
+            let mut sample = PoseSample {
+                output: g.u32(at(c.esp, 56))?,
+                mask: g.u32(at(c.esp, 52))?,
+                remap: g.u32(at(c.esp, 48))?,
+                interpolation: 1,
+                cap: 0,
+                element: c.ebp,
+            };
+            sse::load(c, 4, g.u32(at(c.esp, 44))?);
+            for value in [c.ebx, c.ebx, c.ebx, sample.interpolation, sample.output] {
+                push(c, g, value)?;
+            }
+            sample.cap = g.u32(at(c.esp, 56))?;
+            for value in [sample.mask, sample.remap, sample.cap, sample.element, c.esi] {
+                push(c, g, value)?;
+            }
+            (c.eax, c.ecx, c.edx) = (sample.remap, sample.cap, sample.mask);
+            c.esi = view;
+            return g.call(c, crate::sim_anim::STREAM, 0x27a0ed);
+        }
+        0x27a0ed => {}
+        _ => return Err(bad(pc)),
+    }
+    c.edi = pop(c, g)?;
+    c.esi = pop(c, g)?;
+    c.ebp = pop(c, g)?;
+    c.ebx = pop(c, g)?;
+    c.esp = arithmetic(c, c.esp, 12, false);
+    g.ret(c, 28)
 }

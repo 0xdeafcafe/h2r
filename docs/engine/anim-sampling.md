@@ -25,9 +25,9 @@ All three take the graph in `eax` and stdcall stack arguments. They call
 `0x2798a0` with `esi` pointing at the view in their frame. The kernel
 owns the static and animated stream dispatchers, evaluators and codecs.
 
-The [animation manager](animation-manager.md) owns the plain frame wrapper
-at `0x279d80`, the graph resolver and the sampling view. The positional
-blend and interpolated wrappers still enter through the lifted image.
+The [animation manager](animation-manager.md) owns the plain and interpolated frame
+wrappers at `0x279d80` and `0x27a060`, the graph resolver and the sampling
+view. The positional blend wrapper enters through the lifted image.
 The resource cache supplies the clip bytes.
 
 ## `0x2798a0` convention

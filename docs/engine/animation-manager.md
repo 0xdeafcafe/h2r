@@ -33,8 +33,8 @@ advance and manager update. The update rereads clip identity after event
 callbacks and rereads the loop start before dispatching the wrapped interval.
 
 Some pose entries preserve their retail register frames across Rust
-continuations. The graph-state search `1dbc80` and the positional and
-interpolated sampling wrappers still run through the lifted image.
+continuations. The graph-state search `1dbc80` and the positional blend
+sampling wrapper still run through the lifted image.
 
 Channel advance can write the packed clip at channel `+4`, playback flags
 at `+0x11`, event masks at
