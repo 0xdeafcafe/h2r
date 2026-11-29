@@ -17,6 +17,8 @@ use guest_layout::memory::{GuestMemory, MemFault};
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0013_8eb0;
+/// The phase and its callees call nothing in the guest.
+pub const GUEST_CALLS: &[u32] = &[];
 /// The game engine globals pointer.
 pub const ENGINE: u32 = crate::post_game::ENGINE;
 /// `E+0x1128`: the game is over.
