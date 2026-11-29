@@ -92,6 +92,20 @@ impl Loader {
         }
     }
 
+    /// Lets the next [`Loader::get`] look for the worker's result again
+    /// within this frame: the map load polls it while the frame clock
+    /// stands still (`render_bridge::map_load`).
+    pub fn recheck(&self) {
+        if let Some(load) = self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
+            load.checked_frame = None;
+        }
+    }
+
     /// A view sees the same models for the whole frame. The worker sends
     /// only after uploading the section buffers for this device. `None`
     /// while it loads; a load of the current map that failed, or whose

@@ -215,7 +215,12 @@ impl Feature for NativeMapWork {
             || crate::native_water::on(b.switches());
         // Boot resets this derived state after loading the feature sections.
         b.snapshot(SnapshotPolicy::Stateless);
-        b.game().on_start("native_map_reset", |_| reset());
+        // The map load ends with the native sets in (`map_load::finish`),
+        // as retail's ends with the whole cache file read.
+        b.game().on_start("native_map_reset", |o| {
+            reset();
+            crate::map_load::finish(o.runtime);
+        });
         if needs_bsp {
             b.render_row(hooks::render_rows::At::Start, hooks::Kind::ObserveBefore, "native_bsp_publish", |rt, _| {
                     crate::native_world::begin_frame();
@@ -224,7 +229,10 @@ impl Feature for NativeMapWork {
                 .context_only();
             for point in [&points::BSP_SWITCH, &points::GAME_STATE_REVERT] {
                 b.raw()
-                    .observe_after(point, "native_bsp_reload", |_| reload_bsp())
+                    .observe_after(point, "native_bsp_reload", |o| {
+                        reload_bsp();
+                        crate::map_load::finish(o.runtime);
+                    })
                     .optional();
             }
         }

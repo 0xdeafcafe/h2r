@@ -32,12 +32,14 @@ impl Glue {
             return;
         }
         let Some((models, generation)) = self.load(mem) else {
-            // Visible objects wait on their models: this frame is not the scene.
-            render_bridge::frame_wait::hold("objects");
+            // Visible objects without their models: the map load has them
+            // resident (`render_bridge::map_load`), so after it this stops
+            // by name; before (a load it did not wait on) the frame is held.
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             // No load of this map: its name did not read, or a map change
             // raced the ask (`Glue::load`), and the next frame's ask starts it.
             let Some(state) = state.as_ref().filter(|s| s.generation == native_map_work::generation()) else {
+                render_bridge::map_load::not_resident("objects", "no object load for this map");
                 return;
             };
             // MapState and its loader are the job token's only owners.
@@ -46,6 +48,10 @@ impl Glue {
                 panic!("one_frame: object loader for {} finished without resident models", state.name);
             }
             state.check_held_back("object models");
+            render_bridge::map_load::not_resident(
+                "objects",
+                format_args!("the object models for {}", state.name),
+            );
             return;
         };
         self.refresh_edits(mem, &models, generation);

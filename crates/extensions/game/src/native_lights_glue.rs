@@ -88,6 +88,13 @@ fn scene_drawn<T>(result: Result<T, Keep>) -> Option<T> {
             // What loads is drawn from the frame after it is published: a
             // frame clock that stopped ticking would hold it back for good.
             render_bridge::frame_wait::check_clock(format_args!("lights: {why}"));
+            // The model light parts come in with the map load
+            // (`render_bridge::map_load`): after it this stops by name. A
+            // missing world was named where it was asked for
+            // (`native_world_glue::ready_or_pending`).
+            if let Keep::Loading(_) = why {
+                render_bridge::map_load::not_resident("lights", &why);
+            }
             None
         }
         Err(why) => unimplemented!("lights: host: {why}"),
@@ -480,11 +487,45 @@ pub fn install(state: State) {
     if !render_bridge::native_lights::on(&switches) {
         return;
     }
-    render_bridge::native_lights::set_host(Arc::new(Glue {
+    let glue = Arc::new(Glue {
         state,
         models: models::Loader::default(),
         refreshing: Arc::default(),
-    }));
+    });
+    render_bridge::native_lights::set_host(Arc::clone(&glue) as Arc<dyn Host>);
+    render_bridge::map_load::register(glue);
+}
+
+/// The map's model light parts are part of the map load
+/// (`render_bridge::map_load`): the poll starts their load
+/// ([`models::Loader::get`], on the renderer's device), and a load that
+/// failed stops by name. The world's lights come in with the world.
+impl render_bridge::map_load::Set for Glue {
+    fn name(&self) -> &'static str {
+        "lights"
+    }
+
+    fn poll(&self, mem: &dyn GuestMemory) -> render_bridge::map_load::Poll {
+        use render_bridge::map_load::Poll;
+        let Some(name) = crate::health::loaded_map_name(mem)
+            .ok()
+            .filter(|n| !n.is_empty())
+        else {
+            return Poll::Idle;
+        };
+        self.models.recheck();
+        let loaded = self.models.get(
+            &name,
+            &crate::native_world_glue::upload_device().0,
+            || native_render::object_streams::StreamFormats::read(&ReadMemory(mem)),
+            || crate::native_world_glue::scene_load_palettes(mem),
+        );
+        if loaded.is_some() {
+            Poll::Resident
+        } else {
+            Poll::Loading
+        }
+    }
 }
 
 /// A world material as the light passes resolve it.

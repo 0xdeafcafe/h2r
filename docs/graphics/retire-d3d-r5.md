@@ -60,10 +60,15 @@ leaving the sky and every object undrawn.
 
 | Wait | Until | Otherwise |
 |---|---|---|
-| Loader running | it publishes | it finished with nothing: `sky loader ... finished without resident models` |
+| Loader running | it publishes, inside the map load ([native-renderer.md](native-map-load.md)) | it finished with nothing: `sky loader ... finished without resident models`; after the map load: `sky: ... not resident after the map load` |
 | Published, not resident | the next `Swap` | the clock is behind the `Swap`s: `published but never resident` |
 | Pipeline building | the frame after it is built | it failed: `sky pipeline` |
-| No layer-15 part | never: nothing to draw, as `0x0004c690` draws only layer 15 | |
+| No transparent part with a layer-15 pass | never: nothing to draw, as on the Xbox; the load says so once | |
+
+`0x0004c690` draws a part only when it is transparent (kind 4: it skips
+kinds 0, 1 and 5, and `0x0013d9f0` passes only 4 and 5), has a material,
+and its template has layer 15 (the mask bit at `0x0004c88a`). The load
+takes the same parts (`native_objects_glue::sky::sky_part`).
 
 Many skies are only blended layers: every Ascension sky shader is a
 transparent template (`sky_one_alpha_env`, `two_alpha_clouds`,
