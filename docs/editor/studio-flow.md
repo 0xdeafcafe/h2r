@@ -328,8 +328,9 @@ the variant and brings the Game panel forward; a save reloads it.
 **Save** makes both items of the package. The package document's
 **Check**, **Build**, **Play** and **Publish...** finish it.
 
-The Browser's **Import sound...** opens the WAV in a sound source tab
-with a waveform and playback. **Add model...** takes a primitive model
+The Browser's **...** menu has **Import sound...**, which opens the WAV
+in a sound source tab with a waveform and playback, and **Add model...**,
+which takes a primitive model
 YAML and the atlas PNG it names beside it, and opens a wireframe of the
 source mesh. Both ask for the destination tag path and use the edit
 target. The package source tabs show authored inputs before a map

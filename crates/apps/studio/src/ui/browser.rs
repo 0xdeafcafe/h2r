@@ -28,7 +28,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, MouseButton, TextureId, Ui};
+use dear_imgui_rs::{ListClipper, MouseButton, StyleVar, TextureId, Ui};
 use serde_json::Value;
 
 use super::map_list::MapListUi;
@@ -40,8 +40,6 @@ use crate::app::{Action, App};
 use crate::ui::states;
 use crate::theme::{self, icon};
 
-/// The most rows one list holds; a longer answer says it was cut.
-const LIMIT: usize = 2000;
 /// The widest a row's thumbnail draws, in thumbnail heights.
 const THUMB_ASPECT: f32 = 2.0;
 /// How many thumbnails are read in one frame; the rest wait for the next.
@@ -69,7 +67,6 @@ struct Key {
 struct Listing {
     rows: Vec<Value>,
     total: usize,
-    truncated: bool,
     maps: Vec<String>,
     kinds: Vec<String>,
     offline: bool,
@@ -108,6 +105,18 @@ pub struct BrowserUi {
     pub shown: Vec<String>,
     new_package_name: String,
     pub(super) add_item: super::package::AddItem,
+    /// A source dialog the "..." menu asked for; the window opens it
+    /// (`take_source_request`).
+    source_request: Option<SourceRequest>,
+}
+
+/// A source dialog the panel's "..." menu asks the window for.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum SourceRequest {
+    /// A disc image or a `.map`.
+    Open,
+    /// A folder of maps.
+    Folder,
 }
 
 impl Default for BrowserUi {
@@ -130,6 +139,7 @@ impl Default for BrowserUi {
             shown: Vec::new(),
             new_package_name: String::new(),
             add_item: Default::default(),
+            source_request: None,
         }
     }
 }
@@ -152,7 +162,8 @@ fn load(app: &App, st: &BrowserUi) -> Listing {
         kind: st.kind.clone(),
         map: st.map.clone().filter(|_| tags),
         text: st.query.clone(),
-        limit: LIMIT,
+        // Every match: the list is clipped to the rows on screen.
+        limit: usize::MAX,
     };
     let mut out = Listing::default();
     // The Voices, Forge variants and Forge items kinds are read from the
@@ -165,7 +176,6 @@ fn load(app: &App, st: &BrowserUi) -> Listing {
         Ok(v) => {
             out.rows = v["rows"].as_array().cloned().unwrap_or_default();
             out.total = v["total"].as_u64().unwrap_or(0) as usize;
-            out.truncated = v["truncated"].as_bool().unwrap_or(false);
             out.offline = v["offline"].as_bool().unwrap_or(false);
             let names = |k: &str| -> Vec<String> {
                 v[k].as_array()
@@ -306,6 +316,7 @@ pub fn draw(
     st: &mut BrowserUi,
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
+    dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
     st.shown.clear();
@@ -320,30 +331,7 @@ pub fn draw(
         pictures.forget(gpu, THUMB_KEY);
         st.thumb_key = thumb_key;
     }
-    for (root, label) in [(Root::Tags, "Tags"), (Root::Packages, "Packages"), (Root::Live, "Live")] {
-        if root != Root::Tags {
-            ui.same_line();
-        }
-        if ui
-            .selectable_config(format!("{label}##browser-root-{}", root_id(root)))
-            .selected(st.root == root)
-            .size([64.0, 0.0])
-            .build()
-        {
-            st.root = root;
-            st.linked = None;
-            if app.browse.view.is_some() {
-                actions.push(Action::ClearBrowse);
-            }
-        }
-    }
-    ui.same_line();
-    if ui.small_button(format!("{}##browser-refresh", icon::ROTATE)) {
-        st.refresh += 1;
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text("Read the tree and the packages again");
-    }
+    tab_strip(ui, app, st, dialogs, actions);
 
     if let Some(view) = &app.browse.view {
         browse_view(ui, st, view, actions);
@@ -400,15 +388,88 @@ pub fn draw(
     ui.set_next_item_width(-1.0);
     super::interact::find_here(ui, super::interact::Panel::Browser);
     ui.input_text("##browser-search", &mut st.query)
-        .hint(match st.root {
-            Root::Tags => "Search tags: every word must match",
-            Root::Packages => "Search packages",
-            Root::Live => "Search the server's packages",
-        })
+        .hint(search_hint(st.root, list.total).as_str())
         .build();
     ui.separator();
     body(ui, app, st, &list, gpu, pictures, actions);
     st.cache = Some((key, list));
+}
+
+/// The hint of the search box: what it searches, and how many rows match.
+fn search_hint(root: Root, total: usize) -> String {
+    match root {
+        Root::Tags => format!("Search {total} tags: every word must match"),
+        Root::Packages => format!("Search {total} packages or items"),
+        Root::Live => "Search the server's packages".to_owned(),
+    }
+}
+
+/// The strip at the top of the panel: the three roots, close together,
+/// and a "..." menu at the right edge that holds the source, import and
+/// reload commands. The source's path is the menu button's tooltip.
+fn tab_strip(ui: &Ui, app: &App, st: &mut BrowserUi, dialogs: bool, actions: &mut Vec<Action>) {
+    const MENU: &str = "##browser-menu";
+    let pad = ui.clone_style().frame_padding()[0];
+    let menu_w = ui.calc_text_size("...")[0] + 2.0 * pad;
+    let x0 = ui.cursor_pos()[0];
+    let width = ui.content_region_avail()[0];
+    for (root, label) in [(Root::Tags, "Tags"), (Root::Packages, "Packages"), (Root::Live, "Live")] {
+        if root != Root::Tags {
+            ui.same_line_with_spacing(0.0, 2.0);
+        }
+        if ui
+            .selectable_config(format!("{label}##browser-root-{}", root_id(root)))
+            .selected(st.root == root)
+            .size([ui.calc_text_size(label)[0] + 2.0 * pad, 0.0])
+            .build()
+        {
+            st.root = root;
+            st.linked = None;
+            if app.browse.view.is_some() {
+                actions.push(Action::ClearBrowse);
+            }
+        }
+    }
+    ui.same_line_with_pos((x0 + width - menu_w).max(x0));
+    if ui.small_button("...##browser-menu-button") {
+        ui.open_popup(MENU);
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(match app.source() {
+            Some(src) => format!("{} {}\nOpen, import, reload", source_glyph(src), src.path().display()),
+            None => "No disc or maps open\nOpen, import, reload".to_owned(),
+        });
+    }
+    if let Some(_popup) = ui.begin_popup(MENU) {
+        {
+            let _off = ui.begin_disabled_with_cond(!dialogs);
+            if ui.menu_item(format!("{} Open disc or map...", icon::FOLDER_OPEN)) {
+                st.source_request = Some(SourceRequest::Open);
+            }
+            if ui.menu_item(format!("{} Open folder of maps...", icon::FOLDER)) {
+                st.source_request = Some(SourceRequest::Folder);
+            }
+            ui.separator();
+            if ui.menu_item("Import sound...") {
+                st.import_sound();
+            }
+            if ui.menu_item("Add model...") {
+                st.add_model();
+            }
+        }
+        ui.separator();
+        if ui.menu_item("Read the tree and the packages again") {
+            st.refresh += 1;
+        }
+    }
+}
+
+fn source_glyph(src: &editor_core::MapSource) -> &'static str {
+    match src {
+        editor_core::MapSource::Disc(_) => icon::DISC,
+        editor_core::MapSource::Loose(_) => icon::FILE,
+        editor_core::MapSource::Folder(_) => icon::FOLDER,
+    }
 }
 
 /// The row of a link view: the asset, the word it is grouped by and where
@@ -540,9 +601,9 @@ impl BrowserUi {
 }
 
 /// A picker for the Kind and the Map: `None` is every one.
-fn combo(ui: &Ui, id: &str, all: &str, value: &mut Option<String>, choices: &[String]) {
+fn combo(ui: &Ui, id: &str, all: &str, width: f32, value: &mut Option<String>, choices: &[String]) {
     let shown = value.clone().unwrap_or_else(|| all.to_owned());
-    ui.set_next_item_width(ui.content_region_avail()[0] / 2.0 - 4.0);
+    ui.set_next_item_width(width);
     if let Some(_c) = ui.begin_combo(format!("##browser-{id}"), &shown) {
         if ui
             .selectable_config(format!("{all}##browser-{id}-all"))
@@ -564,17 +625,21 @@ fn combo(ui: &Ui, id: &str, all: &str, value: &mut Option<String>, choices: &[St
 }
 
 fn pickers(ui: &Ui, st: &mut BrowserUi, list: &Listing) {
+    // Widths are taken once, before the first combo shrinks what is left.
+    let avail = ui.content_region_avail()[0];
+    let gap = ui.clone_style().item_spacing()[0];
+    let half = ((avail - gap) / 2.0).max(40.0);
     match st.root {
         Root::Tags => {
-            combo(ui, "kind", "Any kind", &mut st.kind, &list.kinds);
+            combo(ui, "kind", "Any kind", half, &mut st.kind, &list.kinds);
             ui.same_line();
-            combo(ui, "map", "Any map", &mut st.map, &list.maps);
+            combo(ui, "map", "Any map", half, &mut st.map, &list.maps);
         }
         Root::Packages => {
             // The Kind picker names the items too: **Game types**,
             // **Playlists** beside the tag kinds (`app::assets`).
             if st.package.is_none() {
-                combo(ui, "kind", "Any kind", &mut st.kind, &list.kinds);
+                combo(ui, "kind", "Any kind", avail, &mut st.kind, &list.kinds);
             }
             if let Some(p) = st.package.clone() {
                 ui.align_text_to_frame_padding();
@@ -583,8 +648,7 @@ fn pickers(ui: &Ui, st: &mut BrowserUi, list: &Listing) {
                 if ui.small_button("All packages##browser-package-back") {
                     st.package = None;
                 }
-                ui.same_line();
-                combo(ui, "kind", "Any kind", &mut st.kind, &list.kinds);
+                combo(ui, "kind", "Any kind", avail, &mut st.kind, &list.kinds);
             }
         }
         Root::Live => {}
@@ -625,13 +689,9 @@ fn body(
         let n = row["variants"].as_array().map_or(0, Vec::len);
         lines.extend((0..n).map(|v| Line::Variant(i, v)));
     }
-    if list.truncated {
-        ui.text_disabled(format!(
-            "{} of {} shown: narrow the search",
-            list.rows.len(),
-            list.total
-        ));
-    }
+    // A long list's scrollbar grab shrinks to its minimum, which reads as
+    // a stray square at the first row: keep it a bar's length.
+    let _grab = ui.push_style_var(StyleVar::GrabMinSize(32.0));
     theme::panel_body(ui, "##browser-rows", || {
         for l in ListClipper::new(lines.len()).begin(ui).iter() {
             match lines[l] {
@@ -688,19 +748,25 @@ fn glyph(row: &Value) -> &'static str {
     }
 }
 
-/// A row: the tag's path, the number of its variants and its badge.
+/// A row: the tag's path and its badge. The number of its variants is
+/// drawn at the row's right edge ([`dim_at_right_edge`]).
 fn label(row: &Value) -> String {
     let name = row["name"].as_str().filter(|s| !s.trim().is_empty())
         .or_else(|| row["kind"].as_str()).unwrap_or("Asset");
     let mut text = format!("{}  {name}", glyph(row));
-    let variants = row["variants"].as_array().map_or(0, Vec::len);
-    if variants > 0 {
-        text.push_str(&format!("  [{variants} variants]"));
-    }
     if let Some(b) = row["badge"].as_str() {
         text.push_str(&format!("  [{b}]"));
     }
     text
+}
+
+/// `text`, small and dim, at the right edge of the item just drawn.
+fn dim_at_right_edge(ui: &Ui, text: &str) {
+    let [x1, _] = ui.item_rect_max();
+    let [_, y0] = ui.item_rect_min();
+    let [w, h] = ui.calc_text_size(text);
+    ui.get_window_draw_list()
+        .add_text([x1 - w - 6.0, y0 + (ui.item_rect_size()[1] - h) * 0.5], theme::DIM, text);
 }
 
 fn row(
@@ -725,8 +791,9 @@ fn row(
     }
     if let Some(group) = row["group"].as_str().filter(|_| tag) {
         let code = tags::defs::parse_fourcc(group).map(crate::app::kinds::group_id);
-        theme::link_badge(ui, crate::play::LinkTone::View, code.as_deref().unwrap_or(group));
-        ui.same_line();
+        let x = ui.cursor_pos()[0];
+        ui.text_colored(theme::DIM, code.as_deref().unwrap_or(group));
+        ui.same_line_with_pos(x + ui.calc_text_size("wwww")[0] + 6.0);
     }
     let clicked = ui
         .selectable_config(format!("{}##browser-{asset}", label(row)))
@@ -734,6 +801,10 @@ fn row(
         .build();
     if clicked {
         st.selected = Some(asset.to_owned());
+    }
+    let variants = row["variants"].as_array().map_or(0, Vec::len);
+    if variants > 0 {
+        dim_at_right_edge(ui, &variants.to_string());
     }
     // A tag's row drags: onto a reference field, a list of references or
     // the viewport (docs/editor/studio-redesign.md, "Interaction").
@@ -828,16 +899,82 @@ fn variant(ui: &Ui, app: &App, st: &mut BrowserUi, row: &Value, n: usize, action
     ui.indent();
     let id = format!("{asset}-v-{n}");
     let clicked = ui
-        .selectable_config(format!("{name}: {}##browser-{id}", maps.join(", ")))
+        .selectable_config(format!("{}##browser-{id}", variant_label(name, &maps)))
         .selected(st.selected.as_deref() == Some(id.as_str()))
         .build();
     if clicked {
         st.selected = Some(id);
     }
-    if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
-        open(actions, asset, open_map_of(app, &maps));
+    if ui.is_item_hovered() {
+        // The variant's hash, and the maps by their file names.
+        ui.tooltip_text(format!("{name}\n{}", maps.join(", ")));
+        if ui.is_mouse_double_clicked(MouseButton::Left) {
+            open(actions, asset, open_map_of(app, &maps));
+        }
     }
     ui.unindent();
+}
+
+/// Halo 2 levels whose shown name is not their file's stem title-cased.
+const LEVEL_NAMES: [(&str, &str); 17] = [
+    ("00a_introduction", "The Heretic"),
+    ("01a_tutorial", "The Armory"),
+    ("01b_spacestation", "Cairo Station"),
+    ("03a_oldmombasa", "Outskirts"),
+    ("03b_newmombasa", "Metropolis"),
+    ("04a_gasgiant", "The Arbiter"),
+    ("04b_floodlab", "The Oracle"),
+    ("05a_deltaapproach", "Delta Halo"),
+    ("05b_deltatowers", "Regret"),
+    ("06a_sentinelwalls", "Sacred Icon"),
+    ("06b_floodzone", "Quarantine Zone"),
+    ("07a_highcharity", "Gravemind"),
+    ("07b_forerunnership", "High Charity"),
+    ("08a_deltacliffs", "Uprising"),
+    ("08b_deltacontrol", "The Great Journey"),
+    ("beavercreek", "Beaver Creek"),
+    ("cyclotron", "Ivory Tower"),
+];
+
+/// A map's file stem as words: "Gravemind" for `07a_highcharity`,
+/// "Burial Mounds" for `burial_mounds`, "Halo 1 Bloodgulch" for
+/// `h1_bloodgulch`.
+fn map_words(stem: &str) -> String {
+    let stem = stem.trim().to_ascii_lowercase();
+    if let Some((_, name)) = LEVEL_NAMES.iter().find(|(level, _)| *level == stem) {
+        return (*name).to_owned();
+    }
+    let (halo1, rest) = match stem.strip_prefix("h1_") {
+        Some(rest) => (true, rest),
+        None => (false, stem.as_str()),
+    };
+    // A campaign number ("07a_") is not part of the name.
+    let rest = match rest.split_once('_') {
+        Some((number, tail)) if number.len() <= 3 && number.starts_with(|c: char| c.is_ascii_digit()) => tail,
+        _ => rest,
+    };
+    let words: Vec<String> = rest
+        .split('_')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+        })
+        .collect();
+    let name = words.join(" ");
+    if halo1 { format!("Halo 1 {name}") } else { name }
+}
+
+/// A variant row's text: the maps that hold it, as words (two, then a
+/// count). A variant no map names falls back to its own name.
+fn variant_label(name: &str, maps: &[&str]) -> String {
+    let words: Vec<String> = maps.iter().map(|m| map_words(m)).collect();
+    match words.as_slice() {
+        [] => name.to_owned(),
+        [a] => a.clone(),
+        [a, b] => format!("{a}, {b}"),
+        [a, b, rest @ ..] => format!("{a}, {b} +{}", rest.len()),
+    }
 }
 
 impl BrowserUi {
@@ -850,20 +987,22 @@ impl BrowserUi {
         }
     }
 
-    pub(super) fn import_buttons(&mut self, ui: &Ui, dialogs: bool) {
-        let _disabled = ui.begin_disabled_with_cond(!dialogs);
-        if ui.small_button("Import sound...")
-            && let Some(file) = rfd::FileDialog::new().add_filter("WAV", &["wav"]).pick_file()
-        {
+    /// The source dialog the "..." menu asked for, once.
+    pub(super) fn take_source_request(&mut self) -> Option<SourceRequest> {
+        self.source_request.take()
+    }
+
+    fn import_sound(&mut self) {
+        if let Some(file) = rfd::FileDialog::new().add_filter("WAV", &["wav"]).pick_file() {
             let name = import_name(&file, "sound");
             self.create = Some(CreateAsset::Sound {
                 file, tag: format!("sounds\\{name}"), class: None,
             });
         }
-        ui.same_line();
-        if ui.small_button("Add model...")
-            && let Some(file) = rfd::FileDialog::new().add_filter("Model YAML", &["yaml", "yml"]).pick_file()
-        {
+    }
+
+    fn add_model(&mut self) {
+        if let Some(file) = rfd::FileDialog::new().add_filter("Model YAML", &["yaml", "yml"]).pick_file() {
             let name = import_name(&file, "model");
             self.create = Some(CreateAsset::Model { file, tag: format!("models\\{name}\\model") });
         }
@@ -963,6 +1102,26 @@ mod linked_tests {
         browser.package = None;
         browser.selected = Some("item:kit-test:0".into());
         assert_eq!(browser.drop_package(), None);
+    }
+
+    #[test]
+    fn a_variant_is_named_by_its_maps_as_words() {
+        assert_eq!(map_words("07a_highcharity"), "Gravemind");
+        assert_eq!(map_words("burial_mounds"), "Burial Mounds");
+        assert_eq!(map_words("zanzibar"), "Zanzibar");
+        assert_eq!(map_words("cyclotron"), "Ivory Tower");
+        assert_eq!(map_words("h1_bloodgulch"), "Halo 1 Bloodgulch");
+        assert_eq!(map_words("09z_demo"), "Demo");
+        assert_eq!(variant_label("5654db0cf15d", &["07a_highcharity"]), "Gravemind");
+        assert_eq!(variant_label("x", &["zanzibar", "midship"]), "Zanzibar, Midship");
+        assert_eq!(variant_label("x", &["a", "b", "c", "d"]), "A, B +2");
+        assert_eq!(variant_label("base", &[]), "base");
+    }
+
+    #[test]
+    fn the_search_hint_counts_the_matches() {
+        assert_eq!(search_hint(Root::Tags, 24544), "Search 24544 tags: every word must match");
+        assert!(!label(&serde_json::json!({"name": "x", "variants": [1, 2]})).contains("variants"));
     }
 
     #[test]
