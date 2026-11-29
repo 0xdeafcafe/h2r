@@ -303,7 +303,6 @@ impl<'a, 'g> Walk<'a, 'g> {
         };
         let sampled = self.sampled(&*stage, (colour, depth));
         let attachments = ExternalAttachments {
-            targets: (gfx::surface::SurfaceId(0), gfx::surface::SurfaceId(1)),
             uploads: self.arena.clone(),
             device: self.gpu.device.clone(),
             queue: self.gpu.queue.clone(),

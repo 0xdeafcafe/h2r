@@ -663,7 +663,7 @@ mod tests {
                     for (buffer, offset, bytes) in &draws.writes {
                         arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
                     }
-                    gfx::Renderer::encode_pass(&ctx, enc, target, gfx::Clear::NONE, &draws.packets, None).unwrap();
+                    gfx::renderer::encode_pass(enc, target, gfx::Clear::NONE, &draws.packets);
                 } else {
                     let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, arena, encoder: enc };
                     gpu.prepare_water(&mut uploads, &view, &fogs);

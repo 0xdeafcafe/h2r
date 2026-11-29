@@ -4,7 +4,8 @@
 //! upload ring can recycle the slots. Counted draws have guest-visible
 //! query side effects and cannot be replayed.
 
-use gfx::{Clear, GfxContext, RecordedDraw, RenderTarget, Renderer};
+use gfx::renderer::encode_pass;
+use gfx::{Clear, GfxContext, RecordedDraw, RenderTarget};
 use shaders::psh::{
     AlphaFunc,
     shadow::{DepthFormat, Shadow, ShadowAddress},
@@ -200,16 +201,7 @@ impl Producer {
 
     /// Appends a complete batch in its original order. The caller discards
     /// the generation on any refusal. Already recorded pixels are private.
-    pub fn record(
-        &mut self,
-        ctx: &GfxContext,
-        encoder: &mut wgpu::CommandEncoder,
-        clear: Clear,
-        draws: &[RecordedDraw],
-    ) -> Result<(), &'static str> {
-        if draws.iter().any(RecordedDraw::counts_samples) {
-            return Err("caster writes a visibility query");
-        }
+    pub fn record(&mut self, encoder: &mut wgpu::CommandEncoder, clear: Clear, draws: &[RecordedDraw]) {
         let mut clear = clear;
         if self.first {
             match self.kind {
@@ -228,11 +220,9 @@ impl Producer {
             size: self.size,
             samples: 1,
         };
-        Renderer::encode_pass(ctx, encoder, &target, clear, draws, None)
-            .map_err(|_| "caster batch refused")?;
+        encode_pass(encoder, &target, clear, draws);
         self.first = false;
         self.draws += draws.len();
-        Ok(())
     }
 
     pub fn draws(&self) -> usize {

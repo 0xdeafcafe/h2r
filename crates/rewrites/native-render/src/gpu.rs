@@ -443,7 +443,7 @@ fn write_rgba_levels(queue: &wgpu::Queue, t: &wgpu::Texture, image: &Image) {
     }
 }
 
-/// `image` from its BC blocks (`gfx::upload_texture`'s copies: a level
+/// `image` from its BC blocks (a level
 /// smaller than a block is copied at its physical, rounded-up size).
 fn block_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, b: &Blocks, label: &str) -> wgpu::TextureView {
     let unit = block_bytes(b.format).expect("a BC format") as u32;

@@ -193,8 +193,7 @@ mod gpu {
 
     /// The bound depth as the `D24S8` words the guest's target 3 reads,
     /// one `Rgba8Unorm` texel each in `A8R8G8B8`'s channels (`a` bits
-    /// 31..24, `r` 23..16, `g` 15..8, `b` 7..0), the depth rounded as
-    /// `gfx::guest_words`' `depth_word` encodes it; stencil 0 (the planes
+    /// 31..24, `r` 23..16, `g` 15..8, `b` 7..0), the depth rounded to 24 bits; stencil 0 (the planes
     /// weight the low half by 0).
     const DEPTH_WORDS: &str = r#"
 @group(0) @binding(0) var depth: texture_depth_2d;

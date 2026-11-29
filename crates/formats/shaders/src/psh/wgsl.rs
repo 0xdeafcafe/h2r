@@ -140,7 +140,7 @@ impl PixelOptions {
 }
 
 /// The fragment entry a W-buffered program ([`PixelOptions::w_buffer`])
-/// also has for a pixel-count pass (`gfx::occlusion`): it writes the depth
+/// also has for a pixel-count pass: it writes the depth
 /// `fs_main` writes and a colour of 1 in red, so the count tests the depth
 /// the draws stored (the interpolated w), not the rasterized z.
 pub const COUNT_DEPTH_ENTRY: &str = "fs_count_depth";

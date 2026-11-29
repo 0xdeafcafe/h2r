@@ -11,7 +11,7 @@
 //! | 1 | 2n+1 | sampler for stage n |
 //!
 //! [`ProgramBindings`] builds the layouts for that contract, wraps a module
-//! into a [`ShaderProgram`] for [`crate::Renderer::register_shader`], and
+//! into a [`ShaderProgram`], and
 //! makes the per-draw bind groups: the uniforms, and the stage textures (a
 //! 1x1 stand-in, opaque black, for a stage the program samples but nothing
 //! usable is bound to) with samplers cached by [`SamplerKey`].
@@ -211,7 +211,7 @@ impl ProgramBindings {
     }
 
     /// Wraps a linked module (entries `vs_main` and `fs_main`) that samples
-    /// `dims` into a program for [`crate::Renderer::register_shader`].
+    /// `dims` into a program.
     pub fn program(
         &mut self,
         device: &wgpu::Device,
@@ -224,7 +224,6 @@ impl ProgramBindings {
             layout,
             vs_entry: "vs_main".into(),
             fs_entry: "fs_main".into(),
-            count_entry: None,
         }
     }
 

@@ -419,7 +419,7 @@ fn model_view_packets(
     let inputs = crate::model_view::view_inputs(&view.camera, view.guest, target);
     let size = (target[0], target[1]);
     let packets = objects.draws(view, &inputs, format, size)?;
-    if packets.iter().any(|p| p.counts_samples() || !p.pipeline_valid()) {
+    if packets.iter().any(|p| !p.pipeline_valid()) {
         return Err("a model view's draw needs a pass of its own");
     }
     let s = view.scissor;

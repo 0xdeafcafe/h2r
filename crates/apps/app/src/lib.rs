@@ -48,7 +48,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gfx::GfxContext;
-use gfx::surface::{SurfaceId, SurfaceStore};
 use input::InputManager;
 use input::backend::keyboard::KeyboardMouse;
 use input::backend::scripted::ScriptedInput;
@@ -360,15 +359,6 @@ impl GuestHost {
     /// another handle to the same instance, adapter, device and queue.
     pub fn gfx_context(&self) -> GfxContext {
         share_context(&self.gfx)
-    }
-
-    /// A frame sink's present hook for gfx surfaces. Each call makes a new
-    /// sink on the same channel.
-    pub fn present_hook(
-        &self,
-    ) -> impl FnMut(&GfxContext, &SurfaceStore, SurfaceId, u32, Option<&[u8; 768]>) + Send + 'static
-    {
-        self.sink.another().into_present_hook()
     }
 
     /// The frame owner's presenter, with `marks` giving the editor data of

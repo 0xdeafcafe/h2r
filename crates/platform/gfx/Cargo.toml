@@ -1,13 +1,13 @@
 [package]
 name = "gfx"
-description = "Direct3D 8 (Xbox flavour) replacement on wgpu: texture decoding, state model, presenter"
+description = "The wgpu layer under the native renderer: retail texture decoding, pass state, pipelines, upload rings, presenter"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [features]
 default = ["gpu"]
-# Guest formats, texture decoding, state and vertex declarations are CPU-only.
+# Retail formats, texture decoding, state and vertex declarations are CPU-only.
 gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster", "dep:hashbrown", "dep:timeline", "mem-watch/gpu"]
 
 [dependencies]
@@ -34,15 +34,6 @@ thiserror.workspace = true
 serde_json.workspace = true
 # Pipeline-creation spans (docs/perf/profiling.md); no dependencies of its own.
 timeline = { path = "../../runtime/timeline", optional = true }
-
-[dev-dependencies]
-winit = "0.30"
-anyhow.workspace = true
-
-[[example]]
-name = "window"
-path = "examples/window.rs"
-required-features = ["gpu"]
 
 [lints]
 workspace = true

@@ -183,7 +183,7 @@ fn frame_at_size(
             size: (size, size),
             samples: 1,
         };
-        gfx::Renderer::encode_pass(ctx, &mut encoder, &target, gfx::Clear::NONE, &draws, None).unwrap();
+        gfx::renderer::encode_pass(&mut encoder, &target, gfx::Clear::NONE, &draws);
         let front = arena.upload_commands(&ctx.queue);
         ctx.queue.submit(front.into_iter().chain([encoder.finish()]));
     } else {

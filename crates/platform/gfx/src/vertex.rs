@@ -291,7 +291,7 @@ impl VertexDataType {
     ///
     /// `SHORTn` has no entry even for 2 and 4 components: wgpu would present
     /// it to the shader as integers, while Xbox shaders expect floats. Types
-    /// returning `None` are rewritten by [`crate::repack`].
+    /// returning `None` have no host format.
     pub fn wgpu_format(self) -> Option<wgpu::VertexFormat> {
         use wgpu::VertexFormat as V;
         Some(match self {
