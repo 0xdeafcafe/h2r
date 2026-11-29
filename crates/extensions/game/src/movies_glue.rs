@@ -41,12 +41,12 @@ pub struct InstallPlan {
 
 /// Plan from the movies already current (`current`) and those the disc has.
 pub fn plan_install(current: &[String], on_disc: &[String]) -> InstallPlan {
-    let missing = |n: &&'static str| {
+    let missing = |n: &'static str| {
         on_disc.iter().any(|d| d == n) && !current.iter().any(|c| c == n)
     };
     InstallPlan {
-        blocking: [INTRO_NAME].iter().filter(missing).copied().collect(),
-        background: [CREDITS_NAME].iter().filter(missing).copied().collect(),
+        blocking: [INTRO_NAME].into_iter().filter(|n| missing(n)).collect(),
+        background: [CREDITS_NAME].into_iter().filter(|n| missing(n)).collect(),
     }
 }
 
