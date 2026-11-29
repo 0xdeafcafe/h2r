@@ -15,6 +15,7 @@ pub mod sim_lights;
 pub mod sim_projectile;
 pub mod sim_scenery;
 pub mod sim_device;
+pub mod sim_machine;
 pub mod sim_object_writers;
 pub mod sim_sound;
 pub mod sim_ext;

@@ -23,6 +23,7 @@ pub mod events;
 pub mod functions;
 pub mod heap;
 pub mod light;
+pub mod machine;
 pub mod lights;
 pub mod phase;
 pub mod projectile;

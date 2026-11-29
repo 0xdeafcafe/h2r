@@ -33,7 +33,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::ITEM_UPDATE,
         &points::VEHICLE_UPDATE,
         &points::PROJECTILE_UPDATE,
-        &points::MACHINE_UPDATE,
         &points::CRATE_UPDATE,
         &points::CREATURE_UPDATE,
         &points::CREATURE_POST_UPDATE,
@@ -65,6 +64,7 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
     }
     // The bodies of the other types and the shell stay the guest's.
     for other in [
+        &points::MACHINE_UPDATE,
         &points::MACHINE_SLOT_48,
         &points::OBJECT_DAMAGE_UPDATE,
         &points::OBJECT_FUNCTION_VALUE,

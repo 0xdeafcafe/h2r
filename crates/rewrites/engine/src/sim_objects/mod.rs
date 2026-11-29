@@ -37,7 +37,6 @@ pub(crate) mod alu;
 mod bloc;
 mod creature;
 mod item;
-mod machine;
 mod projectile;
 // Slice 11, the projectile step `f8eb0` (x87 and `xmm` lane).
 pub(crate) mod projectile_step;
@@ -180,8 +179,6 @@ pub const BODIES: &[Body] = &[
     // `+44` and `+48` for item, scenery, device, machine, crate, creature
     // and projectile).
     Body { point: &points::ITEM_UPDATE, sites: &item::ITEM_SITES, run: item::item_update },
-    Body { point: &points::MACHINE_UPDATE, sites: &machine::MACHINE_SITES, run: machine::machine_update },
-    Body { point: &points::MACHINE_SLOT_48, sites: &[], run: machine::machine_slot_48 },
     Body { point: &points::PROJECTILE_UPDATE, sites: &projectile::PROJECTILE_SITES, run: projectile::projectile_update },
     Body { point: &points::CRATE_UPDATE, sites: &bloc::CRATE_SITES, run: bloc::crate_update },
     Body { point: &points::CREATURE_UPDATE, sites: &creature::CREATURE_SITES, run: creature::creature_update },
@@ -578,7 +575,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::bloc", bloc::GUEST_CALLS),
     ("engine::sim_objects::creature", creature::GUEST_CALLS),
     ("engine::sim_objects::item", item::GUEST_CALLS),
-    ("engine::sim_objects::machine", machine::GUEST_CALLS),
     ("engine::sim_objects::projectile", projectile::GUEST_CALLS),
     ("engine::sim_objects::projectile_step", projectile_step::GUEST_CALLS),
     ("engine::sim_objects::slot_pose", slot_pose::GUEST_CALLS),

@@ -16,8 +16,7 @@
 //! weapon update `fdfb0` (slice 9), the item level `10b4d0` that weapons,
 //! equipment and garbage run first, the vehicle update `efde0` with its two
 //! leaves (slice 10), and the projectile update `f8de0` with its step
-//! `f8eb0`, the machine update
-//! `1152e0`, the crate update `11bce0` and the creature update `118700`
+//! `f8eb0`, the crate update `11bce0` and the creature update `118700`
 //! and post-physics update `118b80` (slice 11). [`TABLE`] names that
 //! set, the walk table the engine's differential tests drive;
 //! `sim_bridge::sim_objects` installs every body in [`BODIES`] (the
@@ -94,7 +93,7 @@ pub const POINTS: &[&Point] = &[
 /// `eqip` and `garb` inherit; `eqip` and `garb` have no slot of their own),
 /// the `vehi` slot `+40` (`efde0`, slice 10) with its gate and contact
 /// reset, the `proj` slot `+40` (`f8de0`) with its step, the
-/// `mach` slot `+40` (`1152e0`), the `bloc` slot `+40` (`11bce0`)
+/// `bloc` slot `+40` (`11bce0`)
 /// and the `crea` slots `+40` (`118700`) and `+44` (`118b80`, slice 11),
 /// and the `vehi` and `devi` pose slots `+6c` (`f0f50`, `107000`) with
 /// the vehicle pose's channels `f0760` and their callback `f06e0`.
@@ -147,16 +146,13 @@ pub const TYPES: &[&Point] = &[
     &points::BIPED_CONTACT_UPDATE,
     &points::WEAPON_UPDATE,
     // The item level of a weapon, equipment and garbage; the vehicle,
-    // projectile and scenery levels; the device level of a device,
-    // machine, control and light fixture, and the machine level; the
-    // crate and the creature.
+    // projectile and scenery levels; the crate and the creature.
     &points::ITEM_UPDATE,
     &points::VEHICLE_UPDATE,
     &points::VEHICLE_UPDATE_GATE,
     &points::VEHICLE_CONTACTS_RESET,
     &points::PROJECTILE_UPDATE,
     &points::PROJECTILE_STEP,
-    &points::MACHINE_UPDATE,
     &points::CRATE_UPDATE,
     &points::CREATURE_UPDATE,
     &points::CREATURE_POST_UPDATE,

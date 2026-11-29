@@ -71,7 +71,8 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let projectile = crate::sim_projectile::REPLACED.iter().map(|p| (p.base, crate::sim_projectile::LABEL));
     let scenery = crate::sim_scenery::REPLACED.iter().map(|p| (p.base, crate::sim_scenery::LABEL));
     let device = crate::sim_device::REPLACED.iter().map(|p| (p.base, crate::sim_device::LABEL));
-    lights.chain(projectile).chain(scenery).chain(device).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let machine = crate::sim_machine::REPLACED.iter().map(|p| (p.base, crate::sim_machine::LABEL));
+    lights.chain(projectile).chain(scenery).chain(device).chain(machine).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -106,6 +107,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_projectile::install(b);
     crate::sim_scenery::install(b);
     crate::sim_device::install(b);
+    crate::sim_machine::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -487,7 +489,6 @@ mod tests {
             &points::OBJECT_DAMAGE_UPDATE,
             &points::OBJECT_TYPE_POSE,
             &points::OBJECT_TYPE_AFTER_ROOT,
-            &points::MACHINE_SLOT_48,
             &points::UNIT_UPDATE,
             &points::ITEM_UPDATE,
         ] {
@@ -582,7 +583,6 @@ mod tests {
             &points::OBJECT_FUNCTION_VALUE,
             &points::OBJECT_TYPE_POSE,
             &points::OBJECT_TYPE_AFTER_ROOT,
-            &points::MACHINE_SLOT_48,
         ] {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(implement.label, OBJECTS, "{}", point.name);
@@ -594,6 +594,7 @@ mod tests {
             .chain(&crate::sim_projectile::REPLACED)
             .chain(&crate::sim_scenery::REPLACED)
             .chain(&crate::sim_device::REPLACED)
+            .chain(&crate::sim_machine::REPLACED)
         {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);
