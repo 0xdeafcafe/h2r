@@ -47,7 +47,7 @@ The title and menu share one closed camera path. From the north side of
 the IJ, it descends over Centraal Station and Stationsplein and follows
 Gasthuismolensteeg, Hartenstraat and Reestraat through De Negen Straatjes.
 It continues along the Prinsengracht and the Amstel before returning
-across Oosterdok and the IJ. Opening the menu leaves the flight in progress.
+across Oosterdok and the IJ. The camera frames the carrier on the IJ and upriver approaches, then follows the water as it passes beneath the hull. Opening the menu leaves the flight in progress.
 
 The carrier comes
 from the `capital_ship` render model in the retail `mainmenu.map`. Its
@@ -58,12 +58,9 @@ the menu's Covenant flak effect.
 To inspect the mesh, open your own `mainmenu.map` in Studio and run
 `python3 play/scripts/carrier.py --socket SOCKET OUTPUT_DIRECTORY`.
 The exporter writes a textured Y-up GLB, shader records and source
-bitmaps into that directory. To preview the full mesh in the local dev
-server, copy its `capital-ship.glb` and `cov-flak-*.png` files into `play/local/` and open
-`/?carrier=local`.
-
-The public site uses a transparent [Studio render of the hull](../images/web-menu/carrier-wide.webp)
-at the lift’s position. City geometry can pass in front of the ship.
+bitmaps into that directory. The homepage loads the textured hull and flare
+masks from `play/src/assets/`. The hull stays fixed above the Amstel, so
+the flight reveals its profile, underside and lift from different angles.
 
 The spline and camera speed are defined in `play/src/track.ts`. Distance
 fog softens the skyline and low mist gathers over the canals. Flight

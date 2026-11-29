@@ -252,7 +252,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   const carrierReady = loadMenuCarrier().then(loaded => {
     if (stopped) { loaded.dispose(); return; }
     carrier = loaded;
-    if ("flareMasks" in loaded) effects.setFlareMasks(loaded.flareMasks);
+    effects.setFlareMasks(loaded.flareMasks);
     scene.add(loaded.group);
   });
   const sky = new THREE.Color(SKY);
@@ -372,7 +372,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     if (!calm && covered && frames++ % 3) return;
 
     const at = aim(t);
-    carrier?.update(camera);
+    carrier?.update();
     effects.update(t, carrier?.beamOrigin ?? null, carrier?.hasLiftMesh);
     renderer.render(scene, camera);
 

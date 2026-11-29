@@ -1,65 +1,93 @@
-import {
-  Group, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry,
-  SRGBColorSpace, Texture, TextureLoader, Vector3,
-} from "three";
-import wideUrl from "../../docs/images/web-menu/carrier-wide.webp?url";
+import { AdditiveBlending, Group, Mesh, MeshStandardMaterial, RepeatWrapping, Texture, TextureLoader, Vector3 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { attenuateLight } from "./menuEffects";
 import { CARRIER_SCALE, carrierPoint } from "./menuFlight";
 
-const HALF_FOV = Math.tan(20 * Math.PI / 180);
+import hullUrl from "./assets/capital-ship.glb?url";
 
-function plate(texture: Texture, width: number, height: number) {
-  texture.colorSpace = SRGBColorSpace;
-  const material = new MeshBasicMaterial({
-    map: texture, transparent: true, depthWrite: false, toneMapped: false,
-  });
-  // Bring the brightly lit Studio plate into the same moonlight as the rooftops.
-  material.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
-      #include <map_fragment>
-      float hullLight = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.88, 1.25) * hullLight, 0.58) * 0.78;
-    `);
-  };
-  return new Mesh(new PlaneGeometry(width, height), material);
-}
-
-/** Public shots use transparent Studio renders. The hull is placed at the
- * photographed depth, so Amsterdam can pass in front of the distant hull. */
+/** Survey flight past the textured hull exported by play/scripts/carrier.py. */
 export async function loadMenuCarrier() {
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get("carrier") === "local") {
-    try {
-      const { loadLocalMenuCarrier } = await import("./localMenuCarrier");
-      const local = await loadLocalMenuCarrier();
-      if (local) return local;
-    } catch (error) {
-      console.warn("Could not preview the local carrier export", error);
+  const { scene: model } = await new GLTFLoader().loadAsync(hullUrl);
+  const group = new Group();
+  group.position.copy(carrierPoint(0, 0, 0));
+  group.scale.setScalar(CARRIER_SCALE);
+  group.add(model);
+  group.updateMatrixWorld(true);
+
+  const beamOrigin = model.getObjectByName("beam")!.getWorldPosition(new Vector3());
+  const textures = new Set<Texture>();
+  const materials = new Set<MeshStandardMaterial>();
+  let particles: Texture | null = null;
+  model.traverse(object => {
+    if (!(object instanceof Mesh)) return;
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      if (!(material instanceof MeshStandardMaterial)) continue;
+      materials.add(material);
+      for (const value of Object.values(material)) {
+        if (value instanceof Texture) textures.add(value);
+      }
+      if (!material.name.startsWith("antigrav")) {
+        // The menu grades the original hull to cobalt. Keep texture and light
+        // contrast so the nearly black spine stays distinct from the shell.
+        material.onBeforeCompile = shader => {
+          shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+            float hullValue = dot(outgoingLight, vec3(.2126, .7152, .0722));
+            outgoingLight = vec3(.72, 1.00, 2.60) * pow(max(hullValue, 0.), .64);
+            #include <opaque_fragment>
+          `);
+        };
+        continue;
+      }
+      material.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace("#include <fog_fragment>", attenuateLight);
+      };
+      material.transparent = true;
+      material.blending = AdditiveBlending;
+      material.depthWrite = false;
+      material.color.set("#8397ec");
+      material.emissive.set("#708de8");
+      material.opacity = 0.54;
+      // Keep the top at its attachment. The bottom meets the Amstel's surface.
+      object.geometry.computeBoundingBox();
+      const bounds = object.geometry.boundingBox!;
+      const top = bounds.max.y;
+      object.scale.y = (top + group.position.y / group.scale.y) / (top - bounds.min.y);
+      object.position.y = top * (1 - object.scale.y);
+      if (material.name === "antigrav_effects2" && material.map) {
+        particles = material.map;
+        particles.wrapS = particles.wrapT = RepeatWrapping;
+        particles.repeat.set(2, 6);
+      }
+    }
+  });
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const flareFiles = import.meta.glob<string>("./assets/cov-flak-*.png", { query: "?url", import: "default" });
+  const loader = new TextureLoader();
+  const flareMasks: Texture[] = [];
+  if (!reduced) {
+    for (const load of Object.values(flareFiles)) {
+      try {
+        const texture = await loader.loadAsync(await load());
+        flareMasks.push(texture);
+        textures.add(texture);
+      } catch (error) {
+        console.warn("Could not load Covenant flare mask", error);
+      }
     }
   }
-  const loader = new TextureLoader();
-  const wideMap = await loader.loadAsync(wideUrl);
-  const group = new Group();
-  const beamOrigin = carrierPoint(-13.23318, -8.22952, 0);
-  const wideHeight = 2 * 323.10 * CARRIER_SCALE * HALF_FOV;
-  // The frame's transparent margins are trimmed to this native pixel rectangle.
-  const box = { left: 273, top: 404, width: 1209, height: 247 };
-  const wide = plate(wideMap, box.width * wideHeight / 1080, box.height * wideHeight / 1080);
-  group.add(wide);
-  // The transformed beam marker projects to (830,560) at this capture angle.
-  // Align the photographed hull to the world-space emitter on every aspect ratio.
-  const offset = new Vector3((box.left + box.width / 2 - 830) * wideHeight / 1080,
-    (560 - box.top - box.height / 2) * wideHeight / 1080, 0);
   return {
-    group, beamOrigin, hasLiftMesh: false,
-    update(camera: PerspectiveCamera) {
-      // Keep the projected hull upright over its emitter as the flight circles it.
-      const yaw = Math.atan2(camera.position.x - beamOrigin.x, camera.position.z - beamOrigin.z);
-      wide.rotation.y = yaw;
-      wide.position.copy(offset).applyQuaternion(wide.quaternion).add(beamOrigin);
+    group, beamOrigin, hasLiftMesh: true, flareMasks,
+    update() {
+      if (particles && !reduced) particles.offset.y = -(performance.now() / 6250) % 1;
     },
     dispose() {
-      wide.geometry.dispose();
-      wideMap.dispose();
-      wide.material.dispose();
+      group.removeFromParent();
+      model.traverse(object => { if (object instanceof Mesh) object.geometry.dispose(); });
+      for (const material of materials) material.dispose();
+      for (const texture of textures) {
+        texture.dispose();
+        if (typeof ImageBitmap !== "undefined" && texture.image instanceof ImageBitmap) texture.image.close();
+      }
     },
   };
 }
