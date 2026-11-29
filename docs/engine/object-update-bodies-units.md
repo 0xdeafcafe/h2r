@@ -221,8 +221,10 @@ two optional vectors, then the wake `b9b90`, `b7360`, `bba20` over the
 the type-0 projection, `b77d0`; `fistp` is round to nearest even); and
 `ef4f0` is `attach` (the attach state byte `+348`, the globals' vectors,
 `eec90` or `ef070` by definition `+1f2`, the `+3dc` slide through
-`2053c0`, the animation vector into `+3e4` and `+3f0`). Their callees
-(`f42f0`, `eec90`, `ef070`, `2053c0`, `b7740`, `1c4b00`, `b9b90`,
+`2053c0`, the animation vector into `+3e4` and `+3f0`). `2053c0` is
+`vehicle_leaves::slide`: the x87 products at 53-bit precision (`f64`)
+stored as `f32`, the lean moved by the two rates and floored or capped by
+the limits. Their callees (`eec90`, `ef070`, `b7740`, `1c4b00`, `b9b90`,
 `ba1d0`) are guest calls through `AttachHost` and `ImpulseHost`; the
 differentials place the scratch slots at retail's stack addresses.
 
@@ -274,8 +276,9 @@ with `h2 disasm`, and compared with the lifted original by
 `tests/sim_objects_differential.rs` (a root per body over the unit
 dressing, the shell `c6b30` fusing its five slice 6c children, and the
 vehicle roots, which reach `111650`). Field names are ours and **L**.
-The headers of `unit_rest.rs` and `unit_anim.rs` record each body's
-frame, the registers it keeps across calls and the order of its calls;
+The seat iterator, idle test, direction clamp and import fraction are
+typed entries (`sim_bridge::sim_units::leaves`). The header of
+`unit_anim.rs` records its body's frame, the registers it keeps across calls and the order of its calls;
 this section records what a caller or a later lane relies on.
 
 **Transfers.** The eight integer registers, the `xmm` registers, MXCSR
@@ -439,11 +442,33 @@ marker is found the values are whatever earlier frames left there, and
 the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
-the bytes `ret` pops: `e3700`, `e5930`, `1faf30`, `e6900`, `10f820`, `de080`,
-`113e40`, `30bf0` (0); `e3380`, `e0ef0`, `bfa40` (4); `e01d0`, `dc5c0`,
-`e3c90`, `e40d0`, `e4450`, `b58c0`, `111650` (8); `e24f0`, `e4d90` (`c`);
-`10f430` (`1c`); and the shared `1e5af0` (4), `b8d30` (`c`). `bba20`,
-`ba1d0`, `cba50` and `111650` are bodies elsewhere in the tree.
+the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380`, `e0ef0`,
+`bfa40` (4); `e01d0`, `dc5c0`, `b58c0`, `111650`,
+`10f340` (8); `e24f0`, `e4d90` (`c`); `e3910` (0: the state 3 turn); the notice's `1cd070` (`14`),
+`113740` (0), `1cc0a0` (0), `ba350` (4), `113410` (4); `1e54d0` (4: the
+movement state change) and the shared `1e5af0` (4), `b8d30` (`c`); the
+action handlers (8, called through the descriptor table). `bba20`,
+`ba1d0`, `cba50` and `111650` are bodies elsewhere in the tree. Typed in
+`sim_objects::biped` with no guest call left: the look gate `10f820`
+(`look::look_blocked`), the timer's state-two block `1faf30`
+(`state::timer_block`), the timer begin `e5930` with `e5980`, `e5750` and
+`e5790` (`state::timer_begin`: the state change `1e54d0` stays a callout,
+the landing test `e4050` is `post::landing_test`), the action request
+`e6900` with its answer log `1e77c0` and `1e6980` (`request::request`: the
+wake, the handler the descriptor `[[4677c8 + kind * 4]]` names, then the
+log entry), the look basis `de080` (`look::basis`: the length is the x87
+square root at 53-bit precision, stored as `f32`; a short aim takes the
+node's vector, flipped above the horizon, then `[[468778]]`) and the
+walking move `e4450` (`walk::walk_move`: the landing's phase and ticks,
+the impact `e4d90` kind 5, and the animation name through `10f340`), the
+animation notice `10f430` (`notice::notice`: the flags the block's names
+set, the request's two probes, the speed `1137b0` as `notice::speed`, and
+the five callouts above) the airborne move `e40d0` with the channel name `10f8f0`
+(`airborne::airborne_move`: the image's generator, the strength and the
+angle's cosine and sine on the x87 model at 53 bits, the cross vector
+normalised through `30bf0`), and the state 3 move `e3c90`
+(`state3::state3_move`: the wake, the notice with `eax` `210`, the request
+record's words and the movement vectors `1e5af0`).
 
 **A split block.** Function discovery takes `de336`, the look update's
 third clamp step, for a function start (`h2 analyze --explain de336`:
@@ -452,9 +477,9 @@ the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
 **Not ported.** The movement and animation steps `e01d0`, `dc5c0`,
-`e24f0`, `e0ef0`, `e3c90`, `e40d0`, `e4450` (with `df380` below them;
-`e0dc0`, also below them, is a slice 7b body), the seat updates `e3380` and `e3700`, and `e4d90`, `e6900`,
-`de080`, `e5930`, `10f430`, `bfa40`, `1faf30`, `10f820`. Each is a later
+`e24f0`, `e0ef0` (with `df380` below them;
+`e0dc0`, also below them, is a slice 7b body), the seat updates `e3380` and `e3700`, and `e4d90`,
+`bfa40`. Each is a later
 lane's body; the segments keep every frame slot and register they read.
 
 ### Not verified for slice 7a

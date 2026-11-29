@@ -31,7 +31,7 @@ use sim_objects::vehicle_leaves::{
 };
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
 use sim_objects::{ObjectCore, ObjectRecord};
-use guest_layout::Datum;
+use guest_layout::{Datum, Off};
 
 use crate::callouts::{Scratch, call};
 
@@ -65,10 +65,11 @@ const JUMP_TABLE: u32 = 0x000f_069c;
 const COMPONENT_RATE: u32 = 0x001d_24a0;
 const COMPONENT_COMMIT: u32 = 0x001d_2460;
 const REATTACH: u32 = 0x000b_9b90;
-const F42F0: u32 = 0x000f_42f0;
+/// `f42f0`'s limits: modes 1 and 2, then mode 3.
+const K_ATTACH_SHORT: u32 = 0x0046_78c0;
+const K_ATTACH_LONG: u32 = 0x0046_78bc;
 const EEC90: u32 = 0x000e_ec90;
 const EF070: u32 = 0x000e_f070;
-const SLIDE: u32 = 0x0020_53c0;
 const K_ATTACH_LIMIT: u32 = 0x0046_78d4;
 const G_VECTOR_A: u32 = 0x0046_87a8;
 const G_VECTOR_B: u32 = 0x0046_87ac;
@@ -82,7 +83,6 @@ const K_WAKE: u32 = 0x0045_dbdc;
 const K_CONTACT_LIMIT: u32 = 0x0045_df14;
 const K_SPIN: u32 = 0x0045_e168;
 const K_SLIDE: u32 = 0x0045_e368;
-const MOVER: u32 = 0x0020_5510;
 const NODE_MATRIX: u32 = 0x000b_a160;
 const MOVER_APPLY: u32 = 0x001c_fb90;
 const F6670: u32 = 0x000f_6670;
@@ -99,20 +99,18 @@ const CHILD_APPLY: u32 = 0x000d_7b80;
 const BA7F0: u32 = 0x000b_a7f0;
 const POST_STATE: u32 = 0x0011_3e40;
 const UNIT_ANIMATION: u32 = 0x0011_1650;
-const B9EF0: u32 = 0x000b_9ef0;
+/// `b9dd0` (`eax` the object, `esi` the out words): the position `b9ef0` answers when the root has no model node.
+const B9DD0: u32 = 0x000b_9dd0;
 
 /// Every guest function the typed entries call.
 pub const GUEST_CALLS: &[u32] = &[
     COMPONENT_RATE,
     COMPONENT_COMMIT,
     REATTACH,
-    F42F0,
     EEC90,
     EF070,
-    SLIDE,
     B7740,
     B1C4B00,
-    MOVER,
     NODE_MATRIX,
     MOVER_APPLY,
     F6670,
@@ -133,7 +131,7 @@ pub const GUEST_CALLS: &[u32] = &[
     points::OBJECT_WAKE_FOR_POST.base,
     points::UNIT_ACTIONS_UPDATE.base,
     UNIT_ANIMATION,
-    B9EF0,
+    B9DD0,
 ];
 
 /// The live host: the object's body read and written through the entry's
@@ -355,7 +353,7 @@ impl VehicleHost for VehicleCalls {
 
     async fn attach(&mut self, body: &mut ObjectRecord, object: u32, cell: &mut f32) {
         // `ef4f0`: the kernel over the working copy; `eec90` and `ef070`
-        // (the type calls), `f42f0` and `2053c0` are the guest calls.
+        // (the type calls) are the guest calls; `f42f0` and `2053c0` are kernels.
         let t = self.u32_at(points::GAME_TIME.base);
         let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
         let vector = |host: &Self, global: u32| {
@@ -410,16 +408,14 @@ impl VehicleHost for VehicleCalls {
         vehicle_leaves::inputs_live(body, self.u32_at(d + 0x1ec))
     }
 
-    async fn mover(&mut self, body: &mut ObjectRecord, component: u32, definition: u32, vector: &mut [f32; 3]) -> bool {
-        let r = self
-            .on(
-                body,
-                "early mover 205510",
-                GuestCall::new(MOVER).ecx(self.s(VECTOR)).edx(definition).esi(component),
-            )
-            .await;
-        *vector = self.vector_at(self.s(VECTOR));
-        r.eax as u8 != 0
+    async fn mover(&mut self, _body: &mut ObjectRecord, _component: u32, definition: u32, vector: &mut [f32; 3]) -> bool {
+        // `205510`: the kernel over the definition's record; the six words
+        // it copies land in the frame's vector block as retail's do.
+        let words = vehicle_leaves::early_mover(|a| self.u32_at(a), |a| self.u8_at(a), definition);
+        let Some(words) = words else { return false };
+        self.put(self.s(VECTOR), &words);
+        *vector = [f32::from_bits(words[0]), f32::from_bits(words[1]), f32::from_bits(words[2])];
+        true
     }
 
     async fn node_matrix(&mut self, body: &mut ObjectRecord, object: u32) -> [u32; 13] {
@@ -572,8 +568,22 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn b9ef0(&mut self, body: &mut ObjectRecord, object: u32) -> u32 {
+        // `b9ef0` is `root_position` over the guest's memory; a root with no
+        // node falls to `b9dd0`. Either way `eax` is the out block.
         let at = self.body_addr + 0x3d0;
-        self.on(body, "vehicle b9ef0", GuestCall::new(B9EF0).eax(object).ecx(at)).await.eax
+        self.flush(body);
+        let position =
+            fault("object position", object, self.cx.read(|m| sim_objects::object_position::root_position(m, object)));
+        match position {
+            Some(words) => {
+                self.put(at, &words);
+                self.reload(body);
+            }
+            None => {
+                self.on(body, "vehicle position b9dd0", GuestCall::new(B9DD0).eax(object).esi(at)).await;
+            }
+        }
+        at
     }
 }
 
@@ -600,8 +610,10 @@ impl AttachHost for VehicleCalls {
         self.put(self.s(CELL), &[v.to_bits()]);
     }
 
-    async fn f42f0(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
-        self.on(body, "attach f42f0", GuestCall::new(F42F0).eax(object)).await.eax as u8 != 0
+    async fn f42f0(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
+        // `f42f0`: the kernel over the working copy; no guest call.
+        let t = self.u32_at(points::GAME_TIME.base);
+        vehicle_leaves::attach_running(body, self.f32_at(t + 4), self.f32_at(K_ATTACH_SHORT), self.f32_at(K_ATTACH_LONG))
     }
 
     async fn eec90(&mut self, body: &mut ObjectRecord, object: u32) {
@@ -613,14 +625,12 @@ impl AttachHost for VehicleCalls {
     }
 
     async fn slide(&mut self, body: &mut ObjectRecord, direction: f32, step: f32) {
+        // `2053c0`: the kernel over the lean in the working copy.
         let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
-        let (lean, rate) = (self.body_addr + 0x3dc, d + 0x1f4);
-        self.on(
-            body,
-            "attach slide 2053c0",
-            GuestCall::new(SLIDE).ecx(lean).edx(rate).args([direction.to_bits(), step.to_bits()]),
-        )
-        .await;
+        let rates = [0, 4, 8, 12].map(|o| self.f32_at(d + 0x1f4 + o));
+        let lean = Off::<f32>::new(0x3dc);
+        let next = vehicle_leaves::slide(body.field(lean), rates, self.f32_at(K_ONE), direction, step);
+        body.set_field(lean, next);
     }
 }
 

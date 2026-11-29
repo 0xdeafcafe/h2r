@@ -7,8 +7,7 @@
 //!   ancestry level, an indirect callout).
 //! - [`base`]: `bcc20` BASE_OBJECT_IMPORT, the `obje` level's handler.
 //! - [`colors`]: `be8e0` OBJECT_CHANGE_COLORS.
-//! - The type levels' import handlers: [`unit`] (`c6b90`, with `d1210` and
-//!   `d1410`), [`biped`] (`de3b0`), [`vehicle`] (`f6d10`), [`weapon`]
+//! - The type levels' import handlers: [`unit`] (`c6b90`, with `d1410`), [`biped`] (`de3b0`), [`vehicle`] (`f6d10`), [`weapon`]
 //!   (`ff5f0`), [`projectile`] (`fbe70`), [`device`] (`106d70`) and
 //!   [`machine`] (`11bd60`, machines and crates).
 //!

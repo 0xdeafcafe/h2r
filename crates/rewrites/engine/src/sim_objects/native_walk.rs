@@ -98,11 +98,7 @@ pub const TYPES: &[&Point] = &[
     // `c6b30` and its control and state children are typed entries,
     // `sim_bridge::sim_units`, guest calls from here, as is the animation
     // state `111650` the biped tree calls).
-    &points::UNIT_IDLE_TEST,
-    &points::UNIT_CLAMP_DIRECTION,
     &points::UNIT_AIM_UPDATE,
-    &points::UNIT_SEATS_BEGIN,
-    &points::UNIT_SEATS_NEXT,
     // The biped update and the weapon update are typed entries
     // (`sim_bridge::sim_biped`, `sim_bridge::sim_weapon`), and so are the
     // biped's four leaves, the carrier, the seconds-to-ticks conversion, the
@@ -118,8 +114,7 @@ pub const TYPES: &[&Point] = &[
     &points::CRATE_UPDATE,
     &points::VEHICLE_POSE,
     &points::DEVICE_POSE,
-    // The after-root slot `+70` of `unit` and `scen`.
-    &points::UNIT_AFTER_ROOT,
+    // The after-root slot `+70` of `scen` (`unit`'s is a typed entry).
     &points::SCENERY_AFTER_ROOT,
 ];
 

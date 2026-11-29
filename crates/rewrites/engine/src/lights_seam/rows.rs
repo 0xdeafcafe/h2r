@@ -7,9 +7,16 @@
 //! | Callee | Reads | Writes | Called |
 //! |---|---|---|---|
 //! | `c2d00` link | lights, objects | lights | a light that turns on, or whose anchor is POST |
-//! | `1cae40` list removal | lights | lights | a light that leaves the lists |
-//! | `bab40`, `bad50`, `baf80`, `b9ce0`, `b9d20`, `13bb90` | objects | none | the owner's function values, root and tests |
-//! | `131d60`, `17ca10`, `131c20`, `13b390`, `13bc00` | none | none | the colour and fade curves, the packed colour |
+//! | `bab40` | objects | none | the owner's function value |
+//!
+//! The list removal `1cae40` is Rust over the lists in guest memory
+//! ([`super::lists::remove`]), no callee. The owner's root `baf80`, its two tests `b9ce0` and `b9d20` and the colour
+//! source `bad50` are Rust over the objects store (`sim_effects::tree`); the
+//! tag function evaluator `13b390`, the source function `13bb90`, the
+//! packed colour `13bc00` and the fade curve `17ca10` are Rust over the
+//! guest's tag data and constants ([`super::leaves`]); the colour curve
+//! `131d60` and its blend `131c20` are `sim_objects::lights::colour`. None is
+//! a callee.
 //!
 //! A callout's seam is the bridge's (`sim_bridge::world::scatter_dirty`,
 //! `import_stores`): the light table goes out before a callee that reads it
@@ -38,9 +45,6 @@ const LIGHTS_AND_OBJECTS: StoreSet = set(&[StoreId::Lights, StoreId::Objects]);
 
 /// `c2d00(light)`: links the light into the cluster lists.
 pub const LINK: Callee = Callee { entry: points::LIGHT_LINK.base, name: "light_link", reads: LIGHTS_AND_OBJECTS, writes: LIGHTS };
-/// `1cae40(light, &element[+10])` with the lists in `edi`.
-pub const LIST_REMOVE: Callee =
-    Callee { entry: 0x001c_ae40, name: "light_list_remove", reads: LIGHTS, writes: LIGHTS };
 /// `OBJECT_FUNCTION_VALUE`: an object function's value for the owner.
 pub const FUNCTION_VALUE: Callee = Callee {
     entry: points::OBJECT_FUNCTION_VALUE.base,
@@ -48,52 +52,11 @@ pub const FUNCTION_VALUE: Callee = Callee {
     reads: OBJECTS,
     writes: StoreSet::EMPTY,
 };
-/// `bad50`: the owner's colour source.
-pub const SOURCE_LOOKUP: Callee =
-    Callee { entry: 0x000b_ad50, name: "source_lookup", reads: OBJECTS, writes: StoreSet::EMPTY };
-/// `131d60`: a colour function's curve.
-pub const COLOUR_CURVE: Callee =
-    Callee { entry: 0x0013_1d60, name: "colour_curve", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `17ca10`: the fade curve.
-pub const FADE: Callee =
-    Callee { entry: 0x0017_ca10, name: "fade_curve", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `131c20`: the colour interpolation.
-pub const INTERPOLATE: Callee =
-    Callee { entry: 0x0013_1c20, name: "colour_interpolate", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `baf80`: the root of an object tree.
-pub const ROOT: Callee =
-    Callee { entry: points::OBJECT_ROOT.base, name: "object_root", reads: OBJECTS, writes: StoreSet::EMPTY };
-/// `b9ce0`.
-pub const OWNER_TEST: Callee =
-    Callee { entry: 0x000b_9ce0, name: "owner_test", reads: OBJECTS, writes: StoreSet::EMPTY };
-/// `b9d20`.
-pub const OWNER_TEST_2: Callee =
-    Callee { entry: 0x000b_9d20, name: "owner_test_2", reads: OBJECTS, writes: StoreSet::EMPTY };
-/// `13b390`: a tag function's evaluator.
-pub const EVALUATE: Callee =
-    Callee { entry: 0x0013_b390, name: "function_evaluate", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `13bc00`: the packed colour of a function value.
-pub const PACK_COLOUR: Callee =
-    Callee { entry: 0x0013_bc00, name: "colour_pack", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `13bb90`: a source function.
-pub const SOURCE: Callee =
-    Callee { entry: 0x0013_bb90, name: "source_function", reads: OBJECTS, writes: StoreSet::EMPTY };
 
 /// Every callee of the row.
 pub const CALLEES: &[Callee] = &[
     LINK,
-    LIST_REMOVE,
     FUNCTION_VALUE,
-    SOURCE_LOOKUP,
-    COLOUR_CURVE,
-    FADE,
-    INTERPOLATE,
-    ROOT,
-    OWNER_TEST,
-    OWNER_TEST_2,
-    EVALUATE,
-    PACK_COLOUR,
-    SOURCE,
 ];
 
 /// Row 16.

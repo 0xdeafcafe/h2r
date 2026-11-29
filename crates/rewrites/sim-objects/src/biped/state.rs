@@ -1,13 +1,13 @@
 //! The biped update's state systems (docs/engine/sim-world-design.md, slice
 //! K3), each over a biped's record: the timer update `e2d80`, the action
 //! request `e68c0`, the fall update `e45e0` and the animation state update
-//! `e4c50`.
+//! `e4c50`; the timer's state-two block `1faf30` is [`timer_block`].
 
 use super::{BipedHost, NONE, core, part, set_core, set_part};
 use crate::anim_channels::{Channel, block};
 use crate::kinds::biped::tail;
 use crate::{BipedPart, ObjectCore};
-use guest_layout::points;
+use guest_layout::{Off, points};
 
 /// `.rdata` constants: f32 at `45dc68` (a time in seconds), `45dbc0`,
 /// `45dc6c`, `44ac38`.
@@ -43,13 +43,63 @@ fn below_or_equal(a: f32, b: f32) -> bool {
 /// `e68c0 (action: ecx, object: stack 0)`; `ret 4`: an eight-word request,
 /// its first word the action, handed to `e6900`.
 pub async fn action<H: BipedHost>(host: &mut H, object: u32, action: u32) {
-    host.request_action(object, [action, 0, 0, 0, 0, 0, 0, 0]).await;
+    super::request::request(host, object, [action, 0, 0, 0, 0, 0, 0, 0]).await;
+}
+
+/// The image's float `[43ff08]`: ticks to timer.
+pub const TIMER_SCALE: u32 = 0x0043_ff08;
+/// The pointer `[4687a4]` to the vector the timer block keeps.
+pub const TIMER_VECTOR: u32 = 0x0046_87a4;
+
+/// `1faf30 (block: eax)`: the four words it leaves at the block. The first
+/// is the clock's tick rate (`ticks`, a signed word) as an `f32` times
+/// `scale`, stored by `fistp` (round to nearest even; a NaN or a value out
+/// of 32 bits is the indefinite `0x80000000`); the others are the three words
+/// of the vector.
+pub fn timer_block(ticks: i16, scale: f32, vector: [u32; 3]) -> [u32; 4] {
+    let r = (f32::from(ticks) * scale).round_ties_even();
+    let first = if r.is_nan() || r >= 2_147_483_648.0 || r < -2_147_483_648.0 { 0x8000_0000 } else { r as i32 as u32 };
+    [first, vector[0], vector[1], vector[2]]
+}
+
+/// `e5980 (object: eax)`: the timer's mode. 3 when the damage flags' bit 2
+/// is set, else 1, or 2 when the definition's `+264` bit 4 is set.
+pub fn timer_mode(host: &impl BipedHost, object: u32) -> u32 {
+    if (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0 {
+        return 3;
+    }
+    let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
+    1 + ((host.read32(definition.wrapping_add(0x264)) >> 4) & 1)
+}
+
+/// `e5930 (object: eax)`: the movement state machine `1e54d0` takes the
+/// state the timer's mode names (`e5980`): 1 in mode 1; in mode 2 state 2,
+/// then the landing's kind cleared to all ones and its phase and ticks to
+/// 0 (`e5750`); in mode 3 state 3, then, when the landing test `e4050`
+/// holds, the forced-crouch bytes `+3f8` and `+3f9` cleared (`e5790`).
+pub async fn timer_begin<H: BipedHost>(host: &mut H, object: u32) {
+    match timer_mode(host, object) {
+        1 => host.enter_state(object, 1).await,
+        2 => {
+            host.enter_state(object, 2).await;
+            set_part(host, object, BipedPart::LANDING_KIND, 0xffff);
+            set_part(host, object, BipedPart::LANDING_PHASE, 0);
+            set_part(host, object, BipedPart::LANDING_TICKS, 0);
+        }
+        _ => {
+            host.enter_state(object, 3).await;
+            if super::post::landing_test(host, object) {
+                set_core(host, object, Off::<u8>::new(0x3f9), 0);
+                set_core(host, object, tail::CROUCH_FORCED, 0);
+            }
+        }
+    }
 }
 
 /// `e2d80 (object: stack 0) -> al`; `ret 4`. With the counter `timer_counter`
 /// exactly 1, state 3, definition `+1f0` bit 10 and the core's damage flags
 /// bit 2 clear: `e5930`, then `10f430` (`eax` 2, the object and six words,
-/// four of them string IDs read from the image); then, with a node word at
+/// four of them string IDs read from the image, `notice::notice`); then, with a node word at
 /// `+112`, `bfa40` when the body flags bit 29 is set and that bit cleared.
 /// State 2 calls `1faf30` on body `+3ec`. Last, a non-zero counter is
 /// decremented and the answer is true.
@@ -62,9 +112,9 @@ pub async fn timer_update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             && counter == 1
     };
     if ready {
-        host.timer_begin(object).await;
+        timer_begin(host, object).await;
         let names = TIMER_PUSHES.map(|a| host.read32(a));
-        host.timer_notice(object, names).await;
+        super::notice::notice(host, 2, object, [names[3], names[2], names[1], names[0], 0, 0]).await;
         if object != NONE {
             // The record again: the callees changed it, and the host has
             // read it back.
@@ -77,8 +127,15 @@ pub async fn timer_update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             }
         }
         if part(host, object, BipedPart::STATE) == 2 {
-            let block = host.body_addr(object).wrapping_add(tail::TIMER_BLOCK);
-            host.timer_state_two(block).await;
+            // `1faf30` over the body's timer block (`+3ec`).
+            let ticks = host.read16(host.read32(points::GAME_TIME.base).wrapping_add(2)) as i16;
+            let scale = f32::from_bits(host.read32(TIMER_SCALE));
+            let source = host.read32(TIMER_VECTOR);
+            let vector = [0, 4, 8].map(|o| host.read32(source.wrapping_add(o)));
+            let words = timer_block(ticks, scale, vector);
+            for (i, word) in words.into_iter().enumerate() {
+                set_core(host, object, Off::<u32>::new(tail::TIMER_BLOCK + 4 * i as u32), word);
+            }
         }
     }
     let counter = part(host, object, BipedPart::TIMER_COUNTER);
@@ -109,7 +166,7 @@ pub async fn fall_update<H: BipedHost>(host: &mut H, object: u32) {
 
 /// The body offset of the animation block (the core's `animation_manager`,
 /// signed). A negative offset is a body that has none: a named stop.
-fn animation_block(host: &impl BipedHost, object: u32) -> usize {
+pub(super) fn animation_block(host: &impl BipedHost, object: u32) -> usize {
     usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER))
         .unwrap_or_else(|_| panic!("biped animation state: the biped has no animation block"))
 }
@@ -201,13 +258,40 @@ mod tests {
         set_core(&mut f, o, ObjectCore::BODY_FLAGS, 0xffff_ffff);
         assert!(block_on(timer_update(&mut f, o)));
         let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
-        assert_eq!(calls, ["timer_begin", "timer_notice", "timer_unwake"]);
+        assert_eq!(
+            calls,
+            ["enter_state", "animation_start", "channels_reset", "block_busy", "channels_update", "timer_unwake"]
+        );
         assert_eq!(core(&f, o, ObjectCore::BODY_FLAGS), 0xdfff_ffff, "bit 29 cleared");
         assert_eq!(part(&f, o, BipedPart::TIMER_COUNTER), 0);
         // The counter is 0 now: no callout, no answer.
         f.log.clear();
         assert!(!block_on(timer_update(&mut f, o)));
         assert!(f.log.is_empty());
+    }
+
+    #[test]
+    fn the_timer_mode_follows_the_damage_flags_and_the_definition() {
+        let (mut f, o) = timer_biped();
+        assert_eq!(timer_mode(&f, o), 1);
+        f.put(0x7000 + 0x264, 1 << 4);
+        assert_eq!(timer_mode(&f, o), 2);
+        set_core(&mut f, o, ObjectCore::DAMAGE_FLAGS, 4);
+        assert_eq!(timer_mode(&f, o), 3);
+    }
+
+    #[test]
+    fn mode_two_resets_the_landing_after_its_state_change() {
+        let (mut f, o) = timer_biped();
+        f.put(0x7000 + 0x264, 1 << 4);
+        set_part(&mut f, o, BipedPart::LANDING_KIND, 3);
+        set_part(&mut f, o, BipedPart::LANDING_PHASE, 4);
+        set_part(&mut f, o, BipedPart::LANDING_TICKS, 5);
+        block_on(timer_begin(&mut f, o));
+        assert_eq!(f.log, [format!("enter_state({o:#x}, 2)")]);
+        assert_eq!(part(&f, o, BipedPart::LANDING_KIND), 0xffff);
+        assert_eq!(part(&f, o, BipedPart::LANDING_PHASE), 0);
+        assert_eq!(part(&f, o, BipedPart::LANDING_TICKS), 0);
     }
 
     #[test]

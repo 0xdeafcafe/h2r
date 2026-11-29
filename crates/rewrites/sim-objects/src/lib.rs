@@ -54,6 +54,7 @@ pub mod trail_spawn;
 pub mod unit;
 pub mod unit_part;
 pub mod unit_update;
+pub mod object_position;
 pub mod vehicle;
 pub mod vehicle_leaves;
 pub mod vehicle_pose;
