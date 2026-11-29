@@ -28,6 +28,7 @@ pub mod store_map;
 mod types;
 mod variants;
 mod write_behind;
+pub use write_behind::write_failures;
 
 pub use backend::Backend;
 pub use campaign_maps::CampaignMapsBackend;
