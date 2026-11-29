@@ -1,0 +1,486 @@
+# The simulation world: end state and migration
+
+Status: Design. The pools, save, hash and RNG it builds on are built ([sim-world.md](sim-world.md)); the typed stores, the schedule's store sets and the seams are not.
+Code: `crates/rewrites/sim-world/src/lib.rs` (`World`), `crates/rewrites/engine/src/sim_tick.rs` (`SYSTEMS`), `crates/rewrites/sim-bridge/src/world.rs` (`WORLD`, the imports). Tests: the differential suites named per slice under "Migration order".
+Switch: none.
+
+The simulation is an ordered table of Rust systems over the `World`'s typed
+stores, and the `World` is the truth. The shape stays Blam's: one tick, salted
+datum pools, objects, players and tags, in retail's phase order. Guest memory
+is a copy written at named seams for the lifted callers that remain, and the
+seams fall to zero. The one rule: a result is bit-exact against retail while a
+lifted body exists to compare with, and after that it is the same on every
+machine.
+
+## Decisions this page implements
+
+| Decision (owner) | Where it lands here |
+|---|---|
+| Ordered systems over Rust `World` pools; the `World` is the truth | "The World", "The schedule" |
+| The Rust `World` owns sim state, one subsystem at a time | "Migration order": one store per slice |
+| Exact against retail while guest code exists, then the same on every machine | "Determinism" |
+| `World::save` is the only save format | "Save and hash" |
+| 30 Hz, with the rate a parameter | "The tick rate" |
+| Recognisably Blam, clear data flow, typed Rust-owned state, no new features | the store table keeps retail's arrays, handles and order |
+
+This reverses the state rule of [sim-rewrite.md](sim-rewrite.md) section 2
+("guest memory holds the complete persistent sim state"): that rule holds
+only inside a seam.
+
+## Starting point
+
+Read from the code, so each slice knows what it replaces.
+
+| Fact | Where (**Code**) |
+|---|---|
+| The tick imports objects, lights, effects and players at entry and exit, and the Havok heap at exit; nothing scatters at the tick's edge | `sim_bridge::tick::body` (`sim-bridge/src/tick.rs`) |
+| Objects, lights, effects and players are retail-layout bytes: `ObjectRecord.body: Vec<u8>`, `LightRecord.bytes`, `EffectRecord.bytes`, `PlayerRecord.bytes` | `sim-objects/src/table.rs`, `lights.rs`, `effects.rs`, `sim-players/src/lib.rs` |
+| Sound, scripts and ext are typed records | `sim_sound::instances::Sounds`, `sim_script::ScriptTable`, `sim_world::ext::State` |
+| Each store is a process static behind its own `Mutex`, held by the `World` through `Store` | `sim_bridge::world::{OBJECT_TABLE, LIGHT_TABLE, EFFECT_TABLE, PLAYERS_STATE, HAVOK_HEAP}` |
+| 29 rows: 20 Rust, 9 guest (`pool_walk_4f5724`, `game_engine`, `input_record_apply`, the three object walks, `havok_step`, `lights`, `hud`) | `engine::sim_tick::SYSTEMS`, `sim-bridge/tick-ledger.toml` |
+| The Rust rows read and write guest memory (`GuestMemory`, `Cx`), not the `World` | `engine/src/tick_phases/*.rs`, `players_before.rs`, `players_after.rs`, `players_phases.rs` |
+| The object bodies are register-level ports over retail frames, 21,500 lines in the top level of `engine/src/sim_objects/` and 39,700 with its subfolders | `engine/src/sim_objects/` |
+| The table writers and the light update import, run and scatter around each call | `sim-bridge/src/sim_object_writers.rs`, `sim_lights.rs` |
+| Readers already go through a memory view of the pool: `PoolMem`, `PlayersMem`, `SimOwned` | `sim-objects/src/table.rs`, `sim-players/src/lib.rs`, `render-bridge/src/sim_view.rs` |
+| The lockstep hash is the arena's (`hash_sim(SimRegion::HALO2)`) with ext folded in; a checkpoint is the `World`'s section plus the arena's machine snapshot | `crates/extensions/lockstep/src/lib.rs`, `sim_bridge::world::SimWorld` |
+
+## The World
+
+```text
+                 World (sim-world)                     outside the World
+  +---------------------------------------------+   +----------------------+
+  | clock   rng   game   players   objects      |   | Seats (per local     |
+  | lights  effects  physics  sound  scripts    |   |  user: first person, |
+  | ai      ext                                 |   |  HUD, shake, camera) |
+  +---------------------------------------------+   | static: tags, Defs,  |
+     | save (H2WS)   | sim_hash   | seams           |  clips, BVHs         |
+     v               v            v                 | derived: poses,      |
+  checkpoints,   lockstep,    guest memory          |  caches, cursors     |
+  films, saves   films        (lifted callers only) +----------------------+
+```
+
+The `World` owns every store by value: one `&mut World` goes to the tick
+driver, and the per-store statics and their mutexes go. The renderer and the
+agent API read a `&World` between ticks (`render_bridge::sim_view`). Static
+and derived state stay outside it, as [sim-world.md](sim-world.md) "Pools"
+defines them: never saved, never hashed.
+
+`sim-world` stays pure (it depends on `sim-core` only), so it cannot name
+`sim_objects::ObjectTable`. The `World` keeps `Store` and gains a typed
+lookup: `world.get::<S>()` and `get_mut::<S>()` index the store by its kind
+and downcast, with no lock. A missing store panics with the kind's name.
+
+### Stores
+
+One typed store per subsystem. "Kind" is the section kind in
+`sim_world::kind`; kinds marked (new) are added by the slice that fills them.
+
+| Kind | Store | Owner crate | Records | Retail array it is |
+|---|---|---|---|---|
+| 1 rng | `Rng` | `sim-world` | the shared seed | `[0x4e7408]` |
+| 2 objects | `Objects`: `Pool<Object>` and the body placement | `sim-objects` | `Object { header, core, kind: KindState }`; `KindState` is one variant per object type (biped, vehicle, weapon, equipment, projectile, scenery, machine, control, light fixture, sound scenery, crate, creature), each holding its own typed part; the animation channels are a field of the unit part | the objects array, `0xc`-byte headers, 2048 slots; bodies in the object memory pool `[0x4de2ec]` |
+| 3 physics | `Heap`, plus `Pool<Component>` and `Pool<Activity>` | `sim-havok` | the Havok heap stays bytes at retail addresses; the components (`0xa0` bytes, `[0x51e9b8]`) and the activity pool (`[0x51ebfc]`) are typed | Havok's memory system and its glue |
+| 5 players | `Players`: `Pool<Player>`, `PlayerGlobals` | `sim-players` | `Player` (`0x21c` bytes in retail), the local-user map | the players array, 16 slots; `0x4e8c20` |
+| 6 sound | `Sounds` | `sim-sound` | instances, loops, starts, the chooser, the history counters `[0x51e9ec]` | built |
+| 7 effects | `Effects`: `Pool<Effect>` | `sim-effects` | `Effect` (`0x190` bytes in retail) | `[0x4ea93c]` |
+| 8 ai | `Ai`: actors, squads, props, the dialogue queues, the timers' pair tables | `sim-ai` (new) | one pool per retail AI array ([AI function list](notes/2026-11-28-ai-function-list.md)) | the AI arrays |
+| 9 scripts | `ScriptTable` | `sim-script` | threads, frames, globals, host strings, object lists | built; object lists join it |
+| 10 ext | `ext::State` | `sim-world` | rules VM and Forge records | none (ours) |
+| 11 lights | `Lights`: `Pool<Light>` | `sim-objects` | `Light` (`0x110` bytes in retail) | `[0x4e030c]` |
+| 12 game (new) | `Game` | `sim-game` (new) | `Clock` (tick, rate), game globals, game engine globals (scores, round state), the timers `[0x4f55ec]`, the timed block `[0x510c50]`, game-over state, the results block `0x510cb0`, the checkpoint request `0x4701ec` | the game globals and game-time records |
+
+Kind 4 (animation) is deleted: the channels live in the unit record, as
+they live in the object body in retail (**Design**). The Havok heap stays a
+byte store because the port is bit for bit and Havok's structures hold
+addresses ([sim-rewrite-havok.md](sim-rewrite-havok.md)); it is the one
+store that is bytes by design.
+
+### Outside the World
+
+| State | Home | Why it is not a store |
+|---|---|---|
+| First-person block, HUD state, screen shake, countdown requests, observer camera | `Seats`, one per mapped local user (`sim-players`, module `seats` (new)) | presentation: `hash_equal_with_0_and_4_views` already holds the hash equal with 0 and 4 views; rebuilt from the `World` on load |
+| The `0x4048`-byte update record | `TickInput`, a typed value the driver builds once and lends to every system | transient: one tick's input |
+| The resource cache's tick (row 24), the net levels' fall (row 25, reads `KeTickCount`) | host services the frame loop steps | not simulation: wall clock and cache age |
+| Node matrices, bounds caches, key cursors | derived, per store | a rebuild recomputes them |
+
+## The schedule
+
+`SYSTEMS` stays one ordered table in `engine::sim_tick`. A row gains the
+stores it reads and writes, and its owner is one of three:
+
+```rust
+pub struct System {
+    pub name: &'static str,
+    pub entry: u32,             // the retail phase it stands for; the differential oracle
+    pub reads: StoreSet,        // a bit per kind
+    pub writes: StoreSet,
+    pub run: Run,
+}
+pub enum Run {
+    World(fn(&mut Access<'_>, &Tick)),  // Rust over typed stores; touches no guest memory
+    Port(PortFn),                       // Rust over guest memory; a seam
+    Guest(Form),                        // the lifted body; a seam
+}
+pub struct Tick<'a> { pub tick: u32, pub rate_hz: u32, pub dt: f32, pub input: &'a TickInput }
+```
+
+`StoreSet`, `Access` and `Tick` live in `sim_world::schedule` (new).
+`Access::read::<S>()` and `write::<S>()` hand out the stores; a store outside
+the row's declared sets panics with the row's and the store's names. The
+sets drive three things: which stores a seam copies, which section hashes go
+stale, and which rows may share a tick slice when
+[sim-rewrite.md](sim-rewrite.md) section 6 adds threads.
+
+```mermaid
+flowchart LR
+  subgraph tick
+    direction LR
+    A[World row] --> B{next row}
+    B -- World --> A
+    B -- Port or Guest --> C[scatter: dirty slots of reads and writes]
+    C --> D[run on guest memory]
+    D --> E[import: the row's writes]
+    E --> B
+  end
+```
+
+### End-state rows
+
+Retail order is kept; the row numbers are `SYSTEMS`'. The store sets are
+read from the phase descriptions in
+[the guest-call note](notes/2026-11-28-sim-guest-calls.md) (**S**: each
+slice fixes its row's sets, and `Access` proves them).
+
+| # | Row | System | Reads | Writes |
+|---|---|---|---|---|
+| 1 | `players_before` | `sim_players::spawn` | game, objects | players, objects |
+| 2 | `input_random` | `sim_players::input_random` | input | rng |
+| 3 | `ai` | `sim_ai::update` | objects, players, scripts | ai, objects |
+| 4 | `pool_walk_4f5724` | named by its slice (**S**: no map of it yet) | | |
+| 5 | `periodic_sound_walk` | `sim_sound::history` | game | sound |
+| 6 | `game_engine` | `sim_game::engine` | players, objects | game, ext |
+| 7 | `stats_update` | `sim_game::results` | players | game |
+| 8 | `script_scheduler` | `sim_script::run` | every store | every store (the builtins) |
+| 9 | `input_record_apply` | `sim_players::apply_input` | input | players |
+| 10 | `objects_before_physics` | `sim_objects::walks::pre` | physics | objects |
+| 11 | `havok_step` | `sim_havok::step` | objects | physics, objects |
+| 12 | `objects_after_physics` | `sim_objects::walks::post` | physics, players, game | objects, effects, lights, sound, rng |
+| 13 | `objects_final` | `sim_objects::walks::finalize` | | objects |
+| 14 | `game_save_update` | `sim_havok::activity` | players | physics |
+| 15 | `effects` | `sim_effects::walk` | objects | effects, objects, rng |
+| 16 | `lights` | `sim_objects::lights::walk` | objects | lights |
+| 17 | `post_game` | `sim_game::round` | players | game |
+| 18 | `players_after` | `sim_players::after` | objects, game, input | players |
+| 19 | `state_4f55ec_update` | `sim_game::timers` | | game, ai |
+| 20 | `game_over_check` | `sim_game::game_over` | players | game |
+| 21 | `script_globals_step` | `sim_game::game_over_fade` | | game, sound |
+| 22 | `game_save_policy` | `sim_game::checkpoint` | every store | game; asks the driver for `World::save` |
+| 23 | `time_clock_13c680` | `sim_game::timed_block` | | game |
+| 30 | the sound step | `sim_sound::step` | objects | sound |
+
+Rows 24 and 25 leave the table for the frame loop. Rows 26 to 29 are the
+`Seats` pass: it runs after the table, reads a `&World`, draws from its own
+seeds and writes only `Seats`. The pose pass (`engine::tick_poses`) is derived
+state and follows it.
+
+## Guest memory and the seams
+
+A seam is a place where guest memory must agree with the `World` because
+lifted code, or a Rust port that still addresses guest memory, runs there.
+There are two kinds, and nothing else touches guest memory for sim state.
+
+| Seam | Where | Before | After |
+|---|---|---|---|
+| Row seam | a `Port` or `Guest` row | scatter the dirty slots of the row's `reads` and `writes` | import the row's `writes` |
+| Callout seam | a guest call made by a `World` system (`sim_bridge::callouts`) | the same, for the callee's declared sets | the same |
+
+A pool tracks dirty slots since its last scatter, so a scatter costs what
+changed. A system holds no record borrow across a callout: it resolves the
+handle again afterwards, the rule the object views already keep
+(`sim-objects/src/view.rs`). An import after a guest row replaces the store's
+slots from the arena, which is correct because the guest was handed the
+truth before it ran.
+
+Callees are declared like rows: `GUEST_CALLS` lists gain each callee's
+`reads` and `writes`. The seam ratchet is `sim-bridge/seam-ledger.toml`
+(new), beside `tick-ledger.toml`: the count of `Port` rows, `Guest` rows
+and callout targets per store, which only falls. A store whose count is 0
+has no `import`, no `scatter` and no memory view, and those functions are
+deleted in that commit.
+
+```text
+seams per store      slices land ->
+objects   ████████████████▓▓▓▓▓▓▒▒▒▒░░░░ 0   import/scatter/PoolMem deleted
+players   ████████▓▓▓▓▒▒░░ 0
+lights    ██░ 0
+game      ████▓▓▒▒░░ 0
+                                         all 0: the arena holds no sim state
+```
+
+The lifted callers that hold seams open longest, and the slice group that
+closes each:
+
+| Lifted code | Stores it pins | Closed by |
+|---|---|---|
+| The object bodies' callouts (`engine/src/sim_objects/callouts.rs`) | objects, physics | the object kind slices |
+| `havok_step`'s shell `0x1c3d30` and the Havok glue | physics, objects | the physics slices |
+| `HS_THREAD_EXECUTE` `0x209850` and the builtin evaluators | every store | the scripts slice |
+| `game_engine` `0x15c150`, the round leaves, the engine virtuals | game, players, objects | the game slices |
+| The update record `0x682e0`, `0x683a0`, `0x684e0` | players, game | the input slice |
+| The six AI systems' 28 helpers | ai, objects | the AI slices |
+| `hud` `0x1917b2`, the first-person leaves | players, objects (read only) | the seats slices |
+
+## Save and hash
+
+`World::save` (`H2WS`) is the only save format. A checkpoint, a film
+keyframe, a campaign save and a co-op join state are each one `World::save`;
+`World::restore_into` is the only load. Retail's snapshot `0x123e20`, revert
+`0x123f60`, restore `0x124380` and save `0x12b790` have no callers once
+`sim_game::checkpoint` asks the driver to save. There are no migrators: a save belongs to the build that
+wrote it.
+
+| | While any seam is open | With every seam closed |
+|---|---|---|
+| Checkpoint | `World::save` plus the arena's machine snapshot, in one call | `World::save` |
+| Lockstep and film hash | `lockstep::hash_sim` over the arena, ext folded in | `World::sim_hash` |
+| What a restore must also do | scatter every store to the arena | drop derived state, rebuild `Seats` |
+
+The hash moves in one slice, not per store: two hashes over two partial
+truths would both be weaker than either whole one. Until then
+`World::sim_hash` is a debug check: after each tick, a store with seams must
+encode to the bytes its arena import gives.
+
+## Determinism
+
+| Bar | Applies | Proof |
+|---|---|---|
+| Exact: bit for bit against the lifted body | every system whose lifted body is still in the image | the differential test named in its slice: the typed system runs, the store scatters, and RAM equals the lifted phase's |
+| Same on every machine | every system, always | x86-64 and arm64 tick hashes equal; the `sim-core` float rules (`mul_add` banned, no `HashMap` iteration into saved state) |
+
+Three things carry exactness through the conversion. Pools keep retail's
+slot order, salts and allocation cursor, so every handle and every walk
+matches. The one `Rng` is drawn in retail's order: a system that draws
+declares `rng` in `writes`, which also keeps it out of any parallel slice.
+Float fields are stored as bits, so a NaN keeps its payload through save,
+scatter and import.
+
+A system's differential test is kept after its lifted body leaves the
+image: its expected values are recorded from the last run against the
+lifted body and become a golden file under the crate's `tests/` folder.
+
+## The tick rate
+
+`Clock { tick: u32, rate_hz: u32 }` is the first record of the game store,
+so the rate is saved, hashed and fixed for a `World`'s life. The driver
+computes `dt = sim_tick::tick_length(rate_hz)` once and passes it in `Tick`.
+No system holds a literal 30 or 1/30.
+
+| Retail constant | How a system writes it |
+|---|---|
+| A length in seconds from a tag or a global (`[0x45dc0c]`, `[0x45e1f4]`) | compared with `ticks as f32 * dt`, as retail does |
+| A per-tick step baked into code (a counter that falls by 1, a decay factor) | `Tick::per_tick(per_second)`, with the 30 Hz value pinned by the system's test |
+| A tick count in a record (a timer, a cooldown) | stays ticks; a spawn converts seconds with `Tick::ticks(seconds)` |
+
+Only 30 Hz is held to the exact bar. Another rate is deterministic and
+plays differently (physics above all), and every golden is per rate.
+
+## Converting a byte store to typed records
+
+A store converts in three steps, and the record's API does not change
+between the second and the third. Objects go first.
+
+```mermaid
+flowchart LR
+  B0[bytes, arena is truth<br/>import at tick edges] --> B1[1. truth flip<br/>bytes in the pool are truth<br/>scatter at seams]
+  B1 --> B2[2. typed API<br/>record! accessors over the bytes<br/>no Rust names an offset]
+  B2 --> B3[3. storage flip<br/>plain fields<br/>no byte view exists]
+```
+
+| Step | Storage | Rust readers and writers | Guest readers | Ends when |
+|---|---|---|---|---|
+| 1 Truth flip | retail-layout bytes in the pool | bodies run on `PoolMem` as `MemMut`, not on the arena | scatter at seams | no code imports the store outside a seam |
+| 2 Typed API | the same bytes | `rec.position()`, `rec.set_position(v)`; register-level bodies not yet rewritten still use `PoolMem` | scatter is a copy of the bytes | no Rust outside the record's module names an offset |
+| 3 Storage flip | plain typed fields | unchanged | none exist | the store's seam count is 0 |
+
+### `record!`
+
+`guest_layout::record!` (new) declares a record once, in the form `layout!`
+uses (`crates/hooking/guest-layout/src/macros.rs`), and generates the type,
+a getter and setter per field, `sim_world::Record`, and the field list.
+
+```rust
+guest_layout::record! {
+    /// The part of a body every object type shares.
+    pub struct ObjectCore: 0x12c, storage = bytes {
+        definition   @ 0x00: Datum,
+        body_flags   @ 0x04: u32,
+        next_sibling @ 0x0c: Handle,
+        first_child  @ 0x10: Handle,
+        // ...
+    }
+}
+```
+
+| `storage` | The type holds | Getter | Save | Byte view |
+|---|---|---|---|---|
+| `bytes` | `[u8; SIZE]` in retail layout | decodes at the field's offset | the bytes | the bytes themselves |
+| `fields` | one Rust field per line | returns the field | the fields in declaration order | none: `PoolMem` does not compile for it |
+
+Bytes no field names are the record's untyped remainder. They are carried
+unchanged while storage is `bytes`, and `fields` storage refuses to compile
+while any remain, so a flip proves every byte has a name or is padding.
+`sim-bridge/untyped-bytes.toml` (new) counts them per record and only
+falls. The flip changes the section's version; the save has no migrator.
+
+### Objects in particular
+
+| Part | Step 1 | Step 2 | Step 3 |
+|---|---|---|---|
+| Header (`0xc` bytes) | already fields (`ObjectRecord.flags`, `kind`, `cluster`, `body_size`) | | |
+| Body placement (`body_addr`, the memory pool `[0x4de2ec]`) | state: a header names its body's address, and compaction `0x18e470` moves bodies | kept | deleted with the last guest reader of a body: a typed body has no address |
+| Core (`0x12c` bytes) | first `0x12c` bytes of `body` | `ObjectCore` accessors | fields |
+| Kind part (the rest of the body) | the tail of `body` | one `record!` per type, added by the slice that rewrites that type's bodies | `KindState` variants |
+
+Readers keep working at each step without a change of their own:
+
+| Reader | Reads through | Changes |
+|---|---|---|
+| `sim-state` (`objects`, `object`, `players`, `anim`) | `PoolMem`, `PlayersMem` | moves to the accessors in the core slice; its public API is unchanged |
+| The native renderer and the HUD inputs | `SimOwned` inside `render_bridge::sim_view::with_sim_owned` | moves to `sim-state` per reader; `SimOwned` goes with the last |
+| `scene-extract` | `PoolMem` | the same |
+| Register-level bodies (`engine/src/sim_objects/`) | guest memory | `PoolMem` at step 1; rewritten per type at step 2 |
+| Lifted code | the arena | the seams' scatter |
+
+Not chosen: typed fields first with a byte view synthesised per access. The
+21,500 lines of register-level bodies and every lifted reader want bytes at
+offsets on each access, so that order pays an encode and decode per access
+for the whole migration and makes scatter a re-encode.
+
+## Migration order
+
+Each slice is one lane: a few hundred to two thousand lines, one crate plus
+its bridge, one commit that lowers a ledger. "Differential" is the lifted
+body on the IR interpreter with RAM compared (the pattern of
+`engine/tests/tick_phases_differential.rs`); "trace" is the retail trace
+(`h2 sim diff`).
+
+```mermaid
+flowchart TD
+  F1[F1 schedule and seams] --> O1[O1 objects truth flip]
+  F2[F2 record!] --> L1[L1 lights]
+  F1 --> L1
+  F1 --> G1[G1 game store]
+  F1 --> P1[P1 players]
+  F2 --> G1
+  F2 --> P1
+  O1 --> O2[O2 object core]
+  F2 --> O2
+  O2 --> K[K1..K7 object kinds, in parallel]
+  O2 --> E1[E1 effects]
+  K --> W[W1 the three walks]
+  W --> H[H1 H2 physics]
+  G1 --> G2[G2 G3 game engine, results, rounds]
+  P1 --> P2[P2 P3 players rows, input]
+  P2 --> S1[S1 seats]
+  G2 --> SC[SC scripts]
+  K --> SC
+  SC --> AI[A1.. AI]
+  H --> Z[Z1 hash and save cutover]
+  AI --> Z
+  S1 --> Z
+  Z --> Z2[Z2 storage flips]
+```
+
+| Slice | Converts | Crate | Seams removed | Test | Parallel with |
+|---|---|---|---|---|---|
+| **F1** schedule and seams | `System` gains `reads`, `writes`, `Run`; `Access`, `StoreSet`, `Tick`; the whole-tick imports become row seams; dirty-slot tracking in `Pool`; `seam-ledger.toml` | `sim-world`, `engine`, `sim-bridge` | none: it counts them | `tick_matches_lifted` unchanged; `every_port_and_guest_row_has_a_seam`; `seam_ratchet_does_not_grow` | F2 |
+| **F2** `record!` | the macro, both storages, the untyped count | `guest-layout`, `sim-world` | none | a record round-trips any bytes in `bytes` storage; both storages give equal getters; `untyped_ratchet_does_not_grow` | F1 |
+| **L1** lights | `Light` via `record!`; `lights::walk` and `record::update` as a `World` row over accessors; row 16 leaves the guest ledger | `sim-objects` | the import, run, scatter of `sim_bridge::sim_lights`; row 16 | differential against `c1400` and `c0c80` (`engine/tests/sim_objects_differential.rs`) | O1, G1, P1 |
+| **O1** objects truth flip | the pool is the truth for headers, bodies and placement; the table writers (`b9890`, `bc300`, `bc280`, `18e470`) and `object_new` run on `PoolMem`; the tick's edge imports go | `sim-objects`, `sim-bridge` | the two `import_objects` in `tick::body`; the per-call import and scatter of `sim_object_writers` | `import_reads_the_arena_and_scatter_writes_it_back_bit_for_bit` after every row of a recorded match; trace on one multiplayer map | L1, G1, P1 |
+| **G1** game store | `sim-game`: `Clock`, the timed block, the timers, game-over state; rows 19, 20, 21, 23 as `World` rows; rows 24 and 25 move to the frame loop | `sim-game` (new) | four `Port` rows | each module's test in `tick_phases_differential.rs`, retargeted: typed system, scatter, compare | L1, O1, P1 |
+| **P1** players store | `Player` and `PlayerGlobals` via `record!`; `sim-state::players` on accessors; row 2 as a `World` row | `sim-players` | the two `import_players` in `tick::body`; `PlayersMem` for `sim-state` | `scatter_writes_the_state_back_bit_for_bit`; `input_random`'s differential | L1, O1, G1 |
+| **O2** object core | `ObjectCore` via `record!`; `sim-state`, `walk`, `bounds`, `wake`, `phase` on accessors | `sim-objects`, `sim-state` | `PoolMem` for `sim-state` | `the_object_table_reads_as_the_arena_does`; the bounds and wake differentials | E1, G2, P2 |
+| **E1** effects | `Effect` via `record!`; the table moves to `sim-effects`; the effect walk and its three Rust callees as a `World` row | `sim-effects` | `import_effects`; row 15's port | the effects differentials; 4,096 parts per class against the guest, as [effects-parts.md](effects-parts.md) | O2, K |
+| **K1** units | the unit part; `unit.rs`, `unit_rest.rs`, `unit_state/` as typed systems | `sim-objects` | their callouts | differential per body against the lifted function | every K |
+| **K2** unit animation | the channels as a field of the unit part; `unit_anim.rs`, `slot_pose.rs` | `sim-objects`, `sim-anim` | the manager callouts | differential; `anim_reads_the_manager_channels` | every K |
+| **K3** bipeds and creatures | `biped/`, `creature.rs` | `sim-objects` | their callouts | differential | every K |
+| **K4** vehicles | `vehicle.rs`, `vehicle_channels.rs` | `sim-objects` | their callouts | differential | every K |
+| **K5** items and weapons | `item.rs`, `weapon/` | `sim-objects` | their callouts | differential | every K |
+| **K6** projectiles | `projectile_step.rs` (2,073 lines: two lanes, flight then impact) | `sim-objects` | `f8de0`'s callouts | differential; `projectile_tests.rs` | every K |
+| **K7** devices, machines, scenery, damage | `device.rs`, `machine.rs`, `scenery.rs`, `damage.rs`, `mover_record.rs` | `sim-objects` | their callouts | differential | every K |
+| **W1** the walks | rows 10, 12, 13 as `World` rows over the kinds' systems; the type dispatchers as a `match` on `KindState` | `sim-objects` | three `Guest` rows; `sim_objects::BODIES` | `objects_walks_match_lifted` on a recorded tick; trace | H1 |
+| **H1** physics glue | `Component` and `Activity` pools; row 14 as a `World` row | `sim-havok` | row 14's four callouts | `physics_activity`'s differential | W1 |
+| **H2** the Havok step | row 11's shell in Rust over `Heap`; the heap is written by Rust only | `sim-havok` | row 11; `import_heap` | the heap digest per tick against the trace | G, P |
+| **G2** game engine | game engine globals typed; row 6 and its virtuals | `sim-game` | row 6 | differential per engine virtual; scoring trace per game type | O2, P2 |
+| **G3** results, rounds, checkpoint | rows 7, 17, 22; `round_state`, `post_game` | `sim-game` | their leaves; retail's save `0x12b790` | their differentials | G2 |
+| **P2** players rows | rows 1 and 18 as `World` rows (`players_before` and its `leaves`, `calls`; `players_after`) | `sim-players` | the spawn, respawn and reply leaves | `players_before_matches_lifted`, `players_after_matches_lifted` | G2 |
+| **P3** input | `TickInput` replaces the update record; row 9; the record build, apply and close, with theater's and co-op's hooks as tick rows | `sim-players` | `682e0`, `683a0`, `684e0`; row 9 | `tick_matches_lifted`'s envelope; a co-op lockstep run | G3 |
+| **S1** seats | `Seats`; rows 26 to 29 as the pass after the table; the first-person block leaves the players store | `sim-players` | row 28; the first-person leaves | `hash_equal_with_0_and_4_views`; `first_person_slot_refresh_matches_lifted` | G3, P3 |
+| **SC** scripts | the Rust VM answers every thread; builtins as `World` functions; object lists in the scripts store | `sim-script` | `209850` and the evaluators | the hs differential over every disc map (`sim_native/hs_differential.rs`) | A |
+| **A1..** AI | one pool and its system per lane, in the order of the AI function list | `sim-ai` (new) | the 28 helpers; row 3; row 4 if it is the AI's | differential per system; a campaign trace | SC |
+| **Z1** hash and save cutover | lockstep and films hash `World::sim_hash`; a checkpoint is `World::save` alone | `lockstep`, `sim-bridge` | the arena's machine snapshot section | a film recorded before a checkpoint replays through it; x86-64 and arm64 hashes equal | none |
+| **Z2** storage flips | `storage = fields` per record, one commit each | each owner | `PoolMem`, `PlayersMem`, `SimOwned`, every `import` and `scatter` | every golden unchanged | each other |
+
+F1 and F2 land first and are the only serial start. L1 goes before the
+objects' kinds because it takes one store through all three steps in about
+1,100 lines, which proves the mechanism where a mistake is cheap.
+
+## What each slice deletes
+
+Deleted in the slice's own commit. A gap panics with its name; nothing is
+kept as a fallback.
+
+| Slice | Deletes |
+|---|---|
+| F1 | the entry and exit imports in `sim_bridge::tick::body`; `Owner` and `Form` on `System` (folded into `Run`) |
+| L1 | `engine/src/sim_objects/lights/`; the import and scatter in `sim-bridge/src/sim_lights.rs`; `LIGHT_TABLE`, `LightStore`, `import_lights` |
+| O1 | `sim-bridge/src/sim_object_writers.rs`'s `GuestMem` path; `import_objects` at the tick's edges; `OBJECT_TABLE` (the `World` owns the store) |
+| G1 | `engine/src/tick_phases/{time_clock,game_over_check,game_over_fade,state_4f55ec,object_list_update,net_flag_decay}.rs` |
+| P1 | `PLAYERS_STATE`, `PlayersStore`, `import_players`; `engine/src/tick_phases/input_random.rs` |
+| O2 | the offset constants in `sim-objects` and `sim-state` that `ObjectCore` replaces |
+| E1 | `sim-objects/src/effects.rs`; `EFFECT_TABLE`, `EffectStore`, `import_effects`; `engine/src/effects_phase.rs`, `engine/src/effect_update/` |
+| K1 to K7 | the matching files of `engine/src/sim_objects/` and their rows in `callouts.rs`; `engine/src/function_eval.rs` once curve kinds 9 and 10 are in the kernel |
+| W1 | `engine/src/sim_objects/{walks,native_walk,object,post,after_root,frame,mod}.rs`; `sim_objects::BODIES`; the `sim_physics::object_update` oracles |
+| H1, H2 | `engine/src/tick_phases/physics_activity.rs`; `HAVOK_HEAP`, `import_heap`; the capture arms of `engine/src/sim_physics/` |
+| G2, G3 | `engine/src/{post_game,round_state}.rs`, `post_game/`, `round_state/`; `tick_phases/{game_results,game_save_policy,sound_history,sound_classes}.rs` |
+| P2, P3 | `engine/src/{players_before,players_after}.rs` and their folders; the update record's constants in `sim_tick.rs` (`RECORD_SIZE`, `RUN_FLAG`) |
+| S1 | `engine/src/{players_phases,countdown_requests}.rs`, `players_phases/`, `tick_phases/screen_shake.rs`; `impl.sim.present` and `PRESENT_SEEDS`' swap (the pass owns its seeds) |
+| SC | `engine/src/{hs_update,hs_runtime,hs_guest,hs_pool,hs_syntax,hs_object_lists}.rs` and their folders |
+| A1.. | `engine/src/{ai_update,squad_pool,campaign_squad_pool}.rs`, `ai_update/` |
+| Z1 | `lockstep::hash_sim` and its block variants; `SimWorld`'s arena pairing; `tick-ledger.toml` and `seam-ledger.toml` at 0 |
+| Z2 | `PoolMem`, `PlayersMem`, `SimOwned`; `ObjectTable::import` and `scatter`; `untyped-bytes.toml`; the `bytes` arm of `record!` |
+
+`engine/src/tick_phases/` and `engine/src/sim_objects/` are empty after G3
+and W1 and are removed with their `mod` lines. [sim-world.md](sim-world.md)
+"Store slots" and [sim-rewrite-tick.md](sim-rewrite-tick.md)'s phase table
+are updated by each slice that changes a row or a store.
+
+## Rules and limits
+
+- A `World` system reads no guest memory. Its crate has no `runtime`
+  dependency, so the rule is a build error, not a review comment.
+- A slice changes one store's truth. A row that writes two stores converts
+  when both are typed, and stays a `Port` until then.
+- A slice adds no feature and changes no result at 30 Hz.
+- The Havok heap is bytes for as long as the port is bit for bit.
+- `script_scheduler` and `game_save_policy` declare every store, so they
+  never share a slice of a tick with another row.
+
+## Not verified
+
+| Supposed (**S**) | What would verify it |
+|---|---|
+| The per-row store sets in "End-state rows" | each slice's `Access` panics in its differential run |
+| Row 4 (`0x1fb510`) belongs to the AI | `h2 disasm 0x1fb510` and the global `0x4f5724`'s allocator |
+| The first-person block feeds no simulation result (a first-person animation event that fires a weapon would) | a lockstep run with the block zeroed each tick on one peer |
+| Dirty-slot scatter is cheaper than the whole-tick imports it replaces | `sim.ledger` per-row times on the lab Mac before and after F1 |
+| `Rng` covers both seed words at `[0x4e7408]` (`+0` and `+4`) | `present.rs`'s `PRESENT_SEEDS` against `sim-world/src/rng.rs` |
+
+## Related
+
+- [sim-world.md](sim-world.md): the pools, save, hash and RNG as built.
+- [sim-rewrite-tick.md](sim-rewrite-tick.md): the driver and its ledger.
+- [sim-rewrite.md](sim-rewrite.md): the float rules (section 3), threading (section 6).
+- [sim-rewrite-objects.md](sim-rewrite-objects.md): the object bodies and their guest boundary.
+- [notes/2026-11-28-sim-guest-calls.md](notes/2026-11-28-sim-guest-calls.md): every guest call the sim makes.
