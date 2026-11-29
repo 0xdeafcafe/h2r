@@ -135,12 +135,12 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 }
 .land-room { opacity: 0; transition: opacity 700ms ease; }
 .land-room.ready { opacity: 1; }
-.land-shade { background: radial-gradient(ellipse 92% 88% at 50% 46%, transparent 52%, #0000008a 100%); }
+.land-shade { background: radial-gradient(ellipse 96% 90% at 50% 46%, transparent 44%, #0a050299 82%, #060301cc 100%); }
 /* Without the live room the list sits over the still, on a scrim so it reads. */
 .land:not(.land-live) .land-shade {
   background:
     radial-gradient(ellipse 30rem 19rem at 50% 62%, #050403cc, transparent 100%),
-    radial-gradient(ellipse 92% 88% at 50% 46%, transparent 52%, #0000008a 100%);
+    radial-gradient(ellipse 96% 90% at 50% 46%, transparent 44%, #0a050299 82%, #060301cc 100%);
 }
 .land-menu {
   align-self: start;

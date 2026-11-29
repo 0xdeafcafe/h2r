@@ -9,7 +9,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "bun test",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "room": "bun scripts/room-build.mjs",
+    "room:cover": "bun scripts/room-build.mjs --cover"
   },
   "dependencies": {
     "@audio/decode-wma": "1.4.0",

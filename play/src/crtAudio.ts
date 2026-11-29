@@ -1,8 +1,10 @@
 // The room's sound, all of it made here with Web Audio (no samples): the
 // TV's mains hum and line whine with a little hiss, the thump and rising
-// whine when the set comes on, the tray's motor, and the dashboard's move
-// and select cues. A browser plays nothing before the visitor's first key or
-// click, so `wake` is called from one. See docs/runtime/web-room.md, "Sound".
+// whine when the set comes on, the tray's motor, the dashboard's move and
+// select cues, and the beige PC on the desk: its fans, its disk's spindle
+// and now and then the disk seeking. A browser plays nothing before the
+// visitor's first key or click, so `wake` is called from one. See
+// docs/runtime/web-room.md, "Sound".
 
 export const SOUND = {
   /** Overall level, 0 to 1. */
@@ -16,6 +18,28 @@ export const SOUND = {
   hiss: 0.006,
   /** Seconds for the hum to rise with the picture. */
   rise: 1.2,
+  /** The PC across the room, as room tone under the set's hum. It runs whether the set is on or off. */
+  pc: {
+    /** The case fan's wind: low-passed noise, its level and the filter's hertz. */
+    wind: 0.11,
+    windHz: 420,
+    /** Its blades' tone: hertz, the fundamental's level and the second harmonic's, and the hertz it wanders by over `wanderPeriod` seconds. */
+    blade: 52,
+    bladeLevel: [0.011, 0.005],
+    wander: 1.6,
+    wanderPeriod: 7.3,
+    /** The power supply's smaller fan: band-passed noise. */
+    psu: 0.011,
+    psuHz: 2600,
+    /** The disk's spindle: a 5,400 rpm drive's whine, two tones a few hertz apart so it beats. */
+    spindle: 5400,
+    spindleBeat: 2.7,
+    spindleLevel: 0.0009,
+    /** The disk seeking: seconds between bouts (least, most), clicks in a bout (least, most), a click's level. */
+    seekEvery: [10, 40],
+    clicks: [3, 9],
+    click: 0.016,
+  },
   key: "h2r-room-sound",
 } as const;
 
@@ -47,6 +71,7 @@ export function createRoomSound(): RoomSound {
   let master: GainNode | undefined, bed: GainNode | undefined, noise: AudioBuffer | undefined;
   let muted = stored(), level = 0, paused = false;
   const sources: AudioScheduledSourceNode[] = [];
+  let seekTimer: ReturnType<typeof setTimeout> | undefined;
 
   function build(): boolean {
     if (ctx) return true;
@@ -86,7 +111,65 @@ export function createRoomSound(): RoomSound {
     hissGain.gain.value = SOUND.hiss;
     hiss.connect(band).connect(hissGain).connect(bed);
     start(hiss);
+
+    // The PC: straight to the master, since it does not follow the set.
+    const P = SOUND.pc;
+    const filtered = (type: BiquadFilterType, hz: number, q: number, level: number, rate: number) => {
+      const src = ctx!.createBufferSource(), filter = ctx!.createBiquadFilter(), gain = ctx!.createGain();
+      src.buffer = noise!;
+      src.loop = true;
+      src.playbackRate.value = rate; // unequal rates, so the loops do not line up with the hiss
+      filter.type = type;
+      filter.frequency.value = hz;
+      filter.Q.value = q;
+      gain.gain.value = level;
+      src.connect(filter).connect(gain).connect(master!);
+      start(src);
+    };
+    filtered("lowpass", P.windHz, 0.4, P.wind, 0.83);
+    filtered("bandpass", P.psuHz, 0.7, P.psu, 1.13);
+    const wander = ctx.createOscillator(), wanderDepth = ctx.createGain();
+    wander.frequency.value = 1 / P.wanderPeriod;
+    wanderDepth.gain.value = P.wander;
+    wander.connect(wanderDepth);
+    start(wander);
+    P.bladeLevel.forEach((share, i) => {
+      const osc = ctx!.createOscillator(), gain = ctx!.createGain();
+      osc.frequency.value = P.blade * (i + 1);
+      wanderDepth.connect(osc.frequency);
+      gain.gain.value = share;
+      osc.connect(gain).connect(master!);
+      start(osc);
+    });
+    for (const hz of [P.spindle, P.spindle + P.spindleBeat]) {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = hz;
+      gain.gain.value = P.spindleLevel;
+      osc.connect(gain).connect(master);
+      start(osc);
+    }
+    seekLater();
     return true;
+  }
+
+  /** The disk seeks at uneven intervals, a short run of clicks each time. */
+  function seekLater() {
+    const [least, most] = SOUND.pc.seekEvery;
+    seekTimer = setTimeout(() => {
+      if (!ctx) return;
+      if (ready()) seek();
+      seekLater();
+    }, (least + Math.random() * (most - least)) * 1000);
+  }
+
+  function seek() {
+    const P = SOUND.pc;
+    const count = P.clicks[0] + Math.floor(Math.random() * (P.clicks[1] - P.clicks[0] + 1));
+    let at = ctx!.currentTime;
+    for (let i = 0; i < count; i++) {
+      burst(at, "bandpass", 1500 + Math.random() * 1400, P.click * (0.5 + Math.random() * 0.5), 0.001, 0.012 + Math.random() * 0.01);
+      at += 0.025 + Math.random() * 0.07;
+    }
   }
 
   /** A burst of filtered noise shaped by an attack and a decay. */
@@ -164,6 +247,7 @@ export function createRoomSound(): RoomSound {
       else void ctx.resume().catch(() => {});
     },
     dispose() {
+      clearTimeout(seekTimer);
       for (const s of sources) { try { s.stop(); } catch { /* Not started. */ } }
       void ctx?.close().catch(() => {});
       ctx = undefined;
