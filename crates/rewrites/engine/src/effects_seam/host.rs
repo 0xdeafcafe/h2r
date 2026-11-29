@@ -7,10 +7,7 @@
 //!
 //! | Callee | Registers in | Out |
 //! |---|---|---|
-//! | `3eb20` | `edx` cluster word sign-extended; `ebx` handle, `esi` datum, `edi` definition | `al` |
-//! | `11c080`, `11c050` | `eax` datum `+1c`; `ebx`, `esi`, `edi` as above | `al` |
-//! | `177610` | `eax` handle; `ebx`, `esi`, `edi` as above (the cull's) | `al` |
-//! | `177590` | `esi` handle, `edx` salt sign-extended, `ecx` handle `>> 16`, `eax` salt; `ebx` header, `edi` datum | |
+//! | `177610` | `eax` handle; `ebx` handle, `esi` datum, `edi` definition (the cull's) | `al` |
 //! | `1771a0`, `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
 //! | `1773a0` | `eax` handle; `esi`, `ebx`, `edi` as above | |
 //! | `badc0` | `eax` object, stack -1; `edi` handle, `ebx` data, `esi` object | `eax` |
@@ -30,12 +27,14 @@ use guest_layout::entry::{GuestCall, Regs};
 use guest_layout::memory::{GuestMemory, MemFault};
 use ::sim_effects::bodies::{self, AliveHost, CullHost, DeleteHost, NONE};
 use ::sim_effects::rows as effects;
+use ::sim_effects::attachment;
 use ::sim_effects::table::{Effect, EffectTable};
+use ::sim_effects::visibility;
 use ::sim_objects::ObjectCore;
 use sim_world::{Access, Handle};
 
 use super::RESERVE;
-use super::rows::{self, ACTIVE, CHANGE_COLOUR, CLEAR, CLUSTER, OBJECT_DATUM, OBJECT_TEST};
+use super::rows::{self, ACTIVE, CHANGE_COLOUR, CLEAR, OBJECT_DATUM, OBJECT_TEST};
 use crate::sim_tick::{Callee, Callouts};
 
 /// The tag table's pointer (`[4e3b44]`): 16-byte records whose `+8` is the
@@ -192,15 +191,16 @@ impl CullHost for Host<'_, '_, '_> {
         split != 0 && self.peek("split screen byte", |m| m.u8(split.wrapping_add(5))) != 0
     }
 
+    /// `3eb20`, in Rust (`sim_effects::visibility`).
     async fn cluster_test(&mut self, cluster: u16) -> bool {
-        let call = self.cull_frame(&CLUSTER).edx(cluster as i16 as i32 as u32);
-        self.call(&CLUSTER, call).await.eax as u8 != 0
+        self.peek("cluster test", |m| visibility::cluster_visible(m, cluster))
     }
 
+    /// `11c080` or `11c050`, in Rust: the effect's own cluster word is the
+    /// one they read at `datum + 0x20`.
     async fn seen_test(&mut self, second: bool) -> bool {
-        let callee = if second { &rows::SEEN_B } else { &rows::SEEN_A };
-        let call = self.cull_frame(callee).eax(self.datum().wrapping_add(0x1c));
-        self.call(callee, call).await.eax as u8 != 0
+        let cluster = self.effect(|e| e.cluster());
+        self.peek("seen test", |m| visibility::cluster_seen(m, cluster, second))
     }
 
     async fn retire(&mut self) -> bool {
@@ -229,13 +229,13 @@ impl DeleteHost for Host<'_, '_, '_> {
         effects::with(&mut *self.a, |t| t.detach(index as u16, attachment));
     }
 
-    async fn salt_check(&mut self, handle: u32, salt: u16) {
-        let call = self
-            .delete_frame(&rows::SALT_CHECK)
-            .eax(u32::from(salt))
-            .ecx(((handle as i32) >> 16) as u32)
-            .edx(salt as i16 as i32 as u32);
-        self.call(&rows::SALT_CHECK, call).await;
+    /// `177590`, in Rust (`sim_effects::attachment`): the effect's object
+    /// forgets it.
+    async fn salt_check(&mut self, handle: u32, _salt: u16) {
+        let object = effects::read(&*self.a, |t| t.get(Handle::from_raw(handle)).map(|e| e.object()));
+        if let Some(object) = object.filter(|&o| o != NONE) {
+            effects::with_objects_mut(&mut *self.a, |o| attachment::forget_effect(o, object, handle));
+        }
     }
 
     async fn release(&mut self, index: u32) {
