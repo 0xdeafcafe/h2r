@@ -18,9 +18,8 @@ import { roomToneMapping } from "./roomGrade";
 import { createRoomSound, type RoomSound } from "./crtAudio";
 import { siteUrl } from "./siteBlobs";
 import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
-import { loadSeton } from "./setonLoad";
 import {
-  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glowSet, invites, lower, noDisc, onConsole, pickTier, restOn, ringLight, rowFor, tipFor, trayPlan, viewOf,
+  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glowSet, invites, leanFor, lower, noDisc, onConsole, pickTier, restOn, ringLight, rowFor, tipFor, trayPlan, viewOf,
   type Act, type RoomState, type Target, type Tier, type Tip, type View,
 } from "./roomState";
 
@@ -136,10 +135,10 @@ function discLabel(): THREE.CanvasTexture {
 function gameDisc(): THREE.Mesh {
   const disc = new THREE.Mesh(
     new THREE.RingGeometry(0.0075, 0.06, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshPhysicalMaterial({ map: discLabel(), metalness: 0.35, roughness: 0.38, iridescence: 0.4, iridescenceIOR: 1.6, emissive: 0x1d2a14, transparent: true, opacity: 0, side: THREE.DoubleSide }),
+    new THREE.MeshPhysicalMaterial({ map: discLabel(), metalness: 0.35, roughness: 0.38, iridescence: 0.4, iridescenceIOR: 1.6, emissive: 0x1d2a14, transparent: true, opacity: 1, side: THREE.DoubleSide }),
   );
   disc.position.y = DISC.rest;
-  disc.visible = false;
+  disc.visible = true;
   return disc;
 }
 
@@ -148,8 +147,8 @@ function gameDisc(): THREE.Mesh {
 const BOOT_ANIM = "room/xbox-boot.mp4";
 
 /** The disc's flight from its case to the tray: its height on the tray, how
- * high the path arcs, how it stands in the case (radians from flat), and its bob while it hangs. */
-const DISC = { rest: 0.0012, arc: 0.075, stand: 1.3, bob: 0.004 } as const;
+ * high the path arcs, and its bob while it hangs. */
+const DISC = { rest: 0.0012, arc: 0.075, bob: 0.004 } as const;
 
 /** Every baked surface's own light, as one dial: 1 is the bake, less is the lamp switched off. */
 function roomDimmer(root: THREE.Object3D, scene: THREE.Scene, key: THREE.Light): (level: number) => void {
@@ -198,9 +197,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   scene.background = new THREE.Color(0x000000);
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 30);
   const sound = createRoomSound();
-  // Seton Kim's screens are the dashboard (docs/runtime/web-room.md, "Seton
-  // Kim's screens"). If their files cannot be had, the dashboard draws its own.
-  const dashboard = createDashboard(renderer, still, loadSeton());
+  const dashboard = createDashboard(renderer, still);
   const tvLight = { value: new THREE.Color(0, 0, 0) };
 
   let stopped = false, live = false, covered = false;
@@ -319,7 +316,11 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     consoleRoot.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         disposables.push(o.geometry, o.material as THREE.Material);
-        const part = o.name === "tray" || o.parent?.name === "tray" ? "tray" : o.name === "eject" || o.name === "ring" ? "eject" : "console";
+        const part = o.name === "tray" || o.parent?.name === "tray" ? "tray"
+          : o.name === "eject" || o.name === "ring" ? "eject"
+          : o.name === "power" ? "power"
+          : o.name === "jewel" ? "jewel"
+          : "console";
         targets.push({ object: o, target: part });
         const map = (o.material as THREE.MeshStandardMaterial).map;
         if (map) disposables.push(map);
@@ -333,10 +334,18 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       (consoleRoot.getObjectByName("disc_seat") ?? tray).add(disc);
       disposables.push(disc.geometry, disc.material as THREE.Material);
       coverTheDisc(disc);
+      // The disc's home in the open case: on its tray, stood in the case's
+      // plane as it leans on the wall (its world place and turn, kept in the
+      // tray's frame so the tray can slide under the resting disc).
+      homeWorld.copy(vec(layout.case.disc ?? [0, 0.1, 0.01])).applyAxisAngle(AXIS_X, -layout.case.lean).add(vec(layout.case.at));
+      homeTurn.setFromAxisAngle(AXIS_X, Math.PI / 2 - layout.case.lean);
+      disc.parent!.updateWorldMatrix(true, false);
+      homeQ.copy(disc.parent!.getWorldQuaternion(scratchQ).invert().multiply(homeTurn));
     }
     scene.add(consoleRoot);
     centres.console = vec(layout.xbox.at).add(new THREE.Vector3(0, 0.05, 0.04));
     centres.tray = centres.eject = centres.console;
+    centres.power = centres.jewel = centres.console;
     gatherShapes();
     dimRoom = roomDimmer(scene, scene, lamp);
 
@@ -547,7 +556,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   /** Light what the pointer is on, label it, and let the picture ask for a disc. */
   function attend(dt: number) {
-    const lit = hovered && !covered ? glowSet(hovered, state.phase, liveRow()) : [];
+    const lit = hovered && !covered ? glowSet(hovered, state.phase, liveRow(), leanedIn) : [];
     // What was lit stays lit while its glow dies away.
     if (lit.length || glowLevel < 0.02) {
       for (const [target, objects] of shapes) {
@@ -584,11 +593,14 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     camera.updateMatrixWorld();
     const found = under();
     if (!found) { if (leanedIn) { leanedIn = false; wake(); } return; }
-    // A click on the console leans the camera in on it. Leaned in, its body
-    // sits you back (its act already ran on the click that leaned you in);
-    // its tray and eject keep their acts. Anything else stands it back.
-    if (leanedIn && found.target === "console") { leanedIn = false; wake(); return; }
-    if (state.phase !== "reading" && state.phase !== "boot") leanedIn = onConsole(found.target);
+    // The console's parts are its buttons. The box and the power button carry
+    // the camera: leaned in, they sit you back (their act already ran on the
+    // click that leaned you in). The tray, the eject button and the jewel do
+    // their one thing and leave the camera alone. Anything else stands it back.
+    const lean = leanFor(found.target, state.phase, leanedIn);
+    if (lean === "back") { leanedIn = false; wake(); return; }
+    if (lean === "in") leanedIn = true;
+    else if (state.phase !== "reading" && state.phase !== "boot" && !onConsole(found.target)) leanedIn = false;
     const row = rowFor(found.target, state.phase, found.row);
     if (row >= 0) {
       if (!state.rows[row]?.off) { sound.cue("select"); events.pick?.(row); }
@@ -600,6 +612,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   // ---- the tray, the disc and the lamp ----------------------------------
   const caseAt = new THREE.Vector3();
+  const homeWorld = new THREE.Vector3(), homeTurn = new THREE.Quaternion(), homeQ = new THREE.Quaternion(), scratchQ = new THREE.Quaternion();
+  const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
   let lampOn = true, lampLevel = 1;
 
   /** The tray comes out for a disc and shuts on it; the disc flies between its case and the tray (`trayPlan`). */
@@ -619,14 +633,14 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     if (tray) tray.position.z = trayHome + layout.xbox.trayTravel * trayAt;
     if (!disc?.parent) return;
     const t = discAt * discAt * (3 - 2 * discAt);
-    disc.visible = discAt > 0.02;
-    (disc.material as THREE.MeshPhysicalMaterial).opacity = Math.min(1, discAt / 0.14);
-    // From the case, in the tray's own frame (the tray moves under it), over an arc, to its seat.
+    // From the case (stood on its tray, in the case's own lean), in the
+    // tray's frame (the tray moves under it), over an arc, to its seat.
     disc.parent.updateWorldMatrix(true, false);
-    disc.parent.worldToLocal(caseAt.copy(centres.case ?? centres.console ?? aim));
+    caseAt.copy(disc.parent.worldToLocal(homeWorld.clone()));
     const hang = discAt > 0.05 && discAt < 0.95 ? DISC.bob * Math.sin(seconds * 2.1) : 0;
     disc.position.set(caseAt.x * (1 - t), caseAt.y * (1 - t) + DISC.rest * t + DISC.arc * Math.sin(Math.PI * t) + hang, caseAt.z * (1 - t));
-    disc.rotation.set(DISC.stand * (1 - t), trayAt < 0.02 && discAt > 0.98 ? seconds * 2.2 : 0, 0);
+    const spin = trayAt < 0.02 && discAt > 0.98 ? seconds * 2.2 : 0;
+    disc.quaternion.slerpQuaternions(homeQ, scratchQ.setFromAxisAngle(AXIS_Y, spin), t);
   }
 
   /** The lamp's switch turns the room's baked light down and back up. */

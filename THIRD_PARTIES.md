@@ -23,9 +23,7 @@ and maps come from each visitor's own disc.
 
 | What | Whose | Terms |
 |---|---|---|
-| The Xbox dashboard's design, shown on the room's TV | Seton Kim, https://setonkim.com/xboxdashboard | His written permission to the project's owner: the use is non-commercial, he may review it, and he may ask for its removal at any time ([how](docs/runtime/web-room.md#credits)). His permission asks that he is credited with a link; this file keeps that record, the page's footer does not show it |
 | Michroma, the dashboard's type | Vernon Adams | SIL Open Font License 1.1 |
-| Share Tech Mono, the type of the lists on his screens | Carrois Type Design | SIL Open Font License 1.1; `web/halo2/public/room/seton/ShareTechMono-OFL.txt` |
 | Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `web/halo2/scripts/fonts/GreatVibes-OFL.txt` |
 | The editor's fonts | each font's own authors | their own licences, alongside them in `crates/apps/studio/assets/fonts` |
 | The GitHub mark, on the room's framed print | GitHub | GitHub's logo guidelines (https://github.com/logos): the mark may link to GitHub |

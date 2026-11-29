@@ -1,12 +1,12 @@
-// The picture on the room's TV. Seton Kim's dashboard screens are painted
-// on it by a `Skin` (./setonSkin.ts); when a skin's files cannot be had, the
-// dashboard drawn here from nothing (no file of Microsoft's, and no one
-// else's art) shows instead. That drawing has three screens: home, where
-// each row is a green glass orb hanging on a filament; the list, a bevelled
-// panel of pill rows beside a glass orb that holds the game case's cover; and
-// the wait, one orb over a progress bar. It renders to a 640 x 480 target
-// that ./crt.ts puts on the tube. Its look is all in STYLE; its structure is
-// this file.
+// The picture on the room's TV: this project's own drawing of the retail
+// dashboard's look (no file of Microsoft's, and no one else's art): the Xbox
+// orb on the left with its emblem, the menu a column of chamfered bars on a
+// wire on the right, over a dark green ground with a faint cracked web.
+// Three screens: home (no disc in), the list (a disc in, or the TV asking
+// for one), and the wait (a read or the boot load), the last with the orb
+// that holds the game case's cover over a progress bar. It renders to a
+// 640 x 480 target that ./crt.ts puts on the tube. Its look is all in STYLE;
+// its structure is this file.
 // See docs/runtime/web-room.md, "The picture".
 
 import * as THREE from "three";
@@ -15,29 +15,34 @@ import { siteUrl } from "./siteBlobs";
 
 export const SCREEN_W = 640, SCREEN_H = 480;
 
-/** Everything about the picture's look. Lengths are pixels of the 640 x 480 picture. */
+/** Everything about the picture's look, after the retail dashboard: the Xbox
+ * orb on the left, the menu a column of chamfered bars on the right, each
+ * with a node on a wire, over a dark green ground with a faint cracked web.
+ * Lengths are pixels of the 640 x 480 picture. */
 export const STYLE = {
   font: '"Michroma", "Eurostile", "Arial Black", sans-serif',
-  /** The ground: near-black green, with slow tendrils, a faint web and a swirl. */
-  ground: { centre: "#072c03", mid: "#031602", edge: "#010501", tendrils: 0.04, web: 0.016, swirl: 0.03 },
-  /** The phosphor's highlight, the panels' green, and the lit row's yellow-green. */
+  /** The ground: near-black green with a faint cracked web and a slow swirl, brighter about the orb. */
+  ground: { centre: "#04180a", mid: "#021005", edge: "#010702", tendrils: 0.008, web: 0.026, swirl: 0.02 },
+  /** The phosphor's highlight, the bars' green, and the chosen bar's yellow-green. */
   lime: "#7cff3a",
-  green: "#2a6a14",
+  green: "#1e5c10",
   pale: "#e6ff84",
   ink: "#dcffb4",
   inkSoft: "rgba(178,246,128,.74)",
   chosenInk: "#0a2603",
-  /** Home: where the orbs hang (`drop` is each orb's centre, by its place), and how one swells when chosen. */
-  home: { margin: 50, spacing: 118, radius: 46, drop: [262, 184, 292, 200, 244], single: [320, 226, 64] as const, swell: 0.13, text: 11, singleText: 13, filament: 1.3 },
-  /** The list's panel: its box, its corners' cut, and its header tab. */
-  panel: { box: [282, 62, 326] as const, cut: 18, pad: [18, 42, 26] as const, tab: [30, -24, 178, 40] as const, tabText: 17, countText: 8 },
-  rows: { height: 32, gap: 8, text: 14 },
-  /** The glass orb with the cover in it: its place on the list and on the wait, the case's turn, and how far toward the rim its corners reach. */
-  picture: { at: [148, 194] as const, radius: 110, centred: [320, 186] as const, centredRadius: 98, tilt: -0.1, fill: 0.86, pulse: 0.03, pulseTime: 3.4 },
-  /** The details plate under the picture orb. */
-  plate: { box: [38, 330, 262, 76] as const, cut: 12, label: 8, title: 16, note: 9 },
+  /** The orb: the Xbox sphere, left of the menu, its centre and radius. */
+  logo: { at: [150, 236] as const, radius: 88 },
+  /** The menu's column of bars: its left edge, width, and each bar's height, gap, node and chamfer. */
+  menu: { x: 348, width: 252, height: 30, gap: 12, node: 6, notch: 9, text: 13 },
+  /** The wire the bars' nodes hang from, left of the column. */
+  wire: { x: 332, top: 96, sag: 22 },
+  rows: { height: 30, gap: 12, text: 13 },
+  /** The glass orb with the cover in it, on the wait screen: its place, the case's turn, and how far toward the rim its corners reach. */
+  picture: { centred: [320, 186] as const, centredRadius: 92, tilt: -0.1, fill: 0.86, pulse: 0.03, pulseTime: 3.4 },
+  /** The details plate, bottom left, clear of the badges and under the orb. */
+  plate: { box: [100, 352, 284, 66] as const, cut: 10, label: 8, title: 15, note: 9 },
   badges: { y: 440, radius: 15, back: 62, select: 508, text: 9 },
-  /** The status line between the badges on home. */
+  /** The status line between the badges. */
   status: { y: 434, size: 12, noteSize: 8 },
   /** The wait's plate, and the bar in it. */
   wait: { box: [150, 318, 340, 96] as const, title: 16 },
@@ -92,37 +97,26 @@ export interface Dashboard {
   dispose(): void;
 }
 
-/** Home: where orb `i` of `n` hangs: its centre and its radius. */
-export function orbSpot(i: number, n: number): readonly [number, number, number] {
-  const h = STYLE.home;
-  if (n <= 1) return h.single;
-  const gap = Math.min(h.spacing, (SCREEN_W - 2 * h.margin) / n);
-  return [SCREEN_W / 2 + (i - (n - 1) / 2) * gap, h.drop[i % h.drop.length]!, h.radius];
+/** The menu: where bar `i` of `n` sits: left, top, width, height. The column
+ * sits right of the orb, centred on the picture's middle. */
+export function rowBox(i: number, n: number): readonly [number, number, number, number] {
+  const m = STYLE.menu;
+  const top = SCREEN_H / 2 - (n * m.height + (n - 1) * m.gap) / 2 + i * (m.height + m.gap);
+  return [m.x, top, m.width, m.height];
 }
 
-/** The list: where row `i` sits in the panel: left, top, width, height. */
-export function rowBox(i: number, _n?: number): readonly [number, number, number, number] {
-  const p = STYLE.panel, r = STYLE.rows;
-  return [p.box[0] + p.pad[0], p.box[1] + p.pad[1] + i * (r.height + r.gap), p.box[2] - p.pad[0] * 2, r.height];
-}
-
-/** The panel around `n` rows: left, top, width, height. */
-export function panelBox(n: number): readonly [number, number, number, number] {
-  const p = STYLE.panel, r = STYLE.rows;
-  return [p.box[0], p.box[1], p.box[2], p.pad[1] + n * r.height + Math.max(0, n - 1) * r.gap + p.pad[2]];
+/** The bar's node, on the wire left of the column: its centre and radius. */
+export function nodeSpot(i: number, n: number): readonly [number, number, number] {
+  const [, top, , height] = rowBox(i, n);
+  return [STYLE.wire.x, top + height / 2, STYLE.menu.node];
 }
 
 /** The row that holds a point of the picture on a screen, or -1. */
 export function rowAtPoint(x: number, y: number, n: number, screen: Screen = "list"): number {
   if (screen === "wait") return -1;
   for (let i = 0; i < n; i++) {
-    if (screen === "home") {
-      const [cx, cy, r] = orbSpot(i, n);
-      if (Math.hypot(x - cx, y - cy) <= r * 1.08) return i;
-    } else {
-      const [left, top, width, height] = rowBox(i, n);
-      if (x >= left && x <= left + width && y >= top - 3 && y <= top + height + 3) return i;
-    }
+    const [left, top, width, height] = rowBox(i, n);
+    if (x >= left - 3 && x <= left + width + 3 && y >= top - 3 && y <= top + height + 3) return i;
   }
   return -1;
 }
@@ -160,10 +154,11 @@ const GROUND_FRAG = /* glsl */ `
 // One glass orb on a square: the orb fills ORB_FILL of it, the rest is its halo.
 const ORB_FILL = 0.62;
 const ORB_FRAG = /* glsl */ `
-  uniform float time; uniform float bright; uniform float lit; uniform float seed; uniform float iris;
+  uniform float time; uniform float bright; uniform float lit; uniform float seed; uniform float iris; uniform float cross;
   uniform vec3 lime; uniform vec3 green; uniform vec3 pale;
   uniform sampler2D picture; uniform float pictured; uniform vec3 fit;
   varying vec2 vUv;
+  mat2 rot(float t) { float s = sin(t), c = cos(t); return mat2(c, -s, s, c); }
   void main() {
     vec2 p = (vUv - 0.5) * 2.0 / ${ORB_FILL.toFixed(2)};
     float d = length(p);
@@ -186,9 +181,14 @@ const ORB_FRAG = /* glsl */ `
     c *= 1.0 - 0.6 * shadow * (1.0 - sheet);
     vec3 art = texture2D(picture, r / fit.xy * 0.5 + 0.5).rgb;
     c = mix(c, art * (0.92 - 0.25 * smoothstep(0.4, 1.0, d)) + lime * 0.03, sheet);
+    // The orb's own emblem, the Xbox X, its arms fading toward the rim.
+    vec2 xa = rot(0.8) * p, xb = rot(-0.8) * p;
+    float arm = max(smoothstep(0.17, 0.10, abs(xa.x)) * smoothstep(1.05, 0.55, length(xa)),
+                    smoothstep(0.17, 0.10, abs(xb.x)) * smoothstep(1.05, 0.55, length(xb)));
+    c = mix(c, pale * (1.05 - 0.35 * d) + lime * 0.12, arm * cross * inside);
     // The glass over it: a soft light high on one side, a thin bright edge.
     vec2 k = p - vec2(-0.4, 0.46);
-    c += vec3(0.8, 1.0, 0.66) * exp(-dot(k, k) / 0.07) * 0.42;
+    c += vec3(0.8, 1.0, 0.66) * exp(-dot(k, k) / 0.07) * (0.42 - 0.22 * cross);
     c += lime * smoothstep(0.07, 0.0, abs(d - 0.955)) * 0.55;
     // Outside: the glow, and a faint oval about the orb.
     float halo = exp(-max(d - 1.0, 0.0) * 5.5) * (0.3 + 0.5 * lit) * smoothstep(1.6, 1.2, d);
@@ -233,12 +233,14 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
   const orbGeometry = new THREE.PlaneGeometry(2 / ORB_FILL, 2 / ORB_FILL);
   /** A glass orb of radius 1 at the origin; scale it to its size. */
   function makeOrb(seed: number, iris: number) {
-    const uniforms = { ...shared, lit: { value: 0 }, seed: { value: seed }, iris: { value: iris }, picture: { value: blank as THREE.Texture }, pictured: { value: 0 }, fit: { value: new THREE.Vector3(1, 1, 0) } };
+    const uniforms = { ...shared, lit: { value: 0 }, seed: { value: seed }, iris: { value: iris }, cross: { value: 0 }, picture: { value: blank as THREE.Texture }, pictured: { value: 0 }, fit: { value: new THREE.Vector3(1, 1, 0) } };
     const mesh = add(new THREE.Mesh(orbGeometry, new THREE.ShaderMaterial({ uniforms, vertexShader: PLAIN_VERT, fragmentShader: ORB_FRAG, ...glass })), 2);
     mesh.visible = false;
     return { mesh, uniforms };
   }
+  // One orb is the Xbox sphere the menu sits beside; the rest are spare.
   const homeOrbs = Array.from({ length: HOME_ORBS }, (_, i) => makeOrb(i * 1.9 + 0.4, 1));
+  homeOrbs[0]!.uniforms.cross.value = 1;
   const holder = makeOrb(7.3, 0.35);
   const P = STYLE.picture;
   // The cover on the room's game case (web/halo2/scripts/room_cover.py), 540 x 760.
@@ -257,7 +259,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
     });
   });
 
-  // Words, filaments, the panel and the badges: one 2D layer, redrawn when the state changes.
+  // Words, the menu's bars and wire, the plates and the badges: one 2D layer, redrawn when the state changes.
   const canvas = document.createElement("canvas");
   canvas.width = SCREEN_W;
   canvas.height = SCREEN_H;
@@ -283,8 +285,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
   let skinned: Skin | undefined;
   let pending = !!skin;
   const glow = new THREE.Color();
-  const holderAt = new THREE.Vector2(P.at[0], P.at[1]);
-  let holderSize = P.radius;
 
   const type = (size: number) => { g.font = `${size}px ${STYLE.font}`; };
   /** Words that fit `room`, shrunk if they must be. */
@@ -333,29 +333,58 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
     g.fill();
   }
 
-  function pill(x: number, y: number, w: number, h: number, label: string, on: boolean, off: boolean) {
+  /** One of the menu's bars, after the retail dashboard: a chamfered bar with
+   * its node on the wire, translucent green until it is chosen, then filled
+   * bright and carrying the words in the dark green of the fill. */
+  function bar(x: number, y: number, w: number, h: number, label: string, on: boolean, off: boolean) {
+    const m = STYLE.menu;
     g.globalAlpha = off ? 0.4 : 1;
     g.beginPath();
-    g.roundRect(x, y, w, h, h / 2);
+    g.moveTo(x + m.notch, y);
+    g.lineTo(x + w, y);
+    g.lineTo(x + w, y + h);
+    g.lineTo(x, y + h);
+    g.lineTo(x, y + m.notch);
+    g.closePath();
     const body = g.createLinearGradient(0, y, 0, y + h);
     if (on) {
-      body.addColorStop(0, "#fbffc8"); body.addColorStop(0.5, STYLE.pale); body.addColorStop(1, "#b4e23a");
-      g.shadowColor = STYLE.pale; g.shadowBlur = h * 0.55;
+      body.addColorStop(0, "#fbffc8"); body.addColorStop(0.45, STYLE.pale); body.addColorStop(1, "#b4e23a");
+      g.shadowColor = STYLE.pale; g.shadowBlur = h * 0.5;
     } else {
-      body.addColorStop(0, "#3da31a"); body.addColorStop(0.5, "#2a7c10"); body.addColorStop(1, "#174f08");
+      body.addColorStop(0, "rgba(46,128,22,.5)"); body.addColorStop(1, "rgba(18,64,8,.55)");
     }
     g.fillStyle = body;
     g.fill();
     g.shadowBlur = 0;
     g.lineWidth = 1;
-    g.strokeStyle = on ? "rgba(255,255,220,.9)" : "rgba(160,255,96,.6)";
+    g.strokeStyle = on ? "rgba(255,255,220,.9)" : "rgba(160,255,96,.55)";
     g.stroke();
     g.fillStyle = on ? STYLE.chosenInk : STYLE.ink;
     g.textAlign = "left";
     g.textBaseline = "middle";
-    fitted(label, STYLE.rows.text, w - h * 1.3);
-    g.fillText(label, x + h * 0.62, y + h * 0.54);
+    fitted(label, m.text, w - m.notch - 14);
+    g.fillText(label, x + m.notch + 6, y + h / 2 + 1);
     g.globalAlpha = 1;
+  }
+
+  /** The wire the menu's nodes hang from, from above the first bar to below
+   * the last, bowing a little to the side. */
+  function wire(n: number) {
+    const w = STYLE.wire;
+    const first = nodeSpot(0, n), last = nodeSpot(n - 1, n);
+    g.strokeStyle = "rgba(124,255,58,.55)";
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.moveTo(w.x, first[1]! - 46);
+    g.bezierCurveTo(w.x - w.sag, first[1]! - 12, w.x - w.sag, last[1]! + 12, w.x, last[1]! + 46);
+    g.stroke();
+    g.fillStyle = "#0a2a04";
+    g.strokeStyle = "rgba(124,255,58,.8)";
+    g.lineWidth = 1.2;
+    for (let i = 0; i < n; i++) {
+      const [cx, cy, r] = nodeSpot(i, n);
+      g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
   }
 
   /** A round badge with its button's letter, its name beside it, and the thread it hangs on. */
@@ -397,131 +426,61 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
     g.fillText(label, x + radius * 1.75, y + 1);
   }
 
-  /** The thread an orb hangs on, from the top of the picture, and the bead that ties it on. */
-  function filament(cx: number, top: number, lean: number) {
-    g.strokeStyle = "rgba(124,255,58,.8)";
-    g.shadowColor = STYLE.lime;
-    g.shadowBlur = 5;
-    g.lineWidth = STYLE.home.filament;
-    g.beginPath();
-    g.moveTo(cx + lean, 0);
-    g.bezierCurveTo(cx + lean * 1.4, top * 0.35, cx - lean * 0.9, top * 0.7, cx, top - 4);
-    g.stroke();
-    g.shadowBlur = 0;
-    g.beginPath();
-    g.arc(cx, top - 2, 3, 0, Math.PI * 2);
-    g.fillStyle = "#0a2a04";
-    g.fill();
-    g.lineWidth = 1.2;
-    g.stroke();
-  }
-
-  /** A label inside an orb: lower case, a word to a line when it is too long for one. */
-  function orbLabel(cx: number, cy: number, r: number, label: string, size: number, on: boolean) {
-    const text = label.toLowerCase();
-    type(size);
-    const room = r * 1.84;
-    const lines = g.measureText(text).width <= room ? [text] : text.split(/\s+/);
-    const widest = Math.max(...lines.map((line) => g.measureText(line).width));
-    if (widest > room) type((size * room) / widest);
-    const step = size * 1.28;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.shadowColor = "#031400";
-    g.shadowBlur = 6;
-    g.lineWidth = 3;
-    g.strokeStyle = "rgba(3,22,0,.8)";
-    g.fillStyle = on ? "#fbffd6" : STYLE.ink;
-    lines.forEach((line, i) => {
-      const y = cy + (i - (lines.length - 1) / 2) * step;
-      g.strokeText(line, cx, y);
-      g.fillText(line, cx, y);
-    });
-    g.shadowBlur = 0;
-  }
 
   function drawHome(s: RoomState) {
     const n = Math.min(s.rows.length, HOME_ORBS);
+    if (n > 0) wire(n);
     for (let i = 0; i < n; i++) {
-      const [cx, cy, r] = orbSpot(i, n);
+      const [x, y, w, h] = rowBox(i, n);
       const row = s.rows[i]!;
-      g.globalAlpha = row.off ? 0.4 : 1;
-      filament(cx, cy - r, (i % 2 ? -1 : 1) * (10 + (i * 7) % 12));
-      orbLabel(cx, cy, r, row.label, n === 1 ? STYLE.home.singleText : STYLE.home.text, i === s.sel && !row.off);
-      g.globalAlpha = 1;
+      bar(x, y, w, h, row.label, i === s.sel && !row.off, !!row.off);
     }
-    const st = STYLE.status;
-    g.textAlign = "center";
+    // The heading and the note, small in the top corner the menu leaves free.
+    g.textAlign = "left";
     g.textBaseline = "alphabetic";
-    g.fillStyle = STYLE.ink;
-    g.shadowColor = STYLE.green;
-    g.shadowBlur = 8;
-    type(st.size);
-    g.fillText(HEADINGS[s.phase], SCREEN_W / 2, st.y);
-    g.shadowBlur = 0;
     g.fillStyle = STYLE.inkSoft;
-    fitted(s.note.toUpperCase(), st.noteSize, 330);
-    g.fillText(s.note.toUpperCase(), SCREEN_W / 2, st.y + 16);
+    g.shadowColor = STYLE.green;
+    g.shadowBlur = 6;
+    type(STYLE.status.size);
+    g.fillText(HEADINGS[s.phase], 36, 44);
+    g.shadowBlur = 0;
+    fitted(s.note.toUpperCase(), STYLE.status.noteSize, 260);
+    g.fillStyle = STYLE.inkSoft;
+    g.fillText(s.note.toUpperCase(), 36, 62);
     if (n > 0) badge(STYLE.badges.select, "a", "SELECT", "right");
     if (s.phase !== "title") badge(STYLE.badges.back, "b", "BACK", "left");
   }
 
   function drawList(s: RoomState) {
-    const n = s.rows.length, p = STYLE.panel;
-    const [px, py, pw, ph] = panelBox(n);
-    // The thread the picture orb hangs on, and the arm that joins it to the panel.
-    filament(P.at[0], P.at[1] - P.radius, 16);
-    g.strokeStyle = "rgba(124,255,58,.5)";
-    g.lineWidth = 6;
-    g.beginPath();
-    g.moveTo(P.at[0] + P.radius * 0.9, P.at[1] - 26);
-    g.lineTo(px + 8, P.at[1] - 26);
-    g.stroke();
-    plate(px, py, pw, ph, [p.cut, p.cut * 2.2, p.cut, p.cut * 1.6], 6);
-    const [tx, ty, tw, th] = p.tab;
-    plate(px + tx, py + ty, tw, th, [10, 10, 10, 10], 4);
-    g.fillStyle = STYLE.pale;
-    g.shadowColor = STYLE.lime;
-    g.shadowBlur = 8;
-    g.textAlign = "left";
-    g.textBaseline = "middle";
-    type(p.tabText);
-    const asking = s.phase !== "disc";
-    const tab = asking ? CHOOSE.tab : HEADINGS[s.phase];
-    fitted(tab, p.tabText, tw - 30);
-    g.fillText(tab, px + tx + 18, py + ty + th / 2 + 1);
-    g.shadowBlur = 0;
-    g.fillStyle = STYLE.inkSoft;
-    g.textAlign = "right";
-    type(p.countText);
-    g.fillText(`${n} ITEM${n === 1 ? "" : "S"}`, px + pw - p.cut * 2.2 - 6, py + 20);
+    const n = s.rows.length;
+    if (n > 0) wire(n);
     for (let i = 0; i < n; i++) {
       const [x, y, w, h] = rowBox(i, n);
       const row = s.rows[i]!;
-      pill(x, y, w, h, row.label, i === s.sel && !row.off, !!row.off);
+      bar(x, y, w, h, row.label, i === s.sel && !row.off, !!row.off);
     }
-    // The details plate: what the disc is.
+    // The details plate, bottom left where the orb leaves room.
+    const asking = s.phase !== "disc";
     const d = STYLE.plate, [dx, dy, dw, dh] = d.box;
     plate(dx, dy, dw, dh, [d.cut, d.cut, d.cut * 1.6, d.cut], 4);
     g.textAlign = "left";
     g.textBaseline = "alphabetic";
     g.fillStyle = STYLE.inkSoft;
     type(d.label);
-    g.fillText(asking ? CHOOSE.label : "GAME DISC", dx + 18, dy + 22);
+    g.fillText(asking ? CHOOSE.label : "GAME DISC", dx + 16, dy + 18);
     g.fillStyle = STYLE.ink;
     const title = asking ? CHOOSE.title : s.title.toUpperCase();
-    fitted(title, d.title, dw - 36);
-    g.fillText(title, dx + 18, dy + 44);
+    fitted(title, d.title, dw - 32);
+    g.fillText(title, dx + 16, dy + 38);
     g.fillStyle = STYLE.inkSoft;
     const note = ((asking && s.rows[s.sel]?.hint) || s.note).toUpperCase();
-    fitted(note, d.note, dw - 36);
-    g.fillText(note, dx + 18, dy + 62);
+    fitted(note, d.note, dw - 32);
+    g.fillText(note, dx + 16, dy + 54);
     badge(STYLE.badges.back, "b", "BACK", "left");
     badge(STYLE.badges.select, "a", "SELECT", "right");
   }
 
   function drawWait(s: RoomState) {
-    filament(P.centred[0], P.centred[1] - P.centredRadius, -14);
     const [wx, wy, ww, wh] = STYLE.wait.box;
     plate(wx, wy, ww, wh, [14, 14, 14, 14], 5);
     g.textAlign = "center";
@@ -562,19 +521,15 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
     else drawWait(s);
     layer.needsUpdate = true;
 
-    const n = screen === "home" ? Math.min(s.rows.length, HOME_ORBS) : 0;
-    homeOrbs.forEach((orb, i) => {
-      orb.mesh.visible = i < n;
-      if (i < n) {
-        const [cx, cy] = orbSpot(i, n);
-        orb.mesh.position.set(cx, SCREEN_H - cy, 0);
-      }
-    });
-    holder.mesh.visible = screen !== "home";
-    const pick = screen === "list" && s.rows.length > 0 && !s.rows[s.sel]?.off ? rowBox(Math.min(s.sel, s.rows.length - 1), s.rows.length) : null;
+    // The Xbox orb beside the menu on every screen but the wait, which has
+    // the orb that holds the cover in its place instead.
+    homeOrbs.forEach((orb, i) => { orb.mesh.visible = i === 0 && screen !== "wait"; });
+    holder.mesh.visible = screen === "wait";
+    const bars = screen === "wait" ? 0 : screen === "home" ? Math.min(s.rows.length, HOME_ORBS) : s.rows.length;
+    const pick = bars > 0 && !s.rows[s.sel]?.off ? rowBox(Math.min(s.sel, bars - 1), bars) : null;
     chosen.visible = !!pick;
     if (pick) {
-      chosen.scale.set(pick[2] * 1.2, pick[3] * 2.5, 1);
+      chosen.scale.set(pick[2] * 1.25, pick[3] * 3.0, 1);
       chosen.position.set(pick[0] + pick[2] / 2, SCREEN_H - (pick[1] + pick[3] / 2), 210);
     }
     fill.visible = screen === "wait";
@@ -628,25 +583,17 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, s
       shared.bright.value = shown.phase === "title" ? 0.62 : 1;
       if (skinned && !still && skinned.moves(shown, screen)) draw();
 
-      // Home: the chosen orb swells and lights; each breathes a little out of step.
-      const n = screen === "home" ? Math.min(shown.rows.length, HOME_ORBS) : 0;
-      homeOrbs.forEach((orb, i) => {
-        if (i >= n) { orb.uniforms.lit.value = 0; return; }
-        const on = i === shown.sel && !shown.rows[i]?.off ? 1 : 0;
-        const lit = approach(orb.uniforms.lit.value, on, dt, settle);
-        orb.uniforms.lit.value = lit;
-        const breath = 1 + (still ? 0 : 0.012 * Math.sin(t * 1.1 + i * 1.7));
-        orb.mesh.scale.setScalar(orbSpot(i, n)[2] * (1 + STYLE.home.swell * lit) * breath);
-      });
+      // The Xbox orb beside the menu: in place, breathing, a little brighter
+      // while a row that can be chosen is.
+      const logo = homeOrbs[0]!;
+      logo.mesh.scale.setScalar(STYLE.logo.radius * (1 + (still ? 0 : 0.01 * Math.sin(t * 0.9))));
+      logo.mesh.position.set(STYLE.logo.at[0], SCREEN_H - STYLE.logo.at[1], 0);
+      const anyLit = screen !== "wait" && shown.rows.length > 0 && !shown.rows[shown.sel]?.off;
+      logo.uniforms.lit.value = approach(logo.uniforms.lit.value, anyLit ? 0.55 : 0.3, dt, settle);
 
-      // The picture orb: beside the list, or in the middle over the bar.
-      const mid = screen === "wait";
-      const place = mid ? P.centred : P.at;
-      const move = still ? 0 : 0.35;
-      holderAt.set(approach(holderAt.x, place[0], dt, move), approach(holderAt.y, place[1], dt, move));
-      holderSize = approach(holderSize, mid ? P.centredRadius : P.radius, dt, move);
-      holder.mesh.position.set(holderAt.x, SCREEN_H - holderAt.y, 0);
-      holder.mesh.scale.setScalar(holderSize * pulse);
+      // The picture orb, in the middle of the wait.
+      holder.mesh.position.set(P.centred[0], SCREEN_H - P.centred[1], 0);
+      holder.mesh.scale.setScalar(P.centredRadius * pulse);
       holder.uniforms.lit.value = 0.25;
       // No case to show while the disc is still being read.
       holder.uniforms.pictured.value = holder.uniforms.picture.value === blank || shown.phase === "reading" ? 0 : 1;

@@ -12,9 +12,16 @@ Refused in a lane:
 - Bash with `run_in_background`, or a command that runs `sleep`, `wait`,
   `rush watch` or a `while`/`until` polling loop.
 - The Monitor, ScheduleWakeup and TaskOutput tools.
-- Any compile or run: cargo (check, test, xtask, build, clippy), rustc,
-  clang, make, buck, and `h2 build/emit/run/sim/serve/lab`. Lanes write
-  code; only the coordinator compiles and tests, in one batch.
+- Any compile or run: cargo (build, clippy, run, a bare test), rustc,
+  clang, make, buck, and `h2 build/emit/run/sim/serve/lab`, except the two
+  lane forms below. The coordinator builds, boots and runs the full tests.
+
+Allowed in a lane, alone in its command (`ALLOWED`):
+
+- `cargo check -p <crate>...` with `--tests`, `--all-features`,
+  `--no-default-features` or `--features <list>`.
+- `cargo xtask test -p <crate>... -E '<filter>'`: the lane's own tests,
+  by filter (a run with no `-E` filter is refused).
 
 The coordinator's worktree is named in COORDINATOR_WORKTREES; the main
 checkout is never a lane. Exit 2 blocks the call and shows the reason.
@@ -31,6 +38,24 @@ BUILD = re.compile(
     r"(?:^|[;&|(\n]|\$\()\s*(?:\w+=\S*\s+)*(?:rtk\s+(?:proxy\s+)?)?"
     r"(?:(?:cargo|rustc|clang|ninja|make|buck2?)\b|h2\s+(?:build|emit|run|sim|serve|lab)\b)"
 )
+
+# The two lane forms, as the whole command (an optional `cd <dir> &&`
+# first, an optional `2>&1 | tail/head/grep ...` after).
+_CRATES = r"(?:\s+-p\s+[\w-]+)+"
+_PREFIX = r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\w+=\S*\s+)*(?:rtk\s+(?:proxy\s+)?)?"
+_SUFFIX = r"(?:\s+2>&1)?(?:\s*\|\s*(?:tail|head|grep|rg)\b[^;&|`$()]*)*\s*$"
+ALLOWED = [
+    re.compile(_PREFIX + r"cargo\s+check" + _CRATES
+               + r"(?:\s+(?:--tests|--all-features|--no-default-features|--features[ =][\w,-]+|--quiet|-q))*"
+               + _SUFFIX),
+    re.compile(_PREFIX + r"cargo\s+xtask\s+test" + _CRATES
+               + r"(?:\s+--disc)?\s+-E\s+(?:'[^']*'|\"[^\"]*\")" + _SUFFIX),
+]
+
+
+def allowed(cmd: str) -> bool:
+    return "\n" not in cmd.strip() and any(a.match(cmd) for a in ALLOWED)
+
 
 WAIT = re.compile(
     r"(?:^|[\s;&|(])(?:sleep|wait)\b"
@@ -68,7 +93,7 @@ def main() -> int:
     if tool == "Bash":
         inp = data.get("tool_input") or {}
         cmd = inp.get("command", "")
-        if inp.get("run_in_background") or WAIT.search(cmd) or BUILD.search(cmd):
+        if inp.get("run_in_background") or WAIT.search(cmd) or (BUILD.search(cmd) and not allowed(cmd)):
             print(REASON, file=sys.stderr)
             return 2
     return 0

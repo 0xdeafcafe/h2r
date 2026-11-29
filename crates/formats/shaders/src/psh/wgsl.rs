@@ -198,7 +198,6 @@ struct XpsSun {
 @group(1) @binding(9) var<uniform> xps_sun: XpsSun;
 @group(1) @binding(10) var xps_sun_map: texture_depth_2d_array;
 @group(1) @binding(11) var xps_sun_cmp: sampler_comparison;
-var<private> xps_frag: vec4f;
 
 fn xps_sun_world(p: vec4f, w: f32) -> vec3f {
     let ndc = p.xy * xps_sun.pix.xy + xps_sun.pix.zw;
@@ -681,6 +680,10 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     if ssr_used {
         s.push_str(super::ssr::WGSL);
     }
+    // The fragment's position, which the sun lookup and the march both read.
+    if ssr_used || sun_stage.is_some() {
+        s.push_str("var<private> xps_frag: vec4f;\n");
+    }
 
     s.push_str("\nfn xps_program(i: XpsInputs) -> XpsResult {\n    var kill = false;\n");
     let mut kills = false;
@@ -1162,7 +1165,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     // The fragment's position, for the sun lookup.
     let body = s.replace(
         "    SUN_FRAG\n",
-        if sun_stage.is_some() { "    xps_frag = v.position;\n" } else { "" },
+        if sun_stage.is_some() && !ssr_used { "    xps_frag = v.position;\n" } else { "" },
     );
     PixelShader {
         body,

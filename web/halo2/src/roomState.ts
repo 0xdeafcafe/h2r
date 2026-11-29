@@ -81,10 +81,10 @@ export function ringLight(phase: Phase, seconds: number): readonly [number, numb
 }
 
 /** Things in the room a pointer can land on. `screen` is the whole TV set. */
-export type Target = "console" | "tray" | "eject" | "case" | "screen" | "lamp" | "github" | "plaque";
+export type Target = "console" | "tray" | "eject" | "power" | "jewel" | "case" | "screen" | "lamp" | "github" | "plaque";
 
-/** The console's own parts: the box, its tray and its eject button. */
-export const CONSOLE: readonly Target[] = ["console", "tray", "eject"];
+/** The console's own parts: the box, its tray, its eject and power buttons, and its jewel. */
+export const CONSOLE: readonly Target[] = ["console", "tray", "eject", "power", "jewel"];
 
 /** The pointer, or a click, is on the console itself: not the TV, not the game case. */
 export function onConsole(target: Target | null): boolean {
@@ -97,12 +97,22 @@ export type Act = "start" | "open" | "eject" | "lamp" | "github" | "readme" | nu
 export function actFor(target: Target, phase: Phase): Act {
   if (phase === "reading" || phase === "boot") return null;
   if (target === "lamp") return "lamp";
-  if (target === "github") return "github";
+  if (target === "github" || target === "jewel") return "github";
   if (target === "plaque") return "readme";
   if (phase === "title") return "start";
   if (target === "screen") return phase === "nodisc" ? "open" : null; // with a disc in, the rows answer
   if (phase === "nodisc") return "open";
   return target === "eject" || target === "tray" ? "eject" : null;
+}
+
+/** What a click on the console's box or its power button does to the camera:
+ * leans it in, sits it back, or nothing. The camera's own button, both of
+ * them; the jewel and the tray stay put. Nothing answers while a disc reads
+ * or the game boots. */
+export function leanFor(target: Target, phase: Phase, leaned: boolean): "in" | "back" | null {
+  if (target !== "console" && target !== "power") return null;
+  if (phase === "reading" || phase === "boot") return null;
+  return leaned ? "back" : "in";
 }
 
 /** Where the eye rests: the console until a disc is in, then the picture — and
@@ -225,29 +235,33 @@ const TIPS: Record<Exclude<Act, null>, Tip> = {
 };
 
 /** The label for a thing under the pointer. `row` is the row it stands for
- * (`rowFor`), if any. Leaned in on the console, its body offers to sit you
- * back instead of its phase's act, which the click that leaned you in already
- * ran. */
+ * (`rowFor`), if any. Leaned in on the console, its body and power button
+ * offer to sit you back instead of their phase's act, which the click that
+ * leaned you in already ran; with a disc in, the console offers to lean in
+ * where it had nothing to offer before. */
 export function tipFor(target: Target, phase: Phase, row?: Row, leaned = false): Tip | null {
   if (row) return row.off ? null : { badge: "a", text: row.tip ?? (row.plain ?? row.label).toLowerCase() };
-  if (leaned && target === "console") return { badge: "b", text: "sit back" };
+  const lean = leanFor(target, phase, leaned);
+  if (lean === "back") return { badge: "b", text: "sit back" };
   const act = actFor(target, phase);
-  return act ? TIPS[act] : null;
+  if (act) return TIPS[act];
+  return lean ? { badge: "a", text: "lean in on the console" } : null;
 }
 
 /** The things that light when the pointer is on one: itself, and the rest of
- * the console where a click on them would do the same. Nothing lights that a
- * click would not answer. `row` is the row the pointer stands for. */
-export function glowSet(target: Target, phase: Phase, row = -1): readonly Target[] {
-  const act = actFor(target, phase);
-  if (!act) return target === "screen" && row >= 0 ? ["screen"] : [];
+ * the console where a click on them would do the same, act and camera both.
+ * Nothing lights that a click would not answer. `row` is the row the pointer
+ * stands for. */
+export function glowSet(target: Target, phase: Phase, row = -1, leaned = false): readonly Target[] {
+  const act = actFor(target, phase), lean = leanFor(target, phase, leaned);
+  if (!act && !lean) return target === "screen" && row >= 0 ? ["screen"] : [];
   if (!CONSOLE.includes(target)) return [target];
-  return CONSOLE.filter((part) => actFor(part, phase) === act);
+  return CONSOLE.filter((part) => actFor(part, phase) === act && leanFor(part, phase, leaned) === lean);
 }
 
 /** A pointer on the console or the case, with no disc in, asks for one: the tray comes out. */
 export function invites(target: Target | null, phase: Phase): boolean {
-  return phase === "nodisc" && (target === "console" || target === "tray" || target === "eject" || target === "case");
+  return phase === "nodisc" && (onConsole(target) || target === "case");
 }
 
 /** How far along its path from the case to the tray the disc hangs while the tray is held out for it. */

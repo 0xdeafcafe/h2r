@@ -307,7 +307,7 @@ fn pack(m: &dyn GuestMemory, [r, g, b]: [u32; 3], fpu: Fpu) -> Result<u32, Error
 
 // The frame's refresh `0x0003dfe0` and its callees; the centre sample
 // under it is the simulation's (`crate::sim_lightmap`).
-#[cfg(feature = "runtime-glue")]
+// Ungated: the envelope close reads its body and velocity helpers.
 pub(crate) mod blend;
 #[cfg(feature = "runtime-glue")]
 pub(crate) mod light;
