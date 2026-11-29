@@ -1,7 +1,7 @@
 # Native renderer stage 4: lights and shadows
 
-Status: Partly built. The Rust game view gathers light references from its portal flood and runs the per-view retail ranking and fade. Native diffuse and specular stages draw the ranked lights and host lights over visible BSP sections, placements and posed scene objects. A projected light requiring caster and receiver groups panics with its handle. First-person relighting, object-shadow masks and animated gels need scene producers in the Rust frame. Live coverage is unverified.
-Code: `crates/rewrites/engine/src/render/light_gather/typed.rs`, `crates/rewrites/render-bridge/src/native_lights.rs`, `native_lights/view.rs`, `native_lights/chosen.rs`, `native_lights/host.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/models.rs`, `native_lights_glue/scene.rs`, `crates/rewrites/native-render/src/lights.rs`, `light_gpu.rs`, `light_scene.rs`, `light_models.rs`, `crates/rewrites/scene-extract/src/layout/light_passes.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/scene-extract/src/lights/gather.rs`, `crates/rewrites/frame-scene/src/light_group.rs`. Constants, implementations and the native look are in [native-lights-constants.md](native-lights-constants.md). Tests: `scene_extract::lights::gather::tests`, `crates/rewrites/render-bridge/tests/native_lights.rs`, `native_lights_split.rs`, `crates/rewrites/engine/tests/light_passes.rs`, `light_constants.rs`.
+Status: Partly built. The Rust game view gathers light references from its portal flood and runs the per-view retail ranking and fade. Native diffuse and specular stages draw the ranked lights and host lights over visible BSP sections, placements and posed scene objects. A selected projected light with a dynamic shadow draws its casters, receivers and layer 14 from native groups before its lit layers. First-person relighting, object-shadow masks and animated gels need scene producers in the Rust frame. Live coverage is unverified.
+Code: `crates/rewrites/engine/src/render/light_gather/typed.rs`, `crates/rewrites/render-bridge/src/native_lights.rs`, `native_lights/view.rs`, `native_lights/chosen.rs`, `native_lights/host.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/models.rs`, `native_lights_glue/host.rs`, `native_lights_glue/host/shadow.rs`, `crates/rewrites/native-render/src/lights.rs`, `light_gpu.rs`, `light_scene.rs`, `light_models.rs`, `crates/rewrites/scene-extract/src/layout/light_passes.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/scene-extract/src/lights/gather.rs`, `crates/rewrites/frame-scene/src/light_group.rs`. Constants, implementations and the native look are in [native-lights-constants.md](native-lights-constants.md). Tests: `scene_extract::lights::gather::tests`, `crates/rewrites/render-bridge/tests/native_lights.rs`, `native_lights_split.rs`, `crates/rewrites/engine/tests/light_passes.rs`, `light_constants.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 Part of [native-renderer.md](native-renderer.md). The dynamic lights are not layers of the scene list: after layer 7, `render_scene_passes` calls `render_dynamic_lights` (`0x00031c80`, `points::RENDER_DYNAMIC_LIGHTS`), which gathers each visible light's geometry into a list of its own and draws layers 10 to 14 over it, one light at a time.
@@ -172,10 +172,12 @@ frame cannot take panics by name:
 | `one_frame: light host` | no host is set when a view has lights |
 | `one_frame: selected light <handle> (definition <datum>) has no candidate: <reason>` | the ranking selected a light the candidate builder refused; the reason is the record's `LightRecord::check` error, or a tag or field that did not read |
 | `one_frame: light <handle> constants or animated gel` | a selected light has no constants, or its gel is a shader's |
-| `one_frame: light <handle> shadow caster and receiver groups` | a projected light with a dynamic shadow, which needs the caster and receiver groups |
+| `one_frame: light <handle> shadow projection` | a light whose shadow byte is set has no shadow projection in its constants |
+| `lights: light <handle> shadow map of <size>, outside target 9` | the projection's map is larger than target 9 (512x512) |
+| `lights: a light's shadow map whose depth does not read as bits` | target 9's depth is not single-sampled `Depth32FloatStencil8` with texture binding |
 
-The retail steps (layers 10, 11 and 14, and a light's gel) have no scene
-producer in the one frame yet.
+A shader gel's steps have no scene producer in the one frame yet. A
+light's layers 10, 11 and 14 are in "Dynamic shadows from a light".
 
 ### Entry state
 
@@ -254,27 +256,69 @@ Tests: `visible_subparts_short_of_the_whole_part_are_the_entrys_spans_in_every_l
 `an_object_entrys_visible_subparts_draw_their_own_triangles_of_a_strip_with_degenerates`
 (`light_models.rs`).
 
-### Scene light sequences
+### Dynamic shadows from a light
 
-The game host's sequence recorder (`native_lights_glue/scene.rs`) draws a
-light's gathered groups as one external sequence
-(`d3d::Device::prepare_external_sequence`), each step on its own
-attachments with nothing rebound: layer 10 into target 9's depth cleared
-to 1 and stencil 0 (target 10, cleared to white with zero alpha, for a
-colour-mask caster), the region the casters drew frozen into a map on each
-target copy (`Frozen`, `frozen_size`;
-`gfx::depth_bits::DepthBits::convert_region`), layer 11's receivers
-sampling that map, layer 14 on target 1, and layers 12 and 13 on the
-view's target. A light with a shader gel draws it first, into target 13's
-level 0 (`Op::Gel`, [native-gels.md](native-gels.md), "The gel from the
-scene"). A scene light outside slots 4 and 10 refuses the light, and so
-does a caster region that does not start at its target's corner or runs
-past it.
+Retail's loop sets a light's shadow byte (`0x00031e02..0x00031e37`) when
+all four hold, and `native_lights::view` decides it the same way
+(`shadow_byte`, `casts`):
 
-Tests: `a_shadowed_lights_layers_clear_draw_and_freeze_the_map_before_its_receivers`,
-`each_copy_freezes_the_casters_region_at_its_own_scale`,
-`a_receiver_samples_the_map_frozen_on_its_own_copy` and the other tests
-in `native_lights_glue/scene.rs` check the steps.
+| Test | Where |
+|---|---|
+| definition bit 3 clear | the `ligh` definition's flags |
+| dynamic shadows on | `[0x004ba020]` nonzero |
+| strength above the threshold | record `+0xf8` above `[0x0045dbd8]` (0.0, `comiss`/`jbe`: a NaN casts nothing) |
+| not a sphere | the posed volume's kind nonzero |
+
+A light with the byte takes its shadowed constants and its projection
+(`scene_extract::lights`, through
+`engine::shadow_constants::shadow_globals_for_casting_light`, which takes
+the casters' scene bit 10 as set: the native frame never writes
+`[0x004c1a80]`). `0x00031170` keeps the byte only when the caster list
+has layer 10 (`0x0003119b`); with no caster the light draws unshadowed.
+
+`native_lights_glue/host/shadow.rs` builds the groups (`0x00031660`,
+`light_gather::geometry`) from the parts the light's sphere meets:
+
+| Row | Lit (list 1, `0x1000`) | Casts (list 2, `0x2000`) |
+|---|---|---|
+| structure (clusters, placements) | always | unless definition bit 16 |
+| object | its owner's bits (`0x3800`, `owner_flags`), every object with no owner | the same, unless definition bit 17 |
+
+Each material's implementation comes from the layer's chooser
+(`0x00015d70`; none when the template has no pass in the layer): layer
+10 `shadows::generation` (2 structure, 1 object depth), layer 11
+`shadows::application`, layer 14 implementation 0. The steps, all at
+`Slot::Opaque` in the frame graph:
+
+```mermaid
+flowchart LR
+  B[bind target 9, clear depth 1 stencil 0] --> C[layer 10 casters, c40..48]
+  C --> F[freeze D24 bits]
+  F --> R[layer 11 receivers on the view target]
+  R --> O[layer 14 on target 1]
+  O --> L[layers 12 and 13, shadowed constants]
+```
+
+- The casters draw in the map's viewport of target 9 (`caster_view`,
+  `c[10]` and `c[11]` from the map size).
+- `Freeze` turns the region the casters drew into a depth-bits map on
+  each copy (`frozen_size`, `gfx::depth_bits::DepthBits::convert_region`),
+  and the receivers sample it as `LightDraw::shadow_map`.
+- No new pipeline: every step uses the shadow-look programs and the light
+  stage (`resolver.world_shadow`, `world_receiver`, `model_shadow`,
+  `model_receiver`).
+
+Tests: `the_shadow_byte_takes_the_loops_four_tests`,
+`a_placed_frustum_lamp_casts_with_dynamic_shadows_and_a_strength`
+(`native_lights/view.rs`), the groups, choosers and map tests in
+`native_lights_glue/host/shadow.rs`, and
+`the_mode_follows_the_casters_bit_then_the_falloff`
+(`engine::shadow_constants`).
+
+Retail steps not drawn: the layer-begin polygon offset (`0x000495e0`)
+and the additional casters (`0x00030ed0`). The owner match compares the
+owner, not the root owner, and the rows come from the sphere test, not
+retail's frustum visibility.
 
 ### Gathered light and shadow geometry
 
@@ -367,7 +411,7 @@ panics (`lights: host: object light needs auxiliary depth or subparts`).
   light; the shadow layers' passes are not sampled. Test: `an_animated_pass_is_refused_unless_sampled_and_then_compiles_from_its_baseline`
   (`light_look.rs`).
 - **Stencil.** Layers 11, 14, 12 and 13 each follow stencil mode 0, so their passes draw with the test off. A light pass whose implementation sets a stencil state of its own draws it (`PassState::stencil`, in the light pipeline and the packet's reference); its words must be set whole or the pass is refused `Unset` (`LightRefusal::State`). No pass on the disc sets one ([e3-lighting.md](e3-lighting.md), "Stencil: every use, named"). Elsewhere a depth with no stencil aspect draws with the test off, as on D3D (`fog_gpu::layer_stencil`), and object, first-person, decal and sky draws take the stencil they are given ([native-objects-first-person.md](native-objects-first-person.md), "Host").
-- **Shadows.** Layer 10's casters draw into a depth texture of our own from the light's projection (`0x00048ee0`, ported as a pure function), as [native-shadows.md](native-shadows.md) describes. Applying the shadow term inside the light's own pass (`GREATER`, one tap as the D3D path's), instead of layer 11's alpha marks, is not built; layers 10, 11 and 14 are the shadow stage's or D3D's, in their place before layers 12 and 13.
+- **Shadows.** Layer 10's casters draw into a depth texture of our own from the light's projection (`0x00048ee0`, ported as a pure function), as [native-shadows.md](native-shadows.md) describes. Layer 11's receivers mark the shadow in the view target's alpha (`GREATER`), and layers 12 and 13 read it, as retail does ("Dynamic shadows from a light").
 
 ## Rules and limits
 
@@ -380,7 +424,7 @@ panics (`lights: host: object light needs auxiliary depth or subparts`).
 
 - Real-map admission counts and pixel parity for mixed gathered models, placements and BSP parts whose base draw stays on D3D.
 - A first-person light's layers drawn from the scene against the guest's (pixel parity over the first-person weapon in a lit room), and that the target bound at the loop's start is the first person's.
-- A shadowed light's layers 12 and 13 drawn natively over its D3D or shadow-stage layers 10, 11 and 14 (pixel parity on a scene with one).
+- A shadowed light's layers 10, 11 and 14 against retail (pixel parity on 03a_oldmombasa's projected lights), including the caster viewport and the receivers' texcoord scale.
 - An object entry's layers 12 and 13 drawn from the scene against its handler's draw (`render.compare` on a scene with a lit object); that the sorted entry's classification is the one the model parts are built for (`classification` from the section's `+0x14`), and that the light frame needs no per-object transform.
 - Pixel parity at equal presents, with render scale 1 and 2, with the lights stage on and off (`impl.render.native=off`). Captures from a run with zero native submissions establish no light coverage, and a scene with zero shader-gel admissions says nothing about the target-13 binding.
 - That reservations are not dropped and the invariant counters stay zero, in `native_lights_v*_reference_ranges` and the other `lights` stage counters of `H2_FRAME_STATS`.

@@ -233,7 +233,9 @@ fn variants(
     };
     let projection = if shadowed.shadowed() {
         let call = sc::Call { context: call.context, frame: call.frame, definition };
-        sc::shadow_globals_for_light(m, &call, fpu, &g, shadowed.flags).ok().map(|shadow| {
+        // Drawn shadowed only when its casters draw layer 10: the
+        // casters' bit is set at the call (`shadow_globals_for_casting_light`).
+        sc::shadow_globals_for_casting_light(m, &call, fpu, &g, shadowed.flags).ok().map(|shadow| {
             LightProjection {
                 rows: core::array::from_fn(|row| core::array::from_fn(|col| shadow.block[4 * row + col])),
                 mode: shadow.mode,

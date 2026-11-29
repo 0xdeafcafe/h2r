@@ -176,7 +176,7 @@ fn vec3(m: &dyn GuestMemory, at: u32) -> Result<[u32; 3], MemFault> {
 
 /// `0x00048ee0` for `call` under `fpu`. Reads guest memory, writes none.
 pub fn shadow_globals(m: &dyn GuestMemory, call: &Call, fpu: Fpu) -> Result<ShadowGlobals, Error> {
-    compute(m, call, fpu, None)
+    compute(m, call, fpu, None, false)
 }
 
 /// Computes a candidate's projection with the light setup's outputs in
@@ -188,7 +188,36 @@ pub fn shadow_globals_for_light(
     light: &LightGlobals,
     pass_flags: u32,
 ) -> Result<ShadowGlobals, Error> {
-    compute(m, call, fpu, Some((light, pass_flags)))
+    compute(m, call, fpu, Some((light, pass_flags)), false)
+}
+
+/// [`shadow_globals_for_light`] for a light whose passes keep their
+/// shadow, as the native frame draws it: the shadow byte survives
+/// `0x0003119b` only when the light's caster list draws layer 10, so the
+/// scene flags' bit 10 (that list's mask, [`global::SCENE_FLAGS`]) is set
+/// at the call whatever the guest's word holds. The native frame builds
+/// no guest list, so it never writes that word.
+pub fn shadow_globals_for_casting_light(
+    m: &dyn GuestMemory,
+    call: &Call,
+    fpu: Fpu,
+    light: &LightGlobals,
+    pass_flags: u32,
+) -> Result<ShadowGlobals, Error> {
+    compute(m, call, fpu, Some((light, pass_flags)), true)
+}
+
+/// The shadow mode: 2 with the scene flags' bit 10 clear, else 1 when
+/// falloff word 4 is above zero and the definition's word `+0x14` is 0,
+/// else 0.
+pub fn shadow_mode(scene_bit_10: bool, falloff_4_above_zero: bool, definition_14: u16) -> u32 {
+    if !scene_bit_10 {
+        2
+    } else if falloff_4_above_zero && definition_14 == 0 {
+        1
+    } else {
+        0
+    }
 }
 
 fn compute(
@@ -196,6 +225,7 @@ fn compute(
     call: &Call,
     fpu: Fpu,
     light: Option<(&LightGlobals, u32)>,
+    casting: bool,
 ) -> Result<ShadowGlobals, Error> {
     use constant::*;
     let falloff = |index: usize| match light {
@@ -237,12 +267,12 @@ fn compute(
     block[6] = f.sub(0, fw[2])?;
     block[7] = 0;
 
-    let mode: u32 = if (m.u32(global::SCENE_FLAGS)? >> 10) & 1 == 0 {
-        2
-    } else if f.above(falloff(4)?, 0)? && m.u16(d + 0x14)? == 0 {
-        1
+    let bit_10 = casting || (m.u32(global::SCENE_FLAGS)? >> 10) & 1 != 0;
+    let mode: u32 = if !bit_10 {
+        shadow_mode(false, false, 0)
     } else {
-        0
+        let above = f.above(falloff(4)?, 0)?;
+        shadow_mode(true, above, if above { m.u16(d + 0x14)? } else { 0 })
     };
 
     // The extent: the context's `+4`, widened by the field of view.
@@ -403,4 +433,19 @@ fn compute(
         size: [width, height],
         target,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bit 10 clear forces mode 2; a casting light's call has it set, so
+    /// its mode is the falloff's and the definition's.
+    #[test]
+    fn the_mode_follows_the_casters_bit_then_the_falloff() {
+        assert_eq!(shadow_mode(false, true, 0), 2);
+        assert_eq!(shadow_mode(true, true, 0), 1);
+        assert_eq!(shadow_mode(true, true, 2), 0, "definition word +0x14 set");
+        assert_eq!(shadow_mode(true, false, 0), 0, "no falloff");
+    }
 }

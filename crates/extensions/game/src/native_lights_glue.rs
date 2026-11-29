@@ -163,6 +163,9 @@ impl Glue {
             cull,
             scissor,
             binding,
+            projection: None,
+            caster_map: None,
+            frozen: None,
         })
     }
 
@@ -484,6 +487,9 @@ pub struct LitMaterial {
     /// `EngineInputs::for_shader`: its integer input 4 picks layer 12's
     /// implementation 0 and layer 13's.
     pub instance: EngineInputs,
+    /// The layers its template has passes in ([`layer_mask`]): bit `n`
+    /// for layer `n`.
+    pub layers: u32,
 }
 
 /// A translated light pass and the resident shader module and stage textures.
@@ -874,6 +880,144 @@ impl LightsWorld {
         Ok(if forward.ranges.is_empty() { vec![backward] } else { vec![forward, backward] })
     }
 
+    /// Structure parts of a shadow layer (10, 11 or 14), as `(implementation,
+    /// part)`, resolved with their instance inputs alone: a caster's pass
+    /// by `world_shadow`, a receiver's by `world_receiver`. `gel` is the
+    /// light's, which a receiver samples as engine texture 10. Adjacent
+    /// ranges of one material and program join.
+    fn resolve_shadow_parts(
+        &self,
+        layer: usize,
+        parts: Vec<(usize, WorldDraw)>,
+        gel: Option<u32>,
+    ) -> Result<Vec<Planned>, Keep> {
+        let mut out: Vec<Planned> = Vec::new();
+        let mut pending = false;
+        for (imp, draw) in parts {
+            let m = draw.material;
+            let end = draw
+                .first_index
+                .checked_add(draw.index_count)
+                .ok_or(Keep::Unsupported("invalid shadow index range"))?;
+            let range = draw.first_index..end;
+            let lit = self.materials.get(&m).ok_or(Keep::NoMaterial)?;
+            let placement = self.placement(draw.owner)?;
+            let class = u32::from(residency::classification(draw.owner));
+            let resolved = if layer == CASTER_LAYER {
+                self.resolver.world_shadow(lit, imp, class, None)
+            } else {
+                self.resolver.world_receiver(lit, layer, imp, class, None)
+            };
+            let resolved = match resolved {
+                Err(Keep::MaterialPending) => {
+                    pending = true;
+                    continue;
+                }
+                other => other?,
+            };
+            let compiled = resolved.compiled;
+            if compiled.program.inputs & !draw.inputs != 0 {
+                return Err(Keep::Unsupported(
+                    "cluster lacks a vertex stream read by its shadow program",
+                ));
+            }
+            self.binds(&compiled.program, gel, false, &self.images)?;
+            if let Some(previous) = out.last_mut()
+                && previous.placement.is_none()
+                && placement.is_none()
+                && previous.material == m
+                && Arc::ptr_eq(&previous.compiled, &compiled)
+            {
+                previous.ranges.push(range);
+                continue;
+            }
+            out.push(Planned {
+                compiled,
+                material: m,
+                layer,
+                implementation: imp,
+                ranges: vec![range],
+                flipped: false,
+                sample: None,
+                placement,
+                model: None,
+            });
+        }
+        if pending {
+            Err(Keep::MaterialPending)
+        } else {
+            Ok(out)
+        }
+    }
+
+    /// A model part of a shadow layer over its resident section's vertex
+    /// buffer, `entry` naming its implementation: one draw, and one more
+    /// with the front face reversed for the visible subparts at an odd
+    /// strip start ([`split_wound`]).
+    fn resolve_shadow_model(
+        &self,
+        layer: usize,
+        lights: &Arc<models::ModelLights>,
+        entry: &LightEntry,
+        rows: &[Row],
+        gel: Option<u32>,
+    ) -> Result<Vec<Planned>, Keep> {
+        let (section, wound) = lights
+            .models
+            .part_wound(entry)
+            .ok_or(Keep::Unsupported("object shadow part has no native stream"))?;
+        let (shader, instance) = lights
+            .instances
+            .get(&entry.binding.shader)
+            .ok_or(Keep::NoMaterial)?;
+        let resolved = if layer == CASTER_LAYER {
+            self.resolver.model_shadow(*shader, instance, lights, entry)?
+        } else {
+            self.resolver
+                .model_receiver(*shader, instance, lights, entry, layer)?
+        };
+        let buffer = resolved
+            .buffer
+            .ok_or(Keep::Unsupported("model shadow buffer unavailable"))?;
+        let b = section
+            .buffers
+            .get(buffer)
+            .ok_or(Keep::Unsupported("model shadow buffer unavailable"))?;
+        let compiled = resolved.compiled;
+        if compiled.program.inputs & !b.provided() != 0 {
+            return Err(Keep::Unsupported(
+                "model section lacks a vertex stream read by its shadow program",
+            ));
+        }
+        if rows.is_empty() || rows.len() > 3 * native_render::object_program::MAX_PALETTE {
+            return Err(Keep::Unsupported(
+                "object shadow part's node rows do not fit the palette",
+            ));
+        }
+        self.binds(&compiled.program, gel, false, &lights.images)?;
+        Ok(split_wound(
+            wound,
+            Planned {
+                material: MODEL_MATERIAL,
+                layer,
+                implementation: usize::from(entry.binding.implementation),
+                compiled,
+                ranges: Vec::new(),
+                flipped: false,
+                sample: None,
+                placement: None,
+                model: Some(ModelDraw {
+                    lights: Arc::clone(lights),
+                    model: entry.model,
+                    section: entry.stream.section,
+                    buffer,
+                    rows: rows.to_vec(),
+                    aux_depth: None,
+                }),
+            },
+        ))
+    }
+
     /// Whether every texture `program` samples is loaded (its stage
     /// bitmaps in `images`), with `gel` the light's; the first that is
     /// not, when one is not.
@@ -915,6 +1059,17 @@ impl LightsWorld {
 fn light_layer(lod: usize, layer: usize) -> bool {
     matches!(layer, DIFFUSE_LAYER | SPECULAR_LAYER)
         || lod == 0 && matches!(layer, CASTER_LAYER | RECEIVER_LAYER | OPACITY_LAYER)
+}
+
+/// The light passes' layers `material`'s template has passes in, at the
+/// levels of detail [`light_layer`] takes: bit `n` for layer `n`. A layer
+/// without passes builds no entry (`0x00015d70`'s pass count gives -1).
+fn layer_mask(material: &Material) -> u32 {
+    material
+        .layers
+        .iter()
+        .filter(|l| l.layer < 32 && light_layer(l.lod, l.layer) && !l.passes.is_empty())
+        .fold(0, |mask, l| mask | 1 << l.layer)
 }
 
 fn lit_layers(material: &Material) -> bool {
@@ -962,7 +1117,8 @@ pub fn load<R: std::io::Read + std::io::Seek>(
             continue;
         };
         let lit = lit_layers(&material);
-        materials.insert(m, LitMaterial { shader, instance });
+        let layers = layer_mask(&material);
+        materials.insert(m, LitMaterial { shader, instance, layers });
         if !lit {
             continue;
         }
@@ -1071,6 +1227,14 @@ struct PreparedLight {
     cull: InheritedCull,
     scissor: [u32; 4],
     binding: Option<Binding>,
+    /// The shadow block for `c[40..48]` of a shadowed light's casters and
+    /// receivers (`0x00048ee0`); lit draws and layer 14 leave it out.
+    projection: Option<[u32; native_render::shadow_look::PROJECTION_DWORDS]>,
+    /// A caster run's shadow map size in target 9's guest texels: the run
+    /// draws in that viewport of target 9 ([`host::shadow`]).
+    caster_map: Option<(u32, u32)>,
+    /// A receiver run's map, frozen by its light's caster run before it.
+    frozen: Option<host::shadow::Frozen>,
 }
 
 impl PreparedLight {
@@ -1084,7 +1248,7 @@ impl PreparedLight {
             sample: p.sample.as_ref(),
             colours: [inputs.colour_a, inputs.colour_b],
             frame: &c.frame,
-            projection: None,
+            projection: self.projection.as_ref(),
             gel: c.gel,
             gel_view: None,
             gel_scale: self.binding.map(Binding::tex_scale),
@@ -1167,39 +1331,51 @@ impl Stage for RunPass {
 
 impl RunPass {
     /// The scissor cut to the view's rect and scaled to the target's
-    /// texels.
+    /// texels. A caster run draws in its map's viewport of target 9
+    /// instead ([`host::shadow::caster_view`]); a receiver run samples the
+    /// map its light's caster run froze.
     fn draws(
         &self,
         t: &gfx::external::ExternalAttachments,
         request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
-        let guest_size = request.guest_size;
-        let [x, y, width, height] = intersect_scissor(self.light.scissor, crate::native_world_glue::view_rect(request));
-        let clip = gfx::external::PixelRect {
-            x,
-            y,
-            width,
-            height,
-        }
-        .projected_x(crate::native_world_glue::view_rect(request), crate::native_world_glue::projection_factor());
+        let (request, clip) = match self.light.caster_map {
+            Some(map) => {
+                let view = host::shadow::caster_view(request, map);
+                let (w, h) = map;
+                (view, gfx::external::PixelRect { x: 0, y: 0, width: w, height: h })
+            }
+            None => {
+                let rect = crate::native_world_glue::view_rect(request);
+                let [x, y, width, height] = intersect_scissor(self.light.scissor, rect);
+                let clip = gfx::external::PixelRect { x, y, width, height }
+                    .projected_x(rect, crate::native_world_glue::projection_factor());
+                (*request, clip)
+            }
+        };
         let scissor = scale_scissor(
             [clip.x, clip.y, clip.width, clip.height],
-            guest_size,
+            request.guest_size,
             t.size,
         )
         .ok_or("unsupported scissor scale")?;
-        let view = ViewInputs { size: t.size, ..*request };
+        let view = ViewInputs { size: t.size, ..request };
         // A shader gel's layers sample target 13, which only a scene
         // light's sequence draws into.
         if self.light.binding.is_some() {
             unimplemented!("lights: a shader gel's layers outside its light's sequence");
         }
+        let frozen = match &self.light.frozen {
+            Some(frozen) => Some(frozen.get().ok_or("no caster map frozen before the receivers")?),
+            None => None,
+        };
         let draws: Vec<_> = self
             .light
             .draws
             .iter()
             .map(|p| {
                 let mut draw = self.light.draw(p);
+                draw.shadow_map = frozen.as_ref();
                 if let Some(m) = &p.model {
                     draw.model = Some(
                         m.geometry(&t.device)
