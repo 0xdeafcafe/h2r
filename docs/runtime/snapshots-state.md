@@ -136,6 +136,8 @@ Code: `crates/platform/audio/src/snap.rs`, `crates/platform/dsound/src/state/sna
 `crates/platform/audio/tests/snapshot.rs`, `crates/platform/dsound/tests/snapshot.rs`,
 `crates/platform/dsound/tests/xwma.rs`, `crates/platform/wma/src/boundary.rs`.
 
+- `audio::snap` is behind the `audio` crate's `snapshot` feature, on by
+  default and turned on by `dsound`; the wasm32 build leaves it out.
 - `Mixer::save_snapshot` adds `audio`; `load_snapshot` is `check_snapshot`
   (decode, check the rate, change nothing) then `apply_snapshot`. Every
   struct is destructured without `..`.
