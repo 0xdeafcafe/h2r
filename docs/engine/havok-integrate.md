@@ -106,7 +106,9 @@ callouts `ArrayGrow` (`0x002d91d0`, an append to a full array), `ArrayReserve`
 (`0x002d9160`, a packed array whose kept count passes its capacity),
 `Listener1` (a deactivation listener's virtual), `Special` and `Destroy`;
 nothing is declined to the lifted entries. Halo's own call of `0x0030cc60`
-(`0x001c50c0`) still reaches the lifted function. Arrays are Havok's (data,
+(`0x001c50c0`) is Rust too (`engine::havok_rebuild`, which runs the same
+stage through `Shell::deactivation`), so the lifted function is pruned.
+Arrays are Havok's (data,
 count, capacity). `havok_shell_matches_lifted` runs the lifted entries beside
 the stages with those callouts stubbed. **E**
 
