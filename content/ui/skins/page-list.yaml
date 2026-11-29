@@ -1,0 +1,13 @@
+# The list skin of the Display, Graphics and Voice pages
+# (crates/extensions/game/src/video_screen.rs, PAGE_SKIN): the Controls
+# list's own skin with its scroll arrows moved onto the list. Each arrow is
+# 37 by 23, right of the rows (the rows end at x 508, their highlight at
+# 521): the up arrow in the first row's band and the down arrow in the
+# ninth's (PAGE_ROWS rows of 26, the ninth's top at -208). An arrow shows
+# only while the list has a row past that end.
+name: 'ui\list_skins\ours\page_list'
+from: 'ui\list_skins\setting_lists\setting_lists'
+index: 34
+arrows:
+  up: [525, -2]
+  down: [525, -210]

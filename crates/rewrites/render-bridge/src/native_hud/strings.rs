@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use guest_layout::memory::GuestMemory;
 use frame_scene::OverlayBlend;
 use scene_extract::hud::{self, walk};
-use scene_extract::ui::{BUTTON_GLYPHS, Justify, UiText};
+use scene_extract::ui::{BUTTON_GLYPHS, ICON_GLYPHS, Justify, UiText};
 
 pub use walk::GlyphQuad;
 
@@ -215,10 +215,11 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
     if units.contains(&0x09) {
         return Err("tab");
     }
-    // A button glyph is a character of the font, laid out by the host
-    // ([`UiText::shape_buttons`]; a font that does not gives "shape"). The
-    // other private-use glyphs are not laid out.
-    if units.iter().any(|u| (0xe000..=0xe3ff).contains(u) && !BUTTON_GLYPHS.contains(u)) {
+    // A button glyph and the font's other pictures (the colour swatches
+    // of the Choose Color rows, the medals) are characters of the font,
+    // laid out by the host ([`UiText::shape_buttons`]; a font that does not
+    // gives "shape"). The rest of the private-use range is not laid out.
+    if units.iter().any(|u| (0xe000..=0xe3ff).contains(u) && !BUTTON_GLYPHS.contains(u) && !ICON_GLYPHS.contains(u)) {
         return Err("icon");
     }
     let screen = read(hud::screen(mem))?;

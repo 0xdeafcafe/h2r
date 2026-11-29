@@ -27,7 +27,7 @@ mod list;
 pub(super) mod model;
 pub(in crate::native_hud) mod text;
 
-pub use scene_extract::ui::{BUTTON_GLYPHS, Justify, TextLayout, UiGlyph, UiText};
+pub use scene_extract::ui::{BUTTON_GLYPHS, ICON_GLYPHS, Justify, TextLayout, UiGlyph, UiText};
 use std::cell::RefCell;
 
 use guest_layout::memory::GuestMemory;
