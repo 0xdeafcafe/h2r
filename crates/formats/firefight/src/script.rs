@@ -26,13 +26,13 @@ fn skull_index(skull: Skull) -> Option<usize> {
 
 const SOURCE: &str = include_str!("../../../../content/modes/rules/firefight.rules");
 const WAVE_MODULE: &str = "firefight-waves.rules";
-const ZONE_LABEL: &str = "ff_drop";
-const SLOT_LABEL: &str = "ff_slots";
-const SLOT_OBJECT_BASE: u32 = 256;
+pub const ZONE_LABEL: &str = "ff_drop";
+pub const SLOT_LABEL: &str = "ff_slots";
+pub const SLOT_OBJECT_BASE: u32 = 256;
 const O_DIFFICULTY: u8 = 0;
 const O_SKULL0: u8 = 1;
 
-const SKULLS: [Skull; 9] = [
+pub const SKULLS: [Skull; 9] = [
     Skull::Assassins,
     Skull::Thunderstorm,
     Skull::Famine,
@@ -51,13 +51,13 @@ const DIFFICULTIES: [Difficulty; 4] = [
 ];
 
 // `phase` values.
-const WARMUP: i32 = 0;
-const SPAWNING: i32 = 1;
-const FIGHTING: i32 = 2;
-const CLEANUP: i32 = 3;
-const INTERMISSION: i32 = 4;
-const DONE: i32 = 5;
-const BONUS: i32 = 6;
+pub const WARMUP: i32 = 0;
+pub const SPAWNING: i32 = 1;
+pub const FIGHTING: i32 = 2;
+pub const CLEANUP: i32 = 3;
+pub const INTERMISSION: i32 = 4;
+pub const DONE: i32 = 5;
+pub const BONUS: i32 = 6;
 
 /// Why a definition did not load into the director script.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
