@@ -17,6 +17,7 @@
 mod records;
 pub mod input_random;
 pub mod screen;
+pub mod seats;
 mod store;
 pub mod system;
 

@@ -902,7 +902,7 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 13] = [
+    pub const FINISH: [Leaf; 12] = [
         Leaf(0x1cb5f0, "a", 4, 16),
         Leaf(0x1cb680, "a", 0, 0),
         Leaf(fin::SLOT_EVENT, "", 2, 8),
@@ -915,7 +915,6 @@ mod players {
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fin::POSE, "", 2, 8),
         Leaf(fp::TAG_EVENT, "", 1, 4),
-        Leaf(fin::TRACK, "ac", 1, 4),
     ];
 
     /// The finish's leaves still guest calls that answer in `xmm0`, and in
@@ -1032,7 +1031,7 @@ mod players {
                         &r.pick(&[0u16, 0, 1, 2, 0xffff]).to_le_bytes(),
                     );
                 }
-                w(mem, s + 0x300, r.next());
+                w(mem, s + 0x300, r.next() % 64);
             }
         }
         // What the ported leaves read (`players_phases::leaves`): the
@@ -1237,6 +1236,76 @@ mod players {
         assert_eq!(ours, lifted_calls, "{why}: the leaves' calls");
         same_ram(mem, &run.guest, why);
         ours.len()
+    }
+
+    #[test]
+    fn first_person_blend_track_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let image = lifted::image::Image::get().expect("image");
+        const PALETTES: u32 = 0x0079_0000;
+        const CLOCK: u32 = 0x0078_0000;
+        for (case, (enabled, elapsed, duration, flags, seconds, rate, count)) in [
+            (false, 3i8, 6i8, 1u8, 1.0f32, 30i16, 4u32),
+            (true, 3, 30, 1, 0.5, 30, 4),
+            (true, 9, 30, 0, 0.25, 30, 0),
+            (true, 3, 8, 3, 0.30, 30, 64),
+            (true, 0x7f, 0, 0x80, 0.25, 30, 4),
+            (true, -3, -4, 1, 0.0, 30, 4),
+            (true, -3, -4, 1, 0.5, 30, 4),
+            (true, 0, 0, 0, 1.0, -30, 4),
+            (true, 3, 8, 1, f32::NAN, 30, 4),
+            (true, 3, 8, 1, f32::INFINITY, 30, 4),
+            (true, 3, 8, 0, 10.0, 30, 64),
+        ].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            let user = (case % 4) as u32;
+            let slot = (case % 2) as u32;
+            let block = FP_BLOCK + user * 0x20cc;
+            let weapon = block + 0xc + slot * 0x1010;
+            let timer = weapon + 0x6c;
+            let bank = PALETTES + ((2 * user + slot) << 12);
+            put(&mut mem, 0x004e_9bc8, &FP_BLOCK.to_le_bytes());
+            put(&mut mem, 0x004e_9bc4, &PALETTES.to_le_bytes());
+            put(&mut mem, 0x0051_0c54, &CLOCK.to_le_bytes());
+            put(&mut mem, CLOCK + 2, &rate.to_le_bytes());
+            put(&mut mem, CLOCK + 4, &(1.0f32 / 30.0).to_le_bytes());
+            put(&mut mem, block, &[u8::from(enabled) << 1]);
+            put(&mut mem, timer, &[elapsed as u8, duration as u8, 0xaa, flags]);
+            put(&mut mem, weapon + 0x300, &count.to_le_bytes());
+            let source: Vec<u8> = (0..0x800).map(|i| (i * 7 + 3) as u8).collect();
+            put(&mut mem, bank, &source);
+            put(&mut mem, bank + 0x800, &[0xfe; 0x800]);
+            put(&mut mem, STACK, &EXIT.to_le_bytes());
+            put(&mut mem, STACK + 4, &seconds.to_le_bytes());
+
+            let mut ours = FakeGuest::new();
+            ours.put(0, &mem.bytes);
+            fin::blend_track(&mut ours, user, slot, seconds.to_bits()).unwrap();
+
+            let mut code = image.original();
+            code.prime(fin::TRACK);
+            let mut cpu = Cpu {
+                gpr: [user, slot, 0, 0, STACK, 0, 0, 0],
+                eip: fin::TRACK,
+                eflags: 0x2,
+                mxcsr: 0x1f80,
+                ..Default::default()
+            };
+            cpu.x87.control = 0x027f;
+            for _ in 0..10_000 {
+                if let Flow::Return { target: EXIT } =
+                    lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap()
+                {
+                    break;
+                }
+            }
+            assert_eq!(cpu.eip, EXIT, "blend track case {case}");
+            assert_eq!(cpu.gpr[4], STACK + 8, "blend track cleanup");
+            let why = format!("blend track case {case}");
+            // The callee also uses its value argument as scratch.
+            put(&mut mem, STACK + 4, &seconds.to_le_bytes());
+            same_ram(&mem, &ours, &why);
+        }
     }
 
     fn fin_entry() -> u32 {

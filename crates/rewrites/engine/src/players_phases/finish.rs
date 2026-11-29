@@ -53,6 +53,7 @@
 use guest_layout::entry::{EntryError, GuestCall, Regs, f80_from_f32};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
+use sim_players::seats::first_person::PoseBlend;
 use x87::abi::arith_op;
 
 use super::{Host, leaves};
@@ -70,6 +71,55 @@ pub const POSE: u32 = points::FIRST_PERSON_POSE_UPDATE.base;
 /// `166c39(eax user, ecx slot; value)`, `ret 4`.
 pub const TRACK: u32 = 0x0016_6c39;
 
+/// The palette and timer bridge for `166c39`. The palette has two adjacent
+/// banks. Copy forward as retail does, before testing the timer.
+pub fn blend_track(
+    m: &mut dyn GuestMemory,
+    user: u32,
+    slot: u32,
+    seconds: u32,
+) -> Result<(), MemFault> {
+    let block = m.u32(BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE));
+    if m.u8(block)? & 2 == 0 {
+        return Ok(());
+    }
+    let slot_address = block.wrapping_add(0xc).wrapping_add(slot.wrapping_mul(SLOT_STRIDE));
+    let bank_index = slot.wrapping_add(user.wrapping_mul(2));
+    let bank = m.u32(PALETTES)?.wrapping_add(bank_index << 12);
+    let len = m.u32(slot_address.wrapping_add(0x300))? << 5;
+    let mut transform = [0; 32];
+    for offset in (0..len).step_by(transform.len()) {
+        m.read_bytes(bank.wrapping_add(offset), &mut transform)?;
+        m.write_bytes(bank.wrapping_add(0x800).wrapping_add(offset), &transform)?;
+    }
+
+    let timer = slot_address.wrapping_add(0x6c);
+    let duration = m.u8(timer.wrapping_add(1))? as i8;
+    let previous = if duration == 0 {
+        PoseBlend { elapsed: 0, duration, flags: 0 }
+    } else {
+        PoseBlend {
+            elapsed: m.u8(timer)? as i8,
+            duration,
+            flags: m.u8(timer.wrapping_add(3))?,
+        }
+    };
+    let tick_seconds = if duration == 0 {
+        0.0
+    } else {
+        f32::from_bits(m.u32(m.u32(TIME)?.wrapping_add(4))?)
+    };
+    let seconds = f32::from_bits(seconds);
+    if previous.accepts(seconds, tick_seconds) {
+        let rate = m.u16(m.u32(TIME)?.wrapping_add(2))? as i16;
+        let next = previous.restart_forward(seconds, rate);
+        m.set_u8(timer, next.elapsed as u8)?;
+        m.set_u8(timer.wrapping_add(1), next.duration as u8)?;
+        m.set_u8(timer.wrapping_add(3), next.flags)?;
+    }
+    Ok(())
+}
+
 /// The callbacks slot 0 and slot 1 hand to the manager update ([`Manager::update`]).
 pub const CALLBACKS: [u32; 2] = [0x0016_6d50, 0x0016_6d62];
 
@@ -83,7 +133,6 @@ pub const GUEST_CALLS: &[u32] = &[
     SLOT_EVENT,
     FMOD,
     POSE,
-    TRACK,
 ];
 
 /// The frame the guest keeps under its caller: the argument, the return
@@ -316,12 +365,6 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
         one,
     } = v;
     let sa = |o: u32| s.wrapping_add(o);
-    let track = |value: u32| -> Result<GuestCall, MemFault> {
-        Ok(call(TRACK)
-            .eax(user)
-            .ecx(slot)
-            .args([spill(word(cx, value)?)]))
-    };
     let live = |channel: u32| cx.read(|m| Channel(channel).is_bound(m));
     let weapon = cx.read(|m| object_of(m, state))?;
 
@@ -385,7 +428,8 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
         if reset {
             cx.write(|m| Channel(channel).reset(m))?;
             if !near && !far && word(cx, sa(0x84))? == IDLE {
-                cx.call(track(TRACK_IDLE)?).await?;
+                let seconds = word(cx, TRACK_IDLE)?;
+                cx.write(|m| blend_track(m, user, slot, seconds))?;
             }
         }
     }
@@ -396,7 +440,8 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
             (0x803f, NEAR_CLIP)
         };
         manager.bind(cx, inner, query(name), Channel(channel), flags).await?;
-        cx.call(track(TRACK_BOUND)?).await?;
+        let seconds = word(cx, TRACK_BOUND)?;
+        cx.write(|m| blend_track(m, user, slot, seconds))?;
     }
 
     // The channel `S+b8`.

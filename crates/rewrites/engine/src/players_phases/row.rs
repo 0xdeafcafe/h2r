@@ -59,7 +59,6 @@ pub const CALLEES: &[Callee] = &[
     callee(finish::SLOT_EVENT, "fp_slot_event"),
     Callee { entry: finish::FMOD, name: "fp_fmod", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY },
     callee(finish::POSE, "fp_pose"),
-    callee(finish::TRACK, "fp_track"),
 ];
 
 /// The row: its callees and its body.
