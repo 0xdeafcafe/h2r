@@ -716,6 +716,10 @@ type PipelineSlot = (wgpu::TextureFormat, wgpu::TextureFormat, usize, DrawState,
 
 struct LitProgram {
     source_map: Option<&'static str>,
+    /// `pass.program.wgsl` is emptied once the module exists: this is the
+    /// set's one copy of the source, for the stipple variant
+    /// ([`LitObjects::pipeline`]).
+    wgsl: Arc<str>,
     pass: ObjectPass,
     compiler: crate::pipelines::Pipelines,
     /// The stipple variant ([`crate::object_program::stipple_wgsl`]),
@@ -745,6 +749,7 @@ struct LitProgram {
     /// whether the draw tests the stipple.
     pipelines: HashMap<PipelineSlot, (PipelineKey, Arc<PendingPipeline>)>,
     inherited: InheritedState,
+    _count: mem_watch::Gauge,
 }
 
 /// The PRT stream's vertex layout `draw` binds with `program`: `Some(None)`
@@ -915,7 +920,11 @@ struct Shared {
     layouts: HashMap<Vec<wgpu::BindGroupLayoutEntry>, wgpu::BindGroupLayout>,
     /// Per WGSL and stage layout: the module, its pipeline layout and its
     /// table of pipelines.
-    shaders: HashMap<(String, Vec<wgpu::BindGroupLayoutEntry>), crate::pipelines::Pipelines>,
+    shaders: HashMap<(Arc<str>, Vec<wgpu::BindGroupLayoutEntry>), crate::pipelines::Pipelines>,
+    /// Each distinct module source once: the programs sharing a module
+    /// hold this copy ([`LitProgram::wgsl`]), not a copy of the string each.
+    wgsls: std::collections::HashSet<Arc<str>>,
+    wgsl_bytes: Option<mem_watch::Gauge>,
     /// Few distinct, and the descriptor does not hash.
     samplers: Vec<(wgpu::SamplerDescriptor<'static>, wgpu::Sampler)>,
     images: HashMap<StageImage, wgpu::TextureView>,
@@ -923,6 +932,19 @@ struct Shared {
 }
 
 impl Shared {
+    /// The one copy of `wgsl` the set keeps.
+    fn intern_wgsl(&mut self, wgsl: &str) -> Arc<str> {
+        static WGSL: mem_watch::Counter = mem_watch::Counter::new("native.object_program_wgsl_bytes");
+        if let Some(shared) = self.wgsls.get(wgsl) {
+            return Arc::clone(shared);
+        }
+        let shared: Arc<str> = Arc::from(wgsl);
+        let gauge = self.wgsl_bytes.get_or_insert_with(|| WGSL.track(0));
+        gauge.set(gauge.get() + shared.len() as u64);
+        self.wgsls.insert(Arc::clone(&shared));
+        shared
+    }
+
     fn layout(&mut self, device: &wgpu::Device, entries: &[wgpu::BindGroupLayoutEntry]) -> wgpu::BindGroupLayout {
         if let Some(layout) = self.layouts.get(entries) {
             return layout.clone();
@@ -956,7 +978,7 @@ impl Shared {
         uniforms: &wgpu::BindGroupLayout,
         textures: (&[wgpu::BindGroupLayoutEntry], &wgpu::BindGroupLayout),
     ) -> Option<crate::pipelines::Pipelines> {
-        let key = (wgsl.to_owned(), textures.0.to_vec());
+        let key = (self.intern_wgsl(wgsl), textures.0.to_vec());
         if let Some(shader) = self.shaders.get(&key) {
             return Some(shader.clone());
         }
@@ -1350,7 +1372,7 @@ impl LitObjects {
     }
 
     fn program(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: LitProgramInput) -> Option<LitProgram> {
-        let LitProgramInput { source_map, pass, mut images, frames } = input;
+        let LitProgramInput { source_map, mut pass, mut images, frames } = input;
         let p = &pass.program;
         let mut layout_entries = Vec::new();
         let mut views = Vec::new();
@@ -1401,6 +1423,7 @@ impl LitObjects {
         }
         let textures_layout = self.shared.layout(device, &layout_entries);
         let compiler = self.shared.shader(device, &p.wgsl, &self.uniforms_layout, (&layout_entries, &textures_layout))?;
+        let wgsl = self.shared.intern_wgsl(&p.wgsl);
         let textures = if pass.texaccum.contains(&true) || pass.view.contains(&true) || pass.scene_copy.contains(&true) {
             None
         } else {
@@ -1408,8 +1431,13 @@ impl LitObjects {
                 texture_group(device, &textures_layout, &views, &[], &samplers)
             })?)
         };
+        // The module is made and the shared copy kept: a program per model,
+        // material and pass would otherwise each own the whole source.
+        pass.program.wgsl = String::new();
+        static PROGRAMS: mem_watch::Counter = mem_watch::Counter::new("native.object_programs");
         Some(LitProgram {
-            source_map, pass, compiler, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
+            _count: PROGRAMS.track(1),
+            source_map, wgsl, pass, compiler, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
             accum_groups: Vec::new(), pipelines: HashMap::new(), inherited: Default::default(),
         })
     }
@@ -1828,7 +1856,7 @@ impl LitObjects {
             draw.stipple.is_some(),
         );
         if draw.stipple.is_some() && program.stipple.is_none() {
-            let compiled = crate::object_program::stipple_wgsl(&program.pass.program).ok().and_then(|wgsl| {
+            let compiled = crate::object_program::stipple_module(&program.wgsl, &program.pass.program).ok().and_then(|wgsl| {
                 self.shared.shader(device, &wgsl, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout))
             });
             program.stipple = Some(compiled);
@@ -3229,6 +3257,17 @@ fn compile_layer_sections(
 #[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn programs_with_one_module_share_one_source_copy() {
+        let mut shared = Shared::default();
+        let first = shared.intern_wgsl("fn vs_main() {}");
+        let again = shared.intern_wgsl(&String::from("fn vs_main() {}"));
+        let other = shared.intern_wgsl("fn fs_main() {}");
+        assert!(Arc::ptr_eq(&first, &again), "an equal source is one allocation");
+        assert!(!Arc::ptr_eq(&first, &other));
+        assert_eq!(shared.wgsl_bytes.as_ref().unwrap().get(), (first.len() + other.len()) as u64);
+    }
     use crate::object_lighting::Lighting;
     use gfx::state::RenderStateType;
 
