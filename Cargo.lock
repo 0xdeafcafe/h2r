@@ -2062,9 +2062,12 @@ dependencies = [
  "sim-collision",
  "sim-core",
  "sim-effects",
+ "sim-game",
  "sim-havok",
  "sim-objects",
+ "sim-players",
  "sim-sound",
+ "sim-world",
  "simd",
  "tags",
  "variants",
@@ -2846,6 +2849,7 @@ version = "0.1.0"
 dependencies = [
  "paste",
  "runtime",
+ "sim-world",
 ]
 
 [[package]]
@@ -2984,6 +2988,7 @@ dependencies = [
  "cli-common",
  "content",
  "content-kit",
+ "editor-core",
  "firefight-kit",
  "forge-build",
  "forge-doc",
@@ -6769,6 +6774,7 @@ dependencies = [
  "runtime",
  "sim-core",
  "sim-effects",
+ "sim-game",
  "sim-havok",
  "sim-objects",
  "sim-players",
@@ -6810,6 +6816,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-game"
+version = "0.1.0"
+dependencies = [
+ "sim-core",
+ "sim-world",
+ "simd",
+]
+
+[[package]]
 name = "sim-havok"
 version = "0.1.0"
 dependencies = [
@@ -6833,6 +6848,8 @@ name = "sim-players"
 version = "0.1.0"
 dependencies = [
  "guest-layout",
+ "sim-core",
+ "sim-objects",
  "sim-world",
 ]
 
@@ -6848,6 +6865,7 @@ dependencies = [
 name = "sim-sound"
 version = "0.1.0"
 dependencies = [
+ "sim-core",
  "sim-world",
  "simd",
  "x87",

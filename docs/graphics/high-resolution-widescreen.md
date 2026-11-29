@@ -1,7 +1,7 @@
 # High resolution: widescreen projection and the display fit
 
 Status: Built. The window's aspect drives the projection and the UI fit; the gather lens and display supplement keep every window up to 12:5 (and wider with the supplement) showing the same objects.
-Code: `crates/extensions/game/src/render_aspect.rs`, `crates/platform/d3d/src/device.rs`, `crates/platform/d3d/src/screen_rect.rs`, `crates/rewrites/render-bridge/src/ui_layout.rs`. Tests: named per section.
+Code: `crates/extensions/game/src/render_aspect.rs`, `crates/rewrites/render-bridge/src/ui_layout.rs`. Tests: named per section.
 Switch: HUD layout (`Centered` or `Pinned`), listed in [switches.md](../runtime/switches.md#settings).
 
 This page is the detail behind "Widescreen projection" in [high-resolution.md](high-resolution.md). The guest builds its camera for 640x480. The host widens the horizontal terms to the window's aspect, so the picture is Hor+ at any window shape, and fits menus and HUD inside a uniform safe area.
@@ -50,13 +50,13 @@ The full-view fades in `UI_RENDER_LAYERS`, the start-screen transition and the w
 
 The fill uses the full view through submission, then restores the widget fit. The current view can be a split-screen viewport. Tests in `render_aspect.rs`: `menu_view_fades_use_the_rectangle_their_shader_projects_over`, `screen_art_uses_raster_local_bounds_in_the_right_hand_view`, `quads_are_read_at_the_shader_screen_and_rect_sites`.
 
-The dialog then blurs the screen under it with `SCREEN_CONVOLUTION_BLUR` (called by the modal blur at `0x00235756`), which copies whole 640x480 targets back and forth. The device draws any draw that samples a render target the size of its own 640x480 target without the fit, so a frame copy covers the frame (`crates/platform/d3d/src/device.rs`, test `a_frame_copy_in_a_fitted_ui_scope_keeps_the_whole_frame`). With the fit, each copy would shrink the picture into the centred box and leave stale target contents at the sides.
+The dialog then blurs the screen under it with `SCREEN_CONVOLUTION_BLUR` (called by the modal blur at `0x00235756`), which copies whole 640x480 targets back and forth. The device draws any draw that samples a render target the size of its own 640x480 target without the fit, so a frame copy covers the frame. With the fit, each copy would shrink the picture into the centred box and leave stale target contents at the sides.
 
 ### Full-frame passes
 
 A screen-space quad whose positions reach both edges of the frame along the axis the fit shrinks is a full-frame pass: the cutscene tints, the title screen's backdrop fill, the wide convolution's grid rows, the colour pass's quads, and any menu fill a submission site did not read. The device takes the window position of each unindexed vertex and drops the widget fit for the draw (`device.rs`, `spans_the_fitted_frame`).
 
-A vertex program's vertices go through the program, so positions from constant rows, passed through, or written as inline Begin/End words and `D3DDevice_End` strips (the title screen's backdrop blur and tint) land where the GPU puts them. Pre-transformed vertices are read as given. The reading is `crates/platform/d3d/src/screen_rect.rs`, the same one [`render.frame_layout`](../runtime/agent-api-render.md#renderframe_layout) reports as `window_xy`. Tests in `crates/platform/d3d/tests/passes.rs`: `full_frame_quads_span_the_display_in_a_fitted_ui_scope`, `immediate_program_quads_over_the_frame_span_the_display_in_a_fitted_ui_scope`.
+A vertex program's vertices go through the program, so positions from constant rows, passed through, or written as inline Begin/End words and `D3DDevice_End` strips (the title screen's backdrop blur and tint) land where the GPU puts them. Pre-transformed vertices are read as given.
 
 A quad that covers the cinema window (full width, letterboxed height) spans the display along the fitted axis and keeps the fit on the other.
 
@@ -114,7 +114,7 @@ A placement or cluster is also left out when any of its parts is not loaded or s
 
 For objects, the supplement builds the model sections and node palettes on a private copy of the record writes. Materials without native layer-3 support, fades, attachments and objects that need guest animation code can still leave gaps at the sides. The guest's flare visibility count comes from its own reference depth and query.
 
-To locate a missing BSP cluster, compare its ID in the guest visibility list, the structure list and the layer-3 list for the same view. The sealed scene includes all three and its camera. The display frame recorder includes the final scissor and projection factor. See [FrameScene reads](../runtime/agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) and [display raster](../runtime/agent-api-render.md#renderframe_layout).
+To locate a missing BSP cluster, compare its ID in the guest visibility list, the structure list and the layer-3 list for the same view. The sealed scene includes all three and its camera. `render.frame` lists the display graph's draws by stage. See [FrameScene reads](../runtime/agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) and [`render.frame`](../runtime/agent-api-render.md#renderframe).
 
 ## Other views
 

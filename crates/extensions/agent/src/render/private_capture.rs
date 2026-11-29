@@ -412,13 +412,16 @@ mod tests {
         let lighting = FrameCaptureParams { lighting: Some(CaptureLighting::E3), ..Default::default() };
 
         let first = capture.arm(&pass, dir).unwrap();
-        DISPLAY.present(1);
-        assert!(DISPLAY.armed());
+        capture.tick_ended(8);
+        capture.present(1);
+        assert!(DISPLAY.armed(), "armed at the present of its frame");
         capture.arm(&lighting, dir).unwrap();
         assert!(!DISPLAY.armed());
         assert_eq!(capture.finish(first).unwrap().unwrap_err().code, code::INTERRUPTED);
 
         let second = capture.arm(&pass, dir).unwrap();
+        capture.tick_ended(9);
+        capture.present(2);
         let independent = DISPLAY.arm(&FrameParams { arm: true, ..Default::default() }).unwrap();
         capture.arm(&lighting, dir).unwrap();
         assert_eq!(capture.finish(second).unwrap().unwrap_err().code, code::INTERRUPTED);

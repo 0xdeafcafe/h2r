@@ -73,15 +73,13 @@ or a short form:
                          audit menu navigation and report findings as JSON; defaults to
                          six levels and 120 seconds; exits 1 on findings or interruption
   frame [draws] [max N] [constants R[..S][,...]] [snap N[,M...]]
-                         render.frame: record the next whole frame and
-                         print it: passes (target, clears, draws by outcome,
-                         primitive, entry, texture formats), copies and
-                         reads; `draws` lists each draw (at
-                         most `max`, 2000) with its vertex side and depth
-                         state (mode, W-buffered, func, write, viewport z,
-                         viewport scale/offset z, clip range, full scale,
-                         clamp); `constants` lists those vertex constant
-                         registers (D3D numbering, -96..95, at most 32) on
+                         render.frame: record the next frame the native
+                         frame graph draws and print it: passes (target,
+                         clears, draws, primitive, stages, slots) and
+                         copies; `draws` lists each draw (at most `max`,
+                         2000) with its shader, primitive, counts and
+                         blend and depth state; `constants` lists those
+                         view constant registers (c0..c17, at most 32) on
                          each draw, and implies `draws`; `snap` reads passes
                          N... back as PNGs under the cache directory's
                          frames/ (waits up to 10 s for the frame)
@@ -483,7 +481,7 @@ fn frame_params(words: &[String]) -> Result<Value> {
             "constants" => {
                 let list = it
                     .next()
-                    .context("constants needs registers, e.g. constants -38..-35,58")?;
+                    .context("constants needs registers, e.g. constants 0..3,10")?;
                 p["constants"] = json!(constant_registers(list)?);
                 p["draws"] = json!(true);
             }
@@ -496,7 +494,7 @@ fn frame_params(words: &[String]) -> Result<Value> {
 }
 
 /// `constants`' registers: `N` or an inclusive range `A..B`, by commas
-/// (`-38..-35,58`).
+/// (`0..3,10`).
 fn constant_registers(list: &str) -> Result<Vec<i32>> {
     let mut regs = Vec::new();
     for item in list.split(',') {
@@ -1094,11 +1092,11 @@ mod tests {
             json!({"arm": true, "draws": true, "snap": [0, 3]})
         );
         assert_eq!(
-            frame_params(&words("frame constants -38..-36,c58 max 50")).unwrap(),
+            frame_params(&words("frame constants 0..2,c10 max 50")).unwrap(),
             json!({
                 "arm": true,
                 "draws": true,
-                "constants": [-38, -37, -36, 58],
+                "constants": [0, 1, 2, 10],
                 "max_draws": 50
             })
         );

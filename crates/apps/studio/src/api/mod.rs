@@ -409,14 +409,14 @@ pub const METHODS: &[MethodDef] = &[
         m::WORKSPACE_STATUS,
         "The tag workspace: the tree (root, maps, lossy counts), the plan's stale parts, an extraction in progress, the last one's outcome, the sizes of everything it holds, and whether the start page shows",
         "{}",
-        r#"{"root":"path","has_tree":"boolean","tree":"{maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","stale":"{reset,maps:[{map,why,groups}]}|null","extracting":"{disc,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","start_page":"boolean"}"#,
+        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","start_page":"boolean"}"#,
         "null",
     ),
     def(
         m::WORKSPACE_EXTRACT,
-        "Run the plan against the disc (an image, a .map or a folder of maps; the recorded one, H2_DISC or disc/halo2.iso when not given) and extract every map, or only `maps` of it; `root` sets the tree's root (refused inside a Git checkout). Progress in workspace.status",
+        "Run the plan against the disc (an image, a .map or a folder of maps; the recorded one, H2_DISC or disc/halo2.iso when not given) and extract every map, or only `maps` of it, with the Map Pack's maps (the open one, the recorded one, the one with the disc or the installed copy) after the disc's; `root` sets the tree's root (refused inside a Git checkout). Progress in workspace.status",
         r#"{"disc?":"string","maps?":"[string]","verify?":"boolean","root?":"string"}"#,
-        r#"{"disc":"path","root":"path","maps":"[string]","verify":"boolean"}"#,
+        r#"{"disc":"path","mappack":"path|null","root":"path","maps":"[string]","verify":"boolean"}"#,
         r#"{"disc":"$DISC"}"#,
     ),
     def(

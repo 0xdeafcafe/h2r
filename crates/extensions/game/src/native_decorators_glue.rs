@@ -17,12 +17,12 @@
 //!   load_decorator_records`): each record's instances, which the frame's
 //!   placement walk takes ([`Host::records`]), and the decal vertices.
 //! - **At first sight** ([`Host::prepare`], at the layer-3 call, once per
-//!   load and material): the set's geometry and stream format from guest
-//!   memory (`set_geometry_with`, `object_streams::StreamFormats`). A
-//!   utility worker translates the pass, gathers the set's vertices and
-//!   uploads its buffers and images. The first view of each frame takes
-//!   finished materials from this load. A set that is not resident is
-//!   tried again at the next view.
+//!   load and material): the set's stream format from guest memory
+//!   (`object_streams::StreamFormats`); its geometry is the load's, read
+//!   from its `DECR` tag (`decorators_load::load_set_geometry`). A utility
+//!   worker translates the pass, gathers the set's vertices and uploads
+//!   its buffers and images. The first view of each frame takes finished
+//!   materials from this load.
 //! - **Per view** ([`Host::draw`]): the stage pushed at the opaque slot.
 //! - **The pass** (`DecoratorPass`): the view's constants and W clip from
 //!   the frame graph, and the pass's pipeline for the attachments' formats
@@ -40,8 +40,8 @@ use map::{FourCC, Map, TagId};
 use native_render::decorators::{DECAL_LAYER, Material, Plan};
 use native_render::decorators_gpu::{DecoratorTarget, DrawKey, MaterialGpu, bind, encode};
 use native_render::decorators_load::{
-    DECORATOR_CLASSIFICATION, DecoratorLook, DecoratorRecord, MountedRecords, SetGeometry, SetRefusal, buffers, compile,
-    decorator_look, set_geometry_with, compile_decal, load_decorator_records, mounted_records, stage_images,
+    DECORATOR_CLASSIFICATION, DecoratorLook, DecoratorRecord, MountedRecords, SetGeometry, buffers, compile,
+    decorator_look, compile_decal, load_decorator_records, load_set_geometry, mounted_records, stage_images,
 };
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use native_render::stage::StageWork;
@@ -73,6 +73,9 @@ const SHAD: FourCC = FourCC(*b"shad");
 /// and pass, layer 3's pass as the stage draws it or why it does not.
 pub struct DecoratorLooks {
     looks: HashMap<(u16, u8, u8, u8), Result<DecoratorLook, String>>,
+    /// Each decorator set's geometry, by its tag's index, read from the
+    /// set's tag (`decorators_load::load_set_geometry`) or why it does not.
+    sets: HashMap<usize, Result<SetGeometry, String>>,
     /// The BSP's decorator cache blocks, loaded from the map: the decal
     /// decorators' vertices and every record's instances.
     records: Result<Vec<tags::Result<Option<DecoratorRecord>>>, String>,
@@ -139,6 +142,26 @@ impl tags::geometry::RawSource for Raw<'_> {
     }
 }
 
+/// Every decorator set's geometry, from its `DECR` tag, by tag index. A set
+/// that does not read is kept with the reason.
+fn read_sets<R: Read + Seek>(
+    map: &mut Map<R>, files: &mut assets::ResourceFiles,
+) -> HashMap<usize, Result<SetGeometry, String>> {
+    let sets: Vec<(TagId, Option<u32>)> = map.tags().iter().filter(|t| t.group == DECR)
+        .map(|t| (t.id, t.location.map(|l| l.address))).collect();
+    let mut out = HashMap::new();
+    for (id, address) in sets {
+        let set = address.ok_or_else(|| "the set has no tag data".to_owned())
+            .and_then(|address| {
+                let bytes = map.read_tag_bytes(id).map_err(|e| e.to_string())?;
+                let view = tags::geometry::TagView::new(&bytes, address);
+                load_set_geometry(&view, &mut Raw(files)).map_err(|e| e.to_string())
+            });
+        out.insert(id.index(), set);
+    }
+    out
+}
+
 fn read_records<R: Read + Seek>(
     map: &mut Map<R>, files: &mut assets::ResourceFiles, bsp: TagId,
 ) -> Result<Vec<tags::Result<Option<DecoratorRecord>>>, String> {
@@ -164,6 +187,7 @@ pub fn load<R: Read + Seek>(
             eprintln!("native-decorators: the shader tags do not read ({e}); no decorator draws");
             return Arc::new(DecoratorLooks {
                 looks,
+                sets: read_sets(map, files),
                 records,
                 mounted,
                 images: StageImages::new(),
@@ -252,6 +276,7 @@ pub fn load<R: Read + Seek>(
     images.retain(|key, _| used.contains(key));
     Arc::new(DecoratorLooks {
         looks,
+        sets: read_sets(map, files),
         records,
         mounted,
         images,
@@ -280,9 +305,8 @@ struct Prepared {
 
 impl Prepared {
     /// Forgets every prepared material once a live edit has made their
-    /// geometry stale: the next view prepares each again from guest
-    /// memory, which the edit wrote, and until it is done the guest's own
-    /// draws stand. Waits (returns, with `stale` kept) while the previous
+    /// geometry stale: the next view prepares each again, and the guest's
+    /// own draws stand meanwhile. Waits (returns, with `stale` kept) while the previous
     /// frame is still binding a batch.
     fn settle(&mut self, materials: &Mutex<HashMap<Material, MaterialGpu>>) {
         if !self.stale {
@@ -419,8 +443,9 @@ impl Glue {
 
     /// Applies the queued live edits to the decorators
     /// (docs/editor/realtime-edits.md, "The native refresh"): an edited
-    /// model or section makes every prepared material's geometry stale,
-    /// so each is prepared again from guest memory ([`Prepared::settle`]);
+    /// model or section makes every prepared material stale, so each is
+    /// prepared again ([`Prepared::settle`]; a set's geometry is the
+    /// load's, so an edit of it applies at the next map load);
     /// each edited image is decoded again at the stages the passes sample
     /// it, on a worker, and the prepared materials' textures are rewritten
     /// in place ([`refresh_images`]).
@@ -576,13 +601,15 @@ impl Host for Glue {
             let _handoff = timeline::setup::dispatch();
             let worker = self.worker.get_or_init(material_worker);
             let _capture = timeline::native::Timer::start(timeline::native::Stage::World, timeline::native::Metric::ExtractNs);
-            let set = match set_geometry_with(&read, m.set, |at, len| {
-                mem.bytes(at, len as usize).map_err(|_| SetRefusal::Unread)
-            }) {
-                Ok(set) => set,
-                Err(SetRefusal::NotResident | SetRefusal::Unread) => continue,
-                Err(why) => {
-                    log_once(&format!("set geometry: {why:?}"));
+            let set = match looks.sets.get(&TagId(m.set).index()) {
+                Some(Ok(set)) => set.clone(),
+                Some(Err(why)) => {
+                    log_once(&format!("set geometry: {why}"));
+                    p.depth.insert(*m, None);
+                    continue;
+                }
+                None => {
+                    log_once(&format!("set geometry: datum {:#x} is not a decorator set of this map", m.set));
                     p.depth.insert(*m, None);
                     continue;
                 }

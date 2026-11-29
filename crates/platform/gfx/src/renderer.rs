@@ -401,6 +401,24 @@ pub struct Renderer {
     persistent: PersistentVertices,
 }
 
+/// What a frame recorder lists of a [`RecordedDraw`]
+/// ([`RecordedDraw::summary`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DrawSummary {
+    /// The shader, as its id prints.
+    pub shader: String,
+    /// `TriangleList`, `TriangleStrip`, ...
+    pub topology: String,
+    /// The draw's vertices, or its indices when `indexed`.
+    pub vertices: u32,
+    pub indexed: bool,
+    pub instances: u32,
+    pub blend: bool,
+    pub depth_write: bool,
+    /// The depth comparison (`Less`, `LessEqual`, ...); `None` with no depth.
+    pub depth_func: Option<String>,
+}
+
 /// One draw, validated, with its pipeline built and its bytes staged in the
 /// renderer's upload rings: ready for [`Renderer::encode_pass`] on a target
 /// with the size and formats it was recorded for.
@@ -572,6 +590,22 @@ impl RecordedDraw {
             self.stencil_ref,
             self.blend_constant,
         )
+    }
+
+    /// What a frame recorder lists of the draw: its shader, primitive,
+    /// counts and blend and depth state (`render.frame`).
+    pub fn summary(&self) -> DrawSummary {
+        let (shader, primitive, depth_stencil, color) = &*self.state;
+        DrawSummary {
+            shader: format!("{shader:?}"),
+            topology: format!("{:?}", primitive.topology),
+            vertices: self.vertices,
+            indexed: self.indices.is_some(),
+            instances: self.instances.len() as u32,
+            blend: color.blend.is_some(),
+            depth_write: depth_stencil.as_ref().is_some_and(|d| d.depth_write_enabled == Some(true)),
+            depth_func: depth_stencil.as_ref().and_then(|d| d.depth_compare).map(|f| format!("{f:?}")),
+        }
     }
 
     /// Whether the draw is counted and changes no attachment: no colour

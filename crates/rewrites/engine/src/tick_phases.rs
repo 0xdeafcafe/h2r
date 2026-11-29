@@ -12,6 +12,7 @@
 
 use guest_layout::entry::{Cx, EntryError};
 
+pub mod cluster_visibility;
 pub mod fpu;
 pub mod game_over_check;
 pub mod game_over_fade;
@@ -21,6 +22,7 @@ pub mod input_random;
 pub mod net_flag_decay;
 pub mod object_list_update;
 pub mod physics_activity;
+pub mod recording_playback;
 pub mod screen_shake;
 pub mod sound_classes;
 pub mod sound_history;
@@ -28,7 +30,7 @@ pub mod state_4f55ec;
 pub mod time_clock;
 
 /// Every phase entry this module runs.
-pub const ENTRIES: &[u32] = &[game_over_fade::ENTRY, game_results::ENTRY, input_random::ENTRY, time_clock::ENTRY, net_flag_decay::ENTRY, screen_shake::ENTRY, game_over_check::ENTRY, state_4f55ec::ENTRY, object_list_update::ENTRY, game_save_policy::ENTRY, physics_activity::ENTRY, sound_history::ENTRY];
+pub const ENTRIES: &[u32] = &[game_over_fade::ENTRY, game_results::ENTRY, input_random::ENTRY, time_clock::ENTRY, net_flag_decay::ENTRY, screen_shake::ENTRY, game_over_check::ENTRY, state_4f55ec::ENTRY, object_list_update::ENTRY, game_save_policy::ENTRY, physics_activity::ENTRY, sound_history::ENTRY, recording_playback::ENTRY, cluster_visibility::ENTRY];
 
 /// Whether `entry` is a phase this module runs.
 pub fn owns(entry: u32) -> bool {
@@ -53,6 +55,8 @@ pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), E
         game_save_policy::ENTRY => game_save_policy::run(cx, reserve, record).await,
         physics_activity::ENTRY => physics_activity::run(cx, reserve, record).await,
         sound_history::ENTRY => sound_history::run(cx, reserve, record).await,
+        recording_playback::ENTRY => recording_playback::run(cx, reserve, record).await,
+        cluster_visibility::ENTRY => cluster_visibility::run(cx, reserve, record).await,
         _ => panic!("tick_phases: phase {entry:#x} is not one of ENTRIES"),
     }
 }
@@ -73,4 +77,6 @@ pub(crate) fn idle(g: &mut guest_layout::testing::FakeGuest) {
     time_clock::tests::idle(g);
     input_random::tests::idle(g);
     game_results::tests::idle(g);
+    recording_playback::tests::idle(g);
+    cluster_visibility::tests::idle(g);
 }

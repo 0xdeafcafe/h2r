@@ -686,6 +686,47 @@ pub fn edit_files(roots: &Roots, file: &ProjectFile) -> Result<Vec<EditFile>, Pr
     edit_layers(roots, file).map(|(files, _)| files)
 }
 
+/// A map of the tree a level can be built over: the Halo 2 disc's, or the
+/// Multiplayer Map Pack's (docs/formats/tag-repo.md, "The Map Pack"). Both
+/// are `base` values of a `map.toml` alike: a level over a Map Pack map
+/// reads that map's tags and variants from the same tree.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BaseMap {
+    /// The map's name (`lockout`, `warlock`).
+    pub map: String,
+    /// `disc` or `mappack`.
+    pub set: String,
+    /// The path of its scenario tag.
+    pub scenario: Option<String>,
+}
+
+/// The maps of the tree a level can name as its `base`: every manifest but
+/// the shared caches', the disc's maps first, then the Map Pack's, each by
+/// name.
+pub fn base_maps(roots: &Roots) -> Result<Vec<BaseMap>, ProjectError> {
+    if !roots.tree.join("repo.txt").is_file() {
+        return Err(ProjectError::NoTree(roots.tree.clone()));
+    }
+    let tree = TagRepo::open(&roots.tree)?;
+    let mut found = Vec::new();
+    for name in tree.maps()? {
+        if tags::repo::store::is_shared_cache(&name) {
+            continue;
+        }
+        let m = tree.manifest(&name)?;
+        found.push((m.set, name, m.scenario.map(|k| k.path)));
+    }
+    found.sort_by_key(|(set, name, _)| tags::repo::store::extraction_key(*set, name));
+    Ok(found
+        .into_iter()
+        .map(|(set, map, scenario)| BaseMap {
+            map,
+            set: set.name().to_owned(),
+            scenario,
+        })
+        .collect())
+}
+
 /// The tree at `roots.tree`, which must hold `base`.
 pub fn open_tree(roots: &Roots, base: &str) -> Result<TagRepo, ProjectError> {
     if !roots.tree.join("repo.txt").is_file() {
@@ -693,9 +734,18 @@ pub fn open_tree(roots: &Roots, base: &str) -> Result<TagRepo, ProjectError> {
     }
     let top = TagRepo::open(&roots.tree)?;
     if !top.has_manifest(base) {
+        let held: Vec<String> = base_maps(roots)
+            .map(|b| b.into_iter().map(|m| m.map).collect())
+            .unwrap_or_default();
         return Err(invalid(format!(
-            "the tree at {} has no map {base}: extract it (workspace.extract with maps [{base}])",
-            roots.tree.display()
+            "the tree at {} has no map {base} (it holds {}): extract it (workspace.extract with \
+             maps [{base}]; the Map Pack's maps need the Map Pack found or open)",
+            roots.tree.display(),
+            if held.is_empty() {
+                "none".to_owned()
+            } else {
+                held.join(", ")
+            }
         )));
     }
     Ok(top)

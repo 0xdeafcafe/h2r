@@ -35,7 +35,7 @@ fn frame(ops: Vec<FrameOp>) -> Frame {
     let mut b = SceneBuilder::default();
     b.begin(SceneId::default());
     let scene = b.seal(Stamp::default()).expect("a scene");
-    Frame { scene, ops, present: Present::Guest { image: None, reference: false }, readback: None }
+    Frame { scene, ops, present: Present::Guest { image: None, reference: false }, readback: None, observe: None }
 }
 
 fn clear(rgba: [f32; 4]) -> FrameOp {
@@ -295,7 +295,7 @@ mod object_shadows {
                 },
             ];
             let present = Present::Guest { image: None, reference: false };
-            let mut f = Frame { scene: scene(epoch, casters), ops, present, readback: None };
+            let mut f = Frame { scene: scene(epoch, casters), ops, present, readback: None, observe: None };
             renderer.capture_frame(&mut f, (640, 480)).report
         };
 
@@ -311,4 +311,68 @@ mod object_shadows {
         sun_casters::set_models(epoch, None);
         sun_casters::set_world(epoch, None);
     }
+}
+
+/// What a recorder is told of a walk, as text, plus the snapshots it reads.
+struct Log {
+    lines: Arc<Mutex<Vec<String>>>,
+    snaps: Arc<Mutex<Vec<(usize, (u32, u32), [u8; 4])>>>,
+}
+
+impl native_render::frame_graph::WalkObserver for Log {
+    fn recording(&self) -> bool {
+        true
+    }
+    fn pass(&mut self, colour: TargetRef, depth: TargetRef) {
+        self.lines.lock().unwrap().push(format!("pass {colour:?} {depth:?}"));
+    }
+    fn slot(&mut self, view: u8, slot: &'static str) {
+        self.lines.lock().unwrap().push(format!("slot {view} {slot}"));
+    }
+    fn stage(&mut self, name: &'static str) {
+        self.lines.lock().unwrap().push(format!("stage {name}"));
+    }
+    fn draw(&mut self, draw: &native_render::frame_graph::DrawNote) {
+        assert_eq!(draw.stage, "probe");
+        assert_eq!(draw.constants.as_ref().map(|c| c.len()), Some(native_render::program::VIEW_CONSTANTS));
+        self.lines.lock().unwrap().push("draw".into());
+    }
+    fn clear(&mut self) {
+        self.lines.lock().unwrap().push("clear".into());
+    }
+    fn copy(&mut self, from: TargetRef, to: TargetRef) {
+        self.lines.lock().unwrap().push(format!("copy {from:?} {to:?}"));
+    }
+    fn snapshot(&mut self, index: usize, read: &mut dyn FnMut() -> Result<native_render::frame_graph::Snapshot, String>) {
+        let image = read().expect("the pass's colour reads back");
+        self.snaps.lock().unwrap().push((index, image.size, [image.rgba[0], image.rgba[1], image.rgba[2], image.rgba[3]]));
+    }
+    fn complete(self: Box<Self>, report: &native_render::frame_graph::FrameReport, _scene_hash: u64) {
+        self.lines.lock().unwrap().push(format!("complete {}", report.stages));
+    }
+}
+
+#[test]
+fn an_observer_is_told_each_pass_stage_clear_and_snapshot_in_order() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let snaps = Arc::new(Mutex::new(Vec::new()));
+    let at = SlotAt { slot: Slot::Outside, view: 0 };
+    // The frame's opening clear, its own clear and a stage are one pass on
+    // the scene's targets.
+    let mut f = frame(vec![
+        clear([0.0, 1.0, 0.0, 1.0]),
+        FrameOp::Stage { slot: at, stage: Box::new(Probe { seen, only: None }) },
+    ]);
+    let (l, s) = (Arc::clone(&lines), Arc::clone(&snaps));
+    f.observe = Some(Box::new(move |_, _| Box::new(Log { lines: l, snaps: s })));
+    renderer.capture_frame(&mut f, (640, 480));
+    assert_eq!(
+        *lines.lock().unwrap(),
+        ["pass SceneColour SceneDepth", "clear", "clear", "slot 0 outside", "stage probe", "complete 1"]
+    );
+    assert_eq!(*snaps.lock().unwrap(), [(0, (640, 480), [0, 255, 0, 255])]);
+    assert!(f.observe.is_none(), "the first draw takes the observer");
 }

@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
+        "//crates/rewrites/sim-core:sim-core",
         "//crates/rewrites/sim-world:sim-world",
     ],
 )
@@ -58,6 +59,7 @@ workspace_test(
     deps = [
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
+        "//crates/rewrites/sim-core:sim-core",
         "//crates/rewrites/sim-world:sim-world",
     ],
 )

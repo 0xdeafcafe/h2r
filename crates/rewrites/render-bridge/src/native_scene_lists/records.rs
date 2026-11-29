@@ -132,7 +132,10 @@ fn plan_append(
 
     let model = args(4)?;
     if model == NONE || args(0)? & (1 << 12) != 0 {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::RecordModel {
+            model,
+            flags: args(0)?,
+        }));
     }
     let model_data = tag(m, ptr(m, TAGS)?, model)?;
     let section_index = section & 0x1ff;
@@ -147,11 +150,11 @@ fn plan_append(
     }
     let lighting = args(0x10)?;
     let placement = selector & 0x7ff;
-    let light_class = light_class(m, placement, lighting)?;
+    let light_class = light_class(m, &mut out, model, placement, lighting)?;
     let vis = ptr(m, CURRENT_VIS)?;
     let kind = m.u32(at(vis, VIEW_KIND)?)?;
     if !matches!((vis, kind), (MAIN_VIS, 0) | (LIGHT_VIS, 1 | 2)) {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::View { vis, kind }));
     }
 
     let address = at(RENDER_RECORDS, count * RENDER_RECORD_SIZE)?;
@@ -242,23 +245,62 @@ fn put(row: &mut [u8], off: usize, value: u32) {
 
 fn quantize(value: f32, integer: impl FnOnce(f32) -> f32) -> Result<u8> {
     if !value.is_finite() || value >= i32::MAX as f32 || value < i32::MIN as f32 {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::Quantize {
+            bits: value.to_bits(),
+        }));
     }
     Ok(integer(value).clamp(0.0, 255.0) as u8)
 }
 
-fn light_class(m: &dyn GuestMemory, placement: u32, lighting: u32) -> Result<u32> {
+/// The lightmap group's placement rows and the resource blocks they name
+/// (`0x0002d000`'s `edx != -1` arm).
+const GROUP_BLOCKS: u32 = 0x44;
+const GROUP_PLACEMENTS: u32 = 0x5c;
+const GROUP_BLOCK_MAP: u32 = 0x64;
+/// The size of a placement row and of a block.
+const PLACEMENT_ROW: u32 = 12;
+const BLOCK_SIZE: u32 = 0x38;
+
+/// The record's lighting class (`0x0002d000`): 1 for a model lit by its
+/// own lightmap placement, 2 for the structure's lightmap instance or an
+/// object with the default lighting, 3 for everything else. The placed
+/// arm is the lightmap group's row for the placement: it lights the model
+/// when the row names this model's tag identity (`+8` of the tag data)
+/// and the block it maps to is resident (`0x0012de70(block + 0xc, 3)`,
+/// whose stamp joins `out`); any other row is lit like an unplaced one.
+fn light_class(
+    m: &dyn GuestMemory,
+    out: &mut Output,
+    model: u32,
+    placement: u32,
+    lighting: u32,
+) -> Result<u32> {
     let lightmap = m.u32(LIGHTMAP)?;
     if lightmap != 0 && m.i32(at(lightmap, 0x80)?)? > 0 {
         let bsp = m.u32(ACTIVE_BSP)?;
         if bsp != 0 {
             let group = ptr(m, at(lightmap, 0x84)?)?;
             if m.u32(at(group, 0x1c)?)? != NONE && m.u32(at(group, 4)?)? == m.u32(at(bsp, 8)?)? {
-                return if placement == 0x7ff {
-                    Ok(2)
-                } else {
-                    Err(Refusal::Unsupported)
-                };
+                if placement == 0x7ff {
+                    return Ok(2);
+                }
+                let row = at(
+                    ptr(m, at(group, GROUP_PLACEMENTS)?)?,
+                    placement * PLACEMENT_ROW,
+                )?;
+                let identity = m.u32(at(tag(m, ptr(m, TAGS)?, model)?, 8)?)?;
+                if identity != m.u32(at(row, 8)?)? {
+                    return Ok(3);
+                }
+                let map = at(
+                    ptr(m, at(group, GROUP_BLOCK_MAP)?)?,
+                    placement * PLACEMENT_ROW,
+                )?;
+                let block = u32::from(m.u16(at(map, 2)?)?);
+                let block = at(ptr(m, at(group, GROUP_BLOCKS)?)?, block * BLOCK_SIZE + 0xc)?;
+                let (resident, writes) = setup::touch_resource(m, block)?;
+                out.writes.extend(writes.writes);
+                return Ok(if resident { 1 } else { 3 });
             }
         }
     }
@@ -339,7 +381,9 @@ fn projected_rect(
     let depth = project(2)? * m.f32(0x0045_dbcc)?;
     let near = m.f32(0x0045_dc7c)?;
     if radius < 0.0 || ![radius, depth, near].into_iter().all(f32::is_finite) {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::Rect {
+            values: [radius.to_bits(), depth.to_bits(), near.to_bits()],
+        }));
     }
     if depth + radius <= near {
         return Ok([max, min, max, min]);
@@ -390,7 +434,7 @@ fn projected_rect(
     if limits.into_iter().all(f32::is_finite) {
         Ok(limits)
     } else {
-        Err(Refusal::Unsupported)
+        Err(Refusal::Unsupported(UnsupportedRefusal::RectLimits))
     }
 }
 
@@ -403,6 +447,87 @@ mod tests {
         assert_eq!(quantize(34.8, f32::floor), Ok(34));
         assert_eq!(quantize(-1.0, f32::trunc), Ok(0));
         assert_eq!(quantize(256.0, f32::floor), Ok(255));
-        assert_eq!(quantize(f32::NAN, f32::floor), Err(Refusal::Unsupported));
+        assert_eq!(
+            quantize(f32::NAN, f32::floor),
+            Err(Refusal::Unsupported(UnsupportedRefusal::Quantize {
+                bits: f32::NAN.to_bits()
+            }))
+        );
+    }
+    /// A lightmap group at `GROUP` that matches the active structure, one
+    /// placed model (`PLACEMENT`, tag `MODEL`) and a resident block.
+    fn placed() -> guest_layout::testing::FakeGuest {
+        use guest_layout::testing::FakeGuest;
+        const TABLE: u32 = 0x10000;
+        const DATA: u32 = 0x10800;
+        const LIGHTMAP_AT: u32 = 0x11000;
+        const GROUP: u32 = 0x11100;
+        const BSP: u32 = 0x11200;
+        const ROWS: u32 = 0x11300;
+        const MAP: u32 = 0x11400;
+        const BLOCKS: u32 = 0x11500;
+        const CACHE: u32 = 0x12000;
+        const POOL: u32 = 0x12100;
+        const SLOTS: u32 = 0x12200;
+        let block = BLOCKS + 2 * BLOCK_SIZE;
+        let resource = block + 0xc;
+        let mut mem = FakeGuest::new();
+        mem.put_u32(TAGS, TABLE)
+            .put_u32(TABLE + 0x30 * 16 + 4, 0x0030_0000 | 0x30)
+            .put_u32(TABLE + 0x30 * 16 + 8, DATA)
+            .put_u32(DATA + 8, 0xabcd)
+            .put_u32(LIGHTMAP, LIGHTMAP_AT)
+            .put_u32(LIGHTMAP_AT + 0x80, 1)
+            .put_u32(LIGHTMAP_AT + 0x84, GROUP)
+            .put_u32(ACTIVE_BSP, BSP)
+            .put_u32(BSP + 8, 7)
+            .put_u32(GROUP + 4, 7)
+            .put_u32(GROUP + 0x1c, 0)
+            .put_u32(GROUP + GROUP_PLACEMENTS, ROWS)
+            .put_u32(ROWS + 3 * PLACEMENT_ROW + 8, 0xabcd)
+            .put_u32(GROUP + GROUP_BLOCK_MAP, MAP)
+            .put_u16(MAP + 3 * PLACEMENT_ROW + 2, 2)
+            .put_u32(GROUP + GROUP_BLOCKS, BLOCKS)
+            .put_u8(resource + 0x1e, 1)
+            .put_u16(resource + 0x20, 1)
+            .put_u32(0x004e_649c, CACHE)
+            .put_u32(CACHE + 0x64, POOL)
+            .put_u32(CACHE + 0x38, 324)
+            .put_u32(POOL + 0x24, 0x18)
+            .put_u32(POOL + 0x38, 2)
+            .put_u32(POOL + 0x44, SLOTS);
+        mem
+    }
+
+    const PLACED_MODEL: u32 = 0x0030_0030;
+
+    #[test]
+    fn a_model_in_its_placements_resident_block_is_lightmapped() {
+        let mem = placed();
+        let mut out = Output::default();
+        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0), Ok(1));
+        assert!(!out.writes.is_empty(), "the block's cache stamp is written");
+    }
+
+    #[test]
+    fn a_placement_without_the_model_or_a_resident_block_is_lit_dynamically() {
+        let mut out = Output::default();
+        let mut other = placed();
+        other.put_u32(0x11300 + 3 * PLACEMENT_ROW + 8, 0x1234);
+        assert_eq!(light_class(&other, &mut out, PLACED_MODEL, 3, 0), Ok(3));
+        let mut unloaded = placed();
+        let resource = 0x11500 + 2 * BLOCK_SIZE + 0xc;
+        unloaded.put_u8(resource + 0x1e, 0);
+        assert_eq!(light_class(&unloaded, &mut out, PLACED_MODEL, 3, 0), Ok(3));
+        assert!(out.writes.is_empty());
+    }
+
+    #[test]
+    fn the_structures_own_instance_is_class_two() {
+        let mut out = Output::default();
+        assert_eq!(
+            light_class(&placed(), &mut out, PLACED_MODEL, 0x7ff, 0),
+            Ok(2)
+        );
     }
 }

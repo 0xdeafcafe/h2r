@@ -228,12 +228,44 @@ pub struct FogQuad {
 /// is not above 0 (`0x00026713`); the setup has just written that, so the
 /// depth is the clip far.
 pub fn quad(mem: &dyn GuestMemory, mxcsr: u32, x87_control: u16, rect_at: u32) -> Result<FogQuad, Error> {
-    let colour = colour(mem, x87_control)?;
-    let depth = mem.u32(global::CLIP_FAR)?;
+    quad_in(mem, mxcsr, x87_control, read_rect(mem, rect_at)?)
+}
+
+/// The fan's rectangle `0x00034420` makes when its caller passes none
+/// (`0x00034438`..`0x00034510`, `h2 disasm 0x34420 80`): left, right,
+/// top, bottom as f32 bits. The whole target (`0` to `[0x0045dd80]`,
+/// `0` to `[0x0045dd7c]`) when the view's target `[0x004858b8]` is the
+/// target the frame's copy selects (`0x14` when `[0x004b57c0]` is set and
+/// its byte `+0xd` clear, else `0x12` when `[0x004b5690]` is set and its
+/// byte `+0xd` clear, else -1) and `[0x00485607]` is set; else the
+/// window's words `0x0048564a`, `0x0048564e`, `0x00485648`, `0x0048564c`
+/// (`i16`) converted to f32.
+pub fn fan_rect(mem: &dyn GuestMemory) -> Result<[u32; 4], MemFault> {
+    let mut target = u32::MAX;
+    if mem.u32(0x004b_57c0)? != 0 && mem.u8(0x004b_57cd)? == 0 {
+        target = 0x14;
+    } else if mem.u32(0x004b_5690)? != 0 && mem.u8(0x004b_569d)? == 0 {
+        target = 0x12;
+    }
+    if mem.u32(global::TARGET)? == target && mem.u8(0x0048_5607)? != 0 {
+        return Ok([0, mem.u32(0x0045_dd80)?, 0, mem.u32(0x0045_dd7c)?]);
+    }
+    let word = |at: u32| -> Result<u32, MemFault> { Ok((mem.u16(at)? as i16 as f32).to_bits()) };
+    Ok([word(0x0048_564a)?, word(0x0048_564e)?, word(0x0048_5648)?, word(0x0048_564c)?])
+}
+
+fn read_rect(mem: &dyn GuestMemory, rect_at: u32) -> Result<[u32; 4], MemFault> {
     let mut rect = [0; 4];
     for (i, r) in rect.iter_mut().enumerate() {
         *r = mem.u32(rect_at.wrapping_add(4 * i as u32))?;
     }
+    Ok(rect)
+}
+
+/// [`quad`] for a rectangle already made ([`fan_rect`]).
+pub fn quad_in(mem: &dyn GuestMemory, mxcsr: u32, x87_control: u16, rect: [u32; 4]) -> Result<FogQuad, Error> {
+    let colour = colour(mem, x87_control)?;
+    let depth = mem.u32(global::CLIP_FAR)?;
     let one = mem.u32(screen_grid::constant::ONE)?;
     let mut sse = Sse { mxcsr };
     let mut positions = [[0; 4]; 4];
@@ -374,6 +406,12 @@ fn plane(mem: &dyn GuestMemory, sse: &mut Sse, start: u32, end: u32) -> Result<[
 ///
 /// `mem` takes the plate's depth write when it is asked and returns true.
 pub fn other(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, rect_at: u32) -> Result<Other, Error> {
+    let rect = read_rect(&*mem, rect_at)?;
+    other_in(mem, mxcsr, x87_control, rect)
+}
+
+/// [`other`] for a rectangle already made ([`fan_rect`]).
+pub fn other_in(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, rect: [u32; 4]) -> Result<Other, Error> {
     use crate::planar_fog::other as o;
     let mut sse = Sse { mxcsr };
     let zero = mem.u32(global::ZERO)?;
@@ -383,7 +421,7 @@ pub fn other(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, rect_at: u
         if let Some(p) = crate::fog_fans::weather_plate_placement(mem, mxcsr, x87_control, &args)? {
             // 0x00026515: AL 1, the corners at the plate's depth word.
             let depth = crate::fog_fans::callback_depth(mem)?;
-            let (rect, positions, coordinates) = other_corners(&*mem, &mut sse, rect_at, depth)?;
+            let (rect, positions, coordinates) = other_corners(&*mem, &mut sse, rect, depth)?;
             return Ok(Other::Plate(OtherQuad { combiner: p.combiner, depth, rect, positions, coordinates, depth_test: !p.z_off }));
         }
     }
@@ -427,7 +465,7 @@ pub fn other(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, rect_at: u
         pack(fog)?,
     );
     let depth = mem.u32(global::CLIP_FAR)?;
-    let (rect, positions, coordinates) = other_corners(mem, &mut sse, rect_at, depth)?;
+    let (rect, positions, coordinates) = other_corners(mem, &mut sse, rect, depth)?;
     let depth_test = mem.u8(o::NO_DEPTH_TEST)? == 0;
     Ok(Other::Quad(OtherQuad { combiner, depth, rect, positions, coordinates, depth_test }))
 }
@@ -435,13 +473,9 @@ pub fn other(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, rect_at: u
 /// The other setup's fan corners (`0x00026710`) at `depth`: positions at
 /// the depth, attributes 1 and 4 the rectangle's lerp, 2 and 3 the planes.
 #[allow(clippy::type_complexity)]
-fn other_corners(mem: &dyn GuestMemory, sse: &mut Sse, rect_at: u32, depth: u32) -> Result<([u32; 4], [[u32; 4]; 4], [[[u32; 4]; 4]; 4]), Error> {
+fn other_corners(mem: &dyn GuestMemory, sse: &mut Sse, rect: [u32; 4], depth: u32) -> Result<([u32; 4], [[u32; 4]; 4], [[[u32; 4]; 4]; 4]), Error> {
     use crate::planar_fog::other as o;
     let one = mem.u32(screen_grid::constant::ONE)?;
-    let mut rect = [0; 4];
-    for (i, r) in rect.iter_mut().enumerate() {
-        *r = mem.u32(rect_at.wrapping_add(4 * i as u32))?;
-    }
     let near = plane(mem, sse, o::NEAR_START, o::NEAR_END)?;
     let far = plane(mem, sse, o::FAR_START, o::FAR_END)?;
     let (mut positions, mut coordinates) = ([[0; 4]; 4], [[[0; 4]; 4]; 4]);
@@ -554,6 +588,41 @@ mod tests {
         assert!(q.positions.iter().all(|p| f32::from_bits(p[3]) == 16_777_215.0));
         assert!(q.positions.iter().all(|p| p[2] == q.positions[0][2]));
         assert_eq!(q.combiner[word::CONSTANT0], q.colour);
+    }
+
+    #[test]
+    fn the_fan_makes_the_window_rectangle_or_the_whole_target() {
+        let mut m = mem();
+        let f = |m: &mut FlatMemory, a: u32, v: f32| m.set_f32(a, v).unwrap();
+        f(&mut m, 0x0045_dd80, 640.0);
+        f(&mut m, 0x0045_dd7c, 480.0);
+        // The window's words: 0x4a left, 0x4e right, 0x48 top, 0x4c bottom.
+        for (at, v) in [(0x0048_564a, 10u16), (0x0048_564e, 330), (0x0048_5648, 20), (0x0048_564c, 260)] {
+            m.set_u16(at, v).unwrap();
+        }
+        let window = [10.0f32, 330.0, 20.0, 260.0].map(f32::to_bits);
+        assert_eq!(fan_rect(&m).unwrap(), window);
+        // The view's target is the copy's (`0x14`) and the byte is set.
+        m.set_u32(0x004b_57c0, 1).unwrap();
+        m.set_u32(global::TARGET, 0x14).unwrap();
+        assert_eq!(fan_rect(&m).unwrap(), window, "the byte `[0x00485607]` is clear");
+        m.set_u8(0x0048_5607, 1).unwrap();
+        assert_eq!(fan_rect(&m).unwrap(), [0.0f32, 640.0, 0.0, 480.0].map(f32::to_bits));
+        // The copy's byte `+0xd` set falls to the next target.
+        m.set_u8(0x004b_57cd, 1).unwrap();
+        assert_eq!(fan_rect(&m).unwrap(), window);
+    }
+
+    #[test]
+    fn a_rectangle_made_gives_the_quad_a_rectangle_read_gives() {
+        let mut m = mem();
+        let rect_at = 0x0050_0000;
+        let rect = [0.0f32, 640.0, 0.0, 480.0];
+        for (i, v) in rect.into_iter().enumerate() {
+            m.set_f32(rect_at + 4 * i as u32, v).unwrap();
+        }
+        let read = quad(&m, MXCSR, CONTROL, rect_at).unwrap();
+        assert_eq!(quad_in(&m, MXCSR, CONTROL, rect.map(f32::to_bits)).unwrap(), read);
     }
 
     fn other_mem() -> FlatMemory {

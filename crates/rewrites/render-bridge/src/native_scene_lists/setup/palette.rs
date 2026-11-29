@@ -59,8 +59,12 @@ pub(super) fn reserve(m: &mut Staged<'_>, count: u32) -> Result<Option<u32>> {
 }
 
 pub(super) fn section_addr(m: &dyn GuestMemory, model: u32, index: u32) -> Result<u32> {
-    if index >= m.u32(at(model, 0x24)?)? {
-        return Err(Refusal::ObjectModel);
+    let count = m.u32(at(model, 0x24)?)?;
+    if index >= count {
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::SectionIndex {
+            index,
+            count,
+        }));
     }
     at(ptr(m, at(model, 0x28)?)?, index * 0x5c)
 }
@@ -75,11 +79,15 @@ pub(in crate::native_scene_lists) fn blend_group(
     lod: u8,
 ) -> Result<(u32, u32)> {
     if lod > 5 {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::BlendLod { lod }));
     }
     let index = m.u8(at(model, 0x3c + u32::from(lod))?)?;
-    if index > i8::MAX as u8 || u32::from(index) >= m.u32(at(model, 0x34)?)? {
-        return Err(Refusal::ObjectModel);
+    let count = m.u32(at(model, 0x34)?)?;
+    if index > i8::MAX as u8 || u32::from(index) >= count {
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::BlendGroup {
+            index,
+            count,
+        }));
     }
     let group = at(ptr(m, at(model, 0x38)?)?, u32::from(index) * 12)?;
     Ok((m.u32(at(group, 4)?)?, m.u32(at(group, 8)?)?))

@@ -1,33 +1,31 @@
 //! Tick phase 5, `0x20b660` (`periodic_sound_walk` in the driver's
-//! table), in Rust: on a local game, every `round((i16) [T+2] *
-//! [0x45e028])` ticks, each `snd!` tag whose class keeps a history counts
-//! its 5-bit history counter down by one. With the tag iterator
-//! `0x122c70` (and `tag_group_find` `0x122d00`, already
-//! [`guest_layout::tags::tag_group_find`]) and the history lookup
-//! `0x219430` ported with it, the phase calls nothing in the guest.
+//! table): on a local game, every `round((i16) [T+2] * [0x45e028])` ticks,
+//! each `snd!` tag whose class keeps a history counts its 5-bit history
+//! counter down by one. The system is [`sim_sound::history`]
+//! (docs/engine/sim-world.md, "The phase stores"); this module is
+//! its import and scatter. The phase calls nothing in the guest.
 //!
-//! The guest body, whole (`0x20b660..0x20b925`). `T` is the game time
+//! The guest body (`0x20b660..0x20b925`). `T` is the game time
 //! `[0x510c54]`, `E` `[0x4e6948]`, `S` `[0x4e034c]`, `X` the tag entries
 //! `[0x4e3b44]` (16 bytes a tag, `+8` its data):
 //!
-//! | Step | Guest |
+//! | Step | Here |
 //! |---|---|
-//! | 1 | `period` = the low 16 bits of `fistp((f32) (i16) [T+2] * [0x45e028])`, nearest even |
-//! | 2 | `[E+8]` not 1, or `[T+8] % period` not 0 (`idiv`): return |
-//! | 3 | each `snd!` tag (`0x122c70`, the iterator on the frame): its data `d`, the globals tag `g` = `X[[S+0xc4] + 4]` (`[S+0xc0]` 0: the tag at `[4]`) |
-//! | 4 | class row `[g+4] + 0x5c * (i8) d[2]`: its `+0xa` bit 5 clear, or `d[0xa]` not 1: next |
-//! | 5 | `r` = `0x219430(range, d)`, `range` = `[[0x51ebd4] + 0x24] + 12 * (i16) d[8]`; -1: next |
-//! | 6 | `b` = bits(`n`) + `n` + `r`, `n` = `(i16) range[0xa]`, bits(n) = 1 for `n` (unsigned) at most 2, else one more than the shifts that take `n - 1` to 1 |
-//! | 7 | the 5-bit counter at bits `b..b+5` of `[0x51e9ec]` falls by one unless it is 0, written back bit by bit |
+//! | 1, 2 | the gate (`T+2`, `T+8`, `[0x45e028]`, `E+8`) read into [`Gate`]; [`history::due`] |
+//! | 3 to 6 | the import: each `snd!` tag (`0x122c70`) whose class row `[g+4] + 0x5c * (i8) d[2]` has `+0xa` bit 5 set, with `d[0xa]` 1 and a last entry (`0x219430`), names its counter's bit position ([`history::position`]) |
+//! | 7 | the 5 bits at each position are the store's cells; [`History::decay`]; the cells are written back to `[0x51e9ec]` |
 //!
-//! `period` 0 (or the `idiv` overflow) is the guest's divide fault: a
-//! named panic here.
+//! A period of 0 on a local game is the guest's divide fault: a named
+//! panic in the system.
 
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::tags::{self, GroupTag};
+use sim_sound::history::{self, Gate, HISTORY, History};
 
-use super::fpu::fistp_f32 as fistp;
+pub use sim_sound::history::bits_for;
+
+pub use super::fpu::fistp_f32 as fistp;
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0020_b660;
@@ -93,7 +91,7 @@ pub fn tag_next(m: &dyn GuestMemory, it: &mut TagIter) -> Result<u32, MemFault> 
             if hit {
                 let tag = m.u32(entry.wrapping_add(4))?;
                 it.found = tag;
-                return Ok(m.u32(entry.wrapping_add(4))?);
+                return Ok(tag);
             }
         }
         let index = m.u32(INDEX)?;
@@ -133,20 +131,6 @@ pub fn history_last(m: &dyn GuestMemory, range: u32, d: u32) -> Result<u32, MemF
     })
 }
 
-/// Step 6's bit count for `n` permutations.
-pub fn bits_for(n: i32) -> i32 {
-    if n as u32 <= 1 {
-        return 1;
-    }
-    let mut d = (n as u32).wrapping_sub(1);
-    let mut c = 0;
-    while d != 1 {
-        d >>= 1;
-        c += 1;
-    }
-    c + 1
-}
-
 fn bit(m: &dyn GuestMemory, base: u32, b: i32) -> Result<bool, MemFault> {
     let word = base.wrapping_add(((b >> 5) as u32).wrapping_mul(4));
     Ok(m.u32(word)? & (1u32 << (b & 31)) != 0)
@@ -159,41 +143,30 @@ fn set_bit(m: &mut dyn GuestMemory, base: u32, b: i32, on: bool) -> Result<(), M
     m.set_u32(word, if on { w | mask } else { w & !mask })
 }
 
-/// The phase on `m`. A fault is the guest's own.
-pub fn step(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+/// Steps 1 and 2's inputs.
+pub fn read_gate(m: &dyn GuestMemory) -> Result<Gate, MemFault> {
     let t = m.u32(TIME)?;
     let rate = m.u16(t.wrapping_add(2))? as i16;
-    let period = fistp(f32::from(rate) * m.f32(PERIOD)?) as i16;
+    let scale = m.f32(PERIOD)?;
     let e = m.u32(ENGINE)?;
-    if m.u32(e.wrapping_add(8))? != 1 {
-        return Ok(());
-    }
+    let local = m.u32(e.wrapping_add(8))? == 1;
     let tick = m.i32(t.wrapping_add(8))?;
-    let Some(left) = tick.checked_rem(i32::from(period)) else {
-        panic!("periodic_sound_walk 0x20b660: idiv of tick {tick} by period {period} faults");
-    };
-    if left != 0 {
-        return Ok(());
-    }
-    let mut it = TagIter {
-        found: 0,
-        next: 0,
-        group: SOUND,
-    };
-    let mut tag = tag_next(m, &mut it)?;
-    while tag != u32::MAX {
-        decay(m, tag)?;
-        tag = tag_next(m, &mut it)?;
-    }
-    Ok(())
+    Ok(Gate {
+        rate,
+        scale,
+        tick,
+        local,
+    })
 }
 
-/// Steps 3 to 7 for one sound tag.
-fn decay(m: &mut dyn GuestMemory, tag: u32) -> Result<(), MemFault> {
+/// Steps 3 to 6 for one sound tag: its counter's bit position, or `None`
+/// when its class keeps no history, `d[0xa]` is not 1, or it has no last
+/// entry.
+fn target(m: &dyn GuestMemory, tag: u32) -> Result<Option<i32>, MemFault> {
     let entries = m.u32(ENTRIES)?;
     let d = m.u32(entries.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))?;
     if !class_keeps_history(m, entries, d)? || m.u8(d.wrapping_add(0xa))? != 1 {
-        return Ok(());
+        return Ok(None);
     }
     let row = i32::from(m.u16(d.wrapping_add(8))? as i16).wrapping_mul(3);
     let range = m
@@ -201,31 +174,55 @@ fn decay(m: &mut dyn GuestMemory, tag: u32) -> Result<(), MemFault> {
         .wrapping_add((row as u32).wrapping_mul(4));
     let r = history_last(m, range, d)?;
     if r == u32::MAX {
+        return Ok(None);
+    }
+    let n = m.u16(range.wrapping_add(0xa))? as i16;
+    Ok(Some(history::position(n, r)))
+}
+
+/// The import: the counters' positions, in the tags' order.
+pub fn targets(m: &dyn GuestMemory) -> Result<Vec<i32>, MemFault> {
+    let mut it = TagIter {
+        found: 0,
+        next: 0,
+        group: SOUND,
+    };
+    let mut out = Vec::new();
+    let mut tag = tag_next(m, &mut it)?;
+    while tag != u32::MAX {
+        out.extend(target(m, tag)?);
+        tag = tag_next(m, &mut it)?;
+    }
+    Ok(out)
+}
+
+/// The phase on `m` and the store `history`. A fault is the guest's own.
+pub fn step(m: &mut dyn GuestMemory, h: &mut History) -> Result<(), MemFault> {
+    if !history::due(&read_gate(m)?) {
         return Ok(());
     }
-    let n = i32::from(m.u16(range.wrapping_add(0xa))? as i16);
-    let b = i32::from(bits_for(n) as i16)
-        .wrapping_add(n)
-        .wrapping_add(r as i32);
+    let targets = targets(m)?;
     let base = m.u32(BITS)?;
-    let mut v = 0i32;
-    for k in 0..5 {
-        if bit(m, base, b.wrapping_add(k))? {
-            v |= 1 << k;
+    h.cells.clear();
+    for &pos in &targets {
+        for k in 0..history::COUNTER_BITS {
+            let b = pos.wrapping_add(k);
+            h.set(b, bit(m, base, b)?);
         }
     }
-    if v > 0 {
-        v -= 1;
-    }
-    for k in 0..5 {
-        set_bit(m, base, b.wrapping_add(k), v & (1 << k) != 0)?;
+    h.decay(&targets);
+    for (&b, &on) in &h.cells {
+        set_bit(m, base, b, on)?;
     }
     Ok(())
 }
 
 /// The phase in the driver.
 pub async fn run(cx: &Cx, _reserve: u32, _record: u32) -> Result<(), EntryError> {
-    cx.write(|m| step(m))?;
+    let mut h = std::mem::take(&mut *history::lock(&HISTORY));
+    let r = cx.write(|m| step(m, &mut h));
+    *history::lock(&HISTORY) = h;
+    r?;
     Ok(())
 }
 
@@ -314,19 +311,18 @@ pub(crate) mod tests {
             .sum()
     }
 
-    #[test]
-    fn the_bit_count_is_a_ceiling_log() {
-        assert_eq!(
-            [0, 1, 2, 3, 4, 5, 8, 9, -1].map(bits_for),
-            [1, 1, 1, 2, 2, 3, 3, 4, 32]
-        );
+    fn run_step(g: &mut FakeGuest) -> History {
+        let mut h = History::default();
+        step(g, &mut h).unwrap();
+        h
     }
 
     #[test]
-    fn the_counter_falls_on_the_period() {
+    fn the_counter_is_imported_decayed_and_scattered() {
         let (mut g, b) = guest(60, 3, 2, 0b10110);
-        step(&mut g).unwrap();
+        let h = run_step(&mut g);
         assert_eq!(counter(&g, b), 0b10101);
+        assert_eq!(h.counter(b), 0b10101, "the store holds what the walk left");
         assert_eq!(
             bit(&g, HIST, b - 1).unwrap(),
             false,
@@ -337,21 +333,22 @@ pub(crate) mod tests {
     #[test]
     fn zero_stays_and_off_period_waits() {
         let (mut g, b) = guest(60, 9, 0, 0);
-        step(&mut g).unwrap();
+        run_step(&mut g);
         assert_eq!(counter(&g, b), 0);
         let (mut g, b) = guest(61, 3, 2, 7);
-        step(&mut g).unwrap();
+        let h = run_step(&mut g);
         assert_eq!(counter(&g, b), 7);
+        assert!(h.cells.is_empty(), "an off-period tick imports nothing");
     }
 
     #[test]
     fn a_class_without_history_or_no_last_entry_is_skipped() {
         let (mut g, b) = guest(30, 3, 2, 7);
         g.put_u8(ROWS + 0x5c * 2 + 0xa, 0);
-        step(&mut g).unwrap();
+        run_step(&mut g);
         assert_eq!(counter(&g, b), 7);
         let (mut g, b) = guest(30, 3, 0xffff, 7);
-        step(&mut g).unwrap();
+        run_step(&mut g);
         assert_eq!(counter(&g, b), 7);
     }
 
@@ -359,7 +356,7 @@ pub(crate) mod tests {
     fn not_local_does_nothing() {
         let (mut g, b) = guest(30, 3, 2, 7);
         g.put_u32(E + 8, 2);
-        step(&mut g).unwrap();
+        run_step(&mut g);
         assert_eq!(counter(&g, b), 7);
     }
 
@@ -368,7 +365,7 @@ pub(crate) mod tests {
     fn a_zero_period_is_the_divide_fault() {
         let (mut g, _) = guest(30, 3, 2, 7);
         g.put_f32(PERIOD, 0.0);
-        step(&mut g).unwrap();
+        run_step(&mut g);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use map::FourCC;
 use tags::defs::{Defs, Val, decode, default_record, encode};
-use tags::repo::store::{Manifest, MapRecord};
+use tags::repo::store::{Manifest, MapRecord, MapSet};
 use tags::repo::{Body, LooseTag, Node, Region, TagKey, TagRepo, TagSource, Tree, Value};
 
 use crate::authored::{COMPLETE_FILE, GENERATED_DIR, InMemory};
@@ -15,7 +15,7 @@ use crate::edits::{Edited, Origin};
 use crate::layer::Layered;
 use crate::maps::{BaseMaps, MapSpec, Mode, NoFresh, TREE_KEY, build_maps_held, held_in};
 use crate::project::{
-    EditRef, ProjectError, ProjectFile, Roots, discover, git_checkout, levels, list_packages, load,
+    BaseMap, EditRef, ProjectError, ProjectFile, Roots, base_maps, discover, git_checkout, levels, list_packages, load,
     open_stack, wanted_layers,
 };
 use crate::project_build::{
@@ -1013,4 +1013,82 @@ fn a_shared_edit_rebuilds_only_the_levels_that_reach_the_tag() {
     write(&d.roots.workspace().join("edits/engine.yaml"), "- tag: 'jpt!:invented\\nowhere'\n  set:\n    - {path: damage_lower_bound, value: 1.0}\n");
     let third = build_levels(&d.roots, "multi", &t).unwrap();
     assert!(third.iter().all(|l| l.result.is_err()), "an edit to no tag stops both");
+}
+
+/// Map Pack maps in the tree are bases like the disc's: `base_maps` lists
+/// them after the disc's with the shared caches left out, and a package
+/// whose levels name a disc map and a Map Pack map opens each level's stack
+/// over its own map's manifest.
+#[test]
+fn a_map_pack_map_is_a_base_for_a_level_beside_a_disc_map() {
+    let d = dirs("mappack-levels", false);
+    let mut repo = TagRepo::open(&d.roots.tree).unwrap();
+    let disc = repo.manifest(BASE).unwrap();
+    for (name, set) in [
+        ("pack", MapSet::MapPack),
+        ("alpha", MapSet::MapPack),
+        ("shared", MapSet::Disc),
+        ("zulu", MapSet::Disc),
+    ] {
+        let m = Manifest {
+            map: name.into(),
+            set,
+            name: name.into(),
+            ..disc.clone()
+        };
+        repo.put_manifest(&m, &[0; 0x800]).unwrap();
+    }
+    assert_eq!(
+        base_maps(&d.roots).unwrap(),
+        [
+            BaseMap { map: BASE.into(), set: "disc".into(), scenario: Some(SCENARIO.into()) },
+            BaseMap { map: "zulu".into(), set: "disc".into(), scenario: Some(SCENARIO.into()) },
+            BaseMap { map: "alpha".into(), set: "mappack".into(), scenario: Some(SCENARIO.into()) },
+            BaseMap { map: "pack".into(), set: "mappack".into(), scenario: Some(SCENARIO.into()) },
+        ],
+        "the disc's first, the Map Pack's after, the shared cache not a level"
+    );
+    // The manifest keeps its set across a read.
+    assert_eq!(repo.manifest("pack").unwrap().set, MapSet::MapPack);
+    assert_eq!(repo.manifest(BASE).unwrap().set, MapSet::Disc);
+
+    let over_pack = format!(
+        "mode = \"fresh\"\nbase = \"pack\"\nname = \"packed\"\nscenario = '{SCENARIO}'\nkits = [\"adds\"]\n"
+    );
+    let dir = d.roots.data.join("packages/mixed");
+    package(
+        &dir,
+        "mixed",
+        Some(&spec_text("plain", "kits = [\"adds\"]\n")),
+        "[[item]]\nkind = \"map\"\nsource = \"packed.toml\"\nmaps = \"all\"\n",
+        &[("packed.toml", over_pack.as_str())],
+    );
+    let names: Vec<String> = levels(&d.roots, "mixed")
+        .unwrap()
+        .iter()
+        .map(|f| f.project.as_ref().unwrap().name.clone())
+        .collect();
+    assert_eq!(names, ["plain", "packed"]);
+    for (level, base) in [("mixed/plain", BASE), ("mixed/packed", "pack")] {
+        let f = load(&d.roots, level).unwrap();
+        assert_eq!(f.project.base, base, "{level}");
+        let mut o = open_stack(&d.roots, &f, false).unwrap();
+        let last = o.layers.last().unwrap();
+        assert_eq!((last.kind, last.name.as_str()), ("tree", base), "{level}");
+        assert!(o.stack.read(&jpt_key(A)).unwrap().is_some(), "{level}");
+    }
+    // A base nobody extracted is a named error that lists what is held.
+    let missing = d.roots.data.join("packages/missing");
+    package(
+        &missing,
+        "missing",
+        Some(
+            &spec_text("gone", "kits = [\"adds\"]\n").replace("base = \"tiny\"", "base = \"warlock\""),
+        ),
+        "",
+        &[],
+    );
+    let f = load(&d.roots, "missing").unwrap();
+    let e = open_stack(&d.roots, &f, false).err().unwrap().to_string();
+    assert!(e.contains("no map warlock") && e.contains("tiny, zulu, alpha, pack"), "{e}");
 }

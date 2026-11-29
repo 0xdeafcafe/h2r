@@ -375,3 +375,92 @@ fn the_status_reports_the_extraction_while_it_runs() {
         serde_json::Value::Null
     );
 }
+
+/// An invented Map Pack: a folder shaped like the disc's `dlc` tree, one
+/// package with its `ContentMeta.xbx` and the maps `names`.
+fn invented_pack(t: &Temp, names: &[&str]) -> PathBuf {
+    let dir = t.path("pack");
+    let package = dir.join("demos/dlc/00000001");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(package.join("ContentMeta.xbx"), b"not read here").unwrap();
+    for name in names {
+        std::fs::write(package.join(format!("{name}.map")), invented_map(name)).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn the_open_map_pack_is_extracted_with_the_disc_and_reported() {
+    let t = Temp::new("pack-open");
+    let mut app = fresh_app(&t);
+    let disc = invented_disc(&t);
+    let pack = invented_pack(&t, &["warlock", "Turf"]);
+    assert!(app.try_open_mappack(&pack));
+    let started = extract(&mut app, &disc);
+    assert_eq!(started.mappack, Some(pack.clone()));
+    assert_eq!(started.maps, ["example", "turf", "warlock"]);
+    app.wait_workspace();
+    let status = app.workspace_status();
+    assert_eq!(status["tree"]["maps"], json!(3));
+    assert_eq!(status["tree"]["mappack_maps"], json!(2));
+    assert_eq!(status["mappack"], json!(pack.display().to_string()));
+    assert_eq!(status["last"]["maps"], json!(3));
+    assert_eq!(status["stale"]["maps"], json!([]));
+    let tree = TagRepo::open(app.tags_root()).unwrap();
+    for (name, set) in [
+        ("example", MapSet::Disc),
+        ("turf", MapSet::MapPack),
+        ("warlock", MapSet::MapPack),
+    ] {
+        assert_eq!(tree.manifest(name).unwrap().set, set, "{name}");
+    }
+    // The pack's maps share the disc's tags: each tag file is stored once.
+    assert_eq!(status["last"]["tags_new"], json!(4));
+    assert_eq!(status["last"]["tags_same"], json!(8));
+    // Again: nothing to do, and the pack is the recorded one.
+    extract(&mut app, &disc);
+    app.wait_workspace();
+    assert_eq!(app.workspace_status()["last"]["maps"], json!(0));
+    // Only the pack's map, by name.
+    let again = app
+        .workspace_extract(Some(disc.clone()), Some(vec!["warlock".into()]), false, None)
+        .unwrap();
+    assert_eq!(again.maps, ["warlock"]);
+    app.wait_workspace();
+}
+
+#[test]
+fn a_map_pack_opened_after_the_first_extraction_is_taken_in_the_background() {
+    let t = Temp::new("pack-later");
+    let mut app = fresh_app(&t);
+    let disc = invented_disc(&t);
+    let started = extract(&mut app, &disc);
+    assert_eq!((started.mappack, started.maps.len()), (None, 1));
+    app.wait_workspace();
+    assert_eq!(app.workspace_status()["tree"]["mappack_maps"], json!(0));
+
+    let pack = invented_pack(&t, &["warlock"]);
+    assert!(app.try_open_mappack(&pack));
+    app.wait_workspace();
+    let status = app.workspace_status();
+    assert_eq!(status["tree"]["maps"], json!(2));
+    assert_eq!(status["tree"]["mappack_maps"], json!(1));
+    assert_eq!(status["last"]["maps"], json!(1), "only the new map");
+    assert_eq!(status["mappack"], json!(pack.display().to_string()));
+}
+
+#[test]
+fn a_map_pack_map_named_like_a_disc_map_is_refused() {
+    let t = Temp::new("pack-clash");
+    let mut app = fresh_app(&t);
+    let disc = invented_disc(&t);
+    let pack = invented_pack(&t, &["example"]);
+    assert!(app.try_open_mappack(&pack));
+    match app.workspace_extract(Some(disc), None, false, None) {
+        Err(ExtractRefusal::Params(m)) => {
+            assert!(m.contains("example.map") && m.contains("one name cannot be two maps"), "{m}")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!app.workspace_status()["has_tree"].as_bool().unwrap());
+}

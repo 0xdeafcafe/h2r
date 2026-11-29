@@ -20,7 +20,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use tags::repo::extract::{MapWork, Plan, Why};
-use tags::repo::store::PutReport;
+use tags::repo::store::{MapSet, PutReport};
 use tags::repo::store::Manifest;
 use tags::repo::TagRepo;
 use tags::schema::Schema;
@@ -44,6 +44,11 @@ pub struct Workspace {
     /// (or being extracted), recorded so a later start runs the plan
     /// against it. Saved with the layout.
     disc: Option<PathBuf>,
+    /// The Map Pack the tree is kept current with (an image or a folder),
+    /// recorded the same way. `None`: the one opened, the one beside the
+    /// disc, or the installed copy, as found at each start. Saved with the
+    /// layout.
+    mappack: Option<PathBuf>,
     /// The plan as last computed: what is stale. `None` until a plan ran.
     stale: Option<Plan>,
     /// The extraction running, or finished and not yet polled.
@@ -70,6 +75,9 @@ impl Workspace {
         if let Some(d) = &self.disc {
             out.push_str(&format!("Disc={}\n", d.display()));
         }
+        if let Some(d) = &self.mappack {
+            out.push_str(&format!("MapPack={}\n", d.display()));
+        }
         out
     }
 
@@ -89,6 +97,8 @@ impl Workspace {
                 out.root = Some(PathBuf::from(v));
             } else if let Some(v) = line.strip_prefix("Disc=").filter(|v| !v.is_empty()) {
                 out.disc = Some(PathBuf::from(v));
+            } else if let Some(v) = line.strip_prefix("MapPack=").filter(|v| !v.is_empty()) {
+                out.mappack = Some(PathBuf::from(v));
             }
         }
         out
@@ -131,6 +141,8 @@ struct Shared {
 /// An extraction running on its own thread.
 struct Job {
     pub disc: PathBuf,
+    /// Where the Map Pack's maps are read from, when it is extracted too.
+    pub mappack: Option<PathBuf>,
     pub root: PathBuf,
     shared: Arc<Mutex<Shared>>,
 }
@@ -150,6 +162,9 @@ impl Job {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Extracting {
     pub disc: PathBuf,
+    /// The Map Pack read with it (an image, a folder, or the installed
+    /// copy's content root); its maps are in `maps`.
+    pub mappack: Option<PathBuf>,
     pub root: PathBuf,
     pub maps: Vec<String>,
     pub verify: bool,
@@ -195,6 +210,8 @@ impl std::fmt::Display for ExtractRefusal {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeStats {
     pub maps: usize,
+    /// Of those, the Map Pack's.
+    pub mappack_maps: usize,
     pub tags: u32,
     pub lossy: u32,
     pub refused: u32,
@@ -214,6 +231,7 @@ fn tree_stats(root: &Path) -> Option<TreeStats> {
         ..Default::default()
     };
     for m in record.maps.values() {
+        stats.mappack_maps += usize::from(m.set == MapSet::MapPack);
         for g in m.groups.values() {
             stats.tags += g.tags;
             stats.lossy += g.lossy;
@@ -234,6 +252,8 @@ struct Source {
     path: PathBuf,
     base: u64,
     len: u64,
+    /// The disc it is on.
+    set: MapSet,
 }
 
 fn shared_file(stem: &str) -> Option<map::ResourceFile> {
@@ -277,6 +297,7 @@ fn sources(disc: &Path) -> Result<Vec<Source>, String> {
             path: p.to_path_buf(),
             base: 0,
             len,
+            set: MapSet::Disc,
         });
         Ok(())
     };
@@ -333,6 +354,7 @@ fn sources(disc: &Path) -> Result<Vec<Source>, String> {
                 path: disc.to_path_buf(),
                 base: iso.partition_offset() + u64::from(e.sector) * xiso::SECTOR,
                 len: e.size.into(),
+                set: MapSet::Disc,
             });
         }
     }
@@ -359,13 +381,15 @@ fn resolve_disc(given: Option<&Path>, workspace: &Workspace) -> Option<PathBuf> 
 /// outcome go into `shared`.
 fn extract_thread(
     disc: PathBuf,
+    pack: Vec<Source>,
     root: PathBuf,
     wanted: Option<Vec<String>>,
     verify: bool,
     shared: Arc<Mutex<Shared>>,
 ) {
     let run = || -> Result<Value, String> {
-        let all = sources(&disc)?;
+        let mut all = sources(&disc)?;
+        all.extend(pack);
         if let Some(w) = &wanted {
             for name in w {
                 if !all.iter().any(|s| &s.stem == name) {
@@ -384,13 +408,16 @@ fn extract_thread(
         }
         // The same call `h2 build` and the pre-boot step make
         // (tags::repo::compile): the stamps, the plan, the extraction.
-        let discs: Vec<tags::repo::compile::DiscMap> = maps
+        // Every map goes in, whatever is wanted: the shared caches are
+        // read for the Map Pack's maps too, and `wanted` limits the plan.
+        let discs: Vec<tags::repo::compile::DiscMap> = all
             .iter()
             .map(|s| tags::repo::compile::DiscMap {
                 stem: s.stem.clone(),
                 path: s.path.clone(),
                 base: s.base,
                 len: s.len,
+                set: s.set,
             })
             .collect();
         let mut totals = (0usize, 0usize, 0usize, 0usize, 0usize, 0u64);
@@ -518,9 +545,21 @@ impl App {
                     .to_owned(),
             )
         })?;
-        let all = sources(&disc).map_err(ExtractRefusal::Params)?;
-        let mut stems: Vec<String> = all.iter().map(|s| s.stem.clone()).collect();
-        tags::repo::store::extraction_order(&mut stems);
+        let mut all = sources(&disc).map_err(ExtractRefusal::Params)?;
+        let (pack_path, installed, pack) = self.pack_sources(&disc);
+        // One name is one map: a Map Pack map called like a disc map would
+        // take its manifest.
+        if let Some(m) = pack.iter().find(|m| all.iter().any(|s| s.stem == m.stem)) {
+            return Err(ExtractRefusal::Params(format!(
+                "{}.map is on the disc and in the Map Pack ({}): one name cannot be two maps",
+                m.stem,
+                m.path.display()
+            )));
+        }
+        all.extend(pack.iter().cloned());
+        let mut order: Vec<(MapSet, String)> = all.iter().map(|s| (s.set, s.stem.clone())).collect();
+        order.sort_by_key(|(set, stem)| tags::repo::store::extraction_key(*set, stem));
+        let stems: Vec<String> = order.into_iter().map(|(_, s)| s).collect();
         if let Some(w) = &maps {
             for name in w {
                 if !stems.contains(name) {
@@ -534,6 +573,7 @@ impl App {
         }
         let job = Job {
             disc: disc.clone(),
+            mappack: pack_path.clone(),
             root: root.clone(),
             shared: Arc::default(),
         };
@@ -541,7 +581,7 @@ impl App {
         let wanted = maps.clone();
         let spawned = std::thread::Builder::new()
             .name("tag extract".into())
-            .spawn(move || extract_thread(disc, root, wanted, verify, shared));
+            .spawn(move || extract_thread(disc, pack, root, wanted, verify, shared));
         if let Err(e) = spawned {
             return Err(ExtractRefusal::Params(format!(
                 "starting the extraction: {e}"
@@ -552,10 +592,16 @@ impl App {
             self.workspace.root = Some(job.root.clone());
         }
         self.workspace.disc = Some(job.disc.clone());
+        // A pack found (not the installed copy) is the one later starts
+        // keep the tree current with.
+        if !installed && pack_path.is_some() {
+            self.workspace.mappack = pack_path.clone();
+        }
         self.workspace.job = Some(job);
         self.workspace.sizes = None;
         Ok(Extracting {
             disc: self.workspace.disc.clone().unwrap(),
+            mappack: pack_path,
             root: self.tags_root(),
             maps: stems
                 .into_iter()
@@ -563,6 +609,61 @@ impl App {
                 .collect(),
             verify,
         })
+    }
+
+    /// The Map Pack's maps for an extraction with `disc`, and where they
+    /// are: the Map Pack open in this window, else the one recorded, else
+    /// the one with the disc (`$H2_MAPPACK_ISO`, or beside it), else the
+    /// copy the game installed under the data root. The second answer is
+    /// whether it is that installed copy (whose content root is the first).
+    /// None when no pack is found: the tree then holds the disc's maps only.
+    fn pack_sources(&self, disc: &Path) -> (Option<PathBuf>, bool, Vec<Source>) {
+        let read = |path: &Path| -> Option<Vec<Source>> {
+            let maps = editor_core::MapPack::open(path).ok()?.disc_maps().ok()?;
+            Some(
+                maps.into_iter()
+                    .map(|m| Source {
+                        stem: m.stem,
+                        path: m.path,
+                        base: m.base,
+                        len: m.len,
+                        set: m.set,
+                    })
+                    .collect(),
+            )
+        };
+        let found = self
+            .mappack
+            .as_ref()
+            .map(|p| p.path().to_owned())
+            .into_iter()
+            .chain(self.workspace.mappack.clone())
+            .chain(editor_core::mappack::near(disc));
+        for path in found {
+            if let Some(maps) = read(&path) {
+                return (Some(path), false, maps);
+            }
+        }
+        let (installed, _) = super::map_pack::list(&self.data_root());
+        let maps: Vec<Source> = installed
+            .iter()
+            .filter_map(|m| {
+                let path = m.path.clone()?;
+                let len = std::fs::metadata(&path).ok()?.len();
+                Some(Source {
+                    stem: m.map.to_ascii_lowercase(),
+                    path,
+                    base: 0,
+                    len,
+                    set: MapSet::MapPack,
+                })
+            })
+            .collect();
+        if maps.is_empty() {
+            (None, false, maps)
+        } else {
+            (Some(super::map_pack::content_root(&self.data_root())), true, maps)
+        }
     }
 
     /// Pick up a finished extraction (each frame, and between a served
@@ -618,6 +719,7 @@ impl App {
             tree_stats(&root).map(|t| {
                 json!({
                     "maps": t.maps,
+                    "mappack_maps": t.mappack_maps,
                     "tags": t.tags,
                     "lossy": t.lossy,
                     "refused": t.refused,
@@ -634,12 +736,14 @@ impl App {
             Why::Forced => "forced",
             Why::Layouts => "layouts",
             Why::Skeleton => "skeleton",
+            Why::Set => "set",
         };
         let plan_of = |p: &Plan| {
             json!({
                 "reset": p.reset,
                 "maps": p.maps.iter().map(|w| json!({
                     "map": w.map,
+                    "set": w.set.name(),
                     "why": why(&w.why),
                     "groups": w.groups.as_ref().map(|g| g.iter()
                         .map(|g| String::from_utf8_lossy(&g.0).into_owned())
@@ -652,6 +756,7 @@ impl App {
                 let s = job.shared.lock().unwrap_or_else(|e| e.into_inner());
                 let extracting = json!({
                     "disc": job.disc.display().to_string(),
+                    "mappack": job.mappack.as_ref().map(|p| p.display().to_string()),
                     "root": job.root.display().to_string(),
                     "maps_total": s.total,
                     "maps_done": s.done,
@@ -675,6 +780,7 @@ impl App {
             "has_tree": has_tree,
             "tree": tree,
             "disc": self.workspace.disc.as_ref().map(|d| d.display().to_string()),
+            "mappack": self.workspace.mappack.as_ref().map(|d| d.display().to_string()),
             "stale": stale,
             "extracting": extracting,
             "last": self.workspace.last.as_ref().map(|r| match r {

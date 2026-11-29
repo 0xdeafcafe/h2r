@@ -9,6 +9,7 @@ Part of [native-renderer.md](native-renderer.md).
 | Layer | What | Caller | Native stage |
 |---|---|---|---|
 | 16 | planar fog | `one_frame::late::draw` after lights | `native_fog` over the world's loaded BSP |
+| (before 16) | planar fog screen quad, `0x00025d50` | `one_frame::late::draw` after the sky | `native_fog_quad` ([retire-d3d-fog-quad.md](retire-d3d-fog-quad.md)) |
 | 6 | water edge blend | `one_frame::late::draw` after fog | `native_water`, inside the setup wrapper's window |
 | 15 | pool surfaces | `one_frame::late::draw` | the world's layer-15 set |
 | 18, 19 | active camouflage | `one_frame` | the object stage (`object_program_gpu`) |

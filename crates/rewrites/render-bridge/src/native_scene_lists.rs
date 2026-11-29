@@ -7,6 +7,7 @@ mod objects;
 mod object_lod;
 mod object_rows;
 mod records;
+mod refusal;
 mod setup;
 #[cfg(test)]
 mod sim_view_tests;
@@ -19,6 +20,7 @@ mod transparents;
 pub(crate) mod visibility_setup;
 pub(crate) use transparents::{bsp as transparent_bsp, display_sort_key};
 
+use refusal::{ObjectModelRefusal, UnsupportedRefusal};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -221,11 +223,11 @@ pub(crate) fn light_candidate_eligible(
 enum Refusal {
     Memory,
     Layout,
-    Unsupported,
+    Unsupported(UnsupportedRefusal),
     Residency,
     Lighting(LightingRefusal),
     Palette(PaletteRefusal),
-    ObjectModel,
+    ObjectModel(ObjectModelRefusal),
     /// The main view's part items (`0x00041040`, `setup::frame_models`)
     /// do not read for a record: a shader of a virtual group, a level
     /// table with no levels, or a record with no node matrices.
@@ -608,7 +610,9 @@ fn stack(m: &dyn GuestMemory, cpu: &CpuAbi, offset: u32) -> Result<u32> {
 fn fp_supported(cpu: &CpuAbi) -> Result<()> {
     // All SSE exceptions masked, round to nearest, gradual underflow.
     if cpu.mxcsr & !0x3f != 0x1f80 {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::FloatState {
+            mxcsr: cpu.mxcsr,
+        }));
     }
     Ok(())
 }
@@ -749,11 +753,11 @@ fn result_of(reason: Refusal) -> SceneListResult {
     match reason {
         Refusal::Memory => SceneListResult::Memory,
         Refusal::Layout => SceneListResult::Layout,
-        Refusal::Unsupported => SceneListResult::Unsupported,
+        Refusal::Unsupported(_) => SceneListResult::Unsupported,
         Refusal::Residency => SceneListResult::Residency,
         Refusal::Lighting(_) => SceneListResult::Lighting,
         Refusal::Palette(_) => SceneListResult::Palette,
-        Refusal::ObjectModel | Refusal::PartItems => SceneListResult::ObjectModel,
+        Refusal::ObjectModel(_) | Refusal::PartItems => SceneListResult::ObjectModel,
     }
 }
 

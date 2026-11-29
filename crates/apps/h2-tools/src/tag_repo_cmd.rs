@@ -11,15 +11,21 @@ use map::{FourCC, Map, ResourceFile};
 use tags::repo::catalogue::{self, Variants};
 use tags::repo::extract::MapWork;
 use tags::repo::store::{EXTRACT_FILE, PutReport};
-use tags::repo::{EXTRACT_VERSION, Layouts, MapSource, SharedFiles, TagRepo, compare, update};
+use tags::repo::{
+    EXTRACT_VERSION, Layouts, MapSet, MapSource, SharedFiles, TagRepo, compare, plan_sets, update,
+};
 use tags::schema::Schema;
 
 use crate::safe_out::{self, OutDir};
 
 const USAGE: &str = "usage:
-  h2 tags extract [disc.iso|file.map ...] --out REPO [--maps a,b] [--verify] [--update]
+  h2 tags extract [disc.iso|file.map|MAPPACK_DIR ...] --out REPO [--mappack mappack.iso|DIR] [--maps a,b] [--verify] [--update]
       every tag of every map into REPO (one file per tag, raw by hash);
       identical tags are stored once, others as variants (see the report).
+      A folder is the Halo 2 Multiplayer Map Pack (an extracted disc, or its
+      dlc folder), as is --mappack's image or folder: its maps go into the
+      same REPO after the disc's, each with its own manifest and marked
+      `mappack` in REPO/extract.toml, and read the disc's shared caches
       REPO/extract.toml records the map files, the extractor version and
       each group's layout hash; --update extracts only what moved (a new
       or changed map, a map an interrupted run did not finish, the groups
@@ -79,13 +85,15 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
     }
 }
 
-/// A map file inside an ISO or on its own: (stem, path, base, length).
+/// A map file inside an ISO or on its own: (stem, path, base, length) and
+/// the disc it is of.
 #[derive(Clone)]
 struct Source {
     stem: String,
     path: PathBuf,
     base: u64,
     len: u64,
+    set: MapSet,
 }
 
 impl Source {
@@ -121,6 +129,7 @@ fn sources(inputs: &[PathBuf]) -> Result<Vec<Source>> {
                 path: p.clone(),
                 base: 0,
                 len,
+                set: MapSet::Disc,
             });
             // Shared caches next to a lone map.
             for s in ["mainmenu", "shared", "single_player_shared"] {
@@ -132,6 +141,7 @@ fn sources(inputs: &[PathBuf]) -> Result<Vec<Source>> {
                         path: q,
                         base: 0,
                         len,
+                        set: MapSet::Disc,
                     });
                 }
             }
@@ -153,7 +163,47 @@ fn sources(inputs: &[PathBuf]) -> Result<Vec<Source>> {
                 path: p.clone(),
                 base: iso.partition_offset() + u64::from(e.sector) * xiso::SECTOR,
                 len: e.size.into(),
+                set: MapSet::Disc,
             });
+        }
+    }
+    Ok(out)
+}
+
+/// The maps of the Map Pack at `path` (its image, or a folder holding the
+/// same tree): the Map Pack set, named in lower case as the game loads
+/// them.
+fn mappack_sources(path: &Path) -> Result<Vec<Source>> {
+    safe_out::protect(path);
+    let pack = editor_core::MapPack::open(path)?;
+    Ok(pack
+        .disc_maps()?
+        .into_iter()
+        .map(|m| Source {
+            stem: m.stem,
+            path: m.path,
+            base: m.base,
+            len: m.len,
+            set: m.set,
+        })
+        .collect())
+}
+
+/// The disc's sources and the Map Pack's, with one name for one map: a Map
+/// Pack map named like a disc map is refused, naming both files.
+fn all_sources(discs: &[PathBuf], packs: &[PathBuf]) -> Result<Vec<Source>> {
+    let mut out = sources(discs)?;
+    for p in packs {
+        for m in mappack_sources(p)? {
+            if let Some(o) = out.iter().find(|o| o.stem == m.stem) {
+                bail!(
+                    "{}.map is in {} and in the Map Pack at {}: one name cannot be two maps",
+                    m.stem,
+                    o.path.display(),
+                    p.display()
+                );
+            }
+            out.push(m);
         }
     }
     Ok(out)
@@ -180,6 +230,7 @@ fn shared(schema: &Schema, all: &[Source]) -> Result<SharedFiles<BufReader<File>
 
 fn extract(args: &[String]) -> Result<()> {
     let mut inputs = Vec::new();
+    let mut packs = Vec::new();
     let mut out = None;
     let mut wanted: Option<Vec<String>> = None;
     let mut verify = false;
@@ -197,6 +248,9 @@ fn extract(args: &[String]) -> Result<()> {
                         .collect(),
                 )
             }
+            "--mappack" => packs.push(PathBuf::from(
+                it.next().context("--mappack needs an image or a folder")?,
+            )),
             "--verify" => verify = true,
             "--update" => only_moved = true,
             "-h" | "--help" => {
@@ -204,6 +258,9 @@ fn extract(args: &[String]) -> Result<()> {
                 return Ok(());
             }
             a if a.starts_with('-') => bail!("unknown option {a}\n{USAGE}"),
+            // A folder is the Map Pack (the disc's own inputs are images and
+            // map files); its maps read the disc's shared caches.
+            a if Path::new(a).is_dir() => packs.push(PathBuf::from(a)),
             a => inputs.push(PathBuf::from(a)),
         }
     }
@@ -211,10 +268,10 @@ fn extract(args: &[String]) -> Result<()> {
         inputs.push(super::default_disc()?);
     }
     let out = out.context(format!("--out is required\n{USAGE}"))?;
-    for i in &inputs {
+    for i in inputs.iter().chain(&packs) {
         safe_out::guard_target(&out, Some(i))?;
     }
-    let all = sources(&inputs)?;
+    let all = all_sources(&inputs, &packs)?;
     let schema = Schema::builtin();
     let mut maps: Vec<&Source> = all
         .iter()
@@ -228,11 +285,13 @@ fn extract(args: &[String]) -> Result<()> {
     let mut repo = TagRepo::create(&out)?;
     let hashing = std::time::Instant::now();
     let mut disc = Vec::with_capacity(maps.len());
+    let mut sets = std::collections::BTreeMap::new();
     for s in &maps {
         disc.push((s.stem.clone(), s.file_hash()?));
+        sets.insert(s.stem.clone(), s.set);
     }
     let layouts = Layouts::new(schema);
-    let plan = tags::repo::plan(&repo, &layouts, &disc, !only_moved)?;
+    let plan = plan_sets(&repo, &layouts, &disc, &sets, !only_moved)?;
     if plan.is_empty() {
         println!(
             "{}: up to date ({} maps, extractor {EXTRACT_VERSION}, file hashes read in {:.1?}); nothing to extract",
@@ -250,7 +309,16 @@ fn extract(args: &[String]) -> Result<()> {
     }
     for w in &plan.maps {
         match &w.groups {
-            None => println!("plan {:<24} whole map ({:?})", w.map, w.why),
+            None => println!(
+                "plan {:<24} whole map ({:?}{})",
+                w.map,
+                w.why,
+                if w.set == MapSet::Disc {
+                    String::new()
+                } else {
+                    format!(", {}", w.set.name())
+                }
+            ),
             Some(g) => println!(
                 "plan {:<24} {} groups whose layout moved: {}",
                 w.map,

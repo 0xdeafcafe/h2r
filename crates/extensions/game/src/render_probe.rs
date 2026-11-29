@@ -1,8 +1,12 @@
 //! What the agent's `render.stats` reads (crates/extensions/agent's `render`): the
 //! frame owner's display-rate loop and the frame-stats window. Each reads as
-//! `null` (or is absent) when it isn't running.
+//! `null` (or is absent) when it isn't running. [`frame`] is the producer of
+//! `render.frame` and of `display_frame`.
 
 use serde_json::{Value, json};
+
+#[cfg(feature = "gpu")]
+pub mod frame;
 
 #[cfg(feature = "gpu")]
 /// The frame owner's display-rate loop

@@ -154,18 +154,20 @@ fn lod_bytes(
     let min = m.f32(FADE_MIN)?;
     let one = m.f32(ONE)?;
     let scale = m.f32(BYTE_SCALE)?;
-    if ![range_end, near, near_start, span, min, one, scale]
-        .into_iter()
-        .all(f32::is_finite)
-    {
-        return Err(Refusal::Unsupported);
+    let inputs = [range_end, near, near_start, span, min, one, scale];
+    if !inputs.into_iter().all(f32::is_finite) {
+        return Err(Refusal::Unsupported(UnsupportedRefusal::LodInputs {
+            values: inputs.map(f32::to_bits),
+        }));
     }
     let (visible, detail) = fades(distance, span, range_end, min, near, near_start, one);
     let byte = |v: f32| -> Result<u8> {
         // The CRT helper truncates the x87 product to an integer.
         let scaled = f64::from(v) * f64::from(scale);
         if !(0.0..=255.0).contains(&scaled) {
-            return Err(Refusal::Unsupported);
+            return Err(Refusal::Unsupported(UnsupportedRefusal::LodByte {
+                bits: v.to_bits(),
+            }));
         }
         Ok(scaled as u8)
     };
@@ -211,6 +213,14 @@ pub(super) fn residency_request(m: &dyn GuestMemory, resource: u32, request: boo
     }
 }
 
+/// `0x0012de70(resource, 3)`: whether the block is resident, and the
+/// cache stamp or miss count the call writes.
+pub(super) fn touch_resource(m: &dyn GuestMemory, resource: u32) -> Result<(bool, Output)> {
+    let mut staged = Staged::new(m);
+    let resident = residency::touch(&mut staged, resource, true)?;
+    Ok((resident, staged.finish()))
+}
+
 fn projected(m: &dyn GuestMemory, body: u32) -> Result<([f32; 3], f32, f32, f32)> {
     let [px, py, pz] = m.vec3(at(body, 0x30)?)?;
     let radius = m.f32(at(body, 0x3c)?)?;
@@ -229,11 +239,11 @@ fn projected(m: &dyn GuestMemory, body: u32) -> Result<([f32; 3], f32, f32, f32)
     );
     let distance =
         (((dz * dz + dy * dy) + dx * dx).sqrt() * f64::from(m.f32(CAMERA_DISTANCE_SCALE)?)) as f32;
-    if ![px, py, pz, radius, depth, pixel_size, distance]
-        .into_iter()
-        .all(f32::is_finite)
-    {
-        return Err(Refusal::Unsupported);
+    let values = [px, py, pz, radius, depth, pixel_size, distance];
+    if !values.into_iter().all(f32::is_finite) {
+        return Err(Refusal::Unsupported(UnsupportedRefusal::Projection {
+            values: values.map(f32::to_bits),
+        }));
     }
 
     Ok(([px, py, pz], radius, pixel_size, distance))
@@ -242,12 +252,15 @@ fn projected(m: &dyn GuestMemory, body: u32) -> Result<([f32; 3], f32, f32, f32)
 fn setup(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> Result<Output> {
     fp_supported(cpu)?;
     if cpu.x87.control != 0x027f || cpu.x87.tag != 0xffff {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::X87State {
+            control: u32::from(cpu.x87.control),
+            tag: u32::from(cpu.x87.tag),
+        }));
     }
     let vis = cpu.esi;
     let kind = m.u32(at(vis, VIEW_KIND)?)?;
     if !matches!((vis, kind), (MAIN_VIS, 0) | (LIGHT_VIS, 1 | 2)) {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::View { vis, kind }));
     }
     let list_addr = ptr(m, at(vis, 0x14)?)?;
     let list = List::read(m, list_addr)?;
@@ -465,11 +478,20 @@ fn model_records(
     if opacity == 0 {
         return Ok(Vec::new());
     }
-    if opacity != u8::MAX || (!attachments && m.u32(at(body, 0x14)?)? != NONE)
-        || m.u32(at(MAIN_VIS, VIS_FLAGS)?)? & 0x201 != 0
-        || m.u8(at(body, 7)?)? & 0x80 != 0
+    let parent = m.u32(at(body, 0x14)?)?;
+    let view_flags = m.u32(at(MAIN_VIS, VIS_FLAGS)?)?;
+    let body_flags = m.u8(at(body, 7)?)?;
+    if opacity != u8::MAX
+        || (!attachments && parent != NONE)
+        || view_flags & 0x201 != 0
+        || body_flags & 0x80 != 0
     {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::Presentation {
+            opacity,
+            parent,
+            view_flags,
+            body_flags,
+        }));
     }
     let state = ObjectState {
         centre, radius, pixels, distance, opacity, lock_pose: false,
@@ -483,7 +505,12 @@ fn model_records(
     if prepared.first_person || prepared.overlay.is_some() || prepared.function_overlay.is_some()
         || prepared.variant_overlays.iter().any(Option::is_some)
     {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::RootOverlay {
+            first_person: prepared.first_person,
+            camo: prepared.overlay.is_some(),
+            function: prepared.function_overlay.is_some(),
+            variants: prepared.variant_overlays.iter().any(Option::is_some),
+        }));
     }
     // These scratch records are private; a full guest list cannot stop a
     // fresh display record. The palette still respects the live model cache.
@@ -517,7 +544,9 @@ fn model_records(
             },
         ))?;
         if models.last().is_none_or(|(object, datum, _)| (object.handle, *datum) != (owner, model)) {
-            let mut frame = objects::read_object(&read, owner).ok_or(Refusal::ObjectModel)?;
+            let mut frame = objects::read_object(&read, owner).ok_or(Refusal::ObjectModel(
+                ObjectModelRefusal::OwnerRead { object: owner },
+            ))?;
             frame.lighting = Some(frame_scene::Lighting::read(&read, lighting).ok_or(
                 Refusal::Lighting(LightingRefusal::LightingRead { lighting, owner }),
             )?);
@@ -526,7 +555,10 @@ fn model_records(
         let (_, _, sections) = models.last_mut().expect("the record opened its model");
         let word = read.read_u32(addr).ok_or(Refusal::Layout)?;
         if word & (native_render::object_walk::RECORD_AUX_STATE | native_render::object_walk::RECORD_STENCIL_MARK) != 0 {
-            return Err(Refusal::Unsupported);
+            return Err(Refusal::Unsupported(UnsupportedRefusal::RecordWord {
+                record: addr,
+                word,
+            }));
         }
         let key = read.read_u32(addr + object_nodes::RECORD_KEY).ok_or(Refusal::Layout)?;
         sections.push(DisplaySection {
@@ -562,7 +594,12 @@ impl Walk<'_> {
                 && (prepared.overlay.is_some() || prepared.function_overlay.is_some()
                     || prepared.variant_overlays.iter().any(Option::is_some))
             {
-                return Err(Refusal::Unsupported);
+                return Err(Refusal::Unsupported(UnsupportedRefusal::Overlay {
+                    object: handle,
+                    camo: prepared.overlay.is_some(),
+                    function: prepared.function_overlay.is_some(),
+                    variants: prepared.variant_overlays.iter().flatten().count() as u32,
+                }));
             }
             if let Some(overlay) = &prepared.function_overlay {
                 state.group_depth = self.depth(m, state.centre)?;
@@ -652,7 +689,9 @@ impl Walk<'_> {
         if depth.is_finite() {
             Ok(depth)
         } else {
-            Err(Refusal::ObjectModel)
+            Err(Refusal::ObjectModel(ObjectModelRefusal::Depth {
+                bits: depth.to_bits(),
+            }))
         }
     }
 
@@ -1388,7 +1427,7 @@ mod setup_tests {
             .put_u32(sections::FIRST_PERSON_OWNER, NONE);
         cpu.esi = ui_view;
         let (_, call) = super::super::setup_call(&mem, &cpu, LodDetail::Retail);
-        assert!(matches!(call, Err(Refusal::Unsupported)), "the guest builds the menu's model");
+        assert!(matches!(call, Err(Refusal::Unsupported(_))), "the guest builds the menu's model");
         assert_eq!(mem.u16(FLAGS).unwrap(), flags, "no row is marked not drawn");
     }
 

@@ -123,7 +123,18 @@ fn take_transparents(token: u64) -> Option<ObjectTransparents> {
     }
 }
 
-/// Pushes a view's object items of world layer `layer` (1, 7, 8 or 20,
+/// The slot a world layer's stage draws in, the structure's and the
+/// objects': layer 2 after the lights, 17 with the transparents, the rest
+/// in the opaque slot.
+pub(crate) fn layer_slot(layer: u8) -> Slot {
+    match layer {
+        2 => Slot::AfterLights,
+        17 => Slot::Transparents,
+        _ => Slot::Opaque,
+    }
+}
+
+/// Pushes a view's object items of world layer `layer` (1, 5, 7, 8, 20, 2 or 17,
 /// `native_objects_glue/frame.rs`) as one stage in the opaque slot, layer
 /// 1's into the accumulation target as the structure's (`frame::draw`).
 /// `texaccum`: the target's guest size, when a draw samples it.
@@ -137,7 +148,7 @@ pub(crate) fn push_object_layer(
         frames.push(FrameOp::Bind { colour: TargetRef::Game(1), depth: TargetRef::SceneDepth });
     }
     frames.push(FrameOp::Stage {
-        slot: SlotAt { slot: Slot::Opaque, view },
+        slot: SlotAt { slot: layer_slot(layer), view },
         stage: Box::new(LayerViewPass {
             ready: None, objects: Some(models), texaccum, layer, runs: vec![LayerRun::Objects(draws)],
             samples: LayerSamples::new(), fogs: HashMap::new(), stencil: gfx::state::StencilState::default(),

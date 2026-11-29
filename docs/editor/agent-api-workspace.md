@@ -23,7 +23,11 @@ reads every stored file back, and `root` sets the tree's root - refused
 inside a Git checkout, for the tree is game data and never sits in a
 repository. It answers at once with the maps it will read; the progress
 is in `workspace.status` and the window's status line, and work
-continues while the tree fills. An unchanged disc is a no-op, and a
+continues while the tree fills. The Multiplayer Map Pack's maps are
+extracted with the disc's when a pack is open, recorded, beside the disc or
+installed (`tag-workspace.md`, "The Map Pack"): `workspace.status` gives its
+`mappack` path, `tree.mappack_maps` and each planned map's `set`, and
+`workspace.extract` answers with the `mappack` it reads. An unchanged disc is a no-op, and a
 later start of the editor runs the plan against the recorded disc in the
 background. `workspace.prune {dry_run}` removes raw resources no tag
 file or manifest names, generated layers no project asks for and build
