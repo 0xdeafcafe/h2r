@@ -13,7 +13,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x155760,
     0xcb6d0,
     0x1a50a0,
-    0xbaf40,
     0x1a68a0,
 ];
 
@@ -24,7 +23,7 @@ const CONTROLS: u32 = 0x4ed284;
 const OBSERVERS: u32 = 0x4e9c8c;
 const NONE: u32 = u32::MAX;
 pub const UPDATE_SITES: &[u32] = &[
-    0x1a490f, 0x1a497d, 0x1a49a6, 0x1a49d4, 0x1a4a45,
+    0x1a490f, 0x1a497d, 0x1a49a6, 0x1a4a45,
     0x1a4a6c, 0x1a4ac5, 0x1a4ad4,
 ];
 
@@ -240,10 +239,16 @@ fn follow(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Transfer {
                     c.esi = arithmetic(c, c.edi.wrapping_mul(0x358), OBSERVERS, false);
                 }
             }
-            c.eax = c.ebp;
-            g.call(c, 0xbaf40, 0x1a49d4)
+            c.eax = sim_objects::biped_leaves::try_carrier(c.ebp, |object| -> Result<_, GuestFault> {
+                let table = g.u32(guest_layout::points::OBJECTS.base)?;
+                let data = g.u32(at(table, 0x44))?;
+                let body = g.u32(at(data, (object & 0xffff) * 12 + 8))?;
+                let flags = g.u32(at(body, 4))?;
+                let parent = if flags & (1 << 26) != 0 { g.u32(at(body, 0x14))? } else { NONE };
+                Ok((flags, parent))
+            })?;
+            facing(c, g)
         }
-        0x1a49d4 => facing(c, g),
         0x1a4a45 => begin_search(c, g),
         0x1a4a6c => {
             if c.eax as u8 == 0 { return leave(c, g, true); }

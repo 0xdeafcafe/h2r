@@ -75,7 +75,7 @@ fn cleanup(target: u32) -> u32 {
         0x0018_7510 | 0x0015_1110 | 0x0015_1780 | 0x0015_16c0 | 0x0015_1430
         | 0x0015_15e0 => 8,
         0x000c_deb0 => 0x10,
-        0x0018_5be0 => 0x14,
+        0x0018_5be0 | 0x001a_5370 => 0x14,
         0x000b_b050 => 0x1c,
         _ => panic!("unexpected callee {target:#x}"),
     }
@@ -109,6 +109,7 @@ fn answer(target: u32, boundary: u32, case: u32) -> Answer {
             // The interaction query's count, at most the fixture's seven.
             0x000b_b050 => [0, 1, 3, 5, 7, 2][case as usize % 6],
             // The next ranked target is visible. Return success from the cone.
+            0x001a_5370 => 0,
             0x001a_67f0 => 1,
             0x0011_d3b0 => 0,
             _ => value,
@@ -160,7 +161,8 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
             Flow::Return { .. } if inside_leaf > 0 => inside_leaf -= 1,
             Flow::Return { target } => return TransferAbi::ret(target),
             Flow::Call { target, continuation }
-                if (target == 0x001a_6d30 && continuation == 0x001a_5003)
+                if matches!((target, continuation),
+                    (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4))
                     || sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
             {
                 inside_leaf += 1;
@@ -649,6 +651,40 @@ differential!(predict_resources, "sim.seats.predict_resources", 3, resources_fix
 differential!(phantom_action_build, "sim.seats.phantom_action_build", 12, build_fixture);
 differential!(phantom_interaction_search, "sim.seats.phantom_interaction_search", 12, interaction_fixture);
 
+// The cone query returned before the carrier walk. Its carrier is used as
+// a search argument, which the harness compares while the frame is live.
+fn aim_target_carrier_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0xc4;
+    let users = RECORDS;
+    let controls = RECORDS + 0x200;
+    let player = DATA;
+    let first = DATA + 0x300;
+    let second = DATA + 0x400;
+    c.eip = 0x001a_49a6;
+    c.gpr[0] = 1;
+    c.gpr[3] = RECORDS + 0x400;
+    c.gpr[4] = sp;
+    c.gpr[5] = if case == 0 { u32::MAX } else { 0x8333_0000 };
+    c.gpr[7] = 0;
+    word(m, sp + 12, player);
+    word(m, 0x004e_8c20, users);
+    word(m, users + 12, 0);
+    word(m, 0x004e_8c24, HEADER);
+    word(m, HEADER + 0x44, player);
+    word(m, player + 0x2c, u32::MAX);
+    word(m, 0x004e_d284, controls);
+    float(m, controls + 0x24, 0.25);
+    float(m, controls + 0x28, -0.5);
+    word(m, 0x0046_86c4, if case == 0 { u16::MAX.into() } else { 1 });
+    word(m, points::OBJECTS.base, HEADER + 0x100);
+    word(m, HEADER + 0x144, DATA + 0x200);
+    word(m, DATA + 0x208, first);
+    word(m, DATA + 0x214, second);
+    word(m, first + 4, if case < 2 { 0 } else { 1 << 26 });
+    word(m, first + 0x14, if case == 3 { u32::MAX } else { 0x8333_0001 });
+    word(m, second + 4, 0);
+}
+
 // The caller's frame after the relative-velocity query. The three cases
 // exercise the near-axis guard, a finite angular rate, and a fallback hit
 // with no positive strength.
@@ -734,6 +770,7 @@ fn aim_search_scan_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
     }
 }
 
+differential!(aim_target_carrier, "sim.seats.aim_target_update", 4, aim_target_carrier_fixture);
 differential!(aim_target_motion, "sim.seats.aim_target_update", 3, aim_motion_fixture);
 differential!(aim_shot_blend, "sim.seats.shot_aim", 5, aim_shot_blend_fixture);
 differential!(aim_search_scan, "sim.seats.aim_target_search", 3, aim_search_scan_fixture);
