@@ -7,6 +7,8 @@
 //! a `[[test]]` of its own in Cargo.toml when it must have a process to
 //! itself (the last test here fails until it has one or the other).
 
+#[path = "apply_differential.rs"]
+mod apply_differential;
 #[path = "camera_frame_differential.rs"]
 mod camera_frame_differential;
 #[path = "colour_pass_differential.rs"]

@@ -9,4 +9,5 @@ pub mod control;
 pub mod crt;
 pub mod dialog;
 pub mod first_person;
+pub mod users;
 pub mod zoom;

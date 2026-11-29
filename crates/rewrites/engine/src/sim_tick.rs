@@ -728,39 +728,22 @@ pub const RECORD_BEFORE: u32 = 0x0006_83a0;
 /// Closes the record (`ESI` = record).
 pub const RECORD_AFTER: u32 = 0x0006_84e0;
 
-/// The build `0x682e0`: clears the record and gathers the tick's input into
-/// it. It touches no store.
-pub const RECORD_BUILD_CALLEE: Callee =
-    Callee { entry: RECORD_BUILD, name: "record_build", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// The apply `0x683a0`: the players' entries and events in the record,
-/// applied to the players, the game and the objects they name.
-pub const RECORD_APPLY_CALLEE: Callee = Callee {
-    entry: RECORD_BEFORE,
-    name: "record_apply",
-    reads: StoreSet::of(&[StoreId::Input, StoreId::Objects]),
-    writes: StoreSet::of(&[StoreId::Players, StoreId::Game, StoreId::Objects]),
-};
-/// The close `0x684e0`: the record's run flag. It touches no store.
-pub const RECORD_CLOSE_CALLEE: Callee =
-    Callee { entry: RECORD_AFTER, name: "record_close", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-
-/// The envelope's open, a `World` row before row 1: the build, then the
-/// apply. The record stays guest bytes on the stack
-/// (docs/engine/sim-world-design.md, P3a).
-pub const ENVELOPE_OPEN: WorldRow = WorldRow {
-    body: envelope_open,
-    callees: &[RECORD_BUILD_CALLEE, RECORD_APPLY_CALLEE, RECORD_CLOSE_CALLEE],
-};
-/// The envelope's close, the same row after the last: the close call.
-pub const ENVELOPE_CLOSE: WorldRow = WorldRow { body: envelope_close, callees: &[RECORD_CLOSE_CALLEE] };
+/// The envelope's open, a `World` row before row 1: the build, the edit
+/// point and the apply ([`crate::envelope`], docs/engine/sim-world-design.md,
+/// P3a to P3d).
+pub const ENVELOPE_OPEN: WorldRow = crate::envelope::OPEN;
+/// The envelope's close, the same row after the last: the close.
+pub const ENVELOPE_CLOSE: WorldRow = crate::envelope::CLOSE;
 
 /// The envelope row. It is not in [`SYSTEMS`], whose rows are the phases;
 /// the driver runs it around them, and the ledger counts its callouts under
-/// [`ENVELOPE_ROW`].
+/// [`ENVELOPE_ROW`]. Its sets cover its callees' ([`crate::envelope`]): the
+/// apply's callees read the players and objects and write them and the game,
+/// and the save table reads the Havok state.
 pub const ENVELOPE: System = System {
     entry: RECORD_BUILD,
     name: "envelope",
-    reads: StoreSet::of(&[StoreId::Input, StoreId::Objects]),
+    reads: StoreSet::of(&[StoreId::Objects, StoreId::Players, StoreId::Physics, StoreId::Game]),
     writes: StoreSet::of(&[StoreId::Input, StoreId::Players, StoreId::Game, StoreId::Objects]),
     run: Run::World(ENVELOPE_OPEN),
     form: Form::EbxRecord,
@@ -770,28 +753,12 @@ pub const ENVELOPE_ROW: usize = SYSTEMS.len();
 /// The rows outside [`SYSTEMS`] that make callouts, for [`callout_rows`].
 pub const ENVELOPE_TABLE: &[System] = &[ENVELOPE];
 
-fn envelope_open<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
-    Box::pin(async move {
-        c.call(a, &RECORD_BUILD_CALLEE, c.guest_call(&RECORD_BUILD_CALLEE).eax(c.record())).await?;
-        c.call(a, &RECORD_APPLY_CALLEE, c.guest_call(&RECORD_APPLY_CALLEE).args([c.record()])).await?;
-        // The record as the phases see it, once: rows 1 and 2 read the
-        // typed input and not the record (docs/engine/sim-world-design.md, P3b).
-        let record = c.record();
-        let input = c.read(|m| crate::players_seam::tick_input::import(m, record))?;
-        a.write(StoreId::Input).input = input;
-        Ok(())
-    })
-}
-
-fn envelope_close<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
-    Box::pin(async move {
-        c.call(a, &RECORD_CLOSE_CALLEE, c.guest_call(&RECORD_CLOSE_CALLEE).esi(c.record())).await?;
-        Ok(())
-    })
-}
+/// The control word's CRT routine and the envelope's callees ahead of the
+/// guest phases: the driver's own fixed calls.
+const FIXED_CALLS: usize = 1 + crate::envelope::GUEST_CALLS.len();
 
 const fn guest_call_count() -> usize {
-    let mut count = 4;
+    let mut count = FIXED_CALLS;
     let mut index = 0;
     while index < SYSTEMS.len() {
         if matches!(SYSTEMS[index].owner(), Owner::Guest) {
@@ -805,12 +772,13 @@ const fn guest_call_count() -> usize {
 const fn guest_calls() -> [u32; guest_call_count()] {
     let mut calls = [0; guest_call_count()];
     calls[0] = CONTROL_WORD_FN;
-    calls[1] = RECORD_BUILD;
-    calls[2] = RECORD_BEFORE;
-    calls[3] = RECORD_AFTER;
-
     let mut index = 0;
-    let mut next = 4;
+    while index < crate::envelope::GUEST_CALLS.len() {
+        calls[1 + index] = crate::envelope::GUEST_CALLS[index];
+        index += 1;
+    }
+    let mut index = 0;
+    let mut next = FIXED_CALLS;
     while index < SYSTEMS.len() {
         let phase = &SYSTEMS[index];
         if matches!(phase.owner(), Owner::Guest) {
@@ -1311,10 +1279,11 @@ mod tests {
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
         let f =
             move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
-        let record = STACK - RECORD_SIZE;
+        crate::envelope::test_globals(&mut g);
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            if c.target == RECORD_BEFORE {
-                m.set_u8(record + RUN_FLAG, 1).unwrap();
+            // The gather's test says the tick runs.
+            if c.target == crate::envelope::GATHER_RUN.entry {
+                return Regs { eax: 1, ..Default::default() };
             }
             answer(c, m)
         });
@@ -1486,10 +1455,10 @@ mod tests {
         let f = move |cx: Cx| -> EntryFuture {
             Box::pin(run_table(cx, ledger, Present::Always, Bodies::NONE, rows, WORLD_TABLE))
         };
-        let record = STACK - RECORD_SIZE;
+        crate::envelope::test_globals(&mut g);
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            if c.target == RECORD_BEFORE {
-                m.set_u8(record + RUN_FLAG, 1).unwrap();
+            if c.target == crate::envelope::GATHER_RUN.entry {
+                return Regs { eax: 1, ..Default::default() };
             }
             if c.target == CALLEE.entry {
                 log.push("call".to_owned());
@@ -1527,17 +1496,22 @@ mod tests {
                 r#"after test_callee ["rng"]"#
             ]
         );
-        // The envelope's three callouts: the build and the apply before the rows, the close after.
+        // The envelope's five callouts, all before the rows: the gather's four (engine type 1, a
+        // tick that runs) and the edit point. The close has none for this type.
         let words: Vec<String> = envelope.iter().map(|l| l.split(' ').take(2).collect::<Vec<_>>().join(" ")).collect();
         assert_eq!(
             words,
             [
-                "before record_build",
-                "after record_build",
-                "before record_apply",
-                "after record_apply",
-                "before record_close",
-                "after record_close"
+                "before record_gather_change",
+                "after record_gather_change",
+                "before record_gather_events",
+                "after record_gather_events",
+                "before record_gather_run",
+                "after record_gather_run",
+                "before record_gather_local",
+                "after record_gather_local",
+                "before record_edit",
+                "after record_edit",
             ]
         );
     }
@@ -1546,9 +1520,9 @@ mod tests {
     fn the_ledger_counts_a_callout_under_its_row() {
         let d = drive_world_row();
         let l = d.ledger.lock().unwrap();
-        // The row's one callout, and the envelope's three under its own row.
-        assert_eq!((l.callouts(0), l.callouts(ENVELOPE_ROW), l.total_callouts(), l.total_calls()), (1, 3, 4, 0));
-        assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 1);
+        // The row's one callout, and the envelope's five under its own row.
+        assert_eq!((l.callouts(0), l.callouts(ENVELOPE_ROW), l.total_callouts(), l.total_calls()), (1, 5, 6, 0));
+        assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 6, "the player-set change and the five event applies");
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
         assert_eq!(callout_rows(SYSTEMS, S::Rng), 18, "the real table's World rows call out into the RNG 18 times (seam-ledger.toml)");
