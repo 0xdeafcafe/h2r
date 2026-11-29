@@ -16,8 +16,9 @@
 //! | 7 | every valid player: `1508e0(h)`; a slot not -1: `1e6bd0(h)` | `1508e0`, `1e6bd0` |
 //! | 8 | after the scan: `[G+0xa8]` not -1 counts `[G+0xa6]` up; past 12 it clears to -1 and 0 | |
 //!
-//! The counters, the flags and the pending record's age are Rust over the
-//! stores; every other callee above is a seam ([`AfterSeams`]).
+//! The counters, flags and pending record's age run over the stores. The
+//! adapter runs the typed timers, fade, damage reply and volume test, and
+//! calls the remaining guest entries through [`AfterSeams`].
 
 use std::future::Future;
 
@@ -31,9 +32,9 @@ const THREE: f32 = 3.0;
 const THIRD: f32 = 1.0 / 3.0;
 const HALF: f32 = 0.5;
 
-/// What `players_after` still asks the guest for. Each method is one guest
-/// function or the short chain named; the adapter writes the stores to the
-/// guest before the call and reads them back after it.
+/// The boundary services and remaining guest callees of `players_after`.
+/// The adapter writes the stores before a guest callee runs and reads them
+/// back afterwards.
 pub trait AfterSeams {
     type Error;
 

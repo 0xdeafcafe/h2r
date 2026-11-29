@@ -1528,7 +1528,7 @@ fn respawn_status_refresh_matches_the_lifted_roster_scan() {
             let mut player = sim_players::Player::default();
             let flags = (if i % 2 == 0 { 0x4000 } else { 0 }) | (if i == 7 { 2 } else { 0 });
             player.set_flags(flags);
-            player.set_team(i8::from(i == 6));
+            player.set_team(if i == 6 { 1 } else { 0 });
             player.set_unit(if matches!(i, 0 | 1) { i as u32 } else { u32::MAX });
             player.set_lives_left(if i == 4 { 0 } else { 2 });
             player.set_respawn_order([0, 1, 3, 3, 1, -1, 0, 0][i]);
