@@ -870,7 +870,11 @@ mod setup_tests {
             let entry = TAG_TABLE + (datum & 0xffff) * 16;
             mem.put_u32(entry + 4, datum).put_u32(entry + 8, addr);
         }
-        mem.map(0x004b_6000, 0x1000)
+        // `first_person_items::records` reads the record indices it was
+        // handed through the staged overlay, whose reads go to this base
+        // first: their table's page (`0x004c8740`) must be mapped here.
+        mem.map(0x004c_8000, 0x1000)
+            .map(0x004b_6000, 0x1000)
             .map(0x0046_7000, 0x1000)
             .map(0x0048_5000, 0x1000)
             .put_u32(0x18500, 1)
