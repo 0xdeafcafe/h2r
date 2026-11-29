@@ -3,16 +3,17 @@
 //!
 //! The scope bar is five buttons, one a scope, the shown one in the accent
 //! colour; it never changes with the selection. Cmd+1 to Cmd+5 pick the
-//! same five. The Level button names the level open and its arrow lists
-//! the source's levels. The breadcrumb beside it is the way down to the
-//! document in front ([`App::breadcrumb`]); a segment goes up to its scope
-//! or to its document.
+//! same five. The Level button names the level open; pressed while its
+//! scope is shown it lists the source's levels. The breadcrumb beside it
+//! is the way down to the document in front ([`App::shown_breadcrumb`]),
+//! without the segments the buttons already say; a segment goes up to its
+//! scope or to its document.
 //!
 //! Nothing here changes the app while the frame draws: a click is handed
 //! back as an [`Asked`], which the shell runs once the frame's windows are
 //! built ([`run`]), so a frame draws one scope from start to end.
 
-use dear_imgui_rs::{StyleColor, Ui};
+use dear_imgui_rs::{MouseButton, StyleColor, Ui};
 
 use crate::app::shell::{CrumbTo, Scope};
 use crate::app::{Action, App};
@@ -46,6 +47,25 @@ pub(super) fn label(app: &App, scope: Scope) -> String {
         (Scope::Level, Some(name)) => format!("Level: {name}###scope-level"),
         _ => format!("{}###scope-{}", scope.title(), scope.id()),
     }
+}
+
+/// The text that keeps room for the Level button's chevron.
+const CHEVRON_ROOM: &str = "    ";
+/// The right end of the Level button that opens the level list.
+const CHEVRON_WIDTH: f32 = 22.0;
+
+/// A small down chevron at the right end of the button spanning `lo..hi`,
+/// drawn as lines so it needs no glyph from the icon font.
+fn chevron(ui: &Ui, lo: [f32; 2], hi: [f32; 2]) {
+    let mid = [hi[0] - 12.0, (lo[1] + hi[1]) * 0.5];
+    let draw = ui.get_window_draw_list();
+    let colour = if ui.is_mouse_hovering_rect([hi[0] - CHEVRON_WIDTH, lo[1]], hi) {
+        theme::TEXT
+    } else {
+        theme::DIM
+    };
+    draw.add_line([mid[0] - 3.5, mid[1] - 1.5], [mid[0], mid[1] + 2.0], colour).thickness(1.5).build();
+    draw.add_line([mid[0], mid[1] + 2.0], [mid[0] + 3.5, mid[1] - 1.5], colour).thickness(1.5).build();
 }
 
 /// How many frames the project's name is kept before it is read again.
@@ -91,20 +111,35 @@ impl ScopeBar {
             if i > 0 {
                 next(4.0);
             }
-            let tone =
-                (scope == shown).then(|| ui.push_style_color(StyleColor::Button, theme::ACCENT));
-            if ui.button(label(app, scope)) && scope != shown {
-                asked = Some(Asked::Scope(scope));
+            // The shown scope is filled; the others are flat, so the bar
+            // reads as tabs, five and nothing else.
+            let fill = if scope == shown { theme::ACCENT } else { theme::FLAT_BUTTON };
+            let tone = ui.push_style_color(StyleColor::Button, fill);
+            let levels = scope == Scope::Level && !app.maps().is_empty();
+            let mut text = label(app, scope);
+            if levels {
+                // Room inside the button for its chevron.
+                text = text.replacen("###", &format!("{CHEVRON_ROOM}###"), 1);
             }
+            let clicked = ui.button(text);
             drop(tone);
-            ui.set_item_tooltip(format!("{} ({})", scope.title(), shortcut_text(scope)));
-            if scope == Scope::Level && !app.maps().is_empty() {
-                next(0.0);
-                if ui.button("v###scope-levels") {
+            let [lo, hi] = [ui.item_rect_min(), ui.item_rect_max()];
+            let on_chevron = levels && ui.is_mouse_hovering_rect([hi[0] - CHEVRON_WIDTH, lo[1]], hi);
+            if levels {
+                chevron(ui, lo, hi);
+            }
+            if clicked {
+                if levels && (scope == shown || on_chevron) {
                     ui.open_popup("##scope-levels");
                 }
-                ui.set_item_tooltip("The levels of the open source");
+                if scope != shown && !on_chevron {
+                    asked = Some(Asked::Scope(scope));
+                }
+            } else if levels && ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right) {
+                ui.open_popup("##scope-levels");
             }
+            let more = if levels { "; the arrow or a right click lists the source's levels" } else { "" };
+            ui.set_item_tooltip(format!("{} ({}){more}", scope.title(), shortcut_text(scope)));
         }
         if let Some(_popup) = ui.begin_popup("##scope-levels") {
             let open = app.loaded_map();
@@ -117,7 +152,7 @@ impl ScopeBar {
         }
 
         // The breadcrumb takes what is left of the row.
-        let crumbs = app.breadcrumb(self.project(app));
+        let crumbs = app.shown_breadcrumb(self.project(app));
         let _flat = ui.push_style_color(StyleColor::Button, theme::FLAT_BUTTON);
         next(16.0);
         for (i, crumb) in crumbs.iter().enumerate() {

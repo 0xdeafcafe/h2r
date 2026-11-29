@@ -485,6 +485,28 @@ impl App {
         crumbs
     }
 
+    /// [`Self::breadcrumb`] less what the scope bar already says: a segment
+    /// named as its scope's button (`Project`, `Engine`, `Disc`, `Package`)
+    /// and, in Level, the level the Level button names. The last segment
+    /// is still where the window is and goes nowhere.
+    pub fn shown_breadcrumb(&self, project: Option<&str>) -> Vec<Crumb> {
+        let scope = self.scope();
+        let level = self.loaded_map().or_else(|| self.loaded_halo1());
+        let mut crumbs: Vec<Crumb> = self
+            .breadcrumb(project)
+            .into_iter()
+            .filter(|c| {
+                c.text != scope.title()
+                    && c.text != Scope::Project.title()
+                    && !(scope == Scope::Level && Some(c.text.as_str()) == level)
+            })
+            .collect();
+        if let Some(last) = crumbs.last_mut() {
+            last.to = None;
+        }
+        crumbs
+    }
+
     /// A click on a breadcrumb segment: up to its scope, or to its
     /// document's tab.
     pub fn follow_crumb(&mut self, to: CrumbTo) {

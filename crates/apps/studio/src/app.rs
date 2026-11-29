@@ -669,6 +669,8 @@ pub struct App {
     saved_path: Option<PathBuf>,
     pub tool: ToolKind,
     fly_speed: f32,
+    /// The socket the window's agent API listens on, when it does.
+    agent_socket: Option<PathBuf>,
     pub session: Session,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
@@ -865,6 +867,7 @@ impl App {
             playtest: Default::default(),
             preview: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
+            agent_socket: None,
             session: Session::new(),
             pending: None,
             variants: None,
@@ -1105,6 +1108,13 @@ impl App {
             ToolKind::Textures => self.textures.can_redo(),
             ToolKind::Package => false,
         }
+    }
+    /// The agent API socket the status bar names in a tooltip.
+    pub fn agent_socket(&self) -> Option<&std::path::Path> {
+        self.agent_socket.as_deref()
+    }
+    pub fn set_agent_socket(&mut self, socket: Option<PathBuf>) {
+        self.agent_socket = socket;
     }
     pub fn fly_speed(&self) -> f32 {
         self.fly_speed

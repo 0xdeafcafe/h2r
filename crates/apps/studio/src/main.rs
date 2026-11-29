@@ -511,7 +511,7 @@ fn main() -> Result<()> {
     } else {
         match studio::api::server::listen(&socket) {
             Ok(l) => {
-                app.info(format!("agent API on {}", socket.display()));
+                app.set_agent_socket(Some(socket.clone()));
                 Some(l)
             }
             Err(e) => {
