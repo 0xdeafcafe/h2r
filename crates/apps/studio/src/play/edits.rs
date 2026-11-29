@@ -483,7 +483,7 @@ impl Play {
             raw_sync::doc_rev(app),
             writable,
         );
-        if self.edits.last_diff.replace(revisions) == Some(revisions) {
+        if self.edits.last_diff.replace(revisions) == Some(revisions) && !self.edits.collision.due {
             return;
         }
         let scenario = app.session.scenario();

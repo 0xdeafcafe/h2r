@@ -301,6 +301,9 @@ pub(crate) struct CollisionSync {
     wants: (Option<u64>, Arc<Vec<CollisionWant>>, Option<(TagId, String, String)>),
     /// The differences' hash and since when it has held.
     settled: Option<(u64, Instant)>,
+    /// A stage waits for [`QUIET`]: the pending refresh runs again each
+    /// frame until it goes, though no document revision moves.
+    pub(super) due: bool,
 }
 
 /// The next request the documents need.
@@ -686,7 +689,9 @@ impl Play {
         // A commit of a stage goes at once; a new stage goes once the
         // documents have held still.
         let quiet = sync.quiet(&diffs, Instant::now());
-        sync.step(&diffs).filter(|s| quiet || matches!(s, Step::Commit { .. }))
+        let step = sync.step(&diffs);
+        sync.due = step.is_some() && !quiet;
+        step.filter(|s| quiet || matches!(s, Step::Commit { .. }))
     }
 
     /// Send the next request of `step`: a stage (its large bytes first, in
