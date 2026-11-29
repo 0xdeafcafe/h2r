@@ -24,7 +24,7 @@ use hud_edit::render::{Art, Fonts};
 use map::TagId;
 use native_render::overlay::{GlyphPages, NoGlyphs, OverlayAssets, OverlayImage, OverlayPlan};
 use native_render::program::ViewInputs;
-use native_render::ui_gpu::{OverlayGpu, OverlayResidency};
+use native_render::ui_gpu::{OverlayGpu, OverlayResidency, OverlayTextures};
 use native_render::{Stage, StageWork};
 
 use crate::native_map::NativeMap;
@@ -417,7 +417,10 @@ pub fn place(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex
 /// [`place`], with `widen` for a menu's list: its pieces on a canvas edge
 /// grow to the window's edge ([`widen`]).
 fn place_with(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>, widen: bool) -> bool {
-    let fit = ui_fit().map(|f| f.transform);
+    // The loading fans sample framebuffer coordinates. Keep their geometry
+    // and their offscreen passes in the same rasterizer pixel space.
+    let previous_display = overlay.textures().any(|t| t == OverlayTexture::PreviousDisplay);
+    let fit = if previous_display { None } else { ui_fit().map(|f| f.transform) };
     let objects = model_view_objects(&*mem, &overlay);
     let pass = OverlayPass { overlay, assets: Some(assets), movie: None, objects, fit, tail: false, widen };
     crate::native_targets_glue::push(&*mem, FrameSlot::Overlay, pass);
@@ -564,7 +567,35 @@ struct OverlayPass {
     tail: bool,
 }
 
+/// The map textures and the display surface pinned for this stage by the graph.
+struct FrameTextures<'a> {
+    assets: &'a OverlayResidency,
+    previous: Option<&'a wgpu::TextureView>,
+}
+
+impl OverlayTextures for FrameTextures<'_> {
+    fn view(&self, texture: OverlayTexture) -> Option<&wgpu::TextureView> {
+        if texture == OverlayTexture::PreviousDisplay {
+            self.previous
+        } else {
+            self.assets.view(texture)
+        }
+    }
+
+    fn held(&self, hold: u32, size: wgpu::Extent3d, format: wgpu::TextureFormat) -> Option<&wgpu::TextureView> {
+        self.assets.held(hold, size, format)
+    }
+}
+
 impl Stage for OverlayPass {
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        if self.overlay.textures().any(|texture| texture == OverlayTexture::PreviousDisplay) {
+            vec![frame_types::TargetRef::PreviousDisplay]
+        } else {
+            Vec::new()
+        }
+    }
+
     fn name(&self) -> &'static str {
         if self.tail { "frame tail overlay" } else { "overlay" }
     }
@@ -607,14 +638,27 @@ impl Stage for OverlayPass {
             }
             None => OverlayPlan::new(overlay, [size.width, size.height], &NoGlyphs),
         };
+        let previous = t.sampled.first().and_then(Option::as_ref).map(|sample| &sample.view);
+        if !t.sampled.is_empty() && previous.is_none() {
+            render_bridge::gap::once("loading: the previous display buffer is unavailable");
+        }
+        let textures = FrameTextures { assets: residency, previous };
         let prepared = match &self.objects {
             Some(planned) => {
                 let mut objects = crate::native_objects_glue::model_view::Objects { planned, t };
-                gpu.prepare_with_objects(&t.device, &t.color, &plan, residency, &mut objects)
+                gpu.prepare_with_objects(&t.device, &t.color, &plan, &textures, &mut objects)
             }
-            None => gpu.prepare(&t.device, &t.color, &plan, residency),
+            None => gpu.prepare(&t.device, &t.color, &plan, &textures),
         };
-        let (encoded, stats) = prepared.unwrap_or_else(|why| unimplemented!("overlay: {why}"));
+        let (encoded, stats) = match prepared {
+            Ok(result) => result,
+            Err(why) => {
+                render_bridge::gap::once(format_args!("overlay: {why}"));
+                return StageWork::Encoded(gfx::external::ExternalEncoded {
+                    ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}),
+                });
+            }
+        };
         native_render::ui_gpu::count_overlay(&stats);
         if self.tail && stats.refused_hold != 0 {
             render_bridge::frame_tail::refused("hold");

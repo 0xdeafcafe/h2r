@@ -1497,7 +1497,7 @@ impl OverlayTextures for OverlayResidency {
             // A held texture is a target size's ([`OverlayTextures::held`]).
             frame_scene::OverlayTexture::Held { .. } => None,
             // An offscreen is the plan's, drawn this frame (`Holding`).
-            frame_scene::OverlayTexture::Offscreen { .. } => None,
+            frame_scene::OverlayTexture::Offscreen { .. } | frame_scene::OverlayTexture::PreviousDisplay => None,
             frame_scene::OverlayTexture::Bitmap { tag, image } => self.images.get(&(tag, image)),
             frame_scene::OverlayTexture::Glyphs { font } => self.glyphs.get(&font).map(|(_, _, view)| view),
             frame_scene::OverlayTexture::Movie { movie } => self.movies.get(&movie).map(|(_, _, view)| view),

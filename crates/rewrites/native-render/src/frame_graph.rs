@@ -664,6 +664,7 @@ pub(crate) fn walk(
     // size ("Shadows"): the map target is made at least that big.
     targets.set_shadow_floor(crate::lighting::shadow_scale(1, options.shadows));
     let Frame { scene, ops, observe, .. } = frame;
+    targets.begin_scene(scene.id);
     let observer = observe.take().map(|make| make(scene.id, options));
     let mut extra = graph_stages(ops, cameras, scene);
     let view = |slot: SlotAt, size: (u32, u32)| view_inputs(cameras, slot, size);
@@ -712,10 +713,9 @@ pub(crate) fn capture(
     gpu: &Gpu<'_>,
     ctx: &gfx::GfxContext,
     frame: &mut Frame,
-    scale: crate::render_scale::RenderScale,
+    mut targets: Targets,
     options: RenderOptions,
 ) -> CapturedFrame {
-    let mut targets = Targets::new(scale);
     let cameras = Cameras::of(&frame.scene, None);
     let report = walk(gpu, &mut targets, frame, &cameras, options);
     let colour = targets.get(gpu.device, TargetRef::SceneColour).expect("scene colour");

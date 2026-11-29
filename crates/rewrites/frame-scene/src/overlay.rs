@@ -119,6 +119,8 @@ pub enum OverlayTexture {
     /// The target an [`OverlayKind::Offscreen`] item of the same list
     /// drew this frame, by its id ([`OverlayOffscreen::target`]).
     Offscreen { target: u32 },
+    /// The completed colour buffer of the preceding game present (target selector 0).
+    PreviousDisplay,
 }
 
 /// How the texture is sampled.
@@ -679,13 +681,10 @@ impl Overlay {
     /// Every texture the list's items name, its offscreens' items' too:
     /// each item's material texture and its shader stages'.
     pub fn textures(&self) -> impl Iterator<Item = OverlayTexture> + '_ {
-        let own = |o: &Overlay| -> Vec<OverlayTexture> {
-            o.items
-                .iter()
-                .flat_map(|item| std::iter::once(item.material.texture).chain(item.shader_stages.iter().flatten().copied()))
-                .collect()
-        };
-        std::iter::once(own(self)).chain(self.offscreens.iter().map(move |off| own(&off.items))).flatten()
+        std::iter::once(self)
+            .chain(self.offscreens.iter().map(|off| &off.items))
+            .flat_map(|overlay| &overlay.items)
+            .flat_map(|item| std::iter::once(item.material.texture).chain(item.shader_stages.iter().flatten().copied()))
     }
 
     /// The movie a movie frame item shows.
@@ -870,6 +869,7 @@ pub(crate) fn summary_words(overlay: &Overlay, word: &mut dyn FnMut(u32)) {
     fn texture_word(word: &mut dyn FnMut(u32), texture: OverlayTexture) {
         match texture {
             OverlayTexture::None => word(0),
+            OverlayTexture::PreviousDisplay => word(7),
             OverlayTexture::Bound { header } => { word(3); word(header); }
             OverlayTexture::Bitmap { tag, image } => {
                 word(1);

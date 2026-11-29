@@ -157,6 +157,32 @@ fn a_target_with_no_home_is_skipped() {
     renderer.capture_frame(&mut f, (640, 480));
 }
 
+/// A repeated display draw and a private capture of the same game frame
+/// both sample the preceding game's present.
+#[test]
+fn previous_display_advances_once_per_game_present() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let at = |number, ops| {
+        let mut f = frame(ops);
+        Arc::make_mut(&mut f.scene).id.frame = number;
+        f
+    };
+    let previous = |number| at(number, vec![FrameOp::Copy {
+        from: TargetRef::PreviousDisplay,
+        to: TargetRef::SceneColour,
+    }]);
+    renderer.draw(&mut at(0, vec![clear([1.0, 0.0, 0.0, 1.0])]), None);
+    for colour in [[0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.0]] {
+        renderer.draw(&mut at(1, vec![clear(colour)]), None);
+        let capture = renderer.capture_frame(&mut previous(1), (640, 480));
+        assert_eq!(&capture.rgba[..4], &[255, 0, 0, 255]);
+    }
+    renderer.draw(&mut previous(2), None);
+    let capture = renderer.capture_frame(&mut previous(2), (640, 480));
+    assert_eq!(&capture.rgba[..4], &[0, 255, 0, 255]);
+}
+
 /// Records the sizes of the levels it samples and of its attachments.
 struct Sampler {
     samples: Vec<TargetRef>,

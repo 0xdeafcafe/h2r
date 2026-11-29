@@ -141,7 +141,8 @@ impl Renderer {
     /// ones (`render.capture {options}`).
     pub fn capture_frame_with(&mut self, f: &mut Frame, size: (u32, u32), options: RenderOptions) -> CapturedFrame {
         let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
-        frame_graph::capture(&gpu, &self.ctx, f, scale_for(size), options)
+        let targets = self.targets.capture_targets(f.scene.id, scale_for(size));
+        frame_graph::capture(&gpu, &self.ctx, f, targets, options)
     }
 
     /// [`Self::capture`] drawn with `options`.
