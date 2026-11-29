@@ -30,6 +30,12 @@ toml.workspace = true
 serde_yaml_ng.workspace = true
 # The `bitmap` builder's input.
 png = { workspace = true }
+# `fit` resamples with the Textures tool's filter, then rounds each pixel
+# to what the bitmap's format stores (`assets::encode`, `gfx::dxt`); the
+# `bitmap-images` builder encodes with the same code Studio saves with.
+bitmap-edit = { path = "../bitmap-edit" }
+assets.workspace = true
+gfx = { path = "../../platform/gfx", default-features = false }
 thiserror.workspace = true
 # The `hud` builder reads a HUD kit YAML (`hud_kit_core::data`).
 hud-kit-core.workspace = true

@@ -28,7 +28,9 @@ pub mod codex;
 pub mod edit;
 pub mod fake;
 pub mod openai;
-pub mod fit;
+// Moved to the workspace crate so a package build fits art the same way
+// (`workspace::fit`, the `bitmap-images` builder).
+pub use ::workspace::fit;
 
 #[cfg(test)]
 pub(crate) mod tests;

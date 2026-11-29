@@ -182,6 +182,12 @@ pub struct Report {
     /// Assets a package overrides whole, in order, and the asset's hash as
     /// that package leaves it: what a later patch's `was` names.
     pub replaced: Vec<Replaced>,
+    /// The images `bitmap-images` items appended, in order: the table of
+    /// each PNG's index in its bitmap.
+    pub images: Vec<crate::bitmap_images::AddedImage>,
+    /// Items that did nothing, each with its package, place and why
+    /// (`bitmap-images` with no art yet).
+    pub skipped: Vec<String>,
 }
 
 /// An asset a package overrides whole, and its hash as that package leaves
@@ -313,6 +319,16 @@ impl Cx<'_> {
         if !self.state.added.contains_key(key) {
             self.state.report.changed.insert(key.clone());
         }
+    }
+
+    /// Note the images a `bitmap-images` item appended.
+    pub fn note_images(&mut self, images: Vec<crate::bitmap_images::AddedImage>) {
+        self.state.report.images.extend(images);
+    }
+
+    /// Note an item that did nothing, and why.
+    pub fn note_skipped(&mut self, why: String) {
+        self.state.report.skipped.push(why);
     }
 
     /// The tag's hash as the build first found it, taken now if this is the
