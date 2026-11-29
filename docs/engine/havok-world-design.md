@@ -339,6 +339,12 @@ time (callouts replace in-guest calls) and are judged with HV4 to HV6.
 - The perf targets: no slice past HV1 has run.
 - That HV1 and HV2 compile and their tests pass: the lanes that wrote
   them did not build; the coordinator's next build is the check.
+- That the bracket entry, the island collide stages and the listener walks
+  compile and `havok_bracket_matches_lifted` and `havok_shell_matches_lifted`
+  pass: the lane that wrote them did not build.
+- That nothing needs the `Physics` store imported after the bracket: it has
+  no seam, as the lifted bracket had none, and the heap is imported before a
+  save.
 - That a `GuestCall::mxcsr` edit (`hooks::entry::transfer` writes
   `CpuAbi::mxcsr`) is the MXCSR the next guest call runs under on every tier.
 - That no lifted function other than the tick's table calls `0x1c3d30`: it is
