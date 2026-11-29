@@ -2,7 +2,7 @@
 //! two axes and compute the displacement from the original view direction.
 use crate::sim_physics::{Result, arithmetic};
 use runtime::{CpuAbi, Guest, TransferAbi};
-pub mod observer;
+pub mod frame;
 use crate::light_constants::{Error, Sse, X87};
 use crate::sim_physics::spatial::{finish_fpu, fp_error, load_fpu};
 use x87::abi::{arith_op, unary_op};
