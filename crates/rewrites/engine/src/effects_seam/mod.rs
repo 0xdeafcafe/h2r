@@ -36,14 +36,11 @@ pub const RESERVE: u32 = GUEST_RESERVE + FRAME;
 /// pruning (docs/lifter/lift-pruning.md).
 pub const GUEST_CALLS: &[u32] = &[
     rows::FUNCTION_VALUE.entry,
-    rows::RESTART.entry,
-    rows::STOP.entry,
     rows::RENDER_STATE.entry,
     rows::CLUSTER.entry,
     rows::SEEN_B.entry,
     rows::SEEN_A.entry,
     rows::SALT_CHECK.entry,
-    rows::RELEASE.entry,
     rows::CLEAR.entry,
     rows::UPDATE.entry,
     // The datum free the typed delete entry (`sim_bridge::sim_effect_bodies`)

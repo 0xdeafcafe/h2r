@@ -356,6 +356,48 @@ pub async fn retire<H: RetireHost>(host: &mut H, handle: u32) -> bool {
     false
 }
 
+/// What `177260` reads and writes beyond the end's: the effect's flags
+/// byte `+2`.
+pub trait RestartHost: RetireHost {
+    /// Whether slot `index`'s flags byte `+2` has bit 1 set
+    /// ([`flag::KEEP_A`]).
+    fn looping(&self, index: u32) -> bool;
+    /// Sets bit 2 ([`flag::STOPPED`]) of slot `index`'s flags byte `+2`,
+    /// with bit 4 ([`flag::ENDING`]) set when `ending` and cleared
+    /// otherwise.
+    fn mark_restart(&mut self, index: u32, ending: bool);
+}
+
+/// `177260 (edi: handle, ending: stack 0)`: restarts the effect `handle`
+/// names, or does nothing for a handle of -1, an index at or past the
+/// count, a free slot or a stale salt. The attachment is released as the
+/// delete releases it, then the looping sounds ([`DeleteHost::release`]).
+/// An effect with flag bit 1 is marked stopped, and ending when `ending`;
+/// any other asks the end `177610` and ignores its answer.
+pub async fn restart<H: RestartHost>(host: &mut H, handle: u32, ending: bool) {
+    if handle == NONE {
+        return;
+    }
+    let index = handle & 0xffff;
+    if index as i32 >= host.count() {
+        return;
+    }
+    let salt = host.salt(index);
+    if salt == 0 || i32::from(salt as i16) != (handle as i32) >> 16 {
+        return;
+    }
+    let attachment = host.attachment(index);
+    if attachment != NONE {
+        host.detach(index, attachment);
+    }
+    host.release(index).await;
+    if host.looping(index) {
+        host.mark_restart(index, ending);
+    } else {
+        retire(host, handle).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -765,5 +807,110 @@ mod tests {
         h.retired = true;
         assert!(block_on(alive(&mut h)));
         assert_eq!(h.calls, ["valid", "datum", "follow", "active", "value b", "retire"]);
+    }
+
+    #[derive(Default)]
+    struct Restart {
+        base: Retire,
+        looping: bool,
+        marks: Vec<(u32, bool)>,
+    }
+
+    impl DeleteHost for Restart {
+        fn location_count(&self, index: u32) -> i32 {
+            self.base.location_count(index)
+        }
+        fn location(&self, index: u32, slot: i32) -> u32 {
+            self.base.location(index, slot)
+        }
+        fn free_locations(&mut self, head: u32) {
+            self.base.free_locations(head);
+        }
+        fn clear_location(&mut self, index: u32, slot: i32) {
+            self.base.clear_location(index, slot);
+        }
+        fn count(&self) -> i32 {
+            self.base.count()
+        }
+        fn salt(&self, index: u32) -> u16 {
+            self.base.salt(index)
+        }
+        fn attachment(&self, index: u32) -> u32 {
+            self.base.attachment(index)
+        }
+        fn detach(&mut self, index: u32, attachment: u32) {
+            self.base.detach(index, attachment);
+        }
+        async fn salt_check(&mut self, handle: u32, salt: u16) {
+            self.base.salt_check(handle, salt).await;
+        }
+        async fn release(&mut self, index: u32) {
+            self.base.release(index).await;
+        }
+        async fn clear(&mut self, index: u32) {
+            self.base.clear(index).await;
+        }
+        async fn free(&mut self, handle: u32) -> u32 {
+            self.base.free(handle).await
+        }
+    }
+
+    impl RetireHost for Restart {
+        fn lifetime(&self, index: u32) -> u32 {
+            self.base.lifetime(index)
+        }
+        fn systems(&self, index: u32) -> u32 {
+            self.base.systems(index)
+        }
+        fn stop_systems(&mut self, first: u32) {
+            self.base.stop_systems(first);
+        }
+        fn mark_stopped(&mut self, index: u32) {
+            self.base.mark_stopped(index);
+        }
+    }
+
+    impl RestartHost for Restart {
+        fn looping(&self, _: u32) -> bool {
+            self.looping
+        }
+        fn mark_restart(&mut self, index: u32, ending: bool) {
+            self.marks.push((index, ending));
+        }
+    }
+
+    fn a_restart(looping: bool, attachment: u32) -> Restart {
+        Restart { base: a_retire(0x4000_0000, NONE, attachment), looping, ..Restart::default() }
+    }
+
+    #[test]
+    fn a_restart_of_a_looping_effect_releases_then_marks_it() {
+        let mut h = a_restart(true, 0x30002);
+        block_on(restart(&mut h, 0xe001_0001, true));
+        assert_eq!(h.base.base.calls, ["detach 1 0x30002", "release 1"]);
+        assert_eq!(h.marks, [(1, true)]);
+        let mut h = a_restart(true, NONE);
+        block_on(restart(&mut h, 0xe001_0001, false));
+        assert_eq!(h.base.base.calls, ["release 1"]);
+        assert_eq!(h.marks, [(1, false)]);
+    }
+
+    #[test]
+    fn a_restart_of_another_effect_asks_the_end() {
+        let mut h = a_restart(false, NONE);
+        block_on(restart(&mut h, 0xe001_0001, false));
+        // The release, then the end's salt check; a finite lifetime marks it stopped.
+        assert_eq!(h.base.base.calls, ["release 1", "check 0xe0010001 0xe001"]);
+        assert_eq!(h.base.marked, [1]);
+        assert!(h.marks.is_empty());
+    }
+
+    #[test]
+    fn a_restart_of_no_effect_does_nothing() {
+        for handle in [NONE, 0xe001_0002, 0xe001_0000, 0xe002_0001] {
+            let mut h = a_restart(true, 0x30002);
+            block_on(restart(&mut h, handle, true));
+            assert!(h.base.base.calls.is_empty() && h.marks.is_empty(), "{handle:#x}");
+        }
     }
 }

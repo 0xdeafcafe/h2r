@@ -110,6 +110,26 @@ impl Effect {
         self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
 
+    /// The untyped remainder, by byte offset, for the event clock's fields
+    /// (`+5c` the event, `+5e` the previous one, `+60` the time, `+64` the
+    /// duration) that the typed kernels read and write. An offset past the
+    /// element panics.
+    pub fn raw_u16(&self, at: usize) -> u16 {
+        u16::from_le_bytes(self.bytes[at..at + 2].try_into().expect("two bytes"))
+    }
+
+    pub fn set_raw_u16(&mut self, at: usize, v: u16) {
+        self.bytes[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    }
+
+    pub fn raw_u32(&self, at: usize) -> u32 {
+        u32::from_le_bytes(self.bytes[at..at + 4].try_into().expect("four bytes"))
+    }
+
+    pub fn set_raw_u32(&mut self, at: usize, v: u32) {
+        self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+
     fn location_head_at(slot: usize) -> usize {
         assert!(slot < Self::LOCATION_SLOTS, "effects: location chain {slot} is past the effect's {} heads", Self::LOCATION_SLOTS);
         Self::LOCATION_HEADS + slot * 4

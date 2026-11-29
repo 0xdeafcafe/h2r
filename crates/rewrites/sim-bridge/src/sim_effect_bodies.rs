@@ -14,7 +14,7 @@
 //! | Callee | Registers in | Out |
 //! |---|---|---|
 //! | `177590` | `esi` handle, `edx` salt sign-extended, `ecx` handle `>> 16`, `eax` salt; `ebx` header, `edi` datum | |
-//! | `1771a0`, `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
+//! | `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
 //! | `16ba40` (tail) | `eax` handle, `edx` header; the caller's `ebx`, `esi`, `edi` | `eax` |
 //!
 //! Each call but the tail is made below the body's saved registers
@@ -40,7 +40,6 @@ const ATTACHMENTS: u32 = 0x004e_d28c;
 const DATUM: u32 = 0x190;
 
 const SALT_CHECK: u32 = 0x0017_7590;
-const RELEASE: u32 = 0x0017_71a0;
 const CLEAR: u32 = 0x0017_7460;
 const FREE: u32 = 0x0016_ba40;
 
@@ -188,8 +187,16 @@ impl DeleteHost for DeleteCalls {
     }
 
     async fn release(&mut self, index: u32) {
-        let c = self.with_frame(GuestCall::new(RELEASE).args([self.datum(index)]));
-        call(&self.cx, "effect release 1771a0", c).await;
+        // `1771a0`, in Rust (`sim_effects::lifecycle::release`): the effect's
+        // tag and object are the guest datum's.
+        let datum = self.datum(index);
+        self.cx
+            .write(|m| -> Result<(), MemFault> {
+                let tag = m.u32(datum.wrapping_add(4))?;
+                let object = m.u32(datum.wrapping_add(0x48))?;
+                sim_effects::lifecycle::release(m, tag, object)
+            })
+            .unwrap_or_else(|e| panic!("effect delete: release: {e:?}"));
     }
 
     fn location_count(&self, index: u32) -> i32 {
@@ -285,7 +292,7 @@ pub const REPLACED: [&points::Point; 3] = [&points::EFFECT_CULLED, &points::EFFE
 
 /// The guest functions the two entries call out to. Declared so the lift
 /// keeps them (docs/lifter/lift-pruning.md, "The replaced list").
-pub const GUEST_CALLS: &[u32] = &[SALT_CHECK, RELEASE, CLEAR, FREE];
+pub const GUEST_CALLS: &[u32] = &[SALT_CHECK, CLEAR, FREE];
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);

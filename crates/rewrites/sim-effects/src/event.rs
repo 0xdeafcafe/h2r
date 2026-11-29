@@ -45,11 +45,11 @@ pub const EVENT: u32 = 0x38;
 const RUNNING: u8 = 1;
 const LOOPS: u16 = (1 << 1) | (1 << 9);
 
-fn state() -> X87Abi {
+pub(crate) fn state() -> X87Abi {
     X87Abi { control: CONTROL, ..X87Abi::default() }
 }
 
-fn drawn<T>(what: &str, r: Result<T, random::Refused>) -> T {
+pub(crate) fn drawn<T>(what: &str, r: Result<T, random::Refused>) -> T {
     r.unwrap_or_else(|_| panic!("effect event clock: the {what} draw refused on the x87 state"))
 }
 
@@ -124,30 +124,42 @@ pub fn next_event(m: &mut dyn GuestMemory, effect: u32) -> Result<u32, MemFault>
 /// rate `+8` is `1 / duration` (`+0x64`), or 1.0 when the duration is not
 /// above 0; a system of the previous event (`+5e`) stops.
 pub fn beams(m: &mut dyn GuestMemory, effect: u32) -> Result<(), MemFault> {
-    let mut system = m.u32(effect.wrapping_add(0xfc))?;
+    let head = m.u32(effect.wrapping_add(0xfc))?;
+    if head == NONE {
+        return Ok(());
+    }
+    let current = m.u16(effect.wrapping_add(0x5c))? as i16;
+    let previous = m.u16(effect.wrapping_add(0x5e))? as i16;
+    let duration = m.u32(effect.wrapping_add(0x64))?;
+    beams_with(m, head, current, previous, duration)
+}
+
+/// [`beams`] over the effect's values: the system list head `+fc` (not
+/// -1), the current event `+5c`, the previous one `+5e` and the duration
+/// `+64` as the bits it holds. The typed kernels over the effects store
+/// (`crate::lifecycle`) call it with the record's.
+pub fn beams_with(m: &mut dyn GuestMemory, head: u32, current: i16, previous: i16, duration: u32) -> Result<(), MemFault> {
+    let mut system = head;
     if system == NONE {
         return Ok(());
     }
     let one = m.u32(ONE)?;
     let systems = m.u32(SYSTEMS)?;
+    let (current, previous) = (i32::from(current), i32::from(previous));
+    let duration = f32::from_bits(duration);
     loop {
         let data = m.u32(systems.wrapping_add(0x44))?;
-        let current = i32::from(m.u16(effect.wrapping_add(0x5c))? as i16);
         let at = data.wrapping_add((system & 0xffff).wrapping_mul(SYSTEM));
         let owner = m.u32(at.wrapping_add(0x14))? as i32;
         if owner == current {
-            let duration = f32::from_bits(m.u32(effect.wrapping_add(0x64))?);
             let flags = m.u8(at.wrapping_add(0xc))?;
             m.set_u8(at.wrapping_add(0xc), flags | RUNNING)?;
             m.set_u32(at.wrapping_add(4), 0)?;
             let rate = if duration > 0.0 { (f32::from_bits(one) / duration).to_bits() } else { one };
             m.set_u32(at.wrapping_add(8), rate)?;
-        } else {
-            let previous = i32::from(m.u16(effect.wrapping_add(0x5e))? as i16);
-            if owner == previous {
-                let flags = m.u8(at.wrapping_add(0xc))?;
-                m.set_u8(at.wrapping_add(0xc), flags & !RUNNING)?;
-            }
+        } else if owner == previous {
+            let flags = m.u8(at.wrapping_add(0xc))?;
+            m.set_u8(at.wrapping_add(0xc), flags & !RUNNING)?;
         }
         system = m.u32(at.wrapping_add(0x38))?;
         if system == NONE {
