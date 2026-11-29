@@ -150,8 +150,16 @@ impl EliteRows {
                 Value::Ref(parent) if *offset == parent_at => Some(parent.clone()),
                 _ => None,
             });
+            let refs: Vec<String> = root
+                .fields
+                .iter()
+                .filter_map(|(offset, value)| match value {
+                    Value::Ref(r) => Some(format!("{r} at +{offset:#x}")),
+                    _ => None,
+                })
+                .collect();
+            walked.push(format!("{key} [references: {}]", refs.join(", ")));
             chain.push(tree);
-            walked.push(key.to_string());
             match parent {
                 Some(parent) => key = parent,
                 None => break,
