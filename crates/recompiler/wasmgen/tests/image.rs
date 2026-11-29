@@ -67,6 +67,27 @@ fn image_lifts_to_one_valid_module() {
         out.strings.len() / 2,
         out.stubbed.len(),
     );
+    let mb = |b: u64| b as f64 / 1e6;
+    eprintln!(
+        "analysis in {} discovery rounds; peak after analyse {:.0} MB, lift {:.0} MB, plan {:.0} MB, lower {:.0} MB",
+        r.analyze_rounds,
+        mb(r.analyze_peak_bytes),
+        mb(r.lift_peak_bytes),
+        mb(r.plan_peak_bytes),
+        mb(r.lower_peak_bytes)
+    );
+    let s = out.sizes;
+    eprintln!(
+        "module: code {:.1} MB, registry {:.1} MB, strings {:.1} MB, other {:.1} MB; largest body {:.2} MB ({}); {:.0} code bytes per owner",
+        mb(s.code as u64),
+        mb(s.registry as u64),
+        mb(s.strings as u64),
+        mb(s.other as u64),
+        mb(s.largest_body as u64),
+        emit::c::symbol(s.largest_entry),
+        s.code as f64 / r.owners.max(1) as f64
+    );
+    assert_eq!(s.code + s.registry + s.strings + s.other, out.bytes.len(), "the sections add up to the module");
     for (w, n) in &why {
         eprintln!("  stubbed {n:6}: {w}");
     }

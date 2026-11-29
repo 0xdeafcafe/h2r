@@ -6,7 +6,7 @@
 
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import type { Opened } from "./disc";
-import { LIFTER_MODULE, RUNTIME_MODULE, discImage, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
+import { LIFTER_MODULE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
 import "./liftedGame.css";
 
 export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
@@ -53,7 +53,7 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
     };
     worker.onerror = (e) => setErr(e.message || "The game worker stopped");
     const url = (path: string) => new URL(`${import.meta.env.BASE_URL}${path}`, location.href).href;
-    const q: GameRequest = { op: "start", disc: image, runtime: url(RUNTIME_MODULE), lifter: url(LIFTER_MODULE), options: "" };
+    const q: GameRequest = { op: "start", disc: image, runtime: url(RUNTIME_MODULE), lifter: url(LIFTER_MODULE), options: "", liftCache: liftCacheWanted(location.search) };
     worker.postMessage(q);
     add("Starting the game worker");
   });

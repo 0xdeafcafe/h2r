@@ -12,6 +12,7 @@
 /// Public for the web runtime, whose import table keeps this slot order
 /// (crates/runtime/web-runtime/src/abi.rs).
 pub mod abi;
+pub mod cache;
 pub mod lower;
 pub mod module;
 mod x87;
@@ -30,6 +31,7 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 use emit::Owner;
 
 pub use abi::{BOOT_BRIDGE_SIZE, CLIF_COUNT, TEST_BRIDGE_SIZE};
+pub use cache::ObjCache;
 pub use lower::Unsupported;
 
 /// The registry's and the bridge's object stems, next to the shards'.
@@ -184,10 +186,19 @@ pub fn compile_all(isa: &OwnedTargetIsa, owners: &[Owner], jobs: usize) -> Resul
 pub struct Report {
     pub owners: usize,
     pub shards: usize,
+    /// Shards Cranelift compiled, and shards taken from the object cache
+    /// ([`ObjCache`]); together, `shards`.
+    pub compiled: usize,
+    pub reused: usize,
     pub object_bytes: u64,
-    /// Cranelift: all shards, the registry and the bridge.
+    /// Every shard compiled or reused and written, then the registry and
+    /// the bridge.
     pub compile_secs: f64,
-    /// Writing the objects.
+    /// CPU seconds keying shards for the cache ([`cache::shard_key`]),
+    /// summed over the workers.
+    pub key_cpu_secs: f64,
+    /// Writing the registry's, the bridge's and the pruned table's objects
+    /// (each shard's is written by the worker that made it).
     pub write_secs: f64,
     /// The linker.
     pub link_secs: f64,
@@ -198,7 +209,7 @@ pub struct Report {
 /// linker (`emit::compile::link_objects`). No C is compiled; `dir/obj`
 /// holds the objects.
 pub fn build_dylib(owners: &[Owner], dir: &std::path::Path, out: &std::path::Path, jobs: usize) -> Result<Report, String> {
-    build_dylib_with(owners, dir, out, jobs, None, None)
+    build_dylib_with(owners, dir, out, jobs, None, None, None).map(|(r, _)| r)
 }
 
 /// [`build_dylib`] for a pruned lift: the module carries `pruned`'s table
@@ -210,11 +221,14 @@ pub fn build_dylib_pruned(
     jobs: usize,
     pruned: Option<&emit::pruned::Table>,
 ) -> Result<Report, String> {
-    build_dylib_with(owners, dir, out, jobs, None, pruned)
+    build_dylib_with(owners, dir, out, jobs, None, pruned, None).map(|(r, _)| r)
 }
 
-/// [`build_dylib`], with the linker looked up on the `PATH`-style list
-/// `tools` instead of `PATH` when it is given.
+/// [`build_dylib`] with the linker looked up on the `PATH`-style list
+/// `tools` instead of `PATH` when it is given, the pruned table, and the
+/// shard object cache. Also returns the cache entries the build used or
+/// added (empty without a cache), for `emit::compile::prune_obj_cache`'s
+/// `keep`.
 pub fn build_dylib_with(
     owners: &[Owner],
     dir: &std::path::Path,
@@ -222,12 +236,15 @@ pub fn build_dylib_with(
     jobs: usize,
     tools: Option<OsString>,
     pruned: Option<&emit::pruned::Table>,
-) -> Result<Report, String> {
+    cache: Option<&ObjCache>,
+) -> Result<(Report, Vec<std::path::PathBuf>), String> {
     let t = std::time::Instant::now();
     let isa = isa()?;
-    let mut objects = compile_all(&isa, owners, jobs).map_err(|e| e.to_string())?;
-    let shards = objects.len();
-    objects.push((REGISTRY_STEM.to_owned(), module::registry(&isa, owners).map_err(|e| e.to_string())?));
+    let obj = dir.join("obj");
+    std::fs::create_dir_all(&obj).map_err(|e| e.to_string())?;
+    let files = cache::compile_to_files(&isa, owners, jobs, &obj, cache).map_err(|e| e.to_string())?;
+    let shards = files.paths.len();
+    let mut objects = vec![(REGISTRY_STEM.to_owned(), module::registry(&isa, owners).map_err(|e| e.to_string())?)];
     objects.push((BRIDGE_STEM.to_owned(), module::bridge(&isa).map_err(|e| e.to_string())?));
     let mut exports = module::EXPORTS.to_vec();
     if let Some(table) = pruned {
@@ -237,16 +254,15 @@ pub fn build_dylib_with(
     let compile_secs = t.elapsed().as_secs_f64();
 
     let t = std::time::Instant::now();
-    let obj = dir.join("obj");
-    std::fs::create_dir_all(&obj).map_err(|e| e.to_string())?;
-    let mut paths = Vec::with_capacity(objects.len());
-    let mut object_bytes = 0;
+    let mut paths = files.paths;
+    let mut object_bytes = files.bytes;
     for (stem, bytes) in &objects {
         let p = obj.join(format!("{stem}.o"));
         emit::output::replace(&p, bytes).map_err(|e| e.to_string())?;
         object_bytes += bytes.len() as u64;
         paths.push(p);
     }
+    drop(objects);
     let write_secs = t.elapsed().as_secs_f64();
 
     let t = std::time::Instant::now();
@@ -255,7 +271,18 @@ pub fn build_dylib_with(
     }
     emit::compile::link_objects(emit::compile::Arch::host(), &paths, &exports, out, tools)
         .map_err(|e| e.to_string())?;
-    Ok(Report { owners: owners.len(), shards, object_bytes, compile_secs, write_secs, link_secs: t.elapsed().as_secs_f64() })
+    let report = Report {
+        owners: owners.len(),
+        shards,
+        compiled: files.compiled,
+        reused: files.reused,
+        object_bytes,
+        compile_secs,
+        key_cpu_secs: files.key_cpu_secs,
+        write_secs,
+        link_secs: t.elapsed().as_secs_f64(),
+    };
+    Ok((report, files.entries))
 }
 
 #[cfg(test)]

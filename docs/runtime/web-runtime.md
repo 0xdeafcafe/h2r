@@ -1,7 +1,7 @@
 # The runtime in the browser
 
 Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the feature plan's simulation rows and the worker's canvas entry are not written, and no boot has been run in a browser.
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::PageDraw`), `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `play/src/gameWorker.ts`, `play/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `play/test/liftedRun.test.ts`.
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::PageDraw`), `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `play/src/gameWorker.ts`, `play/src/liftCache.ts`, `play/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `play/test/liftedRun.test.ts`, `play/test/liftCache.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game with `?boot=lifted` on the page's address.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -119,7 +119,9 @@ The page (`src/exports.rs`):
 The lifter (`crates/apps/lift-web`): `h2lift_alloc`, `h2lift_free`,
 `h2lift_run(ptr, len)` (0 with the module's bytes in the result buffer, or
 1 with the error), `h2lift_result_ptr/len/free`, `h2lift_report_ptr/len`
-(one line: functions, lifted, owners, entries, resumes, stubbed, bytes) and
+(one line: functions, lifted, owners, entries, resumes, stubbed, bytes,
+the code and registry sections' and the largest handler's bytes, and the
+lifter's memory after each stage) and
 `h2lift_abi_version`.
 
 Options (`key=value`, separated by `&`, `;` or spaces; an unknown key is an
@@ -147,6 +149,7 @@ then each directory and file with its partition; timestamps are not kept.
 |---|---|
 | `play/src/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
 | `play/src/gameWorker.ts` | the sequence above: both modules fetched from `play/public/game/`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` |
+| `play/src/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm`: the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
 | `play/src/LiftedGame.tsx` | the worker's log, the current step and how the machine ended; Esc or Back returns |
 | `play/src/Home.tsx` | Play opens it instead of the boot load when the address has `?boot=lifted` |
 

@@ -52,6 +52,7 @@ pub mod output;
 pub mod par;
 pub mod pruned;
 pub mod sim;
+pub mod usage;
 mod x87;
 
 /// The IR passes [`plan`] runs, re-exported for callers choosing them.

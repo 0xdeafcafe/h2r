@@ -26,7 +26,11 @@ flowchart LR
 `xbe::Xbe::parse`, `analyze::analyze` (plus any `LiftOptions::expose`
 entries), `lift::Lifter`, `emit::plan_with` with `Passes::DEFAULT`, then
 `build`. On wasm32 `emit::par` runs on one thread and the stage clocks read
-0.
+0. `LiftReport` also has discovery's round count and the peak memory after
+each stage (`emit::usage`: the resident set on the host, the linear
+memory's size on wasm32), and `Output::sizes` splits the module into its
+code, registry, strings and other sections and names the largest handler
+body; the browser lifter's report line carries both.
 
 `build` lowers each owner with `lower::function`, construct by construct
 after `crates/recompiler/clif/src/lower.rs`:
@@ -77,9 +81,11 @@ on, its default, host behaviour is unchanged.
 
 - Lowering mirrors clif: a change to `clif/src/lower.rs` semantics needs the
   same change in `wasmgen/src/lower.rs`, and the differential test of each.
-- The analysis is not cached: `lift_xbe` analyses every time. A browser
-  cache would key `analyze::Analysis::encode` on the XBE's hash, as
-  recomp's `analysis_cache` does, in OPFS.
+- `lift_xbe` caches nothing and analyses every time. The page keeps the
+  whole lifted module instead, in OPFS, named by the SHA-256 of the XBE
+  and of the lifter's module (`play/src/liftCache.ts`,
+  [web-runtime.md](../runtime/web-runtime.md), "In the page"), so a later
+  visit lifts nothing.
 - recomp exposes the retail render entries before lifting
   (`recomp::retail_entries`, registered by the composition root from
   `guest-layout`); a browser build passes the same list as

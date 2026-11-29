@@ -8,6 +8,7 @@
 // animation frame. The disc is read with FileReaderSync, a few kilobytes at
 // a time, as worker.ts reads it for h2-web.
 
+import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, outcomeName, runnable, type GameReply, type GameRequest } from "./liftedRun";
 
 interface Runtime {
@@ -121,23 +122,30 @@ async function start(q: GameRequest) {
   log(`Read default.xbe: ${(xbe.length / 1e6).toFixed(1)} MB`);
 
   t = performance.now();
-  log("Lifting default.xbe (analyse, lift, plan, lower): this takes a while");
-  let bytes: Uint8Array<ArrayBuffer>;
-  {
-    const lifter = (await WebAssembly.instantiate(lifterBytes, {})).instance.exports as unknown as Lifter;
-    if (lifter.h2lift_abi_version() !== m.h2rt_abi_version()) {
-      throw new Error(`The lifter makes contract ${lifter.h2lift_abi_version()}, the runtime takes ${m.h2rt_abi_version()}`);
-    }
+  const lifter = (await WebAssembly.instantiate(lifterBytes, {})).instance.exports as unknown as Lifter;
+  if (lifter.h2lift_abi_version() !== m.h2rt_abi_version()) {
+    throw new Error(`The lifter makes contract ${lifter.h2lift_abi_version()}, the runtime takes ${m.h2rt_abi_version()}`);
+  }
+  // A module lifted on an earlier visit from this XBE by this lifter is the
+  // same module (liftCache.ts); `?nocache` on the page lifts anyway.
+  const store = q.liftCache === false ? null : await opfsStore();
+  const name = await entryName(xbe, lifterBytes);
+  const cached = await cachedLift(store, name, () => {
+    log("Lifting default.xbe (analyse, lift, plan, lower): this takes a while");
     const p = lifter.h2lift_alloc(xbe.length);
     new Uint8Array(lifter.memory.buffer, p, xbe.length).set(xbe);
     const code = lifter.h2lift_run(p, xbe.length);
     lifter.h2lift_free(p, xbe.length);
-    bytes = new Uint8Array(lifter.memory.buffer, lifter.h2lift_result_ptr(), lifter.h2lift_result_len()).slice();
-    if (code !== 0) throw new Error(`The lift failed: ${decoder.decode(bytes)}`);
+    const out = new Uint8Array(lifter.memory.buffer, lifter.h2lift_result_ptr(), lifter.h2lift_result_len()).slice();
+    if (code !== 0) throw new Error(`The lift failed: ${decoder.decode(out)}`);
     const report = decoder.decode(new Uint8Array(lifter.memory.buffer, lifter.h2lift_report_ptr(), lifter.h2lift_report_len()));
     lifter.h2lift_result_free();
     log(`Lifted in ${seconds(t)}: ${report}`);
-  }
+    return out;
+  });
+  const bytes = cached.bytes;
+  if (cached.hit) log(`Took the lifted module from this browser's cache in ${seconds(t)} (${(bytes.length / 1e6).toFixed(1)} MB)`);
+  else if (store) log("Kept the lifted module in this browser for the next visit");
 
   t = performance.now();
   const module = await WebAssembly.compile(bytes);

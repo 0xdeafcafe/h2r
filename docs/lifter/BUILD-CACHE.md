@@ -1,7 +1,7 @@
 # Iteration builds and caches
 
 Status: Built.
-Code: `crates/recompiler/emit/src/compile.rs` (object cache, `obj_dir_with`, `prune_obj_cache`), `crates/recompiler/emit/src/compile/tiers.rs` (optimisation tiers), `crates/recompiler/emit/src/c.rs` (`Split`, handler parts), `crates/runtime/recomp/src/tier.rs`, `h2 emit` and `h2 build` in `crates/apps/cli/src/main.rs`. Tests: `crates/recompiler/emit/src/compile.rs` and `compile/tiers.rs` (unit tests), `crates/recompiler/emit/tests/split.rs`, `crates/recompiler/emit/tests/direct.rs` (`Mode::SplitOn`), `crates/runtime/recomp/src/tier.rs`.
+Code: `crates/recompiler/emit/src/compile.rs` (object cache, `obj_dir_with`, `prune_obj_cache`), `crates/recompiler/emit/src/compile/tiers.rs` (optimisation tiers), `crates/recompiler/emit/src/c.rs` (`Split`, handler parts), `crates/recompiler/emit/src/usage.rs` (stage costs), `crates/runtime/recomp/src/tier.rs`, `h2 emit` and `h2 build` in `crates/apps/cli/src/main.rs`. Tests: `crates/recompiler/emit/src/compile.rs` and `compile/tiers.rs` (unit tests), `crates/recompiler/emit/tests/split.rs`, `crates/recompiler/emit/tests/direct.rs` (`Mode::SplitOn`), `crates/runtime/recomp/src/tier.rs`.
 Switch: `H2_OBJ_CACHE`, `H2_OBJ_CACHE_MAX`, `H2_OPT`, `H2_DEBUG`, `H2_CPU`, `H2_PGO*`, `H2_HOT`, `H2_OPT_COLD`, listed in [switches.md](../runtime/switches.md).
 
 `cargo h2 emit /path/to/default.xbe --run-entry` builds only the host
@@ -323,8 +323,17 @@ what they compile for; the target is in the objects' flags and the stamp
     byte-identical to a serial run.
   - *Keying* runs about two clang probes, not two per source (above).
   - Only shards whose C changed are rewritten and compiled.
-- `build` prints every phase: analyze (and whether it was cached), lift,
-  plan, emit, keying, compiling, archive, link and the total.
+- `build` prints every phase: analyze (whether it was cached, and how many
+  discovery rounds it ran), lift, plan, emit, keying, compiling, archive,
+  link and the total. Each line ends with the phase's cost
+  (`emit::usage`): `cpu` is this process's CPU seconds in the phase,
+  `peak` its peak resident set so far (a high-water mark: the phase that
+  raises it is the one whose number grows), and while clang runs,
+  `children cpu` and the largest child's peak. A build that compiled
+  anything adds a line with clang's CPU seconds, its largest peak and the
+  five slowest sources (`compile::Build::slowest`). The fast tier prints
+  the same costs, and its shards compiled and reused
+  ([cranelift-tier.md](cranelift-tier.md#the-object-cache)).
 
 `h2 play --follow` builds each new commit's game into `gen/<short>` of its
 cache, with the object cache at `<cache>/objcache`. A new `gen/<short>`
