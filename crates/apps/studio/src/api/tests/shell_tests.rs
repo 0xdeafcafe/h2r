@@ -284,6 +284,61 @@ fn shell_open_of_an_item_leaves_the_windows_tabs() {
     assert_eq!(why.code, code::REFUSED, "{}", why.message);
 }
 
+/// `shell.state` lists the panels of the scope shown with their states:
+/// with nothing open each says what goes there, and an open level's are
+/// ready.
+#[test]
+fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
+    let dir = std::env::temp_dir().join(format!("h2-editor-shell-state-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut blank = App::new();
+    blank.set_data_root(dir.join("data"));
+    blank.set_scope(crate::app::shell::Scope::Level);
+    let mut api = Api::new();
+    let got = call(&mut api, &mut blank, m::SHELL_STATE, Value::Null);
+    assert_eq!(got["scope"], "level");
+    let panel = |got: &Value, id: &str| -> Value {
+        got["panels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["panel"] == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("no panel {id} in {got}"))
+    };
+    let viewport = panel(&got, "viewport");
+    assert_eq!(viewport["state"], "empty");
+    assert_eq!(viewport["title"], "Viewport");
+    assert_eq!(viewport["text"], "Open a map to get started");
+    assert_eq!(viewport["action"]["id"], "open_source");
+    assert_eq!(panel(&got, "outliner")["state"], "empty");
+    assert_eq!(panel(&got, "game")["state"], "stale");
+    assert_eq!(panel(&got, "game")["text"], "No game paired: open a map, then start or pair a game");
+    assert_eq!(panel(&got, "problems")["action"]["id"], "check_problems");
+    // No panel is ready and blank: every one that is not ready has a line.
+    for p in got["panels"].as_array().unwrap() {
+        assert!(p["state"] == "ready" || p["text"].as_str().is_some_and(|t| !t.is_empty()), "{p}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // An open level: its scene and viewport are ready, and the game is
+    // still away, with the command that starts it.
+    let t = Temp::new("shell-state");
+    let mut app = app(&t);
+    let got = call(&mut api, &mut app, m::SHELL_STATE, Value::Null);
+    assert_eq!(got["scope"], "level");
+    assert_eq!(panel(&got, "outliner")["state"], "ready");
+    assert_eq!(panel(&got, "viewport")["state"], "ready");
+    let game = panel(&got, "game");
+    assert_eq!((game["state"].as_str(), game["action"]["id"].as_str()), (Some("stale"), Some("start_game")));
+    // Disc's own windows carry the scope's name.
+    call(&mut api, &mut app, m::SHELL_SCOPE, json!({"scope": "disc"}));
+    let got = call(&mut api, &mut app, m::SHELL_STATE, Value::Null);
+    assert_eq!(got["scope"], "disc");
+    assert_eq!(panel(&got, "disc-viewport")["state"], "ready");
+    assert_eq!(panel(&got, "tag-bytes")["title"], "Data and bytes");
+}
+
 /// `shell.scope` reads the scope shown and what each scope keeps, and
 /// shows another as the scope bar does: each brings its own front
 /// document back, no tab closes, and a focus moves the scope with it.

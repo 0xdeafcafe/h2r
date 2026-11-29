@@ -1878,6 +1878,202 @@ mod tests {
         assert_eq!(app.session.selected_volume(), None);
     }
 
+    /// docs/editor/studio-redesign.md, "States": with nothing open, no
+    /// panel of any scope is blank. Each panel on show draws the state
+    /// `App::panel_state` gives it (what `shell.state` answers), and one
+    /// that is ready has widgets of its own. Skipped without a wgpu
+    /// adapter.
+    #[test]
+    fn with_nothing_open_every_panel_draws_its_state() {
+        use crate::app::panel_state::{Kind, Panel, State};
+        use crate::app::shell::Scope;
+        use crate::ui::states::window_id;
+        let Some((_turn, mut h)) = headless() else { return };
+        let dir = crate::app::map_cards_tests::Temp::new("states");
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
+        let mut seen = Vec::new();
+        for scope in Scope::ALL {
+            app.set_scope(scope);
+            h.frames(&mut app, 6).unwrap();
+            // The scope the frames drew.
+            let scope = app.scope();
+            for panel in app.panels_shown() {
+                let id = panel.window_id(scope);
+                let suffix = format!("###{id}");
+                // Behind another tab of its node: not drawn this frame.
+                if !h.scene.windows.iter().any(|w| w.name.ends_with(&suffix)) {
+                    continue;
+                }
+                seen.push((scope, panel));
+                let state = app.panel_state(panel);
+                let drawn: Vec<_> = h.studio.states.iter().filter(|s| s.window == id).collect();
+                if state == State::Ready {
+                    let widgets = h.scene.items.iter().any(|i| window_id(&i.window) == id);
+                    assert!(
+                        widgets || !drawn.is_empty(),
+                        "{id} is blank in {}",
+                        scope.id()
+                    );
+                    continue;
+                }
+                assert!(
+                    drawn.iter().any(|s| s.kind == state.kind() && s.text == state.text()),
+                    "{id} in {} should say {:?}, and drew {drawn:?}",
+                    scope.id(),
+                    state.text()
+                );
+            }
+        }
+        // The panels in front with nothing open, and what they say.
+        for (scope, panel, kind) in [
+            (Scope::Project, Panel::Levels, Kind::Empty),
+            (Scope::Level, Panel::Viewport, Kind::Empty),
+            (Scope::Level, Panel::Inspector, Kind::Empty),
+            (Scope::Level, Panel::Game, Kind::Stale),
+            (Scope::Disc, Panel::Viewport, Kind::Empty),
+            (Scope::Package, Panel::Package, Kind::Empty),
+        ] {
+            assert!(seen.contains(&(scope, panel)), "{panel:?} did not draw in {}", scope.id());
+            assert_eq!(app.panel_state(panel).kind(), kind, "{panel:?}");
+        }
+        // The empty viewport's button is the one command that fills it.
+        app.set_scope(Scope::Level);
+        h.frames(&mut app, 4).unwrap();
+        assert!(h.scene.find("###viewport>Open a disc or map...").is_ok());
+    }
+
+    /// A command that stops the window (a source read from disk) is held
+    /// a frame behind a notice saying what is opening, then runs. Skipped
+    /// without a wgpu adapter.
+    #[test]
+    fn a_slow_command_runs_a_frame_after_its_notice_shows() {
+        use crate::app::panel_state::Kind;
+        let Some((_turn, mut h)) = headless() else { return };
+        let source = crate::app::map_cards_tests::Temp::new("held");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        h.studio.defer_slow = true;
+        h.frames(&mut app, 2).unwrap();
+        h.studio.finish_actions(&mut app, vec![Action::OpenSource(path)]);
+        assert!(app.source().is_none(), "the command is held");
+        assert_eq!(h.studio.busy(), Some("Opening invented.map"));
+        // The notice draws, and the command has still not run.
+        h.frames(&mut app, 1).unwrap();
+        assert!(app.source().is_none());
+        assert!(
+            h.studio.states.iter().any(|s| {
+                s.window == "##studio-busy"
+                    && s.kind == Kind::Loading
+                    && s.text == "Opening invented.map"
+            }),
+            "{:?}",
+            h.studio.states
+        );
+        // The next frame runs it.
+        h.frames(&mut app, 1).unwrap();
+        assert!(app.source().is_some());
+        assert_eq!(h.studio.busy(), None);
+    }
+
+    /// Tooltips in `ui.rs`, `ui/`, `fields.rs` and `fields/` are one line
+    /// in plain words: no line break in the text, no full stop at its
+    /// end, and short enough to read at a glance. Help that needs more is
+    /// behind a **?** (`ui::states::help`).
+    #[test]
+    fn tooltips_are_one_plain_line() {
+        /// The longest tooltip, in characters.
+        const LIMIT: usize = 90;
+        fn literals(args: &str) -> Vec<String> {
+            let mut out = Vec::new();
+            let mut chars = args.chars();
+            while let Some(c) = chars.next() {
+                if c != '"' {
+                    continue;
+                }
+                let mut text = String::new();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => {
+                            text.push('\\');
+                            text.extend(chars.next());
+                        }
+                        c => text.push(c),
+                    }
+                }
+                out.push(text);
+            }
+            out
+        }
+        fn check(file: &Path) {
+            if file.is_dir() {
+                for entry in file.read_dir().unwrap() {
+                    check(&entry.unwrap().path());
+                }
+                return;
+            }
+            if file.extension().and_then(|e| e.to_str()) != Some("rs") {
+                return;
+            }
+            let source = std::fs::read_to_string(file).unwrap();
+            for call in ["set_item_tooltip(", "tooltip_text(", "states::tip("] {
+                for (at, _) in source.match_indices(call) {
+                    // The call's arguments, to its closing bracket.
+                    let rest = &source[at + call.len()..];
+                    let mut depth = 1;
+                    let mut end = rest.len();
+                    let mut quoted = false;
+                    let mut escaped = false;
+                    for (i, c) in rest.char_indices() {
+                        if quoted {
+                            match c {
+                                _ if escaped => escaped = false,
+                                '\\' => escaped = true,
+                                '"' => quoted = false,
+                                _ => {}
+                            }
+                            continue;
+                        }
+                        match c {
+                            '"' => quoted = true,
+                            '(' => depth += 1,
+                            ')' => depth -= 1,
+                            _ => {}
+                        }
+                        if depth == 0 {
+                            end = i;
+                            break;
+                        }
+                    }
+                    for text in literals(&rest[..end]) {
+                        // A literal continued over lines: the break and
+                        // the indent after it are not in the text.
+                        let text = text
+                            .split("\\\n")
+                            .map(str::trim_start)
+                            .collect::<String>();
+                        let where_ = format!("{}: tooltip {text:?}", file.display());
+                        assert!(!text.contains("\\n"), "{where_} has a line break");
+                        assert!(
+                            !text.ends_with('.') || text.ends_with("..."),
+                            "{where_} ends in a full stop"
+                        );
+                        assert!(text.chars().count() <= LIMIT, "{where_} is over {LIMIT} characters");
+                    }
+                }
+            }
+        }
+
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        check(&src.join("ui.rs"));
+        check(&src.join("ui"));
+        check(&src.join("fields.rs"));
+        check(&src.join("fields"));
+    }
+
     fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
         headless_sized([1280.0, 800.0])
     }
