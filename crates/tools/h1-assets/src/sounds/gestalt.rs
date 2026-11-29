@@ -401,7 +401,7 @@ impl SoundGestalt {
     }
 
     /// Reserve the final resource-owner datum before writing extra infos.
-    pub(crate) fn owner(set: &mut TagSet, name: &str) -> Result<map::TagId> {
+    pub fn owner(set: &mut TagSet, name: &str) -> Result<map::TagId> {
         if let Some(slot) = Self::slot(set) {
             return Ok(set.slots[slot].tag.as_ref().expect("gestalt").id);
         }
