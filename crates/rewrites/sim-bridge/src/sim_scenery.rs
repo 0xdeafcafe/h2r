@@ -123,8 +123,14 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 /// The points whose register-level bodies this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::SCENERY_UPDATE];
 
+/// The guest functions the entry calls out to, and the callback it hands
+/// the advance. Declared so the lift keeps them
+/// (docs/lifter/lift-pruning.md, "The replaced list").
+pub const GUEST_CALLS: &[u32] = &[ADVANCE, ADVANCE_CALLBACK, LOOKUP, WAKE];
+
 pub(crate) fn install(b: &mut Builder) {
-    b.raw().implement_async(&points::SCENERY_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
+    b.calls_guest_slice(GUEST_CALLS);
+    b.raw().implement_async(&points::SCENERY_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) }).replaces_guest();
 }
 
 #[cfg(test)]

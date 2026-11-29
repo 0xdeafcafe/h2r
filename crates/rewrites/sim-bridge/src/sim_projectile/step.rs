@@ -512,6 +512,39 @@ pub async fn entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(0, 8))
 }
 
+/// The guest functions the step calls out to. Declared so the lift keeps
+/// them (docs/lifter/lift-pruning.md, "The replaced list").
+pub const GUEST_CALLS: &[u32] = &[
+    ATTACHMENT,
+    ATTACHMENT_STOP,
+    ATTACHMENT_FREE,
+    ATTACHMENT_SET,
+    ATTACHMENT_UPDATE,
+    OBJECT_LOOKUP,
+    ENGINE_SCALE,
+    TARGET_POINT,
+    NORMALIZE,
+    OBJECT_SET_TRANSFORM,
+    RAISE_STATE,
+    COLLIDE,
+    HIT_SURFACE,
+    HIT,
+    HIT_EFFECT,
+    FLYBY,
+    PERPENDICULAR,
+    OBJECT_SET_VELOCITY,
+    COMPONENT_SYNC,
+    OBJECT_MOVED,
+    NEEDS_REFRESH,
+    ATTACHMENT_REFRESH,
+    REFRESH_DONE,
+    DETONATE,
+    points::VECTOR_LENGTH_3D.base,
+    points::OBJECT_WAKE.base,
+    points::OBJECT_WAKE_FOR_POST.base,
+    DELETE,
+];
+
 /// The entry as the builder installs it.
 pub fn entry_future(cx: Cx) -> EntryFuture {
     Box::pin(entry(cx))

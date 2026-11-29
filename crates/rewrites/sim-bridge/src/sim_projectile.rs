@@ -130,8 +130,10 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 pub const REPLACED: [&points::Point; 2] = [&points::PROJECTILE_UPDATE, &points::PROJECTILE_STEP];
 
 pub(crate) fn install(b: &mut Builder) {
-    b.raw().implement_async(&points::PROJECTILE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
-    b.raw().implement_async(&points::PROJECTILE_STEP, LABEL, step::entry_future);
+    b.calls_guest_slice(&[MOVER_DISPLACEMENT]);
+    b.calls_guest_slice(step::GUEST_CALLS);
+    b.raw().implement_async(&points::PROJECTILE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::PROJECTILE_STEP, LABEL, step::entry_future).replaces_guest();
 }
 
 #[cfg(test)]
