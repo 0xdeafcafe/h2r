@@ -52,6 +52,7 @@ impl Uses {
                 "tag": format!("{:#010x}", u.tag.0),
                 "group": doc.tag(u.tag).map(|t| tags::defs::fourcc_text(t.group)),
                 "name": doc.tag(u.tag).map(|t| &t.name),
+                "display_name": super::display_name(doc, u.tag),
                 "via": u.via,
             })).collect::<Vec<_>>(),
             "placements": self.placements.iter().map(|p| json!({

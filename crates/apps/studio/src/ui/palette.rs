@@ -17,6 +17,7 @@ pub(super) struct PaletteUi {
     /// The asset rows for `query`, kept until the query changes: reading
     /// them walks the tags tree and the package set.
     assets: Option<(String, commands::Palette)>,
+    source: Option<(::workspace::GameSet, commands::QuickTags)>,
 }
 
 impl PaletteUi {
@@ -34,15 +35,21 @@ impl PaletteUi {
             self.query.clear();
             self.selected = 0;
             self.assets = None;
+            self.source = None;
             ui.open_popup(POPUP);
         }
         // ImGui centres new modal popups in the main viewport.
-        let _popup = ui
+        let Some(_popup) = ui
             .begin_modal_popup_config(POPUP)
             .flags(
                 WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_MOVE,
             )
-            .begin()?;
+            .begin()
+        else {
+            self.assets = None;
+            self.source = None;
+            return None;
+        };
         if ui.is_key_pressed(Key::Escape) {
             ui.close_current_popup();
             return None;
@@ -61,18 +68,17 @@ impl PaletteUi {
             .build();
         // The asset rows are read once per query; the rest is
         // state-dependent and rebuilt every frame.
-        let assets = match self.assets.take() {
-            Some((q, rows)) if q == self.query => {
-                self.assets = Some((q, rows.clone()));
-                rows
-            }
-            _ => {
-                let rows = commands::palette_assets(app, &self.query);
-                self.assets = Some((self.query.clone(), rows.clone()));
-                rows
-            }
-        };
-        let results = commands::palette_with(app, &self.query, &assets);
+        if self.assets.as_ref().is_none_or(|(q, _)| q != &self.query) {
+            let (set, tags) = self.source.get_or_insert_with(|| {
+                let set = crate::app::assets::read_set(&app.data_root());
+                let tags = commands::QuickTags::read(&app.tags_root(), &set);
+                (set, tags)
+            });
+            let rows = commands::palette_assets_in(app, &self.query, set, tags);
+            self.assets = Some((self.query.clone(), rows));
+        }
+        let (_, assets) = self.assets.as_ref().expect("assets for this query");
+        let results = commands::palette_with(app, &self.query, assets);
         let last = results.entries.len().saturating_sub(1);
         let previous = self.selected;
         if changed {

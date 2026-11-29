@@ -52,9 +52,9 @@ they leave the same tab in front:
    **Playlists** beside the tag kinds, and an item row of the Packages
    root opens on a double-click as a tag row does: in the editor of what
    the item builds (`app::assets::open_item`).
-2. **Go to anything** (Cmd/Ctrl+P, `app::commands::palette`) searches the
-   same rows the Browser lists (`asset.list`), not only the open map, and
-   every command the menus hold.
+2. **Go to anything** (Cmd/Ctrl+P, `app::commands::palette`) searches
+   mounted tags, extracted assets and menu commands. Tag queries accept
+   fuzzy names and paths, `group:` for a tag class and `in:` for a map.
 3. **A link** on another asset ("Links").
 4. **A Problems row** (`App::open_problem`).
 

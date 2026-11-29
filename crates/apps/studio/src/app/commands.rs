@@ -13,6 +13,9 @@ use live_proto::hopper::{MAX_DESCRIPTION, MAX_RECORDS, MAX_TITLE};
 use scenario_edit::layout::{self, Role};
 use scenario_edit::{BlockKind, Command, Value};
 
+mod quick_open;
+pub(crate) use quick_open::QuickTags;
+
 use super::assets::{self, Query, Root};
 use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 
@@ -261,16 +264,22 @@ pub(crate) fn placement_matches(query: &str, block: &str, label: &str, index: us
     words_match(query, label, &format!("{block} #{index}"))
 }
 
-/// The palette's asset rows: what `asset.list` answers for the query —
-/// every tag of the tree, the set's packages and the items of each
-/// package that is on (docs/editor/studio-flow.md, "One way in"). No map
-/// needs to be open. A tree that is not there yet (before the first
-/// start builds it) leaves the palette without rows rather than failing.
-/// One pass per query; the window keeps the answer for the query it
-/// shows ([`crate::ui::palette::PaletteUi`]).
+/// Quick open searches mounted tags and the extracted tree, packages, items
+/// and voices. The popup keeps the extracted keys and package set while
+/// open so typing another letter only re-ranks its tag candidates.
 pub(crate) fn palette_assets(app: &App, query: &str) -> Palette {
-    let mut out = Palette::default();
     let set = assets::read_set(&app.data_root());
+    let tags = QuickTags::read(&app.tags_root(), &set);
+    palette_assets_in(app, query, &set, &tags)
+}
+
+pub(crate) fn palette_assets_in(
+    app: &App,
+    query: &str,
+    set: &::workspace::GameSet,
+    tags: &QuickTags,
+) -> Palette {
+    let mut out = Palette::default();
     let q = |root: Root, package: Option<String>| Query {
         root,
         package,
@@ -282,49 +291,9 @@ pub(crate) fn palette_assets(app: &App, query: &str) -> Palette {
     fn rows(v: &serde_json::Value) -> &[serde_json::Value] {
         v["rows"].as_array().map(Vec::as_slice).unwrap_or(&[])
     }
-    // The map a tag opens on: the open map when it holds it, else the
-    // first that does, as the browser opens a row.
-    let on_map = |maps: &[String]| -> Option<String> {
-        app.loaded_map()
-            .filter(|open| maps.iter().any(|m| m.eq_ignore_ascii_case(open)))
-            .map(str::to_owned)
-            .or_else(|| maps.first().cloned())
-    };
-    let maps_of = |row: &serde_json::Value| -> Vec<String> {
-        row["maps"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|m| m.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    // Every tag of the tree, with the tags packages add.
-    if let Ok(v) = assets::list(&app.tags_root(), &set, &q(Root::Tags, None)) {
-        out.count(Kind::Tag, v["total"].as_u64().unwrap_or(0) as usize);
-        for row in rows(&v) {
-            let Some(asset) = row["asset"].as_str() else {
-                continue;
-            };
-            let detail = format!(
-                "{} · {}",
-                row["group"].as_str().unwrap_or(""),
-                row["path"].as_str().unwrap_or(""),
-            );
-            out.push_row(
-                Kind::Tag,
-                row["name"].as_str().unwrap_or(asset).to_owned(),
-                detail,
-                Action::OpenAsset {
-                    asset: asset.to_owned(),
-                    map: on_map(&maps_of(row)),
-                },
-            );
-        }
-    }
+    tags.search(app, query, &mut out);
     // The set's packages.
-    if let Ok(v) = assets::list(&app.tags_root(), &set, &q(Root::Packages, None)) {
+    if let Ok(v) = assets::list(&app.tags_root(), set, &q(Root::Packages, None)) {
         out.count(Kind::Package, v["total"].as_u64().unwrap_or(0) as usize);
         for row in rows(&v) {
             let Some(asset) = row["asset"].as_str() else {
@@ -352,7 +321,7 @@ pub(crate) fn palette_assets(app: &App, query: &str) -> Palette {
     for listed in set.listed.iter().filter(|l| l.on) {
         let Ok(v) = assets::list(
             &app.tags_root(),
-            &set,
+            set,
             &q(Root::Packages, Some(listed.id.clone())),
         ) else {
             continue;
@@ -470,12 +439,18 @@ pub(crate) fn palette_with(app: &App, query: &str, assets: &Palette) -> Palette 
         for block in &scenario.blocks {
             let kind = block.def.kind;
             for index in 0..block.len() {
-                let label = scenario.label(kind, index);
-                if placement_matches(query, block.def.label, &label, index) {
+                let label = crate::app::tag_api::placement_label(scenario, kind, index);
+                let palette_name = scenario.object_tag(kind, index)
+                    .and_then(|reference| scenario.tag_name(reference.id));
+                let detail = match palette_name {
+                    Some(name) => format!("{} · {name}", block.def.label),
+                    None => block.def.label.to_owned(),
+                };
+                if placement_matches(query, &detail, &label, index) {
                     results.add(
                         Kind::Placement,
                         label,
-                        block.def.label,
+                        detail,
                         Action::GoTo(Selection::Placement(kind, index)),
                     );
                 }

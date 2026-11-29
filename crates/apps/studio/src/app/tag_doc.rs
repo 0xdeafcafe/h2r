@@ -290,6 +290,7 @@ fn conflicts(a: &Step, b: &Step) -> bool {
 }
 
 /// The open map's tags and the edits over them.
+#[derive(Clone)]
 struct Loaded {
     tags: Vec<TagEntry>,
     by_id: HashMap<TagId, usize>,
@@ -302,10 +303,10 @@ struct Loaded {
     /// Virtual address of `meta[0]`.
     base: u32,
     /// The source's ordinary metadata.
-    meta: Vec<u8>,
+    meta: Arc<Vec<u8>>,
     /// Source BSP regions, keyed by file offset. Virtual addresses can
     /// repeat in different regions.
-    bsp_regions: HashMap<u64, Vec<u8>>,
+    bsp_regions: Arc<HashMap<u64, Vec<u8>>>,
     /// Changed bytes by region and address.
     overlay: BTreeMap<Region, BTreeMap<u32, u8>>,
     /// The scenario payload `[lo, hi)`.
@@ -334,7 +335,7 @@ impl Loaded {
         let (buf, start) = if address >= self.ext_base {
             (&self.ext, self.ext_base)
         } else {
-            (&self.meta, self.base)
+            (self.meta.as_ref(), self.base)
         };
         let at = address.checked_sub(start)? as usize;
         buf.get(at..at.checked_add(len as usize)?)
@@ -514,6 +515,16 @@ impl TagDoc {
         self.registry
     }
 
+    /// A worker's read view of the current tag values, including unsaved
+    /// edits and grown blocks. The file's immutable metadata and BSP bytes
+    /// are shared; a later write changes only the editor's overlay.
+    pub(super) fn search_snapshot(&self) -> Self {
+        let mut snapshot = Self::new(self.registry);
+        snapshot.loaded = self.loaded.clone();
+        snapshot.rev = self.rev;
+        snapshot
+    }
+
     /// Read `map`'s tags, ordinary metadata and BSP regions. Drops every edit.
     pub fn load<R: Read + Seek>(&mut self, map: &mut Map<R>) -> map::Result<()> {
         self.close();
@@ -608,8 +619,8 @@ impl TagDoc {
             string_ids,
             new_strings: Vec::new(),
             base,
-            meta,
-            bsp_regions,
+            meta: Arc::new(meta),
+            bsp_regions: Arc::new(bsp_regions),
             overlay: BTreeMap::new(),
             scenario,
             ext_base,
@@ -1756,7 +1767,14 @@ impl TagDoc {
             return "none".into();
         }
         match self.tag(TagId(id)) {
-            Some(t) => format!("{}: {}", tags::defs::fourcc_text(t.group), t.name),
+            Some(t) => {
+                let name = if super::tag_api::path_leaf(&t.name).is_none() {
+                    super::tag_api::display_name(self, t.id)
+                } else {
+                    t.name.clone()
+                };
+                format!("{}: {name}", tags::defs::fourcc_text(t.group))
+            }
             None => format!("missing {id:#010x}"),
         }
     }

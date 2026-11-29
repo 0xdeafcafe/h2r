@@ -111,7 +111,7 @@ What goes through actions, from both sides:
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, Move, Delete, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.delete`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
-| Go to anything | `OpenAsset` for tags, packages and items, `GoTo` for placements, existing map-open and menu actions for the other entries | Edit menu, Cmd/Ctrl+P | `ui.palette {query, run?}` |
+| Go to anything | `DiscAction::Open` for mounted tags, `OpenAsset` for extracted tags, packages and items, `GoTo` for placements, existing map-open and menu actions for the other entries | Edit menu, Cmd/Ctrl+P | `ui.palette {query, run?}` |
 | Variant edits | `OpenVariant`, `NewVariant`, `NewVariantFromScript`, `CopyBuiltin`, `SetVariantName`, `SetSetting`, `SetScriptOption`, `ImportVariant*`, `DeleteVariant` | the variant tool | `doc.open`, `variant.*` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
@@ -212,18 +212,19 @@ With no target these answer `NO_TARGET`, as do `tag.set` and `tag.block.*` (the 
 | Entry kind | Rows |
 |---|---|
 | `map` | the maps |
-| `tag`, `package`, `item`, `voice` | the asset rows `asset.list` answers for the query: every tag of the tags tree, the set's packages and the items of each package that is on (`app::commands::palette_assets`), with no map open; a `voice` is a `voice:<id>` asset of the **Voices** kind and opens the voice document |
+| `tag` | Tags in mounted maps, the extracted tree and active packages. Tag rows use the Disc browser's fuzzy name, path and group search. `group:weap in:lockout` restricts the results to that group and map. |
+| `package`, `item`, `voice` | The set's packages, items of active packages and voice documents, available with no map open. |
 | `placement` | placements |
 | `command` | the menus' own, one `Open editor: <name>` per editor of View > Editors |
 
-Entries are `{kind, label, detail}` in the order shown by Cmd/Ctrl+P (the table's). Each kind has at most 20 entries; `totals` counts all matches by kind before that cap. Each word of the query must match the commands' labels and details, and is the same search `asset.list` runs on the asset rows.
+Entries are `{kind, label, detail}` in the order shown by Cmd/Ctrl+P. Each kind has at most 20 entries. `totals` counts all matches before that cap. Commands match words in their labels and details.
 
 Pass `run` with a zero-based index into the displayed entries to run the
 action and return its index as `ran`. An out-of-range index returns
-`INVALID_PARAMS`. Actions that would discard edits return `UNSAVED`. A
-tag entry opens on the map that holds it (`Action::OpenAsset`); a
-package's and an item's rows carry the same action, which opens their
-documents as the slices of docs/editor/studio-flow.md teach it to.
+`INVALID_PARAMS`. Actions that would discard edits return `UNSAVED`.
+
+A tag from a mounted map opens in Disc. An extracted tag opens on its
+map in the editor for its kind. Packages and items open their documents.
 
 ## The design system
 

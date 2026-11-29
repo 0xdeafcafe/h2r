@@ -98,8 +98,9 @@ Scene, viewport, inspector, Log and status bar.*
   the `.rules` document (`Doc::Rules`): a tab from the first open of a
   script, drawn beside the variant's settings, closed without dropping
   its text.
-- **Go to anything** (Cmd/Ctrl+P, `ui/palette.rs`) searches the tree's
-  tags and the set's packages and items, as well as voices, maps,
+- **Go to anything** (Cmd/Ctrl+P, `ui/palette.rs`) searches tags across mounted
+  maps and the extracted tree. Narrow tags with `group:weap in:lockout`
+  or type part of their name or path. It also finds packages, items, voices, maps,
   placements and commands (`app::commands::palette`). Use Up or Down
   to move, Enter to open or run the selection, and Esc to close.
 - **Document tabs** (`ui/doc_tabs.rs`, `app/shell.rs`) identify open

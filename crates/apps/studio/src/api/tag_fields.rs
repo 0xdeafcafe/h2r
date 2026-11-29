@@ -523,7 +523,7 @@ fn reset(app: &mut App, p: &P) -> Reply {
 
 const ELEMENTS: MethodDef = def(
     m::TAG_ELEMENTS,
-    "A list's elements as the field panel's rows show them (`1  scope`): each element's index, its title (the block's `title=` field's value, else its first named name or tag reference's, else null) and its path. `filter` keeps the elements whose row words have every word of it, as the list's filter box does; `offset` and `limit` page them",
+    "A list's indexed elements with readable titles and field paths. Titles use names, string IDs, reference or palette names, then the element type. All filter words must match the row; offset and limit page it.",
     r#"{"tag":"string|integer","path":"string (a list, parts or parts[0].bones)","filter?":"string","offset?":"integer","limit?":"integer"}"#,
     r#"{"count":"integer","capacity":"integer","elements":"[{index,title,path}]","truncated":"boolean"}"#,
     r#"{"tag":"itmc","path":"entries"}"#,
@@ -545,27 +545,35 @@ fn elements(app: &mut App, p: &P) -> Reply {
     let (count, address) = doc
         .block(tag, a, child)
         .ok_or_else(|| bad("the list is outside the tag's address space".into()))?;
-    let list = panel::row::List {
-        count,
-        address,
-        capacity: doc.capacity(tag, a),
-    };
     let named = tag_api::named_path(doc, tag, path).map_err(bad)?;
-    let hits = panel::row::matching(doc, tag, &list, child, filter);
-    let from = offset.min(hits.len());
-    let to = limit.map_or(hits.len(), |n| (from + n).min(hits.len()));
-    let listed: Vec<Value> = hits[from..to]
-        .iter()
-        .map(|&i| {
-            let title = panel::row::element_title(doc, tag, address + i * child.size, child);
-            json!({ "index": i, "title": title, "path": format!("{named}[{i}]") })
-        })
-        .collect();
+    let words: Vec<_> = filter.split_whitespace().map(str::to_lowercase).collect();
+    let limit = limit.unwrap_or(usize::MAX);
+    // Jump straight to an unfiltered page. A filtered page skips only
+    // matches, so it must read names from the beginning.
+    let (first, skip) = if words.is_empty() {
+        (offset.min(count as usize) as u32, 0)
+    } else {
+        (0, offset)
+    };
+    let mut hits = (first..count).filter_map(|i| {
+        let title = tag_api::element_name(doc, tag, address + i * child.size, child);
+        if !words.is_empty() {
+            let row = format!("{i} {title}").to_lowercase();
+            if !words.iter().all(|word| row.contains(word.as_str())) {
+                return None;
+            }
+        }
+        Some((i, title))
+    }).skip(skip);
+    let listed: Vec<_> = hits.by_ref().take(limit).map(|(i, title)| {
+        json!({ "index": i, "title": title, "path": format!("{named}[{i}]") })
+    }).collect();
+    let truncated = hits.next().is_some();
     Ok(json!({
         "count": count,
-        "capacity": list.capacity,
+        "capacity": doc.capacity(tag, a),
         "elements": listed,
-        "truncated": to < hits.len(),
+        "truncated": truncated,
     }))
 }
 
@@ -573,7 +581,7 @@ const CHAIN: MethodDef = MethodDef {
     name: m::TAG_CHAIN,
     summary: "The inspector's tag tree for a placement or tag, including in-memory tag edits; each node's `uses` counts the placements and tags that use it — what an edit to it changes (tag.uses lists them)",
     params: r#"{"block?":"string","index?":"integer","tag?":"string|integer","depth?":"integer (default 3, max 8)"}"#,
-    result: r#"{"root":"{tag,group,name,via,label,where,cache,variant,cycle,uses:{placements,tags},children:[node]}|null","truncated":"boolean"}"#,
+    result: r#"{"root":"{tag,group,name,display_name,via,label,where,cache,variant,cycle,uses:{placements,tags},children:[node]}|null","truncated":"boolean"}"#,
     example: r#"{"block":"weapons","index":0}"#,
     planned: None,
 };
@@ -582,7 +590,7 @@ const USES: MethodDef = def(
     m::TAG_USES,
     "Where a tag is used (tag_api::uses): the tags that refer to it — transitively, so the object tags whose chains run through it are named, each entry with the field path one step closer to it — and the placements whose palette entry reaches it, from the reverse reference index cached in the document (a reference edit rebuilds it; a block edit changes the placements). `highlight: true` outlines the placements in the viewport until the next highlight or selection. The live objects whose definition reaches it are read when a game is paired",
     r#"{"tag":"string|integer","highlight?":"boolean"}"#,
-    r#"{"tags":"[{tag, group, name, via}]","placements":"[{block, index}]","objects":"[]"}"#,
+    r#"{"tags":"[{tag, group, name, display_name, via}]","placements":"[{block, index}]","objects":"[]"}"#,
     r#"{"tag":"itmc"}"#,
 );
 

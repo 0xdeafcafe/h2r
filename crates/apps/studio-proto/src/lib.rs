@@ -162,6 +162,13 @@ pub mod method {
     pub const TAG_VIEW: &str = "tag.view";
     pub const TAG_FIND: &str = "tag.find";
     pub const TAG_CHOICES: &str = "tag.choices";
+    pub const DISC_SEARCH: &str = "disc.search";
+    pub const DISC_VALUES: &str = "disc.values";
+    pub const DISC_OPEN: &str = "disc.open";
+    pub const DISC_SAVED: &str = "disc.saved";
+    pub const DISC_FAVOURITE: &str = "disc.favourite";
+    pub const DISC_REFERENCES: &str = "disc.references";
+    pub const DISC_UNREFERENCED: &str = "disc.unreferenced";
     pub const TAG_NAMES: &str = "tag.names";
     pub const TAG_BYTES: &str = "tag.bytes";
     pub const TAG_RESET: &str = "tag.reset";

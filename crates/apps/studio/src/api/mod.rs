@@ -40,6 +40,7 @@ mod colours;
 mod shader;
 mod curves;
 mod docs;
+mod disc;
 mod forge_variants;
 mod game_script;
 mod geometry;

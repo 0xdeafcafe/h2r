@@ -985,13 +985,7 @@ mod tests {
         let kit = Doc::Tag(shell_tests::kit_id());
         h.frames(&mut window, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut window, &click("weap  (1)")).unwrap();
-        h.frames(&mut window, 2).unwrap();
-        h.step(
-            &mut window,
-            &Step::Click("objects\\test\\blaster".into(), Button::Double),
-        )
-        .unwrap();
+        pick_disc_blaster(&mut h, &mut window, Button::Double);
         assert_eq!(window.front_doc(), Some(weap), "a double-click opens the tag");
         window.dispatch(Action::OpenDoc(kit));
         h.frames(&mut window, 3).unwrap();
@@ -1317,7 +1311,17 @@ mod tests {
         assert_ne!(std::fs::read(manifest).unwrap(), first);
     }
 
-    /// The Tags tool through its widgets: open the weapon group in the
+    fn pick_disc_blaster(h: &mut Headless, app: &mut App, button: Button) {
+        for dir in ["objects  (", "test  ("] {
+            h.step(app, &Step::Click(dir.into(), Button::Left)).unwrap();
+            h.frames(app, 2).unwrap();
+        }
+        let row = app.disc_index.borrow_mut().index(app)
+            .row_for("example", crate::app::tag_tests::weap_id().0).unwrap();
+        h.step(app, &Step::Click(format!("###disc-tag-{row}"), button)).unwrap();
+    }
+
+    /// The Tags tool through its widgets: open the weapon folder in the
     /// tree, pick the weapon, tick a flag and pick an enum value in the
     /// field panel. The edits land in the document, as undo steps, and
     /// a click on a row selects it for Data and bytes, which keeps it while
@@ -1334,9 +1338,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
         h.step(&mut app, &click("Flags")).unwrap();
@@ -1410,9 +1412,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let weap = tag_tests::weap_id();
         let id = format!("{:#010x}", weap.0);
@@ -1495,7 +1495,6 @@ mod tests {
         use crate::app::tag_tests;
         use crate::play::Play;
         use crate::play::testing::{Temp, fake};
-        use crate::script::{Button, Step};
         use agent_proto::sim::SessionKind;
         use studio_proto::method as m;
         let Some((_turn, mut h)) = tags_headless() else {
@@ -1505,10 +1504,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&t.0);
         h.studio.play.play = Play::new();
         h.frames(&mut app, 4).unwrap();
-        let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let mut api = crate::api::Api::new();
         let weap = format!("{:#010x}", tag_tests::weap_id().0);
@@ -1561,9 +1557,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
@@ -1610,7 +1604,6 @@ mod tests {
         use crate::fields::Link;
         use crate::play::Play;
         use crate::play::testing::{Temp, fake};
-        use crate::script::{Button, Step};
         use agent_proto::sim::SessionKind;
         use studio_proto::method as m;
         let Some((_turn, mut h)) = tags_headless() else {
@@ -1620,10 +1613,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app(&t.0);
         h.studio.play.play = Play::new();
         h.frames(&mut app, 4).unwrap();
-        let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let mut api = crate::api::Api::new();
         let _weap = format!("{:#010x}", tag_tests::weap_id().0);
@@ -1721,9 +1711,7 @@ mod tests {
         let (mut app, ..) = tag_tests::app_partial(&dir);
         h.frames(&mut app, 4).unwrap();
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("weap  (1)")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("objects\\test\\blaster")).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()

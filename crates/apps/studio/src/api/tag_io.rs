@@ -25,7 +25,7 @@ const LIST: MethodDef = MethodDef {
     name: m::TAG_LIST,
     summary: "The tags of the map the Tags tool shows (the open map, or one browsed with tag.browse): by group, name, words of group:name or a folder of their paths, with where each lives (`elsewhere`: the shared cache a tag with no data here has its data in; with `homes`, its raw pointers counted by map)",
     params: r#"{"group?":"string","name?":"string (part of the path)","query?":"string (words, each in group:name)","path?":"string (a folder: objects\\weapons)","limit?":"integer (default 200)","homes?":"boolean"}"#,
-    result: r#"{"map":"string|null","browsing":"boolean","total":"integer","groups":"{group: count}","tags":"[{id,group,name,size,address,access,elsewhere?,raw?}]"}"#,
+    result: r#"{"map":"string|null","browsing":"boolean","total":"integer","groups":"{group: count}","tags":"[{id,group,name,display_name,size,address,access,elsewhere?,raw?}]"}"#,
     example: r#"{"group":"scnr"}"#,
     planned: None,
 };
@@ -155,6 +155,7 @@ fn list(app: &mut App, p: &P) -> Reply {
                 "id": format!("{:#010x}", t.id.0),
                 "group": tags::defs::fourcc_text(t.group),
                 "name": t.name,
+                "display_name": tag_api::display_name(doc, t.id),
                 "size": (t.size > 0).then_some(t.size),
                 "address": (t.size > 0).then(|| format!("{:#010x}", t.address)),
                 "access": access(&t.access),
