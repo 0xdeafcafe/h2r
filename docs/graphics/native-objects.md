@@ -133,6 +133,8 @@ Because the load walks every object tag, a multiplayer map uploads a few thousan
 - a stage texture per stage index, bitmap image (or the objects' lightmap stage) and signed channels.
 - a copy of each module's WGSL (`intern_wgsl`); a program empties its pass's own string once its module exists and reads the shared copy for the stipple variant.
 
+Below the sets, `native_render::shader_cache::module` keeps one `wgpu::ShaderModule` per process, device and 128-bit source key, so a source naga has parsed is not parsed again by another set, layout, world program or decal program; threads asking for the same source at once share one parse. `render.scene` lists `native_shader_module_parsed`, `_reused` (parses avoided) and `_refused`. The module is cached, not the naga IR: wgpu has no on-disk shader cache on Metal, and the pipeline archive (`pipelines.rs`) already persists the compiled variants.
+
 Each program keeps only its own bind group. A stage whose image is missing gets a black texel that is never shared.
 
 A staging set (`LitObjects::empty_with_layout`) starts with nothing shared, so a refreshed model uploads its edited images again. An image rewrite (`LitObjects::rewrite_image`) writes the shared texture, so every program that binds it sees the edit. `LitObjects::created` counts what a set made. The size of the saving is in [notes/native-objects-resources.md](notes/native-objects-resources.md).
