@@ -1,0 +1,106 @@
+//! The calls out of the contact commit and the manifold, answered by the
+//! Rust ports of Halo's contact callback (docs/engine/havok-convex.md,
+//! "Halo's contact callback"): the world's contact listener `0x00277a00`
+//! ([`callback::listener`]) and the contact manager's removal `vt[+8]`
+//! `0x00318e60` ([`removal::remove`]). [`Halo`] implements both
+//! [`commit::Calls`] and [`manifold::PointCalls`]; a listener or class the
+//! ports do not transcribe is a decline, with the slot's value in the
+//! [`Fallback::Virtual`] the port returned.
+use super::{Fallback, Fpu, callback, removal, word};
+use crate::commit::{self, Calls, Committed};
+use crate::convex;
+use crate::manifold::PointCalls;
+use crate::mem::Journal;
+
+/// Halo's world listener, `vt[+0]`.
+pub const CONTACT_LISTENER: u32 = 0x0027_7a00;
+
+/// The ports' calls, for the float environment of the call being answered.
+#[derive(Clone, Copy, Debug)]
+pub struct Halo {
+    pub fpu: Fpu,
+}
+
+/// A port's decline as the commit's: a listener the ports do not
+/// transcribe is [`commit::Fallback::First`].
+pub fn commit_decline(f: Fallback) -> commit::Fallback {
+    match f {
+        Fallback::Memory => commit::Fallback::Memory,
+        Fallback::Float => commit::Fallback::Float,
+        Fallback::Virtual(_) => commit::Fallback::First,
+    }
+}
+
+/// A port's decline as the manifold's.
+pub fn point_decline(f: Fallback) -> convex::Fallback {
+    match f {
+        Fallback::Memory | Fallback::Virtual(_) => convex::Fallback::Memory,
+        Fallback::Float => convex::Fallback::Float,
+    }
+}
+
+impl Calls for Halo {
+    fn world_add(&mut self, j: &mut Journal, world: u32, constraint: u32, _: u32) -> Result<(), commit::Fallback> {
+        commit::world_add(j, world, constraint)
+    }
+
+    fn reserve(&mut self, j: &mut Journal, array: u32, capacity: u32, bytes: u32, _: u32) -> Result<(), commit::Fallback> {
+        commit::grow_array(j, array, Some(capacity), bytes)
+    }
+
+    fn expand(&mut self, j: &mut Journal, array: u32, bytes: u32, _: u32) -> Result<(), commit::Fallback> {
+        commit::grow_array(j, array, None, bytes)
+    }
+
+    fn listener(&mut self, j: &mut Journal, listener: u32, event: u32, esp: u32) -> Result<(), commit::Fallback> {
+        let vt = word(j, listener).map_err(commit_decline)?;
+        if word(j, vt).map_err(commit_decline)? != CONTACT_LISTENER {
+            return Err(commit::Fallback::First);
+        }
+        callback::listener(j, self.fpu, listener, event, esp).map_err(commit_decline)
+    }
+
+    fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<u32, commit::Fallback> {
+        removal::remove(j, self.fpu, manager, id, esp).map_err(commit_decline)
+    }
+}
+
+impl PointCalls for Halo {
+    /// The manager's `vt[+4]` is the commit ([`commit::ADD`]) with the
+    /// registers the caller does not own as zero: the words it saves are
+    /// below the caller's stack pointer.
+    fn add(&mut self, j: &mut Journal, manager: u32, args: [u32; 4], esp: u32) -> Result<u32, convex::Fallback> {
+        let vt = word(j, manager).map_err(point_decline)?;
+        if word(j, vt.wrapping_add(4)).map_err(point_decline)? != commit::ADD {
+            return Err(convex::Fallback::Memory);
+        }
+        let a = commit::Args {
+            manager,
+            a: args[0],
+            b: args[1],
+            input: args[2],
+            contact: args[3],
+            esp,
+            eax: 0,
+            ebx: 0,
+            ebp: 0,
+            esi: 0,
+            edi: 0,
+        };
+        match commit::add(j, &a, self.fpu, self) {
+            Ok(Committed::Added { eax, .. }) | Ok(Committed::Rejected { eax }) => Ok(eax),
+            // The entry's full exit leaves ecx and edx the caller reads.
+            Ok(Committed::Full { .. }) => Err(convex::Fallback::Memory),
+            Err(commit::Fallback::Float) => Err(convex::Fallback::Float),
+            Err(_) => Err(convex::Fallback::Memory),
+        }
+    }
+
+    fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<(), convex::Fallback> {
+        let vt = word(j, manager).map_err(point_decline)?;
+        if word(j, vt.wrapping_add(8)).map_err(point_decline)? != removal::MANAGER_REMOVE {
+            return Err(convex::Fallback::Memory);
+        }
+        removal::remove(j, self.fpu, manager, id, esp).map(|_| ()).map_err(point_decline)
+    }
+}

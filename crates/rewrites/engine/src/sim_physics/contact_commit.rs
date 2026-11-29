@@ -14,10 +14,11 @@
 //! entry; the x87 condition codes, the sticky exception flags and the XMM
 //! registers are not modelled.
 use super::alloc::View;
-use super::answer::{Answer, Reg};
+use super::answer::{Answer, Reg, callee_saved};
 use runtime::{CpuAbi, Guest};
 use sim_core::det;
-use sim_havok::commit::{self as model, Args, Calls, Fallback, Head};
+use sim_havok::commit::{self as model, Args, Calls, Committed, Fallback, Head};
+use sim_havok::halo::calls::Halo;
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::Journal;
 
@@ -111,4 +112,65 @@ pub fn capture(cpu: &CpuAbi, g: &Guest) -> Result<Prediction, Fallback> {
     ];
     let answer = Answer::new(writes, regs, head.walk_esp(), g).ok_or(Fallback::Memory)?;
     Ok(Prediction { answer, head })
+}
+
+/// The stack bytes the call's `ret 0x10` pops, besides the return address.
+pub const ARGS: u32 = 0x10;
+
+/// The whole call answered: [`model::add`] with Halo's contact callback
+/// and the manager's removal run in Rust ([`Halo`]).
+pub struct Whole {
+    answer: Answer,
+}
+
+impl Whole {
+    pub fn matches(&self, cpu: &CpuAbi, g: &Guest) -> bool {
+        self.answer.matches(cpu, g)
+    }
+
+    /// Return from the call: the stores, eax (and ecx and edx where the
+    /// exit sets them), the callee-saved registers, esp past the return
+    /// and the four arguments.
+    pub fn apply(&self, cpu: &mut CpuAbi, g: &mut Guest) -> bool {
+        self.answer.apply(cpu, g)
+    }
+}
+
+/// The whole call at its entry, or the reason it declines. A listener or
+/// class the ports do not transcribe declines as [`Fallback::First`]; the
+/// guest then runs the call from its start.
+pub fn capture_call(cpu: &CpuAbi, g: &Guest) -> Result<Whole, Fallback> {
+    if !det::x87_env(cpu.x87.control, cpu.x87.status, cpu.x87.tag, 8) {
+        return Err(Fallback::Float);
+    }
+    g.u32(cpu.esp).map_err(|_| Fallback::Memory)?;
+    let arg = |n: u32| g.u32(cpu.esp.wrapping_add(4 + 4 * n)).map_err(|_| Fallback::Memory);
+    let args = Args {
+        manager: cpu.ecx,
+        a: arg(0)?,
+        b: arg(1)?,
+        input: arg(2)?,
+        contact: arg(3)?,
+        esp: cpu.esp,
+        eax: cpu.eax,
+        ebx: cpu.ebx,
+        ebp: cpu.ebp,
+        esi: cpu.esi,
+        edi: cpu.edi,
+    };
+    let end_sp = cpu.esp.checked_add(4 + ARGS).ok_or(Fallback::Memory)?;
+    let view = View(g);
+    let mut j = Journal::new(&view);
+    let fpu = Fpu { mxcsr: cpu.mxcsr, control: cpu.x87.control };
+    let committed = model::add(&mut j, &args, fpu, &mut Halo { fpu })?;
+    let mut regs = match committed {
+        Committed::Added { eax, ecx, edx } | Committed::Full { eax, ecx, edx } => {
+            vec![(Reg::Eax, eax), (Reg::Ecx, ecx), (Reg::Edx, edx)]
+        }
+        // The removal's ecx and edx are not read by the callers.
+        Committed::Rejected { eax } => vec![(Reg::Eax, eax)],
+    };
+    regs.extend(callee_saved(cpu));
+    let answer = Answer::new(j.finish(), regs, end_sp, g).ok_or(Fallback::Memory)?;
+    Ok(Whole { answer })
 }

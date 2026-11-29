@@ -23,6 +23,8 @@
 use super::{Fallback, Fpu, byte, callback, half, object_contacts, put_byte, put_half, put_word, word};
 use crate::mem::Journal;
 
+/// The manager's `vt[+8]`, `0x00318e60`.
+pub const MANAGER_REMOVE: u32 = 0x0031_8e60;
 /// `0x00278030`.
 pub const REMOVAL_LISTENER: u32 = 0x0027_8030;
 /// The island's `vt[+4]`, `0x00316060`.
