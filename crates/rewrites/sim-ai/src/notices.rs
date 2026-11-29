@@ -43,7 +43,7 @@ fn delete_all<T>(pool: &mut Pool<T>) {
 
 /// `1c79f6`: the AI's reset for a level: the globals are set to their level defaults (`1c8010`),
 /// every array is emptied, the swarm, flock and script globals zeroed, and the AI enabled.
-pub async fn f1c79f6(cx: &mut AiCx) {
+pub async fn f1c79f6(cx: &mut AiCx<'_>) {
     f1c8010(cx);
     delete_all(&mut cx.ai.actors);
     // `13e210`: the sight cache is emptied; here it is the store's own.
@@ -123,7 +123,7 @@ pub fn f1c80f0(cx: &mut AiCx, player: u32) {
 
 /// `1c9500` (`ecx` an object, stdcall: `actor`, `flag`): whether the object is a unit driven by
 /// an actor of another team (`1df560`); with `flag`, that actor is also told of this one (`25c050`).
-pub async fn f1c9500(cx: &mut AiCx, object: u32, actor: Handle, flag: bool) -> bool {
+pub async fn f1c9500(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: bool) -> bool {
     if object == NONE {
         return false;
     }
@@ -147,7 +147,7 @@ pub async fn f1c9500(cx: &mut AiCx, object: u32, actor: Handle, flag: bool) -> b
 /// `1c9580` (`edi` an object, `flag` on the stack): the object that carries it (a unit's driver,
 /// or its vehicle with `flag`: `+0x24c`, else `+0x248`), the object itself when nothing carries it,
 /// none for a non-unit.
-pub async fn f1c9580(cx: &mut AiCx, object: u32, flag: bool) -> u32 {
+pub async fn f1c9580(cx: &mut AiCx<'_>, object: u32, flag: bool) -> u32 {
     if object == NONE {
         return NONE;
     }
@@ -169,7 +169,7 @@ pub async fn f1c9580(cx: &mut AiCx, object: u32, flag: bool) -> u32 {
 /// notice): when the unit's actor and the source's carrier are on teams in relation, a notice goes to
 /// the unit (`20ba60`), the unit's actor is told (`1fbac0`) and the actor's clump raises the carrier's
 /// prop by `amount` (at most 1).
-pub async fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32) {
+pub async fn f1c95d0(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amount: f32) {
     if cx.ai.globals.enabled() == 0 {
         return;
     }
@@ -257,7 +257,7 @@ pub async fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount:
 /// `1c9a00`: each active actor refreshes the props it holds references to: the team of the prop's object,
 /// whether the actor's team is hostile to it (`1df560`) and its other relation (`1df5d0`), and the
 /// reference's track gets `265d30`'s value.
-pub async fn f1c9a00(cx: &mut AiCx) {
+pub async fn f1c9a00(cx: &mut AiCx<'_>) {
     let mut it = crate::actors::ActorIter::new(true);
     while let Some(a) = crate::actors::f1e46c0(cx, &mut it) {
         let team = cx.actor(a).team();
@@ -312,7 +312,7 @@ pub fn f1c8180(cx: &mut AiCx, player: u32) -> Option<usize> {
 /// `1c9c80` (`eax` the hurt object, `edx` the source; stdcall: `kind`, `amount`, `a`, `b`): a unit
 /// has been hurt by `source` for at least the least amount: the carrier's actor raises its prop of
 /// the object and the track, a player's slot notes the tick, and the object's actor is told (`1e2570`).
-pub async fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, a: u32, b: bool) {
+pub async fn f1c9c80(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16, amount: f32, a: u32, b: bool) {
     if cx.ai.globals.enabled() == 0 {
         return;
     }
@@ -410,11 +410,14 @@ pub(crate) fn track_at_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate:
 /// held back by a flagged unit, and the object is near or was seen lately. Returns the holder's
 /// actor handle, none when no reference qualifies. `flag` also asks that a reference whose value
 /// is over 15 be its holder's target.
-pub async fn f1ca2d0(cx: &mut AiCx, flag: bool) -> u32 {
+pub async fn f1ca2d0(cx: &mut AiCx<'_>, flag: bool) -> u32 {
     let fpu = crate::fp::x87();
     let now = cx.tick.tick as i32;
     let rate = f32::from(cx.tick.rate_hz as i16);
-    let ticks_of = |scale: f32| {
+    // Its own x87 per call: a closure holding `&fpu` across an await would
+    // make the future not `Send` (`X87` holds a `Cell`).
+    let ticks_of = move |scale: f32| {
+        let fpu = crate::fp::x87();
         let product = rate * scale;
         fpu.fist32(crate::fp::ld(&fpu, product))
     };
@@ -522,7 +525,7 @@ pub async fn f1ca2d0(cx: &mut AiCx, flag: bool) -> u32 {
 }
 
 /// `1ca630` (stdcall: `out`): `1ca2d0` without the flag; when it finds an actor, its unit goes to `out`.
-pub async fn f1ca630(cx: &mut AiCx, out: &mut u32) -> bool {
+pub async fn f1ca630(cx: &mut AiCx<'_>, out: &mut u32) -> bool {
     let found = f1ca2d0(cx, false).await;
     if found == NONE {
         return false;
@@ -532,6 +535,6 @@ pub async fn f1ca630(cx: &mut AiCx, out: &mut u32) -> bool {
 }
 
 /// `1ca670`: whether `1ca2d0` with the flag finds an actor.
-pub async fn f1ca670(cx: &mut AiCx) -> bool {
+pub async fn f1ca670(cx: &mut AiCx<'_>) -> bool {
     f1ca2d0(cx, true).await != NONE
 }

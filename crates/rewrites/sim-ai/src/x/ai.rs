@@ -11,103 +11,103 @@ use crate::cx::AiCx;
 use crate::entry::{Mem, Reg, Slot};
 
 /// `1a6d80` (no arguments): builds the behaviour descriptor tables `0x4f0a60` and `0x4f2cc0`.
-pub async fn f1a6d80(cx: &mut AiCx) {
+pub async fn f1a6d80(cx: &mut AiCx<'_>) {
     call(cx, 0x1a6d80, &[], &[]).await;
 }
 
 /// `1a6f70` (`eax` an actor).
-pub async fn f1a6f70(cx: &mut AiCx, actor: Handle) {
+pub async fn f1a6f70(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1a6f70, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
 /// `1a7cc0` (stack 0 an actor): the behaviour table's per-tick pass.
-pub async fn f1a7cc0(cx: &mut AiCx, actor: Handle) {
+pub async fn f1a7cc0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1a7cc0, &[], &[actor.raw()]).await;
 }
 
 /// `1a82d0` (`edx` an actor).
-pub async fn f1a82d0(cx: &mut AiCx, actor: Handle) {
+pub async fn f1a82d0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1a82d0, &[(Reg::Edx, actor.raw())], &[]).await;
 }
 
 /// `1a8220` (`ecx` an actor, six stack words): starts a behaviour on the actor's top layer.
-pub async fn f1a8220(cx: &mut AiCx, actor: Handle, words: [u32; 6]) {
+pub async fn f1a8220(cx: &mut AiCx<'_>, actor: Handle, words: [u32; 6]) {
     call(cx, 0x1a8220, &[(Reg::Ecx, actor.raw())], &words).await;
 }
 
 /// `1a8320` (`edx` an actor).
-pub async fn f1a8320(cx: &mut AiCx, actor: Handle) {
+pub async fn f1a8320(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1a8320, &[(Reg::Edx, actor.raw())], &[]).await;
 }
 
 /// `1df950` (`di` a team, `bx` another): the pair's value is marked from the first
 /// table row that holds both.
-pub async fn f1df950(cx: &mut AiCx, a: i16, b: i16) {
+pub async fn f1df950(cx: &mut AiCx<'_>, a: i16, b: i16) {
     call(cx, 0x1df950, &[(Reg::Edi, a.word()), (Reg::Ebx, b.word())], &[]).await;
 }
 
 /// `1f3190` (`eax` an actor).
-pub async fn f1f3190(cx: &mut AiCx, actor: Handle) {
+pub async fn f1f3190(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1f3190, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
 /// `1f38c0` (`eax` an actor).
-pub async fn f1f38c0(cx: &mut AiCx, actor: Handle) {
+pub async fn f1f38c0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1f38c0, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
 /// `1f86a0` (`eax` an actor).
-pub async fn f1f86a0(cx: &mut AiCx, actor: Handle) {
+pub async fn f1f86a0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1f86a0, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
 /// `1fc7e0` (stack 0 an actor).
-pub async fn f1fc7e0(cx: &mut AiCx, actor: Handle) {
+pub async fn f1fc7e0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1fc7e0, &[], &[actor.raw()]).await;
 }
 
 /// `200930` (no arguments): the squad arrays' init after `1c7790`'s allocation.
-pub async fn f200930(cx: &mut AiCx) {
+pub async fn f200930(cx: &mut AiCx<'_>) {
     call(cx, 0x200930, &[], &[]).await;
 }
 
 /// `200b30` (no arguments): empties the squad arrays.
-pub async fn f200b30(cx: &mut AiCx) {
+pub async fn f200b30(cx: &mut AiCx<'_>) {
     call(cx, 0x200b30, &[], &[]).await;
 }
 
 /// `201c80` (no arguments): the squads' tick.
-pub async fn f201c80(cx: &mut AiCx) {
+pub async fn f201c80(cx: &mut AiCx<'_>) {
     call(cx, 0x201c80, &[], &[]).await;
 }
 
 /// `203ed0` (`edi` an actor, stack 0 a flag): takes the actor out of its squad.
-pub async fn f203ed0(cx: &mut AiCx, actor: Handle, flag: impl Word) {
+pub async fn f203ed0(cx: &mut AiCx<'_>, actor: Handle, flag: impl Word) {
     call(cx, 0x203ed0, &[(Reg::Edi, actor.raw())], &[flag.word()]).await;
 }
 
 /// `203f60` (`ecx` an actor).
-pub async fn f203f60(cx: &mut AiCx, actor: Handle) {
+pub async fn f203f60(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x203f60, &[(Reg::Ecx, actor.raw())], &[]).await;
 }
 
 /// `203fb0` (`edi` an actor).
-pub async fn f203fb0(cx: &mut AiCx, actor: Handle) {
+pub async fn f203fb0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x203fb0, &[(Reg::Edi, actor.raw())], &[]).await;
 }
 
 /// `204ca0` (`ebx` an actor).
-pub async fn f204ca0(cx: &mut AiCx, actor: Handle) {
+pub async fn f204ca0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x204ca0, &[(Reg::Ebx, actor.raw())], &[]).await;
 }
 
 /// `20b930` (no arguments): the vocalisation arrays' allocation.
-pub async fn f20b930(cx: &mut AiCx) {
+pub async fn f20b930(cx: &mut AiCx<'_>) {
     call(cx, 0x20b930, &[], &[]).await;
 }
 
 /// `20b9b0` (no arguments): empties the vocalisation array.
-pub async fn f20b9b0(cx: &mut AiCx) {
+pub async fn f20b9b0(cx: &mut AiCx<'_>) {
     call(cx, 0x20b9b0, &[], &[]).await;
 }
 
@@ -115,7 +115,7 @@ pub async fn f20b9b0(cx: &mut AiCx) {
 /// a notice of kind `a` for the object `b`; the byte it returns is whether it was taken.
 #[allow(clippy::too_many_arguments)]
 pub async fn f20ba60(
-    cx: &mut AiCx,
+    cx: &mut AiCx<'_>,
     a: impl Word,
     b: impl Word,
     c: impl Word,
@@ -129,58 +129,58 @@ pub async fn f20ba60(
 }
 
 /// `20fb30` (no arguments): the dialogue's tick.
-pub async fn f20fb30(cx: &mut AiCx) {
+pub async fn f20fb30(cx: &mut AiCx<'_>) {
     call(cx, 0x20fb30, &[], &[]).await;
 }
 
 /// `20ff50` (stack 0 an object).
-pub async fn f20ff50(cx: &mut AiCx, object: Handle) {
+pub async fn f20ff50(cx: &mut AiCx<'_>, object: Handle) {
     call(cx, 0x20ff50, &[], &[object.raw()]).await;
 }
 
 /// `210180` (stack 0 an object).
-pub async fn f210180(cx: &mut AiCx, object: Handle) {
+pub async fn f210180(cx: &mut AiCx<'_>, object: Handle) {
     call(cx, 0x210180, &[], &[object.raw()]).await;
 }
 
 /// `257d00` (no arguments): the command script arrays' init.
-pub async fn f257d00(cx: &mut AiCx) {
+pub async fn f257d00(cx: &mut AiCx<'_>) {
     call(cx, 0x257d00, &[], &[]).await;
 }
 
 /// `258600` (`edi` an actor).
-pub async fn f258600(cx: &mut AiCx, actor: Handle) {
+pub async fn f258600(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x258600, &[(Reg::Edi, actor.raw())], &[]).await;
 }
 
 /// `258660` (stack 0 an actor).
-pub async fn f258660(cx: &mut AiCx, actor: Handle) {
+pub async fn f258660(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x258660, &[], &[actor.raw()]).await;
 }
 
 /// `25a380` (stack 0 an actor).
-pub async fn f25a380(cx: &mut AiCx, actor: Handle) {
+pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x25a380, &[], &[actor.raw()]).await;
 }
 
 /// `25b9f0` (`ebx` a prop reference or none, stack 0 an actor, stack 1 a pointer to a vector):
 /// the actor's reaction to damage through the reference.
-pub async fn f25b9f0(cx: &mut AiCx, reference: u32, actor: Handle, a: u32) {
+pub async fn f25b9f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, a: u32) {
     call(cx, 0x25b9f0, &[(Reg::Ebx, reference)], &[actor.raw(), a]).await;
 }
 
 /// `25c050` (`eax` a link, `ecx` an actor).
-pub async fn f25c050(cx: &mut AiCx, link: impl Word, actor: Handle) {
+pub async fn f25c050(cx: &mut AiCx<'_>, link: impl Word, actor: Handle) {
     call(cx, 0x25c050, &[(Reg::Eax, link.word()), (Reg::Ecx, actor.raw())], &[]).await;
 }
 
 /// `25c170` (no arguments): the prop arrays' init.
-pub async fn f25c170(cx: &mut AiCx) {
+pub async fn f25c170(cx: &mut AiCx<'_>) {
     call(cx, 0x25c170, &[], &[]).await;
 }
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.
-pub async fn f25c3a0(cx: &mut AiCx, actor: Handle, reference: u32, kind: u32) {
+pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, kind: u32) {
     call(cx, 0x25c3a0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, reference), (Reg::Edx, kind)], &[]).await;
 }
 
@@ -199,109 +199,109 @@ pub fn f25d740(cx: &mut AiCx, reference: sim_world::Handle) -> Option<Handle> {
 
 /// `25d810` (`eax` an object, stack 0 an actor, stack 1 a flag): the actor's prop reference to
 /// the object, made when the flag is set and it has none; none (all ones) when it has none.
-pub async fn f25d810(cx: &mut AiCx, object: u32, actor: Handle, flag: u32) -> u32 {
+pub async fn f25d810(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: u32) -> u32 {
     call(cx, 0x25d810, &[(Reg::Eax, object)], &[actor.raw(), flag]).await.eax
 }
 
 /// `264210` (`esi` a prop reference, `edi` an actor): the reference's track is refreshed.
-pub async fn f264210(cx: &mut AiCx, reference: u32, actor: Handle) {
+pub async fn f264210(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     call(cx, 0x264210, &[(Reg::Esi, reference), (Reg::Edi, actor.raw())], &[]).await;
 }
 
 /// `25d770` (`eax` an actor, stack 0 an object): the actor's prop reference to the object, none
 /// (all ones) when it has none.
-pub async fn f25d770(cx: &mut AiCx, actor: impl Word, object: impl Word) -> u32 {
+pub async fn f25d770(cx: &mut AiCx<'_>, actor: impl Word, object: impl Word) -> u32 {
     call(cx, 0x25d770, &[(Reg::Eax, actor.word())], &[object.word()]).await.eax
 }
 
 /// `2938c0` (`eax` a flock): marks the flock's objects, and whether any of them is marked (`al`).
-pub async fn f2938c0(cx: &mut AiCx, flock: Handle) -> bool {
+pub async fn f2938c0(cx: &mut AiCx<'_>, flock: Handle) -> bool {
     call(cx, 0x2938c0, &[(Reg::Eax, flock.raw())], &[]).await.eax as u8 != 0
 }
 
 /// `293130` (stack 0 a flock): makes the flock's next object; its handle, none (all ones) when none is made.
 /// It draws the seed, so a seam on it declares `Rng` in `writes`.
-pub async fn f293130(cx: &mut AiCx, flock: Handle) -> u32 {
+pub async fn f293130(cx: &mut AiCx<'_>, flock: Handle) -> u32 {
     call(cx, 0x293130, &[], &[flock.raw()]).await.eax
 }
 
 /// `293a20` (stack 0 a flock).
-pub async fn f293a20(cx: &mut AiCx, flock: Handle) {
+pub async fn f293a20(cx: &mut AiCx<'_>, flock: Handle) {
     call(cx, 0x293a20, &[], &[flock.raw()]).await;
 }
 
 /// `294380` (`eax` a flock, stack 0 an object): hands the object on.
-pub async fn f294380(cx: &mut AiCx, flock: Handle, object: Handle) {
+pub async fn f294380(cx: &mut AiCx<'_>, flock: Handle, object: Handle) {
     call(cx, 0x294380, &[(Reg::Eax, flock.raw())], &[object.raw()]).await;
 }
 
 /// `2628f0` (stack 0 an actor): the actor lets go of its prop reference to its target
 /// (`[0x470fa0]`, none).
-pub async fn f2628f0(cx: &mut AiCx, actor: Handle) {
+pub async fn f2628f0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x2628f0, &[], &[actor.raw()]).await;
 }
 
 /// `262ba0` (`eax` an actor).
-pub async fn f262ba0(cx: &mut AiCx, actor: Handle) {
+pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x262ba0, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
 /// `265d30` (stack 0 a prop reference, stack 1 an actor): the reference's priority, in `st0`.
-pub async fn f265d30(cx: &mut AiCx, actor: Handle, reference: Handle) -> f32 {
+pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: Handle) -> f32 {
     call(cx, 0x265d30, &[], &[reference.raw(), actor.raw()]).await.float
 }
 
 /// `266640` (stack 0 an actor).
-pub async fn f266640(cx: &mut AiCx, actor: Handle) {
+pub async fn f266640(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x266640, &[], &[actor.raw()]).await;
 }
 
 /// `267c50` (stack 0 an actor).
-pub async fn f267c50(cx: &mut AiCx, actor: Handle) {
+pub async fn f267c50(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x267c50, &[], &[actor.raw()]).await;
 }
 
 /// `268510` (no arguments): the squads' second tick pass.
-pub async fn f268510(cx: &mut AiCx) {
+pub async fn f268510(cx: &mut AiCx<'_>) {
     call(cx, 0x268510, &[], &[]).await;
 }
 
 /// `2694d0` (`eax` a clump, `edx` an actor): the clump forgets the actor.
-pub async fn f2694d0(cx: &mut AiCx, clump: impl Word, actor: Handle) {
+pub async fn f2694d0(cx: &mut AiCx<'_>, clump: impl Word, actor: Handle) {
     call(cx, 0x2694d0, &[(Reg::Eax, clump.word()), (Reg::Edx, actor.raw())], &[]).await;
 }
 
 /// `26ae30` (stack 0 an object).
-pub async fn f26ae30(cx: &mut AiCx, object: Handle) {
+pub async fn f26ae30(cx: &mut AiCx<'_>, object: Handle) {
     call(cx, 0x26ae30, &[], &[object.raw()]).await;
 }
 
 /// `26b230` (`ecx` a clump, `edi` an object): the clump's prop of the object, none (all ones)
 /// when it has none.
-pub async fn f26b230(cx: &mut AiCx, clump: impl Word, object: impl Word) -> u32 {
+pub async fn f26b230(cx: &mut AiCx<'_>, clump: impl Word, object: impl Word) -> u32 {
     call(cx, 0x26b230, &[(Reg::Ecx, clump.word()), (Reg::Edi, object.word())], &[]).await.eax
 }
 
 /// `26c120` (`eax` an actor): whether the actor can report a notice (`al`).
-pub async fn f26c120(cx: &mut AiCx, actor: Handle) -> bool {
+pub async fn f26c120(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     call(cx, 0x26c120, &[(Reg::Eax, actor.raw())], &[]).await.eax as u8 != 0
 }
 
 /// `28f8d0` (`eax` an object): the upkeep of the object a swarm-less actor holds in `other` (`1e3b60`).
-pub async fn f28f8d0(cx: &mut AiCx, object: u32) {
+pub async fn f28f8d0(cx: &mut AiCx<'_>, object: u32) {
     call(cx, 0x28f8d0, &[(Reg::Eax, object)], &[]).await;
 }
 
 /// `1e3a00` (`edi` a unit, stack 0 a pointer to the actor's block `+0x22c`, 14 words, read and written):
 /// the actor's view of its unit.
-pub async fn f1e3a00(cx: &mut AiCx, unit: u32, block: &mut [u32; 14]) {
+pub async fn f1e3a00(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 14]) {
     let mut mem = [Some(Mem::new(Slot::Stack(0), &*block))];
     call_mem(cx, 0x1e3a00, &[(Reg::Edi, unit)], &[], &mut mem).await;
     block.copy_from_slice(&mem[0].expect("the block comes back").words[..14]);
 }
 
 /// `267370` (stack 0 a unit; `xmm0` a float): a number the actor keeps at `+0x2cc`.
-pub async fn f267370(cx: &mut AiCx, unit: u32) -> f32 {
+pub async fn f267370(cx: &mut AiCx<'_>, unit: u32) -> f32 {
     call(cx, 0x267370, &[], &[unit]).await.float
 }
 
@@ -309,7 +309,7 @@ pub async fn f267370(cx: &mut AiCx, unit: u32) -> f32 {
 /// three floats, stack 0 a pointer to three floats): finds what a swarm object is after: whether it
 /// is there, its handle, its position (stack 0) and a second vector (`edi`). The word and vectors
 /// are written even when it is not there (`-1` for the handle).
-pub async fn f28e4b0(cx: &mut AiCx, target: u32, kind: i16) -> (bool, u32, [f32; 3], [f32; 3]) {
+pub async fn f28e4b0(cx: &mut AiCx<'_>, target: u32, kind: i16) -> (bool, u32, [f32; 3], [f32; 3]) {
     let mut mem = [
         Some(Mem::new(Slot::Reg(Reg::Ebx), &[u32::MAX])),
         Some(Mem::new(Slot::Reg(Reg::Edi), &[0; 3])),
@@ -323,7 +323,7 @@ pub async fn f28e4b0(cx: &mut AiCx, target: u32, kind: i16) -> (bool, u32, [f32;
 /// `2900b0` (`eax` an object, `edi` a pointer to three floats read, `ebx` a pointer to three floats
 /// written on success, stack 0 and 1 two floats): whether the object can reach the point; `out` is
 /// written only when it can.
-pub async fn f2900b0(cx: &mut AiCx, object: u32, point: [f32; 3], out: &mut [f32; 3], near: f32, far: f32) -> bool {
+pub async fn f2900b0(cx: &mut AiCx<'_>, object: u32, point: [f32; 3], out: &mut [f32; 3], near: f32, far: f32) -> bool {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edi), &point)), Some(Mem::floats(Slot::Reg(Reg::Ebx), out))];
     let ret = call_mem(cx, 0x2900b0, &[(Reg::Eax, object)], &[near.to_bits(), far.to_bits()], &mut mem).await;
     *out = mem[1].expect("comes back").to_floats::<3>();
@@ -332,14 +332,14 @@ pub async fn f2900b0(cx: &mut AiCx, object: u32, point: [f32; 3], out: &mut [f32
 
 /// `28f0e0` (`eax` a pointer to three floats, `ebx` a pointer to the `27`-word marker `b8d30` made,
 /// stack 0 an object, stack 1 the marker's unit): turns the object to face along the vector.
-pub async fn f28f0e0(cx: &mut AiCx, direction: [f32; 3], marker: &[u32; 27], object: u32, unit: u32) {
+pub async fn f28f0e0(cx: &mut AiCx<'_>, direction: [f32; 3], marker: &[u32; 27], object: u32, unit: u32) {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Eax), &direction)), Some(Mem::new(Slot::Reg(Reg::Ebx), marker))];
     call_mem(cx, 0x28f0e0, &[], &[object, unit], &mut mem).await;
 }
 
 /// `28f290` (`eax` an object, stack 0 and 1 pointers to three floats, written): the object's aim and
 /// up vectors for the swarm block, `al` whether it had them.
-pub async fn f28f290(cx: &mut AiCx, object: u32, aim: &mut [f32; 3], up: &mut [f32; 3]) -> bool {
+pub async fn f28f290(cx: &mut AiCx<'_>, object: u32, aim: &mut [f32; 3], up: &mut [f32; 3]) -> bool {
     let mut mem = [Some(Mem::floats(Slot::Stack(0), aim)), Some(Mem::floats(Slot::Stack(1), up))];
     let ret = call_mem(cx, 0x28f290, &[(Reg::Eax, object)], &[], &mut mem).await;
     *aim = mem[0].expect("comes back").to_floats::<3>();
@@ -348,12 +348,12 @@ pub async fn f28f290(cx: &mut AiCx, object: u32, aim: &mut [f32; 3], up: &mut [f
 }
 
 /// `26dc20` (`eax` an actor).
-pub async fn f26dc20(cx: &mut AiCx, actor: Handle) {
+pub async fn f26dc20(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x26dc20, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
 /// `26dde0` (stack 0 an actor).
-pub async fn f26dde0(cx: &mut AiCx, actor: Handle) {
+pub async fn f26dde0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x26dde0, &[], &[actor.raw()]).await;
 }
 
@@ -366,7 +366,7 @@ pub fn f272a00(cx: &mut AiCx, actor: Handle) -> Option<(u8, u16)> {
 }
 
 /// `298370` (`eax` an actor).
-pub async fn f298370(cx: &mut AiCx, actor: Handle) {
+pub async fn f298370(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x298370, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
@@ -382,7 +382,7 @@ pub fn f1fbac0(cx: &mut AiCx, actor: Handle, object: Handle, a: u32, b: u32, blo
 /// `id` on `layer` of the actor's stack, called with `arg`: an indirect call through the
 /// descriptor at `0x46eeb8 + id * 4`, which lane 6's `TABLE` replaces with a `match`.
 pub fn behaviour_hook(
-    cx: &mut AiCx,
+    cx: &mut AiCx<'_>,
     slot: u32,
     id: i16,
     actor: Handle,

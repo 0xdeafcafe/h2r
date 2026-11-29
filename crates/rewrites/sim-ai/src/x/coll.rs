@@ -15,7 +15,7 @@ pub struct Location {
 /// `11bed0` (`esi` a pointer to two words, written: the leaf, then the cluster and bsp; `edx` a
 /// pointer to the point's three floats): the point's location. With no bsp loaded (`[0x4686c4]` is
 /// -1) the callee is not called and the location is none, -1, -1.
-pub async fn f11bed0(cx: &mut AiCx, point: [f32; 3]) -> Location {
+pub async fn f11bed0(cx: &mut AiCx<'_>, point: [f32; 3]) -> Location {
     if cx.ai.word_4686c4 == -1 {
         return Location { leaf: u32::MAX, cluster: -1, bsp: -1 };
     }
@@ -29,7 +29,7 @@ pub async fn f11bed0(cx: &mut AiCx, point: [f32; 3]) -> Location {
 /// `11e5e0` (`eax` a sphere's centre, `ecx` a ray's origin, `edx` the ray's direction: three floats
 /// each, read; stack 0 the radius): whether the ray from the origin along the direction meets
 /// the sphere within its length (`al`).
-pub async fn f11e5e0(cx: &mut AiCx, centre: [f32; 3], origin: [f32; 3], direction: [f32; 3], radius: f32) -> bool {
+pub async fn f11e5e0(cx: &mut AiCx<'_>, centre: [f32; 3], origin: [f32; 3], direction: [f32; 3], radius: f32) -> bool {
     let mut mem = [
         vec3(Slot::Reg(Reg::Eax), centre),
         vec3(Slot::Reg(Reg::Ecx), origin),
@@ -42,7 +42,7 @@ pub async fn f11e5e0(cx: &mut AiCx, centre: [f32; 3], origin: [f32; 3], directio
 /// those of the second: three floats each, read; stack 0 the radius): whether the two segments
 /// pass within the radius of each other (`al`).
 pub async fn f11ea30(
-    cx: &mut AiCx,
+    cx: &mut AiCx<'_>,
     first_origin: [f32; 3],
     first_direction: [f32; 3],
     second_origin: [f32; 3],
@@ -63,7 +63,7 @@ pub async fn f11ea30(
 /// collision test along a vector against the level and objects; `al` is whether it hit. The result
 /// record (`0x5c` bytes the callee writes) is not read by the AI, so it stays in the block. The
 /// caller sets the word at the result's `+0x24` to `0xffff` first, as `1c9290` does.
-pub async fn f1697c0(cx: &mut AiCx, flags: u32, origin: [f32; 3], vector: [f32; 3], pass: u32) -> bool {
+pub async fn f1697c0(cx: &mut AiCx<'_>, flags: u32, origin: [f32; 3], vector: [f32; 3], pass: u32) -> bool {
     let mut result = [0u32; 24];
     result[9] = 0xffff;
     let mut mem = [

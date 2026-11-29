@@ -71,7 +71,7 @@ impl Wander {
 
 /// `293830`: the sixth system: each flock of the array is stepped (`293b30`) in slot order,
 /// for as long as the AI update stays enabled.
-pub async fn f293830(cx: &mut AiCx) {
+pub async fn f293830(cx: &mut AiCx<'_>) {
     let mut at: i32 = -1;
     while cx.ai.globals.enabled() != 0 {
         let from = at + 1;
@@ -129,7 +129,7 @@ fn flock_of<'a>(cx: &'a AiCx<'_>, flock: Handle) -> &'a crate::records::Flock {
 /// runs and each object's swarm block is stepped: a block flagged `+0xc` has its object released
 /// (`b8540`), a block flagged `+0xe` is handed to `294380` and its counter cleared, any other
 /// counts a tick in `+0x10` and is flagged `+0xc` once the count passes three seconds of ticks.
-pub async fn f293b30(cx: &mut AiCx, flock: Handle) {
+pub async fn f293b30(cx: &mut AiCx<'_>, flock: Handle) {
     let definition = flock_of(cx, flock).definition();
     if definition < 0 {
         return;
@@ -445,7 +445,7 @@ pub fn f295bd0(cx: &mut AiCx, flag: bool) {
 /// `2959c0`: the command scripts' notice state for the tick: the countdowns of the three picked
 /// actors run down and send the actor's unit the notice when one ends; then the mode
 /// (waiting or running) decides, from the scenario's three durations, whether to pick again.
-pub async fn f2959c0(cx: &mut AiCx) {
+pub async fn f2959c0(cx: &mut AiCx<'_>) {
     let now = cx.tick.tick;
     let Some(block) = cx.tags.scenario_ai() else {
         return;

@@ -78,7 +78,7 @@ impl ActorIter {
 /// `1df5d0` (`cx` a team, `si` another): whether the teams stand in the game's relation. In mode 1
 /// the relation is the bit `a * 16 + b` of the game's team matrix (both under 16); in mode 2 it is
 /// not `15e020(a, b)`; in any other mode the teams are the same. Either team none is no relation.
-pub async fn f1df5d0(cx: &mut AiCx, a: i16, b: i16) -> bool {
+pub async fn f1df5d0(cx: &mut AiCx<'_>, a: i16, b: i16) -> bool {
     if a == -1 || b == -1 {
         return false;
     }
@@ -140,7 +140,7 @@ fn held_weapon(body: &ObjectRecord) -> u32 {
 /// `1e13f0` (`eax` an actor): whether the actor's object is clear of the two body flags
 /// (bits 18 and 7) that mark it dead or removed: its unit's, or, when it has none, a
 /// swarm's, walked object by object. `false` when none qualifies.
-pub async fn f1e13f0(cx: &mut AiCx, actor: Handle) -> bool {
+pub async fn f1e13f0(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     let (unit, other) = {
         let a = cx.actor(actor);
         (a.unit(), a.other())
@@ -224,7 +224,7 @@ pub fn held_weapon_of_actor(cx: &mut AiCx, actor: Handle) -> u32 {
 /// `1e22d0` (`bl` a flag, `actor` on the stack): `2628f0`, then for an actor in state 4, 5 or 6 whose
 /// `+0x4ba` has bit 15 or when the flag is clear `1f86a0`; resets the four six-byte entries at `+0x402` (all, or
 /// those whose second word has bit 15); then the behaviour hook at slot `+0x34` of every layer.
-pub async fn f1e22d0(cx: &mut AiCx, flag: bool, actor: Handle) {
+pub async fn f1e22d0(cx: &mut AiCx<'_>, flag: bool, actor: Handle) {
     x::ai::f2628f0(cx, actor).await;
     let (state, bit15) = {
         let a = cx.actor(actor);
@@ -272,7 +272,7 @@ pub fn f1e53e0(cx: &mut AiCx, character: u32, key: i16) -> Option<CharBlock3c> {
 /// `1e3790` (`eax` an actor): counts the actor's two notice counters up; `26c120` decides
 /// whether the first one can report, and each reports once a tick-length of half a second has
 /// passed, one actor at a time (the globals' `+0xa` and `+0x10` hold the slot).
-pub async fn f1e3790(cx: &mut AiCx, actor: Handle) {
+pub async fn f1e3790(cx: &mut AiCx<'_>, actor: Handle) {
     {
         let a = cx.actor_mut(actor);
         a.set_counter_a(a.counter_a().wrapping_add(1));
@@ -360,7 +360,7 @@ pub fn f1e3860(cx: &mut AiCx, actor: Handle) {
 }
 
 /// `1e31b0` (`edi` a unit): hands the unit an idle control packet with its own aim and look.
-pub async fn f1e31b0(cx: &mut AiCx, unit: Handle) {
+pub async fn f1e31b0(cx: &mut AiCx<'_>, unit: Handle) {
     let mut packet: UnitControl = x::unit::fc6ef0(cx);
     packet.set_animation_mode(0x0600_0085);
     packet.set_word_4(1);
@@ -379,7 +379,7 @@ pub async fn f1e31b0(cx: &mut AiCx, unit: Handle) {
 /// `1e4390` (`eax` an actor): builds the unit control packet from the actor's control block and
 /// hands it to the unit; sends it over the network when the unit has a controller slot and a
 /// session is up.
-pub async fn unit_control(cx: &mut AiCx, actor: Handle) {
+pub async fn unit_control(cx: &mut AiCx<'_>, actor: Handle) {
     let (unit_raw, flag_8, packet_fields) = {
         let a = cx.actor(actor);
         (a.unit(), a.o8(), a.clone())
@@ -418,7 +418,7 @@ pub async fn unit_control(cx: &mut AiCx, actor: Handle) {
 /// has stood still long enough and holds a weapon reloads on a chance and a drawn delay; every
 /// held weapon's rate and rounds are redrawn from the character's weapon block; the clump counts
 /// the actor; then `1e1a00`.
-pub async fn f1e2a90(cx: &mut AiCx, actor: Handle) {
+pub async fn f1e2a90(cx: &mut AiCx<'_>, actor: Handle) {
     let weapon = held_weapon_of_actor(cx, actor);
     let mut block: Option<CharWeapon> = None;
     if weapon != NONE {
@@ -643,7 +643,7 @@ pub fn f1e2150(cx: &mut AiCx, prop_ref: u32, actor: Handle) {
 /// `1e1a00` (stdcall: `actor`, `flag`): deletes the actor. Each behaviour layer is told (slot `+0x1c`) and
 /// the stack emptied; its joint references are released, its unit let go of, its prop references
 /// and their tracks freed, the other actors told it has gone, and the datum freed.
-pub async fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
+pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
     let flag = flag as u8 != 0;
     let mut layer: i16 = 0;
     while cx.actor(actor).stack_top() >= layer {
@@ -779,7 +779,7 @@ pub async fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
 }
 
 /// `1e3b60` (`actor` on the stack): the actor's behaviour update for the tick it is selected.
-pub async fn f1e3b60(cx: &mut AiCx, actor: Handle) {
+pub async fn f1e3b60(cx: &mut AiCx<'_>, actor: Handle) {
     let (o7, other) = {
         let a = cx.actor(actor);
         (a.o7(), a.other())
@@ -824,7 +824,7 @@ fn get_vec(cx: &AiCx, actor: Handle, at: usize) -> [f32; 3] {
 
 /// The part of `1e3b60` for an actor with no `o7`: what the actor knows of its unit, the vehicle it rides
 /// and the frame it aims in.
-async fn behave(cx: &mut AiCx, actor: Handle) {
+async fn behave(cx: &mut AiCx<'_>, actor: Handle) {
     let (character, unit) = {
         let a = cx.actor(actor);
         (a.character(), a.unit())
@@ -1011,7 +1011,7 @@ async fn behave(cx: &mut AiCx, actor: Handle) {
 /// `1e35f0` (`eax` an actor): the actor's per-tick prelude: an actor with `o7` and no swarm runs its upkeep and its unit's
 /// `b8540`; otherwise the actor that has left its character's squad is taken off the active set. Returns whether the
 /// actor takes the update.
-pub async fn f1e35f0(cx: &mut AiCx, actor: Handle) -> bool {
+pub async fn f1e35f0(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     let mut take = true;
     let (o7, other) = {
         let a = cx.actor(actor);
@@ -1051,7 +1051,7 @@ pub async fn f1e35f0(cx: &mut AiCx, actor: Handle) -> bool {
 /// `1e34e0` (`eax` an actor): the tick's full update of an actor that has one: the passes `1a6f70`, `1e3790`, `262ba0`,
 /// `204ca0`, `26dde0`, `266640`, `267c50`, `1e36d0`, a clear of the look block, `258660`, `1a7cc0`, `1a82d0`, `1e3860`
 /// and `1a8320`; then a swarm's actor runs `28f700`, and a unit's the targeting passes and `1e4390`.
-pub async fn f1e34e0(cx: &mut AiCx, actor: Handle) {
+pub async fn f1e34e0(cx: &mut AiCx<'_>, actor: Handle) {
     cx.ai.current_actor = actor.raw();
     if cx.actor(actor).updating() == 0 {
         cx.ai.current_actor = NONE;
@@ -1099,7 +1099,7 @@ pub async fn f1e34e0(cx: &mut AiCx, actor: Handle) {
 
 /// `1e3240`: the teardown after the last tick the systems ran: each active actor's swarm or unit is let go and the
 /// actor marked, so that the unit control sends the next tick.
-pub async fn teardown(cx: &mut AiCx) {
+pub async fn teardown(cx: &mut AiCx<'_>) {
     let mut it = ActorIter::new(true);
     let mut at = f1e46c0(cx, &mut it);
     while let Some(h) = at {
@@ -1120,7 +1120,7 @@ pub async fn teardown(cx: &mut AiCx) {
 
 /// `1e2f50`: the AI's actor update for the tick: five actors are picked from the rotating cursor, the flocks
 /// run, then each active actor takes its upkeep (a unit-less one its swarm's or its unit's) or its prelude and update.
-pub async fn actor_update(cx: &mut AiCx) {
+pub async fn actor_update(cx: &mut AiCx<'_>) {
     {
         let g = &mut cx.ai.globals;
         let (count, next) = (g.count(), g.secondary_next());
@@ -1219,7 +1219,7 @@ const PERCEPTION_KIND_WORD: [i16; 9] = [-1, 2, 0, 0, 0, 0, 0, 0, 0];
 /// reference is found or made (`25d810`), its track and prop add the amount up, a player the carrier
 /// answers to is noted, and `25b9f0` is told; then the actor's own damage totals, its unit's
 /// damage pulse (`10e9f0`) and, for kind 0xb, the item limit (`1a8220`).
-pub async fn f1e2570(cx: &mut AiCx, actor: Handle, kind: i16, carrier: u32, amount: f32, a: u32) {
+pub async fn f1e2570(cx: &mut AiCx<'_>, actor: Handle, kind: i16, carrier: u32, amount: f32, a: u32) {
     if carrier != NONE {
         let mut reference = x::ai::f25d810(cx, carrier, actor, 1).await;
         'noted: {
@@ -1480,7 +1480,7 @@ pub fn f1e23c0(cx: &mut AiCx, actor: Handle) {
 /// (`1e23c0`), its behaviours told (`1e22d0`), its target let go, and its location and each prop
 /// reference's are set again from where they are, a tenth of a unit above. True when the
 /// actor's object is still there (`1e13f0`).
-pub async fn f1e1500(cx: &mut AiCx, actor: Handle) -> bool {
+pub async fn f1e1500(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     f1e23c0(cx, actor);
     f1e22d0(cx, false, actor).await;
     {

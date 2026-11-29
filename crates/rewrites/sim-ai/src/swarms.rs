@@ -92,7 +92,7 @@ pub fn f28e160(cx: &mut AiCx, actor: Handle) {
 /// `28e390` (stdcall: `swarm`, `object`, `release`, `finish`): takes `object` out of the swarm's chain.
 /// `release` has `26ae30` and `b8540` let the object go; `finish` (the swarm now empty) has the swarm's
 /// actor reset by `1e1a00` and the swarm freed. Whether the object was in the chain.
-pub async fn f28e390(cx: &mut AiCx, sw: Handle, object: u32, release: bool, finish: bool) -> bool {
+pub async fn f28e390(cx: &mut AiCx<'_>, sw: Handle, object: u32, release: bool, finish: bool) -> bool {
     let swarm_raw = sw.raw();
     let first = swarm(cx, swarm_raw).object();
     if first == NONE {
@@ -168,7 +168,7 @@ pub async fn f28e390(cx: &mut AiCx, sw: Handle, object: u32, release: bool, fini
 
 /// `28e200` (`swarm` on the stack): frees the swarm: its objects are taken out one by one (released,
 /// without finishing), its actor and spawner links cleared, the datum deleted.
-pub async fn f28e200(cx: &mut AiCx, sw: Handle) {
+pub async fn f28e200(cx: &mut AiCx<'_>, sw: Handle) {
     let raw = sw.raw();
     if swarm(cx, raw).objects() > 0 {
         let mut object = swarm(cx, raw).object();
@@ -196,7 +196,7 @@ pub async fn f28e200(cx: &mut AiCx, sw: Handle) {
 
 /// `28ff90` (`eax` an object): hands the object an idle control packet: the animation mode
 /// `0x6000086`, flags `0x400000c`, the object's forward and up vectors; clears the hold bit.
-pub async fn f28ff90(cx: &mut AiCx, object: u32) {
+pub async fn f28ff90(cx: &mut AiCx<'_>, object: u32) {
     let mut packet = [0u32; 12];
     let mut forward = fp::FORWARD;
     let mut up = fp::UP;
@@ -214,7 +214,7 @@ pub async fn f28ff90(cx: &mut AiCx, object: u32) {
 }
 
 /// `290040` (`eax` a swarm): gives every object of the swarm its idle control packet.
-pub async fn f290040(cx: &mut AiCx, sw: Handle) {
+pub async fn f290040(cx: &mut AiCx<'_>, sw: Handle) {
     let mut object = swarm(cx, sw.raw()).object();
     while object != NONE {
         let next = next_object(cx, object);
@@ -244,7 +244,7 @@ pub fn f28fd90(cx: &mut AiCx, sw: u32, prop_ref: u32) {
 
 /// `28f600` (`eax` an object): hands the object the control packet its swarm block holds: the
 /// block's flags, aim, up and move vectors, and its pending animation mode when it has one.
-pub async fn f28f600(cx: &mut AiCx, object: u32) {
+pub async fn f28f600(cx: &mut AiCx<'_>, object: u32) {
     let (block, hold, v80, v8c, v98, pending, mode) = {
         let body = cx.obj(object);
         let Some(block) = foreign::swarm_block(body) else {
@@ -285,7 +285,7 @@ pub async fn f28f600(cx: &mut AiCx, object: u32) {
 /// `28e600` (`ecx` the swarm block, `object` on the stack): re-derives the block's aim and up
 /// vectors from the object's own up vector `+0x1f0`: the aim is made square to it; when that
 /// leaves no aim, the object's own forward and up are taken.
-pub async fn f28e600(cx: &mut AiCx, block: u32, object: u32) {
+pub async fn f28e600(cx: &mut AiCx<'_>, block: u32, object: u32) {
     {
         let body = cx.obj(object);
         if body.field(foreign::OBJECT_17C) != 1 || body.field(foreign::SWARM_FLAGS_12C) >> 5 & 1 != 0 {
@@ -329,7 +329,7 @@ pub async fn f28e600(cx: &mut AiCx, block: u32, object: u32) {
 /// gives a wandering target (`295600`), whose small components are dropped; it becomes the object's
 /// aim (when its block has no smoothing) or is added to the move vector, which is then held to
 /// the cube of side 2.
-pub async fn f28f3b0(cx: &mut AiCx, actor: Handle, object: u32) {
+pub async fn f28f3b0(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
     let block = {
         let body = cx.obj(object);
         match foreign::swarm_block(body) {
@@ -456,7 +456,7 @@ fn follow(cx: &mut AiCx, object: u32, block: u32, cb: &crate::tags::CharBlock68,
 /// mode (`+0x24`) is the actor's mode (`+0x4a4`), the object's own (4: it has a parent) or the target's
 /// (5); each tick the block gets its move vector (`+0x80`), up vector (`+0x98`), pace and hold from the
 /// mode, then `28e600` squares the aim. The modes are the eight of the jump table at `0x28f0c0`.
-pub async fn f28e770(cx: &mut AiCx, actor: Handle, object: u32) {
+pub async fn f28e770(cx: &mut AiCx<'_>, actor: Handle, object: u32) {
     let cb = crate::actors::f1e4b50(cx, actor);
     let Some(block) = foreign::swarm_block(cx.obj(object)) else {
         return;
@@ -675,7 +675,7 @@ pub async fn f28e770(cx: &mut AiCx, actor: Handle, object: u32) {
 /// `28f700` (`actor` on the stack): the actor's swarm for the tick: its idle count is cleared once two
 /// seconds have gone, each object has its state machine stepped (`28e770`) and steered (`28f3b0`), and
 /// is handed its control packet (`28f600`).
-pub async fn f28f700(cx: &mut AiCx, actor: Handle) {
+pub async fn f28f700(cx: &mut AiCx<'_>, actor: Handle) {
     let sw = cx.actor(actor).other();
     let since = swarm(cx, sw).since();
     let elapsed = cx.tick.tick.wrapping_sub(since) as i32 as f32 * cx.tick.dt;
@@ -709,7 +709,7 @@ const ZERO_VECTOR_PTR: u32 = 0x0044_0af4;
 /// swarm is hurt: its block's actor is told (`1e2570`) the share each of its objects takes, one over
 /// the swarm's count, and the swarm notes the tick and one more hit. Nothing happens for an object
 /// with no block or no swarm.
-pub async fn f28fc50(cx: &mut AiCx, object: u32, source: u32, kind: i16) {
+pub async fn f28fc50(cx: &mut AiCx<'_>, object: u32, source: u32, kind: i16) {
     let block = {
         let body = cx.obj(object);
         match foreign::swarm_block(body) {

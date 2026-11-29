@@ -101,7 +101,7 @@ impl Word for sim_world::Handle {
 }
 
 /// A call with no pointer argument: `regs` and `stack` as the callee's prologue reads them.
-pub(crate) async fn call(cx: &mut AiCx, addr: u32, regs: &[(Reg, u32)], stack: &[u32]) -> Ret {
+pub(crate) async fn call(cx: &mut AiCx<'_>, addr: u32, regs: &[(Reg, u32)], stack: &[u32]) -> Ret {
     let mut args = Args::none();
     for &(r, v) in regs {
         args.regs[r as usize] = v;
@@ -113,7 +113,7 @@ pub(crate) async fn call(cx: &mut AiCx, addr: u32, regs: &[(Reg, u32)], stack: &
 /// A call with pointer arguments: each [`Mem`] block is passed by address in its slot and
 /// comes back in `mem` as the callee left it.
 pub(crate) async fn call_mem(
-    cx: &mut AiCx,
+    cx: &mut AiCx<'_>,
     addr: u32,
     regs: &[(Reg, u32)],
     stack: &[u32],

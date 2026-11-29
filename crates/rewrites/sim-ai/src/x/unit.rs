@@ -13,13 +13,13 @@ use crate::records::UnitControl;
 /// so a seam on it declares `Rng` in `writes`. The callee's stack 0 is not read in the first
 /// ninety instructions, so it is passed as 0; the mapping of the five arguments is as the
 /// lane's call site has them.
-pub async fn f114b60(cx: &mut AiCx, a: impl Word, code: impl Word, unit: Handle, d: impl Word, e: impl Word) {
+pub async fn f114b60(cx: &mut AiCx<'_>, a: impl Word, code: impl Word, unit: Handle, d: impl Word, e: impl Word) {
     let stack = [0, code.word(), unit.raw(), d.word(), e.word()];
     call(cx, 0x114b60, &[(Reg::Eax, a.word())], &stack).await;
 }
 
 /// `10e9f0` (`eax` a unit, `xmm0` a float, stack 0 a float, `esi` a count): starts the unit's damage pulse.
-pub async fn f10e9f0(cx: &mut AiCx, unit: u32, level: f32, scale: f32, count: u32) {
+pub async fn f10e9f0(cx: &mut AiCx<'_>, unit: u32, level: f32, scale: f32, count: u32) {
     let mut args = crate::entry::Args::none();
     args.regs[Reg::Eax as usize] = unit;
     args.regs[Reg::Esi as usize] = count;
@@ -29,7 +29,7 @@ pub async fn f10e9f0(cx: &mut AiCx, unit: u32, level: f32, scale: f32, count: u3
 }
 
 /// `118e80` (`eax` a unit, `esi` a pointer to three floats, written): the unit's position vector.
-pub async fn f118e80(cx: &mut AiCx, unit: Handle) -> [f32; 3] {
+pub async fn f118e80(cx: &mut AiCx<'_>, unit: Handle) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
     call_mem(cx, 0x118e80, &[(Reg::Eax, unit.raw())], &[], &mut mem).await;
     mem[0].expect("the block comes back").to_floats::<3>()
@@ -37,7 +37,7 @@ pub async fn f118e80(cx: &mut AiCx, unit: Handle) -> [f32; 3] {
 
 /// `c6de0` (`eax` a unit, `ecx` a pointer to the `0x7c`-byte control packet): applies the packet
 /// to the unit (`UnitPart`'s `control_flags` to `control_aim_assist`).
-pub async fn fc6de0(cx: &mut AiCx, unit: Handle, packet: &UnitControl) {
+pub async fn fc6de0(cx: &mut AiCx<'_>, unit: Handle, packet: &UnitControl) {
     let words: [u32; 31] = std::array::from_fn(|i| {
         u32::from_le_bytes([packet.bytes[i * 4], packet.bytes[i * 4 + 1], packet.bytes[i * 4 + 2], packet.bytes[i * 4 + 3]])
     });
@@ -68,18 +68,18 @@ pub fn fc6ef0(_cx: &mut AiCx) -> UnitControl {
 
 /// `cbd50` (`eax` a unit, `cx` a weapon slot): the weapon handle the slot holds, none (all ones)
 /// for a slot of -1.
-pub async fn fcbd50(cx: &mut AiCx, unit: Handle, slot: i16) -> u32 {
+pub async fn fcbd50(cx: &mut AiCx<'_>, unit: Handle, slot: i16) -> u32 {
     call(cx, 0xcbd50, &[(Reg::Eax, unit.raw()), (Reg::Ecx, slot.word())], &[]).await.eax
 }
 
 /// `cbf60` (stack 0 a unit, stack 1 a flag): lets the unit go, or takes it up, for the control
 /// hand-off.
-pub async fn fcbf60(cx: &mut AiCx, unit: Handle, flag: impl Word) {
+pub async fn fcbf60(cx: &mut AiCx<'_>, unit: Handle, flag: impl Word) {
     call(cx, 0xcbf60, &[], &[unit.raw(), flag.word()]).await;
 }
 
 /// `c6f80` (`eax` a unit, stack 0 and 1 two words): sets the unit's two timer words at `+0x1ec`
 /// and `+0x1f0`.
-pub async fn fc6f80(cx: &mut AiCx, unit: Handle, first: impl Word, second: impl Word) {
+pub async fn fc6f80(cx: &mut AiCx<'_>, unit: Handle, first: impl Word, second: impl Word) {
     call(cx, 0xc6f80, &[(Reg::Eax, unit.raw())], &[first.word(), second.word()]).await;
 }

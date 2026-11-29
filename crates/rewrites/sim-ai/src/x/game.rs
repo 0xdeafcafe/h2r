@@ -18,14 +18,14 @@ pub fn fbfe60(cx: &mut AiCx, index: i32) -> bool {
 
 /// `15e020` (stack 0 and 1 two teams, `ret 8`): the game engine's own allegiance test, a virtual call
 /// through the engine object for the running game type (`[0x55e4d0 + [0x4e9ae8]+0xc14 * 4]`).
-pub async fn f15e020(cx: &mut AiCx, a: i16, b: i16) -> bool {
+pub async fn f15e020(cx: &mut AiCx<'_>, a: i16, b: i16) -> bool {
     call(cx, 0x15e020, &[], &[a.word(), b.word()]).await.eax as u8 != 0
 }
 
 /// `1df560` (`cx` a team, `si` another): whether the two stand apart. A team of none stands apart
 /// from any; in mode 1 the pair is the clear bit `a * 16 + b` of `bfe60`'s table (both under 16,
 /// else apart); in mode 2 it is `15e020(a, b)`; in any other mode the teams differ.
-pub async fn f1df560(cx: &mut AiCx, a: i16, b: i16) -> bool {
+pub async fn f1df560(cx: &mut AiCx<'_>, a: i16, b: i16) -> bool {
     if a == -1 || b == -1 {
         return true;
     }

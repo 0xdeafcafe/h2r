@@ -110,7 +110,7 @@ pub async fn damage<H: Callout>(h: &mut H, c: &Hit) {
     h.write_u32(l(0xb4), strength);
     h.write_u16(l(0xde), word);
     h.call("projectile marker triple bc190", GuestCall::new(addr::MARKER_TRIPLE).eax(c.object).ecx(l(slot::PACKET + 8))).await;
-    point_and_aim(h, c);
+    point_and_aim(h, c).await;
     let (handle, node, part, marker) = (h.read_u32(c.r(rec::HANDLE)), h.read_u16(c.r(rec::NODE)), h.read_u16(c.r(rec::WORD_44)), h.read_u16(c.r(rec::WORD_5A)));
     h.call(
         "projectile damage instance d7b80",
@@ -162,7 +162,7 @@ pub async fn second<H: Callout>(h: &mut H, c: &Hit) {
     h.call("projectile damage init d6660", GuestCall::new(addr::DAMAGE_INIT).edx(l(slot::PACKET)).args([effect])).await;
     let flags = h.read_u32(l(slot::PACKET + 4));
     h.write_u32(l(slot::PACKET + 4), flags | 8);
-    point_and_aim(h, c);
+    point_and_aim(h, c).await;
     let word = h.read_u16(c.r(rec::MATERIAL));
     let byte = h.read_u8(def + super::def::PACKET_BYTE);
     h.write_u8(l(0xe4), byte & 0x3f);

@@ -38,7 +38,7 @@ fn thunk_1c83c0<'a>(
 /// `1c83c0` (`AI_UPDATE`), tick row 3: nothing when AI is disabled or this
 /// machine is a client; the teardown once when AI goes off; otherwise the six
 /// systems in retail order and the "ran" byte.
-pub async fn ai_update(cx: &mut AiCx) {
+pub async fn ai_update(cx: &mut AiCx<'_>) {
     if cx.ai.globals.enabled() == 0 {
         return;
     }
@@ -70,7 +70,7 @@ pub async fn ai_update(cx: &mut AiCx) {
 /// the object the player was near once it is 3 world units away for the timer's
 /// length, and tell a player in a vehicle when it flips (`20ba60` with `0x55`)
 /// or lands upright again (`0x57`).
-pub async fn player_slots(cx: &mut AiCx) {
+pub async fn player_slots(cx: &mut AiCx<'_>) {
     for i in 0..crate::records::PLAYER_SLOTS {
         let mut s = cx.ai.player_slots.slot(i);
         if s.player() == NONE {

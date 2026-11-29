@@ -68,7 +68,7 @@ pub struct Candidate {
 
 /// `1c8940` (`esi` the element, written; `edi` an object; stack 0 a prop reference or none): the
 /// element for the object: `df5f0`'s point, height and radius.
-pub async fn f1c8940(cx: &mut AiCx, object: u32, tag: u32) -> Candidate {
+pub async fn f1c8940(cx: &mut AiCx<'_>, object: u32, tag: u32) -> Candidate {
     let (point, height, radius) = x::obj::fdf5f0(cx, object).await;
     Candidate {
         round: height == 0.0,
@@ -94,7 +94,7 @@ fn put(out: &mut [Candidate], at: i16, c: Candidate) {
 /// of its prop references that are non-hostile, in view of the actor, level 1 and bipeds; and, when
 /// its team stands with team 1, every player's biped that is neither riding the actor's target
 /// nor in a vehicle it rides. Returns how many it put in `out`.
-pub async fn f1c89b0(cx: &mut AiCx, actor: Handle, max: i16, out: &mut [Candidate]) -> i16 {
+pub async fn f1c89b0(cx: &mut AiCx<'_>, actor: Handle, max: i16, out: &mut [Candidate]) -> i16 {
     let mut count: i16 = 0;
     let clump = cx.actor(actor).clump();
     if clump != NONE {
@@ -198,7 +198,7 @@ pub async fn f1c89b0(cx: &mut AiCx, actor: Handle, max: i16, out: &mut [Candidat
 /// the prop reference of the one it hits (none when it hits none, or the friendly came from no
 /// prop reference). A candidate with no height is a sphere (`11e5e0`), any other a vertical
 /// segment (`11ea30`).
-pub async fn f1c8d20(cx: &mut AiCx, direction: [f32; 3], actor: Handle, leave_out: u32, origin: [f32; 3]) -> (bool, u32) {
+pub async fn f1c8d20(cx: &mut AiCx<'_>, direction: [f32; 3], actor: Handle, leave_out: u32, origin: [f32; 3]) -> (bool, u32) {
     let mut list = [Candidate::default(); CANDIDATES];
     let count = f1c89b0(cx, actor, CANDIDATES as i16, &mut list).await;
     let mut i: i16 = 0;
@@ -232,7 +232,7 @@ pub async fn f1c8d20(cx: &mut AiCx, direction: [f32; 3], actor: Handle, leave_ou
 /// gains `g dt`. The flag clears one of the test flags.
 #[allow(clippy::too_many_arguments)]
 pub async fn f1c9290(
-    cx: &mut AiCx,
+    cx: &mut AiCx<'_>,
     velocity: [f32; 3],
     actor: Handle,
     start: [f32; 3],

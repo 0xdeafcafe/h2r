@@ -203,7 +203,7 @@ pub const ENTRIES: &[crate::entry::Entry] = &[];
 /// arrays empty, the blocks zero), then the init calls of each group. The retail allocator's
 /// memory is the store's own here, so the array makers (`16b5f0` and the block allocations) are
 /// the pools `Ai::new` builds, and what is left of each call is its init.
-pub async fn f1c7790(cx: &mut crate::cx::AiCx) {
+pub async fn f1c7790(cx: &mut crate::cx::AiCx<'_>) {
     let squads = cx.ai.squads.capacity();
     *cx.ai = Ai::with_squad_capacity(squads);
     f1c7fa0(cx);
