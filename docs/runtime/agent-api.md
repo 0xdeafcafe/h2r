@@ -79,6 +79,7 @@ connection to hold `session.claim`.
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
 | `edit.collision.stage`, `edit.collision.commit` | act | [Collision edits](agent-api-edit.md#collision-edits) |
+| `log.read` | read | [Reading the log](logging.md#reading-the-log) |
 | `load.timeline` | read | [Load timeline](agent-api-host.md#load-timeline) |
 | `game.menu` | act | [Returning to the main menu](agent-api-host.md#returning-to-the-main-menu) |
 | `game.load`, `game.levels` | act, read | [Loading a level](agent-api-host.md#loading-a-level) |
