@@ -25,6 +25,8 @@ pub mod present;
 pub mod tick;
 pub mod unit_mouth;
 pub mod world;
+#[cfg(test)]
+mod untyped;
 
 /// Guest-call lists declared by the simulation features.
 pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[
