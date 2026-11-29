@@ -114,7 +114,7 @@ pub fn player_slots(cx: &mut AiCx) {
             let live = vehicle.field(foreign::VEHICLE_SECOND) != 0;
             if live && i16::from(s.seat_state()) > cx.tick.rate_hz as i16 && up_z > f32::from_bits(0x3f3504f3) {
                 cx.ai.player_slots.set_slot(i, &s);
-                x::ai::f20ba60(cx, 0x55, player_unit, NONE, NONE, NONE, 0);
+                x::ai::f20ba60(cx, 0x55, player_unit, NONE, NONE, NONE, None);
                 s = cx.ai.player_slots.slot(i);
                 s.set_seat_state(vehicle.field(foreign::VEHICLE_FIRST) as i8);
                 cx.ai.player_slots.set_slot(i, &s);
@@ -122,7 +122,7 @@ pub fn player_slots(cx: &mut AiCx) {
             }
             if 0.0 > up_z && s.flipped_notice() == 0 {
                 cx.ai.player_slots.set_slot(i, &s);
-                let r = x::ai::f20ba60(cx, 0x57, player_unit, NONE, NONE, NONE, 0);
+                let r = x::ai::f20ba60(cx, 0x57, player_unit, NONE, NONE, NONE, None);
                 s = cx.ai.player_slots.slot(i);
                 s.set_flipped_notice(r);
             }

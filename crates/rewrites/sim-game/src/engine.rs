@@ -124,6 +124,8 @@ pub struct Env {
     pub globals: u32,
     /// `E+0xc` is 4: this machine is a client.
     pub client: bool,
+    /// `E+8`: the engine's mode word (the AI compares it with 1 and 2).
+    pub mode: u32,
     /// `[0x55e4d0 + 4 * G+0xc14]`: the engine, 0 for none.
     pub engine: u32,
     /// `[engine]`: its virtual table, 0 for none.

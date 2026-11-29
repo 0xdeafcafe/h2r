@@ -17,6 +17,10 @@ pub struct AiTags {}
 /// weapon definition): the fields `1e2a90` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CharWeapon {
+    /// `+0x0`: flag bits; bit 2 widens the range `1ca2d0` sees with.
+    pub flags: u8,
+    /// `+0xc`: the range the weapon adds to it.
+    pub f0c: f32,
     /// `+0x58`: the firing chance, clamped to `0.1..=0.6`.
     pub f58: f32,
     /// `+0x5c`: the reload speed scale, clamped to `0.8..=1.3`; zero draws one.
@@ -94,6 +98,20 @@ impl AiTags {
     pub fn character_weapon(&self, character: u32, weapon_definition: u32) -> Option<CharWeapon> {
         let _ = (character, weapon_definition);
         gap!("AiTags::character_weapon: the character tag's weapon block", 0x1e5280)
+    }
+
+    /// `[definition tag + 0xbc]`: the unit definition's flags word, which `1ca2d0` tests bit 19 of
+    /// for the unit an actor drives.
+    pub fn unit_definition_flags(&self, definition: u32) -> u32 {
+        let _ = definition;
+        gap!("AiTags::unit_definition_flags: the unit definition tag's flags at +0xbc", 0x1ca2d0)
+    }
+
+    /// `[definition tag + 0xe6]`: the count of an item definition `1e2570` waits for in a unit's
+    /// children before it calls `1a8220`.
+    pub fn item_definition_limit(&self, definition: u32) -> i16 {
+        let _ = definition;
+        gap!("AiTags::item_definition_limit: the item definition tag's word at +0xe6", 0x1e2570)
     }
 
     /// The element of `character`'s block at tag `+0xdc` whose `+4` is `key`,

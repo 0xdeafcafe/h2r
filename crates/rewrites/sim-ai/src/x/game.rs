@@ -1,1 +1,60 @@
-//! `x::game`: allegiance and game time. Generated; do not edit.
+//! `x::game`: allegiance and game time, typed over the game store where it holds the data
+//! and through [`Host`](super::Host) where a virtual call picks the code.
+
+use super::{Word, call};
+use crate::cx::AiCx;
+use crate::fp;
+
+/// `bfe60` (`edx` a bit index, stack 0 the pair table at `[0x4f55ec] + 0xc4`): whether the bit
+/// is set. The table is the game store's second pair table (`sim_game::timers::State`).
+pub fn fbfe60(cx: &mut AiCx, index: i32) -> bool {
+    let words = &cx.game.timers.pairs_b;
+    let word = words.get((index >> 5) as usize).copied();
+    match word {
+        Some(w) => w >> (index & 31) & 1 != 0,
+        None => panic!("sim-ai: pair bit {index} lies outside the 16x16 table"),
+    }
+}
+
+/// `15e020` (stack 0 and 1 two teams, `ret 8`): the game engine's own allegiance test, a virtual call
+/// through the engine object for the running game type (`[0x55e4d0 + [0x4e9ae8]+0xc14 * 4]`).
+pub fn f15e020(cx: &mut AiCx, a: i16, b: i16) -> bool {
+    call(cx, 0x15e020, &[], &[a.word(), b.word()]).eax as u8 != 0
+}
+
+/// `1df560` (`cx` a team, `si` another): whether the two stand apart. A team of none stands apart
+/// from any; in mode 1 the pair is the clear bit `a * 16 + b` of `bfe60`'s table (both under 16,
+/// else apart); in mode 2 it is `15e020(a, b)`; in any other mode the teams differ.
+pub fn f1df560(cx: &mut AiCx, a: i16, b: i16) -> bool {
+    if a == -1 || b == -1 {
+        return true;
+    }
+    match cx.engine_mode() {
+        1 => {
+            if !(0..16).contains(&a) || !(0..16).contains(&b) {
+                return true;
+            }
+            !fbfe60(cx, i32::from(a) * 16 + i32::from(b))
+        }
+        2 => f15e020(cx, a, b),
+        _ => a != b,
+    }
+}
+
+/// `1469f0` (stack 0 a float): the whole ticks of `scale` seconds-worth: the tick rate as a float
+/// times `scale`, stored as an `f32` and rounded to an integer by the x87 at the game's control word.
+pub fn f1469f0(cx: &mut AiCx, scale: f32) -> i32 {
+    let product = f32::from(cx.tick.rate_hz as i16) * scale;
+    let x = fp::x87();
+    x.fist32(fp::ld(&x, product))
+}
+
+/// `6b380`: whether this machine sends unit controls over the network. False under `TickInput`
+/// (docs/engine/ai-port-plan.md, "Interfaces"; **S**).
+pub fn net_unit_control_wanted(_cx: &mut AiCx) -> bool {
+    false
+}
+
+/// `690d0` (`ecx` the session, `edx` a slot, stack 0 the packet): the network send of a unit control.
+/// Not ported: it is reached only while [`net_unit_control_wanted`] holds, which it never does here.
+pub fn f690d0(_cx: &mut AiCx, _packet: &crate::records::UnitControl) {}

@@ -87,15 +87,38 @@ guest_layout::record! {
         /// word and a joint handle (`1e1a00`).
         joint_refs @ 0x194: [u8; 0x30],
         o32c @ 0x32c: u32,
+        /// The actor's position (`1ca2d0`).
+        o238 @ 0x238: [f32; 3],
         o338 @ 0x338: u32,
         o344 @ 0x344: u32,
         o358 @ 0x358: u16,
         o368 @ 0x368: u32,
         o3b4 @ 0x3b4: u32,
         o3cc @ 0x3cc: u32,
+        /// The target prop reference (`1e2570` tests it for none).
+        o26c @ 0x26c: u32,
+        /// The tick `1e2570` last told the unit of damage.
+        o308 @ 0x308: u32,
+        /// The damage `1e2570` has added up.
+        o318 @ 0x318: f32,
+        /// The player slot `1e2570` last noted, none (-1) or a slot index.
+        o31c @ 0x31c: i16,
+        /// Ticks `1e2570` adds when it notes a player.
+        o31e @ 0x31e: i16,
+        /// The location `1e1500` finds for the actor: leaf (none), cluster, bsp.
+        o250 @ 0x250: u32,
+        o254 @ 0x254: i16,
+        o256 @ 0x256: i16,
+        o278 @ 0x278: u8,
+        o28c @ 0x28c: u32,
         o3f4 @ 0x3f4: u32,
         o3f8 @ 0x3f8: u32,
         o3fc @ 0x3fc: u16,
+        // ---- movement ----
+        /// A word `1ca2d0` tests for zero.
+        o6fe @ 0x6fe: i16,
+        /// The ticks the damage pulse `1e2570` started runs for.
+        o6ce @ 0x6ce: u16,
         // ---- look ----
         o402 @ 0x402: [u8; 24],
         o41c @ 0x41c: [u8; 0x34],
@@ -103,6 +126,14 @@ guest_layout::record! {
         o454 @ 0x454: u16,
         o456 @ 0x456: [u8; 0x56],
         o4ac @ 0x4ac: u16,
+        o4c8 @ 0x4c8: u32,
+        o4fc @ 0x4fc: u32,
+        o504 @ 0x504: u16,
+        o50c @ 0x50c: u8,
+        o5ac @ 0x5ac: u32,
+        o5b0 @ 0x5b0: i16,
+        o5b4 @ 0x5b4: u16,
+        o5b6 @ 0x5b6: u16,
         /// A handle at `+0x4b8`; its high half is the word `1e22d0` tests bit 15 of.
         o4b8 @ 0x4b8: u32,
         o4e4 @ 0x4e4: u32,

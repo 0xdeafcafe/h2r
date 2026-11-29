@@ -2,12 +2,16 @@
 //! (docs/engine/ai-port-plan.md, "How `x::` is bound").
 //!
 //! `x::<group>::f<addr>(cx, ..)` takes the arguments the callee's own prologue
-//! shows, in the order of "Rules for every lane" 3. The coordinator generates
-//! the group files from the `PORTS` tables and the object and script crates'
-//! own tables; a lane never edits them. `Host` is what the generated bodies
-//! reach the world through when a callee has no typed port yet.
+//! shows, in the order of "Rules for every lane" 3: each wrapper's doc comment
+//! names the register or stack slot of every argument. A callee with a typed
+//! port in a store `AiCx` holds is that port; any other is reached through
+//! [`Host::callout`]: in a differential test the lifted callee on the IR
+//! interpreter, in the game a seam on row 3's `World` row (or `gap!` for an
+//! AI function no lane has landed). `Host` is the one place a callout leaves
+//! the AI; no wrapper reaches lifted code another way.
 
-use crate::entry::{Args, Ret};
+use crate::cx::AiCx;
+use crate::entry::{Args, Mem, Reg, Ret, Slot};
 
 pub mod ai;
 pub mod anim;
@@ -29,20 +33,97 @@ pub mod unit;
 pub mod veh;
 pub mod weap;
 
-
 /// The callout seam: a callee outside the AI that has no typed port. In a
 /// differential test the host runs the lifted callee on the IR interpreter;
 /// in the game each use is a line in `sim-bridge/seam-ledger.toml`.
+///
+/// A [`Mem`] block in `args` is put in guest scratch for the call: the host
+/// writes its words, passes the address in the block's slot and reads the
+/// words back into the block when the callee returns.
 pub trait Host {
     /// Calls the guest function at `addr` with `args`.
-    fn callout(&mut self, addr: u32, args: &Args) -> Ret;
+    fn callout(&mut self, addr: u32, args: &mut Args) -> Ret;
 }
 
 /// A host that answers no call: a test whose function reaches no callout uses it.
 pub struct NoHost;
 
 impl Host for NoHost {
-    fn callout(&mut self, addr: u32, _args: &Args) -> Ret {
+    fn callout(&mut self, addr: u32, _args: &mut Args) -> Ret {
         panic!("sim-ai: callout {addr:#x} reached with no host")
     }
+}
+
+/// What a register or a stack slot carries: every integer width, a flag, a
+/// handle, a float's bits.
+pub trait Word: Copy {
+    /// The 32 bits as the guest holds them: a narrower integer is sign
+    /// extended when signed and zero extended when not, as `movsx` and
+    /// `movzx` would.
+    fn word(self) -> u32;
+}
+
+macro_rules! word_int {
+    ($($t:ty => $via:ty),* $(,)?) => {
+        $(impl Word for $t {
+            fn word(self) -> u32 {
+                self as $via as u32
+            }
+        })*
+    };
+}
+
+word_int!(u8 => u8, u16 => u16, u32 => u32, i8 => i32, i16 => i32, i32 => i32);
+
+impl Word for bool {
+    fn word(self) -> u32 {
+        u32::from(self)
+    }
+}
+
+impl Word for f32 {
+    fn word(self) -> u32 {
+        self.to_bits()
+    }
+}
+
+impl Word for sim_world::Handle {
+    fn word(self) -> u32 {
+        self.raw()
+    }
+}
+
+/// A call with no pointer argument: `regs` and `stack` as the callee's prologue reads them.
+pub(crate) fn call(cx: &mut AiCx, addr: u32, regs: &[(Reg, u32)], stack: &[u32]) -> Ret {
+    let mut args = Args::none();
+    for &(r, v) in regs {
+        args.regs[r as usize] = v;
+    }
+    args.stack[..stack.len()].copy_from_slice(stack);
+    cx.host.callout(addr, &mut args)
+}
+
+/// A call with pointer arguments: each [`Mem`] block is passed by address in its slot and
+/// comes back in `mem` as the callee left it.
+pub(crate) fn call_mem(
+    cx: &mut AiCx,
+    addr: u32,
+    regs: &[(Reg, u32)],
+    stack: &[u32],
+    mem: &mut [Option<Mem>; 2],
+) -> Ret {
+    let mut args = Args::none();
+    for &(r, v) in regs {
+        args.regs[r as usize] = v;
+    }
+    args.stack[..stack.len()].copy_from_slice(stack);
+    args.mem = *mem;
+    let ret = cx.host.callout(addr, &mut args);
+    *mem = args.mem;
+    ret
+}
+
+/// A [`Mem`] block of three floats, passed in `at`.
+pub(crate) fn vec3(at: Slot, v: [f32; 3]) -> Option<Mem> {
+    Some(Mem::floats(at, &v))
 }

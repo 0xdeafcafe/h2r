@@ -75,9 +75,12 @@ impl AiCx<'_> {
         self.ai.actors.get_mut(a).expect("a handle just read is live")
     }
 
-    /// `[0x4e6948]+8`: the game engine's mode word, which the AI compares with 1.
+    /// `[0x4e6948]+8`: the game engine's mode word, which the AI compares with 1 and 2.
     pub fn engine_mode(&self) -> u32 {
-        crate::gap!("AiCx::engine_mode ([0x4e6948]+8 is not in a store)", 0x4e6948u32)
+        match self.game.inputs.engine {
+            Some(e) => e.mode,
+            None => panic!("sim-ai: the game store has no engine env"),
+        }
     }
 
     /// `E+0xc` is 4: this machine is a client, where no AI runs.

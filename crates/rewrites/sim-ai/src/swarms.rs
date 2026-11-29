@@ -27,20 +27,22 @@ pub const PORTS: &[Port] = &[
     (0x28f600, "swarms::f28f600"),
     (0x28fd90, "swarms::f28fd90"),
     (0x28f700, "swarms::f28f700"),
+    (0x28fc50, "swarms::f28fc50"),
+    (0x28fdf0, "swarms::f28fdf0"),
 ];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[];
 
 /// The swarm in the slot `raw` names.
-fn swarm(cx: &AiCx, raw: u32) -> &crate::records::Swarm {
+fn swarm<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Swarm {
     match cx.ai.swarms.handle_at(raw as u16).and_then(|h| cx.ai.swarms.get(h)) {
         Some(s) => s,
         None => panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff),
     }
 }
 
-fn swarm_mut(cx: &mut AiCx, raw: u32) -> &mut crate::records::Swarm {
+fn swarm_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Swarm {
     let Some(h) = cx.ai.swarms.handle_at(raw as u16) else {
         panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff);
     };
@@ -413,6 +415,55 @@ pub fn f28f700(cx: &mut AiCx, actor: Handle) {
     while object != NONE {
         let next = next_object(cx, object);
         f28f600(cx, object);
+        object = next;
+    }
+}
+
+/// `[0x4687a4]`: the pointer the image keeps to the zero vector, `0x440af4`.
+const ZERO_VECTOR_PTR: u32 = 0x0044_0af4;
+
+/// `28fc50` (`eax` a swarm's object, `edi` the object that hurt it, stdcall: `kind` a word): the
+/// swarm is hurt: its block's actor is told (`1e2570`) the share each of its objects takes, one over
+/// the swarm's count, and the swarm notes the tick and one more hit. Nothing happens for an object
+/// with no block or no swarm.
+pub fn f28fc50(cx: &mut AiCx, object: u32, source: u32, kind: i16) {
+    let block = {
+        let body = cx.obj(object);
+        match foreign::swarm_block(body) {
+            Some(b) => b,
+            None => return,
+        }
+    };
+    let (actor, swarm_raw) = {
+        let body = cx.obj(object);
+        (body.field(foreign::block_word(block, 4)), body.field(foreign::block_word(block, 8)))
+    };
+    if actor == NONE || swarm_raw == NONE {
+        return;
+    }
+    // `1c9580`'s answer is the carrier; its flag is "not a flag-9 damage".
+    let carrier = crate::notices::f1c9580(cx, source, kind != 9);
+    let now = cx.tick.tick;
+    let share = {
+        let s = swarm_mut(cx, swarm_raw);
+        s.set_o1c(s.o1c().wrapping_add(1));
+        s.set_since(now);
+        1.0f32 / f32::from(s.objects())
+    };
+    crate::actors::f1e2570(cx, Handle::from_raw(actor), kind, carrier, share, ZERO_VECTOR_PTR);
+}
+
+/// `28fdf0` (`eax` a swarm): every object of the swarm's chain that has a swarm block has the
+/// dword at `+0x20` of the block set to none, ending at the first object that has no block.
+pub fn f28fdf0(cx: &mut AiCx, swarm_raw: u32) {
+    let mut object = swarm(cx, swarm_raw).object();
+    while object != NONE {
+        let block = match foreign::swarm_block(cx.obj(object)) {
+            Some(b) => b,
+            None => return,
+        };
+        let next = cx.obj(object).field(foreign::block_word(block, 0xc));
+        cx.obj_mut(object).set_field(foreign::block_word(block, 0x20), NONE);
         object = next;
     }
 }

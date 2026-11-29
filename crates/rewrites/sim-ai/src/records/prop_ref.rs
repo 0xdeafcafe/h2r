@@ -3,6 +3,8 @@
 guest_layout::record! {
     /// One prop reference, `0x3c` bytes with the salt word. Module `perception`.
     pub struct PropRef: 0x3c, storage = bytes, salt_bytes = 2 {
+        /// The actor that holds the reference (`1ca2d0`).
+        actor @ 0x4: u32,
         /// The prop the reference is to (`1c9a00`).
         prop @ 0x8: u32,
         /// The object of the prop (`1c9a00`).
@@ -11,6 +13,8 @@ guest_layout::record! {
         track @ 0x14: u32,
         /// The next prop reference of the same actor (`1e1a00`).
         next @ 0x2c: u32,
+        /// The perception kind: an index into the static table at `0x470f18` (`1e2570`).
+        o18 @ 0x18: i16,
         /// A kind of the reference (`295bd0`: 1 and 2 count the same).
         o24 @ 0x24: i16,
         /// A time the reference has run (`295bd0`).
