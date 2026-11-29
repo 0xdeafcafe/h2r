@@ -60,6 +60,7 @@ pub const PORTS: &[Port] = &[
     (0x25d020, "perception::f25d020"),
     (0x25c230, "perception::f25c230"),
     (0x25c3a0, "perception::f25c3a0"),
+    (0x25ae40, "perception::f25ae40"),
     (0x25bcb0, "perception::f25bcb0"),
     (0x25bcf0, "perception::f25bcf0"),
     (0x25d970, "perception::f25d970"),
@@ -244,6 +245,20 @@ pub fn f25aba0(cx: &mut AiCx, actor: Handle) {
 /// notified (`20ba60`, 0x27), and a direction within the cone ahead or behind of the actor's facing
 /// (`+0x290`) is passed to `1f57f0`.
 pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handle, direction: u32) {
+    let direction = (direction != 0).then_some(Direction::Guest(direction));
+    f25ace0_in(cx, level, reference, actor, direction).await;
+}
+
+/// Where `25ace0` finds the damage direction: at a guest pointer an entry received, or in a vector
+/// the caller holds (its two floats are the `x` and `y`).
+#[derive(Clone, Copy, Debug)]
+pub enum Direction {
+    Guest(u32),
+    Local([f32; 2]),
+}
+
+/// `25ace0` with the direction given as a [`Direction`], none when the caller passed no pointer.
+pub async fn f25ace0_in(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handle, direction: Option<Direction>) {
     if level <= cx.actor(actor).o3b0() {
         return;
     }
@@ -261,9 +276,9 @@ pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handl
     if unit != NONE {
         x::ai::f20ba60(cx, 0x27u32, unit, object, NONE, NONE, None).await;
     }
-    if direction == 0 {
+    let Some(direction) = direction else {
         return;
-    }
+    };
     let unit = cx.actor(actor).unit();
     if unit == NONE {
         return;
@@ -271,7 +286,10 @@ pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handl
     if x::unit::f110ab0(cx, unit).await {
         return;
     }
-    let mut v = [f32::from_bits(cx.mem_u32(direction)), f32::from_bits(cx.mem_u32(direction.wrapping_add(4)))];
+    let mut v = match direction {
+        Direction::Guest(at) => [f32::from_bits(cx.mem_u32(at)), f32::from_bits(cx.mem_u32(at.wrapping_add(4)))],
+        Direction::Local(v) => v,
+    };
     let mut v3 = [v[0], v[1], 0.0];
     let len = x::math::f2b400(cx, &mut v3);
     v = [v3[0], v3[1]];
@@ -1621,6 +1639,42 @@ pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i1
     }
     x::ai::f25ae40(cx, actor, reference, was_zero).await;
     true
+}
+
+/// `25ae40` (`ebx` an actor, stack 0 a prop reference, stack 1 a flag byte, set when the reference was
+/// at state 0): the actor's reaction to a reference it has just noticed. With the flag and a reference
+/// of kind 3 it is `25b6b0`; a reference whose byte `+0x27` is above zero is `25b120`; otherwise an
+/// actor whose state word `+0x684` is not above zero takes state 1 for a tick rate's worth
+/// (`+0x686`, `+0x688`, the reference in `+0x68c`) and the word is cleared. Then with the flag and
+/// kind 1 the actor's character's perception block (`1e51a0`, its float `+0x30`) above the reference's
+/// range (`+0x28`) has the actor told the observation's direction (`25ace0`, level 3).
+pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+    if flag && l2::prop_ref(&cx.ai, reference).o18() == 3 {
+        x::ai::f25b6b0(cx, reference, actor).await;
+    } else if (l2::prop_ref(&cx.ai, reference).o27() as i8) > 0 {
+        x::ai::f25b120(cx, actor, reference, flag).await;
+    } else if !(cx.actor(actor).o684() > 0) {
+        let ticks = l2::ticks(cx, 1.0);
+        let a = cx.actor_mut(actor);
+        a.set_o686(ticks as i16);
+        a.set_o688(1);
+        a.set_o68c(reference);
+        a.set_o684(0);
+    }
+    if l2::prop_ref(&cx.ai, reference).o18() != 1 || !flag {
+        return;
+    }
+    let Some(reach) = x::ai::f1e51a0_at(cx, actor, 0x30).await else { return };
+    if !(reach > l2::prop_ref(&cx.ai, reference).o28()) {
+        return;
+    }
+    let seen = {
+        let b = f25d690(cx, reference).bytes(&cx.ai);
+        [rdf(b, 4), rdf(b, 8), rdf(b, 12)]
+    };
+    let at = cx.actor(actor).o238();
+    let v = [seen[0] - at[0], seen[1] - at[1], seen[2] - at[2]];
+    f25ace0_in(cx, 3, reference, actor, Some(Direction::Local([v[0], v[1]]))).await;
 }
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `dx` a level): a reference below state 1 is first

@@ -181,6 +181,8 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25bcf0, "a hostile prop reference", seed: with_hostile_clump, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, u32::MAX).with_stack(0, 0), compare: [Actors, PropRefs, Props]),
         sim_ai::case!(0x25c3a0, "a reference below state 1", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 3), compare: [Ret, Actors, Props, PropRefs, Tracks]),
         sim_ai::case!(0x25c3a0, "a reference at state 1: a track made", seed: |f| { with_hold(f); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_o24(1); }, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 3), compare: [Ret, Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25ae40, "no flag, byte +0x27 zero: the state word is set", seed: with_ref, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25ae40, "the flag and kind 1: no perception block", seed: with_hold, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 1), compare: [Actors, PropRefs]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

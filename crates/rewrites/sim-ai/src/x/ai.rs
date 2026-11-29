@@ -188,7 +188,19 @@ pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: u3
 /// `25ae40` (`ebx` an actor, stack 0 a prop reference, stack 1 a flag byte): the actor's reaction to
 /// a reference it has just noticed.
 pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
-    call(cx, 0x25ae40, &[(Reg::Ebx, actor.raw())], &[reference, u32::from(flag)]).await;
+    crate::perception::f25ae40(cx, actor, reference, flag).await;
+}
+
+/// `25b6b0` (`eax` a prop reference, stack 0 an actor): the actor's reaction to a reference that
+/// has gone to state 3.
+pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
+    call(cx, 0x25b6b0, &[(Reg::Eax, reference)], &[actor.raw()]).await;
+}
+
+/// `25b120` (stack 0 an actor, stack 1 a prop reference, stack 2 a flag): the actor's reaction to a
+/// reference whose byte `+0x27` is above zero.
+pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+    call(cx, 0x25b120, &[], &[actor.raw(), reference, u32::from(flag)]).await;
 }
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.
@@ -491,11 +503,16 @@ pub async fn f28fa60(cx: &mut AiCx<'_>, swarm: u32, point: [f32; 3], block: &mut
 /// `1e51a0` (`eax` an actor): the actor's character's perception block, a pointer, none when it has
 /// none; the result is its range, the float at `+0x18`.
 pub async fn f1e51a0(cx: &mut AiCx<'_>, actor: Handle) -> Option<f32> {
+    f1e51a0_at(cx, actor, 0x18).await
+}
+
+/// `1e51a0` and the float at `+at` of the block it finds, none when there is no block.
+pub async fn f1e51a0_at(cx: &mut AiCx<'_>, actor: Handle, at: u32) -> Option<f32> {
     let block = call(cx, 0x1e51a0, &[(Reg::Eax, actor.raw())], &[]).await.eax;
     if block == 0 {
         return None;
     }
-    Some(f32::from_bits(cx.mem_u32(block.wrapping_add(0x18))))
+    Some(f32::from_bits(cx.mem_u32(block.wrapping_add(at))))
 }
 
 /// `1caa10` (`esi` an object): the object the notice counts for: the parent `baf40` finds, else the
