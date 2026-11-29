@@ -93,6 +93,7 @@ impl Host for Cx {
 }
 
 pub(crate) mod blend;
+pub mod events;
 pub mod finish;
 pub mod hud;
 pub mod leaves;

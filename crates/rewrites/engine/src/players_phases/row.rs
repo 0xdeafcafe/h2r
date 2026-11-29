@@ -55,13 +55,22 @@ const fn callee(entry: u32, name: &'static str) -> Callee {
 /// [`finish::CALLBACKS`] are handed to the guest, not called, and stay in
 /// [`super::GUEST_CALLS`].
 pub const CALLEES: &[Callee] = &[
-    callee(slot::STATE_EVENT, "fp_state_event"),
+    callee(events::STATE_START, "fp_state_entry_start"),
+    callee(events::DATUM_DELETE, "fp_state_link_delete"),
     callee(INSTALL_TRANSITION, "fp_install_transition"),
     callee(LOOKUP_GRAPH_CLIP, "fp_graph_clip_lookup"),
     callee(REMAP_CLIP, "fp_remap_clip"),
     callee(RESOLVE_ELEMENT, "fp_resolve_element"),
-    callee(slot::CHANNEL_EVENT, "fp_channel_event"),
-    callee(slot::TAG_EVENT, "fp_tag_event"),
+    callee(events::SOUND_STOP, "fp_sound_stop"),
+    callee(events::PREDICT_BITMAP, "fp_predict_bitmap"),
+    callee(events::PREDICT_MODEL, "fp_predict_model"),
+    callee(events::PREDICT_TAG, "fp_predict_tag"),
+    callee(events::PREDICT_BLOCK, "fp_predict_block"),
+    callee(events::PREDICT_INSTANCE, "fp_predict_instance"),
+    callee(events::PREDICT_GEOMETRY_A, "fp_predict_geometry_a"),
+    callee(events::PREDICT_GEOMETRY_B, "fp_predict_geometry_b"),
+    callee(events::PREDICT_LIGHTMAP_A, "fp_predict_lightmap_a"),
+    callee(events::PREDICT_LIGHTMAP_B, "fp_predict_lightmap_b"),
     callee(DISPATCH_EVENTS, "fp_dispatch_events"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
     callee(finish::POSE, "fp_pose"),
@@ -213,7 +222,7 @@ mod tests {
         let mut declared: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
         let mut called: Vec<u32> = super::super::GUEST_CALLS
             .iter()
-            .chain(slot::GUEST_CALLS)
+            .chain(events::GUEST_CALLS)
             .chain(crate::animation_manager::GUEST_CALLS)
             .copied()
             .filter(|t| !finish::CALLBACKS.contains(t))
