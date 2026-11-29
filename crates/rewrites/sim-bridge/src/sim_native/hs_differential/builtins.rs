@@ -125,6 +125,7 @@ fn populate(o: &mut Oracle) -> World {
         m.set_u32(body + 0xf0, 0x3e00_0000 + (i as u32) * 0x10_0000).unwrap();
         m.set_u32(body + 0x140, 0x3f80_0000 + (i as u32) * 0x20_0000).unwrap();
         m.set_u8(body + 0x10a, if i == 1 { 4 } else { 0x13 }).unwrap();
+        m.set_u16(body + 0x1fc, if i == 2 { 3 } else { 0xffff }).unwrap();
     }
     let lists = [list(&mut m, &[]), list(&mut m, &handles)];
     let players = DatumArray::at(PLAYER_POOL);
@@ -226,6 +227,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
     }
     for object in [w.objects[0], w.objects[1], w.objects[2], u32::MAX] {
         case(0x002a_4850, &[object], game);
+        case(0x002a_3ce0, &[object], game);
     }
     for evaluate in [0x002a_4e10, 0x002a_5940, 0x002a_5a10, 0x002a_5ad0, 0x002a_5b30] {
         for ai in w.ai {

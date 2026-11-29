@@ -23,6 +23,7 @@
 //! | `0x2a1a20` | `object_get_health`, `unit_get_health` | [`health`] |
 //! | `0x2a1a90` | `object_get_shield`, `unit_get_shield` | [`shield`] |
 //! | `0x2a4850` | `device_get_position` | [`device_position`] |
+//! | `0x2a3ce0` | `unit_in_vehicle` | [`unit_in_vehicle`] |
 //! | `0x2a8d30` | `game_difficulty_get` | [`difficulty`] |
 //! | `0x2a95c0` | `structure_bsp_index` | [`bsp_index`] |
 //! | `0x2a9a30` | `game_is_cooperative` | [`cooperative`] |
@@ -51,6 +52,7 @@ pub const TABLE: &[(u32, &str, Body)] = &[
     (0x002a_1a20, "object_get_health", health),
     (0x002a_1a90, "object_get_shield", shield),
     (0x002a_4850, "device_get_position", device_position),
+    (0x002a_3ce0, "unit_in_vehicle", unit_in_vehicle),
     (0x002a_8d30, "game_difficulty_get", difficulty),
     (0x002a_95c0, "structure_bsp_index", bsp_index),
     (0x002a_9a30, "game_is_cooperative", cooperative),
@@ -80,6 +82,8 @@ const NO_OBJECT_VALUE: u32 = 0x0045_dbcc;
 const BODY_FLAGS: u32 = 0x10a;
 const BODY_HEALTH: u32 = 0xec;
 const BODY_SHIELD: u32 = 0xf0;
+/// A unit body's word naming its vehicle seat (-1 out of a vehicle).
+const UNIT_SEAT: u32 = 0x1fc;
 /// A device's position, in its body.
 const DEVICE_POSITION: u32 = 0x140;
 
@@ -185,9 +189,25 @@ fn device_position(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cel
     if handle == NONE {
         return Ok(Cell(0));
     }
-    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
-    let body = m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))?;
+    let body = unchecked_body(m, handle)?;
     Ok(Cell(m.u32(body.wrapping_add(DEVICE_POSITION))?))
+}
+
+/// The body of the object a handle's index names, with no salt or bound
+/// check (the evaluators that skip `0x000badc0`).
+fn unchecked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+    m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))
+}
+
+/// `0x002a3ce0` (`unit_in_vehicle`): the unit's seat word is not -1.
+fn unit_in_vehicle(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    let handle = call.arguments[0].0;
+    if handle == NONE {
+        return Ok(Cell(0));
+    }
+    let body = unchecked_body(m, handle)?;
+    Ok(Cell(u32::from(m.u16(body.wrapping_add(UNIT_SEAT))? != 0xffff)))
 }
 
 /// `0x002a8d30` (`game_difficulty_get`): the game's difficulty when the

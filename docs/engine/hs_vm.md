@@ -308,7 +308,7 @@ and `unit_get_health`) share a body.
 | `0x2a0d10` | `players` |
 | `0x2a1010`, `0x2a1060` | `list_get`, `list_count` |
 | `0x2a1a20`, `0x2a1a90` | `object_get_health`, `unit_get_health`, `object_get_shield`, `unit_get_shield` |
-| `0x2a4850` | `device_get_position` |
+| `0x2a4850`, `0x2a3ce0` | `device_get_position`, `unit_in_vehicle` |
 | `0x2a8d30`, `0x2a95c0`, `0x2a9a30` | `game_difficulty_get`, `structure_bsp_index`, `game_is_cooperative` |
 | `0x2a4e10` | `ai_get_object`, `ai_get_unit` (`hs_runtime/ai.rs`, `first_unit`) |
 | `0x2a5940`, `0x2a5ad0`, `0x2a5a10` | `ai_living_count`, `ai_nonswarm_count`, `ai_strength` (`0x00273f30`, `ai::counts`) |

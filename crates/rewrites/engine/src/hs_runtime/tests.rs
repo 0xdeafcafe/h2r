@@ -231,6 +231,15 @@ fn device_position_reads_by_index_alone() {
 }
 
 #[test]
+fn a_unit_is_in_a_vehicle_when_its_seat_word_is_not_minus_one() {
+    let mut g = guest();
+    g.put_u16(BODIES + 0x1fc, 0xffff).put_u16(BODIES + 0x200 + 0x1fc, 2);
+    assert_eq!(builtin(&mut g, 0x002a_3ce0, &[Cell(0x8000_0000)]), Cell(0));
+    assert_eq!(builtin(&mut g, 0x002a_3ce0, &[Cell(0x8001_0001)]), Cell(1));
+    assert_eq!(builtin(&mut g, 0x002a_3ce0, &[Cell(u32::MAX)]), Cell(0));
+}
+
+#[test]
 fn the_game_queries_read_the_game_globals() {
     let mut g = guest();
     g.map(0x0046_8000, 0x1000).put_u16(0x0046_86c4, 5);
