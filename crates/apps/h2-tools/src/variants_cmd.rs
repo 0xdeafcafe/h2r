@@ -449,9 +449,9 @@ settings {
         assert_eq!(b.name, "SWAT");
         assert_eq!(b.description, "No shields. 50 points to win.");
         assert_eq!(b.game_type, "Slayer");
-        // SWAT plays teams, so its record stays on Slayer's index for the
-        // lobby (`variants::portable::plays_teams`); the start moves it.
-        assert_eq!(b.engine, variants::GameType::Slayer.engine());
+        // This SWAT sets no team play, so its record moves to the script index
+        // (`variants::portable::plays_teams` keeps only team scripts on Slayer's).
+        assert_eq!(b.engine, variants::GameType::Script.engine());
         let v = b.variant().unwrap();
         assert_eq!(v.get(variants::SettingId(2)), Some(50));
         assert_eq!(v.get(variants::SettingId(19)), Some(1));
