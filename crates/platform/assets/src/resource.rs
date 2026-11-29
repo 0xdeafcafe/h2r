@@ -1,7 +1,9 @@
 //! Reading raw resource bytes. A bitmap's LOD pointers carry a file selector
 //! (`map::ResourceFile`); this module maps each selector to a byte region of a
 //! host file (a standalone `.map`, or an entry inside an ISO), or to bytes in
-//! memory (a map built or resolved in memory), and reads ranges. A selector
+//! memory (a map built or resolved in memory), or to a region of a `Read +
+//! Seek` stream ([`ReaderSource`]: the web build, where no path opens), and
+//! reads ranges. A selector
 //! can carry a [`ResourceOverlay`]: live edits' replacements and appended
 //! extents, served over the file's bytes (docs/editor/realtime-edits.md,
 //! "The edit overlay").
@@ -11,7 +13,7 @@ use map::ResourceFile;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Largest single read, in bytes. Declared sizes come from untrusted tags.
 pub const MAX_READ: u32 = 256 << 20;
@@ -48,6 +50,42 @@ pub trait ResourceSource: Send + Sync {
     }
     /// Exactly `buf.len()` bytes at `offset`.
     fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()>;
+}
+
+/// A selector's bytes read through a `Read + Seek` stream, `length` bytes
+/// at `base`: a map inside a disc image, or a file the browser page reads
+/// for the web build (`crates/apps/h2-web`, docs/runtime/wasm32-port.md),
+/// where no path opens. Reads take a lock, so one stream serves every
+/// caller in turn.
+pub struct ReaderSource<R> {
+    reader: Mutex<R>,
+    base: u64,
+    length: u64,
+}
+
+impl<R: Read + Seek> ReaderSource<R> {
+    /// The region `base..base + length` of `reader`. The region is checked
+    /// on each read: a read past `length`, or one whose end wraps, fails.
+    pub fn new(reader: R, base: u64, length: u64) -> Self {
+        Self { reader: Mutex::new(reader), base, length }
+    }
+}
+
+impl<R: Read + Seek + Send> ResourceSource for ReaderSource<R> {
+    fn len(&self) -> u64 {
+        self.length
+    }
+
+    fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        let start = offset
+            .checked_add(buf.len() as u64)
+            .filter(|&end| end <= self.length)
+            .and_then(|_| self.base.checked_add(offset))
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "read past the resource region"))?;
+        let mut reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
+        reader.seek(SeekFrom::Start(start))?;
+        reader.read_exact(buf)
+    }
 }
 
 /// The up-to-four files a map's raw pointers may select.
@@ -142,6 +180,13 @@ impl ResourceFiles {
         self.open[slot(file)] = None;
         self.memory[slot(file)] = None;
         self.sources[slot(file)] = Some(source);
+    }
+
+    /// Supplies a selector read from `length` bytes at `base` of `reader`
+    /// ([`ReaderSource`]): the region of a map in a stream rather than at a
+    /// path, as the web build reads the visitor's disc.
+    pub fn set_reader<R: Read + Seek + Send + 'static>(&mut self, file: ResourceFile, reader: R, base: u64, length: u64) {
+        self.set_source(file, Arc::new(ReaderSource::new(reader, base, length)));
     }
 
     /// Serves `overlay` over the selector's bytes, for every later read.
@@ -439,5 +484,21 @@ mod tests {
         assert_eq!(f.length(ResourceFile::Local), Some(300));
         assert_eq!(f.read(ResourceFile::Local, 254, 3).unwrap(), [254, 255, 0]);
         assert!(f.read(ResourceFile::Local, 299, 2).is_err());
+    }
+
+    /// A stream's region reads map-relative, bounded by its length, with
+    /// no file on disk: the web build's source.
+    #[test]
+    fn a_reader_region_reads_map_relative_and_bounded() {
+        let bytes: Vec<u8> = (0..64u8).collect();
+        let mut f = ResourceFiles::new();
+        f.set_reader(ResourceFile::Shared, std::io::Cursor::new(bytes), 16, 32);
+        assert_eq!(f.length(ResourceFile::Shared), Some(32));
+        assert_eq!(f.read(ResourceFile::Shared, 0, 3).unwrap(), [16, 17, 18]);
+        assert_eq!(f.read(ResourceFile::Shared, 30, 2).unwrap(), [46, 47]);
+        assert!(f.read(ResourceFile::Shared, 31, 2).is_err(), "past the region");
+        let source = ReaderSource::new(std::io::Cursor::new(vec![0u8; 8]), u64::MAX - 2, 8);
+        assert!(source.read_exact_at(0, &mut [0u8; 4]).is_err(), "a base past the stream");
+        assert!(source.read_exact_at(u64::MAX, &mut [0u8; 4]).is_err(), "offset + size wraps");
     }
 }

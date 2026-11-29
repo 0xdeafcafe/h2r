@@ -1,7 +1,7 @@
 # The game crates on wasm32
 
-Status: Partly built. `sim-core`, `sim-world` and `frame-scene` are checked for `wasm32-unknown-unknown` on every Pages build; the other crates below are read, not built, for that target.
-Code: `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/platform/audio/Cargo.toml` (feature `snapshot`). Tests: the Pages workflow's check step.
+Status: Partly built. `sim-core`, `sim-world`, `frame-scene`, `assets` and `font` are checked for `wasm32-unknown-unknown` on every Pages build (the step reports, and holds the deploy only once it has passed); the other crates below are read, not built, for that target.
+Code: `.github/workflows/pages.yml` ("Check the game crates for wasm32"), `crates/platform/audio/Cargo.toml` (feature `snapshot`), `crates/platform/assets/src/resource.rs` (`ReaderSource`). Tests: the Pages workflow's check step.
 Switch: none.
 
 The browser runs our Rust game built to `wasm32-unknown-unknown`, reading the
@@ -12,9 +12,9 @@ clean.
 
 | Wave | Crates | State |
 |---|---|---|
-| 1 | `sim-core`, `sim-world`, `frame-scene` (with `simd`, `x87`, `frame-types`) | in the Pages check |
-| 2 | `sim-anim`, `sim-havok`, `sim-game`, `sim-sound`, `sim-objects`, `sim-players`, `sim-effects`, `sim-state`, `sim-script`, `map`, `xbe`, `font`, `canvas-fit`, `mopp`, `hs`, `audio` without default features | no blocker found by reading; check, then add |
-| 3 | `sim-collision`, `tags`, `content`, `assets`, `mem-watch`, `timeline`, `host-dirs`, `input` without default features | build, with run-time gaps |
+| 1 | `sim-core`, `sim-world`, `frame-scene` (with `simd`, `x87`, `frame-types`); `assets` (with `gfx` without `gpu`, `tags`, `map`, `mem-watch`) and `font`, for `h2-web`'s boot load ([web-play.md](web-play.md), "The boot load") | in the Pages check |
+| 2 | `sim-anim`, `sim-havok`, `sim-game`, `sim-sound`, `sim-objects`, `sim-players`, `sim-effects`, `sim-state`, `sim-script`, `map`, `xbe`, `canvas-fit`, `mopp`, `hs`, `audio` without default features | no blocker found by reading; check, then add |
+| 3 | `sim-collision`, `tags` (checked through `assets`), `content`, `timeline`, `host-dirs`, `input` without default features | build, with run-time gaps |
 | 4 | `gfx`, `native-render`, `scene-extract` | need the web GPU path or guest-free sources |
 
 ## How it works
@@ -56,15 +56,16 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `sim-script` | none found: `hs` pulls `map`, `xbe`, `iced-x86` (pure Rust), `serde_json` | none | wave 2 |
 | `sim-collision` | `memmap2` builds its stub off unix and Windows (**S**: the check shows it) | `store.rs` maps and writes a cache file under `host-dirs` | a cache that lives in memory on wasm32, or in OPFS through the page |
 | `map`, `xbe`, `xiso` | none: `h2-web` builds them | `map::reader` opens a path | callers use `from_reader`, as `h2-web`'s `PageFile` does |
-| `tags`, `content` | none found; `tags/build.rs` runs on the build host; `flate2` uses `miniz_oxide`, pure Rust | 82 and 42 `std::fs` lines; `content` names temporary files with `std::process::id`, which panics | a `Read + Seek` source in place of paths for what the game reads; the writers stay host-only behind a feature |
-| `assets` | none found (`gfx` without `gpu`, `tags`, `map`, `png`) | `resource.rs` opens each region by path | the same source, fed by the worker's `read_at` |
-| `font`, `canvas-fit`, `mopp`, `frame-types` | none | none outside tests | wave 2 |
+| `tags`, `content` | none found; `tags/build.rs` runs on the build host; `flate2` uses `miniz_oxide`, pure Rust | 82 and 42 `std::fs` lines; `content` names temporary files with `std::process::id`, which panics | a `Read + Seek` source in place of paths for what the game reads; the writers stay host-only behind a feature. The boot load's reads (`StructureRender`, `Lightmap`, `DecodedTag`) already take a `Map` over any `Read + Seek` |
+| `assets` | none found (`gfx` without `gpu`, `tags`, `map`, `png`) | `resource.rs` opens a `Region` by path, which answers `Unsupported` | `ReaderSource` (`ResourceFiles::set_reader`): a selector read from a region of a `Read + Seek` stream, which `h2-web`'s boot load feeds from the worker's `read_at`. In the check |
+| `font` | none | none outside tests: `Font::parse` takes bytes | in the check; the boot load reads each font file whole |
+| `canvas-fit`, `mopp`, `frame-types` | none | none outside tests | wave 2 |
 | `audio` | `snapshot` pulls `runtime` (`libc::mmap`) and `zstd-sys` (C); `cpal` behind `device` | `mix_thread` starts a thread; `output` reads `Instant` | `--no-default-features` drops both (`snapshot` is a feature). Output is an AudioWorklet that pulls from the mixer the worker steps |
 | `input` | `gilrs` (default) on wasm32 is web-sys (**S**); the `objc2` crates are Apple-only | `pad_hid` starts a thread; `Instant` | `--no-default-features`; a Gamepad API source the page fills once a frame |
 | `mem-watch` | none found: `libc` is `cfg(unix)`, `objc2-metal` macOS only, `backtrace` has a no-op backend | the recorder writes files; `Instant` | the recorder is off on wasm32 |
 | `timeline` | none found: the Apple and Windows clocks are gated | the other-targets clock is `Instant` | a clock import |
 | `host-dirs` | none | every directory is unset | OPFS roots from the page |
-| `gfx` | `wgpu` 30's web backend is `webgpu` over web-sys and wasm-bindgen (**S**) | `context.rs` blocks on `pollster`; `compile.rs` starts compile threads; `pipeline_store` writes to disk | async device creation; pipelines compiled inline on wasm32; the pipeline cache off |
+| `gfx` | without `gpu` (texture decoding and formats, as `assets` takes it): none found, `naga` is pure Rust; with it, `wgpu` 30's web backend is `webgpu` over web-sys and wasm-bindgen (**S**) | `context.rs` blocks on `pollster`; `compile.rs` starts compile threads; `pipeline_store` writes to disk | async device creation; pipelines compiled inline on wasm32; the pipeline cache off |
 | `native-render` | as `gfx`; `background` is `libc` on Linux only | `frame_owner` starts the render thread and sleeps; options from `std::env` | `gpu` on wasm32 runs on the worker's OffscreenCanvas, driven from its frame callback; options from the page |
 | `scene-extract` | `engine` (guest offsets; `runtime` only with `runtime-glue`), `hud-kit-core` | reads guest memory | builds once its sources are guest-free ([lifted-to-rust-map.md](../engine/lifted-to-rust-map.md), slice R) |
 
@@ -84,7 +85,8 @@ browser never runs lifted code.
 ## Not verified
 
 - No crate here has been built for `wasm32-unknown-unknown`; wave 1 is in the
-  check on reading alone. `cargo check --target wasm32-unknown-unknown -p
+  check on reading alone. Until `assets` passes, `play/scripts/wasm.ts`
+  builds `h2-web` without its `boot` feature when the full build fails. `cargo check --target wasm32-unknown-unknown -p
   <crate>` per row settles each "none found".
 - That `memmap2` 0.9 and `backtrace` 0.3 build for wasm32 without features.
 - `wgpu` 30 with WebGPU in a worker's OffscreenCanvas, and which features
