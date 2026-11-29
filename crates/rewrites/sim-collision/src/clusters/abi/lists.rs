@@ -87,12 +87,6 @@ pub(super) mod fl {
         r as u32
     }
 
-    /// A shift by a constant count that is neither zero nor one: CF the
-    /// last bit out, SF, ZF and PF of the result; OF and AF undefined.
-    pub fn shift(c: &mut CpuAbi, res: u32, cf: bool) {
-        set(c, STATUS, u32::from(cf) | szp(res, 32), CF | SF | ZF | PF);
-    }
-
     /// `comiss`: ZF, PF and CF from the order, OF, SF and AF clear.
     pub fn comiss(c: &mut CpuAbi, order: Option<Ordering>) {
         let value = match order {
@@ -297,14 +291,6 @@ pub mod remove {
     const AFTER_FIND: u32 = 0x001d_ee2b;
     const AFTER_UNLINK: u32 = 0x001d_ee3e;
 
-    fn exit(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-        c.edi = pop(c, g)?;
-        c.esi = pop(c, g)?;
-        c.ebp = pop(c, g)?;
-        Ok(runtime::TransferAbi::jump(0)).and_then(|_| Ok(()))?;
-        ret(g, c, 0)
-    }
-
     pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
         match pc {
             ENTRY => {
@@ -458,14 +444,10 @@ pub mod prune {
     const AFTER_FREE: u32 = 0x001d_ef3c;
     const AFTER_RELEASE: u32 = 0x001d_ef45;
 
-    /// `movsx r, word [array data + stride * index]` shifted left 16 and
-    /// ORed with the index: the handle with its salt.
-    fn handle(c: &mut CpuAbi, g: &impl Memory, index: u32, stride: u32, data: u32) -> Fault<u32> {
-        let salt = g.u16(stride.wrapping_add(data))? as i16 as i32 as u32;
-        let _ = index;
-        let shifted = salt << 16;
-        fl::shift(c, shifted, salt >> 16 & 1 != 0);
-        Ok(shifted)
+    /// `movsx r, word [addr]; shl r, 16`: the node's salt in the handle's
+    /// high half. The caller ORs the index in, which sets the flags.
+    fn salted(g: &impl Memory, addr: u32) -> Fault<u32> {
+        Ok(((g.u16(addr)? as i16 as i32 as u32) << 16) as u32)
     }
 
     fn exit(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
@@ -512,7 +494,6 @@ pub mod prune {
         c.esi = NONE;
         logic_flags(c, c.esi);
         logic_flags(c, c.eax);
-        let mut found = false;
         if (c.eax as i32) >= 0 {
             c.edi = g.u32(c.ebx.wrapping_add(0x38))?;
             sub_flags(c, c.eax, c.edi, 32);
@@ -526,7 +507,6 @@ pub mod prune {
                     logic_flags(c, word & c.ebp);
                     if word & c.ebp != 0 {
                         c.esi = c.eax;
-                        found = true;
                         break;
                     }
                     c.eax = c.eax.wrapping_add(1);
@@ -537,7 +517,6 @@ pub mod prune {
                 }
             }
         }
-        let _ = found;
         c.eax = NONE;
         logic_flags(c, c.eax);
         sub_flags(c, c.esi, NONE, 32);
@@ -545,8 +524,7 @@ pub mod prune {
             c.edx = g.u32(c.ebx.wrapping_add(0x24))?;
             c.eax = g.u32(c.ebx.wrapping_add(0x44))?;
             c.edx = imul(c, c.edx, c.esi);
-            let salt = handle(c, g, c.esi, c.edx, c.eax)?;
-            c.eax = salt;
+            c.eax = salted(g, c.edx.wrapping_add(c.eax))?;
             c.eax |= c.esi;
             logic_flags(c, c.eax);
         }
@@ -579,7 +557,7 @@ pub mod prune {
                     c.ecx = g.u32(c.ebx.wrapping_add(0x24))?;
                     c.edx = g.u32(c.ebx.wrapping_add(0x44))?;
                     c.ecx = imul(c, c.ecx, c.eax);
-                    c.edi = handle(c, g, c.eax, c.ecx, c.edx)?;
+                    c.edi = salted(g, c.ecx.wrapping_add(c.edx))?;
                     c.edi |= c.eax;
                     logic_flags(c, c.edi);
                 }
@@ -666,18 +644,13 @@ pub mod count {
             c.edx = times3(c.eax);
             c.eax = g.u32(c.ebp.wrapping_add(c.edx.wrapping_mul(4)).wrapping_add(8))?;
             let flags = g.u8(c.eax.wrapping_add(0x10a))?;
-            c.edx = low8(c.edx, u32::from(flags));
-            // shr dl, 2: CF the last bit out; OF is undefined for this
-            // count, AF is too.
+            // shr dl, 2: its flags are the next test's to overwrite.
             let shifted = flags >> 2;
             c.edx = low8(c.edx, u32::from(shifted));
-            fl::shift(c, u32::from(shifted), flags >> 1 & 1 != 0);
-            c.eflags = (c.eflags & !0x80) | (u32::from(shifted) & 0x80);
             let z = shifted & 1;
             fl::logic8(c, z);
             if z == 0 {
-                c.esi = c.esi.wrapping_add(1);
-                fl::incdec(c, c.esi.wrapping_sub(1), true, 32);
+                c.esi = fl::incdec(c, c.esi, true, 32);
                 g.set_u32(c.esp.wrapping_add(0x14), c.esi)?;
             }
             sub_flags(c, c.ecx, NONE, 32);
