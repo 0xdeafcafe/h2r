@@ -52,10 +52,25 @@
 # merge, the two island removals, the arrays, the LIFO and the agents'
 # virtuals; the island bookkeeping `0x30ce20`, `0x30cc60` with `0x318620`
 # and `0x30d400` is inline, so HV5 left three callees and added the array
-# growth and the deactivation listener virtual): 43 callees, 40 of them naming
-# the physics store and 22 the
-# objects. It left both guest-row lines (physics 3 to 2, objects 4 to 3); the
-# callees fall as the slices after HV4 port them.
+# growth and the deactivation listener virtual; Halo's own call of `0x30cc60`,
+# `0x1c50c0`, is Rust too and adds none). The island split `0x30e720`
+# (`engine::havok_split`) is a stage machine of the shell: its one callout
+# became nine, the pair collector, the union-find's build, groups and free and
+# five virtuals (the body's bytes, the constraint's entities, the pair's move,
+# the islands' join and leave), with the island constructor `0x3171a0`, the
+# stack arrays `0x2e1ab0` and `0x2e1b40` and the pair store `0x3720a0` inline:
+# 51 callees, 48 of them naming the physics store and 27 the objects. It left
+# both guest-row lines (physics 3 to 2, objects 4 to 3). The four overflow
+# marks `0x278e60`, `0x278e80`, `0x278eb0` and `0x278ed0` (with the use sum
+# `0x147090`) are inline in the shell, naming both stores: 47 callees, 44 of
+# them naming the physics store and 23 the objects. The pending flag `0x30bc40`
+# is inline too, and so is the kept test `0x279740` (it names no store, so
+# no row falls): 45 callees, 43 naming the physics store; the callees fall as the
+# slices after HV5 port them. The pending list's tail `0x278300` is inline too (it
+# names the physics store only): 44 callees naming it, the objects row unchanged. The island integrate `0x316a20` is inline too, over
+# three virtuals (a constraint's step, a body's two) and the solver `0x31c100`: one
+# callee becomes four, so both rows rise by three (48 callees); the virtuals are the
+# classes' own and go with them.
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
@@ -111,8 +126,8 @@ seats = 0
 
 [callout_rows]
 rng = 19
-objects = 83
-physics = 41
+objects = 88
+physics = 47
 anim = 1
 players = 59
 sound = 2

@@ -674,6 +674,11 @@ points! { ALL;
     /// entry (`engine::havok_bracket`); the step wrapper `0x311100` and the
     /// collide phase `0x30fcb0` it replaces have no hooks and are pruned.
     HAVOK_CHECKPOINT_BRACKET @ 0x001c_2b10: [fn() ret 0]; "docs/engine/havok-step.md";
+    /// Halo's island deactivation pass after a rebuild: every island whose
+    /// entities all belong to marked objects is deactivated. An async entry
+    /// (`engine::havok_rebuild`); the deactivation `0x0030cc60` it called
+    /// is the shell's, so the lifted function is pruned.
+    HAVOK_ISLAND_REBUILD @ 0x001c_50c0: [fn() ret 0]; "docs/engine/havok-step.md";
     /// The collide phase's world passes: the pending merges, the entity
     /// and constraint removals, the island and step listener walks
     /// (docs/engine/havok-collide.md).

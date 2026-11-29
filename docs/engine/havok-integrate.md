@@ -1,6 +1,6 @@
 # The Havok integrate phase: deactivation and the island integrate
 
-Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below inline and callouts to the deactivation test `0x00316b30`, the island integrate `0x00316a20` and the split pass `0x0030e720`; the test and the integrate run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
+Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline and a callout to the deactivation test `0x00316b30`; the island integrate `0x00316a20` is a shell stage over its virtuals and the solver `0x0031c100`; the test and the integrate's virtuals run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
 Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/rewrites/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 
@@ -106,7 +106,9 @@ callouts `ArrayGrow` (`0x002d91d0`, an append to a full array), `ArrayReserve`
 (`0x002d9160`, a packed array whose kept count passes its capacity),
 `Listener1` (a deactivation listener's virtual), `Special` and `Destroy`;
 nothing is declined to the lifted entries. Halo's own call of `0x0030cc60`
-(`0x001c50c0`) still reaches the lifted function. Arrays are Havok's (data,
+(`0x001c50c0`) is Rust too (`engine::havok_rebuild`, which runs the same
+stage through `Shell::deactivation`), so the lifted function is pruned.
+Arrays are Havok's (data,
 count, capacity). `havok_shell_matches_lifted` runs the lifted entries beside
 the stages with those callouts stubbed. **E**
 
@@ -123,11 +125,44 @@ The walks drop null slots from the last (a null entry shifts those above it
 down and lowers the count). In the model a walk that finds a listener
 declines the phase (`listener`, or `deactivate` inside `0x0030cc60`), and a
 reference count that reaches zero declines it (`pending`); the stages call
-the listener and the destructor instead. The pending merges, the entity and
-constraint removals (their `W+0x12c` lock is clear when `0x0030fc30` and
-`0x0030cda0` run, so they take the removal path through `0x0030e140`,
-`0x0030e2c0` and the collision agents) and the split of an island with
-entities (`0x0030e720`'s union search and island creation) are callouts.
+the listener and the destructor instead.
+
+The pending merges are a stage (`Stage::Merge`, `0x0030f030(world; a, b)`). With `a == b` it does nothing. Each asleep island (byte `+0x29` clear) is woken first (`0x0030ccd0`: it joins the active array, grown by 4 when full, and the last inactive island takes its slot; the world's listeners (`W+0x78`, slot 1) and then each entity's own (`+0x70`, slot 2) hear of it, the walks of `0x00318540`), then the pair arrays merge (`0x0030ed40`, callout: `esi` is `a+0x68`, its argument `b+0x68`). Then `b`'s entities, constraints, pairs and eight-byte records are appended to `a`'s arrays (`+0x3c`, `+0x4c`, `+0x58`, `+0x74`, each reserved through `0x002d9160` to the larger of twice its capacity and the total): the entities and constraints and pairs point at `a` (`+0x44` and `+0x58`, `+0x10`, `+0x14`), `a+8` takes the larger, `+0x0c`, `+0x10`, `+0x14` and `+0x18` the sums. `b` leaves the world's array (`W+8`, count `W+0x0c`, the last takes its slot), `a+0x28` is the or of the two bytes, `+0xae` carries over, and `b` is destroyed through its table. The entity and constraint removals
+`0x0030f800` and `0x0030ca30` are stages (`Stage::Remove`): locked
+(`W+0x12c` is 1) the object joins the deferred list (`+0xf0` or `+0xfc`, grown
+by 4 when full), its reference count rises and the byte is 0.
+
+With the lock clear, an
+entity runs the pending merges when `W+0x24 > 0`, then `0x0030e140` (an array made, the broadphase's `vt[+0x0c]` fills it with the proxies of the entity's key `+0x1c` when its `+0xc` is set, then the agent pass `0x003173f0` of the entity's island hears them as removed, or, with the byte `+0x40` set, the pair manager's update collects islands into a collector on the stack and the pass runs for each, clearing its `+0x90`; the array is freed),
+the world's walk `0x003180f0` (`W+0x48`, slot 2, `(entity)`), the entity's own
+`0x00315c90` (lists `+0x7c`, `+0x88`, `+0x94`, the last two through the
+subobject at `+8`), `0x0030e2c0` (the entity leaves its island's array through `0x00316000`, the island's amount falls by the body's bytes through two virtuals, an island left with no entity and a slot is closed over and destroyed, then the world's releases run) and a count fall that keeps the
+entity at 1 or runs its destructor. A constraint takes the island of its
+first entity (the second's when the first's `+0x24` is -1), runs the world's
+walk `0x003182b0` (`W+0x60`, slot 3) and the island's virtual `[+4]`. Both
+end with the byte 1.
+
+## The split pass
+
+`0x0030e720(W)` runs when `W+0x23c` is set, after the island loop, with the
+lock byte still held. `engine::havok_split::Split` is its stage machine
+(`Stage::IntSplitting`): per island from the last, an island with no entity is
+removed (the last takes its slot and index, `vt[0](1)` destroys it); an island
+with the split byte `+0x28` set gets its pairs collected (`0x00317d90`), a
+union-find over them (`0x00372200`, `0x00372390`) and, when there is more than
+one component, a new island per extra component (the constructor `0x003171a0`
+is inline), the entities, constraints, pairs and records that belong to another
+component moved, and the byte cleared. The stack arrays `0x002e1ab0` and
+`0x002e1b40` and the pair store `0x003720a0` are inline; `0x00175f40` is a bare
+`ret` and is not called. The callouts are the collector, the union-find's
+build, groups and free, and five virtuals (the body's `vt[+0x14]`, the
+constraint's `vt[+0x18]`, the pair's `vt[+0x28]`, the islands' `vt[+8]` and
+`vt[+0x0c]`) beside `ArrayInit`, `ArrayFree`, `ArrayGrow`, `ArrayReserve` and
+the LIFO's virtuals. `havok_split_matches_lifted` runs the lifted function
+beside the machine, the collector, the union-find and the array
+constructors lifted on both sides and the allocator, the arrays' regrowth and
+the virtuals answered by the harness; `havok_shell_matches_lifted` runs it with
+islands that have no entity. **E**
 
 ## The deactivation test
 
@@ -226,6 +261,8 @@ centre with the swept radius, the centre, the orientation by its rate and
 one Newton step, the basis, the translation, and `w` of the centre set
 to 1. So types 2 and 3 take the translation through the basis here, where
 type 3's export takes it through the quaternion.
+
+**The shell's stage.** `Stage::Integrate*` in `engine::havok_shell` is the entry itself: the actions' `vt[+0x14]` (`Callee::ConstraintStep`, one argument `input+0x10`), then `0x0031c100` (`Callee::PairIntegrate`, nine arguments) when `I+0x5c` is nonzero, else the entities from the last, each body's `vt[+0x08]` (`Callee::EntityStep`) and `vt[+0x04]` (`Callee::EntityFinish`). The two timer-record sites stop the step by name when the stream is on (`stream_off`). The caller's `I+0x30 = 0` follows in `Stage::IntListeners`. The differential's islands carry constraints, entities and pairs; its stubs fold the solver's nine arguments into three.
 
 **The port.** `sim_havok::island_integrate::integrate` runs the entry on
 a write journal: the solve stage of `island_solve`, or `motion_solve`'s
