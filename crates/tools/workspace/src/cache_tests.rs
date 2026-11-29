@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use map::FourCC;
-use tags::repo::{Body, LooseTag, Node, Region, TagKey, Tree};
+use tags::repo::{Body, LooseTag, Node, Region, TagKey, Tree, lay};
 
-use crate::cache::{BuildCache, CACHE_VERSION, INDEX_FILE, Kept, OUTPUT_FILE};
+use crate::cache::{BuildCache, CACHE_VERSION, INDEX_FILE, Kept, OUTPUT_FILE, TREES_DIR};
 use crate::edits::key_text;
 
 struct Dir(PathBuf);
@@ -188,4 +188,107 @@ fn the_output_comes_back_for_its_key_and_whole_bytes_only() {
     std::fs::write(d.0.join(OUTPUT_FILE), b"the mop").unwrap();
     let mut c = open(&d, "j");
     assert!(c.output("build").is_none());
+}
+
+/// Lay out what the cache holds no tree of, as a build does, and keep it.
+fn lay_misses(c: &mut BuildCache, tags: &[LooseTag]) -> (usize, Vec<TagKey>) {
+    let held = c.laid(tags);
+    let fresh: Vec<(TagKey, tags::repo::Laid)> = tags
+        .iter()
+        .filter(|t| !held.contains_key(&t.key))
+        .map(|t| (t.key.clone(), lay(&t.key, t.tree().unwrap()).unwrap()))
+        .collect();
+    for (k, l) in &held {
+        let t = tags.iter().find(|t| &t.key == k).unwrap();
+        assert_eq!(l, &lay(&t.key, t.tree().unwrap()).unwrap(), "{k}");
+    }
+    c.keep_laid(&fresh).unwrap();
+    (held.len(), fresh.into_iter().map(|(k, _)| k).collect())
+}
+
+fn tree_files(d: &Dir) -> usize {
+    std::fs::read_dir(d.0.join(TREES_DIR))
+        .map(|r| r.count())
+        .unwrap_or(0)
+}
+
+#[test]
+fn a_one_tag_change_lays_out_one_tree() {
+    let d = dir("laid");
+    let mut c = open(&d, "j");
+    for t in &three(1) {
+        c.note(t);
+    }
+    assert_eq!(lay_misses(&mut c, &three(1)).0, 0);
+    let r = c.save().unwrap();
+    assert_eq!((r.laid_out, r.laid_reused), (3, 0));
+    assert_eq!(tree_files(&d), 3);
+
+    let changed = three(9);
+    let mut c = open(&d, "j");
+    for t in &changed {
+        c.note(t);
+    }
+    let (held, fresh) = lay_misses(&mut c, &changed);
+    assert_eq!((held, fresh), (2, vec![changed[1].key.clone()]));
+    let r = c.save().unwrap();
+    assert_eq!((r.laid_out, r.laid_reused), (1, 2));
+    // The old tree of the changed tag is gone.
+    assert_eq!(tree_files(&d), 3);
+
+    // Other kits remake the entries; the trees still stand for the tags.
+    let mut c = BuildCache::open(d.0.clone(), layouts("j"), "other kits".into(), None);
+    for t in &changed {
+        c.note(t);
+    }
+    assert_eq!(lay_misses(&mut c, &changed), (3, Vec::new()));
+    c.save().unwrap();
+
+    // A tree file that does not read is a miss.
+    let f = std::fs::read_dir(d.0.join(TREES_DIR))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    std::fs::write(&f, b"LAID").unwrap();
+    let mut c = BuildCache::open(d.0.clone(), layouts("j"), "other kits".into(), None);
+    for t in &changed {
+        c.note(t);
+    }
+    assert_eq!(lay_misses(&mut c, &changed).0, 2);
+}
+
+#[test]
+fn a_changed_layout_hash_drops_that_groups_trees() {
+    let d = dir("laid-layout");
+    let mut c = open(&d, "j");
+    for t in &three(1) {
+        c.note(t);
+    }
+    lay_misses(&mut c, &three(1));
+    c.save().unwrap();
+    assert_eq!(tree_files(&d), 3);
+
+    let mut c = open(&d, "moved");
+    for t in &three(1) {
+        c.note(t);
+    }
+    // Only the globals' tree is held: `jpt!`'s went with its entries.
+    let (held, fresh) = lay_misses(&mut c, &three(1));
+    assert_eq!(held, 1);
+    assert_eq!(
+        fresh,
+        vec![three(1)[1].key.clone(), three(1)[2].key.clone()]
+    );
+    let r = c.save().unwrap();
+    assert_eq!((r.laid_out, r.laid_reused, r.dropped), (2, 1, 2));
+    assert_eq!(tree_files(&d), 3);
+
+    // Saved without laying out: the dropped group's trees are removed.
+    let mut c = open(&d, "moved again");
+    c.note(&three(1)[0]);
+    let r = c.save().unwrap();
+    assert_eq!(r.dropped, 2);
+    assert_eq!(tree_files(&d), 1);
 }

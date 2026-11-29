@@ -251,6 +251,55 @@ fn loose_tags_build_and_extract_the_same() {
     }
 }
 
+/// Laid trees kept from one build and given back to the next: only the
+/// changed tag is laid out, and the map is the one a build from scratch
+/// makes.
+#[test]
+fn reused_laid_trees_lay_out_only_the_changed_tag_and_give_the_same_map() {
+    let mut src = sample();
+    let tags = src.tags.clone();
+    let (set, report, fresh) =
+        to_tag_set_reusing(&mut src, &tags, &options(), &HashMap::new()).unwrap();
+    // The alias has no tree.
+    assert_eq!(
+        (report.laid_out, report.laid_reused, fresh.len()),
+        (3, 0, 3)
+    );
+    let first = set.build().unwrap().0;
+    let (plain, _) = to_tag_set(&mut src, &tags, &options()).unwrap();
+    assert_eq!(plain.build().unwrap().0, first);
+
+    // Each laid tree survives its file form.
+    for (_, l) in &fresh {
+        assert_eq!(&Laid::decode(&l.encode()).unwrap(), l);
+    }
+    let bytes = fresh[0].1.encode();
+    assert!(Laid::decode(&bytes[..bytes.len() - 1]).is_err());
+    assert!(Laid::decode(b"LAID").is_err());
+
+    // Everything reused: nothing laid out, the same map.
+    let mut kept: HashMap<TagKey, Laid> = fresh.into_iter().collect();
+    let (set, report, again) = to_tag_set_reusing(&mut src, &tags, &options(), &kept).unwrap();
+    assert_eq!((report.laid_out, report.laid_reused), (0, 3));
+    assert!(again.is_empty());
+    assert_eq!(set.build().unwrap().0, first);
+
+    // One tag changed: its tree is dropped by the caller and laid anew.
+    let mut changed = tags.clone();
+    if let Body::Tree(t) = &mut changed[0].body {
+        t.nodes[0].bytes[12] = 0x77;
+    }
+    kept.remove(&changed[0].key);
+    let (set, report, again) = to_tag_set_reusing(&mut src, &changed, &options(), &kept).unwrap();
+    assert_eq!((report.laid_out, report.laid_reused), (1, 2));
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].0, changed[0].key);
+    let (plain, _) = to_tag_set(&mut src, &changed, &options()).unwrap();
+    let bytes = set.build().unwrap().0;
+    assert_eq!(bytes, plain.build().unwrap().0);
+    assert_ne!(bytes, first);
+}
+
 #[test]
 fn a_repository_stores_variants_and_reads_them_per_map() {
     let dir = std::env::temp_dir().join(format!("h2-tagrepo-test-{}", std::process::id()));

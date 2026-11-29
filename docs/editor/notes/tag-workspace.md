@@ -40,7 +40,8 @@ median; the tree and the data root are the user's, never in a checkout.
    h2 tags project build <project> --json | jq '{took_ms, cache}'
    ```
 
-   `cache.rebuilt` is 1 and `cache.changed` names the tag. Remove the edit
+   `cache.rebuilt` and `cache.laid_out` are 1 and `cache.changed` names
+   the tag. Remove the edit
    line from `<data>/workspace/edits/<project>.yaml` afterwards.
 
 The cache's own size is in `workspace.status`'s `sizes.projects`.

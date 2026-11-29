@@ -6,7 +6,7 @@
 //! | Step | `fresh` | `onto` |
 //! |---|---|---|
 //! | 1 | the stack ([`open_stack`], the authored layer kept), every edit applied once ([`Edited::check`]); a problem stops the build | the same |
-//! | 2 | when the stack holds the scenario: closure from the globals, the scenario, the authored tags and the [`Keep`] roots; a missing or lossy tag stops it, named; [`to_tag_set`] | the disc map reassembled from the tree, every tag pinned, the tags the layers changed rebuilt, the tags the base lacks (the changed ones and what they reach) added ([`onto_retail_adding`]); a changed tag the base keeps pinned stops it, named |
+//! | 2 | when the stack holds the scenario: closure from the globals, the scenario, the authored tags and the [`Keep`] roots; a missing or lossy tag stops it, named; [`to_tag_set_reusing`], each tag laid out only when the cache holds no laid tree of it | the disc map reassembled from the tree, every tag pinned, the tags the layers changed rebuilt, the tags the base lacks (the changed ones and what they reach) added ([`onto_retail_adding`]); a changed tag the base keeps pinned stops it, named |
 //! | 3 | each kit, in order, on [`KitStep`]: the first may make the map when the stack has no scenario (the stage) | each kit, in order |
 //! | 4 | lay out (`TagSet::build`), unless a kit laid it out | the same |
 //! | 5 | the other items the map takes (not `tag`: those are the authored layer), applied as the game applies them ([`crate::build_map`]) | the same |
@@ -33,7 +33,9 @@ use map::FourCC;
 use map::build::{TagPayload, TagSet};
 use serde::Serialize;
 use tags::repo::build::onto_retail_adding;
-use tags::repo::{BuildOptions, LooseTag, RawRes, TagKey, TagRepo, TagSource, closure, to_tag_set};
+use tags::repo::{
+    BuildOptions, LooseTag, RawRes, TagKey, TagRepo, TagSource, closure, to_tag_set_reusing,
+};
 
 use crate::build::Target;
 use crate::cache::{BuildCache, Kept, KeptKit, kits_identity};
@@ -489,6 +491,7 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
                 for t in &c.tags {
                     cache.note(t);
                 }
+                let laid = cache.laid(&c.tags);
                 let low_detail = match &m.low_detail {
                     Some(h) => Some(top.raw_by_hash(h)?),
                     None => None,
@@ -503,7 +506,10 @@ pub fn build(roots: &Roots, file: &ProjectFile, tools: &Tools<'_>) -> Result<Bui
                     low_detail,
                     index_word_14: m.index_word_14,
                 };
-                let (set, report) = to_tag_set(&mut opened.stack, &c.tags, &opts)?;
+                let (set, report, fresh) =
+                    to_tag_set_reusing(&mut opened.stack, &c.tags, &opts, &laid)?;
+                drop(laid);
+                cache.keep_laid(&fresh)?;
                 if !report.dangling.is_empty() {
                     let items = report
                         .dangling

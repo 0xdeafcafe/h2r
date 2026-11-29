@@ -572,6 +572,9 @@ fn the_cache_rebuilds_one_entry_for_one_changed_tag_and_gives_the_same_bytes() {
     let first = build(&d.roots, &f, &t).unwrap();
     assert!(!first.cache.output_reused);
     assert_eq!(first.cache.rebuilt, first.receipt.closure);
+    let laid = first.cache.laid_out;
+    assert!(laid > 0, "{:?}", first.cache);
+    assert_eq!(first.cache.laid_reused, 0);
     assert!(
         cache::dir_of(&d.roots, "p")
             .join(cache::OUTPUT_FILE)
@@ -580,6 +583,7 @@ fn the_cache_rebuilds_one_entry_for_one_changed_tag_and_gives_the_same_bytes() {
 
     let again = build(&d.roots, &f, &t).unwrap();
     assert!(again.cache.output_reused, "{:?}", again.cache);
+    assert_eq!((again.cache.laid_out, again.cache.laid_reused), (0, 0));
     assert_eq!(again.bytes, first.bytes);
     assert_eq!(again.receipt.key, first.receipt.key);
     assert_eq!(again.receipt.closure, first.receipt.closure);
@@ -594,12 +598,23 @@ fn the_cache_rebuilds_one_entry_for_one_changed_tag_and_gives_the_same_bytes() {
         (edited.cache.rebuilt, edited.cache.reused),
         (1, first.receipt.closure - 1)
     );
+    // One tag laid out; every other tree came from the cache.
+    assert_eq!(
+        (edited.cache.laid_out, edited.cache.laid_reused),
+        (1, laid - 1),
+        "{:?}",
+        edited.cache
+    );
     assert_ne!(edited.bytes, first.bytes);
 
     // Without the cache: the same bytes.
     std::fs::remove_dir_all(cache::dir_of(&d.roots, "p")).unwrap();
     let uncached = build(&d.roots, &f, &t).unwrap();
     assert_eq!(uncached.cache.reused, 0);
+    assert_eq!(
+        (uncached.cache.laid_out, uncached.cache.laid_reused),
+        (laid, 0)
+    );
     assert_eq!(uncached.bytes, edited.bytes);
     assert_eq!(uncached.receipt.key, edited.receipt.key);
 }

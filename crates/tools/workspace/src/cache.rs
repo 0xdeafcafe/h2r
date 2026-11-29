@@ -8,6 +8,7 @@
 //! |---|---|
 //! | [`INDEX_FILE`] | the layout hash of each group the entries use, one [`Entry`] per tag the last build read, and the last output's [`Kept`] |
 //! | [`OUTPUT_FILE`] | the last output's bytes |
+//! | [`TREES_DIR`]`/<sha>.laid` | a tag's laid tree ([`tags::repo::Laid`]), by the SHA-256 of the tag's file form |
 //!
 //! An entry is keyed by its tag's inputs ([`input_of`]): the [`loose_hash`]
 //! of the tag as the build takes it (its loose file with its edits
@@ -16,6 +17,13 @@
 //! input is unchanged is reused, any other is rebuilt and listed in
 //! [`Report::changed`]. A group whose layout hash moved since the last
 //! build drops its entries before the build starts ([`Report::dropped`]).
+//!
+//! A fresh build lays out only the tags the cache holds no laid tree for
+//! ([`BuildCache::laid`], [`tags::repo::to_tag_set_reusing`]) and keeps the
+//! trees it laid ([`BuildCache::keep_laid`]). A tree is reused only for
+//! the exact file form ([`tags::repo::format::encode`]) it was laid from,
+//! so it stands for the tag whatever kits or edits made it; the trees of
+//! dropped entries go when the index is saved.
 //!
 //! The output is reused whole when its key ([`BuildCache::output`]) is the
 //! last build's: the build's own key ([`crate::project_build::Receipt::key`])
@@ -29,35 +37,41 @@
 //! gives for the base map, or the builtin schema's
 //! (`tags::repo::extract::Layouts`) for a group the record lacks (one only
 //! an authored or import layer has).
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use map::FourCC;
 use serde::{Deserialize, Serialize};
 use tags::repo::store::group_ext;
-use tags::repo::{LooseTag, TagRepo};
+use tags::repo::{Laid, LooseTag, TagKey, TagRepo};
 
 use crate::edits::{key_text, loose_hash};
 use crate::project::{LayerInfo, ProjectError, Roots};
 
 /// Raised when an entry or an output of the same inputs would differ.
-pub const CACHE_VERSION: u32 = 1;
+pub const CACHE_VERSION: u32 = 2;
 /// The caches' directory under `<data>/workspace/`.
 pub const BUILD_DIR: &str = "build";
 /// The index in a project's cache.
 pub const INDEX_FILE: &str = "cache.json";
 /// The last output in a project's cache.
 pub const OUTPUT_FILE: &str = "last.map";
+/// The laid trees in a project's cache.
+pub const TREES_DIR: &str = "trees";
 
 fn invalid(why: impl Into<String>) -> ProjectError {
     ProjectError::Invalid(why.into())
 }
 
-/// One tag's entry: its group (file-name form) and its input hash.
+/// One tag's entry: its group (file-name form), its input hash and, when
+/// the cache holds its laid tree, the SHA-256 of the file form it was laid
+/// from.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub group: String,
     pub input: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub laid: String,
 }
 
 /// A kit as a kept output's receipt lists it.
@@ -106,6 +120,10 @@ pub struct Report {
     pub dropped: usize,
     /// The tags rebuilt, `<group>:<path>`.
     pub changed: Vec<String>,
+    /// Trees the build laid out ([`BuildCache::keep_laid`]).
+    pub laid_out: usize,
+    /// Laid trees the build took from the cache ([`BuildCache::laid`]).
+    pub laid_reused: usize,
     /// The last output was the answer: nothing was rebuilt or laid out.
     pub output_reused: bool,
 }
@@ -121,6 +139,9 @@ pub struct BuildCache {
     /// is never reused.
     inputs: Option<String>,
     seen: BTreeSet<String>,
+    /// `<group>:<path>` to the SHA-256 of the tag's file form, for the
+    /// tags [`BuildCache::laid`] was given.
+    forms: HashMap<String, String>,
     report: Report,
 }
 
@@ -257,6 +278,7 @@ impl BuildCache {
             kits,
             inputs,
             seen: BTreeSet::new(),
+            forms: HashMap::new(),
             report,
         };
         let old: Vec<(String, String)> = cache
@@ -315,13 +337,67 @@ impl BuildCache {
         }
         self.report.rebuilt += 1;
         self.report.changed.push(key.clone());
+        // A laid tree stands for its file form, not the entry's input.
+        let laid = self
+            .index
+            .entries
+            .get(&key)
+            .map(|e| e.laid.clone())
+            .unwrap_or_default();
         self.index.entries.insert(
             key,
             Entry {
                 group: group_ext(tag.key.group),
                 input,
+                laid,
             },
         );
+    }
+
+    /// The laid trees the cache holds for `tags` (noted, as the build
+    /// takes them), by key: a tag's tree only when the cache's was laid
+    /// from the tag's file form as it is now. A tree file that is missing
+    /// or does not read is a miss.
+    pub fn laid(&mut self, tags: &[LooseTag]) -> HashMap<TagKey, Laid> {
+        let mut out = HashMap::new();
+        for t in tags.iter().filter(|t| t.tree().is_some()) {
+            let key = key_text(&t.key);
+            let form = form_of(t);
+            let held = self.index.entries.get(&key).is_some_and(|e| e.laid == form);
+            if held
+                && let Ok(bytes) = std::fs::read(self.tree_path(&form))
+                && let Ok(laid) = Laid::decode(&bytes)
+            {
+                out.insert(t.key.clone(), laid);
+                self.report.laid_reused += 1;
+            }
+            self.forms.insert(key, form);
+        }
+        out
+    }
+
+    /// Keep the trees the build laid out, each for the file form
+    /// [`BuildCache::laid`] saw of its tag; a tree of a tag it was not
+    /// given, or of one the build did not note, is not kept.
+    pub fn keep_laid(&mut self, fresh: &[(TagKey, Laid)]) -> Result<(), ProjectError> {
+        self.report.laid_out += fresh.len();
+        for (k, laid) in fresh {
+            let key = key_text(k);
+            let Some(form) = self.forms.get(&key).cloned() else {
+                continue;
+            };
+            let path = self.tree_path(&form);
+            let Some(entry) = self.index.entries.get_mut(&key) else {
+                continue;
+            };
+            write_atomic(&path, &laid.encode())?;
+            entry.laid = form;
+        }
+        Ok(())
+    }
+
+    fn tree_path(&self, form: &str) -> PathBuf {
+        self.dir.join(TREES_DIR).join(format!("{form}.laid"))
     }
 
     /// The output key for the build key `key`; `None` when the output is
@@ -382,6 +458,7 @@ impl BuildCache {
             let seen = &self.seen;
             self.index.entries.retain(|k, _| seen.contains(k));
         }
+        self.prune_trees();
         let used: BTreeSet<&String> = self.index.entries.values().map(|e| &e.group).collect();
         self.index.layouts = self
             .layouts
@@ -395,6 +472,34 @@ impl BuildCache {
         write_atomic(&self.dir.join(INDEX_FILE), &text)?;
         Ok(self.report)
     }
+}
+
+impl BuildCache {
+    /// Remove the tree files no entry names (their entries were dropped or
+    /// remade from another file form) and any half-written one.
+    fn prune_trees(&self) {
+        let Ok(dir) = std::fs::read_dir(self.dir.join(TREES_DIR)) else {
+            return;
+        };
+        let named: BTreeSet<String> = self
+            .index
+            .entries
+            .values()
+            .filter(|e| !e.laid.is_empty())
+            .map(|e| format!("{}.laid", e.laid))
+            .collect();
+        for f in dir.flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            if !named.contains(&name) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
+}
+
+/// SHA-256 of `tag`'s file form: what its laid tree follows from.
+fn form_of(tag: &LooseTag) -> String {
+    content::Sha256::of(&tags::repo::format::encode(tag)).to_string()
 }
 
 /// `bytes` to `path` through a hidden sibling, so a reader never sees half
