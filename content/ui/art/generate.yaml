@@ -22,39 +22,22 @@ style: >-
   text, no logo, no border, centred with a margin, transparent background.
 
 styles:
-  # The Settings screen's pane pictures: the retail pair's own look, as
-  # measured on the disc's images 0 and 1: thin dim lines (a cut through
-  # the subject crosses 1.2 to 1.5 strokes; bright line ink under 0.2
-  # percent of the frame), fills at a third opacity, a wide faint glow
-  # (20 to 38 pixels), and about a sixth of the frame drawn at all. The
-  # first attempt came out far denser (3.5 to 6.6 strokes a cut, opaque
-  # fills, hard edges), so the style below asks for less, not more.
+  # The two retail Settings pictures set the scale, line weight and palette.
   blueprint: >-
-    A console menu's settings pane picture in the manner of the retail
-    pair, drawn like sparse 2004 vector UI art: one simple hero subject,
-    front on, built from fewer than a dozen thin strokes — its outer
-    silhouette and two or three large interior shapes, nothing more, so
-    that any straight cut through the subject crosses at most two
-    strokes. The lines read clearly: crisp bright threads of pale
-    ice-blue (about 148, 203, 247, their narrow cores may run brighter),
-    each one to two pixels wide, cleanly separated. Each stroke sits
-    inside a soft glow a few times wider than the stroke itself, fading
-    out to nothing within about ten to twenty pixels of its stroke, like
-    light through frosted glass; the glow hugs the strokes and the
-    subject's filled shapes only. The rest of the frame is pitch black
-    and shows nothing at all: no wash, no haze, no faint light. One or
-    two interior
-    shapes carry a flat smoky slate-blue fill at a third opacity, their
-    interior clearly tinted with soft edges; everything else is line
-    only. One thin leader line may run from the subject out towards a
-    frame edge. The subject spans about half the frame's height, from
-    near the top to just past the middle, and about two-thirds of its
-    width, centred; the lower half is empty; about a sixth of the frame
-    carries any ink at all. The background is plain solid black and
-    perfectly empty: no grain, no speckle, no blotches, no aura, no
-    wash, no noise, no mottling. No hatching, no rivets, vents, seams
-    or panel detail, no grid, no gradient, no gloss, no solid areas, no
-    clutter, no text, no numerals, no logo, no border.
+    Draw a 2004 console menu technical illustration in a 256 by 512 portrait
+    composition. Match Profile and Game Variants for apparent size, peak
+    brightness and blue palette on the navy menu background. Place the
+    illustration high in the frame and leave the lower 45 percent clear.
+    Model depth with thin cyan contours, a faint soft edge glow and sparse
+    fine hatching that follows the form. Shade the surfaces with translucent
+    smoky blue, leaving the background visible through the drawing. Use three
+    to five thin leader lines reaching into the side margins, ending in tiny
+    drafting glyphs such as a dotted row, a short tick scale or a small radar
+    circle. Keep the interior detail concentrated at important changes in
+    form. Avoid solid flat fills, heavy glow, decorative seams, grids over
+    the subject, lettering, branding and logos. Deliver straight-alpha RGBA
+    with zero alpha in the empty areas. Navy in the references represents
+    the menu backdrop and must remain transparent in the exported picture.
 
 jobs:
   # Icons: 40 by 40 images added to mp_games2, shaped like its image 0.
@@ -154,8 +137,8 @@ jobs:
     like: 1
     style: blueprint
     references: [{bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 1}, {bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 0}]
-    prompt: "A picture for a video settings page: a wide display screen on a slim stand — the screen as one rectangle, one inner bezel rectangle, a slim stand column, a flat base, and a single faint diagonal across the glass; no other marks on the glass. The lines must read clearly at a glance, like the references' own lines. Fewer than a dozen strokes in all, closer to a pictogram than a diagram; match the references' sparseness, line brightness, wide soft glow and translucent fills, not any extra detail."
-    review: {note: "Sits where Game Variants' picture sits. Accept only within the retail pair's measured range: bright line ink at most 0.3 percent of the frame, at most 2.2 strokes crossed by a cut through the subject, dim fills at alpha at most 140, a sixth of the frame drawn (13 to 22 percent), glow spreading at least 15 pixels (retail: 0.07 to 0.15 percent, 1.15 to 1.51 strokes, alpha 85, 15 to 20 percent, 24 to 38 pixels)."}
+    prompt: "A boxy, deep 2004-era CRT television in three-quarter view, showing its front and one side receding in depth. A bowed 4:3 glass face and the chunky rear casing define the silhouette. Fine cyan hatching shows the curve of the glass and one shaded side plane. Pick out the bezel, top and rear edges with thin cyan contours against a dark translucent casing. Leave the screen blank and keep the television unbranded."
+    review: {note: "Compare at 256 by 512 on navy, beside retail Profile and Game Variants. Match their footprint, bright cyan line weight, translucent shading and leader-line detail."}
   - id: picture-voice
     title: Voice picture
     uses: "Settings list (screen 19), Voice row's pane: settings image 1 (Game Variants' picture) -> settings image 4"
@@ -164,8 +147,8 @@ jobs:
     like: 1
     style: blueprint
     references: [{bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 1}, {bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 0}]
-    prompt: "A picture for a voice chat settings page: a headset seen from the front — one arc of headband, two round ear cups, a slim boom curving from the left cup to a small microphone capsule, and two faint widening arcs leaving the capsule; one ear cup and the headband pad carry the smoky fill, and the subject spans the upper half of the frame. Fewer than a dozen strokes in all, closer to a pictogram than a diagram; match the references' sparseness, dim line weight, wide soft glow and translucent fills, not any extra detail."
-    review: {note: "A pair with picture-video; same measured acceptance range as its review note."}
+    prompt: "An unbranded original Xbox Communicator-style single-ear wired headset in three-quarter view: one earpiece, a narrow over-head band with a small pad on the opposite end, and a slender curved boom mic. Drop a short length of thin cable from the earpiece to an inline controller pod, drawn as a small distinct solid form with translucent hatching. Keep it recognisable as early-2000s hardware."
+    review: {note: "Use the same navy comparison as picture-video. Check the distinctive single-ear profile and that the inline cable pod reads at slot size."}
 
   # Pictures: bigger, in the shape of the retail picture they replace.
   - id: skull-base-silver
