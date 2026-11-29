@@ -263,16 +263,16 @@ Each slice is one Sonnet lane, code and its tests. The ports come last.
 - A host-drawn primitive's pixels are the overlay's, so it draws only with
   the native renderer; there is no guest draw to fall back to.
 
-## Open questions
+## Decisions
 
-| # | Question | (a) | (b) |
-|---|---|---|---|
-| 1 | Where does the playback timeline live while no screen is up? | a UI primitive on a transparent screen held open for the whole film | a HUD kit element kind drawn by the host on the overlay's `Hud` slot, which breaks the HUD kit's "draws nothing itself" rule |
-| 2 | Films with no game screens (a dedicated host's film, `h2 theater play`) | keep the host page (`Theater::host_page`, a `ScreenSpec` on the window's sprite) for them | the film player installs the kit screens too, and the host page and its sprite path are deleted |
-| 3 | How the radial takes focus | the stick's direction picks a sector (Halo 3), a new raw-stick data point | Up, Down, Left, Right step round the ring through the list class's routes, no new input |
-| 4 | How the tag marks a host-drawn widget | a placeholder bitmap widget noted by its block, as `skulls_model::noted` does | a flag our inject writes in an unused widget field (**S**: a free field is found in the `wgit` layout) |
-| 5 | A table's row count | fixed at build time by `rows:`, the overflow row shows the rest | host-drawn, rows at run time from the feed |
-| 6 | Where a floating menu's world point comes from | a named point feed the feature registers (`follow:`) | the opening effect carries an object handle and the kit projects the object itself |
+| # | Question | Decision |
+|---|---|---|
+| 1 | How a new primitive such as the playback timeline is added | A UI package defines it: the engine has a small set of base draw ops and data points, and a package composes a new primitive from them, placed on a menu screen or on the HUD. No primitive is written per feature in the engine ("How to add a UI primitive"). |
+| 2 | Films with no game screens (a dedicated host's film, `h2 theater play`) | Every film plays with the game's screens: the film player installs the kit screens, and the host page and its sprite are deleted. |
+| 3 | How the radial takes focus | Up, Down, Left, Right step round the ring through the list's routes; no new input. |
+| 4 | How the tag marks a host-drawn widget | A placeholder bitmap widget noted by its block, as `skulls_model::noted` does. |
+| 5 | A table's row count | Fixed at build time by `rows:`; the overflow row shows the rest. |
+| 6 | Where a floating menu's world point comes from | A named point feed the feature registers (`follow:`). |
 
 ## Not verified
 
