@@ -136,7 +136,7 @@ With the lock clear, an
 entity runs the pending merges when `W+0x24 > 0`, then `0x0030e140` (an array made, the broadphase's `vt[+0x0c]` fills it with the proxies of the entity's key `+0x1c` when its `+0xc` is set, then the agent pass `0x003173f0` of the entity's island hears them as removed, or, with the byte `+0x40` set, the pair manager's update collects islands into a collector on the stack and the pass runs for each, clearing its `+0x90`; the array is freed),
 the world's walk `0x003180f0` (`W+0x48`, slot 2, `(entity)`), the entity's own
 `0x00315c90` (lists `+0x7c`, `+0x88`, `+0x94`, the last two through the
-subobject at `+8`), `0x0030e2c0` (the entity leaves its island's array through `0x00316000`, the island's amount falls by the body's bytes through two virtuals, an island left with no entity and a slot is closed over and destroyed, then the world's releases run) and a count fall that keeps the
+subobject at `+8`), `0x0030e2c0` (the entity leaves its island's array through `0x00316000`, the island's amount falls by the body's bytes (the body's `vt[+0x14]`, then the island's `vt[+0x10]`, `0x00315fe0`, which is inline and stops the row by name when the island's table names another function), an island left with no entity and a slot is closed over and destroyed, then the world's releases run) and a count fall that keeps the
 entity at 1 or runs its destructor. A constraint takes the island of its
 first entity (the second's when the first's `+0x24` is -1), runs the world's
 walk `0x003182b0` (`W+0x60`, slot 3) and the island's virtual `[+4]`. Both

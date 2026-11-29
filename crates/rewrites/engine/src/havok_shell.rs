@@ -93,6 +93,9 @@ pub const ONE: u32 = 0x0045_dbc0;
 /// The shell's row entry.
 pub const ENTRY: u32 = 0x001c_3d30;
 
+/// The island class's `vt[+0x10]`, which the removal calls inline: the amount `+0x14` rises by its argument.
+const ISLAND_ADJUST: u32 = 0x0031_5fe0;
+
 /// `_controlfp`'s arguments, `(new, mask)`, before and after the step.
 pub const CONTROL_BEFORE: [u32; 2] = [0x0009_001f, 0x0008_001f];
 pub const CONTROL_AFTER: [u32; 2] = [0x0009_001f, 0x000f_ffff];
@@ -213,8 +216,6 @@ pub enum Callee {
     PairMove,
     /// An island's `vt[+4]`: a constraint leaves it (thiscall island, `(constraint)`).
     ConstraintLeave,
-    /// An island's `vt[+0x10]`: its amount changes by the entity's bytes, negated (thiscall island, `(delta)`, `ret 4`).
-    IslandAdjust,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -228,7 +229,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 45] = [
+pub const CALLEES: [Declared; 44] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -283,7 +284,6 @@ pub const CALLEES: [Declared; 45] = [
     declared(0, "havok_constraint_entities", BOTH, BOTH),
     declared(0, "havok_pair_move", BOTH, BOTH),
     declared(0, "havok_constraint_leave", BOTH, BOTH),
-    declared(0, "havok_island_adjust", BOTH, BOTH),
 ];
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
@@ -1512,9 +1512,12 @@ impl Shell {
                     return Ok(self.call(Want::new(Callee::EntityBytes).ecx(body).at(target)));
                 }
                 Stage::RemoveBytes { object, island, table } => {
+                    // The island's `vt[+0x10]` (`0x315fe0`, inline): its amount `+0x14` takes the bytes off.
                     let target = m.u32(table.wrapping_add(0x10))?;
+                    assert_eq!(target, ISLAND_ADJUST, "physics.shell: an island's adjust virtual is {target:#x}, not {ISLAND_ADJUST:#x}");
+                    let amount = m.u32(island.wrapping_add(0x14))?;
+                    m.set_u32(island.wrapping_add(0x14), amount.wrapping_add(0u32.wrapping_sub(eax)))?;
                     self.stage = Stage::RemoveAdjusted { object, island };
-                    return Ok(self.call(Want::new(Callee::IslandAdjust).ecx(island).args(&[0u32.wrapping_sub(eax)]).at(target)));
                 }
                 Stage::RemoveAdjusted { object, island } => {
                     m.set_u8(island.wrapping_add(0x28), 1)?;
@@ -2744,7 +2747,7 @@ mod tests {
         let (array, vt, body) = (WORLD_OBJECT + 0x500, WORLD_OBJECT + 0x600, WORLD_OBJECT + 0x700);
         g.put_u32(island + 0x3c, array).put_u32(island + 0x40, 2).put_u32(island + 0x24, u32::MAX).put_u32(island, vt);
         g.put_u32(array, WORLD_OBJECT + 0xc00).put_u32(array + 4, WORLD_OBJECT + 0xc00);
-        g.put_u32(vt + 0x10, 0x7000_0010).put_u32(vt + 0x14, 0x7000_0014).put_u32(object + 0x3c, body).put_u32(body, vt);
+        g.put_u32(vt + 0x10, ISLAND_ADJUST).put_u32(vt + 0x14, 0x7000_0014).put_u32(object + 0x3c, body).put_u32(body, vt);
         g.put_u32(w + W_CONSTRAINTS, constraints).put_u32(w + W_CONSTRAINTS_COUNT, 1).put_u32(constraints, con);
         g.put_u32(con + 0xc, ent3).put_u16(con + 6, 1).put_u32(con, table).put_u32(table, 0x0070_0020);
         g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
@@ -2770,9 +2773,9 @@ mod tests {
                 C::PointsInit, C::PointsFree, C::Listener,
                 C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
                 C::PointsInit, C::PointsFree, C::Listener,
-                C::ArrayInit, C::ArrayFree, C::EntityBytes, C::IslandAdjust, C::Destroy, C::Listener,
+                C::ArrayInit, C::ArrayFree, C::EntityBytes, C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
-                C::ArrayInit, C::ArrayFree, C::EntityBytes, C::IslandAdjust, C::Destroy,
+                C::ArrayInit, C::ArrayFree, C::EntityBytes, C::Destroy,
             ]
         );
         assert_eq!(calls[2].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
@@ -2783,7 +2786,7 @@ mod tests {
         let listeners = of(C::Listener);
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
         assert_eq!(of(C::PointsInit)[0].args, [0x40]);
-        assert!(of(C::IslandAdjust).iter().all(|a| (a.ecx, a.target, a.args.clone()) == (Some(island), 0x7000_0010, vec![0])));
+        assert_eq!(g.u32(island + 0x14).unwrap(), 0, "the island's amount took off the bytes (none)");
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
         assert_eq!((g.u32(w + W_PENDING).unwrap(), g.u32(w + W_REMOVALS_COUNT).unwrap(), g.u32(w + W_CONSTRAINTS_COUNT).unwrap()), (0, 0, 0));
         assert_eq!((g.u16(object + 6).unwrap(), g.u16(con + 6).unwrap()), (1, 0));
@@ -3144,7 +3147,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::ConstraintLeave, C::IslandAdjust, C::EntityBytes]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::ConstraintLeave, C::EntityBytes]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");
