@@ -110,13 +110,30 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
         .collect();
     ids.sort_unstable();
     ids.dedup();
+    // What each id binds this frame: the one supply every stage shares
+    // (`native_render::screen_look::bound`), over the words the switch reads.
+    let words = engine_words(mem);
     let mut wanted: Vec<u8> = Vec::new();
     let mut engines = Vec::new();
+    let mut world_view = false;
     for id in ids {
-        let native_render::screen_look::EngineTexture::Target(target) = native_render::screen_look::engine_texture(id) else {
-            panic!("one_frame: BSP layer {layer} samples engine texture {id}, which is not a render target");
+        use native_render::screen_look::Bound;
+        let target = match native_render::screen_look::bound(id, &words) {
+            Bound::Target(t) => t,
+            Bound::Slot(address) => mem.u32(address)
+                .unwrap_or_else(|_| panic!("one_frame: BSP layer {layer} engine texture {id}: the slot word {address:#x} does not read")),
+            // The bound colour, copied before the layer's pass.
+            Bound::View => {
+                world_view = true;
+                continue;
+            }
+            other => panic!(
+                "one_frame: BSP layer {layer} samples engine texture {id}, which binds {other:?} this frame: \
+                 a layer pass is not given it"
+            ),
         };
-        let target = u8::try_from(target).expect("one_frame: engine texture target index");
+        let target = u8::try_from(target)
+            .unwrap_or_else(|_| panic!("one_frame: BSP layer {layer} engine texture {id} names no render target ({target:#x})"));
         let at = wanted.iter().position(|&w| w == target).unwrap_or_else(|| { wanted.push(target); wanted.len() - 1 });
         engines.push((id, at));
     }
@@ -130,10 +147,23 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
         slot: SlotAt { slot, view: view_index },
         stage: Box::new(LayerViewPass {
             ready: Some(ready), objects: None, texaccum: None, layer, runs: vec![LayerRun::World(parts)],
-            samples, fogs, stencil: gfx::state::StencilState::default(), copy_at: None, camera: None, token, targets, engines,
+            samples, fogs, stencil: gfx::state::StencilState::default(), copy_at: None, camera: None, token, targets, engines, world_view,
         }),
     });
     if layer == 1 {
         frames.push(FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth });
+    }
+}
+
+/// The words the engine-texture switch (`0x00019530`) reads, as the guest
+/// holds them now (`native_render::screen_look::EngineWords`).
+pub(super) fn engine_words(mem: &dyn GuestMemory) -> native_render::screen_look::EngineWords {
+    let byte = |address| mem.u8(address).is_ok_and(|b| b != 0);
+    native_render::screen_look::EngineWords {
+        light_context: mem.u32(0x0048_58c8).is_ok_and(|w| w & 0xffff != 0),
+        fog: byte(0x0048_5a76),
+        flag_485607: byte(0x0048_5607),
+        // `0x00025960`: the first live of targets `0x14` and `0x12`.
+        target_18: [0x14u32, 0x12].into_iter().find(|&t| crate::native_shadows_glue::target_header(mem, t).is_some()),
     }
 }

@@ -408,6 +408,14 @@ const RASTERIZER_SHADER: u32 = 0xd0;
 /// The rasterizer data element's bitmap datum engine texture 1 binds
 /// (`+0xc`, the datum word of the tag reference at `+8`: the vector
 /// normalization cube, `0x00019581` reads `[[0x00485a80]+0xc]`).
+/// The element's attenuation volume (`+4`), engine texture 9's bitmap
+/// (`0x00019673`) and engine texture 12's with no light context
+/// (`0x00019720`), image 0.
+pub const RASTERIZER_ATTENUATION: u32 = 4;
+/// The element's default texture (`+0x64`): what engine textures 10, 18
+/// and 27 bind when their own source is absent (`0x000196d3`,
+/// `0x000198d8`, `0x00019b29`).
+pub const RASTERIZER_DEFAULT: u32 = 0x64;
 pub const RASTERIZER_NORMALIZATION: u32 = 0xc;
 /// The element's bitmap datum engine textures 14 and 15 bind (`+0x14`,
 /// the datum word of the tag reference at `+0x10`: `0x000197e6` and

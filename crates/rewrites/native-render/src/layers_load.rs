@@ -105,8 +105,10 @@ pub struct LayerData {
 
 impl LayerData {
     /// The engine texture ids `material`'s compiled passes sample, which
-    /// the draw supplies per view as the frame graph's targets
-    /// (`fog_gpu::engine_stages`, `FogSet::supply`), ascending, once each.
+    /// the draw supplies per view (`fog_gpu::engine_stages`,
+    /// `FogSet::supply`): render targets from the frame graph, the view's
+    /// own colour (5) as a copy, and 18 and 27 as a target the frame's
+    /// words choose (`screen_look::bound`). Ascending, once each.
     pub fn engine_textures(&self, material: u16) -> Vec<u8> {
         let ids: BTreeSet<u8> = self
             .programs
@@ -233,6 +235,11 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
     // (`0x00019581`, `0x000197e6`).
     let normalization = lib.rasterizer_datum(tags::material::RASTERIZER_NORMALIZATION);
     let rasterizer = lib.rasterizer_datum(tags::material::RASTERIZER_BITMAP_14);
+    // Engine textures 9, 10 and 12 (outside a light's passes), 18 and 27:
+    // the attenuation volume and the default texture
+    // (`screen_look::bound`).
+    let attenuation = lib.rasterizer_datum(tags::material::RASTERIZER_ATTENUATION);
+    let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
     let mut resolved: HashMap<u16, Arc<Material>> = HashMap::new();
     for &m in &materials {
         let Some(&shader) = shaders.get(usize::from(m)) else {
@@ -275,6 +282,8 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             implementation: None,
             rasterizer,
             normalization,
+            attenuation,
+            default_texture,
             // The structure's draw supplies the render-target textures
             // from the frame graph (`FogSet::supply`).
             targets: true,
