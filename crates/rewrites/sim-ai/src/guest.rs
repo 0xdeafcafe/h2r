@@ -219,7 +219,72 @@ fn tables_from(bytes: &[u8]) -> FlockTables {
     t
 }
 
+/// Bytes from `heap`, 16-aligned; `heap` moves past them.
+fn bump(heap: &mut u32, len: u32) -> u32 {
+    let at = heap.next_multiple_of(16);
+    *heap = at + len;
+    at
+}
+
+fn put_u32<M: MemMut + ?Sized>(m: &mut M, at: u32, v: u32) -> Result<(), Fault> {
+    m.write_bytes(at, &v.to_le_bytes())
+}
+
+/// Makes the guest array `pool` stands for at `heap` and points the global `at` at it: the header
+/// words `datum_new` leaves, empty.
+fn lay_pool<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, heap: &mut u32, at: u32, pool: &Pool<T>) -> Result<(), Fault> {
+    let cap = pool.capacity();
+    let header = bump(heap, 0x4c);
+    let data = bump(heap, cap * T::SIZE as u32);
+    let bitmap = bump(heap, cap.div_ceil(32) * 4);
+    put_u32(m, header + 0x20, cap)?;
+    put_u32(m, header + 0x24, T::SIZE as u32)?;
+    put_u32(m, header + 0x2c, 0x6440_7440)?;
+    put_u32(m, header + 0x34, 0)?;
+    put_u32(m, header + 0x38, 0)?;
+    put_u32(m, header + 0x3c, 0)?;
+    m.write_bytes(header + 0x40, &pool.next_salt().to_le_bytes())?;
+    put_u32(m, header + 0x44, data)?;
+    put_u32(m, header + 0x48, bitmap)?;
+    put_u32(m, at, header)
+}
+
+fn lay_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, heap: &mut u32, at: u32) -> Result<(), Fault> {
+    let block = bump(heap, T::SIZE as u32);
+    put_u32(m, at, block)
+}
+
 impl Ai {
+    /// Makes every array and block the guest's allocators make, empty, from `heap` upward, and
+    /// points the globals at them: the memory a harness scatters a seeded store into
+    /// (`tests/differential/lifted.rs`). The caller maps the memory and calls
+    /// [`Self::mark_all_dirty`] before the scatter.
+    pub fn lay_out<M: MemMut + ?Sized>(&self, m: &mut M, heap: &mut u32) -> Result<(), Fault> {
+        lay_pool(m, heap, at::ACTORS, &self.actors)?;
+        lay_pool(m, heap, at::PROPS, &self.props)?;
+        lay_pool(m, heap, at::PROP_REFS, &self.prop_refs)?;
+        lay_pool(m, heap, at::TRACKS, &self.tracks)?;
+        lay_pool(m, heap, at::CLUMPS, &self.clumps)?;
+        lay_pool(m, heap, at::JOINTS, &self.joints)?;
+        lay_pool(m, heap, at::FIRING_SETS, &self.firing_sets)?;
+        lay_pool(m, heap, at::SQUADS, &self.squads)?;
+        lay_pool(m, heap, at::SQUAD_GROUPS, &self.squad_groups)?;
+        lay_pool(m, heap, at::SWARMS, &self.swarms)?;
+        lay_pool(m, heap, at::FLOCKS, &self.flocks)?;
+        lay_pool(m, heap, at::COMMAND_SCRIPTS, &self.command_scripts)?;
+        lay_pool(m, heap, at::CS_RECORDS, &self.cs_records)?;
+        lay_pool(m, heap, at::VOCALISATIONS, &self.vocalisations)?;
+        lay_block::<AiGlobals, M>(m, heap, at::GLOBALS)?;
+        lay_block::<PlayerSlots, M>(m, heap, at::PLAYER_SLOTS)?;
+        lay_block::<DialogueGlobals, M>(m, heap, at::DIALOGUE)?;
+        lay_block::<PathRefs, M>(m, heap, at::PATH_REFS)?;
+        lay_block::<SwarmGlobals, M>(m, heap, at::SWARM_GLOBALS)?;
+        lay_block::<FlockGlobals, M>(m, heap, at::FLOCK_GLOBALS)?;
+        lay_block::<ScriptGlobals, M>(m, heap, at::SCRIPT_GLOBALS)?;
+        let spawners = bump(heap, (self.swarm_spawners.len() * SwarmSpawner::SIZE) as u32);
+        put_u32(m, at::SWARM_SPAWNERS, spawners)
+    }
+
     /// Reads every array and block the guest holds into the store, replacing what the Rust side
     /// holds: the guest's writers are authoritative until a port owns them. A part the guest has
     /// not made keeps its empty form.
