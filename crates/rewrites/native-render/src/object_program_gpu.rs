@@ -27,7 +27,8 @@ use crate::object_program::{
     IMPLEMENTATIONS, ObjectInputs, ObjectPass, Row, animated_blocks, object_layer3, object_pass, object_pixel_uniforms,
     object_vertex_uniforms,
 };
-use crate::object_program::{LIGHTMAP_STREAM, object_layer_levels, object_layer_pass, object_layer_passes, texaccum_dimensions};
+use crate::object_program::{object_layer_levels, object_layer_pass, object_layer_passes, texaccum_dimensions};
+use scene_extract::layout::structure_lit::{COLOUR_STREAM, LIGHTING_STREAM, PACKED_COLOUR_STREAM};
 use crate::object_streams::{Attribute, Element, SLOT, StreamData, StreamElement, StreamFormats, declaration, gather, registers};
 use crate::object_state::{self, DrawState, EntryStates};
 use crate::objects::{ItemDraw, ItemKey, ObjectFrame};
@@ -183,13 +184,12 @@ pub struct LitPart {
     pub shader: ShaderValues,
     pub indices: Range<u32>,
     pub implementations: [Option<(usize, usize)>; IMPLEMENTATIONS],
-    /// The programs and buffers a structure-lit record's items draw with:
-    /// the same implementations compiled over the streams their draw adds
-    /// (the lighting vector and the colour), filled per item at the hook
-    /// ([`LitObjects::fill_structure_lit`]). Empty where
-    /// [`Self::implementations`] served: the base's declaration supplies
-    /// every register the program reads, so the added streams would feed
-    /// none.
+    /// The programs and buffers a structure-lit record draws with: the
+    /// implementations whose programs read the vertex colour or the
+    /// lighting vector, compiled over the streams its draw adds, gathered
+    /// per draw ([`LitObjects::fill_structure_lit`]). Empty where
+    /// [`Self::implementations`] served: the section's own streams supply
+    /// every register the program reads.
     pub structure_lit: [Option<(usize, usize)>; IMPLEMENTATIONS],
     /// How many implementations its layer-3 pass declares. A pass with one
     /// draws it whatever implementation the record picks, as the world
@@ -1780,79 +1780,62 @@ impl LitObjects {
         Ok(())
     }
 
-    /// Gathers the streams a structure-lit record's draw adds (planned
-    /// with [`PartInputs::structure_lit`]) from guest memory at the hook:
-    /// `streams` what the structure's geometry block gives the record's
-    /// element (`scene_extract::layout::structure_lit::streams`), `read`
-    /// the guest's bytes. The lighting vector stream is type `0x30`'s
-    /// packed triple; the colour stream is the compiled variant's
-    /// `D3DCOLOR` (`0x2e`), a packed `0x2f` record's three bytes
-    /// repacked into it as the vertex unit's fetch would take them. The
-    /// declaration must supply the registers the variant was compiled
-    /// for, as the PRT gather requires
-    /// ([`fill_prt`](Self::fill_prt)). The draw carries them as its
-    /// gathered stream, which the encode binds beside the section's
-    /// buffer.
+    /// Gathers the streams a structure-lit record's draw adds, for a draw
+    /// planned with [`PartInputs::structure_lit`] whose program is the
+    /// implementation's structure-lit one ([`LitPart::structure_lit`]):
+    /// `streams` what the record's lightmap placement gives its section
+    /// (`scene_extract::layout::structure_lit::streams`), `formats` the
+    /// stream format table, `read` the guest's bytes. Each register the
+    /// program reads from them is gathered from its stream as
+    /// `0x0001c8c0` declares it: the lighting vector as type `0x30`, the
+    /// colour as its own type, a `0x2f` stream's three bytes moved into
+    /// the `D3DCOLOR` the program was compiled for (the vertex unit reads
+    /// both as the same three bytes over 255 and an alpha of 1). The draw
+    /// carries them as its gathered stream, which the encode binds beside
+    /// the section's buffer. A draw whose program is the base one is left
+    /// as it is; one whose program reads a stream the placement does not
+    /// give is refused, as the game's stream setup fails for it and the
+    /// draw skips the part (`0x0004d5a5`).
     pub fn fill_structure_lit(
-        &self, index: u32, draw: &mut PlannedDraw,
-        streams: (scene_extract::layout::structure_lit::Stream, scene_extract::layout::structure_lit::Stream),
+        &self, index: u32, draw: &mut PlannedDraw, streams: scene_extract::layout::structure_lit::Streams,
         formats: &StreamFormats, read: &dyn Fn(u32, usize) -> Option<Vec<u8>>,
     ) -> Result<(), String> {
-        use scene_extract::layout::structure_lit::{LIGHTING_STREAM, colour_stride};
         let model = self.models.get(&index).ok_or("its model is not uploaded")?;
-        let input = model.programs.get(draw.program).and_then(|p| p.pass.prt.as_ref()).ok_or("its program takes no structure-lit streams")?;
+        let Some(input) = model.programs.get(draw.program).and_then(|p| p.pass.prt.as_ref()) else {
+            return Ok(());
+        };
         let count = model.buffers.get(draw.buffer).ok_or("its buffer is missing")?.vertex_count;
-        let mut all = input.streams.clone();
-        all.push(formats.elements(LIGHTING_STREAM)?);
-        all.push(formats.elements(LIGHTMAP_STREAM)?);
-        let full = declaration(&input.semantics, &all);
         let added = input.streams.len();
-        // The added registers, ascending as the declaration orders them.
-        let extra: Vec<Element> = full.iter().filter(|e| e.stream >= added).map(|e| Element { stream: 0, ..*e }).collect();
-        if extra.iter().map(|e| e.register).ne(input.registers.iter().copied()) || registers(&full) != input.provided {
-            return Err("the structure-lit streams feed other registers than the compiled variant's".into());
+        let mut all = input.streams.clone();
+        all.extend(structure_lit_streams(formats)?);
+        let full = declaration(&input.semantics, &all);
+        let extra: Vec<Element> = full.into_iter().filter(|e| e.stream >= added).collect();
+        if extra.iter().map(|e| e.register).ne(input.registers.iter().copied()) {
+            return Err("the structure-lit streams feed other registers than its program's".into());
         }
-        let per: Vec<Vec<Element>> = (added..added + 2)
-            .map(|s| full.iter().filter(|e| e.stream == s).map(|e| Element { stream: 0, ..*e }).collect())
-            .collect();
-        // Where each added register's slot sits in the interleaved vertex:
-        // (which stream, which of that stream's elements).
-        let at: Vec<(usize, usize)> = extra
-            .iter()
-            .map(|e| {
-                let s = per.iter().position(|p| p.iter().any(|x| x.register == e.register)).expect("an added register");
-                (s, per[s].iter().position(|x| x.register == e.register).expect("its element"))
-            })
-            .collect();
-        let colour = usize::try_from(colour_stride(streams.1.kind).ok_or_else(|| {
-            format!("colour stream type {:#x} is neither 0x2e nor 0x2f", streams.1.kind)
-        })?)
-        .map_err(|_| "colour stream type does not fit")?;
-        let mut gathered = Vec::with_capacity(2);
-        for (n, (stream, stride)) in [(&streams.0, 4usize), (&streams.1, colour)].into_iter().enumerate() {
-            let len = count.checked_mul(stride).filter(|&n| n <= MAX_PRT_BYTES).ok_or("its structure-lit stream is too large")?;
-            let bytes = read(stream.data.wrapping_add(stream.offset), len)
-                .filter(|b| b.len() == len)
-                .ok_or("its structure-lit stream does not read")?;
-            // A packed `0x2f` colour's three bytes (R, G, B) repack into
-            // the `D3DCOLOR` the variant compiled for (B, G, R, 255).
-            let (bytes, stride) = if n == 1 && stride == 3 {
-                (bytes.chunks_exact(3).map(|b| [b[2], b[1], b[0], 0xff]).flatten().collect::<Vec<u8>>(), 4)
-            } else {
-                (bytes, stride)
-            };
-            gathered.push(gather_prt(&per[n], &input.fetch, &bytes, stride, count)?);
-        }
-        // Interleave the streams' slots per vertex, in the registers'
-        // ascending order (the layout `attributes` describes).
-        let mut vertices = Vec::with_capacity(count * extra.len());
-        for v in 0..count {
-            for &(s, i) in &at {
-                vertices.push(gathered[s][v * per[s].len() + i]);
+        let mut gathered: Vec<Vec<u8>> = Vec::with_capacity(2);
+        for (n, (stream, name)) in [(streams.colour, "vertex colour"), (streams.lighting, "lighting vector")].into_iter().enumerate() {
+            if !extra.iter().any(|e| e.stream == added + n) {
+                gathered.push(Vec::new());
+                continue;
             }
+            let stream = stream.ok_or_else(|| format!("its program reads the {name}, which its lightmap placement does not give"))?;
+            let stride = usize::from(stream.stride);
+            let len = count.checked_mul(stride).filter(|&n| n <= MAX_PRT_BYTES).ok_or("its structure-lit stream is too large")?;
+            let bytes = read(stream.data, len).filter(|b| b.len() == len).ok_or_else(|| format!("its {name} stream does not read"))?;
+            let bytes = match (n, stream.kind, stride) {
+                (0, COLOUR_STREAM, 4) | (1, LIGHTING_STREAM, 4) => bytes,
+                // R, G, B in memory order into a `D3DCOLOR`'s B, G, R, A.
+                (0, PACKED_COLOUR_STREAM, 3) => bytes.chunks_exact(3).flat_map(|b| [b[2], b[1], b[0], 0xff]).collect(),
+                (_, kind, _) => return Err(format!("its {name} stream is type {kind:#x} with stride {stride}")),
+            };
+            gathered.push(bytes);
         }
+        let mut data: Vec<Option<StreamData<'_>>> = vec![None; added];
+        data.extend(gathered.iter().map(|b| (!b.is_empty()).then_some(StreamData { bytes: b, stride: 4 })));
+        let vertices = gather(&extra, &data, count)?;
         draw.prt = Some((
-            frame_scene::PrtStream { kind: LIGHTING_STREAM, stride: 4, data: streams.0.data, constants: Vec::new() },
+            frame_scene::PrtStream { kind: LIGHTING_STREAM, stride: 4, data: 0, constants: Vec::new() },
             Some(PrtVertices { formats: extra.iter().map(|e| e.format).collect(), vertices: Arc::new(vertices) }),
         ));
         Ok(())
@@ -2465,11 +2448,12 @@ struct PartInputs<'a> {
     /// What the part's prologue uploads from the structure's parameter
     /// block; `None` when it uploads nothing ([`uploaded`]).
     structure: Option<&'a StructureParameters>,
-    /// The record is lit by the structure (its key word's bits 18..28 are
-    /// not `0x7ff` and its implementation is not 2 or 3): its draw adds
-    /// the lighting vector and colour streams, so the item draws the
-    /// implementation's structure-lit programs and the hook gathers them
-    /// ([`LitObjects::fill_structure_lit`]).
+    /// The record is lit by its lightmap placement (its key word's bits
+    /// 18..28 are not `0x7ff` and its implementation is not 2 or 3,
+    /// `scene_extract::layout::structure_lit::adds_streams`): its draw adds
+    /// the colour and lighting vector streams, so it draws the
+    /// implementation's structure-lit program where it has one and the
+    /// caller gathers them ([`LitObjects::fill_structure_lit`]).
     structure_lit: bool,
 }
 
@@ -2653,7 +2637,10 @@ fn plan_indexed_part<'a>(
         view: pass.view.contains(&true),
         scene_copy: pass.scene_copy.contains(&true),
         default_final: pass.default_final,
-        prt: None,
+        // A structure-lit program's streams are gathered after the plan
+        // ([`LitObjects::fill_structure_lit`]); the encode refuses the draw
+        // before that.
+        prt: pass.prt.as_ref().map(|_| (frame_scene::PrtStream { kind: LIGHTING_STREAM, stride: 4, data: 0, constants: Vec::new() }, None)),
         frames,
         stipple: None,
     })
@@ -2698,8 +2685,6 @@ pub fn uniform(image: &Image) -> bool {
     first.is_some() && image.rgba.chunks_exact(4).chain(image.mips.iter().flat_map(|m| m.chunks_exact(4))).all(|t| Some(t) == first)
 }
 
-/// `streams` with a zeroed stream of type [`LIGHTMAP_STREAM`] after them
-/// (where the draw adds the lightmap coordinates), its bytes in `zeros`.
 /// `why` with the registers the declaration leaves out named by semantic
 /// (`object_streams::describe_unsupplied`) when it is a refused vertex
 /// input; any other refusal as it is.
@@ -2711,28 +2696,26 @@ fn name_unsupplied(why: String, semantics: &[u16], supplied: u16) -> String {
     if named.is_empty() { why } else { format!("{why}: {named}") }
 }
 
-fn with_lightmap_stream<'a>(
-    elements: &mut Vec<Vec<crate::object_streams::StreamElement>>,
-    data: &mut Vec<Option<StreamData<'a>>>,
-    formats: &StreamFormats,
-    zeros: &'a [u8],
-    stride: usize,
-) -> Result<(), String> {
-    elements.push(formats.elements(LIGHTMAP_STREAM)?);
-    data.push(Some(StreamData { bytes: zeros, stride }));
-    Ok(())
+/// The formats of the streams a structure-lit record's draw adds after
+/// the section's, in the order `0x0001c8c0` binds them: the vertex
+/// colour (compiled as type `0x2e`'s `D3DCOLOR`; a `0x2f` stream's three
+/// bytes are gathered into it, [`LitObjects::fill_structure_lit`]), then
+/// the lighting vector (type `0x30`, which `0x0001c9e0` declares whatever
+/// the header's own type).
+fn structure_lit_streams(formats: &StreamFormats) -> Result<[Vec<StreamElement>; 2], String> {
+    Ok([formats.elements(COLOUR_STREAM)?, formats.elements(LIGHTING_STREAM)?])
 }
 
-/// The bytes one vertex of stream type `kind` takes.
-fn stream_stride(formats: &StreamFormats, kind: u8) -> Result<usize, String> {
-    Ok(formats
-        .elements(kind)?
-        .iter()
-        .map(|e| match *e {
-            crate::object_streams::StreamElement::Skip(n) => usize::from(n),
-            crate::object_streams::StreamElement::Attribute { format, .. } => format.size(),
-        })
-        .sum())
+/// Whether a model record's layer-3 draw can draw implementation `n` of a
+/// pass declaring `declared`. The record writer stores `0x0002d000`'s
+/// class in the record word (`0x0002cf33`): for a record with a model it
+/// is 1 (lit by its lightmap placement), 2 or 3; 0 is only a record
+/// without a model (the BSP's instances) and 4 is never written. A pass
+/// declaring one implementation draws it whatever the record picks
+/// ([`part_implementation`]). An implementation it cannot draw that does
+/// not build is not a gap, so it is neither logged nor required.
+pub fn model_draws_implementation(n: usize, declared: usize) -> bool {
+    declared == 1 || matches!(n, 1..=3)
 }
 
 /// One mode section as the lit build reads it: its index (the render
@@ -2907,10 +2890,10 @@ pub type StageSource<'s> = dyn FnMut(usize, map::TagId, u32) -> Option<Image> + 
 /// its layer-3 pass (the record picks one, `0x0004cc70`) compiled for
 /// every section it is in, through the declaration the game would build
 /// there (with `engine`'s textures for the stages that sample the
-/// normalization cube or the lightmap; one sampling the lightmap reads
-/// the coordinates the draw adds as zeros, `engine.lightmap` being
-/// uniform); an implementation that fails anywhere is left out. A
-/// material
+/// normalization cube or the lightmap, `engine.lightmap` being uniform),
+/// and where the section's streams leave its inputs out, over the
+/// streams a structure-lit record's draw adds ([`LitPart::structure_lit`]);
+/// an implementation that fails anywhere is left out. A material
 /// none of whose implementations compiles is refused, with the reasons;
 /// one in no drawn section is neither taken nor refused. Each part
 /// independently matches the implementation in its sorted dispatch.
@@ -2993,20 +2976,23 @@ pub fn lit_model(
             }
         }
         let mut per: Vec<[Option<(LitProgramInput, usize)>; IMPLEMENTATIONS]> = (0..secs.len()).map(|_| Default::default()).collect();
+        // The structure-lit programs ([`LitPart::structure_lit`]), where
+        // the section's own streams leave an implementation's inputs out.
+        let mut lit_per: Vec<[Option<(LitProgramInput, usize)>; IMPLEMENTATIONS]> = (0..secs.len()).map(|_| Default::default()).collect();
         let mut mask = 0u8;
         let mut reasons = Vec::new();
         for imp in pass.implementations.iter().filter(|i| i.index < IMPLEMENTATIONS) {
             let n = imp.index;
             // Buffers made for an implementation that fails later stay
             // unused.
-            let samples_lightmap = engine.lightmap.is_some()
-                && imp.textures.iter().flatten().any(|t| t.source == tags::material::TextureSource::Lightmap);
             // `structure_lit`: the streams a structure-lit record's draw
-            // adds after the section's own (`0x0004d2e4`..`0x0004d362`),
-            // the lighting vector (type `0x30`, semantic 8) and the colour
-            // (type `0x2e`, semantic 14), which the hook gathers per draw
-            // ([`LitObjects::fill_structure_lit`]) as the PRT stream is
-            // gathered. The buffer stays the section's registers alone.
+            // adds after the section's own (`0x0004d2e4`..`0x0004d362`,
+            // `scene_extract::layout::structure_lit`), the vertex colour
+            // (type `0x2e`, semantic 14) and the lighting vector (type
+            // `0x30`, semantic 8), which the plan gathers per draw from the
+            // record's lightmap placement
+            // ([`LitObjects::fill_structure_lit`]). The buffer stays the
+            // section's registers alone.
             let mut compile = |structure_lit: bool| -> Result<Vec<(LitProgramInput, usize)>, String> {
                 let resolved = instance_states(imp, &lit.material.inputs)?;
                 let imp = resolved.as_ref();
@@ -3019,29 +3005,20 @@ pub fn lit_model(
                         .map(|t| t.map_or(Ok(Vec::new()), |(kind, _)| formats.elements(kind)))
                         .collect::<Result<Vec<_>, _>>()?;
                     let mut streams = own.clone();
-                    let stride = if samples_lightmap && !structure_lit { stream_stride(formats, LIGHTMAP_STREAM)? } else { 0 };
-                    let zeros = vec![0u8; stride * s.vertex_count];
-                    let mut data: Vec<Option<StreamData<'_>>> = s.streams.iter().map(|t| t.map(|(_, d)| d)).collect();
-                    if samples_lightmap && !structure_lit {
-                        with_lightmap_stream(&mut streams, &mut data, formats, &zeros, stride)?;
-                    }
+                    let data: Vec<Option<StreamData<'_>>> = s.streams.iter().map(|t| t.map(|(_, d)| d)).collect();
                     if structure_lit {
-                        streams.push(formats.elements(scene_extract::layout::structure_lit::LIGHTING_STREAM)?);
-                        // The colour stream's type is `LIGHTMAP_STREAM`'s
-                        // (`0x2e`, a `D3DCOLOR`, semantic 14): a packed
-                        // `0x2f` record repacks into it as it is gathered.
-                        streams.push(formats.elements(LIGHTMAP_STREAM)?);
+                        streams.extend(structure_lit_streams(formats)?);
                     }
                     let (microcode, semantics) = vertex(vs, s.geometry, s.influences).map_err(|e| format!("section {}: {e}", s.index))?;
                     let full = declaration(&semantics, &streams);
                     let decl: Vec<Element> = full.iter().filter(|e| e.stream < own.len()).cloned().collect();
-                    let compiled = object_pass(pass.pass, imp, &lit.properties, &microcode, registers(&full), input_fetch(&full), engine.lightmap.is_some())
+                    let mut compiled = object_pass(pass.pass, imp, &lit.properties, &microcode, registers(&full), input_fetch(&full), engine.lightmap.is_some())
                         .map_err(|e| format!("section {} implementation {n}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
                     if structure_lit {
                         compiled.prt = Some(PrtInput {
                             semantics: semantics.clone(),
-                            streams: own,
-                            registers: full.iter().filter(|e| e.stream >= s.streams.len()).map(|e| e.register).collect(),
+                            streams: own.clone(),
+                            registers: full.iter().filter(|e| e.stream >= own.len()).map(|e| e.register).collect(),
                             provided: registers(&full),
                             fetch: input_fetch(&full),
                             last_constant: None,
@@ -3100,7 +3077,6 @@ pub fn lit_model(
                 }
                 Ok(got)
             };
-            let mut lit_per: Vec<[Option<(LitProgramInput, usize)>; IMPLEMENTATIONS]> = (0..secs.len()).map(|_| Default::default()).collect();
             match compile(false) {
                 Ok(got) => {
                     mask |= 1 << n;
@@ -3110,11 +3086,10 @@ pub fn lit_model(
                 }
                 // The base refused: an implementation whose programs read
                 // the registers only a structure-lit record's draw supplies
-                // still compiles over the streams that draw adds, for the
-                // records that are structure-lit. A record that is not
-                // keeps the guest's draw, which the game's own stream
-                // setup fails for (`0x0004d5a5`), so it draws nothing
-                // either way.
+                // compiles over the streams that draw adds, for the records
+                // that are structure-lit. A record that is not draws
+                // nothing with it, as the game's stream setup fails for it
+                // (`0x0004d5a5`).
                 Err(e) => match compile(true) {
                     Ok(got) => {
                         mask |= 1 << n;
@@ -3126,8 +3101,9 @@ pub fn lit_model(
                 },
             }
         }
+        let declared = pass.implementations.len();
         for (n, e) in &reasons {
-            if mask != 0 {
+            if mask != 0 && model_draws_implementation(*n, declared) {
                 out.implementation_refused.push((m, *n, e.clone()));
             }
         }
@@ -3545,10 +3521,10 @@ mod tests {
     /// the lightmap stream's type a 2-float coordinate (semantic 7).
     fn formats() -> StreamFormats {
         let size = crate::object_streams::STREAM_FORMAT_SIZE;
-        let mut t = vec![0u8; (usize::from(LIGHTMAP_STREAM) + 1) * size];
+        let mut t = vec![0u8; (usize::from(COLOUR_STREAM) + 1) * size];
         t[size..size + 8].copy_from_slice(&[1, 0, 2, 3, 1, 2, 2, 0xff]);
-        let l = usize::from(LIGHTMAP_STREAM) * size;
-        t[l..l + 4].copy_from_slice(&[LIGHTMAP_STREAM, 7, 1, 0xff]);
+        let l = usize::from(COLOUR_STREAM) * size;
+        t[l..l + 4].copy_from_slice(&[COLOUR_STREAM, 7, 1, 0xff]);
         StreamFormats::from_bytes(&t)
     }
 
@@ -3565,8 +3541,14 @@ mod tests {
         assert!(!uniform(&Image::from_rgba(0, 0, Vec::new(), Vec::new())));
     }
 
+    /// An implementation sampling the lightmap binds the object's (the
+    /// globals' uniform default, which an object's draw binds). Its vertex
+    /// colour (semantic 14) is the structure's, which only a structure-lit
+    /// record's draw adds: the base refuses it and the structure-lit
+    /// program takes it, over the section's own buffer (no stream is made
+    /// up for it).
     #[test]
-    fn an_implementation_sampling_the_lightmap_gets_the_objects_lightmap_and_zeroed_coordinates() {
+    fn an_implementation_sampling_the_lightmap_gets_the_objects_lightmap_and_the_structures_colour() {
         use crate::object_program::tests::{lit, rigid_program};
         let mut bytes = Vec::new();
         for k in 0..3 {
@@ -3597,14 +3579,14 @@ mod tests {
         imp.pixel_shader = shaders::PixelShaderDef { texture_modes: 1 << 15, ..Default::default() }.to_bytes();
         let mut materials = HashMap::new();
         materials.insert(0, LitMaterial { material: material(vec![imp]), shader: ShaderValues::default(), properties: Vec::new() });
-        // v1 reads semantic 7: the lightmap coordinates the draw adds.
-        let mut vertex = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((rigid_program(), vec![0u16, 7, 2]));
+        // v2 reads semantic 14 into the diffuse: the vertex colour.
+        let mut vertex = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((rigid_program(), vec![0u16, 3, 14]));
         let mut image = |_: usize, _: map::TagId, _: u32| -> Option<Image> { None };
         let grey = Image::solid([128, 128, 128, 255]);
         let without = lit_model(
             std::slice::from_ref(&section),
             &materials,
-            &formats(),
+            &structure_formats(),
             &EngineStages::default(),
             &mut vertex,
             &mut image,
@@ -3612,12 +3594,15 @@ mod tests {
         assert!(without.taken.is_empty());
         assert!(without.refused[0].1.contains("samples the lightmap"), "{:?}", without.refused);
         let engine = EngineStages { normalization: false, lightmap: Some(grey.clone()), texaccum: false, view: false, scene_copy: false };
-        let with = lit_model(&[section], &materials, &formats(), &engine, &mut vertex, &mut image);
+        let with = lit_model(&[section], &materials, &structure_formats(), &engine, &mut vertex, &mut image);
         assert_eq!(with.taken, vec![0], "{:?}", with.refused);
-        assert_eq!(with.input.programs[0].images[3], Some(grey), "stage 3 binds the object's lightmap");
-        let b = &with.input.buffers[0];
-        assert_eq!(b.registers, vec![0, 1, 2]);
-        assert_eq!(b.decoded(0, 1), [0.0, 0.0, 0.0, 1.0], "v1, the lightmap coordinates, zero");
+        let p = &with.input.parts[0];
+        assert!(p.implementations[0].is_none(), "no stream of the section gives the colour");
+        let (program, buffer) = p.structure_lit[0].expect("the structure-lit program");
+        assert_eq!(with.input.programs[program].images[3], Some(grey), "stage 3 binds the object's lightmap");
+        assert_eq!(with.input.programs[program].pass.prt.as_ref().map(|v| v.registers.clone()), Some(vec![2]));
+        let b = &with.input.buffers[buffer];
+        assert_eq!(b.registers, vec![0, 1], "the section's registers alone");
         assert_eq!(b.decoded(1, 0), [1.0, 0.0, 0.0, 1.0], "vertex 1's position from the section");
     }
 
@@ -3819,13 +3804,6 @@ mod tests {
     }
 
     fn part(section: u16, part: u8, implementations: [Option<(usize, usize)>; IMPLEMENTATIONS]) -> LitPart {
-        Self::part_with(section, part, implementations, [None; IMPLEMENTATIONS])
-    }
-
-    fn part_with(
-        section: u16, part: u8, implementations: [Option<(usize, usize)>; IMPLEMENTATIONS],
-        structure_lit: [Option<(usize, usize)>; IMPLEMENTATIONS],
-    ) -> LitPart {
         LitPart {
             section,
             part,
@@ -3834,7 +3812,7 @@ mod tests {
             shader: ShaderValues::default(),
             indices: u32::from(part) * 3..u32::from(part) * 3 + 3,
             implementations,
-            structure_lit,
+            structure_lit: [None; IMPLEMENTATIONS],
             declared: implementations.iter().flatten().count(),
             subparts: None,
             listed: None,
@@ -4616,8 +4594,8 @@ mod tests {
         let base = formats();
         let mut t = vec![0u8; (usize::from(PRT_STREAM) + 1) * size];
         t[size..size + 8].copy_from_slice(&[1, 0, 2, 3, 1, 2, 2, 0xff]);
-        let l = usize::from(LIGHTMAP_STREAM) * size;
-        t[l..l + 4].copy_from_slice(&[LIGHTMAP_STREAM, 7, 1, 0xff]);
+        let l = usize::from(COLOUR_STREAM) * size;
+        t[l..l + 4].copy_from_slice(&[COLOUR_STREAM, 7, 1, 0xff]);
         let p = usize::from(PRT_STREAM) * size;
         t[p..p + 6].copy_from_slice(&[PRT_STREAM, 2, 14, 0xfe, 4, 0xff]);
         let f = StreamFormats::from_bytes(&t);
@@ -4756,46 +4734,51 @@ mod tests {
         assert!(plan(&short).unwrap_err().to_string().contains("c[70]"));
     }
 
-    /// The formats with the streams a structure-lit record's draw adds:
-    /// the colour (`0x2e`'s type, the synthetic table's semantic 7, a
-    /// `D3DCOLOR`) and the lighting vector (type `0x30`, semantic 8, a
-    /// normalised 11:11:10 packed triple).
+    /// [`formats`]' type 1 with the streams a structure-lit record's draw
+    /// adds, as the disc's table holds them (`0x0043f408`): `0x2e` the
+    /// vertex colour (semantic 14, a `D3DCOLOR`), `0x30` the lighting
+    /// vector (semantic 8, a normalised 11:11:10 triple).
     fn structure_formats() -> StreamFormats {
-        use scene_extract::layout::structure_lit::LIGHTING_STREAM;
         let size = crate::object_streams::STREAM_FORMAT_SIZE;
         let mut t = vec![0u8; (usize::from(LIGHTING_STREAM) + 1) * size];
         t[size..size + 8].copy_from_slice(&[1, 0, 2, 3, 1, 2, 2, 0xff]);
-        let l = usize::from(LIGHTMAP_STREAM) * size;
-        t[l..l + 4].copy_from_slice(&[LIGHTMAP_STREAM, 7, 17, 0xff]);
+        let l = usize::from(COLOUR_STREAM) * size;
+        t[l..l + 4].copy_from_slice(&[COLOUR_STREAM, 14, 17, 0xff]);
         let v = usize::from(LIGHTING_STREAM) * size;
         t[v..v + 4].copy_from_slice(&[LIGHTING_STREAM, 8, 16, 0xff]);
         StreamFormats::from_bytes(&t)
     }
 
-    /// A `lightmap_pervertex`-shaped program over a rigid section: the
-    /// position and normal from the section's own streams, the vertex
-    /// colour (`v2`) and the lighting vector (`v3`) into the diffuse.
+    /// Shaped like a `lightmap_pervertex` rigid program: the position and
+    /// the coordinate from the section's own streams, the vertex colour
+    /// (`v2`) and the lighting vector (`v3`) into the diffuse.
     fn structure_lit_program() -> Vec<u8> {
         use shaders::vsh::encode::{Inst, Operand as O, program};
         use shaders::vsh::{MacOp, OutReg};
+        let r = |n| O::r(n);
         program(&[
-            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(0)), None).to_out(false, OutReg::Pos, 0xf),
-            Inst::mac(MacOp::Dp3, Some(O::v(2)), Some(O::c(18)), None).to_temp(2, 0xf),
-            Inst::mac(MacOp::Mad, Some(O::v(3)), Some(O::c(19)), Some(O::r(2))).to_out(false, OutReg::D0, 0xf),
-            Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
+            Inst::mac(MacOp::Mul, Some(O::v(0)), Some(O::c(170)), None).to_temp(0, 0xf),
+            Inst::mac(MacOp::Add, Some(r(0)), None, Some(O::c(171))).to_temp(0, 0xf),
+            Inst::mac(MacOp::Dp4, Some(r(0)), Some(O::c(50)), None).to_temp(1, 8),
+            Inst::mac(MacOp::Dp4, Some(r(0)), Some(O::c(51)), None).to_temp(1, 4),
+            Inst::mac(MacOp::Dp4, Some(r(0)), Some(O::c(52)), None).to_temp(1, 2),
+            Inst::mac(MacOp::Mov, Some(O::c(170)), None, None).to_temp(1, 1),
+            Inst::mac(MacOp::Dp4, Some(r(1)), Some(O::c(0)), None).to_out(false, OutReg::Pos, 8),
+            Inst::mac(MacOp::Dp4, Some(r(1)), Some(O::c(1)), None).to_out(false, OutReg::Pos, 4),
+            Inst::mac(MacOp::Dp4, Some(r(1)), Some(O::c(2)), None).to_out(false, OutReg::Pos, 2),
+            Inst::mac(MacOp::Dp4, Some(r(1)), Some(O::c(3)), None).to_out(false, OutReg::Pos, 1),
+            Inst::mac(MacOp::Mad, Some(O::v(1)), Some(O::c(172).swz("xyxy")), Some(O::c(172).swz("zwzw")))
+                .to_out(false, OutReg::T(0), 0xf),
+            Inst::mac(MacOp::Mov, Some(O::v(2)), None, None).to_temp(2, 0xf),
+            Inst::mac(MacOp::Mad, Some(O::v(3)), Some(O::c(18)), Some(r(2))).to_out(false, OutReg::D0, 0xf),
         ])
     }
 
-    /// A classification that reads the registers only a structure-lit
-    /// record's draw supplies (semantics 7 and 8 in the synthetic table,
-    /// the colour and the lighting vector) builds as the streams that draw
-    /// adds: the part keeps the implementation for structure-lit items
-    /// alone, its program carrying the added registers for the hook to
-    /// gather, over the section's own buffer.
-    #[test]
-    fn layer_3_compiles_a_structure_lit_variant_over_the_streams_the_draw_adds() {
+    /// A layer-3 material whose one implementation's program is
+    /// [`structure_lit_program`] with `semantics`, over one section of
+    /// three vertices.
+    fn structure_lit_build(semantics: Vec<u16>) -> LitBuild {
         use crate::object_program::tests::lit;
-        use tags::material::{ResolvedLayer, ResolvedPass};
         let mut bytes = Vec::new();
         for k in 0..3 {
             for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
@@ -4814,162 +4797,128 @@ mod tests {
             listed: HashMap::new(),
         };
         let mut opaque = lit();
+        opaque.index = 1;
         opaque.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
-        let material = tags::material::Material {
-            shader: map::TagId(0xe000_0010),
-            template: map::TagId(0xe000_0011),
-            inputs: Default::default(),
-            layers: vec![ResolvedLayer {
-                lod: 0,
-                layer: crate::look::LIGHTMAP_LAYER,
-                passes: vec![ResolvedPass { index: 0, pass: map::TagId(0xe000_0001), implementations: vec![opaque] }],
-            }],
-        };
         let mut materials = HashMap::new();
-        materials.insert(0, LitMaterial { material, shader: ShaderValues::default(), properties: Vec::new() });
+        materials.insert(0, LitMaterial { material: material(vec![opaque]), shader: ShaderValues::default(), properties: Vec::new() });
         let code = structure_lit_program();
-        let mut vertex = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((code.clone(), vec![0u16, 2, 7, 8]));
+        let mut vertex = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((code.clone(), semantics.clone()));
         let mut image = |_: usize, _: map::TagId, _: u32| -> Option<Image> { None };
-        let build = lit_model(std::slice::from_ref(&section), &materials, &structure_formats(), &EngineStages::default(), &mut vertex, &mut image);
+        lit_model(std::slice::from_ref(&section), &materials, &structure_formats(), &EngineStages::default(), &mut vertex, &mut image)
+    }
+
+    /// A classification reading the vertex colour and the lighting vector
+    /// (`lightmap_pervertex`: semantics 14 and 8, which only a
+    /// structure-lit record's draw gives) builds over the streams that draw
+    /// adds: the part keeps the implementation for structure-lit records
+    /// alone, its program naming the added registers, over the section's
+    /// own buffer. A per-pixel classification (semantic 9, the lightmap
+    /// coordinate, which no stream of a model draw gives) stays refused, as
+    /// the game's stream setup fails for it.
+    #[test]
+    fn layer_3_compiles_a_structure_lit_program_over_the_streams_the_draw_adds() {
+        let build = structure_lit_build(vec![0, 3, 14, 8]);
         assert_eq!(build.taken, vec![0], "{:?}", build.refused);
         assert!(build.implementation_refused.is_empty(), "{:?}", build.implementation_refused);
         let p = &build.input.parts[0];
-        assert!(p.implementations[0].is_none(), "the section's own streams leave v2 and v3 unsupplied");
-        let (program, buffer) = p.structure_lit[0].expect("the structure-lit variant");
+        assert!(p.implementations[1].is_none(), "the section's own streams leave v2 and v3 unsupplied");
+        let (program, buffer) = p.structure_lit[1].expect("the structure-lit program");
         assert_eq!(buffer, 0, "over the section's own buffer");
         assert_eq!(build.input.buffers[0].registers, [0, 1], "the section's registers alone");
         let variant = build.input.programs[program].pass.prt.as_ref().expect("the added registers");
-        assert_eq!(variant.registers, [2, 3], "the colour then the lighting vector, ascending");
+        assert_eq!(variant.registers, [2, 3], "the colour and the lighting vector, by register");
         assert_eq!(variant.provided & 0b1111, 0b1111);
         assert_eq!(variant.last_constant, None);
         assert!(build.input.valid_draw_references());
-        // A per-pixel classification (a lightmap coordinate the draw adds
-        // no stream for) stays refused: the game's own stream setup fails
-        // for it, so the part draws nothing either way.
-        let mut pixel = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((code.clone(), vec![0u16, 2, 7, 9]));
-        let build = lit_model(std::slice::from_ref(&section), &materials, &structure_formats(), &mut pixel, &mut image);
+        let build = structure_lit_build(vec![0, 3, 14, 9]);
         assert_eq!(build.refused.len(), 1, "{:?}", build.refused);
-        assert!(build.refused[0].1.contains("semantic 9"), "{}", build.refused[0].1);
+        assert!(build.refused[0].1.contains("lightmap coordinate"), "{}", build.refused[0].1);
     }
 
-    /// A structure-lit item draws the variant and gathers its streams
-    /// from guest memory as the draw adds them: the lighting vector's
-    /// packed words and the colour's `D3DCOLOR`, a packed `0x2f` record
-    /// repacked into it. An item that is not structure-lit has nothing to
-    /// draw: the game's own stream setup fails for it.
+    /// Only the structure-lit record draws the structure-lit program; a
+    /// record that is not has no implementation to draw, as the game's
+    /// stream setup fails for it.
     #[test]
-    fn a_structure_lit_item_draws_its_variant_and_gathers_its_streams() {
-        use scene_extract::layout::structure_lit::{LIGHTING_STREAM, Stream};
-        let Ok(ctx) = gfx::GfxContext::headless() else { return };
-        let mut bytes = Vec::new();
-        for k in 0..3 {
-            for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
-                bytes.extend(v.to_le_bytes());
-            }
-        }
-        let section = LitSection {
-            index: 4,
-            geometry: 0,
-            influences: 0,
-            decompression: [[1.0; 4]; 3],
-            streams: vec![Some((1, StreamData { bytes: &bytes, stride: 32 }))],
-            vertex_count: 3,
-            parts: vec![(0, 0, vec![[0, 1, 2]])],
-            subparts: HashMap::new(),
-            listed: HashMap::new(),
-        };
-        let mut opaque = crate::object_program::tests::lit();
-        opaque.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
-        let material = tags::material::Material {
-            shader: map::TagId(0xe000_0010),
-            template: map::TagId(0xe000_0011),
-            inputs: Default::default(),
-            layers: vec![tags::material::ResolvedLayer {
-                lod: 0,
-                layer: crate::look::LIGHTMAP_LAYER,
-                passes: vec![tags::material::ResolvedPass { index: 0, pass: map::TagId(0xe000_0001), implementations: vec![opaque] }],
-            }],
-        };
-        let mut materials = HashMap::new();
-        materials.insert(0, LitMaterial { material, shader: ShaderValues::default(), properties: Vec::new() });
-        let code = structure_lit_program();
-        let mut vertex = |_: map::TagId, _: u16, _: u8| Ok::<_, String>((code.clone(), vec![0u16, 2, 7, 8]));
-        let mut image = |_: usize, _: map::TagId, _: u32| -> Option<Image> { None };
-        let built = lit_model(std::slice::from_ref(&section), &materials, &structure_formats(), &EngineStages::default(), &mut vertex, &mut image);
-        let pass_of = |i: usize| built.input.programs.get(i).map(|p| (&p.pass, None));
-        let inputs = |structure_lit: bool| PartInputs { structure_lit, ..PartInputs::of(&frame()) };
-        let item = ItemKey { shader: 0xe000_0010, ..key(4, 0, 0) };
-        let plain = plan_indexed_part(&built.input.parts, Some(0), &pass_of, inputs(false), &item, &[[1.0; 4]; 3], &entry(), false);
-        assert!(plain.unwrap_err().contains("no implementation"), "the section's own streams supply neither register");
-        let mut draw = plan_indexed_part(&built.input.parts, Some(0), &pass_of, inputs(true), &item, &[[1.0; 4]; 3], &entry(), false).unwrap();
-        let (program, _) = built.input.parts[0].structure_lit[0].unwrap();
-        assert_eq!(draw.program, program, "the structure-lit variant");
+    fn a_structure_lit_record_picks_the_structure_lit_program() {
+        let mut p = part(4, 0, [None, None, Some((5, 0)), None, None]);
+        p.declared = 3;
+        p.structure_lit[1] = Some((6, 0));
+        assert_eq!(part_implementation(&p, 1, true), Ok((6, 0)));
+        assert!(part_implementation(&p, 1, false).unwrap_err().contains("no implementation 1"));
+        assert_eq!(part_implementation(&p, 2, true), Ok((5, 0)), "a base program serves either");
+        assert_eq!(part_implementation(&p, 2, false), Ok((5, 0)));
+    }
 
+    /// The streams a structure-lit draw gathers, by register as the
+    /// program reads them: the colour's `D3DCOLOR`s (a `0x2f` stream's three
+    /// bytes moved into one), the lighting vector's packed words, each from
+    /// the address its placement gives. A stream the program reads that the
+    /// placement does not give, one that does not read and one of another
+    /// type refuse the draw by name.
+    #[test]
+    fn a_structure_lit_draw_gathers_its_placements_streams() {
+        use scene_extract::layout::structure_lit::{Stream, Streams};
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let built = structure_lit_build(vec![0, 3, 14, 8]);
+        let pass_of = |i: usize| built.input.programs.get(i).map(|p| (&p.pass, None));
+        let inputs = PartInputs { structure_lit: true, ..PartInputs::of(&frame()) };
+        let item = ItemKey { shader: 0xe000_0010, ..key(4, 0, 1) };
+        let mut draw = plan_indexed_part(&built.input.parts, Some(0), &pass_of, inputs, &item, &[[1.0; 4]; 3], &entry(), false).unwrap();
+        assert_eq!(Some((draw.program, draw.buffer)), built.input.parts[0].structure_lit[1]);
         let mut objects = LitObjects::new(&ctx.device);
         assert!(objects.add_model(&ctx.device, &ctx.queue, 7, built.input));
-        // Guest memory: the lighting vector's three packed words, the
-        // colour as three `D3DCOLOR`s, then a packed `0x2f` triple.
         let mut ram: HashMap<u32, u8> = HashMap::new();
-        let put = |ram: &mut HashMap<u32, u8>, at: u32, bytes: &[u8]| {
+        let mut put = |at: u32, bytes: &[u8]| {
             for (k, b) in bytes.iter().enumerate() {
                 ram.insert(at + k as u32, *b);
             }
         };
         let lighting_at = 0x8000_1000;
-        let packed = [0x1234_5678u32, 0x0fed_cba9, 0x7654_3210];
-        for (n, w) in packed.iter().enumerate() {
-            put(&mut ram, lighting_at + 4 * n as u32, &w.to_le_bytes());
+        let words = [0x1234_5678u32, 0x0fed_cba9, 0x7654_3210];
+        for (n, w) in words.iter().enumerate() {
+            put(lighting_at + 4 * n as u32, &w.to_le_bytes());
         }
         let colour_at = 0x8000_2000;
-        put(&mut ram, colour_at, &[10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]);
+        put(colour_at, &[10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]);
         let packed_at = 0x8000_3000;
-        put(&mut ram, packed_at, &[1, 2, 3, 4, 5, 6, 7, 8, 9]);
-        let read = |at: u32, len: usize| -> Option<Vec<u8>> {
-            Some((0..len).map(|k| *ram.get(&(at + k as u32))?).collect())
-        };
+        put(packed_at, &[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let read = |at: u32, len: usize| -> Option<Vec<u8>> { (0..len).map(|k| ram.get(&(at + k as u32)).copied()).collect() };
         let formats = structure_formats();
-        let streams = (
-            Stream { kind: LIGHTING_STREAM, data: lighting_at, offset: 0 },
-            Stream { kind: LIGHTMAP_STREAM, data: colour_at, offset: 0 },
-        );
-        objects.fill_structure_lit(7, &mut draw, streams, &formats, &read).unwrap();
+        let lighting = Some(Stream { kind: LIGHTING_STREAM, stride: 4, data: lighting_at });
+        let colour = Some(Stream { kind: COLOUR_STREAM, stride: 4, data: colour_at });
+        objects.fill_structure_lit(7, &mut draw, Streams { colour, lighting }, &formats, &read).unwrap();
         let (_, gathered) = draw.prt.as_ref().expect("the gathered streams");
+        let gathered = gathered.as_ref().expect("gathered");
         assert_eq!(gathered.formats, [Attribute::Colour, Attribute::NormPacked3]);
-        assert_eq!(gathered.vertices.len(), 6, "two registers x three vertices");
-        assert_eq!(&gathered.vertices[0][..4], &[10, 20, 30, 40], "the colour's D3DCOLOR");
-        assert_eq!(&gathered.vertices[2][..4], &[70, 80, 90, 100]);
-        assert_eq!(&gathered.vertices[1][..4], &packed[0].to_le_bytes(), "the lighting vector's packed word");
-        assert_eq!(&gathered.vertices[3][..4], &packed[1].to_le_bytes());
-        // A packed colour repacks into the D3DCOLOR, its bytes reversed.
-        let mut packed_draw = draw.clone();
-        let streams = (
-            Stream { kind: LIGHTING_STREAM, data: lighting_at, offset: 0 },
-            Stream { kind: 0x2f, data: packed_at, offset: 0 },
-        );
-        objects.fill_structure_lit(7, &mut packed_draw, streams, &formats, &read).unwrap();
-        let (_, gathered) = packed_draw.prt.as_ref().unwrap();
-        assert_eq!(&gathered.vertices[0][..4], &[3, 2, 1, 255], "the packed triple as a D3DCOLOR");
-        // An offset into the stream and one that does not read refuse.
-        let mut offset = draw.clone();
-        let streams = (
-            Stream { kind: LIGHTING_STREAM, data: lighting_at, offset: 8 },
-            Stream { kind: LIGHTMAP_STREAM, data: colour_at, offset: 4 },
-        );
-        objects.fill_structure_lit(7, &mut offset, streams, &formats, &read).unwrap();
-        let (_, gathered) = offset.prt.as_ref().unwrap();
-        assert_eq!(&gathered.vertices[1][..4], &packed[2].to_le_bytes(), "the third word, 8 bytes in");
-        let mut unreadable = draw.clone();
-        let streams = (
-            Stream { kind: LIGHTING_STREAM, data: 0x9000_0000, offset: 0 },
-            Stream { kind: LIGHTMAP_STREAM, data: colour_at, offset: 0 },
-        );
-        assert!(objects.fill_structure_lit(7, &mut unreadable, streams, &formats, &read).unwrap_err().contains("does not read"));
-        let mut unknown = draw.clone();
-        let streams = (
-            Stream { kind: LIGHTING_STREAM, data: lighting_at, offset: 0 },
-            Stream { kind: 0x1e, data: colour_at, offset: 0 },
-        );
-        assert!(objects.fill_structure_lit(7, &mut unknown, streams, &formats, &read).unwrap_err().contains("0x1e"));
+        assert_eq!(gathered.vertices.len(), 6, "two registers, three vertices");
+        assert_eq!(&gathered.vertices[0][..4], &[10, 20, 30, 40], "v2, the colour's D3DCOLOR");
+        assert_eq!(&gathered.vertices[2][..4], &[50, 60, 70, 80]);
+        assert_eq!(&gathered.vertices[1][..4], &words[0].to_le_bytes(), "v3, the lighting vector's word");
+        assert_eq!(&gathered.vertices[5][..4], &words[2].to_le_bytes());
+        let mut packed = draw.clone();
+        let three = Some(Stream { kind: PACKED_COLOUR_STREAM, stride: 3, data: packed_at });
+        objects.fill_structure_lit(7, &mut packed, Streams { colour: three, lighting }, &formats, &read).unwrap();
+        let gathered = packed.prt.as_ref().and_then(|(_, v)| v.as_ref()).unwrap();
+        assert_eq!(&gathered.vertices[0][..4], &[3, 2, 1, 255], "R, G, B as a D3DCOLOR's B, G, R, A");
+        assert_eq!(&gathered.vertices[2][..4], &[6, 5, 4, 255]);
+        let mut missing = draw.clone();
+        let why = objects.fill_structure_lit(7, &mut missing, Streams { colour: None, lighting }, &formats, &read).unwrap_err();
+        assert!(why.contains("vertex colour"), "{why}");
+        let unread = Some(Stream { kind: LIGHTING_STREAM, stride: 4, data: 0x9000_0000 });
+        let why = objects.fill_structure_lit(7, &mut missing, Streams { colour, lighting: unread }, &formats, &read).unwrap_err();
+        assert!(why.contains("does not read"), "{why}");
+        let other = Some(Stream { kind: 0x1f, stride: 4, data: colour_at });
+        let why = objects.fill_structure_lit(7, &mut missing, Streams { colour: other, lighting }, &formats, &read).unwrap_err();
+        assert!(why.contains("0x1f"), "{why}");
+    }
+
+    /// A model record's layer-3 draw picks 1, 2 or 3 (`0x0002d000`); a
+    /// pass with one implementation draws it for any.
+    #[test]
+    fn a_model_record_draws_implementations_1_to_3_or_a_passs_only_one() {
+        assert!(!model_draws_implementation(0, 5) && !model_draws_implementation(4, 5));
+        assert!((1..=3).all(|n| model_draws_implementation(n, 5)));
+        assert!(model_draws_implementation(0, 1));
     }
 
     #[test]

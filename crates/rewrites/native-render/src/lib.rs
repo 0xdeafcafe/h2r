@@ -209,7 +209,7 @@ pub mod world;
 
 pub use scene_extract::layout::{
     aux_depth, layer_inputs, light_passes, object_lighting, object_nodes, object_walk, objects, post, skip, sky_rows,
-    structure_parameters, world_layers, world_ranges,
+    structure_lit, structure_parameters, world_layers, world_ranges,
 };
 /// The sorted list's order, which the one frame's layer 15 draws
 /// structure and object parts in (docs/graphics/native-objects.md).
