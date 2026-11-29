@@ -68,6 +68,24 @@ pub const FLOCK_OBJECT_134: Off<u32> = Off::new(0x134);
 /// Body `+13a` of a flock's object: the signed offset of that block (`2955b0`, `293b30`).
 pub const FLOCK_OBJECT_13A: Off<i16> = Off::new(0x13a);
 
+/// Body `+0`: the definition tag handle of an object (`1e3b60` indexes the definition table by it).
+pub const OBJECT_DEFINITION: Off<u32> = Off::new(0);
+/// Unit body `+3dc`: a byte `1e3b60` compares with 2.
+pub const UNIT_3DC: Off<u8> = Off::new(0x3dc);
+/// Unit body `+399`: a signed byte `1e3b60` scales by the tick's step.
+pub const UNIT_399: Off<i8> = Off::new(0x399);
+/// Unit body `+346`: the signed offset of a block whose word at `+0x36` `1e3b60` tests.
+pub const UNIT_346: Off<i16> = Off::new(0x346);
+/// Body `+168`: a vector `1e3b60` copies.
+pub const OBJECT_168: Off<[u32; 3]> = Off::new(0x168);
+/// Unit body `+18c`: a vector `1e3b60` copies.
+pub const OBJECT_18C: Off<[u32; 3]> = Off::new(0x18c);
+/// Unit body `+ec`, `+f0`, `+100` and `+fc`: words `1e3b60` copies into the actor.
+pub const OBJECT_EC: Off<u32> = Off::new(0xec);
+pub const OBJECT_F0: Off<u32> = Off::new(0xf0);
+pub const OBJECT_100: Off<u32> = Off::new(0x100);
+pub const OBJECT_FC: Off<u32> = Off::new(0xfc);
+
 /// A field of the swarm block at `block`, `at` bytes in, as an absolute body offset.
 pub fn block_at<T>(block: u32, at: u32) -> Off<T> {
     Off::new(block.wrapping_add(at))

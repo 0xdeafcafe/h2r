@@ -51,6 +51,25 @@ pub fn fbadc0(cx: &mut AiCx, object: Handle, mask: impl Word) -> bool {
     call(cx, 0xbadc0, &[(Reg::Eax, object.raw())], &[mask.word()]).eax != 0
 }
 
+/// `b8d30` (`ebx` a pointer to the `27`-word result, written; `cl` zero; stack: a unit, `0x40000bd`, 1): the
+/// unit's marker. Words `24` to `26` of the result are its position.
+pub fn fb8d30(cx: &mut AiCx, unit: u32) -> [u32; 27] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &[0; 27]))];
+    call_mem(cx, 0xb8d30, &[(Reg::Ecx, 0)], &[unit, 0x0400_00bd, 1], &mut mem);
+    let mut out = [0u32; 27];
+    out.copy_from_slice(&mem[0].expect("the block comes back").words[..27]);
+    out
+}
+
+/// `cbd80` (stack 0 an object, stack 1 a pointer to a word that starts at `out`, written): the unit
+/// seated in the object, none when there is no such; `out` is the handle it leaves in the word.
+pub fn fcbd80(cx: &mut AiCx, object: u32, out: &mut u32) -> u32 {
+    let mut mem = [None, Some(Mem::new(Slot::Stack(1), &[*out]))];
+    let ret = call_mem(cx, 0xcbd80, &[], &[object], &mut mem);
+    *out = mem[1].expect("the word comes back").words[0];
+    ret.eax
+}
+
 /// `118f90` (`edx` a pointer to twelve words, written): the empty object packet (mode
 /// `0x6000086`, flags `0x400000c`, the forward vector at `+0x18`).
 pub fn f118f90(cx: &mut AiCx, packet: &mut [u32; 12]) {

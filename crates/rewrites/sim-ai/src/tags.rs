@@ -81,6 +81,15 @@ pub struct ScenarioFlock {
     pub max_objects: i16,
 }
 
+/// What `1e3b60` reads of a vehicle definition.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VehicleDefinition {
+    /// `+0x1ec`.
+    pub flags: u32,
+    /// `+0x1f0`.
+    pub kind: i16,
+}
+
 impl AiTags {
     /// The first dword of the first element of `character`'s block at tag `+0x38` (count `+0x34`),
     /// taken from the nearest tag in its parent chain whose count is above zero. `None` when
@@ -137,5 +146,32 @@ impl AiTags {
     pub fn scenario_flock(&self, index: i16) -> Option<ScenarioFlock> {
         let _ = index;
         gap!("AiTags::scenario_flock: the scenario's flock block at +0x350", 0x293b30)
+    }
+
+    /// A vehicle definition's flags (`+0x1ec`) and kind (`+0x1f0`), `1e3b60`. Bit 8 "the rider aims from
+    /// the vehicle", 11 "the rider drives it", 12 and 13 "how".
+    pub fn vehicle_definition(&self, definition: u32) -> VehicleDefinition {
+        let _ = definition;
+        gap!("AiTags::vehicle_definition: the vehicle definition's flags at +0x1ec and kind at +0x1f0", 0x1e3b60)
+    }
+
+    /// The flags dword of the seat `seat` of the vehicle definition (`+0x1cc`, stride `0xb0`), `1e3b60`.
+    pub fn vehicle_seat_flags(&self, definition: u32, seat: i16) -> u32 {
+        let _ = (definition, seat);
+        gap!("AiTags::vehicle_seat_flags: the vehicle definition's seat block at +0x1cc", 0x1e3b60)
+    }
+
+    /// The byte at `+0x70` of element `index` of the scenario's block at `[0x4e0348] + 0xa0` (stride
+    /// `0xb0`), `1e3b60`; `0xff` for none.
+    pub fn scenario_region_plane(&self, index: i16) -> u8 {
+        let _ = index;
+        gap!("AiTags::scenario_region_plane: the scenario's block at +0xa0", 0x1e3b60)
+    }
+
+    /// The plane `(nx, ny, nz, d)` of element `index & 0x7f` of the scenario's block at `[0x4e0348] + 0x68`
+    /// (stride 24: a word at `+2`, the plane at `+4`), `None` when its word at `+2` is -1 (`1e3b60`).
+    pub fn scenario_plane(&self, index: u8) -> Option<[f32; 4]> {
+        let _ = index;
+        gap!("AiTags::scenario_plane: the scenario's block at +0x68", 0x1e3b60)
     }
 }

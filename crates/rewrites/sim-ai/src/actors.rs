@@ -39,6 +39,7 @@ pub const PORTS: &[Port] = &[
     (0x1e36d0, "actors::f1e36d0"),
     (0x1e3790, "actors::f1e3790"),
     (0x1e3860, "actors::f1e3860"),
+    (0x1e3b60, "actors::f1e3b60"),
     (0x1e4390, "actors::unit_control"),
     (0x1e46c0, "actors::f1e46c0"),
     (0x1e4b50, "actors::f1e4b50"),
@@ -779,8 +780,232 @@ pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
 
 /// `1e3b60` (`actor` on the stack): the actor's behaviour update for the tick it is selected.
 pub fn f1e3b60(cx: &mut AiCx, actor: Handle) {
-    let _ = (cx, actor);
-    gap!("actors::f1e3b60: the actor's behaviour update", 0x1e3b60)
+    let (o7, other) = {
+        let a = cx.actor(actor);
+        (a.o7(), a.other())
+    };
+    if o7 != 0 {
+        x::ai::f28f8d0(cx, other);
+    } else {
+        behave(cx, actor);
+    }
+    let unit = cx.actor(actor).unit();
+    let number = x::ai::f267370(cx, unit);
+    put32(cx, actor, 0x2cc, number.to_bits());
+    put8(cx, actor, 0x2e0, 0);
+}
+
+fn get32(cx: &AiCx, actor: Handle, at: usize) -> u32 {
+    let b = &cx.actor(actor).bytes;
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+fn put8(cx: &mut AiCx, actor: Handle, at: usize, v: u8) {
+    cx.actor_mut(actor).bytes[at] = v;
+}
+
+fn put16(cx: &mut AiCx, actor: Handle, at: usize, v: u16) {
+    cx.actor_mut(actor).bytes[at..at + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put32(cx: &mut AiCx, actor: Handle, at: usize, v: u32) {
+    cx.actor_mut(actor).bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put_vec(cx: &mut AiCx, actor: Handle, at: usize, v: [f32; 3]) {
+    for (i, f) in v.iter().enumerate() {
+        put32(cx, actor, at + 4 * i, f.to_bits());
+    }
+}
+
+fn get_vec(cx: &AiCx, actor: Handle, at: usize) -> [f32; 3] {
+    std::array::from_fn(|i| f32::from_bits(get32(cx, actor, at + 4 * i)))
+}
+
+/// The part of `1e3b60` for an actor with no `o7`: what the actor knows of its unit, the vehicle it rides
+/// and the frame it aims in.
+fn behave(cx: &mut AiCx, actor: Handle) {
+    let (character, unit) = {
+        let a = cx.actor(actor);
+        (a.character(), a.unit())
+    };
+    // `1e4990` hands back a pointer to the first element: a character with no such block is a crash.
+    if character == NONE {
+        panic!("sim-ai: 1e3b60: the actor has no character");
+    }
+    let Some(character_flags) = cx.tags.character_block_34_flags(character) else {
+        panic!("sim-ai: 1e3b60: the character has no block at +0x34");
+    };
+    let parent = cx.obj(unit).field(foreign::OBJECT_14);
+    let unit_kind = cx.obj(unit).field(foreign::OBJECT_AA) as i8;
+
+    // `1e3a00` fills the block `+0x22c` to `+0x264` from the unit.
+    let mut block: [u32; 14] = std::array::from_fn(|i| get32(cx, actor, 0x22c + 4 * i));
+    x::ai::f1e3a00(cx, unit, &mut block);
+    for (i, w) in block.iter().enumerate() {
+        put32(cx, actor, 0x22c + 4 * i, *w);
+    }
+
+    // The marker's position and which side of its plane it is on.
+    let marker = x::obj::fb8d30(cx, unit);
+    let (mx, my, mz) = (f32::from_bits(marker[24]), f32::from_bits(marker[25]), f32::from_bits(marker[26]));
+    let mut beyond = false;
+    let region = cx.actor(actor).o254();
+    if region != -1 {
+        let byte = cx.tags.scenario_region_plane(region);
+        if byte != 0xff {
+            if let Some(p) = cx.tags.scenario_plane(byte & 0x7f) {
+                beyond = if byte & 0x80 == 0 {
+                    true
+                } else {
+                    let along = p[1] * my + p[2] * mz + mx * p[0] - p[3];
+                    0.0 > along
+                };
+            }
+        }
+    }
+    put8(cx, actor, 0x265, beyond as u8);
+    let drives = character_flags & 2 != 0 || (unit_kind == 0 && cx.obj(unit).field(foreign::UNIT_3DC) == 2);
+    put8(cx, actor, 0x229, drives as u8);
+
+    for at in 0x266..0x26a {
+        put8(cx, actor, at, 0);
+    }
+    put32(cx, actor, 0x26c, NONE);
+    put16(cx, actor, 0x270, 0);
+    put32(cx, actor, 0x274, NONE);
+
+    // The vehicle: the parent if it is one, else the unit itself if it is.
+    let parent_kind = if parent != NONE { Some(cx.obj(parent).field(foreign::OBJECT_AA)) } else { None };
+    let candidate = if parent_kind == Some(1) {
+        parent
+    } else if unit_kind == 1 {
+        unit
+    } else {
+        NONE
+    };
+    if candidate != NONE {
+        let carrier = x::obj::fbaf40(cx, candidate);
+        let vehicle = if cx.obj(carrier).kind == 1 { carrier } else { candidate };
+        put32(cx, actor, 0x26c, vehicle);
+        if cx.obj(vehicle).field(foreign::VEHICLE_CARRIER) == unit {
+            let definition = cx.obj(vehicle).field(foreign::OBJECT_DEFINITION);
+            let d = cx.tags.vehicle_definition(definition);
+            if d.kind != 6 {
+                put8(cx, actor, 0x266, 1);
+                put16(cx, actor, 0x270, 1);
+                if d.flags >> 11 & 1 != 0 {
+                    if d.flags >> 12 & 1 != 0 {
+                        put8(cx, actor, 0x229, 1);
+                        put16(cx, actor, 0x270, if d.flags >> 13 & 1 != 0 { 2 } else { 4 });
+                    } else if d.flags >> 13 & 1 != 0 {
+                        put16(cx, actor, 0x270, 3);
+                    } else if matches!(d.kind, 0 | 1 | 2) {
+                        put16(cx, actor, 0x270, 5);
+                    }
+                }
+            }
+        }
+    }
+
+    // The unit's own parent: a seat it holds, or the occupant it carries.
+    if parent != NONE && matches!(cx.obj(parent).kind, 0 | 1) {
+        let parent_definition = cx.obj(parent).field(foreign::OBJECT_DEFINITION);
+        if cx.obj(parent).field(foreign::VEHICLE_24C) == unit {
+            let mut out = NONE;
+            let seated = x::obj::fcbd80(cx, parent, &mut out);
+            if seated != NONE {
+                let definition = cx.obj(seated).field(foreign::OBJECT_DEFINITION);
+                if f1e5280(cx, actor, definition).is_some() {
+                    put8(cx, actor, 0x268, 1);
+                    put32(cx, actor, 0x274, out);
+                }
+            }
+        }
+        if cx.actor(actor).bytes[0x268] == 0 && cx.actor(actor).bytes[0x266] == 0 {
+            let seat = cx.obj(unit).field(foreign::OBJECT_1FC);
+            if seat != -1 {
+                let flags = cx.tags.vehicle_seat_flags(parent_definition, seat);
+                put8(cx, actor, 0x269, (flags >> 11 & 1) as u8);
+            }
+        }
+    }
+    if parent != NONE {
+        let riding = cx.actor(actor).bytes[0x266] == 0;
+        put8(cx, actor, 0x267, riding as u8);
+    }
+
+    if x::ai::f26c120(cx, actor) {
+        put32(cx, actor, 0x28c, NONE);
+        put8(cx, actor, 0x278, 0);
+    }
+    put8(cx, actor, 0x264, 0);
+    if unit_kind == 0 && get32(cx, actor, 0x26c) == NONE {
+        let scaled = f32::from(cx.obj(unit).field(foreign::UNIT_399)) * cx.tick.dt;
+        let block = i32::from(cx.obj(unit).field(foreign::UNIT_346)) as u32;
+        if scaled >= f32::from_bits(0x3e4c_cccd)
+            && cx.obj(unit).field(guest_layout::Off::<u16>::new(block.wrapping_add(0x36))) == 0
+        {
+            put8(cx, actor, 0x264, 1);
+        }
+    }
+
+    // The aim: where the actor looks from, as a frame.
+    let from = if cx.actor(actor).bytes[0x266] != 0 { get32(cx, actor, 0x26c) } else { unit };
+    let mut aim = x::unit::f118e80(cx, Handle::from_raw(from));
+    if cx.actor(actor).bytes[0x229] == 0 {
+        let length = x::math::f2b400(cx, &mut aim);
+        if length > 0.0 {
+            aim[2] = 0.0;
+        } else {
+            aim = fp::FORWARD;
+        }
+    }
+    put_vec(cx, actor, 0x290, aim);
+
+    let held = cx.actor(actor).bytes[0x268] != 0;
+    if held {
+        let occupant = get32(cx, actor, 0x274);
+        let uses_vehicle_point = cx.obj(occupant).kind == 1 && {
+            let definition = cx.obj(occupant).field(foreign::OBJECT_DEFINITION);
+            cx.tags.vehicle_definition(definition).flags >> 8 & 1 != 0
+        };
+        let point = if uses_vehicle_point {
+            x::unit::f118e80(cx, Handle::from_raw(occupant)).map(f32::to_bits)
+        } else {
+            cx.obj(occupant).field(foreign::OBJECT_168)
+        };
+        for (i, w) in point.iter().enumerate() {
+            put32(cx, actor, 0x29c + 4 * i, *w);
+        }
+    } else {
+        let point = cx.obj(unit).field(foreign::OBJECT_168);
+        for (i, w) in point.iter().enumerate() {
+            put32(cx, actor, 0x29c + 4 * i, *w);
+        }
+    }
+
+    let s = {
+        let w = cx.obj(unit).field(foreign::OBJECT_18C);
+        w.map(f32::from_bits)
+    };
+    put_vec(cx, actor, 0x2a8, s);
+    // `up x s`, then normalised, then `s x that`, all single-precision in retail's order of terms.
+    let u = fp::UP;
+    let mut v = [s[2] * u[1] - u[2] * s[1], u[2] * s[0] - u[0] * s[2], u[0] * s[1] - s[0] * u[1]];
+    x::math::f30bf0(cx, &mut v);
+    put_vec(cx, actor, 0x2b4, v);
+    let w = [s[1] * v[2] - v[1] * s[2], v[0] * s[2] - s[0] * v[2], v[1] * s[0] - s[1] * v[0]];
+    put_vec(cx, actor, 0x2c0, w);
+
+    let (ec, f0, h100, fc) = {
+        let o = cx.obj(unit);
+        (o.field(foreign::OBJECT_EC), o.field(foreign::OBJECT_F0), o.field(foreign::OBJECT_100), o.field(foreign::OBJECT_FC))
+    };
+    put32(cx, actor, 0x2d0, ec);
+    put32(cx, actor, 0x2d4, f0);
+    put32(cx, actor, 0x2d8, h100);
+    put32(cx, actor, 0x2dc, fc);
 }
 
 /// `1e35f0` (`eax` an actor): the actor's per-tick prelude: an actor with `o7` and no swarm runs its upkeep and its unit's

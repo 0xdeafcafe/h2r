@@ -287,6 +287,24 @@ pub fn f26c120(cx: &mut AiCx, actor: Handle) -> bool {
     call(cx, 0x26c120, &[(Reg::Eax, actor.raw())], &[]).eax as u8 != 0
 }
 
+/// `28f8d0` (`eax` an object): the upkeep of the object a swarm-less actor holds in `other` (`1e3b60`).
+pub fn f28f8d0(cx: &mut AiCx, object: u32) {
+    call(cx, 0x28f8d0, &[(Reg::Eax, object)], &[]);
+}
+
+/// `1e3a00` (`edi` a unit, stack 0 a pointer to the actor's block `+0x22c`, 14 words, read and written):
+/// the actor's view of its unit.
+pub fn f1e3a00(cx: &mut AiCx, unit: u32, block: &mut [u32; 14]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &*block))];
+    call_mem(cx, 0x1e3a00, &[(Reg::Edi, unit)], &[], &mut mem);
+    block.copy_from_slice(&mem[0].expect("the block comes back").words[..14]);
+}
+
+/// `267370` (stack 0 a unit; `xmm0` a float): a number the actor keeps at `+0x2cc`.
+pub fn f267370(cx: &mut AiCx, unit: u32) -> f32 {
+    call(cx, 0x267370, &[], &[unit]).float
+}
+
 /// `26dc20` (`eax` an actor).
 pub fn f26dc20(cx: &mut AiCx, actor: Handle) {
     call(cx, 0x26dc20, &[(Reg::Eax, actor.raw())], &[]);
