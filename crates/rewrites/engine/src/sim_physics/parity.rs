@@ -20,9 +20,10 @@
 //! `sim_havok::*::fallbacks`, and runs the lifted entry.
 //!
 //! The contact commit (`0x318c10`, `contact_commit`, `sim_havok::commit`)
-//! answers the call up to its world listener walk (`0x318320`), whose
-//! listeners are Halo's: [`commit_enter`] leaves the call at the walk's
-//! entry for the caller to make in place.
+//! answers the whole call, with Halo's contact callback and the manager's
+//! removal run in Rust (`sim_havok::halo`): [`commit_call_enter`].
+//! [`commit_enter`] stops at the world listener walk (`0x318320`) and is
+//! the differential tests' model of the call's head.
 //!
 //! The two motion arms and the MOPP box arm compare only. A motion
 //! prediction holds `esp`, the four callee-saved registers and the body's
@@ -355,6 +356,27 @@ pub fn commit_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Commit {
     }
     CONTACT_COMMIT.answered.fetch_add(1, Ordering::Relaxed);
     Commit::Answered
+}
+
+/// The contact commit's arm, at its entry: as [`integrate_enter`]. The
+/// whole call is answered, Halo's contact callback and the manager's
+/// removal included (`sim_havok::halo`); a listener the ports do not
+/// transcribe declines the call, counted by reason.
+pub fn commit_call_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
+    use sim_havok::commit as model;
+    enter(
+        &CONTACT_COMMIT,
+        cpu,
+        guest,
+        |cpu, guest| contact_commit::capture_call(cpu, guest).map_err(model::count).ok(),
+        |p, cpu, guest| {
+            let applied = p.apply(cpu, guest);
+            if !applied {
+                model::count(model::Fallback::Memory);
+            }
+            applied
+        },
+    )
 }
 
 /// The unconstrained motion's pose method (`vt[+0x08]`, `0x31b1c0`).
