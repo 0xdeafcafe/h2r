@@ -1112,8 +1112,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> XpsOut {
             s.push_str("    xps_frag = v.position;\n");
         }
         s.push_str(
-            r#"    let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
-    SUN_FRAG
+            r#"    SUN_FRAG
     let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
 "#,
         );
@@ -1128,8 +1127,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
             s.push_str("    xps_frag = v.position;\n");
         }
         s.push_str(
-            r#"    let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
-    SUN_FRAG
+            r#"    SUN_FRAG
     let r = xps_program(XpsInputs(v.d0, v.d1, v.b0, v.b1, v.t0, v.t1, v.t2, v.t3, v.fog, front));
 "#,
         );
