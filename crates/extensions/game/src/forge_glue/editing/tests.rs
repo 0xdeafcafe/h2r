@@ -2280,10 +2280,56 @@ fn local_player_guest(at: [f32; 3]) -> (guest_layout::testing::FakeGuest, u32, u
 #[test]
 fn the_body_swap_enters_the_monitor_and_comes_back() {
     use agent::sim::calls::{BodyStep, Call};
+    use input::{
+        GatedPad, PortIndex,
+        gamepad::{Buttons, Gamepad},
+        host::{HostButton, HostPad, HostPadId, HostPadState},
+    };
     let (m, player, biped) = local_player_guest([1., 2., 3.]);
     let mut e = editor();
     calls::lock(&e.calls).arm();
-    e.toggle_body(&m).unwrap();
+    e.enter_at_start = false;
+    let mut sample = controls::test_pad_samples();
+    // The backend can report the second controller ahead of port zero.
+    let mut tick = |e: &mut Editor, now, primary_up, other_up| {
+        let pad = |port: usize, up| GatedPad {
+            key: (0, HostPadId(port as u64)),
+            port: PortIndex::new(port),
+            pad: HostPad {
+                id: HostPadId(port as u64),
+                name: format!("Controller {port}"),
+                state: HostPadState::from_gamepad(Gamepad {
+                    buttons: if up {
+                        Buttons::DPAD_UP
+                    } else {
+                        Buttons::default()
+                    },
+                    ..Default::default()
+                }),
+                physical: false,
+                supports_rumble: false,
+            },
+        };
+        let mut pads = [pad(1, other_up), pad(0, primary_up)];
+        let mut input = sample(
+            &mut pads,
+            controls::State {
+                active: true,
+                monitor: e.monitor(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            pads[0].pad.state.buttons.contains(HostButton::DpadUp),
+            other_up,
+        );
+        assert!(!pads[1].pad.state.buttons.contains(HostButton::DpadUp));
+        e.apply_body_swap(now, &m, &mut input);
+    };
+
+    tick(&mut e, 3, false, true);
+    assert!(calls::lock(&e.calls).drain().is_empty());
+    tick(&mut e, 4, true, false);
     let (ticket, call) = calls::lock(&e.calls).drain().pop().unwrap();
     let Call::ForgeBody { player: p, step: BodyStep::Enter { tag, pos, .. }, .. } = call else {
         panic!("an Enter: {call:?}");
@@ -2296,6 +2342,10 @@ fn the_body_swap_enters_the_monitor_and_comes_back() {
     assert!(e.monitor());
     assert_eq!(e.flying(), Some((forge_doc::bodies::Body::Monitor, 0xe200_0009)));
     assert_eq!(e.swap.parked(), Some(biped));
+
+    tick(&mut e, 5, true, false);
+    assert!(e.monitor(), "holding Up across the swap keeps the monitor");
+    assert!(calls::lock(&e.calls).drain().is_empty());
 
     // The camera moves: one Fly to it.
     e.player = Some(player);
@@ -2310,7 +2360,9 @@ fn the_body_swap_enters_the_monitor_and_comes_back() {
     calls::lock(&e.calls).finish(flies[0].0, Ok(json!({})));
     e.poll_body(6);
 
-    e.toggle_body(&m).unwrap();
+    tick(&mut e, 6, false, false);
+    assert!(calls::lock(&e.calls).drain().is_empty(), "release does not swap");
+    tick(&mut e, 7, true, false);
     let (ticket, call) = calls::lock(&e.calls).drain().pop().unwrap();
     assert!(matches!(call, Call::ForgeBody { step: BodyStep::Leave { body: 0xe200_0009, biped: b }, .. } if b == biped));
     calls::lock(&e.calls).finish(ticket, Ok(json!({"biped":format!("{biped:08x}"),"placed":true})));

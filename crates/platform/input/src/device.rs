@@ -56,12 +56,14 @@ pub struct GatedPad {
     /// The backend's index (in [`InputManager::add_backend`] order) and the
     /// pad's id within it: stable while the pad stays connected.
     pub key: (usize, HostPadId),
+    /// The assigned Xbox port, if this pad has one.
+    pub port: Option<PortIndex>,
     pub pad: HostPad,
 }
 
-/// Sees every connected pad at each [`InputManager::sync`], before the
-/// ports do, in backend order. Whatever it leaves in `pads` is what the
-/// game gets; connection (and so the ports) is not its business.
+/// Sees each connected pad in backend order after port assignment and
+/// before [`InputManager::sync`] publishes controller state. Gates can
+/// change what the game reads from a pad.
 pub trait PadGate: Send {
     fn filter(&mut self, pads: &mut [GatedPad]);
 }
@@ -278,17 +280,6 @@ impl InputManager {
                 }
             })
             .collect();
-        if !self.gates.is_empty() {
-            let mut gated: Vec<GatedPad> = order
-                .iter()
-                .filter_map(|k| seen.remove(k).map(|pad| GatedPad { key: *k, pad }))
-                .collect();
-            for gate in &mut self.gates {
-                gate.filter(&mut gated);
-            }
-            seen.extend(gated.into_iter().map(|g| (g.key, g.pad)));
-        }
-
         // Removals.
         for (i, port) in self.ports.iter_mut().enumerate() {
             if port
@@ -340,6 +331,24 @@ impl InputManager {
                 pending: Vec::new(),
                 read: AtomicBool::new(false),
             });
+        }
+        if !self.gates.is_empty() {
+            let mut gated: Vec<GatedPad> = order
+                .iter()
+                .filter_map(|k| {
+                    let pad = seen.remove(k)?;
+                    let port = self
+                        .ports
+                        .iter()
+                        .position(|p| p.device.as_ref().is_some_and(|d| d.host == *k))
+                        .and_then(PortIndex::new);
+                    Some(GatedPad { key: *k, port, pad })
+                })
+                .collect();
+            for gate in &mut self.gates {
+                gate.filter(&mut gated);
+            }
+            seen.extend(gated.into_iter().map(|g| (g.key, g.pad)));
         }
         // Update.
         let cfg = self.convert;
@@ -634,12 +643,14 @@ mod tests {
         PortIndex::new(i).unwrap()
     }
 
-    /// Clears A on every pad and remembers what it saw.
-    struct Clear(Arc<Mutex<Vec<(usize, HostPadId)>>>);
+    type Assignment = ((usize, HostPadId), Option<PortIndex>);
+
+    /// Clears A on every pad and remembers its assignment.
+    struct Clear(Arc<Mutex<Vec<Assignment>>>);
     impl PadGate for Clear {
         fn filter(&mut self, pads: &mut [GatedPad]) {
             for g in pads {
-                self.0.lock().unwrap().push(g.key);
+                self.0.lock().unwrap().push((g.key, g.port));
                 g.pad.state.buttons.set(HostButton::South, false);
             }
         }
@@ -687,6 +698,7 @@ mod tests {
                 > 0
         );
         m.set_gate(Box::new(Clear(Arc::clone(&seen))));
+        sh.lock().unwrap().pads.reverse();
         m.sync();
         assert_eq!(
             m.get_state(h)
@@ -697,7 +709,10 @@ mod tests {
         );
         assert_eq!(
             *seen.lock().unwrap(),
-            vec![(0, HostPadId(10)), (0, HostPadId(11))]
+            vec![
+                ((0, HostPadId(11)), Some(p(1))),
+                ((0, HostPadId(10)), Some(p(0))),
+            ]
         );
         // Ports and connection are untouched by the gate.
         assert_eq!(m.connected_mask(), 0b11);
