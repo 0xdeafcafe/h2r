@@ -292,7 +292,8 @@ fn coloured(pixels: &[u16], width: u16, coverage: &[u8], wide: u16, scale: u32) 
 /// material's) and glyph index not in its page, the glyph decoded from
 /// `fonts` once, its ARGB4444 alpha times 17 resampled to the page's
 /// density ([`font::coverage::upsample`], the display side of the glyph
-/// filter), white with that coverage. A glyph already in a page is not
+/// filter: the edge on the half-brightness contour, so a stroke has the
+/// weight it shows at 480p), white with that coverage. A glyph already in a page is not
 /// decoded again, so a list filled again costs nothing, and `Ok(())` says
 /// every glyph of the list is in the pages: the call is a list's preflight
 /// too. A glyph missing at plan time makes the plan drop its run
@@ -740,10 +741,18 @@ mod tests {
         let (side, rgba, _) = pages.page(0).unwrap();
         assert_eq!(side, 32);
         let texel = |x: usize, y: usize| rgba[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4].to_vec();
-        // A solid 2x2 glyph resampled to 4x4: solid through, one cleared
-        // texel of space around it.
-        for (x, y) in [(1, 1), (4, 1), (1, 4), (4, 4), (2, 2), (3, 3)] {
+        // A solid 2x2 glyph resampled to 4x4: solid in the middle, its
+        // edge drawn inside the bitmap's (`font::coverage::EDGE`) and its
+        // corners rounded, white throughout; one cleared texel of space
+        // around it.
+        for (x, y) in [(2, 2), (3, 2), (2, 3), (3, 3)] {
             assert_eq!(texel(x, y), [255, 255, 255, 255], "solid at {x},{y}");
+        }
+        let alpha = |x: usize, y: usize| texel(x, y)[3];
+        for (corner, side) in [((1, 1), (2, 1)), ((4, 1), (4, 2)), ((1, 4), (1, 3)), ((4, 4), (3, 4))] {
+            let (c, s) = (alpha(corner.0, corner.1), alpha(side.0, side.1));
+            assert!(0 < c && c < s && s < 255, "the edge at {corner:?}: corner {c}, side {s}");
+            assert_eq!(texel(corner.0, corner.1)[..3], [255, 255, 255], "white under its coverage");
         }
         assert_eq!(texel(0, 0), [255, 255, 255, 0], "the space around it: white, clear");
         let plan = OverlayPlan::new(&overlay, [640, 480], &pages);
