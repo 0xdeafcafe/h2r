@@ -123,29 +123,19 @@ impl MapState {
     /// which ticks the frame clock (`render_bridge::frame_wait::swapped`).
     /// A clock behind the `Swap` count would hold them back for good, and
     /// every object and the sky would draw nothing: that stops the frame
-    /// by name ([`frame_clock_behind`]).
+    /// by name (`render_bridge::frame_wait::check_clock`).
     fn check_held_back(&self, what: &str) {
         if self.published.is_some() {
-            let (frames, swaps) = (timeline::frames(), render_bridge::frame_wait::swaps());
-            if frame_clock_behind(frames, swaps) {
-                panic!(
-                    "one_frame: {what} for {} published but never resident: timeline::frames() {frames} is behind {swaps} Swaps",
-                    self.name
-                );
-            }
+            render_bridge::frame_wait::check_clock(format_args!(
+                "{what} for {} published but never resident",
+                self.name
+            ));
         }
     }
 
     fn owns(&self, job: &Arc<()>, generation: u64) -> bool {
         self.generation == generation && Arc::ptr_eq(&self.job, job)
     }
-}
-
-/// Whether the frame clock (`timeline::frames`) is behind the `Swap`
-/// count: every `Swap` ticks it, so it never is unless a `Swap` stopped
-/// ticking it.
-fn frame_clock_behind(frames: u64, swaps: u32) -> bool {
-    frames < u64::from(swaps)
 }
 
 /// The draw state at the layer-3 call: the render states the items' draws
@@ -293,7 +283,7 @@ impl Glue {
         }
         let current = |s: &MapState| s.generation == generation && s.name == name;
         {
-            let state = self.state.lock().ok()?;
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(s) = state.as_ref().filter(|s| current(s)) {
                 return Some((s.resident(timeline::frames())?, generation));
             }
@@ -302,7 +292,9 @@ impl Glue {
         install_function_tables(mem);
         let palettes = scene_load_palettes(mem);
         let formats = StreamFormats::read(&Ro(mem));
-        let mut state = self.state.lock().ok()?;
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // A map change raced this ask: the next frame's ask starts the
+        // new map's load.
         if generation != native_map_work::generation() {
             return None;
         }
@@ -330,7 +322,7 @@ impl Glue {
             load_objects(&name, generation, &job, &state, &palette, palettes, formats, gpu);
         });
         if let Err(e) = launched {
-            eprintln!("native-objects: could not start map loader ({e})");
+            panic!("one_frame: native-objects: could not start the map loader ({e})");
         }
         None
     }
@@ -1170,12 +1162,15 @@ pub(crate) fn layer_models(mem: &dyn GuestMemory) -> Option<Arc<dyn crate::nativ
 /// `None` until the load has published them, or while the stage palettes
 /// they were expanded through do not hold.
 fn layer_source_models(mem: &dyn GuestMemory) -> Option<Arc<Models>> {
-    let source = LAYER_SOURCE.lock().ok()?.clone()?;
+    let source = LAYER_SOURCE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()?;
     let generation = native_map_work::generation();
     let mut field = [0; 32];
     let name = crate::health::read_map_name(mem, &mut field).ok()?;
     let models = {
-        let state = source.lock().ok()?;
+        let state = source.lock().unwrap_or_else(|e| e.into_inner());
         let s = state.as_ref().filter(|s| s.generation == generation && s.name == name)?;
         s.resident(timeline::frames())?
     };
@@ -2113,11 +2108,11 @@ mod tests {
     /// held back by it stop the frame by name.
     #[test]
     fn a_frame_clock_behind_the_swaps_is_named() {
+        use render_bridge::frame_wait::{clock_behind as frame_clock_behind, swapped, swaps};
         assert!(!frame_clock_behind(0, 0));
         assert!(!frame_clock_behind(902, 902));
         assert!(!frame_clock_behind(903, 902), "tests tick it too");
         assert!(frame_clock_behind(0, 902));
-        use render_bridge::frame_wait::{swapped, swaps};
         let (frames_before, swaps_before) = (timeline::frames(), swaps());
         swapped();
         assert!(timeline::frames() > frames_before && swaps() > swaps_before);

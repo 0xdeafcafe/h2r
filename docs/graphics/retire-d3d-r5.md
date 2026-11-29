@@ -54,7 +54,8 @@ items' pipelines are visible. Both wait on the frame clock
 next one (`MapState::resident`), and a pipeline is visible the frame after
 it was built (`gfx::compile::Pending::previous_frame`). Every `Swap` ticks
 the clock (`render_bridge::frame_wait::swapped`). A clock behind the `Swap`
-count stops the frame by name (`MapState::check_held_back`) rather than
+count stops the frame by name (`MapState::check_held_back`, over
+`render_bridge::frame_wait::check_clock`) rather than
 leaving the sky and every object undrawn.
 
 | Wait | Until | Otherwise |

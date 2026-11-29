@@ -102,6 +102,9 @@ pub struct Ready {
     /// What the native lights draw over this world
     /// (`native_lights_glue`), once the light resource worker publishes.
     pub lights: OnceLock<Arc<crate::native_lights_glue::LightsWorld>>,
+    /// The worker that made this world has ended: every stage it
+    /// publishes is in ([`Ready::stage`]).
+    loader_ended: AtomicBool,
     /// The device palettes the load expanded palettized stage bitmaps
     /// through, at the stages it used them (the rest `None`): each ask
     /// checks they are still bound.
@@ -123,6 +126,20 @@ impl Drop for Ready {
 }
 
 impl Ready {
+    /// A stage the world's worker always publishes (the layers, the
+    /// decorators), `None` while it loads. Once the worker has ended
+    /// without it, the stage would wait for good and draw nothing: that
+    /// stops the frame by name. The fog, water, ocean and lights are not
+    /// published for a BSP with none of their parts (`load_ready`), so
+    /// their cells are read directly.
+    pub(crate) fn stage<'a, T>(&self, cell: &'a OnceLock<T>, stage: &str) -> Option<&'a T> {
+        let value = cell.get();
+        if value.is_none() && self.loader_ended.load(Ordering::Acquire) {
+            panic!("one_frame: {stage}: the world's worker ended without publishing it");
+        }
+        value
+    }
+
     fn owns_display_lightmaps(&self) -> bool {
         self.relit.load(Ordering::Acquire)
     }
@@ -203,6 +220,39 @@ pub fn current_ready<'a>(state: &'a MapState, mem: &dyn GuestMemory) -> Option<&
         .then_some(ready)
 }
 
+/// The current world for `stage`'s draw ([`current_ready`]); `None` while
+/// one loads, which [`world_pending`] bounds.
+pub fn ready_or_pending(
+    state: &MapState,
+    mem: &dyn GuestMemory,
+    stage: &str,
+) -> Option<Arc<Ready>> {
+    if let Some(ready) = current_ready(state, mem) {
+        return Some(Arc::clone(ready));
+    }
+    if let Err(why) = world_pending(
+        state.in_flight(),
+        render_bridge::native_map_work::bsp_load_pending(),
+    ) {
+        let bsp = mem.u32(render_bridge::native_world::ACTIVE_BSP).ok();
+        panic!("one_frame: {stage}: {why} (active BSP {bsp:x?})");
+    }
+    None
+}
+
+/// Whether a draw with no current world waits for one: the active BSP's
+/// load is in flight ([`MapState::in_flight`]), or requested and started
+/// at the next frame (`native_map_work::bsp_load_pending`: a map change, a
+/// BSP switch or a revert asks for it). With neither, nothing publishes a
+/// world for the active BSP and every world stage would draw nothing.
+fn world_pending(in_flight: bool, requested: bool) -> Result<(), &'static str> {
+    if in_flight || requested {
+        Ok(())
+    } else {
+        Err("no world load is in flight or requested for the active BSP")
+    }
+}
+
 /// [`current_ready`] with its key, for a glue that applies a live edit to
 /// the world's copies on a worker (it opens the key's map and checks
 /// [`BspKey::current`] before it writes).
@@ -261,9 +311,7 @@ impl Host for Glue {
             }
         });
         if let Err(error) = launched {
-            eprintln!("native-world: could not start map loader ({error})");
-            self.state.lock().unwrap_or_else(|e| e.into_inner()).key = None;
-            return false;
+            panic!("one_frame: native-world: could not start the map loader ({error})");
         }
         true
     }
@@ -287,8 +335,10 @@ impl Host for Glue {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             // BSP residency is published at the frame boundary. A loading
             // frame has no resident world to submit.
-            let Some(ready) = current_ready(&state, mem) else { return };
-            Arc::clone(ready)
+            let Some(ready) = ready_or_pending(&state, mem, "world") else {
+                return;
+            };
+            ready
         };
         let cull_camera = native_render::camera::display_camera(view.camera, projection_factor());
         let frustum = GpuWorld::draw_frustum(&cull_camera.view_projection(), true);
@@ -1245,13 +1295,27 @@ fn load_ready(
     if !send(StageReady::World(Arc::new(Ready {
         sun_world: Some(sun_world),
         relit: AtomicBool::new(gpu.has_relight()),
-        retire: Some(retire), part_bounds, bsp_tag: Some(bsp_tag), gpu: Mutex::new(Some(gpu)), section_parts, missing_opaque,
-        layer3, pages: page_set,
-        upload_device: Some((device.clone(), queue.clone())), palettes: decoder.used().clone(),
-        fog: OnceLock::new(), water: OnceLock::new(), ocean: OnceLock::new(), layers: OnceLock::new(),
-        decorators: OnceLock::new(), lights: OnceLock::new(),
+        retire: Some(retire),
+        part_bounds,
+        bsp_tag: Some(bsp_tag),
+        gpu: Mutex::new(Some(gpu)),
+        section_parts,
+        missing_opaque,
+        layer3,
+        pages: page_set,
+        upload_device: Some((device.clone(), queue.clone())),
+        palettes: decoder.used().clone(),
+        fog: OnceLock::new(),
+        water: OnceLock::new(),
+        ocean: OnceLock::new(),
+        layers: OnceLock::new(),
+        decorators: OnceLock::new(),
+        lights: OnceLock::new(),
+        loader_ended: AtomicBool::new(false),
         lightmaps: lightmap_bitmap.map(|bitmap| (bitmap, lightmap_palettes.clone())),
-    }))) { return Ok(()); }
+    }))) {
+        return Ok(());
+    }
     drop(world_setup);
     drop(layered_images);
 

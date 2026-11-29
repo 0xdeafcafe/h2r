@@ -35,6 +35,15 @@ impl MapState {
         }
     }
 
+    /// A load of the current BSP activation that has not published its
+    /// world yet: a draw that finds no world waits for it. Its worker
+    /// cannot end without the frame stopping by name ([`Self::publish`]).
+    pub(super) fn in_flight(&self) -> bool {
+        self.ready.is_none()
+            && self.pending.is_some()
+            && self.key.as_ref().is_some_and(BspKey::current)
+    }
+
     pub(super) fn take_stale(&mut self) -> Option<Self> {
         self.key.as_ref().is_some_and(|key| !key.current()).then(|| std::mem::take(self))
     }
@@ -106,6 +115,12 @@ impl MapState {
                 Ok(StageReady::World(_)) => unreachable!("a BSP worker emits its world once"),
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    // Every stage the worker had for this BSP is in: one
+                    // still unset is one it never publishes
+                    // ([`Ready::stage`]).
+                    ready
+                        .loader_ended
+                        .store(true, std::sync::atomic::Ordering::Release);
                     self.pending = None;
                     return;
                 }
@@ -146,6 +161,56 @@ mod tests {
             receive.try_recv(),
             Err(mpsc::TryRecvError::Disconnected)
         ));
+    }
+
+    /// A world stage with no current world waits only while a load of the
+    /// active BSP is in flight or asked for; with neither it is named.
+    #[test]
+    fn a_world_stage_waits_only_for_a_load_in_flight_or_asked_for() {
+        use crate::native_world_glue::world_pending;
+        let (send, receive) = mpsc::channel();
+        let mut state = MapState::loading(key(), receive);
+        assert!(state.in_flight(), "a load of the current activation");
+        assert!(world_pending(state.in_flight(), false).is_ok());
+        assert!(
+            send.send(StageReady::World(Arc::new(Ready::default())))
+                .is_ok()
+        );
+        state.publish();
+        assert!(!state.in_flight(), "its world is published");
+        let stale = BspKey {
+            bsp_generation: key().bsp_generation.wrapping_sub(1),
+            ..key()
+        };
+        let (_send, receive) = mpsc::channel();
+        assert!(
+            !MapState::loading(stale, receive).in_flight(),
+            "a load of an earlier activation"
+        );
+        assert!(!MapState::default().in_flight(), "no load at all");
+        assert!(
+            world_pending(false, true).is_ok(),
+            "the next frame starts the asked-for load"
+        );
+        assert!(world_pending(false, false).is_err());
+    }
+
+    /// A stage the world's worker always publishes is a wait while the
+    /// worker runs, and stops by name once it has ended without it.
+    #[test]
+    fn a_stage_the_ended_worker_never_published_is_named() {
+        let world = Ready::default();
+        let cell = std::sync::OnceLock::<u8>::new();
+        assert_eq!(world.stage(&cell, "layers"), None, "the worker still runs");
+        world
+            .loader_ended
+            .store(true, std::sync::atomic::Ordering::Release);
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            world.stage(&cell, "layers")
+        }));
+        assert!(ended.is_err(), "the worker ended without the layers");
+        cell.set(7).unwrap();
+        assert_eq!(world.stage(&cell, "layers"), Some(&7));
     }
 
     #[test]

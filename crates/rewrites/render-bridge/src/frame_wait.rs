@@ -70,6 +70,25 @@ pub fn swaps() -> u32 {
     SWAPS.load(Ordering::Relaxed)
 }
 
+/// Whether the frame clock (`timeline::frames`) is behind the `Swap`
+/// count. Every `Swap` ticks it ([`swapped`]), so it never is unless a
+/// `Swap` stopped ticking it.
+pub fn clock_behind(frames: u64, swaps: u32) -> bool {
+    frames < u64::from(swaps)
+}
+
+/// Bounds a wait for the next frame boundary: what a worker publishes is
+/// resident, and a compiled pipeline visible, at the frame after
+/// (`gfx::compile::Pending::previous_frame`). A frame clock behind the
+/// `Swap` count ([`clock_behind`]) holds `what` back for good, so the
+/// stage would draw nothing with no error: that stops the frame by name.
+pub fn check_clock(what: impl std::fmt::Display) {
+    let (frames, swaps) = (timeline::frames(), swaps());
+    if clock_behind(frames, swaps) {
+        panic!("one_frame: {what}: timeline::frames() {frames} is behind {swaps} Swaps");
+    }
+}
+
 /// The periodic-source handler (`kernel::periodic::Handler`, boxed by the
 /// caller): counts the vblank (and `missed` dropped periods) and returns
 /// the guest callback with its record at `scratch`. No callback set yet:
@@ -232,5 +251,18 @@ mod tests {
         swapped();
         assert!(timeline::frames() > frames_before);
         assert!(swaps() > swaps_before);
+    }
+
+    /// A frame clock behind the `Swap` count (left at 0 while frames
+    /// swap) is named; one level with it, or ahead (tests tick it too),
+    /// is a wait that ends at the next `Swap`.
+    #[test]
+    fn a_frame_clock_behind_the_swaps_stops_the_wait() {
+        assert!(!clock_behind(0, 0));
+        assert!(!clock_behind(902, 902));
+        assert!(!clock_behind(903, 902));
+        assert!(clock_behind(0, 902));
+        swapped();
+        check_clock("a wait for the next Swap");
     }
 }

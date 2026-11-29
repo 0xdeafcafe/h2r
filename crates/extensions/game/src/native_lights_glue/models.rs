@@ -5,9 +5,9 @@
 //! programs of the classifications their sections take and the stage
 //! images of their materials' lit, caster and receiver passes. A light or shadow
 //! layer drawn from its scene group alone ([`super::Glue::alone`] and
-//! [`super::Glue::shadow_alone`]) draws an object entry from these; until
-//! the load is done, or for a part it does not hold, the layer keeps its
-//! handlers.
+//! [`super::Glue::shadow_alone`]) draws an object entry from these. Until
+//! the load is done the light waits (`Keep::Loading`); a load that fails or
+//! ends without its models stops the frame by name ([`Loader::get`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, mpsc};
@@ -68,7 +68,7 @@ struct Load {
     map: String,
     generation: u64,
     checked_frame: Option<u64>,
-    result: mpsc::Receiver<Arc<ModelLights>>,
+    result: mpsc::Receiver<Result<Arc<ModelLights>, String>>,
     ready: Option<Arc<ModelLights>>,
 }
 
@@ -81,7 +81,7 @@ impl Loader {
     /// Forgets the loaded models: the next [`Loader::get`] loads them
     /// again from the map file, which the raw overlay serves edited (a
     /// live edit of a `mode`, docs/editor/realtime-edits.md). Until that
-    /// load is done the object entries keep their handlers.
+    /// load is done the lights that draw them wait.
     pub fn invalidate(&self) {
         let old = self.state.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(old) = old {
@@ -90,7 +90,10 @@ impl Loader {
     }
 
     /// A view sees the same models for the whole frame. The worker sends
-    /// only after uploading the section buffers for this device.
+    /// only after uploading the section buffers for this device. `None`
+    /// while it loads; a load of the current map that failed, or whose
+    /// worker ended without sending, would leave every light waiting for
+    /// good, so it panics by name ([`received`]).
     pub fn get(
         &self,
         name: &str,
@@ -109,7 +112,7 @@ impl Loader {
             .filter(|load| load.map == name && load.generation == generation)
         {
             if load.ready.is_none() && load.checked_frame != Some(frame) {
-                load.ready = load.result.try_recv().ok();
+                load.ready = received(name, load.result.try_recv());
                 load.checked_frame = Some(frame);
             }
             return load.ready.clone();
@@ -133,9 +136,7 @@ impl Loader {
         let name = name.to_string();
         let launched = background::spawn("native-lights models", move || {
             let Some(formats) = formats else {
-                eprintln!(
-                    "native-lights: {name}: the game's stream formats do not read; object entries keep their handlers"
-                );
+                let _ = send.send(Err("the game's stream formats do not read".into()));
                 return;
             };
             let current = || generation == native_map_work::generation();
@@ -146,21 +147,39 @@ impl Loader {
             let _scope = mem_watch::scope("native.light_models.load");
             match load(&name, generation, &formats, &palettes, &device) {
                 Ok(loaded) if current() => {
-                    let _ = send.send(Arc::new(loaded));
+                    let _ = send.send(Ok(Arc::new(loaded)));
                 }
                 Ok(_) => {}
-                Err(why) if generation == native_map_work::generation() => {
-                    eprintln!(
-                        "native-lights: {name}: model parts not loaded ({why}); object entries keep their handlers"
-                    );
+                Err(why) if current() => {
+                    let _ = send.send(Err(why.to_string()));
                 }
                 Err(_) => {}
             }
         });
         if let Err(e) = launched {
-            eprintln!("native-lights: could not start the model loader ({e})");
+            panic!("one_frame: native-lights: could not start the model loader ({e})");
         }
         None
+    }
+}
+
+/// The current map's model load as [`Loader::get`] polls it: the models,
+/// or `None` while the worker runs. A worker of the current load that
+/// failed, or ended without sending (its map no longer current only when
+/// the load is not), stops the frame by name.
+fn received(
+    map: &str,
+    polled: Result<Result<Arc<ModelLights>, String>, mpsc::TryRecvError>,
+) -> Option<Arc<ModelLights>> {
+    match polled {
+        Ok(Ok(models)) => Some(models),
+        Ok(Err(why)) => {
+            panic!("one_frame: native-lights: {map}: the model parts did not load: {why}")
+        }
+        Err(mpsc::TryRecvError::Empty) => None,
+        Err(mpsc::TryRecvError::Disconnected) => {
+            panic!("one_frame: native-lights: {map}: the model loader ended without its models")
+        }
     }
 }
 
@@ -408,6 +427,31 @@ fn load(
 #[cfg(test)]
 mod tests {
     use super::{classification, light_part};
+
+    /// The model load is a wait while its worker runs; a failure, or a
+    /// worker gone without its models, stops the frame by name.
+    #[test]
+    fn a_failed_or_ended_model_load_is_named() {
+        use super::{ModelLights, received};
+        use std::sync::{Arc, mpsc::TryRecvError};
+        assert!(received("ascension", Err(TryRecvError::Empty)).is_none());
+        let models = Arc::new(ModelLights::default());
+        let got = received("ascension", Ok(Ok(Arc::clone(&models)))).unwrap();
+        assert!(Arc::ptr_eq(&got, &models));
+        let failed =
+            std::panic::catch_unwind(|| received("ascension", Ok(Err("no mode tags".into()))));
+        let Err(why) = failed else {
+            panic!("a failed load is named")
+        };
+        assert!(
+            why.downcast_ref::<String>()
+                .is_some_and(|m| m.contains("no mode tags"))
+        );
+        assert!(
+            std::panic::catch_unwind(|| received("ascension", Err(TryRecvError::Disconnected)))
+                .is_err()
+        );
+    }
 
     #[test]
     fn gathered_model_parts_use_the_whole_item_byte_and_their_own_influences() {

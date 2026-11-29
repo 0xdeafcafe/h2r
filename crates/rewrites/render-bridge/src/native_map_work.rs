@@ -155,6 +155,14 @@ pub(crate) fn request_bsp_load() {
     BSP_LOAD_PENDING.store(true, Ordering::Release);
 }
 
+/// Whether a BSP load is asked for and not yet started: the next frame's
+/// start begins it (`native_world::load_active_bsp`). A world stage that
+/// finds no current world with no load in flight and none asked for
+/// stops by name (`native_world_glue::ready_or_pending`).
+pub fn bsp_load_pending() -> bool {
+    BSP_LOAD_PENDING.load(Ordering::Acquire)
+}
+
 /// Reloads the active BSP's native stages from the map file, as a BSP
 /// switch does: the loaded copy stops drawing at once (its key is no
 /// longer current) and the reload publishes when ready. A live edit the

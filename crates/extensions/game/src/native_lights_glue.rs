@@ -36,9 +36,7 @@ use native_render::world::{ModelRows, Owner, World, WorldDraw};
 use render_bridge::native_lights::Host;
 use tags::material::{EngineInputs, Material, ShaderLibrary, TextureSource};
 
-use crate::native_world_glue::{
-    ReadMemory, Ready, StagePalettes, State, current_ready, light_image,
-};
+use crate::native_world_glue::{ReadMemory, Ready, StagePalettes, State, light_image};
 
 struct Glue {
     state: State,
@@ -61,7 +59,8 @@ pub enum Keep {
     /// A pass it needs is refused (`light_look`, `compile_light`, the
     /// material), with why.
     Refused(Arc<str>),
-    /// A texture a pass samples did not load: which.
+    /// A texture a pass samples is not in the loaded images, which the
+    /// load made whole: it never arrives, so it is a refusal, not a wait.
     Unloaded(&'static str),
     Unsupported(&'static str),
     /// The map's model parts for `what` are still loading.
@@ -69,10 +68,13 @@ pub enum Keep {
 }
 
 impl Keep {
-    /// The world, a material variant, a texture or the model parts are
-    /// still loading: the light waits for them ([`scene_drawn`]).
+    /// The world, a material variant or the model parts are still
+    /// loading: the light waits for them ([`scene_drawn`]).
     fn loading(&self) -> bool {
-        matches!(self, Keep::NoWorld | Keep::MaterialPending | Keep::Unloaded(_) | Keep::Loading(_))
+        matches!(
+            self,
+            Keep::NoWorld | Keep::MaterialPending | Keep::Loading(_)
+        )
     }
 }
 
@@ -82,7 +84,12 @@ impl Keep {
 fn scene_drawn<T>(result: Result<T, Keep>) -> Option<T> {
     match result {
         Ok(v) => Some(v),
-        Err(why) if why.loading() => None,
+        Err(why) if why.loading() => {
+            // What loads is drawn from the frame after it is published: a
+            // frame clock that stopped ticking would hold it back for good.
+            render_bridge::frame_wait::check_clock(format_args!("lights: {why}"));
+            None
+        }
         Err(why) => unimplemented!("lights: host: {why}"),
     }
 }
@@ -104,7 +111,7 @@ impl std::fmt::Display for Keep {
 impl Glue {
     fn ready(&self, mem: &dyn GuestMemory) -> Result<Arc<Ready>, Keep> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(Arc::clone(current_ready(&state, mem).ok_or(Keep::NoWorld)?))
+        crate::native_world_glue::ready_or_pending(&state, mem, "lights").ok_or(Keep::NoWorld)
     }
 
     /// Give the resolved draws the state they take at this point. The
@@ -1237,7 +1244,17 @@ mod tests {
         }
         // A material its upload worker holds is loading, drawn a frame later.
         assert!(Keep::Loading("a light material its upload holds").loading());
-        assert!(scene_drawn::<()>(Err(Keep::Loading("a light material its upload holds"))).is_none());
+        assert!(
+            scene_drawn::<()>(Err(Keep::Loading("a light material its upload holds"))).is_none()
+        );
+        // An image the load did not make never arrives: a refusal by name.
+        assert!(!Keep::Unloaded("stage bitmap").loading());
+        let refused =
+            std::panic::catch_unwind(|| scene_drawn::<()>(Err(Keep::Unloaded("stage bitmap"))));
+        assert!(
+            refused.is_err(),
+            "an unloaded image stops the frame by name"
+        );
     }
 
     fn level(face: u32, level: u32, depth: u32) -> assets::bitmap::Level {

@@ -52,7 +52,9 @@ use native_render::program::ViewInputs;
 use native_render::skip::LIGHTMAP_LAYER;
 use render_bridge::native_decorators::Host;
 
-use crate::native_world_glue::{ReadMemory, Ready, StageDecoder, StageImages, StagePalettes, State, current_ready};
+use crate::native_world_glue::{
+    ReadMemory, Ready, StageDecoder, StageImages, StagePalettes, State,
+};
 
 /// The layer the model decorators draw in (`skip::LIGHTMAP_LAYER`), as
 /// the template's layer list numbers it.
@@ -373,7 +375,9 @@ impl DecoratorLooks {
     }
 }
 
-fn material_worker() -> Option<mpsc::SyncSender<MaterialJob>> {
+/// The material upload worker. One that cannot start would leave every
+/// decorator material pending for good, so that stops by name.
+fn material_worker() -> mpsc::SyncSender<MaterialJob> {
     let (tx, rx) = mpsc::sync_channel::<MaterialJob>(1);
     let worker = background::spawn("native-decorators load", move || {
         for job in rx {
@@ -384,10 +388,9 @@ fn material_worker() -> Option<mpsc::SyncSender<MaterialJob>> {
         }
     });
     if let Err(e) = worker {
-        eprintln!("native-decorators: could not start material worker ({e})");
-        return None;
+        panic!("one_frame: native-decorators: could not start the material worker ({e})");
     }
-    Some(tx)
+    tx
 }
 
 /// Each refusal reason, logged once.
@@ -402,7 +405,7 @@ fn log_once(why: &str) {
 
 struct Glue {
     state: State,
-    worker: OnceLock<Option<mpsc::SyncSender<MaterialJob>>>,
+    worker: OnceLock<mpsc::SyncSender<MaterialJob>>,
     /// A live edit's image refresh is running ([`Glue::refresh_edits`]);
     /// edits wait in the queue until it ends, so they apply in order.
     refreshing: Arc<AtomicBool>,
@@ -411,7 +414,7 @@ struct Glue {
 impl Glue {
     fn ready(&self, mem: &dyn GuestMemory) -> Option<Arc<Ready>> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        current_ready(&state, mem).cloned()
+        crate::native_world_glue::ready_or_pending(&state, mem, "decorators")
     }
 
     /// Applies the queued live edits to the decorators
@@ -537,13 +540,19 @@ fn refresh_images(looks: &DecoratorLooks, key: &crate::native_world_glue::BspKey
 impl Host for Glue {
     fn records(&self, mem: &dyn GuestMemory) -> Option<Arc<MountedRecords>> {
         let ready = self.ready(mem)?;
-        Some(Arc::clone(&ready.decorators.get()?.mounted))
+        Some(Arc::clone(
+            &ready.stage(&ready.decorators, "decorators")?.mounted,
+        ))
     }
 
     fn prepare(&self, mem: &dyn GuestMemory, materials: &[Material]) -> HashSet<Material> {
         let mut out = HashSet::new();
-        let Some(ready) = self.ready(mem) else { return out };
-        let Some(looks) = ready.decorators.get() else { return out };
+        let Some(ready) = self.ready(mem) else {
+            return out;
+        };
+        let Some(looks) = ready.stage(&ready.decorators, "decorators") else {
+            return out;
+        };
         let mut p = looks.prepared.lock().unwrap_or_else(|e| e.into_inner());
         self.refresh_edits(mem, looks, &mut p);
         p.begin_frame(timeline::frames(), &looks.gpu);
@@ -565,7 +574,7 @@ impl Host for Glue {
             }
             let Some((device, queue)) = ready.upload_device.as_ref() else { continue };
             let _handoff = timeline::setup::dispatch();
-            let Some(worker) = self.worker.get_or_init(material_worker) else { continue };
+            let worker = self.worker.get_or_init(material_worker);
             let _capture = timeline::native::Timer::start(timeline::native::Stage::World, timeline::native::Metric::ExtractNs);
             let set = match set_geometry_with(&read, m.set, |at, len| {
                 mem.bytes(at, len as usize).map_err(|_| SetRefusal::Unread)

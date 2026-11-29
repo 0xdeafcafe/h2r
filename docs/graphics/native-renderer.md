@@ -114,6 +114,26 @@ ends. Material images share their backing allocation across passes, object
 and shader readers share ordinary tag metadata within a model load, and sun
 caster and receiver lookup holds weak references to the owning map state.
 
+A stage that finds its resources not yet loaded draws nothing that frame
+and waits. Every such wait is bounded: when what it waits for can no
+longer arrive, the frame stops by name instead of drawing nothing.
+
+| Wait | Until | Stops by name when |
+|---|---|---|
+| A world stage with no current world (`native_world_glue::ready_or_pending`) | the BSP's load publishes | no load is in flight and none is requested (`native_map_work::bsp_load_pending`) |
+| A world stage the worker always publishes, the layers and decorators (`Ready::stage`) | the worker publishes it | the worker ended without it |
+| Models, sky, light material variants published this frame | the next `Swap` | the frame clock is behind the `Swap`s (`render_bridge::frame_wait::check_clock`) |
+| Object, sky and first-person models; the lights' model parts (`native_lights_glue::models::Loader::get`) | the loader publishes | it failed, or ended without publishing |
+| Screen effects (`native_post_glue::EffectsSlot::ask`) | the loader finishes | it failed |
+| A loader or worker thread | it starts | it could not start, or the retire queue is gone (`native_map::begin_load`) |
+
+A fog, water, ocean or lights stage of a BSP with none of their parts is
+never published (`load_ready`), so those stages draw nothing with no
+error. A light that samples an image the load did not make is a refusal
+(`lights: host: samples an unloaded ...`), not a wait. `render.scene`'s
+`stalled` names any stage that drew nothing for work its views had
+([agent-api-render-checks.md](../runtime/agent-api-render-checks.md)).
+
 Memory probes and loader scopes are listed in
 [Explain memory growth](../runtime/agent-api-host.md#explain-memory-growth). The
 play-run measurements are in [Map-load memory](notes/2026-11-24-map-load-memory.md).

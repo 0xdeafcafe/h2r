@@ -34,7 +34,7 @@ use native_render::program::{self, ViewInputs};
 use native_render::world::{LightmapKey, Owner, World};
 use frame_scene::{LateMaterial, LatePart};
 
-use crate::native_world_glue::{ReadMemory, Ready, StageDecoder, StageImages, State, current_ready};
+use crate::native_world_glue::{ReadMemory, Ready, StageDecoder, StageImages, State};
 
 /// The implementation of its layer-16 passes the load compiles: the one
 /// layer 16's build binds for a record with the planar gate open
@@ -271,12 +271,21 @@ pub(super) fn scene_layer(mem: &dyn GuestMemory, key: frame_scene::ViewKey, laye
 }
 
 impl Host for Glue {
-    fn draw_view(&self, mem: &dyn GuestMemory, key: frame_scene::ViewKey, clusters: &[u16], placements: &[u16]) {
+    fn draw_view(
+        &self,
+        mem: &dyn GuestMemory,
+        key: frame_scene::ViewKey,
+        clusters: &[u16],
+        placements: &[u16],
+    ) {
         let ready = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(ready) = current_ready(&state, mem) else { return };
-            Arc::clone(ready)
+            let Some(ready) = crate::native_world_glue::ready_or_pending(&state, mem, "fog") else {
+                return;
+            };
+            ready
         };
+        // A BSP with no fog parts publishes no fog (`native_world_glue::load_ready`).
         let Some((fog, _)) = ready.fog.get() else { return };
         let selected = scene_parts(&fog.parts, clusters, placements);
         if selected.is_empty() { return; }

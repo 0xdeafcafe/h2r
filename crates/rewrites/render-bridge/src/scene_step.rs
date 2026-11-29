@@ -376,7 +376,10 @@ pub(crate) fn open_kind(mem: &dyn GuestMemory, kind: ViewKind) -> Option<View> {
         }
         if base && !step.based {
             step.based = true;
-            let clusters = extract::layer_clusters(&m, LIGHTMAP_LAYER).unwrap_or_default();
+            // The base layer draws from the current list, so it reads: an
+            // empty set in its place would leave the world undrawn.
+            let clusters = extract::layer_clusters(&m, LIGHTMAP_LAYER)
+                .expect("one_frame: the base layer's cluster list did not read");
             let set = step
                 .builder
                 .set_clusters(clusters)

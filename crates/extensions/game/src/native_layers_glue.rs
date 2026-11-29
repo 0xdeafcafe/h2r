@@ -32,7 +32,7 @@ use native_render::world::Owner;
 use render_bridge::native_layers::Host;
 
 use crate::native_fog_glue::fog_of;
-use crate::native_world_glue::{Ready, State, current_ready};
+use crate::native_world_glue::{Ready, State};
 
 // The load moved to native-render, so the editor loads the same layers
 // (docs/editor/editor.md).

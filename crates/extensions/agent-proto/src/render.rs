@@ -742,6 +742,11 @@ pub struct SceneReply {
     pub views: Vec<SceneViewRecord>,
     /// scene_dropped_*, scene_unresident, scene_readback, scene_held_draws, scenes_sealed, ...
     pub counters: BTreeMap<String, u64>,
+    /// The native stages that drew nothing in this frame although its
+    /// views gave them work ([`stalled_stages`]); empty when every stage
+    /// drew, or when the frame's stages were not counted.
+    #[serde(default)]
+    pub stalled: Vec<String>,
     /// The entry census (`frame-scene.census`; framescene.md, section 8.2):
     /// per guest entry slices 4 and 5 replace (`layer.scene.3`,
     /// `layer.light.12`, `layer.scene.16`, `light_passes`,
@@ -1029,6 +1034,79 @@ pub struct ScenePostRecord {
     pub effects: u32,
 }
 
+/// The counter prefix of a sealed frame's stage census: `frame_stage_<name>`
+/// is how many stages of that name (`Stage::name`, lower case, other
+/// characters `_`) the frame queued.
+pub const FRAME_STAGE_PREFIX: &str = "frame_stage_";
+/// Set to 1 when the `frame_stage_*` counters are of this reply's frame.
+pub const FRAME_STAGES_COUNTED: &str = "frame_stages_counted";
+
+/// The `frame_stage_*` counter name of a stage name.
+pub fn frame_stage_counter(stage: &str) -> String {
+    let name: String = stage
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("{FRAME_STAGE_PREFIX}{name}")
+}
+
+/// The native stages with no stage in the frame where its views gave
+/// them work: a stage that waits for good, or returns early, draws
+/// nothing and says nothing, which this names. Each stage and what makes
+/// work for it, over the frame's views:
+///
+/// | Stage | Work |
+/// |---|---|
+/// | `world` | a view other than the first person's with a cluster |
+/// | `objects` | such a view with two or more instances (one may be the player's own unit, which the first person draws) |
+/// | `first_person` | a first-person view with an instance |
+/// | `decorators` | a view with a decorator draw the guest does not keep |
+/// | `lights` | a view with a light whose passes draw a layer |
+/// | `fog` | a view whose fog layer's gate held with items |
+/// | `water` | the same for the water layer |
+///
+/// Empty unless [`FRAME_STAGES_COUNTED`] says the census is this frame's.
+/// A stage in its first frames after a load can show here until its
+/// resources publish; one that stays here is stalled.
+pub fn stalled_stages(views: &[SceneViewRecord], counters: &BTreeMap<String, u64>) -> Vec<String> {
+    if counters.get(FRAME_STAGES_COUNTED) != Some(&1) {
+        return Vec::new();
+    }
+    let first_person = |v: &&SceneViewRecord| v.key.starts_with("first_person:");
+    let other = || views.iter().filter(|v| !first_person(v));
+    let late = |l: &Option<SceneLateRecord>| l.is_some_and(|l| l.draws && l.items > 0);
+    let work = [
+        ("world", other().any(|v| v.clusters > 0)),
+        ("objects", other().any(|v| v.instances > 1)),
+        (
+            "first_person",
+            views.iter().filter(first_person).any(|v| v.instances > 0),
+        ),
+        (
+            "decorators",
+            views.iter().any(|v| v.decorators > v.decorator_remainder),
+        ),
+        ("lights", views.iter().any(|v| !v.light_layers.is_empty())),
+        ("fog", views.iter().any(|v| late(&v.fog))),
+        ("water", views.iter().any(|v| late(&v.water))),
+    ];
+    let drew = |stage| {
+        counters
+            .get(&frame_stage_counter(stage))
+            .is_some_and(|&n| n > 0)
+    };
+    work.into_iter()
+        .filter(|&(stage, work)| work && !drew(stage))
+        .map(|(stage, _)| stage.to_owned())
+        .collect()
+}
+
 /// `render.parity`: arm the in-process two-path comparison for one frame
 /// (a diagnostic, deleted with the D3D backend).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1049,6 +1127,89 @@ pub struct ParityReply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stage_view(key: &str) -> SceneViewRecord {
+        SceneViewRecord {
+            key: key.into(),
+            ..Default::default()
+        }
+    }
+
+    /// A stage with work in its views and no stage queued is named; one
+    /// that drew, or had no work, is not; with no census of this frame
+    /// nothing is.
+    #[test]
+    fn a_stage_with_work_and_nothing_drawn_is_stalled() {
+        let game = SceneViewRecord {
+            clusters: 14,
+            instances: 9,
+            decorators: 3,
+            decorator_remainder: 1,
+            light_layers: BTreeMap::from([("10".to_owned(), 2)]),
+            fog: Some(SceneLateRecord {
+                draws: true,
+                items: 4,
+                ..Default::default()
+            }),
+            water: Some(SceneLateRecord {
+                draws: false,
+                items: 4,
+                ..Default::default()
+            }),
+            ..stage_view("game:0:0")
+        };
+        let first_person = SceneViewRecord {
+            instances: 2,
+            ..stage_view("first_person:0:0")
+        };
+        let views = [game, first_person];
+        // The days-long bug: the sky and every object returned with
+        // nothing drawn while the world drew.
+        let mut counters = BTreeMap::from([
+            (FRAME_STAGES_COUNTED.to_owned(), 1),
+            (frame_stage_counter("world"), 1),
+            (frame_stage_counter("decorators"), 1),
+            (frame_stage_counter("lights"), 6),
+            (frame_stage_counter("fog"), 1),
+        ]);
+        assert_eq!(
+            stalled_stages(&views, &counters),
+            ["objects", "first_person"]
+        );
+        counters.insert(frame_stage_counter("objects"), 2);
+        counters.insert(frame_stage_counter("first_person"), 1);
+        assert!(
+            stalled_stages(&views, &counters).is_empty(),
+            "the water's gate did not hold: no work"
+        );
+        counters.insert(frame_stage_counter("world"), 0);
+        assert_eq!(stalled_stages(&views, &counters), ["world"]);
+        counters.remove(FRAME_STAGES_COUNTED);
+        assert!(
+            stalled_stages(&views, &counters).is_empty(),
+            "no census of this frame"
+        );
+        // A lone instance may be the player's own unit, and a decorator
+        // the guest keeps is not the stage's.
+        let quiet = [SceneViewRecord {
+            instances: 1,
+            decorators: 2,
+            decorator_remainder: 2,
+            ..stage_view("game:0:0")
+        }];
+        let counted = BTreeMap::from([(FRAME_STAGES_COUNTED.to_owned(), 1)]);
+        assert!(stalled_stages(&quiet, &counted).is_empty());
+    }
+
+    #[test]
+    fn a_stage_name_is_a_counter_name() {
+        assert_eq!(
+            frame_stage_counter("first_person"),
+            "frame_stage_first_person"
+        );
+        assert_eq!(frame_stage_counter("post: glow"), "frame_stage_post__glow");
+        assert_eq!(frame_stage_counter("fog fan"), "frame_stage_fog_fan");
+    }
 
     #[test]
     fn markers_params_take_a_kind_and_refuse_strays() {
