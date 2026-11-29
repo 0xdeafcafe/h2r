@@ -46,6 +46,7 @@ pub mod scenery;
 pub mod pool;
 pub mod store;
 pub mod table;
+pub mod trail_spawn;
 pub mod unit;
 pub mod unit_part;
 pub mod unit_update;

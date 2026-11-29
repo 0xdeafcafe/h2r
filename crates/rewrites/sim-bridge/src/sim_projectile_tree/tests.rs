@@ -264,3 +264,5 @@ fn the_typed_collision_matches_the_lifted_one() {
         }
     }
 }
+
+mod spawn;

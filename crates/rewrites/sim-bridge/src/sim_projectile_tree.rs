@@ -1,7 +1,8 @@
 //! The rest of the projectile step's callees as typed entries
 //! (docs/engine/lifted-to-rust-map.md, "Projectile tree"), over
 //! `sim_objects::projectile_sync`: the replica settle `b9b90` and the
-//! component sync `1c4b00` and, over `sim_objects::projectile_collide`, the collision test `fc030`. Each is also what the lifted callers reach
+//! component sync `1c4b00` and, over `sim_objects::projectile_collide`, the collision test `fc030`,
+//! and over `sim_objects::trail_spawn` the contrail point spawn `17c0e0`. Each is also what the lifted callers reach
 //! through the hook.
 //!
 //! | Entry | In | Out |
@@ -9,6 +10,7 @@
 //! | `b9b90` | `dl` keep byte; stack: object | none |
 //! | `1c4b00` | `eax` object, `ebx` vector; stack: position vector, release byte | none |
 //! | `fc030` | `ecx` object, `edi` position; stack: record | `al` hit |
+//! | `17c0e0` | `eax` effect; stack: count, force byte | none |
 //!
 //! The guest callees they run are the element helpers `1d1c60`, `1d1c10`,
 //! `1d0c00`, `1d0dd0`, `1d0e50`, a part's virtual `+18`, the changed mark
@@ -20,6 +22,8 @@ use guest_layout::points;
 use hooks::Builder;
 use sim_objects::projectile_collide as collision;
 use sim_objects::projectile_sync as sync;
+use sim_objects::trail_spawn as trail;
+use sim_objects::x80::f32_from_f80;
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -27,8 +31,12 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "projectile tree: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 3] =
-    [&points::CREATURE_PROBE_REPLICA_PHYSICS, &points::PROJECTILE_COMPONENT_SYNC, &points::PROJECTILE_COLLIDE];
+pub const REPLACED: [&points::Point; 4] = [
+    &points::CREATURE_PROBE_REPLICA_PHYSICS,
+    &points::PROJECTILE_COMPONENT_SYNC,
+    &points::PROJECTILE_COLLIDE,
+    &points::TRAIL_SPAWN_POINTS,
+];
 
 pub(crate) const ELEMENT_RELEASE: u32 = 0x001d_1c60;
 pub(crate) const ELEMENT_WANTS: u32 = 0x001d_1c10;
@@ -39,9 +47,18 @@ pub(crate) const MARK_CHANGED: u32 = 0x000b_7360;
 pub(crate) const UPDATE_FLAG: u32 = 0x000b_58c0;
 pub(crate) const SWEEP: u32 = 0x0016_97c0;
 pub(crate) const NORMALIZE: u32 = 0x0003_0bf0;
+pub(crate) const MARKERS: u32 = 0x000b_8d30;
+pub(crate) const RANDOM: u32 = 0x0017_bef0;
+pub(crate) const ALLOCATE: u32 = 0x0016_b840;
+pub(crate) const CONE: u32 = 0x0014_6320;
+pub(crate) const LOCATE: u32 = 0x0014_a280;
+pub(crate) const RELOCATE: u32 = 0x0011_bed0;
+pub(crate) const OBJECT_VECTOR: u32 = 0x000b_a1d0;
+/// The collision world's pointer, `14a280`'s `ecx`.
+const WORLD_POINTER: u32 = 0x004e_033c;
 
 /// The guest callees of the entries here.
-pub(crate) const CALLS: &[u32] = &[ELEMENT_RELEASE, ELEMENT_WANTS, PART_SKIPPED, SYNC_VECTOR, SYNC_POSITION, MARK_CHANGED, UPDATE_FLAG, SWEEP, NORMALIZE];
+pub(crate) const CALLS: &[u32] = &[ELEMENT_RELEASE, ELEMENT_WANTS, PART_SKIPPED, SYNC_VECTOR, SYNC_POSITION, MARK_CHANGED, UPDATE_FLAG, SWEEP, NORMALIZE, MARKERS, RANDOM, ALLOCATE, CONE, LOCATE, RELOCATE, OBJECT_VECTOR];
 
 impl sync::ReplicaHost for Rt {
     async fn release(&mut self, element: u32) {
@@ -95,6 +112,40 @@ impl collision::CollideHost for Rt {
     }
 }
 
+impl trail::TrailHost for Rt {
+    async fn markers(&mut self, object: u32, marker: u32, buffer: u32) -> i16 {
+        let c = GuestCall::new(MARKERS).ecx(object & !0xff).ebx(buffer).args([object, marker, 4]);
+        self.go("trail markers b8d30", c).await.eax as u16 as i16
+    }
+
+    async fn random(&mut self, flags: u32, base: f32, scale: f32, bound: u32) -> f32 {
+        let c = GuestCall::new(RANDOM).edx(flags).xmm1(u128::from(base.to_bits())).xmm2(u128::from(scale.to_bits())).args([bound, 1]);
+        let r = self.go("trail random 17bef0", c).await;
+        f32_from_f80(r.st0.unwrap_or_else(|| panic!("trail spawn: 17bef0 left nothing in st(0)")))
+    }
+
+    async fn allocate(&mut self, array: u32) -> u32 {
+        self.go("trail point allocate 16b840", GuestCall::new(ALLOCATE).edx(array)).await.eax
+    }
+
+    async fn cone(&mut self, out: u32, axis: u32, seed: u32, hi: u32) {
+        self.go("trail cone 146320", GuestCall::new(CONE).eax(out).ecx(axis).edi(seed).args([0, hi])).await;
+    }
+
+    async fn locate(&mut self, position: u32) -> u32 {
+        let world = self.read_u32(WORLD_POINTER);
+        self.go("trail locate 14a280", GuestCall::new(LOCATE).eax(0).ecx(world).edx(position)).await.eax
+    }
+
+    async fn relocate(&mut self, location: u32, position: u32) {
+        self.go("trail relocate 11bed0", GuestCall::new(RELOCATE).esi(location).edx(position)).await;
+    }
+
+    async fn object_vector(&mut self, object: u32, out: u32) {
+        self.go("trail object vector ba1d0", GuestCall::new(OBJECT_VECTOR).eax(object).ecx(out).args([0])).await;
+    }
+}
+
 use sim_objects::damage::guest::GuestMem;
 
 /// `b9b90 (dl: keep; stack: object)`; `ret 4`. `eax` is whatever the last
@@ -127,6 +178,16 @@ pub async fn collide(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(hit), 4))
 }
 
+/// `17c0e0 (eax: effect; stack: count, force byte)`; `ret 8`.
+pub async fn spawn_points(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (count, force) = (cx.arg(0)?, cx.arg(1)? as u8);
+    let f = e.esp.wrapping_sub(trail::FRAME_BYTES);
+    let mut rt = Rt::new(&cx, f);
+    trail::spawn_points(&mut rt, f, e.eax, count, force).await;
+    Ok(Ret::new(e.eax, 8))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -138,6 +199,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::CREATURE_PROBE_REPLICA_PHYSICS, LABEL, boxed!(replica_physics)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_COMPONENT_SYNC, LABEL, boxed!(component_sync)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_COLLIDE, LABEL, boxed!(collide)).replaces_guest();
+    b.raw().implement_async(&points::TRAIL_SPAWN_POINTS, LABEL, boxed!(spawn_points)).replaces_guest();
 }
 
 #[cfg(test)]

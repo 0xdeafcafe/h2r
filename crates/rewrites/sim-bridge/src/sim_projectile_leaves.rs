@@ -13,7 +13,8 @@
 //! | `b9d20` | `eax` object | `eax` 0 or 1 |
 //! | `17bbd0` | `esi` effect; stack: reset byte, elapsed | none |
 //!
-//! `17bbd0` calls the effect's counter `17c040` and runner `17c0e0` (guest).
+//! `17bbd0` calls the effect's counter `17c040` (guest; typed in the engine's
+//! `sim_effects`) and runner `17c0e0` (typed, `sim_projectile_tree`).
 
 use guest_layout::Datum;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
@@ -36,10 +37,11 @@ pub const REPLACED: [&points::Point; 6] = [
     &points::ATTACHMENT_UPDATE,
 ];
 
-/// The guest callees of `17bbd0`: the entry's frame keeps clear of them.
+/// The guest callees of `17bbd0` that stay lifted: the entry's frame keeps
+/// clear of them. The runner `RUN` is a typed entry, called through its hook.
 pub(crate) const COUNT: u32 = 0x0017_c040;
 pub(crate) const RUN: u32 = 0x0017_c0e0;
-pub(crate) const CALLS: &[u32] = &[COUNT, RUN];
+pub(crate) const CALLS: &[u32] = &[COUNT];
 
 /// What the guest calls of `17bbd0` are, over the live host.
 impl leaves::AttachmentHost for Rt {

@@ -47,11 +47,15 @@ pub struct Stub {
     pub second: Option<(u32, u32)>,
     /// The low lane of the `xmm0` the callee answers.
     pub xmm0: u32,
+    /// The value the callee leaves in `st(0)`, as the 80-bit register
+    /// holds it: pushed on the x87 stack on the lifted side, answered as
+    /// `Regs::st0` on the typed one.
+    pub st0: Option<[u8; 10]>,
 }
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0 }
+        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0, st0: None }
     }
 }
 
@@ -126,6 +130,13 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
             cpu.gpr[4] = esp + 4 + stub.pop;
             cpu.gpr[0] = stub.eax;
             cpu.xmm[0] = u128::from(stub.xmm0);
+            if let Some(v) = stub.st0 {
+                // Push: TOP down one, the register valid.
+                let top = ((cpu.x87.status >> 11) & 7).wrapping_add(7) & 7;
+                cpu.x87.st[top as usize] = v;
+                cpu.x87.tag &= !(3 << (2 * top));
+                cpu.x87.status = (cpu.x87.status & !0x3800) | top << 11;
+            }
             for (at, v) in stub.effect.into_iter().chain(stub.second) {
                 assert!(ram.load(at, &v.to_le_bytes()), "{name}: {at:#x} is outside the image's RAM");
             }
@@ -161,7 +172,7 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         for (at, v) in stub.effect.into_iter().chain(stub.second) {
             mem.write(at, &v.to_le_bytes()).unwrap_or_else(|e| panic!("{name}: effect at {at:#x}: {e:?}"));
         }
-        Regs { eax: stub.eax, xmm0: u128::from(stub.xmm0), ..Default::default() }
+        Regs { eax: stub.eax, xmm0: u128::from(stub.xmm0), st0: stub.st0, ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     assert_eq!(
