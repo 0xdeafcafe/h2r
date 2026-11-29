@@ -4,14 +4,16 @@
     blender -b --python play/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
         [--cover PICTURE] [--bake] [--stills --screen-nodisc A.png --screen-disc B.png]
 
-The room is modelled here from primitives and procedural materials, and the
-game case's cover is drawn by room_cover.py; nothing is downloaded. --cover
-puts a picture of the owner's own on the case instead. Its measurements come
-from play/src/roomLayout.json. play/scripts/room-build.mjs runs every step.
+The room is modelled here from primitives and procedural materials; the
+game case's cover is drawn by room_cover.py, and the wall art and the click
+targets by room_art.py. Nothing is downloaded. --cover puts a picture of the
+owner's own on the case instead. Its measurements come from
+play/src/roomLayout.json. play/scripts/room-build.mjs runs every step.
 
 --bake writes, for play/scripts/room-pack.mjs:
   DIR/room.gltf (+ .bin)   the room's meshes, one unique UV set, materials
-                           named <group>.<finish>; the nodes screen and tv_led
+                           named <group>.<finish>; the nodes screen and tv_led;
+                           the click targets hit_<target> (room_art.py)
   DIR/<group>-a.png        the room's own light times surface colour
   DIR/<group>-b.png        the light of a white TV screen alone
   DIR/env.webp             what the console reflects (equirectangular)
@@ -31,6 +33,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import room_art  # noqa: E402
 import room_cover  # noqa: E402
 import room_kit as k  # noqa: E402
 
@@ -38,8 +41,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LAYOUT = json.load(open(os.path.join(HERE, "..", "src", "roomLayout.json")))
 RW, RD, RH = 5.0, 4.6, 2.5
 BENCH_TOP = 0.5
-ATLAS = {"shell": 2048, "furn": 2048, "case": 1024}
-TV_ATLAS = {"shell": 1024, "furn": 1024, "case": 256}
+ATLAS = {"shell": 2048, "furn": 2048, "case": 1024, "art": 1024}
+TV_ATLAS = {"shell": 1024, "furn": 1024, "case": 256, "art": 256}
 
 # The room's own light (docs/runtime/web-room.md, "The light"): colour, then
 # watts. The table lamp is the key, a second shaded lamp behind the viewer
@@ -430,7 +433,7 @@ def television(M):
 
 
 def lamp_and_table(M):
-    at = (2.05, 0, 0.42)
+    at = tuple(LAYOUT["lamp"]["at"])
     g = k.group("side", at)
     tagged([k.cylinder("table_top", 0.26, 0.025, (0, 0.5625, 0), M["walnut"], segs=48, parent=g),
             k.cylinder("table_stem", 0.02, 0.53, (0, 0.285, 0), M["chrome"], segs=16, parent=g),
@@ -443,7 +446,7 @@ def lamp_and_table(M):
     bulb.color, bulb.energy = LIGHT["lamp"]
     bulb.shadow_soft_size = 0.05
     o = k.link(bpy.data.objects.new("lamp", bulb))
-    o.location = k.V(at[0], 0.575 + 0.45, at[2])
+    o.location = k.V(at[0], LAYOUT["lamp"]["bulb"], at[2])
     return [o]
 
 
@@ -626,6 +629,9 @@ def build(a):
     shelf(M)
     cases(M)
     lead(M)
+    for piece, weight in room_art.hang(LAYOUT["art"]):
+        tag(piece, "art", weight)
+    hits = room_art.targets(LAYOUT)
     lamps += lights()
     root, parts = console(a.xbox)
     world = bpy.data.worlds.new("dark")
@@ -633,7 +639,7 @@ def build(a):
     world.node_tree.nodes["Background"].inputs["Color"].default_value = (0, 0, 0, 1)
     bpy.context.scene.world = world
     cycles(a.samples)
-    return dict(M=M, screen=screen, led=led, lamps=lamps, xbox=root, parts=parts)
+    return dict(M=M, screen=screen, led=led, lamps=lamps, xbox=root, parts=parts, hits=hits)
 
 
 def cycles(samples):
@@ -846,7 +852,7 @@ def export(S, joined, a):
         o.data.materials.clear()
         o.data.materials.append(bpy.data.materials.new(name))
     bpy.ops.object.select_all(action="DESELECT")
-    for o in [*joined.values(), screen, led]:
+    for o in [*joined.values(), screen, led, *S["hits"]]:
         o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(a.out, "room.gltf"), export_format="GLTF_SEPARATE", use_selection=True,
                               export_yup=True, export_apply=True, export_cameras=False, export_lights=False,
@@ -872,14 +878,9 @@ def camera(view, aspect, focus):
 
 
 def pose(S, state, picture):
-    """Tray out and the ring amber with no disc; shut and green with one."""
+    """The ring amber with no disc and green with one; the tray rests shut in both."""
     lit(S, room=True, tv=LAYOUT["screen"]["gain"])
     opened = state == "nodisc"
-    tray = S["parts"]["tray"]
-    home = S.setdefault("tray_home", tray.location.copy())
-    tray.location = home.copy()
-    if opened:
-        tray.location.y -= LAYOUT["xbox"]["trayTravel"]
     p = S["parts"]["ring"].material_slots[0].material.node_tree.nodes["Principled BSDF"]
     p.inputs["Emission Color"].default_value = (1.0, 0.42, 0.03, 1) if opened else (0.5, 0.88, 0.0, 1)
     nt = S["M"]["screen"].node_tree

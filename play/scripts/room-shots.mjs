@@ -8,7 +8,10 @@
 //   bun scripts/room-shots.mjs --out DIR [--only disc-wide,nodisc-tall] [--wait 3500]
 //
 // Writes DIR/<phase>-<shape>.png, DIR/picture-<phase>.png (the 640 x 480
-// dashboard alone) and DIR/fallback-<shape>.png (the page with WebGL off).
+// dashboard alone), DIR/hover-<phase>-<target>.png (the pointer resting on a
+// thing in the room, and picture-choose.png with it on the TV),
+// DIR/lamp-off-wide.png (the lamp switched off) and DIR/fallback-<shape>.png
+// (the page with WebGL off).
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +37,12 @@ mkdirSync(out, { recursive: true });
 
 const SHAPES = { wide: { width: 1600, height: 900, deviceScaleFactor: 1 }, tall: { width: 430, height: 880, deviceScaleFactor: 2 } };
 const PHASES = ["title", "nodisc", "reading", "disc", "boot"];
+/** The pointer resting on a thing, by phase. */
+const HOVERS = [["nodisc", "console"], ["nodisc", "screen"], ["nodisc", "github"], ["nodisc", "plaque"], ["nodisc", "lamp"], ["nodisc", "case"], ["disc", "screen"]];
+const query = (phase) => `?room=${phase}&tier=${arg("tier", "high")}`;
 const wanted = (name) => !only.length || only.includes(name);
+const save = (name, bytes) => { writeFileSync(join(out, `${name}.png`), bytes); console.log(name); };
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const png = (dataUrl) => Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
 
 const server = await createServer({ root: join(dirname(fileURLToPath(import.meta.url)), ".."), server: { port, strictPort: true }, logLevel: "warn" });
@@ -60,18 +68,36 @@ try {
         const name = `${phase}-${shape}`;
         if (!wanted(name) && !(shape === "wide" && wanted(`picture-${phase}`))) continue;
         await page.setViewport(viewport);
-        await page.goto(`${base}?room=${phase}&tier=${arg("tier", "high")}`, { waitUntil: "load" });
+        await page.goto(base + query(phase), { waitUntil: "load" });
         await page.waitForSelector(".land-room.ready", { timeout: 60000 });
-        await new Promise((done) => setTimeout(done, wait));
-        if (wanted(name)) {
-          writeFileSync(join(out, `${name}.png`), await page.screenshot({ type: "png" }));
-          console.log(name);
-        }
-        if (shape === "wide" && wanted(`picture-${phase}`)) {
-          writeFileSync(join(out, `picture-${phase}.png`), png(await page.evaluate(() => window.h2rRoom.picture())));
-          console.log(`picture-${phase}`);
-        }
+        await pause(wait);
+        if (wanted(name)) save(name, await page.screenshot({ type: "png" }));
+        if (shape === "wide" && wanted(`picture-${phase}`)) save(`picture-${phase}`, png(await page.evaluate(() => window.h2rRoom.picture())));
       }
+    }
+    if (wanted("lamp-off-wide")) {
+      await page.setViewport(SHAPES.wide);
+      await page.goto(base + query("nodisc"), { waitUntil: "load" });
+      await page.waitForSelector(".land-room.ready", { timeout: 60000 });
+      await page.evaluate(() => window.h2rRoom.lamp(false));
+      await pause(wait);
+      save("lamp-off-wide", await page.screenshot({ type: "png" }));
+    }
+    for (const [phase, target] of HOVERS) {
+      const name = `hover-${phase}-${target}`;
+      if (!wanted(name)) continue;
+      await page.setViewport(SHAPES.wide);
+      await page.mouse.move(2, 2);
+      await page.goto(base + query(phase), { waitUntil: "load" });
+      await page.waitForSelector(".land-room.ready", { timeout: 60000 });
+      await pause(wait);
+      const at = await page.evaluate((t) => window.h2rRoom.where(t), target);
+      if (!at) { console.warn(`${name}: the room has no ${target}`); continue; }
+      await page.mouse.move(at.x - 6, at.y - 6);
+      await page.mouse.move(at.x, at.y, { steps: 4 });
+      await pause(1800);
+      save(name, await page.screenshot({ type: "png" }));
+      if (phase === "nodisc" && target === "screen") save("picture-choose", png(await page.evaluate(() => window.h2rRoom.picture())));
     }
   });
   await session(["--disable-3d-apis"], async (page) => {
@@ -80,9 +106,8 @@ try {
       if (!wanted(name)) continue;
       await page.setViewport(viewport);
       await page.goto(`${base}?room=nodisc`, { waitUntil: "load" });
-      await new Promise((done) => setTimeout(done, 1500));
-      writeFileSync(join(out, `${name}.png`), await page.screenshot({ type: "png" }));
-      console.log(name);
+      await pause(1500);
+      save(name, await page.screenshot({ type: "png" }));
     }
   });
 } finally {

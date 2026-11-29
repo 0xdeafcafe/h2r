@@ -1,3 +1,7 @@
 [
-  { "what": "Michroma", "by": "Vernon Adams", "licence": "SIL Open Font License 1.1", "href": "https://fonts.google.com/specimen/Michroma", "licenceHref": "https://openfontlicense.org/open-font-license-official-text/" }
+  {"what": "The Xbox dashboard's design", "by": "Seton Kim", "licence": "used with his permission, non-commercially", "href": "https://setonkim.com/xboxdashboard", "licenceHref": "https://github.com/0xdeafcafe/h2r/blob/master/docs/runtime/web-room.md#credits"},
+  {"what": "Michroma", "by": "Vernon Adams", "licence": "SIL Open Font License 1.1", "href": "https://fonts.google.com/specimen/Michroma", "licenceHref": "https://openfontlicense.org/open-font-license-official-text/"},
+  {"what": "Share Tech Mono", "by": "Carrois Type Design", "licence": "SIL Open Font License 1.1", "href": "https://fonts.google.com/specimen/Share+Tech+Mono", "licenceHref": "https://openfontlicense.org/open-font-license-official-text/"},
+  {"what": "Great Vibes", "by": "the Great Vibes Pro Project Authors", "licence": "SIL Open Font License 1.1", "href": "https://fonts.google.com/specimen/Great+Vibes", "licenceHref": "https://openfontlicense.org/open-font-license-official-text/"},
+  {"what": "The GitHub mark", "by": "GitHub", "licence": "GitHub's logo guidelines", "href": "https://github.com/logos", "licenceHref": "https://github.com/logos"}
 ]

@@ -1,10 +1,13 @@
-// The picture on the room's TV: an Xbox dashboard drawn here from nothing
-// (no file of Microsoft's, and no one else's art). Three screens: home, where
+// The picture on the room's TV. Seton Kim's dashboard screens are painted
+// on it by a `Skin` (./setonSkin.ts); when a skin's files cannot be had, the
+// dashboard drawn here from nothing (no file of Microsoft's, and no one
+// else's art) shows instead. That drawing has three screens: home, where
 // each row is a green glass orb hanging on a filament; the list, a bevelled
 // panel of pill rows beside a glass orb that holds the game case's cover; and
 // the wait, one orb over a progress bar. It renders to a 640 x 480 target
 // that ./crt.ts puts on the tube. Its look is all in STYLE; its structure is
-// this file. See docs/runtime/web-room.md, "The picture".
+// this file.
+// See docs/runtime/web-room.md, "The picture".
 
 import * as THREE from "three";
 import { approach, type Phase, type RoomState } from "./roomState";
@@ -46,13 +49,27 @@ export const STYLE = {
 };
 
 const HEADINGS: Record<Phase, string> = { title: "NO DISC", nodisc: "NO DISC", reading: "READING DISC", disc: "GAMES", boot: "LOADING" };
+/** The list's tab, and its plate's label and title, with no disc in: the panel that asks for one. */
+const CHOOSE = { tab: "CHOOSE YOUR DISC", label: "NO DISC", title: "YOUR OWN DISC" };
 
 /** The picture's three screens. */
 export type Screen = "home" | "list" | "wait";
 
-export function screenOf(phase: Phase): Screen {
-  if (phase === "disc") return "list";
+/** The screen for a phase. With no disc in, `choosing` (the pointer on the TV,
+ * or the keys moving the selection) swaps home for the list that asks for a disc. */
+export function screenOf(phase: Phase, choosing = false): Screen {
+  if (phase === "disc" || (choosing && phase === "nodisc")) return "list";
   return phase === "reading" || phase === "boot" ? "wait" : "home";
+}
+
+/** Something that paints the whole picture in place of this file's drawing. */
+export interface Skin {
+  /** Paint the 640 x 480 picture for a state. */
+  draw(g: CanvasRenderingContext2D, state: RoomState, screen: Screen, seconds: number): void;
+  /** The row under a point of the picture, in its pixels, or -1. */
+  rowAt(x: number, y: number, state: RoomState, screen: Screen): number;
+  /** The screen moves by itself, so it is painted every frame. */
+  moves(state: RoomState, screen: Screen): boolean;
 }
 
 /** The most rows home hangs: the page's longest menu. */
@@ -64,6 +81,8 @@ export interface Dashboard {
   /** The picture's light on the room, linear RGB per unit of the tube's gain. */
   readonly glow: THREE.Color;
   set(state: RoomState): void;
+  /** With no disc in, show the list that asks for one in place of home. */
+  choose(on: boolean): void;
   /** Draw a frame. `seconds` is the room's clock. */
   update(seconds: number, dt: number): void;
   /** The row under a point of the picture (u right, v up, 0 to 1), or -1. */
@@ -188,7 +207,8 @@ const GLOW_FRAG = /* glsl */ `
 
 const linear = (hex: string) => new THREE.Color(hex);
 
-export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): Dashboard {
+/** `skin`, once it arrives, paints the picture; until then the screen stays dark. If it fails, the drawing here shows. */
+export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean, skin?: Promise<Skin>): Dashboard {
   const target = new THREE.WebGLRenderTarget(SCREEN_W, SCREEN_H, { samples: 4, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
   target.texture.colorSpace = THREE.SRGBColorSpace;
   // One unit is one pixel; +Y is up, so a picture row y sits at SCREEN_H - y.
@@ -256,8 +276,12 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
 
   let shown: RoomState = { phase: "title", rows: [], sel: 0, title: "", note: "", progress: null };
   let wanted = shown;
+  let choosing = false, wantChoosing = false;
+  const showing = () => screenOf(shown.phase, choosing);
   let veil = 0; // 0 clear, 1 black
   let leaving = false;
+  let skinned: Skin | undefined;
+  let pending = !!skin;
   const glow = new THREE.Color();
   const holderAt = new THREE.Vector2(P.at[0], P.at[1]);
   let holderSize = P.radius;
@@ -462,7 +486,10 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
     g.textAlign = "left";
     g.textBaseline = "middle";
     type(p.tabText);
-    g.fillText(HEADINGS[s.phase], px + tx + 18, py + ty + th / 2 + 1);
+    const asking = s.phase !== "disc";
+    const tab = asking ? CHOOSE.tab : HEADINGS[s.phase];
+    fitted(tab, p.tabText, tw - 30);
+    g.fillText(tab, px + tx + 18, py + ty + th / 2 + 1);
     g.shadowBlur = 0;
     g.fillStyle = STYLE.inkSoft;
     g.textAlign = "right";
@@ -480,13 +507,15 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
     g.textBaseline = "alphabetic";
     g.fillStyle = STYLE.inkSoft;
     type(d.label);
-    g.fillText("GAME DISC", dx + 18, dy + 22);
+    g.fillText(asking ? CHOOSE.label : "GAME DISC", dx + 18, dy + 22);
     g.fillStyle = STYLE.ink;
-    fitted(s.title.toUpperCase(), d.title, dw - 36);
-    g.fillText(s.title.toUpperCase(), dx + 18, dy + 44);
+    const title = asking ? CHOOSE.title : s.title.toUpperCase();
+    fitted(title, d.title, dw - 36);
+    g.fillText(title, dx + 18, dy + 44);
     g.fillStyle = STYLE.inkSoft;
-    fitted(s.note.toUpperCase(), d.note, dw - 36);
-    g.fillText(s.note.toUpperCase(), dx + 18, dy + 62);
+    const note = ((asking && s.rows[s.sel]?.hint) || s.note).toUpperCase();
+    fitted(note, d.note, dw - 36);
+    g.fillText(note, dx + 18, dy + 62);
     badge(STYLE.badges.back, "b", "BACK", "left");
     badge(STYLE.badges.select, "a", "SELECT", "right");
   }
@@ -520,7 +549,13 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
 
   /** Put `shown` on the 2D layer and lay out the pieces that follow it. */
   function draw() {
-    const s = shown, screen = screenOf(s.phase);
+    const s = shown, screen = showing();
+    if (skinned) {
+      skinned.draw(g, s, screen, shared.time.value);
+      layer.needsUpdate = true;
+      for (const mesh of [ground, holder.mesh, chosen, fill, ...homeOrbs.map((orb) => orb.mesh)]) mesh.visible = false;
+      return;
+    }
     g.clearRect(0, 0, SCREEN_W, SCREEN_H);
     if (screen === "home") drawHome(s);
     else if (screen === "list") drawList(s);
@@ -546,35 +581,52 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   }
 
   const same = (a: RoomState, b: RoomState) =>
-    a.phase === b.phase && a.sel === b.sel && a.title === b.title && a.note === b.note && a.rows.length === b.rows.length && a.rows.every((r, i) => r.label === b.rows[i]!.label && !!r.off === !!b.rows[i]!.off);
+    a.phase === b.phase && a.sel === b.sel && a.title === b.title && a.note === b.note && a.rows.length === b.rows.length
+    && a.rows.every((r, i) => r.label === b.rows[i]!.label && !!r.off === !!b.rows[i]!.off && r.plain === b.rows[i]!.plain && r.hint === b.rows[i]!.hint);
+
+  /** Show what is wanted: at once, or after a fade when the screen itself changes. */
+  function change(screenChange: boolean) {
+    if (screenChange && !still) { leaving = true; return; }
+    if (!leaving) { shown = wanted; choosing = wantChoosing; draw(); }
+  }
 
   draw();
   void document.fonts?.load(`16px ${STYLE.font}`).then(() => { if (!gone) draw(); });
+  void skin?.then(
+    (loaded) => { if (gone) return; skinned = loaded; pending = false; draw(); },
+    (error) => { console.warn("Could not load the dashboard's skin", error); pending = false; },
+  );
 
   return {
     texture: target.texture,
     glow,
     set(state) {
       if (same(state, wanted) && state.progress === wanted.progress) return;
-      const screenChange = state.phase !== wanted.phase && (screenOf(state.phase) !== screenOf(wanted.phase) || state.rows.length !== wanted.rows.length);
+      const screenChange = state.phase !== wanted.phase && (screenOf(state.phase, wantChoosing) !== screenOf(wanted.phase, wantChoosing) || state.rows.length !== wanted.rows.length);
       wanted = state;
-      if (screenChange && !still) { leaving = true; return; }
-      if (!leaving) { shown = wanted; draw(); }
+      change(screenChange);
+    },
+    choose(on) {
+      if (on === wantChoosing) return;
+      const screenChange = screenOf(wanted.phase, on) !== screenOf(wanted.phase, wantChoosing);
+      wantChoosing = on;
+      change(screenChange);
     },
     update(seconds, dt) {
       // A change of screen fades to black, swaps, and fades back.
       if (leaving) {
         veil = Math.min(1, veil + dt / STYLE.fade[0]);
-        if (veil >= 1) { leaving = false; shown = wanted; draw(); }
+        if (veil >= 1) { leaving = false; shown = wanted; choosing = wantChoosing; draw(); }
       } else if (veil > 0) veil = Math.max(0, veil - dt / STYLE.fade[1]);
-      (shade.material as THREE.MeshBasicMaterial).opacity = veil;
+      (shade.material as THREE.MeshBasicMaterial).opacity = pending ? 1 : veil;
 
-      const screen = screenOf(shown.phase);
+      const screen = showing();
       const t = still ? 0 : seconds;
       const settle = still ? 0 : 0.12;
       const pulse = 1 + P.pulse * Math.sin((Math.PI * 2 * t) / P.pulseTime);
       shared.time.value = t;
       shared.bright.value = shown.phase === "title" ? 0.62 : 1;
+      if (skinned && !still && skinned.moves(shown, screen)) draw();
 
       // Home: the chosen orb swells and lights; each breathes a little out of step.
       const n = screen === "home" ? Math.min(shown.rows.length, HOME_ORBS) : 0;
@@ -619,8 +671,9 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
       renderer.setRenderTarget(before);
     },
     rowAt(u, v) {
-      if (leaving) return -1;
-      return rowAtPoint(u * SCREEN_W, (1 - v) * SCREEN_H, shown.rows.length, screenOf(shown.phase));
+      if (leaving || pending) return -1;
+      const x = u * SCREEN_W, y = (1 - v) * SCREEN_H;
+      return skinned ? skinned.rowAt(x, y, shown, showing()) : rowAtPoint(x, y, shown.rows.length, showing());
     },
     picture() {
       const bytes = new Uint8Array(SCREEN_W * SCREEN_H * 4);

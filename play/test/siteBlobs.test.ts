@@ -29,7 +29,7 @@ test("only a well-formed manifest is one", () => {
 });
 
 test("the rule: data files and anything big but code go to R2", () => {
-  for (const blob of ["h2-web.wasm", "game/lift_web.wasm", "scene/play-web_bg.wasm", "studio/studio-web_bg.wasm", "room/room.glb", "room/cover.webp", "room/env.webp"]) {
+  for (const blob of ["h2-web.wasm", "game/lift_web.wasm", "scene/play-web_bg.wasm", "studio/studio-web_bg.wasm", "room/room.glb", "room/cover.webp", "room/env.webp", "room/seton/home.webp"]) {
     expect(isSiteBlob(blob, 10)).toBe(true);
   }
   expect(isSiteBlob("licenses/big.dat", HEAVY_BYTES + 1)).toBe(true);
