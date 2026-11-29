@@ -34,6 +34,7 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25c050, "no target reference", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Ecx, 0), compare: [Actors, PlayerSlots]),
         sim_ai::case!(0x25c3e0, "the empty observation", seed: |_| {}, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &[0; 27]), compare: [Mem]),
         sim_ai::case!(0x25c440, "the empty track block", seed: |_| {}, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &[0; 46]), compare: [Mem]),
+        sim_ai::case!(0x25c4e0, "reference with no track", seed: |_| {}, args: Args::none().with_reg(Reg::Eax, 0), compare: [Tracks, Props]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }
