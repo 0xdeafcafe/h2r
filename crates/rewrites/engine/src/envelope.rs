@@ -13,10 +13,12 @@
 //! | 4 | the edit point `0x683a0`: the film and co-op hooks read and write the update as a `TickInput` (`tick_input::{import_full, export}`) | [`EDIT`], the hooks' point; its body is a return (`sim_bridge::tick`) |
 //! | 5 | the apply `0x683a0` | `sim_players::apply_input` over [`sim_world::TickInput`]'s [`sim_world::ApplyInput`], whose seams are [`Seams`] |
 //!
-//! The close, after the last row (`0x684e0`): engine type 2 calls `69880`, type 4 calls
-//! `69a00` over the record's entries and `69b50` over its controls, types 3
-//! and 5 and any other do neither; every type then sets `[net+0x28]` to the
-//! record's update number plus one ([`close`]).
+//! The close, after the last row (`0x684e0`): engine type 2 walks the peers of
+//! kind 2 (`69880`, [`PeerWalk`]) and sends the record to each (`860b0`, a
+//! guest call), type 4 forwards the record's entries (`69a00`) and controls
+//! (`69b50`) to the clients (`record_close::{close_entries, close_controls}`),
+//! types 3 and 5 and any other do neither; every type then sets `[net+0x28]`
+//! to the record's update number plus one ([`close`]).
 //!
 //! The record stays guest bytes on the stack: the hooks edit it, the callees
 //! of the apply and of the gather take pointers into it, and the phases read
@@ -31,6 +33,7 @@ use sim_players::apply::{self, ApplySeams, PRE_SAVE};
 use sim_world::{Access, CONTROL_BYTES, EVENT_BYTES, StoreId as S, StoreSet, Tick};
 
 use crate::record_callees;
+use crate::record_close::{self, PeerWalk};
 use crate::players_seam::tick_input::{self, CHANGE, EVENT_COUNT, EVENT_FIRST};
 use crate::sim_tick::{Callee, Callouts, RECORD_BEFORE, RECORD_SIZE, RowFuture, WorldRow};
 
@@ -63,6 +66,8 @@ const SET: u32 = 0x5cc;
 const CONTROLS: u32 = 0x610;
 const MASK: u32 = 8;
 const ENTRIES_AT: u32 = 0xc;
+/// `69880` sends to the peers of kind 2: the mask `1 << 2`.
+const SYNC_PEERS: u32 = 4;
 
 const NONE: StoreSet = StoreSet::EMPTY;
 /// What the apply's callees may read and write: the players, the objects
@@ -106,12 +111,12 @@ pub const PRE_SAVE_ENTRIES: [Callee; PRE_SAVE] = [
 ];
 /// `[0x46e330]`, the save callback, called with 0.
 pub const SAVE_CALLBACK: Callee = callee(0x001c_3590, "record_save_callback", SAVE_READS, SAVE_WRITES);
-/// The close's callees: `69880(record)` with `eax` the network block, then
-/// `69a00(network, mask)` with `eax` = `R+0xc` and `69b50(network, set)`
-/// with `eax` = `R+0x610`.
-pub const CLOSE_PEERS: Callee = callee(0x0006_9880, "record_close_peers", NONE, NONE);
-pub const CLOSE_ENTRIES: Callee = callee(0x0006_9a00, "record_close_entries", NONE, NONE);
-pub const CLOSE_CONTROLS: Callee = callee(0x0006_9b50, "record_close_controls", NONE, NONE);
+/// The close's callee: `860b0` with `ebx` a peer view and `ecx` the record,
+/// the send of the update to one peer of kind 2 (the peer walk `69880` is
+/// [`PeerWalk`]; the network send stack below `860b0` is guest code).
+/// `69a00` and `69b50`, the forwarding of the entries and the controls to
+/// the clients, are `record_close::{close_entries, close_controls}`.
+pub const CLOSE_SEND: Callee = callee(0x0008_60b0, "record_close_send", NONE, NONE);
 
 /// The open's callees.
 pub const OPEN_CALLEES: &[Callee] = &[
@@ -130,7 +135,7 @@ pub const OPEN_CALLEES: &[Callee] = &[
     SAVE_CALLBACK,
 ];
 /// The close's callees.
-pub const CLOSE_CALLEES: &[Callee] = &[CLOSE_PEERS, CLOSE_ENTRIES, CLOSE_CONTROLS];
+pub const CLOSE_CALLEES: &[Callee] = &[CLOSE_SEND];
 
 /// The open as the envelope's `World` row body.
 pub const OPEN: WorldRow = WorldRow { body: open, callees: OPEN_CALLEES };
@@ -152,9 +157,7 @@ pub const GUEST_CALLS: &[u32] = &[
     PRE_SAVE_ENTRIES[0].entry,
     PRE_SAVE_ENTRIES[3].entry,
     SAVE_CALLBACK.entry,
-    CLOSE_PEERS.entry,
-    CLOSE_ENTRIES.entry,
-    CLOSE_CONTROLS.entry,
+    CLOSE_SEND.entry,
 ];
 
 fn open<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
@@ -337,18 +340,19 @@ fn close<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFutu
     Box::pin(async move {
         let record = c.record();
         let network = c.read(|m| m.u32(NETWORK))?;
-        let call = |callee: &Callee| c.guest_call(callee).ebx(record).esi(record);
         match c.read(|m| m.u32(network.wrapping_add(MODE)))? {
             2 => {
-                c.call(a, &CLOSE_PEERS, call(&CLOSE_PEERS).eax(network).args([record])).await?;
+                // `69880`: the walk is Rust, the send a guest call a peer.
+                let mut walk = PeerWalk::new(SYNC_PEERS);
+                while let Some(view) = c.read(|m| walk.next(m, network))? {
+                    c.call(a, &CLOSE_SEND, c.guest_call(&CLOSE_SEND).ebx(view).ecx(record)).await?;
+                }
             }
             4 => {
                 let mask = c.read(|m| m.u32(record.wrapping_add(MASK)))?;
-                let entries = call(&CLOSE_ENTRIES).eax(record.wrapping_add(ENTRIES_AT)).args([network, mask]);
-                c.call(a, &CLOSE_ENTRIES, entries).await?;
+                c.write(|m| record_close::close_entries(m, network, record.wrapping_add(ENTRIES_AT), mask))?;
                 let set = c.read(|m| m.u32(record.wrapping_add(SET)))?;
-                let controls = call(&CLOSE_CONTROLS).eax(record.wrapping_add(CONTROLS)).args([network, set]);
-                c.call(a, &CLOSE_CONTROLS, controls).await?;
+                c.write(|m| record_close::close_controls(m, network, record.wrapping_add(CONTROLS), set))?;
             }
             _ => {}
         }
