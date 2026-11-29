@@ -4,6 +4,7 @@
 use native_render::model::{NODE_MATRIX_SIZE, NodeMatrix};
 use native_render::object_nodes::{BLOCK_MATRICES, MATRIX_STRIDE, NODE_BLOCKS};
 
+use super::overlay;
 use super::residency;
 use super::staged::Staged;
 use super::*;
@@ -155,7 +156,7 @@ fn blend(m: &dyn GuestMemory, matrix_rows: &[Matrix], blend: u32, entry: u32) ->
 }
 
 pub(super) fn object_pose(
-    m: &dyn GuestMemory,
+    m: &mut Staged<'_>,
     model: u32,
     body: u32,
     slot: u32,
@@ -163,6 +164,7 @@ pub(super) fn object_pose(
     hlmt: u32,
     sections: &[u8],
 ) -> Result<u32> {
+    let mut speaks = false;
     if m.u16(at(body, 0x112)?)? != u16::MAX && m.u8(at(body, 0xb3)?)? == 0 {
         // The animation helper can clear the dirty bit and evaluate a pose.
         // Otherwise it returns the node pointer it was passed. A biped
@@ -182,9 +184,7 @@ pub(super) fn object_pose(
         }
         // Bipeds and vehicles (`0x000bd7ca`).
         if m.u8(at(slot, 3)?)? <= 1 {
-            if let Some(why) = unit_overlay(m, body)? {
-                return refuse(why);
-            }
+            speaks = speaking(m, body)?;
             if adjusts_unit_nodes(m, body, definition)? {
                 return refuse(PaletteRefusal::UnitNodeAdjustments);
             }
@@ -205,11 +205,16 @@ pub(super) fn object_pose(
             nodes,
         });
     }
-    at(body, position as u32)
+    let pose = at(body, position as u32)?;
+    if speaks {
+        // Display only: the copy is drawn, the sim's pose is not written.
+        return overlay::apply(m, &mut overlay::Kernel, body, model, hlmt, pose);
+    }
+    Ok(pose)
 }
 
 /// The unit state block at body `+i16 [body + field]`.
-fn state_block(m: &dyn GuestMemory, body: u32, field: u16) -> Result<u32> {
+pub(super) fn state_block(m: &dyn GuestMemory, body: u32, field: u16) -> Result<u32> {
     let offset = m.u16(at(body, u32::from(field))?)? as i16;
     if offset < 0 {
         return refuse(PaletteRefusal::StateOffset { field, offset });
@@ -235,31 +240,23 @@ fn adjusts_unit_nodes(m: &dyn GuestMemory, body: u32, definition: u32) -> Result
         && m.u16(at(animation, 6)?)? != u16::MAX)
 }
 
-/// `0x0010db60` then `0x0010edd0`: the unit's dialogue state (body
-/// `+i16 [+0x33e]`) has an overlay that retail blends over a copy of the
-/// pose at setup time (`0x0010e530`, `0x0010ec00`, then the node matrices
-/// rebuilt at `0x000bd897`). The sim never writes it into the shared pose.
-fn unit_overlay(m: &dyn GuestMemory, body: u32) -> Result<Option<PaletteRefusal>> {
+/// `0x0010db60 || 0x0010edd0`: the unit's dialogue state (body
+/// `+i16 [+0x33e]`) has a facial sequence on (`+0x36`) in phase `+2` 1 to
+/// 6 or faded in (`+0x40` at least `[0x45dbdc]`), or a clip at `+0x5c`
+/// with one of the 13 channels at `+0x6e` live. Retail then draws a copy
+/// of the pose with both blended over it ([`overlay::apply`]).
+fn speaking(m: &dyn GuestMemory, body: u32) -> Result<bool> {
     let state = state_block(m, body, 0x33e)?;
     let sequence = m.u16(at(state, 0x36)?)?;
     let phase = m.u8(at(state, 2)?)?;
     let fade = m.f32(at(state, 0x40)?)?;
     if sequence != u16::MAX && ((1..7).contains(&phase) || fade >= m.f32(0x0045_dbdc)?) {
-        return Ok(Some(PaletteRefusal::FacialOverlay {
-            sequence,
-            state: phase,
-            fade: fade.to_bits(),
-        }));
+        return Ok(true);
     }
-    let animation = m.u16(at(state, 0x5e)?)?;
-    if animation != u16::MAX
+    Ok(m.u16(at(state, 0x5e)?)? != u16::MAX
         && m.bytes(at(state, 0x6e)?, 13)?
             .into_iter()
-            .any(|channel| channel != 0)
-    {
-        return Ok(Some(PaletteRefusal::ChannelOverlay { animation }));
-    }
-    Ok(None)
+            .any(|channel| channel != 0))
 }
 
 pub(super) fn fill(

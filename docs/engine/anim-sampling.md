@@ -257,6 +257,14 @@ the hook panics with `anim stream: <reason>`, the kernel's refusal
 spelled out; no guest runs the
 call. `engine::sim_anim::stats()` counts native and inactive calls.
 
+Steps 1 to 4 are `engine::sim_anim::evaluate`, which takes the call as a
+`StreamCall` (frame, weight, arguments and view) and the records from
+its caller, and writes nothing. `stream` reads the `StreamCall` from the
+guest's registers and stack and checks the records' aliasing; the render
+setup's speaking-unit overlay builds one in Rust and samples into its
+own copy of the records ([native-objects.md](../graphics/native-objects.md),
+"Speaking units").
+
 ## Deviations
 
 - The boundary is `0x2798a0`, not the wrappers (see "Boundary").

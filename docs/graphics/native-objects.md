@@ -99,8 +99,9 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | Source | `PaletteRefusal` | What retail does there |
 |---|---|---|
 | a dirty pose with a pose-dependent section drawn (`palette::object_pose`) | `DirtyPose { section }` | evaluates the pose at `0x000bd7b2`; a biped with body `+0x34b` set is skipped (`0x000bd71d`). The tick-end build leaves none ([sim-render-split.md](../engine/sim-render-split.md), "2. Node matrices") |
-| a biped or vehicle whose dialogue state (body `+i16 [+0x33e]`) passes `0x0010db60`: sequence `+0x36` on, and state `+2` in 1..6 or fade `+0x40` at least `[0x45dbdc]` | `FacialOverlay { sequence, state, fade }` | copies the node records and matrices to `0x4dc2f0` and `0x4d8f20`, blends the facial frames over them (`0x0010e530`), rebuilds the matrices of the masked nodes from node 1 (`0x000bd897`) and draws that copy. The sim's matrices are not changed |
-| the same state passing `0x0010edd0`: animation `+0x5e` set and one of the 13 channels at `+0x6e` non-zero | `ChannelOverlay { animation }` | the same copy, blended by `0x0010ec00` |
+| a speaking unit's record block (body `+0x110`) with no records, over 256, or fewer than the model's nodes | `OverlayRecords { size, nodes }` | draws scratch rows it never copied |
+| an overlay clip whose graph or element does not exist; one whose resource is not resident or still being read | `OverlayClip { clip }`, `OverlayUnresident { clip }` | reads through a missing graph; loads the resource and blocks (`0x001237e0`) |
+| the animation kernel declining an overlay's `0x002798a0` call; flag arrays past the 32-byte node mask; a rebuild parent outside the records | `OverlaySample { element, decline }`, `OverlayMask { bytes }`, `OverlayRebuild` | |
 | the unit pose tail's predicate `0x00113260` (`[0x4686a4]` on) | `UnitNodeAdjustments` | writes individual node matrices at `0x000bd934` |
 | a negative state offset at body `+0x33e` or `+0x12a` | `StateOffset { field, offset }` | reads before the body |
 | the body's node matrix block too small for the model | `PoseBlock { position, size, nodes }` | |
@@ -109,7 +110,29 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a non-finite pose or rest matrix, blend weight or composed row; a blend or remap row past the rows built; a mounted node map missing; rows past the reserve | `Matrix { node, rest }`, `BlendWeight`, `Row`, `BlendRow`, `RemapRow`, `NodeMap`, `Reserved` | |
 | a render record with no readable node rows (`frame_models`, the first-person producer) | `NodeRows { record }` | |
 
-The two overlays are display-only: retail never writes them into the shared pose, so they belong in the setup's private overlay, not the sim. Until the setup blends them, a speaking unit refuses (tests `both_arm_sections_use_their_own_pose_or_return_the_whole_setup_to_the_guest`, `after_the_tick_end_build_the_setup_reads_every_pose_and_writes_none`).
+#### Speaking units
+
+A biped or vehicle whose dialogue state `S` (body `+i16 [+0x33e]`) passes `0x0010db60` (sequence `+0x36` on, and phase `+2` in 1..6 or fade `+0x40` at least `[0x45dbdc]`) or `0x0010edd0` (a clip at `+0x5c` and one of the 13 channels at `+0x6e` non-zero) is drawn from a copy of its pose (`0x000bd7ca..0x000bd907`). The setup builds that copy on its staged overlay (`native_scene_lists::setup::overlay`) and the palette composes from it; the sim's records and matrices are never written, so determinism is untouched.
+
+```mermaid
+flowchart LR
+  P[records body+0x112, matrices] -->|copy| C[0x4dc2f0, 0x4d8f20]
+  C --> K[channels 0x0010ec00]
+  K --> F[facial 0x0010e530]
+  F --> R[rebuild masked nodes 0x000bd897]
+  R --> D[palette::fill draws 0x4d8f20]
+```
+
+| Step | What is sampled | Frame | Weight |
+|---|---|---|---|
+| channels (`0x0010ec00`) | clip `S+0x5c`, once per channel `i` with a level, interpolated | `2i + S+0x40`, when 0 to the clip's frames | level `× [0x54764c]` |
+| facial, fade above `[0x45dbdc]` (`0x0010e530`) | clip `S+0x30` | 0 | the fade |
+| | clip `S+0x34`, per track `t` of 12 whose frame is in the clip and weight at least the floor | `i8 S+0x44+t` | `i8 S+0x50+t × [0x547648] ×` fade |
+| facial, fade exactly 0, phase 1..6 | clip `S+0x34`, when it has over 17 frames | 17 | phase `× [0x45dc64]`, or `(7 − phase) × [0x45dc20]` from phase 3 |
+
+Each sample is `0x001c6f60` into `0x00279d80` into `0x002798a0`: the frame clamped as `0x001c6560` does, the clip's element and data resolved as `0x001daea0` and `0x001dd7c0` do (the animation cache's resident branch of `0x001237e0`, with its use stamp), then `engine::sim_anim::evaluate` and the kernel `sim_anim::sample` over the record copy. Every clip that sampled ORs its flag arrays into the 256-bit node mask, which starts as the hlmt's `+0xa4` (`0x0020adf0`). The masked nodes from node 1 are then rebuilt with `sim_anim::build_matrices_guest` (`0x001421f0`, `0x00142a60`), in index order, and the first pose initialises the cutoff `[0x55ebb0]`. The graph preloads (`0x001dd9d0`) are cache requests, not pose changes, and are not repeated.
+
+The tests (`setup::overlay`) work the facial, channel and transition overlays and the rebuild by hand; `both_arm_sections_use_their_own_pose_or_return_the_whole_setup_to_the_guest` draws the copy from the whole setup.
 
 The setup is therefore not a cut (`render_bridge::cut::CUTS`), and the census row `object_setup` is partial (test `a_setup_the_build_refuses_runs_the_guest_body_and_is_not_dropped`).
 

@@ -253,14 +253,29 @@ enum PaletteRefusal {
     /// The pose is dirty and a drawn section (`section`) is in the model's
     /// pose-section set: `0x000bd7b2` would evaluate it at setup time.
     DirtyPose { section: u8 },
-    /// `0x0010db60` holds for the unit: its facial sequence (`sequence`,
-    /// state `+2`, fade `+0x40` bits) blends overlay frames over a copy of
-    /// the pose at setup time (`0x0010e530` at `0x000bd86a`).
-    FacialOverlay { sequence: u16, state: u8, fade: u32 },
-    /// `0x0010edd0` holds for the unit: the animation at state `+0x5c`
-    /// (`animation`, its high half) has a live channel of the 13 at
-    /// `+0x6e`, blended over a copy of the pose (`0x0010ec00` at `0x000bd854`).
-    ChannelOverlay { animation: u16 },
+    /// A speaking unit's overlay (`setup::overlay`): the record block at
+    /// body `+0x110` (`size` bytes, 32 a record) holds none, more than the
+    /// node mask's 256, or fewer than the model's `nodes`, so retail would
+    /// draw rows it never copied.
+    OverlayRecords { size: i16, nodes: u32 },
+    /// The overlay's clip (`clip`: inheritance index low, element high)
+    /// names a graph or an element that does not exist (`0x001daea0`).
+    OverlayClip { clip: u32 },
+    /// The overlay clip's resource has no cache entry or its read is
+    /// outstanding: `0x001237e0` would load it and block until it lands.
+    OverlayUnresident { clip: u32 },
+    /// The animation kernel declined the overlay's `0x002798a0` call for
+    /// the graph element at `element`.
+    OverlaySample {
+        element: u32,
+        decline: engine::sim_anim::Decline,
+    },
+    /// An overlay clip's flag arrays (`bytes` each) pass the 32-byte node
+    /// mask `0x0020adf0` writes.
+    OverlayMask { bytes: i32 },
+    /// The overlay's rebuild (`0x000bd897`) names a parent outside the
+    /// records, or its arithmetic raises an unmasked exception.
+    OverlayRebuild,
     /// The unit pose tail (`0x000bd934`, predicate `0x00113260`) writes
     /// individual node matrices at setup time.
     UnitNodeAdjustments,
@@ -337,18 +352,27 @@ impl std::fmt::Debug for PaletteRefusal {
             Self::DirtyPose { section } => {
                 write!(f, "dirty pose: section {section} is pose-dependent")
             }
-            Self::FacialOverlay {
-                sequence,
-                state,
-                fade,
-            } => write!(
+            Self::OverlayRecords { size, nodes } => write!(
                 f,
-                "facial overlay (0x10db60): sequence {sequence:#x}, state {state}, fade {}",
-                float(fade)
+                "overlay records: {size} bytes for {nodes} nodes (1 to 256 records, at least the nodes)"
             ),
-            Self::ChannelOverlay { animation } => {
-                write!(f, "channel overlay (0x10edd0): animation {animation:#x}")
+            Self::OverlayClip { clip } => {
+                write!(f, "overlay clip {clip:#x}: no graph or element (0x1daea0)")
             }
+            Self::OverlayUnresident { clip } => write!(
+                f,
+                "overlay clip {clip:#x}: not resident (0x1237e0 would load it and block)"
+            ),
+            Self::OverlaySample { element, decline } => {
+                write!(f, "overlay sample: element {element:#x}: {decline}")
+            }
+            Self::OverlayMask { bytes } => {
+                write!(f, "overlay mask: {bytes} bytes per flag array (at most 32)")
+            }
+            Self::OverlayRebuild => write!(
+                f,
+                "overlay rebuild (0xbd897): a parent outside the records or an unmasked exception"
+            ),
             Self::UnitNodeAdjustments => write!(f, "unit node adjustments (0x113260)"),
             Self::StateOffset { field, offset } => write!(f, "body +{field:#x}: offset {offset}"),
             Self::PoseBlock {

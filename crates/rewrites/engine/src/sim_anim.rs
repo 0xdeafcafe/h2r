@@ -225,16 +225,144 @@ struct Plan {
     effects: Effects,
 }
 
+/// One `0x2798a0` call's inputs as its wrapper leaves them: the frame in
+/// XMM1, the weight in XMM4, the stack arguments and the 12-byte view at
+/// ESI. A caller with no guest frame (the render setup's display overlay,
+/// docs/graphics/native-objects.md "Object setup") builds it in Rust.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StreamCall {
+    /// The MXCSR the setup and the evaluators run under.
+    pub mxcsr: u32,
+    /// XMM1: the frame.
+    pub frame: u32,
+    /// XMM4: the weight.
+    pub weight: u32,
+    /// Argument 2: the graph element (`0x6c` bytes).
+    pub element: u32,
+    /// Argument 3: the skeleton's node cap.
+    pub cap: u32,
+    /// Argument 4: the remap, 0 for none.
+    pub remap: u32,
+    /// Argument 5: the node mask, 0 for none.
+    pub mask: u32,
+    /// Argument 7: interpolate between frames.
+    pub interpolate: bool,
+    /// Arguments 9 and 10 when argument 8 is set: the second frame and
+    /// its blend.
+    pub second: Option<(u32, u32)>,
+    /// View `+0`: the resource data.
+    pub data: u32,
+    /// View `+4`: the data-sizes record (`element + 0x3c`).
+    pub sizes: u32,
+    /// View `+8`: the node count.
+    pub nodes: u8,
+}
+
+/// What an active call wrote: the records it was given, updated, the
+/// channel bits each took ([`kernel::ROTATION`] and the rest) and the
+/// FPU effects.
+pub struct Sampled {
+    pub records: Vec<Record>,
+    pub written: Vec<u8>,
+    pub effects: Effects,
+}
+
 /// `Ok(Err(mxcsr))`: the call is inactive (weight at or below the cutoff)
 /// and writes nothing but the MXCSR its compare leaves.
 fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32>> {
-    // The setup and the evaluators run under the guest's MXCSR, whatever
-    // it holds, as retail's SSE code does.
-    let mut fp = Fp::guest(c.mxcsr);
     let sp = c.esp;
     let arg = |k: u32| read(g.u32(sp.wrapping_add(4 * k)));
     let xmm = |i: usize| u32::from_le_bytes(c.xmm[i][..4].try_into().unwrap());
-    let (frame, weight) = (xmm(1), xmm(4));
+    if let Some(mxcsr) = inactive(c.mxcsr, xmm(4), g)? {
+        return Ok(Err(mxcsr));
+    }
+    let out = arg(6)?;
+    let has_second = read(g.u8(sp.wrapping_add(32)))? != 0;
+    let view = c.esi;
+    let call = StreamCall {
+        mxcsr: c.mxcsr,
+        frame: xmm(1),
+        weight: xmm(4),
+        element: arg(2)?,
+        cap: arg(3)?,
+        remap: arg(4)?,
+        mask: arg(5)?,
+        interpolate: read(g.u8(sp.wrapping_add(28)))? != 0,
+        second: if has_second {
+            Some((arg(9)?, arg(10)?))
+        } else {
+            None
+        },
+        data: read(g.u32(view))?,
+        sizes: read(g.u32(view.wrapping_add(4)))?,
+        nodes: read(g.u8(view.wrapping_add(8)))?,
+    };
+    let sampled = evaluate(&call, g, store, |live, inputs| {
+        let mut records = vec![[0u32; 8]; live];
+        if live == 0 {
+            return Ok(records);
+        }
+        let span = (out, out.wrapping_add(32 * live as u32));
+        let frame = [
+            (sp.wrapping_sub(STACK_BELOW), sp.wrapping_add(44)),
+            (view, view.wrapping_add(12)),
+        ];
+        if out & 15 != 0
+            || span.1 < span.0
+            || inputs
+                .iter()
+                .chain(&frame)
+                .chain(&SCRATCH)
+                .any(|&r| overlaps(span, r))
+        {
+            return Err(Decline::Records);
+        }
+        let mut bytes = vec![0u8; 32 * live];
+        read(g.read_bytes(out, &mut bytes, 1))?;
+        for (r, chunk) in records.iter_mut().zip(bytes.chunks_exact(32)) {
+            *r = std::array::from_fn(|k| {
+                u32::from_le_bytes(chunk[4 * k..4 * k + 4].try_into().unwrap())
+            });
+        }
+        Ok(records)
+    })?;
+    Ok(sampled.map(|s| Plan {
+        out,
+        records: s.records,
+        written: s.written,
+        effects: s.effects,
+    }))
+}
+
+/// The setup's first test: `Some(mxcsr)` when `weight` is at or below the
+/// cutoff `[0x45dbdc]` and the call writes nothing.
+fn inactive(mxcsr: u32, weight: u32, g: &impl Memory) -> Step<Option<u32>> {
+    let mut fp = Fp::guest(mxcsr);
+    let cutoff = read(g.u32(SMALL))?;
+    fp.check(weight);
+    fp.check(cutoff);
+    if !fp.exact() {
+        return Err(Decline::Float);
+    }
+    Ok(det::compare(weight, cutoff)
+        .is_le()
+        .then(|| fp.mxcsr().unwrap_or(mxcsr)))
+}
+
+/// `0x2798a0`'s setup and evaluation for `call`, with nothing written.
+/// `load(live, inputs)` gives the records the call can touch (the first
+/// `live`) and may refuse records that alias `inputs`, the guest ranges
+/// the call reads. `Ok(Err(mxcsr))`: inactive.
+pub fn evaluate(
+    call: &StreamCall,
+    g: &impl Memory,
+    store: &ClipStore,
+    load: impl FnOnce(usize, &[(u32, u32)]) -> Result<Vec<Record>, Decline>,
+) -> Result<Result<Sampled, u32>, Decline> {
+    // The setup and the evaluators run under the guest's MXCSR, whatever
+    // it holds, as retail's SSE code does.
+    let mut fp = Fp::guest(call.mxcsr);
+    let (frame, weight) = (call.frame, call.weight);
     let cutoff = read(g.u32(SMALL))?;
     fp.check(weight);
     fp.check(cutoff);
@@ -242,13 +370,12 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         return Err(Decline::Float);
     }
     if det::compare(weight, cutoff).is_le() {
-        return Ok(Err(fp.mxcsr().unwrap_or(c.mxcsr)));
+        return Ok(Err(fp.mxcsr().unwrap_or(call.mxcsr)));
     }
 
-    let (skeleton_cap, remap, mask_at, out) = (arg(3)?, arg(4)?, arg(5)?, arg(6)?);
-    let element = arg(2)?;
-    let mut interpolate = read(g.u8(sp.wrapping_add(28)))? != 0;
-    let has_second = read(g.u8(sp.wrapping_add(32)))? != 0;
+    let (skeleton_cap, remap, mask_at) = (call.cap, call.remap, call.mask);
+    let element = call.element;
+    let mut interpolate = call.interpolate;
     let one = read(g.u32(ONE))?;
     let near_one = read(g.u32(NEAR_ONE))?;
     let sign = read(g.u32(SIGN_MASK))?;
@@ -268,8 +395,7 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
     let i = clamp(det::truncate(frame), last);
     let mut f = Frame { a: i, b: i, w: 0 };
     let mut secondary = None;
-    if has_second {
-        let t = arg(9)?;
+    if let Some((t, blend)) = call.second {
         if !det::truncates(t) {
             return Err(Decline::Frames);
         }
@@ -287,7 +413,7 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         f.w = fp.sub(frame, det::from_int(i as i32));
         secondary = Some(Secondary {
             frame: frame2,
-            blend: arg(10)?,
+            blend,
         });
     } else if interpolate {
         if i as i32 == last {
@@ -328,10 +454,7 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         (Mode::Replace, one)
     };
 
-    let view = c.esi;
-    let data = read(g.u32(view))?;
-    let sizes_at = read(g.u32(view.wrapping_add(4)))?;
-    let view_nodes = read(g.u8(view.wrapping_add(8)))?;
+    let (data, sizes_at, view_nodes) = (call.data, call.sizes, call.nodes);
     let sizes = Sizes(read(g.load::<16>(sizes_at))?);
     let has_static = ty == 0 && sizes.static_len() != 0;
     let has_animated = sizes.animated_len() != 0;
@@ -395,36 +518,22 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         None
     };
 
-    let mut records = vec![[0u32; 8]; live];
-    if live > 0 {
-        let span = (out, out.wrapping_add(32 * live as u32));
-        let mut inputs = vec![
-            blob,
-            (sizes_at, sizes_at.wrapping_add(16)),
-            (sp.wrapping_sub(STACK_BELOW), sp.wrapping_add(44)),
-            (view, view.wrapping_add(12)),
-            (element, element.wrapping_add(0x6c)),
-        ];
-        if let Some(t) = &table {
-            inputs.extend_from_slice(&t.reads);
-        }
-        if mask_at != 0 {
-            inputs.push((mask_at, mask_at.wrapping_add(4 * words as u32)));
-        }
-        if out & 15 != 0
-            || span.1 < span.0
-            || inputs.iter().chain(&SCRATCH).any(|&r| overlaps(span, r))
-        {
-            return Err(Decline::Records);
-        }
-        let mut bytes = vec![0u8; 32 * live];
-        read(g.read_bytes(out, &mut bytes, 1))?;
-        for (r, chunk) in records.iter_mut().zip(bytes.chunks_exact(32)) {
-            *r = std::array::from_fn(|k| {
-                u32::from_le_bytes(chunk[4 * k..4 * k + 4].try_into().unwrap())
-            });
-        }
+    let mut inputs = vec![
+        blob,
+        (sizes_at, sizes_at.wrapping_add(16)),
+        (element, element.wrapping_add(0x6c)),
+    ];
+    if let Some(t) = &table {
+        inputs.extend_from_slice(&t.reads);
     }
+    if mask_at != 0 {
+        inputs.push((mask_at, mask_at.wrapping_add(4 * words as u32)));
+    }
+    let mut records = load(live, &inputs)?;
+    if records.len() < live {
+        return Err(Decline::Records);
+    }
+    records.truncate(live);
 
     if !fp.exact() {
         return Err(Decline::Float);
@@ -445,17 +554,40 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         sign,
         data_addr: data,
         streams,
-        mxcsr: fp.mxcsr().unwrap_or(c.mxcsr),
+        mxcsr: fp.mxcsr().unwrap_or(call.mxcsr),
     };
     let mut written = vec![0u8; live];
     let effects =
         ::sim_anim::sample(&request, &clip, &mut records, &mut written).map_err(Decline::Kernel)?;
-    Ok(Ok(Plan {
-        out,
+    Ok(Ok(Sampled {
         records,
         written,
         effects,
     }))
+}
+
+/// Guest memory behind a [`GuestMemory`](guest_layout::memory::GuestMemory),
+/// as [`evaluate`] reads it. Writes fault: [`evaluate`] writes nothing.
+pub struct Reader<'a>(pub &'a dyn guest_layout::memory::GuestMemory);
+
+impl Memory for Reader<'_> {
+    fn read_bytes(&self, addr: u32, dst: &mut [u8], _: u32) -> Result<(), GuestFault> {
+        let len = dst.len();
+        self.0.read(addr, dst).map_err(|_| GuestFault {
+            addr,
+            len,
+            access: runtime::guest::Access::Read,
+            reason: runtime::guest::FaultReason::Unmapped,
+        })
+    }
+    fn write_bytes(&mut self, addr: u32, src: &[u8], _: u32) -> Result<(), GuestFault> {
+        Err(GuestFault {
+            addr,
+            len: src.len(),
+            access: runtime::guest::Access::Write,
+            reason: runtime::guest::FaultReason::Protection,
+        })
+    }
 }
 
 /// The remap as the evaluators read it (docs/engine/anim-sampling.md
