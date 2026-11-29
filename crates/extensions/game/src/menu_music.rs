@@ -66,7 +66,7 @@ impl MenuMusic {
 
 /// Main-menu path through the interface reference block and the widget
 /// globals to the shared UI tag (0x1482e8 and 0x148350).
-fn wigl(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
+pub(crate) fn wigl(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
     let Some(globals) = GLOBALS_TAG.pointer(m)? else {
         return Ok(None);
     };
@@ -84,7 +84,7 @@ fn wigl(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
     }
 }
 
-fn tag_address(m: &dyn GuestMemory, raw: u32, group: [u8; 4]) -> Result<Option<u32>, MemFault> {
+pub(crate) fn tag_address(m: &dyn GuestMemory, raw: u32, group: [u8; 4]) -> Result<Option<u32>, MemFault> {
     let Some(tag) = DatumHandle::from_raw(raw) else {
         return Ok(None);
     };
