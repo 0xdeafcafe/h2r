@@ -201,6 +201,60 @@ fn start_and_stop_leave_requests_for_the_window() {
 }
 
 #[test]
+fn start_takes_a_mode_and_the_document_keeps_it() {
+    use crate::play::mode::Mode;
+    use crate::play::pair::Request;
+    let t = Temp::new("game-start-mode");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.pairing.published = Some(json!({"state": "none"}));
+    let mut view = crate::play::Play::new().link_view(&app);
+    view.can_play = true;
+    app.pairing.link = Some(std::sync::Arc::new(view));
+    let document = app.session.map_name().expect("the test app has a map open").to_owned();
+
+    let listed = api.methods();
+    let def = listed.iter().find(|d| d.name == m::GAME_START).expect("game.start is listed");
+    assert_eq!(serde_json::from_str::<Value>(def.example).unwrap(), json!({"script": "siege"}));
+
+    // What the call does not know is refused, and leaves nothing queued.
+    for params in [
+        json!({"flavour": "siege"}),
+        json!({"script": "no-such-script"}),
+        json!({"mode": "campaign"}),
+        json!({"script": "siege", "mode": "firefight"}),
+        json!({"variant": "a.h2variant", "script": "siege"}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::GAME_START, params)), code::INVALID_PARAMS);
+    }
+    // The hooks parse, and starting them is refused; so is a missing file.
+    assert_eq!(code_of(api.call(&mut app, m::GAME_START, json!({"mode": "forge"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_START, json!({"mode": "bots"}))), code::REFUSED);
+    let missing = t.path("missing.h2variant").display().to_string();
+    assert_eq!(code_of(api.call(&mut app, m::GAME_START, json!({"variant": missing}))), code::REFUSED);
+    assert!(app.pairing.requests.is_empty());
+    assert_eq!(app.pairing.modes.get(&document), Mode::Default);
+
+    // A script starts on its record, and the document keeps the choice.
+    assert_eq!(call(&mut api, &mut app, m::GAME_START, json!({"script": "siege"}))["requested"], true);
+    let [Request::StartOwnVariant(text)] = app.pairing.requests.as_slice() else {
+        panic!("{:?}", app.pairing.requests);
+    };
+    assert_eq!(Mode::Script("siege".into()).variant_text().unwrap().as_deref(), Some(text.as_str()));
+    assert_eq!(app.pairing.modes.get(&document), Mode::Script("siege".into()));
+
+    // With no params, the window starts the kept mode; the default clears it.
+    app.pairing.requests.clear();
+    assert_eq!(call(&mut api, &mut app, m::GAME_START, Value::Null)["requested"], true);
+    assert_eq!(app.pairing.requests, [Request::StartOwn]);
+    assert_eq!(app.pairing.modes.get(&document), Mode::Script("siege".into()));
+    app.pairing.requests.clear();
+    call(&mut api, &mut app, m::GAME_START, json!({"mode": "default"}));
+    assert_eq!(app.pairing.requests, [Request::StartOwn]);
+    assert_eq!(app.pairing.modes.get(&document), Mode::Default);
+}
+
+#[test]
 fn camera_is_refused_with_no_game_and_follows_the_choice_with_one() {
     use crate::play::camera::Mode;
     let t = Temp::new("game-camera");

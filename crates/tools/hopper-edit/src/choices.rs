@@ -100,6 +100,16 @@ pub fn firefight_record(def: &firefight::Def) -> Result<GameVariant, String> {
         .map_err(|e| why(&e))
 }
 
+/// The record of the first built-in Firefight wave set: what Studio's own
+/// game starts for its Firefight mode (`studio::play::mode`).
+pub fn default_firefight_record() -> Result<GameVariant, String> {
+    let def = firefight::builtin::definitions()
+        .into_iter()
+        .next()
+        .ok_or("the build has no Firefight wave sets")?;
+    firefight_record(&def)
+}
+
 /// The record's settings [`firefight_record`] writes
 /// (`variants::record::field`): score to win (`+0x50`), the time limit
 /// (`+0x54`) and lives (`+0x7c`).

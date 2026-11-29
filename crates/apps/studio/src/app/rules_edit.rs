@@ -340,7 +340,13 @@ pub fn script_section(check: &Check) -> Option<ScriptSection> {
 /// name the variant's name gives, and the file's text.
 pub fn game_variant_file(source: &str) -> Result<(String, String), String> {
     let (ir, _) = rules::ship(source).map_err(|e| e.to_string())?;
-    let bundle = variants::portable::from_script(&ir, Some(source), &[]).map_err(|e| e.to_string())?;
+    game_variant_of(&ir, Some(source))
+}
+
+/// [`game_variant_file`] for a script already built (`source` travels
+/// with it when given: a script of several files ships its IR alone).
+pub fn game_variant_of(ir: &rules::Ir, source: Option<&str>) -> Result<(String, String), String> {
+    let bundle = variants::portable::from_script(ir, source, &[]).map_err(|e| e.to_string())?;
     let text = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
     Ok((variants::portable::file_name(&bundle.name), text + "\n"))
 }

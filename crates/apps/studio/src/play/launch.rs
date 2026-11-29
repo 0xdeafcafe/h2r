@@ -242,6 +242,15 @@ impl Launch {
     }
 }
 
+/// Writes the variant text a launch starts with to `dir/preview.h2variant`:
+/// the file `--game-variant` names.
+pub fn write_variant(dir: &Path, text: &str) -> Result<PathBuf, String> {
+    let path = dir.join("preview.h2variant");
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
 /// The editor's scratch for a launch: `$TMPDIR/h2-editor-play-<pid>`.
 pub fn scratch() -> PathBuf {
     std::env::temp_dir().join(format!("h2-editor-play-{}", std::process::id()))
