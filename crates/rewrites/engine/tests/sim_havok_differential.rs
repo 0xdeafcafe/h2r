@@ -2047,15 +2047,24 @@ fn the_phase_arm_answers_as_the_lifted_phase() {
 #[test]
 fn phases_the_model_does_not_cover_are_declined_and_counted() {
     let Some((_, base)) = ram() else { return };
-    let cases: [(PhaseDecline, fn(&mut FlatMemory)); 5] = [
+    let cases: [(PhaseDecline, fn(&mut FlatMemory)); 8] = [
         (PhaseDecline::Pending, |m| word(m, WORLD + phase::WORLD_PENDING, 1)),
-        (PhaseDecline::Listener, |m| word(m, WORLD + phase::WORLD_STEP_LISTENERS, 1)),
+        (PhaseDecline::Pending, |m| word(m, WORLD + phase::WORLD_QUEUE, 1)),
+        (PhaseDecline::Pending, |m| word(m, WORLD + phase::WORLD_MERGES, 1)),
+        (PhaseDecline::Listener, |m| word(m, WORLD + phase::WORLD_STEP_LISTENER, 0x40)),
+        (PhaseDecline::Listener, |m| {
+            // A step listener in the array.
+            array_at(m, WORLD + book::WORLD_STEP_LISTENERS_DATA, BOOK + 0x720, &[0x1234], NOT_OWNED | 4);
+        }),
         (PhaseDecline::Deactivate, |m| {
-            // The second period fires on an island with no entity.
+            // The second period fires on an island with no entity, and
+            // its deactivation reaches a listener to call.
             put_byte(m, WORLD + phase::WORLD_DEACTIVATION, 1);
             word(m, ISLAND + deact::ISLAND_ENTITY_COUNT, 0);
-            word(m, ISLAND + sim_havok::island_integrate::ISLAND_ENTITY_COUNT, 0);
+            word(m, ISLAND + deact::ISLAND_TIMER_A, 0);
             word(m, ISLAND + deact::ISLAND_TIMER_B, m.read_u32(WORLD + deact::WORLD_PERIOD_B).unwrap());
+            array_at(m, WORLD + book::WORLD_INACTIVE, BOOK + 0x500, &[], NOT_OWNED | 4);
+            array_at(m, WORLD + book::WORLD_DEACTIVATION_LISTENERS, BOOK + 0x740, &[0x1234], NOT_OWNED | 4);
         }),
         (PhaseDecline::Split, |m| {
             put_byte(m, WORLD + phase::WORLD_SPLIT, 1);
@@ -2088,6 +2097,201 @@ fn phases_the_model_does_not_cover_are_declined_and_counted() {
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
     }
+}
+
+// ---- the island bookkeeping inside the phase (`sim_havok::island_ops`)
+
+use sim_havok::island_ops as book;
+
+/// Scratch for the bookkeeping fixtures: pending items, the arrays the
+/// world and the entities keep, and the null listener slots.
+const BOOK: u32 = 0x006c_0000;
+const NOT_OWNED: u32 = 0x8000_0000;
+
+/// The phase's code with every callee the bookkeeping reaches, and the
+/// allocator `heap` builds.
+fn book_code(image: &Image) -> lifted::Original {
+    let mut code = phase_code(image);
+    for f in [
+        0x30ce20, 0x30cc60, 0x318620, 0x318830, 0x30d400, 0x30d320, 0x30d390, 0x317fe0, 0x317280, 0x2d91d0, 0x2d8db0, 0x2d7020, 0x2d7090,
+        0x1472c0, 0x147320, 0x22c3e0,
+    ] {
+        code.prime(f);
+    }
+    code
+}
+
+/// `0x001472c0(size, class)` on the dispatcher, run by the lifted
+/// allocator: the block's address.
+fn allocate(code: &mut lifted::Original, mem: &mut FlatMemory, size: u32, class: u32) -> u32 {
+    let fpu = Fpu { mxcsr: 0x1f80, control: 0x027f };
+    run_this(code, mem, 0x1472c0, sim_havok::layout::DISPATCH_OBJECT, &[size, class], fpu).eax
+}
+
+/// An array header at `at` over `data` with `words` and `capacity` raw.
+fn array_at(m: &mut FlatMemory, at: u32, data: u32, words: &[u32], capacity: u32) {
+    word(m, at, data);
+    word(m, at + 4, words.len() as u32);
+    word(m, at + 8, capacity);
+    for (i, w) in words.iter().enumerate() {
+        word(m, data + 4 * i as u32, *w);
+    }
+}
+
+/// A phase world with the bookkeeping `parts` asks for (bit 0 the islands
+/// to deactivate first, 1 the entities to release, 2 listener arrays of
+/// null slots, 3 an empty island for the split pass, 4 an island the
+/// deactivation test deactivates in the loop), on a built heap.
+fn book_world(r: &mut Rng, mem: &mut FlatMemory, code: &mut lifted::Original, parts: u32) {
+    let at = |off: u32| WORLD + off;
+    let listed = |m: &FlatMemory| -> Vec<u32> {
+        (0..m.read_u32(at(phase::WORLD_ISLAND_COUNT)).unwrap()).map(|i| m.read_u32(ISLAND_LIST + 4 * i).unwrap()).collect()
+    };
+    // The world's own arrays, empty.
+    array_at(mem, at(book::WORLD_INACTIVE), BOOK + 0x500, &[], NOT_OWNED | (1 + r.below(3)));
+    array_at(mem, at(book::WORLD_DEACTIVATION_LISTENERS), BOOK + 0x740, &[], NOT_OWNED | 4);
+    if parts & 4 != 0 {
+        let nulls = |r: &mut Rng| vec![0; r.below(4) as usize];
+        array_at(mem, at(book::WORLD_DEACTIVATION_LISTENERS), BOOK + 0x740, &nulls(r), NOT_OWNED | 4);
+        array_at(mem, at(book::WORLD_ISLAND_LISTENERS_DATA), BOOK + 0x700, &nulls(r), NOT_OWNED | 4);
+        array_at(mem, at(book::WORLD_STEP_LISTENERS_DATA), BOOK + 0x720, &nulls(r), NOT_OWNED | 4);
+    }
+    if parts & 8 != 0 {
+        // An empty island the allocator handed out, with owned and
+        // borrowed arrays, at a random place in the list, under the split
+        // flag and no deactivation test.
+        let island = allocate(code, mem, 0xb0, 0x2d);
+        for off in (0..0xb0).step_by(4) {
+            word(mem, island + off, 0);
+        }
+        word(mem, island, book::ISLAND_VTABLE);
+        word(mem, island + 4, 0xb0 | (1 << 16));
+        for (off, v) in [
+            (sim_havok::island_integrate::ISLAND_WORLD, WORLD),
+            (sim_havok::island_integrate::ISLAND_ENTITY_COUNT, 0),
+            (sim_havok::island_integrate::ISLAND_ACTION_COUNT, 0),
+            (sim_havok::island_integrate::ISLAND_CONSTRAINT_COUNT, 0),
+        ] {
+            word(mem, island + off, v);
+        }
+        for (capacity, data, shift) in [(0x94, 0x8c, 3), (0x88, 0x80, 3), (0x7c, 0x74, 3), (0x70, 0x68, 4), (0x60, 0x58, 2), (0x54, 0x4c, 2), (0x44, 0x3c, 2)] {
+            if r.below(2) == 0 {
+                word(mem, island + capacity, NOT_OWNED | r.below(4));
+                word(mem, island + data, BOOK + 0x900);
+            } else {
+                let n = 1 + r.below(4);
+                let block = allocate(code, mem, n << shift, 0x12);
+                word(mem, island + capacity, n);
+                word(mem, island + data, block);
+            }
+        }
+        // The split byte, and the timers the test would read.
+        put_byte(mem, island + phase::ISLAND_SPLIT, 1);
+        put_byte(mem, WORLD + phase::WORLD_SPLIT, 1);
+        put_byte(mem, WORLD + phase::WORLD_DEACTIVATION, 0);
+        let n = mem.read_u32(at(phase::WORLD_ISLAND_COUNT)).unwrap();
+        let slot = r.below(n + 1);
+        for i in (slot..n).rev() {
+            let v = mem.read_u32(ISLAND_LIST + 4 * i).unwrap();
+            word(mem, ISLAND_LIST + 4 * (i + 1), v);
+        }
+        word(mem, ISLAND_LIST + 4 * slot, island);
+        word(mem, at(phase::WORLD_ISLAND_COUNT), n + 1);
+    }
+    let islands = listed(mem);
+    for (i, &island) in islands.iter().enumerate() {
+        word(mem, island + book::ISLAND_INDEX, i as u32);
+        put_byte(mem, island + book::ISLAND_ACTIVE, 1);
+        let entities = mem.read_u32(island + deact::ISLAND_ENTITY_COUNT).unwrap();
+        let array = mem.read_u32(island + deact::ISLAND_ENTITIES).unwrap();
+        for e in 0..entities {
+            let entity = mem.read_u32(array + 4 * e).unwrap();
+            let listeners = BOOK + 0x800 + 0x40 * (i as u32 * 4 + e);
+            let n = if parts & 4 != 0 { r.below(3) } else { 0 };
+            array_at(mem, entity + book::ENTITY_LISTENERS, listeners, &vec![0; n as usize], NOT_OWNED | 4);
+        }
+    }
+    if parts & 16 != 0 && parts & 8 == 0 {
+        // The last-listed island has no entity and its second period
+        // fires, with the split pass off: the test deactivates it.
+        put_byte(mem, WORLD + phase::WORLD_DEACTIVATION, 1);
+        put_byte(mem, WORLD + phase::WORLD_SPLIT, 0);
+        let island = islands[islands.len() - 1];
+        word(mem, island + deact::ISLAND_ENTITY_COUNT, 0);
+        word(mem, island + deact::ISLAND_TIMER_A, 0);
+        word(mem, island + deact::ISLAND_TIMER_B, mem.read_u32(WORLD + deact::WORLD_PERIOD_B).unwrap());
+    }
+    if parts & 1 != 0 {
+        let k = (1 + r.below(2)).min(islands.len() as u32);
+        let mut list = Vec::new();
+        for j in 0..k {
+            let item = BOOK + 0x100 * j;
+            let island = if j + 1 == k && r.below(3) == 0 { 0 } else { islands[r.below(islands.len() as u32) as usize] };
+            word(mem, item + book::ENTITY_ISLAND, island);
+            word(mem, item + 4, (2 + r.below(3)) << 16 | 0xa0);
+            list.push(item);
+        }
+        array_at(mem, at(book::WORLD_DEACTIVATE_LIST), BOOK + 0x400, &list, NOT_OWNED | 4);
+        word(mem, at(phase::WORLD_DEACTIVATE), k);
+    }
+    if parts & 2 != 0 {
+        let m = 1 + r.below(3);
+        let mut list = Vec::new();
+        for e in 0..m {
+            let entity = BOOK + 0x1000 + 0x200 * e;
+            for (a, off) in book::ENTITY_RELEASE_ARRAYS.into_iter().enumerate() {
+                let n = r.below(6);
+                let words: Vec<u32> = (0..n).map(|k| if r.below(3) == 0 { 0 } else { 0x1000 + k }).collect();
+                array_at(mem, entity + off, BOOK + 0x2000 + 0x100 * (3 * e + a as u32), &words, NOT_OWNED | (n + r.below(3)));
+            }
+            word(mem, entity + 4, (2 + r.below(3)) << 16 | 0xa0);
+            list.push(entity);
+        }
+        array_at(mem, at(book::WORLD_RELEASE_LIST), BOOK + 0x600, &list, NOT_OWNED | 4);
+        word(mem, at(phase::WORLD_RELEASES), m);
+    }
+}
+
+/// Worlds with each kind of bookkeeping pending, the lists and listener
+/// arrays of null slots, an empty island to remove and an island the
+/// loop deactivates, in either pool mode (growing the inactive array
+/// through the allocator when its capacity is short): memory, the pools
+/// and the flags equal the lifted phase's.
+#[test]
+fn the_phases_island_bookkeeping_matches_the_lifted_phase() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = book_code(image);
+    let (mut run, mut declined) = ([0u32; 5], 0);
+    for seed in 0..320u64 {
+        let mut r = Rng(0x30fe_8000 + seed);
+        let mut mem = base.clone();
+        heap(&mut code, &mut mem, 1 + (seed % 2) as u32);
+        phase_world(&mut r, &mut mem);
+        let parts = 1 + (seed % 31) as u32;
+        book_world(&mut r, &mut mem, &mut code, parts);
+        let fpu = test_fpu(seed);
+        let before = mem.clone();
+        let view = Flat(&before);
+        let mut j = Journal::new(&view);
+        match phase::phase(&mut j, WORLD, STEP_IN, fpu) {
+            Ok(_) => {}
+            Err(reason) => {
+                assert_eq!(reason, PhaseDecline::Island, "seed {seed} parts {parts:#x}");
+                declined += 1;
+                continue;
+            }
+        }
+        for bit in 0..5 {
+            run[bit] += (parts >> bit) & 1;
+        }
+        let mut expected = before.clone();
+        apply(&mut expected, j);
+        let why = format!("seed {seed} parts {parts:#x} {fpu:x?}");
+        run_phase(&mut code, &mut mem, fpu, &why);
+        clear_frame([&mut mem, &mut expected], 4);
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
+    }
+    assert!(run.iter().all(|&n| n > 16) && declined < 160, "run by part {run:?}, {declined} declined");
 }
 
 /// FNV-1a over the fixture's RAM: the corpus's per-step digest.
@@ -5065,4 +5269,194 @@ fn the_overflow_marks_match_the_lifted_hooks() {
         }
     }
     assert!(changed > 128 && unchanged > 128 && empty > 8, "{changed} changed, {unchanged} unchanged, {empty} empty");
+}
+
+// ---- the broadphase batch update `0x002e0350` -----------------------------
+// (docs/engine/sim-rewrite-havok.md, "Capture arms and the answering arms")
+
+const BP_WORLD: u32 = 0x0050_0000;
+const BP_NODES: u32 = 0x0050_1000;
+const BP_AXES: [u32; 3] = [0x0050_2000, 0x0050_3000, 0x0050_4000];
+const BP_HANDLES: u32 = 0x0050_5000;
+const BP_OBJECTS: u32 = 0x0050_5100;
+const BP_BOXES: u32 = 0x0050_6000;
+const BP_ADDED: u32 = 0x0050_7000;
+const BP_REMOVED: u32 = 0x0050_7010;
+const BP_ADDED_DATA: u32 = 0x0050_8000;
+const BP_REMOVED_DATA: u32 = 0x0050_9000;
+const BP_MARKERS: u32 = 0x0050_a000;
+const BP_MARKER_DATA: [u32; 2] = [0x0050_b000, 0x0050_c000];
+
+fn bp16(m: &mut FlatMemory, at: u32, v: u16) {
+    assert!(m.load(at, &v.to_le_bytes()));
+}
+
+/// An array header at `header` over `data`: `count` live elements, `spare`
+/// slots left, owning its data one time in three (which the growth frees).
+fn bp_header(r: &mut Rng, m: &mut FlatMemory, header: u32, data: u32, count: u32, spare: u32) {
+    random_bytes(r, m, data, 0x100);
+    let flag = if r.below(3) == 0 { 0 } else { 0x8000_0000 };
+    word(m, header, data);
+    word(m, header + 4, count);
+    word(m, header + 8, (count + spare) | flag);
+}
+
+/// A world of a sentinel node and two to six others on three axes (a
+/// third of them phantom markers), the batch of one to three boxes that
+/// move them (one axis in eight inverted), and pair lists and marker
+/// arrays with no, one or two slots to spare. The quantizer maps a float
+/// of `128 * end` to the endpoint `end`. Returns the stack arguments and
+/// whether a box is inverted.
+fn bp_world(r: &mut Rng, m: &mut FlatMemory) -> ([u32; 5], bool) {
+    let others = 2 + r.below(5);
+    let total = others + 1;
+    for (at, v) in [(0x0041_25c0, 8388608.0f32), (0x0041_25d0, 8388607.0), (0x0041_25e0, 0.0)] {
+        put_lanes(m, at, [v; 4]);
+    }
+    for (off, v) in [(0x10, 0.0), (0x20, 0.0), (0x30, 1.0)] {
+        put_lanes(m, BP_WORLD + off, [v; 4]);
+    }
+    // Per node and axis, the slots of the lower and the upper endpoint.
+    let mut slots = vec![[[0u16; 2]; 3]; total as usize];
+    for axis in 0..3 {
+        let mut ends = vec![(0u32, 0u32, 0u32), (0x0fff, u32::MAX, 0)];
+        for node in 1..total {
+            let lower = 2 * (1 + r.below(28));
+            let upper = lower + 1 + 2 * r.below(10);
+            ends.push((lower, r.u32(), node));
+            ends.push((upper, r.u32(), node));
+        }
+        ends.sort_by_key(|&(value, tie, _)| (value, tie));
+        for (slot, &(value, _, node)) in ends.iter().enumerate() {
+            let at = BP_AXES[axis] + 4 * slot as u32;
+            bp16(m, at, value as u16);
+            bp16(m, at + 2, node as u16);
+            slots[node as usize][axis][(value & 1) as usize] = slot as u16;
+        }
+        let header = BP_WORLD + [0x4c, 0x58, 0x64][axis];
+        word(m, header, BP_AXES[axis]);
+        word(m, header + 4, ends.len() as u32);
+        word(m, header + 8, ends.len() as u32 + 8);
+    }
+    for node in 0..total {
+        let handle = match node {
+            0 => 0x20,
+            _ if node >= 2 && r.below(3) == 0 => 16 * r.below(2) | 1,
+            _ => 0x1000 + 16 * node,
+        };
+        let at = BP_NODES + 16 * node;
+        let s = &slots[node as usize];
+        for (off, v) in [(0, s[1][0]), (2, s[2][0]), (4, s[1][1]), (6, s[2][1]), (8, s[0][0]), (10, s[0][1])] {
+            bp16(m, at + off, v);
+        }
+        word(m, at + 12, handle);
+    }
+    word(m, BP_WORLD + 0x40, BP_NODES);
+    word(m, BP_WORLD + 0x44, total);
+    word(m, BP_WORLD + 0x48, total + 4);
+    word(m, BP_WORLD + 0x78, BP_MARKERS);
+    for (header, data) in [(BP_ADDED, BP_ADDED_DATA), (BP_REMOVED, BP_REMOVED_DATA)] {
+        let (count, spare) = (r.below(3), r.below(3));
+        bp_header(r, m, header, data, count, spare);
+    }
+    for (mk, data) in BP_MARKER_DATA.into_iter().enumerate() {
+        let (header, count, spare) = (BP_MARKERS + 16 * mk as u32 + 4, r.below(4), r.below(3));
+        bp_header(r, m, header, data, count, spare);
+        for i in 0..count {
+            bp16(m, data + 2 * i, (1 + r.below(others + 1)) as u16);
+        }
+    }
+    let n = 1 + r.below(3);
+    let mut inverted = false;
+    for i in 0..n {
+        word(m, BP_OBJECTS + 16 * i, 1 + r.below(others));
+        word(m, BP_HANDLES + 4 * i, BP_OBJECTS + 16 * i);
+        let (mut min, mut max) = ([0f32; 4], [0f32; 4]);
+        for axis in 0..3 {
+            let lower = 2 * (1 + r.below(28));
+            let upper = lower + 1 + 2 * r.below(12);
+            let (lower, upper) = if r.below(8) == 0 {
+                inverted = true;
+                (upper + 1 + 2 * r.below(3), upper)
+            } else {
+                (lower, upper)
+            };
+            min[axis] = (128 * lower) as f32;
+            max[axis] = (128 * upper) as f32;
+        }
+        put_lanes(m, BP_BOXES + 32 * i, min);
+        put_lanes(m, BP_BOXES + 32 * i + 16, max);
+    }
+    ([BP_HANDLES, BP_BOXES, n, BP_ADDED, BP_REMOVED], inverted)
+}
+
+/// Seeded worlds and batches in both pool modes, pair lists and marker
+/// arrays full or nearly so (the growth: the allocator's words, the copy,
+/// the free of owned data, the new pointer and capacity), markers that are
+/// not listed, and inverted boxes: the arm's answer (registers, the
+/// advanced box pointer and every byte of RAM outside the dead stack)
+/// equals the lifted entry's.
+#[test]
+fn the_broadphase_batch_matches_the_lifted_entry() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = original(image);
+    for f in [0x2e0350, 0x2d91d0, 0x2d8db0, 0x1472c0, 0x147320, 0x22c300, 0x22c320, 0x22c0d0, 0x22c280, 0x22c830, 0x22ca00, 0x22c3e0] {
+        code.prime(f);
+    }
+    let before = parity::broadphase_fallbacks();
+    let (mut answered, mut declined, mut inverted_seen) = (0, 0, 0);
+    let (mut grew_pairs, mut grew_markers) = (0, 0);
+    for mode in [1u32, 2] {
+        let mut heaped = base.clone();
+        heap(&mut code, &mut heaped, mode);
+        for seed in 0..320u64 {
+            let mut r = Rng(0x2e03_5000_0000 + 0x1_0000 * u64::from(mode) + seed);
+            let mut mem = heaped.clone();
+            let (args, inverted) = bp_world(&mut r, &mut mem);
+            for (i, v) in std::iter::once(EXIT).chain(args).enumerate() {
+                word(&mut mem, STACK + 4 * i as u32, v);
+            }
+            let why = format!("mode {mode} seed {seed}");
+            let fpu = fpu(seed);
+            let start = mem.clone();
+
+            let mut g = guest(&start);
+            let mut cpu = runtime::CpuAbi { ecx: BP_WORLD, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, edi: 0x4444, esp: STACK, mxcsr: fpu.mxcsr, ..runtime::CpuAbi::default() };
+            cpu.x87.control = fpu.control;
+            let step = parity::broadphase_enter(&mut cpu, &mut g);
+            if matches!(step, Step::Guest) {
+                declined += 1;
+                continue;
+            }
+            assert!(matches!(step, Step::Answered { target: EXIT }), "{why}");
+            answered += 1;
+            inverted_seen += usize::from(inverted);
+
+            let after = run_this(&mut code, &mut mem, 0x2e0350, BP_WORLD, &args, fpu);
+            assert_eq!((cpu.eax, cpu.ecx, cpu.edx), (after.eax, after.ecx, after.edx), "{why}: eax, ecx, edx");
+            assert_eq!((cpu.esp, cpu.ebx, cpu.ebp, cpu.esi, cpu.edi), (after.esp, after.ebx, after.ebp, after.esi, after.edi), "{why}: esp and callee-saved");
+            assert_eq!(cpu.eflags & 0x8d5, after.eflags & 0x8d5, "{why}: flags");
+            assert_eq!(cpu.mxcsr, after.mxcsr, "{why}: mxcsr");
+            assert!(cpu.xmm == after.xmm, "{why}: xmm");
+            assert_eq!(g.u32(STACK + 8).unwrap(), mem.read_u32(STACK + 8).unwrap(), "{why}: the advanced box pointer");
+            grew_pairs += usize::from(mem.read_u32(BP_ADDED) != start.read_u32(BP_ADDED) || mem.read_u32(BP_REMOVED) != start.read_u32(BP_REMOVED));
+            grew_markers += usize::from((0..2).any(|mk| mem.read_u32(BP_MARKERS + 16 * mk + 4) != start.read_u32(BP_MARKERS + 16 * mk + 4)));
+
+            let first = g.mappings()[0].physical_start as usize;
+            let mut arm = start.clone();
+            arm.bytes.copy_from_slice(&g.physical_ram()[first..first + RAM]);
+            clear_frame([&mut mem, &mut arm], 0x14);
+            assert_eq!(first_difference(&mem, &arm), None, "{why}: first different byte");
+        }
+    }
+    let after = parity::broadphase_fallbacks();
+    let delta = |name: &str| {
+        let at = |f: [(&str, u64); 6]| f.iter().find(|(n, _)| *n == name).unwrap().1;
+        at(after) - at(before)
+    };
+    for environment in ["memory", "float", "sweep", "alias", "apply"] {
+        assert_eq!(delta(environment), 0, "no seed should decline as {environment}");
+    }
+    assert!(answered >= 4 * declined, "{answered} answered, {declined} declined as grow ({})", delta("grow"));
+    assert!(grew_pairs > 16 && grew_markers > 16 && inverted_seen > 16, "pairs grew {grew_pairs}, markers {grew_markers}, inverted {inverted_seen}");
 }

@@ -6,7 +6,8 @@
 //! below state with the registers each reads (all others dead). The frame
 //! the AI callees fill through pointers is the retail function's own, at the
 //! same place under the entry's `esp` (`Scratch`, rounded up and aligned to
-//! the entry's `esp`).
+//! the entry's `esp`). `118b10` and its callee `211680` (with `290190`'s
+//! body) are Rust: `sim_objects::creature::{state_flag, take_pending}`.
 //!
 //! | Entry | In | Out |
 //! |---|---|---|
@@ -35,7 +36,7 @@
 //! | `d6bc0` | stack: object | |
 //! | `baf80` | `ecx` object | `eax` the root |
 //! | `1ec500` | `edi` object | `al` |
-//! | `118b10` | `eax` object | `al` |
+//! | `b77d0` | `esi` object, `eax` 0, stack: `&vector` (`spare`, `S - 16`) | |
 //! | `1d1c10` | `esi` component | `al` |
 //! | `1e68a0` | `eax` `&block`, `ecx` state, `bl` flag, stack: 10 words | the block |
 //! | `1e5a60` | `eax` `&block`, `ecx` `&out`, `ebx` state | the out block |
@@ -69,7 +70,7 @@ const PARENT_CHECK: u32 = 0x0011_9c10;
 const COUNTDOWN_END: u32 = 0x0011_a140;
 const TIMER_END: u32 = 0x000d_6bc0;
 const AI_HOOK: u32 = 0x001e_c500;
-const STATE_FLAG: u32 = 0x0011_8b10;
+const PULL: u32 = 0x000b_77d0;
 const COMPONENT_CHECK: u32 = 0x001d_1c10;
 const AI_POST: u32 = 0x001e_68a0;
 const AI_POST_OUT: u32 = 0x001e_5a60;
@@ -191,8 +192,14 @@ impl CreatureHost for CreatureCalls {
     async fn ai_hook(&mut self, object: u32) -> u8 {
         self.go("creature ai hook 1ec500", GuestCall::new(AI_HOOK).edi(object)).await.eax as u8
     }
-    async fn state_flag(&mut self, object: u32) -> u8 {
-        self.go("creature state flag 118b10", GuestCall::new(STATE_FLAG).eax(object)).await.eax as u8
+    async fn pull(&mut self, object: u32, vector: u32) {
+        // The spare block lies under the frame: the callee's frame lies
+        // under it.
+        let under = Scratch { base: self.scratch.base, bytes: self.scratch.bytes + 16 };
+        call(&self.cx, "creature pull b77d0", under.below(GuestCall::new(PULL).esi(object).eax(0).args([vector]))).await;
+    }
+    fn spare(&self) -> u32 {
+        self.frame.wrapping_sub(16)
     }
     async fn component_check(&mut self, component: u32) -> u8 {
         self.go("creature component check 1d1c10", GuestCall::new(COMPONENT_CHECK).esi(component)).await.eax as u8
@@ -245,7 +252,7 @@ const CALLS: [u32; 24] = [
     TIMER_END,
     points::OBJECT_ROOT.base,
     AI_HOOK,
-    STATE_FLAG,
+    PULL,
     COMPONENT_CHECK,
     AI_POST,
     AI_POST_OUT,

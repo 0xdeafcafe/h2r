@@ -10,8 +10,11 @@
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
 //! | `1cb710` animation advance | `esi` the block, stack: `0xbf600` (a function pointer), object, 0, 0, 0 | `eax` |
-//! | `1daea0` animation lookup | `edx` the definition, stack: the block's `+4` dword | `eax` the animation |
+//! | `1dd9d0` graph preload (inside the lookup) | `edx` the definition, stack: the block's `+4` dword | |
 //! | `bba20` OBJECT_WAKE_FOR_POST | `eax` object | `eax` |
+//!
+//! The animation lookup `1daea0` is `sim_anim::graph_resolve::element`,
+//! run here with the preload `1dd9d0` as its one callout.
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_0010a.c`
 //! (the caller) and `shard_001cb.c` (`1cb710`).
@@ -21,6 +24,7 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
 use hooks::Builder;
+use sim_anim::graph_resolve::{ElementHost, element};
 use sim_objects::ObjectCore;
 use sim_objects::scenery::{self, AnimationBlock, Lookup, SceneryHost};
 
@@ -33,8 +37,9 @@ pub const LABEL: &str = "scenery: typed";
 const ADVANCE: u32 = 0x001c_b710;
 /// The function pointer `10a2f0` passes the advance as its first argument.
 const ADVANCE_CALLBACK: u32 = 0x000b_f600;
-/// The animation lookup (`edx` the definition, one stack argument).
-const LOOKUP: u32 = 0x001d_aea0;
+/// The graph's resource preload `1daea0` makes of a found element (`edx`
+/// the definition, one stack argument, `ret 4`).
+const PRELOAD: u32 = 0x001d_d9d0;
 /// The lookup answer's frame count.
 const FRAMES: u32 = 0x14;
 const WAKE: u32 = points::OBJECT_WAKE_FOR_POST.base;
@@ -48,6 +53,21 @@ pub struct SceneryCalls {
 impl SceneryCalls {
     fn block_at(&self) -> u32 {
         self.body.wrapping_add(self.manager() as i32 as u32)
+    }
+}
+
+/// `1daea0`'s reads and its one callout, over the entry's `Cx`.
+struct GraphCalls {
+    cx: Cx,
+}
+
+impl ElementHost for GraphCalls {
+    fn u32(&self, at: u32) -> u32 {
+        self.cx.read(|m| m.u32(at)).unwrap_or_else(|e| panic!("scenery: animation lookup: read {at:#x}: {e:?}"))
+    }
+
+    async fn preload(&mut self, definition: u32, key: u32) {
+        call(&self.cx, "graph preload 1dd9d0", GuestCall::new(PRELOAD).edx(definition).args([key])).await;
     }
 }
 
@@ -91,15 +111,15 @@ impl SceneryHost for SceneryCalls {
     }
 
     async fn lookup(&mut self, definition: u32, key: u32) -> Lookup {
-        let r = call(&self.cx, "animation lookup 1daea0", GuestCall::new(LOOKUP).edx(definition).args([key])).await;
+        let eax = element(&mut GraphCalls { cx: self.cx.clone() }, definition, key).await;
         // A null answer is read by retail through the low page: no frames.
-        let at = r.eax.wrapping_add(FRAMES);
-        let frames = if r.eax == 0 {
+        let at = eax.wrapping_add(FRAMES);
+        let frames = if eax == 0 {
             0
         } else {
             self.cx.read(|m| m.u16(at)).unwrap_or_else(|e| panic!("scenery: read {at:#x}: {e:?}")) as i16
         };
-        Lookup { eax: r.eax, frames }
+        Lookup { eax, frames }
     }
 
     async fn wake(&mut self, object: u32) -> u32 {
@@ -126,7 +146,7 @@ pub const REPLACED: [&points::Point; 1] = [&points::SCENERY_UPDATE];
 /// The guest functions the entry calls out to, and the callback it hands
 /// the advance. Declared so the lift keeps them
 /// (docs/lifter/lift-pruning.md, "The replaced list").
-pub const GUEST_CALLS: &[u32] = &[ADVANCE, ADVANCE_CALLBACK, LOOKUP, WAKE];
+pub const GUEST_CALLS: &[u32] = &[ADVANCE, ADVANCE_CALLBACK, PRELOAD, WAKE];
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
