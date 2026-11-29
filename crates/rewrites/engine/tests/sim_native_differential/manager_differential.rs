@@ -32,6 +32,8 @@ mod advance;
 mod final_channels;
 #[path = "manager_differential/graph.rs"]
 mod graph;
+#[path = "manager_differential/resource.rs"]
+mod resource;
 
 const RAM: usize = 8 << 20;
 const DATA: u32 = 0x0061_0000;
@@ -124,6 +126,7 @@ impl<'a> Harness<'a> {
             (0x1c6440..=0x1c7450).contains(pc) || (0x1cb000..0x1ce000).contains(pc)
         ).collect();
         entries.extend([0x1ce110, 0x1d9320, 0x1daea0, 0x1dafc0, 0x1daff0, 0x1dbc80, 0x1dd4c0, 0x1dd560, 0x1dd7c0, 0x1dd840, 0x1dd9d0, 0x1ddb40, 0x279d80, 0x279e40, 0x27a060, 0x27a380, 0x2963f0]);
+        entries.extend([0x123680, 0x1236f0, 0x1237a0, 0x1237e0, 0x1239d0]);
         let registered: BTreeSet<_> = bodies.keys().copied().collect();
         assert_eq!(registered, entries, "manager entry inventory");
         Self { template, native, physical, bodies, seen: BTreeSet::new(), graph_names: manager::GraphNames::default(), code: image.original() }
@@ -274,6 +277,7 @@ fn every_manager_entry_and_return_site() {
     advance::cases(&mut h);
     final_channels::cases(&mut h);
     graph::cases(&mut h);
+    resource::cases(&mut h);
     let required: BTreeSet<_> = h.bodies.values().flat_map(|b| {
         std::iter::once(b.entry).chain(b.sites.iter().copied()).map(move |pc| (b.entry, pc))
     }).collect();

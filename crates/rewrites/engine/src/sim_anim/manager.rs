@@ -51,6 +51,7 @@ pub use graph::GraphNames;
 pub const GRAPH_RECORD: u32 = 0x1dd560;
 pub(crate) mod low;
 pub(crate) mod queries;
+pub(crate) mod resource;
 pub(crate) mod sampling;
 pub(crate) mod tracks;
 pub(crate) mod upper;
@@ -62,6 +63,7 @@ static BODIES: LazyLock<Vec<&'static Body>> = LazyLock::new(|| {
         sampling::BODIES,
         tracks::BODIES,
         queries::BODIES,
+        resource::BODIES,
         actions::BODIES,
         channel_eval::BODIES,
         channel_select::BODIES,
