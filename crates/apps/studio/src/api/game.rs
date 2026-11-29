@@ -18,7 +18,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use agent_proto::ViewParams;
 
-use crate::play::camera::{Mode, Pose};
+use crate::play::camera::{self, Mode, Pose};
 use crate::play::mode::Mode as StartMode;
 use crate::play::pair::{PanelMode, Request};
 use crate::play::picture::State;
@@ -213,11 +213,12 @@ fn camera(app: &mut App, p: &P) -> Reply {
         return Err(err(code::REFUSED, "this editor has no game of its own: game.start starts one"));
     }
     let place = eye.map(|eye| {
-        let seen = Pose::of(app.session.camera());
+        let seen = Pose::of(app.session.camera(), camera::picture_aspect(app));
         Pose {
             eye,
             yaw: yaw.or(seen.map(|s| s.yaw)).unwrap_or(0.0),
             pitch: pitch.or(seen.map(|s| s.pitch)).unwrap_or(0.0),
+            fov: seen.map_or(camera::DEFAULT_FOV, |s| s.fov),
         }
     });
     app.pairing.view.choose(mode, place);

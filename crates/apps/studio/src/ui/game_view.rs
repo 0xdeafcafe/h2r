@@ -2,17 +2,22 @@
 //! the picture ring (`play::picture`) to a texture and drawn above the
 //! session controls (docs/editor/game-view.md, "Attached mode").
 //!
-//! The panel only reads. The game keeps its window and its input.
+//! The game keeps its window and its input. With a pose Studio sent
+//! (Free and Editor cameras), the picture is edited like the viewport: a
+//! click selects what is under it and the viewport's gizmo is drawn over
+//! the selection (docs/editor/game-view.md, "Editing in the panel").
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
+use scenario_edit::geometry::Camera;
 
 use crate::app::App;
 use crate::play::picture::{Picture, State, Stats};
 use crate::theme;
-use crate::viewport::Gpu;
+use crate::viewport::{self, Gpu, ViewportView};
 
 struct Texture {
     texture: wgpu::Texture,
@@ -35,7 +40,15 @@ pub struct GameViewUi {
 impl GameViewUi {
     /// Draws the picture, or why there is none. `header` is the game's map,
     /// phase and the link plate's state.
-    pub fn draw(&mut self, ui: &Ui, app: &mut App, header: &str, gpu: &mut Gpu<'_>) {
+    /// `viewport` lends the picture its gizmo and its settings.
+    pub fn draw(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        header: &str,
+        gpu: &mut Gpu<'_>,
+        viewport: &mut ViewportView,
+    ) {
         let now = Instant::now();
         let Some(picture) = app.pairing.picture.as_mut() else {
             self.line.clear();
@@ -63,7 +76,10 @@ impl GameViewUi {
             let (w, h) = self.texture.as_ref().map_or((1, 1), |t| t.size);
             let wide = ui.content_region_avail()[0].max(64.0);
             let size = [wide, wide * h as f32 / w as f32];
+            let origin = ui.cursor_screen_pos();
             ui.image(texture, size);
+            let hovered = ui.is_item_hovered();
+            edit(ui, app, viewport, origin, size, hovered);
         } else if stats.frames == 0 {
             ui.text_disabled("Waiting for the first frame...");
         }
@@ -146,6 +162,52 @@ impl GameViewUi {
     }
 }
 
+/// Editing in the picture, drawn from the pose Studio last sent: the
+/// gizmo over the selection, and a click that selects. In Player there
+/// is no pose to draw from, so the picture is only shown.
+fn edit(
+    ui: &Ui,
+    app: &mut App,
+    viewport: &mut ViewportView,
+    origin: [f32; 2],
+    size: [f32; 2],
+    hovered: bool,
+) {
+    let Some(pose) = app.pairing.view.drawn() else {
+        if hovered {
+            ui.set_item_tooltip("Choose the Free or Editor camera to edit in the picture.");
+        }
+        return;
+    };
+    let aspect = size[0] / size[1].max(1.0);
+    let camera = pose.camera(aspect);
+    let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
+    let io = ui.io();
+    let clicked = hovered
+        && !over
+        && !using
+        && !io.key_alt()
+        && ui.is_mouse_clicked(MouseButton::Left);
+    if clicked {
+        let m = io.mouse_pos();
+        let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
+        let extend = io.key_ctrl() || io.key_super();
+        click_picture(app, &camera, uv, aspect, extend);
+    }
+}
+
+/// A left click on the picture at `uv` (0..1, x right, y down), drawn by
+/// `camera` at `aspect`: the selection a viewport click there makes, with
+/// `extend` (Ctrl/Cmd) adding to or taking from it.
+pub(crate) fn click_picture(app: &mut App, camera: &Camera, uv: [f32; 2], aspect: f32, extend: bool) {
+    let ray = camera.ray(uv[0], uv[1], aspect);
+    let mut actions = Vec::new();
+    // The game draws every placement itself: none is drawn by a live
+    // object in Studio's place.
+    viewport::pick_click(app, &ray, extend, &BTreeSet::new(), &mut actions);
+    super::dispatch_actions(app, actions);
+}
+
 /// The line under the picture: its size and rate, or how long it has been
 /// still.
 pub fn line(stats: &Stats) -> String {
@@ -168,3 +230,6 @@ pub fn line(stats: &Stats) -> String {
         ),
     }
 }
+
+#[cfg(test)]
+mod tests;
