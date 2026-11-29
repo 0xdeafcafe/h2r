@@ -7,15 +7,19 @@
 //! definition and the device groups through the entry's [`Cx`] and makes
 //! each callout one awaited guest call ([`crate::callouts`]).
 //!
+//! `107cc0` (step toward, `sim_objects::device::step_toward`), `107980`
+//! (trigger, `device::trigger_kind`) and `11eed0` (the limited step,
+//! `engine::filter_step::step`) are Rust in the host; the guest callees
+//! of the host's methods are:
+//!
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
-//! | `107cc0` step toward | `eax` the animation record, `ecx` the target block, `xmm0` the value, stack: object, animation block or 0, out pointer or 0 | `al`, the value through the pointer |
+//! | `176780` effect at the marker | `edx` object, `ebx` the marker, `xmm0` the power, stack: trigger, `+134`, 0, 0 | none |
+//! | `189060` sound on the object | `eax`, `ecx` the globals `[4687a8]`, `[468788]`, `edx` object, stack: object, -1, `1.0` | none |
 //! | `107520` notify | stack: object | none |
-//! | `107980` trigger | `edx` object, `eax` the trigger | none |
 //! | `1c6620` animation set | `esi` the record, stack: the value | none |
 //! | `1c6920` animation play | `esi` the record, stack: value, animation block, `0xbf600`, object | none |
 //! | `b6760` animation valid | `eax` the record | `al` |
-//! | `11eed0` limited step | `dl` clamp, `esi` the rate field, `edi` the value field, `xmm5`, stack: target, dt, limit, 0, `1.0` | `al` |
 //! | `bd020` machine wake | stack: object | none |
 //! | `115b10` machine wake path | `eax` object, stack: 1 | `eax` |
 //!
@@ -30,7 +34,7 @@ use guest_layout::points;
 use hooks::Builder;
 use sim_objects::ObjectCore;
 use sim_objects::device::{
-    self, CALLBACK, DeviceAnimation, DeviceBody, DeviceDefinition, DeviceHost, Limited, Step, at,
+    self, CALLBACK, DeviceAnimation, DeviceBody, DeviceDefinition, DeviceHost, Limited, Step, StepConstants, at,
 };
 
 use crate::callouts::{Scratch, call};
@@ -43,17 +47,24 @@ pub const DEVICE_GROUPS: u32 = 0x004e_0328;
 /// The definition's fields the update reads start here.
 const DEFINITION_FROM: u32 = 0xbc;
 
-const STEP_TOWARD: u32 = 0x0010_7cc0;
 const NOTIFY: u32 = 0x0010_7520;
-const TRIGGER: u32 = 0x0010_7980;
+/// `176780` and `189060`, the effect and the sound `107980` starts.
+const EFFECT_AT: u32 = 0x0017_6780;
+const SOUND_ON_OBJECT: u32 = 0x0018_9060;
+/// The tag table's base, and `189060`'s two register arguments.
+const TAG_TABLE: u32 = 0x004e_3b44;
+const SOUND_ARG_A: u32 = 0x0046_87a8;
+const SOUND_ARG_B: u32 = 0x0046_8788;
+const NONE: u32 = u32::MAX;
+/// `11eed0`'s `0.5` and `2.0`, and the game thread's x87 control word.
+const FILTER_HALF: u32 = 0x0045_dbbc;
+const FILTER_TWO: u32 = 0x0045_dc0c;
+const FPU_CONTROL: u16 = 0x027f;
 const ANIMATION_SET: u32 = 0x001c_6620;
 const ANIMATION_PLAY: u32 = 0x001c_6920;
 const ANIMATION_VALID: u32 = 0x000b_6760;
-const LIMITED_STEP: u32 = 0x0011_eed0;
 const MACHINE_WAKE: u32 = 0x000b_d020;
 const MACHINE_WAKE_PATH: u32 = 0x0011_5b10;
-/// The step's out pointer: one word, in a block under the entry's stack.
-const SCRATCH: u32 = 16;
 
 /// The live host: the object, and its body, read through the entry's `Cx`.
 pub struct DeviceCalls {
@@ -90,8 +101,83 @@ impl DeviceCalls {
         (self.object & 0xffff) * 12
     }
 
-    fn scratch(&self) -> Scratch {
-        Scratch::new(&self.cx, SCRATCH)
+    /// `107980`: nothing for none; else the tag's group decides. The `eax`
+    /// it leaves: the trigger for none, the body's address for a group it
+    /// ignores, the callee's answer otherwise.
+    pub(crate) async fn trigger_eax(&mut self, object: u32, trigger: u32) -> u32 {
+        if trigger == NONE {
+            return trigger;
+        }
+        let tags = self.u32_at(TAG_TABLE);
+        let group = self.u32_at(tags.wrapping_add((i32::from(trigger as u16 as i16) << 4) as u32));
+        let body = self.u32_at(self.table().wrapping_add((object & 0xffff) * 12 + 8));
+        match device::trigger_kind(group) {
+            device::TriggerKind::Effect => {
+                // The marker `176780` reads through `ebx`: the words at
+                // `+c4`, `+c8` and the half at `+c2`, in the retail
+                // frame's three locals (the entry's `esp - 12`).
+                let frame = Scratch { base: self.cx.entry().esp.wrapping_sub(12), bytes: 16 };
+                let c4 = self.u32_at(body + 0xc4);
+                let c8 = self.u32_at(body + 0xc8);
+                let c2 = self
+                    .cx
+                    .read(|m| m.u16(body + 0xc2))
+                    .unwrap_or_else(|e| panic!("device: read {:#x}: {e:?}", body + 0xc2));
+                self.put(frame.base, &c4.to_le_bytes());
+                self.put(frame.base + 4, &c8.to_le_bytes());
+                self.put(frame.base + 8, &c2.to_le_bytes());
+                let g = GuestCall::new(EFFECT_AT)
+                    .edx(object)
+                    .ebx(frame.base)
+                    .xmm0(u128::from(self.u32_at(body + 0x140)))
+                    .args([trigger, self.u32_at(body + 0x134), 0, 0]);
+                call(&self.cx, "device trigger effect 176780", frame.below(g)).await.eax
+            }
+            device::TriggerKind::Sound => {
+                let g = GuestCall::new(SOUND_ON_OBJECT)
+                    .eax(self.u32_at(SOUND_ARG_A))
+                    .ecx(self.u32_at(SOUND_ARG_B))
+                    .edx(object)
+                    .args([object, NONE, 1.0f32.to_bits()]);
+                call(&self.cx, "device trigger sound 189060", g).await.eax
+            }
+            device::TriggerKind::Nothing => body,
+        }
+    }
+
+    /// `107cc0` (`eax` the animation record, `ecx` the block, `xmm0` the
+    /// input): the value moves toward its target, then the animation
+    /// plays at it. `(bl, the value the out pointer gets)`; the input
+    /// where the record names no animation.
+    async fn step_toward(
+        &mut self,
+        object: u32,
+        animation: Option<u32>,
+        record: u32,
+        block: u32,
+        input: f32,
+    ) -> (bool, f32) {
+        let tag = self.u32_at(record);
+        let index = self.cx.read(|m| m.u16(record + 6)).unwrap_or_else(|e| panic!("device: read {:#x}: {e:?}", record + 6));
+        let named = tag != NONE && index != 0xffff;
+        if !named {
+            return (false, input);
+        }
+        let words = [0, 1, 2, 3, 4, 5, 6].map(|i| f32::from_bits(self.u32_at(block + 4 * i)));
+        let c = StepConstants {
+            near: f32::from_bits(self.u32_at(device::STEP_NEAR)),
+            two: f32::from_bits(self.u32_at(device::STEP_TWO)),
+            one: f32::from_bits(self.u32_at(device::STEP_ONE)),
+        };
+        let moved = device::step_toward(named, &words, self.dt(), &c).expect("a named animation");
+        if let Some(rate) = moved.rate {
+            self.put(block + 4, &rate.to_bits().to_le_bytes());
+        }
+        self.put(block, &moved.value.to_bits().to_le_bytes());
+        self.animation_play(record, moved.value, animation.unwrap_or(0), object).await;
+        let flags = self.u32_at(self.body + at::DEVICE);
+        self.put(self.body + at::DEVICE, &(flags | 4).to_le_bytes());
+        (moved.arrived, moved.value)
     }
 }
 
@@ -173,34 +259,16 @@ impl DeviceHost for DeviceCalls {
     }
 
     async fn step_power(&mut self, object: u32, animation: Option<u32>, power: f32) -> Step {
-        let scratch = self.scratch();
-        let r = call(
-            &self.cx,
-            "device step toward 107cc0",
-            scratch.below(
-                GuestCall::new(STEP_TOWARD)
-                    .eax(self.body + at::POWER_ANIMATION)
-                    .ecx(self.body + at::POWER_TARGET)
-                    .xmm0(u128::from(power.to_bits()))
-                    .args([object, animation.unwrap_or(0), scratch.at(0)]),
-            ),
-        )
-        .await;
-        Step { moved: r.eax as u8 != 0, value: f32::from_bits(self.u32_at(scratch.at(0))) }
+        let (moved, value) = self
+            .step_toward(object, animation, self.body + at::POWER_ANIMATION, self.body + at::POWER_TARGET, power)
+            .await;
+        Step { moved, value }
     }
 
     async fn step_position(&mut self, object: u32, animation: Option<u32>) -> bool {
-        let r = call(
-            &self.cx,
-            "device step toward 107cc0",
-            GuestCall::new(STEP_TOWARD)
-                .eax(self.body + at::POSITION_ANIMATION)
-                .ecx(self.body + at::POSITION_TARGET)
-                .xmm0(0)
-                .args([object, animation.unwrap_or(0), 0]),
-        )
-        .await;
-        r.eax as u8 != 0
+        self.step_toward(object, animation, self.body + at::POSITION_ANIMATION, self.body + at::POSITION_TARGET, 0.0)
+            .await
+            .0
     }
 
     async fn notify(&mut self, object: u32) {
@@ -208,7 +276,7 @@ impl DeviceHost for DeviceCalls {
     }
 
     async fn trigger(&mut self, object: u32, trigger: u32) {
-        call(&self.cx, "device trigger 107980", GuestCall::new(TRIGGER).edx(object).eax(trigger)).await;
+        self.trigger_eax(object, trigger).await;
     }
 
     async fn animation_set(&mut self, record: u32, value: f32) {
@@ -235,19 +303,30 @@ impl DeviceHost for DeviceCalls {
     }
 
     async fn limited_step(&mut self, c: Limited) -> bool {
-        call(
-            &self.cx,
-            "device limited step 11eed0",
-            GuestCall::new(LIMITED_STEP)
-                .edx(u32::from(c.clamp))
-                .esi(c.step)
-                .edi(c.value)
-                .xmm(5, u128::from(c.scale.to_bits()))
-                .args([c.target.to_bits(), c.dt.to_bits(), c.limit.to_bits(), 0, 1.0f32.to_bits()]),
-        )
-        .await
-        .eax as u8
-            != 0
+        // `11eed0` on gathered state, the first-person filter's port
+        // (`engine::filter_step`): `dl` the wrap flag, `xmm5` the speed
+        // bound, the target, tick, acceleration bound, `lo` and `hi` on
+        // the stack.
+        use engine::filter_step::{In, step};
+        let mut window = [0u32; 9];
+        window[4..].copy_from_slice(&[c.target.to_bits(), c.dt.to_bits(), c.limit.to_bits(), 0, 1.0f32.to_bits()]);
+        let mut xmm = [0u128; 8];
+        xmm[5] = u128::from(c.scale.to_bits());
+        let input = In {
+            velocity: self.u32_at(c.step),
+            position: self.u32_at(c.value),
+            window,
+            xmm,
+            mxcsr: crate::callouts::MXCSR_DEFAULT,
+            fpu: x87::abi::X87Abi { control: FPU_CONTROL, ..Default::default() },
+            wrap: c.clamp,
+            half: self.u32_at(FILTER_HALF),
+            two: self.u32_at(FILTER_TWO),
+        };
+        let out = step(&input).unwrap_or_else(|d| panic!("device limited step 11eed0: {d}"));
+        self.put(c.step, &out.velocity.to_le_bytes());
+        self.put(c.value, &out.position.to_le_bytes());
+        out.snapped
     }
 
     async fn wake_machine(&mut self, object: u32) {
@@ -281,14 +360,13 @@ pub const REPLACED: [&points::Point; 1] = [&points::DEVICE_UPDATE];
 /// the animation play. Declared so the lift keeps them
 /// (docs/lifter/lift-pruning.md, "The replaced list").
 pub const GUEST_CALLS: &[u32] = &[
-    STEP_TOWARD,
     NOTIFY,
-    TRIGGER,
+    EFFECT_AT,
+    SOUND_ON_OBJECT,
     ANIMATION_SET,
     ANIMATION_PLAY,
     CALLBACK,
     ANIMATION_VALID,
-    LIMITED_STEP,
     MACHINE_WAKE,
     MACHINE_WAKE_PATH,
 ];
@@ -298,5 +376,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::DEVICE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) }).replaces_guest();
 }
 
+#[cfg(test)]
+mod leaf_tests;
 #[cfg(test)]
 mod tests;
