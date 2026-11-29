@@ -17,7 +17,7 @@ impl From<gather::Refusal> for Refusal {
         match r {
             gather::Refusal::Memory => Self::Memory,
             gather::Refusal::Layout => Self::Layout,
-            gather::Refusal::Unsupported => Self::Unsupported,
+            gather::Refusal::Unsupported => Self::Unsupported(UnsupportedRefusal::LightGather),
             gather::Refusal::Residency => Self::Residency,
         }
     }
