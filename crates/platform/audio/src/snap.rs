@@ -77,10 +77,6 @@ impl BufferId {
 }
 
 impl StreamId {
-    /// The id as a number, for whoever keeps it in a snapshot.
-    pub const fn raw(self) -> u32 {
-        self.0
-    }
     /// An id saved with [`StreamId::raw`].
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
