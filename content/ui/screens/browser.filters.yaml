@@ -12,7 +12,7 @@ states:
     focus: 7
 settings:
   host: menu
-  icon: squares
+  icon: filters
   name: "Custom games list"
   about: "Show only the games that match these filters."
   actions:

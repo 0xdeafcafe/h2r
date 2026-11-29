@@ -10,7 +10,7 @@ states:
     focus: 1
 settings:
   host: menu
-  icon: helmet
+  icon: halo1
   name: "This Halo 1 map"
   caller:
     label: "Halo 1 Options..."

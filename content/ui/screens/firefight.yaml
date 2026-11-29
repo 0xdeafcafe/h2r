@@ -14,7 +14,7 @@ states:
     focus: 5
 settings:
   host: menu
-  icon: skull
+  icon: firefight
   name: "Firefight rules"
   caller:
     label: "Firefight Options..."

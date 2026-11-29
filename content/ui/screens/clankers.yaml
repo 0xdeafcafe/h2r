@@ -12,7 +12,7 @@ states:
     focus: 7
 settings:
   host: menu
-  icon: spartan
+  icon: clankers
   name: "Bots in this game"
   caller:
     label: "Clanker Options..."

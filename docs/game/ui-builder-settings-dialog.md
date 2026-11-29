@@ -275,13 +275,22 @@ only ours shows there.
 `dialog::icon` names all eleven `mp_games2` icons by what they show:
 Spartan, crown on a hill, lightning bolt, skull, helmet in a sunburst,
 sack, flag, bomb, four squares, banner of three stars, question mark.
+Our eleven follow them (`ui_art::MP_GAMES2`, image 11 and up): a doc
+names one by its id with or without `icon-` (`firefight`, `clankers`,
+`clankermatch`, `halo1`, `filters`, `quick-options`, `video`, `voice`,
+`siege`, `forge`, `party-games`), through `dialog::icon::named`.
+`dialog::icon::for_mode` gives a rules-script mode's own icon (Siege,
+Firefight, Forge, Clankermatch, Party Games) for a list that shows a
+game type's picture; the engine's own game type pictures (Quick Options,
+Change Rules) are drawn by retail code from the type's retail template
+and do not call it yet.
 
 | Page | Icon | Name | About |
 |---|---|---|---|
-| Clankers | `spartan` | Bots in this game | Add bots: how many, how well they play and which team. |
-| Firefight | `skull` | Firefight rules | Fight waves of enemies: set the waves, difficulty and lives. |
-| Halo 1 Options | `helmet` | This Halo 1 map | Play this Halo 1 map with Halo 1's weapons and HUD, or Halo 2's. |
-| Game filters | `squares` | Custom games list | Show only the games that match these filters. |
+| Clankers | `clankers` | Bots in this game | Add bots: how many, how well they play and which team. |
+| Firefight | `firefight` | Firefight rules | Fight waves of enemies: set the waves, difficulty and lives. |
+| Halo 1 Options | `halo1` | This Halo 1 map | Play this Halo 1 map with Halo 1's weapons and HUD, or Halo 2's. |
+| Game filters | `filters` | Custom games list | Show only the games that match these filters. |
 
 The first three pages open from Game Setup, so their about line is the
 Game Setup row's help (`settings.caller.help`): the row and the window
