@@ -42,7 +42,7 @@ registers (ends with `emms`: TOP 0, every tag empty).
 | `esi` | view: `+0` blob pointer, `+4` sizes pointer (`element + 0x3c`), byte `+8` node count |
 | `xmm1` low | frame (f32) |
 | `xmm4` low | weight (f32) |
-| stack 1 | graph (passed on to `0x27a100` only) |
+| stack 1 | graph (`[graph + 0x10]` the node array; read only by the direct-test block) |
 | stack 2 | element: byte `+0x10` type, byte `+0x13` node count, i16 `+0x14` frame count, `+0x64`/`+0x68` direct-test block |
 | stack 3 | node cap |
 | stack 4 | skeleton remap (`0` for none; see "Remapped skeletons") |
@@ -85,9 +85,10 @@ In guest order; `SMALL` is `[0x45dbdc]`, `NEAR_ONE` `[0x45dc78]`, `ONE`
    when `weight <= NEAR_ONE`, else mode 0 (replace).
 7. Static stream when type is 0 and the static size is nonzero: integer
    codec slots. Animated stream when its size is nonzero: in mode 0 first
-   `0x27a100`, which returns at once when `[element + 0x64] <= 0` and may
-   switch to mode 4 otherwise; then the interpolating slots if still
-   interpolating, else the integer ones.
+   `0x27a100` (the direct-test block, below), which returns at once when
+   `[element + 0x64] <= 0` and switches to mode 4 when it wrote a slot;
+   then the interpolating slots if still interpolating, else the integer
+   ones.
 
 The codec table at `0x47fb24` has 40 bytes per codec (the stream's first
 byte): integer rotation, translation, scale functions at `+0`, the
@@ -164,6 +165,63 @@ Operation orders (each step one rounding):
   `t = p + [p1, p0, p1, p0]`; `q * rsqrt(t)` per lane.
 
 `rsqrt` and `rcp` are the Pentium III estimates (`simd` crate tables).
+
+### Direct-test entries
+
+Code: [`direct.rs`](../../crates/rewrites/sim-anim/src/direct.rs) (the
+arithmetic) and `direct_block` in the adapter (the reads). Only a call in
+mode 0 with an animated stream, no second frame and
+`[element + 0x64] > 0` has a block.
+
+`0x27a100(graph, element, remap, cap, records)` runs after the static
+stream, over the records it left. `[element + 0x68]` holds the entries,
+28 bytes each: i16 node, byte `+2` flags (bit 0 rotation, 1 translation,
+2 scale), `+4` four int16 rotation components, `+0xc` three f32
+translation, `+0x18` f32 scale. The graph's node array
+(`[graph + 0x10]`, 32 bytes a node) holds i16 links: `+4` next sibling,
+`+6` first child, `+8` parent. Per entry:
+
+1. The node is remapped when there is a remap (enable bit in
+   `[remap + 0x14]`, target i16 in `[remap + 0xc]`; a clear bit skips the
+   entry) and skipped unless `0 <= node < cap`.
+2. `acc = records[node]`, then for each ancestor to the root,
+   `acc = compose(parent record, acc)`. Then `inv = invert(acc)`, the
+   entry's quaternion is normalized (int16 to f32, sum of squares,
+   `rsqrtps`) and `slot = compose(inv, entry)`.
+3. Every child below `cap`, following the sibling links from the first
+   child, gets the slot in the table (`0x502430`, 32 bytes a node) and
+   the three channel bits of the flags in the masks `0x55e530`
+   (rotation), `0x55e550` (translation), `0x55e570` (scale). A later
+   entry for the same child replaces both.
+4. It returns whether any child was written. The setup clears the masks
+   and nothing outside the family reads the table, so the native body
+   keeps the slots local.
+
+`compose(P, Q)` (`0x11dbb0`, `Q` the child): rotation `Q ⊗ P` in the
+`0x11d820` order; translation `Q.t` rotated by `P`'s rotation as
+`t * (2w² - 1) + 2w (q × t) + 2 (q · t) q`; if `P.scale != 1` that
+translation and the scale are multiplied by `P.scale`; then `P.t` is
+added. `invert` (`0x11dd80`): the rotation with `w` negated, the
+translation rotated by it, scaled by `1 / s` (10000 for `s == 0`, 1 for
+`s == 1`) and negated, scale `1 / s`. The adds and products keep the
+guest's order (see `direct.rs`).
+
+Mode 4 is mode 0 followed, per node the codec ran for, by the slot's
+live channels (the evaluators `0x288570..0x28c090`, the same twelve
+kind, mask and second-frame variants as mode 0), keyed by the record:
+
+- rotation `r = slot.q ⊗ r` (the `a ⊗ b` order above);
+- translation `r.x = slot.z + (slot.y + (slot.x + r.x))`, and `r.y`,
+  `r.z` unchanged: the evaluators accumulate the three adds into the
+  x component;
+- scale `r.s = slot.s * r.s`.
+
+The second-frame variants of mode 4 (`0x288570`, `0x288f80` and their
+kind 1 and 2 twins) sample the first frame into the record, then read
+the blend's first operand from the scratch at `0x504430` and keep the
+output pointer in a register an inline-assembly clobber replaces with
+`0x504430`: the same defect as the mode-0 ones. A call with a second
+frame takes the broken case below, so the block is not built for it.
 
 ### Broken variants
 
@@ -246,8 +304,8 @@ unwritten and writes only the record fields the guest writes.
 
 It declines, writing nothing, on: an SSE exception the MXCSR leaves
 unmasked (the guest's `#XM`); a guest read fault; no frames or a
-frame `cvttss2si` cannot take; mode 0 with
-direct-test entries (mode 4); a shape without a layout (negative sizes,
+frame `cvttss2si` cannot take; a direct-test block whose skeleton links
+loop, leave the records or name a child past node 255; a shape without a layout (negative sizes,
 over 16 MiB); records misaligned or overlapping the inputs (the remap's
 fields and the entries read included), stack or scratch; an element node count above the view's; anything the kernel
 declines (`sim_anim::Refusal`: an unknown codec function, a key or value
@@ -287,7 +345,9 @@ own copy of the records ([native-objects.md](../graphics/native-objects.md),
   and remapped skeletons (kind 1 per mode, shared targets, dropped
   sources keeping their tracks, the target's mask bit, the root height
   scale before and after a second frame, kind 2's root-only translation
-  and scale, the broken pair).
+  and scale, the broken pair), and the direct-test block (composition
+  through ancestors and a parent scale, the zero-scale inversion, slot
+  replacement, per-channel bits, the records the static stream left).
 - `cargo test -p engine --features differential --test
   sim_anim_differential` (`H2_XBE`): 600 random synthetic calls over every
   codec the table holds, one in six through a random remap of either

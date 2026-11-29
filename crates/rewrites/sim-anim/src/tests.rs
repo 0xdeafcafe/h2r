@@ -91,6 +91,7 @@ fn request<'a>(mode: Mode, streams: [Option<Ops>; 2]) -> Request<'a> {
         sign: SIGN,
         data_addr: 0x1000_0000,
         streams,
+        direct: None,
         mxcsr: 0x1fa0,
     }
 }
@@ -852,4 +853,269 @@ fn remap_targets_must_fit_the_records() {
         sample(&req, &c, &mut recs, &mut written),
         Err(Refusal::Records)
     );
+}
+
+// The direct-test block (`0x27a100`) and mode 4's post-step. The guest's
+// constants are 1.0, 2.0, -1.0 and 10000.0; the records are built so the
+// composition and the inversion come out exact, except the entry's
+// quaternion, which `rsqrtps` normalizes to `16384 * rsqrt(2^28)`.
+use crate::direct::{Constants, Direct, Entry, Step};
+
+fn direct_constants() -> Constants {
+    Constants {
+        one: ONE,
+        two: b(2.0),
+        minus_one: b(-1.0),
+        huge: b(10000.0),
+    }
+}
+
+fn identity(t: [f32; 3], scale: f32) -> Record {
+    [0, 0, 0, ONE, b(t[0]), b(t[1]), b(t[2]), b(scale)]
+}
+
+fn entry(flags: u8, t: [f32; 3], scale: f32) -> Entry {
+    Entry {
+        flags,
+        rotation: [0, 0, 0, 16384],
+        translation: t.map(b),
+        scale: b(scale),
+    }
+}
+
+fn plan(steps: Vec<Step>) -> Direct {
+    Direct {
+        constants: direct_constants(),
+        steps,
+    }
+}
+
+/// The normalized entry quaternion's w: the int16 16384 through `rsqrtps`.
+fn entry_w() -> f32 {
+    16384.0 * f32::from_bits(det::rsqrt((16384.0f32 * 16384.0).to_bits()))
+}
+
+fn floats(r: &[u32]) -> Vec<f32> {
+    r.iter().map(|&x| f32::from_bits(x)).collect()
+}
+
+#[test]
+fn a_root_entry_composes_with_the_inverse_of_its_node() {
+    let records = [identity([0.0; 3], 1.0)];
+    let d = plan(vec![Step {
+        node: 0,
+        ancestors: vec![],
+        children: vec![1],
+        entry: entry(7, [10.0, 20.0, 30.0], 2.0),
+    }]);
+    let mut fp = Fp::new();
+    let o = d.apply(&mut fp, &records).unwrap().expect("a slot");
+    assert!(fp.exact());
+    let slot = o.slot(1).unwrap();
+    assert!(o.slot(0).is_none() && o.slot(2).is_none());
+    assert!(slot.rotation && slot.translation && slot.scale);
+    // The inverse of the identity rotates by (0, 0, 0, -1): the entry's
+    // rotation takes the sign, its translation and scale pass through.
+    assert_eq!(
+        floats(&slot.record),
+        [0.0, 0.0, 0.0, -entry_w(), 10.0, 20.0, 30.0, 2.0]
+    );
+}
+
+#[test]
+fn a_step_through_a_parent_offsets_by_the_inverse_translation() {
+    // Node 1 sits at (0.5, 0, 0) under node 0 at (1, 2, 3): its world
+    // translation is (1.5, 2, 3), and the inverse puts the entry's
+    // translation (10, 20, 30) at (8.5, 18, 27).
+    let records = [identity([1.0, 2.0, 3.0], 1.0), identity([0.5, 0.0, 0.0], 1.0)];
+    let d = plan(vec![Step {
+        node: 1,
+        ancestors: vec![0],
+        children: vec![2],
+        entry: entry(1, [10.0, 20.0, 30.0], 1.0),
+    }]);
+    let o = d.apply(&mut Fp::new(), &records).unwrap().unwrap();
+    let slot = o.slot(2).unwrap();
+    assert_eq!(floats(&slot.record[4..7]), [8.5, 18.0, 27.0]);
+    assert_eq!(
+        (slot.rotation, slot.translation, slot.scale),
+        (true, false, false)
+    );
+}
+
+#[test]
+fn the_inverse_takes_the_reciprocal_of_a_parent_scale() {
+    // Node 1 at (3, 0, 0) under a scale-2 root at (1, 0, 0): world
+    // translation 3 * 2 + 1 = 7 and scale 2. The inverse is translation
+    // -7 / 2 and scale 1/2, which puts the entry's (4, 0, 0) at
+    // 4 / 2 - 3.5 = -1.5.
+    let records = [identity([1.0, 0.0, 0.0], 2.0), identity([3.0, 0.0, 0.0], 1.0)];
+    let d = plan(vec![Step {
+        node: 1,
+        ancestors: vec![0],
+        children: vec![2],
+        entry: entry(7, [4.0, 0.0, 0.0], 1.0),
+    }]);
+    let o = d.apply(&mut Fp::new(), &records).unwrap().unwrap();
+    let slot = o.slot(2).unwrap();
+    assert_eq!(floats(&slot.record[4..8]), [-1.5, 0.0, 0.0, 0.5]);
+}
+
+#[test]
+fn a_zero_scale_inverts_to_ten_thousand() {
+    let records = [identity([0.0; 3], 0.0)];
+    let d = plan(vec![Step {
+        node: 0,
+        ancestors: vec![],
+        children: vec![1],
+        entry: entry(4, [1.0, 0.0, 0.0], 1.0),
+    }]);
+    let o = d.apply(&mut Fp::new(), &records).unwrap().unwrap();
+    // The inverse's scale (10000) scales the entry's translation and
+    // replaces its scale.
+    let slot = o.slot(1).unwrap();
+    assert_eq!(slot.record[4], b(10000.0));
+    assert_eq!(slot.record[7], b(10000.0));
+}
+
+#[test]
+fn an_entry_with_no_child_writes_nothing() {
+    let records = [identity([0.0; 3], 1.0)];
+    let d = plan(vec![Step {
+        node: 0,
+        ancestors: vec![],
+        children: vec![],
+        entry: entry(7, [0.0; 3], 1.0),
+    }]);
+    assert_eq!(d.apply(&mut Fp::new(), &records), Ok(None));
+    assert_eq!(
+        plan(vec![Step {
+            node: 5,
+            ancestors: vec![],
+            children: vec![1],
+            entry: entry(7, [0.0; 3], 1.0),
+        }])
+        .apply(&mut Fp::new(), &records),
+        Err(Refusal::Records)
+    );
+}
+
+#[test]
+fn a_later_entry_replaces_the_slot_and_its_channels() {
+    let records = [identity([0.0; 3], 1.0)];
+    let step = |flags, x| Step {
+        node: 0,
+        ancestors: vec![],
+        children: vec![3],
+        entry: entry(flags, [x, 0.0, 0.0], 1.0),
+    };
+    let d = plan(vec![step(7, 5.0), step(2, 6.0)]);
+    let slot = d
+        .apply(&mut Fp::new(), &records)
+        .unwrap()
+        .unwrap()
+        .slot(3)
+        .unwrap();
+    assert_eq!(f32::from_bits(slot.record[4]), 6.0);
+    assert_eq!(
+        (slot.rotation, slot.translation, slot.scale),
+        (false, true, false)
+    );
+}
+
+/// The block over `twelve()`'s animated stream: slots for nodes 1, 3 and
+/// 11 combine with the values mode 0 writes there.
+#[test]
+fn mode_four_combines_the_written_values_with_the_slots() {
+    let c = twelve();
+    let d = plan(vec![Step {
+        node: 0,
+        ancestors: vec![],
+        children: vec![1, 3, 11],
+        entry: entry(7, [10.0, 20.0, 30.0], 2.0),
+    }]);
+    let mut req = request(Mode::Replace, [None, Some(RAW)]);
+    req.count = 12;
+    req.direct = Some(&d);
+    let mut recs = vec![identity([0.0; 3], 1.0); 12];
+    let mut written = vec![0u8; 12];
+    sample(&req, &c, &mut recs, &mut written).unwrap();
+    let w = entry_w();
+    // Rotation (1, 0, 0, 1) under the slot's (0, 0, 0, -w).
+    assert_eq!(floats(&recs[1][0..4]), [-w, 0.0, 0.0, -w]);
+    // Translation (1, 2, 3): the slot's three components add into x.
+    assert_eq!(floats(&recs[3][4..7]), [61.0, 2.0, 3.0]);
+    // Scale 2 times the slot's 2.
+    assert_eq!(f32::from_bits(recs[11][7]), 4.0);
+    // Nodes without a slot keep mode 0's value.
+    assert_eq!(floats(&recs[9][0..4]), [11.0, 0.0, 0.0, 1.0]);
+    assert_eq!(floats(&recs[10][0..4]), [21.0, 0.0, 0.0, 1.0]);
+    assert_eq!(f32::from_bits(recs[9][5]), 2.0);
+    // Without the block the same call is mode 0.
+    req.direct = None;
+    let mut plain = vec![identity([0.0; 3], 1.0); 12];
+    sample(&req, &c, &mut plain, &mut vec![0u8; 12]).unwrap();
+    assert_eq!(floats(&plain[1][0..4]), [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(floats(&plain[3][4..7]), [1.0, 2.0, 3.0]);
+}
+
+#[test]
+fn mode_four_only_combines_the_channels_a_slot_has_live() {
+    let c = twelve();
+    let d = plan(vec![Step {
+        node: 0,
+        ancestors: vec![],
+        children: vec![1, 3, 11],
+        entry: entry(2, [10.0, 20.0, 30.0], 2.0),
+    }]);
+    let mut req = request(Mode::Replace, [None, Some(RAW)]);
+    req.count = 12;
+    req.direct = Some(&d);
+    let mut recs = vec![identity([0.0; 3], 1.0); 12];
+    sample(&req, &c, &mut recs, &mut vec![0u8; 12]).unwrap();
+    assert_eq!(floats(&recs[1][0..4]), [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(floats(&recs[3][4..7]), [61.0, 2.0, 3.0]);
+    assert_eq!(f32::from_bits(recs[11][7]), 2.0);
+}
+
+#[test]
+fn the_block_reads_the_records_the_static_stream_left() {
+    // The static stream writes node 0's translation (1, 2, 3); the entry
+    // on node 0 sees it, so node 1's slot translation is the entry's
+    // (10, 0, 0) offset by the inverse, (9, -2, -3). The animated stream
+    // writes node 1's translation (0.5, 0.5, 0.5), and the slot adds its
+    // three components into x: -3 + (-2 + (9 + 0.5)) = 4.5.
+    let mut st = S::new(8);
+    st.u32(0x0c, 0x100).u32(0x18, 24);
+    st.f32s(0x100, &[1.0, 2.0, 3.0, 0.0, 0.0, 0.0]);
+    let mut an = S::new(8);
+    an.u32(0x14, 32).u32(0x0c, 0x100).u32(0x18, 24);
+    an.f32s(0x20, &[1.0, 0.0, 0.0, 1.0]);
+    an.f32s(0x100, &[0.5, 0.5, 0.5, 0.0, 0.0, 0.0]);
+    let c = clip(
+        2,
+        [
+            Some((&st, lists(&[], &[0], &[]))),
+            Some((&an, lists(&[1], &[1], &[]))),
+        ],
+    );
+    let d = plan(vec![Step {
+        node: 0,
+        ancestors: vec![],
+        children: vec![1],
+        entry: entry(2, [10.0, 0.0, 0.0], 1.0),
+    }]);
+    let mut req = request(Mode::Replace, [Some(RAW), Some(RAW)]);
+    req.count = 2;
+    req.direct = Some(&d);
+    let mut recs = vec![identity([0.0; 3], 1.0); 2];
+    let mut written = vec![0u8; 2];
+    sample(&req, &c, &mut recs, &mut written).unwrap();
+    assert_eq!(
+        written,
+        [kernel::TRANSLATION, kernel::ROTATION | kernel::TRANSLATION]
+    );
+    assert_eq!(floats(&recs[0][4..7]), [1.0, 2.0, 3.0]);
+    assert_eq!(floats(&recs[1][0..4]), [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(floats(&recs[1][4..7]), [4.5, 0.5, 0.5]);
 }

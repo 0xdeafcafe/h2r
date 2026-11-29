@@ -35,6 +35,7 @@
 
 pub mod clip;
 pub mod codec;
+pub mod direct;
 pub mod graph_resolve;
 pub mod graph_walk;
 pub mod kernel;

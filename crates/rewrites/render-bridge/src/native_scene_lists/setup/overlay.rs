@@ -626,6 +626,7 @@ fn sample(
         mxcsr: MXCSR,
         frame: channel.frame,
         weight,
+        graph,
         element,
         cap,
         remap,
