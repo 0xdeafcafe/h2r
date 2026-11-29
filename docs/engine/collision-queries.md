@@ -74,6 +74,8 @@ is a named `unimplemented!`, not a quiet answer. The cases are in
 | `0x14a300` | `COLLISION_PLANE_FETCH` | `eax` out, `edx` plane index (bit 15 flips); stack: BSP; `ret 4` | `plane` |
 | `0x14a6d0` | `COLLISION_CONE_FLOOD` | `edx` cluster, `xmm5` scale; stack: point, direction, range, width, capacity, out, count; `ax`, `ret 0x1c` | `cone_flood` |
 | `0x14a8e0` | `COLLISION_MODEL_HIT` | stack: record, render model, hit; `al`, `ret 0xc`; calls `0x12de70`, `0x142700`, `0x1efb40`, `0x1efd80`, `0x23ac30`, `0x11e800` | `model_hit` |
+| `0x211060` | `SLIDE_SWEEP` | `eax` position; stack: ten words (flags, params, output position, velocity, normal and word outputs, two floats, step); `eax`, `ret 0x28`; calls `0x211b70`, `0x211b30`, `0x1697c0`, `0x11bed0`; the x87 `fmul`/`fst`/`fucomip` runs on the lifter's x87 model | `slide_sweep` |
+| `0x212380` | `VARIANT_TEMPLATE` | `ecx` type; stack: unused, name; `eax` slot, `ret 8`; seven templates (types 1, 2, 5, 6, 9, 10, 11; others are named gaps); calls `0x215c00`, `0x1a0180`, `0x3207ed`, `0x19d650`, `0x212ec0`, `0x215e60` | `variant_template` |
 | `0x2116f0` | `OBJECT_COLLECT` | `edx` query; stack: filter, mode, test, out, capacity; `eax`, `ret 0x14`; calls `0xc8a40`, `0x211830`, `0xc8f60` | `object_collect` |
 | `0x2118c0` | `EFFECT_UPDATE` | no arguments; the x87 `fpatan`, `fsqrt`, `fcos`, `fsin` run through `x87::abi` | `effect_update` |
 | `0x211b70` | `EFFECT_OFFSET` | `ax` entry, `edi` out; stack: object, flags; `ret 8`; calls `0x211fd0` | `effect_offset` |
