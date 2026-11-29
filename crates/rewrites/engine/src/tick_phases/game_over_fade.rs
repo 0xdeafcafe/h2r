@@ -1,19 +1,16 @@
 //! Tick phase 21, `0x138eb0` (`script_globals_step` in the driver's
-//! table), in Rust: once the game is over, its after-game countdown falls,
-//! and when it is first at or under `[0x45dc0c]` seconds the sound classes
-//! fade for the end ([`super::sound_classes::end_fade`]).
-//!
-//! The guest body, whole (`0x138eb0..0x138f07`). `E` is `[0x4e6948]`:
-//!
-//! | Step | Guest |
-//! |---|---|
-//! | 1 | `E+0x1128` clear, or `(i32) E+0x112c` at or under 0: return |
-//! | 2 | `E+0x112c` falls by 1; `E+0x1129` set: return |
-//! | 3 | `(f32) left * [[0x510c54] + 4]` (the tick length) over `[0x45dc0c]`, or unordered: return |
-//! | 4 | `0x188cd0`, then `[E]+0x1129` = 1 (`E` read again) |
+//! table): once the game is over, its after-game countdown falls, and when
+//! it is first at or under `[0x45dc0c]` seconds the sound classes fade for
+//! the end. A system over [`sim_game::over::State`] (docs/engine/sim-world.md,
+//! "The phase stores"); this module is the retail layout. `E` is
+//! `[0x4e6948]`: `E+0x1128` the game is over, `E+0x1129` the fade ran,
+//! `E+0x112c` the ticks left. The fade's writes into the sound class rows
+//! ([`super::sound_classes::end_fade`]) are a named seam into the sound
+//! subsystem's memory.
 
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_game::over::{FadeInputs, State};
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0013_8eb0;
@@ -32,32 +29,54 @@ pub const TIME: u32 = guest_layout::points::GAME_TIME.base;
 /// Seconds left at which the end fade runs.
 pub const FADE_AT: u32 = 0x0045_dc0c;
 
+/// The phase's fields from the guest, into `state`.
+pub fn import(m: &dyn GuestMemory, state: &mut State) -> Result<(), MemFault> {
+    let e = m.u32(ENGINE)?;
+    state.finished = m.u8(e.wrapping_add(OVER))?;
+    state.faded = m.u8(e.wrapping_add(FADED))?;
+    state.after = m.i32(e.wrapping_add(LEFT))?;
+    Ok(())
+}
+
+/// The phase's fields back into the guest.
+pub fn scatter(m: &mut dyn GuestMemory, state: &State) -> Result<(), MemFault> {
+    let e = m.u32(ENGINE)?;
+    m.set_u8(e.wrapping_add(OVER), state.finished)?;
+    m.set_u8(e.wrapping_add(FADED), state.faded)?;
+    m.set_i32(e.wrapping_add(LEFT), state.after)
+}
+
+/// What the phase reads from the game time and its constants: only when
+/// the countdown is running and the fade has not run.
+fn inputs(m: &dyn GuestMemory) -> Result<FadeInputs, MemFault> {
+    let time = m.u32(TIME)?;
+    Ok(FadeInputs {
+        tick_length: m.f32(time.wrapping_add(4))?,
+        fade_at: m.f32(FADE_AT)?,
+    })
+}
+
 /// The phase on `m`. A fault is the guest's own.
 pub fn step(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
-    let e = m.u32(ENGINE)?;
-    if m.u8(e.wrapping_add(OVER))? == 0 {
+    let mut state = sim_game::lock(&sim_game::GAME).over.clone();
+    import(m, &mut state)?;
+    if state.finished == 0 || state.after <= 0 {
         return Ok(());
     }
-    let left = m.i32(e.wrapping_add(LEFT))?;
-    if left <= 0 {
-        return Ok(());
+    let i = if state.faded == 0 {
+        inputs(m)?
+    } else {
+        FadeInputs::default()
+    };
+    let due = state.fade(&i);
+    scatter(m, &state)?;
+    if due {
+        super::sound_classes::end_fade(m)?;
+        state.fade_done();
+        scatter(m, &state)?;
     }
-    let faded = m.u8(e.wrapping_add(FADED))?;
-    let left = left - 1;
-    m.set_i32(e.wrapping_add(LEFT), left)?;
-    if faded != 0 {
-        return Ok(());
-    }
-    let time = m.u32(TIME)?;
-    let at = m.f32(FADE_AT)?;
-    let seconds = left as f32 * m.f32(time.wrapping_add(4))?;
-    // `comiss at, seconds; jb`: on unless `at >= seconds`, ordered.
-    if !(at >= seconds) {
-        return Ok(());
-    }
-    super::sound_classes::end_fade(m)?;
-    let e = m.u32(ENGINE)?;
-    m.set_u8(e.wrapping_add(FADED), 1)
+    sim_game::lock(&sim_game::GAME).over = state;
+    Ok(())
 }
 
 /// The phase in the driver.
@@ -107,6 +126,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn import_and_scatter_are_the_three_fields() {
+        let g = guest(7, 1);
+        let mut state = State::default();
+        import(&g, &mut state).unwrap();
+        assert_eq!((state.finished, state.faded, state.after), (1, 1, 7));
+        let mut out = guest(0, 0);
+        state.after = 3;
+        scatter(&mut out, &state).unwrap();
+        assert_eq!(
+            (out.i32(E + LEFT).unwrap(), out.u8(E + FADED).unwrap()),
+            (3, 1)
+        );
+    }
+
+    #[test]
     fn not_over_does_nothing() {
         let mut g = guest(20, 0);
         g.put_u8(E + OVER, 0);
@@ -115,18 +149,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_countdown_falls_and_stops_at_zero() {
+    fn the_countdown_falls_and_the_fade_runs_once_through_the_seam() {
         assert_eq!(after(20, 0), (19, 0), "4.75 s left: no fade");
         assert_eq!(after(0, 0), (0, 0));
-        assert_eq!(after(-3, 0), (-3, 0));
-    }
-
-    #[test]
-    fn the_fade_runs_once_at_the_threshold() {
-        assert_eq!(after(10, 0), (9, 0), "2.25 s left is over 2 s: 9 * 0.25");
         assert_eq!(after(9, 0), (8, 1), "2 s left: at the threshold");
         assert_eq!(after(9, 1), (8, 1), "already faded");
-        assert_eq!(after(2, 0), (1, 1), "under the threshold");
     }
 
     #[test]

@@ -71,7 +71,8 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0013_8db0, "input_random"),
     // The AI update, crate::ai_update; its seven systems stay guest.
     rust(0x001c_83c0, "ai"),
-    guest(0x001f_b510, "pool_walk_4f5724"),
+    // crate::tick_phases::recording_playback.
+    rust(0x001f_b510, "pool_walk_4f5724"),
     // crate::tick_phases::sound_history.
     rust(0x0020_b660, "periodic_sound_walk"),
     guest(0x0015_c150, "game_engine"),
@@ -79,7 +80,8 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0019_5ed0, "stats_update"),
     // The HaloScript scheduler, crate::hs_update; its threads stay guest.
     rust(0x0020_9310, "script_scheduler"),
-    guest(0x0013_8c10, "input_record_apply"),
+    // crate::tick_phases::cluster_visibility.
+    rust(0x0013_8c10, "input_record_apply"),
     guest(0x000b_6f10, "objects_before_physics"),
     guest(0x001c_3d30, "havok_step"),
     guest(0x000b_7060, "objects_after_physics"),

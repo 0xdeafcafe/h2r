@@ -10,6 +10,7 @@ status = "in progress"
 doc = ["engine/sim-rewrite.md", "engine/sound-instances.md", "audio/dsound.md"]
 
 [dependencies]
+sim-core.workspace = true
 simd.workspace = true
 sim-world.workspace = true
 x87.workspace = true

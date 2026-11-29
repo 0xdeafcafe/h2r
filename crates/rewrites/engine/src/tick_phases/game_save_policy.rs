@@ -1,45 +1,22 @@
-//! Tick phase 22, `0x226050` (`game_save_policy`), in Rust: when to take
-//! the checkpoint a save request (`0x4701ec`) asks for. A request waits
-//! until the game has been safe (`0x226190`) for three checks in a row,
-//! one check every `[0x45e1f4]` seconds; a request of 3 or more saves at
-//! once; a request lapses after `[0x45dc18]` seconds. Saving tops every
-//! player's unit up to full shields (`0x2262d0`), takes the checkpoint
-//! (`0x12b790`) and stamps its tick.
+//! Tick phase 22, `0x226050` (`game_save_policy`): the engine's side of
+//! the checkpoint policy. The policy is a system over
+//! [`sim_game::save_policy::State`] (docs/engine/sim-world.md, "The game
+//! store"): a save request (`0x4701ec`) waits until the game has been safe
+//! for three checks, one every `[0x45e1f4]` seconds; a request of 3 or more
+//! saves at once; a request lapses after `[0x45dc18]` seconds.
 //!
-//! The guest body (`0x226050..0x22618a`). `W` is `[0x510c50]`, `T` the game
-//! time `[0x510c54]`, `E` `[0x4e6948]`; the request's globals are
-//! `kind` `0x4701ec`, `wait` `0x4701f0`, `since` `0x4701f4`, `safe`
-//! `(i16) 0x4701f8`:
-//!
-//! | Step | Guest |
-//! |---|---|
-//! | 1 | `W` and `W+5` set: `kind` 4 is a load-time save: `kind` = 0 and, unless `E+0x1121`, tail call `0x12b790`. Return |
-//! | 2 | `kind` at or under 0: return |
-//! | 3 | `kind` 3 or more: `E+0x1121` clear: save; set: `kind` = 0, then the lapse test |
-//! | 4 | `wait` over 0: `wait` falls by 1, then (unless `kind` 2) the lapse test |
-//! | 5 | else `safe` = `safe + 1` when `0x226190` answers yes (a save at 3), else 0; `wait` = `fistp((i16) [T+2] * [0x45e1f4])`; save, or (unless `kind` 2) the lapse test |
-//! | save | `kind` = 0, `0x2262d0`, `0x12b790`, `[[0x51ebf8]]` = `[T+8]` |
-//! | lapse | `([T+8] - since) * [T+4]` at or over `[0x45dc18]` (`comiss`, `jb`): `kind` = 0 |
-//!
-//! `0x226190`, the safety test: `[0x4701fc]` = -1; unsafe when the last
-//! save was too recent (`0x226270`: `[[0x51ebf8]]` not -1 and `[T+8]` at
-//! or under it plus `fistp((i16) [T+2] * [0x45dc00])`); else the AI's
-//! `0x1ca2d0(0)` naming an actor stores that actor's `+0x18` (in the
-//! `0x888`-byte rows of `[0x4f55f0]`) in `0x4701fc` and is unsafe; else
-//! eight queries, each told `0x4701fc` (the `0x1778d0` one no argument),
-//! any yes unsafe, with the players' `[0x4e8c20]+5` and `E+0x1121` between
-//! the sixth and seventh.
-//!
-//! `0x2262d0`: for every live player (`[0x4e8c24]`) whose unit `+0x2c`
-//! names a live object (`[0x4e0300]`, salt checked) of type 0 or 1
-//! (biped, vehicle: `1 << +3` & 3), whose `+8` is set: when its `+0xec`
-//! (`f32`) is under 1, `+0xec` = 1 and `(u16) +0x106` = 0.
+//! This module is the retail layout and the seams. [`import`] reads the
+//! request's words into the record, [`scatter`] writes them back, and the
+//! seams are the other subsystems' work: the safety queries (the AI's
+//! `0x1ca2d0` and eight subsystems' queries, each told `0x4701fc`, which
+//! they write), the shield top-up of every player's unit (`0x2262d0`, a
+//! write into the players' and objects' memory) and the save module
+//! (`0x12b790`), which stamps its tick in `[[0x51ebf8]]`.
 
 use guest_layout::datum::DatumArray;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
-
-use super::fpu::fistp_f32;
+use sim_game::save_policy::{Begin, Inputs, State};
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0022_6050;
@@ -104,41 +81,72 @@ const FRAME: u32 = 4 + 8 + 12;
 /// At `0x226190`'s calls: the body's frame, the call's return slot and `ebx`.
 const SAFETY_FRAME: u32 = FRAME + 4 + 4;
 
-/// `0x226270`: the last save was too recent.
-pub fn too_soon(m: &dyn GuestMemory) -> Result<bool, MemFault> {
-    let last = m.u32(m.u32(LAST_SAVE)?)?;
-    if last == u32::MAX {
-        return Ok(false);
-    }
-    let t = m.u32(TIME)?;
-    let now = m.i32(t.wrapping_add(8))?;
-    let rate = m.u16(t.wrapping_add(2))? as i16;
-    let apart = fistp_f32(f32::from(rate) * m.f32(APART_SECONDS)?);
-    Ok(now <= (last as i32).wrapping_add(apart))
+/// The request's words from the guest. The last save's tick is the save
+/// module's cell, read where the policy needs it ([`last_save`]); until
+/// then the stored one stands.
+pub fn import(m: &dyn GuestMemory) -> Result<State, MemFault> {
+    Ok(State {
+        kind: m.i32(KIND)?,
+        wait: m.i32(WAIT)?,
+        since: m.i32(SINCE)?,
+        safe: m.u16(SAFE)?,
+        blocker: m.u32(BLOCKER)?,
+        last_save: sim_game::lock(&sim_game::GAME).save_policy.last_save,
+    })
 }
 
-/// `0x226190`.
-pub async fn safe(cx: &Cx, reserve: u32) -> Result<bool, EntryError> {
+/// The request's words to the guest.
+pub fn scatter(m: &mut dyn GuestMemory, s: &State) -> Result<(), MemFault> {
+    m.set_i32(KIND, s.kind)?;
+    m.set_i32(WAIT, s.wait)?;
+    m.set_i32(SINCE, s.since)?;
+    m.set_u16(SAFE, s.safe)?;
+    m.set_u32(BLOCKER, s.blocker)
+}
+
+/// The save module's cell: the tick of the last save, `-1` for none.
+fn last_save(m: &dyn GuestMemory) -> Result<u32, MemFault> {
+    m.u32(m.u32(LAST_SAVE)?)
+}
+
+/// The clock and the constants the policy reads.
+fn inputs(m: &dyn GuestMemory) -> Result<Inputs, MemFault> {
+    let t = m.u32(TIME)?;
+    Ok(Inputs {
+        now: m.i32(t.wrapping_add(8))?,
+        rate: m.u16(t.wrapping_add(2))? as i16,
+        tick_length: m.f32(t.wrapping_add(4))?,
+        check_seconds: m.f32(CHECK_SECONDS)?,
+        lapse_seconds: m.f32(LAPSE_SECONDS)?,
+        apart_seconds: m.f32(APART_SECONDS)?,
+    })
+}
+
+/// The game-over byte (`E+0x1121`).
+fn game_over(m: &dyn GuestMemory) -> Result<bool, MemFault> {
+    Ok(m.u8(m.u32(ENGINE)?.wrapping_add(OVER))? != 0)
+}
+
+/// `0x226190`, after its first step: the AI, then the eight queries, each
+/// told the blocker's address. `false` is unsafe.
+async fn safe(cx: &Cx, reserve: u32) -> Result<bool, EntryError> {
     let below = reserve.wrapping_add(SAFETY_FRAME);
-    cx.write(|m| m.set_u32(BLOCKER, u32::MAX))?;
-    if cx.read(|m| too_soon(m))? {
-        return Ok(false);
-    }
     let actor = cx
         .call(GuestCall::new(AI_BLOCKER).reserve(below).args([0]))
         .await?
         .eax;
     if actor != u32::MAX {
-        cx.write(|m| -> Result<(), MemFault> {
+        // The AI's actor names itself: its `+0x18` is the blocker.
+        let id = cx.read(|m| -> Result<u32, MemFault> {
             let rows = m.u32(m.u32(ACTORS)?.wrapping_add(0x44))?;
-            let v = m.u32(
+            m.u32(
                 (actor & 0xffff)
                     .wrapping_mul(0x888)
                     .wrapping_add(rows)
                     .wrapping_add(0x18),
-            )?;
-            m.set_u32(BLOCKER, v)
+            )
         })?;
+        cx.write(|m| m.set_u32(BLOCKER, id))?;
         return Ok(false);
     }
     for (n, query) in QUERIES.iter().enumerate() {
@@ -147,7 +155,7 @@ pub async fn safe(cx: &Cx, reserve: u32) -> Result<bool, EntryError> {
                 if m.u8(m.u32(PLAYER_GLOBALS)?.wrapping_add(5))? != 0 {
                     return Ok(true);
                 }
-                Ok(m.u8(m.u32(ENGINE)?.wrapping_add(OVER))? != 0)
+                game_over(m)
             })?;
             if blocked {
                 return Ok(false);
@@ -166,7 +174,8 @@ pub async fn safe(cx: &Cx, reserve: u32) -> Result<bool, EntryError> {
     Ok(true)
 }
 
-/// `0x2262d0`.
+/// `0x2262d0`: every live player's unit, biped or vehicle, is topped up to
+/// full shields. A write into the players' and objects' memory: a seam.
 pub fn top_up(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     let one = m.f32(0x0045_dbc0)?;
     let objects = m.u32(OBJECTS)?;
@@ -216,95 +225,67 @@ pub fn top_up(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     }
 }
 
-/// The lapse test.
-fn lapse(m: &mut dyn GuestMemory, t: u32) -> Result<(), MemFault> {
-    let span = m.i32(t.wrapping_add(8))?.wrapping_sub(m.i32(SINCE)?);
-    let seconds = span as f32 * m.f32(t.wrapping_add(4))?;
-    // `comiss seconds, limit; jb`: lapses only at or over, ordered.
-    if seconds >= m.f32(LAPSE_SECONDS)? {
-        m.set_u32(KIND, 0)?;
-    }
-    Ok(())
-}
-
-/// What the body does after its gates.
-enum Then {
-    Save,
-    Lapse,
-    /// The lapse test unless `kind` is 2.
-    LapseUnless2,
+/// The save: the request is spent, the players are topped up, the save
+/// module takes the checkpoint, and its cell is stamped with this tick.
+async fn save(cx: &Cx, reserve: u32, state: &mut State) -> Result<(), EntryError> {
+    state.take();
+    cx.write(|m| scatter(m, state))?;
+    cx.write(|m| top_up(m))?;
+    cx.call(GuestCall::new(SAVE).reserve(reserve.wrapping_add(FRAME)))
+        .await?;
+    let inp = cx.read(|m| inputs(m))?;
+    state.saved(&inp);
+    cx.write(|m| -> Result<(), MemFault> { m.set_u32(m.u32(LAST_SAVE)?, state.last_save) })
 }
 
 /// The phase in the driver.
 pub async fn run(cx: &Cx, reserve: u32, _record: u32) -> Result<(), EntryError> {
+    let mut state = cx.read(|m| import(m))?;
+    let before = state;
+    let r = step(cx, reserve, &mut state, before).await;
+    if r.is_ok() {
+        sim_game::lock(&sim_game::GAME).save_policy = state;
+    }
+    r
+}
+
+async fn step(cx: &Cx, reserve: u32, state: &mut State, before: State) -> Result<(), EntryError> {
     let world = cx.read(|m| m.u32(WORLD))?;
-    if world != 0 && cx.read(|m| m.u8(world.wrapping_add(5)))? != 0 {
-        if cx.read(|m| m.u32(KIND))? != 4 {
-            return Ok(());
+    let loading = world != 0 && cx.read(|m| m.u8(world.wrapping_add(5)))? != 0;
+    // The clock and the game-over byte are read only where the request
+    // needs them.
+    let over = if state.needs_over(loading) {
+        cx.read(|m| game_over(m))?
+    } else {
+        false
+    };
+    let inp = if loading || state.kind <= 0 {
+        Inputs::default()
+    } else {
+        cx.read(|m| inputs(m))?
+    };
+    match state.begin(loading, over, &inp) {
+        Begin::Done => {
+            if *state != before {
+                cx.write(|m| scatter(m, state))?;
+            }
         }
-        let over = cx.write(|m| -> Result<u8, MemFault> {
-            let over = m.u8(m.u32(ENGINE)?.wrapping_add(OVER))?;
-            m.set_u32(KIND, 0)?;
-            Ok(over)
-        })?;
-        if over == 0 {
+        Begin::LoadTimeSave => {
+            cx.write(|m| scatter(m, state))?;
             cx.call(GuestCall::new(SAVE).reserve(reserve)).await?;
         }
-        return Ok(());
-    }
-    let kind = cx.read(|m| m.i32(KIND))?;
-    if kind <= 0 {
-        return Ok(());
-    }
-    let t = cx.read(|m| m.u32(TIME))?;
-    let then = if kind >= 3 {
-        let over =
-            cx.read(|m| -> Result<u8, MemFault> { m.u8(m.u32(ENGINE)?.wrapping_add(OVER)) })?;
-        if over == 0 {
-            Then::Save
-        } else {
-            cx.write(|m| m.set_u32(KIND, 0))?;
-            Then::Lapse
-        }
-    } else if cx.read(|m| m.i32(WAIT))? > 0 {
-        cx.write(|m| -> Result<(), MemFault> {
-            let w = m.i32(WAIT)?;
-            m.set_i32(WAIT, w - 1)
-        })?;
-        Then::LapseUnless2
-    } else {
-        let yes = safe(cx, reserve).await?;
-        let now = cx.write(|m| -> Result<bool, MemFault> {
-            let mut now = false;
-            if yes {
-                let n = m.u16(SAFE)?.wrapping_add(1);
-                m.set_u16(SAFE, n)?;
-                now = (n as i16) >= 3;
+        Begin::Save => save(cx, reserve, state).await?,
+        Begin::Check => {
+            state.last_save = cx.read(|m| last_save(m))?;
+            let soon = state.start_check(&inp);
+            cx.write(|m| scatter(m, state))?;
+            let passed = !soon && safe(cx, reserve).await?;
+            // The queries write the blocker through its address.
+            state.blocker = cx.read(|m| m.u32(BLOCKER))?;
+            if state.finish_check(passed, &inp) {
+                save(cx, reserve, state).await?;
             } else {
-                m.set_u16(SAFE, 0)?;
-            }
-            let rate = m.u16(t.wrapping_add(2))? as i16;
-            m.set_i32(WAIT, fistp_f32(f32::from(rate) * m.f32(CHECK_SECONDS)?))?;
-            Ok(now)
-        })?;
-        if now { Then::Save } else { Then::LapseUnless2 }
-    };
-    match then {
-        Then::Save => {
-            cx.write(|m| m.set_u32(KIND, 0))?;
-            cx.write(|m| top_up(m))?;
-            cx.call(GuestCall::new(SAVE).reserve(reserve.wrapping_add(FRAME)))
-                .await?;
-            cx.write(|m| -> Result<(), MemFault> {
-                let t = m.u32(TIME)?;
-                let now = m.u32(t.wrapping_add(8))?;
-                m.set_u32(m.u32(LAST_SAVE)?, now)
-            })?;
-        }
-        Then::Lapse => cx.write(|m| lapse(m, t))?,
-        Then::LapseUnless2 => {
-            if cx.read(|m| m.u32(KIND))? != 2 {
-                cx.write(|m| lapse(m, t))?;
+                cx.write(|m| scatter(m, state))?;
             }
         }
     }
@@ -387,6 +368,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_words_import_and_scatter_round_trip() {
+        let mut g = guest(2);
+        g.put_u32(WAIT, 7)
+            .put_u32(SINCE, 900)
+            .put_u16(SAFE, 1)
+            .put_u32(BLOCKER, 33);
+        let s = import(&g).unwrap();
+        assert_eq!(
+            (s.kind, s.wait, s.since, s.safe, s.blocker),
+            (2, 7, 900, 1, 33)
+        );
+        let mut h = guest(0);
+        scatter(&mut h, &s).unwrap();
+        assert_eq!(import(&h).unwrap(), s);
+    }
+
+    #[test]
     fn no_request_does_nothing() {
         let r = tick(guest(0), safe_answers);
         assert!(r.calls.is_empty());
@@ -456,30 +454,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_waiting_request_lapses_after_its_seconds() {
-        let mut g = guest(1);
-        g.put_u32(WAIT, 4).put_u32(SINCE, 700);
-        let r = tick(g, safe_answers);
-        assert!(r.calls.is_empty());
-        assert_eq!(
-            (r.guest.u32(WAIT).unwrap(), r.guest.u32(KIND).unwrap()),
-            (3, 0)
-        );
-        let mut g = guest(2);
-        g.put_u32(WAIT, 4).put_u32(SINCE, 700);
-        assert_eq!(
-            tick(g, safe_answers).guest.u32(KIND).unwrap(),
-            2,
-            "kind 2 never lapses here"
-        );
-    }
-
-    #[test]
-    fn a_recent_save_is_unsafe_and_an_ai_actor_names_itself() {
+    fn a_recent_save_makes_no_call_and_an_ai_actor_names_itself() {
         let mut g = guest(1);
         g.put_u32(LAST, 900);
         let r = tick(g, safe_answers);
         assert!(r.calls.is_empty(), "100 ticks after a save, 150 needed");
+        assert_eq!(r.guest.u32(BLOCKER).unwrap(), u32::MAX);
         let mut g = guest(1);
         g.map(0x0064_5000, 0x2000)
             .put_u32(ACTORS, 0x0064_5000)

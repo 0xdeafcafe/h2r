@@ -11,6 +11,10 @@ Rust body owns that address (`sim_objects::BODIES`, `sim_physics::PORTS`,
 `sim_physics::PHYSICS_PORTS`, `sim_seats`); the **Lands on** column says
 which.
 
+A ported small phase keeps its state in a typed World store in its owning
+crate and runs as a system over it; `engine::tick_phases` is its import,
+scatter and seams ([sim-world.md](../sim-world.md), "The phase stores").
+
 ## Per tick, by how often a frame hits them
 
 | Site | Target | What it does | Lands on |
@@ -21,10 +25,10 @@ which.
 | `eng/sim_tick.rs:417` | `684e0` | the record's close; may clear the run flag | lifted |
 | `eng/sim_tick.rs:417` | `14d3a0` | phase 1, `players_before` | Rust (`engine::players_before`, its callees in `players_before/leaves.rs` and `calls.rs`); `14f0f0`, `15ed60`, `163b60` and `14f820` are lifted ([players note](2026-11-28-players-phases-map.md)) |
 | `eng/sim_tick.rs:417` | `138db0` | phase 2, `input_random`: in mode 1 with the game running, each of the record's 16 slots whose bit is set in `R+8` steps the shared seed `[[0x4e7408]]` once per its stick code (4 to 10 draws) | **ported**: `engine::tick_phases::input_random` |
-| `eng/sim_tick.rs:417` | `1fb510` | phase 4, `pool_walk_4f5724` | lifted |
+| `eng/sim_tick.rs:417` | `1fb510` | phase 4, `pool_walk_4f5724`: the unit recording playbacks, pool `[4f5724]`; a playing entry decodes its next control frame and applies it to its unit, a finished one restores the unit's flags, runs its end steps and is freed | **ported**: `engine::tick_phases::recording_playback` over `sim_players::screen::Playbacks` |
 | `eng/sim_tick.rs:417` | `20b660` | phase 5, `periodic_sound_walk`: on a local game, every `round((i16) [T+2] * [0x45e028])` ticks, each `snd!` tag whose class keeps a history counts its 5-bit history counter in `[0x51e9ec]` down by one (the tag iterator `122c70` and the history lookup `219430` ported) | **ported**: `engine::tick_phases::sound_history` |
 | `eng/sim_tick.rs:417` | `195ed0` | phase 7, `stats_update`: with the post-game results shown (`0x510ca0` set, `0x510cb1` clear), the results block `0x510cb0` takes the tick's team and player rows, standings and machine rows (`199460`, `161e60`, `1587f0`, `199310`, `83b80`, `75d30` ported with it) | **ported**: `engine::tick_phases::game_results` |
-| `eng/sim_tick.rs:417` | `138c10` | phase 9, `input_record_apply` | lifted |
+| `eng/sim_tick.rs:417` | `138c10` | phase 9, `input_record_apply`: the tick's cluster sets (players', second, active) and the listeners told when one changes | **ported**: `engine::tick_phases::cluster_visibility` over `sim_game::clusters` |
 | `eng/sim_tick.rs:417` | `15c150` | phase 6, `ENGINE_UPDATE`, the game engine | lifted |
 | `eng/sim_tick.rs:417` | `b6f10` | phase 10, objects before physics | Rust (`sim_objects::walks::pre`) |
 | `eng/sim_tick.rs:417` | `1c3d30` | phase 11, `WORLD_PHYSICS` | lifted shell; the Havok step, collide, solve and allocator are Rust ports |
