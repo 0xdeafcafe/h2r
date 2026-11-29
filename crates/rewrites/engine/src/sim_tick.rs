@@ -83,7 +83,8 @@ pub const SYSTEMS: &[System] = &[
     guest(0x001c_3d30, "havok_step"),
     guest(0x000b_7060, "objects_after_physics"),
     guest(0x000b_7150, "objects_final"),
-    guest(0x0022_68e0, "game_save_update"),
+    // crate::tick_phases::physics_activity.
+    rust(0x0022_68e0, "game_save_update"),
     // The effect walk, crate::effects_phase (docs/engine/effects-parts.md).
     rust(0x0017_6e40, "effects"),
     guest(0x000c_1400, "lights"),
@@ -752,9 +753,12 @@ mod tests {
         assert_eq!(l.total_calls(), guest_phases() as u64);
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
         assert!(!targets.contains(&EFFECTS));
-        // The walk runs between the phases either side of it.
+        // The walk runs between the phases either side of it: the one
+        // before is Rust (crate::tick_phases::physics_activity), whose
+        // last guest call is its merge pass.
         let at = targets.iter().position(|&t| t == sim_effects::walk::ALIVE).unwrap();
-        assert_eq!(targets[at - 1], SYSTEMS[effects - 1].entry);
+        assert_eq!(SYSTEMS[effects - 1].entry, crate::tick_phases::physics_activity::ENTRY);
+        assert_eq!(targets[at - 1], crate::tick_phases::physics_activity::MERGE);
         let after = targets.iter().position(|&t| t == SYSTEMS[effects + 1].entry).unwrap();
         assert_eq!(after - at, 9, "the walk's nine callees");
     }

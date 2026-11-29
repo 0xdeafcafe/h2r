@@ -30,7 +30,7 @@ which.
 | `eng/sim_tick.rs:417` | `1c3d30` | phase 11, `WORLD_PHYSICS` | lifted shell; the Havok step, collide, solve and allocator are Rust ports |
 | `eng/sim_tick.rs:417` | `b7060` | phase 12, objects after physics: every object's update | Rust (`walks::post`; unit, weapon, vehicle, item and damage bodies under it) |
 | `eng/sim_tick.rs:417` | `b7150` | phase 13, objects final | Rust (`walks::finalize`) |
-| `eng/sim_tick.rs:417` | `2268e0` | phase 14, `game_save_update` | lifted |
+| `eng/sim_tick.rs:417` | `2268e0` | phase 14, `game_save_update`: the physics activity pool `[0x51ebfc]` (not the save): each entry over a physics component updates when its body is awake, or counts idle time and is released after `[0x45dc5c]` s; it keeps its squared distance to the nearest player view; the live entries are ranked nearest first into `0x50213c` (`1d1c10`, `30bc40`, `22a560`, `227280`, the quicksort `13de30` with `13e0e0` and `227350` ported) | **ported**: `engine::tick_phases::physics_activity` |
 | `eng/sim_tick.rs:417` | `c1400` | phase 16, the light walk | Rust (`lights::walk`) |
 | `eng/sim_tick.rs:417` | `14d8b0` | phase 18, `players_after` | lifted ([players note](2026-11-28-players-phases-map.md)) |
 | `eng/sim_tick.rs:417` | `1df500` | phase 19, `state_4f55ec_update`: the repeating timers in `[0x4f55ec]` count down; on a timer's last repeat `1df9c0` (ported, with `1dfaa0`) sets the pair's bits in both 16x16 tables and tells the AI | **ported**: `engine::tick_phases::state_4f55ec` |

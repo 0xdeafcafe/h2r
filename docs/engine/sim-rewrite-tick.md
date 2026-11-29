@@ -45,7 +45,7 @@ a rate becomes a step; no row holds a literal 30.
 
 Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
 with the record's bytes reserved below the call's stack); a Rust phase is a
-body in the driver. Eighteen phases are Rust; the other 11 are guest calls,
+body in the driver. Nineteen phases are Rust; the other 10 are guest calls,
 and `tick-ledger.toml` counts them. The phases ported whole from their
 lifted bodies are one module each under `engine/src/tick_phases/`
 (`tick_phases::owns`, `tick_phases::run`); a callee owned by another
@@ -58,6 +58,7 @@ subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | 28 helper entries in `ai_update::GUEST_CALLS`; all six system bodies and teardown run in Rust |
 | 7 `stats_update` `0x195ed0` | `engine/src/tick_phases/game_results.rs` | the CRT `time` `0x321aae` when the block opens; the engine's standings `0x23f3e0` (the game engine's sort), read back from the frame |
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | the evaluators of engine-facing builtins, parked by the Rust VM (`engine/src/hs_runtime.rs`); its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |
+| 14 `game_save_update` `0x2268e0` | `engine/src/tick_phases/physics_activity.rs` | the pool refresh `0x226ce0` and merge pass `0x226f80` (they build Havok records), the update `0x228770` and the release `0x2266a0` (in and out of the physics world); a nearest-player kind past its four-entry jump table panics by name |
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
 | 18 `players_after` `0x14d8b0` | `engine/src/players_after.rs` | sixteen leaves: the controls, the hold test, the reply build and send, the fades and sounds, the record test and use, the per-player steps |

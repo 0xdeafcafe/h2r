@@ -1432,3 +1432,129 @@ fn game_save_policy_matches_lifted() {
     }
     assert_eq!(cases, 2 * 6 * 2 * 2 * 2 * 2 * 3);
 }
+
+/// Phase 14 against the lifted body: the pool refresh, the update, the
+/// release and the merge stubbed (`physics_activity::GUEST_CALLS`); the
+/// awake test, the nearest player, the ranks and their quicksort run
+/// lifted. Seeded pools of up to 24 entries over four components and four
+/// players, with the views gated on and off.
+#[test]
+fn physics_activity_matches_lifted() {
+    use engine::tick_phases::physics_activity::{
+        COMPONENTS, ENTRY, GUEST_CALLS, PLAYERS, POOL, RELEASE, TIME, UPDATE, VIEW_GATE, VIEWS,
+    };
+    let Some(ram) = image_ram() else { return };
+    const P: u32 = 0x0060_0000;
+    const PDATA: u32 = 0x0060_1000;
+    const C: u32 = 0x0061_0000;
+    const CDATA: u32 = 0x0061_1000;
+    const ROWS: u32 = 0x0061_8000;
+    const BODIES: u32 = 0x0061_c000;
+    const PL: u32 = 0x0062_0000;
+    const PLDATA: u32 = 0x0062_1000;
+    const T: u32 = 0x0063_0000;
+    struct Rng(u32);
+    impl Rng {
+        fn next(&mut self) -> u32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 17;
+            self.0 ^= self.0 << 5;
+            self.0
+        }
+        fn float(&mut self) -> u32 {
+            ((self.next() % 2000) as f32 / 10.0 - 100.0).to_bits()
+        }
+    }
+    let pops = [(UPDATE, 4), (RELEASE, 4)];
+    for seed in 1..=200u32 {
+        let mut r = Rng(seed.wrapping_mul(2_654_435_761) | 1);
+        let mut mem = ram.clone();
+        let why = format!("seed {seed}");
+        // The pool.
+        let count = r.next() % 25;
+        put_u32(&mut mem, POOL, P);
+        for (o, v) in [
+            (0x24, 0xa0),
+            (0x38, count),
+            (0x44, PDATA),
+            (0x48, P + 0x100),
+        ] {
+            put_u32(&mut mem, P + o, v);
+        }
+        put_u32(&mut mem, P + 0x100, r.next() & ((1u64 << count) - 1) as u32);
+        let tick = 5000 + r.next() % 100;
+        for i in 0..count {
+            let e = PDATA + 0xa0 * i;
+            put(&mut mem, e, &(r.next() as u16).to_le_bytes());
+            put(&mut mem, e + 8, &((r.next() % 3) as u16).to_le_bytes());
+            put(
+                &mut mem,
+                e + 0xa,
+                &[(r.next() % 130) as u8, 0, (r.next() % 4) as u8],
+            );
+            put_u32(&mut mem, e + 4, r.float());
+            put_u32(&mut mem, e + 0x24, r.next() % 4);
+            for o in [0x30, 0x34, 0x38, 0x3c] {
+                put_u32(
+                    &mut mem,
+                    e + o,
+                    if r.next() % 6 == 0 {
+                        r.next()
+                    } else {
+                        u32::MAX
+                    },
+                );
+            }
+            let since = if r.next() % 3 == 0 {
+                u32::MAX
+            } else {
+                tick - r.next() % 200
+            };
+            put_u32(&mut mem, e + 0x94, since);
+            for o in [0x68, 0x6c, 0x70] {
+                put_u32(&mut mem, e + o, r.float());
+            }
+        }
+        // Four components, up to two rows each, some bodies with a record.
+        put_u32(&mut mem, COMPONENTS, C);
+        put_u32(&mut mem, C + 0x44, CDATA);
+        for k in 0..4u32 {
+            let c = CDATA + 0xa0 * k;
+            let rows = ROWS + 0x100 * k;
+            put_u32(&mut mem, c + 0x70, rows);
+            put_u32(&mut mem, c + 0x74, r.next() % 3);
+            for j in 0..2u32 {
+                let body = BODIES + 0x200 * k + 0x100 * j;
+                put_u32(&mut mem, rows + 0x60 * j + 0x40, body);
+                let record = if r.next() % 2 == 0 { 0 } else { body + 0x80 };
+                put_u32(&mut mem, body + 0x44, record);
+                put(&mut mem, body + 0x80 + 0x29, &[(r.next() % 2) as u8]);
+            }
+        }
+        // Four players, their views and positions.
+        put_u32(&mut mem, PLAYERS, PL);
+        for (o, v) in [(0x24, 0x40), (0x38, 4), (0x44, PLDATA), (0x48, PL + 0x100)] {
+            put_u32(&mut mem, PL + o, v);
+        }
+        put_u32(&mut mem, PL + 0x100, r.next() % 16);
+        for p in 0..4u32 {
+            let view = if r.next() % 4 == 0 {
+                0xffff
+            } else {
+                (r.next() % 4) as u16
+            };
+            put(&mut mem, PLDATA + 0x40 * p + 0x28, &view.to_le_bytes());
+            for o in [0, 4, 8] {
+                put_u32(&mut mem, VIEWS + 0x358 * p + 0xb8 + o, r.float());
+            }
+        }
+        let gate: u16 = if r.next() % 5 == 0 { 0xffff } else { 0 };
+        put(&mut mem, VIEW_GATE, &gate.to_le_bytes());
+        // The game time: 30 ticks a second.
+        put_u32(&mut mem, TIME, T);
+        put(&mut mem, T + 2, &30u16.to_le_bytes());
+        put_u32(&mut mem, T + 4, (1.0f32 / 30.0).to_bits());
+        put_u32(&mut mem, T + 8, tick);
+        case(ENTRY, GUEST_CALLS, &pops, &mem, &why);
+    }
+}

@@ -20,13 +20,14 @@ pub mod game_save_policy;
 pub mod input_random;
 pub mod net_flag_decay;
 pub mod object_list_update;
+pub mod physics_activity;
 pub mod screen_shake;
 pub mod sound_classes;
 pub mod state_4f55ec;
 pub mod time_clock;
 
 /// Every phase entry this module runs.
-pub const ENTRIES: &[u32] = &[game_over_fade::ENTRY, game_results::ENTRY, input_random::ENTRY, time_clock::ENTRY, net_flag_decay::ENTRY, screen_shake::ENTRY, game_over_check::ENTRY, state_4f55ec::ENTRY, object_list_update::ENTRY, game_save_policy::ENTRY];
+pub const ENTRIES: &[u32] = &[game_over_fade::ENTRY, game_results::ENTRY, input_random::ENTRY, time_clock::ENTRY, net_flag_decay::ENTRY, screen_shake::ENTRY, game_over_check::ENTRY, state_4f55ec::ENTRY, object_list_update::ENTRY, game_save_policy::ENTRY, physics_activity::ENTRY];
 
 /// Whether `entry` is a phase this module runs.
 pub fn owns(entry: u32) -> bool {
@@ -49,6 +50,7 @@ pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), E
         state_4f55ec::ENTRY => state_4f55ec::run(cx, reserve, record).await,
         object_list_update::ENTRY => object_list_update::run(cx, reserve, record).await,
         game_save_policy::ENTRY => game_save_policy::run(cx, reserve, record).await,
+        physics_activity::ENTRY => physics_activity::run(cx, reserve, record).await,
         _ => panic!("tick_phases: phase {entry:#x} is not one of ENTRIES"),
     }
 }
@@ -58,6 +60,7 @@ pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), E
 #[cfg(test)]
 pub(crate) fn idle(g: &mut guest_layout::testing::FakeGuest) {
     game_over_fade::tests::idle(g);
+    physics_activity::tests::idle(g);
     game_save_policy::tests::idle(g);
     object_list_update::tests::idle(g);
     state_4f55ec::tests::idle(g);
