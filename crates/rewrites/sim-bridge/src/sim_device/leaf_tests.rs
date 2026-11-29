@@ -120,7 +120,7 @@ async fn trigger_entry(cx: Cx) -> EntryResult {
         m.u32(data.wrapping_add((object & 0xffff) * 12 + 8))
     })?;
     let mut host = DeviceCalls { cx: cx.clone(), object, body };
-    let eax = host.trigger_eax(object, trigger).await;
+    let eax = host.trigger_eax(object, trigger, 0).await;
     Ok(Ret::new(eax, 0))
 }
 

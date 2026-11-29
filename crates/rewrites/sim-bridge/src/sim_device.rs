@@ -48,6 +48,9 @@ pub const DEVICE_GROUPS: u32 = 0x004e_0328;
 const DEFINITION_FROM: u32 = 0xbc;
 
 const NOTIFY: u32 = 0x0010_7520;
+/// The update's frame below its entry `ESP` where it calls `107980`: the
+/// update's locals (`0x30`) and the return address the call pushes.
+const UPDATE_DEPTH: u32 = 0x34;
 /// `176780` and `189060`, the effect and the sound `107980` starts.
 const EFFECT_AT: u32 = 0x0017_6780;
 const SOUND_ON_OBJECT: u32 = 0x0018_9060;
@@ -103,8 +106,11 @@ impl DeviceCalls {
 
     /// `107980`: nothing for none; else the tag's group decides. The `eax`
     /// it leaves: the trigger for none, the body's address for a group it
-    /// ignores, the callee's answer otherwise.
-    pub(crate) async fn trigger_eax(&mut self, object: u32, trigger: u32) -> u32 {
+    /// ignores, the callee's answer otherwise. `depth` is how far below the
+    /// entry's `ESP` the retail caller's stack was when it called `107980`
+    /// (0 when it is the entry itself, [`UPDATE_DEPTH`] from the update): the
+    /// marker's locals lie that far down.
+    pub(crate) async fn trigger_eax(&mut self, object: u32, trigger: u32, depth: u32) -> u32 {
         if trigger == NONE {
             return trigger;
         }
@@ -116,7 +122,7 @@ impl DeviceCalls {
                 // The marker `176780` reads through `ebx`: the words at
                 // `+c4`, `+c8` and the half at `+c2`, in the retail
                 // frame's three locals (the entry's `esp - 12`).
-                let frame = Scratch { base: self.cx.entry().esp.wrapping_sub(12), bytes: 16 };
+                let frame = Scratch { base: self.cx.entry().esp.wrapping_sub(depth + 12), bytes: depth + 16 };
                 let c4 = self.u32_at(body + 0xc4);
                 let c8 = self.u32_at(body + 0xc8);
                 let c2 = self
@@ -276,7 +282,7 @@ impl DeviceHost for DeviceCalls {
     }
 
     async fn trigger(&mut self, object: u32, trigger: u32) {
-        self.trigger_eax(object, trigger).await;
+        self.trigger_eax(object, trigger, UPDATE_DEPTH).await;
     }
 
     async fn animation_set(&mut self, record: u32, value: f32) {
