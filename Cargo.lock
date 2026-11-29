@@ -6753,6 +6753,7 @@ name = "sim-players"
 version = "0.1.0"
 dependencies = [
  "guest-layout",
+ "sim-core",
  "sim-world",
 ]
 
@@ -6768,6 +6769,7 @@ dependencies = [
 name = "sim-sound"
 version = "0.1.0"
 dependencies = [
+ "sim-core",
  "sim-world",
  "simd",
  "x87",
