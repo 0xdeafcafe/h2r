@@ -101,6 +101,10 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
     }
     let r = case.regs;
     let mut cpu = Cpu { eip: case.point, ..Cpu::default() };
+    // The game thread's x87 control word (53-bit precision), the one the
+    // typed bodies' x87 sequences run under; `Cpu::default` is `fninit`'s
+    // 64-bit one.
+    cpu.x87.control = 0x027f;
     cpu.gpr = [r.eax, r.ecx, r.edx, r.ebx, STACK, r.ebp, r.esi, r.edi];
     let mut lifted_calls = Vec::new();
     let mut steps = 0;
