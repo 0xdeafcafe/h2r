@@ -203,6 +203,7 @@ def root_exports():
             "content/ui/art/skull-base-silver.png",
             "content/ui/design.yaml",
             "content/ui/package.toml",
+            "content/ui/primitives/loading.yaml",
             "content/ui/retail-edits/game_engine_category_listing.yaml",
             "content/ui/retail-edits/game_engine_category_listing_lobby.yaml",
             "content/ui/retail-edits/pregame_lobby.yaml",

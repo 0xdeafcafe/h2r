@@ -6894,6 +6894,7 @@ dependencies = [
  "sim-effects",
  "sim-game",
  "sim-havok",
+ "sim-net",
  "sim-objects",
  "sim-players",
  "sim-script",
@@ -6960,6 +6961,10 @@ dependencies = [
  "simd",
  "x87",
 ]
+
+[[package]]
+name = "sim-net"
+version = "0.1.0"
 
 [[package]]
 name = "sim-objects"

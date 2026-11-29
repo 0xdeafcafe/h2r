@@ -78,6 +78,7 @@ workspace_test(
     deps = [
         "//crates/formats/hs:hs",
         "//crates/formats/mopp:mopp",
+        "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
@@ -92,6 +93,7 @@ workspace_test(
         "//crates/rewrites/sim-script:sim-script",
         "//crates/rewrites/sim-sound:sim-sound",
         "//crates/rewrites/sim-world:sim-world",
+        "//crates/runtime/lifted:lifted",
         "//crates/runtime/runtime:runtime",
     ],
 )
@@ -111,6 +113,7 @@ workspace_test(
     deps = [
         "//crates/formats/hs:hs",
         "//crates/formats/mopp:mopp",
+        "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
@@ -125,6 +128,7 @@ workspace_test(
         "//crates/rewrites/sim-script:sim-script",
         "//crates/rewrites/sim-sound:sim-sound",
         "//crates/rewrites/sim-world:sim-world",
+        "//crates/runtime/lifted:lifted",
         "//crates/runtime/runtime:runtime",
         ":engine",
     ],
@@ -145,6 +149,7 @@ workspace_test(
     deps = [
         "//crates/formats/hs:hs",
         "//crates/formats/mopp:mopp",
+        "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
@@ -159,6 +164,7 @@ workspace_test(
         "//crates/rewrites/sim-script:sim-script",
         "//crates/rewrites/sim-sound:sim-sound",
         "//crates/rewrites/sim-world:sim-world",
+        "//crates/runtime/lifted:lifted",
         "//crates/runtime/runtime:runtime",
         ":engine",
     ],
