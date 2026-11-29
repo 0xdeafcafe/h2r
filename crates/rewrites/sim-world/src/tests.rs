@@ -261,9 +261,9 @@ fn a_pool_tracks_the_slots_changed_since_its_last_scatter() {
     w.probe.free(b).unwrap();
     assert_eq!(w.probe.dirty_slots(), [1, 2]);
     w.probe.clear_dirty();
-    // A restored pool has not been scattered: every slot is dirty.
+    // A restored pool has not been scattered: every slot below the high water is dirty, a free one included.
     let back = World::restore(&w.save()).unwrap();
-    assert_eq!(back.probe.dirty_slots(), [0, 2]);
+    assert_eq!(back.probe.dirty_slots(), [0, 1, 2]);
     // A slot past 64 lands in the second word.
     let mut big = Pool::<Probe>::new(200, 1);
     for i in 0..100 {
