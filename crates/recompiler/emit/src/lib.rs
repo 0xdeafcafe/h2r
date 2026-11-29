@@ -45,6 +45,7 @@ pub mod backedge;
 pub mod c;
 pub mod clock;
 pub mod compile;
+#[cfg(feature = "host")]
 pub mod host;
 mod lazy;
 pub mod output;

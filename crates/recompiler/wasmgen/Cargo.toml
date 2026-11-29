@@ -1,0 +1,36 @@
+[package]
+name = "wasmgen"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/lifter/wasm-tier.md)"
+
+# Everything here builds for wasm32-unknown-unknown: emit without its host
+# feature (no dylib loading, no clang driving), wasm-encoder and wasmparser
+# pure Rust.
+[dependencies]
+ir.workspace = true
+emit = { path = "../emit", default-features = false }
+analyze.workspace = true
+lift.workspace = true
+xbe.workspace = true
+wasmgen-abi.workspace = true
+wasm-encoder = { version = "0.263", default-features = false, features = ["std"] }
+wasmparser = { version = "0.228", optional = true }
+
+[features]
+default = ["validate"]
+# `wasmgen::validate`: check a module with wasmparser.
+validate = ["dep:wasmparser"]
+
+[dev-dependencies]
+# The test host's callbacks and the differential harness (emit's tests).
+emit = { path = "../emit" }
+x87.workspace = true
+iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info", "code_asm"] }
+# Runs the modules on the host: a pure-Rust interpreter.
+wasmi = { version = "2.0.4", default-features = false, features = ["std", "validate"] }
+xiso.workspace = true
+
+[lints]
+workspace = true

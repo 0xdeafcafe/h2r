@@ -69,9 +69,11 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `native-render` | as `gfx`; `background` is `libc` on Linux only | `frame_owner` starts the render thread and sleeps; options from `std::env` | `gpu` on wasm32 runs on the worker's OffscreenCanvas, driven from its frame callback; options from the page |
 | `scene-extract` | `engine` (guest offsets; `runtime` only with `runtime-glue`), `hud-kit-core` | reads guest memory | builds once its sources are guest-free ([lifted-to-rust-map.md](../engine/lifted-to-rust-map.md), slice R) |
 
-Out of scope for the web build: `runtime`, `kernel`, `hostfault`, `vfs`,
-`snapshot`, `emit`, the lifter and every crate that holds guest memory. The
-browser never runs lifted code.
+The lift pipeline builds for wasm32 so the page can lift the visitor's XBE
+([wasm-tier.md](../lifter/wasm-tier.md)): `xbe`, `analyze`, `lift`, `ir`,
+`opt`, `emit` without its `host` feature, `wasmgen` and `wasmgen-abi`, in the
+wasm32 check. `emit::par` runs on one thread there. Out of scope for the web
+build: `kernel`, `hostfault`, `vfs`, `snapshot`, and the desktop `runtime`.
 
 ## Rules and limits
 

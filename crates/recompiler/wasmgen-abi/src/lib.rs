@@ -234,6 +234,10 @@ pub const SHIM_UNMODELLED: u32 = 12;
 pub const SHIM_FP_ERROR: u32 = 14;
 /// `H2X87_UNMODELLED`: what a missing x87 helper answers.
 pub const X87_UNMODELLED: u32 = 0x0200_0000;
+/// `h2x87.h` statuses: the top byte of an x87 helper's result (0 is OK).
+pub const X87_MF: u32 = 0x0100_0000;
+pub const X87_SUPPRESS: u32 = 0x0300_0000;
+pub const X87_STATUS_MASK: u32 = 0xff00_0000;
 
 // Exports.
 /// `() -> i32`: [`VERSION`].
