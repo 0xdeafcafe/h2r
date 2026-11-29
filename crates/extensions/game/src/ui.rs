@@ -56,6 +56,25 @@ pub struct Row {
     /// language).
     bool_ids: Option<[u32; 2]>,
     picker: bool,
+    /// What the list's pane shows while the row is focused.
+    help: Option<Help>,
+}
+
+/// A row's pane: a title, a description and a picture (the id of one of
+/// `ui_art::MP_GAMES2`'s PNGs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Help {
+    pub title: &'static str,
+    pub text: &'static str,
+    pub art: &'static str,
+}
+
+/// A row's pane as string ids and an image index ([`Model::pane`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneHelp {
+    pub title: u32,
+    pub description: u32,
+    pub image: Option<i16>,
 }
 
 impl Row {
@@ -65,6 +84,7 @@ impl Row {
             label: None,
             bool_ids: None,
             picker: false,
+            help: None,
         }
     }
 
@@ -74,6 +94,7 @@ impl Row {
             label: None,
             bool_ids: None,
             picker: false,
+            help: None,
         }
     }
 
@@ -84,7 +105,14 @@ impl Row {
             label: Some(label),
             bool_ids: None,
             picker: false,
+            help: None,
         }
+    }
+
+    /// The pane the row shows: `title` over `text`, with `art`'s picture.
+    pub fn help(mut self, title: &'static str, text: &'static str, art: &'static str) -> Row {
+        self.help = Some(Help { title, text, art });
+        self
     }
 
     /// The row's label: a setting's own label, else the screen id.
@@ -312,6 +340,10 @@ impl Model {
             .collect();
         for r in &rows {
             texts.push(m.label(r).into());
+            if let Some(h) = r.help {
+                texts.push(h.title.into());
+                texts.push(h.text.into());
+            }
             match r.kind {
                 RowKind::Open(_) | RowKind::Page(_) => texts.push(String::new()),
                 RowKind::Setting(k) if k == RESOLUTION.key => {
@@ -497,6 +529,17 @@ impl Model {
             Some(v) => format!("{label}: {v}"),
             None => label,
         }
+    }
+
+    /// The pane of the row at `index` of `list`, when it has one of its
+    /// own. Takes no lock.
+    pub fn pane(&self, list: List, index: i16) -> Option<PaneHelp> {
+        let h = self.row(list, index)?.help?;
+        Some(PaneHelp {
+            title: self.id(h.title),
+            description: self.id(h.text),
+            image: crate::ui_art::MP_GAMES2.image(h.art),
+        })
     }
 
     /// `(text slot, string id)` for the row's label and value. Takes the

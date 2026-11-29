@@ -223,6 +223,12 @@ their proportions. Full-width menu background art and the scene backdrop
 fill the viewport. See
 [widescreen projection](../graphics/high-resolution.md#widescreen-projection).
 
+Focusing Video or Voice on the Settings list shows Game Variants' pane with
+the row's own title, description and picture (`Row::help`,
+`video_screen::settings_pane`; the pane hook calls
+`tweakers::settings_pane`). The pictures are `icon-video` and `icon-voice`
+of `mp_games2` ([adding-ui.md](adding-ui.md#7-art-for-a-new-screen)).
+
 The frame rate applies at the window's next turn (`app::fps::FpsControl`).
 The render thread applies resolution at a frame boundary
 (`ScaledBackend::follow_resolution`).
