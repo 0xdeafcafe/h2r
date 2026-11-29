@@ -239,7 +239,9 @@ scales it to cover 540 by 760 and crops it about its middle. That picture is
 baked onto the case and written as `cover.webp`, so the dashboard's orb
 shows it too. `room:cover` runs the whole rebuild with it ("Rebuilding the
 room"). The repository holds no picture for this and downloads none; the
-picture is the owner's to supply and to have the right to publish.
+picture is the owner's to supply and to have the right to publish. The cover
+the site ships is such a picture, the game's box art, and it is what the
+disc's face and the orb carry (THIRD_PARTIES.md).
 
 The game disc's printed face is the same cover: `room.ts` (`coverTheDisc`)
 centre-crops the square of its middle onto the disc's circle and lays it
@@ -501,10 +503,11 @@ dashboard's picture alone, the pointer resting on each thing in the room
   in the footer, and come out if he asks ("Credits"). Nothing of anyone
   else's that his mock-ups show is shipped: no portrait, no other game's
   name, no film still, no album or track name.
-- The game case's cover is drawn by this project, or is a picture the owner
-  supplies with `--cover`. The game's box art, and any picture of its
-  characters, is not in the repository, no script fetches one, and none is
-  used in the room or on the dashboard.
+- The game case's cover is whatever the owner last built it as with
+  `--cover`: the game's box art at present, shown on the case, the disc's
+  face and the dashboard's orb. No script fetches a picture; it is the
+  owner's to supply and to have the right to publish. What ships is listed
+  in THIRD_PARTIES.md.
 - The footer asks for the visitor's own disc or points to the repository to
   download h2r; it shows no credits and no notice. `roomCredits.json`
   remains what the build scripts write a model's credit into, and the record
@@ -517,7 +520,9 @@ dashboard's picture alone, the pointer resting on each thing in the room
 `web/halo2/src/roomCredits.json` is the record of what the room's files
 contain. The footer shows none of it, asking instead for the visitor's own
 disc or pointing at the repository, but the scripts write to it
-(`xbox_import.py` adds a model's credit) and it says what ships.
+(`xbox_import.py` adds a model's credit) and it says what ships. The
+repo-wide list, including the game's media and the recreated console media,
+is [`THIRD_PARTIES.md`](../../THIRD_PARTIES.md).
 
 | What | Whose | Terms |
 |---|---|---|
