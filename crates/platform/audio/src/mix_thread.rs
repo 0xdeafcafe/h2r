@@ -31,8 +31,10 @@ pub enum Work {
     Pcm { main: Vec<f32>, side: Option<Vec<f32>> },
 }
 
-/// Gets each block's samples: interleaved stereo for the main output and, if
-/// the block had one, the side output.
+/// Gets each block's samples: the main output (interleaved stereo, or a
+/// job's wide frames, [`MixJob::width`] channels, when the mixer has object
+/// slots; see [`crate::objects`]) and, if the block had one, the side
+/// output (stereo).
 pub type Deliver = Box<dyn FnMut(&[f32], Option<&[f32]>) + Send>;
 
 struct Progress {
@@ -70,9 +72,9 @@ impl MixThread {
                         Work::Job(job) => {
                             let n = job.frames() * 2;
                             let with_side = job.wants_side();
-                            main.resize(n, 0.0);
+                            main.resize(job.frames() * job.width(), 0.0);
                             side.resize(if with_side { n } else { 0 }, 0.0);
-                            synth.mix(*job, &mut main, with_side.then_some(&mut side[..]));
+                            synth.mix_wide(*job, &mut main, with_side.then_some(&mut side[..]));
                             deliver(&main, with_side.then_some(&side[..]));
                             p.unrouted.store(synth.unrouted_frames(), Ordering::Release);
                         }

@@ -1051,6 +1051,9 @@ impl Mixer {
             health: _,
             packet_clock,
             taps,
+            // Host output layout: which mix-in is on which slot follows
+            // from the state and the slot count.
+            objects: _,
         } = self;
         w.bool(*hrtf).bool(*distance_reverb);
         if clock_only {
@@ -1207,7 +1210,10 @@ impl Mixer {
             health: _,
             packet_clock: _,
             taps,
+            objects,
         } = self;
+        // The slots named the old mix-ins.
+        objects.slots.clear();
         *master_mb = s.master_mb;
         *listener = s.listener;
         *buffers = s.buffers;
