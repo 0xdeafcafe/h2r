@@ -30,6 +30,11 @@ pub fn f1a82d0(cx: &mut AiCx, actor: Handle) {
     call(cx, 0x1a82d0, &[(Reg::Edx, actor.raw())], &[]);
 }
 
+/// `1a8220` (`ecx` an actor, six stack words): starts a behaviour on the actor's top layer.
+pub fn f1a8220(cx: &mut AiCx, actor: Handle, words: [u32; 6]) {
+    call(cx, 0x1a8220, &[(Reg::Ecx, actor.raw())], &words);
+}
+
 /// `1a8320` (`edx` an actor).
 pub fn f1a8320(cx: &mut AiCx, actor: Handle) {
     call(cx, 0x1a8320, &[(Reg::Edx, actor.raw())], &[]);
@@ -158,6 +163,12 @@ pub fn f25a380(cx: &mut AiCx, actor: Handle) {
     call(cx, 0x25a380, &[], &[actor.raw()]);
 }
 
+/// `25b9f0` (`ebx` a prop reference or none, stack 0 an actor, stack 1 a pointer to a vector):
+/// the actor's reaction to damage through the reference.
+pub fn f25b9f0(cx: &mut AiCx, reference: u32, actor: Handle, a: u32) {
+    call(cx, 0x25b9f0, &[(Reg::Ebx, reference)], &[actor.raw(), a]);
+}
+
 /// `25c050` (`eax` a link, `ecx` an actor).
 pub fn f25c050(cx: &mut AiCx, link: impl Word, actor: Handle) {
     call(cx, 0x25c050, &[(Reg::Eax, link.word()), (Reg::Ecx, actor.raw())], &[]);
@@ -166,6 +177,11 @@ pub fn f25c050(cx: &mut AiCx, link: impl Word, actor: Handle) {
 /// `25c170` (no arguments): the prop arrays' init.
 pub fn f25c170(cx: &mut AiCx) {
     call(cx, 0x25c170, &[], &[]);
+}
+
+/// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.
+pub fn f25c3a0(cx: &mut AiCx, actor: Handle, reference: u32, kind: u32) {
+    call(cx, 0x25c3a0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, reference), (Reg::Edx, kind)], &[]);
 }
 
 /// `25d740` (`ecx` a prop reference): the reference's track, none when it has none. Typed
@@ -179,6 +195,17 @@ pub fn f25d740(cx: &mut AiCx, reference: sim_world::Handle) -> Option<Handle> {
         Some(h) => Some(h),
         None => panic!("sim-ai: track slot {:#x} is free", track & 0xffff),
     }
+}
+
+/// `25d810` (`eax` an object, stack 0 an actor, stack 1 a flag): the actor's prop reference to
+/// the object, made when the flag is set and it has none; none (all ones) when it has none.
+pub fn f25d810(cx: &mut AiCx, object: u32, actor: Handle, flag: u32) -> u32 {
+    call(cx, 0x25d810, &[(Reg::Eax, object)], &[actor.raw(), flag]).eax
+}
+
+/// `264210` (`esi` a prop reference, `edi` an actor): the reference's track is refreshed.
+pub fn f264210(cx: &mut AiCx, reference: u32, actor: Handle) {
+    call(cx, 0x264210, &[(Reg::Esi, reference), (Reg::Edi, actor.raw())], &[]);
 }
 
 /// `25d770` (`eax` an actor, stack 0 an object): the actor's prop reference to the object, none

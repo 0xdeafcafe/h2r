@@ -97,11 +97,13 @@ pub struct Args {
     pub stack: [u32; 8],
     /// Pointer arguments, with the words each points at (in and out).
     pub mem: [Option<Mem>; 2],
+    /// `xmm0`, as bits: the float a callee takes in the SSE unit.
+    pub xmm0: u32,
 }
 
 impl Args {
     pub const fn none() -> Self {
-        Self { regs: [0; 7], stack: [0; 8], mem: [None, None] }
+        Self { regs: [0; 7], stack: [0; 8], mem: [None, None], xmm0: 0 }
     }
     pub fn reg(&self, r: Reg) -> u32 {
         self.regs[r as usize]

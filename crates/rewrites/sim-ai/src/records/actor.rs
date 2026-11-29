@@ -95,12 +95,24 @@ guest_layout::record! {
         o368 @ 0x368: u32,
         o3b4 @ 0x3b4: u32,
         o3cc @ 0x3cc: u32,
+        /// The target prop reference (`1e2570` tests it for none).
+        o26c @ 0x26c: u32,
+        /// The tick `1e2570` last told the unit of damage.
+        o308 @ 0x308: u32,
+        /// The damage `1e2570` has added up.
+        o318 @ 0x318: f32,
+        /// The player slot `1e2570` last noted, none (-1) or a slot index.
+        o31c @ 0x31c: i16,
+        /// Ticks `1e2570` adds when it notes a player.
+        o31e @ 0x31e: i16,
         o3f4 @ 0x3f4: u32,
         o3f8 @ 0x3f8: u32,
         o3fc @ 0x3fc: u16,
         // ---- movement ----
         /// A word `1ca2d0` tests for zero.
         o6fe @ 0x6fe: i16,
+        /// The ticks the damage pulse `1e2570` started runs for.
+        o6ce @ 0x6ce: u16,
         // ---- look ----
         o402 @ 0x402: [u8; 24],
         o41c @ 0x41c: [u8; 0x34],

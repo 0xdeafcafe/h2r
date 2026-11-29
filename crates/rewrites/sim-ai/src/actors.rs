@@ -44,6 +44,8 @@ pub const PORTS: &[Port] = &[
     (0x1e4b50, "actors::f1e4b50"),
     (0x1e5280, "actors::f1e5280"),
     (0x1e53e0, "actors::f1e53e0"),
+    (0x1e2570, "actors::f1e2570"),
+    (0x1e4990, "actors::f1e4990"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -984,4 +986,155 @@ pub fn actor_update(cx: &mut AiCx) {
             f1e34e0(cx, h);
         }
     }
+}
+
+/// `[0x470f18 + 16 * kind]`, a word of the static perception-kind table: 2 for kind 1, else not 2.
+/// The table (`0x470f08`) has nine rows of sixteen bytes, `1e2570` reads the first word of the rows
+/// after the first.
+const PERCEPTION_KIND_WORD: [i16; 9] = [-1, 2, 0, 0, 0, 0, 0, 0, -1];
+
+/// `1e2570` (stdcall: `actor`, `kind` a word, `carrier`, `amount`, `a` a pointer to a vector the callee
+/// `25b9f0` reads): the actor is told that its object was hurt by `carrier`: the carrier's prop
+/// reference is found or made (`25d810`), its track and prop add the amount up, a player the carrier
+/// answers to is noted, and `25b9f0` is told; then the actor's own damage totals, its unit's
+/// damage pulse (`10e9f0`) and, for kind 0xb, the item limit (`1a8220`).
+pub fn f1e2570(cx: &mut AiCx, actor: Handle, kind: i16, carrier: u32, amount: f32, a: u32) {
+    if carrier != NONE {
+        let mut reference = x::ai::f25d810(cx, carrier, actor, 1);
+        'noted: {
+            if reference == NONE {
+                break 'noted;
+            }
+            let rh = match cx.ai.prop_refs.handle_at(reference as u16) {
+                Some(h) => h,
+                None => panic!("sim-ai: prop reference slot {:#x} is free", reference & 0xffff),
+            };
+            let (track, perception) = {
+                let r = cx.ai.prop_refs.get(rh).expect("live");
+                (r.track(), r.o18())
+            };
+            if track == NONE {
+                let row = match PERCEPTION_KIND_WORD.get(perception as usize) {
+                    Some(w) => *w,
+                    None => gap!("the perception kind table beyond its nine rows (0x470f08)", 0x470f18u32),
+                };
+                if row == 2 {
+                    x::ai::f25c3a0(cx, actor, reference, 3);
+                }
+            }
+            x::ai::f264210(cx, reference, actor);
+            let (track, prop_raw, level) = {
+                let r = cx.ai.prop_refs.get(rh).expect("live");
+                (r.track(), r.prop(), r.o24())
+            };
+            let seen = crate::notices::prop_at(cx, prop_raw).o25() != 0;
+            if track != NONE {
+                let mut v = amount;
+                if seen {
+                    v *= f32::from_bits(0x3e4c_cccd);
+                }
+                let t = crate::notices::track_at_mut(cx, track);
+                t.set_oc8(v + t.oc8());
+                t.set_o98(0);
+                t.set_o9a(1);
+            }
+            let add = if amount > 1.0 { 1.0 } else { amount };
+            let p = crate::notices::prop_at_mut(cx, prop_raw);
+            p.set_o2c(p.o2c() + add);
+            if level < 1 {
+                reference = NONE;
+            }
+            let (o25, o23) = {
+                let p = crate::notices::prop_at(cx, prop_raw);
+                (p.o25(), p.o23())
+            };
+            if o25 == 0 || o23 != 0 {
+                break 'noted;
+            }
+            let (target, o31c) = {
+                let a = cx.actor(actor);
+                (a.o26c(), a.o31c())
+            };
+            if target == NONE {
+                break 'noted;
+            }
+            let link = cx.obj(carrier).field(foreign::UNIT_ACTOR_13C);
+            if link == NONE {
+                break 'noted;
+            }
+            let slot = crate::notices::f1c8150(cx, link);
+            if slot == o31c || slot == -1 {
+                let product = f32::from(cx.tick.rate_hz as i16) * f32::from_bits(0x3f19_999a);
+                let fpu = fp::x87();
+                let ticks = fpu.fist32(fp::ld(&fpu, product)) as i16;
+                let a = cx.actor_mut(actor);
+                a.set_o31c(slot);
+                a.set_o31e(a.o31e().wrapping_add(ticks));
+            }
+        }
+        x::ai::f25b9f0(cx, reference, actor, a);
+    }
+
+    if amount > 0.0 {
+        let now = cx.tick.tick;
+        let rate = i32::from(cx.tick.rate_hz as i16);
+        let last = cx.actor(actor).o308();
+        if last == NONE || (now.wrapping_sub(last) as i32) > rate {
+            let unit = cx.actor(actor).unit();
+            if unit != NONE {
+                x::ai::f20ba60(cx, 3, unit, carrier, NONE, kind, None);
+            }
+            cx.actor_mut(actor).set_o308(now);
+        }
+        {
+            let a = cx.actor_mut(actor);
+            a.set_o318(a.o318() + amount);
+        }
+        let unit = cx.actor(actor).unit();
+        if unit != NONE {
+            let pulse = (cx.tick.rate_hz as i16 as u16) << 1;
+            x::unit::f10e9f0(cx, unit, 1.0, 0.5, 12);
+            cx.actor_mut(actor).set_o6ce(pulse);
+        }
+    }
+    if kind != 0xb {
+        return;
+    }
+    let unit = cx.actor(actor).unit();
+    if unit == NONE {
+        return;
+    }
+    let mut child = cx.obj(unit).field(ObjectCore::FIRST_CHILD).0;
+    if child == NONE {
+        return;
+    }
+    let (mut count, mut limit, mut first) = (0i32, 0x32i16, false);
+    while child != NONE {
+        let (body_kind, definition, next) = {
+            let o = cx.obj(child);
+            (o.field(ObjectCore::BODY_KIND), o.field(ObjectCore::DEFINITION).0, o.field(ObjectCore::NEXT_SIBLING).0)
+        };
+        if body_kind == 5 && cx.tags.unit_definition_flags(definition) >> 3 & 1 != 0 {
+            if !first {
+                limit = cx.tags.item_definition_limit(definition);
+                first = true;
+            }
+            count += 1;
+        }
+        child = next;
+    }
+    if (count as i16) < limit {
+        return;
+    }
+    x::ai::f1a8220(cx, actor, [0xc, 1, 3, 1, NONE, 0]);
+}
+
+/// `1e4990` (`ecx` a character tag): the first dword of the first element of the nearest tag in the
+/// character's parent chain that has a block at `+0x34`, zero when none has (the tag read is
+/// `AiTags::character_block_34_flags`).
+pub fn f1e4990(cx: &mut AiCx, character: u32) -> u32 {
+    if character == NONE {
+        return 0;
+    }
+    cx.tags.character_block_34_flags(character).unwrap_or(0)
 }

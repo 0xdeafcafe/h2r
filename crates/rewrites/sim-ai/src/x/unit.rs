@@ -18,6 +18,16 @@ pub fn f114b60(cx: &mut AiCx, a: impl Word, code: impl Word, unit: Handle, d: im
     call(cx, 0x114b60, &[(Reg::Eax, a.word())], &stack);
 }
 
+/// `10e9f0` (`eax` a unit, `xmm0` a float, stack 0 a float, `esi` a count): starts the unit's damage pulse.
+pub fn f10e9f0(cx: &mut AiCx, unit: u32, level: f32, scale: f32, count: u32) {
+    let mut args = crate::entry::Args::none();
+    args.regs[Reg::Eax as usize] = unit;
+    args.regs[Reg::Esi as usize] = count;
+    args.stack[0] = scale.to_bits();
+    args.xmm0 = level.to_bits();
+    cx.host.callout(0x10e9f0, &mut args);
+}
+
 /// `118e80` (`eax` a unit, `esi` a pointer to three floats, written): the unit's position vector.
 pub fn f118e80(cx: &mut AiCx, unit: Handle) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];

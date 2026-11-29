@@ -107,6 +107,13 @@ impl AiTags {
         gap!("AiTags::unit_definition_flags: the unit definition tag's flags at +0xbc", 0x1ca2d0)
     }
 
+    /// `[definition tag + 0xe6]`: the count of an item definition `1e2570` waits for in a unit's
+    /// children before it calls `1a8220`.
+    pub fn item_definition_limit(&self, definition: u32) -> i16 {
+        let _ = definition;
+        gap!("AiTags::item_definition_limit: the item definition tag's word at +0xe6", 0x1e2570)
+    }
+
     /// The element of `character`'s block at tag `+0xdc` whose `+4` is `key`,
     /// walking the parents as `1e53e0` does.
     pub fn character_block_3c(&self, character: u32, key: i16) -> Option<CharBlock3c> {

@@ -13,6 +13,8 @@ guest_layout::record! {
         track @ 0x14: u32,
         /// The next prop reference of the same actor (`1e1a00`).
         next @ 0x2c: u32,
+        /// The perception kind: an index into the static table at `0x470f18` (`1e2570`).
+        o18 @ 0x18: i16,
         /// A kind of the reference (`295bd0`: 1 and 2 count the same).
         o24 @ 0x24: i16,
         /// A time the reference has run (`295bd0`).

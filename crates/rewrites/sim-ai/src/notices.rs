@@ -374,7 +374,7 @@ pub fn f1c9c80(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32, 
 }
 
 /// The prop in the slot `raw` names (the low word, no salt compare).
-fn prop_at<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Prop {
+pub(crate) fn prop_at<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Prop {
     match cx.ai.props.handle_at(raw as u16).and_then(|h| cx.ai.props.get(h)) {
         Some(p) => p,
         None => panic!("sim-ai: prop slot {:#x} is free", raw & 0xffff),
@@ -382,11 +382,27 @@ fn prop_at<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Prop {
 }
 
 /// The track in the slot `raw` names (the low word, no salt compare).
-fn track_at<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Track {
+pub(crate) fn track_at<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Track {
     match cx.ai.tracks.handle_at(raw as u16).and_then(|h| cx.ai.tracks.get(h)) {
         Some(t) => t,
         None => panic!("sim-ai: track slot {:#x} is free", raw & 0xffff),
     }
+}
+
+/// The prop in the slot `raw` names, writable.
+pub(crate) fn prop_at_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Prop {
+    let Some(h) = cx.ai.props.handle_at(raw as u16) else {
+        panic!("sim-ai: prop slot {:#x} is free", raw & 0xffff);
+    };
+    cx.ai.props.get_mut(h).expect("a handle just read is live")
+}
+
+/// The track in the slot `raw` names, writable.
+pub(crate) fn track_at_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Track {
+    let Some(h) = cx.ai.tracks.handle_at(raw as u16) else {
+        panic!("sim-ai: track slot {:#x} is free", raw & 0xffff);
+    };
+    cx.ai.tracks.get_mut(h).expect("a handle just read is live")
 }
 
 /// `1ca2d0` (stdcall: `flag`): the first prop reference, in slot order, whose actor sees its prop
