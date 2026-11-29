@@ -6,6 +6,8 @@ use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg};
 use sim_ai::records::{Actor, Swarm};
 
+use crate::seed;
+
 /// A swarm in slot 0 and the actor in slot 0 that drives it.
 fn swarm_and_actor(f: &mut Fixture) {
     f.ai.globals.set_on(1);
@@ -21,6 +23,47 @@ fn swarm_and_actor(f: &mut Fixture) {
     a.set_character(u32::MAX);
 }
 
+/// The swarm, its actor, the character with a `+0x68` block, the swarm's object with its block and a
+/// target object (slot 1), the actor in mode `MODE` with kind `KIND` aimed at the target.
+fn in_mode<const MODE: i8, const KIND: i8>(f: &mut Fixture) {
+    let actor = seed::swarm_actor(f, true);
+    let _object = seed::swarm_object(f, actor);
+    let target = seed::object(f, 0, 0);
+    seed::actor_mode(f, actor, MODE, KIND, target.raw());
+}
+
+/// As [`in_mode`], the object holds (block flag bit 0) and has a parent: the object's own mode, 4.
+fn held_by_parent(f: &mut Fixture) {
+    in_mode::<0, 0>(f);
+    let object = f.objects.handle_at(0).expect("slot 0 is live");
+    let parent = f.objects.handle_at(1).expect("slot 1 is live");
+    seed::set_u8(f, object, seed::SWARM_BLOCK as u32, 1);
+    seed::set_u32(f, object, 0x14, parent.raw());
+}
+
+/// As [`in_mode`], the block names a pending object (`+0x50`): the target's mode, 5, with the marker
+/// kind (`+0x54`) 0 or 1.
+fn pending_object<const MARKER: i16>(f: &mut Fixture) {
+    in_mode::<0, 0>(f);
+    let object = f.objects.handle_at(0).expect("slot 0 is live");
+    let target = f.objects.handle_at(1).expect("slot 1 is live");
+    seed::set_u32(f, object, seed::SWARM_BLOCK as u32 + 0x50, target.raw());
+    seed::set_i16(f, object, seed::SWARM_BLOCK as u32 + 0x54, MARKER);
+}
+
+/// The character has no block at `+0x68`: the port stops after `1e4b50` finds none.
+fn no_character_block(f: &mut Fixture) {
+    let actor = seed::swarm_actor(f, false);
+    let _object = seed::swarm_object(f, actor);
+}
+
+/// The object has no swarm block (its `+0x134` is not zero).
+fn no_object_block(f: &mut Fixture) {
+    in_mode::<0, 0>(f);
+    let object = f.objects.handle_at(0).expect("slot 0 is live");
+    seed::set_u32(f, object, 0x134, 1);
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -31,8 +74,24 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x28e600, "aim from the up vector", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Objects]),
         sim_ai::case!(0x28f3b0, "steer one object", seed: swarm_and_actor, args: Args::none().with_stack(0, 0).with_stack(1, 0), compare: [Actors, Objects, Rng]),
         sim_ai::case!(0x28f600, "control packet of an object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),
-        // eax: the actor; stack 0: the object. The harness gives the object its swarm block and the character its 0x68 block.
-        sim_ai::case!(0x28e770, "a swarm object's state machine", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        // eax: the actor; stack 0: the object. The seeds give the object its swarm block, a target
+        // (slot 1) and the character its block at `+0x68` (`Fixture::tags`); the harness writes them
+        // into the guest. The modes are the eight of the jump table at `0x28f0c0`.
+        sim_ai::case!(0x28e770, "28e770, no object block", seed: no_object_block, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770, no character block", seed: no_character_block, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 0, home", seed: in_mode::<0, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 1, a target kind 0", seed: in_mode::<1, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 2, a target kind 1", seed: in_mode::<2, 1>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 3, follow", seed: in_mode::<3, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 4 set by the actor", seed: in_mode::<4, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 4 from the parent", seed: held_by_parent, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 5 set by the actor", seed: in_mode::<5, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 5, the pending object, marker 0", seed: pending_object::<0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 5, the pending object, marker 1", seed: pending_object::<1>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 5, the pending object, no marker", seed: pending_object::<2>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 6, keep away", seed: in_mode::<6, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 mode 7, aim", seed: in_mode::<7, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28e770, "28e770 a mode past the table", seed: in_mode::<8, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
         sim_ai::case!(0x28f700, "a swarm's tick", seed: swarm_and_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
         sim_ai::case!(0x28fd90, "drop a prop reference from a swarm", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Esi, 0), compare: [Objects]),
         sim_ai::case!(0x28ff90, "idle packet for an object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),
