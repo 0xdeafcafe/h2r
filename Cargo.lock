@@ -8813,6 +8813,7 @@ name = "web-runtime"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "bink-hle",
  "dsound",
  "frame-scene",
  "gfx",

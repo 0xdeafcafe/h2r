@@ -174,6 +174,7 @@ device under it. Without feature `services` it does nothing.
 | D3D | `render_bridge::guest_entries::register`, `frame_wait::register`, the 60 Hz vblank source (`frame_wait::clocked_vblanks`), `frame_wait::on_swap` raising the machine's `PresentSignal` | `game::render_glue::install_headless`, `presents::install` |
 | DirectSound | `dsound::register`, `dsound::xwma::register` (tables from the XBE), a 48 kHz `audio::Mixer`, `Hle::spawn_output` with `Pacing::Logical`, the completion DPC | `game::dsound_glue::install_parts` |
 | XAPI | `xapi::register` over `xapi::VfsStorage` on the kernel's VFS, an `InputManager` with `PagePads` as its one backend | `game::xapi_glue::register_with` |
+| Movies | `bink_hle::register_skip` (`bink-hle` without `playback`): the movie-start wrapper `0x00156090` starts nothing and the Bink API answers as with no movie | `game::movies_glue::install` with no movie source |
 | Feature plan | `hooks::leaves::EngineLeaves`, `render_bridge`'s `Rasterizer`, `DecalPool`, `RenderTiming`, `Display`, `CampaignLoading`, `NativeMapWork`, `FrameSceneStep`, `RenderFrame`, built and installed with `hooks::Registry` | `boot::registration::register_core` and the boot's frame step |
 
 `services::service` runs between steps (`h2rt_service`): `xapi::service_input`,
@@ -252,6 +253,11 @@ The worker builds it once its canvas is up (`GfxContext::for_offscreen_canvas`,
   crate's rows (agent, HUD, UI kit, the native stages' glue) are not in it
   either; a frame draws what the frame step's scene holds, with no stage
   ops.
+- Every movie is skipped, the intro included: the page has no movie
+  decoder, and the retail player's draw (`0x00156960`) begins its
+  screen-quad batch (`0x00035b90`) through the D3D device `[0x00407488]`,
+  which is never made ([d3d-entries.md](../graphics/d3d-entries.md)), so
+  it reads address 0 at `0x00035c51`.
 - The loader takes `LoadOptions::halo2()` without the boot's
   write-combined window (`0xf0000000 | phys`, a boot stopgap in
   `game::render_glue`); a guest CPU blit there faults.

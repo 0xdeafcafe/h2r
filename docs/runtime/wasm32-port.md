@@ -18,7 +18,7 @@ clean.
 | 4 | `gfx`, `native-render`, `scene-extract` (with `engine` without `runtime-glue`, `hud-kit-core`, `guest-layout`, `sim-state`) | in CI's wasm32 check (`ci.yml`), not the Pages check |
 | web | `play-web` (wgpu 30 with its `webgpu` backend, wasm-bindgen), `h2-web`, `studio-web`, `lift-web` (the browser's lifter, [web-runtime.md](web-runtime.md)) | in CI's wasm32 check (`ci.yml`), not the Pages check; `play-web` is read, not yet built |
 | 5 | `runtime`, `kernel` and `snapshot` without default features, `vfs`, `hostfault`, `web-runtime` | the lifted game's runtime ([web-runtime.md](web-runtime.md)); advisory check |
-| 6 | `xapi`, `dsound` (with `playback`), `wma`, `audio` and `input` without default features, `hooks`, `render-bridge`, `sim-bridge`, `engine` with `runtime-glue` | the services under `web-runtime --features draw`; advisory check |
+| 6 | `xapi`, `dsound` (with `playback`), `wma`, `audio`, `input` and `bink-hle` without default features, `hooks`, `render-bridge`, `sim-bridge`, `engine` with `runtime-glue` | the services under `web-runtime --features draw`; advisory check |
 
 ## How it works
 
@@ -85,6 +85,7 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `dsound`, `xapi`, `wma` | `zstd-sys` (C) through `snapshot`, behind their default `zstd` | `dsound`'s output thread and its stats clock; `register::spawn_pump` (unused there) | without default features (`dsound` with `playback`). On wasm32 `Hle::spawn_output` starts no thread and reads no `Instant`: logical pacing renders on the step and the sample tap is the output |
 | `input` | `gilrs` (default) on wasm32 is web-sys (**S**); the `objc2` crates are Apple-only | `pad_hid` starts a thread; `Instant` (`keyboard`, `remote`) | `--no-default-features`; `backend::page::PagePads`, the four reports the page sets once a frame |
 | `render-bridge`, `sim-bridge`, `hooks` | none found: `runtime`, `guest-layout` with `runtime-glue`, `engine` with `runtime-glue`, `native-render` without `gpu` | `scene_step::seal` stamps no `Instant` on wasm32; `map_load::wait_for` reads the clock and sleeps only while a set is loading; `engine::sim_tick` reads `Instant` (the tick driver, not registered on the web) | the services' feature plan ([web-runtime.md](web-runtime.md), "Services") |
+| `bink-hle` | none without `playback` (`runtime`, `timeline`); `playback` brings `movies` and the platform decoders | none in skip mode | skip mode only (`register_skip`): every movie skipped in the services ([web-runtime.md](web-runtime.md), "Services") |
 | `mem-watch` | none found: `libc` is `cfg(unix)`, `objc2-metal` macOS only, `backtrace` has a no-op backend | the recorder writes files; `Instant` | the recorder is off on wasm32 |
 | `timeline` | none found: the Apple and Windows clocks are gated | on wasm32 `now_ns` reads the cell `set_now_ns` sets; the host-sampling gauges still read `Instant` | collection off in the browser |
 | `runtime` | `libc` items gated; `window::VA_SIZE` is 0 on a 32-bit host, so there is no flat window | `hostfault` answers `Unsupported`; guest RAM is a heap block; a contended memory lock and profiling read `Instant` | the web runtime: every access through the checked helpers |
