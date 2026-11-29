@@ -3,7 +3,7 @@
 //! pass"): each light's layers 12 and 13 over the first-person view's
 //! object parts, posed by their node rows.
 
-use frame_scene::{FrameScene, Light, Row, View, ViewKey, ViewKind};
+use frame_scene::{FrameScene, Light, View, ViewKey, ViewKind};
 
 use super::{choice, ready};
 
@@ -20,7 +20,8 @@ pub struct FirstPersonPart {
     pub section: u16,
     pub part: u8,
     pub shader: u32,
-    pub rows: Vec<Row>,
+    /// The part's world-space palette in the sealed frame.
+    pub rows: std::ops::Range<u32>,
 }
 
 

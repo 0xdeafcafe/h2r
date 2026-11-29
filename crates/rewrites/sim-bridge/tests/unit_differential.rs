@@ -366,6 +366,9 @@ fn names(mem: &FlatMemory) -> Vec<u32> {
     v
 }
 
+#[path = "unit_differential/standing_fit.rs"]
+mod standing_fit;
+
 /// The unit animation state `111650`.
 mod anim {
     use super::*;
@@ -1402,6 +1405,10 @@ mod biped {
             put(mem, b + 0x45c, r.pick(&[2.5f32.to_bits(), 0.0f32.to_bits(), 6.0f32.to_bits()]));
         }
 
+        mod low_ceiling {
+            include!("unit_differential/low_ceiling.rs");
+        }
+
         #[test]
         fn biped_physics_input_passes_the_matrix_translation_with_either_direction_source() {
             let Some(ram) = image_ram() else { return };
@@ -1641,3 +1648,6 @@ mod creature {
         }
     }
 }
+
+#[path = "unit_differential/jump.rs"]
+mod jump;

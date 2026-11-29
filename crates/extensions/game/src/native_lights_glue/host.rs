@@ -395,7 +395,7 @@ fn open_objects(
                         section: part.key.section,
                         part: part.key.part,
                         shader: part.key.shader,
-                        rows: scene.rows_of(part).to_vec(),
+                        rows: part.rows.clone(),
                     },
                 ));
             }

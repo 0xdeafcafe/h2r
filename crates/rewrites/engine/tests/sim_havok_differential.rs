@@ -854,6 +854,78 @@ fn dynamic_contact_islands_match_the_lifted_entry() {
     assert!(declined <= solved, "{declined} of {} islands declined", solved + declined);
 }
 
+/// The contact solver's input at the first overlap of a rising, shortened
+/// pill under a flat ceiling. See the biped low-ceiling differential for
+/// the shape query and crouch transition that precede this boundary.
+#[test]
+fn a_rising_crouched_biped_hits_the_ceiling_as_in_the_lifted_solve() {
+    use motion_solve::field::{CENTER, INVERSE_MASS, LINEAR, ORIENTATION, TRANSLATION};
+    const CEILING_Z: f32 = 0.81;
+    const CROUCHED_HEIGHT: f32 = 0.5;
+    const ORIGIN_Z: f32 = 0.341_667;
+    const RISING_SPEED: f32 = 1.975;
+    const DT: f32 = 1.0 / 30.0;
+
+    let Some((image, mut retail)) = ram() else { return };
+    let args = island(&mut Rng(1), &mut retail, 1, 1, jacobian::CONTACT_BUILD, BUFFER_BYTES);
+    let dynamic = VTABLES + 0x200;
+    let (accumulate, export) = SolverClass::Sphere.slots();
+    word(&mut retail, dynamic + island::MOTION_ACCUMULATE_SLOT, accumulate);
+    word(&mut retail, dynamic + island::MOTION_EXPORT_SLOT, export);
+    word(&mut retail, MOTION, dynamic);
+    // The level is outside this island and uses its leading fixed accumulator.
+    word(&mut retail, MOTION + 0x200 + island::MOTION_ACCUMULATOR, 0);
+    word(&mut retail, CONSTRAINT + island::CONSTRAINT_ENTITY_A, ENTITY);
+    word(&mut retail, CONSTRAINT + island::CONSTRAINT_ENTITY_B, ENTITY + 0x100);
+    word(&mut retail, CONSTRAINT + jacobian::CONTACT_POINTS, POINTS);
+    word(&mut retail, CONSTRAINT + jacobian::CONTACT_PROPERTIES, PROPS);
+    word(&mut retail, CONSTRAINT + jacobian::CONTACT_COUNT, 1);
+    // Capacity for one contact, its friction rows, and their schema words.
+    for (field, size) in [(island::ISLAND_MAX_ROWS, 0xb0), (island::ISLAND_ROWS, 0xb0),
+                          (island::ISLAND_SCHEMAS, 0x34), (island::ISLAND_IMPULSES, 4)] {
+        word(&mut retail, ISLAND + field, size);
+    }
+    let separation = CEILING_Z - (ORIGIN_Z + CROUCHED_HEIGHT);
+    put_lanes(&mut retail, POINTS, [0.0, 0.0, CEILING_Z, separation]);
+    put_lanes(&mut retail, POINTS + 0x10, [0.0, 0.0, -1.0, 0.0]);
+    // With zero restitution the fresh point's recovery equals its separation.
+    word(&mut retail, PROPS + 0x14, separation.to_bits());
+    put_lanes(&mut retail, MOTION + CENTER, [0.0, 0.0, ORIGIN_Z, 1.0]);
+    put_lanes(&mut retail, MOTION + LINEAR, [0.0, 0.0, RISING_SPEED, 0.0]);
+    put_lanes(&mut retail, MOTION + ORIENTATION, [0.0, 0.0, 0.0, 1.0]);
+    word(&mut retail, MOTION + INVERSE_MASS, 0.008f32.to_bits());
+    put_lanes(&mut retail, args.gravity, [0.0, 0.0, -4.5, 0.0]);
+    word(&mut retail, args.step, DT.to_bits());
+    word(&mut retail, args.step + 4, 30f32.to_bits());
+    word(&mut retail, args.info + 0x1c, 8);
+    word(&mut retail, args.info + 0x20, (1f32 / 8.0).to_bits());
+    word(&mut retail, args.info + 4, 0.6f32.to_bits());
+    word(&mut retail, args.pairs + 0xc, 240f32.to_bits());
+    word(&mut retail, args.pairs + 0x10, DT.to_bits());
+    push_args(&mut retail, &args);
+
+    let before = retail.clone();
+    let view = Flat(&before);
+    let mut j = Journal::new(&view);
+    let fpu = fpu(0);
+    let eax = island::solve(&mut j, &args, fpu).expect("one dynamic body contacting the level");
+    let mut native = before.clone();
+    apply(&mut native, j);
+    let after = run_cpu(&mut original(image), &mut retail, 0x31c100, fpu);
+    assert_eq!(after.eax, eax);
+    clear_dead_stack([&mut retail, &mut native]);
+    assert_eq!(first_difference(&retail, &native), None, "ceiling contact");
+
+    // Byte equality alone would also pass if the body and level were
+    // disconnected. Demand a normal impulse and a loss of upward travel.
+    let read = |at| f32::from_bits(retail.read_u32(at).unwrap());
+    let free_vz = RISING_SPEED - 4.5 * DT;
+    assert!(read(PROPS) > 0.0, "the ceiling row must deliver an impulse");
+    assert!(read(MOTION + LINEAR + 8) < free_vz * 0.5, "the impact must slow the ascent");
+    assert!(read(MOTION + TRANSLATION + 8) < ORIGIN_Z + DT * free_vz * 0.5,
+        "the solved pose must lose upward travel on this tick");
+}
+
 /// The memory system's LIFO descriptor and the block it hands out.
 const LIFO_DESCRIPTOR: u32 = 0x0060_1000;
 const LIFO_BLOCK: u32 = 0x0064_0000;
