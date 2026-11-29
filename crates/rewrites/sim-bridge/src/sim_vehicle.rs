@@ -65,7 +65,9 @@ const JUMP_TABLE: u32 = 0x000f_069c;
 const COMPONENT_RATE: u32 = 0x001d_24a0;
 const COMPONENT_COMMIT: u32 = 0x001d_2460;
 const REATTACH: u32 = 0x000b_9b90;
-const F42F0: u32 = 0x000f_42f0;
+/// `f42f0`'s limits: modes 1 and 2, then mode 3.
+const K_ATTACH_SHORT: u32 = 0x0046_78c0;
+const K_ATTACH_LONG: u32 = 0x0046_78bc;
 const EEC90: u32 = 0x000e_ec90;
 const EF070: u32 = 0x000e_f070;
 const SLIDE: u32 = 0x0020_53c0;
@@ -106,7 +108,6 @@ pub const GUEST_CALLS: &[u32] = &[
     COMPONENT_RATE,
     COMPONENT_COMMIT,
     REATTACH,
-    F42F0,
     EEC90,
     EF070,
     SLIDE,
@@ -600,8 +601,10 @@ impl AttachHost for VehicleCalls {
         self.put(self.s(CELL), &[v.to_bits()]);
     }
 
-    async fn f42f0(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
-        self.on(body, "attach f42f0", GuestCall::new(F42F0).eax(object)).await.eax as u8 != 0
+    async fn f42f0(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
+        // `f42f0`: the kernel over the working copy; no guest call.
+        let t = self.u32_at(points::GAME_TIME.base);
+        vehicle_leaves::attach_running(body, self.f32_at(t + 4), self.f32_at(K_ATTACH_SHORT), self.f32_at(K_ATTACH_LONG))
     }
 
     async fn eec90(&mut self, body: &mut ObjectRecord, object: u32) {
