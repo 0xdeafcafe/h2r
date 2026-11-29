@@ -53,9 +53,11 @@ mod tests {
     fn table(live: &[u16]) -> EffectTable {
         let mut t = EffectTable::new(0x100, 0x6566);
         let top = live.iter().copied().max().map_or(0, |m| m + 1);
-        for slot in 0..top {
-            let h = t.alloc(Effect::default()).unwrap();
-            if !live.contains(&slot) {
+        // Fill every slot first: the pool reuses the lowest free slot, so
+        // freeing as it goes would hand the same slot out again.
+        let handles: Vec<_> = (0..top).map(|_| t.alloc(Effect::default()).unwrap()).collect();
+        for (slot, h) in handles.into_iter().enumerate() {
+            if !live.contains(&(slot as u16)) {
                 t.delete(h).unwrap();
             }
         }
