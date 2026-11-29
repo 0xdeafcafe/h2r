@@ -277,7 +277,15 @@ pub fn gather(declaration: &[Element], streams: &[Option<StreamData<'_>>], count
             let size = e.format.size();
             let bytes = s.bytes.get(at..at + size).ok_or_else(|| format!("v{} reads past stream {} at vertex {v}", e.register, e.stream))?;
             let mut slot = [0u8; SLOT];
-            slot[..size].copy_from_slice(bytes);
+            // Fixed-length moves for the usual widths (a run-time length is
+            // a `memmove` call per element).
+            match size {
+                4 => slot[..4].copy_from_slice(&bytes[..4]),
+                8 => slot[..8].copy_from_slice(&bytes[..8]),
+                12 => slot[..12].copy_from_slice(&bytes[..12]),
+                16 => slot.copy_from_slice(&bytes[..16]),
+                _ => slot[..size].copy_from_slice(bytes),
+            }
             out.push(slot);
         }
     }

@@ -383,7 +383,6 @@ fn translate_program(
         return Err("pixel translation");
     }
     let wgsl = shaders::link(&vs, &ps).map_err(|_| "shader link")?;
-    shaders::validate(&wgsl).map_err(|_| "shader validation")?;
     Ok((wgsl, ps.textures[0].is_some(), ps.discards))
 }
 
@@ -401,10 +400,7 @@ fn compile(
         &shader.combiner,
         &options,
     )?;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("native decal program"),
-        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-    });
+    let module = crate::shader_cache::module(device, "native decal program", &wgsl).ok_or("shader validation")?;
     let uniform = |binding| program::uniform_entry(binding, wgpu::ShaderStages::VERTEX_FRAGMENT);
     let uniforms_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("native decal uniforms"),
@@ -1034,10 +1030,7 @@ fn build_program(
         &key.combiner,
         &key.options,
     )?;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("native decal program"),
-        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-    });
+    let module = crate::shader_cache::module(device, "native decal program", &wgsl).ok_or("shader validation")?;
     let entries: Vec<_> = if sampled {
         vec![
             wgpu::BindGroupLayoutEntry {
