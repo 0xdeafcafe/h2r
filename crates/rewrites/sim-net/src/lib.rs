@@ -25,6 +25,7 @@ pub mod retail_block;
 pub mod settings;
 pub mod statborg;
 pub mod stream;
+pub mod tags;
 pub mod tuning;
 pub mod view;
 pub mod wire;

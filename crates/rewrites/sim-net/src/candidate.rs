@@ -31,33 +31,33 @@ pub const MAX_CANDIDATES: usize = 2000;
 pub const TRIED: usize = 0x100;
 
 /// Which writer takes a candidate (`0x984d0`, jump table `0x98608`). The
-/// names are the writers' addresses until their bodies are read: the notes
-/// give 1 as an update and 2 as a creation; the fill's own use is below.
+/// bodies are in [`crate::tags`]; the fill's own use is below.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tag {
-    /// `0x98620`.
-    W98620 = 1,
+    /// `0x98620`: a row in state 1 without the multi flag.
+    Create = 1,
     /// `0x986d0`: the fill sets 2 for a row in state 3 the machine's player
-    /// mask covers (`0x983a5`).
-    W986d0 = 2,
+    /// mask covers (`0x983a5`), without the multi flag.
+    Delete = 2,
     /// `0x98750`: the fill's tag for a row in state 1 with the multi flag
     /// (`0x981e5`).
-    W98750 = 3,
-    /// `0x988f0`.
-    W988f0 = 4,
+    CreateWithParents = 3,
+    /// `0x988f0`: a row in state 3 the player mask covers, with the multi
+    /// flag (`0x98307`).
+    DeleteWithParents = 4,
     /// `0x989f0`: set by the fill (`0x983f3`) for a row in state 3 that the
     /// machine's player mask does not cover.
-    W989f0 = 5,
+    Update = 5,
 }
 
 impl Tag {
     pub fn from_word(w: u32) -> Self {
         match w {
-            1 => Tag::W98620,
-            2 => Tag::W986d0,
-            3 => Tag::W98750,
-            4 => Tag::W988f0,
-            5 => Tag::W989f0,
+            1 => Tag::Create,
+            2 => Tag::Delete,
+            3 => Tag::CreateWithParents,
+            4 => Tag::DeleteWithParents,
+            5 => Tag::Update,
             _ => panic!("sim-net: candidate tag {w} (retail's writer indexes 1 to 5)"),
         }
     }
@@ -243,7 +243,7 @@ mod tests {
     use super::*;
 
     fn c(slot: usize, value: f32, bits: u32) -> Candidate {
-        Candidate { client: 1, priority: Priority { value, relevance: 1.0, period: 0 }, bits, tag: Tag::W98750, slot }
+        Candidate { client: 1, priority: Priority { value, relevance: 1.0, period: 0 }, bits, tag: Tag::CreateWithParents, slot }
     }
 
     #[test]
