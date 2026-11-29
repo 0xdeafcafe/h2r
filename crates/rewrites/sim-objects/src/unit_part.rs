@@ -52,6 +52,9 @@ guest_layout::record! {
         weapon_value @ 0x094: [f32; 2],
         /// A count; while above 0 the held weapons are not ready (`c58f0`).
         weapon_count @ 0x0c0: i32,
+        /// Control flag bits ORed in as `weapon_count` falls (`c49b0`);
+        /// bit 16 is the toggle's.
+        timed_bits @ 0x0c4: u32,
         /// Ticks until the delayed effect (`cffc0`) runs; counts down.
         delay_ticks @ 0x0c8: u8,
         /// Counts down; running out sets states 0x13 and 9 (`c58f0`).
@@ -78,6 +81,9 @@ guest_layout::record! {
         /// The grenade slot wanted, -1 none.
         grenade_want @ 0x111: i8,
         grenade_counts @ 0x112: [i8; 2],
+        /// The game time a control flag of the high half was last set
+        /// (`c49b0`).
+        control_stamp @ 0x118: u32,
         /// The driver's seat's occupant, none when empty.
         driver @ 0x11c: Datum,
         /// The gunner's seat's occupant, none when empty.
@@ -124,6 +130,10 @@ guest_layout::record! {
         /// A timed value that is zeroed when `timed_ticks` runs out.
         timed_value @ 0x1b8: u32,
         timed_ticks @ 0x1bc: i16,
+        /// Two floats the definition's ramp moves (`c49b0`): the level and
+        /// the hold.
+        ramp_a @ 0x208: f32,
+        ramp_b @ 0x20c: f32,
         /// The offset from the body of the unit's dialogue block (a signed
         /// distance; `114c60`).
         dialogue_offset @ 0x216: i16,

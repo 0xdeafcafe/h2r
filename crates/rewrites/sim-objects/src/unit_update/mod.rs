@@ -17,6 +17,7 @@
 //! | `c50a0` | [`light`] | [`light`] |
 //! | `c5eb0`, `ce0c0` | [`seats`], [`refresh`] | [`seats`] |
 //! | `c58f0` | [`state`] | [`state`] |
+//! | `c49b0` | [`control`] | [`control`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -28,8 +29,8 @@
 //! and imports what it wrote, so a system re-reads a record after each
 //! callout and never holds one across it.
 //!
-//! The bodies of `c6b30` that are still register-level (`c49b0`,
-//! `c60c0`) are the host's [`Untyped`] callees,
+//! The body of `c6b30` that is still register-level (`c60c0`) is the
+//! host's [`Untyped`] callee,
 //! K1's open part; the host answers each by the guest function until
 //! its slice types it, and a callee a host does not know panics by name.
 
@@ -39,6 +40,7 @@ use crate::table::ObjectTable;
 use crate::ObjectRecord;
 
 pub mod camo;
+pub mod control;
 pub mod dialogue;
 pub mod idle;
 pub mod light;
@@ -51,6 +53,7 @@ pub mod timers;
 mod tests;
 
 pub use camo::camo;
+pub use control::control;
 pub use dialogue::dialogue;
 pub use idle::idle;
 pub use light::light;
@@ -60,10 +63,9 @@ pub use team::{SeatWalk, team};
 pub use timers::timers;
 
 /// The unit update's callees that are not typed yet, each `(unit)` and
-/// answering `al`: `c49b0` the control update and `c60c0` the movement.
+/// answering `al`: `c60c0` the movement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Untyped {
-    Control,
     Movement,
 }
 
@@ -147,7 +149,42 @@ pub trait UnitHost {
     /// globals tag: the count at `+0xb8`, the lines at `+0xc8`, `+0xd0`).
     fn globals_idle_lines(&self) -> IdleLines;
 
+    /// The constant vectors the image points at (`[0x4687a4]`,
+    /// `[0x4687a8]`).
+    fn vector_a4(&self) -> [f32; 3];
+    fn vector_a8(&self) -> [f32; 3];
+    /// The tick-rate scale of the timed toggle (`[0x45dc20]`) and the
+    /// image's small epsilon (`[0x45dbdc]`).
+    fn rate_scale(&self) -> f32;
+    fn small(&self) -> f32;
+    /// The byte at `+6` of the player globals is set.
+    fn player_globals_flag(&self) -> bool;
+    /// The two names that make a driver (the immediates at `c4cf5` and
+    /// `c4cfd`) or a gunner (`c4dfd` and `c4e05`) answer by their state.
+    fn driver_names(&self) -> (u32, u32);
+    fn gunner_names(&self) -> (u32, u32);
+    /// The definition's ramp floats (`+0x1d4`, `+0x1d8`, `+0x1dc`,
+    /// `+0x1e0`).
+    fn unit_ramp(&self, def: Datum) -> [f32; 4];
+
     // Callouts: guest functions.
+    /// `d0d20(unit)`: reads the unit's control.
+    async fn control_read(&mut self, unit: Datum);
+    /// `d0080(unit, &desired_facing)`: the facing a parent seat gives,
+    /// written into the unit's `desired_facing`.
+    async fn seat_facing(&mut self, unit: Datum);
+    /// `10f5f0(linked) -> eax`: the linked unit's name.
+    async fn link_name(&mut self, linked: Datum) -> u32;
+    /// `c7070(linked) -> al`.
+    async fn link_test(&mut self, linked: Datum) -> bool;
+    /// `10f720(linked, 1) -> eax`.
+    async fn link_state(&mut self, linked: Datum) -> u32;
+    /// `1143d0(unit) -> al`.
+    async fn unit_1143d0(&mut self, unit: Datum) -> bool;
+    /// `f42f0(unit) -> al`.
+    async fn unit_f42f0(&mut self, unit: Datum) -> bool;
+    /// `cc380(unit) -> al`.
+    async fn unit_cc380(&mut self, unit: Datum) -> bool;
     /// `113da0(unit) -> al`.
     async fn unit_113da0(&mut self, unit: Datum) -> bool;
     /// `113d20(unit, 0.5)`, the half the image's immediate at `c59e2`.
@@ -260,7 +297,7 @@ pub(crate) fn weapon_in(r: &ObjectRecord, who: &str, unit: Datum, slot: i8) -> D
 /// the post walk must see. The dialogue, the team, the camouflage and the
 /// light answer nothing.
 pub async fn update<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
-    let mut did = h.untyped(Untyped::Control, unit).await;
+    let mut did = control(h, unit).await;
     did |= state(h, unit).await;
     did |= h.untyped(Untyped::Movement, unit).await;
     did |= seats(h, unit).await;

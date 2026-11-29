@@ -16,7 +16,13 @@
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
-//! | `c49b0`, `c60c0` | stack: unit | `al` did something |
+//! | `c60c0` | stack: unit | `al` did something |
+//! | `d0d20` | `eax` unit | |
+//! | `d0080` | `eax` unit, `esi` the unit's `desired_facing` | |
+//! | `10f5f0` | `eax` linked | `eax` name |
+//! | `c7070` | `ecx` linked | `al` |
+//! | `10f720` | `eax` linked, stack: 1 | `eax` |
+//! | `1143d0`, `f42f0`, `cc380` | `eax` unit | `al` |
 //! | `1c9c80` | `eax` unit, `edx` source, stack: word, amount, 0, 1 | |
 //! | `cffc0` | `edi` unit | |
 //! | `e6fe0` | `eax` unit, `ecx` state | `al` |
@@ -49,7 +55,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
 use sim_objects::unit_update::{self, ControlFrame, IdleLines, Untyped, UnitHost};
-use sim_objects::{ObjectRecord, ObjectTable};
+use sim_objects::{ObjectRecord, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
 
@@ -61,7 +67,6 @@ pub const LABEL: &str = "units: typed";
 /// `c5eb0`, `ce0c0`), which the kernel runs typed.
 pub const REPLACED: [&points::Point; 1] = [&points::UNIT_UPDATE];
 
-const CONTROL: u32 = points::UNIT_UPDATE_CONTROL.base;
 const MOVEMENT: u32 = points::UNIT_MOVEMENT.base;
 const INJURY: u32 = 0x001c_9c80;
 const DELAY_ENDED: u32 = 0x000c_ffc0;
@@ -81,6 +86,22 @@ const STATE_SET: u32 = 0x000e_68c0;
 const ALIVE_TEST: u32 = 0x000e_4050;
 const CONTROL_FRAME: u32 = 0x000d_1080;
 const VIEW_TEST: u32 = 0x0013_8880;
+const CONTROL_READ: u32 = 0x000d_0d20;
+const SEAT_FACING: u32 = 0x000d_0080;
+const LINK_NAME: u32 = 0x0010_f5f0;
+const LINK_TEST: u32 = 0x000c_7070;
+const LINK_STATE: u32 = 0x0010_f720;
+const F1143D0: u32 = 0x0011_43d0;
+const F42F0: u32 = 0x000f_42f0;
+const CC380: u32 = 0x000c_c380;
+const VECTOR_A4: u32 = 0x0046_87a4;
+const VECTOR_A8: u32 = 0x0046_87a8;
+const RATE_SCALE: u32 = 0x0045_dc20;
+const SMALL: u32 = 0x0045_dbdc;
+const PLAYER_GLOBALS: u32 = points::PLAYER_GLOBALS.base;
+/// The `imm32`s of the name tests (`c4cf4`, `c4cfc`, `c4dfc`, `c4e04`).
+const DRIVER_NAMES: (u32, u32) = (0x000c_4cf5, 0x000c_4cfd);
+const GUNNER_NAMES: (u32, u32) = (0x000c_4dfd, 0x000c_4e05);
 const F113DA0: u32 = 0x0011_3da0;
 const F113D20: u32 = 0x0011_3d20;
 const F113DF0: u32 = 0x0011_3df0;
@@ -199,6 +220,12 @@ impl UnitCalls {
         self.u32_at(self.u32_at(TAGS).wrapping_add((datum.raw() & 0xffff) << 4).wrapping_add(8))
     }
 
+    /// The three floats the pointer at `global` points at.
+    fn vector(&self, global: u32) -> [f32; 3] {
+        let at = self.u32_at(global);
+        [0, 4, 8].map(|o| self.f32_at(at.wrapping_add(o)))
+    }
+
     /// The unit's body in guest memory.
     fn body(&self, unit: Datum) -> u32 {
         let r: &ObjectRecord = self
@@ -291,6 +318,31 @@ impl UnitHost for UnitCalls {
     }
     fn game_phase(&self) -> u8 {
         self.u8_at(self.u32_at(GAME).wrapping_add(0xc))
+    }
+    fn vector_a4(&self) -> [f32; 3] {
+        self.vector(VECTOR_A4)
+    }
+    fn vector_a8(&self) -> [f32; 3] {
+        self.vector(VECTOR_A8)
+    }
+    fn rate_scale(&self) -> f32 {
+        self.f32_at(RATE_SCALE)
+    }
+    fn small(&self) -> f32 {
+        self.f32_at(SMALL)
+    }
+    fn player_globals_flag(&self) -> bool {
+        self.u8_at(self.u32_at(PLAYER_GLOBALS).wrapping_add(6)) != 0
+    }
+    fn driver_names(&self) -> (u32, u32) {
+        (self.u32_at(DRIVER_NAMES.0), self.u32_at(DRIVER_NAMES.1))
+    }
+    fn gunner_names(&self) -> (u32, u32) {
+        (self.u32_at(GUNNER_NAMES.0), self.u32_at(GUNNER_NAMES.1))
+    }
+    fn unit_ramp(&self, def: Datum) -> [f32; 4] {
+        let data = self.tag_data(def);
+        [0x1d4, 0x1d8, 0x1dc, 0x1e0].map(|o| self.f32_at(data.wrapping_add(o)))
     }
     fn game_time(&self) -> u32 {
         self.u32_at(self.u32_at(TIME).wrapping_add(8))
@@ -411,6 +463,32 @@ impl UnitHost for UnitCalls {
     async fn view_test(&mut self, _: Datum) -> bool {
         self.callout("unit view test 138880", GuestCall::new(VIEW_TEST)).await.eax as u8 != 0
     }
+    async fn control_read(&mut self, unit: Datum) {
+        self.callout("unit control read d0d20", GuestCall::new(CONTROL_READ).eax(unit.raw())).await;
+    }
+    async fn seat_facing(&mut self, unit: Datum) {
+        // `esi` points at the unit's `desired_facing` in its body.
+        let at = self.body(unit).wrapping_add((sim_objects::ObjectCore::SIZE as u32) + UnitPart::DESIRED_FACING.offset);
+        self.callout("unit seat facing d0080", GuestCall::new(SEAT_FACING).eax(unit.raw()).esi(at)).await;
+    }
+    async fn link_name(&mut self, linked: Datum) -> u32 {
+        self.callout("linked unit name 10f5f0", GuestCall::new(LINK_NAME).eax(linked.raw())).await.eax
+    }
+    async fn link_test(&mut self, linked: Datum) -> bool {
+        self.callout("linked unit test c7070", GuestCall::new(LINK_TEST).ecx(linked.raw())).await.eax as u8 != 0
+    }
+    async fn link_state(&mut self, linked: Datum) -> u32 {
+        self.callout("linked unit state 10f720", GuestCall::new(LINK_STATE).eax(linked.raw()).args([1])).await.eax
+    }
+    async fn unit_1143d0(&mut self, unit: Datum) -> bool {
+        self.callout("unit 1143d0", GuestCall::new(F1143D0).eax(unit.raw())).await.eax as u8 != 0
+    }
+    async fn unit_f42f0(&mut self, unit: Datum) -> bool {
+        self.callout("unit f42f0", GuestCall::new(F42F0).eax(unit.raw())).await.eax as u8 != 0
+    }
+    async fn unit_cc380(&mut self, unit: Datum) -> bool {
+        self.callout("unit cc380", GuestCall::new(CC380).eax(unit.raw())).await.eax as u8 != 0
+    }
     async fn unit_113da0(&mut self, unit: Datum) -> bool {
         self.callout("unit 113da0", GuestCall::new(F113DA0).eax(unit.raw())).await.eax as u8 != 0
     }
@@ -454,7 +532,6 @@ impl UnitHost for UnitCalls {
     }
     async fn untyped(&mut self, callee: Untyped, unit: Datum) -> bool {
         let (what, target) = match callee {
-            Untyped::Control => ("unit control update c49b0", CONTROL),
             Untyped::Movement => ("unit movement c60c0", MOVEMENT),
         };
         self.callout(what, GuestCall::new(target).args([unit.raw()])).await.eax as u8 != 0

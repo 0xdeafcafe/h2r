@@ -54,6 +54,13 @@ struct Host {
     gate_yes: bool,
     ready: bool,
     pick: u16,
+    link_yes: bool,
+    link_value: u32,
+    f1143: bool,
+    f42f0: bool,
+    cc380: bool,
+    pg_flag: bool,
+    ramp: [f32; 4],
 }
 
 impl UnitHost for Host {
@@ -129,6 +136,30 @@ impl UnitHost for Host {
     fn dialogue_step(&self) -> (f32, f32) {
         (-0.5, 0.25)
     }
+    fn vector_a4(&self) -> [f32; 3] {
+        [1.5, 2.5, 3.5]
+    }
+    fn vector_a8(&self) -> [f32; 3] {
+        [4.0, 5.0, 6.0]
+    }
+    fn rate_scale(&self) -> f32 {
+        1.0
+    }
+    fn small(&self) -> f32 {
+        0.001
+    }
+    fn player_globals_flag(&self) -> bool {
+        self.pg_flag
+    }
+    fn driver_names(&self) -> (u32, u32) {
+        (0xa1, 0xa2)
+    }
+    fn gunner_names(&self) -> (u32, u32) {
+        (0xb1, 0xb2)
+    }
+    fn unit_ramp(&self, _: Datum) -> [f32; 4] {
+        self.ramp
+    }
     fn game_time(&self) -> u32 {
         self.time
     }
@@ -140,6 +171,37 @@ impl UnitHost for Host {
     }
     fn globals_idle_lines(&self) -> IdleLines {
         self.globals_lines
+    }
+    async fn control_read(&mut self, _: Datum) {
+        self.log.push("control_read".into());
+    }
+    async fn seat_facing(&mut self, unit: Datum) {
+        self.log.push("seat_facing".into());
+        rec_mut(&mut self.table, "test", unit.raw()).set_unit_field(UnitPart::DESIRED_FACING, [7.0, 8.0, 9.0]);
+    }
+    async fn link_name(&mut self, _: Datum) -> u32 {
+        self.log.push("name".into());
+        0
+    }
+    async fn link_test(&mut self, _: Datum) -> bool {
+        self.log.push("link_test".into());
+        self.link_yes
+    }
+    async fn link_state(&mut self, _: Datum) -> u32 {
+        self.log.push("link_state".into());
+        self.link_value
+    }
+    async fn unit_1143d0(&mut self, _: Datum) -> bool {
+        self.log.push("1143d0".into());
+        self.f1143
+    }
+    async fn unit_f42f0(&mut self, _: Datum) -> bool {
+        self.log.push("f42f0".into());
+        self.f42f0
+    }
+    async fn unit_cc380(&mut self, _: Datum) -> bool {
+        self.log.push("cc380".into());
+        self.cc380
     }
     async fn unit_113da0(&mut self, _: Datum) -> bool {
         self.log.push("113da0".into());
@@ -481,7 +543,7 @@ fn the_update_calls_every_callee_in_order_and_ors_the_first_five() {
     let u = h.add(0);
     assert!(block_on(update(&mut h, u)));
     let at = |h: &Host, what: &str| h.log.iter().position(|l| l == what).unwrap_or_else(|| panic!("{what} not called"));
-    assert_eq!(h.log[0], "Control");
+    assert_eq!(h.log[0], "control_read");
     assert!(at(&h, "finish") < at(&h, "Movement"), "the state update runs between control and movement");
     assert!(at(&h, "Movement") < at(&h, "control_begin"));
     assert_eq!(h.log.last().unwrap(), "control_frame");
@@ -926,4 +988,154 @@ fn state_stamps_the_held_slot_and_sets_the_state_of_a_changed_hand() {
     assert_eq!(h.rec(u).unit_field(UnitPart::WEAPON_STAMPS), [0, 0, 99, 0]);
     // The left hand has no weapon (-1) against slot 0 last time: state 0x12.
     assert_eq!(h.log.iter().filter(|l| l.starts_with("state_set")).collect::<Vec<_>>(), ["state_set(12)"]);
+}
+
+#[test]
+fn control_takes_the_seat_facing_when_the_flag_says_so() {
+    let mut h = Host { def_flags: 1 << 11, ..Default::default() };
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 1 << 21);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 0xff);
+    assert!(block_on(control(&mut h, u)));
+    assert_eq!(h.log, ["control_read", "seat_facing"]);
+    let r = h.rec(u);
+    for f in [UnitPart::DESIRED_FACING, UnitPart::DESIRED_AIM, UnitPart::DESIRED_LOOK] {
+        assert_eq!(r.unit_field(f), [7.0, 8.0, 9.0]);
+    }
+    assert_eq!(r.unit_field(UnitPart::THROTTLE), [4.0, 5.0, 6.0]);
+    assert_eq!(r.unit_field(UnitPart::CONTROL_FLAGS), 0);
+}
+
+#[test]
+fn control_turns_the_forward_by_the_parents_node_or_keeps_it() {
+    let mut h = Host { def_flags: 1 << 11, ..Default::default() };
+    let u = h.add(0);
+    h.rec(u).set_field(ObjectCore::FORWARD, [1.0, 1.0, 1.0]);
+    assert!(!block_on(control(&mut h, u)), "nothing changed to report");
+    assert_eq!(h.rec(u).unit_field(UnitPart::DESIRED_AIM), [1.0, 1.0, 1.0]);
+    assert_eq!(h.rec(u).unit_field(UnitPart::THROTTLE), [1.5, 2.5, 3.5]);
+    // A parent: node 1's matrix at nodes_offset + 0x34.
+    let p = h.add(1);
+    h.rec(p).set_field(ObjectCore::NODES_OFFSET, 0x300);
+    for (k, v) in [(4usize, 2.0f32), (0x14, 3.0), (0x24, 4.0)] {
+        let at = 0x300 + 0x34 + k;
+        h.rec(p).body[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    h.rec(u).set_field(ObjectCore::PARENT, p);
+    h.rec(u).set_field(ObjectCore::PARENT_NODE, 1);
+    block_on(control(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::DESIRED_FACING), [2.0, 3.0, 4.0]);
+    // The facing is kept when flag 1 says so, and the control flags with it.
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 2);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 0x55);
+    assert!(block_on(control(&mut h, u)));
+    assert_eq!(h.rec(u).unit_field(UnitPart::CONTROL_FLAGS), 0x55);
+}
+
+#[test]
+fn control_ors_the_timed_bits_and_toggles_on_the_count() {
+    let mut h = Host::default();
+    let u = h.add(0);
+    let r = h.rec(u);
+    r.set_unit_field(UnitPart::WEAPON_COUNT, 3);
+    r.set_unit_field(UnitPart::TIMED_BITS, 0x1_0001);
+    assert!(block_on(control(&mut h, u)));
+    let r = h.rec(u);
+    // 3 % 30 is not 0: the toggle is cleared. The count falls.
+    assert_eq!(r.unit_field(UnitPart::CONTROL_FLAGS), 1);
+    assert_eq!(r.unit_field(UnitPart::WEAPON_VALUE)[0], 1.0);
+    assert_eq!(r.unit_field(UnitPart::WEAPON_COUNT), 2);
+    r.set_unit_field(UnitPart::WEAPON_COUNT, 30);
+    r.set_unit_field(UnitPart::CONTROL_FLAGS, 0);
+    block_on(control(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::CONTROL_FLAGS), 0x1_0001);
+    // The last tick clears the bits.
+    let r = h.rec(u);
+    r.set_unit_field(UnitPart::WEAPON_COUNT, 1);
+    r.set_unit_field(UnitPart::TIMED_BITS, 4);
+    block_on(control(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::TIMED_BITS), 0);
+}
+
+#[test]
+fn control_lends_the_drivers_control_and_the_gunners_aim() {
+    let mut h = Host::default();
+    let d = h.add(0);
+    h.rec(d).set_unit_field(UnitPart::CONTROL_FLAGS, 0x3_0005);
+    h.rec(d).set_unit_field(UnitPart::DESIRED_FACING, [9.0; 3]);
+    h.rec(d).set_unit_field(UnitPart::THROTTLE, [5.0; 3]);
+    let g = h.add(0);
+    h.rec(g).set_unit_field(UnitPart::CONTROL_FLAGS, 0x1_0020);
+    h.rec(g).set_unit_field(UnitPart::DESIRED_AIM, [6.0; 3]);
+    h.rec(g).set_unit_field(UnitPart::WEAPON_VALUE, [0.5, 0.0]);
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::DRIVER, d);
+    h.time = 77;
+    // The driver's name is not one of the two, and its test says no: lend.
+    assert!(block_on(control(&mut h, u)));
+    assert_eq!(h.log, ["control_read", "name", "link_test"]);
+    let r = h.rec(u);
+    assert_eq!(r.unit_field(UnitPart::CONTROL_FLAGS), 5, "the low half only");
+    assert_eq!(r.unit_field(UnitPart::DESIRED_FACING), [9.0; 3]);
+    assert_eq!(r.unit_field(UnitPart::THROTTLE), [5.0; 3]);
+    // The gunner, its state neither 0 nor 2: aim, high flags, bit 5, value.
+    h.log.clear();
+    h.rec(u).set_unit_field(UnitPart::DRIVER, Datum::NONE);
+    h.rec(u).set_unit_field(UnitPart::GUNNER, g);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 0);
+    h.f1143 = true;
+    h.link_yes = true;
+    h.link_value = 5;
+    assert!(block_on(control(&mut h, u)));
+    assert_eq!(h.log, ["control_read", "1143d0", "name", "link_test", "link_state"]);
+    let r = h.rec(u);
+    assert_eq!(r.unit_field(UnitPart::DESIRED_AIM), [6.0; 3]);
+    assert_eq!(r.unit_field(UnitPart::DESIRED_LOOK), [6.0; 3]);
+    assert_eq!(r.unit_field(UnitPart::CONTROL_FLAGS), 0x1_0020);
+    assert_eq!(r.unit_field(UnitPart::WEAPON_VALUE)[0], 0.5);
+    assert_eq!(r.unit_field(UnitPart::CONTROL_STAMP), 77, "a high control flag stamps the time");
+    // A gunner state of 0 leaves the aim alone.
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 2);
+    h.rec(u).set_unit_field(UnitPart::DESIRED_AIM, [1.0; 3]);
+    h.link_value = 0;
+    block_on(control(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::DESIRED_AIM), [1.0; 3]);
+}
+
+#[test]
+fn control_ramps_by_the_definition() {
+    let mut h = Host { def_flags: (1 << 11) | (1 << 28), dt: 0.25, ramp: [1.0, 1.0, 2.0, 3.0], ..Default::default() };
+    let u = h.add(0);
+    // The facing is kept, so the control flags stay as the test sets them.
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 2);
+    // Nothing up and the level at 0: nothing moves.
+    block_on(control(&mut h, u));
+    assert_eq!((h.rec(u).unit_field(UnitPart::RAMP_A), h.rec(u).unit_field(UnitPart::RAMP_B)), (0.0, 0.0));
+    // Falling: the hold is non-zero.
+    h.rec(u).set_unit_field(UnitPart::RAMP_A, 1.0);
+    h.rec(u).set_unit_field(UnitPart::RAMP_B, 1.0);
+    assert!(block_on(control(&mut h, u)));
+    assert_eq!(h.rec(u).unit_field(UnitPart::RAMP_A), 0.75);
+    h.rec(u).set_unit_field(UnitPart::RAMP_A, 0.2);
+    block_on(control(&mut h, u));
+    assert_eq!((h.rec(u).unit_field(UnitPart::RAMP_A), h.rec(u).unit_field(UnitPart::RAMP_B)), (0.0, 0.0));
+    // Rising to the second part of the ramp.
+    h.dt = 0.5;
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 0x800);
+    h.rec(u).set_unit_field(UnitPart::RAMP_A, 2.5);
+    assert!(block_on(control(&mut h, u)));
+    assert_eq!(h.rec(u).unit_field(UnitPart::RAMP_A), 5.0, "the level 3.0 plus the ramp's 2.0");
+    assert_eq!(h.rec(u).unit_field(UnitPart::RAMP_B), 3.0);
+    // The first part: the level has not passed the ramp's sum.
+    h.rec(u).set_unit_field(UnitPart::RAMP_A, 0.0);
+    h.rec(u).set_unit_field(UnitPart::RAMP_B, 0.0);
+    assert!(block_on(control(&mut h, u)));
+    assert_eq!(h.rec(u).unit_field(UnitPart::RAMP_A), 0.5);
+    // Held down with a level in the middle: the ramp's blend.
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 0);
+    h.rec(u).set_unit_field(UnitPart::RAMP_A, 1.0);
+    h.rec(u).set_unit_field(UnitPart::RAMP_B, 0.0);
+    block_on(control(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::RAMP_A), 4.25);
+    assert_eq!(h.rec(u).unit_field(UnitPart::RAMP_B), 2.25);
 }

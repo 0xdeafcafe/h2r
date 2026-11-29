@@ -6,10 +6,10 @@
 # `UNTYPED` is above its line, and when a record is missing from either side.
 
 [records]
-# 0x12c - 173 named (36 fields)
-ObjectCore = 127
-# 0x21c - 271 named (53 fields)
-UnitPart = 269
+# 0x12c - 174 named (37 fields)
+ObjectCore = 126
+# 0x21c - 283 named (57 fields)
+UnitPart = 257
 # 0x110 - 2 (salt) - 21 named
 LightRecord = 249
 # 0x21c - 2 (salt) - 88 named
