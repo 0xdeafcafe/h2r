@@ -100,7 +100,7 @@ pub(super) fn profile_plans() -> Vec<hooks::Plan> {
         .map(|case| {
             registry(case)
                 .build(&hooks::Base)
-                .unwrap_or_else(|c| panic!("{case:?}: the plan refused: {} conflicts", c.len()))
+                .unwrap_or_else(|c| panic!("{case:?}: the plan refused: {} conflicts: {c:#?}", c.len()))
         })
         .collect()
 }
