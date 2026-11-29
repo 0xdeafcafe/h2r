@@ -60,7 +60,7 @@ capture_map() {
       names+=($name)
       cmds+=("render.view|{\"eye\":[$x,$y,$z],\"yaw\":$yaw,\"pitch\":$pitch,\"fov\":$fov}")
     done < $views_file
-    local i method json res path ticks
+    local i method json res png ticks
     for i in {1..${#names}}; do
       method=${cmds[$i]%%|*}; json=${cmds[$i]#*|}
       res=$(call $h2 $sock $call_secs $method $json 2>>$log) || {
@@ -72,11 +72,11 @@ capture_map() {
         "{\"until\":{\"map_ticks\":$((ticks + 2))},\"timeout_ms\":20000}" >/dev/null 2>&1
       res=$(call $h2 $sock $call_secs render.capture '{}' 2>>$log) || {
         echo "$map ${names[$i]}: render.capture failed" >>$out/panics.txt; continue; }
-      path=$(print -r -- $res | sed -n 's/.*"path" *: *"\([^"]*\)".*/\1/p' | head -1)
-      if [ -n "$path" ] && [ -f "$path" ]; then
-        cp $path $out/$map-${names[$i]}.png
+      png=$(print -r -- $res | sed -n 's/.*"path" *: *"\([^"]*\)".*/\1/p' | head -1)
+      if [ -n "$png" ] && [ -f "$png" ]; then
+        cp $png $out/$map-${names[$i]}.png
       else
-        echo "$map ${names[$i]}: no PNG at '$path'" >>$out/panics.txt
+        echo "$map ${names[$i]}: no PNG at '$png'" >>$out/panics.txt
       fi
     done
   fi
