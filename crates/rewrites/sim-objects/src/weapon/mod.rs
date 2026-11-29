@@ -14,7 +14,7 @@
 //!   and the definition's `+2c0` entries (`fdd50` each).
 //! - [`triggers`] (`fe5ff..fefee`): the definition's triggers, a state
 //!   machine of eight states over body state of `0c` bytes at `+20c`.
-//! - `barrels` (`fefee..ff576`): the definition's barrels, body state of
+//! - [`barrels`] (`fefee..ff576`): the definition's barrels, body state of
 //!   `34` bytes at `+1a4`, four states, the heat and the spin.
 //!
 //! **Frame.** Retail keeps the flag bytes the groups pass on, and the out
@@ -37,6 +37,7 @@ use std::future::Future;
 use crate::object_core::ObjectCore;
 use crate::table::ObjectRecord;
 
+pub mod barrels;
 pub mod state;
 pub mod triggers;
 
@@ -149,6 +150,13 @@ pub const BODY_MIN: usize = 0x248;
 pub struct Constants {
     /// The game time's step (`+4`): a tick's length.
     pub tick: f32,
+    /// `45dbb4`: the barrel heat's byte, scaled.
+    pub heat_scale: f32,
+    /// `43fde4`: the heat, weighed.
+    pub heat_weight: f32,
+    /// The binary64 bounds of the spin: `45dcc0` above, `45dbe0` below.
+    pub spin_max: f64,
+    pub spin_min: f64,
 }
 
 /// The weapon definition's fields the update reads.
@@ -185,6 +193,12 @@ pub struct Definition {
     /// one for each of a positive count.
     pub trigger_count: i32,
     pub triggers: Vec<triggers::Trigger>,
+    /// `+38`: a link the overheat effect's owner reads (none for none).
+    pub link_38: u32,
+    /// `+2d0`: the barrel count, and the records (`ec` bytes at `+2d4`),
+    /// one for each of a positive count.
+    pub barrel_count: i32,
+    pub barrels: Vec<barrels::Barrel>,
 }
 
 /// The reads and calls the update makes. Each callout is handed the body;
@@ -275,20 +289,37 @@ pub trait WeaponHost {
     /// `102f10(eax: object, edx: trigger)`.
     fn c102f10(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
 
-    /// What is left of `fdfb0` from `fefee` to its return, run in the
-    /// guest with the frame as the state group left it, `holder` the `[S+30]`
-    /// and `blend` the `[S+38]` it made: the function's `eax`.
-    fn rest(
+    /// `1023d0(object)`: its `al`.
+    fn c1023d0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u8> + Send;
+    /// `102100(eax: barrel; object, &frame[14], &frame[17])`: its `al`.
+    fn c102100(
         &mut self,
         body: &mut ObjectRecord,
         frame: &mut Frame,
         object: u32,
-        holder: u32,
-        blend: f32,
-    ) -> impl Future<Output = u32> + Send;
+        barrel: u32,
+    ) -> impl Future<Output = bool> + Send;
+    /// `102fb0(object, barrel)`.
+    fn c102fb0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
+    /// `103f60(object, barrel)`.
+    fn c103f60(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
+    /// `103dd0(eax: object, barrel)`.
+    fn c103dd0(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
+    /// `103e60(eax: object, barrel)`.
+    fn c103e60(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = ()> + Send;
+    /// `ba7f0(owner, args[0], args[1], args[2])`: the overheat effect.
+    fn overheat_effect(
+        &mut self,
+        body: &mut ObjectRecord,
+        owner: u32,
+        args: [u32; 3],
+    ) -> impl Future<Output = ()> + Send;
+    /// The x87 sequence `(weighted + scaled) × [45dc38]` truncated by
+    /// `_ftol2` (`322b0c`): its low byte.
+    fn heat_byte(&mut self, body: &mut ObjectRecord, weighted: f32, scaled: f32) -> impl Future<Output = u8> + Send;
 }
 
-/// `fdfb0 (object) -> al`, and the last callee's `eax` above it: the
+/// `fdfb0 (object) -> al`, and the barrel loop's index above it: the
 /// function's `eax`.
 pub async fn update<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, object: u32) -> u32 {
     assert!(
@@ -301,7 +332,7 @@ pub async fn update<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, object
     let mut frame = Frame::default();
     let run = state::run(host, body, &mut frame, object, &def, &k).await;
     triggers::run(host, body, &mut frame, object, run.holder, &def).await;
-    host.rest(body, &mut frame, object, run.holder, run.blend).await
+    barrels::run(host, body, &mut frame, object, &def, &k, run.blend).await
 }
 
 /// `comiss a, b; jb`: below, or unordered.

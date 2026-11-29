@@ -22,7 +22,7 @@ struct Fake {
 
 impl WeaponHost for Fake {
     fn constants(&self) -> Constants {
-        Constants { tick: 0.5 }
+        Constants { tick: 0.5, heat_scale: 2.0, heat_weight: 4.0, spin_max: 10.0, spin_min: -10.0 }
     }
     fn definition(&self, _: Datum) -> Definition {
         self.def.clone()
@@ -153,9 +153,34 @@ impl WeaponHost for Fake {
     async fn c102f10(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
         self.calls.push(format!("102f10 {t}"));
     }
-    async fn rest(&mut self, _: &mut ObjectRecord, frame: &mut Frame, _: u32, holder: u32, blend: f32) -> u32 {
-        self.calls.push(format!("rest {holder:#x} {blend} {}", frame.get(Frame::RESULT)));
-        0
+    async fn c1023d0(&mut self, _: &mut ObjectRecord, _: u32) -> u8 {
+        self.calls.push("1023d0".into());
+        u8::from(self.start_ok)
+    }
+    async fn c102100(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32, b: u32) -> bool {
+        self.calls.push(format!("102100 {b}"));
+        f.set(0x14, 0);
+        f.set(0x17, 0);
+        self.can_fire
+    }
+    async fn c102fb0(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
+        self.calls.push(format!("102fb0 {b}"));
+    }
+    async fn c103f60(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
+        self.calls.push(format!("103f60 {b}"));
+    }
+    async fn c103dd0(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
+        self.calls.push(format!("103dd0 {b}"));
+    }
+    async fn c103e60(&mut self, _: &mut ObjectRecord, _: u32, b: u32) {
+        self.calls.push(format!("103e60 {b}"));
+    }
+    async fn overheat_effect(&mut self, _: &mut ObjectRecord, owner: u32, args: [u32; 3]) {
+        self.calls.push(format!("overheat effect {owner:#x} {args:?}"));
+    }
+    async fn heat_byte(&mut self, _: &mut ObjectRecord, w: f32, s: f32) -> u8 {
+        self.calls.push(format!("heat byte {w} {s}"));
+        0x42
     }
 }
 
@@ -180,15 +205,31 @@ fn run(host: &mut Fake, body: &mut ObjectRecord) -> u32 {
 fn a_quiet_weapon_calls_the_first_three_and_goes_on() {
     let mut host = Fake { def: def(), ..Default::default() };
     let mut body = weapon();
-    run(&mut host, &mut body);
-    assert_eq!(host.calls, ["first", "charge 0xffffffff", "owner", "ready", "rest 0xffffffff 0.25 0"]);
+    assert_eq!(run(&mut host, &mut body), 0);
+    assert_eq!(host.calls, ["first", "charge 0xffffffff", "owner", "ready"]);
 }
 
 #[test]
 fn the_blend_is_one_or_zero_when_the_definition_asks() {
-    let mut host = Fake { def: Definition { flags_12c: 1 << 27, ..def() }, ..Default::default() };
-    run(&mut host, &mut weapon());
-    assert_eq!(host.calls.last().unwrap(), "rest 0xffffffff 1 0");
+    // A firing barrel's value rises by `(1 - blend) × up + blend × up_blend`
+    // × the tick.
+    let barrel = barrels::Barrel { value_up: 0.2, value_up_blend: 0.8, ..Default::default() };
+    let def = |flags_12c| Definition { flags_12c, barrel_count: 1, barrels: vec![barrel], ..def() };
+    let fired = || {
+        let mut body = weapon();
+        body.put8(0x1a4 + 1, 1);
+        body
+    };
+    // `first` answers 1: the blend is 1.0.
+    let mut host = Fake { def: def(1 << 27), ..Default::default() };
+    let mut body = fired();
+    run(&mut host, &mut body);
+    assert_eq!(body.bf(0x1a4 + 0x1c), 0.4);
+    // The charge, 0.25, otherwise.
+    let mut host = Fake { def: def(0), ..Default::default() };
+    let mut body = fired();
+    run(&mut host, &mut body);
+    assert_eq!(body.bf(0x1a4 + 0x1c), (0.75f32 * 0.2 + 0.8 * 0.25) * 0.5);
 }
 
 #[test]
@@ -199,7 +240,13 @@ fn the_owner_gives_the_holder_and_a_dead_link_is_cleared() {
     run(&mut host, &mut body);
     assert_eq!(body.b32(LINK), NONE, "badc0 answered none");
     assert!(host.calls.contains(&"lookup 0x1234".to_string()));
-    assert_eq!(host.calls.last().unwrap(), "rest 0x77 0.25 0");
+    // The holder is what a trigger in idle arm 5 asks the owner with.
+    let t = triggers::Trigger { idle: 5, first: 0xffff, second: 0xffff, ..Default::default() };
+    let mut host = Fake { def: with_trigger(t), owner: 0x8001_0003, holder: 0x77, start_ok: true, test_ok: true, ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x210, 0x81);
+    run(&mut host, &mut body);
+    assert_eq!(&after_state(&host)[..3], ["start 0", "owner test 0x44 0x1b", "owner set 0"]);
 }
 
 #[test]
@@ -208,10 +255,9 @@ fn the_countdown_sets_its_bit_at_zero_and_the_result() {
     let mut body = weapon();
     body.put8(FLAGS_16C, 0);
     body.put16(COUNTDOWN, 1);
-    run(&mut host, &mut body);
+    assert_eq!(run(&mut host, &mut body) & 0xff, 1);
     assert_eq!(body.b16(COUNTDOWN), 0);
     assert_eq!(body.b8(FLAGS_16C) & 0x20, 0x20);
-    assert!(host.calls.last().unwrap().ends_with(" 1"));
 }
 
 #[test]
@@ -265,11 +311,10 @@ fn the_entries_or_into_the_result_and_not_ready_is_set_while_rounds_remain() {
     let mut host = Fake { def: Definition { entries: 2, ..def() }, entry: 4, ..Default::default() };
     let mut body = weapon();
     body.put16(ROUNDS, 3);
-    run(&mut host, &mut body);
+    assert_eq!(run(&mut host, &mut body) & 0xff, 5, "1 | 4");
     assert_eq!(body.b16(ROUNDS), 2);
     assert_eq!(body.b8(LOADED), 0);
     assert!(host.calls.contains(&"entry 1".to_string()));
-    assert!(host.calls.last().unwrap().ends_with(" 5"), "1 | 4");
 }
 
 #[test]
@@ -301,7 +346,7 @@ fn an_idle_trigger_pressed_starts_its_barrel_and_marks_it() {
     body.put8(0x20c, 0);
     body.put8(0x210, 0x80);
     run(&mut host, &mut body);
-    assert_eq!(&after_state(&host)[..2], ["start 1", "rest 0xffffffff 0.25 1"]);
+    assert_eq!(&after_state(&host)[..1], ["start 1"]);
     assert_eq!(body.b32(0x210) & 0x20, 0x20);
     assert_eq!(body.b8(0x1a8 + 0x34) & 1, 1, "the barrel's state is marked");
 }
@@ -357,6 +402,63 @@ fn the_state_byte_past_seven_does_nothing() {
     let mut host = Fake { def: with_trigger(t), ..Default::default() };
     let mut body = weapon();
     body.put8(0x20c, 8);
+    assert_eq!(run(&mut host, &mut body) & 0xff, 1, "a state byte is not zero: the result");
+    assert_eq!(after_state(&host), Vec::<&str>::new());
+}
+
+fn with_barrel(b: barrels::Barrel) -> Definition {
+    Definition { barrel_count: 1, barrels: vec![b], ..def() }
+}
+
+#[test]
+fn a_barrel_returns_the_loops_index_over_the_result() {
+    let mut host = Fake { def: with_barrel(Default::default()), ..Default::default() };
+    assert_eq!(run(&mut host, &mut weapon()), 1 & !0xff, "index 1, nothing set");
+    let mut host = Fake { def: Definition { barrel_count: -3, ..def() }, ..Default::default() };
+    assert_eq!(run(&mut host, &mut weapon()), 0);
+}
+
+#[test]
+fn an_idle_barrel_moves_to_firing_and_fires() {
+    let mut host = Fake { def: with_barrel(Default::default()), can_fire: true, ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x1a4 + 4, 1);
     run(&mut host, &mut body);
-    assert_eq!(&after_state(&host)[..1], ["rest 0xffffffff 0.25 1"], "a state byte is not zero: the result");
+    assert_eq!(&after_state(&host)[..2], ["102100 0", "102fb0 0"]);
+    assert_eq!(body.b8(0x1a4 + 1), 1);
+    assert_eq!(body.b8(0x1a4 + 4) & 1, 0, "the start bit is spent");
+}
+
+#[test]
+fn a_paired_barrel_waits_for_the_other() {
+    let b = barrels::Barrel { flags: 1 << 9, ..Default::default() };
+    let mut host = Fake { def: Definition { barrel_count: 2, barrels: vec![b, b], ..def() }, ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x1a4 + 4, 1);
+    body.put8(0x1a4 + 0x34 + 1, 1);
+    run(&mut host, &mut body);
+    assert_eq!(body.b8(0x1a4 + 1), 0, "the other fires: this one waits");
+}
+
+#[test]
+fn a_firing_barrel_heats_and_starts_the_overheat_effect() {
+    let b = barrels::Barrel { heat_up: 4.0, overheat: 0.5, ..Default::default() };
+    let mut host = Fake { def: with_barrel(b), ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x1a4 + 1, 1);
+    body.put8(0x175, 3);
+    run(&mut host, &mut body);
+    assert_eq!(body.bf(0x1a4 + 0x10), 1.0, "capped");
+    assert_eq!(body.b8(0x1a4 + 4) & 8, 8);
+    assert!(host.calls.contains(&"overheat effect 0x8001_0002".replace('_', "")));
+    assert_eq!(body.b8(0x175), 0x42, "the host's x87 byte");
+    assert!(host.calls.contains(&"heat byte 4 6".to_string()));
+}
+
+#[test]
+fn the_spin_clamps_to_its_bounds() {
+    assert_eq!(barrels::clamp(12.0, 10.0, true), 10.0);
+    assert_eq!(barrels::clamp(5.0, 10.0, true), 5.0);
+    assert_eq!(barrels::clamp(-12.0, -10.0, false), -10.0);
+    assert_eq!(barrels::clamp(-5.0, -10.0, false), -5.0);
 }
