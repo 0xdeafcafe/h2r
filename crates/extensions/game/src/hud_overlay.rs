@@ -661,6 +661,14 @@ impl Stage for OverlayPass {
             }
         };
         native_render::ui_gpu::count_overlay(&stats);
+        if !t.sampled.is_empty() {
+            if stats.refused_material != 0 {
+                render_bridge::gap::once("loading: the overlay could not translate a fan's shader");
+            }
+            if stats.refused_texture > u32::from(previous.is_none()) {
+                render_bridge::gap::once("loading: the overlay could not bind a fan's texture or blend");
+            }
+        }
         if self.tail && stats.refused_hold != 0 {
             render_bridge::frame_tail::refused("hold");
         }

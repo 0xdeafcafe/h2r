@@ -594,7 +594,7 @@ impl OverlayPlan {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.batches.is_empty() && self.blurs.is_empty() && self.holds.is_empty()
+        self.batches.is_empty() && self.commands.is_empty()
     }
 }
 
