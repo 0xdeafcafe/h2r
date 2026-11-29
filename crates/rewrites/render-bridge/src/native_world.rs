@@ -21,7 +21,6 @@ pub fn on(_: &hooks::Switches) -> bool {
 }
 
 pub(crate) mod scene_build;
-mod scene_walk;
 
 /// The active structure BSP's tag data (docs/formats/structure-bsp.md).
 pub const ACTIVE_BSP: u32 = 0x004e_0348;
@@ -130,7 +129,6 @@ impl Feature for NativeWorld {
             b.snapshot(hooks::SnapshotPolicy::Stateless);
             return Ok(());
         }
-        scene_walk::install(b);
         b.snapshot(hooks::SnapshotPolicy::section(Vec::new, |_, _| Ok(())));
         Ok(())
     }

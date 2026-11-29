@@ -80,6 +80,27 @@ pub const ENTRIES: &[&Point] = &[
     &points::TRANSPARENT_POLYGON_ENTRY,
 ];
 
+/// The guest's scene-pass list builders, which no profile reaches: the
+/// frame step builds the world, object and transparent lists in Rust
+/// (`scene_step`, `native_layers`, `native_objects`, `native_scene_lists`,
+/// `one_frame::late`) and never calls the guest's scene passes. They are the
+/// pass sequence, the light passes and the scene-item gather, the layer draw
+/// with its entry loop and builder, and the standard geometry item's build
+/// callback. A call that does arrive stops by name (`Event::Pruned`); there
+/// is no path back to these bodies.
+///
+/// Left out: the entries that keep an exposed interior site or a hook of
+/// their own (`RENDER_GAME_VIEW`, `SCENE_TRANSPARENTS`, `LAYER_END`).
+pub const LIST_BUILDERS: &[&Point] = &[
+    &points::RENDER_SCENE_PASSES,
+    &points::RENDER_LIGHT_PASSES,
+    &points::SCENE_ITEMS,
+    &points::LAYER_DRAW,
+    &points::LAYER_ENTRIES,
+    &points::LAYER_BUILD,
+    &points::WORLD_GEOMETRY_BUILD,
+];
+
 /// The entries whose points the GPU stages define themselves: the particle
 /// and contrail material setups and the particle walk.
 #[cfg(feature = "native-render")]
@@ -112,9 +133,40 @@ impl Feature for RenderEntriesUnreached {
     }
 }
 
+pub const LIST_BUILDERS_ID: &str = "render-list-builders-gone";
+
+/// The feature: [`LIST_BUILDERS`] declared replaced, in every profile.
+pub struct RenderListBuildersGone;
+
+impl Feature for RenderListBuildersGone {
+    fn manifest(&self) -> Manifest {
+        Manifest::new(LIST_BUILDERS_ID, "The guest scene-pass list builders the Rust frame never calls")
+            .doc("docs/lifter/lift-pruning.md")
+    }
+
+    fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.snapshot(SnapshotPolicy::Stateless);
+        for point in LIST_BUILDERS {
+            b.replaces_guest_at(point.base, point.name);
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two lists name different entries, each once.
+    #[test]
+    fn the_list_builders_are_listed_once_and_apart_from_the_front_end_entries() {
+        let entries: std::collections::BTreeSet<u32> = ENTRIES.iter().map(|p| p.base).collect();
+        let mut seen = std::collections::BTreeSet::new();
+        for point in LIST_BUILDERS {
+            assert!(!entries.contains(&point.base), "{} is in both lists", point.name);
+            assert!(seen.insert(point.base), "{} is listed twice", point.name);
+        }
+    }
 
     #[test]
     fn no_entry_is_listed_twice() {

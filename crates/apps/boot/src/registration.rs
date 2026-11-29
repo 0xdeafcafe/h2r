@@ -1113,6 +1113,12 @@ pub(crate) fn register_late_for_profile(
             .add(&render_bridge::render_unreached::RenderEntriesUnreached)
             .map_err(|e| anyhow::anyhow!("render entries unreached: {e}"))?;
     }
+    // The guest's scene-pass list builders are never called by the Rust
+    // frame in any profile: declared, so the lift leaves them out
+    // (render_bridge::render_unreached::LIST_BUILDERS).
+    features
+        .add(&render_bridge::render_unreached::RenderListBuildersGone)
+        .map_err(|e| anyhow::anyhow!("render list builders gone: {e}"))?;
     // H2_UI_WATCH=1: the screen player one's input goes to, a line on each
     // change and `ui.screen` (`h2 coop test --drive`; ui_watch.rs).
     ui_watch::install(features, i.disc)?;

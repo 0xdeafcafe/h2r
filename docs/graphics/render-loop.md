@@ -1,7 +1,7 @@
 # Render loop (the retail front-end)
 
-Status: Built. The guest's four view entries are Rust ("One frame"), so no guest render loop runs. The read of the four orchestrators is reference; of their code, only the render-state list port (`engine::render_loop::states::RenderStates`) is placed, by the native world's BSP walk.
-Code: `crates/rewrites/render-bridge/src/one_frame.rs` (the one frame); `crates/rewrites/engine/src/render_loop.rs` and `render_loop/` (addresses, record layouts, `states`, `layer`); `crates/rewrites/render-bridge/src/render_loop.rs` (`world_states`). Tests: `crates/rewrites/engine/tests/states_differential.rs`.
+Status: Built. The guest's four view entries are Rust ("One frame"), so no guest render loop runs. The read of the four orchestrators is reference; of their code, the render-state list port (`engine::render_loop::states::RenderStates`) is placed by no feature.
+Code: `crates/rewrites/render-bridge/src/one_frame.rs` (the one frame); `crates/rewrites/engine/src/render_loop.rs` and `render_loop/` (addresses, record layouts, `states`, `layer`). Tests: `crates/rewrites/engine/tests/states_differential.rs`.
 Switch: none. The native world runs the state list under `impl.render.native` ([switches.md](../runtime/switches.md)).
 
 This page holds the read of the four orchestrators in the 1.0 XBE, the
@@ -305,9 +305,8 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
 
 - The addresses and record layouts above, which the native renderer reads
   (`views`, `layer`, `occlusion`, the world walk and material modules).
-- The render-state list (`states::RenderStates`), below. The native
-  world's BSP walk runs it with redundant calls skipped
-  (`feature::render_loop::world_states`).
+- The render-state list (`states::RenderStates`), below, unplaced: the
+  Rust frame draws no guest shader draw, so nothing runs it.
 - The layer entry loop (`layer::Entries`), unplaced: tests drive the loop
   through it ([layer-draw.md](layer-draw.md)).
 
@@ -378,10 +377,8 @@ The deferred states (`0x5c..0x88`) are already memory-only in the
 original. The setters stay as calls, because they are recompiled guest
 code that does more than update the shadow.
 
-The native world's walk (`feature::render_loop::world_states`) runs the
-list in skip mode inside its own hook, so it adds no exit of its own, and
-counts the skipped calls in the native world's timeline metrics
-(`StateCallsSkipped`).
+No feature places the list: the native world's BSP walk hook that ran it in
+skip mode is deleted with the guest scene passes it served.
 
 ## Evidence
 

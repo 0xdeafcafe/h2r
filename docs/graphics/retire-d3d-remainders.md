@@ -33,26 +33,6 @@ What leaves an item undrawn, by stage:
 - **The first person**: a part it cannot draw is a named drop
   (`native_first_person::Dropped`).
 
-### Layer 3's objects before the call
-
-`render_bridge::native_objects::before`, at the scene's and the alternate
-view's layer 3 (**Code**):
-
-| Step | What |
-|---|---|
-| The list | each item still holding bit 3 built as `0x0004cbf0` builds it (`native_world::scene_build`), the accepted slots sorted as `0x0013da70` (`layer_sort::geometry`) and read as the walk reads the guest's (`object_walk::read_slots`); another build's item refuses (`foreign`) |
-| The entry state | the host's fields (`Host::entry_state`): the entry render states, W buffer, stencil words, stipple, specular, two-sided lighting, shade mode, shader cache, fog words and the auxiliary byte, predicted from the device before the call with the layer begin's `ZENABLE` and the cache `0x00016b10` clears; an open shader refuses |
-| The gate | 1 frame in 64 (`0x004ba034`) runs the body as before and compares, at the walk's first handler, the guest's entries with the Rust list and, where no entry drew first, the fields with the prediction; answers after 16 clean samples, the guest's at any difference |
-| The draw | while answering, on an unsampled frame whose list holds only objects, the leading runs draw (`Host::draw_before`) and their items' bit 3 is cleared until the next layer draw; from the first object they do not take every object keeps its guest draw (its cause, else `order`) and the walk does not run |
-
-Tests:
-`the_gate_answers_after_clean_samples_and_stops_at_a_difference`,
-`a_prediction_differs_by_field`,
-`a_sampled_layer_3_is_compared_at_its_first_handler_by_field`,
-`the_leading_runs_draw_before_the_call_and_the_rest_keep_their_order`,
-`a_runs_cleared_bits_go_back_at_the_next_layer_draw`,
-`the_rust_list_refuses_another_build` (`native_objects::before`).
-
 ### The open shader
 
 `render_bridge::open_shader`, at every call `frame_step::layer` keeps only

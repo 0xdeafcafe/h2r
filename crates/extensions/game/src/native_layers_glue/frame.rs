@@ -688,6 +688,34 @@ mod tests {
         let runs = sorted_runs::<char, _>(&[1, 0], &[], vec![1, 2]);
         assert_eq!(runs, [Sorted::Objects(vec![2, 1])]);
     }
+
+    /// Layer 15's list keeps every entry once, in the sorted order, whatever
+    /// the mix: a structure part and an object part at one depth both draw,
+    /// and the runs' lengths add up to the entries given.
+    #[test]
+    fn every_sorted_entry_is_in_exactly_one_run() {
+        let world = ['a', 'b', 'c', 'd'];
+        let keys = [key(-4.0), key(-4.0), key(-2.0), key(-2.0), key(-4.0), key(-1.0)];
+        let order = transparent_order(&keys, [0.0; 3]);
+        let mut seen = order.clone();
+        seen.sort_unstable();
+        assert_eq!(seen, [0, 1, 2, 3, 4, 5]);
+        let runs = sorted_runs(&order, &world, vec!['x', 'y']);
+        let drawn: usize = runs
+            .iter()
+            .map(|run| match run {
+                Sorted::World(parts) => parts.len(),
+                Sorted::Objects(entries) => entries.len(),
+            })
+            .sum();
+        assert_eq!(drawn, 6);
+    }
+
+    #[test]
+    #[should_panic(expected = "outside the list, or twice")]
+    fn an_entry_sorted_twice_is_a_named_stop() {
+        sorted_runs::<char, _>(&[0, 0], &[], vec![1]);
+    }
 }
 
 /// The words the engine-texture switch (`0x00019530`) reads, as the guest

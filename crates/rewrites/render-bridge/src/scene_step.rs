@@ -18,7 +18,6 @@ use frame_scene::{
     Camera, Cut, DeviceFog, FrameScene, LateInput, LateLayer, LateMaterial, LatePart,
     SceneBuilder, SceneId, Stamp, View, ViewKey, ViewKind,
 };
-use native_render::object_walk::Entry;
 use native_render::skip::{CURRENT_LAYER, LIGHTMAP_LAYER};
 use scene_extract::GuestRead;
 use scene_extract::extract;
@@ -458,22 +457,6 @@ fn layer_items(mem: &dyn GuestMemory, kind: ViewKind, layer: u32) {
             }
         },
     );
-}
-
-/// The objects of the base layer's sorted walk into the open view (its
-/// first geometry handler call). Opens the view first when none is.
-pub(crate) fn objects(mem: &dyn GuestMemory, kind: ViewKind, entries: &[Entry]) -> bool {
-    if open_kind(mem, kind).is_none() {
-        return false;
-    }
-    let m = Ro(mem);
-    with_step(|step| {
-        if extract::objects(&m, entries, &mut step.builder).is_err() {
-            REFUSED.fetch_add(1, Ordering::Relaxed);
-            return false;
-        }
-        true
-    })
 }
 
 /// The host's own lights for a view: lights with no datum and no `ligh`
