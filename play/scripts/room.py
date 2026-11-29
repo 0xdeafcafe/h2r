@@ -114,6 +114,9 @@ def rug_image():
 
 
 def poster_image():
+    """The poster on the wall left of the TV: our drawing, or --poster's picture."""
+    if POSTER:
+        return image_from("poster", own_picture(POSTER, 512, 720, "--poster"))
     w, h = 512, 720
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
     t = (y / h)[..., None]
@@ -130,25 +133,31 @@ def poster_image():
 
 
 COVER = ""  # --cover: a picture file for the case, in place of room_cover.py's drawing
+POSTER = ""  # --poster: a picture file for the framed poster, in place of our drawing
 
 
 def own_cover(path):
-    """A picture file as the case's front: scaled to cover 540 by 760 and
-    cropped about its middle, in sRGB, its first row at the top."""
+    """A picture file as the case's front (540 by 760)."""
+    return own_picture(path, room_cover.W, room_cover.H, "--cover")
+
+
+def own_picture(path, W, H, flag):
+    """A picture file scaled to cover W by H and cropped about its middle, in
+    sRGB, its first row at the top."""
     img = bpy.data.images.load(path)
     w, h = img.size
     if not w or not h:
-        raise SystemExit(f"--cover: {path} is not a picture Blender can read")
-    scale = max(room_cover.W / w, room_cover.H / h)
-    img.scale(max(room_cover.W, round(w * scale)), max(room_cover.H, round(h * scale)))
+        raise SystemExit(f"{flag}: {path} is not a picture Blender can read")
+    scale = max(W / w, H / h)
+    img.scale(max(W, round(w * scale)), max(H, round(h * scale)))
     w, h = img.size
     px = np.empty(w * h * 4, np.float32)
     img.pixels.foreach_get(px)
     linear = img.is_float
     bpy.data.images.remove(img)
     a = px.reshape(h, w, 4)[::-1, :, :3]
-    x0, y0 = (w - room_cover.W) // 2, (h - room_cover.H) // 2
-    a = np.ascontiguousarray(a[y0:y0 + room_cover.H, x0:x0 + room_cover.W])
+    x0, y0 = (w - W) // 2, (h - H) // 2
+    a = np.ascontiguousarray(a[y0:y0 + H, x0:x0 + W])
     return srgb(a).astype(np.float32) if linear else np.clip(a, 0, 1)
 
 
@@ -371,7 +380,8 @@ def shell(M):
     tag(k.picture("rug_top", (2.6, 1.7), (0.3, 0.0125, 1.9), M["rug"], facing="up"), "shell", 1.3)
     tag(k.picture("poster", (0.5, 0.7), (-1.42, 1.68, 0.012), M["poster"]), "shell", 1.6)
     tag(k.frame("poster_frame", (0.54, 0.74), (0.5, 0.7), 0.016, (-1.42, 1.68, 0.018), M["frame_black"]), "shell", 1.0)
-    tag(k.text("poster_word", "H2R", 0.07, (-1.42, 1.42, 0.0128), M["paper"]), "shell", 1.5)
+    if not POSTER:  # our own poster carries the mark; a picture of yours stands alone
+        tag(k.text("poster_word", "H2R", 0.07, (-1.42, 1.42, 0.0128), M["paper"]), "shell", 1.5)
 
 
 def bench(M):
@@ -932,6 +942,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", required=True)
     ap.add_argument("--xbox", required=True)
     ap.add_argument("--cover", default="", help="a picture of your own for the game case, in place of the drawn cover")
+    ap.add_argument("--poster", default="", help="a picture of your own for the framed poster left of the TV")
     ap.add_argument("--cover-only", action="store_true", help="write DIR/cover.webp and stop")
     ap.add_argument("--bake", action="store_true")
     ap.add_argument("--stills", action="store_true")
@@ -944,6 +955,7 @@ if __name__ == "__main__":
     a = k.args(ap)
     os.makedirs(a.out, exist_ok=True)
     COVER = a.cover
+    POSTER = a.poster
     if a.cover_only:
         save_cover(os.path.join(a.out, "cover.webp"))
         sys.exit(0)

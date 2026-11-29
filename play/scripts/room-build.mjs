@@ -5,6 +5,7 @@
 //
 //   bun run room                       the room as the scripts draw it
 //   bun run room:cover PICTURE         the same, with your own picture on the game case
+//   bun run room:poster PICTURE        the same, with your own picture in the poster frame
 //
 //   bun scripts/room-build.mjs [--cover PICTURE] [--dir DIR] [--blender PATH]
 //       [--xbox FILE.glb] [--samples 96] [--no-stills]
@@ -33,6 +34,8 @@ const arg = (name, fallback) => {
 
 const cover = arg("cover");
 if (flag("cover") && (!cover || !existsSync(cover))) throw new Error(`--cover: no picture at ${cover ?? "(nothing given)"}`);
+const poster = arg("poster");
+if (flag("poster") && (!poster || !existsSync(poster))) throw new Error(`--poster: no picture at ${poster ?? "(nothing given)"}`);
 const dir = resolve(arg("dir", join(tmpdir(), "h2r-room")));
 const samples = arg("samples", "96");
 const blender = arg("blender", process.env.BLENDER)
@@ -55,7 +58,7 @@ if (!xbox) {
   run("the console's stand-in", ...script("xbox_placeholder.py", "--out", dir));
   xbox = join(dir, "xbox.glb");
 }
-const room = ["--out", dir, "--xbox", resolve(xbox), ...(cover ? ["--cover", resolve(cover)] : [])];
+const room = ["--out", dir, "--xbox", resolve(xbox), ...(cover ? ["--cover", resolve(cover)] : []), ...(poster ? ["--poster", resolve(poster)] : [])];
 run("the bake", ...script("room.py", ...room, "--bake", "--samples", samples));
 // The console in public/room/ stays as it is; xbox_import.py or `room-pack.mjs --xbox` replaces it.
 run("the pack", process.execPath, [join(here, "room-pack.mjs"), "--room", dir]);

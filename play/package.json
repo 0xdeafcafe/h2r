@@ -11,7 +11,8 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "room": "bun scripts/room-build.mjs",
-    "room:cover": "bun scripts/room-build.mjs --cover"
+    "room:cover": "bun scripts/room-build.mjs --cover",
+    "room:poster": "bun scripts/room-build.mjs --poster"
   },
   "dependencies": {
     "@audio/decode-wma": "1.4.0",

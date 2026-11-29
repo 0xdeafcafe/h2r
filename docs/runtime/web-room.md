@@ -227,6 +227,19 @@ shows it too. `room:cover` runs the whole rebuild with it ("Rebuilding the
 room"). The repository holds no picture for this and downloads none; the
 picture is the owner's to supply and to have the right to publish.
 
+The framed poster left of the TV takes a picture the same way:
+
+```sh
+cd play && bun run room:poster PICTURE
+```
+
+`room.py --poster PICTURE` (`own_picture`, which `own_cover` also uses)
+scales it to cover 512 by 720, crops it about its middle and bakes it into
+the poster's frame in place of our drawing; the "H2R" under our drawing is
+left off. To set both in one rebuild, pass both flags:
+`bun scripts/room-build.mjs --cover A --poster B`. Each run starts from the
+drawn defaults, so a run with only one flag puts the other back.
+
 ## The picture
 
 `createDashboard` draws the TV's picture into a 640 by 480 render target.
