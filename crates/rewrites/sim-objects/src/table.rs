@@ -198,6 +198,19 @@ impl ObjectTable {
         self.pool.get_mut(h)
     }
 
+    /// The live object `raw` names: its salt is the slot's, as `get`
+    /// requires. `None` for a stale or absent handle.
+    pub fn by_raw(&self, raw: u32) -> Option<&ObjectRecord> {
+        self.pool.get(Handle::from_raw(raw))
+    }
+
+    /// The live object in `raw`'s slot, whatever the salt: retail's walks
+    /// that index the headers by `handle & 0xffff` do not compare it.
+    pub fn at_slot_of(&self, raw: u32) -> Option<(Handle, &ObjectRecord)> {
+        let h = self.pool.handle_at(raw as u16)?;
+        self.pool.get(h).map(|r| (h, r))
+    }
+
     /// The handle of the live object in `slot`.
     pub fn handle_at(&self, slot: u16) -> Option<Handle> {
         self.pool.handle_at(slot)

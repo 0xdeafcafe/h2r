@@ -10,6 +10,8 @@
 //! guest call in between. Capacity is kept between gathers; contents
 //! never are.
 
+use crate::object_core::ObjectCore;
+use crate::table::ObjectTable;
 use crate::view::Objects;
 use guest_layout::object::{header, physics_flags};
 use guest_layout::{Fault, Mem, ObjectType};
@@ -75,6 +77,24 @@ impl WalkSet {
             self.animation.push(row.7);
         }
         Ok(())
+    }
+
+    /// [`gather`](Self::gather) over the object table, through
+    /// [`ObjectCore`] accessors: the same rows, in slot order, with no
+    /// guest memory and no fault.
+    pub fn gather_table(&mut self, table: &ObjectTable) {
+        self.clear();
+        for (handle, r) in table.iter() {
+            self.handle.push(handle.raw());
+            self.flags.push(r.flags);
+            self.kind.push(if ObjectType::from_u8(r.kind).is_some() { r.kind } else { NO_KIND });
+            self.physics.push(r.field(ObjectCore::PHYSICS_FLAGS));
+            self.parent.push(r.field(ObjectCore::PARENT).0);
+            self.position.push(r.field(ObjectCore::POSITION));
+            self.forward.push(r.field(ObjectCore::FORWARD));
+            self.up.push(r.field(ObjectCore::UP));
+            self.animation.push(r.field(ObjectCore::ANIMATION_MANAGER));
+        }
     }
 
     pub fn clear(&mut self) {
@@ -190,5 +210,34 @@ mod tests {
         assert!(!set.handle.contains(&(2 << 16 | 1)));
         set.clear();
         assert!(set.is_empty());
+    }
+
+    /// The table gather has the rows the guest gather has for the same
+    /// objects.
+    #[test]
+    fn a_table_gather_has_the_rows_a_guest_gather_has() {
+        use crate::table::{ObjectRecord, ObjectTable};
+        let mut table = ObjectTable::default();
+        let mut p = Pool::new();
+        let awake = header::ACTIVE | header::AWAKE;
+        for (kind, flags, pos) in [
+            (ObjectType::Biped, awake, [1.0f32, 2.0, 3.0]),
+            (ObjectType::Weapon, awake | header::POST, [4.0, 5.0, 6.0]),
+            (ObjectType::Vehicle, awake | header::NEW, [7.0, 8.0, 9.0]),
+        ] {
+            let h = table.alloc(ObjectRecord::with_core(flags, kind as u8, 0x130)).unwrap();
+            table.get_mut(h).unwrap().set_field(ObjectCore::POSITION, pos);
+            table.get_mut(h).unwrap().set_field(ObjectCore::ANIMATION_MANAGER, -1);
+            let d = p.add(h.index(), h.salt(), kind, flags);
+            p.body(h.index()).set(&mut p.ram, Object::POSITION, pos).unwrap();
+            p.body(h.index()).set(&mut p.ram, Object::ANIMATION_MANAGER, -1).unwrap();
+            assert_eq!(d.raw(), h.raw());
+        }
+        let objects = Objects::read(&p.ram).unwrap().unwrap();
+        let (mut guest, mut from_table) = (WalkSet::default(), WalkSet::default());
+        guest.gather(&p.ram, &objects).unwrap();
+        from_table.gather_table(&table);
+        assert_eq!(from_table, guest);
+        assert_eq!(from_table.visits(Walk::Pre).collect::<Vec<_>>(), [0, 1]);
     }
 }

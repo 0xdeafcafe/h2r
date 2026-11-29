@@ -210,10 +210,21 @@ state. `ObjectTable::import` reads the guest array in (its `next_salt` and
 `scatter` writes the pool back to the arena (headers, bitmap, allocation
 state, bodies) for the guest readers that remain.
 
-Readers do not change. `PoolMem` shows the table as guest memory (the
-objects global, the array header, headers, bitmap, and bodies at their
-real addresses), so `sim_objects::Objects`, `sim-state`'s `objects` and
-`object` read the pool when handed `PoolMem::new(&table)`. The guest's own writers (`object_new` `b7b40`, the deletes `b83b0`
+The first `0x12c` bytes of a body are `ObjectCore`, a `record!` record
+(`sim-objects/src/object_core.rs`): `ObjectRecord::field(ObjectCore::POSITION)`
+reads one field in place, `core()` copies the record and `set_core` puts it
+back; a body shorter than the core is a named panic. The table forms of the
+readers use it: `sim_state::{table_objects, table_object}`,
+`WalkSet::gather_table`, `Bounds::store` and `register`, and the wakes of
+`sim_objects::wake_table` (`wake`, `root`, `wake_for_post`, `wake_children`;
+a link to a free slot or a parent cycle is a `WakeError`). They carry no
+memory view and no register contract. `guest_layout::Object` stays the
+view over guest memory, and a test pins the two field lists together.
+
+`PoolMem` shows the table as guest memory (the objects global, the array
+header, headers, bitmap, and bodies at their real addresses) for the
+readers that still take guest memory (`sim_objects::Objects`,
+`scene-extract`, `render-bridge`), handed `PoolMem::new(&table)`. The guest's own writers (`object_new` `b7b40`, the deletes `b83b0`
 and `b8460`, the memory collection `bf380`, the flag writes) still write the
 arena, so until each is a Rust body the table is filled by `import` and
 nothing drives it. A checkpoint is
@@ -222,7 +233,8 @@ the world's section plus the arena's machine snapshot, taken in one call
 pool in the table and the arena returns with its snapshot. Tests:
 `slots_and_salts_follow_datum_new`, `import_reads_the_arena_and_scatter_writes_it_back_bit_for_bit`,
 `the_views_read_the_pool_as_they_read_the_arena` (`sim-objects`),
-`the_object_table_reads_as_the_arena_does` (`sim-state`),
+`the_object_table_reads_as_the_arena_does` (`sim-state`, over `table_objects`),
+`the_core_names_the_fields_the_guest_layout_names`, `the_core_reads_a_body_as_the_guest_view_does` (`sim-objects`),
 `the_world_saves_the_object_table_and_restores_it_into_its_table` (`sim-bridge`).
 
 ### The players store
