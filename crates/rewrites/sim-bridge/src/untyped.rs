@@ -1,0 +1,50 @@
+//! The typed-record ratchet (docs/engine/sim-world.md, "Typed records"):
+//! `untyped-bytes.toml` bounds the bytes of each `record!` record that no
+//! field names. Add a record to [`RECORDS`] when it is declared.
+
+use guest_layout::RecordImage;
+use sim_objects::LightRecord;
+
+/// Every typed record the simulation holds: its name and untyped bytes.
+const RECORDS: &[(&str, usize)] = &[(LightRecord::NAME, LightRecord::UNTYPED)];
+
+/// The `[records]` table of `untyped-bytes.toml`, as `(name, allowed)`.
+fn allowed() -> Vec<(String, usize)> {
+    let mut in_table = false;
+    let mut out = Vec::new();
+    for line in include_str!("../untyped-bytes.toml")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
+        if line.starts_with('[') {
+            in_table = line == "[records]";
+        } else if in_table {
+            let (name, n) = line.split_once('=').expect("record = number");
+            out.push((name.trim().to_owned(), n.trim().parse().expect("a count")));
+        }
+    }
+    out
+}
+
+/// Each record's untyped bytes are at or under its line, and the file and
+/// [`RECORDS`] name the same records: the ratchet only falls.
+#[test]
+fn untyped_ratchet_does_not_grow() {
+    let allowed = allowed();
+    for (name, untyped) in RECORDS {
+        let Some((_, max)) = allowed.iter().find(|(n, _)| n == name) else {
+            panic!("{name} is not in untyped-bytes.toml: add its line");
+        };
+        assert!(
+            untyped <= max,
+            "{name}: {untyped} untyped bytes, untyped-bytes.toml allows {max}"
+        );
+    }
+    for (name, _) in &allowed {
+        assert!(
+            RECORDS.iter().any(|(n, _)| n == name),
+            "{name} is in untyped-bytes.toml but not in RECORDS: remove the line or list the record"
+        );
+    }
+}

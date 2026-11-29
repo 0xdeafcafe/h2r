@@ -257,6 +257,47 @@ the team copy from the topmost parent, the unit and no-unit paths of the
 record entries, the counters, the death reply, the switch volumes and the
 pending record's age, and each leaf on its own.
 
+## Typed records
+
+A pool's record that mirrors a retail structure is declared once with
+`guest_layout::record!`'s typed form (`crates/hooking/guest-layout/src/record.rs`;
+the design is in [sim-world-design.md](sim-world-design.md), "`record!`").
+The macro generates the type, a getter and `set_` setter per field, an
+`Off` constant per field, `FIELDS`, `UNTYPED`, `Default`, `RecordImage`
+(`from_retail`, `to_retail`) and this crate's `Record`. `sim-world` stays
+free of `guest-layout`: the macro names `::sim_world::Record`, so a crate
+that declares one depends on both.
+
+```rust
+guest_layout::record! {
+    pub struct LightRecord: 0x110, storage = bytes, salt_bytes = 2 {
+        flags @ (field::FLAGS): u8,
+        owner @ (field::OWNER): u32,
+    }
+}
+```
+
+| `storage` | The type holds | Save |
+|---|---|---|
+| `bytes` | `pub bytes: [u8; SIZE]`, retail layout | the bytes after the salt prefix |
+| `fields` | one private Rust field per line | the fields in declaration order |
+
+The getters and setters are the same in both, so a record flips by
+changing the word and nothing that calls it. `salt_bytes = n` leaves a datum
+array's salt prefix to the pool: zero in the record, not saved. Offsets are a
+literal or a parenthesised path to a constant. Declarations are checked at
+compile time: fields stay inside the record, none overlap, and `fields`
+storage fails to compile while any byte is untyped (declare padding as a
+`[u8; n]` field).
+
+`UNTYPED` counts the bytes no field names. `sim-bridge/untyped-bytes.toml`
+holds each record's number, and `untyped_ratchet_does_not_grow`
+(`crates/rewrites/sim-bridge/src/untyped.rs`) fails when one is above its
+line or a record is missing from the file or from the test's list. The lights
+table's `LightRecord` is the first record on `bytes` storage. Tests:
+`a_record_round_trips_any_bytes_in_bytes_storage`,
+`both_storages_give_equal_getters` (`guest-layout`).
+
 ## Rules
 
 No `HashMap` iteration feeds saved or hashed output, and `mul_add` is banned by
