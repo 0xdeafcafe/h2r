@@ -30,7 +30,7 @@ use runtime::guest::Access;
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 use timeline::native::{SceneList, SceneListResult};
 
-use hooks::{BuildError, Builder, Feature, Flow, Manifest};
+use hooks::{BuildError, Builder, Feature, Manifest};
 
 const ID: &str = "native-scene-lists";
 const NONE: u32 = u32::MAX;
@@ -99,12 +99,6 @@ impl ViewLodScale {
 }
 
 impl NativeSceneLists {
-    /// Install LOD adjustment at the guest functions invoked by the fallback
-    /// paths. These hooks also apply when native scene lists are disabled.
-    pub fn install_guest_lod(b: &mut Builder, scale: ViewLodScale) {
-        object_lod::install(b, scale);
-    }
-
     /// Configure the replacement object setup and record writer for this view.
     pub fn with_lod_scale(scale: ViewLodScale) -> impl Feature {
         ScaledSceneLists(Some(scale))
@@ -147,7 +141,7 @@ impl Feature for ScaledSceneLists {
             geometry::gather,
         );
         let scale = self.0;
-        // A call the setup cannot build runs the guest's body ([`setup_call`]).
+        // A call the setup cannot build panics ([`setup_call`]).
         install(
             b,
             Seam::Function(&points::OBJECT_RENDER_SETUP, 20),
@@ -697,9 +691,6 @@ struct Output {
     edx: Option<u32>,
     al: Option<u8>,
     pop: u32,
-    /// Run the guest body this call, writing nothing: an arm's checked
-    /// call ([`crate::native_transparents::sort`]).
-    guest: bool,
 }
 
 impl Output {
@@ -748,33 +739,15 @@ enum Seam {
     CallSite(&'static Point, u32, SceneList),
 }
 
-/// The counter an unbuilt output is filed under.
-fn result_of(reason: Refusal) -> SceneListResult {
-    match reason {
-        Refusal::Memory => SceneListResult::Memory,
-        Refusal::Layout => SceneListResult::Layout,
-        Refusal::Unsupported(_) => SceneListResult::Unsupported,
-        Refusal::Residency => SceneListResult::Residency,
-        Refusal::Lighting(_) => SceneListResult::Lighting,
-        Refusal::Palette(_) => SceneListResult::Palette,
-        Refusal::ObjectModel(_) | Refusal::PartItems => SceneListResult::ObjectModel,
-    }
-}
-
 /// `OBJECT_RENDER_SETUP` (docs/graphics/native-objects.md, "Object setup").
 /// A built call publishes its records, stamps and residency requests. A
-/// call the setup cannot build runs the guest body, counted `fallback` and
-/// under its cause ([`install`]); the guest's setup issues no draw, it
-/// writes the records the native scene then draws. The body owns what the
-/// build refuses: a root object's due light sample when no `sample_roots`
-/// pass ran before the call (`LightingRefusal::SampleDue`: the first
-/// person's arms, and the light the weapon copies from them), a
-/// locked pose (`Refusal::Palette`), a view other than the main and light
-/// views (`Refusal::Unsupported`: the menus' model views, Choose Profile's
-/// Spartan) and a residency request that needs a new queue entry
-/// (`Refusal::Residency`). The "not drawn" exit is no answer for these: the
-/// object is lost in every layer, and a light sample never taken stays
-/// stale for every later frame.
+/// call the setup cannot build panics with its cause ([`install`]); the
+/// guest's setup never runs. The causes: a root object's due light sample
+/// when no `sample_roots` pass ran before the call
+/// (`LightingRefusal::SampleDue`), a locked pose (`Refusal::Palette`), a
+/// view other than the main and light views (`Refusal::Unsupported`: the
+/// menus' model views, Choose Profile's Spartan) and a residency request
+/// that needs a new queue entry (`Refusal::Residency`).
 fn setup_call(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> (SceneList, Result<Output>) {
     setup::build(m, cpu, lod)
 }
@@ -811,11 +784,11 @@ fn install(
         }
     };
     b.raw()
-        .before(point, "build scene list", move |c| {
-            if c.addr != point.base {
-                return Ok(Flow::Continue);
+        .implement(point, "build scene list", move |cpu, ctx, addr| {
+            if addr != point.base {
+                unimplemented!("scene lists: hook at {addr:#x}, not {:#x}", point.base);
             }
-            let runtime = Arc::clone(c.ctx.runtime());
+            let runtime = Arc::clone(ctx.runtime());
             let missing = match seam {
                 Seam::Function(_, _) => None,
                 Seam::Sites(_, ready, stage) => {
@@ -826,58 +799,45 @@ fn install(
                 }
             };
             if let Some(stage) = missing {
-                stage.count(SceneListResult::Fallback);
-                stage.count(SceneListResult::Layout);
-                return Ok(Flow::Continue);
+                unimplemented!("scene lists: {stage:?} has no site to resume at");
             }
             let mut mem = runtime.memory();
             // The sim owns the object pool and the players: the builders
             // read them through its view, not the guest's stale copies.
-            let (stage, output) = crate::sim_view::with_sim_owned(&*mem, |m| build(m, c.cpu));
-            if matches!(&output, Ok(o) if o.guest) {
-                return Ok(Flow::Continue);
-            }
+            let (stage, output) = crate::sim_view::with_sim_owned(&*mem, |m| build(m, cpu));
             let output = match output.and_then(|output| output.check_write(&mem).map(|()| output)) {
                 Ok(output) => output,
-                Err(reason) => {
-                    stage.count(SceneListResult::Fallback);
-                    stage.count(result_of(reason));
-                    return Ok(Flow::Continue);
-                }
+                Err(reason) => unimplemented!("scene lists: {stage:?} at {addr:#x}: {reason:?}"),
             };
             // Write preflight and publication share the same memory guard.
             // Read the return address before making any guest writes.
             let transfer = match seam {
-                Seam::Function(_, pop) => match mem.ret(c.cpu, pop) {
+                Seam::Function(_, pop) => match mem.ret(cpu, pop) {
                     Ok(transfer) => transfer,
-                    Err(_) => {
-                        stage.count(SceneListResult::Fallback);
-                        stage.count(SceneListResult::Memory);
-                        return Ok(Flow::Continue);
-                    }
+                    Err(_) => unimplemented!("scene lists: {stage:?} at {addr:#x}: the return address does not read"),
                 },
                 Seam::Sites(_, ready, _) => TransferAbi::jump(ready.base),
                 Seam::CallSite(_, ready, _) => TransferAbi::resume(ready),
             };
-            output.publish(&mut mem, c.addr)?;
+            output.publish(&mut mem, addr)?;
             if let Some(eax) = output.eax {
-                c.cpu.eax = eax;
+                cpu.eax = eax;
             }
             if let Some(ecx) = output.ecx {
-                c.cpu.ecx = ecx;
+                cpu.ecx = ecx;
             }
             if let Some(edx) = output.edx {
-                c.cpu.edx = edx;
+                cpu.edx = edx;
             }
-            c.cpu.esp = c.cpu.esp.wrapping_add(output.pop);
+            cpu.esp = cpu.esp.wrapping_add(output.pop);
             if let Some(al) = output.al {
-                c.cpu.eax = (c.cpu.eax & !0xff) | u32::from(al);
+                cpu.eax = (cpu.eax & !0xff) | u32::from(al);
             }
             stage.count(SceneListResult::Native);
-            Ok(Flow::Return(transfer))
+            Ok(transfer)
         })
-        .optional()
         .context_only()
+        .replaces_guest()
         .last();
 }
 

@@ -88,7 +88,7 @@ Scripted lights depend on it: the Armory's look test creates `looker_light_top_r
 
 ### The query in Rust
 
-`native-flare-query` (on with the native renderer) makes the query pass's walker call and the reader in Rust (`render_bridge::native_flare_query`). The pass's own setup in `0x2dd30` (target, render states, vertex program) stays the guest's, so the count reads the depth the guest bound.
+The query pass's walker call and the reader are Rust (`render_bridge::native_flare_query`), both hooks marked `replaces_guest`. The pass's own setup in `0x2dd30` (target, render states, vertex program) stays the guest's, so the count reads the depth the guest bound.
 
 | Guest | Rust |
 |---|---|
@@ -101,14 +101,14 @@ Scripted lights depend on it: the Armory's look test creates `looker_light_top_r
 - The counts are the display copy's: under exact mode the display copy's recording replaces the reference copy's, unless the display is drawn through a wider lens than the quads (`native_flare_query_glue::counts_on`).
 - Between frames the flare state is in the render-private store and the region holds the simulation's bytes ([sim-render-split.md](../engine/sim-render-split.md), "4. The flare visibility byte").
 - The bitmaps at `0x5233f0` stay the one record of which slots hold a test. `State::scrub` clears the bits of Rust's slots in a set, so a guest body is never asked for a test it did not end.
-- The query's walker call and every reader call are Rust's; neither guest body runs for them. A call Rust cannot make writes nothing and returns, its entries keeping their areas and bytes.
-- Counters in `render.scene`: `flare_{query,read}_{calls,cut}` and `scene_dropped_flare_{query,read}_<cause>` (a call not made, a placed pass that did not count, or `read_device`: a device read refused for a slot the guest ended).
+- The query's walker call and every reader call are Rust's; neither guest body runs for them. A call Rust cannot make, or a walker call that is not the query's, is `unimplemented!("flare query: <cause>")`.
+- Counters in `render.scene`: `scene_dropped_flare_{query,read}_<cause>` (a placed pass that did not count, or `read_device`: a device read refused for a slot the guest ended).
 
 Tests: `scene-extract` `a_flare_fades_from_its_query_result` and `a_quad_is_the_projected_point_with_its_half_size_held_to_2_and_128`; `render-bridge` `the_visibility_byte_lags_two_frames`, `the_water_query_counts_its_quad`, `a_guest_body_never_sees_the_cuts_slots`; `native-render` `a_w_buffered_quad_tests_its_floored_w_over_the_full_scale`.
 
 ### The glow in Rust
 
-`native-flare-draw` (on with the native renderer) makes the draw pass's late glows in Rust (`render_bridge::native_flare_draw`). The draw pass `0x2df00` is the post's last call (`0x13b7e`, after the colour glow `0x214f0` and the screen effects `0x2d140`), so the glows are the view's last draws, in slot 13, before the overlay. The pass is Rust (`render_bridge::flare_setup`, [render-loop.md](render-loop.md), "Flares' setup"): its states, its walk (`render_bridge::flare_pass`: the reflections of the view's visible lenses as billboards, the late list), then each late-list entry's glow through `native_flare_draw::late_glow`. A guest call to `0x46ea0` from `0x2e1c5` takes the same cut.
+The draw pass's late glows are Rust (`render_bridge::native_flare_draw`). The draw pass `0x2df00` is the post's last call (`0x13b7e`, after the colour glow `0x214f0` and the screen effects `0x2d140`), so the glows are the view's last draws, in slot 13, before the overlay. The pass is Rust (`render_bridge::flare_setup`, [render-loop.md](render-loop.md), "Flares' setup"): its states, its walk (`render_bridge::flare_pass`: the reflections of the view's visible lenses as billboards, the late list), then each late-list entry's glow through `native_flare_draw::late_glow`. The glow's hook is marked `replaces_guest`.
 
 ```mermaid
 flowchart LR
@@ -139,9 +139,8 @@ The fans, in order:
 - The view's alpha over the rectangle is the masked sample's: 0 where the fan fails the depth, else `min(1, 4a)` of the bitmap. The down-sample reads it, as the guest's does.
 - `glow::QuadDrawer` draws each fan with its block through the stage 3 compiler. A tested fan's depth is its quad's `dest` z (`QuadDepth`); `v0.a` is its `dest` w.
 - Kept across frames: the quads' programs and pipelines (`QuadDrawer`), the two squares (per side) and the bitmap's texture (per key). Uniforms go in the submission's arena.
-- Every late-loop call is Rust's; the guest body never runs for it. A glow Rust cannot plan or place (no host, an unread input, the table, a bitmap that does not decode) draws nothing, `scene_dropped_flare_glow_<cause>`. The body's frame reads (`mark`, `guest_glow`, `same`: its rectangle and weight `0x54` below the entry ESP, the ring count at `+0x20` 0 only when every ring was drawn) stay as the test oracle.
-- A call from anywhere but the late loop runs the guest body.
+- Every late-loop call is Rust's; the guest body never runs for it. A glow Rust cannot plan or place (no host, an unread input, the table, a placed pass the host refuses) is `unimplemented!("flare draw: <cause>")`, as is a call from anywhere but the late loop.
 - Limits: engine vertex shader 10 (`lens_flare`, the view's fans) is read as passing the pixel position through, `v3` to `oT0` and `v9` to `oD0`, and vertex shader 1 as applying the two-row texture matrices the down-sample and the blur load at hardware slot `0x12`; neither program is run. The blur's stages address `BORDER` with a colour the glow does not set; Rust's clamp to the edge, which differs only in the square's outer texels, where the bitmap's alpha is at most 3/255.
-- Counters in `render.scene`: `flare_glow_{calls,cut}` and `scene_dropped_flare_glow_<cause>` (a glow not placed, or placed and not drawn; the second also `Stage::Flares`'s `scene_dropped`).
+- Counters in `render.scene`: `scene_dropped_flare_glow_<cause>` (a glow placed and not drawn; also `Stage::Flares`'s `scene_dropped`).
 
-Tests: `scene-extract` `a_flare_glow_fades_with_view_angle`, `the_composite_rings_grow_and_dim`; `render-bridge` `the_flare_draw_is_the_last_post_pass`, `an_undrawn_glow_counts_scene_dropped_flare_glow`, `a_checked_glow_reads_the_bodys_frame` (the oracle); `native-render` `the_glow_combiners_give_the_hand_worked_values`, `the_quads_place_the_stages_as_the_guest_matrices`, `the_down_sample_is_the_guest_square_times_the_render_scale`.
+Tests: `scene-extract` `a_flare_glow_fades_with_view_angle`, `the_composite_rings_grow_and_dim`; `render-bridge` `the_flare_draw_is_the_last_post_pass`, `an_undrawn_glow_counts_scene_dropped_flare_glow`; `native-render` `the_glow_combiners_give_the_hand_worked_values`, `the_quads_place_the_stages_as_the_guest_matrices`, `the_down_sample_is_the_guest_square_times_the_render_scale`.

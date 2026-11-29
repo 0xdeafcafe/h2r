@@ -564,7 +564,7 @@ const SCENE_LIST_RESULTS: [&str; 12] = [
     "dropped",
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 #[repr(usize)]
 pub enum SceneList {
     ViewObjects,

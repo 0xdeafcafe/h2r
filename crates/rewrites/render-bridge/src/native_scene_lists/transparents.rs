@@ -213,21 +213,14 @@ fn read_key(m: &dyn GuestMemory, address: u32) -> Result<SortKey> {
     })
 }
 
-/// `TRANSPARENT_ORDER_BEGIN`: the order Rust makes, unless the arm
-/// checks this call against the guest's sort or has fallen back
-/// ([`crate::native_transparents::sort`]).
+/// `TRANSPARENT_ORDER_BEGIN`: the order Rust makes. A call from a caller
+/// the sort does not name panics.
 pub(super) fn build(m: &dyn GuestMemory, cpu: &CpuAbi) -> (SceneList, Result<Output>) {
-    use crate::native_transparents::sort::{Decision, Pass, SORT};
-    let built = build_order(m, cpu).map(|(output, order)| {
-        if order.is_empty() {
-            return output;
-        }
-        match SORT.begin(Pass::at(m, cpu.esp), order) {
-            Decision::Cut => output,
-            Decision::Guest => Output { guest: true, ..Output::default() },
-        }
-    });
-    (SceneList::Transparents, built)
+    use crate::native_transparents::sort::Pass;
+    if Pass::at(m, cpu.esp) == Pass::Other {
+        unimplemented!("transparent sort: caller");
+    }
+    (SceneList::Transparents, build_order(m, cpu).map(|(output, _)| output))
 }
 
 /// The order `[0x004b628c]` holds for the live rows.
@@ -361,7 +354,6 @@ mod tests {
     /// plane is in comparator order, and a check of it does not fall back.
     #[test]
     fn blended_order_equals_the_guest_sort() {
-        use crate::native_transparents::sort::{Decision, Pass, Sort};
         let mut m = FlatMemory::new(LIST_END, 0x7000);
         let entries = 0x004b_a000;
         let order = 0x004b_b000;
@@ -407,10 +399,6 @@ mod tests {
                 assert!(!a.after(&b, camera), "{pair:?} out of comparator order");
             }
         }
-        let sort = Sort::new();
-        assert_eq!(sort.begin(Pass::World, indices.clone()), Decision::Guest);
-        sort.ready(guest_order(&m));
-        assert!(!sort.fallen_back());
     }
 
     #[test]
