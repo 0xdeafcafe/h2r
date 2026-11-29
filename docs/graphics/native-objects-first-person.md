@@ -79,6 +79,19 @@ A model still loading can draw on a later frame. An unreadable section
 or palette or unsupported part names its
 cause on the Rust frame.
 
+A view whose pose gather leaves the model count `0x004c1bd4` at 0 counts the
+gate that closed, `first_person_gather_<why>` in `render.scene`
+(`native_first_person::gather_gate`, over the gates of `0x0003d2c0`):
+
+| `<why>` | Gate |
+|---|---|
+| `observer_unit` | the observer record `[0x00510c6c]` selects a unit |
+| `view_unit_word` | `[0x004b72c0]` is not -1 |
+| `no_user` | the view's user `[0x004b9ed8]` is -1 |
+| `camera_kind_<kind>`, `camera_blend` | the user's camera is not the first person's (`0x0023c110`), or its blend is not `[0x0045dbd8]` (`0x00155760` not 0) |
+| `no_player` | the user's player in `[[0x004e8c20] + 0xc]` is -1 |
+| `pose_zero_block_empty`, `pose_zero_block_unit_differs`, `pose_zero_after_block` | `0x00165f16` returned 0: the user's block at `[0x004e9bc8]` holds no unit, another unit than the player's, or the unit the player has |
+
 ## Host
 
 `native_first_person_load` mounts the requested render model. Each

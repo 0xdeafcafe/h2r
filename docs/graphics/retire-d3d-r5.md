@@ -118,6 +118,13 @@ view's clip range instead of clipping it, so a sky past the far plane
 fills the background (and what an alpha-tested surface such as
 mainmenu's water leaves uncovered) rather than leaving the clear colour.
 
+## The sky's steps
+
+`render.scene` counts where the sky's frame stops and what it issues
+(`native_sky::step`): `sky_no_sky`, `sky_rest_pose_held`,
+`sky_no_layer_15_part`, `sky_pipeline_held`, `sky_pushed`, and for each planned
+draw `sky_draw_<depth compare>_zw<depth write>_blend<on>_rgba<channels>_clamp<on>`.
+
 ## The sky's cut
 
 The frame owns the primary sky. Ocean reflection into `Game(0x15)` still

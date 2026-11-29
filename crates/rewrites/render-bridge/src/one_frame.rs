@@ -16,6 +16,11 @@ use hooks::Builder;
 use hooks::render_rows::{self, At, Records};
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 
+/// The HUD's steps for `render.scene` (`hud_<step>`).
+pub fn hud_counters() -> Vec<(String, u64)> {
+    hud::counters()
+}
+
 /// `render_views`' frame counter (`0x004ba034`, incremented at its
 /// entry), which the tick reads.
 pub const FRAME_COUNTER: u32 = 0x004b_a034;
