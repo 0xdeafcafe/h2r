@@ -1,9 +1,282 @@
 //! Flocks (lane 1): the refs `291000` to `292000` and the flocks `292000` to `296000`.
 
+use sim_world::Handle;
+
+use crate::cx::AiCx;
 use crate::entry::{Entry, Port};
+use crate::fp;
+use crate::x;
+
+const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
-pub const PORTS: &[Port] = &[];
+pub const PORTS: &[Port] = &[
+    (0x295600, "flocks::f295600"),
+    (0x295bd0, "flocks::f295bd0"),
+    (0x2959c0, "flocks::f2959c0"),
+];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[];
+
+/// The drifting target a swarm object and a flock keep: `0x1c` bytes, a period and
+/// its counter, the target and the point it left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wander {
+    /// `+0`: ticks in a period.
+    pub period: i16,
+    /// `+2`: ticks into it.
+    pub counter: i16,
+    /// `+4`: where it is heading.
+    pub target: [f32; 3],
+    /// `+0x10`: where it left from.
+    pub prev: [f32; 3],
+}
+
+impl Wander {
+    /// Bytes of the structure.
+    pub const SIZE: usize = 0x1c;
+
+    /// Decodes the structure from its bytes.
+    pub fn from_bytes(b: &[u8; Self::SIZE]) -> Self {
+        let f = |at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        Wander {
+            period: i16::from_le_bytes([b[0], b[1]]),
+            counter: i16::from_le_bytes([b[2], b[3]]),
+            target: [f(4), f(8), f(0xc)],
+            prev: [f(0x10), f(0x14), f(0x18)],
+        }
+    }
+
+    /// The structure's bytes.
+    pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+        let mut b = [0u8; Self::SIZE];
+        b[0..2].copy_from_slice(&self.period.to_le_bytes());
+        b[2..4].copy_from_slice(&self.counter.to_le_bytes());
+        for (i, v) in self.target.iter().enumerate() {
+            b[4 + 4 * i..8 + 4 * i].copy_from_slice(&v.to_le_bytes());
+        }
+        for (i, v) in self.prev.iter().enumerate() {
+            b[0x10 + 4 * i..0x14 + 4 * i].copy_from_slice(&v.to_le_bytes());
+        }
+        b
+    }
+}
+
+/// `295600` (`eax` the wander, `edi` the output, `bl` `flat`; stack `amp`, `lo`, `hi`): one tick of a
+/// drifting target. A new period (when the counter passes the period) leaves from the point it
+/// had reached, draws a target within `+-amp` (its z zero when `flat`) and a period of `lo..hi` seconds
+/// in ticks; the output is the blend of the two by half a cosine.
+pub fn f295600(cx: &mut AiCx, w: &mut Wander, amp: f32, lo: f32, hi: f32, flat: bool) -> [f32; 3] {
+    let x = fp::x87();
+    w.counter = w.counter.wrapping_add(1);
+    if w.counter > w.period {
+        w.prev = w.target;
+        let neg = 0.0f32 - amp;
+        let draw = |cx: &mut AiCx, a: f32, b: f32| f32::from_bits(x.store32(fp::rand_range(&x, cx.rng, a, b)));
+        w.target[0] = draw(cx, neg, amp);
+        w.target[1] = draw(cx, neg, amp);
+        w.target[2] = if flat { 0.0 } else { draw(cx, neg, amp) };
+        let seconds = draw(cx, lo, hi);
+        let rate = i64::from(cx.tick.rate_hz as i16);
+        let scaled = f32::from_bits(x.store32(x.mul(x.int(rate), fp::ld(&x, seconds))));
+        let n = x.fist32(fp::ld(&x, scaled));
+        let ticks = if n < 1 {
+            1
+        } else {
+            let again = rate as i32 as f32 * seconds;
+            x.fist32(fp::ld(&x, again))
+        };
+        w.period = ticks as i16;
+        w.counter = 0;
+    }
+    let s = if w.period > 0 {
+        let t = x.div(x.int(i64::from(w.counter)), x.int(i64::from(w.period as i32)));
+        let t = x.mul(t, x.load32(std::f32::consts::PI.to_bits()));
+        let t = x.cos(t);
+        let t = x.mul(t, x.load32(0.5f32.to_bits()));
+        let t = x.add(t, x.load32(0.5f32.to_bits()));
+        f32::from_bits(x.store32(t))
+    } else {
+        0.0
+    };
+    let k = 1.0f32 - s;
+    let mut out = [0.0f32; 3];
+    out[0] = (w.target[0] - w.prev[0]) * k + w.prev[0];
+    out[1] = k * (w.target[1] - w.prev[1]) + w.prev[1];
+    out[2] = if flat { 0.0 } else { (w.target[2] - w.prev[2]) * k + w.prev[2] };
+    out
+}
+
+/// `295bd0` (`flag` on the stack): picks up to three actors for the command scripts' next
+/// notice: each active actor whose character wants it, that has a unit, scored by how long its
+/// prop has gone unseen; the three best are drawn a countdown of `0.2..1.5` seconds of ticks and
+/// stored in the script globals.
+pub fn f295bd0(cx: &mut AiCx, flag: bool) {
+    let x = fp::x87();
+    const BEST_LOW: f32 = 25.0;
+    const PENALTY: f32 = 24.0;
+    let mut scores = [0.0f32; 3];
+    let mut picked = [NONE; 3];
+    let mut count: u16 = 0;
+    let mut threshold = 0.0f32;
+    let mut it = crate::actors::ActorIter::new(true);
+    while let Some(h) = crate::actors::f1e46c0(cx, &mut it) {
+        let (character, unit, prop_ref) = {
+            let a = cx.actor(h);
+            (a.character(), a.unit(), a.o338())
+        };
+        if character == NONE {
+            continue;
+        }
+        let Some(flags) = cx.tags.character_block_34_flags(character) else {
+            continue;
+        };
+        if flags >> 3 & 1 == 0 {
+            continue;
+        }
+        if unit == NONE {
+            continue;
+        }
+        let mut score = 0.0f32;
+        if prop_ref != NONE {
+            let slot = prop_ref as u16;
+            let Some(r) = cx.ai.prop_refs.handle_at(slot).and_then(|r| cx.ai.prop_refs.get(r)) else {
+                panic!("sim-ai: prop reference slot {slot:#x} is free");
+            };
+            let (kind, unseen) = (r.o24(), r.o28());
+            if BEST_LOW > unseen {
+                let mut extra = 0.0f32;
+                if flag && !(1..=2).contains(&kind) {
+                    extra = PENALTY;
+                }
+                score = (BEST_LOW - unseen) + extra;
+            }
+        }
+        if !(score > threshold) {
+            continue;
+        }
+        // The slot this score takes: the next free one, or the first holding the lowest.
+        let at = if count >= 3 {
+            let Some(i) = (0..3).find(|&i| scores[i] == threshold) else {
+                continue;
+            };
+            i
+        } else {
+            count as usize
+        };
+        picked[at] = h.raw();
+        scores[at] = score;
+        if count < 3 {
+            count += 1;
+        }
+        if count >= 3 {
+            // Retail copies the new score where the lowest should go: a bug the port keeps.
+            threshold = f32::MAX;
+            for s in scores {
+                if threshold > s {
+                    threshold = score;
+                }
+            }
+        }
+    }
+    {
+        let g = &mut cx.ai.script_globals;
+        g.set_countdown([0; 3]);
+        g.set_picked([NONE; 3]);
+    }
+    if (count as i16) <= 0 {
+        return;
+    }
+    let rate = i64::from(cx.tick.rate_hz as i16);
+    let mut countdown = [0i16; 3];
+    let mut out = [NONE; 3];
+    for i in 0..count as usize {
+        let r = fp::rand_real(&x, cx.rng);
+        let r = x.mul(r, x.load32(1.3f32.to_bits()));
+        let r = x.add(r, x.load32(0.2f32.to_bits()));
+        let r = x.mul(r, x.int(rate));
+        let v = f32::from_bits(x.store32(r));
+        countdown[i] = x.fist32(fp::ld(&x, v)) as i16;
+        out[i] = picked[i];
+    }
+    let g = &mut cx.ai.script_globals;
+    g.set_countdown(countdown);
+    g.set_picked(out);
+}
+
+/// `2959c0`: the command scripts' notice state for the tick: the countdowns of the three picked
+/// actors run down and send the actor's unit the notice when one ends; then the mode
+/// (waiting or running) decides, from the scenario's three durations, whether to pick again.
+pub fn f2959c0(cx: &mut AiCx) {
+    let now = cx.tick.tick;
+    let Some(block) = cx.tags.scenario_ai() else {
+        return;
+    };
+    let rate = cx.tick.rate_hz as i16;
+    {
+        let g = &mut cx.ai.script_globals;
+        let t = g.ticks().wrapping_add(1);
+        g.set_ticks(if t > 0x1388 { 0x1388 } else { t });
+    }
+    if cx.ai.script_globals.picked_at() != NONE {
+        let x = fp::x87();
+        let scaled = f32::from(rate) * 10.0;
+        let limit = x.fist32(fp::ld(&x, scaled));
+        let since = now.wrapping_sub(cx.ai.script_globals.picked_at()) as i32;
+        if since > limit {
+            cx.ai.script_globals.set_picked_at(NONE);
+            cx.ai.script_globals.set_waited(0);
+        }
+    }
+    for i in 0..3usize {
+        let mut countdown = cx.ai.script_globals.countdown();
+        if countdown[i] > 0 {
+            countdown[i] -= 1;
+            cx.ai.script_globals.set_countdown(countdown);
+            if countdown[i] == 0 {
+                let picked = cx.ai.script_globals.picked()[i];
+                let unit = cx.actor(Handle::from_raw(picked)).unit();
+                if unit != NONE {
+                    let code = if cx.ai.script_globals.mode() != 0 { 0x11 } else { 0x10 };
+                    x::unit::f114b60(cx, NONE, code, Handle::from_raw(unit), 0xe, 0);
+                }
+            }
+        }
+    }
+    let x = fp::x87();
+    let reset = |cx: &mut AiCx, mode: i16, flag: bool| {
+        f295bd0(cx, flag);
+        let g = &mut cx.ai.script_globals;
+        g.set_mode(mode);
+        g.set_ticks(0);
+        g.set_waited(0);
+        g.set_held(0);
+    };
+    let scale = |seconds: f32| {
+        let v = f32::from(rate) * seconds;
+        x.fist32(fp::ld(&x, v))
+    };
+    match cx.ai.script_globals.mode() {
+        0 => {
+            if cx.ai.script_globals.waited() >= 3 {
+                reset(cx, 1, false);
+            }
+        }
+        1 => {
+            let g = &cx.ai.script_globals;
+            let (ticks, held, flag) = (g.ticks(), g.held(), g.flag_10());
+            if i32::from(ticks) > scale(block.f8)
+                || i32::from(held) > scale(block.f4)
+                || (flag != 0 && i32::from(held) > scale(block.f0))
+            {
+                reset(cx, 0, true);
+            }
+        }
+        _ => {}
+    }
+    if cx.ai.script_globals.flag_10() != 0 {
+        cx.ai.script_globals.set_held(0);
+        cx.ai.script_globals.set_flag_10(0);
+    }
+}

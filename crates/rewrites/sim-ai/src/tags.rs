@@ -38,7 +38,56 @@ pub struct CharBlock3c {
     pub f38: f32,
 }
 
+/// One element of a character's block at tag `+0x68` (stride `0x28`; the block's count is at `+0x64`):
+/// the fields `28f3b0` reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CharBlock68 {
+    /// `+0x14`: a speed.
+    pub f14: f32,
+    /// `+0x18`: the low end of the wander period, seconds.
+    pub f18: f32,
+    /// `+0x1c`: its high end.
+    pub f1c: f32,
+    /// `+0x20`: a speed limit for an actor whose second level is 1 or less.
+    pub f20: f32,
+    /// `+0x24`: a speed limit for any other.
+    pub f24: f32,
+}
+
+/// The scenario's AI block `[[0x4e034c]+0xcc]+0x124`: three durations in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScenarioAi {
+    /// `+0x0`: seconds.
+    pub f0: f32,
+    /// `+0x4`: seconds.
+    pub f4: f32,
+    /// `+0x8`: seconds.
+    pub f8: f32,
+}
+
 impl AiTags {
+    /// The first dword of the first element of `character`'s block at tag `+0x38` (count `+0x34`),
+    /// taken from the nearest tag in its parent chain whose count is above zero. `None` when
+    /// no tag has one, or the block is empty (`295bd0`).
+    pub fn character_block_34_flags(&self, character: u32) -> Option<u32> {
+        let _ = character;
+        gap!("AiTags::character_block_34_flags: the character tag's block at +0x34", 0x295bd0)
+    }
+
+    /// `1e4b50`: the element of the block at tag `+0x68` that `index` names, the first element for
+    /// an index past the end, from the nearest tag in the parent chain whose count (`+0x64`) is
+    /// above zero. `None` when no tag has one.
+    pub fn character_block_68(&self, character: u32, index: i16) -> Option<CharBlock68> {
+        let _ = (character, index);
+        gap!("AiTags::character_block_68: the character tag's block at +0x68", 0x1e4b50)
+    }
+
+    /// The scenario's AI block, `None` when the scenario has none (`2959c0`: the counts at
+    /// `+0xc8` and `+0x120` are not above zero).
+    pub fn scenario_ai(&self) -> Option<ScenarioAi> {
+        gap!("AiTags::scenario_ai: the scenario's AI block", 0x2959c0)
+    }
+
     /// The element of `character`'s weapon block whose `+8` is `weapon_definition`,
     /// walking `character`'s parents (`+8` of the tag) as `1e5280` does. `None`
     /// when no tag in the chain has it.
