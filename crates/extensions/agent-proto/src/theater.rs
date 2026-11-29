@@ -36,6 +36,25 @@ pub const STEP: &str = "theater.step";
 pub const KEYFRAMES: &str = "theater.keyframes";
 pub const VERIFY: &str = "theater.verify";
 pub const STATUS: &str = "theater.status";
+/// The state track Theater plays: a film file's, or the game being
+/// recorded's (`theater.state_track`). Answered by the game agent itself,
+/// not forwarded to a film player, so it is not in [`METHODS`].
+pub const STATE_TRACK: &str = "theater.state_track";
+
+/// `theater.state_track`'s parameters. With `path`, the film file's track
+/// at `tick` (the track's first when omitted); without, the recording in
+/// progress.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StateTrack {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<u32>,
+    /// Every object, player, event and start of the frame, whole.
+    #[serde(default)]
+    pub detail: bool,
+}
 /// Watch a film in the running game: queue its options as the next game
 /// (`theater.watch`).
 pub const WATCH: &str = "theater.watch";

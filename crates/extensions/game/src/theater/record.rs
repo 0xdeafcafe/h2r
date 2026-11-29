@@ -23,6 +23,16 @@ pub(super) struct GameFiles {
     /// is the session's `base + n`. `None` until the first update; a named
     /// recording, open from boot, has zero.
     pub(super) base: Option<u64>,
+    /// The state track Theater plays (`film::state`): the open block, and
+    /// the capture that reads each tick's frame (`theater_state::capture`).
+    pub(super) state: film::state::BlockEncoder,
+    pub(super) capture: theater_state::capture::Capture,
+    /// Why this game's state track stopped, once it has.
+    pub(super) state_stopped: Option<String>,
+    /// State frames taken, held ticks among them, and blocks written.
+    pub(super) state_frames: u64,
+    pub(super) state_held: u64,
+    pub(super) state_blocks: u64,
 }
 
 fn private_new(path: &std::path::Path) -> Result<File> {
@@ -72,7 +82,70 @@ impl GameFiles {
             film,
             track: film::blam::TrackWriter::default().without_inputs(),
             base,
+            state: film::state::BlockEncoder::new(),
+            capture: theater_state::capture::Capture::new(),
+            state_stopped: None,
+            state_frames: 0,
+            state_held: 0,
+            state_blocks: 0,
         })
+    }
+
+    /// The state frame of game tick `tick`, read at tick end through
+    /// sim-state's views and the world's effects and sound tables
+    /// (`theater_state::capture`). A tick the views cannot read holds the
+    /// frame before (`BlockEncoder::push_held`). A block that cannot be
+    /// written stops this game's state track there, with the reason logged;
+    /// the input ticks go on.
+    pub(super) fn record_state(&mut self, guest: &runtime::Guest, tick: u64) {
+        if self.state_stopped.is_some() {
+            return;
+        }
+        let written = (|| -> Result<()> {
+            let tick = u32::try_from(tick).context("film tick past 32 bits")?;
+            if self.state.is_full() {
+                self.flush_state()?;
+            }
+            let m: &dyn guest_layout::GuestMemory = guest;
+            let capture = &mut self.capture;
+            let frame = sim_bridge::world::with_players(|players| {
+                let effects = sim_bridge::world::effects();
+                let effects = effects.lock().unwrap_or_else(|e| e.into_inner());
+                let sounds = sim_bridge::sim_sound::entries::lock(&sim_bridge::sim_sound::entries::SHARED);
+                sim_state::events(|events| {
+                    let tables = theater_state::capture::Tables {
+                        players,
+                        events,
+                        effects: Some(&*effects),
+                        sounds: Some(&sounds.sounds),
+                    };
+                    capture.frame(m, tick, &tables)
+                })
+            });
+            match frame {
+                Ok(frame) => self.state.push(&frame)?,
+                Err(fault) => {
+                    logging::debug!(target: "theater", "tick {tick} holds the state before: {fault:?}");
+                    self.state.push_held(tick)?;
+                    self.state_held += 1;
+                }
+            }
+            self.state_frames += 1;
+            Ok(())
+        })();
+        if let Err(error) = written {
+            logging::warn!(target: "theater", "this game's state track ends at tick {tick}: {error:#}");
+            self.state_stopped = Some(format!("{error:#}"));
+        }
+    }
+
+    /// Write the open state block into the film file.
+    pub(super) fn flush_state(&mut self) -> Result<()> {
+        if let Some(raw) = self.state.finish() {
+            self.film.state_block(&raw)?;
+            self.state_blocks += 1;
+        }
+        Ok(())
     }
 
     /// Close and delete both files: a game with no film.
@@ -191,6 +264,11 @@ impl Recording {
             if files.track.ticks() > 0 || tape.is_none() {
                 files.track.closing_events(events)?;
                 files.track.append_to_last(records)?;
+            }
+            // The open state block goes in before the tape, which ends the
+            // film's blocks.
+            if files.state_stopped.is_none() {
+                files.flush_state()?;
             }
             if let Some(tape) = &tape {
                 files.film.tape(tape)?;
@@ -353,6 +431,9 @@ impl Recording {
             }
             if tick.is_multiple_of(CHECKPOINT_TICKS) {
                 out.checkpoint()?;
+            }
+            if !cut {
+                game.record_state(guest, tick);
             }
         }
         let match_start = self.meta.descriptor().match_start_tick;

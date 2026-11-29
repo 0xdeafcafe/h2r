@@ -864,3 +864,68 @@ fn a_client_film_is_not_shared() {
     let error = share_copy(&path, Cursor::new(Vec::new())).unwrap_err().to_string();
     assert!(error.contains("client film is not shared"), "{error}");
 }
+
+/// A state frame for `tick`: one object walking along x.
+fn state_frame(tick: u32) -> crate::state::Frame {
+    let mut o = crate::state::Object::new(0xe0ff_0001);
+    o.tag = 0xe100_0042;
+    o.transform.position = [tick as f32 * 0.1, 0.0, 0.0];
+    o.transform.forward = [1.0, 0.0, 0.0];
+    o.transform.up = [0.0, 0.0, 1.0];
+    o.transform.scale = 1.0;
+    crate::state::Frame { tick, objects: vec![o], ..Default::default() }
+}
+
+fn film_with_state(ticks: u32) -> Vec<u8> {
+    let mut w = FilmWriter::new(Cursor::new(Vec::new()), &seed(), 30).unwrap();
+    let mut state = crate::state::BlockEncoder::new();
+    for tick in 1..=ticks {
+        w.push_tick(TICK_DIGEST, u64::from(tick) * 77, &seats(u64::from(tick))).unwrap();
+        if state.is_full() {
+            w.state_block(&state.finish().unwrap()).unwrap();
+        }
+        state.push(&state_frame(tick)).unwrap();
+    }
+    if let Some(raw) = state.finish() {
+        w.state_block(&raw).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_film_file_keeps_its_state_track_in_blocks_a_seek_finds() {
+    let bytes = film_with_state(400);
+    let mut r = FilmReader::open(Cursor::new(&bytes)).unwrap();
+    assert!(r.flags & FLAG_STATE != 0);
+    let blocks: Vec<(u32, u32)> = r.state_blocks.iter().map(|b| (b.first, b.count)).collect();
+    assert_eq!(blocks, [(1, 150), (151, 150), (301, 100)]);
+    let block = r.state_block_at(222).unwrap();
+    assert_eq!(block.first, 151);
+    let frames = r.read_state(&block).unwrap();
+    assert_eq!(frames[222 - 151], state_frame(222).quantised());
+    assert!(r.state_block_at(401).is_none() && r.state_block_at(0).is_none());
+    // The input ticks are unchanged beside it.
+    assert_eq!(r.length_ticks, 400);
+}
+
+#[test]
+fn a_state_block_must_follow_the_one_before() {
+    let mut w = FilmWriter::new(Cursor::new(Vec::new()), &seed(), 30).unwrap();
+    let mut state = crate::state::BlockEncoder::new();
+    state.push(&state_frame(1)).unwrap();
+    w.state_block(&state.finish().unwrap()).unwrap();
+    state.push(&state_frame(5)).unwrap();
+    assert!(w.state_block(&state.finish().unwrap()).is_err());
+}
+
+#[test]
+fn a_shared_copy_keeps_the_state_track() {
+    let dir = Temp::new();
+    let path = dir.0.join("state.h2film");
+    fs::write(&path, film_with_state(200)).unwrap();
+    let copy = share_copy(&path, Cursor::new(Vec::new())).unwrap().into_inner();
+    let mut r = FilmReader::open(Cursor::new(&copy)).unwrap();
+    assert_eq!(r.state_blocks.len(), 2);
+    let block = r.state_blocks[1];
+    assert_eq!(r.read_state(&block).unwrap()[49], state_frame(200).quantised());
+}
