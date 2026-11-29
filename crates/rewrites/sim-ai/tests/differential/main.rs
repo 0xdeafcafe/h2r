@@ -18,6 +18,7 @@ mod dialogue;
 mod firing_positions;
 mod flocks;
 mod friendly;
+mod oracle;
 mod notices;
 mod orders;
 mod path;

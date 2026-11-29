@@ -25,7 +25,8 @@ pub async fn f10e9f0(cx: &mut AiCx<'_>, unit: u32, level: f32, scale: f32, count
     args.regs[Reg::Esi as usize] = count;
     args.stack[0] = scale.to_bits();
     args.xmm0 = level.to_bits();
-    cx.host.callout(0x10e9f0, &mut args).await;
+    let st = super::Stores { ai: &mut *cx.ai, objects: &mut *cx.objects, rng: &mut *cx.rng };
+    cx.host.callout(0x10e9f0, &mut args, st).await;
 }
 
 /// `118e80` (`eax` a unit, `esi` a pointer to three floats, written): the unit's position vector.
@@ -96,4 +97,12 @@ pub async fn fe6900(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 8]) -> bool 
     let r = call_mem(cx, 0xe6900, &[(Reg::Eax, unit)], &[], &mut mem).await;
     block.copy_from_slice(&mem[0].expect("the block comes back").words[..8]);
     r.eax as u8 != 0
+}
+
+/// `118e10` (`eax` a unit, `esi` a pointer to three floats, written): the unit's eye position: the
+/// marker `b8d30` finds, else the object's own `+0x30`.
+pub async fn f118e10(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
+    call_mem(cx, 0x118e10, &[(Reg::Eax, unit)], &[], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
 }

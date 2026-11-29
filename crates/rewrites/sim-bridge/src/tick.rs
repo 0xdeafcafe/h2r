@@ -180,6 +180,7 @@ impl sim_tick::Seam for WorldSeam {
         if row.entry == sim_tick::RECORD_BUILD {
             crate::world::import_stores(crate::world::TICK_ENTRY, world, &*m)?;
         }
+        engine::ai_update::row::enter(row, world, &*m)?;
         engine::players_seam::enter(row, record, world, m)
     }
 
@@ -190,6 +191,7 @@ impl sim_tick::Seam for WorldSeam {
         m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
         engine::players_seam::leave(row, world, m)?;
+        engine::ai_update::row::leave(row, world, m)?;
         if row.entry == engine::players_phases::FIRST_PERSON {
             world.get_mut::<sim_players::PlayersState>().capture_first_person(&*m)?;
         }
@@ -272,6 +274,7 @@ pub const BODIES: sim_tick::Bodies = sim_tick::Bodies::ALL;
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_tick", sim_tick::GUEST_CALLS),
     ("engine::ai_update", engine::ai_update::GUEST_CALLS),
+    ("engine::ai_update::callees", engine::ai_update::callees::ADDRESSES),
     ("engine::effects_seam", engine::effects_seam::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
     ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),

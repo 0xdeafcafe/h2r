@@ -370,8 +370,15 @@ pub const SYSTEMS: &[System] = &[
     ),
     // A World row, crate::players_seam::rows; its system is sim_players::input_random.
     world(0x0013_8db0, "input_random", set(&[S::Input]), set(&[S::Rng]), crate::players_seam::rows::RANDOM),
-    // The AI update, crate::ai_update; its seven systems stay guest.
-    rust(0x001c_83c0, "ai", set(&[S::Objects, S::Players, S::Scripts]), set(&[S::Ai, S::Objects])),
+    // The AI update, a World row (crate::ai_update::row): sim_ai::update::ai_update over the
+    // AI store; the systems and callees sim-ai has not ported are the row's declared callees.
+    world(
+        0x001c_83c0,
+        "ai",
+        set(&[S::Objects, S::Players, S::Game]),
+        set(&[S::Ai, S::Objects, S::Rng]),
+        crate::ai_update::row::ROW,
+    ),
     // crate::tick_phases::recording_playback.
     rust(0x001f_b510, "pool_walk_4f5724", EVERY, EVERY),
     // crate::tick_phases::sound_history.

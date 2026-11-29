@@ -75,6 +75,28 @@ impl AiCx<'_> {
         self.ai.actors.get_mut(a).expect("a handle just read is live")
     }
 
+    /// Reads the block at the guest pointer `addr` (a pointer argument), through the host.
+    pub fn mem_read(&mut self, addr: u32, out: &mut [u8]) {
+        self.host.read_mem(addr, out);
+    }
+
+    /// Writes `bytes` at the guest pointer `addr`, through the host.
+    pub fn mem_write(&mut self, addr: u32, bytes: &[u8]) {
+        self.host.write_mem(addr, bytes);
+    }
+
+    /// The word at the guest pointer `addr`.
+    pub fn mem_u32(&mut self, addr: u32) -> u32 {
+        let mut b = [0u8; 4];
+        self.host.read_mem(addr, &mut b);
+        u32::from_le_bytes(b)
+    }
+
+    /// Stores the word `v` at the guest pointer `addr`.
+    pub fn set_mem_u32(&mut self, addr: u32, v: u32) {
+        self.host.write_mem(addr, &v.to_le_bytes());
+    }
+
     /// `[0x4e6948]+8`: the game engine's mode word, which the AI compares with 1 and 2.
     pub fn engine_mode(&self) -> u32 {
         match self.game.inputs.engine {

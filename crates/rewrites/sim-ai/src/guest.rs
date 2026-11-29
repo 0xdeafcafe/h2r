@@ -1,0 +1,561 @@
+//! The `Ai` store and the guest's AI arrays (docs/engine/ai-port-plan.md, "The store";
+//! docs/engine/sim-world.md, "The phase stores"): [`Ai::import`] reads every array and block the
+//! guest holds, [`Ai::scatter`] writes what the Rust side changed back, for the guest functions
+//! that remain.
+//!
+//! | Part | Import | Scatter |
+//! |---|---|---|
+//! | A datum array (actors, props, ..., vocalisations) | the whole array up to its high water, with its allocation state (`next_salt`, `free_scan_start`) | the dirty slots, their salts and bitmap bits, then the header words |
+//! | A block (globals, player slots, dialogue, ..., script globals, the swarm spawners) | the block's bytes | the block's bytes |
+//! | The command script context words | four words | four words |
+//! | `[0x46fc80]`, `[0x4f5768]` | the words | the words |
+//! | `[0x4f55e0]`, `[0x4f55e5]`, `[0x4686c4]` | the bytes and the word (set outside the AI) | none |
+//! | The flock tables (`0x5044d8` to `0x5047f4`) | the floats the guest's init built | none |
+//!
+//! Not mirrored: the sight cache (`[0x557c6c]`, a `13e1a0` cache the AI never reads typed) and the
+//! recorded animation (`[0x4f5724]`, `sim_players::screen::Playbacks`). They stay the guest's.
+//!
+//! A pointer global that is zero is an array or block the guest has not made (no map loaded): the
+//! import leaves the Rust side empty and the scatter writes nothing there.
+
+use std::any::Any;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+
+use guest_layout::{DatumArray, Fault, Mem, MemMut, Off, RecordImage};
+use sim_world::{Pool, Reader, Record, RestoreError, Store, Writer, kind};
+
+use crate::flocks::FlockTables;
+use crate::records::*;
+use crate::store::{Ai, name};
+use crate::tags::AiTags;
+
+/// Why a guest array could not be read in.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ImportError {
+    Fault(Fault),
+    /// An array's own state disagrees with itself, or its element is not the record's size.
+    Corrupt { array: &'static str, what: &'static str },
+}
+
+impl From<Fault> for ImportError {
+    fn from(f: Fault) -> Self {
+        ImportError::Fault(f)
+    }
+}
+
+/// The section's version.
+pub const VERSION: u16 = 1;
+
+/// The pointer globals of the arrays.
+pub mod at {
+    pub const GLOBALS: u32 = 0x004f_55d0;
+    pub const PLAYER_SLOTS: u32 = 0x004f_55cc;
+    pub const ACTORS: u32 = 0x004f_55f0;
+    pub const PROPS: u32 = 0x0050_241c;
+    pub const PROP_REFS: u32 = 0x0050_2418;
+    pub const TRACKS: u32 = 0x0050_2414;
+    pub const CLUMPS: u32 = 0x0050_2420;
+    pub const JOINTS: u32 = 0x0050_2424;
+    pub const FIRING_SETS: u32 = 0x0051_eca4;
+    pub const SQUADS: u32 = 0x0051_e9d8;
+    pub const SQUAD_GROUPS: u32 = 0x0051_e9dc;
+    pub const SWARMS: u32 = 0x0050_44c8;
+    pub const SWARM_SPAWNERS: u32 = 0x0050_44c4;
+    pub const FLOCKS: u32 = 0x0051_ecb4;
+    pub const COMMAND_SCRIPTS: u32 = 0x0050_2408;
+    pub const CS_RECORDS: u32 = 0x0050_2404;
+    pub const VOCALISATIONS: u32 = 0x004f_9398;
+    pub const DIALOGUE: u32 = 0x004f_939c;
+    pub const PATH_REFS: u32 = 0x004f_93a0;
+    pub const SWARM_GLOBALS: u32 = 0x0050_44cc;
+    pub const FLOCK_GLOBALS: u32 = 0x0050_44d0;
+    pub const SCRIPT_GLOBALS: u32 = 0x0050_47f4;
+    /// The command script context words, in `CsContext` order (the words themselves, not pointers).
+    pub const CS_CONTEXT: [u32; 4] = [0x0050_240c, 0x0050_2410, 0x0050_2428, 0x0050_242c];
+    pub const BYTE_4F55E0: u32 = 0x004f_55e0;
+    pub const BYTE_4F55E5: u32 = 0x004f_55e5;
+    pub const WORD_4686C4: u32 = 0x0046_86c4;
+    pub const CURRENT_ACTOR: u32 = 0x0046_fc80;
+    pub const WORD_4F5768: u32 = 0x004f_5768;
+    /// The flock direction tables, contiguous.
+    pub const FLOCK_TABLES: u32 = 0x0050_44d8;
+}
+
+/// Bytes of the flock tables (`0x5044d8` to `0x5047f4`).
+const FLOCK_TABLE_BYTES: usize = (16 + 9) * 7 * 4 + 8 * 3 * 4;
+
+fn global<M: Mem + ?Sized>(m: &M, at: u32) -> Result<u32, Fault> {
+    Off::<u32>::new(0).read(m, at)
+}
+
+/// The array `at` names, read in: `None` while the guest has not made it.
+fn import_pool<T: RecordImage, M: Mem + ?Sized>(
+    m: &M,
+    array_name: &'static str,
+    at: u32,
+) -> Result<Option<Pool<T>>, ImportError> {
+    let addr = global(m, at)?;
+    if addr == 0 {
+        return Ok(None);
+    }
+    let corrupt = |what| ImportError::Corrupt { array: array_name, what };
+    let array = DatumArray::at(addr);
+    let capacity = array.maximum_count(m)?.max(0) as u32;
+    let high = array.high_water(m)?.max(0) as u32;
+    let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
+    let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
+    let stride = T::SIZE as u32;
+    if array.element_size(m)? as u32 != stride {
+        return Err(corrupt("element size is not the record's"));
+    }
+    let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
+    let mut elements = vec![0u8; (high * stride) as usize];
+    let mut words = vec![0u8; (high.div_ceil(32) * 4) as usize];
+    if high > 0 {
+        m.read_bytes(data, &mut elements)?;
+        m.read_bytes(bitmap, &mut words)?;
+    }
+    let mut parts = Vec::with_capacity(high as usize);
+    for slot in 0..high {
+        let element = &elements[(slot * stride) as usize..][..stride as usize];
+        let salt = u16::from_le_bytes([element[0], element[1]]);
+        let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().expect("four bytes"));
+        if salt == 0 || word & (1 << (slot & 31)) == 0 {
+            parts.push((0, None));
+        } else {
+            parts.push((salt, Some(T::from_retail(element))));
+        }
+    }
+    Pool::from_parts(capacity, next_salt, scan, parts).map(Some).map_err(corrupt)
+}
+
+/// The dirty slots of `pool` into the guest's array at `at`, then the header words; the pool is
+/// clean after. A pool whose array the guest has not made is left as it is.
+fn scatter_pool<T: RecordImage + Record, M: MemMut + ?Sized>(m: &mut M, at: u32, pool: &Pool<T>) -> Result<(), Fault> {
+    let dirty = pool.dirty_slots();
+    if dirty.is_empty() {
+        return Ok(());
+    }
+    let addr = global(&*m, at)?;
+    if addr == 0 {
+        pool.clear_dirty();
+        return Ok(());
+    }
+    let array = DatumArray::at(addr);
+    let (data, bitmap) = (array.data(&*m)?, array.bitmap(&*m)?);
+    let stride = T::SIZE as u32;
+    for slot in dirty {
+        let slot = u32::from(slot);
+        let element = data.wrapping_add(slot * stride);
+        let word_at = bitmap.wrapping_add((slot >> 5) * 4);
+        let mut word = Off::<u32>::new(0).read(&*m, word_at)?;
+        match pool.handle_at(slot as u16).and_then(|h| pool.get(h).map(|r| (h, r))) {
+            Some((h, record)) => {
+                let mut bytes = record.to_retail();
+                bytes[..2].copy_from_slice(&h.salt().to_le_bytes());
+                m.write_bytes(element, &bytes)?;
+                word |= 1 << (slot & 31);
+            }
+            None => {
+                m.write_bytes(element, &[0, 0])?;
+                word &= !(1 << (slot & 31));
+            }
+        }
+        m.write_bytes(word_at, &word.to_le_bytes())?;
+    }
+    let put = |m: &mut M, off: u32, v: &[u8]| m.write_bytes(addr.wrapping_add(off), v);
+    put(m, 0x34, &(pool.free_scan_start() as i32).to_le_bytes())?;
+    put(m, 0x38, &(pool.high_water() as i32).to_le_bytes())?;
+    put(m, 0x3c, &(pool.len() as i32).to_le_bytes())?;
+    put(m, 0x40, &pool.next_salt().to_le_bytes())?;
+    pool.clear_dirty();
+    Ok(())
+}
+
+/// The block the pointer global `at` names, read in: `None` while the guest has not made it.
+fn import_block<T: RecordImage, M: Mem + ?Sized>(m: &M, at: u32) -> Result<Option<T>, Fault> {
+    let addr = global(m, at)?;
+    if addr == 0 {
+        return Ok(None);
+    }
+    let mut bytes = vec![0u8; T::SIZE];
+    m.read_bytes(addr, &mut bytes)?;
+    Ok(Some(T::from_retail(&bytes)))
+}
+
+fn scatter_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, at: u32, block: &T) -> Result<(), Fault> {
+    let addr = global(&*m, at)?;
+    if addr == 0 {
+        return Ok(());
+    }
+    m.write_bytes(addr, &block.to_retail())
+}
+
+fn f32_at(bytes: &[u8], i: usize) -> f32 {
+    f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().expect("four bytes"))
+}
+
+fn tables_from(bytes: &[u8]) -> FlockTables {
+    let mut t = FlockTables::default();
+    let mut i = 0;
+    for ring in &mut t.rings {
+        for v in ring.iter_mut() {
+            *v = f32_at(bytes, i);
+            i += 1;
+        }
+    }
+    for c in &mut t.circle {
+        for v in c.iter_mut() {
+            *v = f32_at(bytes, i);
+            i += 1;
+        }
+    }
+    for fan in &mut t.fans {
+        for v in fan.iter_mut() {
+            *v = f32_at(bytes, i);
+            i += 1;
+        }
+    }
+    t
+}
+
+/// Bytes from `heap`, 16-aligned; `heap` moves past them.
+fn bump(heap: &mut u32, len: u32) -> u32 {
+    let at = heap.next_multiple_of(16);
+    *heap = at + len;
+    at
+}
+
+fn put_u32<M: MemMut + ?Sized>(m: &mut M, at: u32, v: u32) -> Result<(), Fault> {
+    m.write_bytes(at, &v.to_le_bytes())
+}
+
+/// Makes the guest array `pool` stands for at `heap` and points the global `at` at it: the header
+/// words `datum_new` leaves, empty.
+fn lay_pool<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, heap: &mut u32, at: u32, pool: &Pool<T>) -> Result<(), Fault> {
+    let cap = pool.capacity();
+    let header = bump(heap, 0x4c);
+    let data = bump(heap, cap * T::SIZE as u32);
+    let bitmap = bump(heap, cap.div_ceil(32) * 4);
+    put_u32(m, header + 0x20, cap)?;
+    put_u32(m, header + 0x24, T::SIZE as u32)?;
+    put_u32(m, header + 0x2c, 0x6440_7440)?;
+    put_u32(m, header + 0x34, 0)?;
+    put_u32(m, header + 0x38, 0)?;
+    put_u32(m, header + 0x3c, 0)?;
+    m.write_bytes(header + 0x40, &pool.next_salt().to_le_bytes())?;
+    put_u32(m, header + 0x44, data)?;
+    put_u32(m, header + 0x48, bitmap)?;
+    put_u32(m, at, header)
+}
+
+fn lay_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, heap: &mut u32, at: u32) -> Result<(), Fault> {
+    let block = bump(heap, T::SIZE as u32);
+    put_u32(m, at, block)
+}
+
+impl Ai {
+    /// Makes every array and block the guest's allocators make, empty, from `heap` upward, and
+    /// points the globals at them: the memory a harness scatters a seeded store into
+    /// (`tests/differential/lifted.rs`). The caller maps the memory and calls
+    /// [`Self::mark_all_dirty`] before the scatter.
+    pub fn lay_out<M: MemMut + ?Sized>(&self, m: &mut M, heap: &mut u32) -> Result<(), Fault> {
+        lay_pool(m, heap, at::ACTORS, &self.actors)?;
+        lay_pool(m, heap, at::PROPS, &self.props)?;
+        lay_pool(m, heap, at::PROP_REFS, &self.prop_refs)?;
+        lay_pool(m, heap, at::TRACKS, &self.tracks)?;
+        lay_pool(m, heap, at::CLUMPS, &self.clumps)?;
+        lay_pool(m, heap, at::JOINTS, &self.joints)?;
+        lay_pool(m, heap, at::FIRING_SETS, &self.firing_sets)?;
+        lay_pool(m, heap, at::SQUADS, &self.squads)?;
+        lay_pool(m, heap, at::SQUAD_GROUPS, &self.squad_groups)?;
+        lay_pool(m, heap, at::SWARMS, &self.swarms)?;
+        lay_pool(m, heap, at::FLOCKS, &self.flocks)?;
+        lay_pool(m, heap, at::COMMAND_SCRIPTS, &self.command_scripts)?;
+        lay_pool(m, heap, at::CS_RECORDS, &self.cs_records)?;
+        lay_pool(m, heap, at::VOCALISATIONS, &self.vocalisations)?;
+        lay_block::<AiGlobals, M>(m, heap, at::GLOBALS)?;
+        lay_block::<PlayerSlots, M>(m, heap, at::PLAYER_SLOTS)?;
+        lay_block::<DialogueGlobals, M>(m, heap, at::DIALOGUE)?;
+        lay_block::<PathRefs, M>(m, heap, at::PATH_REFS)?;
+        lay_block::<SwarmGlobals, M>(m, heap, at::SWARM_GLOBALS)?;
+        lay_block::<FlockGlobals, M>(m, heap, at::FLOCK_GLOBALS)?;
+        lay_block::<ScriptGlobals, M>(m, heap, at::SCRIPT_GLOBALS)?;
+        let spawners = bump(heap, (self.swarm_spawners.len() * SwarmSpawner::SIZE) as u32);
+        put_u32(m, at::SWARM_SPAWNERS, spawners)
+    }
+
+    /// Reads every array and block the guest holds into the store, replacing what the Rust side
+    /// holds: the guest's writers are authoritative until a port owns them. A part the guest has
+    /// not made keeps its empty form.
+    pub fn import<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(), ImportError> {
+        macro_rules! pool {
+            ($field:ident, $name:literal, $seed:expr, $at:expr) => {
+                self.$field = match import_pool(m, $name, $at)? {
+                    Some(p) => p,
+                    None => Pool::new(self.$field.capacity(), $seed),
+                };
+            };
+        }
+        macro_rules! block {
+            ($field:ident, $at:expr) => {
+                self.$field = import_block(m, $at)?.unwrap_or_default();
+            };
+        }
+        block!(globals, at::GLOBALS);
+        block!(player_slots, at::PLAYER_SLOTS);
+        pool!(actors, "actors", name::ACTOR, at::ACTORS);
+        pool!(props, "props", name::PROP, at::PROPS);
+        pool!(prop_refs, "prop references", name::PROP, at::PROP_REFS);
+        pool!(tracks, "tracks", name::TRACK, at::TRACKS);
+        pool!(clumps, "clumps", name::CLUMP, at::CLUMPS);
+        pool!(joints, "joints", name::JOINT, at::JOINTS);
+        pool!(firing_sets, "firing sets", name::FIRING_SET, at::FIRING_SETS);
+        pool!(squads, "squads", name::SQUAD, at::SQUADS);
+        pool!(squad_groups, "squad groups", name::SQUAD, at::SQUAD_GROUPS);
+        pool!(swarms, "swarms", name::SWARM, at::SWARMS);
+        pool!(flocks, "flocks", name::FLOCK, at::FLOCKS);
+        pool!(command_scripts, "command scripts", name::COMMAND_SCRIPT, at::COMMAND_SCRIPTS);
+        pool!(cs_records, "command script records", name::JOINT, at::CS_RECORDS);
+        pool!(vocalisations, "vocalisations", name::VOCALISATION, at::VOCALISATIONS);
+        block!(dialogue, at::DIALOGUE);
+        block!(path_refs, at::PATH_REFS);
+        block!(swarm_globals, at::SWARM_GLOBALS);
+        block!(flock_globals, at::FLOCK_GLOBALS);
+        block!(script_globals, at::SCRIPT_GLOBALS);
+        // The spawners: five records in one block.
+        let spawners = global(m, at::SWARM_SPAWNERS)?;
+        if spawners != 0 {
+            for (i, s) in self.swarm_spawners.iter_mut().enumerate() {
+                let mut bytes = vec![0u8; SwarmSpawner::SIZE];
+                m.read_bytes(spawners.wrapping_add((i * SwarmSpawner::SIZE) as u32), &mut bytes)?;
+                *s = SwarmSpawner::from_retail(&bytes);
+            }
+        }
+        let mut words = [0u8; 16];
+        for (i, a) in at::CS_CONTEXT.iter().enumerate() {
+            m.read_bytes(*a, &mut words[i * 4..i * 4 + 4])?;
+        }
+        self.cs_context = CsContext::from_retail(&words);
+        self.byte_4f55e0 = Off::<u8>::new(0).read(m, at::BYTE_4F55E0)?;
+        self.byte_4f55e5 = Off::<u8>::new(0).read(m, at::BYTE_4F55E5)?;
+        self.word_4686c4 = Off::<i16>::new(0).read(m, at::WORD_4686C4)?;
+        self.current_actor = global(m, at::CURRENT_ACTOR)?;
+        self.word_4f5768 = Off::<i16>::new(0).read(m, at::WORD_4F5768)?;
+        let mut tables = vec![0u8; FLOCK_TABLE_BYTES];
+        m.read_bytes(at::FLOCK_TABLES, &mut tables)?;
+        self.flock_tables = tables_from(&tables);
+        Ok(())
+    }
+
+    /// Writes what the Rust side changed into the guest: the dirty slots of each array with its
+    /// header words, and every block and word the AI writes.
+    pub fn scatter<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
+        scatter_pool(m, at::ACTORS, &self.actors)?;
+        scatter_pool(m, at::PROPS, &self.props)?;
+        scatter_pool(m, at::PROP_REFS, &self.prop_refs)?;
+        scatter_pool(m, at::TRACKS, &self.tracks)?;
+        scatter_pool(m, at::CLUMPS, &self.clumps)?;
+        scatter_pool(m, at::JOINTS, &self.joints)?;
+        scatter_pool(m, at::FIRING_SETS, &self.firing_sets)?;
+        scatter_pool(m, at::SQUADS, &self.squads)?;
+        scatter_pool(m, at::SQUAD_GROUPS, &self.squad_groups)?;
+        scatter_pool(m, at::SWARMS, &self.swarms)?;
+        scatter_pool(m, at::FLOCKS, &self.flocks)?;
+        scatter_pool(m, at::COMMAND_SCRIPTS, &self.command_scripts)?;
+        scatter_pool(m, at::CS_RECORDS, &self.cs_records)?;
+        scatter_pool(m, at::VOCALISATIONS, &self.vocalisations)?;
+        scatter_block(m, at::GLOBALS, &self.globals)?;
+        scatter_block(m, at::PLAYER_SLOTS, &self.player_slots)?;
+        scatter_block(m, at::DIALOGUE, &self.dialogue)?;
+        scatter_block(m, at::PATH_REFS, &self.path_refs)?;
+        scatter_block(m, at::SWARM_GLOBALS, &self.swarm_globals)?;
+        scatter_block(m, at::FLOCK_GLOBALS, &self.flock_globals)?;
+        scatter_block(m, at::SCRIPT_GLOBALS, &self.script_globals)?;
+        let spawners = global(&*m, at::SWARM_SPAWNERS)?;
+        if spawners != 0 {
+            for (i, s) in self.swarm_spawners.iter().enumerate() {
+                m.write_bytes(spawners.wrapping_add((i * SwarmSpawner::SIZE) as u32), &s.to_retail())?;
+            }
+        }
+        let words = self.cs_context.to_retail();
+        for (i, a) in at::CS_CONTEXT.iter().enumerate() {
+            m.write_bytes(*a, &words[i * 4..i * 4 + 4])?;
+        }
+        m.write_bytes(at::CURRENT_ACTOR, &self.current_actor.to_le_bytes())?;
+        m.write_bytes(at::WORD_4F5768, &self.word_4f5768.to_le_bytes())?;
+        Ok(())
+    }
+
+    /// Whether any array holds a slot the guest has not seen.
+    pub fn is_dirty(&self) -> bool {
+        self.actors.is_dirty()
+            || self.props.is_dirty()
+            || self.prop_refs.is_dirty()
+            || self.tracks.is_dirty()
+            || self.clumps.is_dirty()
+            || self.joints.is_dirty()
+            || self.firing_sets.is_dirty()
+            || self.squads.is_dirty()
+            || self.squad_groups.is_dirty()
+            || self.swarms.is_dirty()
+            || self.flocks.is_dirty()
+            || self.command_scripts.is_dirty()
+            || self.cs_records.is_dirty()
+            || self.vocalisations.is_dirty()
+    }
+
+    /// The section's canonical bytes: each pool (length-prefixed), then each block and word.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Writer::new();
+        macro_rules! pool {
+            ($($p:ident),*) => {$({
+                let b = self.$p.encode();
+                w.u32(b.len() as u32);
+                w.bytes(&b);
+            })*};
+        }
+        pool!(
+            actors, props, prop_refs, tracks, clumps, joints, firing_sets, squads, squad_groups, swarms, flocks,
+            command_scripts, cs_records, vocalisations, recorded
+        );
+        self.globals.write(&mut w);
+        self.player_slots.write(&mut w);
+        self.cs_context.write(&mut w);
+        self.dialogue.write(&mut w);
+        self.path_refs.write(&mut w);
+        self.swarm_globals.write(&mut w);
+        self.flock_globals.write(&mut w);
+        self.script_globals.write(&mut w);
+        self.sight_cache.write(&mut w);
+        for s in &self.swarm_spawners {
+            s.write(&mut w);
+        }
+        w.u8(self.byte_4f55e0);
+        w.u8(self.byte_4f55e5);
+        w.u16(self.word_4686c4 as u16);
+        w.u32(self.current_actor);
+        w.u16(self.word_4f5768 as u16);
+        w.finish()
+    }
+
+    /// The store a saved section holds; the pools take this store's capacities.
+    pub fn decode(&self, version: u16, body: &[u8]) -> Result<Ai, RestoreError> {
+        if version != VERSION {
+            return Err(RestoreError::SectionVersion { kind: kind::AI, version });
+        }
+        let mut r = Reader::new(body);
+        let mut ai = Ai::with_squad_capacity(self.squads.capacity());
+        macro_rules! pool {
+            ($($p:ident: $name:expr),*) => {$({
+                let n = r.u32()? as usize;
+                let b = r.take(n)?;
+                ai.$p = Pool::decode(kind::AI, self.$p.capacity(), $name, self.$p.version(), b)?;
+            })*};
+        }
+        pool!(
+            actors: name::ACTOR, props: name::PROP, prop_refs: name::PROP, tracks: name::TRACK, clumps: name::CLUMP,
+            joints: name::JOINT, firing_sets: name::FIRING_SET, squads: name::SQUAD, squad_groups: name::SQUAD,
+            swarms: name::SWARM, flocks: name::FLOCK, command_scripts: name::COMMAND_SCRIPT, cs_records: name::JOINT,
+            vocalisations: name::VOCALISATION, recorded: name::RECORDED
+        );
+        ai.globals = AiGlobals::read(&mut r)?;
+        ai.player_slots = PlayerSlots::read(&mut r)?;
+        ai.cs_context = CsContext::read(&mut r)?;
+        ai.dialogue = DialogueGlobals::read(&mut r)?;
+        ai.path_refs = PathRefs::read(&mut r)?;
+        ai.swarm_globals = SwarmGlobals::read(&mut r)?;
+        ai.flock_globals = FlockGlobals::read(&mut r)?;
+        ai.script_globals = ScriptGlobals::read(&mut r)?;
+        ai.sight_cache = SightCache::read(&mut r)?;
+        for s in &mut ai.swarm_spawners {
+            *s = SwarmSpawner::read(&mut r)?;
+        }
+        ai.byte_4f55e0 = r.u8()?;
+        ai.byte_4f55e5 = r.u8()?;
+        ai.word_4686c4 = r.u16()? as i16;
+        ai.current_actor = r.u32()?;
+        ai.word_4f5768 = r.u16()? as i16;
+        // A restore puts the arrays in the guest's copy at the next scatter.
+        ai.mark_all_dirty();
+        Ok(ai)
+    }
+
+    /// Marks every slot of every array dirty: the guest's copy is not known to agree.
+    pub fn mark_all_dirty(&self) {
+        self.actors.mark_all_dirty();
+        self.props.mark_all_dirty();
+        self.prop_refs.mark_all_dirty();
+        self.tracks.mark_all_dirty();
+        self.clumps.mark_all_dirty();
+        self.joints.mark_all_dirty();
+        self.firing_sets.mark_all_dirty();
+        self.squads.mark_all_dirty();
+        self.squad_groups.mark_all_dirty();
+        self.swarms.mark_all_dirty();
+        self.flocks.mark_all_dirty();
+        self.command_scripts.mark_all_dirty();
+        self.cs_records.mark_all_dirty();
+        self.vocalisations.mark_all_dirty();
+    }
+}
+
+/// The tag views of the map the AI runs in (`AiTags::load_guest`), read once at the first AI tick
+/// and kept until the AI is off with nothing left to tear down, which every map load passes
+/// through.
+static TAGS: Mutex<Option<Arc<AiTags>>> = Mutex::new(None);
+
+/// The tag views, read from the guest's loaded tags the first time. A tag the views need that is
+/// not there is a named stop.
+pub fn tags<M: Mem + ?Sized>(m: &M) -> Arc<AiTags> {
+    let mut held = TAGS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = &*held {
+        return Arc::clone(t);
+    }
+    let t = Arc::new(AiTags::load_guest(m).unwrap_or_else(|f| panic!("sim-ai: the AI's tags could not be read: {f:?}")));
+    *held = Some(Arc::clone(&t));
+    t
+}
+
+/// Drops the tag views: the next [`tags`] reads the map that is loaded then.
+pub fn forget_tags() {
+    *TAGS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The AI state shared between the world (which saves it) and the tick (whose seams scatter and
+/// import it around a guest call).
+pub type Shared = Arc<Mutex<Ai>>;
+
+/// The process's AI state.
+pub static AI: LazyLock<Shared> = LazyLock::new(Shared::default);
+
+/// The state, whatever a panicked holder left.
+pub fn lock(a: &Mutex<Ai>) -> MutexGuard<'_, Ai> {
+    a.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The world's AI store, kind 8 (`World::attach`).
+pub struct AiStore(pub Shared);
+
+impl Store for AiStore {
+    fn kind(&self) -> u16 {
+        kind::AI
+    }
+    fn version(&self) -> u16 {
+        VERSION
+    }
+    fn encode(&self) -> Vec<u8> {
+        lock(&self.0).encode()
+    }
+    fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
+        Ok(Box::new(lock(&self.0).decode(version, body)?))
+    }
+    fn install(&mut self, state: Box<dyn Any + Send>) {
+        if let Ok(ai) = state.downcast::<Ai>() {
+            *lock(&self.0) = *ai;
+        }
+    }
+    fn handle(&self) -> Option<&dyn Any> {
+        Some(&self.0)
+    }
+}

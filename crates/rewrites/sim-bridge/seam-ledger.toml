@@ -44,6 +44,13 @@
 # and the lines fall as slices port the callees. Rows 24 and 25 are frame
 # services (`engine::frame_services`), not rows of the table.
 #
+# Row 3, the AI (`engine::ai_update::row`), is a `World` row: it left the `Port` rows (objects,
+# players, scripts and ai fall by one each) and declares 184 callees (`engine::ai_update::callees`:
+# the 101 addresses the wrappers of `sim-ai/src/x` call and the 83 behaviour callbacks of the
+# descriptor table), each reading the AI and the objects and writing the AI, the objects and the
+# stream: 184 more lines in each of those three stores. The lines fall as `sim-ai` ports the
+# callees.
+#
 # Row 11, the Havok step's shell (`engine::havok_shell`), is a `World` row
 # (slices HV2, HV3 and HV4; the step wrapper, the collide phase, the island
 # collide, the island passes, the pending and removal passes, the integrate
@@ -94,14 +101,14 @@
 
 [port_rows]
 rng = 2
-objects = 3
+objects = 2
 physics = 3
 anim = 2
-players = 5
+players = 4
 sound = 3
 effects = 2
-ai = 3
-scripts = 3
+ai = 2
+scripts = 2
 ext = 2
 lights = 2
 game = 3
@@ -125,14 +132,20 @@ input = 0
 seats = 0
 
 [callout_rows]
+<<<<<<< HEAD
 rng = 19
 objects = 88
 physics = 47
+=======
+rng = 203
+objects = 267
+physics = 41
+>>>>>>> worktree-agent-a25e406707c4d406a
 anim = 1
 players = 59
 sound = 2
 effects = 4
-ai = 3
+ai = 187
 scripts = 1
 ext = 3
 lights = 3

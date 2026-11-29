@@ -118,6 +118,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_scenery::install(b);
     crate::sim_device::install(b);
     crate::sim_machine::install(b);
+    crate::sim_ai_entries::install(b);
     crate::sim_mover_record::install(b);
     crate::sim_damage_update::install(b);
     crate::sim_weapon_leaves::install(b);

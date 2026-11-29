@@ -1,0 +1,146 @@
+//! The AI's ported functions as hooks (docs/engine/ai-port-plan.md, "How `x::` is bound"): each
+//! [`sim_ai::Entry`] the guest calls from outside the AI runs its typed port, with the AI, the
+//! objects and the shared stream imported from the guest first and written back after.
+//!
+//! An entry builds the [`sim_ai::AiCx`] of one call: the AI's arrays read from the guest
+//! ([`sim_ai::Ai::import`]), the object table in place, the players read again from their
+//! arrays, the engine's globals, the tag views, the stream's word, and a [`GuestHost`] whose
+//! callouts scatter and import the stores around each guest call. The world is not read: an
+//! entry may run inside a `World` row (a callout of the AI row, whose world is lent out), and
+//! the guest is the truth for every store an entry reads until its writer is ported.
+//!
+//! Not installed: `1c83c0`, which the AI row owns ([`engine::ai_update::row`]), and `25c170`,
+//! whose Rust body makes the Rust arrays only; the guest's prop arrays stay while a lifted
+//! reader of them remains.
+
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
+use guest_layout::points::{self, Point};
+use hooks::Builder;
+use sim_ai::entry::{Args, Reg, RetKind, Sig, Thunk};
+use sim_ai::{AiCx, Nav};
+use sim_game::GameState;
+use sim_objects::ObjectTable;
+use sim_players::PlayersState;
+use sim_world::{Rng, Tick};
+
+use crate::sim_ai_host::GuestHost;
+
+/// The entries the AI row or a lifted allocation keeps: not hooked.
+const NOT_INSTALLED: [u32; 2] = [0x001c_83c0, 0x0025_c170];
+
+/// The point of each installed entry, by address.
+const POINTS: [&Point; 5] =
+    [&points::AI_ACTOR_FOUND, &points::AI_SCRIPT_TIMER, &points::AI_TARGET_REPORT, &points::AI_PROP_REF_OF, &points::AI_CLUMP_PROP];
+
+fn point_of(addr: u32) -> &'static Point {
+    POINTS
+        .iter()
+        .copied()
+        .find(|p| p.base == addr)
+        .unwrap_or_else(|| panic!("sim-ai entry {addr:#x} has no point in guest_layout::points (add one, or list it in NOT_INSTALLED)"))
+}
+
+/// The value of the register `r` at the entry.
+fn reg(e: &guest_layout::entry::Regs, r: Reg) -> u32 {
+    match r {
+        Reg::Eax => e.eax,
+        Reg::Ecx => e.ecx,
+        Reg::Edx => e.edx,
+        Reg::Ebx => e.ebx,
+        Reg::Esi => e.esi,
+        Reg::Edi => e.edi,
+        Reg::Ebp => e.ebp,
+    }
+}
+
+/// One call of an entry: the typed port over the guest's stores.
+pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk) -> EntryResult {
+    let entry = cx.entry();
+    let mut args = Args::none();
+    for &r in sig.regs {
+        args.regs[r as usize] = reg(&entry, r);
+    }
+    for i in 0..usize::from(sig.stack) {
+        args.stack[i] = cx.arg(i as u32)?;
+    }
+    // The stores: the AI out of its static (a nested entry finds it empty and reads the guest's
+    // copy, which the outer call scattered before it called out), the objects and the stream.
+    let mut ai = std::mem::take(&mut *sim_ai::guest::lock(&sim_ai::guest::AI));
+    let mut objects = ObjectTable::default();
+    let mut players = PlayersState::default();
+    let mut game = GameState::default();
+    let (rng, tick) = cx.read(|m| {
+        ai.import(m).unwrap_or_else(|e| panic!("sim-ai entry import the AI: {e:?}"));
+        match ObjectTable::import(m) {
+            Ok(Some(t)) => objects = t,
+            Ok(None) | Err(sim_objects::ImportError::Fault(_)) => {}
+            Err(e) => panic!("sim-ai entry: the guest's objects array is corrupt: {e:?}"),
+        }
+        match players.reread(m) {
+            Ok(()) | Err(sim_players::ImportError::Fault(_)) => {}
+            Err(e) => panic!("sim-ai entry: the guest's players array is corrupt: {e:?}"),
+        }
+        game.inputs.engine = Some(
+            engine::game_seam::engine::env(m).unwrap_or_else(|e| panic!("sim-ai entry: the engine's globals: {e:?}")),
+        );
+        let time = m.u32(points::GAME_TIME.base).unwrap_or_else(|e| panic!("sim-ai entry: the game time: {e:?}"));
+        let now = m.u32(time.wrapping_add(engine::sim_tick::TIME_TICK)).unwrap_or(0);
+        let rate = m.u16(time.wrapping_add(2)).unwrap_or(0) as i16;
+        let rng = engine::players_seam::read_seed(m).unwrap_or_else(|e| panic!("sim-ai entry: the stream: {e:?}"));
+        (rng, Tick::new(now, rate.max(0) as u32))
+    });
+    let tags = cx.read(|m| sim_ai::guest::tags(m));
+    let nav = Nav::default();
+    let mut rng: Rng = rng;
+    let mut host = GuestHost::new(cx.clone());
+    let ret = {
+        let mut aicx = AiCx {
+            ai: &mut ai,
+            objects: &mut objects,
+            players: &players,
+            game: &game,
+            rng: &mut rng,
+            tick,
+            tags: &tags,
+            nav: &nav,
+            host: &mut host,
+        };
+        thunk(&mut aicx, &args).await
+    };
+    // Back to the guest: the AI's dirty slots and blocks, the objects, the stream.
+    cx.write(|m| {
+        ai.scatter(&mut *m).unwrap_or_else(|e| panic!("sim-ai entry: scatter the AI: {e:?}"));
+        if objects.is_dirty() {
+            objects.scatter(&mut *m).unwrap_or_else(|e| panic!("sim-ai entry: scatter the objects: {e:?}"));
+            objects.clear_dirty();
+        }
+        engine::players_seam::scatter_seed(&rng, m).unwrap_or_else(|e| panic!("sim-ai entry: scatter the stream: {e:?}"));
+    });
+    *sim_ai::guest::lock(&sim_ai::guest::AI) = ai;
+    let pop = u16::from(sig.stack) * 4;
+    Ok(match sig.ret {
+        RetKind::None => Ret::new(0, pop),
+        RetKind::Al | RetKind::Eax => Ret::new(ret.eax, pop),
+        RetKind::Float => Ret::new(0, pop).with_xmm0(ret.float),
+    })
+}
+
+/// Installs every entry of `sim-ai` the guest calls from outside the AI.
+pub(crate) fn install(b: &mut Builder) {
+    // The functions the ports call that stay the guest's.
+    b.calls_guest_slice(engine::ai_update::callees::ADDRESSES);
+    for (_, entries) in sim_ai::all_entries() {
+        for e in entries {
+            if NOT_INSTALLED.contains(&e.addr) {
+                continue;
+            }
+            let (sig, thunk) = (e.sig, e.call);
+            let label: &'static str = Box::leak(format!("sim-ai: {:#x}", e.addr).into_boxed_str());
+            let hook =
+                b.raw().implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, sig, thunk)) });
+            if e.is_replaces_guest() {
+                hook.replaces_guest();
+            }
+        }
+    }
+}
