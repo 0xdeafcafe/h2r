@@ -26,6 +26,7 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
     assert!(TYPES.iter().enumerate().all(|(i, a)| TYPES[i + 1..].iter().all(|b| b.base != a.base)), "listed once");
     assert!(POINTS.iter().any(|p| p.base == points::OBJECTS_FINALIZE.base));
     for point in [
+        &points::BIPED_UPDATE,
         &points::PROJECTILE_UPDATE,
         &points::CRATE_UPDATE,
     ] {

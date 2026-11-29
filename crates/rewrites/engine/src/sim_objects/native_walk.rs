@@ -11,7 +11,9 @@
 //! `object_new` `b7b40`), and the type
 //! callbacks of the
 //! objects a multiplayer game has: the unit update `c6b30` with its tree
-//! (slices 6a, 6b and 6c), the weapon update `fdfb0` (slice 9), the item level `10b4d0` that weapons,
+//! (slices 6a, 6b and 6c), the biped update `dd360` and post-physics update
+//! `dd990` with the ported part of their trees (slices 7a and 7b), the
+//! weapon update `fdfb0` (slice 9), the item level `10b4d0` that weapons,
 //! equipment and garbage run first, the vehicle update `efde0` with its two
 //! leaves (slice 10), and the projectile update `f8de0` with its step
 //! `f8eb0` and the crate update `11bce0` (slice 11; the creature updates
@@ -85,7 +87,8 @@ pub const POINTS: &[&Point] = &[
 
 /// The type callbacks in [`TABLE`]: the `unit` descriptor's slot `+40`
 /// (`c6b30`, slices 6a, 6b and 6c, which bipeds and vehicles inherit), the
-/// `proj` slot `+40`
+/// `bipd` descriptor's slots `+40` (`dd360`, slice 7a) and `+44` (`dd990`,
+/// slice 7b) with every body their trees fuse, the `proj` slot `+40`
 /// (`f8de0`) with its step, the `bloc` slot `+40` (`11bce0`)
 /// and the `vehi` and `devi` pose slots `+6c` (`f0f50`, `107000`) with
 /// the vehicle pose's channels `f0760` and their callback `f06e0`.
@@ -104,10 +107,10 @@ pub const TYPES: &[&Point] = &[
     &points::UNIT_AIM_UPDATE,
     &points::UNIT_SEATS_BEGIN,
     &points::UNIT_SEATS_NEXT,
-    // The biped update and the weapon update are typed entries
-    // (`sim_bridge::sim_biped`, `sim_bridge::sim_weapon`), and so are the
-    // biped's four leaves, the carrier, the seconds-to-ticks conversion, the
-    // animation kind and the landing test (`sim_bridge::sim_biped_leaves`).
+    // The biped and the weapon (its four leaves, the carrier, the
+    // seconds-to-ticks conversion, the animation kind and the landing test,
+    // are typed entries: `sim_bridge::sim_biped_leaves`).
+    &points::BIPED_UPDATE,
     // The projectile level (the weapon update, the item level of a weapon,
     // equipment and garbage and the vehicle's are typed entries,
     // `sim_bridge::sim_weapon`, `sim_bridge::sim_item` and
