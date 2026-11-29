@@ -671,12 +671,12 @@ impl Win {
     fn redraw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<()> {
         let _scope = mem_watch::scope("studio.render");
         studio::perf::begin_frame();
-        let r = self.draw(app);
+        let r = self.draw(app, api);
         studio::perf::end_frame();
         r
     }
 
-    fn draw(&mut self, app: &mut App) -> Result<()> {
+    fn draw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<()> {
         let acquire = studio::perf::span("gpu.acquire");
         let (frame, reconfigure) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) => (f, false),

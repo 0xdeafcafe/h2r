@@ -267,6 +267,7 @@ impl Studio {
 
     /// Build one frame of UI and run the actions it produced.
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
+        use crate::perf::span;
         app.poll_convert();
         app.poll_new_map();
         app.poll_cards();
@@ -555,27 +556,14 @@ impl Studio {
             }
         }
         self.palette.draw(ui, app, api);
+        self.perf.draw(ui);
+        let actions_span = span("actions");
         dispatch_actions(app, actions);
+        drop(actions_span);
         // After the frame's actions: the scope asked for wins over the
         // one they left in front.
         if let Some(asked) = self.asked.take() {
             scope::run(app, asked);
-        }
-        {
-            let _t = span("ui.modals");
-            self.browser.create_modal(ui, &mut actions);
-            self.modals(ui, app, &mut actions);
-            actions.extend(self.palette.draw(ui, app));
-        }
-        self.perf.draw(ui);
-        {
-            let _t = span("actions");
-            dispatch_actions(app, actions);
-            // After the frame's actions: the scope asked for wins over the
-            // one they left in front.
-            if let Some(asked) = self.asked.take() {
-                scope::run(app, asked);
-            }
         }
         self.busy = self.moving(app, own);
     }
