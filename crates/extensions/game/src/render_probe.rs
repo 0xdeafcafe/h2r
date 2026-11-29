@@ -32,6 +32,11 @@ fn display_rate_of(s: native_render::frame_graph::display_rate::DisplayRateStats
         avg_cost_us: f.avg_cost_us,
         marks_moved: s.marks_moved,
         marks_held: s.marks_held,
+        objects_blended: s.objects_blended,
+        objects_snapped: s.objects_snapped,
+        parts_blended: s.parts_blended,
+        parts_snapped: s.parts_snapped,
+        lights_blended: s.lights_blended,
     }
 }
 
@@ -150,6 +155,11 @@ mod tests {
             frames: DisplayStats { rate_hz: 120, shown_hz: 60, capped: true, swaps: 9, blended: 7, swap_blends: 3, between_newest: 2, failed: 1, resets: 4, avg_cost_us: 850 },
             marks_moved: 11,
             marks_held: 2,
+            objects_blended: 21,
+            objects_snapped: 5,
+            parts_blended: 40,
+            parts_snapped: 6,
+            lights_blended: 8,
         });
         let v = serde_json::to_value(v).unwrap();
         assert_eq!(v["rate_hz"], 120);
@@ -159,5 +169,7 @@ mod tests {
         assert_eq!((&v["between_newest"], &v["failed"], &v["resets"]), (&json!(2), &json!(1), &json!(4)));
         assert_eq!(v["avg_cost_us"], 850);
         assert_eq!((&v["marks_moved"], &v["marks_held"]), (&json!(11), &json!(2)));
+        assert_eq!((&v["objects_blended"], &v["objects_snapped"]), (&json!(21), &json!(5)));
+        assert_eq!((&v["parts_blended"], &v["parts_snapped"], &v["lights_blended"]), (&json!(40), &json!(6), &json!(8)));
     }
 }

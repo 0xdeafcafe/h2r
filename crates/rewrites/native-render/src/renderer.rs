@@ -87,9 +87,21 @@ impl Renderer {
     /// from `from`'s scene by its fraction when given. Returns the cameras
     /// it drew with.
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
-        let cameras = Cameras::of(&f.scene, from);
+        let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
+        let cameras = Cameras::blended(&f.scene, blended.as_ref());
+        // A display frame draws the newer scene with the blended pose
+        // (cameras, object nodes, part palette rows, light candidates)
+        // substituted, so every stage reads it without knowing; the
+        // frame's own scene is put back after the draw.
+        let own = blended.map(|bl| {
+            let posed = std::sync::Arc::new(bl.apply(&f.scene));
+            std::mem::replace(&mut f.scene, posed)
+        });
         let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
         let report = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options);
+        if let Some(own) = own {
+            f.scene = own;
+        }
         (report, cameras)
     }
 

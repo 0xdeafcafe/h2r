@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Instant;
 
 use frame_scene::Camera;
-use frame_scene::blend::Plan;
+use frame_scene::blend::{BlendCounts, Plan};
 use frame_scene::display::{AtSwap, DisplayLoop, DisplayStats, Drawn, Idle};
 use frame_scene::pace::Rate;
 use gfx::present_camera::{self, MarkShifts, Present};
@@ -60,6 +60,16 @@ pub struct DisplayRateStats {
     /// image's camera: no drawn view at their viewport, or a camera that
     /// cannot be inverted.
     pub marks_held: u64,
+    /// Objects (instances) on display frames drawn at the blended pose.
+    pub objects_blended: u64,
+    /// Objects on display frames that snapped to the newer tick's pose: new,
+    /// teleported, another model or node count, or moved too far in a tick.
+    pub objects_snapped: u64,
+    /// Parts' palette rows blended and snapped, as for objects.
+    pub parts_blended: u64,
+    pub parts_snapped: u64,
+    /// Lights drawn at the blended position.
+    pub lights_blended: u64,
 }
 
 /// The present metadata of a display frame drawn at `plan` from `a` toward
@@ -92,6 +102,15 @@ impl State {
     fn moved(&mut self, marks: MarkShifts) {
         self.stats.marks_moved += u64::from(marks.moved);
         self.stats.marks_held += u64::from(marks.held);
+    }
+
+    /// What a display frame's blend did to the objects, parts and lights.
+    fn blended(&mut self, c: BlendCounts) {
+        self.stats.objects_blended += u64::from(c.instances_blended);
+        self.stats.objects_snapped += u64::from(c.instances_snapped);
+        self.stats.parts_blended += u64::from(c.parts_blended);
+        self.stats.parts_snapped += u64::from(c.parts_snapped);
+        self.stats.lights_blended += u64::from(c.lights_blended);
     }
 }
 
@@ -157,6 +176,7 @@ impl Display {
                 let plan = Plan::Blend(alpha);
                 let (marks, shifts) = marks_present(a.frame.image.as_ref(), frame.image.as_ref(), plan, &cameras.drawn());
                 state.moved(shifts);
+                state.blended(cameras.counts);
                 state.frames.drawn(Drawn::Swap, started.elapsed());
                 marks
             }
@@ -180,6 +200,7 @@ impl Display {
                 let (_, cameras) = r.draw(&mut b.frame.lock(), from);
                 let (marks, shifts) = marks_present(a.frame.image.as_ref(), b.frame.image.as_ref(), plan, &cameras.drawn());
                 state.moved(shifts);
+                state.blended(cameras.counts);
                 state.frames.drawn(Drawn::Between(plan.into()), started.elapsed());
                 IdleTurn::Drawn(marks)
             }
@@ -254,6 +275,17 @@ mod tests {
         assert!(Arc::ptr_eq(&source, &b));
         assert!(shifts.is_empty());
         assert_eq!(fraction, 1.0);
+    }
+
+    #[test]
+    fn the_blend_counts_add_into_the_stats() {
+        let display = Display::new(|| Rate::Off);
+        let c = BlendCounts { instances_blended: 5, instances_snapped: 2, parts_blended: 7, parts_snapped: 1, lights_blended: 3, ..Default::default() };
+        display.lock().blended(c);
+        display.lock().blended(c);
+        let s = display.lock().stats;
+        assert_eq!((s.objects_blended, s.objects_snapped), (10, 4));
+        assert_eq!((s.parts_blended, s.parts_snapped, s.lights_blended), (14, 2, 6));
     }
 
     #[test]

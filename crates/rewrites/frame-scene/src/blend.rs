@@ -481,8 +481,32 @@ fn blend_lights(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, out: &mut 
     }
 }
 
-/// The view's blended camera, by key.
 impl Blended {
+    /// `b` as the display frame draws it: its views' cameras, node
+    /// matrices, palette rows and light candidates replaced by the blended
+    /// ones. Everything else (lists, materials, effects, the overlay) is
+    /// `b`'s, so every stage that reads the scene draws the blended pose
+    /// without knowing about display frames.
+    pub fn apply(&self, b: &FrameScene) -> FrameScene {
+        let mut s = b.clone();
+        for (view, camera) in s.views.iter_mut().zip(&self.cameras) {
+            view.camera = *camera;
+        }
+        if self.nodes.len() == s.nodes.len() {
+            s.nodes.clone_from(&self.nodes);
+        }
+        if self.rows.len() == s.rows.len() {
+            s.rows.clone_from(&self.rows);
+        }
+        for (light, blended) in s.lights.iter_mut().zip(&self.lights) {
+            if let Some(c) = blended {
+                light.candidate = Some(c.clone());
+            }
+        }
+        s
+    }
+
+    /// The view's blended camera, by key.
     pub fn camera(&self, scene: &FrameScene, key: ViewKey) -> Option<&Camera> {
         scene.views.iter().position(|v| v.key == key).map(|i| &self.cameras[i])
     }
