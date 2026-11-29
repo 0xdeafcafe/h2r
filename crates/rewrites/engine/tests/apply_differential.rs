@@ -393,3 +393,65 @@ fn lifted_regs(mem: &mut FlatMemory, entry: u32, user: u32) -> Cpu {
     }
     panic!("{entry:#x} did not return");
 }
+
+// ---- the gather's run gate ----
+
+/// `0x68250` run to its return: `al`.
+fn lifted_al(mem: &mut FlatMemory, entry: u32) -> u8 {
+    let image = lifted::image::Image::get().expect("image");
+    let mut code = image.original();
+    code.prime(entry);
+    put(mem, STACK, &EXIT.to_le_bytes());
+    let mut cpu = Cpu { eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
+    cpu.gpr[4] = STACK;
+    cpu.x87.control = 0x027f;
+    for _ in 0..1000 {
+        if cpu.eip == EXIT {
+            return cpu.gpr[0] as u8;
+        }
+        match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{entry:#x}: {e}")) {
+            Flow::Return { target } if target == EXIT => return cpu.gpr[0] as u8,
+            _ => {}
+        }
+    }
+    panic!("{entry:#x} did not return");
+}
+
+/// `0x68250` against `envelope::run_gate` over seeded flags, block and
+/// network mode, each condition failing in turn. The same bytes go into the
+/// image's RAM for the lifted function and into a fake guest for the port.
+#[test]
+fn run_gate_matches_lifted() {
+    let Some(mut mem) = image_ram() else { return };
+    let mut seed = Seed(0x0bad_cafe_1234_5679);
+    const NET: u32 = 0x0078_4000;
+    const BLOCK: u32 = 0x0078_5000;
+    let mut runs = 0;
+    for case in 0..600 {
+        let mut chance = |one_in: u32| seed.next() % one_in != 0;
+        let enabled = chance(6) as u8;
+        let held = !chance(5) as u8;
+        let block = if chance(6) { BLOCK } else { 0 };
+        let flag = chance(5) as u8;
+        let mode: u32 = if chance(3) { 4 } else { 3 };
+        let word: u16 = if chance(5) { 0x1234 } else { 0xffff };
+        let mut g = FakeGuest::new();
+        for (at, bytes) in [
+            (envelope::RUN_ENABLED, vec![enabled]),
+            (envelope::RUN_HELD, vec![held]),
+            (envelope::RUN_BLOCK, block.to_le_bytes().to_vec()),
+            (BLOCK + 0x1120, vec![flag]),
+            (BLOCK + 2, word.to_le_bytes().to_vec()),
+            (envelope::NETWORK, NET.to_le_bytes().to_vec()),
+            (NET + 0x18, mode.to_le_bytes().to_vec()),
+        ] {
+            put(&mut mem, at, &bytes);
+            g.put(at, &bytes);
+        }
+        let want = lifted_al(&mut mem, 0x0006_8250) != 0;
+        let got = envelope::run_gate(&g).expect("the gate reads mapped memory");
+        assert_eq!(got, want, "case {case}");
+        runs += want as u32;
+    }
+    assert!(runs > 20 && runs < 580, "the cases reach both answers ({runs} run)");
+}

@@ -226,6 +226,32 @@ async fn gather(a: &mut Access<'_>, c: &Callouts<'_>, record: u32) -> Result<(),
     Ok(())
 }
 
+/// `[0x4cf770]`, `[0x4cf772]`: the two flags the run gate reads.
+pub const RUN_ENABLED: u32 = 0x004c_f770;
+pub const RUN_HELD: u32 = 0x004c_f772;
+/// `[0x4e6948]`: the block whose `+2` word and `+0x1120` byte the run gate reads.
+pub const RUN_BLOCK: u32 = 0x004e_6948;
+
+/// The gather's run gate `0x68250` (`h2 disasm`): the tick runs when
+/// `[0x4cf770]` is set, `[0x4e6948]` is non-null with its `+0x1120` byte set
+/// and its word at `+2` not `0xffff`, `[0x4cf772]` is clear, and the network
+/// block's mode (`+0x18`) is 4. Anything else leaves `al` zero. Only `al`
+/// is the answer, as the caller reads it.
+pub fn run_gate(m: &dyn GuestMemory) -> Result<bool, MemFault> {
+    if m.u8(RUN_ENABLED)? == 0 {
+        return Ok(false);
+    }
+    let block = m.u32(RUN_BLOCK)?;
+    if block == 0 || m.u8(block.wrapping_add(0x1120))? == 0 || m.u16(block.wrapping_add(2))? == 0xffff {
+        return Ok(false);
+    }
+    if m.u8(RUN_HELD)? != 0 {
+        return Ok(false);
+    }
+    let network = m.u32(NETWORK)?;
+    Ok(m.u32(network.wrapping_add(0x18))? == 4)
+}
+
 /// The end of the build `0x682e0`: engine types 3 and 5 compare the record's
 /// update number, tick and seed word with the engine's and flag a
 /// difference at `[net+0x2c]`, once.
@@ -403,6 +429,41 @@ mod tests {
         g.put_u32(R, 1).put_u8(NET + MISMATCH, 1);
         mismatch(&mut g, R).unwrap();
         assert_eq!(g.u8(NET + MISMATCH), Ok(1));
+    }
+
+    /// The run gate takes the first failing test, in the lifted order.
+    #[test]
+    fn the_run_gate_needs_every_condition() {
+        const BLOCK: u32 = 0x0066_2000;
+        let open = || {
+            let mut g = guest(4);
+            g.map(RUN_ENABLED & !0xfff, 0x1000).map(RUN_BLOCK & !0xfff, 0x1000).map(BLOCK, 0x2000);
+            g.put_u32(NETWORK, NET).put_u32(NET + 0x18, 4).put_u8(RUN_ENABLED, 1).put_u8(RUN_HELD, 0);
+            g.put_u32(RUN_BLOCK, BLOCK).put_u8(BLOCK + 0x1120, 1).put_u16(BLOCK + 2, 0);
+            g
+        };
+        assert_eq!(run_gate(&open()), Ok(true));
+        let mut g = open();
+        g.put_u8(RUN_ENABLED, 0);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u32(RUN_BLOCK, 0);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u8(BLOCK + 0x1120, 0);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u16(BLOCK + 2, 0xffff);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u16(BLOCK + 2, 0xfffe);
+        assert_eq!(run_gate(&g), Ok(true), "only a word of 0xffff stops it");
+        let mut g = open();
+        g.put_u8(RUN_HELD, 1);
+        assert_eq!(run_gate(&g), Ok(false));
+        let mut g = open();
+        g.put_u32(NET + 0x18, 3);
+        assert_eq!(run_gate(&g), Ok(false));
     }
 
     /// The edit point is the apply's own entry, so the hooks keep their point.
