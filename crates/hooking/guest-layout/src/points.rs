@@ -1908,6 +1908,12 @@ points! { ALL;
     /// Refresh the pregame lobby's game type picture and option lines
     /// (EAX the screen, stack 0 the current game variant or null).
     LOBBY_VARIANT_PANEL @ 0x0025_01c0: [fn(screen: eax, variant: stack 0) ret 4]; "docs/game/ui-builder.md";
+    /// Show a game variant's game type picture on a bitmap widget (EAX the
+    /// variant, ECX the widget or null; plain `ret`, EAX and EDX are
+    /// scratch). Picks the `mp_games2` image by the record's engine index
+    /// (`+0x44`), sets it through `0x2b0a14` and makes the widget visible
+    /// (`+0x6e`). Called from the lobby panel (`0x2502b3`) and `0x251e8c`.
+    GAME_TYPE_PICTURE @ 0x0025_0a43: [fn(variant: eax, widget: ecx) ret 0]; "docs/game/ui-builder-settings-dialog.md";
     /// The pregame lobby's input handler (ECX the screen, the event on the
     /// stack, AL handled, `ret 4`): event `+0` the kind (5 a button), `+4`
     /// the controller, `+8` the button (0 A, `0xc` Start). A or Start from

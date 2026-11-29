@@ -281,9 +281,31 @@ names one by its id with or without `icon-` (`firefight`, `clankers`,
 `siege`, `forge`, `party-games`), through `dialog::icon::named`.
 `dialog::icon::for_mode` gives a rules-script mode's own icon (Siege,
 Firefight, Forge, Clankermatch, Party Games) for a list that shows a
-game type's picture; the engine's own game type pictures (Quick Options,
-Change Rules) are drawn by retail code from the type's retail template
-and do not call it yet.
+game type's picture. The lobby's game type picture calls it for Siege,
+Firefight and Party Games records ("The game type picture"); Forge and
+Clankermatch are lobby modes and playlists, not record types, so their
+icons show only where a page names them.
+
+### The game type picture
+
+Retail picks the picture in `0x250a43` (EAX a game variant, ECX the
+`mp_games2` bitmap widget): the record's engine index (`+0x44`) names the
+image, 1 Capture the Flag the flag, 2 Slayer the Spartan, 3 Oddball the
+skull, 4 King of the Hill the crown, 7 Juggernaut the helmet, 8
+Territories the squares, 9 Assault the bomb, any other the question
+mark; it stores it through `0x2b0a14` and shows the widget. The pregame
+lobby's panel update (`0x2501c0`, call at `0x2502b3`) and `0x251e8c` call
+it. A script variant plays on Slayer's template, so retail shows the
+Spartan for every script.
+
+`game_type_picture` is that function in Rust over the table
+(`GAME_TYPE_PICTURE`, installed with `lobby-options`). It reads the
+record, takes the type the record files under
+(`community_variants::filed_type`) and, for Siege, Firefight or Party
+Games, shows that mode's `icon::for_mode` image through
+`list_class::set_image`; every other record gets retail's image. An icon
+the user's `mainmenu.map` lacks leaves the widget's own image. No other
+caller of `0x2b0a14` picks a game type's image.
 
 | Page | Icon | Name | About |
 |---|---|---|---|
