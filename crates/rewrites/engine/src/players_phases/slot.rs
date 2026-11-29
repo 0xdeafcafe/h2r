@@ -35,8 +35,6 @@ pub const ONE: u32 = 0x0045_dbc0;
 const NONE: u32 = u32::MAX;
 
 pub const REFRESH: u32 = 0x0016_7e86;
-/// The unit test `166561` asks (`eax` the unit, `al` the answer).
-pub const UNIT_TEST: u32 = 0x000c_d660;
 /// The slot channel event (`eax = 0x400000c`; user, slot, 1).
 pub const CHANNEL_EVENT: u32 = 0x0016_6992;
 /// The weapon tag's event at the slot's end (`edi = 0`; the tag's `+0x2b8`).
@@ -52,7 +50,7 @@ pub const BIND: u32 = 0x001c_b520;
 pub const TRACK: u32 = 0x001c_b9d0;
 /// Every function the refresh calls as a guest call.
 pub const GUEST_CALLS: &[u32] = &[
-    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, GRAPH, BIND, TRACK,
+    CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, GRAPH, BIND, TRACK,
 ];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
@@ -156,12 +154,12 @@ pub fn unselect(mode: u32, selected: u32) -> u32 {
 
 /// `0x166561(user)`: the seat's id word, `0x0400054b` when the block's unit
 /// passes the unit test, else `0x030000d9`.
-pub async fn seat_id(cx: &Cx, below: u32, user: u32) -> Result<u32, EntryError> {
+pub fn seat_id(cx: &Cx, user: u32) -> Result<u32, EntryError> {
     let unit = cx.read(|m| m.u32(m.u32(BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE)).wrapping_add(4)))?;
     if unit == NONE {
         return Ok(0x0300_00d9);
     }
-    let passed = cx.call(GuestCall::new(UNIT_TEST).reserve(below).eax(unit)).await?.eax & 0xff != 0;
+    let passed = cx.read(|m| super::leaves::unit_test(m, unit))?;
     Ok(if passed { 0x0400_054b } else { 0x0300_00d9 })
 }
 
@@ -320,7 +318,7 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
     if flags & 2 == 0 || flags & 4 == 0 {
         return Ok(());
     }
-    let seat = seat_id(cx, below, user).await?;
+    let seat = seat_id(cx, user)?;
     set_state(cx, below, user, slot, wid).await?;
     cx.write(|m| -> Result<(), MemFault> {
         m.set_u16(s.wrapping_add(0xec), 0)?;
