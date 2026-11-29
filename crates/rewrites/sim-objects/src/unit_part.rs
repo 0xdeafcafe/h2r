@@ -58,10 +58,25 @@ guest_layout::record! {
         weapons @ 0x0ec: [Datum; 4],
         grenade_index @ 0x110: i8,
         grenade_counts @ 0x112: [i8; 2],
+        /// The driver's seat's occupant, none when empty.
+        driver @ 0x11c: Datum,
+        /// The gunner's seat's occupant, none when empty.
+        gunner @ 0x120: Datum,
+        /// How far each powered seat's power has risen, 0 to 1.
+        seat_power @ 0x130: [f32; 2],
         /// The flashlight level, 0 off to 1 on.
         light_level @ 0x138: f32,
         /// Seconds the flashlight stays on (counts down).
         light_timer @ 0x13c: f32,
+        /// Where the control frame put the unit at the last refresh
+        /// (`ce0c0`), and its velocity then: the refresh differences them.
+        control_position @ 0x144: [f32; 3],
+        control_velocity @ 0x150: [f32; 3],
+        /// The frame's response smoothed toward the latest, `ce0c0`'s blend.
+        control_blend @ 0x15c: [f32; 3],
+        /// The latest response: the acceleration along the frame's three
+        /// axes, scaled.
+        control_response @ 0x168: [f32; 3],
         /// Camouflage level, 0 visible to 1 cloaked.
         camo_level @ 0x184: f32,
         /// The second camouflage blend, 0 to 1.

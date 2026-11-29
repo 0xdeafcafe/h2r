@@ -33,6 +33,13 @@ struct Host {
     weapon_yes: bool,
     untyped_yes: Option<Untyped>,
     campaign: bool,
+    unpowered: bool,
+    seat_seconds: Vec<f32>,
+    mode: u32,
+    phase: u8,
+    frame: Option<ControlFrame>,
+    alive: bool,
+    view: bool,
     player_flag: bool,
     envy: bool,
     paused: bool,
@@ -84,6 +91,21 @@ impl UnitHost for Host {
     }
     fn paused(&self) -> bool {
         self.paused
+    }
+    fn unit_unpowered(&self, _: Datum) -> bool {
+        self.unpowered
+    }
+    fn powered_seats(&self, _: Datum) -> Vec<f32> {
+        self.seat_seconds.clone()
+    }
+    fn game_mode(&self) -> u32 {
+        self.mode
+    }
+    fn game_phase(&self) -> u8 {
+        self.phase
+    }
+    fn blend_weights(&self, reset: bool) -> (f32, f32) {
+        if reset { (0.5, 0.5) } else { (0.75, 0.25) }
     }
     fn light_timer(&self) -> f32 {
         5.0
@@ -143,6 +165,24 @@ impl UnitHost for Host {
     async fn dialogue_sound_end(&mut self, _: Datum, sound: u32) {
         self.log.push(format!("end({sound:x})"));
     }
+    async fn control_begin(&mut self, _: Datum) {
+        self.log.push("control_begin".into());
+    }
+    async fn state_set(&mut self, _: Datum, n: u32) {
+        self.log.push(format!("state_set({n:x})"));
+    }
+    async fn unit_alive_test(&mut self, _: Datum) -> bool {
+        self.log.push("alive".into());
+        self.alive
+    }
+    async fn control_frame(&mut self, _: Datum) -> Option<ControlFrame> {
+        self.log.push("control_frame".into());
+        self.frame
+    }
+    async fn view_test(&mut self, _: Datum) -> bool {
+        self.log.push("view".into());
+        self.view
+    }
     async fn untyped(&mut self, callee: Untyped, _: Datum) -> bool {
         self.log.push(format!("{callee:?}"));
         self.untyped_yes == Some(callee)
@@ -162,6 +202,8 @@ impl Host {
         rec.set_unit_field(UnitPart::WEAPON_INDEX, -1);
         rec.set_unit_field(UnitPart::LEFT_WEAPON_INDEX, -1);
         rec.set_unit_field(UnitPart::WEAPONS, [Datum::NONE; 4]);
+        rec.set_unit_field(UnitPart::DRIVER, Datum::NONE);
+        rec.set_unit_field(UnitPart::GUNNER, Datum::NONE);
         rec.set_unit_field(UnitPart::INJURY_SOURCE, Datum::NONE);
         rec.set_field(ObjectCore::ENTITY, u32::MAX);
         Datum(self.table.alloc(rec).expect("a free slot").raw())
@@ -385,10 +427,10 @@ fn a_units_team_is_its_players_or_its_actors_and_damage_bit_2_holds_it() {
 
 #[test]
 fn the_update_calls_every_callee_in_order_and_ors_the_first_five() {
-    let mut h = Host { untyped_yes: Some(Untyped::Seats), ..Default::default() };
+    let mut h = Host { untyped_yes: Some(Untyped::Movement), ..Default::default() };
     let u = h.add(0);
     assert!(block_on(update(&mut h, u)));
-    assert_eq!(h.log, ["Control", "State", "Movement", "Seats"]);
+    assert_eq!(h.log, ["Control", "State", "Movement", "control_begin", "control_frame"]);
     let mut h = Host::default();
     let u = h.add(0);
     h.rec(u).set_unit_field(UnitPart::DELAY_TICKS, 1);
@@ -563,4 +605,164 @@ fn a_block_outside_the_body_is_a_named_panic() {
     let u = h.add(0);
     h.rec(u).set_unit_field(UnitPart::DIALOGUE_OFFSET, 0x3f0);
     block_on(dialogue(&mut h, u));
+}
+
+#[test]
+fn an_unpowered_definition_does_nothing() {
+    let mut h = Host { unpowered: true, ..Default::default() };
+    let u = h.add(0);
+    assert!(!block_on(seats(&mut h, u)));
+    assert!(h.log.is_empty());
+}
+
+#[test]
+fn a_powered_seat_moves_toward_one_when_occupied_and_toward_zero_when_not() {
+    let mut h = Host { seat_seconds: vec![2.0, 0.0], ..Default::default() };
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::DRIVER, Datum(5));
+    h.rec(u).set_unit_field(UnitPart::GUNNER, Datum(5));
+    h.rec(u).set_unit_field(UnitPart::SEAT_POWER, [0.5, 0.25]);
+    assert!(block_on(seats(&mut h, u)));
+    // Seat 0: 1 / (30 * 2) up; seat 1: the gunner is the driver, so it is
+    // empty, and its time is not above 0: straight to 0.
+    assert_eq!(h.rec(u).unit_field(UnitPart::SEAT_POWER), [1.0 / 60.0 + 0.5, 0.0]);
+    // A seat at its end does not move: the answer is false.
+    h.rec(u).set_unit_field(UnitPart::SEAT_POWER, [1.0, 0.0]);
+    assert!(!block_on(seats(&mut h, u)));
+    // The unit's death sends an occupied seat down.
+    h.rec(u).set_field(ObjectCore::DAMAGE_FLAGS, 4);
+    assert!(block_on(seats(&mut h, u)));
+    assert_eq!(h.rec(u).unit_field(UnitPart::SEAT_POWER), [1.0 - 1.0 / 60.0, 0.0]);
+}
+
+#[test]
+fn the_self_driven_flag_occupies_the_first_seat_and_a_gunner_the_second() {
+    let mut h = Host { seat_seconds: vec![1.0, 1.0], ..Default::default() };
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 2);
+    h.rec(u).set_unit_field(UnitPart::GUNNER, Datum(9));
+    assert!(block_on(seats(&mut h, u)));
+    let p = h.rec(u).unit_field(UnitPart::SEAT_POWER);
+    assert_eq!(p, [1.0 / 30.0, 1.0 / 30.0]);
+}
+
+#[test]
+#[should_panic(expected = "unit_update::seats: the definition")]
+fn a_third_powered_seat_is_a_named_panic() {
+    let mut h = Host { seat_seconds: vec![1.0; 3], ..Default::default() };
+    let u = h.add(0);
+    block_on(seats(&mut h, u));
+}
+
+#[test]
+fn a_lost_control_clears_its_flag_and_sets_the_state() {
+    let f = ControlFrame { position: [1.0, 1.0, 1.0], limits: [0.0, 1.0], ..frame() };
+    let mut h = Host { frame: Some(f), ..Default::default() };
+    let v = h.add(1);
+    let u = h.add(0);
+    h.rec(u).set_field(ObjectCore::PARENT, v);
+    h.rec(u).set_unit_field(UnitPart::SEAT, 0);
+    block_on(seats(&mut h, u));
+    assert_eq!(h.log, ["control_begin", "control_frame", "state_set(1e)"]);
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 26), 0);
+    // At the game's end phase the flag stays and nothing is called.
+    h.log.clear();
+    h.phase = 4;
+    h.rec(u).set_unit_field(UnitPart::CONTROL_POSITION, [0.0; 3]);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_VELOCITY, [0.0; 3]);
+    block_on(seats(&mut h, u));
+    assert_eq!(h.log, ["control_begin", "control_frame"]);
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 26), 1 << 26);
+}
+
+fn frame() -> ControlFrame {
+    ControlFrame {
+        scale: 1.0,
+        axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        position: [0.0, 0.0, 0.0],
+        gains: [2.0, 3.0, 4.0],
+        limits: [0.0, 0.0],
+    }
+}
+
+#[test]
+fn the_refresh_without_a_frame_zeroes_the_response_and_blends() {
+    let mut h = Host::default();
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_RESPONSE, [1.0, 2.0, 3.0]);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_BLEND, [4.0, 8.0, 12.0]);
+    h.rec(u).set_unit_field(UnitPart::FLAGS, (1 << 25) | (1 << 26));
+    block_on(refresh(&mut h, u));
+    let r = h.rec(u);
+    assert_eq!(r.unit_field(UnitPart::FLAGS), 0);
+    assert_eq!(r.unit_field(UnitPart::CONTROL_RESPONSE), [0.0; 3]);
+    assert_eq!(r.unit_field(UnitPart::CONTROL_BLEND), [3.0, 6.0, 9.0]);
+}
+
+#[test]
+fn a_reset_blend_uses_the_second_weights_once() {
+    let mut h = Host::default();
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 1 << 28);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_BLEND, [4.0, 4.0, 4.0]);
+    block_on(refresh(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS), 0);
+    assert_eq!(h.rec(u).unit_field(UnitPart::CONTROL_BLEND), [2.0; 3]);
+}
+
+#[test]
+fn the_response_is_the_acceleration_along_the_axes_scaled_and_checked() {
+    let mut h = Host { frame: Some(ControlFrame { position: [1.0, 2.0, 3.0], limits: [10.0, 100.0], ..frame() }), ..Default::default() };
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_POSITION, [0.0, 1.0, 2.0]);
+    block_on(refresh(&mut h, u));
+    // Velocity (1,1,1)*30; acceleration (30,30,30)*30 = 900; forward x,
+    // the cross of forward and up (here +y), up z, each by its gain.
+    let r = h.rec(u);
+    assert_eq!(r.unit_field(UnitPart::CONTROL_VELOCITY), [30.0; 3]);
+    assert_eq!(r.unit_field(UnitPart::CONTROL_POSITION), [1.0, 2.0, 3.0]);
+    assert_eq!(r.unit_field(UnitPart::CONTROL_RESPONSE), [900.0 * 2.0, 900.0 * 3.0, 900.0 * 4.0]);
+    // Over the first limit: flag 25. The second limit needs a seat.
+    assert_eq!(r.unit_field(UnitPart::FLAGS), 1 << 25);
+}
+
+#[test]
+fn the_second_limit_needs_a_seat_and_the_view_test_in_mode_two() {
+    let f = ControlFrame { position: [1.0, 1.0, 1.0], limits: [0.0, 1.0], ..frame() };
+    let mut h = Host { frame: Some(f), mode: 2, ..Default::default() };
+    let v = h.add(1);
+    let u = h.add(0);
+    h.rec(u).set_field(ObjectCore::PARENT, v);
+    h.rec(u).set_unit_field(UnitPart::SEAT, 1);
+    h.view = true;
+    block_on(refresh(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS), 0, "the view test answered yes");
+    assert_eq!(h.log, ["control_frame", "view"]);
+    h.view = false;
+    block_on(refresh(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS), 1 << 26);
+    h.log.clear();
+    h.rec(u).set_unit_field(UnitPart::SEAT, -1);
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 0);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_POSITION, [0.0; 3]);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_VELOCITY, [0.0; 3]);
+    block_on(refresh(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS), 0, "no seat, no flag");
+    assert_eq!(h.log, ["control_frame"]);
+}
+
+#[test]
+fn a_dead_unit_with_a_body_kind_or_a_failed_test_has_no_response() {
+    let mut h = Host { frame: Some(ControlFrame { position: [1.0, 0.0, 0.0], ..frame() }), ..Default::default() };
+    let u = h.add(0);
+    h.rec(u).set_field(ObjectCore::DAMAGE_FLAGS, 4);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_RESPONSE, [7.0; 3]);
+    block_on(refresh(&mut h, u));
+    assert_eq!(h.log, ["alive", "control_frame"], "the test answered no: skipped");
+    assert_eq!(h.rec(u).unit_field(UnitPart::CONTROL_RESPONSE), [0.0; 3]);
+    h.alive = true;
+    h.log.clear();
+    block_on(refresh(&mut h, u));
+    assert_eq!(h.log, ["alive", "control_frame"]);
+    assert_ne!(h.rec(u).unit_field(UnitPart::CONTROL_RESPONSE), [0.0; 3]);
 }

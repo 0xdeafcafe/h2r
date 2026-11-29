@@ -15,6 +15,7 @@
 //! | `c85c0` | [`idle`] | [`idle`] |
 //! | `114c60` | [`dialogue`] | [`dialogue`] |
 //! | `c50a0` | [`light`] | [`light`] |
+//! | `c5eb0`, `ce0c0` | [`seats`], [`refresh`] | [`seats`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -27,7 +28,7 @@
 //! callout and never holds one across it.
 //!
 //! The bodies of `c6b30` that are still register-level (`c49b0`, `c58f0`,
-//! `c60c0`, `c5eb0`) are the host's [`Untyped`] callees,
+//! `c60c0`) are the host's [`Untyped`] callees,
 //! K1's open part; the host answers each by the guest function until
 //! its slice types it, and a callee a host does not know panics by name.
 
@@ -40,6 +41,7 @@ pub mod camo;
 pub mod dialogue;
 pub mod idle;
 pub mod light;
+pub mod seats;
 pub mod team;
 pub mod timers;
 
@@ -50,18 +52,18 @@ pub use camo::camo;
 pub use dialogue::dialogue;
 pub use idle::idle;
 pub use light::light;
+pub use seats::{ControlFrame, refresh, seats};
 pub use team::{SeatWalk, team};
 pub use timers::timers;
 
 /// The unit update's callees that are not typed yet, each `(unit)` and
 /// answering `al`: `c49b0` the control update, `c58f0` the state update,
-/// `c60c0` the movement and `c5eb0` the powered seats.
+/// and `c60c0` the movement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Untyped {
     Control,
     State,
     Movement,
-    Seats,
 }
 
 /// What the unit systems need beyond the object table: reads of stores the
@@ -107,6 +109,19 @@ pub trait UnitHost {
     fn light_off_scale(&self) -> f32;
     fn dialogue_scale(&self) -> f32;
     fn dialogue_step(&self) -> (f32, f32);
+    /// The definition `def` of a unit has its unpowered bit (`+0xbc`,
+    /// bit 11).
+    fn unit_unpowered(&self, def: Datum) -> bool;
+    /// The seconds of each of the definition's powered seats (the first
+    /// float of the 8-byte entries at `+0x1bc`, `+0x1b8` of them).
+    fn powered_seats(&self, def: Datum) -> Vec<f32>;
+    /// The game's options mode (`[0x4f5740] + 8`).
+    fn game_mode(&self) -> u32;
+    /// The game's phase byte (`[0x4f5740] + 0xc`).
+    fn game_phase(&self) -> u8;
+    /// The control refresh's blend weights, the second pair after a reset
+    /// (`[0x45dd1c]`, `[0x44ae90]`; `[0x45ddac]`, `[0x45dc1c]`).
+    fn blend_weights(&self, reset: bool) -> (f32, f32);
     /// The flags word the camouflage's event is called with (the image's
     /// immediate at `c6919`).
     fn camo_event_flags(&self) -> u32;
@@ -144,6 +159,17 @@ pub trait UnitHost {
     async fn dialogue_sound_step(&mut self, unit: Datum, sound: u32, line: u16, at: usize);
     /// `20fd50(unit, sound)`: ends the sound.
     async fn dialogue_sound_end(&mut self, unit: Datum, sound: u32);
+    /// `d0c10(unit)`: the powered seats' first step.
+    async fn control_begin(&mut self, unit: Datum);
+    /// `e68c0(n, unit)`: sets one unit state.
+    async fn state_set(&mut self, unit: Datum, n: u32);
+    /// `e4050(unit) -> al`.
+    async fn unit_alive_test(&mut self, unit: Datum) -> bool;
+    /// `d1080(unit, frame, gains) -> al`: the unit's control frame, none
+    /// when it has none.
+    async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame>;
+    /// `138880() -> al`.
+    async fn view_test(&mut self, unit: Datum) -> bool;
     /// A callee not typed yet.
     async fn untyped(&mut self, callee: Untyped, unit: Datum) -> bool;
 }
@@ -183,7 +209,7 @@ pub async fn update<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     let mut did = h.untyped(Untyped::Control, unit).await;
     did |= h.untyped(Untyped::State, unit).await;
     did |= h.untyped(Untyped::Movement, unit).await;
-    did |= h.untyped(Untyped::Seats, unit).await;
+    did |= seats(h, unit).await;
     did |= timers(h, unit).await;
     dialogue(h, unit).await;
     team(h, unit);
