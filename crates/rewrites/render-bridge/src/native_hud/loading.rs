@@ -1,31 +1,14 @@
-//! The campaign loading screen's draw `0x000289e0`, made in Rust
-//! (docs/graphics/native-menus-overlay.md, "The loading screen in Rust").
-//! The guest body never runs: while the loading byte `[0x004670cd]` is set,
-//! [`draw`] reads the retail progress and clock, advances the animation in
-//! guest state, and places one native overlay pass.
-//!
-//! | Guest | Rust |
-//! |---|---|
-//! | the progress or fade clock (`0x00028b1b`..`0x00028bab`) and the smoothing `0x000288e0` | [`progress`], [`Timers::fade_in`] |
-//! | the sweep's start stamp `[0x004670dc]` and the rows' phase (`0x00028d30`) | [`Timers::sweep`], [`row_phase`] |
-//! | the factors `[0x004b99dc]`, `[0x004b99e0]`, the slide and the fade-out alpha (`0x00028c0f`..`0x00028cf7`) | [`Look::new`] |
-//! | the background and the sweep, `0x0002a8d0` | [`sprite`] items over [`sprite_words`] |
-//! | the three rings, `0x00029b00` | [`ring`] items over [`ring_words`] |
-//! | the wordmark, `0x0002a8d0` in its alpha form | [`wordmark`] with the moving sweep sampled inside the letters |
-//! | the scrolling bands, `0x0002a2f0` | [`strip`] items over [`strip_words`] |
-//! | the end (`0x00029002`..`0x00029060`) | [`finish`]: the state words zeroed |
-//!
-//! The bitmap quads use the overlay stage's pixel shader path. The background,
-//! rings, sweep and bands reproduce the combiner words at `0x00484f68`,
-//! `[0x0048503c]` and `[0x00485040]`. The
-//! guest draws the background, the rings and the sweep into an offscreen
-//! target and composites it with the fans at `0x00034420` (setups
-//! `0x00029080`, `0x000296c0`, `0x00029370`); those fans are not ported:
-//! the items draw straight over the frame. The wordmark samples the
-//! light directly in its overlay material. A
-//! bitmap the guest's screen record does not name, or one not loaded, is a
-//! named gap ([`crate::gap`]): that draw is nothing.
+//! Game-thread loading screen (scene call `0x2bd0f`). The screen record
+//! supplies five bitmap datums. The first five draws build target 1. Four
+//! full-screen fans composite the current and previous frames around the
+//! wordmark and band draws (docs/graphics/native-menus-overlay.md).
+//! All animation reads the loading widget's progress and game clock.
 
+mod bitmap_draw;
+mod composite;
+
+use bitmap_draw::{bands, ring_item, sprite};
+pub use bitmap_draw::{rotated_uv, strip};
 use frame_scene::{
     ClipRect, Overlay, OverlayBlend, OverlayError, OverlayItem, OverlayMaterial, OverlayTexture, OverlayVertex, Program,
     Sampler,
@@ -119,16 +102,17 @@ pub struct Timers {
 }
 
 impl Timers {
-    /// `0x000288e0` with its offset (`[0x004b99a4]`, always 0) and the share
+    /// `0x000288e0` with the widget's offset (`[0x004b99a4]`) and the share
     /// `t`: the smoothed fade-in factor. The state keeps 92 parts in 100 of
     /// itself and takes 8 of the share; a share of 0.999 or more is 1.
-    pub fn fade_in(&mut self, t: f32) -> f32 {
-        let rise = if 0.0 > t { 0.0 } else { t };
-        self.smooth = self.smooth * 0.92 + rise * 0.08;
-        if t < 0.999 {
-            self.smooth.clamp(0.0, 1.0)
-        } else {
+    pub fn fade_in(&mut self, t: f32, offset: f32) -> f32 {
+        let delta = t - offset;
+        let rise = if delta < 0.0 { 0.0 } else { delta };
+        self.smooth = self.smooth * 0.92 + rise * (1.0 - 0.92f32);
+        if t >= 0.999 {
             1.0
+        } else {
+            (self.smooth + offset).clamp(0.0, 1.0)
         }
     }
 
@@ -154,8 +138,8 @@ pub fn row_phase(sweep: f32, start: f32, now: f32, row: u32) -> f32 {
     let d = (sweep - start) * 1.1 + row as f32 * 0.5;
     if d > 0.0 {
         if d >= e {
-            let r = e / d;
-            r * r
+            let r = f64::from(e) / f64::from(d);
+            (r * r) as f32
         } else {
             (e - d) / d * 2.0 + 1.0
         }
@@ -214,7 +198,7 @@ pub struct Ring {
 pub fn ring(row: u32, look: &Look, phase: f32) -> Ring {
     let i = row as f32;
     let f = look.fade;
-    let scale = 0.72 / (1.0 - f * 0.7) / (i * f * 2.0 + 1.0);
+    let scale = f32::from_bits(0x3f38_51eb) / (1.0 - f * 0.7) / (i * f * 2.0 + 1.0);
     let turn = i + 1.0;
     Ring {
         scale,
@@ -222,16 +206,6 @@ pub fn ring(row: u32, look: &Look, phase: f32) -> Ring {
         angle1: phase * -0.628_318_55 * turn * 1.1,
         alpha: [look.keep * 0.203_921_57, look.keep * 0.266_666_67],
     }
-}
-
-/// A rotated quad's texture coordinates by corner (top left, top right,
-/// bottom right, bottom left): the corner `(cx, cy)` of the unit square,
-/// turned by `angle`, scaled by `k`, moved to `0..1`.
-pub fn rotated_uv(angle: f32, k: f32) -> [[f32; 2]; 4] {
-    let (s, c) = (angle.sin(), angle.cos());
-    [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(cx, cy)| {
-        [((cx * c - cy * s) * k + 1.0) * 0.5, ((cx * s + cy * c) * k + 1.0) * 0.5]
-    })
 }
 
 /// `0x00131fc0`: `v` times 255, rounded to nearest with ties to even, in
@@ -303,7 +277,7 @@ pub fn ring_words(ring: &Ring) -> [u32; PSDEF_WORDS] {
     w[10] = pack_alpha(clamp01(ring.alpha[0]));
     w[18] = pack_alpha(clamp01(ring.alpha[1]));
     w[34] = 0x0811_0912;
-    w[45] = 0xc0;
+    w[45] = 0xc00;
     w[8] = 0x0c;
     w[9] = 0;
     w
@@ -384,7 +358,11 @@ fn push(list: &mut Overlay, d: Draw) -> Result<(), OverlayError> {
         sampler: Sampler { wrap: d.wrap, point: false },
         blend: OverlayBlend::On { source: d.blend.0, dest: d.blend.1, equation: ADD },
     };
-    let corners = d.corners.map(|position| OverlayVertex { position, uv: [0.0; 2], color: [1.0; 4] });
+    let corners = std::array::from_fn(|corner| OverlayVertex {
+        position: d.corners[corner],
+        uv: d.uv[0][corner],
+        color: [1.0; 4],
+    });
     let n = list.push_quad(material, ClipRect::full(list.size), corners)?;
     let item = &mut list.items[n as usize];
     item.shader_words = Some(Box::new(d.words));
@@ -407,95 +385,6 @@ fn window_uv(src: [f32; 4], size: [f32; 2]) -> [[f32; 2]; 4] {
     rect_corners([src[0] * iw, src[1] * iw, src[2] * ih, src[3] * ih])
 }
 
-/// A sprite (`0x0002a8d0`): the image drawn from `src` to `dest`.
-fn sprite(
-    list: &mut Overlay,
-    art: &Art,
-    src: Option<[f32; 4]>,
-    dest: Option<[f32; 4]>,
-    offset: i32,
-    words: [u32; PSDEF_WORDS],
-    blend: (u32, u32),
-) -> Result<(), OverlayError> {
-    let size = art.size(0);
-    let (src, dest) = sprite_rects(size, src, dest, offset);
-    let uv = window_uv(src, size);
-    push(
-        list,
-        Draw {
-            words,
-            stages: [Some(art.texture(0)), None, None, None],
-            corners: rect_corners(dest),
-            uv: [uv; 4],
-            blend,
-            wrap: true,
-        },
-    )
-}
-
-/// The filled wordmark is image 0 at `screen + 0x3c`. The direct
-/// overlay samples the sweep in canvas space and the lettering in local
-/// UV space. Its alpha masks the light, including the holes in letters.
-fn wordmark(list: &mut Overlay, art: &Art, sweep: Option<&Art>, slide: f32, opacity: f32) -> Result<(), OverlayError> {
-    let Some(sweep) = sweep else {
-        return sprite(list, art, None, None, LOGO_OFFSET, logo_words(opacity), (ONE, INV_SRC_ALPHA));
-    };
-    let size = art.size(0);
-    let (src, dest) = sprite_rects(size, None, None, LOGO_OFFSET);
-    let corners = rect_corners(dest);
-    let width = sweep.size(0)[0];
-    let light_uv = corners.map(|[x, _]| [(slide + x) / width, 0.5]);
-    push(list, Draw {
-        words: native_render::overlay::lit_bitmap_words((pack_alpha(opacity) >> 24) as u8),
-        stages: [Some(art.texture(0)), Some(sweep.texture(0)), None, None],
-        corners,
-        uv: [window_uv(src, size), light_uv, [[0.0; 2]; 4], [[0.0; 2]; 4]],
-        blend: (ONE, INV_SRC_ALPHA),
-        wrap: false,
-    })
-}
-
-/// A ring (`0x00029b00`): the rings' image 0 and image 1 over one quad
-/// centred on the canvas, each turned by its own angle.
-fn ring_item(list: &mut Overlay, art: &Art, r: &Ring) -> Result<(), OverlayError> {
-    // The first image's size; 1 by 1 when the tag has none (`0x00029b45`).
-    let [w, h] = art.images.first().copied().unwrap_or([1.0, 1.0]);
-    let m = r.scale;
-    let hw = m * w * 0.5;
-    let hh = m * h * 0.5;
-    let rect = [320.0 - hw, hw + 320.0, 240.0 - hh, hh + 240.0];
-    // Both stages' scales are the ring's own over the larger of the two,
-    // which are equal: 1.
-    let k = if m > 0.0 { 1.0 } else { m };
-    push(
-        list,
-        Draw {
-            words: ring_words(r),
-            stages: [Some(art.texture(0)), Some(art.texture(1)), None, None],
-            corners: rect_corners(rect),
-            uv: [rotated_uv(r.angle0, k), rotated_uv(r.angle1, k), [[0.0; 2]; 4], [[0.0; 2]; 4]],
-            blend: (ONE, INV_SRC_ALPHA),
-            wrap: false,
-        },
-    )
-}
-
-/// The band `n` (`0x0002a606`..`0x0002a88f`): the bands' image `n` across
-/// the canvas at its height, scrolled by its speed times the clock.
-pub fn strip(n: usize, art: &Art, now: f32) -> Option<([[f32; 2]; 4], [[f32; 2]; 4])> {
-    let (x, speed) = *BANDS.get(n)?;
-    let [w, h] = art.size(n);
-    let h2 = h * 0.5;
-    let y = 240.0 - (x as f32 - h2);
-    let (top, bottom) = (y - h2, h2 + y);
-    let u0 = 0.0 - speed * now;
-    let u1 = 640.0 / w + u0;
-    Some((
-        rect_corners([0.0, 640.0, top, bottom]),
-        [[u0, 0.0], [u1, 0.0], [u1, 1.0], [u0, 1.0]],
-    ))
-}
-
 /// What one frame draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
@@ -512,105 +401,40 @@ impl Frame {
     }
 }
 
-/// The frame's pass, in the guest's call order: the background, the three
-/// rings, the sweep, the logo and the bands (`0x000289e0`). A bitmap that
-/// is not there leaves its draws out.
-pub fn plan(frame: &Frame, art: &Bitmaps) -> Result<Overlay, OverlayError> {
-    art_plan(frame, art, frame.look.slide, frame.look.keep)
-}
-
-fn art_plan(frame: &Frame, art: &Bitmaps, wordmark_slide: f32, wordmark_opacity: f32) -> Result<Overlay, OverlayError> {
-    let mut list = Overlay::new(CANVAS);
+/// Bitmap draws either side of the first two full-screen fans in `0x289e0`.
+fn bitmap_passes(frame: &Frame, art: &Bitmaps) -> Result<(Overlay, Overlay), OverlayError> {
+    let mut background = Overlay::new(CANVAS);
+    let mut foreground = Overlay::new(CANVAS);
     let look = &frame.look;
     let full = [0.0, 640.0, 0.0, 480.0];
     if let Some(a) = &art.background {
-        sprite(&mut list, a, Some(full), Some(full), 0, sprite_words(1.0, frame.tint, false, look), (ONE, INV_SRC_ALPHA))?;
+        sprite(&mut background, a, Some(full), Some(full), 0, sprite_words(1.0, frame.tint, false, look), (ONE, INV_SRC_ALPHA))?;
     }
-    if let Some(a) = &art.rings
-        && a.images.len() >= 2
-    {
+    if let Some(a) = &art.rings {
         for r in &frame.rings {
-            ring_item(&mut list, a, r)?;
+            ring_item(&mut background, a, r)?;
         }
     }
     if let Some(a) = &art.sweep {
         let slid = [look.slide, look.slide + 640.0, 0.0, 480.0];
-        sprite(&mut list, a, Some(slid), Some(full), 0, sprite_words(1.0, frame.tint, true, look), (DEST_COLOR, ZERO))?;
+        sprite(&mut background, a, Some(slid), Some(full), 0, sprite_words(1.0, frame.tint, true, look), (DEST_COLOR, ZERO))?;
     }
     if let Some(a) = &art.logo
-        && wordmark_opacity > 0.0
-    {
-        wordmark(&mut list, a, art.sweep.as_ref(), wordmark_slide, wordmark_opacity)?;
-    }
-    if let Some(a) = &art.strips
         && look.keep > 0.0
     {
-        for n in 0..BANDS.len().min(a.images.len()) {
-            let Some((corners, uv)) = strip(n, a, frame.now) else { continue };
-            push(
-                &mut list,
-                Draw {
-                    words: strip_words(look.keep),
-                    stages: [Some(a.texture(n as u16)), None, None, None],
-                    corners,
-                    uv: [uv; 4],
-                    blend: (ONE, INV_SRC_ALPHA),
-                    wrap: true,
-                },
-            )?;
-        }
+        sprite(&mut foreground, a, None, None, LOGO_OFFSET, logo_words(look.keep), (ONE, INV_SRC_ALPHA))?;
     }
-    Ok(list)
+    if let Some(a) = &art.strips {
+        bands(&mut foreground, a, frame.now, look.keep)?;
+    }
+    Ok((background, foreground))
 }
 
-/// The cache-copy loop has its own progress argument and no game clock
-/// during a direct level boot. Use the same draw list with the copy's
-/// elapsed time and the five bitmap records from the menu map. Its
-/// localized level title sits below the logo and scrolling bands. The
-/// copy callback `0x002233a0` draws the separate percentage.
-pub fn copy_plan(
-    art: &Bitmaps,
-    title: &[u16],
-    fonts: Option<&dyn scene_extract::ui::UiText>,
-    inputs: Inputs,
-    timers: &mut Timers,
-    tint: [f32; 3],
-) -> Result<Overlay, OverlayError> {
-    let frame = advance(inputs, timers, tint);
-    // A copy can wait at one percentage or finish before the resident
-    // sets do. Keep the wordmark up to the handoff. Move the same light
-    // ramp at the fastest ticker's UV rate while progress is stationary.
-    let elapsed = (inputs.now - inputs.start).max(0.0);
-    let slide = art.sweep.as_ref().map_or(frame.look.slide, |sweep| {
-        (frame.look.slide - elapsed * sweep.size(0)[0] * BANDS[3].1).rem_euclid(CANVAS[0] as f32)
-    });
-    let mut list = art_plan(&frame, art, slide, 1.0)?;
-    title_run(&mut list, title, fonts, 1.0)?;
-    Ok(list)
-}
-
-fn title_run(
-    list: &mut Overlay,
-    title: &[u16],
-    fonts: Option<&dyn scene_extract::ui::UiText>,
-    alpha: f32,
-) -> Result<(), OverlayError> {
-    if !title.is_empty() {
-        // Font 3 and centred justification are the progress callback's
-        // selections at 0x22344e and 0x223430.
-        const FONT: u16 = 3;
-        let rect = [24.0, 308.0, 616.0, 404.0];
-        let glyphs = fonts.and_then(|f| f.shape(FONT, title, rect, scene_extract::ui::Justify::Centre));
-        match glyphs {
-            Some(glyphs) if !glyphs.is_empty() => {
-                list.push_text_run(OverlayMaterial::text(FONT), ClipRect::full(CANVAS), [1.0, 1.0, 1.0, alpha], &glyphs)?;
-            }
-            _ => {
-                crate::gap::once("loading: the menu font could not lay out the campaign level title");
-            }
-        }
-    }
-    Ok(())
+/// The retail draw order, including the target changes and all four composite fans.
+/// The view rectangle is in left, right, top, bottom order (`0x34420`).
+pub fn plan(frame: &Frame, art: &Bitmaps, first_frame: bool, rect: [f32; 4]) -> Result<Overlay, OverlayError> {
+    let (background, foreground) = bitmap_passes(frame, art)?;
+    composite::plan(background, foreground, first_frame, frame.tint, rect)
 }
 
 /// The loading counters, process-wide and cumulative: `render.scene` reads
@@ -695,7 +519,7 @@ const LAST_FADE: u32 = 0x004b_99f8;
 const DRAW_STATE: u32 = 0x004b_99b0;
 
 /// `0x00146630`: the game clock in seconds, 0 with no clock running.
-fn clock(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
+pub(super) fn clock(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
     let at = mem.u32(CLOCK)?;
     if at == 0 || mem.u8(at)? == 0 {
         return Ok(0.0);
@@ -767,10 +591,20 @@ pub fn active(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
 /// view, even while its rasterizer record is unavailable. Completing a
 /// timed fade releases the view in the same frame.
 pub fn draw(mem: &mut dyn GuestMemory) -> Result<bool, MemFault> {
-    if !active(mem)? {
+    let was_active = active(mem)?;
+    if !was_active {
         note(Ui::LoadingSkippedInactive);
+    } else {
+        draw_active(mem)?;
+    }
+    if mem.u32(PROGRESS)? == 0 && mem.f32(LAST_FADE)? == 1.0 {
+        finish(mem)?;
         return Ok(false);
     }
+    Ok(was_active)
+}
+
+fn draw_active(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
     once(&DRAW_SAID, "loading: draw active");
     note(Ui::LoadingFrames);
     let screen = mem.u32(SCREEN)?;
@@ -781,47 +615,40 @@ pub fn draw(mem: &mut dyn GuestMemory) -> Result<bool, MemFault> {
         draw_art(mem, screen)?;
         mem.set_u8(STARTED, 0)?;
     }
-    if mem.u32(PROGRESS)? == 0 && mem.f32(LAST_FADE)? == 1.0 {
-        finish(mem)?;
-        return Ok(false);
-    }
-    Ok(true)
-}
-
-fn advance(i: Inputs, timers: &mut Timers, tint: [f32; 3]) -> Frame {
-    let fade = timers.fade_in(progress(&i));
-    timers.start_sweep(fade, i.now);
-    let phases = std::array::from_fn(|row| row_phase(timers.sweep, i.start, i.now, row as u32));
-    Frame::new(fade, phases, i.now, tint)
-}
-
-/// The rasterizer tint at `[[0x004686cc]+4]`, RGB.
-pub fn tint(mem: &dyn GuestMemory) -> Result<[f32; 3], MemFault> {
-    let rgb = mem.u32(TINT)?.wrapping_add(4);
-    Ok([mem.f32(rgb)?, mem.f32(rgb + 4)?, mem.f32(rgb + 8)?])
+    Ok(())
 }
 
 fn draw_art(mem: &mut dyn GuestMemory, screen: u32) -> Result<(), MemFault> {
     // 0x28980 initializes these when the load starts. Reading them here
     // also preserves a sweep across a snapshot restore or a render handoff.
     let mut timers = Timers { smooth: mem.f32(SMOOTH)?, sweep: mem.f32(SWEEP_START)? };
-    let frame = advance(inputs(mem)?, &mut timers, tint(mem)?);
+    let i = inputs(mem)?;
+    let fade = timers.fade_in(progress(&i), mem.f32(SMOOTH - 4)?);
+    timers.start_sweep(fade, i.now);
     mem.set_f32(SMOOTH, timers.smooth)?;
     mem.set_f32(SWEEP_START, timers.sweep)?;
-    mem.set_f32(LAST_FADE, frame.look.fade)?;
-    let bitmaps = read_bitmaps(mem, screen)?;
-    let plan = plan(&frame, &bitmaps).and_then(|mut list| {
-        if frame.look.keep > 0.0
-            && let Some(host) = super::host()
-            && let Some(title) = host.loading_title(mem)
-        {
-            title_run(&mut list, &title, host.ui_text(mem).as_deref(), frame.look.keep)?;
-        }
-        Ok(list)
-    });
+    mem.set_f32(LAST_FADE, fade)?;
+
+    let tint = mem.u32(TINT)?;
+    if tint == 0 {
+        crate::gap::once("loading: the rasterizer tint is unavailable");
+        return Ok(());
+    }
+    let Ok(rgb) = mem.vec3(tint.wrapping_add(4)) else {
+        crate::gap::once("loading: the rasterizer tint is unreadable");
+        return Ok(());
+    };
+    let phases = std::array::from_fn(|row| row_phase(timers.sweep, i.start, i.now, row as u32));
+    let frame = Frame::new(fade, phases, i.now, rgb);
+    let first_frame = mem.u8(STARTED)? != 0;
+    write_draw_state(mem, &frame, first_frame)?;
+    let bitmaps = read_bitmaps(mem, screen);
+    let rect = engine::planar_fog::fan_rect(mem)?.map(f32::from_bits);
+    let plan = plan(&frame, &bitmaps, first_frame, rect);
     match plan {
         Ok(list) if !list.is_empty() => {
-            let items = list.items.len();
+            let items = list.items.iter().chain(list.offscreens.iter().flat_map(|off| &off.items.items))
+                .filter(|item| item.kind == frame_scene::OverlayKind::Quad).count();
             if super::screen_draw::try_place_part(mem, list, "loading screen") {
                 note_placed(items);
             } else {
@@ -837,7 +664,34 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32) -> Result<(), MemFault> {
     Ok(())
 }
 
-fn read_bitmaps(mem: &dyn GuestMemory, screen: u32) -> Result<Bitmaps, MemFault> {
+/// State left by the first-frame setup and the last fan for other render producers.
+fn write_draw_state(mem: &mut dyn GuestMemory, frame: &Frame, first_frame: bool) -> Result<(), MemFault> {
+    mem.set_u8(DRAW_STATE, 1)?;
+    mem.set_u8(DRAW_STATE + 1, 0)?;
+    for (n, v) in frame.tint.into_iter().chain([0.7, 0.7, 0.7, 0.05, 0.05, 0.0, 0.0, frame.look.dim, frame.look.blue]).enumerate() {
+        mem.set_f32(DRAW_STATE + 4 + n as u32 * 4, v)?;
+    }
+    if first_frame {
+        mem.set_u32(DRAW_STATE + 0x34, 1)?;
+        mem.set_u32(DRAW_STATE + 0x38, 3)?;
+    }
+    mem.set_f32(DRAW_STATE + 0x3c, 2.0)?;
+    mem.set_u8(DRAW_STATE + 0x40, 1)?;
+    mem.set_u8(DRAW_STATE + 0x41, 0)?;
+    let target = mem.u32(DRAW_STATE + 0x34)?;
+    mem.set_u32(DRAW_STATE + 0x44, target)?;
+    // 0x34420 resets the shader draw cache at entry. Its last setup
+    // (0x2938d) publishes clip-far as the vertex callback depth.
+    mem.set_u8(engine::render_loop::layer::DRAW_FLAG, 1)?;
+    crate::frame_step::layer::clear_cache(mem)?;
+    engine::planar_fog::gate_writes(mem)?;
+    for (index, word) in composite::blur_words().into_iter().enumerate() {
+        mem.set_u32(super::fade::PSDEF + 4 * index as u32, word)?;
+    }
+    Ok(())
+}
+
+fn read_bitmaps(mem: &dyn GuestMemory, screen: u32) -> Bitmaps {
     let mut bitmaps = Bitmaps::default();
     for (slot, at, name) in [
         (&mut bitmaps.background, BACKGROUND, "background"),
@@ -846,13 +700,13 @@ fn read_bitmaps(mem: &dyn GuestMemory, screen: u32) -> Result<Bitmaps, MemFault>
         (&mut bitmaps.logo, LOGO, "logo"),
         (&mut bitmaps.strips, STRIPS, "bands"),
     ] {
-        let handle = mem.u32(screen + at)?;
-        *slot = art(mem, handle)?;
-        if slot.is_none() {
-            crate::gap::once(format_args!("loading: the {name} bitmap {handle:#010x} is not loaded"));
+        match mem.u32(screen.wrapping_add(at)).and_then(|handle| art(mem, handle)) {
+            Ok(Some(bitmap)) => *slot = Some(bitmap),
+            Ok(None) => { crate::gap::once(format_args!("loading: the {name} bitmap is not loaded")); }
+            Err(_) => { crate::gap::once(format_args!("loading: the {name} bitmap record is unreadable")); }
         }
     }
-    Ok(bitmaps)
+    bitmaps
 }
 
 #[cfg(test)]

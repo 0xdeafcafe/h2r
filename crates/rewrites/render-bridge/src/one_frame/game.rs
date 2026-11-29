@@ -173,7 +173,7 @@ pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u
 /// can take this view without reading any of the world's BSP or objects.
 pub(super) fn loading_view(mem: &mut dyn GuestMemory, key: ViewKey, camera: frame_scene::Camera)
     -> Result<bool, MemFault> {
-    if !crate::native_hud::loading::active(mem)? || !crate::native_hud::loading::draw(mem)? {
+    if !crate::native_hud::loading::draw(mem)? {
         return Ok(false);
     }
     crate::scene_step::loading_game_view(mem, key, camera);
