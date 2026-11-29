@@ -179,8 +179,23 @@ set per entry in `sim-bridge/src/{sim_weapon_leaves,sim_damage_leaves}/tests.rs`
 
 | Typed entries | Kernels | Host |
 |---|---|---|
-| weapon definition flag and field getters, the holder and its slot, the barrel effect, the heat test (`0x100f00` to `0x1029d0`, 16 entries) | `sim_objects::weapon::leaves` | `sim_weapon_leaves` (`0x159d40` is its one guest call) |
-| the damage section queries (`0xd5260` to `0xd5b60`, `0xd74b0`, 8 entries) | `sim_objects::damage::leaves` | `sim_damage_leaves` (no guest call) |
+| weapon definition flag and field getters, the holder and its slot, the barrel effect, the heat test (`0x100f00` to `0x1029d0`, 16 entries), and the game-state test `0x159d40` the mode flags ask | `sim_objects::weapon::leaves` | `sim_weapon_leaves` (no guest call) |
+| the damage section queries (`0xd5260` to `0xd5b60`, `0xd74b0`, 8 entries) | `sim_objects::damage::leaves` | `sim_damage_leaves` (no guest call; `sim_damage_update` and `sim_damage_appliers` run `d5b60` as `info_of`, a function) |
+
+The weapon's barrel and magazine writers are typed entries over
+`sim_objects::weapon::writers`, which writes the body through the typed
+`sim_objects::weapon::part::WeaponPart` (the body is the host's working
+copy, written out before and read back after each callout), and the damage
+appliers over `sim_objects::damage::{shield, destroyed}`; each has its
+differential in `sim-bridge/src/{sim_weapon_writers,sim_damage_appliers}/tests.rs`:
+
+| Typed entries | Kernels | Callouts (guest, until ported) |
+|---|---|---|
+| `0x100390`, `0x1003e0` (mark a barrel's flag bit 2, bit 5) | `weapon::writers::mark_barrel` | none |
+| `0x102a80` magazine start, `0x102b90` magazine fill, `0x102cc0` magazine begin (the definition's `+2c4` records, body `+224`, `0x10` apiece) | `weapon::writers::{magazine_start, magazine_fill, magazine_begin}` | `0x1008f0`, `0x1058b0`, `0x105a80`, `0x1039a0`, `0x100b80`, `0xa7cd0` |
+| `0xd6a70` shield depleted | `damage::shield::shield_depleted` | `0x176780`, `0xba7f0` |
+| `0xd6bc0` object destroyed | `damage::destroyed::destroyed` | `0xd6800`, `0xdae60`, `0xb8540` (its `0xe6460` and `0xd6b60` are the Rust entries below, run as functions) |
+| `0xd6b60` children walked, `0xe6460` unit destroyed | `damage::cleanup::{detach_children, unit_destroyed}` | `0x108fd0`; `0xb9dd0`, `0x1e0fe0` |
 
 Each answers the whole `eax` retail leaves: `al` over the bytes the last
 instruction that wrote the register left, so the differential compares the

@@ -22,7 +22,6 @@
 //!
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
-//! | `d5b60` damage information | `ecx` object | `eax` |
 //! | `d9f70` section check | `eax` index, `ecx` kind, `edx` information; stack: object | `al` |
 //! | `da110` section damage | `eax` kind; stack: information, object, `S+28`, index, `S+4c` | the record at `S+4c` |
 //! | `dbc80` section effects | stack: object, word `S+78`, word `S+7a` | none |
@@ -77,7 +76,6 @@ const BYTE_SCALE: u32 = 0x0045_dc38;
 /// The x87 control word the guest runs under.
 const CONTROL: u16 = 0x027f;
 
-const INFO: u32 = 0x000d_5b60;
 const SECTION_CHECK: u32 = 0x000d_9f70;
 const SECTION_DAMAGE: u32 = 0x000d_a110;
 const SECTION_EFFECTS: u32 = 0x000d_bc80;
@@ -300,7 +298,7 @@ impl DamageHost for DamageCalls {
     }
 
     async fn damage_info(&mut self, object: u32) -> u32 {
-        call(&self.cx, "damage info d5b60", self.frame().below(GuestCall::new(INFO).ecx(object))).await.eax
+        crate::sim_damage_leaves::info_of(&self.cx, object)
     }
 
     async fn section_check(&mut self, object: u32, information: u32, index: u32, kind: u32) -> bool {

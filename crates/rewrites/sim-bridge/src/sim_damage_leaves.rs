@@ -141,20 +141,25 @@ fn class_of(cx: &Cx, what: &str, record: u32) -> u32 {
     leaves::class(b30, b2f, w2c, kind)
 }
 
-/// `d5b60 (object: ecx) -> eax`.
-pub async fn info(cx: Cx) -> EntryResult {
-    let object = cx.entry().ecx;
-    let eax = leaves::info(
+/// `d5b60` over the object: the damage information, or 0. The typed damage
+/// update (`sim_damage_update`) asks it as a function, not a guest call.
+pub fn info_of(cx: &Cx, object: u32) -> u32 {
+    leaves::info(
         object,
-        || read(&cx, "d5b60", |m| m.u32(definition_of(m, m.u32(body(m, object)?)?)?.wrapping_add(0x38))),
+        || read(cx, "d5b60", |m| m.u32(definition_of(m, m.u32(body(m, object)?)?)?.wrapping_add(0x38))),
         |link| {
-            read(&cx, "d5b60", |m| {
+            read(cx, "d5b60", |m| {
                 let d = definition_of(m, link)?;
                 Ok(Header { count: m.u32(d.wrapping_add(0x60))? as i32, data: m.u32(d.wrapping_add(0x64))? })
             })
         },
-    );
-    Ok(Ret::new(eax, 0))
+    )
+}
+
+/// `d5b60 (object: ecx) -> eax`.
+pub async fn info(cx: Cx) -> EntryResult {
+    let object = cx.entry().ecx;
+    Ok(Ret::new(info_of(&cx, object), 0))
 }
 
 /// `d5260 (index: esi, kind: edx) -> eax`.

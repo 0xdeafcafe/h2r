@@ -64,18 +64,26 @@ fn run(name: &str, point: u32, w: &Writes, regs: Regs, stack: &[u32], stubs: &[S
 
 const FLAG_WORDS: [u32; 9] = [0, !0, 1 << 3, 1 << 18, 1 << 20, 1 << 21, 1 << 28, 0x1234_5678, 0xa5a5_a5a5];
 
-/// One flag leaf over the flag words, the weapon in `ecx` or `eax`.
-fn flag_leaf(point: &points::Point, entry: &EntryFn, in_ecx: bool, mode_stub: Option<&[Stub]>) -> bool {
+/// One flag leaf over the flag words, the weapon in `ecx` or `eax`. The
+/// mode leaves (`ask`) also run `159d40` as Rust, over the game state's
+/// mode and word.
+fn flag_leaf(point: &points::Point, entry: &EntryFn, in_ecx: bool, ask: bool) -> bool {
+    let states: &[(u32, u32)] = if ask {
+        &[(0, 0), (1, 0), (1, 0x10), (1, 0x11), (3, 0), (3, 1), (3, 0x1234), (9, 0x20), (9, 0xf0), (5, 0xff)]
+    } else {
+        &[(0, 0)]
+    };
     for &f in &FLAG_WORDS {
         for mode in [1, 2, 3] {
-            for answer in [0u32, 1, 0x0102_0300, 0x0102_0301, 0xff] {
+            for &(state, word) in states {
                 let mut w = world();
                 put(&mut w, DEF + 0x12c, f);
                 put(&mut w, GLOBALS + 8, mode);
+                put(&mut w, GLOBALS + 0x180, state);
+                put(&mut w, GLOBALS + 0x22c, word);
                 let regs = if in_ecx { Regs { ecx: WEAPON, eax: JUNK, ..Default::default() } } else { Regs { eax: WEAPON, ..Default::default() } };
-                let stubs: Vec<Stub> = mode_stub.map(|s| s.iter().map(|s| Stub { eax: answer, ..*s }).collect()).unwrap_or_default();
-                let name = format!("{} flags {f:#x} mode {mode} answer {answer:#x}", point.name);
-                if !run(&name, point.base, &w, regs, &[], &stubs, entry) {
+                let name = format!("{} flags {f:#x} mode {mode} state {state} word {word:#x}", point.name);
+                if !run(&name, point.base, &w, regs, &[], &[], entry) {
                     return false;
                 }
             }
@@ -142,22 +150,21 @@ fn e_barrel_effect(cx: Cx) -> EntryFuture {
 
 #[test]
 fn the_flag_leaves_with_the_weapon_in_eax_match_the_lifted_ones() {
-    if !flag_leaf(&points::WEAPON_DEF_FLAG_3, &e_flag_3, false, None) {
+    if !flag_leaf(&points::WEAPON_DEF_FLAG_3, &e_flag_3, false, false) {
         return;
     }
-    assert!(flag_leaf(&points::WEAPON_DEF_FLAG_28, &e_flag_28, false, None));
-    assert!(flag_leaf(&points::WEAPON_DEF_FLAG_22_23, &e_flag_22_23, false, None));
+    assert!(flag_leaf(&points::WEAPON_DEF_FLAG_28, &e_flag_28, false, false));
+    assert!(flag_leaf(&points::WEAPON_DEF_FLAG_22_23, &e_flag_22_23, false, false));
 }
 
 #[test]
 fn the_flag_leaves_with_the_weapon_in_ecx_match_the_lifted_ones() {
-    if !flag_leaf(&points::WEAPON_DEF_FLAG_18, &e_flag_18, true, None) {
+    if !flag_leaf(&points::WEAPON_DEF_FLAG_18, &e_flag_18, true, false) {
         return;
     }
-    // The mode leaves ask `159d40` in game mode 2 only.
-    let ask = [Stub::new(MODE_TEST, 0, 0, 0)];
-    assert!(flag_leaf(&points::WEAPON_DEF_FLAG_20, &e_flag_20, true, Some(&ask)));
-    assert!(flag_leaf(&points::WEAPON_DEF_FLAG_21, &e_flag_21, true, Some(&ask)));
+    // The mode leaves run `159d40` in game mode 2 only.
+    assert!(flag_leaf(&points::WEAPON_DEF_FLAG_20, &e_flag_20, true, true));
+    assert!(flag_leaf(&points::WEAPON_DEF_FLAG_21, &e_flag_21, true, true));
 }
 
 #[test]
@@ -317,27 +324,48 @@ fn the_barrel_effect_matches_the_lifted_one() {
 }
 
 /// Alone: the mode leaf asks the game only in mode 2, with no arguments.
+fn e_state(cx: Cx) -> EntryFuture {
+    Box::pin(game_state_test(cx))
+}
+
 #[test]
-fn the_mode_leaf_calls_the_game_test_in_mode_two_only() {
+fn the_game_state_test_matches_the_lifted_one() {
+    for state in [0u32, 1, 2, 3, 4, 8, 9, 10, 0x180] {
+        for word in [0u32, 1, 0x10, 0x11, 0xff, 0x1234_5670, 0xffff_ffff] {
+            for eax in [0u32, 0xaabb_ccdd] {
+                let mut w = world();
+                put(&mut w, GLOBALS + 0x180, state);
+                put(&mut w, GLOBALS + 0x22c, word);
+                let regs = Regs { eax, ..Default::default() };
+                let name = format!("159d40 state {state} word {word:#x} eax {eax:#x}");
+                if !run(&name, points::GAME_STATE_TEST.base, &w, regs, &[], &[], &e_state) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_mode_leaf_runs_the_game_test_in_mode_two_without_a_callout() {
     use guest_layout::entry::testing;
-    for (mode, calls) in [(1u32, 0usize), (2, 1), (3, 0)] {
+    // (game mode, state, word, expected eax): mode 2 runs `159d40` with `eax`
+    // 2; its answer is kept when its low byte is zero, else the bit goes in.
+    for (mode, state, word, want) in [(1u32, 0u32, 0u32, 1u32), (2, 0, 0, 0x2 & !0xff), (2, 1, 0x00, 0x1), (2, 1, 0x10, 0x0), (3, 3, 0, 1)] {
         let mut g = guest_layout::testing::FakeGuest::new();
         g.map(STACK - 0x800, 0x1000);
         let mut w = world();
         put(&mut w, DEF + 0x12c, 1 << 20);
         put(&mut w, GLOBALS + 8, mode);
+        put(&mut w, GLOBALS + 0x180, state);
+        put(&mut w, GLOBALS + 0x22c, word);
         for (at, b) in w {
             g.put(at, &b);
         }
         let regs = Regs { esp: STACK, ecx: WEAPON, ..Default::default() };
-        let run = testing::run(&e_flag_20, g, regs, |c, _| match c.target {
-            MODE_TEST => Regs { eax: 0x0000_0101, ..Default::default() },
-            t => panic!("an unexpected callout {t:#x}"),
-        });
+        let run = testing::run(&e_flag_20, g, regs, |c, _| panic!("an unexpected callout {:#x}", c.target));
         let ret = run.result.clone().unwrap();
-        assert_eq!(run.calls.len(), calls, "mode {mode}");
-        // Mode 2: the callee's `eax` with `bl` (1) in its low byte; else the mode word.
-        let want = if mode == 2 { 0x0000_0101 } else { mode & !0xff | 1 };
-        assert_eq!(ret, Ret::new(want, 0), "mode {mode}");
+        assert!(run.calls.is_empty(), "mode {mode}");
+        assert_eq!(ret.eax, want, "mode {mode} state {state} word {word:#x}");
     }
 }

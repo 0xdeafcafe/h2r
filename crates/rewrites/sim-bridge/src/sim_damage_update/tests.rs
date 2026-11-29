@@ -23,6 +23,12 @@ const BODY_AT: u32 = 0x0060_1000;
 const SECTIONS_OFFSET: u32 = 0x200;
 const SECTIONS_AT: u32 = BODY_AT + SECTIONS_OFFSET;
 const INFO_AT: u32 = 0x0060_2000;
+/// `d5b60`'s chain, now run as Rust against the lifted one on this memory:
+/// the tag table, the object's definition (link at `+38`) and the linked
+/// definition's block (`+60` count, `+64` data).
+const TAGS: u32 = 0x0060_8000;
+const OBJECT_DEF: u32 = 0x0060_8400;
+const LINK_DEF: u32 = 0x0060_8500;
 const DEFINITIONS: u32 = 0x0060_2200;
 const GLOBALS: u32 = 0x0060_3000;
 const TIME: u32 = 0x0060_3100;
@@ -167,6 +173,13 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         (ARRAY + DATA, le(DATA_PTR)),
         (DATA_PTR + 12 + 8, le(BODY_AT)),
         (BODY_AT + BASE, body(s)),
+        (BODY_AT, le(5)),
+        (points::TAG_ENTRIES.base, le(TAGS)),
+        (TAGS + (5 << 4) + 8, le(OBJECT_DEF)),
+        (TAGS + (6 << 4) + 8, le(LINK_DEF)),
+        (OBJECT_DEF + 0x38, le(6)),
+        (LINK_DEF + 0x60, le(u32::from(s.info_at != 0))),
+        (LINK_DEF + 0x64, le(s.info_at)),
         (BODY_AT + at::KIND, vec![s.kind]),
         (points::GAME_GLOBALS.base, le(GLOBALS)),
         (GLOBALS + 8, le(s.mode)),
@@ -202,7 +215,6 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
 
 fn stubs(s: &Scene) -> Vec<Stub> {
     vec![
-        Stub::new(INFO, 0, 0, s.info_at),
         Stub::new(SECTION_CHECK, 1, 4, s.check),
         Stub { effect: s.damage, ..Stub::new(SECTION_DAMAGE, 5, 0x14, 0x1111) },
         Stub::new(SECTION_EFFECTS, 3, 12, 0x2222),

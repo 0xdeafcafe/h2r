@@ -126,3 +126,17 @@ fn a_barrel_without_an_effect_has_the_default() {
     assert_eq!(barrel_effect(1, 2, || NONE), 0x1100_00dc);
     assert_eq!(barrel_effect(1, 2, || 0x1234_5678), 0x1234_5678);
 }
+
+#[test]
+fn the_game_state_test_reads_the_word_by_mode() {
+    // Modes 1 and 9: bit 4 clear, over the word shifted by 4.
+    assert_eq!(game_state_test(0xaabb_ccdd, 1, || 0x0000_0010), 0x0000_0000);
+    assert_eq!(game_state_test(0xaabb_ccdd, 9, || 0x0000_0000), 0x0000_0001);
+    assert_eq!(game_state_test(0xaabb_ccdd, 1, || 0x1234_5670), 0x0123_4500);
+    // Mode 3: the byte's bit 0 clear, over the caller's `eax`.
+    assert_eq!(game_state_test(0xaabb_ccdd, 3, || 0x1), 0xaabb_cc00);
+    assert_eq!(game_state_test(0xaabb_ccdd, 3, || 0x2), 0xaabb_cc01);
+    // Any other mode: 0 over the caller's `eax`, the word unread.
+    assert_eq!(game_state_test(0xaabb_ccdd, 2, || panic!("read")), 0xaabb_cc00);
+    assert_eq!(game_state_test(0xaabb_ccdd, 0, || panic!("read")), 0xaabb_cc00);
+}
