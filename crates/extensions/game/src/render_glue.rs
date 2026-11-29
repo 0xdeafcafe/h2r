@@ -99,6 +99,7 @@ pub fn install_game(
         crate::native_flare_query_glue::install();
         crate::native_flare_draw_glue::install();
         crate::native_fog_fans_glue::install();
+        crate::native_fog_quad_glue::install();
         crate::native_cinematic_glue::install();
     }
     Ok(Installed {
