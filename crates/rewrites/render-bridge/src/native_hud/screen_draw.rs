@@ -79,6 +79,26 @@ pub fn place_part(mem: &mut dyn GuestMemory, part: Overlay, what: &str) {
     }
 }
 
+/// [`place_part`] for a draw whose gaps never stop the game: false, with
+/// the cause named once ([`crate::gap`]), when there is no host, the graph
+/// refused the stage, or no scene overlay is open to list it in.
+pub fn try_place_part(mem: &mut dyn GuestMemory, part: Overlay, what: &str) -> bool {
+    let part = Arc::new(part);
+    let Some(host) = super::host() else {
+        crate::gap::once(format_args!("{what}: no overlay host"));
+        return false;
+    };
+    if !host.ui_pass(mem, &part) {
+        crate::gap::once(format_args!("{what}: the graph did not take the overlay stage"));
+        return false;
+    }
+    if crate::scene_step::with_overlay(|o| o.append(&part).is_ok()) != Some(true) {
+        crate::gap::once(format_args!("{what}: no scene overlay to list it in"));
+        return false;
+    }
+    true
+}
+
 /// `0x0013c050`: the rectangle fill.
 fn rect_call(cpu: &mut CpuAbi, ctx: &mut ExecCtx, _addr: u32) -> Result<TransferAbi, GuestFault> {
     let rt = Arc::clone(ctx.runtime());

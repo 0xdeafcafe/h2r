@@ -333,3 +333,44 @@ fn the_end_zeroes_the_state_words_the_guest_does() {
     assert_eq!(mem.u32(0x0046_70e4).unwrap(), 0x7777, "the next word is not the loading screen's");
     assert_eq!(*timers(), Timers::default());
 }
+
+/// A guest with the loading byte set, the screen record up and one loaded
+/// bitmap (256 by 128, one image) every handle names.
+fn loaded() -> FlatMemory {
+    let mut mem = FlatMemory::new(0x0046_7000, 0x0010_0000);
+    let (screen, table, data, images, tint) = (0x0050_0000, 0x0052_0000, 0x0053_0000, 0x0054_0000, 0x0055_0000);
+    mem.set_u8(ACTIVE, 1).unwrap();
+    mem.set_u32(SCREEN, screen).unwrap();
+    for at in [BACKGROUND, RINGS, LOGO, STRIPS] {
+        mem.set_u32(screen + at, 0).unwrap();
+    }
+    mem.set_u32(BITMAPS, table).unwrap();
+    mem.set_u32(table + 8, data).unwrap();
+    mem.set_u32(data + 0x44, 2).unwrap();
+    mem.set_u32(data + 0x48, images).unwrap();
+    for n in 0..2 {
+        mem.set_u16(images + n * 0x74 + 4, 256).unwrap();
+        mem.set_u16(images + n * 0x74 + 6, 128).unwrap();
+    }
+    mem.set_u32(TINT, tint).unwrap();
+    mem
+}
+
+#[test]
+fn a_screen_record_not_set_is_a_named_gap_not_a_silent_frame() {
+    let mut mem = loaded();
+    mem.set_u32(SCREEN, 0).unwrap();
+    draw(&mut mem).unwrap();
+    assert!(!crate::gap::once("loading: the screen record [0x00485a80] is not set"), "named");
+    assert_eq!(mem.u8(ACTIVE).unwrap(), 1, "the state is left alone");
+}
+
+#[test]
+fn a_pass_the_host_cannot_place_is_a_named_gap_not_a_panic() {
+    // No host is installed in this binary's unit tests: the pass is not
+    // placed, the cause is named, and the frame goes on.
+    let mut mem = loaded();
+    draw(&mut mem).unwrap();
+    assert!(!crate::gap::once("loading screen: no overlay host"), "named");
+    assert_eq!(mem.u8(STARTED).unwrap(), 0, "the first-frame byte is cleared as the guest does");
+}

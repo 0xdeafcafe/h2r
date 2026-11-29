@@ -65,7 +65,10 @@ fn slot(mem: &dyn GuestMemory) -> Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<Overlay
     if slot.art.is_none() || slot.map.as_ref().is_none_or(|(n, g)| *n != name || *g != generation) {
         let art = match crate::native_map::open(&name) {
             Ok((map, files)) => MenuArt { map, art: Art::new(files) },
-            Err(e) => unimplemented!("menu overlay: {name}: the loaded map does not open ({e})"),
+            Err(e) => {
+                render_bridge::gap::once(format_args!("menu overlay: {name}: the loaded map does not open ({e}); menus draw as nothing"));
+                return None;
+            }
         };
         slot.map = Some((name, generation));
         slot.art = Some(Arc::new(Mutex::new(art)));
@@ -471,11 +474,18 @@ pub fn place_menu(
 ) -> bool {
     let map = slot(mem);
     let assets = if part.textures().any(|t| matches!(t, OverlayTexture::Bitmap { .. })) {
-        let (art, assets) = map.unwrap_or_else(|| panic!("menus: bitmap draw with no loaded map"));
+        // A draw gap, not a stop: the pass is not placed and the cause is
+        // named once (`render_bridge::gap`).
+        let Some((art, assets)) = map else {
+            render_bridge::gap::once("menus: a bitmap draw with no loaded map; it draws as nothing");
+            return false;
+        };
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(why) = decode_named(&mut a, part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
-            unimplemented!("menus: pass: {why}");
+            render_bridge::gap::once(format_args!("menus: pass: {why}"));
+            return false;
         }
+        drop(a);
         assets
     } else {
         map.map_or_else(|| NO_MAP_ASSETS.clone(), |(_, assets)| assets)

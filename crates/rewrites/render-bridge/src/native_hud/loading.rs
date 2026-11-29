@@ -587,10 +587,14 @@ pub fn finish(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
 /// state cleared (`0x00028980`'s counterpart).
 pub fn draw(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
     if mem.u8(ACTIVE)? == 0 {
+        Ui::LoadingSkippedInactive.count();
         return Ok(());
     }
+    Ui::LoadingFrames.count();
     let screen = mem.u32(SCREEN)?;
     if screen == 0 {
+        Ui::LoadingSkippedNoScreen.count();
+        crate::gap::once("loading: the screen record [0x00485a80] is not set");
         return Ok(());
     }
     let now = clock(mem)?;
@@ -619,17 +623,25 @@ pub fn draw(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
         let handle = mem.u32(screen + at)?;
         *slot = art(&*mem, handle)?;
         if slot.as_ref().is_none_or(|a| a.images.is_empty()) {
-            crate::gap::hit(format_args!("loading: the {name} bitmap is not loaded"), Ui::OverlayLoadingQuads);
+            crate::gap::once(format_args!("loading: the {name} bitmap {handle:#010x} is not loaded"));
         }
     }
     let frame = Frame::new(fade, phases, now, tint);
     match plan(&frame, &bitmaps) {
         Ok(list) if !list.is_empty() => {
-            Ui::OverlayLoadingQuads.count();
-            super::place_part(mem, list, "loading screen");
+            let items = list.items.len();
+            if super::screen_draw::try_place_part(mem, list, "loading screen") {
+                Ui::OverlayLoadingQuads.count();
+                (0..items).for_each(|_| Ui::LoadingQuadsPlaced.count());
+            } else {
+                Ui::LoadingSkippedUnplaced.count();
+            }
         }
-        Ok(_) => {}
-        Err(why) => crate::gap::hit(format_args!("loading: the overlay refused the pass: {why:?}"), Ui::OverlayLoadingQuads),
+        Ok(_) => Ui::LoadingSkippedEmpty.count(),
+        Err(why) => {
+            Ui::LoadingSkippedRefused.count();
+            crate::gap::once(format_args!("loading: the overlay refused the pass: {why:?}"));
+        }
     }
     mem.set_u8(STARTED, 0)?;
     if pointer == 0 && fade == 1.0 {

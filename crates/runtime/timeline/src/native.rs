@@ -663,6 +663,13 @@ const UI_COLUMNS: [&str; Ui::OverlayMenuRevealUnwritten as usize + 1] = [
     "overlay_fade_quads",
     "overlay_bar_quads",
     "overlay_loading_quads",
+    "loading_frames",
+    "loading_quads_placed",
+    "loading_skipped_inactive",
+    "loading_skipped_no_screen",
+    "loading_skipped_empty",
+    "loading_skipped_refused",
+    "loading_skipped_unplaced",
     "overlay_widget_quads",
     "overlay_screen_fallback",
     "overlay_menu_claimed",
@@ -794,6 +801,17 @@ pub enum Ui {
     OverlayFadeQuads,
     OverlayBarQuads,
     OverlayLoadingQuads,
+    /// The loading screen's draw (`native_hud::loading::draw`), per frame
+    /// it ran, by where it went: items placed, or the reason it drew none
+    /// (loading byte clear, no screen record, an empty plan, the overlay
+    /// refusing the plan, the graph or the map not taking the pass).
+    LoadingFrames,
+    LoadingQuadsPlaced,
+    LoadingSkippedInactive,
+    LoadingSkippedNoScreen,
+    LoadingSkippedEmpty,
+    LoadingSkippedRefused,
+    LoadingSkippedUnplaced,
     OverlayWidgetQuads,
     OverlayScreenFallback,
     /// Menu widget draws the overlay claimed at their sorted list
