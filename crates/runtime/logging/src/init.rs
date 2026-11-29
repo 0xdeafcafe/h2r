@@ -20,9 +20,13 @@ pub fn ring() -> Arc<Ring> {
     RING.get_or_init(|| Arc::new(Ring::new(CAPACITY))).clone()
 }
 
-/// [`init_with`] at `info`.
+/// The default filter: `info`, with the code generators' own logs at
+/// `warn` (Cranelift logs each function's IR at `info`, gigabytes a boot).
+pub const DEFAULT: &str = "info,cranelift=warn,cranelift_codegen=warn,cranelift_frontend=warn,cranelift_object=warn,cranelift_module=warn,cranelift_jit=warn,regalloc2=warn,wgpu_core=warn,wgpu_hal=warn,naga=warn";
+
+/// [`init_with`] at [`DEFAULT`].
 pub fn init() {
-    init_with("info");
+    init_with(DEFAULT);
 }
 
 /// Installs the subscriber once; a later call does nothing. `H2_LOG` wins

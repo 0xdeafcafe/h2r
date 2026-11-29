@@ -2,7 +2,7 @@
 
 Status: Built. Game and render-bridge messages with a subsystem prefix use it; the other crates still print with `eprintln!`.
 Code: `crates/runtime/logging/src/` (`init.rs`, `ring.rs`, `once.rs`), `crates/extensions/agent/src/logs.rs` (`log.read`). Tests: the `tests` modules in those files.
-Switch: `H2_LOG` (`info`) and `H2_LOG_JSON`, listed in [switches.md](switches.md).
+Switch: `H2_LOG` (`info`, with Cranelift, regalloc2, wgpu and naga at `warn`: `logging::DEFAULT` in `crates/runtime/logging/src/init.rs`) and `H2_LOG_JSON`, listed in [switches.md](switches.md).
 
 Every message has a level and a target (the subsystem). One filter chooses what is kept. Kept messages go to stderr, to a bounded ring that `log.read` returns, and to a JSON lines file if asked.
 
