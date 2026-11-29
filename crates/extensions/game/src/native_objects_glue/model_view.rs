@@ -21,8 +21,8 @@ pub(crate) struct Planned {
 /// display path plans an object: its records at the highest detail (a
 /// widget's object fills its box), each section's parts through the
 /// mounted model's programs, with the fog their passes take. What the
-/// native programs cannot draw stops by name; nothing falls back to the
-/// game's draw.
+/// native programs cannot draw is left out and logged once; nothing
+/// falls back to the game's draw.
 pub(crate) fn plan(mem: &dyn GuestMemory, handles: &[u32]) -> Planned {
     let mut planned = Planned { models: super::layer_source_models(mem), objects: HashMap::new() };
     let Some(models) = planned.models.clone() else { return planned };
@@ -44,43 +44,62 @@ pub(crate) fn plan(mem: &dyn GuestMemory, handles: &[u32]) -> Planned {
         if planned.objects.contains_key(&handle) {
             continue;
         }
-        let (frame, model, sections) = native_scene_lists::display_model_why(mem, handle, LodDetail::Highest, Some(mounted))
-            .unwrap_or_else(|why| unimplemented!("ui model: object {handle:#x} has no display record: {why}"));
-        if !models.supports_model(frame.definition, model) {
-            unimplemented!("ui model: object {handle:#x}'s render model {model:#x} is not the mounted map's");
-        }
-        let Some(cover) = covers.get(&TagId(model)) else {
-            unimplemented!("ui model: object {handle:#x}'s render model {model:#x} has no native programs");
-        };
-        let mut draws = Vec::new();
-        for section in &sections {
-            let Some(parts) = cover.display_parts.get(&section.section) else {
-                unimplemented!("ui model: object {handle:#x} section {} has no native parts", section.section);
-            };
-            for &(part, shader) in parts {
-                let key = frame_scene::ItemKey {
-                    record: 0,
-                    shader,
-                    section: section.section,
-                    part,
-                    implementation: section.implementation,
-                };
-                let mut draw = lit
-                    .plan_scene(model, &frame, &key, &section.rows, &entry.states)
-                    .unwrap_or_else(|why| unimplemented!("ui model: object {handle:#x} part {part}: {why}"));
-                if layer_draw_fog(lit, model, &mut draw, &fog, specular).is_none() {
-                    unimplemented!("ui model: object {handle:#x} part {part}: its fog does not resolve");
-                }
-                if draw.texaccum {
-                    unimplemented!("ui model: object {handle:#x} part {part} samples the accumulation target");
-                }
-                draws.push((model, draw));
+        let draws = (|| -> Result<Vec<(u32, PlannedDraw)>, String> {
+            let (frame, model, sections) = native_scene_lists::display_model_why(mem, handle, LodDetail::Highest, Some(mounted))
+                .map_err(|why| format!("no display record: {why}"))?;
+            if !models.supports_model(frame.definition, model) {
+                return Err(format!("render model {model:#x} is not the mounted map's"));
             }
-        }
+            let cover = covers.get(&TagId(model)).ok_or_else(|| format!("render model {model:#x} has no native programs"))?;
+            let mut draws = Vec::new();
+            for section in &sections {
+                let parts = cover
+                    .display_parts
+                    .get(&section.section)
+                    .ok_or_else(|| format!("section {} has no native parts", section.section))?;
+                for &(part, shader) in parts {
+                    let key = frame_scene::ItemKey {
+                        record: 0,
+                        shader,
+                        section: section.section,
+                        part,
+                        implementation: section.implementation,
+                    };
+                    let mut draw = lit
+                        .plan_scene(model, &frame, &key, &section.rows, &entry.states)
+                        .map_err(|why| format!("part {part}: {why}"))?;
+                    if layer_draw_fog(lit, model, &mut draw, &fog, specular).is_none() {
+                        return Err(format!("part {part}: its fog does not resolve"));
+                    }
+                    if draw.texaccum {
+                        return Err(format!("part {part} samples the accumulation target"));
+                    }
+                    draws.push((model, draw));
+                }
+            }
+            Ok(draws)
+        })()
+        .unwrap_or_else(|why| {
+            // A draw gap: the object is left out of the view, logged once.
+            skipped(handle, &why);
+            Vec::new()
+        });
         planned.objects.insert(handle, draws);
     }
     drop(covers);
     planned
+}
+
+/// A model view object the native programs cannot draw: logged once per
+/// object and cause kind, and left out of the view.
+fn skipped(handle: u32, why: &str) {
+    static SEEN: std::sync::Mutex<Vec<(u32, String)>> = std::sync::Mutex::new(Vec::new());
+    let kind: String = why.split(':').next().unwrap_or(why).to_owned();
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.iter().any(|(h, k)| *h == handle && *k == kind) {
+        seen.push((handle, kind));
+        eprintln!("ui model: object {handle:#x} is left out: {why}");
+    }
 }
 
 /// [`Planned`]'s draws recorded on the overlay's target `t`.
