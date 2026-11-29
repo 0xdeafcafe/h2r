@@ -1,14 +1,25 @@
 //! Projects over the tag tree (docs/editor/tag-workspace.md, "Projects"
 //! and "Layers").
 //!
-//! A project is a package's `map` item: its `map.toml` ([`MapSpec`]) names
-//! the map, one file per map. The fields the tree build reads besides the
-//! map item's own:
+//! A project is a package; each of its `map` items is a level. A level's
+//! `map.toml` ([`MapSpec`]) names the map, one file per map. A package with
+//! one `map` item is a one-level project and is named by its map or its
+//! directory as it always was; a level of any package is named
+//! `<package>/<level>` ([`load`], [`levels`]). The fields the tree build
+//! reads besides the map item's own:
 //!
 //! | Field | Means |
 //! |---|---|
 //! | `edits` | edit files: `assets/tag-edits/<name>.yaml` in Git, or a local file's `<name>` |
 //! | `imports` | import layers, `<data>/workspace/imports/<name>/`, top first |
+//!
+//! The same two fields in the package's `project.toml` ([`SharedSpec`]) are
+//! its shared assets, which every level applies first: the shared edit
+//! files, then the shared package's own local file
+//! `<data>/workspace/edits/<package id>.yaml` (the home of Engine edits: the
+//! tags no level owns), then the level's. A level's imports sit above the
+//! shared imports. A package without `project.toml` has none, and its one
+//! level is as it was.
 //!
 //! The packages are the checkout's `content/*/` (Git) and
 //! `<data>/packages/*/` (local, not `cache/`). A package that does not load
@@ -34,7 +45,7 @@ use crate::build::Loaded;
 use crate::edits::{self, EditFile, Edited, Origin, Problem};
 use crate::game::{CACHE_DIR, PACKAGES_DIR};
 use crate::layer::Layered;
-use crate::maps::{MapSpec, Mode};
+use crate::maps::{MapSpec, Mode, SHARED_FILE, SharedSpec};
 
 /// Where the packages in Git live: `content/<dir>/package.toml`.
 pub const CONTENT_DIR: &str = "content";
@@ -270,7 +281,18 @@ pub fn discover(roots: &Roots) -> Vec<Found> {
     packages(roots).iter().flat_map(map_items).collect()
 }
 
-/// A project to build: the map item and the packages around it.
+/// A package's shared assets as a build sees them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Shared {
+    /// The package's `project.toml`.
+    pub spec: SharedSpec,
+    /// The package id when its local edit file `<id>` is the shared own
+    /// file: none when the id is not a file name, or is a level's name (that
+    /// file is the level's own).
+    pub own: Option<String>,
+}
+
+/// A project to build: one level (a `map` item) and the packages around it.
 #[derive(Clone, Debug)]
 pub struct ProjectFile {
     pub project: Project,
@@ -280,6 +302,10 @@ pub struct ProjectFile {
     /// The package's id and the `map` item's index.
     pub package: String,
     pub item: usize,
+    /// The package's shared assets; none without a `project.toml`.
+    pub shared: Option<Shared>,
+    /// The names every level of the package is served as, in item order.
+    pub levels: Vec<String>,
     /// Every package, for the items the map takes.
     pub packages: Vec<Loaded>,
 }
@@ -291,52 +317,169 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn file_of(f: &Found, project: &Project, packages: Vec<Loaded>) -> ProjectFile {
-    ProjectFile {
+/// The names the `map` items of `l` that read are served as, in item order.
+fn level_names(l: &Loaded) -> Vec<String> {
+    l.package
+        .manifest
+        .items
+        .iter()
+        .filter(|i| i.kind == Kind::Map)
+        .filter_map(|i| i.source.as_ref().and_then(|s| l.files.get(s)))
+        .filter_map(|b| MapSpec::parse(b).ok())
+        .map(|p| p.name)
+        .collect()
+}
+
+fn file_of(
+    f: &Found,
+    project: &Project,
+    packages: Vec<Loaded>,
+) -> Result<ProjectFile, ProjectError> {
+    let id = f.package.clone().unwrap_or_default();
+    let loaded = packages.iter().find(|l| l.package.manifest.package.id == id);
+    let levels = loaded.map(level_names).unwrap_or_default();
+    let shared = match loaded.and_then(|l| l.files.get(SHARED_FILE)) {
+        None => None,
+        Some(bytes) => {
+            let spec = SharedSpec::parse(bytes)
+                .map_err(|e| invalid(format!("the package at {}: {e}", f.path.display())))?;
+            let own = (edits::is_plain_name(&id)
+                && !levels.iter().any(|n| n.eq_ignore_ascii_case(&id)))
+            .then(|| id.clone());
+            Some(Shared { spec, own })
+        }
+    };
+    Ok(ProjectFile {
         project: project.clone(),
         origin: f.origin,
         path: f.path.clone(),
-        package: f.package.clone().unwrap_or_default(),
+        package: id,
         item: f.item.unwrap_or_default(),
+        shared,
+        levels,
         packages,
-    }
+    })
 }
 
-/// The project `which` names: a package directory (or its
-/// `package.toml`) with one `map` item, or a map's name among
-/// [`discover`]'s. A name no item gives, a name two items give, a package
-/// with no or several map items and a package that does not load are
-/// errors; so is any package of the set that does not load
-/// ([`package_set`]).
-pub fn load(roots: &Roots, which: &str) -> Result<ProjectFile, ProjectError> {
-    let mut found = packages(roots);
+/// The index in `found` of the package at `dir`, read when [`packages`] did
+/// not find it.
+fn package_at(roots: &Roots, found: &mut Vec<PackageDir>, dir: &Path) -> usize {
+    if let Some(i) = found.iter().position(|d| same_dir(&d.path, dir)) {
+        return i;
+    }
+    let in_checkout = roots
+        .checkout
+        .as_ref()
+        .is_some_and(|c| git_checkout(dir).is_some_and(|g| same_dir(&g, c)));
+    let origin = if in_checkout {
+        Origin::Git
+    } else {
+        Origin::Local
+    };
+    found.push(read_package(origin, dir.to_path_buf()));
+    found.len() - 1
+}
+
+/// The directory `which` names: a package directory or its `package.toml`.
+fn dir_named(which: &str) -> Option<PathBuf> {
     let as_path = PathBuf::from(which);
-    let dir = if as_path.file_name().is_some_and(|n| n == MANIFEST_FILE) {
+    if as_path.file_name().is_some_and(|n| n == MANIFEST_FILE) {
         as_path.parent().map(Path::to_path_buf)
     } else if as_path.join(MANIFEST_FILE).is_file() {
         Some(as_path)
     } else {
         None
-    };
-    if let Some(dir) = dir {
-        let at = match found.iter().position(|d| same_dir(&d.path, &dir)) {
-            Some(i) => i,
-            None => {
-                let in_checkout = roots
-                    .checkout
-                    .as_ref()
-                    .is_some_and(|c| git_checkout(&dir).is_some_and(|g| same_dir(&g, c)));
-                let origin = if in_checkout {
-                    Origin::Git
-                } else {
-                    Origin::Local
-                };
-                found.push(read_package(origin, dir.clone()));
-                found.len() - 1
-            }
-        };
-        let items = map_items(&found[at]);
-        let f = match items.as_slice() {
+    }
+}
+
+/// The package `which` names: a directory ([`dir_named`]) or a package id.
+fn package_named(roots: &Roots, found: &mut Vec<PackageDir>, which: &str) -> Option<usize> {
+    if let Some(dir) = dir_named(which) {
+        return Some(package_at(roots, found, &dir));
+    }
+    package_by_id(found, which)
+}
+
+fn package_by_id(found: &[PackageDir], id: &str) -> Option<usize> {
+    found.iter().position(|d| {
+        d.loaded
+            .as_ref()
+            .is_ok_and(|l| l.package.manifest.package.id == id)
+    })
+}
+
+/// The levels of the package `package` names (a directory or an id): each
+/// `map` item, in item order, read or why not. A package that does not load
+/// or is not found is the error; a package with no `map` item has none.
+pub fn levels(roots: &Roots, package: &str) -> Result<Vec<Found>, ProjectError> {
+    let mut found = packages(roots);
+    let at = package_named(roots, &mut found, package)
+        .ok_or_else(|| invalid(format!("no package {package:?} (a package id or directory)")))?;
+    if let Err(why) = &found[at].loaded {
+        return Err(invalid(format!(
+            "the package at {} does not load: {why}",
+            found[at].path.display()
+        )));
+    }
+    Ok(map_items(&found[at]))
+}
+
+/// The level named `level` among `items`, by the map's name.
+fn pick_level<'a>(
+    items: &'a [Found],
+    package: &str,
+    level: &str,
+) -> Result<&'a Found, ProjectError> {
+    let hits: Vec<&Found> = items
+        .iter()
+        .filter(|f| {
+            f.project
+                .as_ref()
+                .is_ok_and(|p| p.name.eq_ignore_ascii_case(level))
+        })
+        .collect();
+    match hits.as_slice() {
+        [one] => Ok(one),
+        [] => Err(invalid(format!(
+            "package {package} has no level {level:?} ({})",
+            level_list(items, package)
+        ))),
+        _ => Err(invalid(format!(
+            "package {package} has two levels named {level:?}"
+        ))),
+    }
+}
+
+fn level_list(items: &[Found], package: &str) -> String {
+    let names: Vec<String> = items
+        .iter()
+        .map(|f| match &f.project {
+            Ok(p) => format!("{package}/{}", p.name),
+            Err(_) => format!("item {}", f.item.unwrap_or_default()),
+        })
+        .collect();
+    if names.is_empty() {
+        "it has no map item".to_owned()
+    } else {
+        format!("the levels are: {}", names.join(", "))
+    }
+}
+
+/// The project at level `level` (or the only one) of `found[at]`.
+fn level_in(
+    found: &[PackageDir],
+    at: usize,
+    level: Option<&str>,
+) -> Result<ProjectFile, ProjectError> {
+    let dir = &found[at].path;
+    let id = found[at].loaded.as_ref().map_or_else(
+        |_| dir.display().to_string(),
+        |l| l.package.manifest.package.id.clone(),
+    );
+    let items = map_items(&found[at]);
+    let f = match level {
+        Some(level) => pick_level(&items, &id, level)?.clone(),
+        None => match items.as_slice() {
             [one] => one.clone(),
             [] => {
                 return Err(invalid(format!(
@@ -345,24 +488,37 @@ pub fn load(roots: &Roots, which: &str) -> Result<ProjectFile, ProjectError> {
                 )));
             }
             many => {
-                let names: Vec<String> = many
-                    .iter()
-                    .map(|f| match &f.project {
-                        Ok(p) => p.name.clone(),
-                        Err(_) => format!("item {}", f.item.unwrap_or_default()),
-                    })
-                    .collect();
                 return Err(invalid(format!(
-                    "the package at {} has {} map items ({}): name the map",
+                    "the package at {} has {} map items: name the level ({})",
                     dir.display(),
                     many.len(),
-                    names.join(", ")
+                    level_list(many, &id)
                 )));
             }
-        };
-        let project = f.project.clone().map_err(invalid)?;
-        let set = package_set(&found)?;
-        return Ok(file_of(&f, &project, set));
+        },
+    };
+    let project = f.project.clone().map_err(invalid)?;
+    let set = package_set(found)?;
+    file_of(&f, &project, set)
+}
+
+/// The project `which` names: a package directory (or its `package.toml`)
+/// with one `map` item, `<package>/<level>` (the package's id or directory,
+/// then the level's map name), or a map's name among [`discover`]'s. A name
+/// no item gives, a name two items give, a package with no or several map
+/// items named without a level (a package's id alone names its level when
+/// it has one) and a package that does not load are errors;
+/// so is any package of the set that does not load ([`package_set`]).
+pub fn load(roots: &Roots, which: &str) -> Result<ProjectFile, ProjectError> {
+    let mut found = packages(roots);
+    if let Some(dir) = dir_named(which) {
+        let at = package_at(roots, &mut found, &dir);
+        return level_in(&found, at, None);
+    }
+    if let Some((package, level)) = which.rsplit_once('/')
+        && let Some(at) = package_named(roots, &mut found, package)
+    {
+        return level_in(&found, at, Some(level));
     }
     let all: Vec<Found> = found.iter().flat_map(map_items).collect();
     let hits: Vec<(&Found, &Project)> = all
@@ -373,9 +529,14 @@ pub fn load(roots: &Roots, which: &str) -> Result<ProjectFile, ProjectError> {
     match hits.as_slice() {
         [(f, p)] => {
             let set = package_set(&found)?;
-            Ok(file_of(f, p, set))
+            file_of(f, p, set)
         }
         [] => {
+            // A package's id names its level when it has one, and asks for
+            // the level when it has several.
+            if let Some(at) = package_by_id(&found, which) {
+                return level_in(&found, at, None);
+            }
             if let Some(bad) = all.iter().find_map(|f| f.project.as_ref().err()) {
                 return Err(invalid(format!(
                     "no project is named {which:?}, and a package does not read: {bad}"
@@ -426,15 +587,24 @@ pub struct Opened {
     /// The authored layer's fingerprint and tags; `None` when the map
     /// takes no `tag` item.
     pub authored: Option<(String, Vec<TagKey>)>,
+    /// How many of the stack's edit files, from the first, are the
+    /// package's shared ones.
+    pub shared_edits: usize,
 }
 
-/// The project's edit files, in the order they apply (module docs).
-pub fn edit_files(roots: &Roots, project: &Project) -> Result<Vec<EditFile>, ProjectError> {
+/// The edit files `list` names, then the local file `own` when `list` does
+/// not name it and it is there. A file that does not parse adds to
+/// `problems`; one that is not there is the error.
+fn read_edit_files(
+    roots: &Roots,
+    list: &[String],
+    own: Option<&str>,
+    out: &mut Vec<EditFile>,
+    problems: &mut Vec<Problem>,
+) -> Result<(), ProjectError> {
     let workspace = roots.workspace();
-    let mut out = Vec::new();
-    let mut problems = Vec::new();
     let mut own_listed = false;
-    for e in &project.edits {
+    for e in list {
         let (origin, path) = match EditRef::parse(e).map_err(invalid)? {
             EditRef::Git(name) => {
                 let checkout = roots.checkout.as_ref().ok_or_else(|| {
@@ -446,7 +616,7 @@ pub fn edit_files(roots: &Roots, project: &Project) -> Result<Vec<EditFile>, Pro
                 )
             }
             EditRef::Local(name) => {
-                own_listed |= name == project.name;
+                own_listed |= own == Some(name.as_str());
                 (
                     Origin::Local,
                     edits::local_path(&workspace, &name).map_err(invalid)?,
@@ -464,19 +634,56 @@ pub fn edit_files(roots: &Roots, project: &Project) -> Result<Vec<EditFile>, Pro
             Err(p) => problems.extend(p),
         }
     }
-    if !own_listed {
-        let own = edits::local_path(&workspace, &project.name).map_err(invalid)?;
-        if own.is_file() {
-            match EditFile::read(&project.name, Origin::Local, &own) {
+    if let Some(own) = own.filter(|_| !own_listed) {
+        let path = edits::local_path(&workspace, own).map_err(invalid)?;
+        if path.is_file() {
+            match EditFile::read(own, Origin::Local, &path) {
                 Ok(f) => out.push(f),
                 Err(p) => problems.extend(p),
             }
         }
     }
+    Ok(())
+}
+
+/// The project's edit files, in the order they apply (module docs), and how
+/// many of them, from the first, are the package's shared ones.
+pub fn edit_layers(
+    roots: &Roots,
+    file: &ProjectFile,
+) -> Result<(Vec<EditFile>, usize), ProjectError> {
+    let project = &file.project;
+    let mut out = Vec::new();
+    let mut problems = Vec::new();
+    let mut shared_listed: &[String] = &[];
+    if let Some(shared) = &file.shared {
+        shared_listed = &shared.spec.edits;
+        read_edit_files(
+            roots,
+            &shared.spec.edits,
+            shared.own.as_deref(),
+            &mut out,
+            &mut problems,
+        )?;
+    }
+    let shared_count = out.len();
+    // A file the package shares is applied once, below.
+    let own: Vec<String> = project
+        .edits
+        .iter()
+        .filter(|e| !shared_listed.contains(e))
+        .cloned()
+        .collect();
+    read_edit_files(roots, &own, Some(&project.name), &mut out, &mut problems)?;
     if !problems.is_empty() {
         return Err(ProjectError::Edits(problems));
     }
-    Ok(out)
+    Ok((out, shared_count))
+}
+
+/// The project's edit files, in the order they apply (module docs).
+pub fn edit_files(roots: &Roots, file: &ProjectFile) -> Result<Vec<EditFile>, ProjectError> {
+    edit_layers(roots, file).map(|(files, _)| files)
 }
 
 /// The tree at `roots.tree`, which must hold `base`.
@@ -506,7 +713,7 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
         .into_iter()
         .map(|(k, _)| k)
         .collect();
-    let files = edit_files(roots, project)?;
+    let (files, shared_edits) = edit_layers(roots, file)?;
     let mut infos: Vec<LayerInfo> = files
         .iter()
         .map(|f| LayerInfo {
@@ -518,7 +725,11 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
     let mut layered = Layered::new();
     let imports = roots.workspace().join(IMPORTS_DIR);
     let mut lower = Vec::new();
-    for name in &project.imports {
+    // The level's imports sit above the package's shared ones.
+    let shared_imports = file.shared.iter().flat_map(|s| &s.spec.imports);
+    let mut names: Vec<&String> = project.imports.iter().collect();
+    names.extend(shared_imports.filter(|n| !project.imports.contains(*n)));
+    for name in names {
         let dir = imports.join(name);
         if !dir.join("repo.txt").is_file() {
             return Err(invalid(format!(
@@ -575,6 +786,7 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
         stack,
         layers: infos,
         authored,
+        shared_edits,
     })
 }
 
@@ -593,7 +805,7 @@ pub fn wanted_layers(roots: &Roots) -> Result<BTreeSet<String>, String> {
             if !has_tags {
                 continue;
             }
-            let file = file_of(&f, &project, set.clone());
+            let file = file_of(&f, &project, set.clone()).map_err(|e| e.to_string())?;
             let opened = open_stack(roots, &file, false)
                 .map_err(|e| format!("project {}: {e}", project.name))?;
             if let Some((fp, _)) = opened.authored {
@@ -613,6 +825,8 @@ pub struct Listed {
     pub origin: Origin,
     pub package: Option<String>,
     pub item: Option<usize>,
+    /// `<package>/<level>`, which [`load`] takes.
+    pub level: Option<String>,
     pub mode: Option<Mode>,
     pub base: Option<String>,
     /// Why the package or its `map.toml` does not read.
@@ -629,16 +843,75 @@ pub fn list(roots: &Roots) -> Vec<Listed> {
                 Ok(p) => (Some(p.name), Some(p.mode), Some(p.base), None),
                 Err(e) => (None, None, None, Some(e)),
             };
+            let level = f
+                .package
+                .as_ref()
+                .zip(name.as_ref())
+                .map(|(pkg, n)| format!("{pkg}/{n}"));
             Listed {
                 name,
                 path: f.path.display().to_string(),
                 origin: f.origin,
                 package: f.package,
                 item: f.item,
+                level,
                 mode,
                 base,
                 error,
             }
+        })
+        .collect()
+}
+
+/// A package as `project.list` gives it: its levels and shared assets.
+#[derive(Clone, Debug, Serialize)]
+pub struct ListedPackage {
+    /// The package id; none when it does not load.
+    pub package: Option<String>,
+    /// The package directory.
+    pub path: String,
+    pub origin: Origin,
+    /// Each `map` item's name, in item order (an item that does not read is
+    /// left out: its row in [`list`] has the error).
+    pub levels: Vec<String>,
+    /// The package's `project.toml` `edits` and `imports`.
+    pub shared_edits: Vec<String>,
+    pub shared_imports: Vec<String>,
+    /// Why the package or its `project.toml` does not read.
+    pub error: Option<String>,
+}
+
+/// Every package ([`packages`]) with its levels and shared assets.
+pub fn list_packages(roots: &Roots) -> Vec<ListedPackage> {
+    packages(roots)
+        .into_iter()
+        .map(|d| {
+            let mut out = ListedPackage {
+                package: None,
+                path: d.path.display().to_string(),
+                origin: d.origin,
+                levels: Vec::new(),
+                shared_edits: Vec::new(),
+                shared_imports: Vec::new(),
+                error: None,
+            };
+            match &d.loaded {
+                Err(why) => out.error = Some(why.clone()),
+                Ok(l) => {
+                    out.package = Some(l.package.manifest.package.id.clone());
+                    out.levels = level_names(l);
+                    if let Some(bytes) = l.files.get(SHARED_FILE) {
+                        match SharedSpec::parse(bytes) {
+                            Ok(s) => {
+                                out.shared_edits = s.edits;
+                                out.shared_imports = s.imports;
+                            }
+                            Err(why) => out.error = Some(why),
+                        }
+                    }
+                }
+            }
+            out
         })
         .collect()
 }

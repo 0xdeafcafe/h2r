@@ -30,32 +30,32 @@ pub struct Projects;
 const METHODS: &[MethodDef] = &[
     MethodDef {
         name: m::PROJECT_LIST,
-        summary: "Every project: each map item of the packages content/*/ in the checkout, then <data>/packages/*/, with its name, mode, base, package and item, or why the package or its map.toml does not read",
+        summary: "Every project: each map item (a level) of the packages content/*/ in the checkout, then <data>/packages/*/, with its name, level (<package>/<name>, which `project` takes), mode, base, package and item, or why the package or its map.toml does not read; and `packages`: each package with its levels and the shared edit files and import layers its project.toml gives every level",
         params: "{}",
-        result: r#"{"projects":"[{name,path,origin,package,item,mode,base,error}]"}"#,
+        result: r#"{"projects":"[{name,path,origin,package,item,level,mode,base,error}]","packages":"[{package,path,origin,levels,shared_edits,shared_imports,error}]"}"#,
         example: "null",
         planned: None,
     },
     MethodDef {
         name: m::PROJECT_READ,
         summary: "What a project (a map's name, or a package directory with one map item) resolves to: its layers top first (edits, authored, import, tree), its edit files and the tags they name, the authored tags, its kits with their fingerprints, where a fresh project's scenario comes from, and every problem that would stop its build. Nothing is written. `closure` walks a fresh project's closure for the lossy tags that refuse it",
-        params: r#"{"project":"string","closure?":"boolean"}"#,
+        params: r#"{"project":"string","level?":"string","closure?":"boolean"}"#,
         result: r#"{"project":"object","file":"path","package":"string","item":"integer","origin":"git|local","layers":"[{kind,name,path}]","authored":"[string]","edit_files":"[string]","edited":"[string]","kits":"[{name,fingerprint,missing}]","scenario_from":"layers|kit|null","lossy":"[string]|null","problems":"[string]"}"#,
         example: r#"{"project":"stage"}"#,
         planned: None,
     },
     MethodDef {
         name: m::PROJECT_BUILD,
-        summary: "Build a project from the tree, its layers (the authored layer generated under <data>/workspace/generated/), its edit files, its kits and the other items the map takes, and write its map package <data>/maps/<name>/ with receipt.json; onto adds the tags the base lacks; any problem stops it with its message (an edit's file and line, a lossy or missing tag by name)",
-        params: r#"{"project":"string"}"#,
-        result: r#"{"dir":"path","map_id":"string","file":"string","unchanged":"boolean","took_ms":"integer","receipt":"{key,project,package,item,mode,base,layers,authored,edit_files,edited,overrides,kits,closure,rebuilt,added,taken,file_size,memory_size,memory_max}"}"#,
+        summary: "Build a project (a level) from the tree, its layers (the authored layer generated under <data>/workspace/generated/), its edit files, its kits and the other items the map takes, and write its map package <data>/maps/<name>/ with receipt.json; onto adds the tags the base lacks; any problem stops it with its message (an edit's file and line, a lossy or missing tag by name). A package with several levels and no `level` builds each, one by one: the answer is `levels`, one row per level with its own result or error (a level that fails does not stop the others); the package's shared edit files apply to every level, and a level the shared edit does not reach gives its last output",
+        params: r#"{"project":"string","level?":"string"}"#,
+        result: r#"{"dir":"path","map_id":"string","file":"string","unchanged":"boolean","took_ms":"integer","receipt":"{key,project,package,item,shared_edit_files,mode,base,layers,authored,edit_files,edited,overrides,kits,closure,rebuilt,added,taken,file_size,memory_size,memory_max}"} or {"package":"string","ok":"boolean","levels":"[{level,item,ok,took_ms,dir,map_id,file,unchanged,receipt,cache,error}]"}"#,
         example: r#"{"project":"stage"}"#,
         planned: None,
     },
     MethodDef {
         name: m::PROJECT_PLAY,
         summary: "Build and write a project as project.build does, then load its map package in the paired game by its map id (the game's maps.load, which installs a package written while it runs). Refused with no paired game, before anything is built",
-        params: r#"{"project":"string"}"#,
+        params: r#"{"project":"string","level?":"string"}"#,
         result: r#"{"dir":"path","map_id":"string","file":"string","unchanged":"boolean","took_ms":"integer","game":"object (maps.load's answer)"}"#,
         example: r#"{"project":"stage"}"#,
         planned: None,
@@ -71,7 +71,7 @@ const METHODS: &[MethodDef] = &[
     MethodDef {
         name: m::EDITS_CHECK,
         summary: "Apply every edit file of a project over its layers once: each problem with its file, line and tag (a tag no layer holds, a dead path, a stale was, a from the field does not hold), and the fields two files set",
-        params: r#"{"project":"string"}"#,
+        params: r#"{"project":"string","level?":"string"}"#,
         result: r#"{"project":"string","files":"[string]","edited":"[string]","problems":"[{file,line,tag,why}]","overrides":"[{tag,path,earlier,later}]"}"#,
         example: r#"{"project":"stage"}"#,
         planned: None,
@@ -95,7 +95,10 @@ impl Provider for Projects {
         let p = P(params);
         let roots = app.project_roots();
         Some(match method {
-            m::PROJECT_LIST => Ok(json!({ "projects": project::list(&roots) })),
+            m::PROJECT_LIST => Ok(json!({
+                "projects": project::list(&roots),
+                "packages": project::list_packages(&roots),
+            })),
             m::PROJECT_READ => read(&roots, &p),
             m::PROJECT_BUILD => build(&roots, &p),
             m::PROJECT_PLAY => play(app, &roots, &p),
@@ -117,9 +120,18 @@ fn tools() -> Tools<'static> {
     }
 }
 
-fn load(roots: &Roots, p: &P) -> Result<project::ProjectFile, agent_proto::RpcError> {
+/// What `project` and `level` name together: `<project>/<level>`.
+fn which_of(p: &P) -> Result<String, agent_proto::RpcError> {
     let which = p.str("project")?;
-    project::load(roots, which).map_err(|e| err(code::INVALID_PARAMS, e.to_string()))
+    Ok(match p.opt_str("level")? {
+        Some(level) => format!("{which}/{level}"),
+        None => which.to_owned(),
+    })
+}
+
+fn load(roots: &Roots, p: &P) -> Result<project::ProjectFile, agent_proto::RpcError> {
+    let which = which_of(p)?;
+    project::load(roots, &which).map_err(|e| err(code::INVALID_PARAMS, e.to_string()))
 }
 
 fn failed(e: ProjectError) -> agent_proto::RpcError {
@@ -182,9 +194,61 @@ pub(super) fn build(roots: &Roots, p: &P) -> Reply {
     build_with(roots, p, &[])
 }
 
+/// The package `p.project` names when it has several levels and `p` names
+/// none: `project.build` of it builds each.
+fn package_to_fan_out(roots: &Roots, p: &P) -> Result<Option<String>, agent_proto::RpcError> {
+    if p.has("level") {
+        return Ok(None);
+    }
+    let which = p.str("project")?;
+    if project::load(roots, which).is_ok() {
+        return Ok(None);
+    }
+    Ok(match project::levels(roots, which) {
+        Ok(levels) if levels.len() > 1 => Some(which.to_owned()),
+        _ => None,
+    })
+}
+
+/// `project.build` of every level of `package`, one row each.
+fn build_package(roots: &Roots, package: &str) -> Reply {
+    let rows = project_build::build_levels(roots, package, &tools()).map_err(failed)?;
+    let ok = rows.iter().all(|l| l.result.is_ok());
+    let levels: Vec<Value> = rows
+        .into_iter()
+        .map(|l| match l.result {
+            Ok((built, wrote)) => json!({
+                "level": l.level,
+                "item": l.item,
+                "ok": true,
+                "took_ms": l.took_ms,
+                "dir": wrote.dir,
+                "map_id": wrote.map_id,
+                "file": wrote.file,
+                "unchanged": wrote.unchanged,
+                "receipt": built.receipt,
+                "cache": built.cache,
+            }),
+            Err(e) => json!({
+                "level": l.level,
+                "item": l.item,
+                "ok": false,
+                "took_ms": l.took_ms,
+                "error": e.to_string(),
+            }),
+        })
+        .collect();
+    Ok(json!({ "package": package, "ok": ok, "levels": levels }))
+}
+
 /// `project.build` of `p.project` with `kits` added (see
 /// [`build_and_write_with`]).
 pub(super) fn build_with(roots: &Roots, p: &P, kits: &[String]) -> Reply {
+    if kits.is_empty()
+        && let Some(package) = package_to_fan_out(roots, p)?
+    {
+        return build_package(roots, &package);
+    }
     let made = build_and_write_with(roots, p, kits)?;
     Ok(json!({
         "dir": made.wrote.dir,
@@ -250,9 +314,8 @@ fn set(roots: &Roots, p: &P) -> Reply {
             .ok_or_else(|| err(code::INVALID_PARAMS, "value is required"))?;
     let was = match p.opt_str("project")? {
         None => None,
-        Some(which) => {
-            let file = project::load(roots, which)
-                .map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
+        Some(_) => {
+            let file = load(roots, p)?;
             let key = edits::parse_key(tag).map_err(|e| err(code::INVALID_PARAMS, e))?;
             Some(project::was_of(roots, &file, &key).map_err(failed)?)
         }
