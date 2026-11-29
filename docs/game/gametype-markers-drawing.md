@@ -22,13 +22,17 @@ Show popover and `view.layers` hide and show them as they do the layers
 now, and X-ray draws them through walls. `view.snapshot` draws what the
 window draws.
 
-A placement `marker_view` has no marker for keeps its glyph: a flag of a
-type the game does not read, and an item spawner whose model draws (the
-model is the hologram). An item spawner's class is its item's tag group:
-`weap` and `itmc` a weapon, `vehi` and `vehc` a vehicle, else equipment.
-The overlay's blend sets the opacity of the skin (`OVERLAY_ALPHA`) and
-of the lines, so the skin is not `FILL_ALPHA` there and `Mesh::faded`
-does not reach it. The labels of `gameplay_labels` are unchanged.
+A flag of an unread type keeps its glyph. An item spawner draws its model
+over its pad and facing reticle when the model loads. Otherwise it uses the
+shared item marker. The item's tag group sets its class: `weap` and
+`itmc` are weapons, `vehi` and `vehc` are vehicles, and other groups
+are equipment.
+
+The overlay interpolates the mesh's opacity across each face, including
+the fade from a zone wall's foot to its top. X-ray draws occluded faces
+and lines at a quarter of their visible opacity. A standalone spawn
+shows its pad, facing reticle and icon. The paired game's Forge view
+adds the player biped through the game's layer 21 hologram pass.
 
 A trigger volume's box is given by a corner and three full lengths
 (`scenario_edit::volumes`); `marker_view` hands `Solid::Box` the half
@@ -53,7 +57,7 @@ area.
 - **Forms and plates.** Each entry draws its marker's edit form with the
   monitor on ([gametype-marker-forms.md](gametype-marker-forms.md),
   "When a form shows"): `markers_world::drawn` puts the play form's parts
-  in a group's `edges` at its alpha and the edit-only parts in its `dim`
+  in a group's `edges` at their authored opacity and the edit-only parts in its `dim`
   at `form::EDIT_ALPHA` of it. The plate stands on the post, turned about
   the upright to face the eye and scaled by `form::icon_scale` of the
   eye's distance with its foot on the post (`markers_world::plate`).
@@ -66,7 +70,7 @@ area.
   It takes a `Batch` of vertices (three a face, two a line) and a
   world-to-clip matrix.
 - **In the frame.** `Source::capture` turns the groups of the view into a
-  `Batch` (`markers_world::batch`: each vertex's alpha is the group's
+  `Batch` (`markers_world::batch`: each vertex keeps its line or face alpha
   times its distance fade from the eye) and publishes it
   (`markers::publish`). The frame graph
   (`frame_graph::markers`) puts one stage after the last op of each game
@@ -82,18 +86,19 @@ area.
   world-line pass leaves the markers' lines out and keeps their labels
   (`markers::window_skips_lines`); the first frame, a frame the graph
   does not own and `impl.render.native=off` draw the lines in the window
-  alone, at full alpha with no skin.
+  alone at their mesh opacity.
 - **Depth.** A marker behind a wall draws its lines at a third of their
   alpha (`markers::XRAY_ALPHA`, the X-ray look) and no skin, so an author
   finds a spawn through a wall and still sees which side of it the spawn
   is on. The marker pass tests against the world's depth: the skin and
   the lines in front draw where the marker is nearer, the lines behind
   where it is not. The window's line pass has no depth, so on its own
-  every line draws full.
+  each line draws at its foreground opacity.
 - **Distance.** A marker fades from 40 world units to nothing at 60, an
   area's wall from 80 to 120, as the window's own per-line fade
-  (`LineStyle::fade`); its label shows within 20. The aimed-at and held
-  markers are white, never fade and are drawn first. A marker past its
+  (`LineStyle::fade`). Its label shows within 20. Aiming at a marker
+  highlights it white. Holding it shows a translucent ghost in its own
+  colour. Both take priority in the budget and bypass the distance fade. A marker past its
   fade is not drawn and not counted.
 - **Other game types.** With the tool showing this game type
   (`forge.show`), a thing of another game type has no marker; with all
@@ -119,14 +124,18 @@ moves; `territories.rules` shows each registered territory, neutral until
 a player's team takes it; `siege.rules` shows its sites and the
 defenders' stand in the defenders' colour and a site it is taken in the
 attackers' (at most six sites are shown, so the sites and the stand fit
-the eight). The VM keeps at most eight shown areas in `RulesExt::shown`
+the eight).
+
+The VM keeps at most eight shown areas in `RulesExt::shown`
 (a zone object and a team, in the order first shown; a ninth is a script
 error, and the round's end clears them). After each tick the runtime
 turns each into a `Wall` of the zone's shape (`world/walls.rs`) and
 publishes them; the same world-line source draws each wall alone
 (`Kind::wall`, `draw_walls`), in the team's colour with no pip and no
 label, fading over the area's range, and `render.markers` lists it as a
-`wall`. A game draws it with or without a Forge session. A machine that
+`wall`.
+
+A game draws it with or without a Forge session. A machine that
 runs the VM draws it, and so does a film's re-run. A client that does not
 run the script draws it from a walls cue ([rules-world-api.md](rules-world-api.md),
 "The show channel"): the authority sends the whole shown list when it

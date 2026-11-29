@@ -5,14 +5,12 @@ use crate::LIFT;
 use crate::area::Area;
 use crate::form::{Form, PLATE, PLATE_GAP, POST, Part, Parts, RIM, STUB};
 use crate::icon::{self, Icon};
+use crate::look;
 use crate::mesh::{Mesh, Place, Vec3};
 use crate::palette::{self, Tint};
 use crate::shapes::{self, Plane};
 
-/// The lines a small ring has.
-pub const RING: usize = 16;
-/// The radius of the pad a goal or a small item stands on.
-pub const PAD: f32 = 0.3;
+pub use crate::look::{PAD_RADIUS as PAD, RING_SEGMENTS as RING};
 
 /// What an item spawner makes, for its outline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -114,23 +112,6 @@ pub enum Kind {
     Line,
 }
 
-/// Half of the standing figure, as (y, z) from the feet up: the marker's
-/// front view. The other half mirrors it and the crotch joins the two,
-/// so the outline has `2 * FIGURE.len() + 1` lines.
-pub const FIGURE: [[f32; 2]; 9] = [
-    [0.04, 0.00],
-    [0.12, 0.00],
-    [0.12, 0.34],
-    [0.20, 0.34],
-    [0.20, 0.56],
-    [0.06, 0.58],
-    [0.08, 0.62],
-    [0.08, 0.68],
-    [0.04, 0.70],
-];
-/// Where the figure's legs join, as (y, z).
-pub const CROTCH: [f32; 2] = [0.0, 0.28];
-
 /// A weapon's outline from its side, as (x, z): a long gun.
 pub const WEAPON: [[f32; 2]; 9] = [
     [-0.28, 0.40],
@@ -166,26 +147,21 @@ enum Keep {
     EditOnly,
 }
 
-/// One pass over a kind's pieces. Every piece is drawn whatever is kept,
-/// so a part's place (the plate's height over the body) is the same in
-/// every form, and a play piece is the edit form's piece itself.
+/// Visits the same list for a parts query and a mesh draw. Only a draw supplies colour.
 struct Build {
     keep: Keep,
-    c: [f32; 3],
+    colour: Option<[f32; 3]>,
     mesh: Mesh,
     parts: Parts,
-    /// The top of the pad, the body and the facing arrow.
-    top: f32,
 }
 
 impl Build {
-    fn new(keep: Keep, c: [f32; 3]) -> Self {
+    fn new(keep: Keep, colour: Option<[f32; 3]>) -> Self {
         Self {
             keep,
-            c,
+            colour,
             mesh: Mesh::default(),
             parts: Parts::default(),
-            top: LIFT,
         }
     }
 
@@ -199,16 +175,11 @@ impl Build {
 
     /// A piece of `part`, in play too when `play`.
     fn put(&mut self, part: Part, play: bool, draw: impl FnOnce(&mut Mesh, [f32; 3])) {
-        let mut piece = Mesh::default();
-        draw(&mut piece, self.c);
-        if matches!(part, Part::Pad | Part::Body | Part::Facing)
-            && let Some((_, max)) = piece.bounds()
-        {
-            self.top = self.top.max(max[2]);
-        }
         if self.keeps(play) {
             self.parts.insert(part);
-            self.mesh.extend(piece);
+            if let Some(c) = self.colour {
+                draw(&mut self.mesh, c);
+            }
         }
     }
 
@@ -222,11 +193,11 @@ impl Build {
     /// The facing arrow on the floor from `from` to `to` along x.
     fn facing(&mut self, from: f32, to: f32, play: bool) {
         self.put(Part::Facing, play, |m, c| {
-            shapes::arrow(m, [from, 0.0, LIFT], [to, 0.0, LIFT], [0.0, 1.0, 0.0], c);
+            shapes::facing(m, from, to, c);
         });
     }
 
-    /// A pad of `radius`: its ring in play when `ring_in_play`, its disc
+    /// A pad of `radius`: its ring in play when `ring_in_play`, its feathered band
     /// in the edit form only.
     fn pad(&mut self, radius: f32, ring_in_play: bool) {
         let centre = [0.0, 0.0, LIFT];
@@ -234,24 +205,27 @@ impl Build {
             shapes::ring(m, centre, radius, RING, Plane::Floor, c);
         });
         self.put(Part::Pad, false, |m, c| {
-            shapes::disc(m, centre, radius, RING, c);
+            shapes::rim(m, radius, RING, c);
         });
     }
 
-    /// The post from the floor to the plate and the plate, in play too
-    /// when `play`: last, once the body's top is known.
-    fn sign(&mut self, play: bool) {
-        let low = plate_low(self.top);
+    fn item_pad(&mut self, class: Item) {
+        let radius = if class == Item::Vehicle { 1.0 } else { PAD };
+        self.pad(radius, false);
+        match class {
+            Item::Weapon => self.facing(PAD, PAD + 0.20, false),
+            Item::Vehicle => self.facing(1.0, 1.4, false),
+            Item::Equipment => {}
+        }
+    }
+
+    /// The post reaches the lower edge of the plate.
+    fn sign(&mut self, stem: f32, low: f32, play: bool) {
         self.put(Part::Post, play, |m, c| {
-            shapes::line(m, [0.0, 0.0, LIFT], [0.0, 0.0, low], c);
+            shapes::line(m, [0.0, 0.0, stem], [0.0, 0.0, low], c);
         });
         self.mark(Part::Plate, play);
     }
-}
-
-/// The height of the bottom of a plate over a body whose top is `top`.
-fn plate_low(top: f32) -> f32 {
-    POST.max(top + PLATE_GAP)
 }
 
 /// The capture plate of `area` (a flag return): its rim, whose foot is
@@ -523,20 +497,29 @@ impl Kind {
     /// (docs/game/gametype-marker-forms.md, "The kinds"). Empty for a
     /// kind with no play form.
     pub fn parts(&self, form: Form) -> Parts {
-        self.build(keep_of(form), [1.0; 3]).parts
+        self.build(keep_of(form), None).parts
+    }
+
+    /// The edit pad and facing reticle to draw under an item's actual model.
+    pub fn item_pad(&self, colour: [f32; 3]) -> Mesh {
+        let mut b = Build::new(Keep::Edit, Some(colour));
+        if let Self::Item(class) = self {
+            b.item_pad(*class);
+        }
+        b.mesh
     }
 
     /// The kind's lines and faces in `form`, in the marker's own space,
     /// in `c`, without the plate ([`Kind::plate`]). Every piece of the
     /// play form is a piece of the edit form, at the same place.
     pub fn mesh_in(&self, form: Form, c: [f32; 3]) -> Mesh {
-        self.build(keep_of(form), c).mesh
+        self.build(keep_of(form), Some(c)).mesh
     }
 
     /// The pieces of the edit form that the play form leaves out: what
     /// Forge dims beside the play form ([`crate::form::EDIT_ALPHA`]).
     pub fn edit_only(&self, c: [f32; 3]) -> Mesh {
-        self.build(Keep::EditOnly, c).mesh
+        self.build(Keep::EditOnly, Some(c)).mesh
     }
 
     /// The centre of the kind's plate in the marker's own space: over
@@ -544,8 +527,12 @@ impl Kind {
     /// with no plate.
     pub fn plate_at(&self) -> Option<Vec3> {
         self.icon()?;
-        let top = self.build(Keep::Edit, [1.0; 3]).top;
-        Some([0.0, 0.0, plate_low(top) + PLATE])
+        let low = match self {
+            Self::Drop => look::DROP_ARROW_TOP + PLATE_GAP,
+            Self::TeleporterSender | Self::TeleporterReceiver => LIFT + COLUMN + PLATE_GAP,
+            _ => POST,
+        };
+        Some([0.0, 0.0, low + PLATE])
     }
 
     /// The kind's plate and icon in the plate's own space
@@ -567,42 +554,23 @@ impl Kind {
         m
     }
 
-    /// The pieces of the kind. Each arm's comment counts the lines and
-    /// faces of the edit form, then the play form's.
-    fn build(&self, keep: Keep, c: [f32; 3]) -> Build {
+    /// The pieces shared by both marker drawers.
+    fn build(&self, keep: Keep, c: Option<[f32; 3]>) -> Build {
         let mut b = Build::new(keep, c);
         let floor = [0.0, 0.0, LIFT];
         let along = [1.0, 0.0, 0.0];
         match self {
-            // Edit: 16 (+ 16 for a start) + 19 + 3 + 1 lines, 16 faces.
-            // Play: none.
             Kind::Spawn(using) => {
-                b.pad(0.35, false);
+                b.pad(look::SPAWN_RADIUS, false);
                 if *using == SpawnUse::Start {
                     b.put(Part::Pad, false, |m, c| {
                         shapes::ring(m, floor, 0.28, RING, Plane::Floor, c);
                     });
                 }
-                b.put(Part::Body, false, |m, c| {
-                    let mut figure = vec![Plane::Front.point([0.0; 3], CROTCH[0], CROTCH[1])];
-                    figure.extend(
-                        FIGURE
-                            .iter()
-                            .map(|p| Plane::Front.point([0.0; 3], p[0], p[1])),
-                    );
-                    figure.extend(
-                        FIGURE
-                            .iter()
-                            .rev()
-                            .map(|p| Plane::Front.point([0.0; 3], -p[0], p[1])),
-                    );
-                    shapes::path(m, &figure, true, c);
-                });
-                b.facing(0.35, 0.70, false);
-                b.sign(false);
+                // The native object pass draws the player biped here.
+                b.mark(Part::Body, false);
+                b.facing(look::SPAWN_RADIUS, 2.0 * look::SPAWN_RADIUS, false);
             }
-            // Edit: 16 + 1 + 1 + 3 + 1 lines, 16 + 1 faces.
-            // Play: 16 + 1 lines: the pad's ring and the pole's stub.
             Kind::FlagStand => {
                 b.pad(PAD, true);
                 b.put(Part::Body, true, |m, c| {
@@ -614,124 +582,117 @@ impl Kind {
                     shapes::path(m, &pennant, true, c);
                     shapes::fan(m, &pennant, c);
                 });
-                b.sign(false);
             }
-            // For an outline of k points and a post every `step`:
-            // edit 3k + k / step + 1 lines, 2k faces; play the same
-            // without the post.
             Kind::FlagReturn(area) => {
                 b.put(Part::Body, true, |m, c| capture_plate(m, area, c));
-                b.sign(false);
             }
-            // Edit: 16 + 12 + 1 lines, 16 + 8 faces. Play: 16 lines.
             Kind::BombSpawn => {
                 b.pad(PAD, true);
                 b.put(Part::Body, false, |m, c| {
                     shapes::diamond(m, [0.0, 0.0, 0.3], 0.15, c);
                 });
-                b.sign(false);
             }
-            // Edit: 4k + k / step + 2 + 1 lines, 2k faces; play the same
-            // without the post.
             Kind::BombGoal(area) | Kind::Goal(area) => {
                 b.put(Part::Body, true, |m, c| plant_zone(m, area, c));
-                b.sign(false);
             }
-            // Edit: 16 + 3 * 12 + 1 lines, 16 faces. Play: 16 lines.
             Kind::BallSpawn => {
                 b.pad(PAD, true);
                 b.put(Part::Body, false, |m, c| {
                     shapes::ball(m, [0.0, 0.0, 0.3], 0.12, 12, c);
                 });
-                b.sign(false);
             }
-            // Edit: 2k + k / step + 8 + 1 lines, 2k faces. Play: the
-            // wall, 2k + k / step lines.
             Kind::Hill(area) => {
                 b.put(Part::Boundary, true, |m, c| shapes::wall(m, area, c));
                 b.put(Part::Body, false, |m, c| {
                     shapes::ring(m, floor, 0.15, 8, Plane::Floor, c);
                 });
-                b.sign(false);
             }
-            // Edit and play: 2k + k / step + 1 lines, 2k faces, and the
-            // plate.
             Kind::Territory(area) | Kind::Site(area) => {
                 b.put(Part::Boundary, true, |m, c| shapes::wall(m, area, c));
-                b.sign(true);
             }
-            // Edit: 16 + 32 + 16 + 3 + 1 lines, 32 faces. Play: the
-            // portal, 16 + 16 lines.
             Kind::TeleporterSender => {
                 Self::portal(&mut b);
                 b.put(Part::Body, false, |m, c| {
                     shapes::arrow(m, [0.0, 0.0, 0.25], [0.0, 0.0, 0.75], along, c);
                 });
-                b.sign(false);
             }
-            // Edit: 16 + 32 + 16 + 3 + 3 + 1 lines, 32 faces. Play: the
-            // portal and the way out, 16 + 16 + 3 lines.
             Kind::TeleporterReceiver => {
                 Self::portal(&mut b);
                 b.put(Part::Body, false, |m, c| {
                     shapes::arrow(m, [0.0, 0.0, 0.75], [0.0, 0.0, 0.25], along, c);
                 });
                 b.facing(PORTAL, 0.8, true);
-                b.sign(false);
             }
-            // Edit: 16 + 9 + 1 lines, 16 faces. Play: none.
             Kind::Item(Item::Weapon) => {
-                b.pad(PAD, false);
+                b.item_pad(Item::Weapon);
                 b.put(Part::Body, false, |m, c| {
                     let outline = WEAPON.map(|p| Plane::Side.point([0.0; 3], p[0], p[1]));
                     shapes::path(m, &outline, true, c);
                 });
-                b.sign(false);
             }
-            // Edit: 16 + 6 + 3 + 1 lines, 16 faces. Play: none.
             Kind::Item(Item::Vehicle) => {
-                b.pad(1.0, false);
+                b.item_pad(Item::Vehicle);
                 b.put(Part::Body, false, |m, c| {
                     let outline = VEHICLE.map(|p| Plane::Side.point([0.0; 3], p[0], p[1]));
                     shapes::path(m, &outline, true, c);
                 });
-                b.facing(1.0, 1.4, false);
-                b.sign(false);
             }
-            // Edit: 16 + 12 + 1 lines, 16 + 8 faces. Play: none.
             Kind::Item(Item::Equipment) => {
-                b.pad(PAD, false);
+                b.item_pad(Item::Equipment);
                 b.put(Part::Body, false, |m, c| {
                     shapes::diamond(m, [0.0, 0.0, 0.35], 0.12, c);
                 });
-                b.sign(false);
             }
-            // A box: 12 lines, 12 faces; a cylinder: 96 lines, 64 faces;
-            // a ball: 96 lines. Play: the same for a soft boundary, none
-            // for any other volume. No post and no plate.
             Kind::Volume(volume, solid) => {
                 let play = *volume == Volume::Soft;
-                b.put(Part::Body, play, |m, c| match *solid {
-                    Solid::Box { half } => shapes::cuboid(m, half, c),
-                    Solid::Cylinder { radius, height } => {
-                        let outline = shapes::circle(radius, crate::area::SEGMENTS);
-                        shapes::prism(m, &outline, 0.0, height, c);
+                let (outline, low, high, step) = match *solid {
+                    Solid::Box { half: [x, y, z] } => {
+                        (vec![[-x, -y], [x, -y], [x, y], [-x, y]], -z, z, 1)
                     }
-                    Solid::Sphere { radius } => {
-                        shapes::ball(m, [0.0; 3], radius, crate::area::SEGMENTS, c);
+                    Solid::Cylinder { radius, height } => (
+                        shapes::circle(radius, crate::area::SEGMENTS),
+                        0.0,
+                        height,
+                        4,
+                    ),
+                    Solid::Sphere { radius } => (
+                        shapes::circle(radius, crate::area::SEGMENTS),
+                        -radius,
+                        radius,
+                        4,
+                    ),
+                };
+                b.put(Part::Body, play, |m, c| {
+                    if let Solid::Sphere { radius } = *solid {
+                        shapes::sphere_wall(m, &outline, radius, c);
+                    } else {
+                        shapes::wall_of(m, &outline, low, high, step, c);
                     }
                 });
+                if let Some(c) = c
+                    && b.keeps(false)
+                {
+                    let grid_z = if matches!(solid, Solid::Sphere { .. }) {
+                        0.0
+                    } else {
+                        (low + LIFT).min(high)
+                    };
+                    shapes::ground_grid(&mut b.mesh, &outline, grid_z, c);
+                }
             }
-            // Edit: 16 + 3 + 3 + 1 lines, 16 faces. Play: none.
             Kind::Drop => {
                 b.pad(0.5, false);
                 b.put(Part::Body, false, |m, c| {
-                    shapes::arrow(m, [0.0, 0.0, 1.2], [0.0, 0.0, 0.2], along, c);
+                    shapes::arrow(
+                        m,
+                        [0.0, 0.0, look::DROP_ARROW_TOP],
+                        [0.0, 0.0, 0.2],
+                        along,
+                        c,
+                    );
                 });
                 b.facing(0.5, 0.9, false);
-                b.sign(false);
             }
-            // Edit: 16 + 5 + 1 lines, 3 faces. Play: none.
             Kind::Base => {
                 b.put(Part::Pad, false, |m, c| {
                     shapes::ring(m, floor, 0.6, RING, Plane::Floor, c);
@@ -747,9 +708,7 @@ impl Kind {
                     shapes::path(m, &house, true, c);
                     shapes::fan(m, &house, c);
                 });
-                b.sign(false);
             }
-            // Edit: 16 + 4 + 3 + 1 lines, 2 faces. Play: none.
             Kind::Cover => {
                 b.put(Part::Pad, false, |m, c| {
                     shapes::ring(m, floor, 0.25, RING, Plane::Floor, c);
@@ -765,9 +724,7 @@ impl Kind {
                     shapes::fan(m, &shield, c);
                 });
                 b.facing(0.25, 0.6, false);
-                b.sign(false);
             }
-            // Edit: 4 + 3 + 1 lines, 2 faces. Play: none.
             Kind::Line => {
                 b.put(Part::Body, false, |m, c| {
                     let banner = [
@@ -780,24 +737,69 @@ impl Kind {
                     shapes::fan(m, &banner, c);
                 });
                 b.facing(0.0, 0.5, false);
-                b.sign(false);
             }
+        }
+        if let Some(at) = self.plate_at() {
+            let stem = if matches!(self, Self::Spawn(_)) {
+                look::SPAWN_STEM_Z
+            } else {
+                LIFT
+            };
+            b.sign(
+                stem,
+                at[2] - PLATE,
+                matches!(self, Self::Territory(_) | Self::Site(_)),
+            );
+        }
+        if let Some(c) = c
+            && b.keeps(false)
+            && let Some(area) = self.area()
+        {
+            // An authored zone's anchor is on the playable floor. Its volume may extend below it.
+            let z = if matches!(area.shape, crate::Shape::Sphere(_)) {
+                0.0
+            } else {
+                LIFT
+            };
+            let outline = area.outline();
+            if matches!(self, Self::Hill(_) | Self::Territory(_) | Self::Site(_))
+                && !matches!(area.shape, crate::Shape::Sphere(_))
+            {
+                // A hill often extends below the floor. Trace its boundary on the visible grid.
+                shapes::path(&mut b.mesh, &shapes::level(&outline, z), true, c);
+            }
+            shapes::ground_grid(&mut b.mesh, &outline, z, c);
         }
         b.mark(Part::Label, false);
         b
     }
 
-    /// A teleporter's portal and column: the ring on the floor and an
-    /// upright hoop one unit tall in play (16 + 16 lines), the column's
-    /// sides over the ring in the edit form (32 lines, 32 faces).
+    /// The portal's floor rim and upright hoop stay in play. Its light column appears in edit.
     fn portal(b: &mut Build) {
         let ring = shapes::circle(PORTAL, RING);
         b.put(Part::Body, true, |m, c| {
             shapes::path(m, &shapes::level(&ring, LIFT), true, c);
-            shapes::ring(m, [0.0, 0.0, LIFT + 0.5], 0.5, RING, Plane::Front, c);
+            shapes::rim(m, PORTAL, RING, c);
+            shapes::ring(
+                m,
+                [0.0, 0.0, LIFT + COLUMN * 0.5],
+                COLUMN * 0.5,
+                RING,
+                Plane::Front,
+                c,
+            );
         });
         b.put(Part::Body, false, |m, c| {
-            shapes::sides(m, &ring, LIFT, COLUMN, c);
+            let top = shapes::level(&ring, COLUMN);
+            shapes::path(m, &top, true, c);
+            shapes::ribbon(
+                m,
+                &shapes::level(&ring, LIFT),
+                &top,
+                c,
+                look::WALL_LOW,
+                look::WALL_HIGH,
+            );
         });
     }
 }

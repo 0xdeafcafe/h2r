@@ -941,16 +941,6 @@ pub(crate) fn upload_placements(
         .collect();
     let selected = session.selection();
     let gameplay = |m: &geometry::Marker| geometry::Gameplay::of(session.scenario(), m);
-    // Spawns, flags and item spawners are the shared game type markers
-    // (scenario_edit::marker_view). What has no marker is left to the
-    // glyphs: a flag of a type the game does not read, and a spawner whose
-    // model draws.
-    let modelled = |m: &geometry::Marker| {
-        session.scene().is_some_and(|s| s.model_of(m).is_some())
-            || m.object.is_some_and(|o| {
-                session.native_models().is_some_and(|n| n.of(o).is_some())
-            })
-    };
     let item = |m: &geometry::Marker| {
         session
             .scenario()
@@ -964,7 +954,7 @@ pub(crate) fn upload_placements(
         &shown,
         gameplay,
         item,
-        modelled,
+        |m| session.has_placement_model(m),
         volumes,
         |m| session.marker_area(m),
     );
@@ -979,13 +969,12 @@ pub(crate) fn upload_placements(
         let data = gameplay(m);
         (crate::theme::placement_color(m.block, data.team), data.flag_type)
     };
-    match session.scene() {
-        Some(scene) => vp.set_linked_placements_styled(
-            device, scene, &markers, &selected, linked, style,
-        ),
-        None => vp.set_markers(
-            device, &render::glyph_vertices_styled(&markers, &selected, |_| false, style),
-        ),
+    let modelled = |m: &geometry::Marker| {
+        !linked.contains(&(m.block, m.index)) && session.has_placement_model(m)
+    };
+    vp.set_markers(device, &render::glyph_vertices_styled(&markers, &selected, modelled, style));
+    if let Some(scene) = session.scene() {
+        vp.set_linked_models(device, scene, &shown, &selected, linked);
     }
     let selected_volume = session.selected_volume();
     let mut overlays = marker_view::overlays_toward(
@@ -1053,6 +1042,7 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
                 };
                 for position in s.edges().into_iter().flatten() {
                     lines.push(render::Vertex {
+                        alpha: 1.0,
                         position,
                         center: position,
                         normal: n,
@@ -1079,6 +1069,7 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
             };
             for position in shape.lines.into_iter().flatten() {
                 lines.push(render::Vertex {
+                    alpha: 1.0,
                     position,
                     center: position,
                     normal: [0.0, 0.0, 1.0],
@@ -1130,6 +1121,7 @@ pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, app: &Ap
                 corner(-1.0, 1.0),
             ];
             let mut push = |p: [f32; 3]| lines.push(render::Vertex {
+                alpha: 1.0,
                 position: p,
                 center: p,
                 normal: [0.0, 0.0, 1.0],

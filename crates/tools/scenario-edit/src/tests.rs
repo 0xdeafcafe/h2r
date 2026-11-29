@@ -757,6 +757,7 @@ fn xray_draws_a_box_behind_a_wall_at_quarter_strength() {
                     center: position,
                     normal: [1.0, 0.0, 0.0],
                     color: [0.0, 0.0, 1.0],
+                    alpha: OVERLAY_ALPHA as f32,
                 }
             })
             .collect()

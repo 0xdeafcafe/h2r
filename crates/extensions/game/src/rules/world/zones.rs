@@ -683,7 +683,7 @@ mod tests {
         let Shape::Area { at, yaw, area } = &zone.shape;
         let wall = Wall { name: "zone:0".into(), team: None, at: *at, yaw: *yaw, area: area.clone() };
         let (groups, _) = draw_walls(&[wall], None, &game_markers::Palette::default());
-        let points: Vec<[f32; 3]> = groups[0].edges.iter().flatten().copied().collect();
+        let points: Vec<[f32; 3]> = groups[0].edges.iter().flat_map(|line| [line.a, line.b]).collect();
         let low = points.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
         let mut corners: Vec<[f32; 3]> = points.into_iter().filter(|p| (p[2] - low).abs() < 1e-4).collect();
         corners.dedup_by(|a, b| a.iter().zip(b.iter()).all(|(a, b)| (a - b).abs() < 1e-4));

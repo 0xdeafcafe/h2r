@@ -27,7 +27,7 @@ plus **C**: the retail games as publicly documented.
 | Flag stand and return, bomb spawn and goal, ball spawn, territory | a netgame flag by type and team; its built-in label (`forge_doc::builtin_label`) | its marker | the marker of its flag type (`marker_view::flag_kind`) |
 | Hill | netgame flags of types 11 to 18, one hill a type, each flag a corner (`hill_corner`, numbered by hill) | one `Hill` marker, at the corners' centre with `Area::of_corners` for three or more, else at each flag with the default area | three or more corners of one hill and number are one `Hill` with their hull's area; fewer are a `Hill` with the default area each |
 | Teleporter | netgame flags of the two teleporter types and a channel | its marker; the Links tool lists them | the sender's or receiver's marker (a line between linked ends is not drawn) |
-| Item spawner | a netgame equipment row | its marker, the outline of its class (the item tag's group) | the item's model, else its `Item` marker |
+| Item spawner | a netgame equipment row | its marker, the outline of its class (the item tag's group) | a ring and facing reticle under the item's model, else its full `Item` marker |
 | Trigger volume, kill trigger, BSP switch | the scenario's trigger volumes and the blocks that name them (`scenario_edit::volumes`) | nothing | a `Volume` marker box by kind (`LayerId::Volume`) |
 | Script label | a label op on a netgame flag (`forge_doc::GroundLabel`; [rules-engine.md](rules-engine.md#forge-labels)) | the label's marker (`ff_drop`, `siege_site`, ...), in orange when the last ground build could not honour it | not drawn |
 
@@ -40,23 +40,21 @@ any other ([rules-world-api.md](rules-world-api.md), "Zones"). `rules.zones` rep
 
 ## The markers
 
-`game_markers::Kind` is the set. `Marker { kind, team }` is one marker
-and `Marker::mesh(&Palette)` its `Mesh`: `Line`s at full alpha and
-`Tri`s at `FILL_ALPHA` (a colour a corner, so a wall's alpha falls up
-it), in the marker's own space, x the way it faces, y left, z up, world
-units, the origin at the placement. Each marker has an edit form and a
+`game_markers::Kind` is the set. `Marker { kind, team }` pairs a marker
+with its team. Its `Mesh` carries an RGBA colour per line and per triangle corner.
+The origin sits at the placement, with x forward, y left and z up in world units.
+
+Each marker has an edit form and a
 play form, `Marker::mesh_in(Form, &Palette)`, and a plate with an icon,
 `Marker::icon(&Palette, number)`; `Marker::mesh` is the edit form with
 its plate facing the marker's front
 ([gametype-marker-forms.md](gametype-marker-forms.md)).
-`Mesh::placed(&Place)` puts it in the world. A player stands 0.7 tall
-(**S**: our number for the figure, set by eye against the game), and
-every shape is sized against that. A part that lies on the floor is
+`Mesh::placed(&Place)` puts it in the world. A part that lies on the floor is
 `LIFT` above it.
 
 | Kind | For | Shape | Parameters | Colour |
 |---|---|---|---|---|
-| `Spawn(SpawnUse)` | a player starting location | a standing figure's outline on a pad (a double ring for `Start`), and an arrow on the floor the way the player faces | the use | team |
+| `Spawn(SpawnUse)` | a player starting location | a ground rim with two facing chevrons and an extra ring for `Start`. Forge draws the player biped on the pad | the use | team |
 | `FlagStand` | `ctf_flag_spawn` | a pad, a pole and a pennant | none | team |
 | `FlagReturn(Area)` | `ctf_flag_return` | the capture plate: the area's ring, an inner ring at half its radius and a rim a tenth of a unit high | the area, `Area::plate()` unshaped | team |
 | `BombSpawn` | `assault_bomb_spawn` | a pad with a diamond over it | none | team |
@@ -67,7 +65,7 @@ every shape is sized against that. A part that lies on the floor is
 | `TeleporterSender` | `teleporter_sender` | the portal (a ring on the floor and an upright hoop), a column and an arrow up | none | amber |
 | `TeleporterReceiver` | `teleporter_receiver` | the portal, a column, an arrow down and an arrow out the way a player leaves | none | cyan |
 | `Item(Weapon)`, `Item(Vehicle)`, `Item(Equipment)` | a netgame equipment row | a pad and the outline of what it makes: a long gun, a wedge with a cab (on a wider pad, with a facing arrow), a diamond | the class | team, else the class's own |
-| `Volume(Volume, Solid)` | a trigger volume, a kill trigger, a soft boundary, a BSP switch | the solid, translucent: `Box { half }`, `Cylinder { radius, height }` or `Sphere { radius }` | the solid | by what it does: yellow, red, orange, blue |
+| `Volume(Volume, Solid)` | a trigger volume, a kill trigger, a soft boundary, a BSP switch | fading walls and a clipped square grid across a box, cylinder or sphere | the solid | by what it does: yellow, red, orange, blue |
 | `Drop` | `ff_drop` | a pad, an arrow down and an arrow the way the wave faces | none | green |
 | `Base` | `ff_base` | a ring and a house | none | team |
 | `Cover` | `ff_cover` | a shield and an arrow the way it faces | none | yellow |
@@ -75,8 +73,9 @@ every shape is sized against that. A part that lies on the floor is
 | `Goal(Area)` | `siege_goal` | a plant zone | the area, `Area::plate()` unshaped | violet |
 | `Line` | `siege_line` | a banner across the way a side faces, and an arrow | none | team, else violet |
 
-- **Every kind but a volume** has a post from the floor to a plate over
-  its body, and an icon on the plate (`Kind::icon`, `Kind::plate_at`).
+- **Every kind but a volume** has an icon on a plate above its body
+  (`Kind::icon`, `Kind::plate_at`). The spawn's short stem begins above the
+  biped. Other posts begin on the floor.
 - **The wall of an area** is `shapes::wall` over `Area::outline`: the
   outline at the area's lowest, a fainter one at its highest, a post at
   each corner (every fourth point of a circle) and a translucent wall
@@ -92,18 +91,13 @@ every shape is sized against that. A part that lies on the floor is
   one marker: a hill's only flag is a `Hill` with its area, and three or
   more corners together are one `Hill` with the area `Area::of_corners`
   gives, drawn at the centre it gives.
-- **Counts.** Each shape's lines and triangles in each form are fixed
-  and are in the comments of `Kind::build`; an area's wall is two lines
-  and two triangles a point of its outline and a line a post, 72 lines
-  and 64 triangles for a radius of 32 points. The largest edit form is
-  a plant zone on a radius: 139 lines and 64 triangles, and the plate
-  adds 16 lines and 16 triangles and its icon's.
-- **Original shapes.** Every number is written in
-  `crates/formats/game-markers/src/kind.rs`,
-  `crates/formats/game-markers/src/shapes.rs`, `icon.rs` and
-  `digits.rs`. Nothing is read from a
-  disc and no shape is copied from a game's assets: the manner is Halo
-  3's, the geometry is ours.
+- **Grid.** The edit form clips square cells to the zone footprint. The grid sits
+  at the authored floor for areas, at the bottom of a trigger volume and at the
+  equator of a sphere. `look::grid_step` bounds cell density for large volumes.
+- **Drawing.** The marker dimensions and colours live in
+  `crates/formats/game-markers/src/look.rs`. The game reads the player's biped
+  and hologram material from the map. The marker outlines, icons and digits
+  are generated geometry.
 
 ### Colours
 
@@ -194,7 +188,9 @@ clear the area, or one of
 The wire format uses `forge_doc::F32` for each distance and offset. The
 validator decodes a `game_markers::Area` and reports the sentence from
 `Area::validate` on refusal. The target must be a netgame flag, and a
-clear requires an active area. An entry op gives the document format 3.
+clear requires an active area.
+
+An entry op gives the document format 3.
 The area stays in the map variant (`Tier::Variant`) and lowers to no
 scenario write.
 

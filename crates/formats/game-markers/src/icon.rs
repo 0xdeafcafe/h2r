@@ -139,13 +139,18 @@ impl Strokes {
         self
     }
 
-    /// The standing figure of `kind::FIGURE`, its feet at `feet`, `scale`
+    /// The spawn icon figure, its feet at `feet`, `scale`
     /// icon units a world unit.
     fn figure(&mut self, feet: P, scale: f32) -> &mut Self {
         let at = |p: &[f32; 2]| [feet[0] + p[0] * scale, feet[1] + p[1] * scale];
-        let mut points = vec![at(&crate::kind::CROTCH)];
-        points.extend(crate::kind::FIGURE.iter().map(at));
-        points.extend(crate::kind::FIGURE.iter().rev().map(|p| at(&[-p[0], p[1]])));
+        // Half the icon silhouette, mirrored about its vertical centre.
+        const FIGURE: [[f32; 2]; 9] = [
+            [0.04, 0.00], [0.12, 0.00], [0.12, 0.34], [0.20, 0.34], [0.20, 0.56],
+            [0.06, 0.58], [0.08, 0.62], [0.08, 0.68], [0.04, 0.70],
+        ];
+        let mut points = vec![at(&[0.0, 0.28])];
+        points.extend(FIGURE.iter().map(at));
+        points.extend(FIGURE.iter().rev().map(|p| at(&[-p[0], p[1]])));
         self.path(&points, true)
     }
 

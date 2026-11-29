@@ -26,9 +26,8 @@ ring of light a player walks through; Halo: Reach gives a labelled
 object a boundary that is a cylinder or a box with typed sizes, and
 tells an initial spawn from a respawn point (**C**). The manner is
 theirs: team-coloured holograms, a pad on the floor, an upright post,
-a sign with an icon, a boundary with height. Every shape, icon and
-number is ours, written in `game_markers`; no mesh, texture or emblem
-of any game is used.
+a sign with an icon, a boundary with height. The rims, reticles and plates come from `game_markers`.
+Forge draws the spawn body with the map's player biped and hologram shader.
 
 ## The parts of a marker
 
@@ -38,16 +37,15 @@ number)` give the meshes. `Kind::mesh_in` draws one list of pieces and
 leaves the edit-only ones out of the play form, so a play piece is the
 edit form's piece itself; `Kind::edit_only` is the rest, what Forge
 dims. `Kind::mesh` is the edit form with the plate facing the marker's
-front, for a drawer that does not turn plates. Sizes are world units
-against the 0.7 figure.
+front. All lengths use world units.
 
 | Part | Is | Form |
 |---|---|---|
-| **Pad** | a ring and a thin disc on the floor, radius `kind::PAD` (0.3), wider for a vehicle | edit; play where the table says |
+| **Pad** | a ring with an inward-fading band on the floor, radius `kind::PAD` (0.3), wider for a vehicle | edit; play where the table says |
 | **Body** | the kind's own hologram: the figure, the pole and pennant, the ball, the column (the shapes of gametype-markers.md, "The markers") | edit |
-| **Post** | one upright line from the pad to the plate, `form::POST` (1.0) tall, or `form::PLATE_GAP` (0.1) over a taller body, so the plate clears a player standing on the pad | edit; play for a territory and a site |
+| **Post** | a stem up to the plate, a unit above the pad or `form::PLATE_GAP` (0.1) above a taller body. On a spawn the stem begins above the player hologram | edit; play for a territory and a site |
 | **Plate** | a disc of radius `form::PLATE` (0.14) with a rim, holding the icon, turned about the upright to face the eye; its centre is `Kind::plate_at` | edit; play for a territory and a site |
-| **Facing** | an arrow on the floor the way a player, a vehicle or a wave faces | edit |
+| **Facing** | two chevrons pointing along the placement’s forward axis | edit |
 | **Boundary** | the area's wall ("Boundaries") | both |
 | **Label** | the text over the anchor ("Red spawn", "Hill 2"), within 20 world units | edit |
 
@@ -74,7 +72,7 @@ marker scales.
 
 | Kind | Icon | Edit form | Play form |
 |---|---|---|---|
-| `Spawn(Respawn)` | a figure inside a turning arrow | pad, figure outline, facing arrow, post and plate | none |
+| `Spawn(Respawn)` | a figure inside a turning arrow | rim, player biped in Forge, facing chevrons, post and plate | none |
 | `Spawn(Start)` | a figure standing on a bar | the same, the pad a double ring | none |
 | `FlagStand` | a pennant | pad, pole and pennant, post and plate | the pad's ring and a short stub of the pole |
 | `FlagReturn(Area)` | a pennant over an arrow down | the capture plate, post and plate | **the capture plate**: the area's ring on the floor, an inner ring at half its radius, and a rim a tenth of a unit high |
@@ -85,7 +83,7 @@ marker scales.
 | `Territory(Area)` | a pennant, with the territory's number | the boundary, post and plate | the boundary, the post and the plate, in the holder's colour |
 | `TeleporterSender` | an arrow into a ring | the portal, column and arrow up, post and plate | **the portal**: a ring on the floor and an upright hoop one unit tall, amber |
 | `TeleporterReceiver` | an arrow out of a ring | the portal, column, arrow down, facing arrow, post and plate | the portal in cyan, with a short arrow on the floor the way a player leaves |
-| `Item(Weapon)`, `Item(Vehicle)`, `Item(Equipment)` | a long gun, a wedge with a cab, a diamond | pad, the item's model or its outline, a facing arrow for a vehicle, post and plate | none: the item is there |
+| `Item(Weapon)`, `Item(Vehicle)`, `Item(Equipment)` | a long gun, a wedge with a cab, a diamond | pad, the item's model or its outline, facing chevrons for weapons and vehicles, post and plate | none: the item is there |
 | `Volume(..)` | none | the solid | the boundary of a soft boundary a script shows; none for a kill trigger |
 | `Drop` | an arrow down onto a bar | as it is, with post and plate | none |
 | `Base` | a house | as it is, with post and plate | none |
@@ -155,11 +153,9 @@ author sees the boundary a player will:
 the rim of a capture plate and a plant zone is it, from the floor to
 `form::RIM` over the area's outline.
 
-A sphere draws three rings (level, and two upright at right angles),
-and a skin on the half above the marker. The edit form adds what only
-an author needs: the centre pip, a path's dashed closing edge, the
-handles of gametype-markers.md, "Editing". There is no floor and no
-lid.
+A sphere has a ring at its equator and a translucent surface that fades towards
+both poles. Zones in the edit form carry a square grid clipped to their outline.
+The grid crosses a sphere at its equator.
 
 ## When a form shows
 
@@ -197,10 +193,9 @@ play, which it would otherwise lack: a netgame flag has no body.
 
 ## How it is drawn
 
-Markers stay an overlay: lines and a skin from `game_markers`, drawn by
-the window's world-line pass and the native marker pass
-(gametype-markers.md, "The game"). They are not tags in the kit and not
-objects (**Design**).
+The native marker pass draws the lines, rims, grids and walls from `game_markers`.
+Forge's spawn body follows the player model through the native hologram layer.
+Both draws use the placement's position and facing.
 
 | | Overlay | Generated tags in the kit |
 |---|---|---|

@@ -384,7 +384,9 @@ starting locations labelled `siege_attack` and `siege_defend` (`per_side`
 a side, default 6). `barriers` are strings `<block>:<index>=<phase>`
 (`crates:22=2`). It answers `{sites, goal, attack, defend, barriers,
 phases, document, written}`, `document` the labels-only layout, and with
-`out` writes it there. The open map is not changed. A bad `attack` or
+`out` writes it there.
+
+The open map is not changed. A bad `attack` or
 barrier is `INVALID_PARAMS`, a map without both stands or a start for a
 side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
 
@@ -491,6 +493,11 @@ hill), item spawners and trigger volumes, all from the shared
 
 `view.layers` shows the markers' layers (`spawn_points`, `flags`,
 `netgame_items`, the volume layers) and `view.snapshot` draws them.
+The snapshot shows loaded item models over their spawn pads. Both
+`markers.render` and the standalone viewport show spawn direction on the
+pad and interpolate zone walls from their brighter foot to their faint
+upper rim. The paired game's Forge view draws the player-biped hologram.
+
 Studio's viewport draws the same handles on the selected flag's area as
 the game's Edit area does (gametype-markers.md, "Studio"): a box has one
 on each corner and one on each side, on the flag's axes; a sphere one on

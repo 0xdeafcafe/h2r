@@ -5,10 +5,8 @@
 //! ([`LayerId::SpawnPoints`], [`LayerId::Flags`], [`LayerId::NetgameItems`],
 //! [`LayerId::Volume`]) for [`crate::render::Viewport::set_layer_overlay`].
 //!
-//! A placement this module has no marker for (a flag of a type the game
-//! does not read, an item spawner whose model draws) is left to the
-//! glyph path: [`Placed::members`] says which placements a marker
-//! stands for.
+//! A flag of an unread type keeps its glyph. A modelled item spawner
+//! keeps its model and draws its pad underneath.
 use std::collections::BTreeMap;
 
 use game_markers::form::icon_scale;
@@ -34,6 +32,8 @@ pub struct Placed {
     /// The layer that shows and hides it.
     pub layer: LayerId,
     pub marker: game_markers::Marker,
+    /// An item model supplies the body above this marker's pad.
+    pub modelled_item: bool,
     pub place: Place,
     /// The placements it stands for: one, or a hill's corners.
     pub members: Vec<(BlockKind, usize)>,
@@ -50,18 +50,13 @@ impl Placed {
     /// The marker's shape in the world, in `palette`'s colours, or white
     /// when `selected`.
     pub fn mesh(&self, palette: &Palette, selected: bool) -> Mesh {
-        let mesh = if selected {
-            self.marker.kind.mesh(SELECTED)
-        } else {
-            self.marker.mesh(palette)
-        };
-        mesh.placed(&self.place)
+        self.mesh_toward(palette, selected, Form::Edit, None)
     }
 
     /// The marker's `form` in the world with its plate turned about the
     /// upright to face `eye` and scaled with the distance
     /// ([`mesh_turned`]); `eye` `None` is the front-facing plate of
-    /// [`Placed::mesh`], and the edit form. White when `selected`.
+    /// [`Placed::mesh`], at its authored size. White when `selected`.
     pub fn mesh_toward(
         &self,
         palette: &Palette,
@@ -69,14 +64,17 @@ impl Placed {
         form: Form,
         eye: Option<Vec3>,
     ) -> Mesh {
-        let Some(eye) = eye else {
-            return self.mesh(palette, selected);
-        };
         let colour = if selected {
             SELECTED
         } else {
             self.marker.colour(palette)
         };
+        if self.modelled_item {
+            return match form {
+                Form::Edit => self.marker.kind.item_pad(colour).placed(&self.place),
+                Form::Play => Mesh::default(),
+            };
+        }
         let number = self.number.and_then(|n| u32::try_from(n).ok());
         mesh_turned(&self.marker.kind, colour, number, form, &self.place, eye)
     }
@@ -93,32 +91,30 @@ impl Placed {
 /// [`game_markers::form::icon_scale`] of its distance from the eye so
 /// the icon keeps its size on screen (docs/game/gametype-marker-forms.md,
 /// "The parts of a marker"). A plate exactly under or over the eye keeps
-/// the marker's front.
+/// the marker's front. Without an eye the plate keeps its authored size and orientation.
 pub fn mesh_turned(
     kind: &Kind,
     colour: [f32; 3],
     number: Option<u32>,
     form: Form,
     place: &Place,
-    eye: Vec3,
+    eye: impl Into<Option<Vec3>>,
 ) -> Mesh {
     let mut mesh = kind.mesh_in(form, colour).placed(place);
     if kind.parts(form).has(Part::Plate)
         && let (Some(at), Some(plate)) = (kind.plate_at(), kind.plate(number, colour))
     {
         let at = place.point(at);
-        let to = sub(eye, at);
-        let yaw = if to[0] == 0.0 && to[1] == 0.0 {
-            0.0
-        } else {
-            to[1].atan2(to[0])
-        };
-        let distance = to.iter().map(|c| c * c).sum::<f32>().sqrt();
-        mesh.extend(
-            plate
-                .scaled(icon_scale(distance))
-                .placed(&Place::facing(at, yaw)),
-        );
+        let mut face = Place { at, ..*place };
+        let mut size = 1.0;
+        if let Some(eye) = eye.into() {
+            let to = sub(eye, at);
+            if to[0] != 0.0 || to[1] != 0.0 {
+                face = Place::facing(at, to[1].atan2(to[0]));
+            }
+            size = icon_scale(to.iter().map(|c| c * c).sum::<f32>().sqrt());
+        }
+        mesh.extend(plate.scaled(size).placed(&face));
     }
     mesh
 }
@@ -177,7 +173,7 @@ fn place_of(m: &Marker) -> Place {
 
 /// Every marker of the placements and volumes, in block order, then the
 /// volumes'. `item` says what an item spawner makes and `modelled`
-/// whether its model draws instead: a modelled spawner gets no marker.
+/// whether its model draws over the pad.
 /// Three or more corner flags of one hill (type and identifier) are one
 /// `Hill` with the area of their hull at the centre it gives.
 pub fn placed(
@@ -229,6 +225,7 @@ pub fn placed_with(
             BlockKind::StartingLocations => out.push(Placed {
                 id: id_of(m),
                 layer: LayerId::SpawnPoints,
+                modelled_item: false,
                 marker: game_markers::Marker::new(Kind::Spawn(SpawnUse::Respawn), team(d.team)),
                 place: place_of(m),
                 members: vec![(m.block, m.index)],
@@ -237,10 +234,11 @@ pub fn placed_with(
                 label: d.label(),
                 number: None,
             }),
-            BlockKind::NetgameEquipment if !modelled(m) => out.push(Placed {
+            BlockKind::NetgameEquipment => out.push(Placed {
                 id: id_of(m),
                 layer: LayerId::NetgameItems,
-                marker: game_markers::Marker::new(Kind::Item(item(m)), None),
+                modelled_item: modelled(m),
+                marker: game_markers::Marker::new(Kind::Item(item(m)), team(d.team)),
                 place: place_of(m),
                 members: vec![(m.block, m.index)],
                 volume: None,
@@ -258,6 +256,7 @@ pub fn placed_with(
                     out.push(Placed {
                         id: id_of(m),
                         layer: LayerId::Flags,
+                        modelled_item: false,
                         marker: game_markers::Marker::new(kind, team(d.team)),
                         place: place_of(m),
                         members: vec![(m.block, m.index)],
@@ -277,6 +276,7 @@ pub fn placed_with(
                         out.push(Placed {
                             id: id_of(m),
                             layer: LayerId::Flags,
+                            modelled_item: false,
                             marker: game_markers::Marker::new(
                                 Kind::Hill(area.clone()),
                                 team(d.team),
@@ -301,6 +301,7 @@ pub fn placed_with(
                 out.push(Placed {
                     id: id_of(m),
                     layer: LayerId::Flags,
+                    modelled_item: false,
                     marker: game_markers::Marker::new(kind, team(d.team)),
                     place: place_of(m),
                     members: vec![(m.block, m.index)],
@@ -334,6 +335,7 @@ pub fn placed_with(
                 out.push(Placed {
                     id: format!("volume[{i}]"),
                     layer: LayerId::Volume(kind),
+                    modelled_item: false,
                     marker: game_markers::Marker::new(
                         Kind::Volume(volume_of(kind), Solid::Box { half }),
                         None,
@@ -372,8 +374,7 @@ pub fn layers() -> impl Iterator<Item = LayerId> {
 }
 
 /// The vertices of a mesh as the overlay draws them: the faces, then the
-/// lines. The overlay's blend sets the faces' opacity; a colour's alpha is
-/// not carried.
+/// lines, with each corner's straight alpha.
 pub fn vertices(mesh: &Mesh) -> (Vec<Vertex>, Vec<Vertex>) {
     let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
     let mut faces = Vec::with_capacity(mesh.tris.len() * 3);
@@ -389,6 +390,7 @@ pub fn vertices(mesh: &Mesh) -> (Vec<Vertex>, Vec<Vertex>) {
                 position: p,
                 normal: n,
                 color: rgb(c),
+                alpha: c[3],
                 center: p,
             });
         }
@@ -400,6 +402,7 @@ pub fn vertices(mesh: &Mesh) -> (Vec<Vertex>, Vec<Vertex>) {
                 position: p,
                 normal: [0.0, 0.0, 1.0],
                 color: rgb(l.colour),
+                alpha: l.colour[3],
                 center: p,
             });
         }
@@ -509,20 +512,24 @@ mod tests {
         }
     }
 
-    /// A modelled item spawner draws its model, and a flag of a type the
+    /// A modelled item spawner keeps its floor pad, and a flag of a type the
     /// game does not read is left to the glyph path.
     #[test]
-    fn a_modelled_item_and_an_unread_flag_get_no_marker() {
+    fn a_modelled_item_keeps_its_pad_and_an_unread_flag_keeps_its_glyph() {
         let scenario = open(fixture::fixture());
         let markers = crate::geometry::markers(&scenario);
-        let none = placed(
+        let placed_items = placed(
             &markers,
             |m| Gameplay::of(Some(&scenario), m),
             |_| Item::Weapon,
             |m| m.block == BlockKind::NetgameEquipment,
             None,
         );
-        assert!(none.iter().all(|p| p.layer != LayerId::NetgameItems));
+        let item = placed_items.iter().find(|p| p.layer == LayerId::NetgameItems).unwrap();
+        assert!(item.modelled_item);
+        let pad = item.mesh(&Palette::default(), false);
+        assert!(!pad.is_empty());
+        assert_eq!(pad, item.marker.kind.item_pad(item.marker.colour(&Palette::default())).placed(&item.place));
         let unread = placed(
             &[flag(0, [0.0; 3])],
             |_| Gameplay {
@@ -640,6 +647,22 @@ mod tests {
         assert!((hi[1] - lo[1] - 6.0).abs() < 1e-4, "{lo:?} {hi:?}");
     }
 
+    #[test]
+    fn overlay_vertices_keep_the_wall_gradient_and_line_opacity() {
+        let mesh = Kind::wall(&Area::default(), [0.2, 0.5, 1.0]);
+        let (faces, lines) = vertices(&mesh);
+        let alphas: Vec<_> = faces.iter().map(|v| v.alpha).collect();
+        assert!(alphas.contains(&game_markers::form::WALL_LOW));
+        assert!(alphas.contains(&game_markers::form::WALL_HIGH));
+        assert_eq!(
+            alphas,
+            mesh.tris.iter().flat_map(|t| t.colours.map(|c| c[3])).collect::<Vec<_>>()
+        );
+        for (pair, line) in lines.chunks_exact(2).zip(&mesh.lines) {
+            assert!(pair.iter().all(|v| v.alpha == line.colour[3]));
+        }
+    }
+
     /// The overlays hold each marker's own lines and faces in its layer,
     /// and a selected marker is white.
     #[test]
@@ -737,6 +760,27 @@ mod tests {
         assert!(!plate_points(&plate, Form::Edit, &place, eye).is_empty());
         let territory = Kind::Territory(Area::default());
         assert!(!plate_points(&territory, Form::Play, &place, eye).is_empty());
+    }
+
+    #[test]
+    fn play_with_no_eye_filters_the_pad_but_keeps_the_objective_boundary() {
+        let scenario = open(fixture::fixture());
+        let entries = of(&scenario, false);
+        let palette = Palette::default();
+        for mut p in entries {
+            if matches!(p.marker.kind, Kind::Item(_)) {
+                assert!(p.mesh_toward(&palette, false, Form::Play, None).is_empty());
+                p.modelled_item = true;
+                assert!(p.mesh_toward(&palette, false, Form::Play, None).is_empty());
+                assert!(!p.mesh_toward(&palette, false, Form::Edit, None).is_empty());
+            } else if matches!(p.marker.kind, Kind::Spawn(_)) {
+                assert!(p.mesh_toward(&palette, false, Form::Play, None).is_empty());
+                p.marker.kind = Kind::FlagReturn(Area::plate());
+                let capture = p.marker.kind.mesh_in(Form::Play, p.marker.colour(&palette));
+                assert!(!capture.is_empty());
+                assert_eq!(p.mesh_toward(&palette, false, Form::Play, None), capture.placed(&p.place));
+            }
+        }
     }
 
     /// A placed marker with no eye is the front-facing mesh, and with one

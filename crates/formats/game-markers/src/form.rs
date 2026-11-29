@@ -49,10 +49,7 @@ pub const ICON_LIFT: f32 = 0.004;
 /// The distance out to which a plate keeps its size in the world; past
 /// it the drawer scales the plate with the distance ([`icon_scale`]).
 pub const ICON_NEAR: f32 = 8.0;
-/// The alpha of a wall's foot.
-pub const WALL_LOW: f32 = 0.30;
-/// The alpha of a wall's top: faint, so it does not hide what is behind.
-pub const WALL_HIGH: f32 = 0.04;
+pub use crate::look::{WALL_HIGH, WALL_LOW};
 /// How strong Forge draws the edit-only parts beside the play form's,
 /// so the part players will see stands out.
 pub const EDIT_ALPHA: f32 = 0.6;

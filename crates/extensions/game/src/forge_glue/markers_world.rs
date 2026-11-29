@@ -32,7 +32,7 @@ use forge::tool::{Show, in_game};
 use forge::{Endpoint, GroundProblem, PlacedMarker, Thing, ThingKind, Value};
 use game_markers::form::{EDIT_ALPHA, PLATE, icon_scale};
 use game_markers::{
-    Area, Form, Item, Kind, LINE_ALPHA, Marker, Mesh, Palette, Part, Place, Shape, SpawnUse, Tint,
+    Area, Form, Item, Kind, LINE_ALPHA, Line, Marker, Mesh, Palette, Part, Place, Shape, SpawnUse, Tint,
     Tri,
 };
 use serde_json::{Value as Json, json};
@@ -50,7 +50,7 @@ pub const LABEL_RANGE: f32 = 20.0;
 pub const OTHER_GAME: f32 = 0.25;
 /// A label the last ground build could not honour.
 pub const PROBLEM: [f32; 3] = [1.0, 90.0 / 255.0, 0.0];
-/// A marker aimed at or held.
+/// A marker under the reticle.
 pub const SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 /// How far over a marker's top its label sits, in world units.
 const LABEL_LIFT: f32 = 0.15;
@@ -542,7 +542,7 @@ fn frame_entries(session: Arc<Vec<Entry>>) -> Arc<Vec<Entry>> {
 }
 
 /// The markers the window draws from now on, and the things aimed at and
-/// held, which are drawn selected and never fade.
+/// held, which take priority over the other markers.
 pub fn publish(entries: &Arc<Vec<Entry>>, aimed: Option<Endpoint>, held: Option<Endpoint>) {
     ACTIVE.store(!entries.is_empty(), Ordering::Release);
     *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Published {
@@ -570,10 +570,10 @@ fn published() -> Option<Published> {
 /// are the native renderer's skin ([`gpu::batch`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
-    /// The lines drawn at the group's alpha: the play form's.
-    pub edges: Vec<[[f32; 3]; 2]>,
-    /// The lines drawn at [`EDIT_ALPHA`] of it: the edit-only parts.
-    pub dim: Vec<[[f32; 3]; 2]>,
+    /// The play form's lines in their mesh colours.
+    pub edges: Vec<Line>,
+    /// The edit-only lines, already scaled by [`EDIT_ALPHA`].
+    pub dim: Vec<Line>,
     /// The placed mesh's faces, with their alpha, faded as the marker is.
     pub tris: Vec<Tri>,
     pub anchor: [f32; 3],
@@ -582,13 +582,6 @@ pub struct Group {
     /// The distance fade, or none for a selected marker.
     pub fade: Option<(f32, f32)>,
     pub label: Option<String>,
-}
-
-impl Group {
-    /// The alpha of the [`Group::dim`] lines.
-    pub fn dim_alpha(&self) -> f32 {
-        self.alpha * EDIT_ALPHA
-    }
 }
 
 /// What a view drew, for `render.markers`.
@@ -657,13 +650,14 @@ pub fn draw_walls(walls: &[Wall], eye: Option<[f32; 3]>, palette: &Palette) -> (
         let mesh = Kind::wall(&w.area, colour).placed(&area_place(&w.area, w.at, w.yaw));
         let top = mesh.bounds().map_or(w.at[2], |(_, max)| max[2]);
         let anchor = [w.at[0], w.at[1], top];
+        let lines = mesh.lines.len();
         groups.push(Group {
-            edges: edges(&mesh),
+            edges: mesh.lines,
             dim: Vec::new(),
-            tris: mesh.tris.clone(),
+            tris: mesh.tris,
             anchor,
             colour,
-            alpha: mesh.lines.first().map_or(1.0, |l| l.colour[3]),
+            alpha: LINE_ALPHA,
             fade: Some(AREA_FADE),
             label: None,
         });
@@ -672,7 +666,7 @@ pub fn draw_walls(walls: &[Wall], eye: Option<[f32; 3]>, palette: &Palette) -> (
             kind: WALL,
             team: w.team,
             anchor,
-            lines: mesh.lines.len(),
+            lines,
             faded: false,
             form: Form::Play,
             icon: None,
@@ -686,7 +680,7 @@ pub fn draw_walls(walls: &[Wall], eye: Option<[f32; 3]>, palette: &Palette) -> (
 pub const WALL: &str = "wall";
 
 /// The groups of `entries` as seen from `eye`, and the report of them.
-/// The aimed and held things come first, drawn white and never faded; the
+/// Aimed things draw white and held things draw translucent. Both come first; the
 /// rest are the ones within their fade range, the nearest `budget` of
 /// them; the ones the budget leaves out are counted. With no eye the
 /// entries keep their order and nothing is out of range.
@@ -697,28 +691,7 @@ pub fn draw(
     palette: &Palette,
     budget: usize,
 ) -> (Vec<Group>, Report) {
-    let pinned = |e: &Entry| {
-        e.id.is_some_and(|id| {
-            pins.iter()
-                .any(|p| p.is_some_and(|p| p.identity() == id.identity()))
-        })
-    };
-    let mut seen: Vec<(bool, f32, &Entry)> = entries
-        .iter()
-        .filter_map(|e| {
-            let d = eye.map_or(0.0, |eye| distance(eye, e.place.at));
-            let pin = pinned(e);
-            let end = if e.marker.kind.area().is_some() {
-                AREA_FADE.1
-            } else {
-                FADE.1
-            };
-            (pin || d <= end + reach(&e.marker.kind)).then_some((pin, d, e))
-        })
-        .collect();
-    seen.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
-    let hidden = seen.len().saturating_sub(budget);
-    seen.truncate(budget);
+    let (seen, hidden) = visible(entries, pins, eye, budget);
     let mut groups = Vec::with_capacity(seen.len());
     let mut report = Report {
         shown: 0,
@@ -726,14 +699,17 @@ pub fn draw(
         markers: Vec::with_capacity(seen.len()),
     };
     for (pin, d, e) in seen {
-        let colour = if pin {
+        let held = e.id.zip(*pins[1]).is_some_and(|(id, held)| id.identity() == held.identity());
+        let colour = if pin && !held {
             SELECTED
         } else if e.tone == Tone::Problem {
             PROBLEM
         } else {
             e.marker.colour(palette)
         };
-        let alpha = if e.other_game && !pin {
+        let alpha = if held {
+            game_markers::look::HELD_ALPHA
+        } else if e.other_game && !pin {
             OTHER_GAME
         } else {
             1.0
@@ -751,12 +727,11 @@ pub fn draw(
         let area = e.marker.kind.area().is_some();
         let near = eye.is_none() || d <= LABEL_RANGE;
         let lines = full.lines.len() + dim.lines.len();
-        let (bright, faint) = (edges(&full), edges(&dim));
         let mut tris = full.tris;
         tris.extend(dim.tris);
         groups.push(Group {
-            edges: bright,
-            dim: faint,
+            edges: full.lines,
+            dim: dim.lines,
             tris,
             anchor,
             colour,
@@ -780,8 +755,58 @@ pub fn draw(
     (groups, report)
 }
 
-fn edges(mesh: &Mesh) -> Vec<[[f32; 3]; 2]> {
-    mesh.lines.iter().map(|l| [l.a, l.b]).collect()
+/// The pins and nearest entries share one budget across marker shapes and models.
+fn visible<'a>(
+    entries: &'a [Entry],
+    pins: [&Option<Endpoint>; 2],
+    eye: Option<[f32; 3]>,
+    budget: usize,
+) -> (Vec<(bool, f32, &'a Entry)>, usize) {
+    let pinned = |e: &Entry| {
+        e.id.is_some_and(|id| {
+            pins.iter()
+                .any(|p| p.is_some_and(|p| p.identity() == id.identity()))
+        })
+    };
+    let mut seen: Vec<(bool, f32, &Entry)> = entries
+        .iter()
+        .filter_map(|e| {
+            let d = eye.map_or(0.0, |eye| distance(eye, e.place.at));
+            let pin = pinned(e);
+            let end = if e.marker.kind.area().is_some() {
+                AREA_FADE.1
+            } else {
+                FADE.1
+            };
+            (pin || d <= end + reach(&e.marker.kind)).then_some((pin, d, e))
+        })
+        .collect();
+    seen.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
+    let hidden = seen.len().saturating_sub(budget);
+    seen.truncate(budget);
+    (seen, hidden)
+}
+
+/// Poses for the object stage's layer-21 records, drawn only while the monitor
+/// shows real spawn entries. Problem markers use their orange overlay alone.
+#[cfg(feature = "gpu")]
+pub(crate) fn spawn_holograms(eye: [f32; 3]) -> Vec<Place> {
+    published().map_or_else(Vec::new, |p| spawn_places(&p, eye, BUDGET))
+}
+
+#[cfg(any(feature = "gpu", test))]
+fn spawn_places(p: &Published, eye: [f32; 3], budget: usize) -> Vec<Place> {
+    let is_spawn = |e: &Entry| {
+        e.form == Form::Edit && matches!(e.marker.kind, Kind::Spawn(_)) && e.tone == Tone::Normal
+    };
+    if !p.entries.iter().any(is_spawn) {
+        return Vec::new();
+    }
+    let (seen, _) = visible(&p.entries, [&p.aimed, &p.held], Some(eye), budget);
+    seen.into_iter()
+        .filter(|(_, _, e)| is_spawn(e))
+        .map(|(_, _, e)| e.place)
+        .collect()
 }
 
 /// One entry's lines and faces in the world, as seen from one eye.
@@ -954,9 +979,7 @@ mod gpu {
     /// The groups' faces and lines as the native renderer's batch
     /// (docs/game/gametype-markers.md, "The game"): each vertex's alpha is
     /// the group's, times its fade at the vertex's distance from `eye`
-    /// (none: no fade). A line is the group's colour at the group's alpha,
-    /// a dim line at [`Group::dim_alpha`]; a group's dim lines follow its
-    /// own.
+    /// (none: no fade). Lines keep their individual mesh colour and opacity.
     pub fn batch(groups: &[Group], eye: Option<[f32; 3]>) -> native_render::markers::Batch {
         let mut batch = native_render::markers::Batch::default();
         for g in groups {
@@ -970,14 +993,11 @@ mod gpu {
                     }
                 }));
             }
-            for (edges, alpha) in [(&g.edges, g.alpha), (&g.dim, g.dim_alpha())] {
-                let line = [g.colour[0], g.colour[1], g.colour[2], alpha];
-                for [a, b] in edges {
-                    batch.lines.extend([*a, *b].map(|position| native_render::markers::Vertex {
-                        position,
-                        colour: with(line, position),
-                    }));
-                }
+            for line in g.edges.iter().chain(&g.dim) {
+                batch.lines.extend([line.a, line.b].map(|position| native_render::markers::Vertex {
+                    position,
+                    colour: with(line.colour, position),
+                }));
             }
         }
         batch
@@ -1073,9 +1093,9 @@ mod gpu {
                 ..LineStyle::default()
             };
             for g in &self.groups {
-                if !self.native_lines || g.label.is_some() {
+                if g.label.is_some() {
                     visitor(WorldLine {
-                        edges: if self.native_lines { &g.edges[..0] } else { &g.edges[..] },
+                        edges: &[],
                         anchor: g.anchor,
                         color: g.colour,
                         dashed: false,
@@ -1083,17 +1103,22 @@ mod gpu {
                         style: style(g, g.alpha),
                     });
                 }
-                // The edit-only parts: their own visit at the dim alpha,
-                // with no label.
-                if !self.native_lines && !g.dim.is_empty() {
-                    visitor(WorldLine {
-                        edges: &g.dim[..],
-                        anchor: g.anchor,
-                        color: g.colour,
-                        dashed: false,
-                        label: None,
-                        style: style(g, g.dim_alpha()),
-                    });
+                if self.native_lines {
+                    continue;
+                }
+                for lines in [&g.edges, &g.dim] {
+                    for run in lines.chunk_by(|a, b| a.colour == b.colour) {
+                        let [red, green, blue, alpha] = run[0].colour;
+                        let edges: Vec<_> = run.iter().map(|line| [line.a, line.b]).collect();
+                        visitor(WorldLine {
+                            edges: &edges,
+                            anchor: g.anchor,
+                            color: [red, green, blue],
+                            dashed: false,
+                            label: None,
+                            style: style(g, alpha),
+                        });
+                    }
                 }
             }
         }

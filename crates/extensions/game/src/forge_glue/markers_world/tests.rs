@@ -278,6 +278,25 @@ fn a_marker_past_its_fade_is_neither_drawn_nor_counted() {
 }
 
 #[test]
+fn holograms_share_the_marker_budget_and_follow_the_held_spawn() {
+    let things = [
+        flag(0, 0, 0, [1., 0., 0.]),
+        spawn(0, 1, [3., 0., 0.]),
+        spawn(1, 1, [90., 0., 0.]),
+    ];
+    let entries = entries(&facts(&things));
+    let mut p = Published { entries: Arc::new(entries), ..Default::default() };
+    assert!(spawn_places(&p, [0.; 3], 1).is_empty(), "nearer flag gets the slot");
+    assert_eq!(spawn_places(&p, [0.; 3], 3), [p.entries[1].place]);
+    p.held = Some(things[2].id);
+    assert_eq!(spawn_places(&p, [0.; 3], 1), [p.entries[2].place]);
+    let rows = Arc::make_mut(&mut p.entries);
+    rows[1].form = Form::Play;
+    rows[2].tone = Tone::Problem;
+    assert!(spawn_places(&p, [0.; 3], 3).is_empty());
+}
+
+#[test]
 fn a_group_is_the_markers_lines_in_its_colour_faded_with_distance() {
     let got = entries(&facts(&[
         spawn(0, 0, [5., 0., 0.]),
@@ -289,7 +308,8 @@ fn a_group_is_the_markers_lines_in_its_colour_faded_with_distance() {
     // A spawn has no play form: every line of it is dim, the plate's too.
     assert!(groups[0].edges.is_empty());
     assert_eq!(groups[0].dim.len(), mesh.lines.len());
-    assert_eq!(groups[0].dim[0], [mesh.lines[0].a, mesh.lines[0].b]);
+    assert_eq!(groups[0].dim[0].a, mesh.lines[0].a);
+    assert_eq!(groups[0].dim[0].b, mesh.lines[0].b);
     assert_eq!(groups[0].colour, palette.teams[0]);
     assert_eq!(groups[1].colour, palette.teams[1]);
     assert_eq!(groups[0].alpha, LINE_ALPHA);
@@ -325,11 +345,17 @@ fn another_game_types_marker_is_faded_and_the_aimed_one_is_white_and_never_fades
     assert!(groups[0].label.is_some());
     assert_eq!(groups[1].alpha, OTHER_GAME);
     assert!(report.markers[1].faded && !report.markers[0].faded);
-    // The held thing is selected the same way, by identity.
+    // A carried flag keeps its team colour and shows its footprint through the ghost.
     let held = Some(Endpoint::base(BlockKind::NetgameFlags, 1).identity());
     let (groups, report) = draw(&got, [&None, &held], eye0(), &Palette::default(), BUDGET);
     assert_eq!(report.markers[0].thing, "netgame_flags:1");
-    assert_eq!(groups[0].colour, SELECTED);
+    assert_eq!(groups[0].colour, Palette::default().teams[0]);
+    let held_alpha = game_markers::look::HELD_ALPHA;
+    assert_eq!(groups[0].alpha, held_alpha * LINE_ALPHA);
+    assert_eq!(groups[0].fade, None);
+    assert!(!groups[0].tris.is_empty());
+    assert!(groups[0].tris.iter().flat_map(|t| t.colours).all(|c| c[3] <= held_alpha));
+    assert!(groups[0].edges.iter().chain(&groups[0].dim).all(|l| l.colour[3] <= held_alpha));
     // A problem is orange.
     let problems = [GroundProblem {
         label: "ff_cover".into(),
@@ -565,15 +591,12 @@ fn the_batch_of_a_hill_and_a_wall_has_their_faces_and_lines() {
     let first_wall_face = 3 * hill_faces;
     assert_eq!(got.tris[first_wall_face].colour, groups[1].tris[0].colours[0]);
     assert!(got.tris[first_wall_face].colour[3] < 1.0, "a skin, not a solid");
-    let line = got.lines[2 * hill_lines].colour;
-    assert_eq!(line, [palette.teams[0][0], palette.teams[0][1], palette.teams[0][2], groups[1].alpha]);
-    // Positions are the mesh's world points.
-    assert_eq!(got.lines[2 * hill_lines].position, groups[1].edges[0][0]);
-    // The hill's wall is its play form, at the group's alpha; its pip,
-    // post and plate follow at the dim alpha.
-    let dim = got.lines[2 * groups[0].edges.len()].colour;
-    assert_eq!(dim[3], groups[0].dim_alpha());
-    assert_eq!(got.lines[0].colour[3], groups[0].alpha);
+    let mesh_lines = groups.iter().flat_map(|g| g.edges.iter().chain(&g.dim));
+    for (vertices, line) in got.lines.chunks_exact(2).zip(mesh_lines) {
+        assert_eq!([vertices[0].position, vertices[1].position], [line.a, line.b]);
+        assert!(vertices.iter().all(|v| v.colour == line.colour));
+    }
+
 }
 
 #[cfg(feature = "gpu")]
@@ -602,14 +625,10 @@ fn with_the_native_pass_drawing_the_window_keeps_the_labels_and_drops_the_lines(
         sample.lines(&mut |l| out.push((l.edges.len(), l.label.map(str::to_owned))));
         out
     };
-    // The window alone draws every line and the label: the hill's play
-    // form with its label, its edit-only parts in a dim visit of their
-    // own, then the wall.
     let alone = seen(false);
-    assert_eq!(alone.len(), 3);
-    assert_eq!(alone[0], (groups[0].edges.len(), Some("Hill 1".to_owned())));
-    assert_eq!(alone[1], (groups[0].dim.len(), None));
-    assert_eq!(alone[2], (groups[1].edges.len(), None));
+    assert_eq!(alone.iter().map(|(count, _)| count).sum::<usize>(),
+               groups.iter().map(|g| g.edges.len() + g.dim.len()).sum::<usize>());
+    assert_eq!(alone.iter().filter_map(|(_, label)| label.as_deref()).collect::<Vec<_>>(), ["Hill 1"]);
     // The native pass drew them: the label is all the window draws.
     assert_eq!(seen(true), [(0, Some("Hill 1".to_owned()))]);
 }
@@ -662,7 +681,7 @@ fn with_the_monitor_on_each_thing_draws_its_edit_form_its_play_parts_bright_and_
         assert_eq!(m.form, Form::Edit);
         assert_eq!(m.icon, kind.icon().map(Icon::name));
         assert_eq!(m.plate_scale, Some(1.0), "{}", m.kind);
-        assert_eq!(g.dim_alpha(), g.alpha * EDIT_ALPHA);
+        assert!(g.dim.iter().all(|l| l.colour[3] <= EDIT_ALPHA));
         // The dim faces come last, faded by EDIT_ALPHA.
         let plate_tris = kind.plate(e.number, c).map_or(0, |p| p.tris.len());
         let dim_tris = kind.edit_only(c).tris.len() + if plate_in_play { 0 } else { plate_tris };
@@ -777,14 +796,13 @@ fn a_box_area_draws_on_its_markers_facing_and_any_other_area_on_the_worlds_axes(
     let floor = groups[0]
         .edges
         .iter()
-        .flatten()
+        .flat_map(|line| [line.a, line.b])
         .map(|p| p[2])
         .fold(f32::INFINITY, f32::min);
     let corners: Vec<[f32; 3]> = groups[0]
         .edges
         .iter()
-        .flatten()
-        .copied()
+        .flat_map(|line| [line.a, line.b])
         .filter(|p| (p[2] - floor).abs() < 1e-4)
         .collect();
     assert!(!corners.is_empty());
