@@ -200,6 +200,9 @@ scripts/ghidra decompile <address>
 Ghidra is pinned to 12.1.4 because the XBE loader only loads on the
 version it was built for.
 
+`h2 ghidra build` imports the XBE and applies what the repository knows
+about it ([ghidra.md](../tools/ghidra.md)).
+
 ## CI
 
 Public code builds in CI on every push to `master` and pull request, one

@@ -1060,6 +1060,7 @@ dependencies = [
  "forge-doc",
  "gfx",
  "gltf",
+ "guest-layout",
  "h1-assets",
  "h1campaign",
  "h1convert",

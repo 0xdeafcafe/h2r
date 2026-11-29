@@ -48,6 +48,8 @@ movies = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
 analyze = { workspace = true, optional = true }
 symbols = { workspace = true, optional = true }
+# `h2 ghidra export`: the named points and globals (docs/tools/ghidra.md).
+guest-layout = { path = "../../hooking/guest-layout" }
 lift = { workspace = true, optional = true }
 emit = { workspace = true, optional = true }
 ir = { workspace = true, optional = true }

@@ -75,6 +75,8 @@ mod watch;
 #[cfg(feature = "desktop")]
 mod fonts;
 #[cfg(feature = "desktop")]
+mod ghidra;
+#[cfg(feature = "desktop")]
 mod h1_cmd;
 #[cfg(feature = "desktop")]
 mod parity;
@@ -329,6 +331,13 @@ const USAGE: &str = "usage: h2 <command> [disc]
   symbols [--list] [--no-xcheck] [--db <dir>]
                           identify statically linked XDK library functions
                           (needs scripts/setup-xbsymboldb.sh)
+  ghidra export [--out <json>] [--xbe <default.xbe>] [--no-symbols] [--db <dir>]
+                          everything the repo knows about the image as JSON for
+                          Ghidra (default disc/ghidra/h2-knowledge.json;
+                          docs/tools/ghidra.md)
+  ghidra build [--project <dir>] [--json <json>] [--gzf <file>] [--no-symbols] [--db <dir>] [--verbose]
+                          import default.xbe into the Ghidra project if it lacks it,
+                          analyse, apply the JSON and write disc/ghidra/h2.gzf
   lift [--stats] [--histogram] [--run-entry] [--dump <addr>]...
                           lower discovered functions to IR: coverage (--stats,
                           the default), mnemonic counts, one function's IR, or
@@ -465,6 +474,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "font" {
         return fonts::run(args.collect());
+    }
+    if cmd == "ghidra" {
+        return ghidra::run(args.collect());
     }
     if cmd == "movies" {
         std::process::exit(movies_cmd::run(args.collect()));

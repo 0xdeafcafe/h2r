@@ -28,7 +28,11 @@ pub fn replaced_entries(entries: &BTreeSet<u32>) -> BTreeMap<u32, &'static Point
 /// These are the inputs boot registers for the build
 /// (`recomp::register_lift_replaced`, docs/lifter/lift-pruning.md).
 pub fn lift_replaced() -> emit::pruned::Replaced {
-    let plans = profile_plans();
+    lift_replaced_of(&profile_plans())
+}
+
+/// [`lift_replaced`] from plans already built.
+fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
     let candidates = plans
         .iter()
         .flat_map(|p| p.chains.keys().chain(p.replaced_at.keys()).copied())
@@ -42,7 +46,7 @@ pub fn lift_replaced() -> emit::pruned::Replaced {
             })
             .unwrap_or("?")
     };
-    let entries = hooks::replaced_in_every(&plans, &candidates)
+    let entries = hooks::replaced_in_every(plans, &candidates)
         .into_iter()
         .map(|(entry, p)| {
             let root = emit::pruned::Root { entry, point: p.name.to_owned(), feature: feature(entry).to_owned() };
@@ -58,6 +62,121 @@ pub fn lift_replaced() -> emit::pruned::Replaced {
     });
     let calls = plans.iter().flat_map(|p| p.calls_guest.keys().copied()).chain(resumes).collect();
     emit::pruned::Replaced { entries, calls, declared: host_answers() }
+}
+
+/// One hook (or tick or render row) of the boot plans, with where the
+/// feature's code declared it: what `h2 ghidra export` writes as a guest
+/// address's Rust owner (docs/tools/ghidra.md).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HookRow {
+    pub addr: u32,
+    pub point: &'static str,
+    pub feature: &'static str,
+    pub label: &'static str,
+    /// `observe_before`, `before`, `implement`, `after`, `observe_after`;
+    /// `tick_` and the kind for a tick row; `render_row`;
+    /// `replaces_guest_at` for a function replaced with no hook.
+    pub kind: String,
+    /// The hook is marked `replaces_guest`.
+    pub replaces_guest: bool,
+    /// `crates/...rs:line` of the builder call, when the plan records one.
+    pub source: Option<String>,
+    /// The boot profiles whose plan holds it: `window`, `playback`, `host`.
+    pub profiles: Vec<&'static str>,
+}
+
+/// What the three boot plans say about the guest, built once.
+pub struct PlanFacts {
+    pub hooks: Vec<HookRow>,
+    /// The points the plans' chains name, by address.
+    pub points: Vec<&'static Point>,
+    pub replaced: emit::pruned::Replaced,
+}
+
+/// `file:line` of a builder call, relative to the repository.
+fn declared_at(loc: &std::panic::Location<'_>) -> String {
+    let file = loc.file().replace('\\', "/");
+    let file = file.find("crates/").map_or(file.as_str(), |i| &file[i..]);
+    format!("{file}:{}", loc.line())
+}
+
+/// The hooks, tick rows, render rows and replaced-with-no-hook functions of
+/// the windowed game's, Theater playback's and the headless host's plans
+/// (default switches), merged across profiles, and the lift's replaced list.
+pub fn plan_facts() -> PlanFacts {
+    let plans = profile_plans();
+    let names = ["window", "playback", "host"];
+    let mut merged: BTreeMap<(u32, &'static str, &'static str, String, bool, Option<String>), (&'static str, BTreeSet<&'static str>)> =
+        BTreeMap::new();
+    let mut points: BTreeMap<(u32, &'static str), &'static Point> = BTreeMap::new();
+    for (plan, profile) in plans.iter().zip(names) {
+        let mut add = |addr: u32,
+                       point: &'static Point,
+                       feature: &'static str,
+                       label: &'static str,
+                       kind: String,
+                       replaces: bool,
+                       source: Option<String>| {
+            points.insert((point.base, point.name), point);
+            merged
+                .entry((addr, feature, label, kind, replaces, source))
+                .or_insert((point.name, BTreeSet::new()))
+                .1
+                .insert(profile);
+        };
+        for chain in plan.chains.values() {
+            for h in chain.hooks() {
+                add(
+                    chain.addr,
+                    chain.point,
+                    h.feature,
+                    h.label,
+                    h.kind().as_str().to_owned(),
+                    h.replaces_guest(),
+                    Some(declared_at(h.source)),
+                );
+            }
+        }
+        for row in &plan.tick_rows {
+            add(
+                hooks::points::GAME_TICK.base,
+                &hooks::points::GAME_TICK,
+                row.feature,
+                row.label,
+                format!("tick_{}", row.run.kind().as_str()),
+                false,
+                Some(declared_at(row.source)),
+            );
+        }
+        for row in &plan.render_rows {
+            add(
+                hooks::points::RENDER_GAME_VIEWS.base,
+                &hooks::points::RENDER_GAME_VIEWS,
+                row.feature,
+                row.label,
+                "render_row".to_owned(),
+                false,
+                Some(declared_at(row.source)),
+            );
+        }
+        for (&addr, &(point, feature)) in &plan.replaced_at {
+            add(addr, point, feature, "", "replaces_guest_at".to_owned(), true, None);
+        }
+    }
+    let hooks = merged
+        .into_iter()
+        .map(|((addr, feature, label, kind, replaces_guest, source), (point, profiles))| HookRow {
+            addr,
+            point,
+            feature,
+            label,
+            kind,
+            replaces_guest,
+            source,
+            profiles: profiles.into_iter().collect(),
+        })
+        .collect();
+    PlanFacts { hooks, points: points.into_values().collect(), replaced: lift_replaced_of(&plans) }
 }
 
 /// Words of data that equal a library function's address and are no
