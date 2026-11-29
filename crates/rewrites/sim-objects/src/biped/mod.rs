@@ -1,10 +1,17 @@
 //! The biped update's typed systems (docs/engine/sim-world-design.md,
-//! slice K3), each `async` over [`BipedHost`]. The host reads and writes the
-//! guest's memory (a biped's body is read in place, byte for byte as retail
-//! does) and answers the guest functions a system still needs; the live
-//! host is `sim_bridge::sim_biped`.
+//! slice K3), each `async` over [`BipedHost`]. A biped's body is an
+//! [`ObjectRecord`] in the host's [`ObjectTable`]: the systems read and
+//! write it through typed fields ([`BipedPart`], the unit part, the core)
+//! and the host puts the changed slots in the guest before each callout and
+//! reads the biped's object tree after it. The host also reads the guest's
+//! memory for what is not an object (the image's constants, tag data,
+//! globals, the physics components, the kernel's stack frames) and answers
+//! the guest functions a system still needs; the live host is
+//! `sim_bridge::sim_biped`.
 
-use guest_layout::points;
+use guest_layout::{Field, Off, points};
+
+use crate::{ObjectRecord, ObjectTable};
 
 pub mod actions;
 pub mod jump;
@@ -13,6 +20,37 @@ pub mod post;
 pub mod state;
 pub mod update;
 
+/// A field of `object`'s body, by its offset from the body's start (a core,
+/// unit or tail offset).
+pub(crate) fn core<T: Field>(h: &(impl BipedHost + ?Sized), object: u32, field: Off<T>) -> T {
+    h.rec(object).field(field)
+}
+
+/// Sets a field of `object`'s body ([`core`]).
+pub(crate) fn set_core<T: Field>(h: &mut (impl BipedHost + ?Sized), object: u32, field: Off<T>, v: T) {
+    h.rec_mut(object).set_field(field, v);
+}
+
+/// A field of `object`'s biped part ([`crate::BipedPart`]).
+pub(crate) fn part<T: Field>(h: &(impl BipedHost + ?Sized), object: u32, field: Off<T>) -> T {
+    h.rec(object).part_field(field)
+}
+
+/// Sets a field of `object`'s biped part.
+pub(crate) fn set_part<T: Field>(h: &mut (impl BipedHost + ?Sized), object: u32, field: Off<T>, v: T) {
+    h.rec_mut(object).set_part_field(field, v);
+}
+
+/// A field of `object`'s unit part ([`crate::UnitPart`]).
+pub(crate) fn unit<T: Field>(h: &(impl BipedHost + ?Sized), object: u32, field: Off<T>) -> T {
+    h.rec(object).unit_field(field)
+}
+
+/// Sets a field of `object`'s unit part.
+pub(crate) fn set_unit<T: Field>(h: &mut (impl BipedHost + ?Sized), object: u32, field: Off<T>, v: T) {
+    h.rec_mut(object).set_unit_field(field, v);
+}
+
 /// The "no object" handle.
 pub const NONE: u32 = u32::MAX;
 
@@ -20,6 +58,7 @@ pub const NONE: u32 = u32::MAX;
 /// functions they call.
 #[allow(async_fn_in_trait)]
 pub trait BipedHost {
+    /// Guest memory that is not an object's body.
     fn read8(&self, addr: u32) -> u8;
     fn read16(&self, addr: u32) -> u16;
     fn read32(&self, addr: u32) -> u32;
@@ -27,13 +66,28 @@ pub trait BipedHost {
     fn write16(&mut self, addr: u32, v: u16);
     fn write32(&mut self, addr: u32, v: u32);
 
-    /// The body of `object` in guest memory
-    /// (`[[objects] + 0x44] + (object & ffff) * 12 + 8`).
-    fn body(&self, object: u32) -> u32 {
-        let array = self.read32(points::OBJECTS.base);
-        let data = self.read32(array.wrapping_add(0x44));
-        self.read32(data.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(8))
+    /// The objects the systems work on.
+    fn table(&self) -> &ObjectTable;
+    fn table_mut(&mut self) -> &mut ObjectTable;
+
+    /// The record of `object`; a handle no live object holds is a named
+    /// stop.
+    fn rec(&self, object: u32) -> &ObjectRecord {
+        crate::unit_update::rec(self.table(), "biped", object)
     }
+    /// [`Self::rec`], mutable.
+    fn rec_mut(&mut self, object: u32) -> &mut ObjectRecord {
+        crate::unit_update::rec_mut(self.table_mut(), "biped", object)
+    }
+    /// Where `object`'s body is in guest memory, for the callees that are
+    /// handed a pointer into it.
+    fn body_addr(&self, object: u32) -> u32 {
+        self.rec(object).body_addr
+    }
+    /// `object`'s slot read again from the guest, for an object outside the
+    /// biped's tree that a system reads (a contact's object): the host keeps
+    /// the tree's slots current, no others.
+    fn refresh_object(&mut self, _object: u32) {}
 
     /// A tag's data (`[[tags] + (datum & ffff) * 16 + 8]`).
     fn tag_data(&self, datum: u32) -> u32 {
@@ -193,6 +247,7 @@ pub(crate) mod fake {
     //! A host over a byte map whose callouts are scripted.
 
     use super::BipedHost;
+    use crate::{ObjectRecord, ObjectTable};
     use std::collections::HashMap;
     use std::future::Future;
     use std::pin::pin;
@@ -201,7 +256,7 @@ pub(crate) mod fake {
     #[derive(Default)]
     pub(crate) struct Fake {
         pub(crate) mem: HashMap<u32, u8>,
-        pub(crate) body: u32,
+        pub(crate) table: ObjectTable,
         pub(crate) answers: HashMap<u32, bool>,
         pub(crate) calls: Vec<(u32, u32, u32)>,
         /// The other callouts, as `name(args)`.
@@ -215,8 +270,17 @@ pub(crate) mod fake {
     }
 
     impl Fake {
+        /// A word of the memory that is not an object's.
         pub(crate) fn put(&mut self, at: u32, v: u32) {
             self.write32(at, v);
+        }
+
+        /// A biped: a zeroed body of `0x500` bytes at the guest address
+        /// `0x1000` a biped, the links none. Answers its handle.
+        pub(crate) fn biped(&mut self) -> u32 {
+            let mut r = ObjectRecord::with_core(0, 0, 0x500);
+            r.body_addr = 0x1000 + 0x1000 * self.table.len();
+            self.table.alloc(r).expect("a free slot").raw()
         }
     }
 
@@ -243,8 +307,11 @@ pub(crate) mod fake {
                 self.mem.insert(a + i as u32, b);
             }
         }
-        fn body(&self, _: u32) -> u32 {
-            self.body
+        fn table(&self) -> &ObjectTable {
+            &self.table
+        }
+        fn table_mut(&mut self) -> &mut ObjectTable {
+            &mut self.table
         }
         async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool {
             self.calls.push((callback, object, index));

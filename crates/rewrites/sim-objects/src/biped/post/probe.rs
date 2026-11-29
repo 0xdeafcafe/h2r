@@ -23,6 +23,9 @@
 //! words) and constants are read from it.
 
 use super::{BipedHost, K_45DBBC, K_45DBD8, NONE, f, ground_flag, rate};
+use crate::anim_channels::block;
+use crate::biped::{core, part, set_part, unit};
+use crate::{BipedPart, ObjectCore, UnitPart};
 use crate::biped_leaves::seconds_to_ticks;
 use guest_layout::points;
 
@@ -50,15 +53,14 @@ fn at(base: u32, offset: u32) -> u32 {
 
 /// `e30c0 (object: ebx)`.
 pub async fn ground_probe<H: BipedHost>(host: &mut H, object: u32) {
-    let b = host.body(object);
-    let count = stuck_count(host, object, b).await;
-    host.write8(at(b, 0x3ab), count as u8);
+    let count = stuck_count(host, object).await;
+    set_part(host, object, BipedPart::STUCK_COUNT, count as u8);
     let time = host.read32(points::GAME_TIME.base);
     let ticks_per_second = i32::from(host.read16(at(time, 2)) as i16);
-    if i32::from(host.read8(at(b, 0x3ab))) < ticks_per_second {
+    if i32::from(part(host, object, BipedPart::STUCK_COUNT)) < ticks_per_second {
         return;
     }
-    let last = host.read32(at(b, 0x38c));
+    let last = part(host, object, BipedPart::STUCK_STAMP);
     let stamp = if last.wrapping_sub(1) != 0 {
         true
     } else {
@@ -68,29 +70,33 @@ pub async fn ground_probe<H: BipedHost>(host: &mut H, object: u32) {
     };
     if stamp {
         let now = host.read32(at(time, 8));
-        host.write32(at(b, 0x38c), now);
+        set_part(host, object, BipedPart::STUCK_STAMP, now);
         host.stuck_report(object).await;
     }
 }
 
 /// The counter `e30c0` stores at body `+3ab`.
-async fn stuck_count<H: BipedHost>(host: &mut H, object: u32, b: u32) -> u32 {
-    if (host.read8(at(b, 0x348)) >> 7) & 1 != 0 || host.read8(at(b, 0x3dc)) != 1 || (host.read32(at(b, 0x134)) >> 9) & 1 != 0 {
+async fn stuck_count<H: BipedHost>(host: &mut H, object: u32) -> u32 {
+    if (part(host, object, BipedPart::FLAGS) >> 7) & 1 != 0
+        || part(host, object, BipedPart::STATE) != 1
+        || (unit(host, object, UnitPart::FLAGS) >> 9) & 1 != 0
+    {
         return 0;
     }
-    let d = host.tag_data(host.read32(b));
+    let d = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
     if (host.read32(at(d, 0x1f0)) >> 2) & 1 != 0 {
         return 0;
     }
-    if host.read32(at(b, 0x12c)) == NONE {
+    if unit(host, object, UnitPart::ACTOR).raw() == NONE {
         return 0;
     }
-    let block = host.read16(at(b, 0x12a)) as i16 as i32 as u32;
-    if host.read32(at(at(b, block), 0x7c)) == host.read32(PROBE_NAME) {
+    let at_block = usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER))
+        .unwrap_or_else(|_| panic!("biped ground probe: the biped has no animation block"));
+    if host.rec(object).body_u32(at_block + block::NAME_B) == host.read32(PROBE_NAME) {
         return 0;
     }
     let wait = seconds_to_ticks(rate(host), f(host, PROBE_SECONDS));
-    if i32::from(host.read8(at(b, 0x399)) as i8) <= wait {
+    if i32::from(part(host, object, BipedPart::AIRBORNE_TICKS)) <= wait {
         return 0;
     }
     let matg = host.read32(host.read32(points::GLOBALS_TAG.base).wrapping_add(0x144));
@@ -119,7 +125,7 @@ async fn stuck_count<H: BipedHost>(host: &mut H, object: u32, b: u32) -> u32 {
         if vz > f(host, K_45DBD8) {
             return 0;
         }
-        let actor = host.read32(at(b, 0x12c));
+        let actor = unit(host, object, UnitPart::ACTOR).raw();
         let speed = if actor == NONE { f(host, at(matg, 0x64)) } else { f32::from_bits(host.actor_speed(actor).await) };
         let gravity = f(host, host.read32(GRAVITY));
         let fall = (f(host, at(hit_position, 8)) - hit_z) * gravity * f(host, K_45DC0C);
@@ -128,5 +134,42 @@ async fn stuck_count<H: BipedHost>(host: &mut H, object: u32, b: u32) -> u32 {
             return 0;
         }
     }
-    (u32::from(host.read8(at(b, 0x3ab))) + 1).min(0xfe)
+    (u32::from(part(host, object, BipedPart::STUCK_COUNT)) + 1).min(0xfe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::fake::{Fake, block_on};
+    use super::*;
+
+    /// The game time record at `8000`: `rate` ticks a second, tick 77.
+    fn timed(rate: u16) -> Fake {
+        let mut f = Fake::default();
+        f.put(points::GAME_TIME.base, 0x8000);
+        f.write16(0x8002, rate);
+        f.put(0x8008, 77);
+        f
+    }
+
+    #[test]
+    fn a_biped_not_in_state_1_is_not_stuck_and_reports_nothing() {
+        let mut f = timed(2);
+        let o = f.biped();
+        set_part(&mut f, o, BipedPart::STATE, 2);
+        set_part(&mut f, o, BipedPart::STUCK_COUNT, 9);
+        block_on(ground_probe(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::STUCK_COUNT), 0, "the counter is cleared");
+        assert!(f.log.is_empty());
+    }
+
+    #[test]
+    fn a_counter_at_a_seconds_ticks_stamps_the_tick_and_reports_once() {
+        // A rate of zero makes any counter a second's worth.
+        let mut f = timed(0);
+        let o = f.biped();
+        set_part(&mut f, o, BipedPart::STATE, 2);
+        block_on(ground_probe(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::STUCK_STAMP), 77);
+        assert_eq!(f.log, [format!("stuck_report({o:#x})")]);
+    }
 }

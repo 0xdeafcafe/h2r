@@ -1,7 +1,8 @@
 //! Jump launch at `0xe4770`. The definition's jump velocity is a minimum
 //! along the body's up axis in the moving support's frame of reference.
 
-use super::{BipedHost, NONE, post};
+use super::{BipedHost, NONE, core, post, set_part, unit};
+use crate::{BipedPart, ObjectCore, UnitPart};
 use guest_layout::points;
 
 #[allow(async_fn_in_trait)]
@@ -12,6 +13,7 @@ pub trait JumpHost: BipedHost {
     async fn actor_jump(&mut self, actor: u32, velocity: u32) -> bool;
 }
 
+/// Three floats of a guest frame.
 fn vector(host: &impl BipedHost, at: u32) -> [f32; 3] {
     [0, 4, 8].map(|offset| f32::from_bits(host.read32(at.wrapping_add(offset))))
 }
@@ -23,20 +25,19 @@ fn write_vector(host: &mut impl BipedHost, at: u32, v: [f32; 3]) {
 }
 
 pub async fn launch(host: &mut impl JumpHost, object: u32) -> bool {
-    let body = host.body(object);
-    let definition = host.tag_data(host.read32(body));
-    if post::landing_test(host, object) || host.read16(body.wrapping_add(0x34c)) == 1 {
+    let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
+    if post::landing_test(host, object) || host.rec(object).part_field(BipedPart::LANDING_KIND) == 1 {
         return false;
     }
 
     let mut speed = f32::from_bits(host.read32(definition.wrapping_add(0x1f8)));
     let support = host.frame(12);
     let moving = host.support_velocity(object, support).await;
-    if host.read32(body.wrapping_add(0x13c)) != NONE {
+    if unit(host, object, UnitPart::PLAYER).raw() != NONE {
         let globals = host.read32(points::GLOBALS_TAG.base);
         let player_control = host.read32(globals.wrapping_add(0x134));
         let scale = f32::from_bits(host.read32(player_control.wrapping_add(0x7c)));
-        let fraction = f32::from_bits(host.read32(body.wrapping_add(0x2e4)));
+        let fraction = f32::from_bits(unit(host, object, UnitPart::TIMED_VALUE));
         let one = f32::from_bits(host.read32(post::K_45DBC0));
         speed = (one - scale * fraction) * speed;
     }
@@ -44,7 +45,7 @@ pub async fn launch(host: &mut impl JumpHost, object: u32) -> bool {
     let linear = host.frame(12);
     host.velocity_at(object, linear).await;
     let current = vector(host, linear);
-    let up = vector(host, body.wrapping_add(0x7c));
+    let up = core(host, object, ObjectCore::UP);
     let platform = if moving { vector(host, support) } else { [0.0; 3] };
     let relative = if moving {
         std::array::from_fn(|i| current[i] - platform[i])
@@ -57,7 +58,7 @@ pub async fn launch(host: &mut impl JumpHost, object: u32) -> bool {
         write_vector(host, linear, std::array::from_fn(|i| up[i] * impulse + current[i]));
     }
 
-    let actor = host.read32(body.wrapping_add(0x12c));
+    let actor = unit(host, object, UnitPart::ACTOR).raw();
     if actor != NONE {
         if !host.actor_jump(actor, linear).await {
             return false;
@@ -70,7 +71,7 @@ pub async fn launch(host: &mut impl JumpHost, object: u32) -> bool {
 
     host.fall_impact(object, 4, 1.0f32.to_bits()).await;
     post::mark_airborne(host, object).await;
-    host.write8(body.wrapping_add(0x39c), 0);
+    set_part(host, object, BipedPart::JUMP_TICKS, 0);
     host.set_velocity(object, linear).await;
     host.clamp_velocity(object, linear).await;
     let [x, y, z] = vector(host, linear);
