@@ -14,7 +14,7 @@ interface Viewer {
 
 /** The wasm-bindgen glue scripts/play-web.sh writes (`--target web`). */
 interface Glue {
-  default(): Promise<unknown>;
+  default(init?: { module_or_path: string }): Promise<unknown>;
   start(canvas: OffscreenCanvas, spec: string): Promise<Viewer>;
 }
 
@@ -60,7 +60,8 @@ self.onmessage = async (ev: MessageEvent<SceneRequest>) => {
   let glue: Glue;
   try {
     glue = (await import(/* @vite-ignore */ q.module)) as Glue;
-    await glue.default();
+    // Beside the glue (import.meta.url) unless the page named it elsewhere.
+    await glue.default(q.wasm ? { module_or_path: q.wasm } : undefined);
   } catch (e) {
     post({ kind: "error", message: `The scene module isn't in this build of the site (${message(e)})` });
     return;

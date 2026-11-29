@@ -24,6 +24,7 @@ mod variant_scripts_parity;
 mod packages_parity;
 pub mod settings;
 pub mod site;
+pub mod siteblob;
 pub mod sqlstore;
 
 #[cfg(target_arch = "wasm32")]
@@ -46,7 +47,8 @@ pub mod sockets;
 /// The Worker's bindings (wrangler.toml). Its variables and secrets are in
 /// [`settings`].
 pub mod bindings {
-    /// R2: content, cloud saves (private).
+    /// R2: content, cloud saves (private), and h2r in the browser's heavy
+    /// files under `site/` ([`crate::siteblob`]).
     pub const BLOBS: &str = "BLOBS";
     /// Workers AI: NSFW classification for screenshots.
     pub const SCREENSHOT_AI: &str = "SCREENSHOT_AI";

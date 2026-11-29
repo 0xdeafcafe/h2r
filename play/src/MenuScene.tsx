@@ -7,9 +7,12 @@
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import type { Opened } from "./disc";
 import { devicePixels, hasWebGpu, sceneSources, statsLine, type SceneReply, type SceneRequest, type SceneStats } from "./sceneFiles";
+import { siteFile } from "./siteBlobs";
 import "./menuScene.css";
 
 const MODULE = `${import.meta.env.BASE_URL}scene/play-web.js`;
+/** The glue's module, which scripts/play-web.sh writes beside it. */
+const WASM = "scene/play-web_bg.wasm";
 
 export function MenuScene(props: { opened: Opened; onBack: () => void }) {
   let canvas!: HTMLCanvasElement;
@@ -18,6 +21,7 @@ export function MenuScene(props: { opened: Opened; onBack: () => void }) {
   const [stats, setStats] = createSignal<SceneStats | null>(null);
   let worker: Worker | null = null;
   let resize: ResizeObserver | null = null;
+  let gone = false;
 
   const stop = (why: string) => {
     setStatus(null);
@@ -64,11 +68,18 @@ export function MenuScene(props: { opened: Opened; onBack: () => void }) {
     };
     worker.onerror = (e) => stop(e.message || "The scene worker stopped");
     const module = new URL(MODULE, location.href).href;
-    send({ op: "start", canvas: offscreen, files: sources.files, spec: JSON.stringify(sources.spec), module, ...pixels() }, [offscreen]);
-    resize = new ResizeObserver(() => send({ op: "size", ...pixels() }));
-    resize.observe(canvas);
+    // The glue's wasm is a blob on live.forbes.red (siteBlobs.ts); the size
+    // waits for the start, so it is sent after it.
+    void siteFile(WASM).then(({ url, sha256 }) => {
+      if (gone) return;
+      const wasm = sha256 ? new URL(url, location.href).href : undefined;
+      send({ op: "start", canvas: offscreen, files: sources.files, spec: JSON.stringify(sources.spec), module, wasm, ...pixels() }, [offscreen]);
+      resize = new ResizeObserver(() => send({ op: "size", ...pixels() }));
+      resize.observe(canvas);
+    });
   });
   onCleanup(() => {
+    gone = true;
     removeEventListener("keydown", key);
     resize?.disconnect();
     worker?.terminate();

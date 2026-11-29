@@ -297,7 +297,7 @@ Set by the platform scripts, the justfile and CI; the game reads none of them.
 | `H2_XBOX_CER`, `H2_XBOX_PACKAGE_NAME`, `H2_XBOX_USER` | `platform/xbox/deploy.sh` and `xbox.sh`: the certificate to install, the package name (default `h2recomp.Halo2`) and the Device Portal user. |
 | `H2_XBOX_AGENT_CMD`, `H2_XBOX_SYMBOLIZE_CMD`, `H2_XBOX_SYMBOLS`, `H2_XBOX_PROFILE_DIR` | `xbox.sh profile`: the agent and symbolizer commands, the symbol directory and where profiles are written. |
 | `H2_PLAY_BASE` | `play/vite.config.ts`: the browser site's base path, default `/`; the Live deploy builds with `/halo2/` ([web-play.md](web-play.md#base-path)). |
-| `H2_WORKER_HOME` | The Worker toolchain's home for `crates/live/live-worker/deploy.sh` and the deploy workflow (default `~/.cache/h2-live-worker`). |
+| `H2_WORKER_HOME` | The Worker toolchain's home for `crates/live/live-worker/deploy.sh` and the deploy workflow, and `site-blobs/` there, the browser site's heavy files between the build's split and the R2 upload (default `~/.cache/h2-live-worker`; [web-play.md](web-play.md#heavy-files)). |
 | `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` | `scripts/studio-web.sh`: an existing dear-imgui-rs v0.23.0 checkout to build the `imgui-sys-v1` provider from (default: a clone in the target directory), and `1` to build only Studio's module and its glue ([web-editor.md](../editor/web-editor.md)). |
 | `H2_CLOUDFLARED` | The `cloudflared` binary the tunnel helper starts (`crates/apps/cli/src/tunnel.rs`); default `cloudflared` on `PATH`. |
 

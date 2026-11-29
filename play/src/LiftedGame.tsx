@@ -7,6 +7,7 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import type { Opened } from "./disc";
 import { LIFTER_MODULE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
+import { siteFile } from "./siteBlobs";
 import "./liftedGame.css";
 
 export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
@@ -15,6 +16,7 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
   const [end, setEnd] = createSignal<string | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
   let worker: Worker | null = null;
+  let gone = false;
   const add = (line: string) => setLines((l) => [...l.slice(-199), line]);
 
   const key = (e: KeyboardEvent) => {
@@ -52,12 +54,25 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
       }
     };
     worker.onerror = (e) => setErr(e.message || "The game worker stopped");
-    const url = (path: string) => new URL(`${import.meta.env.BASE_URL}${path}`, location.href).href;
-    const q: GameRequest = { op: "start", disc: image, runtime: url(RUNTIME_MODULE), lifter: url(LIFTER_MODULE), options: "", liftCache: liftCacheWanted(location.search) };
-    worker.postMessage(q);
-    add("Starting the game worker");
+    // Both modules are blobs on live.forbes.red (siteBlobs.ts).
+    const abs = (url: string) => new URL(url, location.href).href;
+    void Promise.all([siteFile(RUNTIME_MODULE), siteFile(LIFTER_MODULE)]).then(([runtime, lifter]) => {
+      if (gone) return;
+      const q: GameRequest = {
+        op: "start",
+        disc: image,
+        runtime: abs(runtime.url),
+        lifter: abs(lifter.url),
+        lifterSha256: lifter.sha256 ?? undefined,
+        options: "",
+        liftCache: liftCacheWanted(location.search),
+      };
+      worker?.postMessage(q);
+      add("Starting the game worker");
+    });
   });
   onCleanup(() => {
+    gone = true;
     removeEventListener("keydown", key);
     worker?.terminate();
   });

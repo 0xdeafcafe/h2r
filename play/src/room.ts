@@ -13,6 +13,7 @@ import { createDashboard } from "./dashboard";
 import { createTube } from "./crt";
 import { createPost, type Post } from "./roomPost";
 import { createRoomSound, type RoomSound } from "./crtAudio";
+import { siteUrl } from "./siteBlobs";
 import {
   ATTENTION, IDLE, TIERS, actFor, approach, bob, lower, pickTier, restOn, ringLight, trayOut, viewOf,
   type Act, type RoomState, type Target, type Tier, type View,
@@ -152,9 +153,11 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
   disposables.push(ktx2);
-  const env = new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}room/env.webp`);
+  // The room's files are blobs on live.forbes.red (siteBlobs.ts).
+  const env = siteUrl("room/env.webp").then((url) => new THREE.TextureLoader().loadAsync(url));
+  const model = (path: string) => siteUrl(path).then((url) => loader.loadAsync(url));
 
-  const loaded = Promise.all([loader.loadAsync(`${import.meta.env.BASE_URL}room/room.glb`), loader.loadAsync(`${import.meta.env.BASE_URL}room/xbox.glb`), env]).then(([room, xbox, around]) => {
+  const loaded = Promise.all([model("room/room.glb"), model("room/xbox.glb"), env]).then(([room, xbox, around]) => {
     if (stopped) return;
     around.colorSpace = THREE.SRGBColorSpace;
     around.mapping = THREE.EquirectangularReflectionMapping;

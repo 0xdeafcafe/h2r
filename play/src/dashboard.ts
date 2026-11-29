@@ -8,6 +8,7 @@
 
 import * as THREE from "three";
 import { approach, type Phase, type RoomState } from "./roomState";
+import { siteUrl } from "./siteBlobs";
 
 export const SCREEN_W = 640, SCREEN_H = 480;
 
@@ -221,14 +222,19 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   const holder = makeOrb(7.3, 0.35);
   const P = STYLE.picture;
   // The cover on the room's game case (play/scripts/room_cover.py), 540 x 760.
+  // A blob on live.forbes.red (siteBlobs.ts).
   let gone = false;
-  const cover = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}room/cover.webp`, (loaded) => {
+  let cover: THREE.Texture | null = null;
+  void siteUrl("room/cover.webp").then((url) => {
     if (gone) return;
-    loaded.colorSpace = THREE.SRGBColorSpace;
-    const { width, height } = loaded.image as { width: number; height: number };
-    const half = Math.hypot(width, height) / 2;
-    holder.uniforms.picture.value = loaded;
-    holder.uniforms.fit.value.set((width / 2 / half) * P.fill, (height / 2 / half) * P.fill, P.tilt);
+    cover = new THREE.TextureLoader().load(url, (loaded) => {
+      if (gone) return;
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      const { width, height } = loaded.image as { width: number; height: number };
+      const half = Math.hypot(width, height) / 2;
+      holder.uniforms.picture.value = loaded;
+      holder.uniforms.fit.value.set((width / 2 / half) * P.fill, (height / 2 / half) * P.fill, P.tilt);
+    });
   });
 
   // Words, filaments, the panel and the badges: one 2D layer, redrawn when the state changes.
@@ -633,7 +639,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
       target.dispose();
       layer.dispose();
       blank.dispose();
-      cover.dispose();
+      cover?.dispose();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
         m.geometry?.dispose();

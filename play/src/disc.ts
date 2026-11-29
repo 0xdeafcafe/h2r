@@ -3,8 +3,11 @@
 import type { Reply, Request } from "./protocol";
 import type { DiscReport, MapReport, Problem, TagRow, XbeReport } from "./report";
 import { pathOf, pick } from "./files";
+import { siteUrl } from "./siteBlobs";
 
-const WASM = `${import.meta.env.BASE_URL}h2-web.wasm`;
+/** The Rust module's URL: a blob on live.forbes.red (siteBlobs.ts). */
+let wasm: Promise<string> | null = null;
+const wasmUrl = () => (wasm ??= siteUrl("h2-web.wasm"));
 
 let worker: Worker | null = null;
 let seq = 0;
@@ -25,10 +28,13 @@ export function ask<T>(q: Ask): Promise<T> {
     };
   }
   const id = ++seq;
-  return new Promise<T>((ok, err) => {
-    waiting.set(id, { ok: ok as (v: unknown) => void, err });
-    worker!.postMessage({ ...q, id, wasm: WASM } as Request);
-  });
+  return wasmUrl().then(
+    (url) =>
+      new Promise<T>((ok, err) => {
+        waiting.set(id, { ok: ok as (v: unknown) => void, err });
+        worker!.postMessage({ ...q, id, wasm: url } as Request);
+      }),
+  );
 }
 
 /** Decode a complete retail WMAv2 permutation without retaining it in the worker. */

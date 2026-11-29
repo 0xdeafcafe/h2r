@@ -147,7 +147,7 @@ The Solid editor at /editor/lite/ (`play/editor/lite/index.html`, a Vite input i
 
 The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site; /editor/ then says Studio could not start and links /editor/lite/. CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` for wasm32 on every push and pull request, so a change that breaks the web build fails there.
 
-The Live deploy (`.github/workflows/live-deploy.yml`) runs the script the same way, also `continue-on-error`, and ships the site at live.forbes.red/halo2/, so Studio is at /halo2/editor/ there too ([web-play.md](../runtime/web-play.md#on-liveforbesred)). `play/public/editor/index.html`'s URLs are relative to its own folder (`../studio/`, `lite/`), so the one page works under either base.
+The Live deploy (`.github/workflows/live-deploy.yml`) runs the script the same way, also `continue-on-error`, and ships the site at live.forbes.red/halo2/, so Studio is at /halo2/editor/ there too ([web-play.md](../runtime/web-play.md#on-liveforbesred)). `play/public/editor/index.html`'s URLs are relative to its own folder (`../studio/`, `lite/`), so the one page works under either base. There `studio-web_bg.wasm` is a blob in R2: the page reads `../blobs.json` and hands the glue `../blob/<sha256>`; the provider's `imgui-sys-v1.wasm` stays a static asset ([web-play.md](../runtime/web-play.md#heavy-files)).
 
 ## Slices
 

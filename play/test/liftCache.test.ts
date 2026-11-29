@@ -26,6 +26,15 @@ test("the entry is named by both the XBE and the lifter", async () => {
   expect(await entryName(bytes("xbe one"), bytes("lifter two").buffer)).not.toBe(a);
 });
 
+test("the manifest's lifter hash names the same entry as hashing the lifter", async () => {
+  const lifter = bytes("lifter one");
+  const sha = new Bun.CryptoHasher("sha256").update(lifter).digest("hex");
+  const hashed = await entryName(bytes("xbe one"), lifter.buffer);
+  expect(await entryName(bytes("xbe one"), lifter.buffer, sha)).toBe(hashed);
+  // Not a hash: the bytes are hashed instead.
+  expect(await entryName(bytes("xbe one"), lifter.buffer, "nope")).toBe(hashed);
+});
+
 test("a second visit takes the kept module and lifts nothing", async () => {
   const { files, store } = memory();
   let lifts = 0;

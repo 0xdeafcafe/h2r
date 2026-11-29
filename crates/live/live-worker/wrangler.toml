@@ -81,8 +81,10 @@ new_sqlite_classes = ["HostRoom", "LargeHostRoom"]
 # answers with index.html (read through ASSETS) carrying the page's link
 # preview (live_server::page_meta; keep this list to its `is_page`).
 # h2r in the browser sits beside it in web/dist/halo2 (deploy.sh), served
-# from the assets alone at /halo2/: its pages are files, so it needs no
-# fallback of its own. Cache rules and /halo2/'s cross-origin isolation
+# from the assets at /halo2/: its pages are files, so it needs no fallback
+# of its own. Its heavy files are in R2 instead (site/<sha256> in BLOBS),
+# and /halo2/blob/* alone goes to the Worker, which streams them
+# (src/siteblob.rs). Cache rules and /halo2/'s cross-origin isolation
 # headers: web/public/_headers.
 [assets]
 directory = "../../../web/dist"
@@ -93,7 +95,7 @@ run_worker_first = [
     "/art/emblem", "/art/emblem/*",
     "/", "/dash", "/dash/*", "/stats", "/stats/*", "/players", "/players/*",
     "/games", "/games/*", "/events", "/events/*", "/signin", "/signin/*",
-    "/theater/*",
+    "/theater/*", "/halo2/blob/*",
 ]
 
 # ---- staging: a server of its own, never confused with production ----
