@@ -236,7 +236,8 @@ fn draw_tool(
             let mode = if tool == Tool::Objects { AreaMode::Objects } else { AreaMode::Geometry };
             let glyph = if tool == Tool::Objects { icon::MOVE } else { icon::BOX };
             let on = app.areas.mode == mode;
-            if button(ui, hint, glyph, mode.hint(), on) && !on {
+            let id = if tool == Tool::Objects { "##area-objects" } else { "##area-geometry" };
+            if button(ui, hint, glyph, id, mode.hint(), on) && !on {
                 actions.push(Action::Area(AreaAction::Mode(mode)));
             }
         }
