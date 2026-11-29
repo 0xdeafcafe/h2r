@@ -3,6 +3,7 @@
 //! and the shadow checks of the ports (docs/engine/sim-rewrite.md).
 
 pub mod callouts;
+mod port_callout;
 pub mod shadow;
 pub mod sim_frame;
 pub mod sim_native;
