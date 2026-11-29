@@ -295,6 +295,8 @@ pub(crate) mod tests {
         g.put_u32(RANGES, OWNER).put_u32(OWNER + 0x24, RANGE);
         g.put_u16(RANGE + 12 + 6, last)
             .put_u16(RANGE + 12 + 0xa, n as u16);
+        // The history bits are read before any is set: map their page.
+        g.map(HIST, 0x1000);
         g.put_u32(BITS, HIST);
         let b = bits_for(i32::from(n)) + i32::from(n) + i32::from(last);
         for k in 0..5 {
