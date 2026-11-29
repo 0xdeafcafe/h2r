@@ -38,7 +38,7 @@ mod builtins;
 mod host;
 pub(crate) use builtins::volume_marker;
 
-pub use builtins::{Body as BuiltinBody, evaluators as rust_evaluators, run as run_rust_builtin};
+pub use builtins::{evaluators as rust_evaluators, run as run_rust_builtin};
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
@@ -834,7 +834,16 @@ impl Engine for GuestEngine<'_> {
         })
     }
     fn object_list_from_ai(&mut self, ai: u32) -> u32 {
-        self.at(|m| ai::object_list_from_ai(m, ai))
+        self.at(|m| {
+            let objects = ai::object_list_from_ai(m, ai)?;
+            let list = Self::new_list(m)?;
+            if list != u32::MAX {
+                for o in objects {
+                    Self::append(m, list, o)?;
+                }
+            }
+            Ok(list)
+        })
     }
     fn object_list_reference(&mut self, list: u32, delta: i16) {
         self.at(|m| {
