@@ -25,7 +25,7 @@
 # players, declare 15 and 16 (`engine::players_seam::calls`), each reading the
 # players, the objects and the stream: 31 lines for each of the three. Rows 6,
 # 7, 17 and 22 declare the engine's update `0x15c150`, the results' two calls,
-# the round's fourteen leaves and the engine's state virtual, and the
+# the round's seven leaves and the engine's state virtual, and the
 # policy's AI blocker, eight safety queries and retail's save `0x12b790`
 # (which reads every store). The envelope
 # (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`) declares three callees:
@@ -71,16 +71,16 @@ seats = 0
 
 [callout_rows]
 rng = 34
-objects = 60
+objects = 59
 physics = 1
 anim = 1
-players = 39
+players = 38
 sound = 2
 effects = 15
 ai = 3
 scripts = 1
 ext = 3
 lights = 3
-game = 28
+game = 21
 input = 2
 seats = 1

@@ -210,7 +210,7 @@ a `Record` with a section `VERSION`, a process static, a `Store` and tests
 World's save and restore of the store). The system is pure Rust over the
 record and a typed `Inputs`; what it needs from another subsystem is read at
 the seam, and what it writes there is a named seam write or guest call.
-Retail's layout appears only in `engine::tick_phases` (and, for the game store's `World` rows 19, 20, 21 and 23, `engine::game_seam`; for the players' `World` rows, `engine::players_seam`; for the resource cache and the net levels, `engine::frame_services`), which imports the
+Retail's layout appears only in `engine::tick_phases` (and, for the game store's `World` rows 6, 7, 17 and 19 to 23, `engine::game_seam`, whose `leaves` module holds the retail leaf functions the rows once called, ported over guest memory no store holds; for the players' `World` rows, `engine::players_seam`; for the resource cache and the net levels, `engine::frame_services`), which imports the
 record before the phase, scatters the owned fields after it, and keeps the
 guest calls in retail's order. The guest's other writers remain, so the
 import runs at every phase; when a writer is ported its seam goes away. No

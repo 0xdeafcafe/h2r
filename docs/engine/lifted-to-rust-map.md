@@ -214,7 +214,7 @@ dispatch into an enum, as `sim-havok` does for the convex agents.
 | Entry points | the walks `0xb6f10`, `0xb7060`, `0xb7150`; `OBJECT_TYPE_UPDATE` `0x108c60`; `UNIT_UPDATE` `0xc6b30`; `BIPED_UPDATE` `0xdd360`; `VEHICLE_UPDATE` `0xefde0`; `WEAPON_UPDATE` `0xfdfb0`; `WEAPON_FIRE` `0x104150`; `PROJECTILE_UPDATE` `0xf8de0`; `DEVICE_UPDATE` `0x106790`; `ITEM_UPDATE` `0x10b4d0`; `CREATURE_UPDATE` `0x118700`; `OBJECT_DAMAGE_UPDATE` `0xd5de0`; `LIGHTS_UPDATE` `0xc1400` |
 | State owned | kind 2, `Objects` (`Pool<Object>`, `KindState` per type); kind 11, `Lights` |
 | Folds | the 76 register-level `sim_objects::BODIES` of `engine/src/sim_objects` (22,000 lines) become typed methods on each kind's record; rows 10, 12, 13 and 16 are `sim_objects::walks::{pre, post, finalize}` and `lights::walk` |
-| Seams closed | the objects store's 60 callout lines, 6 port lines and 5 guest lines, the largest of any store |
+| Seams closed | the objects store's 59 callout lines, 6 port lines and 5 guest lines, the largest of any store |
 | Not ported | the per-type descriptor table (a `match` on `KindState`); the type callbacks for render and debug; the object's network hooks (`SIM_ENROLL_OBJECT` `0xa7870` and its kin go with the network stack) |
 
 This group is the hub: 447 of its functions are called from other groups'
@@ -257,7 +257,7 @@ call, so no other sim group finishes before it.
 | Entry points | the row entries `0x14d3a0`, `0x14d8b0`; `PLAYER_SPAWN` `0x14f2e0`; `PLAYER_CONTROL_UPDATE` `0x185be0`; `PLAYER_ACTION_BUILD` `0x186ab0`; `PLAYER_PICKUP_SCAN` `0x1508e0`; `AIM_TARGET_UPDATE` `0x1a4900`; `CAMERA_DIRECTOR` `0x1554b0`; `CAMERA_OBSERVER` `0x16f280`; the first-person tick `0x165dc1`; `FIRST_PERSON_POSE_UPDATE` `0x16760c` |
 | State owned | kind 5, `Players`; `Seats` outside the World (first person, HUD state, shake, camera) |
 | Folds | rows 1, 2, 18 and 26 to 29; the 31 callees of `engine::players_seam` become functions of `sim_players`; the record apply `0x683a0` becomes `sim_players::apply_input` |
-| Seams closed | the players store's 39 callout lines and 9 port lines; the seats' 5 |
+| Seams closed | the players store's 38 callout lines and 9 port lines; the seats' 5 |
 | Not ported | the retail update record (`TickInput` replaces it); profile and controller sign-in; XPP |
 
 ### Game engine and modes
@@ -268,7 +268,7 @@ call, so no other sim group finishes before it.
 | Entry points | `ENGINE_UPDATE` `0x15c150`; `ROUND_END` `0x15b980`; `SCORE_ADD` `0x15b7c0`; `PLAYER_KILLED` `0x15ce70`; `NETGAME_ITEM_SPAWN` `0x15aad0`; `GAME_MEDAL` `0x1970a0`; `GAME_EVENT_POST` `0x19eb90`; the mode ticks `0x240d70`, `0x2bcbb0`, `0x2bd680`, `0x2c0230`, `0x192530`; the trait queries `0x24dda0` and one per mode |
 | State owned | kind 12, `Game`: clock, engine globals, rounds, results, timers; kind 10, `ext`: the rules VM's records |
 | Folds | row 6 is the rules host (`crates/extensions/game/src/rules` over `crates/formats/rules`); item spawns, events and medals are `sim_game::{spawns, events}`; rows 7, 17 and 19 to 23 are built `World` rows |
-| Seams closed | the game store's 28 callout lines: the engine's update and virtuals, the round's fourteen leaves |
+| Seams closed | the game store's 21 callout lines: the engine's update and virtuals, the round's seven leaves |
 | Not ported | every retail mode and the engine's virtual table: the modes are `.rules` scripts ([rules-engine-ports.md](../game/rules-engine-ports.md)) |
 
 ### Network and session
@@ -402,8 +402,8 @@ A callout from Rust into lifted code builds the callee's frame by hand: each
 argument goes in the register or stack slot its `Sig` records, and the build
 links retail code compiled with per-function register conventions. A wrong
 register is not a type error. It is a corrupt record some ticks later, and
-it is the recurring crash class. The seam ledger counts 60 callout lines on
-the objects store, 39 on players, 34 on the RNG, 28 on game and 15 on
+it is the recurring crash class. The seam ledger counts 59 callout lines on
+the objects store, 38 on players, 34 on the RNG, 21 on game and 15 on
 effects.
 
 A `World` system that calls a Rust function has no convention to get wrong.
@@ -418,7 +418,7 @@ adds none.
 |---|---|---|---|
 | 1 | **C**: port the callees of the built `World` rows (players 31, effects 17, lights 13, the game's leaves) | removes about 90 hand-built guest calls, the crash class, with no new seam; small leaf-first lanes that run in parallel | `[callout_rows]` reads 0 for players, effects and lights |
 | 2 | **L0**: library section cuts in `analyze::prune` | no port, one lifter change, up to 603 KB and 2,658 functions out of both tiers' builds | `h2 analyze --prune-report` shows the seven sections dropped; boot's pruned-table check passes |
-| 3 | **K**: object kinds K2 to K7, then W1 | objects are the hub (447 entries held by other groups, 60 callout lines); scripts, AI, physics and the render front-end all wait on its typed API | `sim_objects::BODIES` is empty; the objects store's ledger lines fall to the physics rows' |
+| 3 | **K**: object kinds K2 to K7, then W1 | objects are the hub (447 entries held by other groups, 59 callout lines); scripts, AI, physics and the render front-end all wait on its typed API | `sim_objects::BODIES` is empty; the objects store's ledger lines fall to the physics rows' |
 
 U (screens from packages) is the best fourth: it needs no sim work, runs
 beside K, and frees the network stack, XOnline, XNet, Bink and the render

@@ -1,41 +1,40 @@
 //! Row 17 (`0x15ca10`, `post_game`) as a `World` row, with the round state
 //! machine `0x15c550` it closes every round tick with (docs/engine/sim-world.md,
-//! "The game store"). The steps between the calls are `sim_game::rounds` over
-//! the engine's words (`sim_game::engine`, [`super::engine`] is their
-//! layout); this module is the calls.
+//! "The phase stores"). The steps between the calls are `sim_game::rounds`
+//! over the engine's words (`sim_game::engine`, [`super::engine`] is their
+//! layout); this module is the calls, and the leaves that are Rust now.
 //!
 //! The row, `G` the game globals, `E` the engine globals:
 //!
 //! | Step | What | Calls |
 //! |---|---|---|
 //! | 1 | no engine in the table, or `E+0xc` is 4 (a client): return | |
-//! | 2 | `E+0x1128` clear: the round countdown, by the state `(i16) G+0x6c` | `15fe50`, or `15ba00` for the last round |
+//! | 2 | `E+0x1128` clear: the round countdown, by the state `(i16) G+0x6c` | the state change `15fe50` (`State::set_next`) or, for the last round, `15ba00` (`over::State::finish_last`): Rust |
 //! | 2c | then the round state machine | see below |
-//! | 3 | `E+0x1128` set: once (`G+0xc08` clear, then set) the game ends | `a7810(4)` |
+//! | 3 | `E+0x1128` set: once (`G+0xc08` clear, then set) the game ends | `a7810(4)`: Rust (`leaves::entity_queue`) |
 //! | 3a | state 1 and `G+0xc04` 1: the final results | `15b330`, `15b3a0(0)` |
 //! | 3b | state 1 and `G+0xc04` not 1 (then or still) | the round state machine |
-//! | 3c | then a `0x22`-byte request on the frame (`eax`), `ecx` 0 | `15dd10`, `19eb90` |
-//! | 3d | the results shown: the pointer `162030` names a byte, cleared; the sound held quiet around two calls | `162030`, `15c6f0`, `196430`, `196390` |
+//! | 3c | then the finish `15dd10` (Rust: `State::bank_scores`, `leaves::bank_scores`), a `0x22`-byte request on the frame (`eax`), `ecx` 0 | `19eb90` |
+//! | 3d | the results shown: the results block's first byte (`162030`, `Env::results_block`) cleared; the sound held quiet around two calls | `15c6f0`, `196430`, `196390` |
 //!
 //! The round state machine: `G+0xc04` is not the state `(i16) G+0x6c`:
 //!
 //! | Arm | What | Calls |
 //! |---|---|---|
-//! | 3 | the round number rises; the countdown is a second | `a7810(8)` |
-//! | 2 | the pointer `162030` names a byte, cleared; a host with the results up holds the sound quiet; the countdown is five seconds | `162030` |
-//! | 1 | the round resets; the pointer's byte is set; the round began now; a host gives every player its seat and its unit its flag | `157ae0`, `162030`, `19f240` per player, `b58c0` |
-//! | all | the engine's state virtual (`[[engine] + 0x90]`, the next state), then the state is stored and the game object flagged | the virtual, `b58c0(object, 2)` |
+//! | 3 | the round number rises; the countdown is a second | `a7810(8)`: Rust |
+//! | 2 | the results block's first byte cleared; a host with the results up holds the sound quiet; the countdown is five seconds | |
+//! | 1 | the round resets; the results block's first byte is set; the round began now; a host gives every player its seat and its unit its flag | `157ae0`; the player walk (`19f240`) and `b58c0` are Rust |
+//! | all | the engine's state virtual (`[[engine] + 0x90]`, the next state), then the state is stored and the game object flagged | the virtual; `b58c0(object, 2)` is Rust |
 //!
-//! `a7810`, `b58c0` and the virtual pop their arguments. The frames are the
-//! guest's: the row's `0x30` bytes under the driver's, the round state
-//! machine's `0x20` under that, whose locals are the player iterator. The
-//! calls' registers are as the guest leaves them for its callees.
+//! The virtual pops its arguments. The frames are the guest's: the row's
+//! `0x30` bytes under the driver's, the round state machine's `0x20` under
+//! that. The calls' registers are as the guest leaves them for its callees.
 //!
-//! The guest's frame is read and written in four places
-//! ([`Callouts::frame`]): the end's request block, the byte `162030` names
-//! (a flag of the results' sound), the iterator, and the datum fields a
-//! host gives each player (`+0x1ac` the seat, `+2` bit 3), which the next
-//! `19f240` call's import carries into the players store.
+//! The guest's frame is read and written in two places
+//! ([`Callouts::frame`]) beside the leaves: the end's request block and the
+//! results block's first byte (a flag of the results' sound), which no store
+//! holds. The player walk is over the players store: a listed player's seat
+//! (`+0x1ac`) and flag bit 3 (`+2`) are its record's.
 
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::MemFault;

@@ -7,8 +7,8 @@
 //! | Step | What | Calls |
 //! |---|---|---|
 //! | plan | no engine or a client: nothing; the game over (`E+0x1128`): the end; else the round | |
-//! | round | states 2 and 3 count `G+0xc00` down; at 0, state 3 changes state (`edx` 1, `[G] \|= 0x20`), state 2 changes (`edx` 3) or, from round `0x1f`, ends the last round | the state change `15fe50` or the last round `15ba00` |
-//! | change | `G+0xc04` is not the state `(i16) G+0x6c`: the arm for the new state, then the engine's state virtual, then the state is stored | the arm's calls, the virtual, `b58c0` |
+//! | round | states 2 and 3 count `G+0xc00` down; at 0, state 3 changes state (`edx` 1, `[G] \|= 0x20`), state 2 changes (`edx` 3) or, from round `0x1f`, ends the last round | the state change `15fe50` ([`State::set_next`]) or the last round `15ba00` ([`crate::over::State::finish_last`]), both here |
+//! | change | `G+0xc04` is not the state `(i16) G+0x6c`: the arm for the new state, then the engine's state virtual, then the state is stored | the arm's calls, the virtual |
 //! | over | once: `G+0xc08` set; the game ends; the final results; the request; the results sound | the end's calls |
 //!
 //! The row bodies make the calls (`engine::game_seam::rows`); this module
