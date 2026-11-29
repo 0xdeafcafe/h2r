@@ -31,7 +31,8 @@ struct Host {
     friendly: bool,
     state_yes: Option<u32>,
     weapon_yes: bool,
-    untyped_yes: Option<Untyped>,
+    rates: [f32; 5],
+    clamp_yes: bool,
     campaign: bool,
     unpowered: bool,
     seat_seconds: Vec<f32>,
@@ -295,9 +296,52 @@ impl UnitHost for Host {
         self.log.push("view".into());
         self.view
     }
-    async fn untyped(&mut self, callee: Untyped, _: Datum) -> bool {
-        self.log.push(format!("{callee:?}"));
-        self.untyped_yes == Some(callee)
+    fn aim_rates(&self, _: Datum) -> [f32; 5] {
+        self.rates
+    }
+    fn vector_88(&self) -> [f32; 3] {
+        [0.0, 0.0, 0.0]
+    }
+    fn clamp_threshold(&self) -> f32 {
+        0.0
+    }
+    fn byte_scale(&self) -> f32 {
+        255.0
+    }
+    async fn clamp_runs(&mut self, _: Datum) -> bool {
+        self.log.push("c4970".into());
+        self.clamp_yes
+    }
+    async fn unit_frame(&mut self, _: Datum) -> ([f32; 3], [f32; 3]) {
+        self.log.push("b9fc0".into());
+        ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+    }
+    async fn frame_matrix(&mut self, up: [f32; 3], forward: [f32; 3]) -> [f32; 13] {
+        self.log.push("1420f0".into());
+        let left = [up[1] * forward[2] - up[2] * forward[1], up[2] * forward[0] - up[0] * forward[2], up[0] * forward[1] - up[1] * forward[0]];
+        let mut m = [1.0f32; 13];
+        m[1..4].copy_from_slice(&forward);
+        m[4..7].copy_from_slice(&left);
+        m[7..10].copy_from_slice(&up);
+        m[10..13].copy_from_slice(&[0.0; 3]);
+        m
+    }
+    async fn turn(&mut self, _: Datum, look: bool, _: f32, _: f32, _: f32) {
+        self.log.push(format!("turn({look})"));
+    }
+    async fn aim_update(&mut self, _: Datum, look: bool, _: [f32; 13], _: f32, _: f32, _: f32) {
+        self.log.push(format!("aim_update({look})"));
+    }
+    async fn angle(&mut self, _: [f32; 3], _: [f32; 3]) -> f32 {
+        self.log.push("angle".into());
+        0.5
+    }
+    async fn project(&mut self, v: [f32; 3]) -> [f32; 3] {
+        self.log.push("project".into());
+        v
+    }
+    async fn wake_for_post(&mut self, _: Datum) {
+        self.log.push("wake".into());
     }
 }
 
@@ -539,13 +583,14 @@ fn a_units_team_is_its_players_or_its_actors_and_damage_bit_2_holds_it() {
 
 #[test]
 fn the_update_calls_every_callee_in_order_and_ors_the_first_five() {
-    let mut h = Host { untyped_yes: Some(Untyped::Movement), ..Default::default() };
+    let mut h = Host::default();
     let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::DESIRED_AIM, [0.0, 1.0, 0.0]);
     assert!(block_on(update(&mut h, u)));
     let at = |h: &Host, what: &str| h.log.iter().position(|l| l == what).unwrap_or_else(|| panic!("{what} not called"));
     assert_eq!(h.log[0], "control_read");
-    assert!(at(&h, "finish") < at(&h, "Movement"), "the state update runs between control and movement");
-    assert!(at(&h, "Movement") < at(&h, "control_begin"));
+    assert!(at(&h, "finish") < at(&h, "wake"), "the state update runs between control and movement");
+    assert!(at(&h, "wake") < at(&h, "control_begin"));
     assert_eq!(h.log.last().unwrap(), "control_frame");
     let mut h = Host::default();
     let u = h.add(0);
@@ -1138,4 +1183,71 @@ fn control_ramps_by_the_definition() {
     block_on(control(&mut h, u));
     assert_eq!(h.rec(u).unit_field(UnitPart::RAMP_A), 4.25);
     assert_eq!(h.rec(u).unit_field(UnitPart::RAMP_B), 2.25);
+}
+
+#[test]
+fn a_still_pair_copies_its_desired_direction_and_sets_the_velocity() {
+    let mut h = Host { dt: 0.033, ..Default::default() };
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::DESIRED_AIM, [0.0, 1.0, 0.0]);
+    h.rec(u).set_unit_field(UnitPart::DESIRED_LOOK, [0.0, 0.0, 1.0]);
+    assert!(block_on(movement(&mut h, u)), "an aim that moved wakes the unit");
+    let r = h.rec(u);
+    assert_eq!(r.unit_field(UnitPart::AIM), [0.0, 1.0, 0.0]);
+    assert_eq!(r.unit_field(UnitPart::LOOK), [0.0, 0.0, 1.0]);
+    // Both velocities are the constant vector, the fraction bytes zero.
+    let word = |r: &ObjectRecord, at: usize| f32::from_le_bytes(r.body[at..at + 4].try_into().unwrap());
+    assert_eq!([word(r, 0x174), word(r, 0x178), word(r, 0x17c)], [1.5, 2.5, 3.5]);
+    assert_eq!([word(r, 0x198), word(r, 0x19c), word(r, 0x1a0)], [1.5, 2.5, 3.5]);
+    assert_eq!((r.body[0x243], r.body[0x1f8]), (0, 0));
+    assert!(h.log.contains(&"wake".to_string()));
+    // Nothing left to move, nothing woken.
+    h.log.clear();
+    assert!(!block_on(movement(&mut h, u)));
+    assert!(!h.log.contains(&"wake".to_string()));
+}
+
+#[test]
+fn a_unit_the_definition_or_the_damage_stops_does_not_move() {
+    let mut h = Host { def_flags: 1 << 10, ..Default::default() };
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::DESIRED_AIM, [0.0, 1.0, 0.0]);
+    assert!(!block_on(movement(&mut h, u)));
+    assert_eq!(h.rec(u).unit_field(UnitPart::AIM), [0.0; 3]);
+    h.def_flags = 0;
+    h.rec(u).set_field(ObjectCore::DAMAGE_FLAGS, 4);
+    assert!(!block_on(movement(&mut h, u)));
+    assert!(h.log.is_empty());
+}
+
+#[test]
+fn a_moving_pair_turns_by_the_limits_records_bit_or_in_the_world() {
+    let mut h = Host { dt: 0.033, rates: [2.0, 2.0, 0.0, 3.0, 3.0], ..Default::default() };
+    let u = h.add(0);
+    // The limits record at body 0x300: bit 5 arms the aim, bit 6 the look.
+    h.rec(u).body[0x33e..0x340].copy_from_slice(&0x300i16.to_le_bytes());
+    h.rec(u).body[0x300] = 1 << 5;
+    assert!(!block_on(movement(&mut h, u)), "nothing moved: the callouts leave the table");
+    assert_eq!(h.log, ["b9fc0", "aim_update(false)", "angle", "project", "project", "angle", "turn(true)"]);
+}
+
+#[test]
+fn the_clamp_pulls_a_direction_past_the_yaw_limit_back_to_it() {
+    let mut h = Host::default();
+    let u = h.add(0);
+    let r = h.rec(u);
+    r.body[0x33e..0x340].copy_from_slice(&0x300i16.to_le_bytes());
+    r.body[0x300] = 1 << 5;
+    for (k, v) in [-0.5f32, 0.5, -0.25, 0.25].iter().enumerate() {
+        r.body[0x304 + 4 * k..0x308 + 4 * k].copy_from_slice(&v.to_le_bytes());
+    }
+    let (clamped, d) = block_on(clamp(&mut h, u, [0.0, 1.0, 0.0], false));
+    assert!(clamped);
+    assert!((d[0] - 0.5f32.cos()).abs() < 1e-6 && (d[1] - 0.5f32.sin()).abs() < 1e-6 && d[2].abs() < 1e-6, "{d:?}");
+    // Inside the limits it is left as it was; with the bit clear it never runs.
+    let (clamped, d) = block_on(clamp(&mut h, u, [1.0, 0.1, 0.0], false));
+    assert!(!clamped);
+    assert_eq!(d, [1.0, 0.1, 0.0]);
+    h.rec(u).body[0x300] = 0;
+    assert!(!block_on(clamp(&mut h, u, [0.0, 1.0, 0.0], false)).0);
 }

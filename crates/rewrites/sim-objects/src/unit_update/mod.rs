@@ -18,6 +18,7 @@
 //! | `c5eb0`, `ce0c0` | [`seats`], [`refresh`] | [`seats`] |
 //! | `c58f0` | [`state`] | [`state`] |
 //! | `c49b0` | [`control`] | [`control`] |
+//! | `c60c0`, `cba50` | [`movement`], [`clamp`] | [`movement`], [`clamp`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -29,10 +30,11 @@
 //! and imports what it wrote, so a system re-reads a record after each
 //! callout and never holds one across it.
 //!
-//! The body of `c6b30` that is still register-level (`c60c0`) is the
-//! host's [`Untyped`] callee,
-//! K1's open part; the host answers each by the guest function until
-//! its slice types it, and a callee a host does not know panics by name.
+//! The movement `c60c0` is typed here too ([`movement`], with the clamp
+//! `cba50` in [`clamp`] and the x87 steps and the normalise `30bf0` in
+//! `fx`); its guest callees (the aim update `c7840`, the world turn
+//! `11f0d0`, the unit's frame, the matrix, the angle and the projection)
+//! are host callouts. A callee a host does not know panics by name.
 
 use guest_layout::Datum;
 
@@ -40,10 +42,13 @@ use crate::table::ObjectTable;
 use crate::ObjectRecord;
 
 pub mod camo;
+pub mod clamp;
 pub mod control;
 pub mod dialogue;
+pub(crate) mod fx;
 pub mod idle;
 pub mod light;
+pub mod movement;
 pub mod seats;
 pub mod state;
 pub mod team;
@@ -53,21 +58,16 @@ pub mod timers;
 mod tests;
 
 pub use camo::camo;
+pub use clamp::clamp;
 pub use control::control;
 pub use dialogue::dialogue;
 pub use idle::idle;
 pub use light::light;
+pub use movement::movement;
 pub use seats::{ControlFrame, refresh, seats};
 pub use state::state;
 pub use team::{SeatWalk, team};
 pub use timers::timers;
-
-/// The unit update's callees that are not typed yet, each `(unit)` and
-/// answering `al`: `c60c0` the movement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Untyped {
-    Movement,
-}
 
 /// An idle pose's lines: how many poses there are, the line a pose starts
 /// and the line the pose ends with (all-ones for none).
@@ -249,8 +249,67 @@ pub trait UnitHost {
     async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame>;
     /// `138880() -> al`.
     async fn view_test(&mut self, unit: Datum) -> bool;
-    /// A callee not typed yet.
-    async fn untyped(&mut self, callee: Untyped, unit: Datum) -> bool;
+
+    // The movement's reads and callouts. A host that does not answer them
+    // stops by name.
+    /// The definition's aim and look rates (`+0x144`, `+0x148`, `+0x14c`,
+    /// `+0x150`, `+0x154`).
+    fn aim_rates(&self, _def: Datum) -> [f32; 5] {
+        panic!("unit_update: this host does not answer the aim rates")
+    }
+    /// The constant vector the frame's position is (`[[0x468788]]`).
+    fn vector_88(&self) -> [f32; 3] {
+        panic!("unit_update: this host does not answer the frame's constant vector")
+    }
+    /// The length the clamp's re-based up is compared with (`[0x45dbd8]`).
+    fn clamp_threshold(&self) -> f32 {
+        panic!("unit_update: this host does not answer the clamp's threshold")
+    }
+    /// The fraction to byte scale (`[0x45dc38]`).
+    fn byte_scale(&self) -> f32 {
+        panic!("unit_update: this host does not answer the byte scale")
+    }
+    /// `c4970(unit) -> al`: whether the aim's clamp runs.
+    async fn clamp_runs(&mut self, _unit: Datum) -> bool {
+        panic!("unit_update: this host does not answer c4970")
+    }
+    /// `b9fc0(unit, &forward, &up)`: the unit's world frame, `(forward,
+    /// up)`.
+    async fn unit_frame(&mut self, _unit: Datum) -> ([f32; 3], [f32; 3]) {
+        panic!("unit_update: this host does not answer b9fc0")
+    }
+    /// `1420f0(&up, &forward, &out)` with the constant vector: the frame's
+    /// matrix as thirteen floats (scale, forward, left, up, position).
+    async fn frame_matrix(&mut self, _up: [f32; 3], _forward: [f32; 3]) -> [f32; 13] {
+        panic!("unit_update: this host does not answer 1420f0")
+    }
+    /// `11d000(&out, &forward)`: a vector perpendicular to `forward`.
+    async fn perpendicular(&mut self, _forward: [f32; 3]) -> [f32; 3] {
+        panic!("unit_update: this host does not answer 11d000")
+    }
+    /// `11f0d0`: turns the unit's aim (or look) toward its desired one in
+    /// the world, at the tick and the two rates, leaving its velocity.
+    async fn turn(&mut self, _unit: Datum, _look: bool, _tick: f32, _yaw: f32, _pitch: f32) {
+        panic!("unit_update: this host does not answer 11f0d0")
+    }
+    /// `c7840`: turns the unit's aim (or look) toward its desired one in
+    /// the frame `frame`, at the tick and the two rates, with the unit's
+    /// limits record; leaves its velocity.
+    async fn aim_update(&mut self, _unit: Datum, _look: bool, _frame: [f32; 13], _tick: f32, _yaw: f32, _pitch: f32) {
+        panic!("unit_update: this host does not answer c7840")
+    }
+    /// `11ce20(&a, &b) -> xmm0`: the angle between two vectors.
+    async fn angle(&mut self, _a: [f32; 3], _b: [f32; 3]) -> f32 {
+        panic!("unit_update: this host does not answer 11ce20")
+    }
+    /// `1201a0(&v, axis)`: the vector projected in place.
+    async fn project(&mut self, _v: [f32; 3]) -> [f32; 3] {
+        panic!("unit_update: this host does not answer 1201a0")
+    }
+    /// `bba20(unit)`: wakes the unit for the post walk.
+    async fn wake_for_post(&mut self, _unit: Datum) {
+        panic!("unit_update: this host does not answer bba20")
+    }
 }
 
 /// `fld dword; fistp dword` under the guest's rounding (to nearest, ties
@@ -299,7 +358,7 @@ pub(crate) fn weapon_in(r: &ObjectRecord, who: &str, unit: Datum, slot: i8) -> D
 pub async fn update<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     let mut did = control(h, unit).await;
     did |= state(h, unit).await;
-    did |= h.untyped(Untyped::Movement, unit).await;
+    did |= movement(h, unit).await;
     did |= seats(h, unit).await;
     did |= timers(h, unit).await;
     dialogue(h, unit).await;
