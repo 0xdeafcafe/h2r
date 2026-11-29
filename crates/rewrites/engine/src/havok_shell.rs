@@ -71,7 +71,7 @@ use guest_layout::entry::GuestCall;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
-use crate::havok_passes::{Broadphase, Pairs, Step};
+use crate::havok_passes::{Agents, Broadphase, Pairs, Step, frame};
 use crate::havok_split::Split;
 use crate::sim_tick::{Callee as Declared, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
@@ -127,8 +127,8 @@ pub enum Callee {
     /// `(first, step)`, `ret 8`): the island listeners' `(island, step)` and
     /// the step listeners' `(world, step)`.
     Listener,
-    /// `0x30e140`: takes an entity's broadphase proxies out (thiscall world, `(entity)`, `ret 4`).
-    RemoveBroadphase,
+    /// The broadphase's `vt[+0x0c]`: the proxies of an entity's body (thiscall broadphase, `(key, array)`, `ret 8`).
+    BroadphaseQuery,
     /// `0x3212c5`: `_clearfp`.
     Clear,
     /// `0x278f00`: Halo's overflow handling.
@@ -234,7 +234,7 @@ pub const CALLEES: [Declared; 46] = [
     declared(0x0030_f030, "havok_island_merge", BOTH, BOTH),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
-    declared(0x0030_e140, "havok_remove_broadphase", BOTH, BOTH),
+    declared(0, "havok_broadphase_query", BOTH, BOTH),
     declared(0x0032_12c5, "clearfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0027_8f00, "physics_overflow", BOTH, BOTH),
     declared(0x001c_4260, "bodies_to_objects", PHYSICS, BOTH),
@@ -289,7 +289,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0014_6bf0,
     0x0032_12d6,
     0x0030_f030,
-    0x0030_e140,
     0x0032_12c5,
     0x0027_8f00,
     0x001c_4260,
@@ -540,6 +539,17 @@ enum Stage {
     Finished,
     /// `0x30f800` or `0x30ca30` for `object`.
     Remove { object: u32 },
+    /// `0x30e140`: the entity's proxies, the array of what the broadphase says.
+    RemoveProxies { object: u32 },
+    RemoveQueried { object: u32 },
+    RemoveCollected { object: u32 },
+    RemoveCollect { object: u32, i: u32 },
+    RemoveCollectNext { object: u32, i: u32, other: u32 },
+    RemoveCollector { object: u32 },
+    RemoveCollectorFree { object: u32 },
+    RemoveProxiesEnd { object: u32 },
+    /// The agent pass for a removal is running.
+    RemoveAgents,
     /// The world is locked: the object joins the deferred list.
     RemoveQueue { object: u32 },
     /// The pending merges have run; the entity's broadphase proxies go.
@@ -592,6 +602,8 @@ pub struct Shell {
     walk_arg: u32,
     /// Where a removal returns to, and the pass it interrupted (`0x30f6b0` runs inside it).
     after_remove: Stage,
+    /// Where an agent pass run for a removal returns to.
+    agents_next: Stage,
     /// Where the releases loop returns to, when a removal ran it (else the integrate phase's walk).
     rel_after: Option<Stage>,
     saved_pass: Option<Stage>,
@@ -647,12 +659,14 @@ enum Pass {
     Broadphase(Broadphase),
     Pairs(Pairs),
     Split(Split),
+    /// The agent pass `0x3173f0` run for a removal.
+    Agents(Agents),
 }
 
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -1004,8 +1018,120 @@ impl Shell {
                     if let Some(pass) = self.saved_pass.take() {
                         self.after_pass = pass;
                     }
+                    self.stage = Stage::RemoveProxies { object };
+                }
+                // `0x30e140(world; entity)`: the proxies the broadphase has for the entity's body
+                // (`+0x0c`, key `+0x1c`) go to the agent pass of its island, or, when the entity's
+                // byte `+0x40` is set, through the pair manager's collector, whose islands each
+                // run the agent pass for their own.
+                Stage::RemoveProxies { object } => {
+                    let w = self.step_world;
+                    let array = frame(self.block).wrapping_add(REMOVE_ARRAY);
+                    let allocator = m.u32(w.wrapping_add(0x234))?;
+                    self.stage = Stage::RemoveQueried { object };
+                    return Ok(self.call(Want::new(Callee::ArrayInit).ecx(array).args(&[allocator])));
+                }
+                Stage::RemoveQueried { object } => {
+                    let w = self.step_world;
+                    let array = frame(self.block).wrapping_add(REMOVE_ARRAY);
+                    self.stage = Stage::RemoveProxiesEnd { object };
+                    if m.u32(object.wrapping_add(0xc))? != 0 {
+                        let broadphase = m.u32(w.wrapping_add(W_BROADPHASE))?;
+                        let table = m.u32(broadphase)?;
+                        let target = m.u32(table.wrapping_add(0xc))?;
+                        self.stage = Stage::RemoveCollected { object };
+                        return Ok(self.call(Want::new(Callee::BroadphaseQuery).ecx(broadphase).args(&[object.wrapping_add(0x1c), array]).at(target)));
+                    }
+                }
+                Stage::RemoveCollected { object } => {
+                    let w = self.step_world;
+                    let array = frame(self.block).wrapping_add(REMOVE_ARRAY);
+                    let count = m.u32(array.wrapping_add(4))?;
+                    self.stage = Stage::RemoveProxiesEnd { object };
+                    if (count as i32) > 0 {
+                        if m.u8(object.wrapping_add(0x40))? == 0 {
+                            // The entity's own island hears of the proxies as removed.
+                            let island = m.u32(object.wrapping_add(0x44))?;
+                            let data = m.u32(array)?;
+                            self.pass = Some(Pass::Agents(Agents::new(frame(self.block), island, 0, 0, data, count)));
+                            self.agents_next = Stage::RemoveProxiesEnd { object };
+                            self.stage = Stage::RemoveAgents;
+                        } else {
+                            // A collector on the stack takes what the manager finds.
+                            let collector = frame(self.block).wrapping_add(REMOVE_COLLECTOR);
+                            m.set_u32(collector, 0x0041_38f0)?;
+                            m.set_u32(collector.wrapping_add(8), collector.wrapping_add(0x14))?;
+                            m.set_u32(collector.wrapping_add(0xc), 0)?;
+                            m.set_u32(collector.wrapping_add(0x10), 0x8000_0004)?;
+                            m.set_u32(collector.wrapping_add(4), object.wrapping_add(0xc))?;
+                            let manager = m.u32(w.wrapping_add(W_MANAGER))?;
+                            m.set_u32(manager.wrapping_add(0x24), collector)?;
+                            let filter = m.u32(w.wrapping_add(W_FILTER))?;
+                            let filter = if filter == 0 { 0 } else { filter.wrapping_add(8) };
+                            let data = m.u32(array)?;
+                            let count = m.u32(array.wrapping_add(4))?;
+                            self.stage = Stage::RemoveCollector { object };
+                            return Ok(self.call(Want::new(Callee::PairUpdate).ecx(manager).args(&[0, 0, data, count, filter])));
+                        }
+                    }
+                }
+                Stage::RemoveCollector { object } => {
+                    let w = self.step_world;
+                    let collector = frame(self.block).wrapping_add(REMOVE_COLLECTOR);
+                    let manager = m.u32(w.wrapping_add(W_MANAGER))?;
+                    m.set_u32(manager.wrapping_add(0x24), manager.wrapping_add(0x100))?;
+                    let n = m.u32(collector.wrapping_add(0xc))?;
+                    self.stage = if (n as i32) > 0 { Stage::RemoveCollect { object, i: 0 } } else { Stage::RemoveCollectorFree { object } };
+                }
+                Stage::RemoveCollect { object, i } => {
+                    let collector = frame(self.block).wrapping_add(REMOVE_COLLECTOR);
+                    let data = m.u32(collector.wrapping_add(8))?;
+                    let other = m.u32(data.wrapping_add(i.wrapping_mul(4)))?;
+                    let removed = m.u32(other.wrapping_add(0x8c))?;
+                    let removed_n = m.u32(other.wrapping_add(0x90))?;
+                    self.pass = Some(Pass::Agents(Agents::new(frame(self.block), other, 0, 0, removed, removed_n)));
+                    self.agents_next = Stage::RemoveCollectNext { object, i, other };
+                    self.stage = Stage::RemoveAgents;
+                }
+                Stage::RemoveCollectNext { object, i, other } => {
+                    let collector = frame(self.block).wrapping_add(REMOVE_COLLECTOR);
+                    // The island's proxy list is empty again (the capacity word is read, unused).
+                    m.u32(other.wrapping_add(0x94))?;
+                    m.set_u32(other.wrapping_add(0x90), 0)?;
+                    let n = m.u32(collector.wrapping_add(0xc))?;
+                    let i = i.wrapping_add(1);
+                    self.stage = if (i as i32) < n as i32 { Stage::RemoveCollect { object, i } } else { Stage::RemoveCollectorFree { object } };
+                }
+                // `0x30dc80` on the collector: its storage back to the LIFO unless it is the inline
+                // buffer (the capacity's top bit), and the table word restored.
+                Stage::RemoveCollectorFree { object } => {
+                    let collector = frame(self.block).wrapping_add(REMOVE_COLLECTOR);
+                    let capacity = m.u32(collector.wrapping_add(0x10))?;
+                    self.stage = Stage::RemoveProxiesEnd { object };
+                    if (capacity as i32) >= 0 {
+                        let lifo = m.u32(crate::havok_passes::LIFO)?;
+                        let vt = m.u32(lifo)?;
+                        let target = m.u32(vt.wrapping_add(0x14))?;
+                        let storage = m.u32(collector.wrapping_add(8))?;
+                        m.set_u32(collector, 0x0041_387c)?;
+                        return Ok(self.call(Want::new(Callee::LifoGrow).ecx(lifo).args(&[storage, (capacity & 0x7fff_ffff).wrapping_shl(2), 0x12]).at(target)));
+                    }
+                    m.set_u32(collector, 0x0041_387c)?;
+                }
+                Stage::RemoveAgents => {
+                    let Some(Pass::Agents(pass)) = self.pass.as_mut() else { unreachable!("the agent pass is made before it runs") };
+                    match pass.advance(m, eax)? {
+                        Step::Call(want) => return Ok(self.call(want)),
+                        Step::Done => {
+                            self.pass = None;
+                            self.stage = self.agents_next;
+                        }
+                    }
+                }
+                Stage::RemoveProxiesEnd { object } => {
+                    let array = frame(self.block).wrapping_add(REMOVE_ARRAY);
                     self.stage = Stage::RemoveWalk { object };
-                    return Ok(self.call(Want::new(Callee::RemoveBroadphase).ecx(self.step_world).args(&[object])));
+                    return Ok(self.call(Want::new(Callee::ArrayFree).ecx(array)));
                 }
                 Stage::RemoveWalk { object } => {
                     // `0x3180f0(world, entity)`.
@@ -1769,6 +1895,12 @@ const W_REMOVALS_COUNT: u32 = 0xf4;
 const W_CONSTRAINTS: u32 = 0xfc;
 const W_CONSTRAINTS_COUNT: u32 = 0x100;
 const W_LOCK: u32 = 0x12c;
+/// The pair manager and the filter, and where a removal's locals sit in the passes' frame: the
+/// array the broadphase fills and the collector (`0x24` bytes with its inline buffer).
+const W_MANAGER: u32 = 0x138;
+const W_FILTER: u32 = 0xd0;
+const REMOVE_ARRAY: u32 = 0x80;
+const REMOVE_COLLECTOR: u32 = 0xa0;
 const W_COLLIDING: u32 = 0x12d;
 const W_INPUT: u32 = 0x140;
 const W_STEP: u32 = 0x150;
@@ -2165,10 +2297,10 @@ mod tests {
                 C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
                 C::PointsInit, C::PointsFree, C::Listener,
                 C::Merge,
-                C::RemoveBroadphase, C::EntityBytes, C::IslandAdjust, C::Destroy, C::Listener,
+                C::ArrayInit, C::ArrayFree, C::EntityBytes, C::IslandAdjust, C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
                 C::Merge, C::IslandIntegrate, C::IslandIntegrate,
-                C::RemoveBroadphase, C::EntityBytes, C::IslandAdjust, C::Destroy,
+                C::ArrayInit, C::ArrayFree, C::EntityBytes, C::IslandAdjust, C::Destroy,
             ]
         );
         assert_eq!(calls[2].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
@@ -2180,7 +2312,6 @@ mod tests {
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
         assert_eq!(of(C::PointsInit)[0].args, [0x40]);
         assert!(of(C::Merge).iter().all(|m| (m.ecx, m.args.clone()) == (Some(w), vec![0xaa, 0xbb])));
-        assert!(of(C::RemoveBroadphase).iter().all(|r| (r.ecx, r.args.clone()) == (Some(w), vec![object])));
         assert!(of(C::IslandAdjust).iter().all(|a| (a.ecx, a.target, a.args.clone()) == (Some(island), 0x7000_0010, vec![0])));
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
         assert_eq!(of(C::IslandIntegrate).iter().map(|i| (i.ecx, i.args.clone())).collect::<Vec<_>>(), [(Some(b), vec![w + W_INPUT]), (Some(a), vec![w + W_INPUT])]);

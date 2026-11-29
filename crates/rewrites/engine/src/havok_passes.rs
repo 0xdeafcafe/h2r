@@ -513,7 +513,7 @@ pub struct Agents {
 }
 
 impl Agents {
-    fn new(frame: u32, island: u32, added: u32, added_n: u32, removed: u32, removed_n: u32) -> Self {
+    pub(crate) fn new(frame: u32, island: u32, added: u32, added_n: u32, removed: u32, removed_n: u32) -> Self {
         Agents { island, scratch: frame.wrapping_add(AG_SCRATCH), added, added_n, removed, removed_n, stage: A::Start }
     }
 

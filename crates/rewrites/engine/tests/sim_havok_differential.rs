@@ -5451,6 +5451,10 @@ const SH_LISTENER: u32 = SH_BASE + 0xfe00;
 const SH_LISTENER1: u32 = SH_BASE + 0xfe80;
 /// The virtual the islands' table names, slot 1: a constraint leaves.
 const SH_CLEAVE: u32 = SH_BASE + 0xfd80;
+/// The broadphase's virtual, slot 3: the proxies of a key into an array.
+const SH_BP_QUERY: u32 = SH_BASE + 0xfb80;
+/// What the query returns, and the pair manager's collector's second home.
+const SH_QDATA: u32 = SH_BASE + 0xb800;
 /// The body's virtual, slot 5 of the shared table: the bytes an entity holds.
 const SH_EBYTES: u32 = SH_BASE + 0xfc80;
 /// The island's virtual, slot 4: its amount changes.
@@ -5494,7 +5498,7 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 31] = [
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_f030, ShellCallee::Merge, 2, 8),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
-    (0x0030_e140, ShellCallee::RemoveBroadphase, 1, 4),
+    (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
     (SH_CLEAVE, ShellCallee::ConstraintLeave, 1, 4),
     (SH_EBYTES, ShellCallee::EntityBytes, 0, 0),
     (SH_ADJUST, ShellCallee::IslandAdjust, 1, 4),
@@ -5536,6 +5540,9 @@ struct ShellScript {
     flags: std::collections::VecDeque<u8>,
     /// What a merge or a broadphase update adds to the overflow pool's first entry.
     bumps: std::collections::VecDeque<u32>,
+    /// How many proxies a broadphase query finds, and how many islands a pair update collects.
+    queries: std::collections::VecDeque<u32>,
+    collects: std::collections::VecDeque<u32>,
 }
 
 /// What a stub does: fills the iterator or the flag byte its caller
@@ -5546,6 +5553,11 @@ enum ShellReply {
     Eax(u32),
     /// Raises the overflow pool's first entry (the callee used overflow stack) and returns.
     Bump(u32),
+    /// The broadphase finds `n` proxies: the array's data and count.
+    Query { array: u32, n: u32 },
+    /// The pair manager's update found islands for the removal's collector, when that is its
+    /// collector (its table word is the marker).
+    Collect { manager: u32, n: u32 },
     /// An array constructor: its struct (up to 0x1c bytes) zeroed.
     Zero { at: u32 },
 }
@@ -5556,16 +5568,21 @@ impl ShellScript {
         let kept = (0..32).map(|_| r.below(2) == 1).collect();
         let flags = (0..16).map(|_| r.below(2) as u8).collect();
         let bumps = (0..32).map(|_| if r.below(3) == 0 { 1 + r.below(5) } else { 0 }).collect();
-        ShellScript { hits, kept, flags, bumps }
+        let queries = (0..8).map(|_| r.below(4)).collect();
+        let collects = (0..16).map(|_| r.below(4)).collect();
+        ShellScript { hits, kept, flags, bumps, queries, collects }
     }
 
     /// The answer for `callee`, whose first stack argument or `ecx` is `it`.
-    fn reply(&mut self, callee: ShellCallee, ecx: u32, arg: u32) -> ShellReply {
+    fn reply(&mut self, callee: ShellCallee, ecx: u32, args: [u32; 3]) -> ShellReply {
+        let arg = args[0];
         match callee {
             ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
             ShellCallee::Test => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap() },
             ShellCallee::ArrayInit | ShellCallee::ScratchInit | ShellCallee::PointsInit => ShellReply::Zero { at: ecx },
             ShellCallee::Merge | ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
+            ShellCallee::BroadphaseQuery => ShellReply::Query { array: args[1], n: self.queries.pop_front().unwrap_or(0) },
+            ShellCallee::PairUpdate => ShellReply::Collect { manager: ecx, n: self.collects.pop_front().unwrap_or(0) },
             _ => ShellReply::Eax(0xdead_beef),
         }
     }
@@ -5658,6 +5675,10 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         let island = SH_PAIRS + 0xa00 + 0x40 * j;
         word(mem, island, SH_TABLE);
         word(mem, island + 0x24, [u32::MAX, 0, 1, 2][r.below(4) as usize]);
+        // The agent pass: the island's world, and the proxies it lost.
+        word(mem, island + 0x20, SH_WORLD);
+        word(mem, island + 0x8c, SH_QDATA);
+        word(mem, island + 0x90, r.below(3));
         assert!(mem.load(island + 0x29, &[r.below(2) as u8]));
         // The entities the island holds (the removed ones among them) and their count.
         let ents = SH_PAIRS + 0xd00 + 0x10 * j;
@@ -5678,6 +5699,8 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, object + 0x44, if r.below(3) == 0 { 0 } else { island(r) });
         word(mem, object + 0x3c, SH_BODIES + 0x100 * r.below(6));
         word(mem, object + 0x58, r.below(4));
+        word(mem, object + 0xc, [0u32, 1, 1, 2][r.below(4) as usize]);
+        assert!(mem.load(object + 0x40, &[r.below(2) as u8]));
         for (n, (list, count)) in [(0x7c, 0x80), (0x88, 0x8c), (0x94, 0x98)].into_iter().enumerate() {
             let array = SH_LISTENERS + 0xb00 + 0x20 * (3 * k + n as u32);
             word(mem, object + list, array);
@@ -5720,6 +5743,10 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_WORLD + 0xc0, [0, SH_LISTENERS + 0x200][r.below(2) as usize]);
     word(mem, SH_WORLD + 0xc4, SH_BROADPHASE);
     word(mem, SH_BROADPHASE, SH_BROADPHASE_TABLE);
+    word(mem, SH_BROADPHASE_TABLE + 0xc, SH_BP_QUERY);
+    // The pair manager and the filter the agent pass for a removal uses.
+    word(mem, SH_WORLD + 0x138, SH_BASE + 0x5800);
+    word(mem, SH_WORLD + 0xd0, [0, SH_BASE + 0x5900][r.below(2) as usize]);
     word(mem, SH_WORLD + 0x114, SH_RELEASES);
     word(mem, SH_WORLD + 0x118, r.below(4));
     for k in 0..3 {
@@ -5867,6 +5894,24 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
             at
         }
         ShellReply::Eax(v) => v,
+        ShellReply::Query { array, n } => {
+            let at = array as usize;
+            bytes[at..at + 4].copy_from_slice(&SH_QDATA.to_le_bytes());
+            bytes[at + 4..at + 8].copy_from_slice(&n.to_le_bytes());
+            0xdead_beef
+        }
+        ShellReply::Collect { manager, n } => {
+            let collector = sh_word(bytes, manager + 0x24);
+            if sh_word(bytes, collector) == 0x0041_38f0 {
+                let data = sh_word(bytes, collector + 8) as usize;
+                bytes[collector as usize + 0xc..collector as usize + 0x10].copy_from_slice(&n.to_le_bytes());
+                for k in 0..n {
+                    let island = SH_PAIRS + 0xa00 + 0x40 * (k % 3);
+                    bytes[data + 4 * k as usize..data + 4 * k as usize + 4].copy_from_slice(&island.to_le_bytes());
+                }
+            }
+            0xdead_beef
+        }
         ShellReply::Bump(by) => {
             let at = SH_POOL_WORD as usize;
             let now = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()).wrapping_add(by);
@@ -5893,7 +5938,8 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::Test => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), sh_norm(a1)),
         ShellCallee::IslandIntegrate => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Merge => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
-        ShellCallee::RemoveBroadphase | ShellCallee::ConstraintLeave | ShellCallee::IslandAdjust => (call.ecx, call.a0) = (sh_norm(ecx), a0),
+        ShellCallee::BroadphaseQuery => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
+        ShellCallee::ConstraintLeave | ShellCallee::IslandAdjust => (call.ecx, call.a0) = (sh_norm(ecx), a0),
         ShellCallee::EntityBytes => call.ecx = ecx,
         // The island passes' callees: stack-held arrays and frames folded to one value.
         ShellCallee::ArrayInit | ShellCallee::ScratchInit | ShellCallee::PointsInit => (call.ecx, call.a0) = (sh_norm(ecx), a0),
@@ -5929,7 +5975,7 @@ fn sh_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
         log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
-        let reply = script.reply(callee, ecx, args[0]);
+        let reply = script.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
         cpu.gpr[4] = sp + 4 + pop;
@@ -5950,7 +5996,7 @@ fn sh_model(bytes: Vec<u8>, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCa
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
                 log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, mx));
-                let reply = script.reply(want.callee, ecx, args[0]);
+                let reply = script.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
             }
         }
@@ -5982,7 +6028,7 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too, and the split pass
     // (the islands here have no entity, so it only removes and destroys them).
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80] {
         code.prime(entry);
     }
     // The island passes run lifted beside the model's machines; their callees are stubbed.
@@ -6021,7 +6067,7 @@ fn havok_shell_matches_lifted() {
         flagged += usize::from(mem.bytes[0x0055_e4fc] != 0);
         listeners += lifted_log.iter().filter(|c| c.target == SH_LISTENER).count();
         merged += lifted_log.iter().filter(|c| c.target == 0x0030_f030).count();
-        removed += lifted_log.iter().filter(|c| c.target == 0x0030_e140 || c.target == SH_ADJUST || c.target == SH_CLEAVE).count();
+        removed += lifted_log.iter().filter(|c| c.target == SH_BP_QUERY || c.target == SH_ADJUST || c.target == SH_CLEAVE).count();
         grown += lifted_log.iter().filter(|c| c.target == 0x002d_91d0).count();
         heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
     }
@@ -6153,7 +6199,7 @@ fn br_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Brac
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
         log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
-        let reply = script.shell.reply(callee, ecx, args[0]);
+        let reply = script.shell.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
         cpu.gpr[4] = sp + 4 + pop;
@@ -6180,7 +6226,7 @@ fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32) -> (Vec<Shell
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
                 log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, mx));
-                let reply = script.shell.reply(want.callee, ecx, args[0]);
+                let reply = script.shell.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
             }
         }
@@ -6208,7 +6254,7 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0031_8830);
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too.
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80] {
         code.prime(entry);
     }
     for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
@@ -6351,7 +6397,7 @@ fn rb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
         log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
-        let reply = script.reply(callee, ecx, args[0]);
+        let reply = script.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
         cpu.gpr[4] = sp + 4 + pop;
@@ -6368,7 +6414,7 @@ fn rb_model(bytes: Vec<u8>, mut script: ShellScript) -> (Vec<ShellCall>, Vec<u8>
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
                 log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, 0));
-                let reply = script.reply(want.callee, ecx, args[0]);
+                let reply = script.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
             }
         }
