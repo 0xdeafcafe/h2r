@@ -814,3 +814,28 @@ fn the_breadcrumb_leads_from_the_project_to_the_front_document() {
     app.follow_crumb(CrumbTo::Doc(kit));
     assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
 }
+
+/// The bar draws the breadcrumb less what its buttons already say: the
+/// scope's own name, `Project`, and in Level the level the button names.
+#[test]
+fn the_shown_breadcrumb_drops_what_the_scope_bar_says() {
+    let dir = Temp::new("scope-shown-crumbs");
+    let mut app = level_app(&dir.0);
+    let kit = Doc::Tag(kit_id());
+    assert_eq!(shown(&mut app).0, Scope::Level);
+    let texts = |app: &App, project: Option<&str>| -> Vec<String> {
+        app.shown_breadcrumb(project).into_iter().map(|c| c.text).collect()
+    };
+    // Level: its button names the level, so only the project is left.
+    assert_eq!(texts(&app, Some("Pogo pack")), ["Pogo pack"]);
+    assert!(texts(&app, None).is_empty());
+    assert_eq!(app.shown_breadcrumb(Some("Pogo pack"))[0].to, None);
+    // Disc: the scope's name goes, the disc and the document stay.
+    app.dispatch(Action::OpenDoc(kit));
+    assert_eq!(shown(&mut app).0, Scope::Disc);
+    let title = app.doc_title(kit);
+    assert_eq!(texts(&app, Some("Pogo pack")), ["example", title.as_str()]);
+    // Project with no name: nothing repeats the button.
+    app.set_scope(Scope::Project);
+    assert!(texts(&app, None).is_empty());
+}

@@ -1913,6 +1913,60 @@ mod tests {
         assert_eq!(app.session.selected_volume(), None);
     }
 
+    /// docs/editor/studio-redesign.md, "The shell": the scope bar is the
+    /// five scopes in order and nothing else (no stray arrow button, no
+    /// breadcrumb that only says the scope again), and no hint row sits
+    /// under it while the scope has no tabs. Skipped without a wgpu
+    /// adapter.
+    #[test]
+    fn the_scope_bar_is_the_five_scopes_in_order_and_nothing_else() {
+        use crate::app::shell::Scope;
+        let Some((_turn, mut h)) = headless() else { return };
+        let dir = crate::play::testing::Temp::new("scope-bar");
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
+        h.frames(&mut app, 4).unwrap();
+        let top = |h: &Headless| {
+            h.scene.windows.iter().find(|w| w.name.contains("##studio-bar")).map_or(0.0, |w| w.rect[1])
+        };
+        let bar = |h: &Headless| -> Vec<(f32, String)> {
+            let mut items: Vec<_> = h
+                .scene
+                .items
+                .iter()
+                .filter(|i| i.window == "##studio-bar" && i.rect[1] < top(h) + crate::theme::BAR)
+                .map(|i| (i.rect[0], i.label.clone()))
+                .collect();
+            items.sort_by(|a, b| a.0.total_cmp(&b.0));
+            items.into_iter().filter(|(_, l)| l.contains("###scope-")).collect()
+        };
+        let ids: Vec<String> = Scope::ALL.into_iter().map(|s| format!("###scope-{}", s.id())).collect();
+        let shown = bar(&h);
+        assert_eq!(shown.len(), 5, "{shown:?}");
+        for ((_, label), id) in shown.iter().zip(&ids) {
+            assert!(label.ends_with(id.as_str()), "{label} should end {id}");
+        }
+        // Every item in the bar's first row is a scope, the game link or
+        // a breadcrumb segment; none is the old arrow button.
+        assert!(
+            !h.scene.items.iter().any(|i| i.label.contains("###scope-levels")),
+            "a separate levels button is back"
+        );
+        // Nothing open, nothing to say twice: no breadcrumb and no tabs, so
+        // the bar is one row.
+        assert!(app.shown_breadcrumb(None).is_empty());
+        assert!(h.scene.items.iter().all(|i| i.window != "##studio-bar" || i.rect[1] < top(&h) + crate::theme::BAR));
+        // With a level open the Level button names it and is still one
+        // button of the five.
+        app.dispatch(Action::OpenSource(dir.map("example")));
+        app.set_scope(Scope::Level);
+        h.frames(&mut app, 4).unwrap();
+        let shown = bar(&h);
+        assert_eq!(shown.len(), 5, "{shown:?}");
+        assert!(shown[1].1.starts_with("Level: "), "{shown:?}");
+        assert!(shown[1].1.ends_with("###scope-level"), "{shown:?}");
+    }
+
     /// docs/editor/studio-redesign.md, "States": with nothing open, no
     /// panel of any scope is blank. Each panel on show draws the state
     /// `App::panel_state` gives it (what `shell.state` answers), and one

@@ -8,7 +8,6 @@
 
 use dear_imgui_rs::{StyleColor, Ui};
 
-use crate::app::shell::Scope;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 
@@ -18,26 +17,13 @@ fn label(app: &App, doc: Doc) -> String {
     format!("{}{mark}###doc-tab-{}", app.doc_title(doc), app.doc_id(doc))
 }
 
-/// What the strip says in a scope with no tab.
-fn empty_text(scope: Scope) -> &'static str {
-    match scope {
-        Scope::Project => "Pick a level to open it, or open a disc or a map (Cmd+O)",
-        Scope::Level => "No level open: pick one in Project",
-        Scope::Engine => "No engine document open: pick a game type, a playlist, a screen or a HUD",
-        Scope::Disc => "No tag open: double-click one in Tags",
-        Scope::Package => "No package open: pick one in the browser",
-    }
-}
-
 /// Draw the strip of the scope shown from the cursor, on one row `avail`
-/// points wide.
+/// points wide. The bar draws it only when the scope has tabs.
 pub(super) fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>, avail: f32) {
     let row = ui.cursor_pos()[1];
     let scope = app.scope();
     let docs: Vec<Doc> = app.scope_tabs(scope).map(|t| t.doc).collect();
     if docs.is_empty() {
-        ui.align_text_to_frame_padding();
-        theme::clipped_text(ui, empty_text(scope), theme::DIM, avail);
         return;
     }
     let style = ui.clone_style();

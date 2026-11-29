@@ -294,7 +294,9 @@ The window is made of panels that dock together:
   beside it shows the editor's messages and errors. Map's **Data and
   bytes** tab lives beside them.
 - **Status bar** (bottom) shows the latest message, a hint for the
-  control or viewport under the pointer, and the frame rate.
+  control or viewport under the pointer (or the disc read's progress
+  while one runs; the Browser does not repeat it), an icon whose tooltip
+  names the agent API's socket, and the frame rate.
 
 The **File** menu holds **Save**, **Export map...**, open, packages and quit.
 **Edit** holds **Command bar...**, **Quick open...**, **Undo**, **Redo**, **Duplicate**,

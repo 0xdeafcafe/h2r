@@ -558,12 +558,8 @@ impl App {
             }
         };
         match panel {
-            P::Browser => match self.workspace.progress() {
-                Some((fraction, step)) => {
-                    State::Loading(Loading::step(format!("Reading the disc: {step}")).fraction(fraction))
-                }
-                None => State::Ready,
-            },
+            // The disc read's progress is the status bar's alone.
+            P::Browser => State::Ready,
             P::Levels => {
                 if let Some(r) = self.new_map_running() {
                     State::Loading(Loading::step(format!("Building {}", r.title)))

@@ -129,15 +129,22 @@ Package have no right column and no Game):
   with their shortcuts, holds the Preview and Game submenus and **Reset
   layout**, which puts the shown scope's panels back. Help lists the
   shortcuts.
-- **The bar** (`ui/bar.rs`), two rows. First row: the **scope bar**
-  (`ui/scope.rs`), five buttons with the shown scope in the accent
-  colour; the Level button names the open level and its arrow lists the
-  source's levels. Beside it the **breadcrumb** (`App::breadcrumb`): the
+- **The bar** (`ui/bar.rs`), one row, or two when the scope shown has
+  tabs. First row: the **scope bar** (`ui/scope.rs`), five buttons that
+  read as tabs: the shown scope is filled in the accent colour, the
+  others are flat. The Level button names the open level and carries a
+  small chevron at its right end; the chevron, a right click, or a click
+  while Level is shown lists the source's levels. Beside it the
+  **breadcrumb** (`App::shown_breadcrumb`, from `App::breadcrumb`): the
   way down from the project (the edit target's name), the engine library
-  or the disc to the document in front. A segment goes up to its scope
-  or to its document's tab; the last is where the window is. At the
-  right end: the game link pill and its Play, Pause and Step controls.
-  Second row: the tabs of the scope shown (`ui/doc_tabs.rs`).
+  or the disc to the document in front, without the segments the buttons
+  already say (the scope's own name, `Project`, and in Level the open
+  level); with none left it is absent. A segment goes up to its scope or
+  to its document's tab; the last is where the window is. At the right
+  end: the game link pill and its Play, Pause and Step controls. Second
+  row, only when the scope has tabs: the tabs of the scope shown
+  (`ui/doc_tabs.rs`). A scope with none draws no hint row; the Levels
+  page carries the "Pick a level" line.
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
   the tools as well (`ui/toolbar.rs`):

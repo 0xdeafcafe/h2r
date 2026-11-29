@@ -455,7 +455,7 @@ impl Studio {
             self.asked = Some(asked);
         }
         drop(bar_span);
-        let reset = self.dockspace(ui);
+        let reset = self.dockspace(ui, bar::height(app));
         self.hint = None;
         let surface = app.surface();
         let panels = self.keys.panels(scope);
@@ -1184,7 +1184,7 @@ impl Studio {
     /// The dockspace host between the bar and the status bar: the dock
     /// tree of the scope shown, laid out as its default the first time it
     /// shows. Returns whether that layout was applied this frame.
-    fn dockspace(&mut self, ui: &Ui) -> bool {
+    fn dockspace(&mut self, ui: &Ui, bar_height: f32) -> bool {
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
         ui.set_next_window_viewport(vp.id());
@@ -1223,9 +1223,9 @@ impl Studio {
         let mut result = Ok(root);
         ui.window("##dock-host")
             .flags(flags)
-            .position([pos[0], pos[1] + bar::HEIGHT], Condition::Always)
+            .position([pos[0], pos[1] + bar_height], Condition::Always)
             .size(
-                [size[0], (size[1] - bar::HEIGHT - theme::STATUS_BAR).max(1.0)],
+                [size[0], (size[1] - bar_height - theme::STATUS_BAR).max(1.0)],
                 Condition::Always,
             )
             .build(|| {
@@ -1244,6 +1244,7 @@ impl Studio {
                     .dockspace()
                     .root_id(root)
                     .current_window(ui.content_region_avail())
+                    .flags(DockNodeFlags::NO_WINDOW_MENU_BUTTON)
                     .layout(layout, apply)
                     .build();
             });
@@ -1865,6 +1866,19 @@ impl Studio {
                     None => ("Ready".into(), theme::DIM),
                 };
                 theme::clipped_text(ui, &message, tone, message_end - 8.0);
+                // The agent API is one icon before the frame rate, with
+                // its socket in the tooltip.
+                let api_width = if app.agent_socket().is_some() {
+                    ui.calc_text_size(icon::ZAP)[0] + 16.0
+                } else {
+                    0.0
+                };
+                let hint_end = fps_start - api_width;
+                if let Some(socket) = app.agent_socket() {
+                    ui.set_cursor_screen_pos([x + hint_end + 8.0, y]);
+                    ui.text_colored(theme::DIM, icon::ZAP);
+                    ui.set_item_tooltip(format!("Agent API on {}", socket.display()));
+                }
                 let hint_start = message_end + 8.0;
                 // The workspace's extraction bar takes the hint's slot
                 // while it runs; the hint waits.
@@ -1875,19 +1889,19 @@ impl Studio {
                         app,
                         x + hint_start,
                         y,
-                        fps_start - hint_start - 8.0,
+                        hint_end - hint_start - 8.0,
                         line,
                     );
                 } else if let Some(hint) = &self.hint
-                    && fps_start - hint_start > 16.0
+                    && hint_end - hint_start > 16.0
                 {
                     ui.set_cursor_screen_pos([x + hint_start, y]);
-                    theme::clipped_text(ui, hint, theme::DIM, fps_start - hint_start - 8.0);
+                    theme::clipped_text(ui, hint, theme::DIM, hint_end - hint_start - 8.0);
                 }
                 ui.set_cursor_screen_pos([x + fps_start, y]);
                 ui.text_colored(theme::DIM, fps);
                 let draw = ui.get_window_draw_list();
-                for rule in [message_end, fps_start - 8.0] {
+                for rule in [message_end, hint_end - 8.0] {
                     let at = x + rule;
                     draw.add_line([at, y], [at, y + ui.text_line_height()], theme::RULE)
                         .build();

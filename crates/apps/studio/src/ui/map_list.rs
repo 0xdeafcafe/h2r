@@ -251,6 +251,7 @@ pub(super) fn source_grid(
                 let _title = ui.push_font(fonts.title);
                 ui.text("Choose a map");
             }
+            ui.text_disabled("Pick a level to open it, or open a disc or a map (Cmd+O)");
             let columns = (ui.content_region_avail()[0] / 208.0).floor().clamp(1.0, 5.0);
             for (i, group) in entries.chunk_by(|a, b| a.group == b.group && a.halo1 == b.halo1).enumerate() {
                 let name = group[0].group.label();
