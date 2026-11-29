@@ -3,14 +3,11 @@
 // maths with no three.js in it, so `bun test` covers it
 // (../test/track.test.ts).
 //
-// The lap: down the Nieuwe Herengracht and over the Amstel, the whole
-// Herengracht from its mouth to the Brouwersgracht, back south and east
-// along the Prinsengracht, north up the Amstel and the Rokin to the Dam,
-// down the Damrak, over Centraal Station, a turn above the IJ, and home
-// across the Oosterdok. The canal waypoints sit on the middle of the water
-// in ./water.ts (BGT, CC0).
+// From the IJ the camera descends across Centraal, turns southwest into the
+// canal belt, follows the Prinsengracht to the Amstel, then climbs back
+// to open water via the Oosterdok.
 
-/** Dam Square: the origin of the local frame and of the tiles (ReorientationPlugin). */
+/** Dam Square is the origin of the route and the bundled city geometry. */
 export const ORIGIN = { lat: 52.3731, lon: 4.8926 } as const;
 
 const RAD = Math.PI / 180;
@@ -40,71 +37,34 @@ export function toLatLon(e: number, n: number): { lat: number; lon: number } {
 /** A point the camera passes through: `h` metres above the street, at `v` metres a second, over `at`. */
 export interface Waypoint { lat: number; lon: number; h: number; v: number; at: string }
 
-// The lowest stretch is 58 m, above every canal house, and the track rises
-// before each tower beside it: the Westertoren (87 m) on the Prinsengracht,
-// the Munttoren, and Centraal Station's roof.
 export const ROUTE: readonly Waypoint[] = [
-  { lat: 52.36707, lon: 4.90665, h: 170, v: 30, at: "Nieuwe Herengracht" },
-  { lat: 52.36626, lon: 4.90376, h: 150, v: 30, at: "Nieuwe Herengracht" },
-  { lat: 52.36578, lon: 4.90141, h: 120, v: 28, at: "Amstel" },
-  { lat: 52.36526, lon: 4.89844, h: 85, v: 26, at: "Herengracht" },
-  { lat: 52.36476, lon: 4.89592, h: 62, v: 24, at: "Herengracht" },
-  { lat: 52.36512, lon: 4.89319, h: 58, v: 24, at: "Herengracht" },
-  { lat: 52.3655, lon: 4.8905, h: 58, v: 24, at: "Herengracht" },
-  { lat: 52.36653, lon: 4.88869, h: 58, v: 24, at: "Herengracht" },
-  { lat: 52.36748, lon: 4.88702, h: 60, v: 22, at: "Herengracht" },
-  { lat: 52.36897, lon: 4.88677, h: 58, v: 24, at: "Herengracht" },
-  { lat: 52.3704, lon: 4.88689, h: 58, v: 26, at: "Herengracht" },
-  { lat: 52.37175, lon: 4.88701, h: 58, v: 26, at: "Herengracht" },
-  { lat: 52.3731, lon: 4.88715, h: 58, v: 26, at: "Herengracht" },
-  { lat: 52.37434, lon: 4.88753, h: 60, v: 24, at: "Herengracht" },
-  { lat: 52.37576, lon: 4.88883, h: 60, v: 24, at: "Herengracht" },
-  { lat: 52.37678, lon: 4.88977, h: 62, v: 24, at: "Herengracht" },
-  { lat: 52.37793, lon: 4.89084, h: 66, v: 24, at: "Herengracht" },
-  { lat: 52.37887, lon: 4.89169, h: 75, v: 22, at: "Herengracht" },
-  { lat: 52.37971, lon: 4.88988, h: 90, v: 20, at: "Brouwersgracht" },
-  { lat: 52.3802, lon: 4.8882, h: 95, v: 20, at: "Brouwersgracht" },
-  { lat: 52.37887, lon: 4.88692, h: 88, v: 22, at: "Prinsengracht" },
-  { lat: 52.37758, lon: 4.88573, h: 80, v: 24, at: "Prinsengracht" },
-  { lat: 52.3762, lon: 4.88449, h: 88, v: 24, at: "Prinsengracht" },
-  { lat: 52.375, lon: 4.88336, h: 104, v: 24, at: "Prinsengracht" },
-  { lat: 52.37355, lon: 4.88303, h: 92, v: 24, at: "Prinsengracht" },
-  { lat: 52.37175, lon: 4.88285, h: 68, v: 26, at: "Prinsengracht" },
-  { lat: 52.3704, lon: 4.88279, h: 60, v: 26, at: "Prinsengracht" },
-  { lat: 52.3686, lon: 4.88257, h: 60, v: 26, at: "Prinsengracht" },
-  { lat: 52.36692, lon: 4.88242, h: 62, v: 24, at: "Prinsengracht" },
-  { lat: 52.36533, lon: 4.88404, h: 60, v: 24, at: "Prinsengracht" },
-  { lat: 52.36397, lon: 4.88607, h: 60, v: 26, at: "Prinsengracht" },
-  { lat: 52.36271, lon: 4.88797, h: 60, v: 26, at: "Prinsengracht" },
-  { lat: 52.36215, lon: 4.89188, h: 60, v: 26, at: "Prinsengracht" },
-  { lat: 52.36161, lon: 4.89598, h: 60, v: 26, at: "Prinsengracht" },
-  { lat: 52.36223, lon: 4.89965, h: 64, v: 24, at: "Prinsengracht" },
-  { lat: 52.36277, lon: 4.90214, h: 76, v: 20, at: "Amstel" },
-  { lat: 52.36402, lon: 4.90236, h: 84, v: 22, at: "Amstel" },
-  { lat: 52.36555, lon: 4.90126, h: 80, v: 26, at: "Amstel" },
-  { lat: 52.36706, lon: 4.8996, h: 72, v: 26, at: "Amstel" },
-  { lat: 52.36736, lon: 4.89627, h: 70, v: 24, at: "Amstel" },
-  { lat: 52.36735, lon: 4.89407, h: 76, v: 20, at: "Muntplein" },
-  { lat: 52.36824, lon: 4.89303, h: 72, v: 22, at: "Rokin" },
-  { lat: 52.36995, lon: 4.89238, h: 76, v: 24, at: "Rokin" },
-  { lat: 52.37175, lon: 4.89245, h: 78, v: 24, at: "Rokin" },
-  { lat: 52.37328, lon: 4.89275, h: 82, v: 22, at: "Dam" },
-  { lat: 52.37463, lon: 4.89451, h: 76, v: 24, at: "Damrak" },
-  { lat: 52.3758, lon: 4.89656, h: 72, v: 24, at: "Damrak" },
-  { lat: 52.37607, lon: 4.89789, h: 72, v: 24, at: "Damrak" },
-  { lat: 52.37741, lon: 4.89921, h: 86, v: 24, at: "Damrak" },
-  { lat: 52.3793, lon: 4.90024, h: 106, v: 26, at: "Centraal Station" },
-  { lat: 52.38119, lon: 4.9006, h: 108, v: 32, at: "IJ" },
-  { lat: 52.382, lon: 4.90273, h: 102, v: 40, at: "IJ" },
-  { lat: 52.38119, lon: 4.90552, h: 98, v: 44, at: "IJ" },
-  { lat: 52.38011, lon: 4.90802, h: 96, v: 42, at: "IJ" },
-  { lat: 52.37849, lon: 4.90912, h: 96, v: 36, at: "IJ" },
-  { lat: 52.37669, lon: 4.90853, h: 96, v: 32, at: "Oosterdok" },
-  { lat: 52.37481, lon: 4.90728, h: 90, v: 30, at: "Oosterdok" },
-  { lat: 52.37256, lon: 4.90626, h: 94, v: 28, at: "Oosterdok" },
-  { lat: 52.37103, lon: 4.90846, h: 118, v: 26, at: "Oosterdok" },
-  { lat: 52.36951, lon: 4.91007, h: 150, v: 26, at: "Nieuwe Herengracht" },
-  { lat: 52.3682, lon: 4.90905, h: 172, v: 28, at: "Nieuwe Herengracht" },
+  { lat: 52.3853, lon: 4.9025, h: 226, v: 32, at: "IJ" },
+  { lat: 52.3824, lon: 4.9013, h: 175, v: 30, at: "IJ" },
+  { lat: 52.3792, lon: 4.9001, h: 117, v: 28, at: "Centraal Station" },
+  { lat: 52.3773, lon: 4.8977, h: 98, v: 26, at: "Stationsplein" },
+  { lat: 52.3758, lon: 4.8940, h: 88, v: 25, at: "Nieuwezijds Voorburgwal" },
+  { lat: 52.3733, lon: 4.8896, h: 78, v: 23, at: "Singel" },
+  // Follow the northern three of the Nine Streets, west to the Prinsengracht.
+  { lat: 52.372226, lon: 4.887750, h: 66, v: 18, at: "Gasthuismolensteeg" },
+  { lat: 52.372313, lon: 4.885992, h: 58, v: 16, at: "De Negen Straatjes" },
+  { lat: 52.372385, lon: 4.883886, h: 55, v: 16, at: "Reestraat" },
+  { lat: 52.37218, lon: 4.88294, h: 55, v: 17, at: "Prinsengracht" },
+  { lat: 52.37025, lon: 4.88267, h: 56, v: 21, at: "Prinsengracht" },
+  { lat: 52.3681, lon: 4.8826, h: 60, v: 23, at: "Prinsengracht" },
+  { lat: 52.3667, lon: 4.8827, h: 60, v: 24, at: "Prinsengracht" },
+  { lat: 52.36533, lon: 4.88404, h: 64, v: 24, at: "Prinsengracht" },
+  { lat: 52.36271, lon: 4.88797, h: 69, v: 25, at: "Prinsengracht" },
+  { lat: 52.36161, lon: 4.89598, h: 70, v: 26, at: "Prinsengracht" },
+  { lat: 52.36223, lon: 4.89965, h: 67, v: 24, at: "Prinsengracht" },
+  { lat: 52.3631, lon: 4.9021, h: 65, v: 22, at: "Amstel" },
+  { lat: 52.3644, lon: 4.9020, h: 62, v: 23, at: "Magere Brug" },
+  { lat: 52.3665, lon: 4.9004, h: 73, v: 25, at: "Amstel" },
+  { lat: 52.3694, lon: 4.8998, h: 90, v: 26, at: "Amstel" },
+  { lat: 52.3730, lon: 4.9032, h: 111, v: 28, at: "Nieuwmarkt" },
+  { lat: 52.3766, lon: 4.9085, h: 135, v: 31, at: "Oosterdok" },
+  { lat: 52.3810, lon: 4.9125, h: 168, v: 34, at: "IJ" },
+  { lat: 52.3864, lon: 4.9110, h: 201, v: 35, at: "IJ" },
+  { lat: 52.3880, lon: 4.9061, h: 235, v: 34, at: "IJ" },
 ];
 
 /** A position: metres east and north of Dam Square, `h` metres above the street. */
@@ -215,7 +175,13 @@ export function buildTrack(route: readonly Waypoint[] = ROUTE, per = 24): Track 
     // Look further ahead from higher up, at a point well below the track,
     // so the camera tips down at the water in front of it.
     const ahead = point(s + 80 + 1.2 * here.h);
-    const look = { e: ahead.e, n: ahead.n, h: ahead.h * 0.3 };
+    // At IJ altitude, frame the skyline across the river. Down in the
+    // canals the steeper sightline keeps the banks and bridges in view.
+    const skyline = ease(Math.max(0, Math.min(1, (here.h - 110) / 100)));
+    const reach = Math.hypot(ahead.e - here.e, ahead.n - here.n);
+    const canalHeight = ahead.h * 0.3;
+    const look = { e: ahead.e, n: ahead.n,
+      h: canalHeight + skyline * (here.h - 0.22 * reach - canalHeight) };
 
     // Bank by the turn's sideways pull, v^2 / r, over 60 m of track.
     let turn = heading(s + 30) - heading(s - 30);

@@ -16,18 +16,17 @@ parser.add_argument("url", help="URL of the local play/ preview")
 args = parser.parse_args()
 with sync_playwright() as driver:
     browser = driver.chromium.launch(channel="chrome")
-    for name, width, height in [("amstel", 1280, 720), ("amstel-portrait", 390, 844)]:
+    for name, width, height in [("centraal", 1280, 720), ("centraal-portrait", 390, 844)]:
         page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
         page.goto(args.url)
         page.locator("canvas.ready").wait_for()
-        page.wait_for_function("""() => performance.getEntriesByType('resource').filter(entry =>
-            entry.name.includes('pdok.nl') && /[.](glb|b3dm)([?]|$)/.test(entry.name)).length >= 8""")
         page.add_style_tag(content="""
             .land > :not(canvas) { visibility: hidden !important; }
             .land-city { filter: none; }
         """)
-        # Give decoded building tiles time to finish the renderer's 700 ms fade.
-        page.wait_for_timeout(1500)
+        # Capture the opaque live canvas, independent of the still beneath it.
+        page.locator("canvas").evaluate("el => el.getAnimations().map(a => a.finish())")
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         frame = Image.open(BytesIO(page.screenshot()))
         frame.save(Path(__file__).resolve().parents[1] / f"docs/images/web-menu/{name}.webp",
                    format="WEBP", quality=79, method=6)
