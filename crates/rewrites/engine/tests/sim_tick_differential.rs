@@ -623,29 +623,28 @@ mod players {
         Leaf(after::SLOT_STEP, "a", 0, 0),
     ];
 
-    pub const BEFORE: [Leaf; 22] = [
-        Leaf(before::PROLOGUE, "c", 0, 0),
+    /// The engine virtual `+0x18` the prologue calls, seeded in the
+    /// engine's vtable.
+    pub const PRESENCE: u32 = 0x0001_0040;
+
+    pub const BEFORE: [Leaf; 17] = [
         Leaf(before::SPAWN_OK, "a", 0, 0),
         Leaf(before::RESPAWN_A, "a", 0, 0),
         Leaf(before::SPAWN_AT, "", 1, 4),
         Leaf(before::SPAWN_DONE, "", 0, 0),
-        Leaf(before::SEAT_A, "", 0, 0),
-        Leaf(before::SEAT_B, "", 0, 0),
-        Leaf(before::SEAT_C, "", 0, 0),
-        Leaf(before::TAIL, "", 0, 0),
-        Leaf(before::ENTRY_OK, "c", 0, 0),
         Leaf(before::DISPLAY_TEST, "", 0, 0),
-        Leaf(before::REBUILD, "d", 0, 0),
-        Leaf(before::REPLY_A, "ac", 0, 0),
-        Leaf(before::REPLY_B, "a", 0, 4),
         Leaf(before::REPLY_C, "", 3, 12),
         Leaf(before::REPLY_D, "a", 2, 8),
         Leaf(before::NO_BODY, "i", 0, 0),
-        Leaf(before::POINTER, "a", 1, 4),
-        Leaf(before::DECIDE, "a", 0, 0),
-        Leaf(before::MARK, "a", 0, 0),
-        Leaf(before::CLIENT_MARK, "ac", 0, 0),
-        Leaf(before::LOCAL_MARK, "a", 0, 0),
+        Leaf(before::COOP_BLOCKER, "", 1, 4),
+        Leaf(before::COOP_AI_NEAR, "", 0, 0),
+        Leaf(before::COOP_PLACE, "bs", 1, 4),
+        Leaf(before::MESSAGE, "ac", 6, 24),
+        Leaf(before::EVENT_SEND, "d", 0, 0),
+        Leaf(before::EVENT_QUEUE, "i", 0, 0),
+        Leaf(before::PEER_FIND, "c", 1, 4),
+        Leaf(before::PEER_DROP, "ad", 0, 0),
+        Leaf(PRESENCE, "c", 1, 4),
     ];
 
     const DEAD: std::ops::Range<u32> = (STACK - 0x1000)..(STACK + 4);
@@ -907,6 +906,74 @@ mod players {
         assert!(calls > 1000, "the cases called the leaves: {calls} calls in {cases} cases");
     }
 
+    /// What `players_before`'s Rust callees read past [`world`]: the
+    /// engine's vtable, the network and its machines, the co-op respawn
+    /// state, the local users, the spectate and mark state.
+    fn before_world(mem: &mut FlatMemory, r: &mut Rng, n: u32) {
+        const P: u32 = 0x0060_1000;
+        let w = |mem: &mut FlatMemory, at: u32, v: u32| put(mem, at, &v.to_le_bytes());
+        let (engine, net, base, rows) = (0x0064_7000, 0x0064_8000, 0x0064_9000, 0x0064_c000);
+        let engine_at = r.pick(&[0, engine]);
+        w(mem, 0x0055_e4d0, engine_at);
+        w(mem, engine, engine + 0x100);
+        w(mem, engine + 0x100 + before::PRESENCE_VIRTUAL, PRESENCE);
+        // The network: networked or not, its state, the local id, a slot.
+        put(mem, 0x004c_f770, &[r.next() as u8 & 1]);
+        w(mem, 0x004c_f77c, net);
+        w(mem, net + 8, r.pick(&[0, 1, 4]));
+        w(mem, net + 4, base);
+        w(mem, base + 0x20a4, rows);
+        put(mem, rows + 0x77 * 8 + 0x44, &[r.pick(&[0u8, 4])]);
+        put(mem, net + 0xd, &[r.pick(&[0u8, 1]); 6]);
+        let slot = net + 0x100;
+        w(mem, net + 0x40 + 4 * (r.next() % 15), r.pick(&[0, slot]));
+        put(mem, slot + 2, &[r.pick(&[2u8, 3, 4])]);
+        put(mem, slot + 0x78, &[r.next() as u8]);
+        // The co-op respawn and the pause.
+        put(mem, 0x0063_3000 + 0x9e, &[r.next() as u8 & 1]);
+        put(mem, 0x0063_3000 + 0x9f, &[r.next() as u8 & 1]);
+        w(mem, 0x0063_3000 + 0xa0, r.pick(&[0, 0, 1, 5]));
+        put(mem, 0x0063_4000 + 5, &[r.next() as u8 & 1]);
+        put(mem, 0x0063_0000 + 0x1121, &[r.next() as u8 & 1]);
+        put(mem, 0x0063_0000 + 0x134, &[r.next() as u8 & 1]);
+        put(mem, 0x0063_0000 + 0x132, &r.pick(&[0u16, 3]).to_le_bytes());
+        put(mem, 0x004f_55e7, &[r.pick(&[0u8, 0, 1])]);
+        // The object header the typed lookup reads, and the bipeds.
+        w(mem, 0x0061_0000 + 0x38, 4);
+        w(mem, 0x0061_0000 + 0x24, 12);
+        for k in 0..4u32 {
+            let o = OBJECTS_AT + 0x400 * k;
+            put(mem, 0x0061_1000 + 12 * k + 3, &[r.pick(&[0u8, 0, 1])]);
+            put(mem, o + 0xc1, &[r.next() as u8 & 1]);
+            put(mem, o + 0x348, &[r.next() as u8 & 1]);
+            put(mem, o + 0x399, &[r.next() as u8 & 0x1f]);
+            put(mem, o + 0x3dc, &[r.pick(&[1u8, 2, 3])]);
+            put(mem, o + 0x34c, &[r.next() as u8 & 1]);
+            put(mem, o + 0x1fc, &r.pick(&[0xffffu16, 0]).to_le_bytes());
+            put(mem, o + 0x216, &[r.pick(&[0u8, 1])]);
+            w(mem, o + 0x30, r.next());
+        }
+        // The local users, the marks and the kernel tick.
+        w(mem, 0x0051_e9c0, 0x0064_d000);
+        w(mem, 0x0051_0a10, r.next() % 4);
+        w(mem, 0x004c_f758, 2);
+        w(mem, 0x0041_1690, 0x0064_7f00);
+        w(mem, 0x0064_7f00, r.next());
+        w(mem, 0x004c_f780, 0x0064_7e00);
+        w(mem, 0x0064_7e0c, 0x0064_7d00);
+        for i in 0..n {
+            let a = P + 0x21c * i;
+            w(mem, a + 0x1b0, r.pick(&[u32::MAX, 0x7000_0000, 0x7001_0001, 0x7002_0002]));
+            put(mem, a + 0xc4, &[r.next() as u8 & 1]);
+            put(mem, a + 0xc0, &[r.next() as u8]);
+            w(mem, a + 0x190, r.pick(&[0, 1000]));
+            w(mem, a + 0x24, r.pick(&[u32::MAX, 0]));
+            w(mem, a + 0x38, r.next());
+            put(mem, a + 0x3c, &[r.next() as u8]);
+            put(mem, a + 0x14, &[r.pick(&[0u8, 1]); 6]);
+        }
+    }
+
     #[test]
     fn players_before_matches_lifted() {
         let Some(ram) = image_ram() else { return };
@@ -922,7 +989,14 @@ mod players {
                 let e = RECORD + 0xc + 0x5c * i;
                 put(&mut mem, e + 0x1c, &[r.next() as u8]);
                 put(&mut mem, e + 0x1d, &[r.next() as u8]);
+                put(&mut mem, e, &r.next().to_le_bytes());
+                put(&mut mem, e + 0x50, &r.pick(&[0.0f32, 0.0, 0.5, f32::NAN]).to_bits().to_le_bytes());
+                put(&mut mem, e + 0x20, &[r.pick(&[0xffu8, 0xff, 1, 4])]);
+                put(&mut mem, e + 0x28, &r.pick(&[0u16, 0, 3, 9]).to_le_bytes());
+                put(&mut mem, e + 0x2c, &r.pick(&[u32::MAX, 2]).to_le_bytes());
+                put(&mut mem, e + 0x34, &r.pick(&[u32::MAX, 2]).to_le_bytes());
             }
+            before_world(&mut mem, &mut r, n);
             let seed = r.next();
             let why = format!("case {case}: {n} players, machine {machine}, mode {mode}, seed {seed:#x}");
             calls += compare(

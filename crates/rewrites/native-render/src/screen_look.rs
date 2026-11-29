@@ -230,14 +230,19 @@ pub enum EngineTexture {
     /// `tags::material` resolves to its bitmap (`PROPERTY_BITMAP_TEXTURE`);
     /// 27: target `0x10` or another by `[0x00485a76]`).
     Dynamic,
-    /// A null jump-table entry (7, 11) or past the table (0, above 27).
+    /// Past the table (0, above 27). The null entries (7, 11) are not
+    /// here: [`engine_texture`] panics on them by name.
     Invalid,
 }
 
-/// [`EngineTexture`] for `id`.
+/// [`EngineTexture`] for `id`. Entries 7 and 11 of the table at
+/// `0x00019b68` are zero (checked: the jump at `0x0001954c` would leave the
+/// function for address 0), so no retail shader names them and the
+/// lookup panics rather than answer.
 pub fn engine_texture(id: u8) -> EngineTexture {
     use EngineTexture::*;
     match id {
+        7 | 11 => panic!("engine texture {id} is a null entry of the jump table at 0x00019b68"),
         1 => Rasterizer(0xc),
         9 => Rasterizer(4),
         14 | 15 => Rasterizer(0x14),
@@ -257,6 +262,85 @@ pub fn engine_texture(id: u8) -> EngineTexture {
         10 | 12 => Light,
         16 | 18 | 26 | 27 => Dynamic,
         _ => Invalid,
+    }
+}
+
+/// The words the engine-texture switch (`0x00019530`) reads to choose
+/// what ids 10, 12, 18 and 27 bind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EngineWords {
+    /// `[0x004858c8]` (its low word) non-zero: a light's pass is drawing
+    /// (10, 12).
+    pub light_context: bool,
+    /// The fog byte `[0x00485a76]` (27).
+    pub fog: bool,
+    /// The byte `[0x00485607]` (18).
+    pub flag_485607: bool,
+    /// What `0x00025960` returns for 18: target `0x14` when it is live,
+    /// else `0x12` when it is, else none.
+    pub target_18: Option<u32>,
+}
+
+impl EngineWords {
+    /// A pass outside a light's: no light context, the fog byte and the
+    /// byte at `0x00485607` clear, neither target live. The state a
+    /// layer's load assumes ([`bound`] with it names the fallbacks).
+    pub const LAYER: Self = Self { light_context: false, fog: false, flag_485607: false, target_18: None };
+}
+
+/// What engine texture `id` binds for a draw, given the words the switch
+/// reads: [`engine_texture`] with the dynamic ids chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bound {
+    /// Image `image` of the rasterizer data's bitmap at `offset`
+    /// (`tags::material::RASTERIZER_*`).
+    Bitmap { offset: u32, image: u32 },
+    /// Render target `n`, as the frame graph's.
+    Target(u32),
+    /// The target the guest word at this address names (24, 25).
+    Slot(u32),
+    /// The view's bound colour (5), as a copy.
+    View,
+    /// Nothing (4).
+    Cleared,
+    /// The drawing light's texture (10, 12), the lights stage's.
+    Light,
+    /// The widget's global bitmap `[0x004e6978]`, image `[0x004e697c]`
+    /// (16), the HUD's.
+    Global,
+    /// The drawn shader's bitmap parameter (26), which `tags::material`
+    /// resolves to a bitmap before the draw.
+    ShaderBitmap,
+}
+
+/// [`Bound`] for `id` under `words`: the switch's cases (`0x00019553`
+/// for 10, `0x00019716` for 12, `0x000198bf` for 18, `0x00019ad5` for
+/// 27; the rest by [`engine_texture`]). An id past the table panics, as
+/// the null entries do.
+pub fn bound(id: u8, words: &EngineWords) -> Bound {
+    use EngineTexture as E;
+    let default = Bound::Bitmap { offset: tags::material::RASTERIZER_DEFAULT, image: 0 };
+    match engine_texture(id) {
+        E::Rasterizer(offset) => Bound::Bitmap { offset, image: u32::from(id == 15) },
+        E::Target(t) => Bound::Target(t),
+        E::View => Bound::View,
+        E::Slot(address) => Bound::Slot(address),
+        E::Cleared => Bound::Cleared,
+        E::Light if words.light_context => Bound::Light,
+        // `0x000196d3` leaves ECX at the 1 `0x00019538` loaded: image 1.
+        E::Light if id == 10 => Bound::Bitmap { offset: tags::material::RASTERIZER_DEFAULT, image: 1 },
+        E::Light => Bound::Bitmap { offset: tags::material::RASTERIZER_ATTENUATION, image: 0 },
+        E::Dynamic => match id {
+            16 => Bound::Global,
+            26 => Bound::ShaderBitmap,
+            18 => match words.target_18.filter(|_| !words.flag_485607) {
+                Some(t) => Bound::Target(t),
+                None => default,
+            },
+            _ if words.fog => Bound::Target(0x10),
+            _ => default,
+        },
+        E::Invalid => panic!("engine texture {id} is past the jump table at 0x00019b68"),
     }
 }
 
@@ -750,9 +834,58 @@ mod tests {
         assert_eq!(engine_texture(24), EngineTexture::Slot(0x0048_5a78));
         assert_eq!(engine_texture(25), EngineTexture::Slot(0x0048_5a7c));
         assert_eq!(engine_texture(1), EngineTexture::Rasterizer(0xc));
-        for id in [0, 7, 11, 28, 255] {
+        for id in [0, 28, 255] {
             assert_eq!(engine_texture(id), EngineTexture::Invalid, "{id}");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "engine texture 7 is a null entry")]
+    fn engine_texture_7_is_a_named_panic() {
+        engine_texture(7);
+    }
+
+    #[test]
+    #[should_panic(expected = "engine texture 11 is a null entry")]
+    fn engine_texture_11_is_a_named_panic() {
+        engine_texture(11);
+    }
+
+    /// Every id of the table, in and out of a light's pass.
+    #[test]
+    fn every_engine_texture_has_a_binding() {
+        use tags::material::{RASTERIZER_ATTENUATION as ATT, RASTERIZER_DEFAULT as DEF};
+        let layer = EngineWords::LAYER;
+        let light = EngineWords { light_context: true, ..layer };
+        let bitmap = |offset, image| Bound::Bitmap { offset, image };
+        for id in (1..=27u8).filter(|id| ![7, 11].contains(id)) {
+            let _ = bound(id, &layer);
+            let _ = bound(id, &light);
+        }
+        assert_eq!(bound(1, &layer), bitmap(0xc, 0));
+        assert_eq!(bound(9, &layer), bitmap(ATT, 0));
+        assert_eq!(bound(14, &layer), bitmap(0x14, 0));
+        assert_eq!(bound(15, &layer), bitmap(0x14, 1));
+        assert_eq!(bound(4, &layer), Bound::Cleared);
+        assert_eq!(bound(5, &layer), Bound::View);
+        assert_eq!(bound(20, &layer), Bound::Target(0x16));
+        assert_eq!(bound(24, &layer), Bound::Slot(0x0048_5a78));
+        assert_eq!(bound(25, &layer), Bound::Slot(0x0048_5a7c));
+        assert_eq!(bound(16, &layer), Bound::Global);
+        assert_eq!(bound(26, &layer), Bound::ShaderBitmap);
+        // 10 and 12 are the light's in its passes, the rasterizer's out of
+        // them.
+        assert_eq!((bound(10, &light), bound(12, &light)), (Bound::Light, Bound::Light));
+        assert_eq!(bound(10, &layer), bitmap(DEF, 1));
+        assert_eq!(bound(12, &layer), bitmap(ATT, 0));
+        // 18: target `0x14` or `0x12` when live and the byte is clear.
+        assert_eq!(bound(18, &layer), bitmap(DEF, 0));
+        let live = EngineWords { target_18: Some(0x14), ..layer };
+        assert_eq!(bound(18, &live), Bound::Target(0x14));
+        assert_eq!(bound(18, &EngineWords { flag_485607: true, ..live }), bitmap(DEF, 0));
+        // 27: target `0x10` under the fog byte.
+        assert_eq!(bound(27, &layer), bitmap(DEF, 0));
+        assert_eq!(bound(27, &EngineWords { fog: true, ..layer }), Bound::Target(0x10));
     }
 
     /// A blend colour whose alpha the engine drives from the instance's

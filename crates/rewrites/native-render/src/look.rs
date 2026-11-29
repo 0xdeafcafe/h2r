@@ -395,7 +395,12 @@ fn look_with_engine(
             Some(TextureSource::Engine(id @ (14 | 15))) => Stage::Bitmap {
                 bitmap: rasterizer.ok_or(Refusal::EngineTexture(id))?, image: rasterizer_image(id),
             },
-            Some(TextureSource::Engine(id)) => return Err(Refusal::EngineTexture(id)),
+            // The other ids are the layer path's to supply
+            // ([`crate::screen_look::bound`]); a null table entry panics.
+            Some(TextureSource::Engine(id)) => {
+                let _ = crate::screen_look::engine_texture(id);
+                return Err(Refusal::EngineTexture(id));
+            }
             Some(TextureSource::UnsetSlot(s)) => return Err(Refusal::UnsetSlot(s)),
             Some(TextureSource::Default) => return Err(Refusal::DefaultTexture),
         };

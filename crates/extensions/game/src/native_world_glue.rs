@@ -237,8 +237,53 @@ pub fn ready_or_pending(
         let bsp = mem.u32(render_bridge::native_world::ACTIVE_BSP).ok();
         panic!("one_frame: {stage}: {why} (active BSP {bsp:x?})");
     }
-    render_bridge::frame_wait::hold("world");
+    // The map load has the world in (`render_bridge::map_load`): after it
+    // this stops by name.
+    render_bridge::map_load::not_resident(
+        "world",
+        format_args!("the active BSP's world for {stage}"),
+    );
     None
+}
+
+/// Where the active BSP's world is for the map load: in once it is the
+/// current world and its worker has published every stage it had
+/// (`MapState::loaded`); loading while that load runs or is published but
+/// not complete. With none in flight, none current and none started (no
+/// active BSP), the map load has no world to wait for, and a world stage
+/// that draws then stops by name ([`ready_or_pending`]).
+fn world_poll(current: bool, loaded: bool, in_flight: bool) -> render_bridge::map_load::Poll {
+    use render_bridge::map_load::Poll;
+    match (current, loaded, in_flight) {
+        (true, true, _) => Poll::Resident,
+        (true, false, _) | (false, _, true) => Poll::Loading,
+        (false, _, false) => Poll::Idle,
+    }
+}
+
+/// The active BSP's world is part of the map load (`render_bridge::map_load`):
+/// the poll publishes what the worker finished ([`Host::begin_frame`]) and
+/// starts the load (`native_world::load_active_bsp`), as the frame's start
+/// does.
+impl render_bridge::map_load::Set for Glue {
+    fn name(&self) -> &'static str {
+        "world"
+    }
+
+    fn poll(&self, mem: &dyn GuestMemory) -> render_bridge::map_load::Poll {
+        if !render_bridge::native_world::on(&self.switches) {
+            return render_bridge::map_load::Poll::Idle;
+        }
+        // In the frame start's order (`native_map_work`'s `native_bsp_publish`).
+        Host::begin_frame(self);
+        render_bridge::native_world::load_active_bsp(mem);
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        world_poll(
+            current_ready(&state, mem).is_some(),
+            state.loaded(),
+            state.in_flight(),
+        )
+    }
 }
 
 /// Whether a draw with no current world waits for one: the active BSP's
@@ -801,12 +846,14 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
 pub fn install() {
     let state: State = Arc::default();
     let switches = hooks::Switches::from_env().unwrap_or_default();
-    render_bridge::native_world::set_host(Arc::new(Glue {
+    let glue = Arc::new(Glue {
         state: Arc::clone(&state),
         relight_requested: native_render::lighting::lighting().is_ok_and(native_render::lighting::Lighting::is_relight),
         switches,
         refreshing: Arc::default(),
-    }));
+    });
+    render_bridge::native_world::set_host(Arc::clone(&glue) as Arc<dyn Host>);
+    render_bridge::map_load::register(glue);
     crate::native_fog_glue::install(Arc::clone(&state));
     crate::native_water_glue::install(Arc::clone(&state));
     crate::native_ocean_glue::install(Arc::clone(&state));
@@ -1741,6 +1788,26 @@ pub fn light_image<R: std::io::Read + std::io::Seek>(
 mod tests {
     use super::*;
     use native_render::world::{Owner, PartInput, Placement, SectionInput, WorldBuilder};
+
+    /// The map load waits for the world until it is current with every
+    /// stage its worker had in; a BSP whose load never started (no active
+    /// BSP) is not waited for.
+    #[test]
+    fn the_map_load_waits_for_the_whole_world() {
+        use render_bridge::map_load::Poll;
+        assert_eq!(world_poll(true, true, false), Poll::Resident);
+        assert_eq!(
+            world_poll(true, false, false),
+            Poll::Loading,
+            "world in, stages still publishing"
+        );
+        assert_eq!(
+            world_poll(false, false, true),
+            Poll::Loading,
+            "load in flight"
+        );
+        assert_eq!(world_poll(false, false, false), Poll::Idle);
+    }
 
     #[test]
     fn the_display_flood_selects_only_resident_parts_inside_its_frustum() {
