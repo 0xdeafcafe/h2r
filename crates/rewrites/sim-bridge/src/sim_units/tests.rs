@@ -748,7 +748,7 @@ fn g_ptr(g: &Guest) -> u32 {
 /// caller's (the 05b_deltatowers fault read through `0x440af4`).
 #[test]
 fn the_light_state_callout_holds_the_unit_in_esi() {
-    let call = light_state_call(Datum::from_raw(0xe3c8_0159), 5, 0x0061_0400);
+    let call = light_state_call(Datum(0xe3c8_0159), 5, 0x0061_0400);
     assert_eq!(
         (call.target, call.eax, call.esi, call.edi),
         (0x000c_5890, Some(5), Some(0xe3c8_0159), Some(0x0061_0400))

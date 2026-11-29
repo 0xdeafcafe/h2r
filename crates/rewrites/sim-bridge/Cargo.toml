@@ -49,6 +49,7 @@ lifted = { path = "../../runtime/lifted" }
 hs = { workspace = true, features = ["fixture"] }
 ir.workspace = true
 xiso.workspace = true
+sim-objects = { workspace = true, features = ["synth"] }
 
 [lints]
 workspace = true
