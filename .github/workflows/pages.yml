@@ -20,6 +20,11 @@ on:
       - crates/platform/frame-types/**
       - crates/recompiler/simd/**
       - crates/recompiler/x87/**
+      # The web editor's field registry and what it pulls in
+      # (docs/editor/web-editor.md).
+      - crates/formats/tags/**
+      - crates/formats/content/**
+      - crates/formats/host-dirs/**
       - web/src/styles/theme.css
       - web/src/assets/fonts/**
       - .github/workflows/pages.yml

@@ -10,9 +10,10 @@ let worker: Worker | null = null;
 let seq = 0;
 const waiting = new Map<number, { ok: (v: unknown) => void; err: (e: Error) => void }>();
 
-type Ask = Request extends infer R ? (R extends unknown ? Omit<R, "id" | "wasm"> : never) : never;
+export type Ask = Request extends infer R ? (R extends unknown ? Omit<R, "id" | "wasm"> : never) : never;
 
-function ask<T>(q: Ask): Promise<T> {
+/** One request to the worker; its `ok` answer, or its error thrown. */
+export function ask<T>(q: Ask): Promise<T> {
   if (!worker) {
     worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (ev: MessageEvent<Reply>) => {
@@ -30,10 +31,17 @@ function ask<T>(q: Ask): Promise<T> {
   });
 }
 
-/** An opened disc: its report, and how to list one map's tags. */
+/** Where the worker holds a map: a loose map's handle, or a disc image's and the map's path in it. */
+export interface Where {
+  handle: number;
+  inside?: string;
+}
+
+/** An opened disc: its report, how to list one map's tags, and where each map is held. */
 export interface Opened {
   report: DiscReport;
   tags(map: MapReport): Promise<TagRow[]>;
+  where(map: MapReport): Where;
 }
 
 type Held<R> = { handle: number; report: R };
@@ -70,6 +78,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     return {
       report: { source: "iso", partition_offset: l.partition_offset, files: l.files, xbe: l.xbe, maps, problems },
       tags: (m) => ask<TagRow[]>({ op: "tags", handle, inside: m.path }),
+      where: (m) => ({ handle, inside: m.path }),
     };
   }
   const problems: Problem[] = [];
@@ -98,5 +107,6 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
   return {
     report: { source: "folder", partition_offset: 0, files: files.length, xbe, maps, problems },
     tags: (m) => ask<TagRow[]>({ op: "tags", handle: handles.get(m.path)! }),
+    where: (m) => ({ handle: handles.get(m.path)! }),
   };
 }

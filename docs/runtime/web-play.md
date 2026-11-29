@@ -69,7 +69,7 @@ Imports, module `h2w`: `read_at(handle, offset, ptr, len) -> copied` and
 | The Rust module | `cd play && bun run wasm` (needs `rustup target add wasm32-unknown-unknown`); writes `play/public/h2-web.wasm` |
 | Dev server | `bun run dev`, http://localhost:5175 |
 | Tests | `bun test`, `bun run typecheck`; `cargo xtask test -p h2-web` |
-| Deploy | `.github/workflows/pages.yml` on a push to master that touches `play/`, `h2-web` or the three format crates |
+| Deploy | `.github/workflows/pages.yml` on a push to master that touches `play/`, `h2-web` or the format crates it builds |
 
 `play/public/CNAME` names h2r.forbes.red. The forbes.red DNS zone needs
 `h2r CNAME 0xdeafcafe.github.io`, and the repository's Pages source set to
@@ -113,9 +113,9 @@ A wasm backend for the lifter, so the browser would lift the visitor's XBE
 itself, is not adopted: it would be retired with the lifter
 ([lifter not-adopted](../lifter/notes/not-adopted.md)).
 
-The editor (`h2-editor`, Dear ImGui on wgpu and winit) can follow the same
-path to h2r.forbes.red/editor once the formats and tags crates run on wasm32;
-its socket API and file access need browser stand-ins.
+The editor at h2r.forbes.red/editor is a second page of this site: a Solid
+UI over the `map` and `tags` crates in the same worker and module, driven by
+Studio's agent API methods. See [web-editor.md](../editor/web-editor.md).
 
 ## Not verified
 

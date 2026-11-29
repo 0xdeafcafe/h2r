@@ -18,6 +18,13 @@ interface Exports {
   h2w_inspect_xbe(handle: number, ptr: number, len: number): number;
   h2w_inspect_map(handle: number, ptr: number, len: number): number;
   h2w_map_tags(handle: number, ptr: number, len: number): number;
+  // The web editor (docs/editor/web-editor.md).
+  h2w_doc_open(handle: number, ptr: number, len: number): number;
+  h2w_doc_call(ptr: number, len: number): number;
+  h2w_doc_save(): number;
+  h2w_saved_ptr(): number;
+  h2w_saved_len(): number;
+  h2w_saved_free(): void;
 }
 
 const files = new Map<number, File>();
@@ -107,6 +114,20 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         files.clear();
         reply({ ok: null });
         break;
+      case "doc.open":
+        reply({ ok: call(m, (p, n) => m.h2w_doc_open(q.handle, p, n), q.inside ?? "") });
+        break;
+      case "doc.call":
+        reply({ ok: call(m, (p, n) => m.h2w_doc_call(p, n), JSON.stringify({ method: q.method, params: q.params ?? {} })) });
+        break;
+      case "doc.save": {
+        const info = call(m, () => m.h2w_doc_save()) as { bytes: number; name: string };
+        // A copy out of the module's memory, then the module's buffer is freed.
+        const bytes = new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len()).slice();
+        m.h2w_saved_free();
+        reply({ ok: { ...info, blob: new Blob([bytes], { type: "application/octet-stream" }) } });
+        break;
+      }
     }
   } catch (e) {
     reply({ error: (e as Error).message });
