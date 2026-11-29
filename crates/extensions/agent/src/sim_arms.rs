@@ -9,8 +9,9 @@
 //!   `checked` is their sum, and `answered` is 0;
 //! * `anim.manager` reports `differed` for `mismatched`, and no `anim`
 //!   arm declines (a decline panics in its hook);
-//! * the shadow ports (`effects`) count `skipped` for `declined` and
-//!   `answered` 0;
+//! * the effect ports (`effects`) count the calls they answered outside
+//!   their `supported` check for `declined` and `answered` 0; the
+//!   differential tests, not a run-time compare, check them;
 //! * `seats` has no switch and no guest arm: each seat body
 //!   (`sim.seats.<name>`) counts segments answered, and the `seats.aim`
 //!   and `seats.respawn` kernels calls answered (an unported path
@@ -31,34 +32,20 @@ use engine::sim_seats::respawn;
 use engine::sim_seats::leaf;
 use hooks::Switches;
 use hooks::switches::table::{self, Initial};
-use sim_bridge::shadow::{SHADOW, Shadow};
 use sim_effects::dispatch::Stats as EffectParts;
 
 /// Registers `sim.arms` on `agent`.
 pub fn install(agent: &Agent) {
     agent.add_game_method(method::ARMS, Access::Read, |_, _| {
         let switches = Switches::from_env().unwrap_or_default();
-        Ok(serde_json::to_value(read(&switches, &SHADOW)).expect("arms serialise"))
+        Ok(serde_json::to_value(read(&switches)).expect("arms serialise"))
     });
 }
 
-/// Every subsystem's arms from the process counters and `shadow`'s ports.
-fn read(switches: &Switches, shadow: &Shadow) -> SimArms {
-    let ports = shadow.status().ports;
-    let group = |name: &str| -> Vec<Arm> {
-        ports
-            .iter()
-            .filter(|p| p.group == name)
-            .map(|p| Arm {
-                name: p.name.to_owned(),
-                checked: p.checked,
-                matched: p.matched,
-                mismatched: p.mismatched,
-                answered: 0,
-                declined: p.skipped,
-            })
-            .collect()
-    };
+/// Every subsystem's arms from the process counters.
+fn read(switches: &Switches) -> SimArms {
+    let effect_ports: Vec<Arm> =
+        engine::sim_effects::ports().map(|p| Arm { name: p.point.name.to_owned(), ..Arm::default() }).collect();
     SimArms {
         subsystems: vec![
             checked_native("physics", physics_arms()),
@@ -76,7 +63,7 @@ fn read(switches: &Switches, shadow: &Shadow) -> SimArms {
                 arms.extend(leaf::Leaf::ALL.map(|l| leaf_wire(l, leaf::status(l))));
                 arms
             }),
-            subsystem(switches, "effects", with_outside(group(engine::sim_effects::GROUP), &sim_bridge::sim_effects::outside())),
+            subsystem(switches, "effects", with_outside(effect_ports, &sim_bridge::sim_effects::outside())),
             effects_parts(sim_bridge::sim_effects_parts::status()),
         ],
     }
@@ -301,14 +288,9 @@ mod tests {
         }
     }
 
-    fn registry() -> &'static Shadow {
-        Box::leak(Box::new(Shadow::new()))
-    }
-
     #[test]
     fn an_idle_process_reads_zeros_and_is_not_clean() {
-        let shadow = registry();
-        let r = read(&Switches::default(), shadow);
+        let r = read(&Switches::default());
         let names: Vec<_> = r.subsystems.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["physics", "objects", "anim", "collision", "seats", "effects", "effects-parts"]);
         for s in &r.subsystems {
@@ -336,7 +318,7 @@ mod tests {
 
     #[test]
     fn the_switch_reads_from_the_features() {
-        let r = read(&Switches::default(), registry());
+        let r = read(&Switches::default());
         assert!(r.subsystems[0].on, "physics");
         assert!(r.subsystems[3].on, "collision");
     }
