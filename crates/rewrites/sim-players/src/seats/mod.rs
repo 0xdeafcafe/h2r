@@ -4,6 +4,7 @@ pub mod action;
 pub mod aim;
 pub mod camera;
 pub mod camera_mode;
+pub mod command;
 pub mod control;
 pub mod crt;
 pub mod first_person;

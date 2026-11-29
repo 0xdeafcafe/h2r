@@ -12,6 +12,7 @@
 //! - `timer_time_matches_lifted`: `0x001d9430(timer)` against
 //!   [`sim_players::seats::first_person::PoseBlend::time`].
 //!
+<<<<<<< HEAD
 //! - `channel_event_matches_lifted`, `tag_event_matches_lifted` and
 //!   `state_event_matches_lifted`: the slot events `0x166992`, `0x16e5e0` and
 //!   `0x1776e0` ([`engine::players_phases::events`]) over seeded blocks,
@@ -19,6 +20,10 @@
 //!   stubbed on both sides (the stub answers from the case's seed); the call
 //!   sequence (target, the registers the port sets, the stack words) and
 //!   every byte of RAM below the dead stack must agree.
+=======
+//! - `command_validator_matches_lifted`: the camera command validator
+//!   `0x00172520` against [`sim_players::seats::command::validate`].
+>>>>>>> worktree-agent-aee4a41527666a7a0
 //!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
@@ -244,6 +249,7 @@ fn timer_time_matches_lifted() {
     }
 }
 
+<<<<<<< HEAD
 // The animation graph's clip resolution (`engine::graph_clips`) against
 // `1daea0`, `1dafc0`, `1dd630` and `1cb3b0`. The guest's preload `1dd9d0`
 // returns at once when `[510c20]` is 0, so the lifted side runs it whole; the
@@ -1128,3 +1134,81 @@ fn state_event_matches_lifted() {
     }
     assert!(started > 100 && deleted > 50, "{started} starts, {deleted} deletes");
 }
+=======
+/// `0x172520(eax = command)` against [`sim_players::seats::command::validate`]:
+/// the `0xac`-byte command after the validator, over a valid command and
+/// single and combined faults in every checked field.
+#[test]
+fn command_validator_matches_lifted() {
+    use guest_layout::memory::FlatMemory;
+    use sim_players::seats::command;
+
+    let Some(ram) = image_ram() else {
+        eprintln!("SKIPPED command_validator_matches_lifted: no XBE (set H2_XBE)");
+        return;
+    };
+    const COMMAND: u32 = 0x0078_2000;
+    let f = f32::to_bits;
+    let nan = f32::NAN.to_bits();
+    let inf = f32::INFINITY.to_bits();
+    // `(offset, bits)` faults applied to a valid command.
+    let faults: &[&[(u32, u32)]] = &[
+        &[],
+        &[(0x0, 0)],
+        &[(0x0, 0xffff_fffe)],
+        &[(0x2c, f(2.0))],
+        &[(0x2c, nan)],
+        &[(0x38, f(1.0)), (0x40, 0)],
+        &[(0x34, f(0.5))],
+        &[(0x4, f(1.0e30))],
+        &[(0x8, f(-1.0e30))],
+        &[(0xc, nan)],
+        &[(0x10, inf)],
+        &[(0x14, f(1.0e9))],
+        &[(0x18, f(-1.0e9))],
+        &[(0x44, inf)],
+        &[(0x48, nan)],
+        &[(0x24, f(-1.0))],
+        &[(0x24, f(1.0e9))],
+        &[(0x24, nan)],
+        &[(0x28, f(-5.0))],
+        &[(0x28, f(1.0e9))],
+        &[(0x28, nan)],
+        &[(0x88, f(-1.0))],
+        &[(0x88, nan)],
+        &[(0x88, f(1.0e9))],
+        &[(0x4, f(1.0e30)), (0x28, f(1.0e9)), (0x24, f(-1.0))],
+        &[(0x2c, nan), (0x44, inf), (0x14, nan), (0x30, 0xdead_beef)],
+        &[(0x2c, f(3.0)), (0x88, nan)],
+    ];
+    for (n, fault) in faults.iter().enumerate() {
+        let mut mem = ram.clone();
+        let mut command = [0u32; 0x2b];
+        command[0] = 1;
+        command[0x2c / 4] = f(1.0);
+        command[0x38 / 4 + 2] = f(1.0);
+        command[0x24 / 4] = f(1.0);
+        command[0x28 / 4] = f(1.0);
+        command[0x88 / 4] = f(0.5);
+        for &(offset, bits) in *fault {
+            command[offset as usize / 4] = bits;
+        }
+        for (i, word) in command.iter().enumerate() {
+            put(&mut mem, COMMAND + 4 * i as u32, &word.to_le_bytes());
+        }
+        let mut native = FlatMemory {
+            base: 0,
+            bytes: mem.bytes.clone(),
+        };
+        command::validate(&mut native, COMMAND).unwrap();
+        lifted_call(command::VALIDATE, &mut mem, &[], |cpu| cpu.gpr[0] = COMMAND);
+        let at = COMMAND as usize;
+        let len = command::BYTES as usize;
+        assert_eq!(
+            native.bytes[at..at + len],
+            mem.bytes[at..at + len],
+            "fault set {n}: {fault:x?}"
+        );
+    }
+}
+>>>>>>> worktree-agent-aee4a41527666a7a0

@@ -7,13 +7,11 @@
 //!
 //! | Callee | Registers in | Out |
 //! |---|---|---|
-//! | `1771a0`, `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
+//! | `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
 //! | `badc0` | `eax` object, stack -1; `edi` handle, `ebx` data, `esi` object | `eax` |
 //! | `baf80` | `ecx` object | `eax` the object's handle |
 //! | `1794a0` | stack: object | `al` |
 //! | `bab40` | stack: object, function, the effect's value | `al` |
-//! | `177260` | stack: 0 | |
-//! | `177310` | stack: handle | |
 //! | `3ddd0` | stack: the object's handle | `eax` the record index or -1 |
 //!
 //! Each call is made below the phase's frame and the body's saved
@@ -21,7 +19,8 @@
 
 use guest_layout::entry::{GuestCall, Regs};
 use guest_layout::memory::{GuestMemory, MemFault};
-use ::sim_effects::bodies::{self, AliveHost, CullHost, DeleteHost, NONE, RetireHost};
+use ::sim_effects::bodies::{self, AliveHost, CullHost, DeleteHost, NONE, RestartHost, RetireHost};
+use ::sim_effects::lifecycle::{self, Seeds};
 use ::sim_effects::rows as effects;
 use ::sim_effects::attachment;
 use ::sim_effects::table::{Effect, EffectTable, flag};
@@ -29,7 +28,7 @@ use ::sim_effects::event;
 use ::sim_effects::tree;
 use ::sim_effects::visibility;
 use ::sim_objects::ObjectCore;
-use sim_world::{Access, Handle};
+use sim_world::{Access, Handle, Rng, StoreId};
 
 use super::RESERVE;
 use super::rows::{self, CLEAR};
@@ -239,10 +238,14 @@ impl DeleteHost for Host<'_, '_, '_> {
         }
     }
 
+    /// `1771a0`, in Rust (`sim_effects::lifecycle::release`): the effect's
+    /// looping sounds are silenced; the loops are the sound side's array,
+    /// not a store.
     async fn release(&mut self, index: u32) {
-        let datum = self.table(|t| t.datum_addr(index));
-        let call = self.delete_frame(&rows::RELEASE).args([datum]);
-        self.call(&rows::RELEASE, call).await;
+        let (tag, object) = self.slot(index, "release", |e| (e.definition(), e.object()));
+        self.c
+            .write(|m| lifecycle::release(m, tag, object))
+            .unwrap_or_else(|e| panic!("effects row: releasing the effect's sounds: {e:?}"));
     }
 
     /// `1773a0`, in Rust ([`bodies::unlink`]): the definition's count of
@@ -318,6 +321,23 @@ impl RetireHost for Host<'_, '_, '_> {
             };
             let e = t.get_mut(h).expect("a live handle");
             e.set_flags(e.flags() | flag::STOPPED | flag::RETIRES);
+        });
+    }
+}
+
+impl RestartHost for Host<'_, '_, '_> {
+    fn looping(&self, index: u32) -> bool {
+        self.slot(index, "flags", |e| e.flags() & flag::KEEP_A != 0)
+    }
+
+    fn mark_restart(&mut self, index: u32, ending: bool) {
+        effects::with(&mut *self.a, |t| {
+            let Some(h) = t.handle_at(index as u16) else {
+                panic!("effects row: restart mark of slot {index}, which is not live");
+            };
+            let e = t.get_mut(h).expect("a live handle");
+            let ended = if ending { e.flags() | flag::ENDING } else { e.flags() & !flag::ENDING };
+            e.set_flags(ended | flag::STOPPED);
         });
     }
 }
@@ -424,14 +444,29 @@ impl AliveHost for Host<'_, '_, '_> {
         });
     }
 
+    /// `177260(0)`, in Rust ([`bodies::restart`]).
     async fn restart(&mut self) {
-        let call = self.alive_frame(&rows::RESTART).args([0]);
-        self.call(&rows::RESTART, call).await;
+        let handle = self.handle;
+        bodies::restart(self, handle, false).await;
     }
 
+    /// `177310`, in Rust (`sim_effects::lifecycle::stop`). Its event draws
+    /// from the shared stream: word 0 is the world's, word 4 the guest's.
     async fn stop(&mut self) {
-        let call = self.alive_frame(&rows::STOP).args([self.handle]);
-        self.call(&rows::STOP, call).await;
+        let handle = self.handle;
+        let mut word0 = self.a.write(StoreId::Rng).rng.state();
+        let c = self.c;
+        let done = c.write(|m| {
+            effects::with(&mut *self.a, |t| {
+                let Some(h) = t.handle_at(handle as u16) else {
+                    panic!("effects row: stop of effect {handle:#x}, which is not live");
+                };
+                let e = t.get_mut(h).expect("a live handle");
+                lifecycle::stop(e, handle, m, &mut Seeds { word0: &mut word0 })
+            })
+        });
+        done.unwrap_or_else(|e| panic!("effects row: stopping the effect: {e:?}"));
+        self.a.write(StoreId::Rng).rng = Rng::new(word0);
     }
 
     /// `177610`, in Rust ([`bodies::retire`]).

@@ -1464,3 +1464,368 @@ fn change_colour_matches_lifted() {
         assert_eq!(got, want, "change colour case {case}: n {n} size {size} function {function}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// The lifecycle kernels (`sim_effects::lifecycle`): the location search
+// `0x17ae50`, the attachment `0x18a750`, the sound loop gain `0x0c40f0`, the
+// release `0x1771a0` and the stop `0x177310`, each against the lifted
+// function from one seeded world (locations, attachments, sound loops, an
+// effect and its definition). The stop runs the typed kernel over an
+// `Effect` record read from the same datum and writes the record back.
+// ---------------------------------------------------------------------------
+
+use guest_layout::RecordImage;
+
+const SOUND_LOOPS_PTR: u32 = 0x004e_031c;
+const LF_TAG_2: u32 = 0x0066_5000;
+const LF_TAG_3: u32 = 0x0066_5100;
+const LF_PARTS: u32 = 0x0066_1000;
+const LF_LOOPS_HEADER: u32 = 0x0066_2000;
+const LF_LOOPS_DATA: u32 = 0x0066_3000;
+const LF_LOOPS_BITS: u32 = 0x0066_4000;
+const LF_ATT_BITS: u32 = ATT_HEADER + 0x100;
+const LF_OBJECT: u32 = 0x7001_0002;
+const LOOP_GROUP: u32 = 0x7464_746c;
+const LF_CASES: u32 = 128;
+
+/// An effect (slot 2, always live), its definition and events, six
+/// locations with random flag words and chains from the effect's heads, an
+/// attachment array of four slots, a sound loop array of four slots, and
+/// two more tags.
+fn lifecycle_world(m: &mut FlatMemory, r: &mut lifted::image::Rng, case: u32) {
+    event_world(m, r, case);
+    put16(m, EV_EFFECT, 0x8001);
+    word(m, EV_EFFECT + 0x48, if case % 7 == 6 { NONE } else { LF_OBJECT });
+    word(m, EV_EFFECT + 8, if case % 4 == 3 { 0x8000_0003 } else { NONE });
+    // Tags 2 and 3 are the loops' tags; the word at `+2` of their data is
+    // zero or not.
+    word(m, EV_TAGS + 32 + 8, LF_TAG_2);
+    word(m, EV_TAGS + 48 + 8, LF_TAG_3);
+    put16(m, LF_TAG_2 + 2, [0, 0, 1][r.below(3) as usize]);
+    put16(m, LF_TAG_3 + 2, [0, 0, 1][r.below(3) as usize]);
+    // The definition: loop source and chain.
+    word(m, EV_DEF + 0x20, if r.below(5) == 0 { NONE } else { r.u32() | 1 });
+    put16(m, EV_DEF + 0x24, if r.below(6) == 0 { 0xffff } else { r.below(4) as u16 });
+    // Events' parts.
+    let count = rd32(m, EV_DEF + 0x14);
+    for e in 0..count {
+        let at = EV_EVENTS + e * 0x38;
+        let parts = r.below(4);
+        word(m, at + 0x18, parts);
+        word(m, at + 0x1c, LF_PARTS + e * 0x100);
+        for p in 0..4u32 {
+            let part = LF_PARTS + e * 0x100 + p * 0x38;
+            word(m, part + 0xc, pick(r, &[LOOP_GROUP, LOOP_GROUP, 0x1111_1111]));
+            word(m, part + 0x10, pick(r, &[0x8000_0002, 0x8000_0003, 0x8000_0002, NONE]));
+        }
+    }
+    // Locations: six, chains 0-1-2, 3-4 and 5, flag words at `+2`.
+    word(m, LOCATIONS_PTR, LOC_HEADER);
+    word(m, LOC_HEADER + 0x20, 8);
+    word(m, LOC_HEADER + 0x24, 0x3c);
+    word(m, LOC_HEADER + 0x34, 6);
+    word(m, LOC_HEADER + 0x38, 6);
+    word(m, LOC_HEADER + 0x3c, 6);
+    word(m, LOC_HEADER + 0x40, 0x8007);
+    word(m, LOC_HEADER + 0x44, LOC_DATA);
+    word(m, LOC_HEADER + 0x48, LOC_BITS);
+    word(m, LOC_BITS, 0b11_1111);
+    let links = [0x8002_0001u32, 0x8003_0002, NONE, 0x8005_0004, NONE, NONE];
+    for (i, next) in links.into_iter().enumerate() {
+        let at = LOC_DATA + i as u32 * 0x3c;
+        put16(m, at, 0x8001 + i as u16);
+        word(m, at + 4, next);
+        put16(m, at + 2, pick(r, &[0, 0x8000, 0xffff, 0x1234, 0x8001]) as u16);
+    }
+    let chains = [0x8001_0000u32, 0x8004_0003, 0x8006_0005];
+    for slot in 0..4u32 {
+        let head = if slot < 3 && r.below(4) != 0 { chains[slot as usize] } else { NONE };
+        word(m, EV_EFFECT + 0x7c + 4 * slot, head);
+    }
+    // Attachments: four slots, a random prefix live.
+    let high = r.below(5);
+    word(m, ATTACHMENTS_PTR, ATT_HEADER);
+    word(m, ATT_HEADER + 0x20, 4);
+    word(m, ATT_HEADER + 0x24, 24);
+    word(m, ATT_HEADER + 0x34, 0);
+    word(m, ATT_HEADER + 0x38, high);
+    word(m, ATT_HEADER + 0x44, ATT_DATA);
+    word(m, ATT_HEADER + 0x48, LF_ATT_BITS);
+    put16(m, ATT_HEADER + 0x40, 0x8005);
+    let mut bits = 0u32;
+    let mut live = 0;
+    for i in 0..4u32 {
+        let alive = i < high && r.below(3) != 0;
+        put16(m, ATT_DATA + i * 24, if alive { 0x8001 + i as u16 } else { 0 });
+        if alive {
+            bits |= 1 << i;
+            live += 1;
+        }
+    }
+    word(m, ATT_HEADER + 0x3c, live);
+    word(m, LF_ATT_BITS, bits);
+    // Sound loops: four slots, a random prefix live; tag 2 or 3, this
+    // effect's object or another, a random gain.
+    let high = r.below(5);
+    word(m, SOUND_LOOPS_PTR, LF_LOOPS_HEADER);
+    word(m, LF_LOOPS_HEADER + 0x20, 4);
+    word(m, LF_LOOPS_HEADER + 0x24, 0x110);
+    word(m, LF_LOOPS_HEADER + 0x38, high);
+    word(m, LF_LOOPS_HEADER + 0x44, LF_LOOPS_DATA);
+    word(m, LF_LOOPS_HEADER + 0x48, LF_LOOPS_BITS);
+    put8(m, LF_LOOPS_HEADER + 0x29, u8::from(case % 11 != 10));
+    let mut bits = 0u32;
+    for i in 0..4u32 {
+        let alive = i < high && r.below(4) != 0;
+        let at = LF_LOOPS_DATA + i * 0x110;
+        put16(m, at, if alive { 0x8001 + i as u16 } else { 0 });
+        if alive {
+            bits |= 1 << i;
+        }
+        word(m, at + 8, pick(r, &[0x8000_0002, 0x8000_0003, 0x8000_0002]));
+        word(m, at + 0xc, pick(r, &[LF_OBJECT, LF_OBJECT, 0x7001_0009]));
+        word(m, at + 0x10, pick(r, &[0, 0.5f32.to_bits(), 1.0f32.to_bits(), 0x7fc0_0000, (-1.0f32).to_bits()]));
+    }
+    word(m, LF_LOOPS_BITS, bits);
+}
+
+fn kernel_ok<T: std::fmt::Debug>(what: &str, case: u32, r: Result<T, guest_layout::memory::MemFault>) -> T {
+    r.unwrap_or_else(|e| panic!("{what} case {case}: the kernel faulted: {e:?}"))
+}
+
+#[test]
+fn lifecycle_leaves_match_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    for entry in [0x0017_ae50, 0x0018_a750, 0x000c_40f0, 0x0017_71a0] {
+        code.prime(entry);
+    }
+    let mut rng = lifted::image::Rng(0x5eed_0017_ae50);
+    for case in 0..LF_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        lifecycle_world(&mut base, &mut rng, case);
+        let junk = [rng.u32(), rng.u32(), rng.u32(), rng.u32(), rng.u32()];
+
+        // 17ae50 (a: stack 0, head: stack 1, mode: stack 2) -> eax, ret 12.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        let head = [0x8001_0000u32, 0x8004_0003, 0x8006_0005, NONE][rng.below(4) as usize];
+        let mode = pick(&mut rng, &[1, 3, 0, 2, 0xffff, 0x8001]);
+        let mode_word = (junk[4] & 0xffff_0000) | mode;
+        word(&mut a, OUT, head);
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, EV_EFFECT);
+        word(&mut a, STACK + 8, OUT);
+        word(&mut a, STACK + 12, mode_word);
+        let mut cpu = event_cpu(0x0017_ae50, [junk[0], junk[1], junk[2], junk[3], STACK, junk[4], 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "find location", case);
+        let mut at = head;
+        let got = kernel_ok("find location", case, sim_effects::lifecycle::find_location(&View(&mut b), &mut at, mode as u16 as i16));
+        assert_eq!(got, cpu.gpr[0], "find location case {case}: eax");
+        assert_eq!(cpu.gpr[4], STACK + 16, "find location case {case}: ret 12");
+        assert_eq!(rd32(&a, OUT), at, "find location case {case}: the head");
+        word(&mut b, OUT, at);
+        word(&mut b, STACK, EXIT);
+        word(&mut b, STACK + 4, EV_EFFECT);
+        word(&mut b, STACK + 8, OUT);
+        word(&mut b, STACK + 12, mode_word);
+        same_memory(&a, &b, "find location", case);
+
+        // 18a750 (source: esi, owner: stack 0) -> eax, ret 4.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        let source = if case % 9 == 8 { NONE } else { junk[0] | 1 };
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, EV_HANDLE);
+        let mut cpu = event_cpu(0x0018_a750, [junk[1], junk[2], junk[3], junk[4], STACK, 0x2222, source, 0x3333]);
+        run_lifted(&mut code, &mut cpu, &mut a, "attach", case);
+        let got = kernel_ok("attach", case, sim_effects::lifecycle::attach(&mut View(&mut b), source, EV_HANDLE));
+        assert_eq!(got, cpu.gpr[0], "attach case {case}: eax");
+        assert_eq!(cpu.gpr[4], STACK + 8, "attach case {case}: ret 4");
+        word(&mut b, STACK, EXIT);
+        word(&mut b, STACK + 4, EV_HANDLE);
+        same_memory(&a, &b, "attach", case);
+
+        // 0c40f0 (tag: stack 0, object: stack 1, xmm1: gain) ret 8.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        let tag = pick(&mut rng, &[0x8000_0002, 0x8000_0003, NONE]);
+        let object = pick(&mut rng, &[LF_OBJECT, 0x7001_0009, NONE]);
+        let gain = pick(&mut rng, &[0, 0.5f32.to_bits(), 2.0f32.to_bits(), (-3.0f32).to_bits(), 0x7fc0_0000, 1.0f32.to_bits()]);
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, tag);
+        word(&mut a, STACK + 8, object);
+        let mut cpu = event_cpu(0x000c_40f0, [junk[0], junk[1], junk[2], junk[3], STACK, junk[4], 0x5151, 0xe37]);
+        cpu.xmm[1] = u128::from(gain);
+        run_lifted(&mut code, &mut cpu, &mut a, "loop gain", case);
+        kernel_ok("loop gain", case, sim_effects::lifecycle::set_loop_gain(&mut View(&mut b), tag, object, gain));
+        assert_eq!(cpu.gpr[4], STACK + 12, "loop gain case {case}: ret 8");
+        word(&mut b, STACK, EXIT);
+        word(&mut b, STACK + 4, tag);
+        word(&mut b, STACK + 8, object);
+        same_memory(&a, &b, "loop gain", case);
+
+        // 1771a0 (effect datum: stack 0) ret 4.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, EV_EFFECT);
+        let mut cpu = event_cpu(0x0017_71a0, [junk[0], junk[1], junk[2], junk[3], STACK, junk[4], 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "release", case);
+        let (tag, object) = (rd32(&b, EV_EFFECT + 4), rd32(&b, EV_EFFECT + 0x48));
+        kernel_ok("release", case, sim_effects::lifecycle::release(&mut View(&mut b), tag, object));
+        assert_eq!(cpu.gpr[4], STACK + 8, "release case {case}: ret 4");
+        word(&mut b, STACK, EXIT);
+        word(&mut b, STACK + 4, EV_EFFECT);
+        same_memory(&a, &b, "release", case);
+    }
+}
+
+#[test]
+fn effect_stop_matches_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    code.prime(0x0017_7310);
+    let mut rng = lifted::image::Rng(0x5eed_0017_7310);
+    for case in 0..LF_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        lifecycle_world(&mut base, &mut rng, case);
+        let junk = [rng.u32(), rng.u32(), rng.u32(), rng.u32()];
+
+        // 177310 (effect handle: stack 0), ret 4.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, EV_HANDLE);
+        let mut cpu = event_cpu(0x0017_7310, [junk[0], junk[1], junk[2], junk[3], STACK, 0x2222, 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "effect stop", case);
+        assert_eq!(cpu.gpr[4], STACK + 8, "effect stop case {case}: ret 4");
+
+        // The kernel over the record in the datum and the world's stream.
+        let mut effect = sim_effects::table::Effect::from_retail(&b.bytes[EV_EFFECT as usize..EV_EFFECT as usize + 0x190]);
+        let mut word0 = rd32(&b, EV_STREAM);
+        let seeds = &mut sim_effects::lifecycle::Seeds { word0: &mut word0 };
+        kernel_ok("effect stop", case, sim_effects::lifecycle::stop(&mut effect, EV_HANDLE, &mut View(&mut b), seeds));
+        word(&mut b, EV_STREAM, word0);
+        let retail = effect.to_retail();
+        b.bytes[EV_EFFECT as usize + 2..EV_EFFECT as usize + 0x190].copy_from_slice(&retail[2..]);
+        word(&mut b, STACK, EXIT);
+        word(&mut b, STACK + 4, EV_HANDLE);
+        same_memory(&a, &b, "effect stop", case);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The restart `0x177260` (`sim_effects::bodies::restart`) against the lifted
+// function: edi the handle, the end flag on the stack. The host is the
+// interpreter's memory as the end's test has it, with the release the
+// lifecycle kernel's. Every case leaves the event list head set, so the end
+// never reaches the delete.
+// ---------------------------------------------------------------------------
+
+use sim_effects::bodies::RestartHost;
+
+struct Restarting<'a>(Mem<'a>);
+
+impl DeleteHost for Restarting<'_> {
+    fn count(&self) -> i32 {
+        self.0.count()
+    }
+    fn salt(&self, index: u32) -> u16 {
+        self.0.salt(index)
+    }
+    fn attachment(&self, index: u32) -> u32 {
+        self.0.attachment(index)
+    }
+    fn detach(&mut self, index: u32, attachment: u32) {
+        self.0.detach(index, attachment);
+    }
+    async fn salt_check(&mut self, handle: u32, salt: u16) {
+        self.0.salt_check(handle, salt).await;
+    }
+    async fn release(&mut self, index: u32) {
+        let datum = self.0.datum(index);
+        let (tag, object) = (rd32(self.0.0, datum + 4), rd32(self.0.0, datum + 0x48));
+        sim_effects::lifecycle::release(&mut View(&mut *self.0.0), tag, object).expect("the loops read");
+    }
+    fn location_count(&self, index: u32) -> i32 {
+        self.0.location_count(index)
+    }
+    fn location(&self, index: u32, slot: i32) -> u32 {
+        self.0.location(index, slot)
+    }
+    fn free_locations(&mut self, head: u32) {
+        self.0.free_locations(head);
+    }
+    fn clear_location(&mut self, index: u32, slot: i32) {
+        self.0.clear_location(index, slot);
+    }
+    async fn clear(&mut self, index: u32) {
+        self.0.clear(index).await;
+    }
+    async fn free(&mut self, handle: u32) -> u32 {
+        self.0.free(handle).await
+    }
+}
+
+impl RetireHost for Restarting<'_> {
+    fn lifetime(&self, index: u32) -> u32 {
+        self.0.lifetime(index)
+    }
+    fn systems(&self, index: u32) -> u32 {
+        self.0.systems(index)
+    }
+    fn stop_systems(&mut self, first: u32) {
+        self.0.stop_systems(first);
+    }
+    fn mark_stopped(&mut self, index: u32) {
+        self.0.mark_stopped(index);
+    }
+}
+
+impl RestartHost for Restarting<'_> {
+    fn looping(&self, index: u32) -> bool {
+        rd8(self.0.0, self.0.datum(index) + 2) & 2 != 0
+    }
+    fn mark_restart(&mut self, index: u32, ending: bool) {
+        let at = self.0.datum(index) + 2;
+        let byte = rd8(self.0.0, at);
+        put8(self.0.0, at, if ending { byte | 0x10 | 4 } else { (byte & !0x10) | 4 });
+    }
+}
+
+#[test]
+fn effect_restart_matches_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    code.prime(0x0017_7260);
+    let mut rng = lifted::image::Rng(0x5eed_0017_7260);
+    for case in 0..LF_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        lifecycle_world(&mut base, &mut rng, case);
+        // No object: the end's salt check has nothing to forget. The event
+        // list is left and the second list is three systems or none.
+        word(&mut base, EV_EFFECT + 0x48, NONE);
+        word(&mut base, EV_EFFECT + 0xfc, 0x8000_0000);
+        word(&mut base, EV_EFFECT + 0x100, if case % 2 == 0 { 0x8000_0000 } else { NONE });
+        put8(&mut base, ATT_DATA + 3 * 24 + 4, rng.u32() as u8);
+        for s in 0..3u32 {
+            let at = EV_SYSTEM_DATA + s * 0x54;
+            word(&mut base, at + 0x3c, if s < 2 { 0x8000_0000 | (s + 1) } else { NONE });
+            put16(&mut base, at + 0xc, rng.u32() as u16);
+        }
+        let junk = [rng.u32(), rng.u32(), rng.u32(), rng.u32()];
+        let handle = end_handle(case);
+        let ending = rng.below(2) == 0;
+
+        // 177260 (edi: handle, ending: stack 0), ret 4.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, u32::from(ending) | (junk[3] & 0xffff_ff00));
+        let mut cpu = event_cpu(0x0017_7260, [junk[0], junk[1], junk[2], 0x3333, STACK, 0x2222, 0x5151, handle]);
+        run_lifted(&mut code, &mut cpu, &mut a, "effect restart", case);
+        assert_eq!(cpu.gpr[4], STACK + 8, "effect restart case {case}: ret 4");
+        block_on(bodies::restart(&mut Restarting(Mem(&mut b)), handle, ending));
+        word(&mut b, STACK, EXIT);
+        word(&mut b, STACK + 4, u32::from(ending) | (junk[3] & 0xffff_ff00));
+        same_memory(&a, &b, "effect restart", case);
+    }
+}
