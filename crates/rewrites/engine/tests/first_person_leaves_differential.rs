@@ -1224,6 +1224,8 @@ fn command_validator_matches_lifted() {
             "fault set {n}: {fault:x?}"
         );
     }
+}
+
 // The action builder's zoom leaves (`engine::sim_seats::builder`): the zoom
 // test `0xc85c0` and the next level `0xc8960`, each on a world of objects
 // the test lays down in the RAM copy, against the Rust leaves that read the
@@ -1642,6 +1644,9 @@ mod object_position {
             attached += usize::from(has_parent);
         }
         assert!(attached > 100 && attached < 750, "{attached}");
+    }
+}
+
 // The spawn gate `15dd40` (with `158a50`, `15db30`, `15b2f0` and the entity
 // mark `a7840`) against `engine::players_seam::spawn::judge`. The lifted side
 // runs whole: the death event `19eb90` returns at once on a client (machine
