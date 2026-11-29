@@ -537,6 +537,7 @@ pub(crate) fn walk(
     if let Some(what) = options.unbuilt() {
         unimplemented!("frame graph: {what}");
     }
+    crate::options::set_texture_filtering(options.texture_filtering);
     let Frame { scene, ops, observe, .. } = frame;
     let observer = observe.take().map(|make| make(scene.id, options));
     let mut extra = graph_stages(ops, cameras, scene);

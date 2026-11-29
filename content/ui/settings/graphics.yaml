@@ -63,9 +63,9 @@ settings:
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      # - { value: 1, label: "4x" }   # sharper at a slant, +0.3 to 1 ms: later slice
-      # - { value: 2, label: "8x" }
-      # - { value: 3, label: "16x" }
+      - { value: 1, label: "4x" }   # sharper at a slant, +0.3 to 1 ms
+      - { value: 2, label: "8x" }
+      - { value: 3, label: "16x" }
   - key: ambient_occlusion
     number: 4613
     feed: store.graphics.ambient_occlusion

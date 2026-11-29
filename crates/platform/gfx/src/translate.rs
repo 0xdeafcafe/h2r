@@ -396,6 +396,27 @@ impl SamplerKey {
     ///   shader and is not represented here.
     /// * The border colour is snapped to the nearest of wgpu's three presets.
     pub fn from_stage(s: &TextureStageState, caps: Capabilities) -> Self {
+        Self::from_stage_raised(s, caps, None)
+    }
+
+    /// [`Self::from_stage`] with the Texture Filtering row's clamp
+    /// (docs/graphics/graphics-options.md, "Texture Filtering"): `raise` is
+    /// `Some(clamp)` for a stage the caller found plain (an ordinary image
+    /// on a plain projective fetch, no `COLORSIGN`), and the clamp is then
+    /// taken only where the guest's min and mag filters are linear with a
+    /// linear mip filter. A guest anisotropy above the clamp is kept.
+    pub fn from_stage_raised(s: &TextureStageState, caps: Capabilities, raise: Option<u16>) -> Self {
+        let mut key = Self::translate(s, caps);
+        if let Some(clamp) = raise {
+            let linear = |f| f == TextureFilter::Linear;
+            if linear(s.min_filter) && linear(s.mag_filter) && linear(s.mip_filter) {
+                key.anisotropy = key.anisotropy.max(clamp.clamp(1, 16));
+            }
+        }
+        key
+    }
+
+    fn translate(s: &TextureStageState, caps: Capabilities) -> Self {
         let filter = |f: TextureFilter| match f {
             TextureFilter::None | TextureFilter::Point => wgpu::FilterMode::Nearest,
             _ => wgpu::FilterMode::Linear,
@@ -731,6 +752,51 @@ mod tests {
         assert_eq!(k.anisotropy, 8);
         assert_eq!(k.mag, wgpu::FilterMode::Linear);
         assert_eq!(k.mipmap, wgpu::MipmapFilterMode::Linear);
+    }
+
+    fn linear_stage() -> TextureStageState {
+        let mut st = TextureStageState::default_for_stage(0);
+        st.mag_filter = TextureFilter::Linear;
+        st.min_filter = TextureFilter::Linear;
+        st.mip_filter = TextureFilter::Linear;
+        st
+    }
+
+    #[test]
+    fn a_plain_linear_mip_fetch_takes_the_rows_clamp() {
+        let st = linear_stage();
+        assert_eq!(SamplerKey::from_stage(&st, Capabilities::ALL).anisotropy, 1);
+        for clamp in [4, 8, 16] {
+            let k = SamplerKey::from_stage_raised(&st, Capabilities::ALL, Some(clamp));
+            assert_eq!(k.anisotropy, clamp);
+            assert_eq!(k.descriptor().anisotropy_clamp, clamp);
+        }
+        assert_eq!(
+            SamplerKey::from_stage_raised(&st, Capabilities::ALL, None),
+            SamplerKey::from_stage(&st, Capabilities::ALL)
+        );
+    }
+
+    #[test]
+    fn an_excluded_filter_keeps_its_anisotropy() {
+        let raise = |st: &TextureStageState| SamplerKey::from_stage_raised(st, Capabilities::ALL, Some(16));
+        let retail = |st: &TextureStageState| SamplerKey::from_stage(st, Capabilities::ALL);
+        for edit in [
+            (|s: &mut TextureStageState| s.min_filter = TextureFilter::Point) as fn(&mut TextureStageState),
+            |s| s.mag_filter = TextureFilter::Point,
+            |s| s.mip_filter = TextureFilter::Point,
+            |s| s.mip_filter = TextureFilter::None,
+        ] {
+            let mut st = linear_stage();
+            edit(&mut st);
+            assert_eq!(raise(&st), retail(&st));
+            assert_eq!(raise(&st).anisotropy, 1);
+        }
+        // The guest's own higher clamp stays.
+        let mut st = linear_stage();
+        st.min_filter = TextureFilter::Anisotropic;
+        st.max_anisotropy = 16;
+        assert_eq!(SamplerKey::from_stage_raised(&st, Capabilities::ALL, Some(4)).anisotropy, 16);
     }
 
     #[test]
