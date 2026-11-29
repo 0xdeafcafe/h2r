@@ -5465,6 +5465,9 @@ const SH_ADJUST: u32 = SH_BASE + 0xfc00;
 const SH_CSTEP: u32 = SH_BASE + 0xfb00;
 const SH_ESTEP: u32 = SH_BASE + 0xfa80;
 const SH_EFINISH: u32 = SH_BASE + 0xfa00;
+/// The deactivation test's body virtuals, slots 5 and 6.
+const SH_QUIET: u32 = SH_BASE + 0xf980;
+const SH_QUIET_REST: u32 = SH_BASE + 0xf900;
 /// The active islands' constraints, entities and bodies the integrate steps, and their table.
 const SH_INTEG: u32 = SH_BASE + 0xe000;
 /// The deactivation case: islands, entities and listeners, the items to deactivate
@@ -5501,7 +5504,7 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 33] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 34] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_ed40, ShellCallee::PairsMerge, 1, 0),
@@ -5532,7 +5535,8 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 33] = [
     // What the integrate phase calls (it runs lifted in the oracle, with the islands to
     // deactivate first `0x30ce20`, the deactivation `0x30cc60` and its listener walk
     // `0x318620`, and the release `0x30d400`).
-    (0x0031_6b30, ShellCallee::Test, 2, 8),
+    (SH_QUIET, ShellCallee::Quiet, 2, 8),
+    (SH_QUIET_REST, ShellCallee::QuietRest, 2, 8),
     (SH_CSTEP, ShellCallee::ConstraintStep, 1, 4),
     (SH_ESTEP, ShellCallee::EntityStep, 2, 8),
     (SH_EFINISH, ShellCallee::EntityFinish, 1, 4),
@@ -5588,7 +5592,7 @@ impl ShellScript {
         let arg = args[0];
         match callee {
             ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
-            ShellCallee::Test => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap() },
+            ShellCallee::Quiet | ShellCallee::QuietRest => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap_or(1) },
             ShellCallee::ArrayInit | ShellCallee::ScratchInit | ShellCallee::PointsInit => ShellReply::Zero { at: ecx },
             ShellCallee::PairsMerge | ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
             ShellCallee::BroadphaseQuery => ShellReply::Query { array: args[1], n: self.queries.pop_front().unwrap_or(0) },
@@ -5651,11 +5655,22 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 word(mem, body + 0x5c, [0u32, 0, 0, 1, 2][r.below(5) as usize]);
                 word(mem, body + 0x3c, at + 0x40);
                 word(mem, body + 0x40, r.below(3));
+                // The island's times and count, against the world's limits.
+                let times = [0.0f32, 0.05, 0.3, 1.5, 2.0, f32::NAN];
+                word(mem, body + 0x34, times[r.below(6) as usize].to_bits());
+                word(mem, body + 0x38, times[r.below(6) as usize].to_bits());
+                assert!(mem.load(body + 0x2c, &[r.below(8) as u8]));
+                word(mem, world + 0x30, [0.1f32, 0.5, 1.0][r.below(3) as usize].to_bits());
+                word(mem, world + 0x34, [0.1f32, 0.5, 1.0][r.below(3) as usize].to_bits());
                 for k in 0..2 {
                     word(mem, at + 4 * k, at + 0x20 + 0x10 * k);
                     word(mem, at + 0x20 + 0x10 * k, SH_INTEG + 0x700);
                     word(mem, at + 0x40 + 4 * k, at + 0x60 + 0x20 * k);
                     word(mem, at + 0x60 + 0x20 * k + 0x3c, at + 0xa0 + 0x20 * k);
+                    // The deactivation test: a body of its own for most entities.
+                    let quiet = at + 0xe0 + 0x10 * k;
+                    word(mem, at + 0x60 + 0x20 * k + 0x54, if r.below(5) == 0 { 0 } else { quiet });
+                    word(mem, quiet, SH_INTEG + 0x780);
                     word(mem, at + 0xa0 + 0x20 * k, SH_INTEG + 0x700);
                 }
             }
@@ -5668,6 +5683,8 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_INTEG + 0x700 + 4, SH_EFINISH);
     word(mem, SH_INTEG + 0x700 + 8, SH_ESTEP);
     word(mem, SH_INTEG + 0x700 + 0x14, SH_CSTEP);
+    word(mem, SH_INTEG + 0x780 + 0x14, SH_QUIET);
+    word(mem, SH_INTEG + 0x780 + 0x18, SH_QUIET_REST);
     // The collide phase's world words (docs/engine/havok-collide.md).
     word(mem, SH_WORLD + 0xc, [0u32, 1, 2, 3, u32::MAX][r.below(5) as usize]);
     word(mem, SH_WORLD + 0x24, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
@@ -5992,7 +6009,7 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::Control => (call.a0, call.a1) = (a0, a1),
         ShellCallee::ArrayGrow => (call.a0, call.a1) = (sh_norm(a0), a1),
         ShellCallee::Listener1 => (call.ecx, call.a0) = (ecx, a0),
-        ShellCallee::Test => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), sh_norm(a1)),
+        ShellCallee::Quiet | ShellCallee::QuietRest => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), a1),
         ShellCallee::ConstraintStep | ShellCallee::EntityFinish => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::EntityStep => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
         ShellCallee::PairIntegrate => (call.a0, call.a1, call.a2) = (a0, a1, a2),
@@ -6088,7 +6105,7 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too, and the split pass
     // (the islands here have no entity, so it only removes and destroys them).
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0027_8300, 0x0031_6a20] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0027_8300, 0x0031_6a20, 0x0031_6b30] {
         code.prime(entry);
     }
     // The island passes run lifted beside the model's machines; their callees are stubbed.
@@ -6316,7 +6333,7 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0031_8830);
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too.
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0031_6a20] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0031_6a20, 0x0031_6b30] {
         code.prime(entry);
     }
     for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {

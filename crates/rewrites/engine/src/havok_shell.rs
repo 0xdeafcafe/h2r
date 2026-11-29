@@ -37,7 +37,7 @@
 //! ([`Callee::PairsMerge`] to [`Callee::ConstraintLeave`]). The island collide's
 //! passes, the integrate phase `0x30fef0` and all four listener walks are
 //! Rust too, the integrate phase's step terms and island loop over the
-//! callouts [`Callee::Test`] to [`Callee::Listener1`] (the island integrate `0x316a20` is inline); its island
+//! callouts [`Callee::ConstraintStep`] to [`Callee::Listener1`] (the island integrate `0x316a20` is inline); its island
 //! bookkeeping is inline: the islands to deactivate first `0x30ce20`, the
 //! island deactivation `0x30cc60` with its listener walk `0x318620`, and
 //! the release `0x30d400` with `0x30d320` and `0x30d390`
@@ -111,6 +111,8 @@ const ITERATOR: u32 = 0x10;
 const FLAG_SLOT: u32 = 0x28;
 /// The deactivation test's out byte, the phase's own stack slot.
 const OUT_SLOT: u32 = 0x2c;
+/// The test's second time, whose address the bodies' virtuals take.
+const TEST_SLOT: u32 = 0x8;
 
 /// Every guest function the shell calls, in the order [`CALLEES`] declares
 /// them.
@@ -181,8 +183,10 @@ pub enum Callee {
     AgentCollide,
     /// An agent's manager's process, `vt[+0x0c]` (thiscall manager, `(a, b, input, &points)`).
     AgentProcess,
-    /// `0x316b30`: an island's deactivation test (thiscall island, `(out, step)`, `ret 8`, `eax` = out).
-    Test,
+    /// A body's `vt[+0x14]` in the deactivation test: whether its island's first time may pass (thiscall body, `(&time, entity)`, `ret 8`, `eax` = a byte).
+    Quiet,
+    /// A body's `vt[+0x18]`: the same for the second time.
+    QuietRest,
     /// A constraint's `vt[+0x14]` in the island integrate (thiscall, `(input + 0x10)`, `ret 4`).
     ConstraintStep,
     /// An entity body's `vt[+8]` (thiscall body, `(input + 0x10, world + 0xe0)`, `ret 8`).
@@ -232,7 +236,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 48] = [
+pub const CALLEES: [Declared; 49] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -267,7 +271,9 @@ pub const CALLEES: [Declared; 48] = [
     declared(0x0031_6460, "havok_pair_substep", BOTH, BOTH),
     declared(0, "havok_agent_collide", BOTH, BOTH),
     declared(0, "havok_agent_process", BOTH, BOTH),
-    declared(0x0031_6b30, "havok_deactivation_test", BOTH, BOTH),
+    // Not functions: the targets are the bodies' tables', read at the call.
+    declared(0, "havok_body_quiet", BOTH, BOTH),
+    declared(0, "havok_body_quiet_rest", BOTH, BOTH),
     // Not functions: the targets are the constraint's and the body's tables', read at the call.
     declared(0, "havok_constraint_step", BOTH, BOTH),
     declared(0, "havok_entity_step", BOTH, BOTH),
@@ -312,7 +318,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0031_7100,
     0x0031_63c0,
     0x0031_6460,
-    0x0031_6b30,
     0x0031_c100,
     0x002d_91d0,
     0x0031_7d90,
@@ -468,6 +473,11 @@ enum Stage {
     IntIsland { i: u32 },
     /// The test returned for island `island`; `eax` is the out pointer.
     IntTested { i: u32, island: u32 },
+    /// `0x316b30`: the island's deactivation test, in steps between its virtuals.
+    IntTest { i: u32, island: u32 },
+    QuietEntity { i: u32, island: u32, edi: u32, bl: bool, rest: bool },
+    QuietAfter { i: u32, island: u32, edi: u32, bl: bool, rest: bool },
+    QuietEnd { i: u32, island: u32, bl: bool, rest: bool },
     /// Island `island` integrates.
     IntIntegrate { i: u32, island: u32 },
     /// `0x316a20`: the island integrates, in steps between its virtuals.
@@ -640,6 +650,8 @@ pub struct Shell {
     after_wake: Stage,
     /// Where an island integrate returns to.
     after_int: Stage,
+    /// The deactivation test's entity had no body: the byte of the last call is not read.
+    quiet_skip: bool,
     /// Where an agent pass run for a removal returns to.
     agents_next: Stage,
     /// Where the releases loop returns to, when a removal ran it (else the integrate phase's walk).
@@ -704,7 +716,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -1803,14 +1815,84 @@ impl Shell {
                         self.stage = Stage::IntIntegrate { i, island };
                         continue;
                     }
-                    self.stage = Stage::IntTested { i, island };
-                    let out = self.block.wrapping_add(OUT_SLOT);
+                    self.stage = Stage::IntTest { i, island };
+                }
+                // `0x316b30(island; out, step)`: the island's two times grow by `dt`. Past the world's
+                // limit (`W+0x30`) the first falls by it and every entity's body must agree (`vt[+0x14]`),
+                // and the count in `I+0x2c` runs to 5; else past the second limit (`W+0x34`) the second
+                // falls and every body must agree (`vt[+0x18]`). The x87 runs at [`X87_CONTROL`].
+                Stage::IntTest { i, island } => {
                     let step = self.block.wrapping_add(STEP_ARGS);
-                    return Ok(self.call(Want::new(Callee::Test).ecx(island).args(&[out, step])));
+                    let dt = f32::from_bits(m.u32(step)?) as f64;
+                    let first = (dt + f32::from_bits(m.u32(island.wrapping_add(0x34))?) as f64) as f32;
+                    m.set_u32(island.wrapping_add(0x34), first.to_bits())?;
+                    let second = (f32::from_bits(m.u32(island.wrapping_add(0x38))?) as f64 + dt) as f32;
+                    m.set_u32(self.block.wrapping_add(TEST_SLOT), second.to_bits())?;
+                    m.set_u32(island.wrapping_add(0x38), second.to_bits())?;
+                    let world = m.u32(island.wrapping_add(0x20))?;
+                    let limit = f32::from_bits(m.u32(world.wrapping_add(0x30))?);
+                    let second_limit = f32::from_bits(m.u32(world.wrapping_add(0x34))?);
+                    // `fcomp` then `test ah, 0x41`: only an ordered greater-than passes.
+                    let (rest, bits) = if first > limit {
+                        (false, ((first as f64) - (limit as f64)) as f32)
+                    } else if second > second_limit {
+                        (true, ((second as f64) - (second_limit as f64)) as f32)
+                    } else {
+                        m.set_u8(self.block.wrapping_add(OUT_SLOT), 0)?;
+                        self.stage = Stage::IntTested { i, island };
+                        continue;
+                    };
+                    m.set_u32(island.wrapping_add(if rest { 0x38 } else { 0x34 }), bits.to_bits())?;
+                    let count = m.u32(island.wrapping_add(ISLAND_ENTITY_COUNT))? as i32;
+                    self.stage = if count <= 0 { Stage::QuietEnd { i, island, bl: true, rest } } else { Stage::QuietEntity { i, island, edi: 0, bl: true, rest } };
+                }
+                Stage::QuietEntity { i, island, edi, bl, rest } => {
+                    let entities = m.u32(island.wrapping_add(ISLAND_ENTITIES))?;
+                    let entity = m.u32(entities.wrapping_add(edi.wrapping_mul(4)))?;
+                    let body = m.u32(entity.wrapping_add(0x54))?;
+                    if body == 0 {
+                        self.stage = Stage::QuietAfter { i, island, edi, bl: false, rest };
+                        // The byte is not read: the next stage takes `bl` as it stands.
+                        self.quiet_skip = true;
+                        continue;
+                    }
+                    let table = m.u32(body)?;
+                    let target = m.u32(table.wrapping_add(if rest { 0x18 } else { 0x14 }))?;
+                    self.stage = Stage::QuietAfter { i, island, edi, bl, rest };
+                    self.quiet_skip = false;
+                    let tmp = self.block.wrapping_add(TEST_SLOT);
+                    let callee = if rest { Callee::QuietRest } else { Callee::Quiet };
+                    return Ok(self.call(Want::new(callee).ecx(body).args(&[tmp, entity]).at(target)));
+                }
+                Stage::QuietAfter { i, island, edi, bl, rest } => {
+                    let skipped = std::mem::take(&mut self.quiet_skip);
+                    let bl = if skipped { bl } else { bl && m.u8(eax)? != 0 };
+                    let edi = edi.wrapping_add(1);
+                    let count = m.u32(island.wrapping_add(ISLAND_ENTITY_COUNT))?;
+                    self.stage = if (edi as i32) < count as i32 { Stage::QuietEntity { i, island, edi, bl, rest } } else { Stage::QuietEnd { i, island, bl, rest } };
+                }
+                Stage::QuietEnd { i, island, bl, rest } => {
+                    let out = self.block.wrapping_add(OUT_SLOT);
+                    let verdict = if !bl {
+                        0
+                    } else if rest {
+                        1
+                    } else {
+                        let count = m.u8(island.wrapping_add(0x2c))? as i8;
+                        if count >= 5 {
+                            m.set_u8(island.wrapping_add(0x2c), 0)?;
+                            1
+                        } else {
+                            m.set_u8(island.wrapping_add(0x2c), (count + 1) as u8)?;
+                            0
+                        }
+                    };
+                    m.set_u8(out, verdict)?;
+                    self.stage = Stage::IntTested { i, island };
                 }
                 Stage::IntTested { i, island } => {
-                    // The byte `eax` points at: 1 deactivates the island instead.
-                    if m.u8(eax)? == 0 {
+                    // The test's out byte: 1 deactivates the island instead.
+                    if m.u8(self.block.wrapping_add(OUT_SLOT))? == 0 {
                         self.stage = Stage::IntIntegrate { i, island };
                         continue;
                     }
@@ -2964,6 +3046,64 @@ mod tests {
         assert_eq!(calls.len(), 3);
         assert_eq!(calls[2].callee, C::PairIntegrate);
         assert_eq!(calls[2].args, [input + 0x10, input + 0x20, input + 0x50, world + 0xe0, island, ents, 2, 0x0061_0f00, 3]);
+    }
+
+    /// `0x316b30`: the island's times grow by `dt`; past the first limit it falls by it and the
+    /// bodies must all agree, the count in `+0x2c` running to 5 before the island deactivates.
+    #[test]
+    fn the_deactivation_test_counts_up_to_five_agreeing_passes_past_the_first_limit() {
+        let mut g = guest(WORLD_OBJECT);
+        g.map(0x0061_0000, 0x2000);
+        let (island, world, ents, e1, e2, b1, table) = (0x0061_0000, 0x0061_0200, 0x0061_0300, 0x0061_0340, 0x0061_0380, 0x0061_03c0, 0x0061_0600);
+        g.put_f32(island + 0x34, 0.5).put_f32(island + 0x38, 0.25).put_u32(island + 0x20, world);
+        g.put_f32(world + 0x30, 0.75).put_f32(world + 0x34, 1.0);
+        g.put_u32(island + 0x3c, ents).put_u32(island + 0x40, 2).put_u32(ents, e1).put_u32(ents + 4, e2);
+        // The first entity has a body, the second none.
+        g.put_u32(e1 + 0x54, b1).put_u32(b1, table).put_u32(table + 0x14, 0x0070_0140).put_u32(table + 0x18, 0x0070_0180);
+        g.put_f32(BLOCK + STEP_ARGS, 0.5);
+        let run = |g: &mut FakeGuest, answer: u8| {
+            let mut shell = Shell::new(BLOCK);
+            shell.stage = Stage::IntTest { i: 0, island };
+            let mut calls = Vec::new();
+            let mut eax = 0;
+            // The machine runs on past the test into the integrate or the deactivation, whose
+            // reads may fault in this small guest: only the test's own calls and byte count.
+            loop {
+                match shell.advance(g, eax) {
+                    Ok(Next::Call(want)) if matches!(want.callee, C::Quiet | C::QuietRest) => {
+                        g.put_u8(BLOCK + 0x40, answer);
+                        eax = BLOCK + 0x40;
+                        calls.push(want);
+                    }
+                    _ => break,
+                }
+            }
+            (calls, g.u8(BLOCK + OUT_SLOT).unwrap())
+        };
+        // 0.5 + 0.5 = 1.0 > 0.75: the first time falls to 0.25; the body agrees, the second had no body.
+        let (calls, out) = run(&mut g, 1);
+        assert_eq!((f32::from_bits(g.u32(island + 0x34).unwrap()), f32::from_bits(g.u32(island + 0x38).unwrap())), (0.25, 0.75));
+        assert_eq!(calls.len(), 1);
+        assert_eq!((calls[0].callee, calls[0].ecx, calls[0].target, calls[0].args.clone()), (C::Quiet, Some(b1), 0x0070_0140, vec![BLOCK + TEST_SLOT, e1]));
+        // The second entity has no body, so the verdict is no.
+        assert_eq!((out, g.u8(island + 0x2c).unwrap()), (0, 0));
+        // With one entity that agrees, the count runs 0 to 5 and the sixth pass says yes.
+        g.put_u32(island + 0x40, 1);
+        let mut outs = Vec::new();
+        for _ in 0..6 {
+            g.put_f32(island + 0x34, 0.5);
+            outs.push(run(&mut g, 1).1);
+        }
+        assert_eq!((outs, g.u8(island + 0x2c).unwrap()), (vec![0, 0, 0, 0, 0, 1], 0));
+        // Below the first limit but past the second, the second time falls and the other slot answers.
+        g.put_f32(island + 0x34, 0.0).put_f32(island + 0x38, 1.0).put_f32(BLOCK + STEP_ARGS, 0.125);
+        let (calls, out) = run(&mut g, 1);
+        assert_eq!((calls[0].callee, calls[0].target, out), (C::QuietRest, 0x0070_0180, 1));
+        assert_eq!((f32::from_bits(g.u32(island + 0x34).unwrap()), f32::from_bits(g.u32(island + 0x38).unwrap())), (0.125, 0.125));
+        // Neither limit passed: no call, no.
+        g.put_f32(island + 0x34, 0.0).put_f32(island + 0x38, 0.0);
+        let (calls, out) = run(&mut g, 1);
+        assert_eq!((calls.len(), out), (0, 0));
     }
 
     #[test]
