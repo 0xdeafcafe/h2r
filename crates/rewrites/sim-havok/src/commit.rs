@@ -39,6 +39,9 @@ pub const WORLD_ADD: u32 = 0x0030_d2b0;
 pub const POINT_VELOCITY: u32 = 0x0031_98b0;
 /// The island's `vt[+0x08]`: a constraint's solver sizes added.
 pub const ISLAND_SIZES: u32 = 0x0031_5f60;
+/// The contact constraint's vtable: `vt[+0x28]` (`0x0031bd90`) is its
+/// solver sizes.
+pub const CONSTRAINT_VTABLE: u32 = 0x0041_53c8;
 /// More properties than this and the manager refuses the point.
 pub const MAX_PROPERTIES: i32 = 250;
 
@@ -107,7 +110,12 @@ pub enum Fallback {
     Memory,
     /// The constraint holds more than [`MAX_PROPERTIES`] properties.
     Full,
-    /// The constraint's first point: the world adds it (`0x0030d2b0`).
+    /// The constraint's first point, whose world add (`0x0030d2b0`,
+    /// [`world_add`]) the model does not cover: a constraint class other
+    /// than the contact manager's ([`CONSTRAINT_VTABLE`]), or a listener
+    /// array the add would call into (the world's constraint listeners
+    /// `+0x60`, its activation listeners `+0x78`, or a body's `+0x70`) that
+    /// is not empty.
     First,
     /// The point, property or ID array is at its capacity.
     Grow,
@@ -163,6 +171,153 @@ pub fn grow_array(j: &mut Journal, array: u32, capacity: Option<u32>, bytes: u32
         None => crate::array::expand(j, array, bytes),
     };
     block.map(|_| ()).ok_or(Fallback::Grow)
+}
+
+/// `0x0031bd90`: the contact constraint's solver sizes for `n` properties,
+/// the four words `0x00315f60` adds to its island.
+fn contact_sizes(n: u32) -> [u32; 4] {
+    let (row, more, words, rest) =
+        (n.wrapping_mul(0x30).wrapping_add(0x80), n.wrapping_add(2).wrapping_mul(0x30), n.wrapping_mul(4).wrapping_add(0x2c), n.wrapping_add(2));
+    if (n as i32) < 2 {
+        [row, more, words, rest]
+    } else {
+        [row, more.wrapping_add(0x20), words.wrapping_add(4), rest.wrapping_add(1)]
+    }
+}
+
+/// `0x002d9160` called as `0x0030d160` and `0x0030d390` call it: the new
+/// capacity for one more element is the larger of twice the capacity and
+/// the count wanted, signed.
+fn grown_capacity(capacity: u32, want: u32) -> u32 {
+    if (want as i32) < (capacity.wrapping_add(capacity) as i32) { capacity.wrapping_add(capacity) } else { want }
+}
+
+/// `0x00316cf0`, thiscall on the island, `(constraint)`, `ret 4`: the
+/// constraint appended to the island's constraint array (`+0x58`), its
+/// sizes added to the island, its reference count and island set.
+fn island_add(j: &mut Journal, island: u32, k: u32) -> Result<(), Fallback> {
+    let array = island.wrapping_add(0x58);
+    let capacity = word(j, island.wrapping_add(0x60))? & 0x7fff_ffff;
+    if word(j, island.wrapping_add(0x5c))? == capacity {
+        grow_array(j, array, None, 4)?;
+    }
+    let count = word(j, array.wrapping_add(4))?;
+    let data = word(j, array)?;
+    put_word(j, data.wrapping_add(count.wrapping_mul(4)), k)?;
+    let count = word(j, array.wrapping_add(4))?.wrapping_add(1);
+    put_word(j, array.wrapping_add(4), count)?;
+    let n = word(j, k.wrapping_add(constraint::PROPERTIES + 4))?;
+    island_sizes(j, island, contact_sizes(n))?;
+    let references = half(j, k.wrapping_add(6))?.wrapping_add(1);
+    put_half(j, k.wrapping_add(6), references)?;
+    put_word(j, k.wrapping_add(0x14), island)
+}
+
+/// `0x0030d160`, thiscall on the world, `(a, b)`, `ret 8`: the two
+/// bodies appended as a pair to the world's merge queue (`+0x20`).
+fn queue_merge(j: &mut Journal, world: u32, a: u32, b: u32) -> Result<(), Fallback> {
+    let array = world.wrapping_add(0x20);
+    let want = word(j, world.wrapping_add(0x24))?.wrapping_add(1);
+    let capacity = word(j, world.wrapping_add(0x28))? & 0x7fff_ffff;
+    if (capacity as i32) < (want as i32) {
+        grow_array(j, array, Some(grown_capacity(capacity, want)), 8)?;
+    }
+    put_word(j, array.wrapping_add(4), want)?;
+    let count = word(j, world.wrapping_add(0x24))?;
+    let data = word(j, array)?;
+    put_word(j, data.wrapping_add(count.wrapping_mul(8)).wrapping_sub(8), a)?;
+    let data = word(j, array)?;
+    let count = word(j, world.wrapping_add(0x24))?;
+    put_word(j, data.wrapping_add(count.wrapping_mul(8)).wrapping_sub(4), b)
+}
+
+/// The listener arrays `0x00318540` walks for an island that becomes
+/// active are empty: the world's `+0x78` (count `+0x7c`) and each body's
+/// `+0x70` (count `+0x74`). Walking an empty array writes nothing.
+fn activation_listeners_empty(j: &Journal, world: u32, island: u32) -> Result<(), Fallback> {
+    if word(j, world.wrapping_add(0x7c))? != 0 {
+        return Err(Fallback::First);
+    }
+    let count = word(j, island.wrapping_add(0x40))?;
+    for i in 0..count.min(1 << 16) {
+        let entities = word(j, island.wrapping_add(0x3c))?;
+        let entity = word(j, entities.wrapping_add(4 * i))?;
+        if word(j, entity.wrapping_add(0x74))? != 0 {
+            return Err(Fallback::First);
+        }
+    }
+    if count > 1 << 16 {
+        return Err(Fallback::Memory);
+    }
+    Ok(())
+}
+
+/// `0x0030ccd0`, thiscall on the world, `(island)`, `ret 4`: the island
+/// moved from the inactive list (`+0x14`, count `+0x18`) to the active one
+/// (`+0x08`, count `+0x0c`), flagged active, its two timers cleared, then
+/// the activation walk `0x00318540`.
+fn activate(j: &mut Journal, world: u32, island: u32) -> Result<(), Fallback> {
+    let array = world.wrapping_add(8);
+    let capacity = word(j, world.wrapping_add(0x10))? & 0x7fff_ffff;
+    if word(j, world.wrapping_add(0x0c))? == capacity {
+        grow_array(j, array, None, 4)?;
+    }
+    let count = word(j, array.wrapping_add(4))?;
+    let data = word(j, array)?;
+    put_word(j, data.wrapping_add(count.wrapping_mul(4)), island)?;
+    let count = word(j, array.wrapping_add(4))?.wrapping_add(1);
+    put_word(j, array.wrapping_add(4), count)?;
+    let inactive = word(j, world.wrapping_add(0x14))?;
+    let last = word(j, world.wrapping_add(0x18))?;
+    let moved = word(j, inactive.wrapping_add(last.wrapping_mul(4)).wrapping_sub(4))?;
+    let slot = word(j, island.wrapping_add(0x24))?;
+    put_word(j, inactive.wrapping_add(slot.wrapping_mul(4)), moved)?;
+    let inactive = word(j, world.wrapping_add(0x14))?;
+    let slot = word(j, island.wrapping_add(0x24))?;
+    let moved = word(j, inactive.wrapping_add(slot.wrapping_mul(4)))?;
+    put_word(j, moved.wrapping_add(0x24), slot)?;
+    let last = word(j, world.wrapping_add(0x18))?.wrapping_sub(1);
+    put_word(j, world.wrapping_add(0x18), last)?;
+    let active = word(j, world.wrapping_add(0x0c))?.wrapping_sub(1);
+    put_word(j, island.wrapping_add(0x24), active)?;
+    put_byte(j, island.wrapping_add(0x29), 1)?;
+    put_word(j, island.wrapping_add(0x34), 0)?;
+    put_word(j, island.wrapping_add(0x38), 0)?;
+    activation_listeners_empty(j, world, island)?;
+    put_byte(j, island.wrapping_add(0x30), 0)
+}
+
+/// `0x0030d2b0`, thiscall on the world, `(constraint)`, `ret 4`: a
+/// contact constraint's first add. It goes to its second body's island
+/// when the first body's is the world's fixed island, else to the first's,
+/// the two bodies queued for a merge unless the second's island is the
+/// fixed one or the same. An inactive island is activated. The world's
+/// constraint listeners (`+0x60`, `0x00318240`) must be empty.
+pub fn world_add(j: &mut Journal, world: u32, k: u32) -> Result<(), Fallback> {
+    if word(j, k)? != CONSTRAINT_VTABLE {
+        return Err(Fallback::First);
+    }
+    let entity_b = word(j, k.wrapping_add(0x10))?;
+    let island_b = word(j, entity_b.wrapping_add(0x44))?;
+    let entity_a = word(j, k.wrapping_add(0x0c))?;
+    let island_a = word(j, entity_a.wrapping_add(0x44))?;
+    let fixed = word(j, world.wrapping_add(0x2c))?;
+    let home = if island_a == fixed {
+        island_b
+    } else {
+        if island_b != fixed && island_a != island_b {
+            queue_merge(j, world, entity_a, entity_b)?;
+        }
+        island_a
+    };
+    island_add(j, home, k)?;
+    if byte(j, home.wrapping_add(0x29))? == 0 {
+        activate(j, world, home)?;
+    }
+    if word(j, world.wrapping_add(0x64))? != 0 {
+        return Err(Fallback::First);
+    }
+    Ok(())
 }
 
 /// The calls the commit makes out. `esp` is the stack pointer at the
