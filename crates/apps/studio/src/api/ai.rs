@@ -1,0 +1,328 @@
+//! `ai.*`: the shared AI layer over the agent API (`crate::ai`;
+//! docs/editor/agent-api-media.md, "AI jobs"). The jobs live on the app
+//! (`App::ai`), shared with the window. Failures carry the layer's error
+//! name (`ai.disc_upload`, `ai.over_budget`, `ai.no_key`...) in the message
+//! and in `data.error`.
+
+use std::path::PathBuf;
+
+use agent_proto::RpcError;
+use serde_json::{Value, json};
+use studio_proto::code;
+
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::ai::budget;
+use crate::ai::provider::{Input, Kind, Media, Origin, Request};
+use crate::ai::AiError;
+
+/// The `ai.*` provider.
+pub struct AiApi;
+
+const JOB_SHAPE: &str = r#"{"id":"integer","kind":"string","provider":"string","model":"string","prompt":"string","state":"queued|running|done|failed|cancelled","progress":"number","note":"string","cached":"boolean","estimate":"{usd,seconds}","cost_usd":"number","outputs":"[path]","provenance":"object|null","error":"{code,message}|null"}"#;
+
+const METHODS: &[MethodDef] = &[
+    def(
+        "ai.providers",
+        "Every generator and chat provider: its kinds, whether it runs here or in the cloud, and whether its Keychain key is there (a boolean, never the key)",
+        "{}",
+        r#"{"providers":"[{id,kinds,privacy,key_service,key_present,model}]","chat":"[{id,model,privacy,key_service,key_present}]"}"#,
+        "null",
+    ),
+    def(
+        "ai.generate",
+        "Start a job on a provider and answer with its id at once. `inputs` are files with their origin (generated, user, disc) and media (pixels, audio, other); disc pixels may go to a cloud provider, other disc files and a cloned voice (`voice_clone`) never do (ai.disc_upload). A repeat of an earlier request is a cache hit that costs nothing. Over the provider's monthly cap it fails with ai.over_budget unless `confirm`",
+        r#"{"kind":"image|speech|sfx|model|upscale|remesh","provider":"string","prompt":"string","model?":"string","params?":"object","inputs?":"[{path,origin?,media?}]","seed?":"integer","parent?":"integer","voice_clone?":"boolean","confirm?":"boolean"}"#,
+        r#"{"id":"integer","state":"string","cached":"boolean"}"#,
+        r#"{"kind":"image","provider":"fake","prompt":"a round blue badge"}"#,
+    ),
+    def(
+        "ai.estimate",
+        "What a request would cost and take, and whether the cache already has it, without starting it. Runs the same policy and key checks as ai.generate",
+        r#"{"kind":"image|speech|sfx|model|upscale|remesh","provider":"string","prompt":"string","model?":"string","params?":"object","inputs?":"[{path,origin?,media?}]","seed?":"integer","voice_clone?":"boolean"}"#,
+        r#"{"usd":"number","seconds":"number","cached":"boolean"}"#,
+        r#"{"kind":"image","provider":"fake","prompt":"a round blue badge"}"#,
+    ),
+    def(
+        "ai.jobs",
+        "Every job, oldest first: state, progress, cost and outputs",
+        "{}",
+        r#"{"jobs":"[job]"}"#,
+        "null",
+    ),
+    def(
+        "ai.job",
+        "One job: state, progress, cost, output paths, provenance and the error of a failure",
+        r#"{"id":"integer"}"#,
+        JOB_SHAPE,
+        r#"{"id":1}"#,
+    ),
+    def(
+        "ai.cancel",
+        "Stop a job. A queued job is cancelled at once, a running one when its provider next checks; its partial files are removed. `cancelling` is false for a job that had already finished",
+        r#"{"id":"integer"}"#,
+        r#"{"id":"integer","cancelling":"boolean","state":"string"}"#,
+        r#"{"id":1}"#,
+    ),
+    def(
+        "ai.accept",
+        "Keep one output of a done job at `dest`, with its provenance beside it as <dest>.prov.json",
+        r#"{"id":"integer","dest":"string","output?":"integer"}"#,
+        r#"{"id":"integer","asset":"path","provenance":"path"}"#,
+        r#"{"id":1,"dest":"$OUT/badge.png"}"#,
+    ),
+    def(
+        "ai.budget",
+        "Spent today and this month, and the monthly cap, per provider",
+        "{}",
+        r#"{"month":"string","today":"string","default_cap_usd":"number","providers":"[{id,spent_today_usd,spent_month_usd,cap_usd}]","total_month_usd":"number"}"#,
+        "null",
+    ),
+    def(
+        "ai.budget.set",
+        "Set a provider's monthly cap in dollars",
+        r#"{"provider":"string","cap_usd":"number"}"#,
+        r#"{"provider":"string","cap_usd":"number"}"#,
+        r#"{"provider":"fake","cap_usd":10}"#,
+    ),
+    def(
+        "ai.provenance",
+        "The record of how an output was made: of a job (`id`), or of an accepted asset (`asset`, read from <asset>.prov.json)",
+        r#"{"id?":"integer","asset?":"string"}"#,
+        r#"{"kind":"string","provider":"string","model":"string","version":"string","prompt":"string","revised_prompt":"string|null","params":"object","seed":"integer|null","inputs":"[{path,sha256,origin}]","outputs":"[string]","cost_usd":"number","seconds":"number","licence":"string|null","parent":"integer|null","created":"integer","cache_key":"string","accepted?":"object"}"#,
+        r#"{"id":1}"#,
+    ),
+];
+
+impl Provider for AiApi {
+    fn methods(&self) -> Vec<MethodDef> {
+        METHODS.to_vec()
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        if !method.starts_with("ai.") {
+            return None;
+        }
+        // The hub keeps its files under the data root unless it was given
+        // another place.
+        app.ai.default_root(app.data_root().join("ai"));
+        let p = P(params);
+        Some(match method {
+            "ai.providers" => Ok(providers(app)),
+            "ai.generate" => generate(app, &p),
+            "ai.estimate" => estimate(app, &p),
+            "ai.jobs" => Ok(json!({"jobs": app.ai.jobs().iter().map(|j| j.to_json()).collect::<Vec<_>>()})),
+            "ai.job" => id(&p).and_then(|id| app.ai.job(id).map(|j| j.to_json()).map_err(fail)),
+            "ai.cancel" => cancel(app, &p),
+            "ai.accept" => accept(app, &p),
+            "ai.budget" => Ok(budget_json(app)),
+            "ai.budget.set" => budget_set(app, &p),
+            "ai.provenance" => provenance(app, &p),
+            _ => return None,
+        })
+    }
+}
+
+fn bad(e: impl Into<String>) -> RpcError {
+    err(code::INVALID_PARAMS, e)
+}
+
+/// The layer's error as an RPC error: its name leads the message and is
+/// in `data.error`.
+fn fail(e: AiError) -> RpcError {
+    let c = match e {
+        AiError::NoProvider(_)
+        | AiError::Unsupported(_)
+        | AiError::BadRequest(_)
+        | AiError::NotFound(_) => code::INVALID_PARAMS,
+        AiError::Failed(_) | AiError::Quota(_) => code::FAILED,
+        AiError::DiscUpload(_)
+        | AiError::OverBudget(_)
+        | AiError::Unauthenticated(_)
+        | AiError::Cancelled => code::REFUSED,
+    };
+    let mut r = err(c, e.to_string());
+    r.data = Some(json!({"error": e.code()}));
+    r
+}
+
+fn id(p: &P) -> Result<u64, RpcError> {
+    p.opt_u64("id")?.ok_or_else(|| bad("id is required"))
+}
+
+fn flag(p: &P, k: &str) -> bool {
+    p.get(k).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn providers(app: &App) -> Value {
+    let keys = app.ai.keys();
+    let gens: Vec<Value> = app
+        .ai
+        .providers()
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id(),
+                "kinds": p.kinds().iter().map(|k| k.name()).collect::<Vec<_>>(),
+                "privacy": p.privacy().name(),
+                "key_service": p.key_service(),
+                "key_present": p.key_service().is_some_and(|s| keys.present(s)),
+                "model": p.default_model(),
+            })
+        })
+        .collect();
+    let chats: Vec<Value> = app
+        .ai
+        .chats()
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id(),
+                "model": p.default_model(),
+                "privacy": p.privacy().name(),
+                "key_service": p.key_service(),
+                "key_present": p.key_service().is_some_and(|s| keys.present(s)),
+            })
+        })
+        .collect();
+    json!({"providers": gens, "chat": chats})
+}
+
+fn inputs(p: &P) -> Result<Vec<Input>, RpcError> {
+    let Some(v) = p.get("inputs") else {
+        return Ok(Vec::new());
+    };
+    let list = v.as_array().ok_or_else(|| bad("inputs: expected an array"))?;
+    list.iter()
+        .map(|i| {
+            let path = i["path"]
+                .as_str()
+                .ok_or_else(|| bad("inputs: each needs a path"))?;
+            let origin = match i["origin"].as_str() {
+                None => Origin::User,
+                Some(s) => Origin::parse(s)
+                    .ok_or_else(|| bad(format!("origin {s}: generated, user or disc")))?,
+            };
+            let media = match i["media"].as_str() {
+                None => Media::Pixels,
+                Some(s) => Media::parse(s)
+                    .ok_or_else(|| bad(format!("media {s}: pixels, audio or other")))?,
+            };
+            Ok(Input {
+                path: PathBuf::from(path),
+                origin,
+                media,
+            })
+        })
+        .collect()
+}
+
+fn request(p: &P) -> Result<Request, RpcError> {
+    let kind = p.str("kind")?;
+    let kind = Kind::parse(kind).ok_or_else(|| {
+        bad(format!("kind {kind}: image, speech, sfx, model, upscale or remesh"))
+    })?;
+    let mut req = Request::new(kind, p.str("provider")?, p.str("prompt")?);
+    req.model = p.opt_str("model")?.map(str::to_owned);
+    if let Some(params) = p.get("params") {
+        if !params.is_object() {
+            return Err(bad("params: expected an object"));
+        }
+        req.params = params.clone();
+    }
+    req.inputs = inputs(p)?;
+    req.seed = p.opt_u64("seed")?;
+    req.parent = p.opt_u64("parent")?;
+    req.voice_clone = flag(p, "voice_clone");
+    Ok(req)
+}
+
+fn generate(app: &mut App, p: &P) -> Reply {
+    let req = request(p)?;
+    let id = app.ai.submit(req, flag(p, "confirm")).map_err(fail)?;
+    let job = app.ai.job(id).map_err(fail)?;
+    Ok(json!({"id": id, "state": job.state.name(), "cached": job.cached}))
+}
+
+fn estimate(app: &mut App, p: &P) -> Reply {
+    let (cost, cached) = app.ai.estimate(&request(p)?).map_err(fail)?;
+    Ok(json!({"usd": cost.usd, "seconds": cost.seconds, "cached": cached}))
+}
+
+fn cancel(app: &mut App, p: &P) -> Reply {
+    let id = id(p)?;
+    let cancelling = app.ai.cancel(id).map_err(fail)?;
+    let state = app.ai.job(id).map_err(fail)?.state;
+    Ok(json!({"id": id, "cancelling": cancelling, "state": state.name()}))
+}
+
+fn accept(app: &mut App, p: &P) -> Reply {
+    let id = id(p)?;
+    let dest = PathBuf::from(p.str("dest")?);
+    let output = p.opt_usize("output")?.unwrap_or(0);
+    let (asset, prov) = app.ai.accept(id, output, &dest).map_err(fail)?;
+    Ok(json!({
+        "id": id,
+        "asset": asset.display().to_string(),
+        "provenance": prov.display().to_string(),
+    }))
+}
+
+fn budget_json(app: &App) -> Value {
+    let root = app.ai.root();
+    let today = budget::today();
+    let month = &today[..7];
+    let mut ids: Vec<String> = app.ai.providers().iter().map(|p| p.id().to_owned()).collect();
+    for j in app.ai.jobs() {
+        if !ids.contains(&j.provider) {
+            ids.push(j.provider);
+        }
+    }
+    for k in budget::caps(&root).into_keys() {
+        if !ids.contains(&k) {
+            ids.push(k);
+        }
+    }
+    ids.sort();
+    let rows: Vec<Value> = ids
+        .iter()
+        .map(|id| {
+            json!({
+                "id": id,
+                "spent_today_usd": budget::spent(&root, Some(id), &today),
+                "spent_month_usd": budget::spent(&root, Some(id), month),
+                "cap_usd": budget::cap(&root, id),
+            })
+        })
+        .collect();
+    json!({
+        "month": month,
+        "today": today,
+        "default_cap_usd": budget::DEFAULT_CAP_USD,
+        "providers": rows,
+        "total_month_usd": budget::spent(&root, None, month),
+    })
+}
+
+fn budget_set(app: &mut App, p: &P) -> Reply {
+    let provider = p.str("provider")?;
+    let cap = p
+        .get("cap_usd")
+        .and_then(Value::as_f64)
+        .filter(|c| c.is_finite() && *c >= 0.0)
+        .ok_or_else(|| bad("cap_usd: expected a number of dollars, 0 or more"))?;
+    budget::set_cap(&app.ai.root(), provider, cap).map_err(fail)?;
+    Ok(json!({"provider": provider, "cap_usd": cap}))
+}
+
+fn provenance(app: &App, p: &P) -> Reply {
+    match (p.opt_u64("id")?, p.opt_str("asset")?) {
+        (Some(id), None) => {
+            let job = app.ai.job(id).map_err(fail)?;
+            job.provenance
+                .ok_or_else(|| fail(AiError::NotFound(format!("job {id} has no provenance (it is {})", job.state.name()))))
+        }
+        (None, Some(asset)) => crate::ai::provenance::read_beside(std::path::Path::new(asset)).map_err(fail),
+        _ => Err(bad("give id or asset, not both or neither")),
+    }
+}

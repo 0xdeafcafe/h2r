@@ -169,6 +169,39 @@ fn placing_from_the_picture_places_what_the_viewport_places() {
 }
 
 #[test]
+fn placing_applies_the_tool_options_the_same_on_both_surfaces() {
+    let (_t, mut app) = open("game-view-place-options");
+    let target = a_placement(&app).position;
+    let z = target[2] - 0.1;
+    floor(&mut app, z);
+    let camera = looking_at(target).camera(ASPECT);
+    *app.session.camera_mut() = camera;
+    app.tool_options.gravity = true;
+    app.tool_options.random = [true, false, false];
+    // The same seed for each surface, so both draw the same yaw.
+    let mut place = |surface: GizmoSurface| {
+        app.tool_options.set_seed(7);
+        let mut viewport = ViewportView::new();
+        viewport.arm_place(BlockKind::Weapons, None);
+        let pointer = Pointer::at(camera, [0.4, 0.6], ASPECT);
+        let mut actions = Vec::new();
+        viewport.tool_input(&mut app, surface, &pointer, Press::click(false), &BTreeSet::new(), &mut actions);
+        actions
+    };
+    let viewport = place(GizmoSurface::Viewport);
+    let picture = place(GizmoSurface::Picture);
+    assert_eq!(viewport, picture);
+    let [Action::PlaceAt(BlockKind::Weapons, None, at), Action::GestureSet { position, ypr }, Action::EndGesture] =
+        picture.as_slice()
+    else {
+        panic!("{picture:?}");
+    };
+    // On the floor (gravity), turned in yaw only.
+    assert!((at[2] - z).abs() < 1e-3 && position == at, "{picture:?}");
+    assert!(ypr[0].abs() > 1e-6 && ypr[1].abs() < 1e-6 && ypr[2].abs() < 1e-6, "{ypr:?}");
+}
+
+#[test]
 fn a_spawn_point_placed_from_the_picture_is_the_viewports() {
     let (_t, mut app) = open("game-view-spawn");
     let target = a_placement(&app).position;
@@ -195,7 +228,10 @@ fn a_trigger_volume_drawn_on_the_picture_is_the_viewports() {
     let target = a_placement(&app).position;
     floor(&mut app, target[2] - 0.1);
     let camera = looking_at(target).camera(ASPECT);
-    let drag = [([0.35, 0.55], pressed()), ([0.65, 0.7], released())];
+    // Corners whose world x and y both differ by well over the minimum
+    // side: the box is world-aligned, so a drag across the view can cancel
+    // in x (the old [0.35, 0.55] to [0.65, 0.7] spanned 0.1 in x).
+    let drag = [([0.4, 0.5], pressed()), ([0.6, 0.9], released())];
     let (viewport, picture) = both_surfaces(&mut app, &camera, ViewportView::arm_volume, &drag);
     assert_eq!(viewport, picture);
     let [Action::AddVolume { frame: Some(frame), kill: false }] = picture.as_slice() else {

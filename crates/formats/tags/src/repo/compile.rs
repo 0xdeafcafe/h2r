@@ -26,7 +26,7 @@
 use super::catalogue;
 use super::extract::{self, Layouts, MapWork, Plan, SharedFiles, Updated};
 use super::skeleton::{Extents, Skeleton, StoreFile};
-use super::store::{PutReport, is_shared_cache, write_atomic};
+use super::store::{MapSet, PutReport, is_shared_cache, write_atomic};
 use super::{Error, Result, TagRepo};
 use crate::schema::Schema;
 use map::{Map, ResourceFile};
@@ -58,6 +58,9 @@ pub struct DiscMap {
     pub base: u64,
     /// The map file's length.
     pub len: u64,
+    /// The disc it is on: the Halo 2 disc, or the Map Pack's, whose maps
+    /// read the Halo 2 disc's shared caches.
+    pub set: MapSet,
 }
 
 impl DiscMap {
@@ -364,14 +367,35 @@ pub fn prepare(
     };
     let mut hashed = 0usize;
     let mut by_stem: BTreeMap<&str, &DiscMap> = BTreeMap::new();
+    let mut sets: BTreeMap<String, MapSet> = BTreeMap::new();
     let (input, ident) = match disc {
-        Some(maps) => {
-            let maps: Vec<&DiscMap> = maps.iter().filter(|m| wanted(&m.stem)).collect();
+        Some(all) => {
+            // One stem names one map: a Map Pack map called like a disc
+            // map would overwrite its manifest.
+            for (i, m) in all.iter().enumerate() {
+                if let Some(o) = all[..i].iter().find(|o| o.stem == m.stem) {
+                    return Err(Error::Invalid(format!(
+                        "{}.map is in both {} and {} ({} and {}): one name cannot be two maps",
+                        m.stem,
+                        o.path.display(),
+                        m.path.display(),
+                        o.set.name(),
+                        m.set.name()
+                    )));
+                }
+            }
+            let maps: Vec<&DiscMap> = all.iter().filter(|m| wanted(&m.stem)).collect();
             if maps.is_empty() {
                 return Err(Error::Invalid("no maps to extract from the disc".into()));
             }
+            // The shared caches are read whatever maps are wanted: every
+            // map's shared pointers resolve through them.
+            for m in all.iter().filter(|m| is_shared_cache(&m.stem)) {
+                by_stem.insert(m.stem.as_str(), m);
+            }
             for &m in &maps {
                 by_stem.insert(m.stem.as_str(), m);
+                sets.insert(m.stem.clone(), m.set);
             }
             (Input::Disc, identity(root, &maps, &mut hashed)?)
         }
@@ -401,10 +425,15 @@ pub fn prepare(
                     )
                 }));
             }
+            if let Some(r) = repo.extract_record()? {
+                for (stem, m) in &r.maps {
+                    sets.insert(stem.clone(), m.set);
+                }
+            }
             (Input::Store, ident)
         }
     };
-    let plan = extract::plan(&repo, &layouts, &ident, opts.force)?;
+    let plan = extract::plan_sets(&repo, &layouts, &ident, &sets, opts.force)?;
     on_plan(&plan, input);
     if plan.is_empty() {
         let catalogue = catalogue::update(root, schema, false)?;
@@ -447,9 +476,11 @@ pub fn prepare(
     let mut caches: Vec<&str> = ident
         .iter()
         .map(|(s, _)| s.as_str())
+        .chain(by_stem.keys().copied())
         .filter(|s| is_shared_cache(s))
         .collect();
     caches.sort_unstable();
+    caches.dedup();
     for stem in caches {
         if let Some(f) = shared_file(stem) {
             shared.set(schema, f, open(stem)?)?;

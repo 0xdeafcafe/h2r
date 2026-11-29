@@ -283,3 +283,140 @@ fn shell_open_of_an_item_leaves_the_windows_tabs() {
         .unwrap_err();
     assert_eq!(why.code, code::REFUSED, "{}", why.message);
 }
+
+/// `shell.state` lists the panels of the scope shown with their states:
+/// with nothing open each says what goes there, and an open level's are
+/// ready.
+#[test]
+fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
+    let dir = std::env::temp_dir().join(format!("h2-editor-shell-state-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut blank = App::new();
+    blank.set_data_root(dir.join("data"));
+    blank.set_scope(crate::app::shell::Scope::Level);
+    let mut api = Api::new();
+    let got = call(&mut api, &mut blank, m::SHELL_STATE, Value::Null);
+    assert_eq!(got["scope"], "level");
+    let panel = |got: &Value, id: &str| -> Value {
+        got["panels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["panel"] == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("no panel {id} in {got}"))
+    };
+    let viewport = panel(&got, "viewport");
+    assert_eq!(viewport["state"], "empty");
+    assert_eq!(viewport["title"], "Viewport");
+    assert_eq!(viewport["text"], "Open a map to get started");
+    assert_eq!(viewport["action"]["id"], "open_source");
+    assert_eq!(panel(&got, "outliner")["state"], "empty");
+    assert_eq!(panel(&got, "game")["state"], "stale");
+    assert_eq!(panel(&got, "game")["text"], "No game paired: open a map, then start or pair a game");
+    assert_eq!(panel(&got, "problems")["action"]["id"], "check_problems");
+    // No panel is ready and blank: every one that is not ready has a line.
+    for p in got["panels"].as_array().unwrap() {
+        assert!(p["state"] == "ready" || p["text"].as_str().is_some_and(|t| !t.is_empty()), "{p}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // An open level: its scene and viewport are ready, and the game is
+    // still away, with the command that starts it.
+    let t = Temp::new("shell-state");
+    let mut app = app(&t);
+    let got = call(&mut api, &mut app, m::SHELL_STATE, Value::Null);
+    assert_eq!(got["scope"], "level");
+    assert_eq!(panel(&got, "outliner")["state"], "ready");
+    assert_eq!(panel(&got, "viewport")["state"], "ready");
+    let game = panel(&got, "game");
+    assert_eq!((game["state"].as_str(), game["action"]["id"].as_str()), (Some("stale"), Some("start_game")));
+    // Disc's own windows carry the scope's name.
+    call(&mut api, &mut app, m::SHELL_SCOPE, json!({"scope": "disc"}));
+    let got = call(&mut api, &mut app, m::SHELL_STATE, Value::Null);
+    assert_eq!(got["scope"], "disc");
+    assert_eq!(panel(&got, "disc-viewport")["state"], "ready");
+    assert_eq!(panel(&got, "tag-bytes")["title"], "Data and bytes");
+}
+
+/// `shell.scope` reads the scope shown and what each scope keeps, and
+/// shows another as the scope bar does: each brings its own front
+/// document back, no tab closes, and a focus moves the scope with it.
+#[test]
+fn shell_scope_reads_the_scope_and_shows_another() {
+    let t = Temp::new("shell-scope");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let scope = |api: &mut Api, app: &mut App, params: Value| call(api, app, m::SHELL_SCOPE, params);
+
+    // The open level shows Level.
+    let got = scope(&mut api, &mut app, Value::Null);
+    assert_eq!(got["scope"], "level");
+    assert_eq!(got["front"], "map");
+    assert_eq!(got["tool"], "scenario");
+    assert_eq!(got["breadcrumb"].as_array().unwrap().last(), Some(&json!("example")));
+    let scopes = got["scopes"].as_array().unwrap();
+    let ids: Vec<&str> = scopes.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["project", "level", "engine", "disc", "package"]);
+    assert_eq!(
+        (scopes[1]["shown"].clone(), scopes[1]["front"].clone(), scopes[1]["tabs"].clone()),
+        (json!(true), json!("map"), json!(["map"]))
+    );
+    assert_eq!(scopes[1]["shortcut"], "Cmd+2");
+    assert_eq!(scopes[0]["shown"], false);
+    assert_eq!(scopes[3]["tabs"], json!([]));
+
+    // A tag's tab is the disc's: opening it moves the scope there, and
+    // Level keeps the map.
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": "itmc"}));
+    let got = scope(&mut api, &mut app, json!({}));
+    assert_eq!(got["scope"], "disc");
+    assert_eq!(got["scopes"][3]["front"], KIT);
+    assert_eq!(got["scopes"][3]["tabs"], json!([KIT]));
+    assert_eq!(got["scopes"][3]["tool"], "tags");
+    assert_eq!(got["scopes"][1]["front"], "map");
+    assert_eq!(got["breadcrumb"][0], "Disc");
+
+    // Each scope brings its own document back.
+    let level = scope(&mut api, &mut app, json!({"scope": "level"}));
+    assert_eq!(
+        (level["scope"].clone(), level["front"].clone(), level["tool"].clone()),
+        (json!("level"), json!("map"), json!("scenario"))
+    );
+    let disc = scope(&mut api, &mut app, json!({"scope": "disc"}));
+    assert_eq!(
+        (disc["scope"].clone(), disc["front"].clone(), disc["tool"].clone()),
+        (json!("disc"), json!(KIT), json!("tags"))
+    );
+
+    // Project closes nothing, and `shell.tabs` names the scope.
+    let project = scope(&mut api, &mut app, json!({"scope": "project"}));
+    assert_eq!(project["scope"], "project");
+    assert_eq!(project["scopes"][0]["shown"], true);
+    assert_eq!(project["breadcrumb"].as_array().unwrap().len(), 1);
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert_eq!(tabs["scope"], "project");
+    assert_eq!(tabs["tabs"].as_array().unwrap().len(), 2);
+
+    // A focus shows the document's scope.
+    call(&mut api, &mut app, m::SHELL_FOCUS, json!({"doc": "map"}));
+    assert_eq!(scope(&mut api, &mut app, Value::Null)["scope"], "level");
+    assert_eq!(app.scope(), crate::app::shell::Scope::Level);
+
+    // A scope with no document shows its home tool.
+    let engine = scope(&mut api, &mut app, json!({"scope": "engine"}));
+    assert_eq!((engine["scope"].clone(), engine["tool"].clone()), (json!("engine"), json!("variants")));
+    assert_eq!(engine["scopes"][2]["shown"], true);
+
+    // An unknown scope names the five; a scope that is not a string is
+    // refused as a parameter.
+    let unknown = api.call(&mut app, m::SHELL_SCOPE, json!({"scope": "forge"})).unwrap_err();
+    assert_eq!(unknown.code, code::INVALID_PARAMS);
+    assert!(unknown.message.contains("project, level, engine, disc, package"), "{}", unknown.message);
+    assert_eq!(
+        code_of(api.call(&mut app, m::SHELL_SCOPE, json!({"scope": 2}))),
+        code::INVALID_PARAMS
+    );
+    // A refused call leaves the scope as it was.
+    assert_eq!(scope(&mut api, &mut app, Value::Null)["scope"], "engine");
+}

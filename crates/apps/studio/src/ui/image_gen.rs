@@ -98,7 +98,7 @@ fn body(
             s.width, s.height, s.format
         )),
         Err(e) => {
-            ui.text_colored(theme::ERROR, format!("{} {e}", icon::ALERT));
+            crate::ui::states::failed(ui, "This slot cannot take a generated picture", e.to_string());
         }
     }
     if let Ok(slot) = &slot {
@@ -232,14 +232,19 @@ fn body(
     let report = job.report();
     theme::section(ui, format!("Image {id}"));
     match job.state_name() {
-        "running" => ui.text(format!(
-            "Generating... {} s",
-            report["elapsed_ms"].as_u64().unwrap_or(0) / 1000
-        )),
+        "running" => crate::ui::states::loading_step(
+            ui,
+            &format!(
+                "Generating the picture, {} s so far",
+                report["elapsed_ms"].as_u64().unwrap_or(0) / 1000
+            ),
+        ),
         "failed" => {
-            ui.text_colored(theme::ERROR, icon::ALERT);
-            ui.same_line();
-            ui.text_wrapped(report["why"].as_str().unwrap_or("failed"));
+            crate::ui::states::failed(
+                ui,
+                "The picture was not generated",
+                report["why"].as_str().unwrap_or("the generator gave no reason"),
+            );
         }
         _ => {
             ui.text(format!(

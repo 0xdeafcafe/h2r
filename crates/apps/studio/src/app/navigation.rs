@@ -3,6 +3,7 @@
 use map::TagId;
 use scenario_edit::{BlockKind, Session};
 
+use super::shell::Scope;
 use super::{App, Doc, Selection, SelectionRevision, tag_api};
 
 const HISTORY_LIMIT: usize = 128;
@@ -234,6 +235,14 @@ impl App {
     }
 
     pub(super) fn navigate(&mut self, action: NavAction) -> Result<(), String> {
+        self.navigate_location(action)?;
+        if let Some(id) = self.tags.selected {
+            self.remember_tag(id, false);
+        }
+        Ok(())
+    }
+
+    fn navigate_location(&mut self, action: NavAction) -> Result<(), String> {
         if matches!(action, NavAction::Back | NavAction::Forward) {
             if let Some(next) = self.nav.target(action == NavAction::Forward, &self.session) {
                 self.nav.cursor = next;
@@ -387,6 +396,102 @@ impl App {
         }
         // Jumping to an arbitrary tag starts a new breadcrumb at that tag.
         vec![tag]
+    }
+}
+
+/// Where a click on a segment of the bar's breadcrumb goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CrumbTo {
+    Scope(Scope),
+    Doc(Doc),
+}
+
+/// One segment of the bar's breadcrumb (docs/editor/studio-redesign.md,
+/// "The shell"). The last segment is where the window is and goes nowhere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Crumb {
+    pub text: String,
+    pub to: Option<CrumbTo>,
+}
+
+impl Crumb {
+    fn new(text: impl Into<String>, to: CrumbTo) -> Self {
+        Self {
+            text: text.into(),
+            to: Some(to),
+        }
+    }
+}
+
+impl App {
+    /// The bar's breadcrumb for the scope shown: the way down from the
+    /// project (or the engine library, or the disc) to the document in
+    /// front. `project` is the project's name, `None` with none open.
+    pub fn breadcrumb(&self, project: Option<&str>) -> Vec<Crumb> {
+        let scope = self.scope();
+        let project = Crumb::new(project.unwrap_or("Project"), CrumbTo::Scope(Scope::Project));
+        let map = || self.loaded_map().or_else(|| self.loaded_halo1());
+        // The document in front, when it is this scope's and not its home.
+        let leaf = |home: Option<Doc>| {
+            self.front_doc()
+                .filter(|&d| Some(d) != home && self.doc_scope(d) == scope)
+                .map(|d| Crumb::new(self.doc_title(d), CrumbTo::Doc(d)))
+        };
+        let mut crumbs = match scope {
+            Scope::Project => vec![project],
+            Scope::Level => {
+                let level = match map() {
+                    Some(name) if self.tabs.has(Doc::Map) => Crumb::new(name, CrumbTo::Doc(Doc::Map)),
+                    Some(name) => Crumb::new(name, CrumbTo::Scope(Scope::Level)),
+                    None => Crumb::new("No level", CrumbTo::Scope(Scope::Level)),
+                };
+                let mut crumbs = vec![project, level];
+                if self.tool == super::ToolKind::Scripts {
+                    crumbs.push(Crumb::new("Scripts", CrumbTo::Scope(Scope::Level)));
+                }
+                crumbs.extend(leaf(Some(Doc::Map)));
+                crumbs
+            }
+            Scope::Engine => {
+                let mut crumbs = vec![
+                    Crumb::new("Engine", CrumbTo::Scope(Scope::Engine)),
+                    Crumb::new(self.tool.title(), CrumbTo::Scope(Scope::Engine)),
+                ];
+                // A voice draws over another tool's surface: its own name
+                // is its place.
+                if self.front_doc() == Some(Doc::Voice) {
+                    crumbs[1].text = "Voices".to_owned();
+                }
+                crumbs.extend(leaf(None));
+                crumbs
+            }
+            Scope::Disc => {
+                let mut crumbs = vec![Crumb::new("Disc", CrumbTo::Scope(Scope::Disc))];
+                if let Some(name) = self.browsing().or_else(map) {
+                    crumbs.push(Crumb::new(name, CrumbTo::Scope(Scope::Disc)));
+                }
+                crumbs.extend(leaf(None));
+                crumbs
+            }
+            Scope::Package => {
+                let mut crumbs = vec![project, Crumb::new("Package", CrumbTo::Scope(Scope::Package))];
+                crumbs.extend(leaf(None));
+                crumbs
+            }
+        };
+        if let Some(last) = crumbs.last_mut() {
+            last.to = None;
+        }
+        crumbs
+    }
+
+    /// A click on a breadcrumb segment: up to its scope, or to its
+    /// document's tab.
+    pub fn follow_crumb(&mut self, to: CrumbTo) {
+        match to {
+            CrumbTo::Scope(scope) => self.set_scope(scope),
+            CrumbTo::Doc(doc) => self.dispatch(super::Action::FocusDoc(doc)),
+        }
     }
 }
 

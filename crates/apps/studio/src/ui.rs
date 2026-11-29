@@ -1,8 +1,12 @@
-//! The Dear ImGui shell: menu, tool bar, docked workspaces, status and
-//! modals. Tool windows keep their own dock identities. Document edits
-//! go back to [`App`] as [`Action`]s.
+//! The Dear ImGui shell (docs/editor/studio-redesign.md, "The shell"):
+//! the menu, the bar with the scope bar, the dockspace of the scope shown,
+//! the status line and the modals. Each scope has its own dock layout and
+//! windows (`layout`); a frame draws the panels of one scope
+//! ([`App::scope`]). Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
+mod console;
+mod scope;
 pub mod browser;
 pub mod forge_variant;
 pub(crate) mod forge_palette;
@@ -14,14 +18,18 @@ pub(crate) use doc_header::crumbs as doc_header_crumbs;
 mod game_view;
 mod layout;
 mod toolbar;
+pub(crate) mod tool_options;
 pub(crate) mod inspector;
+mod areas;
 mod layers;
 pub mod map_list;
 mod modeling;
 mod uv;
 mod outliner;
 mod palette;
+mod menu_commands;
 mod package;
+mod perf_overlay;
 mod play;
 mod playlists;
 pub mod cinematics;
@@ -33,6 +41,8 @@ pub(crate) mod sky;
 pub(crate) mod anim;
 mod voices;
 pub mod scripts;
+/// The shared loading, empty, error and stale widgets.
+pub(crate) mod states;
 pub mod tags;
 mod ui_screens;
 mod hud;
@@ -47,13 +57,16 @@ mod game_script;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{
-    Condition, DockLayout, DockLayoutApply, Key, MouseButton, StyleColor, StyleVar, Ui,
-    WindowFlags, WindowHoveredFlags,
+    Condition, DockLayout, DockLayoutApply, DockNodeFlags, Key, ListClipper, MouseButton,
+    StyleColor, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
 };
 use editor_core::Status;
 use scenario_edit::BlockKind;
 
 use crate::app::commands::MenuCommand;
+use crate::app::commands::menu_bar::WindowItem;
+use crate::app::panel_state::{Fix, Panel};
+use crate::app::shell::Scope;
 use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{GizmoOp, Gpu, ViewportView};
@@ -80,10 +93,49 @@ impl MapTab {
     const TRIES: u8 = 6;
 }
 
+/// Commands held back a frame, so the window says what it is about to do
+/// before it stops to do it (docs/editor/studio-redesign.md, "States").
+struct Held {
+    actions: Vec<Action>,
+    /// The notice's step: `Opening coagulation`.
+    step: String,
+    /// The notice has been drawn: the next frame runs the commands.
+    shown: bool,
+}
+
+/// The notice's step for a command that stops the window while it runs
+/// (a source or a map read from disk, every check run), else nothing.
+fn slow_step(action: &Action) -> Option<String> {
+    match action {
+        Action::OpenSource(path) => {
+            let name = path
+                .file_name()
+                .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            Some(format!("Opening {name}"))
+        }
+        Action::SelectMap(name) | Action::SelectHalo1Map(name) | Action::OpenMapPack(name) => {
+            Some(format!("Opening {name}"))
+        }
+        Action::RefreshProblems(_) => Some("Checking every source".to_owned()),
+        _ => None,
+    }
+}
+
 /// The studio UI.
 pub struct Studio {
     keys: Keys,
-    layout: DockLayout,
+    console: console::ConsoleUi,
+    /// Each scope's default dock layout, in [`Scope::ALL`]'s order.
+    layouts: [DockLayout; 5],
+    /// The scope this frame draws: [`App::scope`] when the frame began.
+    scope: Scope,
+    /// The scope the frame before drew.
+    previous_scope: Option<Scope>,
+    /// The scope bar and the breadcrumb.
+    scope_bar: scope::ScopeBar,
+    /// What the scope bar, the breadcrumb, a shortcut or the View menu
+    /// asked for this frame: run when its windows are built.
+    asked: Option<scope::Asked>,
     fonts: Fonts,
     pub viewport: ViewportView,
     show_open_package: bool,
@@ -98,6 +150,8 @@ pub struct Studio {
     game_dock: layout::GameDock,
     /// The Map tab asked to the front, with the frames left to ask.
     want_tab: Option<(MapTab, u8)>,
+    /// A shell.panel destination, retried while Dear ImGui settles its dock.
+    want_panel: Option<(String, u8)>,
     previous_surface: Option<Surface>,
     previous_map: Option<String>,
     hint: Option<String>,
@@ -107,6 +161,12 @@ pub struct Studio {
     volume_shown: Option<usize>,
     /// Native file dialogs. Off in headless renders and tests.
     pub dialogs: bool,
+    /// Hold a slow command back a frame behind a notice ([`Held`]). Off
+    /// in headless renders and tests, where a command runs in its frame.
+    pub defer_slow: bool,
+    held: Option<Held>,
+    /// The state widgets the last frame drew, by window (`ui::states`).
+    pub states: Vec<states::Shown>,
     pub variants: variants::VariantsUi,
     playlists: playlists::PlaylistsUi,
     pub ui_screens: ui_screens::UiScreensUi,
@@ -140,6 +200,11 @@ pub struct Studio {
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     workspace: workspace::WorkspaceUi,
+    /// View > Performance (`crate::perf`).
+    perf: perf_overlay::PerfOverlay,
+    /// What moved in the last frame, so the next is drawn at full rate
+    /// (`crate::perf::Redraw`).
+    busy: Option<&'static str>,
 }
 
 impl Studio {
@@ -153,17 +218,103 @@ impl Studio {
     /// in front there.
     #[cfg(test)]
     pub(crate) fn game_docked_central(&self) -> (bool, bool) {
-        let game = layout::dock_id(&self.keys.game);
-        let central = game.is_some() && game == layout::dock_id(&self.keys.viewport);
-        (central, layout::shows(&self.keys.game))
+        let panels = self.keys.panels(self.scope);
+        let game = layout::dock_id(&panels.game);
+        let central = game.is_some() && game == layout::dock_id(&panels.viewport);
+        (central, layout::shows(&panels.game))
+    }
+
+    /// The fonts the shell pushes.
+    pub(crate) fn fonts(&self) -> Fonts {
+        self.fonts
+    }
+
+    /// The step of the notice on show, while a slow command is held.
+    pub(crate) fn held_step(&self) -> Option<&str> {
+        self.held.as_ref().map(|h| h.step.as_str())
+    }
+
+    /// Run the frame's commands. A slow one, and those after it, are held
+    /// a frame behind a notice when [`Self::defer_slow`] is set.
+    pub(crate) fn finish_actions(&mut self, app: &mut App, mut actions: Vec<Action>) {
+        if let Some(held) = &mut self.held {
+            // In order, after what is already held.
+            held.actions.extend(actions);
+            return;
+        }
+        if self.defer_slow
+            && let Some(at) = actions.iter().position(|a| slow_step(a).is_some())
+        {
+            let held = actions.split_off(at);
+            let step = slow_step(&held[0]).unwrap_or_default();
+            self.held = Some(Held { actions: held, step, shown: false });
+        }
+        dispatch_actions(app, actions);
+    }
+
+    /// Run the held commands once their notice has been on screen.
+    fn run_held(&mut self, app: &mut App) {
+        if self.held.as_ref().is_some_and(|h| h.shown)
+            && let Some(held) = self.held.take()
+        {
+            dispatch_actions(app, held.actions);
+        }
+    }
+
+    /// The notice of the held commands: a small window over the middle of
+    /// the work area with the step they are on.
+    fn busy_notice(&mut self, ui: &Ui) {
+        let Some(held) = &mut self.held else {
+            return;
+        };
+        held.shown = true;
+        let step = held.step.clone();
+        let vp = ui.main_viewport();
+        let (pos, size) = (vp.work_pos(), vp.work_size());
+        let width = ui.calc_text_size(&step)[0] + 80.0;
+        let flags = WindowFlags::NO_DECORATION
+            | WindowFlags::NO_MOVE
+            | WindowFlags::NO_DOCKING
+            | WindowFlags::NO_SAVED_SETTINGS
+            | WindowFlags::NO_NAV_FOCUS
+            | WindowFlags::ALWAYS_AUTO_RESIZE;
+        ui.window("##studio-busy")
+            .flags(flags)
+            .position(
+                [pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] * 0.4],
+                Condition::Always,
+            )
+            .build(|| states::loading_step(ui, &step));
+    }
+
+    /// Run a state's button (`app::panel_state::Fix`).
+    fn run_fix(&mut self, ui: &Ui, fix: Fix, actions: &mut Vec<Action>) {
+        match fix {
+            Fix::OpenSource => self.open_source_dialog(actions),
+            Fix::ShowLevels => self.asked = Some(scope::Asked::Scope(Scope::Project)),
+            Fix::CheckProblems => actions.push(Action::RefreshProblems(None)),
+            Fix::NewPlaylist => actions.push(Action::NewHopper),
+            Fix::StartGame => {
+                self.play.play.request(crate::play::pair::Request::StartOwn);
+            }
+            Fix::ShowLog => {
+                let log = layout::focus_name(&self.keys.panels(self.scope).log);
+                ui.set_window_focus(Some(log.as_str()));
+            }
+        }
     }
 
     pub fn new(fonts: Fonts) -> Self {
         let keys = Keys::new();
-        let layout = keys.layout();
+        let layouts = Scope::ALL.map(|scope| keys.layout(scope));
         Self {
             keys,
-            layout,
+            console: Default::default(),
+            layouts,
+            scope: Scope::Project,
+            previous_scope: None,
+            scope_bar: Default::default(),
+            asked: None,
             fonts,
             viewport: ViewportView::new(),
             show_open_package: false,
@@ -174,12 +325,16 @@ impl Studio {
             focus_game: false,
             game_dock: Default::default(),
             want_tab: None,
+            want_panel: None,
             previous_surface: None,
             previous_map: None,
             hint: None,
             log_seen: 0,
             volume_shown: None,
             dialogs: true,
+            defer_slow: true,
+            held: None,
+            states: Vec::new(),
             variants: variants::VariantsUi::default(),
             playlists: playlists::PlaylistsUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
@@ -201,153 +356,368 @@ impl Studio {
             forge_variant: Default::default(),
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
+            perf: Default::default(),
+            busy: None,
         }
     }
 
+    /// What moved in the last frame and wants the next one now: a game
+    /// on the link, a sound playing, the camera gliding, an extraction's
+    /// progress. `None`: the window may idle (`crate::perf::Redraw`).
+    pub fn busy(&self) -> Option<&'static str> {
+        self.busy
+    }
+
+    /// [`Self::busy`] for the frame just built.
+    fn moving(&self, app: &App, own_game: bool) -> Option<&'static str> {
+        if let Some(why) = crate::perf::take_keep_drawing() {
+            return Some(why);
+        }
+        if own_game || self.play.play.is_paired() {
+            return Some("game");
+        }
+        if app.audition.is_playing() {
+            return Some("sound");
+        }
+        if app.workspace.progress().is_some() {
+            return Some("workspace");
+        }
+        None
+    }
+
     /// Build one frame of UI and run the actions it produced.
-    pub fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+    pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
+        use crate::perf::span;
+        states::begin(self.fonts);
+        // What the frame before held back behind its notice.
+        self.run_held(app);
         app.poll_convert();
         app.poll_new_map();
         app.poll_cards();
         app.poll_voice_batch();
         app.poll_bot_nav();
         app.poll_ground();
+        app.poll_disc_values();
         // The workspace's background extraction, before the status bar
         // reads its progress.
         app.poll_workspace();
+        app.poll_jobs();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
         game_script::poll(app);
         self.play.update(app);
-        // What the agent API opened or closed since the last frame.
+        // What the agent API opened or closed since the last frame, and
+        // the scope those commands left in front. The frame draws that
+        // scope to its end: a scope asked for while it draws is shown by
+        // the next one.
         app.sync_tabs();
+        self.scope = app.scope();
+        let scope = self.scope;
+        let scope_changed = self.previous_scope != Some(scope);
         let mut actions = Vec::new();
+        self.service_window_menu(app, &mut actions);
         self.shortcuts(ui, app, &mut actions);
-        if !self.palette.is_open(ui) {
+        if !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui);
         }
-        self.menu_bar(ui, app, &mut actions);
+        {
+            let _t = span("ui.menu");
+            self.menu_bar(ui, app, &mut actions);
+        }
         // Asked for by the frame before (once its tabs exist).
         self.focus_game |= std::mem::take(&mut app.preview.focus_game);
         let focus_game = self.focus_game;
-        bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
+        let bar_span = span("ui.bar");
+        if let Some(asked) = bar::draw(
+            ui,
+            app,
+            &mut self.play,
+            &mut self.scope_bar,
+            &self.fonts,
+            &mut actions,
+        ) {
+            self.asked = Some(asked);
+        }
+        drop(bar_span);
         let reset = self.dockspace(ui);
+        self.hint = None;
+        let surface = app.surface();
+        let panels = self.keys.panels(scope);
         // The game this editor started plays in the central area, a tab
         // beside the viewport and in front (docs/editor/game-view.md,
-        // "Editing in the panel").
+        // "Editing in the panel"), in a scope that has both.
         let own = self.play.play.displayed_link(app).own.is_some();
-        if self.game_dock.update(own) && layout::dock_beside(&self.keys.game, &self.keys.viewport) {
+        if self.game_dock.update(own)
+            && matches!(scope, Scope::Level | Scope::Disc)
+            && layout::dock_beside(&panels.game, &panels.viewport)
+        {
             self.game_dock.done();
             self.focus_game = true;
         }
-        if !app.surface().is_map() {
+        // The left node's tab to bring forward: the scene of a level that
+        // opened, the scripts or the tags when their surface is asked for,
+        // the browser while no level shows.
+        let map_tabs = match scope {
+            Scope::Level => surface.is_map(),
+            Scope::Disc => true,
+            Scope::Project | Scope::Engine | Scope::Package => false,
+        };
+        if scope_changed || !map_tabs {
             self.want_tab = None;
         }
-        self.hint = None;
-        match app.surface() {
-            Surface::Scene | Surface::Tags | Surface::Scripts => {
-                let surface = app.surface();
-                let changed = self.previous_surface != Some(surface);
-                let open = map_is_visible(app);
-                let map = app.loaded_map().or_else(|| app.loaded_halo1());
-                let opened = self.previous_surface.is_some() && self.previous_map.as_deref() != map;
-                let focus_tags = surface == Surface::Tags && (changed || reset);
-                let focus_scripts = surface == Surface::Scripts && (changed || reset);
-                let focus_scene = surface == Surface::Scene
-                    && open
-                    && (reset
-                        || opened
-                        || matches!(self.previous_surface, Some(Surface::Tags | Surface::Scripts)));
-                let focus_browser = !open
-                    && !focus_tags
-                    && !focus_scripts
-                    && (reset || (changed && self.previous_surface.is_some()) || opened);
-                let asked = [
-                    (focus_browser, MapTab::Browser),
-                    (focus_scene, MapTab::Scene),
-                    (focus_tags, MapTab::Tags),
-                    (focus_scripts, MapTab::Scripts),
-                ]
-                .into_iter()
-                .find_map(|(focus, tab)| focus.then_some(tab));
-                if let Some(tab) = asked {
-                    self.want_tab = Some((tab, MapTab::TRIES));
-                }
-                // A focus request only reaches the dock's tab bar on the next
-                // frame, and only while nothing else takes focus after it:
-                // the windows that appear with a new layout take it, and Dear
-                // ImGui selects the last new tab of a node when its windows
-                // first dock. So the wanted tab is asked for every frame until
-                // it shows in a frame that did not apply a layout. A docked
-                // window built in the frame it is focused runs its contents
-                // even behind another tab, hidden, so "shows" is the window's
-                // own Hidden flag, not whether its contents ran.
-                let want = self.want_tab.map(|(tab, _)| tab);
-                self.browser_window(ui, app, gpu, want == Some(MapTab::Browser), &mut actions);
-                self.outliner_window(ui, app, want == Some(MapTab::Scene), &mut actions);
-                self.tags_window(ui, app, want == Some(MapTab::Tags), &mut actions);
-                self.scripts_window(ui, app, want == Some(MapTab::Scripts), &mut actions);
-                if let Some((tab, tries)) = self.want_tab {
-                    let key = match tab {
-                        MapTab::Browser => &self.keys.browser,
-                        MapTab::Scene => &self.keys.outliner,
-                        MapTab::Tags => &self.keys.tags,
-                        MapTab::Scripts => &self.keys.scripts,
-                    };
-                    let done = layout::shows(key) && !reset;
-                    self.want_tab = (!done && tries > 1).then_some((tab, tries - 1));
-                }
-                self.viewport_window(ui, app, gpu, &mut actions);
-                self.inspector_window(ui, app, gpu, &mut actions);
+        if map_tabs {
+            let changed = scope_changed || self.previous_surface != Some(surface);
+            let map = app.loaded_map().or_else(|| app.loaded_halo1());
+            let opened = self.previous_surface.is_some() && self.previous_map.as_deref() != map;
+            let asked = match scope {
+                Scope::Disc => (changed || reset).then_some(MapTab::Tags),
+                _ if surface == Surface::Scripts => (changed || reset).then_some(MapTab::Scripts),
+                // A Forge variant in front: the outliner taking the focus
+                // would bring the map's tab forward in its place.
+                _ if surface == Surface::Tags => None,
+                _ if map_is_visible(app) => (changed || reset || opened).then_some(MapTab::Scene),
+                _ => (changed || reset || opened).then_some(MapTab::Browser),
+            };
+            if let Some(tab) = asked {
+                self.want_tab = Some((tab, MapTab::TRIES));
             }
-            Surface::Package => {
-                self.browser_window(ui, app, gpu, false, &mut actions);
+        }
+        // A focus request only reaches the dock's tab bar on the next
+        // frame, and only while nothing else takes focus after it: the
+        // windows that appear with a new layout take it, and Dear ImGui
+        // selects the last new tab of a node when its windows first dock.
+        // So the wanted tab is asked for every frame until it shows in a
+        // frame that did not apply a layout. A docked window built in the
+        // frame it is focused runs its contents even behind another tab,
+        // hidden, so "shows" is the window's own Hidden flag, not whether
+        // its contents ran.
+        let want = self.want_tab.map(|(tab, _)| tab);
+        // The Game panel is under the centre of the scopes that edit what
+        // a running game shows.
+        let game = match scope {
+            Scope::Level | Scope::Engine | Scope::Disc => {
+                Some((panels.game.clone(), panels.pending_edits.clone()))
+            }
+            Scope::Project | Scope::Package => None,
+        };
+        match scope {
+            Scope::Project => {
+                {
+                    let _t = span("ui.browser");
+                    self.browser_window(ui, app, gpu, false, &mut actions);
+                }
+                let _t = span("ui.home");
+                self.home_window(ui, app, gpu, &mut actions);
+            }
+            Scope::Level => {
+                if surface == Surface::Textures {
+                    let _t = span("ui.textures");
+                    self.textures_windows(ui, app, gpu, &mut actions);
+                } else {
+                    {
+                        let _t = span("ui.browser");
+                        self.browser_window(ui, app, gpu, want == Some(MapTab::Browser), &mut actions);
+                    }
+                    {
+                        let _t = span("ui.scripts");
+                        self.scripts_window(ui, app, want == Some(MapTab::Scripts), &mut actions);
+                    }
+                    {
+                        let _t = span("ui.outliner");
+                        self.outliner_window(ui, app, want == Some(MapTab::Scene), &mut actions);
+                    }
+                    {
+                        let _t = span("ui.viewport");
+                        self.viewport_window(ui, app, gpu, &mut actions);
+                    }
+                    let _t = span("ui.inspector");
+                    self.inspector_window(ui, app, gpu, &mut actions);
+                }
+                {
+                    let _t = span("ui.playtest");
+                    ui.window(&self.keys.playtest).build(|| playtest::draw(ui, app, &mut actions));
+                }
+                {
+                    let _t = span("ui.cinematics");
+                    app.sync_cinematics();
+                    ui.window(&self.keys.cinematics).build(|| cinematics::draw(ui, app, &mut actions));
+                }
+                // A Forge variant is a centre tab of its level, with its
+                // palette's window.
+                let _t = span("ui.forge");
+                self.forge_palette.draw(ui, app, gpu, &mut self.map_list);
+                forge_variant::window(ui, app, &mut self.forge_variant, &mut actions);
+            }
+            Scope::Engine => {
+                {
+                    let _t = span("ui.engine");
+                    match surface {
+                        Surface::Variants => self.variant_windows(ui, app, &mut actions),
+                        Surface::Playlists => self.playlist_windows(ui, app, &mut actions),
+                        Surface::UiScreens => self.ui_screen_windows(ui, app, gpu, &mut actions),
+                        Surface::Hud => self.hud_windows(ui, app, gpu, &mut actions),
+                        // A voice in front has no panels but its own.
+                        _ => {}
+                    }
+                }
+                let _t = span("ui.voices");
+                voices::window(ui, app, &mut self.voices, self.dialogs);
+            }
+            Scope::Disc => {
+                {
+                    let _t = span("ui.browser");
+                    self.browser_window(ui, app, gpu, false, &mut actions);
+                }
+                {
+                    let _t = span("ui.tags");
+                    self.tags_window(ui, app, want == Some(MapTab::Tags), &mut actions);
+                }
+                {
+                    let _t = span("ui.viewport");
+                    self.viewport_window(ui, app, gpu, &mut actions);
+                }
+                {
+                    let _t = span("ui.inspector");
+                    self.inspector_window(ui, app, gpu, &mut actions);
+                }
+                {
+                    let _t = span("ui.bytes");
+                    ui.window(&self.keys.bytes).build(|| {
+                        tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, &mut actions);
+                    });
+                }
+                // The seam for sound audition until the tag view tabs exist
+                // (docs/editor/rich-editors.md, "One seam for every rich
+                // view"), and the same seam for model poses (that page's
+                // slice M1): centre tabs beside the viewport.
+                {
+                    let _t = span("ui.sound");
+                    sound::window(ui, app, gpu, &mut self.sound);
+                }
+                let _t = span("ui.anim");
+                anim::window(ui, app, gpu, &mut self.anim);
+            }
+            Scope::Package => {
+                {
+                    let _t = span("ui.browser");
+                    self.browser_window(ui, app, gpu, false, &mut actions);
+                }
+                let _t = span("ui.package");
                 package::window(ui, app, &self.keys.package, &mut self.package, &mut self.browser, self.dialogs, &mut actions);
             }
-            Surface::Variants => self.variant_windows(ui, app, &mut actions),
-            Surface::Playlists => self.playlist_windows(ui, app, &mut actions),
-            Surface::UiScreens => self.ui_screen_windows(ui, app, gpu, &mut actions),
-            Surface::Hud => self.hud_windows(ui, app, gpu, &mut actions),
-            Surface::Textures => self.textures_windows(ui, app, gpu, &mut actions),
         }
-        self.play.window(ui, app, &self.keys.game, gpu, &mut self.viewport, &mut self.hint);
-        self.previous_surface = Some(app.surface());
+        if let Some((tab, tries)) = self.want_tab {
+            let key = match tab {
+                MapTab::Browser => &self.keys.panels(scope).browser,
+                MapTab::Scene => &self.keys.outliner,
+                MapTab::Tags => &self.keys.tags,
+                MapTab::Scripts => &self.keys.scripts,
+            };
+            let done = layout::shows(key) && !reset;
+            self.want_tab = (!done && tries > 1).then_some((tab, tries - 1));
+        }
+        // Pending first: windows that dock for the first time take their
+        // tabs in the order they are built, and the last one is in front.
+        // Game is in front of the node the two share in Engine and Disc,
+        // as `Keys::layout` lists them.
+        if let Some((game, pending)) = &game {
+            let _t = span("ui.game");
+            self.play.pending_window(ui, app, pending);
+            self.play.window(ui, app, game, gpu, &mut self.viewport, &mut self.hint);
+        }
+        self.previous_surface = Some(surface);
+        self.previous_scope = Some(scope);
         self.previous_map = app.loaded_map().or_else(|| app.loaded_halo1()).map(str::to_owned);
-        self.play.pending_window(ui, app, &self.keys.pending_edits);
-        self.log_window(ui, app);
-        self.problems_window(ui, app, &mut actions);
-        ui.window(&self.keys.playtest).build(|| playtest::draw(ui, app, &mut actions));
-        app.sync_cinematics();
-        ui.window(&self.keys.cinematics).build(|| cinematics::draw(ui, app, &mut actions));
-        if app.surface().is_map() {
-            ui.window(&self.keys.bytes).build(|| {
-                tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, &mut actions);
-            });
+        {
+            let _t = span("ui.log");
+            self.log_window(ui, app);
         }
-        // The seam for sound audition until the tag view tabs exist
-        // (docs/editor/rich-editors.md, "One seam for every rich view").
-        sound::window(ui, app, gpu, &mut self.sound);
-        // The same seam for model poses (that page's slice M1).
-        anim::window(ui, app, gpu, &mut self.anim);
-        voices::window(ui, app, &mut self.voices, self.dialogs);
-        self.forge_palette.draw(ui, app, gpu, &mut self.map_list);
-        forge_variant::window(ui, app, &mut self.forge_variant, &mut actions);
-        // The tag workspace's first-start page (a floating window; the
-        // shell is another lane's).
-        workspace::start_page(ui, app, &mut self.workspace, &self.fonts, self.dialogs);
-        // Image generation: the Generate window over any tool, opened from
-        // a bitmap's slot (app::image_gen).
-        image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
+        {
+            let _t = span("ui.problems");
+            self.problems_window(ui, app, &mut actions);
+        }
+        {
+            let _t = span("ui.console");
+            self.console.window(ui, app, scope, &self.keys.panels(scope).log, &self.fonts);
+        }
+        {
+            let _t = span("ui.workspace");
+            // The tag workspace's first-start page (a floating window; the
+            // shell is another lane's).
+            workspace::start_page(ui, app, &mut self.workspace, &self.fonts, self.dialogs);
+        }
+        {
+            let _t = span("ui.image_gen");
+            // Image generation: the Generate window over any tool, opened from
+            // a bitmap's slot (app::image_gen).
+            image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
+        }
         // After the Map tab: Game in the same frame would take its focus.
         if focus_game && self.want_tab.is_none() {
             self.focus_game = false;
-            ui.set_window_focus(Some("###game"));
+            if let Some((game, _)) = &game {
+                ui.set_window_focus(Some(layout::focus_name(game).as_str()));
+            }
         }
         self.status_bar(ui, app);
         self.browser.create_modal(ui, &mut actions);
         self.modals(ui, app, &mut actions);
-        actions.extend(self.palette.draw(ui, app));
-        dispatch_actions(app, actions);
+        if scope_changed || self.asked.is_some() || !actions.is_empty()
+            || ui.is_mouse_clicked(MouseButton::Left) || self.palette.is_open(ui)
+        {
+            self.want_panel = None;
+        }
+        if let Some(id) = app.command_panel.take() {
+            self.want_tab = None;
+            self.focus_game = false;
+            self.want_panel = Some((format!("###{id}"), MapTab::TRIES));
+        }
+        if let Some((name, tries)) = self.want_panel.take() {
+            ui.set_window_focus(Some(&name));
+            if tries > 1 && (reset || !layout::shows_named(&name)) {
+                self.want_panel = Some((name, tries - 1));
+            }
+        }
+        self.palette.draw(ui, app, api);
+        self.perf.draw(ui);
+        self.busy_notice(ui);
+        // The states drawn, and the buttons pressed on them.
+        let (shown, fixes) = states::end();
+        self.states = shown;
+        for fix in fixes {
+            self.run_fix(ui, fix, &mut actions);
+        }
+        let actions_span = span("actions");
+        self.finish_actions(app, actions);
+        drop(actions_span);
+        // After the frame's actions: the scope asked for wins over the
+        // one they left in front.
+        if let Some(asked) = self.asked.take() {
+            scope::run(app, asked);
+        }
+        self.busy = self.moving(app, own);
+    }
+
+    /// Project's centre: the levels of the open source as cards, as the
+    /// viewport shows them while no level is open. A card opens its
+    /// level, which shows it in Level.
+    fn home_window(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        actions: &mut Vec<Action>,
+    ) {
+        let fonts = &self.fonts;
+        let pictures = &mut self.map_list;
+        ui.window(&self.keys.home).build(|| {
+            // A new map building shows above the levels there are.
+            if states::panel(ui, app, Panel::Levels)
+                && (app.source().is_some() || app.halo1_source().is_some())
+            {
+                map_list::source_grid(ui, app, pictures, gpu, fonts, actions);
+            }
+        });
     }
 
     fn shortcuts(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
@@ -356,23 +726,32 @@ impl Studio {
         if app.pairing.input.captured() {
             return;
         }
-        if self.palette.is_open(ui) {
+        if self.console.shortcut(ui) {
             return;
         }
         let io = ui.io();
         let cmd = io.key_ctrl() || io.key_super();
-        if cmd && ui.is_key_pressed(Key::P)
+        let open = ui.is_key_pressed_with_repeat(Key::P, false);
+        if cmd && (open || ui.is_key_pressed_with_repeat(Key::K, false))
             && app.pending().is_none()
             && app.edits.picker.is_none()
             && !ui.is_popup_open(OPEN_PACKAGE)
         {
-            self.palette.open();
+            self.palette.open(if open { palette::Mode::Open } else { palette::Mode::All });
             return;
         }
-        if io.want_text_input() {
+        if self.palette.is_open(ui) || io.want_text_input() {
             return;
         }
         let shift = io.key_shift();
+        // Cmd+1 to Cmd+5: the scopes, in the scope bar's order.
+        if cmd
+            && !shift
+            && !io.key_alt()
+            && let Some(scope) = scope::shortcut(ui)
+        {
+            self.asked = Some(scope::Asked::Scope(scope));
+        }
         if cmd && ui.is_key_pressed(Key::Z) {
             actions.push(if shift { Action::Redo } else { Action::Undo });
         }
@@ -446,6 +825,9 @@ impl Studio {
             if ui.is_key_pressed(Key::Home) {
                 actions.push(Action::FrameAll);
             }
+            if app.surface() == Surface::Scene && self.viewport.hovered() {
+                tool_options::nudge_keys(ui, app, self.viewport.local, actions);
+            }
         }
     }
 
@@ -488,57 +870,34 @@ impl Studio {
     }
 
     fn menu_bar(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let open = app.session.is_open();
+        use WindowItem::*;
         let Some(_bar) = ui.begin_main_menu_bar() else {
             return;
         };
         if let Some(_m) = ui.begin_menu("File") {
-            if ui.menu_item(format!("{} New map...", icon::PLUS)) {
-                self.new_map = Some((String::new(), starter_map::Kind::Multiplayer));
-                self.new_map_built = false;
-            }
-            if ui.menu_item_with_shortcut(
-                format!("{} Open disc or map...", icon::FOLDER_OPEN),
-                "Cmd+O",
-            ) {
-                self.open_source_dialog(actions);
-            }
-            if ui.menu_item(format!("{} Open maps folder...", icon::FOLDER)) {
-                self.open_folder_dialog(actions);
+            for item in [NewMap, OpenSource, OpenFolder] {
+                self.window_menu_item(ui, app, item, actions);
             }
             ui.separator();
             self.tool_file_menu(ui, app, actions);
             ui.separator();
-            let map_tool = app.surface().is_map();
             let save = app.front_doc().and_then(|doc| app.doc_save_action(doc));
             if ui.menu_item_enabled_selected_with_shortcut("Save", "Cmd+S", false, save.is_some()) {
                 actions.extend(save);
             }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                "Export map...",
-                if map_tool { "Shift+Cmd+S" } else { "" },
-                false,
-                open,
-            ) {
-                self.save_map_dialog(app, actions);
-            }
-            if ui.menu_item_enabled_selected_no_shortcut(
-                format!("{} Open package...", icon::PACKAGE_OPEN),
-                false,
-                open,
-            ) {
-                self.show_open_package = true;
-            }
+            self.window_menu_item(ui, app, ExportMap, actions);
+            self.window_menu_item(ui, app, OpenPackage, actions);
             ui.separator();
             menu_action(ui, app, MenuCommand::Quit, None, false, actions);
         }
         if let Some(_m) = ui.begin_menu("Edit") {
-            if ui.menu_item_with_shortcut("Go to anything...", "Cmd+P") {
-                self.palette.open();
-            }
+            self.window_menu_item(ui, app, CommandBar, actions);
+            self.window_menu_item(ui, app, QuickOpen, actions);
             ui.separator();
             menu_action(ui, app, MenuCommand::Undo, Some(icon::UNDO), false, actions);
             menu_action(ui, app, MenuCommand::Redo, Some(icon::REDO), false, actions);
+            // The front document's commands: what its strip does not hold.
+            doc_header::edit_menu(ui, app, actions, &mut self.browser);
             ui.separator();
             menu_action(ui, app, MenuCommand::Duplicate, Some(icon::COPY), false, actions);
             menu_action(ui, app, MenuCommand::Delete, Some(icon::TRASH), false, actions);
@@ -570,59 +929,63 @@ impl Studio {
             menu_action(ui, app, MenuCommand::FrameAll, Some(icon::MAXIMIZE), false, actions);
             menu_action(ui, app, MenuCommand::FocusSelected, Some(icon::FOCUS), false, actions);
             ui.separator();
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Move gizmo", icon::MOVE),
-                "W",
-                self.viewport.op == GizmoOp::Translate,
-                true,
-            ) {
-                self.viewport.op = GizmoOp::Translate;
-            }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Rotate gizmo", icon::ROTATE),
-                "E",
-                self.viewport.op == GizmoOp::Rotate,
-                true,
-            ) {
-                self.viewport.op = GizmoOp::Rotate;
-            }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Scale gizmo", icon::MAXIMIZE),
-                "R",
-                self.viewport.op == GizmoOp::Scale,
-                true,
-            ) {
-                self.viewport.op = GizmoOp::Scale;
-            }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                "Gizmo in local axes",
-                "X",
-                self.viewport.local,
-                true,
-            ) {
-                self.viewport.local = !self.viewport.local;
-            }
-            let snap = &mut self.viewport.snap;
-            if ui.menu_item_enabled_selected_no_shortcut("Snap to grid", snap.grid, true) {
-                snap.grid = !snap.grid;
-            }
-            if ui.menu_item_enabled_selected_no_shortcut("Snap angles", snap.angle, true) {
-                snap.angle = !snap.angle;
+            for item in [Move, Rotate, Scale, Local, SnapGrid, SnapAngles] {
+                self.window_menu_item(ui, app, item, actions);
             }
             menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
             ui.separator();
-            if ui.menu_item("Reset layout") {
-                self.reset_layout = true;
+            // The scopes, as the scope bar has them.
+            for scope in Scope::ALL {
+                if ui.menu_item_enabled_selected_with_shortcut(
+                    scope.title(),
+                    scope::shortcut_text(scope),
+                    scope == self.scope,
+                    true,
+                ) && scope != self.scope
+                {
+                    self.asked = Some(scope::Asked::Scope(scope));
+                }
+            }
+            ui.separator();
+            // What the Preview and Game menus held: submenus here, so the
+            // menu bar is File, Edit, View and Help.
+            if let Some(_m) = ui.begin_menu("Preview") {
+                preview_switch::menu(ui, app, actions);
+            }
+            self.game_menu(ui, app, actions);
+            ui.separator();
+            self.window_menu_item(ui, app, ResetLayout, actions);
+            ui.set_item_tooltip("Put this scope's panels back where they start");
+        }
+        if let Some(_m) = ui.begin_menu("Help") {
+            self.window_menu_item(ui, app, CommandBar, actions);
+            self.window_menu_item(ui, app, QuickOpen, actions);
+            ui.separator();
+            ui.text_disabled("Scopes");
+            for scope in Scope::ALL {
+                ui.text_disabled(format!("  {}  {}", scope::shortcut_text(scope), scope.title()));
+            }
+            ui.separator();
+            ui.text_disabled("Viewport");
+            for line in [
+                "  W E R  move, rotate, scale",
+                "  X  local or world axes",
+                "  F  focus the selection",
+                "  Home  frame the level",
+            ] {
+                ui.text_disabled(line);
+            }
+            ui.separator();
+            ui.text_disabled("Game");
+            for line in ["  F5  play", "  Shift+F5  stop", "  Cmd+Enter  preview in game"] {
+                ui.text_disabled(line);
             }
         }
-        if let Some(_m) = ui.begin_menu("Preview") {
-            preview_switch::menu(ui, app, actions);
-        }
-        self.play.menu(ui, app);
     }
 
-    /// The dockspace host between the bar and the status bar. Returns
-    /// whether the default layout was applied this frame.
+    /// The dockspace host between the bar and the status bar: the dock
+    /// tree of the scope shown, laid out as its default the first time it
+    /// shows. Returns whether that layout was applied this frame.
     fn dockspace(&mut self, ui: &Ui) -> bool {
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
@@ -638,7 +1001,16 @@ impl Studio {
         let rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
         let border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
         let padding = ui.push_style_var(StyleVar::WindowPadding([4.0, 4.0]));
-        let root = ui.get_id("studio-dockspace");
+        let scope = self.scope;
+        let root = ui.get_id(layout::dock_name(scope));
+        // The other scopes' dock trees that exist: kept alive, hidden,
+        // with their windows docked where they were left.
+        let others: Vec<_> = Scope::ALL
+            .into_iter()
+            .filter(|&other| other != scope)
+            .map(|other| ui.get_id(layout::dock_name(other)))
+            .filter(|id| layout::has_dock_node(id.raw()))
+            .collect();
         let reset = std::mem::take(&mut self.reset_layout);
         let apply = if reset {
             DockLayoutApply::Replace
@@ -646,19 +1018,30 @@ impl Studio {
             DockLayoutApply::IfMissing
         };
         let fresh = !layout::has_dock_node(root.raw());
-        if self.previous_surface.is_none() && !fresh && apply == DockLayoutApply::IfMissing {
-            self.keys.seed_saved_layout();
+        if self.previous_scope != Some(scope) && !fresh && apply == DockLayoutApply::IfMissing {
+            self.keys.seed_saved_layout(scope);
         }
-        let layout = &self.layout;
+        let layout = &self.layouts[scope.index()];
         let mut result = Ok(root);
         ui.window("##dock-host")
             .flags(flags)
-            .position([pos[0], pos[1] + theme::BAR], Condition::Always)
+            .position([pos[0], pos[1] + bar::HEIGHT], Condition::Always)
             .size(
-                [size[0], (size[1] - theme::BAR - theme::STATUS_BAR).max(1.0)],
+                [size[0], (size[1] - bar::HEIGHT - theme::STATUS_BAR).max(1.0)],
                 Condition::Always,
             )
             .build(|| {
+                for other in others.iter().copied() {
+                    if let Err(e) = ui
+                        .dockspace()
+                        .root_id(other)
+                        .current_window(ui.content_region_avail())
+                        .flags(DockNodeFlags::KEEP_ALIVE_ONLY)
+                        .build()
+                    {
+                        eprintln!("dockspace: {e}");
+                    }
+                }
                 result = ui
                     .dockspace()
                     .root_id(root)
@@ -679,49 +1062,22 @@ impl Studio {
         fresh || apply == DockLayoutApply::Replace
     }
 
-    /// The File menu's items for the variant and playlist tools.
-    fn tool_file_menu(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
-        match app.surface() {
-            Surface::Hud => {
-                let can = app.hud.session.as_ref().is_some_and(|s| !s.edited().is_empty());
-                if ui.menu_item_enabled_selected_with_shortcut(
-                    format!("{} Export map with HUD edits...", icon::SAVE),
-                    "",
-                    false,
-                    can,
-                ) && let Some(p) = hud::save_dialog(self.dialogs, app)
-                {
-                    actions.push(Action::HudSaveAs(p));
-                }
-            }
-            Surface::Textures => textures::file_menu(ui, app, self.dialogs, actions),
-            Surface::Scene | Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => {}
-            Surface::Variants => {
-                if ui.menu_item(format!("{} Import variant...", icon::PACKAGE_OPEN))
-                    && let Some(p) = variants::import_dialog(self.dialogs)
-                {
-                    actions.push(Action::ImportVariantFile(p));
-                }
-            }
+    /// The File menu's items for the editor in front.
+    fn tool_file_menu(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        use WindowItem::*;
+        let items: &[WindowItem] = match app.surface() {
+            Surface::Hud => &[ExportHud],
+            Surface::Textures => &[ImportPng, ExportPng],
+            Surface::Variants => &[ImportVariant],
             Surface::Playlists => {
                 menu_action(ui, app, MenuCommand::NewPlaylist, Some(icon::PLUS), false, actions);
                 menu_action(ui, app, MenuCommand::DefaultPlaylist, None, false, actions);
-                if ui.menu_item(format!("{} Open playlist file...", icon::FOLDER_OPEN))
-                    && let Some(p) = playlists::open_dialog(self.dialogs)
-                {
-                    actions.push(Action::OpenHopper(p));
-                }
-                let open = app.hoppers.is_open();
-                if ui.menu_item_enabled_selected_with_shortcut(
-                    "Export playlist file...",
-                    "",
-                    false,
-                    open,
-                ) && let Some(p) = playlists::save_dialog(self.dialogs, app)
-                {
-                    actions.push(Action::ExportPlaylist(p));
-                }
+                &[OpenPlaylist, ExportPlaylist]
             }
+            Surface::Scene | Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => &[],
+        };
+        for &item in items {
+            self.window_menu_item(ui, app, item, actions);
         }
     }
 
@@ -898,7 +1254,9 @@ impl Studio {
         let mut pictures = std::mem::take(&mut self.map_list);
         // A new link view (Where used, Show edits) brings the panel forward.
         let focus = st.take_browse(app.browse.serial) || focus;
-        ui.window(&self.keys.browser).focused(focus).build(|| {
+        let key = self.keys.panels(self.scope).browser.clone();
+        ui.window(&key).focused(focus).build(|| {
+            states::panel(ui, app, Panel::Browser);
             if ui.button(format!("{} Open...", icon::FOLDER_OPEN)) {
                 self.open_source_dialog(actions);
             }
@@ -945,8 +1303,7 @@ impl Studio {
                 halo1_outliner(ui, app, view, actions);
                 return;
             }
-            if !app.session.is_open() {
-                theme::empty_card(ui, &self.fonts, "Open a map to see its scene", || {});
+            if !states::panel(ui, app, Panel::Scene) {
                 return;
             }
             ui.set_next_item_width(-1.0);
@@ -964,7 +1321,7 @@ impl Studio {
                     app.session.remove_refusal(kind),
                     app.session.add_refusal(kind),
                 ),
-                None => (Some("select a placement"), Some("select a placement")),
+                None => (Some("Select a placement"), Some("Select a placement")),
             };
             let d = ui.begin_disabled_with_cond(add.is_some());
             if ui.button(format!("{} Duplicate", icon::COPY)) {
@@ -988,6 +1345,7 @@ impl Studio {
                 ui.text_disabled(format!("{} selected", app.session.selection().len()));
             }
             ui.separator();
+            areas::picker(ui, app, "outliner", actions);
             let filter = app.filter.trim().to_owned();
             let ground_state = app.ground_state();
             let session = &app.session;
@@ -1002,9 +1360,7 @@ impl Studio {
                 for b in &scenario.blocks {
                     let kind = b.def.kind;
                     let shown: Vec<usize> = (0..b.len())
-                        .filter(|&i| {
-                            outliner::matches(&filter, b.def.label, &scenario.label(kind, i), i)
-                        })
+                        .filter(|&i| outliner::placement_matches(&filter, scenario, kind, i))
                         .collect();
                     if !filter.is_empty() && shown.is_empty() {
                         continue;
@@ -1028,8 +1384,15 @@ impl Studio {
                         place = entry_menu(ui, session, kind, None, actions).or(place);
                     }
                     let Some(_node) = node else { continue };
-                    for &i in &shown {
-                        let label = scenario.label(kind, i);
+                    // Only the rows in view are built: a block can hold
+                    // hundreds of placements.
+                    for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                        let i = shown[row];
+                        let label = outliner::label(scenario, kind, i);
+                        if let Some(reference) = scenario.object_tag(kind, i).filter(|r| !r.is_none()) {
+                            theme::link_badge(ui, crate::play::LinkTone::View, &crate::app::kinds::group_id(reference.group));
+                            ui.same_line();
+                        }
                         let issue = inspector::issues(app).placement_row(kind, i);
                         if inspector::marked_row(ui, label, issue, |label| {
                             ui.selectable_config(format!("{label}###{kind:?}-{i}"))
@@ -1077,21 +1440,33 @@ impl Studio {
         let viewport = &mut self.viewport;
         let play = &mut self.play;
         let fonts = &self.fonts;
-        let dialogs = self.dialogs;
-        ui.window(&self.keys.viewport)
+        let key = self.keys.panels(self.scope).viewport.clone();
+        ui.window(&key)
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
-                doc_header::draw(ui, app, actions, &mut self.browser);
-                if let Some(doc) = app.front_doc()
-                    && app.source_asset(doc).is_some()
-                {
+                // One row over the picture: the document's chip, the tools
+                // and the preview switch (docs/editor/studio-redesign.md,
+                // "The shell").
+                let source = app.front_doc().filter(|&doc| app.source_asset(doc).is_some());
+                ui.dummy([0.0, 1.0]);
+                ui.dummy([0.0, 0.0]);
+                ui.same_line_with_spacing(0.0, theme::STRIP_EDGE);
+                let strip = doc_header::lead(ui, app, actions, &mut self.browser);
+                if source.is_none() && map_is_visible(app) {
+                    if app.front_doc().is_some() {
+                        ui.same_line_with_spacing(0.0, theme::STRIP_GAP);
+                    }
+                    toolbar::draw(ui, app, viewport, actions, &mut self.hint, strip.tools_right);
+                }
+                doc_header::tail(ui, app, actions, strip);
+                if let Some(doc) = source {
                     browser::source_view(ui, app, doc);
                     return;
                 }
                 if map_is_visible(app) {
-                    toolbar::draw(ui, app, viewport, actions, &mut self.hint);
                     viewport.draw(ui, app, gpu, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
+                    tool_options::footer(ui, app, viewport.shown().map(|(r, _)| r));
                     if viewport.hovered() || viewport.looking() {
                         self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
                             "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
@@ -1100,13 +1475,7 @@ impl Studio {
                 } else if app.source().is_some() || app.halo1_source().is_some() {
                     map_list::source_grid(ui, app, &mut self.map_list, gpu, fonts, actions);
                 } else {
-                    theme::empty_card(ui, fonts, "Open a map to get started", || {
-                        if ui.button(format!("{} Open a disc or map...", icon::FOLDER_OPEN))
-                            && dialogs
-                        {
-                            open_source_dialog(actions);
-                        }
-                    });
+                    states::panel(ui, app, Panel::Viewport);
                 }
             });
         padding.pop();
@@ -1121,7 +1490,7 @@ impl Studio {
     ) {
         let mut state = std::mem::take(&mut self.inspector);
         // The closure borrows the whole shell, so the key is its own value.
-        let key = self.keys.inspector.clone();
+        let key = self.keys.panels(self.scope).inspector.clone();
         ui.window(&key).build(|| {
             let link = self.play.play.displayed_link(app);
             if matches!(
@@ -1164,9 +1533,16 @@ impl Studio {
     }
 
     fn log_window(&mut self, ui: &Ui, app: &App) {
-        ui.window(&self.keys.log).build(|| {
+        let key = self.keys.panels(self.scope).log.clone();
+        ui.window(&key).build(|| {
+            if !states::panel(ui, app, Panel::Log) {
+                return;
+            }
             theme::panel_body(ui, "##log-lines", || {
-                for line in app.log() {
+                // Only the rows in view are built: the log only grows.
+                let log = app.log();
+                for i in ListClipper::new(log.len()).begin(ui).iter() {
+                    let line = &log[i];
                     let (color, mark) = match &line.status {
                         Status::Info(_) => (theme::DIM, icon::INFO),
                         Status::Error(_) => (theme::ERROR, icon::ALERT),
@@ -1190,12 +1566,14 @@ impl Studio {
     fn problems_window(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         if let Some(asset) = app.problems.reveal.take() {
             self.browser.reveal(&asset);
-            ui.set_window_focus(Some("###browser"));
+            let browser = layout::focus_name(&self.keys.panels(self.scope).browser);
+            ui.set_window_focus(Some(browser.as_str()));
         }
         let mut st = std::mem::take(&mut self.problems);
         let focus = st.focus > 0;
         st.focus = st.focus.saturating_sub(1);
-        ui.window(&self.keys.problems).focused(focus).build(|| {
+        let key = self.keys.panels(self.scope).problems.clone();
+        ui.window(&key).focused(focus).build(|| {
             problems::draw(ui, app, &mut st, actions);
         });
         self.problems = st;
@@ -1311,8 +1689,17 @@ impl Studio {
             ui.text_disabled(format!("Save them before {what}?"));
             ui.spacing();
             let mut answer = None;
+            // Cancel and Discard, then the save: the primary on the right.
+            if ui.button("Cancel") || ui.is_key_pressed(Key::Escape) {
+                answer = Some(Answer::Cancel);
+            }
+            ui.same_line();
+            if ui.button("Discard") {
+                answer = Some(Answer::Discard);
+            }
             match tool {
                 Surface::Scene => {
+                    ui.same_line();
                     if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_)) | SaveTarget::Project { .. }) {
                         if ui.button(format!("{} Save", icon::SAVE)) {
                             answer = Some(Answer::Save);
@@ -1324,6 +1711,7 @@ impl Studio {
                     }
                 }
                 Surface::Variants => {
+                    ui.same_line();
                     let can = app.variants.as_ref().is_some_and(|e| !e.is_read_only());
                     let d = ui.begin_disabled_with_cond(!can);
                     if ui.button(format!("{} Save", icon::SAVE)) {
@@ -1332,11 +1720,13 @@ impl Studio {
                     d.end();
                 }
                 Surface::Playlists => {
+                    ui.same_line();
                     if ui.button(format!("{} Save", icon::SAVE)) {
                         answer = Some(Answer::Save);
                     }
                 }
                 Surface::Hud => {
+                    ui.same_line();
                     if ui.button(format!("{} Save as...", icon::SAVE))
                         && let Some(p) = hud::save_dialog(self.dialogs, app)
                     {
@@ -1344,14 +1734,6 @@ impl Studio {
                     }
                 }
                 Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package => {}
-            }
-            ui.same_line();
-            if ui.button("Discard") {
-                answer = Some(Answer::Discard);
-            }
-            ui.same_line();
-            if ui.button("Cancel") || ui.is_key_pressed(Key::Escape) {
-                answer = Some(Answer::Cancel);
             }
             if let Some(a) = answer {
                 app.resolve(a);
@@ -1422,11 +1804,14 @@ impl Studio {
         {
             let list = app.session.packages();
             if list.is_empty() {
-                ui.text(format!(
-                    "No packages for {} in {}",
-                    app.session.map_name().unwrap_or("this map"),
-                    app.session.maps_dir().display()
-                ));
+                states::empty(
+                    ui,
+                    &format!(
+                        "No packages for {} in {}",
+                        app.session.map_name().unwrap_or("this map"),
+                        app.session.maps_dir().display()
+                    ),
+                );
             }
             for p in &list {
                 if ui.button(format!("Open##{}", p.dir_name())) {
@@ -1489,16 +1874,20 @@ impl Studio {
             _ => {}
         }
         if let Some(secs) = running {
-            ui.text(format!("Building... {secs} s"));
+            states::loading_step(ui, &format!("Building the map, {secs} s so far"));
         } else if let Some(e) = app.new_map_error() {
-            ui.text_colored(theme::ERROR, e);
+            states::failed(ui, "The map was not built", e);
         }
         ui.spacing();
+        // Cancel, then Build: the primary on the right. The build cannot
+        // stop once it runs, so Cancel is off until it ends.
+        let d = ui.begin_disabled_with_cond(running.is_some());
+        let cancel = (ui.button("Cancel") || ui.is_key_pressed(Key::Escape)) && running.is_none();
+        d.end();
+        ui.same_line();
         let d = ui.begin_disabled_with_cond(running.is_some() || name.is_err() || refusal.is_some());
         let build = ui.button(format!("{} Build", icon::PLUS));
         d.end();
-        ui.same_line();
-        let cancel = running.is_none() && (ui.button("Cancel") || ui.is_key_pressed(Key::Escape));
         if build {
             actions.push(Action::NewMap {
                 title: title.clone(),
@@ -1739,12 +2128,12 @@ fn ground_outliner(
     d.end();
     ui.same_line();
     ui.text_disabled(match state {
-        crate::app::ground::GroundState::NoMap => "no map",
-        crate::app::ground::GroundState::Never => "not built",
-        crate::app::ground::GroundState::Building => "building...",
-        crate::app::ground::GroundState::Current => "built",
-        crate::app::ground::GroundState::Stale(_) => "stale: build again",
-        crate::app::ground::GroundState::Failed => "the build failed",
+        crate::app::ground::GroundState::NoMap => "No map",
+        crate::app::ground::GroundState::Never => "Not built",
+        crate::app::ground::GroundState::Building => "Building...",
+        crate::app::ground::GroundState::Current => "Built",
+        crate::app::ground::GroundState::Stale(_) => "Stale: build again",
+        crate::app::ground::GroundState::Failed => "The build failed: see the log",
     });
     let flags = BlockKind::NetgameFlags;
     for kind in shown {
@@ -1848,10 +2237,7 @@ fn compare_banner(ui: &Ui, c: &crate::app::Compare) {
     );
     match &c.view {
         Ok(_) => ui.text_disabled("Halo 1 overlay: View > Halo 1 overlay"),
-        Err(why) => {
-            ui.text_disabled("No Halo 1 overlay");
-            ui.set_item_tooltip(why);
-        }
+        Err(why) => states::stale_line(ui, &format!("No Halo 1 overlay: {why}")),
     }
     ui.separator();
 }
@@ -1874,11 +2260,11 @@ impl Studio {
         );
         convert_controls(ui, app, view, actions);
         for n in &view.notes {
-            ui.text_colored(theme::ERROR, format!("{} {n}", icon::ALERT));
+            states::failed(ui, "Part of this Halo 1 map did not read", n);
         }
         ui.separator();
         let Some((block, index)) = app.session.selected() else {
-            ui.text_disabled("Select a placement in the outliner or the viewport.");
+            states::empty(ui, "Select a placement in the Scene tab or the viewport to see its fields");
             return;
         };
         let Some(p) = crate::app::kind_of(block).and_then(|k| view.get(k, index)) else {
@@ -1937,22 +2323,19 @@ fn convert_controls(
             ui.set_item_tooltip(why);
             ui.text_wrapped(why);
         }
-        None => ui.set_item_tooltip(format!(
-            "Writes <data>/maps/h1_{name}/ and opens the new map."
-        )),
+        None => ui.set_item_tooltip(format!("Build h1_{name} as a new map and open it")),
     }
     if let Some(r) = running {
-        ui.text_colored(
-            theme::ACCENT,
-            format!(
-                "Building h1_{} ({} sandbox)... {:.0} s",
+        states::loading_step(
+            ui,
+            &format!(
+                "Building h1_{} with the {} sandbox, {:.0} s so far",
                 r.h1_map,
                 r.sandbox.name(),
                 r.started.elapsed().as_secs_f32()
             ),
         );
     } else if let Some(e) = app.convert_error() {
-        ui.text_colored(theme::ERROR, format!("{} Not converted", icon::ALERT));
-        ui.text_wrapped(e);
+        states::failed(ui, "The map was not converted", e);
     }
 }

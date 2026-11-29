@@ -23,6 +23,7 @@ use anyhow::{Context, Result};
 use tags::repo::catalogue;
 use tags::repo::compile::{self, DiscMap, Input, Options, Prepared};
 use tags::repo::extract::{MapWork, Plan, Why};
+use tags::repo::store::MapSet;
 use tags::schema::Schema;
 
 /// The store of a data root.
@@ -55,6 +56,7 @@ pub fn disc_maps(disc: &Path) -> Result<Vec<DiscMap>> {
                     path: p.to_path_buf(),
                     base: 0,
                     len: fs::metadata(p)?.len(),
+                    set: MapSet::Disc,
                 });
             }
             Ok(())
@@ -85,6 +87,7 @@ pub fn disc_maps(disc: &Path) -> Result<Vec<DiscMap>> {
             path: disc.to_path_buf(),
             base: iso.partition_offset() + u64::from(e.sector) * xiso::SECTOR,
             len: e.size.into(),
+            set: MapSet::Disc,
         });
     }
     Ok(out)
@@ -346,6 +349,7 @@ mod tests {
             map: "m".into(),
             file: "f".into(),
             why,
+            set: MapSet::Disc,
             groups,
         };
         let plan = Plan {

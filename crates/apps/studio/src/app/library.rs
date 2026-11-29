@@ -227,6 +227,8 @@ impl App {
         ));
         self.mappack = Some(pack);
         self.refresh_map_pack();
+        // A tree already there takes the pack's maps in the background.
+        self.start_workspace();
         true
     }
 

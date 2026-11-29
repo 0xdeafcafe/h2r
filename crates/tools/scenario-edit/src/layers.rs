@@ -341,6 +341,9 @@ impl Preset {
 pub struct Layers {
     hidden: BTreeSet<LayerId>,
     pub xray: bool,
+    /// Captions for every marker and volume, not only the hovered, the
+    /// selected and the edited game type's kinds.
+    pub all_labels: bool,
 }
 
 impl Default for Layers {
@@ -352,6 +355,7 @@ impl Default for Layers {
                 .chain(LayerId::PLAYTEST)
                 .collect(),
             xray: false,
+            all_labels: false,
         }
     }
 }

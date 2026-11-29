@@ -17,6 +17,8 @@ anyhow.workspace = true
 # The default disc, disc maps and no-clobber output, shared with h2.
 cli-common = { path = "../cli-common" }
 content.workspace = true
+# `h2 tags extract`: the Map Pack's maps (editor_core::mappack).
+editor-core = { path = "../../tools/editor-core" }
 # `h2 firefight kit`: the disc's map region, image or extracted folder.
 vfs.workspace = true
 map.workspace = true

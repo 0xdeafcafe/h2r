@@ -26,6 +26,8 @@ use tags::bitmap_grow::SpriteView;
 use crate::app::image_gen::ImageAction;
 use crate::app::textures::{BitmapAction, PaintTool};
 use crate::app::{Action, App, Doc};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::Gpu;
 
@@ -152,8 +154,7 @@ fn to_u8(c: [f32; 4]) -> [u8; 4] {
 
 /// The map's bitmaps; a `*` marks one with edits.
 pub fn list(ui: &Ui, app: &mut App, _st: &mut TexturesUi, actions: &mut Vec<Action>) {
-    if !app.session.is_open() {
-        ui.text_disabled("Open a map in the Map tool to edit its bitmaps.");
+    if !states::panel(ui, app, Panel::TextureList) {
         return;
     }
     ui.set_next_item_width(-1.0);
@@ -163,7 +164,7 @@ pub fn list(ui: &Ui, app: &mut App, _st: &mut TexturesUi, actions: &mut Vec<Acti
     let needle = app.textures.filter.to_lowercase();
     let tags = app.texture_tags();
     if tags.is_empty() {
-        ui.text_disabled("The open map has no bitmaps.");
+        states::empty(ui, "The open map has no bitmaps");
         return;
     }
     let selected = app.textures.selected;
@@ -238,11 +239,11 @@ pub fn canvas(
     actions: &mut Vec<Action>,
 ) {
     let Some((tag, layer)) = app.textures.layer() else {
-        ui.text_disabled("Pick a bitmap on the left.");
+        states::panel(ui, app, Panel::TextureCanvas);
         return;
     };
     let Some(h) = head(app, tag, layer) else {
-        ui.text_disabled("The bitmap is not open.");
+        states::empty(ui, "This bitmap is not open: pick it in the list again");
         return;
     };
     heading(ui, fonts, short(&h.name));
@@ -305,7 +306,7 @@ pub fn canvas(
     ui.set_next_item_width(110.0);
     ui.slider_f32("Zoom##tex-zoom", &mut app.textures.zoom, 0.25, 32.0);
     if let Some(why) = &h.error {
-        ui.text_colored(theme::ERROR, format!("{} {why}", icon::ALERT));
+        states::failed(ui, "This bitmap could not be read", why);
     }
     if let Some(why) = &h.locked {
         ui.text_colored(theme::WARN, format!("{} Read only: {why}", icon::INFO));
@@ -657,7 +658,7 @@ pub fn inspector(
     actions: &mut Vec<Action>,
 ) {
     let Some((tag, layer)) = app.textures.layer() else {
-        ui.text_disabled("Pick a bitmap to edit it.");
+        states::panel(ui, app, Panel::TextureInspector);
         return;
     };
     let editable = head(app, tag, layer).is_some_and(|h| h.locked.is_none() && h.error.is_none());
@@ -781,7 +782,7 @@ pub fn inspector(
             });
         }
         ui.set_item_tooltip(
-            "Writes that channel (luma: the Rec. 601 light of the colour) into the channels ticked under Tool, over the selection or the whole layer",
+            "Write that channel into the channels ticked under Tool, over the selection or the layer",
         );
         for (i, (label, turn)) in TURNS.into_iter().enumerate() {
             if ui.button(format!("{label}##tex-turn-{i}")) {
@@ -953,7 +954,7 @@ fn image_shape(
         }
     }
     ui.set_item_tooltip(
-        "Pick the format for this picture at this size: the one it has when that holds its alpha, else DXT1 for opaque and cut-out pictures, DXT5 for blended ones, and a linear format when a side is not a power of two",
+        "Pick the format that suits this picture at this size",
     );
     ui.same_line();
     if ui.button("Resize##tex-resize") {
@@ -967,7 +968,7 @@ fn image_shape(
         }));
     }
     ui.set_item_tooltip(
-        "Save this image at a new size or format: every layer resampled, every mip written again. One undo step.",
+        "Save this image at a new size or format, as one undo step",
     );
     if let Some(r) = asked {
         ui.text_disabled(format!(
@@ -987,7 +988,7 @@ fn image_shape(
         }));
     }
     ui.set_item_tooltip(
-        "Add an image after the last, the size and format of this one, transparent until you paint, import or generate into it",
+        "Add a transparent image after the last, the size and format of this one",
     );
     ui.same_line();
     if ui.button(format!(
@@ -1062,44 +1063,20 @@ pub fn export_dialog(dialogs: bool, name: &str) -> Option<PathBuf> {
 }
 
 /// The File menu's items for the Textures tool.
-pub fn file_menu(ui: &Ui, app: &App, dialogs: bool, actions: &mut Vec<Action>) {
-    let layer = app.textures.layer();
-    let can = layer.is_some();
-    if ui.menu_item_enabled_selected_with_shortcut(
-        format!("{} Import PNG...", icon::FOLDER_OPEN),
-        "",
-        false,
-        can,
-    ) && let Some((tag, layer)) = layer
-        && let Some(path) = import_dialog(dialogs)
-    {
-        actions.push(Action::Bitmap(BitmapAction::Import {
-            tag,
-            layer,
-            rect: app.textures.selection,
-            path,
-        }));
-    }
-    if ui.menu_item_enabled_selected_with_shortcut(
-        format!("{} Export PNG...", icon::SAVE),
-        "",
-        false,
-        can,
-    ) && let Some((tag, layer)) = layer
-    {
-        let name = app
-            .textures
-            .open
-            .get(&tag)
-            .map(|o| short(&o.name).to_owned())
-            .unwrap_or_else(|| "bitmap".to_owned());
-        if let Some(path) = export_dialog(dialogs, &name) {
-            actions.push(Action::Bitmap(BitmapAction::Export {
-                tag,
-                layer,
-                mip: 0,
-                path,
+pub(super) fn file_command(app: &App, dialogs: bool, import: bool, actions: &mut Vec<Action>) {
+    let Some((tag, layer)) = app.textures.layer() else { return };
+    if import {
+        if let Some(path) = import_dialog(dialogs) {
+            actions.push(Action::Bitmap(BitmapAction::Import {
+                tag, layer, rect: app.textures.selection, path,
             }));
+        }
+    } else {
+        let name = app.textures.open.get(&tag)
+            .map(|o| short(&o.name))
+            .unwrap_or("bitmap");
+        if let Some(path) = export_dialog(dialogs, name) {
+            actions.push(Action::Bitmap(BitmapAction::Export { tag, layer, mip: 0, path }));
         }
     }
 }
@@ -1247,7 +1224,7 @@ fn sequence_rows(
         }));
     }
     ui.set_item_tooltip(
-        "A copy of the last sprite, or over all of the first image. Bounds are fractions of the image; the sprite shows outlined on the canvas.",
+        "A copy of the last sprite, or the whole first image; bounds are fractions of the image",
     );
     d.end();
 }

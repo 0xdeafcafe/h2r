@@ -188,11 +188,12 @@ impl App {
 
     /// The local packages the picker lists: `(id, name)`.
     pub fn local_packages(&self) -> Vec<(String, String)> {
-        super::assets::read_set(&self.data_root())
+        // Listed in menus each frame they are open: the cached set.
+        self.package_set()
             .listed
-            .into_iter()
+            .iter()
             .filter(|l| l.dir.is_some())
-            .map(|l| (l.id, l.name))
+            .map(|l| (l.id.clone(), l.name.clone()))
             .collect()
     }
 

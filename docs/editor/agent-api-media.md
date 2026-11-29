@@ -171,6 +171,54 @@ h2 studio image.apply '{"id":3}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 ```
 
+## AI jobs
+
+One layer under every generator (`crates/apps/studio/src/ai.rs`,
+`src/ai/`; the methods are `src/api/ai.rs`). The image and voice methods
+above keep their own jobs and keys until they move onto it.
+
+| Piece | File | What it does |
+|---|---|---|
+| Provider | `ai/provider.rs` | `Provider`: id, kinds (image, speech, sfx, model, upscale, remesh), privacy (local or cloud), estimate, run. `Ctx` gives a run its directory, the keys, progress and the cancel flag |
+| Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio`, read when a request is sent. A key prints as `[key]` and is in no error, log or record |
+| Policy | `ai/policy.rs` | Disc pixels may go to a cloud provider. Other disc files, and a cloned voice, never do: `ai.disc_upload`. Local providers are never refused |
+| Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
+| Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
+| Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent. In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
+| Budget | `ai/budget.rs` | Dated price table, `<data root>/ai/ledger.jsonl`, a monthly cap per provider in `budget.json` (default $50). Over the cap a job fails with `ai.over_budget` unless `confirm:true` |
+| Fake | `ai/providers/fake.rs` | Small deterministic files, gates, failures, a scripted chat. All tests use it |
+
+| Method | Params | Result |
+|---|---|---|
+| `ai.providers` | none | Generators and chat providers: kinds, privacy, `key_service`, `key_present` (boolean only) |
+| `ai.generate` | `kind, provider, prompt, model?, params?, inputs? [{path, origin?, media?}], seed?, parent?, voice_clone?, confirm?` | `{id, state, cached}` |
+| `ai.estimate` | as `ai.generate`, without `confirm` | `{usd, seconds, cached}` |
+| `ai.jobs`, `ai.job {id}` | | State, progress, cost, outputs, provenance, error |
+| `ai.cancel {id}` | | `{id, cancelling, state}` |
+| `ai.accept {id, dest, output?}` | | `{id, asset, provenance}` |
+| `ai.budget`, `ai.budget.set {provider, cap_usd}` | | Spent today and this month per provider, caps |
+| `ai.provenance {id?, asset?}` | | The record of a job or of an accepted asset |
+
+An input's `origin` is `generated`, `user` (the default) or `disc`; its
+`media` is `pixels` (the default), `audio` or `other`. A failure carries
+its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
+`ai.bad_request`, `ai.disc_upload`, `ai.over_budget`, `ai.no_key`,
+`ai.quota`, `ai.failed`, `ai.not_found`.
+
+### Chat provider
+
+`ai/chat.rs` has `ChatProvider`: a request of messages and tool
+definitions streams text and tool-call events and returns the whole
+reply with its token usage. `OpenAiChat` speaks OpenAI's chat
+completions with function tools over a transport trait, so tests read a
+canned stream. `ai/tools.rs` turns `api.methods()` into tools: each
+built method becomes one function whose name is the method with `.` as
+`__` (`image__generate`), whose schema comes from the params shape (a
+`?` key is optional; a bare type word is a type, other text is kept as
+the field's description) and whose description is the summary, result
+shape and example. `parse_call` maps a tool call back to its method and
+params. The chat panel runs those through the same command layer as the
+UI.
 
 ## Content checks
 

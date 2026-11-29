@@ -47,11 +47,46 @@ pub struct TagRepo {
     groups: Vec<TagGroup>,
 }
 
+/// Which disc a map was extracted from. The Halo 2 disc's maps come
+/// first in extraction order, so their contents are the main files of the
+/// keys they share with the Map Pack's maps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MapSet {
+    /// The Halo 2 disc (and a lone map file given in its place).
+    #[default]
+    Disc,
+    /// The Multiplayer Map Pack disc (its shared caches are the disc's).
+    MapPack,
+}
+
+impl MapSet {
+    /// The name the manifest and `extract.toml` give it (`disc` is never
+    /// written: a map with no set is the disc's).
+    pub fn name(self) -> &'static str {
+        match self {
+            MapSet::Disc => "disc",
+            MapSet::MapPack => "mappack",
+        }
+    }
+
+    /// The set a name gives.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "disc" => Some(MapSet::Disc),
+            "mappack" => Some(MapSet::MapPack),
+            _ => None,
+        }
+    }
+}
+
 /// What a retail map held, as recorded at extraction.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Manifest {
     /// Map file stem (`lockout`).
     pub map: String,
+    /// The disc the map came from (a `set` line, written for the Map
+    /// Pack's maps only).
+    pub set: MapSet,
     /// Header `+0x140`.
     pub cache_type: u32,
     /// Internal name (header `+0x198`).
@@ -130,6 +165,9 @@ impl Manifest {
         let mut s = String::new();
         let opt = |k: &Option<TagKey>| k.as_ref().map_or("-\t-".to_owned(), key_line);
         s.push_str(&format!("map\t{}\n", esc(&self.map)));
+        if self.set != MapSet::Disc {
+            s.push_str(&format!("set\t{}\n", self.set.name()));
+        }
         s.push_str(&format!("cache_type\t{}\n", self.cache_type));
         s.push_str(&format!("name\t{}\n", esc(&self.name)));
         s.push_str(&format!("scenario\t{}\n", opt(&self.scenario)));
@@ -166,6 +204,11 @@ impl Manifest {
             };
             match f[0] {
                 "map" => m.map = unesc(f.get(1).copied().unwrap_or("")),
+                "set" => {
+                    m.set = f.get(1).and_then(|v| MapSet::parse(v)).ok_or_else(|| {
+                        Error::Invalid(format!("manifest line {line:?}: no such set"))
+                    })?
+                }
                 "cache_type" => m.cache_type = f.get(1).and_then(|v| v.parse().ok()).unwrap_or(0),
                 "name" => m.name = unesc(f.get(1).copied().unwrap_or("")),
                 "scenario" => m.scenario = opt(&f)?,
@@ -210,6 +253,12 @@ pub fn extraction_order(stems: &mut [String]) {
     stems.sort_by(|a, b| (!is_shared_cache(a), a).cmp(&(!is_shared_cache(b), b)));
 }
 
+/// The sort key of a map in extraction order with the Map Pack's maps
+/// after the disc's: the set, then the shared caches, then the name.
+pub fn extraction_key(set: MapSet, stem: &str) -> (MapSet, bool, String) {
+    (set, !is_shared_cache(stem), stem.to_owned())
+}
+
 /// What the tree was extracted from and under which versions
 /// (`<repo>/extract.toml`). Written by the extractor only.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -227,6 +276,9 @@ pub struct ExtractRecord {
 pub struct MapRecord {
     /// SHA-256 of the map file (lowercase hex): the disc's identity.
     pub file: String,
+    /// The disc the map came from (`set = "mappack"`, written for the Map
+    /// Pack's maps only).
+    pub set: MapSet,
     /// Every group the map has tags of.
     pub groups: BTreeMap<FourCC, GroupRecord>,
 }
@@ -300,6 +352,9 @@ impl ExtractRecord {
         for (stem, m) in &self.maps {
             s.push_str(&format!("\n[maps.{}]\n", toml_str(stem)));
             s.push_str(&format!("file = {}\n", toml_str(&m.file)));
+            if m.set != MapSet::Disc {
+                s.push_str(&format!("set = {}\n", toml_str(m.set.name())));
+            }
             s.push_str(&format!("\n[maps.{}.groups]\n", toml_str(stem)));
             for (g, r) in &m.groups {
                 s.push_str(&format!(
@@ -352,11 +407,13 @@ impl ExtractRecord {
                 }
                 At::Map(stem) => {
                     let (k, v) = line.split_once('=').ok_or_else(bad)?;
-                    if k.trim() != "file" {
-                        return Err(bad());
+                    let (value, _) = toml_take_str(v.trim()).ok_or_else(bad)?;
+                    let m = rec.maps.get_mut(stem).expect("entered");
+                    match k.trim() {
+                        "file" => m.file = value,
+                        "set" => m.set = MapSet::parse(&value).ok_or_else(bad)?,
+                        _ => return Err(bad()),
                     }
-                    let (file, _) = toml_take_str(v.trim()).ok_or_else(bad)?;
-                    rec.maps.get_mut(stem).expect("entered").file = file;
                 }
                 At::Groups(stem) => {
                     let (g, rest) = toml_take_str(line).ok_or_else(bad)?;
@@ -654,12 +711,12 @@ impl TagRepo {
     /// file are moved to a variant of it first, then the main file is
     /// replaced, then the first map's entries name it.
     pub fn settle(&mut self) -> Result<Settled> {
-        let mut stems = self.maps()?;
-        extraction_order(&mut stems);
-        let mut mans = Vec::with_capacity(stems.len());
-        for s in &stems {
-            mans.push(self.manifest(s)?);
+        let mut mans = Vec::new();
+        for s in self.maps()? {
+            mans.push(self.manifest(&s)?);
         }
+        // The disc's maps first, then the Map Pack's.
+        mans.sort_by_key(|m| extraction_key(m.set, &m.map));
         // Each key's entries, (manifest, slot), in extraction order.
         let mut by_key: BTreeMap<TagKey, Vec<(usize, usize)>> = BTreeMap::new();
         for (mi, m) in mans.iter().enumerate() {

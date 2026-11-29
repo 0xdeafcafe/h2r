@@ -34,6 +34,15 @@ pub struct ToolParams {
     pub delete: Option<DeleteWhat>,
     /// `TrisToQuads`' flatness, degrees.
     pub quad_angle: f32,
+    /// `Remesh` (Retopo): the face budget and the sharp angle, degrees.
+    pub retopo_faces: u32,
+    pub retopo_sharp: f32,
+    /// `Simplify`: the fraction of the triangles kept.
+    pub simplify_ratio: f32,
+    /// `UvUnwrap`: the chart angle, degrees, and the margin round each
+    /// chart (a fraction of the atlas side).
+    pub unwrap_angle: f32,
+    pub unwrap_margin: f32,
 }
 
 impl Default for ToolParams {
@@ -51,6 +60,11 @@ impl Default for ToolParams {
             weld_distance: 0.01,
             delete: None,
             quad_angle: 1.0,
+            retopo_faces: 2000,
+            retopo_sharp: 30.0,
+            simplify_ratio: 0.5,
+            unwrap_angle: 66.0,
+            unwrap_margin: 0.01,
         }
     }
 }
@@ -109,6 +123,9 @@ pub fn redoable(ops: &[MeshOp]) -> bool {
                 | MeshOp::Weld { .. }
                 | MeshOp::Delete { .. }
                 | MeshOp::TrisToQuads { .. }
+                | MeshOp::Remesh { .. }
+                | MeshOp::Simplify { .. }
+                | MeshOp::UvUnwrap { .. }
         )
     )
 }

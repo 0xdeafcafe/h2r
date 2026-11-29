@@ -111,8 +111,12 @@ impl Palette {
             if let Some(_modal) = ui.begin_modal_popup_config(save).begin() {
                 ui.input_text("Name", &mut self.prefab_name).build();
                 if let Some(e) = &self.error {
-                    ui.text_wrapped(e)
+                    crate::ui::states::failed(ui, "The prefab was not saved", e)
                 }
+                if ui.button("Cancel") {
+                    ui.close_current_popup();
+                }
+                ui.same_line();
                 if ui.button("Save") {
                     match app.forge_prefab_save(self.prefab_name.trim()) {
                         Ok(_) => {
@@ -121,10 +125,6 @@ impl Palette {
                         }
                         Err(e) => self.error = Some(e),
                     }
-                }
-                ui.same_line();
-                if ui.button("Cancel") {
-                    ui.close_current_popup();
                 }
             }
             if let Some(_modal) = ui.begin_modal_popup_config(browse).begin() {
@@ -153,7 +153,7 @@ impl Palette {
                     match app.forge_palette(category, Some(&self.query)) {
                         Ok(result) => self.library = Some(result),
                         Err(e) => {
-                            ui.text_wrapped(e);
+                            crate::ui::states::failed(ui, "The Forge palette could not be read", e);
                             return;
                         }
                     }

@@ -1,0 +1,172 @@
+//! `area.list`, `area.select`, `area.mode` and `area.hover`: picking a BSP
+//! area (a structure BSP's cluster or instanced geometry definition) as the
+//! viewport, the Outliner and the Inspector do (docs/editor/modeling.md,
+//! "Picking an area"). Select and mode go through `Action::Area`, so an
+//! agent's pick is the window's.
+
+use geometry_edit::Target;
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::scenario::refused;
+use super::{MethodDef, P, Provider, Reply, err};
+use crate::App;
+use crate::app::Action;
+use crate::app::bsp_areas::{AreaAction, AreaMode};
+
+/// The area picker's provider.
+#[derive(Default)]
+pub struct Areas;
+
+const STATE: &str = r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null"}"#;
+
+impl Provider for Areas {
+    fn methods(&self) -> Vec<MethodDef> {
+        let def = |name: &'static str,
+                   summary: &'static str,
+                   params: &'static str,
+                   result: &'static str,
+                   example: &'static str| MethodDef {
+            name,
+            summary,
+            params,
+            result,
+            example,
+            planned: None,
+        };
+        vec![
+            def(
+                m::AREA_LIST,
+                "The open map's BSP areas as the Outliner's and the Inspector's picker lists them: each structure BSP (tag, name, `label` like `BSP foundation_a`, faces) with its clusters and instanced geometry (`target`, `name` like `Cluster 12`, `label` like `Cluster 12 · 340 faces`, faces, whether selected or hovered), the click mode, and the selected and hovered area with its one-line chip",
+                "{}",
+                r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null","chip":"string|null (the hovered area's, else the selected one's)","bsps":"[{tag,name,label,faces,clusters:[{target,name,label,faces,selected,hover}],instances:[same]}]"}"#,
+                "{}",
+            ),
+            def(
+                m::AREA_SELECT,
+                "Select a BSP area (`target` like `cluster:e1000004:0`; none clears the selection) and frame the camera on it. In geometry mode the area also goes into edit mode (the one open before leaves it, its edits stay); with none, edit mode is left. REFUSED for a target that is not a cluster or instanced geometry of the open map",
+                r#"{"target?":"string"}"#,
+                r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null","open":"string|null (the target in edit mode)","framed":"boolean (the camera went to the area's bounds)"}"#,
+                r#"{"target":"cluster:e1000004:0"}"#,
+            ),
+            def(
+                m::AREA_MODE,
+                "What a viewport click does: `objects` picks and moves placements; `geometry` picks the BSP area under the cursor and opens it for editing. Setting `geometry` opens the selected area; setting `objects` leaves edit mode. Without `mode`, only reads",
+                r#"{"mode?":"objects|geometry"}"#,
+                r#"{"mode":"objects|geometry","label":"string (the toolbar button)","selected":"string|null","hover":"string|null","open":"string|null"}"#,
+                r#"{"mode":"geometry"}"#,
+            ),
+            def(
+                m::AREA_HOVER,
+                "The area under a ray, as the viewport's hover picks it (the nearest cluster triangle either side): it becomes the hover the viewport outlines, with its chip. A ray that meets none clears the hover",
+                r#"{"origin":"[x,y,z]","dir":"[x,y,z]"}"#,
+                r#"{"target":"string|null","chip":"string|null (`Cluster 12 · BSP foundation_a`)","distance":"number|null"}"#,
+                r#"{"origin":[2,1,5],"dir":[0,0,-1]}"#,
+            ),
+        ]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        Some(match method {
+            m::AREA_LIST => Ok(list(app)),
+            m::AREA_SELECT => select(app, &p),
+            m::AREA_MODE => mode(app, &p),
+            m::AREA_HOVER => hover(app, &p),
+            _ => return None,
+        })
+    }
+}
+
+fn id(t: Option<Target>) -> Value {
+    t.map_or(Value::Null, |t| json!(t.id()))
+}
+
+fn state(app: &App) -> Value {
+    json!({
+        "mode": app.areas.mode.name(),
+        "selected": id(app.areas.selected),
+        "hover": id(app.areas.hover),
+    })
+}
+
+fn list(app: &mut App) -> Value {
+    app.sync_modeling();
+    let groups = app.bsp_groups();
+    let (selected, hover) = (app.areas.selected, app.areas.hover);
+    let row = |r: &geometry_edit::areas::AreaRow| {
+        json!({
+            "target": r.target.id(),
+            "name": r.name,
+            "label": r.label,
+            "faces": r.faces,
+            "selected": selected == Some(r.target),
+            "hover": hover == Some(r.target),
+        })
+    };
+    let bsps: Vec<Value> = groups
+        .iter()
+        .map(|g| {
+            json!({
+                "tag": format!("{:#010x}", g.tag.0),
+                "name": g.name,
+                "label": g.label,
+                "faces": g.faces(),
+                "clusters": g.clusters.iter().map(row).collect::<Vec<_>>(),
+                "instances": g.instances.iter().map(row).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let chip = hover.or(selected).map(|t| app.area_chip(t));
+    let mut out = state(app);
+    out["chip"] = json!(chip);
+    out["bsps"] = json!(bsps);
+    out
+}
+
+fn select(app: &mut App, p: &P) -> Reply {
+    app.sync_modeling();
+    let target = match p.opt_str("target")? {
+        Some(s) => Some(Target::parse(s).ok_or_else(|| {
+            err(
+                code::INVALID_PARAMS,
+                format!("target: {s:?} is not kind:tag:index (cluster:e1000004:0)"),
+            )
+        })?),
+        None => None,
+    };
+    app.perform(Action::Area(AreaAction::Select(target)), false).map_err(refused)?;
+    let framed = target.is_some_and(|t| app.frame_area(t));
+    let mut out = state(app);
+    out["open"] = id(app.modeling.session.active);
+    out["framed"] = json!(framed);
+    Ok(out)
+}
+
+fn mode(app: &mut App, p: &P) -> Reply {
+    app.sync_modeling();
+    if let Some(name) = p.opt_str("mode")? {
+        let mode = AreaMode::from_name(name).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("mode: {name:?} is not objects or geometry"))
+        })?;
+        app.perform(Action::Area(AreaAction::Mode(mode)), false).map_err(refused)?;
+    }
+    let mut out = state(app);
+    out["label"] = json!(app.areas.mode.label());
+    out["open"] = id(app.modeling.session.active);
+    Ok(out)
+}
+
+fn hover(app: &mut App, p: &P) -> Reply {
+    if !app.session.is_open() {
+        return Err(err(code::NO_DOCUMENT, "no map is open"));
+    }
+    let (origin, dir) = (p.vec3("origin")?, p.vec3("dir")?);
+    let hit = app.hover_area(origin, dir);
+    let chip = hit.map(|(t, _)| app.area_chip(t));
+    Ok(json!({
+        "target": id(hit.map(|h| h.0)),
+        "chip": chip,
+        "distance": hit.map(|h| h.1),
+    }))
+}

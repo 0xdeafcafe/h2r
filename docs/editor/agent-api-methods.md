@@ -28,6 +28,11 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `sound` | `read {tag, range?, permutation?, bins?}`, `play {tag, range?, permutation?, from_ms?}`, `stop`, `measure {tag \| clip \| path, range?, permutation?, class?, limit?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `scenario` | `blocks`, `list {block}`, `get`, `set {block, index, field, value}`, `add {block, like, position}` (or `add {block: "label", label, position, facing?, team?, phase?}`: a ground label, [AI ground](agent-api-extensions.md#ai-ground)), `move {block, index, position, ypr}`, `delete`, `duplicate`, `select` |
 | `volume` | `list {kind?}` (short form `volumes [kind]`), `select {index?, focus?}`, `set {index, origin?, center?, forward?, up?, size?}`, `add {kill?, center?, origin?, forward?, up?, size?}`, `remove {kind?, index}` |
+| `tool` | `options {nudge?, angle_nudge?, max_slope?, gravity?, snap_markers?, snap_normal?, random?, readout?, seed?}`: reads the viewport's tool options, and sets any given ([Tool options](scenario-editor.md#tool-options)) |
+| `tool` | `nudge {key, local?}`: presses one nudge key on the selection, as the arrows, PgUp and PgDn do; one undo step. `REFUSED` past the max slope |
+| `tool` | `drop {}`: rests the selection on the first surface below it, as one undo step; answers the surface's slope. `REFUSED` with nothing below |
+| `tool` | `place {block, ray? \| at?, like?}`: places a new entry as a click on the level would, with the options applied; answers where it went and how it is turned |
+| `tool` | `readout {}`: the footer's pointer point, camera eye and fly speed |
 | `collision` | `surfaces {class?, bsp?, offset?, limit?}`, `at {origin, dir}` or `at {point, within?}` (with `select?`), `select {index?, focus?}`, `objects {block?, index?}` |
 | `markers` | `list {kind?, layer?}`, `render {kind?, team?, area?, view?, size?, out?}`, `area.set {id, area}`, `area.convert {id}`: the game type markers of the open map, their areas, and the marker shapes drawn on a grid ([Game type markers](agent-api-extensions.md#game-type-markers)) |
 | `nav` | `status`, `back`, `forward`, `go` (the inspector's history); `pathfinding {bsp?, offset?, limit?}`, `bots {wait?, polys?, links?, spots?, offset?, limit?}`, `pick {origin, dir}` or `pick {point, within?}` (with `layer?`, `shown?`, `select?`) or `pick {kind, index, focus?}` (the Navigation layers) |
@@ -435,6 +440,35 @@ Notes on some:
   of more than 12 elements has one); `offset` and `limit` page the hits
   and `truncated` says more follow. `path` that is not a list is refused
   with `INVALID_PARAMS`.
+- **The form.** The Tags tool's one-page form
+  ([editor-tags.md](editor-tags.md), "The form") has four methods of its
+  own; Add, Duplicate and Delete are `tag.block.add`, `.duplicate` and
+  `.remove`.
+
+  | Method | Params | Result |
+  |---|---|---|
+  | `tag.block.insert` | `{tag, path, index}` | `{count, index}`: a blank element at `index`, the later ones moved up; `index` equal to the count appends |
+  | `tag.block.clear` | `{tag, path}` | `{count, removed}`: every element removed in one undo step |
+  | `tag.reference` | `{tag, path, clear?}` | `{target: {id, group, name}\|null, missing, text, kinds, buttons: {pick, open, import, clear}, cleared?}` |
+  | `tag.form` | `{tag, path?, open?, close?, all?, element?}` | `{tag, path, in_project, chip, blocks, notes}` |
+
+  `tag.block.insert` and `tag.block.clear` are refused with the reason
+  (`REFUSED`) on a full block while growth is off, past the count, on an
+  empty block, and on the scenario's placement lists, which
+  `scenario.add` and `scenario.delete` change. `tag.reference` reads a
+  reference row: each of `buttons` is null when the button is on, else
+  why it is off. `clear: true` presses Clear first (no tag, the kind
+  kept) and `cleared` says whether that made an undo step. `tag.form`
+  reads the page of the element at `path` (the root by default) after
+  the changes asked: `open` and `close` are list paths of that element,
+  `all` is `open` or `closed`, and `element` is `{path, index}`, the
+  drop-down's pick, which also opens the bar. Each of `blocks` is
+  `{path, label, count, capacity, open, element, element_text, position,
+  buttons: {add, insert, duplicate, delete, delete_all}}`; `notes` is
+  `[{section, title, text}]`; `in_project` is whether the first edit has
+  brought the tag into the project and `chip` the chip the page shows
+  for it. A path that is not a list of the element, or an index past
+  the list, is `INVALID_PARAMS`.
 - **Pick lists.** `tag.choices {tag, path, query?, kind?, limit?}`
   returns what the field panel's pick dialog lists for the field at
   `path` (`fields::picker`). A choice gives `{values: [{value, name}]}`,
@@ -566,13 +600,19 @@ Notes on some:
   Breadcrumbs begin with the placement when selected, followed by tags
   as `{tag,group,name}`. Back and forward restore the tag and field.
   At either end of history the call returns the current state.
+- **Disc catalogue.** `disc.search` applies a fuzzy query and grouping to the
+  Disc browser. `disc.values` searches the decoded fields of all source maps.
+  Both return map-qualified tags for `disc.open`. `disc.references` returns
+  incoming and outgoing links. `disc.unreferenced` scans for tags without
+  known incoming links. `disc.favourite` pins or unpins a tag, and
+  `disc.saved` lists favourites and recent visits. [Tag browsing](editor-tags.md)
 - **Other maps and tag bundles.** `tag.browse {"map": "shared"}` shows
   another map of the source in the Tags tool, read-only (`shared`,
   `single_player_shared`, `mainmenu`, any level); `tag.browse {}` goes
   back to the open map. `tag.list`, `tag.read`, `tag.set` (refused),
   `tag.resources` and `tag.export` then work on the browsed map;
   `tag.tree`, `tag.refs` and `tag.read {"raw": true}` use the open map.
-  `tag.list` searches like the Tags tool (`query`: words each in
+  `tag.list` searches the inspected map (`query`: words each in
   `group:name`; `path`: a folder) and marks each tag with `elsewhere`
   (the shared cache that has the data of a tag with none here) and, with
   `homes`, its raw pointers counted by file. `tag.resources` lists the

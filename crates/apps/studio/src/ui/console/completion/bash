@@ -1,0 +1,42 @@
+[[ -r ~/.bashrc ]] && source ~/.bashrc
+if [[ $STUDIO_CONSOLE_H2 == */* ]]; then
+    export PATH="${STUDIO_CONSOLE_H2%/*}:$PATH"
+fi
+_studio_h2() {
+    local i part cur= kept= candidate next_join=0
+    local -a args=()
+    # Readline splits group:path at the colon. Reassemble the argument for
+    # h2, then return only the suffix that Readline will replace.
+    for ((i = 1; i <= COMP_CWORD; i++)); do
+        part=${COMP_WORDS[i]}
+        if [[ $part == : && ${#args[@]} -gt 0 ]]; then
+            args[${#args[@]}-1]+=":"
+            next_join=1
+        elif (( next_join )); then
+            args[${#args[@]}-1]+=$part
+            next_join=0
+        else
+            args+=("$part")
+        fi
+    done
+    cur=${COMP_WORDS[COMP_CWORD]}
+    if [[ $cur == : ]]; then
+        kept=${args[${#args[@]}-1]}
+    elif [[ ${args[${#args[@]}-1]} != "$cur" ]]; then
+        kept=${args[${#args[@]}-1]%"$cur"}
+    fi
+    for ((i = 0; i < ${#args[@]}; i++)); do
+        part=${args[i]}
+        case "$part" in
+            \'*) part=${part#\'}; part=${part%\'} ;;
+            \"*) part=${part#\"}; part=${part%\"} ;;
+        esac
+        part=${part//\\\\/\\}
+        args[i]=${part//\\ / }
+    done
+    COMPREPLY=()
+    while IFS= read -r candidate; do
+        COMPREPLY+=("${candidate#"$kept"}")
+    done < <("$STUDIO_CONSOLE_H2" complete --tag-index "$STUDIO_CONSOLE_TAGS" -- "${args[@]}")
+}
+complete -o default -o filenames -F _studio_h2 h2

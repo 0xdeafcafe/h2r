@@ -99,7 +99,7 @@ impl Panel {
             }
         }
         let Some(material) = material else {
-            ui.text_disabled("Select mesh elements to edit their UVs.");
+            crate::ui::states::empty(ui, "Select mesh elements to edit their UVs");
             return;
         };
         for (i, label) in ["Move", "Rotate", "Scale"].into_iter().enumerate() {
@@ -190,9 +190,9 @@ impl Panel {
             }
         }
         if mixed {
-            ui.text_disabled("Selection spans several materials.");
+            crate::ui::states::empty(ui, "The selection spans several materials: select faces of one");
         } else if matches!(&self.binding, Some((_, None))) {
-            ui.text_disabled("No readable texture for this material.");
+            crate::ui::states::empty(ui, "This material has no texture Studio can read");
         }
         for (i, projection) in [Projection::Planar, Projection::Box, Projection::Cylindrical]
             .into_iter()

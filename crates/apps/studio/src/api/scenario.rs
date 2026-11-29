@@ -146,7 +146,7 @@ fn entry_json(s: &Scenario, kind: BlockKind, index: usize) -> Value {
     let mut v = json!({
         "block": block_name(kind),
         "index": index,
-        "label": s.label(kind, index),
+        "label": crate::app::tag_api::placement_label(s, kind, index),
     });
     if let Some(f) = layout::block(kind).role(Role::Position)
         && let Ok(p) = s.get(kind, index, f.name)

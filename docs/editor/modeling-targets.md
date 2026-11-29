@@ -283,7 +283,12 @@ only (above). Rewriting bucket streams is deferred.
   API): in each
   permutation whose highest level naming the section is `k`, every
   present level below `k` is pointed at it, as fixed patches of the
-  permutation's LOD indices (`+4`); a level that is -1 stays -1.
+  permutation's LOD indices (`+4`); a level that is -1 stays -1. With
+  `auto` (`GeometrySession::auto_lower_lods`, **Fill lower LODs**,
+  `geometry.lower_lods auto=`) the indices stay and the sections the
+  lower levels name are filled with the section simplified instead
+  ([modeling.md](modeling.md), "Retopology, unwrap and LODs"), each a
+  grown write with skins through both node maps.
 - **Limits.** 65,535 vertices a section; node indices are bytes into the
   section's node map; the raw pointer's file. A section whose block is
   in `shared.map` or another cache is copied into the open map on the

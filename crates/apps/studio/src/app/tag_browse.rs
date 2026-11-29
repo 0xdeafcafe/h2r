@@ -173,7 +173,7 @@ impl App {
     }
     /// The name of the map the Tags tool shows.
     pub fn shown_map_name(&self) -> Option<&str> {
-        self.browsing().or(self.loaded.as_deref())
+        self.browsing().or_else(|| super::disc::open_map_name(self))
     }
 
     /// [`super::Action::BrowseTags`]: show map `name` of the source in the
@@ -221,14 +221,18 @@ impl App {
         });
         match result {
             Ok(browse) => {
+                let selected = browse.doc.selected;
                 self.tag_browse = Some(browse);
+                if let Some(id) = selected {
+                    self.remember_tag(id, true);
+                }
                 self.tool = super::ToolKind::Tags;
             }
             Err(e) => self.error(format!("tags: {e}")),
         }
     }
 
-    fn open_browse(&self, name: &str) -> Result<Browse, String> {
+    pub(super) fn open_browse(&self, name: &str) -> Result<Browse, String> {
         let source = self
             .source
             .as_ref()

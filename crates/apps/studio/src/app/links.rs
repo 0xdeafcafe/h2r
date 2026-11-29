@@ -580,7 +580,8 @@ impl super::App {
                 .tag(id)
                 .map(|t| format!("tag:{}:{}", fourcc_text(t.group), t.name))
         };
-        let set = || super::assets::read_set(&self.data_root());
+        // The header asks every frame: the cached set (`app::package_set`).
+        let set = || self.package_set();
         match doc {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| super::assets::tag_id(&s.key)),
             Doc::Package => self.package_document.id().map(|id| format!("package:{id}")),
@@ -630,7 +631,7 @@ impl super::App {
     /// sound links to it (role Sounds, `via` the line's number), read from
     /// the batch each time.
     pub fn asset_links(&self, id: &AssetId) -> Result<Links, String> {
-        let set = super::assets::read_set(&self.data_root());
+        let set = self.package_set();
         let mut out = links(&self.tags_root(), &set, id)?;
         if let AssetId::Voice(voice) = id {
             let batch = &self.voices.batch;

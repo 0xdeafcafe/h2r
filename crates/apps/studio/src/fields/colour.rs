@@ -441,7 +441,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     }
     if ui.is_item_hovered() {
         ui.set_item_tooltip(format!(
-            "{} ({}). Click to pick; right-click to copy or paste.",
+            "{} ({}): click to pick, right-click to copy or paste",
             hex(c),
             super::rich::stored_form(form)
         ));

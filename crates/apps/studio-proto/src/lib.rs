@@ -66,6 +66,14 @@ pub mod method {
     pub const STATUS: &str = "session.status";
     pub const METHODS: &str = "session.methods";
     pub const LOG: &str = "session.log";
+    /// Frame timing: frame ms, p95, max, the costliest stages, the
+    /// allocations per frame and the redraw mode (studio's `perf`).
+    pub const STUDIO_PERF: &str = "studio.perf";
+
+    pub const JOB_LIST: &str = "job.list";
+    pub const JOB_START: &str = "job.start";
+    pub const JOB_STOP: &str = "job.stop";
+    pub const JOB_LOG: &str = "job.log";
 
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";
@@ -84,6 +92,10 @@ pub mod method {
     pub const SHELL_OPEN: &str = "shell.open";
     pub const SHELL_FOCUS: &str = "shell.focus";
     pub const SHELL_CLOSE: &str = "shell.close";
+    pub const SHELL_SCOPE: &str = "shell.scope";
+    // What each panel shows before its content
+    // (docs/editor/studio-redesign.md, "States").
+    pub const SHELL_STATE: &str = "shell.state";
     // The browser (docs/editor/studio-redesign.md, "The browser";
     // api/assets.rs).
     pub const ASSET_LIST: &str = "asset.list";
@@ -156,6 +168,13 @@ pub mod method {
     pub const TAG_VIEW: &str = "tag.view";
     pub const TAG_FIND: &str = "tag.find";
     pub const TAG_CHOICES: &str = "tag.choices";
+    pub const DISC_SEARCH: &str = "disc.search";
+    pub const DISC_VALUES: &str = "disc.values";
+    pub const DISC_OPEN: &str = "disc.open";
+    pub const DISC_SAVED: &str = "disc.saved";
+    pub const DISC_FAVOURITE: &str = "disc.favourite";
+    pub const DISC_REFERENCES: &str = "disc.references";
+    pub const DISC_UNREFERENCED: &str = "disc.unreferenced";
     pub const TAG_NAMES: &str = "tag.names";
     pub const TAG_BYTES: &str = "tag.bytes";
     pub const TAG_RESET: &str = "tag.reset";
@@ -174,6 +193,10 @@ pub mod method {
     pub const TAG_BLOCK_ADD: &str = "tag.block.add";
     pub const TAG_BLOCK_REMOVE: &str = "tag.block.remove";
     pub const TAG_BLOCK_DUPLICATE: &str = "tag.block.duplicate";
+    pub const TAG_BLOCK_INSERT: &str = "tag.block.insert";
+    pub const TAG_BLOCK_CLEAR: &str = "tag.block.clear";
+    pub const TAG_REFERENCE: &str = "tag.reference";
+    pub const TAG_FORM: &str = "tag.form";
     pub const TAG_BROWSE: &str = "tag.browse";
     pub const TAG_RESOURCES: &str = "tag.resources";
     pub const TAG_EXPORT: &str = "tag.export";
@@ -294,6 +317,11 @@ pub mod method {
     pub const PLAYLIST_ENTRY: &str = "playlist.entry";
     pub const PLAYLIST_ENTRY_VARIANT: &str = "playlist.entry_variant";
 
+    pub const COMMAND_LIST: &str = "command.list";
+    pub const COMMAND_RUN: &str = "command.run";
+    pub const SHELL_PANEL: &str = "shell.panel";
+    pub const SHELL_MENU: &str = "shell.menu";
+    pub const AI_ASK: &str = "ai.ask";
     pub const UI_PALETTE: &str = "ui.palette";
     pub const UI_SCREENS: &str = "ui.screens";
     pub const UI_PICK: &str = "ui.pick";
@@ -360,6 +388,12 @@ pub mod method {
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     pub const VIEW_STATS: &str = "view.stats";
     // Game type markers (docs/game/gametype-markers.md, "Agent API").
+    pub const TOOL_OPTIONS: &str = "tool.options";
+    pub const TOOL_NUDGE: &str = "tool.nudge";
+    pub const TOOL_DROP: &str = "tool.drop";
+    pub const TOOL_PLACE: &str = "tool.place";
+    pub const TOOL_READOUT: &str = "tool.readout";
+
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";
     pub const MARKERS_AREA_SET: &str = "markers.area.set";
@@ -367,6 +401,11 @@ pub mod method {
     // Forge block-out pieces (docs/game/forge-blockout.md, "Interfaces").
     pub const BLOCKOUT_RENDER: &str = "blockout.render";
     pub const BLOCKOUT_DESCRIBE: &str = "blockout.describe";
+    // Picking a BSP area (docs/editor/modeling.md, "Picking an area").
+    pub const AREA_LIST: &str = "area.list";
+    pub const AREA_SELECT: &str = "area.select";
+    pub const AREA_MODE: &str = "area.mode";
+    pub const AREA_HOVER: &str = "area.hover";
     pub const GEOMETRY_LIST: &str = "geometry.list";
     pub const GEOMETRY_OPEN: &str = "geometry.open";
     pub const GEOMETRY_CLOSE: &str = "geometry.close";
@@ -380,6 +419,8 @@ pub mod method {
     pub const MESH_UV_GET: &str = "mesh.uv.get";
     pub const MESH_UV_PROJECT: &str = "mesh.uv.project";
     pub const MESH_UV_TRANSFORM: &str = "mesh.uv.transform";
+    pub const MESH_UV_UNWRAP: &str = "mesh.uv.unwrap";
+    pub const MESH_RETOPO: &str = "mesh.retopo";
     pub const MESH_TRANSFORM: &str = "mesh.transform";
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";

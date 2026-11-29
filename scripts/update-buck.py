@@ -26,6 +26,7 @@ import difflib
 import subprocess
 import sys
 import tomllib
+from urllib.parse import parse_qsl, urlsplit
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 THIRD_PARTY = os.path.join(REPO, "third-party", "rust")
@@ -143,6 +144,13 @@ def write_third_party_manifest(ws):
                 if dep["pkg"] == pid:
                     targets.update(kind["target"] for kind in dep["dep_kinds"])
         fields = ["version = " + starlark("=" + package["version"])]
+        # Preserve Cargo's git source identity, including its branch/tag/rev.
+        # The copied workspace lockfile pins the precise commit.
+        source = package["source"]
+        if source and source.startswith("git+"):
+            url = urlsplit(source.removeprefix("git+"))
+            fields.append("git = " + starlark(url._replace(query="", fragment="").geturl()))
+            fields.extend(k + " = " + starlark(v) for k, v in parse_qsl(url.query))
         if key != package["name"]:
             fields.append("package = " + starlark(package["name"]))
         fields.append("default-features = false")
@@ -155,6 +163,23 @@ def write_third_party_manifest(ws):
         ]
         for header in headers:
             sections.setdefault(header, []).append(line)
+
+    # This manifest is its own workspace, so transitive registry dependencies
+    # only see the root's source patches when they are repeated here.
+    with open(os.path.join(REPO, "Cargo.toml"), "rb") as f:
+        patches = tomllib.load(f).get("patch", {})
+    for source, overrides in patches.items():
+        lines = []
+        for name, spec in overrides.items():
+            if isinstance(spec, dict):
+                spec = dict(spec)
+                if "path" in spec:
+                    spec["path"] = os.path.relpath(os.path.join(REPO, spec["path"]), THIRD_PARTY).replace(os.sep, "/")
+                value = "{ " + ", ".join(k + " = " + starlark(v) for k, v in spec.items()) + " }"
+            else:
+                value = starlark(spec)
+            lines.append(starlark(name) + " = " + value)
+        sections["[patch." + starlark(source) + "]"] = lines
 
     text = THIRD_PARTY_HEADER
     for header in sorted(sections, key=lambda h: (h != "[dependencies]", h)):

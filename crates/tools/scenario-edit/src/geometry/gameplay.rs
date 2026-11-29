@@ -40,34 +40,53 @@ impl Gameplay {
         }
     }
 
+    /// The viewport caption: the kind alone ("Respawn", "Hill 3", "Bomb
+    /// return"). What tunes it (respawn time, ID, team) is [`Self::detail`].
     pub fn label(&self) -> Option<String> {
-        if let Some(time) = self.respawn {
-            return Some(match time {
-                0 => "Respawn (collection default)".to_owned(),
-                t if t > 0 => format!("Respawn {t} s"),
-                raw => format!("Respawn {raw}"),
+        if self.respawn.is_some() {
+            return Some("Respawn".to_owned());
+        }
+        if let Some(kind) = self.flag_type {
+            return Some(match kind {
+                11..=18 => format!("Hill {}", kind - 10),
+                _ => flag_type_name(kind)
+                    .map_or_else(|| format!("Flag type {kind}"), str::to_owned),
             });
         }
-        let mut text = self.flag_type.map(|kind| match kind {
-            11..=18 => format!("Hill {}", kind - 10),
-            _ => flag_type_name(kind).map_or_else(|| format!("Flag type {kind}"), str::to_owned),
-        });
-        if let (Some(label), Some(id)) = (&mut text, self.identifier) {
-            label.push_str(&format!(" · ID {id}"));
+        self.odd_team().map(|team| format!("Team {team}"))
+    }
+
+    /// The caption's detail, for the hover and the Inspector only.
+    pub fn detail(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if let Some(time) = self.respawn {
+            parts.push(match time {
+                0 => "collection default".to_owned(),
+                t if t > 0 => format!("{t} s"),
+                raw => format!("{raw}"),
+            });
         }
-        // The palette covers the eight teams and neutral. Preserve a designator
-        // outside that range as its authored number.
-        if let Some(team) = self.team.filter(|team| !(0..=8).contains(team)) {
-            let team_label = format!("Team {team}");
-            match &mut text {
-                Some(label) => {
-                    label.push_str(" · ");
-                    label.push_str(&team_label);
-                }
-                None => text = Some(team_label),
-            }
+        if self.flag_type.is_some()
+            && let Some(id) = self.identifier
+        {
+            parts.push(format!("ID {id}"));
         }
-        text
+        // Only with a kind to attach to: alone, the team is the caption.
+        if self.respawn.is_some() || self.flag_type.is_some() {
+            parts.extend(self.odd_team().map(|team| format!("Team {team}")));
+        }
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+
+    /// The hill a flag marks (1 to 8): one logical zone over all its points.
+    pub fn hill(&self) -> Option<i64> {
+        self.flag_type.filter(|k| (11..=18).contains(k)).map(|k| k - 10)
+    }
+
+    /// The palette covers the eight teams and neutral. A designator outside
+    /// that range is kept as its authored number.
+    fn odd_team(&self) -> Option<i64> {
+        self.team.filter(|team| !(0..=8).contains(team))
     }
 }
 
@@ -191,15 +210,14 @@ mod tests {
         .unwrap();
         let equip = marker(BlockKind::NetgameEquipment, 0);
         let data = Gameplay::of(Some(&scenario), &equip);
-        assert_eq!(data.label().as_deref(), Some("Respawn 30 s"));
+        assert_eq!(data.label().as_deref(), Some("Respawn"));
+        assert_eq!(data.detail().as_deref(), Some("30 s"));
         let default_time = Gameplay {
             respawn: Some(0),
             ..data
         };
-        assert_eq!(
-            default_time.label().as_deref(),
-            Some("Respawn (collection default)")
-        );
+        assert_eq!(default_time.label().as_deref(), Some("Respawn"));
+        assert_eq!(default_time.detail().as_deref(), Some("collection default"));
         let no_data = Gameplay::of(None, &equip);
         assert_eq!(no_data, Gameplay::default());
         assert!(no_data.label().is_none());
@@ -212,9 +230,30 @@ mod tests {
             team: Some(30),
             ..flag
         };
-        assert_eq!(
-            unknown.label().as_deref(),
-            Some("Flag type 41 · ID 3 · Team 30")
-        );
+        assert_eq!(unknown.label().as_deref(), Some("Flag type 41"));
+        assert_eq!(unknown.detail().as_deref(), Some("ID 3 · Team 30"));
+    }
+
+    #[test]
+    fn captions_are_short_and_the_detail_holds_the_rest() {
+        let flag = |kind, id| Gameplay {
+            flag_type: Some(kind),
+            identifier: Some(id),
+            ..Gameplay::default()
+        };
+        let hill = flag(13, 0);
+        assert_eq!(hill.label().as_deref(), Some("Hill 3"));
+        assert_eq!(hill.detail().as_deref(), Some("ID 0"));
+        assert_eq!(hill.hill(), Some(3));
+        assert_eq!(flag(3, 1).label().as_deref(), Some("Bomb return"));
+        assert_eq!(flag(3, 1).hill(), None);
+        for g in [hill, flag(3, 1), flag(99, 4), Gameplay { respawn: Some(0), ..Gameplay::default() }] {
+            let text = g.label().unwrap();
+            assert!(!text.contains(['·', '(', ')']) && !text.contains("ID"), "{text}");
+        }
+        // A team alone is the caption; with a kind it moves to the detail.
+        let team = Gameplay { team: Some(9), ..Gameplay::default() };
+        assert_eq!(team.label().as_deref(), Some("Team 9"));
+        assert_eq!(team.detail(), None);
     }
 }

@@ -1507,8 +1507,11 @@ impl FogSet {
     /// Records the selected items in reservation order, a pass with
     /// animated frames with the images `samples`' frames select, a pass
     /// that leaves `CULLMODE` unset with the cull the pass before it left
-    /// ([`RunningCull`], from the layer's start). A missing
-    /// pass or texture group invalidates the whole recording.
+    /// ([`RunningCull`], from the layer's start). A part that cannot draw
+    /// (not in the set, a missing pass, pipeline or texture group) is
+    /// skipped whole, before any of its passes is recorded, and the parts
+    /// after it still draw; [`FogSet::refused`] names each skipped part's
+    /// cause. Returns how many parts were recorded.
     pub fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -1517,39 +1520,104 @@ impl FogSet {
         selected: &[(Owner, u8)],
         samples: &LayerSamples,
     ) -> usize {
-        let stencil = wgpu::StencilState::default();
         // The layer starts at its setup's cull ([`RunningCull`]).
         let mut cull = RunningCull::layer_start();
+        let mut drawn = 0;
         for &(owner, part) in selected {
-            let Some(&(first_index, index_count, lightmap, material)) = self.parts.get(&(owner, part)) else { return 0 };
-            let Some(m) = self.materials.get(&material) else { return 0 };
-            let Some(groups) = m.groups.get(&lightmap) else { return 0 };
-            for (n, (g, state, rigid)) in m.passes.iter().enumerate() {
-                let sample = samples.get(&material).and_then(|p| p.get(n)).and_then(Option::as_ref);
-                let Ok(textures) = m.textures(groups, lightmap, n, sample) else { return 0 };
-                let pass_cull = cull.draw(g.program.inherits_cull, state);
-                match owner {
-                    Owner::Instance(n) => {
-                        let Some(r) = rigid else { return 0 };
-                        let Some(offset) = r.offset(n) else { return 0 };
-                        let Some(pipeline) = r.pipelines.get(color, depth, &stencil, pass_cull) else { return 0 };
-                        pass.set_pipeline(pipeline);
-                        pass.set_bind_group(0, &r.uniforms, &[offset]);
-                    }
-                    Owner::Cluster(_) => {
-                        let Some(pipeline) = g.pipelines.get(color, depth, &stencil, pass_cull) else { return 0 };
-                        pass.set_pipeline(pipeline);
-                        pass.set_bind_group(0, &g.uniforms, &[]);
-                    }
+            let Ok((range, commands)) = self.part_commands(owner, part, color, depth, samples, &mut cull) else { continue };
+            for c in commands {
+                pass.set_pipeline(c.pipeline);
+                match c.offset {
+                    Some(offset) => pass.set_bind_group(0, c.uniforms, &[offset]),
+                    None => pass.set_bind_group(0, c.uniforms, &[]),
                 }
-                pass.set_bind_group(1, textures, &[]);
-                pass.set_blend_constant(state.blend_constant);
-                pass.set_stencil_reference(u32::from(state.stencil.map_or(0, |s| s.reference)));
-                pass.draw_indexed(first_index..first_index + index_count, 0, 0..1);
+                pass.set_bind_group(1, c.textures, &[]);
+                pass.set_blend_constant(c.state.blend_constant);
+                pass.set_stencil_reference(u32::from(c.state.stencil.map_or(0, |s| s.reference)));
+                pass.draw_indexed(range.clone(), 0, 0..1);
             }
+            drawn += 1;
         }
-        selected.len()
+        drawn
     }
+
+    /// The parts of `selected` that [`FogSet::draw`] skips with these
+    /// formats and samples, in selection order, each with its material
+    /// (`None` when the set does not hold the part) and why: what a host
+    /// names in its stats. The pipelines are made first
+    /// ([`FogSet::pipelines`]), as `draw` needs them.
+    pub fn refused(
+        &self,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        selected: &[(Owner, u8)],
+        samples: &LayerSamples,
+    ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
+        let mut cull = RunningCull::layer_start();
+        selected
+            .iter()
+            .filter_map(|&(owner, part)| match self.part_commands(owner, part, color, depth, samples, &mut cull) {
+                Ok(_) => None,
+                Err((material, why)) => Some(((owner, part), material, why)),
+            })
+            .collect()
+    }
+
+    /// Every pass's commands for one part, or its material and why it
+    /// cannot draw. `cull` advances only for a part that draws: a skipped
+    /// part records nothing, so it leaves the device's cull as it was.
+    #[allow(clippy::type_complexity)]
+    fn part_commands(
+        &self,
+        owner: Owner,
+        part: u8,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        samples: &LayerSamples,
+        cull: &mut RunningCull,
+    ) -> Result<(std::ops::Range<u32>, Vec<PassCommand<'_>>), (Option<u16>, &'static str)> {
+        let stencil = wgpu::StencilState::default();
+        let &(first_index, index_count, lightmap, material) =
+            self.parts.get(&(owner, part)).ok_or((None, "the part is not in the layer's set"))?;
+        let refuse = |why| (Some(material), why);
+        if index_count == 0 {
+            return Err(refuse("the part draws nothing"));
+        }
+        let m = self.materials.get(&material).ok_or(refuse("the part's material did not bind"))?;
+        let groups = m.groups.get(&lightmap).ok_or(refuse("the part's textures did not bind for its lightmap page"))?;
+        let mut running = *cull;
+        let mut out = Vec::with_capacity(m.passes.len());
+        for (n, (g, state, rigid)) in m.passes.iter().enumerate() {
+            let sample = samples.get(&material).and_then(|p| p.get(n)).and_then(Option::as_ref);
+            let textures = m.textures(groups, lightmap, n, sample).map_err(refuse)?;
+            let pass_cull = running.draw(g.program.inherits_cull, state);
+            let (pipeline, uniforms, offset) = match owner {
+                Owner::Instance(i) => {
+                    let r = rigid.as_ref().ok_or(refuse("a placement's pass has no rigid program"))?;
+                    let offset = r.offset(i).ok_or(refuse("a placement has no uniform slot"))?;
+                    let pipeline = r.pipelines.get(color, depth, &stencil, pass_cull).ok_or(refuse("a pass's pipeline is not made"))?;
+                    (pipeline, &r.uniforms, Some(offset))
+                }
+                Owner::Cluster(_) => {
+                    let pipeline = g.pipelines.get(color, depth, &stencil, pass_cull).ok_or(refuse("a pass's pipeline is not made"))?;
+                    (pipeline, &g.uniforms, None)
+                }
+            };
+            out.push(PassCommand { pipeline, uniforms, offset, textures, state });
+        }
+        *cull = running;
+        Ok((first_index..first_index + index_count, out))
+    }
+}
+
+/// One pass's draw of a part ([`FogSet::part_commands`]).
+struct PassCommand<'a> {
+    pipeline: &'a wgpu::RenderPipeline,
+    uniforms: &'a wgpu::BindGroup,
+    /// A placement's slot in its rigid program's uniforms.
+    offset: Option<u32>,
+    textures: &'a wgpu::BindGroup,
+    state: &'a PassState,
 }
 
 /// Synthetic scenes shared by the packet tests of this stage and the
@@ -1828,6 +1896,69 @@ pub(crate) mod tests {
         }
         assert!(images[0].0.iter().any(|&b| b != 0), "the fog drew something");
         assert_split_images(&images);
+    }
+
+    /// A part the layer's set cannot draw is skipped, not the layer: the
+    /// parts after it draw what they draw without it, the draw counts
+    /// only those, and [`FogSet::refused`] names the skipped one. A part
+    /// of a material that did not bind is skipped the same way.
+    #[test]
+    fn a_part_that_cannot_draw_is_skipped_and_the_rest_draw() {
+        use crate::gpu::GpuWorld;
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = world();
+        // The cluster's part keeps material 0; the placement's names
+        // material 9, which has no program and so does not bind.
+        let mut parts = parts(&world);
+        for (key, (_, _, _, material)) in &mut parts {
+            if matches!(key.0, Owner::Instance(_)) {
+                *material = 9;
+            }
+        }
+        let mut gpu = GpuWorld::new(&ctx.device, &ctx.queue, world, &mut |_| None, &mut |_| None);
+        let (_, program) = pass(Stage::Bitmap { bitmap: map::TagId(7), image: 1 });
+        let set = FogSet::new(
+            &ctx.device, &ctx.queue, gpu.world(), parts, [(0, vec![program])].into(),
+            &mut |_| Some(Image::solid([200, 100, 50, 255])), &mut |_| None,
+        );
+        gpu.set_layer(15, set);
+        let (view, fogs) = (view(), fogs());
+        let unknown = (Owner::Cluster(9), 0);
+        let cluster = (Owner::Cluster(0), 0);
+        let placement = (Owner::Instance(5), 0);
+        let draw = |gpu: &mut GpuWorld, selected: &[(Owner, u8)]| {
+            let mut recorded = 0;
+            let image = render(&ctx, |enc, arena, target| {
+                let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, arena, encoder: enc };
+                gpu.prepare_layer(15, &mut uploads, &view, &fogs, &LayerSamples::new());
+                recorded = gpu.encode_layer(
+                    15, &ctx.device, enc, target.color, F::Rgba8Unorm, target.depth.unwrap(), F::Depth32Float,
+                    (SIZE, SIZE), selected, &LayerSamples::new(),
+                );
+            });
+            (recorded, image)
+        };
+        let (alone, want) = draw(&mut gpu, &[cluster]);
+        assert_eq!(alone, 1);
+        assert!(want.0.iter().any(|&b| b != 0), "the cluster drew");
+        let (recorded, got) = draw(&mut gpu, &[unknown, placement, cluster]);
+        assert_eq!(recorded, 1, "only the cluster records");
+        assert_eq!(got, want, "the skipped parts draw nothing and stop nothing");
+        let refused = gpu.layer_refused(
+            15, &ctx.device, F::Rgba8Unorm, F::Depth32Float, &[unknown, placement, cluster], &LayerSamples::new(),
+        );
+        // The placement's material did not bind, so the set holds neither
+        // it nor its part.
+        assert_eq!(
+            refused,
+            [
+                (unknown, None, "the part is not in the layer's set"),
+                (placement, None, "the part is not in the layer's set"),
+            ],
+        );
+        assert!(gpu.layer_refused(15, &ctx.device, F::Rgba8Unorm, F::Depth32Float, &[cluster], &LayerSamples::new()).is_empty());
+        let none = gpu.layer_refused(3, &ctx.device, F::Rgba8Unorm, F::Depth32Float, &[cluster], &LayerSamples::new());
+        assert_eq!(none, [(cluster, None, "the layer has no set")]);
     }
 
     /// A world layer's draws take the device's stencil at the layer call:

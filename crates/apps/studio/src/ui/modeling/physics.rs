@@ -23,7 +23,7 @@ impl Panel {
         }
         app.sync_tags();
         if app.browsing().is_some() {
-            ui.text_disabled("Open the map for editing.");
+            crate::ui::states::empty(ui, "Open the map for editing to see its physics models");
             return;
         }
         let tags = app
@@ -36,7 +36,7 @@ impl Panel {
             .find(|t| Some(t.id) == self.tag)
             .or_else(|| tags.clone().next())
         else {
-            ui.text_disabled("This map has no local physics models.");
+            crate::ui::states::empty(ui, "This map has no physics models of its own");
             return;
         };
         let mut picked = tag.id;
@@ -86,7 +86,7 @@ impl Panel {
         .flat_map(|(kind, count)| (0..count).map(move |i| (kind, i)))
         .collect();
         if shapes.is_empty() {
-            ui.text_disabled("This model has no editable shapes.");
+            crate::ui::states::empty(ui, "This model has no shapes to edit");
             return;
         }
         self.shape = self.shape.min(shapes.len() - 1);
@@ -160,7 +160,7 @@ impl Panel {
             _ => unreachable!("only editable shapes are listed"),
         };
         if fields.is_empty() {
-            ui.text_disabled("This hull has no vertices.");
+            crate::ui::states::empty(ui, "This hull has no vertices");
             return;
         }
         self.field = self.field.min(fields.len() - 1);

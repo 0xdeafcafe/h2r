@@ -3,7 +3,11 @@
 //! ([`Action::OpenDoc`], [`Action::FocusDoc`], [`Action::CloseDoc`]), so a
 //! click on the tab strip and the call leave the same state. A tab's id
 //! is what `doc.*` takes for it. `shell.open {asset, fields: true}` is the
-//! Browser's **Open as fields** ([`Action::OpenFields`]).
+//! Browser's **Open as fields** ([`Action::OpenFields`]). `shell.scope`
+//! reads the scope shown and shows another, as the scope bar does
+//! ([`App::set_scope`]). `shell.state` lists each panel the window draws
+//! with its state ([`App::panel_states`]; docs/editor/studio-redesign.md,
+//! "States").
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};
@@ -12,6 +16,7 @@ use studio_proto::{code, method as m};
 use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
+use crate::app::shell::Scope;
 use crate::app::{Action, Doc, Refused};
 
 /// The tabs, in order, and the one in front.
@@ -19,7 +24,59 @@ pub fn tabs(app: &mut App) -> Value {
     app.sync_tabs();
     let front = app.front_doc().map(|d| app.doc_id(d));
     let tabs: Vec<Value> = app.tabs().iter().map(|t| app.tab_json(t)).collect();
-    json!({ "front": front, "tool": super::tool_name(app.tool), "tabs": tabs })
+    json!({
+        "front": front,
+        "tool": super::tool_name(app.tool),
+        "scope": app.scope().id(),
+        "tabs": tabs,
+    })
+}
+
+/// One scope as `shell.scope` lists it: what it keeps and its tabs.
+fn scope_json(app: &App, scope: Scope) -> Value {
+    let kept = app.scope_state(scope);
+    let tabs: Vec<String> = app.scope_tabs(scope).map(|t| app.doc_id(t.doc)).collect();
+    json!({
+        "id": scope.id(),
+        "title": scope.title(),
+        "shortcut": format!("Cmd+{}", scope.index() + 1),
+        "shown": app.scope() == scope,
+        "front": kept.front.filter(|&d| app.tabs().iter().any(|t| t.doc == d)).map(|d| app.doc_id(d)),
+        "tool": kept.tool.map(super::tool_name),
+        "tabs": tabs,
+    })
+}
+
+/// `shell.scope`: the scope shown and what each scope keeps; with `scope`,
+/// show that one first ([`App::set_scope`], the scope bar's own command).
+fn scope(app: &mut App, p: &P) -> Reply {
+    app.sync_tabs();
+    if let Some(id) = p.opt_str("scope")? {
+        let Some(scope) = Scope::parse(id) else {
+            let known: Vec<&str> = Scope::ALL.into_iter().map(Scope::id).collect();
+            return Err(err(
+                code::INVALID_PARAMS,
+                format!("no scope {id:?} (scopes: {})", known.join(", ")),
+            ));
+        };
+        app.set_scope(scope);
+    }
+    // The breadcrumb as the bar draws it, with the edit target for the
+    // project's name.
+    let project = app.edit_target();
+    let breadcrumb: Vec<String> = app
+        .breadcrumb(project.as_deref())
+        .into_iter()
+        .map(|c| c.text)
+        .collect();
+    let scopes: Vec<Value> = Scope::ALL.into_iter().map(|s| scope_json(app, s)).collect();
+    Ok(json!({
+        "scope": app.scope().id(),
+        "front": app.front_doc().map(|d| app.doc_id(d)),
+        "tool": super::tool_name(app.tool),
+        "breadcrumb": breadcrumb,
+        "scopes": scopes,
+    }))
 }
 
 /// The open tab a `doc` param names.
@@ -124,7 +181,23 @@ fn open(app: &mut App, p: &P) -> Reply {
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
+        m::SHELL_PANEL => {
+            let id = p.str("panel")?;
+            let panel = crate::app::commands::panels::PANELS.iter().find(|panel| panel.id == id)
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown Studio panel {id:?}")))?;
+            app.sync_tabs();
+            if !panel.available(app) {
+                return Err(err(code::REFUSED, format!("{} needs an open document of its kind", panel.label)));
+            }
+            panel.open(app);
+            Ok(json!({"panel": id, "scope": app.scope().id()}))
+        }
         m::SHELL_TABS => Ok(tabs(app)),
+        m::SHELL_SCOPE => scope(app, p),
+        m::SHELL_STATE => {
+            app.sync_tabs();
+            Ok(app.panel_states())
+        }
         m::SHELL_OPEN => open(app, p),
         m::SHELL_FOCUS => {
             let doc = doc_param(app, p)?;

@@ -14,31 +14,39 @@ use crate::app::{Action, PlaylistEdit, Selection};
 
 mod anim_save_tests;
 mod bitmaps_tests;
+mod tool_options_tests;
 mod blockout_tests;
 mod game_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
+mod ai_tests;
 mod markers_tests;
 mod script_variants_tests;
 mod assets_tests;
+mod disc_tests;
 mod links_tests;
+mod tag_form_tests;
 mod mesh_tool_tests;
+mod areas_tests;
 mod forge_tests;
 mod mods_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod doc_save_tests;
 mod problems_tests;
+mod jobs_tests;
 mod import_tests;
 mod sound_edit_tests;
 mod shell_tests;
+mod command_tests;
 mod ui_export_tests;
 mod ui_setting_tests;
 mod shader_tests;
 mod siege_tests;
 mod new_map_tests;
 mod project_levels_tests;
+mod perf_tests;
 
 struct Temp(PathBuf);
 impl Temp {
@@ -178,11 +186,22 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
 
 /// What a method's example needs before it runs.
 fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
+    if name == m::SHELL_MENU {
+        api.window = true;
+        app.window_menus.enabled.push(crate::app::commands::menu_bar::WindowItem::ResetLayout);
+    }
     let mut c = |m: &str, p: Value| {
         call(api, app, m, p);
     };
     let new_variant = json!({"variant": {"new": "slayer"}, "discard": true});
     match name {
+        m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
+            // The Rust test executable handles --help without an installed h2.
+            app.jobs.set_program(std::env::current_exe().unwrap());
+            if name != m::JOB_START {
+                app.start_job("h2-help", &json!({})).unwrap();
+            }
+        }
         m::DOC_SAVE => c(
             m::DOC_SAVE_AS,
             json!({"doc": "map", "path": t.path("out/first.map").display().to_string()}),
@@ -190,6 +209,29 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The layout runs between the two teams' CTF flag stands, which the
         // invented map has none of: the line map has them.
         m::SIEGE_LAYOUT => siege_tests::line_map(api, app, t),
+        // A level to nudge over and drop onto, a spawn point selected and
+        // room to place another.
+        m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE => {
+            app.dispatch(Action::SetAllowGrowth(true));
+            let at = |x: f32, y: f32| [x, y, 0.0];
+            let n = [0.0, 0.0, 1.0];
+            app.session.set_world_for_tests(vec![
+                scenario_edit::geometry::Tri { p: [at(-1e3, -1e3), at(1e3, -1e3), at(1e3, 1e3)], n },
+                scenario_edit::geometry::Tri { p: [at(-1e3, -1e3), at(1e3, 1e3), at(-1e3, 1e3)], n },
+            ]);
+            let marker = *app
+                .session
+                .markers()
+                .iter()
+                .find(|m| m.block == BlockKind::StartingLocations)
+                .expect("a spawn point");
+            app.session.select(Some((marker.block, marker.index)));
+            // The invented spawn point may not be over the floor: put it
+            // above, so a drop has ground below it.
+            let at = app.session.selected_transform().expect("a position");
+            app.dispatch(Action::GestureSet { position: [0.0, 0.0, 2.0], ypr: at.ypr() });
+            app.dispatch(Action::EndGesture);
+        }
         m::SCENARIO_ADD | m::SCENARIO_DUPLICATE | m::TAG_BLOCK_ADD | m::TAG_BLOCK_DUPLICATE => {
             // Every block of the invented map is full (the editor does
             // not grow blocks): make room in the starting locations, which
@@ -291,6 +333,22 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = t.path("mouth.map");
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_REFERENCE | m::TAG_FORM => {
+            // The invented weapon with two parts in a full block
+            // (app/tag_tests.rs); an insert needs room made first.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            if name == m::TAG_BLOCK_INSERT {
+                call(
+                    api,
+                    app,
+                    m::TAG_BLOCK_REMOVE,
+                    json!({"tag": "weap", "path": "parts", "index": 0}),
+                );
+            }
         }
         m::FUNCTION_READ | m::FUNCTION_SET | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS => {
             // A map whose weapon tag has invented function fields.
@@ -445,6 +503,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_object_collision()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map}));
         }
+        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER => {
+            // The invented textured map: one cluster, the floor.
+            let map = t.path("textured.map");
+            std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
         m::MODEL_COLLISION_FROM_RENDER => {
             let map = t.path("render-and-collision.map");
             std::fs::write(&map, fixture::fixture_with_render_and_collision()).unwrap();
@@ -463,6 +527,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::MESH_UV_GET
         | m::MESH_UV_TRANSFORM
         | m::MESH_UV_PROJECT
+        | m::MESH_UV_UNWRAP
+        | m::MESH_RETOPO
         | m::MESH_TRANSFORM
         | m::MESH_OPS
         | m::MESH_APPLY
@@ -547,6 +613,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 assert!(app.imagegen.wait(1, std::time::Duration::from_secs(20)));
             }
         }
+        n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
             c(
                 m::DOC_OPEN,
@@ -746,12 +813,23 @@ fn ui_palette_lists_and_runs_fixture_maps_tags_and_placements() {
     // The tag row: the file name as its label, the path in its detail.
     assert_eq!(entries[1]["label"], "blaster");
     assert_eq!(entries[1]["detail"], "weap · objects\\test\\blaster");
-    assert_eq!(entries[2]["label"], "0: blaster");
+    assert_eq!(entries[2]["label"], "0: nm");
+    assert!(entries[2]["detail"].as_str().unwrap().contains("blaster"));
 
+    let fuzzy = call(&mut api, &mut app, m::UI_PALETTE,
+        json!({"query":"group:weap in:blast blstr"}));
+    assert_eq!(fuzzy["totals"]["tag"], 1);
+    assert_eq!(fuzzy["entries"][0]["label"], "blaster");
+    let elsewhere = call(&mut api, &mut app, m::UI_PALETTE,
+        json!({"query":"group:weap in:other blstr"}));
+    assert_eq!(elsewhere["totals"]["tag"], 0);
+    // Fuzzy words ("wP" finds weap, "bla" is an in-order scatter too), so a
+    // short word matches every tag it can be spelled from; the exact leaf
+    // match is the one that ranks first.
     let filtered = call(&mut api, &mut app, m::UI_PALETTE, json!({"query":"WEAP bla"}));
     assert_eq!(
         filtered["totals"],
-        json!({"map":0, "tag":1, "package":0, "item":0, "voice":0, "placement":2, "command":0})
+        json!({"map":0, "tag":7, "package":0, "item":0, "voice":0, "placement":2, "command":0})
     );
     let result = call(
         &mut api, &mut app, m::UI_PALETTE, json!({"query":"blast", "run":1}),
@@ -1001,7 +1079,7 @@ fn tag_bytes_tile_the_element_and_tag_reset_is_one_undo_step() {
 }
 
 /// `tag.elements` titles a list's elements by the block's `title=` field,
-/// else by the first named name or tag reference, else not at all; the
+/// else by a name, a tag reference, or its element type. The
 /// filter and paging follow the list's rows. `tag.view path` shows an
 /// element alone with its breadcrumbs, and the navigation carries it.
 #[test]
@@ -1017,9 +1095,8 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
 
     let parts = call(&mut api, &mut app, m::TAG_ELEMENTS, json!({"tag": weap, "path": "parts"}));
     assert_eq!((parts["count"].as_u64(), parts["truncated"].as_bool()), (Some(2), Some(false)));
-    // The first named tag reference titles an element; an empty one leaves
-    // the index alone.
-    assert_eq!(titles(&parts), [json!("kit"), Value::Null]);
+    // The referenced item names the first element. The empty element uses the block type.
+    assert_eq!(titles(&parts), [json!("kit"), json!("Parts")]);
     assert_eq!(parts["elements"][1]["path"], "parts[1]");
     let kit = call(
         &mut api,
@@ -1084,7 +1161,7 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     let t = Temp::new("tag-elements-titled");
     let (mut app, ..) = tag_tests::app_titled(&t.0);
     let titled = call(&mut api, &mut app, m::TAG_ELEMENTS, json!({"tag": weap, "path": "parts"}));
-    assert_eq!(titles(&titled), [json!("7"), json!("9")]);
+    assert_eq!(titles(&titled), [json!("Value 7"), json!("Value 9")]);
     let view = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "path": "parts[0]"}));
     assert_eq!(view["breadcrumbs"][1], "Parts 0  7");
     assert_eq!(view["header"][0], "Weapon  blaster");
@@ -1510,6 +1587,8 @@ fn every_method_in_methods_has_a_test() {
                     "{}",
                     d.name
                 );
+                // Keep the fixture alive until the AI jobs have written their files.
+                assert!(app.ai.wait_idle(std::time::Duration::from_secs(20)));
                 // Keep the fixture alive until all example workers have written their PNGs.
                 if matches!(d.name, m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS) {
                     let ids = v["ids"].as_array().cloned().unwrap_or_else(|| vec![v["id"].clone()]);
@@ -2558,8 +2637,13 @@ fn view_layers_gameplay_switches_and_respawn_labels_change_snapshot_pixels() {
     call(&mut api, &mut app, m::SCENARIO_SET, json!({
         "block": "netgame_equipment", "index": 0, "field": "respawn time", "value": 77
     }));
-    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
-    assert!(png_pixels(&path) != shown, "the equipment's new respawn time must appear in its caption");
+    // Captions are the kind alone ("Respawn"); the respawn time shows on
+    // hover (`mirror::projected_labels`), so it is the label's detail.
+    let labels = crate::viewport::mirror::gameplay_labels(&app, [1.0, 1.0, 1.0]);
+    assert!(
+        labels.iter().any(|l| l.detail().contains("77")),
+        "the equipment's new respawn time must appear in its caption's hover detail"
+    );
 }
 
 #[test]
@@ -4519,6 +4603,62 @@ fn use_for_lower_lods_is_for_model_sections() {
     let check = call(&mut api, &mut app, m::GEOMETRY_CHECK, Value::Null);
     assert_eq!(check["targets"][0]["class"], "unchanged");
     assert_eq!(check["save_refusal"], Value::Null);
+}
+
+#[test]
+fn retopo_and_unwrap_edit_the_floor_as_one_undo_step_each() {
+    let t = Temp::new("geometry-retopo");
+    let (mut api, mut app, _) = textured(&t);
+    // Nothing selected: the whole floor, remeshed to about 50 triangles.
+    let r = call(&mut api, &mut app, m::MESH_RETOPO, json!({"faces": 50}));
+    let faces = r["faces"].as_u64().unwrap();
+    assert!((45..=55).contains(&faces), "{r}");
+    assert_ne!(r["class"], "unchanged", "{r}");
+    let ops = call(&mut api, &mut app, m::MESH_OPS, Value::Null);
+    assert_eq!(ops["ops"].as_array().unwrap().last().unwrap()["op"], "remesh", "{ops}");
+    // One of faces and edge_length.
+    let e = api.call(&mut app, m::MESH_RETOPO, json!({})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    let e = api.call(&mut app, m::MESH_RETOPO, json!({"faces": 50, "edge_length": 0.5})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    // Unwrapped into 0 to 1.
+    let r = call(&mut api, &mut app, m::MESH_UV_UNWRAP, json!({}));
+    assert_eq!(r["faces"].as_u64(), Some(faces), "{r}");
+    call(&mut api, &mut app, m::MESH_SELECT, json!({"all": true}));
+    let uv = call(&mut api, &mut app, m::MESH_UV_GET, Value::Null);
+    let corners = uv["corners"].as_array().unwrap();
+    assert!(!corners.is_empty());
+    for c in corners {
+        for k in 0..2 {
+            let x = c["uv"][k].as_f64().unwrap();
+            assert!((-1e-6..=1.0 + 1e-6).contains(&x), "{c}");
+        }
+    }
+    // Retopo, unwrap and the select are a step each: three undos give
+    // the floor back.
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}));
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}));
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}));
+    let read = call(&mut api, &mut app, m::GEOMETRY_READ, Value::Null);
+    assert_eq!(read["faces"].as_array().unwrap().len(), 2, "{read}");
+}
+
+#[test]
+fn auto_lower_lods_is_for_model_sections() {
+    let t = Temp::new("geometry-auto-lods");
+    let (mut api, mut app, _) = textured(&t);
+    let e = api
+        .call(&mut app, m::GEOMETRY_LOWER_LODS, json!({"target": "cluster:e1000004:0", "auto": true}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    assert!(e.message.contains("levels of detail"), "{e}");
+    let e = api
+        .call(&mut app, m::GEOMETRY_LOWER_LODS, json!({"target": "cluster:e1000004:0", "auto": "half"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    assert!(e.message.contains("auto"), "{e}");
+    let check = call(&mut api, &mut app, m::GEOMETRY_CHECK, Value::Null);
+    assert_eq!(check["targets"][0]["class"], "unchanged");
 }
 
 #[test]

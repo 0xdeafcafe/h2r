@@ -10,6 +10,8 @@ use dear_imgui_rs::{MouseButton, StyleColor, Ui};
 use crate::api::checks::Severity;
 use crate::app::problems::{SOURCES, source_label};
 use crate::app::{Action, App};
+use crate::app::panel_state::Panel;
+use crate::ui::states;
 use crate::theme::{self, icon};
 
 /// The panel's UI-only state.
@@ -58,7 +60,7 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
             c["error"], c["warning"], c["note"]
         ));
     } else {
-        ui.text_disabled("Not read yet: Check reads every source");
+        ui.text_disabled("Not checked yet");
     }
     for (i, label) in std::iter::once((None, "All"))
         .chain(SOURCES.iter().map(|s| (Some(*s), source_label(s))))
@@ -85,11 +87,11 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         .collect();
     theme::panel_body(ui, "##problems-rows", || {
         if rows.is_empty() {
-            ui.text_disabled(if list.checked {
-                "No problems."
+            if list.rows.is_empty() {
+                states::panel(ui, app, Panel::Problems);
             } else {
-                "Press Check to read the list."
-            });
+                states::empty(ui, "No problems from this source");
+            }
         }
         for &i in &rows {
             let p = &list.rows[i];
@@ -130,7 +132,7 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
                 }
             }
             if let Some(_menu) = ui.begin_popup_context_item() {
-                let opens = p.asset.is_some() || p.tool.is_some();
+                let opens = p.asset.is_some() || p.tool.is_some() || p.area == "jobs";
                 if ui.menu_item_enabled_selected_no_shortcut("Open", false, opens) {
                     actions.push(Action::OpenProblem(i));
                 }

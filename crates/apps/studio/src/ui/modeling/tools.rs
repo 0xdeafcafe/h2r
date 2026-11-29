@@ -1,12 +1,13 @@
 //! Edit mode's tool panel (docs/editor/modeling.md, "The tools in the
 //! window"): the selection mode, the selection commands, each op with
-//! its parameters and its key, the overlays, and the last op to apply
-//! again with other parameters. A button applies what its key does in
+//! its parameters and its key, the clean-up ops (retopo, simplify,
+//! unwrap and a model section's lower LODs), the overlays, and the last
+//! op to apply again with other parameters. A button applies what its key does in
 //! the viewport, through `app::mesh_tool::key_ops`.
 
 use dear_imgui_rs::Ui;
-use geometry_edit::Target;
 use geometry_edit::mesh_edit::{DeleteWhat, MergeAt, Mesh, MeshOp, SelectMode};
+use geometry_edit::{DEFAULT_LOD_RATIOS, Target, TargetKind};
 
 use crate::app::Action;
 use crate::app::mesh_tool::{self, Dispatch, MeshTool, ToolKey};
@@ -47,6 +48,70 @@ fn count(ui: &Ui, label: &str, v: &mut u32) -> bool {
         }
     }
     false
+}
+
+/// A face budget field, 4 to the remesh's limit.
+fn budget(ui: &Ui, label: &str, v: &mut u32) -> bool {
+    let mut x = i32::try_from(*v).unwrap_or(i32::MAX);
+    if ui.input_int(label, &mut x) {
+        let x = x.clamp(4, geometry_edit::mesh_edit::MAX_REMESH_FACES as i32) as u32;
+        if x != *v {
+            *v = x;
+            return true;
+        }
+    }
+    false
+}
+
+/// `op` on the selected faces, or on every face when none is selected.
+fn on_faces(mesh: &Mesh, op: MeshOp) -> Vec<MeshOp> {
+    if mesh.selection().faces().any(|f| mesh.is_face(f)) {
+        vec![op]
+    } else {
+        vec![MeshOp::Mode { mode: SelectMode::Face }, MeshOp::SelectAll, op]
+    }
+}
+
+/// The clean-up ops: retopo, simplify and unwrap on the selected faces
+/// (or all), and for a model section its lower levels of detail filled.
+fn clean_up(ui: &Ui, tool: &mut MeshTool, mesh: &Mesh, t: Target, actions: &mut Vec<Action>) {
+    ui.separator();
+    ui.text("Clean up");
+    ui.text_disabled("On the selected faces, or every face when none is selected.");
+    let p = &mut tool.params;
+    budget(ui, "Face budget##mesh-retopo-faces", &mut p.retopo_faces);
+    if float(ui, "Sharp above (degrees)##mesh-retopo-sharp", &mut p.retopo_sharp) {
+        p.retopo_sharp = p.retopo_sharp.clamp(1.0, 180.0);
+    }
+    if ui.button("Retopo##mesh-retopo") {
+        let op = MeshOp::Remesh { edge_length: None, faces: Some(p.retopo_faces), sharp: p.retopo_sharp, iterations: 5 };
+        actions.extend(model::step(t, on_faces(mesh, op)));
+    }
+    if float(ui, "Keep (0 to 1)##mesh-simplify-ratio", &mut p.simplify_ratio) {
+        p.simplify_ratio = p.simplify_ratio.clamp(0.01, 1.0);
+    }
+    if ui.button("Simplify##mesh-simplify") {
+        let op = MeshOp::Simplify { ratio: Some(p.simplify_ratio), faces: None };
+        actions.extend(model::step(t, on_faces(mesh, op)));
+    }
+    if float(ui, "Chart angle (degrees)##mesh-unwrap-angle", &mut p.unwrap_angle) {
+        p.unwrap_angle = p.unwrap_angle.clamp(1.0, 180.0);
+    }
+    if float(ui, "Chart margin##mesh-unwrap-margin", &mut p.unwrap_margin) {
+        p.unwrap_margin = p.unwrap_margin.clamp(0.0, 0.2);
+    }
+    if ui.button("Unwrap UVs##mesh-unwrap") {
+        let op = MeshOp::UvUnwrap { angle: p.unwrap_angle, margin: p.unwrap_margin };
+        actions.extend(model::step(t, on_faces(mesh, op)));
+    }
+    if t.kind == TargetKind::ModeSection {
+        if ui.button("Fill lower LODs##mesh-auto-lods") {
+            actions.push(Action::Model(ModelAction::Seal));
+            actions.push(Action::Model(ModelAction::AutoLowerLods { target: t, ratios: DEFAULT_LOD_RATIOS.to_vec() }));
+        }
+        ui.same_line();
+        ui.text_disabled("each lower level's section: this one simplified, half the level above");
+    }
 }
 
 const MERGE_AT: [(MergeAt, &str); 3] = [
@@ -163,6 +228,7 @@ pub(super) fn panel(ui: &Ui, tool: &mut MeshTool, mesh: &Mesh, t: Target, rev: u
     command(ui, "Flip", ToolKey::Flip, tool, mesh, t, actions);
     ui.same_line();
     command(ui, "Recalculate normals", ToolKey::RecalcNormals, tool, mesh, t, actions);
+    clean_up(ui, tool, mesh, t, actions);
 
     ui.separator();
     ui.text("Overlays");
@@ -200,6 +266,9 @@ fn op_name(op: &MeshOp) -> &'static str {
         MeshOp::Weld { .. } => "Weld",
         MeshOp::Delete { .. } => "Delete",
         MeshOp::TrisToQuads { .. } => "Triangles to quads",
+        MeshOp::Remesh { .. } => "Retopo",
+        MeshOp::Simplify { .. } => "Simplify",
+        MeshOp::UvUnwrap { .. } => "Unwrap UVs",
         _ => "Edit",
     }
 }
@@ -247,6 +316,24 @@ fn op_params(ui: &Ui, op: &mut MeshOp) -> bool {
             changed
         }
         MeshOp::TrisToQuads { angle } => float(ui, "Flat within (degrees)##mesh-last-angle", angle),
+        MeshOp::Remesh { faces: Some(faces), sharp, .. } => {
+            let a = budget(ui, "Face budget##mesh-last-retopo-faces", faces);
+            let b = float(ui, "Sharp above (degrees)##mesh-last-retopo-sharp", sharp);
+            *sharp = sharp.clamp(1.0, 180.0);
+            a || b
+        }
+        MeshOp::Simplify { ratio: Some(ratio), .. } => {
+            let changed = float(ui, "Keep (0 to 1)##mesh-last-simplify", ratio);
+            *ratio = ratio.clamp(0.01, 1.0);
+            changed
+        }
+        MeshOp::UvUnwrap { angle, margin } => {
+            let a = float(ui, "Chart angle (degrees)##mesh-last-unwrap-angle", angle);
+            let b = float(ui, "Chart margin##mesh-last-unwrap-margin", margin);
+            *angle = angle.clamp(1.0, 180.0);
+            *margin = margin.clamp(0.0, 0.2);
+            a || b
+        }
         _ => false,
     }
 }

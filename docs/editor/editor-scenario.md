@@ -493,10 +493,16 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   lightmap), Lightmap only (the lightmap on white) or Collision (Flat at a
   third, for the collision layers). The level's base look is a
   translated pass (`native_render::base_look`), so its depth is the one a
-  material's pass computes for the same vertex. When it cannot be (a
-  program that does not encode or compile, or a part that does not
-  bind) the BSP draws with the renderer's `world.wgsl`, its world layers
-  are off, and `view.stats` names the cause (`base_look`,
+  material's pass computes for the same vertex. It samples the base map
+  and the lightmap page with the stage states the material's own layer-3
+  pass gives them (the page's as most layer-3 passes of the BSP sample it
+  when the material's pass did not compile; `native_view::base_samplers`,
+  `base_look::BaseSamplers`), at the page's full resolution and mip
+  chain. A lit draw whose page did not decode draws a white page
+  (`pageless` in `view.stats`) rather than leaving a hole. When the base
+  look cannot be translated (a program that does not encode or compile,
+  or no part binds) the BSP draws with the renderer's `world.wgsl`, its
+  world layers are off, and `view.stats` names the cause (`base_look`,
   `NativeLoad::base_fallback`). The placed objects draw through the
   native renderer too (`native_view::NativeObjects`, `GpuModels`), each
   in its rest pose with its base maps in the same mode, and a selected
@@ -517,16 +523,29 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   (`layers_load::load_layer3`, compiled as the game's world glue
   compiles them, with the camera's view constants; drawn in the base
   look's set, `native_view::base_parts`). A material whose layer 3 is
-  refused, and a part its pass does not take, draw the base look, and
-  `view.stats` counts each by cause (`by_layer`, layer 3: `refused`,
-  `parts_refused`). A part only layer 3 draws (no base map) counts in
+  refused, a part its pass does not take, and a part whose pass does not
+  bind on the GPU, draw the base look, and `view.stats` counts each by
+  cause (`by_layer`, layer 3: `refused`, `parts_refused`; the BSP's
+  `parts_refused`). The layer-3 plan's sampled constants reach the
+  passes that animate them. A part only layer 3 draws (no base map) counts in
   the BSP's `draws` and is picked in the Game mode only: what is
   picked and counted is what the mode shows
   (`NativeLoad::triangles`, `NativeLoad::stats`). A pass that leaves `CULLMODE` unset
   culls as the D3D device's default (CCW;
   `layers_load::device_default_cull`). Flat, Lightmap only and Collision
   draw the base look alone.
-- **World layers.** The editor shows the BSP base look and layer-3 materials. It does not provide the game's native world-layer renderer.
+- **World layers.** In the Game mode layers 5, 8, 20 and 7, then the
+  structure's transparents (layer 15, back to front by each part's bounds
+  centre, `native_view::back_to_front`), draw over the base look from
+  the game-free plan (`layers_load::plan_without_game`,
+  `upload_static`), in the game's order (`native_view::LAYERS_AFTER`).
+  The engine textures 16, 18 and 27 bind the rasterizer default texture
+  (`layers_load::GAME_FREE_ENGINE_TEXTURES`, `GpuWorld::supply_layer`);
+  a pass reading another engine texture is refused by name. A part a
+  set cannot draw is skipped and the parts after it still draw
+  (`FogSet::draw`); the first render names every skipped part in the
+  BSP's `parts_refused` as `layer N: material M: cause`
+  (`FogSet::refused`, `NativeLoad::parts_refused`).
 - **Gameplay layers.** Spawn points have a team-coloured pawn and an
   arrow pointing along the spawn facing. Netgame flags have a team tint
   and a pennant for their type. The pick spheres cover the arrow and
@@ -621,8 +640,23 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   learned tries and verified trials, read only.
 - **Glyphs and labels.** Other placements without a model use a diamond
   in their block colour. Past 40 world units glyphs and their pick
-  spheres grow with distance so the whole map stays readable. Gameplay
-  labels are drawn within 40 units of the eye.
+  spheres grow with distance so the whole map stays readable.
+- **Captions.** A caption is the kind alone (`Respawn`, `Hill 3`,
+  `Bomb return`); the respawn time, ID and team show beside it while the
+  pointer is on it, and the Inspector holds the fields. A hill is one
+  caption at the centroid of its points (`dedupe`). By default only the
+  pointer's caption, the selected placements' and those of the kinds the
+  open variant's game type uses draw (flag and bomb places for CTF and
+  Assault, hills for King of the Hill and Juggernaut, territories, the
+  oddball spawn; every kind for a script). **All labels** in the Show
+  popover (`view.layers {all_labels}`) draws every one. A caption draws
+  within 40 units of the eye (`theme::LABEL_DISTANCE`), in the frustum,
+  and not behind level geometry: a ray from the eye to the marker against
+  the BSP triangles, rebuilt with the placements when the eye has moved
+  half a unit (`mirror::gameplay_labels`). Captions that overlap on
+  screen keep the selected or pointed one, else the nearest, and at most
+  24 draw (`declutter`). Volumes are captioned only on the pointer, or
+  with All labels.
 - **Framing.** Frame (Home) frames the placements, padded, when there are
   a few, dropping the 4 % at each end of each axis (Lockout keeps a few
   far outside the level): distant scenery and sky geometry no longer
@@ -684,7 +718,7 @@ Not yet: the shaders' own layer-3 passes (the native renderer translates
 each material's layer-3 pass and its unlit-BSP implementation; the
 viewport draws a base map, its detail maps and a lightmap there, so the
 bump, environment and specular parts of layer 3, and the engine lighting
-vectors of an unlit BSP, are missing; layers 1, 5, 7, 8 and 20 draw
+vectors of an unlit BSP, are missing; layers 1, 5, 7, 8, 15 and 20 draw
 their own passes where the plan takes them, "World layers" above); the bucket streams (types `2f` and `30`: per-vertex colour and
 light direction, not interpreted); the lightmap's light probes and the
 sky's fallback object-lighting colour (reported, not drawn); fog B,

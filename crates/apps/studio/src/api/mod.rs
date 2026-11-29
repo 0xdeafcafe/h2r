@@ -25,7 +25,9 @@ use studio_proto::{code, method as m};
 
 use crate::App;
 
+mod ai;
 mod anim;
+mod areas;
 mod assets;
 mod bitmaps;
 pub(crate) mod blockout;
@@ -36,9 +38,12 @@ mod stage;
 pub(crate) mod stage_checks;
 mod collision;
 mod colours;
+mod command;
+pub(crate) mod command_methods;
 mod shader;
 mod curves;
 mod docs;
+mod disc;
 mod forge_variants;
 mod game_script;
 mod geometry;
@@ -46,6 +51,7 @@ mod hud;
 mod image_gen;
 mod import;
 mod markers;
+mod tool_options;
 mod markers_check;
 mod mirror;
 pub(crate) mod models;
@@ -53,10 +59,12 @@ mod nav;
 mod new_map;
 mod game;
 mod ground;
+mod jobs;
 mod siege;
 mod nav_mesh;
 mod pair;
 mod params;
+mod perf;
 pub(crate) mod packages;
 mod preview;
 mod playlists;
@@ -398,8 +406,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PROBLEMS_LIST,
-        "The Problems panel's list, read again: every source or one. `check` is check.run's models and sounds, `ui` is ui.check, `hud` is hud.check and the HUD kit's, `package` is the manifest checks over the packages under <data>/packages/, `build` is what the game's package set refuses to load; the open script's diagnostics are `check` rows of area `scripts`, with their `line` and `col`. `asset` (an asset id) keeps the rows about that asset, as the count on the header's Check is. For a package item it refreshes package checks and open-script diagnostics. Worst first; each row names what opens it (`asset`: a tag, a package or an item; `field`; or the `tool` that holds a screen or a HUD). A check that cannot run is under `skipped`",
-        r#"{"source?":"check|ui|hud|package|build","asset?":"string"}"#,
+        "The Problems panel's list, read again: every source or one. `check` is check.run's models and sounds, `ui` is ui.check, `hud` is hud.check and the HUD kit's, `package` is the manifest checks over the packages under <data>/packages/, `build` is what the game's package set refuses to load and Console job diagnostics (area jobs); the open script's diagnostics are `check` rows of area `scripts`, with their `line` and `col`. `asset` (an asset id) keeps the rows about that asset, as the count on the header's Check is. For a package item it refreshes package checks and open-script diagnostics. Worst first; each row names what opens it (`asset`: a tag, a package or an item; `field`; or the `tool` that holds a screen or a HUD). A check that cannot run is under `skipped`",
+        r#"{"source?":"check|ui|hud|package|build|ground","asset?":"string"}"#,
         r#"{"problems":"[{source,area,code,severity,message,target,path?,asset?,field?,tool?,line?,col?}]","counts":"{error,warning,note,total,by_source:{source:integer}}","ran":"[{source,check,findings}]","skipped":"[{source,check,why}]"}"#,
         r#"{"source":"package"}"#,
     ),
@@ -407,14 +415,14 @@ pub const METHODS: &[MethodDef] = &[
         m::WORKSPACE_STATUS,
         "The tag workspace: the tree (root, maps, lossy counts), the plan's stale parts, an extraction in progress, the last one's outcome, the sizes of everything it holds, and whether the start page shows",
         "{}",
-        r#"{"root":"path","has_tree":"boolean","tree":"{maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","stale":"{reset,maps:[{map,why,groups}]}|null","extracting":"{disc,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","start_page":"boolean"}"#,
+        r#"{"root":"path","has_tree":"boolean","tree":"{maps,mappack_maps,tags,lossy,refused,variants,extractor,format}|null","disc":"path|null","mappack":"path|null","stale":"{reset,maps:[{map,set,why,groups}]}|null","extracting":"{disc,mappack,root,maps_total,maps_done,last}|null","last":"object|{error}|null","sizes":"{tree,layers,projects,outputs,total}","start_page":"boolean"}"#,
         "null",
     ),
     def(
         m::WORKSPACE_EXTRACT,
-        "Run the plan against the disc (an image, a .map or a folder of maps; the recorded one, H2_DISC or disc/halo2.iso when not given) and extract every map, or only `maps` of it; `root` sets the tree's root (refused inside a Git checkout). Progress in workspace.status",
+        "Run the plan against the disc (an image, a .map or a folder of maps; the recorded one, H2_DISC or disc/halo2.iso when not given) and extract every map, or only `maps` of it, with the Map Pack's maps (the open one, the recorded one, the one with the disc or the installed copy) after the disc's; `root` sets the tree's root (refused inside a Git checkout). Progress in workspace.status",
         r#"{"disc?":"string","maps?":"[string]","verify?":"boolean","root?":"string"}"#,
-        r#"{"disc":"path","root":"path","maps":"[string]","verify":"boolean"}"#,
+        r#"{"disc":"path","mappack":"path|null","root":"path","maps":"[string]","verify":"boolean"}"#,
         r#"{"disc":"$DISC"}"#,
     ),
     def(
@@ -484,7 +492,21 @@ pub const METHODS: &[MethodDef] = &[
         m::SHELL_TABS,
         "The document tabs in order and the one in front: each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo",
         "{}",
-        r#"{"front":"string|null","tool":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?}]"}"#,
+        r#"{"front":"string|null","tool":"string","scope":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?}]"}"#,
+        "null",
+    ),
+    def(
+        m::SHELL_SCOPE,
+        "The scope the window shows (project, level, engine, disc or package) and what each scope keeps: the document it had in front, its tool and its tabs. With scope, show that one first, as its scope bar button and Cmd+1 to Cmd+5 do: it brings back the document it had in front, and no document closes. A command that brings a document of another scope forward (shell.open, shell.focus) moves the scope with it",
+        r#"{"scope?":"string (project, level, engine, disc or package)"}"#,
+        r#"{"scope":"string","front":"string|null","tool":"string","breadcrumb":"[string]","scopes":"[{id,title,shortcut,shown,front,tool,tabs}]"}"#,
+        "null",
+    ),
+    def(
+        m::SHELL_STATE,
+        "Each panel the window draws for the scope and tool shown, with what it shows before its own content: ready, loading (its step, the share done when known, whether it can be cancelled), empty (what goes there), error (what failed and why) or stale (out of date, or its source away: no game paired). `text` is the panel's one line and `action` the one command it offers",
+        "{}",
+        r#"{"scope":"string","panels":"[{panel,title,state,text?,why?,fraction?,cancel?,action?}]"}"#,
         "null",
     ),
     def(
@@ -782,8 +804,37 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"playlist":0,"entry":0}"#,
     ),
     def(
+        m::COMMAND_LIST,
+        "Search Studio's command bar. Use open mode for destinations. A prefix selects its own mode.",
+        r#"{"query":"string","mode?":"all|open","limit?":"integer"}"#,
+        r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields}]"}"#,
+        r#"{"query":":level"}"#,
+    ),
+    def(
+        m::COMMAND_RUN,
+        "Run a command.list entry by id in its query and mode. Pass the form fields in params.",
+        r#"{"id":"string","query":"string","mode?":"all|open","params?":"object"}"#,
+        r#"{"result":"the target method's reply or the action log"}"#,
+        r#"{"id":"method:shell.scope","query":">shell.scope","params":{"scope":"disc"}}"#,
+    ),
+    def(
+        m::SHELL_PANEL,
+        "Focus a dock panel and show its scope. The panel id is listed by the command bar.",
+        r#"{"panel":"string"}"#,
+        r#"{"panel":"string","scope":"string"}"#,
+        r#"{"panel":"outliner"}"#,
+    ),
+    def(
+        m::SHELL_MENU,
+        "Ask the Studio window to perform a menu item.",
+        r#"{"item":"string"}"#,
+        r#"{"queued":"string"}"#,
+        r#"{"item":"reset-layout"}"#,
+    ),
+    planned(m::AI_ASK, "Ask the Studio chat panel", r#"{"prompt":"string"}"#, "Studio chat"),
+    def(
         m::UI_PALETTE,
-        "Search the Go to anything palette, or run a shown entry by its zero-based index",
+        "Search maps, tags, assets, placements and editor commands, or run an entry by its zero-based index",
         r#"{"query":"string","run?":"integer"}"#,
         r#"{"entries":"[{kind,label,detail}]","totals":"{map,tag,placement,command}","ran?":"integer"}"#,
         r#"{"query":"blaster"}"#,
@@ -860,9 +911,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LAYERS,
-        "Read the viewport legend, or apply a preset, layer switches and X-ray to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
-        r#"{"set?":"{layer name: boolean}","preset?":"art|gameplay|collision|navigation|playtest|everything","xray?":"boolean","diff?":"boolean|run id|baseline"}"#,
-        r#"{"layers":"[{name,label,group,on,count,color,refused?}]","xray":"boolean","diff":"{a,b,game_type}|null"}"#,
+        "Read the viewport legend, or apply a preset, layer switches, X-ray and All labels (captions for every marker, not only the hovered, the selected and the edited game type's kinds) to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
+        r#"{"set?":"{layer name: boolean}","preset?":"art|gameplay|collision|navigation|playtest|everything","xray?":"boolean","all_labels?":"boolean","diff?":"boolean|run id|baseline"}"#,
+        r#"{"layers":"[{name,label,group,on,count,color,refused?}]","xray":"boolean","all_labels":"boolean","diff":"{a,b,game_type}|null"}"#,
         r#"{"preset":"everything","set":{"fog":false},"xray":true}"#,
     ),
     def(
@@ -944,6 +995,7 @@ pub type Reply = Result<Value, RpcError>;
 
 /// The API's state over an [`App`]: its providers and a GPU for renders.
 pub struct Api {
+    commands: command::CommandBar,
     /// Answer ahead of the built-in methods (the seams' lanes).
     providers: Vec<Box<dyn Provider>>,
     /// The offscreen renderer, made on the first render.
@@ -962,6 +1014,7 @@ impl Api {
     /// The API with every lane's provider registered ([`seams::register`]).
     pub fn new() -> Self {
         let mut api = Api {
+            commands: Default::default(),
             providers: Vec::new(),
             gpu: None,
             window: false,
@@ -1037,6 +1090,11 @@ impl Api {
         if agent_proto::memory_serve::supports(method) {
             return agent_proto::memory_serve::call(method, params);
         }
+        // A call may write a package: the window's cached set is read
+        // again (`app::package_set`). The window's own reads do not.
+        if method != m::STUDIO_PERF && !method.starts_with("session.") {
+            app.packages_changed();
+        }
         for p in &mut self.providers {
             if let Some(r) = p.call(app, method, &params) {
                 return r;
@@ -1046,6 +1104,10 @@ impl Api {
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
             "source" | "doc" => docs::call(app, method, &p),
+            "command" => self.command(app, method, &p, &methods),
+            "shell" if method == m::SHELL_MENU => {
+                crate::app::commands::menu_bar::request(app, self.window, &p)
+            }
             "shell" => shell::call(app, method, &p),
             "asset" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
@@ -1141,6 +1203,7 @@ impl Api {
         // The workspace's background extraction, as the window polls it
         // each frame.
         app.poll_workspace();
+        app.poll_jobs();
         // Outside editors' saves, as the window polls them each frame.
         app.poll_external(std::time::Instant::now());
         true

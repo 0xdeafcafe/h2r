@@ -1,0 +1,11 @@
+if string match -q '*/*' -- "$STUDIO_CONSOLE_H2"
+    set -gx PATH (path dirname "$STUDIO_CONSOLE_H2") $PATH
+end
+function __studio_h2_complete
+    set -l argv_before (commandline -opc)
+    set -e argv_before[1]
+    set -l current (commandline -ct | string collect --allow-empty)
+    "$STUDIO_CONSOLE_H2" complete --tag-index "$STUDIO_CONSOLE_TAGS" -- $argv_before "$current"
+end
+complete -c h2 -e
+complete -c h2 -a '(__studio_h2_complete)'

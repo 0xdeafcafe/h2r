@@ -55,6 +55,10 @@ pub struct Layout {
     /// The `title="..."` of each embedded struct, by [`Field::section`]
     /// path (`unit.obje`). A struct without one is not listed.
     pub section_titles: BTreeMap<String, String>,
+    /// The `doc="..."` of each embedded struct's line, by
+    /// [`Field::section`] path: the note a form shows over the section's
+    /// fields. A struct without one is not listed.
+    pub section_notes: BTreeMap<String, String>,
 }
 
 /// One field of a [`Layout`].
@@ -364,6 +368,7 @@ struct Leaf<'a> {
 struct Flat<'a> {
     leaves: Vec<Leaf<'a>>,
     titles: BTreeMap<String, String>,
+    notes: BTreeMap<String, String>,
 }
 
 fn evidence(context: &str, leaf: &str) -> String {
@@ -403,6 +408,9 @@ fn flatten<'a>(
             };
             if let Some(Title::Text(t)) = &sub.title {
                 out.titles.insert(sec.clone(), t.clone());
+            }
+            if let Some(note) = f.doc.as_deref().filter(|d| !d.is_empty()) {
+                out.notes.insert(sec.clone(), note.to_owned());
             }
             flatten(
                 sub,
@@ -493,11 +501,13 @@ fn merge(
     let mut fields: Vec<Field> = Vec::new();
     let mut unknown_docs = Vec::new();
     let mut section_titles = BTreeMap::new();
+    let mut section_notes = BTreeMap::new();
 
     if let Some(d) = def {
         let mut flat = Flat::default();
         flatten(d, 0, "", None, "", inherit, &mut flat);
         section_titles = flat.titles;
+        section_notes = flat.notes;
         for leaf in flat.leaves {
             let f = leaf.def;
             let (lo, hi) = (leaf.at, leaf.at + f.kind.width());
@@ -677,6 +687,7 @@ fn merge(
         fields: out,
         title: def.and_then(|d| d.title.clone()),
         section_titles,
+        section_notes,
     }
 }
 

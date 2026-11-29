@@ -72,12 +72,11 @@ impl GameViewUi {
         ui.text(header);
         match &stats.state {
             State::Failed(why) => {
-                ui.text_colored(theme::WARN, "No picture");
-                ui.text_wrapped(why);
+                crate::ui::states::failed(ui, "The game's picture did not open", why);
                 return;
             }
             State::Connecting => {
-                ui.text_disabled("Opening the game's picture...");
+                crate::ui::states::loading_step(ui, "Opening the game's picture");
                 return;
             }
             _ => {}
@@ -94,7 +93,7 @@ impl GameViewUi {
                 edit(ui, app, viewport, origin, size, hovered, stats.tick);
             }
         } else if stats.frames == 0 {
-            ui.text_disabled("Waiting for the first frame...");
+            crate::ui::states::loading_step(ui, "Waiting for the game's first frame");
         }
         let colour = match stats.state {
             State::Open => theme::OK,
@@ -335,7 +334,7 @@ fn edit(
             return;
         }
         if hovered {
-            ui.set_item_tooltip("Choose the Free or Editor camera to edit in the picture.");
+            ui.set_item_tooltip("Choose the Free or Editor camera to edit in the picture");
         }
         return;
     };

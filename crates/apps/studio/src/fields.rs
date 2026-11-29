@@ -12,18 +12,28 @@
 //! folded; a colour shows its swatch and numbers and opens the picker
 //! ([`colour`]); angles show degrees; bounds drag as a pair;
 //! string IDs edit as text (any string the map has); a tag reference
-//! shows its kind and name, with **Open** and **Change...** (the dialog,
-//! every tag of the allowed kinds); blocks list their elements with add,
-//! remove and duplicate; data shows (and edits) as hex, a `view=function`
-//! data reference as its curve ([`curve`]). Counts, addresses
+//! shows its kind and name, with **...** (the dialog, every tag of the
+//! allowed kinds), **Open**, **Import...** and **Clear** ([`reference`]);
+//! data shows (and edits) as hex, a `view=function` data reference as its
+//! curve ([`curve`]). A section whose struct has a note shows it in a box
+//! ([`form::note`]). Counts, addresses
 //! and resource pointers are shown, never edited. Fields nothing names are
 //! labelled by type and offset and shown as their value suggests (a
 //! float, an integer or hex), with **Show as** (the dialog) to view them
 //! otherwise.
+//!
+//! Lists have two shapes. The Tags tool draws the one-page form
+//! ([`form`]): each list is a bar that folds, with an element drop-down
+//! and its commands ([`block_bar`]). The inspector and a tool's own panel
+//! ([`panel`]) list a row per element, one open at a time, with add,
+//! duplicate and remove.
+mod block_bar;
 pub mod colour;
 pub mod curve;
 pub mod find;
+pub mod form;
 pub mod picker;
+pub mod reference;
 pub mod rich;
 pub mod row;
 pub mod shader;
@@ -108,6 +118,9 @@ pub struct Settings {
     /// The colour a swatch's **Copy** holds, as `#aarrggbb`, for any
     /// colour field's **Paste**. Not saved with the layout.
     pub colour_clip: String,
+    /// The form's open bars and the element each shows ([`form::Shown`]).
+    /// Not saved with the layout.
+    pub form: form::Shown,
 }
 
 /// The ini section the settings are saved in, after Dear ImGui's own.
@@ -232,6 +245,9 @@ pub struct PanelState {
     filters: HashMap<(TagId, u32), String>,
     /// Lists offer **Open alone** (the Tags tool, on the open map).
     pub open_alone: bool,
+    /// A file dialog can open (a window, not a headless run): a reference
+    /// row's **Import...** asks for its bundle with one.
+    pub dialogs: bool,
     /// The pick dialog, while open.
     pick: Option<picker::Open>,
     /// The curve dialog, while open.
@@ -348,7 +364,7 @@ pub fn panel(
         path,
         st,
         actions,
-        PanelRoot::Tags(None),
+        PanelRoot::Element,
         &mut |_, _| {},
     );
 }
@@ -397,8 +413,11 @@ pub fn inspector_panel(
 }
 
 pub(crate) enum PanelRoot<'a> {
+    /// The Tags tool: the one-page form ([`form`]).
     Tags(Option<&'a Scenario>),
     Inspector(&'a [TagId]),
+    /// A tool's own panel over one element ([`panel`]).
+    Element,
 }
 
 /// The panel gives its caller each field address just after the widget is drawn.
@@ -417,9 +436,10 @@ pub(crate) fn panel_with_marks(
         ui.text_disabled("Nothing to show: the element is not in the map's metadata.");
         return;
     };
-    let (trail, scene) = match root {
-        PanelRoot::Tags(scene) => (None, scene),
-        PanelRoot::Inspector(trail) => (Some(trail), None),
+    let (trail, scene, form) = match root {
+        PanelRoot::Tags(scene) => (None, scene, true),
+        PanelRoot::Inspector(trail) => (Some(trail), None, false),
+        PanelRoot::Element => (None, None, false),
     };
     let mut cx = Cx {
         ui,
@@ -432,8 +452,12 @@ pub(crate) fn panel_with_marks(
         mark_field,
         prefix: element_prefix(doc, tag, path),
         trailing: 0.0,
+        form,
     };
     let _id = ui.push_id(tag.0 as usize);
+    if form {
+        cx.form_head(&layout);
+    }
     cx.element(at, &layout);
     picker::draw(ui, doc, st, actions);
     curve::draw(ui, doc, st, actions);
@@ -473,6 +497,9 @@ struct Cx<'a, 'm> {
     mark_field: &'m mut dyn FnMut(TagId, u32),
     /// Width kept after the current row's widget for its unit and chip.
     trailing: f32,
+    /// Lists are drawn as the form's bars ([`block_bar`]); a reference
+    /// row has **Import...**.
+    form: bool,
 }
 
 fn key(address: u32) -> u64 {
@@ -499,6 +526,19 @@ pub(crate) fn reference_action(trail: Option<&[TagId]>, prefix: &str, field: &st
         }),
         None => Action::Tag(TagAction::Select(tag)),
     }
+}
+
+/// A small command button: off with `why` as its tooltip, else on with
+/// `tip`. Whether it was pressed.
+fn command(ui: &Ui, label: &str, why: Option<&'static str>, tip: &str) -> bool {
+    let clicked = {
+        let _off = ui.begin_disabled_with_cond(why.is_some());
+        ui.small_button(label)
+    };
+    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.set_item_tooltip(why.unwrap_or(tip));
+    }
+    clicked
 }
 
 fn le(b: &[u8], at: usize, n: usize) -> u64 {
@@ -597,6 +637,9 @@ impl Cx<'_, '_> {
                 section = r.field.section.clone();
                 if !section.is_empty() {
                     ui.separator_with_text(row::section_title(layout, &section));
+                    if let Some(text) = form::note(layout, &section) {
+                        form::note_box(ui, text);
+                    }
                 }
             }
             self.draw_row(at, layout, r);
@@ -963,46 +1006,6 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// A tag reference: its kind and name (the full path on hover), then
-    /// **Open** and **Change...** (the pick dialog), on the next line when
-    /// the name leaves no room for them.
-    fn reference(&mut self, r: &Row, groups: &[FourCC], id: u32) {
-        let ui = self.ui;
-        let doc = self.doc;
-        let summary = r.summary.as_deref().unwrap_or_default();
-        let style = ui.clone_style();
-        let button = |label: &str| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0];
-        let gap = style.item_spacing()[0];
-        let buttons = button("Open") + button("Change...") + 2.0 * gap;
-        let fits = ui.calc_text_size(summary)[0] + buttons <= ui.content_region_avail()[0];
-        ui.text(summary);
-        if ui.is_item_hovered() {
-            let mut tip = doc.tag_label(id);
-            if !groups.is_empty() {
-                let kinds: Vec<String> = groups.iter().map(|g| row::kind_words(doc, *g)).collect();
-                tip.push_str(&format!("\nTakes: {}", kinds.join(", ")));
-            }
-            ui.set_item_tooltip(tip);
-        }
-        if fits {
-            ui.same_line();
-        }
-        let target = doc.tag(TagId(id)).map(|t| t.id);
-        {
-            let _off = ui.begin_disabled_with_cond(target.is_none());
-            if ui.small_button("Open##open")
-                && let Some(tag) = target
-            {
-                self.actions.push(reference_action(self.trail, &self.prefix, &r.field.name, tag));
-            }
-        }
-        ui.same_line();
-        let _off = ui.begin_disabled_with_cond(r.read_only.is_some());
-        if ui.small_button("Change...##change") {
-            self.open_picker(r, picker::What::Reference);
-        }
-    }
-
     fn float(&mut self, a: u32, f: &Field, b: &[u8], count: u32, hint: Hint) {
         let ui = self.ui;
         let mut v: Vec<f32> = (0..count as usize)
@@ -1136,6 +1139,9 @@ impl Cx<'_, '_> {
     /// past [`FILTER_AFTER`]) of which one is open at a time. An empty list
     /// is one line and does not open.
     fn block(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, child: &Arc<Layout>) {
+        if self.form {
+            return self.block_bar(at, layout, r, child);
+        }
         let ui = self.ui;
         let pair = r.address;
         let Some(list) = r.list else {
@@ -1313,7 +1319,10 @@ impl Cx<'_, '_> {
                     BlockOp::Duplicate(i) => {
                         self.st.index.insert((tag, pair), i + 1);
                     }
-                    BlockOp::Remove(_) => {}
+                    BlockOp::Insert(i) => {
+                        self.st.index.insert((tag, pair), i);
+                    }
+                    BlockOp::Remove(_) | BlockOp::Clear => {}
                 }
             }
         }
@@ -1564,6 +1573,9 @@ mod tests {
             ("fields.rs", include_str!("fields.rs")),
             ("fields/picker.rs", include_str!("fields/picker.rs")),
             ("fields/row.rs", include_str!("fields/row.rs")),
+            ("fields/form.rs", include_str!("fields/form.rs")),
+            ("fields/block_bar.rs", include_str!("fields/block_bar.rs")),
+            ("fields/reference.rs", include_str!("fields/reference.rs")),
         ] {
             assert!(!text.contains(combo), "{file} draws a combo");
         }

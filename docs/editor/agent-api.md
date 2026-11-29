@@ -27,6 +27,7 @@ uses the active target. The Modeling inspector uses the same mesh operations.
 | `mesh.uv.get` | `{}` | Target and selected corners in face winding order, each with face ID, loop ID and UV |
 | `mesh.uv.transform` | `{"matrix":[[1,0,0.25],[0,1,0]]}` | Advances U by a quarter tile. The two affine rows also express rotation and scale. An optional integer `merge` groups drag updates for undo. |
 | `mesh.uv.project` | `{"projection":"box"}` | Applies planar, box or cylindrical projection to the selection. Both edit methods return the target, write class and count of moved positions. |
+| `mesh.uv.unwrap` | `{"angle":66}` | Unwraps the selected faces (every face when none is selected) into charts that do not overlap, packed into 0 to 1 ([modeling.md](modeling.md), "Retopology, unwrap and LODs"). Returns the target, write class, moved positions and faces. |
 
 ## Running it
 
@@ -37,7 +38,8 @@ Two ways to have an editor to talk to:
   sees each edit land (the outliner, inspector, viewport and title update;
   the log has a line per call that logs). `--no-listen` turns it off. When
   another editor already listens on the path, the window starts without
-  the API and says so in its log.
+  the API and says so in its log. A request wakes an idle window
+  ([redraw](agent-api-perf.md#redraw)).
 - **Headless.** `h2-editor --serve [--socket PATH] [--data DIR] [--map
   file.map | --disc iso ...]` runs the same API with no window and no GPU
   session. Every start-up flag still applies (`--map`, `--pick`,
@@ -70,6 +72,13 @@ lists them). Results print as pretty JSON, one compact line per call in a
 `-` script. An error prints to stderr as JSON (`{"code", "message",
 "data"}`) and exits 1; a script stops at its first error.
 
+## studio.perf
+
+Frame time, p95, max, fps, allocations a frame, the costliest stages and
+the redraw mode, as View > Performance shows them:
+[agent-api-perf.md](agent-api-perf.md). Measure with
+`h2 studio studio.perf '{"reset":true}'`, act, then `h2 studio studio.perf`.
+
 ## The command layer
 
 Every edit the window makes is an `Action` on the `App`
@@ -87,7 +96,7 @@ What goes through actions, from both sides:
 |---|---|---|---|
 | Open a source, map, package, Halo 1 map | `OpenSource`, `SelectMap`, `OpenPackageEntry` | menus, Browser, map grid | `source.open`, `doc.open` |
 | A placement's field | `EditSelection {field, edit, merge}` (every selected placement), `SetField {block, index, field, value, merge}` (one), `SealEdit` | the inspector dispatches `EditSelection` (a drag merges under one key, sealed when it ends) | `scenario.set`, `tag.set` |
-| Any tag's field or block | `Tag(TagAction)` built by `app::tag_api::{set_field, block}`; each change is then written as an edit line to the edit target | the Tags tool | `tag.set`, `tag.block.*` |
+| Any tag's field or block | `Tag(TagAction)` built by `app::tag_api::{set_field, block}`; each change is then written as an edit line to the edit target | the Tags tool | `tag.set`, `tag.block.*`, `tag.reference {clear}` |
 | Inspect tag fields | read the registry layout | Tags panel and inspector | `tag.fields {tag, path?, unnamed?}` |
 | Show unnamed fields, Show as, focus a field, the filter row | `App::tag_fields` (`fields::Settings`), `Navigate(Go)`, `fields::find` | the Tags tool's **Show unnamed fields**, **Show as**, **Search fields** and **Changed only** | `tag.view`, `tag.find` |
 | What a field's pick dialog lists | `fields::picker::{values, bits, kinds, tags, views}` | the field panel's pick dialog | `tag.choices {tag, path, query?, kind?, limit?}` |
@@ -102,15 +111,15 @@ What goes through actions, from both sides:
 | Add a trigger volume, make a kill volume, remove either | `AddVolume {frame, kill}` (with `kill`, the volume and a kill trigger naming it in one step), `RemoveVolume(kind, index)`; `Delete` on a selected volume | the Scene tab's Volumes menu, the inspector's Delete and a kill trigger's Remove, the Delete key | `volume.add`, `volume.remove` |
 | Set fly speed | `SetFlySpeed` | viewport toolbar, wheel while flying | `view.camera {fly_speed}` |
 | Show or hide viewport layers | `SetLayers`, `SetOverlay` | Show popover, View > Halo 1 overlay | `view.layers` |
-| Choose what the level is drawn with | `SetLighting` | the toolbar's Lighting menu | `view.lighting` |
+| Choose what the level is drawn with | `SetLighting` | the toolbar's Shading button | `view.lighting` |
 | Navigate tag fields | `Navigate` | inspector links and breadcrumbs | `nav.go`, `nav.back`, `nav.forward` |
 | Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)` | Edit menu, keys, every editor's Undo and Redo button | `doc.undo`, `doc.redo` |
 | Save | `Save`, `SaveMapAs`, `SaveVariant`, `SaveHopper(As)`, `ExportVariant` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |
-| Open as fields | `OpenFields {asset, map}` | a Browser tag row's menu, **Fields** in the header's **Open with** | `shell.open {asset, fields: true}` |
+| Open as fields | `OpenFields {asset, map}` | a Browser tag row's menu, **Fields** in Edit's **Open with** | `shell.open {asset, fields: true}` |
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, Move, Delete, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.delete`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
-| Go to anything | `OpenAsset` for tags, packages and items, `GoTo` for placements, existing map-open and menu actions for the other entries | Edit menu, Cmd/Ctrl+P | `ui.palette {query, run?}` |
+| Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations | `command.list`, `command.run` |
 | Variant edits | `OpenVariant`, `NewVariant`, `NewVariantFromScript`, `CopyBuiltin`, `SetVariantName`, `SetSetting`, `SetScriptOption`, `ImportVariant*`, `DeleteVariant` | the variant tool | `doc.open`, `variant.*` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
@@ -169,7 +178,9 @@ Each tab has its own undo stack:
 
 | Method | Does |
 |---|---|
-| `shell.tabs` | the tabs in order and the `front` one; per tab its `doc` id, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `id`, `group` and `map` |
+| `shell.tabs` | the tabs in order, the `front` one and the `scope` shown; per tab its `doc` id, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `id`, `group` and `map` |
+| `shell.scope {scope?}` | the scope the window shows (`project`, `level`, `engine`, `disc` or `package`), its `front` tab, `tool` and `breadcrumb`, and per scope in `scopes` its `id`, `title`, `shortcut`, whether it is `shown`, the `front` tab and `tool` it keeps, and its `tabs`. With `scope`, shows that one first, as its scope bar button and Cmd+1 to Cmd+5 do: the scope brings back the tab it had in front, else its newest tab, else the tool it last showed; no tab closes. An unknown scope is `INVALID_PARAMS` and names the five. `shell.open` and `shell.focus` move the scope to their tab's |
+| `shell.state` | each panel the window draws for the scope and tool shown, by its window id (`panel`) and tab `title`, with its `state` before its own content: `ready`, `loading`, `empty`, `error` or `stale`. A state that is not `ready` has its one line in `text`; `loading` adds `fraction` (null when the share done is unknown) and `cancel`, `error` adds `why`, and `action` is the one command the state offers, as `{id, label}`. Read from the document state alone (`App::panel_state`), so it answers the same headless ([studio-redesign.md](studio-redesign.md), "States") |
 | `shell.open {asset?, fields?, tag?, map?, discard?}` | opens a tag of the open map (with `map`, that map opens first; refused over unsaved edits unless `discard`), or brings a map's tab forward; `asset` takes a `tag:`, `voice:`, `item:` or `package:` id. A package opens in the `package` tab. A voice opens on Setup while it has no dataset. A package item opens the editor of what it builds, with `item:` tab IDs for scripts and variants. A local authored tag, WAV or model can open in a source tab before its tag is available in a map. Playlist fragments are refused. `forge:<map>:<file>` opens a Forge map variant. With `fields`, a `tag:` asset opens as fields (the Browser's **Open as fields**): its tab shows the field panel in place of its group's editor, a bitmap's leaving the Textures canvas and a sound's the sound editor, and says `editor: field_panel` and `fields: true` until the tag is opened without `fields` or the tab closes; a scenario and an asset that is no tag are refused. The call answers the `tab`, the `front` and the `log` |
 | `shell.focus {doc}` | brings a tab forward: its document shows in its editor |
 | `shell.close {doc, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits; the nearest tab left open, to its left first, comes forward |
@@ -205,23 +216,19 @@ With no target these answer `NO_TARGET`, as do `tag.set` and `tag.block.*` (the 
 
 ## Go to anything
 
-`ui.palette {query}` returns `{entries, totals}` from `app::commands::palette`.
+Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination mode. The prefix filters and keyboard controls are in [The shell](studio-redesign.md#the-shell).
 
-| Entry kind | Rows |
+| Method | Input and result |
 |---|---|
-| `map` | the maps |
-| `tag`, `package`, `item`, `voice` | the asset rows `asset.list` answers for the query: every tag of the tags tree, the set's packages and the items of each package that is on (`app::commands::palette_assets`), with no map open; a `voice` is a `voice:<id>` asset of the **Voices** kind and opens the voice document |
-| `placement` | placements |
-| `command` | the menus' own, one `Open editor: <name>` per editor of View > Editors |
+| `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. |
+| `command.run` | Pass the selected `id`, original `query` and `mode`, and the form's typed values in `params`. The reply wraps the target's answer in `result`; validation and unsaved-edit errors propagate. |
+| `shell.panel` | Pass a `panel` id to show its scope and focus its dock tab. Returns `{panel, scope}`. |
+| `shell.menu` | Pass an `item` id to queue a window menu item for the next frame. Returns `{queued}` or `REFUSED` without a window. |
+| `ai.ask` | Receives `{prompt}` from the chat row and returns `NOT_YET` until Studio registers a chat provider. |
 
-Entries are `{kind, label, detail}` in the order shown by Cmd/Ctrl+P (the table's). Each kind has at most 20 entries; `totals` counts all matches by kind before that cap. Each word of the query must match the commands' labels and details, and is the same search `asset.list` runs on the asset rows.
+For example, `command.list {"query":">shell.scope"}` includes `method:shell.scope`. Call `command.run {"query":">shell.scope","id":"method:shell.scope","params":{"scope":"disc"}}` to switch to Disc.
 
-Pass `run` with a zero-based index into the displayed entries to run the
-action and return its index as `ran`. An out-of-range index returns
-`INVALID_PARAMS`. Actions that would discard edits return `UNSAVED`. A
-tag entry opens on the map that holds it (`Action::OpenAsset`); a
-package's and an item's rows carry the same action, which opens their
-documents as the slices of docs/editor/studio-flow.md teach it to.
+`ui.palette {query, run?}` provides indexed access to maps, tags, packages, items, voices, placements and editor commands. It returns `{entries, totals}` with at most 20 `{kind,label,detail}` entries per kind and untruncated totals. Pass a zero-based `run` index to execute an entry and receive `ran`; an invalid index returns `INVALID_PARAMS` and unsaved edits return `UNSAVED`.
 
 ## The design system
 

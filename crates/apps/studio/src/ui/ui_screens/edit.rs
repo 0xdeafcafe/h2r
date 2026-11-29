@@ -472,7 +472,7 @@ pub fn selected(
                     actions.push(Action::Image(ImageAction::Open { bitmap: bitmap.clone(), image }));
                 }
                 ui.set_item_tooltip(format!(
-                    "{bitmap} image {image}: make a new picture for it (the bitmap opens from the map open in Studio)"
+                    "Make a new picture for {bitmap} image {image}"
                 ));
                 ui.same_line();
                 if ui.button(format!("{} New image...##ui-sel-new-image", icon::PLUS)) {
@@ -533,9 +533,7 @@ pub fn selected(
         ),
     }
     if let Some(e) = &app.ui_screens.edit.last_error {
-        ui.text_colored(theme::ERROR, icon::ALERT);
-        ui.same_line();
-        ui.text_wrapped(e);
+        crate::ui::states::failed(ui, "The edit was not made", e);
     }
 }
 

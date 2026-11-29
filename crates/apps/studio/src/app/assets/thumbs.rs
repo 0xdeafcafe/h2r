@@ -60,7 +60,7 @@ impl App {
         use ThumbRefusal::{Failed, NoPicture};
         match id {
             AssetId::Item(package, n) => {
-                let set = read_set(&self.data_root());
+                let set = self.package_set();
                 let loaded = find(&set, package).map_err(Failed)?;
                 let item = loaded
                     .package

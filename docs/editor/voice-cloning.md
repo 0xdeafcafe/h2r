@@ -152,7 +152,7 @@ line nearest 7 s, else the longest line with text up to 12 s).
 - Agent API: the batch, `voice.say_batch`, `voice.batch.status`,
   `voice.batch.run`, `voice.batch.save` (agent-api.md, "Voices").
 - The voice document (`Doc::Voice`; a row of the Browser's **Voices** kind
-  or of Go to anything): the announcer's Fish Audio voice says one line;
+  or of the command bar): the announcer's Fish Audio voice says one line;
   a character's clone says a batch, in the flow below. The dataset, the
   fine-tune and the model's jobs are its **Setup** pane. **New line** in a
   sound's **Lines** pane (`ui/sound.rs`) runs `App::sound_new_line`: one

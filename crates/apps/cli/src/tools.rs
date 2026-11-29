@@ -16,7 +16,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 /// The commands `h2-tools` runs (crates/apps/h2-tools/src/main.rs).
-const TOOLS: &[&str] = &[
+pub(crate) const TOOLS: &[&str] = &[
     "rules",
     "variants",
     "firefight",

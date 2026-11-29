@@ -239,6 +239,9 @@ rows, each `index  title`:
 - **Open alone** on an element shows that element as the whole panel and
   adds it to the breadcrumbs. This is `fields::panel`'s existing `path`
   argument, which the Tags tool passes as empty.
+- The Tags tool draws lists as the one-page form's bars instead
+  ([editor-tags.md](editor-tags.md), "The form"); the rows here are the
+  inspector's.
 - **Add**, **Duplicate** and **Remove** stay, on the list's header row and
   on each element's row. A disabled one says why in its tooltip
   (`TagDoc::block_refusal`).
@@ -259,9 +262,10 @@ Cancel. There are no arrow rows and no combos in the panel.
   folded, with every remaining bit as `Bit 7`, set or not. The hex word
   is in details.
 - **Tag reference.** The row shows the kind and the tag's last path
-  segment (`Model  blaster`), the whole path in the tooltip, and two
-  buttons: **Open** (the built `reference_action`, with Back) and
-  **Change...**. The picker lists the map's tags of the allowed groups
+  segment (`Model  blaster`), the whole path in the tooltip, and its
+  buttons: **...** (the picker), **Open** (the built `reference_action`,
+  with Back), **Import...** on the form and **Clear**
+  ([editor-tags.md](editor-tags.md), "The windows and the panel"). The picker lists the map's tags of the allowed groups
   with no cap (clipped), searched by words as the tag tree is
   (`tag_tree::search`), with **No tag** first. When several kinds are
   allowed, a `Kind` row at the top opens a second picker.

@@ -9,10 +9,14 @@ use crate::theme::{self, icon};
 /// The toolbar's Show button and its popover. Returns whether the
 /// button is hovered, for the status bar's hint.
 pub(super) fn show_button(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
-    if ui.button(format!("{} Show", icon::LAYERS)) {
+    if ui.button_with_size(
+        format!("{}##Show", icon::LAYERS),
+        [theme::TOOL_BUTTON, ui.frame_height()],
+    ) {
         ui.open_popup("viewport-layers");
     }
     let hovered = ui.is_item_hovered();
+    ui.set_item_tooltip("Show: what the viewport draws");
     if let Some(_popup) = ui.begin_popup("viewport-layers") {
         controls(ui, app, actions);
     }
@@ -33,6 +37,8 @@ fn controls(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
     changed |= ui.checkbox("X-ray", &mut layers.xray);
     ui.set_item_tooltip("Draw occluded overlays at quarter strength");
+    changed |= ui.checkbox("All labels", &mut layers.all_labels);
+    ui.set_item_tooltip("Caption every marker and volume, not only the hovered, selected and game type's");
     let mut previous_group = None;
     for id in LayerId::all() {
         if previous_group != Some(id.group()) {

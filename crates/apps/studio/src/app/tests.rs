@@ -1870,3 +1870,43 @@ fn a_variant_opened_another_way_answers_no_item() {
         "a starter is no item's script"
     );
 }
+
+
+#[test]
+fn tag_bookmarks_survive_restart_and_scope_visits_by_source_and_level() {
+    let t = Temp::new("disc-bookmarks");
+    let a = t.map("first", &fixture::fixture());
+    t.map("second", &fixture::fixture());
+    let id = fixture::id(2);
+    let open = |app: &mut App, map: &str| {
+        app.perform(Action::Disc(disc::DiscAction::Open {
+            map: map.into(), tag: id, field: None,
+        }), false).unwrap();
+    };
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(t.0.clone()));
+    // Mounted maps are searchable by Cmd+P before workspace extraction.
+    let found = commands::palette(&app, "group:weap in:second blstr");
+    let quick = found.entries.iter().find(|e| e.kind == commands::Kind::Tag && e.label == "blaster").unwrap();
+    app.perform(quick.action.clone(), false).unwrap();
+    assert_eq!(app.browsing(), Some("second"));
+    app.set_tag_favourite(id, true).unwrap();
+    open(&mut app, "first");
+    assert!(!app.tag_is_favourite(id), "both maps reused the same datum");
+    open(&mut app, "second");
+    drop(app);
+    let mut again = app_with(&t);
+    again.dispatch(Action::OpenSource(t.0.clone()));
+    {
+        let mut cache = again.disc_index.borrow_mut();
+        let index = cache.index(&again);
+        assert_eq!(again.disc_saved_tags(true, index), [("second".into(), id), ("first".into(), id)]);
+        assert_eq!(again.disc_saved_tags(false, index), [("second".into(), id)]);
+    }
+    open(&mut again, "second");
+    again.set_tag_favourite(id, false).unwrap();
+    assert!(again.saved_tags(false).is_empty());
+    again.dispatch(Action::OpenSource(a));
+    assert!(again.saved_tags(false).is_empty());
+    assert!(again.saved_tags(true).iter().all(|&t| t != id));
+}
