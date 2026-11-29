@@ -425,10 +425,10 @@ mod tests {
         let mut d = StageDecoder::new([Some(normals()), Some(normals()), None, Some(lightmap.clone())]);
         let mut images = StageImages::new();
         let key = (TagId(0xe000_0050), 0);
-        let mut decodes = 0;
+        let decodes = std::cell::Cell::new(0);
         let mut p8 = |stage: usize, d: &mut StageDecoder, images: &mut StageImages| {
             d.take(images, key, stage, &mut |pal| {
-                decodes += 1;
+                decodes.set(decodes.get() + 1);
                 stage_image(tags::PixelFormat::P8, indexed([1, 2, 3, 4]), stage, pal)
             })
         };
@@ -437,7 +437,7 @@ mod tests {
         assert_eq!(p8(3, &mut d, &mut images), Ok(true));
         // Stage 1 shares stage 0's.
         assert_eq!(p8(1, &mut d, &mut images), Ok(true));
-        assert_eq!(decodes, 2);
+        assert_eq!(decodes.get(), 2);
         assert_eq!(d.stage_key(key, 0), key);
         assert_eq!(d.stage_key(key, 1), key);
         let at3 = d.stage_key(key, 3);
