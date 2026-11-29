@@ -392,6 +392,10 @@ points! { ALL;
     SIM_ANIMATION_STREAM @ 0x0027_98a0: [opaque], Hot; "docs/perf/sim-budget.md";
     SIM_GRAPH_RESOLVE @ 0x001d_d9d0: [fn(graph: edx, clip: stack 0) ret 4], Hot; "docs/perf/sim-budget.md";
     SIM_MARKER_TRANSFORMS @ 0x000b_8d30: [fn(out: ebx, object: stack 0, name: stack 1, capacity: stack 2) -> eax ret 12], Hot; "docs/perf/sim-budget.md";
+    /// The marker group scan: the first group of `name` in the render model `handle` names, or -1.
+    SIM_MARKER_GROUP @ 0x001d_8f00: [fn(handle: ecx, name: edi) -> eax ret 0], Hot; "docs/engine/markers.md";
+    /// The marker scan and fill behind one call: `esi` the model handle, `edi` the group name; `eax` the count of `0x70`-byte records written to `out`. Its argument `1` and `3` are unread.
+    SIM_MARKER_FILL @ 0x001d_90b0: [fn(handle: esi, name: edi, filter: stack 0, remap: stack 2, matrices: stack 4, mirror: stack 5, out: stack 6, capacity: stack 7) -> eax ret 32], Hot; "docs/engine/markers.md";
     COLLISION_BSP_SEGMENT @ 0x001d_e6d0: [fn(query: stack 0, node: stack 1, lo: stack 2, hi: stack 3) -> al ret 16], Hot; "docs/engine/collision-queries.md";
     /// BSP vector test. The parity observers gather at entry and compare AL and the result record at return.
     COLLISION_VECTOR_TEST @ 0x001d_e630: [fn(out: eax, flags: ecx, bsp: edx, limit: xmm0, breakable_count: stack 0, breakable_mask: stack 1, start: stack 2, delta: stack 3) -> al ret 16], Hot; "docs/engine/collision-queries.md";

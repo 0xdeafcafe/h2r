@@ -3,11 +3,15 @@
 Status: Built. `b8d30` runs whole in Rust: the parent resolver `b8ca0` with
 its attached test `10cf50`, the group scan `1d8f00` and the transform fill
 `1d8f50` as one Rust call, the count test, the root-marker fill and the
-epilogue. No guest body of the family runs, so `b8d30`, `b8ca0`, `1d8f00`
-and `1d8f50` are left out of the lift. Code:
+epilogue. The other two guest entries into the family are Rust too: the
+scan `1d8f00` (`marker::group`, `SIM_MARKER_GROUP`, called by the guest
+function `168644`) and the wrapper `1d90b0` (`marker::fill`,
+`SIM_MARKER_FILL`, called by `1662c1`, which passes a remap table). No
+guest body of the family runs, so `b8d30`, `b8ca0`, `1d8f00`, `1d8f50` and
+`1d90b0` are left out of the lift. Code:
 `crates/rewrites/sim-anim/src/markers.rs` (`find_group`, `select`,
 `basis`, `model_markers`), `crates/rewrites/engine/src/sim_anim/markers.rs`
-(`run`, `fill`). Tests: `crates/rewrites/sim-anim/src/markers_tests.rs`,
+(`run`, `fill`, `fill_call`, `scan`). Tests: `crates/rewrites/sim-anim/src/markers_tests.rs`,
 `crates/rewrites/engine/src/sim_anim/markers/tests.rs`,
 `crates/rewrites/engine/tests/marker_differential.rs`.
 Native only, no switch. The marker port is the label
@@ -96,16 +100,23 @@ with each `s`-product and each sum one rounded binary32 operation.
 - Writes nothing outside the marker records and `eax`; the dead stack
   below the port's frame stays unwritten.
 - `engine::sim_anim::markers::stats()` counts fills and records.
-- The kernel models the call as `b8d30` makes it: no remap table (the
-  wrapper `1d90b0` is the only caller that passes one, and it stays
-  guest), so a selection's node is the instance's byte and never
-  negative.
+- `b8d30` passes no remap table, so its selection's node is the
+  instance's byte. The wrapper `1d90b0` (`esi` the model handle, `edi` the
+  name; stack words 0 the node array, 2 the remap table, 4 the matrices,
+  5 the mirror byte, 6 the output, 7 the capacity, `ret 0x20`; words 1 and
+  3 are never read) passes a table of one dword per node byte: a record's
+  node is the entry's low word, and the matrices are read at that
+  node. A zero node array means no name filter. The scan alone
+  (`1d8f00`: `ecx` the handle, `edi` the name, `eax` the index or `-1`)
+  loops to the model's group count, with no bound.
 
 ## Rules and limits
 
 The fill declines, writing nothing, and the port panics
 `anim marker: <reason>`, when:
 
+- a remap table sends an instance to a node of `0x8000` or more, which the
+  guest reads as a negative word (`Node`);
 - an operation raises an SSE exception the guest's MXCSR leaves
   unmasked (`Unmasked`, the guest's `#XM`). Any other MXCSR runs: the
   kernel computes under it (`sim_core::det::Fp::guest`, the host result
@@ -139,7 +150,11 @@ arm64 and x86-64 and MXCSR does not change.
 - `marker_differential.rs` (`H2_XBE`, its own test binary): the port,
   with the kernel inside, against the lifted `b8d30` with nothing
   stubbed; `b8ca0`, `10cf50`, `1d8f00`, `1d8f50`, `141e10` and `142a60`
-  all run on the IR interpreter as the oracle. Final guest state outside
+  all run on the IR interpreter as the oracle. The wrapper and the scan
+  have their own cases in the same file
+  (`marker_wrapper_matches_the_guest`, `marker_group_scan_matches_the_guest`),
+  compared on `eax` (in full), the callee-saved registers, `esp`, the next
+  pc, MXCSR, the x87 words and memory outside the dead stack. Final guest state outside
   the dead stack, `ax`, the callee-saved registers, `esp`, the next pc,
   MXCSR and the x87 words, on host lanes and the scalar loop, over
   synthetic groups, instances, matrices, mirrors, capacities, names,

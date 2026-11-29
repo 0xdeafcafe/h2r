@@ -209,7 +209,8 @@ static ANIM_BODIES: std::sync::LazyLock<Vec<AnimBody>> = std::sync::LazyLock::ne
 
 /// Owns the animation entries, including manager callouts with Rust continuations.
 pub(crate) fn owns_anim(addr: u32) -> bool {
-    addr == points::SIM_MARKER_TRANSFORMS.base || ANIM_BODIES.iter().any(|body| body.point.base == addr)
+    [points::SIM_MARKER_TRANSFORMS.base, points::SIM_MARKER_GROUP.base, points::SIM_MARKER_FILL.base].contains(&addr)
+        || ANIM_BODIES.iter().any(|body| body.point.base == addr)
 }
 
 fn install_anim(b: &mut Builder, exports: &[AnimBody]) {
@@ -337,6 +338,27 @@ fn install_anim_points(b: &mut Builder) {
         })
         .context_only()
         .replaces_guest();
+    // The marker group scan `1d8f00` and the wrapper `1d90b0`, the two
+    // other guest callers' entries into the marker family. `1d8f50` has
+    // no guest caller left, so no hook names it.
+    for (point, body, name) in [
+        (&points::SIM_MARKER_GROUP, sim::marker::group as Body, "anim marker group"),
+        (&points::SIM_MARKER_FILL, sim::marker::fill as Body, "anim marker fill"),
+    ] {
+        b.raw()
+            .implement(point, ANIM, move |cpu, ctx, addr| {
+                if addr != point.base {
+                    unimplemented!("{name}: entered at {addr:#x}, not its entry");
+                }
+                if !sim::supported(cpu) {
+                    outside(MARKER);
+                }
+                let mut mem = ctx.memory();
+                body(cpu, &mut *mem)
+            })
+            .context_only()
+            .replaces_guest();
+    }
     // The graph walk `1dd1c0`: the body answers every call
     // (docs/engine/skeleton-walk.md, "The graph walk `1dd1c0`"); a
     // declined plan panics with its reason.

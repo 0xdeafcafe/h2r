@@ -63,6 +63,8 @@ pub enum Decline {
     Count,
     /// The output overlaps a range the call reads.
     Alias,
+    /// A remap table sends an instance to a negative or oversized node.
+    Node,
 }
 
 impl Decline {
@@ -74,6 +76,7 @@ impl Decline {
             Decline::Scan => "scan",
             Decline::Count => "count",
             Decline::Alias => "alias",
+            Decline::Node => "node",
         }
     }
 }
@@ -115,13 +118,49 @@ struct Plan {
     mxcsr: u32,
 }
 
-fn plan(c: &CpuAbi, g: &impl Memory) -> Step<Plan> {
-    let sp = c.esp;
-    // The registers `b8d30` holds at the call to `1d8f50`.
-    let (handle, name) = (c.ecx, c.edi);
-    let (nodes_at, matrices_at, out) = (c.esi, c.ebp, c.ebx);
-    let mirror = read(g.u8(sp.wrapping_add(MIRROR_SLOT)))? != 0;
-    let capacity = read(g.u16(sp.wrapping_add(CAPACITY_SLOT)))? as i16 as i32;
+/// What the scan `1d8f00` and the fill `1d8f50` take, wherever the caller
+/// holds it: `b8d30` in registers and its frame, the wrapper `1d90b0` on
+/// its stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Call {
+    /// The render model's tag handle (`ecx`).
+    pub handle: u32,
+    /// The group name (`edi`).
+    pub name: u32,
+    /// The object's node array, the name filter's table; 0 for no filter.
+    pub nodes_at: u32,
+    /// The node matrices.
+    pub matrices_at: u32,
+    /// The output records.
+    pub out: u32,
+    /// The low byte of the mirror argument.
+    pub mirror: bool,
+    /// The capacity, a signed compare against the count.
+    pub capacity: i32,
+    /// A table of one dword per output-node byte, or 0 for none: the
+    /// record's node is its low word.
+    pub remap: u32,
+}
+
+impl Call {
+    /// `b8d30`'s call: the registers and the slots of its frame.
+    fn from_frame(c: &CpuAbi, g: &impl Memory) -> Step<Call> {
+        let sp = c.esp;
+        Ok(Call {
+            handle: c.ecx,
+            name: c.edi,
+            nodes_at: c.esi,
+            matrices_at: c.ebp,
+            out: c.ebx,
+            mirror: read(g.u8(sp.wrapping_add(MIRROR_SLOT)))? != 0,
+            capacity: read(g.u16(sp.wrapping_add(CAPACITY_SLOT)))? as i16 as i32,
+            remap: 0,
+        })
+    }
+}
+
+fn plan(mxcsr: u32, call: &Call, g: &impl Memory) -> Step<Plan> {
+    let Call { handle, name, nodes_at, matrices_at, out, mirror, capacity, remap } = *call;
     let tags = read(g.u32(TAG_ENTRIES.base))?;
     let k = Constants {
         one: read(g.u32(ONE))?,
@@ -148,7 +187,7 @@ fn plan(c: &CpuAbi, g: &impl Memory) -> Step<Plan> {
             return Ok(Plan {
                 out,
                 records: Vec::new(),
-                mxcsr: c.mxcsr,
+                mxcsr,
             });
         };
         let group = array.wrapping_add(GROUP_BYTES * index as u32);
@@ -165,12 +204,28 @@ fn plan(c: &CpuAbi, g: &impl Memory) -> Step<Plan> {
             // the window covers `base - 128` to `base + 128`.
             let window_at = nodes_at.wrapping_sub(128);
             let mut window = [0u8; 256];
-            read(g.read_bytes(window_at, &mut window, 1))?;
-            read_spans.push((window_at, window_at.wrapping_add(256)));
-            sel = markers::select(&instances, Some(&window), capacity);
+            if nodes_at != 0 {
+                read(g.read_bytes(window_at, &mut window, 1))?;
+                read_spans.push((window_at, window_at.wrapping_add(256)));
+            }
+            // A zero node array is no filter (`test esi, esi`).
+            let filter = (nodes_at != 0).then_some(&window);
+            sel = markers::select(&instances, filter, capacity);
+            if remap != 0 {
+                for s in &mut sel {
+                    let at = remap.wrapping_add(4 * u32::from(s.node));
+                    s.node = read(g.u32(at))? as u16;
+                    read_spans.push((at, at.wrapping_add(4)));
+                }
+            }
         }
     }
 
+    // The guest composes with the node as a signed word; a remap table
+    // can send one below the matrices, which the port does not model.
+    if sel.iter().any(|s| s.node >= 0x8000) {
+        return Err(Decline::Node);
+    }
     // The matrices the composed nodes read: gathered to the largest node
     // the selection names.
     let matrices = if sel.is_empty() {
@@ -196,9 +251,9 @@ fn plan(c: &CpuAbi, g: &impl Memory) -> Step<Plan> {
         return Err(Decline::Alias);
     }
     let (records, mxcsr) = if sel.is_empty() {
-        (Vec::new(), c.mxcsr)
+        (Vec::new(), mxcsr)
     } else {
-        markers::model_markers_guest(c.mxcsr, &k, &instances, &sel, &matrices, mirror)
+        markers::model_markers_guest(mxcsr, &k, &instances, &sel, &matrices, mirror)
             .map_err(|_| Decline::Unmasked)?
     };
     Ok(Plan { out, records, mxcsr })
@@ -252,10 +307,46 @@ pub fn run(c: &mut CpuAbi, g: &mut impl Memory) -> Result<u32, GuestFault> {
 /// [`run`] without the panic: the gather, the kernel call and the
 /// scatter. `Ok(Err(why))`: declined, nothing written.
 pub fn fill(c: &mut CpuAbi, g: &mut impl Memory) -> Result<Result<u32, Decline>, GuestFault> {
-    match plan(c, g) {
+    let call = match Call::from_frame(c, g) {
+        Ok(call) => call,
+        Err(why) => return Ok(Err(why)),
+    };
+    fill_call(c, g, &call)
+}
+
+/// The fill for a [`Call`] the caller built (the wrapper `1d90b0`).
+pub fn fill_call(
+    c: &mut CpuAbi,
+    g: &mut impl Memory,
+    call: &Call,
+) -> Result<Result<u32, Decline>, GuestFault> {
+    match plan(c.mxcsr, call, g) {
         Ok(plan) => scatter(c, g, &plan).map(Ok),
         Err(why) => Ok(Err(why)),
     }
+}
+
+/// `1d8f00` on its own: the index of the first group of `name` in the
+/// render model `handle` names, or `-1` for a `-1` handle or name, a zero
+/// name, no groups or no match. The loop runs to the group count, as
+/// retail's does.
+pub fn scan(g: &impl Memory, handle: u32, name: u32) -> Result<u32, GuestFault> {
+    if handle == u32::MAX || name == u32::MAX || name == 0 {
+        return Ok(u32::MAX);
+    }
+    let tags = g.u32(TAG_ENTRIES.base)?;
+    let render = g.u32(tags.wrapping_add((handle & 0xffff) * 16 + 8))?;
+    let count = g.u32(render.wrapping_add(GROUP_COUNT))? as i32;
+    if count <= 0 {
+        return Ok(u32::MAX);
+    }
+    let array = g.u32(render.wrapping_add(GROUPS))?;
+    for i in 0..count as u32 {
+        if g.u32(array.wrapping_add(GROUP_BYTES * i))? == name {
+            return Ok(i);
+        }
+    }
+    Ok(u32::MAX)
 }
 
 #[cfg(test)]
