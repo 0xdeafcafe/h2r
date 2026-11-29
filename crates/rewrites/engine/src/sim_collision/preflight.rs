@@ -8,7 +8,6 @@ use runtime::{
 };
 use sim_collision::{
     Bail, Bsp, TopologyKey,
-    mem::overlaps,
     structure::{LeafTable, TableVersion},
 };
 
