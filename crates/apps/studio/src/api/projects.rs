@@ -127,7 +127,7 @@ fn read(roots: &Roots, p: &P) -> Reply {
     to_json!(&project_build::describe(roots, &file, &tools(), closure))
 }
 
-fn build(roots: &Roots, p: &P) -> Reply {
+pub(super) fn build(roots: &Roots, p: &P) -> Reply {
     let file = load(roots, p)?;
     let started = Instant::now();
     let built = project_build::build(roots, &file, &tools()).map_err(failed)?;

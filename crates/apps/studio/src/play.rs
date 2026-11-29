@@ -33,6 +33,7 @@ pub mod tag_sync;
 mod capabilities;
 mod edits;
 mod feedback;
+pub mod stage;
 mod subject;
 pub use edits::Apply;
 #[cfg(test)]
@@ -1031,6 +1032,11 @@ impl Play {
                     };
                     if let Err(why) = self.start_own_variant(app, variant) {
                         app.error(format!("Game: {why}"));
+                    }
+                }
+                Request::StartStage => {
+                    if let Err(why) = self.start_stage(app) {
+                        app.error(format!("Stage: {why}"));
                     }
                 }
                 Request::PreviewRules { params, hash, carrier } => {

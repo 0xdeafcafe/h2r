@@ -32,6 +32,7 @@ mod blockout;
 pub(crate) mod checks;
 mod problems;
 mod projects;
+mod stage;
 mod collision;
 mod colours;
 mod shader;

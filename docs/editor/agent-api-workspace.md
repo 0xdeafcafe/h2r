@@ -101,6 +101,41 @@ repository is refused by name. Tests: `workspace`'s `edits_tests.rs` and
 `every_method_in_methods_has_a_test`, where `project.build` and
 `edits.check` answer that there is no tree.
 
+## The content stage
+
+`stage.*` drives the content stage (docs/editor/content-stage.md, "The
+agent flow") on Studio's own game; code `api/stage.rs` and `play/stage.rs`.
+The game is a separate process: Studio starts `h2 play --editor` on the
+stage's package when it has none (a request the window or `h2-editor
+--serve` takes once a frame, as `game.start` is, but it needs no open map)
+and talks to it over its agent socket.
+
+| Method | Does | Answers |
+|---|---|---|
+| `stage.status` | whether the package is built, the own game, whether the stage is the map it has loaded, and what refuses the stage here | `{built, package: {state, key, dir}, game: {state, socket}, loaded, map, refusal, disc, image}` |
+| `stage.open {bay?}` | builds the stage project (`project.build`, kit `StageKit`), starts the own game when absent, loads the package with `maps.load {map_id}`, waits for gameplay on it, and says where the subject stands in `bay` (`flat` by default) | `{opened, starting, map_id, unchanged, map, activation, bay, subject: {pad, yaw}, took_ms}` |
+| `stage.shoot {shots?, bay?, out?}` | runs the game to map tick 90 and pauses; from each camera of the bay (all, or the named shots) places `render.view` and captures that tick in `retail` and in `e3` lighting; copies the PNGs to `out` (default `<cache>/studio/stage/runs/<run>/`) as `<bay>-<shot>-<lighting>.png`; releases the view and resumes the game | `{bay, tick, dir, shots: [{name, lighting, path, size, tick, camera}]}` |
+
+A call that had to start the game answers `opened: false, starting:
+true`; call `stage.open` again once `stage.status` says `game.state` is
+`running`. Refusals are `REFUSED` and named: the data root inside a Git
+checkout (`git-data-root`), no disc (`no-disc`) and no `h2` image
+(`no-image`; Studio never builds one), all in `stage.status`'s
+`refusal`; `stage.shoot` also refuses with no own game, with a game
+whose loaded map is not the stage, and an `out` inside a Git checkout. An unknown bay or
+shot is `INVALID_PARAMS` and lists the ones the layout has.
+
+```sh
+h2 studio stage.open '{"bay":"flat"}'
+h2 studio stage.status
+h2 studio stage.shoot '{"shots":["ground","front"]}'
+```
+
+Tests: `play::stage::tests` (the calls in order and both lightings over
+the invented game `play::testing::StageGame`, each refusal) and
+`api::tests::stage_tests`; every example runs in
+`every_method_in_methods_has_a_test`.
+
 ## The browser
 
 `asset.*` is the browser's data (docs/editor/studio-redesign.md, "The
