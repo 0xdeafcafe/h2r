@@ -50,7 +50,9 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeo
         let address = skip::RENDER_RECORDS + u32::from(part.record) * skip::RENDER_RECORD_SIZE;
         let model = mem.read_u32(address + object_nodes::RECORD_MODEL).ok_or(Refusal::Layout)?;
         let Some(objects::RecordOwner::Object(handle)) = objects::record_owner(&mem, part.record) else {
-            return Err(Refusal::Lighting);
+            return Err(Refusal::Lighting(LightingRefusal::FirstPersonOwner {
+                record: part.record,
+            }));
         };
         let instance = match last {
             Some((previous, id)) if previous == (model, handle) => id,

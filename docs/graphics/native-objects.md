@@ -31,6 +31,19 @@ The Rust frame publishes the view camera and projection before its visibility ga
 
 Each mounted opaque section supplies its parts, shader keys and topology. The producer reads the scene's instances in view order and calls `LitObjects::plan_part_of`. Unsupported model extraction, incomplete opaque section coverage and materials that need an accumulation target panic with the object or material gap.
 
+What the producer takes, and what it panics on:
+
+| Input | Read from | Gap |
+|---|---|---|
+| Node matrices | the body's block (`+0x116`, `+0x114` bytes) each frame (`scene_extract::layout::objects::read_nodes`); the palette rows from the same block (`palette::object_pose`). The overlay is private, so no palette is reused across frames | a dirty pose with a drawn section in the model's pose-section set (`0x000bd7b2` evaluates it at setup) refuses `Palette` |
+| Sections | one record per region's selected section (`Walk::emit`), the root's then each attachment's | a section with no `display_parts` entry: `one_frame: model … opaque section …` |
+| `display_parts` | every built part of a section whose parts are all opaque and all drawn (`load_model`) | a section with any transparent part has no entry, so it panics above; one_frame has no pass for an object's transparent parts |
+| Lighting | the record's `+0x44` after `lighting::refresh` (below) | `Refusal::Lighting(LightingRefusal)`, by source |
+
+A root object with neither the default lighting (body `+7` bit 0) nor a BSP light (`+0xd0`) takes its light from its own record's sample. Retail makes that sample in the setup: `0x0003db00` calls `0x0003dfe0` (`0x0003db98`), which paces it by the object's projected size, samples the lightmap at the object's centre (`0x000d1850`), blends or copies it to `+0x1c` and builds the light at `+0x54` from it (`0x000d4080`, `0x000d37f0`).
+
+Nothing in one_frame runs that, and the setup's records are private, so a record is never sampled (`+8` stays -1) and the setup refuses `LightingRefusal::SampleDue` with the object, record, frames and size. Every dynamic object hits it at its first frame (a machine, a weapon on the ground, a vehicle). `0x0003dfe0` and its light build have no Rust port; the object sample it calls, `0x000d1850`, is `engine::sim_lightmap::object::sample`.
+
 #### The entry state
 
 The native opaque stage supplies W depth, depth writes and clockwise culling. Each mounted shader supplies its own state overrides. The stage owns its planned draws until the graph records them for the view's targets.
@@ -90,9 +103,24 @@ flowchart TD
 
 A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MXCSR state, object model, lighting, palette, residency) runs the guest body, counted `native_scene_lists_object_setup_fallback` and under its cause (`..._memory`, `..._layout`, `..._unsupported`, `..._object_model`, `..._lighting`, `..._palette`, `..._residency`). The body issues no draw: it writes the records the native scene then draws. It owns what the build does not reproduce:
 
-- a root object's fresh light sample (`lighting::refresh`, `keeps_light_sample` false: `..._lighting`). The first person's arms are such a root, and the weapon copies its light from them, so taking the "not drawn" exit here loses the arms and leaves the weapon black on a sample never taken;
+- a root object's fresh light sample (`lighting::refresh`, `light_sample` gives `Sample::Due`: `..._lighting`). The first person's arms are such a root, and the weapon copies its light from them, so taking the "not drawn" exit here loses the arms and leaves the weapon black on a sample never taken;
 - a view other than the main view (kind 0) and the light view (kinds 1 and 2), such as a menu's model view (Choose Profile's Spartan: `..._unsupported`);
 - a locked pose or a first-person model of more than 64 nodes (`..._palette`).
+
+`Refusal::Lighting` carries a `LightingRefusal`, the source and its values, which the one_frame panic prints (tests in `setup/lighting.rs`):
+
+| Source | Where | Values |
+|---|---|---|
+| `CacheFull` | `lighting::cache`: `0x0003ddd0` gives -1 | the object |
+| `BspLight` | `lighting::refresh`: body `+0xd0` past the structure's `+0x22c` | object, index, count |
+| `SampleDue` | `lighting::refresh`: a root's record is due a `0x0003dfe0` sample, or a sampled record (`+2`) is not both lit (`+3`) and held (body `+0xc1` bit 0), so retail rebuilds its `+0x54` | object, record, last sample frame `+8`, frame, `+2`, `+3`, period, pixels |
+| `ChildOwner` | `lighting::refresh`: a child's record is not its own when it copies its root's | object, owner |
+| `RecordOwner` | `sections::prepare_model`: the record's `+4` after the copies | object, owner |
+| `History` | `sections::pick`: a third-person model in a view outside 0 to 3 | body |
+| `RenderRecordPointer`, `RenderRecordOwner`, `LightingRead` | `frame_models`: the render record's lighting pointer, its owner, `frame_scene::Lighting::read` | record, lighting, owner |
+| `FirstPersonOwner` | `viewmodels::extract`: a first-person record with no object owner | record |
+
+The sample's period is the frames a sample lasts by the object's projected size: 3, 6, 9, 15 or 45 frames above the thresholds at `0x0045e17c`, `0x0045e314`, `0x00445420`, `0x0045dc94` and `0x0045dc00`, else 60 (`0x0003e07c..0x0003e0c5`).
 
 The setup is therefore not a cut (`render_bridge::cut::CUTS`), and the census row `object_setup` is partial (test `a_setup_the_build_refuses_runs_the_guest_body_and_is_not_dropped`).
 
