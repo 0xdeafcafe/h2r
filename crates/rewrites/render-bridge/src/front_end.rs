@@ -196,6 +196,40 @@ pub const GUEST_CALLS: &[u32] = &[
     DATUM_ARRAY_RESET,
 ];
 
+/// The guest's scene chain, declared replaced: the functions that held the
+/// residual D3D sites of a view (the five base target selections
+/// `0x2bde2`, `0x2be83`, `0x2bf0e`, `0x2bf7f`, `0x2bfe3`, the clear
+/// `0x2be01`, the scene exit `0x13630` and the alternate view's view setup,
+/// UI call and finish `0x2c863`, `0x2c884`, `0x2c889`). Every direct caller
+/// of each is another entry of the list, `render_views` `0x2b5d0` (a gap
+/// above) or the frame step's outside view `0x2232a0` (Rust,
+/// `one_frame::menu`), so nothing runs them: `one_frame` makes the views,
+/// and the target selects, clears and query are frame ops and stages
+/// (`native_targets`, `native_flare_query`). A call that did arrive stops
+/// by name (`Event::Pruned`), and the lift leaves the bodies, and what only
+/// they reach, out (docs/lifter/lift-pruning.md, "The replaced list").
+///
+/// | Entry | Guest | Its callers |
+/// |---|---|---|
+/// | `0x2b790` | `render_game_view` | `0x2b5d0`, `0x25820` (itself called only by `0x2b5d0`) |
+/// | `0x2c790` | the alternate view | `0x2b5d0` |
+/// | `0x2ba10`, `0x2b990`, `0x2b720` | the game view's steps | `0x2b790` |
+/// | `0x13680` | the scene begin wrapper | `0x2ba10` |
+/// | `0x2bcd0` | `render_scene_passes` | `0x13680`, the side view `0x2c560` (Rust) |
+/// | `0x13630` | the scene exit | `0x2bcd0` |
+/// | `0x2c8a0` | the outside view's body | `0x2232a0` (Rust) |
+pub const SCENE_CHAIN: &[(u32, &str)] = &[
+    (0x0002_b790, "render game view"),
+    (0x0002_c790, "render alternate view"),
+    (0x0002_ba10, "game view steps"),
+    (0x0002_b990, "game view scene call"),
+    (0x0002_b720, "game view helper"),
+    (0x0001_3680, "scene begin wrapper"),
+    (0x0002_bcd0, "render scene passes"),
+    (0x0001_3630, "scene exit"),
+    (0x0002_c8a0, "outside view body"),
+];
+
 /// `0x1fa50`: the plain text draw.
 const TEXT_DRAW: u32 = 0x0001_fa50;
 /// The allocator wrapper over `NtAllocateVirtualMemory`.
@@ -943,6 +977,9 @@ impl Feature for FrontEnd {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.snapshot(SnapshotPolicy::Stateless);
         b.calls_guest_slice(GUEST_CALLS);
+        for &(addr, name) in SCENE_CHAIN {
+            b.replaces_guest_at(addr, name);
+        }
         // The UI draws.
         on(b, &points::HUD_TEXT_DRAW, "hud text draw", text_draw);
         on(b, &HUD_WIDGET_TEXT, "hud widget text", hud_widget_text);
