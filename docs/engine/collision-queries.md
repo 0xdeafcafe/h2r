@@ -16,10 +16,10 @@ bodies answer, and their reads are the trap's like any `Guest` access.
 | I | the walk and each terminal's callbacks run in Rust; a callback with no port panics by address |
 | J | commits the result, the flags argument and the mark state |
 
-The adapters live in
-`crates/rewrites/engine/src/sim_collision`, the kernels in
-`crates/rewrites/sim-collision` and the installer in
-`crates/rewrites/sim-bridge/src/sim_native.rs`.
+The kernels and the ABI adapters live in
+`crates/rewrites/sim-collision` (the adapters behind `runtime-glue`, in
+`bsp::abi`, `mopp::abi`, `queries::abi` and `clusters::abi`) and the
+installer in `crates/rewrites/sim-bridge/src/sim_native.rs`.
 [Switch table](../runtime/switches.md) · [Phase 2 design](sim-rewrite-collision.md)
 
 An answering adapter gathers the inputs and checks the writable ranges
@@ -434,7 +434,7 @@ paths.
 |---|---|
 | C or D unsplit walk, no surface lookup | every register and stack write replayed; a direct D leaf keeps the incoming XMM values |
 | C or D crossing planes, no surface lookup | the [crossing exit](#crossing-exits) |
-| C or D reaching the matcher | AL, R, D's context, PE and the epilogue's flags (`engine::sim_collision::commit`); ECX, EDX and XMM0–7 keep their entry values, not the matcher's scratch the callers above could forward |
+| C or D reaching the matcher | AL, R, D's context, PE and the epilogue's flags (`sim_collision::bsp::abi::commit`); ECX, EDX and XMM0–7 keep their entry values, not the matcher's scratch the callers above could forward |
 | G contested, E populated | their outputs the same way, without the scratch state |
 
 A/B have no caller-liveness prerequisite.
@@ -454,7 +454,7 @@ A crossing exit is a C or D walk that splits at one or more planes and
 reaches every leaf without the reference matcher. Every such walk misses.
 The kernel records the guest's steps in order
 (`sim_collision::bsp::segment::Step`). The adapter
-(`crates/rewrites/engine/src/sim_collision/crossing.rs`) replays them over
+(`crates/rewrites/sim-collision/src/bsp/abi/crossing.rs`) replays them over
 the instruction sequence of `0x1de630` and `0x1de6d0` and rebuilds:
 
 | State | Source in the replay |

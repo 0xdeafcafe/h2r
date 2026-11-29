@@ -102,7 +102,7 @@ terminals and traps with the interpreter state folded into full-precision
 thresholds (the table in [the design](sim-rewrite-collision.md#43-mopp-tree)).
 `Tree::query_box` walks it low side first and returns the keys in the
 interpreter's order with the deepest nesting of its self-calls. The
-adapter (`engine::sim_collision::mopp_box`) appends the keys at
+adapter (`sim_collision::mopp::abi::mopp_box`) appends the keys at
 `data + 4 * size` and stores the new size when there is at least one key.
 The interpreter appends one key at a time and calls the array's grow
 routine `0x2d91d0` when `size == capacity & 0x7fffffff`. The adapter does
@@ -158,7 +158,7 @@ any operand: the x87 ones on `det::X87` under the guest's control word
 `RayWalk::raised` holds the MXCSR and x87 flags they raised; the bridge
 writes them back after each step.
 
-I runs in Rust (`engine::sim_collision::mopp_ray::CollectorCast`, driven
+I runs in Rust (`sim_collision::mopp::abi::CollectorCast`, driven
 by `sim_bridge::sim_native::mopp_ray`):
 
 1. Check MXCSR, the x87 environment (three free registers) and the
@@ -172,7 +172,7 @@ by `sim_bridge::sim_native::mopp_ray`):
    accepts the key, the collection's child method into the buffer at
    terminal `+0xa0`, then the child's ray method with the temporary body
    at terminal `+0x60`. Each runs in Rust
-   (`engine::sim_collision::mopp_ray::callbacks`), chosen by the address
+   (`sim_collision::mopp::abi::callbacks`), chosen by the address
    its vtable slot holds (table below). Reload the VM's fraction from the
    collector and continue the walk.
 4. When the walk ends, return with `ret 0x14` and the caller's EBX, ESI,
@@ -319,7 +319,7 @@ do, so a flood needs no PE on entry.
 
 ### Entry J - whole segment query
 
-`engine::sim_collision::query` follows the structure BSP, liquid boundaries,
+`sim_collision::queries::abi::query` follows the structure BSP, liquid boundaries,
 instance terminals and live object references in guest order. In
 `sim_collision::model`, `169510` visits an accepted object’s children
 before its next sibling. Its model ray (`1eff40`) selects the live damage
@@ -349,7 +349,7 @@ status word. Both decline on unsupported data. See the
 The call at `0x169d3a` in J passes the sphere centre in EAX, the segment
 start in ECX, the delta in EDX and the radius at ESP+4. The result is AL
 and the function pops the radius. The adapter in
-`crates/rewrites/engine/src/sim_collision/sphere.rs` selects this call by
+`crates/rewrites/sim-collision/src/queries/abi/sphere.rs` selects this call by
 its return PC. Other callers use the lifted function.
 
 `crates/rewrites/sim-collision/src/sphere.rs` computes the relative start

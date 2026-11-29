@@ -120,11 +120,12 @@ crates/rewrites/sim-collision/       no `runtime` dependency; depends on sim-cor
   src/query.rs              the 1697c0 orchestration
   src/batch.rs              batched queries, ordered scatter
   src/store.rs              content-addressed mmapped cache (S10)
-crates/rewrites/engine/src/sim_collision/
-  mod.rs                    adapters: read ABI, call kernel, scatter, return
-  layout.rs                 guest offsets as named constants (section 5)
-  mopp_box.rs               entry F
-  commit.rs                 ordered scatter helpers, mark replay
+  src/<area>/abi/          the register-exact guest-ABI bodies (runtime-glue):
+                           bsp (A to D), mopp (F, I and the standalone walks),
+                           queries (E, J, the pretest and the wrappers),
+                           clusters (G and H, bsp_switch, the list bodies)
+  src/glue.rs, preflight.rs, sources.rs, layout.rs
+                           the shared memory traits, flags and guest offsets
 crates/rewrites/engine/tests/sim_collision_differential.rs
 crates/rewrites/sim-bridge/src/sim_native.rs   always installs (`install_collision`)
 docs/engine/collision-queries.md   contract page written in S0
@@ -425,7 +426,7 @@ family.
 
 The segment–sphere kernel in `sim_collision::sphere` answers the
 `0x0011e5e0` call in J through the adapter in
-`engine::sim_collision::sphere`. The adapter answers every caller (J, E and
+`sim_collision::queries::abi::sphere`. The adapter answers every caller (J, E and
 the volume query) and returns to the word at ESP.
 
 #### The BSP result record R (entry C and D) (E)
@@ -444,7 +445,7 @@ the volume query) and returns to the word at ESP.
 
 `0x001dea00` returns the surface. Its caller writes the accepted fields
 at `0x001de94c..0x001de9a2`. The adapter names each in
-`crates/rewrites/engine/src/sim_collision/layout.rs`.
+`crates/rewrites/sim-collision/src/layout.rs`.
 
 Breakable surfaces: a surface whose `breakable` index is below the count
 argument (0x100 for the structure, 8 for an instance) is skipped when its
@@ -641,7 +642,7 @@ append the handle, stop when the output is full.
 9. Under `0x20000000` with a hit: the nudge along the plane and the leaf
    re-location (`0x169e71..0x16a026`, which calls A and B).
 
-The planner in `engine::sim_collision::query` implements these steps.
+The planner in `sim_collision::queries::abi::query` implements these steps.
 Entry J runs it at entry and compares the lifted result at return.
 `collision.trace` runs the same code against live inputs without
 scattering the result or marks. J’s guest-visible register and stack
@@ -697,7 +698,7 @@ would store, not merely a final state that dedupes the same way.
 
 The Rust batch APIs plan answers in input order. A later query may read
 an earlier query’s generation or mark, including at wraparound.
-`engine::sim_collision::query::trace_batch` overlays staged mark writes
+`sim_collision::queries::abi::query::trace_batch` overlays staged mark writes
 by physical address so an alias sees the same bytes as a serial trace.
 An overlap with static decode sources declines. Each result carries the
 ordered cluster, instance and object mark lists.
@@ -884,7 +885,7 @@ The separate integer MOPP interpreter belongs to the Havok world step:
 The Havok world step compares its box query with the guest as a
 capture arm, and no per-function `native_mopp_box` switch remains.
 
-Lane ownership: new `crates/rewrites/sim-collision`, `crates/rewrites/engine/src/sim_collision`,
+Lane ownership: `crates/rewrites/sim-collision` (the kernels and the ABI layer),
 `crates/rewrites/engine/tests/sim_collision_differential.rs`,
 `docs/engine/collision-queries.md`; edits to `crates/rewrites/sim-core` (S0),
 `crates/rewrites/sim-bridge/src/sim_native.rs`, `crates/hooking/guest-layout/src/points.rs`, the agent
@@ -935,7 +936,10 @@ theater or film.
    target ≥ 0.8 ms/tick removed.
 3. Ten entries have native query kernels (`14a280`, `11bed0`, `1de630`, `1de6d0`,
    `244980`, `300150`, `14a5b0`, `bb050`, `301800`, `1697c0`), each as one
-   Rust call with no guest calls.
+   Rust call with no guest calls. The group's other 66 cross-group entries,
+   `BSP_SWITCH` and the MOPP walks `2ff8b0` and `3009e0` are register-exact
+   ports marked `replaces_guest()`; the bodies leave the lift except twelve
+   conservative roots (vtable words, gap-scan entries and their edges).
 4. Kernels compute first and commit after; anything inexact returns `Bail`
    and the lifted body runs, so exactness never depends on a hard case.
 5. Exactness comes from retail operation order, a host float-flag checked

@@ -346,7 +346,7 @@ What follows the commit without more work (**Code**):
 `sim_collision`'s page watches over the header, the eight blocks and the
 leaf table start a new generation when a block is repointed (test
 `a_warm_point_walk_observes_aliased_edits_and_relocated_planes`,
-`crates/rewrites/engine/src/sim_collision/sources.rs`), so the activation
+`crates/rewrites/sim-collision/src/sources.rs`), so the activation
 needs none of the `BSP_SWITCH` observers. What the commit does itself:
 it hands the new BSP to the debug views (`debug_views::CollisionEdits`),
 whose static cache replaces the structure's lines on its next refresh
@@ -463,7 +463,7 @@ gestalt is `moves` plus `edit.raw.append`, not built).
 
 Only the loaded structure BSP's region is in guest memory
 (`hot_tags::raw::loaded_bsp`, the `i16` at
-`engine::sim_collision::layout::BSP_INDEX`); the scenario's other BSPs
+`sim_collision::layout::BSP_INDEX`); the scenario's other BSPs
 live in their regions of the map file alone, and a switch reads the
 region from the guest's slot, which serves the overlay as the map
 ("The edit overlay"). A write to such a BSP is a raw write whose owner
