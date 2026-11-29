@@ -264,6 +264,9 @@ fn a_bad_file_is_refused_with_its_name_and_the_edit() {
         ("  - op: set_list_rows\n    block: text.0\n    rows: 10\n", "not the list"),
         ("  - op: set_list_rows\n    block: list\n    rows: 0\n", "1 to 12"),
         ("  - op: set_list_rows\n    block: list\n    rows: 13\n", "1 to 12"),
+        ("  - op: set_list_skin\n    block: text.0\n    skin: 2\n", "not the list"),
+        ("  - op: set_list_skin\n    block: list\n    skin: -1\n", "0 to 255"),
+        ("  - op: set_list_skin\n    block: list\n    skin: 256\n", "0 to 255"),
         ("  - op: hide\n    block: list\n", "only set_list_rows"),
         ("  - op: set_string\n    block: text.0\n    name: Lobby Mode\n", "string ID's name"),
     ];
@@ -544,6 +547,34 @@ fn a_lists_rows_are_set_in_every_pane_that_has_one() {
     assert_eq!(decoded(&edited.map, OTHER), decoded(&original, OTHER));
 }
 
+/// A list's skin is the screen's too: every pane with a list takes it,
+/// and only the skin index of the list moves. The file round-trips
+/// through YAML.
+#[test]
+fn a_lists_skin_is_set_in_every_pane_that_has_one() {
+    let original = menu();
+    let before = decoded(&original, LOBBY);
+    assert!(before.panes[1].lists.is_empty());
+    let skin = Edit::SetListSkin {
+        block: b("list"),
+        skin: 22,
+    };
+    let f = file(LOBBY, 1, vec![skin]);
+    let again = parse("lobby", &to_yaml(&f, "")).unwrap();
+    assert_eq!(again, f);
+    let edited = apply_one(&original, f);
+    assert_eq!(edited.failed, vec![]);
+    assert_eq!(edited.applied[0].lines, vec!["list draws skin 22 (pane 0)".to_owned()]);
+    let after = decoded(&edited.map, LOBBY);
+    let mut want = before.clone();
+    want.panes[0].lists[0].skin = 22;
+    assert_eq!(after.panes, want.panes);
+    let mut m = Map::from_reader(Cursor::new(edited.map.clone())).unwrap();
+    m.validate_checksum().unwrap();
+    assert_eq!(check_map(&mut m).failures, Vec::<String>::new());
+    assert_eq!(decoded(&edited.map, OTHER), decoded(&original, OTHER));
+}
+
 #[test]
 fn a_file_that_does_not_fit_the_map_is_named_and_leaves_its_screen() {
     let original = menu();
@@ -801,4 +832,30 @@ fn the_shipped_edits_apply_to_the_disc_mainmenu() {
     let mut m = Map::from_reader(Cursor::new(edited.map.clone())).unwrap();
     m.validate_checksum().unwrap();
     assert_eq!(check_map(&mut m).failures, Vec::<String>::new());
+}
+
+/// A list on another skin is a `set_list_skin`; a pane with no list, or
+/// one whose skin is as it was, gives none.
+#[test]
+fn a_list_on_another_skin_is_exported() {
+    let source = PaneBytes {
+        skin: Some(0),
+        ..PaneBytes::default()
+    };
+    let now = PaneBytes {
+        skin: Some(23),
+        ..PaneBytes::default()
+    };
+    let d = diff_pane(LOBBY, "mainmenu", 0, &source, &now, &|_| None);
+    assert_eq!(d.skipped, Vec::<String>::new());
+    assert_eq!(
+        d.file.expect("the skin").edits,
+        vec![Edit::SetListSkin {
+            block: BlockName::List,
+            skin: 23,
+        }]
+    );
+    assert_eq!(diff_pane(LOBBY, "mainmenu", 0, &source, &source, &|_| None), Diff::default());
+    let none = PaneBytes::default();
+    assert_eq!(diff_pane(LOBBY, "mainmenu", 0, &none, &none, &|_| None), Diff::default());
 }

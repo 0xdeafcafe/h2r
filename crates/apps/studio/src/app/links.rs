@@ -418,7 +418,7 @@ fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
                         why_not: None,
                     }],
                     ItemKind::Hud => vec![editor(Editor::Hud, "HUD")],
-                    ItemKind::Screens | ItemKind::ScreenEdits => {
+                    ItemKind::Screens | ItemKind::ScreenEdits | ItemKind::Skin => {
                         vec![editor(Editor::UiScreens, "UI screens")]
                     }
                     _ => Vec::new(),

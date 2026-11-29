@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 19] = [
+static REGISTRY: [Builder; 20] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -91,6 +91,12 @@ static REGISTRY: [Builder; 19] = [
         name: "screen-edits",
         apply: crate::screens::apply_edits,
         check: crate::screens::check_edits,
+    },
+    Builder {
+        kind: Kind::Skin,
+        name: "skin",
+        apply: crate::skins::apply,
+        check: crate::skins::check,
     },
     Builder {
         kind: Kind::Rules,

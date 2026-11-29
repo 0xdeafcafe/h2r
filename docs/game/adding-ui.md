@@ -1,7 +1,7 @@
 # Adding UI: screens, lists and setting rows as tag data
 
 Status: Design. The `ui` package, retail tag edits, injected `wgit` tags and the Studio and agent API methods named below are built; screens that read their rows and values from retail data points, and the migration in the second half, are not.
-Code: `content/ui/` (the package), `crates/formats/content/src/package/` (manifest, load order), `crates/apps/boot/src/packages.rs`, `crates/tools/workspace/src/screens.rs` (package build), `crates/extensions/game/src/ui_kit/inject/` and `ui_kit/retail_edits/` (tags), `crates/apps/studio/src/api/` (`ui_check.rs`, `ui_export.rs`, `preview/`). Tests: `workspace::screen_tests`, `ui_kit::inject::tests`, `ui_kit::retail_edits::tests`, `api::ui_check::tests`.
+Code: `content/ui/` (the package), `crates/formats/content/src/package/` (manifest, load order), `crates/apps/boot/src/packages.rs`, `crates/tools/workspace/src/screens.rs` and `skins.rs` (package build), `crates/extensions/game/src/ui_kit/inject/`, `ui_kit/retail_edits/` and `ui_kit/skin.rs` (tags), `crates/apps/studio/src/api/` (`ui_check.rs`, `ui_export.rs`, `preview/`). Tests: `workspace::screen_tests`, `workspace::skin_tests`, `ui_kit::inject::tests`, `ui_kit::retail_edits::tests`, `ui_kit::skin::tests`, `api::ui_check::tests`.
 Switch: none.
 
 Custom UI is a content package. A screen, a list or a setting row is tag
@@ -58,15 +58,35 @@ dependencies and load order").
 ### 2. Change a retail screen
 
 A retail edit names the screen tag, its map, a pane and ordered edits
-(`set_rect`, `hide`, `duplicate`, `set_string`, `set_list_rows`;
+(`set_rect`, `hide`, `duplicate`, `set_string`, `set_list_rows`,
+`set_list_skin`;
 [ui-in-maps.md](ui-in-maps.md), "Retail edits as data").
 
 1. Show the screen: `ui.pick {retail: "<tag>"}`.
 2. Edit it: `ui.select`, `ui.move`, `ui.set_rect`, `ui.hide`,
-   `ui.duplicate`, `ui.set_string` (the canvas does the same by drag).
+   `ui.duplicate`, `ui.set_string`, `ui.set_skin` (the canvas does the
+   same by drag).
 3. Write the file: `ui.export_edits {path: "content/ui/retail-edits"}`.
 4. List it: `package.item.add {id: "ui", item: {kind: "screen-edits",
    source: "retail-edits/<screen>.yaml", maps: ["mainmenu"]}}`.
+
+### 2b. Put a list's scroll arrows elsewhere
+
+A list draws its scroll arrows at its skin's offsets, so a list that
+wants them elsewhere is on a skin whose offsets put them there: a retail
+skin, or a skin of ours.
+
+1. Write `content/ui/skins/<name>.yaml`: `name` (the new tag's path),
+   `from` (the skin it copies), `arrows` (`up` and `down`, top-left
+   offsets from the list's left and top) and, when it must be a given
+   number, `index` (`ui_kit::skin`).
+2. List it: `package.item.add {id: "ui", item: {kind: "skin", source:
+   "skins/<name>.yaml", maps: ["mainmenu"]}}`. The build adds the skin
+   after the map's own, so its index is the map's skin count at that
+   point (the build stops, naming the count, when `index` differs).
+3. Point the list at it: `ui.set_skin {skin: <index>}` on the screen
+   shown, then `ui.export_edits` (a `set_list_skin` edit), or write
+   `set_list_skin` in the screen's retail edit file by hand.
 
 ### 3. Add a screen
 
@@ -139,7 +159,6 @@ output and the `pair.preview` result
 | make a screen | no method creates a screen doc in a package | `ui.screen.new {package, name, kind, layout, class}` |
 | add a setting row | no editor for `content/ui/settings/` | `ui.setting.add {page, key, labels, values}` |
 | a list's source | rows are fixed in YAML; no preview of fed rows | `ui.pick {screen, source: <sample>}` |
-| pick a list skin (scroll arrows) | no retail edit op for the skin | `set_list_skin` edit op and `ui.set_skin` |
 | open the screen in game | `pair.preview` reads a screen but does not open it | `ui.open {screen}` on the game's API |
 | see the fed data | no read of what a feed wrote | `ui.data {source}` on the game's API |
 
@@ -153,7 +172,7 @@ draws and rows added to retail lists by hooks. About 92 files use
 
 | # | Piece | File | What it does |
 |---|---|---|---|
-| 1 | `ListClass`, `LAYOUTS`, `LOADERS`, list-scroll-arrows hook | `crates/extensions/game/src/list_class.rs`, `list_class/game_list.rs` | copies the Controls vtables, adopts screens, fills rows, places arrows per class |
+| 1 | `ListClass`, `LAYOUTS`, `LOADERS` | `crates/extensions/game/src/list_class.rs`, `list_class/game_list.rs` | copies the Controls vtables, adopts screens, fills rows |
 | 2 | screen-tag served copy | `list_class.rs` (`copy_tag`, `served_tag`, `0x22f871`) | gives a class a tag copy where no injected tag exists |
 | 3 | row datum count | `layout_glue.rs` (`0x1a480d` hook, `array_count`) | sizes a class's rows |
 | 4 | Video, Voice screens | `layout_glue.rs:640-670`, `video_screen.rs`, `fov_row.rs`, `voice_settings.rs` | profile settings on Controls (39) or screen 200 |
@@ -188,7 +207,7 @@ draws and rows added to retail lists by hooks. About 92 files use
 | 33 | lobby mode picker | `lobby_tabs/` | GAME MODE on X |
 | 34 | back channel | `ui_back.rs` | recreates the opener on B for our pages |
 | 35 | baked YAML | `ui_kit/data` (`build.rs`, `ui_baked.rs`) | the game parses our YAML at run time |
-| 36 | render special cases | `render-bridge/src/native_hud/ui_overlay/list.rs` (`retail_table`, `draw_runtime_class`), `native_hud.rs` and `native_hud_glue.rs` (`ui_custom_widget`, `ui_list_arrows`, `ListArrows`), `ui_overlay.rs` (`draw_custom`) | draw what 1, 25 and the arrows hook add |
+| 36 | render special cases | `render-bridge/src/native_hud/ui_overlay/list.rs` (`retail_table`, `draw_runtime_class`), `native_hud.rs` and `native_hud_glue.rs` (`ui_custom_widget`), `ui_overlay.rs` (`draw_custom`) | draw what 1 and 25 add |
 
 ### Each piece as tag data
 
@@ -221,15 +240,17 @@ draws and rows added to retail lists by hooks. About 92 files use
 | 36 | none: retail lists draw from their skins | - |
 
 **Scroll arrows.** The arrows sit at the list skin's offsets
-(`0x24bda2`). A screen that wants them elsewhere uses a skin whose
-offsets put them there: a retail skin, or a `skin` tag the package adds
-and the list's skin index names (`set_list_skin`, Gaps).
+(`0x24bda2`), for every list, retail or a runtime class
+(`ui_overlay::list::arrows`). A screen that wants them elsewhere uses a
+skin whose offsets put them there: a retail skin, or a `skin` tag the
+package adds and the list's skin index names (`set_list_skin`, "2b"
+above). A runtime class keeps the skin its layout names until its
+screen is ported.
 
 ### What gets deleted
 
 | Once | Game (`crates/extensions/game/src`) | render-bridge (`crates/rewrites/render-bridge/src`) |
 |---|---|---|
-| slice 1 | `ScrollArrows`, `ArrowPlace`, `RegisteredLayout::scroll_arrows`, `arrows_at`, the list-scroll-arrows hook; `native_hud_glue.rs` `ui_list_arrows` | `Host::ui_list_arrows`, `ui_overlay::ListArrows`, the `placed` branch of `list::arrows` |
 | slice 5 | `skulls_model.rs`, `skulls_model/`; `native_hud_glue.rs` `ui_custom_widget`, `replace_widget` for skulls | `Host::ui_custom_widget`, `Gap::class("draw_custom")`, the custom check in `claim_list` and the refresh |
 | each port | the screen's `Rows` impl, its `ListClass::with_rows` call, its row hooks (`before`/`after` on retail row text and row chosen), its `Page` glue | nothing |
 | slice 10 | `list_class.rs`, `list_class/`, `ui_kit/screen.rs` `class()`, `ui_kit/dialog_tag.rs` registry (`register`, `by_vtable`, `by_loader`, `served`), `card_screen.rs`, `floating.rs`, `ui_back.rs`, `layout_glue.rs` `array_count` and the class registrations, `ui_kit/data` baking (`ui_baked.rs`), `ui_audit.rs` and `ui_watch.rs` uses of `by_vtable` | `ListReader::retail_table`, `Gap::class("draw_runtime_class")` and its test |
@@ -244,7 +265,7 @@ docs it names, prove with tests on invented tags.
 
 | # | Slice | Needs | Done when |
 |---|---|---|---|
-| 1 | Scroll arrows as skin data: `set_list_skin` op, a package `skin` item, `ui.set_skin`; move each class's `scroll_arrows` to a skin; delete the arrows hook and `ui_list_arrows` | - | `retail_edits::tests` set a skin; no `ListArrows` in render-bridge |
+| 1 (built) | Scroll arrows as skin data: `set_list_skin` op, a package `skin` item, `ui.set_skin`; the arrows hook, `ui_list_arrows` and `ListClass::scroll_arrows` are gone | - | `retail_edits::tests` set a skin; no `ListArrows` in render-bridge |
 | 2 | The `settings` item kind: `content/ui/settings/<page>.yaml` to `sily` tags and `goof` pages in `inject`; `ui.setting.add` | - | `inject::tests` find our `sily` in an invented `goof` |
 | 3 | The setting feed: getter and setter for our setting numbers over `settings::Store` and `variants::ext`; port More Options (27) and Quick Options (28) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test |
 | 4 | Port the settings pages: Firefight (29), Halo 1 options (30), Clankers (31), browser filters (32), mode picker (33), skulls (23, 24), co-op host settings | 3 | each screen's `ListClass` and row hooks are gone |

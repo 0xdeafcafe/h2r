@@ -319,6 +319,7 @@ pub mod method {
     pub const UI_HIDE: &str = "ui.hide";
     pub const UI_DUPLICATE: &str = "ui.duplicate";
     pub const UI_SET_STRING: &str = "ui.set_string";
+    pub const UI_SET_SKIN: &str = "ui.set_skin";
 
     pub const PAIR_LIST: &str = "pair.list";
     pub const PAIR_STATUS: &str = "pair.status";

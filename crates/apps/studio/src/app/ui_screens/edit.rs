@@ -73,6 +73,9 @@ pub enum EditAction {
         string: String,
         shows: Option<String>,
     },
+    /// Set the list skin of a retail screen's list, in every pane that
+    /// has one ([`retail_tag`]); the skin sets where the scroll arrows sit.
+    SetListSkin { skin: i16 },
     /// Put a widget (or, with none, the whole screen) back as last loaded
     /// or saved, as one undo step.
     Revert(Option<String>),
@@ -383,6 +386,13 @@ impl App {
                 let tag = retail_tag::retail_only(&pick, "setting a string ID")?;
                 self.ui_screens.rest_for_edit();
                 let line = self.ui_retail_set_string(tag, &id, &string, shows)?;
+                self.ui_screens.redraw();
+                Ok(Some(line))
+            }
+            EditAction::SetListSkin { skin } => {
+                let tag = retail_tag::retail_only(&pick, "setting a list's skin")?;
+                self.ui_screens.rest_for_edit();
+                let line = self.ui_retail_set_skin(tag, skin)?;
                 self.ui_screens.redraw();
                 Ok(Some(line))
             }

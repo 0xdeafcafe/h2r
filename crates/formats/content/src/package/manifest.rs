@@ -125,6 +125,9 @@ pub enum Kind {
     Sound,
     Screens,
     ScreenEdits,
+    /// A list skin of ours: a copy of the map's skin with its scroll
+    /// arrows moved (docs/game/adding-ui.md, "Scroll arrows").
+    Skin,
     Hud,
     Strings,
     Rules,
@@ -160,7 +163,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta => ItemScope::Sim,
-            Bitmap | Sound | Screens | ScreenEdits | Hud | Strings => ItemScope::Client,
+            Bitmap | Sound | Screens | ScreenEdits | Skin | Hud | Strings => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }
