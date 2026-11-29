@@ -6821,6 +6821,7 @@ dependencies = [
  "hs",
  "ir",
  "lifted",
+ "logging",
  "map",
  "runtime",
  "sim-core",
