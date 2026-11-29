@@ -1,6 +1,4 @@
-//! Level boot: start a campaign level, or a local multiplayer game on one
-//! of the disc's multiplayer maps, in place of the main menu the game loads
-//! at boot (`h2 play --level`, `H2_LEVEL`), and mark the level's first frame
+//! Level boot: start a campaign level or local multiplayer game directly (`h2 play --level`, `H2_LEVEL`), and mark the level's first frame
 //! for `H2_PERF_FROM=level`.
 //!
 //! The research and every address are in docs/runtime/level-boot.md. In short: the
@@ -8,10 +6,12 @@
 //! is pending. That function builds game options on its stack (clear and
 //! default them, `0x138110`; mode 3, the main-menu scenario path; one
 //! default local player, `0x138640`) and queues them (`0x18e790`). The first
-//! call is answered here instead with the same three calls building campaign
+//! call normally gets answered here with the same three calls building campaign
 //! options (mode 1) for the requested scenario and difficulty, filled the way
 //! the main menu's own campaign start (`0x23643f`) fills them. A
-//! multiplayer map gets mode 2 options filled the way the game's session
+//! rendered retail campaign uses the main-menu cache and opens the retail loading
+//! widget at the root screen request. Its completed load queues the requested
+//! options. A multiplayer map gets mode 2 options filled the way the game's session
 //! start (`0x6ec80`) fills them for a local game, with a default Slayer
 //! variant from the game's own variant defaults (`0x19d220`). Every later
 //! call goes to the original, so a failed load still reaches the menu.
@@ -22,6 +22,8 @@
 //!
 //! The logic is written over [`Gm`] so it is tested without a guest. Each
 //! step says one line on stderr, prefixed `level boot:`.
+
+mod loading_widget;
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -854,6 +856,7 @@ pub fn install(
     registry: &mut hooks::Registry,
     req: Option<Request>,
     watch: bool,
+    show_campaign_loading: bool,
 ) -> Result<()> {
     if req.is_none() && !watch {
         return Ok(());
@@ -863,11 +866,17 @@ pub fn install(
         .add(&LoadedMark(req.clone()))
         .map_err(|e| anyhow::anyhow!("level boot: {e}"))?;
     let Some(req) = req else { return Ok(()) };
+    rt.memory().map_zeroed(BUFFER, 0x2000, Permissions::RW)?;
+    if loading_widget::eligible(&req, show_campaign_loading) {
+        rt.memory().set_u8(REQUEST_TAKEN, loading_widget::ARMED)?;
+        registry.add(&loading_widget::CampaignWidget(req))
+            .map_err(|e| anyhow::anyhow!("campaign loading widget: {e}"))?;
+        return Ok(());
+    }
     let Some(menu) = rt.resolve_original(REQUEST_MAINMENU).map(Arc::new) else {
         logging::warn!(target: "level_boot", "no generated entry at {REQUEST_MAINMENU:#x}; hook skipped");
         return Ok(());
     };
-    rt.memory().map_zeroed(BUFFER, 0x2000, Permissions::RW)?;
     rt.edit_dispatch(|d| {
         d.register_override(REQUEST_MAINMENU, "level-boot:menu", move |cpu, ctx, _| {
             if !take_level_request(&mut ctx.runtime().memory())? {
@@ -903,6 +912,7 @@ impl hooks::Feature for LoadedMark {
                     LOADED_AT.store(n, Ordering::Relaxed);
                     logging::info!(target: "level_boot", "{} loaded at present {n}", short(&path));
                 }
+                Some((MODE_MAINMENU, _)) if req.is_some() && loading_widget::awaiting_campaign(&o.guest()) => {}
                 Some((mode, path)) if req.is_some() => {
                     eprintln!("{}", not_requested_note(short(&path), mode, vfs::write_failures()))
                 }
@@ -949,7 +959,7 @@ fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>) -> Resu
         req.campaign as i32,
         req.map as i32
     );
-    let entry = Entry { ret_pc, esp: cpu.esp, esi: cpu.esi };
+    let entry = Entry { ret_pc, esp: cpu.esp, esi: cpu.esi, pop: 4 };
     let todo = steps_for(&req).into();
     run_from(cpu, ctx, req, todo, entry)
 }
@@ -960,6 +970,7 @@ struct Entry {
     ret_pc: u32,
     esp: u32,
     esi: u32,
+    pop: u32,
 }
 
 fn run_from(
@@ -981,6 +992,13 @@ fn run_from(
         };
         if let Some(written) = written {
             if !written {
+                if entry.pop == 0 {
+                    // The widget already owns the menu. Its caller closes it.
+                    logging::warn!(target: "level_boot", "could not write the requested campaign options");
+                    cpu.esi = entry.esi;
+                    cpu.esp = entry.esp.wrapping_add(4);
+                    return Ok(TransferAbi::ret(entry.ret_pc));
+                }
                 // The hook is spent, so this reaches the original.
                 logging::warn!(target: "level_boot", "could not write the options; loading the main menu");
                 cpu.esi = entry.esi;
@@ -1009,7 +1027,7 @@ fn run_from(
                 Step::Queue => {
                     logging::info!(target: "level_boot", "options queued");
                     cpu.esi = entry.esi;
-                    cpu.esp = entry.esp.wrapping_add(8);
+                    cpu.esp = entry.esp.wrapping_add(4 + entry.pop);
                     return Ok(TransferAbi::ret(entry.ret_pc));
                 }
                 _ => {}
@@ -1019,7 +1037,7 @@ fn run_from(
     }
     // Not reached: the last step is the queue.
     cpu.esi = entry.esi;
-    cpu.esp = entry.esp.wrapping_add(8);
+    cpu.esp = entry.esp.wrapping_add(4 + entry.pop);
     Ok(TransferAbi::ret(entry.ret_pc))
 }
 
@@ -1111,7 +1129,7 @@ mod tests {
         }
     }
 
-    fn request(difficulty: Difficulty) -> Request {
+    pub(super) fn request(difficulty: Difficulty) -> Request {
         Request {
             name: "03a_oldmombasa".into(),
             scenario: r"scenarios\solo\03a_oldmombasa\03a_oldmombasa".into(),
@@ -1124,7 +1142,7 @@ mod tests {
         }
     }
 
-    fn mp_request() -> Request {
+    pub(super) fn mp_request() -> Request {
         Request {
             name: "ascension".into(),
             scenario: r"scenarios\multi\ascension\ascension".into(),

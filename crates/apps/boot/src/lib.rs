@@ -107,6 +107,7 @@ pub fn image_entries() -> impl Iterator<Item = u32> {
         .chain(skull_gates::instruction_entries())
         .chain(ai_gates::instruction_entries())
         .chain(cache_wait::instruction_entries())
+        .chain([guest_layout::points::SHELL_ROOT_REQUEST.base])
 }
 
 /// Map the image, attach the kernel, register the generated module and run
@@ -947,6 +948,7 @@ fn run_configured(
             data_root: &opts.data_root,
             packages: &packages,
             level,
+            show_campaign_loading: opts.d3d && host_graphics && !replaying && !lockstep_on,
             perf_level: perf_from == Some(level_boot::PerfFrom::Level),
             bots,
         },

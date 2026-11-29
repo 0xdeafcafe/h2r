@@ -1,0 +1,185 @@
+//! A direct campaign launch enters the same screen as the difficulty menu.
+//! It needs the main-menu map resident for the widget tag and its rasterizer art.
+
+use super::*;
+use guest_layout::points;
+use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy};
+
+pub(super) const ARMED: u8 = 2;
+const SHOWING: u8 = 3;
+const SPENT: u8 = 1;
+const LOADER: u32 = 0x002b_1467;
+const RESTORE_CHECKPOINT: u32 = 0x0054_e7cc;
+const SELECTED_DIFFICULTY: u32 = 0x0054_e7c8;
+
+pub(super) fn eligible(req: &Request, rendered: bool) -> bool {
+    rendered
+        && req.kind == Kind::Campaign
+        && req.options.is_none()
+        && req.campaign == crate::campaigns::RETAIL_CAMPAIGN
+        && req.map != u32::MAX
+}
+
+pub(super) fn awaiting_campaign(mem: &runtime::Guest) -> bool {
+    matches!(mem.u8(REQUEST_TAKEN), Ok(ARMED | SHOWING))
+}
+
+/// At 0x1484df EBP-0x20 is the completed, 32-byte request. Its loader
+/// word is also the shell's indirect call target at EBP-4. The difficulty
+/// menu uses no flags, player one's mask, window 5 and slot 4 (0x2c9dae).
+fn choose_widget(
+    mem: &mut runtime::Guest,
+    request: u32,
+    level: &Request,
+) -> Result<(), GuestFault> {
+    if mem.u8(REQUEST_TAKEN)? == ARMED {
+        mem.set_u32(crate::campaigns::SELECTED_CAMPAIGN, level.campaign)?;
+        mem.set_u32(crate::campaigns::SELECTED_MAP, level.map)?;
+        mem.set_u32(SELECTED_DIFFICULTY, u32::from(level.difficulty.index()))?;
+        mem.set_u8(RESTORE_CHECKPOINT, 0)?;
+        mem.set_u16(request, 0)?;
+        mem.set_u16(request + 2, 1)?;
+        mem.set_u32(request + 0x1c, LOADER)?;
+        mem.set_u8(REQUEST_TAKEN, SHOWING)?;
+    }
+    Ok(())
+}
+
+pub(super) struct CampaignWidget(pub Arc<Request>);
+
+impl Feature for CampaignWidget {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("level-boot-widget", "Direct campaign loading widget")
+            .always_on()
+            .presentation_only()
+            .doc("docs/runtime/level-boot.md")
+    }
+
+    fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        let level = Arc::clone(&self.0);
+        b.raw().before(
+            &points::SHELL_ROOT_REQUEST,
+            "open the campaign loading widget",
+            move |c| {
+                choose_widget(
+                    &mut c.ctx.runtime().memory(),
+                    c.cpu.ebp.wrapping_sub(0x20),
+                    &level,
+                )?;
+                Ok(Flow::Continue)
+            },
+        );
+        let level = Arc::clone(&self.0);
+        b.raw()
+            .before(
+                &points::CAMPAIGN_START,
+                "queue the direct launch options",
+                move |c| {
+                    let mut mem = c.ctx.runtime().memory();
+                    let ret_pc = mem.u32(c.cpu.esp)?;
+                    if mem.u8(REQUEST_TAKEN)? != SHOWING
+                        || mem.u32(crate::campaigns::SELECTED_CAMPAIGN)? != level.campaign
+                        || mem.u32(crate::campaigns::SELECTED_MAP)? != level.map
+                    {
+                        return Ok(Flow::Continue);
+                    }
+                    mem.set_u8(REQUEST_TAKEN, SPENT)?;
+                    drop(mem);
+                    // The widget has finished the cache request and reached the same
+                    // start call as a difficulty-menu press. A direct launch has one
+                    // default player, even without a signed-in profile.
+                    let entry = Entry {
+                        ret_pc,
+                        esp: c.cpu.esp,
+                        esi: c.cpu.esi,
+                        pop: 0,
+                    };
+                    let todo = steps_for(&level).into();
+                    run_from(c.cpu, c.ctx, Arc::clone(&level), todo, entry).map(Flow::Return)
+                },
+            )
+            .after_feature(crate::campaigns::FEATURE);
+        b.raw().before(
+            &points::UI_LOADING_CLOSE,
+            "release a cancelled direct launch",
+            |c| {
+                let mut mem = c.ctx.runtime().memory();
+                if mem.u8(REQUEST_TAKEN)? == SHOWING {
+                    mem.set_u8(REQUEST_TAKEN, SPENT)?;
+                }
+                Ok(Flow::Continue)
+            },
+        );
+        b.calls_guest_at(LOADER, "campaign loading screen loader");
+        b.snapshot(SnapshotPolicy::Stateless);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redirect_only_the_first_root_and_carry_the_latch_in_guest_memory() {
+        let level = super::super::tests::request(Difficulty::Heroic);
+        let mut registry = hooks::Registry::new(hooks::Switches::defaults());
+        registry
+            .add(&CampaignWidget(Arc::new(level.clone())))
+            .unwrap();
+        let plan = registry.build(&hooks::Base).unwrap();
+        assert!(
+            plan.features
+                .iter()
+                .find(|f| f.id == "level-boot-widget")
+                .unwrap()
+                .presentation_only
+        );
+        let mut m = runtime::Guest::new();
+        let request = 0x8000;
+        for addr in [
+            BUFFER,
+            request,
+            crate::campaigns::SELECTED_CAMPAIGN & !0xfff,
+        ] {
+            m.map_zeroed(addr, 0x2000, Permissions::RW).unwrap();
+        }
+        m.set_u8(REQUEST_TAKEN, ARMED).unwrap();
+        m.set_u32(request + 4, 5).unwrap();
+        m.set_u32(request + 8, 4).unwrap();
+        m.set_u32(request + 0x10, u32::MAX).unwrap();
+        m.set_u32(request, 0xffff_0004).unwrap();
+        choose_widget(&mut m, request, &level).unwrap();
+        assert_eq!(m.u32(request).unwrap(), 0x0001_0000);
+        assert_eq!(m.u32(request + 4).unwrap(), 5);
+        assert_eq!(m.u32(request + 8).unwrap(), 4);
+        assert_eq!(m.u32(request + 0x10).unwrap(), u32::MAX);
+        assert_eq!(m.u32(request + 0x1c).unwrap(), LOADER);
+        assert_eq!(
+            m.u32(crate::campaigns::SELECTED_CAMPAIGN).unwrap(),
+            level.campaign
+        );
+        assert_eq!(m.u32(crate::campaigns::SELECTED_MAP).unwrap(), level.map);
+        assert_eq!(m.u32(SELECTED_DIFFICULTY).unwrap(), 2);
+        assert_eq!(m.u8(REQUEST_TAKEN).unwrap(), SHOWING);
+        for latch in [SHOWING, SPENT] {
+            m.set_u8(REQUEST_TAKEN, latch).unwrap();
+            m.set_u32(request + 0x1c, 0x22f11e).unwrap();
+            choose_widget(&mut m, request, &level).unwrap();
+            assert_eq!(m.u32(request + 0x1c).unwrap(), 0x22f11e);
+        }
+    }
+
+    #[test]
+    fn only_rendered_retail_campaign_requests_go_through_the_menu_assets() {
+        let mut level = super::super::tests::request(Difficulty::Heroic);
+        assert!(eligible(&level, true));
+        assert!(!eligible(&level, false));
+        level.options = Some(vec![0; OPTIONS_SIZE as usize]);
+        assert!(!eligible(&level, true));
+        level.options = None;
+        level.campaign = 2;
+        assert!(!eligible(&level, true));
+        assert!(!eligible(&super::super::tests::mp_request(), true));
+    }
+}

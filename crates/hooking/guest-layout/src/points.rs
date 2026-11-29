@@ -132,6 +132,10 @@ impl Point {
     }
 }
 
+/// The shell has built its root-screen request and is about to call its loader.
+pub const SHELL_ROOT_REQUEST: Point =
+    Point::new("SHELL_ROOT_REQUEST", 0x0014_84df, Sig::Site, "docs/runtime/level-boot.md");
+
 /// Beginning and end of the index build within the sorted dispatcher.
 pub const TRANSPARENT_ORDER_BEGIN: Point = Point::new(
     "TRANSPARENT_ORDER_BEGIN",
@@ -847,6 +851,8 @@ points! { ALL;
     /// the four corners, packs the colour (`0x00131e50`) and draws the closed
     /// strip of five points.
     UI_WIDGET_OUTLINE @ 0x0023_5d69: [fn(rect: eax, view: esi, depth: xmm0, colour: stack 0) ret 4], Optional; "docs/graphics/native-renderer.md";
+    UI_LOADING_START @ 0x0002_8980: [fn(progress: ecx) ret 0]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_CLOSE @ 0x0002_8950: [fn() ret 0]; "docs/graphics/native-menus-overlay.md";
     UI_LOADING_DRAW @ 0x0002_89e0: [fn() -> al ret 0], Optional; "docs/graphics/native-renderer.md";
     NETWORK_PRE_UPDATE @ 0x0008_df50: [opaque], Optional; "docs/engine/engine-map.md";
     NETWORK_POST_UPDATE @ 0x0008_dfc0: [opaque], Optional; "docs/engine/engine-map.md";
