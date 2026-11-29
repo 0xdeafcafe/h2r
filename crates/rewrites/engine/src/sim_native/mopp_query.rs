@@ -108,7 +108,7 @@ pub fn box_query(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     if first <= 0x6b {
         c.esi = g.u32(at(c.esp, 76))?;
     }
-    for _ in 0..256 {
+    loop {
         let pc = c.ebx;
         let op = g.u8(pc)?;
         c.ecx = u32::from(op);
@@ -349,7 +349,7 @@ pub fn box_query(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
             _ => break,
         }
     }
-    Ok(TransferAbi::resume(BOX_NEXT))
+    Err(unported(BOX_NEXT, "MOPP box walk: opcode above 0x6b"))
 }
 
 fn ray_return(c: &mut CpuAbi, g: &impl Memory) -> Result {
@@ -382,7 +382,7 @@ pub fn ray_query(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         c.edi = g.u32(at(c.ebp, 16))?;
         c.ebx = g.u32(at(c.ebp, 8))?;
     }
-    for processed in 0.. {
+    loop {
         let pc = c.esi;
         let op = c.eax as u8;
         sub_flags(c, c.eax, 0x6b, 32);
@@ -397,9 +397,6 @@ pub fn ray_query(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
             }
             let target = g.u32(at(c.edx, 4))?;
             return call(c, g, target, 0x0030_0d97);
-        }
-        if processed == 256 {
-            return Ok(TransferAbi::resume(RAY_DISPATCH));
         }
         c.ecx = u32::from(g.u8(at(RAY_CLASSES, c.eax))?);
         match op {
@@ -461,10 +458,9 @@ pub fn ray_query(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
                 let target = g.u32(at(c.edx, 52))?;
                 return call(c, g, target, AFTER_SHAPE);
             }
-            _ => return Ok(TransferAbi::resume(RAY_DISPATCH)),
+            _ => return Err(unported(RAY_DISPATCH, "MOPP ray walk: opcode not ported")),
         }
         c.eax = u32::from(g.u8(c.esi)?);
         g.set_u32(at(c.esp, 60), axis)?;
     }
-    unreachable!()
 }

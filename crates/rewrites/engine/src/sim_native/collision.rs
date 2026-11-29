@@ -13,9 +13,9 @@ pub fn point_to_leaf(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     c.edi = g.u32(at(c.ecx, 12))?;
     for depth in 0.. {
         if depth == 256 {
-            const NEXT_NODE: u32 = 0x0014_a290;
-            logic_flags(c, 0);
-            return Ok(TransferAbi::resume(NEXT_NODE));
+            // A packed tree this deep is not in any map: refuse it by name
+            // rather than continue in the guest's walk.
+            return Err(unported(0x0014_a290, "point-to-leaf walk deeper than 256 nodes"));
         }
         let node = at(c.esi, (c.eax & 0x7f_ffff) * 8);
         let plane_id = g.u16(node)? as i16 as u32;

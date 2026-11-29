@@ -193,10 +193,8 @@ fn after_import(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         g.set_u32(at(c.esp, 32), c.ecx)?;
         if (c.edx as i32) > 0 {
             c.ebx = 0;
-            for scanned in 0.. {
-                if scanned == 256 {
-                    return Ok(TransferAbi::resume(0x000b_ac20));
-                }
+            // The scan ends at the export count the loop reads below.
+            loop {
                 let exports = g.u32(at(c.edi, 0x68))?;
                 c.ecx = at(exports, c.ebx);
                 c.edx = g.u32(at(c.ecx, 8))?;
