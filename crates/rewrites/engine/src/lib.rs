@@ -111,6 +111,7 @@ pub mod hs_update;
 pub mod ai_update;
 pub mod players_phases;
 pub mod animation_manager;
+pub mod graph_clips;
 pub mod effects_seam;
 pub mod tick_poses;
 

@@ -30,6 +30,7 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall, Regs};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_players::seats::first_person::LocalPlayer;
+use sim_players::seats::first_person::block::Block;
 use sim_world::Handle;
 
 /// What the first-person phase's Rust runs on: guest memory (the seats' own
@@ -38,6 +39,12 @@ use sim_world::Handle;
 /// row runs on [`Gx`], whose calls are the row's declared callouts.
 pub trait Host: Sync {
     fn local_player(&self, user: u32) -> Result<Option<LocalPlayer>, MemFault>;
+    /// User `user`'s first-person block, typed (a copy: edit it, then
+    /// [`Self::put_block`]). On the row this is the players store's block,
+    /// the live one; on [`Cx`] the guest's bytes.
+    fn block(&self, user: u32) -> Result<Block, MemFault>;
+    /// Store `block` as user `user`'s.
+    fn put_block(&self, user: u32, block: &Block) -> Result<(), MemFault>;
     fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T;
     fn write<T>(&self, f: impl FnOnce(&mut dyn GuestMemory) -> T) -> T;
     /// The stack pointer at the entry, the return address's.
@@ -56,6 +63,20 @@ impl Host for Cx {
         })
     }
 
+    fn block(&self, user: u32) -> Result<Block, MemFault> {
+        self.read(|m| {
+            let at = m.u32(BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE));
+            let bytes = m.bytes(at, USER_SIZE as usize)?;
+            Block::from_bytes(&bytes).ok_or(MemFault { addr: at, len: USER_SIZE, write: false })
+        })
+    }
+
+    fn put_block(&self, user: u32, block: &Block) -> Result<(), MemFault> {
+        self.write(|m| {
+            let at = m.u32(BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE));
+            m.write(at, block.as_bytes())
+        })
+    }
 
     fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T {
         Cx::read(self, f)
@@ -72,11 +93,13 @@ impl Host for Cx {
 }
 
 pub(crate) mod blend;
+pub mod events;
 pub mod finish;
 pub mod hud;
 pub mod leaves;
 pub mod row;
 pub mod slot;
+pub mod store;
 
 /// Phase 26's guest entry (the table's name for the row).
 pub const FIRST_PERSON: u32 = 0x0016_5dc1;
@@ -149,19 +172,13 @@ pub fn slot_id(m: &dyn GuestMemory, unit: u32, byte: u8) -> Result<u32, MemFault
 
 /// `0x1682bf`: the block's refresh to `unit` and `found` for `user`.
 pub async fn refresh(cx: &impl Host, below: u32, unit: u32, user: u32, found: u32) -> Result<(), EntryError> {
-    let block = cx.read(|m| m.u32(BLOCK))?.wrapping_add(user * USER_SIZE);
-    if cx.read(|m| m.u32(block.wrapping_add(4)))? == unit {
+    let mut block = cx.block(user)?;
+    // The slots' on bits and the block's off, the unit and selection stored;
+    // a block that holds the unit is left as it is.
+    if !block.bind(unit, found) {
         return Ok(());
     }
-    for slot in 0..2 {
-        cx.write(|m| slot::clear(m, user, slot, 0))?;
-    }
-    cx.write(|m| -> Result<(), MemFault> {
-        let flags = m.u32(block)?;
-        m.set_u32(block, flags & !1)?;
-        m.set_u32(block.wrapping_add(4), unit)?;
-        m.set_u32(block.wrapping_add(8), found)
-    })?;
+    cx.put_block(user, &block)?;
     for slot in 0..2 {
         slot::refresh(cx, below, user, slot).await?;
     }
@@ -172,23 +189,21 @@ pub async fn refresh(cx: &impl Host, below: u32, unit: u32, user: u32, found: u3
 pub async fn first_person(cx: &impl Host, reserve: u32) -> Result<(), EntryError> {
     let below = reserve.wrapping_add(FRAME);
     for user in 0..USERS {
-        let block = cx.read(|m| m.u32(BLOCK))?.wrapping_add(user * USER_SIZE);
         let Some(player) = cx.local_player(user)? else { continue };
         let mode = cx.read(|m| m.u32(m.u32(ENGINE)?.wrapping_add(8)))?;
         let found = player.model_selection(mode) as u32;
         let unit = player.unit.raw();
-        let (held, was) = cx.read(|m| -> Result<_, MemFault> { Ok((m.u32(block + 4)?, m.u32(block + 8)?)) })?;
-        if held != unit || was != found {
+        if cx.block(user)?.needs_bind(unit, found) {
             refresh(cx, below, unit, user, found).await?;
         }
-        let held = cx.read(|m| m.u32(block + 4))?;
+        let held = cx.block(user)?.unit();
         if held == u32::MAX {
             continue;
         }
         for slot in 0..2 {
             let byte = cx.read(|m| m.u8(object_of(m, held)?.wrapping_add(SLOT_BYTE + slot)))?;
             let id = cx.read(|m| slot_id(m, held, byte))?;
-            let state = cx.read(|m| m.u32(block + SLOT_STATE + SLOT_STRIDE * slot))?;
+            let state = cx.block(user)?.slot(slot as usize).state();
             if state != id {
                 slot::refresh(cx, below, user, slot).await?;
             }

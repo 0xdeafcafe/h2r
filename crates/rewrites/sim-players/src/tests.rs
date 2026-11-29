@@ -208,3 +208,25 @@ fn scattering_player_records_preserves_live_first_person_writes() {
     state.capture_first_person(&ram).unwrap();
     assert_eq!(state.first_person, restored.first_person);
 }
+
+#[test]
+fn the_typed_block_is_the_stores_bytes() {
+    let ram = arena(&[0xec70], 0xec71, 1);
+    let mut state = PlayersState::import(&ram).unwrap().unwrap();
+    assert_eq!(state.block(0).unwrap().unit(), 0xe26f_0001);
+    assert!(state.block(FIRST_PERSON_USERS).is_none());
+    let mut block = state.block(3).unwrap();
+    assert_eq!(block.slot(0).state(), 0x0707_0707, "user 3's slot 0 state is the arena's");
+    block.set_unit(0xe26f_0009);
+    assert!(state.set_block(3, &block));
+    let at = 3 * FIRST_PERSON_USER_SIZE;
+    assert_eq!(&state.first_person.bytes[at + 4..at + 8], &0xe26f_0009u32.to_le_bytes());
+    let mut out = FlatRam::new(BASE, 0x20_0000);
+    state.scatter_first_person(&mut out).unwrap();
+    let mut seen = [0u8; 4];
+    out.read_bytes(FIRST + at as u32 + 4, &mut seen).unwrap();
+    assert_eq!(u32::from_le_bytes(seen), 0xe26f_0009);
+    let mut none = PlayersState::default();
+    assert!(none.block(0).is_none());
+    assert!(!none.set_block(0, &block));
+}

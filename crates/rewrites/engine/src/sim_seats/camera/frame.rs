@@ -8,7 +8,7 @@ use camera::{
 };
 use guest_layout::entry::{Cx, EntryError, EntryResult, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
-use sim_players::{PlayerGlobals, seats::camera};
+use sim_players::{PlayerGlobals, seats::{camera, command}};
 
 const FRAME: u32 = 0x100;
 const DIRECTOR_DT: u32 = 0x4e8c38;
@@ -44,7 +44,6 @@ const CUT_THRESHOLD: u32 = 0x45dc5c;
 
 const PLAYER_SETUP: u32 = 0x155c60;
 const FLYING_SETUP: u32 = 0x155d80;
-const VALIDATE_COMMAND: u32 = 0x172520;
 const READ_COMMAND: u32 = 0x16f570;
 const ADVANCE: u32 = 0x16fe90;
 const PLACE: u32 = 0x170fd0;
@@ -57,7 +56,6 @@ const UPDATE: u32 = 0x3f500;
 pub const DIRECTOR_CALLS: &[u32] = &[
     PLAYER_SETUP,
     FLYING_SETUP,
-    VALIDATE_COMMAND,
     FIRST_PERSON,
     SCRIPTED,
     0x23cbb0,
@@ -242,7 +240,7 @@ impl DirectorServices for Frame<'_> {
         })?;
         // 0x16f190 validates first, then gives the observer the pending
         // command. The first submission snaps the interpolation channels.
-        self.cx.call(self.call(VALIDATE_COMMAND).eax(at)).await?;
+        self.cx.write(|m| command::validate(m, at))?;
         let observer = observer_record(user);
         self.cx.write(|m| -> Result<(), MemFault> {
             let first = m.u8(observer + HAS_COMMAND)? == 0;
