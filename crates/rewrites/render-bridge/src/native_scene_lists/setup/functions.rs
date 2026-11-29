@@ -114,9 +114,10 @@ mod tests {
 
     impl GuestMemory for Words {
         fn read(&self, addr: u32, buf: &mut [u8]) -> std::result::Result<(), MemFault> {
+            let len = buf.len() as u32;
             for (i, b) in buf.iter_mut().enumerate() {
                 let at = addr + i as u32;
-                let word = self.0.iter().find(|(a, _)| *a == at & !3).ok_or(MemFault { addr, len: buf.len() as u32, write: false })?;
+                let word = self.0.iter().find(|(a, _)| *a == at & !3).ok_or(MemFault { addr, len, write: false })?;
                 *b = word.1.to_le_bytes()[(at & 3) as usize];
             }
             Ok(())
