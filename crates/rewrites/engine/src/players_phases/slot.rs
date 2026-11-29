@@ -24,6 +24,8 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
+use crate::animation_manager::{Channel, Manager};
+
 use super::{object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
 /// The session pointer; `+0x138` counts the selection table, `+0x13c` is it.
@@ -52,7 +54,7 @@ pub const BIND: u32 = 0x001c_b520;
 pub const TRACK: u32 = 0x001c_b9d0;
 /// Every function the refresh calls as a guest call.
 pub const GUEST_CALLS: &[u32] = &[
-    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, GRAPH, BIND, TRACK,
+    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, BIND, TRACK,
 ];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
@@ -105,22 +107,7 @@ pub async fn set_state(cx: &Cx, below: u32, user: u32, slot: u32, new: u32) -> R
 
 /// `0x1c63f0`: a channel record at `p` set to nothing.
 pub fn reset_channel(m: &mut dyn GuestMemory, p: u32) -> Result<(), MemFault> {
-    let one = m.u32(ONE)?;
-    let at = |o: u32| p.wrapping_add(o);
-    m.set_u32(p, NONE)?;
-    m.set_u16(at(4), 0xffff)?;
-    m.set_u16(at(6), 0xffff)?;
-    m.set_u32(at(0x1c), 0)?;
-    m.set_u8(at(0x10), 0)?;
-    m.set_u8(at(0x11), 0)?;
-    m.set_u16(at(0x12), 0)?;
-    m.set_u32(at(0x18), one)?;
-    m.set_u16(at(0x14), 0)?;
-    m.set_u16(at(0x16), 0)?;
-    m.set_u32(at(8), NONE)?;
-    m.set_u8(at(0xc), 0xff)?;
-    m.set_u8(at(0xd), 0xff)?;
-    m.set_u16(at(0xe), 0xffff)
+    Channel(p).reset(m)
 }
 
 /// `0x1dd490`: the index of the first entry of the graph's table (count at
@@ -263,7 +250,7 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
         if cx.call(call(TRANSFORM).eax(mgr).args(args)).await?.eax & 0xff != 0 {
             cx.write(|m| m.set_u32(s, m.u32(s)? | 4))?;
             if slot != 0 {
-                let graph = cx.call(call(GRAPH).eax(mgr)).await?.eax;
+                let graph = cx.read(|m| Manager(mgr).graph(|addr| m.u32(addr)))?.graph;
                 if (r32(s.wrapping_add(0xf8))? as i32) > 0 {
                     let mut i = 0u32;
                     loop {
@@ -296,7 +283,7 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
             m.set_u16(s.wrapping_add(0x2fe), 0xffff)
         })?;
         if slot != 0 && r32(s.wrapping_add(0xf4))? != 0 {
-            let graph = cx.call(call(GRAPH).eax(mgr)).await?.eax;
+            let graph = cx.read(|m| Manager(mgr).graph(|addr| m.u32(addr)))?.graph;
             let node = r32(s.wrapping_add(0xfc))?;
             if node != NONE {
                 let table = r32(graph.wrapping_add(0x10))?;

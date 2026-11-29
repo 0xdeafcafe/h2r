@@ -749,7 +749,7 @@ mod players {
     }
 
     /// Seeds the first-person block, the session's selection table, the
-    /// objects, tags and the graph the stubs' small answers point at (page 0).
+    /// objects, tags and the graph addressed by each slot.
     fn first_person_world(mem: &mut FlatMemory, r: &mut Rng) {
         let w = |mem: &mut FlatMemory, at: u32, v: u32| put(mem, at, &v.to_le_bytes());
         for (at, v) in [(0x4e9bc8u32, FP_BLOCK), (0x4e034c, 0x0071_0000), (0x4e0300, 0x0072_0000), (0x4e3b44, 0x0074_0000)] {
@@ -785,9 +785,11 @@ mod players {
                 w(mem, 0x0076_0000 + 0x100 * t + 16 * i + 0xc, r.pick(&[u32::MAX, 0x55, 0, 0x55]));
             }
         }
-        // The graph at page 0 (a stub answers 0 or 1): three entries.
-        w(mem, 0xc, 3);
-        w(mem, 0x10, 0x0077_0000);
+        // The initialiser is stubbed. Seed the graph handle it would store.
+        const GRAPH: u32 = 0x0077_1000;
+        w(mem, 0x0074_0000 + 16 * 0x55 + 8, GRAPH);
+        w(mem, GRAPH + 0xc, 3);
+        w(mem, GRAPH + 0x10, 0x0077_0000);
         for i in 0..3u32 {
             put(mem, 0x0077_0000 + 0x20 * i + 8, &r.pick(&[0xffffu16, 0, 1, 2]).to_le_bytes());
             put(mem, 0x0077_0000 + 0x20 * i + 0xa, &[r.next() as u8]);
@@ -800,6 +802,7 @@ mod players {
             for slot in 0..2u32 {
                 let s = ub + 0xc + slot * 0x1010;
                 w(mem, s, r.next() & 0xff);
+                w(mem, s + 8 + 0x68, 0x55);
                 w(mem, s + 4, r.pick(&[0, u32::MAX, handle(2), 0x41]));
                 w(mem, s + 0xf4, r.pick(&[0, 1, 2]));
                 w(mem, s + 0xf8, r.pick(&[0, 1, 2, 3, u32::MAX]));
@@ -810,6 +813,19 @@ mod players {
             }
         }
     }
+
+    /// Calls left at the slot refresh boundary. Graph lookup runs on both sides.
+    const SLOT: [Leaf; 9] = [
+        Leaf(fp::STATE_EVENT, "", 3, 12),
+        Leaf(fp::UNIT_TEST, "a", 0, 0),
+        Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
+        Leaf(fp::TAG_EVENT, "", 1, 4),
+        Leaf(fp::MANAGER_INIT, "dis", 1, 4),
+        Leaf(fp::NODE_NAME, "as", 0, 0),
+        Leaf(fp::TRANSFORM, "a", 3, 12),
+        Leaf(fp::BIND, "cdis", 2, 8),
+        Leaf(fp::TRACK, "adib", 1, 4),
+    ];
 
     #[test]
     fn first_person_slot_refresh_matches_lifted() {
@@ -850,7 +866,7 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 28] = [
+    pub const FINISH: [Leaf; 27] = [
         Leaf(fp::UNIT_TEST, "a", 0, 0),
         Leaf(fin::SMOOTH, "0", 1, 4),
         Leaf(fin::USER_TEST, "a", 0, 0),
@@ -861,7 +877,6 @@ mod players {
         Leaf(fin::UNIT_FLAG, "c", 0, 0),
         Leaf(fin::UNIT_FLAG_2, "a", 0, 0),
         Leaf(fin::LOOKUP, "as", 1, 4),
-        Leaf(fin::CHANNEL_LIVE, "a", 0, 0),
         Leaf(fin::CHANNEL_STEP, "cd", 2, 8),
         Leaf(fp::BIND, "cdsi", 2, 8),
         Leaf(fin::CHANNEL_VALUE, "a", 0, 0),

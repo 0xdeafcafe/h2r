@@ -188,10 +188,10 @@ fn tag_offset(c: &mut CpuAbi, handle: u32) -> u32 {
 }
 
 fn manager_graph(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
-    c.ecx = g.u32(at(c.eax, 104))?;
-    c.edx = g.u32(TAG_ENTRIES.base)?;
-    c.ecx = tag_offset(c, c.ecx);
-    c.eax = g.u32(at(at(c.ecx, c.edx), 8))?;
+    let binding = crate::animation_manager::Manager(c.eax).graph(|addr| g.u32(addr))?;
+    c.edx = binding.table;
+    c.ecx = tag_offset(c, binding.offset >> 4);
+    c.eax = binding.graph;
     g.ret(c, 0)
 }
 

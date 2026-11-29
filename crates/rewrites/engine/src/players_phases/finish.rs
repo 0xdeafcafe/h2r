@@ -51,6 +51,7 @@ use x87::abi::arith_op;
 
 use super::slot::{self, BIND, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
+use crate::animation_manager::Channel;
 use crate::light_constants::{Error, Sse, X87};
 
 /// The filter step (`ret 14h`).
@@ -119,7 +120,6 @@ pub const GUEST_CALLS: &[u32] = &[
     UNIT_FLAG,
     UNIT_FLAG_2,
     LOOKUP,
-    CHANNEL_LIVE,
     CHANNEL_STEP,
     CHANNEL_VALUE,
     FMOD,
@@ -410,7 +410,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
             .ecx(slot)
             .args([spill(word(cx, value)?)]))
     };
-    let live = |channel: u32| call(CHANNEL_LIVE).eax(channel);
+    let live = |channel: u32| cx.read(|m| Channel(channel).is_bound(m));
     let weapon = cx.read(|m| object_of(m, state))?;
 
     let bank = word(cx, PALETTES)?.wrapping_add(slot.wrapping_add(user.wrapping_mul(2)) << 12);
@@ -455,7 +455,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
 
     // The channel `S+98`.
     let channel = sa(0x98);
-    if cx.call(live(channel)).await?.eax as u8 != 0 {
+    if live(channel)? {
         if near || far {
             let weight = if far {
                 one
@@ -481,7 +481,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
             }
         }
     }
-    if (near || far) && cx.call(live(channel)).await?.eax as u8 == 0 {
+    if (near || far) && !live(channel)? {
         let (flags, name) = if far {
             (0x3f, FAR_CLIP)
         } else {
@@ -501,7 +501,7 @@ async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), 
 
     // The channel `S+b8`.
     let channel = sa(0xb8);
-    if cx.call(live(channel)).await?.eax as u8 != 0 {
+    if live(channel)? {
         if word(cx, sa(0x84))? != PHASED {
             cx.write(|m| slot::reset_channel(m, channel))?;
         } else {
