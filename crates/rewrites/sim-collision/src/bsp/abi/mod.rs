@@ -71,7 +71,7 @@ pub(crate) struct Plan {
     pub outcome: Outcome,
 }
 
-fn vector_env(c: &CpuAbi) -> Result<(), Bail> {
+pub(crate) fn vector_env(c: &CpuAbi) -> Result<(), Bail> {
     // Two x87 registers for the matcher's loads; the split needs one.
     if !det::guest_env(c.mxcsr)
         || !det::host_fast_env()

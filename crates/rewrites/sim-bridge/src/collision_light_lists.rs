@@ -14,7 +14,7 @@ macro_rules! port {
         fn $name(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
             let transfer = {
                 let mut mem = ctx.memory();
-                $($module)::+::run(cpu, &mut mem, pc)?
+                $($module)::+::run(cpu, &mut *mem, pc)?
             };
             crate::port_callout::finish(cpu, ctx, transfer, $($module)::+::SITES, $label, move |cpu, ctx, site| {
                 $name(cpu, ctx, site)

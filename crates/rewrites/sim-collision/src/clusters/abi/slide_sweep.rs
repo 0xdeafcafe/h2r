@@ -240,7 +240,7 @@ fn after_check(c: &mut CpuAbi, g: &mut impl Memory, fp: &mut Fp) -> Result {
     }
     // 0x2111a3
     let flag = g.u8(c.ebp)? & 0x20 != 0;
-    c.xmm[5] = 0;
+    c.xmm[5] = [0; 16];
     subss(c, fp, 2, lo(c, 0));
     mulr(c, fp, 1, 6);
     if flag {

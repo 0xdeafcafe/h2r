@@ -239,14 +239,14 @@ fn effect_update_matches_the_guest() {
                 }
             }
             m.word(STACK, HARNESS_EXIT);
-            let mut c = entry_at(&mut rng, &points::EFFECT_UPDATE);
+            let mut c = entry_at(&mut rng, &points::EFFECT_TABLE_UPDATE);
             float_env(&mut c, &mut rng);
             compare(
                 oracle,
                 &c,
                 &m,
                 &format!("effect update {n} count {count}"),
-                points::EFFECT_UPDATE.base,
+                points::EFFECT_TABLE_UPDATE.base,
                 effect_update::SITES,
                 &|c, m, pc| effect_update::run(c, m, pc),
             );

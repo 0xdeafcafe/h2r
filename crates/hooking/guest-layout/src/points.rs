@@ -42,6 +42,10 @@ pub enum Loc {
     Esi,
     Edi,
     Xmm0,
+    /// The low word of EAX.
+    Ax,
+    /// XMM5's low float.
+    Xmm5,
     /// The n-th dword argument on the stack, 0-based: `[esp + 4 + 4n]` at
     /// entry (the return address is at `[esp]`).
     Stack(u8),
@@ -321,6 +325,12 @@ macro_rules! point_loc {
     };
     (xmm0) => {
         $crate::points::Loc::Xmm0
+    };
+    (ax) => {
+        $crate::points::Loc::Ax
+    };
+    (xmm5) => {
+        $crate::points::Loc::Xmm5
     };
     (stack $n:literal) => {
         $crate::points::Loc::Stack($n)
@@ -2236,7 +2246,7 @@ points! { ALL;
     /// The per-tick update of the effect table: each live entry's three
     /// scalars random-walk and clamp, and its direction is rebuilt (x87
     /// `fpatan`, `fsqrt`, `fcos`, `fsin`); the entry count is published.
-    EFFECT_UPDATE @ 0x0021_18c0: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
+    EFFECT_TABLE_UPDATE @ 0x0021_18c0: [fn() ret 0], Optional; "docs/engine/collision-queries.md";
     /// The offset an effect entry (AX) places on an object: the output vector
     /// in EDI, the object handle word and a flag byte on the stack.
     EFFECT_OFFSET @ 0x0021_1b70: [fn(entry: eax, out: edi, object: stack 0, flags: stack 1) ret 8], Optional; "docs/engine/collision-queries.md";

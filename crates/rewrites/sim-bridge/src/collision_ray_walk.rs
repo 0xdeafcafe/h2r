@@ -17,7 +17,7 @@ use sim_collision::mopp::abi::walk_ray;
 fn mopp_ray_walk(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
     let transfer = {
         let mut mem = ctx.memory();
-        walk_ray::run(cpu, &mut mem, pc)?
+        walk_ray::run(cpu, &mut *mem, pc)?
     };
     crate::port_callout::finish(cpu, ctx, transfer, walk_ray::SITES, "SIM_MOPP_RAY", move |cpu, ctx, site| {
         mopp_ray_walk(cpu, ctx, site)

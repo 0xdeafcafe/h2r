@@ -4,7 +4,7 @@
 mod parts;
 mod transform;
 
-use crate::{Bail, GuestRead, Hit, Outcome, sphere::Sphere};
+use crate::{Bail, GuestRead, Hit, Outcome, queries::sphere::Sphere};
 pub use parts::PartRay;
 use parts::{Model, PartHit};
 use sim_core::det::Fp;

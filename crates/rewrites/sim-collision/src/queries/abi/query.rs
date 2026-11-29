@@ -1,7 +1,7 @@
 //! Whole collision query (entry J). All marks and result bytes are planned in
 //! private storage before any is written. The installed entry ([`query`])
 //! and the agent's read-only trace use the same walk.
-use crate::bsp::{Hit, Outcome, Segment};
+use crate::{Hit, Outcome, Segment};
 use crate::bsp::NONE;
 use crate::bsp::abi::{Read, consts};
 use crate::preflight::CollisionMemory;
@@ -247,7 +247,7 @@ fn plan(
     mut ray: Ray,
     mut record: Record,
 ) -> Result<Plan, Bail> {
-    super::vector_env(cpu)?;
+    crate::bsp::abi::vector_env(cpu)?;
     // Shape and model transforms can use forward string stores.
     if cpu.eflags & (1 << 10) != 0 {
         return Err(Bail::Env);

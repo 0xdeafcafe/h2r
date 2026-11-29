@@ -19,7 +19,7 @@ struct Ready {
     plan: Plan,
     out: u32,
     target: u32,
-    outs: super::super::Outputs<2>,
+    outs: crate::preflight::Outputs<2>,
 }
 
 fn ready(cpu: &CpuAbi, g: &mut impl CollisionMemory, world: &CollisionWorld) -> Result<Ready, Bail> {
@@ -32,7 +32,7 @@ fn ready(cpu: &CpuAbi, g: &mut impl CollisionMemory, world: &CollisionWorld) -> 
     // The caller can pass a live output on its own stack. The frame J
     // reserves below its entry, and the consumed arguments above, must
     // remain separate from the start, delta and output.
-    let outs = super::super::Outputs::new(
+    let outs = crate::preflight::Outputs::new(
         g,
         cpu.esp,
         0x454,
@@ -98,7 +98,7 @@ pub fn query(
     cpu.eax = (cpu.eax & !0xff) | u32::from(r.plan.record.word(0) != 0);
     cpu.mxcsr = r.plan.mxcsr;
     cpu.x87.status |= r.plan.x87 & 0x3f;
-    Ok(Some(super::super::finish(cpu, r.target, 0x18)))
+    Ok(Some(crate::bsp::abi::finish(cpu, r.target, 0x18)))
 }
 
 impl Prediction {

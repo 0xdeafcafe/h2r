@@ -130,7 +130,7 @@ impl CollisionMemory for Guest {
 }
 
 /// Whether any piece of `a` shares a physical byte with a piece of `b`.
-pub(super) fn spans_overlap(a: &[(u64, u64)], b: &[(u64, u64)]) -> bool {
+pub(crate) fn spans_overlap(a: &[(u64, u64)], b: &[(u64, u64)]) -> bool {
     a.iter().any(|&(lo, hi)| b.iter().any(|&(l, h)| lo < h && l < hi))
 }
 

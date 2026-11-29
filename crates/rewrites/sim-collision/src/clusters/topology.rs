@@ -64,7 +64,7 @@ impl TopologyWatch {
 }
 
 /// The Guest guard excludes a write between the decode and the watch.
-pub(super) fn version(
+pub(crate) fn version(
     g: &mut Guest,
     key: TopologyKey,
     sources: Option<&[(u32, u32)]>,

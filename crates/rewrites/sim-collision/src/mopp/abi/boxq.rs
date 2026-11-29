@@ -255,7 +255,7 @@ pub fn capture(c: &CpuAbi, g: &mut runtime::Guest) -> Option<Prediction> {
     if g.has_trap() {
         return None;
     }
-    let p = plan(c, g, &super::WORLD).ok()?;
+    let p = plan(c, g, &crate::WORLD).ok()?;
     let mut vm = [0; l::VM_SIZE as usize];
     g.read_bytes(p.vm, &mut vm, 1).ok()?;
     for (at, word) in p.vm_words() {
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(g.u32(array + l::SIZE).unwrap(), 1);
         assert_eq!(g.u32(data + 4).unwrap(), 0xbeef);
         assert!(
-            mopp_box(&mut cpu, &mut g, &super::super::WORLD)
+            mopp_box(&mut cpu, &mut g, &crate::WORLD)
                 .unwrap()
                 .is_some()
         );
@@ -459,7 +459,7 @@ mod tests {
         cpu.x87.control = 0x027f;
         cpu.x87.status = l::X87_PE;
         let p = capture(&cpu, &mut g).unwrap();
-        assert!(mopp_box(&mut cpu, &mut g, &super::super::WORLD).unwrap().is_some());
+        assert!(mopp_box(&mut cpu, &mut g, &crate::WORLD).unwrap().is_some());
         assert!(p.matches(&cpu, &g));
         assert_eq!(g.u32(data + 4).unwrap(), 7, "the key that fit, in the old block");
         let header = [l::DATA, l::SIZE, l::CAPACITY].map(|o| g.u32(array + o).unwrap());

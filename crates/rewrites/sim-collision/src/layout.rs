@@ -23,9 +23,9 @@ pub const ZERO: u32 = 0x0045_dbd8;
 pub const ONE: u32 = 0x0045_dbc0;
 
 /// The vector test's result record R (entries C and D).
-pub use sim_collision::bsp::segment::record;
+pub use crate::bsp::segment::record;
 
-pub use sim_collision::bsp::segment::context;
+pub use crate::bsp::segment::context;
 
 /// Return site of the BSP walk's near-child self-call.
 pub const CONTEXT_RECURSIVE_RETURN: u32 = 0x001d_e7dd;
@@ -33,7 +33,7 @@ pub const CONTEXT_RECURSIVE_RETURN: u32 = 0x001d_e7dd;
 /// A near-child call enters 0x28 bytes below its parent. The deepest leaf
 /// uses another 0x30 to enter the matcher, 0x48 to call the ring test and
 /// 0x18 in that test. A depth beyond this limit declines before commit.
-pub const CONTEXT_DEAD_BELOW: u32 = (sim_collision::bsp::MAX_DEPTH - 1) * 0x28 + 0x90;
+pub const CONTEXT_DEAD_BELOW: u32 = (crate::bsp::MAX_DEPTH - 1) * 0x28 + 0x90;
 /// The vector wrapper reserves its 0x28-byte context and calls the walker
 /// with four words and a return address below it.
 pub const VECTOR_DEAD_BELOW: u32 = 0x3c + CONTEXT_DEAD_BELOW;
@@ -84,7 +84,7 @@ pub const fn flood_dead_below(deepest: Option<u32>) -> u32 {
 
 /// Every flood the native kernel admits stays within this window.
 pub const FLOOD_DEAD_BELOW: u32 =
-    flood_dead_below(Some(sim_collision::clusters::flood::MAX_CLUSTERS - 1));
+    flood_dead_below(Some(crate::clusters::flood::MAX_CLUSTERS - 1));
 /// The visit's 0x430-byte frame, then 0x18 for a list-head call or for the
 /// flood's arguments and return address.
 pub const fn visit_dead_below(flood: Option<Option<u32>>) -> u32 {
@@ -130,9 +130,9 @@ pub mod mopp_box {
     pub const INTERPRETER_LOCALS: u32 = 0x38;
     /// The deepest dead stack below the entry ESP: four bytes of saved
     /// EBP, up to 15 of alignment, the root frame and
-    /// `sim_collision::mopp::MAX_FRAMES` self-calls.
+    /// `crate::mopp::MAX_FRAMES` self-calls.
     pub const DEAD_BELOW: u32 =
-        4 + 15 + ROOT_FRAME + sim_collision::mopp::MAX_FRAMES * NESTED_FRAME;
+        4 + 15 + ROOT_FRAME + crate::mopp::MAX_FRAMES * NESTED_FRAME;
     /// The x87 precision flag, which the conversions set when inexact.
     pub const X87_PE: u16 = 0x20;
 }

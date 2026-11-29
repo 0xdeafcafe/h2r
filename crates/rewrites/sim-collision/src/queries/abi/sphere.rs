@@ -114,5 +114,3 @@ pub fn object_sphere_pretest(
     add_flags(c, frame, FRAME_BYTES);
     Ok(Some(finish(c, target, 4)))
 }
-
-#[cfg(test)]

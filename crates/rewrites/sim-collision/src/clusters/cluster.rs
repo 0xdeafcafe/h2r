@@ -58,7 +58,7 @@ impl TableWatch {
     }
 }
 
-pub(super) fn table(g: &mut Guest, count_addr: u32, leaves: u32, leaf: u32) -> Option<LeafTable> {
+pub(crate) fn table(g: &mut Guest, count_addr: u32, leaves: u32, leaf: u32) -> Option<LeafTable> {
     // A bulk tag read must never introduce a debugger memory trap.
     if g.has_trap() {
         return None;

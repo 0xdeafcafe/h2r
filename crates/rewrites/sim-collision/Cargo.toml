@@ -24,7 +24,6 @@ sim-havok = { workspace = true, optional = true }
 # The register-exact float interpreter port (`mopp::abi::walk_ray`): the
 # x87 and packed SSE models the lifted code's instructions run on.
 simd = { workspace = true, optional = true }
-x87 = { workspace = true, optional = true }
 guest-layout = { path = "../../hooking/guest-layout", optional = true }
 
 [features]
@@ -33,7 +32,7 @@ guest-layout = { path = "../../hooking/guest-layout", optional = true }
 synth = []
 # `runtime-glue`: the ABI bodies the hooks install, over `runtime`'s guest
 # bus. The kernels build without it.
-runtime-glue = ["dep:runtime", "dep:sim-havok", "dep:simd", "dep:x87", "dep:guest-layout", "guest-layout/runtime-glue"]
+runtime-glue = ["dep:runtime", "dep:sim-havok", "dep:simd", "dep:guest-layout", "guest-layout/runtime-glue"]
 # `differential`: the exact-exit arms the engine differential tests drive.
 differential = ["runtime-glue"]
 

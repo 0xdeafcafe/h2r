@@ -70,7 +70,7 @@ impl<'a, M: CollisionMemory> Guard<'a, M> {
             self.alias.set(true);
             return Err(Bail::Alias);
         };
-        if super::super::preflight::spans_overlap(&p, &self.protected) {
+        if crate::preflight::spans_overlap(&p, &self.protected) {
             self.alias.set(true);
             return Err(Bail::Alias);
         }

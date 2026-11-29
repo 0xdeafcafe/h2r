@@ -174,6 +174,8 @@ fn location(loc: Loc) -> [u8; 2] {
         Loc::Edi => [7, 0],
         Loc::Xmm0 => [8, 0],
         Loc::Stack(index) => [9, index],
+        Loc::Ax => [10, 0],
+        Loc::Xmm5 => [11, 0],
     }
 }
 

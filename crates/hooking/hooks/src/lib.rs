@@ -238,6 +238,8 @@ fn arg_u32(point: &Point, cpu: &CpuAbi, mem: &runtime::Guest, name: &str) -> Opt
         Loc::Esi => cpu.esi,
         Loc::Edi => cpu.edi,
         Loc::Xmm0 => u32::from_le_bytes(cpu.xmm[0][..4].try_into().ok()?),
+        Loc::Ax => cpu.eax & 0xffff,
+        Loc::Xmm5 => u32::from_le_bytes(cpu.xmm[5][..4].try_into().ok()?),
         Loc::Stack(n) => mem.u32(cpu.esp.wrapping_add(4 + 4 * n as u32)).ok()?,
     })
 }

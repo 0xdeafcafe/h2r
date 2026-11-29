@@ -184,7 +184,7 @@ impl GuestCall {
             return None;
         };
         let regs = [
-            ("eax", self.eax.is_some(), [Loc::Eax, Loc::Al].as_slice()),
+            ("eax", self.eax.is_some(), [Loc::Eax, Loc::Al, Loc::Ax].as_slice()),
             ("ecx", self.ecx.is_some(), &[Loc::Ecx]),
             ("edx", self.edx.is_some(), &[Loc::Edx]),
             ("ebx", self.ebx.is_some(), &[Loc::Ebx]),

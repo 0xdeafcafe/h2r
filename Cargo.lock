@@ -81,6 +81,7 @@ dependencies = [
  "settings",
  "sim-bench",
  "sim-bridge",
+ "sim-collision",
  "sim-effects",
  "sim-havok",
  "sim-state",
@@ -3270,6 +3271,7 @@ dependencies = [
  "runtime",
  "serde",
  "serde_json",
+ "sim-collision",
  "tags",
 ]
 
@@ -6872,6 +6874,7 @@ dependencies = [
  "map",
  "runtime",
  "sim-anim",
+ "sim-collision",
  "sim-core",
  "sim-effects",
  "sim-game",
@@ -6892,11 +6895,16 @@ name = "sim-collision"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "guest-layout",
  "host-dirs",
  "memmap2",
  "mopp",
+ "runtime",
  "sha2 0.10.9",
  "sim-core",
+ "sim-havok",
+ "simd",
+ "x87",
 ]
 
 [[package]]

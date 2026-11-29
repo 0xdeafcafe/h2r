@@ -2,7 +2,8 @@
 mod populated;
 pub use populated::{ReturnPrediction, populated};
 
-use crate::bsp::{NONE, Hit, Segment};
+use crate::bsp::NONE;
+use crate::{Hit, Segment};
 use crate::bsp::abi::{Read, consts, finish};
 use crate::glue::sub_flags;
 use crate::layout::{self, mopp_ray as ray_layout};

@@ -18,7 +18,7 @@ macro_rules! port {
         fn $name(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
             let transfer = {
                 let mut mem = ctx.memory();
-                $($module)::+::run(cpu, &mut mem, pc)?
+                $($module)::+::run(cpu, &mut *mem, pc)?
             };
             crate::port_callout::finish(cpu, ctx, transfer, $($module)::+::SITES, $label, move |cpu, ctx, site| {
                 $name(cpu, ctx, site)
@@ -28,7 +28,7 @@ macro_rules! port {
 }
 
 port!(object_collect_port, "OBJECT_COLLECT", object_collect);
-port!(effect_update_port, "EFFECT_UPDATE", effect_update);
+port!(effect_update_port, "EFFECT_TABLE_UPDATE", effect_update);
 port!(effect_offset_port, "EFFECT_OFFSET", effect_offset);
 port!(curve_point_port, "CURVE_POINT", curve_point);
 port!(variant_find_port, "VARIANT_FIND", variant_find);
@@ -58,7 +58,7 @@ pub(crate) fn install(b: &mut Builder) {
     type Body = fn(&mut CpuAbi, &mut ExecCtx, u32) -> Result<TransferAbi, GuestFault>;
     let ports: [(&'static points::Point, Body); 6] = [
         (&points::OBJECT_COLLECT, object_collect_port),
-        (&points::EFFECT_UPDATE, effect_update_port),
+        (&points::EFFECT_TABLE_UPDATE, effect_update_port),
         (&points::EFFECT_OFFSET, effect_offset_port),
         (&points::CURVE_POINT, curve_point_port),
         (&points::VARIANT_FIND, variant_find_port),

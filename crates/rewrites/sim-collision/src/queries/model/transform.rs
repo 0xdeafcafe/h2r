@@ -1,6 +1,6 @@
 //! Use 141590 for the inverse of an instance or an object node. When
 //! 1eff40 applies it, output X sums Y, X, Z; the other rows sum Z, Y, X.
-use crate::{Bail, GuestRead, instance::PlacementMatrix};
+use crate::{Bail, GuestRead, queries::instance::PlacementMatrix};
 use sim_core::det::Fp;
 
 pub(super) fn matrix(g: &impl GuestRead, at: u32) -> Result<PlacementMatrix, Bail> {

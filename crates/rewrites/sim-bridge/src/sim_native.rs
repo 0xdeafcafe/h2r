@@ -579,7 +579,7 @@ fn install_collision(b: &mut Builder) {
                     collision_unhandled(entry, Bail::Env, cpu);
                 }
                 let _ = sim_collision::take_bail();
-                if let Some(transfer) = body(cpu, &mut mem, world)? {
+                if let Some(transfer) = body(cpu, &mut *mem, world)? {
                     return Ok(transfer);
                 }
                 // A body that does not answer has recorded why.
@@ -615,7 +615,7 @@ fn install_collision(b: &mut Builder) {
 fn bsp_switch(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
     let transfer = {
         let mut mem = ctx.memory();
-        sim_collision::clusters::abi::bsp_switch::run(cpu, &mut mem, pc)?
+        sim_collision::clusters::abi::bsp_switch::run(cpu, &mut *mem, pc)?
     };
     crate::port_callout::finish(
         cpu,
@@ -653,7 +653,7 @@ fn install_thunks(b: &mut Builder) {
             fn body(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
                 let transfer = {
                     let mut mem = ctx.memory();
-                    $($module)::+::run(cpu, &mut mem, pc)?
+                    $($module)::+::run(cpu, &mut *mem, pc)?
                 };
                 crate::port_callout::finish(cpu, ctx, transfer, $($module)::+::SITES, $name, |cpu, ctx, site| body(cpu, ctx, site))
             }
@@ -679,7 +679,7 @@ fn install_thunks(b: &mut Builder) {
 fn mopp_box_walk(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
     let transfer = {
         let mut mem = ctx.memory();
-        sim_collision::mopp::abi::walk_box::run(cpu, &mut mem, &sim_collision::WORLD, pc)?
+        sim_collision::mopp::abi::walk_box::run(cpu, &mut *mem, &sim_collision::WORLD, pc)?
     };
     crate::port_callout::finish(
         cpu,

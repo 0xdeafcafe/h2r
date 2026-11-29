@@ -338,7 +338,7 @@ fn a_ring_past_retails_eight_vertices_is_cast_whole() {
     let mut g = ray_scene([0.25, 0.25, 1.0], [0.25, 0.25, -1.0]);
     g.set_u32(SHAPE + 0x14, sim_havok::structure::MAX_RING + 1).unwrap();
     assert_eq!(polygon_cast(&g, &mut fp, Precision::Double, SHAPE, INPUT, f(1.0)), Err(Bail::Data));
-    let cause = sim_collision::take_data_cause().unwrap();
+    let cause = crate::take_data_cause().unwrap();
     assert!(cause.contains("polygon_cast") && cause.contains("257 ring vertices"), "{cause}");
 }
 
@@ -346,10 +346,10 @@ fn a_ring_past_retails_eight_vertices_is_cast_whole() {
 fn a_bad_key_type_names_its_cause() {
     let g = guest();
     assert_eq!(level_key(&g, 0), Err(Bail::Data));
-    let cause = sim_collision::take_data_cause().unwrap();
+    let cause = crate::take_data_cause().unwrap();
     assert!(cause.contains("type 0") && cause.contains("0x00000000"), "{cause}");
     assert_eq!(level_key(&g, 7 << 29), Err(Bail::Data));
-    assert!(sim_collision::take_data_cause().unwrap().contains("type 7"));
+    assert!(crate::take_data_cause().unwrap().contains("type 7"));
 }
 
 #[test]
