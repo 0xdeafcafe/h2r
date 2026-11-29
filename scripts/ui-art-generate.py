@@ -79,7 +79,13 @@ def main():
             print(f'skip {j["id"]}: blocked, {j["blocked"]}')
             continue
         old = reviews.get(title)
-        prompt = f'{j["prompt"]} {man["style"]}'
+        style = man["style"]
+        if j.get("style"):
+            style = man.get("styles", {}).get(j["style"])
+            if not style:
+                sys.exit(f'ui-art-generate: job {j["id"]} names style {j["style"]!r}, '
+                         f'which is not in styles: in {MANIFEST}')
+        prompt = f'{j["prompt"]} {style}'
         if old and old["state"] in ("accepted", "pending"):
             print(f'skip {j["id"]}: review is {old["state"]}')
             continue

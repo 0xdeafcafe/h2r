@@ -207,10 +207,22 @@ fn voice_contains_mute_button_and_uses_the_live_host_settings() {
     assert_eq!(audio.output_volume.get(), 0);
 }
 
+/// Video is a menu of its pages: A on Display opens the Display page, whose
+/// rows step as they did on Video, and Graphics opens its settings page.
 #[test]
-fn video_still_steps_display_settings_live() {
+fn video_opens_display_which_still_steps_its_settings_live() {
     let m = model();
-    let p = page(&m, VIDEO);
+    let video = page(&m, VIDEO);
+    assert_eq!(
+        video.step(&mut Focus(0), Input::A),
+        ListEffect::Open(video_screen::DISPLAY_SCREEN)
+    );
+    assert_eq!(
+        m.press(m.row(video_screen::LIST, 1).unwrap()),
+        Chosen::Page(video_screen::GRAPHICS_PAGE)
+    );
+    assert_eq!(m.rows(video_screen::LIST).len(), 2);
+    let p = page(&m, video_screen::DISPLAY_SCREEN);
     let mut focus = Focus(2);
     assert_eq!(
         p.step(&mut focus, Input::A),
@@ -218,7 +230,7 @@ fn video_still_steps_display_settings_live() {
     );
     assert_eq!(m.store().handle::<u32>(FOV.key).get(), 75);
     assert_eq!(
-        m.line(m.row(video_screen::LIST, 2).unwrap()),
+        m.line(m.row(video_screen::DISPLAY_LIST, 2).unwrap()),
         "Field of View: 75"
     );
 }
@@ -284,4 +296,33 @@ fn the_forge_driver_leaves_the_multiplayer_row_text_to_player_settings() {
         .unwrap_or_else(|| panic!("no MP_MENU_ROW_TEXT line\n{plan}"));
     assert!(line.contains("pause-mp-rows:"), "{line}");
     assert!(!line.contains("forge-screens:"), "{line}");
+}
+
+/// The walk through Video's pages: A on Display opens the Display page, B
+/// there comes back to Video with its focus still on Display, and A on
+/// Graphics hands over to the game's own page screen, so Video stays on
+/// top of the screens of ours.
+#[test]
+fn video_walks_into_display_and_back() {
+    use crate::ui_kit::page::StackPage;
+    const DISPLAY: &str = video_screen::DISPLAY_SCREEN;
+    let m = model();
+    let stack = StackPage::new(VIDEO, page(&m, VIDEO)).screen(DISPLAY, page(&m, DISPLAY));
+    let mut s = stack.after(&[]);
+    assert_eq!(StackPage::top(&s), Some(VIDEO));
+    assert_eq!(stack.step(&mut s, Input::A), ListEffect::Open(DISPLAY));
+    assert_eq!(StackPage::top(&s), Some(DISPLAY));
+    assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
+    assert_eq!(stack.step(&mut s, Input::B), ListEffect::Close);
+    assert_eq!(s.open, [(VIDEO, Focus(0))]);
+    assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
+    assert_eq!(stack.step(&mut s, Input::Down), ListEffect::None, "two rows");
+    assert_eq!(
+        stack.step(&mut s, Input::A),
+        ListEffect::None,
+        "Graphics is the game's page screen, not one of ours"
+    );
+    assert_eq!(StackPage::top(&s), Some(VIDEO));
+    assert_eq!(stack.step(&mut s, Input::B), ListEffect::Close);
+    assert_eq!(StackPage::top(&s), None);
 }
