@@ -1014,7 +1014,13 @@ mod tests {
         }
         for (point, label) in COLLISION_INVALIDATE {
             let chain = &plan.chains[&point.base];
-            assert!(chain.implement.is_none());
+            // The structure switch is a port (`bsp_switch`) as well as an
+            // invalidation point; the map load is only observed.
+            if point.base == points::BSP_SWITCH.base {
+                assert_eq!(chain.implement.as_ref().unwrap().label, COLLISION);
+            } else {
+                assert!(chain.implement.is_none());
+            }
             // The map load is also observed by every arm's reset: the
             // collision invalidation is one of them.
             if point.base == points::CACHE_TAGS_LOAD.base {
