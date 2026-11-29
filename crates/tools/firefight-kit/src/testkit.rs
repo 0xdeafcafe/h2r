@@ -155,6 +155,9 @@ pub fn write_elite_tree(root: &std::path::Path) {
             .expect("court holds its campaign Elite");
         repo.put(&tag).unwrap();
     }
+    // The tree is read as the campaign map has it, so it holds that map's manifest.
+    let manifest = tags::repo::store::Manifest { map: crate::ai::character::ELITE_MAP.into(), ..Default::default() };
+    repo.write_manifest(&manifest).unwrap();
 }
 
 /// [`court`] with the stage-one kit built on it (red home): the whole map

@@ -215,9 +215,13 @@ mod tests {
     fn a_full_stream_drops_bits_but_the_position_moves() {
         let mut w = Stream::writer(1);
         w.write_bits(0xffff, 16);
-        assert_eq!((w.bytes(), w.pos, w.overrun()), (&[0xff][..], 16, false));
+        assert_eq!((w.bytes(), w.pos, w.overrun()), (&[0xff][..], 16, true));
         w.write_bit(true);
-        assert!(w.overrun());
+        assert_eq!((w.bytes(), w.pos, w.overrun()), (&[0xff][..], 17, true));
+        // A stream filled to its last bit is not past the end.
+        let mut exact = Stream::writer(1);
+        exact.write_bits(0xff, 8);
+        assert_eq!((exact.pos, exact.overrun()), (8, false));
         let mut r = Stream::reader(&[0xff]);
         assert_eq!(r.read_bits(12), 0xff);
         assert_eq!(r.pos, 12);

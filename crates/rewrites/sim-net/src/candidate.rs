@@ -182,7 +182,8 @@ pub fn msvc_qsort<T, F: FnMut(&T, &T) -> i32>(v: &mut [T], mut cmp: F) {
                     }
                 }
             }
-            if higuy - lo >= hi - loguy {
+            // Pointer differences in the C: signed, and `loguy` may sit past `hi`.
+            if higuy as isize - lo as isize >= hi as isize - loguy as isize {
                 if lo < higuy {
                     stack.push((lo, higuy));
                 }
