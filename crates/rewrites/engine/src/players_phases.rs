@@ -7,7 +7,10 @@
 //! Rust: the selection map `0x16896f` ([`selection`]), the block refresh
 //! `0x1682bf` ([`refresh`]), the slot id `0xcbd50` ([`slot_id`]), the slot
 //! clear `0x168311` ([`slot::clear`]) and the slot refresh `0x167e86`
-//! ([`slot::refresh`]); the finish `0x166d75` is [`finish::run`]. Phase 1 (`players_before` `0x14d3a0`) and
+//! ([`slot::refresh`]); the finish `0x166d75` is [`finish::run`], over the
+//! small leaves of [`leaves`]. The phase is a `World` row ([`row::ROW`]): its
+//! Rust runs on a [`Host`], [`row::Gx`], whose guest calls are the row's
+//! declared callouts; a leaf run alone is on [`Cx`]. Phase 1 (`players_before` `0x14d3a0`) and
 //! phase 18 (`players_after` `0x14d8b0`) are systems in `sim-players`
 //! (`sim_players::system`), the `World` rows of `engine::players_seam`.
 //!
@@ -24,12 +27,40 @@
 //! | 5 | slots 0 and 1: the id `cbd50` gives for the unit's `(i8) +0x212+slot` (-1 for -1, else the unit object's word `+0x218 + 4 * slot byte`); `!= F+0x10+0x1010*slot`: refresh the slot | [`slot::refresh`] |
 //! | 6 | the user's last step, `166d75(user)` | [`finish::run`] |
 
-use guest_layout::entry::{Cx, EntryError};
+use guest_layout::entry::{Cx, EntryError, GuestCall, Regs};
 use guest_layout::memory::{GuestMemory, MemFault};
+
+/// What the first-person phase's Rust runs on: guest memory (the seats' own
+/// state, until the seats' store holds it), the entry stack and guest calls.
+/// [`Cx`] is the host of the differential tests that run a leaf alone; the
+/// row runs on [`Gx`], whose calls are the row's declared callouts.
+pub trait Host: Sync {
+    fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T;
+    fn write<T>(&self, f: impl FnOnce(&mut dyn GuestMemory) -> T) -> T;
+    /// The stack pointer at the entry, the return address's.
+    fn esp(&self) -> u32;
+    fn call(&self, call: GuestCall) -> impl std::future::Future<Output = Result<Regs, EntryError>> + Send;
+}
+
+impl Host for Cx {
+    fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T {
+        Cx::read(self, f)
+    }
+    fn write<T>(&self, f: impl FnOnce(&mut dyn GuestMemory) -> T) -> T {
+        Cx::write(self, f)
+    }
+    fn esp(&self) -> u32 {
+        self.entry().esp
+    }
+    fn call(&self, call: GuestCall) -> impl std::future::Future<Output = Result<Regs, EntryError>> + Send {
+        Cx::call(self, call)
+    }
+}
 
 pub mod finish;
 pub mod hud;
 pub mod leaves;
+pub mod row;
 pub mod slot;
 
 /// Phase 26's guest entry (the table's name for the row).
@@ -115,7 +146,7 @@ pub fn slot_id(m: &dyn GuestMemory, unit: u32, byte: u8) -> Result<u32, MemFault
 }
 
 /// `0x1682bf`: the block's refresh to `unit` and `found` for `user`.
-pub async fn refresh(cx: &Cx, below: u32, unit: u32, user: u32, found: u32) -> Result<(), EntryError> {
+pub async fn refresh(cx: &impl Host, below: u32, unit: u32, user: u32, found: u32) -> Result<(), EntryError> {
     let block = cx.read(|m| m.u32(BLOCK))?.wrapping_add(user * USER_SIZE);
     if cx.read(|m| m.u32(block.wrapping_add(4)))? == unit {
         return Ok(());
@@ -136,7 +167,7 @@ pub async fn refresh(cx: &Cx, below: u32, unit: u32, user: u32, found: u32) -> R
 }
 
 /// The phase. `reserve` is the stack the driver keeps below its entry.
-pub async fn first_person(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
+pub async fn first_person(cx: &impl Host, reserve: u32) -> Result<(), EntryError> {
     let below = reserve.wrapping_add(FRAME);
     for user in 0..USERS {
         let block = cx.read(|m| m.u32(BLOCK))?.wrapping_add(user * USER_SIZE);

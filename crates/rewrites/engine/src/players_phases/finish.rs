@@ -44,12 +44,12 @@
 //! `st(0)` ([`Regs::st0`]); `fmod` takes both operands on the x87 stack
 //! ([`GuestCall::st`]).
 
-use guest_layout::entry::{Cx, EntryError, GuestCall, Regs, f80_from_f32};
+use guest_layout::entry::{EntryError, GuestCall, Regs, f80_from_f32};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use x87::abi::arith_op;
 
-use super::leaves;
+use super::{Host, leaves};
 use super::slot::{self, BIND, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
 use crate::light_constants::{Error, Sse, X87};
@@ -163,25 +163,25 @@ fn tag_data(m: &dyn GuestMemory, weapon: u32) -> Result<u32, MemFault> {
     m.u32(m.u32(TAGS)?.wrapping_add(tag << 4).wrapping_add(8))
 }
 
-fn word(cx: &Cx, at: u32) -> Result<u32, MemFault> {
+fn word(cx: &impl Host, at: u32) -> Result<u32, MemFault> {
     cx.read(|m| m.u32(at))
 }
 
-fn half(cx: &Cx, at: u32) -> Result<u16, MemFault> {
+fn half(cx: &impl Host, at: u32) -> Result<u16, MemFault> {
     cx.read(|m| m.u16(at))
 }
 
-fn put(cx: &Cx, at: u32, v: u32) -> Result<(), MemFault> {
+fn put(cx: &impl Host, at: u32, v: u32) -> Result<(), MemFault> {
     cx.write(|m| m.set_u32(at, v))
 }
 
-fn put_half(cx: &Cx, at: u32, v: u16) -> Result<(), MemFault> {
+fn put_half(cx: &impl Host, at: u32, v: u16) -> Result<(), MemFault> {
     cx.write(|m| m.set_u16(at, v))
 }
 
 /// The finish for `user`. `below` is the stack the caller keeps below its
 /// entry; the finish's frame lies under it.
-pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
+pub async fn run(cx: &impl Host, below: u32, user: u32) -> Result<(), EntryError> {
     let inner = below.wrapping_add(FRAME);
     let mut sse = Sse { mxcsr: MXCSR };
     let b = word(cx, BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE));
@@ -210,7 +210,7 @@ pub async fn run(cx: &Cx, below: u32, user: u32) -> Result<(), EntryError> {
     }
     let [accel_a, speed_a, accel_b, speed_b] = bounds;
     // `[ebp-10h]` holds the third bound until `1cc260` writes it.
-    let out = cx.entry().esp.wrapping_sub(below).wrapping_sub(LOOKUP_OUT);
+    let out = cx.esp().wrapping_sub(below).wrapping_sub(LOOKUP_OUT);
     put(cx, out, accel_b)?;
 
     // Step 3: the four axes.
@@ -323,7 +323,7 @@ struct Slot {
 }
 
 /// Step 6, `0x167102..0x1675ad`.
-async fn weapon_slot(cx: &Cx, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), EntryError> {
+async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Result<(), EntryError> {
     let call = |target: u32| GuestCall::new(target).reserve(inner);
     let Slot {
         user,

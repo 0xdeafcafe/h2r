@@ -21,10 +21,10 @@
 //! [`reset_channel`]; `1dd490` is [`find_flagged`]; `166561` is [`seat_id`];
 //! `16840e` is [`slot_end`].
 
-use guest_layout::entry::{Cx, EntryError, GuestCall};
+use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
-use super::{object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
+use super::{Host, object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
 /// The session pointer; `+0x138` counts the selection table, `+0x13c` is it.
 pub const SESSION: u32 = 0x004e_034c;
@@ -84,7 +84,7 @@ pub fn clear(m: &mut dyn GuestMemory, user: u32, slot: u32, on: u8) -> Result<()
 
 /// `0x16834a`: the slot's state to `new`, leaving the old one and entering
 /// the new, each through its own state event.
-pub async fn set_state(cx: &Cx, below: u32, user: u32, slot: u32, new: u32) -> Result<(), EntryError> {
+pub async fn set_state(cx: &impl Host, below: u32, user: u32, slot: u32, new: u32) -> Result<(), EntryError> {
     let at = cx.read(|m| slot_at(m, user, slot))?;
     let old = cx.read(|m| m.u32(at.wrapping_add(4)))?;
     if old == new {
@@ -154,7 +154,7 @@ pub fn unselect(mode: u32, selected: u32) -> u32 {
 
 /// `0x166561(user)`: the seat's id word, `0x0400054b` when the block's unit
 /// passes the unit test, else `0x030000d9`.
-pub fn seat_id(cx: &Cx, user: u32) -> Result<u32, EntryError> {
+pub fn seat_id(cx: &impl Host, user: u32) -> Result<u32, EntryError> {
     let unit = cx.read(|m| m.u32(m.u32(BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE)).wrapping_add(4)))?;
     if unit == NONE {
         return Ok(0x0300_00d9);
@@ -166,7 +166,7 @@ pub fn seat_id(cx: &Cx, user: u32) -> Result<u32, EntryError> {
 /// `0x16840e(user, slot)`: the slot's last step. A slot with a weapon runs
 /// the weapon tag's event (`+0x2b8`); the slot's counter at `S+0xf0` is
 /// `0x1e`.
-pub async fn slot_end(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
+pub async fn slot_end(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
     let at = cx.read(|m| slot_at(m, user, slot))?;
     let state = cx.read(|m| m.u32(at.wrapping_add(4)))?;
     if state != NONE {
@@ -180,9 +180,9 @@ pub async fn slot_end(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), E
 
 /// `0x167e86(user, slot)`. `below` is the stack the caller keeps below its
 /// entry.
-pub async fn refresh(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
+pub async fn refresh(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
     // The three words the track lookups write their answers to.
-    let cells = cx.entry().esp.wrapping_sub(below).wrapping_sub(0x10);
+    let cells = cx.esp().wrapping_sub(below).wrapping_sub(0x10);
     let below = below.wrapping_add(FRAME);
     build(cx, below, cells, user, slot).await?;
     slot_end(cx, below, user, slot).await
@@ -190,7 +190,7 @@ pub async fn refresh(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), En
 }
 
 /// Steps 1 to 7: every early return of the guest is a return from here.
-async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<(), EntryError> {
+async fn build(cx: &impl Host, below: u32, cells: u32, user: u32, slot: u32) -> Result<(), EntryError> {
     let call = |target: u32| GuestCall::new(target).reserve(below);
     let r32 = |a: u32| cx.read(|m| m.u32(a));
     let session = r32(SESSION)?;

@@ -431,10 +431,11 @@ mod tests {
         g
     }
 
-    /// The globals the seats' `World` rows read (the screen shake, the HUD
+    /// The globals the seats' `World` rows read (first person, the screen shake, the HUD
     /// and the countdown requests run in Rust even in the lifted form): no
     /// hold, no countdown, every user mapped at 4 ticks a second with the
-    /// fade scale 1, the HUD's gate off and no request pending. `zero` is a
+    /// fade scale 1, the HUD's gate off, no request pending and no unit for
+    /// first person. `zero` is a
     /// zeroed block of at least `0x3000` bytes.
     fn seats_globals(g: &mut FakeGuest, zero: u32) {
         use engine::tick_phases::screen_shake as shake;
@@ -446,6 +447,18 @@ mod tests {
         // The HUD's user states and the overlays' gate record.
         let hud = engine::players_phases::hud::STATES;
         g.put_u32(hud, zero + 0x400).put_u32(engine::players_phases::hud::OVERLAY_GATE, zero + 0x800);
+        // First person: every user (mapped above, to player 0) holds the unit its
+        // player holds, none (`-1`), with the selection it maps to: nothing is
+        // refreshed and no slot is read.
+        let (blocks, header, player) = (0x0070_0000, zero + 0x2a00, zero + 0x2c00);
+        g.map(blocks, 0x9000);
+        g.put_u32(engine::players_phases::BLOCK, blocks);
+        for user in 0..4 {
+            let at = blocks + user * engine::players_phases::USER_SIZE;
+            g.put_u32(at + 4, u32::MAX);
+        }
+        g.put_u32(engine::players_phases::PLAYERS, header).put_u32(header + 0x44, player);
+        g.put_u32(player + engine::players_phases::UNIT, u32::MAX);
     }
 
     /// One tick over a fake guest with a fresh ledger. The record's before
@@ -503,9 +516,10 @@ mod tests {
         // prologue and the co-op walk, as callouts, before the first guest row.
         want.extend(PLAYERS_CALLOUTS);
         want.extend(called().iter().map(|p| p.entry));
-        // The seats' `World` rows come after the last guest row (first
-        // person); the HUD's four callees are its callouts.
-        assert_eq!(called().last().map(|p| p.name), Some("first_person"));
+        // The seats' `World` rows come after the last guest row (the game
+        // save's update); first person calls nothing with no mapped user, and
+        // the HUD's four callees are its callouts.
+        assert_eq!(called().last().map(|p| p.name), Some("game_save_update"));
         want.extend(hud_callouts());
         want.push(sim_tick::RECORD_AFTER);
         assert_eq!(targets, want);

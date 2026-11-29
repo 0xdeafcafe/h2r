@@ -128,6 +128,27 @@ fn the_selection_maps_only_in_mode_two() {
     assert_eq!([selection(1, 0), selection(1, 1)], [0, 1]);
 }
 
+/// The row runs the phase through its declared callouts: the calls are the
+/// plain host's, and each is one the row declares.
+#[test]
+fn the_row_makes_the_phases_calls_as_declared_callouts() {
+    let f = |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            row::run_alone(&cx).await?;
+            Ok(Ret::new(0, 0))
+        })
+    };
+    let run = entry::testing::run(&f, guest(), Regs { esp: STACK, ..Default::default() }, answer);
+    assert!(run.result.is_ok(), "{:?}", run.result);
+    let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
+    assert!(!targets.is_empty());
+    for t in &targets {
+        assert!(row::CALLEES.iter().any(|d| d.entry == *t), "{t:#x} is not declared");
+    }
+    let plain: Vec<u32> = tick(guest()).calls.iter().map(|c| c.target).collect();
+    assert_eq!(targets, plain);
+}
+
 #[test]
 fn a_slot_id_reads_the_units_word_table() {
     let g = guest();

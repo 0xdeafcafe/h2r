@@ -119,6 +119,13 @@ impl Callouts<'_> {
         self.cx.entry().esp.wrapping_sub(RECORD_SIZE)
     }
 
+    /// The stack pointer at the row's entry (`record` is `RECORD_SIZE`
+    /// above it): a body that keeps its out-pointers on the guest stack
+    /// below the reserve of its calls addresses them from it.
+    pub fn entry_esp(&self) -> u32 {
+        self.cx.entry().esp
+    }
+
     /// A read of guest memory the World does not hold: the state a callee's
     /// registers name (a tag's data, a record the render step owns). The
     /// row's declared callees are still the only way it writes the guest.
@@ -431,7 +438,7 @@ pub const SYSTEMS: &[System] = &[
     world(0x0013_c680, "time_clock_13c680", NONE, set(&[S::Game]), crate::game_seam::rows::CLOCK),
     // The first-person block's per-user refresh, crate::players_phases. The
     // block is still in the players store, so the row writes it too.
-    rust(0x0016_5dc1, "first_person", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats])),
+    world(0x0016_5dc1, "first_person", set(&[S::Objects, S::Players]), set(&[S::Players, S::Seats]), crate::players_phases::row::ROW),
     // The screen shake, a World row (crate::tick_phases::screen_shake): no
     // callee; it reads the user map and the game time, and writes the
     // seats' screen records.
@@ -1118,10 +1125,6 @@ pub async fn run_table(
                 cx.write(|m| rows.seam.before(phase, m))?;
                 let guest = !bodies.runs(phase)
                     || match phase.entry {
-                        crate::players_phases::FIRST_PERSON => {
-                            crate::players_phases::first_person(&cx, GUEST_RESERVE).await?;
-                            false
-                        }
                         crate::ai_update::ENTRY => {
                             crate::ai_update::run(&cx, GUEST_RESERVE).await?;
                             false
