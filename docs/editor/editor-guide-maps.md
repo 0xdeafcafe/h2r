@@ -43,7 +43,11 @@ its file names.
   placement. Hover a toolbar icon to see its action and shortcut:
   **Move (W)**, **Rotate (E)**, **Scale (R)** and **Local/World (X)**.
   Grid and angle snapping each have a toggle and a step dropdown.
-  The camera controls frame the map or selection and set fly speed.
+  **Place** picks what the next click on the level adds (a spawn point,
+  a netgame flag, a weapon, a vehicle and so on), **Draw trigger
+  volume** draws a box, then **Delete**, **Duplicate** and **Show**
+  (what the viewport draws). The camera controls frame the map or
+  selection and set fly speed.
 - **Inspector**: the selected object's fields, grouped under Transform,
   Object, Spawn and Settings: where it is (x, y, z), which way it faces
   (yaw, pitch and roll in degrees), which item or object it is (a list
@@ -227,7 +231,12 @@ The window title has the same mark.
 - **Add new**: right-click a group's name (or an entry) and choose **Add
   new at the camera focus**, or **Place new with the mouse** (**Place a
   copy with the mouse** on an entry), then click the level where it
-  should go. Esc cancels.
+  should go. The toolbar's **Place** list does the same for a new spawn
+  point, netgame flag or object. Esc cancels.
+- **Draw a trigger volume**: click **Draw trigger volume** on the
+  toolbar, then drag on the level from one corner to the other (a
+  click makes a small square). The new volume is selected: use **Scale
+  (R)** to resize it.
 - **Edit many at once**: with several entries selected, the inspector
   shows the fields they all have. A field marked `*` differs between
   them; changing it (or one of its x, y, z, or one flag) changes it on
@@ -329,6 +338,15 @@ started. Launching needs the disc and `h2`. Running the editor from a checkout w
 `cargo run`, build `h2` beside it with `cargo build --release -p cli --bin
 h2`; otherwise install it (`~/.cargo/bin/h2`) or set the path under
 **Advanced** in the Game tab.
+
+The game the editor starts plays inside the editor's window: its
+**Game** tab moves beside the **Viewport** and comes to the front. It
+stays where you dock it. With the **Free** or **Editor** camera, the
+viewport's toolbar sits over the game's picture and works there as in
+the viewport: select, the gizmo, **Place**, **Draw trigger volume**,
+**Delete**, **Duplicate** and **Show**. The edits reach the game at
+once. While you are playing in the panel (the mouse and keys are the
+game's), the toolbar is off; Esc gives them back.
 
 While the game runs, the editor stays paired with it:
 

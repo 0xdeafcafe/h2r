@@ -11,7 +11,10 @@ pub(crate) mod mirror;
 pub(crate) mod nav;
 pub(crate) mod playtest;
 pub(crate) mod sculpt;
+pub(crate) mod tools;
 mod paint;
+
+pub use tools::{Pointer, Press};
 
 use std::collections::BTreeSet;
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
@@ -278,6 +281,11 @@ pub struct ViewportView {
     /// The next left click places this ground label there, facing the way
     /// the camera looks (the AI and objectives group).
     pub placing_label: Option<scenario_edit::LabelKind>,
+    /// The next left drag on the level draws a trigger volume
+    /// ([`tools::drawn_volume`]).
+    pub drawing_volume: bool,
+    /// The drawn volume's first corner, and the surface it was pressed on.
+    volume_from: Option<(GizmoSurface, [f32; 3])>,
     hovered: bool,
     /// The handles on the selected flag's area.
     area: area::AreaHandles,
@@ -323,6 +331,8 @@ impl ViewportView {
             panning: false,
             placing: None,
             placing_label: None,
+            drawing_volume: false,
+            volume_from: None,
             hovered: false,
             area: Default::default(),
             sculpt: Default::default(),
@@ -579,98 +589,73 @@ impl ViewportView {
             .update_shared(app.session.camera_mut(), &input, app.pairing.camera.mode);
         app.set_fly_speed(self.camera.speed);
 
-        if (self.placing.is_some() || self.placing_label.is_some())
-            && ui.is_key_pressed(Key::Escape)
-        {
-            self.placing = None;
-            self.placing_label = None;
-        }
-        let clicked = hovered
-            && !alt
-            && !over_gizmo
-            && !using_gizmo
-            && ui.is_mouse_clicked(MouseButton::Left);
-        // Placing a label: the click puts the flag where the cursor meets
-        // the level, as `scenario.add {block: "label"}` does.
-        if clicked && let Some(kind) = self.placing_label {
-            match app.session.surface_hit_visible(&ray, &app.layers) {
-                Some(at) => {
-                    let at = if self.snap.grid {
-                        snap_to_grid(at, self.snap.grid_step)
-                    } else {
-                        at
-                    };
-                    let (team, phase) = app
-                        .session
-                        .scenario()
-                        .map_or((0, 0), |s| crate::app::ground::next_team_phase(s, kind));
-                    actions.push(Action::PlaceLabelAt {
-                        kind,
-                        at,
-                        facing: app.session.camera().yaw,
-                        team,
-                        phase,
-                    });
-                    self.placing_label = None;
-                }
-                None => app.error("place it on the level: nothing is under the cursor"),
-            }
-            return;
-        }
-        // Placing: the click puts the new entry where the cursor meets the
-        // level.
-        if clicked && let Some((kind, like)) = self.placing {
-            match app.session.surface_hit_visible(&ray, &app.layers) {
-                Some(at) => {
-                    let at = if self.snap.grid {
-                        snap_to_grid(at, self.snap.grid_step)
-                    } else {
-                        at
-                    };
-                    actions.push(Action::PlaceAt(kind, like, at));
-                    self.placing = None;
-                }
-                None => app.error("place it on the level: nothing is under the cursor"),
-            }
-            return;
-        }
+        // The ray under the cursor before the camera moved this frame, as
+        // the cursor's hover above.
+        let pointer = Pointer {
+            camera: *app.session.camera(),
+            ray,
+        };
+        let press = Press {
+            pressed: hovered
+                && !alt
+                && !over_gizmo
+                && !using_gizmo
+                && ui.is_mouse_clicked(MouseButton::Left),
+            released: ui.is_mouse_released(MouseButton::Left),
+            extend: cmd,
+            // Escape releases captured play first (docs/editor/game-view.md,
+            // "Input").
+            cancel: !app.pairing.input.captured() && ui.is_key_pressed(Key::Escape),
+        };
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
         // Double-click focuses what is under the cursor: a live object or a
-        // placement, else the surface.
-        if double {
-            if let Some(point) = select_live_at(app, &ray, &live.linked, false, actions) {
-                let to = camera::focus_point(app.session.camera(), point, 30.0);
-                self.camera.go_to(app.session.camera_mut(), to);
-                return;
-            }
-            match app.session.pick_visible_linked(&ray, &app.layers, &live.linked) {
-                Some(hit) => {
-                    actions.push(Action::Select(Some(hit)));
-                    actions.push(Action::FocusSelected);
-                }
-                None => {
-                    if let Some(volume) = app.session.pick_volume(&ray, &app.layers) {
-                        actions.push(Action::SelectVolume(Some(volume)));
-                        actions.push(Action::FocusSelected);
-                    } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
-                        actions.push(Action::SelectNav(Some(pick)));
-                        actions.push(Action::FocusSelected);
-                    } else if let Some(surface) = app.session.pick_surface(&ray, &app.layers) {
-                        actions.push(Action::SelectSurface(Some(surface)));
-                        actions.push(Action::FocusSelected);
-                    } else if let Some(p) = app.session.surface_hit_visible(&ray, &app.layers) {
-                        let to = camera::focus_point(app.session.camera(), p, 30.0);
-                        self.camera.go_to(app.session.camera_mut(), to);
-                    }
-                }
-            }
+        // placement, else the surface. An armed tool takes the click
+        // instead.
+        if double && !self.tool_armed() {
+            self.focus_at(app, &ray, &live.linked, actions);
             return;
         }
-        // Left click picks; with Ctrl/Cmd it adds to or takes from the
-        // selection.
-        if clicked {
-            pick_click(app, &ray, cmd, &live.linked, actions);
+        // The tools the Game panel's picture shares: place, draw a volume,
+        // or pick (Ctrl/Cmd adds to or takes from the selection).
+        self.tool_input(app, GizmoSurface::Viewport, &pointer, press, &live.linked, actions);
+    }
+
+    /// A double-click at `ray`: select what is under it and bring the
+    /// camera round to it.
+    fn focus_at(
+        &mut self,
+        app: &mut App,
+        ray: &geometry::Ray,
+        linked: &BTreeSet<(BlockKind, usize)>,
+        actions: &mut Vec<Action>,
+    ) {
+        let ray = *ray;
+        if let Some(point) = select_live_at(app, &ray, linked, false, actions) {
+            let to = camera::focus_point(app.session.camera(), point, 30.0);
+            self.camera.go_to(app.session.camera_mut(), to);
+            return;
+        }
+        match app.session.pick_visible_linked(&ray, &app.layers, linked) {
+            Some(hit) => {
+                actions.push(Action::Select(Some(hit)));
+                actions.push(Action::FocusSelected);
+            }
+            None => {
+                if let Some(volume) = app.session.pick_volume(&ray, &app.layers) {
+                    actions.push(Action::SelectVolume(Some(volume)));
+                    actions.push(Action::FocusSelected);
+                } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
+                    actions.push(Action::SelectNav(Some(pick)));
+                    actions.push(Action::FocusSelected);
+                } else if let Some(surface) = app.session.pick_surface(&ray, &app.layers) {
+                    actions.push(Action::SelectSurface(Some(surface)));
+                    actions.push(Action::FocusSelected);
+                } else if let Some(p) = app.session.surface_hit_visible(&ray, &app.layers) {
+                    let to = camera::focus_point(app.session.camera(), p, 30.0);
+                    self.camera.go_to(app.session.camera_mut(), to);
+                }
+            }
         }
     }
 

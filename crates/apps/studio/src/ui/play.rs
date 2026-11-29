@@ -290,8 +290,9 @@ impl PlayUi {
         self.play.request(Request::Step(self.step_ticks as u64));
     }
 
-    /// `viewport` lends the picture its gizmo (docs/editor/game-view.md,
-    /// "Editing in the panel").
+    /// `viewport` lends the picture its tools and gizmo
+    /// (docs/editor/game-view.md, "Editing in the panel"); `hint` is the
+    /// status bar's.
     pub fn window(
         &mut self,
         ui: &Ui,
@@ -299,6 +300,7 @@ impl PlayUi {
         key: &WindowKey,
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
+        hint: &mut Option<String>,
     ) {
         ui.window(key).build(|| {
             let view = self.play.displayed_link(app);
@@ -313,7 +315,7 @@ impl PlayUi {
             if view.paired {
                 theme::section(ui, "Picture");
                 let header = self.picture_header(&view);
-                self.game_view.draw(ui, app, &header, gpu, viewport);
+                self.game_view.draw(ui, app, &header, gpu, viewport, hint);
             }
             if let Some(report) = &app.preview.report {
                 theme::section(ui, "Preview");

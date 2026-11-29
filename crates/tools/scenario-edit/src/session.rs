@@ -604,6 +604,15 @@ impl Session {
     pub fn source(&self) -> Option<&MapSource> {
         self.doc.as_ref().map(|d| &d.source)
     }
+    /// Give the open map a level to hit, for tests of tools that act
+    /// where the cursor meets the level: the invented map has no BSP.
+    #[doc(hidden)]
+    pub fn set_world_for_tests(&mut self, tris: Vec<Tri>) {
+        if let Some(d) = self.doc.as_mut() {
+            d.world = tris;
+        }
+    }
+
     /// The structure BSP's triangles, and how many sections failed to load.
     pub fn world(&self) -> (&[Tri], usize) {
         match (&self.doc, &self.reference) {
