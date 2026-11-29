@@ -9,7 +9,8 @@ import type { City } from "./city";
 import { MenuMusic } from "./MenuMusic";
 import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
-import { check } from "./report";
+import { canBoot, check } from "./report";
+import { Loading } from "./Loading";
 import { Report } from "./DiscReport";
 import { canRemember, forget, last, lastScore, forgetScore, keepScore, type MenuScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
 
@@ -28,6 +29,7 @@ export function Home() {
   const [started, setStarted] = createSignal(false);
   const [opened, setOpened] = createSignal<Opened | null>(null);
   const [report, setReport] = createSignal(false);
+  const [loading, setLoading] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
   const [prog, setProg] = createSignal<Progress | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
@@ -119,9 +121,9 @@ export function Home() {
     const o = opened();
     if (!o) return before();
     return [
-      { label: "Play", hint: "Starts the game once the browser build can run it", disabled: true, go: () => {} },
+      { label: "Play", hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => setLoading(true) },
       { label: "Browse tags", hint: `${o.report.maps.length} maps on this disc`, go: () => setReport(true) },
-      { label: "Open another disc", hint: "Pick a different image or folder", go: () => { setOpened(null); nav.setSel(0); } },
+      { label: "Open another disc", hint: "Pick a different image or folder", go: () => { setOpened(null); setLoading(false); nav.setSel(0); } },
     ];
   };
   const nav = listNav({
@@ -129,7 +131,7 @@ export function Home() {
     pick: (i) => items()[i]?.go(),
     back: () => { if (opened()) setOpened(null); else setStarted(false); nav.setSel(0); },
     startSelects: () => !started(),
-    paused: () => busy() !== null || report(),
+    paused: () => busy() !== null || report() || (loading() && !!opened()),
   });
 
   const pct = () => {
@@ -172,7 +174,7 @@ export function Home() {
       <canvas ref={canvas} class="land-city" classList={{ ready: cityReady() }} aria-hidden="true" />
       <div class="land-shade" aria-hidden="true" />
       <div class="land-signal" aria-hidden="true"><i /><i /><i /><i /><i /></div>
-      <Show when={!report()}>
+      <Show when={!report() && !(loading() && opened())}>
         <nav class="land-menu" aria-label="Main menu">
           <header class="land-head">
             <h1 class="land-mark">h2r</h1>
@@ -223,8 +225,11 @@ export function Home() {
       <Show when={report() && opened()}>
         {(o) => <div class="land-report"><Report opened={o()} onBack={() => setReport(false)} /></div>}
       </Show>
+      <Show when={loading() && opened()}>
+        {(o) => <div class="land-report"><Loading opened={o()} onBack={() => setLoading(false)} /></div>}
+      </Show>
       <footer class="land-foot">
-        <Show when={!report()}>
+        <Show when={!report() && !(loading() && opened())}>
           <span class="land-location">{place() ? `${place()}, Amsterdam` : "Amsterdam"}</span>
         </Show>
         <MenuMusic disc={opened()} score={score()} started={started()} remember={rememberScore} busy={busy() !== null} open={files => void take(files, "Reading the menu music")} />
