@@ -2,6 +2,7 @@
 use std::f32::consts::TAU;
 
 use crate::area::{Area, Shape};
+use crate::form::RIM;
 use crate::look::{self, WALL_HIGH, WALL_LOW};
 use crate::mesh::{Line, Mesh, Tri, Vec3};
 use crate::{FILL_ALPHA, LINE_ALPHA};
@@ -264,6 +265,24 @@ pub fn wall(mesh: &mut Mesh, area: &Area, colour: [f32; 3]) {
     );
 }
 
+/// Full edit boundary around a capture or plant plate. Its play rim already draws the
+/// interval from the floor to the rim top on a prism's sides.
+pub fn plate_boundary(mesh: &mut Mesh, area: &Area, colour: [f32; 3]) {
+    let outline = area.outline();
+    if let Shape::Sphere(radius) = area.shape {
+        sphere_wall(mesh, &outline, radius, colour);
+    } else {
+        prism_wall(
+            mesh,
+            &outline,
+            [-area.below, area.above],
+            post_step(area),
+            colour,
+            Some([crate::LIFT, crate::LIFT + RIM]),
+        );
+    }
+}
+
 /// Latitude bands fade towards both poles. Their shared equator marks the true radius.
 pub fn sphere_wall(mesh: &mut Mesh, equator: &[[f32; 2]], radius: f32, [r, g, b]: [f32; 3]) {
     let middle = level(equator, 0.0);
@@ -308,26 +327,52 @@ pub fn wall_of(
     step: usize,
     colour: [f32; 3],
 ) {
-    let (bottom, top) = (level(outline, low), level(outline, high));
+    prism_wall(mesh, outline, [low, high], step, colour, None);
+}
+
+fn prism_wall(
+    mesh: &mut Mesh,
+    outline: &[[f32; 2]],
+    [low, high]: [f32; 2],
+    step: usize,
+    colour: [f32; 3],
+    play_rim: Option<[f32; 2]>,
+) {
     let [r, g, b] = colour;
-    path(mesh, &bottom, true, colour);
-    let faint = [r, g, b, LINE_ALPHA / 3.0];
-    let k = outline.len();
-    for i in 0..k {
-        mesh.lines.push(Line {
-            a: top[i],
-            b: top[(i + 1) % k],
-            colour: faint,
-        });
+    for (z, alpha) in [(low, LINE_ALPHA), (high, LINE_ALPHA / 3.0)] {
+        if play_rim.is_some_and(|rim| rim.contains(&z)) {
+            continue;
+        }
+        let points = level(outline, z);
+        for (&a, &b) in points.iter().zip(points.iter().cycle().skip(1)) {
+            mesh.lines.push(Line {
+                a,
+                b,
+                colour: [r, g, b, alpha],
+            });
+        }
     }
-    for i in (0..k).step_by(step.max(1)) {
-        mesh.lines.push(Line {
-            a: bottom[i],
-            b: top[i],
-            colour: [r, g, b, look::WALL_POST_ALPHA],
-        });
+    // Split the surface and the vertical seams at the shared scoring rim. Preserve
+    // the full wall's fade across the gap, including for zones lower than the rim.
+    let [rim_low, rim_high] = play_rim.unwrap_or([high, high]);
+    let alpha = |z: f32| {
+        let t = (z - low) / (high - low);
+        (1.0 - t) * WALL_LOW + t * WALL_HIGH
+    };
+    for [from, to] in [[low, high.min(rim_low)], [low.max(rim_high), high]] {
+        if to <= from {
+            continue;
+        }
+        let (bottom, top) = (level(outline, from), level(outline, to));
+        for i in (0..outline.len()).step_by(step.max(1)) {
+            mesh.lines.push(Line {
+                a: bottom[i],
+                b: top[i],
+                colour: [r, g, b, look::WALL_POST_ALPHA],
+            });
+        }
+        ribbon(mesh, &bottom, &top, colour, alpha(from), alpha(to));
     }
-    ribbon(mesh, &bottom, &top, colour, WALL_LOW, WALL_HIGH);
 }
 
 /// An arrow of three lines: the shaft from `from` to `to` and two wings

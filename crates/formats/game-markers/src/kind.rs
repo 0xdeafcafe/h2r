@@ -585,6 +585,9 @@ impl Kind {
             }
             Kind::FlagReturn(area) => {
                 b.put(Part::Body, true, |m, c| capture_plate(m, area, c));
+                b.put(Part::Boundary, false, |m, c| {
+                    shapes::plate_boundary(m, area, c)
+                });
             }
             Kind::BombSpawn => {
                 b.pad(PAD, true);
@@ -594,6 +597,9 @@ impl Kind {
             }
             Kind::BombGoal(area) | Kind::Goal(area) => {
                 b.put(Part::Body, true, |m, c| plant_zone(m, area, c));
+                b.put(Part::Boundary, false, |m, c| {
+                    shapes::plate_boundary(m, area, c)
+                });
             }
             Kind::BallSpawn => {
                 b.pad(PAD, true);

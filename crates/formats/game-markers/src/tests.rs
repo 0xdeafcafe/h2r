@@ -23,7 +23,7 @@ fn every_kind_has_its_lines_faces_and_bounds() {
     // The samples include a round and a four-corner zone, each with three grid lines
     // per axis in the edit form. The same footprint stays clear in play.
     let hill = ([-1.0, -1.0, -0.5], [1.0, 1.0, 1.5]);
-    let plate = ([-0.5, -0.5, LIFT], [0.5, 0.5, 1.0]);
+    let plate = ([-0.5, -0.5, -0.1], [0.5, 0.5, 1.0]);
     let cube = ([-1.0; 3], [1.0; 3]);
     let pad = |r: f32| ([-r, -r, LIFT], [r, r, 1.0]);
     #[rustfmt::skip]
@@ -31,9 +31,9 @@ fn every_kind_has_its_lines_faces_and_bounds() {
         ("spawn", 37, 64, ([-0.35, -0.35, LIFT], [0.70, 0.35, 1.0]), 0, 0),
         ("spawn", 69, 64, ([-0.35, -0.35, LIFT], [0.70, 0.35, 1.0]), 0, 0),
         ("flag_stand", 38, 65, pad(0.3), 33, 0),
-        ("flag_return", 111, 64, plate, 104, 64),
+        ("flag_return", 191, 192, plate, 104, 64),
         ("bomb_spawn", 45, 72, pad(0.3), 32, 0),
-        ("bomb_goal", 145, 64, plate, 138, 64),
+        ("bomb_goal", 225, 192, plate, 138, 64),
         ("ball_spawn", 69, 64, pad(0.3), 32, 0),
         ("hill", 119, 64, hill, 72, 64),
         ("territory", 111, 64, hill, 73, 64),
@@ -52,7 +52,7 @@ fn every_kind_has_its_lines_faces_and_bounds() {
         ("ff_base", 38, 3, pad(0.6), 0, 0),
         ("ff_cover", 41, 2, ([-0.25, -0.3, LIFT], [0.6, 0.3, 1.0]), 0, 0),
         ("siege_site", 111, 64, hill, 73, 64),
-        ("siege_goal", 145, 64, plate, 138, 64),
+        ("siege_goal", 225, 192, plate, 138, 64),
         ("siege_line", 9, 2, ([0.0, -1.0, LIFT], [0.5, 1.0, 1.0]), 0, 0),
     ];
     let samples = Kind::samples();
@@ -614,7 +614,7 @@ fn three_kinds_gain_an_area_with_the_plate_for_a_default() {
         assert_eq!(wide.name(), kind.name());
         let (low, high) = white(&wide).bounds().unwrap();
         assert!(
-            near(low, [-2.0, -2.0, LIFT]) && near(high, [2.0, 2.0, 1.0]),
+            near(low, [-2.0, -2.0, -0.5]) && near(high, [2.0, 2.0, 1.5]),
             "{label}"
         );
     }
@@ -906,4 +906,55 @@ fn the_modelled_weapon_retains_its_team_rim_and_facing_reticle() {
         .filter(|l| l.a[0] > crate::kind::PAD || l.b[0] > crate::kind::PAD);
     assert_eq!(facing.count(), 4);
     assert!(Kind::FlagStand.item_pad(tint).is_empty());
+}
+
+#[test]
+fn scoring_zones_show_their_authored_extent_around_the_play_rim() {
+    let mut box_area = Area::boxed([2.0, 1.5]);
+    box_area.below = 0.7;
+    box_area.above = 3.0;
+    for label in ["ctf_flag_return", "assault_bomb_return", "siege_goal"] {
+        for area in [box_area.clone(), Area::sphere(2.0)] {
+            let kind = Kind::of_label(label).unwrap().with_area(area.clone());
+            let play = kind.mesh_in(Form::Play, [1.0; 3]);
+            let extra = kind.edit_only([1.0; 3]);
+            assert!(kind.parts(Form::Edit).has(Part::Boundary));
+            assert!(!kind.parts(Form::Play).has(Part::Boundary));
+            let (min, max) = play.bounds().unwrap();
+            assert_eq!([min[2], max[2]], [LIFT, LIFT + form::RIM]);
+            let (min, max) = extra.bounds().unwrap();
+            match area.shape {
+                Shape::Sphere(r) => {
+                    assert!(near(min, [-r; 3]) && near(max, [r; 3]));
+                    // A spherical wall tapers inward above the scoring ring.
+                    assert!(extra.tris.iter().flat_map(|t| t.points).any(|p| {
+                        p[2] > r * 0.6 && p[2] < r * 0.8 && p[0].hypot(p[1]) < r * 0.8
+                    }));
+                }
+                Shape::Box { .. } => {
+                    assert_eq!([min[2], max[2]], [-area.below, area.above]);
+                    // Additional faces meet the rim at its edges; none crosses its skin.
+                    assert!(!extra.tris.is_empty());
+                    assert!(
+                        extra
+                            .tris
+                            .iter()
+                            .all(|t| t.points.iter().all(|p| p[2] <= LIFT)
+                                || t.points.iter().all(|p| p[2] >= LIFT + form::RIM))
+                    );
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    // If the zone finishes flush with the plate, the play rim owns that top edge.
+    box_area.above = LIFT + form::RIM;
+    let extra = Kind::FlagReturn(box_area).edit_only([1.0; 3]);
+    assert!(
+        extra
+            .lines
+            .iter()
+            .all(|l| l.a[2] != LIFT + form::RIM || l.b[2] != LIFT + form::RIM)
+    );
 }

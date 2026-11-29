@@ -83,7 +83,7 @@ its plate facing the marker's front
   as Halo 3's hill is a ring of light a player walks through (**C**);
   gametype-marker-forms.md, "Boundaries".
 - **An item spawner** in a drawer that has the item's model draws that
-  model over the pad as the hologram and leaves the outline out. The
+  model over the pad. The
   outline is for a drawer with no model: a render with no map, a
   spawner whose tag did not load.
 - **`Kind::of_label`** names the marker of a label's text, the flag
@@ -91,7 +91,8 @@ its plate facing the marker's front
   one marker: a hill's only flag is a `Hill` with its area, and three or
   more corners together are one `Hill` with the area `Area::of_corners`
   gives, drawn at the centre it gives.
-- **Grid.** The edit form clips square cells to the zone footprint. The grid sits
+- **Grid.** Capture and plant zones show their full scoring boundary in edit.
+  The edit form clips square cells to the zone footprint. The grid sits
   at the authored floor for areas, at the bottom of a trigger volume and at the
   equator of a sphere. `look::grid_step` bounds cell density for large volumes.
 - **Drawing.** The marker dimensions and colours live in

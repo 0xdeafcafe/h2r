@@ -75,9 +75,9 @@ marker scales.
 | `Spawn(Respawn)` | a figure inside a turning arrow | rim, player biped in Forge, facing chevrons, post and plate | none |
 | `Spawn(Start)` | a figure standing on a bar | the same, the pad a double ring | none |
 | `FlagStand` | a pennant | pad, pole and pennant, post and plate | the pad's ring and a short stub of the pole |
-| `FlagReturn(Area)` | a pennant over an arrow down | the capture plate, post and plate | **the capture plate**: the area's ring on the floor, an inner ring at half its radius, and a rim a tenth of a unit high |
+| `FlagReturn(Area)` | a pennant over an arrow down | capture plate inside the full zone boundary, grid, post and plate | **the capture plate**: the area's ring on the floor, an inner ring at half its radius, and a rim a tenth of a unit high |
 | `BombSpawn` | a ball with a fuse | pad and diamond, post and plate | the pad's ring |
-| `BombGoal(Area)` | a target | the plant zone, post and plate | **the plant zone**: two target rings and a cross inside the area's ring, with the same low rim |
+| `BombGoal(Area)` | a target | plant target inside the full zone boundary, grid, post and plate | **the plant zone**: two target rings and a cross inside the area's ring, with the same low rim |
 | `BallSpawn` | a ball | pad and ball of three rings, post and plate | the pad's ring |
 | `Hill(Area)` | a crown, with the hill's number | the boundary, a centre pip, post and plate | the boundary |
 | `Territory(Area)` | a pennant, with the territory's number | the boundary, post and plate | the boundary, the post and the plate, in the holder's colour |
@@ -89,7 +89,7 @@ marker scales.
 | `Base` | a house | as it is, with post and plate | none |
 | `Cover` | a shield | as it is, with post and plate | none |
 | `Site(Area)` | a pennant in a ring, with the site's number | a territory's edit form in violet | a territory's play form |
-| `Goal(Area)` | a target with a diamond | the plate of a plant zone in violet, post and plate | the plant zone's play form |
+| `Goal(Area)` | a target with a diamond | plant target and full zone boundary in violet, grid, post and plate | the plant zone's play form |
 | `Line` | a banner | as it is, with post and plate | none |
 
 - **Three kinds gain an area.** A flag return, a bomb goal and a siege
@@ -150,8 +150,9 @@ author sees the boundary a player will:
   of a circle.
 
 `shapes::wall_of` draws the same over any outline between two heights;
-the rim of a capture plate and a plant zone is it, from the floor to
-`form::RIM` over the area's outline.
+a capture or plant rim rises `form::RIM` above the floor. The edit form shows
+the whole scoring volume around that rim. For a box, path or cylinder, the wall
+continues from the rim’s edges to the authored lower and upper extents.
 
 A sphere has a ring at its equator and a translucent surface that fades towards
 both poles. Zones in the edit form carry a square grid clipped to their outline.
