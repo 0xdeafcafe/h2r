@@ -541,14 +541,14 @@ mod tests {
     /// out.
     #[test]
     fn the_world_saves_the_players_and_restores_them_into_its_state() {
-        use sim_players::{PlayerRecord, PlayersState};
+        use sim_players::{Player, PlayersState};
 
         let a = Arc::new(Mutex::new(PlayersState::default()));
         let sounds = || Arc::new(Mutex::new(entries::Table::guest()));
         let objects = || Arc::new(Mutex::new(ObjectTable::default()));
         let (first, _) = {
             let mut s = lock_players(&a);
-            (s.alloc(PlayerRecord::default()).unwrap(), s.alloc(PlayerRecord::default()).unwrap())
+            (s.alloc(Player::default()).unwrap(), s.alloc(Player::default()).unwrap())
         };
         lock_players(&a).delete(first).unwrap();
         lock_players(&a).first_person.bytes[4] = 9;
@@ -560,8 +560,8 @@ mod tests {
         assert_eq!(lock_players(&b).encode(), lock_players(&a).encode());
         assert_eq!(world.save(), saved);
         assert_eq!(
-            lock_players(&b).alloc(PlayerRecord::default()),
-            lock_players(&a).alloc(PlayerRecord::default())
+            lock_players(&b).alloc(Player::default()),
+            lock_players(&a).alloc(Player::default())
         );
     }
 

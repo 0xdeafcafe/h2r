@@ -234,7 +234,7 @@ const EVERY: StoreSet = StoreSet::EVERY;
 pub const SYSTEMS: &[System] = &[
     // The spawn scans and the per-player records, sim_players::system::before.
     rust_first(0x0014_d3a0, "players_before", set(&[S::Game, S::Objects]), set(&[S::Players, S::Objects])),
-    // crate::tick_phases::input_random.
+    // crate::tick_phases::input_random; its system is sim_players::input_random.
     rust(0x0013_8db0, "input_random", set(&[S::Input]), set(&[S::Rng])),
     // The AI update, crate::ai_update; its seven systems stay guest.
     rust(0x001c_83c0, "ai", set(&[S::Objects, S::Players, S::Scripts]), set(&[S::Ai, S::Objects])),
