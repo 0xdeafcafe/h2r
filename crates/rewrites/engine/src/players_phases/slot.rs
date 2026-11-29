@@ -21,10 +21,10 @@
 //! [`reset_channel`]; `1dd490` is [`find_flagged`]; `166561` is [`seat_id`];
 //! `16840e` is [`slot_end`].
 
-use guest_layout::entry::{Cx, EntryError, GuestCall};
+use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
-use super::{object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
+use super::{Host, object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
 /// The session pointer; `+0x138` counts the selection table, `+0x13c` is it.
 pub const SESSION: u32 = 0x004e_034c;
@@ -35,8 +35,6 @@ pub const ONE: u32 = 0x0045_dbc0;
 const NONE: u32 = u32::MAX;
 
 pub const REFRESH: u32 = 0x0016_7e86;
-/// The unit test `166561` asks (`eax` the unit, `al` the answer).
-pub const UNIT_TEST: u32 = 0x000c_d660;
 /// The slot channel event (`eax = 0x400000c`; user, slot, 1).
 pub const CHANNEL_EVENT: u32 = 0x0016_6992;
 /// The weapon tag's event at the slot's end (`edi = 0`; the tag's `+0x2b8`).
@@ -45,14 +43,11 @@ pub const TAG_EVENT: u32 = 0x0016_e5e0;
 pub const STATE_EVENT: u32 = 0x0017_76e0;
 /// The animation manager's initialiser, node lookup, transform query, graph, state bind and track lookup.
 pub const MANAGER_INIT: u32 = 0x001c_b0d0;
-pub const NODE_NAME: u32 = 0x001c_bde0;
-pub const TRANSFORM: u32 = 0x001c_bdb0;
-pub const GRAPH: u32 = 0x001c_c2d0;
 pub const BIND: u32 = 0x001c_b520;
 pub const TRACK: u32 = 0x001c_b9d0;
 /// Every function the refresh calls as a guest call.
 pub const GUEST_CALLS: &[u32] = &[
-    UNIT_TEST, CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, GRAPH, BIND, TRACK,
+    CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, BIND, TRACK,
 ];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
@@ -86,7 +81,7 @@ pub fn clear(m: &mut dyn GuestMemory, user: u32, slot: u32, on: u8) -> Result<()
 
 /// `0x16834a`: the slot's state to `new`, leaving the old one and entering
 /// the new, each through its own state event.
-pub async fn set_state(cx: &Cx, below: u32, user: u32, slot: u32, new: u32) -> Result<(), EntryError> {
+pub async fn set_state(cx: &impl Host, below: u32, user: u32, slot: u32, new: u32) -> Result<(), EntryError> {
     let at = cx.read(|m| slot_at(m, user, slot))?;
     let old = cx.read(|m| m.u32(at.wrapping_add(4)))?;
     if old == new {
@@ -156,19 +151,19 @@ pub fn unselect(mode: u32, selected: u32) -> u32 {
 
 /// `0x166561(user)`: the seat's id word, `0x0400054b` when the block's unit
 /// passes the unit test, else `0x030000d9`.
-pub async fn seat_id(cx: &Cx, below: u32, user: u32) -> Result<u32, EntryError> {
+pub fn seat_id(cx: &impl Host, user: u32) -> Result<u32, EntryError> {
     let unit = cx.read(|m| m.u32(m.u32(BLOCK)?.wrapping_add(user.wrapping_mul(USER_SIZE)).wrapping_add(4)))?;
     if unit == NONE {
         return Ok(0x0300_00d9);
     }
-    let passed = cx.call(GuestCall::new(UNIT_TEST).reserve(below).eax(unit)).await?.eax & 0xff != 0;
+    let passed = cx.read(|m| super::leaves::unit_test(m, unit))?;
     Ok(if passed { 0x0400_054b } else { 0x0300_00d9 })
 }
 
 /// `0x16840e(user, slot)`: the slot's last step. A slot with a weapon runs
 /// the weapon tag's event (`+0x2b8`); the slot's counter at `S+0xf0` is
 /// `0x1e`.
-pub async fn slot_end(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
+pub async fn slot_end(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
     let at = cx.read(|m| slot_at(m, user, slot))?;
     let state = cx.read(|m| m.u32(at.wrapping_add(4)))?;
     if state != NONE {
@@ -182,9 +177,9 @@ pub async fn slot_end(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), E
 
 /// `0x167e86(user, slot)`. `below` is the stack the caller keeps below its
 /// entry.
-pub async fn refresh(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
+pub async fn refresh(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
     // The three words the track lookups write their answers to.
-    let cells = cx.entry().esp.wrapping_sub(below).wrapping_sub(0x10);
+    let cells = cx.esp().wrapping_sub(below).wrapping_sub(0x10);
     let below = below.wrapping_add(FRAME);
     build(cx, below, cells, user, slot).await?;
     slot_end(cx, below, user, slot).await
@@ -192,7 +187,7 @@ pub async fn refresh(cx: &Cx, below: u32, user: u32, slot: u32) -> Result<(), En
 }
 
 /// Steps 1 to 7: every early return of the guest is a return from here.
-async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<(), EntryError> {
+async fn build(cx: &impl Host, below: u32, cells: u32, user: u32, slot: u32) -> Result<(), EntryError> {
     let call = |target: u32| GuestCall::new(target).reserve(below);
     let r32 = |a: u32| cx.read(|m| m.u32(a));
     let session = r32(SESSION)?;
@@ -253,17 +248,17 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
     let mgr = s.wrapping_add(8);
     cx.call(call(MANAGER_INIT).edx(NONE).edi(graph_id).esi(mgr).args([0])).await?;
     if slot == 0 {
-        let node = cx.call(call(NODE_NAME).eax(mgr).esi(NODE)).await?.eax;
+        let node = cx.read(|m| super::leaves::node_index(m, mgr, NODE))?;
         cx.write(|m| m.set_u32(ub.wrapping_add(0x2094), node))?;
     }
     // Step 5.
     let transform = r32(e1.wrapping_add(4))?;
     if transform != NONE {
         let args = [transform, s.wrapping_add(0xf8), s.wrapping_add(0x1fc)];
-        if cx.call(call(TRANSFORM).eax(mgr).args(args)).await?.eax & 0xff != 0 {
+        if cx.write(|m| super::leaves::transform(m, mgr, args[0], args[1], args[2]))? {
             cx.write(|m| m.set_u32(s, m.u32(s)? | 4))?;
             if slot != 0 {
-                let graph = cx.call(call(GRAPH).eax(mgr)).await?.eax;
+                let graph = cx.read(|m| super::leaves::graph(m, mgr))?;
                 if (r32(s.wrapping_add(0xf8))? as i32) > 0 {
                     let mut i = 0u32;
                     loop {
@@ -289,14 +284,14 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
     // Step 6.
     let transform = r32(e2.wrapping_add(4))?;
     let args = [transform, s.wrapping_add(0xf4), s.wrapping_add(0xfc)];
-    if cx.call(call(TRANSFORM).eax(mgr).args(args)).await?.eax & 0xff != 0 {
+    if cx.write(|m| super::leaves::transform(m, mgr, args[0], args[1], args[2]))? {
         cx.write(|m| -> Result<(), MemFault> {
             m.set_u32(s, m.u32(s)? | 2)?;
             m.set_u16(s.wrapping_add(0x2fc), 0xffff)?;
             m.set_u16(s.wrapping_add(0x2fe), 0xffff)
         })?;
         if slot != 0 && r32(s.wrapping_add(0xf4))? != 0 {
-            let graph = cx.call(call(GRAPH).eax(mgr)).await?.eax;
+            let graph = cx.read(|m| super::leaves::graph(m, mgr))?;
             let node = r32(s.wrapping_add(0xfc))?;
             if node != NONE {
                 let table = r32(graph.wrapping_add(0x10))?;
@@ -320,7 +315,7 @@ async fn build(cx: &Cx, below: u32, cells: u32, user: u32, slot: u32) -> Result<
     if flags & 2 == 0 || flags & 4 == 0 {
         return Ok(());
     }
-    let seat = seat_id(cx, below, user).await?;
+    let seat = seat_id(cx, user)?;
     set_state(cx, below, user, slot, wid).await?;
     cx.write(|m| -> Result<(), MemFault> {
         m.set_u16(s.wrapping_add(0xec), 0)?;

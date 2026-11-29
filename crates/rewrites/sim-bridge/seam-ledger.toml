@@ -40,18 +40,19 @@
 # and the lines fall as slices port the callees. Rows 24 and 25 are frame
 # services (`engine::frame_services`), not rows of the table.
 #
-# The seats' rows 27 to 29 are `World` rows (slice S1b): the screen shake and
+# The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
-# (`engine::players_phases::hud`), each reading the players and the objects
-# and writing the players and the seats: 4 lines in each of the three. Row 26,
-# first person, stays a `Port` row until its leaves are ported.
+# (`engine::players_phases::hud`) and first person, row 26, 14 that touch
+# stores and the CRT `fmod` that touches none (`engine::players_phases::row`),
+# each reading the players and the objects and writing the players and the
+# seats: 18 lines in each of the three.
 
 [port_rows]
 rng = 2
-objects = 4
+objects = 3
 physics = 3
 anim = 2
-players = 6
+players = 5
 sound = 3
 effects = 2
 ai = 3
@@ -60,7 +61,7 @@ ext = 2
 lights = 2
 game = 3
 input = 3
-seats = 3
+seats = 2
 
 [guest_rows]
 rng = 1
@@ -80,10 +81,10 @@ seats = 0
 
 [callout_rows]
 rng = 31
-objects = 59
+objects = 73
 physics = 1
 anim = 1
-players = 37
+players = 51
 sound = 2
 effects = 11
 ai = 3
@@ -92,4 +93,4 @@ ext = 3
 lights = 3
 game = 21
 input = 2
-seats = 4
+seats = 18
