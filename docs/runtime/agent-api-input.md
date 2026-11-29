@@ -223,6 +223,50 @@ h2 agent recording.play '{"recording": "arrive", "mode": "hover"}'
   A disc multiplayer map has no recordings. A paused game answers when
   it runs.
 
+## `cinematic`: play a cutscene
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `cinematic.list` | read | none | `{cinematics: [{name, script, kind, ticks, open, events, camera_points, titles, state, wake?}], camera_points: [{index, name, position, orientation}], flags: [{index, name, position, facing}], scripts, tick?}` |
+| `cinematic.play` | act | `{name}` | `{name, script, kind, slot, tick?}` |
+| `cinematic.stop` | act | `{name?}` | `{stopped: [name], note}` |
+| `cinematic.point.set` | act | `{index or name, position?, orientation?}` | the point as the scenario then holds it |
+
+```sh
+h2 agent cinematic.list
+h2 agent cinematic.play '{"name": "intro"}'
+h2 agent cinematic.stop
+```
+
+Game methods of `crates/extensions/agent/src/cinematic.rs` (`install`,
+called by the sim provider; wire types in
+`crates/extensions/agent-proto/src/cinematic.rs`). Studio's Cinematics
+panel calls them ([cinematics.md](../editor/cinematics.md)).
+
+- **What a cutscene is.** A script of the loaded map whose own source
+  takes the camera or frames a cinematic (`hs::cinematic`). `events` is
+  its timeline: each call with the tick its literal sleeps place it at.
+  `open` counts the waits and branches that could not be timed; `ticks`
+  is then a lower bound. `state` is the script's thread: `idle`,
+  `running`, `sleeping` (to `wake`) or `dormant`.
+- **Play.** `hs::vm::Vm::play_script` through
+  `engine::hs_runtime::play_script`: the script runs from its top on a
+  thread of its own from the next update. A script that has a thread
+  starts again on it. Any script of the map plays, not only the listed
+  ones.
+- **Stop.** `hs::vm::Vm::stop_script`: the named script's thread, or
+  every played static script's, ends where it stands. The script's own
+  `cinematic_stop` and `camera_control` do not run; `note` says the camera
+  and letterbox stay as it left them.
+- **Point set.** Writes the position and the orientation (yaw, pitch,
+  roll, radians) of one camera point of the loaded scenario, in memory.
+  The map file is not touched; Studio saves the same edit to the map.
+- **Who may ask.** The three acts follow the host-write rule
+  (`SimHandle::writable_session`): a co-op session, or one another
+  machine hosts, is refused (`INVALID_REQUEST`).
+- **Errors.** No map's scripts loaded is `UNAVAILABLE`; a name or a point
+  the map lacks, or a value that is not finite, is `INVALID_PARAMS`.
+
 ## HaloScript state
 
 Three game methods with an empty parameter object (`crates/extensions/agent/src/hs_state.rs`)

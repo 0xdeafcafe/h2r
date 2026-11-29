@@ -19,6 +19,7 @@ pub mod discover;
 pub mod local_socket;
 pub mod bot_bounce;
 pub mod bot_seats;
+pub mod cinematic;
 pub mod collision;
 pub mod debug;
 pub mod editor;

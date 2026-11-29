@@ -7,6 +7,7 @@
 //! scale gizmo on the selection with grid and angle snapping, and placing
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
+pub(crate) mod cinematics;
 pub(crate) mod mirror;
 pub(crate) mod nav;
 pub(crate) mod playtest;
@@ -514,6 +515,7 @@ impl ViewportView {
         self.shown = Some(rect);
         mirror::draw_labels(ui, app.session.camera(), rect, &self.labels);
         live.overlay(ui, app.session.camera(), rect);
+        cinematics::overlay(ui, app, app.session.camera(), rect);
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
         let aspect = size[0] / size[1].max(1.0);
@@ -689,6 +691,13 @@ impl ViewportView {
         linked: &BTreeSet<(BlockKind, usize)>,
     ) -> (bool, bool) {
         let camera = *app.session.camera();
+        // The Cinematics panel's picked camera point takes the gizmo: a
+        // placement selected under it gets none while the point is picked.
+        let view = geometry::flat(&camera.view());
+        let proj = geometry::flat(&camera.proj(aspect));
+        if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
+            return r;
+        }
         let shown = app.session.selected().is_some_and(|(kind, i)| {
             app.layers.placement(kind) && (app.layers.visible(LayerId::Markers)
                 || (app.layers.visible(LayerId::Objects) && !linked.contains(&(kind, i))
@@ -854,6 +863,100 @@ impl ViewportView {
             app.info(format!("{verb} {what}"));
         }
         (over, using)
+    }
+
+    /// The gizmo on the camera point picked in the Cinematics panel
+    /// (docs/editor/cinematics.md, slice 2): it moves or turns the point,
+    /// a whole drag as one undo step, written to the paired game when the
+    /// drag ends.
+    fn camera_point_gizmo(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        origin: [f32; 2],
+        size: [f32; 2],
+        view: &[f32; 16],
+        proj: &[f32; 16],
+    ) -> Option<(bool, bool)> {
+        use crate::app::CinematicAction;
+        let index = app.cinematics.point?;
+        if app.cinematics.hide_points {
+            return None;
+        }
+        let before = app.cinematics.level()?.points.get(index)?.clone();
+        let mut model = cinematics::matrix(before.position, before.orientation);
+        let gizmo = ui.guizmo();
+        gizmo.set_drawlist_window();
+        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
+        gizmo.set_orthographic(false);
+        let op = match self.op {
+            GizmoOp::Rotate => Operation::ROTATE,
+            GizmoOp::Translate | GizmoOp::Scale => Operation::TRANSLATE,
+        };
+        let mode = if self.local { Mode::Local } else { Mode::World };
+        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
+        if let Some(snap) = gizmo_snap(self.op, &self.snap) {
+            config = config.snap(snap);
+        }
+        let changed = config.build();
+        let r = (gizmo.is_over(), gizmo.is_using());
+        if changed {
+            let (position, orientation) =
+                cinematics::moved(self.op, before.position, before.orientation, &model);
+            // Through the command layer, as the agent API's edits.
+            app.dispatch(Action::Cinematic(CinematicAction::Gesture { index, position, orientation }));
+        }
+        if !r.1 && app.cinematic_in_gesture() {
+            app.dispatch(Action::Cinematic(CinematicAction::EndGesture));
+            let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
+            app.info(format!("{verb} camera point {}", before.name));
+        }
+        Some(r)
+    }
+
+    /// The gizmo on the selected world-space trigger volume, when one is
+    /// selected and shown: whether the mouse is over it and whether it is
+    /// being dragged.
+    fn volume_gizmo(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        origin: [f32; 2],
+        size: [f32; 2],
+        view: &[f32; 16],
+        proj: &[f32; 16],
+    ) -> Option<(bool, bool)> {
+        let index = app.session.selected_volume()?;
+        let before = app.session.selected_volume_frame()?;
+        let shown = app
+            .session
+            .volumes()?
+            .kinds(index)
+            .into_iter()
+            .any(|k| app.layers.visible(LayerId::Volume(k)));
+        if !shown {
+            return None;
+        }
+        let mut model = before.matrix()?;
+        let gizmo = ui.guizmo();
+        gizmo.set_drawlist_window();
+        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
+        gizmo.set_orthographic(false);
+        let mode = if self.local { Mode::Local } else { Mode::World };
+        let mut config = gizmo
+            .manipulate_config(view, proj, &mut model)
+            .operation(volume_gizmo_operation(self.op))
+            .mode(mode);
+        if let Some(snap) = gizmo_snap(self.op, &self.snap) {
+            config = config.snap(snap);
+        }
+        let changed = config.build();
+        let r = (gizmo.is_over(), gizmo.is_using());
+        if changed && let Some(frame) = volume_gizmo_frame(self.op, &before, &model) {
+            // Through the command layer, as the agent API's edits.
+            app.dispatch(Action::VolumeGesture(frame));
+        }
+        Some(r)
     }
 }
 

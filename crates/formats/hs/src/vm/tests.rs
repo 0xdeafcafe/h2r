@@ -301,6 +301,62 @@ fn begin_set_and_arithmetic_fold_left_in_single_precision() {
     assert!(vm.faults().is_empty());
 }
 
+/// A static script has no thread of the map's. Played, it runs from its
+/// top on one of its own, sleeps across updates, finishes once and can be
+/// played again; stopped, its thread is gone. A startup script's thread is
+/// started again in place and left finished by a stop.
+#[test]
+fn a_played_static_script_runs_once_on_its_own_thread() {
+    let logged = |run: &Run| run.logs().iter().map(|l| l.1).collect::<Vec<_>>();
+    let mut b = B::default();
+    let first = log(&mut b, 1);
+    let three = b.short(3);
+    let sleep = b.call(op::SLEEP, VOID, &[three]);
+    let second = log(&mut b, 2);
+    let root = b.call(op::BEGIN, VOID, &[first, sleep, second]);
+    let scene = b.script("scene", 3, VOID, root);
+    let once = log(&mut b, 9);
+    let root = b.call(op::BEGIN, VOID, &[once]);
+    let main = b.script("main", 0, VOID, root);
+    let (s, c) = (b.build(), catalog());
+    let image = image();
+    let mut vm = Vm::new(&s, &c, &image);
+    let mut run = Run::new(Policy::Neutral);
+    run.go(&mut vm, 2);
+    // Only the startup script ran.
+    assert_eq!(logged(&run), [9]);
+    assert_eq!(vm.script_thread(scene), None);
+    assert!(vm.played_scripts().is_empty());
+    assert!(!vm.stop_script(scene));
+    assert!(vm.play_script(99).is_err());
+
+    let slot = vm.play_script(scene).unwrap();
+    assert_eq!(vm.played_scripts(), [(slot, scene)]);
+    assert_eq!(vm.thread(slot).unwrap().state(), ThreadState::Waiting(0));
+    run.tick(&mut vm, 2, 40);
+    assert_eq!(logged(&run), [9, 1, 2]);
+    assert_eq!(vm.thread(slot).unwrap().state(), ThreadState::Finished);
+    // Played again, it uses the same thread and runs once more.
+    assert_eq!(vm.play_script(scene).unwrap(), slot);
+    run.tick(&mut vm, 40, 41);
+    assert_eq!(logged(&run), [9, 1, 2, 1]);
+    // Stopped mid-way, the rest never runs and the thread is deleted.
+    assert!(vm.stop_script(scene));
+    assert!(vm.thread(slot).is_none());
+    run.tick(&mut vm, 41, 80);
+    assert_eq!(logged(&run), [9, 1, 2, 1]);
+
+    // The map's own startup thread starts again in place and stays.
+    let own = vm.script_thread(main).unwrap();
+    assert_eq!(vm.play_script(main).unwrap(), own);
+    run.tick(&mut vm, 80, 81);
+    assert_eq!(logged(&run).last(), Some(&9));
+    assert!(vm.stop_script(main));
+    assert_eq!(vm.thread(own).unwrap().state(), ThreadState::Finished);
+    assert!(vm.played_scripts().is_empty());
+    assert!(vm.faults().is_empty());
+}
+
 #[test]
 fn min_max_keep_the_retail_unordered_choice() {
     let mut b = B::default();

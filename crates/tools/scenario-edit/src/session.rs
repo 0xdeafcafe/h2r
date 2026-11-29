@@ -1009,6 +1009,14 @@ impl Session {
         doc.scenario.set_recording_changes(patches, grown)
     }
 
+    /// Replace the cutscene blocks' writes (see
+    /// [`Scenario::set_cinematic_changes`]), which save with the map and
+    /// count toward [`Self::is_dirty`].
+    pub fn set_cinematic_changes(&mut self, patches: Vec<(u32, Vec<u8>)>) -> Result<()> {
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        doc.scenario.set_cinematic_changes(patches)
+    }
+
     /// Replace the script tables' writes (see
     /// [`Scenario::set_script_changes`]), which save with the map and
     /// count toward [`Self::is_dirty`]. A grown table is refused while
