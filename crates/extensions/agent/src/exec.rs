@@ -955,6 +955,7 @@ impl Agent {
             return;
         }
         s.presents = presents;
+        runtime::guest_watch::set_clock(s.game.tick.unwrap_or(0), presents);
         s.pictures.stamp(s.game.tick, presents);
         // A pause asked for while the game isn't ticking (loading) takes
         // hold at the next tick; its limit still runs out here.
@@ -1142,6 +1143,7 @@ impl State {
         if let Some(t) = self.game.tick {
             input::lock(&self.input).set_clock(t);
         }
+        runtime::guest_watch::set_clock(self.game.tick.unwrap_or(0), self.presents);
         let old_phase = self.phase;
         self.phase = Some(self.phase_now());
         let at = self.at();
@@ -1464,6 +1466,15 @@ impl State {
                 })
             });
         }
+        if crate::guest_watch::is_method(m) {
+            let at = self.at();
+            if m != agent_proto::guest_watch::method::READ
+                && let Err(e) = Access::Act.check(self.controller, conn)
+            {
+                return Some(Err(e));
+            }
+            return Some(crate::guest_watch::handle(m, p, at));
+        }
         if trace::is_method(m) {
             let dir = input::lock(&self.input).output_dir();
             let at = self.at();
@@ -1534,6 +1545,11 @@ impl State {
                     .map(|m| (*m).to_owned())
                     .chain(
                         agent_proto::trace::method::ALL
+                            .iter()
+                            .map(|m| (*m).to_owned()),
+                    )
+                    .chain(
+                        agent_proto::guest_watch::method::ALL
                             .iter()
                             .map(|m| (*m).to_owned()),
                     )

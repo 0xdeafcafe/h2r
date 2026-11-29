@@ -27,6 +27,7 @@ mod frames;
 #[allow(unsafe_code)]
 pub mod generated;
 pub mod guest;
+pub mod guest_watch;
 mod handler;
 pub mod interrupt;
 pub mod kernel;

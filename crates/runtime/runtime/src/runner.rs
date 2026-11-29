@@ -356,6 +356,10 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
     let native = matches!(handler, Handler::Native(_) | Handler::NativeAdapter(_));
     let generated = matches!(handler, Handler::Native(_));
     cpu.eip = transfer.target_pc;
+    // The agent's guest.watch (guest_watch.rs): one relaxed load unarmed.
+    if crate::guest_watch::armed() {
+        crate::guest_watch::hit(cpu, ctx);
+    }
     ctx.frames.enter(function);
     if DIAG && diag.stats {
         let c = if generated {

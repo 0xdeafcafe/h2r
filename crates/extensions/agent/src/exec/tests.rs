@@ -693,6 +693,7 @@ fn methods_and_features_list() {
         next(&rx)["result"].as_array().unwrap().len(),
         method::ALL.len()
             + agent_proto::trace::method::ALL.len()
+            + agent_proto::guest_watch::method::ALL.len()
             + agent_proto::state::method::ALL.len()
             + agent_proto::live::METHODS.len()
             + agent_proto::picture::METHODS.len()

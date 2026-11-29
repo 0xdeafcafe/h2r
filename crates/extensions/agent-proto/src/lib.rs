@@ -60,6 +60,7 @@ pub mod state;
 pub mod takeover;
 pub mod test_maps;
 pub mod theater;
+pub mod guest_watch;
 pub mod trace;
 pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;

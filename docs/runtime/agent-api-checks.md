@@ -282,6 +282,41 @@ h2 agent flight show ~/Library/Caches/h2recomp/flights/crouch-bug.jsonl \
 - **Access.** These methods require no claim and are answered between
   slices as well as at tick boundaries.
 
+## Guest call watch
+
+`guest.watch` answers "which of these guest functions ran, in what order,
+with what registers" (is `0x234ebc` entered before `0x2c52af`?). Once
+armed, each entry the runner dispatches to a watched address appends a hit
+to a bounded ring and counts it per address. Code: the hook in
+`crates/runtime/runtime/src/runner.rs` (`step`, after `cpu.eip` is set),
+the ring in `crates/runtime/runtime/src/guest_watch.rs`, the wire in
+`crates/extensions/agent/src/guest_watch.rs`, types in
+`crates/extensions/agent-proto/src/guest_watch.rs`.
+
+| Method | Params | Result |
+|---|---|---|
+| `guest.watch` | `addresses` (1 to 64 numbers or `"0x..."`), `limit?` (ring size, default 4096), `words?` (up to 16 guest addresses) | `active`, `limit`, `total`, `counts` (per address), `dropped`, `held`, `hits` (empty) |
+| `guest.watch.read` | `clear?` (empty the ring after; counts keep running) | the same, `hits` oldest first |
+| `guest.watch.stop` | none | the same with `active: false`; `hits` is what the ring still held |
+
+A hit is `{seq, tick, present, pc, eax, ecx, edx, ebx, esp, ebp, esi, edi,
+ret, words}`: `ret` is the word at `esp` (the return address at a call's
+entry), `words` the sampled addresses' 32-bit values (null where
+unmapped), `tick` and `present` the agent's last game tick and present
+count. `seq` counts every hit since arming, so a gap shows a dropped one;
+a full ring drops the oldest and counts it in `dropped`.
+
+- **Cost.** Unarmed, the runner pays one relaxed atomic load per dispatched
+  entry. A hit only reads registers and guest memory, so the watched
+  function behaves the same.
+- **Scope.** Entries the runner dispatches: calls, jumps and returns into
+  the address. A call between functions inside one generated body that
+  never reaches the runner is not seen.
+- **Errors.** `INVALID_PARAMS` for a bad list, a zero or oversize `limit`, or
+  a watch already armed; `INVALID_REQUEST` for `read` and `stop` with none
+  armed. `guest.watch` and `guest.watch.stop` are `act` (refused when
+  another connection holds control); `read` answers any connection.
+
 ## Shadow checks
 
 Design: [shadow-exec.md](../engine/shadow-exec.md). Host methods

@@ -99,6 +99,7 @@ pub mod hs_state;
 pub mod shadow;
 pub mod sim_arms;
 pub mod sim;
+mod guest_watch;
 mod tap;
 mod trace;
 pub mod variants;
