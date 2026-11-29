@@ -66,7 +66,7 @@ pub(super) fn entry(
             index_count: held.index_count,
             topology: held.topology,
         },
-        pose: LightPose::Rows(0..part.rows.len() as u32),
+        pose: LightPose::Rows(part.rows.clone()),
         binding: LightBinding {
             shader: part.shader,
             selector: 0,
@@ -125,7 +125,7 @@ mod tests {
             section: 3,
             part,
             shader,
-            rows: vec![[0.0; 4]; 6],
+            rows: 7..13,
         }
     }
 
@@ -185,7 +185,7 @@ mod tests {
             ),
             (10, 4, 1)
         );
-        assert_eq!(e.pose, LightPose::Rows(0..6));
+        assert_eq!(e.pose, LightPose::Rows(7..13));
         let (_, found) = models.part(&e).expect("the held part");
         assert_eq!(found, std::slice::from_ref(&held.indices));
         let other = entry(&part(1, 10), &held, 1, 4);

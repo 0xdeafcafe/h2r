@@ -315,6 +315,31 @@ fn the_first_person_stays_locked_to_the_blended_camera() {
 }
 
 #[test]
+fn jump_display_frames_use_the_observer_eye_height_for_world_and_weapon() {
+    // Sealed observer samples for standing, rising, the apex, falling and landing.
+    let heights = [1.0, 1.25, 1.375, 1.25, 1.0, 1.0];
+    let make = |tick, eye| {
+        let camera = looking(0.0, [1.0, 2.0, eye]);
+        let weapon = node([1.5, 2.0, eye - 0.125], 0.0);
+        let mut s = scene(ViewKind::FirstPerson, camera, weapon, tick);
+        s.views.insert(0, view(ViewKind::Game, camera, 0..0, 0..0));
+        s
+    };
+    for (tick, pair) in heights.windows(2).enumerate() {
+        let a = make(tick as u32, pair[0]);
+        let b = make(tick as u32 + 1, pair[1]);
+        for alpha in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let displayed = blend(&a, &b, alpha).apply(&b);
+            let eye = (1.0 - alpha) * pair[0] + alpha * pair[1];
+            for v in &displayed.views {
+                assert_eq!(v.camera.position, [1.0, 2.0, eye]);
+            }
+            assert_eq!(displayed.rows[2][3], eye - 0.125);
+        }
+    }
+}
+
+#[test]
 fn lights_blend_by_datum_and_definition() {
     let candidate = |x: f32, intensity: f32| LightCandidate {
         position: [x, 0.0, 0.0],

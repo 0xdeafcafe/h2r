@@ -689,6 +689,9 @@ pub(crate) fn walk(
                 walk.mirror(&mut ops[..i], mirrored, &words, height, &view);
             }
         } else {
+            if let FrameOp::Stage { stage, .. } = &mut ops[i] {
+                stage.set_model_rows(&scene.rows);
+            }
             walk.op(&mut ops[i], &view);
         }
         for (slot, mut stage) in extra.remove(&i).unwrap_or_default() {

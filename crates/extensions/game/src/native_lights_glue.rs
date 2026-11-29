@@ -648,6 +648,7 @@ struct ModelDraw {
     model: u32,
     section: u16,
     buffer: usize,
+    scene_rows: Range<u32>,
     rows: Vec<Row>,
     /// What the auxiliary state toggle sets, for an entry toggling it
     /// (`frame_scene::EntryState::aux_depth`).
@@ -907,7 +908,7 @@ impl LightsWorld {
         lights: &Arc<models::ModelLights>,
         layer: usize,
         entry: &LightEntry,
-        rows: &[Row],
+        rows: &Range<u32>,
         selection: Option<(u8, u8)>,
         produced_gel: bool,
     ) -> Result<Vec<Planned>, Keep> {
@@ -959,7 +960,8 @@ impl LightsWorld {
                 model: entry.model,
                 section: entry.stream.section,
                 buffer,
-                rows: rows.to_vec(),
+                scene_rows: rows.clone(),
+                rows: Vec::new(),
                 aux_depth: None,
             }),
         };
@@ -1049,7 +1051,7 @@ impl LightsWorld {
         layer: usize,
         lights: &Arc<models::ModelLights>,
         entry: &LightEntry,
-        rows: &[Row],
+        rows: &Range<u32>,
         gel: Option<u32>,
     ) -> Result<Vec<Planned>, Keep> {
         let (section, wound) = lights
@@ -1101,7 +1103,8 @@ impl LightsWorld {
                     model: entry.model,
                     section: entry.stream.section,
                     buffer,
-                    rows: rows.to_vec(),
+                    scene_rows: rows.clone(),
+                    rows: Vec::new(),
                     aux_depth: None,
                 }),
             },
@@ -1410,6 +1413,14 @@ impl RunPass {
 }
 
 impl Stage for RunPass {
+    fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
+        for model in self.light.draws.iter_mut().filter_map(|draw| draw.model.as_mut()) {
+            let range = model.scene_rows.start as usize..model.scene_rows.end as usize;
+            model.rows.clear();
+            model.rows.extend_from_slice(&rows[range]);
+        }
+    }
+
     fn name(&self) -> &'static str {
         "lights"
     }

@@ -113,6 +113,10 @@ pub trait Stage: Send {
         Vec::new()
     }
 
+    /// Set the model palettes for this draw. Scene-backed parts retain their
+    /// row ranges when the display loop substitutes an interpolated pose.
+    fn set_model_rows(&mut self, _rows: &[frame_scene::Row]) {}
+
     /// The stage's work on `t` for `view`: packets appended to the open
     /// pass, or commands encoded on their own.
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork;

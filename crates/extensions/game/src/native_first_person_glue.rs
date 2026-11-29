@@ -735,6 +735,12 @@ impl FirstPersonPass {
 }
 
 impl native_render::stage::Stage for FirstPersonPass {
+    fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
+        for (_, draw) in &mut self.draws {
+            draw.set_model_rows(rows);
+        }
+    }
+
     fn name(&self) -> &'static str { "first_person" }
 
     fn samples(&self) -> Vec<frame_types::TargetRef> {

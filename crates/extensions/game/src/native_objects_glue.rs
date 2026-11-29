@@ -2466,6 +2466,12 @@ struct ObjectsPass {
 }
 
 impl native_render::stage::Stage for ObjectsPass {
+    fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
+        for (_, draw) in &mut self.draws {
+            draw.set_model_rows(rows);
+        }
+    }
+
     fn name(&self) -> &'static str { "objects" }
 
     fn mirrors(&self) -> bool { true }
