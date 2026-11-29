@@ -83,7 +83,8 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let biped = crate::sim_biped::REPLACED.iter().map(|p| (p.base, crate::sim_biped::LABEL));
     let creature = crate::sim_creature::REPLACED.iter().map(|p| (p.base, crate::sim_creature::LABEL));
     let damage = crate::sim_damage_update::REPLACED.iter().map(|p| (p.base, crate::sim_damage_update::LABEL));
-    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let walks = crate::sim_walks::REPLACED.iter().map(|p| (p.base, crate::sim_walks::LABEL));
+    projectile.chain(units).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(walks).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -112,6 +113,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_machine::install(b);
     crate::sim_mover_record::install(b);
     crate::sim_damage_update::install(b);
+    crate::sim_walks::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -131,8 +133,6 @@ const FUNCTION_ARM_RESET: &str = "objects: reset the function arm";
 // These bodies use a Rust continuation for each guest call. Their retail
 // return PCs remain selectors in the differential tests and the body table.
 const CONTINUED_BODIES: &[u32] = &[
-    points::OBJECTS_PRE_PHYSICS.base,
-    points::OBJECTS_POST_PHYSICS.base,
     points::OBJECT_NODE_MATRICES.base,
     points::OBJECT_FUNCTION_VALUE.base,
     points::UNIT_CLAMP_DIRECTION.base,
@@ -144,7 +144,7 @@ fn continued_body(table: &Table, site: u32) -> Option<&'static objects::Body> {
 }
 
 /// Every body of `table`, each entry and site answered by the Rust
-/// ([`segment`]). The walks and the per-object updates are also marked
+/// ([`segment`]). The per-object updates are also marked
 /// [`hooks::HookRef::replaces_guest`] (`native_walk::REPLACES_GUEST`).
 fn install_bodies(b: &mut Builder, table: &'static Table) {
     for &body in table.bodies() {
@@ -437,66 +437,6 @@ mod tests {
     }
 
     #[test]
-    fn pre_physics_finishes_after_two_callouts_without_image_resumes() {
-        use guest_layout::datum::layout;
-        use runtime::{Dispatch, Event, Runner, Runtime, guest::Permissions, runner::HARNESS_EXIT};
-
-        const STACK: u32 = 0x007f_0800;
-        const LIST: u32 = 0x0054_0000;
-        const PHASE: u32 = 0x0054_2000;
-        const POOL: u32 = 0x0054_3000;
-        const HEADER: u32 = 0x0054_4000;
-        const HANDLE: u32 = 0x1234_0000;
-        const VISIT: u32 = 0x0010_9580;
-        let pre = points::OBJECT_PRE_UPDATE.base;
-        let mut g = Guest::new();
-        for code in [pre & !0xfff, VISIT & !0xfff] {
-            g.map_zeroed(code, 0x1000, Permissions::RX).unwrap();
-        }
-        g.map_zeroed(0x004d_0000, 0x0009_0000, Permissions::RW).unwrap();
-        g.map_zeroed(STACK & !0xfff, 0x1000, Permissions::RW).unwrap();
-        for (addr, value) in [
-            (STACK, HARNESS_EXIT),
-            (0x0051_07f0, LIST),
-            (0x004d_e2f4, PHASE),
-            (LIST + 0x1d00, HANDLE),
-            (LIST + 0x1d80, 1),
-            (points::OBJECTS.base, POOL),
-            (POOL + layout::DATA, HEADER),
-        ] {
-            g.set_u32(addr, value).unwrap();
-        }
-        g.set_u8(HEADER + 2, 3).unwrap();
-
-        let mut dispatch = Dispatch::default();
-        dispatch.register_generated_rust(pre, |cpu, ctx, _| {
-            let mut mem = ctx.memory();
-            assert_eq!(mem.u32(cpu.esp + 4)?, HANDLE);
-            assert_eq!(mem.u8(PHASE + 3)?, 1);
-            mem.set_u8(HEADER + 2, 4)?;
-            mem.ret(cpu, 4)
-        }).unwrap();
-        dispatch.register_generated_rust(VISIT, |cpu, ctx, _| {
-            let mut mem = ctx.memory();
-            assert_eq!(mem.u32(cpu.esp + 4)?, HANDLE);
-            assert_eq!(mem.u8(HEADER + 2)?, 4);
-            mem.set_u8(HEADER + 2, 8)?;
-            mem.ret(cpu, 4)
-        }).unwrap();
-
-        let mut ctx = ExecCtx::new(Runtime::new(g, dispatch), 1);
-        let mut cpu = CpuAbi { esp: STACK, ..CpuAbi::default() };
-        let first = segment(&mut cpu, &mut ctx, table(), points::OBJECTS_PRE_PHYSICS.base).unwrap();
-        assert_eq!(first.target_pc, pre);
-        let done = Runner::default().run_from(&mut cpu, &mut ctx, first);
-        assert!(matches!(ctx.event(done.event_id), Some(Event::HarnessExit)), "{done:?}");
-        assert_eq!(cpu.esp, STACK + 4);
-        assert_eq!(ctx.memory().u8(HEADER + 2).unwrap(), 8);
-        assert_eq!(ctx.memory().u8(PHASE + 3).unwrap(), 0);
-        assert!(ctx.live_continuations().is_empty());
-    }
-
-    #[test]
     fn every_body_entry_is_installed_with_its_sites() {
         let mut registry = Registry::new(Switches::defaults());
         let feature = Installs(test_table());
@@ -513,7 +453,7 @@ mod tests {
     #[test]
     fn ports_at_owned_points_stand_down() {
         for point in [
-            &points::OBJECTS_PRE_PHYSICS,
+            &points::OBJECT_PRE_UPDATE,
             &points::OBJECT_FUNCTION_VALUE,
             &points::OBJECT_TYPE_POSE,
             &points::OBJECT_TYPE_AFTER_ROOT,
@@ -628,6 +568,7 @@ mod tests {
             .chain(&crate::sim_machine::REPLACED)
             .chain(&crate::sim_mover_record::REPLACED)
             .chain(&crate::sim_damage_update::REPLACED)
+            .chain(&crate::sim_walks::REPLACED)
         {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);
