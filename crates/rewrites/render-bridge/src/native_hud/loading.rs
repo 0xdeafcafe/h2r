@@ -692,11 +692,11 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32, rect: Option<[f32; 4]>) -> R
     };
     // The package's loading screen, through the UI primitives: the doc
     // places the composite and gives its placement values.
-    let Some(screen) = screen::screen() else {
+    let Some(package) = screen::screen() else {
         note(Ui::LoadingSkippedEmpty);
         return Ok(());
     };
-    let plan = screen::draw(screen, &frame, &bitmaps, first_frame, rect);
+    let plan = screen::draw(package, &frame, &bitmaps, first_frame, rect);
     match plan {
         Ok(list) if !list.is_empty() => {
             let items = list.items.iter().chain(list.offscreens.iter().flat_map(|off| &off.items.items))
