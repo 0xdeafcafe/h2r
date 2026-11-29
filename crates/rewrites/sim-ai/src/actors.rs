@@ -38,6 +38,7 @@ pub const PORTS: &[Port] = &[
     (0x1e3860, "actors::f1e3860"),
     (0x1e4390, "actors::unit_control"),
     (0x1e46c0, "actors::f1e46c0"),
+    (0x1e4b50, "actors::f1e4b50"),
     (0x1e5280, "actors::f1e5280"),
     (0x1e53e0, "actors::f1e53e0"),
 ];
@@ -538,6 +539,26 @@ pub fn f1e2a90(cx: &mut AiCx, actor: Handle) {
         c.set_actors(c.actors().wrapping_add(1));
     }
     f1e1a00(cx, actor, 1);
+}
+
+/// `1e4b50` (`ebx` an actor): the element of the actor's character block at tag `+0x68` that its stance
+/// picks: `272a00` gives the stance record; its signed byte `+0x32` less one when set, else its word `+0x24`.
+pub fn f1e4b50(cx: &mut AiCx, actor: Handle) -> Option<crate::tags::CharBlock68> {
+    let character = cx.actor(actor).character();
+    if character == NONE {
+        return None;
+    }
+    let index: i16 = match x::ai::f272a00(cx, actor) {
+        None => 0,
+        Some((byte_32, word_24)) => {
+            if byte_32 != 0 {
+                i16::from(byte_32 as i8) - 1
+            } else {
+                word_24 as i16
+            }
+        }
+    };
+    cx.tags.character_block_68(character, index)
 }
 
 /// `1e1a00` (`actor` and `1` on the stack): the actor's behaviour layers' per-tick hooks.

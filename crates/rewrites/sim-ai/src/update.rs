@@ -17,8 +17,16 @@ pub const PORTS: &[Port] = &[
     (0x1c83c0, "update::ai_update"),
 ];
 
-/// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+/// Functions of this module called from outside the AI: the tick row. Not marked
+/// `replaces_guest`: `1e3b60`, `1e1a00`, `1e1500`, `28e770` and the flock systems still hold gaps.
+pub const ENTRIES: &[Entry] = &[Entry::new(
+    0x1c83c0,
+    crate::entry::Sig::new(&[], 0, crate::entry::RetKind::None),
+    |cx, _| {
+        ai_update(cx);
+        crate::entry::Ret::none()
+    },
+)];
 
 /// `1c83c0` (`AI_UPDATE`), tick row 3: nothing when AI is disabled or this
 /// machine is a client; the teardown once when AI goes off; otherwise the six

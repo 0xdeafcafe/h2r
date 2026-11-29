@@ -41,6 +41,14 @@ pub fn swarm_block(body: &sim_objects::ObjectRecord) -> Option<u32> {
     }
 }
 
+/// Body `+1f0`: the object's vector `28e600` copies into the block.
+pub const OBJECT_VECTOR_1F0: Off<[f32; 3]> = Off::new(0x1f0);
+
+/// A field of the swarm block at `block`, `at` bytes in, as an absolute body offset.
+pub fn block_at<T>(block: u32, at: u32) -> Off<T> {
+    Off::new(block.wrapping_add(at))
+}
+
 /// A word of the swarm block at `block`, `at` bytes in.
 pub fn block_word(block: u32, at: u32) -> Off<u32> {
     Off::new(block.wrapping_add(at))
