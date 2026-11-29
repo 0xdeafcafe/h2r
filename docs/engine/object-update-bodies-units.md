@@ -274,6 +274,28 @@ checked against the lifted body by a differential in `sim_vehicle`. Also guest:
 damage apply, 530 instructions). `VEHICLE_UPDATE` stays an entry whose
 `replaces_guest` holds, but those callees are still guest code.
 
+### Vehicle contact effects
+
+`vehicle_effects::type3` (`f6060`) and `type4` (`f62f0`) place the contact
+effects through the marker lookup `b8d30`, the sweep `1697c0`, the face
+`1201a0`, the chain point `1763a0` and the spawn `175fa0`.
+`vehicle_contact_sound::contact_sound` (`f6670`) walks the contacts with the
+`1dceb0` iterator and starts the slip and impact sounds. Each runs over the
+retail frame in guest memory, with the guest callees as callouts.
+
+### Vehicle contact gather
+
+`vehicle_gather::gather` (`205be0`) collects the contact rows into the
+caller's buffer, through `ba1d0`, `1d0b20`, `1d0bb0`, `ba160`, `30bf0`,
+`b8d30`, `1cfac0` and `1cfb90`.
+
+### Biped impact
+
+`biped::impact::fall_impact` (`e4d90`) and `impact_effects` (`188180`) play
+the landing effect and sound at the marker position. The search over the
+tag's name table for the entry named `0x060005ba` is dead in retail (its
+result is overwritten before use) and is not run.
+
 ### Not verified for slice 10
 
 - Captures from a match with vehicles (the slice's testable result):
