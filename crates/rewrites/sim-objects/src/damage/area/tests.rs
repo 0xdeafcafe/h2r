@@ -33,6 +33,7 @@ impl AreaHost for Fake {
     fn mark_used(&mut self) {
         self.log.push("used".into());
     }
+    fn set_cursor(&mut self, _: i32) {}
     async fn query(&mut self, mode: u32, radius: f32, limit: usize) -> i32 {
         self.queried = Some((mode, radius, limit));
         self.listed.len() as i32

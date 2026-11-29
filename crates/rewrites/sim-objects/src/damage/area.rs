@@ -75,6 +75,10 @@ pub trait AreaHost {
     fn query(&mut self, mode: u32, radius: f32, limit: usize) -> impl Future<Output = i32> + Send;
     fn list_get(&self, i: usize) -> Datum;
     fn list_set(&mut self, i: usize, h: Datum);
+    /// The walk's cursor local (the frame's `+34`): retail keeps it in
+    /// memory, so a host that owns the frame writes it. Called with all
+    /// ones when the walk starts and with each live slot it reaches.
+    fn set_cursor(&mut self, slot: i32);
     /// The proximity table's slot count.
     fn slot_count(&self) -> i32;
     /// The table's live bit for `slot`.
@@ -120,6 +124,7 @@ pub async fn area<H: AreaHost>(host: &mut H, limits: &AreaLimits, skip: Datum) -
     if d.r64 > r {
         let p = host.point();
         let mut cursor = -1i32;
+        host.set_cursor(cursor);
         'walk: loop {
             let mut slot = cursor.wrapping_add(1);
             let count = host.slot_count();
@@ -133,6 +138,7 @@ pub async fn area<H: AreaHost>(host: &mut H, limits: &AreaLimits, skip: Datum) -
                 }
             }
             cursor = slot;
+            host.set_cursor(cursor);
             let Some(object) = host.slot_object(slot) else { break };
             if object.is_none() {
                 continue;
