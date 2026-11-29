@@ -3,7 +3,12 @@
 //! ground surface test `ddf60`, the landing update `e4330`, the crouch step
 //! `dd7d0`, the crouch height `dd8e0`, the jump update `e4680` and the
 //! contact update `e2fa0`. Each reads and writes the biped's body in place;
-//! `dd990` (the post update) is their only caller.
+//! `dd990` (the post update, in [`update`]) is their only caller; the ground
+//! probe `e30c0` is in [`probe`] and the physics input `dd0d0` in [`input`].
+
+pub mod input;
+pub mod probe;
+pub mod update;
 
 use super::{BipedHost, NONE};
 use crate::biped_leaves::{self, Airborne};
