@@ -100,7 +100,7 @@ fn the_package_reads_and_checks_clean() {
             count(Kind::Sound),
             count(Kind::Data)
         ),
-        (3, 3, 3, 4)
+        (3, 3, 3, 5)
     );
     assert_eq!(check_package(&p), vec![]);
     assert_eq!(check_set(&[p]), vec![]);
@@ -149,8 +149,8 @@ fn on_the_fixture_the_package_builds_the_tags_the_kit_builds() {
             );
         }
     }
-    // Three models, three weapons, four data files, three clips.
-    assert_eq!(report.packages, vec![("pogo".to_owned(), 13)]);
+    // Three models, three weapons, five data files, three clips.
+    assert_eq!(report.packages, vec![("pogo".to_owned(), 14)]);
 }
 
 #[test]
@@ -329,4 +329,72 @@ fn the_sound_builder_checks_the_clip_and_leaves_the_map_alone() {
         &[("a.wav", b"not a wav")],
     );
     assert!(check_package(&bad)[0].what.contains("RIFF"));
+}
+
+/// The three weapons as the kit builds them, tag by tag: the YAML in
+/// `content/pogo/tags` and `content_kit::kit::weapon` give the same tag
+/// (`tag_hash` is of its bytes), and the whole map is the same file.
+#[test]
+fn a_text_weapon_equals_the_rust_built_one_byte_for_byte() {
+    let (built, _) = build_map(&fixture(0), &[pogo()], &court()).expect("the package builds");
+    let (got, want) = (decomposed(&built), decomposed(&kit_reference()));
+    let mut checked = 0;
+    for style in Style::ALL {
+        let path = style.tag_path();
+        let weap = FourCC(*b"weap");
+        let id = |set: &TagSet| set.find(weap, &path).unwrap_or_else(|| panic!("{path}.weap"));
+        let (a, b) = (id(&got), id(&want));
+        assert_eq!(
+            tag_hash(&got, a),
+            tag_hash(&want, b),
+            "{path}.weap from YAML differs from the kit's"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 3);
+    assert!(built == kit_reference(), "the map differs from the kit's");
+}
+
+/// A field the definition does not have stops the build with the name of
+/// the nearest one it has.
+#[test]
+fn an_unknown_field_in_a_text_tag_is_refused_with_the_nearest_name() {
+    for (typo, near) in [
+        ("weapon_clas", "weapon_class"),
+        ("magnification_level", "magnification_levels"),
+        ("item.obje.bounding_radious", "bounding_radius"),
+    ] {
+        let p = pkg(
+            "w",
+            &[],
+            &[("tag", "x.weap.yaml", Some("invented\\w"), "all")],
+            &[("x.weap.yaml", format!("fields:\n  {typo}: 1\n").as_bytes())],
+        );
+        let found = check_package(&p);
+        let text: String = found.iter().map(|f| f.what.as_str()).collect::<Vec<_>>().join("\n");
+        assert!(text.contains(&format!("the nearest is {near:?}")), "{typo}: {text}");
+        let err = build(&mut base(), &[p], &target(), None).unwrap_err();
+        assert!(err.why.contains(near), "{typo}: {err}");
+    }
+    // Nothing near: no guess.
+    let p = pkg(
+        "w",
+        &[],
+        &[("tag", "x.weap.yaml", Some("invented\\w"), "all")],
+        &[("x.weap.yaml", b"fields:\n  zzzzzzzzzzzz: 1\n")],
+    );
+    let err = build(&mut base(), &[p], &target(), None).unwrap_err();
+    assert!(err.why.contains("no field") && !err.why.contains("nearest"), "{err}");
+}
+
+#[test]
+fn the_nearest_name_is_by_edit_distance() {
+    use crate::edit::{distance, nearest};
+    assert_eq!(distance("kitten", "sitting"), 3);
+    assert_eq!(distance("", "abc"), 3);
+    assert_eq!(distance("same", "same"), 0);
+    let names = ["weapon_class", "weapon_name", "weapon_flags"];
+    assert_eq!(nearest("weapon_clas", names.into_iter()), Some("weapon_class"));
+    assert_eq!(nearest("weapon_flag", names.into_iter()), Some("weapon_flags"));
+    assert_eq!(nearest("qqqqqq", names.into_iter()), None);
 }

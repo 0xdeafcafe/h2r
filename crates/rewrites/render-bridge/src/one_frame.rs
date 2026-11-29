@@ -39,7 +39,14 @@ fn sim_locals() -> vr::Locals {
     }
 }
 
-async fn draw_record(cx: &Cx, addr: u32, fpu: Fpu, rows: hud::Rows<'_>) -> Result<(), EntryError> {
+async fn draw_record(
+    cx: &Cx,
+    addr: u32,
+    fpu: Fpu,
+    rows: hud::Rows<'_>,
+    rt: &runtime::Runtime,
+    cpu: &CpuAbi,
+) -> Result<(), EntryError> {
     if cx.read(|m| m.u32(addr))? != 0 {
         return alternate::draw(cx, addr, fpu).await;
     }
@@ -53,7 +60,9 @@ async fn draw_record(cx: &Cx, addr: u32, fpu: Fpu, rows: hud::Rows<'_>) -> Resul
             // the frame runs the first-person effects with it, which the
             // original runs inside the scene after the reset (0x3fdf0).
             crate::native_first_person::frame_prepare(cx).await?;
-            cx.write(|m| game::draw_view(m, key, camera, fpu, stack))?;
+            let visible = cx.write(|m| game::gather_view(m, key, camera))?;
+            game::sample_lighting(rt, cpu, &visible.objects, stack);
+            cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
             alternate::player(cx, addr, fpu, rows).await?;
         }
         cx.write(game::pop_context)?;
@@ -69,6 +78,7 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
     };
     let rt = std::sync::Arc::clone(ctx.runtime());
     let mut frame_cpu = *cpu;
+    let sample_cpu = *cpu;
     let fpu = Fpu {
         mxcsr: cpu.mxcsr,
         x87_control: cpu.x87.control,
@@ -105,7 +115,7 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
                         };
                         render_rows::run(&rt, At::View, &mut view);
                         let rows = |at: At, r: &mut Records| render_rows::run(&rt, at, r);
-                        let drawn = draw_record(&cx, view.base, fpu, &rows).await;
+                        let drawn = draw_record(&cx, view.base, fpu, &rows, &rt, &sample_cpu).await;
                         render_rows::run(&rt, At::ViewEnd, &mut view);
                         drawn?;
                     }

@@ -1270,7 +1270,7 @@ impl Studio {
             let mut answer = None;
             match tool {
                 Surface::Scene => {
-                    if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) {
+                    if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_)) | SaveTarget::Project { .. }) {
                         if ui.button(format!("{} Save", icon::SAVE)) {
                             answer = Some(Answer::Save);
                         }

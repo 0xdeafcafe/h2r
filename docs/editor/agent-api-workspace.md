@@ -65,7 +65,9 @@ the data root and the checkout Studio was built from.
 |---|---|---|
 | `project.list` | every `map` item of the packages `content/*/` in the checkout, then `<data>/packages/*/` | `{projects: [{name, path, origin, package, item, mode, base, error}]}` |
 | `project.read {project, closure?}` | resolves a project (a map's name, or a package directory with one map item) without building it or writing anything | `{project, file, package, item, origin, layers, authored, edit_files, edited, kits, scenario_from, lossy, problems}` |
-| `project.build {project}` | builds and writes the map package `<data>/maps/<name>/` with `receipt.json`; the authored layer is kept under `<data>/workspace/generated/` | `{dir, map_id, file, unchanged, took_ms, receipt}` |
+| `project.build {project}` | builds and writes the map package `<data>/maps/<name>/` with `receipt.json`; the authored layer is kept under `<data>/workspace/generated/` | `{dir, map_id, file, unchanged, took_ms, receipt, cache}`; `cache` is the build cache's `{reused, rebuilt, dropped, changed, laid_out, laid_reused, output_reused}` ([tag-workspace.md](tag-workspace.md#build-speed)) |
+| `project.play {project}` | refused (`REFUSED`) with no paired game, before anything is built; builds and writes as `project.build`, then calls the paired game's `maps.load {map_id}` | `{dir, map_id, file, unchanged, took_ms, game}` (`game`: `maps.load`'s answer) |
+| `doc.open {project, discard?}` | builds and writes as `project.build`, opens the output as the map; each edit, undo and `doc.save` then writes the map's changes as lines in the project's own edit file, over the lines the build was made with (docs/editor/tag-workspace.md, "Edits are data") | `{doc, name, log, project: {name, edit_file, dir, map_id, file, unchanged}}`; `doc.save` answers `{saved, project, path, log}` |
 | `edits.list` | every `assets/tag-edits/*.yaml`, then `<data>/workspace/edits/*.yaml` | `{files: [{name, origin, path, entries, tags, problems}]}` |
 | `edits.check {project}` | applies every edit of the project once over its layers | `{project, files, edited, problems: [{file, line, tag, why}], overrides}` |
 | `edits.set {file, tag, path, value, project?}` | writes one `set` line into local file `file`; `project` records the tag's hash as `was` | `{file, path, line, replaced, was}` |
@@ -87,15 +89,59 @@ h2 studio project.read '{"project":"stage","closure":true}'
 h2 studio edits.set '{"file":"tuning","tag":"jpt!:objects\\weapons\\rifle\\damage","path":"damage_lower_bound","value":12.5,"project":"stage"}'
 h2 studio edits.check '{"project":"stage"}'
 h2 studio project.build '{"project":"stage"}'
+h2 studio doc.open '{"project":"stage"}'
+h2 studio project.play '{"project":"stage"}'
 ```
 
 The same calls are `h2 tags project list|show|build` and `h2 tags edits
-list|check|set`. Tests: `workspace`'s `edits_tests.rs` and
+list|check|set`. `h2 tags import FILE --into PACKAGE [--tag PATH]
+[--class CLASS] [--json]` is `import.sound` or `import.bitmap` by the
+file's extension (`workspace::importer`, the one importer signature): a
+package directory or the id of one under `<data>/packages/`; a tag
+repository is refused by name. Tests: `workspace`'s `edits_tests.rs` and
 `project_tests.rs` (invented trees), and
-`projects_and_edit_files_resolve_over_an_invented_tree` in
+`projects_and_edit_files_resolve_over_an_invented_tree`,
+`doc_open_project_opens_the_build_and_edits_are_its_edit_lines` and
+`project_play_needs_a_game_and_loads_the_build_by_its_map_id` in
 `api/tests.rs`; every example runs in
 `every_method_in_methods_has_a_test`, where `project.build` and
-`edits.check` answer that there is no tree.
+`edits.check` answer that there is no tree and `project.play` that
+there is no game.
+
+## The content stage
+
+`stage.*` drives the content stage (docs/editor/content-stage.md, "The
+agent flow") on Studio's own game; code `api/stage.rs` and `play/stage.rs`.
+The game is a separate process: Studio starts `h2 play --editor` on the
+stage's package when it has none (a request the window or `h2-editor
+--serve` takes once a frame, as `game.start` is, but it needs no open map)
+and talks to it over its agent socket.
+
+| Method | Does | Answers |
+|---|---|---|
+| `stage.status` | whether the package is built, the own game, whether the stage is the map it has loaded, and what refuses the stage here | `{built, package: {state, key, dir}, game: {state, socket}, loaded, map, refusal, disc, image}` |
+| `stage.open {bay?}` | builds the stage project (`project.build`, kit `StageKit`), starts the own game when absent, loads the package with `maps.load {map_id}`, waits for gameplay on it, and says where the subject stands in `bay` (`flat` by default) | `{opened, starting, map_id, unchanged, map, activation, bay, subject: {pad, yaw}, took_ms}` |
+| `stage.shoot {shots?, bay?, out?}` | runs the game to map tick 90 and pauses; from each camera of the bay (all, or the named shots) places `render.view` and captures that tick in `retail` and in `e3` lighting; copies the PNGs to `out` (default `<cache>/studio/stage/runs/<run>/`) as `<bay>-<shot>-<lighting>.png`; releases the view and resumes the game | `{bay, tick, dir, shots: [{name, lighting, path, size, tick, camera}]}` |
+
+A call that had to start the game answers `opened: false, starting:
+true`; call `stage.open` again once `stage.status` says `game.state` is
+`running`. Refusals are `REFUSED` and named: the data root inside a Git
+checkout (`git-data-root`), no disc (`no-disc`) and no `h2` image
+(`no-image`; Studio never builds one), all in `stage.status`'s
+`refusal`; `stage.shoot` also refuses with no own game, with a game
+whose loaded map is not the stage, and an `out` inside a Git checkout. An unknown bay or
+shot is `INVALID_PARAMS` and lists the ones the layout has.
+
+```sh
+h2 studio stage.open '{"bay":"flat"}'
+h2 studio stage.status
+h2 studio stage.shoot '{"shots":["ground","front"]}'
+```
+
+Tests: `play::stage::tests` (the calls in order and both lightings over
+the invented game `play::testing::StageGame`, each refusal) and
+`api::tests::stage_tests`; every example runs in
+`every_method_in_methods_has_a_test`.
 
 ## The browser
 

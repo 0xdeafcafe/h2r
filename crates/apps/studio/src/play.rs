@@ -14,6 +14,7 @@
 //! calls its methods; tests drive it against the agent crate's server.
 
 pub mod auto;
+pub mod camera;
 pub(crate) mod display;
 pub mod issues;
 pub mod launch;
@@ -33,6 +34,7 @@ pub mod tag_sync;
 mod capabilities;
 mod edits;
 mod feedback;
+pub mod stage;
 mod subject;
 pub use edits::Apply;
 #[cfg(test)]
@@ -967,6 +969,7 @@ impl Play {
         self.send_rules_reload(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
+        self.drive_camera(app);
         self.auto_pair(app);
         self.remember_place(app);
         self.maybe_spawn(app);
@@ -1031,6 +1034,11 @@ impl Play {
                     };
                     if let Err(why) = self.start_own_variant(app, variant) {
                         app.error(format!("Game: {why}"));
+                    }
+                }
+                Request::StartStage => {
+                    if let Err(why) = self.start_stage(app) {
+                        app.error(format!("Stage: {why}"));
                     }
                 }
                 Request::PreviewRules { params, hash, carrier } => {
@@ -1376,6 +1384,8 @@ impl Play {
                     "resume" => self.paused = false,
                     "claim" => self.controller = true,
                     "release" => self.controller = false,
+                    // Once a frame while the viewport moves: not a line each.
+                    "camera" => return,
                     _ => {}
                 }
                 app.info(format!("game: {what}"));

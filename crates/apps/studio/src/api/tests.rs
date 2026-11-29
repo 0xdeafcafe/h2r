@@ -16,6 +16,7 @@ mod anim_save_tests;
 mod bitmaps_tests;
 mod blockout_tests;
 mod game_tests;
+mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
 mod markers_tests;
@@ -1428,8 +1429,13 @@ fn every_method_in_methods_has_a_test() {
                         | m::GAME_SNAPSHOT
                         | m::GAME_START
                         | m::GAME_STOP
+                        // No game of its own to shoot, and no disc or h2 here.
+                        | m::STAGE_SHOOT
+                        | m::STAGE_OPEN
                         | m::GAME_MODE
+                        | m::GAME_CAMERA
                         | m::PACKAGE_PLAY
+                        | m::PROJECT_PLAY
                         | m::RECORDING_PLAY
                         | m::SCRIPT_EVAL
                         // No sim runner is wired to Studio's own API.
@@ -1440,7 +1446,7 @@ fn every_method_in_methods_has_a_test() {
             // No tag tree under the test's data root: the build and the
             // edit check name it (api/projects.rs's own tests make one).
             (None, Err(e))
-                if matches!(d.name, m::PROJECT_BUILD | m::EDITS_CHECK)
+                if matches!(d.name, m::PROJECT_BUILD | m::EDITS_CHECK | m::STAGE_OPEN)
                     && e.code == code::FAILED
                     && e.message.contains("no tag tree") => {}
             // The invented map has no hill with corners to convert
@@ -5961,36 +5967,7 @@ fn the_workspace_reports_the_start_page_and_extracts_an_invented_disc() {
 #[test]
 fn projects_and_edit_files_resolve_over_an_invented_tree() {
     let t = Temp::new("projects");
-    let mut app = App::new();
-    app.set_data_root(t.path("data"));
-    let mut api = Api::new();
-    let disc = t.path("disc");
-    std::fs::create_dir_all(&disc).unwrap();
-    std::fs::write(
-        disc.join("example.map"),
-        crate::app::workspace::tests::invented_map("example"),
-    )
-    .unwrap();
-    call(
-        &mut api,
-        &mut app,
-        m::WORKSPACE_EXTRACT,
-        json!({"disc": disc.display().to_string()}),
-    );
-    app.wait_workspace();
-    // A local package whose `map` item is the project.
-    let package = t.path("data/packages/mine");
-    std::fs::create_dir_all(&package).unwrap();
-    std::fs::write(
-        package.join("package.toml"),
-        "[package]\nformat = 1\nid = \"mine\"\nname = \"Mine\"\n[[item]]\nkind = \"map\"\nsource = \"map.toml\"\nmaps = \"all\"\n",
-    )
-    .unwrap();
-    std::fs::write(
-        package.join("map.toml"),
-        "name = \"mine\"\nmode = \"onto\"\nbase = \"example\"\n",
-    )
-    .unwrap();
+    let (mut app, mut api) = project_tree(&t);
 
     let listed = call(&mut api, &mut app, m::PROJECT_LIST, json!({}));
     let mine = listed["projects"]
@@ -6043,6 +6020,175 @@ fn projects_and_edit_files_resolve_over_an_invented_tree() {
         .call(&mut app, m::PROJECT_READ, json!({"project": "nobody"}))
         .unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+/// The invented map's item collection, which the tree and the build hold.
+const KIT_TAG: &str = "itmc:objects\\test\\example_kit";
+
+/// The project's own edit file's entries.
+fn own_lines(t: &Temp) -> Vec<::workspace::TagEdit> {
+    let text = std::fs::read_to_string(t.path("data/workspace/edits/mine.yaml")).unwrap_or_default();
+    if text.trim().is_empty() {
+        return Vec::new();
+    }
+    ::workspace::parse_edits(&text)
+        .unwrap()
+        .into_iter()
+        .map(|(e, _)| e)
+        .collect()
+}
+
+/// `doc.open {project}` (docs/editor/tag-workspace.md, "Interfaces"): the
+/// project is built and its output opened; a field written as the Tags tool
+/// writes it is a line in the project's own edit file, over the line the
+/// build was made with; an undo to the build's bytes keeps that line, and
+/// the next build takes the file.
+#[test]
+fn doc_open_project_opens_the_build_and_edits_are_its_edit_lines() {
+    let t = Temp::new("project-open");
+    let (mut app, mut api) = project_tree(&t);
+    // A line the build is made with.
+    call(
+        &mut api,
+        &mut app,
+        m::EDITS_SET,
+        json!({"file": "mine", "tag": KIT_TAG, "path": "respawn_time", "value": 12}),
+    );
+    let opened = call(&mut api, &mut app, m::DOC_OPEN, json!({"project": "mine"}));
+    assert_eq!(opened["doc"], "map", "{opened}");
+    let project = &opened["project"];
+    assert_eq!(project["name"], "mine", "{opened}");
+    let own = "workspace/edits/mine.yaml";
+    assert!(project["edit_file"].as_str().unwrap().ends_with(own), "{opened}");
+    let map = Path::new(project["dir"].as_str().unwrap()).join(project["file"].as_str().unwrap());
+    assert!(map.is_file(), "{opened}");
+    assert_eq!(app.edit_project().map(|(n, _)| n), Some("mine"));
+    let read = call(&mut api, &mut app, m::TAG_READ, json!({"tag": KIT_TAG}));
+    assert_eq!(read["fields"]["respawn_time"], json!(12), "the build holds the line: {read}");
+
+    // A field written as the Tags tool writes it.
+    call(
+        &mut api,
+        &mut app,
+        m::TAG_SET,
+        json!({"tag": KIT_TAG, "path": "respawn_time", "value": 30}),
+    );
+    let lines = own_lines(&t);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].tag, KIT_TAG);
+    assert_eq!(lines[0].set.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].set[0].path, "respawn_time");
+    assert_eq!(lines[0].set[0].value.as_i64(), Some(30));
+    let saved = call(&mut api, &mut app, m::DOC_SAVE, json!({"doc": "map"}));
+    assert_eq!(saved["project"], "mine", "{saved}");
+    assert!(saved["path"].as_str().unwrap().ends_with(own), "{saved}");
+    let checked = call(&mut api, &mut app, m::EDITS_CHECK, json!({"project": "mine"}));
+    assert_eq!(checked["problems"], json!([]), "{checked}");
+    assert_eq!(checked["files"], json!(["mine"]), "{checked}");
+    assert!(checked["edited"].to_string().contains("example_kit"), "{checked}");
+
+    // Undone to the build's bytes: the line the build was made with stays.
+    app.dispatch(Action::UndoIn(crate::app::ToolKind::Tags));
+    let lines = own_lines(&t);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].set[0].value.as_i64(), Some(12), "{lines:?}");
+
+    // Another map open is not the project's: its edits do not go there.
+    call(
+        &mut api,
+        &mut app,
+        m::DOC_OPEN,
+        json!({"path": t.path("disc/example.map").display().to_string(), "discard": true}),
+    );
+    assert_eq!(app.edit_project(), None);
+    // Two forms at once are refused.
+    let e = api
+        .call(&mut app, m::DOC_OPEN, json!({"project": "mine", "map": "example"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    // An unknown project is a bad parameter, and nothing opens.
+    let e = api
+        .call(&mut app, m::DOC_OPEN, json!({"project": "nobody", "discard": true}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+/// `project.play` (docs/editor/tag-workspace.md, "Running built maps in
+/// the game"): refused by name with no paired game and nothing built;
+/// paired, the build is written and the game's `maps.load` gets its map id.
+#[cfg(unix)]
+#[test]
+fn project_play_needs_a_game_and_loads_the_build_by_its_map_id() {
+    use crate::play::testing::fake;
+    use std::sync::{Arc, Mutex};
+
+    let t = Temp::new("project-play");
+    let (mut app, mut api) = project_tree(&t);
+    let e = api
+        .call(&mut app, m::PROJECT_PLAY, json!({"project": "mine"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("pair"), "{}", e.message);
+    assert!(!t.path("data/maps/mine").exists(), "nothing is built for no game");
+
+    let game = fake::Game::start("project-play", "example", agent_proto::sim::SessionKind::Local);
+    let loads: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let seen = Arc::clone(&loads);
+    game.agent
+        .add_method(agent_proto::method::MAPS_LOAD, agent::Access::Act, move |v| {
+            seen.lock().unwrap().push(v.clone());
+            Ok(json!({"queued": true, "map_id": v["map_id"]}))
+        });
+    app.pairing.published = Some(json!({
+        "state": "connected", "socket": game.path.display().to_string(),
+        "live_edits": false, "paused": false, "edit_refusal": null,
+    }));
+    let played = call(&mut api, &mut app, m::PROJECT_PLAY, json!({"project": "mine"}));
+    let map_id = played["map_id"].as_str().unwrap().to_owned();
+    assert!(
+        Path::new(played["dir"].as_str().unwrap())
+            .join(played["file"].as_str().unwrap())
+            .is_file(),
+        "{played}"
+    );
+    assert_eq!(*loads.lock().unwrap(), vec![json!({"map_id": map_id})]);
+    assert_eq!(played["game"]["queued"], true, "{played}");
+}
+
+/// An invented tree extracted under `<t>/data`, and a local package
+/// `mine` whose `map` item is a project onto the invented map.
+fn project_tree(t: &Temp) -> (App, Api) {
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let disc = t.path("disc");
+    std::fs::create_dir_all(&disc).unwrap();
+    std::fs::write(
+        disc.join("example.map"),
+        crate::app::workspace::tests::invented_map("example"),
+    )
+    .unwrap();
+    call(
+        &mut api,
+        &mut app,
+        m::WORKSPACE_EXTRACT,
+        json!({"disc": disc.display().to_string()}),
+    );
+    app.wait_workspace();
+    // A local package whose `map` item is the project.
+    let package = t.path("data/packages/mine");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(
+        package.join("package.toml"),
+        "[package]\nformat = 1\nid = \"mine\"\nname = \"Mine\"\n[[item]]\nkind = \"map\"\nsource = \"map.toml\"\nmaps = \"all\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        package.join("map.toml"),
+        "name = \"mine\"\nmode = \"onto\"\nbase = \"example\"\n",
+    )
+    .unwrap();
+    (app, api)
 }
 
 #[test]

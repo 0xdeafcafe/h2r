@@ -45,6 +45,17 @@ const USAGE: &str = "usage:
       group that has variants: the keys, the files and the variant
       readings as the store keeps them, and the assets by asset hash
       after the normal forms (docs/engine/asset-store.md, 'Normal forms')
+  h2 tags import FILE --into PACKAGE|TREE [--tag PATH] [--class CLASS] [--json]
+      a WAV (as a snd!) or a PNG (as a bitm) into a package, by the
+      importer its extension names (docs/editor/tag-workspace.md,
+      'Authoring and importing'): the file is checked as the build will
+      read it, copied under sounds/ or bitmaps/, and added as a package
+      item that writes the tag, the lock following. PACKAGE is a package
+      directory, or the id of one under <data>/packages/; a tag repository
+      is refused by name: these tags have no loose form (a sound's rows
+      join the map's gestalt, a bitmap's pixels are raw resources) so the
+      package's build writes them. --tag defaults to sounds\\<name> or
+      bitmaps\\<name>; --class is a sound class name or number (default ui)
   REPO defaults to <data>/tags";
 
 type DiscMap = Map<BufReader<File>>;
@@ -53,7 +64,7 @@ type DiscMap = Map<BufReader<File>>;
 pub(crate) fn handles(args: &[String]) -> bool {
     matches!(
         args.first().map(String::as_str),
-        Some("extract" | "build" | "reassemble" | "catalogue")
+        Some("extract" | "build" | "reassemble" | "catalogue" | "import")
     )
 }
 
@@ -63,6 +74,7 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
         Some("build") => build(&args[1..]),
         Some("reassemble") => reassemble(&args[1..]),
         Some("catalogue") => catalogue_cmd(&args[1..]),
+        Some("import") => import_cmd(&args[1..]),
         _ => bail!("{USAGE}"),
     }
 }
@@ -948,6 +960,89 @@ fn catalogue_cmd(args: &[String]) -> Result<()> {
     }
     if report.problems.len() > 20 {
         println!("  ... and {} more not hashed", report.problems.len() - 20);
+    }
+    Ok(())
+}
+
+/// The importer's subcommand: a source file through the importer its
+/// extension names (`workspace::importer`), into a package.
+fn import_cmd(args: &[String]) -> Result<()> {
+    use workspace::importer::{self, Options};
+    let (mut file, mut into, mut tag, mut class, mut json) = (None, None, None, None, false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--into" => into = Some(PathBuf::from(it.next().context("--into needs a package")?)),
+            "--tag" => tag = Some(it.next().context("--tag needs a tag path")?.clone()),
+            "--class" => class = Some(it.next().context("--class needs a sound class")?.clone()),
+            "--json" => json = true,
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            a if a.starts_with('-') => bail!("unknown option {a}\n{USAGE}"),
+            a if file.is_none() => file = Some(PathBuf::from(a)),
+            a => bail!("import takes one file ({a} is a second)\n{USAGE}"),
+        }
+    }
+    let file = file.with_context(|| format!("import needs a file\n{USAGE}"))?;
+    let into = into.with_context(|| format!("import needs --into\n{USAGE}"))?;
+    let importer = importer::importer_for(&file).with_context(|| {
+        format!(
+            "{}: no importer reads this kind of file (a .wav or a .png)",
+            file.display()
+        )
+    })?;
+    // A package: a directory with a manifest, or an id under <data>/packages.
+    let by_id = content::store::default_data_root()
+        .join("packages")
+        .join(&into);
+    let dir = [into.clone(), by_id]
+        .into_iter()
+        .find(|d| d.join(content::package::MANIFEST_FILE).is_file());
+    let Some(dir) = dir else {
+        if into.join(EXTRACT_FILE).is_file() {
+            bail!(
+                "{}: a tag repository holds loose tags, and a {} has none: import into a package, whose build writes the tag",
+                into.display(),
+                importer.name()
+            );
+        }
+        bail!(
+            "{}: not a package (no manifest) or a package id",
+            into.display()
+        );
+    };
+    let stem = file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| importer::file_stem(s, "import"))
+        .unwrap_or_else(|| "import".into());
+    let options = Options {
+        tag: tag.unwrap_or_else(|| importer.default_tag(&stem)),
+        class,
+    };
+    let bytes = std::fs::read(&file).with_context(|| file.display().to_string())?;
+    let imported = importer.import(&file, &bytes, &options)?;
+    let id = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("the package");
+    let item = importer::into_package(&dir, id, &imported)?;
+    if json {
+        let mut out = imported.summary.clone();
+        out["source"] = imported.source.clone().into();
+        out["item"] = item.into();
+        out["dir"] = dir.display().to_string().into();
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!(
+            "{}:{} into {} as item {item} ({})",
+            imported.key.group,
+            imported.key.path,
+            dir.display(),
+            imported.source
+        );
     }
     Ok(())
 }

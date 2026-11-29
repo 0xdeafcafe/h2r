@@ -228,6 +228,9 @@ pub enum Request {
     /// `game.start`: the own game, in editor mode, on the open map.
     StartOwn,
     StartOwnVariant(String),
+    /// `stage.open`: the own game, in editor mode, on the content stage's
+    /// package (`play::stage`). It needs no open map.
+    StartStage,
     PreviewRules {
         params: Value,
         hash: String,
@@ -314,6 +317,8 @@ pub struct Bridge {
     pub picture: Option<super::picture::Picture>,
     /// Which game the Game panel and the mirror follow (`game.mode`).
     pub panel: PanelMode,
+    /// The own game's camera (`game.camera`, `play::camera`).
+    pub view: super::camera::Sync,
     /// The sample shown this editor frame, shared by the viewport and API.
     pub shown: Option<live_mirror::Sample>,
     /// The path a played recording's unit takes, from the streamed samples.
@@ -365,6 +370,7 @@ impl Default for Bridge {
             mirror: None,
             picture: None,
             panel: PanelMode::default(),
+            view: Default::default(),
             shown: None,
             path: Default::default(),
             display: Default::default(),

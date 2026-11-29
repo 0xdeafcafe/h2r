@@ -188,12 +188,44 @@ fn visibility_inputs(mem: &mut dyn GuestMemory) -> Result<scene_extract::visibil
     Ok(view)
 }
 
-pub(super) fn draw_view(mem: &mut dyn GuestMemory, key: ViewKey, camera: frame_scene::Camera,
-    fpu: Fpu, stack: u32) -> Result<bool, MemFault> {
+/// The view's visibility gather, its clusters marked and its decals
+/// collected: what [`sample_lighting`] and [`draw_view`] draw from.
+pub(super) fn gather_view(
+    mem: &mut dyn GuestMemory,
+    key: ViewKey,
+    camera: frame_scene::Camera,
+) -> Result<scene_extract::visibility::GameSections, MemFault> {
     let view = visibility_inputs(mem)?;
     let visible = crate::scene_step::game_record(mem, key, camera, &view);
     view_scene::mark_visible_clusters(mem, &visible.clusters)?;
     crate::native_decals::collect(mem, &visible);
+    Ok(visible)
+}
+
+/// The visible roots' light samples (`0x0003dfe0`), before the objects'
+/// setup reads their records (docs/graphics/native-objects.md, "Object
+/// setup"). The centre sample's rays query the collision world, so this
+/// runs on the runtime's guest, between the entry's memory closures.
+pub(super) fn sample_lighting(
+    rt: &runtime::Runtime,
+    cpu: &runtime::CpuAbi,
+    objects: &[u32],
+    stack: u32,
+) {
+    let esp = stack.wrapping_sub(crate::native_scene_lists::SAMPLE_FRAME_DEPTH);
+    let mut g = rt.memory();
+    crate::native_scene_lists::sample_roots(&mut g, cpu, objects, esp)
+        .unwrap_or_else(|why| panic!("one_frame: object light samples: {why}"));
+}
+
+pub(super) fn draw_view(
+    mem: &mut dyn GuestMemory,
+    key: ViewKey,
+    camera: frame_scene::Camera,
+    fpu: Fpu,
+    stack: u32,
+    visible: &scene_extract::visibility::GameSections,
+) -> Result<bool, MemFault> {
     crate::native_objects::frame_objects(mem, &visible.objects);
     crate::native_decals::draw(mem, 0..=0);
     crate::native_lights::draw_view(mem, visible.start, &visible.clusters, &visible.placements, &visible.clip, fpu);

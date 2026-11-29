@@ -9,6 +9,7 @@ mod sections;
 mod staged;
 mod viewmodels;
 pub(crate) use viewmodels::append as append_viewmodels;
+pub use lighting::{SAMPLE_FRAME_DEPTH, sample_roots};
 
 use records::ObjectRecord;
 use sections::Prepared;

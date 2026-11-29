@@ -1,0 +1,193 @@
+//! `play::stage` over the invented game (`play::testing::StageGame`): the
+//! calls made in order, both lightings shot, and each refusal.
+
+use std::path::PathBuf;
+
+use serde_json::json;
+
+use super::*;
+use crate::play::testing::{StageGame, Temp};
+
+fn plan(t: &Temp, shots: &[&str]) -> Plan {
+    let names: Vec<String> = shots.iter().map(|s| (*s).to_owned()).collect();
+    Plan {
+        bay: "flat".into(),
+        cameras: cameras(&layout().unwrap(), "flat", &names).unwrap(),
+        out: t.0.join("shots"),
+    }
+}
+
+#[test]
+fn open_loads_the_package_by_id_then_waits_for_gameplay_on_its_map() {
+    let t = Temp::new("stage-open");
+    let mut game = StageGame::new(&t.0);
+    let opened = open(&mut game, "0123abcd", "flat").unwrap();
+    assert_eq!(game.names(), ["maps.load", "session.wait"]);
+    assert_eq!(game.params("maps.load")[0]["map_id"], "0123abcd");
+    let until = &game.params("session.wait")[0]["until"];
+    assert_eq!(until["map"], "stage");
+    assert_eq!(until["phase"], "gameplay");
+    assert_eq!(opened["map"], "stage");
+    assert_eq!(opened["activation"], 7);
+    assert_eq!(opened["bay"], "flat");
+    let place = content_kit::stage::subject_place("flat").unwrap();
+    assert_eq!(opened["subject"]["pad"], json!(place.point));
+}
+
+#[test]
+fn a_refused_load_stops_the_open_with_the_games_words() {
+    let t = Temp::new("stage-open-refused");
+    let mut game = StageGame::new(&t.0);
+    game.fail = Some("maps.load");
+    let why = open(&mut game, "0123abcd", "flat").unwrap_err();
+    assert!(why.contains("maps.load") && why.contains("refused"), "{why}");
+    assert_eq!(game.names(), ["maps.load"], "nothing waits on a map that did not load");
+}
+
+#[test]
+fn an_unknown_bay_is_named_before_any_call() {
+    let t = Temp::new("stage-open-bay");
+    let mut game = StageGame::new(&t.0);
+    let why = open(&mut game, "0123abcd", "attic").unwrap_err();
+    assert!(why.contains("attic"), "{why}");
+    assert!(game.calls.is_empty());
+}
+
+#[test]
+fn shoot_pauses_at_one_tick_and_shoots_each_camera_in_both_lightings() {
+    let t = Temp::new("stage-shoot");
+    let mut game = StageGame::new(&t.0);
+    let plan = plan(&t, &["ground", "front"]);
+    let shot = shoot(&mut game, &plan).unwrap();
+    assert_eq!(
+        game.names(),
+        [
+            "session.wait",
+            "session.pause",
+            "render.view",
+            "render.capture",
+            "render.capture",
+            "render.view",
+            "render.capture",
+            "render.capture",
+            "render.view",
+            "session.resume",
+        ]
+    );
+    assert_eq!(game.params("session.wait")[0]["until"]["map_ticks"], SHOT_TICK);
+    // The last view call releases the private camera.
+    assert_eq!(game.params("render.view")[2], &json!({"reset": true}));
+    // The camera is the layout's.
+    let eye = &game.params("render.view")[0]["eye"];
+    for (i, v) in eye.as_array().unwrap().iter().enumerate() {
+        assert_eq!(v.as_f64().unwrap() as f32, plan.cameras[0].eye[i]);
+    }
+    let lightings: Vec<&str> = game
+        .params("render.capture")
+        .iter()
+        .map(|p| p["lighting"].as_str().unwrap())
+        .collect();
+    assert_eq!(lightings, ["retail", "e3", "retail", "e3"]);
+    // Every capture asks for the tick the game paused at.
+    assert!(game.params("render.capture").iter().all(|p| p["tick"] == 91));
+
+    assert_eq!(shot["tick"], 91);
+    let shots = shot["shots"].as_array().unwrap();
+    let names: Vec<(String, String)> = shots
+        .iter()
+        .map(|s| (s["name"].as_str().unwrap().into(), s["lighting"].as_str().unwrap().into()))
+        .collect();
+    assert_eq!(
+        names,
+        [("ground", "retail"), ("ground", "e3"), ("front", "retail"), ("front", "e3")]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    for s in shots {
+        let path = PathBuf::from(s["path"].as_str().unwrap());
+        assert!(path.starts_with(&plan.out), "{}", path.display());
+        assert!(path.is_file(), "{}", path.display());
+        assert_eq!(s["size"], json!([1280, 720]));
+    }
+    assert!(plan.out.join("flat-ground-retail.png").is_file());
+    assert!(plan.out.join("flat-front-e3.png").is_file());
+}
+
+#[test]
+fn a_failed_capture_still_releases_the_view_and_resumes_the_game() {
+    let t = Temp::new("stage-shoot-failed");
+    let mut game = StageGame::new(&t.0);
+    game.fail = Some("render.capture");
+    let why = shoot(&mut game, &plan(&t, &["ground"])).unwrap_err();
+    assert!(why.contains("render.capture"), "{why}");
+    let names = game.names();
+    assert_eq!(&names[names.len() - 2..], ["render.view", "session.resume"]);
+    assert_eq!(game.params("render.view").last().unwrap(), &&json!({"reset": true}));
+}
+
+#[test]
+fn a_game_that_cannot_pause_is_not_shot() {
+    let t = Temp::new("stage-shoot-pause");
+    let mut game = StageGame::new(&t.0);
+    game.fail = Some("session.pause");
+    shoot(&mut game, &plan(&t, &["ground"])).unwrap_err();
+    assert!(game.params("render.capture").is_empty());
+}
+
+#[test]
+fn every_camera_of_the_bay_is_shot_when_none_is_named() {
+    let layout = layout().unwrap();
+    let all = cameras(&layout, "flat", &[]).unwrap();
+    let names: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
+    for want in ["ground", "front", "side", "ruler", "third", "orbit-0", "orbit-7"] {
+        assert!(names.contains(&want), "{want} in {names:?}");
+    }
+}
+
+#[test]
+fn a_shot_or_bay_the_layout_lacks_is_named_with_what_it_has() {
+    let layout = layout().unwrap();
+    let why = cameras(&layout, "flat", &["nope".to_owned()]).unwrap_err();
+    assert!(why.contains("no shot nope") && why.contains("ground"), "{why}");
+    let why = cameras(&layout, "attic", &[]).unwrap_err();
+    assert!(why.contains("attic") && why.contains("day"), "{why}");
+}
+
+#[test]
+fn loaded_reads_the_map_the_game_says() {
+    let t = Temp::new("stage-loaded");
+    let mut game = StageGame::new(&t.0);
+    assert_eq!(loaded(&mut game).unwrap().as_deref(), Some("stage"));
+    assert!(is_stage("Stage"));
+    game.map = "lockout";
+    let map = loaded(&mut game).unwrap().unwrap();
+    assert!(!is_stage(&map));
+}
+
+#[test]
+fn the_stage_is_refused_by_name_before_anything_is_built() {
+    let t = Temp::new("stage-preflight");
+    let ok = Preflight {
+        disc: Some(t.0.join("halo2.iso")),
+        image: Some(t.0.join("h2")),
+        data: t.0.join("data"),
+    };
+    assert_eq!(ok.check(), Ok(()));
+
+    let no_disc = Preflight { disc: None, ..ok.clone() };
+    assert_eq!(no_disc.check(), Err(Refusal::NoDisc));
+    let no_image = Preflight { image: None, ..ok.clone() };
+    assert_eq!(no_image.check(), Err(Refusal::NoImage));
+
+    // A data root in a Git checkout is refused first.
+    let checkout = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scratch-data");
+    let in_git = Preflight { data: checkout, disc: None, image: None };
+    let refusal = in_git.check().unwrap_err();
+    assert!(matches!(refusal, Refusal::GitData(_)), "{refusal:?}");
+    assert!(refusal.why().contains("Git checkout"));
+
+    assert_eq!(Refusal::NoDisc.name(), "no-disc");
+    assert_eq!(Refusal::NoImage.name(), "no-image");
+    assert_eq!(refusal.name(), "git-data-root");
+    assert!(Refusal::NoDisc.why().contains("no disc"));
+    assert!(Refusal::NoImage.why().contains("never builds"));
+}

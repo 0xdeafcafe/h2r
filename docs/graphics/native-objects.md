@@ -103,7 +103,7 @@ flowchart TD
 
 A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MXCSR state, object model, lighting, palette, residency) runs the guest body, counted `native_scene_lists_object_setup_fallback` and under its cause (`..._memory`, `..._layout`, `..._unsupported`, `..._object_model`, `..._lighting`, `..._palette`, `..._residency`). The body issues no draw: it writes the records the native scene then draws. It owns what the build does not reproduce:
 
-- a root object's fresh light sample (`lighting::refresh`, `light_sample` gives `Sample::Due`: `..._lighting`). The first person's arms are such a root, and the weapon copies its light from them, so taking the "not drawn" exit here loses the arms and leaves the weapon black on a sample never taken;
+- a root object's due light sample when no light sample pass ran before the call (`lighting::refresh`, `light_sample` gives `Sample::Due`: `..._lighting`). The first person's arms are such a root, and the weapon copies its light from them, so taking the "not drawn" exit here loses the arms and leaves the weapon black on a sample never taken;
 - a view other than the main view (kind 0) and the light view (kinds 1 and 2), such as a menu's model view (Choose Profile's Spartan: `..._unsupported`);
 - a pose retail changes at setup time, a locked pose, or a palette out of bounds (`..._palette`; the sources are below).
 
@@ -153,7 +153,7 @@ The tests (`setup::overlay`) work the facial, channel and transition overlays an
 |---|---|---|
 | `CacheFull` | `lighting::cache`: `0x0003ddd0` gives -1 | the object |
 | `BspLight` | `lighting::refresh`: body `+0xd0` past the structure's `+0x22c` | object, index, count |
-| `SampleDue` | `lighting::refresh`: a root's record is due a `0x0003dfe0` sample, or a sampled record (`+2`) is not both lit (`+3`) and held (body `+0xc1` bit 0), so retail rebuilds its `+0x54` | object, record, last sample frame `+8`, frame, `+2`, `+3`, period, pixels |
+| `SampleDue` | `lighting::refresh`: the light sample pass did not refresh a root whose record is due a `0x0003dfe0` sample, or a sampled record (`+2`) that is not both lit (`+3`) and held (body `+0xc1` bit 0), so retail rebuilds its `+0x54` | object, record, last sample frame `+8`, frame, `+2`, `+3`, period, pixels, and the cause: the pass did not run (`NotRun`), no lightmap store (`Store`), or the port stopped (`Port`, its `light_constants::Error`) |
 | `ChildOwner` | `lighting::refresh`: a child's record is not its own when it copies its root's | object, owner |
 | `RecordOwner` | `sections::prepare_model`: the record's `+4` after the copies | object, owner |
 | `History` | `sections::pick`: a third-person model in a view outside 0 to 3 | body |
@@ -161,6 +161,40 @@ The tests (`setup::overlay`) work the facial, channel and transition overlays an
 | `FirstPersonOwner` | `viewmodels::extract`: a first-person record with no object owner | record |
 
 The sample's period is the frames a sample lasts by the object's projected size: 3, 6, 9, 15 or 45 frames above the thresholds at `0x0045e17c`, `0x0045e314`, `0x00445420`, `0x0045dc94` and `0x0045dc00`, else 60 (`0x0003e07c..0x0003e0c5`).
+
+##### The light sample pass
+
+Retail's setup `0x0003db00` refreshes a root's lighting record with `0x0003dfe0` at `0x0003db98`. The setup's build is staged and has no collision world, so one_frame runs that call first, per game view, between the visibility gather and `frame_models` (`one_frame::game::sample_lighting`, `native_scene_lists::sample_roots`).
+
+The pass takes each visible handle that is drawn (not suppressed, opacity above 0) and is a root lit by its own record (body `+7` bit 0 clear, `+0xd0` -1). It gets the record (`0x0003ddd0`) and runs `0x0003dfe0` on the runtime's guest, with the pixels the setup uses. The call's frame is `SAMPLE_FRAME_DEPTH` below the entry's ESP. The setup's root arm then takes a record the pass refreshed this frame as done. A root the pass stopped on is still `SampleDue`, with the pass's cause.
+
+```text
++8 == frame ──────────────────────────────────────────────▶ done
+lit, sampled, body holds its sample (+0xc1 bit 0) ────────▶ done
+due (never, or older than the period) and moved ≥ √[0x45e178]
+    ─▶ +8 = frame; 0x000d1850 into +0x30; +2, +0x10 = centre
++2 clear ─────────────────────────────────────────────────▶ done
+lit, [0x467464] set, used last frame (+0xc) ─▶ blend +0x30 into +0x1c
+otherwise ─────────────────────────────────────────▶ copy +0x30 to +0x1c
+0x000d4080 builds +0x54 from +0x1c; +3 = 1
+```
+
+The blend's share is the root's speed, `(|v| - [0x4407b8]) · [0x45e4d8]`, capped at 1. A share at or below `[0x45dbd8]` still blends, by that share, when the object is of type 7 (`0x000badc0` mask `0x80`). The direction then turns towards the fresh one by at most `share · [0x45dc7c]` of the angle between them, and each colour channel moves by at most `share · [0x45dbbc]`.
+
+| Guest | Port (`engine::render::object_lighting`) | Does |
+|---|---|---|
+| `0x0003dfe0` | `refresh::refresh` | the pacing, the sample, the blend or copy, the light build |
+| `0x000d1850` | `engine::sim_lightmap::object::sample` | the centre sample into `+0x30` |
+| `0x000ba1d0`, `0x001d09d0` | `blend::velocity` | the root's rigid body velocity, else body `+0x88` |
+| `0x00024590`, `0x0003ea30` | `blend::length`, `blend::distance` | x87 lengths, left unrounded |
+| `0x000badc0` | `blend::typed_body` | the body when the object's type is in a mask |
+| `0x0003e5a0`, `0x00322bd8` | `blend::direction`, `acos` | the direction's turn about `a × b` and its length step |
+| `0x0003e4e0`, `0x00131bb0` | `blend::colour`, `blend::unpack` | a packed colour's step |
+| `0x000d4080` | `light::build` | the light `+0x54`: the light tag's entry for the owner's kind, else the default arm; clamped to 0..1 |
+| `0x000d37f0`, `0x00117c80`, `0x0013b390` | `light` (`Run::entry`, `Run::cone`), `function_eval::evaluate` | the tag entry, its cone and functions |
+| `0x00030bf0` | `blend::normalise`, `light` (`Run::normalise`) | a vector to unit length |
+
+Every operation runs instruction for instruction under the caller's MXCSR and x87 control word (`light_constants::Sse`, `X87`), `fsin`, `fcos` and `fpatan` included, so the record's bytes are retail's. The pass does not track one retail difference: a root whose palette the setup reuses this frame is refreshed here, though retail's setup would skip it. The tests are in `object_lighting/{blend,light,refresh}/tests.rs`.
 
 The setup is therefore not a cut (`render_bridge::cut::CUTS`), and the census row `object_setup` is partial (test `a_setup_the_build_refuses_runs_the_guest_body_and_is_not_dropped`).
 

@@ -5,8 +5,8 @@
 //! `game.status` and `game.snapshot` look at it. `game.start` and
 //! `game.stop` start and end the editor's own game (`h2 play --editor`) as
 //! a request the window or `h2-editor --serve` takes once a frame, and
-//! `game.mode` picks which game the panel follows. `game.camera` is not
-//! here yet. docs/editor/game-view.md, docs/editor/agent-api.md.
+//! `game.mode` picks which game the panel follows, and `game.camera` the
+//! own game's camera (`play::camera`). docs/editor/game-view.md, docs/editor/agent-api.md.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -16,6 +16,9 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use agent_proto::ViewParams;
+
+use crate::play::camera::{Mode, Pose};
 use crate::play::pair::{PanelMode, Request};
 use crate::play::picture::State;
 
@@ -23,7 +26,7 @@ use crate::play::picture::State;
 #[derive(Default)]
 pub struct Game;
 
-const METHODS_DEFS: [(&str, &str, &str, &str, &str); 5] = [
+const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
     (
         m::GAME_STATUS,
         "The Game panel: its mode (own or attached), the own game (none, starting or running, its level and socket), the paired game's map, phase and link, and the picture's state, size, rate, age, dropped frames and tick lag. Reading it takes the newest frame",
@@ -59,6 +62,13 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 5] = [
         r#"{"mode":"own|attached"}"#,
         r#"{"mode":"attached"}"#,
     ),
+    (
+        m::GAME_CAMERA,
+        "The own game's camera in the Game panel: player (the game's own first-person view, render.view reset), free (a private world view placed once, at the viewport's eye or at eye with yaw and pitch, then left) or editor (the free view driven by the viewport's eye, sent when it changes, at most once a frame). Refused while the editor has no game of its own",
+        r#"{"mode":"player|free|editor","eye?":"[x, y, z], free only","yaw?":"radians","pitch?":"radians"}"#,
+        r#"{"mode":"player|free|editor"}"#,
+        r#"{"mode":"player"}"#,
+    ),
 ];
 
 impl Provider for Game {
@@ -76,6 +86,7 @@ impl Provider for Game {
             m::GAME_START => Some(super::pair::enqueue(app, Request::StartOwn)),
             m::GAME_STOP => Some(super::pair::enqueue(app, Request::Stop)),
             m::GAME_MODE => Some(mode(app, &P(params))),
+            m::GAME_CAMERA => Some(camera(app, &P(params))),
             _ => None,
         }
     }
@@ -123,7 +134,7 @@ fn status(app: &mut App) -> Value {
     });
     json!({
         "mode": app.pairing.panel.name(),
-        "camera": "player",
+        "camera": app.pairing.view.mode().name(),
         "own": own(app),
         "attached": attached,
         "picture": picture,
@@ -158,6 +169,37 @@ fn mode(app: &mut App, p: &P) -> Reply {
     app.pairing.panel = want;
     app.pairing.requests.push(Request::Follow(want));
     Ok(json!({"mode": want.name()}))
+}
+
+/// `game.camera`: the choice is read at once; the window sends it to the
+/// game at its next frame (`play::camera`).
+fn camera(app: &mut App, p: &P) -> Reply {
+    let mode = Mode::parse(p.str("mode")?)
+        .ok_or_else(|| err(code::INVALID_PARAMS, "mode is player, free or editor"))?;
+    let eye = p.opt_vec3("eye")?;
+    let (yaw, pitch) = (p.opt_f32("yaw")?, p.opt_f32("pitch")?);
+    if (eye.is_some() || yaw.is_some() || pitch.is_some()) && mode != Mode::Free {
+        return Err(err(code::INVALID_PARAMS, "eye, yaw and pitch place a free view only"));
+    }
+    if pitch.is_some_and(|v| v.abs() > ViewParams::PITCH_LIMIT) {
+        return Err(err(
+            code::INVALID_PARAMS,
+            format!("pitch must be within -{0}..={0} radians", ViewParams::PITCH_LIMIT),
+        ));
+    }
+    if app.pairing.link.as_deref().is_none_or(|l| l.own.is_none()) {
+        return Err(err(code::REFUSED, "this editor has no game of its own: game.start starts one"));
+    }
+    let place = eye.map(|eye| {
+        let seen = Pose::of(app.session.camera());
+        Pose {
+            eye,
+            yaw: yaw.or(seen.map(|s| s.yaw)).unwrap_or(0.0),
+            pitch: pitch.or(seen.map(|s| s.pitch)).unwrap_or(0.0),
+        }
+    });
+    app.pairing.view.choose(mode, place);
+    Ok(json!({"mode": mode.name()}))
 }
 
 /// `game.snapshot`.

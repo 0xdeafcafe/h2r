@@ -3,14 +3,17 @@
 //! (docs/editor/tag-workspace.md, "Projects", "Edits are data"),
 //! registered in [`super::seams`]. Each call reads the files again, so an
 //! edit file changed in an editor or by `h2 tags edits set` is what the
-//! next call sees.
+//! next call sees. `project.play` loads the build in the paired game
+//! through its `maps.load`; `doc.open {project}` (`api/docs.rs`) opens the
+//! build as the document through [`build_and_write`].
 //!
 //! The roots are the `tags_root` setting (the tree), the data root, and the
 //! checkout Studio was built from (the packages `content/*/`,
 //! `assets/tag-edits/`); a project is a package's `map` item. The kits a project can name are
 //! `workspace::stage::project_kit::KITS`.
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use agent_proto::{CallError, Client};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 use workspace::edits;
@@ -46,6 +49,14 @@ const METHODS: &[MethodDef] = &[
         summary: "Build a project from the tree, its layers (the authored layer generated under <data>/workspace/generated/), its edit files, its kits and the other items the map takes, and write its map package <data>/maps/<name>/ with receipt.json; onto adds the tags the base lacks; any problem stops it with its message (an edit's file and line, a lossy or missing tag by name)",
         params: r#"{"project":"string"}"#,
         result: r#"{"dir":"path","map_id":"string","file":"string","unchanged":"boolean","took_ms":"integer","receipt":"{key,project,package,item,mode,base,layers,authored,edit_files,edited,overrides,kits,closure,rebuilt,added,taken,file_size,memory_size,memory_max}"}"#,
+        example: r#"{"project":"stage"}"#,
+        planned: None,
+    },
+    MethodDef {
+        name: m::PROJECT_PLAY,
+        summary: "Build and write a project as project.build does, then load its map package in the paired game by its map id (the game's maps.load, which installs a package written while it runs). Refused with no paired game, before anything is built",
+        params: r#"{"project":"string"}"#,
+        result: r#"{"dir":"path","map_id":"string","file":"string","unchanged":"boolean","took_ms":"integer","game":"object (maps.load's answer)"}"#,
         example: r#"{"project":"stage"}"#,
         planned: None,
     },
@@ -87,6 +98,7 @@ impl Provider for Projects {
             m::PROJECT_LIST => Ok(json!({ "projects": project::list(&roots) })),
             m::PROJECT_READ => read(&roots, &p),
             m::PROJECT_BUILD => build(&roots, &p),
+            m::PROJECT_PLAY => play(app, &roots, &p),
             m::EDITS_LIST => {
                 let files = edits::list(roots.checkout.as_deref(), &roots.workspace());
                 Ok(json!({ "files": files }))
@@ -127,18 +139,77 @@ fn read(roots: &Roots, p: &P) -> Reply {
     to_json!(&project_build::describe(roots, &file, &tools(), closure))
 }
 
-fn build(roots: &Roots, p: &P) -> Reply {
+/// A project built and written: what `project.build`, `project.play` and
+/// `doc.open {project}` share.
+pub(super) struct Made {
+    pub file: project::ProjectFile,
+    pub built: project_build::Built,
+    pub wrote: project_build::Wrote,
+    pub took_ms: u64,
+}
+
+/// Build the project `p.project` names and write its map package.
+pub(super) fn build_and_write(roots: &Roots, p: &P) -> Result<Made, agent_proto::RpcError> {
     let file = load(roots, p)?;
     let started = Instant::now();
     let built = project_build::build(roots, &file, &tools()).map_err(failed)?;
     let wrote = project_build::write(roots, &built).map_err(failed)?;
+    Ok(Made {
+        file,
+        built,
+        wrote,
+        took_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+pub(super) fn build(roots: &Roots, p: &P) -> Reply {
+    let made = build_and_write(roots, p)?;
     Ok(json!({
-        "dir": wrote.dir,
-        "map_id": wrote.map_id,
-        "file": wrote.file,
-        "unchanged": wrote.unchanged,
-        "took_ms": started.elapsed().as_millis() as u64,
-        "receipt": built.receipt,
+        "dir": made.wrote.dir,
+        "map_id": made.wrote.map_id,
+        "file": made.wrote.file,
+        "unchanged": made.wrote.unchanged,
+        "took_ms": made.took_ms,
+        "receipt": made.built.receipt,
+        "cache": made.built.cache,
+    }))
+}
+
+/// `project.play`: the pairing first, so nothing is built for no game;
+/// then the build, then the game's `maps.load` by the package's map id
+/// (docs/editor/tag-workspace.md, "Running built maps in the game").
+fn play(app: &App, roots: &Roots, p: &P) -> Reply {
+    let (endpoint, _) = super::preview::paired(app).map_err(|e| {
+        err(
+            e.code,
+            format!("project.play loads the build in the paired game: {}", e.message),
+        )
+    })?;
+    let made = build_and_write(roots, p)?;
+    let mut client = Client::connect_with_timeout(&endpoint, Some(Duration::from_secs(5)))
+        .map_err(|e| {
+            err(
+                code::FAILED,
+                format!("connecting to the paired game at {endpoint}: {e}"),
+            )
+        })?;
+    client
+        .set_timeout(Some(Duration::from_secs(60)))
+        .map_err(|e| err(code::FAILED, format!("{endpoint}: {e}")))?;
+    let method = agent_proto::method::MAPS_LOAD;
+    let game = client
+        .call(method, json!({ "map_id": made.wrote.map_id }))
+        .map_err(|e| match e {
+            CallError::Rpc(e) => err(code::FAILED, format!("{method}: {}", e.message)),
+            e => err(code::FAILED, format!("{method}: {e}")),
+        })?;
+    Ok(json!({
+        "dir": made.wrote.dir,
+        "map_id": made.wrote.map_id,
+        "file": made.wrote.file,
+        "unchanged": made.wrote.unchanged,
+        "took_ms": made.took_ms,
+        "game": game,
     }))
 }
 

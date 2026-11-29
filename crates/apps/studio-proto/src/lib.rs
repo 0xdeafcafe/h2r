@@ -132,9 +132,15 @@ pub mod method {
     pub const PROJECT_LIST: &str = "project.list";
     pub const PROJECT_READ: &str = "project.read";
     pub const PROJECT_BUILD: &str = "project.build";
+    pub const PROJECT_PLAY: &str = "project.play";
     pub const EDITS_LIST: &str = "edits.list";
     pub const EDITS_CHECK: &str = "edits.check";
     pub const EDITS_SET: &str = "edits.set";
+    // The content stage on Studio's own game (docs/editor/content-stage.md,
+    // "The agent flow"; api/stage.rs).
+    pub const STAGE_STATUS: &str = "stage.status";
+    pub const STAGE_OPEN: &str = "stage.open";
+    pub const STAGE_SHOOT: &str = "stage.shoot";
 
     pub const TAG_LIST: &str = "tag.list";
     pub const TAG_FIELDS: &str = "tag.fields";
@@ -325,6 +331,7 @@ pub mod method {
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
     pub const GAME_MODE: &str = "game.mode";
+    pub const GAME_CAMERA: &str = "game.camera";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";
