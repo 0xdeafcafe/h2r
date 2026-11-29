@@ -91,6 +91,15 @@ pub fn menu_with_goof() -> Vec<u8> {
     pages.block(8, 1, refs);
     let mut goof = Block::zeroed(0x170);
     goof.block(0x18, 1, pages);
+    let mut builtin = Block::zeroed(0x14);
+    builtin.put_u32(0, 1);
+    let mut pairs = Block::zeroed(16);
+    pairs.put_u32(0, RETAIL_SETTING);
+    pairs.put_u32(4, 3);
+    pairs.put_u32(8, RETAIL_SETTING);
+    pairs.put_u32(12, 1);
+    builtin.block(8, 2, pairs);
+    goof.block(0x28, 1, builtin);
     goof.tag_ref(0x20, unic);
     add(
         &mut set,

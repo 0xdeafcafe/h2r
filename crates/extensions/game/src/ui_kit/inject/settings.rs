@@ -470,3 +470,137 @@ pub fn add_settings(original: &[u8], docs: &[SettingsDoc]) -> Result<Vec<u8>> {
     add_settings_to(&mut set, &facts, docs)?;
     Ok(set.build().context("building the map")?.0)
 }
+
+const GOOF_BUILTINS: usize = 0x28;
+const BUILTIN_SIZE: usize = 0x14;
+const BUILTIN_PAIRS: usize = 0x08;
+const PAIR_SIZE: usize = 8;
+
+/// What [`check_goof`] walked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GoofCheck {
+    pub pages: usize,
+    pub refs: usize,
+    pub options: usize,
+    pub builtins: usize,
+    pub pairs: usize,
+}
+
+/// The `goof` read the way the game reads it: the pages (`+0x18`), each
+/// page's `sily` refs and each `sily`'s options as
+/// `community_variants::offered` walks them, and the built-ins (`+0x28`)
+/// with their `(setting, value)` pairs as `0x149f88` walks them. Every
+/// block must lie in the map's metadata and, where a tag's payload holds
+/// it, in the payload of its owner (the goof or the `sily`): a block inside
+/// another tag was overwritten when the map was laid out. A failure names
+/// the block and its address.
+pub fn check_goof<R: Read + Seek>(map: &mut Map<R>) -> Result<GoofCheck, String> {
+    let space = map.metadata_space().ok_or("the map has no metadata")?;
+    let end = space.file_offset + u64::from(space.size);
+    let mut meta = Vec::new();
+    let mut at = space.file_offset;
+    while at < end {
+        let n = (end - at).min(16 << 20);
+        let chunk = map
+            .read_file_range(at, n)
+            .map_err(|e| format!("reading the metadata: {e}"))?;
+        meta.extend(chunk);
+        at += n;
+    }
+    // Every tag payload in the metadata: (address, size, tag).
+    let spans: Vec<(u32, u32, TagId)> = map
+        .tags()
+        .iter()
+        .filter_map(|t| {
+            let l = t.location?;
+            (l.space == space && l.size > 0).then_some((l.address, l.size, t.id))
+        })
+        .collect();
+    let goofs: Vec<(u32, TagId)> = map
+        .tags()
+        .iter()
+        .filter(|t| t.group == ui::VARIANT_SETTINGS)
+        .filter_map(|t| Some((t.location?.address, t.id)))
+        .collect();
+    let [(goof, goof_id)] = goofs.as_slice() else {
+        return Err(format!("the map has {} goof tags, expected 1", goofs.len()));
+    };
+    let (goof, goof_id) = (*goof, *goof_id);
+    let sily_at = |id: TagId| -> Option<u32> {
+        let t = map.tag(id).ok().filter(|t| t.group == SILY)?;
+        Some(t.location?.address)
+    };
+    // `len` bytes at `address`: in the metadata, and in no payload but
+    // `owner`'s.
+    let read = |what: &str, address: u32, len: usize, owner: TagId| -> Result<Vec<u8>, String> {
+        let lo = address.checked_sub(space.virtual_base).map(|v| v as usize);
+        let hi = lo.and_then(|lo| lo.checked_add(len));
+        let (lo, hi) = match (lo, hi) {
+            (Some(lo), Some(hi)) if hi <= meta.len() => (lo, hi),
+            _ => {
+                return Err(format!(
+                    "{what}: {len:#x} bytes at {address:#x} are outside the metadata ({:#x}..{:#x})",
+                    space.virtual_base,
+                    u64::from(space.virtual_base) + meta.len() as u64
+                ));
+            }
+        };
+        let end = u64::from(address) + len as u64;
+        if let Some(&(a, n, t)) = spans.iter().find(|&&(a, n, t)| {
+            t != owner
+                && len > 0
+                && u64::from(address) < u64::from(a) + u64::from(n)
+                && u64::from(a) < end
+        }) {
+            return Err(format!(
+                "{what}: {len:#x} bytes at {address:#x} lie in tag {t:?}'s payload ({a:#x}+{n:#x}), not its owner's"
+            ));
+        }
+        Ok(meta[lo..hi].to_vec())
+    };
+    let word = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let block = |what: &str, b: &[u8], at: usize| -> Result<(usize, u32), String> {
+        let (n, p) = (word(b, at) as usize, word(b, at + 4));
+        if n > 0x10000 {
+            return Err(format!("{what}: count {n:#x} at +{at:#x}, pointer {p:#x}"));
+        }
+        if n > 0 && p == 0 {
+            return Err(format!("{what}: {n} entries at a null pointer"));
+        }
+        Ok((n, p))
+    };
+    let mut out = GoofCheck::default();
+    let root = read("the goof root", goof, GOOF_SIZE as usize, goof_id)?;
+    let (n, at) = block("the goof's pages", &root, GOOF_PAGES)?;
+    let pages = read("the goof's pages", at, n * PAGE_SIZE, goof_id)?;
+    out.pages = n;
+    for (p, page) in pages.chunks_exact(PAGE_SIZE).enumerate() {
+        let what = format!("page {p} (id {})", word(page, 0));
+        let (m, refs_at) = block(&what, page, PAGE_SETTINGS)?;
+        let refs = read(&format!("{what}: refs"), refs_at, m * 8, goof_id)?;
+        for (r, rf) in refs.chunks_exact(8).enumerate() {
+            let datum = word(rf, 4);
+            if datum == u32::MAX {
+                continue;
+            }
+            let what = format!("{what}, ref {r} (tag {datum:#x})");
+            let id = TagId(datum);
+            let addr = sily_at(id).ok_or_else(|| format!("{what}: not a sily in the map"))?;
+            let sily = read(&format!("{what}: sily"), addr, SILY_SIZE, id)?;
+            let (k, opts_at) = block(&format!("{what}: options"), &sily, SILY_OPTIONS as usize)?;
+            read(&format!("{what}: options"), opts_at, k * OPTION_SIZE, id)?;
+            out.refs += 1;
+            out.options += k;
+        }
+    }
+    let (n, at) = block("the goof's built-ins", &root, GOOF_BUILTINS)?;
+    let builtins = read("the goof's built-ins", at, n * BUILTIN_SIZE, goof_id)?;
+    out.builtins = n;
+    for (i, e) in builtins.chunks_exact(BUILTIN_SIZE).enumerate() {
+        let what = format!("built-in {i}");
+        let (k, pairs_at) = block(&format!("{what}: pairs"), e, BUILTIN_PAIRS)?;
+        read(&format!("{what}: pairs"), pairs_at, k * PAIR_SIZE, goof_id)?;
+        out.pairs += k;
+    }
+    Ok(out)
+}
