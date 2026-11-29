@@ -7282,6 +7282,7 @@ dependencies = [
  "rules",
  "scenario-edit",
  "serde_json",
+ "sha2 0.10.9",
  "sim-bench",
  "sound-clips",
  "sound-edit",

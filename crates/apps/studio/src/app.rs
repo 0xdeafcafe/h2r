@@ -752,6 +752,8 @@ pub struct App {
     pub textures: textures::Textures,
     /// Image generation's jobs and source (`crate::imagegen`).
     pub imagegen: crate::imagegen::ImageGen,
+    /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
+    pub ai: crate::ai::Hub,
     /// The Generate window (`app::image_gen`).
     pub image_panel: image_gen::Panel,
     /// How the field panel shows unnamed fields, saved with the layout
@@ -865,6 +867,7 @@ impl App {
             modeling: Default::default(),
             textures: Default::default(),
             imagegen: Default::default(),
+            ai: Default::default(),
             image_panel: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),

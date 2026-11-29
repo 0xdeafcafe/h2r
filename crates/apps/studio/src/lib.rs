@@ -24,6 +24,7 @@
 //!
 //! Nothing here contains game data: maps come from the user's own disc.
 
+pub mod ai;
 pub mod api;
 pub mod app;
 pub mod camera;

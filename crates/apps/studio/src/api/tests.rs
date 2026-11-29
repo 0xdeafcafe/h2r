@@ -19,6 +19,7 @@ mod game_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
+mod ai_tests;
 mod markers_tests;
 mod script_variants_tests;
 mod assets_tests;
@@ -546,6 +547,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 assert!(app.imagegen.wait(1, std::time::Duration::from_secs(20)));
             }
         }
+        n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
             c(
                 m::DOC_OPEN,
@@ -1506,6 +1508,8 @@ fn every_method_in_methods_has_a_test() {
                     "{}",
                     d.name
                 );
+                // Keep the fixture alive until the AI jobs have written their files.
+                assert!(app.ai.wait_idle(std::time::Duration::from_secs(20)));
                 // Keep the fixture alive until all example workers have written their PNGs.
                 if matches!(d.name, m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS) {
                     let ids = v["ids"].as_array().cloned().unwrap_or_else(|| vec![v["id"].clone()]);
