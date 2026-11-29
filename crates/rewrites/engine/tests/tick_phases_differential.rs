@@ -1470,3 +1470,93 @@ fn the_neutral_unit_packet_matches_the_lifted_leaf() {
         assert_eq!(got.body.as_slice(), &mem.bytes[UNIT as usize..UNIT as usize + got.body.len()]);
     }
 }
+
+#[test]
+fn respawn_status_refresh_matches_the_lifted_roster_scan() {
+    use sim_objects::ObjectTable;
+    use sim_players::system::Stores;
+
+    let Some(initial) = image_ram() else { return };
+    const PLAYER_ARRAY: u32 = 0x0060_0000;
+    const PLAYERS: u32 = 0x0060_1000;
+    const USED: u32 = 0x0060_3000;
+    const ENGINE: u32 = 0x0060_4000;
+    const GAME: u32 = 0x0060_5000;
+    const NET: u32 = 0x0060_7000;
+    const ENTITIES: u32 = 0x0061_0000;
+    const ENTITY_USED: u32 = 0x0062_0000;
+    const PLAYER_SIZE: usize = 0x21c;
+    const N: usize = 8;
+
+    let cases = [
+        (4, true, 0x4001, 2, 3, 0b11),
+        (5, false, 0x4001, 2, 0, 0b11),
+        (5, true, 0, 1, 3, 0b11),
+        (5, true, 0, 3, 3, 0b11),
+        (5, true, 1, 3, 3, 0b11),
+        (5, true, 0x4001, 0, 3, 0b11),
+        (5, true, 0x4001, 3, 3, 0b11),
+        (5, true, 0x4001, 0, 0, 0),
+    ];
+    for (machine, engine, config, alive_limit, life_limit, teams) in cases {
+        let mut mem = initial.clone();
+        put_u32(&mut mem, 0x004e_8c24, PLAYER_ARRAY);
+        put_u32(&mut mem, PLAYER_ARRAY + 0x20, 16);
+        put_u32(&mut mem, PLAYER_ARRAY + 0x24, PLAYER_SIZE as u32);
+        put_u32(&mut mem, PLAYER_ARRAY + 0x38, N as u32);
+        put_u32(&mut mem, PLAYER_ARRAY + 0x44, PLAYERS);
+        put_u32(&mut mem, PLAYER_ARRAY + 0x48, USED);
+        put_u32(&mut mem, USED, (1 << N) - 1);
+        put_u32(&mut mem, 0x004e_6948, ENGINE);
+        put(&mut mem, ENGINE + 0xc, &[machine]);
+        put_u32(&mut mem, ENGINE + 0x184, config);
+        put_u32(&mut mem, ENGINE + 0x1b4, alive_limit);
+        put_u32(&mut mem, ENGINE + 0x1b8, life_limit);
+        put_u32(&mut mem, 0x004e_9ae8, GAME);
+        put_u32(&mut mem, GAME + 0xc14, 0);
+        put_u32(&mut mem, 0x0055_e4d0, u32::from(engine));
+        put(&mut mem, GAME + 0xc, &(teams as u16).to_le_bytes());
+        put_u32(&mut mem, 0x004c_f77c, NET);
+        put_u32(&mut mem, NET + 8, 4);
+        put_u32(&mut mem, NET + 4, ENTITIES);
+        put_u32(&mut mem, ENTITIES + 0x20a4, ENTITY_USED);
+
+        let mut players = sim_players::PlayersState::default();
+        players.env.machine = machine;
+        let mut handles = Vec::new();
+        for i in 0..N {
+            let mut player = sim_players::Player::default();
+            let flags = (if i % 2 == 0 { 0x4000 } else { 0 }) | (if i == 7 { 2 } else { 0 });
+            player.set_flags(flags);
+            player.set_team(i8::from(i == 6));
+            player.set_unit(if matches!(i, 0 | 1) { i as u32 } else { u32::MAX });
+            player.set_lives_left(if i == 4 { 0 } else { 2 });
+            player.set_respawn_order([0, 1, 3, 3, 1, -1, 0, 0][i]);
+            let handle = players.alloc(player.clone()).unwrap();
+            handles.push(handle);
+            let at = PLAYERS + i as u32 * PLAYER_SIZE as u32;
+            put(&mut mem, at, &player.bytes);
+            put(&mut mem, at, &((handle.raw() >> 16) as u16).to_le_bytes());
+            put_u32(&mut mem, GAME + 0x2c + i as u32 * 4, if i == 3 { u32::MAX } else { i as u32 });
+            put(&mut mem, ENTITY_USED + 0x44 + i as u32 * 8, &[4]);
+            put_u32(&mut mem, ENTITIES + 0x20b8 + i as u32 * 0x20, 1);
+        }
+
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+        lifted(0x0015_ed60, &[], &[], &mut mem);
+        let mut objects = ObjectTable::default();
+        let mut rng = sim_world::Rng::new(0);
+        let mut st = Stores::new(&mut players, &mut objects, &mut rng);
+        engine::players_seam::env::refresh_respawn_status(&mut guest, &mut st).unwrap();
+
+        for (i, handle) in handles.into_iter().enumerate() {
+            let got = st.player(handle).unwrap();
+            let at = PLAYERS as usize + i * PLAYER_SIZE;
+            // The datum pool owns the salt independently of the player record.
+            assert_eq!(&got.bytes[2..], &mem.bytes[at + 2..at + PLAYER_SIZE]);
+            let update = ENTITIES + 0x20b8 + i as u32 * 0x20;
+            assert_eq!(guest.u32(update).unwrap(), ram_u32(&mem, update));
+        }
+    }
+}

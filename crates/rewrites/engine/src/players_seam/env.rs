@@ -7,7 +7,9 @@
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_players::system::entry::ENTRY_SIZE;
-use sim_players::system::{Entry, Env, NONE, SwitchRecord, damage_reply::Owner};
+use sim_players::system::{
+    Entry, Env, MACHINE_CLIENT, NONE, Stores, SwitchRecord, damage_reply::Owner, respawn,
+};
 
 pub const ENGINE: u32 = 0x004e_6948;
 const CONFIG: u32 = 0x0051_0c54;
@@ -188,4 +190,41 @@ pub fn write_damage_owner(m: &mut dyn GuestMemory, at: u32, owner: Option<Owner>
         m.read(src, &mut default)?;
         m.write(at, &default)
     }
+}
+
+/// Return the replication entity assigned to an indexed player.
+pub fn player_entity(m: &dyn GuestMemory, index: u16) -> Result<Option<u32>, MemFault> {
+    let game = m.u32(GAME)?;
+    let engine = m.u32(game.wrapping_add(0xc14))?;
+    if m.u32(ENGINE_TABLE.wrapping_add(engine.wrapping_mul(4)))? == 0 {
+        return Ok(None);
+    }
+    let at = game.wrapping_add((index as i16 as i32 as u32).wrapping_mul(4)).wrapping_add(0x2c);
+    let entity = m.u32(at)?;
+    Ok((entity != NONE).then_some(entity))
+}
+
+/// Refresh the listed players' respawn status and publish changed flags.
+pub fn refresh_respawn_status(m: &mut dyn GuestMemory, st: &mut Stores<'_>) -> Result<(), MemFault> {
+    if st.players.env.machine == MACHINE_CLIENT || !st.players.players.iter().any(|(_, p)| p.listed()) {
+        return Ok(());
+    }
+    let game = m.u32(GAME)?;
+    let engine_index = m.u32(game.wrapping_add(0xc14))?;
+    let mode_active = m.u32(ENGINE_TABLE.wrapping_add(engine_index.wrapping_mul(4)))? != 0;
+    let config = m.u32(ENGINE)?;
+    let flags = m.u32(config.wrapping_add(0x184))?;
+    let limits = respawn::Limits {
+        alive_limit: m.i32(config.wrapping_add(0x1b4))?,
+        life_limit: m.i32(config.wrapping_add(0x1b8))?,
+        team_play: mode_active && flags & 1 != 0,
+        balance_teams: flags & (1 << 14) != 0,
+        enabled_teams: m.u16(game.wrapping_add(0xc))?,
+    };
+    for handle in respawn::refresh(st, limits) {
+        if let Some(entity) = player_entity(m, handle.index())? {
+            entity_flags(m, entity, 0x400)?;
+        }
+    }
+    Ok(())
 }

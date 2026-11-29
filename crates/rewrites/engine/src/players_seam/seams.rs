@@ -20,7 +20,7 @@ use sim_players::system::{Entry, NONE, Stores, damage_reply, leaves};
 use sim_world::{Access, Handle, Rng, World};
 
 use super::calls as c;
-use super::env::{self, ENGINE_TABLE, GAME, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
+use super::env::{self, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE};
 
 /// The scratch room under the tick record: the entry copy, the event and
@@ -129,8 +129,7 @@ impl BeforeSeams for Seams<'_, '_, '_> {
     }
 
     async fn spawn_done(&mut self, st: &mut Stores<'_>) -> Result<(), EntryError> {
-        let call = self.builder(&c::SPAWN_DONE);
-        self.call(st, &c::SPAWN_DONE, call).await?;
+        self.callouts.write(|m| env::refresh_respawn_status(m, st))?;
         Ok(())
     }
 
@@ -277,16 +276,7 @@ impl AfterSeams for Seams<'_, '_, '_> {
     }
 
     async fn entity_flags(&mut self, _st: &mut Stores<'_>, index: u32, flags: u32) -> Result<(), EntryError> {
-        // `a7840` inlined: the player's entity, when the engine table has one.
-        let entity = self.callouts.read(|m| -> Result<Option<u32>, MemFault> {
-            let game = m.u32(GAME)?;
-            let engine = m.u32(game.wrapping_add(0xc14))?;
-            if m.u32(ENGINE_TABLE.wrapping_add(engine.wrapping_mul(4)))? == 0 {
-                return Ok(None);
-            }
-            let s = m.u32(game.wrapping_add((index as i16 as i32 as u32).wrapping_mul(4)).wrapping_add(0x2c))?;
-            Ok((s != NONE).then_some(s))
-        })?;
+        let entity = self.callouts.read(|m| env::player_entity(m, index as u16))?;
         if let Some(entity) = entity {
             // `b58c0` in Rust: guest memory no store holds.
             self.callouts.write(|m| env::entity_flags(m, entity, flags))?;

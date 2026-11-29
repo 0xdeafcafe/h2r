@@ -23,6 +23,7 @@ pub mod damage_reply;
 pub mod entry;
 pub mod fade;
 pub mod leaves;
+pub mod respawn;
 pub mod user_input;
 pub mod volumes;
 

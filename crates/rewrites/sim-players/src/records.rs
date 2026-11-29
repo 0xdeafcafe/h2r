@@ -34,6 +34,10 @@ guest_layout::record! {
         camo_timer @ 0x198: i16,
         /// A second player timer that counts down while the player has a unit.
         secondary_timer @ 0x19a: i16,
+        /// Remaining lives when the round limits them.
+        lives_left @ 0x1ac: u16,
+        /// Primary sort key of the players waiting to respawn.
+        respawn_order @ 0x1b4: i32,
     }
 }
 
