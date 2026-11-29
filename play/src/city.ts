@@ -1,33 +1,21 @@
 // The home screen flies through Amsterdam in a local metre frame around
-// Dam Square. Aerial imagery and BGT water are bundled; Kadaster buildings
-// stream coarse to fine. Home fades in the live scene over its opening still.
+// Dam Square. The complete local model, aerial imagery and canal geometry
+// are ready before Home fades the opening photograph into the live flight.
 // See docs/runtime/web-play.md, "The backdrop".
 
 import * as THREE from "three";
-import { TilesRenderer } from "3d-tiles-renderer";
-import { GLTFExtensionsPlugin, ReorientationPlugin, TilesFadePlugin } from "3d-tiles-renderer/plugins";
-import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { buildTrack, ORIGIN, type Point } from "./track";
+import { buildTrack, type Point } from "./track";
 import { loadMenuCarrier } from "./menuCarrier";
 import { magereBrug } from "./menuBridge";
+import { loadCentraal, maskCentraalRoofs } from "./centraal";
 import { createMenuEffects } from "./menuEffects";
 import { CARRIER_CENTRE } from "./menuFlight";
 import { WATER } from "./water";
 import { overcast } from "./overcast";
 
-export const TILESET = "https://api.pdok.nl/kadaster/3d-basisvoorziening/ogc/v1_0/collections/gebouwen/3dtiles/tileset.json";
-
-const DEG = Math.PI / 180;
-/** The ellipsoid height of street level at Dam Square (NAP is about 43 m above WGS 84 here). */
-const STREET = 44;
-/** The night sky, and the haze everything fades to. `.land` in styles.css paints the same colour under the canvas. */
 const SKY = "#354161";
-/** Screen-space error, in pixels, for the first tiles and once they are in. */
-const ERROR_FIRST = 40;
-const ERROR = { strong: 20, weak: 30 };
-/** Seconds the scout camera runs ahead of the real one, loading what comes next. */
-const SCOUT = 7;
 
 export interface City {
   /** Stops drawing and frees the GPU memory. */
@@ -43,12 +31,12 @@ export interface CityEvents {
   place?: (name: string) => void;
 }
 
-/** A track point in the scene: ReorientationPlugin puts +X west, +Y up and +Z north. */
+/** A track point in the scene: +X is west, +Y up and +Z north. */
 function place(p: Point, out: THREE.Vector3): THREE.Vector3 {
   return out.set(-p.e, p.h, p.n);
 }
 
-/** Phones and small laptops get fewer pixels, coarser tiles and a smaller cache. */
+/** Phones and small laptops start at a lower rendering resolution. */
 function isWeak(): boolean {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
   return matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency ?? 8) <= 4 || memory <= 4;
@@ -209,15 +197,29 @@ function sheen(shader: CityShader, aerial: THREE.Texture): void {
     );
 }
 
-/**
- * Each tile gets its own material: the fade plugin fades per material.
- * Both sides are drawn, because the tiles do not wind every wall the same
- * way, and a city with half its walls culled looks melted.
- */
-function stone(aerial: THREE.Texture): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ color: "#343e60", flatShading: true, side: THREE.DoubleSide });
-  m.onBeforeCompile = (shader) => windows(shader, aerial);
-  return m;
+/** Both sides of the surveyed walls are visible; PDOK includes mixed winding. */
+async function loadBuildings(aerial: THREE.Texture) {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const { scene } = await loader.loadAsync("/amsterdam-buildings.glb");
+  const stone = new THREE.MeshLambertMaterial({ color: "#596583", flatShading: true, side: THREE.DoubleSide });
+  stone.onBeforeCompile = shader => {
+    windows(shader, aerial);
+    maskCentraalRoofs(shader);
+  };
+  const replaced = new Set<THREE.Material>();
+  scene.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return;
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) replaced.add(material);
+    object.material = stone;
+  });
+  for (const material of replaced) material.dispose();
+  return {
+    scene,
+    dispose() {
+      scene.traverse(object => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
+      stone.dispose();
+    },
+  };
 }
 
 export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): City {
@@ -233,19 +235,19 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   const effects = createMenuEffects(scene, calm);
   let stopped = false;
   let carrier: Awaited<ReturnType<typeof loadMenuCarrier>> | undefined;
-  void loadMenuCarrier().then(loaded => {
+  const carrierReady = loadMenuCarrier().then(loaded => {
     if (stopped) { loaded.dispose(); return; }
     carrier = loaded;
     if ("flareMasks" in loaded) effects.setFlareMasks(loaded.flareMasks);
     scene.add(loaded.group);
-  }).catch(error => console.warn("Could not load the menu carrier", error));
+  });
   const sky = new THREE.Color(SKY);
   const skyTexture = overcast(sky);
   scene.background = skyTexture;
   scene.fog = new THREE.FogExp2(sky, 0.0011);
 
-  const camera = new THREE.PerspectiveCamera(50, 1, 4, weak ? 2600 : 3600);
-  const scout = camera.clone();
+  // At 2100 metres the squared-exponential fog already hides 99.5% of a surface.
+  const camera = new THREE.PerspectiveCamera(50, 1, 4, 2100);
   scene.add(new THREE.HemisphereLight("#8f9fc7", "#101334", 1.1));
   const moon = new THREE.DirectionalLight("#a3b3d3", 1.7);
   moon.position.set(500, 700, -600);
@@ -261,9 +263,13 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   land.renderOrder = -3;
   // A georeferenced 4.2 km square around Dam Square. In this frame
   // north is +Z and west is +X, so the image faces south after flattening.
-  const aerialTexture = new THREE.TextureLoader().load("/amsterdam-ortho.webp");
+  const aerialLoader = new THREE.TextureLoader();
+  let aerialTexture!: THREE.Texture;
+  const aerialReady = new Promise<void>((resolve, reject) => {
+    aerialTexture = aerialLoader.load("/amsterdam-ortho.webp", () => resolve(), undefined, reject);
+  });
   aerialTexture.colorSpace = THREE.SRGBColorSpace;
-  aerialTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  aerialTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const aerialMaterial = new THREE.MeshBasicMaterial({ map: aerialTexture, ...flat });
   aerialMaterial.onBeforeCompile = (shader) => {
     atmosphere(shader);
@@ -294,49 +300,18 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   const lamps = new THREE.Points(layers.lamps, lampLight);
   scene.add(land, water, quays, lamps);
 
-  const tiles = new TilesRenderer(TILESET);
-  const draco = new DRACOLoader().setDecoderPath("https://www.gstatic.com/draco/versioned/decoders/1.5.7/");
-  tiles.registerPlugin(new GLTFExtensionsPlugin({ dracoLoader: draco, meshoptDecoder: MeshoptDecoder }));
-  // Dam Square's street at the origin, up along +Y.
-  tiles.registerPlugin(new ReorientationPlugin({ lat: ORIGIN.lat * DEG, lon: ORIGIN.lon * DEG, height: STREET, recenter: true }));
-  // The event map's types differ between releases; the payload is { scene }.
-  const listen = tiles as unknown as { addEventListener(type: string, listener: (e: { scene: THREE.Object3D }) => void): void };
-  // Before the fade plugin, which listens for the same event and wraps the
-  // materials it finds: it has to find ours.
-  let models = 0;
-  listen.addEventListener("load-model", (e) => {
-    models++;
-    e.scene.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const old = mesh.material;
-      for (const m of Array.isArray(old) ? old : [old]) m.dispose();
-      mesh.material = stone(aerialTexture);
-    });
+  let centraal: Awaited<ReturnType<typeof loadCentraal>> | undefined;
+  const centraalReady = loadCentraal(atmosphere).then(loaded => {
+    if (stopped) { loaded.dispose(); return; }
+    centraal = loaded;
+    scene.add(loaded.scene);
   });
-  tiles.registerPlugin(new TilesFadePlugin({ fadeDuration: 700, fadeRootTiles: true, maximumFadeOutTiles: 30 }));
-  tiles.errorTarget = ERROR_FIRST;
-  // A phone holds a third of what a laptop does.
-  tiles.lruCache.minBytesSize = (weak ? 80 : 220) * 2 ** 20;
-  tiles.lruCache.maxBytesSize = (weak ? 120 : 320) * 2 ** 20;
-  tiles.lruCache.minSize = weak ? 200 : 600;
-  tiles.lruCache.maxSize = weak ? 320 : 900;
-  tiles.setCamera(camera);
-  scene.add(tiles.group);
-
-  // Coarse to fine: once the first, coarse tiles are all in (or have taken
-  // too long), ask for the real detail and send the scout ahead.
-  let fine = false;
-  const refine = () => {
-    if (fine) return;
-    fine = true;
-    tiles.errorTarget = weak ? ERROR.weak : ERROR.strong;
-    if (!calm) tiles.setCamera(scout);
-    resize();
-  };
-  // The event also fires when only the tileset's own JSON has loaded.
-  listen.addEventListener("tiles-load-end", () => { if (models > 0) refine(); });
-  const refineTimer = window.setTimeout(refine, 6000);
+  let buildings: Awaited<ReturnType<typeof loadBuildings>> | undefined;
+  const buildingsReady = loadBuildings(aerialTexture).then(loaded => {
+    if (stopped) { loaded.dispose(); return; }
+    buildings = loaded;
+    scene.add(loaded.scene);
+  });
 
   const resize = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -344,21 +319,18 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     renderer.setSize(w, h, false);
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
-    scout.aspect = camera.aspect;
-    scout.updateProjectionMatrix();
-    tiles.setResolutionFromRenderer(camera, renderer);
-    // The scout asks for half the detail: what it loads is still far away.
-    if (fine && !calm) tiles.setResolution(scout, (w * ratio) / 2, (h * ratio) / 2);
+    if (assetsReady && calm) visible();
   };
   const ro = new ResizeObserver(resize);
   ro.observe(canvas);
+  let assetsReady = false;
   resize();
 
   const track = buildTrack();
   const eye = new THREE.Vector3(), target = new THREE.Vector3();
-  const aim = (cam: THREE.PerspectiveCamera, t: number, bank: boolean): string => {
+  const aim = (t: number): string => {
     const p = track.pose(t);
-    cam.position.copy(place(p, eye));
+    camera.position.copy(place(p, eye));
     place(p.look, target);
     // Lift the gaze on the northbound approach to Magere Brug. Ease it
     // back toward the route before the camera passes under the carrier.
@@ -367,11 +339,11 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     const approach = THREE.MathUtils.smoothstep(distance, 180, 430)
       * (1 - THREE.MathUtils.smoothstep(distance, 690, 930)) * river;
     target.lerp(CARRIER_CENTRE, approach * 0.65);
-    cam.lookAt(target);
+    camera.lookAt(target);
     // rotateZ turns the camera anticlockwise as seen from behind it, which
     // is a bank to the left.
-    if (bank) cam.rotateZ(-p.roll);
-    cam.updateMatrixWorld();
+    camera.rotateZ(-p.roll);
+    camera.updateMatrixWorld();
     return p.at;
   };
 
@@ -380,55 +352,67 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   const cruise = calm ? 0 : 1;
   let pace = cruise, wanted = cruise, covered = false;
   let t = 0, last = 0, frames = 0, raf = 0, shown = false, over = "";
-  const startedAt = performance.now();
   // Frame times since the last check, to drop resolution on a slow GPU.
   let slow = 0, counted = 0;
 
   const frame = (now: number) => {
-    raf = requestAnimationFrame(frame);
+    if (!calm) raf = requestAnimationFrame(frame);
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
     last = now;
     pace += (wanted - pace) * Math.min(1, dt * 2.5);
     t += dt * pace;
-    if (covered && frames++ % 3) return;
+    if (!calm && covered && frames++ % 3) return;
 
-    const at = aim(camera, t, true);
-    if (fine && !calm) aim(scout, t + SCOUT * Math.max(pace, 0.2), false);
+    const at = aim(t);
     carrier?.update(camera);
     effects.update(t, carrier?.beamOrigin ?? null, carrier?.hasLiftMesh);
-    tiles.update();
     renderer.render(scene, camera);
 
-    if (!shown && carrier && (models > 0 || now - startedAt > 4500)) {
+    if (!shown) {
       shown = true;
       events.ready?.();
     }
     if (at !== over) { over = at; events.place?.(at); }
 
     // Half the frames of the last two seconds over 24 ms: fewer pixels,
-    // then coarser tiles. It only ever steps down.
+    // leaving the city geometry and silhouette unchanged.
     if (!covered && dt > 0) {
       counted++;
       if (dt > 0.024) slow++;
       if (counted >= 120) {
-        if (slow > 60) {
-          if (ratio > 0.8) { ratio = Math.max(0.75, ratio * 0.8); resize(); }
-          else if (fine && tiles.errorTarget < 26) tiles.errorTarget += 4;
+        if (slow > 60 && ratio > 0.8) {
+          ratio = Math.max(0.75, ratio * 0.8);
+          resize();
         }
         slow = counted = 0;
       }
     }
   };
 
-  // A hidden tab draws nothing and loads nothing.
+  // Pause the flight while the tab is hidden or the GPU context is lost.
   const visible = () => {
     cancelAnimationFrame(raf);
     last = 0;
     slow = counted = 0;
-    if (!document.hidden) raf = requestAnimationFrame(frame);
+    if (assetsReady && !stopped && !document.hidden && !renderer.getContext().isContextLost()) raf = requestAnimationFrame(frame);
   };
   document.addEventListener("visibilitychange", visible);
-  visible();
+  const contextLost = () => {
+    canvas.style.visibility = "hidden";
+    cancelAnimationFrame(raf);
+  };
+  const contextRestored = () => {
+    canvas.style.visibility = "";
+    visible();
+  };
+  canvas.addEventListener("webglcontextlost", contextLost);
+  canvas.addEventListener("webglcontextrestored", contextRestored);
+  // Keep the matching poster in place if any local asset fails. Start t at
+  // zero only after every roof and texture is available for the first draw.
+  void Promise.all([aerialReady, buildingsReady, centraalReady, carrierReady]).then(() => {
+    assetsReady = true;
+    visible();
+  }).catch(error => console.warn("Could not load the Amsterdam scene", error));
 
   return {
     cover(on) {
@@ -442,11 +426,12 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
       bridge.dispose();
       effects.dispose();
       cancelAnimationFrame(raf);
-      window.clearTimeout(refineTimer);
+      canvas.removeEventListener("webglcontextlost", contextLost);
+      canvas.removeEventListener("webglcontextrestored", contextRestored);
       document.removeEventListener("visibilitychange", visible);
       ro.disconnect();
-      tiles.dispose();
-      draco.dispose();
+      buildings?.dispose();
+      centraal?.dispose();
       layers.water.dispose();
       layers.quays.dispose();
       layers.lamps.dispose();
