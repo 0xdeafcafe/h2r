@@ -143,7 +143,9 @@ pub trait Stage: Send {
     /// The guest layer this stage draws, when it draws one: the frame
     /// graph places Ambient Occlusion's stage after the last stage of
     /// layers 3 to 5 and before the first of layer 7 or above
-    /// (docs/graphics/graphics-options.md, "Ambient Occlusion").
+    /// (docs/graphics/graphics-options.md, "Ambient Occlusion"), and copies
+    /// the view's colour and depth before layer 8's first stage when
+    /// Reflections is Full ([`crate::frame_graph::reflections`]).
     fn layer(&self) -> Option<u8> {
         None
     }
@@ -159,14 +161,6 @@ pub trait Stage: Send {
     /// Set the model palettes for this draw. Scene-backed parts retain their
     /// row ranges when the display loop substitutes an interpolated pose.
     fn set_model_rows(&mut self, _rows: &[frame_scene::Row]) {}
-
-    /// The retail layer the stage draws (`world_layers::layer_site`), for a
-    /// stage that is one: the frame graph copies the view's colour and
-    /// depth before the first stage of layer 8 when Reflections is Full
-    /// ([`crate::frame_graph::reflections`]).
-    fn layer(&self) -> Option<u8> {
-        None
-    }
 
     /// Whether the stage's draws march the view's copies when the frame
     /// has them (`ExternalAttachments::reflections`): its stage timing is
