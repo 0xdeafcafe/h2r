@@ -212,6 +212,7 @@ fn bitmaps() -> Bitmaps {
     Bitmaps {
         background: Some(art(0xe001_0001, 1)),
         rings: Some(art(0xe001_0002, 2)),
+        sweep: Some(art(0xe001_0005, 1)),
         logo: Some(art(0xe001_0003, 1)),
         strips: Some(art(0xe001_0004, 5)),
     }
@@ -233,7 +234,7 @@ fn the_pass_is_the_guests_calls_in_order() {
             other => panic!("{other:?}"),
         })
         .collect();
-    assert_eq!(&tags[..6], &[0xe001_0001, 0xe001_0002, 0xe001_0002, 0xe001_0002, 0xe001_0002, 0xe001_0003]);
+    assert_eq!(&tags[..6], &[0xe001_0001, 0xe001_0002, 0xe001_0002, 0xe001_0002, 0xe001_0005, 0xe001_0003]);
     assert!(tags[6..].iter().all(|&t| t == 0xe001_0004));
     let blends: Vec<_> = list.items.iter().take(6).map(|i| i.material.blend).collect();
     let on = |source, dest| OverlayBlend::On { source, dest, equation: ADD };
@@ -295,6 +296,7 @@ fn a_missing_bitmap_leaves_its_draws_out_and_a_spent_screen_draws_none() {
     let frame = Frame::new(0.5, [0.0; 3], 0.0, [1.0; 3]);
     let mut art = bitmaps();
     art.rings = None;
+    art.sweep = None;
     art.strips = None;
     // The background and the logo remain.
     assert_eq!(plan(&frame, &art).unwrap().items.len(), 2);
@@ -319,19 +321,19 @@ fn nothing_draws_while_the_loading_byte_is_clear() {
 
 #[test]
 fn the_end_zeroes_the_state_words_the_guest_does() {
-    let mut mem = memory();
+    let mut mem = loaded();
     for at in STATE_WORDS {
         mem.set_u32(at, 0x0101_0101).unwrap();
     }
     mem.set_u32(0x0046_70e4, 0x7777).unwrap();
-    *timers() = Timers { smooth: 0.5, sweep: 2.0 };
+    mem.set_f32(LAST_FADE, 1.0).unwrap();
     finish(&mut mem).unwrap();
     for at in STATE_WORDS {
         assert_eq!(mem.u32(at).unwrap(), 0, "{at:#x}");
     }
     assert_eq!(mem.u8(ACTIVE).unwrap(), 0);
     assert_eq!(mem.u32(0x0046_70e4).unwrap(), 0x7777, "the next word is not the loading screen's");
-    assert_eq!(*timers(), Timers::default());
+    assert_eq!(mem.f32(LAST_FADE).unwrap(), 0.0);
 }
 
 /// A guest with the loading byte set, the screen record up and one loaded
@@ -341,7 +343,7 @@ fn loaded() -> FlatMemory {
     let (screen, table, data, images, tint) = (0x0050_0000, 0x0052_0000, 0x0053_0000, 0x0054_0000, 0x0055_0000);
     mem.set_u8(ACTIVE, 1).unwrap();
     mem.set_u32(SCREEN, screen).unwrap();
-    for at in [BACKGROUND, RINGS, LOGO, STRIPS] {
+    for at in [BACKGROUND, SWEEP, RINGS, LOGO, STRIPS] {
         mem.set_u32(screen + at, 0).unwrap();
     }
     mem.set_u32(BITMAPS, table).unwrap();
@@ -360,7 +362,7 @@ fn loaded() -> FlatMemory {
 fn a_screen_record_not_set_is_a_named_gap_not_a_silent_frame() {
     let mut mem = loaded();
     mem.set_u32(SCREEN, 0).unwrap();
-    draw(&mut mem).unwrap();
+    assert!(draw(&mut mem).unwrap());
     assert!(!crate::gap::once("loading: the screen record [0x00485a80] is not set"), "named");
     assert_eq!(mem.u8(ACTIVE).unwrap(), 1, "the state is left alone");
 }
@@ -401,4 +403,40 @@ fn every_loading_counter_reaches_render_scene_zero_or_not_and_counts_each_path()
     assert!(count("native_ui_loading_loop_frames") > loop_, "the map load's loop view");
     assert!(count("native_ui_loading_frames") > frames, "a frame with the byte set");
     assert!(count("native_ui_loading_skipped_inactive") > inactive, "a frame with it clear");
+}
+
+
+#[test]
+fn the_rasterizer_record_supplies_separate_ring_and_sweep_datums() {
+    let mut mem = loaded();
+    let screen = mem.u32(SCREEN).unwrap();
+    let table = mem.u32(BITMAPS).unwrap();
+    let data = mem.u32(table + 8).unwrap();
+    // The retail ring call uses the handle saved from +0x2c; the
+    // multiply fan uses the one saved from +0x24.
+    mem.set_u32(screen + 0x24, 0xe333_0001).unwrap();
+    mem.set_u32(screen + 0x2c, 0xe444_0002).unwrap();
+    mem.set_u32(table + 0x10 + 8, data).unwrap();
+    mem.set_u32(table + 0x20 + 8, data).unwrap();
+    let art = read_bitmaps(&mem, screen).unwrap();
+    let list = plan(&Frame::new(0.3, [0.0; 3], 1.0, [1.0; 3]), &art).unwrap();
+    assert_eq!(list.items[1].shader_stages[1], Some(OverlayTexture::Bitmap { tag: 0xe444_0002, image: 1 }));
+    assert_eq!(list.items[4].shader_stages[0], Some(OverlayTexture::Bitmap { tag: 0xe333_0001, image: 0 }));
+}
+
+#[test]
+fn a_completed_progress_load_holds_the_view_until_the_timed_fade_expires() {
+    let mut mem = loaded();
+    const VALUE: u32 = 0x0052_f100;
+    mem.set_u32(PROGRESS, VALUE).unwrap();
+    mem.set_f32(VALUE, 1.0).unwrap();
+    assert!(draw(&mut mem).unwrap());
+    assert_eq!(mem.f32(LAST_FADE).unwrap(), 1.0);
+    assert!(active(&mem).unwrap());
+
+    mem.set_u32(PROGRESS, 0).unwrap();
+    mem.set_f32(START, -4.0).unwrap();
+    mem.set_f32(DURATION, 4.0).unwrap();
+    assert!(!draw(&mut mem).unwrap());
+    assert!(!active(&mem).unwrap());
 }

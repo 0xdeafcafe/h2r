@@ -1,8 +1,8 @@
 //! The campaign loading screen's draw `0x000289e0`, made in Rust
 //! (docs/graphics/native-menus-overlay.md, "The loading screen in Rust").
 //! The guest body never runs: while the loading byte `[0x004670cd]` is set,
-//! `one_frame::menu::outside` calls [`draw`] once a frame, which reads the
-//! loading state, steps Rust's own timers and places one overlay pass.
+//! [`draw`] reads the retail progress and clock, advances the animation in
+//! guest state, and places one native overlay pass.
 //!
 //! | Guest | Rust |
 //! |---|---|
@@ -30,7 +30,6 @@ use frame_scene::{
     Sampler,
 };
 use guest_layout::memory::{GuestMemory, MemFault};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use timeline::native::Ui;
 
@@ -57,12 +56,12 @@ pub const BITMAPS: u32 = 0x004e_3b44;
 pub const STATE_WORDS: [u32; 6] =
     [0x0046_70cc, 0x0046_70d0, 0x0046_70d4, 0x0046_70d8, 0x0046_70dc, 0x0046_70e0];
 
-/// The screen record's bitmap handles (`0x000289e0`): the background, the
-/// rings and sweep, the logo, the bands.
-const BACKGROUND: u32 = 0x1c;
-const RINGS: u32 = 0x24;
-const LOGO: u32 = 0x3c;
-const STRIPS: u32 = 0x44;
+/// The rasterizer block references consumed by `0x000289e0`.
+pub const BACKGROUND: u32 = 0x1c;
+pub const SWEEP: u32 = 0x24;
+pub const RINGS: u32 = 0x2c;
+pub const LOGO: u32 = 0x3c;
+pub const STRIPS: u32 = 0x44;
 
 pub const PSDEF_WORDS: usize = 60;
 /// The UI's guest frame.
@@ -109,7 +108,7 @@ pub fn progress(i: &Inputs) -> f32 {
     0.0
 }
 
-/// Rust's own timers: the guest's `[0x004b99a8]` and `[0x004670dc]`.
+/// Animation state corresponding to the guest's `[0x004b99a8]` and `[0x004670dc]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Timers {
     /// The smoothed share (`[0x004b99a8]`).
@@ -343,11 +342,12 @@ impl Art {
     }
 }
 
-/// The four bitmaps the draw names; each may be missing.
+/// The five bitmaps the draw names; each may be missing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bitmaps {
     pub background: Option<Art>,
     pub rings: Option<Art>,
+    pub sweep: Option<Art>,
     pub logo: Option<Art>,
     pub strips: Option<Art>,
 }
@@ -499,10 +499,14 @@ pub fn plan(frame: &Frame, art: &Bitmaps) -> Result<Overlay, OverlayError> {
     if let Some(a) = &art.background {
         sprite(&mut list, a, Some(full), Some(full), 0, sprite_words(1.0, frame.tint, false, look), (ONE, INV_SRC_ALPHA))?;
     }
-    if let Some(a) = &art.rings {
+    if let Some(a) = &art.rings
+        && a.images.len() >= 2
+    {
         for r in &frame.rings {
             ring_item(&mut list, a, r)?;
         }
+    }
+    if let Some(a) = &art.sweep {
         let slid = [look.slide, look.slide + 640.0, 0.0, 480.0];
         sprite(&mut list, a, Some(slid), Some(full), 0, sprite_words(1.0, frame.tint, true, look), (DEST_COLOR, ZERO))?;
     }
@@ -600,12 +604,10 @@ fn once(said: &AtomicBool, line: &str) {
     }
 }
 
-/// Rust's timers, kept between frames.
-static TIMERS: Mutex<Timers> = Mutex::new(Timers { smooth: 0.0, sweep: 0.0 });
-
-fn timers() -> std::sync::MutexGuard<'static, Timers> {
-    TIMERS.lock().unwrap_or_else(|e| e.into_inner())
-}
+const SMOOTH: u32 = 0x004b_99a8;
+const SWEEP_START: u32 = 0x0046_70dc;
+const LAST_FADE: u32 = 0x004b_99f8;
+const DRAW_STATE: u32 = 0x004b_99b0;
 
 /// `0x00146630`: the game clock in seconds, 0 with no clock running.
 fn clock(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
@@ -620,14 +622,18 @@ fn clock(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
 /// reads it ([`progress`] over the state at [`START`], [`PROGRESS`] and
 /// [`DURATION`]). 1 is the "100%" the screen shows; 0 with no screen open.
 pub fn share(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
+    Ok(progress(&inputs(mem)?))
+}
+
+fn inputs(mem: &dyn GuestMemory) -> Result<Inputs, MemFault> {
     let pointer = mem.u32(PROGRESS)?;
     let progress_in = if pointer == 0 { None } else { Some(mem.f32(pointer)?) };
-    Ok(progress(&Inputs {
+    Ok(Inputs {
         now: clock(mem)?,
         start: mem.f32(START)?,
         progress: progress_in,
         duration: mem.f32(DURATION)?,
-    }))
+    })
 }
 
 /// A bitmap tag's image sizes by its datum, `None` for no handle or a tag
@@ -637,6 +643,9 @@ fn art(mem: &dyn GuestMemory, handle: u32) -> Result<Option<Art>, MemFault> {
         return Ok(None);
     }
     let table = mem.u32(BITMAPS)?;
+    if table == 0 {
+        return Ok(None);
+    }
     let entry = table.wrapping_add((handle & 0xffff) << 4);
     let data = mem.u32(entry.wrapping_add(8))?;
     if data == 0 {
@@ -651,7 +660,7 @@ fn art(mem: &dyn GuestMemory, handle: u32) -> Result<Option<Art>, MemFault> {
             images.push([f32::from(mem.u16(at + 4)? as i16), f32::from(mem.u16(at + 6)? as i16)]);
         }
     }
-    Ok(Some(Art { tag: handle, images }))
+    Ok((!images.is_empty()).then_some(Art { tag: handle, images }))
 }
 
 /// The end of the screen (`0x00029008`..`0x00029060`): the state words
@@ -660,57 +669,62 @@ pub fn finish(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
     for at in STATE_WORDS {
         mem.set_u32(at, 0)?;
     }
-    *timers() = Timers::default();
-    Ok(())
+    // The final rep stosd at 0x2905e includes LAST_FADE.
+    mem.write(DRAW_STATE, &[0; 0x13 * 4])
 }
 
-/// One frame of the loading screen: nothing unless the loading byte is
-/// set and the screen record is up; else the pass placed over the frame
-/// and, when the fade is complete with no progress float to wait for, the
-/// state cleared (`0x00028980`'s counterpart).
-pub fn draw(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
+/// The gate read by the game view before placing its full-screen overlay.
+pub fn active(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
+    Ok(mem.u8(ACTIVE)? != 0)
+}
+
+/// The return in AL from `0x000289e0`: an active load consumes the game
+/// view, even while its rasterizer record is unavailable. Completing a
+/// timed fade releases the view in the same frame.
+pub fn draw(mem: &mut dyn GuestMemory) -> Result<bool, MemFault> {
     once(&DRAW_SAID, "loading: draw active");
-    if mem.u8(ACTIVE)? == 0 {
+    if !active(mem)? {
         note(Ui::LoadingSkippedInactive);
-        return Ok(());
+        return Ok(false);
     }
     note(Ui::LoadingFrames);
     let screen = mem.u32(SCREEN)?;
     if screen == 0 {
         note(Ui::LoadingSkippedNoScreen);
         crate::gap::once("loading: the screen record [0x00485a80] is not set");
-        return Ok(());
+    } else {
+        draw_art(mem, screen)?;
+        mem.set_u8(STARTED, 0)?;
     }
-    let now = clock(mem)?;
-    let start = mem.f32(START)?;
-    let pointer = mem.u32(PROGRESS)?;
-    let progress_in = if pointer == 0 { None } else { Some(mem.f32(pointer)?) };
-    let (fade, phases) = {
-        let mut t = timers();
-        if mem.u8(STARTED)? != 0 {
-            *t = Timers::default();
-        }
-        let inputs = Inputs { now, start, progress: progress_in, duration: mem.f32(DURATION)? };
-        let fade = t.fade_in(progress(&inputs));
-        t.start_sweep(fade, now);
-        (fade, std::array::from_fn(|row| row_phase(t.sweep, start, now, row as u32)))
-    };
-    let tint_at = mem.u32(TINT)?.wrapping_add(4);
-    let tint = [mem.f32(tint_at)?, mem.f32(tint_at + 4)?, mem.f32(tint_at + 8)?];
-    let mut bitmaps = Bitmaps::default();
-    for (slot, at, name) in [
-        (&mut bitmaps.background, BACKGROUND, "background"),
-        (&mut bitmaps.rings, RINGS, "rings"),
-        (&mut bitmaps.logo, LOGO, "logo"),
-        (&mut bitmaps.strips, STRIPS, "bands"),
-    ] {
-        let handle = mem.u32(screen + at)?;
-        *slot = art(&*mem, handle)?;
-        if slot.as_ref().is_none_or(|a| a.images.is_empty()) {
-            crate::gap::once(format_args!("loading: the {name} bitmap {handle:#010x} is not loaded"));
-        }
+    if mem.u32(PROGRESS)? == 0 && mem.f32(LAST_FADE)? == 1.0 {
+        finish(mem)?;
+        return Ok(false);
     }
-    let frame = Frame::new(fade, phases, now, tint);
+    Ok(true)
+}
+
+fn advance(i: Inputs, timers: &mut Timers, tint: [f32; 3]) -> Frame {
+    let fade = timers.fade_in(progress(&i));
+    timers.start_sweep(fade, i.now);
+    let phases = std::array::from_fn(|row| row_phase(timers.sweep, i.start, i.now, row as u32));
+    Frame::new(fade, phases, i.now, tint)
+}
+
+/// The rasterizer tint at `[[0x004686cc]+4]`, RGB.
+pub fn tint(mem: &dyn GuestMemory) -> Result<[f32; 3], MemFault> {
+    let rgb = mem.u32(TINT)?.wrapping_add(4);
+    Ok([mem.f32(rgb)?, mem.f32(rgb + 4)?, mem.f32(rgb + 8)?])
+}
+
+fn draw_art(mem: &mut dyn GuestMemory, screen: u32) -> Result<(), MemFault> {
+    // 0x28980 initializes these when the load starts. Reading them here
+    // also preserves a sweep across a snapshot restore or a render handoff.
+    let mut timers = Timers { smooth: mem.f32(SMOOTH)?, sweep: mem.f32(SWEEP_START)? };
+    let frame = advance(inputs(mem)?, &mut timers, tint(mem)?);
+    mem.set_f32(SMOOTH, timers.smooth)?;
+    mem.set_f32(SWEEP_START, timers.sweep)?;
+    mem.set_f32(LAST_FADE, frame.look.fade)?;
+    let bitmaps = read_bitmaps(mem, screen)?;
     match plan(&frame, &bitmaps) {
         Ok(list) if !list.is_empty() => {
             let items = list.items.len();
@@ -727,11 +741,25 @@ pub fn draw(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
             crate::gap::once(format_args!("loading: the overlay refused the pass: {why:?}"));
         }
     }
-    mem.set_u8(STARTED, 0)?;
-    if pointer == 0 && fade == 1.0 {
-        finish(mem)?;
-    }
     Ok(())
+}
+
+fn read_bitmaps(mem: &dyn GuestMemory, screen: u32) -> Result<Bitmaps, MemFault> {
+    let mut bitmaps = Bitmaps::default();
+    for (slot, at, name) in [
+        (&mut bitmaps.background, BACKGROUND, "background"),
+        (&mut bitmaps.rings, RINGS, "rings"),
+        (&mut bitmaps.sweep, SWEEP, "sweep"),
+        (&mut bitmaps.logo, LOGO, "logo"),
+        (&mut bitmaps.strips, STRIPS, "bands"),
+    ] {
+        let handle = mem.u32(screen + at)?;
+        *slot = art(mem, handle)?;
+        if slot.is_none() {
+            crate::gap::once(format_args!("loading: the {name} bitmap {handle:#010x} is not loaded"));
+        }
+    }
+    Ok(bitmaps)
 }
 
 #[cfg(test)]
