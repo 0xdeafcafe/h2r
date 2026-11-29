@@ -20,6 +20,7 @@ edits:
     block: bitmap.2
   - op: hide
     block: text.4
+  # A bitmap only moves: its top and left are read, its size is its image's.
   - op: set_rect
     block: bitmap.3
     rect: [108, 52, 108, 52]

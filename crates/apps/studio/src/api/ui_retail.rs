@@ -6,6 +6,7 @@
 //! window's, saved with the map as a patch by `ui.save`. They answer as
 //! the other edits do ([`super::ui_edit`]); a screen of ours is refused.
 
+use agent_proto::RpcError;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -58,7 +59,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::UI_APPLY_EDITS,
-        "Show the retail screen picked with a retail edit file's edits made on it, as the package build makes them, so ui.render draws a package's design: every edit of the file is put back to the loaded map first, then made in order (set_rect, hide, duplicate, set_string, set_image, set_list_skin) as undo steps in the open mainmenu map's tag document. The file must edit the screen shown and pane 0 (the pane the picture draws). set_string draws the file's `shows` text for its name. set_list_rows is not drawn (the picture draws the list's own rows) and is listed in skipped. art maps an image index the file's set_image edits name to a PNG path drawn for that image (the package's appended art, which the disc's bitmap lacks)",
+        "Show the retail screen picked with a retail edit file's edits made on it, as the package build makes them, so ui.render draws a package's design: every edit of the file is put back to the loaded map first, then made in order (set_rect, hide, duplicate, set_string, set_image, set_list_skin) as undo steps in the open mainmenu map's tag document. The file must edit the screen shown and pane 0 (the pane the picture draws). set_string draws the file's `shows` text for its name. set_list_rows sets how many rows the picture shows of the list (the rows our hooks add to the Xbox Live hub, at the game's pitch for that count); a bitmap's set_rect gives its top and left, as the package build takes it. art maps an image index the file's set_image edits name to a PNG path drawn for that image (the package's appended art, which the disc's bitmap lacks)",
         r#"{"file":"string (a retail edit file)","art?":"{\"<image index>\":\"<png path>\"}"}"#,
         r#"{"file":"string","screen":"string","applied":"[string]","skipped":"[string]","art":"[integer]","dirty":"boolean"}"#,
         r#"{"file":"content/ui/retail-edits/live-hub-a/xbox_live_main_menu.yaml","art":{"14":"content/ui/art/live-plate-bulletin.png"}}"#,
@@ -173,6 +174,43 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     }
 }
 
+/// `rect` for block `block`, as the editor takes it: a bitmap's file rect
+/// gives its top and left only (its size is its image's), so the widget's
+/// own size is kept, as the package build keeps it.
+fn sized(
+    app: &mut App,
+    block: &boot::ui_kit::retail_edits::BlockName,
+    rect: [i16; 4],
+) -> Result<[i16; 4], RpcError> {
+    use boot::ui_kit::retail_edits::{BlockKind, BlockName};
+    if !matches!(block, BlockName::Block(BlockKind::Bitmap, _)) {
+        return Ok(rect);
+    }
+    let w = app
+        .ui_screens
+        .edit_widget(&block.to_string())
+        .map_err(|e| super::err(code::FAILED, e))?;
+    Ok(keep_size(rect, w.rect))
+}
+
+/// `rect`'s top and left, with the size of `own`.
+fn keep_size(rect: [i16; 4], own: [i16; 4]) -> [i16; 4] {
+    let [t, l, b, r] = own;
+    [rect[0], rect[1], rect[0] - (t - b), rect[1] + (r - l)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_size;
+
+    /// A bitmap's file rect is a point: the widget keeps its image's size.
+    #[test]
+    fn a_bitmaps_file_rect_gives_its_top_left_only() {
+        assert_eq!(keep_size([108, 52, 108, 52], [100, -40, 20, 120]), [108, 52, 28, 212]);
+        assert_eq!(keep_size([0, 0, 0, 0], [10, 10, 0, 30]), [0, 0, -10, 20]);
+    }
+}
+
 /// `ui.apply_edits`: a retail edit file's edits made on the retail screen
 /// shown, so `ui.render` draws what the package build would make of it.
 fn apply_edits(app: &mut App, p: &P) -> Reply {
@@ -213,17 +251,20 @@ fn apply_edits(app: &mut App, p: &P) -> Reply {
     // From the loaded map, so each call shows the file alone.
     edit(app, EditAction::Revert(None))?;
     let mut applied = Vec::new();
-    let mut skipped = Vec::new();
+    let skipped: Vec<String> = Vec::new();
     for e in &file.edits {
         let lines = match e {
-            Edit::SetRect { block, rect } => edit(
-                app,
-                EditAction::SetRect {
-                    id: block.to_string(),
-                    rect: *rect,
-                    merge: false,
-                },
-            )?,
+            Edit::SetRect { block, rect } => {
+                let rect = sized(app, block, *rect)?;
+                edit(
+                    app,
+                    EditAction::SetRect {
+                        id: block.to_string(),
+                        rect,
+                        merge: false,
+                    },
+                )?
+            }
             Edit::Hide { block } => edit(
                 app,
                 EditAction::Hide {
@@ -244,11 +285,12 @@ fn apply_edits(app: &mut App, p: &P) -> Reply {
                         format!("{block} was copied to {made:?}, and the file says {copy}"),
                     ));
                 }
+                let rect = sized(app, copy, *rect)?;
                 lines.extend(edit(
                     app,
                     EditAction::SetRect {
                         id: copy.to_string(),
-                        rect: *rect,
+                        rect,
                         merge: false,
                     },
                 )?);
@@ -271,10 +313,7 @@ fn apply_edits(app: &mut App, p: &P) -> Reply {
             )?,
             Edit::SetListSkin { skin, .. } => edit(app, EditAction::SetListSkin { skin: *skin })?,
             Edit::SetListRows { rows, .. } => {
-                skipped.push(format!(
-                    "set_list_rows {rows}: the picture draws the list's own rows"
-                ));
-                continue;
+                edit(app, EditAction::SetListRows { rows: *rows })?
             }
         };
         applied.extend(lines);
