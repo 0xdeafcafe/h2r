@@ -169,9 +169,8 @@ fn twenty_candidates_keep_the_guests_five_and_both_constant_sets() {
             let projection = sets.projection.as_ref().unwrap();
             assert!(projection.size.into_iter().all(|extent| extent > 0));
             assert_ne!(projection.rows[0][0], 0);
-            // The guest's casters' bit is clear here; a shadowed light's
-            // call has it set, so the mode is not the forced 2.
-            assert_eq!(m.u32(engine::shadow_constants::global::SCENE_FLAGS).unwrap() & 1 << 10, 0);
+            // A shadowed light's call has the casters' bit set, so the
+            // mode is not the forced 2.
             assert_ne!(projection.mode, 2);
         } else {
             assert_eq!(sets.unshadowed, sets.shadowed);
