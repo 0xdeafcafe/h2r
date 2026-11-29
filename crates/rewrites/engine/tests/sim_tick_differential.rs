@@ -779,6 +779,14 @@ mod players {
             let d = 0x0075_0000 + 0x1000 * t;
             w(mem, 0x0074_0000 + 8 + (t << 4), d);
             w(mem, d + 0x2a8, r.pick(&[0u32, 1, 2, 3, 2, 2]));
+            // As a graph (the nodes, named) and as a transform (its entries, named).
+            w(mem, d + 0xc, r.pick(&[0u32, 2, 3]));
+            w(mem, d + 0x10, 0x0077_0000);
+            w(mem, d + 0x48, r.pick(&[0u32, 1, 2]));
+            w(mem, d + 0x4c, 0x007a_0000 + 0x400 * t);
+            for i in 0..2 {
+                w(mem, 0x007a_0000 + 0x400 * t + 0x60 * i, r.pick(&[0u32, 1, 2, 7]));
+            }
             w(mem, d + 0x2ac, 0x0076_0000 + 0x100 * t);
             for i in 0..3 {
                 w(mem, 0x0076_0000 + 0x100 * t + 16 * i + 4, r.pick(&[u32::MAX, 3, 0, 3]));
@@ -789,6 +797,7 @@ mod players {
         w(mem, 0xc, 3);
         w(mem, 0x10, 0x0077_0000);
         for i in 0..3u32 {
+            w(mem, 0x0077_0000 + 0x20 * i, r.pick(&[0u32, 1, 2, 0x0e00_00e0]));
             put(mem, 0x0077_0000 + 0x20 * i + 8, &r.pick(&[0xffffu16, 0, 1, 2]).to_le_bytes());
             put(mem, 0x0077_0000 + 0x20 * i + 0xa, &[r.next() as u8]);
         }
@@ -812,16 +821,13 @@ mod players {
     }
 
     /// The first-person slot refresh `0x167e86`: what it calls. The unit
-    /// test `cd660` inside the seat id is Rust on our side and runs lifted
-    /// on the other.
-    pub const SLOT: [Leaf; 9] = [
+    /// test `cd660` inside the seat id and the graph, node and transform
+    /// lookups are Rust on our side and run lifted on the other.
+    pub const SLOT: [Leaf; 6] = [
         Leaf(fp::STATE_EVENT, "", 3, 12),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fp::TAG_EVENT, "", 1, 4), // edi is 0 in its low word; the high word is stale
         Leaf(fp::MANAGER_INIT, "dis", 1, 4),
-        Leaf(fp::NODE_NAME, "as", 0, 0),
-        Leaf(fp::TRANSFORM, "a", 3, 12),
-        Leaf(fp::GRAPH, "a", 0, 0),
         Leaf(fp::BIND, "cdis", 2, 8),
         Leaf(fp::TRACK, "adib", 1, 4),
     ];
@@ -853,10 +859,10 @@ mod players {
                 &why,
             );
             calls += n;
-            deep += usize::from(n >= 8);
+            deep += usize::from(n >= 6);
         }
-        assert!(calls > 2000, "the cases called the leaves: {calls}");
-        assert!(deep > 20, "the cases reached the track lookups: {deep}");
+        assert!(calls > 1000, "the cases called the leaves: {calls}");
+        assert!(deep > 10, "the cases reached the track lookups: {deep}");
     }
 
     /// The first-person finish `0x166d75`: what it calls. Beside the
@@ -865,7 +871,7 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 13] = [
+    pub const FINISH: [Leaf; 12] = [
         Leaf(fin::UPDATE, "s", 5, 0x14),
         Leaf(fin::SLOT_EVENT, "", 2, 8),
         Leaf(fin::LOOKUP, "as", 1, 4),
@@ -874,7 +880,6 @@ mod players {
         Leaf(fin::CHANNEL_VALUE, "a", 0, 0),
         Leaf(fin::FMOD, "ff", 0, 0),
         Leaf(fin::CHANNEL_SET, "a", 1, 4),
-        Leaf(fin::MANAGER_STEP, "s", 0, 0),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fin::POSE, "", 2, 8),
         Leaf(fp::TAG_EVENT, "", 1, 4),
@@ -1003,6 +1008,8 @@ mod players {
                     w(mem, s + off, r.pick(&[u32::MAX, 0, 1]));
                     put(mem, s + off + 6, &r.pick(&[0xffffu16, 0, 1]).to_le_bytes());
                 }
+                put(mem, s + 8 + 0x60, &[r.pick(&[0u8, 1, 3, 0xff]), r.pick(&[0u8, 1, 3, 0x7f]), 0, r.pick(&[0u8, 1, 2, 3])]);
+                put(mem, s + 8 + 0x64, &[r.pick(&[0u8, 1, 3, 0xff]), r.pick(&[0u8, 1, 3, 0x7f]), 0, r.pick(&[0u8, 1, 2, 3])]);
                 for (off, of) in [(8u32, [u32::MAX, 0, 1]), (0x68 + 8, [u32::MAX, 0, 1])] {
                     w(mem, s + off, r.pick(&of));
                 }

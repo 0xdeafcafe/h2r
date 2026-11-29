@@ -43,14 +43,11 @@ pub const TAG_EVENT: u32 = 0x0016_e5e0;
 pub const STATE_EVENT: u32 = 0x0017_76e0;
 /// The animation manager's initialiser, node lookup, transform query, graph, state bind and track lookup.
 pub const MANAGER_INIT: u32 = 0x001c_b0d0;
-pub const NODE_NAME: u32 = 0x001c_bde0;
-pub const TRANSFORM: u32 = 0x001c_bdb0;
-pub const GRAPH: u32 = 0x001c_c2d0;
 pub const BIND: u32 = 0x001c_b520;
 pub const TRACK: u32 = 0x001c_b9d0;
 /// Every function the refresh calls as a guest call.
 pub const GUEST_CALLS: &[u32] = &[
-    CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, NODE_NAME, TRANSFORM, GRAPH, BIND, TRACK,
+    CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, BIND, TRACK,
 ];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
@@ -251,17 +248,17 @@ async fn build(cx: &impl Host, below: u32, cells: u32, user: u32, slot: u32) -> 
     let mgr = s.wrapping_add(8);
     cx.call(call(MANAGER_INIT).edx(NONE).edi(graph_id).esi(mgr).args([0])).await?;
     if slot == 0 {
-        let node = cx.call(call(NODE_NAME).eax(mgr).esi(NODE)).await?.eax;
+        let node = cx.read(|m| super::leaves::node_index(m, mgr, NODE))?;
         cx.write(|m| m.set_u32(ub.wrapping_add(0x2094), node))?;
     }
     // Step 5.
     let transform = r32(e1.wrapping_add(4))?;
     if transform != NONE {
         let args = [transform, s.wrapping_add(0xf8), s.wrapping_add(0x1fc)];
-        if cx.call(call(TRANSFORM).eax(mgr).args(args)).await?.eax & 0xff != 0 {
+        if cx.write(|m| super::leaves::transform(m, mgr, args[0], args[1], args[2]))? {
             cx.write(|m| m.set_u32(s, m.u32(s)? | 4))?;
             if slot != 0 {
-                let graph = cx.call(call(GRAPH).eax(mgr)).await?.eax;
+                let graph = cx.read(|m| super::leaves::graph(m, mgr))?;
                 if (r32(s.wrapping_add(0xf8))? as i32) > 0 {
                     let mut i = 0u32;
                     loop {
@@ -287,14 +284,14 @@ async fn build(cx: &impl Host, below: u32, cells: u32, user: u32, slot: u32) -> 
     // Step 6.
     let transform = r32(e2.wrapping_add(4))?;
     let args = [transform, s.wrapping_add(0xf4), s.wrapping_add(0xfc)];
-    if cx.call(call(TRANSFORM).eax(mgr).args(args)).await?.eax & 0xff != 0 {
+    if cx.write(|m| super::leaves::transform(m, mgr, args[0], args[1], args[2]))? {
         cx.write(|m| -> Result<(), MemFault> {
             m.set_u32(s, m.u32(s)? | 2)?;
             m.set_u16(s.wrapping_add(0x2fc), 0xffff)?;
             m.set_u16(s.wrapping_add(0x2fe), 0xffff)
         })?;
         if slot != 0 && r32(s.wrapping_add(0xf4))? != 0 {
-            let graph = cx.call(call(GRAPH).eax(mgr)).await?.eax;
+            let graph = cx.read(|m| super::leaves::graph(m, mgr))?;
             let node = r32(s.wrapping_add(0xfc))?;
             if node != NONE {
                 let table = r32(graph.wrapping_add(0x10))?;

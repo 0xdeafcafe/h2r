@@ -44,9 +44,6 @@ const fn callee(entry: u32, name: &'static str) -> Callee {
 pub const CALLEES: &[Callee] = &[
     callee(slot::STATE_EVENT, "fp_state_event"),
     callee(slot::MANAGER_INIT, "fp_manager_init"),
-    callee(slot::NODE_NAME, "fp_node_name"),
-    callee(slot::TRANSFORM, "fp_transform"),
-    callee(slot::GRAPH, "fp_graph"),
     callee(slot::BIND, "fp_bind"),
     callee(slot::TRACK, "fp_track_lookup"),
     callee(slot::CHANNEL_EVENT, "fp_channel_event"),
@@ -58,7 +55,6 @@ pub const CALLEES: &[Callee] = &[
     callee(finish::CHANNEL_VALUE, "fp_channel_value"),
     Callee { entry: finish::FMOD, name: "fp_fmod", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY },
     callee(finish::CHANNEL_SET, "fp_channel_set"),
-    callee(finish::MANAGER_STEP, "fp_manager_step"),
     callee(finish::POSE, "fp_pose"),
     callee(finish::TRACK, "fp_track"),
 ];

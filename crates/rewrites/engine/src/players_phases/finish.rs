@@ -69,8 +69,6 @@ pub const CHANNEL_VALUE: u32 = 0x001c_6ea0;
 pub const FMOD: u32 = points::CRT_FMOD.base;
 /// `1c6560(eax channel; value)`, `ret 4`.
 pub const CHANNEL_SET: u32 = 0x001c_6560;
-/// `1cd4e0(esi manager)`.
-pub const MANAGER_STEP: u32 = 0x001c_d4e0;
 /// `16760c(user, slot)`, `ret 8`.
 pub const POSE: u32 = points::FIRST_PERSON_POSE_UPDATE.base;
 /// `166c39(eax user, ecx slot; value)`, `ret 4`.
@@ -92,7 +90,6 @@ pub const GUEST_CALLS: &[u32] = &[
     CHANNEL_VALUE,
     FMOD,
     CHANNEL_SET,
-    MANAGER_STEP,
     POSE,
     TRACK,
 ];
@@ -483,7 +480,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
     if fp("damped", sse.equal(word(cx, position)?, one)) {
         put(cx, sa(0xe8), 0)?;
     }
-    cx.call(call(MANAGER_STEP).esi(sa(8))).await?;
+    cx.write(|m| leaves::manager_step(m, sa(8)))?;
     let moving = cx.read(|m| leaves::speed(m, user))?;
     let mut rest = fp("speed", sse.equal(moving, 0));
     if rest {
