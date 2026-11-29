@@ -891,7 +891,7 @@ fn multi(name: &str, shared: &str, one_extra: &str) -> Dirs {
         "multi",
         Some(&one),
         items,
-        &[("two.toml", &two), ("project.toml", shared)],
+        &[("two.toml", two.as_str()), ("project.toml", shared)],
     );
     // `package` named the first item's source map.toml: both are levels.
     d
