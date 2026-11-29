@@ -100,11 +100,6 @@ impl<'x, 'y, 'z> Seams<'x, 'y, 'z> {
         *entry = self.callouts.read(|m| read_entry(m, at))?;
         Ok(())
     }
-
-    /// The body address of the object `raw` names, by its slot.
-    fn body_addr(st: &Stores<'_>, raw: u32) -> u32 {
-        st.object(raw).map_or(0, |o| o.body_addr)
-    }
 }
 
 impl BeforeSeams for Seams<'_, '_, '_> {
@@ -322,9 +317,7 @@ impl AfterSeams for Seams<'_, '_, '_> {
     }
 
     async fn inside(&mut self, st: &mut Stores<'_>, id: u32, unit: u32) -> Result<bool, EntryError> {
-        let body = Self::body_addr(st, unit).wrapping_add(0x30);
-        let call = self.builder(&c::INSIDE).eax(id).edi(body);
-        Ok(self.call(st, &c::INSIDE, call).await?.eax & 0xff != 0)
+        Ok(self.callouts.read(|m| super::volumes::inside(m, st, id, unit))?)
     }
 
     async fn switch(&mut self, st: &mut Stores<'_>, word: u16) -> Result<(), EntryError> {

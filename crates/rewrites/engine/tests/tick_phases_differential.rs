@@ -48,6 +48,16 @@ fn lifted_with_regs(
     mem: &mut FlatMemory,
     gpr: [u32; 8],
 ) -> Vec<u32> {
+    lifted_with_result(entry, stubs, pops, mem, gpr).0
+}
+
+fn lifted_with_result(
+    entry: u32,
+    stubs: &[u32],
+    pops: &[(u32, u32)],
+    mem: &mut FlatMemory,
+    gpr: [u32; 8],
+) -> (Vec<u32>, u32) {
     let pop = |t: u32| pops.iter().find(|p| p.0 == t).map_or(0, |p| p.1);
     let image = lifted::image::Image::get().expect("image");
     let mut code = image.original();
@@ -72,7 +82,7 @@ fn lifted_with_regs(
             cpu.gpr[4] = sp + 4 + pop(target);
         }
         if cpu.eip == EXIT {
-            return seen;
+            return (seen, cpu.gpr[0]);
         }
         match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{e}")) {
             Flow::Call { target, .. } if stubs.contains(&target) => {
@@ -82,7 +92,7 @@ fn lifted_with_regs(
                 cpu.gpr[4] = sp + 4 + pop(target);
                 cpu.gpr[0] = 0;
             }
-            Flow::Return { target } if target == EXIT => return seen,
+            Flow::Return { target } if target == EXIT => return (seen, cpu.gpr[0]),
             _ => {}
         }
     }
@@ -1291,5 +1301,84 @@ fn damage_owner_matches_the_lifted_leaf() {
         let mut got = [0; 12];
         guest.read(OWNER, &mut got).unwrap();
         assert_eq!(&got[..], &mem.bytes[OWNER as usize..OWNER as usize + got.len()]);
+    }
+}
+
+#[test]
+fn trigger_volume_contains_matches_retail_with_and_without_attachment() {
+    use guest_layout::Datum;
+    use sim_objects::{ObjectCore, ObjectRecord, ObjectTable};
+    use sim_players::system::Stores;
+
+    let Some(initial) = image_ram() else { return };
+    const SCENARIO: u32 = 0x0060_0000;
+    const VOLUME: u32 = 0x0060_1000;
+    const OBJECT_ARRAY: u32 = 0x0060_2000;
+    const HEADERS: u32 = 0x0060_3000;
+    const BODY: u32 = 0x0060_4000;
+    const NAMES: u32 = 0x0060_5000;
+    const TAGS: u32 = 0x0060_6000;
+    const DEFINITION: u32 = 0x0060_7000;
+    const MODEL: u32 = 0x0060_8000;
+    const MARKERS: u32 = 0x0060_9000;
+
+    let cases = [
+        (-1, true, true, 1.0, [1.0, 2.0, 3.0], true),
+        (-1, true, true, 1.0, [0.0, 2.0, 3.0], false),
+        (-1, true, true, 1.0, [4.0, 2.0, 3.0], false),
+        (-2, true, true, 1.0, [1.0, 2.0, 3.0], false),
+        (0x280, true, true, 1.0, [1.0, 2.0, 3.0], false),
+        (1, false, true, 1.0, [1.0, 2.0, 3.0], false),
+        (1, true, false, 1.0, [1.0, 2.0, 3.0], false),
+        (1, true, true, 2.0, [12.0, 4.0, 6.0], true),
+        (1, true, true, 2.0, [9.0, 4.0, 6.0], false),
+        (1, true, true, 0.0, [12.0, 4.0, 6.0], false),
+    ];
+    for (name, object_live, marker_live, scale, point, expected) in cases {
+        let mut mem = initial.clone();
+        let mut players = sim_players::PlayersState::default();
+        let mut objects = ObjectTable::default();
+        let mut rng = sim_world::Rng::new(0);
+        let mut object = ObjectRecord::with_core(0, 0, 0x400);
+        object.set_field(ObjectCore::BOUND_CENTER, point);
+        object.set_field(ObjectCore::DEFINITION, Datum(0x1234_0001));
+        object.set_field(ObjectCore::NODES_OFFSET, 0x348);
+        let matrix: [f32; 13] = [scale, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 10.0, 0.0, 0.0];
+        for (i, value) in matrix.into_iter().enumerate() {
+            object.body[0x348 + i * 4..0x34c + i * 4].copy_from_slice(&value.to_bits().to_le_bytes());
+        }
+        let handle = objects.alloc(object.clone()).unwrap();
+
+        put_u32(&mut mem, 0x004e_0350, SCENARIO);
+        put_u32(&mut mem, SCENARIO + 0x10c, VOLUME);
+        put(&mut mem, VOLUME, &[0; 0x44]);
+        put(&mut mem, VOLUME + 4, &(name as i16).to_le_bytes());
+        put_u32(&mut mem, VOLUME + 8, 0x1234_5678);
+        put_u32(&mut mem, VOLUME + 0xc, 1.0f32.to_bits());
+        put_u32(&mut mem, VOLUME + 0x20, 1.0f32.to_bits());
+        for offset in [0x30, 0x34, 0x38] {
+            put_u32(&mut mem, VOLUME + offset, 4.0f32.to_bits());
+        }
+        put_u32(&mut mem, 0x004e_0300, OBJECT_ARRAY);
+        put_u32(&mut mem, OBJECT_ARRAY + 0x44, HEADERS);
+        put_u32(&mut mem, HEADERS + 8, BODY);
+        put(&mut mem, BODY, &object.body);
+        put_u32(&mut mem, 0x004d_e2d0, NAMES);
+        put_u32(&mut mem, NAMES + 4, if object_live { handle.raw() } else { u32::MAX });
+        put_u32(&mut mem, 0x004e_3b44, TAGS);
+        put_u32(&mut mem, TAGS + 0x18, DEFINITION);
+        put_u32(&mut mem, TAGS + 0x28, MODEL);
+        put_u32(&mut mem, DEFINITION + 0x38, 0x5678_0002);
+        put_u32(&mut mem, MODEL + 0x78, 1);
+        put_u32(&mut mem, MODEL + 0x7c, MARKERS);
+        put_u32(&mut mem, MARKERS, if marker_live { 0x1234_5678 } else { 0 });
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+
+        let (_, eax) = lifted_with_result(0x0011_c470, &[], &[], &mut mem, [0, 0, 0, 0, STACK, 0, 0, BODY + 0x30]);
+        let st = Stores::new(&mut players, &mut objects, &mut rng);
+        let got = engine::players_seam::volumes::inside(&guest, &st, 0, handle.raw()).unwrap();
+        assert_eq!(got, expected);
+        assert_eq!(got, eax & 0xff != 0, "volume {name}, scale {scale}, point {point:?}");
     }
 }

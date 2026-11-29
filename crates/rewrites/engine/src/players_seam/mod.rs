@@ -30,6 +30,7 @@ pub mod seams;
 pub mod system;
 pub mod tick_input;
 pub mod user_input;
+pub mod volumes;
 
 /// The guest functions the rows call.
 pub const GUEST_CALLS: &[u32] = calls::GUEST_CALLS;

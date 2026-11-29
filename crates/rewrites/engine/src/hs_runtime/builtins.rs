@@ -314,31 +314,9 @@ const MARKER: u32 = 0x5c;
 /// The object position a volume test reads.
 const POSITION: u32 = 0x30;
 
-/// `0x001420f0`: the transform of unit scale whose first axis is `first`,
-/// second axis the cross of `third` and `first`, third axis `third`, at
-/// `center` (13 words: scale, three axes, the point).
-fn volume_axes(third: [u32; 3], first: [u32; 3], center: [u32; 3]) -> [u32; 13] {
-    let f = |v: [u32; 3], i: usize| f32::from_bits(v[i]);
-    [
-        1.0f32.to_bits(),
-        first[0],
-        first[1],
-        first[2],
-        (f(first, 2) * f(third, 1) - f(third, 2) * f(first, 1)).to_bits(),
-        (f(third, 2) * f(first, 0) - f(first, 2) * f(third, 0)).to_bits(),
-        (f(third, 0) * f(first, 1) - f(third, 1) * f(first, 0)).to_bits(),
-        third[0],
-        third[1],
-        third[2],
-        center[0],
-        center[1],
-        center[2],
-    ]
-}
-
 /// `0x0016da90(datum, id)`: the index of the marker `id` in the model tag
 /// `datum`'s record list (`+0x78` count, `+0x7c` array), or -1.
-fn volume_marker(m: &dyn GuestMemory, datum: u32, id: u32) -> Result<i32, MemFault> {
+pub(crate) fn volume_marker(m: &dyn GuestMemory, datum: u32, id: u32) -> Result<i32, MemFault> {
     if datum == NONE {
         return Ok(-1);
     }
@@ -367,10 +345,11 @@ fn volume_matrix(m: &dyn GuestMemory, record: u32) -> Result<Option<[u32; 13]>, 
         let word = |at: u32| -> Result<[u32; 3], MemFault> {
             Ok([m.u32(at)?, m.u32(at + 4)?, m.u32(at + 8)?])
         };
-        Ok(volume_axes(
+        Ok(sim_players::system::volumes::axes(
             word(record + AXIS_THIRD)?,
             word(record + AXIS_FIRST)?,
             word(record + CENTER)?,
+            1.0f32.to_bits(),
         ))
     };
     let name = m.u16(record.wrapping_add(4))? as i16;
@@ -422,26 +401,15 @@ fn volume_contains(m: &dyn GuestMemory, volume: i32, position: u32) -> Result<bo
     let Some(t) = volume_matrix(m, record)? else {
         return Ok(false);
     };
-    let scale = f32::from_bits(t[0]);
-    if scale == 0.0 {
+    if f32::from_bits(t[0]) == 0.0 {
         return Ok(false);
     }
-    let offset = |i: usize| -> Result<f32, MemFault> {
-        Ok(f32::from_bits(m.u32(position.wrapping_add(i as u32 * 4))?) - f32::from_bits(t[10 + i]))
+    let v3 = |at: u32| -> Result<[f32; 3], MemFault> {
+        Ok([m.f32(at)?, m.f32(at.wrapping_add(4))?, m.f32(at.wrapping_add(8))?])
     };
-    let mut d = [offset(0)?, offset(1)?, offset(2)?];
-    if scale != 1.0 {
-        let inverse = 1.0 / scale;
-        d = [d[0] * inverse, d[1] * inverse, d[2] * inverse];
-    }
-    // Each extent: `(z·cz + y·cy) + x·cx`, the evaluator's own order.
-    let extent = |axis: usize| {
-        let c = |i: usize| f32::from_bits(t[1 + 3 * axis + i]);
-        (c(2) * d[2] + c(1) * d[1]) + c(0) * d[0]
-    };
-    let (x, y, z) = (extent(0), extent(1), extent(2));
-    let held = |i: usize| -> Result<f32, MemFault> { Ok(f32::from_bits(m.u32(record.wrapping_add(EXTENTS + i as u32 * 4))?)) };
-    Ok(x > 0.0 && y > 0.0 && z > 0.0 && held(0)? > x && held(1)? > y && held(2)? > z)
+    Ok(sim_players::system::volumes::contains(
+        t, v3(record.wrapping_add(EXTENTS))?, v3(position)?, 1.0,
+    ))
 }
 
 /// `0x2a0e40` (`volume_test_object`): the object's position is inside the

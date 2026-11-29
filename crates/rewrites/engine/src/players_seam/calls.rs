@@ -40,7 +40,6 @@ pub const EVENT_SEND: Callee = callee(0x000a_7c50, "event_send", ALL);
 pub const EVENT_QUEUE: Callee = callee(0x0019_eb30, "event_queue", ALL);
 pub const REPLY_SEND: Callee = callee(0x000d_7b80, "reply_send", ALL);
 pub const FADE: Callee = callee(0x0015_3bd0, "fade", PLAYERS);
-pub const INSIDE: Callee = callee(0x0011_c470, "inside", PLAYERS);
 pub const SWITCH: Callee = callee(0x0012_b850, "switch", ALL);
 pub const STEP: Callee = callee(0x0015_08e0, "step", ALL);
 pub const SLOT_STEP: Callee = callee(0x001e_6bd0, "slot_step", ALL);
@@ -69,7 +68,6 @@ pub const AFTER: &[Callee] = &[
     EVENT_QUEUE,
     REPLY_SEND,
     FADE,
-    INSIDE,
     SWITCH,
     STEP,
     SLOT_STEP,
@@ -95,7 +93,6 @@ pub const GUEST_CALLS: &[u32] = &[
     EVENT_QUEUE.entry,
     REPLY_SEND.entry,
     FADE.entry,
-    INSIDE.entry,
     SWITCH.entry,
     STEP.entry,
     SLOT_STEP.entry,
