@@ -22,6 +22,7 @@ That's the base. On top of it sit a replacement for Xbox Live, bots, Forge and F
 - **A native GPU renderer.** Scene lists built in Rust, geometry kept on the GPU between frames, the game's own draw handlers skipped. On by default. [Renderer](docs/graphics/native-renderer.md)
 - **Halo 1 in the Halo 2 engine.** The 13 multiplayer maps on Halo 2 base maps, and the campaign with Halo 1's health model. All ten levels convert at import; none has been played through yet. [Campaign](docs/halo1/campaign.md) · [multiplayer](docs/halo1/multiplayer.md)
 - **iPhone, iPad, Apple TV and Linux.** Touch controls on iOS, a Steam Deck build, and an Apple TV build that's still slow. [iOS](docs/runtime/ios.md) · [tvOS](docs/runtime/tvos.md) · [SteamOS](docs/runtime/steamos.md)
+- **In a browser, partly.** Open your own disc at [live.forbes.red/halo2](https://live.forbes.red/halo2): a 2002 living room with an Xbox in it, the disc's tags, and the main menu's scene drawn on WebGPU. The game itself doesn't run there yet. [Web play](docs/runtime/web-play.md) · [the room](docs/runtime/web-room.md)
 
 **Xbox Live, back**
 
@@ -104,7 +105,7 @@ flowchart LR
     Lifter --> Clif["Cranelift"]
     Clang --> Image["game image<br/>h2 build"]
     Clif --> Image
-    DiscMaps["disc maps"] --> Store["map store<br/>crates/content"]
+    DiscMaps["disc maps"] --> Store["map store<br/>crates/formats/content"]
     H1ISO["halo1.iso"] --> H1["Halo 1 conversion<br/>h2 import halo1"]
     H1 --> Store
   end
