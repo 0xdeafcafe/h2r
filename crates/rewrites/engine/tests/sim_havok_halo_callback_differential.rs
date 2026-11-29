@@ -12,6 +12,7 @@
 #![cfg(feature = "differential")]
 
 use ir::interp::{Cpu, FlatMemory};
+use lifted::Code as _;
 use lifted::image::{Image, Rng};
 use sim_havok::halo::{removal, Fallback};
 use sim_havok::jacobian::Fpu;

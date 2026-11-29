@@ -366,7 +366,8 @@ fn functions(r: &mut Rng, m: &mut FlatMemory) {
         word(m, at + 0x10, FUNC_RECORDS + 0x100 * i);
     }
     for i in 0..4 {
-        function_record(r, m, FUNC_RECORDS + 0x100 * i, [0, 1, 4, 5, 6, 8][r.below(6) as usize]);
+        let kind = [0, 1, 4, 5, 6, 8][r.below(6) as usize];
+        function_record(r, m, FUNC_RECORDS + 0x100 * i, kind);
     }
 }
 

@@ -70,7 +70,7 @@ fn lifted_call(entry: u32, mem: &mut FlatMemory, args: &[u32], setup: impl FnOnc
     let image = lifted::image::Image::get().expect("image");
     let mut code = image.original();
     for f in [0x131d60, 0x131c20, 0x1318d0, 0x131a00] {
-        code.prime(f);
+        lifted::Code::prime(&mut code, f);
     }
     put(mem, STACK, &[EXIT]);
     put(mem, STACK + 4, args);

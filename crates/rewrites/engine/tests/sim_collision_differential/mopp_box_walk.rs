@@ -20,7 +20,7 @@ const SELF: Entry = Entry {
 
 /// Run the port from the entry, invoking it again at every resume site
 /// with the low-side calls and the grow running as guest code between.
-fn run_walk(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) -> (Cpu, Ram<'_>) {
+fn run_walk<'r>(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'r>, case: &str) -> (Cpu, Ram<'r>) {
     let mut abi = *c;
     let mut mem = m.clone();
     let mut pc = points::SIM_MOPP_BOX.base;

@@ -405,7 +405,7 @@ mod graph_clips {
                     assert_eq!(cpu.gpr[4], STACK + 0x14, "ret 0x10");
                     let want = lifted.read_u32(OUT).unwrap();
                     let run = entry::testing::run(
-                        &|cx| {
+                        &move |cx| {
                             Box::pin(async move {
                                 let r = clips::choose_variant(&cx, 0x40, G0, clip, stream).await?;
                                 Ok(entry::Ret::new(r, 0))
@@ -456,7 +456,7 @@ mod graph_clips {
                     assert_eq!(cpu.gpr[0], OUT, "returns the out pointer");
                     let want = lifted.read_u32(OUT).unwrap();
                     let run = entry::testing::run(
-                        &|cx| {
+                        &move |cx| {
                             Box::pin(async move {
                                 let r = clips::remap_clip(&cx, 0x40, MANAGER, clip).await?;
                                 Ok(entry::Ret::new(r, 0))
@@ -632,7 +632,7 @@ mod dispatcher {
                             assert_eq!(cpu.gpr[4], STACK + 0x1c, "ret 0x18: {why}");
                             let mut got_log: Vec<[u32; 7]> = Vec::new();
                             let run = entry::testing::run(
-                                &|cx| {
+                                &move |cx| {
                                     Box::pin(async move {
                                         let r = dispatch_events(
                                             &cx,
@@ -746,7 +746,7 @@ mod dispatcher {
                                 );
                                 let mut got_calls: Vec<[u32; 6]> = Vec::new();
                                 let run = entry::testing::run(
-                                    &|cx| {
+                                    &move |cx| {
                                         Box::pin(async move {
                                             event_callback(&cx, 0x40, slot as u32, user, EVENT).await?;
                                             Ok(entry::Ret::new(0, 0))
@@ -1126,7 +1126,12 @@ fn state_event_matches_lifted() {
         for k in 0..6u32 {
             let rec = LINK_DATA + k * 0x3c;
             w16(&mut b, rec + 2, r.pick(&[0xffffu16, 0x8000, 0x8001, 0, 0x7fff]));
-            let next = if k < 4 { r.pick(&[u32::MAX, 0x8000_0000 | (k + 1 + r.next() % 2)]) } else { u32::MAX };
+            let next = if k < 4 {
+                let skip = r.next() % 2;
+                r.pick(&[u32::MAX, 0x8000_0000 | (k + 1 + skip)])
+            } else {
+                u32::MAX
+            };
             w32(&mut b, rec + 4, next);
         }
         for t in 6..10u32 {
@@ -2069,7 +2074,7 @@ mod graph_lookup {
             let (run, calls) = native(
                 &mem,
                 STACK + 0x64,
-                &|cx| {
+                &move |cx| {
                     Box::pin(async move {
                         let q = Lookup { graph: G[0], result: OUT, mode, seat, weapon, shown };
                         let clip = lookup_graph_clip(&cx, 0x40, block, name, q).await?;
@@ -2239,7 +2244,7 @@ mod transition {
             let (run, calls) = native(
                 &mem,
                 STACK + 0x58,
-                &|cx| {
+                &move |cx| {
                     Box::pin(async move {
                         let ok = Manager(M).install_transition(&cx, 0x40, Transition { words, flags, setup }).await?;
                         Ok(entry::Ret::new(u32::from(ok), 0))
@@ -2270,7 +2275,7 @@ mod transition {
             let (run, calls) = native(
                 &mem,
                 STACK,
-                &|cx| {
+                &move |cx| {
                     Box::pin(async move {
                         let ready = channel_ready(&cx, 0x40, channel).await?;
                         Ok(entry::Ret::new(u32::from(ready), 0))
@@ -2378,7 +2383,7 @@ mod transition {
             let (run, calls) = native(
                 &mem,
                 STACK,
-                &|cx| {
+                &move |cx| {
                     Box::pin(async move {
                         let ok = Manager(M).setup_clip(&cx, 0x40, flags, channel, clip, name, b).await?;
                         Ok(entry::Ret::new(u32::from(ok), 0))

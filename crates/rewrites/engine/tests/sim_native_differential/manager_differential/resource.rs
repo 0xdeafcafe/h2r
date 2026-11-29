@@ -151,17 +151,17 @@ fn finish_cases(h: &mut Harness<'_>) {
     h.case(0x1237a0, 1, |c, m| {
         c.edi = P + 0x40;
         word(m, P + 0x48, 2);
-        m.bytes[P + 0x44] = 1;
+        m.bytes[(P + 0x44) as usize] = 1;
     }, |target, _, _, _| panic!("done wait called {target:#x}"));
 
     // One sleep finishes it.
     h.case(0x1237a0, 2, |c, m| {
         c.edi = P + 0x40;
         word(m, P + 0x48, 2);
-        m.bytes[P + 0x44] = 0;
+        m.bytes[(P + 0x44) as usize] = 0;
     }, |target, site, _, m| {
         assert_eq!((target, site), (0x120ce0, 0x1237b9));
-        m.bytes[P + 0x44] = 1;
+        m.bytes[(P + 0x44) as usize] = 1;
         4
     });
 
@@ -169,14 +169,14 @@ fn finish_cases(h: &mut Harness<'_>) {
     h.case(0x1237a0, 3, |c, m| {
         c.edi = P + 0x40;
         word(m, P + 0x48, 2);
-        m.bytes[P + 0x44] = 0;
+        m.bytes[(P + 0x44) as usize] = 0;
     }, |target, site, _, m| {
         if target == 0x120ce0 {
             assert_eq!(site, 0x1237b9);
             4
         } else {
             assert_eq!((target, site), (0x2d2084, 0x1237cc));
-            m.bytes[P + 0x44] = 1;
+            m.bytes[(P + 0x44) as usize] = 1;
             0
         }
     });
@@ -203,7 +203,7 @@ fn get_cases(h: &mut Harness<'_>) {
         word(m, 0x4e3b48, P);
         word(m, P + 0x44, P + 0x100);
         word(m, P + 0x100 + 2 * 0x10 + 8, 9);
-        m.bytes[P + 0x100 + 2 * 0x10 + 4] = 1;
+        m.bytes[(P + 0x100 + 2 * 0x10 + 4) as usize] = 1;
     }, |target, site, c, _| match target {
         0x123680 => {
             assert_eq!(site, 0x1237ec);
@@ -259,7 +259,7 @@ fn start_cases(h: &mut Harness<'_>) {
     for (seed, accepting, depth) in [(0, 0u8, 0u32), (1, 1, 0x1a)] {
         h.case(0x1239d0, seed, |c, m| {
             word(m, 0x4e3b4c, R);
-            m.bytes[R + 0x29] = accepting;
+            m.bytes[(R + 0x29) as usize] = accepting;
             word(m, 0x4e28f0, depth);
         }, |target, _, _, _| panic!("idle starter called {target:#x}"));
     }
@@ -270,7 +270,7 @@ fn start_cases(h: &mut Harness<'_>) {
     let mut placed = 0;
     h.case(0x1239d0, 2, |c, m| {
         word(m, 0x4e3b4c, R);
-        m.bytes[R + 0x29] = 1;
+        m.bytes[(R + 0x29) as usize] = 1;
         word(m, 0x4e28f0, 0);
         array(m, R, R + 0x100, 0x10, &[0, 1, 2, 5]);
         element(m, R + 0x100, 0x10, 0, 1, RECORD);
@@ -315,7 +315,7 @@ fn start_cases(h: &mut Harness<'_>) {
     let mut full = [5u32, 5].into_iter();
     h.case(0x1239d0, 3, |c, m| {
         word(m, 0x4e3b4c, R);
-        m.bytes[R + 0x29] = 1;
+        m.bytes[(R + 0x29) as usize] = 1;
         word(m, 0x4e28f0, 0);
         array(m, R, R + 0x100, 0x10, &[5]);
         element(m, R + 0x100, 0x10, 5, 1, RECORD + 0x30);
@@ -340,7 +340,7 @@ fn start_cases(h: &mut Harness<'_>) {
         let mut indices = [1u32, u32::MAX, 1, u32::MAX].into_iter();
         h.case(0x1239d0, seed, |c, m| {
             word(m, 0x4e3b4c, R);
-            m.bytes[R + 0x29] = 1;
+            m.bytes[(R + 0x29) as usize] = 1;
             word(m, 0x4e28f0, 0);
             array(m, R, R + 0x100, 0x10, &[1]);
             element(m, R + 0x100, 0x10, 1, priority, RECORD);

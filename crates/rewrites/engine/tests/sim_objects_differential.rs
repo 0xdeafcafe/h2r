@@ -4239,10 +4239,11 @@ impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
         body: &mut ::sim_objects::ObjectRecord,
         frame: &mut ::sim_objects::weapon::Frame,
         object: u32,
+        trigger: u32,
     ) {
         self.put_frame(frame);
         let args = [TYPED_FRAME + 0x18, TYPED_FRAME + 0x19, TYPED_FRAME + 0x1a];
-        self.call(Some(body), 0x1027b0, [None, Some(object), None, None, None, None], &args);
+        self.call(Some(body), 0x1027b0, [Some(trigger), Some(object), None, None, None, None], &args);
         self.get_frame(frame);
     }
     async fn c102d60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {

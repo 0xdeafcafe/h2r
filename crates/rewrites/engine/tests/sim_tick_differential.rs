@@ -630,6 +630,9 @@ mod players {
     /// `d` edx, `i` edi), the stack words compared and the words it pops.
     pub struct Leaf(pub u32, pub &'static str, pub usize, pub u32);
 
+    /// The first-person block table `[0x4e9bc8]` points at.
+    pub const FP_BLOCK: u32 = 0x0070_0000;
+
     const DEAD: std::ops::Range<u32> = (STACK - 0x1000)..(STACK + 4);
 
     /// A stack address is not a value: both sides name theirs differently.
@@ -679,7 +682,7 @@ mod players {
         seed: u32,
         args: &[u32],
         ecx: u32,
-        f: &(dyn Fn(entry::Cx) -> EntryFuture + Send + Sync),
+        f: &entry::EntryFn,
         mem: &mut FlatMemory,
         why: &str,
     ) -> usize {
@@ -1497,11 +1500,12 @@ mod players {
         use engine::players_phases as phase;
 
         let Some(ram) = image_ram() else { return };
-        const GLOBALS: u32 = 0x0070_0000;
-        const PLAYERS: u32 = 0x0070_1000;
-        const DATUMS: u32 = 0x0070_2000;
+        // Past the four first-person blocks at `FP_BLOCK` (4 * 0x20cc).
+        const GLOBALS: u32 = 0x0070_9000;
+        const PLAYERS: u32 = 0x0070_a000;
+        const DATUMS: u32 = 0x0070_b000;
         const BITMAP: u32 = PLAYERS + 0x80;
-        const ENGINE: u32 = 0x0070_3000;
+        const ENGINE: u32 = 0x0070_f000;
         let mut rng = Rng(0x78ca_116d);
         for (case, selection) in [0u8, 1, 3, 0xff].into_iter().enumerate() {
             let mut mem = ram.clone();
