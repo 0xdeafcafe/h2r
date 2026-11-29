@@ -27,10 +27,14 @@ frame. Threshold reads follow the guest's comparison order. The adapter
 reads the channel again after a callback.
 
 The first-person row uses `engine::animation_manager` to initialise its
-weapon manager, look up graph nodes, advance its blend timers, check
-playback gates and read clip durations. It
-shares channel reset with the unit update. Blend timers compare signed
-byte counters and wrap before the boundary test.
+weapon manager, resolve named tracks, bind channels and set frames. The
+unit and first-person rows share typed channel reset, tick, absolute frame
+advance and manager update. The update rereads clip identity after event
+callbacks and rereads the loop start before dispatching the wrapped interval.
+
+Some pose entries preserve their retail register frames across Rust
+continuations. The graph-state search `1dbc80` and the positional and
+interpolated sampling wrappers still run through the lifted image.
 
 Channel advance can write the packed clip at channel `+4`, playback flags
 at `+0x11`, event masks at

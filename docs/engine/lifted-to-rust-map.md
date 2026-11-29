@@ -190,7 +190,8 @@ dispatch into an enum, as `sim-havok` does for the convex agents.
 |---|---|
 | Parts | 233 functions, 112 KB: the manager and channels `0x1c6000`, object animation state `0x1cb000`, the graph `0x1da000`, sampling and codecs `0x279000` to `0x28d000` |
 | Entry points | `ANIM_GRAPH_MATRICES` `0x1dd1c0`; `SIM_GRAPH_RESOLVE` `0x1dd9d0`; `SIM_ANIMATION_STREAM` `0x2798a0`; the codecs `0x28c470`, `0x28c530`, `0x28c790`, `0x28c960`, `0x28cb70`; `ANIM_ADDITIVE_NODES` `0x280ac0`; `ANIMATION_RESOURCE_GET` `0x1237e0` |
-| State owned | none of its own: the channels are a field of the unit record; node matrices are derived |
+| State owned | typed manager and channel views over object and first-person memory; node matrices are derived |
+| Runtime paths | units and first person call `engine::animation_manager` for update and event intervals; graph resource lookup and base-pose sampling use Rust continuations |
 | Folds | `engine/src/sim_anim` (12,500 lines) and `sim-anim` merge as `sim_anim::{codecs, sampling, graph, channels, pose}` |
 | Seams closed | the 72 entries the object code calls and the 34 the first person calls; the anim store's 2 port lines |
 | Not ported | the animation resource cache (clips come from the asset store) |

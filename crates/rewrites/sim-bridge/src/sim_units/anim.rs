@@ -34,7 +34,7 @@
 //! | `1c68c0` | `eax` channel, stack: block, k, unit | |
 //! | `ba350` | `esi` unit, stack: k | |
 
-use engine::animation_manager::{Manager, Update};
+use engine::animation_manager::{Channel, Manager, Update};
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
@@ -92,7 +92,13 @@ impl AnimHost for UnitCalls {
         self.callout("animation notice e6a20", g).await;
     }
     async fn c_1c6440(&mut self, block: u32) -> u32 {
-        self.callout("animation definition 1c6440", GuestCall::new(0x001c_6440).ecx(block)).await.eax
+        self.flush();
+        let element = Channel(block)
+            .element(&self.cx, 4)
+            .await
+            .unwrap_or_else(|e| panic!("units: animation channel {block:#x} does not resolve: {e:?}"));
+        self.reload();
+        element.unwrap_or(0)
     }
     async fn c_e6b00(&mut self, unit: Datum, key: u32, default: Option<u32>) -> (u32, u32) {
         let s = Scratch::new(&self.cx, 16);
@@ -193,7 +199,7 @@ impl AnimHost for UnitCalls {
     }
     async fn c_1c68c0(&mut self, unit: Datum, channel: u32, block: u32, k: u32) {
         self.flush();
-        engine::animation_manager::Channel(channel)
+        Channel(channel)
             .tick(&self.cx, 0, block, k, unit.raw())
             .await
             .unwrap_or_else(|e| panic!("units: animation channel {channel:#x} does not tick: {e:?}"));
@@ -201,7 +207,7 @@ impl AnimHost for UnitCalls {
     }
     async fn c_1c63f0(&mut self, channel: u32) {
         self.cx
-            .write(|memory| engine::animation_manager::Channel(channel).reset(memory))
+            .write(|memory| Channel(channel).reset(memory))
             .unwrap_or_else(|e| panic!("units: animation channel {channel:#x} does not reset: {e:?}"));
     }
     async fn c_114330(&mut self, unit: Datum) {
@@ -240,7 +246,6 @@ pub const GUEST_CALLS: &[u32] = &[
     engine::animation_manager::BLEND_FLAGS,
     engine::animation_manager::RESOLVE_ELEMENT,
     0x000e_6a20,
-    0x001c_6440,
     0x000e_6b00,
     0x000b_fc90,
     0x001c_7380,

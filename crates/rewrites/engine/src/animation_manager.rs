@@ -31,7 +31,8 @@ impl Channel {
         Ok(memory.u32(self.0)? != u32::MAX && memory.u16(self.at(6))? != u16::MAX)
     }
 
-    async fn element(self, cx: &Cx, below: u32) -> Result<Option<u32>, EntryError> {
+    /// Resolve a channel to its clip element, if an index is present.
+    pub async fn element(self, cx: &Cx, below: u32) -> Result<Option<u32>, EntryError> {
         let Some((offset, graph, clip)) = cx.read(|memory| -> Result<_, MemFault> {
             if memory.u16(self.at(6))? == u16::MAX {
                 return Ok(None);

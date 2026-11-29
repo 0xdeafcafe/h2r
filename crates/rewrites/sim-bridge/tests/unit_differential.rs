@@ -384,7 +384,6 @@ mod anim {
             c(0x1cb680, 0, &[EAX], &[], &[]),
             c(0x1daea0, 1, &[EDX], &[], &[]),
             c(0xe6a20, 2, &[EAX, ESI], &[], &[]),
-            c(0x1c6440, 0, &[ECX], &[], &[]),
             c(0xe6b00, 3, &[EBX], &[(1, 0), (2, 0)], &[(Src::Arg(1), 1), (Src::Arg(2), 1)]),
             c(0xbfc90, 0, &[ECX], &[], &[]),
             c(0x1c7380, 0, &[EAX], &[], &[]),
@@ -428,7 +427,7 @@ mod anim {
             let mut r = Rng(u64::from(m) | 1);
             match s.target {
                 0x10eef0 | 0x10f5f0 => pool[(m as usize) % pool.len()],
-                0x1c6440 | 0x1daea0 => RECORD_BLOCK,
+                0x1daea0 => RECORD_BLOCK,
                 0x1c7450 => {
                     // Callbacks are allowed to replace the live primary clip
                     // or move the loop start on the outgoing element.
