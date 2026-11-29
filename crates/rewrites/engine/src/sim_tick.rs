@@ -91,7 +91,8 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0015_ca10, "post_game"),
     // The players' counters, replies and records, crate::players_after.
     rust(0x0014_d8b0, "players_after"),
-    guest(0x001d_f500, "state_4f55ec_update"),
+    // crate::tick_phases::state_4f55ec.
+    rust(0x001d_f500, "state_4f55ec_update"),
     // crate::tick_phases::game_over_check.
     rust(0x0013_8e40, "game_over_check"),
     // The after-game countdown and the end fade, crate::tick_phases.

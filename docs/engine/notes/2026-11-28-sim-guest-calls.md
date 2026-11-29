@@ -33,7 +33,7 @@ which.
 | `eng/sim_tick.rs:417` | `2268e0` | phase 14, `game_save_update` | lifted |
 | `eng/sim_tick.rs:417` | `c1400` | phase 16, the light walk | Rust (`lights::walk`) |
 | `eng/sim_tick.rs:417` | `14d8b0` | phase 18, `players_after` | lifted ([players note](2026-11-28-players-phases-map.md)) |
-| `eng/sim_tick.rs:417` | `1df500` | phase 19, `state_4f55ec_update` | lifted |
+| `eng/sim_tick.rs:417` | `1df500` | phase 19, `state_4f55ec_update`: the repeating timers in `[0x4f55ec]` count down; on a timer's last repeat `1df9c0` (ported, with `1dfaa0`) sets the pair's bits in both 16x16 tables and tells the AI | **ported**: `engine::tick_phases::state_4f55ec` |
 | `eng/sim_tick.rs:417` | `138e40` | phase 20, `game_over_check`: on a host or single machine the game-over flag `E+0x1121` follows the players' globals byte (`+4`, or `+5` late in a round); when it first sets, the after-game countdown `E+0x1124` starts and the save-gate counter steps (`1388a0`, `138960`, `123ed0` ported with it); at 0 the byte `0x547f6f` is set | **ported**: `engine::tick_phases::game_over_check` |
 | `eng/sim_tick.rs:417` | `138eb0` | phase 21, `script_globals_step`: once the game is over, the after-game countdown falls; at `[0x45dc0c]` seconds left the sound classes fade once (`188cd0`, `221980`, `strstr`, `2197f0`) | **ported**: `engine::tick_phases::game_over_fade`, callees in `tick_phases::sound_classes` |
 | `eng/sim_tick.rs:417` | `226050` | phase 22, `game_save_policy` | lifted |
