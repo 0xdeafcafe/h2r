@@ -42,7 +42,6 @@ mod machine;
 mod projectile;
 // Slice 11, the projectile step `f8eb0` (x87 and `xmm` lane).
 pub(crate) mod projectile_step;
-mod scenery;
 mod slot_pose;
 mod vehicle_channels;
 pub(crate) mod sse;
@@ -182,7 +181,6 @@ pub const BODIES: &[Body] = &[
     // `+44` and `+48` for item, scenery, device, machine, crate, creature
     // and projectile).
     Body { point: &points::ITEM_UPDATE, sites: &item::ITEM_SITES, run: item::item_update },
-    Body { point: &points::SCENERY_UPDATE, sites: &scenery::SCENERY_SITES, run: scenery::scenery_update },
     Body { point: &points::DEVICE_UPDATE, sites: &device::DEVICE_SITES, run: device::device_update },
     Body { point: &points::MACHINE_UPDATE, sites: &machine::MACHINE_SITES, run: machine::machine_update },
     Body { point: &points::MACHINE_SLOT_48, sites: &[], run: machine::machine_slot_48 },
@@ -586,7 +584,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::machine", machine::GUEST_CALLS),
     ("engine::sim_objects::projectile", projectile::GUEST_CALLS),
     ("engine::sim_objects::projectile_step", projectile_step::GUEST_CALLS),
-    ("engine::sim_objects::scenery", scenery::GUEST_CALLS),
     ("engine::sim_objects::slot_pose", slot_pose::GUEST_CALLS),
     ("engine::sim_objects::vehicle_channels", vehicle_channels::GUEST_CALLS),
     ("engine::sim_objects::bounds", bounds::GUEST_CALLS),

@@ -1,0 +1,152 @@
+//! A typed entry against the lifted function it replaces
+//! (docs/engine/sim-world-design.md, slice K7; the differential per body).
+//!
+//! One [`Case`] starts both sides from the same memory: the lifted original
+//! of `point` on the IR interpreter over the image's RAM, and the typed
+//! entry under `guest_layout::entry::testing` over a [`FakeGuest`] holding
+//! only what the case writes. Every guest callee is a [`Stub`]: both sides
+//! see it as a call, and both are answered by the same `eax`. The two must
+//! agree on the callout log (target, every register the typed call sets,
+//! every stack argument it passes), on `eax` and the bytes the entry pops,
+//! and on the watched memory afterwards.
+//!
+//! The typed side faults on an address the case did not write, so a case
+//! that passes names everything the body reads. Callees write nothing: a
+//! case that needs the callee's effect writes it up front. Needs the base
+//! XBE (`H2_XBE`); [`check`] returns false and the test passes without it.
+
+use guest_layout::entry::{EntryFn, GuestCall, Regs, testing};
+use guest_layout::memory::GuestMemory;
+use guest_layout::testing::FakeGuest;
+use ir::interp::{Cpu, Memory};
+use lifted::code::{Code, step};
+use lifted::image::Image;
+use runtime::exec::HARNESS_EXIT;
+
+/// Where the entry's stack starts (the return address), on both sides.
+pub const STACK: u32 = 0x0070_0800;
+const STEPS: u32 = 400_000;
+
+/// A guest callee both sides see as a call: its address, how many stack
+/// arguments it takes and how many bytes it pops, and the `eax` it answers.
+#[derive(Clone, Copy)]
+pub struct Stub {
+    pub target: u32,
+    pub args: usize,
+    pub pop: u32,
+    pub eax: u32,
+}
+
+/// One input.
+pub struct Case<'a> {
+    pub point: u32,
+    /// Memory both sides start from, on top of the image's RAM (lifted)
+    /// and nothing (typed).
+    pub writes: &'a [(u32, Vec<u8>)],
+    /// The entry's registers other than `esp`.
+    pub regs: Regs,
+    /// The entry's stack arguments, `stack[0]` at `[esp+4]`.
+    pub stack: &'a [u32],
+    pub stubs: &'a [Stub],
+    /// Memory compared at the end: `(address, length)`.
+    pub watch: &'a [(u32, u32)],
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Call {
+    target: u32,
+    regs: [u32; 8],
+    args: Vec<u32>,
+}
+
+fn word(ram: &mut ir::interp::FlatMemory, at: u32) -> u32 {
+    let mut b = [0; 4];
+    ram.read(at, &mut b).unwrap_or_else(|e| panic!("lifted: read {at:#x}: {e:?}"));
+    u32::from_le_bytes(b)
+}
+
+/// Runs `case` through the lifted original and `entry`, and asserts they
+/// agree. False when there is no image to run the original on.
+pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
+    let Some(image) = Image::get() else { return false };
+
+    // The lifted side.
+    let mut code = image.original();
+    code.prime(case.point);
+    let mut ram = image.ram.clone();
+    for (at, bytes) in case.writes {
+        assert!(ram.load(*at, bytes), "{name}: {at:#x} is outside the image's RAM");
+    }
+    assert!(ram.load(STACK, &HARNESS_EXIT.to_le_bytes()));
+    for (i, a) in case.stack.iter().enumerate() {
+        assert!(ram.load(STACK + 4 + 4 * i as u32, &a.to_le_bytes()));
+    }
+    let r = case.regs;
+    let mut cpu = Cpu { eip: case.point, ..Cpu::default() };
+    cpu.gpr = [r.eax, r.ecx, r.edx, r.ebx, STACK, r.ebp, r.esi, r.edi];
+    let mut lifted_calls = Vec::new();
+    let mut steps = 0;
+    while cpu.eip != HARNESS_EXIT {
+        steps += 1;
+        assert!(steps < STEPS, "{name}: the lifted body ran past {STEPS} steps at {:#x}", cpu.eip);
+        if let Some(stub) = case.stubs.iter().find(|s| s.target == cpu.eip) {
+            let esp = cpu.gpr[4];
+            let args = (0..stub.args as u32).map(|i| word(&mut ram, esp + 4 + 4 * i)).collect();
+            lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args });
+            cpu.eip = word(&mut ram, esp);
+            cpu.gpr[4] = esp + 4 + stub.pop;
+            cpu.gpr[0] = stub.eax;
+            continue;
+        }
+        step(&mut code, &mut cpu, &mut ram).unwrap_or_else(|e| panic!("{name}: the lifted body: {e}"));
+    }
+    let lifted_ret = (cpu.gpr[0], cpu.gpr[4] - STACK - 4);
+
+    // The typed side.
+    let mut g = FakeGuest::new();
+    g.map(STACK - 0x800, 0x1000);
+    for (at, bytes) in case.writes {
+        g.put(*at, bytes);
+    }
+    for (i, a) in case.stack.iter().enumerate() {
+        g.put_u32(STACK + 4 + 4 * i as u32, *a);
+    }
+    let regs = Regs { esp: STACK, ..case.regs };
+    let run = testing::run(entry, g, regs, |c: &GuestCall, _| {
+        let stub = case
+            .stubs
+            .iter()
+            .find(|s| s.target == c.target)
+            .unwrap_or_else(|| panic!("{name}: the typed entry called {:#x}, which is no stub", c.target));
+        Regs { eax: stub.eax, ..Default::default() }
+    });
+    let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
+    assert_eq!((ret.eax, u32::from(ret.pop)), lifted_ret, "{name}: eax and the bytes popped");
+
+    assert_eq!(run.calls.len(), lifted_calls.len(), "{name}: the callouts' count: {:?}", run.calls);
+    for (i, (t, l)) in run.calls.iter().zip(&lifted_calls).enumerate() {
+        let at = format!("{name}: callout {i} ({:#x})", t.target);
+        assert_eq!(t.target, l.target, "{at}: target");
+        // gpr is eax, ecx, edx, ebx, esp, ebp, esi, edi.
+        for (what, set, lifted) in [
+            ("eax", t.eax, l.regs[0]),
+            ("ecx", t.ecx, l.regs[1]),
+            ("edx", t.edx, l.regs[2]),
+            ("ebx", t.ebx, l.regs[3]),
+            ("esi", t.esi, l.regs[6]),
+            ("edi", t.edi, l.regs[7]),
+        ] {
+            if let Some(v) = set {
+                assert_eq!(v, lifted, "{at}: {what}");
+            }
+        }
+        assert_eq!(t.args, l.args, "{at}: stack arguments");
+    }
+    for &(at, len) in case.watch {
+        let mut a = vec![0; len as usize];
+        ram.read(at, &mut a).unwrap();
+        let b = run.guest.bytes(at, len as usize).unwrap_or_else(|e| panic!("{name}: typed read {at:#x}: {e:?}"));
+        assert_eq!(a, b, "{name}: memory {at:#x}+{len:#x}");
+    }
+    true
+}

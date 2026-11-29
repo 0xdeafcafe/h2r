@@ -242,7 +242,6 @@ fn object_on_stack(root: u32) -> bool {
         &points::OBJECT_DAMAGE_UPDATE,
         // Slice 11.
         &points::ITEM_UPDATE,
-        &points::SCENERY_UPDATE,
         &points::DEVICE_UPDATE,
         &points::MACHINE_UPDATE,
         &points::MACHINE_SLOT_48,
@@ -1629,7 +1628,8 @@ const SLICE_11_CALLEES: &[(u32, u32)] = &[
     (0xb8540, 4),
     (0x16eb20, 4),
     (0x10b850, 4),
-    // Scenery `10a2f0`.
+    // Scenery `10a2f0`, the typed entry's: a callout here.
+    (0x10a2f0, 4),
     (0x1cb710, 20),
     (0x1daea0, 4),
     // Crate `11bce0`, machine `1152e0`.
@@ -1809,11 +1809,6 @@ fn dressed(point: &points::Point, cases: u32) {
 #[test]
 fn item_update() {
     dressed(&points::ITEM_UPDATE, 6);
-}
-
-#[test]
-fn scenery_update() {
-    dressed(&points::SCENERY_UPDATE, 6);
 }
 
 #[test]
@@ -4726,7 +4721,6 @@ fn walk_table_types() {
         dressed_with_in(&points::OBJECT_TYPE_POST_UPDATE, 12, dress_biped_both, table, mxcsr);
         BIPED_POST.with(|b| b.set(false));
         dressed_with_in(&points::ITEM_UPDATE, 6, undressed, table, mxcsr);
-        dressed_with_in(&points::SCENERY_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::PROJECTILE_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::PROJECTILE_UPDATE, 12, dress_step, table, mxcsr);
         dressed_with_in(&points::PROJECTILE_STEP, 12, dress_step, table, mxcsr);

@@ -13,6 +13,7 @@ pub mod sim_effect_bodies;
 pub mod sim_objects;
 pub mod sim_lights;
 pub mod sim_projectile;
+pub mod sim_scenery;
 pub mod sim_object_writers;
 pub mod sim_sound;
 pub mod sim_ext;
@@ -28,6 +29,8 @@ pub mod unit_mouth;
 pub mod world;
 #[cfg(test)]
 mod untyped;
+#[cfg(test)]
+mod lifted_diff;
 
 /// Guest-call lists declared by the simulation features.
 pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[
