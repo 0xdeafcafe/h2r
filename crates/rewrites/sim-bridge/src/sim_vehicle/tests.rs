@@ -107,8 +107,11 @@ fn a_parented_vehicle_makes_the_callouts_with_their_registers() {
             }
             UNIT_ANIMATION => {
                 assert_eq!(c.args[0], OBJECT);
+                // `f0646` and `f064a` store the word after `push ebp`, so the
+                // request is `[name, name, 0]` (781fd9355).
+                assert_eq!(m.u32(c.args[1]).unwrap(), 9);
                 assert_eq!(m.u32(c.args[1] + 4).unwrap(), 9);
-                assert_eq!(m.u32(c.args[1] + 8).unwrap(), 9);
+                assert_eq!(m.u32(c.args[1] + 8).unwrap(), 0);
                 Regs::default()
             }
             B9EF0 => {
