@@ -246,7 +246,9 @@ is `UnitPart`, a `record!` record beside the core
 of the guest-memory `UnitView`. The unit update's typed systems
 (`sim-objects/src/unit_update/`) read and write it through a `UnitHost`
 that also carries their callouts; see [sim-world-design.md](sim-world-design.md),
-slice K1. The live host is `sim_bridge::sim_units::UnitCalls`: the entries
+slice K1.
+
+The live host is `sim_bridge::sim_units::UnitCalls`: the entries
 for `c6b30`, `c60c0` and `111650` work on one table kept between them. An
 entry reads the unit's object tree again (`ObjectTable::resync_tree`: the
 root it rides in and every child, the slots the systems read) and imports
