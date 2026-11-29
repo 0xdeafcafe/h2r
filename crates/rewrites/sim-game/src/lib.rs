@@ -12,7 +12,9 @@ pub mod clock;
 pub mod clusters;
 pub mod over;
 pub mod results;
+pub mod rows;
 pub mod save_policy;
+pub mod time;
 pub mod timers;
 
 use std::any::Any;
@@ -38,9 +40,31 @@ pub struct GameState {
     pub clock: clock::State,
     /// Phase 22: the checkpoint request policy ([`save_policy`]).
     pub save_policy: save_policy::State,
+    /// The tick count and rate ([`time`]).
+    pub time: time::Clock,
+    /// What the `World` rows read from outside the store; derived, neither
+    /// saved nor hashed ([`rows::Env`]).
+    pub env: rows::Env,
+    /// The records a row changed since the guest's copy was written;
+    /// derived ([`rows::Dirty`]).
+    pub dirty: rows::Dirty,
+    /// The call a row stopped for, until the driver serves it.
+    pub pending: Option<rows::Callout>,
+    /// The call the driver served; the row's next pass reads it.
+    pub served: Option<rows::Callout>,
+    /// The timer row 19 resumes at.
+    pub cursor: usize,
 }
 
 impl GameState {
+    /// The driver takes the call a row stopped for: it is served, so the
+    /// row's next pass carries on after it.
+    pub fn serve(&mut self) -> Option<rows::Callout> {
+        let c = self.pending.take()?;
+        self.served = Some(c);
+        Some(c)
+    }
+
     pub const VERSION: u16 = VERSION;
 
     /// The section's canonical bytes.
@@ -52,6 +76,7 @@ impl GameState {
         self.timers.write(&mut w);
         self.clock.write(&mut w);
         self.save_policy.write(&mut w);
+        self.time.write(&mut w);
         w.finish()
     }
 
@@ -68,6 +93,8 @@ impl GameState {
             timers: timers::State::read(&mut r)?,
             clock: clock::State::read(&mut r)?,
             save_policy: save_policy::State::read(&mut r)?,
+            time: time::Clock::read(&mut r)?,
+            ..Self::default()
         };
         r.end(kind::GAME)?;
         Ok(s)
@@ -106,6 +133,9 @@ impl Store for GameStore {
         if let Ok(s) = state.downcast::<GameState>() {
             *lock(&self.0) = *s;
         }
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        Some(self)
     }
 }
 

@@ -9,21 +9,24 @@
 # view, and those functions are deleted in that commit.
 #
 # Callout seams (a guest call made by a `World` system) are counted here
-# when `GUEST_CALLS` gains its reads and writes; no `World` row exists yet.
+# when `GUEST_CALLS` gains its reads and writes. The `World` rows 19, 20, 21
+# and 23 (`sim_game::rows`) are not seams; their callouts are the AI's notice
+# `0x1c9830` (reads and writes the AI store, row 19) and the end fade's writes
+# into the sound classes (row 21), served by `engine::game_seam`.
 
 [port_rows]
 rng = 4
 objects = 9
 physics = 3
 anim = 2
-players = 13
-sound = 4
+players = 12
+sound = 3
 effects = 3
-ai = 4
+ai = 3
 scripts = 3
 ext = 2
 lights = 2
-game = 13
+game = 9
 input = 4
 seats = 4
 

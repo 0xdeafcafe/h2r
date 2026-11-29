@@ -404,14 +404,13 @@ impl Feature for SimWorld {
 /// their slice moves them, so a seam has nothing to copy for them.
 pub const fn seam_held(store: StoreId) -> bool {
     match store {
-        StoreId::Objects | StoreId::Lights | StoreId::Effects | StoreId::Players | StoreId::Physics => true,
+        StoreId::Objects | StoreId::Lights | StoreId::Effects | StoreId::Players | StoreId::Physics | StoreId::Game => true,
         StoreId::Rng
         | StoreId::Anim
         | StoreId::Sound
         | StoreId::Ai
         | StoreId::Scripts
         | StoreId::Ext
-        | StoreId::Game
         | StoreId::Input
         | StoreId::Seats => false,
     }
@@ -424,6 +423,11 @@ pub const fn seam_held(store: StoreId) -> bool {
 /// loaded), which [`import_objects`] reads as an empty table too: nothing
 /// is written and the slots stay dirty.
 pub fn scatter_dirty(stores: StoreSet, m: &mut dyn guest_layout::memory::GuestMemory) {
+    // The `World` rows' records (`sim_game::rows`) go out before every seam
+    // row, whatever its sets: a row that does not name the game store can
+    // still be followed by a read of the guest's copy. A fault is no arena
+    // yet, and the records stay dirty.
+    let _ = engine::game_seam::scatter(m, &sim_game::GAME);
     for store in stores.iter() {
         match store {
             StoreId::Objects => {
@@ -476,12 +480,18 @@ pub fn import_stores(stores: StoreSet, m: &dyn guest_layout::memory::GuestMemory
     if stores.contains(StoreId::Physics) {
         import_heap(m, &HAVOK_HEAP);
     }
+    // The game store's records and the inputs of the `World` rows: the
+    // players' globals and the engine's are among the inputs, so a row that
+    // writes the players refreshes them too. A fault is no arena yet.
+    if stores.contains(StoreId::Game) || stores.contains(StoreId::Players) {
+        let _ = engine::game_seam::import(m, &sim_game::GAME);
+    }
 }
 
 /// The stores a tick's first seam reads in whole: what the guest wrote
 /// since the last tick (the loader, the frame loop, a hook), so the world
 /// starts the tick equal to the arena.
-pub const TICK_ENTRY: StoreSet = StoreSet::of(&[StoreId::Objects, StoreId::Players]);
+pub const TICK_ENTRY: StoreSet = StoreSet::of(&[StoreId::Objects, StoreId::Players, StoreId::Game]);
 
 #[cfg(test)]
 mod tests {

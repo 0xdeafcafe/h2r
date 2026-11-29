@@ -42,8 +42,9 @@ pub enum Form {
 /// wrote after.
 #[derive(Clone, Copy, Debug)]
 pub enum Run {
-    /// Rust over typed stores; touches no guest memory and has no seam. No
-    /// row is one yet: the first come with L1 and G1.
+    /// Rust over typed stores; touches no guest memory and has no seam. Rows
+    /// 19, 20, 21 and 23 are (G1, `sim_game::rows`); the driver runs them
+    /// once F3's World handle is in.
     World(fn(&mut Access<'_>, &Tick)),
     /// Rust that still addresses guest memory: a seam.
     Port,
@@ -94,6 +95,10 @@ const fn guest(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet
 
 const fn rust(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> System {
     System { entry, name, reads, writes, run: Run::Port, form: Form::EbxRecord }
+}
+
+const fn world(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet, row: fn(&mut Access<'_>, &Tick)) -> System {
+    System { entry, name, reads, writes, run: Run::World(row), form: Form::EbxRecord }
 }
 
 const fn rust_first(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> System {
@@ -157,16 +162,19 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0015_ca10, "post_game", set(&[S::Players]), set(&[S::Game])),
     // The players' counters, replies and records, sim_players::system::after.
     rust(0x0014_d8b0, "players_after", set(&[S::Objects, S::Game, S::Input]), set(&[S::Players])),
-    // crate::tick_phases::state_4f55ec.
-    rust(0x001d_f500, "state_4f55ec_update", NONE, set(&[S::Game, S::Ai])),
-    // crate::tick_phases::game_over_check.
-    rust(0x0013_8e40, "game_over_check", set(&[S::Players]), set(&[S::Game])),
-    // The after-game countdown and the end fade, crate::tick_phases.
-    rust(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game, S::Sound])),
+    // sim_game::rows::timers, a World row. It calls the AI's notice
+    // (0x1c9830) after each timer that fires: a callout, served by
+    // crate::game_seam::serve. F3 wires World rows into the driver.
+    world(0x001d_f500, "state_4f55ec_update", NONE, set(&[S::Game, S::Ai]), sim_game::rows::timers),
+    // sim_game::rows::game_over_check, a World row.
+    world(0x0013_8e40, "game_over_check", set(&[S::Players]), set(&[S::Game]), sim_game::rows::game_over_check),
+    // sim_game::rows::game_over_fade, a World row. Its end fade is a callout
+    // (crate::game_seam::fade::end_fade, a write into the sound classes).
+    world(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game, S::Sound]), sim_game::rows::game_over_fade),
     // crate::tick_phases::game_save_policy; it asks the driver for the save.
     rust(0x0022_6050, "game_save_policy", EVERY, set(&[S::Game])),
-    // crate::tick_phases::time_clock.
-    rust(0x0013_c680, "time_clock_13c680", NONE, set(&[S::Game])),
+    // sim_game::rows::time_clock, a World row.
+    world(0x0013_c680, "time_clock_13c680", NONE, set(&[S::Game]), sim_game::rows::time_clock),
     // crate::tick_phases::object_list_update; leaves for the frame loop.
     rust(0x0012_3430, "object_list_update", set(&[S::Objects]), set(&[S::Objects])),
     // crate::tick_phases::net_flag_decay; leaves for the frame loop.

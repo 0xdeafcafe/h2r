@@ -100,6 +100,11 @@ pub trait Store: Send {
     fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError>;
     /// Put in what [`Store::decode`] returned.
     fn install(&mut self, state: Box<dyn Any + Send>);
+    /// The store as `Any`, so a system can reach its typed handle through
+    /// [`World::store_mut`]. A store no system reaches by type keeps this.
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        None
+    }
 }
 
 /// The world: every store, then the RNG. Fields are public; a `&mut`
@@ -140,6 +145,11 @@ impl World {
         let at = self.stores.partition_point(|s| s.kind() < k);
         self.stores.insert(at, store);
         Ok(())
+    }
+
+    /// The store of `kind`, mutably, if one is held.
+    pub fn store_mut(&mut self, k: u16) -> Option<&mut dyn Store> {
+        self.stores.iter_mut().find(|s| s.kind() == k).map(|s| &mut **s as &mut dyn Store)
     }
 
     /// The store of `kind`, if one is held.

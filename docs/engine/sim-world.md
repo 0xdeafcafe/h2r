@@ -115,7 +115,7 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | scripts | `sim_script::ScriptTable`, holding `hs::vm::VmState` (`crates/rewrites/sim-script/src/table.rs`) | the thread pool (`0x140` slots, salts and allocation cursor kept), each thread's frames, the global cells and the host strings | `sim_script::ScriptRuntime` updates it each tick; the `World` holds it as `sim_script::ScriptStore` |
 | players | `sim_players::PlayersState` (`crates/rewrites/sim-players`) | the players array (16 slots of `0x21c` bytes), the players' globals block (`0x130` bytes), the first-person block (`0x8330` bytes) | `sim_bridge::world::PLAYERS_STATE`; the `World` holds it as `world::PlayersStore` |
 | physics | `sim_havok::heap::Heap` (`crates/rewrites/sim-havok/src/heap.rs`) | none: one byte store, the heap at its retail addresses | `sim_bridge::world::HAVOK_HEAP`; the `World` holds it as `world::PhysicsStore` |
-| game | `sim_game::GameState` (`crates/rewrites/sim-game`) | none: records for the results block, game over, timers, the timed block, the save policy and the cluster sets | `sim_game::GAME`; the `World` holds it as `sim_game::GameStore` |
+| game | `sim_game::GameState` (`crates/rewrites/sim-game`) | none: records for the results block, game over, timers, the timed block, the save policy, the cluster sets and the clock (`time::Clock`) | `sim_game::GAME`; the `World` holds it as `sim_game::GameStore` |
 | activity | `sim_havok::activity::Activity` | the physics activity pool (`0xa0`-byte entries) and its rank list | `sim_havok::activity::ACTIVITY`; `ActivityStore` |
 | sound history | `sim_sound::history::History` | the snd! history bit cells | `sim_sound::history::HISTORY`; `HistoryStore` |
 | screen | `sim_players::screen::ScreenState` | the screen-shake block and four user records, and the recording playbacks pool | `sim_players::screen::SCREEN`; `ScreenStore` |
@@ -132,7 +132,7 @@ a `Record` with a section `VERSION`, a process static, a `Store` and tests
 World's save and restore of the store). The system is pure Rust over the
 record and a typed `Inputs`; what it needs from another subsystem is read at
 the seam, and what it writes there is a named seam write or guest call.
-Retail's layout appears only in `engine::tick_phases`, which imports the
+Retail's layout appears only in `engine::tick_phases` (and, for the game store's `World` rows 19, 20, 21 and 23, `engine::game_seam`), which imports the
 record before the phase, scatters the owned fields after it, and keeps the
 guest calls in retail's order. The guest's other writers remain, so the
 import runs at every phase; when a writer is ported its seam goes away. No
