@@ -12,6 +12,7 @@ import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
 import { Loading } from "./Loading";
+import { MenuScene } from "./MenuScene";
 import { Report } from "./DiscReport";
 import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
 
@@ -30,6 +31,7 @@ export function Home() {
   const [opened, setOpened] = createSignal<Opened | null>(null);
   const [report, setReport] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
+  const [scene, setScene] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
   const [prog, setProg] = createSignal<Progress | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
@@ -47,7 +49,7 @@ export function Home() {
       .catch(() => setCityErr(true));
   });
   onCleanup(() => { gone = true; city()?.stop(); });
-  createEffect(() => city()?.cover(report() || busy() !== null));
+  createEffect(() => city()?.cover(report() || busy() !== null || scene()));
 
   async function take(files: File[], what: string) {
     if (!files.length || busy()) return;
@@ -116,7 +118,7 @@ export function Home() {
     pick: (i) => items()[i]?.go(),
     back: () => { if (opened()) setOpened(null); else setStarted(false); nav.setSel(0); },
     startSelects: () => !started(),
-    paused: () => busy() !== null || report() || (loading() && !!opened()),
+    paused: () => busy() !== null || report() || (loading() && !!opened()) || scene(),
   });
 
   const pct = () => {
@@ -207,7 +209,10 @@ export function Home() {
         {(o) => <div class="land-report"><Report opened={o()} onBack={() => setReport(false)} /></div>}
       </Show>
       <Show when={loading() && opened()}>
-        {(o) => <div class="land-report"><Loading opened={o()} onBack={() => setLoading(false)} /></div>}
+        {(o) => <div class="land-report"><Loading opened={o()} onBack={() => setLoading(false)} onDone={() => { setLoading(false); setScene(true); }} /></div>}
+      </Show>
+      <Show when={scene() && opened()}>
+        {(o) => <MenuScene opened={o()} onBack={() => setScene(false)} />}
       </Show>
       <footer class="land-foot">
         <MenuMusic started={started()} />
