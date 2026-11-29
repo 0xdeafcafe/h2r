@@ -84,7 +84,7 @@ Scene, viewport, inspector, Log and status bar.*
 
 - **Main menu**: File (open a disc or map, open a folder of maps, **Save**,
   **Export map...**, open a package, the front editor's file
-  commands, quit), Edit (**Go to anything...**, undo, redo, duplicate,
+  commands, quit), Edit (**Command bar...**, **Quick open...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
   selection, **Editors** (start the map, variant, playlist, UI screen,
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
@@ -98,11 +98,12 @@ Scene, viewport, inspector, Log and status bar.*
   the `.rules` document (`Doc::Rules`): a tab from the first open of a
   script, drawn beside the variant's settings, closed without dropping
   its text.
-- **Go to anything** (Cmd/Ctrl+P, `ui/palette.rs`) searches tags across mounted
+- **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches tags across mounted
   maps and the extracted tree. Narrow tags with `group:weap in:lockout`
   or type part of their name or path. It also finds packages, items, voices, maps,
-  placements and commands (`app::commands::palette`). Use Up or Down
-  to move, Enter to open or run the selection, and Esc to close.
+  placements and commands. Cmd/Ctrl+P opens the bar in navigation mode.
+  Use Up or Down to move, Tab to edit arguments, Enter to open or run
+  the selection, and Esc to return from the form or close the bar.
 - **Document tabs** (`ui/doc_tabs.rs`, `app/shell.rs`) identify open
   documents. Each tab has a close button. A `*` marks an unsaved
   document, and tabs that do not fit are under **More**.

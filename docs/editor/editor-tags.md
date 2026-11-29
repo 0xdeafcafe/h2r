@@ -182,7 +182,7 @@ The naming rules live in `app/tag_api/names.rs`.
 | Browse a collection | Choose **Folders**, **Kind**, **Level / map** or **Used by**. Folders follow the tag paths. |
 | Narrow the list | Type part of a name, path or group. `blstr group:weap in:example` matches the blaster in the example map. **AND** requires every word. **OR** accepts any word. Both apply the filters. |
 | Return to a tag | **Add favourite** in the tag header saves a bookmark. Open **Favourites** or **Recent** in the tree. Studio stores bookmarks for the source under the data root in `studio/tag-bookmarks.json`. |
-| Jump from another tool | Cmd+P (Ctrl+P on other platforms) opens **Go to anything**. Its tag results accept the same fuzzy query and filters. |
+| Jump from another tool | Cmd+P (Ctrl+P on other platforms) opens the command bar in **Quick open** mode. Prefix a query with `#` to see only tags. Names, paths and filters use the same fuzzy search. |
 | Find a field value | Enter a value in the same box and choose **Find values**. Studio searches decoded fields and nested list elements in the background, including unsaved tag edits. A result opens its map, tag and field. A reference hit also opens its target. Narrow searches that reach the 200-hit limit. |
 | Follow a reference | **About this tag** lists **Uses** and **Used by**. Open a target or its referring tag. A typed incoming link also focuses the source field. |
 | Check for unused tags | Expand **Unreferenced tags**. The scan looks for incoming references from other tags in the same map and identifies maps with an incomplete walk. |

@@ -9,7 +9,7 @@ Sections 5 and 6 of the editor guide: game variants, game type scripts, and the 
 A game variant is a set of game settings: the game type (Slayer, CTF and
 so on), its name, and options like the score to win, the time limit and
 the weapons. The game ships with built-in variants, and you can save your
-own. Open the tool from Go to anything (`Open editor: Game variants`),
+own. Open the tool from the command bar (`Open editor: Game variants`),
 or open a script item from the Browser's **Game types** kind.
 
 ![The Game variants tool with the built-in Swords variant open: the Variants list on the left, its settings in the middle, and its changes from the Slayer defaults on the right](../images/editor/variants-builtin.jpg)
@@ -366,7 +366,7 @@ from your computer: you publish it to your server.
 
 ### Open a file
 
-Open the tool from Go to anything (`Open editor: Playlists`), then
+Open the tool from the command bar (`Open editor: Playlists`), then
 **Open...** above the list and pick
 a `multiplayer_hopper.dat`. Both forms work: the raw file the console
 keeps, and the compressed download a Live server publishes. The editor

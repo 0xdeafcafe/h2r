@@ -1062,44 +1062,20 @@ pub fn export_dialog(dialogs: bool, name: &str) -> Option<PathBuf> {
 }
 
 /// The File menu's items for the Textures tool.
-pub fn file_menu(ui: &Ui, app: &App, dialogs: bool, actions: &mut Vec<Action>) {
-    let layer = app.textures.layer();
-    let can = layer.is_some();
-    if ui.menu_item_enabled_selected_with_shortcut(
-        format!("{} Import PNG...", icon::FOLDER_OPEN),
-        "",
-        false,
-        can,
-    ) && let Some((tag, layer)) = layer
-        && let Some(path) = import_dialog(dialogs)
-    {
-        actions.push(Action::Bitmap(BitmapAction::Import {
-            tag,
-            layer,
-            rect: app.textures.selection,
-            path,
-        }));
-    }
-    if ui.menu_item_enabled_selected_with_shortcut(
-        format!("{} Export PNG...", icon::SAVE),
-        "",
-        false,
-        can,
-    ) && let Some((tag, layer)) = layer
-    {
-        let name = app
-            .textures
-            .open
-            .get(&tag)
-            .map(|o| short(&o.name).to_owned())
-            .unwrap_or_else(|| "bitmap".to_owned());
-        if let Some(path) = export_dialog(dialogs, &name) {
-            actions.push(Action::Bitmap(BitmapAction::Export {
-                tag,
-                layer,
-                mip: 0,
-                path,
+pub(super) fn file_command(app: &App, dialogs: bool, import: bool, actions: &mut Vec<Action>) {
+    let Some((tag, layer)) = app.textures.layer() else { return };
+    if import {
+        if let Some(path) = import_dialog(dialogs) {
+            actions.push(Action::Bitmap(BitmapAction::Import {
+                tag, layer, rect: app.textures.selection, path,
             }));
+        }
+    } else {
+        let name = app.textures.open.get(&tag)
+            .map(|o| short(&o.name))
+            .unwrap_or("bitmap");
+        if let Some(path) = export_dialog(dialogs, name) {
+            actions.push(Action::Bitmap(BitmapAction::Export { tag, layer, mip: 0, path }));
         }
     }
 }

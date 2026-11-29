@@ -642,6 +642,7 @@ pub struct LogLine {
 
 /// The whole studio state.
 pub struct App {
+    pub(crate) window_menus: commands::menu_bar::WindowMenus,
     source: Option<MapSource>,
     maps: Vec<String>,
     h2_map_groups: HashMap<String, MapGroup>,
@@ -809,6 +810,8 @@ pub struct App {
     pub shader_overrides: shader_override::Overrides,
     /// The document tabs and the one in front (`shell`).
     tabs: shell::Tabs,
+    /// Window id requested by shell.panel, consumed after the destination docks draw.
+    pub(crate) command_panel: Option<String>,
     /// The tag workspace: the tree's root, the plan, extraction and
     /// prune (`app::workspace`, docs/editor/tag-workspace.md).
     pub workspace: workspace::Workspace,
@@ -823,6 +826,7 @@ impl Default for App {
 impl App {
     pub fn new() -> Self {
         Self {
+            window_menus: Default::default(),
             source: None,
             maps: Vec::new(),
             h2_map_groups: HashMap::new(),
@@ -912,6 +916,7 @@ impl App {
             rules: Default::default(),
             shader_overrides: Default::default(),
             tabs: Default::default(),
+            command_panel: None,
             workspace: Default::default(),
         }
     }

@@ -58,17 +58,7 @@ impl Panels {
     }
 }
 
-/// A shared panel's window id in a scope: bare in the panel's home scope
-/// (Project for the browser, which is all it shows with nothing open;
-/// Level for the rest), with the scope's name before it in the others.
-pub(super) fn panel_id(scope: Scope, name: &str) -> String {
-    let home = if name == "browser" { Scope::Project } else { Scope::Level };
-    if scope == home {
-        name.to_owned()
-    } else {
-        format!("{}-{name}", scope.id())
-    }
-}
+pub(super) use crate::app::commands::panels::panel_id;
 
 /// The name a scope's dockspace root id is made from.
 pub(super) fn dock_name(scope: Scope) -> &'static str {
@@ -259,7 +249,12 @@ pub(super) fn has_dock_node(id: u32) -> bool {
 /// Whether the keyed window was built this frame and drew: not behind
 /// another tab of its dock node, nor hidden while its node appears.
 pub(super) fn shows(key: &WindowKey) -> bool {
-    let name = window_name(key);
+    shows_named(&focus_name(key))
+}
+
+/// Command destinations carry the stable window name across scope changes.
+pub(super) fn shows_named(name: &str) -> bool {
+    let name = CString::new(name).expect("an ImGui window name");
     // SAFETY: called on the UI thread with an active Dear ImGui context;
     // the window pointer is only read here.
     unsafe {

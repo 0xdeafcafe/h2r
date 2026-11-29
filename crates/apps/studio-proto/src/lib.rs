@@ -311,6 +311,11 @@ pub mod method {
     pub const PLAYLIST_ENTRY: &str = "playlist.entry";
     pub const PLAYLIST_ENTRY_VARIANT: &str = "playlist.entry_variant";
 
+    pub const COMMAND_LIST: &str = "command.list";
+    pub const COMMAND_RUN: &str = "command.run";
+    pub const SHELL_PANEL: &str = "shell.panel";
+    pub const SHELL_MENU: &str = "shell.menu";
+    pub const AI_ASK: &str = "ai.ask";
     pub const UI_PALETTE: &str = "ui.palette";
     pub const UI_SCREENS: &str = "ui.screens";
     pub const UI_PICK: &str = "ui.pick";

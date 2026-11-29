@@ -16,8 +16,8 @@ pub const FONT_SIZE: f32 = 15.0;
 pub const TITLE_SIZE: f32 = 18.0;
 
 /// The command palette's preferred width and visible result rows.
-pub const PALETTE_WIDTH: f32 = 560.0;
-pub const PALETTE_ROWS: usize = 7;
+pub const PALETTE_WIDTH: f32 = 744.0;
+pub const PALETTE_ROWS: usize = 9;
 
 pub(crate) static INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
 static INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");

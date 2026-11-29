@@ -650,7 +650,7 @@ impl Win {
         }
     }
 
-    fn redraw(&mut self, app: &mut App) -> Result<()> {
+    fn redraw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<()> {
         let _scope = mem_watch::scope("studio.render");
         let (frame, reconfigure) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
@@ -675,7 +675,7 @@ impl Win {
             queue: &self.queue,
             renderer: &mut self.renderer,
         };
-        self.studio.frame(ui, app, &mut gpu);
+        self.studio.frame(ui, app, api, &mut gpu);
         self.platform
             .prepare_render(ui, &self.window)
             .map_err(imgui_err)?;
@@ -785,7 +785,7 @@ impl ApplicationHandler for Runner {
                 self.app.dispatch(Action::DropFile { file: path, package });
             }
             WindowEvent::RedrawRequested => {
-                if let Err(e) = win.redraw(&mut self.app) {
+                if let Err(e) = win.redraw(&mut self.app, &mut self.api) {
                     eprintln!("h2-editor: {e:#}");
                 }
             }

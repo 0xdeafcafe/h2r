@@ -38,6 +38,8 @@ mod stage;
 pub(crate) mod stage_checks;
 mod collision;
 mod colours;
+mod command;
+pub(crate) mod command_methods;
 mod shader;
 mod curves;
 mod docs;
@@ -793,8 +795,37 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"playlist":0,"entry":0}"#,
     ),
     def(
+        m::COMMAND_LIST,
+        "Search Studio's command bar. Use open mode for destinations. A prefix selects its own mode.",
+        r#"{"query":"string","mode?":"all|open","limit?":"integer"}"#,
+        r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields}]"}"#,
+        r#"{"query":":level"}"#,
+    ),
+    def(
+        m::COMMAND_RUN,
+        "Run a command.list entry by id in its query and mode. Pass the form fields in params.",
+        r#"{"id":"string","query":"string","mode?":"all|open","params?":"object"}"#,
+        r#"{"result":"the target method's reply or the action log"}"#,
+        r#"{"id":"method:shell.scope","query":">shell.scope","params":{"scope":"disc"}}"#,
+    ),
+    def(
+        m::SHELL_PANEL,
+        "Focus a dock panel and show its scope. The panel id is listed by the command bar.",
+        r#"{"panel":"string"}"#,
+        r#"{"panel":"string","scope":"string"}"#,
+        r#"{"panel":"outliner"}"#,
+    ),
+    def(
+        m::SHELL_MENU,
+        "Ask the Studio window to perform a menu item.",
+        r#"{"item":"string"}"#,
+        r#"{"queued":"string"}"#,
+        r#"{"item":"reset-layout"}"#,
+    ),
+    planned(m::AI_ASK, "Ask the Studio chat panel", r#"{"prompt":"string"}"#, "Studio chat"),
+    def(
         m::UI_PALETTE,
-        "Search the Go to anything palette, or run a shown entry by its zero-based index",
+        "Search maps, tags, assets, placements and editor commands, or run an entry by its zero-based index",
         r#"{"query":"string","run?":"integer"}"#,
         r#"{"entries":"[{kind,label,detail}]","totals":"{map,tag,placement,command}","ran?":"integer"}"#,
         r#"{"query":"blaster"}"#,
@@ -955,6 +986,7 @@ pub type Reply = Result<Value, RpcError>;
 
 /// The API's state over an [`App`]: its providers and a GPU for renders.
 pub struct Api {
+    commands: command::CommandBar,
     /// Answer ahead of the built-in methods (the seams' lanes).
     providers: Vec<Box<dyn Provider>>,
     /// The offscreen renderer, made on the first render.
@@ -973,6 +1005,7 @@ impl Api {
     /// The API with every lane's provider registered ([`seams::register`]).
     pub fn new() -> Self {
         let mut api = Api {
+            commands: Default::default(),
             providers: Vec::new(),
             gpu: None,
             window: false,
@@ -1057,6 +1090,10 @@ impl Api {
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
             "source" | "doc" => docs::call(app, method, &p),
+            "command" => self.command(app, method, &p, &methods),
+            "shell" if method == m::SHELL_MENU => {
+                crate::app::commands::menu_bar::request(app, self.window, &p)
+            }
             "shell" => shell::call(app, method, &p),
             "asset" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),

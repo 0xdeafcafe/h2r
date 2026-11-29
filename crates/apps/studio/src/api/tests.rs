@@ -39,6 +39,7 @@ mod jobs_tests;
 mod import_tests;
 mod sound_edit_tests;
 mod shell_tests;
+mod command_tests;
 mod ui_export_tests;
 mod shader_tests;
 mod siege_tests;
@@ -183,6 +184,10 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
 
 /// What a method's example needs before it runs.
 fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
+    if name == m::SHELL_MENU {
+        api.window = true;
+        app.window_menus.enabled.push(crate::app::commands::menu_bar::WindowItem::ResetLayout);
+    }
     let mut c = |m: &str, p: Value| {
         call(api, app, m, p);
     };

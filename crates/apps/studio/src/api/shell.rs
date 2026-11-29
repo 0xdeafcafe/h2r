@@ -179,6 +179,17 @@ fn open(app: &mut App, p: &P) -> Reply {
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
+        m::SHELL_PANEL => {
+            let id = p.str("panel")?;
+            let panel = crate::app::commands::panels::PANELS.iter().find(|panel| panel.id == id)
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown Studio panel {id:?}")))?;
+            app.sync_tabs();
+            if !panel.available(app) {
+                return Err(err(code::REFUSED, format!("{} needs an open document of its kind", panel.label)));
+            }
+            panel.open(app);
+            Ok(json!({"panel": id, "scope": app.scope().id()}))
+        }
         m::SHELL_TABS => Ok(tabs(app)),
         m::SHELL_SCOPE => scope(app, p),
         m::SHELL_OPEN => open(app, p),

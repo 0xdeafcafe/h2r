@@ -27,6 +27,7 @@ mod modeling;
 mod uv;
 mod outliner;
 mod palette;
+mod menu_commands;
 mod package;
 mod play;
 mod playlists;
@@ -60,6 +61,7 @@ use editor_core::Status;
 use scenario_edit::BlockKind;
 
 use crate::app::commands::MenuCommand;
+use crate::app::commands::menu_bar::WindowItem;
 use crate::app::shell::Scope;
 use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
@@ -116,6 +118,8 @@ pub struct Studio {
     game_dock: layout::GameDock,
     /// The Map tab asked to the front, with the frames left to ask.
     want_tab: Option<(MapTab, u8)>,
+    /// A shell.panel destination, retried while Dear ImGui settles its dock.
+    want_panel: Option<(String, u8)>,
     previous_surface: Option<Surface>,
     previous_map: Option<String>,
     hint: Option<String>,
@@ -198,6 +202,7 @@ impl Studio {
             focus_game: false,
             game_dock: Default::default(),
             want_tab: None,
+            want_panel: None,
             previous_surface: None,
             previous_map: None,
             hint: None,
@@ -229,7 +234,7 @@ impl Studio {
     }
 
     /// Build one frame of UI and run the actions it produced.
-    pub fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+    pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         app.poll_convert();
         app.poll_new_map();
         app.poll_cards();
@@ -254,6 +259,7 @@ impl Studio {
         let scope = self.scope;
         let scope_changed = self.previous_scope != Some(scope);
         let mut actions = Vec::new();
+        self.service_window_menu(app, &mut actions);
         self.shortcuts(ui, app, &mut actions);
         if !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui);
@@ -427,7 +433,23 @@ impl Studio {
         self.status_bar(ui, app);
         self.browser.create_modal(ui, &mut actions);
         self.modals(ui, app, &mut actions);
-        actions.extend(self.palette.draw(ui, app));
+        if scope_changed || self.asked.is_some() || !actions.is_empty()
+            || ui.is_mouse_clicked(MouseButton::Left) || self.palette.is_open(ui)
+        {
+            self.want_panel = None;
+        }
+        if let Some(id) = app.command_panel.take() {
+            self.want_tab = None;
+            self.focus_game = false;
+            self.want_panel = Some((format!("###{id}"), MapTab::TRIES));
+        }
+        if let Some((name, tries)) = self.want_panel.take() {
+            ui.set_window_focus(Some(&name));
+            if tries > 1 && (reset || !layout::shows_named(&name)) {
+                self.want_panel = Some((name, tries - 1));
+            }
+        }
+        self.palette.draw(ui, app, api);
         dispatch_actions(app, actions);
         // After the frame's actions: the scope asked for wins over the
         // one they left in front.
@@ -470,20 +492,21 @@ impl Studio {
         if app.pairing.input.captured() {
             return;
         }
-        if self.palette.is_open(ui) || self.console.shortcut(ui) {
+        if self.console.shortcut(ui) {
             return;
         }
         let io = ui.io();
         let cmd = io.key_ctrl() || io.key_super();
-        if cmd && ui.is_key_pressed(Key::P)
+        let open = ui.is_key_pressed_with_repeat(Key::P, false);
+        if cmd && (open || ui.is_key_pressed_with_repeat(Key::K, false))
             && app.pending().is_none()
             && app.edits.picker.is_none()
             && !ui.is_popup_open(OPEN_PACKAGE)
         {
-            self.palette.open();
+            self.palette.open(if open { palette::Mode::Open } else { palette::Mode::All });
             return;
         }
-        if io.want_text_input() {
+        if self.palette.is_open(ui) || io.want_text_input() {
             return;
         }
         let shift = io.key_shift();
@@ -613,54 +636,29 @@ impl Studio {
     }
 
     fn menu_bar(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let open = app.session.is_open();
+        use WindowItem::*;
         let Some(_bar) = ui.begin_main_menu_bar() else {
             return;
         };
         if let Some(_m) = ui.begin_menu("File") {
-            if ui.menu_item(format!("{} New map...", icon::PLUS)) {
-                self.new_map = Some((String::new(), starter_map::Kind::Multiplayer));
-                self.new_map_built = false;
-            }
-            if ui.menu_item_with_shortcut(
-                format!("{} Open disc or map...", icon::FOLDER_OPEN),
-                "Cmd+O",
-            ) {
-                self.open_source_dialog(actions);
-            }
-            if ui.menu_item(format!("{} Open maps folder...", icon::FOLDER)) {
-                self.open_folder_dialog(actions);
+            for item in [NewMap, OpenSource, OpenFolder] {
+                self.window_menu_item(ui, app, item, actions);
             }
             ui.separator();
             self.tool_file_menu(ui, app, actions);
             ui.separator();
-            let map_tool = app.surface().is_map();
             let save = app.front_doc().and_then(|doc| app.doc_save_action(doc));
             if ui.menu_item_enabled_selected_with_shortcut("Save", "Cmd+S", false, save.is_some()) {
                 actions.extend(save);
             }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                "Export map...",
-                if map_tool { "Shift+Cmd+S" } else { "" },
-                false,
-                open,
-            ) {
-                self.save_map_dialog(app, actions);
-            }
-            if ui.menu_item_enabled_selected_no_shortcut(
-                format!("{} Open package...", icon::PACKAGE_OPEN),
-                false,
-                open,
-            ) {
-                self.show_open_package = true;
-            }
+            self.window_menu_item(ui, app, ExportMap, actions);
+            self.window_menu_item(ui, app, OpenPackage, actions);
             ui.separator();
             menu_action(ui, app, MenuCommand::Quit, None, false, actions);
         }
         if let Some(_m) = ui.begin_menu("Edit") {
-            if ui.menu_item_with_shortcut("Go to anything...", "Cmd+P") {
-                self.palette.open();
-            }
+            self.window_menu_item(ui, app, CommandBar, actions);
+            self.window_menu_item(ui, app, QuickOpen, actions);
             ui.separator();
             menu_action(ui, app, MenuCommand::Undo, Some(icon::UNDO), false, actions);
             menu_action(ui, app, MenuCommand::Redo, Some(icon::REDO), false, actions);
@@ -697,44 +695,8 @@ impl Studio {
             menu_action(ui, app, MenuCommand::FrameAll, Some(icon::MAXIMIZE), false, actions);
             menu_action(ui, app, MenuCommand::FocusSelected, Some(icon::FOCUS), false, actions);
             ui.separator();
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Move gizmo", icon::MOVE),
-                "W",
-                self.viewport.op == GizmoOp::Translate,
-                true,
-            ) {
-                self.viewport.op = GizmoOp::Translate;
-            }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Rotate gizmo", icon::ROTATE),
-                "E",
-                self.viewport.op == GizmoOp::Rotate,
-                true,
-            ) {
-                self.viewport.op = GizmoOp::Rotate;
-            }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Scale gizmo", icon::MAXIMIZE),
-                "R",
-                self.viewport.op == GizmoOp::Scale,
-                true,
-            ) {
-                self.viewport.op = GizmoOp::Scale;
-            }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                "Gizmo in local axes",
-                "X",
-                self.viewport.local,
-                true,
-            ) {
-                self.viewport.local = !self.viewport.local;
-            }
-            let snap = &mut self.viewport.snap;
-            if ui.menu_item_enabled_selected_no_shortcut("Snap to grid", snap.grid, true) {
-                snap.grid = !snap.grid;
-            }
-            if ui.menu_item_enabled_selected_no_shortcut("Snap angles", snap.angle, true) {
-                snap.angle = !snap.angle;
+            for item in [Move, Rotate, Scale, Local, SnapGrid, SnapAngles] {
+                self.window_menu_item(ui, app, item, actions);
             }
             menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
             ui.separator();
@@ -756,17 +718,14 @@ impl Studio {
             if let Some(_m) = ui.begin_menu("Preview") {
                 preview_switch::menu(ui, app, actions);
             }
-            self.play.menu(ui, app);
+            self.game_menu(ui, app, actions);
             ui.separator();
-            if ui.menu_item("Reset layout") {
-                self.reset_layout = true;
-            }
+            self.window_menu_item(ui, app, ResetLayout, actions);
             ui.set_item_tooltip("Put this scope's panels back where they start");
         }
         if let Some(_m) = ui.begin_menu("Help") {
-            if ui.menu_item_with_shortcut("Go to anything...", "Cmd+P") {
-                self.palette.open();
-            }
+            self.window_menu_item(ui, app, CommandBar, actions);
+            self.window_menu_item(ui, app, QuickOpen, actions);
             ui.separator();
             ui.text_disabled("Scopes");
             for scope in Scope::ALL {
@@ -869,49 +828,22 @@ impl Studio {
         fresh || apply == DockLayoutApply::Replace
     }
 
-    /// The File menu's items for the variant and playlist tools.
-    fn tool_file_menu(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
-        match app.surface() {
-            Surface::Hud => {
-                let can = app.hud.session.as_ref().is_some_and(|s| !s.edited().is_empty());
-                if ui.menu_item_enabled_selected_with_shortcut(
-                    format!("{} Export map with HUD edits...", icon::SAVE),
-                    "",
-                    false,
-                    can,
-                ) && let Some(p) = hud::save_dialog(self.dialogs, app)
-                {
-                    actions.push(Action::HudSaveAs(p));
-                }
-            }
-            Surface::Textures => textures::file_menu(ui, app, self.dialogs, actions),
-            Surface::Scene | Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => {}
-            Surface::Variants => {
-                if ui.menu_item(format!("{} Import variant...", icon::PACKAGE_OPEN))
-                    && let Some(p) = variants::import_dialog(self.dialogs)
-                {
-                    actions.push(Action::ImportVariantFile(p));
-                }
-            }
+    /// The File menu's items for the editor in front.
+    fn tool_file_menu(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        use WindowItem::*;
+        let items: &[WindowItem] = match app.surface() {
+            Surface::Hud => &[ExportHud],
+            Surface::Textures => &[ImportPng, ExportPng],
+            Surface::Variants => &[ImportVariant],
             Surface::Playlists => {
                 menu_action(ui, app, MenuCommand::NewPlaylist, Some(icon::PLUS), false, actions);
                 menu_action(ui, app, MenuCommand::DefaultPlaylist, None, false, actions);
-                if ui.menu_item(format!("{} Open playlist file...", icon::FOLDER_OPEN))
-                    && let Some(p) = playlists::open_dialog(self.dialogs)
-                {
-                    actions.push(Action::OpenHopper(p));
-                }
-                let open = app.hoppers.is_open();
-                if ui.menu_item_enabled_selected_with_shortcut(
-                    "Export playlist file...",
-                    "",
-                    false,
-                    open,
-                ) && let Some(p) = playlists::save_dialog(self.dialogs, app)
-                {
-                    actions.push(Action::ExportPlaylist(p));
-                }
+                &[OpenPlaylist, ExportPlaylist]
             }
+            Surface::Scene | Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => &[],
+        };
+        for &item in items {
+            self.window_menu_item(ui, app, item, actions);
         }
     }
 
