@@ -122,10 +122,8 @@ pacing, slow frames and a CSV path. Use a gameplay wait before measuring
 and report the window and render configuration with the numbers.
 
 For frame or pass layout, use `frame` (the CLI arms and reads
-`render.frame`). For where each draw lands on the display, with raster and
-texture coordinates (stretching, pillarbox and edge stripes), use
-`render.frame_layout {"arm":true,"max_draws":2000}`
-([agent-api.md](../../../docs/runtime/agent-api-render.md#renderframe_layout)).
+`render.frame`): the native frame graph's passes, stages, draws and
+snapshots ([agent-api-render.md](../../../docs/runtime/agent-api-render.md#renderframe)).
 `render.scene` inspects the last sealed scene when a source is wired.
 Check `session.methods` for these views.
 
