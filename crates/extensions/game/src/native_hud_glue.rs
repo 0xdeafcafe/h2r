@@ -40,24 +40,12 @@ impl Host for Glue {
         guest("screen quad")
     }
 
-    fn fade_fan(&self, _: &mut dyn GuestMemory, _: &[[(u8, [f32; 4]); 1]; 4]) -> bool {
-        guest("fade fan")
-    }
-
     fn loading_bitmap_fan(&self, _: &mut dyn GuestMemory, _: &[[(u8, [f32; 4]); 2]; 4]) -> bool {
         guest("loading bitmap fan")
     }
 
     fn loading_spinner(&self, _: &mut dyn GuestMemory, _: &HudVertices) -> bool {
         guest("loading spinner")
-    }
-
-    fn backdrop_wash(&self, _: &mut dyn GuestMemory, _: &HudVertices) -> bool {
-        guest("backdrop wash")
-    }
-
-    fn backdrop_composite(&self, _: &mut dyn GuestMemory, _: &engine::ui_backdrop::Fan<2>) -> bool {
-        guest("backdrop composite")
     }
 
     fn motion_sensor(&self, mem: &mut dyn GuestMemory, draw: &render_bridge::native_hud::sensor::Draw) -> bool {

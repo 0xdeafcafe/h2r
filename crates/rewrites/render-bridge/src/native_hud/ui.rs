@@ -158,37 +158,11 @@ fn leave(c: &mut Call<'_>, scope: UiScope) {
     }
 }
 
-fn fade_vertices(width: u32, height: u32) -> [[(u8, [f32; 4]); 1]; 4] {
-    let w = width as i16 as f32;
-    let h = height as i16 as f32;
-    [[0.0, 0.0], [h, 0.0], [h, w], [0.0, w]].map(|[x, y]| [(0, [x, y, 0.0, 1.0])])
-}
-
 pub(super) fn record(drawn: bool) {
     if drawn {
         Stage::Ui.count(Metric::BuildsSkipped, 1);
     }
     Stage::Ui.count(if drawn { Metric::WalkSuppressed } else { Metric::WalkRefusedReservation }, 1);
-}
-
-fn fade_fan(c: &mut Call<'_>) -> Option<TransferAbi> {
-    let rt = Arc::clone(c.ctx.runtime());
-    if !rt.read_dispatch(|dispatch| dispatch.has_resume(FADE_FAN_TAIL)) {
-        return None;
-    }
-    let mut mem = rt.memory();
-    if mem.u32(c.cpu.esp).ok()? != 7 { return None; }
-    let esp = c.cpu.esp.checked_add(4)?;
-    Stage::Ui.count(Metric::WalkExamined, 1);
-    let vertices = fade_vertices(c.cpu.edi, c.cpu.esi);
-    let drawn = host().is_some_and(|host| host.fade_fan(&mut *mem, &vertices));
-    record(drawn);
-    if drawn {
-        c.cpu.esp = esp;
-        Some(TransferAbi::resume(FADE_FAN_TAIL))
-    } else {
-        None
-    }
 }
 
 // The spinner has already computed its two UV pairs per vertex. ESP here
@@ -294,7 +268,6 @@ fn tail_caller(mem: &dyn GuestMemory, stack: u32, caller: u32) -> bool {
 }
 
 pub(super) fn place(b: &mut Builder<'_>) {
-    super::backdrop::place(b);
     super::screen_draw::place(b);
     for (start, end, caller) in [
         (&TAIL_COPY, &TAIL_COPY_END, TAIL_COPY_CALLER),
@@ -319,8 +292,7 @@ pub(super) fn place(b: &mut Builder<'_>) {
             // always returns (or panics, `fade: <cause>`): the body
             // `0x00040890` reads the D3D device `[0x00407488]`, never made,
             // in its pixel-shader prologue `0x00015180` and state list
-            // `0x000222d0`, so this return is what cuts them. The fan hook
-            // inside the body (`FADE_FAN_READY`) is reached only through it.
+            // `0x000222d0`, so this return is what cuts them.
             if start.base == FADE_DRAW.base {
                 return Ok(Flow::Return(super::fade::enter(c)));
             }
@@ -357,9 +329,6 @@ pub(super) fn place(b: &mut Builder<'_>) {
         super::kept::set_widget_anchor(None);
         Ok(Flow::Continue)
     }).context_only().after_feature("render-aspect").optional();
-    b.raw().before(&FADE_FAN_READY, "native_ui_fade_fan", |c| {
-        Ok(fade_fan(c).map_or(Flow::Continue, Flow::Return))
-    }).context_only().optional();
 }
 
 #[cfg(test)]
@@ -398,17 +367,6 @@ mod tests {
         assert_eq!(widget_in_order(&mem, frame, 1, item, widget, vtable + 4), None);
         mem.put_u32(frame - WIDGET_COUNT_FROM_EBP, MAX_WIDGETS + 1);
         assert_eq!(widget_in_order(&mem, frame, 1, item, widget, vtable), None);
-    }
-
-    #[test]
-    fn fade_uses_signed_16_bit_components_in_the_setters_order() {
-        let quad = fade_vertices(0x1234_fffe, 0xabcd_0014);
-        assert_eq!(quad.map(|v| v[0].1), [
-            [0.0, 0.0, 0.0, 1.0],
-            [20.0, 0.0, 0.0, 1.0],
-            [20.0, -2.0, 0.0, 1.0],
-            [0.0, -2.0, 0.0, 1.0],
-        ]);
     }
 
     #[test]

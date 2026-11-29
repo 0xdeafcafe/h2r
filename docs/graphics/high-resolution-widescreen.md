@@ -42,7 +42,7 @@ Orthographic menu widgets use a uniform fit inside each player's viewport (see "
 | Long bitmap | it reaches one edge and its whole bitmap at its drawn scale is at least as long as the viewport | the main menu's scrolling strips: 1024-texel bitmaps drawn as two pieces that meet where the texture wraps |
 | Panel or tab | shorter bitmap at an edge | keeps the fit |
 
-Only the UI rectangle site gives the bitmap's texture coordinates. An emblem draws a unit quad through the shader quad site, placed by its transform, so the shader and screen quad sites use the first case alone. The choice is made before the native or guest draw at the shader quad (`HUD_QUAD_READY`), screen quad (`UI_SCREEN_QUAD_READY`) and UI rectangle sites.
+Only the UI rectangle site gives the bitmap's texture coordinates. The screen quad site uses the first case alone. The choice is made before the draw at the screen quad (`UI_SCREEN_QUAD_READY`) and UI rectangle sites.
 
 The screen and rectangle shaders use raster-local coordinates, so their art tests use the width and height of their raster rectangle. The UI rectangle (`0x00052040`) is read at the dynamic upload helper's `EFFECT_QUAD_READY` when it returns to `RECT_SUBMIT_RETURN`. The next quad or widget (`UI_ITEM_CALL`) restores the fit.
 
