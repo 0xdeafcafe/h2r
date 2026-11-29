@@ -131,6 +131,8 @@ pub struct Ai {
     pub word_4686c4: i16,
     /// `[0x46fc80]`: the actor being updated, none between actors.
     pub current_actor: u32,
+    /// `[0x4f5768]`: a word `1c7790` sets to -1 after the joint array is made.
+    pub word_4f5768: i16,
 }
 
 impl Ai {
@@ -173,6 +175,7 @@ impl Ai {
             byte_4f55e5: 0,
             word_4686c4: -1,
             current_actor: u32::MAX,
+            word_4f5768: 0,
         }
     }
 }
@@ -184,7 +187,50 @@ impl Default for Ai {
 }
 
 /// Guest address to Rust path, one row per ported function of this module.
-pub const PORTS: &[Port] = &[];
+pub const PORTS: &[Port] = &[
+    (0x1c7790, "store::f1c7790"),
+    (0x1c7fa0, "store::f1c7fa0"),
+    (0x1dfae0, "store::f1dfae0"),
+];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[crate::entry::Entry] = &[];
+
+/// `1c7790`: the AI's allocation for a map: every array and block of the store is made (the
+/// arrays empty, the blocks zero), then the init calls of each group. The retail allocator's
+/// memory is the store's own here, so the array makers (`16b5f0` and the block allocations) are
+/// the pools `Ai::new` builds, and what is left of each call is its init.
+pub fn f1c7790(cx: &mut crate::cx::AiCx) {
+    let squads = cx.ai.squads.capacity();
+    *cx.ai = Ai::with_squad_capacity(squads);
+    f1c7fa0(cx);
+    f1dfae0(cx);
+    crate::swarms::f28d930(cx);
+    crate::x::ai::f25c170(cx);
+    crate::x::ai::f200930(cx);
+    // The joint array's first-free word.
+    cx.ai.word_4f5768 = -1;
+    crate::x::ai::f257d00(cx);
+    crate::x::ai::f20b930(cx);
+    crate::flocks::f292130(cx);
+    crate::x::ai::f1a6d80(cx);
+}
+
+/// `1c7fa0`: the AI globals block is zero, and each player slot holds no player and no near object.
+pub fn f1c7fa0(cx: &mut crate::cx::AiCx) {
+    cx.ai.globals = AiGlobals::default();
+    for i in 0..PLAYER_SLOTS {
+        let mut s = cx.ai.player_slots.slot(i);
+        s.set_player(u32::MAX);
+        s.set_near_object(u32::MAX);
+        s.set_near_timer(0);
+        cx.ai.player_slots.set_slot(i, &s);
+    }
+}
+
+/// `1dfae0`: the actor array, the path references block and the sight cache are made.
+pub fn f1dfae0(cx: &mut crate::cx::AiCx) {
+    cx.ai.actors = Pool::new(ACTOR_CAPACITY, name::ACTOR);
+    cx.ai.path_refs = PathRefs::default();
+    cx.ai.sight_cache = SightCache::default();
+}

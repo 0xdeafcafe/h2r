@@ -24,6 +24,7 @@ fn swarm_and_actor(f: &mut Fixture) {
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
+        sim_ai::case!(0x28d930, "make the swarm array", seed: swarm_and_actor, args: Args::none(), compare: [Swarms, SwarmSpawners]),
         sim_ai::case!(0x28e160, "release an actor's swarm", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Actors, Swarms, Objects]),
         sim_ai::case!(0x28e200, "free an empty swarm", seed: swarm_and_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Swarms, SwarmSpawners]),
         sim_ai::case!(0x28e390, "take an object out of its swarm", seed: swarm_and_actor, args: Args::none().with_stack(0, 0).with_stack(1, u32::MAX).with_stack(2, 1).with_stack(3, 1), compare: [Ret, Actors, Swarms, Objects]),

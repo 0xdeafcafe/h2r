@@ -63,6 +63,13 @@ impl Wander {
     }
 }
 
+/// `292130`: the flock direction tables at `0x5046a0..0x504860`, computed once from the static
+/// angle tables at `0x44af38..` and `0x55e5b0..` with `fsin` and `fcos`.
+pub fn f292130(cx: &mut AiCx) {
+    let _ = cx;
+    crate::gap!("flocks::f292130: the flock direction tables (static data and fsin)", 0x292130u32)
+}
+
 /// `295600` (`eax` the wander, `edi` the output, `bl` `flat`; stack `amp`, `lo`, `hi`): one tick of a
 /// drifting target. A new period (when the counter passes the period) leaves from the point it
 /// had reached, draws a target within `+-amp` (its z zero when `flat`) and a period of `lo..hi` seconds

@@ -16,6 +16,7 @@ const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
+    (0x28d930, "swarms::f28d930"),
     (0x28e160, "swarms::f28e160"),
     (0x28e200, "swarms::f28e200"),
     (0x28e390, "swarms::f28e390"),
@@ -52,6 +53,15 @@ pub fn next_object(cx: &AiCx, object: u32) -> u32 {
     match foreign::swarm_block(body) {
         Some(block) => body.field(foreign::block_word(block, 0xc)),
         None => NONE,
+    }
+}
+
+/// `28d930`: the swarm array and the five spawners are made; each spawner has no first handle and a zero count.
+pub fn f28d930(cx: &mut AiCx) {
+    cx.ai.swarms = sim_world::Pool::new(crate::store::SWARM_CAPACITY, crate::store::name::SWARM);
+    for s in cx.ai.swarm_spawners.iter_mut() {
+        s.set_count(0);
+        s.set_first(NONE);
     }
 }
 
