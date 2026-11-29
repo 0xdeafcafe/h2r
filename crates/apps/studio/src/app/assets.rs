@@ -834,6 +834,7 @@ pub fn copy(
         maps: Maps::default(),
         replaces: None,
         was: None,
+        like: None,
     });
     let undo = |e: String| {
         let _ = std::fs::remove_file(&file);

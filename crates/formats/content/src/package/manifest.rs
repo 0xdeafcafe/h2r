@@ -92,6 +92,11 @@ pub struct Item {
     /// its patch was made on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
+    /// `like = 3`, on a `bitmap-images` item: the retail image of its
+    /// bitmap that the appended images are shaped like (format and size).
+    /// Omitted is image 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub like: Option<u32>,
 }
 
 impl Item {
@@ -121,6 +126,9 @@ pub enum Kind {
     Edits,
     Model,
     Bitmap,
+    /// Images appended to a retail bitmap, one per PNG in `inputs`
+    /// (docs/game/adding-ui.md, "Art for a new screen").
+    BitmapImages,
     Animation,
     Sound,
     Screens,
@@ -166,7 +174,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta => ItemScope::Sim,
-            Bitmap | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }
@@ -427,7 +435,7 @@ impl Manifest {
             }
         }
         for (index, item) in self.items.iter().enumerate() {
-            if item.source.is_none() && item.kind != Kind::Kit {
+            if item.source.is_none() && !matches!(item.kind, Kind::Kit | Kind::BitmapImages) {
                 return Err(ManifestError::NoSource {
                     index,
                     kind: item.kind,

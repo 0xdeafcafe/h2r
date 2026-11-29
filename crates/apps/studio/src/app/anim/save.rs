@@ -185,6 +185,7 @@ fn persist(
         maps,
         replaces: None,
         was: None,
+        like: None,
     };
     let mut found = None;
     let conflict = || Refused(format!("{source} is already used by another package item"));

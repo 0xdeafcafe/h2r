@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, fmt, str::FromStr};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
 
-use super::manifest::{Item, Manifest, Maps, PACKAGE_FORMAT};
+use super::manifest::{Item, Kind, Manifest, Maps, PACKAGE_FORMAT};
 use crate::{
     Sha256,
     hash::{BadHex, parse_hex32, write_hex},
@@ -120,17 +120,23 @@ impl PackageId {
                 let hashes = item
                     .inputs
                     .iter()
-                    .map(|path| {
-                        lock.files
-                            .get(path)
-                            .map(|hash| (path, hash.to_string()))
-                            .ok_or_else(|| IdError::MissingHash(path.clone()))
+                    .map(|path| match lock.files.get(path) {
+                        Some(hash) => Ok((path, hash.to_string())),
+                        // Art not made yet: a `bitmap-images` input the
+                        // package lacks is part of the id as absent.
+                        None if item.kind == Kind::BitmapImages => {
+                            Ok((path, "absent".to_owned()))
+                        }
+                        None => Err(IdError::MissingHash(path.clone())),
                     })
                     .collect::<Result<BTreeMap<_, _>, _>>()?;
                 o.insert("inputs".into(), json!(hashes));
             }
             if let Some(tag) = &item.tag {
                 o.insert("tag".into(), Value::String(tag.clone()));
+            }
+            if let Some(like) = item.like {
+                o.insert("like".into(), json!(like));
             }
             let maps = match &item.maps {
                 Maps::Scope(s) => Value::String(s.word().to_owned()),

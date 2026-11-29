@@ -22,6 +22,9 @@ crate_tree(
         "//:docs",
         "//:web",
         "//crates/apps/h2-tools:src",
+        "//crates/apps/studio-proto:src",
+        "//crates/extensions/agent-proto:src",
+        "//crates/tools/perf:src",
     ],
 )
 
@@ -33,11 +36,31 @@ crate_tree(
         "//:docs",
         "//:web",
         "//crates/apps/h2-tools:src",
+        "//crates/apps/studio-proto:src",
+        "//crates/extensions/agent-proto:src",
+        "//crates/tools/perf:src",
+    ],
+)
+
+workspace_buildscript(
+    name = "build-script",
+    features = [
+        "default",
+        "desktop",
+        "host",
+    ],
+    manifest = "crates/apps/cli",
+    package = "cli",
+    tree = ":lib-tree",
+    version = "0.1.0",
+    deps = [
+        "//third-party/rust:syn",
     ],
 )
 
 workspace_binary(
     name = "h2",
+    buildscript = ":build-script",
     crate = "h2",
     crate_root = "crates/apps/cli/src/main.rs",
     description = "",
@@ -147,6 +170,7 @@ workspace_binary(
 
 workspace_test(
     name = "h2-unit-tests",
+    buildscript = ":build-script",
     crate = "h2",
     crate_root = "crates/apps/cli/src/main.rs",
     description = "",
@@ -261,6 +285,7 @@ workspace_test(
     binaries = {
         "h2": ":h2",
     },
+    buildscript = ":build-script",
     crate = "emit_options",
     crate_root = "crates/apps/cli/tests/emit_options.rs",
     description = "",
@@ -375,6 +400,7 @@ workspace_test(
     binaries = {
         "h2": ":h2",
     },
+    buildscript = ":build-script",
     crate = "guard",
     crate_root = "crates/apps/cli/tests/guard.rs",
     description = "",
@@ -489,6 +515,7 @@ workspace_test(
     binaries = {
         "h2": ":h2",
     },
+    buildscript = ":build-script",
     crate = "lab",
     crate_root = "crates/apps/cli/tests/lab.rs",
     description = "",

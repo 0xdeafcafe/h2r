@@ -213,6 +213,7 @@ fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Va
         maps: Maps::default(),
         replaces: None,
         was: None,
+        like: None,
     };
     let item = make_item(ItemKind::Model, model.clone(), Some(tag.clone()));
     if manifest

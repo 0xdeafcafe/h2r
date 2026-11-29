@@ -66,7 +66,7 @@ pub fn decode(png: &[u8]) -> Result<Picture, String> {
 }
 
 /// The settings every bitmap this builder writes starts from.
-fn template() -> Template {
+pub(crate) fn template() -> Template {
     let mut image = Block::zeroed(IMAGE_LEN);
     image
         .put_u32(0, BITM.as_u32())

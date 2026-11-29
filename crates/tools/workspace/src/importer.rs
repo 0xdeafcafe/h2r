@@ -290,6 +290,7 @@ pub fn into_package(
         maps: Maps::default(),
         replaces: None,
         was: None,
+        like: None,
     });
     if let Some((path, text)) = &imported.sidecar {
         put(&mut written, dir.join(path), text.as_bytes())
@@ -302,6 +303,7 @@ pub fn into_package(
             maps: Maps::default(),
             replaces: None,
             was: None,
+            like: None,
         });
     }
     manifest
