@@ -15,7 +15,8 @@
 //! module size, stubbed owners), then a line every 60 steps and the end:
 //! the step outcome and detail (the stop's event: the unsupported
 //! instruction, the stubbed owner, the fault), handler calls, import calls
-//! by name and the first stubbed owner entered. The numbers go in
+//! by name and the first stubbed owner entered; after a stop, each thread's
+//! EIP, ESP and the return addresses on its stack. The numbers go in
 //! docs/lifter/notes/ with the commit and machine.
 //!
 //! The module's linear memory holds only the frame and the context block:
@@ -304,6 +305,36 @@ impl Handlers for WasmHandlers {
     }
 }
 
+/// After a stop, each thread's EIP and ESP and the words on its stack that
+/// follow a call (`call rel32`, or `call r/m32` of 2, 3, 6 or 7 bytes): its
+/// likely return addresses, innermost first, the stop's call chain.
+fn print_threads(web: &WebMachine) {
+    let mem = web.runtime().memory();
+    let byte = |a: u32| mem.u8(a).ok();
+    let after_call = |ret: u32| {
+        byte(ret.wrapping_sub(5)) == Some(0xe8)
+            || [2u32, 3, 6, 7].iter().any(|&k| {
+                byte(ret.wrapping_sub(k)) == Some(0xff)
+                    && byte(ret.wrapping_sub(k - 1)).is_some_and(|m| (m >> 3) & 7 == 2)
+            })
+    };
+    for t in web.machine().threads() {
+        let rets: Vec<String> = (0..512u32)
+            .filter_map(|i| mem.u32(t.cpu.esp.wrapping_add(i * 4)).ok())
+            .filter(|&w| w >= 0x1_0000 && after_call(w))
+            .take(16)
+            .map(|w| format!("{w:#x}"))
+            .collect();
+        eprintln!(
+            "  thread {}: eip {:#010x} esp {:#010x}; return addresses on its stack: {}",
+            t.id,
+            t.cpu.eip,
+            t.cpu.esp,
+            rets.join(" ")
+        );
+    }
+}
+
 #[test]
 #[ignore = "boots the retail image through wasmi; needs H2_ISO"]
 fn retail_boot() {
@@ -407,6 +438,9 @@ fn retail_boot() {
     );
     if let Some((owner, start)) = w.first_stub {
         eprintln!("  first stubbed owner entered: {owner:#010x} at {start:#010x}");
+    }
+    if report.outcome == StepOutcome::Stopped {
+        print_threads(&web);
     }
     let mut by: Vec<(u64, &str)> = w.store.data().imports.iter().zip(&abi::IMPORTS).map(|(&n, i)| (n, i.name)).collect();
     by.sort_by(|a, b| b.cmp(a));
