@@ -140,7 +140,7 @@ impl WeaponHost for Fake {
         f.set_word(triggers::WORD_LINK, self.test_word);
         self.test_ok
     }
-    async fn inputs(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32) {
+    async fn inputs(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32, _: u32) {
         self.calls.push("inputs".into());
         f.set(triggers::OUT_FIRST, 1);
     }

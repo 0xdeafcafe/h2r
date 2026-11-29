@@ -14,9 +14,12 @@
 //! | `105e80` | stack: weapon | `al` |
 //! | `10d4e0` | `edx` weapon | none |
 //! | `102540` | stack: weapon, barrel, deferred | `al` |
+//! | `1027b0` | `eax` trigger, `ecx` weapon; stack: three byte pointers | none |
+//! | `102100` | `eax` barrel; stack: weapon, two byte pointers | `al` |
+//! | `fdd50` | stack: weapon, magazine | `al` |
 
 use super::*;
-use sim_objects::weapon_fire::{detach, fire as fire_kernel, ready, start};
+use sim_objects::weapon_fire::{detach, fire as fire_kernel, gate, inputs, magazine, ready, start};
 
 /// `102f70 (eax: weapon, ecx: barrel)`. No caller reads `eax`.
 pub async fn weapon_stop(cx: Cx) -> EntryResult {
@@ -104,4 +107,31 @@ pub async fn weapon_start(cx: Cx) -> EntryResult {
     let mut rt = Rt::new(&cx, e.esp.wrapping_sub(start::FRAME));
     let ok = start::start(&mut rt, e.esp, weapon, barrel, deferred).await;
     Ok(Ret::new(u32::from(ok), 12))
+}
+
+/// `1027b0 (eax: trigger, ecx: weapon; stack: first, second, third)`; `ret 0c`. `eax` is a leftover no caller reads.
+pub async fn weapon_inputs(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let out = [cx.arg(0)?, cx.arg(1)?, cx.arg(2)?];
+    let mut rt = Rt::new(&cx, e.esp);
+    inputs::inputs(&mut rt, e.eax, e.ecx, out);
+    Ok(Ret::new(e.eax, 12))
+}
+
+/// `102100 (eax: barrel; stack: weapon, first, second) -> al`; `ret 0c`.
+pub async fn barrel_gate(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (weapon, first, second) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?);
+    let mut rt = Rt::new(&cx, e.esp);
+    let al = gate::gate(&mut rt, e.eax, weapon, first, second);
+    Ok(Ret::new(u32::from(al), 12))
+}
+
+/// `fdd50 (stack: weapon, magazine) -> al`; `ret 8`.
+pub async fn magazine_tick(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (weapon, slot) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(magazine::FRAME));
+    let al = magazine::tick(&mut rt, e.esp, weapon, slot).await;
+    Ok(Ret::new(u32::from(al), 8))
 }

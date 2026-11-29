@@ -28,6 +28,7 @@
 //! | `100b80` | `eax` index; stack: object, amount | `al` taken |
 //! | `103a90`, `103b10`, `103b70`, `103bd0`, `105740`, `105800`, `105840` | the state callees (`states_entries`) | |
 //! | `102d60`, `102e10`, `102f10`, `103dd0`, `104030`, `103c40`, `1023d0` | the trigger and barrel callees (`trigger_entries`) | |
+//! | `1027b0`, `102100`, `fdd50` | the input, gate and magazine tick callees (`callee_entries`) | |
 //! | `102f70`, `106280`, `1061c0`, `105fa0`, `103ce0`, `103e60`, `103f60` | the holder, fire and counter callees (`callee_entries`) | |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
@@ -39,7 +40,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::weapon_fire::effects::{self, StartArgs};
-use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, slot as slot_kernel, eye as eye_kernel, leaves, origin, owner as owner_kernel, ready, shots, spread, start, state, states, support, triggers};
+use sim_objects::weapon_fire::{addr, aim_source, ammo, barrel as barrel_kernel, slot as slot_kernel, eye as eye_kernel, leaves, magazine, origin, owner as owner_kernel, ready, shots, spread, start, state, states, support, triggers};
 
 use crate::sim_damage_appliers::callees::Rt;
 
@@ -47,7 +48,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 44] = [
+pub const REPLACED: [&points::Point; 47] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -92,6 +93,9 @@ pub const REPLACED: [&points::Point; 44] = [
     &points::WEAPON_READY,
     &points::WEAPON_DETACHED,
     &points::WEAPON_START,
+    &points::WEAPON_INPUTS,
+    &points::WEAPON_BARREL_GATE,
+    &points::WEAPON_MAGAZINE_TICK,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -159,6 +163,8 @@ pub const GUEST_CALLS: &[u32] = &[
     start::START_LOCATION_TEST,
     start::START_FEEDBACK,
     start::START_SLOT,
+    magazine::MARK,
+    magazine::FINISH,
 ];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.
@@ -411,6 +417,9 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_READY, LABEL, boxed!(weapon_ready)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_DETACHED, LABEL, boxed!(weapon_detached)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_START, LABEL, boxed!(weapon_start)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_INPUTS, LABEL, boxed!(weapon_inputs)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_BARREL_GATE, LABEL, boxed!(barrel_gate)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_MAGAZINE_TICK, LABEL, boxed!(magazine_tick)).replaces_guest();
 }
 
 #[cfg(test)]

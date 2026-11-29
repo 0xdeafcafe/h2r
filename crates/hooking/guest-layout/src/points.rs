@@ -2705,6 +2705,12 @@ points! { ALL;
     WEAPON_DETACHED @ 0x0010_d4e0: [fn(weapon: edx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
     /// Whether a barrel may start (flags, state, magazine rounds, the location test); a started magazine installs slot selector 5.
     WEAPON_START @ 0x0010_2540: [fn(weapon: stack 0, barrel: stack 1, deferred: stack 2) -> al ret 12], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// The trigger input state machine: the held and last inputs, the edge and hold counters set the three bytes (first, second, third).
+    WEAPON_INPUTS @ 0x0010_27b0: [fn(weapon: ecx, trigger: eax, first: stack 0, second: stack 1, third: stack 2) ret 12], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Whether a barrel may go on this tick (period, cooling, the twin barrel, the block's counter and limits); sets two bytes.
+    WEAPON_BARREL_GATE @ 0x0010_2100: [fn(barrel: eax, weapon: stack 0, first: stack 1, second: stack 2) -> al ret 12], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// One magazine slot's tick: the reload, the countdowns and the state's writer; `al` whether anything changed.
+    WEAPON_MAGAZINE_TICK @ 0x000f_dd50: [fn(weapon: stack 0, magazine: stack 1) -> al ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).

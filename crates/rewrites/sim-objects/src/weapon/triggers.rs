@@ -299,7 +299,7 @@ impl<H: WeaponHost> Tr<'_, H> {
     /// `fe996..feb7d`: the owner's two shots.
     async fn idle_shots(&mut self) {
         let t = *self.t;
-        self.host.inputs(self.body, self.frame, self.object).await;
+        self.host.inputs(self.body, self.frame, self.object, self.i).await;
         if self.frame.get(OUT_FIRST) != 0 {
             self.or_bits(8);
             match t.arm as i32 as u32 {
