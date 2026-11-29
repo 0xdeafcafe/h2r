@@ -42,6 +42,8 @@ mod straight;
 mod bsp_switch;
 #[path = "sim_collision_differential/sphere.rs"]
 mod sphere;
+#[path = "sim_collision_differential/thunks.rs"]
+mod thunks;
 
 use sim_collision::{CollisionWorld, layout};
 

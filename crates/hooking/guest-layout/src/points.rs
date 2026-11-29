@@ -2061,6 +2061,31 @@ points! { ALL;
     /// (`0x1c2690`), objects find their locations again (`0xb6bb0`).
     /// `BSP_SWITCH` calls it last (`0x11c345`).
     STRUCTURE_BSP_ACTIVATE @ 0x0013_7d40: [fn() ret 0], Optional; "docs/editor/realtime-edits.md";
+    /// Routes on the object's state word (`+0x134` of the datum the handle
+    /// in EAX names): zero tail-jumps to `0x28fc50`, one calls `0x295210`
+    /// with the handle in EBX, anything else returns.
+    OBJECT_STATE_THUNK_A @ 0x0021_1600: [fn(object: eax, arg: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// As [`OBJECT_STATE_THUNK_A`] with the handle in EDX: zero calls `0x28fd00`
+    /// (ESI the handle), one tail-jumps to `0x2952e0`.
+    OBJECT_STATE_THUNK_B @ 0x0021_1640: [fn(object: edx) ret 0], Optional; "docs/engine/collision-queries.md";
+    /// The handle in ECX: a zero state calls `0x290190` (ESI the argument).
+    OBJECT_STATE_THUNK_C @ 0x0021_1680: [fn(object: ecx, arg: stack 0) ret 4], Optional; "docs/engine/collision-queries.md";
+    /// The handle in ECX: a zero state calls `0x28fe50` with it.
+    OBJECT_STATE_THUNK_D @ 0x0021_16c0: [fn(object: ecx, arg: stack 0) ret 8], Optional; "docs/engine/collision-queries.md";
+    /// Validates the variant in EAX (`0x2161d0`), then re-checks a stack copy
+    /// (`0x19d650`); skipped when EDX is `-1`.
+    VARIANT_CHECK @ 0x0021_2bc0: [fn(variant: eax, index: edx) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Copies the variant in EAX to the stack, `0x19d650`, then `0x216240`
+    /// stores it; skipped when the index is `-1`.
+    VARIANT_SAVE @ 0x0021_2ec0: [fn(variant: eax, index: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// `0x19d650` then `0x2173d0` over the variant in EAX; skipped when ECX
+    /// is `-1`.
+    VARIANT_LOAD @ 0x0021_2f10: [fn(variant: eax, index: ecx, arg: stack 0) -> al ret 4], Optional; "docs/engine/collision-queries.md";
+    /// Closes the handle at `0x470024` (`0x2d67c7`) and resets it to `-1`;
+    /// AL is 1 when the close returned zero.
+    HANDLE_CLOSE @ 0x0021_3380: [fn(arg: eax) -> al ret 0], Optional; "docs/engine/collision-queries.md";
+    /// Clears the flag bytes of a record.
+    RECORD_FLAGS_CLEAR @ 0x0021_35c0: [fn(record: eax) ret 0], Optional; "docs/engine/collision-queries.md";
     /// HaloScript `cinematic_start`.
     CINEMATIC_START @ 0x002a_9740: [opaque], Optional; "docs/runtime/level-boot.md";
     /// HaloScript `cinematic_stop`.

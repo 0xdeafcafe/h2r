@@ -550,6 +550,7 @@ fn install_collision(b: &mut Builder) {
         .implement(&points::BSP_SWITCH, COLLISION, bsp_switch)
         .optional()
         .replaces_guest();
+    install_thunks(b);
     for (point, entry, body) in COLLISION_ENTRIES {
         let hook = b.raw()
             .implement(point, COLLISION, move |cpu, ctx, addr| {
@@ -602,6 +603,48 @@ fn bsp_switch(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAb
         "BSP_SWITCH",
         move |cpu, ctx, site| bsp_switch(cpu, ctx, site),
     )
+}
+
+/// The small family bodies of `sim_collision::clusters::abi::thunks`: each a
+/// register-exact replay with its guest calls as runner continuations.
+fn install_thunks(b: &mut Builder) {
+    use sim_collision::clusters::abi::thunks as t;
+    for (target, name) in [
+        (0x0028_fc50, "object-state-zero-a"),
+        (0x0029_5210, "object-state-one-a"),
+        (0x0028_fd00, "object-state-zero-b"),
+        (0x0029_52e0, "object-state-one-b"),
+        (0x0029_0190, "object-state-zero-c"),
+        (0x0028_fe50, "object-state-zero-d"),
+        (0x0021_61d0, "variant-validate"),
+        (0x0019_d650, "variant-recheck"),
+        (0x0021_6240, "variant-store"),
+        (0x0021_73d0, "variant-load-store"),
+        (0x002d_67c7, "handle-close"),
+    ] {
+        b.calls_guest_at(target, name);
+    }
+    macro_rules! thunk {
+        ($point:ident, $module:ident, $name:literal) => {{
+            fn body(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
+                let transfer = {
+                    let mut mem = ctx.memory();
+                    t::$module::run(cpu, &mut mem, pc)?
+                };
+                crate::port_callout::finish(cpu, ctx, transfer, t::$module::SITES, $name, |cpu, ctx, site| body(cpu, ctx, site))
+            }
+            b.raw().implement(&points::$point, COLLISION, body).optional().replaces_guest();
+        }};
+    }
+    thunk!(OBJECT_STATE_THUNK_A, object_a, "OBJECT_STATE_THUNK_A");
+    thunk!(OBJECT_STATE_THUNK_B, object_b, "OBJECT_STATE_THUNK_B");
+    thunk!(OBJECT_STATE_THUNK_C, object_c, "OBJECT_STATE_THUNK_C");
+    thunk!(OBJECT_STATE_THUNK_D, object_d, "OBJECT_STATE_THUNK_D");
+    thunk!(VARIANT_CHECK, variant_check, "VARIANT_CHECK");
+    thunk!(VARIANT_SAVE, variant_save, "VARIANT_SAVE");
+    thunk!(VARIANT_LOAD, variant_load, "VARIANT_LOAD");
+    thunk!(HANDLE_CLOSE, handle_close, "HANDLE_CLOSE");
+    thunk!(RECORD_FLAGS_CLEAR, flag_clear, "RECORD_FLAGS_CLEAR");
 }
 
 /// Entry I, `0x301800`: the walk and every terminal's callbacks in Rust
