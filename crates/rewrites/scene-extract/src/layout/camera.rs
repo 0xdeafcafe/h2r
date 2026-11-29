@@ -46,10 +46,32 @@ pub fn read(mem: &dyn GuestRead, addr: u32) -> Option<RenderCamera> {
     cam.is_usable().then_some(cam)
 }
 
+/// The view's fog block, the render context's `+0x14c` (research
+/// point): what the view setup's `0x00025a10` makes `c[12..17]` from
+/// with this record's position and forward ([`frame_scene::ViewFog`]).
+pub const VIEW_FOG: u32 = 0x0048_574c;
+
+/// The view's fog block words; `None` when one does not read.
+pub fn view_fog(mem: &dyn GuestRead) -> Option<frame_scene::ViewFog> {
+    frame_scene::ViewFog::read(|o| mem.read_f32(VIEW_FOG + o))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{Mem, camera_record};
+
+    #[test]
+    fn the_view_fog_reads_from_the_context_block() {
+        let mut m = Mem::default();
+        for o in frame_scene::ViewFog::OFFSETS {
+            m.f(VIEW_FOG + o, o as f32);
+        }
+        let fog = view_fog(&m).unwrap();
+        assert_eq!((fog.near, fog.far), ([44.0, 48.0], [68.0, 72.0]));
+        m.0.remove(&(VIEW_FOG + 0x110));
+        assert_eq!(view_fog(&m), None);
+    }
 
     #[test]
     fn the_record_reads_and_bad_records_do_not() {

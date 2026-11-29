@@ -192,6 +192,9 @@ pub struct View {
     pub effects: Effects,
     /// The view's layer 16 (slice 5).
     pub fog: Option<FogState>,
+    /// The fog block words its `c[12..17]` are made from
+    /// ([`crate::ViewFog`]); read for a game view.
+    pub view_fog: Option<crate::ViewFog>,
     /// The view's layer 6.
     pub water: Option<WaterState>,
     /// The teardown's indexed quad mesh in the current vertex stream.

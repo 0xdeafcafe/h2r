@@ -350,7 +350,7 @@ and these constants (hardware numbering, D3D register + 96):
 | `c[0..3]` | view-projection rows (`dph` with `v0`) | per view, in one block upload | the device's values at the pass |
 | `c[5].w`, `c[6]` | the scale that packs a unit vector into a colour (S: `0.5`, `n·s + s`); a world-space vector (dotted with the tangent frame into `oD0`) | per view | the device's values |
 | `c[10]`, `c[11]` | the viewport scale and offset (`oPos` fix-up) | per view | the device's values |
-| `c[12..17]` | six registers in one block | `0x00025c70` | the device's values |
+| `c[12..17]` | the fog ramps: near (`c[12]`) and far (`c[16]`) view-depth ramps, a plane and copied fog words, from the view's fog block (`0x0048574c`) and the camera | per view, `0x00025a10` (upload `0x00025c75`) | `frame_scene::ViewFog::constants` with the camera as drawn (`frame_graph::view_inputs`); the registers are in [native-decals-research.md](native-decals-research.md#geometry-and-programs) |
 | `c[18..20]` | stage 0..2 texture-coordinate scale (xy) and offset (zw) | the instance (`0x00018e80`) | `tags::material`'s instance constants |
 | `c[50..52]` | model transform rows | `0x0004d830` from the render record's matrix, skipped for clusters (`[record+8] == -1`) | identity for clusters; for a placement (rigid program) its rows per draw, `world::model_rows` |
 | `c[170..172]` | position and texcoord decompression (scale, offset) | `0x0001cdd0`; `0x0004d7c0` passes no compression for the BSP (record `+4` is `-1`), so the default upload (`0x0001cf29`, scale 1, offset 0) | `c[170]` all 1, `c[171]` 0, `c[172]` `(1, 1, 0, 0)`: BSP vertices are uncompressed |
@@ -361,7 +361,7 @@ and these constants (hardware numbering, D3D register + 96):
 - `c[5].w` is 0.5, and `c[10]` and `c[11]` hold the guest viewport (x, y, z).
 - The clip range is the game's `[near / far, 1] · zs`.
 
-The other registers and components (`c[4]`, `c[5].xyz`, `c[6]`, `c[7..9]`, the `w` of `c[10]` and `c[11]`, and the block at `c[12..17]`) are not known well enough to synthesise and are not given (`program::CAMERA_GIVEN`). The editor loads the layers with that mask (`layers_load::load_with`). A pass whose vertex program reads a component outside it, by any lane of a swizzle or by a relative read based in the block, is refused and named with the register (`program::ungiven_view_read`), never drawn with zeros.
+The other registers and components (`c[4]`, `c[5].xyz`, `c[6]`, `c[7..9]`, the `w` of `c[10]` and `c[11]`) are not known well enough to synthesise and are not given (`program::CAMERA_GIVEN`). The fog ramps at `c[12..17]` need a view's fog block, which a camera alone does not have: a game view gives them (`program::GAME_VIEW_GIVEN`), the editor does not. The editor loads the layers with that mask (`layers_load::load_with`). A pass whose vertex program reads a component outside it, by any lane of a swizzle or by a relative read based in the block, is refused and named with the register (`program::ungiven_view_read`), never drawn with zeros.
 
 **Where `v5` and `v6` come from** depends on the render record (`0x004ba138 + 0x20·i`). `0x0002cbf0` packs its `+0xc` as bits 0..3 an argument, 4..8 an index into the `0x24`-byte table at `0x004c152c` (`0x1f` none), 9..17 the cluster index, 18..28 a placement index. Record `+0` bit 12 says which (the structure draw's choice at `0x0004d18b`). The cluster records (`0x00133390`) pass `-1` for the placement, so bits 18..28 are `0x7ff`. The structure draw's layer-3 part (`0x0004d285`..`0x0004d420`) then reads:
 

@@ -26,7 +26,9 @@ pub mod pace;
 pub mod overlay;
 pub mod scene;
 pub mod summary;
+pub mod view_fog;
 pub mod view_slot;
+pub use view_fog::ViewFog;
 pub use view_slot::ViewSlot;
 
 // The render camera and the carried part are shared with the guest's
