@@ -173,6 +173,8 @@ fn healing_is_held_at_one_and_clears_the_byte() {
     h.f32s.insert(body::HEAL_B, 0.5);
     h.f32s.insert(body::HEAL_A, 0.1);
     h.u8s.insert(body::CLEAR_B, 9);
+    // Not a unit type (bits 0 and 1), which retail also calls `ca0b0` for.
+    h.u8s.insert(body::KIND, 5);
     assert_eq!(block_on(report(&mut h, &ReportTuning::RETAIL, OBJECT)), 0xf1f1);
     assert_eq!(h.f32s[&body::HEAL_B], 1.0);
     assert!((h.f32s[&body::HEAL_A] - 0.85).abs() < 1e-6);
