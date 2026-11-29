@@ -166,7 +166,6 @@ const PLAYER_BITS: u32 = 0x0064_0800;
 const PLAYER_DATA: u32 = 0x0064_1000;
 
 fn builtin(g: &mut FakeGuest, evaluate: u32, arguments: &[Cell]) -> Cell {
-    let body = builtins::lookup(evaluate).expect("a Rust body");
     let call = EngineCall {
         index: 0,
         name: None,
@@ -176,7 +175,7 @@ fn builtin(g: &mut FakeGuest, evaluate: u32, arguments: &[Cell]) -> Cell {
         arguments,
         thread: 0,
     };
-    body(g, &call).expect("no fault")
+    builtins::run(g, &call).expect("a Rust body").expect("no fault")
 }
 
 #[test]

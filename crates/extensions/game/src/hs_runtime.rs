@@ -23,6 +23,13 @@ impl hooks::Feature for HsRuntime {
         b.calls_guest_slice(engine::hs_runtime::GUEST_CALLS);
         let text = b.guest_alloc(TEXT_BYTES, runtime::guest::Permissions::RW)?;
         engine::hs_runtime::set_text_region(text, TEXT_BYTES);
+        // A builtin with a Rust body never reaches its lifted evaluator: the
+        // adapter answers it in the segment, with no fallback and no
+        // comparison. The lift may leave those evaluators out
+        // (docs/lifter/lift-pruning.md, "The replaced list").
+        for (evaluator, name) in engine::hs_runtime::rust_evaluators() {
+            b.replaces_guest_at(evaluator, name);
+        }
         b.raw().implement_async(&points::HS_NEW_MAP, "initialise the script VM", |cx| {
             Box::pin(async move {
                 engine::hs_runtime::initialize(&cx, RESERVE).await?;

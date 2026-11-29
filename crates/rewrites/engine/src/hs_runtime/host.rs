@@ -1,0 +1,394 @@
+//! The guest's side of `sim_script::natives`: the area host traits over
+//! guest memory, with the retail offsets each body's evaluator uses
+//! (docs/engine/hs_vm.md, "Builtins in Rust"). A store that gets a typed
+//! API takes its methods from here, one trait at a time; the bodies do not
+//! change.
+//!
+//! Every method names the guest field it reads or writes in its comment.
+//! A fault is kept whole and answered as `sim_script::natives::Fault`;
+//! [`super::builtins::run`] hands the memory fault back to the segment.
+use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS};
+use guest_layout::datum::DatumArray;
+use guest_layout::memory::{GuestMemory, MemFault};
+use sim_script::natives::{
+    Fault, HostResult, NONE, ai::AiHost, camera::CameraHost, cinematic::CinematicHost, game::GameHost,
+    object::{ObjectHost, Vitality}, sound::SoundHost, unit::{ActionWord, UnitHost},
+};
+
+/// The time globals (`[[0x00510c54] + 8]` the tick, `+4` the tick length).
+const TIME: u32 = 0x0051_0c54;
+/// The cinematic block, the camera clock, the flashlight record.
+const CINEMATIC: u32 = 0x0051_0c50;
+const CAMERA_CLOCK: u32 = 0x0051_0c6c;
+const FLASHLIGHT: u32 = 0x0051_07e8;
+/// The structure BSP index word.
+const BSP_INDEX: u32 = 0x0046_86c4;
+/// The save request words and the revert request bytes.
+const SAVE_LEVEL: u32 = 0x0047_01ec;
+const SAVE_PROGRESS: u32 = 0x0047_01f0;
+const SAVE_TICK: u32 = 0x0047_01f4;
+const SAVE_STATE: u32 = 0x0047_01f8;
+const SAVING: u32 = 0x0054_7f70;
+const REVERT_BYTES: [u32; 3] = [0x0054_7f6f, 0x0054_7f75, 0x0054_7f74];
+const REVERTED_TICK: u32 = 0x004e_6090;
+/// The objectives block pointer.
+const OBJECTIVES: u32 = 0x0050_2248;
+/// The device-group pool.
+const DEVICE_GROUPS: u32 = 0x004e_0328;
+/// The player action-test block and the player-control block.
+const ACTION_BLOCK: u32 = 0x004e_d284;
+const PLAYER_CONTROL: u32 = 0x004e_8c20;
+/// The HUD globals, the AI globals, the sound globals.
+const HUD: u32 = 0x0051_e9c0;
+const AI_GLOBALS: u32 = 0x004f_55d0;
+const SOUND_GLOBALS: u32 = 0x004e_d288;
+/// The texture camera's block and enable byte, the camera settings and the
+/// bloom override pointers.
+const TEXTURE_CAMERA: u32 = 0x004b_9970;
+const TEXTURE_CAMERA_BYTES: usize = 0x30;
+const TEXTURE_CAMERA_ENABLE: u32 = 0x0050_93fc;
+const CAMERA_SETTINGS: u32 = 0x0050_93e0;
+const BLOOM_OVERRIDE: u32 = 0x0050_93e4;
+
+/// Game globals fields.
+const GAME_MODE: u32 = 8;
+const GAME_DIFFICULTY: u32 = 0x132;
+const GAME_COOPERATIVE: u32 = 0x134;
+const GAME_PLAYTEST: u32 = 0x130;
+const GAME_TIME_GATE: u32 = 0x1120;
+const GAME_PVS_ENABLE: u32 = 0x11fa;
+const GAME_PVS_OBJECT: u32 = 0x11fc;
+
+/// Object body fields.
+const BODY_PARENT: u32 = 0x14;
+const BODY_FLAGS: u32 = 4;
+const BODY_PHANTOM: u32 = 0xc1;
+const BODY_SHIELD_MAX: u32 = 0xe8;
+const BODY_HEALTH: u32 = 0xec;
+const BODY_SHIELD: u32 = 0xf0;
+const BODY_STUN: u32 = 0x104;
+const BODY_DEPLETED: u32 = 0x10a;
+const BODY_CANNOT_DIE: u32 = 0x10b;
+const BODY_DEVICE_POSITION: u32 = 0x140;
+const BODY_UNIT_SEAT: u32 = 0x1fc;
+/// `flags` bit: deleted when deactivated.
+const DELETED_WHEN_DEACTIVATED: u32 = 0x2_0000;
+
+/// A chain longer than the list pool could hold is a cycle.
+const CHAIN_LIMIT: usize = 1 << 16;
+
+/// Guest memory as the host of the ported builtins.
+pub struct GuestHost<'a> {
+    m: &'a mut dyn GuestMemory,
+    /// The first memory fault, whole.
+    pub fault: Option<MemFault>,
+}
+
+impl<'a> GuestHost<'a> {
+    pub fn new(m: &'a mut dyn GuestMemory) -> Self {
+        Self { m, fault: None }
+    }
+
+    fn fail(&mut self, e: MemFault) -> Fault {
+        let fault = Fault { at: e.addr, write: e.write };
+        self.fault.get_or_insert(e);
+        fault
+    }
+
+    /// Run a memory access, keeping its fault.
+    fn at<T>(&mut self, f: impl FnOnce(&mut dyn GuestMemory) -> Result<T, MemFault>) -> HostResult<T> {
+        f(&mut *self.m).map_err(|e| self.fail(e))
+    }
+}
+
+/// The body of the object a handle's index names, with no salt or bound
+/// check (the evaluators that skip `0x000badc0`).
+pub(super) fn unchecked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+    m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))
+}
+
+/// `0x000badc0(handle, -1)`: the object's body, or 0.
+fn checked_body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+    if handle == NONE {
+        return Ok(0);
+    }
+    let array = m.u32(OBJECTS)?;
+    let index = handle & 0xffff;
+    if index as i32 >= m.i32(array.wrapping_add(0x38))? {
+        return Ok(0);
+    }
+    let at = m.u32(array.wrapping_add(0x24))?.wrapping_mul(index).wrapping_add(m.u32(array.wrapping_add(0x44))?);
+    let salt = m.u16(at)?;
+    if salt == 0 || i32::from(salt as i16) != (handle as i32) >> 16 {
+        return Ok(0);
+    }
+    m.u32(at.wrapping_add(8))
+}
+
+/// A vitality read: no object, the depleted flag (bit 2 of the byte at
+/// `+0x10a`), or the float at `field`.
+fn vitality(m: &dyn GuestMemory, handle: u32, field: u32) -> Result<Vitality, MemFault> {
+    let body = checked_body(m, handle)?;
+    if body == 0 {
+        return Ok(Vitality::NoObject);
+    }
+    if m.u8(body.wrapping_add(BODY_DEPLETED))? >> 2 & 1 != 0 {
+        return Ok(Vitality::Depleted);
+    }
+    Ok(Vitality::Value(m.u32(body.wrapping_add(field))?))
+}
+
+/// A pointer-held record: the word at `global`, then the field.
+fn record(m: &dyn GuestMemory, global: u32, field: u32) -> Result<u32, MemFault> {
+    Ok(m.u32(global)?.wrapping_add(field))
+}
+
+impl GameHost for GuestHost<'_> {
+    /// Game globals `+8`.
+    fn game_mode(&mut self) -> HostResult<u32> {
+        self.at(|m| m.u32(record(m, GAME_GLOBALS, GAME_MODE)?))
+    }
+    /// Game globals `+0x132`.
+    fn difficulty(&mut self) -> HostResult<u16> {
+        self.at(|m| m.u16(record(m, GAME_GLOBALS, GAME_DIFFICULTY)?))
+    }
+    /// Game globals `+0x134`.
+    fn cooperative(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(record(m, GAME_GLOBALS, GAME_COOPERATIVE)?))
+    }
+    /// Game globals `+0x130`.
+    fn playtest(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(record(m, GAME_GLOBALS, GAME_PLAYTEST)?))
+    }
+    fn bsp_index(&mut self) -> HostResult<u16> {
+        self.at(|m| m.u16(BSP_INDEX))
+    }
+    /// `[[0x00510c54] + 8]`.
+    fn game_time(&mut self) -> HostResult<i32> {
+        self.at(|m| m.i32(record(m, TIME, 8)?))
+    }
+    /// The globals pointer is not null and its `+0x1120` byte is set.
+    fn time_gate(&mut self) -> HostResult<bool> {
+        self.at(|m| {
+            let game = m.u32(GAME_GLOBALS)?;
+            Ok(game != 0 && m.u8(game.wrapping_add(GAME_TIME_GATE))? != 0)
+        })
+    }
+    fn request_revert(&mut self) -> HostResult<()> {
+        self.at(|m| REVERT_BYTES.iter().try_for_each(|&at| m.set_u8(at, 1)))
+    }
+    fn flashlights_allowed(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(m.u32(FLASHLIGHT)?))
+    }
+    fn set_flashlights_allowed(&mut self, allowed: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(m.u32(FLASHLIGHT)?, allowed))
+    }
+    fn set_flashlight_stamp(&mut self, tick: i32) -> HostResult<()> {
+        self.at(|m| m.set_i32(record(m, FLASHLIGHT, 4)?, tick))
+    }
+    fn save_level(&mut self) -> HostResult<i32> {
+        self.at(|m| m.i32(SAVE_LEVEL))
+    }
+    fn start_save(&mut self, level: i32, tick: i32) -> HostResult<()> {
+        self.at(|m| {
+            m.set_i32(SAVE_LEVEL, level)?;
+            m.set_u32(SAVE_PROGRESS, 0)?;
+            m.set_i32(SAVE_TICK, tick)?;
+            m.set_u16(SAVE_STATE, 0)
+        })
+    }
+    fn cancel_save(&mut self) -> HostResult<()> {
+        self.at(|m| m.set_u32(SAVE_LEVEL, 0))
+    }
+    fn saving_byte(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(SAVING))
+    }
+    fn reverted_tick(&mut self) -> HostResult<i32> {
+        self.at(|m| m.i32(REVERTED_TICK))
+    }
+    fn clear_objectives(&mut self) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(OBJECTIVES)?;
+            (0..5).try_for_each(|i| m.set_u32(block.wrapping_add(i * 4), 0))
+        })
+    }
+    fn finish_objectives(&mut self, count: usize) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(OBJECTIVES)?;
+            (0..count as u32).try_for_each(|i| m.set_u32(block.wrapping_add(i * 4), 2))
+        })
+    }
+}
+
+impl ObjectHost for GuestHost<'_> {
+    /// The list's node chain from its record's `+8`, each node's object
+    /// (`+4`) and next (`+8`), up to the first none object.
+    fn list_objects(&mut self, list: u32) -> HostResult<Vec<u32>> {
+        self.at(|m| {
+            let mut node = m.u32(GuestEngine::list(m, list)?.wrapping_add(FIRST))?;
+            let nodes = DatumArray::at(m.u32(NODES)?);
+            let mut objects = Vec::new();
+            while node != NONE && objects.len() < CHAIN_LIMIT {
+                let at = nodes.element_addr(&*m, (node & 0xffff) as i32)?;
+                let object = m.u32(at.wrapping_add(NODE_OBJECT))?;
+                objects.push(object);
+                if object == NONE {
+                    break;
+                }
+                node = m.u32(at.wrapping_add(NODE_NEXT))?;
+            }
+            Ok(objects)
+        })
+    }
+    /// The list record's count word (`+6`).
+    fn list_count(&mut self, list: u32) -> HostResult<u16> {
+        self.at(|m| m.u16(GuestEngine::list(m, list)?.wrapping_add(COUNT)))
+    }
+    fn object_health(&mut self, object: u32) -> HostResult<Vitality> {
+        self.at(|m| vitality(m, object, BODY_HEALTH))
+    }
+    fn object_shield(&mut self, object: u32) -> HostResult<Vitality> {
+        self.at(|m| vitality(m, object, BODY_SHIELD))
+    }
+    fn device_position(&mut self, device: u32) -> HostResult<u32> {
+        self.at(|m| m.u32(unchecked_body(m, device)?.wrapping_add(BODY_DEVICE_POSITION)))
+    }
+    /// The group pool's data (`[[0x004e0328] + 0x44]`), 12 bytes a group,
+    /// the float at `+4`.
+    fn device_group_value(&mut self, group: u32) -> HostResult<u32> {
+        self.at(|m| {
+            let data = m.u32(record(m, DEVICE_GROUPS, 0x44)?)?;
+            m.u32(data.wrapping_add((group & 0xffff).wrapping_mul(12)).wrapping_add(4))
+        })
+    }
+    fn object_parent(&mut self, object: u32) -> HostResult<u32> {
+        self.at(|m| m.u32(unchecked_body(m, object)?.wrapping_add(BODY_PARENT)))
+    }
+    fn set_phantom_power(&mut self, object: u32, on: bool) -> HostResult<()> {
+        self.at(|m| {
+            let at = unchecked_body(m, object)?.wrapping_add(BODY_PHANTOM);
+            let byte = m.u8(at)?;
+            m.set_u8(at, if on { byte | 4 } else { byte & !4 })
+        })
+    }
+    fn set_cannot_die(&mut self, object: u32, on: bool) -> HostResult<()> {
+        self.at(|m| {
+            let at = unchecked_body(m, object)?.wrapping_add(BODY_CANNOT_DIE);
+            let byte = m.u8(at)?;
+            m.set_u8(at, if on { byte | 0x40 } else { byte & !0x40 })
+        })
+    }
+    fn set_deleted_when_deactivated(&mut self, object: u32) -> HostResult<()> {
+        self.at(|m| {
+            let at = unchecked_body(m, object)?.wrapping_add(BODY_FLAGS);
+            let flags = m.u32(at)?;
+            m.set_u32(at, flags | DELETED_WHEN_DEACTIVATED)
+        })
+    }
+    fn shield_maximum(&mut self, object: u32) -> HostResult<u32> {
+        self.at(|m| m.u32(unchecked_body(m, object)?.wrapping_add(BODY_SHIELD_MAX)))
+    }
+    fn set_shield(&mut self, object: u32, bits: u32) -> HostResult<()> {
+        self.at(|m| m.set_u32(unchecked_body(m, object)?.wrapping_add(BODY_SHIELD), bits))
+    }
+    fn set_shield_stun(&mut self, object: u32, ticks: u16) -> HostResult<()> {
+        self.at(|m| m.set_u16(unchecked_body(m, object)?.wrapping_add(BODY_STUN), ticks))
+    }
+}
+
+impl UnitHost for GuestHost<'_> {
+    fn unit_seat(&mut self, unit: u32) -> HostResult<u16> {
+        self.at(|m| m.u16(unchecked_body(m, unit)?.wrapping_add(BODY_UNIT_SEAT)))
+    }
+    fn action_word(&mut self, word: ActionWord) -> HostResult<u32> {
+        self.at(|m| m.u32(record(m, ACTION_BLOCK, action_offset(word))?))
+    }
+    fn set_action_word(&mut self, word: ActionWord, value: u32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, ACTION_BLOCK, action_offset(word))?, value))
+    }
+    fn set_input_disabled(&mut self, disabled: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, PLAYER_CONTROL, 6)?, disabled))
+    }
+    fn set_movement_disabled(&mut self, disabled: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, PLAYER_CONTROL, 7)?, disabled))
+    }
+    fn set_training_text_shown(&mut self, shown: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, HUD, 0x6c4)?, shown))
+    }
+    fn set_training_enabled(&mut self, enabled: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, HUD, 0x6c5)?, enabled))
+    }
+}
+
+fn action_offset(word: ActionWord) -> u32 {
+    match word {
+        ActionWord::Held => 4,
+        ActionWord::Asked => 8,
+        ActionWord::Latched => 0xc,
+        ActionWord::Camera => 0x10,
+    }
+}
+
+impl AiHost for GuestHost<'_> {
+    fn set_dialogue_enabled(&mut self, enabled: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, AI_GLOBALS, 0x20)?, enabled))
+    }
+}
+
+impl CameraHost for GuestHost<'_> {
+    fn camera_clock(&mut self) -> HostResult<i32> {
+        self.at(|m| m.i32(record(m, CAMERA_CLOCK, 0x14)?))
+    }
+    fn tick_seconds(&mut self) -> HostResult<u32> {
+        self.at(|m| m.u32(record(m, TIME, 4)?))
+    }
+    fn set_pvs_object(&mut self, object: u32) -> HostResult<()> {
+        self.at(|m| {
+            let game = m.u32(GAME_GLOBALS)?;
+            m.set_u32(game.wrapping_add(GAME_PVS_OBJECT), object)?;
+            m.set_u16(game.wrapping_add(GAME_PVS_ENABLE), 1)
+        })
+    }
+    fn clear_pvs(&mut self) -> HostResult<()> {
+        self.at(|m| m.set_u16(record(m, GAME_GLOBALS, GAME_PVS_ENABLE)?, 0))
+    }
+    fn texture_camera_off(&mut self) -> HostResult<()> {
+        self.at(|m| {
+            m.write(TEXTURE_CAMERA, &[0; TEXTURE_CAMERA_BYTES])?;
+            m.set_u32(TEXTURE_CAMERA, NONE)?;
+            m.set_u8(TEXTURE_CAMERA_ENABLE, 0)
+        })
+    }
+    fn has_camera_settings(&mut self) -> HostResult<bool> {
+        self.at(|m| Ok(m.u32(CAMERA_SETTINGS)? != 0))
+    }
+    fn set_far_clip(&mut self, bits: u32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, CAMERA_SETTINGS, 0x194)?, bits))
+    }
+    fn set_bloom_override(&mut self, enabled: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(m.u32(BLOOM_OVERRIDE)?, enabled))
+    }
+}
+
+impl CinematicHost for GuestHost<'_> {
+    fn set_skip(&mut self, skipping: bool) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, CINEMATIC, 6)?, u8::from(skipping)))
+    }
+    fn set_letterbox_immediate(&mut self, shown: u8, amount: u32) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(CINEMATIC)?;
+            m.set_u8(block.wrapping_add(4), shown)?;
+            m.set_u32(block, amount)
+        })
+    }
+    fn start_outro(&mut self) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, CINEMATIC, 0x22)?, 1))
+    }
+}
+
+impl SoundHost for GuestHost<'_> {
+    fn suppress_ambience_update_on_revert(&mut self) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, SOUND_GLOBALS, 0x241)?, 1))
+    }
+}

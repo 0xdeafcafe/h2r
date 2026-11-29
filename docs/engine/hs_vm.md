@@ -2,7 +2,8 @@
 
 Status: Partly built. The Rust VM runs the loaded map's scripts: threads,
 globals, scheduling, map initialisation and disposal are Rust. Engine
-builtins listed under [Builtins in Rust](#builtins-in-rust) run there; every
+builtins listed under [Builtins in Rust](#builtins-in-rust) run there (the
+ported ones in `sim_script::natives`, over the area host traits); every
 other one still runs its lifted evaluator through the guest adapter. The VM
 and each body are checked against the lifted guest by test-only
 differentials (see Validation). Campaign run parity and promotion are open.
@@ -294,24 +295,68 @@ and stay `UnsupportedCustom`.
 
 ### Builtins in Rust
 
-`GuestEngine::call` looks the call's evaluator address up in
-`hs_runtime::RUST_BUILTINS` (`hs_runtime/builtins.rs`). A hit runs the body
-over guest memory inside the segment: no parked pass, no mirror, no guest
-call. A miss parks and runs the lifted evaluator. A body answers the value
-the evaluator hands to its return cast, at the descriptor's return type, and
-the VM casts it as the guest does. Bodies read the sim's guest-memory
-tables directly (objects, object lists, players, game globals) and make
-their lists with the same routines as `object_list_new`. The key is the
-evaluator address, so builtins that share an evaluator (`object_get_health`
-and `unit_get_health`) share a body.
+`GuestEngine::call` runs `hs_runtime::builtins::run` on the call's evaluator
+address. A hit runs the body over guest memory inside the segment: no parked
+pass, no mirror, no guest call. A miss parks and runs the lifted evaluator.
+
+A body answers the value the evaluator hands to its return cast, at the
+descriptor's return type, and the VM casts it as the guest does. The key is
+the evaluator address, so builtins that share one (`object_get_health` and
+`unit_get_health`) share a body.
+
+Two kinds of body answer there:
+
+| Kind | Where | Reaches the world through |
+|---|---|---|
+| Ported | `sim_script::natives::{object, unit, ai, camera, cinematic, sound, game}`, one function per evaluator in a `SPECS` table | the area's host trait (`GameHost`, `ObjectHost`, ...), which `engine::hs_runtime::host::GuestHost` implements over guest memory |
+| Legacy | `hs_runtime/builtins.rs` `TABLE`, `hs_runtime/ai.rs` | guest pools directly |
+
+`sim-script` is guest-free, so a ported body names no address or offset but
+its evaluator's. Each host method names the retail field it stands for, and
+the guest offsets live in `host.rs`. A store that gets a typed API
+implements the trait in place of `GuestHost`; the bodies do not change. The
+traits are the shape those APIs are asked for.
+
+A host access that faults comes back whole as the memory fault, so a body
+never answers a default for a read the original would have faulted on.
+
+The evaluator's two read flavours are kept apart in `ObjectHost`: a
+checked read resolves the handle through the salt and the pool bound
+(`0x000badc0`: `object_get_health`, `object_get_shield`), an unchecked one
+takes the handle's index alone (`device_get_position`, `unit_in_vehicle`,
+every `object_set_*` below, `object_get_parent`, `device_group_get`).
+
+Ported evaluators (each read against `h2 disasm`):
+
+| Area | Evaluators | Builtins |
+|---|---|---|
+| `object` | `0x2a1010`, `0x2a1060` | `list_get`, `list_count` |
+| | `0x2a1a20`, `0x2a1a90` | `object_get_health`, `unit_get_health`, `object_get_shield`, `unit_get_shield` |
+| | `0x2a4850`, `0x2a4910` | `device_get_position`, `device_group_get` |
+| | `0x2a1bd0`, `0x2a1850`, `0x2a1f90`, `0x2a1e20` | `object_get_parent`, `object_set_phantom_power`, `object_cannot_die`, `object_set_deleted_when_deactivated` |
+| | `0x2a2580`, `0x2a2660` | `object_set_shield` (the fraction clamped to 0..1, a NaN kept, times the body's full shield), `object_set_shield_stun_infinite` |
+| `unit` | `0x2a3ce0` | `unit_in_vehicle` |
+| | `0x2a8ee0`, `0x2a8f30`, `0x2a8fc0` | `player_enable_input`, `player_disable_movement`, `player_camera_control` |
+| | `0x2a9020`..`0x2a9550` | the `player_action_test_*` family: reset, the held-bit tests, accept and cancel (which also ask), the look begins and end |
+| | `0x2aa7a0`, `0x2aa840` | `hud_show_training_text`, `hud_enable_training` |
+| `ai` | `0x2a4dc0` | `ai_dialogue_enable` |
+| `camera` | `0x2a8bd0` | `camera_time` (the clock times the tick length times 30, `fistp`, low short) |
+| | `0x2a8dc0`, `0x2a8e70`, `0x2a2f50` | `pvs_set_object`, `pvs_clear`, `texture_camera_off` |
+| | `0x2ab400`, `0x2ac620` | `cinematic_set_far_clip_distance`, `rasterizer_bloom_override` |
+| `cinematic` | `0x2a9780`, `0x2a97a0`, `0x2a9810`, `0x2ac3e0` | `cinematic_skip_start_internal`, `cinematic_skip_stop_internal`, `cinematic_show_letterbox_immediate`, `cinematic_outro_start` |
+| `sound` | `0x2ac9f0` | `sound_suppress_ambience_update_on_revert` |
+| `game` | `0x2a8d30`, `0x2a8d70` | `game_difficulty_get`, `game_difficulty_get_real` |
+| | `0x2a95c0`, `0x2a9a30`, `0x2a9a70` | `structure_bsp_index`, `game_is_cooperative`, `game_is_playtest` |
+| | `0x2a9a10`, `0x2a9aa0` | `game_revert`, `game_can_use_flashlights` |
+| | `0x2a9c30`, `0x2a9c90`, `0x2a9cd0`, `0x2ac3a0`, `0x2a9c70` | `game_save`, `game_save_no_timeout`, `game_save_immediate`, `game_save_cinematic_skip` (each taken only when the level word is below its level), `game_save_cancel` |
+| | `0x2a9d10`, `0x2a9d40` | `game_saving`, `game_reverted` |
+| | `0x2ab7a0`, `0x2ab810` | `objectives_clear`, `objectives_finish_up_to` |
+
+Legacy bodies (still over guest memory):
 
 | Evaluator | Builtins |
 |---|---|
 | `0x2a0d10` | `players` |
-| `0x2a1010`, `0x2a1060` | `list_get`, `list_count` |
-| `0x2a1a20`, `0x2a1a90` | `object_get_health`, `unit_get_health`, `object_get_shield`, `unit_get_shield` |
-| `0x2a4850`, `0x2a3ce0` | `device_get_position`, `unit_in_vehicle` |
-| `0x2a8d30`, `0x2a95c0`, `0x2a9a30` | `game_difficulty_get`, `structure_bsp_index`, `game_is_cooperative` |
 | `0x2a4e10` | `ai_get_object`, `ai_get_unit` (`hs_runtime/ai.rs`, `first_unit`) |
 | `0x2a5940`, `0x2a5ad0`, `0x2a5a10` | `ai_living_count`, `ai_nonswarm_count`, `ai_strength` (`0x00273f30`, `ai::counts`) |
 | `0x2a5b30` | `ai_actors` (`ai::object_list_from_ai`) |
@@ -320,10 +365,32 @@ and `unit_get_health`) share a body.
 | `0x2a0ec0`, `0x2a0f20` | `volume_test_objects`, `volume_test_objects_all` (`0x29f6c0` over `0x11c470`) |
 | `0x2a2820` | `objects_distance_to_object` (`0x29fad0` over the position `0xb9dd0`) |
 
+The evaluators with a Rust body are marked `replaces_guest` by the
+`hs-runtime` feature (`extensions/game/src/hs_runtime.rs`), so the lift may
+leave them out (docs/lifter/lift-pruning.md).
+
+What still runs lifted, by what it waits for:
+
+| Builtins | Callee they make | Waits for |
+|---|---|---|
+| `object_create*`, `object_destroy*`, `object_teleport`, `objects_attach`, `object_set_scale`, the `unit_` and `device_` writers | the object system's create, delete, attach and set calls | `sim-objects`' typed create and edit API |
+| `ai_*`, `cs_*` | actors, squads, orders, command scripts | `sim-ai` (`natives::ai` takes them as it lands) |
+| `sound_impulse_*`, `sound_looping_*`, `sound_class_*` | the sound system's starts | `sim-sound` entry points |
+| `cinematic_start`, `cinematic_stop` (`0x0013bff0`, `0x0013ca80`), `camera_*`, `fade_*`, `effect_*`, `damage_*` | the cinematic, camera and effect systems | their typed entry points |
+| `fade_out`, `player_effect_*`, `cinematic_screen_effect_*` | the screen-effect blocks | the render-side owner of those blocks |
+
+The console, debug-print and debug-draw builtins are not ported
+(docs/engine/lifted-to-rust-map.md, "HaloScript").
+
 `sim_bridge::sim_native::hs_differential::builtins` runs each body against
 its lifted evaluator on two copies of one populated world and compares the
 value at its width and every byte of the object, list, node, player and
-world pools.
+world pools, the blocks the ported bodies reach through pointer globals
+(seeded with a pattern so a store or a cleared bit shows), the game and AI
+globals blocks and the image globals the save, revert and texture-camera
+bodies write. Stateful builtins run in the order that takes and refuses each
+branch. `sim_script::natives` has its own unit tests over an in-memory host
+(`natives/tests.rs`).
 
 ## Host policies
 
@@ -400,7 +467,7 @@ Open items, in the order the game wiring needs them:
 3. Resolve the `+0x1120` gate, the category-4/command-script path
    (`ai_command_scripts_initialize` `0x00257d00`), and the console path
    `0x002093d0` in full.
-4. Move the remaining engine-facing builtins into `RUST_BUILTINS` one
+4. Move the remaining engine-facing builtins into `sim_script::natives` one
    family at a time, most-polled first (the static call counts over the
    campaign maps put the object-creation family and the `ai_`/`cs_`
    command families next), each with a case in the builtin differential.
