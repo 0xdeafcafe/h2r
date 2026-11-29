@@ -1206,3 +1206,229 @@ fn object_list_update_matches_lifted() {
     }
     assert_eq!(cases, 54);
 }
+
+/// Phase 20 and its callees (`0x1388a0`, `0x138960`, `0x123ed0`), lifted
+/// whole: the gates, both bytes, the flag's edges and the save gate.
+#[test]
+fn game_over_check_matches_lifted() {
+    use engine::tick_phases::game_over_check::*;
+    let Some(ram) = image_ram() else { return };
+    const E: u32 = 0x0060_0000;
+    const P: u32 = 0x0060_4000;
+    const T: u32 = 0x0060_5000;
+    let mut ram = ram;
+    put_u32(&mut ram, ENGINE, E);
+    put_u32(&mut ram, PLAYERS, P);
+    put_u32(&mut ram, TIME, T);
+    put(&mut ram, T + 2, &30u16.to_le_bytes());
+    put_u32(&mut ram, T + 4, (1.0f32 / 30.0).to_bits());
+    put_u32(&mut ram, T + 8, 5000);
+    let mut cases = 0;
+    for mode in [1u8, 4] {
+        for late in [0u8, 1] {
+            for held in [0u8, 1] {
+                for bytes in [[0u8, 0], [1, 0], [0, 1]] {
+                    for was in [0u8, 1] {
+                        for left in [0i32, 1, 7] {
+                            for gate in [[0u8, 0], [1, 1]] {
+                                for since in [4999u32, 5000 - 10_000, 5001] {
+                                    let why = format!(
+                                        "mode {mode} late {late} held {held} bytes {bytes:?} was {was} left {left} gate {gate:?} since {since}"
+                                    );
+                                    let mut mem = ram.clone();
+                                    put_u32(&mut mem, E + 8, 1);
+                                    put(&mut mem, E + 0xc, &[mode]);
+                                    put(&mut mem, E + 0x134, &[late]);
+                                    put(
+                                        &mut mem,
+                                        E + 0x132,
+                                        &(if held == 1 { 3u16 } else { 0 }).to_le_bytes(),
+                                    );
+                                    put(&mut mem, HELD, &[0]);
+                                    put(&mut mem, P + 4, &bytes);
+                                    put(&mut mem, E + 0x1121, &[was]);
+                                    put_u32(&mut mem, E + 0x1124, left as u32);
+                                    put(&mut mem, GATE_ON, &gate);
+                                    put_u32(&mut mem, GATE_SINCE, since);
+                                    put(&mut mem, GATE_COUNT, &4u16.to_le_bytes());
+                                    put(&mut mem, GATE_SLOT, &1u16.to_le_bytes());
+                                    case(ENTRY, &[], &[], &mem, &why);
+                                    cases += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 2 * 2 * 2 * 3 * 2 * 3 * 2 * 3);
+}
+
+/// Phase 19 and the fire `0x1df9c0`, the AI's notice stubbed.
+#[test]
+fn state_4f55ec_matches_lifted() {
+    use engine::tick_phases::state_4f55ec::{ENTRY, GUEST_CALLS, TABLE};
+    let Some(ram) = image_ram() else { return };
+    const S: u32 = 0x0060_0000;
+    let mut ram = ram;
+    put_u32(&mut ram, TABLE, S);
+    let mut r = 0x1234_5678u32;
+    let mut next = move || {
+        r ^= r << 13;
+        r ^= r >> 17;
+        r ^= r << 5;
+        r
+    };
+    for n in 0..200 {
+        let mut mem = ram.clone();
+        let count = (next() % 9) as u16;
+        put(&mut mem, S, &count.to_le_bytes());
+        for i in 0..8u32 {
+            let at = S + 4 + 0x14 * i;
+            let a = (next() % 20) as u16;
+            let b = (next() % 20) as u16;
+            let left = [0u16, 1, 2, 0xffff][next() as usize % 4];
+            let repeats = [0u16, 1, 2][next() as usize % 3];
+            put(&mut mem, at, &a.to_le_bytes());
+            put(&mut mem, at + 2, &b.to_le_bytes());
+            put(&mut mem, at + 6, &7u16.to_le_bytes());
+            put(&mut mem, at + 0xa, &[(next() % 2) as u8, 0]);
+            put(&mut mem, at + 0xc, &repeats.to_le_bytes());
+            put(&mut mem, at + 0xe, &left.to_le_bytes());
+        }
+        for o in (0xa4..0xe4).step_by(4) {
+            put_u32(&mut mem, S + o, next());
+        }
+        case(
+            ENTRY,
+            GUEST_CALLS,
+            &[(GUEST_CALLS[0], 0x10)],
+            &mem,
+            &format!("case {n}"),
+        );
+    }
+}
+
+/// Phase 24 with the cache's placement and read stubbed (placement
+/// answers 0, so only the frees and the refused placements run lifted).
+#[test]
+fn object_list_update_matches_lifted() {
+    use engine::tick_phases::object_list_update::*;
+    let Some(ram) = image_ram() else { return };
+    const C: u32 = 0x0060_0000;
+    const ENTRIES: u32 = 0x0060_1000;
+    const R: u32 = 0x0060_2000;
+    const P: u32 = 0x0060_3000;
+    const TARGETS: u32 = 0x0060_4000;
+    fn array(mem: &mut FlatMemory, at: u32, size: u32, live: &[u32]) {
+        put_u32(mem, at + 0x24, size);
+        put_u32(mem, at + 0x44, at + 0x100);
+        put_u32(mem, at + 0x48, at + 0x80);
+        put_u32(mem, at + 0x38, live.iter().max().map_or(0, |&i| i + 1));
+        put_u32(mem, at + 0x3c, live.len() as u32);
+        put(mem, at + 0x2a, &[8]);
+        for &i in live {
+            let w = mem.read_u32(at + 0x80 + 4 * (i / 32)).unwrap();
+            put_u32(mem, at + 0x80 + 4 * (i / 32), w | 1 << (i % 32));
+            put(
+                mem,
+                at + 0x100 + size * i,
+                &(0x8000 + i as u16).to_le_bytes(),
+            );
+        }
+    }
+    let mut ram = ram;
+    put_u32(&mut ram, CACHE, C);
+    put_u32(&mut ram, C + 0x64, ENTRIES);
+    put_u32(&mut ram, REQUESTS, R);
+    put_u32(&mut ram, PLACED, P);
+    put_u32(&mut ram, QUEUE_DEPTH, 0);
+    put(&mut ram, R + 0x29, &[1]);
+    array(&mut ram, ENTRIES, 0x20, &[0, 3, 5]);
+    for (i, age) in [(0u32, 0x7fff_fff0u32), (3, 5), (5, 0x7fff_ff00)] {
+        put_u32(&mut ram, ENTRIES + 0x100 + 0x20 * i + 0x14, age);
+    }
+    let mut cases = 0;
+    for on in [[0u8, 1], [1, 0], [1, 1]] {
+        for age in [41u32, 0x7fff_ffff] {
+            for started in [0usize, 7, 8] {
+                for has in [0u32, 0b1011, 0b11111] {
+                    let why = format!("on {on:?} age {age:#x} started {started} has {has:b}");
+                    let mut mem = ram.clone();
+                    put(&mut mem, ON, &on);
+                    put_u32(&mut mem, C + 0x38, age);
+                    array(&mut mem, P, 0x10, &(0..started as u32).collect::<Vec<_>>());
+                    array(&mut mem, R, 0x10, &[0, 1, 2, 3, 4]);
+                    for i in 0..5u32 {
+                        let elem = R + 0x100 + 0x10 * i;
+                        put_u32(&mut mem, elem + 4, i % 3);
+                        put_u32(&mut mem, elem + 8, TARGETS + 0x10 * i);
+                        put_u32(
+                            &mut mem,
+                            TARGETS + 0x10 * i + 0xc,
+                            if has >> i & 1 != 0 { 1 } else { u32::MAX },
+                        );
+                    }
+                    case(ENTRY, GUEST_CALLS, &[(READ, 8)], &mem, &why);
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 54);
+}
+
+/// Phase 22, `0x226270` and `0x2262d0` lifted, the save, the AI's query
+/// and the eight subsystem queries stubbed (each answering 0: safe, and
+/// the AI's 0 names actor 0).
+#[test]
+fn game_save_policy_matches_lifted() {
+    use engine::tick_phases::game_save_policy::*;
+    let Some(ram) = image_ram() else { return };
+    const T: u32 = 0x0060_0000;
+    const E: u32 = 0x0060_1000;
+    const W: u32 = 0x0060_2000;
+    const LAST: u32 = 0x0060_3000;
+    const AI: u32 = 0x0060_4000;
+    let mut ram = ram;
+    put_u32(&mut ram, TIME, T);
+    put_u32(&mut ram, ENGINE, E);
+    put_u32(&mut ram, LAST_SAVE, LAST);
+    put_u32(&mut ram, ACTORS, AI);
+    put_u32(&mut ram, AI + 0x44, AI + 0x100);
+    put_u32(&mut ram, AI + 0x100 + 0x18, 0x55);
+    put(&mut ram, T + 2, &30u16.to_le_bytes());
+    put_u32(&mut ram, T + 4, (1.0f32 / 30.0).to_bits());
+    put_u32(&mut ram, T + 8, 9000);
+    let mut cases = 0;
+    for world in [0u8, 1] {
+        for kind in [-1i32, 0, 1, 2, 3, 4] {
+            for over in [0u8, 1] {
+                for wait in [0i32, 3] {
+                    for safe in [0u16, 2] {
+                        for since in [8990u32, 8000] {
+                            for last in [u32::MAX, 8999, 100] {
+                                let why = format!(
+                                    "world {world} kind {kind} over {over} wait {wait} safe {safe} since {since} last {last:#x}"
+                                );
+                                let mut mem = ram.clone();
+                                put_u32(&mut mem, WORLD, if world == 1 { W } else { 0 });
+                                put(&mut mem, W + 5, &[1]);
+                                put_u32(&mut mem, KIND, kind as u32);
+                                put(&mut mem, E + 0x1121, &[over]);
+                                put_u32(&mut mem, WAIT, wait as u32);
+                                put(&mut mem, SAFE, &safe.to_le_bytes());
+                                put_u32(&mut mem, SINCE, since);
+                                put_u32(&mut mem, LAST, last);
+                                case(ENTRY, GUEST_CALLS, &[], &mem, &why);
+                                cases += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 2 * 6 * 2 * 2 * 2 * 2 * 3);
+}

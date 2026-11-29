@@ -97,7 +97,8 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0013_8e40, "game_over_check"),
     // The after-game countdown and the end fade, crate::tick_phases.
     rust(0x0013_8eb0, "script_globals_step"),
-    guest(0x0022_6050, "game_save_policy"),
+    // crate::tick_phases::game_save_policy.
+    rust(0x0022_6050, "game_save_policy"),
     // crate::tick_phases::time_clock.
     rust(0x0013_c680, "time_clock_13c680"),
     // crate::tick_phases::object_list_update.

@@ -45,7 +45,7 @@ a rate becomes a step; no row holds a literal 30.
 
 Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
 with the record's bytes reserved below the call's stack); a Rust phase is a
-body in the driver. Seventeen phases are Rust; the other 12 are guest calls,
+body in the driver. Eighteen phases are Rust; the other 11 are guest calls,
 and `tick-ledger.toml` counts them. The phases ported whole from their
 lifted bodies are one module each under `engine/src/tick_phases/`
 (`tick_phases::owns`, `tick_phases::run`); a callee owned by another
@@ -64,6 +64,7 @@ subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 19 `state_4f55ec_update` `0x1df500` | `engine/src/tick_phases/state_4f55ec.rs` | the AI's notice `0x1c9830(a, b, 0, 0)`, the AI lane's |
 | 20 `game_over_check` `0x138e40` | `engine/src/tick_phases/game_over_check.rs` | nothing |
 | 21 `script_globals_step` `0x138eb0` | `engine/src/tick_phases/game_over_fade.rs`; the end fade `0x188cd0`, the class target `0x221980`, `strstr` `0x3217c0` and gain to dB `0x2197f0` in `tick_phases/sound_classes.rs` | nothing |
+| 22 `game_save_policy` `0x226050` | `engine/src/tick_phases/game_save_policy.rs` | the save `0x12b790`, the AI's blocker query `0x1ca2d0(0)` and the eight subsystem safety queries (`0xfa9a0`, `0x10ca00`, `0x1778d0`, `0xcc170`, `0x14df40`, `0x14deb0`, `0xf7a60`, `0xf7ca0`) |
 | 23 `time_clock_13c680` `0x13c680` | `engine/src/tick_phases/time_clock.rs` | nothing |
 | 24 `object_list_update` `0x123430` | `engine/src/tick_phases/object_list_update.rs` | the cache's placement `0x123550` and its I/O read `0x1235b0`, the allocator's and the loader's |
 | 25 `net_flag_decay` `0x225730` | `engine/src/tick_phases/net_flag_decay.rs` | the player's net record update `0x18fe9e` (`EDI` = net index), the network's |

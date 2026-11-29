@@ -164,6 +164,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::tick_phases::game_over_check", engine::tick_phases::game_over_check::GUEST_CALLS),
     ("engine::tick_phases::state_4f55ec", engine::tick_phases::state_4f55ec::GUEST_CALLS),
     ("engine::tick_phases::object_list_update", engine::tick_phases::object_list_update::GUEST_CALLS),
+    ("engine::tick_phases::game_save_policy", engine::tick_phases::game_save_policy::GUEST_CALLS),
     ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
 ];
 
@@ -239,6 +240,7 @@ mod tests {
                 "state_4f55ec_update",
                 "game_over_check",
                 "script_globals_step",
+                "game_save_policy",
                 "time_clock_13c680",
                 "object_list_update",
                 "net_flag_decay",
