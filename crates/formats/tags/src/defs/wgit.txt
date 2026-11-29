@@ -3,7 +3,7 @@
 group wgit 0x68 align 4
   0x0 flags32 flags bits=header_layout_3|build_first_pane|no_header|header_layout_2|header_layout_1 -- E 0x0022fda6, 0x0022f8df: bit 2 hides the header; bits 4, 3, 0 select wigl header layout 1, 2, 3 (else 0); bit 1 builds the first pane of a multi-pane screen up front; bit 5 copied to the screen widget; ui.rs:966,991-999
   0x4 i16 screen_id -- E 0x00148098: the identifier wgtz screen lookups match; ui.rs:971
-  0x6 enum16 button_legend doc="Selects the button legend for this screen."
+  0x6 enum16 button_legend doc="Selects the button legend for this screen." values=none|a_select_b_back|a_select_b_cancel|a_enter_b_cancel|y_xbox_live_players|x_friends_options|x_clan_options|x_recent_players_options|x_options|a_select|x_settings_a_select_b_back|x_delete_a_select_b_done|a_accept|b_cancel|y_xbox_live_players_a_select_b_back|y_xbox_live_players_a_select_b_cancel|y_xbox_live_players_a_enter_b_cancel|y_xbox_live_players_a_select|y_xbox_live_players_a_select_b_done|y_xbox_live_players_a_accept|y_xbox_live_players_b_cancel|x_delete_a_select_b_back|a_ok|a_edit_b_done|a_select_b_back_y_refresh|a_accept_b_cancel
   0x8 f32[4] default_text_colour doc="Colour used as the screen default for text."
   0x18 tagref strings groups=unic -- E 0x00230134: every string ID in the screen resolves through it; V; ui.rs:976
   0x20 block panes 0x4c align 4 -- E 0x0022f899, builder 0x0022fc08; V; ui.rs:910,1010
@@ -22,7 +22,7 @@ group wgit 0x68 align 4
       0x2c i16[2] bitmap_offset -- E 0x00253ea8: x added to the rect left, y subtracted from its top (0x00253fb0); ui.rs:591
       0x30 string label -- E label, resolved through the screen unic; V; ui.rs:592
       0x34 i16 render_depth_bias -- E draw-order key after depth (0x002356d8); ui.rs:594
-      0x36 unknown 0x2
+      0x36 i16 mouse_region_top_offset
       0x38 flags32 item_flags -- E bits 0 and 1 copied to the list item runtime flags; ui.rs:597
     0xc block lists 0x18 align 4 -- E 0x0024bbf3: only the first is used; V; ui.rs:932
       0x0 flags32 flags -- E bit 0 copied to the list widget +0x7c (0x0024bc12); ui.rs:624
@@ -30,7 +30,8 @@ group wgit 0x68 align 4
       0x6 i16 visible_items -- E items laid out from the skin (0x0024bc12); ui.rs:628
       0x8 i16[2] anchor -- E x, y top-left of the first item; ui.rs:629
       0xc u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/ui.md; ui.rs:642
-      0xe unknown 0xa
+      0xe i16 intro_animation_delay_milliseconds
+      0x10 unknown 0x8
     0x14 unknown 0x8
     0x1c block text_blocks 0x2c align 4 -- E 0x0022fc08; V; ui.rs:933
       0x0 flags32 flags bits=justification_0|justification_1|font_option|force_font_1|large_widget -- E 0x0022f9bf, 0x00253765: bits 0/1 justification as buttons, bit 2 font option, bit 3 forces font 1 and applies wigl +0x4c, bit 4 larger widget allocation; ui.rs:651
@@ -57,7 +58,8 @@ group wgit 0x68 align 4
       0x22 unknown 0x2
       0x24 f32 sprite_fps -- E 0x002b0328: sprite frames per second, below 0.001 static; ui.rs:703
       0x28 i16[2] extent -- E 0x002b0328: meter right (x) and bottom (y); ui.rs:705
-      0x2c unknown 0xc
+      0x2c unknown 0x4
+      0x30 f32[2] render_scale
     0x2c block model_scenes 0x4c align 4 -- E 0x0022fc08; V; ui.rs:935
       0x0 flags32 scene_flags doc="Options for drawing the model scene in this pane."
       0x4 u16 animation -- E 1-based index into wigl animations (+0x120), 0 none (0x0022e65e); docs/formats/ui.md; ui.rs:794

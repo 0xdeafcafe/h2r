@@ -3,9 +3,9 @@
 # (Weapons, equipment, projectiles and damage).
 group proj 0x1a4
   0x0 struct object obje -- the obje layer
-  0xbc flags32 flags
-  0xc0 enum16 detonation_timer_starts
-  0xc2 enum16 impact_noise
+  0xbc flags32 flags bits=oriented_along_velocity|ai_must_use_ballistic_aiming|detonation_max_time_if_attached|has_super_combining_explosion|damage_scales_based_on_distance|travels_instantaneously|steering_adjusts_orientation|don_t_noise_up_steering|can_track_behind_itself|robotron_steering|faster_when_owned_by_player
+  0xc0 enum16 detonation_timer_starts values=immediately|after_first_bounce|when_at_rest|after_first_bounce_off_any_surface
+  0xc2 enum16 impact_noise values=silent|medium|loud|shout|quiet
   0xc4 f32 ai_perception_radius
   0xc8 f32 collision_radius -- V: equals Halo 1's proj +0x1a0 on the retail pairs (weapon_rebuild_disc)
   0xcc f32 arming_time
@@ -13,7 +13,7 @@ group proj 0x1a4
   0xd4 f32[2] timer
   0xdc f32 minimum_velocity
   0xe0 f32 maximum_range -- V: world units; equals Halo 1's proj +0x1c8 on three retail pairs
-  0xe4 enum16 detonation_noise
+  0xe4 enum16 detonation_noise values=silent|medium|loud|shout|quiet
   0xe6 i16 super_detonation_projectile_count
   0xe8 tagref detonation_started
   0xf0 tagref airborne_detonation_effect
@@ -23,7 +23,7 @@ group proj 0x1a4
   0x110 tagref super_detonation
   0x118 tagref super_detonation_damage groups=jpt! -- V: retail needler_shard_super_detonation
   0x120 tagref detonation_sound
-  0x128 enum8 damage_reporting_type
+  0x128 enum8 damage_reporting_type values=teh_guardians11|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum_pistol|plasma_pistol|needler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|rocket_launcher|flak_cannon|brute_shot|disintegrator|brute_plasma_rifle|energy_sword|frag_grenade|plasma_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|human_turret|plasma_turret|banshee|ghost|mongoose|scorpion|spectre_driver|spectre_gunner|warthog_driver|warthog_gunner|wraith|tank|sentinel_beam|sentinel_rpg|teleporter|warthog_gunner_gauss|warthog_gunner_rocket
   0x129 unknown 0x3
   0x12c tagref attached_super_detonation_damage groups=jpt! -- V: retail needler_shard_attached_super_detonation
   0x134 f32 material_effect_radius

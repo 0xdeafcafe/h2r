@@ -2,7 +2,7 @@
 # each group. Layer bounds: docs/formats/objects.md.
 struct item 0x12c
   0x0 struct obje obje -- the obje layer
-  0xbc flags32 flags
+  0xbc flags32 flags bits=always_maintains_z_up|destroyed_by_explosions|unaffected_by_gravity
   0xc0 i16 old_message_index
   0xc2 i16 sort_order
   0xc4 f32 multiplayer_on_ground_scale

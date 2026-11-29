@@ -9,7 +9,15 @@ group matg 0x284 align 16
     0x0 unknown 0x8
   0xb8 block block_b8 0x48 align 4
     0x0 tagref tagref_0
-    0x8 unknown 0x40
+    0x8 f32 min_game_acc_default
+    0xc f32 max_game_acc_default
+    0x10 f32 min_game_scale_default
+    0x14 f32 max_game_scale_default
+    0x18 f32 min_abs_acc_default
+    0x1c f32 max_abs_acc_default
+    0x20 f32 min_abs_scale_default
+    0x24 f32 max_abs_scale_default
+    0x28 unknown 0x20
   0xc0 block block_c0 0x24 align 4
     0x0 tagref tagref_0
     0x8 tagref tagref_8
@@ -17,33 +25,205 @@ group matg 0x284 align 16
     0x18 tagref tagref_18
     0x20 datum datum_20
   0xc8 block block_c8 0x168 align 8
-    0x0 unknown 0x60
+    0x0 f32 danger_broadly_facing
+    0x4 unknown 0x4
+    0x8 f32 danger_shooting_near
+    0xc unknown 0x4
+    0x10 f32 danger_shooting_at
+    0x14 unknown 0x4
+    0x18 f32 danger_extremely_close
+    0x1c unknown 0x4
+    0x20 f32 danger_shield_damage
+    0x24 f32 danger_exetended_shield_damage
+    0x28 f32 danger_body_damage
+    0x2c f32 danger_extended_body_damage
+    0x30 unknown 0x30
     0x60 tagref tagref_60
-    0x68 unknown 0xb8
+    0x68 unknown 0x18
+    0x80 f32 jump_down
+    0x84 f32 jump_step
+    0x88 f32 jump_crouch
+    0x8c f32 jump_stand
+    0x90 f32 jump_storey
+    0x94 f32 jump_tower
+    0x98 f32 max_jump_down_height_down
+    0x9c f32 max_jump_down_height_step
+    0xa0 f32 max_jump_down_height_crouch
+    0xa4 f32 max_jump_down_height_stand
+    0xa8 f32 max_jump_down_height_storey
+    0xac f32 max_jump_down_height_tower
+    0xb0 f32[2] hoist_step
+    0xb8 f32[2] hoist_crouch
+    0xc0 f32[2] hoist_stand
+    0xc8 unknown 0x18
+    0xe0 f32[2] vault_step
+    0xe8 f32[2] vault_crouch
+    0xf0 unknown 0x30
     0x120 block block_120 0xc align 16
-      0x0 unknown 0xc
-    0x128 unknown 0x40
+      0x0 f32 min_retreat_time
+      0x4 f32 ideal_retreat_time
+      0x8 f32 max_retreat_time
+    0x128 unknown 0x30
+    0x158 f32 scary_target_threhold
+    0x15c f32 scary_weapon_threhold
+    0x160 f32 player_scariness
+    0x164 f32 berserking_actor_scariness
   0xd0 block block_d0 0x8 align 4
     0x0 block block_0 0xc align 4
       0x0 string string_0
       0x4 block block_4 0x8 align 16
         0x0 string string_0
-        0x4 unknown 0x4
+        0x4 f32 damage_multiplier
   0xd8 unknown 0x8
   0xe0 block block_e0 0x8 align 16
     0x0 unknown 0x8
   0xe8 block block_e8 0x14 align 16
     0x0 tagref tagref_0
-    0x8 unknown 0xc
+    0x8 f32 default_change_pause
+    0xc f32 first_person_change_pause
+    0x10 f32 following_camera_change_pause
   0xf0 block player_control 0x80 align 4 -- E 0x00185be0 player-control update; boot/src/aim_assist.rs:71; aim-assist.md:124
     0x0 f32 slowdown applies=frame -- E 0x0018622b: how much the crosshair slows over a target, capped at 1.0 (0x00186252); boot/src/aim_assist.rs:73-74
     0x4 f32 follow applies=frame -- E 0x0018622b: how much the crosshair follows a target, capped at 1.0; boot/src/aim_assist.rs:73-75
-    0x8 unknown 0x6c
+    0x8 f32 inconsequential_target_scale
+    0xc unknown 0xc
+    0x18 f32[2] crosshair_location
+    0x20 f32 seconds_to_start
+    0x24 f32 seconds_to_full_speed
+    0x28 f32 decay_rate
+    0x2c f32 full_speed_multiplier
+    0x30 f32 pegged_magnitude
+    0x34 f32 pegged_angular_threshold
+    0x38 unknown 0x8
+    0x40 f32 look_default_pitch_rate
+    0x44 f32 look_default_yaw_rate
+    0x48 f32 look_peg_threshold_0_1
+    0x4c f32 look_yaw_acceleration_time
+    0x50 f32 look_yaw_acceleration_scale
+    0x54 f32 look_pitch_acceleration_time
+    0x58 f32 look_pitch_acceleration_scale
+    0x5c f32 look_autolevelling_scale
+    0x60 unknown 0x8
+    0x68 f32 gravity_scale
+    0x6c unknown 0x2
+    0x6e i16 minimum_autolevelling_ticks
+    0x70 f32 minimum_angle_for_vehicle_flipping
     0x74 block block_74 0x4 align 4
-      0x0 unknown 0x4
-    0x7c unknown 0x4
+      0x0 f32 scale
+    0x7c f32 minimum_action_hold_time
   0xf8 block block_f8 0x284 align 4
-    0x0 unknown 0x284
+    0x0 f32 easy_enemy_damage
+    0x4 f32 normal_enemy_damage
+    0x8 f32 hard_enemy_damage
+    0xc f32 imposs_enemy_damage
+    0x10 f32 easy_enemy_vitality
+    0x14 f32 normal_enemy_vitality
+    0x18 f32 hard_enemy_vitality
+    0x1c f32 imposs_enemy_vitality
+    0x20 f32 easy_enemy_shield
+    0x24 f32 normal_enemy_shield
+    0x28 f32 hard_enemy_shield
+    0x2c f32 imposs_enemy_shield
+    0x30 f32 easy_enemy_recharge
+    0x34 f32 normal_enemy_recharge
+    0x38 f32 hard_enemy_recharge
+    0x3c f32 imposs_enemy_recharge
+    0x40 f32 easy_friend_damage
+    0x44 f32 normal_friend_damage
+    0x48 f32 hard_friend_damage
+    0x4c f32 imposs_friend_damage
+    0x50 f32 easy_friend_vitality
+    0x54 f32 normal_friend_vitality
+    0x58 f32 hard_friend_vitality
+    0x5c f32 imposs_friend_vitality
+    0x60 f32 easy_friend_shield
+    0x64 f32 normal_friend_shield
+    0x68 f32 hard_friend_shield
+    0x6c f32 imposs_friend_shield
+    0x70 f32 easy_friend_recharge
+    0x74 f32 normal_friend_recharge
+    0x78 f32 hard_friend_recharge
+    0x7c f32 imposs_friend_recharge
+    0x80 f32 easy_infection_forms
+    0x84 f32 normal_infection_forms
+    0x88 f32 hard_infection_forms
+    0x8c f32 imposs_infection_forms
+    0x90 unknown 0x10
+    0xa0 f32 easy_rate_of_fire
+    0xa4 f32 normal_rate_of_fire
+    0xa8 f32 hard_rate_of_fire
+    0xac f32 imposs_rate_of_fire
+    0xb0 f32 easy_projectile_error
+    0xb4 f32 normal_projectile_error
+    0xb8 f32 hard_projectile_error
+    0xbc f32 imposs_projectile_error
+    0xc0 f32 easy_burst_error
+    0xc4 f32 normal_burst_error
+    0xc8 f32 hard_burst_error
+    0xcc f32 imposs_burst_error
+    0xd0 f32 easy_new_target_delay
+    0xd4 f32 normal_new_target_delay
+    0xd8 f32 hard_new_target_delay
+    0xdc f32 imposs_new_target_delay
+    0xe0 f32 easy_burst_separation
+    0xe4 f32 normal_burst_separation
+    0xe8 f32 hard_burst_separation
+    0xec f32 imposs_burst_separation
+    0xf0 f32 easy_target_tracking
+    0xf4 f32 normal_target_tracking
+    0xf8 f32 hard_target_tracking
+    0xfc f32 imposs_target_tracking
+    0x100 f32 easy_target_leading
+    0x104 f32 normal_target_leading
+    0x108 f32 hard_target_leading
+    0x10c f32 imposs_target_leading
+    0x110 f32 easy_overcharge_chance
+    0x114 f32 normal_overcharge_chance
+    0x118 f32 hard_overcharge_chance
+    0x11c f32 imposs_overcharge_chance
+    0x120 f32 easy_special_fire_delay
+    0x124 f32 normal_special_fire_delay
+    0x128 f32 hard_special_fire_delay
+    0x12c f32 imposs_special_fire_delay
+    0x130 f32 easy_guidance_vs_player
+    0x134 f32 normal_guidance_vs_player
+    0x138 f32 hard_guidance_vs_player
+    0x13c f32 imposs_guidance_vs_player
+    0x140 f32 easy_melee_delay_base
+    0x144 f32 normal_melee_delay_base
+    0x148 f32 hard_melee_delay_base
+    0x14c f32 imposs_melee_delay_base
+    0x150 f32 easy_melee_delay_scale
+    0x154 f32 normal_melee_delay_scale
+    0x158 f32 hard_melee_delay_scale
+    0x15c f32 imposs_melee_delay_scale
+    0x160 unknown 0x10
+    0x170 f32 easy_grenade_chance_scale
+    0x174 f32 normal_grenade_chance_scale
+    0x178 f32 hard_grenade_chance_scale
+    0x17c f32 imposs_grenade_chance_scale
+    0x180 f32 easy_grenade_timer_scale
+    0x184 f32 normal_grenade_timer_scale
+    0x188 f32 hard_grenade_timer_scale
+    0x18c f32 imposs_grenade_timer_scale
+    0x190 unknown 0x30
+    0x1c0 f32 easy_major_upgrade_normal
+    0x1c4 f32 normal_major_upgrade_normal
+    0x1c8 f32 hard_major_upgrade_normal
+    0x1cc f32 imposs_major_upgrade_normal
+    0x1d0 f32 easy_major_upgrade_few
+    0x1d4 f32 normal_major_upgrade_few
+    0x1d8 f32 hard_major_upgrade_few
+    0x1dc f32 imposs_major_upgrade_few
+    0x1e0 f32 easy_major_upgrade_many
+    0x1e4 f32 normal_major_upgrade_many
+    0x1e8 f32 hard_major_upgrade_many
+    0x1ec f32 imposs_major_upgrade_many
+    0x1f0 f32 easy_player_vehicle_ram_chance
+    0x1f4 f32 normal_player_vehicle_ram_chance
+    0x1f8 f32 hard_player_vehicle_ram_chance
+    0x1fc f32 imposs_player_vehicle_ram_chance
+    0x200 unknown 0x84
   0x100 block grenades 0x2c align 16 -- V one element per grenade type, 0 fragmentation, 1 plasma; h1convert/src/globals.rs:21,227
     0x0 i16 maximum_count -- V maximum carried; h1convert/src/globals.rs:231
     0x2 unknown 0x2
@@ -69,7 +249,15 @@ group matg 0x284 align 16
     0x70 tagref tagref_70
     0x78 unknown 0x54
     0xcc tagref tagref_cc
-    0xd4 unknown 0x34
+    0xd4 flags16 flags bits=tint_edge_density
+    0xd6 unknown 0x2
+    0xd8 f32 refraction_amount
+    0xdc f32 distance_falloff
+    0xe0 f32[3] tint_color
+    0xec f32 hyper_stealth_refraction
+    0xf0 f32 hyper_stealth_distance_falloff
+    0xf4 f32[3] hyper_stealth_tint_color
+    0x100 unknown 0x8
   0x110 block interface 0x98 align 8 -- E 0x001482e8 picks the wgtz for the scenario type (scnr +0x10); ui.md:34,51
     0x0 unknown 0x10
     0x10 tagref tagref_10
@@ -93,9 +281,34 @@ group matg 0x284 align 16
     0x0 unknown 0x98
   0x130 block block_130 0x11c align 8
     0x0 tagref tagref_0
-    0x8 unknown 0xa8
+    0x8 unknown 0x1c
+    0x24 f32 walking_speed
+    0x28 unknown 0x4
+    0x2c f32 run_forward
+    0x30 f32 run_backward
+    0x34 f32 run_sideways
+    0x38 f32 run_acceleration
+    0x3c f32 sneak_forward
+    0x40 f32 sneak_backward
+    0x44 f32 sneak_sideways
+    0x48 f32 sneak_acceleration
+    0x4c f32 airborne_acceleration
+    0x50 unknown 0x10
+    0x60 f32[3] grenade_origin
+    0x6c unknown 0xc
+    0x78 f32 stun_movement_penalty
+    0x7c f32 stun_turning_penalty
+    0x80 f32 stun_jumping_penalty
+    0x84 f32 minimum_stun_time
+    0x88 f32 maximum_stun_time
+    0x8c unknown 0x8
+    0x94 f32[2] first_person_idle_time
+    0x9c f32 first_person_skip_fraction
+    0xa0 unknown 0x10
     0xb0 tagref tagref_b0
-    0xb8 unknown 0x2c
+    0xb8 i32 binoculars_zoom_count
+    0xbc f32[2] binoculars_zoom_range
+    0xc4 unknown 0x20
     0xe4 tagref tagref_e4
     0xec tagref tagref_ec
     0xf4 tagref tagref_f4
@@ -110,9 +323,11 @@ group matg 0x284 align 16
     0xb0 tagref unit applies=creation -- E 0x0014f0c2: the unit a player spawns as; h1convert/src/globals.rs:12-14,42
     0xb8 unknown 0x4
   0x140 block block_140 0x68 align 4
-    0x0 unknown 0x10
+    0x0 unknown 0x8
+    0x8 f32[2] harmful_falling_distance
     0x10 tagref tagref_10
-    0x18 unknown 0xc
+    0x18 unknown 0x8
+    0x20 f32 maximum_falling_distance
     0x24 tagref tagref_24
     0x2c tagref tagref_2c
     0x34 tagref tagref_34
@@ -122,7 +337,12 @@ group matg 0x284 align 16
   0x148 block block_148 0x24 align 4
     0x0 string string_0
     0x4 string string_4
-    0x8 unknown 0x1c
+    0x8 f32 ground_friction_scale
+    0xc f32 ground_friction_normal_k1_scale
+    0x10 f32 ground_friction_normal_k0_scale
+    0x14 f32 ground_depth_scale
+    0x18 f32 ground_damp_fraction_scale
+    0x1c unknown 0x8
   0x150 block materials 0xb4 align 8 -- V a material index is its position here; h1objects/src/base.rs:24
     0x0 string name -- V; h1objects/src/base.rs:25
     0x4 string string_4
@@ -142,7 +362,7 @@ group matg 0x284 align 16
   0x158 block block_158 0x20 align 4
     0x0 unknown 0x20
   0x160 block block_160 0xc align 4
-    0x0 unknown 0xc
+    0x0 f32[3] color
   0x168 tagref multiplayer_globals groups=mulg -- E (weapon list via 0x0015eb80); h1convert/src/globals.rs:331
   0x170 block start_levels 0x8 align 4 -- E 0x19c270: one element whose block lists the levels the game starts; boot/src/level_boot.rs:93; content/src/campaign_list.rs:9
     0x0 block levels 0x108 align 4 -- E 0x19c270; content/src/campaign_list.rs:42

@@ -8,21 +8,56 @@ group char 0xec align 4
   0x24 tagref major groups=char
   0x2c block variants 0xc align 4
     0x0 string string_0
-    0x4 unknown 0x4
+    0x4 i16 variant_index
+    0x6 unknown 0x2
     0x8 string string_8
   0x34 block general 0xc align 4
     0x0 u32 flags
     0x4 u16 actor_type
-    0x6 unknown 0x6
+    0x6 unknown 0x2
+    0x8 f32 scariness
   0x3c block vitality 0x70 align 4
     0x0 u32 flags
     0x4 f32 body
     0x8 f32 shield
     0xc f32 legendary_body
     0x10 f32 legendary_shield
-    0x14 unknown 0x5c
+    0x14 f32 body_recharge_fraction
+    0x18 f32 soft_ping_threshold_with_shields
+    0x1c f32 soft_ping_threshold_no_shields
+    0x20 f32 soft_ping_min_interrupt_time
+    0x24 f32 hard_ping_threshold_with_shields
+    0x28 f32 hard_ping_threshold_no_shields
+    0x2c f32 hard_ping_min_interrupt_time
+    0x30 f32 current_damage_decay_delay
+    0x34 f32 current_damage_decay_time
+    0x38 f32 recent_damage_decay_delay
+    0x3c f32 recent_damage_decay_time
+    0x40 f32 body_recharge_delay_time
+    0x44 f32 body_recharge_time
+    0x48 f32 shield_recharge_delay_time
+    0x4c f32 shield_recharge_time
+    0x50 f32 stun_threshold
+    0x54 f32[2] stun_time_bounds
+    0x5c f32 extended_shield_damage_threshold
+    0x60 f32 extended_body_damage_threshold
+    0x64 f32 suicide_radius
+    0x68 f32 runtime_body_recharge_velocity
+    0x6c f32 runtime_shield_recharge_velocity
   0x44 block placement 0x34 align 4
-    0x0 unknown 0x34
+    0x0 unknown 0x4
+    0x4 f32 few_upgrade_chance_easy
+    0x8 f32 few_upgrade_chance_normal
+    0xc f32 few_upgrade_chance_heroic
+    0x10 f32 few_upgrade_chance_legendary
+    0x14 f32 normal_upgrade_chance_easy
+    0x18 f32 normal_upgrade_chance_normal
+    0x1c f32 normal_upgrade_chance_heroic
+    0x20 f32 normal_upgrade_chance_legendary
+    0x24 f32 many_upgrade_chance_easy
+    0x28 f32 many_upgrade_chance_normal
+    0x2c f32 many_upgrade_chance_heroic
+    0x30 f32 many_upgrade_chance_legendary
   0x4c block perception 0x34 align 4
     0x0 u32 flags
     0x4 f32 sight
@@ -35,51 +70,139 @@ group char 0xec align 4
     0x20 f32 notice_vehicle
     0x24 unknown 0x10
   0x54 block look 0x50 align 4
-    0x0 unknown 0x50
+    0x0 f32[2] maximum_aiming_deviation
+    0x8 f32[2] maximum_looking_deviation
+    0x10 f32[2] runtime_aiming_deviation_cosines
+    0x18 f32[2] runtime_looking_deviation_cosines
+    0x20 f32 noncombat_look_delta_l
+    0x24 f32 noncombat_look_delta_r
+    0x28 f32 combat_look_delta_l
+    0x2c f32 combat_look_delta_r
+    0x30 f32[2] noncombat_idle_looking
+    0x38 f32[2] noncombat_idle_aiming
+    0x40 f32[2] combat_idle_looking
+    0x48 f32[2] combat_idle_aiming
   0x5c block movement 0x24 align 4
     0x0 unknown 0x24
   0x64 block swarm 0x28 align 4
     0x0 unknown 0x28
   0x6c block ready 0x8 align 4
-    0x0 unknown 0x8
+    0x0 f32[2] ready_time_bounds
   0x74 block engage 0x10 align 4
-    0x0 unknown 0x10
+    0x0 flags32 flags bits=engage_perch|fight_constant_movement|flight_fight_constant_movement
+    0x4 f32 crouch_danger_threshold
+    0x8 f32 stand_danger_threshold
+    0xc f32 fight_danger_move_threshold
   0x7c block charge 0x40 align 4
-    0x0 unknown 0x38
+    0x0 flags32 charge_flags bits=offhand_melee_allowed|berserk_whenever_charge
+    0x4 f32 melee_consider_range
+    0x8 f32 melee_chance
+    0xc f32 melee_attack_range
+    0x10 f32 melee_abort_range
+    0x14 f32 melee_attack_timeout
+    0x18 f32 melee_attack_delay_timer
+    0x1c f32[2] melee_leap_range
+    0x24 f32 melee_leap_chance
+    0x28 f32 ideal_leap_velocity
+    0x2c f32 max_leap_velocity
+    0x30 f32 melee_leap_ballistic
+    0x34 f32 melee_delay_timer
     0x38 tagref ref_38
   0x84 block evasion 0x14 align 4
     0x0 unknown 0x14
   0x8c block cover 0x40 align 4
-    0x0 unknown 0x40
+    0x0 flags32 cover_flags bits=flag1
+    0x4 f32[2] hide_behind_cover_time
+    0xc f32 cover_vitality_threshold
+    0x10 f32 cover_shield_fraction
+    0x14 f32 cover_check_delay
+    0x18 f32 emerge_from_cover_when_shield_fraction_reaches_threshold
+    0x1c f32 cover_danger_threshold
+    0x20 f32 danger_upper_threshold
+    0x24 f32[2] cover_chance
+    0x2c f32 proximity_self_preserve
+    0x30 f32 disallow_cover_distance
+    0x34 f32 proximity_melee_distance
+    0x38 f32 unreachable_enemy_danger_threshold
+    0x3c f32 scary_target_threshold
   0x94 block retreat 0x4c align 4
     0x0 unknown 0x44
     0x44 tagref ref_44
   0x9c block search 0x14 align 4
-    0x0 unknown 0x14
+    0x0 flags32 search_flags bits=crouch_on_investigate|walk_on_pursuit
+    0x4 f32[2] search_time
+    0xc f32[2] uncover_distance_bounds
   0xa4 block pre_search 0x24 align 4
-    0x0 unknown 0x24
+    0x0 flags32 pre_search_flags bits=flag1
+    0x4 f32[2] min_presearch_time
+    0xc f32[2] max_presearch_time
+    0x14 f32 min_certainty_radius
+    0x18 f32 max_uncover_distance
+    0x1c f32[2] min_suppressing_time
   0xac block idle 0xc align 4
     0x0 unknown 0xc
   0xb4 block vocalize 0x8 align 4
-    0x0 unknown 0x8
+    0x0 f32 look_comment_time
+    0x4 f32 look_long_comment_time
   0xbc block boarding 0x10 align 4
-    0x0 unknown 0x10
+    0x0 flags32 flags bits=airborne_boarding
+    0x4 f32 max_distance
+    0x8 f32 abort_distance
+    0xc f32 max_speed
   0xc4 block boss 0xc align 8
     0x0 unknown 0xc
   0xcc block weapons 0xcc align 4
-    0x0 unknown 0x4
+    0x0 flags32 weapons_flags bits=bursting_inhibits_movement|must_crouch_to_shoot|use_extended_safe_to_save_range
     0x4 tagref weapon groups=weap
     0xc f32 max_distance
-    0x10 unknown 0x4
+    0x10 f32 minimum_firing_range
     0x14 f32[2] combat_range
-    0x1c unknown 0xa8
+    0x1c f32 bombardment_range
+    0x20 f32 max_special_target_distance
+    0x24 f32[2] timid_combat_range
+    0x2c f32[2] aggressive_combat_range
+    0x34 f32 super_ballistic_range
+    0x38 f32[2] ballistic_firing_bounds
+    0x40 f32[2] ballistic_fraction_bounds
+    0x48 f32[2] first_burst_delay_time
+    0x50 f32 surprise_delay_time
+    0x54 f32 surprise_fire_wildly_time
+    0x58 f32 death_fire_wildly_chance
+    0x5c f32 death_fire_wildly_time
+    0x60 f32[3] custom_stand_gun_offset
+    0x6c f32[3] custom_crouch_gun_offset
+    0x78 enum16 special_fire_mode values=none|overcharge|secondary_trigger
+    0x7a enum16 special_fire_situation values=never|enemy_visible|enemy_out_of_sight|strafing
+    0x7c f32 special_fire_chance
+    0x80 f32 special_fire_delay
+    0x84 f32 special_damage_modifier
+    0x88 f32 special_projectile_error
+    0x8c f32[2] drop_weapon_loaded
+    0x94 i16[2] drop_weapon_ammo
+    0x98 f32[2] normal_accuracy_bounds
+    0xa0 f32 normal_accuracy_time
+    0xa4 f32[2] heroic_accuracy_bounds
+    0xac f32 heroic_accuracy_time
+    0xb0 f32[2] legendary_accuracy_bounds
+    0xb8 f32 legendary_accuracy_time
+    0xbc unknown 0x8
     0xc4 tagref ref_c4
   0xd4 block patterns 0x10 align 4
     0x0 tagref weapon groups=weap
     0x8 block patterns 0x40 align 4
-      0x0 unknown 0x20
+      0x0 f32 rate_of_fire
+      0x4 f32 target_tracking
+      0x8 f32 target_leading
+      0xc f32 burst_origin_radius
+      0x10 f32 burst_origin_angle
+      0x14 f32[2] burst_return_length
+      0x1c f32 burst_return_angle
       0x20 f32[2] burst_duration -- Seconds at AI_FIRE_BURST (h1_command_atoms/performance.rs).
-      0x28 unknown 0x18
+      0x28 f32[2] burst_separation
+      0x30 f32 weapon_damage_modifier
+      0x34 f32 projectile_error
+      0x38 f32 burst_angular_velocity
+      0x3c f32 maximum_error_angle
   0xdc block grenades 0x3c align 4
     0x0 unknown 0x3c
   0xe4 block vehicles 0xb4 align 4

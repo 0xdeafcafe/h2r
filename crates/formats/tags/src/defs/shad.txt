@@ -21,7 +21,7 @@ group shad 0x54 align 4
     0x48 f32 scalar_48 -- V equals postprocess +0x6c[4]; nonzero only with specular_map set (36)
     0x4c f32 scalar_4c doc="Sets the foliage scale used for lightmapping." -- V equals postprocess +0x6c[5]; nonzero only with bitmap_2c set (13)
   0x14 unknown 0x2 seen=2 default=0100 -- 1 or 5 (5 only with one postprocess LOD)
-  0x16 flags16 shader_flags doc="Stores the options set on this shader instance." -- V: source span +0x16..+0x18 seen=4; 0..4, mostly 0
+  0x16 flags16 shader_flags doc="Stores the options set on this shader instance." bits=water|sort_first|no_active_camo -- V: source span +0x16..+0x18 seen=4; 0..4, mostly 0
   0x18 pad 0x8
   0x20 block postprocess 0x7c align 4 -- compiled postprocess P; E 0x00016bc7 reads its pointer and uses element 0 (shader.rs:286); V exactly 1 element
     0x0 datum template groups=stem -- E 0x00016bde path; V equals the root template (shader.rs:381)
@@ -71,11 +71,11 @@ group shad 0x54 align 4
     0x74 pad 0x8
   0x28 unknown 0x4 seen=const default=ffffffff
   0x2c block bitmap_images 0x8 align 4 -- not dereferenced by the draw path (shader.rs:289); V every datum is one of postprocess bitmaps' datums (12,311 of 12,311)
-    0x0 enum16 resource_kind doc="Identifies the kind of resource in this prediction entry."
+    0x0 enum16 resource_kind doc="Identifies the kind of resource in this prediction entry." values=bitmap|sound|render_model_geometry|cluster_geometry|cluster_instanced_geometry|lightmap_geometry_object_buckets|lightmap_geometry_instance_buckets|lightmap_cluster_bitmaps|lightmap_instance_bitmaps
     0x2 u16 image -- V equals the number of earlier entries naming the same bitmap (12,311 of 12,311); D read as that bitmap's image index
     0x4 datum bitmap groups=bitm -- V always one of the postprocess +0x04 bitmaps
   0x34 tagref slit_ref_34 groups=slit -- group bytes slit, datum null in every tag (7 have group -1 too); not read by the draw path (shader.rs:291)
-  0x3c enum16 lod_bias_select doc="Selects the level-of-detail bias for this shader." -- V: source span +0x3c..+0x3e seen=5; 0, 3, 4, 5 or 6
+  0x3c enum16 lod_bias_select doc="Selects the level-of-detail bias for this shader." values=none|f_4_times_size|f_2_times_size|f_1_2_size|f_1_4_size|never|cinematic|lowest -- V: source span +0x3c..+0x3e seen=5; 0, 3, 4, 5 or 6
   0x3e u16 int_input_4 -- E 0x0001bce1 copies it to 0x485a64, returned as engine integer input 4 (0x0003408f): selects combiner variants (shader.rs:293)
   0x40 u16 int_input_5 -- E 0x0001bceb copies it to 0x485a68, engine integer input 5 (0x00034097)
   0x42 pad 0x2

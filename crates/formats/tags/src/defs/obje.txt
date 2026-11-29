@@ -20,13 +20,13 @@ struct obje 0xbc
   0x4c tagref creation_effect groups=effe doc="Names the effect started when this object is created." applies=creation -- E object_new passes the datum (+0x50) to 0x00176780 once the object exists; null on the disc
   0x54 tagref material_effects groups=foot -- V: references a foot (material effects) where set
   0x5c block ai_properties 0x10 align 4 doc="Supplies per-object properties for AI." -- V: at most one element
-    0x0 flags32 ai_object_flags doc="Configures how AI treats this object."
+    0x0 flags32 ai_object_flags doc="Configures how AI treats this object." bits=detroyable_cover|pathfinding_ignore_when_dead|dynamic_cover
     0x4 string ai_type_name doc="Names the object type presented to AI."
     0x8 unknown 0x4
-    0xc enum16 ai_size_class doc="Classifies the object's size for AI decisions."
-    0xe enum16 ai_leap_speed_class doc="Selects the jump speed category used by AI."
+    0xc enum16 ai_size_class doc="Classifies the object's size for AI decisions." values=default|tiny|small|medium|large|huge|immobile
+    0xe enum16 ai_leap_speed_class doc="Selects the jump speed category used by AI." values=none|down|step|crouch|stand|storey|tower|infinite
   0x64 block functions 0x20 align 4 doc="Describes the object's named input and output functions." -- E 0x000bac20 steps 0x20 and matches element +8 against the requested ID
-    0x0 flags32 flags
+    0x0 flags32 flags bits=invert|mapping_does_not_controls_active|always_active|random_time_offset
     0x4 string import_name doc="Names the input imported by this function."
     0x8 string output doc="Names the output requested by function lookups." -- E 0x000bac20: the string ID a function lookup matches
     0xc string turn_off_with doc="Names a function that disables this output."
@@ -58,12 +58,12 @@ struct obje 0xbc
       0x1c string variant_name
     0x8 block functions 0x28 align 4 -- V: filled on the needler shard projectile only
       0x0 unknown 0x4
-      0x4 flags32 scale_flags
+      0x4 flags32 scale_flags bits=blend_in_hsv|more_colors
       0x8 f32[3] color_lower_bound view=rgb -- E 0xbe9a7 interpolates the two RGB bounds; the retail reference's RGB float triplet (docs/editor/notes/tag-field-names.md)
       0x14 f32[3] color_upper_bound view=rgb -- E as above; the retail reference's RGB float triplet (docs/editor/notes/tag-field-names.md)
       0x20 string darken_by -- E 0xbea15 multiplies the current RGB by this function
       0x24 string scale_by -- E 0xbe9a7 interpolates the two RGB bounds by this function
   0xb4 block predicted_resources 0x8 align 4 doc="Lists resources the engine can load with this object." -- V: element +4 is the full salted datum of an existing tag; name D (resources loaded with the object)
-    0x0 enum16 type
+    0x0 enum16 type values=bitmap|sound|render_model_geometry|cluster_geometry|cluster_instanced_geometry|lightmap_geometry_object_buckets|lightmap_geometry_instance_buckets|lightmap_cluster_bitmaps|lightmap_instance_bitmaps
     0x2 i16 resource_index
     0x4 datum tag -- V: an existing tag of any group

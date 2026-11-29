@@ -15,12 +15,12 @@ group PRTM 0xdc align 4
   0x78 block child_systems 0x38 align 4 doc="Particle systems attached to the model."
     0x0 tagref particle doc="Selects the particle emitted by the child system."
     0x8 i32 attachment_index doc="Selects an entry from the attachment locations."
-    0xc enum16 coordinate_space doc="Selects the coordinate space for the child system."
-    0xe enum16 environment_filter doc="Restricts the system to its selected environment."
-    0x10 enum16 disposition doc="Selects the disposition for the child system."
-    0x12 enum16 camera_filter doc="Selects the camera mode for the child system."
+    0xc enum16 coordinate_space doc="Selects the coordinate space for the child system." values=world|local|parent
+    0xe enum16 environment_filter doc="Restricts the system to its selected environment." values=any_environment|air_only|water_only|space_only
+    0x10 enum16 disposition doc="Selects the disposition for the child system." values=either_mode|violent_mode_only|nonviolent_mode_only
+    0x12 enum16 camera_filter doc="Selects the camera mode for the child system." values=independent_of_camera_mode|only_in_first_person|only_in_third_person|both_first_and_third
     0x14 i16 sort_bias doc="Adjusts the draw order of the child system."
-    0x16 flags16 system_flags doc="Switches specific to the attached system."
+    0x16 flags16 system_flags doc="Switches specific to the attached system." bits=glow|cinematics|looping_particle|disabled_for_debugging|inherit_effect_velocity|don_t_render_system|render_when_zoomed|spread_between_ticks|persistent_particle|expensive_visibility
     0x18 f32 near_lod_distance doc="Distance for the near detail transition."
     0x1c f32 near_fade_width doc="Width of the transition at the near detail threshold."
     0x20 unknown 0x4
@@ -36,7 +36,7 @@ group PRTM 0xdc align 4
       0x48 struct particle_size property doc="Controls the size of an emitted particle."
       0x58 struct particle_tint property doc="Determines the colour applied to an emitted particle."
       0x68 struct opacity property doc="Controls the alpha of an emitted particle."
-      0x78 enum32 emission_shape doc="Selects the emitter's spatial distribution."
+      0x78 enum32 emission_shape doc="Selects the emitter's spatial distribution." values=sprayer|disc|globe|implode|tube|halo|impact_contour|impact_area|debris|line
       0x7c struct emission_radius property doc="Sets the radius of the emission region."
       0x8c struct emission_angle property doc="Sets the emitter's angular spread."
       0x9c f32[3] position_offset doc="Displaces the emitter from its attachment point."

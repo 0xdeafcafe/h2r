@@ -19,15 +19,15 @@ group DECR 0x6c align 4
   0x8 f32[2] light_scale_bounds doc="Lower and upper light multipliers for this set."
   0x10 block decorator_classes 0x14 align 4 doc="Groups the available variants by decorator class."
     0x0 string class_name doc="Identifies this class within the set."
-    0x4 enum8 decorator_kind doc="Selects the rendering type for this class."
+    0x4 enum8 decorator_kind doc="Selects the rendering type for this class." values=model|floating_decal|projected_decal|screen_facing_quad|axis_rotating_quad|cross_quad
     0x5 unknown 0x3
     0x8 f32 class_scale doc="Overall size multiplier for decorators of this class."
     0xc block variants 0x28 align 4 doc="Alternative appearances within this class."
       0x0 string variant_name doc="Identifies the variant."
       0x4 i8 shader_slot doc="Index of this variant's shader in the set's palette."
       0x5 unknown 0x3
-      0x8 flags8 variant_flags doc="Rendering switches for this variant."
-      0x9 enum8 fade_distance_class doc="Selects the distance category for fading."
+      0x8 flags8 variant_flags doc="Rendering switches for this variant." bits=align_to_normal|only_on_ground|upright
+      0x9 enum8 fade_distance_class doc="Selects the distance category for fading." values=close|medium|far
       0xa i8 variant_index doc="Index stored with this variant."
       0xb i8 selection_weight doc="Weight of the variant when distributing decorators."
       0xc f32[2] size_bounds doc="Range of scale factors available to the variant."

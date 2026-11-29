@@ -15,7 +15,7 @@ struct devi 0x11c
   0xcc f32 position_acceleration_rate -- V: per second; 900 where the position changes at once
   0xd0 f32 depowered_position_rate -- E 0x00115431: the depowered position step (see position_rate)
   0xd4 f32 depowered_position_acceleration_rate -- V: per second; 900 on every retail device with no depowered motion
-  0xd8 flags16 lightmap_flags
+  0xd8 flags16 lightmap_flags bits=don_t_use_in_lightmap|don_t_use_in_lightprobe
   0xda unknown 0x2
   0xdc tagref open groups=snd!|effe -- V (objects.md): a snd! reference where set
   0xe4 tagref close groups=snd!|effe -- V (objects.md): a snd! reference where set
@@ -34,7 +34,7 @@ group mach 0x134
   0x124 f32[2] door_occlusion_bounds
   0x12c u16 collision_response -- V: 0 or 1 on retail doors and lifts
   0x12e i16 elevator_node -- V: 1 on retail lifts (their moving node), 0 elsewhere
-  0x130 enum16 pathfinding_policy
+  0x130 enum16 pathfinding_policy values=discs|sectors|cut_out|none
   0x132 unknown 0x2
 group ctrl 0x140
   0x0 struct devi devi -- the device layer
