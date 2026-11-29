@@ -11,6 +11,7 @@ use guest_layout::entry::{EntryFn, Regs};
 mod fire_aim;
 mod fire_ammo;
 mod fire_barrel;
+mod fire_barrel_unit;
 mod fire_effects;
 mod fire_eye;
 mod fire_leaves;
@@ -18,6 +19,8 @@ mod fire_origin;
 mod fire_shots;
 mod fire_slot;
 mod fire_state;
+mod fire_states;
+mod fire_triggers;
 
 pub(super) const ARRAY: u32 = 0x0060_0000;
 pub(super) const DATA_PTR: u32 = 0x0060_0100;

@@ -62,7 +62,7 @@ pub fn code(selector: i16, unarmed: bool) -> u32 {
 
 /// `fistp dword` under round-to-nearest-even: the integer indefinite for a
 /// value that does not fit.
-fn fistp(v: f32) -> u32 {
+pub(super) fn fistp(v: f32) -> u32 {
     if !v.is_finite() || v.abs() >= 2_147_483_648.0 {
         return 0x8000_0000;
     }

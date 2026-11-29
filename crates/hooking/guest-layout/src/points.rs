@@ -2652,6 +2652,36 @@ points! { ALL;
     WEAPON_AMMO_TOTAL @ 0x0010_08f0: [fn(index: eax, object: stack 0, skip: stack 1) -> eax ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
     /// Takes the rounds from the weapon's slot, then the holder's other weapons of the same tag; 1, or 0 when the total falls short (`sim_objects::weapon_fire::ammo`).
     WEAPON_AMMO_TAKE @ 0x0010_0b80: [fn(index: eax, object: stack 0, amount: stack 1) -> al ret 8], Hot; "docs/engine/lifted-to-rust-map.md";
+    // The weapon update's state callees (`sim_objects::weapon_fire::states`).
+    /// Whether a trigger may fire: its barrel's block byte `+1a5` unset and the heat `+184` below one; `al`.
+    WEAPON_CAN_FIRE @ 0x0010_3a90: [fn(weapon: eax, trigger: stack 0) -> al ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Marks a trigger's body record state 3, with word 0, and tells the holder.
+    WEAPON_TRIGGER_MARK_3 @ 0x0010_3b10: [fn(weapon: eax, trigger: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Marks a trigger's body record state 7, with word 0, and tells the holder.
+    WEAPON_TRIGGER_MARK_7 @ 0x0010_3b70: [fn(weapon: eax, trigger: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Marks a trigger's body record state 6, with the word of `[510c54]`, and tells the holder.
+    WEAPON_TRIGGER_MARK_6 @ 0x0010_3bd0: [fn(weapon: eax, trigger: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// In state 3 or 4, sets the body's flash float to one when the barrel record's limit is above zero and its flag bit 4 is set; `eax` the body.
+    WEAPON_FLASH @ 0x0010_5740: [fn(weapon: eax) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Sets any state but 7, 8 and 10 back to 0, forced.
+    WEAPON_RESET_STATE @ 0x0010_5800: [fn(weapon: ecx) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Starts the first barrel's idle effect at scale one.
+    WEAPON_IDLE_EFFECT @ 0x0010_5840: [fn(weapon: ecx) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    // The trigger and barrel callees (`sim_objects::weapon_fire::triggers`).
+    /// Arms a trigger: its body record takes state 2 and the scaled delay, the weapon's state becomes the trigger's plus 7, and the overheat state `0xd` is told.
+    WEAPON_TRIGGER_ARM @ 0x0010_2d60: [fn(weapon: eax, trigger: ecx) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Releases a trigger: state 4 and the delay with a positive release time, else the barrel's flag bit 0 set and the body record cleared.
+    WEAPON_TRIGGER_RELEASE @ 0x0010_2e10: [fn(weapon: eax, trigger: edx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// By the trigger record's word `+24`: 1 destroys the weapon, 2 releases the trigger.
+    WEAPON_TRIGGER_DISPATCH @ 0x0010_2f10: [fn(weapon: eax, trigger: edx) ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Clears a barrel's block bytes and word, and its flag bit 0 unless the definition's bit 11.
+    WEAPON_BARREL_CLEAR @ 0x0010_3dd0: [fn(weapon: eax, barrel: stack 0) ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Outside game mode 4, starts the definition's effect `+180` and deletes the weapon.
+    WEAPON_DESTROY @ 0x0010_4030: [fn(weapon: esi) -> eax ret 0], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Charges a trigger: its body record takes state 5 and the charge delay, and a holder is told.
+    WEAPON_TRIGGER_CHARGE @ 0x0010_3c40: [fn(weapon: eax, trigger: stack 0) -> eax ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
+    /// Whether a barrel's magazine starts (rounds in the slot, the total and the definition's limits); `al`. When it does not, the triggers clear and the firing barrels recover.
+    WEAPON_BARREL_MAGAZINE @ 0x0010_23d0: [fn(barrel: eax, object: stack 0) -> al ret 4], Hot; "docs/engine/lifted-to-rust-map.md";
     /// The game-state test the flag leaves ask in game mode 2: `al` from the game engine globals' mode (`+180`) and word (`+22c`).
     GAME_STATE_TEST @ 0x0015_9d40: [fn() -> al ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the barrel fire's leaves (`sim_objects::weapon_fire::leaves`).
