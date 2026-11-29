@@ -467,7 +467,7 @@ Moved to [editor-guide-content.md](editor-guide-content.md#7-ui-screens).
 
 ### Generating an image
 
-Moved to [editor-guide-content.md](editor-guide-content.md#generating-an-image).
+Open **Generate...** in the Textures tool to generate a bitmap or edit a masked region. See [Generating an image](editor-guide-content.md#generating-an-image) for the controls.
 
 ## 8. HUD
 

@@ -124,6 +124,7 @@ pub struct Studio {
     pub problems: problems::ProblemsUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
+    image_editor: image_gen::Editor,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
     /// The Animation window over the Tags tool's selected `jmad`.
@@ -189,6 +190,7 @@ impl Studio {
             package: package::PackageUi::default(),
             problems: problems::ProblemsUi::default(),
             map_list: map_list::MapListUi::default(),
+            image_editor: Default::default(),
             sound: sound::SoundUi::new(),
             anim: anim::AnimUi::default(),
             voices: voices::VoicesUi::default(),
@@ -327,7 +329,7 @@ impl Studio {
         workspace::start_page(ui, app, &mut self.workspace, &self.fonts, self.dialogs);
         // Image generation: the Generate window over any tool, opened from
         // a bitmap's slot (app::image_gen).
-        image_gen::window(ui, app, self.dialogs, &mut actions);
+        image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
         // After the Map tab: Game in the same frame would take its focus.
         if focus_game && self.want_tab.is_none() {
             self.focus_game = false;

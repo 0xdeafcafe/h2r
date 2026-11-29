@@ -404,6 +404,8 @@ pub mod method {
 
     // Image generation (docs/editor/agent-api.md, "Generating images").
     pub const IMAGE_GENERATE: &str = "image.generate";
+    pub const IMAGE_EDIT: &str = "image.edit";
+    pub const IMAGE_VARIATIONS: &str = "image.variations";
     pub const IMAGE_RESULT: &str = "image.result";
     pub const IMAGE_APPLY: &str = "image.apply";
     pub const IMAGE_ACCEPT: &str = "image.accept";
