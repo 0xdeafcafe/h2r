@@ -200,3 +200,37 @@ fn an_array_whose_allocation_state_disagrees_is_refused_by_name() {
     p.ram.write_bytes(synth::POOL + 0x40, &0x1234u16.to_le_bytes()).unwrap();
     assert_eq!(ObjectTable::import(&p.ram).err(), Some(ImportError::Corrupt("next salt out of range")));
 }
+
+#[test]
+fn the_writable_view_edits_headers_and_bodies_and_refuses_the_rest() {
+    let p = guest();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let h = t.handle_at(1).unwrap();
+    let old = t.get(h).unwrap().body_addr;
+    let before = t.get(h).unwrap().body.clone();
+    {
+        let mut m = PoolMemMut::new(&mut t);
+        // It reads as PoolMem does.
+        let (mut a, mut b) = ([0u8; 12], [0u8; 12]);
+        Mem::read_bytes(&m, VIRT_DATA + 12, &mut a).unwrap();
+        Mem::read_bytes(&PoolMem::new(m.table()), VIRT_DATA + 12, &mut b).unwrap();
+        assert_eq!(a, b);
+        m.write_bytes(VIRT_DATA + 12 + 2, &[0x44]).unwrap();
+        m.write_bytes(old + 4, &[9, 9]).unwrap();
+        // The salt is the slot's, the bitmap and the array's state are the
+        // pool's, and an address in no body is no memory.
+        assert!(m.write_bytes(VIRT_DATA + 12, &[0, 0]).is_err());
+        assert!(m.write_bytes(VIRT_BITMAP, &[0; 4]).is_err());
+        assert!(m.write_bytes(VIRT_ARRAY + 0x34, &[0; 4]).is_err());
+        assert!(m.write_bytes(0x1234, &[1]).is_err());
+        // The header names a new address: the body follows it.
+        let new = old + 0x10_0000;
+        m.write_bytes(VIRT_DATA + 12 + 8, &new.to_le_bytes()).unwrap();
+        let mut seen = [0u8; 2];
+        Mem::read_bytes(&m, new + 4, &mut seen).unwrap();
+        assert_eq!(seen, [9, 9]);
+    }
+    let r = t.get(h).unwrap();
+    assert_eq!((r.flags, r.body_addr, r.body.len()), (0x44, old + 0x10_0000, before.len()));
+    assert!(t.dirty_slots().contains(&1));
+}

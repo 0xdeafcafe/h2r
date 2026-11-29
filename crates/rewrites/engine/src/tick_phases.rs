@@ -14,9 +14,6 @@ use guest_layout::entry::{Cx, EntryError};
 
 pub mod cluster_visibility;
 pub mod fpu;
-pub mod game_results;
-pub mod game_save_policy;
-pub mod input_random;
 pub mod physics_activity;
 pub mod recording_playback;
 pub mod screen_shake;
@@ -24,7 +21,7 @@ pub mod sound_classes;
 pub mod sound_history;
 
 /// Every phase entry this module runs.
-pub const ENTRIES: &[u32] = &[game_results::ENTRY, input_random::ENTRY, screen_shake::ENTRY, game_save_policy::ENTRY, physics_activity::ENTRY, sound_history::ENTRY, recording_playback::ENTRY, cluster_visibility::ENTRY];
+pub const ENTRIES: &[u32] = &[screen_shake::ENTRY, physics_activity::ENTRY, sound_history::ENTRY, recording_playback::ENTRY, cluster_visibility::ENTRY];
 
 /// Whether `entry` is a phase this module runs.
 pub fn owns(entry: u32) -> bool {
@@ -37,10 +34,7 @@ pub fn owns(entry: u32) -> bool {
 pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), EntryError> {
     let _ = record;
     match entry {
-        game_results::ENTRY => game_results::run(cx, reserve, record).await,
-        input_random::ENTRY => input_random::run(cx, reserve, record).await,
         screen_shake::ENTRY => screen_shake::run(cx, reserve, record).await,
-        game_save_policy::ENTRY => game_save_policy::run(cx, reserve, record).await,
         physics_activity::ENTRY => physics_activity::run(cx, reserve, record).await,
         sound_history::ENTRY => sound_history::run(cx, reserve, record).await,
         recording_playback::ENTRY => recording_playback::run(cx, reserve, record).await,
@@ -55,12 +49,10 @@ pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), E
 pub(crate) fn idle(g: &mut guest_layout::testing::FakeGuest) {
     sound_history::tests::idle(g);
     physics_activity::tests::idle(g);
-    game_save_policy::tests::idle(g);
     crate::frame_services::resource_cache::tests::idle(g);
     screen_shake::tests::idle(g);
     crate::frame_services::net_levels::tests::idle(g);
-    input_random::tests::idle(g);
-    game_results::tests::idle(g);
+    g.map(crate::game_seam::engine::SHOW & !0xfff, 0x1000);
     recording_playback::tests::idle(g);
     cluster_visibility::tests::idle(g);
 }

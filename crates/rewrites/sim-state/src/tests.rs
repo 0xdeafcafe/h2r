@@ -174,7 +174,6 @@ fn the_object_table_reads_as_the_arena_does() {
     set(&mut p.ram, 0x34, &1i32.to_le_bytes());
     set(&mut p.ram, 0x40, &0xef65u16.to_le_bytes());
     let table = ObjectTable::import(&p.ram).unwrap().unwrap();
-    let mem = PoolMem::new(&table);
     let summary = |m: &dyn Fn() -> Vec<(ObjectId, Option<ObjectKind>, u8, [f32; 3], Vec<ObjectId>)>| m();
     let from_arena = summary(&|| {
         objects(&p.ram)
@@ -187,18 +186,16 @@ fn the_object_table_reads_as_the_arena_does() {
             .collect()
     });
     let from_pool = summary(&|| {
-        objects(&mem)
-            .unwrap()
+        table_objects(&table)
             .map(|o| {
-                let o = o.unwrap();
-                let kids = o.children().map(|c| c.unwrap().id()).collect();
-                (o.id(), o.kind().unwrap(), o.flag_bits().unwrap(), o.transform().unwrap().position, kids)
+                let kids = o.children().map(|c| c.id()).collect();
+                (o.id(), o.kind(), o.flag_bits(), o.transform().position, kids)
             })
             .collect()
     });
     assert_eq!(from_arena.len(), 2);
     assert_eq!(from_pool, from_arena);
     assert_eq!(from_pool[0].4, [ObjectId::from(b)]);
-    assert!(object(&mem, ObjectId::from(a)).unwrap().is_some());
-    assert!(object(&mem, ObjectId(0xef62_0009)).unwrap().is_none());
+    assert!(table_object(&table, ObjectId::from(a)).is_some());
+    assert!(table_object(&table, ObjectId(0xef62_0009)).is_none());
 }

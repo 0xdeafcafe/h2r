@@ -10,8 +10,11 @@
 
 pub mod clock;
 pub mod clusters;
+pub mod engine;
+pub mod inputs;
 pub mod over;
 pub mod results;
+pub mod rounds;
 pub mod rows;
 pub mod save_policy;
 pub mod time;
@@ -42,9 +45,14 @@ pub struct GameState {
     pub save_policy: save_policy::State,
     /// The tick count and rate ([`time`]).
     pub time: time::Clock,
+    /// Rows 6, 7 and 17's game globals ([`engine`]).
+    pub engine: engine::State,
     /// What the `World` rows read from outside the store; derived, neither
     /// saved nor hashed ([`rows::Env`]).
     pub env: rows::Env,
+    /// What rows 7, 17 and 22 read from outside the store; derived, neither
+    /// saved nor hashed ([`inputs::Inputs`]).
+    pub inputs: inputs::Inputs,
     /// The records a row changed since the guest's copy was written;
     /// derived ([`rows::Dirty`]).
     pub dirty: rows::Dirty,
@@ -63,6 +71,7 @@ impl GameState {
         self.clock.write(&mut w);
         self.save_policy.write(&mut w);
         self.time.write(&mut w);
+        self.engine.write(&mut w);
         w.finish()
     }
 
@@ -81,6 +90,7 @@ impl GameState {
             clock: clock::State::read(&mut r)?,
             save_policy: save_policy::State::read(&mut r)?,
             time: time::Clock::read(&mut r)?,
+            engine: engine::State::read(&mut r)?,
             dirty: rows::Dirty::ALL,
             ..Self::default()
         };

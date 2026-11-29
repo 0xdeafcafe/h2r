@@ -1,7 +1,7 @@
 # The effects phase in Rust: the effect walk and the part arms
 
-Status: Partly built. The walk, its four per-effect callees, an arm for every part class the switch handles (damage, object, sound, character, `coln`, decal, light), the returned arms and the scene events are written; nothing draws the scene events yet.
-Code: `crates/rewrites/sim-effects` (pure), `crates/rewrites/engine/src/effects_phase.rs` (the walk over the guest), `crates/rewrites/engine/src/effect_update` (the per-effect bodies and their arm), `crates/rewrites/sim-bridge/src/sim_effects_parts.rs` (the part switch), `crates/rewrites/sim-bridge/src/effect_update.rs` (the bodies' hooks), `crates/rewrites/sim-bridge/src/sim_effect_bodies.rs` (the typed cull and delete). Tests: `effects_phase_ledger_is_zero` (`engine::sim_tick`), `visual_events_leave_hash_unchanged`, `every_arm_answers_its_first_part` and the three `*_panics` tests (`sim_effects::dispatch`), `the_object_answer_calls_the_leaves_in_retails_order`, `the_sound_answer_makes_retails_call`, `the_character_answer_pushes_as_retail`, `the_decal_answer_draws_between_the_leaves` and `the_light_answer_makes_retails_call` (`sim_bridge::sim_effects_parts`), `a_draw_is_retails_lcg_and_scale` (`sim_effects::random`), `damage_parts_match_lifted` (`crates/rewrites/engine/tests/sim_effects_differential.rs`), the per-effect bodies' tests (`engine::effect_update::tests`), `the_switch_installs_every_body_with_its_sites_and_the_resets` and `the_native_effects_port_keeps_the_update` (`sim_bridge::effect_update`).
+Status: Partly built. The walk is World row 15 (E1): the effects table is `sim_effects::table::EffectTable` (`Effect` via `record!`), the walk and the alive, cull and delete kernels are Rust over it, and the update `0x1792b0` and the guest functions they call are F3 callouts. An arm for every part class the switch handles (damage, object, sound, character, `coln`, decal, light), the returned arms and the scene events are written; nothing draws the scene events yet.
+Code: `crates/rewrites/sim-effects` (the table, the walk and the kernels), `crates/rewrites/engine/src/effects_seam` (row 15 and its host), `crates/rewrites/sim-bridge/src/sim_effects_parts.rs` (the part switch), `crates/rewrites/sim-bridge/src/sim_effect_bodies.rs` (the typed cull and delete entries for the guest's callers). Tests: `effects_phase_ledger_is_zero` (`engine::sim_tick`), `engine::effects_seam::tests`, `sim_effects::table::tests`, `sim_effects::bodies::tests`, `sim_bridge::sim_effect_bodies::tests` (the entries against row 15), `visual_events_leave_hash_unchanged`, `every_arm_answers_its_first_part` and the three `*_panics` tests (`sim_effects::dispatch`), `the_object_answer_calls_the_leaves_in_retails_order`, `the_sound_answer_makes_retails_call`, `the_character_answer_pushes_as_retail`, `the_decal_answer_draws_between_the_leaves` and `the_light_answer_makes_retails_call` (`sim_bridge::sim_effects_parts`), `a_draw_is_retails_lcg_and_scale` (`sim_effects::random`), `damage_parts_match_lifted` (`crates/rewrites/engine/tests/sim_effects_differential.rs`).
 Switch: none. The effects phase always runs in Rust (`SimEffectsParts` is always on, `sim_bridge::tick::BODIES`); every part is Rust's from the first; a part Rust cannot answer panics with an `effects parts:` message, and nothing runs the guest's arm. The differential tests call the lifted phase directly as the reference.
 
 The tick driver runs the effects phase (phase 15, `0x176e40`) as a Rust body, so `sim.ledger` counts no guest call for it and `tick-ledger.toml` allows 28 guest phases. Every part stays exact: each class's arm makes retail's leaf calls in retail's order, and the draws keep their order. Visual parts become events in Rust for the renderer's scene, outside the arena. No RNG draw changes place.
@@ -9,7 +9,7 @@ The tick driver runs the effects phase (phase 15, `0x176e40`) as a Rust body, so
 ## How it works
 
 ```text
-tick driver ── phase 15 ──> effects_phase::run (Rust)
+tick driver ── phase 15 ──> row 15 (World row, Rust)
                               │ per live effect, in index order
                               ├─ 0x1794e0  alive?        body ──> 0x1774f0 when the object is gone
                               ├─ 0x179730  culled?       body
@@ -27,7 +27,7 @@ tick driver ── phase 15 ──> effects_phase::run (Rust)
                      └─ others            warning byte 0x55e756, return
 ```
 
-1. **The walk** (`sim_effects::walk`, run by `engine::effects_phase::run`). It reads the tick length once (`[[0x510c54] + 4]`), then visits the live slots of the array at `[0x4ea93c]` by the bitmap at `+0x48`, re-reading the header after each effect as retail does. The four callees get retail's registers: `EBX` = handle for each, `EAX` = handle for the delete, the handle and the tick length on the stack for the alive test and the update.
+1. **The walk** (`sim_effects::walk`, run by `engine::effects_seam::rows::EFFECTS_ROW`). It reads the tick length from the `Tick`, then visits the live slots of the effects store in index order. Each effect takes the alive test (`sim_effects::bodies::alive`), then the cull, then the delete when its flag bit 6 is set and its lifetime is -1, else the update `0x1792b0`. The update gets retail's registers: `EBX` = the handle, the handle and the tick length on the stack. The row declares 17 callees; each is a counted callout (`seam-ledger.toml`), and the alive test reads the object's placement from the objects store.
 2. **The part switch** (`sim_bridge::sim_effects_parts::enter`). An implementation of `EFFECT_PART_CREATE` decodes the effect, the part record and the three location words, and `sim_effects::dispatch::Parts::enter` decides.
 3. **The answers.** Every arm answers from its first part, from the switch's depth (entry `ESP - 0x110`, the four saved registers written where the switch saves them). A group with no arm runs retail's `0x17adb3`: `AL` = `[0x55e756]`, set to 1 if it was 0, and return. A read retail's arm makes faulting raises that fault. Each arm runs under the guest's float state as it stands, so a mask matters only when its exception is raised: arithmetic that raises an unmasked exception (an object part's offset add, a sound's packing, a `coln` or decal draw) panics with its cause, as does a decal part with an x87 exception pending.
 4. **The damage arm** (`sim_effects::damage`). `damage::record` builds the `0x88`-byte record the `jpt!` arm passes to the area damage `0xd6c80`: `0xd6660`'s clear and empty fields, then the effect's owner (`+0x4c..+0x58`), `+0x1c`, `+0x20`, the position twice, the direction twice and the scale. An answer writes the record where retail's frame holds it (entry `ESP - 0xdc`) and calls `0xd6c80(record, -1)`.
@@ -59,53 +59,47 @@ tick driver ── phase 15 ──> effects_phase::run (Rust)
    Rust's draws run on a copy of the entry's x87 state, and the arm answers only when no x87 exception is pending and all six are masked.
 10. **The draws** (`sim_effects::random`). `0x259a0` and `0x259d0` are the LCG `seed * 0x19660d + 0x3c6ef35f` and `fild(seed >> 16) * [0x45dc50]`, scaled to the range. Rust runs them with the recompiler's x87 helpers (`x87::abi`), the same code the lifted functions call.
 11. **The light arm** (`sim_effects::light`). One call to `0xc0350` with the scale in `XMM0`: on the object (the tag, the object, its node, location `+0x24`) or at a point (the tag, -1, -1, the source).
-12. **The per-effect bodies** (`engine::effect_update`): see below.
+12. **The per-effect kernels** (`sim_effects::bodies`): see below.
 13. **Scene events** (`sim_effects::scene`). Decal, light and flare parts are queued in a Rust queue (4096, oldest dropped and counted). The frame step drains it into `FrameScene::part_events` at each seal (`render_bridge::scene_step::seal`).
 
 ## The per-effect bodies
 
-The walk's four callees are Rust bodies (`sim_objects::Body`): an entry and the return addresses of its guest calls, run from either to its next transfer on the retail frame, so the runtime can stop at any callout and resume at its site.
+The alive test, the cull and the delete are typed kernels (`sim_effects::bodies::{alive, culled, delete}`) over host traits. Row 15's host (`engine::effects_seam::host`) reads the effect from the store and makes each guest call as a callout; the guest's own callers of the cull and the delete reach the same kernels through the typed entries of `sim_bridge::sim_effect_bodies` (object-update.md "Typed guest callouts"), which `sim_bridge::sim_effect_bodies::tests` check against the row on one image.
 
-| Entry | Body | Its guest calls |
+| Kernel | Does | Its guest calls |
 |---|---|---|
-| `0x1794e0` | `alive`: the effect's object (`+48`): gone, delete and return true; else its offset and marker, the function values `+6c`, `+70` and colour `+24`, the end, stop or restart by the definition's bit 0 and the effect's bits 2 and 4, and the light record `+104`, `+108` | `badc0`, `baf80`, `1794a0`, `bab40` twice, `bad50`, `177260`, `177610`, `177310`, `3ddd0`; `1774f0` is a body |
-| `0x179730` | `culled`: the visibility bit 3 of `+2` from the cluster, split-screen and the definition's bit 2; turning visible may end the effect | `3eb20`, `11c080` or `11c050`, `177610` |
-| `0x1774f0` | `delete`: the salt check, the attachment's bit, the three unlinks, a tail jump to the free | `177590`, `1771a0`, `1773a0`, `177460`, `16ba40` |
-| `0x1792b0` | `update`: up to 8 passes of the event clock `+60` towards `+64`; in an event the emitters, locations and the next event; at a delay's end the event's start, its length `+64` fixed or drawn, its parts and beams | `179020`, `179fb0`, `179190`, `1782a0`, `177610`, `177c20`, `259d0`, `17a380`, `17add0` |
+| `alive` | the effect's object (`+48`): gone, delete and return false; else its offset and marker, the function values `+6c`, `+70` and colour `+24`, the end, stop or restart by the definition's bit 0 and the effect's bits 2 and 4, and the light record | `badc0`, `baf80`, `1794a0`, `bab40`, `bad50`, `177260`, `177310`, `177610`, `3ddd0` |
+| `culled` | the visibility bit 3 of `+2` from the cluster, split-screen and the definition's bit 2; turning visible may end the effect | `3eb20`, `11c080` or `11c050`, `177610` |
+| `delete` | the salt check, the attachment's bit, the three unlinks, the free (the pool's delete) | `177590`, `1771a0`, `1773a0`, `177460` |
 
-Every segment's flags are its last flag-setting instruction's, so a callee that reads them, and the return, see retail's. The draw `259d0` stays the guest's, called where retail calls it; Rust stores its `fstp` with the recompiler's x87 helpers. No draw moves.
-
-Live, the cull `179730` and the delete `1774f0` are typed entries: `sim_effects::bodies::{culled, delete}` over `sim_bridge::sim_effect_bodies` (object-update.md "Typed guest callouts"), tested against the register-level bodies above (`sim_bridge::sim_effect_bodies::tests`). Rust answers the alive test's segments (`effect_update::arm`); its call to `1774f0` is guarded (`Table::guard`), so it goes through the point to the typed entry. An unsupported float environment is counted as `declined`.
-
-The effect ports always install and port `1792b0` too (`engine::sim_effects::events`); that port keeps the point and the update body is not installed.
+The update `0x1792b0` stays the guest's, called as a callout with the handle in `EBX`. Every callout is made below row 15's frame. The alive test reads the tag table, the default colour and the render-state cache with `Callouts::guest_read`, uncounted peeks of guest data that no store holds.
 
 ## Interfaces
 
 | Point | Address | Hook | Order |
 |---|---|---|---|
-| `GAME_TICK` | `0x137fe0` | the tick driver's implementation, now with the effects body (`sim_tick::Bodies`) | unchanged |
+| `GAME_TICK` | `0x137fe0` | the tick driver's implementation (`sim_tick::Bodies`) | unchanged |
 | `EFFECT_PART_CREATE` | `0x17a8a0` | `implement` "effect part arm" | the only implementation; `host_audit`'s observers run outside it |
 | `CACHE_TAGS_LOAD` | | `observe_before` "effect part arm: reset" | beside the other arms' resets; observers need no order |
-| `EFFECT_ALIVE` | `0x1794e0` | `implement` "effect bodies", with the sites as resumes | the only implementation; guarded when another feature hooks the point |
+| `EFFECT_ALIVE` | `0x1794e0` | none: the alive test is row 15's | |
 | `EFFECT_CULLED`, `EFFECT_DELETE` | `0x179730`, `0x1774f0` | `implement_async` "effect bodies: typed" | the only implementation |
 | `EFFECT_UPDATE` | `0x1792b0` | the effect port (`engine::sim_effects::events`) | the only implementation |
-| `CACHE_TAGS_LOAD`, `GAME_STATE_REVERT`, `GAME_STATE_RESTORE` | | `observe_before` "effect bodies: reset the arm", "effect bodies: slots at a revert", "effect bodies: slots at a restore" | last |
 
-`sim.arms` reports the subsystem `effects-parts`: `effects.damage`, `effects.object`, `effects.sound`, `effects.character`, `effects.coln`, `effects.decal` and `effects.light` (`answered`: the parts each arm answered), `effects.parts` (`answered`: the parts returned with no leaf, unknown groups among them), and `effects.body.<entry>` for each per-effect body (faulted, stopped and yielded guest segments count as `declined`).
+`sim.arms` reports the subsystem `effects-parts`: `effects.damage`, `effects.object`, `effects.sound`, `effects.character`, `effects.coln`, `effects.decal` and `effects.light` (`answered`: the parts each arm answered), `effects.parts` (`answered`: the parts returned with no leaf, unknown groups among them).
 
 ## Rules and limits
 
 - **RNG order.** Unchanged. The damage, sound, light, character and returned arms draw nothing in the switch. The object arm's draws (word 0) are inside `0x177d10` and `0x177f60`, which Rust's answer calls in retail's order. The `coln` and decal draws (word `+4`) are Rust's, made where retail makes them: the decal's gate draw before `0x177d10`, which draws from `+4` too, and its range draw after it.
 - **Faults and panics.** A read the switch or the walk makes faulting raises that fault, as retail's would. Arithmetic Rust cannot run exactly panics with an `effects parts:` message.
 - **What an answered part leaves different.** The return address under each leaf's frame is the driver's, not the switch's; it is dead stack below the caller's `ESP`, outside the arena. `0xd6660`'s hooks do not see effect parts once the damage arm answers (the one hook there, `h1-projectiles`, acts only on the projectile's call). The object and sound arms' Rust float operations leave MXCSR's sticky flags as they were, where retail's `addss`, `subss` and `mulss` may set them; nothing in the sim reads them. The point sound's answer does not call `0x188dd0`. A `coln` answer leaves the x87 state exactly as retail's; a decal answer's draws run on a copy, so the guest's x87 status word and freed registers stay as the leaves left them, where retail's draws set the precision flag and leave their values there. The return through the chain's shadow keeps the part switch off the pipelined render thread.
-- **The per-effect bodies** answer with retail's registers, flags, x87 and XMM state at each transfer and retail's stores; the proof is the guest's segments compared byte for byte, not a model of the callees.
+- **The per-effect kernels** answer with retail's call order and registers at each callout; the proof is `sim_effect_bodies::tests` (the typed entries against row 15 on one image) and `engine::effects_seam::tests`.
 - **The walk** leaves the phase's own frame (saved registers, the tick length) unwritten below the driver's stack, and the callees' return addresses are the driver's.
 - **Per map.** A map load resets the counters and empties the scene queue.
 
 ## Evidence
 
 - The switch's arms, the record layout and the frame offsets: disassembly of `0x17a8a0`, `0xd6660`, `0x188dd0`, `0x259a0`, `0x259d0`, `0x1ca290` and `0x176e40` (`h2 disasm`).
-- The per-effect bodies: disassembly of `0x1794e0`, `0x179730`, `0x1774f0` and `0x1792b0` (`h2 disasm`).
+- The per-effect kernels: disassembly of `0x1794e0`, `0x179730`, `0x1774f0` and `0x1792b0` (`h2 disasm`).
 - `damage_parts_match_lifted` runs the lifted `0x17a8a0` on the interpreter over 64 seeded parts and compares the record it passes to `0xd6c80`, its place in the frame and the call's depth.
 
 ## Not verified

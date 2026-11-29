@@ -2,7 +2,7 @@
 //! (docs/engine/effects-parts.md).
 //!
 //! Two pieces. The effect walk of `0x176e40` is the tick driver's Rust body
-//! for the phase ([`crate::tick::BODIES`], `engine::effects_phase`). This
+//! for the phase (`engine::effects_seam`, a `World` row). This
 //! module is the other: an implementation of the part switch
 //! `EFFECT_PART_CREATE` (`0x17a8a0`) that decodes each part and hands it to
 //! [`sim_effects::dispatch::Parts`]:
@@ -574,8 +574,8 @@ impl Feature for SimEffectsParts {
         b.snapshot(SnapshotPolicy::Stateless);
         b.raw().implement(&points::EFFECT_PART_CREATE, "effect part arm", enter).context_only();
         b.calls_guest_slice(GUEST_CALLS);
-        // The effect walk's four callees, through their own arm.
-        crate::effect_update::install(b);
+        // The cull and the delete as guest entries, for the lifted callers
+        // that remain (the walk's row calls the kernels itself).
         crate::sim_effect_bodies::install(b);
         b.raw().observe_before(&points::CACHE_TAGS_LOAD, "effect part arm: reset", |_| {
             parts().reset();

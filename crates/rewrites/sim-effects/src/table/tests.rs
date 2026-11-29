@@ -1,0 +1,127 @@
+use super::*;
+use guest_layout::FlatRam;
+
+const BASE: u32 = 0x004e_0000;
+const HEADER: u32 = BASE + 0x1000;
+const DATA: u32 = BASE + 0x2000;
+const BITMAP: u32 = BASE + 0x1800;
+const RECORDS_HEADER: u32 = BASE + 0x3000;
+const RECORDS: u32 = BASE + 0x4000;
+
+fn byte(ram: &FlatRam, at: u32) -> u8 {
+    let mut b = [0u8];
+    ram.read_bytes(at, &mut b).unwrap();
+    b[0]
+}
+
+/// A guest array of 3 slots: slot 0 and 2 live, slot 1 free; an
+/// attachments array of four records.
+fn guest() -> FlatRam {
+    let mut ram = FlatRam::new(BASE, 0x10_0000);
+    let w = |ram: &mut FlatRam, at: u32, v: &[u8]| ram.write_bytes(at, v).unwrap();
+    w(&mut ram, ARRAY, &HEADER.to_le_bytes());
+    w(&mut ram, HEADER, &0x6566u16.to_le_bytes());
+    w(&mut ram, HEADER + 0x20, &(EFFECT_CAPACITY as i32).to_le_bytes());
+    w(&mut ram, HEADER + 0x24, &(STRIDE as i32).to_le_bytes());
+    w(&mut ram, HEADER + 0x34, &1i32.to_le_bytes());
+    w(&mut ram, HEADER + 0x38, &3i32.to_le_bytes());
+    w(&mut ram, HEADER + 0x3c, &2i32.to_le_bytes());
+    w(&mut ram, HEADER + 0x40, &0xe572u16.to_le_bytes());
+    w(&mut ram, HEADER + 0x44, &DATA.to_le_bytes());
+    w(&mut ram, HEADER + 0x48, &BITMAP.to_le_bytes());
+    w(&mut ram, BITMAP, &0b101u32.to_le_bytes());
+    for (slot, salt) in [(0u32, 0xe566u16), (2, 0xe568)] {
+        let at = DATA + slot * STRIDE;
+        w(&mut ram, at, &salt.to_le_bytes());
+        w(&mut ram, at + 0xfc, &u32::MAX.to_le_bytes());
+    }
+    w(&mut ram, ATTACHMENTS, &RECORDS_HEADER.to_le_bytes());
+    w(&mut ram, RECORDS_HEADER + 0x44, &RECORDS.to_le_bytes());
+    ram
+}
+
+#[test]
+fn import_reads_the_array_and_scatter_writes_it_back_bit_for_bit() {
+    let mut ram = guest();
+    let t = EffectTable::import(&ram).unwrap().unwrap();
+    assert_eq!((t.len(), t.high_water(), t.free_scan_start(), t.next_salt()), (2, 3, 1, 0xe572));
+    assert_eq!((t.header_addr(), t.datum_addr(2)), (HEADER, DATA + 2 * STRIDE));
+    assert_eq!(t.handle_at(2).unwrap().raw(), 0xe568_0002);
+    assert_eq!(t.get(t.handle_at(0).unwrap()).unwrap().lifetime(), u32::MAX);
+    let mut before = vec![0u8; 3 * STRIDE as usize];
+    ram.read_bytes(DATA, &mut before).unwrap();
+    t.scatter(&mut ram).unwrap();
+    let mut after = vec![0u8; 3 * STRIDE as usize];
+    ram.read_bytes(DATA, &mut after).unwrap();
+    assert_eq!(before, after);
+    assert_eq!(EffectTable::import(&ram).unwrap().unwrap().section_hash(), t.section_hash());
+}
+
+#[test]
+fn no_array_pointer_is_no_table_and_a_delete_scatters_as_free() {
+    let empty = FlatRam::new(BASE, 0x1_0000);
+    assert!(EffectTable::import(&empty).unwrap().is_none());
+    let mut ram = guest();
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    let h = t.handle_at(2).unwrap();
+    t.delete(h).unwrap();
+    t.scatter(&mut ram).unwrap();
+    let re = EffectTable::import(&ram).unwrap().unwrap();
+    assert_eq!((re.len(), re.high_water()), (1, 1));
+}
+
+#[test]
+fn the_section_round_trips() {
+    let t = EffectTable::import(&guest()).unwrap().unwrap();
+    let back = t.decode(EffectTable::VERSION, &t.encode()).unwrap();
+    assert_eq!(back.section_hash(), t.section_hash());
+    assert_eq!(back.header_addr(), t.header_addr());
+}
+
+/// A detach clears the effect's `+8` and sets the attachment record's
+/// released bit when the table is next scattered, and only then.
+#[test]
+fn a_detach_reaches_the_attachment_at_the_next_scatter() {
+    let mut ram = guest();
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    let h = t.handle_at(2).unwrap();
+    t.get_mut(h).unwrap().set_attachment(0x7001_0003);
+    t.detach(2, 0x7001_0003);
+    assert_eq!(t.get(h).unwrap().attachment(), NONE);
+    let at = RECORDS + 3 * ATTACHMENT_SIZE + 4;
+    assert_eq!(byte(&ram, at), 0);
+    t.scatter(&mut ram).unwrap();
+    assert_eq!(byte(&ram, at), ATTACHMENT_RELEASED);
+    ram.write_bytes(at, &[0]).unwrap();
+    t.scatter(&mut ram).unwrap();
+    assert_eq!(byte(&ram, at), 0, "the release is sent once");
+}
+
+#[test]
+#[should_panic(expected = "effects: detach of slot 1, which is not live")]
+fn a_detach_of_a_free_slot_panics_by_name() {
+    let mut t = EffectTable::import(&guest()).unwrap().unwrap();
+    t.detach(1, 0);
+}
+
+/// The fields the walk's callees use sit where retail keeps them.
+#[test]
+fn the_effect_names_the_offsets_the_bodies_read() {
+    let at = |name: &str| Effect::FIELDS.iter().find(|f| f.name == name).map(|f| f.offset).unwrap();
+    for (name, offset) in [
+        ("flags", 2),
+        ("definition", 4),
+        ("attachment", 8),
+        ("cluster", 0x20),
+        ("object", 0x48),
+        ("lifetime", 0xfc),
+        ("light_a", 0x104),
+    ] {
+        assert_eq!(at(name), offset, "{name}");
+    }
+    let mut e = Effect::default();
+    e.set_flags(flag::RETIRES | flag::SEEN);
+    assert_eq!(e.bytes[2], 0x48);
+    e.set_object(0x1234_0005);
+    assert_eq!(e.bytes[0x48..0x4c], 0x1234_0005u32.to_le_bytes());
+}

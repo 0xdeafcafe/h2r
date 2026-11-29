@@ -1,0 +1,404 @@
+//! The live host of row 15's kernels: the effect's fields in the World's
+//! effects store, the object's placement from the objects store, and each
+//! guest function the kernels call as one counted callout
+//! (`Callouts::call`) with the registers retail holds at the call (the
+//! callee-saved ones included, so a callee that reads its caller's `ebx`,
+//! `esi` or `edi` sees retail's).
+//!
+//! | Callee | Registers in | Out |
+//! |---|---|---|
+//! | `3eb20` | `edx` cluster word sign-extended; `ebx` handle, `esi` datum, `edi` definition | `al` |
+//! | `11c080`, `11c050` | `eax` datum `+1c`; `ebx`, `esi`, `edi` as above | `al` |
+//! | `177610` | `eax` handle; `ebx`, `esi`, `edi` as above (the cull's) | `al` |
+//! | `177590` | `esi` handle, `edx` salt sign-extended, `ecx` handle `>> 16`, `eax` salt; `ebx` header, `edi` datum | |
+//! | `1771a0`, `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
+//! | `1773a0` | `eax` handle; `esi`, `ebx`, `edi` as above | |
+//! | `badc0` | `eax` object, stack -1; `edi` handle, `ebx` data, `esi` object | `eax` |
+//! | `baf80` | `ecx` object | `eax` the object's handle |
+//! | `1794a0` | stack: object | `al` |
+//! | `bab40` | stack: object, function, the effect's value | `al` |
+//! | `bad50` | `eax` object, `edi` colour function sign-extended, `esi` the effect's colour | |
+//! | `177260` | stack: 0 | |
+//! | `177310` | stack: handle | |
+//! | `177610` | `eax` handle (the alive test's) | `al` |
+//! | `3ddd0` | stack: the object's handle | `eax` the record index or -1 |
+//!
+//! Each call is made below the phase's frame and the body's saved
+//! registers ([`super::RESERVE`]).
+
+use guest_layout::entry::{GuestCall, Regs};
+use guest_layout::memory::{GuestMemory, MemFault};
+use ::sim_effects::bodies::{self, AliveHost, CullHost, DeleteHost, NONE};
+use ::sim_effects::rows as effects;
+use ::sim_effects::table::{Effect, EffectTable};
+use ::sim_objects::ObjectCore;
+use sim_world::{Access, Handle};
+
+use super::RESERVE;
+use super::rows::{self, ACTIVE, CHANGE_COLOUR, CLEAR, CLUSTER, OBJECT_DATUM, OBJECT_TEST};
+use crate::sim_tick::{Callee, Callouts};
+
+/// The tag table's pointer (`[4e3b44]`): 16-byte records whose `+8` is the
+/// tag's data.
+const TAGS: u32 = 0x004e_3b44;
+/// The split-screen record's pointer (`[510c50]`): its byte `+5` hides
+/// effects.
+const SPLIT: u32 = 0x0051_0c50;
+/// The default marker word and the default colour's pointer.
+const MARKER: u32 = 0x0046_86c4;
+const COLOUR: u32 = 0x0046_8710;
+/// The render-state cache's pointer (`[509434]`): `0x100`-byte records
+/// whose byte `+2` is a flag and `+28`, `+2c` the words an effect takes.
+const RENDER_STATES: u32 = 0x0050_9434;
+const RENDER_STATE_SHIFT: u32 = 8;
+
+/// One effect of the walk: the World, the callouts and the handle.
+pub struct Host<'h, 'w, 'c> {
+    a: &'h mut Access<'w>,
+    c: &'h Callouts<'c>,
+    handle: u32,
+}
+
+impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
+    pub fn new(a: &'h mut Access<'w>, c: &'h Callouts<'c>, handle: u32) -> Self {
+        Host { a, c, handle }
+    }
+
+    /// The effect, read. A handle the pool no longer holds is a bug in the
+    /// walk or a callee that deleted what it should not have: it panics by
+    /// name.
+    fn effect<R>(&self, f: impl FnOnce(&Effect) -> R) -> R {
+        let handle = self.handle;
+        effects::read(&*self.a, |t| match t.get(Handle::from_raw(handle)) {
+            Some(e) => f(e),
+            None => panic!("effects row: effect {handle:#x} is not live"),
+        })
+    }
+
+    /// The effect, written.
+    fn edit<R>(&mut self, f: impl FnOnce(&mut Effect) -> R) -> R {
+        let handle = self.handle;
+        effects::with(&mut *self.a, |t| match t.get_mut(Handle::from_raw(handle)) {
+            Some(e) => f(e),
+            None => panic!("effects row: effect {handle:#x} is not live"),
+        })
+    }
+
+    fn table<R>(&self, f: impl FnOnce(&EffectTable) -> R) -> R {
+        effects::read(&*self.a, f)
+    }
+
+    /// The effect's element in the guest's array.
+    fn datum(&self) -> u32 {
+        let slot = self.handle & 0xffff;
+        self.table(|t| t.datum_addr(slot))
+    }
+
+    /// Guest memory the World does not hold (`Callouts::guest_read`).
+    fn peek<R>(&self, what: &str, f: impl FnOnce(&dyn GuestMemory) -> Result<R, MemFault>) -> R {
+        self.c.guest_read(f).unwrap_or_else(|e| panic!("effects row: {what}: {e:?}"))
+    }
+
+    /// The effect's definition: the tag's data pointer.
+    fn definition_ptr(&self) -> u32 {
+        let index = self.effect(|e| e.definition()) & 0xffff;
+        self.peek("definition", |m| m.u32(m.u32(TAGS)?.wrapping_add(index << 4).wrapping_add(8)))
+    }
+
+    /// The definition's flags dword `+0`.
+    fn definition_word(&self) -> u32 {
+        let at = self.definition_ptr();
+        self.peek("definition flags", |m| m.u32(at))
+    }
+
+    async fn call(&self, callee: &Callee, call: GuestCall) -> Regs {
+        match self.c.call_shared(callee, call).await {
+            Ok(regs) => regs,
+            Err(e) => panic!("effects row: {}: the guest call failed: {e}", callee.name),
+        }
+    }
+
+    /// A call below the body's frame, `local` bytes down.
+    fn frame(&self, callee: &Callee, local: u32) -> GuestCall {
+        self.c.guest_call(callee).reserve(RESERVE + local)
+    }
+
+    /// The cull's registers: `ebx` the handle, `esi` the datum, `edi` the
+    /// definition.
+    fn cull_frame(&self, callee: &Callee) -> GuestCall {
+        self.frame(callee, 8).ebx(self.handle).esi(self.datum()).edi(self.definition_ptr())
+    }
+
+    /// The delete's registers: `esi` the handle, `ebx` the header, `edi`
+    /// the datum.
+    fn delete_frame(&self, callee: &Callee) -> GuestCall {
+        let header = self.table(|t| t.header_addr());
+        self.frame(callee, 12).esi(self.handle).ebx(header).edi(self.datum())
+    }
+
+    /// The alive test's registers: `edi` the handle, `ebx` the data, `esi`
+    /// the object (-1 before it is read).
+    fn alive_frame(&self, callee: &Callee) -> GuestCall {
+        let data = self.table(|t| t.datum_addr(0));
+        self.frame(callee, 0x14).edi(self.handle).ebx(data).esi(self.effect(|e| e.object()))
+    }
+
+    /// Step 3 of the walk: delete instead of update.
+    pub fn retires(&self) -> bool {
+        let handle = self.handle;
+        self.table(|t| ::sim_effects::walk::retires(t, handle))
+    }
+
+    /// Step 4 of the walk: `1792b0(handle, dt)` with `ebx` the handle.
+    pub async fn update(&mut self, dt: u32) -> Result<(), guest_layout::entry::EntryError> {
+        let call = self.c.guest_call(&rows::UPDATE).reserve(RESERVE).ebx(self.handle).args([self.handle, dt]);
+        self.c.call_shared(&rows::UPDATE, call).await?;
+        Ok(())
+    }
+}
+
+impl CullHost for Host<'_, '_, '_> {
+    fn flags(&self) -> u16 {
+        self.effect(|e| e.flags())
+    }
+
+    fn set_flags_low(&mut self, v: u8) {
+        self.edit(|e| e.set_flags((e.flags() & 0xff00) | u16::from(v)));
+    }
+
+    fn cluster(&self) -> u16 {
+        self.effect(|e| e.cluster())
+    }
+
+    fn object(&self) -> u32 {
+        self.effect(|e| e.object())
+    }
+
+    fn definition(&self) -> u32 {
+        self.definition_word()
+    }
+
+    fn split_hidden(&self) -> bool {
+        let split = self.peek("split screen", |m| m.u32(SPLIT));
+        split != 0 && self.peek("split screen byte", |m| m.u8(split.wrapping_add(5))) != 0
+    }
+
+    async fn cluster_test(&mut self, cluster: u16) -> bool {
+        let call = self.cull_frame(&CLUSTER).edx(cluster as i16 as i32 as u32);
+        self.call(&CLUSTER, call).await.eax as u8 != 0
+    }
+
+    async fn seen_test(&mut self, second: bool) -> bool {
+        let callee = if second { &rows::SEEN_B } else { &rows::SEEN_A };
+        let call = self.cull_frame(callee).eax(self.datum().wrapping_add(0x1c));
+        self.call(callee, call).await.eax as u8 != 0
+    }
+
+    async fn retire(&mut self) -> bool {
+        let call = self.cull_frame(&rows::RETIRE).eax(self.handle);
+        self.call(&rows::RETIRE, call).await.eax as u8 != 0
+    }
+}
+
+impl DeleteHost for Host<'_, '_, '_> {
+    fn count(&self) -> i32 {
+        self.table(|t| t.high_water()) as i32
+    }
+
+    fn salt(&self, index: u32) -> u16 {
+        self.table(|t| t.handle_at(index as u16).map_or(0, |h| h.salt()))
+    }
+
+    fn attachment(&self, index: u32) -> u32 {
+        self.table(|t| match t.handle_at(index as u16).and_then(|h| t.get(h)) {
+            Some(e) => e.attachment(),
+            None => panic!("effects row: attachment of slot {index}, which is not live"),
+        })
+    }
+
+    fn detach(&mut self, index: u32, attachment: u32) {
+        effects::with(&mut *self.a, |t| t.detach(index as u16, attachment));
+    }
+
+    async fn salt_check(&mut self, handle: u32, salt: u16) {
+        let call = self
+            .delete_frame(&rows::SALT_CHECK)
+            .eax(u32::from(salt))
+            .ecx(((handle as i32) >> 16) as u32)
+            .edx(salt as i16 as i32 as u32);
+        self.call(&rows::SALT_CHECK, call).await;
+    }
+
+    async fn release(&mut self, index: u32) {
+        let datum = self.table(|t| t.datum_addr(index));
+        let call = self.delete_frame(&rows::RELEASE).args([datum]);
+        self.call(&rows::RELEASE, call).await;
+    }
+
+    async fn unlink(&mut self, handle: u32) {
+        let call = self.delete_frame(&rows::UNLINK).eax(handle);
+        self.call(&rows::UNLINK, call).await;
+    }
+
+    async fn clear(&mut self, index: u32) {
+        let datum = self.table(|t| t.datum_addr(index));
+        let call = self.delete_frame(&CLEAR).args([datum]);
+        self.call(&CLEAR, call).await;
+    }
+
+    /// `16ba40`: the pool's `delete`. A handle the pool refuses is a bug in
+    /// the kernel's checks: it panics by name.
+    async fn free(&mut self, handle: u32) -> u32 {
+        effects::with(&mut *self.a, |t| {
+            if t.delete(Handle::from_raw(handle)).is_err() {
+                panic!("effects row: the pool refuses the free of {handle:#x}, which the delete's checks passed");
+            }
+        });
+        handle
+    }
+}
+
+impl AliveHost for Host<'_, '_, '_> {
+    fn object(&self) -> u32 {
+        self.effect(|e| e.object())
+    }
+
+    fn flags(&self) -> u16 {
+        self.effect(|e| e.flags())
+    }
+
+    fn definition_flags(&self) -> u32 {
+        self.definition_word()
+    }
+
+    fn function_a(&self) -> u32 {
+        self.effect(|e| e.function_a())
+    }
+
+    fn function_b(&self) -> u32 {
+        self.effect(|e| e.function_b())
+    }
+
+    fn colour_function(&self) -> u16 {
+        self.effect(|e| e.colour_function())
+    }
+
+    async fn object_valid(&mut self, object: u32) -> bool {
+        let call = self.alive_frame(&OBJECT_TEST).eax(object).args([NONE]);
+        self.call(&OBJECT_TEST, call).await.eax != 0
+    }
+
+    async fn object_datum(&mut self, object: u32) -> u32 {
+        let call = self.alive_frame(&OBJECT_DATUM).ecx(object);
+        self.call(&OBJECT_DATUM, call).await.eax
+    }
+
+    /// The object's slot is the low half of `baf80`'s answer; its body is
+    /// in the objects store.
+    fn follow(&mut self, datum: u32) {
+        let slot = datum as u16;
+        let marker = self.peek("default marker", |m| m.u16(MARKER));
+        let (flags, velocity, location) = effects::with_objects(&*self.a, |o| {
+            let Some(rec) = o.handle_at(slot).and_then(|h| o.get(h)) else {
+                panic!("effects row: the alive test's object {datum:#x} (slot {slot}) is not in the objects store");
+            };
+            (rec.field(ObjectCore::BODY_FLAGS), rec.field(ObjectCore::VELOCITY), rec.field(ObjectCore::LOCATION))
+        });
+        self.edit(|e| {
+            if (flags >> 8) & 1 != 0 {
+                e.set_offset(velocity);
+                e.set_location(u32::from_le_bytes([location[0], location[1], location[2], location[3]]));
+                e.set_cluster(u16::from_le_bytes([location[4], location[5]]));
+                e.set_marker(u16::from_le_bytes([location[6], location[7]]));
+            } else {
+                e.set_location(NONE);
+                e.set_cluster(0xffff);
+                e.set_marker(marker);
+            }
+        });
+    }
+
+    async fn active(&mut self) -> bool {
+        let object = self.effect(|e| e.object());
+        let call = self.alive_frame(&ACTIVE).ecx(object).args([object]);
+        self.call(&ACTIVE, call).await.eax as u8 != 0
+    }
+
+    async fn function_value(&mut self, second: bool) -> bool {
+        let (function, out) =
+            if second { (self.function_b(), 0x70) } else { (self.function_a(), 0x6c) };
+        let object = self.effect(|e| e.object());
+        let at = self.datum().wrapping_add(out);
+        let call = self.alive_frame(&rows::FUNCTION_VALUE).args([object, function, at]);
+        self.call(&rows::FUNCTION_VALUE, call).await.eax as u8 != 0
+    }
+
+    async fn change_colour(&mut self) {
+        let (object, function) = self.effect(|e| (e.object(), e.colour_function()));
+        let colour = self.datum().wrapping_add(0x24);
+        let call = self.alive_frame(&CHANGE_COLOUR).eax(object).edi(function as i16 as i32 as u32).esi(colour);
+        self.call(&CHANGE_COLOUR, call).await;
+    }
+
+    fn no_values(&mut self) {
+        let wants_colour = self.effect(|e| e.colour_function() != 0);
+        let colour = wants_colour.then(|| {
+            self.peek("default colour", |m| {
+                let at = m.u32(COLOUR)?;
+                Ok([m.u32(at)?, m.u32(at.wrapping_add(4))?, m.u32(at.wrapping_add(8))?])
+            })
+        });
+        self.edit(|e| {
+            e.set_value_a(0);
+            e.set_value_b(0);
+            if let Some(words) = colour {
+                e.set_colour(words.map(f32::from_bits));
+            }
+        });
+    }
+
+    async fn restart(&mut self) {
+        let call = self.alive_frame(&rows::RESTART).args([0]);
+        self.call(&rows::RESTART, call).await;
+    }
+
+    async fn stop(&mut self) {
+        let call = self.alive_frame(&rows::STOP).args([self.handle]);
+        self.call(&rows::STOP, call).await;
+    }
+
+    async fn retire(&mut self) -> bool {
+        let call = self.alive_frame(&rows::RETIRE).eax(self.handle);
+        self.call(&rows::RETIRE, call).await.eax as u8 != 0
+    }
+
+    /// `3ddd0` names the object's render-state record; from it (when the
+    /// record's byte `+2` is set) the effect takes two words. The cache is
+    /// the guest's and render-private, so it is read as `peek`s.
+    async fn light(&mut self, datum: u32) {
+        let call = self.alive_frame(&rows::RENDER_STATE).args([datum]);
+        let index = self.call(&rows::RENDER_STATE, call).await.eax;
+        if index == NONE {
+            return;
+        }
+        let words = self.peek("render state", |m| {
+            let cache = m.u32(RENDER_STATES)?;
+            let record = m.u32(cache.wrapping_add(0x44))?.wrapping_add((index & 0xffff) << RENDER_STATE_SHIFT);
+            if m.u8(record.wrapping_add(2))? == 0 {
+                return Ok(None);
+            }
+            Ok(Some((m.u32(record.wrapping_add(0x2c))?, m.u32(record.wrapping_add(0x28))?)))
+        });
+        if let Some((a, b)) = words {
+            self.edit(|e| {
+                e.set_light_a(a);
+                e.set_light_b(b);
+            });
+        }
+    }
+
+    async fn delete(&mut self) {
+        let handle = self.handle;
+        bodies::delete(self, handle).await;
+    }
+}

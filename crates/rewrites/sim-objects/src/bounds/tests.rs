@@ -92,3 +92,21 @@ fn relink_on_a_move_past_the_threshold_or_a_new_radius() {
     let grown = (at.0, 1.0f32.to_bits());
     assert_eq!(relink(at, grown, threshold), Some(true));
 }
+
+#[test]
+fn the_spheres_land_in_the_cores_fields_and_only_a_relink_moves_the_partitions() {
+    use crate::object_core::ObjectCore;
+    let b = spheres(&def(0x1000, 2.0), &identity(1.0, [10.0, 20.0, 30.0]), 2.0f32.to_bits()).unwrap();
+    let mut core = ObjectCore::default();
+    b.store(&mut core);
+    assert_eq!(core.bound_center().map(f32::to_bits), b.centre);
+    assert_eq!(core.bound_radius().to_bits(), b.radius);
+    assert_eq!(core.dynamic_center().map(f32::to_bits), b.second_centre);
+    assert_eq!(core.dynamic_radius().to_bits(), b.second_radius);
+    assert_eq!(registered(&core), ([0; 3], 0), "a store leaves the partition's sphere");
+    assert_eq!(stored(&core), (b.centre, b.radius));
+    b.register(&mut core);
+    // Definition flag bit 12: the partition uses the second sphere.
+    assert_eq!(registered(&core), b.partition());
+    assert_eq!(registered(&core), (b.second_centre, b.second_radius));
+}

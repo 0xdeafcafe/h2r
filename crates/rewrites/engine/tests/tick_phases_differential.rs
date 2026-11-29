@@ -87,6 +87,9 @@ fn ours(entry: u32, mem: &FlatMemory) -> (Vec<u32>, FakeGuest) {
     if let Some(row) = engine::game_seam::row(entry) {
         return ours_row(row, mem, g);
     }
+    if let Some(row) = engine::players_seam::row(entry) {
+        return ours_players_row(row, g);
+    }
     let f = move |cx: entry::Cx| -> EntryFuture {
         Box::pin(async move {
             if engine::frame_services::PHASES.iter().any(|p| p.0 == entry) {
@@ -131,6 +134,30 @@ fn ours_row(row: &'static engine::sim_tick::System, mem: &FlatMemory, g: FakeGue
                 .attach(Box::new(sim_game::GameStore(std::sync::Arc::clone(&game))))
                 .unwrap();
             engine::game_seam::run_row(&cx, &mut world, &game, row, &tick).await?;
+            Ok(entry::Ret::new(0, 0))
+        })
+    };
+    let run = entry::testing::run(
+        &f,
+        g,
+        Regs { esp: STACK, ebx: RECORD, ..Default::default() },
+        |_, _| Regs::default(),
+    );
+    assert_eq!(run.result, Ok(entry::Ret::new(0, 0)));
+    (run.calls.iter().map(|c| c.target).collect(), run.guest)
+}
+
+/// A players row (`engine::players_seam`: `input_random`) on `g`: the
+/// typed system over a test `World`, its inputs imported from the guest
+/// before it and its writes scattered after it. The driver finds the tick
+/// record `RECORD_SIZE` under the entry stack, so the cases put it there
+/// as well as at [`RECORD`], where the lifted phase reads it.
+fn ours_players_row(row: &'static engine::sim_tick::System, g: FakeGuest) -> (Vec<u32>, FakeGuest) {
+    let tick = sim_world::Tick::new(0, 30);
+    let f = move |cx: entry::Cx| -> EntryFuture {
+        Box::pin(async move {
+            let mut world = sim_world::World::new(1);
+            engine::players_seam::run_row(&cx, &mut world, row, &tick).await?;
             Ok(entry::Ret::new(0, 0))
         })
     };
@@ -213,7 +240,7 @@ fn game_over_fade_matches_lifted() {
     let mut ram = ram;
     put_u32(&mut ram, ENGINE, E);
     put_u32(&mut ram, TIME, T);
-    put_u32(&mut ram, engine::post_game::GAME, G);
+    put_u32(&mut ram, engine::game_seam::engine::GAME, G);
     put_u32(&mut ram, G + 0xc14, 2);
     put_u32(
         &mut ram,
@@ -236,7 +263,7 @@ fn game_over_fade_matches_lifted() {
                         put(&mut mem, E + 0x1128, &[over, faded]);
                         put_u32(&mut mem, E + 0x112c, left as u32);
                         put_u32(&mut mem, T + 4, length.to_bits());
-                        put_u32(&mut mem, engine::post_game::ENGINES + 8, engine);
+                        put_u32(&mut mem, engine::game_seam::engine::ENGINES + 8, engine);
                         case(ENTRY, &[engine::tick_phases::sound_classes::END_FADE], &[], &mem, &why);
                         cases += 1;
                     }
@@ -254,10 +281,11 @@ fn game_over_fade_matches_lifted() {
 /// local, in the session or unknown.
 #[test]
 fn game_results_matches_lifted() {
-    use engine::tick_phases::game_results::{
-        BLOCK, ENTRY, GUEST_CALLS, HELD, LOCAL_ID, OPENED, PLAYER_GLOBALS, PLAYERS, SESSION, SHOW,
-        STANDINGS,
+    use engine::game_seam::engine::{HELD, SHOW};
+    use engine::game_seam::results::{
+        BLOCK, ENTRY, LOCAL_ID, OPENED, PLAYER_GLOBALS, PLAYERS, SESSION, STANDINGS, TIME,
     };
+    const GUEST_CALLS: &[u32] = &[TIME, STANDINGS];
     let Some(ram) = image_ram() else { return };
     const G: u32 = 0x0060_0000;
     const E: u32 = 0x0060_2000;
@@ -267,10 +295,10 @@ fn game_results_matches_lifted() {
     const SESS: u32 = 0x0060_9000;
     const PEERS: u32 = 0x0061_0000;
     let mut ram = ram;
-    put_u32(&mut ram, engine::post_game::GAME, G);
-    put_u32(&mut ram, engine::post_game::ENGINE, E);
+    put_u32(&mut ram, engine::game_seam::engine::GAME, G);
+    put_u32(&mut ram, engine::game_seam::engine::ENGINE, E);
     put_u32(&mut ram, G + 0xc14, 2);
-    put_u32(&mut ram, engine::post_game::ENGINES + 8, 0x0060_6000);
+    put_u32(&mut ram, engine::game_seam::engine::ENGINES + 8, 0x0060_6000);
     put(&mut ram, G + 0xe, &0b1011u16.to_le_bytes());
     put(&mut ram, E + 0x184, &[1]);
     put_u32(&mut ram, PLAYERS, HDR);
@@ -353,10 +381,12 @@ fn game_results_matches_lifted() {
 /// Phase 2: the gates, then the slot mask and every stick code.
 #[test]
 fn input_random_matches_lifted() {
-    use engine::tick_phases::input_random::{ENGINE, ENTRY, SEEDS};
+    use engine::players_seam::random::{ENGINE, ENTRY, SEEDS};
     let Some(ram) = image_ram() else { return };
     const E: u32 = 0x0060_0000;
     const SEED: u32 = 0x0060_4000;
+    // Where the driver finds the record (`RECORD_SIZE` under the entry stack).
+    const DRIVEN: u32 = STACK - engine::sim_tick::RECORD_SIZE;
     let mut r = Rng(0x1234_5678);
     let mut cases = 0;
     for engine in [0u32, E] {
@@ -369,10 +399,15 @@ fn input_random_matches_lifted() {
                     put_u32(&mut mem, E + 8, mode);
                     put_u32(&mut mem, SEEDS, SEED);
                     put_u32(&mut mem, SEED, r.next());
-                    put_u32(&mut mem, RECORD + 8, r.next());
+                    let mask = r.next();
+                    put_u32(&mut mem, RECORD + 8, mask);
+                    put_u32(&mut mem, DRIVEN + 8, mask);
                     for i in 0..16 {
-                        put_u32(&mut mem, RECORD + 0x10 + 0x5c * i, r.pick(&FLOATS));
-                        put_u32(&mut mem, RECORD + 0x14 + 0x5c * i, r.pick(&FLOATS));
+                        let (x, y) = (r.pick(&FLOATS), r.pick(&FLOATS));
+                        for at in [RECORD, DRIVEN] {
+                            put_u32(&mut mem, at + 0x10 + 0x5c * i, x);
+                            put_u32(&mut mem, at + 0x14 + 0x5c * i, y);
+                        }
                     }
                     let why =
                         format!("engine {engine:#x} running {running} mode {mode} case {cases}");
@@ -732,7 +767,8 @@ fn object_list_update_matches_lifted() {
 /// the AI's 0 names actor 0).
 #[test]
 fn game_save_policy_matches_lifted() {
-    use engine::tick_phases::game_save_policy::*;
+    use engine::game_seam::policy::GUEST_CALLS;
+    use engine::game_seam::save::*;
     let Some(ram) = image_ram() else { return };
     const T: u32 = 0x0060_0000;
     const E: u32 = 0x0060_1000;

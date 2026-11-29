@@ -14,11 +14,12 @@
 #![deny(clippy::disallowed_methods)]
 
 pub mod aim_assist;
+pub mod object_core;
 pub mod damage;
 pub mod defs;
-pub mod effects;
 pub mod events;
 pub mod functions;
+pub mod heap;
 pub mod light;
 pub mod lights;
 pub mod phase;
@@ -29,6 +30,7 @@ pub mod table;
 pub mod unit;
 pub mod view;
 pub mod wake;
+pub mod wake_table;
 pub mod walk;
 pub mod writers;
 // Slice 4: the bounds arithmetic.
@@ -37,9 +39,10 @@ pub mod bounds;
 #[cfg(any(test, feature = "synth"))]
 pub mod synth;
 
+pub use object_core::ObjectCore;
 pub use defs::{Def, DefTable};
 pub use events::{Damage, Kill, SimEvent};
-pub use table::{ImportError, ObjectRecord, ObjectTable, PoolMem};
-pub use effects::{EffectRecord, EffectTable};
+pub use heap::BlockPool;
+pub use table::{ImportError, ObjectRecord, ObjectTable, PoolMem, PoolMemMut};
 pub use lights::{LightRecord, LightTable};
 pub use view::{ObjRef, Objects};

@@ -24,7 +24,6 @@ use engine::sim_anim::manager::arm as manager;
 use engine::sim_collision as world;
 use engine::sim_objects::functions::arm as function;
 use engine::sim_objects::functions::parity as objects;
-use engine::effect_update::arm as segment_arm;
 use engine::sim_objects::native_walk;
 use engine::sim_physics::parity as physics;
 use engine::sim_seats::aim::arm as aim;
@@ -78,7 +77,7 @@ fn read(switches: &Switches, shadow: &Shadow) -> SimArms {
                 arms
             }),
             subsystem(switches, "effects", with_outside(group(engine::sim_effects::GROUP), &sim_bridge::sim_effects::outside())),
-            effects_parts(sim_bridge::sim_effects_parts::status(), engine::effect_update::arm::stats()),
+            effects_parts(sim_bridge::sim_effects_parts::status()),
         ],
     }
 }
@@ -140,11 +139,11 @@ fn verdict(name: &str, switch: String, on: bool, arms: Vec<Arm>) -> Subsystem {
 /// The effects phase in Rust, always on, with no switch (`switch` empty):
 /// the parts each class's arm answered (`effects.<class>`), the parts
 /// returned from Rust with no leaf (`effects.parts`: `lens`, `MGS2`,
-/// `tdtl` and unknown groups), then the per-effect bodies' arm, one arm per
-/// entry (`effects.body.<entry>`).
-fn effects_parts(parts: EffectParts, bodies: Vec<(u32, segment_arm::Stats)>) -> Subsystem {
+/// `tdtl` and unknown groups). The walk's callees are row 15's callouts
+/// (`sim.ledger`).
+fn effects_parts(parts: EffectParts) -> Subsystem {
     let wire = |name: &str, answered: u64| Arm { name: name.to_owned(), answered, ..Arm::default() };
-    let mut arms = vec![
+    let arms = vec![
         wire("effects.damage", parts.damage),
         wire("effects.object", parts.object),
         wire("effects.sound", parts.sound),
@@ -154,7 +153,6 @@ fn effects_parts(parts: EffectParts, bodies: Vec<(u32, segment_arm::Stats)>) -> 
         wire("effects.light", parts.light),
         wire("effects.parts", parts.returned + parts.other),
     ];
-    arms.extend(segment_wire("effects.body", bodies));
     verdict("effects-parts", String::new(), true, arms)
 }
 
@@ -239,21 +237,6 @@ fn walk_wire(bodies: Vec<native_walk::Stats>) -> Vec<Arm> {
             mismatched: 0,
             answered: s.segments,
             declined: s.refused.iter().sum(),
-        })
-        .collect()
-}
-
-/// A segment arm's entries as `<prefix>.<entry>`; faulted, stopped and
-/// yielded guest segments count as declined.
-fn segment_wire(prefix: &str, entries: Vec<(u32, segment_arm::Stats)>) -> Vec<Arm> {
-    entries
-        .into_iter()
-        .map(|(entry, s)| Arm {
-            name: format!("{prefix}.{entry:08x}"),
-            answered: s.answered,
-            // Answered all the same; the float environment is the error.
-            declined: s.float_env,
-            ..Arm::default()
         })
         .collect()
 }
@@ -404,10 +387,7 @@ mod tests {
         let w = walk_wire(vec![native_walk::Stats { entry: 0xbd090, segments: 4, refused: [2], ..Default::default() }]);
         assert_eq!(w[0].name, "objects.walk.000bd090");
         assert_eq!((w[0].checked, w[0].mismatched, w[0].answered, w[0].declined), (0, 0, 4, 2));
-        let e = effects_parts(
-            EffectParts { returned: 4, other: 2, damage: 3, object: 9, decal: 5, ..EffectParts::default() },
-            vec![(0x1794e0, segment_arm::Stats { answered: 2, float_env: 1 })],
-        );
+        let e = effects_parts(EffectParts { returned: 4, other: 2, damage: 3, object: 9, decal: 5, ..EffectParts::default() });
         let names: Vec<&str> = e.arms.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(
             names,
@@ -419,14 +399,12 @@ mod tests {
                 "effects.coln",
                 "effects.decal",
                 "effects.light",
-                "effects.parts",
-                "effects.body.001794e0"
+                "effects.parts"
             ]
         );
         assert_eq!(e.arms[5].answered, 5);
         assert_eq!((e.arms[0].checked, e.arms[0].answered, e.arms[0].declined), (0, 3, 0));
         assert_eq!((e.arms[1].answered, e.arms[7].answered, e.arms[7].declined), (9, 6, 0));
-        assert_eq!((e.arms[8].checked, e.arms[8].answered, e.arms[8].declined), (0, 2, 1));
         assert!(!e.clean);
     }
 

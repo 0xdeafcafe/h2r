@@ -1,7 +1,8 @@
 //! The effect cull `179730` and delete `1774f0` as typed Rust over typed
 //! guest callouts (docs/engine/effects-parts.md, "The per-effect bodies";
-//! docs/engine/object-update.md, "Typed guest callouts"), replacing the
-//! register-level bodies of `engine::effect_update`.
+//! docs/engine/object-update.md, "Typed guest callouts"), for the lifted
+//! callers that remain. The effect walk itself runs the same kernels as
+//! steps of row 15 (`engine::effects_seam`).
 //!
 //! The kernels are `sim_effects::bodies::{culled, delete}`, `async` over
 //! [`CullHost`]/[`DeleteHost`]. [`CullCalls`] and [`DeleteCalls`] are the
@@ -232,10 +233,6 @@ pub async fn delete_entry(cx: Cx) -> EntryResult {
 pub const REPLACED: [&points::Point; 2] = [&points::EFFECT_CULLED, &points::EFFECT_DELETE];
 
 pub(crate) fn install(b: &mut Builder) {
-    // The alive body `1794e0` calls the delete: through its point, so
-    // the call reaches the typed entry instead of fusing into the
-    // register-level body.
-    engine::effect_update::TABLE.guard(points::EFFECT_DELETE.base);
     b.raw().implement_async(&points::EFFECT_CULLED, LABEL, |cx| -> EntryFuture { Box::pin(culled_entry(cx)) });
     b.raw().implement_async(&points::EFFECT_DELETE, LABEL, |cx| -> EntryFuture { Box::pin(delete_entry(cx)) });
 }
