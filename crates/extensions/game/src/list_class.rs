@@ -3510,6 +3510,8 @@ mod tests {
             g.put_u32(CONTROLS_LIST_VTABLE.base + 4 * i, 0x6000 + i);
         }
         g.map(TABLES, 0x1000).map(STACK - 0x800, 0x1000);
+        // No shared UI globals: a skin of ours has no map to be checked against.
+        g.put_u32(guest_layout::points::GLOBALS_TAG.base, 0);
         g
     }
 
@@ -4550,17 +4552,26 @@ mod tests {
         });
         assert_eq!(run.result, Ok(Ret::new(0, 8)));
         let mut expect = Vec::new();
-        for (index, id) in want {
+        for (index, id) in &want {
             expect.push(
                 Gc::new(points::ITEM_TEXT.base)
                     .ecx(ITEM)
-                    .args([6, index, 0]),
+                    .args([6, *index, 0]),
             );
             expect.push(
                 Gc::new(points::TEXT_SET.base)
-                    .edi(0x7000 + index)
+                    .edi(0x7000 + *index)
                     .esi(ITEM)
-                    .args([id]),
+                    .args([*id]),
+            );
+        }
+        // Then each text the model owns is written literally into the
+        // item's text widget ([`draw_literals`]), looked up again by index.
+        for (index, _) in &want {
+            expect.push(
+                Gc::new(points::ITEM_TEXT.base)
+                    .ecx(ITEM)
+                    .args([6, *index, 0]),
             );
         }
         assert_eq!(run.calls, expect);
