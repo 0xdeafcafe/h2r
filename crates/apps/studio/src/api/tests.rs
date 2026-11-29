@@ -5367,7 +5367,7 @@ fn ui_retail_tag_edits_refuse_our_screens_and_need_the_disc() {
         (m::UI_SET_IMAGE, json!({"id": "bitmap.1", "image": 3})),
         (
             m::UI_APPLY_EDITS,
-            json!({"file": "content/ui/retail-edits/live-hub-a/xbox_live_main_menu.yaml"}),
+            json!({"file": "content/ui/retail-edits/pregame_lobby.yaml"}),
         ),
     ] {
         let e = api.call(&mut app, method, params).unwrap_err();

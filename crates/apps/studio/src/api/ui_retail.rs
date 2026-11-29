@@ -62,7 +62,7 @@ const METHODS: &[MethodDef] = &[
         "Show the retail screen picked with a retail edit file's edits made on it, as the package build makes them, so ui.render draws a package's design: every edit of the file is put back to the loaded map first, then made in order (set_rect, hide, duplicate, set_string, set_image, set_list_skin) as undo steps in the open mainmenu map's tag document. The file must edit the screen shown and pane 0 (the pane the picture draws). set_string draws the file's `shows` text for its name. set_list_rows sets how many rows the picture shows of the list (the rows our hooks add to the Xbox Live hub, at the game's pitch for that count); a bitmap's set_rect gives its top and left, as the package build takes it. art maps an image index the file's set_image edits name to a PNG path drawn for that image (the package's appended art, which the disc's bitmap lacks)",
         r#"{"file":"string (a retail edit file)","art?":"{\"<image index>\":\"<png path>\"}"}"#,
         r#"{"file":"string","screen":"string","applied":"[string]","skipped":"[string]","art":"[integer]","dirty":"boolean"}"#,
-        r#"{"file":"content/ui/retail-edits/live-hub-a/xbox_live_main_menu.yaml","art":{"14":"content/ui/art/live-plate-bulletin.png"}}"#,
+        r#"{"file":"content/ui/retail-edits/pregame_lobby.yaml"}"#,
     ),
 ];
 
