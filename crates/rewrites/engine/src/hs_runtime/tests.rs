@@ -157,3 +157,116 @@ fn a_memory_fault_in_a_query_is_reported_at_the_segment_end() {
     assert_eq!(e.object_from_name(1), 0);
     assert!(e.finish(()).is_err());
 }
+
+// The Rust builtin bodies over invented memory. Each is checked against its
+// lifted evaluator in `sim_bridge::sim_native::hs_builtin_differential`.
+
+const PLAYER_POOL: u32 = 0x0064_0000;
+const PLAYER_BITS: u32 = 0x0064_0800;
+const PLAYER_DATA: u32 = 0x0064_1000;
+
+fn builtin(g: &mut FakeGuest, evaluate: u32, arguments: &[Cell]) -> Cell {
+    let body = builtins::lookup(evaluate).expect("a Rust body");
+    let call = EngineCall {
+        index: 0,
+        name: None,
+        evaluate,
+        return_type: HsType::VOID,
+        parameters: &[],
+        arguments,
+        thread: 0,
+    };
+    body(g, &call).expect("no fault")
+}
+
+#[test]
+fn list_get_and_list_count_walk_the_chain_from_its_head() {
+    let mut g = guest();
+    let list = engine(&mut g).object_list_new(&[10, 20, 30]);
+    // The head is the last object put on.
+    for (index, want) in [(0, 30), (1, 20), (2, 10), (3, u32::MAX), (9, u32::MAX), (-4i16, 30)] {
+        let got = builtin(&mut g, 0x002a_1010, &[Cell(list), Cell(index as u16 as u32)]);
+        assert_eq!(got, Cell(want), "index {index}");
+    }
+    assert_eq!(builtin(&mut g, 0x002a_1060, &[Cell(list)]), Cell(3));
+    assert_eq!(builtin(&mut g, 0x002a_1010, &[Cell(u32::MAX), Cell(0)]), Cell(u32::MAX));
+    assert_eq!(builtin(&mut g, 0x002a_1010, &[Cell(u32::MAX), Cell(2)]), Cell(u32::MAX));
+    assert_eq!(builtin(&mut g, 0x002a_1060, &[Cell(u32::MAX)]), Cell(0));
+}
+
+#[test]
+fn players_lists_the_units_of_the_players_that_have_one() {
+    let mut g = guest();
+    pool(&mut g, PLAYER_POOL, PLAYER_BITS, PLAYER_DATA, 0x21c, 3);
+    g.put_u32(crate::players_phases::PLAYERS, PLAYER_POOL);
+    for (slot, unit) in [(0u32, 0x8000_0000u32), (1, u32::MAX), (2, 0x8001_0001)] {
+        g.put_u32(PLAYER_DATA + 0x21c * slot + crate::players_phases::UNIT, unit);
+    }
+    let list = builtin(&mut g, 0x002a_0d10, &[]);
+    assert_eq!(builtin(&mut g, 0x002a_1060, &[list]), Cell(2));
+    assert_eq!(builtin(&mut g, 0x002a_1010, &[list, Cell(0)]), Cell(0x8001_0001));
+    assert_eq!(builtin(&mut g, 0x002a_1010, &[list, Cell(1)]), Cell(0x8000_0000));
+}
+
+#[test]
+fn health_and_shield_read_the_body_unless_dead_or_missing() {
+    let mut g = guest();
+    g.map(0x0045_d000, 0x1000).put_u32(0x0045_dbcc, 0x3f80_0000);
+    g.put_u32(BODIES + 0xec, 0x3f40_0000).put_u32(BODIES + 0xf0, 0x3e80_0000);
+    g.put_u32(BODIES + 0x200 + 0xec, 0x4000_0000).put_u8(BODIES + 0x200 + 0x10a, 4);
+    let object = |h: u32| [Cell(h)];
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x8000_0000)), Cell(0x3f40_0000));
+    assert_eq!(builtin(&mut g, 0x002a_1a90, &object(0x8000_0000)), Cell(0x3e80_0000));
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x8001_0001)), Cell(0), "flag bit 2 answers zero");
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(u32::MAX)), Cell(0x3f80_0000));
+    assert_eq!(builtin(&mut g, 0x002a_1a20, &object(0x7fff_0000)), Cell(0x3f80_0000), "the wrong salt");
+}
+
+#[test]
+fn device_position_reads_by_index_alone() {
+    let mut g = guest();
+    g.put_u32(BODIES + 0x200 + 0x140, 0x3f00_0000);
+    assert_eq!(builtin(&mut g, 0x002a_4850, &[Cell(0x1234_0001)]), Cell(0x3f00_0000));
+    assert_eq!(builtin(&mut g, 0x002a_4850, &[Cell(u32::MAX)]), Cell(0));
+}
+
+#[test]
+fn a_unit_is_in_a_vehicle_when_its_seat_word_is_not_minus_one() {
+    let mut g = guest();
+    g.put_u16(BODIES + 0x1fc, 0xffff).put_u16(BODIES + 0x200 + 0x1fc, 2);
+    assert_eq!(builtin(&mut g, 0x002a_3ce0, &[Cell(0x8000_0000)]), Cell(0));
+    assert_eq!(builtin(&mut g, 0x002a_3ce0, &[Cell(0x8001_0001)]), Cell(1));
+    assert_eq!(builtin(&mut g, 0x002a_3ce0, &[Cell(u32::MAX)]), Cell(0));
+}
+
+#[test]
+fn the_game_queries_read_the_game_globals() {
+    let mut g = guest();
+    g.map(0x0046_8000, 0x1000).put_u16(0x0046_86c4, 5);
+    assert_eq!(builtin(&mut g, 0x002a_95c0, &[]), Cell(5));
+    for (mode, held, want_difficulty, want_coop) in [(1u32, 3u16, 3u32, 1u32), (1, 0, 1, 1), (2, 3, 1, 0)] {
+        g.put_u32(GAME + 8, mode).put_u16(GAME + 0x132, held).put_u8(GAME + 0x134, 1);
+        assert_eq!(builtin(&mut g, 0x002a_8d30, &[]), Cell(want_difficulty), "mode {mode} held {held}");
+        assert_eq!(builtin(&mut g, 0x002a_9a30, &[]), Cell(want_coop), "mode {mode}");
+    }
+    g.put_u32(GAME + 8, 1).put_u8(GAME + 0x134, 0);
+    assert_eq!(builtin(&mut g, 0x002a_9a30, &[]), Cell(0));
+}
+
+#[test]
+fn the_engine_answers_a_ported_builtin_in_its_segment_and_parks_the_rest() {
+    let mut g = guest();
+    g.map(0x0046_8000, 0x1000).put_u16(0x0046_86c4, 9);
+    let mut e = engine(&mut g);
+    let call = |evaluate| EngineCall {
+        index: 0,
+        name: None,
+        evaluate,
+        return_type: HsType::SHORT,
+        parameters: &[],
+        arguments: &[],
+        thread: 0,
+    };
+    assert_eq!(e.call(call(0x002a_95c0)), Ok(Cell(9)));
+    assert_eq!(e.call(call(0x002a_0000)), Err(EngineError::Pending));
+}

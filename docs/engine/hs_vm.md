@@ -1,13 +1,15 @@
 # HaloScript VM (`hs::vm`)
 
-Status: Partly built. The recompiled interpreter drives campaign scripts.
-The Rust VM is checked against the lifted guest by a test-only differential
-(see Validation). Campaign run parity and promotion are open.
+Status: Partly built. The Rust VM runs the loaded map's scripts: threads,
+globals, scheduling, map initialisation and disposal are Rust. Engine
+builtins listed under [Builtins in Rust](#builtins-in-rust) run there; every
+other one still runs its lifted evaluator through the guest adapter. The VM
+and each body are checked against the lifted guest by test-only
+differentials (see Validation). Campaign run parity and promotion are open.
 
 `crates/formats/hs/src/vm` runs a decoded `hs::Scenario` against the
 XBE's `hs::Catalog` and an `Engine` trait. Rust owns thread frames,
-value slots, globals, and the slot-order scheduler. The live comparison
-reads the guest's checkpointed state and leaves execution to the guest.
+value slots, globals, and the slot-order scheduler.
 The decoder and table provenance are in [haloscript.md](../formats/haloscript.md).
 
 Evidence is `h2 disasm` of the owner's `default.xbe` (SHA-256 `03215919…935d`).
@@ -266,6 +268,7 @@ new-map initialiser `0x002090a0`, so the guest never creates a thread:
 |---|---|
 | Map load (`0x002090a0`, reached by `0x0020a750` after the string fixup) | The guest's own early outs and state (threads cleared, `[0x4f9388]` 1, `[0x4f938c]` -1); `Scenario::read_memory`, `Catalog::from_memory` and `VmImage::from_memory` read the loaded map's scripts, the builtin table and the evaluator shapes from guest memory; a cell is created for each scenario global; `Vm::initialize`. A map whose scripts do not read panics by name. |
 | Tick phase 8 | `hs_update::run`: scripts off returns; else the scheduler pass, then the object-list sweep. |
+| Console evaluation with scripts off | The map's scripts load through the guest's new-map entry (so every hook on `0x002090a0` runs), the expression runs on a transient thread, and `hs_runtime::dispose` (`0x00209290`: thread flag cleared, global cells past the externals deleted, scripts off) ends it. |
 | Each parked call | The VM's thread pool and scenario globals are written into the guest pools, the call frame is laid out, the lifted evaluator runs, its answer is read back (above). |
 | Segment end | The guest's thread records and global cells mirror the VM. |
 | Segment start | Scenario globals are read back from the guest cells, so a store hook that changes a cell is seen. |
@@ -287,7 +290,37 @@ in a new list. A string external global is the guest pointer
 (`Engine::external_text`, `Engine::text_address`).
 
 Custom-argument builtins (descriptor flag 2) evaluate their own arguments
-and stay `UnsupportedCustom`. Rust bodies (`Bindings::bind`) never park.
+and stay `UnsupportedCustom`.
+
+### Builtins in Rust
+
+`GuestEngine::call` looks the call's evaluator address up in
+`hs_runtime::RUST_BUILTINS` (`hs_runtime/builtins.rs`). A hit runs the body
+over guest memory inside the segment: no parked pass, no mirror, no guest
+call. A miss parks and runs the lifted evaluator. A body answers the value
+the evaluator hands to its return cast, at the descriptor's return type, and
+the VM casts it as the guest does. Bodies read the sim's guest-memory
+tables directly (objects, object lists, players, game globals) and make
+their lists with the same routines as `object_list_new`. The key is the
+evaluator address, so builtins that share an evaluator (`object_get_health`
+and `unit_get_health`) share a body.
+
+| Evaluator | Builtins |
+|---|---|
+| `0x2a0d10` | `players` |
+| `0x2a1010`, `0x2a1060` | `list_get`, `list_count` |
+| `0x2a1a20`, `0x2a1a90` | `object_get_health`, `unit_get_health`, `object_get_shield`, `unit_get_shield` |
+| `0x2a4850`, `0x2a3ce0` | `device_get_position`, `unit_in_vehicle` |
+| `0x2a8d30`, `0x2a95c0`, `0x2a9a30` | `game_difficulty_get`, `structure_bsp_index`, `game_is_cooperative` |
+| `0x2a4e10` | `ai_get_object`, `ai_get_unit` (`hs_runtime/ai.rs`, `first_unit`) |
+| `0x2a5940`, `0x2a5ad0`, `0x2a5a10` | `ai_living_count`, `ai_nonswarm_count`, `ai_strength` (`0x00273f30`, `ai::counts`) |
+| `0x2a5b30` | `ai_actors` (`ai::object_list_from_ai`) |
+| `0x2a5d70`, `0x2a5db0` | `ai_vehicle_get`, `ai_vehicle_get_from_starting_location` (`0x00275e20`, `0x00272c90`) |
+
+`sim_bridge::sim_native::hs_differential::builtins` runs each body against
+its lifted evaluator on two copies of one populated world and compares the
+value at its width and every byte of the object, list, node, player and
+world pools.
 
 ## Host policies
 
@@ -364,6 +397,8 @@ Open items, in the order the game wiring needs them:
 3. Resolve the `+0x1120` gate, the category-4/command-script path
    (`ai_command_scripts_initialize` `0x00257d00`), and the console path
    `0x002093d0` in full.
-4. Move engine-facing builtins into Rust one family at a time with
-   `Bindings::bind`, starting with the most-called pure queries: `list_get`,
-   `list_count`, `game_difficulty_get`.
+4. Move the remaining engine-facing builtins into `RUST_BUILTINS` one
+   family at a time, most-polled first (the static call counts over the
+   campaign maps put `volume_test_objects`, `ai_living_count` and the
+   `ai_` and `cs_` families next), each with a case in the builtin
+   differential.
