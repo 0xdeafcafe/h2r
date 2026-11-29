@@ -42,6 +42,7 @@ struct Fan {
     stages: Stages,
     shader: Vec<u32>,
     blend: OverlayBlend,
+    blend_constant: Option<[f32; 4]>,
     sampler: Sampler,
     color_write: u32,
     positions: Vec<[f32; 2]>,
@@ -60,6 +61,8 @@ fn rust_fans(list: &Overlay, target: u32, fans: &mut Vec<Fan>) {
             stages: item.shader_stages,
             shader: item.shader_words.as_ref().unwrap().to_vec(),
             blend: item.material.blend,
+            blend_constant: matches!(item.material.blend, OverlayBlend::On { dest: 0x8001, .. })
+                .then_some(item.blend_constant),
             sampler: item.material.sampler,
             color_write: item.color_write,
             positions: list.vertices_of(item).iter().map(|v| v.position).collect(),
@@ -155,6 +158,10 @@ impl Recorder {
                     equation: word(m, 0x4b8324),
                 }
             },
+            blend_constant: (word(m, 0x4b82e8) != 0 && word(m, 0x4b82f8) == 0x8001).then(|| {
+                let [b, g, r, a] = word(m, 0x4b8328).to_le_bytes();
+                [r, g, b, a].map(|channel| f32::from(channel) / 255.0)
+            }),
             sampler: Sampler {
                 wrap: word(m, 0x404dd0) == 1,
                 point: word(m, 0x404ddc) == 1,

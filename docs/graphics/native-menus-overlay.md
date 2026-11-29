@@ -173,9 +173,10 @@ A fade the plan cannot make is a gap (`fade: <cause>`, logged once, no fill draw
 
 ### The loading screen in Rust
 
-The campaign loading widget (screen `0xd1`) passes its progress float to
-`0x28980` at `0x2c529c`. The scene pass calls `0x289e0` at `0x2bd0f` on
-the game thread.
+The campaign loading widget (screen `0xd1`) builds its pane, then closes
+and frees its children at `0x22e335` and `0x22e34b`. At `0x2c529c` it
+passes its progress float to `0x28980`. The scene pass calls `0x289e0`
+at `0x2bd0f` on the game thread.
 
 Rust advances the widget's animation and submits the
 following draws through the native overlay stage. An active widget consumes

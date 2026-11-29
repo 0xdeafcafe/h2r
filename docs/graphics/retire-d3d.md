@@ -257,7 +257,7 @@ Text is laid out by the caller's fonts (`UiText`), clipped to the widget's recta
 
 The game reads the guest's widgets on the sim thread at each sorted list (`render_bridge::native_hud::ui_overlay`), in the guest's own sorted order: each drawn widget is read (`scene_extract::ui::read_widget`) and listed, consecutive exact ones are drawn by one overlay pass placed at the first one's draw, their draws are skipped, and the list's skipped draws are checked against its claim ([native-post-hud.md](native-post-hud.md#the-menus-on-the-overlay)). `read_widget` reads containers, and `ui_overlay::bitmaps` a bitmap widget's quad, a scrolling bitmap's quads or a meter's rectangle. The class readers also claim supported text, lists and buttons. Unsupported widget states keep their guest builders.
 
-Eligible screen quads from those builders reach the overlay at submission. Sorted-list refusals are counted by reason (`native_ui_overlay_menu_refused_*`). The fade, bars and loading screen are not read into a `UiFrame` yet; their quads are the producers of [native-post-hud.md](native-post-hud.md#native-ui).
+Eligible screen quads from those builders reach the overlay at submission. Sorted-list refusals are counted by reason (`native_ui_overlay_menu_refused_*`). The campaign loading pass submits its bitmap and composite fans directly to the overlay. [Loading draw sequence](native-menus-overlay.md#the-loading-screen-in-rust).
 
 ### What stays the same, and the proof
 
