@@ -368,18 +368,24 @@ pub async fn f298370(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x298370, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
-/// `1fbac0` (stack words as `1c95d0` and `1c9c80` push them): tells the actor of the object. The
-/// callee reads stack 0, 1, 3 and 4 and a block of six words; its ABI is not read to the end, so
-/// this stays a named gap rather than a guess.
-pub fn f1fbac0(cx: &mut AiCx, actor: Handle, object: Handle, a: u32, b: u32, block: [u32; 6]) {
-    let _ = (cx, actor, object, a, b, block);
-    crate::gap!("x::ai::f1fbac0: the actor notice (stack layout not verified)", 0x1fbac0u32)
+/// `1fbac0` (`ret 0x14`: stack 0 an actor, stack 1 an object, stack 2 a word mode, stack 3 a byte
+/// flag, stack 4 a pointer to the six-word block `1c95d0` and `1c9c80` build, read back): tells the
+/// actor of the object.
+pub async fn f1fbac0(cx: &mut AiCx<'_>, actor: Handle, object: Handle, a: u32, b: u32, block: [u32; 6]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(4), &block)), None];
+    call_mem(cx, 0x1fbac0, &[], &[actor.raw(), object.raw(), a, b], &mut mem).await;
 }
 
-/// The behaviour table's callback at `slot` (`+0x1c`, `+0x24`, `+0x28`, `+0x34`) of the behaviour
-/// `id` on `layer` of the actor's stack, called with `arg`: an indirect call through the
-/// descriptor at `0x46eeb8 + id * 4`, which lane 6's `TABLE` replaces with a `match`.
-pub fn behaviour_hook(
+/// The first behaviour layer in an actor, and the bytes of one (`records::Actor`'s stack).
+const ACTOR_STACK: u32 = 0x90;
+const ACTOR_LAYER: u32 = 0x40;
+
+/// The behaviour table's callback at `slot` (`+0x1c`, `+0x24`, `+0x28`, `+0x30`, `+0x34`) of the
+/// behaviour `id` on `layer` of the actor's stack, called with `arg`: `call [[0x46eeb8 + id * 4] +
+/// slot]` with the stack words the actor, the layer's address in the actor array (zero from the
+/// fifth layer on) and `arg`; nothing when the descriptor has no function in the slot. The
+/// descriptor's functions are the guest's until lane 6's `TABLE` replaces them with a `match`.
+pub async fn behaviour_hook(
     cx: &mut AiCx<'_>,
     slot: u32,
     id: i16,
@@ -387,8 +393,22 @@ pub fn behaviour_hook(
     layer: Option<i16>,
     arg: impl Word,
 ) {
-    let _ = (cx, id, actor, layer, arg.word());
-    crate::gap!("x::ai::behaviour_hook: the behaviour table (lane 6's TABLE)", 0x46eeb8u32 + slot)
+    let descriptor = cx.mem_u32(0x0046_eeb8u32.wrapping_add((id as i32 as u32).wrapping_mul(4)));
+    let function = cx.mem_u32(descriptor.wrapping_add(slot));
+    if function == 0 {
+        return;
+    }
+    let layer_at = match layer {
+        None => 0,
+        Some(l) => {
+            let array = cx.mem_u32(0x004f_55f0);
+            let data = cx.mem_u32(array.wrapping_add(0x44));
+            data.wrapping_add(u32::from(actor.index()) * 0x888)
+                .wrapping_add(ACTOR_STACK)
+                .wrapping_add(ACTOR_LAYER.wrapping_mul(l as i32 as u32))
+        }
+    };
+    call(cx, function, &[], &[actor.raw(), layer_at, arg.word()]).await;
 }
 
 /// `1fb7e0` (`eax` a kind word, `ecx` an actor, `edx` a pointer to five words or null, stack 0 and 1
