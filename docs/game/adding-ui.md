@@ -248,7 +248,7 @@ docs it names, prove with tests on invented tags.
 | 2 | The `settings` item kind: `content/ui/settings/<page>.yaml` to `sily` tags and `goof` pages in `inject`; `ui.setting.add` | - | `inject::tests` find our `sily` in an invented `goof` |
 | 3 | The setting feed: getter and setter for our setting numbers over `settings::Store` and `variants::ext`; port More Options (27) and Quick Options (28) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test |
 | 4 | Port the settings pages: Firefight (29), Halo 1 options (30), Clankers (31), browser filters (32), mode picker (33), skulls (23, 24), co-op host settings | 3 | each screen's `ListClass` and row hooks are gone |
-| 5 | Skull model picture as a model scene block; delete `skulls_model` and `ui_custom_widget` | 4, Q6 | no `draw_custom` gap in render-bridge |
+| 5 | Skull pictures as bitmaps: generate the silver and gold bases, composite each skull's icon in the package build, set them on the skull screens; delete `skulls_model` and `ui_custom_widget` | 4 | no `draw_custom` gap in render-bridge |
 | 6 | Video, Voice, Controls rows, Player Settings (4 to 7) | 3, Q2 | `layout_glue.rs:640-670`, `pause_menu.rs` rows, `speaker_row.rs` rows are gone |
 | 7 | Level and variant lists: map select (19), pause Game Setup (21), campaign picker and cards (12, 14), variant pickers (10) | Q3, Q5 | maps and variants show from the UI level data and the content list |
 | 8 | Dialogs on the error table: lab (18), join link (17), Forge questions; sign-in code on screen 21 (22) | Q3 | `dialog_tag::register` has no callers |
@@ -285,7 +285,7 @@ docs it names, prove with tests on invented tags.
 | 3 | How does a press reach Rust? | Through a data point only: a setter, a dialog's retail callback, or a retail action id we read. |
 | 4 | Forge, Theater and the floating menu | New UI primitives built in the engine (the native menu overlay and its widgets) and exposed to the UI kit, so packages can use them. |
 | 5 | Map categories (Halo 2, Map Pack, Mods, Halo: CE) | A pane per category: a retail edit giving the map list more panes. |
-| 6 | The skull picture | A model scene block in the screen tag, still 3D. |
+| 6 | The skull picture | A static bitmap per skull in the ui package: two generated base pictures (a silver skull, a gold skull) made with Studio's image generation (`imagegen`, Codex on astra), each skull's own icon composited on top at build time. No model draw and no custom widget. |
 
 ## Related
 
