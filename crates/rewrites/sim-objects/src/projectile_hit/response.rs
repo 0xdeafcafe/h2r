@@ -12,6 +12,9 @@
 //! Then the cone (`146320`) and the speed spread (`30bf0`), the speed clamps
 //! and the body's flags, and the intensity.
 
+// `!(a > b)` is retail's `comiss`/`jbe`: true for a NaN, which `a <= b` is not.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use guest_layout::entry::GuestCall;
 use x87::abi::arith_op;
 

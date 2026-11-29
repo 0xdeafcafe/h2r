@@ -13,6 +13,12 @@ pub const CONTROL_WORD: u16 = 0x027f;
 /// The x87 stack of one sequence.
 pub struct Fpu(X87Abi);
 
+impl Default for Fpu {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Fpu {
     pub fn new() -> Self {
         Fpu(X87Abi { control: CONTROL_WORD, ..X87Abi::default() })

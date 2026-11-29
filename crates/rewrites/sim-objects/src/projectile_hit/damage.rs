@@ -8,6 +8,9 @@
 //! byte. `d7b80` applies it; `188690` answers whether the surface it left at
 //! `+7c` has a row.
 
+// `!(a > b)` is retail's `comiss`/`jbe`: true for a NaN, which `a <= b` is not.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use guest_layout::entry::GuestCall;
 
 use super::{Hit, NONE, addr, body, body_of, def, rec, slot};
