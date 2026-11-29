@@ -427,4 +427,50 @@ mod tests {
         assert!(!plane.after(&other, [3.0, 0.0, 0.0]));
         assert!(other.after(&plane, [3.0, 0.0, 0.0]));
     }
+
+    /// The display lens's layer-15 parts key as the list's entries do
+    /// ([`display_sort_key`]): the geometry class first, then the depth
+    /// along the view's forward, far before near. Every part, a repeated
+    /// one included, is in the order once.
+    #[test]
+    fn display_only_parts_sort_by_class_then_depth_with_every_part_once() {
+        use scene_extract::layer_sort::transparent_order;
+
+        let mut g = FakeGuest::new();
+        g.put_f32(ENTRY_CAMERA, 0.0).put_f32(ENTRY_CAMERA + 4, 0.0).put_f32(ENTRY_CAMERA + 8, 0.0);
+        g.put_f32(ENTRY_FORWARD, 0.0).put_f32(ENTRY_FORWARD + 4, 1.0).put_f32(ENTRY_FORWARD + 8, 0.0);
+        // Near and far in class 3, the same near part twice, and a class 0 part
+        // (flags 3) the farthest of all.
+        let parts: [([f32; 3], u8); 5] = [
+            ([0.0, 2.0, 0.0], 0),
+            ([0.0, 5.0, 0.0], 0),
+            ([0.0, 2.0, 0.0], 0),
+            ([0.0, 9.0, 0.0], 3),
+            ([0.0, 1.0, 0.0], 0),
+        ];
+        let keys: Vec<SortKey> = parts
+            .iter()
+            .map(|&(position, flags)| {
+                let [class, depth] = display_sort_key(&g, position, flags).expect("display key");
+                SortKey { class: class as i32, depth: f32::from_bits(depth), tie: 0, plane: None, position }
+            })
+            .collect();
+        assert_eq!(keys[1].depth, -5.0);
+        assert_eq!((keys[0].class, keys[3].class), (3, 0));
+        let order = transparent_order(&keys, [0.0; 3]);
+        // Class 0 first, then class 3 far to near; the repeated part keeps both slots.
+        assert_eq!(order[0], 3);
+        assert_eq!(order[1], 1);
+        assert_eq!(*order.last().unwrap(), 4);
+        let mut seen = order.clone();
+        seen.sort_unstable();
+        assert_eq!(seen, [0, 1, 2, 3, 4], "each part once");
+    }
+
+    #[test]
+    fn a_display_part_with_no_finite_depth_has_no_key() {
+        let mut g = FakeGuest::new();
+        g.put_f32(ENTRY_FORWARD, 1.0);
+        assert!(display_sort_key(&g, [f32::INFINITY, 0.0, 0.0], 0).is_none());
+    }
 }
