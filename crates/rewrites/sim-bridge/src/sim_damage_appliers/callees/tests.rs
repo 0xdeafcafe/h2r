@@ -10,7 +10,8 @@
 //! kernel's cone test is the unit tests'.
 
 use super::*;
-use crate::lifted_diff::{Case, STACK, Stub, check_masked};
+use crate::lifted_diff::{Answer, Case, STACK, Stub, check_masked};
+use sim_objects::damage::guest::{ONE, SMALL, ZERO};
 use guest_layout::datum::layout::DATA;
 
 const ARRAY: u32 = 0x0061_0000;
@@ -69,6 +70,9 @@ impl W {
     /// The object tables, tags 1 (the record), 5 and 6 (objects), 7 (the
     /// link definition whose block `d5b60` finds `INFO` in), and `n` objects.
     fn base(&mut self, kinds: [u8; 3]) -> &mut Self {
+        // The image's constants the kernels read through guest memory
+        // (`sim_objects::damage::guest::{ONE, ZERO, SMALL}`): 1.0, 0.0, 1e-4.
+        self.f32(ONE, 1.0).f32(ZERO, 0.0).f32(SMALL, 1e-4);
         self.u32(points::OBJECTS.base, ARRAY).u32(ARRAY + DATA, DATA_PTR).u32(points::TAG_ENTRIES.base, TAGS);
         for tag in [1u32, 5, 6, 7, 9] {
             self.u32(TAGS + (tag << 4) + 8, Self::def(tag));
@@ -286,8 +290,17 @@ fn notice_fn(cx: Cx) -> EntryFuture {
     Box::pin(notice_entry(cx))
 }
 
-/// `d05c0` is the lifted body on both sides (the iterator is in the frame),
-/// so the children are real; `d7b80` and the team test are stubs.
+/// `d05c0`, `d7b80` and the team test are stubs both sides see as calls.
+/// `d05c0` steps the object's children in the frame's iterator: it answers
+/// the two units, writing each at the iterator's `+4`, then none (the
+/// vehicle pass's nested calls, whose iterators lie lower, get none).
+const FIRST_ITERATOR: u32 = STACK - NOTICE_FRAME + notice::local::ITERATOR;
+static CHILDREN: [Answer; 3] = [
+    Answer { eax: 1, effect: Some((FIRST_ITERATOR + 4, NEXT)) },
+    Answer { eax: 1, effect: Some((FIRST_ITERATOR + 4, CHILD)) },
+    Answer { eax: 0, effect: None },
+];
+
 #[test]
 fn the_typed_notice_matches_the_lifted_one() {
     for rule in [0u32, 1, 8, 9] {
@@ -312,7 +325,7 @@ fn the_typed_notice_matches_the_lifted_one() {
                                     w.u32(W::def(6) + 0x38, 9).u32(W::def(9) + 0x60, 1).u32(W::def(9) + 0x64, INFO).u32(W::def(6) + 0x1cc, TABLE);
                                     w.u32(W::def(9) + 0x60, 1);
                                 }
-                                let stubs = [Stub::new(INSTANCE, 6, 24, 1), Stub::new(TEAM, 0, 0, team)];
+                                let stubs = [Stub::new(INSTANCE, 6, 24, 1), Stub::new(TEAM, 0, 0, team), Stub { script: &CHILDREN, ..Stub::new(CHILD_STEP, 0, 0, 0) }];
                                 let name = format!("db210 rule {rule:#x} section {section:#x} count {count} key {key} at {at} team {team} vehicle {vehicle}");
                                 if !run(&name, &w.0, regs(), &[REC, OBJECT], &stubs, &[(REC, 0x90)], 0, &notice_fn, points::DAMAGE_NOTICE.base) {
                                     return;
