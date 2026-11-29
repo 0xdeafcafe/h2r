@@ -14,10 +14,11 @@ use guest_layout::entry::{Cx, EntryError};
 
 pub mod game_over_fade;
 pub mod game_results;
+pub mod input_random;
 pub mod sound_classes;
 
 /// Every phase entry this module runs.
-pub const ENTRIES: &[u32] = &[game_over_fade::ENTRY, game_results::ENTRY];
+pub const ENTRIES: &[u32] = &[game_over_fade::ENTRY, game_results::ENTRY, input_random::ENTRY];
 
 /// Whether `entry` is a phase this module runs.
 pub fn owns(entry: u32) -> bool {
@@ -32,6 +33,7 @@ pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), E
     match entry {
         game_over_fade::ENTRY => game_over_fade::run(cx, reserve).await,
         game_results::ENTRY => game_results::run(cx, reserve, record).await,
+        input_random::ENTRY => input_random::run(cx, reserve, record).await,
         _ => panic!("tick_phases: phase {entry:#x} is not one of ENTRIES"),
     }
 }
@@ -41,5 +43,6 @@ pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), E
 #[cfg(test)]
 pub(crate) fn idle(g: &mut guest_layout::testing::FakeGuest) {
     game_over_fade::tests::idle(g);
+    input_random::tests::idle(g);
     game_results::tests::idle(g);
 }

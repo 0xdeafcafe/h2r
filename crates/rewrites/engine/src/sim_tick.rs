@@ -67,7 +67,8 @@ const fn rust_first(entry: u32, name: &'static str) -> System {
 pub const SYSTEMS: &[System] = &[
     // The spawn scans and the per-player records, crate::players_before.
     rust_first(0x0014_d3a0, "players_before"),
-    guest(0x0013_8db0, "input_random"),
+    // crate::tick_phases::input_random.
+    rust(0x0013_8db0, "input_random"),
     // The AI update, crate::ai_update; its seven systems stay guest.
     rust(0x001c_83c0, "ai"),
     guest(0x001f_b510, "pool_walk_4f5724"),

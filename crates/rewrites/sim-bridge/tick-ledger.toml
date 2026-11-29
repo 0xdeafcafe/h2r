@@ -6,9 +6,9 @@
 # `h2 agent call sim.ledger` shows the live counts.
 
 [guest_phases]
-menu = 19
-multiplayer = 19
-campaign = 19
+menu = 18
+multiplayer = 18
+campaign = 18
 
 # Direct lifted entries among the six AI systems and their teardown.
 [ai_update]

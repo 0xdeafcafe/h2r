@@ -45,7 +45,7 @@ a rate becomes a step; no row holds a literal 30.
 
 Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
 with the record's bytes reserved below the call's stack); a Rust phase is a
-body in the driver. Ten phases are Rust; the other 19 are guest calls,
+body in the driver. Eleven phases are Rust; the other 18 are guest calls,
 and `tick-ledger.toml` counts them. The phases ported whole from their
 lifted bodies are one module each under `engine/src/tick_phases/`
 (`tick_phases::owns`, `tick_phases::run`); a callee owned by another
@@ -54,6 +54,7 @@ subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
 | 1 `players_before` `0x14d3a0` | `engine/src/players_before.rs` | twenty leaves: the spawn checks and calls, the seat checks, the per-player record replies |
+| 2 `input_random` `0x138db0` | `engine/src/tick_phases/input_random.rs` | nothing |
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | 28 helper entries in `ai_update::GUEST_CALLS`; all six system bodies and teardown run in Rust |
 | 7 `stats_update` `0x195ed0` | `engine/src/tick_phases/game_results.rs` | the CRT `time` `0x321aae` when the block opens; the engine's standings `0x23f3e0` (the game engine's sort), read back from the frame |
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | the evaluators of engine-facing builtins, parked by the Rust VM (`engine/src/hs_runtime.rs`); its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |

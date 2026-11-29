@@ -122,6 +122,32 @@ fn same_ram(lifted: &FlatMemory, ours: &FakeGuest, why: &str) {
     );
 }
 
+/// A small xorshift for the seeded worlds.
+struct Rng(u32);
+impl Rng {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0
+    }
+    fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+        of[self.next() as usize % of.len()]
+    }
+}
+
+/// Floats that cover each compare: signs, zero, both NaN kinds.
+const FLOATS: [u32; 8] = [
+    0,
+    0x8000_0000,
+    0x3f80_0000,
+    0xbf80_0000,
+    0x3e80_0000,
+    0x7fc0_0000,
+    0x7f80_0001,
+    0x4120_0000,
+];
+
 /// One case: the Rust phase and the lifted one from the same RAM.
 fn case(entry: u32, stubs: &[u32], pops: &[(u32, u32)], mem: &FlatMemory, why: &str) {
     let (calls, guest) = ours(entry, mem);
@@ -278,4 +304,65 @@ fn game_results_matches_lifted() {
         cases += 1;
     }
     assert_eq!(cases, 48);
+}
+
+/// A small xorshift for the seeded worlds.
+struct Rng(u32);
+impl Rng {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0
+    }
+    fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+        of[self.next() as usize % of.len()]
+    }
+}
+
+/// Floats that cover each compare: signs, zero, both NaN kinds.
+const FLOATS: [u32; 8] = [
+    0,
+    0x8000_0000,
+    0x3f80_0000,
+    0xbf80_0000,
+    0x3e80_0000,
+    0x7fc0_0000,
+    0x7f80_0001,
+    0x4120_0000,
+];
+
+/// Phase 2: the gates, then the slot mask and every stick code.
+#[test]
+fn input_random_matches_lifted() {
+    use engine::tick_phases::input_random::{ENGINE, ENTRY, SEEDS};
+    let Some(ram) = image_ram() else { return };
+    const E: u32 = 0x0060_0000;
+    const SEED: u32 = 0x0060_4000;
+    let mut r = Rng(0x1234_5678);
+    let mut cases = 0;
+    for engine in [0u32, E] {
+        for running in [0u8, 1] {
+            for mode in [0u32, 1, 2] {
+                for _ in 0..8 {
+                    let mut mem = ram.clone();
+                    put_u32(&mut mem, ENGINE, engine);
+                    put(&mut mem, E + 0x1120, &[running]);
+                    put_u32(&mut mem, E + 8, mode);
+                    put_u32(&mut mem, SEEDS, SEED);
+                    put_u32(&mut mem, SEED, r.next());
+                    put_u32(&mut mem, RECORD + 8, r.next());
+                    for i in 0..16 {
+                        put_u32(&mut mem, RECORD + 0x10 + 0x5c * i, r.pick(&FLOATS));
+                        put_u32(&mut mem, RECORD + 0x14 + 0x5c * i, r.pick(&FLOATS));
+                    }
+                    let why =
+                        format!("engine {engine:#x} running {running} mode {mode} case {cases}");
+                    case(ENTRY, &[], &[], &mem, &why);
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 96);
 }
