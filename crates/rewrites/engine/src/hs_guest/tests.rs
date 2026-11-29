@@ -138,3 +138,68 @@ fn a_string_argument_is_the_string_data_address_plus_its_offset() {
     assert_eq!(g.u32(frame + 4).unwrap(), 7, "other types go as they are");
     assert_eq!(guest_call.target, 0x0020_0000);
 }
+
+/// 03a_oldmombasa: a `cs_`/`ai_` builtin's evaluator creates a command
+/// thread (`0x00209520`) or evaluates an expression (`0x00209490`) inside
+/// its body. That entry's mirror left the caller's record at its root, so
+/// the evaluator's `0x00209ae0` read the root's null parent (`+8` at 0).
+#[test]
+fn a_reentrant_entry_keeps_the_parked_callers_frames() {
+    let mut exe = Exe::default();
+    exe.builtins.resize(PROBE as usize + 1, Builtin::default());
+    exe.builtins[PROBE as usize] = Builtin { returns: SHORT, flags: 0, parameters: vec![SHORT], usage: None };
+    let mut catalog = exe.catalog();
+    let mut t = Tables::new();
+    let a = t.value(SHORT, 5);
+    let outer_probe = t.call(PROBE, "probe", SHORT, &[a]);
+    t.global_definition("g", SHORT, outer_probe);
+    let b = t.value(SHORT, 9);
+    let inner_probe = t.call(PROBE, "probe", SHORT, &[b]);
+    t.script("main", 0, VOID, inner_probe);
+    let scenario = t.scenario();
+    catalog.observe(&scenario).unwrap();
+    let image = VmImage::without_stubs();
+    let mut vm = hs::vm::Vm::new(&scenario, &catalog, &image);
+    let mut e = Parks(RecordingEngine::new(Policy::Neutral));
+    let mut g = guest();
+
+    // The outer call's evaluator is running on its record.
+    assert_eq!(vm.initialize(&mut e).unwrap(), Pass::Pending);
+    let outer = vm.pending().unwrap().clone();
+    mirror(&mut g, &vm).unwrap();
+    provision(&mut g, &outer, 0, 0, &[]).unwrap();
+    let r = DATA + u32::from(outer.thread) * RECORD;
+
+    // It re-enters the VM: an evaluation that parks on its own call.
+    vm.set_aside();
+    assert!(vm.pending().is_none(), "the outer call is set aside");
+    assert_eq!(vm.calls_in_flight().collect::<Vec<_>>(), [outer.thread]);
+    let started = vm.start_evaluation(&mut e, inner_probe, Category::Immediate, false).unwrap();
+    let hs::vm::Started::Running { slot, pass } = started else { panic!("a call runs on a thread") };
+    assert_eq!(pass, Pass::Pending, "the evaluation parks on its own call");
+    let inner = vm.pending().unwrap().clone();
+    assert_ne!(inner.thread, outer.thread);
+    mirror(&mut g, &vm).unwrap();
+    assert_eq!(g.u32(r + FRAME).unwrap(), r + CALL, "the caller's frame stays up");
+    assert_eq!(g.u32(r + CALL + PARENT).unwrap(), r + ROOT);
+    provision(&mut g, &inner, 0, 0, &[]).unwrap();
+    let ri = DATA + u32::from(inner.thread) * RECORD;
+    let dest = g.u32(ri + ROOT + DEST).unwrap();
+    g.put_u32(dest, 3).put_u32(ri + FRAME, ri + ROOT);
+    let got = answer(&g, &inner).unwrap();
+    assert_eq!(vm.resume(&mut e, got).unwrap(), Pass::Done);
+    assert_eq!(vm.finish_immediate(slot), Cell(3));
+    mirror(&mut g, &vm).unwrap();
+    assert_eq!(g.u32(r + FRAME).unwrap(), r + CALL, "still up after the entry's last mirror");
+    vm.take_back();
+
+    // The outer evaluator returns through the frames it left.
+    assert_eq!(vm.pending(), Some(&outer));
+    assert_eq!(vm.calls_in_flight().count(), 0);
+    let parent = g.u32(g.u32(r + FRAME).unwrap() + PARENT).unwrap();
+    let dest = g.u32(parent + DEST).unwrap();
+    g.put_u32(dest, 11).put_u32(r + FRAME, parent);
+    let got = answer(&g, &outer).unwrap();
+    assert_eq!(vm.resume(&mut e, got).unwrap(), Pass::Done);
+    assert_eq!(vm.global(0), Some(Cell(11)));
+}
