@@ -14,7 +14,7 @@
 //!   and the definition's `+2c0` entries (`fdd50` each).
 //! - [`triggers`] (`fe5ff..fefee`): the definition's triggers, a state
 //!   machine of eight states over body state of `0c` bytes at `+20c`.
-//! - [`barrels`] (`fefee..ff576`): the definition's barrels, body state of
+//! - `barrels` (`fefee..ff576`): the definition's barrels, body state of
 //!   `34` bytes at `+1a4`, four states, the heat and the spin.
 //!
 //! **Frame.** Retail keeps the flag bytes the groups pass on, and the out
@@ -38,6 +38,7 @@ use crate::object_core::ObjectCore;
 use crate::table::ObjectRecord;
 
 pub mod state;
+pub mod triggers;
 
 pub(crate) const NONE: u32 = u32::MAX;
 
@@ -180,6 +181,10 @@ pub struct Definition {
     /// `+2d8`, `+2dc`: the value's rates, rising and falling.
     pub value_rise: f32,
     pub value_fall: f32,
+    /// `+2c8`: the trigger count, and the records (`40` bytes at `+2cc`),
+    /// one for each of a positive count.
+    pub trigger_count: i32,
+    pub triggers: Vec<triggers::Trigger>,
 }
 
 /// The reads and calls the update makes. Each callout is handed the body;
@@ -233,7 +238,44 @@ pub trait WeaponHost {
     /// `fdd50(object, index)`: its `al`.
     fn entry(&mut self, body: &mut ObjectRecord, object: u32, index: u32) -> impl Future<Output = u8> + Send;
 
-    /// What is left of `fdfb0` from `fe5ff` to its return, run in the
+    /// `102540(object, barrel, 0)`: its `al`.
+    fn start(&mut self, body: &mut ObjectRecord, object: u32, barrel: u32) -> impl Future<Output = bool> + Send;
+    /// `102f70(eax: object, ecx: barrel)`.
+    fn stop(&mut self, body: &mut ObjectRecord, object: u32, barrel: u16) -> impl Future<Output = ()> + Send;
+    /// `103a90(eax: object, trigger)`: its `al`.
+    fn can_fire(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = bool> + Send;
+    /// `103ce0(ecx: object, trigger)`.
+    fn fire(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    /// `103b10(eax: object, trigger)`.
+    fn owner_fire(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    /// `103bd0(eax: object, trigger)`.
+    fn owner_spare(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    /// `103c40(eax: object, trigger)`.
+    fn owner_set(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    /// `103b70(eax: object, trigger)`.
+    fn c103b70(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    /// `106280(eax: object, &frame[word], &frame[byte])`: its `al`; the
+    /// callee fills the frame's word and byte.
+    fn owner_test(
+        &mut self,
+        body: &mut ObjectRecord,
+        frame: &mut Frame,
+        object: u32,
+        word: usize,
+        byte: usize,
+    ) -> impl Future<Output = bool> + Send;
+    /// `1061c0(eax: handle, &frame[40], &frame[1b])`: its `al`.
+    fn owner_link(&mut self, body: &mut ObjectRecord, frame: &mut Frame, handle: u32) -> impl Future<Output = bool> + Send;
+    /// `1027b0(ecx: object, &frame[18], &frame[19], &frame[1a])`.
+    fn inputs(&mut self, body: &mut ObjectRecord, frame: &mut Frame, object: u32) -> impl Future<Output = ()> + Send;
+    /// `102d60(eax: object, ecx: trigger)`.
+    fn c102d60(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    /// `102e10(eax: object, edx: trigger)`.
+    fn c102e10(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+    /// `102f10(eax: object, edx: trigger)`.
+    fn c102f10(&mut self, body: &mut ObjectRecord, object: u32, trigger: u32) -> impl Future<Output = ()> + Send;
+
+    /// What is left of `fdfb0` from `fefee` to its return, run in the
     /// guest with the frame as the state group left it, `holder` the `[S+30]`
     /// and `blend` the `[S+38]` it made: the function's `eax`.
     fn rest(
@@ -258,6 +300,7 @@ pub async fn update<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, object
     let k = host.constants();
     let mut frame = Frame::default();
     let run = state::run(host, body, &mut frame, object, &def, &k).await;
+    triggers::run(host, body, &mut frame, object, run.holder, &def).await;
     host.rest(body, &mut frame, object, run.holder, run.blend).await
 }
 

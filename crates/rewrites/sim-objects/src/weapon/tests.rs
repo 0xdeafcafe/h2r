@@ -14,6 +14,10 @@ struct Fake {
     lookup: u32,
     ticks: u32,
     entry: u8,
+    start_ok: bool,
+    can_fire: bool,
+    test_ok: bool,
+    test_word: u32,
 }
 
 impl WeaponHost for Fake {
@@ -98,6 +102,56 @@ impl WeaponHost for Fake {
     async fn entry(&mut self, _: &mut ObjectRecord, _: u32, index: u32) -> u8 {
         self.calls.push(format!("entry {index}"));
         self.entry
+    }
+    async fn start(&mut self, _: &mut ObjectRecord, _: u32, barrel: u32) -> bool {
+        self.calls.push(format!("start {barrel}"));
+        self.start_ok
+    }
+    async fn stop(&mut self, _: &mut ObjectRecord, _: u32, barrel: u16) {
+        self.calls.push(format!("stop {barrel}"));
+    }
+    async fn can_fire(&mut self, _: &mut ObjectRecord, _: u32, t: u32) -> bool {
+        self.calls.push(format!("can fire {t}"));
+        self.can_fire
+    }
+    async fn fire(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+        self.calls.push(format!("fire {t}"));
+    }
+    async fn owner_fire(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+        self.calls.push(format!("owner fire {t}"));
+    }
+    async fn owner_spare(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+        self.calls.push(format!("owner spare {t}"));
+    }
+    async fn owner_set(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+        self.calls.push(format!("owner set {t}"));
+    }
+    async fn c103b70(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+        self.calls.push(format!("103b70 {t}"));
+    }
+    async fn owner_test(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32, word: usize, byte: usize) -> bool {
+        self.calls.push(format!("owner test {word:#x} {byte:#x}"));
+        f.set_word(word, self.test_word);
+        f.set(byte, 9);
+        self.test_ok
+    }
+    async fn owner_link(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32) -> bool {
+        self.calls.push("owner link".into());
+        f.set_word(triggers::WORD_LINK, self.test_word);
+        self.test_ok
+    }
+    async fn inputs(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32) {
+        self.calls.push("inputs".into());
+        f.set(triggers::OUT_FIRST, 1);
+    }
+    async fn c102d60(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+        self.calls.push(format!("102d60 {t}"));
+    }
+    async fn c102e10(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+        self.calls.push(format!("102e10 {t}"));
+    }
+    async fn c102f10(&mut self, _: &mut ObjectRecord, _: u32, t: u32) {
+        self.calls.push(format!("102f10 {t}"));
     }
     async fn rest(&mut self, _: &mut ObjectRecord, frame: &mut Frame, _: u32, holder: u32, blend: f32) -> u32 {
         self.calls.push(format!("rest {holder:#x} {blend} {}", frame.get(Frame::RESULT)));
@@ -229,4 +283,80 @@ fn the_frame_words_are_little_endian() {
     let mut f = Frame::default();
     f.set_word(0x3c, 0x0102_0304);
     assert_eq!((f.get(0x3c), f.get(0x3f), f.word(0x3c)), (4, 1, 0x0102_0304));
+}
+
+fn with_trigger(t: triggers::Trigger) -> Definition {
+    Definition { trigger_count: 1, triggers: vec![t], ..def() }
+}
+
+fn after_state(host: &Fake) -> Vec<&str> {
+    host.calls.iter().map(String::as_str).skip_while(|c| *c != "ready").skip(1).collect()
+}
+
+#[test]
+fn an_idle_trigger_pressed_starts_its_barrel_and_marks_it() {
+    let t = triggers::Trigger { first: 1, second: 0xffff, ..Default::default() };
+    let mut host = Fake { def: with_trigger(t), start_ok: true, ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x20c, 0);
+    body.put8(0x210, 0x80);
+    run(&mut host, &mut body);
+    assert_eq!(&after_state(&host)[..2], ["start 1", "rest 0xffffffff 0.25 1"]);
+    assert_eq!(body.b32(0x210) & 0x20, 0x20);
+    assert_eq!(body.b8(0x1a8 + 0x34) & 1, 1, "the barrel's state is marked");
+}
+
+#[test]
+fn an_idle_trigger_with_nothing_down_stops_its_barrel() {
+    let t = triggers::Trigger { first: 2, second: 0xffff, ..Default::default() };
+    let mut host = Fake { def: with_trigger(t), ..Default::default() };
+    run(&mut host, &mut weapon());
+    assert_eq!(&after_state(&host)[..1], ["stop 2"]);
+    assert_eq!(body_bits_cleared(&host), true);
+}
+
+fn body_bits_cleared(host: &Fake) -> bool {
+    !host.calls.iter().any(|c| c.starts_with("start"))
+}
+
+#[test]
+fn the_countdown_falls_and_an_empty_one_runs_state_one() {
+    let t = triggers::Trigger { first: 0xffff, second: 0xffff, ..Default::default() };
+    let mut host = Fake { def: with_trigger(t), ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x20c, 1);
+    run(&mut host, &mut body);
+    assert_eq!(&after_state(&host)[..1], ["102d60 0"], "an empty countdown");
+    let mut host = Fake { def: with_trigger(t), ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x20c, 1);
+    body.put16(0x20e, 3);
+    body.put32(0x214, 0x66);
+    run(&mut host, &mut body);
+    assert_eq!(body.b16(0x20e), 0, "counted down to 2, then reset");
+    assert_eq!(body.b8(0x20c), 0, "released, no input");
+    assert!(host.calls.contains(&"effect end 0x66".to_string()));
+    assert_eq!(body.b32(0x214), NONE);
+}
+
+#[test]
+fn state_five_hands_the_owner_the_link() {
+    let t = triggers::Trigger { first: 0xffff, second: 0xffff, input: 0, ..Default::default() };
+    let mut host = Fake { def: with_trigger(t), test_ok: true, test_word: 0x4242, ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x20c, 5);
+    body.put8(0x210, 0x80);
+    run(&mut host, &mut body);
+    assert_eq!(&after_state(&host)[..2], ["owner test 0x3c 0x17", "owner set 0"]);
+    assert_eq!((body.b32(LINK), body.b8(0x177)), (0x4242, 9));
+}
+
+#[test]
+fn the_state_byte_past_seven_does_nothing() {
+    let t = triggers::Trigger { first: 0xffff, second: 0xffff, ..Default::default() };
+    let mut host = Fake { def: with_trigger(t), ..Default::default() };
+    let mut body = weapon();
+    body.put8(0x20c, 8);
+    run(&mut host, &mut body);
+    assert_eq!(&after_state(&host)[..1], ["rest 0xffffffff 0.25 1"], "a state byte is not zero: the result");
 }
