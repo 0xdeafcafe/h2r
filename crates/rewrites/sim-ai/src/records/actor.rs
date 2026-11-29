@@ -164,6 +164,8 @@ guest_layout::record! {
         control_b @ 0x834: [f32; 3],
         control_c @ 0x840: [f32; 3],
         control_d @ 0x84c: [f32; 3],
+        /// The command script the actor runs (`272a00`), a datum or -1.
+        command_script @ 0x858: u32,
     }
 }
 

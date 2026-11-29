@@ -357,12 +357,10 @@ pub async fn f26dde0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x26dde0, &[], &[actor.raw()]).await;
 }
 
-/// `272a00` (`ecx` an actor): a pointer into the character tag's stance block, none when the
-/// actor has no stance record: `(byte +0x32, word +0x24)`. The pointer cannot cross the host,
-/// so the tag's view (`AiTags`) will answer it when lane 5 lands the port.
+/// `272a00` (`ecx` an actor): the actor's style, `(byte +0x32, word +0x24)`, none without one
+/// (lane 5's port, `orders::f272a00`).
 pub fn f272a00(cx: &mut AiCx, actor: Handle) -> Option<(u8, u16)> {
-    let _ = (cx, actor);
-    crate::gap!("x::ai::f272a00: the stance record is a pointer into tag data", 0x272a00u32)
+    crate::orders::f272a00(cx, actor)
 }
 
 /// `298370` (`eax` an actor).

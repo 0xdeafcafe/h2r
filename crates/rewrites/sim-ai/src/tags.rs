@@ -35,6 +35,45 @@ pub struct AiTags {
     flags_bc: BTreeMap<u16, u32>,
     /// The word at `+0xe6` of each projectile definition.
     limit_e6: BTreeMap<u16, i16>,
+    /// The style tags by slot (`styl`, read at `+0x24` and `+0x32` through `272a00`).
+    styles: BTreeMap<u16, StyleTag>,
+    /// The scenario's style palette (`scnr+0x150`, stride 8): each element's tag datum (`+4`);
+    /// `None` before a scenario is loaded.
+    style_palette: Option<Vec<u32>>,
+    /// The word at `+0x20` of each element of the scenario's squad block (`scnr+0x240`, stride
+    /// `0x7c`): an index into the style palette.
+    squad_styles: Vec<i16>,
+}
+
+/// A style tag as `1e4b50` reads it through `272a00`: the stance index and the fallback word.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StyleTag {
+    /// `+0x32`: a signed byte; when set the stance index is it less one.
+    pub byte_32: u8,
+    /// `+0x24`: the stance index when `byte_32` is zero.
+    pub word_24: u16,
+}
+
+/// One element of the scenario's style palette: the tag reference's datum at `+4`.
+struct PaletteDatum(u32);
+
+impl Decode for PaletteDatum {
+    const SIZE: u32 = 0x8;
+
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        Ok(Self(u32_at(&bytes(r, at + 4, 4)?, 0)))
+    }
+}
+
+/// One element of the scenario's squad block: the style palette index at `+0x20`.
+struct SquadStyle(i16);
+
+impl Decode for SquadStyle {
+    const SIZE: u32 = 0x7c;
+
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        Ok(Self(i16_at(&bytes(r, at + 0x20, 2)?, 0)))
+    }
 }
 
 /// A character tag as the AI reads it (`char.txt`): its parent (`+0x8` of the tag, `-1` none) and
@@ -271,6 +310,8 @@ impl AiTags {
     pub fn load(src: &dyn TagBytes, scenario: u32, bsp: u32, globals: u32) -> Result<AiTags, Fault> {
         let root = bytes(src, scenario, 0x358)?;
         let flocks = block::<ScenarioFlock>(src, &root, 0x350)?;
+        let style_palette = block::<PaletteDatum>(src, &root, 0x150)?.into_iter().map(|d| d.0).collect();
+        let squad_styles = block::<SquadStyle>(src, &root, 0x240)?.into_iter().map(|d| d.0).collect();
 
         let head = bytes(src, bsp, 0xa4)?;
         let region_planes = block::<BspCluster>(src, &head, 0x9c)?.into_iter().map(|c| c.0).collect();
@@ -296,6 +337,7 @@ impl AiTags {
         let mut characters = BTreeMap::new();
         let mut flags_bc = BTreeMap::new();
         let mut limit_e6 = BTreeMap::new();
+        let mut styles = BTreeMap::new();
         for index in 0..src.tag_count().min(0x1_0000) {
             let index = index as u16;
             let Some(loc) = src.locate(index)? else { continue };
@@ -324,6 +366,10 @@ impl AiTags {
                         },
                     );
                 }
+                b"styl" => {
+                    let b = bytes(src, loc.address, 0x34)?;
+                    styles.insert(index, StyleTag { byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16 });
+                }
                 _ => {}
             }
             // The word `1ca2d0` and `1e2570` read at `+0xbc` of an object definition, and the one
@@ -345,6 +391,9 @@ impl AiTags {
             ai_block: Some(ai_block),
             flags_bc,
             limit_e6,
+            styles,
+            style_palette: Some(style_palette),
+            squad_styles,
         })
     }
 
@@ -458,6 +507,43 @@ impl AiTags {
             Ok(i) => Some(*block.get(i).unwrap_or(&block[0])),
             Err(_) => panic!("sim-ai: AiTags::character_block_68 (0x1e4b50): index {index} is before the block"),
         }
+    }
+
+    /// The style tag in slot `tag & 0xffff` (`272a00`'s first path reads whatever tag a command
+    /// script names; a tag that is not a loaded style stops by name).
+    pub fn style(&self, tag: u32) -> StyleTag {
+        match self.styles.get(&(tag as u16)) {
+            Some(s) => *s,
+            None => panic!("sim-ai: AiTags::style (0x272a00): tag {tag:#010x} is not a loaded style"),
+        }
+    }
+
+    /// `2729b0` (`cx` the scenario squad's index): the style the squad's palette index (`+0x20`)
+    /// names, `None` when that is negative, past the palette, or a none reference.
+    pub fn squad_style(&self, squad: i16) -> Option<StyleTag> {
+        let Some(palette) = &self.style_palette else {
+            panic!("sim-ai: AiTags::squad_style (0x2729b0): no scenario is loaded");
+        };
+        let Some(def) = usize::try_from(squad).ok().and_then(|i| self.squad_styles.get(i)) else {
+            panic!("sim-ai: AiTags::squad_style (0x272a00): squad {squad} is outside the scenario's squad block");
+        };
+        let index = usize::try_from(*def).ok()?;
+        let datum = *palette.get(index)?;
+        if datum == u32::MAX {
+            return None;
+        }
+        Some(self.style(datum))
+    }
+
+    /// The scenario's style views, for a fixture: the palette's tag datums, each squad's palette
+    /// index, and the style tags by datum.
+    pub fn with_styles(mut self, palette: Vec<u32>, squad_styles: Vec<i16>, styles: Vec<(u32, StyleTag)>) -> Self {
+        self.style_palette = Some(palette);
+        self.squad_styles = squad_styles;
+        for (tag, s) in styles {
+            self.styles.insert(tag as u16, s);
+        }
+        self
     }
 
     /// The scenario's AI block, `None` when the scenario has none (`2959c0`: the counts at
