@@ -19,6 +19,8 @@ import room_kit as k
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = os.path.join(HERE, "fonts", "GreatVibes-Regular.ttf")
+# The plaque's second line, in the site's own type so it reads across the room.
+PLAIN = os.path.join(HERE, "..", "..", "src", "shared", "fonts", "Michroma-Regular.ttf")
 
 # The plaque's two lines, exactly.
 PLAQUE = ("Live · Laugh · Lockout", "slide your own disc in, we'll do the rest")
@@ -109,9 +111,9 @@ def mark_triangles():
     return filled(k.link(bpy.data.objects.new("mark", cu)))
 
 
-def text_triangles(body):
+def text_triangles(body, font=FONT):
     cu = bpy.data.curves.new("words", "FONT")
-    cu.font = bpy.data.fonts.load(FONT)
+    cu.font = bpy.data.fonts.load(font)
     cu.body = body
     cu.resolution_u = 6
     return filled(k.link(bpy.data.objects.new("words", cu)))
@@ -192,9 +194,9 @@ def plaque_image(w=1280, h=576):
     a = wood * (1 - wash[..., None]) + hexrgb(PALETTE["wash"]) * wash[..., None]
     for seam in (h / 3, 2 * h / 3):  # the joins between the boards
         a *= (1 - 0.5 * np.exp(-((y - seam) / 1.6) ** 2))[..., None]
-    big = coverage(text_triangles(PLAQUE[0]), (w, h), (w * 0.06, h * 0.12, w * 0.88, h * 0.44), grow=3)
-    small = coverage(text_triangles(PLAQUE[1]), (w, h), (w * 0.08, h * 0.62, w * 0.84, h * 0.25), grow=3)
-    ink = (np.maximum(big, small) * (0.8 + 0.2 * np.clip(wash, 0, 1)))[..., None]
+    big = coverage(text_triangles(PLAQUE[0]), (w, h), (w * 0.05, h * 0.08, w * 0.9, h * 0.52), grow=4)
+    small = coverage(text_triangles(PLAQUE[1].upper(), PLAIN), (w, h), (w * 0.07, h * 0.7, w * 0.86, h * 0.14), grow=2)
+    ink = (np.maximum(big, small) * (0.9 + 0.1 * np.clip(wash, 0, 1)))[..., None]
     return a * (1 - ink) + hexrgb(PALETTE["script"]) * ink
 
 
