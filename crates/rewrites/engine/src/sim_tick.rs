@@ -1280,11 +1280,8 @@ mod tests {
         let f =
             move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
         crate::envelope::test_globals(&mut g);
+        crate::envelope::test_run(&mut g, true);
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            // The gather's test says the tick runs.
-            if c.target == crate::envelope::GATHER_RUN.entry {
-                return Regs { eax: 1, ..Default::default() };
-            }
             answer(c, m)
         });
         assert_eq!(run.result, Ok(Ret::new(0, 0)));
@@ -1456,10 +1453,8 @@ mod tests {
             Box::pin(run_table(cx, ledger, Present::Always, Bodies::NONE, rows, WORLD_TABLE))
         };
         crate::envelope::test_globals(&mut g);
+        crate::envelope::test_run(&mut g, true);
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            if c.target == crate::envelope::GATHER_RUN.entry {
-                return Regs { eax: 1, ..Default::default() };
-            }
             if c.target == CALLEE.entry {
                 log.push("call".to_owned());
                 return Regs { eax: 5, ..Default::default() };

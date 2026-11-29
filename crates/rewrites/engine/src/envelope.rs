@@ -8,7 +8,7 @@
 //! | Step | Retail | Here |
 //! |---|---|---|
 //! | 1 | `682e0`: the record's `0x4048` bytes cleared | the driver fills the stack block |
-//! | 2 | `69260`, the gather: engine type 3 (a recorded update) takes the queued record `6ac30`; otherwise the update number, the game tick and the random seed word go into the record, then `68350` (the player-set change), `83610` (the events), `68250` (whether the tick runs, into `R+4`) and, when it does, `69110` (the local controls); a mode other than 3 or 5 with `[net+0x2e]` set asks for a save (`R+0x403c`, and the flag clears) | [`gather`]; the five callees are guest calls |
+//! | 2 | `69260`, the gather: engine type 3 (a recorded update) takes the queued record `6ac30`; otherwise the update number, the game tick and the random seed word go into the record, then `68350` (the player-set change), `83610` (the events), [`run_gate`] `68250` (whether the tick runs, into `R+4`) and, when it does, `69110` (the local controls); a mode other than 3 or 5 with `[net+0x2e]` set asks for a save (`R+0x403c`, and the flag clears) | [`gather`]; four callees are guest calls |
 //! | 3 | `682e0`'s end: modes 3 and 5 with `[net+0x2c]` clear compare the record's update, tick and seed with the engine's, and a difference sets `[net+0x2c]` | [`mismatch`] |
 //! | 4 | the edit point `0x683a0`: the film and co-op hooks edit the record | [`EDIT`], the hooks' point; its body is a return (`sim_bridge::tick`) |
 //! | 5 | the apply `0x683a0` | `sim_players::apply_input` over [`sim_world::TickInput`]'s [`sim_world::ApplyInput`], whose seams are [`Seams`] |
@@ -82,8 +82,6 @@ pub const GATHER_QUEUED: Callee = callee(0x0006_ac30, "record_gather_queued", NO
 pub const GATHER_CHANGE: Callee = callee(0x0006_8350, "record_gather_change", NONE, NONE);
 /// `83610(session, R+0xe38, R+0xe3c)`: the events.
 pub const GATHER_EVENTS: Callee = callee(0x0008_3610, "record_gather_events", NONE, NONE);
-/// `68250`: whether the tick runs (`al`).
-pub const GATHER_RUN: Callee = callee(0x0006_8250, "record_gather_run", NONE, NONE);
 /// `69110(network, record)`: the local controls.
 pub const GATHER_LOCAL: Callee = callee(0x0006_9110, "record_gather_local", NONE, NONE);
 /// The edit point, `0x683a0(record)`: film and co-op hooks wrap its body.
@@ -120,7 +118,6 @@ pub const OPEN_CALLEES: &[Callee] = &[
     GATHER_QUEUED,
     GATHER_CHANGE,
     GATHER_EVENTS,
-    GATHER_RUN,
     GATHER_LOCAL,
     EDIT,
     SET_CHANGE,
@@ -149,7 +146,6 @@ pub const GUEST_CALLS: &[u32] = &[
     GATHER_QUEUED.entry,
     GATHER_CHANGE.entry,
     GATHER_EVENTS.entry,
-    GATHER_RUN.entry,
     GATHER_LOCAL.entry,
     SET_CHANGE.entry,
     EVENT[0].entry,
@@ -209,7 +205,7 @@ async fn gather(a: &mut Access<'_>, c: &Callouts<'_>, record: u32) -> Result<(),
     c.call(a, &GATHER_CHANGE, change).await?;
     let events = call(&GATHER_EVENTS).args([session, record.wrapping_add(EVENT_COUNT), record.wrapping_add(EVENT_FIRST)]);
     c.call(a, &GATHER_EVENTS, events).await?;
-    let runs = c.call(a, &GATHER_RUN, call(&GATHER_RUN)).await?.eax as u8;
+    let runs = u8::from(c.read(run_gate)?);
     c.frame(|m| m.set_u8(record.wrapping_add(RUN), runs))?;
     if runs == 0 {
         return Ok(());
@@ -372,6 +368,15 @@ fn close<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFutu
 pub fn test_globals(g: &mut guest_layout::testing::FakeGuest) {
     g.map(NETWORK & !0xfff, 0x1000).map(SEED & !0xfff, 0x1000).map(TEST_NETWORK, 0x1000);
     g.put_u32(NETWORK, TEST_NETWORK).put_u32(SEED, TEST_NETWORK + 0x800).put_u32(TEST_NETWORK + MODE, 1);
+}
+
+/// Makes the run gate `0x68250` say `runs` over [`test_globals`]' guest: the
+/// gate's flags, block and the network block's `+0x18` word.
+pub fn test_run(g: &mut guest_layout::testing::FakeGuest, runs: bool) {
+    const BLOCK: u32 = 0x0059_2000;
+    g.map(RUN_BLOCK & !0xfff, 0x1000).map(BLOCK, 0x2000);
+    g.put_u8(RUN_ENABLED, u8::from(runs)).put_u8(RUN_HELD, 0).put_u32(RUN_BLOCK, BLOCK);
+    g.put_u8(BLOCK + 0x1120, 1).put_u16(BLOCK + 2, 0).put_u32(TEST_NETWORK + 0x18, 4);
 }
 
 /// Where [`test_globals`] puts the network block.

@@ -508,15 +508,14 @@ mod tests {
         let regs = Regs { esp: STACK, ..Default::default() };
         let callee = move |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
             let at = RECORD + sim_tick::RUN_FLAG;
-            if c.target == engine::envelope::GATHER_RUN.entry {
-                return Regs { eax: u32::from(flag), ..Default::default() };
-            } else if c.target == CLOSE {
+            if c.target == CLOSE {
                 m.set_u8(at, after).unwrap();
             }
             Regs::default()
         };
         let mut g = guest(from);
         engine_two(&mut g);
+        engine::envelope::test_run(&mut g, flag != 0);
         (entry::testing::run(&f, g, regs, callee), ledger)
     }
 
@@ -526,11 +525,11 @@ mod tests {
         [engine::players_seam::calls::PROLOGUE.entry, engine::players_seam::calls::COOP_WALK.entry];
 
     /// The envelope's callouts before row 1 in a tick over the test guest
-    /// (engine type 2): the gather's change and events, its run test, the local
+    /// (engine type 2): the gather's change and events, the local
     /// controls when the tick runs, and the edit point.
     fn open_callouts(runs: bool) -> Vec<u32> {
         use engine::envelope as e;
-        let mut calls = vec![e::GATHER_CHANGE.entry, e::GATHER_EVENTS.entry, e::GATHER_RUN.entry];
+        let mut calls = vec![e::GATHER_CHANGE.entry, e::GATHER_EVENTS.entry];
         if runs {
             calls.push(e::GATHER_LOCAL.entry);
         }
@@ -680,10 +679,10 @@ mod tests {
             g.put_u32(body + BODY_FLAGS, flags).put_u32(body + PARENT, u32::MAX);
         }
         engine_two(&mut g);
+        engine::envelope::test_run(&mut g, true);
         let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
             let at = RECORD + sim_tick::RUN_FLAG;
             match c.target {
-                t if t == engine::envelope::GATHER_RUN.entry => return Regs { eax: 1, ..Default::default() },
                 CLOSE => m.set_u8(at, 1).unwrap(),
                 t if t == points::OBJECT_NODE_MATRICES.base => {
                     let flags = 0x0061_0000 + 0x100 * (c.args[0] & 0xffff) + BODY_FLAGS;
@@ -718,11 +717,10 @@ mod tests {
         let mut g = guest(5);
         g.map(0x004e_0000, 0x1_0000).put_u32(points::RANDOM_SEEDS.base, TIME + 0x200);
         engine_two(&mut g);
+        engine::envelope::test_run(&mut g, true);
         let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
             let at = RECORD + sim_tick::RUN_FLAG;
-            if c.target == engine::envelope::GATHER_RUN.entry {
-                return Regs { eax: 1, ..Default::default() };
-            } else if c.target == CLOSE {
+            if c.target == CLOSE {
                 m.set_u8(at, 0).unwrap();
             }
             Regs::default()
@@ -795,13 +793,11 @@ mod tests {
         };
         let regs = Regs { esp: STACK, ..Default::default() };
         let callee = |c: &guest_layout::entry::GuestCall, _: &mut dyn GuestMemory| {
-            if c.target == engine::envelope::GATHER_RUN.entry {
-                return Regs { eax: 1, ..Default::default() };
-            }
             Regs::default()
         };
         let mut g = guest(1);
         engine_two(&mut g);
+        engine::envelope::test_run(&mut g, true);
         let r = entry::testing::run(&f, g, regs, callee);
         assert_eq!(r.result, Ok(hooks::Ret::new(0, 0)));
         let log = std::mem::take(&mut *RECORDER.0.lock().unwrap());
