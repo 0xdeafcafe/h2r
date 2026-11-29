@@ -43,6 +43,7 @@ fn biped(id: u32, x: f32) -> Object {
         aim: [0.6, 0.8, 0.0],
     });
     o.permutations = vec![0, 2, 1];
+    o.sphere = [x, 2.5, -0.6, 0.9];
     o
 }
 

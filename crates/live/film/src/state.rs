@@ -1,6 +1,6 @@
 //! The state track (`SPEC`): what the game was at every tick, as Theater
 //! plays it. Every object (transform, kind, tag, parent, animation channels,
-//! node matrices, vitality, unit fields), every listed player, the tick's
+//! node matrices, bounding sphere, vitality, unit fields), every listed player, the tick's
 //! sim events, and every effect and sound that started on the tick with the
 //! seed and inputs it started from. Theater draws a film from this track
 //! with no simulation running; the input ticks beside it are the
@@ -132,6 +132,8 @@ pub struct Object {
     pub unit: Option<Unit>,
     /// The active render permutation of each model region.
     pub permutations: Vec<u8>,
+    /// The bounding sphere, world space: centre and radius.
+    pub sphere: [f32; 4],
 }
 
 impl Object {
@@ -149,6 +151,7 @@ impl Object {
             vitality: Vitality::default(),
             unit: None,
             permutations: Vec::new(),
+            sphere: [0.0; 4],
         }
     }
 }
@@ -317,6 +320,7 @@ const G_VITALITY: u32 = 16;
 const G_UNIT: u32 = 32;
 const G_PERMUTATIONS: u32 = 64;
 const G_NODES: u32 = 128;
+const G_SPHERE: u32 = 256;
 const P_INTS: u32 = 1;
 const P_NAME: u32 = 2;
 
@@ -331,6 +335,7 @@ struct QObject {
     unit: [i64; 9],
     permutations: Vec<u8>,
     nodes: Vec<[i64; 13]>,
+    sphere: [i64; 4],
 }
 
 impl QObject {
@@ -392,6 +397,7 @@ impl QObject {
             unit,
             permutations: o.permutations.clone(),
             nodes,
+            sphere: o.sphere.map(qp),
         }
     }
 
@@ -453,6 +459,7 @@ impl QObject {
                 aim: [da(u[6]), da(u[7]), da(u[8])],
             }),
             permutations: self.permutations.clone(),
+            sphere: self.sphere.map(dp),
         }
     }
 
@@ -481,6 +488,9 @@ impl QObject {
         }
         if self.nodes != prev.nodes {
             m |= G_NODES;
+        }
+        if self.sphere != prev.sphere {
+            m |= G_SPHERE;
         }
         m
     }
@@ -685,6 +695,9 @@ fn encode_frame(out: &mut Vec<u8>, frame: &Frame, state: &mut State) {
                 put_deltas(out, n, prev.nodes.get(i).map_or(&[][..], |p| &p[..]));
             }
         }
+        if m & G_SPHERE != 0 {
+            put_deltas(out, &q.sphere, &prev.sphere);
+        }
     }
     state.objects = next;
 
@@ -850,7 +863,7 @@ fn decode_frame(c: &mut Cursor<'_>, tick: u32, state: &mut State) -> Result<Fram
     for _ in 0..c.count()? {
         let id = c.u32()?;
         let m = c.u32()?;
-        ensure!(m >> 8 == 0, "state block holds unknown object groups {m:#x}");
+        ensure!(m >> 9 == 0, "state block holds unknown object groups {m:#x}");
         let q = state.objects.entry(id).or_default();
         if m & G_HEAD != 0 {
             c.deltas(&mut q.head)?;
@@ -881,6 +894,9 @@ fn decode_frame(c: &mut Cursor<'_>, tick: u32, state: &mut State) -> Result<Fram
             for node in &mut q.nodes {
                 c.deltas(node)?;
             }
+        }
+        if m & G_SPHERE != 0 {
+            c.deltas(&mut q.sphere)?;
         }
     }
     for _ in 0..c.count()? {
