@@ -92,7 +92,24 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 
 - a root object's fresh light sample (`lighting::refresh`, `keeps_light_sample` false: `..._lighting`). The first person's arms are such a root, and the weapon copies its light from them, so taking the "not drawn" exit here loses the arms and leaves the weapon black on a sample never taken;
 - a view other than the main view (kind 0) and the light view (kinds 1 and 2), such as a menu's model view (Choose Profile's Spartan: `..._unsupported`);
-- a locked pose or a first-person model of more than 64 nodes (`..._palette`).
+- a pose retail changes at setup time, a locked pose, or a palette out of bounds (`..._palette`; the sources are below).
+
+`Refusal::Palette` carries a `PaletteRefusal` that names its source and values (`native_scene_lists.rs`), and the one_frame panic prints it (`object ... model or pose extraction: Palette(...)`):
+
+| Source | `PaletteRefusal` | What retail does there |
+|---|---|---|
+| a dirty pose with a pose-dependent section drawn (`palette::object_pose`) | `DirtyPose { section }` | evaluates the pose at `0x000bd7b2`; a biped with body `+0x34b` set is skipped (`0x000bd71d`). The tick-end build leaves none ([sim-render-split.md](../engine/sim-render-split.md), "2. Node matrices") |
+| a biped or vehicle whose dialogue state (body `+i16 [+0x33e]`) passes `0x0010db60`: sequence `+0x36` on, and state `+2` in 1..6 or fade `+0x40` at least `[0x45dbdc]` | `FacialOverlay { sequence, state, fade }` | copies the node records and matrices to `0x4dc2f0` and `0x4d8f20`, blends the facial frames over them (`0x0010e530`), rebuilds the matrices of the masked nodes from node 1 (`0x000bd897`) and draws that copy. The sim's matrices are not changed |
+| the same state passing `0x0010edd0`: animation `+0x5e` set and one of the 13 channels at `+0x6e` non-zero | `ChannelOverlay { animation }` | the same copy, blended by `0x0010ec00` |
+| the unit pose tail's predicate `0x00113260` (`[0x4686a4]` on) | `UnitNodeAdjustments` | writes individual node matrices at `0x000bd934` |
+| a negative state offset at body `+0x33e` or `+0x12a` | `StateOffset { field, offset }` | reads before the body |
+| the body's node matrix block too small for the model | `PoseBlock { position, size, nodes }` | |
+| a locked pose under the pose or sky override; a first-person model over 64 nodes | `LockedPose`, `FirstPersonNodes { nodes }` | |
+| `palette::size` and `palette::fill`: over 127 nodes or 255 weights, a total of 0 or over 65535 rows, a blend table missing | `Size`, `Total`, `Nodes`, `Blends` | |
+| a non-finite pose or rest matrix, blend weight or composed row; a blend or remap row past the rows built; a mounted node map missing; rows past the reserve | `Matrix { node, rest }`, `BlendWeight`, `Row`, `BlendRow`, `RemapRow`, `NodeMap`, `Reserved` | |
+| a render record with no readable node rows (`frame_models`, the first-person producer) | `NodeRows { record }` | |
+
+The two overlays are display-only: retail never writes them into the shared pose, so they belong in the setup's private overlay, not the sim. Until the setup blends them, a speaking unit refuses (tests `both_arm_sections_use_their_own_pose_or_return_the_whole_setup_to_the_guest`, `after_the_tick_end_build_the_setup_reads_every_pose_and_writes_none`).
 
 The setup is therefore not a cut (`render_bridge::cut::CUTS`), and the census row `object_setup` is partial (test `a_setup_the_build_refuses_runs_the_guest_body_and_is_not_dropped`).
 

@@ -317,11 +317,12 @@ fn prepare_model(
             && (m.u32(POSE_OVERRIDE_LOCK)? != 0
                 || m.u8(SKY_OVERRIDE)? != 0 && m.u32(SKY_CLUSTER)? != NONE)
         {
-            return Err(Refusal::Palette);
+            return Err(Refusal::Palette(PaletteRefusal::LockedPose));
         }
         let pose = if let Some(pose) = pose {
-            if m.u32(at(model, 0x48)?)? > 64 {
-                return Err(Refusal::Palette);
+            let nodes = m.u32(at(model, 0x48)?)?;
+            if nodes > 64 {
+                return Err(Refusal::Palette(PaletteRefusal::FirstPersonNodes { nodes }));
             }
             pose
         } else {

@@ -459,7 +459,8 @@ fn model_records(
         sections.push(DisplaySection {
             section: ((key >> 9) & 0x1ff) as u16,
             implementation: object_nodes::record_implementation(word),
-            rows: object_nodes::node_rows(&read, addr).map_err(|_| Refusal::Palette)?,
+            rows: object_nodes::node_rows(&read, addr)
+                .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: addr }))?,
         });
     }
     Ok(models)
@@ -854,7 +855,13 @@ mod setup_tests {
         for body in [ROOT, CHILD] {
             m.put_u16(body + 0x112, 0x500).put_u32(body + 4, (1 << 19) | (1 << 24) | DIRTY);
         }
-        assert!(matches!(setup(&m, &cpu, LodDetail::Retail), Err(Refusal::Palette)), "a dirty pose is the guest's");
+        assert!(
+            matches!(
+                setup(&m, &cpu, LodDetail::Retail),
+                Err(Refusal::Palette(PaletteRefusal::DirtyPose { .. }))
+            ),
+            "a dirty pose is the guest's"
+        );
         assert_eq!(tick_poses::plan(&m), Some(vec![ROOT_HANDLE, CHILD_HANDLE]));
 
         for body in [ROOT, CHILD] {
@@ -1031,11 +1038,62 @@ mod setup_tests {
         }
 
         m.put_u8(palette::UNIT_NODE_ADJUSTMENTS_ENABLED, 1);
-        assert!(matches!(setup(&m, &cpu, LodDetail::Retail), Err(Refusal::Palette)));
+        assert_eq!(
+            setup(&m, &cpu, LodDetail::Retail).err(),
+            Some(Refusal::Palette(PaletteRefusal::UnitNodeAdjustments))
+        );
         assert!(display_model(&m, ROOT_HANDLE, LodDetail::Retail, None).is_none());
         assert_eq!(m.u32(RECORD_COUNT).unwrap(), 0);
         assert_eq!(m.u32(NODE_BLOCKS - 4).unwrap(), 0);
         assert_eq!(m.u32(CACHE_ENTRIES + 0x4c).unwrap(), NONE);
+
+        // A speaking unit: `0x10db60` holds, so retail blends its facial
+        // frames over a copy of the pose. The frame path names it.
+        m.put_u8(palette::UNIT_NODE_ADJUSTMENTS_ENABLED, 0)
+            .put_f32(0x0045_dbdc, 1e-4)
+            .put_u16(actor + 0x36, 3)
+            .put_f32(actor + 0x40, 0.5);
+        let facial = Refusal::Palette(PaletteRefusal::FacialOverlay {
+            sequence: 3,
+            state: 0,
+            fade: 0.5f32.to_bits(),
+        });
+        assert_eq!(setup(&m, &cpu, LodDetail::Retail).err(), Some(facial));
+        assert_eq!(
+            model_records(&m, ROOT_HANDLE, LodDetail::Retail, None, false).err(),
+            Some(facial)
+        );
+        assert_eq!(
+            format!("{facial:?}"),
+            "Palette(facial overlay (0x10db60): sequence 0x3, state 0, fade 0.5)"
+        );
+        // Faded out and not in a phase 1 to 6: no facial overlay.
+        m.put_f32(actor + 0x40, 0.0);
+        assert!(setup(&m, &cpu, LodDetail::Retail).is_ok());
+        m.put_u8(actor + 2, 6);
+        assert_eq!(
+            setup(&m, &cpu, LodDetail::Retail).err(),
+            Some(Refusal::Palette(PaletteRefusal::FacialOverlay {
+                sequence: 3,
+                state: 6,
+                fade: 0
+            }))
+        );
+        // `0x10edd0`: an animation at `+0x5e` with one of its 13 channels on.
+        m.put_u8(actor + 2, 0)
+            .put_u16(actor + 0x36, u16::MAX)
+            .put_u16(actor + 0x5e, 7);
+        assert!(
+            setup(&m, &cpu, LodDetail::Retail).is_ok(),
+            "every channel off"
+        );
+        m.put_u8(actor + 0x6e + 12, 1);
+        assert_eq!(
+            setup(&m, &cpu, LodDetail::Retail).err(),
+            Some(Refusal::Palette(PaletteRefusal::ChannelOverlay {
+                animation: 7
+            }))
+        );
     }
 
     #[test]
