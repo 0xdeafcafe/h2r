@@ -321,7 +321,7 @@ count on the plan alone.
 | and the D3D range cold | 67 | 234 | 66.1 KB |
 | D3D out of the lift, before the render marks below | 72 | 162 | 46.7 KB |
 | with the twelve render marks below | estimate 84; to fill after a run | to fill | estimate 52 KB; to fill |
-| the twelve render marks, coincidental stored words held (before the rule above) | 84 | 65 | 20.3 KB |
+| the twelve render marks, coincidental stored words held (before the rule above, render list only) | n/a | 65 | 20.3 KB |
 | and the rule above | to fill after a run | to fill | to fill |
 
 Of 18647 functions. The rest stay because kept guest code still calls
