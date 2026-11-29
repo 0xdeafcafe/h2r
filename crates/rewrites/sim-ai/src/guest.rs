@@ -27,6 +27,7 @@ use sim_world::{Pool, Reader, Record, RestoreError, Store, Writer, kind};
 use crate::flocks::FlockTables;
 use crate::records::*;
 use crate::store::{Ai, name};
+use crate::tags::AiTags;
 
 /// Why a guest array could not be read in.
 #[derive(Debug, PartialEq, Eq)]
@@ -432,6 +433,28 @@ impl Ai {
         self.cs_records.mark_all_dirty();
         self.vocalisations.mark_all_dirty();
     }
+}
+
+/// The tag views of the map the AI runs in (`AiTags::load_guest`), read once at the first AI tick
+/// and kept until the AI is off with nothing left to tear down, which every map load passes
+/// through.
+static TAGS: Mutex<Option<Arc<AiTags>>> = Mutex::new(None);
+
+/// The tag views, read from the guest's loaded tags the first time. A tag the views need that is
+/// not there is a named stop.
+pub fn tags<M: Mem + ?Sized>(m: &M) -> Arc<AiTags> {
+    let mut held = TAGS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = &*held {
+        return Arc::clone(t);
+    }
+    let t = Arc::new(AiTags::load_guest(m).unwrap_or_else(|f| panic!("sim-ai: the AI's tags could not be read: {f:?}")));
+    *held = Some(Arc::clone(&t));
+    t
+}
+
+/// Drops the tag views: the next [`tags`] reads the map that is loaded then.
+pub fn forget_tags() {
+    *TAGS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// The AI state shared between the world (which saves it) and the tick (whose seams scatter and

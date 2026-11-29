@@ -214,7 +214,7 @@ pub const TABLE: &[Callee] = &[
 ];
 
 /// The addresses of [`TABLE`], for the lift's list of guest functions the Rust bodies call.
-pub const ADDRESSES: [u32; 184] = [
+pub const ADDRESSES: &[u32] = &[
     0x000b8540,
     0x000b8d30,
     0x000b9a90,
