@@ -410,6 +410,8 @@ points! { ALL;
     COLLISION_PLACEMENT_TEST @ 0x0016_91a0: [fn(key: eax, result: ebx, flags: stack 0, filter: stack 1, start: stack 2, delta: stack 3) -> al ret 16], Optional; "docs/engine/collision-queries.md";
     /// Whether a point is blocked: the structure leaf's cluster test, its object lists and the object walk.
     COLLISION_POINT_TEST @ 0x0016_8f40: [fn(flags: stack 0, point: stack 1, ignore_a: stack 2, ignore_b: stack 3) -> al ret 16], Optional; "docs/engine/collision-queries.md";
+    /// The volume query over the structure clusters a sphere reaches and the instances and objects in them; AL (EAX) says whether the result block was set.
+    COLLISION_VOLUME_QUERY @ 0x0016_a440: [fn(flags: stack 0, center: stack 1, radius: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6, out: stack 7) -> eax ret 32], Optional; "docs/engine/collision-queries.md";
     /// An object's result record: reset, object test, location.
     COLLISION_OBJECT_QUERY @ 0x0016_96d0: [fn(flags: eax, record: edi, object: stack 0, start: stack 1, delta: stack 2, ignore_a: stack 3, ignore_b: stack 4) -> al ret 20], Optional; "docs/engine/collision-queries.md";
     /// The HaloScript evaluator shared by argument-evaluating discarded builtins.

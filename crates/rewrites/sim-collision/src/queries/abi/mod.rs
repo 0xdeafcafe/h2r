@@ -10,6 +10,7 @@ pub mod query;
 mod regs;
 pub mod selection;
 mod sphere;
+pub mod volume_query;
 pub mod wrappers;
 
 pub use instance::{Query, ReturnPrediction, populated, trace};

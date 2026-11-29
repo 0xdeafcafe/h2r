@@ -5,7 +5,7 @@
 //! between running as guest code; the whole CPU (EFLAGS and its defined
 //! bits, XMM, MXCSR) and every byte either side wrote must match.
 use super::*;
-use sim_collision::queries::abi::{object_flags, placement_test, point_test, selection, wrappers};
+use sim_collision::queries::abi::{object_flags, placement_test, point_test, selection, volume_query, wrappers};
 
 type Run<'a> = dyn Fn(&mut CpuAbi, &mut Ram<'a>, u32) -> Result<TransferAbi, GuestFault>;
 
@@ -373,4 +373,73 @@ fn point_test_matches_the_guest() {
             }
         }
     });
+}
+
+const LISTS: u32 = 0x006b_7000;
+
+/// The volume query's own words, not its list callees' (the object lists
+/// are empty): the probe, the x87 widening, the marks and the counters.
+#[test]
+fn volume_query_matches_the_guest() {
+    with_oracle("collision volume query", |oracle, image| {
+        let mut rng = Rng(0x16a4_4001);
+        for radius in [3.0f32, 0.1, 1e30] {
+            for flags in [0u32, 2, 4, 8, 0xc, 0x1_000c] {
+                let mut m = world(image, false);
+                super::instance::populate_instance_cluster(&mut m, 2.);
+                m.word(0x004d_e2e0, LISTS);
+                for i in 0..16 {
+                    m.word(LISTS + 4 * i, u32::MAX);
+                }
+                m.word(0x004d_e2e4, LISTS + 0x100);
+                put_vector(&mut m, START, [3., 3., 2.]);
+                put_vector(&mut m, DELTA, [0., 4., 0.]);
+                m.store(RESULT, &[0xa5; 0x20]);
+                m.float(STACK + 12, radius);
+                // flags, centre, radius, a3, a4, a5, a6, out.
+                for (i, v) in [flags, START, STACK + 12, DELTA, DELTA, u32::MAX, u32::MAX, RESULT].into_iter().enumerate() {
+                    if i != 2 {
+                        m.word(STACK + 4 + 4 * i as u32, v);
+                    }
+                }
+                let mut c = float_cpu(&mut rng, points::COLLISION_VOLUME_QUERY.base);
+                c.ebp = 0x2468_ace0;
+                compare_relaxed(
+                    oracle,
+                    points::COLLISION_VOLUME_QUERY.base,
+                    volume_query::SITES,
+                    &|c, g, pc| volume_query::run(c, g, pc),
+                    &c,
+                    &m,
+                    &format!("volume flags {flags:#x} radius {radius}"),
+                );
+            }
+        }
+    });
+}
+
+/// [`compare`] outside the empty x87 slots (the original leaves the
+/// widened sum in the freed register) and the x87 condition codes.
+fn compare_relaxed<'a>(
+    oracle: &mut Oracle<'_>,
+    entry: u32,
+    sites: &[u32],
+    run: &Run<'a>,
+    c: &CpuAbi,
+    m: &Ram<'a>,
+    case: &str,
+) {
+    let (mut gc, mut gm) = (ir_cpu(c), m.clone());
+    oracle.run(&mut gc, &mut gm, entry);
+    let (mut got, nm) = drive(oracle, entry, sites, run, c, m, case);
+    for (slot, value) in gc.x87.st.iter().enumerate() {
+        if gc.x87.tag >> (2 * slot) & 3 == 3 {
+            got.x87.st[slot] = *value;
+        }
+    }
+    got.x87.status = (got.x87.status & STATUS_KEPT as u16) | (gc.x87.status & !(STATUS_KEPT as u16));
+    assert_eq!(got, gc, "{case}: CPU");
+    for p in nm.touched(&gm, c.esp, (0, 0)) {
+        assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
+    }
 }
