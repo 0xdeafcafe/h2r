@@ -20,11 +20,13 @@
 //! | `d1490` | `eax` unit, `esi` weapon | `xmm0` |
 //! | `cafc0` | `eax` out vector, `ecx` object | the vector |
 //! | `1fddd0` | `eax` player, `edi` out, `edx` reference; stack: aim, angle, id | `al` |
+//! | `1cd070` | `eax` word 3, `ecx` manager; stack: words 0 to 2, flags, setup | `al` |
 //! | `c8290` | `eax` direction, `ecx` position; stack: object, velocity, spread, project, aim, clip | the vectors |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
 
+use engine::animation_manager::{self as anim, Manager, Transition};
 use guest_layout::Datum;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
@@ -38,7 +40,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 16] = [
+pub const REPLACED: [&points::Point; 17] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -55,6 +57,7 @@ pub const REPLACED: [&points::Point; 16] = [
     &points::UNIT_EYE_POSITION,
     &points::WEAPON_SHOT_ORIGIN,
     &points::WEAPON_AIM_SOURCE,
+    &points::ANIMATION_INSTALL,
 ];
 
 /// The guest callees the entries run, declared so the lift keeps them. The
@@ -80,6 +83,14 @@ pub const GUEST_CALLS: &[u32] = &[
     eye_kernel::QUERY,
     eye_kernel::MARKER,
     aim_source::PLAYER_AIM,
+    anim::SELECT_ACTION,
+    anim::FIND_TRANSITION,
+    anim::FIND_OVERLAY,
+    anim::REARM_OVERLAY,
+    anim::STATE_PREDICT,
+    anim::RESOLVE_ELEMENT,
+    anim::PRELOAD,
+    anim::REMAP_CLIP,
     origin::CARRIER,
     origin::SEGMENT_CLIP,
     origin::ROOT_VELOCITY,
@@ -237,6 +248,16 @@ pub async fn aim_source(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(al), 12))
 }
 
+/// `1cd070 (eax: word 3, ecx: manager; stack: word 0, word 1, word 2, flags,
+/// setup) -> al`; `ret 14`, over [`Manager::install_transition`] (its
+/// differential is `engine`'s `first_person_leaves_differential`).
+pub async fn animation_install(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let t = Transition { words: [cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, e.eax], flags: cx.arg(3)?, setup: cx.arg(4)? };
+    let ok = Manager(e.ecx).install_transition(&cx, 0, t).await?;
+    Ok(Ret::new(u32::from(ok), 20))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -261,6 +282,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::UNIT_EYE_POSITION, LABEL, boxed!(eye)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_SHOT_ORIGIN, LABEL, boxed!(shot_origin)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_AIM_SOURCE, LABEL, boxed!(aim_source)).replaces_guest();
+    b.raw().implement_async(&points::ANIMATION_INSTALL, LABEL, boxed!(animation_install)).replaces_guest();
 }
 
 #[cfg(test)]
