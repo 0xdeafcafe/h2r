@@ -1,7 +1,7 @@
 # Sim and render split
 
 Status: Design. The render random stream, the gather-lens exit, the frame guard (slice 1), the tick-end node matrices (slice 4), the flare store (slice 6), the render scratch store (slice 8), the particle view stamps (slice 9), the simulation's lightmap sample (slice 8, the effect tint) and the counters and the gate (slice 10) are built; every other row is a slice below.
-Code: `crates/extensions/game/src/render_rng.rs` (the private stream), `crates/extensions/game/src/render_counters.rs` and `render_loop/tick_writes.rs` (`settle`, the frame counters), `crates/live/sim-bench/src/blind.rs` and `scripts/render-blind-gate.sh` (the gate), `crates/extensions/game/src/flare_store.rs` (the flare store), `crates/extensions/game/src/render_scratch.rs` (the render scratch store), `crates/rewrites/engine/src/sim_lightmap/` and `crates/rewrites/sim-bridge/src/sim_lightmap.rs` (the lightmap store and sample), `crates/rewrites/render-bridge/src/effects_shadow/stamps.rs` (the particle stamps), `crates/rewrites/engine/src/particle_seen.rs` (particles age as if seen), `crates/extensions/lockstep/src/frame_guard.rs` and `frame-guard.toml` (the frame guard and its allowlist), `crates/rewrites/engine/src/tick_poses.rs` (the tick-end node matrices), `crates/rewrites/render-bridge/src/native_scene_lists/setup.rs` (`outside_gather_lens`, the object setup seam), `crates/platform/d3d/src/scaled.rs` (`ScaledBackend`, the reference copy), `crates/extensions/game/src/d3d_glue.rs` (`protected_readbacks`, `single_copy`). Tests: `crates/platform/d3d/tests/render_scale.rs`, the unit tests in `frame_guard.rs` and `render_scratch/tests.rs`.
+Code: `crates/extensions/game/src/render_rng.rs` (the private stream), `crates/extensions/game/src/render_counters.rs` and `render_loop/tick_writes.rs` (`settle`, the frame counters), `crates/live/sim-bench/src/blind.rs` and `scripts/render-blind-gate.sh` (the gate), `crates/extensions/game/src/flare_store.rs` (the flare store), `crates/extensions/game/src/render_scratch.rs` (the render scratch store), `crates/rewrites/engine/src/sim_lightmap/` and `crates/rewrites/sim-bridge/src/sim_lightmap.rs` (the lightmap store and sample), `crates/rewrites/render-bridge/src/effects_shadow/stamps.rs` (the particle stamps), `crates/rewrites/engine/src/particle_seen.rs` (particles age as if seen), `crates/extensions/lockstep/src/frame_guard.rs` and `frame-guard.toml` (the frame guard and its allowlist), `crates/rewrites/engine/src/tick_poses.rs` (the tick-end node matrices), `crates/rewrites/render-bridge/src/native_scene_lists/setup.rs` (`outside_gather_lens`, the object setup seam). Tests: the unit tests in `frame_guard.rs` and `render_scratch/tests.rs`.
 Switch: `impl.sim.frame-guard` (off, **Code**), `impl.sim.lightmap-store` (on, **Code**) and `film.verify` (off, Design, added to [switches.md](../runtime/switches.md) by slice 12).
 
 ```mermaid
@@ -14,7 +14,7 @@ flowchart LR
   P -. nothing .-> A
 ```
 
-The simulation is a function of its inputs and its own state. The frame step reads the arena and writes only a render-private store, and no GPU result reaches memory the tick reads. Films and network games are then deterministic whatever the window, lens, scale or frame rate, and the 640x480 reference copy that exact mode draws beside the display ([high-resolution.md](../graphics/high-resolution.md), "Exact mode: reference and view") has no reader.
+The simulation is a function of its inputs and its own state. The frame step reads the arena and writes only a render-private store, and no GPU result reaches memory the tick reads. Films and network games are then deterministic whatever the window, lens, scale or frame rate, and no 640x480 reference copy is drawn beside the display ([high-resolution.md](../graphics/high-resolution.md), "Determinism").
 
 Evidence labels as in [docs-style.md](../meta/docs-style.md): **E**, **Code**, **Test**, **S**, **Design**. Addresses are research points; no game data is in the repo.
 
@@ -26,7 +26,7 @@ Evidence labels as in [docs-style.md](../meta/docs-style.md): **E**, **Code**, *
 | The tick never reads a byte a frame step wrote | the reader census of each render-private field (slices 2 and 8) |
 | A run's hash series is the same with the render skipped and with it drawn in any window | the render-blind gate ([The proof](#the-proof)) |
 
-Exact mode answers the second rule by drawing a second, retail-shaped frame for the guest to read. `ScaleStats::reference_draws` equals `display_draws` in such a session (**Code**: `crates/platform/d3d/src/scaled.rs`), and boot selects it for every network, film, input-tape and lockstep session (`d3d_glue::protected_readbacks`). Films record by default, so the second frame is drawn in ordinary play.
+The second rule is answered by drawing one copy, at display size, in every session: no second, retail-shaped frame exists for the guest to read, and no readback reaches memory the tick reads.
 
 ## Couplings
 
@@ -233,7 +233,7 @@ Each is one lane of a day or less. A slice lands when its proof row passes; 11 w
 | 8 | Object, light and cache scratch onto the overlay | Opus | coupling 6 |
 | 9 | Particle stamps to a side table; animation sampling off the guest cache | Opus | couplings 7 and 8 |
 | 10 (built) | Counters from the tick driver in every mode; the render-blind gate in `h2 sim` and the ladder | Sonnet | coupling 9, the gate, coupling 10's answer |
-| 11 | Delete exact mode | Opus | the end state below |
+| 11 (built) | Delete exact mode | Opus | the end state below |
 | 12 | Film compare behind `film.verify` | Sonnet | the end state below |
 
 Slices 0 to 2 run together. 4 follows 0; 6 and 7 follow 2; 5, 8 and 9 follow 1.
@@ -242,8 +242,8 @@ Slices 0 to 2 run together. 4 follows 0; 6 and 7 follow 2; 5, 8 and 9 follow 1.
 
 | Thing | State |
 |---|---|
-| The reference copy | deleted: `ScaledBackend`'s reference backend, its paired handles, `present_reference`, the resync and proxy-depth repairs, `frame-NNNNN-1x.png` |
-| Exact mode | gone: `protected_readbacks`, the `graphics.single_copy` setting and `H2_SINGLE_COPY`. One copy is drawn, at display size, in every session. Relit pixels feed no guest readback, so lighting places no limit on the policy |
+| The reference copy | none: no second backend, paired handles, resync or proxy-depth repairs, or `frame-NNNNN-1x.png` |
+| Exact mode | none: no readback policy and no single-copy setting. One copy is drawn, at display size, in every session. Relit pixels feed no guest readback, so lighting places no limit on the policy |
 | Guest readbacks | none the tick reads. Counts and texels stay in the render-private store |
 | Camera | every session takes the window's lens; lockstep and tapes register the fit |
 | Films | record and replay without a reference; a film replays in any window. The per-tick gameplay hash and the arena hash run only under `film.verify`, which the gate and CI set |

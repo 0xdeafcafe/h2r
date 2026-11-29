@@ -14,7 +14,7 @@ use std::sync::Arc;
 const UPDATE: u32 = 0xc2_0000;
 const STATE: u32 = 0x80_0000;
 const ACTION: usize = 0x5c;
-const SETTING: &str = "graphics.single_copy";
+const SETTING: &str = "coop.join_in_progress";
 
 const FIRST: &str = "scenarios\\solo\\03a_oldmombasa\\03a_oldmombasa";
 const SECOND: &str = "scenarios\\multi\\zanzibar\\zanzibar";
@@ -85,7 +85,7 @@ fn recorder_of(dir: &Temp, xbe: &[u8]) -> Arc<Session> {
     let session = Session::open(Some(dir.0.clone()), None, facts, xbe, &options(&dir.0))
         .unwrap()
         .unwrap();
-    let store = Arc::new(settings::Store::defaults(&[&crate::setting_defs::SINGLE_COPY]));
+    let store = Arc::new(settings::Store::defaults(&[&crate::setting_defs::COOP_JOIN_IN_PROGRESS]));
     assert!(session.video_menu.set(store).is_ok());
     session
 }

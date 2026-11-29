@@ -157,8 +157,7 @@ not offered as rows.
 Settings that have no row of ours: `live.visibility` (the title's own party
 privacy screen sets it; [live-custom-games.md](../live/live-custom-games.md)),
 `coop.max_players`, `coop.join_in_progress` and `coop.look_prediction`
-([live-coop.md](../live/live-coop.md)), and `graphics.single_copy`
-([high-resolution.md](../graphics/high-resolution.md)).
+([live-coop.md](../live/live-coop.md)).
 
 ## Placement and naming
 
@@ -301,10 +300,8 @@ Choose Profile and Appearance sample the same setting as a world view.
 The setting changes only what is drawn: the guest walk, its pose
 evaluation and the lockstep and film digests stay retail whatever the
 choice, so no mode forces retail for it. The native renderer applies the
-choice to supported display draws, and in single-copy rendering the D3D
-fallback swaps its drawn geometry at the draw boundary; the exact
-reference, menu model widgets and every readback keep the retail
-records.
+choice to supported display draws; menu model widgets and every readback
+keep the retail records.
 [Projected size and level of detail](../graphics/occlusion-culling.md#projected-size-and-level-of-detail).
 
 Pinned keeps corner-anchored HUD groups near the edges of each player's
