@@ -3,6 +3,8 @@
 //! field names. Add a record to [`RECORDS`] when it is declared.
 
 use guest_layout::RecordImage;
+use sim_objects::device::{DeviceAnimation, DeviceBody, DeviceDefinition};
+use sim_objects::scenery::AnimationBlock;
 use sim_objects::{LightRecord, ObjectCore};
 use sim_players::{Player, PlayerGlobals};
 
@@ -10,6 +12,10 @@ use sim_players::{Player, PlayerGlobals};
 const RECORDS: &[(&str, usize)] = &[
     (ObjectCore::NAME, ObjectCore::UNTYPED),
     (LightRecord::NAME, LightRecord::UNTYPED),
+    (AnimationBlock::NAME, AnimationBlock::UNTYPED),
+    (DeviceBody::NAME, DeviceBody::UNTYPED),
+    (DeviceDefinition::NAME, DeviceDefinition::UNTYPED),
+    (DeviceAnimation::NAME, DeviceAnimation::UNTYPED),
     (Player::NAME, Player::UNTYPED),
     (PlayerGlobals::NAME, PlayerGlobals::UNTYPED),
 ];

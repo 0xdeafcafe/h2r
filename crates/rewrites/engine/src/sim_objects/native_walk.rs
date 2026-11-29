@@ -16,8 +16,7 @@
 //! weapon update `fdfb0` (slice 9), the item level `10b4d0` that weapons,
 //! equipment and garbage run first, the vehicle update `efde0` with its two
 //! leaves (slice 10), and the projectile update `f8de0` with its step
-//! `f8eb0`, the device update `106790` that
-//! machines, controls and light fixtures run first, the machine update
+//! `f8eb0`, the machine update
 //! `1152e0`, the crate update `11bce0` and the creature update `118700`
 //! and post-physics update `118b80` (slice 11). [`TABLE`] names that
 //! set, the walk table the engine's differential tests drive;
@@ -94,8 +93,7 @@ pub const POINTS: &[&Point] = &[
 /// (`fdfb0`, slice 9), the `item` slot `+40` (`10b4d0`, which `weap`,
 /// `eqip` and `garb` inherit; `eqip` and `garb` have no slot of their own),
 /// the `vehi` slot `+40` (`efde0`, slice 10) with its gate and contact
-/// reset, the `proj` slot `+40` (`f8de0`) with its step, the `devi` slot `+40` (`106790`, which `mach`, `ctrl`
-/// and `lifi` inherit; `ctrl` and `lifi` have no slot of their own), the
+/// reset, the `proj` slot `+40` (`f8de0`) with its step, the
 /// `mach` slot `+40` (`1152e0`), the `bloc` slot `+40` (`11bce0`)
 /// and the `crea` slots `+40` (`118700`) and `+44` (`118b80`, slice 11),
 /// and the `vehi` and `devi` pose slots `+6c` (`f0f50`, `107000`) with
@@ -158,7 +156,6 @@ pub const TYPES: &[&Point] = &[
     &points::VEHICLE_CONTACTS_RESET,
     &points::PROJECTILE_UPDATE,
     &points::PROJECTILE_STEP,
-    &points::DEVICE_UPDATE,
     &points::MACHINE_UPDATE,
     &points::CRATE_UPDATE,
     &points::CREATURE_UPDATE,

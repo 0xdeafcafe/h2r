@@ -52,9 +52,9 @@ fn writes(s: Scene) -> Vec<(u32, Vec<u8>)> {
 }
 
 const STUBS: [Stub; 3] = [
-    Stub { target: ADVANCE, args: 5, pop: 20, eax: 0xa1b2_c3d4 },
-    Stub { target: LOOKUP, args: 1, pop: 4, eax: ANSWER },
-    Stub { target: WAKE, args: 0, pop: 0, eax: 0x5566_7788 },
+    Stub::new(ADVANCE, 5, 20, 0xa1b2_c3d4),
+    Stub::new(LOOKUP, 1, 4, ANSWER),
+    Stub::new(WAKE, 0, 0, 0x5566_7788),
 ];
 
 fn entry(cx: Cx) -> EntryFuture {

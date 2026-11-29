@@ -242,7 +242,6 @@ fn object_on_stack(root: u32) -> bool {
         &points::OBJECT_DAMAGE_UPDATE,
         // Slice 11.
         &points::ITEM_UPDATE,
-        &points::DEVICE_UPDATE,
         &points::MACHINE_UPDATE,
         &points::MACHINE_SLOT_48,
         &points::PROJECTILE_UPDATE,
@@ -1637,6 +1636,8 @@ const SLICE_11_CALLEES: &[(u32, u32)] = &[
     // Projectile `f8de0`.
     (0x109a00, 12),
     (0xf8eb0, 8),
+    // Device `106790`, the typed entry's: a callout here.
+    (0x106790, 4),
     // Machine `1152e0` and device `106790`.
     (0x1c6620, 4),
     (0x1c6920, 16),
@@ -1809,12 +1810,6 @@ fn dressed(point: &points::Point, cases: u32) {
 #[test]
 fn item_update() {
     dressed(&points::ITEM_UPDATE, 6);
-}
-
-#[test]
-fn device_update() {
-    dressed(&points::DEVICE_UPDATE, 6);
-    dressed_with(&points::DEVICE_UPDATE, 16, dress_device);
 }
 
 #[test]
@@ -4727,8 +4722,6 @@ fn walk_table_types() {
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 13, undressed, table, mxcsr);
         dressed_with_in(&points::VEHICLE_UPDATE, 11, dress_vehicle, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 11, dress_vehicle, table, mxcsr);
-        dressed_with_in(&points::DEVICE_UPDATE, 6, undressed, table, mxcsr);
-        dressed_with_in(&points::DEVICE_UPDATE, 16, dress_device, table, mxcsr);
         dressed_with_in(&points::OBJECT_TYPE_POSE, 13, dress_pose, table, mxcsr);
         dressed_with_in(&points::MACHINE_UPDATE, 6, undressed, table, mxcsr);
         dressed_with_in(&points::MACHINE_UPDATE, 16, dress_device, table, mxcsr);

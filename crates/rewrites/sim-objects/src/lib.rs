@@ -17,6 +17,7 @@ pub mod aim_assist;
 pub mod object_core;
 pub mod damage;
 pub mod defs;
+pub mod device;
 pub mod effects;
 pub mod events;
 pub mod functions;

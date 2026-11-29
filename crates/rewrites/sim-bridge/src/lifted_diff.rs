@@ -35,6 +35,17 @@ pub struct Stub {
     pub args: usize,
     pub pop: u32,
     pub eax: u32,
+    /// A word the callee writes (address, value), on both sides.
+    pub effect: Option<(u32, u32)>,
+    /// The callee reads only `dl`: the typed call's `edx` is compared on
+    /// its low byte.
+    pub edx_low: bool,
+}
+
+impl Stub {
+    pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
+        Stub { target, args, pop, eax, effect: None, edx_low: false }
+    }
 }
 
 /// One input.
@@ -96,6 +107,9 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
             cpu.eip = word(&mut ram, esp);
             cpu.gpr[4] = esp + 4 + stub.pop;
             cpu.gpr[0] = stub.eax;
+            if let Some((at, v)) = stub.effect {
+                assert!(ram.load(at, &v.to_le_bytes()), "{name}: {at:#x} is outside the image's RAM");
+            }
             continue;
         }
         step(&mut code, &mut cpu, &mut ram).unwrap_or_else(|e| panic!("{name}: the lifted body: {e}"));
@@ -112,12 +126,15 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
         g.put_u32(STACK + 4 + 4 * i as u32, *a);
     }
     let regs = Regs { esp: STACK, ..case.regs };
-    let run = testing::run(entry, g, regs, |c: &GuestCall, _| {
+    let run = testing::run(entry, g, regs, |c: &GuestCall, mem| {
         let stub = case
             .stubs
             .iter()
             .find(|s| s.target == c.target)
             .unwrap_or_else(|| panic!("{name}: the typed entry called {:#x}, which is no stub", c.target));
+        if let Some((at, v)) = stub.effect {
+            mem.write(at, &v.to_le_bytes()).unwrap_or_else(|e| panic!("{name}: effect at {at:#x}: {e:?}"));
+        }
         Regs { eax: stub.eax, ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
@@ -137,6 +154,8 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
             ("edi", t.edi, l.regs[7]),
         ] {
             if let Some(v) = set {
+                let low = what == "edx" && case.stubs.iter().any(|s| s.target == t.target && s.edx_low);
+                let (v, lifted) = if low { (v & 0xff, lifted & 0xff) } else { (v, lifted) };
                 assert_eq!(v, lifted, "{at}: {what}");
             }
         }

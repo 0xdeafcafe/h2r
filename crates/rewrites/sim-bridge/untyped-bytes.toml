@@ -10,6 +10,14 @@
 ObjectCore = 128
 # 0x110 - 2 (salt) - 21 named
 LightRecord = 249
+# 0x6c - 12 named (4 fields)
+AnimationBlock = 96
+# 0x20 - 30 named (8 fields)
+DeviceBody = 2
+# 0x5c - 49 named (13 fields)
+DeviceDefinition = 43
+# 0x8 - 6 named (2 fields)
+DeviceAnimation = 2
 # 0x21c - 2 (salt) - 88 named
 Player = 450
 # 0x130 - 18 named

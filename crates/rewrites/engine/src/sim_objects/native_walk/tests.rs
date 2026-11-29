@@ -33,7 +33,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::ITEM_UPDATE,
         &points::VEHICLE_UPDATE,
         &points::PROJECTILE_UPDATE,
-        &points::DEVICE_UPDATE,
         &points::MACHINE_UPDATE,
         &points::CRATE_UPDATE,
         &points::CREATURE_UPDATE,
@@ -76,6 +75,7 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::OBJECT_ROOT_VELOCITY,
         &points::LIGHTS_UPDATE,
         &points::SCENERY_UPDATE,
+        &points::DEVICE_UPDATE,
     ] {
         assert!(!TABLE.owns(other.base), "{} is the guest's", other.name);
     }
