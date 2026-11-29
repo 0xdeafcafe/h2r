@@ -25,7 +25,6 @@
 //!
 //! | Entity type | Gap |
 //! |---|---|
-//! | unit (9) | f11's gate: retail skips the parent id until the manager's row for it may be sent (`0x99640`); `Bodies` does not see the viewing machine's rows, so the id goes as soon as the parent has an entity |
 //! | every type | the shared record's region state (f8) and constraint state (f9) are sent as zeros, and the two bits after the vitalities (f6, f7) as 0 |
 //!
 //! Scenery, crates, machines, controls, light fixtures, sound scenery and
