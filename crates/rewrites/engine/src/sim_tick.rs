@@ -383,9 +383,15 @@ pub const SYSTEMS: &[System] = &[
     rust(0x001f_b510, "pool_walk_4f5724", EVERY, EVERY),
     // crate::tick_phases::sound_history.
     rust(0x0020_b660, "periodic_sound_walk", set(&[S::Game]), set(&[S::Sound])),
-    // The engine's update, a World row (crate::game_seam::rows): the lifted
-    // 0x15c150 is its one callee, its virtuals the guest's.
-    world(0x0015_c150, "game_engine", set(&[S::Players, S::Objects]), set(&[S::Game, S::Ext]), crate::game_seam::rows::ENGINE),
+    // The engine's update, a Port row (crate::game_shared): the shared steps in Rust over
+    // guest memory, the rules host's rules beside them; the engine object's virtuals and the
+    // steps no module owns yet are its guest calls.
+    rust(
+        0x0015_c150,
+        "game_engine",
+        set(&[S::Players, S::Objects, S::Game]),
+        set(&[S::Game, S::Ext, S::Players, S::Objects]),
+    ),
     // The post-game results, a World row (crate::game_seam::results): the
     // CRT time and the engine's standings are its callees.
     world(0x0019_5ed0, "stats_update", set(&[S::Players, S::Game]), set(&[S::Game]), crate::game_seam::rows::RESULTS),

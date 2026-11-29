@@ -15,7 +15,7 @@
 //!
 //! `[0x510ca1]` is `quiet`. The row 6 entry, `0x15c150`, is the engine's
 //! update, the lifted shared steps row 6 calls
-//! ([`super::rows::ENGINE_UPDATE`]); the game's rules are the rules host's,
+//! (the Port row in [`crate::game_shared`]); the game's rules are the rules host's,
 //! and the row stops by name on a retail engine index
 //! ([`SCRIPT_INDEX`]). [`import`] never faults: a part with no game
 //! behind it is left as it was and its inputs are none, so a row over it

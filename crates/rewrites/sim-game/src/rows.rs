@@ -242,19 +242,6 @@ pub fn post_plan(a: &mut Access<'_>) -> crate::rounds::Plan {
     with(a, |g| crate::rounds::plan(g))
 }
 
-/// Row 6 (`0x15c150`): the retail engine in play, as its engine index, or
-/// none. A game plays on the script index (`script`), whose engine object
-/// holds none of a retail engine's rules, or on no engine at all (the
-/// campaign: the table's entry is 0). Any other index with an engine
-/// behind it is a game the rules host never moved onto the script index,
-/// which the row names and stops on instead of running retail's rules.
-pub fn retail_engine(a: &mut Access<'_>, script: u32) -> Option<u32> {
-    with(a, |g| {
-        let env = g.inputs.engine?;
-        (env.engine != 0 && g.engine.index != script).then_some(g.engine.index)
-    })
-}
-
 /// Row 7 (`0x195ed0`): the results are shown and their inputs are there.
 pub fn results_shown(a: &mut Access<'_>) -> bool {
     with(a, |g| g.inputs.engine.is_some_and(|e| e.shown()) && g.inputs.results.is_some())
