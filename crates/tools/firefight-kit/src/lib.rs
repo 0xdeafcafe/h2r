@@ -38,7 +38,7 @@ pub use ship::{Dropship, ShipReport};
 pub use sky::{Fall, PodReport};
 pub use retail::RetailClass;
 pub use ground::{Ground, Labels, Problem, Receipt, Recipe};
-pub use transplant::{ClassCost, ClassSpec, Classes, Donor, copy_unit};
+pub use transplant::{ClassCost, ClassSpec, Classes, copy_unit};
 
 /// The kit's version: the `firefight` crate's, which session data names.
 pub const KIT_VERSION: u32 = firefight::KIT_VERSION;
@@ -594,13 +594,9 @@ fn assemble(
             ship::Pick::Have(_, name) => name.as_str(),
             ship::Pick::Copy(path) => path,
         };
-        // The tag in the base map, else in a donor's.
+        // The tag in the base map, else in the tag tree as a donor had it.
         let dims = ship::dims_in(&mut map, name)
-            .or_else(|| {
-                classes?.donors.iter().find_map(|d| {
-                    ship::dims_in(&mut Map::from_reader(Cursor::new(d.bytes)).ok()?, name)
-                })
-            })
+            .or_else(|| classes?.ship_dims(name))
             .unwrap_or(ship::Dims::default_for(*kind));
         let dims = match config.ship_hovers.and_then(|s| s.median(*kind)) {
             Some((hover, _)) => ship::Dims { hover, ..dims },

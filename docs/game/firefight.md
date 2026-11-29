@@ -703,7 +703,7 @@ that id, and each machine loads its own build.
 | Characters, stage 1 | `char` tags we author on bipeds and weapons the multiplayer map already has. With no parent, the Elite carries a row of every property block the engine reads unchecked (`ai/character.rs`, `PROPERTY_ROWS`: an empty movement block faulted at `0x1f911a` (`0x1f90f0`, reading the row `0x1e4a50` returns) on an actor's first update). Each row is the retail campaign Elite's (`objects\characters\elite\ai\elite`, walking its parents), read by tag path from the tag tree, the disc's extracted tags (`firefight_kit::EliteRows::from_tree`, over `tags::repo::TagRepo`; the built-in kits, `h2 firefight kit --tags`, host data `--tags`, Studio's ground, a Forge document's ground (`forge_build::ClassTable::tree`) and a `map` item's ground all read `<data>/tags` unless told another), with our tuning table's fields set over it and the campaign Elite's tag references null. A tree that is missing, one without the tag, or a row missing refuses the build by name; no campaign map is read for it. Every placement checks it again in the game (`guest::character_ready`, from `place_squad` and a ship's boarding): a palette row naming no character, or one whose character and parents have no row of `guest::UNCHECKED_ROWS` (the movement row), is refused by its row before the squad is written, whatever built the kit (a class tag the base already had is reused unchecked) | Elites only; no tag is copied from another map, only the Elite's rows |
 | Dropship | the Phantom by stage-2 transplant (the map's own Spirit on a Halo 1-built map), one parked `ff_ship_phantom` placement and, when a donor has it, a `ff_ship_pelican` one, a point set `ff_path_NN` for each drop zone with a clear column ("The dropship", below) | cut before any class when headroom is short |
 | Drop pods | Halo 2's `insertion_pod` by stage-2 transplant when the map lacks it, pools `ff_pod_00..03` (squads) and `ff_ppod_00..07` (players), a point set `ff_fall_NN` per drop zone and `ff_pfall_NN` per starting location with an open column ("Drop pods", below) | cut after the ship, before any class |
-| Characters, stage 2 | `firefight_kit::Classes` (`src/transplant.rs`): `tags::schema::transplant` of a donor's `char` tag and its closure, from the player's own campaign maps, with the sound gestalt merge (`h1_assets::sounds::transplant_from`); the retail class table (`src/retail.rs`) names the donors | each class costs tag headroom; the builder refuses a build that does not fit, naming every class's cost, or cuts classes from the end of the list |
+| Characters, stage 2 | `firefight_kit::Classes` (`src/transplant.rs`): `tags::repo::build::add_closure` of a donor map's `char` tag from the tag tree (`<data>/tags`), with the sound gestalt answered by `h1_assets::sounds::repo::RepoSounds`; the retail class table (`src/retail.rs`) names the donors | each class costs tag headroom; the builder refuses a build that does not fit, naming every class's cost, or cuts classes from the end of the list |
 
 Stage 1 runs against a map on the configured disc or extracted disc tree:
 
@@ -729,7 +729,7 @@ offers it.
 
 Stage 2 (`firefight_kit::build_package_with`, with the Elite's rows from
 the tag tree) takes a `Classes`: the
-donor maps (name and file bytes), the schema, and the class list, each a
+tag tree, the donors (retail map names the tree holds a manifest for), and the class list, each a
 donor's `char` tag path. The classes are copied after the Elite, so
 palette row 0 stays the Elite and row N+1 is class N of the list. A tag
 the base already has (same group and name) is reused, so a class costs
@@ -802,8 +802,7 @@ NAME=DONOR:CHAR_PATH`, where DONOR is a campaign map on the disc and
 CHAR_PATH the `char` tag's name in it; `--classes FILE` reads one such
 class per line (blank lines and `#` comments skipped). The order of the
 flags and lines is the keep order, `--cut` sets `cut_to_fit`, and the
-command prints each class's cost and what it cut. Donor maps are read
-from the disc at run time and the schema is `Schema::builtin()`; a class
+command prints each class's cost and what it cut. Donors are read from the tag tree (`<data>/tags`) as `TagRepo::for_map`; a donor or tag the tree lacks is a named error; a class
 name listed twice, or `--probe` with classes, is refused.
 `--retail-classes` puts the retail class table
 (`firefight_kit::retail::CLASSES`) before any other class: `grunt`,

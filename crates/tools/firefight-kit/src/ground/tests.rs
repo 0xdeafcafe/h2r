@@ -275,19 +275,11 @@ fn ground_over_headroom_is_refused_with_its_biggest_part() {
 }
 
 /// The invented donor's classes `names`, in that order, over `donor`.
-fn classes<'a>(
-    donor: &'a [u8],
-    schema: &'a tags::schema::Schema,
-    names: &[&str],
-    cut_to_fit: bool,
-) -> Classes<'a> {
+fn classes<'a>(tree: &'a std::path::Path, names: &[&str], cut_to_fit: bool) -> Classes<'a> {
     let all = testkit::donor_classes();
     Classes {
-        schema,
-        donors: vec![crate::Donor {
-            name: testkit::DONOR,
-            bytes: donor,
-        }],
+        tree,
+        donors: vec![testkit::DONOR],
         specs: names
             .iter()
             .map(|n| all.iter().find(|c| c.name == *n).unwrap().clone())
@@ -298,8 +290,8 @@ fn classes<'a>(
 
 #[test]
 fn ground_with_classes_equals_the_kits_stage_two_build() {
-    let (base, donor, schema) = (testkit::court(), testkit::donor(), testkit::donor_schema());
-    let with = classes(&donor, &schema, &["grunt", "jackal"], true);
+    let (base, tree) = (testkit::court(), testkit::Tree::donor());
+    let with = classes(tree.path(), &["grunt", "jackal"], true);
     let ground = build_with(&base, NAME, &Labels::default(), &recipe(), Some(&with)).unwrap();
     let kit = crate::build_with_classes(
         &base,
@@ -350,9 +342,9 @@ fn ground_with_classes_equals_the_kits_stage_two_build() {
 
 #[test]
 fn ground_cuts_classes_from_the_end_to_fit() {
-    let (donor, schema) = (testkit::donor(), testkit::donor_schema());
+    let tree = testkit::Tree::donor();
     let base = testkit::tight(&testkit::court(), 0x2000);
-    let with = classes(&donor, &schema, &["grunt", "jackal", "hunter"], true);
+    let with = classes(tree.path(), &["grunt", "jackal", "hunter"], true);
     let ground = build_with(&base, NAME, &Labels::default(), &recipe(), Some(&with)).unwrap();
     assert_eq!(ground.cut, ["hunter"]);
     assert_eq!(
@@ -360,7 +352,7 @@ fn ground_cuts_classes_from_the_end_to_fit() {
         ["grunt", "jackal"]
     );
     // Without the cut the same build is refused with each class's cost.
-    let strict = classes(&donor, &schema, &["grunt", "jackal", "hunter"], false);
+    let strict = classes(tree.path(), &["grunt", "jackal", "hunter"], false);
     let error = build_with(&base, NAME, &Labels::default(), &recipe(), Some(&strict))
         .expect_err("must refuse")
         .to_string();

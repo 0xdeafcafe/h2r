@@ -28,6 +28,7 @@ pub mod gestalt;
 pub mod h1;
 pub mod looping;
 pub mod merge;
+pub mod repo;
 mod mouth;
 
 pub use convert::{ConvertedSound, convert_sound, install_sounds};

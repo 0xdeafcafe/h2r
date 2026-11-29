@@ -407,7 +407,7 @@ its import layers over the tree:
 | Mode | Over the tree | What it needs from the tree |
 |---|---|---|
 | `fresh` | `closure` from the globals, the scenario and the kept roots, then `to_tag_set`; a lossy tag in the closure refuses it by name | the base's manifest (globals, cache type, `index_word_14`, low-detail hash), header and `strings.txt` |
-| `onto` | `onto_retail_adding` over the changed tags only, adding those the base lacks and every tag they reach that it lacks; one the base keeps pinned (BSP region, `scnr`, lossy, not movable) refuses it by name, and so does an added tag that is lossy or an alias | the base's skeleton and extent table, to reassemble the disc map |
+| `onto` | `onto_retail_adding` over the changed tags only (`tags::repo::build::add_closure` is the same add for a closure taken from another repository), adding those the base lacks and every tag they reach that it lacks; one the base keeps pinned (BSP region, `scnr`, lossy, not movable) refuses it by name, and so does an added tag that is lossy or an alias | the base's skeleton and extent table, to reassemble the disc map |
 
 An edit's `was` is a hash of the tag's canonical bytes
 (`tags::defs::canonical`), so a re-extraction that changes a tag

@@ -4,19 +4,11 @@ use crate::testkit::{self, DONOR, SHARED_WEAPON};
 use crate::{Config, Labels, Mode, build_package_with, build_with_classes};
 use h1campaign::ai::h2::ScenarioAi;
 
-fn classes<'a>(
-    donor: &'a [u8],
-    schema: &'a Schema,
-    names: &[&str],
-    cut_to_fit: bool,
-) -> Classes<'a> {
+fn classes<'a>(tree: &'a Path, names: &[&str], cut_to_fit: bool) -> Classes<'a> {
     let all = testkit::donor_classes();
     Classes {
-        schema,
-        donors: vec![Donor {
-            name: DONOR,
-            bytes: donor,
-        }],
+        tree,
+        donors: vec![DONOR],
         specs: names
             .iter()
             .map(|n| all.iter().find(|c| c.name == *n).unwrap().clone())
@@ -44,8 +36,8 @@ fn datum(bytes: &[u8], at: usize) -> TagId {
 
 #[test]
 fn a_transplanted_closure_resolves() {
-    let (base, donor, schema) = (testkit::court(), testkit::donor(), testkit::donor_schema());
-    let with = classes(&donor, &schema, &["grunt", "jackal"], false);
+    let (base, tree) = (testkit::court(), testkit::Tree::donor());
+    let with = classes(tree.path(), &["grunt", "jackal"], false);
     let built = build(&base, &with).unwrap();
     assert!(built.cut.is_empty());
     let mut map = Map::from_reader(Cursor::new(&built.bytes[..])).unwrap();
@@ -94,8 +86,8 @@ fn a_transplanted_closure_resolves() {
 fn a_class_carries_its_faction_through_the_kit() {
     // The Grunt is Covenant and the Jackal stands in for a Flood class
     // (`testkit::donor_classes`): each record squad is on its team.
-    let (base, donor, schema) = (testkit::court(), testkit::donor(), testkit::donor_schema());
-    let with = classes(&donor, &schema, &["grunt", "jackal"], false);
+    let (base, tree) = (testkit::court(), testkit::Tree::donor());
+    let with = classes(tree.path(), &["grunt", "jackal"], false);
     let built = build(&base, &with).unwrap();
     let mut map = Map::from_reader(Cursor::new(&built.bytes[..])).unwrap();
     let ai = ScenarioAi::read_map(&mut map).unwrap();
@@ -109,12 +101,12 @@ fn a_class_carries_its_faction_through_the_kit() {
 
 #[test]
 fn a_class_over_the_headroom_is_refused_with_its_cost() {
-    let (base, donor, schema) = (testkit::court(), testkit::donor(), testkit::donor_schema());
+    let (base, tree) = (testkit::court(), testkit::Tree::donor());
     let base = testkit::tight(&base, 0x2000);
     crate::build(&base, testkit::NAME, Mode::Kit, &Config::default()).expect("the kit alone fits");
-    let small = classes(&donor, &schema, &["grunt"], false);
+    let small = classes(tree.path(), &["grunt"], false);
     build(&base, &small).expect("a small class fits");
-    let with = classes(&donor, &schema, &["grunt", "hunter"], false);
+    let with = classes(tree.path(), &["grunt", "hunter"], false);
     let error = build(&base, &with).err().expect("must refuse").to_string();
     for part in [
         "exceeds tag headroom by ",
@@ -129,9 +121,9 @@ fn a_class_over_the_headroom_is_refused_with_its_cost() {
 
 #[test]
 fn the_cut_order_drops_the_last_class_first() {
-    let (base, donor, schema) = (testkit::court(), testkit::donor(), testkit::donor_schema());
+    let (base, tree) = (testkit::court(), testkit::Tree::donor());
     let base = testkit::tight(&base, 0x2000);
-    let with = classes(&donor, &schema, &["grunt", "jackal", "hunter"], true);
+    let with = classes(tree.path(), &["grunt", "jackal", "hunter"], true);
     let built = build(&base, &with).unwrap();
     assert_eq!(built.cut, ["hunter"]);
     assert_eq!(
@@ -147,7 +139,7 @@ fn the_cut_order_drops_the_last_class_first() {
     let ai = ScenarioAi::read_map(&mut map).unwrap();
     assert_eq!(ai.character_palette.len(), 3);
     // With room for all three, nothing is cut.
-    let roomy = classes(&donor, &schema, &["grunt", "jackal", "hunter"], true);
+    let roomy = classes(tree.path(), &["grunt", "jackal", "hunter"], true);
     let built = build(&testkit::court(), &roomy).unwrap();
     assert!(built.cut.is_empty());
     assert_eq!(built.classes.len(), 3);
@@ -155,30 +147,33 @@ fn the_cut_order_drops_the_last_class_first() {
 }
 
 #[test]
-fn a_class_the_schema_cannot_copy_is_refused_by_name() {
-    let (base, donor) = (testkit::court(), testkit::donor());
-    let none = Schema::default();
-    let with = classes(&donor, &none, &["grunt"], true);
+fn a_donor_or_a_tag_the_tree_lacks_is_refused_by_name() {
+    let (base, tree) = (testkit::court(), testkit::Tree::donor());
+    // A donor map the tree has no manifest for.
+    let mut with = classes(tree.path(), &["grunt"], true);
+    with.donors = vec!["nowhere"];
     let error = build(&base, &with).err().unwrap().to_string();
-    assert!(error.contains("class grunt"), "{error}");
-    assert!(error.contains("NoSchema"), "{error}");
+    assert!(error.contains("class grunt") && error.contains("donor nowhere"), "{error}");
     // Cutting only answers the headroom, not a refusal.
-    let schema = testkit::donor_schema();
-    let mut with = classes(&donor, &schema, &["grunt"], true);
+    let mut with = classes(tree.path(), &["grunt"], true);
     with.specs[0].path = r"donor\characters\missing".into();
     let error = build(&base, &with).err().unwrap().to_string();
     assert!(error.contains("has no char"), "{error}");
+    // A tree that is not a tag repository.
+    let nothing = std::env::temp_dir().join("ff-no-such-tree");
+    let with = classes(&nothing, &["grunt"], true);
+    let error = build(&base, &with).err().unwrap().to_string();
+    assert!(error.contains("class grunt") && error.contains("ff-no-such-tree"), "{error}");
 }
 
 #[test]
 fn two_machines_build_equal_ids() {
     let base = testkit::court();
-    let schema = testkit::donor_schema();
     let dir = std::env::temp_dir().join(format!("ff-classes-{}", std::process::id()));
     let id = |dir_name: &str, names: &[&str]| {
         // Each machine reads its own copy of the donor.
-        let donor = testkit::donor();
-        let with = classes(&donor, &schema, names, false);
+        let tree = testkit::Tree::donor();
+        let with = classes(tree.path(), names, false);
         build_package_with(
             &base,
             testkit::NAME,

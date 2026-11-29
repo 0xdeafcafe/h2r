@@ -385,6 +385,173 @@ pub fn from_repo(
     Ok((set, report, closure))
 }
 
+/// A map's own answer for the sounds a copied closure brings. A `snd!`
+/// is 20 bytes of indices into its map's sound gestalt (`ugh!`), so a tag
+/// copied between maps takes its gestalt rows with it, and only the one
+/// that holds the gestalt can say how.
+pub trait SoundAnswer {
+    /// The `snd!` `tag`, as `src` holds it (its indices are into the
+    /// gestalt of the map `src` was read for), placed in `set`: the rows it
+    /// names added to the set's gestalt, its raw resources copied, and the
+    /// tag's 20 bytes returned with the indices rewritten for the set.
+    fn place(
+        &mut self,
+        set: &mut TagSet,
+        src: &mut dyn TagSource,
+        tag: &LooseTag,
+    ) -> Result<Vec<u8>>;
+}
+
+/// What [`add_closure`] did.
+#[derive(Clone, Debug, Default)]
+pub struct Added {
+    /// The tags added, roots first and then breadth first. Tags the set
+    /// held already are not here.
+    pub keys: Vec<TagKey>,
+    /// Each root's tag in the set, in the order given: added, or the one
+    /// the set held.
+    pub roots: Vec<TagId>,
+    /// Local raw resources copied into the set, and their bytes.
+    pub raw: (usize, u64),
+    /// Of the tags added, the sounds the [`SoundAnswer`] placed.
+    pub sounds: usize,
+}
+
+/// `roots` and every tag they reach that `set` lacks, from `src`, added to
+/// `set` as new tags laid out as [`onto_retail_adding`] lays out its added
+/// ones. A tag the set holds (same group and path) is reused, and what it
+/// reaches is the set's own: the walk stops there. References between the
+/// added tags and the set's resolve by key.
+///
+/// A tag the set lacks and `src` does not hold, one held with losses, in a
+/// BSP region or as an alias is an error naming every one of them and the
+/// tag that names it; nothing is added then. A `snd!` is placed by `sounds`;
+/// with none it is an error naming the sound. An error part way through
+/// leaves `set` part written: the caller drops it.
+pub fn add_closure(
+    set: &mut TagSet,
+    src: &mut dyn TagSource,
+    roots: &[TagKey],
+    mut sounds: Option<&mut dyn SoundAnswer>,
+) -> Result<Added> {
+    const SND: FourCC = FourCC(*b"snd!");
+    let mut ids: HashMap<TagKey, TagId> = HashMap::new();
+    let mut found: Vec<LooseTag> = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    let mut refused: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<TagKey> = std::collections::HashSet::new();
+    let mut todo: std::collections::VecDeque<(TagKey, Option<TagKey>)> =
+        roots.iter().map(|k| (k.clone(), None)).collect();
+    while let Some((key, from)) = todo.pop_front() {
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        if let Some(id) = set.find(key.group, &key.path) {
+            ids.insert(key, id);
+            continue;
+        }
+        let Some(tag) = src.read(&key)? else {
+            missing.push(match &from {
+                Some(from) => format!("{key} (named by {from})"),
+                None => key.to_string(),
+            });
+            continue;
+        };
+        match &tag.body {
+            Body::Alias { .. } => {
+                refused.push(format!("{key}: an alias, which has no bytes of its own"));
+                continue;
+            }
+            Body::Tree(tr) if !tr.losses.is_empty() || tr.region == Region::Bsp => {
+                refused.push(format!(
+                    "{key}: not held exactly ({})",
+                    tr.losses.join("; ")
+                ));
+                continue;
+            }
+            Body::Tree(_) => {}
+        }
+        for r in tag.references() {
+            if !seen.contains(&r) {
+                todo.push_back((r, Some(key.clone())));
+            }
+        }
+        found.push(tag);
+    }
+    if !missing.is_empty() || !refused.is_empty() {
+        let mut why = Vec::new();
+        if !missing.is_empty() {
+            why.push(format!(
+                "{} tags the repository does not hold: {}",
+                missing.len(),
+                missing.join(", ")
+            ));
+        }
+        why.extend(refused);
+        return Err(Error::Invalid(why.join("; ")));
+    }
+    let groups = src.groups();
+    for t in &found {
+        let k = &t.key;
+        if !set.groups.iter().any(|g| g.class == k.group) {
+            match groups.iter().find(|g| g.class == k.group) {
+                Some(g) => set.add_group(g.class, g.parent, g.grandparent),
+                None => set.add_group(k.group, None, None),
+            }
+        }
+        let id = set.add_tag(k.group, &k.path, TagPayload::Empty)?;
+        ids.insert(k.clone(), id);
+    }
+    let mut payloads = Vec::new();
+    let mut heard = Vec::new();
+    let raw = {
+        let mut cx = Ctx {
+            ids: &ids,
+            set: &mut *set,
+            src: &mut *src,
+            raw_ids: HashMap::new(),
+            sections: HashMap::new(),
+            report: BuildReport::default(),
+            in_prefix: HashMap::new(),
+        };
+        for t in &found {
+            let Body::Tree(tree) = &t.body else {
+                unreachable!("aliases are refused above")
+            };
+            if t.key.group == SND {
+                heard.push(t);
+                continue;
+            }
+            let l = lay(&t.key, tree)?;
+            payloads.push((ids[&t.key], TagPayload::Built(cx.root(&t.key, &l)?)));
+        }
+        cx.report.raw
+    };
+    let sound_count = heard.len();
+    for t in heard {
+        let answer = sounds.as_mut().ok_or_else(|| {
+            Error::Invalid(format!(
+                "{}: a sound needs the sound gestalt of its map, and none was given",
+                t.key
+            ))
+        })?;
+        let bytes = answer.place(set, src, t)?;
+        payloads.push((
+            ids[&t.key],
+            TagPayload::Built(Block::new(bytes).aligned(4)),
+        ));
+    }
+    for (id, payload) in payloads {
+        set.tag_mut(id).expect("added above").payload = payload;
+    }
+    Ok(Added {
+        keys: found.iter().map(|t| t.key.clone()).collect(),
+        roots: roots.iter().map(|k| ids[k]).collect(),
+        raw,
+        sounds: sound_count,
+    })
+}
+
 /// What [`onto_retail`] did.
 #[derive(Clone, Debug, Default)]
 pub struct OntoReport {

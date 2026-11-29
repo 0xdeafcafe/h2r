@@ -4,8 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use vfs::Backend;
-use firefight_kit::{ClassSpec, Classes, Config, Donor, Dropship, Faction, Mode, Team};
-use tags::schema::Schema;
+use firefight_kit::{ClassSpec, Classes, Config, Dropship, Faction, Mode, Team};
 use scenario_edit::{MapSource, recipe};
 
 const USAGE: &str =
@@ -26,19 +25,21 @@ const USAGE: &str =
     and the build's cost table.
   --tags is the tag tree the disc's tags were extracted to (default
     <data>/tags, `h2 tags extract`): the Elite's behaviour rows are the
-    campaign Elite's tag there, `objects\\characters\\elite\\ai\\elite`. A
-    tree without it refuses the build by name.
+    campaign Elite's tag there, `objects\\characters\\elite\\ai\\elite`, and
+    the classes, the ships and the drop pod are tags there too, read as the
+    donor map had them. A tree without a tag, or a donor map it has not
+    extracted, refuses the build by name.
   --probe builds the firefight-probe test map with one squad of two Elites.
   --replace updates an existing package of the same name.
-  --class copies a character class from a campaign map on the disc: DONOR is
-    the disc map's name (e.g. 01b_spacestation), CHAR_PATH the `char` tag's
-    name in it. The list is in keep order (the first is the last cut); the
+  --class copies a character class from the tag tree: DONOR is the campaign
+    map (extracted in the tree) whose tags it is read as (e.g.
+    01b_spacestation), CHAR_PATH the `char` tag's path. The list is in keep order (the first is the last cut); the
     palette follows it after the Elite. --classes reads one such class per
     line from FILE (blank lines and # comments are skipped).
   --retail-classes puts the retail class table first: the Grunt, Jackal,
-    Drone, Brute and Hunter, each copied from a campaign map on your disc.
+    Drone, Brute and Hunter, each copied from a campaign map in the tag tree.
   --dropship picks the ship squads can arrive by (default auto): the Phantom
-    copied from Outskirts (03a_oldmombasa) on your disc, or on a map built
+    copied from Outskirts (03a_oldmombasa) in the tag tree, or on a map built
     from Halo 1's campaign its Covenant dropship; none leaves it out. The
     ship is cut before any class when the map is short of tag headroom.
   A map short of tag headroom merges its sectors, then keeps six drops,
@@ -164,24 +165,36 @@ fn plan(wanted: &[Wanted]) -> Result<(Vec<String>, Vec<ClassSpec>)> {
     Ok((donors, specs))
 }
 
-/// The class list over donors already read, `names` and `bytes` in step.
+/// The class list over the tag tree at `tree`, `names` the donor maps
+/// (`h2 tags extract`'s manifests) the tags are read as.
 fn classes_from<'a>(
-    schema: &'a Schema,
+    tree: &'a std::path::Path,
     names: &'a [String],
-    bytes: &'a [Vec<u8>],
     specs: Vec<ClassSpec>,
     cut_to_fit: bool,
 ) -> Classes<'a> {
     Classes {
-        schema,
-        donors: names
-            .iter()
-            .zip(bytes)
-            .map(|(name, bytes)| Donor { name, bytes })
-            .collect(),
+        tree,
+        donors: names.iter().map(String::as_str).collect(),
         specs,
         cut_to_fit,
     }
+}
+
+/// The tag tree: `--tags`, else `<data>/tags`.
+fn tag_tree(tags: Option<&std::path::Path>, data: Option<&std::path::Path>) -> PathBuf {
+    match tags {
+        Some(tags) => tags.to_path_buf(),
+        None => data
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(content::store::default_data_root)
+            .join("tags"),
+    }
+}
+
+/// Whether the tree at `tree` has a manifest for the retail map `donor`.
+fn extracted(tree: &std::path::Path, donor: &str) -> bool {
+    tags::repo::TagRepo::open(tree).is_ok_and(|repo| repo.has_manifest(donor))
 }
 
 /// The campaign Elite's behaviour rows, from the tag tree: `--tags`, else
@@ -190,14 +203,7 @@ fn elite_rows(
     tags: Option<&std::path::Path>,
     data: Option<&std::path::Path>,
 ) -> Result<firefight_kit::EliteRows> {
-    let tree = match tags {
-        Some(tags) => tags.to_path_buf(),
-        None => data
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_else(content::store::default_data_root)
-            .join("tags"),
-    };
-    firefight_kit::EliteRows::from_tree(&tree).map_err(anyhow::Error::msg)
+    firefight_kit::EliteRows::from_tree(&tag_tree(tags, data)).map_err(anyhow::Error::msg)
 }
 
 fn read_disc_map(disc: &std::path::Path, name: &str) -> Result<Vec<u8>> {
@@ -322,23 +328,20 @@ pub fn run(words: Vec<String>) -> Result<()> {
     if args.probe && (!args.classes.is_empty() || args.retail || args.cut) {
         bail!("--probe takes no classes");
     }
+    // The classes, ships and pods are tags of the tag tree; a donor is a
+    // campaign map whose tags it has extracted.
+    let tree = tag_tree(args.tags.as_deref(), args.data.as_deref());
     let mut wanted = Vec::new();
     if args.retail {
-        let mut files = vfs::open_disc(&disc)
-            .with_context(|| format!("opening the disc {}", disc.display()))?;
-        wanted = retail_wanted(|donor| files.host_file(&format!("maps\\{donor}.map")).is_some())?;
+        wanted = retail_wanted(|donor| extracted(&tree, donor))?;
     }
     wanted.extend(args.classes);
     let (mut donor_names, specs) = plan(&wanted)?;
-    // The ships come from campaign maps, when the disc has them and no
+    // The ships come from campaign maps, when the tree has them and no
     // class already named them.
     if !args.probe && matches!(args.config.dropship, Dropship::Auto | Dropship::Phantom) {
-        let mut files = vfs::open_disc(&disc)
-            .with_context(|| format!("opening the disc {}", disc.display()))?;
         for donor in SHIP_DONORS {
-            if !donor_names.iter().any(|d| d == donor)
-                && files.host_file(&format!("maps\\{donor}.map")).is_some()
-            {
+            if !donor_names.iter().any(|d| d == donor) && extracted(&tree, donor) {
                 donor_names.push(donor.to_owned());
             }
         }
@@ -355,12 +358,8 @@ pub fn run(words: Vec<String>) -> Result<()> {
         // The tool builds once: the survey lives as long as the process.
         args.config.ship_hovers = Some(Box::leak(Box::new(survey)));
     }
-    let donor_bytes = donor_names
-        .iter()
-        .map(|name| read_disc_map(&disc, name))
-        .collect::<Result<Vec<_>>>()?;
     let classes = (!specs.is_empty() || !donor_names.is_empty())
-        .then(|| classes_from(Schema::builtin(), &donor_names, &donor_bytes, specs, args.cut));
+        .then(|| classes_from(&tree, &donor_names, specs, args.cut));
     let elite = elite_rows(args.tags.as_deref(), args.data.as_deref())?;
     let data = args.data.unwrap_or_else(content::store::default_data_root);
     let maps = content::store::maps_dir(&data);
@@ -560,15 +559,16 @@ mod tests {
     }
 
     #[test]
-    fn the_class_list_keeps_donor_bytes_and_order() {
+    fn the_class_list_keeps_donor_names_and_order() {
         let list = parse_table("g=a:x\nj=b:y\n").unwrap();
         let (names, specs) = plan(&list).unwrap();
-        let bytes = vec![vec![1u8], vec![2, 2]];
-        let schema = Schema::builtin();
-        let with = classes_from(schema, &names, &bytes, specs, true);
+        let tree = std::path::Path::new("own-tags");
+        let with = classes_from(tree, &names, specs, true);
         assert!(with.cut_to_fit);
-        assert_eq!(with.donors[1].name, "b");
-        assert_eq!(with.donors[1].bytes, &[2, 2]);
+        assert_eq!(with.tree, tree);
+        assert_eq!(with.donors, ["a", "b"]);
         assert_eq!(with.specs[1].name, "j");
+        // A tree with no manifest for a donor does not have it extracted.
+        assert!(!extracted(std::path::Path::new("/no/such/tags"), "a"));
     }
 }

@@ -98,6 +98,49 @@ pub(crate) fn dims_in<R: Read + Seek>(map: &mut Map<R>, path: &str) -> Option<Di
     (radius > 0.0 && seats > 0).then_some(Dims { radius, seats, hover, from_tag: true })
 }
 
+/// [`dims_in`] over the tag repository: the `vehi` tag `path`, and the
+/// `hlmt` and `mode` tags it names, read from `src`. Their layout-dependent
+/// fields are loose (a block's elements are child nodes, a reference is a
+/// key), so the same fields are found by offset in the root node's bytes
+/// and its fields.
+pub(crate) fn dims_in_tree(src: &mut dyn tags::repo::TagSource, path: &str) -> Option<Dims> {
+    use tags::repo::{Node, TagKey, Value};
+    let f32_at = |bytes: &[u8], at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let reference = |node: &Node, at: usize| {
+        node.fields.iter().find_map(|(o, v)| match v {
+            Value::Ref(k) if *o as usize == at => Some(k.clone()),
+            _ => None,
+        })
+    };
+    let mut root = |key: &TagKey, size: usize| -> Option<Node> {
+        let tag = src.read(key).ok()??;
+        let node = tag.tree()?.nodes.first()?.clone();
+        (node.bytes.len() >= size).then_some(node)
+    };
+    let vehi = root(&TagKey::new(VEHI, path), VEHI_SIZE)?;
+    let seats = u32::from_le_bytes(vehi.bytes[VEHI_SEATS..VEHI_SEATS + 4].try_into().unwrap()) as usize;
+    let radius = f32_at(&vehi.bytes, OBJE_BOUNDING_RADIUS);
+    // The root sits this high over the floor when the hull's underside
+    // (the render model's lowest position) just touches it.
+    let hlmt = root(&reference(&vehi, OBJE_MODEL + 4)?, HLMT_RENDER_MODEL + 8)?;
+    let mode_key = reference(&hlmt, HLMT_RENDER_MODEL + 4)?;
+    let mode_tag = {
+        let tag = src.read(&mode_key).ok()??;
+        tag.tree()?.clone()
+    };
+    let mode = mode_tag.nodes.first()?;
+    if mode.bytes.len() < MODE_COMPRESSION + 8 {
+        return None;
+    }
+    let bounds = match mode.fields.iter().find(|(o, _)| *o as usize == MODE_COMPRESSION) {
+        Some((_, Value::Block(c))) => mode_tag.nodes.get(*c as usize)?,
+        _ => return None,
+    };
+    let first = bounds.bytes.get(..MODE_COMPRESSION_STRIDE)?;
+    let hover = (-f32_at(first, 0x10)).max(0.0);
+    (radius > 0.0 && seats > 0).then_some(Dims { radius, seats, hover, from_tag: true })
+}
+
 /// The point of a path a kind hovers at: `hover_<kind>`.
 pub fn hover_name(kind: ShipKind) -> String {
     format!("hover_{}", kind.name())
