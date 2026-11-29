@@ -559,21 +559,20 @@ pub fn callback(j: &mut Journal, fpu: Fpu, a: &Args, esp: u32) -> Result<u32, Fa
     let mut index = u32::MAX;
     if word(j, component.wrapping_add(4))? & 1 != 0 {
         // `0x001d0400`: thirteen arguments, `a0` the component.
-        let args = [
+        let args = object_contacts::AddArgs {
             component,
-            a.id,
-            a.scale,
-            key,
-            ear,
-            second_object,
-            flag_byte,
-            a.self_entity,
-            a.other_entity,
-            s.first,
-            s.second,
-            u32::from(s.ids[0]),
-            u32::from(s.ids[1]),
-        ];
+            field_0: a.id,
+            handle: key,
+            field_c: ear,
+            alt_body: second_object,
+            flags: flag_byte,
+            props_a: a.self_entity,
+            props_b: a.other_entity,
+            f3c: s.first,
+            f40: s.second,
+            half_10: u32::from(s.ids[0]),
+            half_12: u32::from(s.ids[1]),
+        };
         index = object_contacts::add_contact(j, fpu, &args)?;
     }
     if index == u32::MAX {
@@ -581,7 +580,7 @@ pub fn callback(j: &mut Journal, fpu: Fpu, a: &Args, esp: u32) -> Result<u32, Fa
     }
     let entry = word(j, component.wrapping_add(0x88))?.wrapping_add(index.wrapping_mul(0x48));
     let response = property(j, a.self_entity, 0x2002)?;
-    contact_effects::apply_response(j, fpu, entry, a.manager, [1, a.side, l10, response])?;
+    contact_effects::contact_response(j, fpu, &mut super::calls::Manager, entry, a.manager, 1, a.side as u8, l10, response)?;
     // The activity record on the frame (`0x002055f0`), then its holders.
     let record = frame.wrapping_add(0x38);
     fill_record(j, record, entry, [l10, l34, u32::from(s.ids[0]), handle, l30, u32::from(s.ids[1])])?;
@@ -593,12 +592,12 @@ pub fn callback(j: &mut Journal, fpu: Fpu, a: &Args, esp: u32) -> Result<u32, Fa
         if !activity_hold::both_flagged(j, fpu, l10, handle)? {
             return Ok(index);
         }
-        let distance = activity_pool::nearest_distance(j, fpu, 1)?;
-        if !activity_pool::admit(j, fpu, l34, component, distance)? {
+        let distance = activity_pool::nearest_player_distance(j, fpu, record.wrapping_add(0x1c), 1)?;
+        if !activity_pool::make_room(j, fpu, l34, component, distance)? {
             return Ok(index);
         }
-        activity = activity_pool::create(j, fpu, record, 1)?;
-        contact_effects::attach(j, fpu, component, activity)?;
+        activity = activity_pool::create_entry(j, fpu, record, 1)?;
+        contact_effects::append_handle(j, component, activity)?;
         if activity == u32::MAX {
             return Ok(index);
         }

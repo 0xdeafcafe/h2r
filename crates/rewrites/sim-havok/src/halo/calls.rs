@@ -104,3 +104,34 @@ impl PointCalls for Halo {
         removal::remove(j, self.fpu, manager, id, esp).map(|_| ()).map_err(point_decline)
     }
 }
+
+/// The contact manager as the response's object: `vt[+0x14]` `0x00318f30`
+/// the property of an ID (`+0xa0` the properties, `0x1c` bytes each, by
+/// the ID map `+0x30`) and `vt[+0x18]` `0x00318f10` its point (`+0x44`,
+/// `0x20` bytes each).
+pub struct Manager;
+
+const MANAGER_PROPERTY: u32 = 0x0031_8f30;
+const MANAGER_POINT: u32 = 0x0031_8f10;
+
+fn by_id(j: &mut Journal, object: u32, slot: u32, target: u32, base: u32, bytes: u32, index: u32) -> Result<u32, Fallback> {
+    let vt = word(j, object)?;
+    let found = word(j, vt.wrapping_add(slot))?;
+    if found != target {
+        return Err(Fallback::Virtual(found));
+    }
+    let map = word(j, object.wrapping_add(0x30))?;
+    let slot = super::byte(j, map.wrapping_add(index & 0xffff))? as u32;
+    let array = word(j, object.wrapping_add(base))?;
+    Ok(slot.wrapping_mul(bytes).wrapping_add(array))
+}
+
+impl super::contact_effects::ObjectCalls for Manager {
+    fn record(&mut self, j: &mut Journal, object: u32, index: u32) -> Result<u32, Fallback> {
+        by_id(j, object, 0x18, MANAGER_POINT, 0x44, 0x20, index)
+    }
+
+    fn depth(&mut self, j: &mut Journal, object: u32, index: u32) -> Result<u32, Fallback> {
+        by_id(j, object, 0x14, MANAGER_PROPERTY, 0xa0, 0x1c, index)
+    }
+}
