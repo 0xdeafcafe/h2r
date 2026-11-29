@@ -154,7 +154,7 @@ fn flat_bins(mix: FlatMix, channels: u16) -> Vec<(u32, i32)> {
         pair([mix.side_bins[0], mix.side_bins[1]], dry);
     }
     let send = if mix.speakers || mix.surround { 10 } else { mix.side_bins[2] };
-    let room = room + if mix.surround { 0.0 } else if stereo && !mix.speakers { panner(0x18) } else if mix.speakers { trim } else { 0.0 };
+    let room = room + if stereo && !mix.speakers && !mix.surround { panner(0x18) } else { 0.0 };
     for _ in 0..channels.min(2) {
         bins.push((send, millibels(room)));
     }
@@ -412,7 +412,6 @@ impl<C: Clips> MixerHost<C> {
         handle: u32,
         info: (u32, Option<(u32, u8)>),
         key: ClipKey,
-        base_db: f32,
         pitch: f32,
         distance: [f32; 2],
         submix_distance: bool,
@@ -426,7 +425,7 @@ impl<C: Clips> MixerHost<C> {
             return;
         }
         let selection = (key.range as u8 as i8, key.permutation as u8 as i8);
-        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: Some(base_db), flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None };
+        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None };
         if track {
             let chunks = match self.clips.stream(key) {
                 Ok(c) => c,
@@ -762,11 +761,10 @@ impl<C: Clips> MixerHost<C> {
 impl<C: Clips> TableHost for MixerHost<C> {
     fn event(&mut self, event: &TableEvent) {
         match *event {
-            TableEvent::Started { handle, tag, selection, gain, pitch, source, level, distance, submix_distance, track, follows, tick, .. } => {
+            TableEvent::Started { handle, tag, selection, pitch, source, distance, submix_distance, track, follows, tick, .. } => {
                 let key = clip_key(tag, selection.range, selection.permutation);
-                let base = level + gain;
                 let info = (tag.0, track.map(|(l, i)| (l.raw(), i)));
-                self.start(handle.raw(), info, key, base, pitch, distance, submix_distance, source, track.is_some(), follows.map(|f| f.raw()), tick);
+                self.start(handle.raw(), info, key, pitch, distance, submix_distance, source, track.is_some(), follows.map(|f| f.raw()), tick);
             }
             TableEvent::Stopped { handle, fade_ticks, tick } => {
                 if let Some(v) = self.voices.get_mut(&handle.raw()) {

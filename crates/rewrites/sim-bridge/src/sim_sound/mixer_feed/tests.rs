@@ -107,6 +107,17 @@ fn started(h: Handle, selection: (i8, i8), tick: u32) -> TableEvent {
     }
 }
 
+/// Synthetic clips have no guest sound class or panner. Publish their
+/// fixture level directly so tests can exercise the rest of the feed.
+fn fixture_event(h: &mut MixerHost<Fake>, event: &TableEvent) {
+    h.event(event);
+    if let TableEvent::Started { handle, level, gain, .. } = *event {
+        if let Some(voice) = h.voices.get_mut(&handle.raw()) {
+            voice.base_db = Some(level + gain);
+        }
+    }
+}
+
 fn on_track(e: TableEvent, follows: Option<Handle>) -> TableEvent {
     match e {
         TableEvent::Started { handle: h, tag, selection, gain, pitch, source, detail, level, distance, submix_distance, tick, .. } => TableEvent::Started {
@@ -147,7 +158,7 @@ fn a_start_plays_the_drawn_permutation() {
     if let TableEvent::Started { gain, level, pitch, .. } = &mut e {
         (*gain, *level, *pitch) = (-4.0, -2.0, 1200.0);
     }
-    h.event(&e);
+    fixture_event(&mut h, &e);
     h.frame(&scene(0));
     assert_eq!(*fake.asked.lock().unwrap(), [key], "the selection the table drew, nothing else");
     let v = h.voice(handle(1)).unwrap();
@@ -162,6 +173,8 @@ fn current_channel_gain_replaces_the_admission_level() {
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
     let handle = handle(1);
     h.event(&started(handle, (0, 0), 0));
+    h.frame(&scene(0));
+    assert_eq!(h.voice(handle).unwrap().volume_mb, audio::dsound::VOLUME_MIN_MB);
     let mut frame = scene(0);
     let mut panner_gains = [0.0; 12];
     panner_gains[4] = -6.0206; // Mono dry trim, panner +0x14.
@@ -179,6 +192,9 @@ fn current_channel_gain_replaces_the_admission_level() {
     };
     // -2 common plus -6.0206 dry, and -2 common plus -4 room minus 3 stereo.
     assert_eq!(flat_bins(flat, 2), [(23, -802), (24, -802), (25, -900), (25, -900)]);
+    // In the speaker path the dry trim still applies, and the room pair is
+    // just the channel's -2 common and -4 class room gain.
+    assert_eq!(flat_bins(FlatMix { speakers: true, ..flat }, 2), [(0, -802), (1, -802), (10, -600), (10, -600)]);
     let mix = sim_sound::feed::ChannelMix { db: -7.125, flat, distance: [1.0, 100.0] };
     frame.gains.push((handle, Some(mix)));
     h.frame(&frame);
@@ -195,7 +211,7 @@ fn current_channel_gain_replaces_the_admission_level() {
 fn a_stop_ramps_the_buffer_down_over_the_fade() {
     let (mut h, fake, mixer) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     h.event(&TableEvent::Stopped { handle: handle(1), fade_ticks: 6, tick: 0 });
     h.frame(&scene(0));
     assert_eq!(h.voice(handle(1)).unwrap().volume_mb, 0);
@@ -211,7 +227,7 @@ fn a_stop_ramps_the_buffer_down_over_the_fade() {
 fn a_played_out_buffer_finishes_then_is_swept() {
     let (mut h, fake, mixer) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(100)));
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     h.frame(&scene(0));
     h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::PlayedOut, tick: 3 });
     h.frame(&scene(3));
@@ -226,7 +242,7 @@ fn a_culled_voice_changes_no_sim_state() {
     let (mut h, fake, mixer) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(100)));
     for n in 0..=MAX_VOICES as u32 {
-        h.event(&started(handle(n), (0, 0), 0));
+        fixture_event(&mut h, &started(handle(n), (0, 0), 0));
     }
     let culled = handle(MAX_VOICES as u32);
     // Its stop and end come all the same, and touch nothing.
@@ -243,7 +259,7 @@ fn a_late_clip_starts_at_the_elapsed_offset() {
     let (mut h, fake, _) = host();
     let key = clip_key(TAG, 0, 0);
     fake.set(key, Answer::Pending);
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     h.frame(&scene(0));
     assert!(h.voice(handle(1)).unwrap().waiting);
     fake.set(key, Answer::Ready(clip(1000)));
@@ -259,7 +275,7 @@ fn a_clip_that_ended_while_decoding_is_dropped_and_counted() {
     let (mut h, fake, mixer) = host();
     let key = clip_key(TAG, 0, 0);
     fake.set(key, Answer::Pending);
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     h.frame(&scene(7));
     assert!(h.voice(handle(1)).is_some(), "233 ms: still waiting");
     fake.set(key, Answer::Ready(clip(100)));
@@ -274,7 +290,7 @@ fn a_long_pending_clip_plays_from_its_stream_cut_to_the_offset() {
     let (mut h, fake, _) = host();
     let key = clip_key(TAG, 0, 0);
     fake.set(key, Answer::Pending);
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     h.frame(&scene(7));
     assert!(h.voice(handle(1)).unwrap().waiting, "233 ms: still in time");
     // The decode is still going at 267 ms, and the stream can serve it.
@@ -294,7 +310,7 @@ fn a_refused_clip_is_counted_and_nothing_else_plays() {
     let (mut h, fake, mixer) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Refused);
     fake.set(clip_key(TAG, 0, 1), Answer::Ready(clip(100)));
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     h.frame(&scene(0));
     assert_eq!(h.feed_counters().clip_refused, 1);
     assert_eq!((h.held(), lock(&mixer).buffer_count()), (0, 0));
@@ -329,7 +345,7 @@ fn the_distance_ramp_runs_once_on_the_selected_stage() {
             source.0[0] = 2 << 24;
             source.0[3] = 6.0_f32.to_bits();
         }
-        h.event(&event);
+        fixture_event(&mut h, &event);
         h.frame(&scene(0));
         let bus = h.voices[&handle.raw()].bus.unwrap();
         let mixer = lock(&mixer);
@@ -351,7 +367,7 @@ fn a_moving_source_follows_its_marker() {
         s.0[3] = x.to_bits();
         s
     };
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     let ear = Ear { position: [0.0; 3], forward: [1.0, 0.0, 0.0], left: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0] };
     let mut s = Scene { gains: Vec::new(), tick: 0, ear: Some(ear), sources: vec![(handle(1), at(5.0))] };
     h.frame(&s);
@@ -374,8 +390,8 @@ fn a_world_sound_with_no_listener_is_silent_and_a_flat_one_is_not() {
         s.0[0] = space << 24;
         s
     };
-    h.event(&started(handle(1), (0, 0), 0));
-    h.event(&started(handle(2), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(2), (0, 0), 0));
     let s = Scene { gains: Vec::new(), tick: 0, ear: None, sources: vec![(handle(1), space(1)), (handle(2), space(0))] };
     h.frame(&s);
     let (world, flat) = (h.voice(handle(1)).unwrap(), h.voice(handle(2)).unwrap());
@@ -409,7 +425,7 @@ fn a_position_is_given_in_the_mixers_listener_axes() {
     let (mut h, fake, mixer) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
     face_x(&mixer);
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     // 5 ahead and 2 to the right.
     h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(2.0, 0.0, 5.0))] });
     let p = h.voice(handle(1)).unwrap().position.unwrap();
@@ -424,8 +440,8 @@ fn a_position_is_given_in_the_mixers_listener_axes() {
 fn a_positioned_sound_plays_through_its_own_3d_submix_and_a_flat_one_does_not() {
     let (mut h, fake, mixer) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
-    h.event(&started(handle(1), (0, 0), 0));
-    h.event(&started(handle(2), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(2), (0, 0), 0));
     let s = Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0)), (handle(2), SourceParams::default())] };
     h.frame(&s);
     let voices = h.voices();
@@ -450,7 +466,7 @@ fn a_positioned_sound_takes_an_object_slot_and_leaves_the_bed() {
     let (mut h, fake, mixer) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
     lock(&mixer).set_object_slots(2);
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
     let width = lock(&mixer).frame_width();
     let mut out = vec![9.0f32; 480 * width];
@@ -470,7 +486,7 @@ fn a_stereo_clip_sends_both_channels_to_the_submix_at_half() {
     let (mut h, fake, mixer) = host();
     let stereo = Arc::new(Clip { rate: RATE, channels: 2, pcm: vec![1000i16; (RATE / 5) as usize].into() });
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(stereo));
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
     let id = h.voices()[0].voice.unwrap();
     let rows = lock(&mixer).voice_levels();
@@ -485,8 +501,8 @@ fn a_submix_goes_with_its_sound() {
     let (mut h, fake, mixer) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(100)));
     fake.set(clip_key(TAG, 0, 1), Answer::Ready(clip(1000)));
-    h.event(&started(handle(1), (0, 0), 0));
-    h.event(&started(handle(2), (0, 1), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(2), (0, 1), 0));
     let sources = vec![(handle(1), world_at(0.0, 0.0, 5.0)), (handle(2), world_at(1.0, 0.0, 5.0))];
     h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: sources.clone() });
     assert_eq!(lock(&mixer).mix_in_count(), 2);
@@ -499,7 +515,7 @@ fn a_submix_goes_with_its_sound() {
     h.frame(&Scene { gains: Vec::new(), tick: 9, ear: Some(EAR), sources });
     assert_eq!((h.held(), lock(&mixer).buffer_count(), lock(&mixer).mix_in_count()), (0, 0, 0));
     // A clear takes the submixes too.
-    h.event(&started(handle(3), (0, 1), 9));
+    fixture_event(&mut h, &started(handle(3), (0, 1), 9));
     h.frame(&Scene { gains: Vec::new(), tick: 9, ear: Some(EAR), sources: vec![(handle(3), world_at(0.0, 0.0, 5.0))] });
     assert_eq!(lock(&mixer).mix_in_count(), 1);
     h.clear();
@@ -511,7 +527,7 @@ fn a_track_streams_submix_lives_and_goes_with_the_stream() {
     let (mut h, fake, mixer) = host();
     let run = vec![500i16; (RATE / 10) as usize];
     fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run; 3]));
-    h.event(&on_track(started(handle(1), (0, 0), 0), None));
+    fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
     h.frame(&Scene { gains: Vec::new(), tick: 0, ear: Some(EAR), sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
     assert_eq!((lock(&mixer).stream_count(), lock(&mixer).mix_in_count()), (1, 1));
     assert!(h.voices()[0].bus.is_some());
@@ -525,7 +541,7 @@ fn a_music_track_streams_from_chunks() {
     // Ten runs of 100 ms.
     let run = vec![500i16; (RATE / 10) as usize];
     fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run; 10]));
-    h.event(&on_track(started(handle(1), (0, 0), 0), None));
+    fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
     h.frame(&scene(0));
     assert!(h.voice(handle(1)).unwrap().streamed);
     assert_eq!(lock(&mixer).buffer_count(), 0);
@@ -546,18 +562,18 @@ fn a_following_segment_queues_on_its_predecessors_stream() {
     fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run.clone(); 2]));
     fake.set(clip_key(TAG, 0, 1), Answer::Chunks(vec![run.clone(); 2]));
     fake.set(clip_key(TAG, 0, 2), Answer::Chunks(vec![run; 2]));
-    h.event(&on_track(started(handle(1), (0, 0), 0), None));
+    fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
     h.frame(&scene(0));
     render(&mixer, 180);
     // The table's order on the seam tick: the next segment, then the end.
-    h.event(&on_track(started(handle(2), (0, 1), 6), Some(handle(1))));
+    fixture_event(&mut h, &on_track(started(handle(2), (0, 1), 6), Some(handle(1))));
     h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::PlayedOut, tick: 6 });
     h.frame(&scene(6));
     assert_eq!(lock(&mixer).stream_count(), 1, "one stream: no gap at the seam");
     assert!(h.voice(handle(2)).unwrap().streamed);
     assert_eq!(h.feed_counters().seam_cuts, 0);
     // An overlay on the same track follows nothing: a stream of its own.
-    h.event(&on_track(started(handle(3), (0, 2), 6), None));
+    fixture_event(&mut h, &on_track(started(handle(3), (0, 2), 6), None));
     h.frame(&scene(6));
     assert_eq!(lock(&mixer).stream_count(), 2);
     // The last member's stop takes the stream with it.
@@ -572,10 +588,10 @@ fn a_segment_the_sim_starts_early_is_cut_in_by_the_excess_lead() {
     let run = vec![500i16; (RATE / 10) as usize];
     fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run.clone(); 3]));
     fake.set(clip_key(TAG, 0, 1), Answer::Chunks(vec![run; 3]));
-    h.event(&on_track(started(handle(1), (0, 0), 0), None));
+    fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
     h.frame(&scene(0));
     // 300 ms queued, none played: the next segment comes 234 ms early.
-    h.event(&on_track(started(handle(2), (0, 1), 2), Some(handle(1))));
+    fixture_event(&mut h, &on_track(started(handle(2), (0, 1), 2), Some(handle(1))));
     h.frame(&scene(2));
     assert_eq!(h.feed_counters().seam_cuts, 1);
     assert_eq!(lock(&mixer).stream_count(), 1);
@@ -586,8 +602,8 @@ fn clear_takes_every_voice_at_once() {
     let (mut h, fake, mixer) = host();
     fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(100)));
     fake.set(clip_key(TAG, 0, 1), Answer::Chunks(vec![vec![0; 100]]));
-    h.event(&started(handle(1), (0, 0), 0));
-    h.event(&on_track(started(handle(2), (0, 1), 0), None));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &on_track(started(handle(2), (0, 1), 0), None));
     h.frame(&scene(0));
     h.clear();
     // One guard at a time: two in a statement would deadlock on the mutex.
@@ -602,13 +618,13 @@ fn every_feed_voice_names_its_sound() {
     let run = vec![500i16; (RATE / 10) as usize];
     fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run.clone(); 2]));
     fake.set(clip_key(TAG, 0, 1), Answer::Chunks(vec![run; 2]));
-    h.event(&on_track(started(handle(1), (0, 0), 0), None));
+    fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
     // A one-shot buffer, and a one-shot whose clip is still decoding.
     fake.set(clip_key(TAG, 1, 2), Answer::Ready(clip(100)));
-    h.event(&started(handle(3), (1, 2), 0));
+    fixture_event(&mut h, &started(handle(3), (1, 2), 0));
     fake.set(clip_key(TAG, 0, 3), Answer::Pending);
-    h.event(&started(handle(4), (0, 3), 0));
-    h.event(&on_track(started(handle(2), (0, 1), 0), None));
+    fixture_event(&mut h, &started(handle(4), (0, 3), 0));
+    fixture_event(&mut h, &on_track(started(handle(2), (0, 1), 0), None));
     h.frame(&scene(0));
     let voices = h.voices();
     assert_eq!(voices.len(), 4, "the buffer and the waiting sound are listed too");
@@ -633,7 +649,7 @@ fn a_late_one_shot_on_a_stream_is_listed_with_its_stream() {
     let key = clip_key(TAG, 0, 0);
     fake.set(key, Answer::Chunks(vec![vec![500i16; (RATE / 10) as usize]; 3]));
     fake.pending_get(key);
-    h.event(&started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
     h.frame(&scene(0));
     assert_eq!(h.voices()[0].kind, FeedKind::Waiting);
     h.frame(&scene(TICKS_PER_SECOND));
@@ -652,11 +668,11 @@ fn a_loop_that_left_takes_its_stream_and_the_next_one_plays_on_one() {
     let run = vec![500i16; (RATE / 10) as usize];
     fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run.clone(); 2]));
     fake.set(clip_key(TAG, 0, 1), Answer::Chunks(vec![run; 2]));
-    h.event(&on_track(started(handle(1), (0, 0), 0), None));
+    fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
     h.frame(&scene(0));
     assert_eq!(lock(&mixer).stream_count(), 1);
     h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::OwnerGone, tick: 3 });
-    h.event(&on_track(started(handle(2), (0, 1), 3), None));
+    fixture_event(&mut h, &on_track(started(handle(2), (0, 1), 3), None));
     h.frame(&scene(3));
     assert_eq!(h.voices().len(), 1);
     assert_eq!(lock(&mixer).stream_count(), 1, "one stream per looping sound");
