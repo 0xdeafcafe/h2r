@@ -10,6 +10,17 @@ use std::sync::Mutex;
 const LIGHTING_CACHE: u32 = 0x0050_9434;
 const DEFAULT_LIGHTING: u32 = 0x004d_e2f4;
 const ACTIVE_BSP: u32 = 0x004e_0348;
+/// The view being drawn (`0x004ba050`) and the lighting record's saved
+/// palette (`+0x4c`), its frame token (`+0x50`) and per-view LOD bytes
+/// (`+0xbc`), as the setup's palette reuse reads them.
+const VIEW_INDEX: u32 = 0x004b_a050;
+const PALETTE: u32 = 0x4c;
+const PALETTE_TOKEN: u32 = 0x50;
+const VIEW_LOD: u32 = 0xbc;
+/// A view's LOD byte that is unset.
+const LOD_ABSENT: u8 = u8::MAX;
+/// The lighting record's last-used frame, which `0x0004bac2` stamps.
+const LAST_USED: u32 = 0xc;
 
 /// The float state the setup runs under: it refuses any other
 /// (`setup`'s `fp_supported` and x87 control checks).
@@ -169,16 +180,28 @@ pub fn sample_roots(
         mxcsr: cpu.mxcsr,
         x87_control: cpu.x87.control,
     };
-    let (frame, roots) = sample_targets(&*g, handles).map_err(|why| format!("{why:?}"))?;
-    if roots.is_empty() {
-        return Ok(());
-    }
-    let store = match lightmap::ensure(g) {
-        Ok(store) => Some(store),
-        Err(Gap::NoStructure) => Some(std::sync::Arc::new(Store::empty())),
-        Err(_) => None,
+    let (frame, roots, drawn) = sample_targets(&*g, handles).map_err(|why| format!("{why:?}"))?;
+    let view = g.i32(VIEW_INDEX).map_err(|f| format!("{f:?}"))?;
+    let store = if roots.is_empty() {
+        None
+    } else {
+        match lightmap::ensure(g) {
+            Ok(store) => Some(store),
+            Err(Gap::NoStructure) => Some(std::sync::Arc::new(Store::empty())),
+            Err(_) => None,
+        }
     };
     for (handle, pixels) in roots {
+        // 0x0004b7ae..0x0004b7c3: a root whose palette the setup reuses
+        // this frame never reaches 0x0003db00, so its record is not
+        // refreshed.
+        let reused = own_record(&*g, handle)
+            .and_then(|own| own.map_or(Ok(false), |entry| palette_reused(&*g, entry, frame, view)))
+            .map_err(|why| format!("{why:?}"))?;
+        if reused {
+            record_pass(frame, handle, Ok(()));
+            continue;
+        }
         let Some(store) = store.as_ref() else {
             record_pass(frame, handle, Err(SampleCause::Store));
             continue;
@@ -206,15 +229,62 @@ pub fn sample_roots(
             .and_then(|()| refresh::refresh(&mut r, esp, args, pixels.to_bits()));
         record_pass(frame, handle, done.map(|_| ()).map_err(SampleCause::Port));
     }
+    // 0x0004bac2: once the setup has drawn an object, its record's last-used
+    // frame is this frame, which the next frame's refresh reads (+0xc: a
+    // record used the frame before blends, an older one copies).
+    for handle in drawn {
+        stamp_used(&mut *g, handle, frame).map_err(|why| format!("{why:?}"))?;
+    }
     Ok(())
 }
 
-/// The render frame and the roots [`sample_roots`] refreshes, with each
-/// one's pixels.
-fn sample_targets(m: &dyn GuestMemory, handles: &[u32]) -> Result<(u32, Vec<(u32, f32)>)> {
+/// The lighting record the object's body names (`+0xcc`) when that record
+/// names the object back (`0x0004ba96..0x0004bab8`); none is made here.
+fn own_record(m: &dyn GuestMemory, handle: u32) -> Result<Option<u32>> {
+    let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
+    let named = m.u32(at(objects.body(m, handle)?, 0xcc)?)?;
+    if named == NONE {
+        return Ok(None);
+    }
+    let pool = Pool::read(m, ptr(m, LIGHTING_CACHE)?, 0x100)?;
+    let entry = at(pool.data, (named & 0xffff) * pool.stride)?;
+    Ok((m.u32(at(entry, 4)?)? == handle).then_some(entry))
+}
+
+/// The setup reuses the record's saved palette this frame
+/// (`0x0004b7ae`; `sections::prepare_model`'s `reusable`): its view's LOD
+/// is set, a palette is saved and its token is this frame's and view's.
+/// The setup stores that token only for a palette of the object's initial,
+/// unvaried LOD, so the pass does not repeat that test.
+fn palette_reused(m: &dyn GuestMemory, entry: u32, frame: u32, view: i32) -> Result<bool> {
+    if !(0..4).contains(&view) {
+        return Ok(false);
+    }
+    let token = frame & 0x3fff_ffff | (view as u32) << 30;
+    Ok(m.u8(at(entry, VIEW_LOD + view as u32)?)? != LOD_ABSENT
+        && m.u32(at(entry, PALETTE)?)? != NONE
+        && m.u32(at(entry, PALETTE_TOKEN)?)? == token)
+}
+
+/// `0x0004bab2..0x0004bac2`: the record's last-used frame is `frame`, when
+/// it names the object.
+fn stamp_used(m: &mut dyn GuestMemory, handle: u32, frame: u32) -> Result<()> {
+    if let Some(entry) = own_record(&*m, handle)? {
+        m.set_u32(at(entry, LAST_USED)?, frame)?;
+    }
+    Ok(())
+}
+
+/// The render frame, the roots [`sample_roots`] refreshes with each one's
+/// pixels, and every handle the setup draws.
+fn sample_targets(
+    m: &dyn GuestMemory,
+    handles: &[u32],
+) -> Result<(u32, Vec<(u32, f32)>, Vec<u32>)> {
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let tags = ptr(m, TAGS)?;
     let mut roots = Vec::new();
+    let mut drawn = Vec::new();
     for &handle in handles {
         let body = objects.body(m, handle)?;
         if sections::suppressed(m, objects, handle)? {
@@ -224,6 +294,7 @@ fn sample_targets(m: &dyn GuestMemory, handles: &[u32]) -> Result<(u32, Vec<(u32
         if lod_bytes(m, tags, handle, body, distance, radius)?.0 == 0 {
             continue;
         }
+        drawn.push(handle);
         if lights::root_owner(m, handle)? != handle
             || m.u8(at(body, 7)?)? & 1 != 0
             || m.u16(at(body, 0xd0)?)? != u16::MAX
@@ -233,7 +304,7 @@ fn sample_targets(m: &dyn GuestMemory, handles: &[u32]) -> Result<(u32, Vec<(u32
         }
         roots.push((handle, pixels));
     }
-    Ok((m.u32(FRAME)?, roots))
+    Ok((m.u32(FRAME)?, roots, drawn))
 }
 
 /// What `0x0003dfe0` does with a root's record this frame, as far as the
@@ -406,5 +477,96 @@ mod tests {
             text.contains("0x0003dfe0 did not run for it this frame"),
             "{text}"
         );
+    }
+
+    const HANDLE: u32 = 0x0001_0000;
+    const OBJECT_HEADER: u32 = 0x3000;
+    const OBJECT_DATA: u32 = 0x3100;
+    const CACHE_HEADER: u32 = 0x3200;
+    const RECORDS: u32 = 0x4000;
+    const SLOT_BODY: u32 = 0x3300;
+
+    /// One live object whose body names the record at index 0, whose owner
+    /// is `owner`.
+    fn world(owner: u32) -> FakeGuest {
+        let mut m = FakeGuest::new();
+        m.map(OBJECTS, 4)
+            .map(LIGHTING_CACHE, 4)
+            .map(OBJECT_HEADER, 0x100)
+            .map(OBJECT_DATA, 0x20)
+            .map(CACHE_HEADER, 0x100)
+            .map(RECORDS, 0x200)
+            .map(SLOT_BODY, 0x200)
+            .put_u32(OBJECTS, OBJECT_HEADER)
+            .put_u32(OBJECT_HEADER + 0x38, 1)
+            .put_u32(OBJECT_HEADER + 0x24, 12)
+            .put_u32(OBJECT_HEADER + 0x44, OBJECT_DATA)
+            .put_u16(OBJECT_DATA, 1)
+            .put_u32(OBJECT_DATA + 8, SLOT_BODY)
+            .put_u32(SLOT_BODY + 0xcc, HANDLE)
+            .put_u32(LIGHTING_CACHE, CACHE_HEADER)
+            .put_u32(CACHE_HEADER + 0x38, 1)
+            .put_u32(CACHE_HEADER + 0x24, 0x100)
+            .put_u32(CACHE_HEADER + 0x44, RECORDS)
+            .put_u32(RECORDS + 4, owner)
+            .put_u32(RECORDS + LAST_USED, NONE);
+        m
+    }
+
+    /// `0x0004bac2`: a drawn object's own record is stamped with the
+    /// frame, so the next frame's `0x0003dfe0` finds it used the frame
+    /// before and blends.
+    #[test]
+    fn a_drawn_object_stamps_its_records_last_used_frame() {
+        let mut m = world(HANDLE);
+        stamp_used(&mut m, HANDLE, 77).unwrap();
+        assert_eq!(m.u32(RECORDS + LAST_USED).unwrap(), 77);
+    }
+
+    /// `0x0004baba`: a record that names another owner is left alone,
+    /// and an object with no record (`+0xcc` -1) gets none.
+    #[test]
+    fn a_record_of_another_owner_or_none_is_not_stamped() {
+        let mut m = world(0x0002_0000);
+        stamp_used(&mut m, HANDLE, 77).unwrap();
+        assert_eq!(m.u32(RECORDS + LAST_USED).unwrap(), NONE);
+        let mut m = world(HANDLE);
+        m.put_u32(SLOT_BODY + 0xcc, NONE);
+        stamp_used(&mut m, HANDLE, 77).unwrap();
+        assert_eq!(m.u32(RECORDS + LAST_USED).unwrap(), NONE);
+        assert_eq!(own_record(&m, HANDLE), Ok(None));
+    }
+
+    /// `0x0004b7ae` and `0x0004ba21`: a palette saved this frame for this
+    /// view is reused, so the setup does not refresh the record.
+    #[test]
+    fn a_palette_saved_this_frame_for_this_view_is_reused() {
+        let frame = 0x8000_0123;
+        let token = |view: u32| frame & 0x3fff_ffff | view << 30;
+        let mut m = world(HANDLE);
+        m.put_u32(RECORDS + PALETTE, 0x40)
+            .put_u32(RECORDS + PALETTE_TOKEN, token(2))
+            .put_u8(RECORDS + VIEW_LOD + 2, 1);
+        assert_eq!(palette_reused(&m, RECORDS, frame, 2), Ok(true));
+        assert_eq!(
+            palette_reused(&m, RECORDS, frame, 1),
+            Ok(false),
+            "another view"
+        );
+        assert_eq!(
+            palette_reused(&m, RECORDS, frame + 1, 2),
+            Ok(false),
+            "another frame"
+        );
+        assert_eq!(palette_reused(&m, RECORDS, frame, -1), Ok(false), "no view");
+        m.put_u32(RECORDS + PALETTE, NONE);
+        assert_eq!(
+            palette_reused(&m, RECORDS, frame, 2),
+            Ok(false),
+            "no palette"
+        );
+        m.put_u32(RECORDS + PALETTE, 0x40)
+            .put_u8(RECORDS + VIEW_LOD + 2, LOD_ABSENT);
+        assert_eq!(palette_reused(&m, RECORDS, frame, 2), Ok(false), "no LOD");
     }
 }

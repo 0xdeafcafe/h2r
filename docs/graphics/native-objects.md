@@ -168,6 +168,10 @@ Retail's setup `0x0003db00` refreshes a root's lighting record with `0x0003dfe0`
 
 The pass takes each visible handle that is drawn (not suppressed, opacity above 0) and is a root lit by its own record (body `+7` bit 0 clear, `+0xd0` -1). It gets the record (`0x0003ddd0`) and runs `0x0003dfe0` on the runtime's guest, with the pixels the setup uses. The call's frame is `SAMPLE_FRAME_DEPTH` below the entry's ESP. The setup's root arm then takes a record the pass refreshed this frame as done. A root the pass stopped on is still `SampleDue`, with the pass's cause.
 
+A root whose saved palette the setup reuses this frame is not refreshed, as retail's setup does not call `0x0003db00` for it (`0x0004b7ae`): its record names the object, has a palette (`+0x4c`), its view's LOD byte (`+0xbc`) is set and its token (`+0x50`) is this frame's and view's (`palette_reused`). The pass records it as done.
+
+The pass ends as retail's setup does for each object it draws, with `0x0004bac2`: the record that names the object gets the frame as its last-used frame (`+0xc`, `stamp_used`). The staged setup's own writes are not kept, so the pass makes the stamp. The next frame's `0x0003dfe0` then finds the record used the frame before (`+0xc` at most 1 behind), and a lit record blends rather than copies.
+
 ```text
 +8 == frame ──────────────────────────────────────────────▶ done
 lit, sampled, body holds its sample (+0xc1 bit 0) ────────▶ done
@@ -194,7 +198,7 @@ The blend's share is the root's speed, `(|v| - [0x4407b8]) · [0x45e4d8]`, cappe
 | `0x000d37f0`, `0x00117c80`, `0x0013b390` | `light` (`Run::entry`, `Run::cone`), `function_eval::evaluate` | the tag entry, its cone and functions |
 | `0x00030bf0` | `blend::normalise`, `light` (`Run::normalise`) | a vector to unit length |
 
-Every operation runs instruction for instruction under the caller's MXCSR and x87 control word (`light_constants::Sse`, `X87`), `fsin`, `fcos` and `fpatan` included, so the record's bytes are retail's. The pass does not track one retail difference: a root whose palette the setup reuses this frame is refreshed here, though retail's setup would skip it. The tests are in `object_lighting/{blend,light,refresh}/tests.rs`.
+Every operation runs instruction for instruction under the caller's MXCSR and x87 control word (`light_constants::Sse`, `X87`), `fsin`, `fcos` and `fpatan` included, so the record's bytes are retail's. The `fcos` and `fsin` in the light build's cone and axis turn are the x87's, and the cone tests take their expected cosine from it (`light/tests.rs` `x87_cos`), not Rust's `cos`. The tests are in `object_lighting/{blend,light,refresh}/tests.rs`.
 
 The setup is therefore not a cut (`render_bridge::cut::CUTS`), and the census row `object_setup` is partial (test `a_setup_the_build_refuses_runs_the_guest_body_and_is_not_dropped`).
 

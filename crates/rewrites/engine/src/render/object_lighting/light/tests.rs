@@ -116,15 +116,24 @@ fn unpack_scales_each_byte() {
     assert_eq!(got[0], f(1.0), "255/255 rounds to 1");
 }
 
-/// `0x00117c80` with z steeper than the cone: z becomes `±cos(0.5)`,
-/// and the planar part (none, so `1, 0`) is scaled to `sqrt(1 - z·z)`,
-/// computed at 53 bits and stored f32.
+/// `cos(angle)` as `fcos` gives it under [`FPU`], stored f32 (Rust's
+/// `cos` is libm's, which can differ from the x87's in the last place).
+fn x87_cos(angle: f32) -> f32 {
+    let mut x = X87::new(FPU.x87_control);
+    x.fld(f(angle)).unwrap();
+    x.fcos().unwrap();
+    f32::from_bits(x.fstp_m32().unwrap())
+}
+
+/// `0x00117c80` with z steeper than the cone: z becomes `±cos(0.5)`
+/// (`fcos`), and the planar part (none, so `1, 0`) is scaled to
+/// `sqrt(1 - z·z)`, computed at 53 bits and stored f32.
 #[test]
 fn cone_pulls_a_steep_direction_to_its_edge() {
     for sign in [1.0f32, -1.0] {
         let mut m = world();
         run(&mut m).cone(VEC, [0, 0, f(sign)], f(0.5)).unwrap();
-        let cos = 0.5f64.cos() as f32;
+        let cos = x87_cos(0.5);
         let z = sign * cos;
         let s = (1.0 - f64::from(z) * f64::from(z)).sqrt() as f32;
         assert_eq!(read3(&m, VEC), [f(s), f(0.0), f(z)], "z sign {sign}");
@@ -136,6 +145,7 @@ fn cone_pulls_a_steep_direction_to_its_edge() {
 #[test]
 fn cone_keeps_a_shallow_direction_and_renormalises_its_plane() {
     let mut m = world();
+    assert!(0.8 < x87_cos(0.5), "0.8 is inside the cone");
     run(&mut m).cone(VEC, [f(0.6), 0, f(0.8)], f(0.5)).unwrap();
     let x = 0.6f32 * (1.0 / 0.6f32);
     let x = x * (1.0 / x);
