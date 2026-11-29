@@ -656,7 +656,8 @@ pub fn run(
         let mut frame = Frame { c, bytecode: &[], base: 0 };
         return match frame.append(g, size) {
             Ok(Next::Call(transfer)) => Ok(transfer),
-            Ok(Next::BackEdge) => walk(frame.c, g, world),
+            // append ends in end_frame's ret (0x2ffe07); it never falls to the back-edge.
+            Ok(Next::BackEdge) => unreachable!("collision: mopp_box_walk: append fell to the back-edge"),
             Err(fault) => Err(fault),
         };
     }
