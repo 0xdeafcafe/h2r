@@ -10,7 +10,7 @@
 //!
 //! The frame the retail function made below its `ESP` (`c0` bytes) is a
 //! [`Scratch`] at retail's offsets: the vector `bc190` makes at `+14`, the
-//! origin `b9dd0` makes at `+28`, the effect record `d6660` makes at `+34`
+//! origin `b9dd0` makes at `+28`, the effect record (`d6660`'s bytes, written in Rust) at `+34`
 //! (its word `+7c` none at `+b0`), the location `ba300` makes at `+50`
 //! and the record's floats at `+3c`, `+58` and `+88` (`+b8`: a byte, 4).
 //! The callees' registers are the table in `sim_objects::item`'s docs.
@@ -19,6 +19,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
 use guest_layout::Datum;
 use hooks::Builder;
+use sim_effects::damage;
 use sim_objects::ObjectRecord;
 use sim_objects::item::{self, Constants, Definition, ItemHost};
 
@@ -50,7 +51,6 @@ const FALL: u32 = 0x0010_cf80;
 const DAMPED: u32 = 0x0010_d5f0;
 const BEFORE_DELETE: u32 = 0x000b_c190;
 const ORIGIN_CALL: u32 = 0x000b_9dd0;
-const EFFECT_RECORD: u32 = 0x000d_6660;
 const LOCATION_CALL: u32 = 0x000b_a300;
 const EFFECT_NEW: u32 = 0x000d_6c80;
 const DELETE_EFFECT: u32 = 0x0017_6780;
@@ -69,7 +69,6 @@ pub const GUEST_CALLS: &[u32] = &[
     points::OBJECT_WAKE_FOR_POST.base,
     BEFORE_DELETE,
     ORIGIN_CALL,
-    EFFECT_RECORD,
     LOCATION_CALL,
     EFFECT_NEW,
     DELETE_EFFECT,
@@ -177,9 +176,17 @@ impl ItemHost for ItemCalls {
         self.words(self.s(ORIGIN))
     }
 
-    async fn effect_record(&mut self, body: &mut ObjectRecord, link: u32) {
-        let call = GuestCall::new(EFFECT_RECORD).edx(self.s(RECORD)).args([link]);
-        self.0.on(body, "item effect record d6660", call).await;
+    async fn effect_record(&mut self, _body: &mut ObjectRecord, link: u32) {
+        // `d6660`: the damage record's initial bytes in the frame's slot.
+        let h = &self.0;
+        let record = damage::initial_record(
+            link,
+            h.u16_at(damage::INIT_WORD_7C),
+            h.u16_at(damage::INIT_WORD_22),
+            h.u32_at(damage::INIT_ONE),
+        );
+        let at = self.s(RECORD);
+        crate::sim_vehicle::fault("write", at, h.cx.write(|m| m.write(at, &record)));
     }
 
     async fn effect_place(&mut self, body: &mut ObjectRecord, object: u32, vector: [u32; 3], origin: [u32; 3]) {

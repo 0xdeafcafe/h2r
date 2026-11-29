@@ -12,6 +12,13 @@ fn the_part_names_the_bytes_the_update_reads() {
     assert_eq!(at("state"), Some(0x348));
     assert_eq!(at("mover"), Some(0x349));
     assert_eq!(at("speed"), Some(0x354));
+    assert_eq!(at("first_word"), Some(0x12c));
+    assert_eq!(at("carrier"), Some(0x248));
+    assert_eq!(at("input_358"), Some(0x358));
+    assert_eq!(at("input_370"), Some(0x370));
+    assert_eq!(at("input_374"), Some(0x374));
+    assert_eq!(at("input_378"), Some(0x378));
+    assert_eq!(at("hold"), Some(0x38b));
     assert_eq!(at("contact_mean"), Some(0x3fc));
     assert_eq!(at("channels"), Some(0x404));
     assert_eq!(at("indexed"), Some(0x41c));
@@ -34,6 +41,87 @@ fn the_gate_answers_for_types_five_and_four_with_the_flag() {
     ] {
         assert_eq!(gate(damage, &definition(kind, flier)), yes, "damage {damage:#x} type {kind} flier {flier}");
     }
+}
+
+fn inputs(values: [f32; 6]) -> ObjectRecord {
+    let mut r = ObjectRecord::with_core(0, 1, 0x500);
+    for (field, v) in [
+        VehiclePart::INPUT_378,
+        VehiclePart::SPEED,
+        VehiclePart::STEER,
+        VehiclePart::INPUT_358,
+        VehiclePart::INPUT_370,
+        VehiclePart::INPUT_374,
+    ]
+    .into_iter()
+    .zip(values)
+    {
+        r.set_part_field(field, v);
+    }
+    r
+}
+
+fn input_values(r: &ObjectRecord) -> [f32; 6] {
+    [
+        VehiclePart::INPUT_378,
+        VehiclePart::SPEED,
+        VehiclePart::STEER,
+        VehiclePart::INPUT_358,
+        VehiclePart::INPUT_370,
+        VehiclePart::INPUT_374,
+    ]
+    .map(|f| r.part_field(f))
+}
+
+#[test]
+fn the_decay_zeroes_the_small_and_scales_the_rest() {
+    // Step 0.5 and rate 0.5 make 0.25; the floor is 0.125.
+    let mut r = inputs([1.0, -2.0, 0.1, -0.1, 0.125, f32::NAN]);
+    r.set_part_field(VehiclePart::STATE, 0xff);
+    decay_inputs(&mut r, 0.5, 0.5, 0.125);
+    let v = input_values(&r);
+    assert_eq!(&v[..5], &[0.25, -0.5, 0.0, 0.0, 0.125 * 0.25]);
+    assert!(v[5].is_nan());
+    // Bit 5 of the state goes; the byte at `+38b` is set.
+    assert_eq!(r.part_field(VehiclePart::STATE), 0xdf);
+    assert_eq!(r.part_field(VehiclePart::HOLD), 0xff);
+    assert_eq!(r.body[0x38b], 0xff);
+}
+
+#[test]
+fn the_decay_touches_nothing_else() {
+    let mut r = inputs([1.0; 6]);
+    let before = r.body.clone();
+    decay_inputs(&mut r, 1.0, 1.0, 0.5);
+    for (i, (a, b)) in before.iter().zip(&r.body).enumerate() {
+        // `+348` (state), `+38b` (hold) and the six floats.
+        let named = [0x348, 0x38b].contains(&i)
+            || [0x378, 0x354, 0x35c, 0x358, 0x370, 0x374].iter().any(|&f| (f..f + 4).contains(&i));
+        assert!(named || a == b, "byte {i:#x} changed");
+    }
+}
+
+#[test]
+fn the_carrier_word_is_this_bodys_without_a_carrier() {
+    let mut r = vehicle();
+    r.set_part_field(VehiclePart::CARRIER, u32::MAX);
+    r.set_part_field(VehiclePart::FIRST_WORD, 5);
+    assert!(carrier_word_set(&r, |_| panic!("no carrier to read")));
+    r.set_part_field(VehiclePart::FIRST_WORD, u32::MAX);
+    assert!(!carrier_word_set(&r, |_| panic!("no carrier to read")));
+}
+
+#[test]
+fn the_carrier_word_is_the_carriers_when_there_is_one() {
+    let mut r = vehicle();
+    r.set_part_field(VehiclePart::CARRIER, 0x8001_0002);
+    // This body's own word is not read.
+    r.set_part_field(VehiclePart::FIRST_WORD, u32::MAX);
+    assert!(carrier_word_set(&r, |d| {
+        assert_eq!(d, Datum(0x8001_0002));
+        0
+    }));
+    assert!(!carrier_word_set(&r, |_| u32::MAX));
 }
 
 #[test]
@@ -113,7 +201,16 @@ impl Fake {
 
 impl VehicleHost for Fake {
     fn constants(&self) -> Constants {
-        Constants { one: 1.0, rate_floor: 0.5, step_scale: 2.0, pow_base: 0.5, idle_name: 7, pair: 9 }
+        Constants {
+            one: 1.0,
+            rate_floor: 0.5,
+            step_scale: 2.0,
+            pow_base: 0.5,
+            decay_rate: 0.5,
+            input_floor: 0.125,
+            idle_name: 7,
+            pair: 9,
+        }
     }
     fn definition(&self, _: Datum) -> Definition {
         self.definition.clone()

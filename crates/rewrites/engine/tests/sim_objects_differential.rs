@@ -3884,6 +3884,8 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
             rate_floor: self.f32(0x45dbd8),
             step_scale: self.f32(0x45dbfc),
             pow_base: f64::from_bits(base),
+            decay_rate: self.f32(0x45dc00),
+            input_floor: self.f32(0x45dc1c),
             idle_name: self.u32(0xf061c),
             pair: self.u32(0xf0641),
         }

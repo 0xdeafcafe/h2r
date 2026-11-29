@@ -13,7 +13,7 @@
 //!
 //! The frame the retail function made below its `ESP` (`1984` bytes) is a
 //! [`Scratch`]: the cell `ef4f0` writes at `+14`, the vector at `+20`, the
-//! node matrix at `+48`, `d6660`'s record at `+7c` (its word `+f8` none)
+//! node matrix at `+48`, the damage record (`d6660`'s bytes, written in Rust) at `+7c`
 //! and the contact buffer at `+104`, at the retail offsets. Every call
 //! reserves it, so the callee's frame lies beneath. The callees' registers
 //! are the table in `sim_objects::vehicle`'s docs.
@@ -22,6 +22,7 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret, f80_from_f32};
 use guest_layout::points;
 use hooks::Builder;
+use sim_effects::damage;
 use sim_objects::vehicle::{
     self, Block, Child, Clock, Constants, Definition, Matg, Structure, VehicleHost, MEAN_FIRST, MEAN_STRIDE,
 };
@@ -41,7 +42,6 @@ const CELL: u32 = 0x14;
 const VECTOR: u32 = 0x20;
 const MATRIX: u32 = 0x48;
 const RECORD: u32 = 0x7c;
-const RECORD_NONE: u32 = 0xf8;
 const CONTACTS: u32 = 0x104;
 
 /// The active structure, and the globals' addresses of the image.
@@ -50,6 +50,9 @@ pub(crate) const K_ONE: u32 = 0x0045_dbc0;
 const K_RATE_FLOOR: u32 = 0x0045_dbd8;
 const K_STEP_SCALE: u32 = 0x0045_dbfc;
 const K_POW_BASE: u32 = 0x0045_e610;
+/// `efc30`'s rate and floor ([`vehicle::decay_inputs`]).
+const K_DECAY_RATE: u32 = 0x0045_dc00;
+const K_INPUT_FLOOR: u32 = 0x0045_dc1c;
 /// The instruction words the update compares and stores (`f0619`, `f0640`).
 const IDLE_NAME: u32 = 0x000f_061c;
 const PAIR: u32 = 0x000f_0641;
@@ -58,7 +61,6 @@ const JUMP_TABLE: u32 = 0x000f_069c;
 
 const COMPONENT_RATE: u32 = 0x001d_24a0;
 const COMPONENT_COMMIT: u32 = 0x001d_2460;
-const GATED: u32 = 0x000e_fc30;
 const REATTACH: u32 = 0x000b_9b90;
 const ATTACH: u32 = 0x000e_f4f0;
 const EF870: u32 = 0x000e_f870;
@@ -75,10 +77,8 @@ const F3010: u32 = 0x000f_3010;
 const F4800: u32 = 0x000f_4800;
 const F6010: u32 = 0x000f_6010;
 const F6BD0: u32 = 0x000f_6bd0;
-const CC380: u32 = 0x000c_c380;
 const POW: u32 = 0x0037_2d48;
 const PULL: u32 = 0x000b_77d0;
-const CHILD_RECORD: u32 = 0x000d_6660;
 const CHILD_APPLY: u32 = 0x000d_7b80;
 const BA7F0: u32 = 0x000b_a7f0;
 const POST_STATE: u32 = 0x0011_3e40;
@@ -89,7 +89,6 @@ const B9EF0: u32 = 0x000b_9ef0;
 pub const GUEST_CALLS: &[u32] = &[
     COMPONENT_RATE,
     COMPONENT_COMMIT,
-    GATED,
     REATTACH,
     ATTACH,
     EF870,
@@ -109,10 +108,8 @@ pub const GUEST_CALLS: &[u32] = &[
     points::VEHICLE_CONTACT_SOLVE.base,
     F6010,
     F6BD0,
-    CC380,
     POW,
     PULL,
-    CHILD_RECORD,
     CHILD_APPLY,
     BA7F0,
     POST_STATE,
@@ -243,6 +240,8 @@ impl VehicleHost for VehicleCalls {
             rate_floor: self.f32_at(K_RATE_FLOOR),
             step_scale: self.f32_at(K_STEP_SCALE),
             pow_base: f64::from_bits(base),
+            decay_rate: self.f32_at(K_DECAY_RATE),
+            input_floor: self.f32_at(K_INPUT_FLOOR),
             idle_name: self.u32_at(IDLE_NAME),
             pair: self.u32_at(PAIR),
         }
@@ -323,8 +322,11 @@ impl VehicleHost for VehicleCalls {
         self.off("component commit 1d2460", GuestCall::new(COMPONENT_COMMIT).ecx(component)).await;
     }
 
-    async fn gated(&mut self, body: &mut ObjectRecord, object: u32) {
-        self.on(body, "vehicle gated efc30", GuestCall::new(GATED).eax(object)).await;
+    async fn gated(&mut self, body: &mut ObjectRecord, _object: u32) {
+        // `efc30`: the kernel over the working copy; the next callout
+        // writes it out.
+        let (rate, floor) = (self.f32_at(K_DECAY_RATE), self.f32_at(K_INPUT_FLOOR));
+        vehicle::decay_inputs(body, self.clock().step, rate, floor);
     }
 
     async fn reattach(&mut self, body: &mut ObjectRecord, object: u32) {
@@ -421,8 +423,11 @@ impl VehicleHost for VehicleCalls {
         self.on(body, "vehicle f6bd0", GuestCall::new(F6BD0).eax(object).args([self.s(CONTACTS)])).await;
     }
 
-    async fn cc380(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
-        self.on(body, "vehicle cc380", GuestCall::new(CC380).eax(object)).await.eax as u8 != 0
+    async fn cc380(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
+        vehicle::carrier_word_set(body, |carrier| {
+            let target = self.u32_at(self.header(carrier.raw()) + 8);
+            self.u32_at(target + 0x12c)
+        })
     }
 
     async fn pow(&mut self, base: f64, exponent: f32) -> f32 {
@@ -437,10 +442,17 @@ impl VehicleHost for VehicleCalls {
         self.on(body, "vehicle pull b77d0", GuestCall::new(PULL).esi(object).eax(0).args([self.s(VECTOR)])).await;
     }
 
-    async fn child_record(&mut self, body: &mut ObjectRecord, link: u32) {
-        self.put(self.s(RECORD_NONE), &[0xffff]);
-        let r = self.on(body, "child record d6660", GuestCall::new(CHILD_RECORD).edx(self.s(RECORD)).args([link])).await;
-        self.record = r.edx;
+    async fn child_record(&mut self, _body: &mut ObjectRecord, link: u32) {
+        // `d6660`: the damage record's initial bytes in the frame's slot.
+        let record = damage::initial_record(
+            link,
+            self.u16_at(damage::INIT_WORD_7C),
+            self.u16_at(damage::INIT_WORD_22),
+            self.u32_at(damage::INIT_ONE),
+        );
+        let at = self.s(RECORD);
+        fault("write", at, self.cx.write(|m| m.write(at, &record)));
+        self.record = at;
     }
 
     async fn child_apply(&mut self, body: &mut ObjectRecord, child: Datum) {
@@ -557,5 +569,7 @@ pub(crate) fn install(b: &mut Builder) {
 
 mod pose;
 
+#[cfg(test)]
+mod leaf_tests;
 #[cfg(test)]
 mod tests;
