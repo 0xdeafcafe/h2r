@@ -90,6 +90,8 @@ pub mod decal_pool;
 pub mod frame_step;
 pub mod display;
 pub mod frame_wait;
+#[cfg(feature = "native-render")]
+pub mod map_load;
 pub mod device_state;
 pub mod guest_entries;
 pub mod game_random;

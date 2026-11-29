@@ -321,6 +321,17 @@ pub const DEVICE_POSITION: u32 = guest_layout::Device::POSITION.offset;
 /// This device's position animation channel: `0x00106930` uses it as
 /// the channel, and `0x001086e0` starts the position action here.
 pub const DEVICE_POSITION_CHANNEL: u32 = guest_layout::unit::DEVICE_POSITION_CHANNEL;
+/// The device's power, `f32` 0 to 1: the machine update (`0x001152e0`)
+/// blends the definition's two position rates by it.
+pub const DEVICE_POWER: u32 = 0x134;
+/// Header flags (`u8`, guest_layout::object::header): bit 0 active, bit 1
+/// awake.
+pub const OBJECT_HEADER_FLAGS: u32 = guest_layout::ObjectHeader::FLAGS.offset;
+/// Body flags (`u32`); bit 30 set while the node matrices are stale.
+pub const BODY_FLAGS: u32 = guest_layout::Object::BODY_FLAGS.offset;
+/// The node matrices' offset from the body (`i16`); `0x34` bytes each,
+/// scale at `+0`, forward at `+4`.
+pub const BODY_NODES_OFFSET: u32 = guest_layout::Object::NODES_OFFSET.offset;
 
 /// Crouch amount, `f32` 0 (standing) to 1 (crouched); confirmed: the crouch
 /// update at `0x000dd83f` moves it toward 1 while unit flags (`+0x134`) bit

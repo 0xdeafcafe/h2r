@@ -44,6 +44,12 @@ impl MapState {
             && self.key.as_ref().is_some_and(BspKey::current)
     }
 
+    /// The world is published and its worker has ended with every stage it
+    /// had for the BSP published ([`Self::publish`]).
+    pub(super) fn loaded(&self) -> bool {
+        self.ready.is_some() && self.pending.is_none()
+    }
+
     pub(super) fn take_stale(&mut self) -> Option<Self> {
         self.key.as_ref().is_some_and(|key| !key.current()).then(|| std::mem::take(self))
     }

@@ -249,12 +249,34 @@ pub struct Selection {
     /// texture 1 binds (`0x00019581`). `None`: a stage naming it refuses
     /// the material.
     pub normalization: Option<map::TagId>,
+    /// The rasterizer data's attenuation volume (`+4`,
+    /// `tags::material::RASTERIZER_ATTENUATION`): engine texture 9, and 12
+    /// outside a light's passes. `None`: a stage naming one refuses.
+    pub attenuation: Option<map::TagId>,
+    /// The rasterizer data's default texture (`+0x64`,
+    /// `tags::material::RASTERIZER_DEFAULT`): engine textures 10, 18 and
+    /// 27 when their own source is absent ([`crate::screen_look::bound`]).
+    pub default_texture: Option<map::TagId>,
     /// The draw supplies the render-target engine textures
     /// (`EngineTexture::Target`, ids 2, 3, 6, 8, 13, 17, 19..=23) from the
     /// frame graph's targets, and a cleared stage (4) binds nothing: the
     /// stages stay [`Stage::Engine`] for [`FogSet::supply`]. `false`: such
     /// a stage refuses the material.
     pub targets: bool,
+}
+
+impl Selection {
+    /// The rasterizer data's bitmap at `offset` (`tags::material::RASTERIZER_*`),
+    /// when this selection carries it.
+    pub fn bitmap_at(&self, offset: u32) -> Option<map::TagId> {
+        match offset {
+            tags::material::RASTERIZER_NORMALIZATION => self.normalization,
+            tags::material::RASTERIZER_BITMAP_14 => self.rasterizer,
+            tags::material::RASTERIZER_ATTENUATION => self.attenuation,
+            tags::material::RASTERIZER_DEFAULT => self.default_texture,
+            _ => None,
+        }
+    }
 }
 
 /// The cull a layer's draws start with, and keep until a pass sets
@@ -438,22 +460,28 @@ fn passes_of(
                     None | Some(tags::material::TextureSource::None) => Stage::Empty,
                     Some(tags::material::TextureSource::Bitmap { bitmap, image, .. }) => Stage::Bitmap { bitmap, image },
                     Some(tags::material::TextureSource::Lightmap) => Stage::Lightmap,
-                    Some(tags::material::TextureSource::Engine(1)) if selection.normalization.is_some() => {
-                        Stage::Bitmap { bitmap: selection.normalization.unwrap_or(map::TagId::NULL), image: 0 }
-                    }
-                    Some(tags::material::TextureSource::Engine(id @ (14 | 15))) if selection.rasterizer.is_some() => {
-                        Stage::Bitmap {
-                            bitmap: selection.rasterizer.unwrap_or(map::TagId::NULL),
-                            image: crate::look::rasterizer_image(id),
-                        }
-                    }
                     Some(tags::material::TextureSource::Engine(id)) => {
-                        use crate::screen_look::EngineTexture as E;
-                        match crate::screen_look::engine_texture(id) {
-                            E::View if supplied => Stage::Engine(id),
-                            E::Target(_) => Stage::Engine(id),
-                            E::Cleared if selection.targets => Stage::Empty,
-                            _ => return Err(FogRefusal::Unsupplied { pass: n, stage: n_stage, id }),
+                        use crate::screen_look::Bound as B;
+                        let unsupplied = FogRefusal::Unsupplied { pass: n, stage: n_stage, id };
+                        // The one supply every stage shares
+                        // ([`crate::screen_look::bound`]): a layer pass
+                        // draws outside a light's. 18 and 27 take a render
+                        // target or the default texture by the frame's
+                        // words, so they stay engine stages for the draw
+                        // ([`Selection::targets`]).
+                        match crate::screen_look::bound(id, &crate::screen_look::EngineWords::LAYER) {
+                            _ if selection.targets && matches!(id, 18 | 27) => Stage::Engine(id),
+                            B::Bitmap { offset, image } => {
+                                let bitmap = selection.bitmap_at(offset).ok_or(unsupplied)?;
+                                Stage::Bitmap { bitmap, image }
+                            }
+                            B::View | B::Target(_) if supplied || selection.targets => Stage::Engine(id),
+                            B::Slot(_) if selection.targets => Stage::Engine(id),
+                            // The widget's bitmap, read from the guest's
+                            // words per frame (16: `0x00019817`).
+                            B::Global if selection.targets => Stage::Engine(id),
+                            B::Cleared if selection.targets => Stage::Empty,
+                            _ => return Err(unsupplied),
                         }
                     }
                     Some(tags::material::TextureSource::Default) => {
@@ -521,7 +549,7 @@ fn passes_of(
         // pipeline state must be the implementation's own (a pass that
         // leaves blend or depth to the previous draw stays on the D3D
         // path, as the transparents').
-        let mut state = layer_pass_state(&states, matches!(layer.layer, 1 | 3 | 5 | 6 | 7 | 8 | 16 | 20)).map_err(|refusal| FogRefusal::State { pass: n, refusal })?;
+        let mut state = layer_pass_state(&states, matches!(layer.layer, 1 | 3 | 5 | 6 | 7 | 8 | 15 | 16 | 20)).map_err(|refusal| FogRefusal::State { pass: n, refusal })?;
         let inherits_cull = !sets_cull(&states);
         if inherits_cull {
             // `pass_state` leaves an unset cull at `RenderState`'s default;
@@ -899,9 +927,26 @@ pub struct FogSet {
     /// The lightmap page textures the groups bind, by page, for a live
     /// edit's rewrite ([`FogSet::page_textures`]).
     pages: HashMap<LightmapKey, wgpu::Texture>,
+    /// The rasterizer data's default texture (`Selection::default_texture`,
+    /// image 0), which a stage naming engine texture 18 or 27 samples when
+    /// the frame's words choose it ([`crate::screen_look::bound`]): the
+    /// draw gives no view for the id then ([`FogSet::supply`]).
+    default_view: Option<wgpu::TextureView>,
 }
 
 impl FogSet {
+    /// Gives the set the view an engine stage 18 or 27 binds when the
+    /// frame's words choose the default texture: the bitmap bound as a
+    /// tag bitmap, not a frame-graph target.
+    pub fn set_default_texture(&mut self, view: wgpu::TextureView) {
+        self.default_view = Some(view);
+    }
+
+    /// Whether the set can bind the default texture at an engine stage.
+    pub fn has_default_texture(&self) -> bool {
+        self.default_view.is_some()
+    }
+
     /// Every texture the passes' stages sample as image `image` of
     /// `bitmap`, with the stage and its signed channels, each once.
     pub fn held(&self, bitmap: map::TagId, image: u32) -> Vec<crate::gpu::Held> {
@@ -1099,7 +1144,7 @@ impl FogSet {
         }
         out.retain(|(_, (_, _, _, mat))| materials.contains_key(mat));
         let pages = crate::gpu::page_textures_of(&pages);
-        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages }
+        Self { ready_formats: HashSet::new(), materials, parts: out.into_iter().collect(), pages, default_view: None }
     }
 
     /// How many materials draw natively.
@@ -1122,11 +1167,15 @@ impl FogSet {
     /// frame graph's for the texture's target (`views`, by engine texture
     /// id), for the draws that follow: a group names the view being
     /// drawn, so this runs before each view's [`FogSet::draws_stencil`].
-    /// Refused when a stage's id has no view or a group does not bind.
+    /// An id with no view binds the default texture
+    /// ([`FogSet::set_default_texture`]) when it is 16, 18 or 27, the ids the
+    /// frame's words may send to it (`screen_look::bound`; the glue gives
+    /// no view then). Refused when another stage's id has no view or a
+    /// group does not bind.
     pub fn supply(
         &mut self, device: &wgpu::Device, views: &HashMap<u8, wgpu::TextureView>, selected: &[(Owner, u8)],
     ) -> Result<(), &'static str> {
-        let Self { materials, parts, pages, .. } = self;
+        let Self { materials, parts, pages, default_view, .. } = self;
         let wanted: std::collections::BTreeSet<u16> =
             selected.iter().filter_map(|k| parts.get(k).map(|&(_, _, _, m)| m)).collect();
         for material in wanted {
@@ -1140,7 +1189,11 @@ impl FogSet {
                 let mut supplied = HashMap::new();
                 for (stage, id) in stages.iter().enumerate() {
                     let Some(id) = id else { continue };
-                    let view = views.get(id).ok_or("an engine texture has no frame-graph view")?;
+                    let view = match views.get(id) {
+                        Some(view) => view,
+                        None if matches!(id, 16 | 18 | 27) => default_view.as_ref().ok_or("the default texture is not uploaded")?,
+                        None => return Err("an engine texture has no frame-graph view"),
+                    };
                     supplied.insert(stage, view.clone());
                 }
                 for &lightmap in &pages_used {
@@ -2103,12 +2156,12 @@ mod selection_tests {
         let m = material(16, vec![four(&[state(CULL_MODE, CW)])]);
         assert_eq!(layer_passes(&m, 16).unwrap_err(), FogRefusal::Implementations { pass: 0, count: 4 });
         for wanted in 0..4 {
-            let sel = Selection { implementation: Some(wanted), rasterizer: None, normalization: None, targets: false };
+            let sel = Selection { implementation: Some(wanted), rasterizer: None, normalization: None, targets: false, ..Selection::default() };
             let passes = layer_passes_selected(&m, 16, sel).expect("the selected implementation fits");
             assert_eq!(passes.len(), 1);
             assert_eq!(passes[0].look.implementation, wanted, "the look is the selected implementation's");
         }
-        let past = Selection { implementation: Some(4), rasterizer: None, normalization: None, targets: false };
+        let past = Selection { implementation: Some(4), rasterizer: None, normalization: None, targets: false, ..Selection::default() };
         assert_eq!(layer_passes_selected(&m, 16, past).unwrap_err(), FogRefusal::Implementations { pass: 0, count: 4 });
         assert!(layer_has_choice(&m, 16));
         assert!(!layer_has_choice(&m, 7), "another layer has no pass");
@@ -2117,7 +2170,7 @@ mod selection_tests {
     #[test]
     fn a_pass_with_one_implementation_ignores_the_selection() {
         let m = material(16, vec![vec![imp(0, &[state(CULL_MODE, CW)])], four(&[state(CULL_MODE, CW)])]);
-        let sel = Selection { implementation: Some(2), rasterizer: None, normalization: None, targets: false };
+        let sel = Selection { implementation: Some(2), rasterizer: None, normalization: None, targets: false, ..Selection::default() };
         let passes = layer_passes_selected(&m, 16, sel).unwrap();
         let chosen: Vec<_> = passes.iter().map(|p| p.look.implementation).collect();
         assert_eq!(chosen, vec![0, 2], "the single takes 0, the other the selection");
@@ -2247,20 +2300,49 @@ mod selection_tests {
         let targets = Selection { targets: true, ..Selection::default() };
         let pass = layer_passes_selected(&m, 15, targets).unwrap().remove(0);
         assert_eq!(pass.look.textures[0], Stage::Engine(20));
-        // Every render-target id of the table is kept; the view's own
-        // target is the water path's alone.
-        for id in (1..=27u8).filter(|&id| matches!(crate::screen_look::engine_texture(id), crate::screen_look::EngineTexture::Target(_))) {
+        // Every render-target id of the table is kept.
+        for id in (1..=27u8).filter(|id| ![7, 11].contains(id)).filter(|&id| matches!(crate::screen_look::engine_texture(id), crate::screen_look::EngineTexture::Target(_))) {
             let m = material(15, vec![vec![engine_pass(id)]]);
             assert_eq!(layer_passes_selected(&m, 15, targets).unwrap().remove(0).look.textures[0], Stage::Engine(id), "{id}");
         }
+        // The view's own target is kept for its colour copy.
         let view = material(15, vec![vec![engine_pass(5)]]);
-        assert_eq!(
-            layer_passes_selected(&view, 15, targets).unwrap_err(),
-            FogRefusal::Unsupplied { pass: 0, stage: 0, id: 5 }
-        );
+        assert_eq!(layer_passes_selected(&view, 15, targets).unwrap().remove(0).look.textures[0], Stage::Engine(5));
         let cleared = material(15, vec![vec![engine_pass(4)]]);
         assert_eq!(layer_passes_selected(&cleared, 15, targets).unwrap().remove(0).look.textures[0], Stage::Empty);
         assert!(layer_passes_selected(&cleared, 15, Selection::default()).is_err());
+    }
+
+    /// Every id of the table a layer pass can name is supplied: the
+    /// rasterizer's bitmaps resolve at the load (9, and 10 and 12 outside a
+    /// light's passes), the targets, the slots and 18 and 27 stay engine
+    /// stages for the frame (16 too: the widget's bitmap, or the default texture
+    /// when the datum is -1).
+    #[test]
+    fn every_engine_texture_a_layer_pass_names_is_supplied() {
+        let default = TagId(0xe020_0001);
+        let attenuation = TagId(0xe020_0002);
+        let sel = Selection { targets: true, attenuation: Some(attenuation), default_texture: Some(default), ..Selection::default() };
+        let stage = |id: u8, sel: Selection| {
+            let m = material(15, vec![vec![engine_pass(id)]]);
+            layer_passes_selected(&m, 15, sel).map(|mut p| p.remove(0).look.textures[0])
+        };
+        assert_eq!(stage(9, sel), Ok(Stage::Bitmap { bitmap: attenuation, image: 0 }));
+        assert_eq!(stage(12, sel), Ok(Stage::Bitmap { bitmap: attenuation, image: 0 }));
+        assert_eq!(stage(10, sel), Ok(Stage::Bitmap { bitmap: default, image: 1 }));
+        for id in [16, 18, 27, 24, 25, 5] {
+            assert_eq!(stage(id, sel), Ok(Stage::Engine(id)), "{id}");
+        }
+        assert_eq!(stage(9, Selection { targets: true, ..Selection::default() }), Err(FogRefusal::Unsupplied { pass: 0, stage: 0, id: 9 }));
+        assert!(stage(16, Selection::default()).is_err(), "16 needs a frame supply");
+    }
+
+    /// The table's null entries are named panics, not refusals.
+    #[test]
+    #[should_panic(expected = "engine texture 11 is a null entry")]
+    fn a_layer_pass_naming_a_null_table_entry_panics_by_name() {
+        let m = material(15, vec![vec![engine_pass(11)]]);
+        let _ = layer_passes_selected(&m, 15, Selection { targets: true, ..Selection::default() });
     }
 
     /// A pass sampling engine texture 20 binds the view's supplied target:
@@ -2298,6 +2380,45 @@ mod selection_tests {
         let m = &set.materials[&0];
         assert!(m.supplied.contains_key(&(None, 0)));
         assert!(m.textures(&m.groups[&None], None, 0, None).is_ok());
+    }
+
+    /// An engine stage 18, 27 or 16 the frame's words send to the default
+    /// texture is given no view: the set binds its own bitmap there, and
+    /// refuses when it has none or the id is another's.
+    #[test]
+    fn an_engine_stage_with_no_view_binds_the_default_texture() {
+        let targets = Selection { targets: true, ..Selection::default() };
+        for id in [16u8, 18, 27] {
+            let m = material(15, vec![vec![engine_pass(id)]]);
+            let pass = layer_passes_selected(&m, 15, targets).unwrap().remove(0);
+            let mut program = FogProgram::compile(&pass, &super::tests::cluster_code()).unwrap();
+            program.program.dims[0] = Some(shaders::psh::TextureDim::D2);
+            let Ok(ctx) = gfx::GfxContext::headless() else { return };
+            let world = super::tests::world();
+            let parts: super::tests::Parts =
+                super::tests::parts(&world).into_iter().filter(|((o, _), _)| matches!(o, Owner::Cluster(_))).collect();
+            let mut set = FogSet::new(&ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
+            let selected = [(Owner::Cluster(0), 0)];
+            assert!(!set.has_default_texture());
+            assert!(set.supply(&ctx.device, &HashMap::new(), &selected).is_err(), "{id}: no default uploaded");
+            let image = crate::gpu::Image::solid([255; 4]);
+            set.set_default_texture(crate::gpu::texture(&ctx.device, &ctx.queue, &image, "default"));
+            set.supply(&ctx.device, &HashMap::new(), &selected).unwrap();
+            assert!(set.materials[&0].supplied.contains_key(&(None, 0)), "{id}");
+        }
+        // Another id still needs its own view.
+        let m = material(15, vec![vec![engine_pass(20)]]);
+        let pass = layer_passes_selected(&m, 15, targets).unwrap().remove(0);
+        let mut program = FogProgram::compile(&pass, &super::tests::cluster_code()).unwrap();
+        program.program.dims[0] = Some(shaders::psh::TextureDim::D2);
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = super::tests::world();
+        let parts: super::tests::Parts =
+            super::tests::parts(&world).into_iter().filter(|((o, _), _)| matches!(o, Owner::Cluster(_))).collect();
+        let mut set = FogSet::new(&ctx.device, &ctx.queue, &world, parts, [(0, vec![program])].into(), &mut |_| None, &mut |_| None);
+        let image = crate::gpu::Image::solid([255; 4]);
+        set.set_default_texture(crate::gpu::texture(&ctx.device, &ctx.queue, &image, "default"));
+        assert!(set.supply(&ctx.device, &HashMap::new(), &[(Owner::Cluster(0), 0)]).is_err());
     }
 
     /// Every choice of one image per frame stage, up to the cap.

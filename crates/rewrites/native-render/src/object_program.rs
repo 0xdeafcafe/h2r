@@ -454,6 +454,12 @@ pub const VIEW_TEXTURE: u8 = 5;
 /// in texels of that size.
 pub const SCENE_COPY_TEXTURE: u8 = 17;
 
+/// The render targets the object draw is given as engine textures, as
+/// `screen_look::bound` names them: the texture accumulation target
+/// (ids 2 and 3) and the scene copy (17).
+pub const TEXACCUM_TARGET: u32 = 1;
+pub const SCENE_COPY_TARGET: u32 = 0x13;
+
 /// The scene copy's size in guest pixels, before the render scale.
 pub const SCENE_COPY_SIZE: (u32, u32) = (320, 240);
 
@@ -498,16 +504,27 @@ fn object_look_stages_with(
     {
         r.origin = Origin::Instance;
     }
-    let mut bound = EngineBound::default();
+    let mut engine = EngineBound::default();
     for (n, t) in instance.textures.iter_mut().enumerate() {
         let Some(t) = t else { continue };
-        let slot = match t.source {
-            tags::material::TextureSource::Engine(NORMALIZATION_TEXTURE) => {
-                &mut bound.normalization[n]
+        let tags::material::TextureSource::Engine(id) = t.source else { continue };
+        // What the id binds, from the one supply every stage shares
+        // (`screen_look::bound`; an object draws outside a light's
+        // passes). The draw gives the object passes the normalization
+        // cube, the accumulation target, the view's colour and the scene
+        // copy; the other binds stay in the look, which refuses them by
+        // name.
+        use crate::screen_look::{Bound, EngineWords, bound};
+        let slot = match bound(id, &EngineWords::LAYER) {
+            Bound::Bitmap { offset: tags::material::RASTERIZER_NORMALIZATION, .. } => &mut engine.normalization[n],
+            Bound::Target(TEXACCUM_TARGET) => &mut engine.texaccum[n],
+            Bound::View => &mut engine.view[n],
+            Bound::Target(SCENE_COPY_TARGET) => &mut engine.scene_copy[n],
+            // The stage is cleared: sampled as nothing.
+            Bound::Cleared => {
+                t.source = tags::material::TextureSource::None;
+                continue;
             }
-            tags::material::TextureSource::Engine(TEXACCUM_TEXTURE) => &mut bound.texaccum[n],
-            tags::material::TextureSource::Engine(VIEW_TEXTURE) => &mut bound.view[n],
-            tags::material::TextureSource::Engine(SCENE_COPY_TEXTURE) => &mut bound.scene_copy[n],
             _ => continue,
         };
         *slot = true;
@@ -515,7 +532,7 @@ fn object_look_stages_with(
     }
     let mut look = implementation_look(pass, &instance).map_err(|r: Refusal| format!("{r:?}"))?;
     look.per_draw_inputs = false;
-    Ok((look, bound))
+    Ok((look, engine))
 }
 
 /// Whether an object pass sets constant `c` (hardware numbering) for
@@ -1150,6 +1167,30 @@ pub(crate) mod tests {
         assert_eq!(pass.scene_copy, [false, true, false, false]);
         assert_eq!(pass.view, [false; 4]);
         assert_eq!(pass.program.dims[1], Some(shaders::psh::TextureDim::D2));
+    }
+
+    /// The object binder classifies each id through `screen_look::bound`:
+    /// 2 and 3 are the same accumulation target, 4 clears the stage, and an
+    /// id whose bind the object draw is not given (a bitmap by datum, a
+    /// slot, another target) stays in the look, which refuses it.
+    #[test]
+    fn the_object_binder_follows_the_engine_texture_supply() {
+        use tags::material::{StageTexture, TextureSource};
+        let with = |id: u8| {
+            let mut imp = lit();
+            imp.textures[1] = Some(StageTexture { source: TextureSource::Engine(id), size: None, stage_size: None });
+            imp.pixel_shader = shaders::PixelShaderDef { texture_modes: 1 << 5, ..Default::default() }.to_bytes();
+            object_look_stages(map::TagId(0xe000_0001), &imp)
+        };
+        let (look, bound) = with(2).unwrap();
+        assert_eq!(bound.texaccum, [false, true, false, false]);
+        assert_eq!(look.textures[1], Stage::Empty);
+        let (look, bound) = with(4).unwrap();
+        assert_eq!(bound, EngineBound::default());
+        assert_eq!(look.textures[1], Stage::Empty, "a cleared stage samples nothing");
+        for id in [6, 9, 18, 24] {
+            assert!(with(id).is_err(), "{id} is not given to an object draw");
+        }
     }
 
     #[test]

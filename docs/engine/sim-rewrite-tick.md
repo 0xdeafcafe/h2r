@@ -45,22 +45,38 @@ a rate becomes a step; no row holds a literal 30.
 
 Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
 with the record's bytes reserved below the call's stack); a Rust phase is a
-body in the driver. Eight phases are Rust; the other 21 are guest calls,
-and `tick-ledger.toml` counts them:
+body in the driver. Twenty phases are Rust; the other 9 are guest calls,
+and `tick-ledger.toml` counts them. The phases ported whole from their
+lifted bodies are one module each under `engine/src/tick_phases/`
+(`tick_phases::owns`, `tick_phases::run`); a callee owned by another
+subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
-| 1 `players_before` `0x14d3a0` | `engine/src/players_before.rs` | twenty leaves: the spawn checks and calls, the seat checks, the per-player record replies |
-| 18 `players_after` `0x14d8b0` | `engine/src/players_after.rs` | sixteen leaves: the controls, the hold test, the reply build and send, the fades and sounds, the record test and use, the per-player steps |
+| 1 `players_before` `0x14d3a0` | `engine/src/players_before.rs`, `players_before/leaves.rs`, `players_before/calls.rs` | the spawn gate, the spawn and its follow-up `15ed60`, the respawn `14f0f0`, the display test `163b60`, the record replies `14f820` and the seats `1505f0`, `150790`; under the Rust callees, the engine virtual `+0x18`, the co-op checks `cc170`, `1ca670` and placing `14e970`, the message `b5a70`, the event post and the peer drop |
+| 2 `input_random` `0x138db0` | `engine/src/tick_phases/input_random.rs` | nothing |
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | 28 helper entries in `ai_update::GUEST_CALLS`; all six system bodies and teardown run in Rust |
+| 5 `periodic_sound_walk` `0x20b660` | `engine/src/tick_phases/sound_history.rs` | nothing; a zero period (the guest's divide fault) panics by name |
+| 7 `stats_update` `0x195ed0` | `engine/src/tick_phases/game_results.rs` | the CRT `time` `0x321aae` when the block opens; the engine's standings `0x23f3e0` (the game engine's sort), read back from the frame |
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | the evaluators of engine-facing builtins, parked by the Rust VM (`engine/src/hs_runtime.rs`); its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |
+| 14 `game_save_update` `0x2268e0` | `engine/src/tick_phases/physics_activity.rs` | the pool refresh `0x226ce0` and merge pass `0x226f80` (they build Havok records), the update `0x228770` and the release `0x2266a0` (in and out of the physics world); a nearest-player kind past its four-entry jump table panics by name |
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
+| 18 `players_after` `0x14d8b0` | `engine/src/players_after.rs` | sixteen leaves: the controls, the hold test, the reply build and send, the fades and sounds, the record test and use, the per-player steps |
+| 19 `state_4f55ec_update` `0x1df500` | `engine/src/tick_phases/state_4f55ec.rs` | the AI's notice `0x1c9830(a, b, 0, 0)`, the AI lane's |
+| 20 `game_over_check` `0x138e40` | `engine/src/tick_phases/game_over_check.rs` | nothing |
+| 21 `script_globals_step` `0x138eb0` | `engine/src/tick_phases/game_over_fade.rs`; the end fade `0x188cd0`, the class target `0x221980`, `strstr` `0x3217c0` and gain to dB `0x2197f0` in `tick_phases/sound_classes.rs` | nothing |
+| 22 `game_save_policy` `0x226050` | `engine/src/tick_phases/game_save_policy.rs` | the save `0x12b790`, the AI's blocker query `0x1ca2d0(0)` and the eight subsystem safety queries (`0xfa9a0`, `0x10ca00`, `0x1778d0`, `0xcc170`, `0x14df40`, `0x14deb0`, `0xf7a60`, `0xf7ca0`) |
+| 23 `time_clock_13c680` `0x13c680` | `engine/src/tick_phases/time_clock.rs` | nothing |
+| 24 `object_list_update` `0x123430` | `engine/src/tick_phases/object_list_update.rs` | the cache's placement `0x123550` and its I/O read `0x1235b0`, the allocator's and the loader's |
+| 25 `net_flag_decay` `0x225730` | `engine/src/tick_phases/net_flag_decay.rs` | the player's net record update `0x18fe9e` (`EDI` = net index), the network's |
 | 26 `first_person` `0x165dc1` | `engine/src/players_phases.rs`, `players_phases/slot.rs`, `players_phases/finish.rs` | the finish `0x166d75` is Rust (`players_phases/finish.rs`) over 24 leaves, with the length `0x24590`, the range `0x259d0` and the CRT `fmod` `0x373b6a` answering in `st(0)`; the selection map `0x16896f`, the block refresh `0x1682bf`, the slot id `0xcbd50`, the slot clear `0x168311` and the slot refresh `0x167e86` (with the state step `0x16834a`, the channel reset `0x1c63f0` and the flag search `0x1dd490`) are Rust; the refresh's own selection index `0x16898b`, seat id `0x166561` and last step `0x16840e` are Rust too, and it still calls ten leaves (the unit test, the channel, state and tag events, the animation manager's initialiser, node lookup, transform query, graph, bind and track lookup) |
+| 27 `screen_shake_players` `0x153950` | `engine/src/tick_phases/screen_shake.rs` | nothing; a zero fade divisor (the guest's divide error) panics by name |
 | 29 `countdown_requests` `0x16f200` | `engine/src/countdown_requests.rs` | nothing |
 
 `ai_update_matches_lifted`, `hs_update_matches_lifted` and
 `post_game_matches_lifted`, `players_before_matches_lifted`,
+`tick_phases_differential.rs` (one test per `tick_phases` module),
 `players_after_matches_lifted` and `first_person_slot_refresh_matches_lifted`
 (`engine/tests/sim_tick_differential.rs`) hold
 the bodies to the lifted functions with the guest callees stubbed. The in-place
@@ -117,3 +133,7 @@ the phases' `ECX`, `EBX` and stack argument, and the game-time page, which
 holds the clock step's writes. Both runs set the run flag at the before step.
 `sim-bridge/src/tick.rs` covers a clear flag (no phases, the close still
 runs, the tick holds) and a close that clears it.
+`tests/tick_phases_differential.rs` runs each `engine::tick_phases` module
+against its lifted phase from the image's RAM, with only the module's
+`GUEST_CALLS` stubbed, so every ported callee runs lifted on the other
+side; the stubbed calls and all RAM but the dead stack must agree.

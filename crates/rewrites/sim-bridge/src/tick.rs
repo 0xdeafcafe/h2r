@@ -155,6 +155,18 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::post_game", engine::post_game::GUEST_CALLS),
     ("engine::round_state", engine::round_state::GUEST_CALLS),
     ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
+    ("engine::tick_phases::game_over_fade", engine::tick_phases::game_over_fade::GUEST_CALLS),
+    ("engine::tick_phases::game_results", engine::tick_phases::game_results::GUEST_CALLS),
+    ("engine::tick_phases::input_random", engine::tick_phases::input_random::GUEST_CALLS),
+    ("engine::tick_phases::time_clock", engine::tick_phases::time_clock::GUEST_CALLS),
+    ("engine::tick_phases::net_flag_decay", engine::tick_phases::net_flag_decay::GUEST_CALLS),
+    ("engine::tick_phases::screen_shake", engine::tick_phases::screen_shake::GUEST_CALLS),
+    ("engine::tick_phases::game_over_check", engine::tick_phases::game_over_check::GUEST_CALLS),
+    ("engine::tick_phases::state_4f55ec", engine::tick_phases::state_4f55ec::GUEST_CALLS),
+    ("engine::tick_phases::object_list_update", engine::tick_phases::object_list_update::GUEST_CALLS),
+    ("engine::tick_phases::game_save_policy", engine::tick_phases::game_save_policy::GUEST_CALLS),
+    ("engine::tick_phases::physics_activity", engine::tick_phases::physics_activity::GUEST_CALLS),
+    ("engine::tick_phases::sound_history", engine::tick_phases::sound_history::GUEST_CALLS),
     ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
 ];
 
@@ -218,7 +230,28 @@ mod tests {
         let rust: Vec<_> = SYSTEMS.iter().filter(|p| p.owner == Owner::Rust).map(|p| p.name).collect();
         assert_eq!(
             rust,
-            ["players_before", "ai", "script_scheduler", "effects", "post_game", "players_after", "first_person", "countdown_requests"]
+            [
+                "players_before",
+                "input_random",
+                "ai",
+                "periodic_sound_walk",
+                "stats_update",
+                "script_scheduler",
+                "game_save_update",
+                "effects",
+                "post_game",
+                "players_after",
+                "state_4f55ec_update",
+                "game_over_check",
+                "script_globals_step",
+                "game_save_policy",
+                "time_clock_13c680",
+                "object_list_update",
+                "net_flag_decay",
+                "first_person",
+                "screen_shake_players",
+                "countdown_requests",
+            ]
         );
     }
     use guest_layout::memory::GuestMemory;
