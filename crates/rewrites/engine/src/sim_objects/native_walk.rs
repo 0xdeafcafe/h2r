@@ -107,9 +107,9 @@ pub const POINTS: &[&Point] = &[
 /// shared points, guarded, so the dispatchers' calls go through its
 /// chain.
 pub const TYPES: &[&Point] = &[
-    // The unit level: `c6b30`, its nine children and theirs, and the
-    // animation state `111650` the biped tree calls.
-    &points::UNIT_UPDATE,
+    // The unit level: `c6b30`'s children and theirs (the shell `c6b30` is
+    // the typed entry `sim_bridge::sim_units`, a guest call from here), and
+    // the animation state `111650` the biped tree calls.
     &points::UNIT_UPDATE_CONTROL,
     &points::UNIT_UPDATE_STATE,
     &points::UNIT_IDLE_TEST,

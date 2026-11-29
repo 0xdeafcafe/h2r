@@ -1,0 +1,392 @@
+//! The unit update as typed Rust over typed guest callouts
+//! (docs/engine/sim-world-design.md, slice K1): `c6b30` and everything
+//! under it that is typed (`sim_objects::unit_update`), replacing the
+//! register-level bodies of `engine::sim_objects::{unit, unit_rest,
+//! unit_state::seats}` that only `c6b30` called.
+//!
+//! The kernel is `unit_update::update`, `async` over [`UnitHost`].
+//! [`UnitCalls`] is the live host. The object table it works on is imported
+//! from the arena at the entry; before a callout the slots the kernel
+//! changed are written back ([`ObjectTable::scatter_slots`]) and after it
+//! the table is imported again, since a callee may write any object. The
+//! entry writes the changed slots back once more at its end.
+//!
+//! The guest functions the kernel still needs, with the registers each
+//! reads (all others dead):
+//!
+//! | Callee | In | Out |
+//! |---|---|---|
+//! | `c49b0`, `c58f0`, `c60c0` | stack: unit | `al` did something |
+//! | `1c9c80` | `eax` unit, `edx` source, stack: word, amount, 0, 1 | |
+//! | `cffc0` | `edi` unit | |
+//! | `e6fe0` | `eax` unit, `ecx` state | `al` |
+//! | `100880` | `eax` weapon, `ebx` none | `al` |
+//! | `bfe60` | `edx` team + 0x10, stack: the local player's team record | `al` |
+//! | `b58c0` | stack: entity, flags | |
+//! | `c5890` | `ax` state, `edi` the body | |
+//! | `c5740` | `eax` unit, stack: on | |
+//! | `20b140` | `eax` speaker, stack: the block's record, 0 | |
+//! | `1891d0` | `eax` the image's immediate, `esi` unit, stack: `&{_, flags, speaker, 1.0}` | `eax` handle |
+//! | `20d220` | `eax` sound, stack: unit, line, the block's sound record | |
+//! | `20d570` | `eax` sound, `dx` line, stack: unit, the block's sound record | |
+//! | `20fd50` | `eax` unit, `ecx` sound | |
+//! | `d0c10` | `ebx` unit | |
+//! | `e68c0` | `ecx` state, stack: unit | |
+//! | `e4050` | `eax` unit | `al` |
+//! | `d1080` | `eax` unit, stack: `&frame`, `&gains` | `al`; the frame |
+//! | `138880` | none | `al` |
+//!
+//! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_*.c`.
+
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
+use guest_layout::{Datum, points};
+use hooks::Builder;
+use sim_objects::unit_update::{self, ControlFrame, Untyped, UnitHost};
+use sim_objects::{ObjectRecord, ObjectTable};
+
+use crate::callouts::{Scratch, call};
+
+/// The label of the entry.
+pub const LABEL: &str = "units: typed";
+
+/// The points whose register-level bodies this replaces: `c6b30` and the
+/// children only it called (`c6740`, `c6810`, `c6990`, `114c60`, `c50a0`,
+/// `c5eb0`, `ce0c0`), which the kernel runs typed.
+pub const REPLACED: [&points::Point; 1] = [&points::UNIT_UPDATE];
+
+const CONTROL: u32 = points::UNIT_UPDATE_CONTROL.base;
+const STATE: u32 = points::UNIT_UPDATE_STATE.base;
+const MOVEMENT: u32 = points::UNIT_MOVEMENT.base;
+const INJURY: u32 = 0x001c_9c80;
+const DELAY_ENDED: u32 = 0x000c_ffc0;
+const STATE_TEST: u32 = 0x000e_6fe0;
+const WEAPON_TEST: u32 = 0x0010_0880;
+const FRIENDLY: u32 = 0x000b_fe60;
+const ENTITY_EVENT: u32 = 0x000b_58c0;
+const LIGHT_STATE: u32 = 0x000c_5890;
+const CAMO_SET: u32 = 0x000c_5740;
+const VOICE: u32 = 0x0020_b140;
+const START: u32 = 0x0018_91d0;
+const SOUND_BEGIN: u32 = 0x0020_d220;
+const SOUND_STEP: u32 = 0x0020_d570;
+const SOUND_END: u32 = 0x0020_fd50;
+const CONTROL_BEGIN: u32 = 0x000d_0c10;
+const STATE_SET: u32 = 0x000e_68c0;
+const ALIVE_TEST: u32 = 0x000e_4050;
+const CONTROL_FRAME: u32 = 0x000d_1080;
+const VIEW_TEST: u32 = 0x0013_8880;
+
+/// The globals and constants the kernel reads.
+const TIME: u32 = points::GAME_TIME.base;
+const GAME: u32 = points::GAME_GLOBALS.base;
+const PLAYERS: u32 = points::PLAYERS.base;
+const ACTORS: u32 = points::ACTORS.base;
+const TAGS: u32 = points::TAG_ENTRIES.base;
+/// The skull bytes: Envy at `+0`, Assassins at `+2`.
+const SKULLS: u32 = points::SKULLS.base;
+/// Holds the player's record (`+0xc4` the team record `bfe60` compares).
+const LOCAL_PLAYER: u32 = 0x004f_55ec;
+/// Holds a pointer to a byte that is set when the game is paused.
+const PAUSED: u32 = 0x0051_07e8;
+const ONE: u32 = 0x0045_dbc0;
+const CAMO_BLEND_RATE: u32 = 0x0045_dc64;
+/// The `imm32` of `push imm` at `c6918`.
+const CAMO_EVENT_FLAGS: u32 = 0x000c_6919;
+const LIGHT_TIMER: u32 = 0x0045_dc10;
+const LIGHT_ON: u32 = 0x0045_dc5c;
+const LIGHT_OFF: u32 = 0x0044_ae88;
+const DIALOGUE_SCALE: u32 = 0x0043_ff08;
+const STEP_LOW: u32 = 0x0044_5630;
+const STEP_HIGH: u32 = 0x0045_dc68;
+/// The `imm32` of `mov eax, imm` at `114d43`.
+const DIALOGUE_IMM: u32 = 0x0011_4d44;
+/// The blend weights of the control refresh, and the pair after a reset.
+const BLEND: (u32, u32) = (0x0045_dd1c, 0x0044_ae90);
+const BLEND_RESET: (u32, u32) = (0x0045_ddac, 0x0045_dc1c);
+/// The skull the camouflage reads.
+const ASSASSINS: u8 = points::skull_gates::ASSASSINS;
+
+/// The live host: the arena's objects imported into a table, guest calls
+/// through the entry's `Cx`.
+pub struct UnitCalls {
+    cx: Cx,
+    table: ObjectTable,
+}
+
+impl UnitCalls {
+    pub fn new(cx: Cx) -> Self {
+        let table = cx
+            .read(|m| ObjectTable::import(m))
+            .unwrap_or_else(|e| panic!("units: the objects array does not import: {e:?}"))
+            .unwrap_or_else(|| panic!("units: the update ran with no objects array"));
+        Self { cx, table }
+    }
+
+    /// The changed slots go back to the arena.
+    pub fn flush(&mut self) {
+        let dirty = self.table.dirty_slots();
+        if dirty.is_empty() {
+            return;
+        }
+        self.cx
+            .write(|m| self.table.scatter_slots(m, &dirty))
+            .unwrap_or_else(|e| panic!("units: the changed slots do not scatter: {e:?}"));
+        self.table.clear_dirty();
+    }
+
+    /// The table, as the arena has it after a callee wrote.
+    fn reload(&mut self) {
+        self.table = self
+            .cx
+            .read(|m| ObjectTable::import(m))
+            .unwrap_or_else(|e| panic!("units: the objects array does not import after a callout: {e:?}"))
+            .unwrap_or_else(|| panic!("units: a callout removed the objects array"));
+    }
+
+    /// One awaited guest call: the table goes out before it and comes back
+    /// after it.
+    async fn callout(&mut self, what: &str, g: GuestCall) -> guest_layout::entry::Regs {
+        self.flush();
+        let regs = call(&self.cx, what, g).await;
+        self.reload();
+        regs
+    }
+
+    fn u32_at(&self, addr: u32) -> u32 {
+        self.cx.read(|m| m.u32(addr)).unwrap_or_else(|e| panic!("units: read {addr:#x}: {e:?}"))
+    }
+
+    fn u16_at(&self, addr: u32) -> u16 {
+        self.cx.read(|m| m.u16(addr)).unwrap_or_else(|e| panic!("units: read {addr:#x}: {e:?}"))
+    }
+
+    fn u8_at(&self, addr: u32) -> u8 {
+        self.cx.read(|m| m.u8(addr)).unwrap_or_else(|e| panic!("units: read {addr:#x}: {e:?}"))
+    }
+
+    fn f32_at(&self, addr: u32) -> f32 {
+        f32::from_bits(self.u32_at(addr))
+    }
+
+    /// `[[global] + 0x44]`: the data of the datum array `global` points at.
+    fn array_data(&self, global: u32) -> u32 {
+        self.u32_at(self.u32_at(global).wrapping_add(0x44))
+    }
+
+    /// A tag's data (`[tags + (datum & ffff) * 16 + 8]`).
+    fn tag_data(&self, datum: Datum) -> u32 {
+        self.u32_at(self.u32_at(TAGS).wrapping_add((datum.raw() & 0xffff) << 4).wrapping_add(8))
+    }
+
+    /// The unit's body in guest memory.
+    fn body(&self, unit: Datum) -> u32 {
+        let r: &ObjectRecord = self
+            .table
+            .at_slot_of(unit.raw())
+            .unwrap_or_else(|| panic!("units: a callout names {unit:?}, which no object holds"))
+            .1;
+        r.body_addr
+    }
+}
+
+impl UnitHost for UnitCalls {
+    fn table(&self) -> &ObjectTable {
+        &self.table
+    }
+    fn table_mut(&mut self) -> &mut ObjectTable {
+        &mut self.table
+    }
+
+    fn tick_seconds(&self) -> f32 {
+        self.f32_at(self.u32_at(TIME).wrapping_add(4))
+    }
+    fn tick_rate(&self) -> i16 {
+        self.u16_at(self.u32_at(TIME).wrapping_add(2)) as i16
+    }
+    fn assassins(&self) -> bool {
+        // The campaign, or the gate a Firefight host answers for the skull,
+        // and the skull's byte on.
+        engine::skull_gate::passes(self.u32_at(self.u32_at(GAME).wrapping_add(8)), ASSASSINS)
+            && self.u8_at(SKULLS + 2) != 0
+    }
+    fn player_team(&self, player: Datum) -> i16 {
+        let at = self.array_data(PLAYERS).wrapping_add((player.raw() & 0xffff).wrapping_mul(0x21c));
+        i16::from(self.u8_at(at.wrapping_add(0xc0)) as i8)
+    }
+    fn actor_team(&self, actor: Datum) -> i16 {
+        let at = self.array_data(ACTORS).wrapping_add((actor.raw() & 0xffff).wrapping_mul(0x888));
+        self.u16_at(at.wrapping_add(0x24)) as i16
+    }
+    fn seat_is_primary(&self, vehicle: Datum, seat: i16) -> bool {
+        let seats = self.u32_at(self.tag_data(vehicle).wrapping_add(0x1cc));
+        let at = seats.wrapping_add((i32::from(seat) as u32).wrapping_mul(0xb0));
+        (self.u32_at(at) >> 0xb) & 1 != 0
+    }
+    fn camo_blend_rate(&self) -> f32 {
+        self.f32_at(CAMO_BLEND_RATE)
+    }
+    fn camo_event_flags(&self) -> u32 {
+        self.u32_at(CAMO_EVENT_FLAGS)
+    }
+    fn campaign(&self) -> bool {
+        self.game_mode() == 1
+    }
+    fn player_flag(&self, player: Datum) -> bool {
+        let at = self.array_data(PLAYERS).wrapping_add((player.raw() & 0xffff).wrapping_mul(0x21c));
+        self.u8_at(at.wrapping_add(0x88)) == 1
+    }
+    fn envy(&self) -> bool {
+        self.u8_at(SKULLS) != 0
+    }
+    fn paused(&self) -> bool {
+        self.u8_at(self.u32_at(PAUSED)) != 0
+    }
+    fn light_timer(&self) -> f32 {
+        self.f32_at(LIGHT_TIMER)
+    }
+    fn light_on_scale(&self) -> f32 {
+        self.f32_at(LIGHT_ON)
+    }
+    fn light_off_scale(&self) -> f32 {
+        self.f32_at(LIGHT_OFF)
+    }
+    fn dialogue_scale(&self) -> f32 {
+        self.f32_at(DIALOGUE_SCALE)
+    }
+    fn dialogue_step(&self) -> (f32, f32) {
+        (self.f32_at(STEP_LOW), self.f32_at(STEP_HIGH))
+    }
+    fn unit_unpowered(&self, def: Datum) -> bool {
+        (self.u32_at(self.tag_data(def).wrapping_add(0xbc)) >> 0xb) & 1 != 0
+    }
+    fn powered_seats(&self, def: Datum) -> Vec<f32> {
+        let data = self.tag_data(def);
+        let count = self.u32_at(data.wrapping_add(0x1b8)) as i32;
+        let at = self.u32_at(data.wrapping_add(0x1bc));
+        (0..count.max(0) as u32).map(|n| self.f32_at(at.wrapping_add(n * 8))).collect()
+    }
+    fn game_mode(&self) -> u32 {
+        self.u32_at(self.u32_at(GAME).wrapping_add(8))
+    }
+    fn game_phase(&self) -> u8 {
+        self.u8_at(self.u32_at(GAME).wrapping_add(0xc))
+    }
+    fn blend_weights(&self, reset: bool) -> (f32, f32) {
+        let (a, b) = if reset { BLEND_RESET } else { BLEND };
+        (self.f32_at(a), self.f32_at(b))
+    }
+
+    async fn injury(&mut self, unit: Datum, word: u16, amount: u32, source: Datum) {
+        let g = GuestCall::new(INJURY).eax(unit.raw()).edx(source.raw()).args([u32::from(word), amount, 0, 1]);
+        self.callout("unit injury 1c9c80", g).await;
+    }
+    async fn delay_ended(&mut self, unit: Datum) {
+        self.callout("unit delay cffc0", GuestCall::new(DELAY_ENDED).edi(unit.raw())).await;
+    }
+    async fn state_test(&mut self, unit: Datum, state: u32) -> bool {
+        let r = self.callout("unit state test e6fe0", GuestCall::new(STATE_TEST).eax(unit.raw()).ecx(state)).await;
+        r.eax as u8 != 0
+    }
+    async fn weapon_test(&mut self, weapon: Datum) -> bool {
+        let r = self.callout("weapon idle test 100880", GuestCall::new(WEAPON_TEST).eax(weapon.raw()).ebx(u32::MAX)).await;
+        r.eax as u8 != 0
+    }
+    async fn friendly_to_player(&mut self, team: i16) -> bool {
+        let record = self.u32_at(LOCAL_PLAYER).wrapping_add(0xc4);
+        let g = GuestCall::new(FRIENDLY).edx((i32::from(team) as u32).wrapping_add(0x10)).args([record]);
+        self.callout("team friendly bfe60", g).await.eax as u8 != 0
+    }
+    async fn entity_event(&mut self, entity: u32, flags: u32) {
+        self.callout("entity event b58c0", GuestCall::new(ENTITY_EVENT).args([entity, flags])).await;
+    }
+    async fn light_state(&mut self, unit: Datum, state: u16) {
+        let body = self.body(unit);
+        self.callout("unit state c5890", GuestCall::new(LIGHT_STATE).eax(u32::from(state)).edi(body)).await;
+    }
+    async fn camo_set(&mut self, unit: Datum, on: bool) {
+        self.callout("unit camouflage c5740", GuestCall::new(CAMO_SET).eax(unit.raw()).args([u32::from(on)])).await;
+    }
+    async fn dialogue_voice(&mut self, unit: Datum, speaker: Datum, at: usize) {
+        let record = self.body(unit).wrapping_add(at as u32);
+        self.callout("dialogue voice 20b140", GuestCall::new(VOICE).eax(speaker.raw()).args([record, 0])).await;
+    }
+    async fn dialogue_start(&mut self, unit: Datum, flags: u32, speaker: Datum) -> u32 {
+        let imm = self.u32_at(DIALOGUE_IMM);
+        let one = self.u32_at(ONE);
+        let s = Scratch::new(&self.cx, 16);
+        self.cx
+            .write(|m| {
+                let words: Vec<u8> = [0, flags, speaker.raw(), one].iter().flat_map(|w| w.to_le_bytes()).collect();
+                m.write(s.at(0), &words)
+            })
+            .unwrap_or_else(|e| panic!("units: the dialogue record does not write: {e:?}"));
+        let g = s.below(GuestCall::new(START).eax(imm).esi(unit.raw()).args([s.at(0)]));
+        self.callout("dialogue start 1891d0", g).await.eax
+    }
+    async fn dialogue_sound_begin(&mut self, unit: Datum, sound: u32, line: u16, at: usize) {
+        let record = self.body(unit).wrapping_add(at as u32);
+        let g = GuestCall::new(SOUND_BEGIN).eax(sound).args([unit.raw(), u32::from(line), record]);
+        self.callout("dialogue sound begin 20d220", g).await;
+    }
+    async fn dialogue_sound_step(&mut self, unit: Datum, sound: u32, line: u16, at: usize) {
+        let record = self.body(unit).wrapping_add(at as u32);
+        let g = GuestCall::new(SOUND_STEP).eax(sound).edx(u32::from(line)).args([unit.raw(), record]);
+        self.callout("dialogue sound step 20d570", g).await;
+    }
+    async fn dialogue_sound_end(&mut self, unit: Datum, sound: u32) {
+        self.callout("dialogue sound end 20fd50", GuestCall::new(SOUND_END).eax(unit.raw()).ecx(sound)).await;
+    }
+    async fn control_begin(&mut self, unit: Datum) {
+        self.callout("unit control d0c10", GuestCall::new(CONTROL_BEGIN).ebx(unit.raw())).await;
+    }
+    async fn state_set(&mut self, unit: Datum, n: u32) {
+        self.callout("unit state set e68c0", GuestCall::new(STATE_SET).ecx(n).args([unit.raw()])).await;
+    }
+    async fn unit_alive_test(&mut self, unit: Datum) -> bool {
+        self.callout("unit test e4050", GuestCall::new(ALIVE_TEST).eax(unit.raw())).await.eax as u8 != 0
+    }
+    async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame> {
+        // `d1080` fills the gains and limits (five floats) and, right
+        // after them, the frame (thirteen), as the retail frame has them.
+        let s = Scratch::new(&self.cx, 0x50);
+        let (gains, frame) = (s.at(0), s.at(0x14));
+        let g = s.below(GuestCall::new(CONTROL_FRAME).eax(unit.raw()).args([frame, gains]));
+        let found = self.callout("unit control frame d1080", g).await.eax as u8 != 0;
+        if !found {
+            return None;
+        }
+        let f = |at: u32| self.f32_at(at);
+        let vec = |at: u32| [f(at), f(at + 4), f(at + 8)];
+        Some(ControlFrame {
+            scale: f(frame),
+            axes: [vec(frame + 4), vec(frame + 0x10), vec(frame + 0x1c)],
+            position: vec(frame + 0x28),
+            gains: vec(gains),
+            limits: [f(gains + 0xc), f(gains + 0x10)],
+        })
+    }
+    async fn view_test(&mut self, _: Datum) -> bool {
+        self.callout("unit view test 138880", GuestCall::new(VIEW_TEST)).await.eax as u8 != 0
+    }
+    async fn untyped(&mut self, callee: Untyped, unit: Datum) -> bool {
+        let (what, target) = match callee {
+            Untyped::Control => ("unit control update c49b0", CONTROL),
+            Untyped::State => ("unit state update c58f0", STATE),
+            Untyped::Movement => ("unit movement c60c0", MOVEMENT),
+        };
+        self.callout(what, GuestCall::new(target).args([unit.raw()])).await.eax as u8 != 0
+    }
+}
+
+/// `c6b30 (unit: stack 0) -> al`; `ret 4`.
+pub async fn update_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.arg(0)?);
+    let mut host = UnitCalls::new(cx);
+    let did = unit_update::update(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(did), 4))
+}
+
+pub(crate) fn install(b: &mut Builder) {
+    b.raw().implement_async(&points::UNIT_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
+}

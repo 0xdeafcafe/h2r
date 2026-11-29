@@ -8,8 +8,8 @@
 [records]
 # 0x12c - 172 named (35 fields)
 ObjectCore = 128
-# 0x21c - 146 named (28 fields)
-UnitPart = 394
+# 0x21c - 228 named (42 fields)
+UnitPart = 312
 # 0x110 - 2 (salt) - 21 named
 LightRecord = 249
 # 0x21c - 2 (salt) - 88 named
