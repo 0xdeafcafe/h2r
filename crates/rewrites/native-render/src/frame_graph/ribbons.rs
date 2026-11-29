@@ -21,7 +21,7 @@
 //! (docs/graphics/native-particles.md, "Weather").
 //!
 //! An item whose material has no pipeline (`ribbon_draw::check`), or whose
-//! bitmap the game did not register, panics by name.
+//! bitmap the game did not register, is logged once and draws nothing.
 
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
@@ -77,16 +77,21 @@ fn held_for(device: &wgpu::Device) -> Arc<Mutex<Held>> {
 }
 
 impl Held {
-    fn pipeline(&mut self, key: Key) -> Arc<RibbonDraw> {
+    /// The pipeline for `key`; none (logged once) when it is refused.
+    fn pipeline(&mut self, key: Key) -> Option<Arc<RibbonDraw>> {
         if let Some((_, p)) = self.pipelines.iter().find(|(k, _)| *k == key) {
-            return Arc::clone(p);
+            return Some(Arc::clone(p));
         }
         let (colour, depth, mode, stride, tested) = key;
-        let made = RibbonDraw::new(&self.device, colour, depth, mode, stride, tested)
-            .unwrap_or_else(|cause| unimplemented!("ribbons: blend mode {mode}, stride {stride}: {cause}"));
-        let made = Arc::new(made);
+        let made = match RibbonDraw::new(&self.device, colour, depth, mode, stride, tested) {
+            Ok(made) => Arc::new(made),
+            Err(cause) => {
+                logging::error_once!(target: "native_render", "ribbons: blend mode {mode}, stride {stride}: {cause}; the item draws nothing");
+                return None;
+            }
+        };
         self.pipelines.push((key, Arc::clone(&made)));
-        made
+        Some(made)
     }
 
     /// The bitmap's texture, uploaded the first time.
@@ -244,7 +249,7 @@ struct Ready {
 }
 
 /// The plate's strip, textures and uniform. A layer's bitmap the game did
-/// not register panics by name.
+/// not register logs once and draws no plate.
 fn plate_ready(
     held: &mut Held,
     target: &ExternalAttachments,
@@ -252,18 +257,20 @@ fn plate_ready(
     used: &mut Vec<Arc<SpriteBitmap>>,
     bitmaps: [u32; 3],
     placed: &Placed,
-) -> Ready {
+) -> Option<Ready> {
     let device = &target.device;
-    let layers = bitmaps.map(|datum| {
-        let bitmap = crate::effect_bitmaps::get(datum, 0)
-            .unwrap_or_else(|| unimplemented!("weather plate: bitmap {datum:#x} was not registered by the game"));
-        let texture = held.texture(&target.queue, &bitmap);
+    let mut layers = Vec::with_capacity(3);
+    for datum in bitmaps {
+        let Some(bitmap) = crate::effect_bitmaps::get(datum, 0) else {
+            logging::error_once!(target: "native_render", "weather plate: bitmap {datum:#x} was not registered by the game; the plate draws nothing");
+            return None;
+        };
+        layers.push(held.texture(&target.queue, &bitmap));
         used.push(bitmap);
-        texture
-    });
+    }
     // Stages 0 to 2 wrap and filter linearly (the sheet scrolls).
     let sampler = held.sampler(&EffectMaterial { bitmap: 0, image: 0, blend: PLATE_BLEND, flags: 0, map_flags: 0 });
-    let pipeline = held.pipeline((target.color_format, target.depth_format, PLATE_BLEND, PLATE_STRIDE, true));
+    let pipeline = held.pipeline((target.color_format, target.depth_format, PLATE_BLEND, PLATE_STRIDE, true))?;
     let mut uniform: Vec<f32> = placed.window.to_vec();
     for s in placed.scroll {
         uniform.extend([s[0], s[1], 0.0, 0.0]);
@@ -280,7 +287,7 @@ fn plate_ready(
         contents: &placed.vertices,
         usage: wgpu::BufferUsages::VERTEX,
     });
-    Ready { pipeline, group, vertices, count: 4 }
+    Some(Ready { pipeline, group, vertices, count: 4 })
 }
 
 impl RibbonStage {
@@ -299,29 +306,40 @@ impl RibbonStage {
         for item in self.scene.views[self.index].effects.items().iter().filter(|i| late(i) == self.late) {
             if let EffectItem::WeatherPlate(p) = item {
                 let Some(placed) = weather_scene::placed(p, self.camera.near, self.camera.far) else { continue };
-                ready.push(plate_ready(&mut held, target, &view, &mut used, p.bitmaps, &placed));
+                ready.extend(plate_ready(&mut held, target, &view, &mut used, p.bitmaps, &placed));
                 continue;
             }
             let Some(Drawn { bytes, stride, material, depth_tested, flare }) = drawn(item, &self.camera) else { continue };
             if let Err(cause) = ribbon_draw::check(material) {
-                unimplemented!(
-                    "ribbons: bitmap {:#x}, blend mode {}, flags {:#x}: {cause}",
+                logging::error_once!(
+                    target: "native_render",
+                    "ribbons: bitmap {:#x}, blend mode {}, flags {:#x}: {cause}; the item draws nothing",
                     material.bitmap,
                     material.blend,
                     material.flags
                 );
+                continue;
             }
             if !matches!(stride, RIBBON_STRIDE | QUAD_STRIDE) || bytes.is_empty() || bytes.len() % stride as usize != 0 {
-                unimplemented!("ribbons: {} vertex bytes at stride {stride}", bytes.len());
+                logging::error_once!(target: "native_render", "ribbons: {} vertex bytes at stride {stride}; the item draws nothing", bytes.len());
+                continue;
             }
             let vertices = (bytes.len() / stride as usize) as u32;
             if vertices < 3 {
                 continue;
             }
-            let bitmap = crate::effect_bitmaps::get(material.bitmap, material.image).unwrap_or_else(|| {
-                unimplemented!("ribbons: bitmap {:#x} image {} was not registered by the game", material.bitmap, material.image)
-            });
-            let pipeline = held.pipeline((target.color_format, target.depth_format, material.blend, stride, depth_tested));
+            let Some(bitmap) = crate::effect_bitmaps::get(material.bitmap, material.image) else {
+                logging::error_once!(
+                    target: "native_render",
+                    "ribbons: bitmap {:#x} image {} was not registered by the game; the item draws nothing",
+                    material.bitmap,
+                    material.image
+                );
+                continue;
+            };
+            let Some(pipeline) = held.pipeline((target.color_format, target.depth_format, material.blend, stride, depth_tested)) else {
+                continue;
+            };
             let texture = held.texture(&target.queue, &bitmap);
             let sampler = held.sampler(material);
             used.push(bitmap);

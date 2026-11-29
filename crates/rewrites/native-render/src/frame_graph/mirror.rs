@@ -81,10 +81,12 @@ impl super::Walk<'_, '_> {
     ) {
         let (colour, depth) = self.bound;
         if depth != frame_types::TargetRef::None {
-            unimplemented!("frame graph: the ocean's mirror on bound depth {depth:?}");
+            logging::error_once!(target: "native_render", "frame graph: the ocean's mirror on bound depth {depth:?}; it draws nothing");
+            return;
         }
         let Some(c) = self.target(colour) else {
-            unimplemented!("frame graph: the ocean's mirror with no colour bound")
+            logging::error_once!(target: "native_render", "frame graph: the ocean's mirror with no colour bound; it draws nothing");
+            return;
         };
         let d = self.targets.unbound_depth(self.gpu.device, c.size);
         self.clear_depth(&d);

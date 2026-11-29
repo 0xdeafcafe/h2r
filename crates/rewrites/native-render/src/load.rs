@@ -444,7 +444,7 @@ pub fn page_palette(palettes: &[[u32; 256]], key: LightmapKey) -> Result<Option<
 /// `refuse_linear` refuses a linear (unswizzled) page, whose coordinates
 /// the game gives in texels.
 ///
-/// # Panics
+/// # Errors
 ///
 /// A P8 page with no palette, and a colour page with one: the render info
 /// and the bitmap disagree.
@@ -457,9 +457,9 @@ pub fn decode_lightmap(
     use tags::PixelFormat as F;
     match (image.format, palette) {
         (F::P8, Some(_)) | (F::Rgb565 | F::Argb8888 | F::Xrgb8888, None) => {}
-        (F::P8, None) => unimplemented!("lightmap: a P8 page with palette -1"),
+        (F::P8, None) => return Err("lightmap: a P8 page with palette -1".into()),
         (f @ (F::Rgb565 | F::Argb8888 | F::Xrgb8888), Some(_)) => {
-            unimplemented!("lightmap: a {f:?} colour page with a palette")
+            return Err(format!("lightmap: a {f:?} colour page with a palette"));
         }
         (f, _) => return Err(format!("unsupported lightmap format {f:?}")),
     }
@@ -693,15 +693,15 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "lightmap: a P8 page with palette -1")]
-    fn a_p8_page_without_a_palette_panics() {
-        let _ = decode_lightmap(&page_image(tags::PixelFormat::P8), None, &mut assets::ResourceFiles::new(), false);
+    fn a_p8_page_without_a_palette_is_refused() {
+        let page = decode_lightmap(&page_image(tags::PixelFormat::P8), None, &mut assets::ResourceFiles::new(), false);
+        assert_eq!(page.unwrap_err(), "lightmap: a P8 page with palette -1");
     }
 
     #[test]
-    #[should_panic(expected = "lightmap: a Rgb565 colour page with a palette")]
-    fn a_colour_page_with_a_palette_panics() {
-        let _ = decode_lightmap(&page_image(tags::PixelFormat::Rgb565), Some(&[0; 256]), &mut assets::ResourceFiles::new(), false);
+    fn a_colour_page_with_a_palette_is_refused() {
+        let page = decode_lightmap(&page_image(tags::PixelFormat::Rgb565), Some(&[0; 256]), &mut assets::ResourceFiles::new(), false);
+        assert_eq!(page.unwrap_err(), "lightmap: a Rgb565 colour page with a palette");
     }
 
     #[test]

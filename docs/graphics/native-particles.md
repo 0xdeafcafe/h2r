@@ -178,7 +178,7 @@ visible clusters) and pushed into the view's effects as
 `EffectItem::WeatherPlate`, so they reach the frame with the view's scene.
 `native_decals::register_plates` registers each layer's bitmap for the
 effect stage (`native_render::effect_bitmaps`); one the host cannot decode
-panics by name.
+is not registered, and the ribbon stage logs it once and draws no plate.
 
 The ribbon stage draws the plates in slot 9, in their place among the
 view's effect items (`frame_graph::ribbons`). `native_render::weather_scene::placed`

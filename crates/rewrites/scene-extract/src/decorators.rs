@@ -180,23 +180,49 @@ pub fn extract_with_windows(
 /// Resolve the visible model placements of one_frame's view: the grid cells
 /// its frustum `view` reaches, each group through `windows`, its instances
 /// from `records` (the native load's, `MountedRecord`) since one_frame
-/// never fills the guest's geometry cache. A record that did not load
-/// panics by name.
+/// never fills the guest's geometry cache. A record that did not load, a
+/// view the builder has none of, or a placement that does not read is
+/// logged once by name and draws nothing.
 pub fn frame(mem: &dyn GuestRead, view: &Frustum, windows: &WindowFrusta, records: &MountedRecords, builder: &mut SceneBuilder) {
-    let records = records.as_ref().unwrap_or_else(|why| panic!("one_frame: decorator records: {why}"));
+    let records = match records.as_ref() {
+        Ok(records) => records,
+        Err(why) => {
+            logging::error_once!(target: "scene_extract", "one_frame: decorator records: {why}; the decorators draw nothing");
+            return;
+        }
+    };
     if let Some((record, Err(why))) = records.iter().enumerate().find(|(_, r)| r.is_err()) {
-        panic!("one_frame: decorator record {record}: {why}");
+        logging::error_once!(target: "scene_extract", "one_frame: decorator record {record}: {why}; the decorators draw nothing");
+        return;
     }
-    let camera = builder.view().expect("one_frame: decorators without a view").camera;
-    let k = Constants::read(mem).expect("one_frame: decorator constants");
+    let Some(camera) = builder.view().map(|v| v.camera) else {
+        logging::error_once!(target: "scene_extract", "one_frame: decorators without a view; they draw nothing");
+        return;
+    };
+    let Some(k) = Constants::read(mem) else {
+        logging::error_once!(target: "scene_extract", "one_frame: decorator constants do not read; the decorators draw nothing");
+        return;
+    };
     let grid = Grid::View { frustum: view, records };
-    let items = model_items(mem, &k, camera.position, windows, 3, grid)
-        .unwrap_or_else(|why| panic!("one_frame: decorator placement grid: {why:?}"));
+    let items = match model_items(mem, &k, camera.position, windows, 3, grid) {
+        Ok(items) => items,
+        Err(why) => {
+            logging::error_once!(target: "scene_extract", "one_frame: decorator placement grid: {why:?}; the decorators draw nothing");
+            return;
+        }
+    };
     for (slot, key) in items.into_iter().enumerate() {
-        let draw = read_placement(mem, &k, slot as u32, 3, key.shader, key.argument, key.pass, key.variant, Some(key.origin), Some(records))
-            .unwrap_or_else(|why| panic!("one_frame: decorator placement: {why:?}"));
+        let draw = match read_placement(mem, &k, slot as u32, 3, key.shader, key.argument, key.pass, key.variant, Some(key.origin), Some(records)) {
+            Ok(draw) => draw,
+            Err(why) => {
+                logging::error_once!(target: "scene_extract", "one_frame: decorator placement: {why:?}; it draws nothing");
+                continue;
+            }
+        };
         if let Some((draw, instances)) = draw {
-            builder.push_decorator(draw, &instances).expect("one_frame: decorator scene");
+            if let Err(why) = builder.push_decorator(draw, &instances) {
+                logging::error_once!(target: "scene_extract", "one_frame: decorator scene: {why:?}; it draws nothing");
+            }
         }
     }
 }

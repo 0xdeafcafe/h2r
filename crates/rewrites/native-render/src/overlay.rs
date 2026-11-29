@@ -454,7 +454,9 @@ impl OverlayPlan {
                     Ok(Some(view)) => plan.model_views.push(view),
                     // No pixel to draw: the view draws nothing.
                     Ok(None) => {}
-                    Err(why) => unimplemented!("overlay model view: {}", why.name()),
+                    Err(why) => {
+                        logging::error_once!(target: "native_render", "overlay model view: {}; it draws nothing", why.name());
+                    }
                 }
                 continue;
             }
@@ -853,15 +855,14 @@ mod tests {
         assert!(!OverlayPlan::new(&blur_only, [640, 480], &NoGlyphs).is_empty());
     }
 
-    /// A view whose record would not be a camera stops the plan by name.
+    /// A view whose record would not be a camera is logged once and drawn as nothing.
     #[test]
-    #[should_panic(expected = "overlay model view: model_view_camera")]
-    fn a_model_view_with_no_camera_is_unimplemented() {
+    fn a_model_view_with_no_camera_draws_nothing() {
         use frame_scene::{OverlayCamera, OverlayModelView};
         let mut o = Overlay::new([640, 480]);
         let camera = OverlayCamera { forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], fov_y: 0.0, planes: [0.0625, 200.0], ..OverlayCamera::default() };
         o.push_model_view(ClipRect { x: 10, y: 10, width: 64, height: 48 }, OverlayModelView { camera, objects: vec![7], lights: vec![] }).unwrap();
-        OverlayPlan::new(&o, [1280, 960], &NoGlyphs);
+        assert!(OverlayPlan::new(&o, [1280, 960], &NoGlyphs).model_views.is_empty());
     }
 
     /// A view whose viewport rounds to no pixel of the target draws

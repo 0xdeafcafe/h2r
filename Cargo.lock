@@ -4546,6 +4546,7 @@ dependencies = [
  "ir",
  "lift",
  "lifted",
+ "logging",
  "map",
  "mem-watch",
  "pollster",
@@ -6435,6 +6436,7 @@ dependencies = [
  "frame-scene",
  "guest-layout",
  "hud-kit-core",
+ "logging",
  "sim-objects",
  "sim-state",
 ]

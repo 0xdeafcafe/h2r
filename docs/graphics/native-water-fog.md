@@ -60,7 +60,7 @@ Every id of the table (`screen_look::engine_texture`, chosen per draw by `screen
 | 4 | the stage is cleared | no texture (`Stage::Empty`) | objects: no texture; others refused |
 | 5 | the view's bound target (`0x00019604`: target `[0x004858b8]`) | a copy of the bound colour made before the structure's first run (`LayerViewPass::world_view`, `snapshot_gpu::ColourCopies`), supplied as id 5 | water edge blend and objects: a copy of the bound colour |
 | 6, 8, 13, 17, 19, 20, 21, 22, 23 | targets 3, 10, 9, `0x13`, `0x15`, `0x16`, 13, `0x11`, `0x17` | frame graph target (`FogSet::supply`) | water: sampled levels; ocean: 19 and 20; objects: 17 as the scene copy; lights: 8 and 13 |
-| 7, 11 | null jump-table entries | named panic | named panic |
+| 7, 11 | null jump-table entries | logged once; `Invalid`, binds nothing | logged once; binds nothing |
 | 9 | rasterizer `+4`, attenuation volume, image 0 (`0x00019673`) | bitmap (`Selection::attenuation`) | lights |
 | 10 | with a light context (`[0x004858c8]`) the light's gel (or texture 18's target, by the definition's flag `0x80000`); without, the rasterizer default `+0x64`, image 1 (`0x000196d3` leaves the 1 `0x00019538` loaded) | bitmap (`Selection::default_texture`, image 1) | lights |
 | 12 | with a light context the gel at the light's `+0x7c`; without, rasterizer `+4`, image 0 (`0x00019716`) | bitmap (`Selection::attenuation`) | lights |

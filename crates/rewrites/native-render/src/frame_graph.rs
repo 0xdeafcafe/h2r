@@ -438,14 +438,21 @@ impl<'a, 'g> Walk<'a, 'g> {
         }
         let (colour, depth) = self.bound;
         let Some(c) = self.target(colour) else {
-            unimplemented!("frame graph: stage {} with no colour bound", stage.name())
+            logging::error_once!(target: "native_render", "frame graph: stage {} with no colour bound; it draws nothing", stage.name());
+            return;
         };
         // A colour-only bind (the overlay, the ocean's reflection) gives
         // its stages a depth of the colour's size: the scene's for the
         // scene's colour.
         let d = match depth {
             TargetRef::None => self.targets.unbound_depth(self.gpu.device, c.size),
-            depth => self.target(depth).unwrap_or_else(|| unimplemented!("frame graph: stage {} with no depth", stage.name())),
+            depth => match self.target(depth) {
+                Some(d) => d,
+                None => {
+                    logging::error_once!(target: "native_render", "frame graph: stage {} with no depth; it draws nothing", stage.name());
+                    return;
+                }
+            },
         };
         let sampled = self.sampled(&*stage, (colour, depth));
         let attachments = ExternalAttachments {
@@ -519,7 +526,8 @@ impl<'a, 'g> Walk<'a, 'g> {
             .into_iter()
             .map(|r| {
                 if r != TargetRef::None && (r == bound.0 || r == bound.1) {
-                    unimplemented!("frame graph: stage {} samples {r:?}, its own attachment", stage.name());
+                    logging::error_once!(target: "native_render", "frame graph: stage {} samples {r:?}, its own attachment; it samples nothing there", stage.name());
+                    return None;
                 }
                 self.target(r).map(|t| gfx::external::SampledLevel { view: t.view, size: t.size })
             })
@@ -590,7 +598,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             multiview_mask: None,
         });
         if let Err(e) = gfx::renderer::encode_in_pass(&mut pass, &draws.packets) {
-            unimplemented!("frame graph: stage {name} packets: {e}");
+            logging::error_once!(target: "native_render", "frame graph: stage {name} packets: {e}; the pass is dropped");
         }
         drop(pass);
         self.report.draws += draws.packets.len() as u64;
@@ -639,7 +647,7 @@ pub(crate) fn walk(
 ) -> FrameReport {
     // A value whose stage is not built is named, never drawn as retail.
     if let Some(what) = options.unbuilt() {
-        unimplemented!("frame graph: {what}");
+        logging::error_once!(target: "native_render", "frame graph: {what}");
     }
     crate::options::set_texture_filtering(options.texture_filtering);
     // The guest's shadow maps are tiles at `shadow_scale` of the guest's
