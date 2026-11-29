@@ -95,10 +95,11 @@ impl Host for Draw {
                 Some(Source::Bitmap { bitmap, image }) => Some(Bound::Texture(map_bitmap(&*mem, bitmap, image)?)),
             };
         }
-        // The fan's setup selects its own target (`0x00014bc0`) and is cut,
-        // so the fan binds its target, colour only.
+        // The fan's setup selected its own target (`0x00014bc0`), so the fan
+        // binds its target, colour only. `0x00025dc0` runs after the sorted
+        // transparents (`0x0002c19a`): the transparents slot.
         frame_builder().push(FrameOp::Bind { colour: target_ref(&*mem, fan.dest, true), depth: TargetRef::None });
-        push(&*mem, Slot::AfterLights, FanPass { fan: Arc::new(fan.clone()), stages });
+        push(&*mem, Slot::Transparents, FanPass { fan: Arc::new(fan.clone()), stages });
         Ok(())
     }
 }

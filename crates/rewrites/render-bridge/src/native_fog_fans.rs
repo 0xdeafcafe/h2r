@@ -1,37 +1,41 @@
 //! `native-fog-fans`: the second fog's screen fans (`0x00025dc0`) drawn
-//! by the native renderer (docs/graphics/retire-d3d-fog-fans.md). On with
-//! the native renderer.
+//! by the native renderer (docs/graphics/retire-d3d-fog-fans.md). Always
+//! on with the native renderer.
 //!
-//! Each fan's setup, which the fan `0x00034420` calls through EDI (return
-//! `0x0003452e`), is cut ([`turn`]) when its frame holds `0x00025dc0`'s
-//! fan call and the fan's corners callback:
+//! The retail view pass calls `0x00025dc0(cl, dl)` at `0x0002c1cb`, after
+//! the sorted transparents, when the view mode `[0x00485602]` is not 2 and
+//! `[0x004b9f88]` is 0 (`dl` 1; `cl` 1 when the signed `[0x004c19ac]` is
+//! not above 0). [`draw_view`] makes that call from `one_frame::late`
+//! with no guest body behind it: the gate (`engine::fog_fans::fans`), the
+//! two flag bytes `0x005093fd` and `0x005093fe`, the fans, and the tail's
+//! words (`0x004b8344`, `0x004075e0` zeroed) are Rust's. The lifter prunes
+//! `0x00025dc0` and the three setups, which nothing calls.
 //!
-//! | Setup (corners, fan's return) | Here |
+//! Each fan `0x00034420` makes is placed as the fan's setup and corners
+//! callback would have drawn it, over the fan's own rectangle
+//! (`engine::planar_fog::fan_rect`, `0x00034438`..`0x00034510`; the
+//! caller passes none):
+//!
+//! | Setup (corners) | Here |
 //! |---|---|
-//! | layers `0x00026880` (`0x00026ca0`, `0x00025e04`) | `engine::fog_fans::layers` into target `0x13`, the fog patch's bitmap at stages 0..3 |
-//! | layers' composite `0x00026e50` (`0x00027520`, `0x00025e2d`) | the branch byte clear: the weather plate `0x0003a5c0` (`engine::fog_fans::weather_plate_placement`), true its block with target 3 at stage 0 and `0x13` at stage 1 (`engine::fog_fans::plate_fan`); false or the byte set: the set branch, `engine::fog_fans::layers_composite` |
-//! | composite `0x000276d0` (`0x00027960`, `0x00025e2d`) | `engine::fog_fans::composite` |
+//! | layers `0x00026880` (`0x00026ca0`) | `engine::fog_fans::layers` into target `0x13`, the fog patch's bitmap at stages 0..3 |
+//! | layers' composite `0x00026e50` (`0x00027520`) | the branch byte clear: the weather plate `0x0003a5c0` (`engine::fog_fans::weather_plate_placement`), true its block with target 3 at stage 0 and `0x13` at stage 1 (`engine::fog_fans::plate_fan`); false or the byte set: the set branch, `engine::fog_fans::layers_composite` |
+//! | composite `0x000276d0` (`0x00027960`) | `engine::fog_fans::composite` |
 //!
 //! [`Host::fan`] (`native_render::fog_fans`) draws the fan at this point in
 //! the frame on the frame graph's surfaces by role (the targets' surface
-//! headers); the setup makes the writes a later read sees (the depth
-//! word) and returns AL 0, so no fan reaches D3D. The guest makes the path
-//! it makes with the gate shut, but for the fan's draw-state reset
-//! `0x00016b10` and rectangle. The setups' bodies never run.
+//! headers); the setup's writes a later read sees (the depth word
+//! `0x00509400`) are made.
 //!
-//! What the cut cannot draw is a gap, `fog fans: <cause>` (logged once, the
-//! fan not drawn); an unreadable input (`unread`) is a guest memory fault
-//! and still stops (`unimplemented!`). The gaps: no
+//! What this cannot draw is a gap, `fog fans: <cause>` (logged once, the
+//! fans of that call not drawn); an unreadable input (`unread`) is a guest
+//! memory fault and still stops (`unimplemented!`). The gaps: no
 //! host (`host`), a pass the device does not place (`placed_<why>`), the
 //! host's (a bitmap it cannot decode from the map, a stage or copy it
 //! cannot make), a bitmap that binds nothing (`texture_unbound`), a view
 //! target other than 0 (`composite into target <n>`), a target the guest
-//! has not made (no fan until it does, [`Made::Unmade`]), a weather plate
-//! call other than the composite's (`weather plate <cause>`: its kind,
-//! flags or result), a fan not finite
-//! (`fan_unfinite`), an operand the SSE or x87 model refuses (`simd`,
-//! `x87`), an unreadable input (`unread`), and a fan placed but not
-//! recorded ([`unported`], the GPU's cause).
+//! has not made (no fan that frame, not a gap), and an operand the SSE or
+//! x87 model refuses (`simd`, `x87`).
 
 use std::sync::{Arc, Mutex};
 
@@ -100,15 +104,6 @@ fn cause(e: engine::light_constants::Error) -> &'static str {
         engine::light_constants::Error::Simd => "simd",
         engine::light_constants::Error::X87(_) => "x87",
         _ => "unread",
-    }
-}
-
-/// `0x00025dc0`'s entry with `ecx` and `edx` under the call's MXCSR: a
-/// gate the SSE model refuses or that does not read panics; the fans are
-/// cut at their setups ([`turn`]).
-pub fn before_fans(mem: &dyn GuestMemory, mxcsr: u32, ecx: u32, edx: u32) {
-    if let Err(e) = ff::fans(mem, mxcsr, ecx as u8, edx as u8) {
-        unported(cause(e));
     }
 }
 
@@ -182,27 +177,6 @@ pub enum Setup {
     Layers,
     LayersComposite,
     Composite,
-}
-
-impl Setup {
-    pub fn of(entry: u32) -> Option<Setup> {
-        Some(match entry {
-            ff::setup::LAYERS => Setup::Layers,
-            ff::setup::LAYERS_COMPOSITE => Setup::LayersComposite,
-            ff::setup::COMPOSITE => Setup::Composite,
-            _ => return None,
-        })
-    }
-
-    /// The fan's return and corners callback that make a call this
-    /// setup's of `0x00025dc0`.
-    fn frame(self) -> (u32, u32) {
-        match self {
-            Setup::Layers => (ff::LAYERS_RETURN, ff::setup::LAYERS_CORNERS),
-            Setup::LayersComposite => (ff::SECOND_RETURN, ff::setup::LAYERS_COMPOSITE_CORNERS),
-            Setup::Composite => (ff::SECOND_RETURN, ff::setup::COMPOSITE_CORNERS),
-        }
-    }
 }
 
 fn floats<const N: usize>(v: [[u32; 4]; N]) -> [[f32; 4]; N] {
@@ -308,13 +282,8 @@ fn plate_fan(mem: &mut dyn GuestMemory, fog: &engine::fog_layers::FogLayers, pla
     Some(Fan { draw, dest, sources })
 }
 
-/// The setup `setup`'s call at `esp` under the call's MXCSR and x87
-/// control word, `host` the one drawing.
-pub fn turn(mem: &mut dyn GuestMemory, setup: Setup, esp: u32, mxcsr: u32, x87_control: u16, host: Option<&dyn Host>) {
-    let (fan_return, corners) = setup.frame();
-    let Some(rect_at) = ff::fan_call(&*mem, esp, fan_return, corners) else {
-        unported("setup outside the fan");
-    };
+/// The fan of `setup` over the rectangle at `rect_at`, placed on `host`.
+fn place(mem: &mut dyn GuestMemory, setup: Setup, rect_at: u32, mxcsr: u32, x87_control: u16, host: Option<&dyn Host>) {
     let fan = match fan(mem, setup, rect_at, mxcsr, x87_control) {
         Made::Draw(fan) => fan,
         Made::Unmade => return,
@@ -325,41 +294,84 @@ pub fn turn(mem: &mut dyn GuestMemory, setup: Setup, esp: u32, mxcsr: u32, x87_c
     }
 }
 
-fn setup_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {
-    let Some(setup) = Setup::of(addr) else {
-        unported("setup entry unknown");
-    };
-    let rt = Arc::clone(ctx.runtime());
-    {
-        let mut mem = rt.memory();
-        crate::gap::contain(|| turn(&mut *mem, setup, cpu.esp, cpu.mxcsr, cpu.x87.control, host().as_deref()), || ());
-    }
-    cpu.eax &= !0xff;
-    rt.memory().ret(cpu, 4)
+/// The view mode (`0x00485602`, a short): the pass is not called at 2.
+pub const VIEW_MODE: u32 = 0x0048_5602;
+/// The byte `0x0002c1b1` tests: the pass is not called when set.
+pub const NO_FANS: u32 = 0x004b_9f88;
+/// The count `0x0002c1ba` tests (signed): `cl` is 1 when it is not above 0.
+pub const LAYERS_COUNT: u32 = 0x004c_19ac;
+
+/// The flags `0x0002c1cb` passes: `(cl, dl)`, or `None` when the view
+/// pass does not call `0x00025dc0` (`0x0002c1a8`..`0x0002c1cb`).
+pub fn call_flags(mem: &dyn GuestMemory) -> Option<(u8, u8)> {
+    let read = || Ok::<_, guest_layout::MemFault>((mem.u16(VIEW_MODE)?, mem.u8(NO_FANS)?, mem.u32(LAYERS_COUNT)? as i32));
+    let (mode, skip, count) = read().unwrap_or_else(|_| unported("unread"));
+    (mode != 2 && skip == 0).then_some((u8::from(count <= 0), 1))
 }
 
+/// What `0x00025dc0` leaves behind on every path (`0x00025e2d`): the
+/// words `0x004b8344` and `0x004075e0` zeroed. (The depth clip control
+/// push `0x00041d78` 0 is the device's, which the native passes state
+/// themselves.)
+fn tail(mem: &mut dyn GuestMemory) {
+    for at in [0x004b_8344, 0x0040_75e0] {
+        mem.set_u32(at, 0).unwrap_or_else(|_| unported("unread"));
+    }
+}
+
+/// `0x00025dc0` for the view being drawn, under the frame's MXCSR and x87
+/// control word, `scratch` sixteen bytes of guest memory for the fans'
+/// rectangle: places the fans the call would draw and makes its writes.
+/// Does nothing where the view pass makes no call ([`call_flags`]).
+/// Returns whether a fan was placed.
+pub fn draw_view(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, scratch: u32) -> bool {
+    draw_with(mem, mxcsr, x87_control, scratch, host().as_deref())
+}
+
+fn draw_with(mem: &mut dyn GuestMemory, mxcsr: u32, x87_control: u16, scratch: u32, host: Option<&dyn Host>) -> bool {
+    let Some((cl, dl)) = crate::gap::contain(|| call_flags(&*mem), || None) else { return false };
+    let placed = crate::gap::contain(
+        || {
+            let fans = ff::fans(&*mem, mxcsr, cl, dl).unwrap_or_else(|e| unported(cause(e)));
+            let setups: &[Setup] = match fans {
+                ff::Fans::None => &[],
+                ff::Fans::Layers => &[Setup::Layers, Setup::LayersComposite],
+                ff::Fans::Composite => &[Setup::Composite],
+            };
+            if setups.is_empty() {
+                return false;
+            }
+            mem.set_u8(ff::global::FLAG_CL, cl).unwrap_or_else(|_| unported("unread"));
+            mem.set_u8(ff::global::FLAG_DL, dl).unwrap_or_else(|_| unported("unread"));
+            let rect = engine::planar_fog::fan_rect(&*mem).unwrap_or_else(|_| unported("unread"));
+            for (i, word) in rect.into_iter().enumerate() {
+                mem.set_u32(scratch + 4 * i as u32, word).unwrap_or_else(|_| unported("unread"));
+            }
+            for &setup in setups {
+                place(mem, setup, scratch, mxcsr, x87_control, host);
+            }
+            true
+        },
+        || false,
+    );
+    tail(mem);
+    placed
+}
+
+/// The feature: its host and nothing to hook (the pass is called from the
+/// frame step).
 pub struct NativeFogFans;
 
 impl Feature for NativeFogFans {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The second fog's screen fans drawn by the native renderer").doc("docs/graphics/retire-d3d-fog-fans.md")
+        Manifest::new(ID, "The second fog's screen fans drawn by the native renderer")
+            .always_on()
+            .doc("docs/graphics/retire-d3d-fog-fans.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         // Each call is drawn from the guest's memory of that call.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
-        b.raw()
-            .observe_before(&guest_layout::points::FOG_FANS, "native_fog_fans", |o| {
-                crate::gap::contain(|| before_fans(&*o.guest(), o.cpu.mxcsr, o.cpu.ecx, o.cpu.edx), || ())
-            })
-            .context_only();
-        for (point, name) in [
-            (&guest_layout::points::FOG_LAYERS_SETUP, "native_fog_fans_layers"),
-            (&guest_layout::points::FOG_LAYERS_COMPOSITE_SETUP, "native_fog_fans_layers_composite"),
-            (&guest_layout::points::FOG_COMPOSITE_SETUP, "native_fog_fans_composite"),
-        ] {
-            b.raw().implement(point, name, setup_call).context_only().replaces_guest();
-        }
         Ok(())
     }
 }
@@ -372,7 +384,6 @@ mod tests {
 
     const MXCSR: u32 = 0x1f80;
     const CONTROL: u16 = 0x027f;
-    const ESP: u32 = 0x0050_0000;
     const RECT: u32 = 0x0050_1000;
     const VIEW: u32 = 0x0050_2000;
 
@@ -390,7 +401,7 @@ mod tests {
 
     /// A setup call of `setup` from the fan of `0x00025dc0` over 640x480
     /// into target 0, with a fog patch whose bitmap is `0xabcd0001`.
-    fn setup_mem(setup: Setup) -> FlatMemory {
+    fn setup_mem() -> FlatMemory {
         let mut m = mem(0.5);
         let f = |m: &mut FlatMemory, a: u32, v: f32| m.set_f32(a, v).unwrap();
         f(&mut m, engine::screen_grid::constant::ONE, 1.0);
@@ -428,11 +439,6 @@ mod tests {
         let entry = crate::native_targets::TARGETS + crate::native_targets::TARGET_STRIDE * 0x13;
         m.set_u32(entry + 0x88, 0x0051_c100).unwrap();
         m.set_u32(entry + 0x78, 1).unwrap();
-        let (fan_return, corners) = setup.frame();
-        m.set_u32(ESP, ff::SETUP_RETURN).unwrap();
-        m.set_u32(ESP + ff::SETUP_FRAME, fan_return).unwrap();
-        m.set_u32(ESP + ff::SETUP_FRAME + 4, RECT).unwrap();
-        m.set_u32(ESP + ff::SETUP_FRAME + 8, corners).unwrap();
         m
     }
 
@@ -461,41 +467,15 @@ mod tests {
 
     fn drawn(setup: Setup, m: &mut FlatMemory) -> Fan {
         let host = Drawn::default();
-        turn(m, setup, ESP, MXCSR, CONTROL, Some(&host));
+        place(m, setup, RECT, MXCSR, CONTROL, Some(&host));
         let mut fans = host.0.lock().unwrap().clone();
         assert_eq!(fans.len(), 1);
         fans.remove(0)
     }
 
     #[test]
-    fn every_gate_and_flag_runs_to_the_setups() {
-        for (cl, dl) in [(1, 1), (1, 0), (0, 1), (0, 0)] {
-            before_fans(&mem(0.5), MXCSR, cl, dl);
-            before_fans(&mem(0.0), MXCSR, cl, dl);
-        }
-    }
-
-    #[test]
-    #[should_panic(expected = "fog fans: unread")]
-    fn an_unread_gate_panics() {
-        let m = FlatMemory::new(0x0010_0000, 0x10);
-        before_fans(&m, MXCSR, 1, 0);
-    }
-
-    #[test]
-    fn the_setups_are_named_by_their_entries() {
-        assert_eq!(Setup::of(0x0002_6880), Some(Setup::Layers));
-        assert_eq!(Setup::of(0x0002_6e50), Some(Setup::LayersComposite));
-        assert_eq!(Setup::of(0x0002_76d0), Some(Setup::Composite));
-        assert_eq!(Setup::of(0x0002_6520), None);
-        assert_eq!(guest_layout::points::FOG_LAYERS_SETUP.base, ff::setup::LAYERS);
-        assert_eq!(guest_layout::points::FOG_LAYERS_COMPOSITE_SETUP.base, ff::setup::LAYERS_COMPOSITE);
-        assert_eq!(guest_layout::points::FOG_COMPOSITE_SETUP.base, ff::setup::COMPOSITE);
-    }
-
-    #[test]
     fn the_composite_is_cut_into_the_view_sampling_target_3() {
-        let mut m = setup_mem(Setup::Composite);
+        let mut m = setup_mem();
         let fan = drawn(Setup::Composite, &mut m);
         assert_eq!(fan.dest, VIEW);
         assert_eq!(fan.sources[0], Some(Source::Surface(T3)));
@@ -509,7 +489,7 @@ mod tests {
 
     #[test]
     fn the_layers_are_cut_into_target_0x13_from_the_patchs_bitmap() {
-        let mut m = setup_mem(Setup::Layers);
+        let mut m = setup_mem();
         for n in 0..4usize {
             edit_fog(|f| f.layers[n].image = 7 + n as i32);
         }
@@ -526,24 +506,24 @@ mod tests {
     /// made and draws no fan.
     fn skipped(setup: Setup, m: &mut FlatMemory) {
         let host = Drawn::default();
-        turn(m, setup, ESP, MXCSR, CONTROL, Some(&host));
+        place(m, setup, RECT, MXCSR, CONTROL, Some(&host));
         assert!(host.0.lock().unwrap().is_empty(), "no fan before the target is made");
     }
 
     #[test]
     fn an_unmade_table_target_skips_the_layers_with_their_writes_made() {
-        let mut m = setup_mem(Setup::Layers);
+        let mut m = setup_mem();
         let entry = crate::native_targets::TARGETS + crate::native_targets::TARGET_STRIDE * 0x13;
         m.set_u8(entry + 0x95, 1).unwrap();
         skipped(Setup::Layers, &mut m);
-        let mut live = setup_mem(Setup::Layers);
+        let mut live = setup_mem();
         drawn(Setup::Layers, &mut live);
         assert_eq!(m.u32(cg::DEPTH).unwrap(), live.u32(cg::DEPTH).unwrap(), "the setup's writes are the same");
     }
 
     #[test]
     fn an_unmade_target_3_skips_the_composite_with_its_writes_made() {
-        let mut m = setup_mem(Setup::Composite);
+        let mut m = setup_mem();
         m.set_u32(TARGET3, 0).unwrap();
         skipped(Setup::Composite, &mut m);
         assert_eq!(m.u32(cg::DEPTH).unwrap(), 1024.0f32.to_bits());
@@ -551,14 +531,14 @@ mod tests {
 
     #[test]
     fn an_unmade_target_3_skips_the_layers_composite() {
-        let mut m = setup_mem(Setup::LayersComposite);
+        let mut m = setup_mem();
         m.set_u32(TARGET3, 0).unwrap();
         skipped(Setup::LayersComposite, &mut m);
     }
 
     #[test]
     fn an_unmade_layers_target_skips_the_layers_composite() {
-        let mut m = setup_mem(Setup::LayersComposite);
+        let mut m = setup_mem();
         let entry = crate::native_targets::TARGETS + crate::native_targets::TARGET_STRIDE * 0x13;
         m.set_u32(entry + 0x88, 0).unwrap();
         skipped(Setup::LayersComposite, &mut m);
@@ -566,7 +546,7 @@ mod tests {
 
     #[test]
     fn the_layers_composite_samples_target_3_the_rasterizer_bitmap_and_0x13() {
-        let mut m = setup_mem(Setup::LayersComposite);
+        let mut m = setup_mem();
         let fan = drawn(Setup::LayersComposite, &mut m);
         assert_eq!(fan.dest, VIEW);
         assert_eq!(
@@ -591,7 +571,7 @@ mod tests {
     /// the fog from depth `near` to `far` over a scale of 1024.
     fn plate_mem(near: f32, far: f32) -> FlatMemory {
         use engine::fog_fans::plate_global as p;
-        let mut m = setup_mem(Setup::LayersComposite);
+        let mut m = setup_mem();
         edit_fog(|f| (f.branch, f.target_scale) = (false, 0.5));
         for (a, v) in [
             (p::ONE, 1.0f32),
@@ -646,7 +626,7 @@ mod tests {
 
     #[test]
     fn a_layer_out_of_range_binds_the_rasterizer_default() {
-        let mut m = setup_mem(Setup::Layers);
+        let mut m = setup_mem();
         m.set_u32(0x0050_5000 + 0x64, 0xdcba_0002).unwrap();
         edit_fog(|f| f.layers[1].image = 40);
         let fan = drawn(Setup::Layers, &mut m);
@@ -655,33 +635,118 @@ mod tests {
     }
 
     #[test]
-    fn another_caller_is_a_gap() {
-        let mut m = setup_mem(Setup::Composite);
-        m.set_u32(ESP + ff::SETUP_FRAME + 8, ff::setup::LAYERS_COMPOSITE_CORNERS).unwrap();
-        let gap = crate::gap::catch(|| turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, None));
-        assert_eq!(gap.unwrap_err(), "fog fans: setup outside the fan");
-    }
-
-    #[test]
     fn a_fan_the_host_refuses_is_a_gap_with_its_cause() {
-        let mut m = setup_mem(Setup::Layers);
+        let mut m = setup_mem();
         let host = Drawn(Mutex::new(Vec::new()), Some("bitmap"));
-        let gap = crate::gap::catch(|| turn(&mut m, Setup::Layers, ESP, MXCSR, CONTROL, Some(&host)));
+        let gap = crate::gap::catch(|| place(&mut m, Setup::Layers, RECT, MXCSR, CONTROL, Some(&host)));
         assert_eq!(gap.unwrap_err(), "fog fans: bitmap");
     }
 
     #[test]
     fn no_host_is_a_gap() {
-        let mut m = setup_mem(Setup::Composite);
-        let gap = crate::gap::catch(|| turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, None));
+        let mut m = setup_mem();
+        let gap = crate::gap::catch(|| place(&mut m, Setup::Composite, RECT, MXCSR, CONTROL, None));
         assert_eq!(gap.unwrap_err(), "fog fans: host");
     }
 
     #[test]
     fn another_view_target_is_a_gap() {
-        let mut m = setup_mem(Setup::Composite);
+        let mut m = setup_mem();
         m.set_u16(cg::VIEW_TARGET, 2).unwrap();
-        let gap = crate::gap::catch(|| turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, Some(&Drawn::default())));
+        let gap = crate::gap::catch(|| place(&mut m, Setup::Composite, RECT, MXCSR, CONTROL, Some(&Drawn::default())));
         assert_eq!(gap.unwrap_err(), "fog fans: composite into target 2");
+    }
+
+    const SCRATCH: u32 = 0x0050_1100;
+
+    /// [`setup_mem`] as the view pass leaves it at `0x0002c1cb`: the view
+    /// mode 0, the skip byte clear, no layers count (`cl` 1), and the
+    /// window `[left, right, top, bottom]` the fan's rectangle falls back
+    /// to (`0x0048564a`, `0x0048564e`, `0x00485648`, `0x0048564c`).
+    fn view_mem(window: [i16; 4]) -> FlatMemory {
+        let mut m = setup_mem();
+        for (at, v) in [(0x0048_564a, window[0]), (0x0048_564e, window[1]), (0x0048_5648, window[2]), (0x0048_564c, window[3])] {
+            m.set_u16(at, v as u16).unwrap();
+        }
+        m.set_u32(0x004b_8344, 0xffff).unwrap();
+        m.set_u32(0x0040_75e0, 0xffff).unwrap();
+        m
+    }
+
+    fn view(m: &mut FlatMemory) -> Vec<Fan> {
+        let host = Drawn::default();
+        draw_with(m, MXCSR, CONTROL, SCRATCH, Some(&host));
+        host.0.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn the_layers_count_picks_both_fans_or_the_composite_alone() {
+        // `0x0002c1b1`..`0x0002c1cb`: `dl` 1, `cl` 1 when the signed count is not above 0.
+        for (count, fans) in [(0i32, 2), (-3, 2), (4, 1)] {
+            let mut m = view_mem([0, 640, 0, 480]);
+            m.set_u32(LAYERS_COUNT, count as u32).unwrap();
+            let drawn = view(&mut m);
+            assert_eq!(drawn.len(), fans, "count {count}");
+            assert_eq!(m.u8(ff::global::FLAG_CL).unwrap(), u8::from(fans == 2));
+            assert_eq!(m.u8(ff::global::FLAG_DL).unwrap(), 1);
+            if fans == 2 {
+                assert_eq!(drawn[0].dest, table(0x13), "the layers first, into 0x13");
+                assert_eq!(drawn[1].dest, VIEW, "then their composite, into the view");
+            } else {
+                assert_eq!((drawn[0].dest, drawn[0].sources[0]), (VIEW, Some(Source::Surface(T3))));
+            }
+        }
+    }
+
+    #[test]
+    fn the_fans_cover_the_windows_rectangle() {
+        // The fan's own rectangle (`0x000344c1`..`0x00034510`): the window's
+        // shorts as floats, left, right, top, bottom.
+        let mut m = view_mem([16, 656, 8, 488]);
+        m.set_u32(LAYERS_COUNT, 1).unwrap();
+        let fans = view(&mut m);
+        assert_eq!(fans.len(), 1);
+        let strip: Vec<[f32; 2]> = fans[0].draw.strip.iter().map(|v| v.0).collect();
+        for xy in &strip {
+            assert!([16.0, 656.0].contains(&xy[0]) && [8.0, 488.0].contains(&xy[1]), "{xy:?}");
+        }
+        assert_eq!(strip.iter().map(|v| v[0] as i32).sum::<i32>(), 16 + 16 + 656 + 656);
+        assert_eq!(strip.iter().map(|v| v[1] as i32).sum::<i32>(), 8 + 8 + 488 + 488);
+        assert_eq!(strip[3], [656.0, 488.0]);
+        assert_eq!(m.u32(SCRATCH + 4).unwrap(), 656.0f32.to_bits(), "the rectangle the setups read");
+    }
+
+    #[test]
+    fn the_pass_is_not_called_in_view_mode_2_or_with_the_skip_byte() {
+        let mut m = view_mem([0, 640, 0, 480]);
+        m.set_u16(VIEW_MODE, 2).unwrap();
+        assert_eq!(call_flags(&m), None);
+        assert!(view(&mut m).is_empty());
+        assert_eq!(m.u32(0x004b_8344).unwrap(), 0xffff, "no call, no tail");
+        let mut m = view_mem([0, 640, 0, 480]);
+        m.set_u8(NO_FANS, 1).unwrap();
+        assert_eq!(call_flags(&m), None);
+        assert!(view(&mut m).is_empty());
+    }
+
+    #[test]
+    fn a_shut_gate_draws_nothing_but_the_tail_runs() {
+        for amount in [0.0f32, -1.0] {
+            let mut m = view_mem([0, 640, 0, 480]);
+            m.set_f32(global::AMOUNT, amount).unwrap();
+            assert!(view(&mut m).is_empty());
+            assert_eq!((m.u32(0x004b_8344).unwrap(), m.u32(0x0040_75e0).unwrap()), (0, 0), "{amount}");
+        }
+        let mut m = view_mem([0, 640, 0, 480]);
+        m.set_u32(global::DATUM, u32::MAX).unwrap();
+        assert!(view(&mut m).is_empty());
+    }
+
+    #[test]
+    fn a_gap_skips_the_fans_and_still_runs_the_tail() {
+        let mut m = view_mem([0, 640, 0, 480]);
+        let placed = draw_with(&mut m, MXCSR, CONTROL, SCRATCH, None);
+        assert!(!placed, "no host is a gap");
+        assert_eq!(m.u32(0x004b_8344).unwrap(), 0);
     }
 }
