@@ -45,6 +45,14 @@ pub struct ObjectLayerEntry {
     pub c18: MaterialConstant18,
 }
 
+/// A guest prefix preserves the skipped draw's device state. A native
+/// producer binds the resolved state on its own packet.
+#[derive(Clone, Copy)]
+pub enum LayerState {
+    GuestPrefix,
+    Native,
+}
+
 #[derive(Clone, Copy)]
 pub struct MaterialConstant18 {
     device: [u32; 4],
@@ -103,6 +111,9 @@ pub struct LitBufferInput {
 
 /// One compiled implementation and the images of its sampled stages.
 pub struct LitProgramInput {
+    /// Mounted map supplying this program and its bitmaps, when different
+    /// from the model's map. Tag datums are local to each cache.
+    pub source_map: Option<&'static str>,
     pub pass: ObjectPass,
     pub images: [Option<Image>; 4],
     /// Every image of a stage an animated bitmap frame reaches, in image
@@ -676,6 +687,7 @@ type InheritedState = std::sync::Mutex<Option<(bool, EntryStates, DrawState)>>;
 type PipelineSlot = (wgpu::TextureFormat, wgpu::TextureFormat, usize, DrawState, Vec<Attribute>, bool);
 
 struct LitProgram {
+    source_map: Option<&'static str>,
     pass: ObjectPass,
     compiler: crate::pipelines::Pipelines,
     /// The stipple variant ([`crate::object_program::stipple_wgsl`]),
@@ -835,19 +847,20 @@ pub struct ViewCopy {
 /// map load, which decodes equal keys to equal pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct StageImage {
+    source_map: Option<&'static str>,
     stage: usize,
     bitmap: Option<(map::TagId, u32)>,
     signed: [bool; 4],
 }
 
 impl StageImage {
-    fn of(program: &crate::program::MaterialProgram, stage: usize) -> Option<Self> {
+    fn of(program: &crate::program::MaterialProgram, stage: usize, source_map: Option<&'static str>) -> Option<Self> {
         let bitmap = match program.stages[stage] {
             Stage::Bitmap { bitmap, image } => Some((bitmap, image)),
             Stage::Lightmap => None,
             _ => return None,
         };
-        Some(Self { stage, bitmap, signed: program.signed[stage] })
+        Some(Self { source_map, stage, bitmap, signed: program.signed[stage] })
     }
 }
 
@@ -948,9 +961,10 @@ impl Shared {
         queue: &wgpu::Queue,
         program: &crate::program::MaterialProgram,
         n: usize,
+        source_map: Option<&'static str>,
         image: Option<Image>,
     ) -> wgpu::TextureView {
-        self.keyed_image(device, queue, program, n, StageImage::of(program, n), image)
+        self.keyed_image(device, queue, program, n, StageImage::of(program, n, source_map), image)
     }
 
     /// Image `i` of stage `n`'s bitmap, for an animated frame
@@ -962,10 +976,11 @@ impl Shared {
         queue: &wgpu::Queue,
         program: &crate::program::MaterialProgram,
         n: usize,
+        source_map: Option<&'static str>,
         i: u32,
         image: Image,
     ) -> wgpu::TextureView {
-        let key = StageImage::of(program, n).map(|k| StageImage { bitmap: k.bitmap.map(|(b, _)| (b, i)), ..k });
+        let key = StageImage::of(program, n, source_map).map(|k| StageImage { bitmap: k.bitmap.map(|(b, _)| (b, i)), ..k });
         self.keyed_image(device, queue, program, n, key, Some(image))
     }
 
@@ -1307,7 +1322,7 @@ impl LitObjects {
     }
 
     fn program(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: LitProgramInput) -> Option<LitProgram> {
-        let LitProgramInput { pass, mut images, frames } = input;
+        let LitProgramInput { source_map, pass, mut images, frames } = input;
         let p = &pass.program;
         let mut layout_entries = Vec::new();
         let mut views = Vec::new();
@@ -1346,14 +1361,14 @@ impl LitObjects {
                 continue;
             }
             // Checked at load: every sampled stage has its image.
-            views.push((n, self.shared.image(device, queue, p, n, images[n].take())));
+            views.push((n, self.shared.image(device, queue, p, n, source_map, images[n].take())));
         }
         let mut frame_views: [Vec<wgpu::TextureView>; 4] = Default::default();
         for (n, list) in frames.into_iter().enumerate() {
             frame_views[n] = list
                 .into_iter()
                 .enumerate()
-                .map(|(i, image)| self.shared.frame_image(device, queue, p, n, i as u32, image))
+                .map(|(i, image)| self.shared.frame_image(device, queue, p, n, source_map, i as u32, image))
                 .collect();
         }
         let textures_layout = self.shared.layout(device, &layout_entries);
@@ -1366,7 +1381,7 @@ impl LitObjects {
             })?)
         };
         Some(LitProgram {
-            pass, compiler, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
+            source_map, pass, compiler, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
             accum_groups: Vec::new(), pipelines: HashMap::new(), inherited: Default::default(),
         })
     }
@@ -1380,8 +1395,12 @@ impl LitObjects {
             .models
             .iter()
             .map(|(&index, m)| {
+                let local_layers = m.layers.iter().filter(|part| {
+                    part.passes.iter().flat_map(|p| p.implementations.iter().flatten())
+                        .next().is_none_or(|&(program, _)| m.programs[program].source_map.is_none())
+                });
                 let mut shaders: Vec<u32> =
-                    m.parts.iter().map(|p| p.shader_tag).chain(m.layers.iter().map(|p| p.shader_tag)).collect();
+                    m.parts.iter().map(|p| p.shader_tag).chain(local_layers.map(|p| p.shader_tag)).collect();
                 shaders.sort_unstable();
                 shaders.dedup();
                 (index, shaders)
@@ -1409,7 +1428,7 @@ impl LitObjects {
         let mut models: Vec<_> = self.models.iter().collect();
         models.sort_by_key(|(k, _)| **k);
         for (_, m) in models {
-            for program in &m.programs {
+            for program in m.programs.iter().filter(|p| p.source_map.is_none()) {
                 let p = &program.pass.program;
                 for (n, view) in &program.views {
                     if program.pass.normalization[*n] || p.stages.get(*n) != Some(&want) {
@@ -1592,13 +1611,25 @@ impl LitObjects {
     pub fn plan_layer_item(
         &self, index: u32, layer: u8, scene: &FrameScene, pass: &LayerPass, item: &LayerItem, entry: &ObjectLayerEntry,
     ) -> Result<Vec<PlannedDraw>, LayerPlanRefusal> {
+        let rows = scene.rows.get(item.rows.start as usize..item.rows.end as usize)
+            .ok_or(LayerPlanRefusal::Model("the item's rows are not in the scene"))?;
+        let view = scene.view_of_pass(pass);
+        self.plan_layer_record(index, layer, pass, item, rows, entry,
+            view.and_then(|v| v.aux_depth.as_ref()), view.and_then(|v| v.structure_parameters.as_ref()), LayerState::GuestPrefix)
+    }
+
+    /// Plan a producer-owned record before publishing its rows to the scene.
+    #[allow(clippy::too_many_arguments)]
+    pub fn plan_layer_record(
+        &self, index: u32, layer: u8, pass: &LayerPass, item: &LayerItem, rows: &[Row], entry: &ObjectLayerEntry,
+        aux: Option<&AuxDepth>, structure: Option<&StructureParameters>, state: LayerState,
+    ) -> Result<Vec<PlannedDraw>, LayerPlanRefusal> {
         use LayerPlanRefusal as R;
         let LayerOwner::Object(instance) = item.owner else { return Err(R::Model("not an object's item")) };
         if let Some(why) = item.refusal {
             return Err(R::Extraction(why));
         }
         let m = self.models.get(&index).ok_or(R::Model("its model is not uploaded"))?;
-        let rows = scene.rows.get(item.rows.start as usize..item.rows.end as usize).ok_or(R::Model("the item's rows are not in the scene"))?;
         let at = m.layer_index.get(&(layer, item.level, item.key.section, item.key.part, item.key.shader)).copied();
         if at.is_none() {
             let same_part = |p: &&LitLayerPart| p.layer == layer && p.section == item.key.section && p.part == item.key.part;
@@ -1612,12 +1643,9 @@ impl LitObjects {
                 return Err(R::NotCompiled(format!("shader {:#010x}: {why}", item.key.shader)));
             }
         }
-        let view = scene.view_of_pass(pass);
-        let aux = view.and_then(|v| v.aux_depth);
-        let structure = view.and_then(|v| v.structure_parameters);
         plan_layer_part_at_entry(
             &m.layers, at, &|program| m.programs.get(program).map(|p| &p.pass), instance, layer, rows, pass, item, &entry.states,
-            Some(entry.c18), aux.as_ref(), structure.as_ref(),
+            Some(entry.c18), aux, structure, state,
         )
     }
 
@@ -2125,7 +2153,7 @@ pub fn plan_layer_part<'a>(
     pass_of: &dyn Fn(usize) -> Option<&'a ObjectPass>,
     instance: frame_scene::InstanceKey, layer: u8, rows: &[Row], pass: &LayerPass, item: &LayerItem, entry: &EntryStates,
 ) -> Result<Vec<PlannedDraw>, LayerPlanRefusal> {
-    plan_layer_part_at_entry(layers, at, pass_of, instance, layer, rows, pass, item, entry, None, None, None)
+    plan_layer_part_at_entry(layers, at, pass_of, instance, layer, rows, pass, item, entry, None, None, None, LayerState::GuestPrefix)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2133,7 +2161,7 @@ fn plan_layer_part_at_entry<'a>(
     layers: &[LitLayerPart], at: Option<usize>,
     pass_of: &dyn Fn(usize) -> Option<&'a ObjectPass>,
     instance: frame_scene::InstanceKey, layer: u8, rows: &[Row], pass: &LayerPass, item: &LayerItem, entry: &EntryStates,
-    c18: Option<MaterialConstant18>, aux: Option<&AuxDepth>, structure: Option<&StructureParameters>,
+    c18: Option<MaterialConstant18>, aux: Option<&AuxDepth>, structure: Option<&StructureParameters>, state: LayerState,
 ) -> Result<Vec<PlannedDraw>, LayerPlanRefusal> {
     use LayerPlanRefusal as R;
     if let Some(why) = item.refusal {
@@ -2216,7 +2244,7 @@ fn plan_layer_part_at_entry<'a>(
         let imp = &compiled.implementation;
         let mut states = std::borrow::Cow::Borrowed(&imp.render_states);
         if let Some(blend) = &compiled.blend_color {
-            states.to_mut().push(blend.resolve(imp, entry, &pass.inputs, item.lighting.as_ref(), p.shader).map_err(R::State)?);
+            states.to_mut().push(blend.resolve(imp, entry, &pass.inputs, item.lighting.as_ref(), p.shader, state).map_err(R::State)?);
         }
         let mut state = object_state::resolve_layer(&states, entry, alpha_test).map_err(R::State)?;
         if item.flags.contains(PartFlags::STENCIL_MARK) && !pass.stencil_off {
@@ -2832,7 +2860,7 @@ pub fn lit_model(
                         images[k] = Some(image(k, bitmap, i).ok_or_else(|| format!("implementation {n} stage {k}'s bitmap does not decode"))?);
                         frames[k] = frame_images(&compiled, k, bitmap, &mut *image).map_err(|e| format!("implementation {n} {e}"))?;
                     }
-                    got.push((LitProgramInput { pass: compiled, images, frames }, buffer));
+                    got.push((LitProgramInput { source_map: None, pass: compiled, images, frames }, buffer));
                 }
                 Ok(got)
             };
@@ -3138,7 +3166,7 @@ fn compile_layer_sections(
             images[k] = Some(image(k, bitmap, i).ok_or_else(|| format!("stage {k}'s bitmap does not decode"))?);
             frames[k] = frame_images(&compiled, k, bitmap, &mut *image)?;
         }
-        got.push((LitProgramInput { pass: compiled, images, frames }, buffer));
+        got.push((LitProgramInput { source_map: None, pass: compiled, images, frames }, buffer));
     }
     Ok(got)
 }
@@ -4205,7 +4233,7 @@ mod tests {
             layer: CAMO_LAYER, stencil_off: false, texaccum: false, items: 0..1, remainder: 0,
             inputs: frame_scene::LayerInputs { defaults: Some(Default::default()), ..Default::default() },
         };
-        let plan = |held| {
+        let plan = |held, ownership| {
             let mut entry = entry();
             for (field, value) in &mut entry.0 {
                 match field {
@@ -4214,12 +4242,13 @@ mod tests {
                     _ => {}
                 }
             }
-            plan_layer_part(&built.input.layers, Some(0), &|i| Some(&built.input.programs.get(i)?.pass),
-                instance, CAMO_LAYER, &[[1.0; 4]; 3], &layer_pass, &item, &entry)
+            plan_layer_part_at_entry(&built.input.layers, Some(0), &|i| Some(&built.input.programs.get(i)?.pass),
+                instance, CAMO_LAYER, &[[1.0; 4]; 3], &layer_pass, &item, &entry, None, None, None, ownership)
         };
-        let draw = &plan(0x6d80_8080).unwrap()[0];
+        let draw = &plan(0x6d80_8080, LayerState::GuestPrefix).unwrap()[0];
         assert_eq!(draw.state.blend_color(), wgpu::Color { r: 128.0 / 255.0, g: 128.0 / 255.0, b: 128.0 / 255.0, a: 109.0 / 255.0 });
-        assert!(plan(0x6d00_0000).unwrap_err().to_string().contains("BLENDCOLOR would leave"));
+        assert!(plan(0x6d00_0000, LayerState::GuestPrefix).unwrap_err().to_string().contains("BLENDCOLOR would leave"));
+        assert_eq!(plan(0x6d00_0000, LayerState::Native).unwrap()[0].state.blend_color(), draw.state.blend_color());
         let (programs, buffers) = (model.input.programs.len(), model.input.buffers.len());
         let own_parts = model.input.parts.len();
         assert_eq!(own_parts, 2, "both parts draw the model's own layer 3");
@@ -4421,7 +4450,7 @@ mod tests {
                 inputs: LayerInputs { defaults: Some(Defaults::default()), ..Default::default() },
             };
             let plan = |dirty| plan_layer_part_at_entry(&parts, Some(0), &|_| Some(&compiled), instance,
-                layer, &[[0.0; 4]; 3], &pass, &item, &states, Some(MaterialConstant18::new(device, stale_bank, dirty)), None, None);
+                layer, &[[0.0; 4]; 3], &pass, &item, &states, Some(MaterialConstant18::new(device, stale_bank, dirty)), None, None, LayerState::GuestPrefix);
             assert_eq!(plan(Some(false)).unwrap()[0].vertex.constants[18].map(f32::to_bits), device.map(f32::to_bits));
             assert!(plan(Some(true)).unwrap_err().to_string().contains("pending c[18] upload"));
             assert!(plan(None).is_err());
@@ -4625,7 +4654,7 @@ mod tests {
         let uploading = LayerItem { flags: PartFlags::SHADER_FLAG | PartFlags::STRUCTURE_PARAMETERS, ..item(1) };
         assert_eq!(plan(Some(0), 7, &seven, &uploading, &e).unwrap_err(), LayerPlanRefusal::StructureParameters);
         let upload = structure_upload();
-        let d = plan_layer_part_at_entry(&layers, Some(0), &pass_of, InstanceKey(1), 7, &rows, &seven, &uploading, &e, None, None, Some(&upload))
+        let d = plan_layer_part_at_entry(&layers, Some(0), &pass_of, InstanceKey(1), 7, &rows, &seven, &uploading, &e, None, None, Some(&upload), LayerState::GuestPrefix)
             .unwrap();
         assert_eq!(d.len(), plain.len());
         for (d, p) in d.iter().zip(&plain) {
@@ -4651,7 +4680,7 @@ mod tests {
             rest_clip: [2.0, 900.0],
         };
         let with_view = |item: &LayerItem| {
-            plan_layer_part_at_entry(&layers, Some(0), &pass_of, InstanceKey(1), 7, &rows, &seven, item, &e, None, Some(&toggle), None)
+            plan_layer_part_at_entry(&layers, Some(0), &pass_of, InstanceKey(1), 7, &rows, &seven, item, &e, None, Some(&toggle), None, LayerState::GuestPrefix)
         };
         let d = with_view(&aux).unwrap();
         assert_eq!(d.len(), 1);
@@ -4763,7 +4792,7 @@ mod tests {
         let mut input = LitModelInput {
             layer_refused: Default::default(),
             parts: vec![part(0, 0, [Some((0, 0)), None, None, None, None])],
-            programs: vec![LitProgramInput { pass: equal_pass(0), images: Default::default(), frames: Default::default() }],
+            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), frames: Default::default() }],
             buffers: vec![LitBufferInput { indices: vec![0, 1, 2], ..Default::default() }],
             layers: Vec::new(),
         };
@@ -4787,7 +4816,7 @@ mod tests {
         let mut input = LitModelInput {
             layer_refused: Default::default(),
             parts: vec![part(0, 0, [Some((0, 0)), Some((0, 2)), None, None, None])],
-            programs: vec![LitProgramInput { pass: equal_pass(0), images: Default::default(), frames: Default::default() }],
+            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), frames: Default::default() }],
             buffers: vec![geometry.clone(), unused, geometry],
             layers: Vec::new(),
         };
@@ -4814,7 +4843,7 @@ mod tests {
             let mut pass = equal_pass(0);
             pass.program.dims[0] = Some(shaders::psh::TextureDim::D2);
             pass.program.stages[0] = stage;
-            LitProgramInput { pass, images: [image, None, None, None], frames: Default::default() }
+            LitProgramInput { source_map: None, pass, images: [image, None, None, None], frames: Default::default() }
         };
         let solid = || Some(Image::solid([200, 100, 50, 255]));
         let model = |programs: Vec<LitProgramInput>| {
@@ -4859,6 +4888,21 @@ mod tests {
         assert_ne!(texture(&objects, 41), texture(&objects, 42));
         assert_eq!(texture(&objects, 42), texture(&objects, 43));
 
+        // Equal tag datums identify different bitmaps across mounted maps.
+        // Only the current map's pixels participate in a live edit.
+        let donor = || {
+            let mut p = program(bitmap(0), Some(Image::solid([1, 2, 3, 255])));
+            p.source_map = Some("donor");
+            p
+        };
+        assert!(objects.add_model(device, queue, 44, model(vec![donor()])));
+        assert!(objects.add_model(device, queue, 45, model(vec![donor()])));
+        assert_ne!(texture(&objects, 1), texture(&objects, 44));
+        assert_eq!(texture(&objects, 44), texture(&objects, 45));
+        let local_textures = objects.image_textures(map::TagId(0xe000_0100), 0);
+        assert_eq!(local_textures.len(), 1);
+        assert_eq!(local_textures[0].0, texture(&objects, 1));
+
         // A staging set made for a refresh shares nothing with the draw
         // set: an edited model's images upload again.
         let mut staging = objects.empty_with_layout();
@@ -4881,7 +4925,7 @@ mod tests {
         };
         objects.add_model(&ctx.device, &ctx.queue, 7, LitModelInput {
             layer_refused: Default::default(),
-            programs: vec![LitProgramInput { pass, images: Default::default(), frames: Default::default() }],
+            programs: vec![LitProgramInput { source_map: None, pass, images: Default::default(), frames: Default::default() }],
             buffers: vec![buffer],
             parts: vec![part(0, 0, [Some((0, 0)), None, None, None, None])],
             layers: Vec::new(),

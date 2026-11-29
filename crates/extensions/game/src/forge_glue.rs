@@ -93,6 +93,21 @@ fn current() -> Option<Shared> {
     CURRENT.lock().unwrap_or_else(|e| e.into_inner()).upgrade()
 }
 
+/// A palette object's proposed pose. A carried object names its live body
+/// so the object stage can replace that draw with the preview.
+#[cfg(any(feature = "gpu", test))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PlacementGhost {
+    pub(crate) definition: u32,
+    pub(crate) place: game_markers::Place,
+    pub(crate) handle: Option<u32>,
+}
+
+#[cfg(feature = "gpu")]
+pub(crate) fn placement_ghost() -> Option<PlacementGhost> {
+    current()?.lock().unwrap_or_else(|e| e.into_inner()).placement_ghost
+}
+
 /// The other seats' drawn bodies, as the last tick left them: the
 /// presentation instances the native renderer's object pass draws. The
 /// local seat's own body is never drawn in its own view.
@@ -259,6 +274,8 @@ struct Driver {
     marks: Arc<Vec<markers_world::Entry>>,
     marks_at: Option<u32>,
     marks_preview: bool,
+    #[cfg(feature = "gpu")]
+    placement_ghost: Option<PlacementGhost>,
     /// The other seats' drawn bodies as the last tick left them, for the
     /// native renderer's object pass ([`monitor_bodies`]).
     bodies: Vec<forge::look::body::Draw>,
@@ -292,6 +309,10 @@ impl Driver {
         self.marks = Arc::default();
         self.marks_at = None;
         self.marks_preview = false;
+        #[cfg(feature = "gpu")]
+        {
+            self.placement_ghost = None;
+        }
         markers_world::clear();
         pieces_world::clear();
         nav_world::clear();
@@ -542,6 +563,10 @@ impl Driver {
                 pieces_world::publish(&e.piece_draws());
             }
             self.marks_preview = preview;
+            #[cfg(feature = "gpu")]
+            {
+                self.placement_ghost = e.placement_ghost(m);
+            }
             let (aimed, held) = e.marker_pins();
             markers_world::publish(&self.marks, aimed, held);
             nav_world::publish(e.nav_lines());
@@ -737,6 +762,8 @@ pub fn install(
         marks: Arc::default(),
         marks_at: None,
         marks_preview: false,
+        #[cfg(feature = "gpu")]
+        placement_ghost: None,
         bodies: Vec::new(),
         reason: "Waiting for a local multiplayer map.".into(),
         reloader: None,
@@ -930,6 +957,8 @@ mod tests {
             marks: Default::default(),
             marks_at: None,
             marks_preview: false,
+            #[cfg(feature = "gpu")]
+            placement_ghost: None,
             bodies: Vec::new(),
             reason: String::new(),
             reloader: None,

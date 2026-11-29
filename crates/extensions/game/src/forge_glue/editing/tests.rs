@@ -142,6 +142,33 @@ fn opened_with(own: Option<forge::BaseRows>) -> Opened {
 }
 
 #[test]
+fn palette_ghost_uses_the_selected_definition_and_the_complete_proposed_frame() {
+    let memory = guest_layout::FlatMemory::new(0, 0);
+    let mut e = editor();
+    e.tool.select(0);
+    let frame = Frame {
+        position: [1., 2., 3.],
+        rotation: [0., std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2],
+    };
+    e.tool.ghost = Some(frame);
+    assert!(e.placement_ghost(&memory).is_none());
+    e.tool.monitor = true;
+    let ghost = e.placement_ghost(&memory).unwrap();
+    assert_eq!(ghost.definition, 42);
+    assert_eq!(ghost.handle, None);
+    assert_eq!(ghost.place.at, frame.position);
+    for (axis, expected) in [
+        (ghost.place.forward, [0., 0., 1.]),
+        (ghost.place.left, [-1., 0., 0.]),
+        (ghost.place.up, [0., -1., 0.]),
+    ] {
+        assert!(axis.iter().zip(expected).all(|(&v, e)| (v - e).abs() < 1e-5));
+    }
+    e.tool.placing = None;
+    assert!(e.placement_ghost(&memory).is_none(), "a cancelled preview clears");
+}
+
+#[test]
 fn palette_to_properties_to_confirmed_engine_handle() {
     let mut e = editor();
     calls::lock(&e.calls).arm();
@@ -192,6 +219,15 @@ fn palette_to_properties_to_confirmed_engine_handle() {
     assert_eq!(e.session.objects()[0].handle, 31);
     assert_eq!(e.tool.placing, None);
     let id = e.session.objects()[0].id;
+    let memory = guest_layout::FlatMemory::new(0, 0);
+    assert!(e.placement_ghost(&memory).is_none());
+    e.tool.held_thing = Some(Endpoint::Added(id));
+    e.tool.ghost = Some(frame);
+    let carried = e.placement_ghost(&memory).unwrap();
+    assert_eq!((carried.handle, carried.definition), (Some(31), 42));
+    assert_eq!(carried.place.at, frame.position);
+    e.tool.held_thing = None;
+    e.tool.ghost = None;
     let live = calls::ForgeTarget::Live(agent_proto::ObjectId {
         kind: agent_proto::Kind::Crate,
         key: 31,

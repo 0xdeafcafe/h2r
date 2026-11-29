@@ -212,7 +212,7 @@ pub(super) fn placed_now(app: &App, scenario: &scenario_edit::Scenario) -> Vec<P
                     marker_view::item_of_group(r.group.0)
                 })
         },
-        |_| false,
+        |m| session.has_placement_model(m),
         session.volumes(),
         |m| session.marker_area(m),
     )
@@ -527,6 +527,7 @@ impl Markers {
         let mut rule = |a: [f32; 3], b: [f32; 3]| {
             for position in [a, b] {
                 grid.push(render::Vertex {
+                    alpha: 1.0,
                     position,
                     center: position,
                     normal: [0.0, 0.0, 1.0],

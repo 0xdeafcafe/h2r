@@ -81,6 +81,8 @@ pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub color: [f32; 3],
+    /// Straight alpha, interpolated across overlay faces.
+    pub alpha: f32,
     /// The glyph's centre: the vertex is pushed out from it as the glyph
     /// grows with distance ([`crate::geometry::glyph_scale`]). Equal to
     /// `position` for geometry that keeps its size.
@@ -237,8 +239,8 @@ fn depth_out(clip: vec4<f32>) -> f32 {
     if (u.lens.w < 0.5) { return clip.z; }
     return clamp(floor((1.0 / clip.w) * (D24 * u.lens.z)) / D24, 0.0, 1.0);
 }
-struct V { @builtin(position) clip: vec4<f32>, @location(0) n: vec3<f32>, @location(1) c: vec3<f32> };
-@vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>, @location(3) center: vec3<f32>) -> V {
+struct V { @builtin(position) clip: vec4<f32>, @location(0) n: vec3<f32>, @location(1) c: vec4<f32> };
+@vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) center: vec3<f32>) -> V {
     var o: V;
     let s = max(1.0, length(center - u.eye.xyz) / GLYPH_DISTANCE);
     o.clip = u.view_proj * vec4<f32>(center + (p - center) * s, 1.0);
@@ -256,10 +258,13 @@ fn decoded(c: vec3<f32>) -> vec3<f32> {
 @fragment fn fs(v: V) -> O {
     let l = normalize(vec3<f32>(0.4, 0.3, 0.85));
     let d = abs(dot(normalize(v.n), l));
-    return O(vec4<f32>(decoded(v.c * (0.3 + 0.7 * d)), 1.0), depth_out(v.clip));
+    return O(vec4<f32>(decoded(v.c.rgb * (0.3 + 0.7 * d)), 1.0), depth_out(v.clip));
 }
 @fragment fn fs_overlay(v: V) -> O {
-    return O(vec4<f32>(decoded(v.c), 1.0), depth_out(v.clip));
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a), depth_out(v.clip));
+}
+@fragment fn fs_overlay_hidden(v: V) -> O {
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a * 0.25), depth_out(v.clip));
 }
 "#;
 
@@ -465,6 +470,7 @@ pub fn world_vertices(tris: &[Tri]) -> Vec<Vertex> {
                 position: p,
                 normal: t.n,
                 color,
+                alpha: 1.0,
                 center: p,
             });
         }
@@ -482,6 +488,7 @@ pub fn overlay_vertices(tris: &[Tri], color: [f32; 3]) -> Vec<Vertex> {
     for v in &mut out {
         let shade = 0.6 + 0.4 * v.normal[2].abs();
         v.color = color.map(|c| c * shade);
+        v.alpha = OVERLAY_ALPHA as f32;
     }
     out
 }
@@ -530,6 +537,7 @@ pub fn glyph_vertices_styled(
                     position: p,
                     normal: n,
                     color,
+                    alpha: 1.0,
                     center: m.position,
                 });
             }
@@ -880,7 +888,7 @@ impl Viewport {
                 bias: Default::default(),
             })
         };
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x3];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x3];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scenario viewport"),
             layout: Some(&layout),
@@ -907,7 +915,7 @@ impl Viewport {
             cache: None,
         });
 
-        let overlay_pipeline = |topology, compare| {
+        let overlay_pipeline = |topology, compare, fragment| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("scenario viewport overlay"),
                 layout: Some(&layout),
@@ -935,18 +943,11 @@ impl Viewport {
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some("fs_overlay"),
+                    entry_point: Some(fragment),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: COLOR_FORMAT,
-                        blend: Some(wgpu::BlendState {
-                            color: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::Constant,
-                                dst_factor: wgpu::BlendFactor::OneMinusConstant,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                            alpha: wgpu::BlendComponent::REPLACE,
-                        }),
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -956,8 +957,8 @@ impl Viewport {
         };
 
         let overlays = |topology| OverlayPipelines {
-            visible: overlay_pipeline(topology, wgpu::CompareFunction::LessEqual),
-            occluded: overlay_pipeline(topology, wgpu::CompareFunction::Greater),
+            visible: overlay_pipeline(topology, wgpu::CompareFunction::LessEqual, "fs_overlay"),
+            occluded: overlay_pipeline(topology, wgpu::CompareFunction::Greater, "fs_overlay_hidden"),
         };
 
         // Textured meshes.
@@ -1660,6 +1661,20 @@ impl Viewport {
                 style,
             ),
         );
+        self.set_linked_models(device, scene, markers, selected, linked);
+    }
+
+    /// Upload the models independently of the glyphs, so a placed item can
+    /// draw a shared marker pad and its actual model.
+    pub fn set_linked_models(
+        &mut self,
+        device: &wgpu::Device,
+        scene: &Scene,
+        markers: &[Marker],
+        selected: &[(crate::BlockKind, usize)],
+        linked: &BTreeSet<(crate::BlockKind, usize)>,
+    ) {
+        let shown = |m: &Marker| !linked.contains(&(m.block, m.index));
         // The native renderer draws the placements it has a model for;
         // the scene draws the rest.
         self.native_placed = markers.iter().copied().filter(|m| shown(m)).collect();
@@ -2002,24 +2017,12 @@ impl Viewport {
         // All layers' fills first, so a later fill never covers a wire edge.
         // The depth comparisons partition the fragments without changing
         // picture depth, even where multiple overlays overlap.
-        for (lines, pipelines, opacity) in [
-            (false, &self.overlay_faces, OVERLAY_ALPHA),
-            (true, &self.overlay_lines, 1.0),
-        ] {
-            for (hidden, pipeline, alpha) in [
-                (true, &pipelines.occluded, opacity * 0.25),
-                (false, &pipelines.visible, opacity),
-            ] {
+        for (lines, pipelines) in [(false, &self.overlay_faces), (true, &self.overlay_lines)] {
+            for (hidden, pipeline) in [(true, &pipelines.occluded), (false, &pipelines.visible)] {
                 if hidden && !self.layers.xray {
                     continue;
                 }
                 pass.set_pipeline(pipeline);
-                pass.set_blend_constant(wgpu::Color {
-                    r: alpha,
-                    g: alpha,
-                    b: alpha,
-                    a: alpha,
-                });
                 for (&id, geometry) in &self.overlays {
                     if !self.layers.visible(id) {
                         continue;

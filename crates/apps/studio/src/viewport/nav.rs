@@ -21,6 +21,7 @@ impl Lines {
     pub(super) fn segment(&mut self, a: Vec3, b: Vec3, color: [f32; 3]) {
         for position in [a, b] {
             self.0.push(render::Vertex {
+                alpha: 1.0,
                 position,
                 center: position,
                 normal: [0.0, 0.0, 1.0],

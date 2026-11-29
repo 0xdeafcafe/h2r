@@ -648,6 +648,13 @@ impl Session {
         self.doc.as_ref().map(|d| &d.native_models)
     }
 
+    /// Whether a placement has a drawable model in this map.
+    pub fn has_placement_model(&self, marker: &Marker) -> bool {
+        self.scene().is_some_and(|s| s.model_of(marker).is_some())
+            || (self.native_world().is_some_and(|w| !w.is_empty())
+                && marker.object.is_some_and(|o| self.native_models().is_some_and(|n| n.of(o).is_some())))
+    }
+
     /// The cached scene of a map, else a new one (cached).
     fn scene_for<R: std::io::Read + std::io::Seek>(
         &mut self,

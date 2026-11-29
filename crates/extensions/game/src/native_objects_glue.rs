@@ -34,6 +34,8 @@ use crate::native_map::{self, NativeMap};
 use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, palettes_hold, scene_load_palettes, stage_palette};
 
 mod display;
+mod hologram;
+mod hologram_material;
 mod sky;
 mod frame;
 pub(crate) use frame::opaque_states;
@@ -72,6 +74,7 @@ impl PartRange {
 }
 
 struct ModelCoverage {
+    hologram: hologram::Geometry,
     display_parts: HashMap<u16, Vec<(u8, u32)>>,
     /// Whether each drawn part (section, part) is a triangle list; a
     /// strip otherwise. one_frame's layer items take their topology from
@@ -86,6 +89,7 @@ struct ModelCoverage {
 
 #[derive(Default)]
 struct Models {
+    marker_variants: HashMap<u32, Vec<tags::object::RegionChoice>>,
     skies: HashMap<TagId, Result<Vec<sky::Section>, String>>,
     retire: Option<native_map::RetireQueue>,
     sun_models: Option<native_render::sun_casters::SharedModels>,
@@ -576,6 +580,10 @@ fn refresh_models(
 }
 
 impl Host for Glue {
+    fn prepare_markers(&self, mem: &dyn GuestMemory, scene: &frame_scene::SceneBuilder) -> Option<render_bridge::native_objects::MarkerDraw> {
+        hologram::prepare(self, mem, scene)
+    }
+
     fn frame_sky(&self, mem: &dyn GuestMemory, model: u32, inputs: frame_scene::LayerInputs, scene: &mut frame_scene::SceneBuilder) {
         sky::draw(self, mem, TagId(model), inputs, scene);
     }
@@ -1471,6 +1479,7 @@ fn load_objects(
     let mut lit = None;
     let mut refused = 0;
     let mut casters = CasterSet::default();
+    let mut marker_variants = HashMap::new();
     for definition in definitions {
         if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
             return;
@@ -1494,6 +1503,7 @@ fn load_objects(
             if model.node_count as usize != cover.nodes {
                 return Err("model and render model disagree on the node count".into());
             }
+            marker_variants.insert(definition.0, model.regions.clone());
             casters.add(definition, mode, &model, fresh.take(), &mut opened);
             Ok(Some((mode, Arc::clone(&cover.assets), cover.all_parts)))
         })();
@@ -1537,6 +1547,7 @@ fn load_objects(
         queue.submit([]);
     }
     let models = Arc::new(Models {
+        marker_variants,
         skies,
         retire: Some(retire),
         lit: Mutex::new(lit),
@@ -1638,6 +1649,8 @@ struct Opened {
     /// ([`override_materials`]), each as the materials map of its own
     /// build, read at the first lit model.
     overrides: Option<Vec<HashMap<u16, LitMaterial>>>,
+    /// The mounted projection material when this multiplayer cache lacks one.
+    hologram_material: Option<hologram_material::Source>,
 }
 
 fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> Result<Opened, load::Error> {
@@ -1654,6 +1667,7 @@ fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> 
         normalization: None,
         lightmap: None,
         overrides: None,
+        hologram_material: None,
         formats,
     })
 }
@@ -1686,6 +1700,15 @@ fn override_materials(o: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
         match lit_material(o, m) {
             Ok(lit) => found.push(HashMap::from([(OVERRIDE_MATERIAL, lit)])),
             Err(why) => eprintln!("native-objects: shader {:#010x}'s camouflage passes failed to preload: {why}", id.0),
+        }
+    }
+    if o.map.header().cache_type == map::CacheType::Multiplayer && o.formats.is_some()
+        && !found.iter().flat_map(|materials| materials.values()).any(|m| m.material.layers.iter()
+            .any(|l| l.layer == usize::from(native_render::object_program_gpu::HOLOGRAM_LAYER)))
+    {
+        match hologram_material::Source::read(o.decoder.palettes().clone()) {
+            Ok(source) => o.hologram_material = Some(source),
+            Err(why) => eprintln!("native-objects: Forge hologram material from {} is unavailable: {why}", hologram_material::MAP),
         }
     }
     if hooks::native_verbose() {
@@ -1801,6 +1824,7 @@ fn load_model(o: &mut Opened, mode: TagId) -> Result<(CpuModel, ModelCoverage, R
     }).collect();
     let node_maps = geo.sections.iter().map(|section| section.node_map.clone()).collect();
     let cover = ModelCoverage {
+        hologram: hologram::Geometry::from_model(&geo, &lit),
         display_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges,
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten() };
@@ -1844,13 +1868,21 @@ fn lit_material(o: &Opened, material: tags::material::Material) -> Result<LitMat
     if o.formats.is_none() {
         return Err("the game's stream formats do not read".into());
     }
+    shader_material(&o.map, &o.lib, material)
+}
+
+fn shader_material(
+    map: &NativeMap,
+    lib: &tags::material::ShaderLibrary,
+    material: tags::material::Material,
+) -> Result<LitMaterial, String> {
     let shader = material.shader;
-    let address = o.map.tag(shader).ok().and_then(|t| t.location).map(|l| l.address).ok_or("its shader tag has no address")?;
-    let values = o.lib.metadata().bytes(address + SHADER_VALUES, 8).map_err(|_| "its shader values do not read")?;
+    let address = map.tag(shader).ok().and_then(|t| t.location).map(|l| l.address).ok_or("its shader tag has no address")?;
+    let values = lib.metadata().bytes(address + SHADER_VALUES, 8).map_err(|_| "its shader values do not read")?;
     let word = |k: usize| u32::from_le_bytes([values[k], values[k + 1], values[k + 2], values[k + 3]]);
     Ok(LitMaterial {
         shader: ShaderValues { scalar_21: word(0), vector_24: word(4) },
-        properties: native_render::layer_pass::instance_properties(&o.lib, shader),
+        properties: native_render::layer_pass::instance_properties(lib, shader),
         material,
     })
 }
@@ -1979,7 +2011,7 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     let mut build = lit_model(&sections, materials, &formats, &engine, &mut vertex, &mut image);
     // A record can override any drawn part, including one whose own
     // material has no base pass.
-    if !overrides.is_empty() && sections.iter().any(|s| !s.parts.is_empty()) {
+    if (!overrides.is_empty() || o.hologram_material.is_some()) && sections.iter().any(|s| !s.parts.is_empty()) {
         let every_part = override_sections(&sections);
         for m in &overrides {
             let theirs = lit_model(&every_part, m, &formats, &engine, &mut vertex, &mut image);
@@ -1988,6 +2020,9 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
                 log_override_refusal(shader, *layer, why);
             }
             build.input.append(theirs.input);
+        }
+        if let Some(source) = &mut o.hologram_material {
+            build.input.append(source.compile(&every_part, &formats, &engine).input);
         }
     }
     o.overrides = Some(overrides);
