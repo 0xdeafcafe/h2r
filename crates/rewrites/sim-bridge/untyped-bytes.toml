@@ -6,8 +6,8 @@
 # `UNTYPED` is above its line, and when a record is missing from either side.
 
 [records]
-# 0x12c - 174 named (37 fields)
-ObjectCore = 126
+# 0x12c - 184 named (40 fields)
+ObjectCore = 116
 # 0x21c - 285 named (58 fields)
 UnitPart = 255
 # 0x84 - 80 named (19 fields)

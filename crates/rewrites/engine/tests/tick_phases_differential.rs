@@ -1200,3 +1200,94 @@ fn local_user_input_matches_the_lifted_leaf() {
         assert_eq!(&got[..], &mem.bytes[USERS as usize..USERS as usize + got.len()]);
     }
 }
+
+#[test]
+fn damage_reply_initialization_matches_the_lifted_leaf() {
+    let Some(initial) = image_ram() else { return };
+    const REPLY: u32 = 0x0060_0000;
+    for (tag, kind, defaults, one) in [
+        (u32::MAX, 0, 0xffff, 1.0f32),
+        (0x801a_0324, 0x1246, 0xdb97, -2.5f32),
+    ] {
+        let mut mem = initial.clone();
+        put(&mut mem, REPLY, &[0x8e; 0x90]);
+        put(&mut mem, 0x0046_86c4, &(kind as u16).to_le_bytes());
+        put(&mut mem, 0x0047_d8e0, &(defaults as u16).to_le_bytes());
+        put_u32(&mut mem, 0x0045_dbc0, one.to_bits());
+        put_u32(&mut mem, STACK + 4, tag);
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+        lifted_with_regs(0x000d_6660, &[], &[], &mut mem, [0, 0, REPLY, 0, STACK, 0, 0, 0]);
+        engine::players_seam::env::write_damage_reply(&mut guest, REPLY, tag).unwrap();
+        same_ram(&mem, &guest, "damage reply initialization");
+    }
+}
+
+#[test]
+fn damage_owner_matches_the_lifted_leaf() {
+    use guest_layout::Datum;
+    use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
+    use sim_players::system::{Stores, damage_reply};
+
+    let Some(initial) = image_ram() else { return };
+    const OBJECT_ARRAY: u32 = 0x0060_2000;
+    const HEADERS: u32 = 0x0060_3000;
+    const OBJECTS: u32 = 0x0060_4000;
+    const OWNER: u32 = 0x0060_9000;
+    const DEFAULT: u32 = 0x0060_a000;
+
+    // No source, an ordinary object, an unowned unit, a player unit, an actor
+    // unit and a vehicle that inherits its driver's source.
+    for (present, kind, player, actor, driver) in [
+        (false, 0, false, false, false),
+        (true, 5, false, false, false),
+        (true, 0, false, false, false),
+        (true, 0, true, false, false),
+        (true, 0, false, true, false),
+        (true, 1, false, false, true),
+    ] {
+        let mut mem = initial.clone();
+        let mut players = sim_players::PlayersState::default();
+        let mut objects = ObjectTable::default();
+        let mut rng = sim_world::Rng::new(0);
+        let mut pilot = ObjectRecord::with_core(0, 0, 0x348);
+        pilot.set_field(ObjectCore::BODY_KIND, 0);
+        pilot.set_unit_field(UnitPart::PLAYER, Datum(0x8001_0020));
+        pilot.set_unit_field(UnitPart::TEAM, -2);
+        pilot.set_unit_field(UnitPart::DRIVER, Datum::NONE);
+        let pilot_handle = objects.alloc(pilot.clone()).unwrap();
+
+        let mut source = ObjectRecord::with_core(0, kind, 0x348);
+        source.set_field(ObjectCore::BODY_KIND, kind);
+        source.set_field(ObjectCore::DAMAGE_OWNER_OBJECT, Datum(0x8001_0032));
+        source.set_field(ObjectCore::DAMAGE_OWNER_PLAYER, Datum(0x80db_0032));
+        source.set_field(ObjectCore::DAMAGE_OWNER_TEAM, 7);
+        source.set_unit_field(UnitPart::PLAYER, if player { Datum(0x9211_0004) } else { Datum::NONE });
+        source.set_unit_field(UnitPart::ACTOR, if actor { Datum(0x9211_000e) } else { Datum::NONE });
+        source.set_unit_field(UnitPart::TEAM, 9);
+        source.set_unit_field(UnitPart::DRIVER, if driver { Datum(pilot_handle.raw()) } else { Datum::NONE });
+        let source_handle = objects.alloc(source.clone()).unwrap();
+        let arg = if present { source_handle.raw() } else { u32::MAX };
+
+        put_u32(&mut mem, 0x004e_0300, OBJECT_ARRAY);
+        put_u32(&mut mem, OBJECT_ARRAY + 0x44, HEADERS);
+        put_u32(&mut mem, 0x0046_7420, DEFAULT);
+        put(&mut mem, DEFAULT, &[0x63; 12]);
+        for (handle, record) in [(pilot_handle, pilot), (source_handle, source)] {
+            let index = u32::from(handle.index());
+            let body = OBJECTS + 0x1000 * index;
+            put_u32(&mut mem, HEADERS + 12 * index + 8, body);
+            put(&mut mem, body, &record.body);
+        }
+        put(&mut mem, OWNER, &[0xcd; 12]);
+        put_u32(&mut mem, STACK + 4, arg);
+        put_u32(&mut mem, STACK + 8, OWNER);
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+
+        lifted_with_regs(0x000d_66d0, &[], &[], &mut mem, [0, 0, 0, 0, STACK, 0, 0, 0]);
+        let st = Stores::new(&mut players, &mut objects, &mut rng);
+        engine::players_seam::env::write_damage_owner(&mut guest, OWNER, damage_reply::owner(&st, arg)).unwrap();
+        same_ram(&mem, &guest, "damage owner");
+    }
+}

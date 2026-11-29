@@ -117,6 +117,12 @@ crate::layout! {
         /// Full replication entity index, or all ones until attachment
         /// (`0x000b7e78` initialises it, `0x0009dea0` attaches a unit).
         ENTITY entity @ 0xd4: u32,
+        /// Team credited for damage caused by this object.
+        DAMAGE_OWNER_TEAM damage_owner_team @ 0xc2: i16,
+        /// Player credited for damage caused by this object.
+        DAMAGE_OWNER_PLAYER damage_owner_player @ 0xc4: Datum,
+        /// Object credited for damage caused by this object.
+        DAMAGE_OWNER_OBJECT damage_owner_object @ 0xc8: Datum,
         /// The render-state cache handle (salt in the high half, slot in the
         /// low; all ones for none): the draw's lighting lives in that cache
         /// record (`0x0003ddd0`).

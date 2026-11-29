@@ -16,7 +16,7 @@ use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::PlayersState;
 use sim_players::system::after::AfterSeams;
 use sim_players::system::before::BeforeSeams;
-use sim_players::system::{Entry, NONE, Stores, leaves};
+use sim_players::system::{Entry, NONE, Stores, damage_reply, leaves};
 use sim_world::{Access, Handle, Rng, World};
 
 use super::calls as c;
@@ -264,16 +264,14 @@ impl AfterSeams for Seams<'_, '_, '_> {
             let s = m.u32(SESSION)?;
             m.u32(m.u32(s.wrapping_add(0x144))?.wrapping_add(0x28))
         })?;
-        self.callouts.write(|m| m.set_u16(reply.wrapping_add(0x7c), 0xffff))?;
-        let call = self.builder(&c::REPLY_BUILD).edx(reply).args([arg]);
-        self.call(st, &c::REPLY_BUILD, call).await?;
+        self.callouts.write(|m| env::write_damage_reply(m, reply, arg))?;
         self.callouts.write(|m| -> Result<(), MemFault> {
             m.set_u8(reply.wrapping_add(0x84), 0x29)?;
             let word = m.u32(reply.wrapping_add(4))?;
             m.set_u32(reply.wrapping_add(4), word | 4)
         })?;
-        let call = self.builder(&c::REPLY_UNIT).args([unit, reply.wrapping_add(8)]);
-        self.call(st, &c::REPLY_UNIT, call).await?;
+        let owner = damage_reply::owner(st, unit);
+        self.callouts.write(|m| env::write_damage_owner(m, reply.wrapping_add(8), owner))?;
         let call = self.builder(&c::REPLY_SEND).args([reply, unit, NONE, NONE, NONE, 0]);
         self.call(st, &c::REPLY_SEND, call).await?;
         Ok(())

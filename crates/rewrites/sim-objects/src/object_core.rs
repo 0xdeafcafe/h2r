@@ -65,6 +65,12 @@ guest_layout::record! {
         woken_by @ 0xb8: Datum,
         /// `guest_layout::object::physics_flags`.
         physics_flags @ 0xc0: u8,
+        /// Team credited for damage caused by this object.
+        damage_owner_team @ 0xc2: i16,
+        /// Player credited for damage caused by this object.
+        damage_owner_player @ 0xc4: Datum,
+        /// Object credited for damage caused by this object.
+        damage_owner_object @ 0xc8: Datum,
         /// The render-state cache handle, all ones for none.
         render_state @ 0xcc: u32,
         /// Full replication entity index, or all ones until attachment.

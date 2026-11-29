@@ -38,8 +38,6 @@ pub const CONTROLS: Callee = callee(0x0017_6780, "controls", ALL);
 pub const HOLDS: Callee = callee(0x000c_c460, "holds", PLAYERS);
 pub const EVENT_SEND: Callee = callee(0x000a_7c50, "event_send", ALL);
 pub const EVENT_QUEUE: Callee = callee(0x0019_eb30, "event_queue", ALL);
-pub const REPLY_BUILD: Callee = callee(0x000d_6660, "reply_build", ALL);
-pub const REPLY_UNIT: Callee = callee(0x000d_66d0, "reply_unit", ALL);
 pub const REPLY_SEND: Callee = callee(0x000d_7b80, "reply_send", ALL);
 pub const FADE: Callee = callee(0x0015_3bd0, "fade", PLAYERS);
 pub const INSIDE: Callee = callee(0x0011_c470, "inside", PLAYERS);
@@ -69,8 +67,6 @@ pub const AFTER: &[Callee] = &[
     HOLDS,
     EVENT_SEND,
     EVENT_QUEUE,
-    REPLY_BUILD,
-    REPLY_UNIT,
     REPLY_SEND,
     FADE,
     INSIDE,
@@ -97,8 +93,6 @@ pub const GUEST_CALLS: &[u32] = &[
     HOLDS.entry,
     EVENT_SEND.entry,
     EVENT_QUEUE.entry,
-    REPLY_BUILD.entry,
-    REPLY_UNIT.entry,
     REPLY_SEND.entry,
     FADE.entry,
     INSIDE.entry,

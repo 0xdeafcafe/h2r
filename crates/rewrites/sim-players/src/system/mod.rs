@@ -19,6 +19,7 @@
 
 pub mod after;
 pub mod before;
+pub mod damage_reply;
 pub mod entry;
 pub mod leaves;
 pub mod user_input;

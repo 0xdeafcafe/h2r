@@ -7,7 +7,7 @@
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_players::system::entry::ENTRY_SIZE;
-use sim_players::system::{Entry, Env, NONE, SwitchRecord};
+use sim_players::system::{Entry, Env, NONE, SwitchRecord, damage_reply::Owner};
 
 pub const ENGINE: u32 = 0x004e_6948;
 const CONFIG: u32 = 0x0051_0c54;
@@ -165,5 +165,27 @@ mod tests {
         let mut g = guest(4);
         entity_flags(&mut g, 6, 0x100).unwrap();
         assert_eq!(g.u32(T + 0x2098 + (6 << 5) + 0x20).unwrap(), 0);
+    }
+}
+
+/// Encode the damage reply's shared initial record in the caller's frame.
+pub fn write_damage_reply(m: &mut dyn GuestMemory, reply: u32, tag: u32) -> Result<(), MemFault> {
+    use sim_effects::damage::{INIT_ONE, INIT_WORD_7C, INIT_WORD_22, initial_record};
+
+    let record = initial_record(tag, m.u16(INIT_WORD_7C)?, m.u16(INIT_WORD_22)?, m.u32(INIT_ONE)?);
+    m.write(reply, &record)
+}
+
+/// Encode the damage owner where the reply reader expects it.
+pub fn write_damage_owner(m: &mut dyn GuestMemory, at: u32, owner: Option<Owner>) -> Result<(), MemFault> {
+    if let Some(owner) = owner {
+        m.set_u32(at.wrapping_add(4), owner.object.raw())?;
+        m.set_u32(at, owner.player.raw())?;
+        m.set_u16(at.wrapping_add(8), owner.team as u16)
+    } else {
+        let src = m.u32(0x0046_7420)?;
+        let mut default = [0; 12];
+        m.read(src, &mut default)?;
+        m.write(at, &default)
     }
 }
