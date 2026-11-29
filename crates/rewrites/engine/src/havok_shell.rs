@@ -471,7 +471,7 @@ enum Stage {
     /// Island `island` integrates.
     IntIntegrate { i: u32, island: u32 },
     /// `0x316a20`: the island integrates, in steps between its virtuals.
-    Integrate { island: u32, input: u32 },
+    IslandIntegrate { island: u32, input: u32 },
     IntegrateConstraint { island: u32, input: u32, at: u32, end: u32 },
     IntegratePairs { island: u32, input: u32 },
     IntegrateEntity { island: u32, input: u32, b: u32 },
@@ -1824,12 +1824,12 @@ impl Shell {
                     // The island integrate, then `[island + 0x30] = 0` (not after a deactivation).
                     self.integrated = Some(island);
                     self.after_int = self.stage;
-                    self.stage = Stage::Integrate { island, input };
+                    self.stage = Stage::IslandIntegrate { island, input };
                 }
                 // `0x316a20(island; input)`: each constraint steps (`vt[+0x14]`), then an island with no
                 // pairs steps its entities' bodies from the last (`vt[+8]`, `vt[+4]`) and one with pairs
                 // runs the solver `0x31c100`. The timer records of the first have no port.
-                Stage::Integrate { island, input } => {
+                Stage::IslandIntegrate { island, input } => {
                     let at = m.u32(island.wrapping_add(0x4c))?;
                     let end = at.wrapping_add(m.u32(island.wrapping_add(0x50))?.wrapping_mul(4));
                     self.stage = if at == end { Stage::IntegratePairs { island, input } } else { Stage::IntegrateConstraint { island, input, at, end } };
@@ -2942,7 +2942,7 @@ mod tests {
         g.put_u32(btable + 4, 0x0070_0204).put_u32(btable + 8, 0x0070_0208);
         let run = |g: &mut dyn GuestMemory| {
             let mut shell = Shell::new(BLOCK);
-            (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::Integrate { island, input }, Stage::Finished);
+            (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::IslandIntegrate { island, input }, Stage::Finished);
             let mut calls = Vec::new();
             while let Next::Call(want) = shell.advance(g, 0).unwrap() {
                 calls.push(want);
