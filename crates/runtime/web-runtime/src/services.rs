@@ -121,7 +121,13 @@ mod enabled {
         let audio = install_dsound(&runtime, &kernel, xbe)?;
         let (xapi, pads) = install_xapi(&runtime, &kernel)?;
         install_movies(&runtime);
-        let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents)?;
+        // The canvas the UI fits to, with the renderer's layout sink
+        // (`game::plan::register_view`, boot's render aspect).
+        #[cfg(feature = "draw")]
+        let view = render.has_renderer().then(|| game::plan::View { size: draw::output(), ui_layout: render.ui_layout.clone() });
+        #[cfg(not(feature = "draw"))]
+        let view = None;
+        let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents, view)?;
         // With a renderer, the page's `draw::PageDraw` keeps what installed it.
         #[cfg(feature = "draw")]
         let render = draw::ready(render)?;
@@ -479,6 +485,8 @@ mod enabled {
         xapi: &SharedXapi,
         settings: game::plan::Settings,
         presents: bool,
+        #[cfg(feature = "draw")] view: Option<game::plan::View>,
+        #[cfg(not(feature = "draw"))] view: Option<std::convert::Infallible>,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let mut features = hooks::Registry::new(game::registration::profile_switches(hooks::Switches::defaults(), false));
         let nowhere = std::path::Path::new("");
@@ -487,7 +495,7 @@ mod enabled {
             game::plan::Host {
                 rt,
                 vfs: k.vfs(),
-                settings: Some(settings),
+                settings: Some(settings.clone()),
                 data_root: nowhere,
                 packages: nowhere,
                 disc: nowhere,
@@ -498,6 +506,12 @@ mod enabled {
             },
         )
         .map_err(|e| format!("feature plan: {e:#}"))?;
+        #[cfg(feature = "draw")]
+        if let Some(view) = view {
+            game::plan::register_view(&mut features, Some(&settings), view).map_err(|e| format!("feature plan: {e:#}"))?;
+        }
+        #[cfg(not(feature = "draw"))]
+        let _ = view;
         let plan = features.build(&hooks::Base).map_err(|conflicts| {
             let c: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
             format!("feature plan refused: {}", c.join("; "))
@@ -649,6 +663,12 @@ mod enabled {
             *lock(&VIEW)
         }
 
+        /// The canvas's size, read live: the renderer's output and the
+        /// UI's fit (`game::plan::View`).
+        pub(super) fn output() -> game::run_opts::NativeSize {
+            Arc::new(|| view().map_or((0, 0), |v| v.size))
+        }
+
         /// The presenter the last `WebMachine::init` made, once; `None`
         /// when it was given no device.
         pub fn take() -> Option<PageDraw> {
@@ -677,7 +697,7 @@ mod enabled {
             let (Some((ctx, presenter)), Some(_)) = (device, view()) else {
                 return game::render_glue::install_headless(rt).map_err(|e| format!("render: {e:#}"));
             };
-            let output: game::run_opts::NativeSize = Arc::new(|| view().map_or((0, 0), |v| v.size));
+            let output = output();
             let options: game::render_glue::LiveOptions = Box::new(|| view().map(|v| v.options).unwrap_or_default());
             game::render_glue::install_game(
                 rt,

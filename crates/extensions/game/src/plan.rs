@@ -79,6 +79,38 @@ pub struct Host<'a> {
 pub struct Game {
     pub core: Core,
     pub late: Late,
+    /// The map sources the native world, objects and edits read
+    /// (`native_map::mount` over the host's VFS), kept for the run.
+    #[cfg(feature = "gpu")]
+    pub native_sources: Option<Arc<crate::native_map::MountedVfs>>,
+}
+
+/// The presented view a host with a renderer gives [`register_view`]: the
+/// size the UI fits to (the window's drawable, the page's canvas) and the
+/// renderer's UI layout sink (`render_glue::Installed::ui_layout`).
+#[cfg(feature = "gpu")]
+pub struct View {
+    pub size: crate::run_opts::NativeSize,
+    pub ui_layout: Arc<dyn crate::render_aspect::UiLayoutSink>,
+}
+
+/// The render aspect over `view` (`render_aspect::install`), as boot adds
+/// it for a window: the guest camera fits the view (no lockstep here) and
+/// the HUD sits where the HUD Position setting puts it.
+#[cfg(feature = "gpu")]
+pub fn register_view(features: &mut hooks::Registry, settings: Option<&Settings>, view: View) -> anyhow::Result<()> {
+    let def = &crate::setting_defs::HUD_POSITION;
+    let hud: Arc<dyn Fn() -> u32 + Send + Sync> = match settings {
+        Some(store) => {
+            let setting = store.handle::<u32>(def.key);
+            Arc::new(move || setting.get())
+        }
+        None => {
+            let position = def.default.as_int().expect("HUD Position is a choice") as u32;
+            Arc::new(move || position)
+        }
+    };
+    crate::render_aspect::install(features, view.size, true, hud, view.ui_layout)
 }
 
 /// A host's settings store, as [`Host::settings`] and
@@ -108,6 +140,9 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
         xa,
         presents,
     } = host;
+    // The native stages read the maps through these, as boot mounts them.
+    #[cfg(feature = "gpu")]
+    let native_sources = vfs.clone().map(|vfs| crate::native_map::mount(vfs, None, data_root));
     let core = register_core(
         features,
         CoreInputs {
@@ -165,5 +200,10 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
             .add(&render_bridge::render_frame::RenderFrame::default())
             .map_err(anyhow::Error::msg)?;
     }
-    Ok(Game { core, late })
+    Ok(Game {
+        core,
+        late,
+        #[cfg(feature = "gpu")]
+        native_sources,
+    })
 }
