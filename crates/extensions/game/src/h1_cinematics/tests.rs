@@ -129,3 +129,75 @@ fn video_noise_uses_the_two_retail_draws_for_each_frame() {
         assert_eq!(video_offset(tick), pair);
     }
 }
+
+fn reflection_shader(original: usize) -> tags::shader::ShaderPostprocess {
+    use h1_contract::shader::MODEL_REFLECTION_SIGNATURE;
+    let mut colors = vec![0x1111_1111; original];
+    colors.extend([0x80100821, 0x00407235, 0x40000000, 0x90000000]);
+    colors.push(MODEL_REFLECTION_SIGNATURE);
+    tags::shader::ShaderPostprocess {
+        template: map::TagId::NULL,
+        bitmaps: Vec::new(),
+        colors,
+        vectors: vec![[0.; 4]; 12],
+        lods: Vec::new(),
+        layers: Vec::new(),
+        passes: Vec::new(),
+        implementations: Vec::new(),
+        properties: Vec::new(),
+        property_refs: Vec::new(),
+        property_ranges: Vec::new(),
+        animations: Vec::new(),
+        opaque_blocks: Default::default(),
+        tail: [0; 8],
+    }
+}
+
+#[test]
+fn the_reflection_tint_reads_while_the_script_holds_it() {
+    let mut m = FakeGuest::new();
+    let cells = globals(&mut m);
+    assert_eq!(reflection_tint(&m), None);
+    assert!(!reflection_active(&m));
+    for (f, v) in [
+        (Field::Reflect0, 1f32),
+        (Field::Reflect1, 0.5),
+        (Field::Reflect2, 0.),
+        (Field::Reflect3, 0.25),
+    ] {
+        m.put_u32(cells + 8 * f as u32, v.to_bits());
+    }
+    assert_eq!(reflection_tint(&m), Some([1., 0.5, 0., 0.25]));
+    assert!(reflection_active(&m));
+}
+
+#[test]
+fn model_reflection_tint_changes_both_endpoints_and_leaves_the_saved_ramp() {
+    // The eight-colour layout (ramp at colour 4) carries the ramp in vectors too.
+    let mut sp = reflection_shader(8);
+    let saved = sp.colors[8..12].to_vec();
+    assert!(is_model_reflection(&sp));
+    assert!(tint_model_reflection(&mut sp, [1., 0.5, 0., 0.25]));
+    assert_eq!(sp.colors[4], 0xff8000);
+    assert_eq!(sp.colors[5], 0xff8000);
+    assert_eq!(sp.colors[6] >> 24, 64);
+    assert_eq!(sp.colors[7] >> 24, 64);
+    assert_eq!(sp.vectors[6], [1., 0.5, 0., 0.]);
+    assert_eq!(sp.vectors[9], [0., 0., 0., 0.25]);
+    assert_eq!(sp.colors[8..12], saved[..], "the authored ramp stays in the saved copy");
+}
+
+#[test]
+fn a_seven_colour_reflection_changes_colours_only_and_other_shaders_are_left() {
+    let mut sp = reflection_shader(7);
+    assert!(tint_model_reflection(&mut sp, [0., 1., 0., 1.]));
+    assert_eq!(sp.colors[1], 0x00ff00);
+    assert_eq!(sp.colors[3] >> 24, 255);
+    assert!(sp.vectors.iter().all(|v| *v == [0.; 4]));
+    let mut plain = reflection_shader(8);
+    plain.colors.pop();
+    let before = plain.clone();
+    assert!(!is_model_reflection(&plain));
+    assert!(!tint_model_reflection(&mut plain, [1.; 4]));
+    assert_eq!(plain, before);
+}

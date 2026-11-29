@@ -222,7 +222,7 @@ impl CurrentView {
     }
 }
 
-/// `render.frame` and `render.frame_layout`: record the next whole frame
+/// `render.frame`: record the next whole frame
 /// (`arm`), or read the last one recorded.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -234,7 +234,7 @@ pub struct FrameParams {
     /// Replaces an arming not yet done, and forgets the last frame.
     #[serde(default)]
     pub arm: bool,
-    /// List each draw. `render.frame_layout` always lists draws.
+    /// List each draw.
     #[serde(default)]
     pub draws: bool,
     /// List at most this many draws (default 2000, at most 20000).
@@ -242,11 +242,11 @@ pub struct FrameParams {
     pub max_draws: Option<usize>,
     /// Passes (by index in the frame) whose colour target is read back as
     /// a PNG when the pass ends: at most [`FrameParams::MAX_SNAPS`].
-    /// `render.frame_layout` requests the display copy.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub snap: Vec<usize>,
-    /// Vertex shader constant registers (D3D numbering, -96..=95) to
-    /// record on each listed draw: at most [`FrameParams::MAX_CONSTANTS`],
+    /// Registers of the view's constant block (`c[0]`..`c[17]`, the
+    /// registers `native_render::program` gives a game view) to record on
+    /// each listed draw: at most [`FrameParams::MAX_CONSTANTS`],
     /// and only with `draws`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constants: Vec<i32>,
@@ -257,8 +257,8 @@ impl FrameParams {
     pub const MAX_DRAWS: usize = 20_000;
     pub const MAX_SNAPS: usize = 4;
     pub const MAX_CONSTANTS: usize = 32;
-    /// The constant registers, D3D numbering (hardware register = this + 96).
-    pub const CONSTANT_REGISTERS: std::ops::RangeInclusive<i32> = -96..=95;
+    /// The view's constant registers (`native_render::program::VIEW_CONSTANTS`).
+    pub const CONSTANT_REGISTERS: std::ops::RangeInclusive<i32> = 0..=17;
 }
 
 /// `render.frame`'s answer.
@@ -277,8 +277,8 @@ pub struct FrameReply {
     pub frame: Option<FrameRecord>,
 }
 
-/// One guest frame as the D3D layer handed it to the backend: everything
-/// between two presents.
+/// One frame as the native frame graph drew it: its passes, draws and
+/// snapshots, from the frame's walk.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FrameRecord {
     /// Counters from an actual native graph presented to the display.
@@ -321,7 +321,6 @@ pub struct FrameTotals {
     pub vertices: u64,
     pub clears: u64,
     pub copies: u64,
-    pub reads: u64,
     /// Distinct colour targets drawn to or cleared.
     pub targets: usize,
 }
@@ -351,7 +350,7 @@ pub struct PassRecord {
     pub first_draw: Option<u64>,
     pub outcomes: BTreeMap<String, u64>,
     pub primitives: BTreeMap<String, u64>,
-    /// The D3D entry that issued each draw.
+    /// The stages that issued each draw, with their draw counts.
     pub entries: BTreeMap<String, u64>,
     /// Texture formats sampled, per draw.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -385,94 +384,14 @@ pub struct DrawRecord {
     /// program reads the same in every draw and frame).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub vs: String,
-    /// How the draw tests and stores depth.
+    /// How the draw tests depth (`Less`, `LessEqual`, ...); absent with no
+    /// depth state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub depth: Option<DepthRecord>,
+    pub depth_func: Option<String>,
     /// The constant registers asked for (`FrameParams::constants`), by
-    /// D3D register number, as the draw saw them.
+    /// register number, as the draw's stage was given them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub constants: BTreeMap<i32, [f32; 4]>,
-    /// Display geometry requested with `render.frame_layout`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layout: Option<DrawLayout>,
-}
-
-/// The guest and display geometry of a draw.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct DrawLayout {
-    pub guest_size: [u32; 2],
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_size: Option<[u32; 2]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_depth_size: Option<[u32; 2]>,
-    /// Guest viewport and writable rectangles as x, y, width, height.
-    pub viewport: [u32; 4],
-    pub clip: Vec<[u32; 4]>,
-    /// Writable display rectangles, in display raster pixels when known.
-    pub display_clip: Vec<[u32; 4]>,
-    /// Horizontal clip correction applied to the draw, when present.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub projection_factor: Option<f32>,
-    /// Display-space UI scale and translation in guest window units.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ui_fit: Option<[f32; 4]>,
-    pub vertex_position: String,
-    pub sampled: Vec<LayoutTexture>,
-    /// The native stage that submits the draw, when observed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_stage: Option<String>,
-    /// Minimum and maximum guest-window X/Y, when the bounds are available.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_xy: Option<[[f32; 2]; 2]>,
-}
-
-/// One sampled stage and the image it reads.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct LayoutTexture {
-    pub stage: usize,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-    pub header: u32,
-    pub guest_size: [u32; 2],
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_size: Option<[u32; 2]>,
-    /// U and V address modes.
-    pub address: [String; 2],
-    /// Minimum and maximum normalized U/V, when available.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub uv: Option<[[f32; 2]; 2]>,
-}
-
-/// A draw's depth state: the render states, the viewport's depth range
-/// and the NV2A registers that map the vertex's z or w into the stored
-/// depth.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct DepthRecord {
-    /// `D3DRS_ZENABLE`: `off`, `z` or `w` (`D3DZB_USEW`).
-    pub mode: String,
-    /// Whether the draw is W-buffered as drawn: `SET_CONTROL0`'s
-    /// z-perspective bit once pushed, else `mode` is `w`. The stored depth
-    /// is then the vertex's w, clipped (or clamped) to `clip`, over `full`.
-    pub w: bool,
-    /// `D3DRS_ZFUNC` (`Less`, `LessEqual`, `Always`, ...).
-    pub func: String,
-    /// `D3DRS_ZWRITEENABLE`.
-    pub write: bool,
-    /// The D3D viewport's `[MinZ, MaxZ]`.
-    pub viewport: [f32; 2],
-    /// `SET_VIEWPORT_SCALE` z and `SET_VIEWPORT_OFFSET` z.
-    pub scale: [f32; 2],
-    /// `[SET_CLIP_MIN, SET_CLIP_MAX]` as pushed (depth units).
-    pub clip: [f32; 2],
-    /// The depth target's full scale (16777215 for D24S8), the stored
-    /// depth's 1.0; 0 with no depth target.
-    pub full: f32,
-    /// `D3DRS_DEPTHCLIPCONTROL` clamps out-of-range depth instead of
-    /// culling it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub clamp: bool,
 }
 
 fn is_zero(v: &u32) -> bool {
@@ -1250,77 +1169,28 @@ mod tests {
     }
 
     #[test]
-    fn a_draw_omits_layout_depth_and_constants_when_absent() {
+    fn a_draw_omits_depth_and_constants_when_absent() {
         let d = DrawRecord::default();
         let v = serde_json::to_value(&d).unwrap();
-        assert!(v.get("depth").is_none());
+        assert!(v.get("depth_func").is_none());
         assert!(v.get("constants").is_none());
         assert!(v.get("vs").is_none());
-        assert!(v.get("layout").is_none());
         assert_eq!(serde_json::from_value::<DrawRecord>(v).unwrap(), d);
     }
 
     #[test]
     fn depth_and_constants_round_trip_with_register_keys() {
         let d = DrawRecord {
-            vs: "prog @0 n=12 #0011aabb".into(),
-            depth: Some(DepthRecord {
-                mode: "w".into(),
-                w: true,
-                func: "LessEqual".into(),
-                write: true,
-                viewport: [0.0, 1.0],
-                scale: [16777215.0, 0.0],
-                clip: [0.0, 16777215.0],
-                full: 16777215.0,
-                clamp: false,
-            }),
-            constants: BTreeMap::from([
-                (-38, [1.0, 0.0, 0.0, 0.0]),
-                (58, [320.0, -240.0, 1.0, 1.0]),
-            ]),
+            vs: "ShaderId(7)".into(),
+            depth_func: Some("LessEqual".into()),
+            constants: BTreeMap::from([(0, [1.0, 0.0, 0.0, 0.0]), (10, [320.0, -240.0, 1.0, 1.0])]),
             ..DrawRecord::default()
         };
         let v = serde_json::to_value(&d).unwrap();
-        assert_eq!(
-            v["constants"]["-38"],
-            serde_json::json!([1.0, 0.0, 0.0, 0.0])
-        );
-        assert_eq!(v["depth"]["func"], "LessEqual");
-        assert!(v["depth"].get("clamp").is_none(), "clamp only when on");
+        assert_eq!(v["constants"]["0"], serde_json::json!([1.0, 0.0, 0.0, 0.0]));
+        assert_eq!(v["depth_func"], "LessEqual");
         let back: DrawRecord = serde_json::from_value(v).unwrap();
         assert_eq!(back, d);
-    }
-
-    #[test]
-    fn draw_layout_round_trips_extents_and_a_sampled_stage() {
-        let d = DrawRecord {
-            layout: Some(DrawLayout {
-                guest_size: [640, 480],
-                display_size: Some([2560, 1920]),
-                clip: vec![[0, 0, 640, 480]],
-                display_clip: vec![[0, 0, 2560, 1920]],
-                window_xy: Some([[0.0, 0.0], [640.0, 480.0]]),
-                sampled: vec![LayoutTexture {
-                    stage: 1,
-                    id: Some(5),
-                    source: Some("render target".into()),
-                    guest_size: [160, 120],
-                    display_size: Some([160, 120]),
-                    address: ["Clamp".into(), "Clamp".into()],
-                    uv: Some([[-0.0625, 0.0], [1.0625, 1.0]]),
-                    ..Default::default()
-                }],
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let v = serde_json::to_value(&d).unwrap();
-        let layout = &v["layout"];
-        assert_eq!(layout["display_size"], serde_json::json!([2560, 1920]));
-        assert_eq!(layout["sampled"][0]["stage"], 1);
-        assert!(layout.get("projection_factor").is_none());
-        assert_eq!(serde_json::from_value::<DrawRecord>(v).unwrap(), d);
     }
 
     #[test]
@@ -1328,10 +1198,10 @@ mod tests {
         let p: FrameParams = serde_json::from_value(serde_json::json!({
             "arm": true,
             "draws": true,
-            "constants": [-96, 95],
+            "constants": [0, 17],
         }))
         .unwrap();
-        assert_eq!(p.constants, vec![-96, 95]);
+        assert_eq!(p.constants, vec![0, 17]);
     }
 
     #[test]

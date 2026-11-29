@@ -82,10 +82,54 @@ struct ModelCoverage {
     assets: Arc<palette::GpuAssets>,
     all_parts: bool,
     ranges: HashMap<(u16, u8), PartRange>,
+    /// Whether a material of the model is a Halo 1 model reflection
+    /// (`h1_cinematics::is_model_reflection`): the cinematic's tint
+    /// draws it from a variant ([`Tinted`]).
+    reflective: bool,
+}
+
+/// The Halo 1 cinematic's model reflection tint on the resident models.
+/// Each reflective render model has a variant in the draw set, built from
+/// its materials resolved over the tint (`load_model_tinted`) on a worker
+/// ([`Glue::refresh_tint`]); a draw takes the variant while the script's
+/// tint is the one it was built for ([`Tinted::drawn`]) and the authored
+/// model otherwise. The variants leave the draw set when the script
+/// clears the tint.
+#[derive(Default)]
+struct Tinted {
+    /// The tint (as bits) the variants in `keys` were built for.
+    built: Option<[u32; 4]>,
+    /// The tint a worker is building for.
+    building: Option<[u32; 4]>,
+    /// Per reflective render model, its variant's index in the draw set.
+    keys: HashMap<TagId, u32>,
+}
+
+impl Tinted {
+    /// What a draw of `model` takes under `tint`: its variant when built
+    /// for exactly that tint, else `model`.
+    fn drawn(&self, model: u32, tint: Option<[f32; 4]>) -> u32 {
+        match tint {
+            Some(tint) if self.built == Some(tint.map(f32::to_bits)) => {
+                self.keys.get(&TagId(model)).copied().unwrap_or(model)
+            }
+            _ => model,
+        }
+    }
+}
+
+/// A draw-set index for the variant of `model` that `taken` does not use.
+fn variant_key(model: TagId, taken: impl Fn(u32) -> bool) -> u32 {
+    let mut key = model.0.rotate_left(16) ^ 0x5eed_c0de;
+    while taken(key) {
+        key = key.wrapping_add(1);
+    }
+    key
 }
 
 #[derive(Default)]
 struct Models {
+    tinted: Mutex<Tinted>,
     skies: HashMap<TagId, Result<Vec<sky::Section>, String>>,
     retire: Option<native_map::RetireQueue>,
     sun_models: Option<native_render::sun_casters::SharedModels>,
@@ -113,6 +157,17 @@ impl Drop for Models {
         if let Some(send) = self.retire.take() {
             native_map::retire(send, timeline::setup::Stage::Objects, self);
         }
+    }
+}
+
+impl Models {
+    /// The draw-set index a draw of render model `model` takes under the
+    /// cinematic's reflection `tint` ([`Tinted::drawn`]).
+    fn drawn_model(&self, model: u32, tint: Option<[f32; 4]>) -> u32 {
+        self.tinted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drawn(model, tint)
     }
 }
 
@@ -343,6 +398,84 @@ impl Glue {
 }
 
 impl Glue {
+    /// Follows the script's model reflection tint ([`Tinted`]): a tint the
+    /// variants were not built for starts a worker that builds them
+    /// ([`build_tinted`]); a cleared tint takes them out of the draw set.
+    /// One build runs at a time; a tint that changed meanwhile starts the
+    /// next when it ends. Until a variant is built, its model draws as
+    /// authored.
+    fn refresh_tint(&self, mem: &dyn GuestMemory, models: &Arc<Models>, generation: u64) {
+        let mut tinted = models.tinted.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(tint) = crate::h1_cinematics::reflection_tint(mem) else {
+            if tinted.built.take().is_some() {
+                let keys = std::mem::take(&mut tinted.keys);
+                drop(tinted);
+                if let Some(lit) = models
+                    .lit
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_mut()
+                {
+                    for key in keys.into_values() {
+                        lit.remove_model(key);
+                    }
+                }
+            }
+            return;
+        };
+        let bits = tint.map(f32::to_bits);
+        if tinted.built == Some(bits) || tinted.building.is_some() {
+            return;
+        }
+        let modes: Vec<TagId> = models
+            .coverage
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|(_, cover)| cover.reflective)
+            .map(|(&mode, _)| mode)
+            .collect();
+        if modes.is_empty() {
+            tinted.built = Some(bits);
+            return;
+        }
+        let name = self.state.lock().ok().and_then(|s| {
+            s.as_ref()
+                .filter(|s| s.generation == generation)
+                .map(|s| s.name.clone())
+        });
+        let Some(name) = name else { return };
+        tinted.building = Some(bits);
+        drop(tinted);
+        let palettes = scene_load_palettes(mem);
+        let formats = StreamFormats::read(&Ro(mem));
+        let (models, gpu) = (Arc::clone(models), self.gpu.clone());
+        let launched = {
+            let models = Arc::clone(&models);
+            background::spawn("native-objects reflection tint", move || {
+                // A model that fails to build is named and draws as authored;
+                // the tint counts as built so it is not tried every frame.
+                let built = build_tinted(
+                    &name, generation, &models, tint, modes, palettes, formats, gpu,
+                );
+                let mut tinted = models.tinted.lock().unwrap_or_else(|e| e.into_inner());
+                tinted.building = None;
+                tinted.keys.extend(built);
+                tinted.built = Some(bits);
+            })
+        };
+        if let Err(e) = launched {
+            models
+                .tinted
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .building = None;
+            eprintln!(
+                "native-objects: could not start the reflection tint build ({e}); reflective models draw as authored"
+            );
+        }
+    }
+
     /// Starts a live edit's refresh of the resident models
     /// (docs/editor/realtime-edits.md, "The native refresh") when edits
     /// are queued and no refresh is running: on a worker
@@ -350,6 +483,7 @@ impl Glue {
     /// bound now, as a load reads them.
     fn refresh_edits(&self, mem: &dyn GuestMemory, models: &Arc<Models>, generation: u64) {
         use render_bridge::native_edits::{self, Consumer};
+        self.refresh_tint(mem, models, generation);
         if !native_edits::pending(Consumer::Objects) || self.refreshing.load(Ordering::Acquire) {
             return;
         }
@@ -375,6 +509,91 @@ impl Glue {
             eprintln!("native-objects: could not start the live edit refresh ({e}); edited models keep their loaded geometry until the map reloads");
         }
     }
+}
+
+/// Builds each of `modes`' variant for the reflection `tint`: the model
+/// loaded again with its reflection shaders resolved over the tint
+/// ([`load_model_tinted`]), uploaded into a staging set and moved into the
+/// draw set under its lock, as a live edit's refresh does
+/// ([`refresh_models`]). Returns the draw-set index of each variant that
+/// built; one that does not is named and keeps drawing as authored.
+#[allow(clippy::too_many_arguments)]
+fn build_tinted(
+    name: &str,
+    generation: u64,
+    models: &Models,
+    tint: [f32; 4],
+    modes: Vec<TagId>,
+    palettes: StagePalettes,
+    formats: Option<StreamFormats>,
+    (device, queue): (wgpu::Device, wgpu::Queue),
+) -> HashMap<TagId, u32> {
+    let mut built = HashMap::new();
+    let mut opened = match open(name, palettes, formats) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!(
+                "native-objects: {name}: the map does not open for the reflection tint ({e}); reflective models draw as authored"
+            );
+            return built;
+        }
+    };
+    for mode in modes {
+        if native_map_work::generation() != generation {
+            return built;
+        }
+        let staged = (|| -> Result<(LitObjects, u32), String> {
+            let known = models
+                .tinted
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .keys
+                .get(&mode)
+                .copied();
+            let key = known.unwrap_or_else(|| {
+                let lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
+                variant_key(mode, |k| lit.as_ref().is_some_and(|lit| lit.has(k)))
+            });
+            let (cpu, _, _) =
+                load_model_tinted(&mut opened, mode, Some(tint)).map_err(|e| e.to_string())?;
+            let mut staging = models
+                .lit
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .map(LitObjects::empty_with_layout)
+                .ok_or("the map has no draw set")?;
+            if let Some(texture) = &cpu.normalization {
+                staging.set_normalization(&device, &queue, texture);
+            }
+            if !staging.add_model(&device, &queue, key, cpu.lit) {
+                return Err("GPU refused the model's programs or textures".into());
+            }
+            Ok((staging, key))
+        })();
+        let moved = staged.and_then(|(mut staging, key)| {
+            // The upload's writes land before the first draw of it.
+            queue.submit([]);
+            let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
+            let lit = lit.as_mut().ok_or("the map has no draw set")?;
+            lit.remove_model(key);
+            if staging.move_model_into(key, lit) {
+                Ok(key)
+            } else {
+                Err("its upload does not fit the draw set".to_owned())
+            }
+        });
+        match moved {
+            Ok(key) => {
+                built.insert(mode, key);
+            }
+            Err(why) => eprintln!(
+                "native-objects: {name}: model {:#010x} draws as authored under the reflection tint ({why})",
+                mode.0
+            ),
+        }
+    }
+    built
 }
 
 /// The render models and images one drain of live edits names, the
@@ -851,6 +1070,7 @@ fn plan_walk(
     let mut lit = lit.as_mut();
     let coverage = models.coverage.read().map_err(|_| ObjectWalk::Model)?;
     let mut draws = Vec::with_capacity(run.len());
+    let tint = crate::h1_cinematics::reflection_tint(mem);
     for (slot, item) in (first..).zip(run) {
         let (handle, part) = match item {
             Entry::Excluded => continue,
@@ -876,6 +1096,11 @@ fn plan_walk(
         // failed GPU lookup for that same model is a residency fallback.
         if !cover.assets.uploaded() { return Err(ObjectWalk::Unresident); }
         let lit = lit.as_deref_mut().filter(|assets| assets.has(model)).ok_or(ObjectWalk::Unresident)?;
+        // While the cinematic's reflection tint is set, a reflective model
+        // draws from the variant built for it.
+        let model = Some(models.drawn_model(model, tint))
+            .filter(|&m| lit.has(m))
+            .unwrap_or(model);
         let structure = view.structure_parameters.as_ref();
         let mut draw = lit.plan_part_of(model, scene, instance, scene_part, &entry.states, time, structure).map_err(|why| {
             count_refusal(&why);
@@ -1545,6 +1770,7 @@ fn load_objects(
         dev_models,
         palettes: opened.decoder.used().clone(),
         sun_models: Some(Arc::new(casters.finish())),
+        tinted: Mutex::default(),
     });
     {
         let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1731,12 +1957,39 @@ fn preload_model(
 
 /// Compile all sections, including runtime-selected damage variants,
 /// permutations and LODs. The live render record selects the section.
-fn load_model(o: &mut Opened, mode: TagId) -> Result<(CpuModel, ModelCoverage, RenderModelGeometry), load::Error> {
+fn load_model(
+    o: &mut Opened,
+    mode: TagId,
+) -> Result<(CpuModel, ModelCoverage, RenderModelGeometry), load::Error> {
+    load_model_tinted(o, mode, None)
+}
+
+/// [`load_model`] with the Halo 1 cinematic's model reflection tint
+/// (`h1_cinematics::reflection_tint`) put on the model's reflection
+/// shaders when `tint` is set: their materials resolve over the tinted
+/// colours and vectors (`ShaderLibrary::material_with`).
+fn load_model_tinted(
+    o: &mut Opened,
+    mode: TagId,
+    tint: Option<[f32; 4]>,
+) -> Result<(CpuModel, ModelCoverage, RenderModelGeometry), load::Error> {
     let geo = RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta))?;
     let mut materials = HashMap::new();
     let mut material_errors = Vec::new();
+    let mut reflective = false;
     for (index, m) in geo.materials.iter().enumerate() {
-        let result = o.lib.material(m.shader.id, None).map_err(|e| e.to_string())
+        reflective |= o.lib.shader(m.shader.id).ok().is_some_and(|s| {
+            s.compiled()
+                .is_ok_and(crate::h1_cinematics::is_model_reflection)
+        });
+        let result = o
+            .lib
+            .material_with(m.shader.id, None, |sp| {
+                if let Some(tint) = tint {
+                    crate::h1_cinematics::tint_model_reflection(sp, tint);
+                }
+            })
+            .map_err(|e| e.to_string())
             .and_then(|material| lit_material(o, material));
         match result {
             Ok(lit) => { materials.insert(index as u16, lit); }
@@ -1801,7 +2054,7 @@ fn load_model(o: &mut Opened, mode: TagId) -> Result<(CpuModel, ModelCoverage, R
     }).collect();
     let node_maps = geo.sections.iter().map(|section| section.node_map.clone()).collect();
     let cover = ModelCoverage {
-        display_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges,
+        display_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten() };
     Ok((cpu, cover, geo))
@@ -2210,6 +2463,28 @@ pub(crate) fn accumulation_target(mem: &dyn GuestMemory) -> Option<native_render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A draw takes a reflective model's variant only while the script's
+    /// tint is the one the variant was built for.
+    #[test]
+    fn a_draw_takes_the_reflection_variant_only_for_the_tint_it_was_built_for() {
+        let tint = [1., 0.5, 0., 0.25];
+        let mut tinted = Tinted::default();
+        tinted.keys.insert(TagId(7), 99);
+        assert_eq!(tinted.drawn(7, Some(tint)), 7, "nothing built yet");
+        tinted.built = Some(tint.map(f32::to_bits));
+        assert_eq!(tinted.drawn(7, Some(tint)), 99);
+        assert_eq!(tinted.drawn(8, Some(tint)), 8, "a model without a variant draws as authored");
+        assert_eq!(tinted.drawn(7, Some([0., 0.5, 0., 0.25])), 7, "another tint");
+        assert_eq!(tinted.drawn(7, None), 7, "no tint set");
+    }
+
+    #[test]
+    fn a_variant_key_skips_the_indices_the_draw_set_holds() {
+        let first = variant_key(TagId(0xe5da_0465), |_| false);
+        assert_ne!(first, 0xe5da_0465);
+        assert_eq!(variant_key(TagId(0xe5da_0465), |k| k == first), first.wrapping_add(1));
+    }
 
     /// The map load waits for the object loader to publish; a map with no
     /// object or sky model is not waited for; a loader that ended without

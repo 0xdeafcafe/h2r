@@ -93,6 +93,6 @@ pub use presenter::{Acquired, OffscreenTarget, Presenter, RenderTarget};
 #[cfg(feature = "gpu")]
 pub use clear::MaskedClear;
 #[cfg(feature = "gpu")]
-pub use renderer::{BoundGroup, Draw, DrawViewport, RecordedDraw, Renderer, ScissorRect, VertexStream};
+pub use renderer::{BoundGroup, Draw, DrawSummary, DrawViewport, RecordedDraw, Renderer, ScissorRect, VertexStream};
 pub use state::{Clear, RenderState};
 pub use texture::{DecodeOptions, TextureDesc, decode_texture};

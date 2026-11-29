@@ -596,8 +596,24 @@ impl ShaderLibrary {
     /// and implementation data many times, so the decoder budgets alone do
     /// not bound the output.
     pub fn material(&mut self, shader_id: TagId, inputs: Option<EngineInputs>) -> Result<Material> {
+        self.material_with(shader_id, inputs, |_| {})
+    }
+
+    /// [`ShaderLibrary::material`] for a shader whose compiled postprocess
+    /// `edit` has changed first: its colours and vectors, which the
+    /// bindings read (`+0x0c`, `+0x14`). The tag in the map is left as it
+    /// is; a count or index `edit` leaves out of range is the same error
+    /// the unedited shader would give.
+    pub fn material_with(
+        &mut self,
+        shader_id: TagId,
+        inputs: Option<EngineInputs>,
+        edit: impl FnOnce(&mut ShaderPostprocess),
+    ) -> Result<Material> {
         let shader = self.shader(shader_id)?;
-        let sp = shader.compiled()?;
+        let mut edited = shader.compiled()?.clone();
+        edit(&mut edited);
+        let sp = &edited;
         sp.validate()?;
         let inputs = inputs.unwrap_or_else(|| EngineInputs::for_shader(&shader));
         let template_id = shader.template.id;

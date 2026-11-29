@@ -1,24 +1,24 @@
-//! `render.frame`, `render.frame_layout` and `render.stats` (docs/runtime/agent-api.md, phase 5).
+//! `render.frame` and `render.stats` (docs/runtime/agent-api-render.md,
+//! "`render`: the frame and the pipeline"), and the FrameScene methods.
 //!
-//! [`FrameProbe`] records one whole guest frame when armed: the backend
-//! wrapper in front of the D3D backend (boot's `d3d_diag`) tells it each
-//! clear, draw, copy, readback and present, as plain text and numbers, so
-//! this crate needs no `d3d` types. Unarmed, each call site costs one
-//! relaxed load ([`FrameProbe::armed`]).
-//!
-//! A frame is everything between two presents: arming waits for the next
-//! present, records until the one after, then disarms. Work on one colour
-//! target (and depth) in a row is a pass; going back to a target makes a
-//! new pass.
+//! [`FrameProbe`] holds the recorder's arming and its last report. The
+//! producer is the native frame graph: when the frame owner draws a sealed
+//! frame (`native_render::frame_graph`), the game's observer begins a
+//! [`private_graph::GraphRecording`] if the probe is armed, tells it each
+//! pass, slot, stage, draw, clear and copy of the walk, reads the passes
+//! asked for as they end, and publishes the report when the walk is done.
+//! Unarmed, a frame costs one relaxed load ([`FrameProbe::armed`]). A pass
+//! is a run of work on one pair of attachments; going back to a target
+//! makes a new pass.
 //!
 //! The FrameScene methods (docs/graphics/framescene.md, sections 9 and 10):
 //!
 //! - `render.compare`: two PNG files compared ([`crate::compare`]).
 //! - `render.capture`: the frame of a sim tick as a PNG. [`FrameCapture`]
-//!   ([`CAPTURE`]) is told each tick that ends and each guest present
-//!   (one relaxed load each when nothing is asked); the present after the
-//!   tick asked for is the frame, which the host's frame writer (the
-//!   native frame owner's readback of the presented frame, the game's
+//!   ([`CAPTURE`]) is told each tick that ends and each present (one
+//!   relaxed load each when nothing is asked); the present after the tick
+//!   asked for is the frame, which the host's frame writer (the native
+//!   frame owner's readback of the presented frame, the game's
 //!   `frame_writer`) writes, or which [`FrameProbe`] reads a pass of.
 //! - `render.scene`: the host's [`SceneSource`] ([`set_scene_source`]).
 //! - `render.parity`: compares one presented reference frame to a private
@@ -34,9 +34,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use agent_proto::{
-    CaptureCamera, CaptureReply, CaptureSource, CompareParams, DepthRecord, DrawLayout, DrawRecord,
-    FrameCaptureParams, FrameParams, FrameRecord, FrameReply, OpRecord, ParityParams,
-    PassRecord, RenderStats, RpcError, SceneParams, SceneReply, SnapRecord, code, method,
+    CaptureCamera, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams,
+    FrameParams, FrameRecord, FrameReply, ParityParams, PassRecord, RenderStats, RpcError,
+    SceneParams, SceneReply, code, method,
 };
 use live_proto::maps::{MapId, Sha256};
 use serde_json::{Map, Value};
@@ -47,15 +47,18 @@ pub mod clip;
 pub mod picture;
 pub mod private_graph;
 
-/// One draw, as the backend wrapper describes it.
+/// One draw, as the walk of the frame graph describes it
+/// ([`private_graph::GraphRecording::draw`]).
 #[derive(Debug, Clone, Default)]
 pub struct DrawInfo {
     pub color: String,
     pub depth: Option<String>,
-    /// `640x480 X8R8G8B8`.
+    /// `640x480 Rgba8Unorm`.
     pub target: String,
+    /// The stage that made the draw.
     pub entry: String,
     pub primitive: String,
+    /// The draw's vertices, or its indices when `indices` is not 0.
     pub vertices: u32,
     pub indices: u32,
     /// `drawn`, or why not.
@@ -65,66 +68,45 @@ pub struct DrawInfo {
     pub program: bool,
     pub blend: bool,
     pub depth_write: bool,
-    /// The vertex side, as [`DrawRecord::vs`].
+    /// The shader, as [`DrawRecord::vs`].
     pub vs: String,
-    /// How the draw tests and stores depth, as [`DrawRecord::depth`]
-    /// (`depth` here is the depth surface).
-    pub depth_state: Option<DepthRecord>,
-    /// The draw's constant registers, hardware order (D3D register + 96),
-    /// shared with the backend: the probe copies out the ones asked for.
+    /// The depth comparison, as [`DrawRecord::depth_func`].
+    pub depth_func: Option<String>,
+    /// The view's constant block the draw's stage was given, register
+    /// order (`c[0]`..): the probe copies out the ones asked for.
     pub constants: Option<Arc<[[f32; 4]]>>,
-    /// Geometry supplied by the host for a layout frame.
-    pub layout: Option<DrawLayout>,
-}
-
-/// What the wrapper should do after telling the probe about a draw or a
-/// clear: read back the pass that just ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SnapAsk {
-    /// A retry of the same arming after its original display disappeared.
-    attempt: u64,
-    /// The arming's number, for the file name.
-    pub seq: u64,
-    pub pass: usize,
-    /// Read the display raster for a layout capture.
-    pub display: bool,
 }
 
 /// The recorder. One per process ([`PROBE`]); tests make their own.
 pub struct FrameProbe {
     armed: AtomicBool,
+    /// The present the host last counted ([`note_present`](Self::note_present)).
+    presents: AtomicU64,
     state: Mutex<ProbeState>,
 }
 
 struct ProbeState {
-    attempt: u64,
     next_seq: u64,
     stage: Stage,
     last: Option<FrameRecord>,
-    presents: u64,
 }
 
 enum Stage {
     Idle,
+    /// Armed: the next walk records.
     Waiting(Arming),
-    Recording(Box<Recording>),
+    /// A walk is recording.
     Graph(Arming),
-    /// The original draw report, pending the worker's choice for this device Swap.
-    Routing {
-        swap: u64,
-        arming: Arming,
-        original: Box<FrameRecord>,
-        original_files: Vec<private_capture::Written>,
-    },
 }
 
 #[derive(Clone)]
 struct Arming {
-    attempt: u64,
     seq: u64,
     at_present: u64,
+    /// Only the frame of this present records (a pass capture's frame);
+    /// `None` for the next frame walked.
+    only_present: Option<u64>,
     draws: bool,
-    layout: bool,
     max_draws: usize,
     snap: BTreeSet<usize>,
     constants: Vec<i32>,
@@ -132,14 +114,12 @@ struct Arming {
 
 struct Recording {
     arming: Arming,
-    // Original snapshots become public with their report. A rearm or
-    // a native presentation discards any files still held by this route.
+    // Snapshots become public with their report. A rearm or a reset
+    // discards any files still held by this recording.
     files: Vec<private_capture::Written>,
     began: Instant,
     rec: FrameRecord,
     targets: BTreeSet<String>,
-    /// The current pass's colour and depth.
-    key: Option<(String, Option<String>)>,
 }
 
 /// The game's probe.
@@ -155,12 +135,11 @@ impl FrameProbe {
     pub const fn new() -> FrameProbe {
         FrameProbe {
             armed: AtomicBool::new(false),
+            presents: AtomicU64::new(0),
             state: Mutex::new(ProbeState {
-                attempt: 0,
                 next_seq: 1,
                 stage: Stage::Idle,
                 last: None,
-                presents: 0,
             }),
         }
     }
@@ -169,24 +148,25 @@ impl FrameProbe {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Whether a frame is wanted: the one check on the draw path.
+    /// Whether a frame is wanted: the one check on the frame path.
     #[inline]
     pub fn armed(&self) -> bool {
         self.armed.load(Ordering::Relaxed)
     }
 
-    /// Arms for the next whole frame; forgets the last one.
+    /// The host counted present `n`; an arming reports the count it saw.
+    pub fn note_present(&self, n: u64) {
+        self.presents.store(n, Ordering::Relaxed);
+    }
+
+    /// Arms for the next frame walked; forgets the last one.
     pub fn arm(&self, p: &FrameParams) -> Result<FrameReply, String> {
-        self.arm_frame(p, false)
+        self.arm_at(p, None)
     }
 
-    /// Arms for display layout, including draws and display snapshots.
-    pub fn arm_layout(&self, p: &FrameParams) -> Result<FrameReply, String> {
-        self.arm_frame(p, true)
-    }
-
-    fn arm_frame(&self, p: &FrameParams, layout: bool) -> Result<FrameReply, String> {
-        let draws = p.draws || layout;
+    /// [`arm`](Self::arm), for the frame of present `only` when given.
+    fn arm_at(&self, p: &FrameParams, only: Option<u64>) -> Result<FrameReply, String> {
+        let draws = p.draws;
         let max_draws = p.max_draws.unwrap_or(FrameParams::DEFAULT_DRAWS);
         if max_draws > FrameParams::MAX_DRAWS {
             return Err(format!("max_draws is at most {}", FrameParams::MAX_DRAWS));
@@ -205,7 +185,11 @@ impl FrameProbe {
             .iter()
             .find(|r| !FrameParams::CONSTANT_REGISTERS.contains(r))
         {
-            return Err(format!("constants: c{r} is not a register (-96..=95)"));
+            return Err(format!(
+                "constants: c{r} is not a register ({}..={})",
+                FrameParams::CONSTANT_REGISTERS.start(),
+                FrameParams::CONSTANT_REGISTERS.end()
+            ));
         }
         if !p.constants.is_empty() && !draws {
             return Err("constants go with draws".into());
@@ -213,14 +197,12 @@ impl FrameProbe {
         let mut s = self.lock();
         let seq = s.next_seq;
         s.next_seq += 1;
-        let at_present = s.presents;
-        s.attempt = 0;
+        let at_present = self.presents.load(Ordering::Relaxed);
         let old = std::mem::replace(&mut s.stage, Stage::Waiting(Arming {
-            attempt: 0,
             seq,
             at_present,
+            only_present: only,
             draws,
-            layout,
             max_draws,
             snap: p.snap.iter().copied().collect(),
             constants: p.constants.clone(),
@@ -249,208 +231,6 @@ impl FrameProbe {
     /// The last frame, and whether one is still to come.
     pub fn reply(&self) -> FrameReply {
         reply(&self.lock())
-    }
-
-    fn recording<R>(&self, f: impl FnOnce(&mut Recording) -> R) -> Option<R> {
-        if !self.armed() {
-            return None;
-        }
-        match &mut self.lock().stage {
-            Stage::Recording(r) => Some(f(r)),
-            _ => None,
-        }
-    }
-
-    /// Whether the frame currently being recorded requests display layout.
-    pub fn layout_requested(&self) -> bool {
-        self.recording(|r| r.arming.layout).unwrap_or(false)
-    }
-
-    /// Work is about to go to `color` (and `depth`): when that ends a pass
-    /// that wants a snapshot, read the pass's target back before the work
-    /// goes on. [`clear`](Self::clear) and [`draw`](Self::draw) do this too;
-    /// a wrapper that snapshots calls it first.
-    pub fn enter(&self, color: &str, depth: Option<&str>) -> Option<SnapAsk> {
-        self.recording(|r| r.enter(color, depth)).flatten()
-    }
-
-    /// A clear, whole-target or by rectangles.
-    pub fn clear(&self, color: &str, depth: Option<&str>) -> Option<SnapAsk> {
-        self.recording(|r| {
-            let ask = r.enter(color, depth);
-            let p = r.pass();
-            p.clears += 1;
-            r.rec.totals.clears += 1;
-            ask
-        })
-        .flatten()
-    }
-
-    pub fn draw(&self, d: DrawInfo) -> Option<SnapAsk> {
-        self.recording(|r| {
-            let ask = r.enter(&d.color, d.depth.as_deref());
-            r.draw(d);
-            ask
-        })
-        .flatten()
-    }
-
-    /// A surface copy or readback (`op`: `copy`, `read`, `read_depth`).
-    pub fn op(&self, op: &str, surface: &str, detail: String) {
-        self.recording(|r| {
-            match op {
-                "copy" => r.rec.totals.copies += 1,
-                _ => r.rec.totals.reads += 1,
-            }
-            let after_draws = r.rec.totals.draws;
-            r.rec.ops.push(OpRecord {
-                op: op.into(),
-                surface: surface.into(),
-                detail,
-                after_draws,
-            });
-        });
-    }
-
-    /// A guest present, numbered `n` (the run's count after it). Returns
-    /// the last pass when it wants a snapshot: read it back before the
-    /// present goes on.
-    pub fn present(&self, n: u64) -> Option<SnapAsk> {
-        self.present_routed(n, None)
-    }
-
-    /// On an owned device the renderer selects the displayed graph or original
-    /// commands on its own thread. Keep the original report until that decision.
-    /// `swap` is device-local, while `n` numbers the run's presents on the wire.
-    pub fn present_routed(&self, n: u64, swap: Option<u64>) -> Option<SnapAsk> {
-        let mut s = self.lock();
-        s.presents = n;
-        if !self.armed() {
-            return None;
-        }
-        match std::mem::replace(&mut s.stage, Stage::Idle) {
-            Stage::Idle => None,
-            pending @ (Stage::Graph(_) | Stage::Routing { .. }) => {
-                s.stage = pending;
-                None
-            }
-            Stage::Waiting(arming) => {
-                s.stage = Stage::Recording(Box::new(Recording {
-                    rec: FrameRecord {
-                        seq: arming.seq,
-                        from_present: n,
-                        ..Default::default()
-                    },
-                    arming,
-                    files: Vec::new(),
-                    began: Instant::now(),
-                    targets: BTreeSet::new(),
-                    key: None,
-                }));
-                None
-            }
-            Stage::Recording(mut r) => {
-                let ask = r
-                    .key
-                    .as_ref()
-                    .and_then(|_| r.wants_snap(r.rec.passes.len() - 1));
-                r.rec.present = n;
-                r.rec.ms = (r.began.elapsed().as_secs_f64() * 1e5).round() / 100.0;
-                r.rec.totals.passes = r.rec.passes.len();
-                r.rec.totals.targets = r.targets.len();
-                if let Some(swap) = swap {
-                    s.stage = Stage::Routing {
-                        swap, arming: r.arming, original: Box::new(r.rec), original_files: r.files,
-                    };
-                } else {
-                    for file in r.files { file.retain(); }
-                    s.last = Some(r.rec);
-                    if ask.is_none() {
-                        self.armed.store(false, Ordering::Relaxed);
-                    }
-                }
-                ask
-            }
-        }
-    }
-
-    /// Where a snapshot the probe asked for went, or why it failed. The
-    /// frame may be done already (a snapshot asked for at its present).
-    pub fn snapped(&self, pass: usize, result: Result<String, String>) {
-        self.note_snap(None, pass, result, None);
-    }
-
-    /// A callback can arrive after a second arming. Only the request which
-    /// paid for this readback may consume it.
-    pub fn snapped_for(&self, ask: SnapAsk, result: Result<String, String>) {
-        self.note_snap(Some(ask), ask.pass, result, None);
-    }
-
-    /// Write the original pass for this arming. A stale request skips the
-    /// read, and a replacement during readback or PNG encoding discards the
-    /// file. The display worker may still choose a different graph.
-    pub fn write_snapshot(&self, ask: SnapAsk, read: impl FnOnce() -> Result<crate::compare::Rgba, String>) {
-        self.write_snapshot_in(ask, &agent_proto::cache_dir().join("frames"), read);
-    }
-
-    fn write_snapshot_in(&self, ask: SnapAsk, dir: &Path, read: impl FnOnce() -> Result<crate::compare::Rgba, String>) {
-        let wanted = {
-            let s = self.lock();
-            s.attempt == ask.attempt && match &s.stage {
-                Stage::Recording(r) => r.arming.seq == ask.seq,
-                Stage::Routing { original, .. } => original.seq == ask.seq,
-                Stage::Idle => s.last.as_ref().is_some_and(|f| f.seq == ask.seq && f.display_frame.is_none()),
-                _ => false,
-            }
-        };
-        if !wanted { return; }
-        let written = read().and_then(|image| {
-            let retry = retry_suffix(ask.attempt);
-            let name = format!("frame-{}-{}{retry}-pass-{}.png", std::process::id(), ask.seq, ask.pass);
-            let file = private_capture::Written::new(dir.join(name));
-            crate::compare::write_png(file.path(), &image).map_err(|e| e.to_string())?;
-            Ok(file)
-        });
-        match written {
-            Ok(file) => self.note_snap(Some(ask), ask.pass, Ok(file.path().display().to_string()), Some(file)),
-            Err(error) => self.snapped_for(ask, Err(error)),
-        }
-    }
-
-    fn note_snap(&self, ask: Option<SnapAsk>, pass: usize, result: Result<String, String>, file: Option<private_capture::Written>) {
-        let mut s = self.lock();
-        let attempt = s.attempt;
-        let belongs = |actual| ask.is_none_or(|wanted| wanted.seq == actual && wanted.attempt == attempt);
-        let snap = match result {
-            Ok(file) => SnapRecord {
-                pass,
-                file: Some(file),
-                error: None,
-            },
-            Err(e) => SnapRecord {
-                pass,
-                file: None,
-                error: Some(e),
-            },
-        };
-        match &mut s.stage {
-            Stage::Recording(r) if belongs(r.arming.seq) => {
-                r.rec.snaps.push(snap);
-                r.files.extend(file);
-            }
-            Stage::Routing { original, original_files, .. } if belongs(original.seq) => {
-                original.snaps.push(snap);
-                original_files.extend(file);
-            }
-            Stage::Idle => {
-                if let Some(last) = &mut s.last && belongs(last.seq) && last.display_frame.is_none() {
-                    last.snaps.push(snap);
-                    if let Some(file) = file { file.retain(); }
-                    self.armed.store(false, Ordering::Relaxed);
-                }
-            }
-            _ => {}
-        }
     }
 }
 
@@ -493,9 +273,8 @@ impl Recording {
                     blend: d.blend,
                     depth_write: d.depth_write,
                     vs: d.vs,
-                    depth: d.depth_state,
+                    depth_func: d.depth_func,
                     constants,
-                    layout: if self.arming.layout { d.layout } else { None },
                 });
             } else {
                 self.rec.truncated = true;
@@ -503,57 +282,8 @@ impl Recording {
         }
     }
 
-    /// Starts a new pass unless this work is on the current pass's
-    /// targets; answers the pass that ended when it wants a snapshot.
-    fn enter(&mut self, color: &str, depth: Option<&str>) -> Option<SnapAsk> {
-        let key = (color.to_owned(), depth.map(str::to_owned));
-        if self.key.as_ref() == Some(&key) {
-            return None;
-        }
-        let ended = self
-            .key
-            .as_ref()
-            .and_then(|_| self.wants_snap(self.rec.passes.len() - 1));
-        self.targets.insert(color.to_owned());
-        let index = self.rec.passes.len();
-        self.rec.passes.push(PassRecord {
-            index,
-            color: key.0.clone(),
-            depth: key.1.clone(),
-            ..Default::default()
-        });
-        self.key = Some(key);
-        ended
-    }
-
     fn pass(&mut self) -> &mut PassRecord {
-        self.rec.passes.last_mut().expect("entered")
-    }
-
-    fn wants_snap(&self, pass: usize) -> Option<SnapAsk> {
-        let seq = self.arming.seq;
-        self.arming
-            .snap
-            .contains(&pass)
-            .then_some(SnapAsk {
-                seq,
-                pass,
-                attempt: self.arming.attempt,
-                display: self.arming.layout,
-            })
-    }
-}
-
-fn retry_suffix(attempt: u64) -> String {
-    if attempt == 0 { String::new() } else { format!("-retry-{attempt}") }
-}
-
-impl ProbeState {
-    fn retry_original(&mut self) -> Option<Stage> {
-        let mut next = self.stage.arming()?.clone();
-        self.attempt = self.attempt.wrapping_add(1);
-        next.attempt = self.attempt;
-        Some(std::mem::replace(&mut self.stage, Stage::Waiting(next)))
+        self.rec.passes.last_mut().expect("a pass begins before its work")
     }
 }
 
@@ -561,8 +291,7 @@ impl Stage {
     fn arming(&self) -> Option<&Arming> {
         match self {
             Self::Idle => None,
-            Self::Waiting(a) | Self::Graph(a) | Self::Routing { arming: a, .. } => Some(a),
-            Self::Recording(r) => Some(&r.arming),
+            Self::Waiting(a) | Self::Graph(a) => Some(a),
         }
     }
 }
@@ -586,11 +315,8 @@ pub struct RenderSources {
 
 /// Adds the frame recorders (over `probe`) and `render.stats` (over `sources`).
 pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSources) {
-    for (name, layout) in [
-        (method::RENDER_FRAME, false),
-        (method::RENDER_FRAME_LAYOUT, true),
-    ] {
-        agent.add_method(name, Access::Read, move |v| {
+    {
+        agent.add_method(method::RENDER_FRAME, Access::Read, move |v| {
             let p: FrameParams = if v.is_null() {
                 FrameParams::default()
             } else {
@@ -607,7 +333,7 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
             };
             let r = if p.arm {
                 probe
-                    .arm_frame(&p, layout)
+                    .arm(&p)
                     .map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?
             } else {
                 if p.draws || p.max_draws.is_some() || !p.snap.is_empty() || !p.constants.is_empty() {
@@ -743,15 +469,14 @@ fn capture_interrupted() -> RpcError {
 /// ([`CAPTURE`]); tests make their own.
 ///
 /// The host calls [`tick_ended`](Self::tick_ended) after each game tick and
-/// [`present`](Self::present) at each guest present (both on the game
-/// thread; one relaxed load each when nothing is asked). The first present
-/// after the tick asked for has ended is the tick's frame (on the D3D path
-/// the frame of a tick is the present that follows it). Its image comes
-/// from the host's frame writer ([`wanted`](Self::wanted),
+/// [`present`](Self::present) at each present (both on the game thread;
+/// one relaxed load each when nothing is asked). The first present after
+/// the tick asked for has ended is the tick's frame. Its image comes from
+/// the host's frame writer ([`wanted`](Self::wanted),
 /// [`written`](Self::written), on whatever thread presents), or, with
 /// `pass`, from [`FrameProbe`]'s snapshot of that pass: the probe is armed
-/// at the end of the tick before, so the frame it records is the one from
-/// the present before the tick to the present after it.
+/// at that present for the frame sealed after it, and only that frame's
+/// walk records.
 pub struct FrameCapture {
     /// A capture waits for its present: the tick and present calls look.
     pending: AtomicBool,
@@ -908,7 +633,7 @@ impl FrameCapture {
         }
         let seq = s.next_seq;
         s.next_seq += 1;
-        let mut job = CaptureJob {
+        let job = CaptureJob {
             seq,
             target,
             pass: p.pass,
@@ -923,11 +648,6 @@ impl FrameCapture {
             }),
             outcome: None,
         };
-        if let Some(pass) = p.pass
-            && target == last + 1
-        {
-            job.probe_seq = Some(self.arm_probe(pass)?);
-        }
         self.probe.cancel_capture_pass(s.job.as_ref());
         s.private.active = None;
         s.job = Some(job);
@@ -937,14 +657,19 @@ impl FrameCapture {
         Ok(seq)
     }
 
-    fn arm_probe(&self, pass: usize) -> Result<u64, RpcError> {
+    /// Arms the probe for pass `pass` of the frame of present `n`, which
+    /// the frame step seals after the present hook that calls this.
+    fn arm_probe(&self, pass: usize, n: u64) -> Result<u64, RpcError> {
         let r = self
             .probe
-            .arm(&FrameParams {
-                arm: true,
-                snap: vec![pass],
-                ..Default::default()
-            })
+            .arm_at(
+                &FrameParams {
+                    arm: true,
+                    snap: vec![pass],
+                    ..Default::default()
+                },
+                Some(n),
+            )
             .map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
         r.seq
             .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "the frame recorder didn't arm"))
@@ -954,28 +679,10 @@ impl FrameCapture {
     /// game's own count, as `at.tick`).
     pub fn tick_ended(&self, tick: u64) {
         self.hosted.note_tick(tick);
-        if !self.pending.load(Ordering::Relaxed) {
-            return;
-        }
-        let mut s = self.lock();
-        let Some(j) = &mut s.job else {
-            return;
-        };
-        if let Some(pass) = j.pass
-            && j.probe_seq.is_none()
-            && j.bound.is_none()
-            && j.outcome.is_none()
-            && tick + 1 >= j.target
-        {
-            match self.arm_probe(pass) {
-                Ok(seq) => j.probe_seq = Some(seq),
-                Err(e) => j.outcome = Some(Err(e.message)),
-            }
-        }
     }
 
-    /// A guest present, numbered `n` (as `render.frame` and `frame-N.png`
-    /// number them), on the game thread before the backend gets it.
+    /// Present `n` begins (as `render.frame` and `frame-N.png` number
+    /// them), on the game thread before the frame step seals its frame.
     pub fn present(&self, n: u64) {
         if !self.pending.load(Ordering::Relaxed) {
             return;
@@ -1021,8 +728,12 @@ impl FrameCapture {
                 };
                 source.frame = Some((map, map_id, camera));
             }
-            if j.pass.is_none() {
-                self.want.store(n, Ordering::Relaxed);
+            match j.pass {
+                None => self.want.store(n, Ordering::Relaxed),
+                Some(pass) => match self.arm_probe(pass, n) {
+                    Ok(seq) => j.probe_seq = Some(seq),
+                    Err(e) => j.outcome = Some(Err(e.message)),
+                },
             }
         }
     }
@@ -1222,15 +933,15 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         }
         let source = hosted.parity_source().ok_or_else(|| RpcError::new(
             code::UNAVAILABLE,
-            "render.parity needs both the D3D display and the sealed scene's private renderer",
+            "render.parity needs both the displayed frame and the sealed scene's private renderer",
         ))?;
         parity::arm(ctx, source);
         Ok(Value::Null)
     });
 }
 
-/// The registers `wanted` (D3D numbering) out of a draw's constants
-/// (hardware order): those the block has.
+/// The registers `wanted` out of a draw's constants (`c[0]`..): those the
+/// block has.
 fn picked_constants(wanted: &[i32], block: Option<&[[f32; 4]]>) -> BTreeMap<i32, [f32; 4]> {
     let Some(block) = block else {
         return BTreeMap::new();
@@ -1238,7 +949,7 @@ fn picked_constants(wanted: &[i32], block: Option<&[[f32; 4]]>) -> BTreeMap<i32,
     wanted
         .iter()
         .filter_map(|&r| {
-            let i = usize::try_from(r + 96).ok()?;
+            let i = usize::try_from(r).ok()?;
             block.get(i).map(|v| (r, *v))
         })
         .collect()
@@ -1247,231 +958,6 @@ fn picked_constants(wanted: &[i32], block: Option<&[[f32; 4]]>) -> BTreeMap<i32,
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn draw(color: &str, outcome: &str, verts: u32) -> DrawInfo {
-        DrawInfo {
-            color: color.into(),
-            depth: Some("z".into()),
-            target: "640x480 X8R8G8B8".into(),
-            entry: "DrawIndexedVertices".into(),
-            primitive: "TriangleList".into(),
-            vertices: verts,
-            indices: verts * 2,
-            outcome: outcome.into(),
-            textures: vec!["Dxt1".into()],
-            program: true,
-            blend: false,
-            depth_write: true,
-            ..DrawInfo::default()
-        }
-    }
-
-    #[test]
-    fn original_snapshots_survive_only_if_their_frame_is_published() {
-        let p = FrameProbe::new();
-        let params = FrameParams { arm: true, snap: vec![0], ..Default::default() };
-        let dir = std::env::temp_dir().join(format!("h2-probe-original-{}", std::process::id()));
-        let arm = |start| {
-            let seq = p.arm(&params).unwrap().seq.unwrap();
-            p.present(start);
-            p.clear("colour", None);
-            (SnapAsk { seq, pass: 0, attempt: 0, display: false }, dir.join(format!("frame-{}-{seq}-pass-0.png", std::process::id())))
-        };
-        let image = || Ok(crate::compare::Rgba::filled(2, 1, [40, 12, 9, 255]));
-
-        // The first snapshot arrives while the original frame is open.
-        let (old, old_path) = arm(1);
-        p.write_snapshot_in(old, &dir, image);
-        assert!(old_path.is_file());
-        p.present_routed(2, Some(2));
-        let (current, path) = arm(3);
-        assert!(!old_path.exists(), "the abandoned route released its PNG");
-        p.write_snapshot_in(old, &dir, || panic!("a stale pass requested pixels"));
-
-        // The final pass's callback can arrive after the original present.
-        assert_eq!(p.present(4), Some(current));
-        p.write_snapshot_in(current, &dir, image);
-        assert_eq!(p.reply().frame.unwrap().snaps[0].file.as_deref(), path.to_str());
-        p.arm(&params).unwrap();
-        assert!(path.is_file(), "a published reply owns its file");
-        std::fs::remove_file(path).unwrap();
-        std::fs::remove_dir(dir).unwrap();
-    }
-
-    #[test]
-    fn unarmed_records_nothing() {
-        let p = FrameProbe::new();
-        assert!(!p.armed());
-        assert_eq!(p.draw(draw("a", "drawn", 3)), None);
-        assert_eq!(p.present(1), None);
-        let r = p.reply();
-        assert!(!r.armed && r.frame.is_none());
-    }
-
-    #[test]
-    fn a_whole_frame_between_two_presents_in_passes() {
-        let p = FrameProbe::new();
-        p.present(10);
-        let armed = p
-            .arm(&FrameParams {
-                arm: true,
-                draws: true,
-                max_draws: Some(3),
-                ..Default::default()
-            })
-            .unwrap();
-        assert_eq!(
-            (armed.armed, armed.seq, armed.armed_at_present),
-            (true, Some(1), Some(10))
-        );
-        // The rest of the frame being drawn when it was armed: not kept.
-        p.draw(draw("shadow", "drawn", 99));
-        p.present(11);
-        p.clear("shadow", Some("z"));
-        p.draw(draw("shadow", "drawn", 30));
-        p.draw(draw("main", "drawn", 6));
-        p.op("copy", "main", "-> mirror".into());
-        p.draw(draw("main", "skipped empty", 3));
-        p.draw(draw("shadow", "drawn", 3));
-        p.present(12);
-        assert!(!p.armed(), "one frame, then disarmed");
-        // After it: not recorded.
-        p.draw(draw("main", "drawn", 1));
-        let f = p.reply().frame.unwrap();
-        assert_eq!((f.seq, f.from_present, f.present), (1, 11, 12));
-        assert_eq!(f.totals.draws, 4);
-        assert_eq!(f.totals.vertices, 42);
-        assert_eq!(
-            (f.totals.clears, f.totals.copies, f.totals.targets),
-            (1, 1, 2)
-        );
-        assert_eq!(f.totals.outcomes["skipped empty"], 1);
-        let colors: Vec<&str> = f.passes.iter().map(|p| p.color.as_str()).collect();
-        assert_eq!(
-            colors,
-            ["shadow", "main", "shadow"],
-            "back to a target: a new pass"
-        );
-        assert_eq!(f.passes[0].clears, 1);
-        assert_eq!(f.passes[0].target.as_deref(), Some("640x480 X8R8G8B8"));
-        assert_eq!(f.passes[1].draws, 2);
-        assert_eq!(f.passes[1].first_draw, Some(1));
-        assert_eq!(f.passes[1].textures["Dxt1"], 2);
-        assert_eq!(f.ops[0].after_draws, 2);
-        assert_eq!(f.draws.len(), 3);
-        assert!(f.truncated, "four draws, three listed");
-        assert_eq!(f.draws[2].pass, 1);
-    }
-
-    #[test]
-    fn snapshots_are_asked_for_when_their_pass_ends() {
-        let p = FrameProbe::new();
-        p.arm(&FrameParams {
-            arm: true,
-            snap: vec![0, 1],
-            ..Default::default()
-        })
-        .unwrap();
-        p.present(1);
-        assert_eq!(p.draw(draw("a", "drawn", 3)), None);
-        assert_eq!(p.draw(draw("a", "drawn", 3)), None);
-        assert_eq!(
-            p.draw(draw("b", "drawn", 3)),
-            Some(SnapAsk {
-                seq: 1,
-                pass: 0,
-                attempt: 0,
-                display: false,
-            })
-        );
-        p.snapped(0, Ok("/tmp/p0.png".into()));
-        // The last pass ends at the present: the frame is done, the probe
-        // stays armed until the snapshot is in.
-        assert_eq!(
-            p.present(2),
-            Some(SnapAsk {
-                seq: 1,
-                pass: 1,
-                attempt: 0,
-                display: false,
-            })
-        );
-        assert!(p.armed());
-        p.snapped(1, Err("readback failed".into()));
-        assert!(!p.armed());
-        let f = p.reply().frame.unwrap();
-        assert_eq!(f.snaps.len(), 2);
-        assert_eq!(f.snaps[0].file.as_deref(), Some("/tmp/p0.png"));
-        assert_eq!(f.snaps[1].error.as_deref(), Some("readback failed"));
-        // Nothing more is recorded while the snapshot was pending.
-        assert_eq!(p.reply().frame.unwrap().totals.draws, 3);
-    }
-
-    #[test]
-    fn layout_records_one_frame_and_requests_display_snapshots() {
-        let p = FrameProbe::new();
-        let params = FrameParams {
-            arm: true,
-            snap: vec![0, 1],
-            constants: vec![0],
-            ..Default::default()
-        };
-        assert!(p.arm(&params).is_err(), "the regular recorder needs draws");
-        p.arm_layout(&params).unwrap();
-        assert!(!p.layout_requested(), "the current frame is still drawing");
-        p.present(1);
-        assert!(p.layout_requested());
-        let layout = DrawLayout {
-            guest_size: [640, 480],
-            display_size: Some([1920, 1080]),
-            viewport: [0, 0, 640, 480],
-            projection_factor: Some(0.75),
-            ..Default::default()
-        };
-        p.draw(DrawInfo {
-            layout: Some(layout.clone()),
-            ..draw("scene", "drawn", 6)
-        });
-        assert_eq!(
-            p.enter("output", None),
-            Some(SnapAsk {
-                seq: 1,
-                pass: 0,
-                attempt: 0,
-                display: true,
-            })
-        );
-        p.snapped(0, Ok("scene.png".into()));
-        assert_eq!(
-            p.present(2),
-            Some(SnapAsk {
-                seq: 1,
-                pass: 1,
-                attempt: 0,
-                display: true,
-            })
-        );
-        assert!(!p.layout_requested());
-        p.snapped(1, Ok("output.png".into()));
-        let frame = p.reply().frame.unwrap();
-        assert_eq!(frame.draws[0].layout.as_ref(), Some(&layout));
-        assert_eq!(frame.snaps.len(), 2);
-
-        p.arm(&FrameParams {
-            arm: true,
-            draws: true,
-            ..Default::default()
-        })
-        .unwrap();
-        p.present(3);
-        assert!(!p.layout_requested());
-        p.draw(DrawInfo {
-            layout: Some(layout),
-            ..draw("output", "drawn", 4)
-        });
-        p.present(4);
-        assert!(p.reply().frame.unwrap().draws[0].layout.is_none());
-    }
 
     #[test]
     fn arming_checks_its_limits_and_forgets_the_last_frame() {
@@ -1492,60 +978,22 @@ mod tests {
             arm: true,
             ..Default::default()
         };
-        p.arm(&ok).unwrap();
-        p.present(1);
-        p.present(2);
-        assert!(p.reply().frame.is_some());
+        p.note_present(10);
+        let r = p.arm(&ok).unwrap();
+        assert_eq!(
+            (r.armed, r.seq, r.armed_at_present),
+            (true, Some(1), Some(10))
+        );
+        // A recorded frame is kept until the next arming forgets it.
+        {
+            let mut s = p.lock();
+            s.last = Some(FrameRecord { seq: 1, ..Default::default() });
+            s.stage = Stage::Idle;
+        }
+        p.armed.store(false, Ordering::Relaxed);
+        assert!(p.reply().frame.is_some() && !p.reply().armed);
         let r = p.arm(&ok).unwrap();
         assert_eq!((r.seq, r.frame), (Some(2), None));
-    }
-
-    #[test]
-    fn draws_carry_depth_state_and_the_constants_asked_for() {
-        let p = FrameProbe::new();
-        p.arm(&FrameParams {
-            arm: true,
-            draws: true,
-            constants: vec![-96, -38, 95],
-            ..Default::default()
-        })
-        .unwrap();
-        p.present(1);
-        let mut block = vec![[0.0f32; 4]; 192];
-        block[0] = [1.0, 2.0, 3.0, 4.0];
-        block[58] = [0.0, 0.0, 16384.0, 1.0];
-        block[191] = [9.0; 4];
-        let depth = DepthRecord {
-            mode: "w".into(),
-            w: true,
-            func: "LessEqual".into(),
-            write: false,
-            viewport: [0.0, 1.0],
-            scale: [16777215.0, 0.0],
-            clip: [0.0, 16777215.0],
-            full: 16777215.0,
-            clamp: true,
-        };
-        p.draw(DrawInfo {
-            vs: "prog @0 n=4 #00000001".into(),
-            depth_state: Some(depth.clone()),
-            constants: Some(Arc::from(block)),
-            ..draw("main", "drawn", 3)
-        });
-        // A draw with no constant block (fixed function before any
-        // register was set): no constants, no error.
-        p.draw(draw("main", "drawn", 3));
-        p.present(2);
-        let f = p.reply().frame.unwrap();
-        let d = &f.draws[0];
-        assert_eq!(d.vs, "prog @0 n=4 #00000001");
-        assert_eq!(d.depth.as_ref(), Some(&depth));
-        assert_eq!(d.constants.len(), 3);
-        assert_eq!(d.constants[&-96], [1.0, 2.0, 3.0, 4.0]);
-        assert_eq!(d.constants[&-38], [0.0, 0.0, 16384.0, 1.0]);
-        assert_eq!(d.constants[&95], [9.0; 4]);
-        assert!(f.draws[1].constants.is_empty());
-        assert!(f.draws[1].depth.is_none());
     }
 
     #[test]
@@ -1559,14 +1007,25 @@ mod tests {
                 ..Default::default()
             })
         };
-        assert!(
-            arm(vec![96], true).is_err(),
-            "c96 is past the last register"
-        );
-        assert!(arm(vec![-97], true).is_err());
+        assert!(arm(vec![18], true).is_err(), "c18 is past the last register");
+        assert!(arm(vec![-1], true).is_err());
         assert!(arm((0..33).collect(), true).is_err(), "at most 32");
         assert!(arm(vec![0], false).is_err(), "only on listed draws");
-        assert!(arm(vec![-96, 95], true).is_ok());
+        assert!(arm(vec![0, 17], true).is_ok());
+    }
+
+    #[test]
+    fn picked_constants_are_the_registers_asked_for_that_the_block_has() {
+        let mut block = vec![[0.0f32; 4]; 18];
+        block[0] = [1.0, 2.0, 3.0, 4.0];
+        block[10] = [320.0, -240.0, 1.0, 1.0];
+        block[17] = [9.0; 4];
+        let got = picked_constants(&[0, 10, 17, 40, -1], Some(&block));
+        assert_eq!(got.len(), 3, "c40 and c-1 are not in the block");
+        assert_eq!(got[&0], [1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(got[&10], [320.0, -240.0, 1.0, 1.0]);
+        assert_eq!(got[&17], [9.0; 4]);
+        assert!(picked_constants(&[0], None).is_empty());
     }
 }
 
@@ -1778,7 +1237,7 @@ mod frame_scene_tests {
     fn draw(color: &str) -> DrawInfo {
         DrawInfo {
             color: color.into(),
-            target: "640x480 X8R8G8B8".into(),
+            target: "640x480 Rgba8Unorm".into(),
             outcome: "drawn".into(),
             vertices: 3,
             ..DrawInfo::default()
@@ -1786,7 +1245,8 @@ mod frame_scene_tests {
     }
 
     #[test]
-    fn a_pass_capture_reads_the_pass_of_that_ticks_frame_through_the_frame_recorder() {
+    fn a_pass_capture_reads_the_pass_of_that_presents_frame_through_the_frame_recorder() {
+        let _guard = private_graph::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (probe, _, c) = rigs();
         c.tick_ended(20);
         let p = FrameCaptureParams {
@@ -1795,44 +1255,67 @@ mod frame_scene_tests {
             ..Default::default()
         };
         let seq = c.arm(&p, Path::new(DIR)).unwrap();
-        assert!(!probe.armed(), "armed at the end of the tick before");
-        // As boot's draw wrapper calls them: the probe, then the capture.
-        probe.present(60);
-        c.present(60);
+        assert!(!probe.armed(), "armed at the present of its frame");
         c.tick_ended(21);
-        assert!(probe.armed());
-        probe.present(61);
         c.present(61);
+        assert!(!probe.armed());
         c.tick_ended(22);
-        assert_eq!(probe.draw(draw("a")), None);
-        assert_eq!(probe.draw(draw("b")), None, "pass 0 was not asked for");
-        let ask = probe.present(62).unwrap();
         c.present(62);
-        assert_eq!(ask.pass, 1);
-        assert_eq!(c.finish(seq), None, "the snapshot is still to come");
-        probe.snapped(1, Ok("/nowhere/frame-1-pass-1.png".into()));
-        let r = c.finish(seq).unwrap().unwrap();
-        assert_eq!(r.path, "/nowhere/frame-1-pass-1.png");
-        assert_eq!((r.tick, r.present, r.pass), (22, 62, Some(1)));
+        assert!(probe.armed());
+        assert_eq!(c.finish(seq), None, "the frame is not walked yet");
+        // The frame of an earlier present still in the pipeline is not it.
+        assert!(!private_graph::test_walk(probe, 61, |_| {}));
+        assert!(probe.armed());
+        // The walk of present 62's frame: pass 1 is asked for and fails.
+        assert!(private_graph::test_walk(probe, 62, |g| {
+            g.pass(|| "SceneColour".into(), || None);
+            g.draw(|| draw("SceneColour"));
+            g.pass(|| "Aux(0)".into(), || None);
+            g.draw(|| draw("Aux(0)"));
+            g.snapshot(1, || Err("no gpu in this test".into()));
+        }));
+        let e = c.finish(seq).unwrap().unwrap_err();
+        assert!(e.message.contains("reading pass 1 back: no gpu in this test"), "{}", e.message);
         assert_eq!(c.wanted(62), None, "no frame writer involved");
 
-        // A pass the frame doesn't have.
-        let seq = c.arm(
-            &FrameCaptureParams {
-                pass: Some(5),
-                ..Default::default()
-            },
-            Path::new(DIR),
-        )
-        .unwrap();
-        probe.present(63);
-        c.present(63);
+        // A published snapshot is the capture's file.
+        let seq = c
+            .arm(&FrameCaptureParams { tick: Some(23), pass: Some(0), ..Default::default() }, Path::new(DIR))
+            .unwrap();
         c.tick_ended(23);
-        probe.draw(draw("a"));
-        probe.present(64);
+        c.present(63);
+        let armed = probe.reply().seq.unwrap();
+        {
+            let mut s = probe.lock();
+            s.last = Some(FrameRecord {
+                seq: armed,
+                present: 63,
+                snaps: vec![agent_proto::SnapRecord {
+                    pass: 0,
+                    file: Some("/nowhere/frame-1-pass-0.png".into()),
+                    error: None,
+                }],
+                ..Default::default()
+            });
+            s.stage = Stage::Idle;
+        }
+        probe.armed.store(false, Ordering::Relaxed);
+        let r = c.finish(seq).unwrap().unwrap();
+        assert_eq!(r.path, "/nowhere/frame-1-pass-0.png");
+        assert_eq!((r.tick, r.present, r.pass), (23, 63, Some(0)));
+
+        // A pass the frame doesn't have.
+        let seq = c
+            .arm(&FrameCaptureParams { tick: Some(24), pass: Some(5), ..Default::default() }, Path::new(DIR))
+            .unwrap();
+        c.tick_ended(24);
         c.present(64);
+        assert!(private_graph::test_walk(probe, 64, |g| {
+            g.pass(|| "SceneColour".into(), || None);
+            g.draw(|| draw("SceneColour"));
+        }));
         let e = c.finish(seq).unwrap().unwrap_err();
-        assert!(e.message.contains("no pass 5"), "{}", e.message);
+        assert!(e.message.contains("no such graph pass"), "{}", e.message);
     }
 
     struct Ticking(u64);
