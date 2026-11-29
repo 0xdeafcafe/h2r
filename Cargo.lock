@@ -2055,9 +2055,12 @@ dependencies = [
  "sim-collision",
  "sim-core",
  "sim-effects",
+ "sim-game",
  "sim-havok",
  "sim-objects",
+ "sim-players",
  "sim-sound",
+ "sim-world",
  "simd",
  "tags",
  "variants",
@@ -6677,6 +6680,7 @@ dependencies = [
  "runtime",
  "sim-core",
  "sim-effects",
+ "sim-game",
  "sim-havok",
  "sim-objects",
  "sim-players",
@@ -6715,6 +6719,14 @@ version = "0.1.0"
 dependencies = [
  "simd",
  "x87",
+]
+
+[[package]]
+name = "sim-game"
+version = "0.1.0"
+dependencies = [
+ "sim-core",
+ "sim-world",
 ]
 
 [[package]]
