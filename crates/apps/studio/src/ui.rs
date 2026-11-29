@@ -5,6 +5,8 @@
 mod bar;
 pub mod browser;
 pub mod forge_variant;
+pub(crate) mod forge_palette;
+mod forge_thumbnails;
 mod doc_tabs;
 mod doc_header;
 #[cfg(test)]
@@ -129,6 +131,7 @@ pub struct Studio {
     voices: voices::VoicesUi,
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
+    forge_palette: forge_palette::Palette,
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     workspace: workspace::WorkspaceUi,
@@ -174,6 +177,7 @@ impl Studio {
             anim: anim::AnimUi::default(),
             voices: voices::VoicesUi::default(),
             forge_variant: Default::default(),
+            forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
         }
     }
@@ -294,6 +298,7 @@ impl Studio {
         // The same seam for model poses (that page's slice M1).
         anim::window(ui, app, gpu, &mut self.anim);
         voices::window(ui, app, &mut self.voices, self.dialogs);
+        self.forge_palette.draw(ui, app, gpu, &mut self.map_list);
         forge_variant::window(ui, app, &mut self.forge_variant, &mut actions);
         // The tag workspace's first-start page (a floating window; the
         // shell is another lane's).

@@ -42,6 +42,10 @@ enum After {
     Shared(Vec<forge::net::Stamped>),
     Load(String),
     Proposal(mpsc::Sender<Result<Entry, String>>),
+    ProposalBatch {
+        start: usize,
+        reply: mpsc::Sender<Result<Vec<Entry>, String>>,
+    },
     /// An edit that leaves the tool's state as it is.
     Edited,
     /// The world brought to the document after a reload.
@@ -1675,6 +1679,19 @@ impl Editor {
         Ok(rx)
     }
 
+    pub fn propose_batch(
+        &mut self,
+        tick: u32,
+        ops: Vec<Op>,
+    ) -> Result<local_api::BatchReply, String> {
+        let (reply, rx) = mpsc::channel();
+        let start = self.session.log().len();
+        self.stage(After::ProposalBatch { start, reply }, |s, w| {
+            s.propose_batch(w, tick, ops)
+        })?;
+        Ok(rx)
+    }
+
     fn poll(&mut self, tick: u32) {
         let Some(result) = self.pending.as_mut().and_then(|p| p.edit.poll()) else {
             return;
@@ -1712,6 +1729,10 @@ impl Editor {
                         self.saved_head = self.session.head();
                         self.tool.clear_selection();
                     }
+                    After::ProposalBatch { start, reply } => {
+                        let _ = reply.send(Ok(self.session.log()[start..].to_vec()));
+                        self.tool.clear_selection();
+                    }
                     After::Proposal(reply) => {
                         let entry = self
                             .session
@@ -1725,8 +1746,14 @@ impl Editor {
                 }
             }
             Err(reason) => {
-                if let After::Proposal(reply) = after {
-                    let _ = reply.send(Err(reason.clone()));
+                match after {
+                    After::Proposal(reply) => {
+                        let _ = reply.send(Err(reason.clone()));
+                    }
+                    After::ProposalBatch { reply, .. } => {
+                        let _ = reply.send(Err(reason.clone()));
+                    }
+                    _ => {}
                 }
                 self.refuse(reason, tick);
             }

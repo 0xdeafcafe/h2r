@@ -894,6 +894,14 @@ impl LocalApi for Backend {
         };
         e.propose(tick, op, was)
     }
+
+    fn propose_batch(&self, tick: u32, ops: Vec<Op>) -> Result<local::BatchReply, String> {
+        let mut driver = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(editor) = driver.editor.as_mut() else {
+            return Err(driver.reason.clone());
+        };
+        editor.propose_batch(tick, ops)
+    }
 }
 
 #[cfg(test)]

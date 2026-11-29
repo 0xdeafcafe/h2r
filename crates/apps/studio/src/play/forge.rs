@@ -7,7 +7,7 @@
 //! (`app::forge_variants::LiveThings`).
 
 use agent_proto::forge::method;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::link::Purpose;
 use super::{Play, launch, pair};
@@ -36,9 +36,9 @@ impl Play {
     }
 
     /// [`pair::Request::ForgePropose`]: one document edit for the own game.
-    pub(super) fn forge_propose(&mut self, app: &mut App, op: forge_doc::Op) {
+    pub(super) fn forge_propose(&mut self, app: &mut App, params: Value) {
         if self.on_own_game(app) {
-            self.call(method::PROPOSE, json!({ "op": op }), Purpose::Forge);
+            self.call(method::PROPOSE, params, Purpose::Forge);
         }
     }
 
@@ -224,6 +224,37 @@ mod tests {
         assert_eq!((sent[1].id, sent[2].id), (OpId(5), OpId(6)));
         // Each answer read the list again.
         assert_eq!(of(&calls, method::THINGS).len(), 3);
+        play.stop_game(&mut app);
+    }
+
+    #[test]
+    fn saved_selection_round_trips_and_places_in_one_undo_step_and_one_proposal() {
+        let (_t, _game, mut app, mut play, calls) = own_forge("palette-prefab");
+        app.dispatch(Action::Forge(ForgeAction::Select(Some("added:1".into()))));
+        app.dispatch(Action::Forge(ForgeAction::ToggleSelection("added:2".into())));
+        assert_eq!(app.forge_prefab_save("wall").unwrap()["parts"], 2);
+        let (saved, skipped) = forge::files::load_prefabs(&app.data_root()).unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(saved[0].pieces.len(), 2);
+        assert!(saved[0].grouped);
+        let before = app.forge_variants.open.as_ref().unwrap().doc.clone();
+        app.forge_prefab_place("wall", [10., 20., 30.]).unwrap();
+        let after = &app.forge_variants.open.as_ref().unwrap().doc;
+        let batch = after.ops[before.ops.len()..].to_vec();
+        assert_eq!(batch.len(), 3, "two objects and their group");
+        let placed = crate::app::forge_variants::things(after);
+        for (row, at) in placed[2..].iter().zip([[10., 20., 30.], [16., 26., 36.]]) {
+            let field = row.fields.iter().find(|(f, _)| f == "position").unwrap();
+            assert_eq!(crate::app::forge_variants::value_json(&field.1), json!(at));
+        }
+        until(&mut play, &mut app, "one batch proposal followed by the list", |_, a| {
+            a.forge_variants.live.things.is_some()
+        });
+        assert_eq!(of(&calls, method::PROPOSE), vec![json!({"ops": batch})]);
+        app.dispatch(Action::UndoDoc(crate::app::Doc::Forge));
+        let open = app.forge_variants.open.as_ref().unwrap();
+        assert_eq!(open.doc, before);
+        assert_eq!(open.can(), (false, true));
         play.stop_game(&mut app);
     }
 

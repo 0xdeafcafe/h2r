@@ -102,6 +102,9 @@ pub mod method {
     pub const FORGE_VARIANT_PLACE: &str = "forge.variant.place";
     pub const FORGE_VARIANT_MOVE: &str = "forge.variant.move";
     pub const FORGE_VARIANT_DELETE: &str = "forge.variant.delete";
+    pub const FORGE_PALETTE: &str = "forge.palette";
+    pub const FORGE_PREFAB_PLACE: &str = "forge.prefab.place";
+    pub const FORGE_PREFAB_SAVE: &str = "forge.prefab.save";
     pub const FORGE_ITEMS: &str = "forge.items";
     pub const ASSET_REVERT: &str = "asset.revert";
     // The package document (api/packages.rs).

@@ -2,7 +2,8 @@
 //! the picture ring (`play::picture`) to a texture and drawn above the
 //! session controls (docs/editor/game-view.md, "Attached mode").
 //!
-//! The panel only reads. The game keeps its window and its input.
+//! The game keeps its window and input. A Forge placement click picks a
+//! surface using the paired camera for the displayed frame.
 
 use std::time::Instant;
 
@@ -63,7 +64,20 @@ impl GameViewUi {
             let (w, h) = self.texture.as_ref().map_or((1, 1), |t| t.size);
             let wide = ui.content_region_avail()[0].max(64.0);
             let size = [wide, wide * h as f32 / w as f32];
+            let origin = ui.cursor_screen_pos();
             ui.image(texture, size);
+            if app.forge_game()
+                && super::forge_palette::armed(app)
+                && ui.is_item_hovered()
+                && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
+            {
+                let m = ui.io().mouse_pos();
+                let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
+                match game_hit(app, stats.tick, uv, size[0] / size[1]) {
+                    Ok(hit) => super::forge_palette::place_at_hit(app, hit),
+                    Err(e) => app.error(e),
+                }
+            }
         } else if stats.frames == 0 {
             ui.text_disabled("Waiting for the first frame...");
         }
@@ -98,10 +112,7 @@ impl GameViewUi {
             let view = texture.create_view(&Default::default());
             // A new size keeps the registered id and swaps its view.
             let id = match self.texture.as_ref().map(|t| t.id) {
-                Some(id) => gpu
-                    .renderer
-                    .update_external_texture(id, &view)
-                    .map(|()| id),
+                Some(id) => gpu.renderer.update_external_texture(id, &view).map(|()| id),
                 None => gpu.renderer.register_external_texture(&view),
             };
             let id = match id {
@@ -164,7 +175,56 @@ pub fn line(stats: &Stats) -> String {
             "{size}{:.0} fps · {} dropped{}",
             stats.fps,
             stats.dropped,
-            stats.tick.map_or_else(String::new, |t| format!(" · tick {t}")),
+            stats
+                .tick
+                .map_or_else(String::new, |t| format!(" · tick {t}")),
         ),
     }
+}
+
+/// Ray through the clicked player's portion of the paired picture.
+fn game_hit(
+    app: &App,
+    tick: Option<u64>,
+    uv: [f32; 2],
+    aspect: f32,
+) -> Result<Option<[f32; 3]>, &'static str> {
+    if !crate::play::select::matching(app) {
+        return Err("Open the paired game's map to place a Forge item");
+    }
+    let tick = tick.ok_or("The displayed game frame has no tick")?;
+    let exact = app.pairing.mirror.as_ref().and_then(|s| s.at_tick(tick));
+    let sample = exact
+        .as_ref()
+        .or(app.pairing.shown.as_ref())
+        .ok_or("Waiting for the game's camera")?;
+    let cameras = &sample.cameras;
+    let views = || cameras.iter().filter(|v| v.is_game());
+    let width = views()
+        .map(|v| f32::from(v.viewport[3]))
+        .reduce(f32::max)
+        .ok_or("The game hasn't supplied a world camera")?;
+    let height = views()
+        .map(|v| f32::from(v.viewport[2]))
+        .reduce(f32::max)
+        .ok_or("The game hasn't supplied a world camera")?;
+    let [x, y] = [uv[0] * width, uv[1] * height];
+    let view = views()
+        .find(|v| {
+            let [t, l, b, r] = v.viewport.map(f32::from);
+            l <= x && x < r && t <= y && y < b
+        })
+        .ok_or("Click inside a player's view")?;
+    if sample.tick != tick && u64::from(view.scene_tick) != tick {
+        return Err("No camera sample for this frame. Pause the game to place precisely");
+    }
+    let [t, l, b, r] = view.viewport.map(f32::from);
+    let mut camera = *app.session.camera();
+    crate::play::presence::game_view(&mut camera, view);
+    let ray = camera.ray(
+        (x - l) / (r - l),
+        (y - t) / (b - t),
+        aspect * ((r - l) / width) / ((b - t) / height),
+    );
+    Ok(app.session.surface_hit_visible(&ray, &app.layers))
 }

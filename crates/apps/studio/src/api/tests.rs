@@ -216,7 +216,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The invented map variant `Castle` of the map `fixture`, open.
             forge_tests::open_castle(api, app);
         }
-        m::FORGE_ITEMS => {
+        m::FORGE_PREFAB_SAVE | m::FORGE_PREFAB_PLACE => {
+            forge_tests::open_castle(api, app);
+            app.forge_variants.open.as_mut().unwrap().selected = Some("added:1".into());
+            if name == m::FORGE_PREFAB_PLACE {
+                call(api, app, m::FORGE_PREFAB_SAVE, json!({"name": "outpost"}));
+            }
+        }
+        m::FORGE_ITEMS | m::FORGE_PALETTE => {
             // The invented tree and the package `kit-test`, which adds a weapon.
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));

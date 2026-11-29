@@ -89,7 +89,7 @@ fn eyes(cam: &mut Camera, ray: Ray) {
 
 /// The game's view exactly. The orbit fields follow it, so leaving Game
 /// camera keeps the eye where the game's was.
-fn game_view(cam: &mut Camera, view: &View) {
+pub(crate) fn game_view(cam: &mut Camera, view: &View) {
     cam.exact = None;
     look_along(cam, view.forward);
     cam.distance = 1.0;

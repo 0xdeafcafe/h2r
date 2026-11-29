@@ -280,6 +280,9 @@ h2 studio asset.edits '{"asset":"package:pogo"}'
 | `forge.variant.set {asset?, target, field, value}` | sets a field the variant writes; one undo step of the document. `asset` opens that variant first |
 | `forge.variant.save {package?}` | writes the open variant as a `map-variant` item of `package`, else of the edit target: `{asset, saved, dirty, edit_target, path, log}` |
 | `forge.variant.place {block, item, at}` | adds an add op: `item` (`<group>:<path>`) in `block` at `at` |
+| `forge.palette {category?, query?}` | lists matching `rows`, their `total` and any library `problems`. Categories are `weapons`, `vehicles`, `scenery`, `blockout` and `prefabs` |
+| `forge.prefab.save {name}` | writes the selected added objects to a prefab in the Forge data directory, relative to the first selected object |
+| `forge.prefab.place {name, at}` | places the saved prefab with its pivot at world coordinates `[x,y,z]`. All parts share one undo step and one proposal to the own game in Forge |
 | `forge.variant.move {target, at}` | adds an entry op setting `target`'s position |
 | `forge.variant.delete {target}` | adds an entry op removing `target` |
 | `forge.items {query?, map?, custom?, limit?}` | the Forge palette, the rows of `asset.list {kind: "Forge items"}`: tag rows with `forge: {menu, custom, source}` |

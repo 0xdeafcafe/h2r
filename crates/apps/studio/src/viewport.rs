@@ -488,6 +488,11 @@ impl ViewportView {
             && !over_gizmo
             && !using_gizmo
             && ui.is_mouse_clicked(MouseButton::Left);
+        if clicked && crate::ui::forge_palette::armed(app) {
+            let hit = app.session.surface_hit_visible(&ray, &app.layers);
+            crate::ui::forge_palette::place_at_hit(app, hit);
+            return;
+        }
         // Placing a label: the click puts the flag where the cursor meets
         // the level, as `scenario.add {block: "label"}` does.
         if clicked && let Some(kind) = self.placing_label {

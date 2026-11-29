@@ -1054,7 +1054,8 @@ impl Play {
                         app.error(format!("Game: {why}"));
                     }
                 }
-                Request::ForgePropose(op) => self.forge_propose(app, op),
+                Request::ForgePropose(op) => self.forge_propose(app, json!({"op": op})),
+                Request::ForgeProposeBatch(ops) => self.forge_propose(app, json!({"ops": ops})),
                 Request::ForgeThings => self.forge_things(app),
                 Request::StartStage => {
                     if let Err(why) = self.start_stage(app) {

@@ -60,6 +60,7 @@ pub mod textures;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voices;
+pub mod forge_palette;
 pub mod forge_variants;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};

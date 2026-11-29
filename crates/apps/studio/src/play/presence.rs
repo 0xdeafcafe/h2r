@@ -1,7 +1,7 @@
 //! Presentation leases on the paired game's control connection. A slow host gets
 //! one outstanding call per feature. Its next replacement uses the latest selection.
 mod camera;
-pub(crate) use camera::{CameraMode, PlayerMove, SharedCamera};
+pub(crate) use camera::{game_view, CameraMode, PlayerMove, SharedCamera};
 
 use std::time::{Duration, Instant};
 
