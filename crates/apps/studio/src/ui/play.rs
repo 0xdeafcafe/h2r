@@ -12,7 +12,7 @@ use crate::play::camera;
 use crate::play::pair::{Request, relation_text};
 use crate::play::{self, LinkState, LinkTone, LinkView, Play, Spawn, launch, phase_label};
 use crate::theme::{self, icon};
-use crate::viewport::Gpu;
+use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
 
@@ -290,7 +290,16 @@ impl PlayUi {
         self.play.request(Request::Step(self.step_ticks as u64));
     }
 
-    pub fn window(&mut self, ui: &Ui, app: &mut App, key: &WindowKey, gpu: &mut Gpu<'_>) {
+    /// `viewport` lends the picture its gizmo (docs/editor/game-view.md,
+    /// "Editing in the panel").
+    pub fn window(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        key: &WindowKey,
+        gpu: &mut Gpu<'_>,
+        viewport: &mut ViewportView,
+    ) {
         ui.window(key).build(|| {
             let view = self.play.displayed_link(app);
             self.pill(ui, app, &view, false);
@@ -300,7 +309,7 @@ impl PlayUi {
             if view.paired {
                 theme::section(ui, "Picture");
                 let header = self.picture_header(&view);
-                self.game_view.draw(ui, app, &header, gpu);
+                self.game_view.draw(ui, app, &header, gpu, viewport);
             }
             if let Some(report) = &app.preview.report {
                 theme::section(ui, "Preview");
