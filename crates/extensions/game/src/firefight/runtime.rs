@@ -777,6 +777,14 @@ fn record_options(m: &dyn GuestMemory, at: u32, mut choices: Options) -> Result<
                 choices.teams = None;
                 choices.enabled = true;
             }
+            // A plain Slayer record starts on the script index naming the
+            // built-in Slayer (`rules::record::move_onto_script_index`): it
+            // is still the plain record, for Game Setup's Firefight row.
+            variants::ext::Mode::Rules if variants::portable::names_builtin_slayer(&script) => {
+                if crate::lobby_start::state().lobby {
+                    choices.enabled = false;
+                }
+            }
             variants::ext::Mode::Rules => choices.enabled = false,
             variants::ext::Mode::None if crate::lobby_start::state().lobby => choices.enabled = false,
             _ => {}
