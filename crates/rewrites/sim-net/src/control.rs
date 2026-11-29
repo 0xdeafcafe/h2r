@@ -479,6 +479,12 @@ impl Client {
         self.sent_at[slot]
     }
 
+    /// Sets the time a slot was last sent, ms (for a client rebuilt from a
+    /// saved state).
+    pub fn set_sent_at(&mut self, slot: usize, ms: i32) {
+        self.sent_at[slot] = ms;
+    }
+
     /// `0x8b890`: a candidate for each slot with a record waiting, in slot
     /// order, up to `max`. `now` is the host clock in ms.
     pub fn gather(&self, manager: &mut impl Manager, max: usize, now: i32, t: &ControlTuning) -> Vec<Gathered> {
