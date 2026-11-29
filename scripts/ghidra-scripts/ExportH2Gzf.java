@@ -5,7 +5,6 @@
 import java.io.File;
 
 import ghidra.app.script.GhidraScript;
-import ghidra.app.util.exporter.GzfExporter;
 
 public class ExportH2Gzf extends GhidraScript {
 	@Override
@@ -19,7 +18,10 @@ public class ExportH2Gzf extends GhidraScript {
 		if (parent != null) {
 			parent.mkdirs();
 		}
-		if (!new GzfExporter().export(out, currentProgram, null, monitor)) {
+		// A .gzf is the program's packed domain file.
+		out.delete();
+		currentProgram.getDomainFile().packFile(out, monitor);
+		if (!out.isFile()) {
 			throw new IllegalStateException("the Ghidra archive was not written to " + out);
 		}
 		println("wrote " + out + " (" + out.length() + " bytes)");

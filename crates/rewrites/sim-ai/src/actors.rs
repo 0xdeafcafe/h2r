@@ -777,12 +777,6 @@ pub fn f1e1a00(cx: &mut AiCx, actor: Handle, flag: u32) {
     let _ = cx.ai.actors.free(h);
 }
 
-/// `1e1500` (`actor` on the stack): the actor's behaviours are reset; true when the actor stays.
-pub fn f1e1500(cx: &mut AiCx, actor: Handle) -> bool {
-    let _ = (cx, actor);
-    gap!("actors::f1e1500: the actor reset", 0x1e1500)
-}
-
 /// `1e3b60` (`actor` on the stack): the actor's behaviour update for the tick it is selected.
 pub fn f1e3b60(cx: &mut AiCx, actor: Handle) {
     let _ = (cx, actor);
