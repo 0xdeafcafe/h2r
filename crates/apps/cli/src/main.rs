@@ -314,9 +314,12 @@ const USAGE: &str = "usage: h2 <command> [disc]
   disasm <addr> [count]   decode instructions at a virtual address
   analyze [--functions <out.txt>] [--against <ghidra-functions.tsv>] [--explain <addr>]...
                           function discovery and coverage
-  analyze --prune-report [--replaced <entries.txt>] [--why <addr>]...
+  analyze --prune-report [--replaced <entries.txt>] [--libraries [--declared <entries.txt>]] [--why <addr>]...
                           TSV of what leaving the replaced entries out of the lift
                           would drop (docs/lifter/lift-pruning.md); drops nothing.
+                          --libraries drops each library section whose entries
+                          from kept code are all replaced or declared, and
+                          lists the entries that keep the others
                           --why prints only the chain from <addr> back to the
                           root that keeps it, or what drops it
   fpstats [--root <addr>]...
@@ -541,6 +544,8 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     let mut explain = Vec::new();
     let mut prune_report = false;
     let mut replaced = None;
+    let mut libraries = false;
+    let mut declared = None;
     let mut why = Vec::new();
     let mut list = false;
     let mut no_xcheck = false;
@@ -560,6 +565,12 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
             "--replaced" => {
                 replaced = Some(PathBuf::from(
                     args.next().context("--replaced needs a path")?,
+                ))
+            }
+            "--libraries" => libraries = true,
+            "--declared" => {
+                declared = Some(PathBuf::from(
+                    args.next().context("--declared needs a path")?,
                 ))
             }
             "--why" => why.push(args.next().context("--why needs an address")?),
@@ -635,7 +646,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
         ("extract", []) => extract(&disc, &repo_root().join("disc/extracted"), force),
         ("extract-xbe", [out]) => extract_xbe(&disc, out, force),
         ("extract-xbe", []) => extract_xbe(&disc, &repo_root().join("disc/default.xbe"), force),
-        ("analyze", []) if prune_report => run_prune_report(&disc, replaced.as_deref(), &why),
+        ("analyze", []) if prune_report => {
+            run_prune_report(&disc, replaced.as_deref(), libraries.then_some(declared.as_deref()), &why)
+        }
         ("analyze", []) => run_analyze(&disc, functions_out, against, &explain, force),
         ("fpstats", []) => run_fpstats(&disc, &roots),
         ("symbols", []) => run_symbols(&disc, list, !no_xcheck, db_dir),
@@ -943,26 +956,50 @@ fn run_fpstats(path: &Path, roots: &[String]) -> Result<()> {
 /// `h2 analyze --prune-report`: slice 1 of docs/lifter/lift-pruning.md.
 /// The replaced list is hand-given until the plan names its replaced points.
 #[cfg(feature = "desktop")]
-fn run_prune_report(path: &Path, replaced: Option<&Path>, why: &[String]) -> Result<()> {
+fn run_prune_report(
+    path: &Path,
+    replaced: Option<&Path>,
+    libraries: Option<Option<&Path>>,
+    why: &[String],
+) -> Result<()> {
     let why = why.iter().map(|s| parse_hex(s)).collect::<Result<Vec<_>>>()?;
-    let replaced = match replaced {
-        Some(file) => {
-            let text = fs::read_to_string(file)
-                .with_context(|| format!("reading {}", file.display()))?;
-            analyze::prune::parse_replaced(&text)
-                .map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?
+    let read_list = |file: Option<&Path>| -> Result<std::collections::BTreeMap<u32, String>> {
+        match file {
+            Some(file) => {
+                let text = fs::read_to_string(file)
+                    .with_context(|| format!("reading {}", file.display()))?;
+                analyze::prune::parse_replaced(&text)
+                    .map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))
+            }
+            None => Ok(Default::default()),
         }
-        None => Default::default(),
     };
+    let replaced = read_list(replaced)?;
     let data = load_xbe(path)?;
     let x = xbe::Xbe::parse(&data)?;
     let a = analyze::analyze(&x)?;
     let graph = analyze::prune::Graph::build(&x, &a);
-    let keep = analyze::prune::keep_in(
-        &graph,
-        &replaced.keys().copied().collect(),
-        &Default::default(),
-    );
+    let mut audit = None;
+    let keep = match libraries {
+        Some(declared) => {
+            let declared = read_list(declared)?;
+            let cut = analyze::prune::keep_libraries(
+                &graph,
+                &replaced.keys().copied().collect(),
+                &declared.keys().copied().collect(),
+                &Default::default(),
+                emit::pruned::COLD,
+                &analyze::prune::libraries(&x),
+            );
+            audit = Some(cut.audit);
+            cut.keep
+        }
+        None => analyze::prune::keep_in(
+            &graph,
+            &replaced.keys().copied().collect(),
+            &Default::default(),
+        ),
+    };
     if !why.is_empty() {
         for va in why {
             print!("{}", analyze::prune::why(&graph, &keep, va));
@@ -973,6 +1010,9 @@ fn run_prune_report(path: &Path, replaced: Option<&Path>, why: &[String]) -> Res
         "{}",
         analyze::prune::report(&graph, &keep, &replaced, emit::SHARD_SHIFT)
     );
+    if let Some(audit) = audit {
+        print!("{}", analyze::prune::report_libraries(&audit));
+    }
     Ok(())
 }
 
