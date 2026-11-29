@@ -10,7 +10,7 @@ const BOUNDARIES: u32 = TOPOLOGY + 0x400;
 const MATERIALS: u32 = TOPOLOGY + 0x800;
 const HANDLE: u32 = 0x1234_0005;
 
-fn fixture(image: &[u8], wall: bool, flags: u32, epoch: u32) -> Ram<'_> {
+pub(super) fn fixture(image: &[u8], wall: bool, flags: u32, epoch: u32) -> Ram<'_> {
     let mut m = fresh(image);
     let mut b = Builder::default();
     b.planes.push([1.0, 0.0, 0.0, 0.0]);

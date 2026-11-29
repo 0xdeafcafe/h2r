@@ -1,0 +1,313 @@
+//! The register-level ports at the small collision-unit entries against
+//! the lifted guest: the weapon selection leaves and slot update, the
+//! object collision flags and the segment-query wrappers. Each port runs
+//! from its entry and again at every retail resume site, the callees
+//! between running as guest code; the whole CPU (EFLAGS and its defined
+//! bits, XMM, MXCSR) and every byte either side wrote must match.
+use super::*;
+use sim_collision::queries::abi::{object_flags, selection, wrappers};
+
+type Run<'a> = dyn Fn(&mut CpuAbi, &mut Ram<'a>, u32) -> Result<TransferAbi, GuestFault>;
+
+/// Run the port from `entry` and invoke it again at every resume site,
+/// stepping the guest everywhere else.
+fn drive<'a>(
+    oracle: &mut Oracle<'_>,
+    entry: u32,
+    sites: &[u32],
+    run: &Run<'a>,
+    c: &CpuAbi,
+    m: &Ram<'a>,
+    case: &str,
+) -> (Cpu, Ram<'a>) {
+    let mut abi = *c;
+    let mut mem = m.clone();
+    let transfer = run(&mut abi, &mut mem, entry)
+        .unwrap_or_else(|f| panic!("{case}: port at {entry:#x}: {f:?}"));
+    let mut got = ir_cpu(&abi);
+    let mut pc = transfer.target_pc;
+    for _ in 0..4_000_000 {
+        got.eip = pc;
+        if pc == HARNESS_EXIT {
+            return (got, mem);
+        }
+        if pc == entry || sites.contains(&pc) {
+            let mut abi = lifted::cpu::from_interp(&got);
+            let transfer = run(&mut abi, &mut mem, pc)
+                .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
+            got = lifted::cpu::to_interp(&abi);
+            pc = transfer.target_pc;
+            continue;
+        }
+        oracle.prime(pc);
+        pc = interp::step(&mut got, &mut mem, &oracle.cache[&pc])
+            .unwrap_or_else(|e| panic!("{case} at {pc:#x}: {e:?}"))
+            .target();
+    }
+    panic!("{case}: step limit at {pc:#x}");
+}
+
+fn compare<'a>(
+    oracle: &mut Oracle<'_>,
+    entry: u32,
+    sites: &[u32],
+    run: &Run<'a>,
+    c: &CpuAbi,
+    m: &Ram<'a>,
+    case: &str,
+) {
+    let (mut gc, mut gm) = (ir_cpu(c), m.clone());
+    oracle.run(&mut gc, &mut gm, entry);
+    let (got, nm) = drive(oracle, entry, sites, run, c, m, case);
+    assert_eq!(got, gc, "{case}: CPU");
+    for p in nm.touched(&gm, c.esp, (0, 0)) {
+        assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
+    }
+}
+
+/// The guest's float environment of the live game: masked, PE clear or
+/// set. Anything else is a named gap in the ports, not a case.
+fn float_cpu(rng: &mut Rng, entry: u32) -> CpuAbi {
+    let mut c = entry_cpu(rng, entry);
+    c.esp = STACK;
+    c.mxcsr = if rng.chance(2) { 0x1f80 } else { 0x1fa0 };
+    c.x87.control = 0x027f;
+    c
+}
+
+const GLOBALS: u32 = 0x006b_0000;
+
+#[test]
+fn weapon_selection_leaves_match_the_guest() {
+    with_oracle("weapon selection leaves", |oracle, image| {
+        for mode in [0u32, 1, 2, 3] {
+            for selected in [0u32, 1, 2, 3, 7, u32::MAX] {
+                let mut m = fresh(image);
+                m.word(0x004e_6948, GLOBALS);
+                m.word(GLOBALS + 8, mode);
+                let mut rng = Rng(0x51 + u64::from(mode * 16 + selected));
+                for index in [false, true] {
+                    let entry = if index {
+                        points::WEAPON_SELECTION_INDEX.base
+                    } else {
+                        points::WEAPON_SELECTION_MAP.base
+                    };
+                    let mut c = entry_cpu(&mut rng, entry);
+                    c.esp = STACK;
+                    c.eax = selected;
+                    let case = format!("selection mode {mode} value {selected:#x} at {entry:#x}");
+                    if index {
+                        compare(oracle, entry, &[], &|c, g, pc| selection::index::run(c, g, pc), &c, &m, &case);
+                    } else {
+                        compare(oracle, entry, &[], &|c, g, pc| selection::map::run(c, g, pc), &c, &m, &case);
+                    }
+                }
+            }
+        }
+    });
+}
+
+const OBJECTS: u32 = 0x006b_1000;
+const OBJECT_DATA: u32 = 0x006b_2000;
+const OBJECT: u32 = 0x006b_3000;
+
+#[test]
+fn object_collision_flags_match_the_guest() {
+    with_oracle("object collision flags", |oracle, image| {
+        let mut rng = Rng(0x0b1e_c7f1);
+        for n in 0..600u32 {
+            let mut m = fresh(image);
+            m.word(0x004e_0300, OBJECTS);
+            m.word(OBJECTS + 0x44, OBJECT_DATA);
+            // Slot 5; the object's bytes random, its mode byte steered.
+            let slot = OBJECT_DATA + 12 * 5;
+            m.store(slot + 2, &[rng.below(256) as u8]);
+            m.word(slot + 8, OBJECT);
+            for at in (0..0x400).step_by(4) {
+                m.word(OBJECT + at, (rng.below(0x1_0000) << 16) | rng.below(0x1_0000));
+            }
+            m.store(OBJECT + 0xaa, &[[0u8, 0xb, 0xb, 5, 0xff, 0x80][(n % 6) as usize]]);
+            let mut c = entry_cpu(&mut rng, points::OBJECT_COLLISION_FLAGS.base);
+            c.esp = STACK;
+            c.eax = 0xabcd_0005;
+            compare(
+                oracle,
+                points::OBJECT_COLLISION_FLAGS.base,
+                &[],
+                &|c, g, pc| object_flags::run(c, g, pc),
+                &c,
+                &m,
+                &format!("object flags {n}"),
+            );
+        }
+    });
+}
+
+const SLOT_BLOCKS: u32 = 0x006b_4000;
+
+/// The slot update where the kind's status is -1: the status callee runs
+/// and no later callee does.
+#[test]
+fn weapon_slot_update_without_a_status_matches_the_guest() {
+    with_oracle("weapon slot update", |oracle, image| {
+        let mut rng = Rng(0x5107_0001);
+        for n in 0..96u32 {
+            let mut m = fresh(image);
+            let block = [u32::MAX, 0, 1][(n % 3) as usize];
+            let flag = [u32::MAX, 5][((n / 3) % 2) as usize];
+            m.word(STACK + 4, block);
+            m.word(STACK + 8, flag);
+            m.word(STACK + 12, n % 2);
+            m.word(0x004e_9bc8, SLOT_BLOCKS);
+            // The slot state: held word -1 or a word the status names.
+            let slot = SLOT_BLOCKS + block.wrapping_mul(0x20cc) + (n % 2) * 0x1010 + 0xc;
+            m.word(slot + 0x1008, [u32::MAX, 3][((n / 6) % 2) as usize]);
+            m.store(slot + 0x100c, &[0xff, 0xff]);
+            let mut c = float_cpu(&mut rng, points::WEAPON_SLOT_UPDATE.base);
+            // A kind past 0x28 has no status.
+            c.ebx = 0x30 + (n % 5) * 0x10;
+            compare(
+                oracle,
+                points::WEAPON_SLOT_UPDATE.base,
+                selection::slot::SITES,
+                &|c, g, pc| selection::slot::run(c, g, pc),
+                &c,
+                &m,
+                &format!("slot update {n}"),
+            );
+        }
+    });
+}
+
+const END: u32 = VECTORS + 0x40;
+const CLIPPED: u32 = 0x0063_7000;
+
+/// J's world with no collideable objects, so the query is the structure
+/// BSP alone.
+fn world(image: &[u8], wall: bool) -> Ram<'_> {
+    let mut m = super::query::fixture(image, wall, 0, 23);
+    for (heads, _, _) in REFERENCES {
+        m.word(heads, u32::MAX);
+    }
+    m
+}
+
+#[test]
+fn segment_query_wrappers_match_the_guest() {
+    with_oracle("segment query wrappers", |oracle, image| {
+        let mut rng = Rng(0x16a0_4001);
+        for n in 0..24u32 {
+            let wall = n % 2 == 0;
+            let mut m = world(image, wall);
+            let start = [-2.0, 0.0, 0.0];
+            let end = [[2.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [2.0, 3.0, -1.0]][(n % 3) as usize];
+            put_vector(&mut m, START, start);
+            put_vector(&mut m, END, end);
+            m.store(OUT, &[0xa5; 0x5c]);
+            m.store(CLIPPED, &[0x5a; 16]);
+            // 0x16a040: start eax, end ecx, ignore_b edx; flags, ignore_a, out.
+            m.word(STACK + 4, 4 | (1 << 28) * (n / 6 % 2));
+            m.word(STACK + 8, u32::MAX);
+            m.word(STACK + 12, OUT);
+            let mut c = float_cpu(&mut rng, points::COLLISION_SEGMENT_QUERY.base);
+            (c.eax, c.ecx, c.edx) = (START, END, u32::MAX);
+            compare(
+                oracle,
+                points::COLLISION_SEGMENT_QUERY.base,
+                wrappers::segment::SITES,
+                &|c, g, pc| wrappers::segment::run(c, g, pc),
+                &c,
+                &m,
+                &format!("segment {n}"),
+            );
+            // 0x16a7c0: start esi, end edi, ignore_a edx, ignore_b ecx; out.
+            m.word(STACK + 4, CLIPPED);
+            let mut c = float_cpu(&mut rng, points::COLLISION_SEGMENT_CLIP.base);
+            (c.esi, c.edi, c.edx, c.ecx) = (START, END, u32::MAX, u32::MAX);
+            c.ebx = 0x1234_5600 | n;
+            compare(
+                oracle,
+                points::COLLISION_SEGMENT_CLIP.base,
+                wrappers::clip::SITES,
+                &|c, g, pc| wrappers::clip::run(c, g, pc),
+                &c,
+                &m,
+                &format!("clip {n}"),
+            );
+        }
+    });
+}
+
+const RESULT: u32 = 0x006b_5000;
+
+#[test]
+fn instance_record_wrapper_matches_the_guest() {
+    with_oracle("collision instance record", |oracle, image| {
+        let mut rng = Rng(0x1694_3001);
+        for scale in [2.0f32, 0.5] {
+            for n in 0..8u32 {
+                let mut m = world(image, false);
+                super::instance::populate_instance_cluster(&mut m, scale);
+                let flags = [8u32, 4 | 8, 0x18, 8 | 0x20000][(n % 4) as usize];
+                put_vector(&mut m, START, [3., 3., 2.]);
+                put_vector(&mut m, DELTA, [0., 4. * (n / 4 + 1) as f32, 0.]);
+                m.store(RESULT, &[0xa5; 0x5c]);
+                // 0x169430: flags eax, record edi; key, start, delta.
+                m.word(STACK + 4, 0);
+                m.word(STACK + 8, START);
+                m.word(STACK + 12, DELTA);
+                let mut c = float_cpu(&mut rng, points::COLLISION_INSTANCE_QUERY.base);
+                (c.eax, c.edi) = (flags, RESULT);
+                compare(
+                    oracle,
+                    points::COLLISION_INSTANCE_QUERY.base,
+                    wrappers::instance_query::SITES,
+                    &|c, g, pc| wrappers::instance_query::run(c, g, pc),
+                    &c,
+                    &m,
+                    &format!("instance record {n} scale {scale}"),
+                );
+            }
+        }
+    });
+}
+
+const OBJECT_TABLE: u32 = 0x006b_6000;
+const OBJECT_SLOTS: u32 = 0x006b_6100;
+const OBJECT_BODY: u32 = 0x006b_6200;
+
+/// The object record form on an object the validity test answers for, so
+/// no object test runs.
+#[test]
+fn object_record_wrapper_without_a_test_matches_the_guest() {
+    with_oracle("collision object record", |oracle, image| {
+        let mut rng = Rng(0x1696_d001);
+        for n in 0..16u32 {
+            let mut m = world(image, false);
+            m.word(0x004e_0300, OBJECT_TABLE);
+            m.word(OBJECT_TABLE + 0x44, OBJECT_SLOTS);
+            m.word(OBJECT_SLOTS + 12 * 3 + 8, OBJECT_BODY);
+            // The body's first flag byte set: the walk stops at the object.
+            m.word(OBJECT_BODY + 4, 1);
+            m.word(OBJECT_BODY + 0x14, u32::MAX);
+            put_vector(&mut m, START, [-2.0, 0.0, 0.0]);
+            put_vector(&mut m, DELTA, [4.0, 0.0, 0.0]);
+            m.store(RESULT, &[0xa5; 0x5c]);
+            // flags eax, record edi; object, start, delta, ignore_a, ignore_b.
+            for (i, v) in [3, START, DELTA, u32::MAX, u32::MAX].into_iter().enumerate() {
+                m.word(STACK + 4 + 4 * i as u32, v);
+            }
+            let mut c = float_cpu(&mut rng, points::COLLISION_OBJECT_QUERY.base);
+            (c.eax, c.edi) = ([8u32, 0x18, 0x20008][(n % 3) as usize], RESULT);
+            compare(
+                oracle,
+                points::COLLISION_OBJECT_QUERY.base,
+                wrappers::object_query::SITES,
+                &|c, g, pc| wrappers::object_query::run(c, g, pc),
+                &c,
+                &m,
+                &format!("object record {n}"),
+            );
+        }
+    });
+}
