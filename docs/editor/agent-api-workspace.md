@@ -90,7 +90,11 @@ h2 studio project.build '{"project":"stage"}'
 ```
 
 The same calls are `h2 tags project list|show|build` and `h2 tags edits
-list|check|set`. Tests: `workspace`'s `edits_tests.rs` and
+list|check|set`. `h2 tags import FILE --into PACKAGE [--tag PATH]
+[--class CLASS] [--json]` is `import.sound` or `import.bitmap` by the
+file's extension (`workspace::importer`, the one importer signature): a
+package directory or the id of one under `<data>/packages/`; a tag
+repository is refused by name. Tests: `workspace`'s `edits_tests.rs` and
 `project_tests.rs` (invented trees), and
 `projects_and_edit_files_resolve_over_an_invented_tree` in
 `api/tests.rs`; every example runs in

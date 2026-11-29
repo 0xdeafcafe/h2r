@@ -166,9 +166,13 @@ pub fn field_of<'d>(def: &'d StructDef, path: &str) -> Result<&'d FieldDef, Stri
     let mut cur = def;
     for (i, seg) in segs.iter().enumerate() {
         let name = seg.split('[').next().unwrap_or(seg);
-        let f = cur
-            .field(name)
-            .ok_or_else(|| format!("no field {name:?} in {path:?}"))?;
+        let f = cur.field(name).ok_or_else(|| {
+            let near = nearest(name, cur.fields.iter().map(|f| f.name.as_str()));
+            match near {
+                Some(n) => format!("no field {name:?} in {path:?}: the nearest is {n:?}"),
+                None => format!("no field {name:?} in {path:?}"),
+            }
+        })?;
         if i + 1 == segs.len() {
             return Ok(f);
         }
@@ -178,6 +182,38 @@ pub fn field_of<'d>(def: &'d StructDef, path: &str) -> Result<&'d FieldDef, Stri
         };
     }
     Err("an empty path".into())
+}
+
+/// The edit distance (single-character insertions, deletions and
+/// replacements) between `a` and `b`.
+pub fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diag = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let up = row[j + 1];
+            row[j + 1] = if ca == *cb {
+                diag
+            } else {
+                1 + diag.min(up).min(row[j])
+            };
+            diag = up;
+        }
+    }
+    row[b.len()]
+}
+
+/// The name of `names` nearest to `want` by [`distance`], when it is near
+/// enough to be a likely slip (within half the word's length, at least 2).
+pub fn nearest<'a>(want: &str, names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let reach = (want.chars().count() / 2).max(2);
+    names
+        .map(|n| (distance(want, n), n))
+        .filter(|(d, _)| *d <= reach)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, n)| n)
 }
 
 fn plain(path: &str) -> String {

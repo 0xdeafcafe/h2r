@@ -83,6 +83,7 @@ mod ground;
 mod hash;
 mod hud;
 pub mod import;
+pub mod importer;
 pub mod kits;
 mod layer;
 pub mod level;
@@ -110,6 +111,8 @@ mod converted_tests;
 mod edits_tests;
 #[cfg(test)]
 mod import_tests;
+#[cfg(test)]
+mod importer_tests;
 #[cfg(test)]
 mod modes_tests;
 #[cfg(test)]
