@@ -1,6 +1,6 @@
 # Shadow execution: ports checked on the states the game reaches
 
-Status: **built, not yet run on the disc.** Item 6 of the
+Status: **no sim port uses it; differential tests check them.** Item 6 of the
 [architecture review](../reviews/2026-11-20-architecture.md) (section 3.4,
 "Shadow execution in place of record-and-replay").
 
@@ -69,9 +69,8 @@ carry their own copies; each moves when next touched.
    arm calls `Shadow::compare_only` and dispatches the generated original
    on the live Guest. In that arm the Rust port runs only on sampled copies.
 
-Sim ports split at their callees (`sim_physics`) are entered at the
-function and at each registered resume; each segment is checked from the
-state it starts in.
+A port split at its callees is entered at the function and at each
+registered resume; each segment is checked from the state it starts in.
 
 Cost: one relaxed atomic load per port call while nothing is on. A check
 copies RAM copy-on-write (a VM remap on macOS, a 64 MB copy elsewhere),
@@ -80,82 +79,34 @@ live call. Use `every` to sample hot ports.
 
 ## Registration and the agent API
 
-`feature::sim_native`, `feature::sim_physics` and `feature::sim_seats`
-register every port with the registry at plan build
-(`feature::shadow::register`), installed or not, under its name and its
-group (`sim.native`, `sim.physics`, `sim.seats`). Calls pass through one
-of two arms, and the two never mix on one port:
+The native sim ports (`sim_native`, `sim_physics`, the object bodies and the
+effect ports in `sim-bridge`) do not register with the registry: each
+answers every call in Rust, and its correctness is the differential
+test's (`crates/rewrites/engine/tests/*_differential.rs`, the lifted
+original on the IR interpreter from seeded states, at each entry and each
+return site). A hook that executes the lifted body beside the port, or
+hands a call to it, keeps that body lifted; a hook that never does is
+marked `replaces_guest` and the lift drops the body
+([lift-pruning.md](../lifter/lift-pruning.md#the-replaced-list)).
 
-- **`shadow::run`** (the per-function ports): the body is authoritative;
-  a sampled call is checked before it runs. A guest-authoritative body
-  that only compares uses `feature::shadow::compare_only`.
-- **`Shadow::check_before_original`** (the seats, phase 7 of the
-  simulation rewrite): while the port's checks are on, the *original*
-  answers on the live state, sampled or not and after a mismatch too, and
-  the sampled call runs the body on a copy for the comparison. A body
-  that declines is recorded as a skipped check. Turning the checks off
-  (`shadow.disable`) makes the bodies authoritative. That is the seats'
-  rollout: parity first, authority after.
+The registry (`sim_bridge::shadow`, `lifted::shadow`) and its agent
+methods remain for a port that registers itself with `Shadow::register`:
 
-Only installed ports are checked, and `shadow.enable` turns its checks on. The seats sit behind the
-one `impl.sim.native.seats` switch and are named per entry
-(`sim.seats.player_control_update`, ...). Boot's run gives the registry
-the image once the module is loaded
+- **`Shadow::run`**: the body is authoritative; a sampled call is checked
+  before it executes. `Shadow::compare_only` is the guest-authoritative
+  form.
+- **`Shadow::check_before_original`**: while the port's checks are on, the
+  *original* answers on the live state and the sampled call executes the
+  body on a copy.
+
+`shadow.enable` turns the checks on for registered ports. Boot gives the
+registry the image once the module is loaded
 (`recomp`'s [`fallback.rs`](../../crates/runtime/recomp/src/fallback.rs)
 `shadow_original`): the build's cached analysis, lifted on demand, built
 at the first `shadow.enable`.
 
-The object subsystem registers six points in the `sim.native.objects` group
-under their guest point names. Its installer in
-`crates/rewrites/sim-bridge/src/sim_objects.rs` uses the same subsystem
-switch for all six. A sample covers one entry or resume through its next
-transfer, including the call's return-address push or the return's pop.
-Checks also see calls and resumes fused inside the object dispatcher.
-Callees run separately, so each live event or callback is delivered once.
-
-| Object walk | Function lookup | Light | Unit |
-|---|---|---|---|
-| `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS` | `OBJECT_FUNCTION_VALUE` | `LIGHT_RECORD_UPDATE` | `UNIT_CLAMP_DIRECTION` |
-
-When checks are off, the dispatcher reads one atomic at the start of
-each fused chain. During a run, `shadow.status` reports the samples,
-skips and mismatches for each named point. A point with zero checked
-samples still needs a gameplay case that reaches it.
-
 Methods ([agent-api.md](../runtime/agent-api-checks.md#shadow-checks)):
 `shadow.enable`, `shadow.disable`, `shadow.status`.
-
-```sh
-h2 serve ...
-h2 agent shadow.enable '{"ports":["sim.port.unit_pose","sim.physics"],"every":4}'
-h2 agent shadow.status
-```
-
-## The disc gate
-
-`scripts/shadow-gate.sh [MAP] [TICKS] [PORT|GROUP|all ...]` runs
-`h2 sim run` on a two-phantom match on MAP with the named ports' `impl.`
-switches added to `H2_FEATURES` (the seats' one switch once, for any
-`sim.seats` name), waits for gameplay, turns their checks on, waits
-TICKS ticks and reads `shadow.status`. With the seats checked the match
-answers exactly as retail - the guest arm - so the run also proves the
-phantom seats' path with the bodies installed. It fails when a named
-port is not installed, when any call mismatched, or when nothing was
-checked; the verdict, with the full status, is in its output directory.
-It never builds: build the image first (same `H2_OPT`), and the map needs
-its nav mesh.
-
-```sh
-H2_OPT=2 scripts/shadow-gate.sh lockout 900          # standalone ports
-H2_OPT=2 scripts/shadow-gate.sh lockout 1800 sim.physics
-H2_OPT=2 scripts/shadow-gate.sh lockout 1800 sim.native.objects
-SHADOW_EVERY=8 H2_OPT=2 scripts/shadow-gate.sh midship 3000 all
-```
-
-The gate's `all` profile selects the standalone ports. The
-`sim.native.objects` profile runs separately because the object
-dispatcher owns entries also used by standalone ports. The registry
-tests in `sim-bridge` check that the script lists every port.
 
 ## Limits
 

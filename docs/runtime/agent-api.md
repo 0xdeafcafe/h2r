@@ -684,7 +684,7 @@ tests), `crates/extensions/agent/src/trace/tests.rs`, `crates/extensions/agent/s
   in a run.
 - `render.frame`, `load.timeline`, `world.raw`, `havok.*` and the
   `trace`/`flight` recorder against a running game.
-- `shadow.*` and `scripts/shadow-gate.sh` against the disc: the tests run
+- `shadow.*` against the disc: the tests run
   over synthetic code and memory.
 - `render.compare`, `render.capture`, `render.scene`, `render.parity`
   and `sim.hashes` against a running game.

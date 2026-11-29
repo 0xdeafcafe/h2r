@@ -392,7 +392,6 @@ def root_exports():
         name = "scripts",
         srcs = [
             "scripts/it_guard.rs",
-            "scripts/shadow-gate.sh",
         ],
         visibility = ["PUBLIC"],
     )
