@@ -30,11 +30,15 @@ const REMAP: u32 = VIEW + 0x600;
 const GRAPH: u32 = VIEW + 0x800;
 const OUT: u32 = 0x0063_0000;
 const DATA: u32 = 0x0064_0000;
+/// The graph's skeleton nodes and the element's direct-test entries.
+const NODES: u32 = VIEW + 0x1000;
+const ENTRIES: u32 = VIEW + 0x1800;
 
 /// Written by the original, read by nothing outside the family.
-const UNCOMPARED: [(u32, u32); 5] = [
+const UNCOMPARED: [(u32, u32); 6] = [
     (STACK - 0x400, STACK),
     (STACK + 4, STACK + 4 + 0x28),
+    (0x0050_2430, 0x0050_2a30),
     (0x0050_4400, 0x0050_4500),
     (0x0055_e500, 0x0055_e600),
     (0x0055_eb80, 0x0055_ec00),
@@ -388,24 +392,15 @@ fn stream(
     s.0
 }
 
-/// What a case expects of the native body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Expect {
-    /// Must match the guest when it runs.
-    Match,
-    /// Must decline (direct test).
-    Decline,
-}
-
 /// Build one call in `m` and `c`.
 /// `small` and `near_one` are the image's cutoffs (`0x45dbdc`, `0x45dc78`).
 fn case(
     rng: &mut Rng,
     codecs: &[(u8, [Shape; 3])],
-    (small, near_one): (f32, f32),
+    (_small, near_one): (f32, f32),
     c: &mut CpuAbi,
     m: &mut Ram<'_>,
-) -> Expect {
+) {
     let nodes = 1 + rng.below(40);
     let frames = 1 + rng.below(6);
     let ty = rng.pick(&[0u8, 0, 1, 2]);
@@ -456,7 +451,6 @@ fn case(
     m.store(ELEMENT + 0x13, &[element_nodes as u8]);
     m.store(ELEMENT + 0x14, &(frames as u16).to_le_bytes());
     let direct = rng.chance(10);
-    m.word(ELEMENT + 0x64, if direct { 1 } else { 0 });
 
     let weight = rng.pick(&[0.0f32, 0.00001, 0.3, 0.75, 0.99999, 1.0, 1.0, 1.0]);
     let frame =
@@ -485,6 +479,9 @@ fn case(
         1 => (-(rng.below(3) as i32)) as u32,
         _ => nodes + rng.below(3),
     };
+    if direct {
+        direct_test(rng, m, remap);
+    }
     let masked = rng.chance(2);
     if masked {
         for k in 0..2 {
@@ -522,11 +519,53 @@ fn case(
         m.store(rec + 0x1c, &rng.float(0.5, 2.0).to_le_bytes());
     }
     c.esi = VIEW;
-    let active = weight > small;
-    if active && direct && replace && lens[1] != 0 {
-        Expect::Decline
-    } else {
-        Expect::Match
+}
+
+/// The element's direct-test entries (`0x27a100`) over a random skeleton:
+/// 48 nodes, each parent before its children, and one to three entries.
+fn direct_test(rng: &mut Rng, m: &mut Ram<'_>, remap: bool) {
+    m.word(GRAPH + 0x10, NODES);
+    let mut parent = [-1i16; 48];
+    for n in 1..48usize {
+        parent[n] = rng.below(n as u32) as i16;
+    }
+    let (mut first, mut next) = ([-1i16; 48], [-1i16; 48]);
+    for n in (1..48usize).rev() {
+        let p = parent[n] as usize;
+        next[n] = first[p];
+        first[p] = n as i16;
+    }
+    for n in 0..48usize {
+        let at = NODES + 32 * n as u32;
+        m.store(at + 4, &next[n].to_le_bytes());
+        m.store(at + 6, &first[n].to_le_bytes());
+        m.store(at + 8, &parent[n].to_le_bytes());
+    }
+    let entries = 1 + rng.below(3);
+    m.word(ELEMENT + 0x64, entries);
+    m.word(ELEMENT + 0x68, ENTRIES);
+    for k in 0..entries {
+        let at = ENTRIES + 0x1c * k;
+        // A node the remap reads must be in its tables; without one a
+        // negative node or one past the cap skips the entry.
+        let node = if remap {
+            rng.below(48) as i16
+        } else {
+            rng.below(52) as i16 - 2
+        };
+        m.store(at, &node.to_le_bytes());
+        m.store(at + 2, &[rng.below(8) as u8]);
+        let quaternion = [
+            rng.below(2001) as i16 - 1000,
+            rng.below(2001) as i16 - 1000,
+            rng.below(2001) as i16 - 1000,
+            1 + rng.below(1000) as i16,
+        ];
+        for (q, v) in quaternion.iter().enumerate() {
+            m.store(at + 4 + 2 * q as u32, &v.to_le_bytes());
+        }
+        m.store(at + 0xc, &floats(rng, 3, -4.0, 4.0));
+        m.store(at + 0x18, &rng.pick(&[0.0f32, 1.0, 0.5, 2.0, 1.5]).to_le_bytes());
     }
 }
 
@@ -685,10 +724,9 @@ fn animation_stream_matches_the_guest() {
                 overlay: BTreeMap::new(),
             };
             m.word(STACK, HARNESS_EXIT);
-            let expect = case(&mut rng, &codecs, cutoffs, &mut c, &mut m);
+            case(&mut rng, &codecs, cutoffs, &mut c, &mut m);
             let store = ClipStore::new(&EPOCH);
             if check(oracle, &c, &m, &store, &format!("case {n}")).is_ok() {
-                assert_eq!(expect, Expect::Match, "case {n}: should have declined");
                 native += 1;
             } else {
                 declined += 1;

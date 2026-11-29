@@ -16,7 +16,8 @@
 //! write. It returns the [`Decline`] before writing anything when the call
 //! is outside what the kernel reproduces exactly; the hook then panics
 //! with its name. The family's scratch globals (`0x504410..0x5044c4`,
-//! `0x55e530..0x55e590`, `0x55ebb8..0x55ebe8`) and the dead stack slots
+//! `0x55e530..0x55e590`, `0x55ebb8..0x55ebe8`, the direct test's override
+//! records from `0x502430`) and the dead stack slots
 //! are left unwritten: nothing outside the family reads them.
 //!
 //! [`skeleton`] is phase 1b: the skeleton walk of `bd090`, the node records
@@ -71,7 +72,8 @@ const SCRATCH: [(u32, u32); 4] = [
     (0x0050_4400, 0x0050_4500),
     (0x0055_e500, 0x0055_e600),
     (0x0055_eb80, 0x0055_ec00),
-    (0x0050_2430, 0x0050_2434),
+    // The direct test's override records, `0x20` bytes per node up to 256.
+    (0x0050_2430, 0x0050_4430),
 ];
 
 /// The process-wide clip store.
@@ -88,8 +90,10 @@ pub enum Decline {
     Fault,
     /// No frames (`last < 0`) or a frame beyond `cvttss2si`'s range.
     Frames,
-    /// Mode 0 with an element that has direct-test entries (mode 4).
-    DirectTest,
+    /// The element's direct-test entries name a node the skeleton's links
+    /// cannot reach (a negative index, or a loop in the parent or sibling
+    /// chain), or there are too many to be real.
+    Skeleton,
     /// The shape has no layout (negative sizes, too large).
     Layout,
     /// The record buffer is misaligned or aliases the inputs or scratch.
@@ -107,7 +111,7 @@ impl Decline {
             Decline::Float => "float",
             Decline::Fault => "fault",
             Decline::Frames => "frames",
-            Decline::DirectTest => "direct-test",
+            Decline::Skeleton => "skeleton",
             Decline::Layout => "layout",
             Decline::Records => "records",
             Decline::Kernel(_) => "kernel",
@@ -233,6 +237,9 @@ struct Plan {
 pub struct StreamCall {
     /// The MXCSR the setup and the evaluators run under.
     pub mxcsr: u32,
+    /// Argument 1: the graph definition (`+0x10`: the skeleton nodes, each
+    /// `0x20` bytes, `+4` next sibling, `+6` first child, `+8` parent).
+    pub graph: u32,
     /// XMM1: the frame.
     pub frame: u32,
     /// XMM4: the weight.
@@ -281,6 +288,7 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
     let view = c.esi;
     let call = StreamCall {
         mxcsr: c.mxcsr,
+        graph: arg(1)?,
         frame: xmm(1),
         weight: xmm(4),
         element: arg(2)?,
@@ -458,10 +466,16 @@ pub fn evaluate(
     let sizes = Sizes(read(g.load::<16>(sizes_at))?);
     let has_static = ty == 0 && sizes.static_len() != 0;
     let has_animated = sizes.animated_len() != 0;
-    if has_animated && mode == Mode::Replace && read(g.u32(element.wrapping_add(0x64)))? as i32 > 0
+    // Mode 0 with direct-test entries runs the animated stream as mode 4.
+    let mut direct_reads = Vec::new();
+    let direct = if has_animated
+        && mode == Mode::Replace
+        && read(g.u32(element.wrapping_add(0x64)))? as i32 > 0
     {
-        return Err(Decline::DirectTest);
-    }
+        Some(read_direct(g, &call, one, &mut direct_reads)?)
+    } else {
+        None
+    };
     if count > i32::from(view_nodes) {
         return Err(Decline::Nodes);
     }
@@ -529,11 +543,14 @@ pub fn evaluate(
     if mask_at != 0 {
         inputs.push((mask_at, mask_at.wrapping_add(4 * words as u32)));
     }
-    let mut records = load(live, &inputs)?;
-    if records.len() < live {
+    inputs.extend_from_slice(&direct_reads);
+    // The direct test also reads the records of its entries' ancestors.
+    let loaded = live.max(direct.as_ref().map_or(0, ::sim_anim::Direct::span));
+    let mut records = load(loaded, &inputs)?;
+    if records.len() < loaded {
         return Err(Decline::Records);
     }
-    records.truncate(live);
+    records.truncate(loaded);
 
     if !fp.exact() {
         return Err(Decline::Float);
@@ -555,8 +572,9 @@ pub fn evaluate(
         data_addr: data,
         streams,
         mxcsr: fp.mxcsr().unwrap_or(call.mxcsr),
+        direct: direct.as_ref(),
     };
-    let mut written = vec![0u8; live];
+    let mut written = vec![0u8; loaded];
     let effects =
         ::sim_anim::sample(&request, &clip, &mut records, &mut written).map_err(Decline::Kernel)?;
     Ok(Ok(Sampled {
@@ -588,6 +606,131 @@ impl Memory for Reader<'_> {
             reason: runtime::guest::FaultReason::Protection,
         })
     }
+}
+
+/// The most entries, or links along one chain, the direct test follows: a
+/// real skeleton has far fewer, and a loop is not retail's to follow.
+const DIRECT_LIMIT: usize = 1024;
+
+/// A field of skeleton node `node`: `+4` next sibling, `+6` first child,
+/// `+8` parent (the nodes are `0x20` bytes at `[graph + 0x10]`). The ten
+/// bytes read are added to `reads`.
+fn skeleton_link(
+    g: &impl Memory,
+    nodes: u32,
+    reads: &mut Vec<(u32, u32)>,
+    node: i32,
+    field: u32,
+) -> Step<i32> {
+    if node < 0 {
+        return Err(Decline::Skeleton);
+    }
+    let at = nodes.wrapping_add(32 * node as u32);
+    reads.push((at, at.wrapping_add(10)));
+    Ok(i32::from(read(g.u16(at.wrapping_add(field)))? as i16))
+}
+
+/// The direct test's inputs (`0x27a100`, docs/engine/anim-sampling.md
+/// "Direct test"): the element's entries, each resolved through the remap
+/// to its record, with the records of its ancestors and of its children
+/// below the node cap, walked through the skeleton's links as retail walks
+/// them. `reads` gets every guest range read.
+fn read_direct(
+    g: &impl Memory,
+    call: &StreamCall,
+    one: u32,
+    reads: &mut Vec<(u32, u32)>,
+) -> Step<::sim_anim::Direct> {
+    let element = call.element;
+    let count = read(g.u32(element.wrapping_add(0x64)))? as i32;
+    let first = read(g.u32(element.wrapping_add(0x68)))?;
+    let nodes = read(g.u32(call.graph.wrapping_add(0x10)))?;
+    let cap = call.cap as i32;
+    let n = usize::try_from(count)
+        .ok()
+        .filter(|&n| n <= DIRECT_LIMIT)
+        .ok_or(Decline::Skeleton)?;
+    reads.push((element.wrapping_add(0x64), element.wrapping_add(0x6c)));
+    reads.push((call.graph.wrapping_add(0x10), call.graph.wrapping_add(0x14)));
+    reads.push((first, first.wrapping_add(0x1c * n as u32)));
+    let remap = call.remap;
+    let (bits, index) = if remap != 0 {
+        (
+            read(g.u32(remap.wrapping_add(0x14)))?,
+            read(g.u32(remap.wrapping_add(0xc)))?,
+        )
+    } else {
+        (0, 0)
+    };
+    let constants = ::sim_anim::DirectConstants {
+        one,
+        two: read(g.u32(0x0045_dc0c))?,
+        negative: read(g.u32(0x0045_dbcc))?,
+        zero_scale: read(g.u32(0x0045_de38))?,
+    };
+
+    let mut entries = Vec::with_capacity(n);
+    for i in 0..n {
+        let at = first.wrapping_add(0x1c * i as u32);
+        let mut node = i32::from(read(g.u16(at))? as i16);
+        let flags = read(g.u8(at.wrapping_add(2)))?;
+        if remap != 0 {
+            // The enable bit, then the target, as `0x27a100` reads them.
+            if node < 0 {
+                return Err(Decline::Skeleton);
+            }
+            let word = bits.wrapping_add(4 * (node as u32 >> 5));
+            reads.push((word, word.wrapping_add(4)));
+            if read(g.u32(word))? >> (node & 31) & 1 == 0 {
+                continue;
+            }
+            let target = index.wrapping_add(2 * node as u32);
+            reads.push((target, target.wrapping_add(2)));
+            node = i32::from(read(g.u16(target))? as i16);
+        }
+        if node < 0 || node >= cap {
+            continue;
+        }
+        let mut chain = vec![node as usize];
+        let mut parent = skeleton_link(g, nodes, reads, node, 8)?;
+        while parent != -1 {
+            if parent < 0 || chain.len() >= DIRECT_LIMIT {
+                return Err(Decline::Skeleton);
+            }
+            chain.push(parent as usize);
+            parent = skeleton_link(g, nodes, reads, parent, 8)?;
+        }
+        let mut children = Vec::new();
+        let mut child = skeleton_link(g, nodes, reads, node, 6)?;
+        let mut steps = 0;
+        while child >= 0 {
+            steps += 1;
+            if steps > DIRECT_LIMIT {
+                return Err(Decline::Skeleton);
+            }
+            if child < cap {
+                children.push(child as usize);
+            }
+            child = skeleton_link(g, nodes, reads, child, 4)?;
+        }
+        let mut quaternion = [0i16; 4];
+        for (k, q) in quaternion.iter_mut().enumerate() {
+            *q = read(g.u16(at.wrapping_add(4 + 2 * k as u32)))? as i16;
+        }
+        entries.push(::sim_anim::DirectEntry {
+            chain,
+            children,
+            quaternion,
+            translation: [
+                read(g.u32(at.wrapping_add(0xc)))?,
+                read(g.u32(at.wrapping_add(0x10)))?,
+                read(g.u32(at.wrapping_add(0x14)))?,
+            ],
+            scale: read(g.u32(at.wrapping_add(0x18)))?,
+            flags,
+        });
+    }
+    Ok(::sim_anim::Direct { constants, entries })
 }
 
 /// The remap as the evaluators read it (docs/engine/anim-sampling.md

@@ -35,6 +35,7 @@
 
 pub mod clip;
 pub mod codec;
+pub mod direct;
 pub mod graph_resolve;
 pub mod graph_walk;
 pub mod kernel;
@@ -46,6 +47,7 @@ pub mod store;
 
 pub use clip::{Channel, Clip, Layout, Shape, Sizes, Stream, Which};
 pub use codec::{Frame, RotOp, VecOp, Vector};
+pub use direct::{Constants as DirectConstants, Direct, Entry as DirectEntry, Override, Overrides};
 pub use graph_walk::{GraphNode, GraphWalk, graph_matrices, graph_matrices_guest, graph_order};
 pub use kernel::{
     Effects, Mode, Ops, Record, Refusal, Remap, Request, Secondary, Unsupported, sample,

@@ -36,6 +36,7 @@ pub(crate) fn call_native(f: GuestFn, cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u
     // exclusive borrows remain alive for exactly the synchronous call.
     let result = unsafe { f(cpu, (ctx as *mut ExecCtx).cast(), pc) };
     sync_accesses(ctx);
+    ctx.resume_direct_panic();
     result
 }
 
@@ -58,6 +59,7 @@ fn call_native_parked(f: GuestFn, cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) 
     let result = unsafe { f(cpu, (ctx as *mut ExecCtx).cast(), pc) };
     memory.stop_running(entered);
     sync_accesses(ctx);
+    ctx.resume_direct_panic();
     result
 }
 

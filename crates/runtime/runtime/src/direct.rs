@@ -305,6 +305,11 @@ pub(crate) struct Direct {
     floor: u32,
     /// [`ExecCtx::call_inline`]'s outcomes.
     census: InlineCensus,
+    /// The payload of a panic a Rust handler raised under the host-call
+    /// thunk, held until the native call that entered generated code gets
+    /// control back (`ffi::call_native` resumes it there). A panic cannot
+    /// unwind through the generated C frames: the thunk is `extern "C"`.
+    panic: Option<Box<dyn std::any::Any + Send>>,
 }
 
 /// `ExecCtx`'s second field: generated code reads
@@ -339,7 +344,7 @@ impl Direct {
         let mut state: Box<DirectState> = unsafe { Box::new_zeroed().assume_init() };
         state.cap = DEFAULT_DEPTH;
         let owned = NonNull::from(Box::leak(state));
-        let mut d = Self { owned, configured_cap: DEFAULT_DEPTH, floor: 0, census: InlineCensus::default() };
+        let mut d = Self { owned, configured_cap: DEFAULT_DEPTH, floor: 0, census: InlineCensus::default(), panic: None };
         if let Some(live) = runtime.live() {
             d.install(live);
         }
@@ -418,10 +423,22 @@ pub(crate) unsafe extern "C" fn h2rt_thunk(
     // SAFETY: the caller's contract; generated code touches neither until
     // this returns.
     let (cpu, ctx) = unsafe { (&mut *cpu, &mut *exec.cast::<ExecCtx>()) };
-    if crate::runner::diagnostics(ctx) {
-        host_call::<true>(cpu, ctx, target)
-    } else {
-        host_call::<false>(cpu, ctx, target)
+    let floor = ctx.direct.floor;
+    // A Rust handler under the thunk may panic. Unwinding out of this
+    // `extern "C"` function through the generated frames aborts the
+    // process, so the panic is held on the context and the caller gets a
+    // fault; the native call that entered generated code resumes the
+    // panic in Rust (`ExecCtx::resume_direct_panic`).
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if crate::runner::diagnostics(ctx) {
+            host_call::<true>(cpu, ctx, target)
+        } else {
+            host_call::<false>(cpu, ctx, target)
+        }
+    }));
+    match caught {
+        Ok(transfer) => transfer,
+        Err(payload) => ctx.direct_panicked(payload, floor),
     }
 }
 
@@ -789,6 +806,28 @@ impl ExecCtx {
         s.view = std::ptr::null_mut();
         s.gate = 0;
     }
+    /// A handler under the host-call thunk panicked: hold the payload and
+    /// leave the direct state as a transfer handed up past the thunk's
+    /// frames does (nothing lent, nothing left to replay). The fault is
+    /// what the generated caller hands up to the native call, which
+    /// resumes the panic ([`ExecCtx::resume_direct_panic`]).
+    pub(crate) fn direct_panicked(&mut self, payload: Box<dyn std::any::Any + Send>, floor: u32) -> TransferAbi {
+        self.direct.floor = floor;
+        let s = self.direct.state();
+        s.depth = floor;
+        s.view = std::ptr::null_mut();
+        s.gate = 0;
+        self.direct.panic.get_or_insert(payload);
+        TransferAbi::fault(self.emit(Event::InvalidTransfer))
+    }
+    /// Generated code returned to Rust: resume the panic the thunk held, if
+    /// any, so it unwinds the Rust frames as any handler panic does.
+    #[inline]
+    pub(crate) fn resume_direct_panic(&mut self) {
+        if let Some(payload) = self.direct.panic.take() {
+            std::panic::resume_unwind(payload);
+        }
+    }
     /// The runner is about to invoke a handler with `remaining` transfers
     /// left. The entry table is checked again first if the guest's lifted
     /// code may have changed since ([`crate::Runtime::live_checked`]).
@@ -948,6 +987,58 @@ mod tests {
         assert_eq!(ctx.direct.state().depth, 1, "C catches the return inline");
         assert_eq!(ctx.direct.state().cap, 7);
         assert_eq!(seen.load(Ordering::Relaxed), 1);
+    }
+
+    const PANIC_TARGET: u32 = 0x1000;
+    const PANIC_RESUME: u32 = 0x1004;
+    const PANIC_SLOT: u32 = 0x2000;
+
+    /// A context whose direct frame is a call of `PANIC_TARGET`, which an
+    /// override answers by panicking, as the thunk finds it from generated
+    /// code.
+    fn panicking_context() -> (CpuAbi, ExecCtx) {
+        use crate::{Guest, Runtime, guest::Permissions};
+        let mut d = Dispatch::default();
+        d.register_override(PANIC_TARGET, "panics", |_, _, _| panic!("anim stream: direct-test"));
+        let rt = Runtime::new(Guest::new(), d);
+        rt.memory().map_zeroed(PANIC_TARGET, 0x1000, Permissions::RX).unwrap();
+        rt.memory().map_zeroed(PANIC_SLOT, 0x1000, Permissions::RW).unwrap();
+        rt.memory().set_u32(PANIC_SLOT, PANIC_RESUME).unwrap();
+        let mut ctx = ExecCtx::new(rt, 1);
+        let c = CpuAbi { esp: PANIC_SLOT, ..CpuAbi::default() };
+        let s = ctx.direct.state();
+        s.budget = 80;
+        s.depth = 1;
+        s.frames[0] = Frame { kind: abi::CALL, target: PANIC_TARGET, resume: PANIC_RESUME, slot: PANIC_SLOT };
+        (c, ctx)
+    }
+
+    #[test]
+    fn a_panic_under_the_thunk_is_held_and_answered_with_a_fault() {
+        let (mut c, mut ctx) = panicking_context();
+        // SAFETY: the live, exclusive pair, as generated code passes it.
+        let out = unsafe { h2rt_thunk(&mut c, (&mut ctx as *mut ExecCtx).cast(), PANIC_TARGET) };
+        assert_eq!(out.kind, abi::FAULT, "handed up as a fault, not unwound");
+        let payload = ctx.direct.panic.take().expect("the payload is held");
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"anim stream: direct-test"));
+        assert_eq!(ctx.direct.state().depth, 0, "nothing left to replay");
+        assert_eq!(ctx.direct.floor, 0);
+    }
+
+    unsafe extern "C" fn calls_the_thunk(cpu: *mut CpuAbi, exec: *mut ExecCtxOpaque, target: u32) -> TransferAbi {
+        // SAFETY: the pair `call_native` passes, handed on.
+        unsafe { h2rt_thunk(cpu, exec, target) }
+    }
+
+    #[test]
+    fn the_native_call_resumes_a_panic_the_thunk_held() {
+        let (mut c, mut ctx) = panicking_context();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::ffi::call_native(calls_the_thunk, &mut c, &mut ctx, PANIC_TARGET)
+        }));
+        let payload = caught.expect_err("the panic reaches the Rust caller");
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"anim stream: direct-test"));
+        assert!(ctx.direct.panic.is_none(), "taken once");
     }
 
     #[test]

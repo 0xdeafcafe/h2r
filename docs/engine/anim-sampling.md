@@ -42,7 +42,7 @@ registers (ends with `emms`: TOP 0, every tag empty).
 | `esi` | view: `+0` blob pointer, `+4` sizes pointer (`element + 0x3c`), byte `+8` node count |
 | `xmm1` low | frame (f32) |
 | `xmm4` low | weight (f32) |
-| stack 1 | graph (passed on to `0x27a100` only) |
+| stack 1 | graph (`+0x10` the skeleton nodes; read by `0x27a100` only) |
 | stack 2 | element: byte `+0x10` type, byte `+0x13` node count, i16 `+0x14` frame count, `+0x64`/`+0x68` direct-test block |
 | stack 3 | node cap |
 | stack 4 | skeleton remap (`0` for none; see "Remapped skeletons") |
@@ -85,8 +85,8 @@ In guest order; `SMALL` is `[0x45dbdc]`, `NEAR_ONE` `[0x45dc78]`, `ONE`
    when `weight <= NEAR_ONE`, else mode 0 (replace).
 7. Static stream when type is 0 and the static size is nonzero: integer
    codec slots. Animated stream when its size is nonzero: in mode 0 first
-   `0x27a100`, which returns at once when `[element + 0x64] <= 0` and may
-   switch to mode 4 otherwise; then the interpolating slots if still
+   `0x27a100` (see "Direct test (mode 4)"), which returns at once when
+   `[element + 0x64] <= 0` and may switch to mode 4 otherwise; then the interpolating slots if still
    interpolating, else the integer ones.
 
 The codec table at `0x47fb24` has 40 bytes per codec (the stream's first
@@ -164,6 +164,45 @@ Operation orders (each step one rounding):
   `t = p + [p1, p0, p1, p0]`; `q * rsqrt(t)` per lane.
 
 `rsqrt` and `rcp` are the Pentium III estimates (`simd` crate tables).
+
+### Direct test (mode 4)
+
+An element's `+0x64` entries (`+0x68`, `0x1c` bytes each: i16 node, flag
+byte `+2`, four i16 quaternion at `+4`, translation `+0xc`, scale `+0x18`)
+pin a node's world pose. In mode 0 with an animated stream, after the
+static stream and before the animated one, `0x27a100(graph, element,
+remap, cap, out)` turns each entry into a local record for the node's
+children and the animated stream runs as mode 4.
+
+Per entry, in order:
+
+1. The node is `i16 [entry]`; with a remap its enable bit (`[remap + 0x14]`)
+   must be set and the node becomes `i16 [[remap + 0xc] + 2n]`. A node
+   outside `0..cap` skips the entry.
+2. `L` is the node's record in `out` as the static stream left it, then
+   composed with each ancestor's record (`0x11dbb0`, parent first), the
+   parents read from the skeleton nodes (`[graph + 0x10]`, `0x20` bytes:
+   `+4` next sibling, `+6` first child, `+8` parent, `-1` ends the chain).
+3. `M` is the inverse of `L` (`0x11dd80`: conjugate rotation, translation
+   carried through it and negated, reciprocal scale).
+4. `D` is the entry's pose: the quaternion's lanes as floats normalized
+   with `rsqrt`, translation and scale as stored. `R = M ∘ D`.
+5. Each child of the node (first child, then the sibling links) below the
+   cap takes `R` as its override with the channels the flag byte enables:
+   bit 0 rotation, 1 translation, 2 scale. A later entry for the same
+   child replaces it.
+
+Mode 4 evaluates the animated stream as mode 0 does (the codec sample
+replaces the record), then combines an overridden channel of that node
+straight away: rotation `R ⊗ sample` (the product above, `R` as `a`);
+translation the three components of `R.t` added in turn to the sample's
+x, `((R.x + s.x) + ...)` each step first in the sum, stored back to x alone
+(y and z keep the sample's: retail's evaluators write the running sum to
+`+0x10` each time); scale `R.s * sample.s`. The kinds, the mask and the node count
+select the live nodes as in mode 0. The scratch the test leaves (`0x502430`
+records, the masks at `0x55e530`, `0x55e550`, `0x55e570`) is read only by
+the same call and is not written. `sim_anim::direct` is the arithmetic,
+`engine::sim_anim::read_direct` the walk of the skeleton.
 
 ### Broken variants
 
@@ -246,8 +285,8 @@ unwritten and writes only the record fields the guest writes.
 
 It declines, writing nothing, on: an SSE exception the MXCSR leaves
 unmasked (the guest's `#XM`); a guest read fault; no frames or a
-frame `cvttss2si` cannot take; mode 0 with
-direct-test entries (mode 4); a shape without a layout (negative sizes,
+frame `cvttss2si` cannot take; direct-test entries that name a node the
+skeleton's links cannot reach (a loop, a negative index); a shape without a layout (negative sizes,
 over 16 MiB); records misaligned or overlapping the inputs (the remap's
 fields and the entries read included), stack or scratch; an element node count above the view's; anything the kernel
 declines (`sim_anim::Refusal`: an unknown codec function, a key or value
