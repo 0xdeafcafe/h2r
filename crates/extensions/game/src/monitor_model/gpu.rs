@@ -242,9 +242,21 @@ impl native_render::Stage for Pass {
 /// The seconds since the page first showed a monitor: the turn's clock.
 static SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
-/// The name of the screen that is up, when it can be read; none yet.
-fn active_screen(_mem: &dyn GuestMemory) -> Option<String> {
-    None
+/// The id of the screen that takes player one's input, when one does
+/// (`ui_watch::top`).
+fn active_screen(mem: &dyn GuestMemory) -> Option<u32> {
+    crate::ui_watch::top(&crate::layout_glue::ReadGm(mem)).map(|top| top.id)
+}
+
+/// Names each screen the picture is offered on, once, so a run pins the
+/// page's id for `super::APPEARANCE_SCREENS`.
+fn note_screen(id: u32) {
+    static SEEN: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.contains(&id) {
+        seen.push(id);
+        logging::info!(target: "monitor_model", "the Forge monitor's picture is offered on screen {id:#x}");
+    }
 }
 
 /// A model widget's view is read (`render_bridge::native_hud::Host::
@@ -257,13 +269,15 @@ pub fn appearance_view(
     bounds: [u16; 4],
     view: &frame_scene::OverlayModelView,
 ) {
-    // Only the Appearance page's widget: any other screen's model widget
-    // (the lobby's players, the profile preview) draws nothing. No reader
-    // of the active screen's name exists on the render path yet, so none is
-    // read and the picture draws nowhere until it is
-    // (`super::APPEARANCE_SCREEN`).
-    if !super::appearance_screen(active_screen(&*mem).as_deref()) {
+    // Only a profile screen's widget: the lobby's and the players'
+    // screen's model widgets show other players and draw nothing here
+    // (`super::appearance_screen`).
+    let screen = active_screen(&*mem);
+    if !super::appearance_screen(screen) {
         return;
+    }
+    if let Some(id) = screen {
+        note_screen(id);
     }
     let Some(beside) = super::beside_bounds(bounds) else {
         return;

@@ -118,9 +118,11 @@ impl native_render::ui_gpu::ModelViewObjects for Objects<'_> {
     ) -> Result<Vec<gfx::RecordedDraw>, &'static str> {
         // The view's dynamic lights (its widget's light list, each light
         // with its constants) draw layers 12 and 13 over its objects; the
-        // overlay's pass has no light stage for them yet.
+        // overlay's pass has no light stage for them yet. That is a gap
+        // of the lights, not of the objects: the objects draw under their
+        // own light sample, the lights are named once and add nothing.
         if !view.lights.is_empty() {
-            return Err("a model view's dynamic lights: no light stage in the overlay's pass draws layers 12 and 13 over its objects");
+            render_bridge::gap::once("a model view's dynamic lights (layers 12 and 13) have no light stage in the overlay's pass (its objects draw under their own sample)");
         }
         let Some(models) = &self.planned.models else { return Ok(Vec::new()) };
         let t = self.t;

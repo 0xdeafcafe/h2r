@@ -16,22 +16,35 @@
 #[cfg(feature = "gpu")]
 pub mod gpu;
 
-/// The screen tag the Appearance page is built on. Not established
-/// statically: none of the repository's screen docs or samples name it, so
-/// it is `None` and the page's picture draws on no screen until the name is
-/// read from a running game (`h2 agent ui.stack` with the page open; see
-/// docs/game/forge-monitor-appearance.md, "Not verified").
-pub const APPEARANCE_SCREEN: Option<&str> = None;
+/// The screen ids (`ui_watch::Top::id`) known to be the Appearance page.
+/// Empty until one is read from a running game (`ui.stack` with the page
+/// open; docs/game/forge-monitor-appearance.md, "Not verified"): while it
+/// is, [`appearance_screen`] answers by [`OTHER_SCREENS`].
+pub const APPEARANCE_SCREENS: &[u32] = &[];
 
-/// Whether `screen`, the name of the screen that is up, is the one named
-/// `want`. Fails closed: no wanted name or no screen read is no.
-pub fn is_screen(want: Option<&str>, screen: Option<&str>) -> bool {
-    matches!((want, screen), (Some(w), Some(s)) if w.eq_ignore_ascii_case(s))
+/// The screens with a model widget that are not the page: the lobby, the
+/// players' screen and the loading screen. Their widgets show other
+/// players, never the profile's own Spartan.
+pub const OTHER_SCREENS: &[u32] = &[
+    crate::mods_screen::page_layout::LOBBY_SCREEN_ID,
+    crate::ui_watch::JOIN_SCREEN,
+    crate::skulls_screen::LOADING_SCREEN,
+];
+
+/// Whether `screen`, the id of the screen that takes player one's input
+/// (`ui_watch::top`), is one whose model widget shows the profile's own
+/// Spartan, where the monitor is drawn beside it. No screen read is no.
+pub fn appearance_screen(screen: Option<u32>) -> bool {
+    appearance_screen_in(APPEARANCE_SCREENS, OTHER_SCREENS, screen)
 }
 
-/// Whether the screen that is up is the Appearance page.
-pub fn appearance_screen(screen: Option<&str>) -> bool {
-    is_screen(APPEARANCE_SCREEN, screen)
+/// [`appearance_screen`] over `known` page ids and `other` screens: the
+/// page's own ids when `known` has any, otherwise any screen but `other`.
+/// The picture still needs a saved monitor look and a loaded model to draw
+/// anything.
+pub fn appearance_screen_in(known: &[u32], other: &[u32], screen: Option<u32>) -> bool {
+    let Some(id) = screen else { return false };
+    if known.is_empty() { !other.contains(&id) } else { known.contains(&id) }
 }
 
 /// The model widget's canvas: the UI's own 640 by 480 guest pixels.
@@ -84,15 +97,24 @@ mod tests {
 
     #[test]
     fn another_screens_model_widget_draws_nothing() {
-        // The page's own screen matches; any other, none read, or no wanted
-        // name does not.
-        assert!(is_screen(Some("appearance"), Some("Appearance")));
-        assert!(!is_screen(Some("appearance"), Some("lobby_players")));
-        assert!(!is_screen(Some("appearance"), None));
-        assert!(!is_screen(None, Some("appearance")));
-        // Until the name is established nothing matches.
-        assert!(!appearance_screen(Some("appearance")));
+        // No screen read is no.
         assert!(!appearance_screen(None));
+        // The lobby, the players' screen and the loading screen show other
+        // players: nothing beside them.
+        for id in OTHER_SCREENS {
+            assert!(!appearance_screen(Some(*id)), "screen {id:#x}");
+        }
+        // A profile screen (Choose Profile, Appearance) takes the picture.
+        assert!(appearance_screen(Some(0x41)));
+    }
+
+    #[test]
+    fn a_known_page_id_narrows_the_gate_to_it() {
+        assert!(appearance_screen_in(&[7], OTHER_SCREENS, Some(7)));
+        assert!(!appearance_screen_in(&[7], OTHER_SCREENS, Some(0x41)), "a screen that is not the page");
+        assert!(!appearance_screen_in(&[7], OTHER_SCREENS, None));
+        assert!(appearance_screen_in(&[], OTHER_SCREENS, Some(0x41)), "no known id: any but the others");
+        assert!(!appearance_screen_in(&[], OTHER_SCREENS, Some(OTHER_SCREENS[0])));
     }
 
     #[test]
