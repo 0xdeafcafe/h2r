@@ -2,6 +2,79 @@
 //! a fresh channel on each resume. Only the decision and its arithmetic
 //! effects live here. All SSE exceptions must be masked on entry.
 
+/// A clip reference carries the index in its owning graph and the graph
+/// inheritance slot. The two halves may be updated independently by the ABI.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ClipRef(pub u32);
+
+impl ClipRef {
+    pub const NONE: Self = Self(u32::MAX);
+
+    pub const fn slot(self) -> u16 {
+        self.0 as u16
+    }
+
+    pub const fn index(self) -> u16 {
+        (self.0 >> 16) as u16
+    }
+
+    pub const fn is_bound(self) -> bool {
+        self.index() != u16::MAX
+    }
+}
+
+/// Configuration stored in the channel's 16-bit playback field.
+#[derive(Clone, Copy, Debug)]
+pub struct Playback(pub u16);
+
+impl Playback {
+    pub fn playing(self) -> bool {
+        self.0 & 1 != 0
+    }
+
+    pub fn looping(self) -> bool {
+        self.0 & 2 != 0
+    }
+
+    pub fn resets_speed(self) -> bool {
+        self.0 & 8 != 0
+    }
+
+    pub fn selects_loop_variant(self) -> bool {
+        self.0 & 0x20 != 0
+    }
+
+    pub fn interpolates(self) -> bool {
+        self.0 & 0x40 != 0
+    }
+}
+
+/// Runtime status, separate from the playback configuration.
+#[derive(Clone, Copy, Debug)]
+pub struct ChannelStatus(pub u8);
+
+impl ChannelStatus {
+    pub fn stopped(self) -> bool {
+        self.0 & 9 != 0
+    }
+
+    pub fn begin_step(self) -> u8 {
+        self.0 & !14
+    }
+
+    pub fn reached_end(self, reached: bool) -> u8 {
+        (self.0 & !2) | (u8::from(reached) << 1)
+    }
+
+    pub fn finish(self) -> u8 {
+        self.0 | 8
+    }
+
+    pub fn wrap(self) -> u8 {
+        self.0 | 4
+    }
+}
+
 /// The interval to dispatch when advancing a looping clip past its end.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WrappedInterval {

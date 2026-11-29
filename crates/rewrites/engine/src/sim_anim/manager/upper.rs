@@ -1,6 +1,6 @@
 //! Channel motion, sample masks and the three pose evaluation calls.
 use super::{Body, Bus};
-use ::sim_anim::manager_channels::{playback_rate, PlaybackRate};
+use ::sim_anim::manager_channels::{Playback, PlaybackRate, playback_rate};
 use guest_layout::points::{self, TAG_ENTRIES};
 use crate::sim_native::Memory;
 use crate::sim_physics::{arithmetic, logic, pop, push};
@@ -597,9 +597,10 @@ fn base_pose(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {
         }
     }
     c.ecx = w16(c.ecx, g.u16(at(c.ebx, 0x12))?);
-    c.eax = w8(c.eax, ((c.ecx >> 6) & 1) as u8);
+    let playback = Playback(c.ecx as u16);
+    c.eax = w8(c.eax, u8::from(playback.interpolates()));
     g.set_u8(at(c.esp, 4), c.eax as u8)?;
-    if c.ecx & 1 != 0 {
+    if playback.playing() {
         let rate = g.u32(at(c.ebx, 24))?;
         scalar(c, 0, rate);
         let (mode, comparison) = playback_rate(rate, g.u32(ZERO)?, || g.u32(ONE), &mut c.mxcsr)?;

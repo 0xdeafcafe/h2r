@@ -74,9 +74,14 @@ pub(super) fn cases(h: &mut Harness<'_>) {
         });
     }
 
-    for seed in 0..2 {
+    for seed in 0..3 {
         h.case(0x1ddb40, seed, |c, m| {
-            c.edi = VIEW;
+            // The first view store can overwrite the saved ESI. The
+            // register must be popped before the remaining stores.
+            c.edi = if seed == 2 { STACK - 16 } else { VIEW };
+            word(m, VIEW, 0xacab_5310);
+            word(m, VIEW + 4, 0xacab_5311);
+            word(m, VIEW + 8, 0xacab_5312);
             word(m, STACK + 4, GRAPH);
             word(m, STACK + 8, if seed == 0 { 0xffff_ffff } else { 0x0001_ffff });
             m.bytes[(CLIPS + 17) as usize] = 0xe9;

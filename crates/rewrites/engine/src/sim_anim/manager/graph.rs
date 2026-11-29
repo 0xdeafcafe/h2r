@@ -209,14 +209,40 @@ fn preload_return(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     g.ret(c, 4)
 }
 
+/// Metadata and bytes may come from different resolves. The resource
+/// callback finishes before we read these fields from the retained element.
+struct SampleView {
+    data: u32,
+    sizes: u32,
+    node_count: u8,
+    frame_info: i8,
+    frame_count: i16,
+}
+
+impl SampleView {
+    fn from_element(g: &impl Memory, element: u32, data: u32) -> Result<Self, GuestFault> {
+        let node_count = g.u8(at(element, 19))?;
+        let frame_count = g.u16(at(element, 20))? as i16;
+        let frame_info = g.u8(at(element, 17))? as i8;
+        Ok(Self {
+            data,
+            sizes: at(element, 60),
+            node_count,
+            frame_info,
+            frame_count,
+        })
+    }
+}
+
 fn sample_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     match pc {
         0x1ddb40 => {
-            c.eax = g.u32(at(c.esp, 8))? >> 16;
+            let clip = ::sim_anim::manager_channels::ClipRef(g.u32(at(c.esp, 8))?);
+            c.eax = u32::from(clip.index());
             sub_flags(c, c.eax, u32::from(NO_INDEX), 16);
             push(c, g, c.ebp)?;
             c.ebp = g.u32(at(c.esp, 8))?;
-            if c.eax as u16 != NO_INDEX {
+            if clip.is_bound() {
                 push(c, g, c.ebx)?;
                 c.ebx = g.u32(at(c.esp, 16))?;
                 push(c, g, c.esi)?;
@@ -232,16 +258,18 @@ fn sample_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             return g.call(c, 0x1dd7c0, 0x1ddb6a);
         }
         0x1ddb6a => {
-            c.ebx = u32::from(g.u8(at(c.esi, 19))?);
-            c.ecx = signed_word(u32::from(g.u16(at(c.esi, 20))?));
-            c.edx = g.u8(at(c.esi, 17))? as i8 as i32 as u32;
+            let view = SampleView::from_element(g, c.esi, c.eax)?;
+            c.ebx = u32::from(view.node_count);
+            c.ecx = view.frame_count as u32;
+            c.edx = view.frame_info as u32;
             c.esi = arithmetic(c, c.esi, 60, false);
-            g.set_u32(at(c.edi, 4), c.esi)?;
+            g.set_u32(at(c.edi, 4), view.sizes)?;
+            // The output can alias the saved registers on the guest stack.
             c.esi = pop(c, g)?;
-            g.set_u8(at(c.edi, 8), c.ebx as u8)?;
-            g.set_u32(c.edi, c.eax)?;
-            g.set_u8(at(c.edi, 9), c.edx as u8)?;
-            g.set_u16(at(c.edi, 10), c.ecx as u16)?;
+            g.set_u8(at(c.edi, 8), view.node_count)?;
+            g.set_u32(c.edi, view.data)?;
+            g.set_u8(at(c.edi, 9), view.frame_info as u8)?;
+            g.set_u16(at(c.edi, 10), view.frame_count as u16)?;
             c.ebx = pop(c, g)?;
         }
         _ => return Err(bad(pc)),
