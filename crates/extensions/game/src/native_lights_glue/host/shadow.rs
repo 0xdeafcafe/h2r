@@ -314,11 +314,22 @@ fn depth_bits(device: &wgpu::Device) -> Arc<gfx::depth_bits::DepthBits> {
 pub(crate) struct Freeze {
     pub frozen: Frozen,
     pub map: (u32, u32),
+    /// Part of a cone the renderer shadows (E3 with Shadows Ultra): the
+    /// freeze is drawn there alone.
+    pub cone: bool,
 }
 
 impl Stage for Freeze {
     fn name(&self) -> &'static str {
         "light shadow freeze"
+    }
+
+    fn lighting_only(&self) -> Option<native_render::lighting::Lighting> {
+        self.cone.then_some(native_render::lighting::Lighting::E3)
+    }
+
+    fn cones(&self) -> Option<native_render::stage::Cones> {
+        self.cone.then_some(native_render::stage::Cones::Shadowed)
     }
 
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {

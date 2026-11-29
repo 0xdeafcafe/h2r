@@ -110,7 +110,7 @@ impl Glue {
                     continue;
                 };
                 let view = (clusters, placements);
-                if scene_drawn(self.shadowed_light(mem, &ready, light, &draw, view)) != Some(false) {
+                if scene_drawn(self.shadowed_light(mem, &ready, light, &draw, view, false)) != Some(false) {
                     continue;
                 }
             }
@@ -118,27 +118,68 @@ impl Glue {
                 render_bridge::gap::once(format_args!("one_frame: light {:#x} constants or animated gel", light.handle));
                 continue;
             };
-            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None));
+            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None));
         }
         for light in host_lights {
             let Some(draw) = render_bridge::native_lights::host::constants(mem, light, fpu) else {
                 render_bridge::gap::once(format_args!("one_frame: host light {:#x} constants", light.handle));
                 continue;
             };
-            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None));
+            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None));
         }
-        // E3's own lights: the lit ones the guest did not draw, unshadowed,
-        // as stages an E3 frame alone records. A light with no constants
-        // or a shader gel the guest's passes would make is not drawn.
+        // E3's own lights: the lit ones the guest did not draw, as stages an
+        // E3 frame alone records. A light with no constants or a shader gel
+        // the guest's passes would make is not drawn. A cone the choice
+        // shadows (`light.shadowed()`, Shadows Ultra) pushes its shadow
+        // sequence too, drawn where the frame shadows cones; its unshadowed
+        // draw is then drawn where it does not.
         for light in beyond_guest {
             let Some(draw) = render_bridge::native_lights::chosen::ready(light, false) else { continue };
+            let mut cones = None;
+            if light.shadowed() {
+                cones = self.cone_sequence(mem, &ready, light, (clusters, placements));
+            }
             let _ = scene_drawn(self.host_light(
                 mem,
                 &ready,
                 Sphere::from(&draw),
                 (clusters, placements),
                 Some(Lighting::E3),
+                cones,
             ));
+        }
+    }
+
+    /// The shadow sequence of a cone the choice shadows ([`Self::shadowed_light`]
+    /// with its passes taken in E3 frames with Shadows Ultra alone), and the
+    /// gate the cone's unshadowed draw takes: [`Cones::Unshadowed`] when the
+    /// sequence is in the frame. A cone with no caster draws unshadowed, as
+    /// the guest's passes drop the shadow byte; one that cannot be drawn
+    /// (missing constants or projection, a part loading) is marked kept and
+    /// draws unshadowed.
+    fn cone_sequence(
+        &self,
+        mem: &mut dyn GuestMemory,
+        ready: &Arc<Ready>,
+        light: &frame_scene::Light,
+        view: (&[u16], &[u16]),
+    ) -> Option<Cones> {
+        let kept = || frame_builder().push(FrameOp::Cone(ConeMark::Kept));
+        let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
+            render_bridge::gap::once(format_args!("one_frame: cone {:#x} shadowed constants or animated gel", light.handle));
+            kept();
+            return None;
+        };
+        match scene_drawn(self.shadowed_light(mem, ready, light, &draw, view, true)) {
+            Some(true) => {
+                frame_builder().push(FrameOp::Cone(ConeMark::Drawn));
+                Some(Cones::Unshadowed)
+            }
+            Some(false) => None,
+            None => {
+                kept();
+                None
+            }
         }
     }
 
@@ -184,9 +225,10 @@ impl Glue {
         light: Sphere<'_>,
         view: (&[u16], &[u16]),
         only: Option<Lighting>,
+        cones: Option<Cones>,
     ) -> Result<(), Keep> {
         if let Some(prepared) = self.lit_prepared(mem, ready, light, view, None)? {
-            let stage = RunPass { light: prepared, only };
+            let stage = RunPass { light: prepared, only, cones };
             push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
         }
         Ok(())
@@ -264,6 +306,7 @@ impl Glue {
         scene: &frame_scene::Light,
         light: &ChosenLight,
         (clusters, placements): (&[u16], &[u16]),
+        cone: bool,
     ) -> Result<bool, Keep> {
         use frame_types::{Slot, TargetRef};
         let world = ready.lights.get().ok_or(Keep::NoWorld)?;
@@ -328,28 +371,35 @@ impl Glue {
         });
         // Layer 14 draws without the shadow block (`shadow_look`).
         let opacity = prepare(opacity, false)?;
-        let bind = |colour, depth| frame_builder().push(FrameOp::Bind { colour, depth });
+        // A cone the renderer shadows (`cone`) takes the whole sequence in
+        // E3 frames with Shadows Ultra alone: its binds and clear are gated
+        // as its passes are, so every other frame leaves target 9 alone.
+        let op = |op: FrameOp| {
+            frame_builder().push(if cone { FrameOp::OnCones(Box::new(op)) } else { op });
+        };
+        let pass = |p: PreparedLight| Box::new(if cone { RunPass::shadowed_cone(p) } else { RunPass::new(p) });
+        let bind = |colour, depth| op(FrameOp::Bind { colour, depth });
         let scene_targets = (TargetRef::SceneColour, TargetRef::SceneDepth);
         let target_9 = (TargetRef::Slot(render_bridge::target_bind::STATIC), TargetRef::Game(9));
         bind(target_9.0, target_9.1);
-        frame_builder().push(FrameOp::Clear {
+        op(FrameOp::Clear {
             colour: TargetRef::None,
             depth: target_9.1,
             clear: shadow::MAP_CLEAR,
         });
-        push(&*mem, Slot::Opaque, Box::new(RunPass::new(caster)));
-        push(&*mem, Slot::Opaque, Box::new(shadow::Freeze { frozen, map }));
+        push(&*mem, Slot::Opaque, pass(caster));
+        push(&*mem, Slot::Opaque, Box::new(shadow::Freeze { frozen, map, cone }));
         bind(scene_targets.0, scene_targets.1);
         if let Some(p) = receivers {
-            push(&*mem, Slot::Opaque, Box::new(RunPass::new(p)));
+            push(&*mem, Slot::Opaque, pass(p));
         }
         if let Some(p) = opacity {
             bind(TargetRef::Game(1), TargetRef::SceneDepth);
-            push(&*mem, Slot::Opaque, Box::new(RunPass::new(p)));
+            push(&*mem, Slot::Opaque, pass(p));
             bind(scene_targets.0, scene_targets.1);
         }
         if let Some(p) = lit {
-            push(&*mem, Slot::Opaque, Box::new(RunPass::new(p)));
+            push(&*mem, Slot::Opaque, pass(p));
         }
         Ok(true)
     }
@@ -371,7 +421,7 @@ fn view_draws<'a>(
 /// The open view's object parts whose instance's sphere meets `light`'s,
 /// with their instance; `open` is the scene and view when the caller holds
 /// the builder already (the scene step's lock is not taken again). A part
-/// that needs auxiliary depth or subparts is refused by name.
+/// that needs auxiliary depth or subparts is named once and left out.
 fn open_objects(
     light: Sphere<'_>,
     open: Option<(&frame_scene::FrameScene, &frame_scene::View)>,
@@ -385,8 +435,12 @@ fn open_objects(
                 continue;
             }
             for part in scene.parts_of(instance) {
+                // Another object's part, drawn as subparts or with auxiliary
+                // depth, has no plain entry to light: it draws no light, and
+                // the rest of the light's receivers still do.
                 if part.flags.contains(frame_scene::PartFlags::AUX_DEPTH) || part.subparts.is_some() {
-                    return Err(Keep::Unsupported("object light needs auxiliary depth or subparts"));
+                    render_bridge::gap::once("one_frame: object light part with auxiliary depth or subparts");
+                    continue;
                 }
                 parts.push((
                     instance.key,

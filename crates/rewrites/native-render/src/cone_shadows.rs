@@ -18,16 +18,21 @@
 //!   the guest shadowed, then the rest in the lit order, which is score
 //!   order. The guest's shadowed lights keep their shadow past the cap:
 //!   the guest draws them whatever the renderer chooses.
-//! - **Tiles.** One slot of the local lights' atlas each ([`ATLAS_EDGE`],
-//!   four [`SLOT_EDGE`] squares): `crate::render_scale::shadow_scale` times the
-//!   guest's 512-square level, at most [`SLOT_EDGE`]; the flashlight's is
-//!   [`FLASHLIGHT_EDGE`] ([`tile_edge`]).
-//! - **Casters and receivers** are the view's instances whose bounding
-//!   sphere meets the cone ([`Cone::meets`]), and the structure parts of
-//!   the view's clusters that do (`sun_casters::WorldReceivers::cone_parts`).
-//!   The light's owner does not cast in its own light: the flashlight's
-//!   holder stands at the apex. An instance whose sphere holds the apex
-//!   does not cast either; it would cover the whole tile.
+//! - **Tiles.** Each chosen cone is a slot of the choice ([`ShadowedCone::slot`]),
+//!   drawn as the guest draws a shadowed light: its casters into the shadow
+//!   map (render target 9, at `shadow_scale` times the guest's size), then
+//!   its layers 11, 14, 12 and 13 (`native_lights_glue::host`). The slot
+//!   rectangles and edges below ([`slot_rect`], [`tile_edge`]) are the
+//!   geometry of a local-lights atlas the drawing does not use.
+//! - **Which are drawn.** Only the lights E3 draws itself (the lit lights the
+//!   guest did not draw, `light_choice::ViewChoice::beyond_guest`) and the
+//!   guest's own shadowed lights are candidates: a cone the guest drew
+//!   unshadowed keeps retail's passes and takes no slot.
+//! - **Casters and receivers** are the light's groups as the guest's shadowed
+//!   lights have them (`native_lights_glue::host::shadow::parts`): the
+//!   structure and objects its sphere meets, the owner's bits set by the
+//!   definition. [`casters`] and [`receivers`] give the cone-exact sets (the
+//!   owner and an instance holding the apex do not cast).
 //!
 //! This module is pure.
 
@@ -391,8 +396,8 @@ pub fn choose(scene: &FrameScene, lit: &LightChoice) -> ConeChoice {
 /// `lit` is its choice of lit lights (into `FrameScene::lights`, which
 /// `light` reads), `order` the place in it. The view's own flashlight
 /// ranks 0, a light the guest shadowed 1, the rest 2, each rank in the lit
-/// order. A host light is left out, and a frustum that makes no
-/// projection counted in `work.cones_refused`.
+/// order. A host light and a cone the guest drew unshadowed are left out,
+/// and a frustum that makes no projection counted in `work.cones_refused`.
 fn ranked<'a>(
     light: impl Fn(u32) -> Option<&'a Light>,
     lit: &[u32],
@@ -403,7 +408,10 @@ fn ranked<'a>(
         let Some(light) = light(index) else {
             continue;
         };
-        if light.host.is_some() {
+        // A host light has no definition. A cone the guest drew unshadowed
+        // keeps retail's passes: nothing here can shadow it, so it takes
+        // no slot.
+        if light.host.is_some() || (light.guest_selected && !light.shadowed()) {
             continue;
         }
         match Cone::of(light) {

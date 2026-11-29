@@ -322,13 +322,15 @@ fn video_walks_into_display_and_back() {
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::None, "two rows");
     assert_eq!(stack.step(&mut s, Input::A), ListEffect::Open(GRAPHICS));
     assert_eq!(StackPage::top(&s), Some(GRAPHICS));
-    // Shadows, the third row: Retail, High, and round again (no Ultra).
+    // Shadows, the third row: Retail, High, Ultra, and round again.
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(2));
     let shadows = || m.line(m.row(video_screen::GRAPHICS_LIST, 2).unwrap());
     assert_eq!(shadows(), "Shadows: Retail");
     assert!(matches!(stack.step(&mut s, Input::A), ListEffect::Stepped(_)));
     assert_eq!(shadows(), "Shadows: High");
+    assert!(matches!(stack.step(&mut s, Input::A), ListEffect::Stepped(_)));
+    assert_eq!(shadows(), "Shadows: Ultra");
     assert!(matches!(stack.step(&mut s, Input::A), ListEffect::Stepped(_)));
     assert_eq!(shadows(), "Shadows: Retail");
     assert_eq!(stack.step(&mut s, Input::B), ListEffect::Close);

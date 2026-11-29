@@ -75,6 +75,33 @@ pub enum FrameOp {
     /// `c[0..12]` are `words`, clipped to the side of the water plane at
     /// `height` the world lies on. Retail draws nothing for it.
     Mirror { view: u8, words: Box<[u32; 48]>, height: f32 },
+    /// `op`, taken only when the renderer shadows the cones it chose: E3
+    /// lighting with Shadows Ultra ([`crate::options::RenderOptions::cones_shadowed`]).
+    /// A cone's shadow sequence binds and clears target 9 inside it, so
+    /// every other frame leaves those alone.
+    OnCones(Box<FrameOp>),
+    /// A chosen cone's outcome, counted in the report's E3 section when the
+    /// renderer shadows cones (`cones_drawn`, `cones_kept`).
+    Cone(ConeMark),
+}
+
+/// What became of a cone the renderer chose to shadow
+/// (docs/graphics/e3-lighting-cones.md, "Drawing").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConeMark {
+    /// Its shadow sequence was pushed.
+    Drawn,
+    /// It could not be drawn shadowed and draws as the unshadowed light.
+    Kept,
+}
+
+/// When a stage draws relative to the renderer's cone shadows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cones {
+    /// Only when the renderer shadows cones: the cone's shadowed passes.
+    Shadowed,
+    /// Only when it does not: the same light's unshadowed draw.
+    Unshadowed,
 }
 
 impl std::fmt::Debug for FrameOp {
@@ -90,6 +117,8 @@ impl std::fmt::Debug for FrameOp {
             Self::Copy { from, to } => f.debug_struct("Copy").field("from", from).field("to", to).finish(),
             Self::Stage { slot, stage } => f.debug_struct("Stage").field("slot", slot).field("stage", &stage.name()).finish(),
             Self::Mirror { view, height, .. } => f.debug_struct("Mirror").field("view", view).field("height", height).finish(),
+            Self::OnCones(op) => f.debug_tuple("OnCones").field(op).finish(),
+            Self::Cone(mark) => f.debug_tuple("Cone").field(mark).finish(),
         }
     }
 }
@@ -102,6 +131,12 @@ pub trait Stage: Send {
     /// The one lighting mode whose frames draw this stage; `None` for
     /// every mode (docs/graphics/e3-lighting.md).
     fn lighting_only(&self) -> Option<Lighting> {
+        None
+    }
+
+    /// Whether the stage belongs to a cone's shadowed passes or to its
+    /// unshadowed draw; `None` for a stage that is neither.
+    fn cones(&self) -> Option<Cones> {
         None
     }
 

@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(rows.iter().map(|r| r.def.key).collect::<Vec<_>>(), DEFS.map(|d| d.key));
         let offered = |def: &Def| rows.iter().find(|r| r.def.key == def.key).unwrap().offered;
         assert_eq!(offered(&PRESET), [0, 2], "Retail and Custom");
-        assert_eq!(offered(&SHADOWS), [0, 1], "not Ultra");
+        assert_eq!(offered(&SHADOWS), [0, 1, 2], "Retail, High and Ultra");
         assert_eq!(offered(&REFLECTIONS), [0, 1], "not Full");
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
         assert_eq!(offered(&AMBIENT_OCCLUSION), [0], "Contact is not built");

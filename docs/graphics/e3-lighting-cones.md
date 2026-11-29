@@ -1,18 +1,19 @@
 # E3 lighting: shadows from local lights
 
-Status: Choice built, drawing removed. The renderer chooses up to four cones of its own, including cones the content flagged no-shadow (`cone_shadows`); no stage draws their tiles.
-Code: `crates/platform/d3d/src/gfx_backend/guest_draw_pass/tiles.rs` (the guest's tiles), `crates/rewrites/native-render/src/cone_shadows.rs` (the choice). Tests: `crates/platform/d3d/tests/render_scale.rs`, `tests/world_layers_gpu/frame_graph.rs`, the unit tests in `cone_shadows.rs`.
-Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../runtime/switches.md).
+Status: Built; the live check is pending. The renderer chooses up to four cones of its own, including cones the content flagged no-shadow (`cone_shadows`), and draws each shadowed under E3 lighting with Shadows Ultra.
+Code: `crates/rewrites/native-render/src/cone_shadows.rs` (the choice), `crates/rewrites/render-bridge/src/native_lights/chosen.rs` (`beyond_guest` marks the chosen cones), `crates/extensions/game/src/native_lights_glue/host.rs` (`cone_sequence`, `shadowed_light`) and `host/shadow.rs` (the sequence's parts), `crates/rewrites/native-render/src/frame_graph.rs` (`FrameOp::OnCones`, `FrameOp::Cone`, the counters). Tests: `cone_shadows.rs`, `chosen.rs`, `tests/world_layers_gpu/frame_graph.rs`.
+Switch: `H2_SHADOWS` (`ultra`) with `H2_LIGHTING` (`e3`), listed in [switches.md](../runtime/switches.md).
 
 The section "Shadows from local lights" of [e3-lighting.md](e3-lighting.md) is the summary; this page is the design and what is built.
 
 | Rule | Value |
 |---|---|
-| Who casts | cone lights, whatever the no-shadow flag says; sphere lights do not (**Design**) |
+| Who casts | cone lights, whatever the no-shadow flag says; sphere lights do not |
 | How many | `SHADOW_CAP` = 4 shadowed lights a frame, by score |
 | Flashlight | the view's own flashlight holds a slot while it is on |
-| Tile size | `d3d::scaled::shadow_scale` times retail's 512-square level (1024 at 1x and 2x, 2048 at 4x), at most 2048; the flashlight's is 2048 |
-| Passes | retail's: layer 10 into the tile, layer 11 with the Sharp edge, then 14, 12 and 13 |
+| Tile size | `shadow_scale` times retail's 512-square level (1024 at 1x and 2x, 2048 at 4x), at most 2048: target 9's size, the flashlight's too |
+| Passes | retail's: layer 10 into target 9, layer 11 with the Sharp edge, then 14, 12 and 13 |
+| Which are drawn | the lights E3 draws itself, and the guest's own shadowed lights; a cone the guest drew unshadowed keeps retail's passes and takes no slot |
 
 - **Why cones only.** A cone has one projection, which is what retail's shadow block builds. A sphere needs six maps (2.9 ms for one in the prototype at 4x, [notes/e3-lighting.md](notes/e3-lighting.md)), and nothing in the record describes shadows from a muzzle flash.
 - **Why the flag is ignored.** The demo's lamps and headlights cast again (target look, items 5 and 6). It is a render-thread choice about a scene; no tag or guest memory changes.
@@ -40,23 +41,24 @@ A guest shadow map is a `D24S8` depth level not of the frame's size. In E3 mode 
 
 - **Which.** A light whose effective volume is a frustum (shape code 2) with a finite apex, axis and far extents. A sphere, another projected shape and a host light do not cast. The no-shadow bit (definition bit 3) is read only to count it.
 - **Order.** In a view: its own flashlight (definition bit 5) first, then the lights the guest shadowed, then the rest in the lit order, which is score order. The `SHADOW_CAP` slots are shared between the views of split screen as the lit lights are (`slot_caps`: three views take 2, 1 and 1). A second record of a view is chosen alike, shares the first's tiles and is counted once.
-- **Whose tile.** A light the guest shadowed keeps its own replayed tile and keeps its shadow past the cap, since the guest draws it whatever the renderer chooses. Every other light gets a slot of the local lights' atlas: 4096 square, four 2048 slots. Its tile is `shadow_scale` times 512, at most 2048.
-- **Projection.** The volume's origin is the frustum's apex. The far centre is the light's position plus the axis times the far depth, and the far extents are half the width and height there. The tile's rows are a perspective from the apex along the axis, with the light's up across it (`Cone::rows`).
-- **Casters and receivers.** The view's instances whose bounding sphere meets the frustum (`Cone::meets`), and the structure parts of the view's clusters that do (`WorldReceivers::cone_parts`). The light's owner does not cast into its own tile, nor does an instance whose sphere holds the apex (the flashlight's holder stands there). Both still receive.
-- **The term** is the sun receiver's: the normal gated towards the apex, and the Sharp edge's taps kept inside the slot. The comparison is in linear depth from the apex, with a bias of one texel at the receiver's depth.
-- **Counters.** `cones_shadowed` (the renderer's own tiles), `cones_flagged_off`, `flashlight_shadowed`, `shadows_over_cap` and `cones_refused` (a lit frustum that makes no projection).
+- **Whose tile.** A light the guest shadowed keeps its own replayed tile and keeps its shadow past the cap, since the guest draws it whatever the renderer chooses. Every other chosen light gets a slot of the choice, and draws its own sequence in target 9 as the guest's lights do; there is no shared atlas (`slot_rect` and `tile_edge` are geometry the drawing does not use). A cone the guest drew unshadowed is not a candidate: its retail passes are already in the frame.
+- **Projection.** The volume's origin is the frustum's apex. The far centre is the light's position plus the axis times the far depth, and the far extents are half the width and height there (`Cone::of`, `Cone::rows`). The sequence's shadow block is the light's own `frame_scene::LightProjection`, which extraction made for it (`host::shadow::projection`); a light without one is counted in `cones_kept`.
+- **Casters and receivers** are the guest's shadowed light's groups (`host::shadow::parts`): the structure and the open view's objects its sphere meets, the owner's bits set by the definition's bits 11 to 13. `cone_shadows::casters` and `receivers` give the cone-exact sets (the owner and an instance whose sphere holds the apex do not cast).
+- **Counters.** `cones_shadowed` (the renderer's own cones), `cones_flagged_off`, `flashlight_shadowed`, `shadows_over_cap` and `cones_refused` (a lit frustum that makes no projection) come from the choice in the walk. `cones_drawn` counts the cones whose sequence the frame carries and `cones_kept` those left unshadowed because the sequence could not be built (constants, projection or a part loading). A cone with no caster is neither. All seven are zero unless E3 lighting and Shadows Ultra are both set.
 
 ### Drawing
 
-Nothing draws a cone's tile: the atlas and receiver programs (`ConeShadows`) and the graph stage that applied them are removed. The sun's tiles (`sun_tiles_gpu::SunShadows`) are the one shadow atlas.
+`native_lights::chosen::beyond_guest` sets the shadow byte on each lit light the guest did not draw that `cone_shadows::view_shadows` picks, as the choice does for a view's share of the four slots. `Glue::cone_sequence` builds the sequence of each such light, as the guest's shadowed lights are built (`Glue::shadowed_light`): the casters into target 9, the map frozen as its D24 bits, layers 11 and 14, then layers 12 and 13 with the shadowed constants. Every op and stage of the sequence is taken in E3 frames with Shadows Ultra alone (`FrameOp::OnCones` around its binds and clear, `Stage::cones` on its passes). The light's unshadowed draw is `Cones::Unshadowed`, taken in the other frames. A frame under Retail, or E3 with Retail or High shadows, records no op of the sequence, and `sim.hashes` and the scene's hash do not move with the row.
 
-Tests: `a_no_shadow_cone_casts_and_a_sphere_does_not`, `four_slots_by_score`, `the_flashlight_holds_a_slot`, `the_guests_shadowed_lights_keep_their_tiles`, `split_screen_shares_the_slots`, `the_projection_spans_the_cone`, `the_owner_does_not_cast_in_its_own_light` and `a_views_shadows_from_its_slice_match_the_frames` (`cone_shadows.rs`); `a_cone_gathers_the_structure_under_it` (`sun_casters.rs`); `a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail`, `a_tile_reads_only_its_own_slot` and `a_receivers_term_replaces_the_alpha_before_it` (`tests/world_layers_gpu/cone_shadows.rs`); `a_shadowed_chosen_light_reads_its_cone_in_e3_and_not_in_retail` (`tests/world_layers_gpu/frame_graph.rs`); `cone_draws_join_the_tile_rows` (`frame_graph/lighting.rs`); `render_scale::e3_tiles_give_a_replayed_shadow_the_sharp_edge` and the plan's tests in `tiles.rs`.
+A cone the sequence cannot draw (no constants or projection, a part loading, a part with auxiliary depth) is named once by `gap::once` and draws unshadowed; one with no caster draws unshadowed as the guest's passes drop the shadow byte (`0x0003119b`).
+
+Tests: `a_no_shadow_cone_casts_and_a_sphere_does_not`, `four_slots_by_score`, `the_flashlight_holds_a_slot`, `the_guests_shadowed_lights_keep_their_tiles`, `split_screen_shares_the_slots`, `the_projection_spans_the_cone`, `the_owner_does_not_cast_in_its_own_light` and `a_views_shadows_from_its_slice_match_the_frames` (`cone_shadows.rs`); `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does` and `the_scene_keeps_its_lights_unshadowed` (`render-bridge/src/native_lights/chosen.rs`); `a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail` (`tests/world_layers_gpu/frame_graph.rs`: the walk's gates and counters with an invented sequence); `render_scale::e3_tiles_give_a_replayed_shadow_the_sharp_edge` and the plan's tests in `tiles.rs` for the guest's own tiles.
 
 ## Not verified
 
 - On a tick with a shadowed light, the E3 capture differs from retail's only within eight pixels of retail's shadow edges, `e3.tiles` and `e3.marks` have draws, `lights_shadowed` is one per shadowed light and `tiles_refused` is 0.
-- A lamp placement and the flashlight cast in the E3 capture, with `cones_shadowed`, `cones_drawn` and `scene_e3_lights_shadowed` above zero and `cones_kept` zero.
-- That a game frame's shadow maps reach the replay in a form the tile plan admits.
+- A lamp placement and the flashlight cast in the E3 capture with Shadows Ultra, with `cones_shadowed` and `cones_drawn` above zero and `cones_kept` zero.
+- That a cone's sequence draws its shadow on the ground and the objects in a game frame: the walk test uses an invented sequence.
 - The flashlight frame at 4x with all of the mode's passes: the worst case the budget must hold.
 
 ## Related

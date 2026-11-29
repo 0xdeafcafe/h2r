@@ -29,7 +29,7 @@ use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
 use crate::options::{AntiAliasing, Reflections, RenderOptions};
 use crate::program::ViewInputs;
-use crate::stage::{Frame, FrameOp, Stage, StageWork};
+use crate::stage::{ConeMark, Cones, Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
 pub use targets::{GUEST, Target, Targets};
 
@@ -65,6 +65,19 @@ pub struct E3Counts {
     /// Draws of the lights only E3 records: the beyond-guest lights and
     /// the first-person set.
     pub light_draws: u32,
+    /// Shadows Ultra (docs/graphics/e3-lighting-cones.md): the cones the
+    /// renderer shadows itself, of which the content flagged off, the
+    /// views whose flashlight holds a slot, the lit cones the four slots
+    /// left unshadowed, and the frustums that make no projection.
+    pub cones_shadowed: u32,
+    pub cones_flagged_off: u32,
+    pub flashlight_shadowed: u32,
+    pub shadows_over_cap: u32,
+    pub cones_refused: u32,
+    /// Chosen cones whose shadow sequence the frame carries, and those it
+    /// could not carry and draws unshadowed (`FrameOp::Cone`).
+    pub cones_drawn: u32,
+    pub cones_kept: u32,
 }
 
 impl E3Counts {
@@ -76,6 +89,19 @@ impl E3Counts {
             lights_beyond_guest: choice.beyond_guest(),
             first_person_lights: choice.first_person(),
             light_draws: 0,
+            ..Self::default()
+        }
+    }
+
+    /// These counts with the choice of cones to shadow `work` records.
+    pub fn with_cones(self, work: crate::cone_shadows::ConeWork) -> Self {
+        Self {
+            cones_shadowed: work.cones_shadowed,
+            cones_flagged_off: work.cones_flagged_off,
+            flashlight_shadowed: work.flashlight_shadowed,
+            shadows_over_cap: work.shadows_over_cap,
+            cones_refused: work.cones_refused,
+            ..self
         }
     }
 }
@@ -359,6 +385,19 @@ impl<'a, 'g> Walk<'a, 'g> {
             FrameOp::Stage { slot, stage } => self.stage(*slot, &mut **stage, view),
             // Drawn by the walk, which holds the ops before it.
             FrameOp::Mirror { .. } => {}
+            FrameOp::OnCones(inner) => {
+                if self.options.cones_shadowed() {
+                    self.op(inner, view);
+                }
+            }
+            FrameOp::Cone(mark) => {
+                if let (true, Some(e3)) = (self.options.cones_shadowed(), self.report.e3.as_mut()) {
+                    match mark {
+                        ConeMark::Drawn => e3.cones_drawn += 1,
+                        ConeMark::Kept => e3.cones_kept += 1,
+                    }
+                }
+            }
         }
     }
 
@@ -444,6 +483,9 @@ impl<'a, 'g> Walk<'a, 'g> {
         mirrored: Option<(&[u32; 48], f32)>,
     ) {
         if stage.lighting_only().is_some_and(|m| m != self.options.lighting) {
+            return;
+        }
+        if stage.cones().is_some_and(|c| (c == Cones::Shadowed) != self.options.cones_shadowed()) {
             return;
         }
         let (colour, depth) = self.bound;
@@ -671,7 +713,14 @@ pub(crate) fn walk(
     // E3 chooses its lights from every view's candidates, as the stages
     // beyond the guest's were chosen when the frame was built.
     walk.report.e3 = (options.lighting == crate::lighting::Lighting::E3)
-        .then(|| E3Counts::of(&crate::light_choice::choose(scene)));
+        .then(|| {
+            let lit = crate::light_choice::choose(scene);
+            let counts = E3Counts::of(&lit);
+            match options.shadows {
+                crate::options::Shadows::Ultra => counts.with_cones(crate::cone_shadows::choose(scene, &lit).work),
+                _ => counts,
+            }
+        });
     // The graph opens every frame on the scene's targets, cleared: no
     // guest view setup binds or clears them (`render_bridge::one_frame`).
     let (colour, depth) = FRAME_TARGETS;
