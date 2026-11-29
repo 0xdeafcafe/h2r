@@ -223,6 +223,35 @@ fn a_stale_loop_is_freed_only_after_a_sound_pass_ran() {
     // A pass ran and reached nothing: now it is stale.
     run_phase(&t, pass(6, true));
     assert!(lock(&t).sounds.loops().get(h).is_none(), "a pass that missed it frees it");
+    // Its sound goes with it (`0x21bf00`: the owner is not there), so no
+    // music of a loop that left plays on beside the next one.
+    assert!(lock(&t).sounds.instances().is_empty(), "the freed loop's sound ends in the same step");
+}
+
+/// Map A's loop and its sound are gone when map B starts (`0x1257b0`), and
+/// the same loop asked for on map B sounds once.
+#[test]
+fn a_loop_started_on_map_a_is_stopped_when_map_b_starts() {
+    let t = loop_table();
+    let _ = loop_update(&t, loop_call(0, LOOP_TAG, 0x55, 0, 0, 0.0, 1));
+    let a = lock(&t).sounds.loop_find(LOOP_TAG, 0x55).expect("map A's loop");
+    assert_eq!((lock(&t).sounds.loops().len(), lock(&t).sounds.instances().len()), (1, 1));
+    let driver = RECORD + 0x1000;
+    let mut g = guest(1);
+    g.map(RECORD + 0x1000, 0x4000).map(0x0041_0000, 0x1000).map(0x0051_e000, 0x1000).map(0x0050_2000, 0x1000);
+    g.put_u32(0x0041_1690, RECORD + 0x80).put_u32(0x0051_ebe4, driver).put_u32(0x004e_d288, RECORD + 0x100);
+    let r = run_body(&t, Body::MapDispose, g, regs(), |_, _| Regs::default());
+    assert_eq!(r.result, Ok(Ret::new(0, 0)));
+    {
+        let t = lock(&t);
+        assert!(t.sounds.loops().get(a).is_none(), "the loop is deleted");
+        assert!(t.sounds.instances().is_empty(), "its sound is cleared");
+        assert!(matches!(t.outbox.last(), Some(TableEvent::Ended { reason: Reason::Cleared, .. })), "the host is told");
+    }
+    // Map B asks for the music again: one loop, one sound.
+    let _ = loop_update(&t, loop_call(2, LOOP_TAG, 0x55, 0, 0, 0.0, 1));
+    let t = lock(&t);
+    assert_eq!((t.sounds.loops().len(), t.sounds.instances().len()), (1, 1));
 }
 
 #[test]
