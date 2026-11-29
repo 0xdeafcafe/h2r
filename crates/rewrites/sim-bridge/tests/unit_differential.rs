@@ -388,12 +388,17 @@ mod anim {
         vec![
             c(0x113910, 0, &[EAX], &[], &[]),
             c(0x10eef0, 1, &[EAX, DL], &[], &[]),
-            c(0x1cb5f0, 4, &[EAX], &[], &[]),
-            c(0x1cb680, 0, &[EAX], &[], &[]),
             // `1daea0` (the clip's element) is the lifted body on one side and
             // Rust on the other, over the graph `dress` writes; what both
             // call is the preload under it.
             c(0x1dd9d0, 1, &[EDX], &[], &[]),
+            // The manager's own steps (`1cb5f0`, `1cb680`, the event
+            // dispatcher `1c7450`, the channel mask `1c69b0` and the clip
+            // remap `1cb3b0`) are Rust on the typed side
+            // (`engine::animation_manager`) and run as the lifted bodies on
+            // the other; neither side calls them, so they are no callees. The
+            // elements `dress` writes carry no events, so the dispatcher
+            // makes no callback.
             c(0xe6a20, 2, &[EAX, ESI], &[], &[]),
             c(0xe6b00, 3, &[EBX], &[(1, 0), (2, 0)], &[(Src::Arg(1), 1), (Src::Arg(2), 1)]),
             c(0xbfc90, 0, &[ECX], &[], &[]),
@@ -419,9 +424,6 @@ mod anim {
             c(0x10ee20, 0, &[ECX], &[], &[]),
             c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
             c(0x1ce180, 3, &[ECX, EDX, EDI], &[], &[]),
-            c(0x1c7450, 6, &[EBX], &[], &[]),
-            c(0x1c69b0, 0, &[ESI], &[], &[]),
-            c(0x1cb3b0, 1, &[EDI, ESI], &[], &[]),
             c(0x114330, 0, &[EAX], &[], &[]),
             c(0x110fc0, 0, &[EAX], &[], &[]),
             c(0xba350, 1, &[ESI], &[], &[]),
@@ -438,21 +440,6 @@ mod anim {
             let mut r = Rng(u64::from(m) | 1);
             match s.target {
                 0x10eef0 | 0x10f5f0 => pool[(m as usize) % pool.len()],
-                0x1c7450 => {
-                    // Callbacks are allowed to replace the live primary clip
-                    // or move the loop start on the outgoing element.
-                    if m % 11 == 0 {
-                        ram.put(UNIT_BODY + AB + 4, 0x0002_ffff);
-                    }
-                    if m % 7 == 0 && s.args[1] == RECORD_BLOCK {
-                        ram.put(RECORD_BLOCK + 0x2e, 2);
-                    }
-                    m & 0x1f
-                }
-                0x1cb3b0 => {
-                    ram.put(s.regs[ESI], s.args[0]);
-                    s.regs[ESI]
-                }
                 0xb8bd0 => POSITION_BLOCK,
                 // The vector and the local vector the seat chain fills.
                 0x1c7380 | 0x1c73a0 => {
