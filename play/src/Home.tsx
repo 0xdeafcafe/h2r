@@ -127,7 +127,7 @@ export function Home() {
       { label: "Open disc image", hint: "An .iso or .xiso of your own disc", go: () => void choose(pickIso, isoInput, "Reading the disc image") },
       { label: "Open game folder", hint: "A folder with default.xbe and the maps folder", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
     ];
-    const editor: Item = { label: "Editor", hint: "Edit your own maps' tags, in the browser", go: () => { location.href = "/editor/"; } };
+    const editor: Item = { label: "Editor", hint: "Edit your own maps' tags, in the browser", go: () => { location.href = `${import.meta.env.BASE_URL}editor/`; } };
     if (!r) return [...open, editor];
     return [
       { label: "Continue", hint: `Your last ${r.kind === "iso" ? "disc image" : "game folder"}: ${r.name}`, go: () => void resume(r) },

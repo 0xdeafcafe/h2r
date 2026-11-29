@@ -1,8 +1,8 @@
 name: Live deploy
 
-# Deploys the Live Worker, the web and the dedicated host image to
-# production once the Linux workflow has passed on a push to master (docs/live/live-worker.md,
-# "Deploy from CI"). It deploys the commit that workflow tested, not the branch tip.
+# Deploys the Live Worker, the web, h2r in the browser at /halo2/ and the
+# dedicated host image to production once the Linux workflow has passed on a
+# push to master (docs/live/live-worker.md, "Deploy from CI"). It deploys the commit that workflow tested, not the branch tip.
 # The host image holds public code only: this job builds the Linux h2
 # (deploy/host/build.sh --h2, glibc 2.36 through cargo-zigbuild) and
 # deploy.sh pushes the image by content tag. The game module compiled from
@@ -67,7 +67,9 @@ jobs:
         if: env.CLOUDFLARE_API_TOKEN != ''
         run: |
           channel=$(awk -F'"' '/^channel/ { print $2 }' rust-toolchain.toml)
-          rustup toolchain install "$channel" --profile minimal --target x86_64-unknown-linux-gnu
+          # wasm32 for h2r in the browser's modules (the /halo2/ steps below).
+          rustup toolchain install "$channel" --profile minimal \
+            --target x86_64-unknown-linux-gnu --target wasm32-unknown-unknown
           # Pin the job to that toolchain, so rustup never installs
           # rust-toolchain.toml's clippy and rustfmt here: on the runner that
           # install collides with the image's own cargo-fmt.
@@ -85,6 +87,38 @@ jobs:
       - name: Stage the Linux h2
         if: env.CLOUDFLARE_API_TOKEN != ''
         run: deploy/host/build.sh --h2
+      # h2r in the browser at live.forbes.red/halo2/ (docs/runtime/web-play.md,
+      # "On live.forbes.red"): the modules the Pages workflow builds into
+      # play/public/, which deploy.sh's vite build (base /halo2/) copies into
+      # web/dist/halo2/. Each is continue-on-error: the Live deploy never
+      # waits on the browser page, and a module that did not build is one
+      # the page says isn't in this build.
+      - name: Build h2r's Rust module for the browser
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        continue-on-error: true
+        working-directory: play
+        run: bun install --frozen-lockfile && bun run wasm
+      - name: Install wasm-bindgen for the browser modules
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        continue-on-error: true
+        run: command -v wasm-bindgen >/dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: Build the main menu scene for the browser
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        continue-on-error: true
+        run: scripts/play-web.sh
+      - name: Build the lifted game's modules for the browser
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        continue-on-error: true
+        run: scripts/game-web.sh
+      - name: Build Studio for the browser (/halo2/editor/)
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        continue-on-error: true
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.1
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.1
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          scripts/studio-web.sh
       - name: Deploy production
         if: env.CLOUDFLARE_API_TOKEN != ''
         run: crates/live/live-worker/deploy.sh production --yes-production

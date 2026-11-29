@@ -222,7 +222,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   const P = STYLE.picture;
   // The cover on the room's game case (play/scripts/room_cover.py), 540 x 760.
   let gone = false;
-  const cover = new THREE.TextureLoader().load("/room/cover.webp", (loaded) => {
+  const cover = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}room/cover.webp`, (loaded) => {
     if (gone) return;
     loaded.colorSpace = THREE.SRGBColorSpace;
     const { width, height } = loaded.image as { width: number; height: number };
