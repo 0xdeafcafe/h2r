@@ -81,6 +81,10 @@ pub enum Lighting {
     /// E3: shadow maps at `shadow_scale` times their
     /// size in the view, compared with one tap.
     E3,
+    /// The live sun (docs/graphics/dynamic-lighting.md): the world's
+    /// layer-3 lightmap fetch is the split's indirect page plus its direct
+    /// page under the sun's cascade shadow, `I + D * S`.
+    Dynamic,
     /// The privately reconstructed BSP lightmap with its selected lamp on.
     RelightOn,
     /// The privately reconstructed BSP lightmap with its selected lamp off.

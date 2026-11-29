@@ -62,10 +62,11 @@ pub static LIGHTING: Def = row!(
     "graphics.lighting",
     "Lighting",
     "Retail is the game's own lights. E3 lights each pixel with the 16 best lights, the first-person \
-     and flashlight lights too: about 1 ms a frame more at 4x on a base M3 (an estimate).",
+     and flashlight lights too: about 1 ms a frame more at 4x on a base M3 (an estimate). Dynamic \
+     lights a level's sun live, so the level shadows it, where the level has a sun bake.",
     "H2_LIGHTING",
     Some(lighting_env),
-    [choice(0, "retail", "Retail"), choice(1, "e3", "E3")]
+    [choice(0, "retail", "Retail"), choice(1, "e3", "E3"), choice(2, "dynamic", "Dynamic")]
 );
 
 pub static SHADOWS: Def = row!(

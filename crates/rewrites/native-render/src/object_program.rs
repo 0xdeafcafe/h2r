@@ -874,6 +874,7 @@ fn compile_with_layer_constants(
             w_buffer: true,
             shadow: [None; 4],
             sharp_shadow: 0,
+            sun_stage: None,
             // Objects, the first person and the ocean draw in a game
             // view; the first person's depth toggle rewrites `c[0..3]`
             // alone (`object_program_gpu::with_aux_depth`).
