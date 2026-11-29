@@ -1,4 +1,4 @@
-//! The four fullscreen fans issued by the loading draw, in submission order.
+//! The four viewport fans issued by the loading draw, in submission order.
 //! Targets 1 and 3 survive a target switch. The stage-0 texture selected by
 //! index 0 at 0x14fa7 is the preceding flip, even though drawing to index
 //! 0 selects the current back buffer at 0x14be5.
@@ -139,10 +139,40 @@ pub(super) fn plan(
     rect: [f32; 4],
 ) -> Result<Overlay, OverlayError> {
     let mut list = Overlay::new(CANVAS);
+    let [left, right, top, bottom] = rect;
+    let x = (left as u32).min(CANVAS[0]);
+    let y = (top as u32).min(CANVAS[1]);
+    let clip = ClipRect {
+        x, y,
+        width: (right as u32).min(CANVAS[0]).saturating_sub(x),
+        height: (bottom as u32).min(CANVAS[1]).saturating_sub(y),
+    };
+    if clip.is_empty() {
+        return Ok(list);
+    }
     fan(&mut background, Pass::Feedback, tint, rect)?;
-    list.push_offscreen(ACCUMULATION, first_frame.then_some([0.0; 4]), background)?;
+    let full = clip == ClipRect::full(CANVAS);
+    // Clear with no rectangles (0x3fa1a0) uses the current viewport.
+    // A load-op clear covers the whole attachment; the partial clear
+    // uses the overlay's unblended fill and writes all four channels.
+    let mut accumulation = if first_frame && !full {
+        let mut target = Overlay::new(CANVAS);
+        let index = target.push_fill(clip, [left, top, right, bottom], [0.0; 4], OverlayBlend::Off)?;
+        target.items[index as usize].color_write = OverlayItem::RGB_WRITE | (1 << 24);
+        target.append(&background)?;
+        target
+    } else {
+        background
+    };
+    for item in &mut accumulation.items {
+        item.clip = clip;
+    }
+    list.push_offscreen(ACCUMULATION, (first_frame && full).then_some([0.0; 4]), accumulation)?;
     fan(&mut list, Pass::Copy, tint, rect)?;
     list.append(&foreground)?;
+    for item in &mut list.items[1..] {
+        item.clip = clip;
+    }
 
     let mut scratch = Overlay::new(CANVAS);
     fan(&mut scratch, Pass::ZoomCopy, tint, rect)?;

@@ -333,9 +333,8 @@ pub fn screen_rect(mem: &dyn GuestMemory) -> Option<[i16; 4]> {
 /// Read one sorted entry in the pixel order of its virtual draw.
 /// `viewport` is the list's user argument, the view a bitmap widget's draw
 /// places it in.
-fn entry_frame(mem: &dyn GuestRead, e: &ListEntry, viewport: u32) -> Result<UiFrame, MenuRefusal> {
+fn entry_frame(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, draw: u32) -> Result<UiFrame, MenuRefusal> {
     use walk::draws;
-    let draw = walk::widget_draw(mem, e.widget)?;
     let mut frame = UiFrame::default();
     let widget = match draw {
         draws::TEXT | draws::BUTTON => {
@@ -383,8 +382,9 @@ fn entry_frame(mem: &dyn GuestRead, e: &ListEntry, viewport: u32) -> Result<UiFr
 }
 
 /// List the whole entry atomically, including both art and label for buttons.
-fn part(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, fonts: &dyn UiText) -> Result<Overlay, MenuRefusal> {
-    let frame = entry_frame(mem, e, viewport)?;
+fn part(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, fonts: &dyn UiText) -> Result<(Overlay, bool), MenuRefusal> {
+    let draw = walk::widget_draw(mem, e.widget)?;
+    let frame = entry_frame(mem, e, viewport, draw)?;
     let mut part = Overlay::new(walk::CANVAS);
     if walk::draw_list(&frame, fonts, &mut part)
         .iter()
@@ -392,7 +392,7 @@ fn part(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, fonts: &dyn UiText) -
     {
         return Err(MenuRefusal::Unlisted);
     }
-    Ok(part)
+    Ok((part, draw == walk::draws::MODEL))
 }
 
 /// `list`'s claim over `mem`: its drawn entries that list exactly, in runs
@@ -420,7 +420,7 @@ fn plan_with_text(
             open = false;
             continue;
         }
-        let items = match part(mem, e, list.user, fonts) {
+        let (items, model) = match part(mem, e, list.user, fonts) {
             Ok(items) => items,
             Err(MenuRefusal::Widget(Gap { draw: Unread::Shader, .. })) => {
                 // A shader bitmap: the game draws it, and its quad is drawn
@@ -435,14 +435,16 @@ fn plan_with_text(
                 continue;
             }
         };
-        if !open {
+        // Each model's nested scene can replace its geometry at this exact
+        // ordinal. Place the runs before and after it independently.
+        if !open || model {
             runs.push(Run {
                 entries: Vec::new(),
                 part: Overlay::new(walk::CANVAS),
                 placed: None,
             });
-            open = true;
         }
+        open = !model;
         let run = runs.last_mut().expect("a run is open");
         if run.part.append(&items).is_err() {
             // Not drawable in one run: this entry is the game's.
@@ -547,7 +549,7 @@ pub fn run_part(frame: u32, run: usize, mem: &dyn GuestMemory) -> Result<Overlay
         // An entry that no longer lists is a gap of its own: it draws as
         // nothing, and the run's other entries still draw.
         match items {
-            Ok(items) => {
+            Ok((items, _)) => {
                 if refreshed.append(&items).is_err() {
                     MenuRefusal::Unlisted.gap();
                 }
@@ -732,6 +734,17 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_model_widget_owns_its_ordinal_even_if_its_selector_is_idle() {
+        let mut mem = widgets();
+        mem.w(TEXT_VTABLE + 0x10, draws::MODEL);
+        mem.w(0x0054_d598, 0);
+        let (claim, refused) = plan(&mem, &list(0x8000, [0.0; 5]));
+        assert!(refused.is_empty(), "{refused:?}");
+        let entries: Vec<_> = claim.runs.iter().map(|r| r.entries.as_slice()).collect();
+        assert_eq!(entries, vec![&[0, 1][..], &[2][..], &[3, 4][..]]);
     }
 
     /// The sorted list reads as the guest left it: the count, the window,

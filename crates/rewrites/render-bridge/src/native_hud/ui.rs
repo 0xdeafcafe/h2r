@@ -79,18 +79,18 @@ fn enter(
         }
         // The virtual call consumes its already-pushed argument.
         let stack = cpu.esp.checked_add(4)?;
-        if draw == Some(MODEL_WIDGET_DRAW) {
-            model_view(&mut *mem, c.cpu.ecx, c.cpu.esp);
-        }
+        let loading_model = draw == Some(MODEL_WIDGET_DRAW) && model_view(&mut *mem, c.cpu.ecx, c.cpu.esp);
         // A widget the overlay draws (`super::ui_overlay`) is left out.
-        if draw.is_some() && let Some(transfer) = super::menu_item(c, &mut *mem, stack) {
+        if draw.is_some() && let Some(transfer) = super::menu_item(c, &mut *mem, stack, loading_model) {
             return Some(transfer);
         }
         if draw.is_some() && let Some(transfer) = replaced(c, &mut *mem, stack) {
             return Some(transfer);
         }
         if draw == Some(MODEL_WIDGET_DRAW) {
-            unimplemented!("ui model: a model widget the overlay did not take (widget {:#x})", c.cpu.ecx);
+            crate::gap::once("ui model: the overlay could not place the model widget");
+            c.cpu.esp = stack;
+            return Some(TransferAbi::resume(ITEM_CONTINUATION));
         }
         (stack, eligible)
     } else {
@@ -118,17 +118,27 @@ pub(crate) fn hud_scope(mem: &mut dyn GuestMemory, open: bool, stack: u32) {
 /// A model widget's view, read at its item call against the call's
 /// argument (the parent view at `[esp]`), handed to the host
 /// ([`super::Host::model_view`]).
-fn model_view(mem: &mut dyn GuestMemory, widget: u32, esp: u32) {
-    let Some(host) = host() else { return };
+fn model_view(mem: &mut dyn GuestMemory, widget: u32, esp: u32) -> bool {
     let Ok(parent) = mem.u32(esp) else {
-        unimplemented!("ui model: the item call's argument does not read");
+        crate::gap::once("ui model: the item call viewport does not read");
+        return true;
     };
     let model = match super::ui_overlay::model::view(&super::ui_overlay::Ro(&*mem), widget, parent) {
         Ok(Some(model)) => model,
-        Ok(None) => return,
-        Err(why) => unimplemented!("ui model: the view does not read ({why:?})"),
+        Ok(None) => return false, // 0x2b0c70 branches around the scene call.
+        Err(why) => {
+            crate::gap::once(format_args!("ui model: the view does not read ({why:?})"));
+            return true;
+        }
     };
-    host.model_view(mem, model.viewport, &model.view);
+    let [left, top, right, bottom] = model.viewport.map(|v| v as i16);
+    if super::loading::draw_side(mem, [top, left, bottom, right]) {
+        return true;
+    }
+    if let Some(host) = host() {
+        host.model_view(mem, model.viewport, &model.view);
+    }
+    false
 }
 
 /// A widget the host draws itself ([`super::Host::replace_widget`]): the

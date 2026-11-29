@@ -591,11 +591,25 @@ pub fn active(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
 /// view, even while its rasterizer record is unavailable. Completing a
 /// timed fade releases the view in the same frame.
 pub fn draw(mem: &mut dyn GuestMemory) -> Result<bool, MemFault> {
+    draw_in(mem, None)
+}
+
+/// A nested scene receives the camera rectangle built by 0x2c560. The
+/// caller keeps the parent context installed while its UI walk is active.
+pub(crate) fn draw_side(mem: &mut dyn GuestMemory, viewport: [i16; 4]) -> bool {
+    let [top, left, bottom, right] = viewport;
+    draw_in(mem, Some([left, right, top, bottom].map(f32::from))).unwrap_or_else(|why| {
+        crate::gap::once(format_args!("loading: model viewport state did not read: {why:?}"));
+        true
+    })
+}
+
+fn draw_in(mem: &mut dyn GuestMemory, rect: Option<[f32; 4]>) -> Result<bool, MemFault> {
     let was_active = active(mem)?;
     if !was_active {
         note(Ui::LoadingSkippedInactive);
     } else {
-        draw_active(mem)?;
+        draw_active(mem, rect)?;
     }
     if mem.u32(PROGRESS)? == 0 && mem.f32(LAST_FADE)? == 1.0 {
         finish(mem)?;
@@ -604,7 +618,7 @@ pub fn draw(mem: &mut dyn GuestMemory) -> Result<bool, MemFault> {
     Ok(was_active)
 }
 
-fn draw_active(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
+fn draw_active(mem: &mut dyn GuestMemory, rect: Option<[f32; 4]>) -> Result<(), MemFault> {
     once(&DRAW_SAID, "loading: draw active");
     note(Ui::LoadingFrames);
     let screen = mem.u32(SCREEN)?;
@@ -612,13 +626,13 @@ fn draw_active(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
         note(Ui::LoadingSkippedNoScreen);
         crate::gap::once("loading: the screen record [0x00485a80] is not set");
     } else {
-        draw_art(mem, screen)?;
+        draw_art(mem, screen, rect)?;
         mem.set_u8(STARTED, 0)?;
     }
     Ok(())
 }
 
-fn draw_art(mem: &mut dyn GuestMemory, screen: u32) -> Result<(), MemFault> {
+fn draw_art(mem: &mut dyn GuestMemory, screen: u32, rect: Option<[f32; 4]>) -> Result<(), MemFault> {
     // 0x28980 initializes these when the load starts. Reading them here
     // also preserves a sweep across a snapshot restore or a render handoff.
     let mut timers = Timers { smooth: mem.f32(SMOOTH)?, sweep: mem.f32(SWEEP_START)? };
@@ -643,7 +657,10 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32) -> Result<(), MemFault> {
     let first_frame = mem.u8(STARTED)? != 0;
     write_draw_state(mem, &frame, first_frame)?;
     let bitmaps = read_bitmaps(mem, screen);
-    let rect = engine::planar_fog::fan_rect(mem)?.map(f32::from_bits);
+    let rect = match rect {
+        Some(widget) => widget,
+        None => engine::planar_fog::fan_rect(mem)?.map(f32::from_bits),
+    };
     let plan = plan(&frame, &bitmaps, first_frame, rect);
     match plan {
         Ok(list) if !list.is_empty() => {

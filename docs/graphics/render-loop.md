@@ -27,7 +27,13 @@ what only they reach drop out of the lift.
 | `render_game_views` `0x002234e0` | the view records, `render_views` `0x0002b5d0`, per record `render_game_view` `0x0002b790` or the alternate view `0x0002c790` | per-seat camera, split viewport, loading draw or world passes, HUD and full-screen UI |
 | outside view `0x002232a0` | `0x0002c8a0`: view begin, view setup, movie `0x00156040`, UI walk `0x00147af1`, cache status and fraction queries `0x00213f10`, `0x00214940`, view end | full-screen camera and native overlay stages |
 | loop view `0x0002ca00` (from `0x0012b6f0`) | view setup, draw callback `0x002233a0`, view end | full-screen camera and localized cache progress text |
-| side view `0x0002c560` (from `0x002b0e12`) | a view with its own `render_scene_passes` | clipped model widget in the overlay |
+| side view `0x0002c560` (from `0x002b0e12`) | a view with its own `render_scene_passes` | loading draw or clipped model widget at its UI list position |
+
+A model widget with live objects enters the scene pass at `0x0002c769`.
+Its call to `0x000289e0` uses the widget camera's viewport and the same
+clock and feedback targets as the game view. The loading draw can consume
+the scene or release the model after drawing the final fade. An empty
+selection skips the scene and its timer.
 
 ```text
 render_frame_and_present (Rust)

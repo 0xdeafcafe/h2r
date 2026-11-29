@@ -262,6 +262,9 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
     let fov_y = f32::from_bits(cx.arg(5)?);
     let entry = cx.entry();
     cx.write(|mem| -> Result<(), MemFault> {
+        if crate::native_hud::loading::draw_side(mem, viewport) {
+            return Ok(());
+        }
         let active = mem.u32(scene_extract::visibility::guest::ACTIVE_VIS)?;
         let list = |offset: u32| -> Result<Vec<u32>, MemFault> {
             let header = mem.u32(active + offset)?;

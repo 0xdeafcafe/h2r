@@ -371,3 +371,49 @@ fn a_completed_progress_load_holds_the_view_until_the_timed_fade_expires() {
     assert!(!draw(&mut mem).unwrap());
     assert!(!active(&mem).unwrap());
 }
+
+#[test]
+fn a_model_view_clips_bitmap_draws_and_clears_only_its_piece_of_the_target() {
+    let frame = Frame::new(0.5, [0.1, 0.2, 0.3], 12.0, [0.2, 0.4, 0.6]);
+    let art = bitmaps();
+    let (background, foreground) = bitmap_passes(&frame, &art).unwrap();
+    let rect = [40.0, 180.0, 48.0, 128.0];
+    let clip = frame_scene::ClipRect { x: 40, y: 48, width: 140, height: 80 };
+    for first in [true, false] {
+        let plan = plan(&frame, &art, first, rect).unwrap();
+        let target = &plan.offscreens[0];
+        assert_eq!(target.clear, None);
+        assert_eq!(target.items.items.len(), usize::from(first) + background.items.len() + 1);
+        if first {
+            let clear = &target.items.items[0];
+            assert_eq!(clear.kind, frame_scene::OverlayKind::Fill);
+            assert_eq!(clear.color_write, 0x0101_0101);
+            assert!(target.items.vertices_of(clear).iter().all(|v| v.color == [0.0; 4]));
+        }
+        assert!(target.items.items.iter().all(|i| i.clip == clip));
+        let copy = &plan.items[1];
+        let positions: Vec<_> = plan.vertices_of(copy).iter().map(|v| v.position).collect();
+        assert_eq!(positions, [[40.0, 48.0], [40.0, 128.0], [180.0, 128.0], [180.0, 48.0]]);
+        assert_eq!(copy.clip, clip);
+        for (source, drawn) in foreground.items.iter().zip(&plan.items[2..]) {
+            assert_eq!(drawn.clip, clip);
+            assert_eq!(drawn.material, source.material);
+            assert_eq!(plan.vertices_of(drawn), foreground.vertices_of(source));
+        }
+    }
+    assert!(plan(&frame, &art, true, [40.0, 40.0, 48.0, 128.0]).unwrap().is_empty());
+}
+
+#[test]
+fn a_nested_scene_advances_the_same_loading_timer_and_releases_on_its_final_draw() {
+    let mut mem = loaded();
+    let rect = [48, 40, 128, 180];
+    mem.set_u8(STARTED, 1).unwrap();
+    mem.set_f32(START, 0.0).unwrap();
+    mem.set_f32(DURATION, 4.0).unwrap();
+    assert!(draw_side(&mut mem, rect));
+    assert_eq!(mem.u8(STARTED).unwrap(), 0);
+    mem.set_f32(START, -4.0).unwrap();
+    assert!(!draw_side(&mut mem, rect));
+    assert!(!active(&mem).unwrap());
+}

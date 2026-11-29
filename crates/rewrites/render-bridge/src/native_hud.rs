@@ -353,13 +353,14 @@ fn left_open() {
 /// pushed, `stack` above it) of a claimed entry: the run's pass placed at
 /// its first, then the draw left out, resuming after the call as a
 /// host-drawn widget does.
-pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut runtime::Guest, stack: u32) -> Option<TransferAbi> {
+pub(crate) fn menu_item(c: &mut hooks::Call<'_>, mem: &mut runtime::Guest, stack: u32, loading_model: bool) -> Option<TransferAbi> {
     use guest_layout::points::ui_render::ITEM_CONTINUATION;
     use ui_overlay::Item;
     let (frame, ordinal) = (c.cpu.ebp, c.cpu.ebx);
     match ui_overlay::at_item(frame, ordinal) {
-        Item::Game => return None,
-        Item::Skip => {}
+        Item::Game if !loading_model => return None,
+        Item::Game | Item::Skip => {}
+        Item::Place(run) if loading_model => ui_overlay::placed(frame, run, true),
         Item::Place(run) => {
             let part = {
                 let _extract = timeline::native::Timer::start(Stage::Ui, Metric::ExtractNs);
