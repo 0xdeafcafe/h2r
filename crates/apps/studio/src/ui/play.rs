@@ -70,10 +70,6 @@ impl PlayUi {
         }
     }
 
-    pub(super) fn step(&mut self) {
-        self.play.request(Request::Step(self.step_ticks as u64));
-    }
-
     /// Pair immediately when there is a single offer. With several games
     /// the popover lets the user choose.
     fn pair_offer(&mut self, offer: Option<play::pair::Notice>) -> bool {
