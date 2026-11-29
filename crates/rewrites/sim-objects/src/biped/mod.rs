@@ -1,0 +1,330 @@
+//! The biped update's typed systems (docs/engine/sim-world-design.md,
+//! slice K3), each `async` over [`BipedHost`]. The host reads and writes the
+//! guest's memory (a biped's body is read in place, byte for byte as retail
+//! does) and answers the guest functions a system still needs; the live
+//! host is `sim_bridge::sim_biped`.
+
+use guest_layout::points;
+
+pub mod actions;
+pub mod look;
+pub mod post;
+pub mod state;
+
+/// The "no object" handle.
+pub const NONE: u32 = u32::MAX;
+
+/// What the biped systems need of the guest: its memory and the guest
+/// functions they call.
+#[allow(async_fn_in_trait)]
+pub trait BipedHost {
+    fn read8(&self, addr: u32) -> u8;
+    fn read16(&self, addr: u32) -> u16;
+    fn read32(&self, addr: u32) -> u32;
+    fn write8(&mut self, addr: u32, v: u8);
+    fn write16(&mut self, addr: u32, v: u16);
+    fn write32(&mut self, addr: u32, v: u32);
+
+    /// The body of `object` in guest memory
+    /// (`[[objects] + 0x44] + (object & ffff) * 12 + 8`).
+    fn body(&self, object: u32) -> u32 {
+        let array = self.read32(points::OBJECTS.base);
+        let data = self.read32(array.wrapping_add(0x44));
+        self.read32(data.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(8))
+    }
+
+    /// A tag's data (`[[tags] + (datum & ffff) * 16 + 8]`).
+    fn tag_data(&self, datum: u32) -> u32 {
+        let tags = self.read32(points::TAG_ENTRIES.base);
+        self.read32(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
+    }
+
+    /// An action callback of the action table (`e6830`): `ecx` the object,
+    /// `(object, index)` on the stack; its `al`.
+    async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool;
+
+    /// `e6900`: `eax` the object, `edi` an eight-word request.
+    async fn request_action(&mut self, object: u32, request: [u32; 8]);
+    /// `e5930`: `eax` the object.
+    async fn timer_begin(&mut self, object: u32);
+    /// `10f430`: `eax` 2, stack: the object, the four names last first,
+    /// 0, 0.
+    async fn timer_notice(&mut self, object: u32, names: [u32; 4]);
+    /// `bfa40`: `eax` the object, stack: 0.
+    async fn timer_unwake(&mut self, object: u32);
+    /// `1faf30`: `eax` a block of the body.
+    async fn timer_state_two(&mut self, block: u32);
+    /// `ba1d0`: `eax` the object, `ecx` a three-word out frame, stack: 0;
+    /// the frame.
+    async fn root_velocity(&mut self, object: u32) -> [u32; 3];
+    /// `e4d90`: `edx` 2, stack: the object, a kind, a float.
+    async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32);
+
+    /// `10f820`: `eax` the object; whether the look is held.
+    async fn look_blocked(&mut self, object: u32) -> bool;
+    /// `SIM_MARKER_TRANSFORMS`: `eax` the body, `ebx` a buffer whose words
+    /// `+60..+6c` are `position` before and after, `ecx` 0, `esi` the node
+    /// matrices, stack: the object, the marker name, 1; whether `ax` found
+    /// it, and the position the buffer holds.
+    async fn look_marker(&mut self, object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]);
+    /// `cba50` (`UNIT_CLAMP_DIRECTION`): `eax` the object, stack: `&aim`
+    /// (three words, clamped in place), 0.
+    async fn look_clamp(&mut self, object: u32, aim: [u32; 3]) -> [u32; 3];
+    /// `de080`: `esi` the body's `+7c`, `edx` `&aim`, `ecx` and `edi` two
+    /// three-word frames it fills; the first two words of each.
+    async fn look_basis(&mut self, node: u32, aim: [u32; 3]) -> ([u32; 2], [u32; 2]);
+
+    /// `25aad0`: `eax` the actor, `edx` the actors' data, `ecx` `&rate`,
+    /// stack: `&rate`; the rate (a float) it left there.
+    async fn crouch_rate(&mut self, actor: u32, actors: u32, rate: u32) -> u32;
+    /// `e4770`: `edi` the object, `esi` its body, stack: the object; `al`.
+    async fn jump(&mut self, object: u32, body: u32) -> bool;
+    /// `badc0`: `eax` the contact, stack: none (-1); the whole `eax`.
+    async fn contact_accepts(&mut self, contact: u32) -> u32;
+    /// `1c9c00`: `eax` the contact.
+    async fn contact_notice(&mut self, contact: u32);
+    /// `1fb6f0`: stack: the object; `al`.
+    async fn contact_target(&mut self, object: u32) -> bool;
+
+    /// `bytes` of the guest's stack below the update's own frame, kept until
+    /// the entry returns as retail's locals are, and the address of its
+    /// first byte. Callees' frames lie below every block taken so far.
+    fn frame(&mut self, bytes: u32) -> u32;
+    /// `baf80`: `ecx` the object; `eax` its root.
+    async fn root(&mut self, object: u32) -> u32;
+    /// `1ec500`: `edi` and `esi` the object; `al`.
+    async fn ai_hook(&mut self, object: u32) -> bool;
+    /// The damage packet (`0x88` bytes): its half-word `+7c` set to `ffff`,
+    /// `d6660` (`edx` the packet, stack: the effect), the packet's word `+4`
+    /// or'd with 4 and its byte `+84` set to 1, `d66d0` (stack: the object,
+    /// `&packet + 8`) and `d7b80` (stack: `&packet`, the object, -1, -1, -1,
+    /// 0).
+    async fn damage_packet(&mut self, object: u32, effect: u32);
+    /// `ba1d0`: `eax` the object, `ecx` `out` (three words it fills), stack:
+    /// 0.
+    async fn velocity_at(&mut self, object: u32, out: u32);
+    /// `b7740`: `eax` the object, `ecx` `linear` (three words), `edi` 0,
+    /// stack: 0.
+    async fn set_velocity(&mut self, object: u32, linear: u32);
+    /// `1c4b00`: `eax` the object, `ebx` `velocity` (three words, which it
+    /// may change), stack: 0, 1.
+    async fn clamp_velocity(&mut self, object: u32, velocity: u32);
+    /// `b9b90`: `edx` 0, stack: the object.
+    async fn settle(&mut self, object: u32);
+    /// `b7360`: `eax` the object.
+    async fn wake(&mut self, object: u32);
+    /// `bba20`: `eax` the object.
+    async fn wake_for_post(&mut self, object: u32);
+    /// `1d1c10`: `esi` the physics component, `edi` the object; `al`.
+    async fn component_update(&mut self, component: u32, object: u32) -> bool;
+    /// `b9dd0`: `eax` the object, `esi` `out` (three words it fills).
+    async fn world_position(&mut self, object: u32, out: u32);
+    /// `1e5a60`: `eax` the physics record, `ecx` `out` (a 16-byte block it
+    /// fills: a flags byte at `+4`, a contact index at `+8`, an object at
+    /// `+c`), `ebx` `state` (the address of body `+3dc`).
+    async fn physics_step(&mut self, record: u32, out: u32, state: u32);
+    /// `1efb40` (`esi` a 32-byte buffer, `edi` `key`, stack: the object;
+    /// `al`) and, when it answered, `1efd80` (stack: the buffer, `key`; the
+    /// shape in `eax`).
+    async fn contact_shape(&mut self, object: u32, key: u32) -> Option<u32>;
+    /// `1cfdf0`: `edx` and `esi` the physics component, `xmm2` `speed` (a
+    /// float's bits); `al`.
+    async fn landing_gate(&mut self, component: u32, speed: u32) -> bool;
+    /// `1201a0`: `esi` `vector` (three words, changed in place), `ecx`
+    /// `basis`.
+    async fn contact_orient(&mut self, vector: u32, basis: u32);
+    /// `1e20b0`: `eax` the actor; a float's bits in `xmm0`.
+    async fn actor_speed(&mut self, actor: u32) -> u32;
+    /// `1697c0`: stack: `flags`, `start`, `delta` (each three words), -1,
+    /// -1, `out` (the record it fills, its hit point at `+8`); `al`.
+    async fn collision_query(&mut self, flags: u32, start: u32, delta: u32, out: u32) -> bool;
+    /// `114b60`: `eax` -1, `edx` `e`, stack: the object, `d`, 0.
+    async fn stuck_report(&mut self, object: u32);
+    /// `ba160`: `eax` the object, stack: `out` (a 16-byte block it fills,
+    /// the velocity at `+4`).
+    async fn input_velocity(&mut self, object: u32, out: u32);
+    /// `1e68a0`: `eax` the physics record, `ecx` `state` (the address of
+    /// body `+3dc`), `bl` `supported`, stack: `args`, first first.
+    async fn physics_prepare(&mut self, record: u32, state: u32, supported: bool, args: [u32; 10]);
+    /// `1d0870`: `eax` a rigid-body index (-1 for none), `edi` `out` (three
+    /// words it fills).
+    async fn body_velocity(&mut self, index: u32, out: u32);
+}
+
+#[cfg(test)]
+pub(crate) mod fake {
+    //! A host over a byte map whose callouts are scripted.
+
+    use super::BipedHost;
+    use std::collections::HashMap;
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    #[derive(Default)]
+    pub(crate) struct Fake {
+        pub(crate) mem: HashMap<u32, u8>,
+        pub(crate) body: u32,
+        pub(crate) answers: HashMap<u32, bool>,
+        pub(crate) calls: Vec<(u32, u32, u32)>,
+        /// The other callouts, as `name(args)`.
+        pub(crate) log: Vec<String>,
+        /// What `root_velocity` answers.
+        pub(crate) velocity: [u32; 3],
+        /// The bytes of `frame` taken.
+        pub(crate) frames: u32,
+    }
+
+    impl Fake {
+        pub(crate) fn put(&mut self, at: u32, v: u32) {
+            self.write32(at, v);
+        }
+    }
+
+    impl BipedHost for Fake {
+        fn read8(&self, a: u32) -> u8 {
+            *self.mem.get(&a).unwrap_or(&0)
+        }
+        fn read16(&self, a: u32) -> u16 {
+            u16::from_le_bytes([self.read8(a), self.read8(a + 1)])
+        }
+        fn read32(&self, a: u32) -> u32 {
+            u32::from_le_bytes([self.read8(a), self.read8(a + 1), self.read8(a + 2), self.read8(a + 3)])
+        }
+        fn write8(&mut self, a: u32, v: u8) {
+            self.mem.insert(a, v);
+        }
+        fn write16(&mut self, a: u32, v: u16) {
+            for (i, b) in v.to_le_bytes().into_iter().enumerate() {
+                self.mem.insert(a + i as u32, b);
+            }
+        }
+        fn write32(&mut self, a: u32, v: u32) {
+            for (i, b) in v.to_le_bytes().into_iter().enumerate() {
+                self.mem.insert(a + i as u32, b);
+            }
+        }
+        fn body(&self, _: u32) -> u32 {
+            self.body
+        }
+        async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool {
+            self.calls.push((callback, object, index));
+            self.answers[&index]
+        }
+        async fn request_action(&mut self, object: u32, request: [u32; 8]) {
+            self.log.push(format!("request_action({object:#x}, {request:x?})"));
+        }
+        async fn timer_begin(&mut self, object: u32) {
+            self.log.push(format!("timer_begin({object:#x})"));
+        }
+        async fn timer_notice(&mut self, object: u32, names: [u32; 4]) {
+            self.log.push(format!("timer_notice({object:#x}, {names:x?})"));
+        }
+        async fn timer_unwake(&mut self, object: u32) {
+            self.log.push(format!("timer_unwake({object:#x})"));
+        }
+        async fn timer_state_two(&mut self, block: u32) {
+            self.log.push(format!("timer_state_two({block:#x})"));
+        }
+        async fn root_velocity(&mut self, object: u32) -> [u32; 3] {
+            self.log.push(format!("root_velocity({object:#x})"));
+            self.velocity
+        }
+        async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
+            self.log.push(format!("fall_impact({object:#x}, {kind}, {weight:#x})"));
+        }
+        async fn look_blocked(&mut self, _: u32) -> bool {
+            false
+        }
+        async fn look_marker(&mut self, _: u32, _: u32, _: u32, _: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
+            (true, position)
+        }
+        async fn look_clamp(&mut self, _: u32, aim: [u32; 3]) -> [u32; 3] {
+            aim
+        }
+        async fn look_basis(&mut self, _: u32, _: [u32; 3]) -> ([u32; 2], [u32; 2]) {
+            ([0; 2], [0; 2])
+        }
+        async fn crouch_rate(&mut self, _: u32, _: u32, rate: u32) -> u32 {
+            rate
+        }
+        async fn jump(&mut self, _: u32, _: u32) -> bool {
+            false
+        }
+        async fn contact_accepts(&mut self, _: u32) -> u32 {
+            0
+        }
+        async fn contact_notice(&mut self, _: u32) {}
+        async fn contact_target(&mut self, _: u32) -> bool {
+            false
+        }
+        fn frame(&mut self, bytes: u32) -> u32 {
+            let at = 0x7000_0000 + self.frames;
+            self.frames += bytes.next_multiple_of(16);
+            at
+        }
+        async fn root(&mut self, object: u32) -> u32 {
+            object
+        }
+        async fn ai_hook(&mut self, _: u32) -> bool {
+            false
+        }
+        async fn damage_packet(&mut self, object: u32, effect: u32) {
+            self.log.push(format!("damage_packet({object:#x}, {effect:#x})"));
+        }
+        async fn velocity_at(&mut self, _: u32, out: u32) {
+            for (i, w) in self.velocity.into_iter().enumerate() {
+                self.write32(out + 4 * i as u32, w);
+            }
+        }
+        async fn set_velocity(&mut self, object: u32, _: u32) {
+            self.log.push(format!("set_velocity({object:#x})"));
+        }
+        async fn clamp_velocity(&mut self, object: u32, _: u32) {
+            self.log.push(format!("clamp_velocity({object:#x})"));
+        }
+        async fn settle(&mut self, object: u32) {
+            self.log.push(format!("settle({object:#x})"));
+        }
+        async fn wake(&mut self, object: u32) {
+            self.log.push(format!("wake({object:#x})"));
+        }
+        async fn wake_for_post(&mut self, object: u32) {
+            self.log.push(format!("wake_for_post({object:#x})"));
+        }
+        async fn component_update(&mut self, _: u32, _: u32) -> bool {
+            false
+        }
+        async fn world_position(&mut self, _: u32, _: u32) {}
+        async fn physics_step(&mut self, _: u32, _: u32, _: u32) {}
+        async fn contact_shape(&mut self, _: u32, _: u32) -> Option<u32> {
+            None
+        }
+        async fn landing_gate(&mut self, _: u32, _: u32) -> bool {
+            false
+        }
+        async fn contact_orient(&mut self, _: u32, _: u32) {}
+        async fn actor_speed(&mut self, _: u32) -> u32 {
+            0
+        }
+        async fn collision_query(&mut self, _: u32, _: u32, _: u32, _: u32) -> bool {
+            false
+        }
+        async fn stuck_report(&mut self, object: u32) {
+            self.log.push(format!("stuck_report({object:#x})"));
+        }
+        async fn input_velocity(&mut self, _: u32, _: u32) {}
+        async fn physics_prepare(&mut self, _: u32, _: u32, _: bool, _: [u32; 10]) {}
+        async fn body_velocity(&mut self, _: u32, _: u32) {}
+    }
+
+    /// Runs a future whose host never waits.
+    pub(crate) fn block_on<F: Future>(f: F) -> F::Output {
+        let mut f = pin!(f);
+        let mut cx = Context::from_waker(Waker::noop());
+        match f.as_mut().poll(&mut cx) {
+            Poll::Ready(v) => v,
+            Poll::Pending => panic!("a scripted host answers every callout at once"),
+        }
+    }
+}

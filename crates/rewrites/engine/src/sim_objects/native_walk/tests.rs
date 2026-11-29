@@ -26,19 +26,9 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
     assert!(TYPES.iter().enumerate().all(|(i, a)| TYPES[i + 1..].iter().all(|b| b.base != a.base)), "listed once");
     assert!(POINTS.iter().any(|p| p.base == points::OBJECTS_FINALIZE.base));
     for point in [
-        &points::UNIT_UPDATE,
         &points::BIPED_UPDATE,
-        &points::BIPED_POST_UPDATE,
-        &points::WEAPON_UPDATE,
-        &points::ITEM_UPDATE,
-        &points::VEHICLE_UPDATE,
         &points::PROJECTILE_UPDATE,
-        &points::SCENERY_UPDATE,
-        &points::DEVICE_UPDATE,
-        &points::MACHINE_UPDATE,
         &points::CRATE_UPDATE,
-        &points::CREATURE_UPDATE,
-        &points::CREATURE_POST_UPDATE,
     ] {
         assert!(TYPES.iter().any(|t| t.base == point.base), "{}", point.name);
     }
@@ -49,25 +39,18 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::UNIT_UPDATE_CONTROL,
         &points::UNIT_UPDATE_STATE,
         &points::UNIT_IDLE_TEST,
-        &points::UNIT_MOVEMENT,
         &points::UNIT_CLAMP_DIRECTION,
         &points::UNIT_AIM_UPDATE,
-        &points::UNIT_POWERED_SEATS,
-        &points::UNIT_CONTROL_REFRESH,
-        &points::UNIT_TIMERS,
-        &points::UNIT_DIALOGUE_UPDATE,
-        &points::UNIT_TEAM_UPDATE,
         &points::UNIT_SEATS_BEGIN,
         &points::UNIT_SEATS_NEXT,
-        &points::UNIT_CAMO_UPDATE,
-        &points::UNIT_LIGHT_UPDATE,
-        &points::UNIT_ANIMATION_STATE,
     ] {
         assert!(TABLE.owns(point.base), "{} is in the unit tree", point.name);
     }
     // The bodies of the other types and the shell stay the guest's.
     for other in [
+        &points::MACHINE_UPDATE,
         &points::MACHINE_SLOT_48,
+        &points::OBJECT_EARLY_MOVER_RECORD,
         &points::OBJECT_DAMAGE_UPDATE,
         &points::OBJECT_FUNCTION_VALUE,
         &points::UNIT_FUNCTION_IMPORT,
@@ -76,6 +59,8 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::OBJECT_WORLD_BASIS,
         &points::OBJECT_ROOT_VELOCITY,
         &points::LIGHTS_UPDATE,
+        &points::SCENERY_UPDATE,
+        &points::DEVICE_UPDATE,
     ] {
         assert!(!TABLE.owns(other.base), "{} is the guest's", other.name);
     }
@@ -95,8 +80,7 @@ fn without_the_aim_update_the_table_is_the_same_but_c7840() {
     assert_eq!(WITHOUT_AIM.bodies().len(), TABLE.bodies().len() - 1);
     for body in TABLE.bodies().iter().filter(|b| b.point.base != aim) {
         assert!(WITHOUT_AIM.owns(body.point.base), "{}", body.point.name);
-        // Every other body keeps its sites, `c60c0`'s after its call to
-        // `c7840` among them.
+        // Every other body keeps its sites.
         assert!(body.sites.iter().all(|&s| WITHOUT_AIM.resumes(s)), "{}", body.point.name);
     }
     for &site in TABLE.at(aim).unwrap().0.sites {
@@ -120,9 +104,9 @@ fn bd090_and_the_type_callbacks_need_the_float_environment_at_their_entries_and_
     assert!(TABLE.supports(&good) && !TABLE.supports(&ftz));
     for body in TABLE.bodies() {
         // `bd090`, the type callbacks and the walks' SSE callouts (the
-        // spatial visit, the early-mover record, `object_new`) use float
-        // state; every other walk body is float free.
-        let sse = [&points::OBJECT_SPATIAL_VISIT, &points::OBJECT_EARLY_MOVER_RECORD, &points::CREATURE_PROBE_OBJECT_NEW];
+        // spatial visit, `object_new`) use float state; every other walk
+        // body is float free.
+        let sse = [&points::OBJECT_SPATIAL_VISIT, &points::CREATURE_PROBE_OBJECT_NEW];
         let free = body.point.base != points::OBJECT_NODE_MATRICES.base
             && !TYPES.iter().any(|t| t.base == body.point.base)
             && !sse.iter().any(|p| p.base == body.point.base);
@@ -163,13 +147,13 @@ fn a_segment_and_a_refusal_are_counted_on_their_body() {
     assert_eq!(after.refused[0], before.refused[0] + 1);
     assert_eq!(after.segments, before.segments);
     assert_eq!(Refusal::ALL.map(Refusal::name), ["float_env"]);
-    // And one at a weapon update's site on fdfb0, not on the dispatcher
+    // And one at a scenery update's site on 10a2f0, not on the dispatcher
     // that called it.
-    let weapon = points::WEAPON_UPDATE.base;
-    let site = TABLE.at(weapon).unwrap().0.sites[3];
-    let (before, dispatcher) = (of(weapon), of(points::OBJECT_TYPE_UPDATE.base));
+    let scenery = points::SCENERY_UPDATE.base;
+    let site = TABLE.at(scenery).unwrap().0.sites[1];
+    let (before, dispatcher) = (of(scenery), of(points::OBJECT_TYPE_UPDATE.base));
     refused(site, Refusal::FloatEnv);
-    assert_eq!(of(weapon).refused[0], before.refused[0] + 1);
+    assert_eq!(of(scenery).refused[0], before.refused[0] + 1);
     assert_eq!(of(points::OBJECT_TYPE_UPDATE.base), dispatcher);
     // Outside the table: nothing.
     refused(0x1234, Refusal::FloatEnv);

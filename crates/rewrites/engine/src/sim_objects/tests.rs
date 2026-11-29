@@ -157,8 +157,8 @@ fn pool(g: &mut Guest, slots: &[(u16, u16, u8, u8)]) {
     g.set_u32(ARRAY + 0x38, high).unwrap();
 }
 
-/// The walks' callouts (`callouts`, `mover_record`, `object_new`).
-const CALLOUTS: [u32; 10] = [0xa9570, 0x108a90, 0xfd910, 0xb8540, 0xb83b0, 0xb8460, 0xbf380, 0xbb050, 0x109660, 0xb7b40];
+/// The walks' callouts (`callouts`, `object_new`).
+const CALLOUTS: [u32; 9] = [0xa9570, 0x108a90, 0xfd910, 0xb8540, 0xb83b0, 0xb8460, 0xbf380, 0xbb050, 0xb7b40];
 
 /// [`TABLE`] without the walks' callouts: finalize's own segments, each
 /// callout a true one.

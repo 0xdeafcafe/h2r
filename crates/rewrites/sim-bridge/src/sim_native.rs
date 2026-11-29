@@ -642,9 +642,9 @@ mod tests {
             assert_eq!(hook.label, ANIM, "{}", point.name);
             assert_eq!(hook.continuation_sites().0, sites);
         }
-        // The movement that calls the aim update is an object body.
+        // The movement that calls the aim update is the typed unit entry.
         let movement = plan.chains[&points::UNIT_MOVEMENT.base].implement.as_ref().unwrap();
-        assert_eq!(movement.label, crate::sim_objects::OBJECTS);
+        assert_eq!(movement.label, crate::sim_units::LABEL);
         // The first-person pose has no subsystem body: its port installs.
         let pose = plan.chains[&points::FIRST_PERSON_POSE_UPDATE.base].implement.as_ref().unwrap();
         assert_eq!(pose.label, "sim.port.first_person_pose");

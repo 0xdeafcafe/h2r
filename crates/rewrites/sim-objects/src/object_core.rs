@@ -30,6 +30,10 @@ guest_layout::record! {
         /// The object this one is attached to; its transform is then
         /// parent-relative.
         parent @ 0x14: Datum,
+        /// The node of the parent this object rides, signed.
+        parent_node @ 0x18: i8,
+        /// The byte after the first flag byte: bit 3 (`c58f0`).
+        gate_flags @ 0x19: u8,
         /// The scenario placement index, -1 for objects it did not place.
         placement_index @ 0x1a: i16,
         /// The 8-byte structure BSP location record.

@@ -17,7 +17,6 @@ const TAGS: u32 = 0x0060_4000;
 const DEF: u32 = 0x0060_5000;
 const TIME: u32 = 0x0060_6000;
 const VECTOR: u32 = 0x0060_7000;
-const SEATS: u32 = 0x0060_8000;
 const UNIT: u32 = 0x8001_0001;
 /// The registers every body must hand back.
 const SAVED: (u32, u32, u32, u32) = (0x1111, 0x2222, 0x3333, 0x4444);
@@ -87,86 +86,6 @@ fn saved(cpu: &CpuAbi) -> (u32, u32, u32, u32) {
     (cpu.ebx, cpu.ebp, cpu.esi, cpu.edi)
 }
 
-// ---------------------------------------------------------------- c5eb0, ce0c0
-
-#[test]
-fn seats_return_zero_at_once_for_a_definition_without_them() {
-    let (mut cpu, mut g) = world();
-    g.set_u32(DEF + 0xbc, 1 << 11).unwrap();
-    g.set_u32(STACK - 4, CALLER).unwrap();
-    cpu.esp = STACK - 4;
-    cpu.eax = UNIT;
-    cpu.ecx = 0xccdd_eeff;
-    let out = drive(&mut cpu, &mut g, &TABLE, points::UNIT_POWERED_SEATS.base).unwrap();
-    assert_eq!(out, TransferAbi::ret(CALLER));
-    assert_eq!(cpu.eax & 0xff, 0);
-    // The result byte is the saved `ecx`'s top byte.
-    assert_eq!(cpu.ecx, 0x00dd_eeff);
-    assert_eq!(cpu.esp, STACK);
-    assert_eq!(saved(&cpu), SAVED);
-}
-
-#[test]
-fn seats_refresh_the_control_then_move_each_seat_by_a_tick() {
-    let (mut cpu, mut g) = world();
-    g.set_u32(STACK - 4, CALLER).unwrap();
-    cpu.esp = STACK - 4;
-    cpu.eax = UNIT;
-    cpu.ecx = 0xccdd_eeff;
-    // Bits 25 and 26 cleared by the refresh; bit 28 picks the reset blend.
-    g.set_u32(BODY + 0x134, 0x0600_0000 | 1 << 28).unwrap();
-    vec3(&mut g, BODY + 0x288, [4.0, 8.0, 6.0]);
-    vec3(&mut g, BODY + 0x294, [1.0, 1.0, 1.0]);
-    g.set_u32(super::seats::BLEND.0, f(0.9)).unwrap();
-    g.set_u32(super::seats::BLEND.1, f(0.1)).unwrap();
-    g.set_u32(super::seats::BLEND_RESET.0, f(0.5)).unwrap();
-    g.set_u32(super::seats::BLEND_RESET.1, f(0.25)).unwrap();
-    // Two seats: a driver in the first, the second empty.
-    g.set_u32(DEF + 0x1b8, 2).unwrap();
-    g.set_u32(DEF + 0x1bc, SEATS).unwrap();
-    g.set_u32(SEATS, f(0.5)).unwrap();
-    g.set_u32(SEATS + 8, f(0.25)).unwrap();
-    g.set_u32(BODY + 0x248, 0x8005_0005).unwrap();
-    g.set_u32(BODY + 0x260, f(0.5)).unwrap();
-
-    let out = drive(&mut cpu, &mut g, &TABLE, points::UNIT_POWERED_SEATS.base).unwrap();
-    assert_eq!(out, TransferAbi::call(callee::D0C10, 0xc5eff));
-    assert_eq!((cpu.ebx, cpu.edi, cpu.esi, cpu.ebp), (UNIT, UNIT, BODY, DEF));
-    // ecx, ebp, esi, edi, ebx pushed; the return address.
-    assert_eq!(cpu.esp, STACK - 4 - 20 - 4);
-    let site = returned(&mut cpu, &g, 0);
-
-    // The refresh is fused: its first callout is the control frame.
-    let out = drive(&mut cpu, &mut g, &TABLE, site).unwrap();
-    assert_eq!(out, TransferAbi::call(callee::D1080, 0xce140));
-    assert_eq!(cpu.eax, UNIT);
-    let e = STACK - 4 - 20 - 4 - 0x6c - 8;
-    assert_eq!(cpu.esp, e - 8 - 4);
-    assert_eq!(g.u32(cpu.esp + 4).unwrap(), e + 0x40);
-    assert_eq!(g.u32(cpu.esp + 8).unwrap(), e + 0x2c);
-    assert_eq!(g.u32(BODY + 0x134).unwrap(), 1 << 28);
-    let site = returned(&mut cpu, &g, 8);
-    // No frame: the three changes are zero, and the reset blend runs.
-    cpu.eax = 0x0060_0000;
-
-    let out = drive(&mut cpu, &mut g, &TABLE, site).unwrap();
-    assert_eq!(out, TransferAbi::ret(CALLER));
-    assert_eq!(g.u32(BODY + 0x134).unwrap(), 0);
-    for o in [0x294, 0x298, 0x29c] {
-        assert_eq!(f32_at(&g, BODY + o), 0.0);
-    }
-    assert_eq!(f32_at(&g, BODY + 0x288), 2.0);
-    assert_eq!(f32_at(&g, BODY + 0x28c), 4.0);
-    assert_eq!(f32_at(&g, BODY + 0x290), 3.0);
-    // The driver's seat powers up by one tick over half a second; the
-    // empty one down by one tick over a quarter.
-    assert_eq!(f32_at(&g, BODY + 0x25c), 1.0f32 / (30.0f32 * 0.5));
-    assert_eq!(f32_at(&g, BODY + 0x260), 0.5f32 - 1.0f32 / (30.0f32 * 0.25));
-    assert_eq!(cpu.eax & 0xff, 1);
-    assert_eq!(cpu.ecx, 0x01dd_eeff);
-    assert_eq!(cpu.esp, STACK);
-    assert_eq!(saved(&cpu), SAVED);
-}
 
 // ---------------------------------------------------------------- c58f0
 

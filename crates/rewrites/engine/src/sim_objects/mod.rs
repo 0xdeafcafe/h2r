@@ -26,25 +26,18 @@ mod after_root;
 mod wake;
 // The walks' callouts: the delete, the tree passes, the collector, the
 // deferred fire, the replicated transform, the type new dispatch, the
-// spatial visit, the early-mover record and object_new.
+// spatial visit and object_new.
 mod callouts;
-mod mover_record;
 mod object_new;
 mod walks;
 pub mod functions;
 // Slice 11: the small type updates.
 pub(crate) mod alu;
 mod bloc;
-mod creature;
-mod device;
-mod item;
-mod machine;
 mod projectile;
 // Slice 11, the projectile step `f8eb0` (x87 and `xmm` lane).
 pub(crate) mod projectile_step;
-mod scenery;
 mod slot_pose;
-mod vehicle_channels;
 pub(crate) mod sse;
 // Slice 4: the post-update shell.
 mod bounds;
@@ -53,19 +46,15 @@ mod pose;
 mod post;
 mod transform;
 mod xform;
-// Slice 6a: the unit update's shell and movement.
+// Slice 6a: the unit's leaves.
 mod unit;
-// Slice 9: the weapon update.
-mod weapon;
-// Slice 10: the vehicle update.
-mod vehicle;
 // Slice 6b: the unit update's state children.
 mod unit_state;
 // Slice 6c: the rest of the unit update.
 mod unit_anim;
 mod unit_rest;
-// Slice 7a: the biped update; slice 7b its post-physics update
-// (`biped::post`).
+// Slice 7a: the biped update (its post-physics update is a typed entry:
+// `sim_bridge::sim_biped`).
 mod biped;
 // The walks, the per-object updates and the multiplayer types' callbacks
 // in Rust, always.
@@ -144,7 +133,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::OBJECT_FREE_TREE, sites: &callouts::FREE_TREE_SITES, run: callouts::free_tree },
     Body { point: &points::OBJECTS_COLLECT, sites: &callouts::COLLECT_SITES, run: callouts::collect },
     Body { point: &points::OBJECT_SPATIAL_VISIT, sites: &callouts::VISIT_SITES, run: callouts::spatial_visit },
-    Body { point: &points::OBJECT_EARLY_MOVER_RECORD, sites: &mover_record::RECORD_SITES, run: mover_record::record },
     Body { point: &points::CREATURE_PROBE_OBJECT_NEW, sites: &object_new::NEW_SITES, run: object_new::object_new },
     // The leaves `bd090` calls: the node matrix address, the animation and
     // attachment tests and the node-mask operations (`getters`).
@@ -179,15 +167,8 @@ pub const BODIES: &[Body] = &[
     // Slice 11: the small type updates (the descriptors' slots `+40`,
     // `+44` and `+48` for item, scenery, device, machine, crate, creature
     // and projectile).
-    Body { point: &points::ITEM_UPDATE, sites: &item::ITEM_SITES, run: item::item_update },
-    Body { point: &points::SCENERY_UPDATE, sites: &scenery::SCENERY_SITES, run: scenery::scenery_update },
-    Body { point: &points::DEVICE_UPDATE, sites: &device::DEVICE_SITES, run: device::device_update },
-    Body { point: &points::MACHINE_UPDATE, sites: &machine::MACHINE_SITES, run: machine::machine_update },
-    Body { point: &points::MACHINE_SLOT_48, sites: &[], run: machine::machine_slot_48 },
     Body { point: &points::PROJECTILE_UPDATE, sites: &projectile::PROJECTILE_SITES, run: projectile::projectile_update },
     Body { point: &points::CRATE_UPDATE, sites: &bloc::CRATE_SITES, run: bloc::crate_update },
-    Body { point: &points::CREATURE_UPDATE, sites: &creature::CREATURE_SITES, run: creature::creature_update },
-    Body { point: &points::CREATURE_POST_UPDATE, sites: &creature::CREATURE_POST_SITES, run: creature::creature_post_update },
     // Slice 11, the projectile step `f8eb0`: fused into `f8de0`'s call.
     Body { point: &points::PROJECTILE_STEP, sites: &projectile_step::STEP_SITES, run: projectile_step::projectile_step },
     // Slice 4: the post-update shell (`bc820`'s callees: the component
@@ -203,75 +184,31 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::OBJECT_WORLD_POSITION, sites: &[], run: transform::world_position },
     Body { point: &points::OBJECT_WORLD_BASIS, sites: &[], run: transform::world_basis },
     Body { point: &points::OBJECT_ROOT_VELOCITY, sites: &transform::VELOCITY_SITES, run: transform::root_velocity },
-    // Slice 6a: the unit update's shell (the `unit` descriptor's slot
-    // `+40`), its movement, the direction clamp, the idle test and the aim
-    // update (the port `sim_physics::unit_aim`, run as a body).
-    Body { point: &points::UNIT_UPDATE, sites: &unit::SHELL_SITES, run: unit::shell },
-    Body { point: &points::UNIT_MOVEMENT, sites: &unit::MOVEMENT_SITES, run: unit::movement },
+    // Slice 6a: the direction clamp (the biped's look calls it), the idle
+    // test and the aim update (the port `sim_physics::unit_aim`, run as a
+    // body). The shell and movement are typed (`sim_objects::unit_update`).
     Body { point: &points::UNIT_CLAMP_DIRECTION, sites: &unit::CLAMP_SITES, run: unit::clamp },
     Body { point: &points::UNIT_IDLE_TEST, sites: &unit::IDLE_SITES, run: unit::idle },
     Body { point: &points::UNIT_AIM_UPDATE, sites: unit::AIM_SITES, run: unit::aim },
-    // Slice 9: the weapon update (the `weap` descriptor's slot `+40`).
-    Body { point: &points::WEAPON_UPDATE, sites: &weapon::WEAPON_SITES, run: weapon::weapon_update },
-    // Slice 10: the vehicle update (the `vehi` descriptor's slot `+40`)
-    // and the two leaves it calls.
-    Body { point: &points::VEHICLE_UPDATE, sites: &vehicle::VEHICLE_SITES, run: vehicle::vehicle_update },
-    Body { point: &points::VEHICLE_UPDATE_GATE, sites: &[], run: vehicle::vehicle_update_gate },
-    Body { point: &points::VEHICLE_CONTACTS_RESET, sites: &[], run: vehicle::vehicle_contacts_reset },
-    // Slice 6b: the unit update's control, state and powered seats (its
-    // first, second and fourth calls) and the control refresh the seats
-    // call (`unit_state`).
+    // Slice 6b: the unit update's control and state calls (`unit_state`),
+    // kept as the differential's reference for the typed update.
     Body { point: &points::UNIT_UPDATE_CONTROL, sites: &unit_state::control::CONTROL_SITES, run: unit_state::control::control },
     Body { point: &points::UNIT_UPDATE_STATE, sites: &unit_state::state::STATE_SITES, run: unit_state::state::state },
-    Body { point: &points::UNIT_POWERED_SEATS, sites: &unit_state::seats::SEATS_SITES, run: unit_state::seats::seats },
-    Body { point: &points::UNIT_CONTROL_REFRESH, sites: &unit_state::seats::REFRESH_SITES, run: unit_state::seats::refresh },
-    // Slice 6c: the rest of the unit update (`c6b30`'s children after the
-    // state and movement: the timers, the dialogue update, the team with
-    // its seat iterator, active camouflage and the integrated light) and
-    // the unit animation state `111650`.
-    Body { point: &points::UNIT_TIMERS, sites: &unit_rest::TIMERS_SITES, run: unit_rest::timers },
-    Body { point: &points::UNIT_DIALOGUE_UPDATE, sites: &unit_rest::DIALOGUE_SITES, run: unit_rest::dialogue },
-    Body { point: &points::UNIT_TEAM_UPDATE, sites: &unit_rest::TEAM_SITES, run: unit_rest::team },
+    // Slice 6c: the team's seat iterator (`d0620`, `d0690`, which other
+    // callers use) and the unit animation state `111650`.
     Body { point: &points::UNIT_SEATS_BEGIN, sites: &[], run: unit_rest::seats_begin },
     Body { point: &points::UNIT_SEATS_NEXT, sites: &[], run: unit_rest::seats_next },
-    Body { point: &points::UNIT_CAMO_UPDATE, sites: &unit_rest::CAMO_SITES, run: unit_rest::camo },
-    Body { point: &points::UNIT_LIGHT_UPDATE, sites: &unit_rest::LIGHT_SITES, run: unit_rest::light },
     Body { point: &points::UNIT_ANIMATION_STATE, sites: &unit_anim::ANIM_SITES, run: unit_anim::anim },
     // Slice 7a: the biped update (the `bipd` descriptor's slot `+40`) and
     // the part of its tree that is ported (`biped`).
     Body { point: &points::BIPED_UPDATE, sites: &biped::UPDATE_SITES, run: biped::biped_update },
     Body { point: &points::OBJECT_CARRIER, sites: &[], run: biped::carrier },
-    Body { point: &points::BIPED_TIMER_UPDATE, sites: &biped::TIMER_SITES, run: biped::timer_update },
     Body { point: &points::GAME_SECONDS_TO_TICKS, sites: &[], run: biped::seconds_to_ticks },
-    Body { point: &points::UNIT_ACTIONS_UPDATE, sites: &biped::ACTIONS_SITES, run: biped::actions_update },
-    Body { point: &points::BIPED_ACTION, sites: &biped::ACTION_SITES, run: biped::action },
     Body { point: &points::BIPED_ANIMATION_KIND, sites: &[], run: biped::animation_kind },
     Body { point: &points::BIPED_AIRBORNE_TEST, sites: &[], run: biped::airborne_test },
-    Body { point: &points::BIPED_FALL_UPDATE, sites: &biped::FALL_SITES, run: biped::fall_update },
-    Body { point: &points::BIPED_ANIMATION_STATE_UPDATE, sites: &biped::STATE_SITES, run: biped::animation_state },
-    Body { point: &points::BIPED_LOOK_UPDATE, sites: &biped::LOOK_SITES, run: biped::look_update },
-    // Slice 7b: the biped post-physics update (the `bipd` descriptor's slot
-    // `+44`) and the part of its tree that is ported (`biped::post`).
-    Body { point: &points::BIPED_POST_UPDATE, sites: &biped::POST_SITES, run: biped::post_update },
-    Body { point: &points::BIPED_CROUCH_STEP, sites: &biped::CROUCH_STEP_SITES, run: biped::crouch_step },
-    Body { point: &points::BIPED_CROUCH_HEIGHT, sites: &biped::CROUCH_HEIGHT_SITES, run: biped::crouch_height },
-    Body { point: &points::BIPED_CROUCH_FORCED, sites: &[], run: biped::crouch_forced },
-    Body { point: &points::BIPED_GROUND_PROBE, sites: &biped::PROBE_SITES, run: biped::ground_probe },
-    Body { point: &points::BIPED_GROUND_FLAG, sites: &[], run: biped::ground_flag },
-    Body { point: &points::BIPED_JUMP_UPDATE, sites: &biped::JUMP_SITES, run: biped::jump_update },
-    Body { point: &points::BIPED_PHYSICS_INPUT, sites: &biped::INPUT_SITES, run: biped::physics_input },
-    Body { point: &points::BIPED_LANDING_UPDATE, sites: &[], run: biped::landing_update },
-    Body { point: &points::BIPED_CONTACT_UPDATE, sites: &biped::CONTACT_SITES, run: biped::contact_update },
     // The pose slot callees: `vehi` and `devi` slot `+6c` (`slot_pose`).
     Body { point: &points::VEHICLE_POSE, sites: &slot_pose::VEHICLE_SITES, run: slot_pose::vehicle_pose },
     Body { point: &points::DEVICE_POSE, sites: &slot_pose::DEVICE_SITES, run: slot_pose::device_pose },
-    // The vehicle pose's channels `f0760` and their callback `f06e0`.
-    Body { point: &points::VEHICLE_POSE_CHANNELS, sites: &vehicle_channels::SITES, run: vehicle_channels::channels },
-    Body {
-        point: &points::VEHICLE_POSE_CALLBACK,
-        sites: &vehicle_channels::CALLBACK_SITES,
-        run: vehicle_channels::channel_callback,
-    },
 ];
 
 /// The bodies [`drive`] runs and fuses, indexed by entry and site.
@@ -558,7 +495,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::after_root", after_root::GUEST_CALLS),
     ("engine::sim_objects::wake", wake::GUEST_CALLS),
     ("engine::sim_objects::callouts", callouts::GUEST_CALLS),
-    ("engine::sim_objects::mover_record", mover_record::GUEST_CALLS),
     ("engine::sim_objects::object_new", object_new::GUEST_CALLS),
     ("engine::sim_objects::walks", walks::GUEST_CALLS),
     ("engine::sim_objects::functions::base", functions::base::GUEST_CALLS),
@@ -569,33 +505,16 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::functions::vehicle", functions::vehicle::GUEST_CALLS),
     ("engine::sim_objects::functions::weapon", functions::weapon::GUEST_CALLS),
     ("engine::sim_objects::bloc", bloc::GUEST_CALLS),
-    ("engine::sim_objects::creature", creature::GUEST_CALLS),
-    ("engine::sim_objects::device", device::GUEST_CALLS),
-    ("engine::sim_objects::item", item::GUEST_CALLS),
-    ("engine::sim_objects::machine", machine::GUEST_CALLS),
     ("engine::sim_objects::projectile", projectile::GUEST_CALLS),
     ("engine::sim_objects::projectile_step", projectile_step::GUEST_CALLS),
-    ("engine::sim_objects::scenery", scenery::GUEST_CALLS),
     ("engine::sim_objects::slot_pose", slot_pose::GUEST_CALLS),
-    ("engine::sim_objects::vehicle_channels", vehicle_channels::GUEST_CALLS),
     ("engine::sim_objects::bounds", bounds::GUEST_CALLS),
     ("engine::sim_objects::post", post::GUEST_CALLS),
     ("engine::sim_objects::transform", transform::GUEST_CALLS),
     ("engine::sim_objects::unit", unit::GUEST_CALLS),
-    ("engine::sim_objects::weapon::barrels", weapon::barrels::GUEST_CALLS),
-    ("engine::sim_objects::weapon::state", weapon::state::GUEST_CALLS),
-    ("engine::sim_objects::weapon::triggers", weapon::triggers::GUEST_CALLS),
-    ("engine::sim_objects::vehicle", vehicle::GUEST_CALLS),
     ("engine::sim_objects::unit_state::control", unit_state::control::GUEST_CALLS),
-    ("engine::sim_objects::unit_state::seats", unit_state::seats::GUEST_CALLS),
     ("engine::sim_objects::unit_state::state", unit_state::state::GUEST_CALLS),
     ("engine::sim_objects::unit_anim", unit_anim::GUEST_CALLS),
     ("engine::sim_objects::unit_rest", unit_rest::GUEST_CALLS),
-    ("engine::sim_objects::biped::look", biped::look::GUEST_CALLS),
-    ("engine::sim_objects::biped::post::input", biped::post::input::GUEST_CALLS),
-    ("engine::sim_objects::biped::post::probe", biped::post::probe::GUEST_CALLS),
-    ("engine::sim_objects::biped::post::steps", biped::post::steps::GUEST_CALLS),
-    ("engine::sim_objects::biped::post", biped::post::GUEST_CALLS),
-    ("engine::sim_objects::biped::state", biped::state::GUEST_CALLS),
     ("engine::sim_objects::biped", biped::GUEST_CALLS),
 ];

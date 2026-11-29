@@ -93,7 +93,7 @@ base over it. Flags are reproduced at every transfer from the last
 instruction that sets them; where that is a shift by more than one, OF
 and AF are left undefined, as the IR does.
 
-**Item `10b4d0`.** The early-mover follow for items woken by a mover
+**Item `10b4d0`.** Typed Rust since slice K5: `sim_objects::item::update` over `ItemHost`, installed as a typed entry by `sim_bridge::sim_item` (the callee table is in the kernel's module doc; `item_update_typed` in `tests/sim_objects_differential.rs` runs it against the lifted original). The early-mover follow for items woken by a mover
 (body `+c1` bit 0), the fall and damping of body `+94..+9c`, the wake
 for post (`bba20`, fused), and the garbage timer at body `+12e`: when it
 reaches 0 outside network mode 4 the item deletes itself (`bc190`, an
@@ -121,10 +121,12 @@ result) and its cluster bit words. `115a40` is a leaf: exit `eax`,
 `1d24a0(component record, 1.0)`; unless body `+c1` bit 0, the tick
 count into body `+bc`.
 
-**Creature `118700`, `118b80`.** The AI calls stay callouts in retail
-order (`1e5bb0` with 21 arguments, `1e6360`, `1e5af0`, `1e6120`,
-`1e55d0`; after physics `1ec500`, `1e68a0`, `1e5a60`). `118700` keeps
-`fld`/`fistp` for the timer at body `+204` on the guest's x87 state.
+**Creature `118700`, `118b80`.** Typed entries
+(`sim_objects::creature`, `sim_bridge::sim_creature`). The AI calls stay
+guest callouts in retail order (`1e5bb0` with 21 arguments, `1e6360`,
+`1e5af0`, `1e6120`, `1e55d0`; after physics `1ec500`, `1e68a0`,
+`1e5a60`), over the retail frame the callees fill through pointers. The
+timer at body `+204` is refilled by a round-to-nearest `fistp`.
 
 **Projectile `f8de0`.** Asks the waking mover for its displacement
 (`109a00`, `ebx` = the velocity copy, which it rewrites), runs the step
@@ -133,8 +135,18 @@ order (`1e5bb0` with 21 arguments, `1e6360`, `1e5af0`, `1e6120`,
 (`sim_objects::projectile::update`, object-update.md "Typed guest
 callouts"); the register-level body is its test oracle.
 
-**Projectile step `f8eb0`** (`projectile_step.rs`). `1247` bytes, 39
-calls. The body is retail's basic blocks keyed by address, one
+**Projectile step `f8eb0`** (`projectile_step.rs`). Live it is typed:
+`sim_objects::projectile_step::step`, `async` over `StepHost`, on the
+object's `ObjectRecord` (`ObjectCore` and `ProjectilePart` accessors),
+with the live host in `sim_bridge::sim_projectile::step` (the registers
+each callee reads are its table) and the update calling it in its own
+entry. The x87 sequences run on the `x87` model under the control word
+`0x027f`; every other float is `f32` in retail's operand order. The
+register-level body described next is the kernel's test oracle
+(`sim_bridge::sim_projectile::step_tests`) and keeps `store_f32` for
+the effect update.
+
+`1247` bytes, 39 calls. The body is retail's basic blocks keyed by address, one
 statement per instruction, so every instruction that sets flags, an
 `xmm` register, MXCSR or the x87 state is reproduced and the lifted
 original can take over at any return site. Frame `sub esp, 118` and

@@ -12,7 +12,7 @@
 mod actors;
 mod players;
 mod table;
-pub use table::{TableObject, table_object, table_objects};
+pub use table::{TableObject, TableUnit, table_object, table_objects};
 pub use players::{
     AnimState, Channel, FirstPersonView, PlayerId, PlayerView, PlayersMem, PlayersState, anim, first_person,
     local_player, local_player_count, local_users, player_by_datum, players,

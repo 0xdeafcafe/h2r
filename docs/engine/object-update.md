@@ -42,7 +42,7 @@ The walk table installs with every body (`engine::sim_objects::native_walk::TABL
 | In Rust | The guest's |
 |---|---|
 | walks (`native_walk::POINTS`): the walks `b6f10`, `b7060` and finalize `b7150`, the per-object updates `bc470` and `bc820`, the node matrices `bd090`, the four type dispatchers, the wake leaves, the early-mover wake `109580`, the eight leaves `bd090` calls (below), the walks' callouts ("Walk callouts") | damage `d5de0`, change colours `be8e0`, the rest of the post-update shell (`bc5e0`, `bdef0`, `bef30`, `be1d0`), functions, lights; finalize's `fd910`, `b83b0` and `b8460` |
-| type callbacks (`native_walk::TYPES`): the unit update `c6b30` (slot `+40` of `unit`, which bipeds and vehicles inherit) with every body of slices 6a, 6b and 6c, the aim update `c7840` among them; the biped update `dd360` (slot `+40`) and post-physics update `dd990` (slot `+44`) with every body of slices 7a and 7b; the weapon update `fdfb0` (slot `+40`, slice 9); the item level `10b4d0` (slot `+40` of `item`, run first by weapons, equipment and garbage, which have no other slot); the vehicle update `efde0` with `f1320` and `f06c0` (slice 10); the projectile update `f8de0` with its step `f8eb0`, the scenery update `10a2f0`, the device update `106790` (slot `+40` of `devi`, run first by machines, controls and light fixtures; controls and light fixtures have no other slot), the machine update `1152e0`, the crate update `11bce0` and the creature update `118700` (slot `+40`) and post-physics update `118b80` (slot `+44`) (slice 11); the vehicle and device pose slots `f0f50` and `107000` (slot `+6c`, "Slot pose callees"), the after-root slots `112dc0` (`unit`) and `10a390` (`scen`) | the unit tree's own guest callees ([object-update-bodies-units.md](object-update-bodies-units.md)), the creature's AI calls, the machine's slot `+48` query `115a40` (no dispatcher calls it), the unit pose `112070`, the pose slots' own callees `f0760` and `1c6f60` |
+| type callbacks (`native_walk::TYPES`): the unit update `c6b30` (slot `+40` of `unit`, which bipeds and vehicles inherit) with every body of slices 6a, 6b and 6c, the aim update `c7840` among them; the biped update `dd360` (slot `+40`) and post-physics update `dd990` (slot `+44`) with every body of slices 7a and 7b; the weapon update `fdfb0` (slot `+40`, slice 9); the item level `10b4d0` (slot `+40` of `item`, run first by weapons, equipment and garbage, which have no other slot); the vehicle update `efde0` with `f1320` and `f06c0` (slice 10); the projectile update `f8de0` with its step `f8eb0`, the crate update `11bce0` and the creature update `118700` (slot `+40`) and post-physics update `118b80` (slot `+44`) (slice 11); the vehicle and device pose slots `f0f50` and `107000` (slot `+6c`, "Slot pose callees"), the after-root slots `112dc0` (`unit`) and `10a390` (`scen`) | the unit tree's own guest callees ([object-update-bodies-units.md](object-update-bodies-units.md)), the creature's AI calls, the machine's slot `+48` query `115a40` (no dispatcher calls it), the unit pose `112070`, the pose slots' own callees `f0760` and `1c6f60` |
 
 Units, bipeds and weapons first because a multiplayer game is mostly
 them: each player is a biped (a unit) with two weapons, and the dropped
@@ -61,8 +61,7 @@ level `106790` then `1152e0`; a control's and a light fixture's is the
 device level alone. Crates and creatures close the type table: every
 slot `+40` and `+44` callback is then Rust.
 
-- **The aim hand-off:** the animation subsystem implements `c7840`, so the installer takes `native_walk::WITHOUT_AIM` (the table without it, built from `TABLE`; `sim_bridge::sim_objects::walk_table`), as `sim_bridge::sim_objects::table` does for the full table. The movement `c60c0`'s call to `c7840` is then a callout, made in place, and its hook answers.
-
+- **The aim hand-off:** the animation subsystem implements `c7840`, so the installer takes `native_walk::WITHOUT_AIM` (the table without it, built from `TABLE`; `sim_bridge::sim_objects::walk_table`), as `sim_bridge::sim_objects::table` does for the full table.
 ```
 entry or site of a table body at pc
   float-free body (the walk bodies but bd090)  -> Rust, fused into each next table body
@@ -72,7 +71,7 @@ entry or site of a table body at pc
                                                  caller's Rust frame resumes at its site
 ```
 
-- **Answers:** the Rust runs every segment it is given. Nothing is predicted or compared; the disc differential harness is the proof, in `crates/rewrites/engine/tests/sim_objects_differential.rs`, at the default float environment and with flush to zero and denormals as zero: `walk_table_roots` (the five walk roots over the walk table, finalize over 24 cases with its deletion events counted) and `walk_table_types` (the roots `c6b30` over the slice 6a, 6b and 6c dressings, `c60c0` with and without `c7840`, `fdfb0`, `dd360`, `dd990`, `10b4d0`, `efde0`, `f8de0`, `f8eb0`, `10a2f0`, `cba50` and `111650` over their dressings, `106790` and `1152e0` over the slice 11 dressing and the device dressing (`dress_device`: power and position flags, groups, rates, delay, machine kind), `11bce0`, `118700` and `118b80` over the slice 11 dressing, and the two dispatchers over a biped, a vehicle, every type, and every type with its machines, controls and light fixtures device-dressed, with every body outside the table a callout); `walk_table_getters` and `node_matrix_getters` run each `bd090` leaf as a root over the dressed pool, against the lifted original's registers, flags and memory.
+- **Answers:** the Rust runs every segment it is given. Nothing is predicted or compared; the disc differential harness is the proof, in `crates/rewrites/engine/tests/sim_objects_differential.rs`, at the default float environment and with flush to zero and denormals as zero: `walk_table_roots` (the five walk roots over the walk table, finalize over 24 cases with its deletion events counted) and `walk_table_types` (the roots `c6b30` over the slice 6a, 6b and 6c dressings, `c60c0` with and without `c7840`, `fdfb0`, `dd360`, `dd990`, `10b4d0`, `efde0`, `f8de0`, `f8eb0`, `cba50` and `111650` over their dressings, `11bce0`, `118700` and `118b80` over the slice 11 dressing, and the two dispatchers over a biped, a vehicle, every type, and every type with its machines, controls and light fixtures device-dressed, with every body outside the table a callout); `walk_table_getters` and `node_matrix_getters` run each `bd090` leaf as a root over the dressed pool, against the lifted original's registers, flags and memory.
 - **Float-free bodies:** the walks (finalize too), the updates, the dispatchers, the wake leaves and the `bd090` leaves make no float instruction, so `Table::float_free` marks them and `Table::supports_at` lets them run whatever MXCSR and the x87 hold. `bd090` and the type callbacks check `engine::sim_objects::supported`.
 - **The `bd090` leaves** (`engine::sim_objects::getters`): `bd090` calls up to 15 guest functions per object. Eight are small leaves that call nothing and make no float instruction, so each is a table body and `bd090` and the guest's own callers reach it without a guest call. Each returns the registers, flags and memory retail does (`ebx` and `edi` that `bfed0` pushes and pops return unchanged); `bfed0` honours the direction flag as its `rep stosd` does.
 
@@ -164,6 +163,10 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 | Typed entry | Kernel (pure) | Live host (`sim-bridge`) | Replaces |
 |---|---|---|---|
 | `f8de0` `PROJECTILE_UPDATE` | `sim_objects::projectile::update` | `sim_projectile::ProjectileCalls` | `engine::sim_objects::projectile` |
+| `10a2f0` `SCENERY_UPDATE` | `sim_objects::scenery::update` | `sim_scenery::SceneryCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_scenery/tests.rs` runs the entry against the lifted body through `lifted_diff`) |
+| `106790` `DEVICE_UPDATE` | `sim_objects::device::update` | `sim_device::DeviceCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_device/tests.rs` runs the entry against the lifted body through `lifted_diff`) |
+| `1152e0` `MACHINE_UPDATE` | `sim_objects::machine::update` | `sim_machine::MachineCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_machine/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; its x87 sums (the cycling rate, the door's `fistp` word) run on the `x87` crate under control word `0x027f`, and the callouts that fill a block use retail's frame addresses under the entry's `ESP`. `115a40` (slot `+48`) is the lifted body's |
+| `109660` `OBJECT_EARLY_MOVER_RECORD` | `sim_objects::mover_record::update` | `sim_mover_record::MoverCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_mover_record/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; its record is stored before each callout and reloaded after, and the callees use retail's `0x58`-byte frame under the entry's `ESP` (the inverse's output at `+24`) |
 | `179730` `EFFECT_CULLED` | `sim_effects::bodies::culled` | `sim_effect_bodies::CullCalls` | row 15's host (`engine::effects_seam::host`) |
 | `1774f0` `EFFECT_DELETE` | `sim_effects::bodies::delete` | `sim_effect_bodies::DeleteCalls` | row 15's host (`engine::effects_seam::host`) |
 
@@ -285,15 +288,15 @@ How the body keeps the contract is in "Slice 8 body" below.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `10b4d0` | `ITEM_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `item`; weapons, equipment and garbage inherit it | segment |
-| `10a2f0` | `SCENERY_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `scen` | segment |
+| `10b4d0` | `ITEM_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `item`; weapons, equipment and garbage inherit it | typed entry |
+| `10a2f0` | `SCENERY_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `scen` | typed entry |
 | `106790` | `DEVICE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `devi`; machines, controls and light fixtures inherit it | segment |
-| `1152e0` | `MACHINE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `mach` | segment |
+| `1152e0` | `MACHINE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `mach` | typed entry |
 | `115a40` | `MACHINE_SLOT_48` | `(object: stack 0, bits: stack 1, out: stack 2) -> al`; `ret 0c`. Slot `+48` of `mach`; no dispatcher in slice 1 calls it | leaf |
 | `f8de0` | `PROJECTILE_UPDATE` | `(object: stack 0) -> al`, always 1; `ret 4`. Slot `+40` of `proj` | typed entry |
 | `11bce0` | `CRATE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `bloc` | segment |
-| `118700` | `CREATURE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `crea` | segment |
-| `118b80` | `CREATURE_POST_UPDATE` | `(object: stack 0)`; `ret 4`. Slot `+44` of `crea` | segment |
+| `118700` | `CREATURE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `crea` | typed entry |
+| `118b80` | `CREATURE_POST_UPDATE` | `(object: stack 0)`; `ret 4`. Slot `+44` of `crea` | typed entry |
 | `f8eb0` | `PROJECTILE_STEP` | `(object: stack 0, velocity: stack 1)`; `ret 8`. The projectile step; called by `f8de0` | segment |
 
 ### Slice 6a: unit shell and movement
@@ -310,7 +313,7 @@ How the body keeps the contract is in "Slice 8 body" below.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `fdfb0` | `WEAPON_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `weap`; the item update runs before it | segment |
+| `fdfb0` | `WEAPON_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `weap`; the item update runs before it | typed entry |
 
 How the body keeps the contract is in "Slice 9 body" below.
 
@@ -320,9 +323,9 @@ Later slices add one block each here, in the same shape.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `efde0` | `VEHICLE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `vehi`. A `1984`-byte frame made through the stack probe `320560` (`eax` = size) | segment |
-| `f1320` | `VEHICLE_UPDATE_GATE` | `(object: eax) -> al`; `ret` | leaf |
-| `f06c0` | `VEHICLE_CONTACTS_RESET` | `(buffer: eax)`; `ret` | leaf |
+| `efde0` | `VEHICLE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `vehi`. Retail's `1984`-byte frame is a `Scratch` below the entry's `ESP` | typed entry |
+| `f1320` | `VEHICLE_UPDATE_GATE` | `(object: eax) -> al`; `ret` | typed entry |
+| `f06c0` | `VEHICLE_CONTACTS_RESET` | `(buffer: eax)`; `ret` | typed entry |
 
 How the bodies keep the contract is in "Slice 10 body" below.
 
@@ -388,18 +391,18 @@ How the bodies keep the contract is in "Slice 7b bodies" below.
 
 ### Slot pose callees
 
-Slot `+6c`, called by the pose dispatcher `109050` as `(object, s0, s1, s2)`. Bodies in `sim_objects::slot_pose`, and the vehicle pose's channels in `sim_objects::vehicle_channels`.
+Slot `+6c`, called by the pose dispatcher `109050` as `(object, s0, s1, s2)`. Bodies in `sim_objects::slot_pose`; the vehicle pose's channels and callback are typed entries (`sim_objects::vehicle_pose` over `PoseHost` and `SampleHost`, installed by `sim_bridge::sim_vehicle::pose`).
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
 | `f0f50` | `VEHICLE_POSE` | `(object, s0, s1, s2: stack)`; `ret 10`. Slot `+6c` of `vehi`: frames `{s1, s2, s0}` and calls `f0760(object, f06e0, &frame)` (`ret c`), a body | segment |
 | `107000` | `DEVICE_POSE` | `(object, s0, s1, s2: stack)`; `ret 10`. Slot `+6c` of `devi`; machines, controls and light fixtures inherit it. With a model (definition `+38`), its graph (model `+4`) and an animation block (`+12a`), stores the graph's definition over `object` and calls `1c6f60(1.0, s0, s1, s2)` (`ebx` the channel, `ret 10`) for each live channel at body `+18c` and `+1ac` | segment |
-| `f0760` | `VEHICLE_POSE_CHANNELS` | `(object, callback, frame: stack)`; `ret c`. Reads the definition (frame `+14`), its model and graph definition (`ebx`; none returns) and the root velocity (`ba1d0` into frame `+18`); with an animation block (`+12a`) it initialises the record at frame `+4c` (`1c62f0`). When the block's animation `+68` differs from body `+400` and its `+74` and `+78` are set, it stores it at `+400` and finds six named channels (`1cb9d0`) into `+404`..`+418` and three indexed ones (`1cc1a0`) into `+41c`..`+424`. Each named channel whose word is not none binds (`1c6470`, `ret 14`) and calls `callback(object, graph, &record, weight, 0, 1.0, frame)` (`ret 1c`); the weights are body `+35c`, the root velocity projected on the basis `+70`..`+84` over definition `+1f4`, the speed `+354` and the forward speed over `+1f4` or `+1f8` clamped to 0..1, and `+360`, `+364` over `+20c`. The graph's channel list (`1dceb0`) and the three entries at body `+288` (word `+196`, weight `+0`, animation `+194`) bind and call back the same way | segments, SSE |
-| `f06e0` | `VEHICLE_POSE_CALLBACK` | `(object, graph, record, weight, a, scale, frame: stack)`; `ret 1c`. With record word `+6` not none, the animation `1daea0(record +4)`; its byte `+12` (or `[0x12]` when none) picks `1c7100(weight, a, scale, frame[2], frame[0], frame[1])` (`ret 18`) or, for `ff`, `1c7200` (`ebx` the record, `edx` `frame[2]`; `ret 10`) | segments |
+| `f0760` | `VEHICLE_POSE_CHANNELS` | `(object, callback, frame: stack)`; `ret c`. Reads the definition (frame `+14`), its model and graph definition (`ebx`; none returns) and the root velocity (`ba1d0` into frame `+18`); with an animation block (`+12a`) it initialises the record at frame `+4c` (`1c62f0`). When the block's animation `+68` differs from body `+400` and its `+74` and `+78` are set, it stores it at `+400` and finds six named channels (`1cb9d0`) into `+404`..`+418` and three indexed ones (`1cc1a0`) into `+41c`..`+424`. Each named channel whose word is not none binds (`1c6470`, `ret 14`) and calls `callback(object, graph, &record, weight, 0, 1.0, frame)` (`ret 1c`); the weights are body `+35c`, the root velocity projected on the basis `+70`..`+84` over definition `+1f4`, the speed `+354` and the forward speed over `+1f4` or `+1f8` clamped to 0..1, and `+360`, `+364` over `+20c`. The graph's channel list (`1dceb0`) and the three entries at body `+288` (word `+196`, weight `+0`, animation `+194`) bind and call back the same way | typed entry |
+| `f06e0` | `VEHICLE_POSE_CALLBACK` | `(object, graph, record, weight, a, scale, frame: stack)`; `ret 1c`. With record word `+6` not none, the animation `1daea0(record +4)`; its byte `+12` (or `[0x12]` when none) picks `1c7100(weight, a, scale, frame[2], frame[0], frame[1])` (`ret 18`) or, for `ff`, `1c7200` (`ebx` the record, `edx` `frame[2]`; `ret 10`) | typed entry |
 
 ### Walk callouts
 
-The callouts the walks, the per-object updates and the type callbacks make that are bodies of their own, in the walk table (`native_walk::POINTS`). Bodies in `sim_objects::callouts`, `sim_objects::mover_record` (`109660`) and `sim_objects::object_new` (`b7b40`). Calls between them fuse: `b83b0` calls `b8540` and itself, `b8460` itself, `b7b40` calls `108a90` and `b8540`. Every other callee is a guest call, but the two table writers below. `bb050`, `109660` and `b7b40` use SSE, so they are not `FLOAT_FREE`.
+The callouts the walks, the per-object updates and the type callbacks make that are bodies of their own, in the walk table (`native_walk::POINTS`). Bodies in `sim_objects::callouts` and `sim_objects::object_new` (`b7b40`); `109660` is a typed entry ("Typed guest callouts"). Calls between them fuse: `b83b0` calls `b8540` and itself, `b8460` itself, `b7b40` calls `108a90` and `b8540`. Every other callee is a guest call, but the two table writers below. `bb050` and `b7b40` use SSE, so they are not `FLOAT_FREE`.
 
 | Entry | Point | ABI | What it does |
 |---|---|---|---|
@@ -411,10 +414,10 @@ The callouts the walks, the per-object updates and the type callbacks make that 
 | `b8460` | `OBJECT_FREE_TREE` | `(object: stack 0, top: stack 1)`; `ret 8` | With `top`: `b9890` when attached, `b7300`, `b87b0` when in the world. Then `d4a60`, `bee60`, `b8460(child, 0)` per child, `146bf0` around `1c37f0` and `278f00` when `+c0` bit 6, `108bf0`, `bc300(handle)` |
 | `bf380` | `OBJECTS_COLLECT` | no arguments; `ret`; frame `2a04` from the probe `320560` | The mode from phase state `+1`/`+2` (asked: 1 or 0), else 2 when memory is short, else 3. Each pass of `440578` whose type bits hold the mode runs while `bf1c0` says yes: `pre(mode, scratch, 2800)` once, `main(mode, scratch, 2800, &done, buffer, 200)` |
 | `bb050` | `OBJECT_SPATIAL_VISIT` | seven stack arguments; `ret 1c` | The register-level port `sim_physics::visit` taken into the table, as `bd090` takes `node_matrices`: the cluster flood `14a5b0` and the list heads `b8940`, `b8a10` are guest calls. `sim_native` has no hook here |
-| `109660` | `OBJECT_EARLY_MOVER_RECORD` | `(index: ecx, mover: eax)`; `ret` | The early-mover record ("What `109660` writes", [object-update-bodies-core.md](object-update-bodies-core.md)): `1d08e0`, `141590`, `142a60` and `30bf0` are guest calls |
+| `109660` | `OBJECT_EARLY_MOVER_RECORD` | `(index: ecx, mover: eax)`; `ret` | The early-mover record ("What `109660` writes", [object-update-bodies-core.md](object-update-bodies-core.md)): a typed entry; `1d08e0`, `141590`, `142a60` and `30bf0` are guest calls |
 | `b7b40` | `CREATURE_PROBE_OBJECT_NEW` | `(placement: stack 0) -> eax`; `ret 4` | `object_new`: -1 for a placement whose tag is none or whose allocation `bc280` fails; else the new handle, through `108a40`, `bc280`, the type new dispatch `108a90` and, on failure, `b8540` |
 
-The differential roots (`sim_objects_differential.rs`: `replicated_transform`, `type_new_dispatch`, `deferred_fire`, `object_delete`, `delete_tree`, `free_tree`, `objects_collect`, `spatial_visit`, `early_mover_record`, `object_new`) run each over the dressed pool; finalize's deletion events are counted against the `b9ce0` calls of the shallowest `b8540`.
+The differential roots (`sim_objects_differential.rs`: `replicated_transform`, `type_new_dispatch`, `deferred_fire`, `object_delete`, `delete_tree`, `free_tree`, `objects_collect`, `spatial_visit`, `object_new`) run each over the dressed pool; finalize's deletion events are counted against the `b9ce0` calls of the shallowest `b8540`.
 
 ### Callouts that stay guest in this phase
 

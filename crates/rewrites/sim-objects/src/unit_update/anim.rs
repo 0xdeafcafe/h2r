@@ -1,0 +1,492 @@
+//! `111650 (unit, request) -> al`: the unit animation state. It picks the
+//! unit's two animation names, A and B, against the animation block's
+//! (`+0x70`, `+0x7c`), starts them when they change, and steps the three
+//! channels of the channels block ([`crate::anim_channels`]).
+//!
+//! The body is retail's code block by block, written as the values it
+//! computes. String ids the public source must not carry are read from the
+//! `imm32` of the instruction that holds them ([`AnimHost::read32`] at the
+//! operand's address: `insn + k`, written as the sum). `request` is the
+//! guest address of the request record the caller gives: its words `+0`
+//! and `+4` name A and B (unless `-1` or `0`), its bytes `+8` and `+9` go
+//! with them.
+//!
+//! The callees are the host's async methods, each named for the retail
+//! function it calls (`c_` and the address); the register each reads is in
+//! the live host's table (`sim_bridge::sim_unit_anim`).
+
+use guest_layout::Datum;
+
+use super::{UnitHost, rec, rec_mut};
+use crate::anim_channels::{Channel, LIMITS_CHANNELS, NONE, block};
+use crate::unit_part::UnitPart;
+use crate::{ObjectCore, ObjectRecord};
+
+/// What the state update reads of the seat a unit sits in, as the host's
+/// chain of callees answers it: the seat frame's position (`b8bd0`'s
+/// pointer, `+0x28`) and the local vector the chain left, both as the
+/// float bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SeatFrame {
+    pub position: [u32; 3],
+    pub local: [u32; 3],
+}
+
+/// What the state update needs beyond the object table.
+#[allow(async_fn_in_trait)]
+pub trait AnimHost: UnitHost {
+    // Reads of memory the table does not hold: the image's immediates, the
+    // definitions, the request record.
+    fn read32(&self, addr: u32) -> u32;
+    fn read16(&self, addr: u32) -> u16;
+    fn read8(&self, addr: u32) -> u8;
+    /// A tag's data (`[tags + (def & ffff) * 16 + 8]`).
+    fn tag_data(&self, def: Datum) -> u32;
+    /// The weapon refresh's tick counter (`[0x55e70c]`), incremented: the
+    /// new value.
+    fn tick_counter(&mut self) -> u32;
+    /// The three words the pointer at `[0x4687a4]` points at.
+    fn zero_vector(&self) -> [u32; 3];
+
+    /// `113910(unit) -> al`.
+    async fn c_113910(&mut self, unit: Datum) -> bool;
+    /// `10eef0(eax unit, dl byte, stack 0) -> eax`: the unit's default name.
+    async fn c_10eef0(&mut self, unit: Datum, byte: u8) -> u32;
+    /// `1cb710(esi block, stack: name, request, shifted, near, far)`.
+    async fn c_1cb710(&mut self, block: u32, args: [u32; 5]);
+    /// `e6a20(eax subject, esi unit, stack: count, argument)`.
+    async fn c_e6a20(&mut self, unit: Datum, subject: u32, count: u32, argument: u32);
+    /// `1c6440(ecx block) -> eax`: the pointer to the block's playing
+    /// definition record.
+    async fn c_1c6440(&mut self, block: u32) -> u32;
+    /// `e6b00(ebx unit, stack: key, &A, &B)`: both answers start at
+    /// `default`; `None` when the caller wants neither.
+    async fn c_e6b00(&mut self, unit: Datum, key: u32, default: Option<u32>) -> (u32, u32);
+    /// `bfc90(ecx unit) -> al`.
+    async fn c_bfc90(&mut self, unit: Datum) -> bool;
+    /// The chain `1c7380`, `10eea0`, `10ee70`, `13e420`, `ba160`, `1c73a0`,
+    /// `142570`, `b8bd0` for seat `seat`; `None` when `10eea0` answers 0.
+    async fn seat_frame(&mut self, unit: Datum, block: u32, seat: i32) -> Option<SeatFrame>;
+    /// `e5840(esi unit, ecx &vector, stack: restart)`.
+    async fn c_e5840(&mut self, unit: Datum, vector: [u32; 3], restart: bool);
+    /// `e4300(eax unit)`.
+    async fn c_e4300(&mut self, unit: Datum);
+    /// `11b710(eax unit, stack: name)`.
+    async fn c_11b710(&mut self, unit: Datum, name: u32);
+    /// `10f5f0(eax unit) -> eax`.
+    async fn c_10f5f0(&mut self, unit: Datum) -> u32;
+    /// `a7670(eax unit) -> al`.
+    async fn c_a7670(&mut self, unit: Datum) -> bool;
+    /// `d6bc0(stack unit)`.
+    async fn c_d6bc0(&mut self, unit: Datum);
+    /// `111010(ecx unit) -> al`.
+    async fn c_111010(&mut self, unit: Datum) -> bool;
+    /// `c7070(ecx unit) -> al`.
+    async fn c_c7070(&mut self, unit: Datum) -> bool;
+    /// `1103a0(stack: unit, B, byte) -> al`.
+    async fn c_1103a0(&mut self, unit: Datum, b: u32, byte: u8) -> bool;
+    /// `10f430(eax flags, stack: unit, A, k, k, B, 0, 0) -> al`.
+    async fn c_10f430(&mut self, unit: Datum, flags: u32, a: u32, b: u32, ks: [u32; 2]) -> bool;
+    /// `1ccba0(eax block)`.
+    async fn c_1ccba0(&mut self, block: u32);
+    /// `10ee20(ecx block) -> al`.
+    async fn c_10ee20(&mut self, block: u32) -> bool;
+    /// `1060a0(eax weapon, ecx unit)`.
+    async fn c_1060a0(&mut self, unit: Datum, weapon: Datum);
+    /// `1ce180(ecx, edx, edi block, stack: name, 1, 1)`.
+    async fn c_1ce180(&mut self, block: u32, words: [u32; 3]);
+    /// `1c68c0(eax channel, stack: block, k, unit)`.
+    async fn c_1c68c0(&mut self, unit: Datum, channel: u32, block: u32, k: u32);
+    /// `1c63f0(eax channel)`.
+    async fn c_1c63f0(&mut self, channel: u32);
+    /// `114330(eax unit)`.
+    async fn c_114330(&mut self, unit: Datum);
+    /// `110fc0(eax unit) -> al`.
+    async fn c_110fc0(&mut self, unit: Datum) -> bool;
+    /// `ba350(esi unit, stack: k)`.
+    async fn c_ba350(&mut self, unit: Datum, k: u32);
+    /// `10dc70(eax unit) -> al`.
+    async fn c_10dc70(&mut self, unit: Datum) -> bool;
+    /// `10eaf0(eax unit) -> al`.
+    async fn c_10eaf0(&mut self, unit: Datum) -> bool;
+}
+
+const WHO: &str = "unit_update::animation_state";
+
+fn r<H: AnimHost>(h: &H, unit: Datum) -> &ObjectRecord {
+    rec(h.table(), WHO, unit.raw())
+}
+
+fn rw<H: AnimHost>(h: &mut H, unit: Datum) -> &mut ObjectRecord {
+    rec_mut(h.table_mut(), WHO, unit.raw())
+}
+
+/// A body offset a body names by a signed distance: a negative one is a
+/// body that is not a unit's.
+fn place(who: &str, v: i16) -> usize {
+    usize::try_from(v).unwrap_or_else(|_| panic!("{WHO}: the {who} offset {v} is negative"))
+}
+
+/// `111650`.
+pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) -> bool {
+    let (base, def, ab, lim) = {
+        let rc = r(h, unit);
+        let ab = place("animation block", rc.field(ObjectCore::ANIMATION_MANAGER));
+        let lim = place("channels block", rc.unit_field(UnitPart::CHANNELS_OFFSET));
+        (rc.body_addr, h.tag_data(rc.field(ObjectCore::DEFINITION)), ab, lim)
+    };
+    let ab_addr = base.wrapping_add(ab as u32);
+    let ch_addr = |c: Channel| base.wrapping_add(c.0 as u32);
+    let imm = |h: &H, at: u32| h.read32(at);
+
+    let mut a = imm(h, 0x1116a0 + 1);
+    let mut b = a;
+    let mut changed = false;
+    let mut given = false;
+    let mut bb = 0u8;
+    let mut flags = 0u32;
+    let mut result = h.c_113910(unit).await;
+
+    let w = h.read32(request);
+    if w != NONE && w != 0 {
+        a = w;
+    }
+    let w = h.read32(request + 4);
+    if w != NONE && w != 0 {
+        b = w;
+        bb = h.read8(request + 8);
+    }
+
+    // With no parent: the names the unit falls back to.
+    if r(h, unit).field(ObjectCore::PARENT).is_none() {
+        let a_now = r(h, unit).body_u32(ab + block::NAME_A);
+        if a_now == imm(h, 0x11171c + 1) {
+            a = a_now;
+        } else if (r(h, unit).field(ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0 {
+            a = imm(h, 0x11173b + 4);
+        } else {
+            let rc = r(h, unit);
+            let word = place("record", rc.unit_field(UnitPart::RECORD_OFFSET));
+            if rc.body_u16(word + 0x36) != 0 {
+                b = imm(h, 0x111761 + 4);
+            } else {
+                if a == imm(h, 0x11176b + 4) {
+                    let byte = h.read8(request + 9);
+                    a = h.c_10eef0(unit, byte).await;
+                }
+                if r(h, unit).unit_field(UnitPart::DELAY_TICKS) != 0 {
+                    a = imm(h, 0x11179b + 4);
+                }
+                let n = r(h, unit).body_u32(lim + 0x2c);
+                if n != NONE {
+                    a = n;
+                }
+            }
+        }
+    }
+
+    let first = Channel(ab + block::CHANNELS[0]);
+    'run: {
+        if !first.named(r(h, unit)) {
+            break 'run;
+        }
+        let rc = r(h, unit);
+        let args = [
+            imm(h, 0x1117f7 + 1),
+            request,
+            (i32::from(rc.body_u16(0x110) as i16) as u32) >> 5,
+            base.wrapping_add(i32::from(rc.body_u16(0x10e) as i16) as u32),
+            base.wrapping_add(i32::from(rc.body_u16(0x112) as i16) as u32),
+        ];
+        h.c_1cb710(ab_addr, args).await;
+
+        let rc = r(h, unit);
+        let a_before = rc.body_u32(ab + block::NAME_A);
+        let b_before = rc.body_u32(ab + block::NAME_B);
+        let (count, argument) = first.notice(rc);
+        if count != 0 {
+            h.c_e6a20(unit, b_before, u32::from(count), u32::from(argument)).await;
+        }
+        let rc = r(h, unit);
+        if rc.body_u8(ab + block::FLAGS) & 1 != 0 || first.live_byte(rc) & 1 == 0 || first.flags_a(rc) & 9 != 0 {
+            break 'run;
+        }
+        let definition = h.c_1c6440(ab_addr).await;
+        if (h.read16(definition.wrapping_add(0x14)) as i16) <= 1 {
+            break 'run;
+        }
+        result = true;
+        let rc = r(h, unit);
+        if first.flags_a(rc) & 0xa == 0 {
+            break 'run;
+        }
+        let f = first.flags_b(rc);
+        if f & 0x4000 != 0 && f & 2 != 0 {
+            let rc = rw(h, unit);
+            first.set_flags_a(rc, 0);
+            break 'run;
+        }
+        if f & 0x4000 != 0 && rc.body_u8(lim + 1) & 1 == 0 {
+            let rc = rw(h, unit);
+            let v = rc.body_u16(ab + block::FLAGS) | 1;
+            rc.set_body_u16(ab + block::FLAGS, v);
+            first.set_flags_a(rc, 0);
+            break 'run;
+        }
+
+        // The names the state asks for.
+        let default = imm(h, 0x1118bd + 1);
+        let (na, nb) = h.c_e6b00(unit, b_before, Some(default)).await;
+        if na != imm(h, 0x1118d5 + 1) || nb != imm(h, 0x1118e0 + 2) {
+            a = na;
+            b = nb;
+            given = true;
+        }
+
+        // The ladder over the state name before.
+        let s = b_before as i32;
+        let k = |h: &H, at: u32| h.read32(at) as i32;
+        enum Case {
+            Seat,
+            Hold,
+            Wake,
+            Marks,
+            Mount,
+            Nothing,
+        }
+        let case = if s > k(h, 0x1118f5 + 2) {
+            Case::Mount
+        } else if s == k(h, 0x1118f5 + 2) {
+            Case::Seat
+        } else if s > k(h, 0x111903 + 2) {
+            Case::Hold
+        } else if s >= k(h, 0x11190f + 2) {
+            Case::Wake
+        } else if s < k(h, 0x11191b + 2) {
+            Case::Nothing
+        } else if s <= k(h, 0x111927 + 2) {
+            Case::Marks
+        } else if s != k(h, 0x111933 + 2) {
+            Case::Nothing
+        } else {
+            Case::Seat
+        };
+        match case {
+            Case::Seat => {
+                let rc = r(h, unit);
+                if rc.field(ObjectCore::BODY_KIND) == 0 && !h.c_bfc90(unit).await {
+                    let rc = r(h, unit);
+                    let seat = h.tag_data(rc.field(ObjectCore::DEFINITION));
+                    let seat = i32::from(h.read16(seat.wrapping_add(0x254)) as i16);
+                    if seat != -1 {
+                        let vector = match h.seat_frame(unit, ab_addr, seat).await {
+                            Some(f) => {
+                                let sub = |p: u32, l: u32| (f32::from_bits(p) - f32::from_bits(l)).to_bits();
+                                [sub(f.position[0], f.local[0]), sub(f.position[1], f.local[1]), sub(f.position[2], f.local[2])]
+                            }
+                            None => h.zero_vector(),
+                        };
+                        let a_before_now = a_before;
+                        let restart = if b == b_before { a != a_before_now } else { true };
+                        h.c_e5840(unit, vector, restart).await;
+                        changed = b != b_before;
+                    }
+                }
+            }
+            Case::Marks => {
+                // Mark the three channels that play.
+                let rc = rw(h, unit);
+                for c in [2, 0, 1] {
+                    let ch = Channel(ab + block::CHANNELS[c]);
+                    if ch.name(rc) != NONE && ch.word6(rc) != 0xffff && rc.body_u8(ch.0 + 0x12) & 1 != 0 {
+                        let v = ch.flags_a(rc) | 1;
+                        ch.set_flags_a(rc, v);
+                    }
+                }
+            }
+            Case::Hold => {
+                if s == k(h, 0x111aa3 + 2) {
+                    changed = mark_hold(h, unit).await || changed;
+                }
+            }
+            Case::Wake => {
+                changed = mark_hold(h, unit).await || changed;
+            }
+            Case::Mount => {
+                if s == k(h, 0x111b2e + 2) {
+                    let mut kill = false;
+                    if (h.read32(def.wrapping_add(0xbc)) >> 1) & 1 != 0 {
+                        let word = h.c_10f5f0(unit).await;
+                        kill = word != imm(h, 0x111b85 + 1) || r(h, unit).body_u8(0xc1) & 1 != 0;
+                    }
+                    if h.c_a7670(unit).await || !kill {
+                        let rc = rw(h, unit);
+                        let v = rc.body_u8(lim) | 4;
+                        rc.set_body_u8(lim, v);
+                        let v = rc.body_u8(ab + block::FLAGS) | 1;
+                        rc.set_body_u8(ab + block::FLAGS, v);
+                    } else {
+                        h.c_d6bc0(unit).await;
+                    }
+                } else if s == k(h, 0x111b36 + 2) {
+                    changed = false;
+                } else if s == k(h, 0x111b3e + 2) {
+                    h.c_11b710(unit, a).await;
+                    given = true;
+                }
+            }
+            Case::Nothing => {}
+        }
+
+        // The common close.
+        if !h.c_111010(unit).await {
+            changed = true;
+            if b == imm(h, 0x111bcf + 4) {
+                b = imm(h, 0x111bde + 4);
+            }
+        }
+        let parent = r(h, unit).field(ObjectCore::PARENT);
+        if !parent.is_none() && h.c_c7070(unit).await {
+            let (pdef, seat) = {
+                let pr = rec(h.table(), WHO, parent.raw());
+                (pr.field(ObjectCore::DEFINITION), i32::from(r(h, unit).unit_field(UnitPart::SEAT)))
+            };
+            let seats = h.read32(h.tag_data(pdef).wrapping_add(0x1cc));
+            let at = seats.wrapping_add((seat as u32).wrapping_mul(0xb0));
+            if (h.read32(at) >> 11) & 1 != 0 && h.read16(at.wrapping_add(0x3e)) != 0xffff {
+                flags = 4;
+                a = imm(h, 0x111c55 + 4);
+                b = imm(h, 0x111c5d + 4);
+            }
+        }
+    }
+
+    // 111c69: the names against what the block plays, and the restart.
+    let playing = first.named(r(h, unit));
+    let mut restart = false;
+    let mut mismatch = false;
+    let (blk_a, blk_b) = {
+        let rc = r(h, unit);
+        (rc.body_u32(ab + block::NAME_A), rc.body_u32(ab + block::NAME_B))
+    };
+    if a != blk_a && a != imm(h, 0x111c8d + 2) {
+        mismatch = true;
+    }
+    if b != blk_b && b != imm(h, 0x111ca0 + 2) {
+        mismatch = true;
+    }
+    if changed || !playing {
+        restart = true;
+    }
+    let go = if mismatch {
+        given || h.c_1103a0(unit, b, bb).await || restart
+    } else {
+        restart
+    };
+    if go {
+        let ks = [imm(h, 0x111cff + 1), imm(h, 0x111cfa + 1)];
+        if !h.c_10f430(unit, flags | 0x401, a, b, ks).await {
+            let want = if b == imm(h, 0x111d14 + 2) {
+                r(h, unit).body_u32(ab + block::NAME_B) == imm(h, 0x111d1c + 3)
+            } else {
+                b == imm(h, 0x111d27 + 2)
+            };
+            if want && r(h, unit).body_u8(ab + block::HELD) & 1 == 0 {
+                h.c_1ccba0(ab_addr).await;
+            }
+        }
+        let rc = r(h, unit);
+        if rc.body_u32(ab + block::TICKS) != NONE && first.named(rc) && !h.c_10ee20(ab_addr).await {
+            result = true;
+        }
+    } else {
+        // Once in sixteen ticks per unit: the held weapons' refresh.
+        let n = h.tick_counter();
+        if (n ^ unit.raw()) & 0xf == 0 {
+            let rc = r(h, unit);
+            if !(rc.body_u32(ab + block::TICKS) == NONE || rc.body_u8(ab + block::FLAGS) & 1 != 0) {
+                let words = [rc.body_u32(ab + block::NAME_A), rc.body_u32(ab + block::WORD_74), rc.body_u32(ab + block::WORD_78)];
+                h.c_1ce180(ab_addr, words).await;
+            }
+            for i in 0..4 {
+                let w = r(h, unit).unit_field(UnitPart::WEAPONS)[i];
+                if !w.is_none() {
+                    h.c_1060a0(unit, w).await;
+                }
+            }
+        }
+    }
+
+    // The channels block's three channels.
+    'tail: {
+        for (i, c) in LIMITS_CHANNELS.into_iter().enumerate() {
+            let ch = Channel(lim + c);
+            if r(h, unit).body_u8(ab + block::FLAGS) & 1 != 0 {
+                break 'tail;
+            }
+            if !ch.named(r(h, unit)) {
+                if i == 2 {
+                    break 'tail;
+                }
+                continue;
+            }
+            let rc = r(h, unit);
+            if !(rc.body_u32(ab + block::TICKS) == NONE || rc.body_u8(ab + block::FLAGS) & 1 != 0) {
+                let k = imm(h, [0x111e0f, 0x111e97, 0x111fa3][i] + 1);
+                h.c_1c68c0(unit, ch_addr(ch), ab_addr, k).await;
+            }
+            if i == 0 {
+                let rc = r(h, unit);
+                if ch.flags_a(rc) & 0xa != 0 && rc.body_u8(lim) >> 7 != 0 {
+                    h.c_1c63f0(ch_addr(ch)).await;
+                    let rc = rw(h, unit);
+                    let v = rc.body_u8(lim) & 0x7f;
+                    rc.set_body_u8(lim, v);
+                    h.c_114330(unit).await;
+                }
+            } else {
+                let rc = r(h, unit);
+                let definition = ch.definition(rc);
+                let (count, argument) = ch.notice(rc);
+                if count != 0 {
+                    h.c_e6a20(unit, definition, u32::from(count), u32::from(argument)).await;
+                }
+                let rc = r(h, unit);
+                if ch.flags_a(rc) & 0xe != 0 {
+                    let f = ch.flags_b(rc);
+                    if !(i == 1 && f & 0x4000 != 0 && f & 2 != 0) {
+                        if i == 1 && (f >> 14) & 1 != 0 {
+                            let n = rc.body_u32(ab + block::NAME_A);
+                            h.c_11b710(unit, n).await;
+                        }
+                        h.c_e6b00(unit, definition, None).await;
+                        if ch.definition(r(h, unit)) == definition && !h.c_110fc0(unit).await {
+                            h.c_1c63f0(ch_addr(ch)).await;
+                            if r(h, unit).field(ObjectCore::BODY_KIND) != 1 {
+                                let k = imm(h, [0, 0x111f38, 0x11200e][i] + 1);
+                                h.c_ba350(unit, k).await;
+                            }
+                        }
+                    }
+                }
+            }
+            if ch.plays(r(h, unit)) {
+                result = true;
+            }
+        }
+    }
+
+    let held = h.c_10dc70(unit).await;
+    let more = h.c_10eaf0(unit).await;
+    result | held | more
+}
+
+/// `111aaf`: the hold state, for a unit whose body kind is zero: `e4300`,
+/// and the changed byte rises.
+async fn mark_hold<H: AnimHost>(h: &mut H, unit: Datum) -> bool {
+    if r(h, unit).field(ObjectCore::BODY_KIND) != 0 {
+        return false;
+    }
+    h.c_e4300(unit).await;
+    true
+}
