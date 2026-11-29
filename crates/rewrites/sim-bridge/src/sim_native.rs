@@ -261,7 +261,8 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
                     Some(transfer) => Ok(transfer),
                     None => {
                         let caller = ctx.memory().u32(cpu.esp).ok();
-                        segment_declined(body.point.name, cpu, pc, caller)
+                        let first_arg = ctx.memory().u32(cpu.esp.wrapping_add(4)).ok();
+                        segment_declined(body.point.name, cpu, pc, caller, first_arg)
                     }
                 }
             })
@@ -281,10 +282,18 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
 /// not the ports', and otherwise on a fault inside the plan; either way it
 /// leaves `cpu` as it was. The panic names the access the plan refused
 /// (`sim::take_decline`), the guest return address at entry (`caller`,
-/// the word at `esp`) and `esi`, the manager most entries take.
-fn segment_declined(name: &str, cpu: &CpuAbi, pc: u32, caller: Option<u32>) -> ! {
+/// the word at `esp`), `esi`, the manager most entries take, `edx`, the
+/// graph the resolve entries take, and the first stack argument (the
+/// animation key of the graph entries: clip index in the high word,
+/// inherited graph in the low).
+fn segment_declined(name: &str, cpu: &CpuAbi, pc: u32, caller: Option<u32>, first_arg: Option<u32>) -> ! {
     let from = match caller {
-        Some(ret) => format!("called from {ret:#x}, esi {:#x}", cpu.esi),
+        Some(ret) => format!(
+            "called from {ret:#x}, esi {:#x}, edx {:#x}, first argument {:#x}",
+            cpu.esi,
+            cpu.edx,
+            first_arg.unwrap_or(0)
+        ),
         None => format!("caller unreadable, esi {:#x}", cpu.esi),
     };
     if !sim::supported(cpu) {
