@@ -95,7 +95,10 @@ mod tests {
         const EXIT: u32 = 0x30000;
         let body = *super::super::ANIM_BODIES.iter().find(|b| b.point.base == VIEW).unwrap();
         let mut guest = Guest::new();
-        guest.map_zeroed(VIEW, 0x50, Permissions::RX).unwrap();
+        // The runner executes only mapped text, so the callee and the
+        // exit stub are mapped too (the callee shares the view's page).
+        guest.map_zeroed(RESOURCE, VIEW + 0x50 - RESOURCE, Permissions::RX).unwrap();
+        guest.map_zeroed(EXIT, 0x10, Permissions::RX).unwrap();
         guest.map_zeroed(DATA, 0x1000, Permissions::RW).unwrap();
         guest.set_u32(SP, 0xaabb_ccdd).unwrap(); // saved EBP
         guest.set_u32(SP + 4, EXIT).unwrap();
