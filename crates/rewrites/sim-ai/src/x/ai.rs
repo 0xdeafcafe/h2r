@@ -194,7 +194,8 @@ pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
 /// `25b6b0` (`eax` a prop reference, stack 0 an actor): the actor's reaction to a reference that
 /// has gone to state 3.
 pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
-    call(cx, 0x25b6b0, &[(Reg::Eax, reference)], &[actor.raw()]).await;
+    // Boxed: 25b6b0 reaches 25d020, which reaches 25c230 and 25ae40, which call this.
+    Box::pin(crate::perception::f25b6b0(cx, reference, actor)).await;
 }
 
 /// `25b120` (stack 0 an actor, stack 1 a prop reference, stack 2 a flag): the actor's reaction to a
@@ -611,4 +612,19 @@ pub async fn f1caa40(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3]))];
     call_mem(cx, 0x1caa40, &[(Reg::Eax, object)], &[], &mut mem).await;
     mem[0].expect("the block comes back").to_floats::<3>()
+}
+
+/// `1fa7f0` (no arguments): the structure bsp's first element at `+0xc8` when its count (`+0xc4`) is above
+/// zero, else 0 (`eax`).
+pub async fn f1fa7f0(cx: &mut AiCx<'_>) -> u32 {
+    call(cx, 0x1fa7f0, &[], &[]).await.eax
+}
+
+/// `26d0e0` (`eax` a pointer to three floats read, `edx` a pointer to a point of four words, written, stack 0
+/// the word `1fa7f0` returned): the place a position has in the structure bsp; `eax` is its cluster word.
+pub async fn f26d0e0(cx: &mut AiCx<'_>, position: [f32; 3], bsp: u32) -> (u32, [u32; 4]) {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Eax), &position)), Some(Mem::new(Slot::Reg(Reg::Edx), &[0; 4]))];
+    let ret = call_mem(cx, 0x26d0e0, &[], &[bsp], &mut mem).await;
+    let w = mem[1].expect("the point comes back").words;
+    (ret.eax, [w[0], w[1], w[2], w[3]])
 }

@@ -247,5 +247,6 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25a380, "the second target of kind 3: the facing and +0x44d", seed: |f| with_script(f, |b| { b[0x52] = 1; b[0x54] = 3; b[0x50] = 7; b[0x5c] = 9; }), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
         sim_ai::case!(0x25a380, "the floats +0x68 and +0x70 and the word +0x94", seed: |f| with_script(f, |b| { b[0x6c] = 1; b[0x70..0x74].copy_from_slice(&1.5f32.to_le_bytes()); b[0x64] = 1; b[0x68..0x6c].copy_from_slice(&2.5f32.to_le_bytes()); b[0x94] = 5; b[0x95] = 0; b[0x96] = 0; b[0x97] = 0; }), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
         sim_ai::case!(0x25a380, "the countdown raised", seed: |f| with_script(f, |b| b[0x83] = 1), args: Args::none().with_stack(0, 0), compare: [Actors, Globals]),
+        sim_ai::case!(0x25b6b0, "a reference to a biped: nothing", seed: |f| { with_hold(f); }, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, PropRefs]),
     ]
 }

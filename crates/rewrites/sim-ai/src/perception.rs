@@ -74,6 +74,7 @@ pub const PORTS: &[Port] = &[
     (0x25b120, "perception::f25b120"),
     (0x25b440, "perception::f25b440"),
     (0x25a380, "perception::f25a380"),
+    (0x25b6b0, "perception::f25b6b0"),
 ];
 
 /// Functions of this module called from outside the AI: the biped's `25aad0`, the player link's
@@ -2345,4 +2346,84 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
     }
     wr8(&mut a.bytes, 0x449, f5c);
     wr8(&mut a.bytes, 0x44a, f5c);
+}
+
+/// `25b6b0` (`eax` a prop reference, stack 0 an actor): the actor's reaction to a reference that has
+/// gone to state 3. Only for a reference to a projectile (kind byte `+0xaa` 5): with the reference's
+/// byte `+0x27` above zero the actor's unit is told of it (`20ba60`, 6); then, when the projectile's
+/// object `+0xc8` is live (`badc0`) and its team (`+0xc2`) stands apart from the actor's (`1df560`), the
+/// actor takes notice of that object (`25d810`, `25d020` mode 0, but a reference in state 1 or above must
+/// have a track last seen three seconds' worth before the tick). The reference's observation is then the
+/// projectile's position (`+0x30` and `+4`), the parent's `+0x28` and `+0x2c`, and the bsp's place for the
+/// position (`26d0e0`, with `1fa7f0`) in `+0x44` and `+0x48`; with the track and the projectile's `+0x14` none, the
+/// track's direction (`+0x94`) is the projectile's `+0x88` and `+0x8c` times -1.0, normalised.
+pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
+    let object = l2::prop_ref(&cx.ai, reference).object();
+    if l2::body_u8(cx, object, 0xaa) == 5 && (l2::prop_ref(&cx.ai, reference).o27() as i8) > 0 {
+        let unit = cx.actor(actor).unit();
+        if unit != NONE {
+            x::ai::f20ba60(cx, 6u32, unit, object, NONE, NONE, None).await;
+        }
+    }
+    if l2::body_u8(cx, object, 0xaa) != 5 {
+        return;
+    }
+    let other = l2::body_u32(cx, object, 0xc8);
+    if other == NONE {
+        return;
+    }
+    if !x::obj::fbadc0(cx, Handle::from_raw(other), u32::MAX).await {
+        return;
+    }
+    let team_b = l2::body_u16(cx, object, 0xc2) as i16;
+    let team_a = cx.actor(actor).team();
+    if !x::game::f1df560(cx, team_a, team_b).await {
+        return;
+    }
+    let made = f25d810(cx, other, actor, false).await;
+    if made == NONE {
+        return;
+    }
+    let track = f25d740(cx, made);
+    if l2::prop_ref(&cx.ai, made).o24() >= 1 {
+        let Some(t) = track else { return };
+        let seen = rd32(l2::track_block(l2::track(&cx.ai, t)), 0xc) as i32;
+        let due = i32::from(cx.tick.rate_hz as i16).wrapping_mul(3).wrapping_add(seen);
+        if !(due < cx.tick.tick as i32) {
+            return;
+        }
+    }
+    if !f25d020(cx, actor, other, 0, made, NONE).await {
+        return;
+    }
+    let obs = f25d690(cx, made);
+    let position = x::obj::fb9dd0(cx, object).await;
+    {
+        let b = obs.bytes_mut(&mut cx.ai);
+        l2::wr_vec(b, 0x30, position);
+        l2::wr_vec(b, 0x4, position);
+    }
+    let parent = x::obj::fbaf80(cx, Handle::from_raw(object)).await;
+    let (w28, w2c) = (l2::body_u32(cx, parent, 0x28), l2::body_u32(cx, parent, 0x2c));
+    let bsp = x::ai::f1fa7f0(cx).await;
+    let (w44, point) = x::ai::f26d0e0(cx, position, bsp).await;
+    {
+        let b = obs.bytes_mut(&mut cx.ai);
+        wr32(b, 0x28, w28);
+        wr32(b, 0x2c, w2c);
+        wr32(b, 0x44, w44);
+        for (i, w) in point.iter().enumerate() {
+            wr32(b, 0x48 + 4 * i, *w);
+        }
+    }
+    let Some(t) = track else { return };
+    if l2::body_u32(cx, object, 0x14) != NONE {
+        return;
+    }
+    // `[0x45dbcc]` is -1.0.
+    let c = -1.0f32;
+    let mut v = [l2::body_f32(cx, object, 0x88) * c, l2::body_f32(cx, object, 0x8c) * c, 0.0];
+    l2::wr_vec(l2::tb(cx, t), 0x94, v);
+    x::math::f30bf0(cx, &mut v);
+    l2::wr_vec(l2::tb(cx, t), 0x94, v);
 }
