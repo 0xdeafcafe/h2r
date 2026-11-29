@@ -179,6 +179,8 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25bcf0, "no reference, no other actor", seed: lone, args: Args::none().with_reg(Reg::Ecx, u32::MAX).with_reg(Reg::Edx, u32::MAX).with_stack(0, 0), compare: [Actors, PropRefs]),
         sim_ai::case!(0x25bcf0, "a reference to a prop that is not hostile, its object unseated", seed: with_hold, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, u32::MAX).with_stack(0, 0), compare: [Actors, PropRefs, Props]),
         sim_ai::case!(0x25bcf0, "a hostile prop reference", seed: with_hostile_clump, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, u32::MAX).with_stack(0, 0), compare: [Actors, PropRefs, Props]),
+        sim_ai::case!(0x25c3a0, "a reference below state 1", seed: with_hold, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 3), compare: [Ret, Actors, Props, PropRefs, Tracks]),
+        sim_ai::case!(0x25c3a0, "a reference at state 1: a track made", seed: |f| { with_hold(f); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_o24(1); }, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 3), compare: [Ret, Actors, PropRefs, Tracks]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

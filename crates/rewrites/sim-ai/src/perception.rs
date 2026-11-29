@@ -59,6 +59,7 @@ pub const PORTS: &[Port] = &[
     (0x25d810, "perception::f25d810"),
     (0x25d020, "perception::f25d020"),
     (0x25c230, "perception::f25c230"),
+    (0x25c3a0, "perception::f25c3a0"),
     (0x25bcb0, "perception::f25bcb0"),
     (0x25bcf0, "perception::f25bcf0"),
     (0x25d970, "perception::f25d970"),
@@ -1620,6 +1621,17 @@ pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i1
     }
     x::ai::f25ae40(cx, actor, reference, was_zero).await;
     true
+}
+
+/// `25c3a0` (`eax` an actor, `ecx` a prop reference, `dx` a level): a reference below state 1 is first
+/// noticed (`25c230`) and the result is its track, none when it has none; any other is given a track
+/// (`25c570`), whose result it is.
+pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i16) -> u32 {
+    if l2::prop_ref(&cx.ai, reference).o24() < 1 {
+        f25c230(cx, actor, reference, level).await;
+        return l2::prop_ref(&cx.ai, reference).track();
+    }
+    f25c570(cx, actor, reference, level)
 }
 
 /// `25bcb0` (`eax` an object, `ecx` an actor): the actor takes notice of the object at mode 2 with none for the

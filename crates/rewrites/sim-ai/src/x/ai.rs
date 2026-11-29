@@ -193,7 +193,7 @@ pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: boo
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.
 pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, kind: u32) {
-    call(cx, 0x25c3a0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, reference), (Reg::Edx, kind)], &[]).await;
+    crate::perception::f25c3a0(cx, actor, reference, kind as i16).await;
 }
 
 /// `25d740` (`ecx` a prop reference): the reference's track, none when it has none. Typed
