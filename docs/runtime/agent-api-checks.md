@@ -70,8 +70,8 @@ the graph walk's `stats`, `sim_anim::manager::arm::stats`,
 segments answered), `sim_seats::aim::arm::status` (`seats.aim`, the
 aim-assist cone's kernel arm) and `sim_seats::respawn::status`
 (`seats.respawn`), whose unported paths panic, `sim_seats::leaf::status`
-(`seats.leaf.<name>`, one arm per leaf callee, whose `declined` adds its
-unwatched audits) and `sim_effects::outside` (calls made outside a port's
+(`seats.leaf.<name>`, one arm per leaf callee, `answered` only: a call
+its kernel cannot answer panics) and `sim_effects::outside` (calls made outside a port's
 `supported` check, reported as `declined`).
 
 A source without a counter reports 0 for that

@@ -146,12 +146,21 @@ fn original(image: &lifted::image::Image, point: &points::Point) -> lifted::Orig
     code
 }
 
-/// Step the original to its next call out or return.
+/// Step the original to its next call out or return. The seat leaves
+/// (`sim_seats::leaf`) are not boundaries: the port answers them in place,
+/// so the original runs each lifted leaf through to its return.
 fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> TransferAbi {
+    let mut inside_leaf = 0;
     for _ in 0..500_000 {
         let flow = lifted::code::step(code, cpu, mem).unwrap_or_else(|e| panic!("{e}"));
         match flow {
+            Flow::Return { .. } if inside_leaf > 0 => inside_leaf -= 1,
             Flow::Return { target } => return TransferAbi::ret(target),
+            Flow::Call { target, .. }
+                if sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
+            {
+                inside_leaf += 1;
+            }
             Flow::Call { target, continuation } => return TransferAbi::call(target, continuation),
             _ => {}
         }
@@ -193,7 +202,17 @@ fn matches_guest(name: &str, cases: u32, prepare: Prepare) -> BTreeSet<u32> {
             *reg = (0x1234_u128 + i as u128) << 100;
         }
         cpu.x87.control = [0x007f, 0x027f, 0x037f][case as usize % 3];
-        cpu.mxcsr |= (case % 4) << 13;
+        // The leaf kernels answer only under the guest's pinned MXCSR.
+        let leafy = matches!(
+            name,
+            "sim.seats.player_control_update"
+                | "sim.seats.player_action_control"
+                | "sim.seats.player_neutral_control"
+                | "sim.seats.hud_seat_update"
+        );
+        if !leafy {
+            cpu.mxcsr |= (case % 4) << 13;
+        }
         prepare(&mut memory, &mut cpu, case);
         compare(seat, &mut code, memory, cpu, case, &mut seen);
     }
@@ -803,10 +822,7 @@ fn the_phantom_body_reaches_its_children() {
 /// the tail drives the whole selection and flag walk.
 #[test]
 fn the_covered_seats_reach_their_children() {
-    assert!(matches_guest("sim.seats.player_control_update", 1, control_fixture)
-        .contains(&0x0018_6a94));
     let tail = matches_guest("sim.seats.player_control_update", 3, tail_fixture);
-    assert!(tail.contains(&0x0018_6a94), "the tail never submits");
     assert!(tail.contains(&0x0018_61a6), "the tail never resumes at the target update");
     assert!(!matches_guest("sim.seats.hud_seat_update", 1, hud_fixture).is_empty());
     assert!(!matches_guest("sim.seats.predict_resources", 1, resources_fixture).is_empty());
@@ -1263,7 +1279,14 @@ fn seat_leaves_match_lifted() {
         let mut code = image.original();
         code.prime(l.target());
         for case in 0..7 {
-            for control in [0x027f_u16, 0x037f, 0x007f] {
+            // `visible`'s `fistp` rounds as the control word says: every
+            // rounding control as well.
+            let controls: &[u16] = if l == Leaf::Visible {
+                &[0x027f, 0x037f, 0x007f, 0x067f, 0x0a7f, 0x0e7f]
+            } else {
+                &[0x027f, 0x037f, 0x007f]
+            };
+            for &control in controls {
                 let mut mem = ram.clone();
                 word(&mut mem, STACK, EXIT);
                 let mut cpu = Cpu {

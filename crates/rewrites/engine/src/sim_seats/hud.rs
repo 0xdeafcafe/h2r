@@ -186,7 +186,6 @@ fn weapons(c: &mut CpuAbi, g: &mut impl Memory, first: usize) -> sim_native::Res
 }
 
 fn step(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> sim_native::Result {
-    super::leaf::at_site(c, g, pc);
     match pc {
         ENTRY => {
             push(c, g, c.ebp)?;

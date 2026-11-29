@@ -252,7 +252,7 @@ control words and an MXCSR that rounds down.
 
 *The leaf callees.* Eight guest functions the seat bodies call, which read
 only what their registers name, are kernels in
-`engine/src/sim_seats/leaf.rs`, each behind its own arm:
+`engine/src/sim_seats/leaf.rs`. The guest's leaf never runs for these calls:
 
 | Leaf | Guest | Returns to | Answer |
 |---|---|---|---|
@@ -267,30 +267,29 @@ only what their registers name, are kernels in
 
 An effect carries up to six word stores and one block, a run of `0x7c`
 bytes at an address, held inline (`Effect::block`, no allocation). With no
-block the six-store path pays one tag test in `apply` and `at_site`. The
+block the six-store path pays one tag test in `apply`. The
 block is laid down first, in four-byte pieces, since a segment's store log
 holds four bytes a store; the action segment's log is 64 entries and the
 neutral's 48, room for the block and the body's own stores.
 
-At the call the kernel predicts `eax`, `ecx`, `edx`, `xmm0`, the x87
-stack, and the leaf's stores and block. Unproven, the guest's leaf runs
-and the body compares at the return site; after 4096 matches the kernel
-answers in place and the body goes on at the site in the same segment, one
-call in 64 still the guest's. A mismatch returns that leaf to the guest
-until the next map.
-
-Declines are counted by name: `float` (the float environment, an
-operand, or the direction flag set under `init_packet`'s `rep stosd`) and
-`fault` (a read that faults, a store that would, a `weapon_ready` magazine
-count over `0x7fff`, which `100880`'s 16-bit index would wrap, or an
-`init_packet` packet over the vector or its pointer, which the guest reads
-after its first stores). An answer leaves what retail leaves except the arithmetic
+At the call the kernel runs and its effect is laid down (`eax`, `ecx`,
+`edx`, `xmm0`, the x87 stack, and the leaf's stores and block); the body
+goes on at the site in the same segment. A call the kernel cannot answer
+panics, naming the leaf, its address and the registers: the float
+environment (MXCSR, the x87 control word, an operand off the exact range,
+or the direction flag set under `init_packet`'s `rep stosd`) and a read
+that faults (or a store that would, a `weapon_ready` magazine count over
+`0x7fff`, which `100880`'s 16-bit index would wrap, or an `init_packet`
+packet over the vector or its pointer, which the guest reads after its
+first stores). An answer leaves what retail leaves except the arithmetic
 flags and the dead frame below the return. `sim.arms` reports
-`seats.leaf.<name>`; `seat_leaves_match_lifted` and
+`seats.leaf.<name>` (calls answered); `seat_leaves_match_lifted` and
 `weapon_ready_matches_lifted` (magazine counts, rounds on both sides of 1
 to 6, zoom levels) put each applied answer against the lifted function,
 and `weapon_ready_declines_a_wrapping_count` and
-`init_packet_declines_an_overlap` the declines.
+`init_packet_declines_an_overlap` the refused cases. The typed entry for
+`e4050` (`sim_bridge::sim_biped_leaves::airborne`) answers `eax` only, for
+the guest callers that read nothing else; the seat body never reaches it.
 
 The bodies' other callees (the look curve and the bodies that are seats
 themselves aside) call further guest code and stay guest calls.

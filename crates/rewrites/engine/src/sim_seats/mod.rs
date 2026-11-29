@@ -317,7 +317,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_seats::event", event::GUEST_CALLS),
     ("engine::sim_seats::hud", hud::GUEST_CALLS),
     ("engine::sim_seats::interaction", interaction::GUEST_CALLS),
-    ("engine::sim_seats::leaf", leaf::GUEST_CALLS),
     ("engine::sim_seats::look", look::GUEST_CALLS),
     ("engine::sim_seats::player_objects", player_objects::GUEST_CALLS),
     ("engine::sim_seats::resources", resources::GUEST_CALLS),

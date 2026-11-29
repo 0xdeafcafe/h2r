@@ -186,17 +186,11 @@ fn respawn_wire(s: respawn::Status) -> Arm {
     Arm { name: "seats.respawn".to_owned(), answered: s.answered, ..Arm::default() }
 }
 
-/// One seat leaf callee's arm (`seats.leaf.<name>`); audits whose
-/// return never came count as declined.
+/// One seat leaf callee's arm (`seats.leaf.<name>`): the calls its kernel
+/// answered. No guest run is compared; a call the kernel cannot answer
+/// panics.
 fn leaf_wire(l: leaf::Leaf, s: leaf::Status) -> Arm {
-    Arm {
-        name: format!("seats.leaf.{}", l.name()),
-        checked: s.checked,
-        matched: s.matched,
-        mismatched: s.mismatched,
-        answered: s.answered,
-        declined: s.declined_total() + s.dropped,
-    }
+    Arm { name: format!("seats.leaf.{}", l.name()), answered: s.answered, ..Arm::default() }
 }
 
 /// The function value's arm; `dropped` audits count as declined.
