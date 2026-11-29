@@ -85,15 +85,15 @@ fn the_trigger_state_address_sign_extends_the_index() {
 fn ready_reads_lazily_and_a_hot_weapon_is_not_ready() {
     let boom = || -> i32 { panic!("read") };
     let none = || -> i16 { panic!("read") };
-    assert_eq!(ready(0x1234_0007, 1.0, 1.0, boom, none, none, none), 0x70);
-    assert_eq!(ready(0x1234_0007, 2.0, 1.0, boom, none, none, none), 0x70);
-    assert_eq!(ready(0x1234_0007, 0.5, 1.0, || 0, none, none, none), 0x71);
-    assert_eq!(ready(0x1234_0007, 0.5, 1.0, || 1, || 0, none, none), 0x71);
-    assert_eq!(ready(0x1234_0007, 0.5, 1.0, || 1, || 4, || 1, none), 0x71);
-    assert_eq!(ready(0x1234_0007, 0.5, 1.0, || 1, || 4, || 0, || 1), 0x71);
-    assert_eq!(ready(0x1234_0007, 0.5, 1.0, || 1, || 4, || 0, || 0), 0x70);
+    assert_eq!(ready(0x1234_0107, 1.0, 1.0, boom, none, none, none), 0x1000);
+    assert_eq!(ready(0x1234_0107, 2.0, 1.0, boom, none, none, none), 0x1000);
+    assert_eq!(ready(0x1234_0107, 0.5, 1.0, || 0, none, none, none), 0x1001);
+    assert_eq!(ready(0x1234_0107, 0.5, 1.0, || 1, || 0, none, none), 0x1001);
+    assert_eq!(ready(0x1234_0107, 0.5, 1.0, || 1, || 4, || 1, none), 0x1001);
+    assert_eq!(ready(0x1234_0107, 0.5, 1.0, || 1, || 4, || 0, || 1), 0x1001);
+    assert_eq!(ready(0x1234_0107, 0.5, 1.0, || 1, || 4, || 0, || 0), 0x1000);
     // Unordered compares as "below": not hot.
-    assert_eq!(ready(0x1234_0007, f32::NAN, 1.0, || 0, none, none, none), 0x71);
+    assert_eq!(ready(0x1234_0107, f32::NAN, 1.0, || 0, none, none, none), 0x1001);
 }
 
 #[test]
