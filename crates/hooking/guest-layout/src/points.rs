@@ -1785,6 +1785,12 @@ points! { ALL;
     OPEN_SCREEN @ 0x0014_9f1e: [fn(mask: stack 0, loader: stack 1) ret 8]; "docs/formats/ui.md";
     /// Allocate a UI object of `size` bytes (stdcall); 0 when out of memory.
     UI_ALLOC @ 0x001a_47fd: [fn(size: stack 0) -> eax ret 4]; "docs/formats/ui.md";
+    /// Screen 0xd1's loader, derived constructor and three widget methods.
+    UI_LOADING_WIDGET_LOAD @ 0x002b_1467: [fn(request: stack 0) -> eax ret 4]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_WIDGET_CONSTRUCT @ 0x002b_14a3: [fn(screen: eax, window: stack 0, slot: stack 1, mask: stack 2) -> eax ret 12]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_WIDGET_LOADER @ 0x002b_14d6: [fn() -> eax ret 0]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_WIDGET_INIT @ 0x002c_5224: [fn(screen: ecx, context: stack 0) ret 4]; "docs/graphics/native-menus-overlay.md";
+    UI_LOADING_WIDGET_DISPOSE @ 0x002c_52af: [fn(screen: ecx) ret 0]; "docs/graphics/native-menus-overlay.md";
     /// The Controls screen loader (stdcall, the request).
     CONTROLS_LOADER @ 0x002b_7714: [fn(request: stack 0) -> eax ret 4]; "docs/formats/ui.md";
     /// The Controls screen constructor: the screen in EDI, the request's

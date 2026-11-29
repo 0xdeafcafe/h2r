@@ -2,6 +2,7 @@
 
 #[path = "loading/widget.rs"]
 mod widget;
+pub(super) use widget::request_cache;
 
 use super::loading;
 use guest_layout::entry::Ret;
