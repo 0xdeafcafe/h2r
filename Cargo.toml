@@ -59,6 +59,7 @@ sim-players = { path = "crates/rewrites/sim-players" }
 sim-game = { path = "crates/rewrites/sim-game" }
 sim-sound = { path = "crates/rewrites/sim-sound" }
 sim-state = { path = "crates/rewrites/sim-state" }
+theater-state = { path = "crates/live/theater-state" }
 sim-tags = { path = "crates/rewrites/sim-tags" }
 sim-world = { path = "crates/rewrites/sim-world" }
 sim-net = { path = "crates/rewrites/sim-net" }

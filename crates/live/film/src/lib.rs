@@ -9,6 +9,7 @@ pub mod range;
 pub mod share;
 pub mod side;
 pub mod start;
+pub mod state;
 pub mod tape;
 use anyhow::{Context, Result, ensure};
 pub use library::{Library, LibraryEntry};
