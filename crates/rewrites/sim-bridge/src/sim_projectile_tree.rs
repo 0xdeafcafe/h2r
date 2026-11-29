@@ -17,10 +17,12 @@
 //! `b7360` and the update-flag setter `b58c0`.
 
 use guest_layout::Datum;
-use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
 use hooks::Builder;
+use sim_objects::callout::Callout;
 use sim_objects::projectile_collide as collision;
+use sim_objects::projectile_detonate as detonate;
 use sim_objects::projectile_sync as sync;
 use sim_objects::projectile_target as target;
 use sim_objects::trail_spawn as trail;
@@ -32,12 +34,15 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "projectile tree: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 5] = [
+pub const REPLACED: [&points::Point; 8] = [
     &points::CREATURE_PROBE_REPLICA_PHYSICS,
     &points::PROJECTILE_COMPONENT_SYNC,
     &points::PROJECTILE_COLLIDE,
     &points::TRAIL_SPAWN_POINTS,
     &points::PROJECTILE_TARGET_POINT,
+    &points::PROJECTILE_DETONATE,
+    &points::PROJECTILE_SPAWN_EFFECT,
+    &points::PROJECTILE_SPAWN_SOUNDS,
 ];
 
 pub(crate) const ELEMENT_RELEASE: u32 = 0x001d_1c60;
@@ -62,7 +67,32 @@ pub(crate) const NOISE: u32 = 0x0017_c900;
 const WORLD_POINTER: u32 = 0x004e_033c;
 
 /// The guest callees of the entries here.
-pub(crate) const CALLS: &[u32] = &[ELEMENT_RELEASE, ELEMENT_WANTS, PART_SKIPPED, SYNC_VECTOR, SYNC_POSITION, MARK_CHANGED, UPDATE_FLAG, SWEEP, NORMALIZE, MARKERS, RANDOM, ALLOCATE, CONE, LOCATE, RELOCATE, OBJECT_VECTOR, SEAT_POINT, NOISE];
+pub(crate) const CALLS: &[u32] = &[
+    detonate::addr::RANDOM,
+    detonate::addr::WORLD_POSITION,
+    detonate::addr::WORLD_BASIS,
+    detonate::addr::DETACH,
+    detonate::addr::PLACE,
+    detonate::addr::RELATIVE,
+    detonate::addr::MARKER_TRIPLE,
+    detonate::addr::SOUND_SCALE,
+    detonate::addr::SOUND_START,
+    detonate::addr::ATTACHMENT,
+    detonate::addr::ATTACHMENT_UPDATE,
+    detonate::addr::DAMAGE_INIT,
+    detonate::addr::DAMAGE_INSTANCE,
+    detonate::addr::DAMAGE_AREA,
+    detonate::addr::SWEEP,
+    detonate::addr::NOTICE,
+    detonate::addr::ROOT_POSITION,
+    detonate::addr::END,
+    detonate::addr::END_EFFECT,
+    detonate::addr::LOCATION,
+    detonate::addr::SOUND_SLOTS,
+    detonate::addr::CHAIN_POINT,
+    detonate::addr::SPAWN,
+    detonate::addr::SOUND_PLAY,
+    ELEMENT_RELEASE, ELEMENT_WANTS, PART_SKIPPED, SYNC_VECTOR, SYNC_POSITION, MARK_CHANGED, UPDATE_FLAG, SWEEP, NORMALIZE, MARKERS, RANDOM, ALLOCATE, CONE, LOCATE, RELOCATE, OBJECT_VECTOR, SEAT_POINT, NOISE];
 
 impl sync::ReplicaHost for Rt {
     async fn release(&mut self, element: u32) {
@@ -170,6 +200,12 @@ impl target::TargetHost for Rt {
 
 use sim_objects::damage::guest::GuestMem;
 
+impl Callout for Rt {
+    async fn call(&mut self, what: &'static str, c: GuestCall) -> Regs {
+        self.go(what, c).await
+    }
+}
+
 /// `b9b90 (dl: keep; stack: object)`; `ret 4`. `eax` is whatever the last
 /// callee left, which no caller reads.
 pub async fn replica_physics(cx: Cx) -> EntryResult {
@@ -221,6 +257,36 @@ pub async fn target_point(cx: Cx) -> EntryResult {
     Ok(Ret::new(e.eax, 4))
 }
 
+/// `fc330 (stack: object, flag byte, time left)`; `ret 0c`; `eax` is
+/// whatever the last callee left, which no caller reads.
+pub async fn detonation(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (object, flag, time_left) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?);
+    let mut rt = Rt::new(&cx, e.esp);
+    detonate::detonate(&mut rt, e.esp, object, flag, time_left).await;
+    Ok(Ret::new(e.eax, 12))
+}
+
+/// `fcbc0 (eax: position, ecx: forward, edx: tag, esi: vector; stack:
+/// flag, flag)`; `ret 8`.
+pub async fn spawn_effect(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (a, b) = (cx.arg(0)?, cx.arg(1)?);
+    let mut rt = Rt::new(&cx, e.esp);
+    detonate::spawn_effect(&mut rt, e.esp, e.eax, e.ecx, e.edx, e.esi, a, b).await;
+    Ok(Ret::new(e.eax, 8))
+}
+
+/// `fcea0 (eax: tag; stack: position, forward, vector, marker, extra)`;
+/// `ret 14`.
+pub async fn spawn_sounds(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let (position, forward, vector, marker, extra) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?, cx.arg(4)?);
+    let mut rt = Rt::new(&cx, e.esp);
+    detonate::sounds(&mut rt, e.esp, e.eax, position, forward, vector, marker, extra).await;
+    Ok(Ret::new(e.eax, 20))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -234,6 +300,9 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::PROJECTILE_COLLIDE, LABEL, boxed!(collide)).replaces_guest();
     b.raw().implement_async(&points::TRAIL_SPAWN_POINTS, LABEL, boxed!(spawn_points)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_TARGET_POINT, LABEL, boxed!(target_point)).replaces_guest();
+    b.raw().implement_async(&points::PROJECTILE_DETONATE, LABEL, boxed!(detonation)).replaces_guest();
+    b.raw().implement_async(&points::PROJECTILE_SPAWN_EFFECT, LABEL, boxed!(spawn_effect)).replaces_guest();
+    b.raw().implement_async(&points::PROJECTILE_SPAWN_SOUNDS, LABEL, boxed!(spawn_sounds)).replaces_guest();
 }
 
 #[cfg(test)]
