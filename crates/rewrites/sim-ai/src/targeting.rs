@@ -12,7 +12,9 @@ use crate::{orders, perception, x};
 pub const PORTS: &[Port] = &[
     (0x264260, "targeting::f264260"),
     (0x264940, "targeting::f264940"),
+    (0x2651e0, "targeting::f2651e0"),
     (0x265050, "targeting::f265050"),
+    (0x265290, "targeting::f265290"),
     (0x265550, "targeting::f265550"),
     (0x265c30, "targeting::f265c30"),
     (0x265d30, "targeting::f265d30"),
@@ -436,4 +438,122 @@ pub async fn f264940(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
             x::ai::f268c60(cx, clump).await;
         }
     }
+}
+
+/// `2651e0` (`eax` an object, stack 0 a pointer to a word or null): for an object whose flag byte
+/// `+0x10a` has bit 2, the first element of its block (the word count `+0x120` shifted right by 3, the
+/// block at the offset `+0x122`, eight bytes each) whose word `+4` has any of the bits above the low
+/// three; true when its value (the word shifted right by 3) is below `0x7fff`, and the word the pointer
+/// names gets that value, or `0xffff` when it is false. A block that holds no such element is false
+/// (`ebx` is `0x7fff` then, but the word gets `0xffff`).
+pub fn f2651e0(cx: &mut AiCx, object: u32, out: Option<&mut u16>) -> bool {
+    use guest_layout::Off;
+    let body = cx.obj(object);
+    let mut found = false;
+    let mut value: u16 = 0xffff;
+    if (body.field(Off::<u8>::new(0x10a)) >> 2) & 1 != 0 {
+        let count = (i32::from(body.field(Off::<i16>::new(0x120))) as u32 >> 3) as i32;
+        let base = i32::from(body.field(Off::<i16>::new(0x122)));
+        let mut di: i32 = 0;
+        let mut index: i32 = 0;
+        if count > 0 {
+            loop {
+                let at = (base + index * 8 + 4) as u32;
+                let word = body.field(Off::<u16>::new(at));
+                if word & 0xfff8 != 0 {
+                    if word >> 3 < 0x7fff {
+                        found = true;
+                        value = word >> 3;
+                    }
+                    break;
+                }
+                di = di.wrapping_add(1);
+                index = i32::from(di as i16);
+                if index >= count {
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(out) = out {
+        *out = if found { value } else { 0xffff };
+    }
+    found
+}
+
+/// `265290` (stack 0 an actor, stack 1 a prop reference): true when the actor takes the reference as
+/// its target kind 4 or 3, and `25b910` has been given it. An object with no carrier (`+0x248`) and a
+/// reference `+0x28` under 13.5 is kind 4 when the actor is below kind 4, or at 4 on another object
+/// with its `+0x394` above the `+0x28`, and `2651e0` holds for the object: the actor's 88 bytes from
+/// `+0x358` are cleared, then the kind, the object (`+0x360`), the float 3.5 (`+0x36c`), the state
+/// `+0x35a` 0, the reference (`+0x368`) and the held `+0x364` none are set. Otherwise kind 3: a held
+/// target (`+0x26c`) must have a definition rank `+0x244` below the object's, the object's definition
+/// flag bit 7 (`+0x1ec`) must be set, its velocity (`+0x88`) longer than one, the definition's float
+/// `+4` plus 10 above the `+0x28`, and the actor below kind 3 or at 3 on another object with `+0x394`
+/// above the `+0x28`; then the kind 3, with the carrier as the held one, the definition's `+4` as the
+/// float, and the state 1 when the carrier is not apart from the actor's team (`1df560`).
+pub async fn f265290(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> bool {
+    let (object, o28) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.object(), r.o28())
+    };
+    let definition = l2::body_u32(cx, object, 0);
+    let words = cx.tags.unit_definition_words(definition);
+    if l2::body_u32(cx, object, 0x248) == NONE && f32::from_bits(0x4158_0000) > o28 {
+        let kind = cx.actor(actor).o358() as i16;
+        let fits = kind < 4 || (kind == 4 && cx.actor(actor).o360() != object && cx.actor(actor).o394() > o28);
+        if fits && f2651e0(cx, object, None) {
+            {
+                let a = cx.actor_mut(actor);
+                a.bytes[0x358..0x358 + 0x58].fill(0);
+                a.set_o358(4);
+                a.set_o360(object);
+                a.set_o36c(0x4060_0000);
+                a.set_o35a(0);
+                a.set_o368(reference);
+                a.set_o364(NONE);
+            }
+            perception::f25b910(cx, actor, reference).await;
+            return true;
+        }
+    }
+    let held = cx.actor(actor).o26c();
+    if held != NONE {
+        let held_rank = cx.tags.unit_definition_words(l2::body_u32(cx, held, 0)).w244;
+        if !(held_rank < words.w244) {
+            return false;
+        }
+    }
+    if (words.d1ec >> 7) & 1 == 0 {
+        return false;
+    }
+    let v = [l2::body_f32(cx, object, 0x88), l2::body_f32(cx, object, 0x8c), l2::body_f32(cx, object, 0x90)];
+    let squared = (v[0] * v[0] + v[1] * v[1]) + v[2] * v[2];
+    if !(squared > f32::from_bits(0x3f80_0000)) || !(words.f4 + f32::from_bits(0x4120_0000) > o28) {
+        return false;
+    }
+    let kind = cx.actor(actor).o358() as i16;
+    if kind >= 3 && (kind != 3 || cx.actor(actor).o360() == object || !(cx.actor(actor).o394() > o28)) {
+        return false;
+    }
+    let carrier = l2::body_u32(cx, object, 0x248);
+    {
+        let a = cx.actor_mut(actor);
+        a.bytes[0x358..0x358 + 0x58].fill(0);
+        a.set_o358(3);
+        a.set_o360(object);
+        a.set_o364(carrier);
+        a.set_o36c(words.f4.to_bits());
+        a.set_o35a(0);
+        a.set_o368(reference);
+    }
+    if carrier != NONE {
+        let team = cx.actor(actor).team();
+        let theirs = l2::body_u16(cx, carrier, 0x138) as i16;
+        if !x::game::f1df560(cx, team, theirs).await {
+            cx.actor_mut(actor).set_o35a(1);
+        }
+    }
+    perception::f25b910(cx, actor, reference).await;
+    true
 }

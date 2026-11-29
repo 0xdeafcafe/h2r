@@ -40,6 +40,8 @@ pub struct AiTags {
     f238: BTreeMap<u16, f32>,
     /// The float at `+0xd0` of each biped, vehicle, weapon, equipment and projectile definition.
     f_d0: BTreeMap<u16, f32>,
+    /// The words `265290` reads of each biped and vehicle definition.
+    unit_words: BTreeMap<u16, UnitWords>,
     /// The word at `+0xe6` of each projectile definition.
     limit_e6: BTreeMap<u16, i16>,
     /// The style tags by slot (`styl`, read at `+0x24` and `+0x32` through `272a00`).
@@ -63,6 +65,17 @@ pub struct StyleTag {
     pub byte_32: u8,
     /// `+0x24`: the stance index when `byte_32` is zero.
     pub word_24: u16,
+}
+
+/// The words of a biped or vehicle definition `265290` reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UnitWords {
+    /// `+0x4`: a float the reference's `+0x28` is held against (plus 10).
+    pub f4: f32,
+    /// `+0x1ec`: flag bits; bit 7 lets the unit be a target kind 3.
+    pub d1ec: u32,
+    /// `+0x244`: a rank; a held target of a lower rank than the reference's object keeps the reference out.
+    pub w244: i16,
 }
 
 /// One element of the scenario's style palette: the tag reference's datum at `+4`.
@@ -354,6 +367,7 @@ impl AiTags {
         let mut flags_bc = BTreeMap::new();
         let mut f238 = BTreeMap::new();
         let mut f_d0 = BTreeMap::new();
+        let mut unit_words = BTreeMap::new();
         let mut limit_e6 = BTreeMap::new();
         let mut styles = BTreeMap::new();
         let mut l2 = crate::tags_l2::Lane2Tags::default();
@@ -406,6 +420,8 @@ impl AiTags {
             if matches!(&loc.group, b"bipd" | b"vehi") {
                 let b = bytes(src, loc.address + 0x238, 4)?;
                 f238.insert(index, f32_at(&b, 0));
+                let w = bytes(src, loc.address, 0x248)?;
+                unit_words.insert(index, UnitWords { f4: f32_at(&w, 0x4), d1ec: u32_at(&w, 0x1ec), w244: i16_at(&w, 0x244) });
             }
             if &loc.group == b"proj" {
                 let b = bytes(src, loc.address + 0xe6, 2)?;
@@ -422,6 +438,7 @@ impl AiTags {
             flags_bc,
             f238,
             f_d0,
+            unit_words,
             limit_e6,
             styles,
             style_palette: Some(style_palette),
@@ -642,6 +659,20 @@ impl AiTags {
             Some(f) => *f,
             None => panic!("sim-ai: AiTags::object_definition_fd0 (0x265050): tag {definition:#010x} is not a unit, item or projectile definition"),
         }
+    }
+
+    /// A biped or vehicle definition's words `265290` reads (`+4`, `+0x1ec`, `+0x244`).
+    pub fn unit_definition_words(&self, definition: u32) -> UnitWords {
+        match self.unit_words.get(&(definition as u16)) {
+            Some(w) => *w,
+            None => panic!("sim-ai: AiTags::unit_definition_words (0x265290): tag {definition:#010x} is not a biped or vehicle definition"),
+        }
+    }
+
+    /// A biped or vehicle definition's words, for a fixture.
+    pub fn with_unit_words(mut self, definition: u32, words: UnitWords) -> Self {
+        self.unit_words.insert(definition as u16, words);
+        self
     }
 
     /// An object definition's `+0xd0`, for a fixture.

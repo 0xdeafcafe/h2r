@@ -4,7 +4,7 @@ use super::seed;
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
 use sim_ai::records::{Actor, Prop, PropRef, Track};
-use sim_ai::tags::AiTags;
+use sim_ai::tags::{AiTags, UnitWords};
 use sim_ai::tags_l2::{CHAR_BLOCKS, CharImage, Lane2Tags, RawBlock};
 
 /// One actor (slot 0, AI on), one hostile prop (slot 0) and one reference to it (slot 0, kind 1,
@@ -34,6 +34,10 @@ fn scored(f: &mut Fixture) {
     rr.set_next(u32::MAX);
     rr.set_o18(1);
     rr.set_o24(1);
+}
+
+fn first_object() -> u32 {
+    seed::object(&mut Fixture::new(), 6, 0).raw()
 }
 
 fn with_prop(f: &mut Fixture, set: fn(&mut Prop)) {
@@ -126,6 +130,37 @@ fn near(f: &mut Fixture) {
     rr.set_o27(3);
 }
 
+/// The object's block of eight-byte elements (flag bit 2 of `+0x10a`, count 1 in `+0x120`, offset `+0x200`) whose
+/// first element's word `+4` is `word`.
+fn blocked(f: &mut Fixture, object: sim_world::Handle, word: i16) {
+    seed::set_u8(f, object, 0x10a, 4);
+    seed::set_i16(f, object, 0x120, 8);
+    seed::set_i16(f, object, 0x122, 0x200);
+    seed::set_i16(f, object, 0x204, word);
+}
+
+/// `scored`, the object a biped definition (tag slot 0: `+4` is 5, flag bit 7 set, rank 3) with no carrier.
+fn unit_target(f: &mut Fixture) {
+    scored(f);
+    f.tags = AiTags::default().with_unit_words(0, UnitWords { f4: 5.0, d1ec: 0x80, w244: 3 });
+    let o = f.objects.handle_at(0).expect("slot 0 is live");
+    seed::set_u32(f, o, 0x248, u32::MAX);
+}
+
+/// `unit_target`, the object moving (`+0x88` is 2).
+fn moving_unit(f: &mut Fixture) {
+    unit_target(f);
+    let o = f.objects.handle_at(0).expect("slot 0 is live");
+    seed::set_u32(f, o, 0x88, 2.0f32.to_bits());
+}
+
+/// `unit_target`, with the block `2651e0` finds a value in.
+fn unit_in_block(f: &mut Fixture) {
+    unit_target(f);
+    let o = f.objects.handle_at(0).expect("slot 0 is live");
+    blocked(f, o, 0x28);
+}
+
 /// The stack arguments: the actor (slot 0), then the reference (slot 0).
 fn args() -> Args {
     Args::none().with_stack(0, 0).with_stack(1, 0)
@@ -146,6 +181,13 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x265550, "taking the reference", seed: |f| moving(f, 30.0, 1.0), args: args(), compare: [Ret, Actors, Rng]),
         sim_ai::case!(0x264940, "a hostile prop", seed: scored, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Props]),
         sim_ai::case!(0x264940, "a near prop that is not hostile", seed: near, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Props]),
+        sim_ai::case!(0x2651e0, "no flag bit 2", seed: |f| { seed::object(f, 6, 0); }, args: Args::none().with_reg(Reg::Eax, first_object()).with_mem(Slot::Stack(0), &[7]), compare: [Ret, Mem]),
+        sim_ai::case!(0x2651e0, "a first element with a value", seed: |f| { let o = seed::object(f, 6, 0); blocked(f, o, 0x28); }, args: Args::none().with_reg(Reg::Eax, first_object()).with_mem(Slot::Stack(0), &[7]), compare: [Ret, Mem]),
+        sim_ai::case!(0x2651e0, "a first element with the value 0x7fff", seed: |f| { let o = seed::object(f, 6, 0); blocked(f, o, -8); }, args: Args::none().with_reg(Reg::Eax, first_object()).with_mem(Slot::Stack(0), &[7]), compare: [Ret, Mem]),
+        sim_ai::case!(0x2651e0, "an element with no bits above the low three", seed: |f| { let o = seed::object(f, 6, 0); blocked(f, o, 5); }, args: Args::none().with_reg(Reg::Eax, first_object()).with_mem(Slot::Stack(0), &[7]), compare: [Ret, Mem]),
+        sim_ai::case!(0x265290, "an object that does not move", seed: unit_target, args: args(), compare: [Ret, Actors]),
+        sim_ai::case!(0x265290, "kind 3 taken", seed: moving_unit, args: args(), compare: [Ret, Actors, Rng]),
+        sim_ai::case!(0x265290, "kind 4 taken", seed: unit_in_block, args: args(), compare: [Ret, Actors, Rng]),
         sim_ai::case!(0x265c30, "a reference with no track", seed: scored, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0).with_stack(1, 1), compare: [Tracks]),
         sim_ai::case!(0x265c30, "the time stamped", seed: tracked, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0).with_stack(1, 1), compare: [Tracks]),
         sim_ai::case!(0x265c30, "the stamp cleared", seed: tracked, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0).with_stack(1, 0), compare: [Tracks]),
