@@ -71,7 +71,7 @@ pub fn bundle_cmd(args: Vec<String>) -> Result<()> {
         unknown = out.unknown_skipped,
     );
     println!("host-data: bot nav data for {} multiplayer maps", out.nav_maps);
-    if spec.firefight {
+    if spec.firefight.is_some() {
         println!(
             "host-data: Firefight kits for {} multiplayer maps ({} from the disc, not stripped)",
             out.kits, out.kit_bases_unstripped
