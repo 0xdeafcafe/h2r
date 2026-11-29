@@ -222,21 +222,6 @@ pub fn init_with_cold(
     Ok(())
 }
 
-/// The lifted original for the shadow checks (`shadow.enable`,
-/// docs/engine/shadow-exec.md): this image's own analysis, from the cache
-/// the build left, without the interpreter's unread jump-table targets.
-/// Built when checks are first turned on; the run hands it to
-/// `sim_bridge::shadow::SHADOW` once the module is loaded.
-pub fn shadow_original() -> Result<Box<dyn lifted::Code>, String> {
-    let bytes = *XBE.get().ok_or("no image loaded")?;
-    let x: &'static xbe::Xbe<'static> =
-        Box::leak(Box::new(xbe::Xbe::parse(bytes).map_err(|e| e.to_string())?));
-    let (analysis, _) = crate::analyze_cached(x, crate::analysis_cache(bytes).as_deref())
-        .map_err(|e| format!("analysis: {e}"))?;
-    let analysis: &'static analyze::Analysis = Box::leak(Box::new(analysis));
-    Ok(Box::new(lifted::Original::new(analysis, x)?))
-}
-
 /// The analysed function start at or below `addr`, as `profile.fallbacks`
 /// names a site's function; `None` before the analysis is built (this
 /// never builds it).

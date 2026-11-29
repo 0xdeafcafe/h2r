@@ -67,7 +67,7 @@ pub mod targeting;
 /// executor runs the original.
 pub struct Seat {
     pub point: &'static Point,
-    /// The shadow registry's name, and the label the plan installs under.
+    /// The name used for this body's counters.
     pub name: &'static str,
     /// Return sites, sorted: the entries the dispatcher can resume at.
     pub sites: &'static [u32],

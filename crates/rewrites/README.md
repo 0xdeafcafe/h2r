@@ -13,7 +13,7 @@ The rewrites domain holds Rust that replaces a guest subsystem: ported engine fu
 | [sim-sound](sim-sound/README.md) | Sound scheduling, listener, environment and mixer parameters. |
 | [sim-world](sim-world/README.md) | The World: salted slot pools, canonical save and restore, hash and RNG. |
 | [sim-state](sim-state/README.md) | Read-only typed views of the simulation for theater, stats, Live and the agent API. |
-| [sim-bridge](sim-bridge/README.md) | The guest side of the native simulation: installs, tick driver and shadow checks. |
+| [sim-bridge](sim-bridge/README.md) | The guest side of the native simulation: hook installs and the tick driver. |
 | [frame-scene](frame-scene/README.md) | FrameScene: the owned, typed snapshot of a rendered frame. |
 | [scene-extract](scene-extract/README.md) | Guest memory to FrameScene; the only render code with guest offsets. |
 | [native-render](native-render/README.md) | The native GPU renderer, drawn from a FrameScene. |

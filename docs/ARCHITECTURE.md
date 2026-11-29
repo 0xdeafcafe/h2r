@@ -114,9 +114,7 @@ register itself as the override for an address, so the game runs at every
 step and a replacement can be backed out. Overrides are Rust features with
 hooks and switches ([feature-engine.md](engine/feature-engine.md)); the
 rewritten engine functions and their differential tests against the
-generated code are in [engine/README.md](engine/README.md), and
-shadow execution checks a port against the original on the states the
-game reaches as it runs ([shadow-exec.md](engine/shadow-exec.md)). Booting and
+original guest code are in [engine/README.md](engine/README.md). Booting and
 running is in [BOOT.md](runtime/BOOT.md).
 
 Statically linked SDK libraries (D3D, DSOUND, XONLINE, XNET, BINK, ...) are
@@ -187,7 +185,7 @@ the workspace checks are in
 | `x87` | recompiler | Exact software x87 (ext80) helpers that lifted x87 code calls ([FLOAT-ABI.md](lifter/FLOAT-ABI.md)) † | [FLOAT-ABI.md](lifter/FLOAT-ABI.md) | done |
 | `background` | runtime | Background work in the game process: named threads below the game's own priority, and the worker cap for background jobs (docs/runtime/background-work.md) | [background-work.md](runtime/background-work.md) |  |
 | `kernel` | runtime | Xbox kernel HLE: threads, scheduling on a logical clock, sync, memory, files ([kernel-imports.md](runtime/kernel-imports.md), [kernel README](../crates/runtime/kernel/README.md)) † | [kernel-imports.md](runtime/kernel-imports.md), [kernel README](../crates/runtime/kernel/README.md) | in progress: covers the boot to the menu and the first level |
-| `lifted` | runtime | The lifted original on the IR interpreter: the oracle for port differential tests and for runtime shadow checks (docs/engine/shadow-exec.md) | [shadow-exec.md](engine/shadow-exec.md) |  |
+| `lifted` | runtime | The lifted original on the IR interpreter: the oracle for port differential tests (docs/engine/shadow-exec.md) | [shadow-exec.md](engine/shadow-exec.md) |  |
 | `logging` | runtime | Structured logging: tracing with H2_LOG levels, a bounded ring for the agent API, an optional JSON lines file (docs/runtime/logging.md) | [logging.md](runtime/logging.md) |  |
 | `mem-watch` | runtime | Process footprint history, memory limits, diagnostic reports and the memory flight recorder |  |  |
 | `recomp` | runtime | Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/BOOT.md) | [BOOT.md](runtime/BOOT.md) |  |
@@ -218,7 +216,7 @@ the workspace checks are in
 | `render-bridge` | rewrites | The guest side of the native renderer: the frame step, its stage hooks, the guest D3D entries and the frame wait (docs/graphics/framescene.md) | [native-renderer.md](graphics/native-renderer.md), [framescene.md](graphics/framescene.md) | in progress |
 | `scene-extract` | rewrites | Guest memory to FrameScene: the only render code with guest offsets (docs/graphics/framescene.md) | [framescene.md](graphics/framescene.md) |  |
 | `sim-anim` | rewrites | Native animation sampling: decoded clips and the node-record sampler (docs/engine/anim-sampling.md) | [anim-sampling.md](engine/anim-sampling.md) |  |
-| `sim-bridge` | rewrites | The guest side of the native simulation: adapters from hook entries to the sim crates, the installs under impl.sim.native, the tick driver, the shadow checks (docs/engine/sim-rewrite.md) | [sim-rewrite.md](engine/sim-rewrite.md), [shadow-exec.md](engine/shadow-exec.md) | in progress |
+| `sim-bridge` | rewrites | The guest side of the native simulation: adapters from hook entries to the sim crates, the installs under impl.sim.native and the tick driver (docs/engine/sim-rewrite.md) | [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
 | `sim-collision` | rewrites | The native collision world: BSPs decoded once, queries as single Rust calls (docs/engine/sim-rewrite-collision.md) | [sim-rewrite-collision.md](engine/sim-rewrite-collision.md) |  |
 | `sim-core` | rewrites | Shared math, exact SSE-order lanes and float rules for the native simulation subsystems |  |  |
 | `sim-effects` | rewrites | The effects phase of the native simulation: the effect walk, the damage, object and sound part arms and the renderer's part events | [effects-parts.md](engine/effects-parts.md), [sim-rewrite.md](engine/sim-rewrite.md) | in progress |

@@ -135,7 +135,6 @@ connection to hold `session.claim`.
 | `input.list`, `input.log.read` | read | [Input logs](agent-api-input.md#input-act-like-a-player) |
 | `trace.*`, `flight.*` | read | [Tick traces and the flight recorder](agent-api-checks.md#tick-traces-and-the-flight-recorder) |
 | `guest.watch`, `guest.watch.read`, `guest.watch.stop` | act, read, act | [Guest call watch](agent-api-checks.md#guest-call-watch) |
-| `shadow.enable`, `shadow.disable`, `shadow.status` | act, act, read | [Shadow checks](agent-api-checks.md#shadow-checks) |
 | `map.reload` | act | [Test maps](agent-api-checks.md#test-maps) |
 | `maps.load`, `maps.test.list`, `create`, `load`, `remove` | act, read, act, act, act | [Test maps](agent-api-checks.md#test-maps) |
 | `packages.list` | read | [Content packages](agent-api-checks.md#content-packages) |
@@ -614,10 +613,6 @@ In [agent-api-checks.md](agent-api-checks.md#collision-the-native-collision-worl
 
 In [agent-api-checks.md](agent-api-checks.md#tick-traces-and-the-flight-recorder).
 
-## Shadow checks
-
-In [agent-api-checks.md](agent-api-checks.md#shadow-checks).
-
 ## Scripted scenarios with a verdict
 
 In [agent-api-checks.md](agent-api-checks.md#scripted-scenarios-with-a-verdict).
@@ -684,8 +679,6 @@ tests), `crates/extensions/agent/src/trace/tests.rs`, `crates/extensions/agent/s
   in a run.
 - `render.frame`, `load.timeline`, `world.raw`, `havok.*` and the
   `trace`/`flight` recorder against a running game.
-- `shadow.*` against the disc: the tests run
-  over synthetic code and memory.
 - `render.compare`, `render.capture`, `render.scene`, `render.parity`
   and `sim.hashes` against a running game.
 - `render.picture` against a running game, and its readback's cost to the

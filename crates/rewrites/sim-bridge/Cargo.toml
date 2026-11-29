@@ -1,13 +1,13 @@
 [package]
 name = "sim-bridge"
-description = "The guest side of the native simulation: adapters from hook entries to the sim crates, the installs under impl.sim.native, the tick driver, the shadow checks (docs/engine/sim-rewrite.md)"
+description = "The guest side of the native simulation: adapters from hook entries to the sim crates, the installs under impl.sim.native and the tick driver (docs/engine/sim-rewrite.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["engine/sim-rewrite.md", "engine/shadow-exec.md"]
+doc = ["engine/sim-rewrite.md"]
 
 [dependencies]
 logging.workspace = true
@@ -19,8 +19,6 @@ runtime.workspace = true
 # The ports the installs place (engine::sim_native, engine::sim_physics).
 engine = { path = "../engine", features = ["runtime-glue"] }
 guest-layout = { path = "../../hooking/guest-layout" }
-# Shadow checks of the sim ports against the lifted original (shadow.rs).
-lifted = { path = "../../runtime/lifted" }
 # The extension records the checkpoint hooks move (sim_ext.rs).
 # The Havok heap the World holds as its physics store (world.rs).
 sim-havok.workspace = true
@@ -46,6 +44,8 @@ sound-clips = { path = "../../platform/sound-clips" }
 map.workspace = true
 
 [dev-dependencies]
+# The reference for the typed callout differentials (lifted_diff.rs).
+lifted = { path = "../../runtime/lifted" }
 hs = { workspace = true, features = ["fixture"] }
 ir.workspace = true
 xiso.workspace = true

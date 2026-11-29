@@ -362,8 +362,8 @@ local seats drive 16% of the thread. Phantom seats may not run most of it,
 so census A's phantom arm decides whether this phase matters to hosts or
 only to players.
 
-Built behind `impl.sim.native.seats` (`crates/rewrites/engine/src/sim_seats`,
-one entry per function):
+Seat bodies install from `crates/rewrites/sim-bridge/src/sim_seats.rs`
+with one entry per function and no switch.
 
 | Entry | Function |
 |---|---|
@@ -374,20 +374,11 @@ one entry per function):
 | `13a838` | HUD per-seat update |
 | `1a66f0` | target comparator |
 | `16e5e0` | observer resource walk |
-| `1a5370`, `1a4900`, `1a4c00` | target search, follow update, shot aim: proven on the disc by the shadow arm rather than the synthetic differential |
-
-The entries install as the shadow's guest-authoritative arm: `shadow.enable`
-on, the original answers and each body is checked against it on a copy;
-checks off, the bodies answer. The switch retires `native_observer_camera`.
+| `1a5370`, `1a4900`, `1a4c00` | target search, follow update, shot aim |
 
 The aim-assist cone, the bound controller's device read and the eight leaf
 callees are kernels with their own arms, described in
 [sim-rewrite-sketches.md](sim-rewrite-sketches.md#seats-and-rules-phase-7-kernels).
-
-`observer-resources` (the trim that spares the headless host most of the
-prediction walk) stays on by default until the seats are promoted. With the
-seats on it stands down, because the seats' resource walk covers its point;
-with them off it keeps hosts fast. It goes when the seats default on.
 
 **Network replication.** Stays guest. Rust subsystems feed it the same arena
 state.
