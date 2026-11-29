@@ -41,8 +41,8 @@ pub fn install(
     }
     if let Some(menu) = menu {
         agent::menu::connect(menu, agent);
-        eprintln!(
-            "debug menu: touchpad click, hold Back + D-pad down, or ` on the keyboard (docs/runtime/debug-menu.md)"
+        logging::info!(
+            target: "debug_menu", "touchpad click, hold Back + D-pad down, or ` on the keyboard (docs/runtime/debug-menu.md)"
         );
     }
 }
@@ -76,6 +76,6 @@ fn watch_cheats(agent: &agent::Agent, line: Arc<Mutex<Vec<String>>>) {
             }
         });
     if let Err(e) = spawned {
-        eprintln!("debug menu: cheat line off: {e}");
+        logging::info!(target: "debug_menu", "cheat line off: {e}");
     }
 }

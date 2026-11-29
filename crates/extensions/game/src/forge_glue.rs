@@ -363,7 +363,7 @@ impl Driver {
         });
         opened.session = opened.session.with_base(rows.into_base());
         for line in opened.session.left_out() {
-            eprintln!("forge: the map's things leave out {line}");
+            logging::info!(target: "forge", "the map's things leave out {line}");
         }
         self.draft = take_draft().or_else(|| crate::lobby_start::forge_map().map(Draft::Saved));
         let mut editor = Editor::new(opened, &self.data, loaded.scenario, self.calls.clone());
@@ -374,7 +374,7 @@ impl Driver {
             let (body, problem) = forge::body::load(store, &who_of(Some(m)).profile);
             editor.set_body(body);
             if let Some(problem) = problem {
-                eprintln!("forge: {problem}");
+                logging::info!(target: "forge", "{problem}");
             }
         }
         if let Some(why) = why {
@@ -395,7 +395,7 @@ impl Driver {
                     e.set_reloading(false);
                     e.say(why, tick_of(m).unwrap_or_default());
                 }
-                None => eprintln!("forge: the map was not reloaded: {why}"),
+                None => logging::info!(target: "forge", "the map was not reloaded: {why}"),
             }
         }
     }
@@ -457,7 +457,7 @@ impl Driver {
                         Some(carry) => match reopen(carry, opened, loaded, m, tick) {
                             Ok(editor) => editor,
                             Err((why, opened)) => {
-                                eprintln!("forge: {why}");
+                                logging::info!(target: "forge", "{why}");
                                 self.fresh(opened, loaded, m, tick, Some(why))
                             }
                         },
@@ -483,7 +483,7 @@ impl Driver {
                     self.editor = Some(editor);
                 }
                 Err(error) => {
-                    eprintln!("forge: {error}");
+                    logging::warn!(target: "forge", "{error}");
                     self.reason = error;
                     return;
                 }
@@ -542,7 +542,7 @@ impl Driver {
             if let Some(store) = self.store.as_deref() {
                 for (key, value) in e.take_setting_writes() {
                     if let Err(why) = store.set(key, value) {
-                        eprintln!("forge: {key} was not saved: {why}");
+                        logging::info!(target: "forge", "{key} was not saved: {why}");
                     }
                 }
             }

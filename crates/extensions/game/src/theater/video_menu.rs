@@ -51,7 +51,7 @@ fn apply_settings(store: &Store, values: &std::collections::BTreeMap<String, i64
             _ => settings::Value::Int(bits),
         };
         if let Err(error) = store.force(def.key, value, "the film's settings") {
-            eprintln!("theater: could not set {} to the film's value: {error}", def.key);
+            logging::warn!(target: "theater", "could not set {} to the film's value: {error}", def.key);
         }
     }
 }

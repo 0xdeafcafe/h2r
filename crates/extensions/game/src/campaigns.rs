@@ -650,7 +650,7 @@ impl Progress {
             && let Some(path) = &self.path
             && let Err(e) = write(path, &file)
         {
-            eprintln!("campaigns: could not write {}: {e}", path.display());
+            logging::warn!(target: "campaigns", "could not write {}: {e}", path.display());
         }
         r
     }
@@ -899,7 +899,7 @@ fn has_installed_halo1(data_root: &Path) -> bool {
             stored.contains_key(&l.map)
         }),
         Err(e) => {
-            eprintln!("campaigns: invalid Halo 1 manifest in {}: {e}", dir.display());
+            logging::warn!(target: "campaigns", "invalid Halo 1 manifest in {}: {e}", dir.display());
             false
         }
     }
@@ -913,8 +913,8 @@ pub fn boot_state(data_root: &Path, disc: &Path) -> Option<State> {
     let (names, retail_campaigns, retail_maps) = match read_disc(disc) {
         Ok(v) => v,
         Err(e) => {
-            eprintln!(
-                "campaigns: the disc's level lists are unreadable ({e:#}); one campaign, as retail"
+            logging::warn!(
+                target: "campaigns", "the disc's level lists are unreadable ({e:#}); one campaign, as retail"
             );
             return None;
         }
@@ -929,7 +929,7 @@ pub fn boot_state(data_root: &Path, disc: &Path) -> Option<State> {
     let built = match cl::build(&ms, &retail_campaigns, &retail_maps) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("campaigns: {e}; one campaign, as retail");
+            logging::info!(target: "campaigns", "{e}; one campaign, as retail");
             return None;
         }
     };
@@ -938,8 +938,8 @@ pub fn boot_state(data_root: &Path, disc: &Path) -> Option<State> {
         eprintln!("{w}");
     }
     for b in &built {
-        eprintln!(
-            "campaigns: {} is campaign {} with {} levels (map ids {:#x}..={:#x})",
+        logging::info!(
+            target: "campaigns", "{} is campaign {} with {} levels (map ids {:#x}..={:#x})",
             b.key,
             b.campaign_id,
             b.levels.len(),

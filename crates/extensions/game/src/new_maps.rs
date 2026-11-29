@@ -103,7 +103,7 @@ pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
     match install(data_root, &mut d) {
         Ok(r) => {
             for n in &r.notices {
-                eprintln!("new maps: {n}");
+                logging::info!(target: "new_maps", "{n}");
             }
             crate::h1_variants::mp_variants().replace(r.variants.iter().cloned());
             if let Some(l) = r.line() {
@@ -113,7 +113,7 @@ pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
             r.overflow
         }
         Err(e) => {
-            eprintln!("new maps: not installed: {e:#}");
+            logging::warn!(target: "new_maps", "not installed: {e:#}");
             0
         }
     }

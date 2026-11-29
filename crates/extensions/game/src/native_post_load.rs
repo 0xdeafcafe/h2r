@@ -101,13 +101,13 @@ pub fn load<R: std::io::Read + std::io::Seek>(map: &mut Map<R>, files: &mut asse
         .filter_map(|t| Some((t.id, t.location.as_ref()?.address)))
         .collect();
     if egors.is_empty() {
-        eprintln!("native-post: the map has no screen effects");
+        logging::info!(target: "native_post", "the map has no screen effects");
         return out;
     }
     let mut lib = match ShaderLibrary::read(map) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("native-post: the shader tags do not read ({e}); every screen effect keeps its D3D draws");
+            logging::warn!(target: "native_post", "the shader tags do not read ({e}); every screen effect keeps its D3D draws");
             return out;
         }
     };
@@ -175,8 +175,8 @@ pub fn load<R: std::io::Read + std::io::Seek>(map: &mut Map<R>, files: &mut asse
     kept.sort();
     let mut why: Vec<_> = out.refused.iter().collect();
     why.sort();
-    eprintln!(
-        "native-post: {} of {} screen effects loaded ({passes} translated passes, {} bitmaps; implementations kept on D3D: {kept:?}); not loaded: {why:?}",
+    logging::warn!(
+        target: "native_post", "{} of {} screen effects loaded ({passes} translated passes, {} bitmaps; implementations kept on D3D: {kept:?}); not loaded: {why:?}",
         out.effects.len(),
         out.effects.len() + out.refused.values().sum::<usize>(),
         out.images.len(),

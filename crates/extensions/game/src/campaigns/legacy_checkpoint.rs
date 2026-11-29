@@ -192,8 +192,8 @@ pub fn recover(s: &State, m: &dyn GuestMemory) -> bool {
         Ok(())
     });
     if let Err(e) = result {
-        eprintln!(
-            "campaigns: could not preserve {profile}'s old {} checkpoint: {e}",
+        logging::warn!(
+            target: "campaigns", "could not preserve {profile}'s old {} checkpoint: {e}",
             game.key
         );
     }

@@ -330,7 +330,7 @@ impl Session {
         };
         for (key, &bits) in &film.values {
             let Some(def) = store.def(key).filter(|d| d.scope == settings::Scope::Sim) else {
-                eprintln!("theater: the film's setting {key} is not one of this build's");
+                logging::info!(target: "theater", "the film's setting {key} is not one of this build's");
                 continue;
             };
             let value = match store.get(def.key) {
@@ -339,7 +339,7 @@ impl Session {
             };
             match store.run_as(def.key, value) {
                 Ok(before) => loaned.push((key.clone(), before)),
-                Err(e) => eprintln!("theater: the film's setting {key}: {e}"),
+                Err(e) => logging::info!(target: "theater", "the film's setting {key}: {e}"),
             }
         }
         loaned
@@ -351,7 +351,7 @@ impl Session {
         };
         for (key, before) in loaned {
             if let Err(e) = store.run_as(key, *before) {
-                eprintln!("theater: putting back {key}: {e}");
+                logging::info!(target: "theater", "putting back {key}: {e}");
             }
         }
     }
@@ -375,7 +375,7 @@ impl Session {
             }
         } else if !self.watching() {
             if let Some(film) = self.disarm_watch() {
-                eprintln!("theater: film {film} stopped: its game came back to the main menu");
+                logging::info!(target: "theater", "film {film} stopped: its game came back to the main menu");
                 *self.watch.failed.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some(NOT_LOADED.into());
                 self.tell_return(&film, Some(NOT_LOADED));
@@ -424,7 +424,7 @@ impl Session {
             if let Some(info) = &state.watch {
                 self.give_back(&info.loaned);
             }
-            eprintln!("theater: a game started that is not the film's; the film is not watched");
+            logging::info!(target: "theater", "a game started that is not the film's; the film is not watched");
             return false;
         }
         *self.watch.failed.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -435,7 +435,7 @@ impl Session {
         let id = state.watch.as_ref().map(|w| w.film.clone());
         let recorder = std::mem::replace(&mut *s, *state);
         *self.watch.parked.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(recorder));
-        eprintln!("theater: watching film {}", id.unwrap_or_default());
+        logging::info!(target: "theater", "watching film {}", id.unwrap_or_default());
         true
     }
 
@@ -492,12 +492,12 @@ impl Session {
             s.seeking = None;
             (film, why)
         };
-        eprintln!("theater: film {film} stopped: {why}; leaving it for the main menu");
+        logging::info!(target: "theater", "film {film} stopped: {why}; leaving it for the main menu");
         *self.watch.failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
         if let Err(e) = self.queue(crate::game_menu::steps()) {
             // No way to the menu: the game in play is the film's, and the
             // recorder takes the session back as it is.
-            eprintln!("theater: could not queue the main menu: {e}");
+            logging::warn!(target: "theater", "could not queue the main menu: {e}");
             self.finish_watch(true);
         }
         true

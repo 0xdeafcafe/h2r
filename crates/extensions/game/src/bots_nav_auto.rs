@@ -49,8 +49,8 @@ pub fn start_with(
     // nav caches, whether or not the worker runs.
     bots::spots::set_verified_dir(bots::cache::dir(data_root));
     if !on {
-        eprintln!(
-            "bots: nav meshes are not built automatically ({}=0); `h2 bots nav all` builds them",
+        logging::info!(
+            target: "bots", "nav meshes are not built automatically ({}=0); `h2 bots nav all` builds them",
             autonav::ENV
         );
         return None;
@@ -71,7 +71,7 @@ pub fn start_with(
         worker.run();
     });
     if let Err(e) = spawned {
-        eprintln!("bots: nav meshes not built: {e}");
+        logging::info!(target: "bots", "nav meshes not built: {e}");
         return None;
     }
     Some(autonav::set_handle(handle))

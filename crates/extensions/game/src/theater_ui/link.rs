@@ -335,7 +335,7 @@ impl Theater {
                         if let Some(reply) = reply {
                             let _ = reply.send(Err(error));
                         } else {
-                            eprintln!("theater: {error}");
+                            logging::warn!(target: "theater", "{error}");
                         }
                     }
                 }
@@ -383,11 +383,11 @@ impl Theater {
                     archive_clip: None,
                 },
                 Ok(None) => {
-                    eprintln!("theater: film {film} is not in the library; no film page to open");
+                    logging::warn!(target: "theater", "film {film} is not in the library; no film page to open");
                     return;
                 }
                 Err(error) => {
-                    eprintln!("theater: could not reopen the film page: {error}");
+                    logging::warn!(target: "theater", "could not reopen the film page: {error}");
                     return;
                 }
             }
@@ -436,7 +436,7 @@ impl Theater {
         if let Some(link) = pending.take()
             && let Err(error) = self.queue_link(link, None)
         {
-            eprintln!("theater: {error}");
+            logging::warn!(target: "theater", "{error}");
         }
     }
 
@@ -635,7 +635,7 @@ impl Feature for Driver {
                         if let Some(reply) = ready.reply {
                             let _ = reply.send(result);
                         } else if let Err(e) = result {
-                            eprintln!("theater: {e}");
+                            logging::info!(target: "theater", "{e}");
                         }
                         let out = cx
                             .call(GuestCall::new(points::UI_UPDATE.base).args([elapsed]))

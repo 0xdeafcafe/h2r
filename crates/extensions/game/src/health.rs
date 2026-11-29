@@ -359,8 +359,8 @@ impl hooks::Feature for H1Health {
                 if let Ok(Some(would)) = apply_hold(&mut *mem, mode(), before)
                     && !s.said_hold.swap(true, Ordering::Relaxed)
                 {
-                    eprintln!(
-                        "health: Halo 1 model: held a player's body at {:.3} (Halo 2 would have regenerated it to {would:.3}); said once per game",
+                    logging::info!(
+                        target: "health", "Halo 1 model: held a player's body at {:.3} (Halo 2 would have regenerated it to {would:.3}); said once per game",
                         before.health
                     );
                 }
@@ -412,8 +412,8 @@ impl hooks::Feature for H1Health {
                         Ok(name) => {
                             set_mode(model_for_map(&name, HALO1_SANDBOX.load(Ordering::Relaxed)))
                         }
-                        Err(e) => eprintln!(
-                            "health: the map's name could not be read ({e:?}); model unchanged"
+                        Err(e) => logging::warn!(
+                            target: "health", "the map's name could not be read ({e:?}); model unchanged"
                         ),
                     }
                     eprintln!("{}", start_line(mode(), forced().is_some()));
@@ -467,14 +467,14 @@ pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<bool> {
     match parse_override(env.as_deref()) {
         Ok(Some(m)) => {
             force(Some(m));
-            eprintln!(
-                "health: DEBUG OVERRIDE {ENV}={}: the {} health model on every map (not for play; docs/halo1/health.md)",
+            logging::info!(
+                target: "health", "DEBUG OVERRIDE {ENV}={}: the {} health model on every map (not for play; docs/halo1/health.md)",
                 env.as_deref().unwrap_or_default().trim(),
                 m.name()
             );
         }
         Ok(None) => {}
-        Err(e) => eprintln!("health: {e}; ignored"),
+        Err(e) => logging::warn!(target: "health", "{e}; ignored"),
     }
     let added = registry
         .add(&H1Health {
@@ -482,7 +482,7 @@ pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<bool> {
         })
         .map_err(|e| anyhow::anyhow!("health: {e}"))?;
     if !added {
-        eprintln!("health: off: switched off (H2_FEATURES); Halo 2's model on every map");
+        logging::info!(target: "health", "off: switched off (H2_FEATURES); Halo 2's model on every map");
     }
     Ok(added)
 }

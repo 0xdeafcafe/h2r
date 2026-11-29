@@ -62,7 +62,7 @@ pub fn load<R: Read + Seek>(
     };
     let data = load_shader(map, files, shader, images, decoder);
     if let Err(why) = &data {
-        eprintln!("native-ocean: the ocean shader does not load ({why}); its draw panics as `water ocean: program`");
+        logging::error!(target: "native_ocean", "the ocean shader does not load ({why}); its draw panics as `water ocean: program`");
     }
     Some(data)
 }
@@ -175,7 +175,7 @@ impl Glue {
             semantics: &data.semantics,
         };
         let program = ocean_gpu::compile(&src, &stream).map_err(|why| {
-            eprintln!("native-ocean: the ocean pass does not compile for stream type {kind} ({why})");
+            logging::warn!(target: "native_ocean", "the ocean pass does not compile for stream type {kind} ({why})");
             "program"
         })?;
         let program = Arc::new(program);
@@ -296,7 +296,7 @@ impl native_render::Stage for OceanPass {
                 match OceanSet::new(&device, &queue, Arc::clone(&program), &mut stage_image) {
                     Ok(set) => *gpu = Some((device.clone(), set)),
                     Err(why) => {
-                        eprintln!("native-ocean: the ocean set does not upload ({why})");
+                        logging::warn!(target: "native_ocean", "the ocean set does not upload ({why})");
                         water_end::ocean_unported("program");
                     }
                 }

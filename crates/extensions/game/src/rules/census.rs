@@ -124,7 +124,7 @@ pub fn layout_doc(
     let mut doc = match forge_doc::ForgeDoc::from_bytes(json.as_bytes(), &forge_doc::Limits::default()) {
         Ok(doc) => doc,
         Err(e) => {
-            eprintln!("rules: the built-in layout of {map} does not read, the map keeps its own labels: {e}");
+            logging::warn!(target: "rules", "the built-in layout of {map} does not read, the map keeps its own labels: {e}");
             return None;
         }
     };

@@ -31,6 +31,7 @@ use frame_scene::{
 };
 use guest_layout::memory::{GuestMemory, MemFault};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use timeline::native::Ui;
 
 /// The loading state's bytes: `+0` set by `0x00028980` and cleared by the
@@ -531,6 +532,74 @@ pub fn plan(frame: &Frame, art: &Bitmaps) -> Result<Overlay, OverlayError> {
     Ok(list)
 }
 
+/// The loading counters, process-wide and cumulative: `render.scene` reads
+/// these through [`counters`], since its counters are the bridge's own
+/// sources and not the timeline columns `render.stats` reads (a count made
+/// only through `Ui::count` lands in the frame's thread-local column).
+static COUNTS: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];
+const NAMES: [&str; 10] = [
+    "native_ui_loading_outside_frames",
+    "native_ui_loading_loop_frames",
+    "native_ui_loading_frames",
+    "native_ui_loading_quads_placed",
+    "native_ui_loading_skipped_inactive",
+    "native_ui_loading_skipped_no_screen",
+    "native_ui_loading_skipped_empty",
+    "native_ui_loading_skipped_refused",
+    "native_ui_loading_skipped_unplaced",
+    "native_ui_overlay_loading_quads",
+];
+
+fn bump(slot: usize) {
+    COUNTS[slot].fetch_add(1, Ordering::Relaxed);
+}
+
+/// Counts `ui` in the timeline's column and in [`counters`].
+fn note(ui: Ui) {
+    let slot = match ui {
+        Ui::LoadingOutsideFrames => 0,
+        Ui::LoadingFrames => 2,
+        Ui::LoadingQuadsPlaced => 3,
+        Ui::LoadingSkippedInactive => 4,
+        Ui::LoadingSkippedNoScreen => 5,
+        Ui::LoadingSkippedEmpty => 6,
+        Ui::LoadingSkippedRefused => 7,
+        Ui::LoadingSkippedUnplaced => 8,
+        Ui::OverlayLoadingQuads => 9,
+        _ => return ui.count(),
+    };
+    bump(slot);
+    ui.count();
+}
+
+/// The outside view ran (`one_frame::menu::outside`): counted, said once.
+pub fn note_outside() {
+    once(&OUTSIDE_SAID, "loading: outside runs");
+    note(Ui::LoadingOutsideFrames);
+}
+
+/// The frame loop view ran (`one_frame::menu::loop_view`, the map load's
+/// frames): counted, said once.
+pub fn note_loop() {
+    once(&LOOP_SAID, "loading: loop view runs");
+    bump(1);
+}
+
+/// Every loading counter, zero or not.
+pub fn counters() -> impl Iterator<Item = (String, u64)> {
+    NAMES.iter().zip(&COUNTS).map(|(k, v)| ((*k).to_owned(), v.load(Ordering::Relaxed)))
+}
+
+static OUTSIDE_SAID: AtomicBool = AtomicBool::new(false);
+static LOOP_SAID: AtomicBool = AtomicBool::new(false);
+static DRAW_SAID: AtomicBool = AtomicBool::new(false);
+
+fn once(said: &AtomicBool, line: &str) {
+    if !said.swap(true, Ordering::Relaxed) {
+        eprintln!("{line}");
+    }
+}
+
 /// Rust's timers, kept between frames.
 static TIMERS: Mutex<Timers> = Mutex::new(Timers { smooth: 0.0, sweep: 0.0 });
 
@@ -545,6 +614,20 @@ fn clock(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
         return Ok(0.0);
     }
     Ok(mem.i32(at + 8)? as f32 * mem.f32(at + 4)?)
+}
+
+/// The loading screen's share through the load, 0 to 1, as the screen
+/// reads it ([`progress`] over the state at [`START`], [`PROGRESS`] and
+/// [`DURATION`]). 1 is the "100%" the screen shows; 0 with no screen open.
+pub fn share(mem: &dyn GuestMemory) -> Result<f32, MemFault> {
+    let pointer = mem.u32(PROGRESS)?;
+    let progress_in = if pointer == 0 { None } else { Some(mem.f32(pointer)?) };
+    Ok(progress(&Inputs {
+        now: clock(mem)?,
+        start: mem.f32(START)?,
+        progress: progress_in,
+        duration: mem.f32(DURATION)?,
+    }))
 }
 
 /// A bitmap tag's image sizes by its datum, `None` for no handle or a tag
@@ -586,14 +669,15 @@ pub fn finish(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
 /// and, when the fade is complete with no progress float to wait for, the
 /// state cleared (`0x00028980`'s counterpart).
 pub fn draw(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    once(&DRAW_SAID, "loading: draw active");
     if mem.u8(ACTIVE)? == 0 {
-        Ui::LoadingSkippedInactive.count();
+        note(Ui::LoadingSkippedInactive);
         return Ok(());
     }
-    Ui::LoadingFrames.count();
+    note(Ui::LoadingFrames);
     let screen = mem.u32(SCREEN)?;
     if screen == 0 {
-        Ui::LoadingSkippedNoScreen.count();
+        note(Ui::LoadingSkippedNoScreen);
         crate::gap::once("loading: the screen record [0x00485a80] is not set");
         return Ok(());
     }
@@ -631,15 +715,15 @@ pub fn draw(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
         Ok(list) if !list.is_empty() => {
             let items = list.items.len();
             if super::screen_draw::try_place_part(mem, list, "loading screen") {
-                Ui::OverlayLoadingQuads.count();
-                (0..items).for_each(|_| Ui::LoadingQuadsPlaced.count());
+                note(Ui::OverlayLoadingQuads);
+                (0..items).for_each(|_| note(Ui::LoadingQuadsPlaced));
             } else {
-                Ui::LoadingSkippedUnplaced.count();
+                note(Ui::LoadingSkippedUnplaced);
             }
         }
-        Ok(_) => Ui::LoadingSkippedEmpty.count(),
+        Ok(_) => note(Ui::LoadingSkippedEmpty),
         Err(why) => {
-            Ui::LoadingSkippedRefused.count();
+            note(Ui::LoadingSkippedRefused);
             crate::gap::once(format_args!("loading: the overlay refused the pass: {why:?}"));
         }
     }

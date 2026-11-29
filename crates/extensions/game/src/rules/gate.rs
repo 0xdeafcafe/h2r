@@ -152,8 +152,8 @@ impl Gate {
         }
         self.verdict = check(&input.key, sources);
         if let Verdict::Blocked(p) = &self.verdict {
-            eprintln!(
-                "rules: the lobby's map does not have what the script needs, Start Game is held: {}",
+            logging::warn!(
+                target: "rules", "the lobby's map does not have what the script needs, Start Game is held: {}",
                 p.join("; ")
             );
         }
@@ -186,7 +186,7 @@ pub fn check(key: &Key, sources: &dyn Sources) -> Verdict {
         Ok(c) => c,
         Err(e) if siege => return Verdict::Blocked(vec![format!("Siege cannot read this map's objectives: {e}")]),
         Err(e) => {
-            eprintln!("rules: the lobby's map census could not be read, the host checks at the start: {e}");
+            logging::warn!(target: "rules", "the lobby's map census could not be read, the host checks at the start: {e}");
             return Verdict::Clear;
         }
     };

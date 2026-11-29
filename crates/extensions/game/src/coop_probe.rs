@@ -679,8 +679,8 @@ impl HashLog {
             self.pools = lockstep::pools::find_pools(&self.buf);
             let n = self.pools.len();
             self.note(&format!("tick {tick} pools {n} at {base:#x}"));
-            eprintln!(
-                "coop-probe: hashing the game-state block at {base:#x}: {n} pools; writing {}",
+            logging::info!(
+                target: "coop_probe", "hashing the game-state block at {base:#x}: {n} pools; writing {}",
                 self.path.display()
             );
         }
@@ -923,7 +923,7 @@ pub static HOOKED: &[&Point] = &[
 ];
 
 fn say(s: &str) {
-    eprintln!("coop-probe: {s}");
+    logging::info!(target: "coop_probe", "{s}");
 }
 
 fn lock(s: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
@@ -1488,9 +1488,9 @@ pub fn install_live(
     rt.edit_dispatch(|d| taken = occupied(|a| d.override_name(a).map(str::to_owned)));
     if !taken.is_empty() {
         for t in &taken {
-            eprintln!("coop-live: refused: {t}");
+            logging::warn!(target: "coop_live", "refused: {t}");
         }
-        eprintln!("coop-live: off: an address it needs is already overridden");
+        logging::info!(target: "coop_live", "off: an address it needs is already overridden");
         return Ok(None);
     }
     let arm = Arc::new(Arm::default());

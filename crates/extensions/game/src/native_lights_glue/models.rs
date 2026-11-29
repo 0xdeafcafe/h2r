@@ -426,7 +426,7 @@ fn load(
         let (model, why) = light_model(&sections, formats, &semantics);
         if hooks::native_verbose() {
             for w in &why {
-                eprintln!("native-lights: {name}: model {:#010x}: {w}", mode.0);
+                logging::info!(target: "native_lights", "{name}: model {:#010x}: {w}", mode.0);
             }
         }
         for section in model.sections.values() {
@@ -437,8 +437,8 @@ fn load(
         }
         out.models.models.insert(mode.0, model);
     }
-    eprintln!(
-        "native-lights: {name}: {} models, {parts} lit parts for the scene groups' object entries ({refused} models do not read), {} vertex programs, {} stage images",
+    logging::warn!(
+        target: "native_lights", "{name}: {} models, {parts} lit parts for the scene groups' object entries ({refused} models do not read), {} vertex programs, {} stage images",
         out.models.models.len(),
         out.microcode.len(),
         out.images.len()

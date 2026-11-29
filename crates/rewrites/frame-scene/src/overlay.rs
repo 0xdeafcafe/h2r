@@ -151,13 +151,16 @@ impl OverlayMaterial {
         }
     }
 
-    /// Engine font `font`'s glyphs, alpha blended. Point sampling: the
-    /// pages hold glyphs rasterised at the display's density, so a page
+    /// Engine font `font`'s glyphs, alpha blended, the page's texel times
+    /// the run's colour (`Combiner::Texture`): a plain glyph's texels are
+    /// white, so it takes the run's colour with its coverage as alpha, and
+    /// a button or medal glyph keeps the colours of its own. Point
+    /// sampling: the pages hold glyphs rasterised at the display's density, so a page
     /// texel draws near 1:1 and a texel keeps the coverage the page holds
     /// (a covered texel of a 1x page draws at its full value).
     pub fn text(font: u16) -> OverlayMaterial {
         OverlayMaterial {
-            program: Program::Fixed(Combiner::TextureAlpha),
+            program: Program::Fixed(Combiner::Texture),
             texture: OverlayTexture::Glyphs { font },
             sampler: Sampler { wrap: false, point: true },
             blend: OverlayBlend::ALPHA,
@@ -1333,5 +1336,13 @@ mod tests {
         o.push_fill(all, [0.0, 0.0, 9.0, 9.0], [1.0; 4], OverlayBlend::Off).unwrap();
         let clips: Vec<_> = o.items.iter().map(|i| i.clip).collect();
         assert_eq!(clips, [all, half, all], "the narrow clip is the middle item's alone");
+    }
+
+    #[test]
+    fn text_multiplies_the_page_texel_by_the_run_colour() {
+        let m = OverlayMaterial::text(3);
+        assert_eq!(m.program, Program::Fixed(Combiner::Texture), "a button glyph keeps its own colours");
+        assert_eq!(m.texture, OverlayTexture::Glyphs { font: 3 });
+        assert!(m.sampler.point && m.sampled());
     }
 }

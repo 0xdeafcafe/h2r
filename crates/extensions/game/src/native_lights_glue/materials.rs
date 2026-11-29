@@ -197,8 +197,8 @@ impl Resolver {
                     .map(|(&(stage, ..), pixels)| (stage, pixels.clone()))
                     .collect();
                 if let Err(why) = gpu.edit_image(device, queue, bitmap, image, &by_stage) {
-                    eprintln!(
-                        "native-lights: bitmap {:#010x} image {image} keeps its pixels in a light pass until the map reloads ({why:?})",
+                    logging::info!(
+                        target: "native_lights", "bitmap {:#010x} image {image} keeps its pixels in a light pass until the map reloads ({why:?})",
                         bitmap.0
                     );
                 }
@@ -252,7 +252,7 @@ impl Resolver {
                 drop(retired);
             }
         }) {
-            eprintln!("native-lights: could not start material worker: {error}");
+            logging::warn!(target: "native_lights", "could not start material worker: {error}");
             return;
         }
         let _ = self.queue.set(queue);

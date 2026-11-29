@@ -652,8 +652,8 @@ impl Repo {
             g.failed = r.is_err();
             match r {
                 Ok(items) => {
-                    eprintln!(
-                        "mods: {} on the server, {} new",
+                    logging::info!(
+                        target: "mods", "{} on the server, {} new",
                         items.len(),
                         mods::new_count(&items, g.seen)
                     );
@@ -670,11 +670,11 @@ impl Repo {
                     if e == ModsError::NotSignedIn {
                         // The CLI's account selection precedes the guest's Live logon.
                         if !g.signin_wait_logged || crate::log::verbose() {
-                            eprintln!("mods: the list requires an active in-game Xbox Live sign-in");
+                            logging::info!(target: "mods", "the list requires an active in-game Xbox Live sign-in");
                             g.signin_wait_logged = true;
                         }
                     } else {
-                        eprintln!("mods: no list: {e}");
+                        logging::info!(target: "mods", "no list: {e}");
                     }
                     // A list already read stays shown through a failed refresh.
                     if !matches!(&g.list, List::Loaded(rows) if !rows.is_empty()) {
@@ -719,7 +719,7 @@ impl Repo {
             if let Some(path) = &self.seen_file
                 && let Err(e) = write_seen(path, seen)
             {
-                eprintln!("mods: the last-seen position could not be kept: {e}");
+                logging::warn!(target: "mods", "the last-seen position could not be kept: {e}");
             }
         }
     }
@@ -1480,12 +1480,12 @@ impl Repo {
             let mut g = self.lock();
             match r {
                 Ok(()) => {
-                    eprintln!("mods: {id} installed");
+                    logging::info!(target: "mods", "{id} installed");
                     g.installed.insert(id);
                     g.installs.insert(id, Install::Done);
                 }
                 Err(e) => {
-                    eprintln!("mods: {id} not installed: {e}");
+                    logging::warn!(target: "mods", "{id} not installed: {e}");
                     g.installs.insert(id, Install::Failed(e));
                 }
             }

@@ -693,7 +693,7 @@ impl Feature for Driver {
                 let next = {
                     let mem = c.ctx.runtime().memory();
                     if let Err(e) = poll_keyboard(&*mem) {
-                        eprintln!("forge screens: reading Save as's keyboard: {e:?}");
+                        logging::info!(target: "forge_screens", "reading Save as's keyboard: {e:?}");
                     }
                     step(&*mem)
                 };
@@ -705,7 +705,7 @@ impl Feature for Driver {
                         let elapsed = cx.arg(0)?;
                         let done = match next {
                             Step::Leave => {
-                                eprintln!("forge screens: leaving the game without saving");
+                                logging::info!(target: "forge_screens", "leaving the game without saving");
                                 match cx
                                     .call(GuestCall::new(crate::host_lobby::LEAVE_SESSIONS))
                                     .await
@@ -726,7 +726,7 @@ impl Feature for Driver {
                             Step::Follow => Ok(()),
                         };
                         if let Err(e) = done {
-                            eprintln!("forge screens: {e}");
+                            logging::info!(target: "forge_screens", "{e}");
                         }
                         hub().passing_update.store(true, Ordering::SeqCst);
                         let out = cx
@@ -740,7 +740,7 @@ impl Feature for Driver {
                             object_menu::follow(menu.sheet().rows.len()).map(|by| (at, by))
                         }) && let Err(e) = cx.write(|m| list_class::offset_list(m, at, by))
                         {
-                            eprintln!("forge screens: moving the object menu: {e:?}");
+                            logging::info!(target: "forge_screens", "moving the object menu: {e:?}");
                         }
                         Ok(Ret::new(out?.eax, 4))
                     })
@@ -765,7 +765,7 @@ impl Feature for Driver {
                     return Ok(Flow::Continue);
                 }
                 if let Err(why) = screen(Kind::Question).show(sheet::question(Ask::Leave, "")) {
-                    eprintln!("forge screens: {why}");
+                    logging::info!(target: "forge_screens", "{why}");
                     return Ok(Flow::Continue);
                 }
                 *lock(&hub().request) = Some(Kind::Question);

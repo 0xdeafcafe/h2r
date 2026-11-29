@@ -848,8 +848,8 @@ impl Runtime {
             tick,
             error: error.to_string(),
         };
-        eprintln!(
-            "firefight: {}at tick {tick}: {}",
+        logging::info!(
+            target: "firefight", "{}at tick {tick}: {}",
             seq.map_or(String::new(), |s| format!(
                 "host log entry {s} "
             )),
@@ -1247,7 +1247,7 @@ impl Runtime {
                     TestEvent::Started
                 }
                 Err(why) => {
-                    eprintln!("firefight: no wave test: {why}");
+                    logging::info!(target: "firefight", "no wave test: {why}");
                     TestEvent::Refused(why)
                 }
             };
@@ -1435,7 +1435,7 @@ impl Runtime {
             // A pod's refusal is counted, not an entry's error: the player
             // stands at the spawn.
             if (super::pods::SEQ - 1..super::pods::SEQ + 64).contains(&seq) {
-                eprintln!("firefight: pod: {error}");
+                logging::warn!(target: "firefight", "pod: {error}");
                 continue;
             }
             // A refused placement counts against its wave (`Host::stopped`).

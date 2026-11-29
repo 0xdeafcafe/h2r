@@ -119,10 +119,10 @@ impl hooks::Feature for Hud {
             |o| match crate::health::loaded_map_name(&*o.guest()) {
                 Ok(name) => {
                     let s = start(&name);
-                    eprintln!("hud: {name}: {} HUD", s.name());
+                    logging::info!(target: "hud", "{name}: {} HUD", s.name());
                 }
                 Err(e) => {
-                    eprintln!("hud: the map's name could not be read ({e:?}); style unchanged")
+                    logging::warn!(target: "hud", "the map's name could not be read ({e:?}); style unchanged")
                 }
             },
         );

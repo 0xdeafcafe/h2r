@@ -387,8 +387,8 @@ fn over_disc<B: vfs::Backend + 'static, R: vfs::Rewrite + 'static>(
         crate::campaigns::halo2_maps(&cfg.data_root),
     );
     if !campaign_maps.is_empty() {
-        eprintln!(
-            "campaigns: {} map(s) served from the tag store",
+        logging::info!(
+            target: "campaigns", "{} map(s) served from the tag store",
             campaign_maps.len()
         );
     }
@@ -401,8 +401,8 @@ fn over_disc<B: vfs::Backend + 'static, R: vfs::Rewrite + 'static>(
     }
     match maps {
         Some(maps) => {
-            eprintln!(
-                "map override: maps from {} replace the disc's",
+            logging::info!(
+                target: "map_override", "maps from {} replace the disc's",
                 maps.display()
             );
             finish(cfg, vfs::MapOverrideBackend::new(disc, maps), fonts)

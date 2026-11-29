@@ -69,7 +69,7 @@ async fn outside(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     }
     // The campaign loading screen (`0x000289e0`) is Rust's: its pass goes
     // under the screen's own widgets while the loading byte is set.
-    timeline::native::Ui::LoadingOutsideFrames.count();
+    crate::native_hud::loading::note_outside();
     cx.write(|m| crate::native_hud::loading::draw(m))?;
     ui(&cx, 4, u32::MAX, scratch + record::VIEWPORT).await?;
     let loading = cx.read(|m| m.u32(LOADING))?;
@@ -102,6 +102,10 @@ async fn loop_view(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
         };
         open(m, camera, colour, camera, fpu)
     })?;
+    // The map load's frames run here, not in the outside view: the loading
+    // screen's pass goes in before the progress callback.
+    crate::native_hud::loading::note_loop();
+    cx.write(|m| crate::native_hud::loading::draw(m))?;
     match callback {
         0 => {}
         PROGRESS => {

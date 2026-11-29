@@ -226,13 +226,13 @@ impl Changes {
                     let engine = r.record.game_type().engine();
                     crate::game_variants::inject::retarget(name, engine, *r.record.ext_block());
                 }
-                eprintln!(
-                    "variant quick: the lobby's variant {} is set",
+                logging::info!(
+                    target: "variant_quick", "the lobby's variant {} is set",
                     r.record.name()
                 );
                 Ok(())
             } else {
-                eprintln!("variant quick: {REFUSED}: {}", r.record.name());
+                logging::warn!(target: "variant_quick", "{REFUSED}: {}", r.record.name());
                 Err(REFUSED.to_string())
             };
             dialog.settled(r.ticket, &outcome, &r.was);
@@ -535,8 +535,8 @@ impl hooks::Feature for SetupRow {
                     Entry::Retail => Ok(Flow::Continue),
                     Entry::Greyed => {
                         if !greyed.swap(true, Ordering::Relaxed) {
-                            eprintln!(
-                                "variant quick: {} marks no Quick Options rows: the row is greyed",
+                            logging::info!(
+                                target: "variant_quick", "{} marks no Quick Options rows: the row is greyed",
                                 record.name()
                             );
                         }
@@ -569,7 +569,7 @@ impl hooks::Feature for SetupRow {
                         Box::pin(async move {
                             let elapsed = cx.arg(0)?;
                             if let Err(e) = changes.drain(&cx, record_at, &dialog).await {
-                                eprintln!("variant quick: {e}");
+                                logging::info!(target: "variant_quick", "{e}");
                             }
                             PASSING.store(true, Ordering::SeqCst);
                             let out = cx

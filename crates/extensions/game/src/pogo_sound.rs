@@ -205,7 +205,7 @@ impl MixerVoice {
                             .map(|f| (f, c.data))
                             .map_err(|e| e.to_string())
                     })
-                    .map_err(|e| eprintln!("pogo: content/pogo/sounds/{id}.wav: {e}; it stays silent"))
+                    .map_err(|e| logging::info!(target: "pogo", "content/pogo/sounds/{id}.wav: {e}; it stays silent"))
                     .ok()
             })
             .clone()
@@ -218,7 +218,7 @@ impl Voice for MixerVoice {
         let mut buffer = match audio::SoundBuffer::from_data(format, data) {
             Ok(b) => b,
             Err(e) => {
-                eprintln!("pogo: content/pogo/sounds/{}.wav: {e}", clip_id(cue));
+                logging::info!(target: "pogo", "content/pogo/sounds/{}.wav: {e}", clip_id(cue));
                 return None;
             }
         };

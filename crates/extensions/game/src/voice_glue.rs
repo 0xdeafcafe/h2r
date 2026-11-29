@@ -132,7 +132,7 @@ impl GameMix {
         let stream = audio::WaveFormat::pcm16(1, HOST_RATE)
             .and_then(audio::Stream::new)
             .map(|s| lock(mixer).add_stream(s))
-            .map_err(|e| eprintln!("voice: no stream in the game mix: {e}"))
+            .map_err(|e| logging::info!(target: "voice", "no stream in the game mix: {e}"))
             .ok();
         Self {
             mixer: Arc::clone(mixer),
@@ -216,7 +216,7 @@ pub fn install(
     let store = settings?;
     let voice: hle::Shared = Arc::new(Mutex::new(Voice::new(Box::new(NullVoiceIo))));
     if let Err(e) = hle::register(rt, &voice) {
-        eprintln!("voice: media objects not installed: {e}");
+        logging::warn!(target: "voice", "media objects not installed: {e}");
         return None;
     }
     Some(Link {

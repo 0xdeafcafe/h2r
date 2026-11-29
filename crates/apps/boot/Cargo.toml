@@ -77,6 +77,8 @@ bots = { path = "../../live/bots" }
 sim-bench = { path = "../../live/sim-bench" }
 iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info"] }
 timeline = { path = "../../runtime/timeline" }
+# Structured logging, installed by every host that does not go through `cli` (docs/runtime/logging.md).
+logging.workspace = true
 # The determinism harness (H2_LOCKSTEP, H2_INPUT_RECORD, H2_INPUT_REPLAY).
 lockstep = { path = "../../extensions/lockstep" }
 # Machine snapshots: feature sections' codec (docs/runtime/snapshots.md).

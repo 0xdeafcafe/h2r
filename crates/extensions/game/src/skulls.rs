@@ -901,7 +901,7 @@ impl hooks::Feature for Skulls {
                     Some(false) => "off",
                     None => "unreadable",
                 };
-                eprintln!("skulls: pickup call for skull {index} ({label}), was {was}");
+                logging::info!(target: "skulls", "pickup call for skull {index} ({label}), was {was}");
                 pending
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -1014,7 +1014,7 @@ pub fn install(
     store: Option<Arc<Store>>,
 ) -> anyhow::Result<Option<Arc<Tracker>>> {
     let Some(store) = store else {
-        eprintln!("skulls: off: no settings store (a headless run); pickups are not kept");
+        logging::info!(target: "skulls", "off: no settings store (a headless run); pickups are not kept");
         return Ok(None);
     };
     let tracker = Arc::default();
@@ -1025,7 +1025,7 @@ pub fn install(
         })
         .map_err(|e| anyhow::anyhow!("skulls: {e}"))?;
     if !added {
-        eprintln!("skulls: off: switched off (H2_FEATURES)");
+        logging::info!(target: "skulls", "off: switched off (H2_FEATURES)");
     }
     Ok(added.then_some(tracker))
 }

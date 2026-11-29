@@ -752,7 +752,7 @@ fn read(dir: Option<&PathBuf>, map: &str) -> Kept {
         Err(e) => (Vec::new(), Some(e.to_string())),
     };
     if let Some(why) = &error {
-        eprintln!("superbounce: {map}'s ghosts not read, and not written over: {why}");
+        logging::warn!(target: "superbounce", "{map}'s ghosts not read, and not written over: {why}");
     }
     Kept {
         ghosts: Arc::new(ghosts),
@@ -806,7 +806,7 @@ fn keep(map: &str, g: Ghost) -> bool {
         let written = std::fs::create_dir_all(d)
             .and_then(|_| bots::autonav::write_atomic(&path, file::to_text(&all).as_bytes()));
         if let Err(e) = written {
-            eprintln!("superbounce: {} not written: {e}", path.display());
+            logging::warn!(target: "superbounce", "{} not written: {e}", path.display());
         }
     }
     k.ghosts = Arc::new(all);
@@ -828,7 +828,7 @@ fn prove(map: &str, g: &Ghost) {
         return;
     }
     if let Err(e) = bots::spots::store_verified(map, &[proof(g, old)]) {
-        eprintln!("superbounce: a ghost run's spot not written as proven: {e}");
+        logging::warn!(target: "superbounce", "a ghost run's spot not written as proven: {e}");
     }
 }
 

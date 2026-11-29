@@ -65,14 +65,14 @@ impl hooks::Feature for HsRuntime {
             if bytes.is_empty() {
                 state.ext.remove(&sim_world::ext::HS);
             } else if let Err(e) = state.ext.set(&sim_world::ext::HS, bytes.to_vec()) {
-                eprintln!("hs-runtime: the script state is not kept with checkpoints: {e}");
+                logging::info!(target: "hs_runtime", "the script state is not kept with checkpoints: {e}");
             }
         });
         b.raw()
             .observe_after(&points::GAME_STATE_REVERT, "hs-runtime-revert", |o| {
                 let saved = sim_world::ext::global().ext.get(&sim_world::ext::HS).map(<[u8]>::to_vec);
                 if let Err(e) = engine::hs_runtime::restore(&*o.guest(), &saved.unwrap_or_default()) {
-                    eprintln!("hs-runtime: checkpoint revert: {e}");
+                    logging::info!(target: "hs_runtime", "checkpoint revert: {e}");
                 }
             })
             .optional();

@@ -1151,8 +1151,8 @@ fn write_ours(
     };
     if !lost.is_empty() {
         let lost: Vec<String> = lost.iter().map(|(m, why)| format!("{m}: {why}")).collect();
-        eprintln!(
-            "map select: {mode:?}: {} of {} rows won't show by name ({})",
+        logging::info!(
+            target: "map_select", "{mode:?}: {} of {} rows won't show by name ({})",
             lost.len(),
             items.len(),
             lost.join(", ")
@@ -1163,15 +1163,15 @@ fn write_ours(
             .and_then(|()| write_list(&mut *mem, region + ARRAY_AT, region + NAME_AT, &items));
     match written {
         Ok(()) => {
-            eprintln!(
-                "map select: Select Map lists {mode:?} ({} rows)",
+            logging::info!(
+                target: "map_select", "Select Map lists {mode:?} ({} rows)",
                 items.len()
             );
-            eprintln!("map select: rows: {}", row_names(cat, mode, &items));
+            logging::info!(target: "map_select", "rows: {}", row_names(cat, mode, &items));
             Some(region + ARRAY_AT)
         }
         Err(e) => {
-            eprintln!("map select: the list was not written ({e:?}); the retail list");
+            logging::warn!(target: "map_select", "the list was not written ({e:?}); the retail list");
             None
         }
     }
@@ -1315,7 +1315,7 @@ impl hooks::Feature for MapSelect {
                     if !matches!(state, 8 | 10) {
                         cx.call(GuestCall::new(LOBBY_SET_MAP.base).esi(map).args([u32::MAX]))
                             .await?;
-                        eprintln!("lobby: landed on the Firefight kit map {map}");
+                        logging::info!(target: "lobby", "landed on the Firefight kit map {map}");
                     }
                     let r = cx.call(GuestCall::new(GAME_TICK.base)).await?;
                     Ok(guest_layout::entry::Ret::new(r.eax, 0))
@@ -1536,7 +1536,7 @@ impl hooks::Feature for MapSelect {
                             }
                             if let Some(sources) = SOURCES.get() {
                                 let choose = crate::lobby_mode::choose_in_lobby(sources.data_root.clone(), Some(map));
-                                eprintln!("map select: {}", choose(row.file.as_deref()));
+                                logging::info!(target: "map_select", "{}", choose(row.file.as_deref()));
                             }
                         } else if let Some(reason) = catalogue.modes().refusal(id) {
                             crate::lobby_tabs::notice(reason);
@@ -1547,7 +1547,7 @@ impl hooks::Feature for MapSelect {
                         let cat = sel.picker_catalogue();
                         let map = cat.all().find(|m| m.id == id).map(Map::short_name);
                         if let Some(map) = map {
-                            eprintln!("map select: picked {map}");
+                            logging::info!(target: "map_select", "picked {map}");
                             crate::clankers::map_picked(&map);
                         }
                         Ok(F::Continue)
@@ -1562,8 +1562,8 @@ impl hooks::Feature for MapSelect {
                         let Some(mask) = mask else {
                             return c.ret(8).map(F::Return);
                         };
-                        eprintln!(
-                            "map select: {next:?} on window {window}, slot {slot}"
+                        logging::info!(
+                            target: "map_select", "{next:?} on window {window}, slot {slot}"
                         );
                         let request = crate::skulls_mp::open_request(
                             mask as u16,
@@ -1775,7 +1775,7 @@ pub(crate) fn auto_pick(
         .map(|(id, _)| (id, view_cat.modes().allows(id)))
         .collect();
     let to = map_modes::pick(&rows, map, map_modes::last(played))?;
-    eprintln!("lobby: {played:?} needs a map that supports it, moving to {to}");
+    logging::info!(target: "lobby", "{played:?} needs a map that supports it, moving to {to}");
     *lock(&WATCHED) = Some((played, to));
     Some(to)
 }
@@ -1801,7 +1801,7 @@ pub fn install(
         })
         .map_err(|e| anyhow::anyhow!("map select: {e}"))?;
     if !added {
-        eprintln!("map select: features.map-select is off; the retail map list");
+        logging::info!(target: "map_select", "features.map-select is off; the retail map list");
     }
     Ok(added)
 }
@@ -1914,13 +1914,13 @@ pub fn prepare_at_boot(data_root: &Path, disc: &Path, overflow: usize) -> Option
     let cat = match sources.read(overflow) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("map select: mainmenu.map's map list unread ({e:#}); the retail list");
+            logging::info!(target: "map_select", "mainmenu.map's map list unread ({e:#}); the retail list");
             Catalogue::default()
         }
     };
     match cat.categories().len() {
-        0 => eprintln!("map select: no installed maps"),
-        _ => eprintln!("map select: by category ({})", summary(&cat)),
+        0 => logging::info!(target: "map_select", "no installed maps"),
+        _ => logging::info!(target: "map_select", "by category ({})", summary(&cat)),
     }
     let index = PackIndex::read(data_root);
     let mut cat = cat;
@@ -1979,10 +1979,10 @@ pub fn refresh(sel: &Selection, sources: &Sources, install: impl FnOnce() -> usi
     let overflow = install();
     match sources.read(overflow) {
         Ok(cat) => {
-            eprintln!("map select: packages changed ({})", summary(&cat));
+            logging::info!(target: "map_select", "packages changed ({})", summary(&cat));
             sel.set(cat, true);
         }
-        Err(e) => eprintln!("map select: packages changed but the list is unread ({e:#})"),
+        Err(e) => logging::info!(target: "map_select", "packages changed but the list is unread ({e:#})"),
     }
 }
 

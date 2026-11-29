@@ -296,9 +296,9 @@ fn coloured(pixels: &[u16], width: u16, coverage: &[u8], wide: u16, scale: u32) 
 /// decoded again, so a list filled again costs nothing, and `Ok(())` says
 /// every glyph of the list is in the pages: the call is a list's preflight
 /// too. A glyph missing at plan time makes the plan drop its run
-/// (`refused_glyph`). `Err` is the first glyph not put in. A page keeps
-/// coverage alone: a glyph with colours of its own (a medal, a button
-/// icon) draws in its run's colour.
+/// (`refused_glyph`). `Err` is the first glyph not put in. A glyph with
+/// colours of its own (a medal, a button icon) keeps them in its page;
+/// the text material multiplies the texel by the run's colour.
 pub fn fill_glyphs(
     pages: &mut GlyphPages,
     overlay: &Overlay,
@@ -750,6 +750,42 @@ mod tests {
         assert_eq!((plan.stats.refused_glyph, plan.stats.glyphs), (0, 1));
         // The glyph's UV rectangle still spans the glyph in the page.
         assert_eq!(plan.vertices[1].uv, [5.0 / 32.0, 1.0 / 32.0], "A's top right at scale 2");
+    }
+
+    /// A button glyph (U+E100) with colours of its own stays coloured in
+    /// its page, and its run's UVs name it like any glyph.
+    #[test]
+    fn a_button_glyph_keeps_its_colours_in_the_page() {
+        let button = 0xe100u16;
+        let mut base = vec![0; font::RECORDS_OFFSET + font::RECORD_LEN];
+        base[font::HEADER_OFFSET..font::HEADER_OFFSET + 4].copy_from_slice(&font::MAGIC.to_le_bytes());
+        base[font::HEADER_OFFSET + 4..font::HEADER_OFFSET + 6].copy_from_slice(&12u16.to_le_bytes());
+        base[font::HEADER_OFFSET + 0xc..font::HEADER_OFFSET + 0x10].copy_from_slice(&1u32.to_le_bytes());
+        let face = font::patch::Replacement {
+            unit: button,
+            width: 2,
+            height: 1,
+            advance: 3,
+            x_offset: 0,
+            y_offset: None,
+            pixels: vec![0xff00, 0x8f00],
+        };
+        let bytes = font::patch::apply(&base, &[face]).unwrap();
+        let index = Fonts::served(b"one", [("one".to_owned(), bytes.clone())]).font(0).unwrap().glyph_index(button);
+        let fonts = Fonts::served(b"one", [("one".to_owned(), bytes)]);
+        let mut overlay = Overlay::new([640, 480]);
+        let glyphs = [frame_scene::OverlayGlyph { index, rect: [0.0, 0.0, 2.0, 1.0] }];
+        let all = frame_scene::ClipRect::full([640, 480]);
+        overlay.push_text_run(frame_scene::OverlayMaterial::text(0), all, [1.0; 4], &glyphs).unwrap();
+        let mut pages = GlyphPages::new(16);
+        fill_glyphs(&mut pages, &overlay, &fonts, 1).unwrap();
+        let (_, rgba, _) = pages.page(0).unwrap();
+        let texel = |x: usize| rgba[(16 + x) * 4..(16 + x) * 4 + 4].to_vec();
+        assert_eq!(texel(1), [255, 0, 0, 255], "red, opaque");
+        assert_eq!(texel(2), [255, 0, 0, 136], "red, alpha 8 of 15");
+        let plan = OverlayPlan::new(&overlay, [640, 480], &pages);
+        assert_eq!((plan.stats.refused_glyph, plan.stats.glyphs), (0, 1));
+        assert_eq!(plan.vertices[1].uv, [3.0 / 16.0, 1.0 / 16.0], "the button's top right");
     }
 
     /// The pages' scale and side for a window: the guest canvas's uniform

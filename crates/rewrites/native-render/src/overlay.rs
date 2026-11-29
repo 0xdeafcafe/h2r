@@ -90,7 +90,7 @@ pub struct GlyphRect {
 
 /// The renderer's glyph atlas: one square page per engine font, each glyph
 /// rasterised into it once (its coverage in alpha, what
-/// `Combiner::TextureAlpha` samples, under white or, for a glyph with
+/// `Combiner::Texture` samples, under white or, for a glyph with
 /// colours of its own, its texels' colours), packed in shelves left to right and
 /// top to bottom with a texel of space around it. Pages only grow: a glyph
 /// keeps its place, so a list planned before a glyph was added still

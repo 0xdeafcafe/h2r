@@ -178,6 +178,36 @@ mod tests {
     }
 
     #[test]
+    fn a_button_glyph_is_laid_out_with_its_own_record() {
+        let data = font::RECORDS_OFFSET + 2 * font::RECORD_LEN;
+        let mut bytes = vec![0; data + 1];
+        let h = font::HEADER_OFFSET;
+        bytes[h..h + 4].copy_from_slice(&font::MAGIC.to_le_bytes());
+        bytes[h + 4] = 12; // ascent
+        bytes[h + 6] = 3; // descent
+        bytes[h + 12] = 2; // records
+        bytes[h + 24] = 1;
+        for unit in [0xe100u16, 0xe101] {
+            bytes[font::CHARMAP_OFFSET + usize::from(unit) * 4] = 1;
+        }
+        let r = font::RECORDS_OFFSET + font::RECORD_LEN;
+        bytes[r] = 16; // advance
+        bytes[r + 2] = 1;
+        bytes[r + 4] = 16; // width
+        bytes[r + 6] = 18; // height
+        bytes[r + 10] = 12; // distance above baseline
+        bytes[r + 12..r + 16].copy_from_slice(&(data as u32).to_le_bytes());
+        let face = Font::parse(&bytes).unwrap();
+        let units = [0xe100u16, 0xe101];
+        let run = shape(&face, &units, [10., 20., 100., 60.], Justify::Left, true, &TextLayout::default()).unwrap();
+        // A and B are laid side by side, the top of each on the ascent line.
+        assert_eq!(run.len(), 2);
+        assert_eq!(run[0], OverlayGlyph { index: 1, rect: [10., 20., 26., 38.] });
+        assert_eq!(run[1], OverlayGlyph { index: 1, rect: [26., 20., 42., 38.] });
+        assert!(BUTTON_GLYPHS.contains(&0xe100) && BUTTON_GLYPHS.contains(&0xe101) && !BUTTON_GLYPHS.contains(&0xe132));
+    }
+
+    #[test]
     fn a_tab_moves_to_its_stop_and_the_scale_multiplies_every_metric() {
         let data = font::RECORDS_OFFSET + 2 * font::RECORD_LEN;
         let mut bytes = vec![0; data + 1];

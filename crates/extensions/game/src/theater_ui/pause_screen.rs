@@ -196,7 +196,7 @@ impl Mirror {
                 (_, None) => {
                     up.waited += 1;
                     if up.waited > PICK_WAIT {
-                        eprintln!("theater: the pause menu's picker did not open; the menu shows its row");
+                        logging::warn!(target: "theater", "the pause menu's picker did not open; the menu shows its row");
                         self.pick = None;
                     }
                     return None;
@@ -412,7 +412,7 @@ async fn take(cx: &Cx, me: &Screen, step: Step) -> Result<(), EntryError> {
                 None => false,
             };
             if !opened {
-                eprintln!("theater: the game could not make the pause menu's picker");
+                logging::warn!(target: "theater", "the game could not make the pause menu's picker");
                 lock(&me.mirror).pick = None;
             }
         }
@@ -464,7 +464,7 @@ impl hooks::Feature for Driver {
                     Box::pin(async move {
                         let elapsed = cx.arg(0)?;
                         if let Err(e) = take(&cx, &me, step.clone()).await {
-                            eprintln!("theater: the pause menu's {step:?}: {e}");
+                            logging::info!(target: "theater", "the pause menu's {step:?}: {e}");
                         }
                         PASSING.store(true, Ordering::SeqCst);
                         let out = cx

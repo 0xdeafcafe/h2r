@@ -155,8 +155,8 @@ impl hooks::Feature for Firefight {
                     let to = guest_layout::points::ai_gates::AI_NEW_MAP_INITIALISE;
                     let Some(transfer) = rt.read_dispatch(|d| crate::skulls_mp::gate_transfer(d, to))
                     else {
-                        eprintln!(
-                            "firefight: the AI's initialisation {to:#010x} is not an entry of this image; the map's AI stays off and no squad can be placed"
+                        logging::warn!(
+                            target: "firefight", "the AI's initialisation {to:#010x} is not an entry of this image; the map's AI stays off and no squad can be placed"
                         );
                         return Ok(Flow::Continue);
                     };

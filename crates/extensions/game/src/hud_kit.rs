@@ -585,7 +585,7 @@ pub fn note_fits(user: u32, text: &str) -> Result<(), String> {
 /// queued as [`Handle::notify`] queues one.
 pub fn notify(user: u32, text: &str) -> bool {
     if let Err(why) = note_fits(user, text) {
-        eprintln!("hud kit: notification {text:?} for user {user} not sent: {why}");
+        logging::warn!(target: "hud_kit", "notification {text:?} for user {user} not sent: {why}");
         return false;
     }
     lock(&NOTES).push(Note {
@@ -701,7 +701,7 @@ pub fn banner_of(hud: &Hud, values: &Values, mode: Mode) -> Option<String> {
         .filter_map(|e| values.get(e.id).filter(|v| v.shown))
         .find_map(|v| match banner_fault(&v.text) {
             Some(why) => {
-                eprintln!("hud kit: banner {:?} not shown: {why}", v.text);
+                logging::info!(target: "hud_kit", "banner {:?} not shown: {why}", v.text);
                 None
             }
             None => Some(v.text.clone()),
@@ -1628,7 +1628,7 @@ fn compile_for_map(name: &str) -> Result<Vec<MapHud>, String> {
         let mut huds = Vec::new();
         for (index, describe, hud) in &registered {
             if let (false, Some(why)) = (multiplayer, describe.multiplayer_only()) {
-                eprintln!("hud kit: {name}: {} not joined: {why}", hud.name);
+                logging::info!(target: "hud_kit", "{name}: {} not joined: {why}", hud.name);
                 continue;
             }
             let mut view = MapFile::new(&mut map, &mut files);
@@ -1638,8 +1638,8 @@ fn compile_for_map(name: &str) -> Result<Vec<MapHud>, String> {
             }
             let missing = t.missing_widgets(hud);
             if !missing.is_empty() {
-                eprintln!(
-                    "hud kit: {name}: {} not joined: {}",
+                logging::info!(
+                    target: "hud_kit", "{name}: {} not joined: {}",
                     hud.name,
                     missing.join("; ")
                 );
@@ -1647,7 +1647,7 @@ fn compile_for_map(name: &str) -> Result<Vec<MapHud>, String> {
             }
             match records::compile(hud, &t) {
                 Ok(c) => huds.push((*index, hud.clone(), c)),
-                Err(e) => eprintln!("hud kit: {name}: {}: {e}", hud.name),
+                Err(e) => logging::info!(target: "hud_kit", "{name}: {}: {e}", hud.name),
             }
         }
         out.push((nhdt.0, keeps, huds));
@@ -1664,7 +1664,7 @@ fn activate(mem: &mut dyn GuestMemory, region: (u32, u32), points_region: (u32, 
     *TABLE.write().unwrap_or_else(|e| e.into_inner()) = Table::default();
     RETAIL_OFF.store(0, Ordering::Relaxed);
     if let Err(e) = restore(mem, region) {
-        eprintln!("hud kit: the last install could not be put back ({e:?})");
+        logging::warn!(target: "hud_kit", "the last install could not be put back ({e:?})");
         return;
     }
     if read(&REGISTRY).is_empty() {
@@ -1676,7 +1676,7 @@ fn activate(mem: &mut dyn GuestMemory, region: (u32, u32), points_region: (u32, 
     let compiled = match compile_for_map(name.trim()) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("hud kit: {name}: {e}");
+            logging::info!(target: "hud_kit", "{name}: {e}");
             return;
         }
     };
@@ -1693,7 +1693,7 @@ fn activate(mem: &mut dyn GuestMemory, region: (u32, u32), points_region: (u32, 
                     });
                 }
             }
-            _ => eprintln!("hud kit: {name}: nhdt {datum:#x} is not loaded"),
+            _ => logging::warn!(target: "hud_kit", "{name}: nhdt {datum:#x} is not loaded"),
         }
     }
     if joins.is_empty() {
@@ -1707,19 +1707,19 @@ fn activate(mem: &mut dyn GuestMemory, region: (u32, u32), points_region: (u32, 
         Ok(mut t) => {
             match kept_records(&*mem, &keeps) {
                 Ok(k) => t.kept = k,
-                Err(e) => eprintln!("hud kit: {name}: no motion tracker for a monitor ({e:?})"),
+                Err(e) => logging::info!(target: "hud_kit", "{name}: no motion tracker for a monitor ({e:?})"),
             }
-            eprintln!(
-                "hud kit: {name}: {} widgets joined {} HUDs",
+            logging::info!(
+                target: "hud_kit", "{name}: {} widgets joined {} HUDs",
                 t.widgets.len(),
                 joins.len()
             );
             *TABLE.write().unwrap_or_else(|e| e.into_inner()) = t;
         }
-        Err(e) => eprintln!("hud kit: {name}: not installed ({e:?})"),
+        Err(e) => logging::warn!(target: "hud_kit", "{name}: not installed ({e:?})"),
     }
     if let Err(e) = install_point(mem, points_region) {
-        eprintln!("hud kit: {name}: no navpoint point ({e:?})");
+        logging::info!(target: "hud_kit", "{name}: no navpoint point ({e:?})");
     }
 }
 

@@ -115,6 +115,8 @@ background.workspace = true
 sim-bench = { path = "../../live/sim-bench" }
 iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info"] }
 timeline = { path = "../../runtime/timeline" }
+# Structured logging (docs/runtime/logging.md).
+logging.workspace = true
 # The determinism harness (H2_LOCKSTEP, H2_INPUT_RECORD, H2_INPUT_REPLAY).
 lockstep = { path = "../lockstep" }
 # Machine snapshots: feature sections' codec (docs/runtime/snapshots.md).

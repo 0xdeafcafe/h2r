@@ -157,7 +157,7 @@ impl Ring {
 
     /// Drop every entry and keep the ring off for this film.
     pub(super) fn turn_off(&mut self, why: String) {
-        eprintln!("theater: the session ring is off for this film: {why}");
+        logging::info!(target: "theater", "the session ring is off for this film: {why}");
         self.entries.clear();
         self.bytes = 0;
         self.pending = None;
@@ -406,8 +406,8 @@ impl State {
                 if let Some(clock) = &mut self.pacing {
                     clock.debt = 0.;
                 }
-                eprintln!(
-                    "theater: loaded the ring entry at tick {} in {} ms for the jump to tick {}",
+                logging::info!(
+                    target: "theater", "loaded the ring entry at tick {} in {} ms for the jump to tick {}",
                     loaded.tick,
                     self.ring.as_ref().and_then(Ring::restore_ms).unwrap_or(0),
                     jump.target

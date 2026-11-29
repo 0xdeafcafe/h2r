@@ -63,7 +63,7 @@ async fn open_picker(cx: &Cx, port: u32) -> Result<(), EntryError> {
     let ingame = cx.read(list_class::ingame).unwrap_or(true);
     let name = picker::screen_for(picker::NAME, ingame);
     let Some(loader) = list_class::loader_of(name) else {
-        eprintln!("pause game setup: {name} is off; not opened");
+        logging::warn!(target: "pause_game_setup", "{name} is off; not opened");
         return Ok(());
     };
     let mask = 1u32 << port.min(3);
@@ -201,7 +201,7 @@ fn confirmed(visit: &Arc<Visit>) -> Action {
                         s.draft = Draft::default();
                         s.setup_screen.take()
                     });
-                    eprintln!("pause game setup: keep playing; the draft is dropped");
+                    logging::info!(target: "pause_game_setup", "keep playing; the draft is dropped");
                     if let Some(screen) = screen {
                         lifecycle::close(&cx, screen).await?;
                     }

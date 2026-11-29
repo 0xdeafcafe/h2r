@@ -292,7 +292,7 @@ fn row_text(c: &mut Call, page: &KitScreen, seen: &AtomicBool) -> Result<Flow, G
         // after its footer, written before it is drawn.
         let id = page.row_label_id();
         if let Err(e) = page.write_texts(&mut *mem) {
-            eprintln!("h1 options: the row's text: {e:?}");
+            logging::info!(target: "h1_options", "the row's text: {e:?}");
         }
         (item, id)
     };
@@ -428,19 +428,19 @@ impl hooks::Feature for SetupRow {
             let map = converted_map_name(&content_root, map_id);
             if !wants_row(&actions, map.as_deref()) {
                 if actions.contains(&CHANGE_MAP) {
-                    eprintln!(
-                        "h1 options: Game Setup list: map {map_id:#x} ({}) is not a Halo 1 map; no row",
+                    logging::warn!(
+                        target: "h1_options", "Game Setup list: map {map_id:#x} ({}) is not a Halo 1 map; no row",
                         map.as_deref().unwrap_or("not a converted map")
                     );
                 }
                 return Ok(());
             }
             match add_row(&mut *rt.memory(), list) {
-                Ok(n) => eprintln!(
-                    "h1 options: Game Setup list: Halo 1 Options row added for {} ({n} rows)",
+                Ok(n) => logging::info!(
+                    target: "h1_options", "Game Setup list: Halo 1 Options row added for {} ({n} rows)",
                     map.unwrap_or_default()
                 ),
-                Err(why) => eprintln!("h1 options: Game Setup list: row not added: {why}"),
+                Err(why) => logging::info!(target: "h1_options", "Game Setup list: row not added: {why}"),
             }
             Ok(())
         });

@@ -922,7 +922,7 @@ impl Driver {
         let done = Box::new(move |answer: Result<live_proto::bots::Roster, String>| {
             let Some(d) = me.upgrade() else { return };
             for line in d.answered(&asked, answer) {
-                eprintln!("clankers: {line}");
+                logging::debug!(target: "clankers", "{line}");
             }
         });
         match (rosters.ask(request, done), &carry_from) {
@@ -1651,19 +1651,19 @@ pub fn frame(
     d.set_holds_match(holds_match());
     if let Some(retail) = lobby() {
         for line in d.set_lobby(retail) {
-            eprintln!("clankers: {line}");
+            logging::debug!(target: "clankers", "{line}");
         }
     }
     let now = std::time::Instant::now();
     for line in d.tick_match(now) {
-        eprintln!("clankers: {line}");
+        logging::debug!(target: "clankers", "{line}");
     }
     if let Some(line) = d.stalled(now, match_wait) {
-        eprintln!("clankers: {line}");
+        logging::debug!(target: "clankers", "{line}");
     }
     if n % 30 == 0 {
         for line in d.refresh() {
-            eprintln!("clankers: {line}");
+            logging::debug!(target: "clankers", "{line}");
         }
         d.report_players();
     }
@@ -1723,7 +1723,7 @@ pub fn drive(store: &Arc<Store>, driver: Driver) -> Arc<Driver> {
             if let Some(store) = store.upgrade() {
                 let was = d.on();
                 for line in d.apply(Want::read(&store)) {
-                    eprintln!("clankers: {line}");
+                    logging::debug!(target: "clankers", "{line}");
                 }
                 build_soon_on(was, d.on());
             }
@@ -1733,7 +1733,7 @@ pub fn drive(store: &Arc<Store>, driver: Driver) -> Arc<Driver> {
         store.on_change(key, run.clone());
     }
     for line in d.apply(Want::read(store)) {
-        eprintln!("clankers: {line}");
+        logging::debug!(target: "clankers", "{line}");
     }
     d
 }
@@ -1773,12 +1773,12 @@ fn row_text(c: &mut Call, page: &KitScreen, seen: &AtomicBool) -> Result<Flow, G
         // page's footer, written before it is drawn.
         let id = page.row_label_id();
         if let Err(e) = page.write_texts(&mut *mem) {
-            eprintln!("clankers: the row's text: {e:?}");
+            logging::debug!(target: "clankers", "the row's text: {e:?}");
         }
         (item, id)
     };
     if !seen.swap(true, Ordering::Relaxed) {
-        eprintln!("clankers: Game Setup row text");
+        logging::debug!(target: "clankers", "Game Setup row text");
     }
     c.answer_async(move |cx| -> EntryFuture {
         Box::pin(async move {
@@ -1808,11 +1808,11 @@ fn row_chosen(c: &mut Call, request_at: u32) -> Result<Flow, GuestFault> {
     let (Some(player), Some((window, slot)), Some(loader)) =
         (player, stack, list_class::loader_of(SCREEN))
     else {
-        eprintln!("clankers: page not opened (player {player:?}, stack {stack:?})");
+        logging::warn!(target: "clankers", "page not opened (player {player:?}, stack {stack:?})");
         return c.ret(8).map(Flow::Return);
     };
-    eprintln!(
-        "clankers: opening the Clankers page (player {player}) on window {window}, slot {slot}"
+    logging::debug!(
+        target: "clankers", "opening the Clankers page (player {player}) on window {window}, slot {slot}"
     );
     let request = crate::skulls_mp::open_request(1 << player, window, slot, loader);
     c.answer_async(move |cx| -> EntryFuture {
@@ -1857,8 +1857,8 @@ impl hooks::Feature for SetupRow {
                     return Ok(());
                 }
                 match add_row(&mut *mem, list) {
-                    Ok(n) => eprintln!("clankers: Game Setup list: Clankers row added ({n} rows)"),
-                    Err(why) => eprintln!("clankers: Game Setup list: row not added: {why}"),
+                    Ok(n) => logging::debug!(target: "clankers", "Game Setup list: Clankers row added ({n} rows)"),
+                    Err(why) => logging::debug!(target: "clankers", "Game Setup list: row not added: {why}"),
                 }
                 Ok(())
             })

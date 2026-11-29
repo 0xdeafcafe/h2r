@@ -674,7 +674,7 @@ fn row_chosen(c: &mut Call, request_at: u32) -> Result<Flow, GuestFault> {
         }
     };
     let loader = u32::from_le_bytes(request[0x1c..0x20].try_into().unwrap_or_default());
-    eprintln!("variant options: opening More Options");
+    logging::info!(target: "variant_options", "opening More Options");
     c.answer_async(move |cx| -> EntryFuture {
         Box::pin(async move {
             cx.write(|m| m.write(request_at, &request))?;

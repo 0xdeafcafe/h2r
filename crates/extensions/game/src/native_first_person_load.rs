@@ -140,7 +140,7 @@ pub fn spawn_worker(
             let mut opened = match open(&name, palettes.clone(), formats.clone()) {
                 Ok(opened) => opened,
                 Err(e) => {
-                    eprintln!("native-first-person: {name}: map not opened ({e}); first person not drawn");
+                    logging::warn!(target: "native_first_person", "{name}: map not opened ({e}); first person not drawn");
                     return;
                 }
             };
@@ -161,7 +161,7 @@ pub fn spawn_worker(
                     match open(&name, palettes.clone(), formats.clone()) {
                         Ok(reopened) => opened = reopened,
                         Err(e) => {
-                            eprintln!("native-first-person: {name}: a live edit's map does not open ({e}); the model keeps its loaded geometry");
+                            logging::warn!(target: "native_first_person", "{name}: a live edit's map does not open ({e}); the model keeps its loaded geometry");
                             continue;
                         }
                     }
@@ -214,8 +214,8 @@ pub fn spawn_worker(
                         }
                         loaded += 1;
                         if hooks::native_verbose() {
-                            eprintln!(
-                                "native-first-person: {name}: mode {definition:#010x}: {part_count} lit parts, {nodes} nodes ({loaded} models native, {refused} left out)"
+                            logging::warn!(
+                                target: "native_first_person", "{name}: mode {definition:#010x}: {part_count} lit parts, {nodes} nodes ({loaded} models native, {refused} left out)"
                             );
                         }
                     }
@@ -223,13 +223,13 @@ pub fn spawn_worker(
                         models.failed.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, why.to_string());
                         refused += 1;
                         if hooks::native_verbose() {
-                            eprintln!("native-first-person: {name}: definition {definition:#010x} left out ({why})");
+                            logging::warn!(target: "native_first_person", "{name}: definition {definition:#010x} left out ({why})");
                         }
                     }
                 }
             }
         }
-        eprintln!("native-first-person: {name}: {loaded} models native, {refused} left out");
+        logging::warn!(target: "native_first_person", "{name}: {loaded} models native, {refused} left out");
     }).ok()?;
     Some(worker)
 }
@@ -252,7 +252,7 @@ pub fn refresh_images(
     let (mut map, files) = match native_map::open(name) {
         Ok(opened) => opened,
         Err(e) => {
-            eprintln!("native-first-person: {name}: a live edit's map does not open ({e}); the models keep their pixels");
+            logging::warn!(target: "native_first_person", "{name}: a live edit's map does not open ({e}); the models keep their pixels");
             return;
         }
     };
@@ -281,8 +281,8 @@ pub fn refresh_images(
         let Some(lit) = lit.as_ref() else { return };
         for ((bitmap, image), pixels) in &decoded {
             if let Err(why) = lit.rewrite_image(queue, *bitmap, *image, pixels) {
-                eprintln!(
-                    "native-first-person: {name}: bitmap {:#010x} image {image} keeps its pixels until the map reloads ({why:?})",
+                logging::info!(
+                    target: "native_first_person", "{name}: bitmap {:#010x} image {image} keeps its pixels until the map reloads ({why:?})",
                     bitmap.0
                 );
             }

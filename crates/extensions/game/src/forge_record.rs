@@ -39,7 +39,7 @@ pub fn apply(record: &ForgeRecord) {
 /// that does not read, which is named.
 pub fn read<R: Read + Seek>(file: &mut R) -> Option<ForgeRecord> {
     ForgeRecord::read_tail(file).unwrap_or_else(|e| {
-        eprintln!("forge record: {e}; the map has none");
+        logging::info!(target: "forge_record", "{e}; the map has none");
         None
     })
 }

@@ -144,6 +144,26 @@ End-of-movie and skip are entirely wrapper logic: `0x155f80` sets
 `ST_FINISHED` when `FrameNum == Frames`, or `0x156ab0` reports a button on a
 skippable movie, and the next tick runs the stop path.
 
+### Intro skip
+
+The intro (`intro_60`) starts from the boot intro `0x12bf90` (flags
+`0x1c6`) and the loading loop `0x163890` (`0x3c6`), so it plays over the
+loading frames while the copy goes on underneath; its picture is the native
+movie overlay's ([retire-d3d-display.md](../graphics/retire-d3d-display.md#movies))
+and its sound the Bink audio path's. Both starts are skippable by button
+(bit 1), so retail ends it on the first press.
+
+The `intro-skip` feature (`crates/extensions/game/src/intro_skip.rs`, on by
+default; `H2_FEATURES=-intro-skip` restores skip at any time) wraps the
+skip-button poll `0x156ab0` (`points::MOVIE_SKIP_POLL`), which the service
+`0x155f80` calls. While the wrapper holds a movie started with `0x1c6` or
+`0x3c6` and the loading screen's share through the load
+(`render_bridge::native_hud::loading::share`, the value behind "LOADING
+nn%") is under 1, the poll answers "no button" and never reads the pad.
+At 1 it is the game's own, so the pad's buttons skip. The movie's end and
+every other movie (attract, credits) are the game's. `intro_skip::phase`
+(playing, skippable, done) and `poll` are the tested state machine.
+
 ### Attract timer
 
 The idle timer at `0x223976` compares the UI clock with the newer of the

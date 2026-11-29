@@ -219,7 +219,7 @@ fn gate_open(menu: Menu, can_open: bool) -> bool {
     crate::ui_kit::points::global()
         .get_bool(GATE_POINT)
         .unwrap_or_else(|e| {
-            eprintln!("pause game setup: {e}");
+            logging::info!(target: "pause_game_setup", "{e}");
             false
         })
 }
@@ -623,13 +623,13 @@ pub async fn commit(cx: &Cx, visit: &Visit) {
     match crate::firefight::guest::end_game(cx).await {
         Ok(()) => {
             visit.with(|s| s.draft = Draft::default());
-            eprintln!(
-                "pause game setup: {name}; the game ends, then the lobby takes the settings and starts"
+            logging::info!(
+                target: "pause_game_setup", "{name}; the game ends, then the lobby takes the settings and starts"
             );
         }
         Err(e) => {
             *lock(&PENDING) = None;
-            eprintln!("pause game setup: the game was not ended ({e:#}); nothing changed");
+            logging::info!(target: "pause_game_setup", "the game was not ended ({e:#}); nothing changed");
         }
     }
 }
@@ -843,10 +843,10 @@ fn finish(why: &str, done: bool) {
     let p = lock(&PENDING).take();
     let name = p.map_or_else(String::new, |p| p.name);
     if done {
-        eprintln!("pause game setup: {why}");
+        logging::info!(target: "pause_game_setup", "{why}");
     } else {
-        eprintln!(
-            "pause game setup: gave up ({why}); the lobby keeps what was set of {name}, press Start"
+        logging::info!(
+            target: "pause_game_setup", "gave up ({why}); the lobby keeps what was set of {name}, press Start"
         );
     }
 }
@@ -869,8 +869,8 @@ async fn drive(cx: &Cx, next: Next) -> Result<(), EntryError> {
                 .eax as u8
                 != 0;
             if let Some(p) = lock(&PENDING).as_mut() {
-                eprintln!(
-                    "pause game setup: the lobby's map {}",
+                logging::info!(
+                    target: "pause_game_setup", "the lobby's map {}",
                     if set { "is set" } else { "was refused; trying again" }
                 );
                 p.map_set(set, Instant::now());
@@ -889,8 +889,8 @@ async fn drive(cx: &Cx, next: Next) -> Result<(), EntryError> {
                 .eax as u8
                 != 0;
             if let Some(p) = lock(&PENDING).as_mut() {
-                eprintln!(
-                    "pause game setup: the lobby's variant {}",
+                logging::info!(
+                    target: "pause_game_setup", "the lobby's variant {}",
                     if set { "is set" } else { "was refused; trying again" }
                 );
                 p.variant_taken(set, Instant::now());
@@ -916,7 +916,7 @@ async fn drive(cx: &Cx, next: Next) -> Result<(), EntryError> {
                     let s = lock(&PENDING).as_ref().map(|p| p.countdown(started));
                     if let Some(s) = s {
                         if s == Start::Wait {
-                            eprintln!("pause game setup: retail refused the countdown; trying again");
+                            logging::warn!(target: "pause_game_setup", "retail refused the countdown; trying again");
                         }
                         settle(s);
                     }
@@ -996,8 +996,8 @@ impl Feature for PauseChangeMap {
                     return Ok(());
                 }
                 match add_row(&mut *mem, array) {
-                    Ok(n) => eprintln!("pause game setup: GAME MENU has Game Setup ({n} rows; {a:?})"),
-                    Err(why) => eprintln!("pause game setup: no Game Setup row: {why}"),
+                    Ok(n) => logging::info!(target: "pause_game_setup", "GAME MENU has Game Setup ({n} rows; {a:?})"),
+                    Err(why) => logging::info!(target: "pause_game_setup", "no Game Setup row: {why}"),
                 }
                 Ok(())
             });
@@ -1045,11 +1045,11 @@ impl Feature for PauseChangeMap {
                 }
                 // The original would run End Game's press for our word.
                 let Some(mask) = mask.filter(|_| !setup_rows(a).is_empty()) else {
-                    eprintln!("pause game setup: nothing to open ({a:?}, player {mask:?})");
+                    logging::info!(target: "pause_game_setup", "nothing to open ({a:?}, player {mask:?})");
                     return c.ret(8).map(Flow::Return);
                 };
-                eprintln!(
-                    "pause game setup: opening Game Setup ({} variants listed, lobby variant {})",
+                logging::info!(
+                    target: "pause_game_setup", "opening Game Setup ({} variants listed, lobby variant {})",
                     variants.len(),
                     base.as_ref().map_or("unread".to_owned(), |v| v.name())
                 );
@@ -1091,7 +1091,7 @@ impl Feature for PauseChangeMap {
                     Box::pin(async move {
                         let elapsed = cx.arg(0)?;
                         if let Err(e) = drive(&cx, next).await {
-                            eprintln!("pause game setup: {e}");
+                            logging::info!(target: "pause_game_setup", "{e}");
                         }
                         PASSING.store(true, Ordering::SeqCst);
                         let out = cx
@@ -1131,7 +1131,7 @@ pub fn install(
     clankers: Option<Arc<settings::Store>>,
 ) -> anyhow::Result<bool> {
     if !registry.switches().feature(FEATURE, true) {
-        eprintln!("pause change map: features.{FEATURE} is off");
+        logging::info!(target: "pause_change_map", "features.{FEATURE} is off");
         return Ok(false);
     }
     let visit = Arc::new(Visit::default());
@@ -1140,12 +1140,12 @@ pub fn install(
         return Ok(false);
     };
     if !registry.add(first)? {
-        eprintln!("pause change map: features.{SETUP_SCREEN} is off; no Game Setup row");
+        logging::info!(target: "pause_change_map", "features.{SETUP_SCREEN} is off; no Game Setup row");
         return Ok(false);
     }
     for c in rest {
         if !registry.add(c)? {
-            eprintln!("pause change map: features.{} is off; Game Setup leaves its row out", c.id);
+            logging::info!(target: "pause_change_map", "features.{} is off; Game Setup leaves its row out", c.id);
         }
     }
     Ok(registry.add(&PauseChangeMap(visit))?)

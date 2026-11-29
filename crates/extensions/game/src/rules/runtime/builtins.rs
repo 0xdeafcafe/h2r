@@ -32,7 +32,7 @@ pub fn builtins() -> &'static [Builtin] {
                     blob: ir.encode(),
                     id: ir.id(),
                 }),
-                Err(e) => eprintln!("rules: the built-in {name} script does not compile: {e}"),
+                Err(e) => logging::warn!(target: "rules", "the built-in {name} script does not compile: {e}"),
             }
         }
         out
@@ -53,7 +53,7 @@ pub fn examples() -> &'static [Builtin] {
                     blob: ir.encode(),
                     id: ir.id(),
                 }),
-                Err(e) => eprintln!("rules: the example {name} script does not compile: {e}"),
+                Err(e) => logging::warn!(target: "rules", "the example {name} script does not compile: {e}"),
             }
         }
         out
@@ -78,7 +78,7 @@ pub fn listed() -> &'static [Builtin] {
                     blob: ir.encode(),
                     id: ir.id(),
                 }),
-                Err(e) => eprintln!("rules: the listed {} script does not compile: {e}", b.name),
+                Err(e) => logging::warn!(target: "rules", "the listed {} script does not compile: {e}", b.name),
             }
         }
         out
@@ -101,8 +101,8 @@ pub fn matchmaking() -> &'static [Builtin] {
                     blob: ir.encode(),
                     id: ir.id(),
                 }),
-                Err(e) => eprintln!(
-                    "rules: the matchmaking {} script does not compile: {e}",
+                Err(e) => logging::warn!(
+                    target: "rules", "the matchmaking {} script does not compile: {e}",
                     m.key
                 ),
             }

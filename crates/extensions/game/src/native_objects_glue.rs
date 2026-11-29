@@ -474,8 +474,8 @@ impl Glue {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .building = None;
-            eprintln!(
-                "native-objects: could not start the reflection tint build ({e}); reflective models draw as authored"
+            logging::warn!(
+                target: "native_objects", "could not start the reflection tint build ({e}); reflective models draw as authored"
             );
         }
     }
@@ -510,7 +510,7 @@ impl Glue {
         });
         if let Err(e) = launched {
             self.refreshing.store(false, Ordering::Release);
-            eprintln!("native-objects: could not start the live edit refresh ({e}); edited models keep their loaded geometry until the map reloads");
+            logging::warn!(target: "native_objects", "could not start the live edit refresh ({e}); edited models keep their loaded geometry until the map reloads");
         }
     }
 }
@@ -536,8 +536,8 @@ fn build_tinted(
     let mut opened = match open(name, palettes, formats) {
         Ok(o) => o,
         Err(e) => {
-            eprintln!(
-                "native-objects: {name}: the map does not open for the reflection tint ({e}); reflective models draw as authored"
+            logging::warn!(
+                target: "native_objects", "{name}: the map does not open for the reflection tint ({e}); reflective models draw as authored"
             );
             return built;
         }
@@ -591,8 +591,8 @@ fn build_tinted(
             Ok(key) => {
                 built.insert(mode, key);
             }
-            Err(why) => eprintln!(
-                "native-objects: {name}: model {:#010x} draws as authored under the reflection tint ({why})",
+            Err(why) => logging::info!(
+                target: "native_objects", "{name}: model {:#010x} draws as authored under the reflection tint ({why})",
                 mode.0
             ),
         }
@@ -696,7 +696,7 @@ fn refresh_models(
     let mut opened = match open(name, palettes, formats) {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("native-objects: {name}: a live edit's map does not open ({e}); the edited models leave the native path");
+            logging::warn!(target: "native_objects", "{name}: a live edit's map does not open ({e}); the edited models leave the native path");
             for &mode in &modes {
                 leave_native(models, mode);
             }
@@ -760,7 +760,7 @@ fn refresh_models(
             Err(why) => Some(why),
         };
         if let Some(why) = why {
-            eprintln!("native-objects: {name}: model {:#010x} leaves the native path after a live edit ({why})", mode.0);
+            logging::info!(target: "native_objects", "{name}: model {:#010x} leaves the native path after a live edit ({why})", mode.0);
             leave_native(models, mode);
         }
     }
@@ -788,8 +788,8 @@ fn refresh_models(
         let Some(lit) = lit.as_ref() else { return };
         for ((bitmap, image), pixels) in &decoded {
             if let Err(why) = lit.rewrite_image(&queue, *bitmap, *image, pixels) {
-                eprintln!(
-                    "native-objects: {name}: bitmap {:#010x} image {image} keeps its pixels until the map reloads ({why:?})",
+                logging::info!(
+                    target: "native_objects", "{name}: bitmap {:#010x} image {image} keeps its pixels until the map reloads ({why:?})",
                     bitmap.0
                 );
             }
@@ -1353,7 +1353,7 @@ fn count_refusal(why: &str) {
     let mut seen = REASONS.lock().unwrap_or_else(|e| e.into_inner());
     let seen = seen.get_or_insert_with(HashSet::new);
     if seen.len() < 64 && seen.insert(why.to_owned()) {
-        eprintln!("native-objects: an item is left to the guest: {why} (each reason logged once)");
+        logging::info!(target: "native_objects", "an item is left to the guest: {why} (each reason logged once)");
     }
 }
 
@@ -1362,7 +1362,7 @@ static PALETTE_CHANGED: AtomicBool = AtomicBool::new(false);
 fn model_palettes_hold(mem: &dyn GuestMemory, models: &Models) -> bool {
     let hold = palettes_hold(&models.palettes, &|s| stage_palette(mem, s));
     if !hold && !PALETTE_CHANGED.swap(true, Ordering::Relaxed) {
-        eprintln!("native-objects: the stage palette changed since a base map was expanded");
+        logging::info!(target: "native_objects", "the stage palette changed since a base map was expanded");
     }
     hold
 }
@@ -1506,10 +1506,10 @@ pub(crate) fn install_function_tables(mem: &dyn GuestMemory) {
     match mem.bytes(slab.start, slab.len()) {
         Ok(bytes) => {
             if let Err(e) = Tables::install_engine_slab(&bytes) {
-                eprintln!("native-objects: the engine's function tables did not install ({e})");
+                logging::warn!(target: "native_objects", "the engine's function tables did not install ({e})");
             }
         }
-        Err(e) => eprintln!("native-objects: the engine's function tables do not read ({e:?})"),
+        Err(e) => logging::warn!(target: "native_objects", "the engine's function tables do not read ({e:?})"),
     }
 }
 
@@ -1659,14 +1659,14 @@ fn load_objects(
     let retire = match native_map::retire_queue() {
         Ok(queue) => queue,
         Err(error) => {
-            eprintln!("native-objects: {name}: could not start resource retirement ({error})");
+            logging::warn!(target: "native_objects", "{name}: could not start resource retirement ({error})");
             return;
         }
     };
     let mut opened = match open(name, palettes, formats) {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("native-objects: {name}: map not opened ({e})");
+            logging::warn!(target: "native_objects", "{name}: map not opened ({e})");
             return;
         }
     };
@@ -1683,7 +1683,7 @@ fn load_objects(
             ids
         }
         Err(why) => {
-            eprintln!("native-objects: {name}: scenario palette unavailable ({why})");
+            logging::info!(target: "native_objects", "{name}: scenario palette unavailable ({why})");
             Vec::new()
         }
     };
@@ -1767,7 +1767,7 @@ fn load_objects(
                 palette.resolve(definition, palette::Definition::Failed);
                 refused += 1;
                 if refused == 1 || hooks::native_verbose() {
-                    eprintln!("native-objects: {name}: definition {:#010x} failed to preload ({why})", definition.0);
+                    logging::warn!(target: "native_objects", "{name}: definition {:#010x} failed to preload ({why})", definition.0);
                 }
             }
         }
@@ -1803,7 +1803,7 @@ fn load_objects(
         cover.assets.finish(true);
     }
     palette.refresh();
-    eprintln!("native-objects: {name}: {loaded} definitions indexed, {refused} failed to preload");
+    logging::warn!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
 }
 
 /// Each definition's model for E3's sun tiles
@@ -1934,7 +1934,7 @@ fn override_materials(o: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
         if m.layers.is_empty() { continue; }
         match lit_material(o, m) {
             Ok(lit) => found.push(HashMap::from([(OVERRIDE_MATERIAL, lit)])),
-            Err(why) => eprintln!("native-objects: shader {:#010x}'s camouflage passes failed to preload: {why}", id.0),
+            Err(why) => logging::warn!(target: "native_objects", "shader {:#010x}'s camouflage passes failed to preload: {why}", id.0),
         }
     }
     if o.map.header().cache_type == map::CacheType::Multiplayer && o.formats.is_some()
@@ -1943,11 +1943,11 @@ fn override_materials(o: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
     {
         match hologram_material::Source::read(o.decoder.palettes().clone()) {
             Ok(source) => o.hologram_material = Some(source),
-            Err(why) => eprintln!("native-objects: Forge hologram material from {} is unavailable: {why}", hologram_material::MAP),
+            Err(why) => logging::info!(target: "native_objects", "Forge hologram material from {} is unavailable: {why}", hologram_material::MAP),
         }
     }
     if hooks::native_verbose() {
-        eprintln!("native-objects: {} shaders with camouflage passes compile over every model's parts", found.len());
+        logging::info!(target: "native_objects", "{} shaders with camouflage passes compile over every model's parts", found.len());
     }
     found
 }
@@ -1959,7 +1959,7 @@ fn log_override_refusal(shader: u32, layer: u8, why: &str) {
     static SEEN: Mutex<Option<HashSet<(u32, u8)>>> = Mutex::new(None);
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if seen.get_or_insert_with(HashSet::new).insert((shader, layer)) {
-        eprintln!("native-objects: shader {shader:#010x}'s layer {layer} failed to preload: {why} (each shader and layer logged once)");
+        logging::warn!(target: "native_objects", "shader {shader:#010x}'s layer {layer} failed to preload: {why} (each shader and layer logged once)");
     }
 }
 
@@ -2244,10 +2244,10 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
         match &l {
             Ok(i) => {
                 if hooks::native_verbose() {
-                    eprintln!("native-objects: the objects' lightmap stage loads ({}x{}, uniform)", i.width, i.height);
+                    logging::info!(target: "native_objects", "the objects' lightmap stage loads ({}x{}, uniform)", i.width, i.height);
                 }
             }
-            Err(why) => eprintln!("native-objects: the objects' lightmap stage is left out: {why}"),
+            Err(why) => logging::warn!(target: "native_objects", "the objects' lightmap stage is left out: {why}"),
         }
         o.lightmap = Some(l);
     }
@@ -2271,6 +2271,11 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
         SortedHandlers::Drawn,
     );
     let mut build = lit_model(&sections, materials, &formats, &engine, &mut vertex, &mut image);
+    // A taken material that lost an implementation: a record picking it
+    // is a logged gap (`frame.rs`), so the reason is named here.
+    for (material, implementation, why) in &build.implementation_refused {
+        eprintln!("native-objects: material {material} implementation {implementation} not built: {why}");
+    }
     // A record can override any drawn part, including one whose own
     // material has no base pass.
     if (!overrides.is_empty() || o.hologram_material.is_some()) && sections.iter().any(|s| !s.parts.is_empty()) {
@@ -2888,6 +2893,7 @@ mod tests {
             shader: Default::default(),
             indices: 0..3,
             implementations,
+            declared: implementations.iter().flatten().count(),
             subparts: None,
             listed: None,
         };

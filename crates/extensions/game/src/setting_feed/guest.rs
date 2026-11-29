@@ -84,17 +84,17 @@ impl hooks::Feature for SettingHooks {
             }
             let rt = Arc::clone(c.ctx.runtime());
             let Some(mut bytes) = read_record(&*rt.memory(), record) else {
-                eprintln!("setting feed: the record at {record:#x} is unreadable; setting {number} not stored");
+                logging::warn!(target: "setting_feed", "the record at {record:#x} is unreadable; setting {number} not stored");
                 return c.ret(0).map(Flow::Return);
             };
             match feed.set(number, value, &mut bytes, &store) {
                 Ok(()) => {
                     let mut mem = rt.memory();
                     if mem.write(record, bytes).is_err() {
-                        eprintln!("setting feed: the record at {record:#x} is unwritable");
+                        logging::debug!(target: "setting_feed", "the record at {record:#x} is unwritable");
                     }
                 }
-                Err(why) => eprintln!("setting feed: {why}"),
+                Err(why) => logging::debug!(target: "setting_feed", "{why}"),
             }
             c.ret(0).map(Flow::Return)
         });

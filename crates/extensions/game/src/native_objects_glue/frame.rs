@@ -116,26 +116,37 @@ struct Candidate<'a> {
 }
 
 /// The sorted list's key of an object part's entry (`first_person_items::SortedKey`).
-fn sort_key(handle: u32, model: u32, part: &DisplayPart) -> SortKey {
-    let key = part.sorted.unwrap_or_else(|| {
-        panic!("one_frame: object {handle:#x} model {model:#x} part {} with layer 15 has no sorted entry", part.part)
-    });
-    SortKey {
+fn sort_key(handle: u32, model: u32, part: &DisplayPart) -> Option<SortKey> {
+    let Some(key) = part.sorted else {
+        log_render_gap(format!("object {handle:#x} model {model:#x} part {} with layer 15 has no sorted entry", part.part));
+        return None;
+    };
+    Some(SortKey {
         class: key.class as i32,
         depth: key.depth,
         tie: 0,
         plane: None,
         position: key.centre,
+    })
+}
+
+/// A refusal of the object stage's own: logged once per message, the
+/// item or part skipped (render gaps never panic).
+pub(super) fn log_render_gap(what: String) {
+    static LOGGED: std::sync::Mutex<Option<HashSet<String>>> = std::sync::Mutex::new(None);
+    let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
+    if logged.get_or_insert_with(HashSet::new).insert(what.clone()) {
+        eprintln!("native-objects: not drawn (render gap): {what}");
     }
 }
 
-/// A dirty pose's gap, logged once per object.
+/// A dirty pose's gap, logged once per object (warn).
 fn log_gap(handle: u32, what: &str, why: &render_bridge::native_scene_lists::FrameModelsError) {
-    static LOGGED: std::sync::Mutex<Option<HashSet<u32>>> = std::sync::Mutex::new(None);
-    let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
-    if logged.get_or_insert_with(HashSet::new).insert(handle) {
-        eprintln!("native-objects: object {handle:#x} not drawn {what}: {why}");
-    }
+    logging::warn_once!(
+        target: "native_objects",
+        key: handle,
+        "object {handle:#x} not drawn {what}: {why}"
+    );
 }
 
 impl Glue {
@@ -235,10 +246,11 @@ impl Glue {
         let mut candidates = Vec::new();
         for (object, model, sections) in &extracted {
             let (handle, model) = (object.handle, *model);
-            let cover = coverage.get(&TagId(model)).unwrap_or_else(|| {
-                panic!("one_frame: object {handle:#x} mounted model {model:#x}")
-            });
-            let instance = builder
+            let Some(cover) = coverage.get(&TagId(model)) else {
+                log_render_gap(format!("object {handle:#x} mounted model {model:#x} has no coverage"));
+                continue;
+            };
+            let instance = match builder
                 .push_instance(InstanceInput {
                     key: InstanceKey(handle),
                     model,
@@ -248,7 +260,13 @@ impl Glue {
                     lighting: object.lighting,
                     defaults: object.defaults,
                 })
-                .expect("one_frame: object instance");
+            {
+                Ok(instance) => instance,
+                Err(why) => {
+                    log_render_gap(format!("object {handle:#x} model {model:#x} instance: {why:?}"));
+                    continue;
+                }
+            };
             for section in sections {
                 for part in &section.parts {
                     let key = ItemKey {
@@ -258,9 +276,10 @@ impl Glue {
                         part: part.part,
                         implementation: section.implementation,
                     };
-                    let triangle_list = *cover.triangle_lists.get(&(section.section, part.part)).unwrap_or_else(|| {
-                        panic!("one_frame: model {model:#x} section {} part {} is not a drawn part", section.section, part.part)
-                    });
+                    let Some(&triangle_list) = cover.triangle_lists.get(&(section.section, part.part)) else {
+                        log_render_gap(format!("model {model:#x} section {} part {} is not a drawn part", section.section, part.part));
+                        continue;
+                    };
                     let flags = if triangle_list {
                         PartFlags::NONE
                     } else {
@@ -270,10 +289,11 @@ impl Glue {
                         match placed(layer) {
                             Some(Placed::Opaque) => {
                                 if !cover.ranges.contains_key(&(section.section, part.part)) {
-                                    panic!(
-                                        "one_frame: model {model:#x} opaque section {} part {} shader {:#x}: no layer-3 program",
+                                    log_render_gap(format!(
+                                        "model {model:#x} opaque section {} part {} shader {:#x}: no layer-3 program",
                                         section.section, part.part, part.shader
-                                    );
+                                    ));
+                                    continue;
                                 }
                                 builder
                                     .push_part_flagged(
@@ -288,7 +308,16 @@ impl Glue {
                                     .expect("one_frame: object part order");
                                 slot += 1;
                             }
-                            Some(Placed::Item) => candidates.push(Candidate {
+                            Some(Placed::Item) => {
+                                let sorted = if is_sorted(layer) {
+                                    match sort_key(handle, model, part) {
+                                        Some(key) => Some(key),
+                                        None => continue,
+                                    }
+                                } else {
+                                    None
+                                };
+                                candidates.push(Candidate {
                                 layer,
                                 handle,
                                 model,
@@ -297,13 +326,14 @@ impl Glue {
                                 lighting: object.lighting,
                                 flags,
                                 rows: &section.rows,
-                                sorted: is_sorted(layer).then(|| sort_key(handle, model, part)),
-                            }),
+                                sorted,
+                            })
+                            }
                             Some(Placed::Elsewhere) => {}
-                            None => panic!(
-                                "one_frame: model {model:#x} section {} part {} shader {:#x} layers {:#x}: object layer {layer} has no one_frame stage",
+                            None => log_render_gap(format!(
+                                "model {model:#x} section {} part {} shader {:#x} layers {:#x}: object layer {layer} has no one_frame stage",
                                 section.section, part.part, part.shader, part.layers
-                            ),
+                            )),
                         }
                     }
                 }
@@ -407,7 +437,7 @@ impl Glue {
                     .filter(|&m| lit.has(m))
                     .unwrap_or(instance.model);
                 for part in scene.parts_of(instance) {
-                    let mut draw = lit
+                    let planned = lit
                         .plan_part_of(
                             model,
                             scene,
@@ -417,12 +447,14 @@ impl Glue {
                             time,
                             view.structure_parameters.as_ref(),
                         )
-                        .unwrap_or_else(|why| {
-                            panic!(
-                                "one_frame: model {:#x} part {:?}: {why}",
-                                instance.model, part.key
-                            )
-                        });
+                        ;
+                    let mut draw = match planned {
+                        Ok(draw) => draw,
+                        Err(why) => {
+                            log_render_gap(format!("model {:#x} part {:?}: {why}", instance.model, part.key));
+                            continue;
+                        }
+                    };
                     draw.stipple = fade_rows(mem, &fades, instance.key, part.key.section, 3);
                     draws.push((model, draw));
                 }
@@ -432,10 +464,14 @@ impl Glue {
                 let mut planned = Vec::new();
                 let mut from = Vec::new();
                 for (item, &owner) in scene.items_of(pass).iter().zip(owners) {
-                    let mut made = lit.plan_layer_item(item.model, *layer, scene, pass, item, &layer_entry).unwrap_or_else(|why| {
-                        panic!("one_frame: model {:#x} section {} part {} shader {:#x} layer {layer} pass {}: {why:?}",
-                            item.model, item.key.section, item.key.part, item.key.shader, item.pass)
-                    });
+                    let mut made = match lit.plan_layer_item(item.model, *layer, scene, pass, item, &layer_entry) {
+                        Ok(made) => made,
+                        Err(why) => {
+                            log_render_gap(format!("model {:#x} section {} part {} shader {:#x} layer {layer} pass {}: {why:?}",
+                                item.model, item.key.section, item.key.part, item.key.shader, item.pass));
+                            continue;
+                        }
+                    };
                     // A pass that writes c[18] leaves its row for the
                     // items after it that inherit the register.
                     if let LayerOwner::Object(key) = item.owner {
@@ -451,13 +487,19 @@ impl Glue {
             let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
             for set in std::iter::once(&draws).chain(layered.iter().map(|(_, planned, _)| planned))
             {
-                if !set.is_empty()
-                    && !lit
-                        .frame_pipelines_ready(&gpu, colour, depth, set)
-                        .unwrap_or_else(|why| panic!("one_frame: object pipeline: {why}"))
-                {
-                    render_bridge::frame_wait::hold("objects");
-                    return;
+                if set.is_empty() {
+                    continue;
+                }
+                match lit.frame_pipelines_ready(&gpu, colour, depth, set) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        render_bridge::frame_wait::hold("objects");
+                        return;
+                    }
+                    Err(why) => {
+                        log_render_gap(format!("object pipeline: {why}"));
+                        return;
+                    }
                 }
             }
         }
@@ -585,6 +627,13 @@ pub(crate) fn sorted_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A part with layer 15 and no sorted entry is a gap, not a panic.
+    #[test]
+    fn a_layer_15_part_without_a_sorted_entry_is_a_gap() {
+        let part = DisplayPart { part: 4, shader: 0, level: 0, layers: 1 << 15, sorted: None };
+        assert!(sort_key(0x1234, 0xe57b_0406, &part).is_none());
+    }
 
     /// Every engine layer 0..=21 (and the unused 22 and 23) has a place,
     /// so no layer word stops the frame; only a bit past the engine's

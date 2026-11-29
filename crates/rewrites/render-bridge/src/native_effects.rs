@@ -33,7 +33,7 @@ pub(crate) fn build(b: &mut hooks::Builder) {
             let caller = site.caller_offset().and_then(|offset| o.cpu.esp.checked_add(offset)).and_then(|at| mem.u32(at).ok());
             if !site.accepts_caller(caller) {
                 if ordinal < LOG_LIMIT {
-                    eprintln!("native-particles-refused: site={site:?} caller={caller:?} reason=UnownedCaller");
+                    logging::info!(target: "native_particles_refused", "site={site:?} caller={caller:?} reason=UnownedCaller");
                 }
                 return;
             }
@@ -60,7 +60,7 @@ pub(crate) fn build(b: &mut hooks::Builder) {
         let mem = o.guest();
         let callback = o.cpu.esp.checked_add(0x18).and_then(|at| mem.u32(at).ok());
         if !matches!(callback, Some(0x0024_4610 | 0x002b_e650)) && queued.fetch_add(1, Ordering::Relaxed) < LOG_LIMIT {
-            eprintln!("native-particles-refused: queue=0x00041490 callback={callback:?} reason=UnownedMaterialCallback");
+            logging::info!(target: "native_particles_refused", "queue=0x00041490 callback={callback:?} reason=UnownedMaterialCallback");
         }
     }).context_only().optional();
     b.raw().observe_before(&CALLBACK_WRAPPER, "native_particles_callback_wrapper", move |o| {
