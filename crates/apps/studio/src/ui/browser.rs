@@ -907,7 +907,7 @@ fn variant(ui: &Ui, app: &App, st: &mut BrowserUi, row: &Value, n: usize, action
     }
     if ui.is_item_hovered() {
         // The variant's hash, and the maps by their file names.
-        ui.tooltip_text(format!("{name}\n{}", maps.join(", ")));
+        ui.tooltip_text(format!("{name}: {}", maps.join(", ")));
         if ui.is_mouse_double_clicked(MouseButton::Left) {
             open(actions, asset, open_map_of(app, &maps));
         }
