@@ -131,8 +131,8 @@ pub trait BipedHost {
     /// `1cfdf0`: `edx` and `esi` the physics component, `xmm2` `speed` (a
     /// float's bits); `al`.
     async fn landing_gate(&mut self, component: u32, speed: u32) -> bool;
-    /// `1201a0`: `esi` `vector` (three words, changed in place), `ecx`
-    /// `basis`.
+    /// `1201a0`: `eax` `vector` (three words, normalised in place), `ecx`
+    /// `basis` (three words copied over a vector too short to normalise).
     async fn contact_orient(&mut self, vector: u32, basis: u32);
     /// `1e20b0`: `eax` the actor; a float's bits in `xmm0`.
     async fn actor_speed(&mut self, actor: u32) -> u32;
@@ -340,7 +340,9 @@ pub(crate) mod fake {
         async fn landing_gate(&mut self, _: u32, _: u32) -> bool {
             false
         }
-        async fn contact_orient(&mut self, _: u32, _: u32) {}
+        async fn contact_orient(&mut self, vector: u32, basis: u32) {
+            self.log.push(format!("contact_orient({vector:#x}, {basis:#x})"));
+        }
         async fn actor_speed(&mut self, _: u32) -> u32 {
             0
         }

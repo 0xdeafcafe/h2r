@@ -57,7 +57,7 @@
 //! | `1efb40` | `esi` `&buffer`, `edi` key, stack: object | `al` |
 //! | `1efd80` | stack: `&buffer`, key | `eax` the shape |
 //! | `1cfdf0` | `edx`, `esi` component, `xmm2` speed | `al` |
-//! | `1201a0` | `esi` `&vector`, `ecx` basis | the vector |
+//! | `1201a0` | `eax` `&vector`, `ecx` basis | the vector |
 //! | `1e20b0` | `eax` actor | `xmm0` |
 //! | `1697c0` | stack: flags, `&start`, `&delta`, -1, -1, `&out` | `al`; the record |
 //! | `114b60` | `eax` -1, `edx` e, stack: object, d, 0 | |
@@ -359,7 +359,7 @@ impl BipedHost for BipedCalls {
         self.go("biped landing gate 1cfdf0", g).await.eax as u8 != 0
     }
     async fn contact_orient(&mut self, vector: u32, basis: u32) {
-        let g = GuestCall::new(CONTACT_ORIENT).esi(vector).ecx(basis);
+        let g = GuestCall::new(CONTACT_ORIENT).eax(vector).ecx(basis);
         self.go("biped contact orient 1201a0", g).await;
     }
     async fn actor_speed(&mut self, actor: u32) -> u32 {

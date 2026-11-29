@@ -20,8 +20,9 @@
 //! `1efb40` and `1efd80`, a structure's surface, or the record's own object.
 //! In state 1 with the output's bit 1, the landing update with the speed
 //! `[+45c]` (plus the component's `+14` when `1cfdf0` answers); the contact
-//! record's two vectors into body `+380` and `+374`, `1201a0` and the
-//! position into `+368`; the contact update with the output's object; body
+//! record's two vectors into body `+380` and `+374`, `1201a0` on the one at
+//! `+374` (normalised, or the default at `[4687b0]`) and `+380` into the
+//! position `+368`; the contact update with the output's object; body
 //! `+348` bit 0 from the output's bit 0. Every exit clears body `+348` bit
 //! 7.
 //!
@@ -43,7 +44,8 @@ const K_45DBDC: u32 = 0x0045_dbdc;
 const STRUCTURE: u32 = 0x004e_0348;
 /// Holds the object-per-index table a kind-4 contact reads.
 const CONTACT_OBJECTS: u32 = 0x0051_e9cc;
-/// Holds the word `1201a0` takes in `ecx`.
+/// Holds the word `1201a0` takes in `ecx`: the vector it copies over one
+/// too short to normalise.
 const CONTACT_BASIS: u32 = 0x0046_87b0;
 /// Network mode 4 (`[game globals + c]`), where no damage packet is sent.
 const MODE_4: u8 = 4;
@@ -169,8 +171,10 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
                 host.write32(at(b, to + 4 * i), v);
             }
         }
+        // `dded0`: `eax` is the second vector (`lea eax, [ebp+374h]`); the
+        // first stays as the record holds it.
         let basis = host.read32(CONTACT_BASIS);
-        host.contact_orient(at(b, 0x380), basis).await;
+        host.contact_orient(at(b, 0x374), basis).await;
         let v = host.read8(at(b, 0x349)) | 0x10;
         host.write8(at(b, 0x349), v);
         for i in 0..3 {
@@ -283,4 +287,48 @@ fn own_object(host: &mut impl BipedHost, b: u32, record: u32) {
         return;
     }
     contact_words(host, b, [(0x35c, NONE), (0x360, object), (0x354, NONE), (0x364, NONE), (0x358, NONE)]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::fake::{Fake, block_on};
+    use super::super::input::STATE_TABLE;
+    use super::*;
+
+    #[test]
+    fn a_contact_normalises_the_vector_at_374_and_the_position_takes_the_one_at_380() {
+        // State 3 with `+404` set runs the physics input and step; the
+        // step's output (all zero here) names contact 0.
+        let mut f = Fake { body: 0x1000, ..Default::default() };
+        let b = 0x1000;
+        f.put(b + 0xb4, 0xe300_0005);
+        f.write8(b + 0x3dc, 3);
+        // The state table's entry for state 3 (`dd25d`).
+        f.put(STATE_TABLE + 8, 0x000d_d25d);
+        f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
+        f.put(0x1800 + DATA, 0x2000);
+        let component = 0x2000 + 5 * 0xa0;
+        f.put(component + 0x88, 0x3000);
+        // Contact 0: its object is none, its vectors at `+1c` and `+28`.
+        f.put(0x3000 + 4, NONE);
+        f.put(0x3000 + 0x18, NONE);
+        for i in 0..3 {
+            f.put(0x3000 + 0x1c + 4 * i, 0x10 + i);
+            f.put(0x3000 + 0x28 + 4 * i, 0x20 + i);
+        }
+        f.put(CONTACT_BASIS, 0x0046_9000);
+        f.write8(b + 0x348, 0x80);
+
+        block_on(post_update(&mut f, 1));
+
+        let orient: Vec<&String> = f.log.iter().filter(|l| l.starts_with("contact_orient")).collect();
+        assert_eq!(orient, [&format!("contact_orient({:#x}, 0x469000)", b + 0x374)], "dded0: eax = &body[+374]");
+        for i in 0..3 {
+            assert_eq!(f.read32(b + 0x380 + 4 * i), 0x10 + i);
+            assert_eq!(f.read32(b + 0x374 + 4 * i), 0x20 + i);
+            assert_eq!(f.read32(b + 0x368 + 4 * i), 0x10 + i, "the position is the vector at +380");
+        }
+        assert_eq!(f.read8(b + 0x349) & 0x10, 0x10);
+        assert_eq!(f.read8(b + 0x348) & 0x80, 0, "every exit clears bit 7");
+    }
 }

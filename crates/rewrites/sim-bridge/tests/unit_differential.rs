@@ -1113,7 +1113,9 @@ mod biped {
                 c(0x1efb40, 1, &[EDI], &[], &[]),
                 c(0x1efd80, 2, &[], &[(0, 0)], &[]),
                 c(0x1cfdf0, 0, &[EDX, ESI], &[], &[]),
-                c(0x1201a0, 0, &[ECX, ESI], &[], &[(Src::Reg(ESI), 3)]),
+                // `1201a0` normalises the vector in `eax` (`fld [eax+8]` at its
+                // second instruction).
+                c(0x1201a0, 0, &[EAX, ECX], &[], &[(Src::Reg(EAX), 3)]),
                 c(0x1e20b0, 0, &[EAX], &[], &[]),
                 c(0x1697c0, 6, &[], &[(1, 0), (2, 0), (5, 0)], &[(Src::Arg(1), 3), (Src::Arg(2), 3)]),
                 c(0x114b60, 3, &[EAX, EDX], &[], &[]),
@@ -1194,9 +1196,15 @@ mod biped {
                         ram.put(s.args[0], { let extra = r.float(); r.pick(&[0.5f32.to_bits(), 3.0f32.to_bits(), extra]) });
                         0
                     }
-                    0xb9dd0 | 0x1201a0 => {
+                    0xb9dd0 => {
                         for i in 0..3 {
                             ram.put(s.regs[ESI] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0x1201a0 => {
+                        for i in 0..3 {
+                            ram.put(s.regs[EAX] + 4 * i, r.float());
                         }
                         0
                     }
