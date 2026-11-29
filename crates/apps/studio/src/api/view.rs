@@ -124,6 +124,9 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
     if p.has("xray") {
         next.xray = p.bool("xray")?;
     }
+    if p.has("all_labels") {
+        next.all_labels = p.bool("all_labels")?;
+    }
     if let Some(v) = p.get("diff") {
         let want = match v {
             Value::Bool(true) => Some("default"),
@@ -165,7 +168,7 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
         })
         .collect();
     let diff = app.playtest.diff().map(|c| json!({"a": c.a, "b": c.b, "game_type": c.game_type}));
-    Ok(json!({ "layers": rows, "xray": app.layers.xray, "diff": diff }))
+    Ok(json!({ "layers": rows, "xray": app.layers.xray, "all_labels": app.layers.all_labels, "diff": diff }))
 }
 
 pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
@@ -227,7 +230,7 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
         .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
     let mut rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, texture)
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    let labels = crate::viewport::mirror::gameplay_labels(app);
+    let labels = crate::viewport::mirror::gameplay_labels(app, cam.eye());
     crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &labels);
     live.snapshot(&mut rgba, size, &cam);
     crate::headless::write_png(&out, &rgba, texture.width(), texture.height())

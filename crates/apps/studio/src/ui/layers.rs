@@ -33,6 +33,8 @@ fn controls(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
     changed |= ui.checkbox("X-ray", &mut layers.xray);
     ui.set_item_tooltip("Draw occluded overlays at quarter strength");
+    changed |= ui.checkbox("All labels", &mut layers.all_labels);
+    ui.set_item_tooltip("Caption every marker and volume, not only the hovered, the selected and the game type's kinds");
     let mut previous_group = None;
     for id in LayerId::all() {
         if previous_group != Some(id.group()) {

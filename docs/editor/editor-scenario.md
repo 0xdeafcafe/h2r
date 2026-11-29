@@ -621,8 +621,23 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   learned tries and verified trials, read only.
 - **Glyphs and labels.** Other placements without a model use a diamond
   in their block colour. Past 40 world units glyphs and their pick
-  spheres grow with distance so the whole map stays readable. Gameplay
-  labels are drawn within 40 units of the eye.
+  spheres grow with distance so the whole map stays readable.
+- **Captions.** A caption is the kind alone (`Respawn`, `Hill 3`,
+  `Bomb return`); the respawn time, ID and team show beside it while the
+  pointer is on it, and the Inspector holds the fields. A hill is one
+  caption at the centroid of its points (`dedupe`). By default only the
+  pointer's caption, the selected placements' and those of the kinds the
+  open variant's game type uses draw (flag and bomb places for CTF and
+  Assault, hills for King of the Hill and Juggernaut, territories, the
+  oddball spawn; every kind for a script). **All labels** in the Show
+  popover (`view.layers {all_labels}`) draws every one. A caption draws
+  within 40 units of the eye (`theme::LABEL_DISTANCE`), in the frustum,
+  and not behind level geometry: a ray from the eye to the marker against
+  the BSP triangles, rebuilt with the placements when the eye has moved
+  half a unit (`mirror::gameplay_labels`). Captions that overlap on
+  screen keep the selected or pointed one, else the nearest, and at most
+  24 draw (`declutter`). Volumes are captioned only on the pointer, or
+  with All labels.
 - **Framing.** Frame (Home) frames the placements, padded, when there are
   a few, dropping the 4 % at each end of each axis (Lockout keeps a few
   far outside the level): distant scenery and sky geometry no longer
