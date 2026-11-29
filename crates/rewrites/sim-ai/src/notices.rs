@@ -17,6 +17,7 @@ pub const PORTS: &[Port] = &[
     (0x1c80f0, "notices::f1c80f0"),
     (0x1c8150, "notices::f1c8150"),
     (0x1c9500, "notices::f1c9500"),
+    (0x1c95d0, "notices::f1c95d0"),
     (0x1c9a00, "notices::f1c9a00"),
     (0x1c9580, "notices::f1c9580"),
 ];
@@ -153,6 +154,95 @@ pub fn f1c9580(cx: &mut AiCx, object: u32, flag: bool) -> u32 {
     }
     let carrier = body.field(foreign::VEHICLE_CARRIER);
     if carrier == NONE { object } else { carrier }
+}
+
+/// `1c95d0` (stdcall: `object`, `source`, `kind`, `amount`): a unit has been hurt by `source` (the damage
+/// notice): when the unit's actor and the source's carrier are on teams in relation, a notice goes to
+/// the unit (`20ba60`), the unit's actor is told (`1fbac0`) and the actor's clump raises the carrier's
+/// prop by `amount` (at most 1).
+pub fn f1c95d0(cx: &mut AiCx, object: u32, source: u32, kind: i16, amount: f32) {
+    if cx.ai.globals.enabled() == 0 {
+        return;
+    }
+    let (owner, link) = {
+        let body = cx.obj(object);
+        (body.field(foreign::BODY_12C_WORD), body.field(foreign::UNIT_ACTOR_13C))
+    };
+    if owner == NONE && link == NONE {
+        return;
+    }
+    let carrier = f1c9580(cx, source, kind != 9);
+    let mut notice: Option<[u32; 3]> = None;
+    'pick: {
+        if owner == NONE || carrier == NONE {
+            break 'pick;
+        }
+        let actor = Handle::from_raw(owner);
+        let obj_team: i16 = cx.obj(object).field(foreign::UNIT_TEAM_138);
+        let carrier_team: i16 = cx.obj(carrier).field(foreign::UNIT_TEAM_138);
+        if obj_team == carrier_team {
+            break 'pick;
+        }
+        if !crate::actors::f1df5d0(cx, obj_team, carrier_team) {
+            break 'pick;
+        }
+        let clump = cx.actor(actor).clump();
+        let (mut cl, mut dl) = (false, true);
+        if clump != NONE {
+            let Some(h) = cx.ai.clumps.handle_at(clump as u16) else {
+                panic!("sim-ai: clump slot {:#x} is free", clump & 0xffff);
+            };
+            cl = cx.ai.clumps.get(h).expect("live").o26() < 3;
+        }
+        match kind {
+            3 => {
+                if !cl {
+                    dl = false;
+                }
+                cl = false;
+                if !dl {
+                    break 'pick;
+                }
+            }
+            4 | 9 => {
+                if !cl {
+                    break 'pick;
+                }
+            }
+            _ => {}
+        }
+        notice = Some([
+            1,
+            NONE,
+            (u32::from(obj_team as u16) << 16) | u32::from(carrier_team as u16),
+        ]);
+        let _ = cl;
+    }
+    crate::x::ai::f20ff50(cx, Handle::from_raw(object));
+    if cx.obj(object).field(foreign::UNIT_ACTOR_13C) != NONE {
+        crate::x::ai::f210180(cx, Handle::from_raw(object));
+    }
+    crate::x::ai::f20ba60(cx, 0, Handle::from_raw(object), carrier, NONE, kind, notice);
+    let owner = cx.obj(object).field(foreign::BODY_12C_WORD);
+    if owner == NONE {
+        return;
+    }
+    let actor = Handle::from_raw(owner);
+    crate::x::ai::f1fbac0(cx, actor, Handle::from_raw(object), 1, 1, [0x0001_0000, 6, NONE, 0, 0, 0]);
+    let clump = cx.actor(actor).clump();
+    if clump == NONE {
+        return;
+    }
+    let prop = crate::x::ai::f26b230(cx, clump, carrier);
+    if prop == NONE {
+        return;
+    }
+    let Some(h) = cx.ai.props.handle_at(prop as u16) else {
+        panic!("sim-ai: prop slot {:#x} is free", prop & 0xffff);
+    };
+    let add = if amount > 1.0 { 1.0 } else { amount };
+    let p = cx.ai.props.get_mut(h).expect("live");
+    p.set_o2c(p.o2c() + add);
 }
 
 /// `1c9a00`: each active actor refreshes the props it holds references to: the team of the prop's object,

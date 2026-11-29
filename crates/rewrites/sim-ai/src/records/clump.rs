@@ -6,5 +6,7 @@ guest_layout::record! {
     pub struct Clump: 0x50, storage = bytes, salt_bytes = 2 {
         /// Actors counted on the clump: `1e2a90` adds one a tick.
         actors @ 0x3e: i16,
+        /// A count `1c95d0` compares with 3.
+        o26 @ 0x26: i16,
     }
 }
