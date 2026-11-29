@@ -316,6 +316,8 @@ and `unit_get_health`) share a body.
 | `0x2a5940`, `0x2a5ad0`, `0x2a5a10` | `ai_living_count`, `ai_nonswarm_count`, `ai_strength` (`0x00273f30`, `ai::counts`) |
 | `0x2a5b30` | `ai_actors` (`ai::object_list_from_ai`) |
 | `0x2a5d70`, `0x2a5db0` | `ai_vehicle_get`, `ai_vehicle_get_from_starting_location` (`0x00275e20`, `0x00272c90`) |
+| `0x2a0e40` | `volume_test_object` (`0x11c470`, the volume's world matrix `0x11c380`: the axes `0x1420f0`, the marker node `0x16da90` and the composition `0x142a60`) |
+| `0x2a0ec0`, `0x2a0f20` | `volume_test_objects`, `volume_test_objects_all` (`0x29f6c0` over `0x11c470`) |
 
 `sim_bridge::sim_native::hs_differential::builtins` runs each body against
 its lifted evaluator on two copies of one populated world and compares the
@@ -399,6 +401,5 @@ Open items, in the order the game wiring needs them:
    `0x002093d0` in full.
 4. Move the remaining engine-facing builtins into `RUST_BUILTINS` one
    family at a time, most-polled first (the static call counts over the
-   campaign maps put `volume_test_objects`, `ai_living_count` and the
-   `ai_` and `cs_` families next), each with a case in the builtin
-   differential.
+   campaign maps put the object-creation family and the `ai_`/`cs_`
+   command families next), each with a case in the builtin differential.

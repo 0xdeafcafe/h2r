@@ -28,6 +28,18 @@ const PLAYER_SIZE: i32 = 0x21c;
 const BODY_SIZE: u32 = 0x400;
 /// The encounter table and its members.
 const ENCOUNTER: u32 = WORLD + 0xe000;
+/// The volume-test fixture: the trigger-volume block, the object-name
+/// table, the tag-instance table, the definition and model tags and the
+/// marker records.
+const VOLUME_BLOCK: u32 = WORLD + 0xf000;
+const NAME_TABLE: u32 = WORLD + 0xf500;
+const TAG_INSTANCE: u32 = WORLD + 0xf600;
+const DEFINITION: u32 = WORLD + 0xf700;
+const MODEL: u32 = WORLD + 0xf800;
+const MARKER_BLOCK: u32 = WORLD + 0xf900;
+/// The marker ids of object 0's two nodes.
+const BEEF: u32 = 0x0000_beef;
+const CAFE: u32 = 0x0000_cafe;
 
 /// The handles the cases use.
 struct World {
@@ -132,6 +144,7 @@ fn populate(o: &mut Oracle) -> World {
         m.set_u8(body + 0xaa, if i == 2 { 1 } else { 0 }).unwrap();
         m.set_u32(body + 0x3a8, if i == 1 { 7 } else { 0 }).unwrap();
     }
+    volumes(&mut m, handles);
     // Unit 0 rides object 2 (type 1); the placed-object chain 0, 1, 2
     // carries member key 7 on object 1.
     for i in 0..3 {
@@ -159,6 +172,73 @@ fn populate(o: &mut Oracle) -> World {
     }
     let ai = populate_ai(&mut m, handles[0]);
     World { objects: handles, lists, ai }
+}
+
+/// The trigger volumes and the attachment they read: object 0 stands at
+/// (10,10,10) with its definition datum, its node-matrix array (node 0
+/// scaled 2 at the origin, node 1 at unit scale at (5,5,5)) and its
+/// model's two markers; object 1 at (100,100,100), object 2 at
+/// (200,200,200). The volumes: 0 static holding object 0; 1 static
+/// holding nothing; 2 attached to object 0 at `BEEF`; 3 with an unknown
+/// marker; 4 whose name has no object; 5 whose name is out of range; 6
+/// attached at `CAFE`; 7 with a negative name.
+fn volumes(m: &mut Shim<'_>, handles: [u32; 3]) {
+    let f = |v: [f32; 3]| v.map(f32::to_bits);
+    let put3 = |m: &mut Shim<'_>, at: u32, v: [f32; 3]| {
+        for (i, word) in f(v).into_iter().enumerate() {
+            m.set_u32(at + i as u32 * 4, word).unwrap();
+        }
+    };
+    let matrix = |m: &mut Shim<'_>, at: u32, scale: f32, position: [f32; 3]| {
+        m.set_u32(at, scale.to_bits()).unwrap();
+        put3(m, at + 0x4, [1.0, 0.0, 0.0]);
+        put3(m, at + 0x10, [0.0, 1.0, 0.0]);
+        put3(m, at + 0x1c, [0.0, 0.0, 1.0]);
+        put3(m, at + 0x28, position);
+    };
+    let volume = |m: &mut Shim<'_>,
+                  index: u32,
+                  name: i16,
+                  marker: u32,
+                  center: [f32; 3],
+                  extents: [f32; 3]| {
+        let at = VOLUME_BLOCK + index * 0x44;
+        m.set_u16(at + 4, name as u16).unwrap();
+        m.set_u32(at + 8, marker).unwrap();
+        put3(m, at + 0xc, [1.0, 0.0, 0.0]);
+        put3(m, at + 0x18, [0.0, 0.0, 1.0]);
+        put3(m, at + 0x24, center);
+        put3(m, at + 0x30, extents);
+    };
+    m.set_u32(SCENARIO + 0x10c, VOLUME_BLOCK).unwrap();
+    m.set_u32(0x004d_e2d0, NAME_TABLE).unwrap();
+    m.set_u32(NAME_TABLE, handles[0]).unwrap();
+    m.set_u32(NAME_TABLE + 4, u32::MAX).unwrap();
+    m.set_u32(0x004e_3b44, TAG_INSTANCE).unwrap();
+    m.set_u32(TAG_INSTANCE + 8, DEFINITION).unwrap();
+    m.set_u32(TAG_INSTANCE + 0x18, MODEL).unwrap();
+    m.set_u32(DEFINITION + 0x38, 0x8000_0001).unwrap();
+    m.set_u32(MODEL + 0x78, 2).unwrap();
+    m.set_u32(MODEL + 0x7c, MARKER_BLOCK).unwrap();
+    m.set_u32(MARKER_BLOCK, BEEF).unwrap();
+    m.set_u32(MARKER_BLOCK + 0x5c, CAFE).unwrap();
+    // Object 0's definition datum, node matrices at body + 0x380, and the
+    // positions the tests read.
+    m.set_u32(BODIES, 0x8000_0000).unwrap();
+    m.set_u16(BODIES + 0x116, 0x380).unwrap();
+    matrix(m, BODIES + 0x380, 2.0, [0.0, 0.0, 0.0]);
+    matrix(m, BODIES + 0x380 + 0x34, 1.0, [5.0, 5.0, 5.0]);
+    put3(m, BODIES + 0x30, [10.0, 10.0, 10.0]);
+    put3(m, BODIES + BODY_SIZE + 0x30, [100.0, 100.0, 100.0]);
+    put3(m, BODIES + 2 * BODY_SIZE + 0x30, [200.0, 200.0, 200.0]);
+    volume(m, 0, -1, 0, [0.0, 0.0, 0.0], [100.0, 100.0, 100.0]);
+    volume(m, 1, -1, 0, [5.0, 5.0, 5.0], [3.0, 3.0, 3.0]);
+    volume(m, 2, 0, BEEF, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(m, 3, 0, 0x1234, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(m, 4, 1, 0, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(m, 5, 0x300, 0, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
+    volume(m, 6, 0, CAFE, [1.0, 1.0, 1.0], [8.0, 8.0, 8.0]);
+    volume(m, 7, -2, 0, [1.0, 1.0, 1.0], [30.0, 30.0, 30.0]);
 }
 
 /// The world's game globals and BSP index: mode, difficulty short, co-op
@@ -252,6 +332,16 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
     for evaluate in [0x002a_4e10, 0x002a_5940, 0x002a_5a10, 0x002a_5ad0, 0x002a_5b30, 0x002a_5d70, 0x002a_5db0] {
         for ai in w.ai {
             case(evaluate, &[ai], game);
+        }
+    }
+    for volume in [0u32, 1, 2, 3, 4, 5, 6, 7, 0xffff] {
+        let objects = [w.objects[0], w.objects[1], w.objects[2], u32::MAX, w.objects[0] ^ 0x0001_0000];
+        for object in objects {
+            case(0x002a_0e40, &[volume, object], game);
+        }
+        for list in [w.lists[0], w.lists[1], u32::MAX] {
+            case(0x002a_0ec0, &[volume, list], game);
+            case(0x002a_0f20, &[volume, list], game);
         }
     }
     for (mode, difficulty, cooperative, bsp) in
