@@ -76,6 +76,9 @@ pub enum EditAction {
     /// Set the list skin of a retail screen's list, in every pane that
     /// has one ([`retail_tag`]); the skin sets where the scroll arrows sit.
     SetListSkin { skin: i16 },
+    /// Set which image of its bitmap a retail bitmap block draws
+    /// ([`retail_tag`]).
+    SetImage { id: String, image: i16 },
     /// Put a widget (or, with none, the whole screen) back as last loaded
     /// or saved, as one undo step.
     Revert(Option<String>),
@@ -393,6 +396,13 @@ impl App {
                 let tag = retail_tag::retail_only(&pick, "setting a list's skin")?;
                 self.ui_screens.rest_for_edit();
                 let line = self.ui_retail_set_skin(tag, skin)?;
+                self.ui_screens.redraw();
+                Ok(Some(line))
+            }
+            EditAction::SetImage { id, image } => {
+                let tag = retail_tag::retail_only(&pick, "setting a bitmap's image")?;
+                self.ui_screens.rest_for_edit();
+                let line = self.ui_retail_set_image(tag, &id, image)?;
                 self.ui_screens.redraw();
                 Ok(Some(line))
             }

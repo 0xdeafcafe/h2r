@@ -48,6 +48,17 @@ pub const XBOX_LIVE_IDS: [&str; 6] = [
     "live-mods",
 ];
 
+/// The Xbox Live hub's two plates (512 by 256, shaped like retail image 7,
+/// the news plate): the hub's `set_image` edits
+/// (`content/ui/retail-edits/live-hub-*/`) name them by index. They are
+/// appended to the same bitmap after the six pictures above, so their
+/// retail count is the pictures' too.
+pub const XBOX_LIVE_PLATES: Art = Art {
+    bitmap: r"ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live",
+    retail_images: Some(XBOX_LIVE_RETAIL_IMAGES + XBOX_LIVE_IDS.len() as i16),
+    ids: &["live-plate-bulletin", "live-plate-roster"],
+};
+
 /// The menu icons (40 by 40, shaped like retail image 0).
 pub const MP_GAMES2: Art = Art {
     bitmap: "mp_games2",
@@ -100,7 +111,14 @@ pub const MP_GAMES: Art = Art {
 };
 
 /// Every bitmap, in the order `content/ui/package.toml` lists its item.
-pub const ALL: [&Art; 5] = [&XBOX_LIVE, &MP_GAMES2, &DIFFICULTY_OPTIONS, &SETTINGS, &MP_GAMES];
+pub const ALL: [&Art; 6] = [
+    &XBOX_LIVE,
+    &XBOX_LIVE_PLATES,
+    &MP_GAMES2,
+    &DIFFICULTY_OPTIONS,
+    &SETTINGS,
+    &MP_GAMES,
+];
 
 /// The `xbox_live` image of `id`, in a constant: an id that is not in
 /// [`XBOX_LIVE_IDS`] is an error where the constant is evaluated.
@@ -144,6 +162,10 @@ mod tests {
         assert_eq!(MP_GAMES2.image("icon-party-games"), Some(21));
         assert_eq!(DIFFICULTY_OPTIONS.image("skull-base-gold"), None);
         assert_eq!(XBOX_LIVE.image("nope"), None);
+        // The hub's plates follow the six pictures: the indexes the hub's
+        // retail edit files name.
+        assert_eq!(XBOX_LIVE_PLATES.image("live-plate-bulletin"), Some(14));
+        assert_eq!(XBOX_LIVE_PLATES.image("live-plate-roster"), Some(15));
         // Past the blank retail image 2.
         assert_eq!(SETTINGS.image("picture-video"), Some(3));
         assert_eq!(SETTINGS.image("picture-voice"), Some(4));

@@ -187,6 +187,7 @@ fn file(screen: &str, pane: usize, edits: Vec<Edit>) -> EditFile {
         map: DEFAULT_MAP.into(),
         pane,
         edits,
+        shows: Default::default(),
     }
 }
 
@@ -573,6 +574,190 @@ fn a_lists_skin_is_set_in_every_pane_that_has_one() {
     m.validate_checksum().unwrap();
     assert_eq!(check_map(&mut m).failures, Vec::<String>::new());
     assert_eq!(decoded(&edited.map, OTHER), decoded(&original, OTHER));
+}
+
+/// The Xbox Live hub's three designs (`content/ui/retail-edits/live-hub-*`)
+/// parse, edit the hub's four panes the same way, name the plates by the
+/// indexes the package appends them at, and give every string of ours a
+/// stand-in text.
+#[test]
+fn the_live_hub_designs_parse_and_agree_across_panes() {
+    macro_rules! hub {
+        ($dir:literal) => {
+            [
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/ui/retail-edits/",
+                    $dir,
+                    "/xbox_live_main_menu.yaml"
+                )),
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/ui/retail-edits/",
+                    $dir,
+                    "/xbox_live_main_menu.pane1.yaml"
+                )),
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/ui/retail-edits/",
+                    $dir,
+                    "/xbox_live_main_menu.pane2.yaml"
+                )),
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/ui/retail-edits/",
+                    $dir,
+                    "/xbox_live_main_menu.pane3.yaml"
+                )),
+            ]
+        };
+    }
+    let plates = crate::ui_art::XBOX_LIVE_PLATES;
+    let designs = [
+        ("live-hub-a", hub!("live-hub-a"), Some("live-plate-bulletin")),
+        ("live-hub-b", hub!("live-hub-b"), None),
+        ("live-hub-c", hub!("live-hub-c"), Some("live-plate-roster")),
+    ];
+    for (dir, panes, plate) in designs {
+        let mut first: Option<EditFile> = None;
+        for (pane, text) in panes.into_iter().enumerate() {
+            let f = parse(dir, text).unwrap_or_else(|e| panic!("{dir} pane {pane}: {e}"));
+            assert_eq!(f.pane, pane, "{dir}");
+            assert_eq!(f.map, "mainmenu", "{dir}");
+            assert_eq!(
+                f.screen,
+                r"ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live_main_menu",
+                "{dir}"
+            );
+            // Every pane carries pane 0's edits.
+            match &first {
+                None => first = Some(f),
+                Some(zero) => {
+                    assert_eq!(f.edits, zero.edits, "{dir} pane {pane}");
+                    assert_eq!(f.shows, zero.shows, "{dir} pane {pane}");
+                }
+            }
+        }
+        let f = first.expect("pane 0");
+        // The plate the design swaps in is the package's.
+        let images: Vec<i16> = f
+            .edits
+            .iter()
+            .filter_map(|e| match e {
+                Edit::SetImage { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        let want: Vec<i16> = plate
+            .map(|id| plates.image(id).expect("a plate id"))
+            .into_iter()
+            .collect();
+        assert_eq!(images, want, "{dir}");
+        // A string of ours has no text in the map: the file says what
+        // the picture draws for each.
+        for e in &f.edits {
+            if let Edit::SetString { name, .. } = e {
+                assert!(f.shows.contains_key(name), "{dir}: {name} has no stand-in text");
+            }
+        }
+        assert!(f.shows.keys().all(|k| string_name_ok(k)), "{dir}");
+    }
+}
+
+/// A bitmap block's image index is set by `set_image`: only that field
+/// moves, other screens are as they were, a copy can take its own image,
+/// the file round-trips through YAML with its `shows`, and the diff gives
+/// the edit back.
+#[test]
+fn a_bitmaps_image_is_set_and_exported() {
+    let original = menu();
+    let before = decoded(&original, LOBBY);
+    assert_eq!(before.panes[0].bitmaps[1].image, 0);
+    let mut f = file(
+        LOBBY,
+        0,
+        vec![
+            Edit::SetImage {
+                block: b("bitmap.1"),
+                image: 9,
+            },
+            Edit::Duplicate {
+                block: b("bitmap.0"),
+                rect: [40, -20, 40, -20],
+                copy: b("bitmap.2"),
+            },
+            Edit::SetImage {
+                block: b("bitmap.2"),
+                image: 11,
+            },
+        ],
+    );
+    f.shows.insert("hub_bulletin".into(), "It's a bulletin".into());
+    let text = to_yaml(&f, "");
+    assert!(text.contains("op: set_image\n    block: bitmap.1\n    image: 9\n"), "{text}");
+    assert!(text.contains("shows:\n  hub_bulletin: 'It''s a bulletin'\n"), "{text}");
+    assert_eq!(parse("img", &text).unwrap(), f);
+    let edited = apply_one(&original, f);
+    assert_eq!(edited.failed, vec![]);
+    assert_eq!(
+        edited.applied[0].lines,
+        vec![
+            "bitmap.1 draws image 9".to_owned(),
+            "bitmap.0 copied to bitmap.2 at [40, -20, 40, -20]".to_owned(),
+            "bitmap.2 draws image 11".to_owned(),
+        ]
+    );
+    let after = decoded(&edited.map, LOBBY);
+    assert_eq!(after.panes[0].bitmaps[0], before.panes[0].bitmaps[0]);
+    assert_eq!(after.panes[0].bitmaps[1].image, 9);
+    assert_eq!(after.panes[0].bitmaps[2].image, 11);
+    assert_eq!(decoded(&edited.map, OTHER), decoded(&original, OTHER));
+    let mut m = Map::from_reader(Cursor::new(edited.map.clone())).unwrap();
+    m.validate_checksum().unwrap();
+    assert_eq!(check_map(&mut m).failures, Vec::<String>::new());
+
+    // The diff of the edited pane against the original gives the image
+    // changes back as set_image edits, and the copy as a duplicate.
+    let src = pane_bytes(&original, LOBBY, 0);
+    let now = pane_bytes(&edited.map, LOBBY, 0);
+    let d = diff_pane(LOBBY, "mainmenu", 0, &src, &now, &|_| None);
+    assert_eq!(d.skipped, Vec::<String>::new());
+    let got = d.file.expect("edits").edits;
+    assert!(got.contains(&Edit::SetImage { block: b("bitmap.1"), image: 9 }), "{got:?}");
+    assert!(got.contains(&Edit::SetImage { block: b("bitmap.2"), image: 11 }), "{got:?}");
+}
+
+#[test]
+fn set_image_names_only_a_bitmap_and_a_real_index() {
+    let head = "screen: 'ui\\screens\\x'\npane: 0\nedits:\n";
+    for (edits, want) in [
+        ("  - op: set_image\n    block: text.0\n    image: 1\n", "not a bitmap"),
+        ("  - op: set_image\n    block: title\n    image: 1\n", "not a bitmap"),
+        ("  - op: set_image\n    block: list\n    image: 1\n", "only set_list_rows"),
+        ("  - op: set_image\n    block: bitmap.0\n    image: -1\n", "image index"),
+    ] {
+        let e = parse("img", &format!("{head}{edits}")).unwrap_err();
+        assert!(e.contains(want), "{edits}: {e}");
+    }
+    let e = parse(
+        "shows",
+        &format!("{head}  - op: hide\n    block: text.0\nshows:\n  Not A Name: x\n"),
+    )
+    .unwrap_err();
+    assert!(e.contains("string ID's name"), "{e}");
+    // The map refuses a block it lacks when the file is applied.
+    let edited = apply_one(
+        &menu(),
+        file(
+            LOBBY,
+            0,
+            vec![Edit::SetImage {
+                block: b("bitmap.5"),
+                image: 1,
+            }],
+        ),
+    );
+    assert!(edited.failed[0].1.contains("no bitmap.5"), "{:?}", edited.failed);
 }
 
 #[test]

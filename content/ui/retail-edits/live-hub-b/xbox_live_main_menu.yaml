@@ -1,0 +1,69 @@
+# Xbox Live hub, concept B: the setup sheet (docs/game/adding-ui.md, "The
+# Xbox Live hub"). Matchmaking focused: the list shows five rows (the
+# Matchmaking row opens kit.picker.mode, a screen of ours, over the hub),
+# the right column is a sheet headed MATCHMAKING with the last playlist and
+# the search state, the pane picture moves up and left, and the news plate
+# goes (the bulletin is the news text at the foot). Same blocks in every
+# pane, so the other panes carry the same edits
+# (xbox_live_main_menu.pane<N>.yaml).
+# `shows` is what Studio's picture draws for a string of ours; sample values.
+screen: 'ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live_main_menu'
+map: mainmenu
+pane: 0
+edits:
+  - op: set_list_rows
+    block: list
+    rows: 5
+  - op: hide
+    block: bitmap.1
+  - op: hide
+    block: bitmap.2
+  - op: hide
+    block: text.4
+  - op: set_rect
+    block: bitmap.3
+    rect: [108, 52, 108, 52]
+  - op: duplicate
+    block: text.2
+    rect: [172, -14, 152, 260]
+    as: text.5
+  - op: duplicate
+    block: text.2
+    rect: [146, -14, 126, 260]
+    as: text.6
+  - op: duplicate
+    block: text.2
+    rect: [126, -14, 106, 260]
+    as: text.7
+  - op: hide
+    block: text.2
+  - op: set_string
+    block: text.5
+    name: hub_mm_heading
+  - op: set_string
+    block: text.6
+    name: hub_mm_last
+  - op: set_string
+    block: text.7
+    name: hub_mm_search
+  - op: set_rect
+    block: text.0
+    rect: [-70, -272, -130, -30]
+  - op: set_string
+    block: text.0
+    name: hub_mm_blurb
+  - op: set_rect
+    block: text.1
+    rect: [-193, -272, -213, -30]
+  - op: set_string
+    block: text.1
+    name: hub_friends_hint
+  - op: set_rect
+    block: text.3
+    rect: [-166, -14, -206, 300]
+shows:
+  hub_mm_heading: 'M A T C H M A K I N G'
+  hub_mm_last: 'LAST PLAYLIST   TEAM SLAYER'
+  hub_mm_search: 'SEARCHING NOW   6 PLAYERS'
+  hub_mm_blurb: 'Pick a playlist. Optimatch finds players of your skill; Clankermatch fills the game with Clankers.'
+  hub_friends_hint: '(Y) FRIENDS . CLAN . PLAYERS'

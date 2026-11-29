@@ -337,6 +337,8 @@ its save. Rects are `[top, left, bottom, right]` in UI units.
 | `ui.duplicate` | `{id, rect?, grow?}` (retail) | `{copy, of, widget, findings, sink, dirty}` |
 | `ui.set_string` | `{id, string, shows?}` (retail) | `{string, widget, findings, sink, dirty}` |
 | `ui.set_skin` | `{skin}` (retail) | `{skin, widget, findings, sink, dirty}` |
+| `ui.set_image` | `{id, image}` (retail bitmap) | `{image, widget, findings, sink, dirty}` |
+| `ui.apply_edits` | `{file, art?}` (retail, pane 0) | `{file, screen, applied, skipped, art, dirty}` |
 | `ui.revert` | `{id?}` (none: the whole screen) | `{line, edits}` |
 | `ui.undo`, `ui.redo` | `{}` | `{done, can_undo, can_redo, edits}` |
 | `ui.edits` | `{}` | `{sink, selected, ours: [{screen, file, yaml}], ours_dirty, retail: {tag: {id: rect}}, retail_blocks: {tag: {added, edited, header}}, stand_ins: {string: text}, retail_dirty, checkout, changed_on_disk}` |

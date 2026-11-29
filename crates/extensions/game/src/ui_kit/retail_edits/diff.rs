@@ -6,11 +6,11 @@
 //! header string ID, read once from the loaded map and once as edited
 //! ([`PaneBytes`]), give the edits back: a block whose place differs is
 //! a `set_rect` (a `hide` when it is parked), a string ID that differs a
-//! `set_string`, a list on another skin a `set_list_skin`, a block past
+//! `set_string`, a bitmap on another image a `set_image`, a list on another skin a `set_list_skin`, a block past
 //! the loaded count a `duplicate` of the block it is a copy of. What the format cannot say (another field changed, a
 //! block removed, a string ID with no name) is listed, not dropped.
 
-use super::apply::{is_parked, place_of};
+use super::apply::{BITMAP_IMAGE, is_parked, place_of};
 use super::{BlockKind, BlockName, Edit, EditFile, Place, string_name_ok};
 
 /// One pane's text, button and bitmap blocks as their elements' bytes,
@@ -69,7 +69,15 @@ fn rest(kind: BlockKind, e: &[u8]) -> Vec<u8> {
     if let Some(at) = kind.string_at() {
         b[at..at + 4].fill(0);
     }
+    if kind == BlockKind::Bitmap {
+        b[BITMAP_IMAGE..BITMAP_IMAGE + 2].fill(0);
+    }
     b
+}
+
+fn image_of(kind: BlockKind, e: &[u8]) -> Option<i16> {
+    (kind == BlockKind::Bitmap)
+        .then(|| i16::from_le_bytes([e[BITMAP_IMAGE], e[BITMAP_IMAGE + 1]]))
 }
 
 fn string_of(kind: BlockKind, e: &[u8]) -> Option<u32> {
@@ -89,6 +97,7 @@ pub fn diff_pane(
     let mut copies = Vec::new();
     let mut places = Vec::new();
     let mut strings = Vec::new();
+    let mut images = Vec::new();
     let mut skipped = Vec::new();
     let set_string = |block: BlockName, id: u32, strings: &mut Vec<Edit>, skipped: &mut Vec<String>| {
         match name(id) {
@@ -121,7 +130,7 @@ pub fn diff_pane(
                 }
                 if rest(kind, e) != rest(kind, s) {
                     skipped.push(format!(
-                        "{block}: fields other than its place and string ID changed"
+                        "{block}: fields other than its place, string ID and image changed"
                     ));
                 }
                 if place_of(kind, e) != place_of(kind, s) {
@@ -138,6 +147,11 @@ pub fn diff_pane(
                     && a != b
                 {
                     set_string(block, a, &mut strings, &mut skipped);
+                }
+                if let (Some(a), Some(b)) = (image_of(kind, e), image_of(kind, s))
+                    && a != b
+                {
+                    images.push(Edit::SetImage { block, image: a });
                 }
                 continue;
             }
@@ -160,6 +174,11 @@ pub fn diff_pane(
             {
                 set_string(block, a, &mut strings, &mut skipped);
             }
+            if let (Some(a), Some(b)) = (image_of(kind, e), image_of(kind, src[j]))
+                && a != b
+            {
+                images.push(Edit::SetImage { block, image: a });
+            }
         }
     }
     let mut skins = Vec::new();
@@ -176,6 +195,7 @@ pub fn diff_pane(
         .into_iter()
         .chain(places)
         .chain(strings)
+        .chain(images)
         .chain(skins)
         .collect();
     let file = (!edits.is_empty()).then(|| EditFile {
@@ -183,6 +203,7 @@ pub fn diff_pane(
         map: map.to_owned(),
         pane,
         edits,
+        shows: Default::default(),
     });
     Diff { file, skipped }
 }

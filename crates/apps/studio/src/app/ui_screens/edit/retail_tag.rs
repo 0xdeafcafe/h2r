@@ -355,6 +355,42 @@ impl App {
         Ok(label)
     }
 
+    /// Sets the image index of retail bitmap block `wid` of `tag` (the
+    /// field at `+0x0a`, `retail_edits::apply::BITMAP_IMAGE`), as one step
+    /// of the map's tag document.
+    pub(super) fn ui_retail_set_image(
+        &mut self,
+        tag: &str,
+        wid: &str,
+        image: i16,
+    ) -> Result<String, String> {
+        if !wid.starts_with("bitmap.") {
+            return Err(format!("refused: {wid} is not a bitmap block, which has the image index"));
+        }
+        if image < 0 {
+            return Err(format!("image: {image} is not an image index (0 or more)"));
+        }
+        let (path, index) = retail_block(PANE, wid)?;
+        let id = self.ui_retail_tag(tag)?;
+        let b = self.ui_retail_block_at(id, &path)?;
+        let index = u32::try_from(index)
+            .ok()
+            .filter(|i| *i < b.count)
+            .ok_or_else(|| format!("{tag} has no widget {wid:?}"))?;
+        let label = format!("{tag}: {wid} draws image {image}");
+        self.tags.write(TagWrite {
+            tag: id,
+            address: b.start + index * b.layout.size + 0x0a,
+            bytes: image.to_le_bytes().to_vec(),
+            label: label.clone(),
+            merge: None,
+        })?;
+        self.tags.seal();
+        self.push_tag_patches();
+        self.ui_retail_refresh(tag);
+        Ok(label)
+    }
+
     /// Sets the skin of the list of every pane of `tag` that has one, as
     /// one step of the map's tag document. The skin sets where the list's
     /// scroll arrows sit (the package's `skin` item adds skins).
@@ -546,6 +582,19 @@ mod tests {
         app.dispatch(Action::UiEdit(EditAction::SetListSkin { skin: 2 }));
         let e = app.ui_screens.edit.last_error.clone().expect("refused");
         assert!(e.starts_with("refused") && e.contains("mainmenu"), "{e}");
+        assert!(!app.ui_can_undo_redo(false));
+        // An image index is set on a bitmap block only, and is not negative.
+        for (id, image, want) in [
+            ("text.0", 1, "not a bitmap"),
+            ("bitmap.1", -1, "not an image index"),
+        ] {
+            app.dispatch(Action::UiEdit(EditAction::SetImage {
+                id: id.into(),
+                image,
+            }));
+            let e = app.ui_screens.edit.last_error.clone().expect("refused");
+            assert!(e.contains(want), "{id} {image}: {e}");
+        }
         assert!(!app.ui_can_undo_redo(false));
     }
 }

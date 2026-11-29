@@ -40,6 +40,8 @@ const LIST_SIZE: usize = 0x18;
 const LIST_ROWS: usize = 6;
 /// A list's skin index (`tags::ui::List::skin`).
 const LIST_SKIN: usize = 4;
+/// A bitmap block's image index (docs/formats/ui.md, "Bitmap block").
+pub(crate) const BITMAP_IMAGE: usize = 0x0a;
 
 /// What one file did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -411,6 +413,13 @@ fn edit(root: &mut Block, pane: usize, e: &Edit) -> Result<String, String> {
             clear_fixup(block, start + at);
             block.string_id((start + at) as u32, name);
             Ok(format!("{kind}.{index} reads {name}"))
+        }
+        Edit::SetImage { image, .. } => {
+            if kind != BlockKind::Bitmap {
+                return Err(format!("a {kind} block has no image index"));
+            }
+            put_i16(&mut block.bytes[start..start + size], BITMAP_IMAGE, *image);
+            Ok(format!("{kind}.{index} draws image {image}"))
         }
         Edit::SetListRows { .. } | Edit::SetListSkin { .. } => {
             Err("only the list has rows and a skin".into())
