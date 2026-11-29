@@ -11,7 +11,7 @@ use lifted::code::{Code, step};
 use lifted::image::Image;
 use runtime::exec::HARNESS_EXIT;
 use sim_net::NetTuning;
-use sim_net::correction::{Facts, Mode, Pass, choose};
+use sim_net::correction::{Facts, Pass, choose};
 use sim_net::priority::{Sending, priority};
 use sim_net::rate::{StreamRates, packet_rate, rate_bits};
 use sim_net::relevance::{Place, Target, ViewerPlayer, relevance};

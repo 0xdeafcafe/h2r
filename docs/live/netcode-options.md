@@ -1,6 +1,6 @@
 # Netcode
 
-Status: In progress. Option (b), a native replication layer, built in option (c)'s steps. Step 1 (the datagram path) is built. Step 2 has its kernels: tuning, relevance, priority, rate, views and the envelope, each proved against the lifted body. Field codecs, events, control forwarding, the session messages and the bridge from the `World`'s stores are not built, so no mode runs on the layer yet and the lifted distributed server still carries play.
+Status: In progress. Option (b), a native replication layer, built in option (c)'s steps. Step 1 (the datagram path) is built. Step 2 has its kernels: tuning, relevance, priority, rate, views and the envelope, each proved against the lifted body. Field codecs, events, control forwarding, the budget, the correction appliers, the session messages and the bridge from the `World`'s stores are not built, so no mode runs on the layer yet and the lifted distributed server still carries play.
 Code: `crates/rewrites/sim-net` (the layer), `crates/rewrites/sim-bridge/src/net_diff.rs` (the proof), `crates/live/live-proto/src/tunnel.rs`, `crates/live/live-hle/src/tunnel_host.rs`, `tunnel_client.rs` (the datagram path).
 Switch: `H2_TUNNEL_UDP_LISTEN`, `H2_TUNNEL_UDP_PUBLIC` ([switches.md](../runtime/switches.md)); `sim_net::HostSettings`, all off.
 
@@ -51,6 +51,7 @@ segment no longer stalls every later one. The wire and timings are in
 | Priority and period | `0xabac0`: fixed priority types; the own or marked unit; period between the type's two by relevance; three bands by time since the last send; a driven vehicle's bonus | `priority.rs` | 600 random cases: priority, relevance and period |
 | Packet rate | `0x78090`: the highest ladder step a target-sized packet (payload + 45 bytes) fills; `0x78150`: the bits a rate takes | `rate.rs` | 400 random cases |
 | View | A row per entity slot: created, flags, last sent; a packet takes entities by priority till full | `view.rs` | Unit tests; tie and misfit order is **S** until the packet differential |
+| Correction | `0xa9f70` decides keep, set or blend from the position error: wide margin 3 (a vehicle 8) on the local pass, 2 (5) on the remote pass; tight margin 0.2, or 1.5 or 0.8 for a unit driven here. `0xaa260` mode 2 drops a blend part under a dead band (position 0.06, velocity 0.01, squared lengths) | `correction.rs` | 800 random cases against the lifted `0xa9f70` in session mode 4; the ray test it ends with is the bridge's `blocked` closure and is unit-tested only |
 | Envelope | Retail's channel has a sequence and an ack mask (`0x95e40`, `0x96360`) | `wire.rs`: sequence, ack, 32-bit mask, tick, input number; slot widths from `NetLimits` | Unit tests |
 
 The differentials need the base XBE (`H2_XBE`) and pass without it
@@ -66,7 +67,7 @@ The differentials need the base XBE (`H2_XBE`) and pass without it
 | Events | 26 types, rows from `0x4ced60` (stride `0x14`), `0xa44b0` | Fire, damage, melee, pickups |
 | Control forwarding | The `0x34`-byte control record, `0x69a00`, packers `0x823d0`, `0x824d0`; reuse for up to 2 s `0x84990` | Remote players |
 | Budget | Per machine every 2 s, `0x78ac0`, `0x78e60`; the stream ladder's source (`config + 0x9c`) | Rates per view |
-| Correction | `0xaa260`, `0xa9f70`: local margins 3 and 8 units, remote blend | Prediction |
+| Correction's appliers (the blend `0xaaca0`, the set `0xaab40`, the ray test at the end of `0xa9f70`) | Retail applies the decision through object methods | Prediction |
 | Session messages | 45 types, `0xac800` to `0xb2cc0` | Connect, join, host election |
 | Bridge | `Target` and `ViewerPlayer` from the `World`'s objects and players | Running the layer at all |
 
@@ -110,7 +111,7 @@ a campaign level.
 ## Not verified
 
 - Whether the hosting provider passes UDP.
-- Retail's order on equal priorities and on a candidate that does not fit.
+- Retail's order on equal priorities and on a candidate that does not fit. The vtable priority slot (`0x450d80`, wrapper `0x8a9c0`) has no direct caller with a float compare in `0x84000..0xa0000`; the selection loop is not found yet, so `View::fill` stays a guess.
 - The stream ladder's source block and the budget's numbers (`0x78e60`).
 - Paired packet runs of a scripted tick sequence on the lifted host, which
   become the tests for the codecs and the scheduler.
