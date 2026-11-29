@@ -40,7 +40,7 @@ The drain applies these register methods to `d3d::hw::HwState` (`Device::hw`, an
 
 | Low five bits | Meaning | Drain |
 |---|---|---|
-| 6 and 7 | a callback (`0x3ff3c5`: `function(context)`, cdecl, with the two clear values as operands) | delivered ([d3d-timing.md](d3d-timing.md), [Push-buffer callbacks](d3d-timing.md#push-buffer-callbacks)) |
+| 6 and 7 | a callback (`0x3ff3c5`: `function(context)`, cdecl, with the two clear values as operands) | delivered |
 | 11 | nothing in the original either | nothing |
 | others (flip bookkeeping, events, register writes) | only come from D3D's own code, which the overrides replace | stop with a named error |
 
@@ -163,7 +163,7 @@ instructions:
 |---|---|---|
 | `0x3fe005` | miniport hardware init (`EAX` = miniport): connects the interrupt (`0x3fe0a4`, ISR `0x3feac0`, DPC `0x3febe0`), maps the NV2A, writes GPIO | stops |
 | `0x3feac0` | GPU interrupt service routine, stdcall `(Interrupt, ServiceContext)`, `ret 8`, `AL` = handled | `AL` = FALSE (the device raises no interrupts; the original's answer when nothing is pending, `0x3febd0`) |
-| `0x3fed90` | vertical-blank service (`EAX` = miniport): field bit, flip, vblank callback; from the DPC and the flip paths | stops (vblanks come from `Device::vblank`, see [Vertical blank](d3d-timing.md#vertical-blank)) |
+| `0x3fed90` | vertical-blank service (`EAX` = miniport): field bit, flip, vblank callback; from the DPC and the flip paths | stops (vblanks come from `Device::vblank`) |
 
 These three instructions (`in` x2, `out` x1) are the only ones `h2 lift
 --stats` still reports as unlowered (18,685 of 18,688 functions fully
@@ -198,10 +198,10 @@ The boot ([BOOT.md](../runtime/BOOT.md)) runs past all of these to the menu and 
 | Case | How the device handles it |
 |---|---|
 | Viewport (`0x14bc0` selects a render target by index and calls SetViewport with its extents) | a smaller viewport (split screen, letterboxing, the offscreen targets) gives each draw and each Count=0 clear a clip rectangle, which `GfxBackend` applies as a scissor; partial clears render through `clear_rects` |
-| Offscreen targets (`0x14850`) | texture levels (`Parent` set by `0x3fb7a0`) become render-to-texture targets sampled in place and written back lazily ([d3d-render-targets.md](d3d-render-targets.md)); `0x14bc0`'s Get2DSurfaceDesc (`0x3fdb20`) runs natively |
+| Offscreen targets (`0x14850`) | texture levels (`Parent` set by `0x3fb7a0`) become render-to-texture targets sampled in place and written back lazily; `0x14bc0`'s Get2DSurfaceDesc (`0x3fdb20`) runs natively |
 | Channel clears (wrapper `0x14b60`; alpha-only `0x13c3f` when `0x4BA04C > 1`; `0x3c515`, `EAX = 0x10`, in `0x3c3c0` from `0x2bcd0`; register callers `0x132d0`, `0x2bcd0`, `0x3fdf0`, `0x41cc0`, `0x44370`) | `clear_rects` with a channel mask |
-| Frame wait `0x12b2e0` | spins forever without vblanks; with a clocked source it ends at the next vblank ([d3d-timing.md](d3d-timing.md), [Vertical blank](d3d-timing.md#vertical-blank)) |
-| Stipple pattern (`0x1e4ae`), `InsertCallback` (`0x2460e`), vertex-cache break (`0x43a1a`) | drain ([d3d-timing.md](d3d-timing.md), [Push-buffer callbacks](d3d-timing.md#push-buffer-callbacks)) |
+| Frame wait `0x12b2e0` | spins forever without vblanks; with a clocked source it ends at the next vblank |
+| Stipple pattern (`0x1e4ae`), `InsertCallback` (`0x2460e`), vertex-cache break (`0x43a1a`) | drain |
 | Inline `BeginVisibilityTest` (`0x17C8`, `0x20cec`), `EndVisibilityTest`, `GetVisibilityTestResult`, lens-flare pass `0x20bb0` (`0x3f85d0`, `0x3f8630`) | counting queries ([d3d-visibility.md](d3d-visibility.md)) |
 | Inline arrays (`0x4b220`'s draw through BeginPush and SetStateVB, both native) | drain; see below |
 | Same-size targets (`0x3f7b30`) | implemented; tests for it, the commit's kept bits and the internal references are in `tests/round6.rs` |

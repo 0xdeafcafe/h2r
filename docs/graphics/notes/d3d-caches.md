@@ -1,6 +1,6 @@
 # D3D caches: measurements
 
-Evidence for [d3d-caches.md](../d3d-caches.md) and [d3d-visibility.md](../d3d-visibility.md). Nothing here states what the code does today; the design pages do.
+Evidence for the deleted D3D texture and vertex caches and [d3d-visibility.md](../d3d-visibility.md). Nothing here states what the code does today; the design pages do.
 
 ## Dated measurements
 

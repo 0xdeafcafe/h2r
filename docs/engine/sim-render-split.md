@@ -45,7 +45,7 @@ Sources: [high-resolution.md](../graphics/high-resolution.md), "Determinism"; [s
 | 9 | Frame counters | present `0x00013f10` (`0x00485aa0`), `render_views` (`0x004ba034`, byte `0x004e6098`) | the tick's effect and particle code | built: `render_counters.rs` ([7](#7-frame-counters)) |
 | 10 | Game-time bracket | `0x00146de0`, `0x00146b80` around `render_views` | not identified (**S**) | settled by the gate: if the five arms agree no tick reader of it exists; if not, the frame guard's page names it |
 
-Frame timing (`0x0012b2e0`, the vblank count) is the logical clock, not the render, and stays as it is ([d3d-timing.md](../graphics/d3d-timing.md)).
+Frame timing (`0x0012b2e0`, the vblank count) is the logical clock, not the render, and stays as it is.
 
 ### 1. Animation variant picks
 

@@ -1,68 +1,62 @@
-# Graphics: D3D8 on wgpu
+# Graphics: the wgpu layer under the native renderer
 
 Status: Built. Reference for `crates/platform/gfx`.
 Code: `crates/platform/gfx/src/`. Tests: `crates/platform/gfx/tests/`.
 Switch: none of its own; the variables it reads are in [switches.md](../runtime/switches.md).
 
-`crates/platform/gfx` is the graphics foundation. It replaces Direct3D 8 (Xbox flavour)
-at the API level; it does not emulate the NV2A GPU. `crates/platform/d3d`
-([d3d.md](d3d.md)) calls into it from the D3D entry points and from the
-push-buffer methods the game writes inline.
+`crates/platform/gfx` holds what the native renderer (`native-render`,
+[native-renderer.md](native-renderer.md)) and the app shell share: the retail
+texture and format tables, typed pass state and its translation to wgpu
+descriptors, the pipeline compiler and its persisted key list, translated
+Xbox shader programs, upload rings and the presenter. It has no Direct3D
+device: the game's own D3D calls are answered by `render_bridge`
+([retire-d3d.md](retire-d3d.md)), and nothing here emulates the NV2A.
 
-Nothing here needs the disc. `cargo test -p gfx` covers everything except a
-handful of GPU smoke tests (`tests/headless.rs`), which run on any machine with
-a wgpu adapter and skip themselves otherwise.
+Nothing here needs the disc. `cargo xtask test -p gfx` covers everything
+except the GPU tests (`tests/depth_bits.rs`), which run on any machine with a
+wgpu adapter and skip themselves otherwise.
 
 | Part | Code | Page |
 |---|---|---|
 | Texture decode and format table | `texture.rs`, `swizzle.rs`, `dxt.rs`, `convert.rs` | [graphics-textures.md](graphics-textures.md) |
-| State model, vertex layouts, surfaces | `state.rs`, `vertex.rs`, `surface.rs` | "State model" below |
-| Draw path and batching | `renderer.rs`, `ring.rs` | "Batching", "Merged passes" below |
+| State model, vertex layouts | `state.rs`, `vertex.rs`, `xdk.rs` | "State model" below |
+| Recorded draws, upload rings | `renderer.rs`, `ring.rs` | "Batching", "Merged passes" below |
 | State to wgpu | `translate.rs`, `pipeline.rs` | "Translation" below |
-| Pipeline compiles and the persisted cache | `compile.rs`, `d3d::pipeline_store` | "Pipeline compiles" below |
+| Pipeline compiles and the persisted cache | `compile.rs`, `pipeline_store.rs` | "Pipeline compiles" below |
+| Presenting and readback | `presenter.rs`, `blit.rs`, `readback.rs` | the code's module docs |
 
 ## Layers
 
 ```
- guest bytes / raw state words
+ retail bytes / raw state words
           |
           v
  +-------------------------------+   pure Rust, no GPU, unit tested
  | format  swizzle  dxt  convert |   Xbox D3DFORMAT, Morton, DXT, texel expansion
  | texture                       |   header parse, mip/cube/volume layout, decode
- | state   vertex                |   typed render/stage state, FVF, declarations
+ | state   vertex                |   typed pass state, FVF, declarations
  | translate  pipeline           |   state -> wgpu descriptors, pipeline cache key
  +-------------------------------+
           |
           v
- +-------------------------------+   wgpu, still window-agnostic
- | context  renderer  upload     |   device, draw path, texture upload
+ +-------------------------------+   wgpu, window-agnostic
+ | context  renderer  ring       |   device, recorded draws and their encoder, rings
  | presenter                     |   wgpu::Surface in, frames out
- +-------------------------------+
-          ^
-          |  wgpu::Surface + pixel size
- +-------------------------------+
- | platform layer                |   examples/window.rs (winit, macOS)
- |                               |   later: tvOS/UIKit shell, Xbox shell
  +-------------------------------+
 ```
 
-The platform layer is the only code that knows about windows. It builds a
-`wgpu::Surface` from whatever window object it has (`Instance::create_surface`
-accepts anything implementing `raw-window-handle`), passes it to
-`GfxContext::new` (to pick a compatible adapter) and `Presenter::new`, forwards
-resize events to `Presenter::resize`, and drives `acquire` / `present` from its
-own redraw loop. `Presenter` and `OffscreenTarget` both yield a `RenderTarget`,
-so the renderer draws to a window or a texture identically (the tests use the
-latter). A tvOS target means writing a new `examples/`-style shell and nothing
-else; note that tvOS GPUs have no BC compression, which is why the CPU DXT
-decoder exists (`DecodeOptions::bc_supported = false`).
+The app shell is the only code that knows about windows: it builds a
+`wgpu::Surface`, passes it to `Presenter::new`, forwards resizes and drives
+`acquire` and `present`. `Presenter` and `OffscreenTarget` both yield a
+`RenderTarget`, so the native renderer draws to a window or a texture
+identically. A target without BC compression (tvOS) is why the CPU DXT decoder
+exists (`DecodeOptions::bc_supported = false`).
 
 ## Texture handling
 
 Header words become a `TextureDesc`, `layout()` places each level and face,
 `decode_texture` unswizzles or strips the pitch and converts, and
-`upload_texture` writes it. The format table, swizzle, mip and cube layout
+the caller uploads the result. The format table, swizzle, mip and cube layout
 and the open format questions are in [graphics-textures.md](graphics-textures.md).
 
 ## State model
@@ -114,51 +108,11 @@ handled by `repack.rs` in one of two modes (`FetchMode`, per draw in
 `RepackPlan::with_mode(layout, strides, mode)` is a pure function, so the
 program's `input_fetch` (computed by `Nv2aShaders`) and the pipeline's
 vertex formats (`PipelineKey::from_plan`) always agree.
-`crates/platform/d3d/tests/vertex_fetch.rs` draws every type both ways and compares
-pixels; `cargo bench -p d3d --bench vertex_fetch` times a draw-heavy frame
+The deleted device's `vertex_fetch` test drew every type both ways and compared
+pixels; its bench timed a draw-heavy frame
 in each mode. The `NORMPACKED3` field order (x in the low bits) is
 verified. The register number is the wgpu shader location. Multi-stream
 draws are supported via `Draw::streams`.
-
-### Render targets and surfaces (`surface.rs`, `encode.rs`, `blit.rs`, `readback.rs`)
-
-| Operation | Rule |
-|---|---|
-| Set render target | `SurfaceStore` owns colour and depth/stencil surfaces. Tiling is a recorded property (pitch plus `TileRegion`), not emulated |
-| `CopyRects` / `Resolve` | texture copy, or the blit pipeline when format or size differs or alpha is forced opaque |
-| `Swap` | ring `[back0.., front]` rotated on flip; COPY leaves it alone; FINISH waits for the GPU |
-| Readback | encoded to the guest format and layout (`encode_color`, `encode_depth`); uploads and readbacks use the surface's own `SurfaceLayout` |
-| Depth | `Depth32FloatStencil8` when supported, so depth and stencil can be read back; `F16` and `F24S8` cannot be encoded; tile compression and bank interleave are not modelled |
-| MSAA | surfaces keep a single-sample image plus an attachment |
-
-A depth surface larger than its colour surface (common on the Xbox) is
-supported through `prepare_target`/`finish_target`. The colour surface gets
-a depth-sized stand-in attachment, seeded from and copied back to the real
-surface, with draws clipped by viewport and scissor to the colour size (not
-available for MSAA colour).
-
-Render-to-texture: `create_texture_target(desc, levels)` makes a colour
-surface with a mip chain that is both an attachment and a texture (no MSAA).
-`level_target(id, level, depth)` draws into one level (level 0 also through
-`target`), and `Surface::view` samples the whole chain. The d3d backend
-binds `Surface::view` to sample a colour level in place instead of
-round-tripping it through guest memory (lazy render-to-texture,
-`docs/graphics/d3d.md`).
-
-`write_color(ctx, id, &TextureDesc, bytes)` fills level 0 of a colour
-surface from guest texels laid out as the `TextureDesc` says (its format,
-and its pitch for linear formats, which may differ from the surface's own),
-so a render-to-texture level starts from its texture's memory.
-
-Depth surfaces are made with `COPY_DST` too. `write_depth(ctx, id,
-&TextureDesc, bytes)` fills one from guest `D16`/`D24S8` texels
-(`encode::decode_depth`, the inverse of `encode_depth`). WebGPU cannot copy
-into the depth aspect of `Depth32Float*`/`Depth24Plus*`, so depth is drawn by
-a full-screen pass that writes `frag_depth` from an `R32Float` copy
-(`depth_fill.rs`), and stencil is copied into its aspect.
-`read_depth_as(ctx, id, format, &layout)` reads depth/stencil back encoded as
-any `D16`/`D24S8` layout (a render-to-texture depth level's texels, or the
-depth buffer as the words a texture over it reads).
 
 ### Shader hook
 `ShaderProgram` plus `Renderer::register_shader(ShaderId, ...)`; a draw picks
@@ -176,66 +130,27 @@ usable bound. `d3d::nv2a::Nv2aShaders` is the user: it translates each draw's
 vertex program and combiner program (or the fixed-function texture stages)
 and registers one program per distinct translation.
 
-### Per-draw raster state and clears
-* `Draw::viewport` (`DrawViewport`: rectangle plus depth range) is a wgpu
-  viewport; it must lie inside the target. `None` is the whole target.
-  Shaders that produce window coordinates (the built-in one, translated
-  NV2A programs) leave it `None`: the D3D viewport has already been applied
-  to their positions, so they clip with a scissor instead.
-* `Draw::scissor` (`ScissorRect`) is clamped to the target; an empty one
-  draws nothing.
-* `Draw::indices` draws a `u32` index list over the streams (each index
-  below `vertex_count`); Xbox-only primitive types are rewritten on top of
-  it.
-* The built-in shader runs the alpha test from `RenderState`
-  (`ALPHATESTENABLE`, `ALPHAFUNC`, `ALPHAREF`, comparing the rounded 8-bit
-  alpha) with a per-draw uniform slot: a dynamic offset into the
-  renderer's uniform ring, so draws recorded before one submit keep their
-  own values.
-* An indexed strip (`TriangleStrip`/`LineStrip` with `Draw::indices`) sets
-  the pipeline's strip index format (`Uint32`).
-* `Renderer::clear_rects(target, MaskedClear, rects)` clears rectangles and
-  any subset of colour channels, depth and stencil in one pass: a whole
-  target with every channel uses load operations; anything else draws a
-  scissored full-screen triangle whose pipeline writes the channel mask,
-  replaces depth (compare always) and replaces stencil.
-
-### Batching (`Renderer::record`, `encode_pass`, `ring.rs`)
+### Batching (`RecordedDraw`, `encode_pass`, `ring.rs`)
 
 ```mermaid
 flowchart LR
-  R["Renderer::record: validate, fetch pipeline, stage into rings"] --> D[RecordedDraw]
-  D --> E["Renderer::encode_pass: one render pass, new pass at start_pass or counted draw"]
+  R["prepared draw: validated, pipeline fetched, bytes staged in rings"] --> D[RecordedDraw]
+  D --> E["encode_pass: one render pass, a new one at each start_pass draw"]
   E --> F["flush_uploads, submit, submitted()"]
 ```
 
-`Renderer::render` encodes a pass of draws at once; `GfxBackend` records
-draws one at a time and encodes a whole pass later.
+A `RecordedDraw` holds its pipeline, buffers, bind groups, viewport and
+scissor. Vertex and index bytes are staged in upload rings (`ring::UploadRing`:
+one buffer per ring, written through a few 2 MB `queue.write_buffer_with`
+staging views, so bytes are copied once). A ring that fills moves to a new
+buffer of double the size, up to 64 MB; draws recorded earlier keep the old
+one.
 
-`Renderer::record(ctx, target, draw)` stages vertices, indices and built-in
-uniforms in upload rings (`ring::UploadRing`: one buffer per ring, written
-through a few 2 MB `queue.write_buffer_with` staging views, so vertex bytes
-are copied once, straight into wgpu's staging memory). A ring that fills
-moves to a new buffer of double the size, up to 64 MB; draws recorded
-earlier keep the old one.
+`encode_pass` encodes the draws into one render pass, or a new one at each
+draw marked with `RecordedDraw::start_pass`, and skips viewport, scissor,
+pipeline, blend-constant and bind group calls that repeat the previous draw's.
 
-A stream or index list the caller marks with an id (`Draw::stream_ids`,
-`Draw::index_id`: the d3d vertex cache's snapshots) is not staged.
-`persistent::PersistentVertices` writes it once into a buffer of its own and
-binds that buffer for every later draw of the id, LRU-bounded by
-`H2_VERTEX_CACHE_MB`.
-
-`Renderer::encode_pass(ctx, encoder, target, clear, draws, counter)` encodes
-the draws into one render pass, or a new one at each draw marked with
-`RecordedDraw::start_pass` and at each counted draw (see `occlusion.rs`),
-and returns how many it opened. Within a render pass it skips viewport,
-scissor, pipeline, blend-constant and bind group calls that repeat the
-previous draw's. A counted draw that writes neither depth nor stencil
-replays its count pass on the real depth/stencil attachment instead of a
-scratch copy.
-
-The owner calls `Renderer::flush_uploads(queue)` (and
-`ProgramBindings::flush_uploads`) before the submit that runs the draws, and
+The owner flushes the rings before the submit that runs the draws and calls
 `submitted()` after it, which lets the rings start over. Queued writes are
 ordered after work already submitted, so a region reused after the reset
 never races a draw still reading it.
@@ -247,7 +162,7 @@ never races a draw still reading it.
 | default (loose rule) | consecutive draws to one target share a render pass; only counted draws and target switches split | the game |
 | `GfxBackend::set_merge_masks(true)` | the exact rule: a draw whose program can `discard`, and a draw after a partly masked one with a different mask, get a render pass of their own | tests, references |
 | `GfxBackend::set_merge_passes(false)` | one render pass per draw, the exact reference | tests |
-| `H2_GFX_MERGE_CHECK=N` (headless `h2 run`; `GfxBackend::set_merge_check`) | renders each pending pass of frame N both merged and per draw and prints the differing pixels | diagnosis |
+| `H2_GFX_MERGE_CHECK=N` | renders each pending pass of frame N both merged and per draw and prints the differing pixels | diagnosis |
 
 `GfxBackend` encodes a pending pass (consecutive draws to one target) as one
 render pass. Merging roughly doubles the main menu's frame rate. On Apple
@@ -272,7 +187,7 @@ behaviour:
   programs have none and stay merged;
 - with the exact rule, the d3d backend gives each draw whose program can
   discard, and each draw after a partly masked draw with a different mask, a
-  render pass of its own (`crates/platform/d3d/tests/batching.rs`).
+  render pass of its own.
 
 The built-in pre-transformed shader has a `discard` (alpha test) but samples
 no textures, so its draws stay merged. Cases found, costs and the loose
@@ -315,7 +230,7 @@ with `Arc<gfx::compile::PendingPipeline>`.
 | Frame-buffer copy pool | `Backend::snapshot_surface`, `snapshot_surface_into` | 3 per surface size and format, 8 in all |
 | Copy destruction | `GfxBackend::destroy_released` | at the next present but one, 64 released copies at most |
 | Polling | `GfxBackend::poll` | every present, without waiting |
-| Persisted keys | `d3d::pipeline_store`, `H2_PIPELINE_CACHE` | JSON lines, versioned, compacted, scoped by map |
+| Persisted keys | `gfx::pipeline_store`, `H2_PIPELINE_CACHE` | JSON lines, versioned, compacted, scoped by map |
 | Native programs | `crates/rewrites/native-render/src/pipelines.rs` | own archive, `.native-v1` suffix |
 
 A first-time pipeline is expensive, and about 97% of it is the Metal
@@ -375,7 +290,7 @@ wgpu. The mechanisms below hide the cost instead.
   already. The upload pool keeps up to four idle submissions within 128 MiB
   of combined CPU staging capacity and GPU buffer size
   (`gfx::ring::UploadPool`).
-- **Persisted keys, prewarmed.** `d3d::pipeline_store` appends every
+- **Persisted keys, prewarmed.** `gfx::pipeline_store` appends every
   pipeline a draw needed to a JSON-lines file: the NV2A program
   (`ProgramKey`: microcode or the pre-transformed program, the combiner
   program without constants, the code-changing options), the maps each
@@ -444,78 +359,25 @@ pipelines the game thread had to wait for or build at encode time (the
 costs the frame nothing. Workers record no timeline spans.
 `Renderer::cache().misses()` still counts misses.
 
-## What exists end to end
+## What the crate holds
 
-`Renderer::render` takes `Draw { shader, streams, vertex_count, layout,
-primitive, state, bind_groups, viewport, scissor, indices }` (`Draw::new`
-fills the last four with defaults); the one built-in shader is for
-pre-transformed `XYZRHW | DIFFUSE` vertices (`shaders/xyzrhw_diffuse.wgsl`).
-The shader inverts the viewport mapping and keeps the guest's `rhw`
-interpolation. The tests draw offscreen on Metal and read pixels back to
-prove cull direction and alpha blending, including an Xbox `QUADLIST`.
-`examples/window.rs` opens a window, draws a triangle and a blended quad,
-and sets all state via raw Xbox values (`C` cycles cull, `W` wireframe, `B`
-blending; `--frames N` exits after N frames for smoke tests).
-`tests/draw_features.rs` checks viewport, scissor, indexed draws, the
-built-in alpha test, partial and channel-masked clears and render-to-texture
-levels by pixel.
+Draws are made by `native-render`'s stages; this crate supplies the retail
+tables, `RecordedDraw` and `encode_pass`, the pipeline compiler and the
+program bindings. Translated shaders come from `crates/formats/shaders`
+(vertex programs, register combiners and the fixed-function texture stages
+as a synthesized combiner program); fog follows the NV2A fog unit as D3D
+programs it (shaders.md "Fog").
 
-Translated shaders: `d3d::GfxBackend` renders every draw through
-`d3d::nv2a::Nv2aShaders` (vertex programs and register combiners from
-`crates/formats/shaders`, and the fixed-function texture stages as a
-synthesized combiner program) unless the built-in shader reproduces the
-whole state (`d3d::nv2a::builtin_equivalent`: no texture, pixel shader, fog,
-specular, flat shading or two-sided lighting, stages passing diffuse
-through). Fixed-function stages follow D3D: `CURRENT` is diffuse until a
-stage writes it (a stage writing `TEMP` leaves it), results saturate to
-[0, 1], `MULTIPLYADD` is `arg0 + arg1 * arg2`, and an operation reading an
-unbound texture passes `CURRENT` through (as Wine documents D3D doing).
+### Gaps
 
-With `FOGENABLE` off a combiner program's fog register reads factor 1. Fog
-follows the NV2A fog unit as D3D programs it (shaders.md "Fog"):
-pre-transformed vertices take their fog coordinate from the specular alpha
-without a fog table, else from z (affine projection) or w, as D3D's
-pass-through programs do. `crates/platform/d3d/tests/shaders_render.rs`
-draws a UI-like quad (vertex program with constants and a default input,
-combiner, linear texture, alpha blend and alpha test) and a fixed-function
-textured quad through the device and checks pixels; `cargo run -p d3d
---example window` shows the same through `crates/apps/app` in a real window.
-
-The presentation handoff applies the DAC gamma ramp after rendering; guest
-surfaces and render-to-texture reads are not modified.
-
-## Not supported yet (future work)
-
-The register-combiner and vertex-microcode translators exist in
-`crates/formats/shaders` ([shaders.md](shaders.md)) and are wired in by
-`d3d::nv2a` (Cxbx and xemu are cited there as references, read for
-behaviour, not copied). Missing: untransformed fixed-function vertices
-(transform, lighting, texgen), fixed-function bump-env ops, colour key and
-point sprites.
-
-### Smaller gaps
-
-* Palettes are passed in by the caller as a `&[u32]`; locating them from the
-  guest `D3DPalette` is the HLE layer's job.
-* Multisampling (`MULTISAMPLE*` states, `D3DMULTISAMPLE_TYPE` quincunx etc.),
-  point sprites/size, line width, edge AA, dithering. Halo writes point-sprite
-  and point-scale state, and two retail vertex programs write `oPts`; wgpu
-  point draws still need quad expansion. Line stipple usage is unverified.
+* Untransformed fixed-function vertices (transform, lighting, texgen),
+  fixed-function bump-env ops, colour key and point sprites.
+* Multisampling states, point size, line width, edge AA and dithering.
 * The D3D flicker setting and the kernel TV encoder's flicker/luma settings
-  are recorded, but neither filter reaches presentation and no display-filter
-  option exists (see `crates/runtime/kernel/XAPI.md`).
-* Occlusion counts (`gfx::occlusion::PixelCounter`, `Draw::count_samples`)
-  re-draw each counted draw into an additive `R16Float` target, against a
-  scratch copy of depth/stencil with the draw's own writes, and sum it with
-  a compute pass, because wgpu occlusion queries are boolean on Metal. The
-  count pass does not run the draw's fragment program, so alpha test and
-  `discard` do not reject samples. See "Visibility tests" in `d3d.md`.
-* Push-buffer/NV2A method streams are not decoded here: `crates/platform/d3d`
-  decodes them and calls this crate (d3d.md, "Push buffer").
+  are recorded, but neither filter reaches presentation (see
+  `crates/runtime/kernel/XAPI.md`).
 * Exact linear filtering at custom texture borders and `D3DTSS_COLORKEY*`
-  are not modelled (no retail Halo 2 material sets `COLORKEYOP`). `ALPHAKILL`
-  and signed colour channels (`COLORSIGN`) are handled in the translated
-  pixel programs (docs/graphics/shaders.md).
+  are not modelled (no retail Halo 2 material sets `COLORKEYOP`).
 
 ## References (pinned)
 
