@@ -83,77 +83,6 @@ pub fn reflection_active(m: &dyn GuestMemory) -> bool {
     Cells::find(m).and_then(|c| c.reflection(m)).is_some()
 }
 
-fn material(m: &mut dyn GuestMemory, shader: u32) -> Result<(), MemFault> {
-    use h1_contract::shader::{MODEL_REFLECTION_SIGNATURE, model_reflection_start};
-    if shader == u32::MAX {
-        return Ok(());
-    }
-    let table = m.u32(engine::screen_effect::TAG_TABLE)?;
-    let entry = table + (shader & 0xffff) * 16;
-    if m.u32(entry)? != u32::from_be_bytes(*b"shad") || m.u32(entry + 4)? != shader {
-        return Ok(());
-    }
-    let shad = m.u32(entry + 8)?;
-    if m.u32(shad + 0x20)? == 0 {
-        return Ok(());
-    }
-    let pp = m.u32(shad + 0x24)?;
-    let count = m.u32(pp + 0xc)?;
-    let Some(first) = count
-        .checked_sub(5)
-        .and_then(|n| model_reflection_start(n as usize))
-    else {
-        return Ok(());
-    };
-    let colors = m.u32(pp + 0x10)?;
-    if m.u32(colors + (count - 1) * 4)? != MODEL_REFLECTION_SIGNATURE {
-        return Ok(());
-    }
-    let saved = colors + (count - 5) * 4;
-    let override_color = Cells::find(m).and_then(|c| c.reflection(m));
-    let mut words = [0; 4];
-    if let Some([r, g, b, a]) = override_color {
-        // H1 0x709d3 emits zero slope and this intercept, the same
-        // tint and strength at both ends of the facing-angle ramp.
-        let channel = |x: f32| (x.clamp(0., 1.) * 255.).round() as u32;
-        let rgb = channel(r) << 16 | channel(g) << 8 | channel(b);
-        words = [rgb, rgb, channel(a) << 24, channel(a) << 24];
-    } else {
-        for (i, w) in words.iter_mut().enumerate() {
-            *w = m.u32(saved + i as u32 * 4)?;
-        }
-    }
-    let vectors = m.u32(pp + 0x18)?;
-    for (i, word) in words.into_iter().enumerate() {
-        let at = colors + (first + i) as u32 * 4;
-        if m.u32(at)? != word {
-            m.set_u32(at, word)?;
-        }
-        if first == 4 {
-            let unpack = |shift: u32| ((word >> shift) & 255) as f32 / 255.;
-            let mut vector = if i < 2 {
-                [unpack(16), unpack(8), unpack(0), 0.]
-            } else {
-                [0., 0., 0., unpack(24)]
-            };
-            if let Some([r, g, b, a]) = override_color {
-                vector = if i < 2 {
-                    [r, g, b, 0.]
-                } else {
-                    [0., 0., 0., a]
-                };
-            }
-            for (j, v) in vector.into_iter().enumerate() {
-                let p = vectors + ((6 + i) * 16 + j * 4) as u32;
-                if m.u32(p)? != v.to_bits() {
-                    m.set_f32(p, v)?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Frame {
     passes: u16,
@@ -320,17 +249,5 @@ pub fn hooks(b: &mut hooks::Builder) {
                 Ok(hooks::Flow::Continue)
             },
         )
-        .context_only();
-    b.raw()
-        .before(
-            &points::SHADER_DRAW_BEGIN,
-            "Bind Halo 1 model reflection",
-            |c| {
-                let shader = c.cpu.edi;
-                let _ = material(&mut *c.ctx.memory(), shader);
-                Ok(hooks::Flow::Continue)
-            },
-        )
-        .after_feature("h1-hud-text")
         .context_only();
 }

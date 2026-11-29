@@ -29,7 +29,6 @@ fn the_rust_hud_material_is_always_placed() {
     for point in ["HUD_QUAD_SETUP", "HUD_SENSOR_DRAW", "SCREEN_RECTS_BEGIN", "SCREEN_RECT"] {
         assert!(chains.values().any(|c| c.point.name == point), "{point}");
     }
-    assert!(!chains.values().any(|c| c.point.name == "HUD_QUAD_READY"));
 }
 
 /// The definitions and their walks are the HUD draw's Rust
@@ -57,7 +56,7 @@ fn the_ui_hooks_can_run_on_the_render_thread() {
     let points = [
         "UI_RENDER_LAYERS", "UI_ITEM_CALL", "UI_ITEM_RETURN",
         "UI_LOADING_SPINNER_READY", "UI_LOADING_BITMAP_READY",
-        "UI_LOADING_RETURN", "UI_LOADING_EMPTY_RETURN", "UI_FADE_FAN_READY", "HUD_QUAD_SETUP",
+        "UI_LOADING_RETURN", "UI_LOADING_EMPTY_RETURN", "HUD_QUAD_SETUP",
         "UI_LIST_READY", "UI_LIST_DONE",
     ];
     for point in points {

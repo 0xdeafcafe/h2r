@@ -118,60 +118,6 @@ fn light_reset_preserves_live_records_their_owners_and_registered_lights() {
 }
 
 #[test]
-fn model_reflection_changes_both_endpoints_and_restores_the_authored_material() {
-    use h1_contract::shader::MODEL_REFLECTION_SIGNATURE;
-    let mut m = FakeGuest::new();
-    let cells = globals(&mut m);
-    let (table, shad, pp, colors, vectors) = (0x60000, 0x70000, 0x80000, 0x90000, 0xa0000);
-    let tag = 0x8000_0000;
-    m.map(engine::screen_effect::TAG_TABLE, 4)
-        .put_u32(engine::screen_effect::TAG_TABLE, table)
-        .map(table, 16)
-        .put_u32(table, u32::from_be_bytes(*b"shad"))
-        .put_u32(table + 4, tag)
-        .put_u32(table + 8, shad)
-        .map(shad, 0x28)
-        .put_u32(shad + 0x20, 1)
-        .put_u32(shad + 0x24, pp)
-        .map(pp, 0x20)
-        .put_u32(pp + 0xc, 13)
-        .put_u32(pp + 0x10, colors)
-        .put_u32(pp + 0x18, vectors)
-        .map(colors, 52)
-        .map(vectors, 192)
-        .put_u32(colors + 48, MODEL_REFLECTION_SIGNATURE);
-    let authored = [0x80100821, 0x00407235, 0x40000000, 0x90000000];
-    for (i, value) in authored.into_iter().enumerate() {
-        m.put_u32(colors + 32 + i as u32 * 4, value);
-    }
-    for (f, v) in [
-        (Field::Reflect0, 1f32),
-        (Field::Reflect1, 0.5),
-        (Field::Reflect2, 0.),
-        (Field::Reflect3, 0.25),
-    ] {
-        m.put_u32(cells + 8 * f as u32, v.to_bits());
-    }
-    material(&mut m, tag).unwrap();
-    assert_eq!(m.u32(colors + 16), Ok(0xff8000));
-    assert_eq!(m.u32(colors + 20), Ok(0xff8000));
-    assert_eq!(m.f32(vectors + 6 * 16 + 4), Ok(0.5));
-    assert_eq!(m.f32(vectors + 9 * 16 + 12), Ok(0.25));
-    for f in [
-        Field::Reflect0,
-        Field::Reflect1,
-        Field::Reflect2,
-        Field::Reflect3,
-    ] {
-        m.put_u32(cells + 8 * f as u32, 0);
-    }
-    material(&mut m, tag).unwrap();
-    for (i, v) in authored.into_iter().enumerate() {
-        assert_eq!(m.u32(colors + 16 + i as u32 * 4), Ok(v));
-    }
-}
-
-#[test]
 fn video_noise_uses_the_two_retail_draws_for_each_frame() {
     use render_bridge::game_random::{RANDOM_A, RANDOM_C};
     let mut seed = 0u32;

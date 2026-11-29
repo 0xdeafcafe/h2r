@@ -111,13 +111,10 @@ pub static DECLARED: &[(&Point, &[Check])] = &[
     // Sites that are calls.
     (&points::OBJECT_RECORD_APPEND, &[DirectCall]),
     (&points::TRANSPARENT_GEOMETRY_ENTRY, &[DirectCall]),
-    (&ui_render::BACKDROP_TINT, &[DirectCall]),
-    (&ui_render::BACKDROP_COMPOSITE, &[DirectCall]),
     (&ui_render::MODEL_VIEW_CALL, &[DirectCall]),
     (&ui_render::MODEL_GEOMETRY_CALL, &[DirectCall]),
     (&ui_render::LOADING_SPINNER_READY, &[DirectCall]),
     (&ui_render::LOADING_BITMAP_READY, &[DirectCall]),
-    (&ui_render::FADE_FAN_READY, &[DirectCall]),
     (&ui_render::ITEM_CALL, &[IndirectCall]),
 ];
 

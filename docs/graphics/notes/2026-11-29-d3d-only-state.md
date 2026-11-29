@@ -164,7 +164,8 @@ of `[0x407488]` are the ten covered `+0x934` rows and `0x15180` through
 the Havok solver is a constant, not a call). No live function reads
 `[0x408648]`, `0x5093b4..b8`, `0x4b5130..34` or `0x4850c4..cc`.
 
-**Left.** Hooks now reached only through a body that never runs: the
-backdrop fans (`native_hud/backdrop.rs`, inside the sensor), the fade's
-fan (`FADE_FAN_READY`) and its scope's return, `render_aspect`'s
-`HUD_QUAD_READY` site and `h1_cinematics`' `SHADER_DRAW_BEGIN` observer.
+**Left, then deleted.** Hooks reached only through a body that never
+runs: the backdrop fans (`native_hud/backdrop.rs`, inside the sensor), the
+fade's fan (`FADE_FAN_READY`), `render_aspect`'s `HUD_QUAD_READY` site and
+`h1_cinematics`' `SHADER_DRAW_BEGIN` observer (with its model-reflection
+tint, which the native object path has no producer for).

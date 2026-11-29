@@ -216,13 +216,6 @@ pub mod ui_render {
     };
 
     const DOC: &str = "docs/graphics/native-renderer.md";
-    pub const BACKDROP_WASH: Point = Point::new("UI_BACKDROP_WASH", 0x0025_4b95, Sig::Site, DOC);
-    pub const BACKDROP_WASH_TAIL: u32 = 0x0025_4dc0;
-    pub const BACKDROP_TINT: Point = Point::new("UI_BACKDROP_TINT", 0x0025_4e28, Sig::Site, DOC);
-    pub const BACKDROP_TINT_TAIL: u32 = 0x0025_4ee0;
-    pub const BACKDROP_COMPOSITE: Point =
-        Point::new("UI_BACKDROP_COMPOSITE", 0x0025_5083, Sig::Site, DOC);
-    pub const BACKDROP_COMPOSITE_TAIL: u32 = 0x0025_5191;
     pub const MODEL_WIDGET_DRAW: u32 = 0x002b_0baa;
     pub const MODEL_VIEW_CALL: Point =
         Point::new("UI_MODEL_VIEW_CALL", 0x002b_0e12, Sig::Site, DOC);
@@ -273,8 +266,6 @@ pub mod ui_render {
     pub const RECT_SUBMIT_RETURN: u32 = 0x0005_2ce7;
     pub const SCREEN_QUAD_READY: Point =
         Point::new("UI_SCREEN_QUAD_READY", 0x0003_63c4, Sig::Site, DOC);
-    pub const FADE_FAN_READY: Point = Point::new("UI_FADE_FAN_READY", 0x0004_0d86, Sig::Site, DOC);
-    pub const FADE_FAN_TAIL: u32 = 0x0004_0db8;
 }
 
 /// The named guest globals live in `guest_layout::global` with the

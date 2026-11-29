@@ -73,11 +73,10 @@ pub const SCENE_TRANSPARENTS_END: Point = Point::new("SCENE_TRANSPARENTS_END", 0
 /// both paths fall to.
 pub const TRANSPARENT_DISPATCH_NEXT: Point = Point::new("TRANSPARENT_DISPATCH_NEXT", 0x0001_e3f9, Sig::Site, RENDERER);
 
-pub const HUD_QUAD_READY: Point = Point::new("HUD_QUAD_READY", 0x0022_a7f6, Sig::Site, RENDERER);
 /// In the shader quad `0x0022a664`, the call to `0x0001be50` that starts
 /// the widget's state setup (`0x0001bd50` twice, the shader begin
-/// `0x0001bbf0`, `0x0001cf50`, `0x0001cc30`, `0x0001cd90`, then the draw at
-/// [`HUD_QUAD_READY`]): the four vertices are in the frame (`[ebp - 0x70]`)
+/// `0x0001bbf0`, `0x0001cf50`, `0x0001cc30`, `0x0001cd90`, then the guest's
+/// draw): the four vertices are in the frame (`[ebp - 0x70]`)
 /// and the bitmap is set (`[0x004e6978]`, `[0x004e697c]`), but no setup
 /// has run. ESP is the tail's (`0x0022a854` pops EDI, ESI and EBX and
 /// leaves), so a quad drawn here resumes there with nothing to pop
@@ -155,7 +154,6 @@ pub fn instruction_entries() -> impl Iterator<Item = u32> {
         PORTAL_WINDOW_CALL.base,
         PORTAL_WINDOW_RESUME,
         PORTAL_WINDOW_READY.base,
-        HUD_QUAD_READY.base,
         HUD_QUAD_SETUP.base,
         PARTICLE_EMIT_READY.base,
         PARTICLE_PUBLISH.base,
@@ -178,7 +176,6 @@ pub fn instruction_entries() -> impl Iterator<Item = u32> {
         LOADING_RETURN.base,
         LOADING_EMPTY_RETURN.base,
         SCREEN_QUAD_READY.base,
-        FADE_FAN_READY.base,
         TAIL_COPY.base,
         TAIL_COPY_END.base,
         TAIL_COMPOSITE.base,
@@ -189,9 +186,6 @@ pub fn instruction_entries() -> impl Iterator<Item = u32> {
         LOADING_BITMAP_READY.base,
         OUTLINE_VERTICES.base,
         OUTLINE_VERTICES_TAIL,
-        BACKDROP_WASH.base,
-        BACKDROP_TINT.base,
-        BACKDROP_COMPOSITE.base,
         MODEL_VIEW_CALL.base,
         MODEL_VIEW_RETURN.base,
         MODEL_GEOMETRY_CALL.base,
