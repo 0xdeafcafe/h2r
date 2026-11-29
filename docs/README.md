@@ -477,6 +477,7 @@ Reading and converting Halo 1 data:
 - [live-worker-deploy.md](live/live-worker-deploy.md): deploy, cutover runbook and rollback
 - [live-worker-slices.md](live/live-worker-slices.md): build slices and how to build and run the Worker locally
 - [dedicated-host.md](live/dedicated-host.md): native game hosting, zero-local trial, light host, cloud choices and Ranked telemetry design
+- [netcode-options.md](live/netcode-options.md): options for replacing retail's multiplayer netcode, and what online co-op needs (not decided)
 - [dedicated-host-light.md](live/dedicated-host-light.md): the light host
 - [dedicated-host-ops.md](live/dedicated-host-ops.md): game data bundle, routing, tunnel, playerless lobby and the Fly provider
 - [dedicated-host-build.md](live/dedicated-host-build.md): the shared contract of the parallel dedicated-host build: the slim host, contracts and file ownership

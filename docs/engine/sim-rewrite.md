@@ -119,8 +119,9 @@ A port that cannot follow a row says why in its doc and names the row.
 - Retail-console interoperability. None exists
   ([live.md](../live/live.md)), and co-op requires the same image stamp
   ([live-coop.md](../live/live-coop.md)).
-- Rewriting the network replication protocol (0.91% of guest time; it is
-  the multiplayer contract).
+- Rewriting the network replication protocol in this plan (0.91% of guest
+  time; it is the multiplayer contract). Its successor is open:
+  [netcode-options.md](../live/netcode-options.md).
 - Running several *guest* threads in parallel
   ([2026-11-16-frame-time.md](../reviews/2026-11-16-frame-time.md), "More game
   threads in parallel?": no).
@@ -424,7 +425,9 @@ callees are kernels with their own arms, described in
 [sim-rewrite-sketches.md](sim-rewrite-sketches.md#seats-and-rules-phase-7-kernels).
 
 **Network replication.** Stays guest. Rust subsystems feed it the same arena
-state.
+state. The lifted distributed server serves multiplayer unchanged over the
+WebSocket tunnel; what replaces it is undecided
+([netcode-options.md](../live/netcode-options.md)).
 
 ## 5. Roadmap
 
