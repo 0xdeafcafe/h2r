@@ -3,6 +3,8 @@ use super::*;
 use crate::testkit::{self, DONOR, SHARED_WEAPON};
 use crate::{Config, Labels, Mode, build_package_with, build_with_classes};
 use h1campaign::ai::h2::ScenarioAi;
+use map::Map;
+use std::io::Cursor;
 
 fn classes<'a>(tree: &'a Path, names: &[&str], cut_to_fit: bool) -> Classes<'a> {
     let all = testkit::donor_classes();

@@ -11,7 +11,7 @@ use lifted::code::{Code, step};
 use lifted::image::Image;
 use runtime::exec::HARNESS_EXIT;
 use sim_net::NetTuning;
-use sim_net::budget::{Config, Link, Share, Stream, split};
+use sim_net::budget::{Config, Link, Share, Stream as BudgetStream, split};
 use sim_net::correction::{Facts, Pass, choose};
 use sim_net::priority::{Sending, priority};
 use sim_net::rate::{StreamRates, packet_rate, rate_bits};
@@ -400,8 +400,8 @@ fn the_budget_split_matches_the_lifted_one() {
             upstream: (rng.next() % 600_000) as i32,
             since_reset: (rng.next() % 8_000) as i32,
         };
-        let streams: Vec<Stream> = (0..15)
-            .map(|_| Stream {
+        let streams: Vec<BudgetStream> = (0..15)
+            .map(|_| BudgetStream {
                 active: rng.next() % 3 != 0,
                 measured: [(rng.next() % 80_000) as i32, (rng.next() % 40_000) as i32],
             })
