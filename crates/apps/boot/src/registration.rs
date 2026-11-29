@@ -359,9 +359,11 @@ pub(crate) fn register_core_film(
     // (`content/ui/settings/`; docs/game/adding-ui.md, "The setter and
     // getter"); retail's numbers keep the retail body.
     match crate::setting_feed::guest::SettingHooks::new(i.settings.clone()) {
-        Ok(hooks) => features
-            .add(&hooks)
-            .map_err(|e| anyhow::anyhow!("setting feed: {e}"))?,
+        Ok(hooks) => {
+            features
+                .add(&hooks)
+                .map_err(|e| anyhow::anyhow!("setting feed: {e}"))?;
+        }
         Err(e) => eprintln!("setting feed: {e}"),
     }
     // The game variant editor's More Options row and page (our options in
