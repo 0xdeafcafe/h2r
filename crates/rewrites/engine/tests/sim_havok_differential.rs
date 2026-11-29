@@ -6611,8 +6611,9 @@ const SP_STUBS: [(u32, SpKind, u32, u32); 14] = [
     (SH_DESTRUCTOR, SpKind::Destroy, 1, 4),
 ];
 
-/// The callees that run lifted on both sides (logged at their entry): entry, stack arguments.
-const SP_REAL: [(u32, u32); 6] = [(0x0030_d870, 1), (0x0030_d900, 0), (0x0031_7d90, 1), (0x0037_2200, 2), (0x0037_2390, 1), (0x0037_2300, 0)];
+/// The callees that run lifted on both sides (logged at their entry; the pair collector `0x317d90`
+/// is the model's own, so only its callees are logged on both sides): entry, stack arguments.
+const SP_REAL: [(u32, u32); 5] = [(0x0030_d870, 1), (0x0030_d900, 0), (0x0037_2200, 2), (0x0037_2390, 1), (0x0037_2300, 0)];
 
 /// What the stubs answer, drawn once per case.
 #[derive(Clone)]
@@ -6645,6 +6646,8 @@ impl Sp<'_> {
     }
 
     fn note(&mut self, target: u32, ecx: u32, args: [u32; 3]) {
+        // The array calls are cdecl: ecx is whatever the caller left, and is not logged.
+        let ecx = if target == 0x002d_9160 || target == 0x002d_91d0 { 0 } else { ecx };
         self.log.push(ShellCall { target, ecx: sh_norm(ecx), edi: 0, esi: 0, edx: 0, eax: 0, a0: sh_norm(args[0]), a1: sh_norm(args[1]), a2: sh_norm(args[2]), mxcsr: 0 });
     }
 

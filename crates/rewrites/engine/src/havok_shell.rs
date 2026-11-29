@@ -43,7 +43,7 @@
 //! the release `0x30d400` with `0x30d320` and `0x30d390`
 //! (`sim_havok::island_ops` is their model), and so is the split pass
 //! `0x30e720` ([`crate::havok_split`]), whose callouts are
-//! [`Callee::Collect`] to [`Callee::IslandLeave`]. Halo's own call of
+//! [`Callee::UnionBuild`] to [`Callee::IslandLeave`] (the pair collector `0x317d90` is inline). Halo's own call of
 //! `0x30cc60`, `0x1c50c0`, runs the same stage ([`Shell::deactivation`],
 //! [`crate::havok_rebuild`]). `0x311100`
 //! and `0x30fcb0` have no hook and no
@@ -201,8 +201,6 @@ pub enum Callee {
     /// one argument, `ret 4`): slot 2 with the island for the world's listeners,
     /// slot 1 with the entity for an entity's.
     Listener1,
-    /// `0x317d90`: an island's entity pairs into an array (thiscall island, `(array)`, `ret 4`).
-    Collect,
     /// `0x372200`: the union-find over the pairs (thiscall, `(pairs, n)`, `ret 8`).
     UnionBuild,
     /// `0x372390`: the union-find's groups (thiscall, `(groups)`, `ret 4`).
@@ -236,7 +234,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 49] = [
+pub const CALLEES: [Declared; 48] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -282,7 +280,6 @@ pub const CALLEES: [Declared; 49] = [
     declared(0x002d_91d0, "havok_array_grow", PHYSICS, PHYSICS),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_deactivation_listener", BOTH, BOTH),
-    declared(0x0031_7d90, "havok_island_pairs", BOTH, BOTH),
     declared(0x0037_2200, "havok_union_build", PHYSICS, PHYSICS),
     declared(0x0037_2390, "havok_union_groups", PHYSICS, PHYSICS),
     declared(0x0037_2300, "havok_groups_free", PHYSICS, PHYSICS),
@@ -320,7 +317,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0031_6460,
     0x0031_c100,
     0x002d_91d0,
-    0x0031_7d90,
     0x0037_2200,
     0x0037_2390,
     0x0037_2300,

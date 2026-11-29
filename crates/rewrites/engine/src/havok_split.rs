@@ -8,7 +8,7 @@
 //! |---|---|---|
 //! | 0 | no entity: the last island takes its slot and index, the count falls, the island's virtual destructor `vt[0](1)` | [`Callee::Destroy`] |
 //! | 1 | split byte `+0x28` clear: next | [`S::Top`] |
-//! | 2 | the pair array `A` (`0x30d870`, capacity `+0x6c + 4 * +0x50 + +0x5c`), the island's entity pairs into it (`0x317d90`) | [`Callee::ArrayInit`], [`Callee::Collect`] |
+//! | 2 | the pair array `A` (`0x30d870`, capacity `+0x6c + 4 * +0x50 + +0x5c`), the island's entity pairs into it (`0x317d90`, inline: `A` cleared, `T` on ten inline slots, each constraint's entities by `vt[+0x18]`, the first unflagged entity (`+0x40` clear) paired with each later one, then the pairs and the records whose two entities are unflagged, each element growing `A` through `0x2d9160` when full, then `T`'s storage released by the LIFO's `vt[+0x14]` when it grew) | [`Callee::ArrayInit`], [`Callee::ConstraintEntities`], [`Callee::ArrayReserve`], [`Callee::LifoGrow`] |
 //! | 3 | two LIFO arrays of integers, `B` (one per entity) and `C` (one per pair) (`0x2e1ab0`, inline: the cursor moves or `vt[+0x24]`); the union-find `{B, C}` (`0x3720a0`, two stores) built over the pairs (`0x372200`) | [`Callee::LifoBlock`], [`Callee::UnionBuild`] |
 //! | 4 | `B[0] == -count`: one component, nothing to split; else `0x372390` groups the entities into `G` (twelve bytes a group: members, size, fill) | [`Callee::UnionGroups`] |
 //! | 5 | each group from the second: a new island (`vt[+0x10](0xb0, 0x2d)`, its constructor `0x3171a0` inline), appended to the world's array (growth `0x2d91d0`), its index, its `+0x30` byte, its entity array reserved twice (`0x2d9160`), the `+0xae` byte copied; each member entity moved (island `+0x44`, index `+0x58`, its body's `vt[+0x14]` bytes moved from `+0x14` of the old island to the new) | [`Callee::LifoTake`], [`Callee::ArrayGrow`], [`Callee::ArrayReserve`], [`Callee::EntityBytes`] |
@@ -85,8 +85,27 @@ enum S {
     Start,
     /// Island `b` of the world.
     Top,
-    /// `A` is made: the island's pairs go into it.
+    /// `A` is made: the collector `0x317d90` starts, which clears `A`, borrows `T`'s ten-slot buffer
+    /// and goes to constraint 0 (or the pairs).
     Collect,
+    /// Constraint `c`: its entities into `T` (`vt[+0x18]`).
+    ColConstraint,
+    /// The entities are in `T`: the first unflagged one and the pairs it makes with the later ones.
+    ColEntities,
+    /// The second loop's entity `p`.
+    ColSecond,
+    ColSecondNext,
+    /// A pair is in hand (`pv`): `A` was grown, the pair is stored and `after` runs.
+    ColStored,
+    ColConstraintNext,
+    /// `T`'s own storage is released when it grew.
+    ColFreeT,
+    /// The island's pairs `p`, then its records `p`.
+    ColPair,
+    ColPairNext,
+    ColRecords,
+    ColRecord,
+    ColRecordNext,
     /// The pairs are in: `B`'s block is next.
     BAlloc,
     /// `B`'s block is taken (`eax`, or the inline one): `C`'s is next.
@@ -211,6 +230,13 @@ pub struct Split {
     kept: u32,
     read: u32,
     write: u32,
+    /// The collector's loops: the constraint (or pair or record) index, the entity index, the first
+    /// unflagged entity's index, the pair in hand and where to go after it is stored.
+    c: u32,
+    p: u32,
+    f: u32,
+    pv: [u32; 2],
+    after: S,
 }
 
 impl Split {
@@ -240,6 +266,11 @@ impl Split {
             kept: 0,
             read: 0,
             write: 0,
+            c: 0,
+            p: 0,
+            f: 0,
+            pv: [0; 2],
+            after: S::Start,
         }
     }
 
@@ -296,8 +327,128 @@ impl Split {
                     return Ok(Step::Call(Want::new(Callee::ArrayInit).ecx(self.at(A)).args(&[capacity])));
                 }
                 S::Collect => {
-                    self.stage = S::BAlloc;
-                    return Ok(Step::Call(Want::new(Callee::Collect).ecx(isl).args(&[self.at(A)])));
+                    // `0x317d90(island; A)`: `A` is cleared, `T` is a stack array on its ten inline slots.
+                    m.set_u32(self.at(A + 4), 0)?;
+                    m.set_u32(self.at(T), self.at(T_BUFFER))?;
+                    m.set_u32(self.at(T + 4), 0)?;
+                    m.set_u32(self.at(T + 8), 0x8000_000a)?;
+                    self.c = 0;
+                    self.stage = if (m.u32(isl.wrapping_add(I_CONSTRAINT_COUNT))? as i32) > 0 { S::ColConstraint } else { S::ColFreeT };
+                }
+                S::ColConstraint => {
+                    m.set_u32(self.at(T + 4), 0)?;
+                    let all = m.u32(isl.wrapping_add(I_CONSTRAINTS))?;
+                    let constraint = m.u32(all.wrapping_add(self.c.wrapping_mul(4)))?;
+                    let table = m.u32(constraint)?;
+                    let target = m.u32(table.wrapping_add(0x18))?;
+                    self.stage = S::ColEntities;
+                    return Ok(Step::Call(Want::new(Callee::ConstraintEntities).ecx(constraint).args(&[self.at(T)]).at(target)));
+                }
+                S::ColEntities => {
+                    // The first entity whose byte `+0x40` is clear, then a pair of it with each later clear one.
+                    let n = m.u32(self.at(T + 4))? as i32;
+                    let data = m.u32(self.at(T))?;
+                    self.p = 0;
+                    self.f = u32::MAX;
+                    while (self.p as i32) < n {
+                        let entity = m.u32(data.wrapping_add(self.p.wrapping_mul(4)))?;
+                        if m.u8(entity.wrapping_add(0x40))? == 0 {
+                            self.f = self.p;
+                        }
+                        self.p = self.p.wrapping_add(1);
+                        if self.f != u32::MAX {
+                            break;
+                        }
+                    }
+                    self.stage = if self.f != u32::MAX && (self.p as i32) < n { S::ColSecond } else { S::ColConstraintNext };
+                }
+                S::ColSecond => {
+                    let n = m.u32(self.at(T + 4))? as i32;
+                    if (self.p as i32) >= n {
+                        self.stage = S::ColConstraintNext;
+                        continue;
+                    }
+                    let data = m.u32(self.at(T))?;
+                    let entity = m.u32(data.wrapping_add(self.p.wrapping_mul(4)))?;
+                    if m.u8(entity.wrapping_add(0x40))? != 0 {
+                        self.stage = S::ColSecondNext;
+                        continue;
+                    }
+                    let first = m.u32(data.wrapping_add(self.f.wrapping_mul(4)))?;
+                    let pv = [m.u32(first.wrapping_add(E_INDEX))?, m.u32(entity.wrapping_add(E_INDEX))?];
+                    if let Some(want) = self.col_push(m, pv, S::ColSecondNext)? {
+                        return Ok(Step::Call(want));
+                    }
+                }
+                S::ColSecondNext => {
+                    self.p = self.p.wrapping_add(1);
+                    self.stage = S::ColSecond;
+                }
+                S::ColStored => {
+                    self.col_store(m)?;
+                    self.stage = self.after;
+                }
+                S::ColConstraintNext => {
+                    self.c = self.c.wrapping_add(1);
+                    let count = m.u32(isl.wrapping_add(I_CONSTRAINT_COUNT))? as i32;
+                    self.stage = if (self.c as i32) < count { S::ColConstraint } else { S::ColFreeT };
+                }
+                S::ColFreeT => {
+                    // `T`'s storage goes back through the LIFO's `vt[+0x14]` when it left the inline slots.
+                    let capacity = m.u32(self.at(T + 8))?;
+                    self.p = 0;
+                    self.stage = if (m.u32(isl.wrapping_add(I_PAIR_COUNT))? as i32) > 0 { S::ColPair } else { S::ColRecords };
+                    if (capacity as i32) >= 0 {
+                        let storage = m.u32(self.at(T))?;
+                        return Ok(Step::Call(self.release(m, storage, capacity)?));
+                    }
+                }
+                S::ColPair => {
+                    let all = m.u32(isl.wrapping_add(I_PAIRS))?;
+                    let pair = m.u32(all.wrapping_add(self.p.wrapping_mul(4)))?;
+                    let a = m.u32(pair.wrapping_add(0x0c))?;
+                    self.stage = S::ColPairNext;
+                    if m.u8(a.wrapping_add(0x40))? != 0 {
+                        continue;
+                    }
+                    let b = m.u32(pair.wrapping_add(0x10))?;
+                    if m.u8(b.wrapping_add(0x40))? != 0 {
+                        continue;
+                    }
+                    let pv = [m.u32(a.wrapping_add(E_INDEX))?, m.u32(b.wrapping_add(E_INDEX))?];
+                    if let Some(want) = self.col_push(m, pv, S::ColPairNext)? {
+                        return Ok(Step::Call(want));
+                    }
+                }
+                S::ColPairNext => {
+                    self.p = self.p.wrapping_add(1);
+                    let count = m.u32(isl.wrapping_add(I_PAIR_COUNT))? as i32;
+                    self.stage = if (self.p as i32) < count { S::ColPair } else { S::ColRecords };
+                }
+                S::ColRecords => {
+                    self.p = 0;
+                    self.stage = if (m.u32(isl.wrapping_add(I_RECORD_COUNT))? as i32) > 0 { S::ColRecord } else { S::BAlloc };
+                }
+                S::ColRecord => {
+                    let all = m.u32(isl.wrapping_add(I_RECORDS))?;
+                    let at = all.wrapping_add(self.p.wrapping_mul(0x10));
+                    let object = m.u32(at)?;
+                    let first = m.u32(object.wrapping_add(0x10))?;
+                    let object = m.u32(at.wrapping_add(4))?;
+                    let second = m.u32(object.wrapping_add(0x10))?;
+                    self.stage = S::ColRecordNext;
+                    if m.u8(first.wrapping_add(0x40))? != 0 || m.u8(second.wrapping_add(0x40))? != 0 {
+                        continue;
+                    }
+                    let pv = [m.u32(first.wrapping_add(E_INDEX))?, m.u32(second.wrapping_add(E_INDEX))?];
+                    if let Some(want) = self.col_push(m, pv, S::ColRecordNext)? {
+                        return Ok(Step::Call(want));
+                    }
+                }
+                S::ColRecordNext => {
+                    self.p = self.p.wrapping_add(1);
+                    let count = m.u32(isl.wrapping_add(I_RECORD_COUNT))? as i32;
+                    self.stage = if (self.p as i32) < count { S::ColRecord } else { S::BAlloc };
                 }
                 S::BAlloc => {
                     let n = m.u32(isl.wrapping_add(I_ENTITY_COUNT))?;
@@ -718,6 +869,38 @@ impl Split {
         }
     }
 
+    /// The collector's append of the pair `pv` to `A` (eight bytes an element): when the capacity is
+    /// below the new size, `0x2d9160(A, max(2 * capacity, size), 8)` first (the call is returned and
+    /// [`S::ColStored`] stores); otherwise the pair is stored and the stage is `after`.
+    fn col_push(&mut self, m: &mut dyn GuestMemory, pv: [u32; 2], after: S) -> R<Option<Want>> {
+        self.pv = pv;
+        self.after = after;
+        let size = m.u32(self.at(A + 4))?.wrapping_add(1);
+        let capacity = m.u32(self.at(A + 8))? & CAPACITY_MASK;
+        if (capacity as i32) >= (size as i32) {
+            self.col_store(m)?;
+            self.stage = after;
+            return Ok(None);
+        }
+        let mut grown = capacity.wrapping_add(capacity);
+        if (size as i32) >= (grown as i32) {
+            grown = size;
+        }
+        self.stage = S::ColStored;
+        Ok(Some(Want::new(Callee::ArrayReserve).args(&[self.at(A), grown, 8])))
+    }
+
+    /// The store: the size rises, the pair goes at the new last element of `A`.
+    fn col_store(&mut self, m: &mut dyn GuestMemory) -> R<()> {
+        let size = m.u32(self.at(A + 4))?.wrapping_add(1);
+        let data = m.u32(self.at(A))?;
+        m.set_u32(self.at(A + 4), size)?;
+        let at = data.wrapping_add(size.wrapping_mul(8)).wrapping_sub(8);
+        m.set_u32(at, self.pv[0])?;
+        m.set_u32(at.wrapping_add(4), self.pv[1])?;
+        Ok(())
+    }
+
     /// `0x2e1ab0(array, n)`: the first half. The array is cleared and a
     /// block of `n` words (16-aligned) is taken from the LIFO, inline or by
     /// `vt[+0x24]`; the call, when there is one, is returned.
@@ -839,5 +1022,73 @@ mod tests {
         let Step::Call(first) = pass.advance(&mut g, 0).unwrap() else { panic!("a call") };
         assert_eq!((first.callee, first.args.clone()), (Callee::ArrayInit, vec![3 + 4 * 2 + 5]));
         assert_eq!(first.ecx, Some(frame(BLOCK) + A));
+    }
+
+    /// The collector (`0x317d90`) pairs the first unflagged entity of each constraint with the later
+    /// unflagged ones, then the island's pairs and its records whose entities are both unflagged;
+    /// a full `A` grows through `0x2d9160(A, max(2 * capacity, size), 8)` first.
+    #[test]
+    fn the_collector_fills_the_pair_array() {
+        const E: u32 = 0x0060_7000;
+        const MISC: u32 = 0x0060_8000;
+        const ABUF: u32 = 0x0060_9000;
+        const CONSTRAINT_TARGET: u32 = 0x0071_0000;
+        let entity = |k: u32| E + 0x80 * k;
+        let mut g = guest();
+        for page in [E, MISC, ABUF] {
+            g.map(page, 0x1000);
+        }
+        for k in 0..8 {
+            g.put_u32(entity(k) + E_INDEX, 10 + k).put_u8(entity(k) + 0x40, (k == 1 || k == 7) as u8);
+        }
+        // The island: one constraint, one pair (entities 2 and 4), two records (4 and 5, then 6 and 7).
+        let (constraints, constraint, pairs, pair, records) = (MISC, MISC + 0x10, MISC + 0x20, MISC + 0x30, MISC + 0x100);
+        g.put_u32(W + W_ISLANDS, ARRAY).put_u32(W + W_COUNT, 1).put_u32(ARRAY, ISLAND).put_u8(ISLAND + I_SPLIT, 1);
+        g.put_u32(ISLAND + I_ENTITY_COUNT, 1);
+        g.put_u32(ISLAND + I_CONSTRAINTS, constraints).put_u32(ISLAND + I_CONSTRAINT_COUNT, 1).put_u32(constraints, constraint);
+        g.put_u32(constraint, TABLE).put_u32(TABLE + 0x18, CONSTRAINT_TARGET);
+        g.put_u32(ISLAND + I_PAIRS, pairs).put_u32(ISLAND + I_PAIR_COUNT, 1).put_u32(pairs, pair);
+        g.put_u32(pair + 0x0c, entity(2)).put_u32(pair + 0x10, entity(4));
+        g.put_u32(ISLAND + I_RECORDS, records).put_u32(ISLAND + I_RECORD_COUNT, 2);
+        for (k, (a, b)) in [(4, 5), (6, 7)].into_iter().enumerate() {
+            let (first, second) = (MISC + 0x200 + 0x40 * k as u32, MISC + 0x220 + 0x40 * k as u32);
+            g.put_u32(first + 0x10, entity(a)).put_u32(second + 0x10, entity(b));
+            g.put_u32(records + 0x10 * k as u32, first).put_u32(records + 0x10 * k as u32 + 4, second);
+        }
+        let frame = frame(BLOCK);
+        let mut pass = Split::new(BLOCK, W);
+        let (mut eax, mut reserves, mut entities_of) = (0, Vec::new(), 0);
+        // The pass goes on to the LIFO, which this guest does not map: the fault ends the run.
+        while let Ok(Step::Call(want)) = pass.advance(&mut g, eax) {
+            match want.callee {
+                Callee::ArrayInit => {
+                    g.put_u32(frame + A, ABUF).put_u32(frame + A + 4, 0xdead).put_u32(frame + A + 8, 0x8000_0001);
+                }
+                Callee::ConstraintEntities => {
+                    assert_eq!((want.ecx, want.target, want.args.clone()), (Some(constraint), CONSTRAINT_TARGET, vec![frame + T]));
+                    let data = g.u32(frame + T).unwrap();
+                    for (k, e) in [0u32, 1, 2, 3].into_iter().enumerate() {
+                        g.put_u32(data + 4 * k as u32, entity(e));
+                    }
+                    g.put_u32(frame + T + 4, 4);
+                    entities_of += 1;
+                }
+                Callee::ArrayReserve => {
+                    reserves.push(want.args.clone());
+                    g.put_u32(want.args[0] + 8, want.args[1]);
+                }
+                other => panic!("the collector called {other:?}"),
+            }
+            eax = 0xdead_beef;
+        }
+        assert_eq!(entities_of, 1);
+        assert_eq!(reserves, vec![vec![frame + A, 2, 8], vec![frame + A, 4, 8]]);
+        // The constraint: 10 with 12 and 13 (11 is flagged); the pair: 12 with 14; the records: 14 with 15
+        // (16 with 17 has a flagged entity).
+        assert_eq!(g.u32(frame + A + 4).unwrap(), 4);
+        let got: Vec<u32> = (0..8).map(|k| g.u32(ABUF + 4 * k).unwrap()).collect();
+        assert_eq!(got, vec![10, 12, 10, 13, 12, 14, 14, 15]);
+        // `T` stayed on its inline slots: no storage was released.
+        assert_eq!(g.u32(frame + T + 8).unwrap(), 0x8000_000a);
     }
 }
