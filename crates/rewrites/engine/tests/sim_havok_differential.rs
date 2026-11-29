@@ -5533,7 +5533,7 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 33] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 27] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_ed40, ShellCallee::PairsMerge, 1, 0),
@@ -5548,13 +5548,7 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 33] = [
     (0x001c_4a20, ShellCallee::Sync, 0, 0),
     (SH_DESTRUCTOR, ShellCallee::Destroy, 1, 4),
     // What the island passes call (they and the agent pass run lifted in the oracle).
-    (0x0037_2b50, ShellCallee::Sort, 2, 0),
-    (0x0030_d9a0, ShellCallee::ScratchInit, 1, 4),
-    (0x0030_da30, ShellCallee::ScratchFree, 0, 0),
     (0x0037_28c0, ShellCallee::PairUpdate, 5, 0x14),
-    (0x0031_7060, ShellCallee::PointsInit, 1, 4),
-    (0x0031_7100, ShellCallee::PointsFree, 0, 0),
-    (0x0031_63c0, ShellCallee::Earliest, 0, 0),
     (0x0031_6460, ShellCallee::Substep, 4, 0x10),
     (SH_BP_UPDATE, ShellCallee::BroadphaseUpdate, 5, 0x14),
     // What the integrate phase calls (it runs lifted in the oracle, with the islands to
@@ -5602,8 +5596,6 @@ enum ShellReply {
     /// The pair manager's update found islands for the removal's collector, when that is its
     /// collector (its table word is the marker).
     Collect { manager: u32, n: u32 },
-    /// An array constructor: its struct (up to 0x1c bytes) zeroed.
-    Zero { at: u32 },
     /// The LIFO hands out `bytes` (16-aligned) of its heap.
     Take { bytes: u32 },
 }
@@ -5625,7 +5617,6 @@ impl ShellScript {
         match callee {
             ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
             ShellCallee::Quiet | ShellCallee::QuietRest => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap_or(1) },
-            ShellCallee::ScratchInit | ShellCallee::PointsInit => ShellReply::Zero { at: ecx },
             ShellCallee::LifoTake | ShellCallee::LifoBlock => ShellReply::Take { bytes: arg },
             ShellCallee::PairsMerge | ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
             ShellCallee::BroadphaseQuery => ShellReply::Query { array: args[1], n: self.queries.pop_front().unwrap_or(0) },
@@ -6027,10 +6018,6 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
             bytes[at..at + 4].copy_from_slice(&now.to_le_bytes());
             0xdead_beef
         }
-        ShellReply::Zero { at } => {
-            bytes[at as usize..at as usize + 0x1c].fill(0);
-            0xdead_beef
-        }
         ShellReply::Take { bytes: n } => {
             let heap = sh_word(bytes, SH_LIFO + 0x10);
             let next = heap.wrapping_add(n.wrapping_add(15) & !15);
@@ -6061,9 +6048,6 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::ConstraintLeave => (call.ecx, call.a0) = (sh_norm(ecx), a0),
         ShellCallee::EntityBytes => call.ecx = ecx,
         // The island passes' callees: stack-held arrays and frames folded to one value.
-        ShellCallee::ScratchInit | ShellCallee::PointsInit => (call.ecx, call.a0) = (sh_norm(ecx), a0),
-        ShellCallee::ScratchFree | ShellCallee::PointsFree => call.ecx = sh_norm(ecx),
-        ShellCallee::Sort => (call.a0, call.a1) = (a0, a1),
         ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate | ShellCallee::Substep => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
@@ -6152,7 +6136,7 @@ fn havok_shell_matches_lifted() {
         code.prime(entry);
     }
     // The island passes run lifted beside the model's machines; their callees are stubbed.
-    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0] {
+    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
     let (mut walked, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0);
@@ -6380,7 +6364,7 @@ fn havok_bracket_matches_lifted() {
     for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0031_6a20, 0x0031_6b30] {
         code.prime(entry);
     }
-    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0] {
+    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
     let (mut released, mut overflowed, mut nexts, mut stepped, mut freed) = (0, 0, 0, 0, 0);

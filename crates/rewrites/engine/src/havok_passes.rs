@@ -24,14 +24,14 @@
 //! x87 terms run on [`sim_havok::fp::X87`] under the control word
 //! `_controlfp` left ([`X87_CONTROL`]): the AABB tolerance, the pair's time
 //! of impact `state * [W+0x248] + [W+0x244]` and the sub-step's `toi +
-//! [W+0x248]`. The earliest-point scan `0x003163c0` returns its time in
-//! `st(0)`; the comparison against the time of impact reads that value from
-//! the call's registers.
+//! [W+0x248]`. The earliest-point scan `0x003163c0` is [`earliest`]: the
+//! smallest of the points' times, which the pass compares against the time
+//! of impact as binary64 operands, as the x87 does.
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_havok::fp::X87;
 
-use crate::havok_array::ArrayOp;
+use crate::havok_array::{ArrayOp, sort_pairs};
 use crate::havok_shell::{Callee, Want, X87_CONTROL, stream_off};
 
 type R<T> = Result<T, MemFault>;
@@ -135,27 +135,6 @@ fn below(point: u32, bound: u32) -> bool {
     f32::from_bits(point) < f32::from_bits(bound)
 }
 
-/// An 80-bit `st(0)` as binary64. The earliest-point scan returns values
-/// a 53-bit control word has rounded, so the conversion is exact; a value
-/// that needs more is a gap, named.
-fn extended(b: [u8; 10]) -> f64 {
-    let mant = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
-    let se = u16::from_le_bytes([b[8], b[9]]);
-    let sign = if se >> 15 != 0 { -1.0 } else { 1.0 };
-    let exp = i32::from(se & 0x7fff);
-    if exp == 0x7fff {
-        return if mant << 1 == 0 { sign * f64::INFINITY } else { f64::NAN };
-    }
-    if mant == 0 {
-        return sign * 0.0;
-    }
-    assert!(
-        exp != 0 && mant & 0x7ff == 0 && (-1022..=1023).contains(&(exp - 16383)),
-        "physics.collide: 0x3163c0 returned st0 {mant:#x}p{exp:#x}, which binary64 cannot hold"
-    );
-    sign * (mant >> 11) as f64 * 2f64.powi(exp - 16383 - 52)
-}
-
 // --- the LIFO ----------------------------------------------------------
 
 pub(crate) enum Block {
@@ -205,7 +184,7 @@ pub(crate) fn lifo_free(m: &mut dyn GuestMemory, block: u32, bytes: u32) -> R<Op
 fn array_init(m: &mut dyn GuestMemory, island: u32, array: u32) -> R<ArrayOp> {
     let world = m.u32(island.wrapping_add(I_WORLD))?;
     let allocator = m.u32(world.wrapping_add(W_ALLOCATOR))?;
-    Ok(ArrayOp::init(array, allocator))
+    Ok(ArrayOp::init(array, allocator, 8))
 }
 
 // --- 0x003175e0: the broadphase pass -----------------------------------
@@ -457,13 +436,13 @@ impl Broadphase {
                             m.set_u8(island.wrapping_add(I_COLLIDED), 1)?;
                             stream_off(m, "at the island's broadphase pass exit")?;
                             self.stage = B::RemovedFreed;
-                            self.op = Some(ArrayOp::free(self.removed));
+                            self.op = Some(ArrayOp::free(self.removed, 8));
                         }
                     }
                 }
                 B::RemovedFreed => {
                     self.stage = B::AddedFreed;
-                    self.op = Some(ArrayOp::free(self.added));
+                    self.op = Some(ArrayOp::free(self.added, 8));
                 }
                 B::AddedFreed => return Ok(Step::Done),
             }
@@ -498,7 +477,6 @@ impl Broadphase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum A {
     Start,
-    SortedAdded,
     SortedRemoved,
     ScratchMade,
     Updated,
@@ -520,35 +498,39 @@ pub struct Agents {
     removed: u32,
     removed_n: u32,
     stage: A,
+    /// The array operation in progress: its LIFO calls come first, the stage already set runs after.
+    op: Option<ArrayOp>,
 }
 
 impl Agents {
     pub(crate) fn new(frame: u32, island: u32, added: u32, added_n: u32, removed: u32, removed_n: u32) -> Self {
-        Agents { island, scratch: frame.wrapping_add(AG_SCRATCH), added, added_n, removed, removed_n, stage: A::Start }
+        Agents { island, scratch: frame.wrapping_add(AG_SCRATCH), added, added_n, removed, removed_n, stage: A::Start, op: None }
     }
 
     pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> R<Step> {
         let island = self.island;
         loop {
+            if let Some(op) = self.op.as_mut() {
+                match op.advance(m, eax)? {
+                    Some(want) => return Ok(Step::Call(want)),
+                    None => self.op = None,
+                }
+            }
             match self.stage {
                 A::Start => {
                     if self.added_n == 0 && self.removed_n == 0 {
                         return Ok(Step::Done);
                     }
-                    self.stage = A::SortedAdded;
-                    return Ok(Step::Call(Want::new(Callee::Sort).args(&[self.added, self.added_n])));
-                }
-                A::SortedAdded => {
+                    // `0x372b50(added, n)` and `0x372b50(removed, m)`.
+                    sort_pairs(m, self.added, self.added_n)?;
+                    sort_pairs(m, self.removed, self.removed_n)?;
                     self.stage = A::SortedRemoved;
-                    return Ok(Step::Call(Want::new(Callee::Sort).args(&[self.removed, self.removed_n])));
                 }
                 A::SortedRemoved => {
                     // The scratch array for the island's pairs and the added ones.
                     let pairs = m.u32(island.wrapping_add(I_PAIR_COUNT))?;
                     self.stage = A::ScratchMade;
-                    return Ok(Step::Call(
-                        Want::new(Callee::ScratchInit).ecx(self.scratch).args(&[pairs.wrapping_add(self.added_n)]),
-                    ));
+                    self.op = Some(ArrayOp::init(self.scratch, pairs.wrapping_add(self.added_n), 16));
                 }
                 A::ScratchMade => {
                     // The collector: the old pairs' cursor and end, the new
@@ -603,7 +585,8 @@ impl Agents {
                     if ((capacity & 0x7fff_ffff) as i32) >= count as i32 {
                         self.copy_back(m, count)?;
                         self.stage = A::Copied;
-                        return Ok(Step::Call(Want::new(Callee::ScratchFree).ecx(self.scratch)));
+                        self.op = Some(ArrayOp::free(self.scratch, 16));
+                        continue;
                     }
                     if (capacity as i32) < 0 {
                         // Borrowed storage stays with its owner.
@@ -639,7 +622,7 @@ impl Agents {
                     m.set_u32(island.wrapping_add(I_PAIR_CAPACITY), count)?;
                     self.copy_back(m, count)?;
                     self.stage = A::Copied;
-                    return Ok(Step::Call(Want::new(Callee::ScratchFree).ecx(self.scratch)));
+                    self.op = Some(ArrayOp::free(self.scratch, 16));
                 }
                 A::Copied => return Ok(Step::Done),
             }
@@ -691,6 +674,29 @@ enum P {
     Finish,
 }
 
+/// `0x003163c0(&points)`, `eax` the slot holding the point array's address: the smallest time (the
+/// word at `+0x0c` of each 48-byte point, first to last, a point replacing the least so far only
+/// when the least is above it, ordered) from `[0x00414fb4]`, as a binary32. Retail returns it in
+/// `st(0)`, a binary32 widened, so the pass compares binary64 operands exactly.
+pub(crate) fn earliest(m: &dyn GuestMemory, handle: u32) -> R<u32> {
+    let array = m.u32(handle)?;
+    let count = m.u32(array.wrapping_add(4))?;
+    let mut least = m.u32(EARLIEST_START)?;
+    if (count as i32) > 0 {
+        let data = m.u32(array)?;
+        for i in 0..count {
+            let time = m.u32(data.wrapping_add(i.wrapping_mul(48)).wrapping_add(0xc))?;
+            if f64::from(f32::from_bits(least)) > f64::from(f32::from_bits(time)) {
+                least = time;
+            }
+        }
+    }
+    Ok(least)
+}
+
+/// The least time before any point: the constant `0x003163c0` loads first.
+const EARLIEST_START: u32 = 0x0041_4fb4;
+
 /// An island's pair pass, thiscall on the island, `(input)`: per pair with
 /// an agent, the point array emptied, the agent's collide and then its
 /// manager's process. The adaptive pass (`0x00317950`) also steers the
@@ -711,6 +717,8 @@ pub struct Pairs {
     toi: u32,
     /// The state one lower, kept for the earliest-point test.
     lower: u32,
+    /// The array operation in progress: its LIFO calls come first, the stage already set runs after.
+    op: Option<ArrayOp>,
 }
 
 impl Pairs {
@@ -727,17 +735,25 @@ impl Pairs {
             pair: 0,
             toi: 0,
             lower: 0,
+            op: None,
         }
     }
 
-    pub fn advance(&mut self, m: &mut dyn GuestMemory, st0: Option<[u8; 10]>) -> R<Step> {
+    pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> R<Step> {
         let island = self.island;
         loop {
+            if let Some(op) = self.op.as_mut() {
+                match op.advance(m, eax)? {
+                    Some(want) => return Ok(Step::Call(want)),
+                    None => self.op = None,
+                }
+            }
             match self.stage {
                 P::Start => {
                     stream_off(m, "at an island's pair pass")?;
                     self.stage = P::Inited;
-                    return Ok(Step::Call(Want::new(Callee::PointsInit).ecx(self.points).args(&[0x40])));
+                    // `0x317060(points, 0x40)`: 48 bytes a point.
+                    self.op = Some(ArrayOp::init(self.points, 0x40, 48));
                 }
                 P::Inited => {
                     let pairs = m.u32(island.wrapping_add(I_PAIRS))?;
@@ -816,7 +832,6 @@ impl Pairs {
                     let base = m.u32(world.wrapping_add(W_TOI_BASE))?;
                     self.toi = time_of_impact(self.lower, step, base);
                     self.stage = P::Earliest;
-                    return Ok(Step::Call(Want::new(Callee::Earliest).eax(self.handle)));
                 }
                 P::Substep => {
                     // The state counts up; `0x00316460(input, pair, &points,
@@ -852,11 +867,9 @@ impl Pairs {
                 }
                 P::Substepped => self.stage = P::Process,
                 P::Earliest => {
-                    // `fcomp [toi]` of the scan's `st(0)`: above it, the state steps down.
-                    let Some(st0) = st0 else {
-                        panic!("physics.collide: 0x3163c0 returned nothing in st(0)");
-                    };
-                    if extended(st0) > f64::from(f32::from_bits(self.toi)) {
+                    // `0x3163c0(&points)`, then `fcomp [toi]` of its result: above it, the state steps down.
+                    let earliest = earliest(m, self.handle)?;
+                    if f64::from(f32::from_bits(earliest)) > f64::from(f32::from_bits(self.toi)) {
                         m.set_u32(self.pair.wrapping_add(0xc), self.lower)?;
                     }
                     self.stage = P::Process;
@@ -881,7 +894,7 @@ impl Pairs {
                 }
                 P::Free => {
                     self.stage = P::Finish;
-                    return Ok(Step::Call(Want::new(Callee::PointsFree).ecx(self.points)));
+                    self.op = Some(ArrayOp::free(self.points, 48));
                 }
                 P::Finish => {
                     stream_off(m, "at an island's pair pass exit")?;

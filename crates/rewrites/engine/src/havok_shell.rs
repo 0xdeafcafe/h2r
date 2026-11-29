@@ -160,21 +160,9 @@ pub enum Callee {
     /// The broadphase's batch update, `vt[+0x14]` (thiscall broadphase,
     /// `(handles, aabbs, n, &added, &removed)`).
     BroadphaseUpdate,
-    /// `0x372b50`: a pair list's sort (cdecl `(pairs, n)`).
-    Sort,
-    /// `0x30d9a0`: the agent pass's scratch array (thiscall array, `(capacity)`).
-    ScratchInit,
-    /// `0x30da30`: its destructor (thiscall array).
-    ScratchFree,
     /// `0x3728c0`: the pair manager's update, which makes and frees agents
     /// (thiscall manager, `(added, n, removed, m, filter)`).
     PairUpdate,
-    /// `0x317060`: a pair pass's point array (thiscall array, `(0x40)`).
-    PointsInit,
-    /// `0x317100`: its destructor (thiscall array).
-    PointsFree,
-    /// `0x3163c0`: the earliest collected point's time, in `st(0)` (`eax` = the points handle).
-    Earliest,
     /// `0x316460`: a pair's sub-step (thiscall island, `(input, pair, &points, toi)`).
     Substep,
     /// An agent's collide, `vt[+0x10]` (thiscall agent, `(a, b, input, &points)`).
@@ -222,7 +210,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 40] = [
+pub const CALLEES: [Declared; 34] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -244,13 +232,7 @@ pub const CALLEES: [Declared; 40] = [
     declared(0, "havok_lifo_take", PHYSICS, PHYSICS),
     declared(0, "havok_shape_aabb", BOTH, BOTH),
     declared(0, "havok_broadphase_update", BOTH, BOTH),
-    declared(0x0037_2b50, "havok_pair_sort", PHYSICS, PHYSICS),
-    declared(0x0030_d9a0, "havok_scratch_init", PHYSICS, PHYSICS),
-    declared(0x0030_da30, "havok_scratch_free", PHYSICS, PHYSICS),
     declared(0x0037_28c0, "havok_pair_update", BOTH, BOTH),
-    declared(0x0031_7060, "havok_points_init", PHYSICS, PHYSICS),
-    declared(0x0031_7100, "havok_points_free", PHYSICS, PHYSICS),
-    declared(0x0031_63c0, "havok_earliest_point", PHYSICS, StoreSet::EMPTY),
     declared(0x0031_6460, "havok_pair_substep", BOTH, BOTH),
     declared(0, "havok_agent_collide", BOTH, BOTH),
     declared(0, "havok_agent_process", BOTH, BOTH),
@@ -285,13 +267,7 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_4260,
     0x0027_97a0,
     0x001c_4a20,
-    0x0037_2b50,
-    0x0030_d9a0,
-    0x0030_da30,
     0x0037_28c0,
-    0x0031_7060,
-    0x0031_7100,
-    0x0031_63c0,
     0x0031_6460,
     0x0031_c100,
 ];
@@ -637,9 +613,8 @@ pub struct Shell {
     /// Only the step: the checkpoint bracket's (`0x1c2b10`) tail, which
     /// sets the float environment, steps and restores it, and returns.
     step_only: bool,
-    /// The island pass in progress, and the `st(0)` the last call returned.
+    /// The island pass in progress.
     pass: Option<Pass>,
-    st0: Option<[u8; 10]>,
     /// The island the integrate phase just integrated, whose `+0x30` byte clears.
     integrated: Option<u32>,
     /// The island deactivating (`0x30cc60`), the entity whose listeners
@@ -689,7 +664,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -706,12 +681,6 @@ impl Shell {
     /// Halo's own call of it ([`crate::havok_rebuild`]) runs outside the step.
     pub fn deactivation(block: u32, world: u32, island: u32) -> Self {
         Shell { stage: Stage::Deactivate, step_world: world, deact_island: island, ..Shell::new(block) }
-    }
-
-    /// The `st(0)` the last call returned, for the one callee that returns
-    /// a float there (`0x3163c0`).
-    pub fn set_st0(&mut self, st0: Option<[u8; 10]>) {
-        self.st0 = st0;
     }
 
     /// The next call, or [`Next::Done`]. `eax` is the last call's return
@@ -813,8 +782,7 @@ impl Shell {
                 }
                 Stage::IslandPairing { i, island } => {
                     let Some(Pass::Pairs(pass)) = self.pass.as_mut() else { unreachable!("the pair pass is made before it runs") };
-                    let st0 = self.st0.take();
-                    match pass.advance(m, st0)? {
+                    match pass.advance(m, eax)? {
                         Step::Call(want) => return Ok(self.call(want)),
                         Step::Done => {
                             self.pass = None;
@@ -2596,7 +2564,6 @@ fn row_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowF
                     let callee = CALLEES[want.callee as usize];
                     let regs = c.call(a, &callee, want.guest_call()).await?;
                     eax = regs.eax;
-                    shell.set_st0(regs.st0);
                 }
             }
         }
@@ -2769,7 +2736,7 @@ mod tests {
         g.put_u32(input, 1).put_u32(input + 4, 2).put_u32(input + 8, 3).put_u32(input + 0xc, 4);
         // A close of the island marks leaves one more pending pair for the second pass.
         let calls = run(&mut g, |call, g| {
-            if call.callee == C::PointsFree {
+            if call.callee == C::Listener && call.args[0] == a {
                 g.put_u32(w + W_PENDING, 2);
             }
             // The collide phase's step listener returned: the integrate phase finds
@@ -2784,8 +2751,8 @@ mod tests {
         assert_eq!(
             order,
             [
-                C::BroadphaseUpdate, C::PointsInit, C::PointsFree, C::Listener,
-                C::BroadphaseUpdate, C::PointsInit, C::PointsFree, C::Listener,
+                C::BroadphaseUpdate, C::Listener,
+                C::BroadphaseUpdate, C::Listener,
                 C::EntityBytes, C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
                 C::EntityBytes, C::Destroy,
@@ -2798,7 +2765,6 @@ mod tests {
         assert_eq!((updates[0].ecx, updates[0].target, updates[0].args.len()), (Some(w + 0x900), 0x0070_0050, 5));
         let listeners = of(C::Listener);
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
-        assert_eq!(of(C::PointsInit)[0].args, [0x40]);
         assert_eq!(g.u32(island + 0x14).unwrap(), 0, "the island's amount took off the bytes (none)");
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
         assert_eq!((g.u32(w + W_PENDING).unwrap(), g.u32(w + W_REMOVALS_COUNT).unwrap(), g.u32(w + W_CONSTRAINTS_COUNT).unwrap()), (0, 0, 0));
