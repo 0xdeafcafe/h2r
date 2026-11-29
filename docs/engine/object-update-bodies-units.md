@@ -205,8 +205,8 @@ call reserves it.
 down), `cc380` is `vehicle::carrier_word_set` (the carrier's word `+12c`
 is not none), `d6660` is `sim_effects::damage::initial_record` written
 where the call was (the vehicle's and the item's hosts), and `f6010` is a
-dispatch in the host on definition `+1f0` to `f6060` (type 3) or `f62f0`
-(type 4). `sim_bridge::sim_vehicle::leaf_tests` runs each against the
+dispatch in the host on definition `+1f0` to `vehicle_effects::type3`
+(`f6060`) or `type4` (`f62f0`). `sim_bridge::sim_vehicle::leaf_tests` runs each against the
 lifted original over one memory.
 
 **Bodies in Rust** (`sim_objects::vehicle_leaves`, run by `body_tests`):
@@ -265,11 +265,36 @@ Halo 1 drive model's hooks on them run as before.
 
 **Not ported.** The rest of the tree stays guest: the type physics
 `f1cd0`, `f1f80`, `f2360`, `f3010` (162 samples on Waterworks),
-`f4800`, `2056e0`; the contact gather `205be0`; `f6060`, `f62f0`,
-`f6670` (the contact sound and slip effects over the `1dceb0` iterator,
-`b8d30`, `11f470`, `189060`, `182800`, `168f40`); `d7b80` (the child
+`f4800`, `2056e0`. The contact gather `205be0` (`vehicle_gather`), the contact
+effects `f6060`, `f62f0` (`vehicle_effects`) and the contact sound `f6670`
+(`vehicle_contact_sound`, over the `1dceb0` iterator, `b8d30`, `11f470`,
+`189060`, `182800`, `168f40`) are typed kernels over the retail frames, each
+checked against the lifted body by a differential in `sim_vehicle`. Also guest:
+`d7b80` (the child
 damage apply, 530 instructions). `VEHICLE_UPDATE` stays an entry whose
 `replaces_guest` holds, but those callees are still guest code.
+
+### Vehicle contact effects
+
+`vehicle_effects::type3` (`f6060`) and `type4` (`f62f0`) place the contact
+effects through the marker lookup `b8d30`, the sweep `1697c0`, the face
+`1201a0`, the chain point `1763a0` and the spawn `175fa0`.
+`vehicle_contact_sound::contact_sound` (`f6670`) walks the contacts with the
+`1dceb0` iterator and starts the slip and impact sounds. Each runs over the
+retail frame in guest memory, with the guest callees as callouts.
+
+### Vehicle contact gather
+
+`vehicle_gather::gather` (`205be0`) collects the contact rows into the
+caller's buffer, through `ba1d0`, `1d0b20`, `1d0bb0`, `ba160`, `30bf0`,
+`b8d30`, `1cfac0` and `1cfb90`.
+
+### Biped impact
+
+`biped::impact::fall_impact` (`e4d90`) and `impact_effects` (`188180`) play
+the landing effect and sound at the marker position. The search over the
+tag's name table for the entry named `0x060005ba` is dead in retail (its
+result is overwritten before use) and is not run.
 
 ### Not verified for slice 10
 
@@ -500,10 +525,11 @@ block; the harness's lifted side steps on through it (`SPLITS`).
 
 **Not ported.** The movement and animation steps `e01d0`, `dc5c0`,
 `e24f0`, `e0ef0` (with `df380` below them;
-`e0dc0`, also below them, is a slice 7b body), the seat updates `e3380` and `e3700`, and `e4d90`
-(whose impact `188180` spawns effects through `1883e0`, `1765e0`, `188dd0`
-and `189400`). Each is a later
-lane's body; the segments keep every frame slot and register they read.
+`e0dc0`, also below them, is a slice 7b body) and the seat updates `e3380`
+and `e3700`. The fall impact `e4d90` and its effect spawner `188180` are
+`biped::impact`, a typed kernel over the retail frames (the spawns go
+through `1883e0`, `1765e0`, `188dd0` and `189400`). Each other body is a later
+lane's; the segments keep every frame slot and register they read.
 
 ### Not verified for slice 7a
 

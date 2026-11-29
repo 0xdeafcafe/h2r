@@ -15,6 +15,7 @@ use crate::{ObjectRecord, ObjectTable};
 
 pub mod actions;
 pub mod airborne;
+pub mod impact;
 pub mod jump;
 pub mod local_pose;
 pub mod look;

@@ -29,13 +29,17 @@ use sim_objects::vehicle::{
 use sim_objects::vehicle_leaves::{
     self, AttachHost, AttachInputs, ContactFlags, Ef870Inputs, ImpulseHost, VecRef,
 };
+use sim_objects::vehicle_contact_sound;
+use sim_objects::vehicle_effects;
 use sim_objects::vehicle_follow::{self, FollowHost};
+use sim_objects::vehicle_gather;
 use sim_objects::vehicle_steer;
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
 use sim_objects::{ObjectCore, ObjectRecord};
 use guest_layout::{Datum, Off};
 
 use crate::callouts::{Scratch, call};
+use crate::sim_damage_appliers::callees::Rt;
 
 /// The label of the entries.
 pub const LABEL: &str = "vehicle: typed";
@@ -87,15 +91,10 @@ const K_SPIN: u32 = 0x0045_e168;
 const K_SLIDE: u32 = 0x0045_e368;
 const NODE_MATRIX: u32 = 0x000b_a160;
 const MOVER_APPLY: u32 = 0x001c_fb90;
-const F6670: u32 = 0x000f_6670;
 const ROOT_VELOCITY: u32 = points::OBJECT_ROOT_VELOCITY.base;
-const GATHER: u32 = 0x0020_5be0;
 const F2360: u32 = 0x000f_2360;
 const F3010: u32 = 0x000f_3010;
 const F4800: u32 = 0x000f_4800;
-/// `f6010`'s two cases: the definition's type 3 and 4.
-const F6060: u32 = 0x000f_6060;
-const F62F0: u32 = 0x000f_62f0;
 const POW: u32 = 0x0037_2d48;
 const CHILD_APPLY: u32 = 0x000d_7b80;
 const BA7F0: u32 = 0x000b_a7f0;
@@ -113,17 +112,29 @@ pub const GUEST_CALLS: &[u32] = &[
     B1C4B00,
     NODE_MATRIX,
     MOVER_APPLY,
-    F6670,
+    vehicle_contact_sound::addr::ITERATOR,
+    vehicle_contact_sound::addr::SHAPE,
+    vehicle_contact_sound::addr::PROBE,
+    vehicle_contact_sound::addr::QUANTISE,
+    vehicle_contact_sound::addr::SOUND,
     ROOT_VELOCITY,
-    GATHER,
+    vehicle_gather::addr::ROW_PREPARE,
+    vehicle_gather::addr::ROW_VALUE,
+    vehicle_gather::addr::NORMALIZE,
+    vehicle_gather::addr::ROW_FINISH,
+    vehicle_gather::addr::ROW_PLACE,
     points::VEHICLE_TREAD_UPDATE.base,
     points::VEHICLE_WHEEL_UPDATE.base,
     F2360,
     F3010,
     F4800,
     points::VEHICLE_CONTACT_SOLVE.base,
-    F6060,
-    F62F0,
+    vehicle_effects::addr::MARKERS,
+    vehicle_effects::addr::SWEEP,
+    vehicle_effects::addr::CONE,
+    vehicle_effects::addr::FACE,
+    vehicle_effects::addr::CHAIN_POINT,
+    vehicle_effects::addr::SPAWN,
     POW,
     CHILD_APPLY,
     BA7F0,
@@ -435,7 +446,14 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn f6670(&mut self, body: &mut ObjectRecord, object: u32, flag: u32) {
-        self.on(body, "vehicle f6670", GuestCall::new(F6670).args([object, flag])).await;
+        // `f6670`: the kernel over guest memory
+        // (`sim_objects::vehicle_contact_sound`), the body flushed before
+        // and read again after; its guest callees go below the scratch.
+        self.flush(body);
+        let entry = self.scratch.base;
+        let mut rt = Rt::new(&self.cx, entry);
+        vehicle_contact_sound::contact_sound(&mut rt, entry, object, flag).await;
+        self.reload(body);
     }
 
     async fn ba3d0(&mut self, body: &mut ObjectRecord, object: u32) {
@@ -455,8 +473,15 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn gather(&mut self, body: &mut ObjectRecord, object: u32) -> bool {
-        let r = self.on(body, "contact gather 205be0", GuestCall::new(GATHER).args([self.s(CONTACTS), object])).await;
-        r.eax as u8 != 0
+        // `205be0`: the kernel over guest memory
+        // (`sim_objects::vehicle_gather`), the body flushed before and read
+        // again after; it fills the contact buffer.
+        self.flush(body);
+        let entry = self.scratch.base;
+        let mut rt = Rt::new(&self.cx, entry);
+        let al = vehicle_gather::gather(&mut rt, entry, self.s(CONTACTS), object).await;
+        self.reload(body);
+        al != 0
     }
 
     async fn physics(&mut self, body: &mut ObjectRecord, object: u32, kind: u16, cell: f32) {
@@ -479,14 +504,24 @@ impl VehicleHost for VehicleCalls {
     async fn f6010(&mut self, body: &mut ObjectRecord, object: u32) {
         // `f6010`: the definition's type picks the callee, which takes the
         // object on the stack alone (type 3 `f6060`, type 4 `f62f0`, any
-        // other nothing).
+        // other nothing). Both are kernels over guest memory
+        // (`sim_objects::vehicle_effects`): the body is flushed before and
+        // read again after, as for a guest call, and their guest callees
+        // go below the scratch frame.
         let d = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
-        let (target, what) = match self.u16_at(d + 0x1f0) as i16 {
-            3 => (F6060, "vehicle f6060"),
-            4 => (F62F0, "vehicle f62f0"),
-            _ => return,
-        };
-        self.on(body, what, GuestCall::new(target).args([object])).await;
+        let kind = self.u16_at(d + 0x1f0) as i16;
+        if kind != 3 && kind != 4 {
+            return;
+        }
+        self.flush(body);
+        let entry = self.scratch.base;
+        let mut rt = Rt::new(&self.cx, entry);
+        if kind == 3 {
+            vehicle_effects::type3(&mut rt, entry, object).await;
+        } else {
+            vehicle_effects::type4(&mut rt, entry, object).await;
+        }
+        self.reload(body);
     }
 
     async fn f6bd0(&mut self, body: &mut ObjectRecord, _object: u32) {
@@ -811,3 +846,9 @@ mod leaf_tests;
 mod body_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod effect_tests;
+#[cfg(test)]
+mod sound_tests;
+#[cfg(test)]
+mod gather_tests;
