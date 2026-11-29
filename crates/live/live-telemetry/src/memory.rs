@@ -5,9 +5,9 @@ use live_proto::game::{Player, TeamScore};
 use runtime::{Guest, GuestFault};
 
 use crate::event::{
-    ActorState, Animation, Appearance, CharacterContact, GameInfo, HitRecord, ItemState,
-    MachineState, Motion, ObjectState, PlacedObject, Placements, PlayerState, PlayerStats, Pose,
-    ProjectileState, Snapshot, Support, VehicleState, Weapon, World,
+    ActorState, Animation, Appearance, CharacterContact, DeviceState, GameInfo, HitRecord,
+    ItemState, MachineState, Motion, ObjectState, PlacedObject, Placements, PlayerState,
+    PlayerStats, Pose, ProjectileState, Snapshot, Support, VehicleState, Weapon, World,
 };
 use crate::layout;
 use guest_layout::DatumHandle;
@@ -752,6 +752,36 @@ fn machine_position(guest: &Guest, body: u32) -> ReadResult<Option<f64>> {
     Ok((0.0..=1.0).contains(&position).then_some(position))
 }
 
+/// The device update's state of the machine whose header flags are
+/// `flags` ([`DeviceState`]).
+fn device_state(guest: &Guest, flags: u8, body: u32) -> ReadResult<DeviceState> {
+    use guest_layout::object::header;
+    let channel = body + layout::DEVICE_POSITION_CHANNEL;
+    let animated = guest.u32(channel + layout::CHANNEL_GRAPH)? != u32::MAX
+        && (guest.u16(channel + layout::CHANNEL_ANIMATION + 2)? as i16) >= 0;
+    let body_flags = guest.u32(body + layout::BODY_FLAGS)?;
+    let nodes = guest.u16(body + layout::BODY_NODES_OFFSET)? as i16;
+    let node_forward = if nodes < 0 {
+        None
+    } else {
+        let at = body + nodes as u32 + 4;
+        Some([
+            f64::from(guest.f32(at)?),
+            f64::from(guest.f32(at + 4)?),
+            f64::from(guest.f32(at + 8)?),
+        ])
+    };
+    Ok(DeviceState {
+        active: flags & header::ACTIVE != 0,
+        awake: flags & header::AWAKE != 0,
+        power: f64::from(guest.f32(body + layout::DEVICE_POWER)?),
+        position: f64::from(guest.f32(body + layout::DEVICE_POSITION)?),
+        animated,
+        pose_dirty: body_flags & (1 << 30) != 0,
+        node_forward,
+    })
+}
+
 /// Every live AI-controlled biped: object type biped, an actor datum at
 /// `+0x12c`, no player at `+0x13c`, and not body-depleted.
 pub fn actors(guest: &Guest) -> ReadResult<Vec<ActorState>> {
@@ -910,6 +940,10 @@ fn scan(guest: &Guest, buffers: &mut ScanBuffers, out: &mut World) -> ReadResult
                     .ok()
                     .filter(|p| (*p as i16) >= 0);
                 let position = placement.and_then(|_| machine_position(guest, body).ok().flatten());
+                let flags = headers[(datum & 0xffff) as usize
+                    * layout::OBJECT_HEADER_SIZE as usize
+                    + layout::OBJECT_HEADER_FLAGS as usize];
+                let device = device_state(guest, flags, body).ok();
                 out.machines.push(MachineState {
                     datum,
                     definition,
@@ -918,6 +952,7 @@ fn scan(guest: &Guest, buffers: &mut ScanBuffers, out: &mut World) -> ReadResult
                     forward,
                     up,
                     position,
+                    device,
                 });
             }
             _ => {}
@@ -2319,6 +2354,41 @@ mod tests {
         assert_eq!(world.machines[3].position, None, "no graph");
         assert_eq!(world.machines[4].position, None, "no position animation");
         assert_eq!(world.machines[0].up, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_machine_reports_its_device_state() {
+        let mut guest = fixture::memory();
+        fixture::put_machine(&mut guest, 4, 7, 0.25);
+        fixture::put_machine(&mut guest, 5, 8, 0.5);
+        let header = fixture::OBJECT_DATA + 4 * layout::OBJECT_HEADER_SIZE;
+        guest
+            .set_u8(header + layout::OBJECT_HEADER_FLAGS, 0x03)
+            .unwrap();
+        let body = fixture::body(4);
+        guest.set_f32(body + layout::DEVICE_POWER, 0.75).unwrap();
+        guest.set_u32(body + layout::BODY_FLAGS, 1 << 30).unwrap();
+        // Node 0 at body + 0x200: scale at +0, forward at +4.
+        guest
+            .set_u16(body + layout::BODY_NODES_OFFSET, 0x200)
+            .unwrap();
+        for (i, v) in [0.0f32, 1.0, 0.0].into_iter().enumerate() {
+            guest.set_f32(body + 0x204 + 4 * i as u32, v).unwrap();
+        }
+        // Machine 5: asleep, no node matrices, no animation graph.
+        let other = fixture::body(5);
+        guest
+            .set_u16(other + layout::BODY_NODES_OFFSET, u16::MAX)
+            .unwrap();
+        guest.set_u32(other + 0x18c, u32::MAX).unwrap();
+        let world = world(&guest).unwrap();
+        let d = world.machines[0].device.unwrap();
+        assert!(d.active && d.awake && d.animated && d.pose_dirty);
+        assert_eq!((d.power, d.position), (0.75, 0.25));
+        assert_eq!(d.node_forward, Some([0.0, 1.0, 0.0]));
+        let d = world.machines[1].device.unwrap();
+        assert!(!d.active && !d.awake && !d.animated && !d.pose_dirty);
+        assert_eq!(d.node_forward, None);
     }
 
     #[test]

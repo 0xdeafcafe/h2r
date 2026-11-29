@@ -13,13 +13,28 @@ alone. The ledger moves only when the callees go too.
 
 ## players_before `0x14d3a0` (stack record, `ret 4`)
 
-| Part | Callees (guest) | Notes |
-|---|---|---|
-| machine-in-game pass | `0x14d2a0` (not with a client, `[0x4e6948]+0xc` = 4), event `0x2bbfa0` | skipped on a distributed client |
-| spawn pick | `0x15dd40` per candidate, `0x14f2e0`, `0x15ed60`, `0x14f0f0` | one random draw (`[0x4e7408]` LCG, `idiv` by the candidate count) per tick with candidates |
-| rules by mode (`[0x4e6948]+8` = 1 or 2) | `0x138820`, `0x1388a0`, `0x14cd80` | co-op respawn walk `0x14cdd0` runs every tick |
-| respawn timer | `cvtsi2ss`, `mulss`, `fistp` into `player+0x164` | x87 `fistp`, rounding from the control word |
-| per-player control walk (from `0x14d5d8`) | `0x14d040`, `0x14f6f0`, `0x1e6b00`, `0x14f820`, `0x1505f0` (a seat), `0x150790` (a seat), `0x162c50`, `0x2259f0`, `0x2259a0`, `0x162d00`, `0x0a9400` | the two seats already run in Rust; the rest are guest |
+The phase and most of its callees are Rust (`engine::players_before`,
+`players_before/leaves.rs`, `players_before/calls.rs`), read from
+`h2 disasm` and held to the lifted callees by
+`players_before_matches_lifted`.
+
+| Part | Callee | Runs as | Notes |
+|---|---|---|---|
+| machine-in-game pass | `14d2a0` (`686e0`, `6ad40`, `69470`, `b58c0`) | Rust | skipped on a client (`[0x4e6948]+0xc` = 4); the engine virtual `+0x18` stays a call |
+| spawn pick | `15dd40` | Rust seat (`sim_seats::respawn`), called | one `[0x4e7408]` LCG draw (`* 0x19660d + 0x3c6ef35f`, `(s >> 16) % n`) per pick with more than one candidate |
+| | `14f2e0` | lifted, called | `PLAYER_SPAWN`, hooked by co-op |
+| | `15ed60` | lifted | calls `19f240`, `15d770`, `15d920`, `b58c0` |
+| | `14f0f0` | lifted | calls `3314b0`, `14f040`, `14ef00`, `11bed0`, `3f500` |
+| rules by mode (`[0x4e6948]+8` = 1 or 2) | `138820`, `1388a0`, `14cd80` | Rust | `14cd80`'s `fistp` under the tick's control word (`TICK_CONTROL`, nearest) |
+| co-op respawn walk | `14cdd0` (`16bc00`, `6b380`, `badc0`, `e4050`) | Rust | every tick; `cc170`, `1ca670`, `14f2e0`, `14e970` stay calls |
+| respawn timer | in the phase | Rust | `cvtsi2ss`, `mulss`, `fistp` into `player+0x164` |
+| entry check and copy | `14d0a0`, `14d040`, `14f6f0` | Rust | |
+| per-user history | `1e6b00` (`1e8ce0`) | Rust | |
+| display test | `163b60` | lifted | `163610`, `213f10` and a jump table |
+| record replies | `14f820` | lifted | about 700 instructions over 20 callees |
+| seats | `1505f0`, `150790` | Rust seats, called | |
+| spectate and marks | `162c50` (`16bae0`), `2259f0`, `2259a0` (`3314b0`) | Rust | |
+| | `a9400`, `162d00` | Rust | the message `b5a70`; the `0x26` event built on the frame, posted by `a7c50` and `19eb30`, then `5f6f0`, `5ade0` |
 
 ## players_after `0x14d8b0` (no argument, `EBX` unused)
 

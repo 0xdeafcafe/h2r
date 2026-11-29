@@ -73,6 +73,10 @@ impl PartRange {
 
 struct ModelCoverage {
     display_parts: HashMap<u16, Vec<(u8, u32)>>,
+    /// Whether each drawn part (section, part) is a triangle list; a
+    /// strip otherwise. one_frame's layer items take their topology from
+    /// it (`native_objects_glue/frame.rs`).
+    triangle_lists: HashMap<(u16, u8), bool>,
     node_maps: Vec<Vec<u8>>,
     nodes: usize,
     assets: Arc<palette::GpuAssets>,
@@ -1141,11 +1145,64 @@ pub fn install() {
     let gpu = crate::native_world_glue::upload_device();
     let state = Arc::new(Mutex::new(None));
     *LAYER_SOURCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&state));
-    render_bridge::native_objects::set_host(Arc::new(Glue {
+    let glue = Arc::new(Glue {
         gpu,
         state,
         refreshing: Arc::default(),
-    }));
+    });
+    render_bridge::native_objects::set_host(Arc::clone(&glue) as Arc<dyn Host>);
+    render_bridge::map_load::register(glue);
+}
+
+/// The map's object and sky models are part of the map load
+/// (`render_bridge::map_load`): the load starts at the poll ([`Glue::load`])
+/// and is in once the worker publishes; the frame clock's tick at the load's
+/// end makes it resident for the first game frame.
+impl render_bridge::map_load::Set for Glue {
+    fn name(&self) -> &'static str {
+        "objects"
+    }
+
+    fn poll(&self, mem: &dyn GuestMemory) -> render_bridge::map_load::Poll {
+        use render_bridge::map_load::Poll;
+        if self.load(mem).is_some() {
+            return Poll::Resident;
+        }
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // No load of this map: its name does not read.
+        let Some(s) = state
+            .as_ref()
+            .filter(|s| s.generation == native_map_work::generation())
+        else {
+            return Poll::Idle;
+        };
+        load_poll(
+            s.published.is_some(),
+            Arc::strong_count(&s.job) == 1,
+            native_map_work::Stage::Objects.standing_down(),
+            &s.name,
+        )
+    }
+}
+
+/// Where the objects' load is: published, or ended with nothing for a map
+/// with no object or sky models (the stage stands down), or running. A
+/// loader that ended without either never publishes, so it stops by name.
+fn load_poll(
+    published: bool,
+    ended: bool,
+    standing_down: bool,
+    map: &str,
+) -> render_bridge::map_load::Poll {
+    use render_bridge::map_load::Poll;
+    match (published, ended) {
+        (true, _) => Poll::Resident,
+        (false, true) if standing_down => Poll::Idle,
+        (false, true) => {
+            panic!("map load: object loader for {map} finished without resident models")
+        }
+        (false, false) => Poll::Loading,
+    }
 }
 
 /// The objects host's map state, which the world layers' object items
@@ -1737,8 +1794,15 @@ fn load_model(o: &mut Opened, mode: TagId) -> Result<(CpuModel, ModelCoverage, R
             display_parts.insert(section, keys);
         }
     }
+    let triangle_lists = geo.sections.iter().enumerate().flat_map(|(section, s)| {
+        s.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()).filter_map(move |(part, p)| {
+            Some(((u16::try_from(section).ok()?, u8::try_from(part).ok()?), p.is_triangle_list()))
+        })
+    }).collect();
     let node_maps = geo.sections.iter().map(|section| section.node_map.clone()).collect();
-    let cover = ModelCoverage { display_parts, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges };
+    let cover = ModelCoverage {
+        display_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges,
+    };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten() };
     Ok((cpu, cover, geo))
 }
@@ -2146,6 +2210,24 @@ pub(crate) fn accumulation_target(mem: &dyn GuestMemory) -> Option<native_render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The map load waits for the object loader to publish; a map with no
+    /// object or sky model is not waited for; a loader that ended without
+    /// either stops the load by name.
+    #[test]
+    fn the_map_load_waits_for_the_object_models() {
+        use render_bridge::map_load::Poll;
+        assert_eq!(load_poll(true, true, false, "zanzibar"), Poll::Resident);
+        assert_eq!(load_poll(true, false, false, "zanzibar"), Poll::Resident);
+        assert_eq!(load_poll(false, false, false, "zanzibar"), Poll::Loading);
+        assert_eq!(load_poll(false, true, true, "zanzibar"), Poll::Idle);
+        let ended = std::panic::catch_unwind(|| load_poll(false, true, false, "zanzibar"));
+        let why = ended.expect_err("a loader that ended with nothing stops the load");
+        assert!(
+            why.downcast_ref::<String>()
+                .is_some_and(|w| w.contains("object loader for zanzibar"))
+        );
+    }
 
     /// Every `Swap` ticks the frame clock, so it is never behind the
     /// `Swap` count; a clock left at 0 while frames swap (as when the D3D

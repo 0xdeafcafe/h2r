@@ -1475,6 +1475,17 @@ impl LitObjects {
         self.models.contains_key(&index)
     }
 
+    /// How many passes `part` of `section` in model `index` draws in
+    /// world layer `layer` ([`OBJECT_LAYERS`]) at shader level `level`
+    /// with `shader`: one layer item each (`frame_scene::LayerItem::pass`).
+    /// `None` when the model holds none, which [`Self::plan_layer_item`]
+    /// names.
+    pub fn layer_pass_count(&self, index: u32, layer: u8, level: u8, section: u16, part: u8, shader: u32) -> Option<usize> {
+        let m = self.models.get(&index)?;
+        let at = *m.layer_index.get(&(layer, level, section, part, shader))?;
+        m.layers.get(at).map(|p| p.passes.len())
+    }
+
     /// Whether the uploaded model owns the exact geometry and material
     /// the accepted item requires. Dynamic targets and pipelines are
     /// validated separately when recording this draw.

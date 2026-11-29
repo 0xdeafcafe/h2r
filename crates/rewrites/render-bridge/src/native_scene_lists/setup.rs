@@ -344,6 +344,64 @@ pub struct DisplaySection {
     pub section: u16,
     pub implementation: usize,
     pub rows: Vec<frame_scene::Row>,
+    /// The record's parts and the layers each draws in, in part order,
+    /// for [`frame_models`] ([`record_parts`]); empty for
+    /// [`display_model`].
+    pub parts: Vec<DisplayPart>,
+}
+
+/// One part of a [`DisplaySection`], as the main view's item build
+/// `0x00041040` makes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DisplayPart {
+    pub part: u8,
+    /// The shader it draws: the record's override, else its material's.
+    pub shader: u32,
+    /// The shader's level of detail its layers are of (`0x0001bf50`).
+    pub level: u8,
+    /// The level's layers: bit `n` draws in world layer `n`, bit 15 in
+    /// the sorted list (slot 9).
+    pub layers: u32,
+    /// With bit 15, the sorted entry's key.
+    pub sorted: Option<engine::render::light_gather::first_person_items::SortedKey>,
+}
+
+/// The overlay's record table a [`record_parts`] pass hands the record
+/// loop: `0x004c8740` holds 32 indices.
+const RECORD_TABLE: u32 = 32;
+
+/// Each of the overlay's `count` records' parts, by record. The main
+/// view's record walk `0x00044ac0` gives each record's parts to
+/// `0x000449e0`, `0x00045ce0`, `0x000460d0` and `0x00041040` (kind 0, the
+/// group 31, the and-mask -1, the or-mask 0; `0x00044bb0`..`0x00044c5c`),
+/// the same calls as the first person's record loop
+/// (`first_person_items::records`, `0x0003fe60`..`0x0003ff93`), which is
+/// handed the records [`RECORD_TABLE`] at a time with an empty sorted
+/// list. A part that loop skips (kind 0 or 5, no shader, no visible
+/// subpart, the bit-21 skip) draws nothing, as in the game.
+fn record_parts(m: &mut Staged<'_>, count: u32) -> Result<Vec<Vec<DisplayPart>>> {
+    use engine::render::light_gather::first_person_items as items;
+    let mut out = vec![Vec::new(); count as usize];
+    for first in (0..count).step_by(RECORD_TABLE as usize) {
+        let n = (count - first).min(RECORD_TABLE);
+        m.set_u32(items::RECORD_COUNT, n)?;
+        m.set_u32(items::SORTED_COUNT, 0)?;
+        for i in 0..n {
+            m.set_u16(items::RECORDS + 2 * i, (first + i) as u16)?;
+        }
+        let made = items::records(&*m, 0).map_err(|_| Refusal::PartItems)?;
+        for p in made.made {
+            let parts = out.get_mut(usize::from(p.record)).ok_or(Refusal::Layout)?;
+            parts.push(DisplayPart {
+                part: u8::try_from(p.part).map_err(|_| Refusal::Layout)?,
+                shader: p.shader,
+                level: u8::try_from(p.level).map_err(|_| Refusal::Layout)?,
+                layers: p.layers,
+                sorted: p.key,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// Section node remaps from the native renderer's mounted models, so no
@@ -438,6 +496,8 @@ fn model_records(
         walk.emit(&mut overlay, &prepared, state, true)?;
     }
     let count = overlay.u32(records::COUNT)?;
+    // one_frame draws each part in the layers its item names.
+    let mut parts = if attachments { record_parts(&mut overlay, count)? } else { Vec::new() };
     let read = crate::native_world::Mem(&mut overlay);
     use scene_extract::layout::object_lighting::LightingRead;
     use native_render::{camera::GuestRead, object_nodes, objects, skip};
@@ -474,6 +534,7 @@ fn model_records(
             implementation: object_nodes::record_implementation(word),
             rows: object_nodes::node_rows(&read, addr)
                 .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: addr }))?,
+            parts: parts.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
         });
     }
     Ok(models)
@@ -798,6 +859,35 @@ mod setup_tests {
             .put_u32(MODEL + 0x48, 1)
             .put_u32(MODEL + 0x4c, 0x17700);
 
+        // One part in the sections' shared geometry (`0x000449e0`), of
+        // material 0 (`0x00045ce0`), whose shader (class 5, one level of
+        // layer 3) the part items read (`0x00041040`, `Lod::read`). The
+        // item build's tables sit in pages the walk reads: the sorted
+        // list's entries, the screen scale, the view's position and
+        // forward vector.
+        let (shader, template) = (0x4141_0004, 0x4141_0005);
+        for (datum, addr) in [(shader, 0x18800), (template, 0x18a00)] {
+            let entry = TAG_TABLE + (datum & 0xffff) * 16;
+            mem.put_u32(entry + 4, datum).put_u32(entry + 8, addr);
+        }
+        mem.map(0x004b_6000, 0x1000)
+            .map(0x0046_7000, 0x1000)
+            .map(0x0048_5000, 0x1000)
+            .put_u32(0x18500, 1)
+            .put_u32(0x18504, 0x18600)
+            .put_u16(0x18600, 1)
+            .put_u16(0x18600 + 4, 0)
+            .put_f32(0x18600 + 0x2c, 1.0)
+            .put_u32(MODEL + 0x64, 0x17800)
+            .put_u32(0x17800 + 0xc, shader)
+            .put_u16(0x18800 + 0x3c, 5)
+            .put_u32(0x18800 + 0x24, 0x18900)
+            .put_u32(0x18900, template)
+            .put_u32(0x18a00 + 0x5c, 0x18b00)
+            .put_u32(0x18b00, 1)
+            .put_u32(0x18b04, 0x18c00)
+            .put_u32(0x18c00 + 2, 1 << 3);
+
         let identity = [
             1.0f32, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
         ];
@@ -910,6 +1000,15 @@ mod setup_tests {
         let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap();
         let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
         assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
+        for (_, _, sections) in &frames {
+            let parts: Vec<_> = sections.iter().flat_map(|s| s.parts.iter()).collect();
+            assert_eq!(parts.len(), 1);
+            let part = parts[0];
+            assert_eq!(
+                (part.part, part.shader, part.level, part.layers),
+                (0, 0x4141_0004, 0, 1 << 3)
+            );
+        }
         m.put_u8(OBJECT_SLOTS + 2, 0x10);
         assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap().is_empty());
         m.put_u8(OBJECT_SLOTS + 2, 0).put_u32(DEFINITION + 0x38, NONE);
