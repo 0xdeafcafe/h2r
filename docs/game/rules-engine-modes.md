@@ -120,15 +120,22 @@ tuning and tables (`firefight::script::load` builds it from a validated
 
 The `ff_*` entries are queued calls (`firefight.director`); the host
 turns each into a host-log `Command` and applies it on every machine
-(firefight.md, "The host runtime"). Today `firefight::ScriptDirector`
-runs the script's VM for the Firefight feature, over the tick's
-`Observed`; the rules runtime (`rules::runtime`) does not run it
-([rules-engine-host.md](rules-engine-host.md)).
+(firefight.md, "The host runtime"). The rules runtime runs the script:
+`Runtime::start_firefight` builds the VM from `firefight::script::load`,
+and `FirefightHost` (`crates/extensions/game/src/rules/firefight.rs`)
+steps it each tick over a `GameState` read from the game (players, squad
+slots, zones, kills, ship and pods). Each `ff_*` call becomes a host-log
+`Command`; a call with none panics by name. The host log, the HUD and the
+agent API read the director's state, its pools and its counts from
+`FirefightHost` (`state`, `reserve`, `cap`, `live_actors`, `set_lives`,
+`set_team_pool`) ([rules-engine-host.md](rules-engine-host.md)).
 
 The scenarios are in `crates/formats/rules/tests/firefight.rs` (invented
 data, the script on a fake game: wave order, scoring, ships, shared and
 per-player lives, and a lost match) and
-`crates/formats/firefight/tests` (the director over real definitions).
+`crates/extensions/game/src/rules/firefight/tests` (the director over real
+definitions: they need a `Def` and the host's command mapping, which the
+`rules` crate does not have).
 
 ## Phases: attack and defend
 

@@ -16,8 +16,8 @@ falling back to and regrouping on their home base and rearming between
 waves (FF16, `crates/live/bots/src/firefight.rs`) are implemented, tests only. "Guest boundary" lists the runs that
 settle what the disassembly leaves open. Retail play and the network probes await verification.
 Code: `crates/formats/firefight` defines and validates wave sets, loads
-their data into `content/modes/rules/firefight.rules` (`src/script.rs`,
-run by `ScriptDirector`) and holds the kill-point math its tests check against
+their data into `content/modes/rules/firefight.rules` (`src/script.rs`;
+the rules runtime runs it, `FirefightHost`) and holds the kill-point math its tests check against
 (`src/scoring.rs`) and the director's interface types (`src/director.rs`).
 `crates/tools/firefight-kit` builds the map kit. The offline command lives
 in `crates/apps/h2-tools/src/firefight_cmd.rs`. The host runtime is
@@ -290,15 +290,17 @@ index. See [Live](#live) for hopper records.
 
 ### The director
 
-`firefight::ScriptDirector` (`crates/formats/firefight/src/script.rs`)
-loads the director script with the definition and runs it on the rules VM. It
-is a state machine with no I/O:
+`FirefightHost` (`crates/extensions/game/src/rules/firefight.rs`) runs the
+director script on the rules VM; `firefight::script::load`
+(`crates/formats/firefight/src/script.rs`) builds the script with the
+definition as its data. The Firefight feature starts it through
+`rules::runtime::Runtime::start_firefight`. It is a state machine with no I/O:
 
 ```rust
-pub fn new(def: Def, settings: Settings) -> Result<ScriptDirector, ScriptRefusal>;
+pub fn start(def: Def, settings: Settings) -> Result<FirefightHost, ScriptRefusal>;
                                        // Settings { seed, difficulty, skulls }
-pub fn step(&mut self, tick: u32, seen: &Observed) -> Vec<Command>;
-pub struct Observed { players: Vec<PlayerSeen { slot, alive, team }>,
+pub fn step(&mut self, tick: u32, seen: &GameState) -> Vec<Command>;
+pub struct GameState { players: Vec<PlayerSeen { slot, alive, team }>,
                       actors_alive_by_squad: [u16; 16],
                       zones: Vec<ZoneSeen { seen, distance, team_distance: [u32; 2] }>,
                       kills: Vec<Kill { class, killer, assist }>,
@@ -314,13 +316,13 @@ pub enum Command { PlaceSquad { slot, class, count, zone, weapon_tier },
 pub enum Outcome { Won, Lost, TeamWon { team }, Draw }
 ```
 
-- `ScriptDirector::new` refuses a definition that is not structurally
+- `FirefightHost::start` refuses a definition that is not structurally
   valid, and one whose script does not build or verify. The VM's generator
   (SplitMix64) starts from the match seed XORed with the first eight bytes
   of `Def::id`. The director reads no clock, uses no floating point and
   iterates only ordered collections, so the same
-  definition, settings and observed sequence give the same commands.
-- The host fills `Observed` after each game tick. `kills` are the tick's
+  definition, settings and game sequence give the same commands.
+- The host reads the game into `GameState` after each game tick. `kills` are the tick's
   `SimEvent::ActorKilled` events ([ai-networking.md](ai-networking.md),
   slice AN6) with the character mapped to its kit class, the credited
   player as `killer`, and the second player who damaged the actor in its
@@ -366,7 +368,7 @@ pub enum Outcome { Won, Lost, TeamWon { team }, Draw }
   players' side and holds that base. It is refused, and the squad stays
   as placed, when the kit has no base or no hold order for that team, or
   no player is on it. The director counts allies apart:
-  `ScriptDirector::live_actors` is enemies only (the last wave's clear
+  `FirefightHost::live_actors` is enemies only (the last wave's clear
   reads it) and `live_allies` is the allies, shown as `live_allies` in
   `firefight.state`. A Clanker drops the actors on its own player team
   from what it sees, so it never targets an ally (docs/game/bots.md,
@@ -389,8 +391,8 @@ pub enum Outcome { Won, Lost, TeamWon { team }, Draw }
 - Its state (`director::State`: phase, round, wave, the reserve's next
   squad, slots with each squad's target, each team's pool and score,
   players with their team, active skulls, generator) is the mode blob
-  the actor channel sends as `State`. `ScriptDirector::state` reads it
-  back from the script's variables, and `ScriptDirector::resume` continues
+  the actor channel sends as `State`. `FirefightHost::state` reads it
+  back from the script's variables, and `FirefightHost::resume` continues
   from the VM state (`RulesExt`).
 
 #### Two teams
@@ -456,15 +458,15 @@ scenarios ([rules-engine.md](rules-engine.md#firefight-ai-and-bounces)).
 - Kill points are formed exactly: the class points, the difficulty
   multiplier and nine skull multipliers (1,000 for a skull that is off)
   are multiplied in base-1,000 limbs and divided by 1,000^10 once.
-- `ScriptDirector::step` is the host side. It begins the VM's tick, fires
+- `FirefightHost::step` is the host side. It begins the VM's tick, fires
   `on init` once, `on join` for each player present for the first time,
   `on actor_kill` and `on actor_assist` for each kill, then the per-tick
   group, and flushes the queue. Every director command is a queued call
   (`place_squad_at`, `hunt`, `erase_squad` and the `ff_*` entries), so
   the log keeps the director's order. Zones are the objects labelled
   `ff_drop`, with placement id equal to the kit zone index.
-- `ScriptDirector::state` reads `director::State` back from the script's
-  variables and the VM generator. `ScriptDirector::resume` continues
+- `FirefightHost::state` reads `director::State` back from the script's
+  variables and the VM generator. `FirefightHost::resume` continues
   from `RulesExt`.
 
 - Sets run in the script: the global `set_index`, `end_wave` starting the
@@ -498,7 +500,7 @@ scenarios ([rules-engine.md](rules-engine.md#firefight-ai-and-bounces)).
   `ff_ally(s, team)` (an ally squad's team, after its `place_squad_at`),
   `ff_team_lives(team, n)`, `ff_player_score(p, n)` and
   `ff_team_finish(winner)` (`none` a draw) stand for the two-team parts
-  of `Observed` and `Command`. The blob's header has `teams` 1 or 2.
+  of `GameState` and `Command`. The blob's header has `teams` 1 or 2.
 
 The director's tests (`crates/formats/firefight/tests`) drive the script
 over their scenarios, and every match the fake world plays is replayed
@@ -632,7 +634,7 @@ A snapshot is refused while a match runs.
    slot's team, and a slot's `Hunt` goes to that team's base order
    (`SquadOp::Hunt { slot, base }`, the kit's `ff_hunt_NN`). The engine
    keeps no pool, one team's or two, so `Lives` and `TeamLives` set the
-   director's (`ScriptDirector::set_lives`, `ScriptDirector::set_team_pool`;
+   director's (`FirefightHost::set_lives`, `FirefightHost::set_team_pool`;
    the director's own set the count it holds, an operator's changes it), and
    the director spends a team's respawns from its pool and holds them at
    0, through the same `Respawn` entry as one team; the HUD reads the
@@ -653,7 +655,7 @@ A snapshot is refused while a match runs.
    cleared: the engine placed none of its 1 squad (...); the director is
    stopped"). The match has no result. One placement the engine takes is
    enough for the wave to be fought.
-5. **After each game tick** (`Host::post_tick`, the host only), `Observed`
+5. **After each game tick** (`Host::post_tick`, the host only), `GameState`
    is built from the game: each player's roster slot, game team and
    whether it is alive, live actors by kit squad slot, each zone's
    visibility and its distance in hundredths of a world unit from the
@@ -1009,7 +1011,7 @@ exactly one vehicle of that placement is in the world
 The director (`content/modes/rules/firefight.rules`) holds the ship's state
 in three globals, `ship_state` (parked, inbound, unloading, outbound),
 `ship_tick` and `ship_zone`. Each tick the host tells it whether the ship
-of each kind is in the world (`Observed::ship.kinds[k].ready`, read
+of each kind is in the world (`GameState::ship.kinds[k].ready`, read
 `ship_ready(kind)`), which zones have a path for it (`zone_path(zone, kind)`),
 and by which kind each class arrives (`squad_ship(class)`: 0 Phantom, 1
 Pelican, -1 none; the class's faction, `ShipSeen::class_ships`). `ship_kind`
@@ -1322,7 +1324,7 @@ through a fresh script for the same commands.
   last round is followed by its bonus round, then the next set's first
   round, with the same bonus.
 - **Sets and the bonus round on the host.** The host runs the definition's
-  rules script (`ScriptDirector`) and applies what it logs
+  rules script (`FirefightHost`) and applies what it logs
   (`Host::apply`). `Set { index }` and `Round`, `Wave` change nothing in the
   engine: the mode blob carries them to the HUD. The round skulls a new
   set switches off arrive as `Skull { on: false }`, which the guest game
@@ -1796,7 +1798,7 @@ boundary. Every address below is **E** unless the row says otherwise.
 | Entry | Points | Body | State | Evidence |
 |---|---|---|---|---|
 | AI on | `AI_GLOBALS` `+0` | `switch_ai_on` | built | the script switch 278 stores its boolean there (`0x2a4d31`, [ai-control.md](../halo1/ai-control.md)) |
-| Place a squad with a count | `AI_SQUAD_PLACE` (`0x201520`), behind `HS_AI_PLACE_COUNTED` (291) | `place_squad` | traced; run R1 | Evaluator 291 resolves its two arguments, keeps the `ai` value only for a plain squad (top two bits clear, `0x2a5045`), and calls `0x201520` with the count in EAX and four stack words: the squad index, start -1, 0 and 1 (`0x2a5052`); it then stores the `ai` value at AI globals `+0x364`. The one-argument overload (290) reaches the same routine through `0x273480` with the count -1, which takes the squad's normal or legendary count by difficulty (`0x2015c5`). The routine returns at once while AI globals `+1` is clear (`0x20152e`), which retail leaves clear on every multiplayer map (`ai_initialize_for_new_map`, `0x1c79e5`); the `firefight` feature's gate hook initialises a kit map's AI ("The host runtime"). Start -1 lets `AI_CHOOSE_SQUAD_START` pick each actor's start, and the pool of starts refills when it runs out (`0x203ac5`), so a count over the squad's starts reuses them. The third word, when set, skips the given start's availability check and its emitter's deferred placement action. The fourth goes to `AI_SPAWN_AT_SQUAD_START` as its flags. The later seat attempt chooses a vehicle by palette. `place_squad` counts the squad's AI units (`sim_state::visit_ai_units`, by scenario squad index, with or without a replication entity, since a local game publishes none) before and after the call and refuses a placement that added none, naming the slot, the class row and the zone; the runtime's `read_actors` counts the same way for `Observed`, and `Host::post_tick` reports a placement whose slot shows no actor 90 ticks later (`placements_unseen`). [Retail trace](notes/2026-11-24-vehicle-actions.md). |
+| Place a squad with a count | `AI_SQUAD_PLACE` (`0x201520`), behind `HS_AI_PLACE_COUNTED` (291) | `place_squad` | traced; run R1 | Evaluator 291 resolves its two arguments, keeps the `ai` value only for a plain squad (top two bits clear, `0x2a5045`), and calls `0x201520` with the count in EAX and four stack words: the squad index, start -1, 0 and 1 (`0x2a5052`); it then stores the `ai` value at AI globals `+0x364`. The one-argument overload (290) reaches the same routine through `0x273480` with the count -1, which takes the squad's normal or legendary count by difficulty (`0x2015c5`). The routine returns at once while AI globals `+1` is clear (`0x20152e`), which retail leaves clear on every multiplayer map (`ai_initialize_for_new_map`, `0x1c79e5`); the `firefight` feature's gate hook initialises a kit map's AI ("The host runtime"). Start -1 lets `AI_CHOOSE_SQUAD_START` pick each actor's start, and the pool of starts refills when it runs out (`0x203ac5`), so a count over the squad's starts reuses them. The third word, when set, skips the given start's availability check and its emitter's deferred placement action. The fourth goes to `AI_SPAWN_AT_SQUAD_START` as its flags. The later seat attempt chooses a vehicle by palette. `place_squad` counts the squad's AI units (`sim_state::visit_ai_units`, by scenario squad index, with or without a replication entity, since a local game publishes none) before and after the call and refuses a placement that added none, naming the slot, the class row and the zone; the runtime's `read_actors` counts the same way for `GameState`, and `Host::post_tick` reports a placement whose slot shows no actor 90 ticks later (`placements_unseen`). [Retail trace](notes/2026-11-24-vehicle-actions.md). |
 | ... its character and zone | scenario squad `+0x36` and `+0x38`, its starts' positions | `place_squad` | traced | Nothing chooses them at the call. `AI_SPAWN_AT_SQUAD_START` reads, for each actor, the start's character (`+0x20`) or else the squad's (`+0x36`), as an index into the character palette (scenario `+0x178`, `0x2037cc`); a squad with neither places nobody. The squad's areas while it has no order come from its zone `+0x38` (`0x204f93`), and its actors appear at its starts' positions. So `place_squad` writes the palette index, the zone, and the zone's firing positions into the slot squad's starts, then places: tag memory every applying machine writes the same way. The weapon tier is not applied, since the stage-one kit authors one weapon |
 | Actors' team | `AI_SET_TEAM` (`0x275b60`), behind `HS_AI_SET_TEAM` (322) | `place_squad`, after the placement | traced | The evaluator passes the `ai` value in EAX and the team in BX (`0x2a587a`). The routine accepts a squad or a group, writes the runtime squad's team byte (`+0x76`, `0x275bf4`), then each actor's team (`+0x24`, which `world.ai` reports) and its unit's (`+0x138`, `0x275c99`). Placement copies a nonzero squad team byte onto each new unit (`0x20187a`), but team 0 reads as unset there, so the body sets the team after every placement |
 | Hunt | `AI_SET_ORDERS` (`0x275cb0`), behind `HS_AI_SET_ORDERS` (333) | `hunt` | built | The evaluator passes the `ai` value in EAX and the order index in CX (`0x2a5c39`). The routine ignores an index outside the scenario's order block (`+0x240`, `0x275ce6`) and hands a squad to `0x202e90`, a group to `0x203120`. There is no built-in hunt: it is an order the kit authors, which `hunt` finds by its name `ff_hunt`. The kit writes it as order 0 of an empty block (`ai::hunt_order`): no style, script or follow target, and every area of every drop zone as its primary area set, so a squad sent to it engages from across the arena. A base map that already has orders is refused, since the kit does not merge into another block's child arrays. A kit with no zone areas is refused with the Hunt order named |
@@ -1871,7 +1873,7 @@ are slices of [ai-networking.md](ai-networking.md); P numbers its probes.
 | **FF1** | `firefight`: `Def`, canonical form and hash, `validate`, the built-in definitions and the map-specific sets | S | nothing | `crates/formats/firefight/src/{def,validate,builtin}.rs` | `golden_hash_for_the_builtin_defs`, `a_wave_over_the_cap_is_refused`, `an_unknown_class_is_refused`, `canonical_form_is_stable_under_key_order`, `each_map_set_validates_compiles_and_round_trips`, `the_menu_offers_the_maps_sets_first_then_the_built_ins`, `a_store_value_resolves_per_map_and_falls_back_to_the_built_ins` | every validator rule has a refusing case; built-ins and map sets validate |
 | **FF2** | The director: states, the reserve and cap, zone choice, lives, scoring, commands | M | FF1, AN1 | `crates/formats/firefight/src/{director,scoring}.rs` | `a_scripted_match_issues_the_golden_command_list`, `live_actors_never_exceed_the_cap`, `no_zone_in_sight_is_chosen_while_another_exists`, `same_seed_same_commands`, `the_pool_at_zero_holds_respawns_until_the_wave_ends`, `everyone_dead_and_no_lives_finishes_lost`, `a_replay_of_the_observed_sequence_issues_the_same_commands`, `a_resumed_mode_blob_issues_the_same_commands` | 1,000 seeded matches against a scripted `Observed` never break the cap and always end |
 | **FF3** | The kit, stage 1: sectors, drop zones, zones and firing positions, squad slots, authored Elite characters, the package and its id; the `firefight-probe` test map recipe (one squad of two) | L | nothing | `crates/tools/firefight-kit/`, `crates/apps/cli/` (`h2 firefight kit`), the test-map recipe list ([test-maps.md](test-maps.md)) | `two_builds_of_one_map_are_byte_equal`, `squad_blocks_read_back_through_h1campaign`, `every_drop_zone_has_a_path_to_the_middle`, `a_map_without_headroom_is_refused_with_the_cost`, `only_the_arenas_walkable_area_keeps_sectors`, `a_live_index_tail_moves_only_the_group_table`, `the_probe_recipe_places_one_squad`, `the_kit_authors_one_named_hunt_order_over_every_area`, `hunt_spans_every_zone_and_refuses_an_arena_without_areas` | on invented maps the kit's blocks read back; the coordinator's build on a retail map and probe P2 go in notes |
-| **FF4** | The host runtime over the `Game` interface: the AI switch, team setup, `Observed`, applying commands; then the squad, score and game-end entries behind it ("Guest boundary" gives each one's state); the `Game` over the guest bodies and the `firefight` feature at the tick boundary | M | FF2, FF3, AN6, P2 | `crates/extensions/game/src/firefight/{host,guest,runtime,feature}.rs`, `crates/extensions/game/src/actor_net/squads.rs`, `points.rs`, `crates/apps/boot/src/registration.rs` | `place_calls_the_squad_entry_with_class_and_count`, `a_client_applies_no_command`, `score_credits_the_killer`, `entries_apply_at_their_tick_in_seq_order`, `a_map_without_the_kit_refuses_the_mode`, `a_scripted_match_makes_the_expected_engine_calls_in_order`, `a_map_without_the_kit_is_refused_with_its_reason`, `an_operator_command_is_the_engine_call_before_the_next_tick`, `a_kit_map_starts_the_host_switches_ai_on_and_looks_at_each_zone`, `the_plan_builds_with_every_hook_switch_on` | over a fake game, a scripted match produces the expected engine calls in order; over invented guest memory, the runtime makes them through the guest bodies before the tick; boot's plan builds with the feature on |
+| **FF4** | The host runtime over the `Game` interface: the AI switch, team setup, `GameState`, applying commands; then the squad, score and game-end entries behind it ("Guest boundary" gives each one's state); the `Game` over the guest bodies and the `firefight` feature at the tick boundary | M | FF2, FF3, AN6, P2 | `crates/extensions/game/src/firefight/{host,guest,runtime,feature}.rs`, `crates/extensions/game/src/actor_net/squads.rs`, `points.rs`, `crates/apps/boot/src/registration.rs` | `place_calls_the_squad_entry_with_class_and_count`, `a_client_applies_no_command`, `score_credits_the_killer`, `entries_apply_at_their_tick_in_seq_order`, `a_map_without_the_kit_refuses_the_mode`, `a_scripted_match_makes_the_expected_engine_calls_in_order`, `a_map_without_the_kit_is_refused_with_its_reason`, `an_operator_command_is_the_engine_call_before_the_next_tick`, `a_kit_map_starts_the_host_switches_ai_on_and_looks_at_each_zone`, `the_plan_builds_with_every_hook_switch_on` | over a fake game, a scripted match produces the expected engine calls in order; over invented guest memory, the runtime makes them through the guest bodies before the tick; boot's plan builds with the feature on |
 | **FF5** | Agent API: `firefight.state`, `firefight.command`, `firefight.kit`; `lives` and `score` on `sim.view`'s `player` root | S | FF4 | `crates/extensions/agent/src/firefight.rs`, `crates/extensions/agent-proto/src/firefight.rs`, `crates/extensions/agent/src/sim/state.rs`, [agent-api.md](../runtime/agent-api-modes.md#firefight) | `state_reports_the_director`, `command_is_refused_on_a_client_and_in_playback`, `kit_reads_the_loaded_scenario`, `the_view_reports_each_players_lives`, `the_view_reports_each_players_score` | the methods answer over a fake game |
 | **FF6** | Stats: `Score` and `ActorKilled` to film events, the Live projection's Firefight summary, the web stats page | M | FF2, AN6 | `crates/live/live-proto/src/{film/events,firefight}.rs`, `crates/live/live-server/`, `crates/live/live-worker/`, `web/` | `a_scripted_match_projects_to_the_golden_summary`, `the_firefight_summary_is_the_golden_one_and_players_cannot_write_it`, `the_firefight_summary_is_the_same_on_the_worker`, `firefight_scores_do_not_touch_ranks`, `a_two_team_match_projects_wins_by_team`, `credits_pair_each_kill_with_its_class_and_assist`, `a_firefight_score_is_a_game_event_and_a_running_objective_score_in_the_film`, `firefight_scores_become_running_objective_scores`, `reads the server's golden summary as it is` (web) | both homes give the same summary |
 | **FF7** | Skulls: the host-only AI set, the round schedule, multipliers, the AI readers' campaign gate | S | FF4 | `crates/extensions/game/src/skulls_mp.rs`, `crates/formats/firefight/tests/skulls.rs`, `crates/hooking/guest-layout/src/points/skull_gates.rs`, `crates/rewrites/engine/src/skull_gate.rs` | `ai_skulls_apply_on_the_host_only`, `a_round_switches_its_skulls_on`, `multipliers_multiply` | skulls.md's "In Firefight" table gives each skull's scope with a test. Built, tests only, with the campaign gate answered at each AI reader's `jne` on the host (`a_hosts_ai_skulls_pass_each_readers_campaign_gate`, `every_ai_skull_gate_has_the_multiplayer_skulls_before_unless_turned_off`, `assassins_cloaks_an_actor_in_the_campaign_and_where_the_gate_is_answered`, and the XBE checks in `crates/apps/boot/tests/skull_gates_xbe.rs`). Also tested: `the_skull_array_gets_exactly_the_hosts_ai_set`, `every_firefight_skull_has_a_scope_and_an_engine_index`, `a_skull_already_on_is_not_switched_on_again`, `a_round_skull_scores_from_its_first_wave` |
@@ -1884,7 +1886,7 @@ are slices of [ai-networking.md](ai-networking.md); P numbers its probes.
 | **FF14** | Home bases in the kit: bases from flag stands, team starts or clusters; drops away from both with a path to each; firing positions facing the nearer base; `ff_base_NN` zones and `ff_hunt_NN` orders; starts rewritten to their base's team; `--home`; Beaver Creek's kit | M | FF3 | `crates/tools/firefight-kit/src/{bases,nav,ai,lib}.rs`, `crates/apps/h2-tools/src/firefight_cmd.rs`, `crates/extensions/game/src/firefight/guest.rs` | `home_base_is_read_from_team_starting_points`, `home_base_prefers_the_ctf_flag_stand`, `the_home_option_swaps_the_bases`, `bases_split_untagged_starts_into_two_clusters`, `starting_locations_take_their_base_team`, `drops_are_chosen_away_from_the_home_base`, `every_drop_zone_has_a_path_to_each_base`, `firing_positions_face_the_nearer_base`, `each_base_has_a_hunt_order_over_its_area`, `the_kit_writes_each_start_its_base_team`, `read_kit_finds_the_bases_and_hunt_orders` | on invented maps the bases, drops and orders read back; the coordinator's Beaver Creek build goes in notes |
 | **FF15** | Two player teams: `Def::teams` and `player_kill` (format 2), validation, Crossfire, per-team pools and scores, targets, team-side zones, two-team ends, the rules-script form and its entries | M | FF2 | `crates/formats/firefight/src/{def,validate,builtin,director,script}.rs`, `crates/formats/rules/src/{caps.rs,lang/sig.rs}`, `crates/formats/firefight/tests/teams.rs` | `two_teams_start_with_a_pool_each_and_spend_their_own`, `a_team_out_of_lives_loses_to_the_other`, `both_teams_out_at_once_go_to_the_higher_score`, `both_teams_out_level_on_score_and_lives_is_a_draw`, `the_last_round_goes_to_the_higher_score_then_lives_then_a_draw`, `player_kills_score_across_the_teams_only`, `squads_are_sent_at_both_teams`, `the_team_fewer_actors_press_gets_the_next_squad`, `a_squad_drops_on_its_target_teams_side`, `a_players_team_is_fixed_when_first_seen`, `two_team_matches_always_end_with_a_team_result`, `team_counts_and_player_kill_points_are_refused_out_of_range`, `two_team_matches_give_the_same_commands`, `two_team_ends_give_the_same_commands`, `a_team_pool_set_from_outside_is_the_one_its_respawns_spend`, `pools_set_from_outside_are_refused_where_the_match_keeps_none` | the director and the script give the same commands over two-team scenarios; every two-team match ends with a team result |
 | **FF16** | Clankers in Firefight: player-team seats only, balanced with two teams; actors as enemies; home-base hold, fall back, rearm, no lone drop-zone trips, regroup on low lives (**built**) | M | FF4, FF15 | `crates/live/bots/src/firefight.rs` (new), hooks in `crates/live/bots/src/{lib,mind,mind/strategy,perceive,phantom/session}.rs`, [bots.md](bots.md#310-firefight) | `firefight_seats_are_player_teams_only`, `actors_are_seen_as_targets`, `teammates_are_never_targeted`, `two_team_bots_target_the_other_team_and_actors`, `bots_hold_near_their_home_base`, `bots_regroup_when_the_pool_runs_low`, `bots_do_not_wander_to_a_drop_zone_alone`, `actors_are_read_from_the_pool` | on invented perception, bots never take the AI's team and never target a teammate |
-| **FF17** | Two teams in the game: the host's team checks and third AI team, `Observed` per team and player kills, `Target`/`TeamLives`/hunt by base, HUD blob v2 with both scores, the Teams row, Clanker seats, the bots' context, the agent API's two-team state and commands | M | FF4, FF5, FF8, FF15, FF16 | `crates/extensions/game/src/firefight/{host,runtime,hud,options}.rs`, `crates/extensions/game/src/{clankers,lobby_mode,actor_net/squads}.rs`, `crates/extensions/agent-proto/src/firefight.rs`, [agent-api.md](../runtime/agent-api-modes.md#firefight) | `observed_carries_each_players_team_and_player_kills`, `zone_team_distance_is_from_each_teams_centre`, `hunt_goes_to_the_targets_base`, `the_actors_take_a_third_team_with_two_player_teams`, `two_teams_need_a_base_each`, `two_teams_need_team_play_and_a_base_each`, `the_clankers_are_told_the_teams_bases_and_lives`, `the_end_report_carries_each_teams_score_and_the_winner`, `two_teams_show_each_viewer_its_teams_lives`, `the_teams_choice_reaches_the_definition`, `clankers_never_take_the_ai_team`, `two_team_firefight_balances_clankers`, `state_reports_each_teams_pool_and_score`, `command_takes_the_two_team_commands`, `an_operator_team_pool_is_the_one_the_director_spends`, `two_teams_turn_team_play_on_before_the_game_starts`, `only_two_firefight_teams_on_a_kit_map_turn_team_play_on` | over a fake game a two-team match makes the expected calls; a client's HUD equals the host's in a two-team match |
+| **FF17** | Two teams in the game: the host's team checks and third AI team, `GameState` per team and player kills, `Target`/`TeamLives`/hunt by base, HUD blob v2 with both scores, the Teams row, Clanker seats, the bots' context, the agent API's two-team state and commands | M | FF4, FF5, FF8, FF15, FF16 | `crates/extensions/game/src/firefight/{host,runtime,hud,options}.rs`, `crates/extensions/game/src/{clankers,lobby_mode,actor_net/squads}.rs`, `crates/extensions/agent-proto/src/firefight.rs`, [agent-api.md](../runtime/agent-api-modes.md#firefight) | `observed_carries_each_players_team_and_player_kills`, `zone_team_distance_is_from_each_teams_centre`, `hunt_goes_to_the_targets_base`, `the_actors_take_a_third_team_with_two_player_teams`, `two_teams_need_a_base_each`, `two_teams_need_team_play_and_a_base_each`, `the_clankers_are_told_the_teams_bases_and_lives`, `the_end_report_carries_each_teams_score_and_the_winner`, `two_teams_show_each_viewer_its_teams_lives`, `the_teams_choice_reaches_the_definition`, `clankers_never_take_the_ai_team`, `two_team_firefight_balances_clankers`, `state_reports_each_teams_pool_and_score`, `command_takes_the_two_team_commands`, `an_operator_team_pool_is_the_one_the_director_spends`, `two_teams_turn_team_play_on_before_the_game_starts`, `only_two_firefight_teams_on_a_kit_map_turn_team_play_on` | over a fake game a two-team match makes the expected calls; a client's HUD equals the host's in a two-team match |
 
 FF1 and FF3 start at once, beside AN0, AN1, AN2 and AN6. FF2 follows
 FF1 and AN1. FF9's format half can run beside FF2. FF4 is the join

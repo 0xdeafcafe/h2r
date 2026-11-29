@@ -49,7 +49,7 @@ node, and the director's state is the rules VM's (`RulesExt`), not
 |---|---|---|
 | Drop zones, bases, cover | `ff_drop`, `ff_base`, `ff_cover` markers (`forge_doc::GroundLabel`) | `forge_build::ground::labels`, then `firefight_kit::ground::build` |
 | The ground's settings | the `ai_ground` recipe (`forge_doc::GroundRecipe`): kit version, home team, and the enemy classes with their donors (`GroundClass`) | the same build |
-| The waves | `waves`, one `firefight::Def` (FA2) | the lobby and the runtime, through `firefight::validate` and `ScriptDirector::new` |
+| The waves | `waves`, one `firefight::Def` (FA2) | the lobby and the runtime, through `firefight::validate` and `FirefightHost::start` |
 
 The sectors, zones, firing positions, squad slots, hunt orders and
 characters are built on each machine from its own disc and are never in
