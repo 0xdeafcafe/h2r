@@ -1,7 +1,8 @@
 //! The vehicle update `efde0`, its gate `f1320` and its contact reset
 //! `f06c0` as typed entries (docs/engine/object-update.md, "Typed guest
 //! callouts"; slice K4 of docs/engine/sim-world-design.md), replacing the
-//! register-level bodies of `engine::sim_objects::vehicle`.
+//! register-level bodies of `engine::sim_objects::vehicle`, and the pose
+//! channels `f0760` and `f06e0` ([`pose`]).
 //!
 //! The kernels are `sim_objects::vehicle::{update, gate, reset_contacts}`;
 //! [`VehicleCalls`] is the live host. The objects walk is a guest row, so
@@ -512,17 +513,43 @@ pub async fn reset_entry(cx: Cx) -> EntryResult {
 }
 
 /// The points whose register-level bodies this replaces.
-pub const REPLACED: [&points::Point; 3] =
-    [&points::VEHICLE_UPDATE, &points::VEHICLE_UPDATE_GATE, &points::VEHICLE_CONTACTS_RESET];
+pub const REPLACED: [&points::Point; 5] = [
+    &points::VEHICLE_UPDATE,
+    &points::VEHICLE_UPDATE_GATE,
+    &points::VEHICLE_CONTACTS_RESET,
+    &points::VEHICLE_POSE_CHANNELS,
+    &points::VEHICLE_POSE_CALLBACK,
+];
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
-    b.raw().implement_async(&points::VEHICLE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
-    b.raw().implement_async(&points::VEHICLE_UPDATE_GATE, LABEL, |cx| -> EntryFuture { Box::pin(gate_entry(cx)) });
-    b.raw().implement_async(&points::VEHICLE_CONTACTS_RESET, LABEL, |cx| -> EntryFuture {
-        Box::pin(reset_entry(cx))
-    });
+    b.calls_guest_slice(pose::GUEST_CALLS);
+    // No arm of any of them runs its guest body: a case a kernel cannot
+    // make panics by name, and the callees are declared above.
+    b.raw()
+        .implement_async(&points::VEHICLE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::VEHICLE_UPDATE_GATE, LABEL, |cx| -> EntryFuture { Box::pin(gate_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::VEHICLE_CONTACTS_RESET, LABEL, |cx| -> EntryFuture {
+            Box::pin(reset_entry(cx))
+        })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::VEHICLE_POSE_CHANNELS, LABEL, |cx| -> EntryFuture {
+            Box::pin(pose::channels_entry(cx))
+        })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::VEHICLE_POSE_CALLBACK, LABEL, |cx| -> EntryFuture {
+            Box::pin(pose::callback_entry(cx))
+        })
+        .replaces_guest();
 }
+
+mod pose;
 
 #[cfg(test)]
 mod tests;

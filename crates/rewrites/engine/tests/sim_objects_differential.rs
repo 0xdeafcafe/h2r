@@ -379,6 +379,10 @@ fn cleanup(target: u32) -> u32 {
         0x1c6470 => 20,
         0x1c7100 => 24,
         0x1c7200 => 16,
+        // The channels `f0760` (a callout of the pose slot) and their
+        // callback `f06e0` (a callout of the channels): both typed entries.
+        0xf0760 => 12,
+        0xf06e0 => 28,
         0xbef30 => 20,
         0xbb050 => 28,
         0xbba20 | 0xa9570 | 0x1cd4e0 | 0x1ced00 | 0x108cd0 | 0xbe1d0 | 0x109660 | 0xfd910 | 0xbf380 => 0,
@@ -467,6 +471,7 @@ fn answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u32) {
         return;
     }
     callout_writes(g, sp, target, n, case);
+    pose_fold(g, &at_call, sp, target);
     let seed = target.wrapping_mul(0x9127).rotate_left(n as u32 % 32) ^ case;
     cpu.gpr[0] = match target {
         // Per-object updates answer in `al`.
@@ -538,6 +543,35 @@ fn answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u32) {
     slice_7b_answer(cpu, g, &at_call, target, n, case);
     cpu.gpr[4] = sp + 4 + cleanup(target);
     cpu.eip = ret;
+}
+
+/// Where [`pose_fold`] accumulates.
+const POSE_FOLD: u32 = PHASE + 0x3f0;
+
+/// What the vehicle pose channels hand their callees, folded into one
+/// word of memory both runs end with: the values the lifted code and the
+/// typed host each set (never an address of their own frames).
+fn pose_fold(g: &mut Guest, at_call: &[u32; 8], sp: u32, target: u32) {
+    let stack = |i: u32| g.u32(sp + 4 + 4 * i).unwrap();
+    let values: Vec<u32> = match target {
+        // `(object, graph, &record, weight, 0, 1.0, frame)`.
+        0xf06e0 => vec![stack(0), stack(1), stack(3), stack(4), stack(5), stack(6)],
+        0x1cb9d0 => vec![at_call[0], at_call[2], at_call[7], stack(0)],
+        0x1cc1a0 => vec![at_call[0], at_call[2]],
+        0x1c6470 => vec![at_call[2], stack(0), stack(1), stack(2), stack(3), stack(4)],
+        0x1dceb0 => vec![at_call[2]],
+        0x1daea0 => vec![at_call[2], stack(0)],
+        0x1c7100 => {
+            vec![at_call[0], at_call[1], at_call[2], at_call[3], stack(0), stack(1), stack(2), stack(3), stack(4), stack(5)]
+        }
+        0x1c7200 => vec![at_call[0], at_call[1], at_call[2], at_call[3], stack(0), stack(1), stack(2), stack(3)],
+        _ => return,
+    };
+    let mut acc = g.u32(POSE_FOLD).unwrap();
+    for v in values {
+        acc = acc.rotate_left(5).wrapping_mul(0x9e37_79b1) ^ v;
+    }
+    word(g, POSE_FOLD, acc);
 }
 
 /// One true callout, as the comparison sees it.
@@ -978,13 +1012,79 @@ fn pose_slot_callees() {
     dressed_with(&points::OBJECT_TYPE_POSE, 13, dress_pose);
 }
 
-/// The vehicle pose's channels `f0760`, entered directly with the
-/// callback `f06e0` and a frame, and its callback entered directly; the
-/// pose slot test above reaches both through `f0f50`.
+/// The vehicle pose's channels `f0760` and their callback `f06e0`, typed
+/// (slice K4: `sim_objects::vehicle_pose::{channels, sample}`) against the
+/// lifted originals, each entered directly over [`dress_channels`]'s and
+/// [`dress_channel_callback`]'s cases; the pose slot test above reaches both
+/// through `f0f50`. The lifted run has an empty table: every callee is a
+/// stubbed callout (the callback `f06e0` too, for the channels). The typed
+/// run answers each of its host's calls with the same stub. Equal: the
+/// callee targets in order and the state at the end (all memory but the
+/// dead stack), into which [`pose_fold`] folds what each callee is handed:
+/// the weights, ids, animations and the samples' arguments.
 #[test]
-fn vehicle_pose_channels() {
-    dressed_with(&points::VEHICLE_POSE_CHANNELS, 12, dress_channels);
-    dressed_with(&points::VEHICLE_POSE_CALLBACK, 6, dress_channel_callback);
+fn vehicle_pose_channels_typed() {
+    use ::sim_objects::vehicle_pose;
+    let Some((image, ram)) = image() else { return };
+    let empty = Table::new(std::iter::empty()).expect("an empty table");
+    FLOATS.with(|x| x.set(false));
+
+    let mut code = image.original();
+    code.prime(points::VEHICLE_POSE_CHANNELS.base);
+    let root = points::VEHICLE_POSE_CHANNELS.base;
+    let mut h = Harness { code: &mut code, table: &empty, root, case: 0 };
+    for case in 0..12 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, root, case);
+            dress(&mut g, case);
+            dress_channels(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> = reference.callouts.iter().map(|c| c.target).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let object = object(case);
+        let mut host = TypedVehicle::new(&mut g, case);
+        // No stack probe: the first callout is call 0.
+        host.n = 0;
+        let mut body = host.record(object);
+        block_on(vehicle_pose::channels(&mut host, &mut body, object, CHANNEL_FRAME));
+        host.flush(&body);
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "case {case}: the state at the end");
+    }
+
+    let mut code = image.original();
+    code.prime(points::VEHICLE_POSE_CALLBACK.base);
+    let root = points::VEHICLE_POSE_CALLBACK.base;
+    let mut h = Harness { code: &mut code, table: &empty, root, case: 0 };
+    for case in 0..6 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, root, case);
+            dress(&mut g, case);
+            dress_channel_callback(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> = reference.callouts.iter().map(|c| c.target).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let args: Vec<u32> = (2..7).map(|i| g.u32(STACK + 4 + 4 * i).unwrap()).collect();
+        let mut host = TypedVehicle::new(&mut g, case);
+        host.n = 0;
+        block_on(vehicle_pose::sample(&mut host, args[0], args[1], args[2], args[3], args[4]));
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "callback case {case}: the callees, in order");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "callback case {case}: the state at the end");
+    }
 }
 
 /// The frame the vehicle pose hands its callback, and a channel record.
@@ -3714,6 +3814,161 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
     async fn b9ef0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
         let at = self.body_addr + 0x3d0;
         self.call(Some(body), 0xb9ef0, [Some(object), Some(at), None, None, None, None], &[]).0
+    }
+}
+
+impl ::sim_objects::vehicle_pose::PoseHost for TypedVehicle<'_> {
+    fn pose_constants(&self) -> ::sim_objects::vehicle_pose::Constants {
+        ::sim_objects::vehicle_pose::Constants {
+            scale255: self.f32(0x45dbb4),
+            half: self.f32(0x45dbbc),
+            one: self.f32(0x45dbc0),
+        }
+    }
+    fn facts(&self, datum: guest_layout::Datum) -> ::sim_objects::vehicle_pose::Facts {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let definition = |tag: u32| self.u32(tags + ((tag & 0xffff) << 4) + 8);
+        let d = definition(datum.raw());
+        let model = definition(self.u32(d + 0x38));
+        let graph = definition(self.u32(model + 4));
+        ::sim_objects::vehicle_pose::Facts {
+            graph,
+            forward: self.f32(d + 0x1f4),
+            reverse: self.f32(d + 0x1f8),
+            rate: self.f32(d + 0x20c),
+        }
+    }
+    async fn pose_velocity(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> [f32; 3] {
+        self.call(
+            Some(body),
+            points::OBJECT_ROOT_VELOCITY.base,
+            [Some(object), Some(TYPED_FRAME + 0x18), None, None, None, None],
+            &[0],
+        );
+        [0, 4, 8].map(|o| self.f32(TYPED_FRAME + 0x18 + o))
+    }
+    async fn record_init(&mut self, body: &mut ::sim_objects::ObjectRecord) {
+        self.call(Some(body), 0x1c62f0, [None, Some(TYPED_FRAME + 0x4c), None, None, None, None], &[]);
+    }
+    async fn find(&mut self, body: &mut ::sim_objects::ObjectRecord, block: u32, which: usize) -> u32 {
+        use ::sim_objects::vehicle_pose::{FIND_IDS, FIND_KIND};
+        let out = [0x9c, 0xa0, 0xa4, 0x98, 0x24, 0xa8][which];
+        let eax = self
+            .call(
+                Some(body),
+                0x1cb9d0,
+                [Some(block), None, Some(FIND_KIND), Some(TYPED_FRAME + out), None, Some(FIND_IDS[which])],
+                &[FIND_KIND],
+            )
+            .0;
+        self.u32(eax)
+    }
+    async fn indexed(&mut self, body: &mut ::sim_objects::ObjectRecord, block: u32, index: u32) -> u32 {
+        let eax = self
+            .call(
+                Some(body),
+                0x1cc1a0,
+                [Some(block), None, Some(index), None, Some(TYPED_FRAME + 0x24), None],
+                &[],
+            )
+            .0;
+        self.u32(eax)
+    }
+    async fn bind(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        slot: ::sim_objects::vehicle_pose::Slot,
+        animation: u32,
+    ) -> bool {
+        use ::sim_objects::vehicle_pose::Slot;
+        let record = TYPED_FRAME + if slot == Slot::Main { 0x4c } else { 0x2c };
+        self.al(
+            body,
+            0x1c6470,
+            [Some(record), None, Some(0), None, None, None],
+            &[animation, u32::MAX, u32::MAX, u32::MAX, u32::MAX],
+        )
+    }
+    async fn weigh(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        object: u32,
+        graph: u32,
+        slot: ::sim_objects::vehicle_pose::Slot,
+        weight: u32,
+        frame: u32,
+    ) {
+        use ::sim_objects::vehicle_pose::{CALLBACK_SCALE, Slot};
+        let record = TYPED_FRAME + if slot == Slot::Main { 0x4c } else { 0x2c };
+        self.call(Some(body), 0xf06e0, [None; 6], &[object, graph, record, weight, 0, CALLBACK_SCALE, frame]);
+    }
+    async fn list_begin(&mut self, body: &mut ::sim_objects::ObjectRecord, animation: u32) -> bool {
+        let s = TYPED_FRAME;
+        for o in [0x48, 0x74, 0x78, 0x7c] {
+            word(self.g, s + o, 0);
+        }
+        for o in [0x6c, 0x8c, 0x2c, 0x34] {
+            word(self.g, s + o, u32::MAX);
+        }
+        word(self.g, s + 0x44, self.u32(0x45dbc0));
+        for o in [0x3e, 0x40, 0x42] {
+            self.g.set_u16(s + o, 0).unwrap();
+        }
+        for o in [0x90, 0x92, 0x94, 0x96, 0x30, 0x32, 0x3a] {
+            self.g.set_u16(s + o, 0xffff).unwrap();
+        }
+        for o in [0x3c, 0x3d] {
+            byte(self.g, s + o, 0);
+        }
+        for o in [0x38, 0x39] {
+            byte(self.g, s + o, 0xff);
+        }
+        ::sim_objects::vehicle_pose::PoseHost::list_next(self, body, animation).await
+    }
+    async fn list_next(&mut self, body: &mut ::sim_objects::ObjectRecord, animation: u32) -> bool {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let definition = self.u32(tags + ((animation & 0xffff) << 4) + 8);
+        self.al(body, 0x1dceb0, [Some(TYPED_FRAME + 0x6c), None, Some(definition), None, None, None], &[])
+    }
+    fn list_animation(&self) -> u32 {
+        self.u32(TYPED_FRAME + 0x90)
+    }
+    fn list_channel(&self) -> u32 {
+        self.u32(TYPED_FRAME + 0x8c)
+    }
+}
+
+impl ::sim_objects::vehicle_pose::SampleHost for TypedVehicle<'_> {
+    fn named(&self, record: u32) -> bool {
+        self.g.u16(record + 6).unwrap() != 0xffff
+    }
+    async fn animation(&mut self, record: u32) -> u32 {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let definition = self.u32(tags + ((self.u32(record) & 0xffff) << 4) + 8);
+        let entry = self.u32(record + 4);
+        self.call(None, 0x1daea0, [None, None, Some(definition), None, None, None], &[entry]).0
+    }
+    fn kind(&self, animation: u32) -> u8 {
+        self.g.u8(animation + 0x12).unwrap()
+    }
+    fn frame(&self, frame: u32) -> [u32; 3] {
+        [0, 4, 8].map(|o| self.u32(frame + o))
+    }
+    async fn sample(&mut self, weight: u32, a: u32, scale: u32, words: [u32; 3]) {
+        self.call(
+            None,
+            0x1c7100,
+            [Some(weight), Some(scale), Some(a), Some(u32::MAX), None, None],
+            &[weight, a, scale, words[2], words[0], words[1]],
+        );
+    }
+    async fn overlay(&mut self, record: u32, weight: u32, scale: u32, frame: u32, words: [u32; 3]) {
+        self.call(
+            None,
+            0x1c7200,
+            [Some(frame), Some(scale), Some(words[2]), Some(record), None, None],
+            &[weight, scale, words[0], words[1]],
+        );
     }
 }
 

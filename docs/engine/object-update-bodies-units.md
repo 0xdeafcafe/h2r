@@ -175,6 +175,16 @@ are equal (the float state is not compared). `a_parented_vehicle_makes_the_callo
 and its neighbours (`sim_bridge::sim_vehicle::tests`) pin each callout's
 registers.
 
+**Pose channels.** `f0760` and its callback `f06e0` are typed too:
+`sim_objects::vehicle_pose::{channels, sample}` over `PoseHost` and
+`SampleHost`, installed by `sim_bridge::sim_vehicle::pose`. The frame is a
+`Scratch` at retail's offsets (the root velocity at `+18`, the list
+channel's record at `+2c`, the main record at `+4c`, the graph iterator at
+`+6c`); the callback is the one callee `f06e0`, which the entry asserts.
+`vehicle_pose_channels_typed` runs both kernels against the lifted
+originals over `dress_channels` and `dress_channel_callback`; `pose_fold`
+folds the weights, ids and samples' arguments into the state both end with.
+
 **Frame.** Retail's `efde0` makes a `1984`-byte frame through the stack
 probe. The typed entry keeps the slots a callee reads or writes through a
 pointer in a `Scratch` of that size, at retail's offsets: the cell

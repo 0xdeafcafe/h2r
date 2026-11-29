@@ -164,8 +164,6 @@ pub const TYPES: &[&Point] = &[
     &points::CREATURE_POST_UPDATE,
     &points::VEHICLE_POSE,
     &points::DEVICE_POSE,
-    &points::VEHICLE_POSE_CHANNELS,
-    &points::VEHICLE_POSE_CALLBACK,
     // The after-root slot `+70` of `unit` and `scen`.
     &points::UNIT_AFTER_ROOT,
     &points::SCENERY_AFTER_ROOT,

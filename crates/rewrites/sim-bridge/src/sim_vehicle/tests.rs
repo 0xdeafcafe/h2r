@@ -152,3 +152,62 @@ fn the_body_is_flushed_before_a_callout_and_reloaded_after() {
     assert!(run.result.is_ok());
     assert_eq!(run.guest.u32(BODY + 0xbc).unwrap(), 77);
 }
+
+/// The pose channels of a vehicle whose model has no graph: the root
+/// velocity is the only call, with the registers the table gives it.
+#[test]
+fn the_pose_channels_of_a_graphless_vehicle_ask_only_the_velocity() {
+    let mut g = image(2, 0);
+    g.set_u32(DEF + 0x38, 0x13).unwrap();
+    g.set_u32(TAGS + (0x13 << 4) + 8, DEF + 0x400).unwrap();
+    g.set_u32(DEF + 0x404, 0x14).unwrap();
+    g.set_u32(TAGS + (0x14 << 4) + 8, 0).unwrap();
+    for (i, v) in [OBJECT, points::VEHICLE_POSE_CALLBACK.base, 0x7000].into_iter().enumerate() {
+        g.set_u32(STACK + 4 + 4 * i as u32, v).unwrap();
+    }
+    let f = |cx: Cx| -> EntryFuture { Box::pin(pose::channels_entry(cx)) };
+    let mut seen = Vec::new();
+    let run = testing::run(&f, g, Regs { esp: STACK, eax: 5, ..Default::default() }, |c, _| {
+        seen.push(c.target);
+        assert_eq!((c.eax, c.args.clone()), (Some(OBJECT), vec![0]));
+        assert!(c.ecx.is_some());
+        Regs::default()
+    });
+    assert_eq!(seen, [ROOT_VELOCITY]);
+    assert_eq!(run.result, Ok(Ret::new(5, 12)));
+}
+
+/// The callback resolves its record's animation (`1daea0` with the
+/// definition in `edx`) and samples it with `1c7100`, each register the
+/// retail code leaves for it set.
+#[test]
+fn the_pose_callback_looks_up_its_animation_and_samples_it() {
+    let (record, frame, animation) = (0x0076_0000, 0x0076_0100, 0x0076_0400);
+    let mut g = FakeGuest::new();
+    g.map(STACK - 0x100, 0x200).map(points::TAG_ENTRIES.base, 4).map(TAGS, 0x1000).map(record, 0x1000);
+    g.set_u32(points::TAG_ENTRIES.base, TAGS).unwrap();
+    g.set_u32(TAGS + (3 << 4) + 8, 0x0076_0800).unwrap();
+    g.set_u32(record, 3).unwrap();
+    g.set_u32(record + 4, 0x55).unwrap();
+    g.set_u16(record + 6, 1).unwrap();
+    for (i, v) in [0xf0, 0xf1, 0xf2].into_iter().enumerate() {
+        g.set_u32(frame + 4 * i as u32, v).unwrap();
+    }
+    for (i, v) in [OBJECT, 0x6200, record, 0x33, 0x44, 0x3f80_0000, frame].into_iter().enumerate() {
+        g.set_u32(STACK + 4 + 4 * i as u32, v).unwrap();
+    }
+    let f = |cx: Cx| -> EntryFuture { Box::pin(pose::callback_entry(cx)) };
+    let run = testing::run(&f, g, Regs { esp: STACK, eax: 7, ..Default::default() }, |c, _| match c.target {
+        0x001d_aea0 => {
+            assert_eq!((c.edx, c.args.clone()), (Some(0x0076_0800), vec![0x55]));
+            Regs { eax: animation, ..Default::default() }
+        }
+        0x001c_7100 => {
+            assert_eq!((c.eax, c.ebx, c.ecx, c.edx), (Some(0x33), Some(u32::MAX), Some(0x3f80_0000), Some(0x44)));
+            assert_eq!(c.args, vec![0x33, 0x44, 0x3f80_0000, 0xf2, 0xf0, 0xf1]);
+            Regs::default()
+        }
+        t => panic!("an unexpected callout {t:#x}"),
+    });
+    assert_eq!(run.result, Ok(Ret::new(7, 0x1c)));
+}

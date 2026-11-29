@@ -30,6 +30,7 @@ pub mod pool;
 pub mod table;
 pub mod unit;
 pub mod vehicle;
+pub mod vehicle_pose;
 pub mod x80;
 pub mod view;
 pub mod wake;
