@@ -1,13 +1,15 @@
 # HaloScript VM (`hs::vm`)
 
-Status: Partly built. The recompiled interpreter drives campaign scripts.
-The Rust VM is checked against the lifted guest by a test-only differential
-(see Validation). Campaign run parity and promotion are open.
+Status: Partly built. The Rust VM runs the loaded map's scripts: threads,
+globals, scheduling, map initialisation and disposal are Rust. Engine
+builtins listed under [Builtins in Rust](#builtins-in-rust) run there; every
+other one still runs its lifted evaluator through the guest adapter. The VM
+and each body are checked against the lifted guest by test-only
+differentials (see Validation). Campaign run parity and promotion are open.
 
 `crates/formats/hs/src/vm` runs a decoded `hs::Scenario` against the
 XBE's `hs::Catalog` and an `Engine` trait. Rust owns thread frames,
-value slots, globals, and the slot-order scheduler. The live comparison
-reads the guest's checkpointed state and leaves execution to the guest.
+value slots, globals, and the slot-order scheduler.
 The decoder and table provenance are in [haloscript.md](../formats/haloscript.md).
 
 Evidence is `h2 disasm` of the owner's `default.xbe` (SHA-256 `03215919…935d`).
