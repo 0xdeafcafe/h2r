@@ -207,7 +207,7 @@ impl Frame<'_> {
                 let b2 = self.byte(g, self.c.ebx + 2)?;
                 let b3 = self.byte(g, self.c.ebx + 3)?;
                 self.c.ecx = (((b1 << 8) | b2) << 8) | b3;
-                self.c.eax = ((b1 << 8) | b2) << 8;
+                self.c.eax = b2;
                 self.c.edx = b3;
                 self.terminal(g)
             }
@@ -217,13 +217,13 @@ impl Frame<'_> {
                 let b3 = self.byte(g, self.c.ebx + 3)?;
                 let b4 = self.byte(g, self.c.ebx + 4)?;
                 self.c.ecx = ((((b1 << 8) | b2) << 8) | b3) << 8 | b4;
-                self.c.eax = (((b1 << 8) | b2) << 8 | b3) << 8;
+                self.c.eax = b4;
                 self.terminal(g)
             }
             0x1c => {
                 self.c.eax = self.byte(g, self.c.ebx + 1)?;
                 self.c.ebx += 2;
-                self.property(g)
+                self.property(g, self.c.esp + 4 * op - 0x13c)
             }
             0x1d => {
                 let b1 = self.byte(g, self.c.ebx + 1)?;
@@ -231,21 +231,21 @@ impl Frame<'_> {
                 self.c.eax = (b1 << 8) | b2;
                 self.c.edx = b2;
                 self.c.ebx += 3;
-                self.property(g)
+                self.property(g, self.c.esp + 4 * op - 0x14c)
             }
             0x1e => {
                 self.c.eax = self.be(g, self.c.ebx + 1, 4)?;
                 self.c.edx = self.byte(g, self.c.ebx + 4)?;
                 self.c.ebx += 5;
-                self.property(g)
+                self.property(g, self.c.esp + 4 * op - 0x15c)
             }
             _ => unimplemented!("collision: mopp_box_walk: opcode {op:#x} at {:#x}", self.c.ebx),
         }
     }
 
     /// The property-0 write and the `0x2ffda5` state re-home.
-    fn property(&mut self, g: &mut impl Memory) -> Result<Next, GuestFault> {
-        g.set_u32(self.c.esp.wrapping_add(0x44), self.c.eax)?;
+    fn property(&mut self, g: &mut impl Memory, at: u32) -> Result<Next, GuestFault> {
+        g.set_u32(at, self.c.eax)?;
         self.c.eax = self.u32(g, self.c.esp.wrapping_add(0x44))?;
         self.rehome(g)?;
         g.set_u32(self.c.esp.wrapping_add(0x44), self.c.eax)?;

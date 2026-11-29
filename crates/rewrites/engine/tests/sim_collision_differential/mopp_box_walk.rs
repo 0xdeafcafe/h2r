@@ -76,6 +76,7 @@ fn fixture(m: &mut Ram<'_>, bytecode: &[u8], lo: [u32; 3], hi: [u32; 3], capacit
         m.word(VM + 0x20 + 4 * k as u32, lo[k]);
     }
     // The root state: H = (hi >> 16) + 1, L = lo >> 16, zeros elsewhere.
+    m.store(STATE, &[0; 0x38]);
     for k in 0..3 {
         m.word(STATE + 4 * k as u32, lo[k] >> 16);
         m.word(STATE + 0x10 + 4 * k as u32, (hi[k] >> 16) + 1);
