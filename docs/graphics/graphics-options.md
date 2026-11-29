@@ -1,6 +1,6 @@
 # Graphics options: menu rows for modern rendering
 
-Status: Slice 1 (the page) is built; the stages of slices 2 to 11 are not. Retail rendering and the parts named "Partly built" below exist in `native-render`. The page offers only Retail (and Off); a value with no stage panics by name in `frame_graph::walk` (`RenderOptions::unbuilt`).
+Status: Slices 1 (the page) and 9 (Edge) are built; the other stages of slices 2 to 11 are not. Retail rendering and the parts named "Partly built" below exist in `native-render`. The page offers only the built values (Retail, Off, Edge); a value with no stage panics by name in `frame_graph::walk` (`RenderOptions::unbuilt`).
 Code: `crates/rewrites/native-render/src/options.rs` (`RenderOptions`, `Preset`), `frame_graph.rs` (`walk`), `renderer.rs`, `frame_owner.rs`; `crates/extensions/game/src/graphics_options.rs` (the Defs, the preset), `render_glue.rs` (`render_options`), `video_screen.rs` (the Graphics row), `content/ui/settings/graphics.yaml`; `render.capture {options}` in `agent-proto` and `agent`. It builds on `crates/rewrites/native-render/src/lighting.rs` (`Lighting`, `shadow_scale`), `frame_graph.rs` (`walk`), `frame_graph/shadows.rs`, `sun_tiles_gpu.rs`, `light_choice.rs`, `cone_shadows.rs`, `crates/formats/shaders/src/psh/shadow.rs`, `crates/rewrites/render-bridge/src/water_end/ocean/reflection.rs`, `crates/platform/gfx/src/translate.rs` (`SamplerKey::from_stage`), `crates/extensions/game/src/setting_defs.rs` and `setting_feed.rs`. Tests: `options::tests`, `graphics_options::tests`, `setting_feed::tests` (the Graphics tests), `video_screen::tests`, `render_probe::frame::tests`, `private_capture::tests`, `world_layers_gpu::frame_graph`.
 Switch: `H2_LIGHTING` is the Lighting row's lock; the other variables of "The rows" are listed in [switches.md](../runtime/switches.md).
 
@@ -16,7 +16,7 @@ The aim is retail's look drawn with a modern pipeline: each option keeps the mat
 | Lighting | Retail, E3, Dynamic | `graphics.lighting` | `H2_LIGHTING` | `H2_LIGHTING` (once launch only; now the row's lock) | Retail: the guest's ranked lights. E3: the renderer's 16 chosen lights per pixel, first-person and flashlight lights. Dynamic: the live sun over split lightmaps | E3 +1.0; Dynamic +2 to 3.5 | Retail Built; E3 Partly built; Dynamic Design |
 | Shadows | Retail, High, Ultra | `graphics.shadows` | `H2_SHADOWS` | the shadow half of `Lighting::E3` (`shadow_scale`, the Sharp edge) | Retail: shadowed lights at target 9 (512), retail's 2x2 filter; object shadows as sun tiles. High: those maps as atlas tiles at `shadow_scale`, the Sharp edge, the flashlight casts. Ultra: High, and every chosen cone casts (no-shadow flag ignored, 4 a frame) | High +0.4; Ultra +0.8 | Retail Built; High, Ultra Partly built |
 | Reflections | Retail, Planar, Full | `graphics.reflections` | `H2_REFLECTIONS` | nothing | Retail: the ocean's mirrored sky, materials' own cubes. Planar: the ocean's mirror draws the opaque world and objects too. Full: Planar, and environment-map passes trace the depth buffer before their cube | Planar +1 to 3 on ocean views; Full +1 to 2.5 more | Retail Built; Planar, Full Design |
-| Anti-Aliasing | Off, Edge | `graphics.anti_aliasing` | `H2_AA` | nothing | Edge: one morphological pass (SMAA 1x) on the scene before the HUD | +0.5 | Design |
+| Anti-Aliasing | Off, Edge | `graphics.anti_aliasing` | `H2_AA` | nothing | Edge: one morphological pass (SMAA 1x) on the scene before the HUD | +0.5 | Built |
 | Texture Filtering | Retail, 4x, 8x, 16x | `graphics.texture_filtering` | `H2_ANISO` | nothing | raises the anisotropy clamp on plain image fetches | +0.3 to 1.0 | Design |
 | Ambient Occlusion | Off, Contact | `graphics.ambient_occlusion` | `H2_AO` | nothing | screen-space occlusion around objects only, multiplied into the baked light | +1 to 1.5 | Design |
 
@@ -114,7 +114,9 @@ Retail data used: the ocean's height and colour, the layer-8 passes and their cu
 
 ### Anti-Aliasing
 
-Edge is SMAA 1x (edge detection on luma, blend weights, neighbourhood blend): three full-screen passes after the screen effects and before the HUD, so text and HUD art stay crisp. Its area and search textures are generated at build time, not shipped art. It runs on the internal raster before the present's downsample, so it adds to the Resolution row's supersampling rather than replacing it. No motion vectors are needed, and a blended display frame is filtered like any other.
+Edge is SMAA 1x (edge detection on luma, blend weights, neighbourhood blend): three full-screen passes after the screen effects and before the HUD, so text and HUD art stay crisp. Its area and search tables are SMAA's own precomputed data (`crates/rewrites/native-render/data/smaa/`, with the project's MIT licence), and the shader (`smaa.wgsl`) is a port of its `SMAA.hlsl` at the high preset without the diagonal pattern search.
+
+The stage is `native_render::smaa`, drawn by `frame_graph::walk` after the last game view's last op. It runs on the internal raster before the present's downsample, so it adds to the Resolution row's supersampling rather than replacing it. No motion vectors are needed, and a blended display frame is filtered like any other.
 
 ### Texture Filtering
 
@@ -190,7 +192,7 @@ One lane each, in order. Each lane writes code and tests; the coordinator runs t
 | 6 | **Shadows: Ultra.** `cone_shadows` choice and atlas slots in the one frame; the flashlight slot | 4, 5 | `a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail` through `walk`; a sphere never casts | live: `cones_drawn` above zero, `cones_kept` zero with the flashlight on |
 | 7 | **Reflections: Planar.** The mirrored opaque replay into target `0x15` at render scale with the oblique near plane | 1 | GPU test on an invented plane and box: the box's mirror image appears below the water line and nothing above the plane leaks under it; the retail value draws the sky alone, unchanged | live: an ocean view's Planar capture differs from Retail only inside the ocean's pixels |
 | 8 | **Reflections: Full.** The colour and depth copy before layer 8; the SSR bit in `shaders::psh` for cube fetches | 7 | golden WGSL for a layer-8 program with and without the bit; GPU test: a box in front of an invented mirror material shows in it, and with the box off screen the cube shows | live: GPU ms of the copy and the march at 4x |
-| 9 | **Anti-Aliasing: Edge.** SMAA 1x passes before the HUD | 1 | GPU test: a slanted invented edge has intermediate values after the pass, a flat field is unchanged, the HUD's pixels are unchanged | lab: GPU ms at 4x |
+| 9 (built) | **Anti-Aliasing: Edge.** SMAA 1x passes before the HUD | 1 | GPU test: a slanted invented edge has intermediate values after the pass, a flat field is unchanged, the HUD's pixels are unchanged | lab: GPU ms at 4x |
 | 10 | **Ambient Occlusion: Contact.** The masked occlusion stage after layer 5 | 1 | GPU test: an invented box on a plane darkens the plane at its foot and leaves a bare corner of the level untouched; additive layers drawn after are not darkened | live: a capture pair under a vehicle |
 | 11 | **Defaults.** Apply "Decisions" 1 with slice 2's numbers; the preset's Enhanced column | 2 to 9 | `setting_defs` test of each default | the owner's pick is the default |
 

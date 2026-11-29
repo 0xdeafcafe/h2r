@@ -49,6 +49,8 @@ pub mod weather_quad;
 #[cfg(feature = "gpu")]
 pub mod cinematic_gpu;
 #[cfg(feature = "gpu")]
+pub mod smaa;
+#[cfg(feature = "gpu")]
 pub mod decal_gpu;
 pub mod decorators;
 #[cfg(feature = "gpu")]
