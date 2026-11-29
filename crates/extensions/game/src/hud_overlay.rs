@@ -796,17 +796,18 @@ mod tests {
         let (side, rgba, _) = pages.page(0).unwrap();
         assert_eq!(side, 32);
         let texel = |x: usize, y: usize| rgba[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4].to_vec();
-        // A solid 2x2 glyph resampled to 4x4: solid in the middle, its
-        // edge drawn inside the bitmap's (`font::coverage::EDGE`) and its
-        // corners rounded, white throughout; one cleared texel of space
-        // around it.
-        for (x, y) in [(2, 2), (3, 2), (2, 3), (3, 3)] {
+        // A solid 2x2 glyph resampled to 4x4: solid in the middle and
+        // along its sides (the edge sits `font::coverage::EDGE` of the
+        // stroke's alpha, a tenth of a texel inside a flat boundary, which
+        // a two-texel glyph's sides still cover), its corners rounded,
+        // white throughout; one cleared texel of space around it.
+        for (x, y) in [(2, 2), (3, 2), (2, 3), (3, 3), (2, 1), (4, 2), (1, 3), (3, 4)] {
             assert_eq!(texel(x, y), [255, 255, 255, 255], "solid at {x},{y}");
         }
         let alpha = |x: usize, y: usize| texel(x, y)[3];
-        for (corner, side) in [((1, 1), (2, 1)), ((4, 1), (4, 2)), ((1, 4), (1, 3)), ((4, 4), (3, 4))] {
-            let (c, s) = (alpha(corner.0, corner.1), alpha(side.0, side.1));
-            assert!(0 < c && c < s && s < 255, "the edge at {corner:?}: corner {c}, side {s}");
+        for corner in [(1, 1), (4, 1), (1, 4), (4, 4)] {
+            let c = alpha(corner.0, corner.1);
+            assert!(0 < c && c < 255, "the rounded corner at {corner:?}: {c}");
             assert_eq!(texel(corner.0, corner.1)[..3], [255, 255, 255], "white under its coverage");
         }
         assert_eq!(texel(0, 0), [255, 255, 255, 0], "the space around it: white, clear");
