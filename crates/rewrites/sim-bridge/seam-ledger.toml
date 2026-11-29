@@ -50,7 +50,10 @@
 # phase and all four listener walks are Rust, so the step callout became the
 # passes' and the phase's leaves, the overflow lock and unlock, the island
 # merge, the two island removals, the arrays, the LIFO and the agents'
-# virtuals): 44 callees, 41 of them naming the physics store and 24 the
+# virtuals; the island bookkeeping `0x30ce20`, `0x30cc60` with `0x318620`
+# and `0x30d400` is inline, so HV5 left three callees and added the array
+# growth and the deactivation listener virtual): 43 callees, 40 of them naming
+# the physics store and 22 the
 # objects. It left both guest-row lines (physics 3 to 2, objects 4 to 3); the
 # callees fall as the slices after HV4 port them.
 #
@@ -108,8 +111,8 @@ seats = 0
 
 [callout_rows]
 rng = 19
-objects = 85
-physics = 42
+objects = 83
+physics = 41
 anim = 1
 players = 59
 sound = 2

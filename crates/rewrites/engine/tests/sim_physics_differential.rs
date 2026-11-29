@@ -427,229 +427,6 @@ const COLLIDE_LISTENERS: u32 = 0x0031_88c0;
 const COLLIDE_MERGES: u32 = 0x0030_fc30;
 const COLLIDE_QUEUE: u32 = 0x0030_cda0;
 const COLLIDE_STEP_LISTENERS: u32 = 0x0031_87a0;
-const BROADPHASE_LIFO_ALLOC: u32 = 0x0060_0f04;
-const BROADPHASE_LIFO_FREE: u32 = 0x0060_0f08;
-const BROADPHASE_SHAPE_AABB: u32 = 0x0060_0f0c;
-const BROADPHASE_UPDATE: u32 = 0x0060_0f10;
-const BROADPHASE_ARRAY_INIT: u32 = 0x0030_d870;
-const BROADPHASE_ARRAY_FREE: u32 = 0x0030_d900;
-const BROADPHASE_RESERVE: u32 = 0x002d_9160;
-const BROADPHASE_AGENTS: u32 = 0x0031_73f0;
-
-/// The island's broadphase pass `0x003175e0` (docs/engine/havok-collide.md):
-/// zero to three entities, LIFO blocks inline or through the allocator's
-/// virtuals, queued pairs that fit the added array or grow it, and blocks
-/// released inline or through the free virtual.
-fn broadphase_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    let k = case as usize;
-    c.fs_base = DATA + 0x4000;
-    word(m, DATA + 0x4000, 0x0077_ff00);
-    word(m, 0x0048_0154, 0x100);
-    word(m, 0x0048_0158, 0x100);
-    let (island, world, source, lifo, bp) = (DATA + 0x400, DATA + 0x500, DATA + 0x580, DATA + 0x100, DATA + 0x900);
-    c.gpr[1] = island;
-    word(m, STACK + 4, bp);
-    word(m, STACK + 8, DATA + 0x5a0);
-    word(m, 0x0048_0118, lifo);
-    word(m, lifo, DATA + 0x200);
-    word(m, DATA + 0x224, BROADPHASE_LIFO_ALLOC);
-    word(m, DATA + 0x228, BROADPHASE_LIFO_FREE);
-    word(m, lifo + 8, DATA + 0x2000);
-    word(m, lifo + 0xc, [0x1000, 0x10, 0x1000, 0x1000, 0x10, 0x1000, 0x1000, 0x8][k]);
-    word(m, lifo + 0x14, if case % 2 == 0 { 0 } else { DATA + 0x77 });
-    word(m, island + 0x20, world);
-    word(m, world + 0x238, 0x1234);
-    word(m, world + 0xcc, source);
-    word(m, source + 8, [0.05f32, 0.1, 1.0e-3, 0.333, 2.0, 0.07, 0.5, 1.0e30][k].to_bits());
-    let n = [0, 1, 2, 3, 1, 2, 3, 2][k];
-    word(m, island + 0x3c, DATA + 0x600);
-    word(m, island + 0x40, n);
-    for i in 0..n {
-        let e = DATA + 0x700 + 0x40 * i;
-        word(m, DATA + 0x600 + 4 * i, e);
-        word(m, e + 0xc, DATA + 0x800);
-        word(m, e + 0x14, DATA + 0xa00 + 0x40 * i);
-    }
-    word(m, DATA + 0x800, DATA + 0x880);
-    word(m, DATA + 0x880 + 0x18, BROADPHASE_SHAPE_AABB);
-    word(m, bp, DATA + 0x980);
-    word(m, DATA + 0x980 + 0x14, BROADPHASE_UPDATE);
-    let queued = [0, 2, 1, 3, 0, 1, 2, 3][k];
-    word(m, island + 0x74, DATA + 0xc00);
-    word(m, island + 0x78, queued);
-    for i in 0..2 * queued {
-        word(m, DATA + 0xc00 + 4 * i, 0x5100_0000 + 0x10 * case + i);
-    }
-}
-
-/// The array constructors give each pair array storage, a count and a
-/// capacity by case; the broadphase update adds one pair.
-fn broadphase_callback(mem: &mut FlatMemory, native: &mut Guest, cpu: &Cpu, target: u32, case: u32, n: u32) {
-    let added = mem.read_u32(cpu.gpr[4] + 16).unwrap_or(0);
-    let mut set = |a: u32, v: u32| {
-        word(mem, a, v);
-        native.set_u32(a, v).unwrap();
-    };
-    let k = case as usize;
-    match target {
-        BROADPHASE_ARRAY_INIT => {
-            let a = cpu.gpr[1];
-            set(a, DATA + 0x3000 + 0x400 * n);
-            set(a + 4, case % 2);
-            set(a + 8, 0x8000_0000 | [4, 0, 1, 8, 4, 1, 2, 1][k]);
-        }
-        BROADPHASE_UPDATE if case == 3 => set(added + 4, 2),
-        _ => {}
-    }
-}
-
-const PAIR_COLLIDE: u32 = 0x0060_0f20;
-const PAIR_PROCESS: u32 = 0x0060_0f24;
-const PAIR_POINTS_INIT: u32 = 0x0031_7060;
-const PAIR_POINTS_FREE: u32 = 0x0031_7100;
-const PAIR_EARLIEST: u32 = 0x0031_63c0;
-const PAIR_SUBSTEP: u32 = 0x0031_6460;
-
-/// The island collide's pair passes `0x00317950` / `0x00317c00`
-/// (docs/engine/havok-collide.md): zero to three pairs, some without an
-/// agent, step states negative (the far pass), -2, zero and positive.
-fn pair_pass_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    let k = case as usize;
-    c.fs_base = DATA + 0x4000;
-    word(m, DATA + 0x4000, 0x0077_ff00);
-    word(m, 0x0048_0154, 0x100);
-    word(m, 0x0048_0158, 0x100);
-    let (island, world, input) = (DATA + 0x400, DATA + 0x500, DATA + 0x580);
-    c.gpr[1] = island;
-    word(m, STACK + 4, DATA + 0x5c0);
-    word(m, island + 0x20, world);
-    word(m, world + 0x244, [0.25f32, 0.5, -0.125, 1.0, 0.0, 0.75, 0.25, 2.0][k].to_bits());
-    word(m, world + 0x248, [0.125f32, 0.25, 0.5, 0.0625, 1.0, 0.125, 0.375, 0.5][k].to_bits());
-    word(m, world + 0x254, input);
-    word(m, input + 0xc, 0x77);
-    word(m, input + 0x10, 0x5a5a_5a5a);
-    let n = [0, 1, 2, 3, 2, 3, 1, 3][k];
-    word(m, island + 0x68, DATA + 0x600);
-    word(m, island + 0x6c, n);
-    let states: [u32; 8] = [3, (-1i32) as u32, (-2i32) as u32, 0, 1, 5, (-7i32) as u32, 2];
-    for i in 0..n {
-        let pair = DATA + 0x600 + 0x10 * i;
-        let agent = DATA + 0x700 + 0x20 * i;
-        word(m, pair, DATA + 0xa00 + 0x40 * i);
-        word(m, pair + 4, DATA + 0xa20 + 0x40 * i);
-        word(m, pair + 8, if (case + i) % 5 == 4 { 0 } else { agent });
-        word(m, pair + 0xc, states[(k + 3 * i as usize) % 8]);
-        word(m, agent, DATA + 0x800);
-        word(m, agent + 8, DATA + 0x880);
-    }
-    word(m, DATA + 0x800 + 0x10, PAIR_COLLIDE);
-    word(m, DATA + 0x880, DATA + 0x8c0);
-    word(m, DATA + 0x8c0 + 0xc, PAIR_PROCESS);
-}
-
-/// The collide fills the point array with zero to two points whose
-/// distances straddle the time of impact and the far limit; some cases
-/// clear the input's flag.
-fn pair_pass_callback(mem: &mut FlatMemory, native: &mut Guest, cpu: &Cpu, target: u32, case: u32, n: u32) {
-    let sp = cpu.gpr[4];
-    let set = |mem: &mut FlatMemory, native: &mut Guest, a: u32, v: u32| {
-        word(mem, a, v);
-        native.set_u32(a, v).unwrap();
-    };
-    match target {
-        PAIR_POINTS_INIT => {
-            let a = cpu.gpr[1];
-            set(mem, native, a, DATA + 0x3000);
-            set(mem, native, a + 4, 0);
-            set(mem, native, a + 8, 0x8000_0040);
-        }
-        PAIR_COLLIDE => {
-            let handle = mem.read_u32(sp + 16).unwrap();
-            let array = mem.read_u32(handle).unwrap();
-            let count = (case + n) % 3;
-            set(mem, native, array, DATA + 0x3000);
-            set(mem, native, array + 4, count);
-            for j in 0..count {
-                let d = [1.0f32, 0.1, -5000.0, 5000.0][((case + n + j) % 4) as usize];
-                set(mem, native, DATA + 0x3000 + 0xc + 0x30 * j, d.to_bits());
-            }
-            if case % 4 == 3 && n % 2 == 1 {
-                set(mem, native, DATA + 0x580 + 0xc, 0);
-            }
-        }
-        _ => {}
-    }
-}
-
-const AGENT_LIFO_ALLOC: u32 = 0x0060_0f30;
-const AGENT_LIFO_FREE: u32 = 0x0060_0f34;
-const AGENT_SORT: u32 = 0x0037_2b50;
-const AGENT_SCRATCH_INIT: u32 = 0x0030_d9a0;
-const AGENT_SCRATCH_FREE: u32 = 0x0030_da30;
-const AGENT_UPDATE: u32 = 0x0037_28c0;
-
-/// The agent pass `0x003173f0` (docs/engine/havok-collide.md): no change
-/// (the early return), added and removed pairs, an old array that keeps
-/// zero to three pairs, a capacity that fits or must grow, owned or
-/// borrowed storage, with and without a filter.
-fn agent_pass_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
-    let k = case as usize;
-    c.fs_base = DATA + 0x4000;
-    word(m, DATA + 0x4000, 0x0077_ff00);
-    let (island, world, lifo, manager) = (DATA + 0x400, DATA + 0x500, DATA + 0x100, DATA + 0x900);
-    c.gpr[1] = island;
-    let (added, removed) = ([0, 1, 0, 2, 3, 1, 2, 0][k], [0, 0, 2, 1, 0, 3, 1, 1][k]);
-    word(m, STACK + 4, DATA + 0xb00);
-    word(m, STACK + 8, added);
-    word(m, STACK + 12, DATA + 0xc00);
-    word(m, STACK + 16, removed);
-    word(m, 0x0048_0118, lifo);
-    word(m, lifo, DATA + 0x200);
-    word(m, DATA + 0x210, AGENT_LIFO_ALLOC);
-    word(m, DATA + 0x214, AGENT_LIFO_FREE);
-    word(m, island + 0x20, world);
-    word(m, world + 0xcc, DATA + 0x580);
-    word(m, world + 0xd0, if case % 2 == 0 { DATA + 0x5a0 } else { 0 });
-    word(m, world + 0x138, manager);
-    let old = [0, 1, 2, 3, 2, 0, 3, 1][k];
-    word(m, island + 0x68, DATA + 0x600);
-    word(m, island + 0x6c, old);
-    word(m, island + 0x70, [4, 1, 8, 3, 2, 0, 3, 1][k] | if case >= 5 { 0x8000_0000 } else { 0 });
-    for i in 0..4 * old {
-        word(m, DATA + 0x600 + 4 * i, 0x5200_0000 + 0x10 * case + i);
-    }
-}
-
-/// The scratch array gets storage; the update keeps some old pairs and
-/// writes new ones through the island's cursors.
-fn agent_pass_callback(mem: &mut FlatMemory, native: &mut Guest, cpu: &Cpu, target: u32, case: u32) {
-    let island = DATA + 0x400;
-    let set = |mem: &mut FlatMemory, native: &mut Guest, a: u32, v: u32| {
-        word(mem, a, v);
-        native.set_u32(a, v).unwrap();
-    };
-    match target {
-        AGENT_SCRATCH_INIT => {
-            set(mem, native, cpu.gpr[1], DATA + 0x3000);
-            set(mem, native, cpu.gpr[1] + 4, 0);
-        }
-        AGENT_UPDATE => {
-            let fresh = (case + 1) % 3;
-            let at = mem.read_u32(island + 0xa4).unwrap();
-            for i in 0..4 * fresh {
-                set(mem, native, at + 4 * i, 0x5300_0000 + 0x10 * case + i);
-            }
-            set(mem, native, island + 0xa4, at + 0x10 * fresh);
-            let old = mem.read_u32(island + 0x9c).unwrap();
-            let end = mem.read_u32(island + 0xa0).unwrap();
-            if case % 3 == 1 && old < end {
-                set(mem, native, island + 0x9c, old + 0x10);
-            }
-        }
-        _ => {}
-    }
-}
-
 const PASS_LOCK: u32 = 0x0027_8eb0;
 const PASS_UNLOCK: u32 = 0x0027_8ed0;
 const PASS_MERGE: u32 = 0x0030_f030;
@@ -1081,14 +858,6 @@ fn compare(
             // callee cleanup, and the island collide's `ret 8`.
             COLLIDE_PENDING | COLLIDE_LISTENERS | COLLIDE_MERGES | COLLIDE_QUEUE | COLLIDE_STEP_LISTENERS => 0,
             COLLIDE_ISLAND => 8,
-            BROADPHASE_ARRAY_INIT | BROADPHASE_LIFO_ALLOC => 4,
-            BROADPHASE_ARRAY_FREE | BROADPHASE_RESERVE => 0,
-            BROADPHASE_LIFO_FREE => 8, BROADPHASE_SHAPE_AABB => 12,
-            BROADPHASE_UPDATE => 20, BROADPHASE_AGENTS => 16,
-            PAIR_COLLIDE | PAIR_PROCESS | PAIR_SUBSTEP => 16,
-            PAIR_POINTS_INIT => 4, PAIR_POINTS_FREE | PAIR_EARLIEST => 0,
-            AGENT_SORT | AGENT_SCRATCH_FREE => 0, AGENT_SCRATCH_INIT => 4,
-            AGENT_UPDATE => 20, AGENT_LIFO_FREE => 12, AGENT_LIFO_ALLOC => 8,
             PASS_LOCK | PASS_UNLOCK | PASS_KEEP => 0, PASS_DESTROY => 4,
             PASS_MERGE | PASS_REMOVE_ENTITY | PASS_REMOVE_CONSTRAINT | PASS_LISTENER => 8,
             _ => panic!("unexpected callee {target:#x}"),
@@ -1140,25 +909,8 @@ fn compare(
             word(&mut mem, mask, bits);
             native.set_u32(mask, bits).unwrap();
         }
-        if port.point.base == points::HAVOK_ISLAND_BROADPHASE.base {
-            broadphase_callback(&mut mem, &mut native, &cpu, target, case, n);
-        }
-        if [points::HAVOK_PAIR_PASS.base, points::HAVOK_PAIR_PASS_ADAPTIVE.base].contains(&port.point.base) {
-            pair_pass_callback(&mut mem, &mut native, &cpu, target, case, n);
-        }
         if [points::HAVOK_PENDING_MERGES.base, points::HAVOK_ENTITY_REMOVALS.base, points::HAVOK_CONSTRAINT_REMOVALS.base].contains(&port.point.base) {
             world_pass_callback(&mut mem, &mut native, target, case, n);
-        }
-        if port.point.base == points::HAVOK_AGENT_PASS.base {
-            agent_pass_callback(&mut mem, &mut native, &cpu, target, case);
-        }
-        if target == PAIR_EARLIEST {
-            let mut x = x87::abi::X87Abi { st: cpu.x87.st, status: cpu.x87.status, tag: cpu.x87.tag,
-                control: cpu.x87.control, ..Default::default() };
-            let value = [0.0f32, 10.0, -1.0, 0.5][((case + n) % 4) as usize];
-            let rc = x87::abi::ld_f32(&mut x, value.to_bits());
-            assert_eq!(rc & x87::abi::status::MASK, x87::abi::status::OK);
-            cpu.x87.st = x.st; cpu.x87.status = x.status; cpu.x87.tag = x.tag;
         }
         if target == 0xe1670 {cpu.xmm[0]=u128::from(1.25f32.to_bits());}
         if target == 0x14a5b0 {
@@ -1231,7 +983,6 @@ fn compare(
             0xbab40 => n % 2,
             0x14a5b0 => 2,
             0xb8940 | 0xb8a10 => 0x8100_0000,
-            AGENT_LIFO_ALLOC => DATA + 0x5000,
             PASS_KEEP => (case + n) % 2,
             _ => 0x006e_1000 | (answer & 0xff),
         };
@@ -1350,37 +1101,6 @@ fn first_person_filter_update() {
     });
 }
 differential!(observer_camera, OBSERVER_RESULT, false, 6, observer_fixture);
-/// Every resume of the broadphase pass is reached by some case.
-#[test]
-fn havok_island_broadphase() {
-    let point = &points::HAVOK_ISLAND_BROADPHASE;
-    let seen = run_fixtures(point, false, 8, broadphase_fixture, &[], None);
-    if image().is_some() {
-        all_sites(point, 12, &seen);
-    }
-}
-
-/// Every resume of both pair passes is reached by some case.
-#[test]
-fn havok_pair_passes() {
-    for (point, sites) in [(&points::HAVOK_PAIR_PASS_ADAPTIVE, 7), (&points::HAVOK_PAIR_PASS, 4)] {
-        let seen = run_fixtures(point, false, 8, pair_pass_fixture, &[], None);
-        if image().is_some() {
-            all_sites(point, sites, &seen);
-        }
-    }
-}
-
-/// Every resume of the agent pass is reached by some case.
-#[test]
-fn havok_agent_pass() {
-    let point = &points::HAVOK_AGENT_PASS;
-    let seen = run_fixtures(point, false, 8, agent_pass_fixture, &[], None);
-    if image().is_some() {
-        all_sites(point, 7, &seen);
-    }
-}
-
 /// Every resume of the three world passes is reached by some case.
 #[test]
 fn havok_world_passes() {

@@ -1,8 +1,8 @@
 //! The island integrate's frame replay. Every transfer parks the cursor in
 //! the caller's real frame. A callback can replace an island's arrays or
 //! the current motion's vtable. The step wrapper, the collide phase and
-//! the island collide are Rust (`crate::havok_shell`); the integrate phase
-//! is an arm (`integrate_phase`) that calls the island integrate through the
+//! the island collide are Rust (`crate::havok_shell`), and so is the
+//! integrate phase, which calls the island integrate through the
 //! dispatcher.
 use super::*;
 

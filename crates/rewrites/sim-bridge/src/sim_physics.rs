@@ -7,11 +7,11 @@ use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
 pub struct NativePhysics;
 
 /// The Havok world step, phase 5 of the simulation rewrite
-/// (docs/engine/sim-rewrite-havok.md), with no switch. The broadphase and pair
-/// passes and the world passes replay the retail frame at their resume sites,
+/// (docs/engine/sim-rewrite-havok.md), with no switch. The world passes
+/// replay the retail frame at their resume sites,
 /// and the kernels they absorb answer every call they cover
 /// (`engine::sim_physics::parity`): the broadphase batch update, the
-/// island integrate, the integrate phase, the deactivation test, the
+/// island integrate, the deactivation test, the
 /// structure polygon builder, the convex agent's process call, the
 /// closest-feature query, the add-point call and the contact commit. A
 /// call a kernel cannot take is counted by reason. The two
@@ -163,28 +163,8 @@ fn install_physics(b: &mut Builder) {
         .resumes(integrate.resumes)
         .context_only()
         .after_feature("sim-submix");
-    // The integrate phase and the deactivation test answer as the
-    // integrate does. Neither has a frame replay: a declined call runs the
-    // lifted original, which reaches the integrate and the test through
-    // the dispatcher. Ordered as the other world entries.
-    let phase = &points::HAVOK_INTEGRATE_PHASE;
-    b.raw()
-        .implement(phase, PHYSICS, move |cpu, ctx, pc| {
-            if pc == phase.base {
-                let step = {
-                    let mut mem = ctx.memory();
-                    parity::phase_enter(cpu, &mut mem)
-                };
-                if let Step::Answered { target } = step {
-                    return Ok(TransferAbi::ret(target));
-                }
-            }
-            original(cpu, ctx, pc, false)
-        })
-        .context_only()
-        .after_feature("sim-submix");
-    // The structure polygon builder, as the phase: a declined call runs
-    // the lifted original. Ordered as the other world entries.
+    // The structure polygon builder: a declined call runs the lifted
+    // original. Ordered as the other world entries.
     let polygon = &points::HAVOK_STRUCTURE_POLYGON;
     b.raw()
         .implement(polygon, PHYSICS, move |cpu, ctx, pc| {
@@ -415,9 +395,8 @@ mod tests {
         for gone in [0x0031_1100, 0x0030_fcb0, 0x0031_7d30, 0x0031_88c0, 0x0031_87a0] {
             assert!(!plan.chains.contains_key(&gone), "{gone:#x} has a hook");
         }
-        // The integrate phase and the deactivation test are implementations
-        // with no resume sites.
-        for point in [&points::HAVOK_INTEGRATE_PHASE, &points::HAVOK_DEACTIVATION_TEST, &points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CONVEX_PROCESS, &points::HAVOK_CLOSEST_QUERY, &points::HAVOK_ADD_POINT, &points::HAVOK_CONTACT_COMMIT] {
+        // The deactivation test is an implementation with no resume sites.
+        for point in [&points::HAVOK_DEACTIVATION_TEST, &points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CONVEX_PROCESS, &points::HAVOK_CLOSEST_QUERY, &points::HAVOK_ADD_POINT, &points::HAVOK_CONTACT_COMMIT] {
             let hook = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(hook.label, PHYSICS);
             assert!(hook.continuation_sites().0.is_empty(), "{:?}", point.name);
@@ -443,7 +422,7 @@ mod tests {
         assert!(!plan.chains.contains_key(&points::CACHE_TAGS_LOAD.base));
         assert_eq!(
             plan.chains.len(),
-            PHYSICS_PORTS.len() + 14,
+            PHYSICS_PORTS.len() + 13,
             "unexpected extra chains"
         );
     }
