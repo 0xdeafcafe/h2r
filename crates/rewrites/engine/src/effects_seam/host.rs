@@ -29,12 +29,13 @@ use ::sim_effects::bodies::{self, AliveHost, CullHost, DeleteHost, NONE};
 use ::sim_effects::rows as effects;
 use ::sim_effects::attachment;
 use ::sim_effects::table::{Effect, EffectTable};
+use ::sim_effects::tree;
 use ::sim_effects::visibility;
 use ::sim_objects::ObjectCore;
 use sim_world::{Access, Handle};
 
 use super::RESERVE;
-use super::rows::{self, ACTIVE, CHANGE_COLOUR, CLEAR, OBJECT_DATUM, OBJECT_TEST};
+use super::rows::{self, CHANGE_COLOUR, CLEAR};
 use crate::sim_tick::{Callee, Callouts};
 
 /// The tag table's pointer (`[4e3b44]`): 16-byte records whose `+8` is the
@@ -292,14 +293,14 @@ impl AliveHost for Host<'_, '_, '_> {
         self.effect(|e| e.colour_function())
     }
 
+    /// `badc0`, in Rust (`sim_effects::tree::valid`), over the objects store.
     async fn object_valid(&mut self, object: u32) -> bool {
-        let call = self.alive_frame(&OBJECT_TEST).eax(object).args([NONE]);
-        self.call(&OBJECT_TEST, call).await.eax != 0
+        effects::with_objects(&*self.a, |o| tree::valid(o, object))
     }
 
+    /// `baf80`, in Rust (`sim_effects::tree::root`).
     async fn object_datum(&mut self, object: u32) -> u32 {
-        let call = self.alive_frame(&OBJECT_DATUM).ecx(object);
-        self.call(&OBJECT_DATUM, call).await.eax
+        effects::with_objects(&*self.a, |o| tree::root(o, object))
     }
 
     /// The object's slot is the low half of `baf80`'s answer; its body is
@@ -327,10 +328,10 @@ impl AliveHost for Host<'_, '_, '_> {
         });
     }
 
+    /// `1794a0`, in Rust (`sim_effects::tree::has_function_values`).
     async fn active(&mut self) -> bool {
         let object = self.effect(|e| e.object());
-        let call = self.alive_frame(&ACTIVE).ecx(object).args([object]);
-        self.call(&ACTIVE, call).await.eax as u8 != 0
+        effects::with_objects(&*self.a, |o| tree::has_function_values(o, object))
     }
 
     async fn function_value(&mut self, second: bool) -> bool {

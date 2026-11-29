@@ -147,7 +147,7 @@ fn targets(r: &Ran) -> Vec<u32> {
 fn row_15_is_a_world_row_declaring_its_callees() {
     let row = SYSTEMS.iter().find(|r| r.entry == EFFECTS).unwrap();
     assert!(!row.is_seam());
-    assert_eq!(row.callees().len(), 13);
+    assert_eq!(row.callees().len(), 10);
     for callee in row.callees() {
         let covered = row.reads.union(row.writes);
         assert!(callee.reads.union(callee.writes).iter().all(|s| covered.contains(s)), "{}", callee.name);
@@ -155,7 +155,7 @@ fn row_15_is_a_world_row_declaring_its_callees() {
     let mut entries: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
     entries.sort_unstable();
     entries.dedup();
-    assert_eq!(entries.len(), 13, "a callee is declared once");
+    assert_eq!(entries.len(), 10, "a callee is declared once");
     assert!(super::GUEST_CALLS.contains(&rows::UPDATE.entry));
 }
 
@@ -177,15 +177,14 @@ fn the_walk_calls_the_callees_in_retail_order() {
     hidden.set_cluster(3);
     let hidden = t.alloc(hidden).unwrap();
     let r = run_row(t, Some(Arc::new(Mutex::new(ObjectTable::default()))), |c, _| {
-        // The object test says the orphan's object is not there; the end
-        // test says the hidden effect ended.
+        // The end test says the hidden effect ended; the orphan's object is
+        // not in the objects store, so the alive test deletes it in Rust.
         let eax = u32::from(c.target == rows::RETIRE.entry);
         Regs { eax, ..Default::default() }
     });
     let delete = [rows::RELEASE.entry, rows::UNLINK.entry, rows::CLEAR.entry];
     let mut want = vec![rows::UPDATE.entry];
     want.extend(delete);
-    want.push(rows::OBJECT_TEST.entry);
     want.extend(delete);
     // The cluster and seen tests are Rust: the hidden effect's cull goes
     // straight to the end test.
@@ -220,30 +219,27 @@ fn the_alive_test_takes_the_objects_placement() {
     let mut e = effect(0);
     e.set_object(object.raw());
     let h = t.alloc(e).unwrap();
-    let r = run_row(t, Some(Arc::new(Mutex::new(objects))), |c, _| {
-        let eax = if c.target == rows::OBJECT_TEST.entry { 1 } else { object.raw() };
-        Regs { eax, ..Default::default() }
-    });
-    assert_eq!(
-        targets(&r),
-        [rows::OBJECT_TEST.entry, rows::OBJECT_DATUM.entry, rows::UPDATE.entry]
-    );
+    let r = run_row(t, Some(Arc::new(Mutex::new(objects))), answer);
+    // The object tests are Rust: the only callout is the update.
+    assert_eq!(targets(&r), [rows::UPDATE.entry]);
     let t = r.effects.lock().unwrap();
     let e = t.get(h).unwrap();
     assert_eq!(e.offset(), [1.0, 2.0, 3.0]);
     assert_eq!((e.location(), e.cluster(), e.marker()), (0x0403_0201, 0xffff, 0x0807));
 }
 
-/// The alive test's object is in neither store: it panics by name.
+/// The alive test's object is in the store, but its parent is not: the root
+/// walk panics by name.
 #[test]
 #[should_panic(expected = "is not in the objects store")]
-fn an_object_the_test_accepts_but_the_store_lacks_panics_by_name() {
+fn a_parent_the_store_lacks_panics_by_name() {
+    let mut objects = ObjectTable::default();
+    let mut body = ObjectRecord::with_core(0, 1, 0x140);
+    body.set_field(ObjectCore::PARENT, guest_layout::Datum(0x7001_0009));
+    let object = objects.alloc(body).unwrap();
     let mut t = EffectTable::new(0x100, 0x6566);
     let mut e = effect(0);
-    e.set_object(0x7001_0009);
+    e.set_object(object.raw());
     t.alloc(e).unwrap();
-    run_row(t, Some(Arc::new(Mutex::new(ObjectTable::default()))), |c, _| {
-        let eax = if c.target == rows::OBJECT_TEST.entry { 1 } else { 0x7001_0009 };
-        Regs { eax, ..Default::default() }
-    });
+    run_row(t, Some(Arc::new(Mutex::new(objects))), answer);
 }

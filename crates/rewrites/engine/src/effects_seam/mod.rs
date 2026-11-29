@@ -35,9 +35,6 @@ pub const RESERVE: u32 = GUEST_RESERVE + FRAME;
 /// typed cull and delete still make for lifted callers), for the lift's
 /// pruning (docs/lifter/lift-pruning.md).
 pub const GUEST_CALLS: &[u32] = &[
-    rows::OBJECT_TEST.entry,
-    rows::OBJECT_DATUM.entry,
-    rows::ACTIVE.entry,
     rows::FUNCTION_VALUE.entry,
     rows::CHANGE_COLOUR.entry,
     rows::RESTART.entry,
