@@ -36,14 +36,12 @@ pub mod functions;
 pub(crate) mod alu;
 mod bloc;
 mod device;
-mod item;
 mod machine;
 mod projectile;
 // Slice 11, the projectile step `f8eb0` (x87 and `xmm` lane).
 pub(crate) mod projectile_step;
 mod scenery;
 mod slot_pose;
-mod vehicle_channels;
 pub(crate) mod sse;
 // Slice 4: the post-update shell.
 mod bounds;
@@ -54,10 +52,6 @@ mod transform;
 mod xform;
 // Slice 6a: the unit's leaves.
 mod unit;
-// Slice 9: the weapon update.
-mod weapon;
-// Slice 10: the vehicle update.
-mod vehicle;
 // Slice 6b: the unit update's state children.
 mod unit_state;
 // Slice 6c: the rest of the unit update.
@@ -178,7 +172,6 @@ pub const BODIES: &[Body] = &[
     // Slice 11: the small type updates (the descriptors' slots `+40`,
     // `+44` and `+48` for item, scenery, device, machine, crate, creature
     // and projectile).
-    Body { point: &points::ITEM_UPDATE, sites: &item::ITEM_SITES, run: item::item_update },
     Body { point: &points::SCENERY_UPDATE, sites: &scenery::SCENERY_SITES, run: scenery::scenery_update },
     Body { point: &points::DEVICE_UPDATE, sites: &device::DEVICE_SITES, run: device::device_update },
     Body { point: &points::MACHINE_UPDATE, sites: &machine::MACHINE_SITES, run: machine::machine_update },
@@ -206,13 +199,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::UNIT_CLAMP_DIRECTION, sites: &unit::CLAMP_SITES, run: unit::clamp },
     Body { point: &points::UNIT_IDLE_TEST, sites: &unit::IDLE_SITES, run: unit::idle },
     Body { point: &points::UNIT_AIM_UPDATE, sites: unit::AIM_SITES, run: unit::aim },
-    // Slice 9: the weapon update (the `weap` descriptor's slot `+40`).
-    Body { point: &points::WEAPON_UPDATE, sites: &weapon::WEAPON_SITES, run: weapon::weapon_update },
-    // Slice 10: the vehicle update (the `vehi` descriptor's slot `+40`)
-    // and the two leaves it calls.
-    Body { point: &points::VEHICLE_UPDATE, sites: &vehicle::VEHICLE_SITES, run: vehicle::vehicle_update },
-    Body { point: &points::VEHICLE_UPDATE_GATE, sites: &[], run: vehicle::vehicle_update_gate },
-    Body { point: &points::VEHICLE_CONTACTS_RESET, sites: &[], run: vehicle::vehicle_contacts_reset },
     // Slice 6b: the unit update's control and state calls (`unit_state`),
     // kept as the differential's reference for the typed update.
     Body { point: &points::UNIT_UPDATE_CONTROL, sites: &unit_state::control::CONTROL_SITES, run: unit_state::control::control },
@@ -232,13 +218,6 @@ pub const BODIES: &[Body] = &[
     // The pose slot callees: `vehi` and `devi` slot `+6c` (`slot_pose`).
     Body { point: &points::VEHICLE_POSE, sites: &slot_pose::VEHICLE_SITES, run: slot_pose::vehicle_pose },
     Body { point: &points::DEVICE_POSE, sites: &slot_pose::DEVICE_SITES, run: slot_pose::device_pose },
-    // The vehicle pose's channels `f0760` and their callback `f06e0`.
-    Body { point: &points::VEHICLE_POSE_CHANNELS, sites: &vehicle_channels::SITES, run: vehicle_channels::channels },
-    Body {
-        point: &points::VEHICLE_POSE_CALLBACK,
-        sites: &vehicle_channels::CALLBACK_SITES,
-        run: vehicle_channels::channel_callback,
-    },
 ];
 
 /// The bodies [`drive`] runs and fuses, indexed by entry and site.
@@ -537,21 +516,15 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::functions::weapon", functions::weapon::GUEST_CALLS),
     ("engine::sim_objects::bloc", bloc::GUEST_CALLS),
     ("engine::sim_objects::device", device::GUEST_CALLS),
-    ("engine::sim_objects::item", item::GUEST_CALLS),
     ("engine::sim_objects::machine", machine::GUEST_CALLS),
     ("engine::sim_objects::projectile", projectile::GUEST_CALLS),
     ("engine::sim_objects::projectile_step", projectile_step::GUEST_CALLS),
     ("engine::sim_objects::scenery", scenery::GUEST_CALLS),
     ("engine::sim_objects::slot_pose", slot_pose::GUEST_CALLS),
-    ("engine::sim_objects::vehicle_channels", vehicle_channels::GUEST_CALLS),
     ("engine::sim_objects::bounds", bounds::GUEST_CALLS),
     ("engine::sim_objects::post", post::GUEST_CALLS),
     ("engine::sim_objects::transform", transform::GUEST_CALLS),
     ("engine::sim_objects::unit", unit::GUEST_CALLS),
-    ("engine::sim_objects::weapon::barrels", weapon::barrels::GUEST_CALLS),
-    ("engine::sim_objects::weapon::state", weapon::state::GUEST_CALLS),
-    ("engine::sim_objects::weapon::triggers", weapon::triggers::GUEST_CALLS),
-    ("engine::sim_objects::vehicle", vehicle::GUEST_CALLS),
     ("engine::sim_objects::unit_state::control", unit_state::control::GUEST_CALLS),
     ("engine::sim_objects::unit_state::state", unit_state::state::GUEST_CALLS),
     ("engine::sim_objects::unit_anim", unit_anim::GUEST_CALLS),

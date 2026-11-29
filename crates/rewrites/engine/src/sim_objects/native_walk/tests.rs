@@ -27,9 +27,6 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
     assert!(POINTS.iter().any(|p| p.base == points::OBJECTS_FINALIZE.base));
     for point in [
         &points::BIPED_UPDATE,
-        &points::WEAPON_UPDATE,
-        &points::ITEM_UPDATE,
-        &points::VEHICLE_UPDATE,
         &points::PROJECTILE_UPDATE,
         &points::SCENERY_UPDATE,
         &points::DEVICE_UPDATE,
@@ -149,13 +146,13 @@ fn a_segment_and_a_refusal_are_counted_on_their_body() {
     assert_eq!(after.refused[0], before.refused[0] + 1);
     assert_eq!(after.segments, before.segments);
     assert_eq!(Refusal::ALL.map(Refusal::name), ["float_env"]);
-    // And one at a weapon update's site on fdfb0, not on the dispatcher
+    // And one at a scenery update's site on 10a2f0, not on the dispatcher
     // that called it.
-    let weapon = points::WEAPON_UPDATE.base;
-    let site = TABLE.at(weapon).unwrap().0.sites[3];
-    let (before, dispatcher) = (of(weapon), of(points::OBJECT_TYPE_UPDATE.base));
+    let scenery = points::SCENERY_UPDATE.base;
+    let site = TABLE.at(scenery).unwrap().0.sites[1];
+    let (before, dispatcher) = (of(scenery), of(points::OBJECT_TYPE_UPDATE.base));
     refused(site, Refusal::FloatEnv);
-    assert_eq!(of(weapon).refused[0], before.refused[0] + 1);
+    assert_eq!(of(scenery).refused[0], before.refused[0] + 1);
     assert_eq!(of(points::OBJECT_TYPE_UPDATE.base), dispatcher);
     // Outside the table: nothing.
     refused(0x1234, Refusal::FloatEnv);

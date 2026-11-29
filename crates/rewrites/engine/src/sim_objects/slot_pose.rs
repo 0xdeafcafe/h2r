@@ -5,7 +5,7 @@
 //! **`f0f50` (vehicle).** Packs `s1`, `s2`, `s0` into a 12-byte frame
 //! and calls the vehicle pose's channels `f0760(object, 0xf06e0, &frame)`
 //! (`ret c`; `0xf06e0` is the per-channel callback it passes). Both are
-//! bodies (`vehicle_channels`), so the call stays in Rust.
+//! typed entries (`sim_bridge::sim_vehicle`), so the call is a guest call.
 //!
 //! **`107000` (device).** Reads the object's definition, its model
 //! (definition `+38`) and the model's animation graph (model `+4`); with

@@ -4,7 +4,7 @@
 
 use guest_layout::RecordImage;
 use sim_effects::Effect;
-use sim_objects::{LightRecord, ObjectCore, ProjectilePart, UnitPart};
+use sim_objects::{LightRecord, ObjectCore, ProjectilePart, UnitPart, VehiclePart};
 use sim_players::{Player, PlayerGlobals};
 
 /// Every typed record the simulation holds: its name and untyped bytes.
@@ -14,6 +14,7 @@ const RECORDS: &[(&str, usize)] = &[
     (ProjectilePart::NAME, ProjectilePart::UNTYPED),
     (LightRecord::NAME, LightRecord::UNTYPED),
     (Effect::NAME, Effect::UNTYPED),
+    (VehiclePart::NAME, VehiclePart::UNTYPED),
     (Player::NAME, Player::UNTYPED),
     (PlayerGlobals::NAME, PlayerGlobals::UNTYPED),
 ];

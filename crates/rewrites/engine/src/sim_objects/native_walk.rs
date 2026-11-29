@@ -91,11 +91,7 @@ pub const POINTS: &[&Point] = &[
 /// The type callbacks in [`TABLE`]: the `unit` descriptor's slot `+40`
 /// (`c6b30`, slices 6a, 6b and 6c, which bipeds and vehicles inherit), the
 /// `bipd` descriptor's slots `+40` (`dd360`, slice 7a) and `+44` (`dd990`,
-/// slice 7b) with every body their trees fuse, the `weap` slot `+40`
-/// (`fdfb0`, slice 9), the `item` slot `+40` (`10b4d0`, which `weap`,
-/// `eqip` and `garb` inherit; `eqip` and `garb` have no slot of their own),
-/// the `vehi` slot `+40` (`efde0`, slice 10) with its gate and contact
-/// reset, the `proj` slot `+40` (`f8de0`) with its step, the `scen` slot
+/// slice 7b) with every body their trees fuse, the `proj` slot `+40` (`f8de0`) with its step, the `scen` slot
 /// `+40` (`10a2f0`), the `devi` slot `+40` (`106790`, which `mach`, `ctrl`
 /// and `lifi` inherit; `ctrl` and `lifi` have no slot of their own), the
 /// `mach` slot `+40` (`1152e0`), the `bloc` slot `+40` (`11bce0`)
@@ -120,15 +116,12 @@ pub const TYPES: &[&Point] = &[
     // seconds-to-ticks conversion, the animation kind and the landing test,
     // are typed entries: `sim_bridge::sim_biped_leaves`).
     &points::BIPED_UPDATE,
-    &points::WEAPON_UPDATE,
-    // The item level of a weapon, equipment and garbage; the vehicle,
-    // projectile and scenery levels; the device level of a device,
+    // The projectile and scenery levels (the weapon update and the item
+    // level of a weapon, equipment and garbage are typed entries,
+    // `sim_bridge::sim_weapon` and `sim_bridge::sim_item`); the device level of a device,
     // machine, control and light fixture, and the machine level; the
-    // crate and the creature.
-    &points::ITEM_UPDATE,
-    &points::VEHICLE_UPDATE,
-    &points::VEHICLE_UPDATE_GATE,
-    &points::VEHICLE_CONTACTS_RESET,
+    // crate and the creature (the vehicle's is a typed entry,
+    // `sim_bridge::sim_vehicle`).
     &points::PROJECTILE_UPDATE,
     &points::PROJECTILE_STEP,
     &points::SCENERY_UPDATE,
@@ -137,8 +130,6 @@ pub const TYPES: &[&Point] = &[
     &points::CRATE_UPDATE,
     &points::VEHICLE_POSE,
     &points::DEVICE_POSE,
-    &points::VEHICLE_POSE_CHANNELS,
-    &points::VEHICLE_POSE_CALLBACK,
     // The after-root slot `+70` of `unit` and `scen`.
     &points::UNIT_AFTER_ROOT,
     &points::SCENERY_AFTER_ROOT,

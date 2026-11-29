@@ -284,7 +284,7 @@ How the body keeps the contract is in "Slice 8 body" below.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `10b4d0` | `ITEM_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `item`; weapons, equipment and garbage inherit it | segment |
+| `10b4d0` | `ITEM_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `item`; weapons, equipment and garbage inherit it | typed entry |
 | `10a2f0` | `SCENERY_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `scen` | segment |
 | `106790` | `DEVICE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `devi`; machines, controls and light fixtures inherit it | segment |
 | `1152e0` | `MACHINE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `mach` | segment |
@@ -309,7 +309,7 @@ How the body keeps the contract is in "Slice 8 body" below.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `fdfb0` | `WEAPON_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `weap`; the item update runs before it | segment |
+| `fdfb0` | `WEAPON_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `weap`; the item update runs before it | typed entry |
 
 How the body keeps the contract is in "Slice 9 body" below.
 
@@ -319,9 +319,9 @@ Later slices add one block each here, in the same shape.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `efde0` | `VEHICLE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `vehi`. A `1984`-byte frame made through the stack probe `320560` (`eax` = size) | segment |
-| `f1320` | `VEHICLE_UPDATE_GATE` | `(object: eax) -> al`; `ret` | leaf |
-| `f06c0` | `VEHICLE_CONTACTS_RESET` | `(buffer: eax)`; `ret` | leaf |
+| `efde0` | `VEHICLE_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `vehi`. Retail's `1984`-byte frame is a `Scratch` below the entry's `ESP` | typed entry |
+| `f1320` | `VEHICLE_UPDATE_GATE` | `(object: eax) -> al`; `ret` | typed entry |
+| `f06c0` | `VEHICLE_CONTACTS_RESET` | `(buffer: eax)`; `ret` | typed entry |
 
 How the bodies keep the contract is in "Slice 10 body" below.
 
@@ -387,14 +387,14 @@ How the bodies keep the contract is in "Slice 7b bodies" below.
 
 ### Slot pose callees
 
-Slot `+6c`, called by the pose dispatcher `109050` as `(object, s0, s1, s2)`. Bodies in `sim_objects::slot_pose`, and the vehicle pose's channels in `sim_objects::vehicle_channels`.
+Slot `+6c`, called by the pose dispatcher `109050` as `(object, s0, s1, s2)`. Bodies in `sim_objects::slot_pose`; the vehicle pose's channels and callback are typed entries (`sim_objects::vehicle_pose` over `PoseHost` and `SampleHost`, installed by `sim_bridge::sim_vehicle::pose`).
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
 | `f0f50` | `VEHICLE_POSE` | `(object, s0, s1, s2: stack)`; `ret 10`. Slot `+6c` of `vehi`: frames `{s1, s2, s0}` and calls `f0760(object, f06e0, &frame)` (`ret c`), a body | segment |
 | `107000` | `DEVICE_POSE` | `(object, s0, s1, s2: stack)`; `ret 10`. Slot `+6c` of `devi`; machines, controls and light fixtures inherit it. With a model (definition `+38`), its graph (model `+4`) and an animation block (`+12a`), stores the graph's definition over `object` and calls `1c6f60(1.0, s0, s1, s2)` (`ebx` the channel, `ret 10`) for each live channel at body `+18c` and `+1ac` | segment |
-| `f0760` | `VEHICLE_POSE_CHANNELS` | `(object, callback, frame: stack)`; `ret c`. Reads the definition (frame `+14`), its model and graph definition (`ebx`; none returns) and the root velocity (`ba1d0` into frame `+18`); with an animation block (`+12a`) it initialises the record at frame `+4c` (`1c62f0`). When the block's animation `+68` differs from body `+400` and its `+74` and `+78` are set, it stores it at `+400` and finds six named channels (`1cb9d0`) into `+404`..`+418` and three indexed ones (`1cc1a0`) into `+41c`..`+424`. Each named channel whose word is not none binds (`1c6470`, `ret 14`) and calls `callback(object, graph, &record, weight, 0, 1.0, frame)` (`ret 1c`); the weights are body `+35c`, the root velocity projected on the basis `+70`..`+84` over definition `+1f4`, the speed `+354` and the forward speed over `+1f4` or `+1f8` clamped to 0..1, and `+360`, `+364` over `+20c`. The graph's channel list (`1dceb0`) and the three entries at body `+288` (word `+196`, weight `+0`, animation `+194`) bind and call back the same way | segments, SSE |
-| `f06e0` | `VEHICLE_POSE_CALLBACK` | `(object, graph, record, weight, a, scale, frame: stack)`; `ret 1c`. With record word `+6` not none, the animation `1daea0(record +4)`; its byte `+12` (or `[0x12]` when none) picks `1c7100(weight, a, scale, frame[2], frame[0], frame[1])` (`ret 18`) or, for `ff`, `1c7200` (`ebx` the record, `edx` `frame[2]`; `ret 10`) | segments |
+| `f0760` | `VEHICLE_POSE_CHANNELS` | `(object, callback, frame: stack)`; `ret c`. Reads the definition (frame `+14`), its model and graph definition (`ebx`; none returns) and the root velocity (`ba1d0` into frame `+18`); with an animation block (`+12a`) it initialises the record at frame `+4c` (`1c62f0`). When the block's animation `+68` differs from body `+400` and its `+74` and `+78` are set, it stores it at `+400` and finds six named channels (`1cb9d0`) into `+404`..`+418` and three indexed ones (`1cc1a0`) into `+41c`..`+424`. Each named channel whose word is not none binds (`1c6470`, `ret 14`) and calls `callback(object, graph, &record, weight, 0, 1.0, frame)` (`ret 1c`); the weights are body `+35c`, the root velocity projected on the basis `+70`..`+84` over definition `+1f4`, the speed `+354` and the forward speed over `+1f4` or `+1f8` clamped to 0..1, and `+360`, `+364` over `+20c`. The graph's channel list (`1dceb0`) and the three entries at body `+288` (word `+196`, weight `+0`, animation `+194`) bind and call back the same way | typed entry |
+| `f06e0` | `VEHICLE_POSE_CALLBACK` | `(object, graph, record, weight, a, scale, frame: stack)`; `ret 1c`. With record word `+6` not none, the animation `1daea0(record +4)`; its byte `+12` (or `[0x12]` when none) picks `1c7100(weight, a, scale, frame[2], frame[0], frame[1])` (`ret 18`) or, for `ff`, `1c7200` (`ebx` the record, `edx` `frame[2]`; `ret 10`) | typed entry |
 
 ### Walk callouts
 
