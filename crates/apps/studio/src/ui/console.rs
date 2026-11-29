@@ -108,8 +108,11 @@ impl ConsoleUi {
             self.selected = None;
             self.reveal = None;
         }
-        let width = (ui.content_region_avail()[0] * 0.27).clamp(1.0, 265.0);
-        theme::panel_pane(ui, "##console-jobs", width, WindowFlags::empty(), || {
+        // With no jobs the Console is the shell alone: no list, no bar.
+        // Ctrl-R still opens the Run job form.
+        if !rows.is_empty() {
+            let width = (ui.content_region_avail()[0] * 0.27).clamp(1.0, 265.0);
+            theme::panel_pane(ui, "##console-jobs", width, WindowFlags::empty(), || {
                 if ui.button("Run job...") {
                     self.form.open();
                 }
@@ -140,7 +143,8 @@ impl ConsoleUi {
                     }
                 }
             });
-        ui.same_line();
+            ui.same_line();
+        }
         theme::panel_pane(ui, "##console-view", 0.0, WindowFlags::empty(), || {
             if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
                 self.log.draw(ui, app, job, &mut self.reveal, fonts);

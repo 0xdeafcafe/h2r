@@ -561,10 +561,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
     f.pop();
     let block = scenario.block(kind);
     if selection.len() == 1 {
-        ui.text_disabled(format!(
-            "{} #{index}   stride {:#x}",
-            block.def.label, block.def.stride
-        ));
+        ui.text_disabled(format!("{} #{index}", block.def.label));
     } else {
         let mut kinds: Vec<BlockKind> = selection.iter().map(|e| e.0).collect();
         kinds.dedup();
@@ -639,16 +636,6 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
                 field_problem(ui, issue, &mut resolution);
             }
         }
-    }
-    if selection.len() == 1
-        && let Some(p) = &block.def.palette
-    {
-        ui.separator();
-        ui.text_disabled(format!(
-            "palette: {} entries, stride {:#x}",
-            block.palette.len(),
-            p.stride
-        ));
     }
     if let Some(action) = resolution {
         app.pairing.requests.push(Request::Apply(action));
@@ -1195,8 +1182,14 @@ fn field_row(
         }
         (_, Value::Int(x)) if is_flags(f) => {
             label(ui, f, f.name, mixed);
-            ui.text_disabled(format!("{:#010x}", x as u32));
-            flag_bits(ui, f, x, values)
+            // The scenario layout names no bits: the boxes sit under an
+            // Advanced fold, never loose in the form.
+            let set = (x as u32).count_ones();
+            ui.text_disabled(if set == 0 { "none set".to_owned() } else { format!("{set} set") });
+            match ui.tree_node(format!("Advanced##{}-bits", f.name)) {
+                Some(_open) => flag_bits(ui, f, x, values),
+                None => None,
+            }
         }
         (_, Value::Int(x)) if kind == BlockKind::NetgameFlags && f.name == "type" => {
             label(ui, f, "type", mixed);

@@ -1,5 +1,6 @@
 //! A tag reference's row (docs/editor/editor-tags.md, "The form"): the
-//! referenced tag's kind and name, then four buttons. **...** opens the
+//! referenced tag's kind chip and name, then **>** and **...**. **...** holds
+//! Pick, which opens the
 //! pick dialog ([`super::picker`]) on every tag of the allowed kinds;
 //! **Open** shows the referenced tag; **Import...** replaces the
 //! referenced tag with a bundle's (the Tags tool only, where a file dialog
@@ -14,6 +15,7 @@ use tags::registry::Kind;
 
 use super::{Cx, Row, command, picker, reference_action, row};
 use crate::app::tag_bundle::ImportOptions;
+use crate::theme;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 
 /// Why Open, Import and Clear are off on a reference to no tag.
@@ -144,22 +146,32 @@ fn import_file(dialogs: bool) -> Option<std::path::PathBuf> {
 }
 
 impl Cx<'_, '_> {
-    /// A tag reference: its kind and name (the full path on hover), then
-    /// the buttons, on the next line when the name leaves no room for
-    /// them. Import is drawn on the form only.
+    /// A tag reference on one line: the kind's chip, the tag's name (the
+    /// full path on hover), **>** to open it, and **...** over a menu of
+    /// Pick, Import (on the form only) and Clear.
     pub(super) fn reference(&mut self, r: &Row, groups: &[FourCC], id: u32) {
         let ui = self.ui;
         let doc = self.doc;
-        let summary = r.summary.as_deref().unwrap_or_default();
-        let style = ui.clone_style();
-        let button = |label: &str| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0];
-        let gap = style.item_spacing()[0];
-        let mut width = button("...") + button("Open") + button("Clear") + 3.0 * gap;
-        if self.form {
-            width += button("Import...") + gap;
+        let target = doc.tag(TagId(id));
+        if let Some(t) = target {
+            let code = crate::app::kinds::group_id(t.group);
+            let [x, y] = ui.cursor_screen_pos();
+            let [w, h] = ui.calc_text_size(&code);
+            let draw = ui.get_window_draw_list();
+            draw.add_rect([x, y], [x + w + 8.0, y + h], theme::BAR_BG)
+                .rounding(3.0)
+                .filled(true)
+                .build();
+            draw.add_text([x + 4.0, y], theme::DIM, code.as_str());
+            ui.dummy([w + 8.0, h]);
+            ui.same_line();
         }
-        let fits = ui.calc_text_size(summary)[0] + width <= ui.content_region_avail()[0];
-        ui.text(summary);
+        let name = match target {
+            Some(t) => t.name.rsplit('\\').next().unwrap_or(&t.name).to_owned(),
+            None if id == u32::MAX => "No tag".to_owned(),
+            None => format!("Missing tag {id:#010x}"),
+        };
+        ui.text(name);
         if ui.is_item_hovered() {
             let mut tip = doc.tag_label(id);
             if !groups.is_empty() {
@@ -180,44 +192,47 @@ impl Cx<'_, '_> {
             },
             |p, t| crate::app::interact::doc_drop_check(doc, p, t),
         ));
-        if fits {
-            ui.same_line();
-        }
+        ui.same_line();
         let mut b = buttons(doc, r.read_only, id);
         if b.import.is_none() && !self.st.dialogs {
             b.import = Some(NO_DIALOG);
         }
-        if command(ui, "...##change", b.pick, "Pick another tag of the kinds it takes") {
-            self.open_picker(r, picker::What::Reference);
-        }
-        ui.same_line();
-        if command(ui, "Open##open", b.open, "Show the tag it names")
-            && let Some(target) = doc.tag(TagId(id)).map(|t| t.id)
+        if command(ui, ">##open", b.open, "Show the tag it names")
+            && let Some(target) = target.map(|t| t.id)
         {
             self.actions
                 .push(reference_action(self.trail, &self.prefix, &r.field.name, target));
         }
-        if self.form {
-            ui.same_line();
-            if command(
+        ui.same_line();
+        if ui.small_button("...##more") {
+            ui.open_popup("##ref-more");
+        }
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip("Pick, import or clear the reference");
+        }
+        let Some(_menu) = ui.begin_popup("##ref-more") else { return };
+        if menu_row(ui, "Pick...##ref-pick", b.pick, "Pick another tag of the kinds it takes") {
+            self.open_picker(r, picker::What::Reference);
+        }
+        if self.form
+            && menu_row(
                 ui,
-                "Import...##import",
+                "Import...##ref-import",
                 b.import,
                 "Replace the tag it names with a bundle's: one undo step",
-            ) && let Some(target) = doc.tag(TagId(id)).map(|t| t.id)
-                && let Some(path) = import_file(self.st.dialogs)
-            {
-                self.actions.push(Action::TagImport {
-                    path,
-                    options: ImportOptions {
-                        target: Some(target),
-                        skip_missing: false,
-                    },
-                });
-            }
+            )
+            && let Some(target) = target.map(|t| t.id)
+            && let Some(path) = import_file(self.st.dialogs)
+        {
+            self.actions.push(Action::TagImport {
+                path,
+                options: ImportOptions {
+                    target: Some(target),
+                    skip_missing: false,
+                },
+            });
         }
-        ui.same_line();
-        if command(ui, "Clear##clear", b.clear, "Set the reference to no tag")
+        if menu_row(ui, "Clear##ref-clear", b.clear, "Set the reference to no tag")
             && let Some((to, bytes)) = cleared(&r.field.kind, r.address)
         {
             self.actions.push(Action::Tag(TagAction::Write(TagWrite {
@@ -230,6 +245,19 @@ impl Cx<'_, '_> {
             self.actions.push(Action::Tag(TagAction::Seal));
         }
     }
+}
+
+/// One row of the reference menu: off with `why` on hover when it cannot
+/// run. True when clicked.
+fn menu_row(ui: &dear_imgui_rs::Ui, label: &str, why: Option<&'static str>, tip: &str) -> bool {
+    let clicked = {
+        let _off = ui.begin_disabled_with_cond(why.is_some());
+        ui.selectable_config(label).build()
+    };
+    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.set_item_tooltip(why.unwrap_or(tip));
+    }
+    clicked
 }
 
 #[cfg(test)]

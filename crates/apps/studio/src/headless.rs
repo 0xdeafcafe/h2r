@@ -1515,7 +1515,8 @@ mod tests {
         // A reference in the list's first element: No tag, then the kit
         // again.
         h.step(&mut app, &click("Parts")).unwrap();
-        h.step(&mut app, &click("...##change")).unwrap();
+        h.step(&mut app, &click("...##more")).unwrap();
+        h.step(&mut app, &click("Pick...##ref-pick")).unwrap();
         let item = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "parts[0].item"}))
             .unwrap();
@@ -1525,7 +1526,8 @@ mod tests {
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
-        h.step(&mut app, &click("...##change")).unwrap();
+        h.step(&mut app, &click("...##more")).unwrap();
+        h.step(&mut app, &click("Pick...##ref-pick")).unwrap();
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 

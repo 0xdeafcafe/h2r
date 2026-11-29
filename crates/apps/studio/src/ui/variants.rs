@@ -804,7 +804,7 @@ pub fn inspector(
         ui.separator();
     }
 
-    if ui.collapsing_header("Paste a portable variant", TreeNodeFlags::NONE) {
+    if let Some(_paste) = ui.tree_node("Paste a portable variant") {
         ui.input_text_multiline("##import-text", &mut st.import_text, [-1.0, 90.0])
             .build();
         let d = ui.begin_disabled_with_cond(st.import_text.trim().is_empty());
@@ -815,8 +815,6 @@ pub fn inspector(
         }
         d.end();
     }
-    ui.spacing();
-    ui.text_disabled(format!("Schema: {}", e.schema().source));
 }
 
 fn export_dialog(dialogs: bool, v: Option<&GameVariant>) -> Option<PathBuf> {
@@ -875,9 +873,9 @@ fn suggest_section(ui: &Ui, app: &App, st: &mut VariantsUi) {
         st.suggest.clear();
         st.suggest_for = origin;
     }
-    if !ui.collapsing_header("Suggest map variants", TreeNodeFlags::NONE) {
+    let Some(_suggest) = ui.tree_node("Suggest map variants") else {
         return;
-    }
+    };
     if st.suggestable.is_none() || ui.small_button("Refresh##suggest") {
         let data = app.data_root();
         let set = crate::app::assets::read_set(&data);
