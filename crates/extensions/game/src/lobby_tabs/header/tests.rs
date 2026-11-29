@@ -54,10 +54,10 @@ fn visible(g: &FakeGuest, at: u32) -> bool {
 #[test]
 fn the_header_and_the_prompt_line_are_found_by_their_place_and_index() {
     let f = find(&lobby(0, true), SCREEN).unwrap();
-    assert_eq!(f.header, Some(HEADER_AT));
+    assert_eq!(f.status, Some(HEADER_AT));
     assert_eq!(f.prompt, Some(PROMPT_AT));
     let bare = find(&lobby(0, false), SCREEN).unwrap();
-    assert_eq!(bare.header, Some(HEADER_AT));
+    assert_eq!(bare.status, Some(HEADER_AT));
     assert_eq!(bare.prompt, None, "no tag edit, no prompt line");
     let other_pane = find(&lobby(1, true), SCREEN).unwrap();
     assert_eq!(other_pane.prompt, None, "pane 0's block only");
@@ -240,12 +240,12 @@ fn ui_lobby_tabs_answers_each_mode_with_its_state_and_reason() {
 }
 
 /// The party lobby's own panel hook runs with no other feature on the
-/// point (`lobby-options=off`): retail's update, then the header set to
-/// the mode and the prompt line's text, its lock read, and it shown for
-/// the leader; retail's answer returned. Nothing is added to the pane:
-/// there is no strip, and the header stays visible.
+/// point (`lobby-options=off`): retail's update, then the prompt line's
+/// text, its lock read, and it shown for the leader; retail's answer
+/// returned. The status line retail wrote ("Waiting for you to start the
+/// game", the countdown) is not written over, and stays visible.
 #[test]
-fn the_header_names_the_mode_after_retails_panel_update() {
+fn the_prompt_is_set_after_retails_panel_update_and_the_status_line_is_left() {
     use guest_layout::entry::{Regs, testing};
     install();
     let mut g = lobby(0, true);
@@ -269,57 +269,20 @@ fn the_header_names_the_mode_after_retails_panel_update() {
         [
             points::LOBBY_VARIANT_PANEL.base,
             points::TEXT_SET.base,
-            points::TEXT_SET.base,
             points::LOBBY_START_STATE.base,
         ],
-        "retail's update first; no PANE_TEXT_ADD"
+        "retail's update first, then the prompt line only: nothing is written to the status line"
     );
     assert_eq!(run.calls[0].eax, Some(SCREEN));
     assert_eq!(run.calls[0].args, [3]);
-    assert_eq!(run.calls[1].edi, Some(HEADER_AT));
-    assert_eq!(
-        run.calls[1].args,
-        [Tab::CustomGames.id()],
-        "the header names the lobby's mode"
+    assert!(
+        run.calls.iter().all(|c| c.edi != Some(HEADER_AT)),
+        "retail's status line is left as written"
     );
-    assert_eq!(run.calls[2].edi, Some(PROMPT_AT));
-    assert_eq!(run.calls[2].args, [crate::lobby_tabs::CHANGE_MODE_ID]);
-    assert!(visible(&run.guest, HEADER_AT), "the header stays");
+    assert_eq!(run.calls[1].edi, Some(PROMPT_AT));
+    assert_eq!(run.calls[1].args, [crate::lobby_tabs::CHANGE_MODE_ID]);
+    assert!(visible(&run.guest, HEADER_AT), "the status line stays");
     assert!(visible(&run.guest, PROMPT_AT), "Split Screen's player leads");
-}
-
-// ---- against the disc ----
-
-fn disc() -> crate::ui_kit::preview::Disc {
-    let iso = std::path::PathBuf::from(std::env::var("H2_DISC").expect("H2_DISC"));
-    crate::ui_kit::preview::Disc::open(&iso).unwrap()
-}
-
-/// Every mode's label fits the lobby's header rectangle in its own font.
-#[test]
-#[ignore = "reads the disc named by H2_DISC"]
-fn every_mode_label_fits_the_header() {
-    let d = disc();
-    let lobby = d
-        .screen(crate::mods_screen::page_layout::LOBBY_SCREEN_ID as i16)
-        .expect("pregame_lobby");
-    let header = lobby.panes[0]
-        .text_blocks
-        .iter()
-        .find(|b| [b.rect.top, b.rect.left, b.rect.bottom, b.rect.right] == HEADER)
-        .unwrap_or_else(|| {
-            let rects: Vec<_> = lobby.panes[0]
-                .text_blocks
-                .iter()
-                .map(|b| (b.font, [b.rect.top, b.rect.left, b.rect.bottom, b.rect.right]))
-                .collect();
-            panic!("the lobby's header block {HEADER:?} is not among {rects:?}")
-        });
-    let room = i32::from(HEADER[3] - HEADER[1]);
-    for t in Tab::ALL {
-        let w = d.fonts.width(header.font, t.label());
-        assert!(w <= room, "{}: {w} of {room}", t.label());
-    }
 }
 
 /// The game line names the mode and the variant, never the record's base

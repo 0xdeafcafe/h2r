@@ -20,7 +20,7 @@
 //! | `0x0022d9e0` | `0xe422` (`hud_quantity`) | the HUD's quantity (`[[0x00510c4c] + 0x1b0]`) |
 //! | `0x0022da0d` | `0xe458` (`hud_betraying_player`) | the betrayer's name (the player datum at `[[0x00510c4c] + 0x1b8]`), else `??` |
 //! | `0x0022da75` | `0xe423` (`ge_round_time_left`) | the round's time left as `minutes:seconds` while the state `[0x004e6948] + 8` is 2 |
-//! | `0x0022d730` | `0xe413` (`countdown`) | `minutes:seconds` while the start state is 10 or the session type 2 or 3, else `-:--` |
+//! | `0x0022d730` | `0xe413` (`countdown`) | `minutes:seconds` of the squad session's countdown while the start state is 10 or the session type 2 or 3, else `-:--` |
 //! | `0x0022d82f` | `0xe416` (`leader`) | the name of the squad session's leader player, else the static buffer `0x0055c8e4` as it stands |
 //! | `0x0022d80b` | `0xe414` (`name_of_last_person_to_delay_countdown`) | the name of the player the session's delay record (`+0x49b8`) names |
 //! | `0x0022dad1` | `0xe425` (`game_player_count`) | a string of the UI tag's `unic` (`0x0100030a`..), by the larger of the two sessions' player counts |
@@ -38,9 +38,7 @@
 //! `active_multiplayer_protocol` (`0x0022d93b`), the coop names
 //! (`0x0022db96`, `0x0022dbe0`, `0x0022dc2a`), `storage_blocks`
 //! (`0x0022dc68`), the target player's title and level (`0x0022e001`,
-//! `0x0022e06c`) and `live_ui_driver_clan_level` (`0x0022e0df`). `countdown` also panics in a
-//! pregame lobby's start state (`0x0019a2ce` past its lobby type 3 test).
-
+//! `0x0022e06c`) and `live_ui_driver_clan_level` (`0x0022e0df`).
 use scene_extract::GuestRead;
 use scene_extract::ui::Unread;
 
@@ -353,23 +351,40 @@ fn start_state(mem: &dyn GuestRead) -> Result<Option<u32>, Unread> {
     Ok(if lobby == 3 { None } else { Some(1) })
 }
 
-/// `0x0022d730` (`0x0019a902`, `0x0019a8d0`): `minutes:seconds` while the
-/// start state is 10 or the session type is 2 or 3, else `-:--`. The state
-/// 10 is behind the pregame checks, which are not read (`Gap`), so the
-/// time here is 0.
-fn countdown(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
-    if start_state(mem)?.is_none() {
-        return Err(Gap::text("pregame_start_state"));
+/// The squad session's countdown flag (`bots::lobby::COUNTDOWN`); its
+/// seconds follow at `+4`.
+const SESSION_COUNTDOWN: u32 = 0x49a8;
+
+/// The seconds the squad session's countdown has left: `None` while none
+/// is set or the session does not read.
+fn countdown_seconds(mem: &dyn GuestRead) -> Option<i32> {
+    let session = live_session_at(mem, SESSIONS[0]).ok().flatten()?;
+    if byte(mem, session.checked_add(SESSION_COUNTDOWN)?).ok()? == 0 {
+        return None;
     }
+    let seconds = word(mem, session, SESSION_COUNTDOWN + 4).ok()? as i32;
+    (seconds >= 0).then_some(seconds)
+}
+
+/// `0x0022d730` (`0x0019a902`, `0x0019a8d0`): `minutes:seconds` of the
+/// squad session's countdown (0 with none) while the start state is 10 or
+/// the session type is 2 or 3, else `-:--`. State 10 is the tail of the
+/// pregame checks (`0x19a4c5`): a countdown starts only once the map,
+/// teams and leader checks passed, so in a pregame session it holds
+/// exactly while the countdown is set.
+fn countdown(mem: &dyn GuestRead) -> Result<Vec<u16>, Gap> {
+    let pregame = start_state(mem)?.is_none();
     let kind = if byte(mem, LOBBY_ON)? != 0 {
         session_type(mem)?
     } else {
         0
     };
-    let text = if matches!(kind, 2 | 3) {
-        "0:00"
+    let left = countdown_seconds(mem);
+    let text = if (pregame && left.is_some()) || matches!(kind, 2 | 3) {
+        let seconds = left.unwrap_or(0);
+        format!("{}:{:02}", seconds / 60, seconds % 60)
     } else {
-        "-:--"
+        "-:--".to_owned()
     };
     Ok(text.encode_utf16().collect())
 }
@@ -1194,15 +1209,68 @@ mod tests {
         // Type 3 is not a pregame lobby (start state 1), and counts down at 0.
         m.0.insert(SESSION_STATE, 3);
         assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("0:00")));
-        // Type 2 is the pregame lobby, whose checks are not read.
+        // Type 2 is the pregame lobby: its countdown, 0:00 with none set.
         m.0.insert(SESSION_STATE, 2);
-        assert_eq!(
-            write(&m, 0xe413, 0x0022_d730),
-            Err(Gap::text("pregame_start_state"))
-        );
+        assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("0:00")), "no countdown set");
+        m.0.insert(SESSION_AT + SESSION_COUNTDOWN, 1);
+        m.0.insert(SESSION_AT + SESSION_COUNTDOWN + 4, 65);
+        assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("1:05")), "the countdown the status line shows");
+        // Type 1 is a pregame lobby too, but only a set countdown (start
+        // state 10) shows a time.
+        m.0.insert(SESSION_STATE, 1);
+        assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("1:05")));
+        m.0.insert(SESSION_AT + SESSION_COUNTDOWN, 0);
+        assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("-:--")), "no countdown set");
+        m.0.insert(SESSION_AT + SESSION_COUNTDOWN, 1);
+        m.0.insert(SESSION_STATE, 2);
         // With no session in a lobby mode the start state is 0 whatever the type.
         m.0.insert(SESSION_AT + SESSION_MODE, 2);
         assert_eq!(write(&m, 0xe413, 0x0022_d730), Ok(text("0:00")));
+    }
+
+    /// A retail string with each token it holds written by its handler, as
+    /// the substitution pass does (`0x0022d2ee`), the handler read from
+    /// the unit's own body.
+    fn resolved(m: &Mem, template: &str) -> String {
+        let units: Vec<u16> = template
+            .encode_utf16()
+            .flat_map(|u| match u {
+                0xe413 => write(m, u, 0x0022_d730).expect("the countdown reads"),
+                0xe416 => write(m, u, 0x0022_d82f).expect("the leader reads"),
+                _ => vec![u],
+            })
+            .collect();
+        String::from_utf16(&units).unwrap()
+    }
+
+    /// The pregame lobby's status line in a custom game (session type 2):
+    /// the leader waiting to start has no token to write, the countdown
+    /// shows its time, and a member sees the leader's name. The strings
+    /// are `mainmenu.map`'s (`h2 strings mainmenu`).
+    #[test]
+    fn the_pregame_status_rows_resolve_to_their_strings() {
+        let waiting = "Waiting for you to start the game";
+        let counting = "Game start countdown in progress  \u{e413}\r\nPress \u{e102} to cancel";
+        let member = "Waiting for \u{e416} to start the game";
+        let mut m = Mem(BTreeMap::new());
+        m.0.insert(LOBBY_ON, 1);
+        squad(&mut m, 4);
+        m.0.insert(SESSION_STATE, 2);
+        m.0.insert(SESSION_AT + SESSION_LEADER, 7);
+        m.0.insert(SESSION_AT + SESSION_PLAYER_MASK, 0b1);
+        m.0.insert(player_at(0) + SESSION_PLAYER_MACHINE, 7);
+        put_wide(&mut m, player_at(0) + SESSION_PLAYER_NAME, "Alpha");
+        // The leader waiting: the string has no token and is drawn as is.
+        assert_eq!(resolved(&m, waiting), waiting);
+        // A member waits for the leader by name.
+        assert_eq!(resolved(&m, member), "Waiting for Alpha to start the game");
+        // The countdown: its time, which no longer drops the whole row.
+        m.0.insert(SESSION_AT + SESSION_COUNTDOWN, 1);
+        m.0.insert(SESSION_AT + SESSION_COUNTDOWN + 4, 5);
+        assert_eq!(
+            resolved(&m, counting),
+            "Game start countdown in progress  0:05\r\nPress \u{e102} to cancel"
+        );
     }
 
     #[test]
