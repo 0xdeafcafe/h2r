@@ -8,8 +8,8 @@
 [records]
 # 0x12c - 184 named (40 fields)
 ObjectCore = 116
-# 0x21c - 340 named (63 fields)
-UnitPart = 200
+# 0x21c - 358 named (68 fields)
+UnitPart = 182
 # 0x84 - 80 named (19 fields)
 ProjectilePart = 52
 # 0x110 - 2 (salt) - 21 named

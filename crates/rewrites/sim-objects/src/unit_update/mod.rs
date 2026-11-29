@@ -21,7 +21,7 @@
 //! | `c60c0`, `cba50` | [`movement`], [`clamp`] | [`movement`], [`clamp`] |
 //! | `c7840`, `c7300`, `c75d0`, `c7750` | [`aim`] | [`aim`] |
 //! | `111650` (K2) | [`animation_state`] | [`anim`] |
-//! | `10f720`, `1143d0`, `113d20`, `113d60`, `d1540`, `cffc0` | [`leaves`] | [`leaves`] |
+//! | `10f720`, `1143d0`, `113d20`, `113d60`, `d1540`, `cffc0`, `d0d20`, `d0c10`, `d1080` | [`leaves`] | [`leaves`] |
 //! | `b9fc0`, `1420f0`, `11d000`, `11ce20`, `1201a0`, `11f0d0` | [`world`] | [`world`] |
 //!
 //! A system reaches everything outside the object table through a
@@ -235,8 +235,54 @@ pub trait UnitHost {
     }
 
     // Callouts: guest functions.
-    /// `d0d20(unit)`: reads the unit's control.
-    async fn control_read(&mut self, unit: Datum);
+    /// `d0d20(unit)`: reads the unit's control ([`leaves::control_read`]).
+    async fn control_read(&mut self, unit: Datum)
+    where
+        Self: Sized,
+    {
+        leaves::control_read(self, unit).await
+    }
+    /// The controller binding calls `d0d20` makes: `a94b0(eax unit)`,
+    /// `a9440(eax unit, esi datum)`, `a7bc0(edx unit)` and `a9500(edi unit,
+    /// ebx datum)`.
+    async fn control_call(&mut self, _call: leaves::ControlCall, _unit: Datum, _datum: Datum) {
+        panic!("unit_update: this host does not answer the controller binding calls")
+    }
+    /// `16bae0`: the player datum array (`[4e8c24]`) holds `datum` (its
+    /// slot's salt is the datum's high half).
+    fn player_datum_valid(&self, _datum: Datum) -> bool {
+        panic!("unit_update: this host does not answer 16bae0")
+    }
+    /// `e69c0(ecx unit, edi n)`: clears unit state `n` and calls its
+    /// descriptor's callback.
+    async fn state_clear(&mut self, _unit: Datum, _n: u32) {
+        panic!("unit_update: this host does not answer e69c0")
+    }
+    /// `e6900(eax unit, edi &{state, link, seat (u16), flag (u8), 1 (u8)})`.
+    async fn state_apply(&mut self, _unit: Datum, _state: u32, _link: u32, _seat: u16, _flag: bool) {
+        panic!("unit_update: this host does not answer e6900")
+    }
+    /// `b9dd0(eax object, esi &out)`: the object's world position.
+    async fn object_position(&mut self, _object: Datum) -> [f32; 3] {
+        panic!("unit_update: this host does not answer b9dd0")
+    }
+    /// `b8d30(parent, marker, 1)` with `ebx` an out block, `cl` 0: the
+    /// marker's frame (thirteen floats at `+0x38` of the block), none when it
+    /// answers 0.
+    async fn marker_matrix(&mut self, _parent: Datum, _marker: u32) -> Option<[f32; 13]> {
+        panic!("unit_update: this host does not answer b8d30")
+    }
+    /// The five floats `d1080` reads from a unit definition (`+0xf0`): the
+    /// three gains and the two limits.
+    fn control_gains(&self, _def: Datum) -> [f32; 5] {
+        panic!("unit_update: this host does not answer the unit definition's gains")
+    }
+    /// The seat record `seat` of the vehicle definition `vehicle` (`+0x1cc`,
+    /// `0xb0` bytes a seat): the marker name (`+8`) and the five floats at
+    /// `+0x24`.
+    fn seat_control(&self, _vehicle: Datum, _seat: i16) -> (u32, [f32; 5]) {
+        panic!("unit_update: this host does not answer the vehicle seat's control")
+    }
     /// `d0080(unit, &desired_facing)`: the facing a parent seat gives,
     /// written into the unit's `desired_facing`.
     async fn seat_facing(&mut self, unit: Datum);
@@ -300,13 +346,23 @@ pub trait UnitHost {
     async fn dialogue_sound_step(&mut self, unit: Datum, sound: u32, line: u16, at: usize);
     /// `20fd50(unit, sound)`: ends the sound.
     async fn dialogue_sound_end(&mut self, unit: Datum, sound: u32);
-    /// `d0c10(unit)`: the powered seats' first step.
-    async fn control_begin(&mut self, unit: Datum);
+    /// `d0c10(unit)`: the powered seats' first step ([`leaves::control_begin`]).
+    async fn control_begin(&mut self, unit: Datum)
+    where
+        Self: Sized,
+    {
+        leaves::control_begin(self, unit).await
+    }
     /// `e68c0(n, unit)`: sets one unit state.
     async fn state_set(&mut self, unit: Datum, n: u32);
     /// `d1080(unit, frame, gains) -> al`: the unit's control frame, none
     /// when it has none.
-    async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame>;
+    async fn control_frame(&mut self, unit: Datum) -> Option<ControlFrame>
+    where
+        Self: Sized,
+    {
+        leaves::control_frame(self, unit).await
+    }
     /// `138880() -> al`.
     async fn view_test(&mut self, unit: Datum) -> bool;
 

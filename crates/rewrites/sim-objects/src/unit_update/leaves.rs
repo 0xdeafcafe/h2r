@@ -13,12 +13,15 @@
 //! | `113d20`, `113d60` | [`gate_step`] |
 //! | `d1540` | [`finish`] |
 //! | `cffc0` | [`delay_ended`] |
+//! | `d0d20` | [`control_read`] |
+//! | `d0c10` | [`control_begin`] |
+//! | `d1080` | [`control_frame`] |
 //! | `cbec0` | [`crate::ObjectRecord::grenade_pick`] |
 
 use guest_layout::Datum;
 
-use super::{UnitHost, rec, rec_mut};
-use crate::UnitPart;
+use super::{ControlFrame, UnitHost, rec, rec_mut};
+use crate::{ObjectCore, UnitPart};
 use crate::kinds::unit::{wake, weapon_hand_flag};
 
 /// The unit flags `cffc0` clears (bits 21 and 5: the first twice, as
@@ -106,4 +109,150 @@ pub async fn delay_ended<H: UnitHost>(h: &mut H, unit: Datum) {
         r.set_body_u8(CORE_FLAGS_BYTE, byte | 0x20);
         wake(h.table_mut(), unit);
     }
+}
+
+/// The four controller binding calls `d0d20` makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlCall {
+    /// `a94b0`: the unit's player stops controlling it.
+    Release,
+    /// `a9440`: the unit is attached to the player `datum`.
+    Attach,
+    /// `a7bc0`: the unit gives back its controller slot.
+    Free,
+    /// `a9500`: the unit takes the controller slot `datum`.
+    Bind,
+}
+
+/// The game phase `d0d20`, `d0c10` run only in.
+const PHASE_CONTROL: u8 = 4;
+
+/// `d0d20(unit)`: in game phase 4, when the player the unit has is not the
+/// one it was last bound to, the old binding is released (when there is a
+/// player) and the last player, when the player array still holds it, is
+/// attached; then when the unit's controller slot is not the last one it
+/// gave, that is freed (when it has one) and the last slot, when there is
+/// one, bound.
+pub async fn control_read<H: UnitHost>(h: &mut H, unit: Datum) {
+    if h.game_phase() != PHASE_CONTROL {
+        return;
+    }
+    let u = unit.raw();
+    let (player, last_player) = {
+        let r = rec(h.table(), "control_read", u);
+        (r.unit_field(UnitPart::PLAYER), r.unit_field(UnitPart::LAST_PLAYER))
+    };
+    if player != last_player {
+        if !player.is_none() {
+            h.control_call(ControlCall::Release, unit, Datum::NONE).await;
+        }
+        let last = rec(h.table(), "control_read", u).unit_field(UnitPart::LAST_PLAYER);
+        if !last.is_none() && h.player_datum_valid(last) {
+            h.control_call(ControlCall::Attach, unit, last).await;
+        }
+    }
+    let (slot, last_slot) = {
+        let r = rec(h.table(), "control_read", u);
+        (r.unit_field(UnitPart::CONTROL_SLOT), r.unit_field(UnitPart::LAST_CONTROL_SLOT))
+    };
+    if slot != last_slot {
+        if !slot.is_none() {
+            h.control_call(ControlCall::Free, unit, Datum::NONE).await;
+        }
+        let last = rec(h.table(), "control_read", u).unit_field(UnitPart::LAST_CONTROL_SLOT);
+        if !last.is_none() {
+            h.control_call(ControlCall::Bind, unit, last).await;
+        }
+    }
+}
+
+/// The unit states `d0c10` tests and sets.
+const STATE_SEATED: u32 = 0x1f;
+const STATE_A: u32 = 0x1d;
+const STATE_B: u32 = 0x1e;
+const STATE_C: u32 = 0x20;
+/// The state word `e6900` is given: a seat change.
+const STATE_SEAT_CHANGE: u32 = 0x1c;
+
+/// `d0c10(unit)`: in game phase 4. A unit in a seat of a parent other than
+/// the one (and seat) its control had last clears state `0x1f` (when set and
+/// it had no last parent) and sets state `0x1e` unless one of `0x1d`,
+/// `0x1e` and `0x20` is set. A unit with no parent that had a last parent
+/// then applies the seat change (`e6900`) with the last parent and seat.
+pub async fn control_begin<H: UnitHost>(h: &mut H, unit: Datum) {
+    if h.game_phase() != PHASE_CONTROL {
+        return;
+    }
+    let u = unit.raw();
+    let (parent, seat, last_parent, last_seat) = {
+        let r = rec(h.table(), "control_begin", u);
+        (
+            r.field(ObjectCore::PARENT),
+            r.unit_field(UnitPart::SEAT),
+            r.unit_field(UnitPart::LAST_PARENT),
+            r.unit_field(UnitPart::LAST_SEAT),
+        )
+    };
+    if !parent.is_none() && seat != -1 && !(parent == last_parent && seat == last_seat) {
+        if rec(h.table(), "control_begin", u).unit_state(STATE_SEATED) && last_parent.is_none() {
+            h.state_clear(unit, STATE_SEATED).await;
+        }
+        let set = |h: &H, n| rec(h.table(), "control_begin", u).unit_state(n);
+        if !set(h, STATE_A) && !set(h, STATE_B) && !set(h, STATE_C) {
+            h.state_set(unit, STATE_B).await;
+        }
+    }
+    let (parent, last_parent, last_seat, seated) = {
+        let r = rec(h.table(), "control_begin", u);
+        (
+            r.field(ObjectCore::PARENT),
+            r.unit_field(UnitPart::LAST_PARENT),
+            r.unit_field(UnitPart::LAST_SEAT),
+            r.unit_state(STATE_SEATED),
+        )
+    };
+    if parent.is_none() && !last_parent.is_none() {
+        h.state_apply(unit, STATE_SEAT_CHANGE, last_parent.raw(), last_seat as u16, seated).await;
+    }
+}
+
+/// `d1080(unit, &frame, &gains) -> al`: the unit's control frame and gains.
+/// A unit with no parent, or in no seat, has its own: scale 1, the
+/// forward and up of its record, its world position (`b9dd0`), and the
+/// five floats of its definition at `+0xf0`. A unit in a seat has the
+/// frame of the seat's marker on its parent (`b8d30`), the parent's world
+/// position, and the five floats of the seat's record at `+0x24`; none when
+/// the parent has no such marker. The frame's second axis is not written
+/// for the first: it is zero.
+pub async fn control_frame<H: UnitHost>(h: &mut H, unit: Datum) -> Option<ControlFrame> {
+    let u = unit.raw();
+    let (parent, seat) = {
+        let r = rec(h.table(), "control_frame", u);
+        (r.field(ObjectCore::PARENT), r.unit_field(UnitPart::SEAT))
+    };
+    if parent.is_none() || seat == -1 {
+        let position = h.object_position(unit).await;
+        let r = rec(h.table(), "control_frame", u);
+        let (forward, up, def) = (r.field(ObjectCore::FORWARD), r.field(ObjectCore::UP), r.field(ObjectCore::DEFINITION));
+        let g = h.control_gains(def);
+        return Some(ControlFrame {
+            scale: 1.0,
+            axes: [forward, [0.0; 3], up],
+            position,
+            gains: [g[0], g[1], g[2]],
+            limits: [g[3], g[4]],
+        });
+    }
+    let vehicle = rec(h.table(), "control_frame", parent.raw()).field(ObjectCore::DEFINITION);
+    let (marker, g) = h.seat_control(vehicle, seat);
+    let m = h.marker_matrix(parent, marker).await?;
+    let parent = rec(h.table(), "control_frame", u).field(ObjectCore::PARENT);
+    let position = h.object_position(parent).await;
+    Some(ControlFrame {
+        scale: m[0],
+        axes: [[m[1], m[2], m[3]], [m[4], m[5], m[6]], [m[7], m[8], m[9]]],
+        position,
+        gains: [g[0], g[1], g[2]],
+        limits: [g[3], g[4]],
+    })
 }

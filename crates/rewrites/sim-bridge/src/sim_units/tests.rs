@@ -213,6 +213,11 @@ const GAME_AT: u32 = 0x0060_5200;
 const DELAY_AT: u32 = 0x0060_5300;
 const DELAY_REC: u32 = 0x0060_5400;
 const DELAY_GLOBAL: u32 = 0x004e_034c;
+/// The players' datum array (`16bae0` reads it through `[4e8c24]`), its
+/// slots' data, and the slot size.
+const PLAYER_ARRAY_AT: u32 = 0x0060_6000;
+const PLAYER_DATA_AT: u32 = 0x0060_6100;
+const PLAYER_SLOT: u32 = 0x20;
 /// The `imm32`s of the two stance names `1143d0` compares.
 const STANCE_NAMES_AT: [usize; 2] = [0x0011_4410, 0x0011_4424];
 const LINK_NAMES_AT: usize = 0x0046_7430;
@@ -279,6 +284,21 @@ fn leaf_fields_2(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64) {
         }
         w8(g, b + 0x23e, r.pick(&[0, 1, 5, 0xff]) as u8);
         w8(g, b + 0x23f, r.pick(&[0, 1, 5, 0xff]) as u8);
+    }
+    // The players' datum array: three slots, each with a salt or none, and
+    // the unit's player and controller slots now and last time.
+    w32(g, points::PLAYERS.base, PLAYER_ARRAY_AT);
+    w32(g, PLAYER_ARRAY_AT + 0x24, PLAYER_SLOT);
+    w32(g, PLAYER_ARRAY_AT + 0x38, 3);
+    w32(g, PLAYER_ARRAY_AT + 0x44, PLAYER_DATA_AT);
+    for slot in 0..3 {
+        w16(g, PLAYER_DATA_AT + PLAYER_SLOT * slot, r.pick(&[0, 0x7001, 0x7001, 0x7002]) as u16);
+    }
+    for slot in [UNIT, DRIVER_SLOT, GUNNER_SLOT] {
+        let b = body_at(slot);
+        w32(g, b + 0x130, r.pick(&[NONE, 5, 6]));
+        w32(g, b + 0x2a8, r.pick(&[NONE, 0x1234, 0x7001_0001, 0x7002_0002, 0x7001_0002]));
+        w32(g, b + 0x2ac, r.pick(&[NONE, 5, 6]));
     }
     w32(g, points::GAME_GLOBALS.base, GAME_AT);
     w8(g, GAME_AT + 0xc, r.pick(&[0, 0, 4]) as u8);
@@ -408,6 +428,21 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
         0xe68c0 => vec![ecx, a[0]],
         0x113da0 | 0x113df0 | 0x1143d0 | 0xf42f0 | 0xcc380 | 0xd0d20 | 0x10f5f0 => vec![eax],
         0x110ab0 => vec![a[0]],
+        // The seats' callouts: the marker frame, the positions, the state
+        // clear and apply, and the view test.
+        0xb8d30 => vec![a[0], a[1], a[2], ecx & 0xff],
+        0xb9dd0 => vec![eax],
+        0xe69c0 => vec![ecx, edi],
+        0xe6900 => {
+            let at = |k: u32| g.u32(edi.wrapping_add(k)).unwrap();
+            vec![eax, at(0), at(4), at(8) & 0xffff, (at(8) >> 16) & 0xffff]
+        }
+        0x138880 => vec![],
+        // The controller binding calls of `d0d20`.
+        0xa94b0 => vec![eax],
+        0xa9440 => vec![eax, esi],
+        0xa7bc0 => vec![edx],
+        0xa9500 => vec![edi, ebx],
         // The graph's element, the animation step, the delay's notice and
         // the injury notice: the unit is the handle, every pointer read
         // through.
@@ -433,6 +468,7 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
 fn pop(target: u32) -> u32 {
     match target {
         0xe68c0 | 0x110ab0 | 0x1daea0 | 0x1d9240 | 0xd6660 => 4,
+        0xb8d30 => 12,
         0x100430 => 12,
         0x1c9c80 => 16,
         0xd7b80 => 24,
@@ -471,6 +507,16 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
             [imm(0xc4cf5), imm(0xc4cfd), imm(0xc4dfd), imm(0xc4e05), 0x55][(v % 5) as usize]
         }
         0x1daea0 => ENTRY_AT,
+        // The marker frame is written at `ebx + 0x38`; found by turns.
+        0xb8d30 => {
+            put_floats(g, raw.ebx.wrapping_add(0x38), wide, 13);
+            v & 1
+        }
+        0xb9dd0 => {
+            put_floats(g, raw.esi, wide, 3);
+            0
+        }
+        0x138880 => v & 1,
         0x113da0 | 0x113df0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0x110ab0 | 0xe6fe0 | 0x100880 => v & 1,
         _ => 0,
     };
@@ -611,6 +657,15 @@ async fn timers_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(did), 0))
 }
 
+/// `c5eb0 (unit: eax) -> al`: the powered seats, `ret 0`.
+async fn seats_entry(cx: Cx) -> EntryResult {
+    let unit = Datum(cx.entry().eax);
+    let mut host = UnitCalls::new(cx, unit);
+    let did = unit_update::seats(&mut host, unit).await;
+    host.flush();
+    Ok(Ret::new(u32::from(did), 0))
+}
+
 async fn movement_entry(cx: Cx) -> EntryResult {
     let unit = Datum(cx.arg(0)?);
     let mut host = UnitCalls::new(cx, unit);
@@ -657,6 +712,17 @@ fn the_typed_state_update_matches_c58f0() {
 }
 
 #[test]
+fn the_typed_powered_seats_match_c5eb0() {
+    // The seats' first step `d0c10`, the control refresh `ce0c0` with its
+    // frame `d1080`, and the landing test `e4050` with the seconds
+    // conversion `1469f0` are typed and run inline in the lifted original;
+    // the marker frame, the positions, the state calls and the view test
+    // are callouts in both.
+    let inline = [0xd0c10, 0xce0c0, 0xd1080, 0xe6fe0, 0xe4050, 0x1469f0];
+    body(&points::UNIT_POWERED_SEATS, &inline, 400, |cx| seats_entry(cx));
+}
+
+#[test]
 fn the_typed_timers_match_c6740() {
     // The delay `cffc0` is typed inside the timers and lifted in the
     // original: it runs inline there, its notice (`d6660`, `d7b80`)
@@ -672,7 +738,9 @@ fn the_typed_control_update_matches_c49b0() {
     // The linked unit's state `10f720` (with the graph's marker scans
     // `1dae20` and `1dae50`; the element lookup `1daea0` is a callout) and
     // the stance test `1143d0` are typed too.
-    let inline = [0xf42f0, 0xcc380, 0x10f5f0, 0xc7070, 0x10f720, 0x1143d0, 0x1dae20, 0x1dae50];
+    // The control read `d0d20` is typed too, with the player array's test
+    // `16bae0` (the binding calls it makes are callouts).
+    let inline = [0xf42f0, 0xcc380, 0x10f5f0, 0xc7070, 0x10f720, 0x1143d0, 0x1dae20, 0x1dae50, 0xd0d20, 0x16bae0];
     body(&points::UNIT_UPDATE_CONTROL, &inline, 400, |cx| control_entry(cx));
 }
 
