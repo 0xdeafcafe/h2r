@@ -63,6 +63,7 @@ forge = { path = "crates/extensions/forge" }
 forge-doc = { path = "crates/formats/forge-doc" }
 rules = { path = "crates/formats/rules" }
 forge-build = { path = "crates/tools/forge-build" }
+path-array = { path = "crates/tools/path-array" }
 host-dirs = { path = "crates/formats/host-dirs" }
 live-proto = { path = "crates/live/live-proto" }
 live-server = { path = "crates/live/live-server" }

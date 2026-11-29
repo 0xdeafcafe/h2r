@@ -1,0 +1,22 @@
+[package]
+name = "path-array"
+description = "The curve tool's maths: cubic bezier paths, an arc-length table, rotation-minimising frames and piece fitting into placements (docs/editor/studio-path-tool.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["editor/studio-path-tool.md"]
+status = "in progress"
+
+# No crate of the workspace: pure maths. `serde` makes `PathRecipe` a value
+# Studio keeps beside the group it produced.
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
