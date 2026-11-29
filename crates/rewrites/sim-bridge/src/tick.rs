@@ -158,6 +158,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::tick_phases::game_over_fade", engine::tick_phases::game_over_fade::GUEST_CALLS),
     ("engine::tick_phases::game_results", engine::tick_phases::game_results::GUEST_CALLS),
     ("engine::tick_phases::input_random", engine::tick_phases::input_random::GUEST_CALLS),
+    ("engine::tick_phases::time_clock", engine::tick_phases::time_clock::GUEST_CALLS),
     ("sim_bridge::unit_mouth", crate::unit_mouth::GUEST_CALLS),
 ];
 
@@ -231,6 +232,7 @@ mod tests {
                 "post_game",
                 "players_after",
                 "script_globals_step",
+                "time_clock_13c680",
                 "first_person",
                 "countdown_requests",
             ]

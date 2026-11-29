@@ -366,3 +366,115 @@ fn input_random_matches_lifted() {
     }
     assert_eq!(cases, 96);
 }
+
+/// A small xorshift for the seeded worlds.
+struct Rng(u32);
+impl Rng {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0
+    }
+    fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+        of[self.next() as usize % of.len()]
+    }
+}
+
+/// Floats that cover each compare: signs, zero, both NaN kinds.
+const FLOATS: [u32; 8] = [
+    0,
+    0x8000_0000,
+    0x3f80_0000,
+    0xbf80_0000,
+    0x3e80_0000,
+    0x7fc0_0000,
+    0x7f80_0001,
+    0x4120_0000,
+];
+
+/// Phase 2: the gates, then the slot mask and every stick code.
+#[test]
+fn input_random_matches_lifted() {
+    use engine::tick_phases::input_random::{ENGINE, ENTRY, SEEDS};
+    let Some(ram) = image_ram() else { return };
+    const E: u32 = 0x0060_0000;
+    const SEED: u32 = 0x0060_4000;
+    let mut r = Rng(0x1234_5678);
+    let mut cases = 0;
+    for engine in [0u32, E] {
+        for running in [0u8, 1] {
+            for mode in [0u32, 1, 2] {
+                for _ in 0..8 {
+                    let mut mem = ram.clone();
+                    put_u32(&mut mem, ENGINE, engine);
+                    put(&mut mem, E + 0x1120, &[running]);
+                    put_u32(&mut mem, E + 8, mode);
+                    put_u32(&mut mem, SEEDS, SEED);
+                    put_u32(&mut mem, SEED, r.next());
+                    put_u32(&mut mem, RECORD + 8, r.next());
+                    for i in 0..16 {
+                        put_u32(&mut mem, RECORD + 0x10 + 0x5c * i, r.pick(&FLOATS));
+                        put_u32(&mut mem, RECORD + 0x14 + 0x5c * i, r.pick(&FLOATS));
+                    }
+                    let why =
+                        format!("engine {engine:#x} running {running} mode {mode} case {cases}");
+                    case(ENTRY, &[], &[], &mem, &why);
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 96);
+}
+
+/// Phase 23: the countdown, the level both ways, and four slots on and
+/// around their rows' lengths.
+#[test]
+fn time_clock_matches_lifted() {
+    use engine::tick_phases::time_clock::{BLOCK, ENTRY, TABLE, TIME};
+    let Some(ram) = image_ram() else { return };
+    const B: u32 = 0x0060_0000;
+    const G: u32 = 0x0060_1000;
+    const T: u32 = 0x0060_2000;
+    const ROWS: u32 = 0x0060_3000;
+    let mut r = Rng(0x0bad_cafe);
+    let mut ram = ram;
+    put_u32(&mut ram, BLOCK, B);
+    put_u32(&mut ram, TIME, G);
+    put_u32(&mut ram, TABLE, T);
+    put_u32(&mut ram, T + 0x1f0, 4);
+    put_u32(&mut ram, T + 0x1f4, ROWS);
+    for s in 0..4 {
+        put_u32(
+            &mut ram,
+            ROWS + 36 * s + 0x1c,
+            (0.25f32 * s as f32).to_bits(),
+        );
+        put_u32(&mut ram, ROWS + 36 * s + 0x20, 0.5f32.to_bits());
+    }
+    let lengths = [0.25f32.to_bits(), (1.0f32 / 30.0).to_bits(), 0x7fc0_0000];
+    let mut cases = 0;
+    for counting in [0u32, 1] {
+        for rising in [0u8, 1] {
+            for _ in 0..16 {
+                let mut mem = ram.clone();
+                put_u32(&mut mem, G + 4, r.pick(&lengths));
+                put_u32(&mut mem, B + 0x18, counting);
+                put_u32(&mut mem, B + 0x1c, r.pick(&FLOATS));
+                put_u32(&mut mem, B, r.pick(&FLOATS));
+                put(&mut mem, B + 4, &[rising]);
+                for k in 0..4 {
+                    let slot = r.pick(&[-1i16, 0, 1, 2, 3, 4, 7]);
+                    let ticks = r.pick(&[0i16, 1, 2, 3, 5, -1, 0x7fff]);
+                    put(&mut mem, B + 8 + 4 * k, &slot.to_le_bytes());
+                    put(&mut mem, B + 10 + 4 * k, &ticks.to_le_bytes());
+                }
+                let why = format!("counting {counting} rising {rising} case {cases}");
+                case(ENTRY, &[], &[], &mem, &why);
+                cases += 1;
+            }
+        }
+    }
+    assert_eq!(cases, 64);
+}

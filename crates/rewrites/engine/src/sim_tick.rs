@@ -96,7 +96,8 @@ pub const SYSTEMS: &[System] = &[
     // The after-game countdown and the end fade, crate::tick_phases.
     rust(0x0013_8eb0, "script_globals_step"),
     guest(0x0022_6050, "game_save_policy"),
-    guest(0x0013_c680, "time_clock_13c680"),
+    // crate::tick_phases::time_clock.
+    rust(0x0013_c680, "time_clock_13c680"),
     guest(0x0012_3430, "object_list_update"),
     guest(0x0022_5730, "net_flag_decay"),
     // The first-person block's per-user refresh, crate::players_phases.
