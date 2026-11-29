@@ -1,28 +1,28 @@
 # gfx
 
-A Direct3D 8 (Xbox flavour) replacement on wgpu: texture decoding, the
-state model, and the presenter. It has three layers: Xbox data handling
-that needs no GPU (formats, swizzle, DXT, texture layout), the wgpu
-renderer and pipelines, and the presenter.
+The wgpu layer under the native renderer: retail texture decoding and
+layout, pass state and pipelines, upload rings and the presenter. The
+renderer's stages live in `native-render`; this crate is what they and the
+app shell share.
 
 ## Where it sits
 
-Domain `platform`; it depends only on `timeline`. `d3d` builds on it, and
-`assets`, `viewer`, `native-render`, `perf`, `h1-assets`, `boot`, `app`
-and `game` use it.
+Domain `platform`; it depends only on `timeline`. `assets`, `viewer`,
+`native-render`, `perf`, `h1-assets`, `boot`, `app` and `game` use it.
 
 ## Layout
 
 - `src/format.rs`, `src/swizzle.rs`, `src/dxt.rs`, `src/convert.rs`,
-  `src/encode.rs`: the CPU-only data handling.
-- `src/texture.rs`, `src/vertex.rs`, `src/state.rs`, `src/xdk.rs`: guest
-  texture, vertex and state types.
-- `src/renderer.rs`, `src/pipeline.rs`, `src/program.rs`, `src/compile.rs`:
-  the wgpu renderer and the pipeline compile.
-- `src/surface.rs`, `src/surface_alias.rs`, `src/depth_fill.rs`,
-  `src/occlusion.rs`: render targets, aliasing, depth and visibility.
-- `src/presenter.rs`, `src/resize.rs`, `src/readback.rs`: presenting,
-  scaling and readback.
+  `src/texture.rs`: the CPU-only retail data handling.
+- `src/vertex.rs`, `src/state.rs`, `src/xdk.rs`, `src/translate.rs`: pass
+  state, vertex declarations and their wgpu descriptors.
+- `src/pipeline.rs`, `src/compile.rs`, `src/pipeline_store.rs`,
+  `src/program.rs`, `src/guest_program.rs`: pipeline keys, the background
+  compiler, the persisted key list and the translated Xbox shader programs.
+- `src/renderer.rs`, `src/ring.rs`, `src/external.rs`: recorded draws and
+  their encoder, the upload rings, the stage interface.
+- `src/presenter.rs`, `src/readback.rs`, `src/blit.rs`: presenting and
+  readback.
 
 ## Features
 
@@ -31,7 +31,7 @@ and `game` use it.
 
 ## Tests
 
-`cargo nextest run -p gfx`. `examples/window.rs` opens a window. The timing tests (`tests/staging_cost.rs`,
+`cargo nextest run -p gfx`. The timing tests (`tests/staging_cost.rs`,
 `tests/pass_cost.rs`) are `#[ignore]`d.
 
 ## Docs

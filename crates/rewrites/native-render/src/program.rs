@@ -1717,7 +1717,6 @@ impl WorldPipelines {
             layout,
             vs_entry: "vs_main".into(),
             fs_entry: "fs_main".into(),
-            count_entry: None,
         };
         Self {
             archive: crate::pipelines::Pipelines::new(device, source, program, label),
@@ -4714,15 +4713,12 @@ mod tests {
                 for (buffer, offset, bytes) in &draws.writes {
                     arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
                 }
-                gfx::Renderer::encode_pass(
-                    &ctx,
+                gfx::renderer::encode_pass(
                     &mut enc,
                     &target,
                     gfx::Clear::NONE,
                     &draws.packets,
-                    None,
-                )
-                .unwrap();
+                );
             } else {
                 let mut uploads = gfx::ring::EncoderUploads {
                     device: &ctx.device,
@@ -4885,7 +4881,7 @@ mod tests {
             for (buffer, offset, bytes) in &draws.writes {
                 arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
             }
-            gfx::Renderer::encode_pass(&ctx, &mut enc, &target, gfx::Clear::NONE, &draws.packets, None).unwrap();
+            gfx::renderer::encode_pass(&mut enc, &target, gfx::Clear::NONE, &draws.packets);
             let front = arena.upload_commands(&ctx.queue);
             ctx.queue.submit(front.into_iter().chain([enc.finish()]));
             ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -4997,10 +4993,10 @@ mod tests {
                 arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
             }
             dispatch.record(&mut enc);
-            gfx::Renderer::encode_pass(&ctx, &mut enc, &target, gfx::Clear::NONE, &draws.packets, None).unwrap();
+            gfx::renderer::encode_pass(&mut enc, &target, gfx::Clear::NONE, &draws.packets);
             dispatch.record_late(&mut enc);
             if !late.is_empty() {
-                gfx::Renderer::encode_pass(&ctx, &mut enc, &target, gfx::Clear::NONE, &late, None).unwrap();
+                gfx::renderer::encode_pass(&mut enc, &target, gfx::Clear::NONE, &late);
             }
             let front = arena.upload_commands(&ctx.queue);
             ctx.queue.submit(front.into_iter().chain([enc.finish()]));

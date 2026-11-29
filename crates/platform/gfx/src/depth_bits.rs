@@ -4,10 +4,9 @@
 //! A depth-format texture is sampled as its raw bits
 //! ([`convert::depth_channels`](crate::convert::depth_channels): red, green
 //! and blue the depth bytes from most to least significant, alpha the
-//! stencil). For a render-to-texture depth level (a shadow map) that used
-//! to mean a readback ([`SurfaceStore::read_depth_as`]), the guest words
-//! `z << 8 | stencil` with `z = round(clamp(d, 0, 1) * 16777215)`, a CPU
-//! decode and an upload. [`DepthBits`] computes the same texels with a
+//! stencil). For a render-to-texture depth level (a shadow map) that would
+//! mean a readback of the guest words `z << 8 | stencil` with
+//! `z = round(clamp(d, 0, 1) * 16777215)`, a CPU decode and an upload. [`DepthBits`] computes the same texels with a
 //! compute pass that reads the surface's depth and stencil aspects, so
 //! nothing waits for the GPU.
 //!
@@ -16,8 +15,6 @@
 //! comparison of the exact remainder rather than WGSL's `round`, which
 //! rounds halves to even. `depth_bits_*` tests compare the two paths over
 //! every 24-bit depth value and a sweep of other `f32` depths.
-//!
-//! [`SurfaceStore::read_depth_as`]: crate::surface::SurfaceStore::read_depth_as
 
 use crate::context::GfxContext;
 

@@ -15,7 +15,6 @@ use std::sync::{Arc, Mutex};
 /// One generation's private chain, shared by its caster pass, its filter
 /// pass and the receiver boundary.
 pub struct Chain {
-    ctx: gfx::GfxContext,
     /// The pairs by size: one per render scale the chain recorded at.
     pairs: Mutex<Vec<Arc<Pair>>>,
     output: Output,
@@ -24,9 +23,8 @@ pub struct Chain {
 impl Chain {
     /// `output` is the layer-10 call's: the receiver term of layer 11
     /// resolves through it.
-    pub fn new(ctx: gfx::GfxContext, output: Output) -> Arc<Self> {
+    pub fn new(output: Output) -> Arc<Self> {
         Arc::new(Self {
-            ctx,
             pairs: Mutex::new(Vec::new()),
             output,
         })
@@ -96,9 +94,6 @@ impl PrivateCasters {
         let StageWork::Draws(draws) = self.inner.record(t, view) else {
             return Err("caster pass has no packets");
         };
-        if draws.packets.iter().any(gfx::RecordedDraw::counts_samples) {
-            return Err("caster writes a visibility query");
-        }
         let pair = Arc::new(
             Pair::scaled(&t.device, t.color_format, Some(t.depth_format), t.size, view.guest_size)
                 .ok_or("private shadow pair unavailable")?,
@@ -108,15 +103,13 @@ impl PrivateCasters {
             t.queue.write_buffer(buffer, *offset, bytes);
         }
         self.chain.add(&pair)?;
-        let ctx = self.chain.ctx.clone();
         let packets = draws.packets;
         Ok(ExternalEncoded {
             ranges: draws.ranges,
             draws: packets.len(),
             passes: 1,
             commands: Box::new(move |encoder| {
-                // Checked above; encode_pass refuses nothing else.
-                let _ = pair.record_casters(&ctx, encoder, &packets);
+                pair.record_casters(encoder, &packets);
             }),
         })
     }
@@ -141,10 +134,7 @@ mod tests {
 
     #[test]
     fn an_offer_is_claimed_once_and_an_unclaimed_one_comes_back() {
-        let Ok(ctx) = gfx::GfxContext::headless() else {
-            return;
-        };
-        let chain = Chain::new(ctx, Default::default());
+        let chain = Chain::new(Default::default());
         offer(Arc::clone(&chain));
         assert!(take().is_some_and(|c| Arc::ptr_eq(&c, &chain)));
         assert!(withdraw().is_none(), "a claimed offer is not returned");
@@ -159,7 +149,7 @@ mod tests {
             return;
         };
         let output: Output = Default::default();
-        let chain = Chain::new(ctx.clone(), Arc::clone(&output));
+        let chain = Chain::new(Arc::clone(&output));
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let guest = (8, 4);
         for size in [guest, (16, 8), (32, 16)] {
@@ -182,7 +172,7 @@ mod tests {
             return;
         };
         let output: Output = Default::default();
-        let chain = Chain::new(ctx.clone(), Arc::clone(&output));
+        let chain = Chain::new(Arc::clone(&output));
         assert!(chain.pair().is_none());
         let pair = Pair::new(&ctx.device, wgpu::TextureFormat::Rgba8Unorm, None, (8, 4)).unwrap();
         chain.publish(&pair);

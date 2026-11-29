@@ -2670,7 +2670,6 @@ dependencies = [
 name = "gfx"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "bytemuck",
  "canvas-fit",
  "frame-types",
@@ -2685,7 +2684,6 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "wgpu",
- "winit",
 ]
 
 [[package]]

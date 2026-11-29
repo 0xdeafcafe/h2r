@@ -213,7 +213,7 @@ impl ScreenMap {
 
 /// Whether a view's depth target can seed the pyramid, or the counter of
 /// why not ([`OcclusionSkips`]): a game view's guest depth surface is
-/// sampleable (`gfx::surface`'s depth usage), but a multisampled one is
+/// sampleable, but a multisampled one is
 /// not.
 pub fn depth_servable(t: &wgpu::Texture) -> bool {
     sampleable(t)

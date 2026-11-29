@@ -4,8 +4,7 @@
 use app::frame::{self, SLOT_FORMAT};
 use app::{AppConfig, Compositor, Control, Filter, GuestHost, PacePolicy, Viewport};
 use gfx::readback::read_texture;
-use gfx::surface::{SurfaceDesc, SurfaceKind, SurfaceStore};
-use gfx::{Clear, D3DFormat, GfxContext, OffscreenTarget, Renderer};
+use gfx::{GfxContext, OffscreenTarget};
 
 fn gpu() -> Option<GfxContext> {
     match GfxContext::headless() {
@@ -95,22 +94,6 @@ fn the_front_frame_is_never_written_while_held() {
             red,
             "front overwritten by publish {}",
             i + 2
-        );
-    }
-    // And through the GPU blit path (the present hook's), not only uploads.
-    let mut store = SurfaceStore::new(ctx.caps);
-    let surf = store
-        .create(
-            &ctx,
-            SurfaceDesc::new(D3DFormat::X8R8G8B8, 8, 8),
-            SurfaceKind::Color,
-        )
-        .unwrap();
-    for _ in 0..3 {
-        sink.submit_surface(&store, surf).unwrap();
-        assert_eq!(
-            read_texture(&ctx, &held.texture, wgpu::TextureAspect::All, 4, size),
-            red
         );
     }
     let next = source.latest().unwrap();
@@ -221,112 +204,6 @@ fn presented_frames_count_made_only_between_game_frames() {
     present(false);
     let s = source.stats();
     assert_eq!((s.published, s.made), (3, 1));
-}
-
-/// The D3D path: a gfx colour surface goes through the present hook.
-#[test]
-fn present_hook_copies_the_back_buffer() {
-    let Some(ctx) = gpu() else { return };
-    let (sink, source) = frame::channel(&ctx);
-    let mut hook = sink.into_present_hook();
-    let mut store = SurfaceStore::new(ctx.caps);
-    let mut renderer = Renderer::new(&ctx);
-    let mut clear_to = |store: &SurfaceStore, id, color: [f32; 4]| {
-        let mut enc = ctx.device.create_command_encoder(&Default::default());
-        {
-            let target = store.target(id, None).unwrap();
-            renderer
-                .render(&ctx, &mut enc, &target, Clear::all(color), &[])
-                .unwrap();
-        }
-        ctx.queue.submit([enc.finish()]);
-    };
-
-    // A8R8G8B8 keeps alpha.
-    let argb = store
-        .create(
-            &ctx,
-            SurfaceDesc::new(D3DFormat::A8R8G8B8, 64, 48),
-            SurfaceKind::Color,
-        )
-        .unwrap();
-    clear_to(&store, argb, [1.0, 0.0, 0.0, 0.5]);
-    hook(&ctx, &store, argb, 0, None);
-    let f = source.latest().unwrap();
-    assert_eq!(f.size, (64, 48));
-    let px = read_texture(&ctx, &f.texture, wgpu::TextureAspect::All, 4, f.size);
-    assert_eq!(&px[..3], &[255, 0, 0]);
-    assert!((126..=129).contains(&px[3]), "alpha {}", px[3]);
-
-    // X8R8G8B8 is shown opaque whatever the alpha channel holds.
-    let xrgb = store
-        .create(
-            &ctx,
-            SurfaceDesc::new(D3DFormat::X8R8G8B8, 640, 480),
-            SurfaceKind::Color,
-        )
-        .unwrap();
-    clear_to(&store, xrgb, [0.0, 1.0, 0.0, 0.0]);
-    hook(&ctx, &store, xrgb, 0, None);
-    let f = source.latest().unwrap();
-    assert_eq!(f.size, (640, 480));
-    let px = read_texture(&ctx, &f.texture, wgpu::TextureAspect::All, 4, f.size);
-    assert_eq!(&px[..4], &[0, 255, 0, 255]);
-    let mut ramp = [0u8; 768];
-    ramp[255] = 37;
-    ramp[256] = 81;
-    ramp[512] = 129;
-    clear_to(&store, argb, [1.0, 0.0, 0.0, 0.5]);
-    hook(&ctx, &store, argb, 0, Some(&ramp));
-    let f = source.latest().unwrap();
-    let px = read_texture(&ctx, &f.texture, wgpu::TextureAspect::All, 4, f.size);
-    assert_eq!(&px[..3], &[37, 81, 129]);
-    assert!((126..=129).contains(&px[3]));
-    assert_eq!(source.stats().published, 3);
-    // Flags 0 are the presents of frames the host made between the guest's
-    // (display frames between scenes); a guest `Swap` presents with its own flags. The
-    // title's guest rate counts only the latter.
-    assert_eq!(source.stats().made, 3);
-    hook(&ctx, &store, argb, 4, None);
-    let s = source.stats();
-    assert_eq!((s.published, s.made), (4, 3));
-    assert_eq!(frame::MADE_FRAME_FLAGS, 0);
-
-    // Put a mark at the centre of player three's quadrant so this checks
-    // both the crop dimensions and translation of its texture coordinates.
-    ctx.queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: store.get(xrgb).unwrap().texture(),
-            mip_level: 0,
-            origin: wgpu::Origin3d { x: 478, y: 358, z: 0 },
-            aspect: wgpu::TextureAspect::All,
-        },
-        &[255; 4 * 4 * 4],
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(16), rows_per_image: None },
-        wgpu::Extent3d { width: 4, height: 4, depth_or_array_layers: 1 },
-    );
-    let (sink, local_view) = frame::channel(&ctx);
-    let (send, sampled) = std::sync::mpsc::channel();
-    let mut crop = sink.into_filtered_guest_present_hook(
-        2,
-        (640, 480),
-        || Some([320, 240, 320, 240]),
-        |due, size| due && size == Some((640, 480)),
-        move |sink, result| {
-            send.send(sink.read_published_rgba(result.unwrap()).unwrap()).unwrap();
-        },
-    );
-    crop(&ctx, &store, xrgb, 0, None);
-    let seat = local_view.latest().unwrap();
-    assert_eq!(seat.size, (320, 240));
-    let pixels = read_texture(&ctx, &seat.texture, wgpu::TextureAspect::All, 4, seat.size);
-    assert_eq!(&pixels[..4], &[0, 255, 0, 255]);
-    let centre = (120 * 320 + 160) * 4;
-    assert_eq!(&pixels[centre..centre + 4], &[255; 4]);
-    assert_eq!(sampled.try_recv().unwrap(), (seat.size, pixels));
-    crop(&ctx, &store, xrgb, 0, None);
-    assert_eq!(local_view.stats().published, 1);
-    assert!(sampled.try_recv().is_err());
 }
 
 fn composite(
@@ -472,7 +349,6 @@ fn headless_host_exposes_the_guest_interface() {
     assert!(host.take_input().is_none(), "input is handed out once");
     assert!(host.keyboard().is_some());
     assert_eq!(host.sample_rate(), app::audio_out::FALLBACK_RATE);
-    let _hook = host.present_hook();
     let mut sink = host.frame_sink();
     sink.submit_rgba((2, 2), &[0; 16]).unwrap();
     assert_eq!(host.frame_stats().published, 1);

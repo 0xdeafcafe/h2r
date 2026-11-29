@@ -580,7 +580,8 @@ fn before_the_no_unit_path_marks_a_spectated_player_once() {
             format!("local_mark {found}").as_str()
         ]
     );
-    assert_eq!(st.player(me).unwrap().u16_at(2) & 0x600, 0x600);
+    // Bit 9 is set, then the request (bit 10, byte 3 bit 2) is consumed.
+    assert_eq!(st.player(me).unwrap().u16_at(2) & 0x600, 0x200);
     // A client sends the mark instead.
     let env = Env { machine: 4, ..env };
     st.player_mut(me).unwrap().set_u16(2, 0x400);

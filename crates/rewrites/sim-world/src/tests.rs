@@ -119,10 +119,7 @@ fn rng_stream_is_golden() {
     // little-endian words.
     let mut r = Rng::new(7);
     let draws: Vec<u32> = (0..1024).map(|_| r.next_u32()).collect();
-    assert_eq!(
-        draws[..6],
-        [0x3d20_bdba, 0xe9da_b1d1, 0x9ccc_40fc, 0xed4e_a82b, 0x0ca1_9f8e, 0xdb14_a195]
-    );
+    assert_eq!(draws[..6], [0x3d20_bdba, 0xe9da_b1d1, 0x9ccc_40fc, 0xed4e_a82b, 0x0ca1_9f8e, 0xdb14_a195]);
     assert_eq!(draws[1023], 0x027c_0407);
     let mut h = Fnv64::new();
     for d in &draws {
@@ -183,10 +180,7 @@ fn restore_refuses_inconsistent_pools() {
     let at = bytes.len() - (2 + 8 + 2) - 4;
     let mut bad = bytes.clone();
     bad[at] = 2;
-    assert!(matches!(
-        World::restore(&bad),
-        Err(RestoreError::Corrupt { kind: kind::PROBE, .. })
-    ));
+    assert!(matches!(World::restore(&bad), Err(RestoreError::Corrupt { kind: kind::PROBE, .. })));
 }
 
 /// A subsystem store for the tests: one `u32`, saved in the sound kind.
@@ -248,4 +242,35 @@ fn a_held_store_saves_in_its_kinds_place_and_restores_in_place() {
     let plain = sample().save();
     assert_eq!(back.restore_into(&plain).err(), Some(RestoreError::MissingSection { kind: kind::SOUND }));
     assert_eq!(back.save(), bytes);
+}
+
+#[test]
+fn a_pool_tracks_the_slots_changed_since_its_last_scatter() {
+    let mut w = World::new(1);
+    let a = w.probe.alloc(probe(1, 1, 0)).unwrap();
+    let b = w.probe.alloc(probe(2, 2, 0)).unwrap();
+    let c = w.probe.alloc(probe(3, 3, 0)).unwrap();
+    assert_eq!(w.probe.dirty_slots(), [0, 1, 2]);
+    w.probe.clear_dirty();
+    assert!(!w.probe.is_dirty());
+    // A read marks nothing; a mutable borrow marks its slot; a free marks
+    // the slot whose salt and bit clear in the guest.
+    assert_eq!(w.probe.get(a).unwrap().value, 1);
+    assert!(!w.probe.is_dirty());
+    w.probe.get_mut(c).unwrap().value = 9;
+    w.probe.free(b).unwrap();
+    assert_eq!(w.probe.dirty_slots(), [1, 2]);
+    w.probe.clear_dirty();
+    // A restored pool has not been scattered: every slot is dirty.
+    let back = World::restore(&w.save()).unwrap();
+    assert_eq!(back.probe.dirty_slots(), [0, 2]);
+    // A slot past 64 lands in the second word.
+    let mut big = Pool::<Probe>::new(200, 1);
+    for i in 0..100 {
+        big.alloc(probe(i, 0, 0)).unwrap();
+    }
+    big.clear_dirty();
+    let h = big.handle_at(70).unwrap();
+    big.get_mut(h).unwrap().value = 0;
+    assert_eq!(big.dirty_slots(), [70]);
 }

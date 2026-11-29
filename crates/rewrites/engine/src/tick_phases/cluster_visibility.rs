@@ -429,6 +429,8 @@ pub(crate) mod tests {
         let mut g = FakeGuest::new();
         g.map(STACK - 0x8000, 0x10000);
         idle(&mut g);
+        // The listener table: a changed set walks all 68 rows, which span two pages.
+        g.map(LISTENERS, LISTENERS_END + 4);
         g.put_u32(E + KIND, 3)
             .put_u32(B + CLUSTERS, 64)
             .put_u32(B + ROWS, VIS);

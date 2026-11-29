@@ -413,8 +413,8 @@ fn truncate(v: f32) -> i32 {
 /// animated left and bottom, moved by the skin's offsets, or, for a class
 /// the host registered at run time, by the offsets `placed` gives for its
 /// vtable and height (the game's `list-scroll-arrows` hook moves the
-/// game's quads the same way). A runtime class `placed` does not know is
-/// the game's (`draw_runtime_class`).
+/// game's quads the same way). A runtime class `placed` does not know
+/// keeps the skin's placement.
 pub(super) fn arrows(mem: &dyn GuestRead, widget: u32, viewport: u32, placed: super::ListArrows) -> Read<Vec<UiBitmap>> {
     let r = Reader(mem);
     // `0x0022f0ff`: a hidden or disabled list draws nothing.
@@ -453,11 +453,14 @@ pub(super) fn arrows(mem: &dyn GuestRead, widget: u32, viewport: u32, placed: su
     if visible == [false; 2] {
         return Ok(Vec::new());
     }
+    // A runtime class the host places (`list-scroll-arrows` moves its
+    // quads) draws there; any other class, retail or runtime, keeps the
+    // skin's placement, as the game's quads do.
     let class = match r.retail_table(widget) {
         Ok(_) => None,
-        Err(gap) => {
+        Err(_) => {
             let height = i32::from(r.short(widget, 0x24)?) - i32::from(r.short(widget, 0x20)?);
-            Some(placed(r.word(widget, 0)?, height).ok_or(gap)?)
+            placed(r.word(widget, 0)?, height)
         }
     };
     let animated_edge = |edge, offset| -> Read<i16> {
@@ -792,6 +795,9 @@ mod tests {
         // Up at the left plus 1 and the bottom plus 2; down plus 3 and
         // less 4, about the canvas's centre with Y down.
         assert_eq!(art.iter().map(|a| [a.rect[0], a.rect[1]]).collect::<Vec<_>>(), [[331.0, 208.0], [333.0, 214.0]]);
-        assert_eq!(arrows(&m, widget, viewport, &|_, _| None), Err(Gap::class("draw_runtime_class")));
+        // A runtime class the host does not place keeps the skin's arrows.
+        let kept = arrows(&m, widget, viewport, &|_, _| None).unwrap();
+        assert_eq!(kept.len(), art.len());
+        assert_ne!(kept.iter().map(|a| a.rect).collect::<Vec<_>>(), art.iter().map(|a| a.rect).collect::<Vec<_>>());
     }
 }

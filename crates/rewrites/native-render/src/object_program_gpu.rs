@@ -945,7 +945,7 @@ impl Shared {
             immediate_size: 0,
         });
         let shader = ShaderProgram {
-            module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into(), count_entry: None,
+            module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into(),
         };
         let compiler = crate::pipelines::Pipelines::new(device, wgsl, shader, "native object program");
         self.shaders.insert(key, compiler.clone());

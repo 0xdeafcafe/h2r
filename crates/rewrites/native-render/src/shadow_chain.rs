@@ -6,7 +6,8 @@
 //! [`Pair::filter_slots`]) and the receivers sample [`Pair::sampled`].
 //! Nothing here reads guest state.
 
-use gfx::{Clear, GfxContext, RecordedDraw, RenderTarget, Renderer};
+use gfx::renderer::encode_pass;
+use gfx::{Clear, RecordedDraw, RenderTarget};
 
 use crate::glow::PostSurface;
 use crate::shadow_gpu::{MapKind, SampledMap};
@@ -111,15 +112,7 @@ impl Pair {
 
     /// Clear the mask and draw the casters into it in their order. The
     /// draws must have been recorded for this pair's formats and size.
-    pub fn record_casters(
-        &self,
-        ctx: &GfxContext,
-        encoder: &mut wgpu::CommandEncoder,
-        draws: &[RecordedDraw],
-    ) -> Result<usize, &'static str> {
-        if draws.iter().any(RecordedDraw::counts_samples) {
-            return Err("caster writes a visibility query");
-        }
+    pub fn record_casters(&self, encoder: &mut wgpu::CommandEncoder, draws: &[RecordedDraw]) -> usize {
         let target = RenderTarget {
             color: &self.mask,
             color_format: self.mask.texture().format(),
@@ -128,8 +121,7 @@ impl Pair {
             size: self.size,
             samples: 1,
         };
-        Renderer::encode_pass(ctx, encoder, &target, Self::clear(), draws, None)
-            .map_err(|_| "private caster batch refused")
+        encode_pass(encoder, &target, Self::clear(), draws)
     }
 
     /// The filter's two slots: the mask in place of target 10, the other
@@ -178,6 +170,7 @@ impl Pair {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gfx::GfxContext;
     use frame_scene::{ShadowFilter, ShadowFilterDraw};
     use shaders::psh::{self, PixelShaderDef};
 
@@ -242,7 +235,7 @@ mod tests {
 
         // No casters: the mask holds the begin's clear.
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
-        pair.record_casters(&ctx, &mut encoder, &[]).unwrap();
+        pair.record_casters(&mut encoder, &[]);
         ctx.queue.submit([encoder.finish()]);
         assert_eq!(read(&pair.mask), [255u8, 255, 255, 0].repeat(16));
 

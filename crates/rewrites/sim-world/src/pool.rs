@@ -4,7 +4,6 @@
 //! `high_water`, exactly as `datum_new` does, so handles and iteration order
 //! match retail's.
 
-
 use crate::hash::Fnv64;
 use crate::save::{Reader, RestoreError, Writer};
 
@@ -60,6 +59,11 @@ pub struct Pool<T> {
     /// A `OnceLock`, not a `Cell`, so a pool is `Sync`: a system may hold
     /// `&` stores across a seam's await.
     hash: std::sync::OnceLock<u64>,
+    /// Slots changed since the last scatter or import, one bit per slot
+    /// index (docs/engine/sim-world.md, "Dirty slots"). Interior (a mutex, so the pool
+    /// stays `Sync`), so a scatter that takes `&self` can clear it. Not state: never saved or
+    /// hashed.
+    dirty: std::sync::Mutex<Vec<u64>>,
 }
 
 const SALT_FLOOR: u16 = 0x8000;
@@ -78,6 +82,51 @@ impl<T> Pool<T> {
             next_salt: if seed == SALT_END { SALT_FLOOR } else { seed },
             active: 0,
             hash: std::sync::OnceLock::new(),
+            dirty: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    fn mark(&self, index: usize) {
+        let mut bits = self.dirty.lock().unwrap();
+        let word = index >> 6;
+        if bits.len() <= word {
+            bits.resize(word + 1, 0);
+        }
+        bits[word] |= 1 << (index & 63);
+    }
+
+    /// Whether any slot changed since the last [`Pool::clear_dirty`].
+    pub fn is_dirty(&self) -> bool {
+        self.dirty.lock().unwrap().iter().any(|w| *w != 0)
+    }
+
+    /// The slot indices changed since the last [`Pool::clear_dirty`], in
+    /// order: an alloc, a free (the slot's salt and bit clear in the
+    /// guest) or a `&mut` borrow of a record marks its slot. A scatter
+    /// writes these and nothing else.
+    pub fn dirty_slots(&self) -> Vec<u16> {
+        let bits = self.dirty.lock().unwrap();
+        let mut out = Vec::new();
+        for (w, word) in bits.iter().enumerate() {
+            for b in 0..64 {
+                if word >> b & 1 != 0 {
+                    out.push((w * 64 + b) as u16);
+                }
+            }
+        }
+        out
+    }
+
+    /// The pool and the guest agree: after a scatter, or after an import.
+    pub fn clear_dirty(&self) {
+        self.dirty.lock().unwrap().clear();
+    }
+
+    /// Every slot below the high water counts as changed, for a pool whose
+    /// guest copy is not known to agree (a restore).
+    pub fn mark_all_dirty(&self) {
+        for i in 0..self.slots.len() {
+            self.mark(i);
         }
     }
 
@@ -124,6 +173,7 @@ impl<T> Pool<T> {
         }
         self.active += 1;
         self.free_scan_start = slot + 1;
+        self.mark(slot as usize);
         Some(Handle::new(salt, slot as u16))
     }
 
@@ -133,6 +183,7 @@ impl<T> Pool<T> {
         self.live(h).ok_or(StaleHandle(h))?;
         self.hash = std::sync::OnceLock::new();
         let i = u32::from(h.index());
+        self.mark(i as usize);
         let slot = &mut self.slots[i as usize];
         slot.salt = 0;
         let value = slot.value.take().ok_or(StaleHandle(h))?;
@@ -158,6 +209,7 @@ impl<T> Pool<T> {
     pub fn get_mut(&mut self, h: Handle) -> Option<&mut T> {
         let i = self.live(h)?;
         self.hash = std::sync::OnceLock::new();
+        self.mark(i);
         self.slots[i].value.as_mut()
     }
 
@@ -170,9 +222,7 @@ impl<T> Pool<T> {
 
     /// Live records in slot order.
     pub fn iter(&self) -> impl Iterator<Item = (Handle, &T)> {
-        self.slots.iter().enumerate().filter_map(|(i, s)| {
-            s.value.as_ref().map(|v| (Handle::new(s.salt, i as u16), v))
-        })
+        self.slots.iter().enumerate().filter_map(|(i, s)| s.value.as_ref().map(|v| (Handle::new(s.salt, i as u16), v)))
     }
 
     /// The salt the next `alloc` takes (the header's `next_salt`).
@@ -218,6 +268,7 @@ impl<T> Pool<T> {
             next_salt,
             active,
             hash: std::sync::OnceLock::new(),
+            dirty: std::sync::Mutex::new(Vec::new()),
         })
     }
 
@@ -257,13 +308,7 @@ impl<T: Record> Pool<T> {
         *self.hash.get_or_init(|| Fnv64::of(&self.encode()))
     }
 
-    pub fn decode(
-        kind: u16,
-        capacity: u32,
-        name: u16,
-        version: u16,
-        body: &[u8],
-    ) -> Result<Self, RestoreError> {
+    pub fn decode(kind: u16, capacity: u32, name: u16, version: u16, body: &[u8]) -> Result<Self, RestoreError> {
         let bad = |what| RestoreError::Corrupt { kind, what };
         let fresh = Self::new(capacity, name);
         if version != fresh.version() {
@@ -305,13 +350,16 @@ impl<T: Record> Pool<T> {
             return Err(bad("free slot below the scan start"));
         }
         r.end(kind)?;
-        Ok(Self {
+        let pool = Self {
             capacity,
             slots,
             free_scan_start,
             next_salt,
             active,
             hash: std::sync::OnceLock::new(),
-        })
+            dirty: std::sync::Mutex::new(Vec::new()),
+        };
+        pool.mark_all_dirty();
+        Ok(pool)
     }
 }

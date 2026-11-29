@@ -7,9 +7,7 @@
 
 use gfx::GfxContext;
 use gfx::depth_bits::DepthBits;
-use gfx::encode::{DepthPlane, encode_depth};
 use gfx::format::D3DFormat;
-use gfx::surface::SurfaceLayout;
 
 const W: u32 = 4096;
 
@@ -139,18 +137,14 @@ fn cpu_bits(
         .map(|c| f32::from_le_bytes(*c))
         .collect();
     let n = (W * rows) as usize;
-    let plane = DepthPlane {
-        depth: depth.clone(),
-        stencil: Some(vec![stencil; n]),
-    };
-    let words = encode_depth(
-        D3DFormat::LinD24S8,
-        &plane,
-        W,
-        rows,
-        &SurfaceLayout::Linear { pitch: W * 4 },
-    )
-    .unwrap();
+    // The retail D24S8 word: `round(clamp(d, 0, 1) * 16777215) << 8 | stencil`.
+    let words: Vec<u8> = depth
+        .iter()
+        .flat_map(|d| {
+            let z = (d.clamp(0.0, 1.0) * 16_777_215.0).round() as u32;
+            ((z << 8) | u32::from(stencil)).to_le_bytes()
+        })
+        .collect();
     (
         gfx::convert::depth_channels(D3DFormat::LinD24S8, &words, n).unwrap(),
         depth,

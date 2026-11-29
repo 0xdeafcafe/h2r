@@ -152,6 +152,33 @@ phase table owns more guest phases than the file allows, and a slice that
 moves a phase to Rust lowers the number in the same commit. The goal is 0:
 only our own simulation.
 
+**Row seams.** A `SYSTEMS` row carries the stores it `reads` and `writes`
+(`sim_world::StoreSet`) and a `Run`: `World` (Rust over typed stores, no
+guest memory), `Port` (Rust that still addresses guest memory) or `Guest`
+(the lifted body). Every `Port` and `Guest` row is a seam, and no row is a
+`World` row yet ([sim-world-design.md](sim-world-design.md), "The
+schedule"). The driver (`sim_tick::run_rows`) calls `Rows::seam` around each
+such row: `sim_bridge::tick::WorldSeam` scatters the dirty slots
+(`Pool::dirty_slots`) of the stores in `reads` and `writes` before it, and
+imports the stores in `writes` after it
+(`sim_bridge::world::scatter_dirty`, `import_stores`).
+
+The stores the bridge
+holds are the objects (with the lights and effects arrays), the players and
+the Havok heap; a store the world does not hold yet has nothing to copy. The
+tick's first row also imports the objects and players in whole, for what the
+loader, the frame loop and the hooks wrote since the last tick, and the tick
+no longer imports at its exit. A row that leaves its sets unmapped declares
+every store, so its seam copies all of them; rows 10 and 12 also write
+physics, because their guest bodies move Havok bodies in the heap.
+
+`crates/rewrites/sim-bridge/seam-ledger.toml` is the ratchet: per store, the
+`Port` rows and the `Guest` rows whose sets name it, which only fall.
+`seam_ratchet_does_not_grow` fails when a count is above its line;
+`every_port_and_guest_row_has_a_seam` runs a tick and checks that the seam
+is called before and after each such row, in table order. A store at 0 in
+both tables has no import, no scatter and no memory view.
+
 **Proof.** `tests/sim_tick_differential.rs` (engine, `differential`) runs the
 lifted body on the IR interpreter: `phases_run_in_retail_order` compares its
 calls with `SYSTEMS` (the odd entries `0x00165dc1` and `0x001917b2` are the

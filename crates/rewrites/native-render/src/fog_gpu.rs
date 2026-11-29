@@ -1830,7 +1830,7 @@ pub(crate) mod tests {
                     for (buffer, offset, bytes) in &draws.writes {
                         arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
                     }
-                    gfx::Renderer::encode_pass(&ctx, enc, target, gfx::Clear::NONE, &draws.packets, None).unwrap();
+                    gfx::renderer::encode_pass(enc, target, gfx::Clear::NONE, &draws.packets);
                 } else {
                     let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, arena, encoder: enc };
                     gpu.prepare_fog(&mut uploads, &view, &fogs, &LayerSamples::new());
@@ -1983,7 +1983,7 @@ pub(crate) mod tests {
             for (buffer, offset, bytes) in &draws.writes {
                 arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
             }
-            gfx::Renderer::encode_pass(&ctx, &mut enc, &target, gfx::Clear::all([0.0; 4]), &draws.packets, None).unwrap();
+            gfx::renderer::encode_pass(&mut enc, &target, gfx::Clear::all([0.0; 4]), &draws.packets);
             let front = arena.upload_commands(&ctx.queue);
             ctx.queue.submit(front.into_iter().chain([enc.finish()]));
             ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();

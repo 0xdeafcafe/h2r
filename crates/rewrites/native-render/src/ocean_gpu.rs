@@ -367,7 +367,7 @@ impl OceanSet {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: attributes(&registers, &formats),
         };
-        let shader = ShaderProgram { module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into(), count_entry: None };
+        let shader = ShaderProgram { module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into() };
         let pipelines = crate::pipelines::Pipelines::new(device, &p.wgsl, shader, "native ocean program");
         Ok(Self {
             program,

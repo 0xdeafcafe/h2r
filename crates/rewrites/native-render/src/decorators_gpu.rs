@@ -304,7 +304,7 @@ impl MaterialGpu {
         };
         let vertices = buffer("native decorator vertices", bytemuck::cast_slice(&buffers.vertices), wgpu::BufferUsages::VERTEX);
         let indices = buffer("native decorator indices", bytemuck::cast_slice(&buffers.indices), wgpu::BufferUsages::INDEX);
-        let shader = ShaderProgram { module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into(), count_entry: None };
+        let shader = ShaderProgram { module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into() };
         let pipelines = crate::pipelines::Pipelines::new(device, &program.wgsl, shader, "native decorator");
         Ok(Self {
             attributes: attributes(&buffers.registers, &buffers.formats),

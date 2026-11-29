@@ -753,7 +753,6 @@ impl LightTiles {
             layout,
             vs_entry: "vs_main".into(),
             fs_entry: "fs_main".into(),
-            count_entry: None,
         };
         let pipeline = gfx::program::validated_resource(device, || {
             gfx::pipeline::create_render_pipeline(

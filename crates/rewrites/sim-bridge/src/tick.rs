@@ -85,7 +85,12 @@ pub async fn run_hosted(
             }
         }
     };
-    let rows = sim_tick::Rows { rate_hz: sim_tick::TICK_RATE_HZ, players: None, after: &after };
+    let rows = sim_tick::Rows {
+        rate_hz: sim_tick::TICK_RATE_HZ,
+        players: Some(&crate::sim_players::hook),
+        after: &after,
+        seam: &sim_tick::NoSeam,
+    };
     let ret = body(cx.clone(), &rows, present, bodies, sound).await?;
     if let Some(flow) = run_rows(&host, hooks::At::End)? {
         return answer(cx, flow).await;
@@ -100,27 +105,36 @@ async fn body(
     bodies: sim_tick::Bodies,
     sound: crate::sim_sound::entries::Shared,
 ) -> guest_layout::entry::EntryResult {
-    // The World holds the tick's live objects and players: read in at the entry and
-    // again at the exit. The guest's phases still write the arena
-    // (creates, deletes, bodies) between the two; a scatter of the entry's
-    // table at the exit would undo them, so the exit imports.
-    cx.read(|m| crate::world::import_objects(m, &crate::world::OBJECT_TABLE));
-    cx.read(|m| crate::world::import_players(m, &crate::world::PLAYERS_STATE));
-    // The players' phases are systems over the World's stores.
-    let rows = sim_tick::Rows {
-        rate_hz: rows.rate_hz,
-        players: Some(&crate::sim_players::hook),
-        after: rows.after,
-    };
-    let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &rows).await?;
-    cx.read(|m| crate::world::import_objects(m, &crate::world::OBJECT_TABLE));
-    cx.read(|m| crate::world::import_players(m, &crate::world::PLAYERS_STATE));
-    // The Havok heap as the step left it: the guest's Havok code still
-    // writes it, so the World's physics store is read in after the tick.
-    cx.read(|m| crate::world::import_heap(m, &crate::world::HAVOK_HEAP));
+    // The World holds the tick's live stores. A `Port` or `Guest` row still
+    // addresses the arena, so the driver gives each one a seam
+    // ([`WorldSeam`]): the dirty slots of what it reads and writes go out
+    // before it, and what it writes is read back after it. The players'
+    // phases are systems over the World's stores.
+    let seamed = sim_tick::Rows { rate_hz: rows.rate_hz, players: rows.players, after: rows.after, seam: &WorldSeam };
+    let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     engine::tick_poses::run(&cx, sim_tick::RECORD_SIZE).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
     Ok(ret)
+}
+
+/// The row seams over the process's stores (docs/engine/sim-world-design.md,
+/// "Guest memory and the seams"). Before a `Port` or `Guest` row it scatters
+/// the dirty slots of the row's `reads` and `writes`; after it, it imports
+/// the row's `writes`. The tick's first row also reads [`crate::world::TICK_ENTRY`]
+/// in whole, for what the guest wrote between ticks.
+pub struct WorldSeam;
+
+impl sim_tick::Seam for WorldSeam {
+    fn before(&self, row: &sim_tick::System, m: &mut dyn guest_layout::memory::GuestMemory) {
+        if row.entry == sim_tick::SYSTEMS[0].entry {
+            crate::world::import_stores(crate::world::TICK_ENTRY, &*m);
+        }
+        crate::world::scatter_dirty(row.seam_before(), m);
+    }
+
+    fn after(&self, row: &sim_tick::System, m: &dyn guest_layout::memory::GuestMemory) {
+        crate::world::import_stores(row.writes, m);
+    }
 }
 
 /// Runs the rows at `at`; a row's answer ends the tick.
@@ -185,7 +199,7 @@ fn declare_guest(b: &mut Builder) {
     use engine::sim_tick::{Owner, SYSTEMS};
     let name = |prefix: &str, phase: &str| -> &'static str { Box::leak(format!("{prefix}{phase}").into_boxed_str()) };
     for phase in SYSTEMS {
-        if matches!(phase.owner, Owner::Rust) {
+        if matches!(phase.owner(), Owner::Rust) {
             b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name));
         }
     }
@@ -234,7 +248,7 @@ mod tests {
     #[test]
     fn the_rust_bodies_always_run() {
         assert!(BODIES.rust);
-        let rust: Vec<_> = SYSTEMS.iter().filter(|p| p.owner == Owner::Rust).map(|p| p.name).collect();
+        let rust: Vec<_> = SYSTEMS.iter().filter(|p| p.owner() == Owner::Rust).map(|p| p.name).collect();
         assert_eq!(
             rust,
             [
@@ -477,6 +491,82 @@ mod tests {
                 "{kind}: {} guest phases are called, tick-ledger.toml allows {allowed}",
                 sim_tick::guest_phases()
             );
+        }
+    }
+
+    /// What the driver told the seam, in order: `true` before a row, `false` after.
+    struct Recorder(Mutex<Vec<(bool, &'static str)>>);
+
+    impl sim_tick::Seam for Recorder {
+        fn before(&self, row: &sim_tick::System, _: &mut dyn GuestMemory) {
+            self.0.lock().unwrap().push((true, row.name));
+        }
+        fn after(&self, row: &sim_tick::System, _: &dyn GuestMemory) {
+            self.0.lock().unwrap().push((false, row.name));
+        }
+    }
+
+    static RECORDER: Recorder = Recorder(Mutex::new(Vec::new()));
+    static RECORDED: sim_tick::Rows<'static> = sim_tick::Rows { rate_hz: 4, players: Some(&sim_tick::no_players), after: &|_| None, seam: &RECORDER };
+
+    /// Every `Port` and `Guest` row of a tick gets its seam, before and
+    /// after, in table order, and every row names the stores its seam
+    /// imports.
+    #[test]
+    fn every_port_and_guest_row_has_a_seam() {
+        let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
+        let f = move |cx: guest_layout::entry::Cx| -> EntryFuture {
+            Box::pin(sim_tick::run_rows(cx, ledger, sim_tick::Present::Always, sim_tick::Bodies::NONE, &RECORDED))
+        };
+        let regs = Regs { esp: STACK, ..Default::default() };
+        let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
+            if c.target == sim_tick::RECORD_BEFORE {
+                m.set_u8(RECORD + sim_tick::RUN_FLAG, 1).unwrap();
+            }
+            Regs::default()
+        };
+        let r = entry::testing::run(&f, guest(1), regs, callee);
+        assert_eq!(r.result, Ok(hooks::Ret::new(0, 0)));
+        let log = std::mem::take(&mut *RECORDER.0.lock().unwrap());
+        let expected: Vec<_> =
+            SYSTEMS.iter().filter(|row| row.is_seam()).flat_map(|row| [(true, row.name), (false, row.name)]).collect();
+        assert_eq!(log, expected);
+        assert_eq!(expected.len(), 2 * SYSTEMS.len(), "no row is a World row yet");
+        for row in SYSTEMS {
+            assert!(!row.writes.is_empty(), "{}: a seam imports what the row writes", row.name);
+        }
+    }
+
+    /// The seam counts per store are at or under `seam-ledger.toml`: the
+    /// ratchet only falls.
+    #[test]
+    fn seam_ratchet_does_not_grow() {
+        use sim_tick::Run;
+        use sim_world::StoreId;
+        let mut table = "";
+        let mut allowed = std::collections::BTreeMap::new();
+        let text = include_str!("../seam-ledger.toml");
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                table = name;
+            } else {
+                let (store, n) = line.split_once('=').expect("store = number");
+                let n = n.trim().parse::<usize>().expect("a count");
+                allowed.insert((table.to_owned(), store.trim().to_owned()), n);
+            }
+        }
+        assert_eq!(allowed.len(), 2 * StoreId::ALL.len(), "every store has a line in both tables");
+        let port = |r: &Run| matches!(r, Run::Port);
+        let guest = |r: &Run| matches!(r, Run::Guest);
+        for store in StoreId::ALL {
+            for (table, is_kind) in [("port_rows", &port as &dyn Fn(&Run) -> bool), ("guest_rows", &guest)] {
+                let rows = SYSTEMS.iter().filter(|row| is_kind(&row.run) && row.seam_before().contains(store));
+                let counted = rows.count();
+                let line = allowed.get(&(table.to_owned(), store.name().to_owned()));
+                let line = line.unwrap_or_else(|| panic!("seam-ledger.toml has no {table} line for {}", store.name()));
+                let name = store.name();
+                assert!(counted <= *line, "{table}.{name}: {counted} rows seam it, seam-ledger.toml allows {line}");
+            }
         }
     }
 
