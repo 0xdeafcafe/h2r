@@ -21,10 +21,12 @@ pub enum TableEvent {
         /// A loop's detail sound: the host places it (presentation, its own
         /// seed copy, the listener); the sim took no placement draw.
         detail: bool,
-        /// `0x1251e0`'s level for the request, dB: the volume is `level + gain`.
+        /// `0x1251e0`'s admission level in dB. The playback level comes from the scene.
         level: f32,
         /// Minimum and maximum distance ([`crate::instances::distances`]).
         distance: [f32; 2],
+        /// Instance `+6` bit 1 puts the distance term on the submix.
+        submix_distance: bool,
         /// The loop and track that hold it.
         track: Option<(sim_world::Handle, u8)>,
         /// The track sound it continues with no gap (a loop's next segment).

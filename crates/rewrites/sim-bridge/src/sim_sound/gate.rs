@@ -356,22 +356,25 @@ pub fn select_listener(m: &dyn GuestMemory, source: u32, range: u32) -> Result<(
 /// (0) to `inner` (1), clamped. Bounds closer than [`CLOSE`] (x87 `fabs`)
 /// answer 1 when `outer > d` differs from `inside`, else 0.
 pub fn ramp(m: &dyn GuestMemory, inside: bool, outer: u32, inner: u32, d: u32) -> Result<u32, MemFault> {
+    Ok(ramp_values(inside, outer, inner, d, m.u32(CLOSE)?, m.u32(ONE)?))
+}
+
+fn ramp_values(inside: bool, outer: u32, inner: u32, d: u32, close: u32, one: u32) -> u32 {
     let x = X87::new(FPU_CONTROL);
     let gap = x.abs(x.sub(x.load32(outer), x.load32(inner)));
     let mut s = Sse::new();
-    let one = m.u32(ONE)?;
-    if x.compare(x.load32(m.u32(CLOSE)?), gap, false) == Some(Ordering::Greater) {
-        return Ok(if s.above(outer, d) != inside { one } else { 0 });
+    if x.compare(x.load32(close), gap, false) == Some(Ordering::Greater) {
+        return if s.above(outer, d) != inside { one } else { 0 };
     }
     let t = s.sub(d, outer);
     let span = s.sub(inner, outer);
     let t = s.div(t, span);
     if s.above(0, t) {
-        Ok(0)
+        0
     } else if s.above(t, one) {
-        Ok(one)
+        one
     } else {
-        Ok(t)
+        t
     }
 }
 
@@ -379,14 +382,18 @@ pub fn ramp(m: &dyn GuestMemory, inside: bool, outer: u32, inner: u32, d: u32) -
 /// (bits): the ramp from the maximum distance to the minimum (at least
 /// [`SHORTEST`]), times `max / max(max, d)`.
 pub fn distance_gain(m: &dyn GuestMemory, tag: u32, source: u32, d: u32) -> Result<u32, MemFault> {
-    let [min, max] = distances(m, tag, source)?;
+    let bounds = distances(m, tag, source)?;
+    Ok(distance_gain_with_bounds(bounds, d, m.u32(SHORTEST)?, m.u32(CLOSE)?, m.u32(ONE)?))
+}
+
+/// The shared `0x12ac20` kernel. The feed has resolved bounds already.
+pub(super) fn distance_gain_with_bounds([min, max]: [u32; 2], d: u32, shortest: u32, close: u32, one: u32) -> u32 {
     let mut s = Sse::new();
-    let shortest = m.u32(SHORTEST)?;
     let inner = if s.above(min, shortest) { min } else { shortest };
-    let r = ramp(m, false, max, inner, d)?;
+    let r = ramp_values(false, max, inner, d, close, one);
     let reach = if s.above(max, d) { max } else { d };
     let g = s.div(max, reach);
-    Ok(s.mul(g, r))
+    s.mul(g, r)
 }
 
 /// The bits of the skip draw: `(seed >> 16) * [0x45dc50] > lerp * chance`

@@ -26,6 +26,28 @@ pub struct Scene {
     pub tick: u32,
     pub ear: Option<Ear>,
     pub sources: Vec<(Handle, SourceParams)>,
+    /// Current channel gain in dB. An unreadable row mutes the voice.
+    pub gains: Vec<(Handle, Option<ChannelMix>)>,
+}
+
+/// A channel's common gain and the retail panner's flat routing inputs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelMix {
+    pub db: f32,
+    pub distance: [f32; 2],
+    pub flat: FlatMix,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlatMix {
+    pub speakers: bool,
+    pub front_pair: bool,
+    pub surround: bool,
+    pub untrimmed_stereo: bool,
+    pub common_db: f32,
+    pub room_db: f32,
+    pub panner_gains: [f32; 12],
+    pub side_bins: [u32; 3],
 }
 
 /// The host's side of the table's events (docs/engine/sound-instances.md,

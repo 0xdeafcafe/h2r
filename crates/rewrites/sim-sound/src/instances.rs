@@ -215,9 +215,14 @@ impl SourceParams {
 /// word 0 bit 2 takes the minimum from word 13, bit 3 the maximum from word
 /// 14, else the tag's ([`SoundTag::distance`]).
 pub fn distances(tag: &SoundTag, source: &SourceParams) -> [f32; 2] {
+    distance_overrides(tag.distance, source)
+}
+
+/// Source distance overrides, applied to the resolved tag/class defaults.
+pub fn distance_overrides(defaults: [f32; 2], source: &SourceParams) -> [f32; 2] {
     let word0 = source.0[0];
-    let min = if word0 & (1 << 2) != 0 { f32::from_bits(source.0[13]) } else { tag.distance[0] };
-    let max = if word0 & (1 << 3) != 0 { f32::from_bits(source.0[14]) } else { tag.distance[1] };
+    let min = if word0 & (1 << 2) != 0 { f32::from_bits(source.0[13]) } else { defaults[0] };
+    let max = if word0 & (1 << 3) != 0 { f32::from_bits(source.0[14]) } else { defaults[1] };
     [min, max]
 }
 
@@ -617,6 +622,7 @@ impl Sounds {
                     detail: request.detail,
                     level: request.level,
                     distance: distances(&tag, &instance.source),
+                    submix_distance: instance.options.word_06 & 2 != 0,
                     track: instance.track,
                     follows: request.follows,
                     tick,

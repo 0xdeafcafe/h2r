@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use audio::dsound::{Mode3d, PacketId, Source3d, Vec3};
 use sim_sound::events::{TICKS_PER_SECOND, TableEvent};
-use sim_sound::feed::{FeedKind, FeedVoice, Heard, Scene, TableHost, heard};
+use sim_sound::feed::{FeedKind, FeedVoice, FlatMix, Heard, Scene, TableHost, heard};
 use sim_sound::instances::{Handle, SourceParams, TagIndex};
 use sim_sound::owners::Reason;
 use sound_clips::{ClipError, ClipKey, Got};
@@ -84,9 +84,81 @@ pub fn clip_key(tag: TagIndex, range: i8, permutation: i8) -> ClipKey {
     ClipKey { tag: map::TagId(tag.0), range: range as u8 as u16, permutation: permutation as u8 as u16 }
 }
 
-/// Millibels of a level in dB, clamped to the mixer's range.
+/// `0x21fa80` and `0x21e230`: clamp with `0x12aff0`, scale the
+/// resulting fraction by 6400, subtract 6400 and truncate toward zero.
 pub fn millibels(db: f32) -> i32 {
-    if db.is_finite() { ((db * 100.0).round() as i32).clamp(audio::dsound::VOLUME_MIN_MB, 0) } else { audio::dsound::VOLUME_MIN_MB }
+    if db.is_nan() {
+        return audio::dsound::VOLUME_MIN_MB;
+    }
+    let fraction = ((db + 64.0) / 64.0).clamp(0.0, 1.0);
+    (fraction * 6400.0 - 6400.0) as i32
+}
+
+/// `0x12ad30` measures the listener-relative vector, then `0x12ac20`
+/// evaluates the linear ramp using the image's minimum and close constants.
+fn distance_db(position: [f32; 3], bounds: [f32; 2], invert: bool) -> f32 {
+    let [right, up, front] = position;
+    let distance = ((front * front + right * right) + up * up).sqrt();
+    let gain = super::gate::distance_gain_with_bounds(
+        bounds.map(f32::to_bits),
+        distance.to_bits(),
+        0.001_f32.to_bits(),
+        0.0001_f32.to_bits(),
+        1.0_f32.to_bits(),
+    );
+    let gain = f32::from_bits(gain);
+    // `0x12aeee`: source flag 9 complements the resulting linear gain.
+    super::levels::gain_db(if invert { 1.0 - gain } else { gain })
+}
+
+/// Flat channel pairs from `0x2aefe0` and `0x2af450`. The driver owns
+/// the three side/reverb mix-ins created at `0x21e7e4`.
+fn flat_bins(mix: FlatMix, channels: u16) -> Vec<(u32, i32)> {
+    let panner = |offset: usize| mix.panner_gains[(offset - 4) / 4];
+    let stereo = channels == 2;
+    let room = mix.common_db + mix.room_db;
+    let speaker_pair = if mix.speakers { [0, 1] } else { [6, 7] };
+    let mut bins = Vec::with_capacity(6);
+    let mut pair = |bins_to_add: [u32; 2], db: f32| {
+        bins.extend(bins_to_add.map(|bin| (bin, millibels(db))));
+    };
+    if mix.front_pair {
+        let trim = panner(if mix.surround { 0x20 } else { 0x28 });
+        pair(speaker_pair, mix.common_db + trim);
+        bins.push((2, millibels(mix.common_db + panner(4) + if stereo { panner(0x18) } else { 0.0 })));
+        if stereo {
+            bins.push((2, millibels(mix.common_db + panner(4) + panner(0x18))));
+        }
+        for _ in 0..channels.min(2) {
+            bins.push((10, millibels(mix.room_db + if stereo { panner(0x18) } else { 0.0 })));
+        }
+        return bins;
+    }
+    let trim = if !stereo { panner(0x14) } else if mix.untrimmed_stereo { 0.0 } else { panner(0x30) };
+    let dry = mix.common_db + trim;
+    if mix.surround {
+        let front = panner(0xc);
+        let back = panner(0x10);
+        if front > -64.0 {
+            pair(speaker_pair, dry + front);
+        }
+        if back > -64.0 {
+            pair(if mix.speakers { [4, 5] } else { [8, 9] }, dry + back);
+        }
+    } else if mix.speakers {
+        let front = panner(4);
+        if front > -64.0 {
+            pair(speaker_pair, dry + front);
+        }
+    } else {
+        pair([mix.side_bins[0], mix.side_bins[1]], dry);
+    }
+    let send = if mix.speakers || mix.surround { 10 } else { mix.side_bins[2] };
+    let room = room + if stereo && !mix.speakers && !mix.surround { panner(0x18) } else { 0.0 };
+    for _ in 0..channels.min(2) {
+        bins.push((send, millibels(room)));
+    }
+    bins
 }
 
 /// Halo 2's routing for a 3D submix: the crosstalk bins, the front pair then
@@ -110,6 +182,7 @@ fn route_bus(
     bus: &mut Option<audio::MixInId>,
     spatial: Option<Source3d>,
     channels: u16,
+    volume_mb: i32,
 ) -> Option<Vec<(u32, i32)>> {
     let Some(source) = spatial else {
         if let Some(id) = bus.take() {
@@ -130,6 +203,7 @@ fn route_bus(
     };
     let mix = mixer.mix_in_mut(id)?;
     mix.set_source_3d(Some(source));
+    mix.set_volume(volume_mb);
     let bin = mix.input_bin();
     let channels = channels.max(1);
     let share = (-2000.0 * f32::from(channels).log10()).round() as i32;
@@ -214,10 +288,12 @@ struct Voice {
     tag: u32,
     selection: (i8, i8),
     track: Option<(u32, u8)>,
-    /// `level + gain`, millibels.
-    base_mb: i32,
+    /// Channel gain in dB before the DirectSound clamp.
+    base_db: Option<f32>,
+    flat: Option<FlatMix>,
     pitch: f32,
     distance: [f32; 2],
+    submix_distance: bool,
     source: SourceParams,
     /// A stop's ramp: since `tick`, over `ticks`.
     fade: Option<(u32, u32)>,
@@ -336,9 +412,9 @@ impl<C: Clips> MixerHost<C> {
         handle: u32,
         info: (u32, Option<(u32, u8)>),
         key: ClipKey,
-        base_mb: i32,
         pitch: f32,
         distance: [f32; 2],
+        submix_distance: bool,
         source: SourceParams,
         track: bool,
         follows: Option<u32>,
@@ -349,7 +425,7 @@ impl<C: Clips> MixerHost<C> {
             return;
         }
         let selection = (key.range as u8 as i8, key.permutation as u8 as i8);
-        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_mb, pitch, distance, source, fade: None, ended: false, bus: None };
+        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None };
         if track {
             let chunks = match self.clips.stream(key) {
                 Ok(c) => c,
@@ -405,7 +481,8 @@ impl<C: Clips> MixerHost<C> {
             }
         }
         let format = audio::WaveFormat::pcm16(channels, rate).ok()?;
-        let stream = audio::Stream::new(format).ok()?;
+        let mut stream = audio::Stream::new(format).ok()?;
+        stream.set_volume(audio::dsound::VOLUME_MIN_MB);
         let id = lock(&self.mixer).add_stream(stream);
         let t = self.next_track;
         self.next_track = self.next_track.wrapping_add(1);
@@ -419,6 +496,7 @@ impl<C: Clips> MixerHost<C> {
         let bytes: Vec<u8> = clip.pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
         let mut buffer = audio::SoundBuffer::from_data(format, bytes).ok()?;
         buffer.set_current_position(offset * usize::from(clip.channels.max(1)) * 2);
+        buffer.set_volume(audio::dsound::VOLUME_MIN_MB);
         buffer.play(false);
         Some(lock(&self.mixer).add_buffer(buffer))
     }
@@ -507,34 +585,52 @@ impl<C: Clips> MixerHost<C> {
     /// Volume, frequency and place of every voice for `scene`.
     fn place(&mut self, scene: &Scene) {
         let sources: BTreeMap<u32, SourceParams> = scene.sources.iter().map(|(h, s)| (h.raw(), *s)).collect();
+        let gains: BTreeMap<_, _> = scene.gains.iter().map(|(h, db)| (h.raw(), *db)).collect();
         let mut mixer = lock(&self.mixer);
         let axes = listener_axes(mixer.listener());
         for (handle, v) in self.voices.iter_mut() {
             if let Some(s) = sources.get(handle) {
                 v.source = *s;
             }
+            if let Some(mix) = gains.get(handle) {
+                v.base_db = mix.map(|mix| mix.db);
+                v.flat = mix.map(|mix| mix.flat);
+                if let Some(mix) = mix {
+                    v.distance = mix.distance;
+                }
+            }
             let fade = match v.fade {
                 Some((since, ticks)) => {
                     let gone = scene.tick.saturating_sub(since) as f32 / ticks.max(1) as f32;
                     let left = (1.0 - gone).clamp(0.0, 1.0);
-                    if left > 0.0 { (2000.0 * left.log10()).round() as i32 } else { audio::dsound::VOLUME_MIN_MB }
+                    if left > 0.0 { 20.0 * left.log10() } else { f32::NEG_INFINITY }
                 }
-                None => 0,
+                None => 0.0,
             };
             let heard = heard(&v.source, scene.ear.as_ref());
             let at = match heard {
                 Heard::At(p) => Some(p),
                 Heard::Flat | Heard::Silent => None,
             };
-            let far = heard == Heard::Silent || at.is_some_and(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() > v.distance[1]);
-            let mb = if far { audio::dsound::VOLUME_MIN_MB } else { v.base_mb.saturating_add(fade) };
+            let invert_distance = v.source.0[0] & (1 << 9) != 0;
+            let distance = at.map_or(0.0, |p| distance_db(p, v.distance, invert_distance));
+            let (channel_db, submix_mb) = if v.submix_distance {
+                (0.0, millibels(distance))
+            } else {
+                (distance, 0)
+            };
+            let mb = match v.base_db {
+                Some(db) if heard != Heard::Silent && fade.is_finite() => millibels(db + fade + channel_db),
+                _ => audio::dsound::VOLUME_MIN_MB,
+            };
             let spatial = at.map(|p| {
                 // Right, up and front, in the mixer listener's own axes.
                 let to = [0, 1, 2].map(|i| axes[0][i] * p[0] + axes[1][i] * p[1] + axes[2][i] * p[2]);
                 Source3d {
                     position: Vec3::new(to[0], to[1], to[2]),
-                    min_distance: v.distance[0].max(f32::MIN_POSITIVE),
-                    max_distance: v.distance[1].max(v.distance[0]),
+                    min_distance: f32::MAX,
+                    max_distance: f32::MAX,
+                    rolloff_factor: 0.0,
                     mode: Mode3d::HeadRelative,
                     ..Source3d::default()
                 }
@@ -545,7 +641,8 @@ impl<C: Clips> MixerHost<C> {
                     let (rate, channels) = (b.format().sample_rate(), b.format().channels());
                     b.set_frequency(frequency(rate, v.pitch));
                     b.set_volume(mb);
-                    let bins = route_bus(&mut mixer, &mut v.bus, spatial, channels);
+                    let bins = route_bus(&mut mixer, &mut v.bus, spatial, channels, submix_mb)
+                        .or_else(|| v.flat.map(|mix| flat_bins(mix, channels)));
                     if let Some(b) = mixer.buffer_mut(id) {
                         b.set_source_3d(None);
                         b.set_mix_bins(bins);
@@ -558,7 +655,8 @@ impl<C: Clips> MixerHost<C> {
                         continue;
                     }
                     let (stream, rate, channels) = (track.stream, track.rate, track.channels);
-                    let bins = route_bus(&mut mixer, &mut track.bus, spatial, channels);
+                    let bins = route_bus(&mut mixer, &mut track.bus, spatial, channels, submix_mb)
+                        .or_else(|| v.flat.map(|mix| flat_bins(mix, channels)));
                     if let Some(s) = mixer.stream_mut(stream) {
                         s.set_frequency(frequency(rate, v.pitch));
                         s.set_volume(mb);
@@ -663,11 +761,10 @@ impl<C: Clips> MixerHost<C> {
 impl<C: Clips> TableHost for MixerHost<C> {
     fn event(&mut self, event: &TableEvent) {
         match *event {
-            TableEvent::Started { handle, tag, selection, gain, pitch, source, level, distance, track, follows, tick, .. } => {
+            TableEvent::Started { handle, tag, selection, pitch, source, distance, submix_distance, track, follows, tick, .. } => {
                 let key = clip_key(tag, selection.range, selection.permutation);
-                let base = millibels(level + gain);
                 let info = (tag.0, track.map(|(l, i)| (l.raw(), i)));
-                self.start(handle.raw(), info, key, base, pitch, distance, source, track.is_some(), follows.map(|f| f.raw()), tick);
+                self.start(handle.raw(), info, key, pitch, distance, submix_distance, source, track.is_some(), follows.map(|f| f.raw()), tick);
             }
             TableEvent::Stopped { handle, fade_ticks, tick } => {
                 if let Some(v) = self.voices.get_mut(&handle.raw()) {
