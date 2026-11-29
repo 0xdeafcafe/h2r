@@ -9,16 +9,22 @@
 //! - [`update`]: `PARTICLE_SYSTEM_UPDATE` `0x247140` over the pools.
 //! - [`birth`]: the data half of `PARTICLE_BIRTH` `0x247950` and the
 //!   birth accumulator.
+//! - [`inputs`]: the property evaluator `0x173ba0` and its input function
+//!   `0x248df0`.
+//! - [`shape`]: the shape stage `0x249170` and the property sampler
+//!   `0x246cd0`, over the retail image and tag data.
 //! - [`stepper`]: `start`, `tick` and `read`, with no guest running.
 //!
-//! The shape stage `0x249170`, the property evaluator `0x173ba0`, the
-//! emitter step `0x247470`'s rate and location work, and the attachment and
-//! event tail of `0x247950` are not ported; the stepper asks its
-//! [`stepper::Env`] for them, and an `Env` that cannot answer a tag says so
-//! by name (`Stepper::gaps`).
+//! The emitter step `0x247470`'s rate and location work, the placement,
+//! attachments and event tail of `0x247950`, and inputs 12 and 13 (the
+//! view's) are not ported; the stepper asks its [`stepper::Env`]
+//! for them, and an `Env` that cannot answer a tag says so by name
+//! (`Stepper::gaps`).
 
 pub mod birth;
+pub mod inputs;
 pub mod records;
+pub mod shape;
 pub mod stepper;
 pub mod table;
 pub mod update;
