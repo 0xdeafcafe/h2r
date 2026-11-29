@@ -32,6 +32,9 @@ struct World {
     objects: [u32; 3],
     /// An empty list and one holding the three objects.
     lists: [u32; 2],
+    /// AI references: each squad, the group of both, an actor, a member and
+    /// none.
+    ai: [u32; 6],
 }
 
 /// A datum pool's next handle.
@@ -44,13 +47,13 @@ fn list(m: &mut Shim<'_>, objects: &[u32]) -> u32 {
     let lists = DatumArray::at(LISTS);
     let nodes = DatumArray::at(LIST_NODES);
     let handle = new_datum(m, lists);
-    let record = lists.element_addr(m, (handle & 0xffff) as i32).unwrap();
+    let record = lists.element_addr(&*m, (handle & 0xffff) as i32).unwrap();
     m.set_u32(record + 4, 0).unwrap();
     m.set_u16(record + 6, 0).unwrap();
     m.set_u32(record + 8, u32::MAX).unwrap();
     for &object in objects {
         let node = new_datum(m, nodes);
-        let at = nodes.element_addr(m, (node & 0xffff) as i32).unwrap();
+        let at = nodes.element_addr(&*m, (node & 0xffff) as i32).unwrap();
         let first = m.u32(record + 8).unwrap();
         m.set_u32(at + 4, object).unwrap();
         m.set_u32(at + 8, first).unwrap();
@@ -59,6 +62,51 @@ fn list(m: &mut Shim<'_>, objects: &[u32]) -> u32 {
         m.set_u16(record + 6, count + 1).unwrap();
     }
     handle
+}
+
+/// Two squads in one group (the first holds the actor), and the actor, whose
+/// unit is `unit`. Returns the references an AI builtin takes.
+fn populate_ai(m: &mut Shim<'_>, unit: u32) -> [u32; 6] {
+    let (actors, squads, groups) =
+        (DatumArray::at(WORLD + 0x1000), DatumArray::at(WORLD + 0x6000), DatumArray::at(WORLD + 0x7000));
+    let actor = new_datum(m, actors);
+    let at = actors.element_addr(&*m, (actor & 0xffff) as i32).unwrap();
+    m.set_u32(at + 0x18, unit).unwrap();
+    m.set_u32(at + 0x1c, u32::MAX).unwrap();
+    m.set_u32(at + 0x20, u32::MAX).unwrap();
+    m.set_u32(at + 0x38, 7).unwrap();
+    // The AI globals: enabled, the chain starts at the actor.
+    m.set_u8(AI + 1, 1).unwrap();
+    m.set_u32(AI + 0x14, actor).unwrap();
+    let mut made = [0; 2];
+    // members, living, total, strength per member, first actor, next squad
+    for (i, (members, living, total, strength)) in [(3u16, 2u16, 4u16, 0x3fc0_0000u32), (2, 1, 1, 0x3f00_0000)].into_iter().enumerate() {
+        made[i] = new_datum(m, squads);
+        let at = squads.element_addr(&*m, (made[i] & 0xffff) as i32).unwrap();
+        m.set_u16(at + 8, members).unwrap();
+        m.set_u16(at + 0xa, living).unwrap();
+        m.set_u16(at + 0xc, total).unwrap();
+        m.set_u32(at + 0x10, strength).unwrap();
+        m.set_u32(at + 0x68, if i == 0 { actor } else { u32::MAX }).unwrap();
+        m.set_u16(at + 0x74, 0xffff).unwrap();
+    }
+    // The first squad's next is the second, whose index the group's chain uses.
+    let second = (made[1] & 0xffff) as u16;
+    let first = squads.element_addr(&*m, (made[0] & 0xffff) as i32).unwrap();
+    m.set_u16(first + 0x74, second).unwrap();
+    let group = new_datum(m, groups);
+    let at = groups.element_addr(&*m, (group & 0xffff) as i32).unwrap();
+    for (field, value) in [(4, u32::MAX), (8, made[0]), (0xc, u32::MAX), (0x10, u32::MAX)] {
+        m.set_u32(at + field, value).unwrap();
+    }
+    [
+        made[0] & 0xffff,
+        made[1] & 0xffff,
+        (1 << 30) | (group & 0xffff),
+        (2 << 30) | (actor & 0xffff),
+        3 << 30,
+        u32::MAX,
+    ]
 }
 
 /// The populated world: three objects (the second flagged so health and
@@ -88,7 +136,8 @@ fn populate(o: &mut Oracle) -> World {
         let at = players.element_addr(&m, (player & 0xffff) as i32).unwrap();
         m.set_u32(at + 0x2c, unit).unwrap();
     }
-    World { objects: handles, lists }
+    let ai = populate_ai(&mut m, handles[0]);
+    World { objects: handles, lists, ai }
 }
 
 /// The world's game globals and BSP index: mode, difficulty short, co-op
@@ -152,7 +201,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
     let (mut lifted, mut rust) = (Oracle::new(image, &scenario), Oracle::new(image, &scenario));
     lifted.call(CASTS_INITIALIZE);
     let (a, b) = (populate(&mut lifted), populate(&mut rust));
-    assert_eq!((a.objects, a.lists), (b.objects, b.lists), "the same world twice");
+    assert_eq!((a.objects, a.lists, a.ai), (b.objects, b.lists, b.ai), "the same world twice");
     // The calling thread's record, on the lifted copy.
     let thread = {
         let mut m = Shim::new(&mut lifted.ram);
@@ -177,6 +226,11 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
     }
     for object in [w.objects[0], w.objects[1], w.objects[2], u32::MAX] {
         case(0x002a_4850, &[object], game);
+    }
+    for evaluate in [0x002a_4e10, 0x002a_5940, 0x002a_5a10, 0x002a_5ad0, 0x002a_5b30] {
+        for ai in w.ai {
+            case(evaluate, &[ai], game);
+        }
     }
     for (mode, difficulty, cooperative, bsp) in
         [(1, 0, 0, 0), (1, 1, 1, 3), (1, 2, 1, 7), (1, 3, 0, 0xffff), (2, 3, 1, 1), (0, 0, 1, 2), (1, 0xfffe, 1, 4)]

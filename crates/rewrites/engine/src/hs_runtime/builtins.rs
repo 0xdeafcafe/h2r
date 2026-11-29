@@ -26,6 +26,12 @@
 //! | `0x2a8d30` | `game_difficulty_get` | [`difficulty`] |
 //! | `0x2a95c0` | `structure_bsp_index` | [`bsp_index`] |
 //! | `0x2a9a30` | `game_is_cooperative` | [`cooperative`] |
+//! | `0x2a4e10` | `ai_get_object`, `ai_get_unit` | [`ai_unit`] |
+//! | `0x2a5940` | `ai_living_count` | [`ai_living_count`] |
+//! | `0x2a5a10` | `ai_strength` | [`ai_strength`] |
+//! | `0x2a5ad0` | `ai_nonswarm_count` | [`ai_nonswarm_count`] |
+//! | `0x2a5b30` | `ai_actors` | [`ai_actors`] |
+use super::ai;
 use super::{
     EngineCall, GAME_GLOBALS, GuestEngine, FIRST, NODES, OBJECTS, COUNT, NODE_NEXT, NODE_OBJECT,
 };
@@ -48,6 +54,11 @@ pub const TABLE: &[(u32, &str, Body)] = &[
     (0x002a_8d30, "game_difficulty_get", difficulty),
     (0x002a_95c0, "structure_bsp_index", bsp_index),
     (0x002a_9a30, "game_is_cooperative", cooperative),
+    (0x002a_4e10, "ai_get_object", ai_unit),
+    (0x002a_5940, "ai_living_count", ai_living_count),
+    (0x002a_5a10, "ai_strength", ai_strength),
+    (0x002a_5ad0, "ai_nonswarm_count", ai_nonswarm_count),
+    (0x002a_5b30, "ai_actors", ai_actors),
 ];
 
 /// The Rust body of the builtin whose evaluator is at `evaluate`.
@@ -204,4 +215,34 @@ fn cooperative(m: &mut dyn GuestMemory, _: &EngineCall<'_>) -> Result<Cell, MemF
     let game = m.u32(GAME_GLOBALS)?;
     let on = m.u32(game.wrapping_add(GAME_MODE))? == 1 && m.u8(game.wrapping_add(GAME_COOPERATIVE))? != 0;
     Ok(Cell(u32::from(on)))
+}
+
+/// `0x002a4e10` (`ai_get_object`, `ai_get_unit`): the unit of the first
+/// actor the reference names, -1 for none.
+fn ai_unit(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    Ok(Cell(ai::first_unit(m, call.arguments[0].0)?))
+}
+
+/// `0x002a5940` (`ai_living_count`): the living members of the squads the
+/// reference names.
+fn ai_living_count(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    Ok(Cell(u32::from(ai::counts(m, call.arguments[0].0, 0)?.sum as u16)))
+}
+
+/// `0x002a5ad0` (`ai_nonswarm_count`): the members of the squads above
+/// their swarm share (the living over the total, floored at 0 by squad).
+fn ai_nonswarm_count(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    Ok(Cell(u32::from(ai::counts(m, call.arguments[0].0, 2)?.sum as u16)))
+}
+
+/// `0x002a5a10` (`ai_strength`): the members' strength over their count,
+/// 0 with none.
+fn ai_strength(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    let c = ai::counts(m, call.arguments[0].0, 0)?;
+    Ok(Cell(if c.members > 0 { (c.weighted / c.members as f32).to_bits() } else { 0 }))
+}
+
+/// `0x002a5b30` (`ai_actors`): `object_list_from_ai` (`0x00272ea0`).
+fn ai_actors(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Result<Cell, MemFault> {
+    Ok(Cell(ai::object_list_from_ai(m, call.arguments[0].0)?))
 }

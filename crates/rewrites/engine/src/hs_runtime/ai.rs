@@ -313,3 +313,82 @@ pub(super) fn object_list_from_ai(m: &mut dyn GuestMemory, ai: u32) -> Result<u3
     }
     Ok(list)
 }
+
+/// What `0x00273f30` totals over the squads an AI reference names.
+pub(super) struct Counts {
+    /// The mode's sum: the living (`0`) or the total (`1`) of each squad's
+    /// word, or the living above the total (`2`, floored at 0), by squad.
+    pub sum: i32,
+    /// The squads' members, and their strength: each squad's member count
+    /// times its float at `+0x10`, summed.
+    pub members: i32,
+    pub weighted: f32,
+}
+
+/// A squad record's counts: members, living, total, strength per member.
+const SQUAD_MEMBERS: u32 = 8;
+const SQUAD_LIVING: u32 = 0xa;
+const SQUAD_TOTAL: u32 = 0xc;
+const SQUAD_STRENGTH: u32 = 0x10;
+/// An object body's health, which an actor reference answers with.
+const BODY_HEALTH: u32 = 0xec;
+
+/// `0x00273f30(ai, mode, 0, 0)`: one squad (`ai` low word), the squads of a
+/// group's subtree, or for an actor or member the one actor, counted as 1
+/// with its unit's health as the strength.
+pub(super) fn counts(m: &dyn GuestMemory, ai: u32, mode: i16) -> Result<Counts, MemFault> {
+    let mut c = Counts { sum: 0, members: 0, weighted: 0.0 };
+    if matches!(ai >> 30, 2 | 3) {
+        let actor = actor_handle(m, ai)?;
+        if actor != NONE {
+            let unit = m.u32(row(m, ACTORS, actor, ACTOR)?.wrapping_add(ACTOR_UNIT))?;
+            let body = m.u32(row(m, OBJECTS, unit, OBJECT)?.wrapping_add(8))?;
+            c.weighted = f32::from_bits(m.u32(body.wrapping_add(BODY_HEALTH))?);
+            c.sum = 1;
+            c.members = 1;
+        }
+        return Ok(c);
+    }
+    let mut tree = if ai >> 30 == 1 { Some(Tree::new(m, ai & 0xffff)?) } else { None };
+    let mut single = Some(ai & 0xffff);
+    for _ in 0..LIMIT {
+        let squad = match tree.as_mut() {
+            Some(tree) => {
+                if !tree.step(m)? {
+                    break;
+                }
+                tree.squad
+            }
+            None => match single.take() {
+                Some(squad) => squad,
+                None => break,
+            },
+        };
+        let squad = row(m, SQUADS, squad, SQUAD)?;
+        let short = |at: u32| -> Result<i32, MemFault> {
+            Ok(i32::from(m.u16(squad.wrapping_add(at))? as i16))
+        };
+        let (living, total, members) = (short(SQUAD_LIVING)?, short(SQUAD_TOTAL)?, short(SQUAD_MEMBERS)?);
+        c.sum = c.sum.wrapping_add(match mode {
+            0 => living,
+            1 => total,
+            _ => living.wrapping_sub(total).max(0),
+        });
+        let strength = f32::from_bits(m.u32(squad.wrapping_add(SQUAD_STRENGTH))?);
+        c.weighted += members as f32 * strength;
+        c.members = c.members.wrapping_add(members);
+    }
+    Ok(c)
+}
+
+/// `0x00272d90` then `0x00272e20`: the unit of the first actor an AI
+/// reference names, or `NONE`.
+pub(super) fn first_unit(m: &dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+    if ai == NONE {
+        return Ok(NONE);
+    }
+    match Walk::new(m, ai)?.step(m)? {
+        Some(actor) => m.u32(actor.wrapping_add(ACTOR_UNIT)),
+        None => Ok(NONE),
+    }
+}
