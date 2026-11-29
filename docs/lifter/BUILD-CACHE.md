@@ -117,7 +117,21 @@ source includes, a conditional include, a moved directive, and a header
 that turns sharing off.
 A change confined to one shard recompiles that shard. Sources use stable
 address buckets and oversized functions get their own file; the compiler
-schedules large sources first. Unchanged files keep their objects even
+schedules large sources first.
+
+### Stable shards
+
+A shard's text depends only on its own functions and the functions they
+call. The entry table numbers its rows by address, so one added, removed or
+pruned function shifts every later row. A direct call (`H2_DCALL`,
+`H2_DJUMP`) therefore names its callee's row by the symbol
+`h2gen_ix_<entry>` (`emit::c::entry_index_symbol`), declared extern in the
+shard and defined, with the number, in `h2gen_registry.c` next to the entry
+and resume tables. A renumbering rewrites that one file; a shard changes
+only when a function in it, or the prototype set of its calls, does. The
+index is one load from read-only data on the direct path.
+`crates/recompiler/emit/tests/shard_stability.rs` adds, removes and rewrites
+one function and checks that only its shard differs. Unchanged files keep their objects even
 after regenerating the whole source tree.
 
 `H2_OBJ_CACHE` shares objects between output directories and worktrees;
