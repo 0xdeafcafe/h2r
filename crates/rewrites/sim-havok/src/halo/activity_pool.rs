@@ -27,7 +27,7 @@
 //! not modelled.
 use super::*;
 use crate::fp::{Arith, Exact};
-use crate::jacobian::{Fx, Sse, lane, shuf, splat};
+use crate::jacobian::{Fx, Sse, lane, splat};
 use crate::solver::{finite, load};
 use x87::{Cmp, F80, Mode};
 
@@ -297,4 +297,176 @@ pub fn first_is_faster(j: &Journal, fpu: Fpu, second: u32, first: u32) -> Result
     let flags = comiss(&mut e, ours, theirs);
     floats(&e)?;
     Ok(ja(flags))
+}
+
+/// `0x002da5d0` over `0x002da450`: the four rows of `a` composed with the
+/// matrix at `b`: each row of `b` through `a`'s first three rows
+/// (`x * a0 + y * a1 + z * a2`), the last row plus `a`'s.
+fn compose(j: &Journal, fpu: Fpu, a: [u128; 4], b: u32) -> Result<[u128; 4], Fallback> {
+    let mut s = Sse { e: Exact::new(fpu.mxcsr) };
+    let mut out = [0u128; 4];
+    for (i, row) in out.iter_mut().enumerate() {
+        let v = vec(j, b.wrapping_add(16 * i as u32))?;
+        let z = s.mul(a[2], splat(lane(v, 2)));
+        let y = s.mul(a[1], splat(lane(v, 1)));
+        let x = s.mul(a[0], splat(lane(v, 0)));
+        let xy = s.add(x, y);
+        *row = s.add(xy, z);
+    }
+    out[3] = s.add(out[3], a[3]);
+    floats(&s.e)?;
+    Ok(out)
+}
+
+/// `0x001d08e0`: the transform of the rigid body `index` of `component`
+/// (the body's shape's `+0x80` matrix, composed with the component's own
+/// `+0x30` matrix when bit 6 of its `+4` is set), as the thirteen words
+/// the guest writes to the caller's buffer: `1.0`, the first row's three
+/// words, the second's, the third's, the translation's.
+///
+/// Calling convention: `ecx` = `component` (a pointer), `eax` = `index`,
+/// `esi` = the buffer; no stack arguments, plain `ret`. The buffer is a
+/// caller's local: the result is what the guest stores there. `eax`,
+/// `ecx`, `edx`, `xmm0` are scratch.
+pub fn rigid_body_frame(j: &Journal, fpu: Fpu, component: u32, index: u32) -> Result<[u32; 13], Fallback> {
+    masked(fpu)?;
+    let bodies = word(j, component.wrapping_add(0x70))?;
+    let body = word(j, index.wrapping_mul(0x60).wrapping_add(bodies).wrapping_add(0x40))?;
+    let src = word(j, body.wrapping_add(0x3c))?.wrapping_add(0x80);
+    let mut m = [vec(j, src)?, vec(j, src.wrapping_add(0x10))?, vec(j, src.wrapping_add(0x20))?, vec(j, src.wrapping_add(0x30))?];
+    if word(j, component.wrapping_add(4))? >> 6 & 1 != 0 {
+        m = compose(j, fpu, m, component.wrapping_add(0x30))?;
+    }
+    let mut frame = [0u32; 13];
+    frame[0] = word(j, ONE)?;
+    for (k, w) in frame.iter_mut().skip(1).enumerate() {
+        *w = lane(m[k / 3], k % 3);
+    }
+    Ok(frame)
+}
+
+/// `0x00141590`: the thirteen-word frame `l` (a scale, three rows, a
+/// translation; see [`rigid_body_frame`]) inverted into a frame of the
+/// same layout: the scale's reciprocal (a scale of zero gives all zeros),
+/// the rows transposed, the translation negated, scaled and carried
+/// through the transpose.
+///
+/// Calling convention: `ecx` = `l`, `eax` = the output buffer; no stack
+/// arguments, plain `ret`. Both are the caller's locals: the result is
+/// what the guest stores. `eax`, `ecx`, `edx`, `xmm0..5` are scratch.
+pub fn invert_frame(j: &Journal, fpu: Fpu, l: &[u32; 13]) -> Result<[u32; 13], Fallback> {
+    masked(fpu)?;
+    let mut e = Exact::new(fpu.mxcsr);
+    let one = word(j, ONE)?;
+    let mut o = [0u32; 13];
+    if equal(ucomiss(&mut e, l[0], 0)) {
+        floats(&e)?;
+        return Ok(o);
+    }
+    let unit = equal(ucomiss(&mut e, l[0], one));
+    let mut x0 = e.sub(0, l[10]);
+    let mut x1 = e.sub(0, l[11]);
+    let mut x3 = e.sub(0, l[12]);
+    if unit {
+        o[0] = one;
+    } else {
+        let inverse = e.div(one, l[0]);
+        x0 = e.mul(inverse, x0);
+        o[0] = inverse;
+        x1 = e.mul(inverse, x1);
+        x3 = e.mul(inverse, x3);
+    }
+    o[1] = l[1];
+    o[5] = l[5];
+    o[9] = l[9];
+    o[2] = l[4];
+    o[4] = l[2];
+    o[7] = l[3];
+    o[3] = l[7];
+    o[8] = l[6];
+    o[6] = l[8];
+    let a = e.mul(o[1], x0);
+    let b = e.mul(o[7], x3);
+    let s = e.add(b, a);
+    let c = e.mul(o[4], x1);
+    o[10] = e.add(s, c);
+    let a = e.mul(o[2], x0);
+    let b = e.mul(o[8], x3);
+    let s = e.add(b, a);
+    let c = e.mul(x1, o[5]);
+    o[11] = e.add(s, c);
+    let a = e.mul(o[3], x0);
+    let b = e.mul(o[9], x3);
+    let s = e.add(a, b);
+    let c = e.mul(o[6], x1);
+    o[12] = e.add(s, c);
+    floats(&e)?;
+    Ok(o)
+}
+
+/// `point` through the inverse frame `o`: rows `o[1..4]`, `o[4..7]`,
+/// `o[7..10]` against the point, the translation added.
+fn project(e: &mut Exact, o: &[u32; 13], p: [u32; 3]) -> [u32; 3] {
+    let mut r = [0u32; 3];
+    for (k, out) in r.iter_mut().enumerate() {
+        let a = e.mul(o[7 + k], p[2]);
+        let b = e.mul(o[4 + k], p[1]);
+        let s = e.add(a, b);
+        let c = e.mul(o[1 + k], p[0]);
+        let s = e.add(s, c);
+        *out = e.add(s, o[10 + k]);
+    }
+    r
+}
+
+/// `0x002281a0`: the entry's point (`+0x68`) in the frame of each of its
+/// components, the first's at `+0x74` and the second's (when the entry has
+/// one, `+0x28`) at `+0x80`. An entry with a view slot (the word at
+/// `+0x9c` not `0xffff`) only has its point set to the frame's translation.
+///
+/// Calling convention: `eax` = `entry` (a pointer), two stack arguments
+/// `first_index` (pushed second) and `second_index` (`ret 8`); no result.
+/// The registers a caller keeps are kept.
+pub fn place_entry(j: &mut Journal, fpu: Fpu, entry: u32, first_index: u32, second_index: u32) -> Result<(), Fallback> {
+    masked(fpu)?;
+    let first = datum(j, COMPONENTS, word(j, entry.wrapping_add(0x24))?, 0xa0)?;
+    let l = rigid_body_frame(j, fpu, first, first_index)?;
+    if half(j, entry.wrapping_add(0x9c))? != 0xffff {
+        for k in 0..3 {
+            put_word(j, entry.wrapping_add(0x68 + 4 * k as u32), l[10 + k])?;
+        }
+        return Ok(());
+    }
+    let mut e = Exact::new(fpu.mxcsr);
+    let one = word(j, ONE)?;
+    let point = |j: &Journal| -> Result<[u32; 3], Fallback> {
+        Ok([word(j, entry.wrapping_add(0x68))?, word(j, entry.wrapping_add(0x6c))?, word(j, entry.wrapping_add(0x70))?])
+    };
+    let o = invert_frame(j, fpu, &l)?;
+    let flags = ucomiss(&mut e, o[0], one);
+    let mut p = point(j)?;
+    if !equal(flags) {
+        p = p.map(|v| e.mul(o[0], v));
+    }
+    let r = project(&mut e, &o, p);
+    for (k, v) in r.into_iter().enumerate() {
+        put_word(j, entry.wrapping_add(0x74 + 4 * k as u32), v)?;
+    }
+    let second = word(j, entry.wrapping_add(0x28))?;
+    if second == u32::MAX {
+        return floats(&e);
+    }
+    let second = datum(j, COMPONENTS, second, 0xa0)?;
+    let l = rigid_body_frame(j, fpu, second, second_index)?;
+    let o = invert_frame(j, fpu, &l)?;
+    let flags = ucomiss(&mut e, o[0], one);
+    let mut p = point(j)?;
+    if !equal(flags) {
+        p = p.map(|v| e.mul(v, o[0]));
+    }
+    let r = project(&mut e, &o, p);
+    for (k, v) in r.into_iter().enumerate() {
+        put_word(j, entry.wrapping_add(0x80 + 4 * k as u32), v)?;
+    }
+    floats(&e)
 }
