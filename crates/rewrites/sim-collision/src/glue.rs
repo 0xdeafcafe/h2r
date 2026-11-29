@@ -214,6 +214,17 @@ pub fn logic_flags(c: &mut CpuAbi, v: u32) {
     flags(c, szp(v), STATUS & !0x10);
 }
 
+/// The flags `inc a` leaves: CF preserved.
+pub fn inc_flags(c: &mut CpuAbi, a: u32) {
+    let r = a.wrapping_add(1);
+    let overflow = u32::from(a == 0x7fff_ffff);
+    flags(
+        c,
+        szp(r) | ((a ^ r) & 0x10) | (overflow << 11),
+        STATUS & !1,
+    );
+}
+
 /// The flags `add a, b` leaves.
 pub fn add_flags(c: &mut CpuAbi, a: u32, b: u32) {
     let (r, carry) = a.overflowing_add(b);

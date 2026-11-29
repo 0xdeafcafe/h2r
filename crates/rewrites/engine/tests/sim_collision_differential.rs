@@ -40,6 +40,8 @@ mod spatial;
 mod straight;
 #[path = "sim_collision_differential/bsp_switch.rs"]
 mod bsp_switch;
+#[path = "sim_collision_differential/mopp_box_walk.rs"]
+mod mopp_box_walk;
 #[path = "sim_collision_differential/sphere.rs"]
 mod sphere;
 #[path = "sim_collision_differential/thunks.rs"]

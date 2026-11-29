@@ -539,6 +539,13 @@ fn collision_unhandled(entry: Entry, why: Bail, cpu: &CpuAbi) -> ! {
 fn install_collision(b: &mut Builder) {
     // The MOPP ray's body runs its callbacks in Rust; no arm runs the guest.
     b.raw().implement(&points::COLLISION_MOPP_RAY, COLLISION, mopp_ray).optional().replaces_guest();
+    // The MOPP box walk's low-side calls and the array's grow run through
+    // runner continuations; the walk answers every caller.
+    b.calls_guest_at(0x002d_91d0, "hk-array-grow");
+    b.raw()
+        .implement(&points::SIM_MOPP_BOX, COLLISION, mopp_box_walk)
+        .optional()
+        .replaces_guest();
     // BSP_SWITCH's listener callbacks and direct callouts run through
     // runner continuations (docs/engine/collision-queries.md).
     b.calls_guest(&points::STRUCTURE_BSP_DEACTIVATE);
@@ -650,6 +657,24 @@ fn install_thunks(b: &mut Builder) {
     thunk!(COLLISION_MODEL_POSTPROCESS, model_postprocess, "COLLISION_MODEL_POSTPROCESS");
     thunk!(OBJECT_FILTER, t::object_filter, "OBJECT_FILTER");
     thunk!(RECORD_FLAGS_CLEAR, t::flag_clear, "RECORD_FLAGS_CLEAR");
+}
+
+/// `SIM_MOPP_BOX` `0x2ff8b0`: the integer box interpreter and its array
+/// grow, finished through runner continuations
+/// ([`sim_collision::mopp::abi::walk_box::run`]).
+fn mopp_box_walk(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
+    let transfer = {
+        let mut mem = ctx.memory();
+        sim_collision::mopp::abi::walk_box::run(cpu, &mut mem, &sim_collision::WORLD, pc)?
+    };
+    crate::port_callout::finish(
+        cpu,
+        ctx,
+        transfer,
+        sim_collision::mopp::abi::walk_box::SITES,
+        "SIM_MOPP_BOX",
+        move |cpu, ctx, site| mopp_box_walk(cpu, ctx, site),
+    )
 }
 
 /// Entry I, `0x301800`: the walk and every terminal's callbacks in Rust

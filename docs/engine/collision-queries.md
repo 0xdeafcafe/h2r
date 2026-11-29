@@ -45,6 +45,38 @@ portal ports serve as differential oracles. The subsystem owns runtime
 dispatch. The hooks that update world caches, subscriptions and
 counters run on the owning executor.
 
+### Register-level ports
+
+These bodies replay the retail function register for register (final flag
+producer per exit, every push and spill) and make each guest call as a
+runner continuation resumed at the retail site after it
+(`sim-bridge/src/collision_ports.rs`; the bodies are
+`sim-collision/src/queries/abi/`). A float environment off the fast path
+is a named `unimplemented!`, not a quiet answer. The cases are in
+`engine/tests/sim_collision_differential/wrappers.rs`.
+
+| Entry | Point | ABI | Body |
+|---|---|---|---|
+| `0x16896f` | `WEAPON_SELECTION_MAP` | `eax` selection; `eax`, `ret` | `selection::map` |
+| `0x16898b` | `WEAPON_SELECTION_INDEX` | `eax` selection; `eax`, `ret` | `selection::index` |
+| `0x168896` | `WEAPON_SLOT_UPDATE` | `ebx` kind; stack: block, flag, slot; `ret 0xc` | `selection::slot` |
+| `0x16b430` | `OBJECT_COLLISION_FLAGS` | `eax` object handle; flags in `eax`, `ret` | `object_flags` |
+| `0x168f40` | `COLLISION_POINT_TEST` | stack: flags, point, ignore A, ignore B; `al`, `ret 0x10` | `point_test` |
+| `0x1691a0` | `COLLISION_PLACEMENT_TEST` | `eax` key, `ebx` result; stack: flags, filter, start, delta; `al`, `ret 0x10` | `placement_test` |
+| `0x169430` | `COLLISION_INSTANCE_QUERY` | `eax` flags, `edi` record; stack: key, start, delta; `al`, `ret 0xc` | `wrappers::instance_query` |
+| `0x1696d0` | `COLLISION_OBJECT_QUERY` | `eax` flags, `edi` record; stack: object, start, delta, ignore A, ignore B; `al`, `ret 0x14` | `wrappers::object_query` |
+| `0x16a040` | `COLLISION_SEGMENT_QUERY` | `eax` start, `ecx` end, `edx` ignore B; stack: flags, ignore A, result; `al`, `ret 0xc` | `wrappers::segment` |
+| `0x16a440` | `COLLISION_VOLUME_QUERY` | stack: flags, centre, radius, three more, result block; `eax`, `ret 0x20` | `volume_query` |
+| `0x16a7c0` | `COLLISION_SEGMENT_CLIP` | `esi` start, `edi` end, `edx` ignore A, `ecx` ignore B; stack: out; `al`, `ret 4` | `wrappers::clip` |
+
+`0x1691a0` is the placement test the instance trace runs in Rust
+(`instance::placement`); the port answers its guest entry. `0x168896`,
+`0x16896f` and `0x16898b` are weapon-slot code that sits in this address
+range; the first-person update reaches them as guest calls. `0x16a440`
+replays the stack probe `0x320560` inline and widens its radius on the
+x87 stack (`fld`, `fadd`, `fstp`) under the guest's control word. The
+sphere contact solver `0x16a8e0` has no port; its guest body runs.
+
 ### Entry B
 
 The guest saves EDI, then reads the `u16` at `0x4686c4` (the active structure BSP index).
