@@ -22,8 +22,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use gfx::GfxContext;
 use gfx::blit::{BlitOptions, Blitter};
-use gfx::format::TexelFormat;
-use gfx::surface::{SurfaceId, SurfaceKind, SurfaceStore};
 
 use crate::mailbox::TripleBuffer;
 use crate::overlay::marks::FrameMarks;
@@ -40,8 +38,6 @@ pub enum FrameError {
     Size(u32, u32),
     #[error("pixel buffer is {got} bytes, expected {expected}")]
     Pixels { got: usize, expected: usize },
-    #[error("surface: {0}")]
-    Surface(String),
 }
 
 /// Counters for both sides of the handoff.
@@ -240,18 +236,6 @@ impl FrameSink {
         Some((slot.size, pixels))
     }
 
-    /// Publish a guest viewport with the same gamma and crop as the window.
-    pub fn submit_guest_surface(
-        &mut self,
-        store: &SurfaceStore,
-        id: SurfaceId,
-        gamma: Option<&[u8; 768]>,
-        crop: Option<[u32; 4]>,
-        guest_size: (u32, u32),
-    ) -> Result<u64, FrameError> {
-        self.submit_surface_region(store, id, gamma, crop, Some(guest_size))
-    }
-
     fn new(shared: Arc<Shared>, ctx: GfxContext) -> Self {
         Self {
             shared,
@@ -356,143 +340,6 @@ impl FrameSink {
         }
     }
 
-    /// Publishes a gfx colour surface: the D3D back buffer on `Swap`.
-    /// Resolves MSAA first, like `gfx::surface::present_surface`.
-    pub fn submit_surface(
-        &mut self,
-        store: &SurfaceStore,
-        id: SurfaceId,
-    ) -> Result<u64, FrameError> {
-        self.submit_surface_region(store, id, None, None, None)
-    }
-
-    fn submit_surface_region(
-        &mut self,
-        store: &SurfaceStore,
-        id: SurfaceId,
-        gamma: Option<&[u8; 768]>,
-        crop: Option<[u32; 4]>,
-        logical_size: Option<(u32, u32)>,
-    ) -> Result<u64, FrameError> {
-        let s = store
-            .get(id)
-            .map_err(|e| FrameError::Surface(e.to_string()))?;
-        if s.kind() != SurfaceKind::Color {
-            return Err(FrameError::Surface(format!(
-                "{id:?} is not a colour surface"
-            )));
-        }
-        let size = (s.desc().width, s.desc().height);
-        let opaque = !matches!(
-            s.desc().format.texel(),
-            TexelFormat::A8R8G8B8 | TexelFormat::A1R5G5B5 | TexelFormat::A4R4G4B4
-        );
-        let view = s.view().clone();
-        let (output_size, rect) = crop_region(size, logical_size.unwrap_or(size), crop);
-        let marks = self
-            .mark_source
-            .as_mut()
-            .map_or(FrameMarks::Raw, |source| source());
-        self.submit_encoded(
-            output_size,
-            opaque,
-            &view,
-            gamma,
-            rect,
-            marks,
-            |enc| {
-                store
-                    .resolve_msaa(enc, id)
-                    .map_err(|e| FrameError::Surface(e.to_string()))
-            },
-        )
-    }
-
-    /// Turns this sink into a present hook for gfx surfaces:
-    /// `FnMut(&GfxContext, &SurfaceStore, SurfaceId, u32, Option<&[u8; 768]>) + Send + 'static`.
-    /// The surfaces must live on [`crate::GuestHost::gfx_context`] (the
-    /// shell's device). Errors are printed (first ten) and the frame is
-    /// skipped; presentation never stops the guest.
-    pub fn into_present_hook(
-        self,
-    ) -> impl FnMut(&GfxContext, &SurfaceStore, SurfaceId, u32, Option<&[u8; 768]>) + Send + 'static
-    {
-        self.into_cropped_present_hook(1, || None)
-    }
-
-    /// Present a player's completed split-screen image; guest rendering and
-    /// the guest's own back buffer remain under the engine's control.
-    pub fn into_cropped_present_hook(
-        self,
-        every: u32,
-        crop: impl FnMut() -> Option<[u32; 4]> + Send + 'static,
-    ) -> impl FnMut(&GfxContext, &SurfaceStore, SurfaceId, u32, Option<&[u8; 768]>) + Send + 'static
-    {
-        self.crop_present_hook(every, None, crop, |due, _| due, |_, _| {})
-    }
-
-    /// Present a viewport expressed in guest pixels from a display-resolution surface.
-    pub fn into_guest_crop_present_hook(
-        self,
-        every: u32,
-        guest_size: (u32, u32),
-        crop: impl FnMut() -> Option<[u32; 4]> + Send + 'static,
-    ) -> impl FnMut(&GfxContext, &SurfaceStore, SurfaceId, u32, Option<&[u8; 768]>) + Send + 'static
-    {
-        self.crop_present_hook(every, Some(guest_size), crop, |due, _| due, |_, _| {})
-    }
-
-    /// Let the viewer publish a single preview between regularly paced frames.
-    /// Crops are sampled even on skipped frames, as they refer to this swap.
-    pub fn into_filtered_guest_present_hook(
-        self,
-        every: u32,
-        guest_size: (u32, u32),
-        crop: impl FnMut() -> Option<[u32; 4]> + Send + 'static,
-        publish: impl FnMut(bool, Option<(u32, u32)>) -> bool + Send + 'static,
-        submitted: impl FnMut(&FrameSink, Result<u64, &FrameError>) + Send + 'static,
-    ) -> impl FnMut(&GfxContext, &SurfaceStore, SurfaceId, u32, Option<&[u8; 768]>) + Send + 'static
-    {
-        self.crop_present_hook(every, Some(guest_size), crop, publish, submitted)
-    }
-
-    fn crop_present_hook(
-        mut self,
-        every: u32,
-        logical_size: Option<(u32, u32)>,
-        mut crop: impl FnMut() -> Option<[u32; 4]> + Send + 'static,
-        mut publish: impl FnMut(bool, Option<(u32, u32)>) -> bool + Send + 'static,
-        mut submitted: impl FnMut(&FrameSink, Result<u64, &FrameError>) + Send + 'static,
-    ) -> impl FnMut(&GfxContext, &SurfaceStore, SurfaceId, u32, Option<&[u8; 768]>) + Send + 'static
-    {
-        let mut frames = 0u64;
-        move |ctx, store, id, flags, gamma| {
-            let rect = crop();
-            let frame = frames;
-            frames = frames.wrapping_add(1);
-            let due = every != 0 && frame.is_multiple_of(u64::from(every));
-            let size = store.get(id).ok().map(|s| (s.desc().width, s.desc().height));
-            if !publish(due, size) {
-                return;
-            }
-            debug_assert!(
-                ctx.device == self.ctx.device,
-                "GfxBackend is not on the shell's device"
-            );
-            let result = self.submit_surface_region(store, id, gamma, rect, logical_size);
-            if result.is_ok() && flags == MADE_FRAME_FLAGS {
-                self.shared.made.fetch_add(1, Ordering::Relaxed);
-            }
-            submitted(&self, result.as_ref().copied());
-            if let Err(e) = result {
-                self.hook_errors += 1;
-                if self.hook_errors <= 10 {
-                    eprintln!("app: present hook: {e}");
-                }
-            }
-        }
-    }
-
     /// Read the exact published, cropped and gamma-corrected slot in its
     /// submission callback. Reading the window's front could pick an older frame.
     pub fn read_published_rgba(&self, sequence: u64) -> Result<((u32, u32), Vec<u8>), String> {
@@ -543,38 +390,6 @@ impl FrameSink {
             ctx.queue.submit([enc.finish()]);
             Ok(())
         })
-    }
-}
-
-/// Resolve the same half-open edges used when drawing the selected view.
-fn crop_region(size: (u32, u32), logical: (u32, u32), crop: Option<[u32; 4]>) -> ((u32, u32), [f32; 4]) {
-    let whole = (size, [0., 0., 1., 1.]);
-    let Some([x, y, w, h]) = crop else { return whole };
-    if x.checked_add(w).is_none_or(|right| right > logical.0)
-        || y.checked_add(h).is_none_or(|bottom| bottom > logical.1)
-    {
-        return whole;
-    }
-    let Some(grid) = gfx::raster::RenderScale::between(logical, size) else { return whole };
-    let [x, y, w, h] = grid.rect(x, y, w, h);
-    if w == 0 || h == 0 { return whole; }
-    ((w, h), [x as f32 / size.0 as f32, y as f32 / size.1 as f32,
-        w as f32 / size.0 as f32, h as f32 / size.1 as f32])
-}
-
-#[cfg(test)]
-mod crop_tests {
-    use super::crop_region;
-
-    #[test]
-    fn split_screen_seats_share_the_rounded_edge_at_display_resolution() {
-        let size = (3440, 1441);
-        let guest = (640, 480);
-        let (top, _) = crop_region(size, guest, Some([0, 0, 640, 240]));
-        let (bottom, rect) = crop_region(size, guest, Some([0, 240, 640, 240]));
-        assert_eq!((top, bottom), ((3440, 721), (3440, 720)));
-        assert_eq!(rect, [0.0, 721.0 / 1441.0, 1.0, 720.0 / 1441.0]);
-        assert_eq!(crop_region(size, guest, Some([0, 240, 640, 241])).0, size);
     }
 }
 

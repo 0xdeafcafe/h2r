@@ -23,7 +23,7 @@ pub struct VertexOptions {
     /// How each supplied `v<n>` arrives from the vertex buffer. All
     /// [`InputFetch::Float`] when the renderer converts every attribute to
     /// floats on the CPU; the other kinds let it bind guest bytes as they
-    /// are (`gfx::repack`, "GPU fetch").
+    /// are.
     #[serde(default)]
     pub input_fetch: [InputFetch; INPUT_COUNT],
 }

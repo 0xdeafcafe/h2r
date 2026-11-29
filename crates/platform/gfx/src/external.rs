@@ -465,7 +465,6 @@ pub struct ExternalColor {
 /// GPU handles pinned for a complete prepare/record transaction.
 #[cfg(feature = "gpu")]
 pub struct ExternalAttachments {
-    pub targets: (crate::surface::SurfaceId, crate::surface::SurfaceId),
     pub uploads: crate::ring::SubmissionUploads,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,

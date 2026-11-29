@@ -1605,7 +1605,7 @@ mod tests {
                 packets
                     .packets
                     .iter()
-                    .all(|p| p.pipeline_valid() && !p.starts_pass() && !p.counts_samples())
+                    .all(|p| p.pipeline_valid() && !p.starts_pass())
             );
             let rt = gfx::RenderTarget {
                 color: &cv,
@@ -1621,7 +1621,7 @@ mod tests {
                 depth: Some(1.0),
                 stencil: None,
             };
-            gfx::Renderer::encode_pass(&ctx, &mut enc, &rt, clear, &packets.packets, None).unwrap();
+            gfx::renderer::encode_pass(&mut enc, &rt, clear, &packets.packets);
             queue.submit(front.into_iter().chain([enc.finish()]));
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             let described: Vec<_> = packets.packets.iter().map(RecordedDraw::describe).collect();
@@ -1823,8 +1823,7 @@ mod tests {
             samples: 1,
         };
         let mut enc = device.create_command_encoder(&Default::default());
-        gfx::Renderer::encode_pass(
-            &ctx,
+        gfx::renderer::encode_pass(
             &mut enc,
             &rt,
             gfx::Clear {
@@ -1833,9 +1832,7 @@ mod tests {
                 stencil: None,
             },
             &packets.packets,
-            None,
-        )
-        .unwrap();
+        );
         queue.submit(
             uploads
                 .upload_commands(queue)
@@ -2028,8 +2025,7 @@ mod tests {
             samples: 1,
         };
         let mut enc = device.create_command_encoder(&Default::default());
-        gfx::Renderer::encode_pass(
-            &ctx,
+        gfx::renderer::encode_pass(
             &mut enc,
             &rt,
             gfx::Clear {
@@ -2038,9 +2034,7 @@ mod tests {
                 stencil: None,
             },
             &packets.packets,
-            None,
-        )
-        .unwrap();
+        );
         queue.submit(
             uploads
                 .upload_commands(queue)

@@ -237,7 +237,7 @@ Halo's wrapper `0x14b60` turns `EAX` into flags as `(eax & 1 ? 0xF0 : 0) | (eax 
 | Copy | set | `COPY` (1) or `BYPASSCOPY` (2) set a fence and count (`0x3f98f0`). With three frame buffers the display and third headers then exchange `Data` and `Lock` (`0x3f991c..0x3f9944`; the host front and second back buffer trade places, after any copy still owed from back0). With `COPY`, back0 is copied into the display buffer, deferred to the first write into back0 ([d3d-entries.md](d3d-entries.md), "Display entries") |
 
 - On a copy-swap device with fewer than three frame buffers, scanout moves to the display buffer at once (`0x3f998c..0x3f99d4`). With three it moves only on `FINISH` (`0x3f9981`, `0x3f9a16..0x3f9a57`), even with neither copy bit set, and without counting. So `Swap(1)` then `Swap(4)` shows the copied frame at the second call.
-- `FINISH` on either kind ends with `0x3f9cc0`: the display header's `Lock` (its parent's, for a level) takes the GPU time (`+0x2C`), and a new fence is stored at `+0x1974[swap count & 1]` (`layout::device_field::SWAP_FENCES`). `Device::set_fence` returns the time used for the stamp and advances the counter by two. The first flip from zero records 2 in both the display `Lock` and the odd slot, with the GPU time at 4 (see [d3d-timing.md](d3d-timing.md), [GPU model](d3d-timing.md#gpu-model-fences-and-the-busy-check)).
+- `FINISH` on either kind ends with `0x3f9cc0`: the display header's `Lock` (its parent's, for a level) takes the GPU time (`+0x2C`), and a new fence is stored at `+0x1974[swap count & 1]` (`layout::device_field::SWAP_FENCES`). `Device::set_fence` returns the time used for the stamp and advances the counter by two. The first flip from zero records 2 in both the display `Lock` and the odd slot, with the GPU time at 4.
 - A device re-created after teardown starts with no lost-image state (`shown_lost`, set when a backend cannot make the deferred copy).
 
 ### Errors and events
@@ -246,7 +246,7 @@ Halo's wrapper `0x14b60` turns `EAX` into flags as `(eax & 1 ? 0xF0 : 0) | (eax 
   `Unimplemented`, `Invalid`, `Push`, `Faulted`, `NoDevice`, `Guest` and
   `Backend`. A backend reports state it cannot render as
   `DrawOutcome::Unsupported`, which the device turns into `Unimplemented`.
-- A frame-wait stop (see [d3d-timing.md](d3d-timing.md), [Vertical blank](d3d-timing.md#vertical-blank)) uses the same hook, with the
+- A frame-wait stop uses the same hook, with the
   engine address `0x12b2e0`.
 - `Event` means something is worth knowing but execution continues:
   `DrawSkipped`, `BadState` and `MissedInvalidation`. Draws record them

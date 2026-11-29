@@ -910,7 +910,7 @@ fn snorm16(b: &[u8], at: usize) -> f32 {
 fn expand(v: f32, min: f32, max: f32) -> f32 {
     (v + 1.0) * 0.5 * (max - min) + min
 }
-/// Xbox NORMPACKED3: signed 11:11:10, x in the low bits (as `gfx::repack`).
+/// Xbox NORMPACKED3: signed 11:11:10, x in the low bits.
 pub fn unpack_normpacked3(raw: u32) -> [f32; 3] {
     let signed = |v: u32, bits: u32| -> f32 {
         let shift = 32 - bits;

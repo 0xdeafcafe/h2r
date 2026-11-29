@@ -6,7 +6,7 @@
 //! A quad is an axis-aligned rectangle of guest pixels at one depth, so
 //! the count needs no raster: a guest pixel passes when the quad's stored
 //! depth ([`reference`]) is at most the depth texel at its centre (the
-//! render scale's texel, as `gfx::occlusion` sums). wgpu's occlusion
+//! render scale's texel). wgpu's occlusion
 //! queries are boolean on Metal, so they cannot give the count.
 
 use scene_extract::flares::Quad;
@@ -286,8 +286,7 @@ fn count(@builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocation_id) a
 
     impl QueryReadback {
         /// The counts once the GPU has them, without waiting; `None` while
-        /// pending. A dropped mapping counts 0 (logged once), as
-        /// `gfx::occlusion`'s does.
+        /// pending. A dropped mapping counts 0 (logged once).
         pub fn try_read(&self) -> Option<Arc<[u32]>> {
             let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if matches!(*s, State::Submitted) {

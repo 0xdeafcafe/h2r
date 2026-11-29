@@ -51,8 +51,7 @@ pub struct Vertex {
 }
 
 /// The packed field as the NV2A fetches a `NORMPACKED3` attribute: 11:11:10 signed
-/// normalised in one dword (`gfx::repack` and the D3D translation decode
-/// the same dword the same way).
+/// normalised in one dword.
 pub fn decode_packed(packed: [u8; 4]) -> [f32; 3] {
     let w = u32::from_le_bytes(packed);
     let signed = |v: u32, bits: u32| {

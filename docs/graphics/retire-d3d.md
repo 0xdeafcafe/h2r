@@ -1,8 +1,28 @@
 # Retiring the guest D3D path
 
-Status: Design. R0 and R9 are built. R1, R4, R5, R6, R7, R8 and the parts of earlier stages listed below are partly built; R9's gate does not pass yet, and no other slice is built.
-Code: `crates/platform/d3d/src` (what is deleted), `crates/rewrites/scene-extract/src` and `crates/rewrites/native-render/src` (what replaces it), `crates/rewrites/render-bridge/src` (the frame step and the census). Tests: named per slice below.
-Switch: `impl.render.native` (on), removed with the crate; R4's producers have `impl.render.native.visibility` (on), which only turns them off. All in [switches.md](../runtime/switches.md).
+Status: Built for the device; the guest's own D3D calls still answer in part. The d3d crate is deleted and `crates/platform/gfx` holds no device. The census gate R9 does not pass yet.
+Code: `crates/rewrites/render-bridge/src` (the frame step, `guest_entries.rs`, `device_state.rs`), `crates/rewrites/scene-extract/src`, `crates/rewrites/native-render/src` (what draws), `crates/platform/gfx/src` (what remains of the GPU layer). Tests: named per slice below.
+Switch: `impl.render.native` (on), and R4's `impl.render.native.visibility` (on), which only turns it off. All in [switches.md](../runtime/switches.md).
+
+## What is deleted and what remains
+
+| | Deleted | Remains |
+|---|---|---|
+| the d3d crate | the whole crate: the device model, push-buffer decoder, NV2A registers, texture and vertex caches, render-target mirrors, `GfxBackend`, scaled and recording backends | nothing; its entry inventory is [d3d-entries.md](d3d-entries.md), answered by `render_bridge::guest_entries` |
+| `crates/platform/gfx` | the device-era modules `clear`, `depth_fill`, `encode`, `guest_words`, `host_texture`, `occlusion`, `persistent`, `repack`, `resize`, `surface`, `surface_alias` and `upload`; the `Renderer`, `Draw`, `VertexStream` and `MaskedClear` types; the `window` example; the surface present hooks in `app` | the retail data (`format`, `swizzle`, `dxt`, `convert`, `texture`, `xdk`), pass state and pipelines (`state`, `vertex`, `translate`, `pipeline`, `compile`, `pipeline_store`), the Xbox shader translation (`program`, `guest_program`, used by `formats/shaders` and `native-render`), `RecordedDraw` with `encode_pass`, the upload rings (`ring`), the presenter, `blit`, `readback`, `depth_bits`, `raster` |
+| The guest's draws | every front-end draw: the frame step is Rust and the native renderer draws the `FrameScene` | the guest's D3D calls that retail code still makes, in the table below |
+
+The frame is one path: the sim thread's frame step reads guest memory into a
+`FrameScene` (`scene-extract`), the render thread draws it
+([native-renderer.md](native-renderer.md)), and the window shows the newest
+finished frame. The guest makes no D3D draw call and no device exists to
+answer one; a guest entry that would need a device is a gap, which panics with
+its name and caller.
+
+The slice table, the inventory and the per-caller tables below record how each
+guest draw path was replaced. Their `d3d::` counters belong to the deleted
+crate; the `scene_kept_*` and `scene_dropped_*` counts they cite are the
+census's.
 
 | Slice | Built | Where it is specified |
 |---|---|---|
@@ -35,37 +55,6 @@ Switch: `impl.render.native` (on), removed with the crate; R4's producers have `
 | R9 | `impl.render.native=off` built only with `hooks`' `d3d-reference` feature (`boot/d3d-reference`), off by default | "Rules and limits", "The zero gate" |
 
 Each R1 item is taken only where skipping its guest draw leaves the device's render states as drawing it would (a pass whose restore list writes back what it sets included), and on its own wherever drawing it ahead of the items the guest keeps cannot change the frame. [retire-d3d-remainders.md](retire-d3d-remainders.md#r1s-remainder) lists what still reaches the guest's draws. The stages this builds on are in [native-renderer.md](native-renderer.md) and [framescene.md](framescene.md).
-
-```mermaid
-flowchart LR
-  subgraph Today
-    G1[guest front-end] --> D1[d3d resolves draws]
-    D1 --> C{native stage claims?}
-    C -- yes --> N1[native renderer]
-    C -- no --> B1[D3D backend]
-  end
-  subgraph End of the plan
-    S[sim thread: frame step] --> E[scene-extract] --> F[FrameScene] --> N2[native renderer]
-  end
-```
-
-The recompiled game runs its own render front-end every frame: it makes
-D3D8 calls and writes render-state and push-buffer words, `d3d` resolves
-them into draws, offers each draw to a native stage, and draws what no
-stage claims. At the end of this plan the front-end does not run. A Rust
-frame step reads the game's world, object, effect, HUD and UI data into a
-`FrameScene`, the native renderer draws it, the guest makes no D3D draw
-call, and `crates/platform/d3d` is deleted. The one rule: a slice removes
-D3D work only for content whose residual count is zero, and anything not
-yet native stays on D3D under a name.
-
-[framescene.md](framescene.md) is the design this page continues. It
-ends with the renderer owning the frame while the UI, the HUD and the
-long tail stay *carried* (guest draws that `d3d` resolves and the native
-renderer plays), and with `d3d`'s entries, state model and push-buffer
-decoder kept for them. This page removes the carried grade and then the
-crate. Where framescene.md already specifies a step, this page names its
-slice and does not restate it.
 
 Evidence labels as in [docs-style.md](../meta/docs-style.md): **Code**,
 **Test**, **Run**, **S**, **Design**, and **Estimate** for a number
@@ -146,21 +135,6 @@ does not change):
 - 386 and 432 direct accesses to the render-state and texture-state
   arrays, 167 references to the dirty flags, and 199 calls of
   `MakeRequestedSpace` from 53 functions.
-
-## Measurement plan
-
-Numbers come from the quiet laptop through `h2 lab`
-([lab.md](../runtime/lab.md)), on a window with the GPU renderer, at
-render scale 4. Four runs: the main menu, `ascension`, `lockout` and
-`03a_oldmombasa`. A multiplayer map started alone has no fight in it; use
-`--replay NAME` when a recording of that map exists, and say in the note
-which was used.
-
-Counts come from `capture`; time from a run with `render-timing`.
-
-Frame time for a slice's payoff is the A/B of framescene.md
-section 12, without either option. Results go in a new
-`notes/retire-d3d.md`, dated, with the commit.
 
 ## How it works
 
@@ -413,27 +387,6 @@ weapon and vehicle, with `scene_kept_overlay_*` read beside each.
   breaks films and co-op, and is the owner's call); committing any table,
   shader word or constant read from the image.
 
-## Risks
-
-- **Tick-visible writes under the front-end.** The shared seed, the
-  effects seed and the particle stamps decide how much guest code R1 and
-  R2 can drop. If they cannot be reproduced in order, the guest functions
-  that make them keep running and those slices save less.
-- **Code nobody has read.** The remaining untraced `Begin` callers and `0x0002c370`'s seven calls. R5's size is a guess until they are read.
-- **The UI is large.** The widget system is the guest's and stays. R7
-  ports only its drawing, but every widget kind and every screen has to
-  be covered before `0x00147af1` can go.
-- **Memory.** While both paths exist, textures and geometry are resident
-  twice: once through the guest's caches and `d3d`, once from tags.
-- **Other content.** Converted Halo 1 maps, community map packs and the
-  UI-kit menus draw through the same producers and must be in the census
-  corpus before R9.
-- **Readers of the frame.** Film thumbnails, screenshots and Theater read
-  the presented frame; each needs its `RenderFeedback` answer before R8.
-- **Hosts.** `h2host`, `uwp-host` and sim mode install `d3d` over a
-  recording backend to answer the game's non-render calls. R11 changes
-  what they link.
-
 ## Guest D3D entries that still answer
 
 `render_bridge::guest_entries` overrides 88 retail entries. 48 are gaps
@@ -450,23 +403,11 @@ guest function that runs still calls it ([d3d-entries.md](d3d-entries.md)):
 | `SetFence`, `KickOff` | the draw code (`0x15ec0`, `0x34420`, ...), the cache allocators' kicks | the same, and the draws |
 | `SetPalette` | `0x15b70`, `0x15c90`, `0x445d0` | the palette cache bind in Rust |
 
-## Not verified
-
-- Every count in the inventory with the native stages on.
-- Whether `impl.render.native` on and off give equal hash series today.
-- Whether any guest code outside the front-end reads a front-end product
-  (a render record, a visibility bit) between frames.
-- What the four untraced `Begin` callers and layers 17 to 21 draw.
-- Whether the guest's resource caches make any D3D call that changes what
-  the sim sees, beyond the residency rows of framescene.md 5.2.
-- Whether text shaped in Rust lands on the guest's texels at every font
-  and scale.
-
 ## Related
 
 - [framescene.md](framescene.md): the scene type, the frame step, the gates and the slices this page continues.
 - [native-renderer.md](native-renderer.md): the stages, admission and the residual callers.
-- [d3d.md](d3d.md): the crate being retired and the retail entry inventory.
+- [d3d.md](d3d.md): the retail entry inventory the deleted crate answered.
 - [render-loop.md](render-loop.md) and [native-post-hud.md](native-post-hud.md): the front-end's call tree, the HUD and the UI.
 - [sim-rewrite.md](../engine/sim-rewrite.md): who owns state; the effects phase R2 shares.
 - [e3-lighting.md](e3-lighting.md): the lighting that draws from the same scene.

@@ -528,30 +528,26 @@ impl PipelineStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pipeline::{ShaderId, TargetFormats};
-    use crate::state::RenderState;
-    use crate::translate::Capabilities;
-    use crate::vertex::{PrimitiveType, VertexLayout, fvf};
+    use crate::pipeline::ShaderId;
 
     const V: u32 = 7;
 
     fn key(shader: u32, blend: bool) -> PipelineKey {
-        PipelineKey::new(
-            ShaderId(shader),
-            &VertexLayout::from_fvf(fvf::XYZRHW | fvf::DIFFUSE).unwrap(),
-            &[],
-            PrimitiveType::TriangleStrip,
-            &RenderState {
-                blend_enable: blend,
+        PipelineKey {
+            shader: ShaderId(shader),
+            vertex_buffers: Vec::new(),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
                 ..Default::default()
             },
-            TargetFormats {
-                color: wgpu::TextureFormat::Bgra8Unorm,
-                depth: Some(wgpu::TextureFormat::Depth24PlusStencil8),
-                samples: 1,
+            depth_stencil: None,
+            color_target: wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Bgra8Unorm,
+                blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
             },
-            Capabilities::ALL,
-        )
+            samples: 1,
+        }
     }
 
     fn scratch(name: &str) -> PathBuf {

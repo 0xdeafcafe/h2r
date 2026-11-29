@@ -1,27 +1,33 @@
-//! Direct3D 8 (Xbox flavour) replacement on wgpu.
+//! The GPU and retail-data layer under the native renderer, on wgpu.
 //!
-//! The crate has three layers; see `docs/graphics/graphics.md` for the design.
+//! The renderer itself lives in `native-render` (docs/graphics/native-render.md);
+//! this crate holds what it and the app shell share. See
+//! `docs/graphics/graphics.md` for the design and `docs/graphics/retire-d3d.md`
+//! for what the crate no longer holds.
 //!
-//! 1. **Pure Xbox data handling**, no GPU needed and fully unit-tested:
-//!    [`format`] (the Xbox `D3DFORMAT` set), [`swizzle`] (Morton addressing),
-//!    [`dxt`] (CPU DXT decoder), [`convert`] (texel expansion) and
-//!    [`texture`] (header parsing, mip/cube/volume layout, the decode
-//!    pipeline).
-//! 2. **State model**: [`state`] (typed render/texture-stage state),
-//!    [`vertex`] (primitive types, FVF, declarations), `translate` (state to
-//!    wgpu descriptors) and `pipeline` (cache keyed by translated state).
-//! 3. **Presentation**: `context`, `presenter`, `renderer` (with
-//!    `clear` for partial clears and `program` for translated shader
-//!    programs), `upload`.
-//!    None of it knows about windows; a platform layer hands in a
-//!    `wgpu::Surface`.
+//! 1. **Retail data**, no GPU needed and unit-tested: [`format`] (the Xbox
+//!    `D3DFORMAT` set the tags still name), [`swizzle`] (Morton addressing),
+//!    [`dxt`] (CPU DXT decoder), [`convert`] (texel expansion), [`texture`]
+//!    (header parsing, mip/cube/volume layout, the decode pipeline), [`xdk`]
+//!    (the retail render-state table) and [`external`] (the stage interface
+//!    the native passes implement).
+//! 2. **Pass state and pipelines**: [`state`] (typed render and texture-stage
+//!    state), [`vertex`] (primitive types, FVF, declarations), [`translate`]
+//!    (state to wgpu descriptors), [`pipeline`] and [`compile`] (pipeline
+//!    keys and the background compiler), [`pipeline_store`] (the persisted
+//!    key list), [`program`] and [`guest_program`] (translated shader
+//!    programs, pixel-combiner and fog parameters).
+//! 3. **GPU plumbing**: [`context`] (device and queue), [`presenter`] (render
+//!    targets and the window-agnostic presenter), [`renderer`] (draw packets
+//!    and their encoder), [`ring`] (upload rings), [`churn`] (resource and
+//!    pass counters), [`blit`], [`readback`], [`depth_bits`], [`raster`]
+//!    (render scale), [`present_camera`] and [`world_lines`] (the editor's
+//!    line overlay).
 
 #[cfg(feature = "gpu")]
 pub mod blit;
 #[cfg(feature = "gpu")]
 pub mod churn;
-#[cfg(feature = "gpu")]
-pub mod clear;
 #[cfg(feature = "gpu")]
 pub mod compile;
 #[cfg(feature = "gpu")]
@@ -29,29 +35,11 @@ pub mod context;
 pub mod convert;
 #[cfg(feature = "gpu")]
 pub mod depth_bits;
-#[cfg(feature = "gpu")]
-#[cfg(feature = "gpu")]
-pub(crate) mod depth_fill;
-#[cfg(feature = "gpu")]
-pub mod resize;
-#[cfg(feature = "gpu")]
-pub mod surface_alias;
 pub mod dxt;
-#[cfg(feature = "gpu")]
-pub mod encode;
 pub mod external;
-pub mod raster;
 pub mod format;
-#[cfg(feature = "gpu")]
-pub mod host_texture;
 pub mod guest_program;
 pub mod guest_projection;
-#[cfg(feature = "gpu")]
-pub mod guest_words;
-#[cfg(feature = "gpu")]
-pub mod occlusion;
-#[cfg(feature = "gpu")]
-pub mod persistent;
 #[cfg(feature = "gpu")]
 pub mod pipeline;
 #[cfg(feature = "gpu")]
@@ -61,23 +49,18 @@ pub mod present_camera;
 pub mod presenter;
 #[cfg(feature = "gpu")]
 pub mod program;
+pub mod raster;
 #[cfg(feature = "gpu")]
 pub mod readback;
 #[cfg(feature = "gpu")]
 pub mod renderer;
 #[cfg(feature = "gpu")]
-pub mod repack;
-#[cfg(feature = "gpu")]
 pub mod ring;
 pub mod state;
-#[cfg(feature = "gpu")]
-pub mod surface;
 pub mod swizzle;
 pub mod texture;
 #[cfg(feature = "gpu")]
 pub mod translate;
-#[cfg(feature = "gpu")]
-pub mod upload;
 pub mod vertex;
 pub mod world_lines;
 pub mod xdk;
@@ -85,14 +68,11 @@ pub mod xdk;
 #[cfg(feature = "gpu")]
 pub use context::{GfxContext, GfxError, GpuHost, instance, instance_for};
 pub use format::{D3DFormat, HostFormat};
-/// The display's gamma ramp the present applies (docs/graphics/d3d-device.md,
-/// "Brightness and gamma").
+/// The display's gamma ramp the present applies.
 pub use frame_types::display::gamma as display_gamma;
 #[cfg(feature = "gpu")]
 pub use presenter::{Acquired, OffscreenTarget, Presenter, RenderTarget};
 #[cfg(feature = "gpu")]
-pub use clear::MaskedClear;
-#[cfg(feature = "gpu")]
-pub use renderer::{BoundGroup, Draw, DrawSummary, DrawViewport, RecordedDraw, Renderer, ScissorRect, VertexStream};
+pub use renderer::{BoundGroup, RecordedDraw, ScissorRect};
 pub use state::{Clear, RenderState};
 pub use texture::{DecodeOptions, TextureDesc, decode_texture};
