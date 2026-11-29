@@ -20,7 +20,6 @@ The observer before the layer draw clears the layer's bit on each item the nativ
 | Counter | Counts |
 |---|---|
 | `scene_kept_<site><layer>_<kind>_<cause>` | an item left to its guest draw. `site` is empty for the scene, `alt` for the alternate view. `kind` is `world`, `object` or `unreadable`. Layers 6 and 16 count the same way (`native_fog::count_late_kept`) |
-| `scene_kept_sky_<cause>` | a sky strip left to its guest draw (`native_sky::counter_name`) |
 | `layer_plan_<layer>_refused_*` | the plan's per-layer causes, summed |
 
 Read after the host's clear (`layer_items::held_items`, `native_layers::count_kept`). The cause is the one the host names for the item's slot (`native_layers::Left`), else the one it names for the whole layer, else:

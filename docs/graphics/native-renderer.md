@@ -530,8 +530,8 @@ model bounds and section flags.
 
 `IndexedPass::for_sky` checks those rows against the draw's vertex constants
 and supplies them to the vertex program. The constants, program and textures are the ones bound at
-issue, and the pipeline takes the draw's own cull mode. A strip it refuses keeps its guest draw, counted
-`scene_kept_sky_<cause>`.
+issue, and the pipeline takes the draw's own cull mode. A strip it refuses is `unimplemented!` at its call site, naming
+the `sky::Refusal`.
 
 The scene sets stencil mode 2 before the sky call at `0x0002c0bc` and
 restores mode 0 afterwards. The native strip takes its stencil from the draw,

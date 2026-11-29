@@ -102,7 +102,6 @@ fn counters() -> BTreeMap<String, u64> {
         .chain(render_bridge::native_hud::walk::counters())
         .chain(render_bridge::native_hud::strings::counters())
         .chain(crate::hud_native::refusal_counters())
-        .chain(render_bridge::native_sky::counters())
         .chain(render_bridge::native_first_person::counters())
         .collect();
     #[cfg(feature = "gpu")]
