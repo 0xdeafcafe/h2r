@@ -166,7 +166,7 @@ fn objects(app: &App) -> Vec<BarEntry> {
 
 fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
     let mut row = BarEntry::new(
-        "tab:home",
+        "tab:home".to_owned(),
         "tab",
         "Home",
         "Show the levels and the packages",
