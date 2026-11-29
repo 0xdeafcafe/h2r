@@ -1,7 +1,7 @@
 // The landing screen's backdrop: Amsterdam's real buildings, streamed as
 // OGC 3D Tiles from Kadaster's 3D Basisvoorziening on PDOK (CC BY 4.0;
 // the attribution is on the screen, Landing.tsx). The camera drifts in a
-// slow circle over the canal belt at dusk. Loaded lazily, so three.js is
+// slow, low circle over the canal belt at night. Loaded lazily, so three.js is
 // never in the first paint.
 
 import * as THREE from "three";
@@ -16,10 +16,10 @@ export const TILESET = "https://api.pdok.nl/kadaster/3d-basisvoorziening/ogc/v1_
 const CENTRE = { lat: 52.3731, lon: 4.8926 };
 const DEG = Math.PI / 180;
 
-/** Where the camera is at `t` seconds: a 700 m circle, 260 m up, one lap in 6 minutes. */
+/** Where the camera is at `t` seconds: a low, slow 900 m circle, 140 m up, one lap in 10 minutes. */
 export function orbit(t: number): { x: number; y: number; z: number } {
-  const a = (t / 360) * Math.PI * 2;
-  return { x: Math.cos(a) * 700, y: 260 + Math.sin(a * 2) * 25, z: Math.sin(a) * 700 };
+  const a = (t / 600) * Math.PI * 2;
+  return { x: Math.cos(a) * 900, y: 140 + Math.sin(a * 3) * 12, z: Math.sin(a) * 900 };
 }
 
 export function startCity(canvas: HTMLCanvasElement): () => void {
@@ -29,19 +29,20 @@ export function startCity(canvas: HTMLCanvasElement): () => void {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
-  const sky = new THREE.Color("#1a2c4a");
+  // Night navy: the city reads almost as a silhouette in heavy haze.
+  const sky = new THREE.Color("#0e1b36");
   scene.background = sky;
-  scene.fog = new THREE.FogExp2(sky, 0.00085);
+  scene.fog = new THREE.FogExp2(sky, 0.0013);
 
   const camera = new THREE.PerspectiveCamera(42, 1, 5, 12000);
-  scene.add(new THREE.HemisphereLight("#9fc3ff", "#0a1222", 1.1));
-  const sun = new THREE.DirectionalLight("#ffb978", 1.6);
-  sun.position.set(-900, 260, -400);
-  scene.add(sun);
+  scene.add(new THREE.HemisphereLight("#6f8fd0", "#050a18", 0.9));
+  const moon = new THREE.DirectionalLight("#9db8ff", 0.8);
+  moon.position.set(-900, 600, -400);
+  scene.add(moon);
 
   // One material for every building: the tiles carry no colour worth
   // keeping, and a single cool tone reads as one city under the fog.
-  const stone = new THREE.MeshStandardMaterial({ color: "#7f93b3", roughness: 0.85, metalness: 0.05 });
+  const stone = new THREE.MeshStandardMaterial({ color: "#3a5283", roughness: 0.9, metalness: 0.05 });
 
   const tiles = new TilesRenderer(TILESET);
   const draco = new DRACOLoader().setDecoderPath("https://www.gstatic.com/draco/versioned/decoders/1.5.7/");
@@ -82,7 +83,7 @@ export function startCity(canvas: HTMLCanvasElement): () => void {
     raf = requestAnimationFrame(frame);
     const p = orbit((performance.now() - start) / 1000);
     camera.position.set(p.x, p.y, p.z);
-    camera.lookAt(0, 40, 0);
+    camera.lookAt(0, 30, 0);
     camera.updateMatrixWorld();
     tiles.update();
     renderer.render(scene, camera);

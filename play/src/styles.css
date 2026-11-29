@@ -118,30 +118,36 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .tags code { color: var(--g-amber); display: inline-block; width: 4.5em; }
 .problems { margin: 0; padding-left: 18px; color: #ff9b7a; }
 
-/* ---- Landing (after a disc opens): our menu over Amsterdam ----------- */
+/* ---- Landing (after a disc opens): our menu over Amsterdam at night ---- */
 
-.land { position: relative; height: 100%; overflow: hidden; background: #1a2c4a; color: #e8f1ff; font-family: "Helvetica Neue", "Segoe UI", Arial, sans-serif; }
-.land-city { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.land { position: relative; height: 100%; overflow: hidden; background: #0e1b36; color: #dfe8f8; font-family: var(--font-tech); }
+.land-city { position: absolute; inset: 0; width: 100%; height: 100%; display: block; filter: saturate(0.6); }
 .land-shade { position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(90deg, rgba(6, 14, 30, 0.78) 0%, rgba(6, 14, 30, 0.42) 34%, transparent 62%),
-              linear-gradient(0deg, rgba(4, 9, 20, 0.7) 0%, transparent 22%); }
-.land-head { position: absolute; top: 5vh; left: 7vw; display: grid; gap: 4px; }
-.land-mark { font-family: var(--font-tech); font-size: 54px; letter-spacing: 0.3em; color: #f2f7ff; text-shadow: 0 0 30px rgba(120, 180, 255, 0.5); }
-.land-disc { font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: #8fb3e0; }
-.land-menu { position: absolute; left: 7vw; top: 50%; transform: translateY(-40%); width: min(380px, 86vw); }
-.land-menu ul { list-style: none; margin: 0; padding: 0; }
-.land-menu li {
-  position: relative; padding: 9px 0 9px 26px; cursor: pointer;
-  font-size: 19px; font-weight: 300; letter-spacing: 0.24em; text-transform: uppercase; color: #a9c3e6;
-  transition: color 140ms, letter-spacing 140ms;
+  background: radial-gradient(ellipse 70% 55% at 50% 52%, rgba(8, 16, 36, 0.15), rgba(6, 12, 28, 0.72) 100%); }
+.land-menu { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -46%); width: min(640px, 92vw); text-align: center; }
+.land-head { display: grid; gap: 10px; margin-bottom: 44px; }
+.land-mark {
+  font-size: clamp(56px, 11vw, 120px); letter-spacing: 0.32em; padding-left: 0.32em; line-height: 1;
+  background: linear-gradient(180deg, #ffffff 0%, #dfe6f5 45%, #5d79c9 55%, #b9c9f0 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 0 #1b2b55) drop-shadow(0 0 18px rgba(120, 150, 230, 0.35));
 }
-.land-menu li::before { content: ""; position: absolute; left: 0; top: 50%; width: 10px; height: 1px; background: #5a7aa6; transition: width 140ms, background 140ms; }
-.land-menu li.on { color: #ffffff; letter-spacing: 0.28em; text-shadow: 0 0 14px rgba(140, 200, 255, 0.7); }
-.land-menu li.on::before { width: 18px; background: #9fd4ff; box-shadow: 0 0 10px #9fd4ff; }
-.land-menu li.off { color: #5f7596; cursor: default; }
-.land-hint { min-height: 1.4em; margin: 20px 0 0 26px; font-size: 13px; color: #8fb3e0; }
-.land-foot { position: absolute; left: 7vw; right: 4vw; bottom: 22px; display: flex; gap: 22px; align-items: center; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #a9c3e6; }
+.land-disc { font-size: 11px; letter-spacing: 0.4em; text-transform: uppercase; color: #7d93c2; }
+.land-menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; justify-items: center; }
+.land-menu li {
+  position: relative; padding: 6px 30px; cursor: pointer;
+  font-size: 22px; letter-spacing: 0.04em; text-transform: uppercase; color: #8193b5;
+  transition: color 120ms;
+}
+.land-menu li.on { color: #e9f1ff; }
+.land-menu li.on::after {
+  content: ""; position: absolute; left: -10%; right: -10%; top: 15%; bottom: 15%; z-index: -1;
+  background: radial-gradient(ellipse at center, rgba(70, 140, 230, 0.55), transparent 70%);
+}
+.land-menu li.off { color: #4e5d7c; cursor: default; }
+.land-hint { min-height: 1.4em; margin: 24px 0 0; font-family: var(--font-ui); font-size: 13px; color: #7d93c2; }
+.land-foot { position: absolute; left: 6vw; right: 4vw; bottom: 22px; display: flex; gap: 22px; align-items: center; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: #8193b5; }
 .land-foot b { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%; font-size: 11px; color: #08101e; }
 .btn-a { background: #7fd36a; }
 .btn-b { background: #e0645c; }
-.land-credit { margin-left: auto; text-transform: none; letter-spacing: 0; color: #6f8bb3; }
+.land-credit { margin-left: auto; font-family: var(--font-ui); text-transform: none; letter-spacing: 0; color: #5f73a0; }

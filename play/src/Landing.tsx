@@ -35,11 +35,11 @@ export function Landing(props: { opened: Opened; onTags: () => void; onOther: ()
     <main class="land">
       <canvas ref={canvas} class="land-city" aria-hidden="true" />
       <div class="land-shade" />
-      <header class="land-head">
-        <span class="land-mark">h2r</span>
-        <span class="land-disc">{x ? `${x.title_name} · ${x.title_id}` : "game files"}</span>
-      </header>
       <nav class="land-menu" aria-label="Main menu">
+        <header class="land-head">
+          <span class="land-mark">h2r</span>
+          <span class="land-disc">{x ? `${x.title_name} · ${x.title_id}` : "game files"}</span>
+        </header>
         <ul role="listbox">
           <For each={items}>
             {(it, i) => (
