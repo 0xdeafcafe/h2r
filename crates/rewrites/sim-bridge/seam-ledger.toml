@@ -39,13 +39,13 @@
 # policy's AI blocker, eight safety queries and retail's save `0x12b790`
 # (which reads every store). The envelope
 # (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`) declares the callees of
-# `engine::envelope`. The run gate `0x68250` is Rust (`envelope::run_gate`). The build's other gather callees, the edit point `0x683a0` and the
+# `engine::envelope`. The run gate `0x68250` is Rust (`envelope::run_gate`). The gather change `0x68350` is Rust too (`engine::record_callees`). The build's other gather callees, the edit point `0x683a0` and the
 # close's three peers touch no store. The apply is `sim_players::apply_input`
 # over `TickInput`; its guest callees are the player-set change `0x14c630` and
 # the five event applies, each reading the players and objects and writing
 # them and the game (one line each in those three stores), and the save
 # table (the four pre-save entries and the callback), each reading the
-# Havok state and the game and writing the game (physics 5, game 5). The
+# Havok state and the game and writing the game (physics 3, game 3: the first and third entries are Rust, `engine::record_callees`). The
 # envelope also builds `TickInput` (`players_seam::tick_input`), which rows 1 and 2 read in place of the record: no callee. A slice that makes a row a
 # own port or guest seam leaves the other two tables, which fall by more),
 # and the lines fall as slices port the callees. Rows 24 and 25 are frame
@@ -142,7 +142,7 @@ seats = 0
 [callout_rows]
 rng = 19
 objects = 93
-physics = 52
+physics = 50
 anim = 1
 players = 64
 sound = 2
@@ -151,6 +151,6 @@ ai = 187
 scripts = 1
 ext = 3
 lights = 2
-game = 31
+game = 29
 input = 1
 seats = 27

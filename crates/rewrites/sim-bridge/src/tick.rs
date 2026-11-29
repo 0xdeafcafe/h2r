@@ -525,11 +525,11 @@ mod tests {
         [engine::players_seam::calls::PROLOGUE.entry, engine::players_seam::calls::COOP_WALK.entry];
 
     /// The envelope's callouts before row 1 in a tick over the test guest
-    /// (engine type 2): the gather's change and events, the local
+    /// (engine type 2): the gather's events, the local
     /// controls when the tick runs, and the edit point.
     fn open_callouts(runs: bool) -> Vec<u32> {
         use engine::envelope as e;
-        let mut calls = vec![e::GATHER_CHANGE.entry, e::GATHER_EVENTS.entry];
+        let mut calls = vec![e::GATHER_EVENTS.entry];
         if runs {
             calls.push(e::GATHER_LOCAL.entry);
         }
@@ -602,8 +602,8 @@ mod tests {
         assert_eq!(l.loops(), 0, "one entry has no span yet");
         assert_eq!(run.guest.u32(TIME + 8), Ok(6), "the tick count moved by one");
         // The record sits below the entry stack and the body's calls below it.
-        let gather = &run.calls[1];
-        assert_eq!((gather.target, gather.eax, gather.args.clone()), (engine::envelope::GATHER_CHANGE.entry, Some(RECORD + 0xdd4), vec![RECORD + 0xdd0]));
+        // The gather's change and run gate are Rust; its events come first.
+        assert_eq!(run.calls[1].target, engine::envelope::GATHER_EVENTS.entry);
         // A callout keeps the row's scratch below the record as well.
         for c in &run.calls {
             let callout = PLAYERS_CALLOUTS.contains(&c.target);
@@ -813,12 +813,8 @@ mod tests {
             .flat_map(|row| [(true, row.name), (false, row.name)])
             .collect();
         let callouts = [
-            (true, "record_gather_change"),
-            (false, "record_gather_change"),
             (true, "record_gather_events"),
             (false, "record_gather_events"),
-            (true, "record_gather_run"),
-            (false, "record_gather_run"),
             (true, "record_gather_local"),
             (false, "record_gather_local"),
             (true, "record_edit"),

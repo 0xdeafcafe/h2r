@@ -30,6 +30,7 @@ use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::apply::{self, ApplySeams, PRE_SAVE};
 use sim_world::{Access, CONTROL_BYTES, EVENT_BYTES, StoreId as S, StoreSet, Tick};
 
+use crate::record_callees;
 use crate::players_seam::tick_input::{self, CHANGE, EVENT_COUNT, EVENT_FIRST};
 use crate::sim_tick::{Callee, Callouts, RECORD_BEFORE, RECORD_SIZE, RowFuture, WorldRow};
 
@@ -79,8 +80,6 @@ const fn callee(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSe
 /// `6ac30` (`eax` the record, `ebx` the network block): the recorded update
 /// replaces the record.
 pub const GATHER_QUEUED: Callee = callee(0x0006_ac30, "record_gather_queued", NONE, NONE);
-/// `68350` (`eax` = `R+0xdd4`, one stack argument `R+0xdd0`): the player-set change.
-pub const GATHER_CHANGE: Callee = callee(0x0006_8350, "record_gather_change", NONE, NONE);
 /// `83610(session, R+0xe38, R+0xe3c)`: the events.
 pub const GATHER_EVENTS: Callee = callee(0x0008_3610, "record_gather_events", NONE, NONE);
 /// `69110(network, record)`: the local controls.
@@ -117,7 +116,6 @@ pub const CLOSE_CONTROLS: Callee = callee(0x0006_9b50, "record_close_controls", 
 /// The open's callees.
 pub const OPEN_CALLEES: &[Callee] = &[
     GATHER_QUEUED,
-    GATHER_CHANGE,
     GATHER_EVENTS,
     GATHER_LOCAL,
     EDIT,
@@ -128,8 +126,6 @@ pub const OPEN_CALLEES: &[Callee] = &[
     EVENT[3],
     EVENT[4],
     PRE_SAVE_ENTRIES[0],
-    PRE_SAVE_ENTRIES[1],
-    PRE_SAVE_ENTRIES[2],
     PRE_SAVE_ENTRIES[3],
     SAVE_CALLBACK,
 ];
@@ -145,7 +141,6 @@ pub const CLOSE: WorldRow = WorldRow { body: close, callees: CLOSE_CALLEES };
 /// an implementation (`sim_bridge::tick`), not a lifted body.
 pub const GUEST_CALLS: &[u32] = &[
     GATHER_QUEUED.entry,
-    GATHER_CHANGE.entry,
     GATHER_EVENTS.entry,
     GATHER_LOCAL.entry,
     SET_CHANGE.entry,
@@ -155,8 +150,6 @@ pub const GUEST_CALLS: &[u32] = &[
     EVENT[3].entry,
     EVENT[4].entry,
     PRE_SAVE_ENTRIES[0].entry,
-    PRE_SAVE_ENTRIES[1].entry,
-    PRE_SAVE_ENTRIES[2].entry,
     PRE_SAVE_ENTRIES[3].entry,
     SAVE_CALLBACK.entry,
     CLOSE_PEERS.entry,
@@ -202,8 +195,7 @@ async fn gather(a: &mut Access<'_>, c: &Callouts<'_>, record: u32) -> Result<(),
         m.set_u32(record.wrapping_add(SEED_AT), seed)
     })?;
     let session = c.read(|m| m.u32(SESSION))?;
-    let change = call(&GATHER_CHANGE).eax(record.wrapping_add(CHANGE + 4)).args([record.wrapping_add(CHANGE)]);
-    c.call(a, &GATHER_CHANGE, change).await?;
+    c.write(|m| record_callees::gather_change(m, record.wrapping_add(CHANGE)))?;
     let events = call(&GATHER_EVENTS).args([session, record.wrapping_add(EVENT_COUNT), record.wrapping_add(EVENT_FIRST)]);
     c.call(a, &GATHER_EVENTS, events).await?;
     let runs = u8::from(c.read(run_gate)?);
@@ -312,7 +304,14 @@ impl ApplySeams for Seams<'_, '_, '_> {
     async fn pre_save(&mut self, index: usize) -> Result<(), EntryError> {
         let callee = PRE_SAVE_ENTRIES[index];
         self.expect(PRE_SAVE_TABLE + 4 * index as u32, &callee)?;
-        self.c.call(&mut *self.a, &callee, self.c.guest_call(&callee).args([0])).await?;
+        // Entries 1 and 2 are Rust (`record_callees`), each called with 0.
+        match index {
+            1 => self.c.write(|m| record_callees::pre_save_net(m, 0))?,
+            2 => self.c.write(|m| record_callees::pre_save_leaves(m, 0))?,
+            _ => {
+                self.c.call(&mut *self.a, &callee, self.c.guest_call(&callee).args([0])).await?;
+            }
+        }
         Ok(())
     }
 
@@ -369,7 +368,12 @@ fn close<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFutu
 pub fn test_globals(g: &mut guest_layout::testing::FakeGuest) {
     g.map(NETWORK & !0xfff, 0x1000).map(SEED & !0xfff, 0x1000).map(TEST_NETWORK, 0x1000);
     g.put_u32(NETWORK, TEST_NETWORK).put_u32(SEED, TEST_NETWORK + 0x800).put_u32(TEST_NETWORK + MODE, 1);
+    // The session block: no player-set change waiting.
+    g.map(TEST_SESSION, 0x1000).put_u32(SESSION, TEST_SESSION);
 }
+
+/// Where [`test_globals`] puts the session block `[0x4cf780]`.
+pub const TEST_SESSION: u32 = 0x0059_5000;
 
 /// Makes the run gate `0x68250` say `runs` over [`test_globals`]' guest: the
 /// gate's flags, block and the network block's `+0x18` word.
