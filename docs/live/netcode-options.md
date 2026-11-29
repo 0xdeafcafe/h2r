@@ -1,6 +1,6 @@
 # Netcode
 
-Status: In progress. Option (b), a native replication layer, built in option (c)'s steps. Step 1 (the datagram path) is built. Step 2 has its kernels: tuning, relevance, priority, rate, views and the envelope, each proved against the lifted body. Field codecs, events, control forwarding, the budget, the correction appliers, the session messages and the bridge from the `World`'s stores are not built, so no mode runs on the layer yet and the lifted distributed server still carries play.
+Status: In progress. Option (b), a native replication layer, built in option (c)'s steps. Step 1 (the datagram path) is built. Step 2 has its kernels: tuning, relevance, priority, rate, views, the envelope, the bit stream and one type's field codec, each proved against the lifted body. The other types' field codecs, events, control forwarding, the budget, the correction appliers, the session messages and the bridge from the `World`'s stores are not built, so no mode runs on the layer yet and the lifted distributed server still carries play.
 Code: `crates/rewrites/sim-net` (the layer), `crates/rewrites/sim-bridge/src/net_diff.rs` (the proof), `crates/live/live-proto/src/tunnel.rs`, `crates/live/live-hle/src/tunnel_host.rs`, `tunnel_client.rs` (the datagram path).
 Switch: `H2_TUNNEL_UDP_LISTEN`, `H2_TUNNEL_UDP_PUBLIC` ([switches.md](../runtime/switches.md)); `sim_net::HostSettings`, all off.
 
@@ -53,6 +53,8 @@ segment no longer stalls every later one. The wire and timings are in
 | View | A row per entity slot: created, flags, last sent; a packet takes entities by priority till full | `view.rs` | Unit tests; tie and misfit order is **S** until the packet differential |
 | Correction | `0xa9f70` decides keep, set or blend from the position error: wide margin 3 (a vehicle 8) on the local pass, 2 (5) on the remote pass; tight margin 0.2, or 1.5 or 0.8 for a unit driven here. `0xaa260` mode 2 drops a blend part under a dead band (position 0.06, velocity 0.01, squared lengths) | `correction.rs` | 800 random cases against the lifted `0xa9f70` in session mode 4; the ray test it ends with is the bridge's `blocked` closure and is unit-tested only |
 | Budget split | `0x78e60`: the ceiling is the link's upstream times 3/4 (large) or 1/2, capped, lifted to a share each inside the grace window; a sum over it scales every active stream by `(max(sum, ceiling) - even share) / sum`, floored | `budget.rs` | 600 random cases against the lifted body, its per-stream callee and rate stubbed to capture the shares |
+| Bit stream | `0x1957d0`, `0x1959c0`, `0x195820` read; `0x194830`, `0x195720`, `0x1955d0` write; `0x194710` ends a marked span, keeping it or clearing back to its start. Least significant bit first; past the end nothing moves but the position | `stream.rs` | 300 random sequences of reads and writes, running off the end, against the lifted primitives; unit tests for spans |
+| Type 7 fields (`game-engine-statborg`) | Decode `0x9b710`, encode `0x9b240`: eleven fields, each a presence bit and a body; a requested field is written only if the packet keeps room for the presence bits after it, else it is taken back and its presence bit stays 0. Shows the frame (`0xb56e0` begin, `0xb5760` end) every type's encoder uses | `statborg.rs` | 500 decodes (encoded, noise and cut-short input) and 800 encodes (tight packets, extra reserve) against the lifted bodies |
 | Envelope | Retail's channel has a sequence and an ack mask (`0x95e40`, `0x96360`) | `wire.rs`: sequence, ack, 32-bit mask, tick, input number; slot widths from `NetLimits` | Unit tests |
 
 The differentials need the base XBE (`H2_XBE`) and pass without it
@@ -63,7 +65,8 @@ The differentials need the base XBE (`H2_XBE`) and pass without it
 
 | Gap | Retail | Needed for |
 |---|---|---|
-| Field codecs | Shared object fields `0xa69a0`, unit fields `0x9dfc0`, position grid `0x86d20`, aim code `0xab5e0` | Any update on the wire |
+| Field codecs, the other 16 types | Shared object fields `0xa69a0`, unit fields `0x9dfc0`, position grid `0x86d20`, aim code `0xab5e0`; each type's vtable has type id, name, encode and decode slots (type 7's is built). The frame is `statborg.rs`'s `Frame`; a type adds its bodies | Any update on the wire |
+| The packet's selection loop | Each view keeps its pending rows in a linked queue (`view + 0x5024`, rows of 20 bytes from `view + 0x24`: handle at `+0`, kind word at `+8` (1 entities, 3 events), next row at `+0xa`). `0x98150` walks it and fills 20-byte candidates (priority at `+4`, kind at `+0xc`, bits at `+8` = `14 * targets + the targets' bits + 3`, plus 2 for more than one target); `0x984d0` writes a chosen candidate by a 3-bit tag (1 update `0x98620`, 2 creation `0x986d0`, `0x98750`, `0x988f0`, `0x989f0`), each inside a marked span that is rolled back if it does not fit. Where the candidates are ordered is not yet found; `View::fill` still guesses | Equal-priority and misfit order |
 | Creation and deletion | `0x8a460`, `0x98620`, `0x986d0` | Join and relevance in and out |
 | Events | 26 types, rows from `0x4ced60` (stride `0x14`), `0xa44b0` | Fire, damage, melee, pickups |
 | Control forwarding | The `0x34`-byte control record, `0x69a00`, packers `0x823d0`, `0x824d0`; reuse for up to 2 s `0x84990` | Remote players |

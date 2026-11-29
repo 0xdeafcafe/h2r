@@ -17,6 +17,8 @@ use sim_net::priority::{Sending, priority};
 use sim_net::rate::{StreamRates, packet_rate, rate_bits};
 use sim_net::relevance::{Place, Target, ViewerPlayer, relevance};
 use sim_net::retail_block::RETAIL_BLOCK;
+use sim_net::statborg::{self, Statborg};
+use sim_net::stream::Stream;
 
 const STACK: u32 = 0x0070_0800;
 const STEPS: u32 = 2_000_000;
@@ -455,4 +457,221 @@ fn the_budget_split_matches_the_lifted_one() {
         if want.is_empty() { whole += 1 } else { scaled += 1 }
     }
     assert!(scaled > 50 && whole > 50, "the cases cover both outcomes: {scaled} scaled, {whole} whole");
+}
+
+// The bit stream and the type-7 field codec (`0x9b710`, `0x9b240`).
+const STREAM_AT: u32 = 0x0060_a000;
+const BUF: u32 = 0x0060_b000;
+const OBJ: u32 = 0x0060_c000;
+const MASK_AT: u32 = 0x0060_c200;
+const RANGE_LOG: u32 = 0xb66f0;
+
+fn stream_in(ram: &mut FlatMemory, bytes: &[u8], mode: u32) {
+    put(ram, BUF, &[0; 0x100]);
+    put(ram, BUF, bytes);
+    put(ram, STREAM_AT, &[0; 0x40]);
+    put_u32(ram, STREAM_AT, BUF);
+    put_u32(ram, STREAM_AT + 4, bytes.len() as u32);
+    put_u32(ram, STREAM_AT + 0xc, mode);
+}
+
+fn bytes_of(ram: &mut FlatMemory, at: u32, n: usize) -> Vec<u8> {
+    (0..n as u32).map(|i| word(ram, at + i) as u8).collect()
+}
+
+fn read_obj(ram: &mut FlatMemory) -> Statborg {
+    let b = |ram: &mut FlatMemory, at: u32| word(ram, OBJ + at) as u8;
+    let w = |ram: &mut FlatMemory, at: u32| word(ram, OBJ + at) as u16;
+    let mut raw8 = [0; 12];
+    raw8.copy_from_slice(&bytes_of(ram, OBJ + 8, 12));
+    Statborg {
+        b0: b(ram, 0),
+        d4: word(ram, OBJ + 4),
+        raw8,
+        f14: f32::from_bits(word(ram, OBJ + 0x14)),
+        b18: b(ram, 0x18) != 0,
+        w1a: w(ram, 0x1a) as i16,
+        d1c: word(ram, OBJ + 0x1c) as i32,
+        w20: w(ram, 0x20),
+        b22: b(ram, 0x22) != 0,
+        b23: b(ram, 0x23) != 0,
+        b24: b(ram, 0x24) != 0,
+        b26: b(ram, 0x26) != 0,
+        w28: w(ram, 0x28),
+        w2a: w(ram, 0x2a),
+        w2c: w(ram, 0x2c),
+        w2e: w(ram, 0x2e),
+        w30: w(ram, 0x30),
+        w32: w(ram, 0x32),
+        w34: w(ram, 0x34),
+    }
+}
+
+fn write_obj(ram: &mut FlatMemory, s: &Statborg) {
+    put(ram, OBJ, &[0; 0x40]);
+    put(ram, OBJ, &[s.b0]);
+    put_u32(ram, OBJ + 4, s.d4);
+    put(ram, OBJ + 8, &s.raw8);
+    put_u32(ram, OBJ + 0x14, s.f14.to_bits());
+    put(ram, OBJ + 0x18, &[u8::from(s.b18)]);
+    put(ram, OBJ + 0x1a, &s.w1a.to_le_bytes());
+    put_u32(ram, OBJ + 0x1c, s.d1c as u32);
+    put(ram, OBJ + 0x20, &s.w20.to_le_bytes());
+    put(ram, OBJ + 0x22, &[u8::from(s.b22), u8::from(s.b23), u8::from(s.b24)]);
+    put(ram, OBJ + 0x26, &[u8::from(s.b26)]);
+    for (at, v) in [(0x28, s.w28), (0x2a, s.w2a), (0x2c, s.w2c), (0x2e, s.w2e), (0x30, s.w30), (0x32, s.w32), (0x34, s.w34)] {
+        put(ram, OBJ + at, &v.to_le_bytes());
+    }
+}
+
+fn random_statborg(rng: &mut Rng) -> Statborg {
+    let mut raw8 = [0; 12];
+    raw8.iter_mut().for_each(|b| *b = rng.next() as u8);
+    Statborg {
+        b0: (rng.next() % 8) as u8,
+        d4: rng.next() % 0x10000,
+        raw8,
+        f14: (rng.next() % 20_001) as f32 / 10_000.0,
+        b18: rng.next() & 1 != 0,
+        w1a: (rng.next() % 0x80) as i16 - 1,
+        d1c: (rng.next() % 0x20) as i32 - 1,
+        w20: (rng.next() % 0x400) as u16,
+        b22: rng.next() & 1 != 0,
+        b23: rng.next() & 1 != 0,
+        b24: rng.next() & 1 != 0,
+        b26: rng.next() & 1 != 0,
+        w28: rng.next() as u16,
+        w2a: rng.next() as u16,
+        w2c: rng.next() as u16,
+        w2e: rng.next() as u16,
+        w30: rng.next() as u16,
+        w32: rng.next() as u16,
+        w34: (rng.next() % 0x80) as u16,
+    }
+}
+
+#[test]
+fn the_bit_stream_matches_the_lifted_primitives() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    for case in 0..300 {
+        let size = 1 + rng.next() as usize % 12;
+        let mut mine = Stream::writer(size);
+        let mut ram = image.ram.clone();
+        stream_in(&mut ram, &vec![0; size], 1);
+        let theirs = |ram: &mut FlatMemory| (word(ram, STREAM_AT + 0x10) as i32, bytes_of(ram, BUF, size));
+        for step in 0..8 {
+            if rng.next() & 1 != 0 {
+                let bit = rng.next() & 1 != 0;
+                mine.write_bit(bit);
+                let mut regs = [0; 8];
+                regs[6] = STREAM_AT;
+                run(0x194830, regs, &[u32::from(bit)], &mut ram, &mut []);
+            } else {
+                let n = 1 + rng.next() % 32;
+                let v = rng.next();
+                mine.write_bits(v, n);
+                let mut regs = [0; 8];
+                regs[0] = STREAM_AT;
+                regs[2] = v;
+                run(0x195720, regs, &[n], &mut ram, &mut []);
+            }
+            let (pos, bytes) = theirs(&mut ram);
+            assert_eq!((mine.pos, mine.bytes().to_vec()), (pos, bytes), "case {case} write {step}");
+        }
+        // Read the same bytes back, in widths that run off the end.
+        let data = mine.bytes().to_vec();
+        let mut r = Stream::reader(&data);
+        let mut ram = image.ram.clone();
+        stream_in(&mut ram, &data, 3);
+        for step in 0..8 {
+            let mut regs = [0; 8];
+            regs[7] = STREAM_AT;
+            if rng.next() & 1 != 0 {
+                let cpu = run(0x1957d0, regs, &[], &mut ram, &mut []);
+                assert_eq!(cpu.gpr[0] as u8 != 0, r.read_bit(), "case {case} read {step}: bit");
+            } else {
+                let n = 1 + rng.next() % 32;
+                let cpu = run(0x1959c0, regs, &[n], &mut ram, &mut []);
+                assert_eq!(cpu.gpr[0], r.read_bits(n), "case {case} read {step}: {n} bits");
+            }
+            assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, r.pos, "case {case} read {step}: position");
+        }
+    }
+}
+
+#[test]
+fn the_statborg_decode_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x7f4a_7c15_9e37_79b9);
+    let mut seen = 0u32;
+    for case in 0..500 {
+        // Mostly an encoded update, sometimes noise, sometimes cut short.
+        let data: Vec<u8> = if rng.next() % 3 == 0 {
+            (0..1 + rng.next() % 40).map(|_| rng.next() as u8).collect()
+        } else {
+            let mut w = Stream::writer(48);
+            statborg::encode(&random_statborg(&mut rng), rng.next() & 0x7ff, 0, &mut w).unwrap();
+            let keep = 1 + rng.next() as usize % 48;
+            w.bytes()[..keep].to_vec()
+        };
+        let mut ram = image.ram.clone();
+        stream_in(&mut ram, &data, 3);
+        let before = random_statborg(&mut rng);
+        write_obj(&mut ram, &before);
+        run(0x9b710, [0, 0, 0, 0, 0, 0, 0, STREAM_AT], &[0, MASK_AT, 0, OBJ, STREAM_AT], &mut ram, &mut []);
+        let mut want = before;
+        let mut r = Stream::reader(&data);
+        let mask = statborg::decode(&mut want, &mut r);
+        seen |= mask;
+        assert_eq!(word(&mut ram, MASK_AT), mask, "case {case}: mask");
+        let mut got = read_obj(&mut ram);
+        if r.overrun() {
+            // A run cut short inside the raw bytes: what retail leaves in the bytes
+            // past the cut is not part of the contract.
+            got.raw8 = want.raw8;
+        }
+        assert_eq!(got, want, "case {case}: fields");
+        assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, r.pos, "case {case}: position");
+    }
+    assert_eq!(seen, 0x7ff, "every field was present in some case");
+}
+
+#[test]
+fn the_statborg_encode_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x1b87_3593_c2b2_ae35);
+    let (mut dropped, mut refused) = (0, 0);
+    for case in 0..800 {
+        let s = random_statborg(&mut rng);
+        let requested = rng.next() & 0x7ff;
+        let size = 2 + rng.next() as usize % 48;
+        let extra = (rng.next() % 12) as i32;
+        let mut ram = image.ram.clone();
+        stream_in(&mut ram, &vec![0; size], 1);
+        write_obj(&mut ram, &s);
+        put_u32(&mut ram, MASK_AT, 0);
+        let mut range = |_: &mut Cpu, _: &mut FlatMemory| panic!("case {case}: retail logged a range error");
+        let cpu = run(
+            0x9b240,
+            [0; 8],
+            &[0, requested, MASK_AT, 0, OBJ, 0, STREAM_AT, extra as u32],
+            &mut ram,
+            &mut [(RANGE_LOG, &mut range)],
+        );
+        let mut w = Stream::writer(size);
+        let want = statborg::encode(&s, requested, extra, &mut w).unwrap();
+        assert_eq!(cpu.gpr[0] as u8 != 0, want.is_some(), "case {case}: result");
+        match want {
+            None => refused += 1,
+            Some(done) => {
+                assert_eq!(word(&mut ram, MASK_AT), done.written, "case {case}: written");
+                dropped += u32::from(done.dropped != 0);
+            }
+        }
+        assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, w.pos, "case {case}: position");
+        assert_eq!(bytes_of(&mut ram, BUF, size), w.bytes(), "case {case}: bytes");
+        assert_eq!(word(&mut ram, STREAM_AT + 0x18), 0, "case {case}: spans left open");
+    }
+    assert!(dropped > 20 && refused > 5, "the cases cover a drop and a refusal: {dropped}, {refused}");
 }
