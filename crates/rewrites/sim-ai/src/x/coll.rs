@@ -82,3 +82,11 @@ pub async fn f11bf30(cx: &mut AiCx<'_>, location: Location) -> bool {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &words))];
     call_mem(cx, 0x11bf30, &[], &[], &mut mem).await.eax as u8 != 0
 }
+
+/// `11c120` (`ecx` a pointer to a location: the leaf word, then the cluster and bsp words, read;
+/// stack 0 a flag): whether the location's cluster has a plane to test (`al`).
+pub async fn f11c120(cx: &mut AiCx<'_>, location: Location, flag: u32) -> bool {
+    let words = [location.leaf, u32::from(location.cluster as u16) | (u32::from(location.bsp as u16) << 16)];
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &words))];
+    call_mem(cx, 0x11c120, &[], &[flag], &mut mem).await.eax as u8 != 0
+}

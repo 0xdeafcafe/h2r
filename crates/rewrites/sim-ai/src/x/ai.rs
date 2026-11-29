@@ -432,3 +432,48 @@ pub async fn f1e51a0(cx: &mut AiCx<'_>, actor: Handle) -> Option<f32> {
     }
     Some(f32::from_bits(cx.mem_u32(block.wrapping_add(0x18))))
 }
+
+/// `1caa10` (`esi` an object): the object the notice counts for: the parent `baf40` finds, else the
+/// object itself.
+pub async fn f1caa10(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    call(cx, 0x1caa10, &[(Reg::Esi, object)], &[]).await.eax
+}
+
+/// `1e1de0` (`ecx` an actor): whether the actor is not held back from a perception pass (`al`).
+pub async fn f1e1de0(cx: &mut AiCx<'_>, actor: Handle) -> bool {
+    call(cx, 0x1e1de0, &[(Reg::Ecx, actor.raw())], &[]).await.eax as u8 != 0
+}
+
+/// `1a6fe0` (`ecx` an actor, `edi` a behaviour index): the layer of the actor's stack running the
+/// behaviour, `0xffff` when none does (`ax`).
+pub async fn f1a6fe0(cx: &mut AiCx<'_>, actor: Handle, behaviour: u32) -> u16 {
+    call(cx, 0x1a6fe0, &[(Reg::Ecx, actor.raw()), (Reg::Edi, behaviour)], &[]).await.eax as u16
+}
+
+/// `26bf10` (`ecx` an object): whether the object's root takes part in the firing positions (`al`).
+pub async fn f26bf10(cx: &mut AiCx<'_>, object: u32) -> bool {
+    call(cx, 0x26bf10, &[(Reg::Ecx, object)], &[]).await.eax as u8 != 0
+}
+
+/// `26c240` (`eax` an observation block of `0x6a` bytes, read and written, `ecx` an object): the
+/// block's firing-position fields (`+0x44` to `+0x57`).
+pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
+    let mut words = [0u32; 27];
+    for (i, c) in block.chunks(4).enumerate() {
+        let mut w = [0u8; 4];
+        w[..c.len()].copy_from_slice(c);
+        words[i] = u32::from_le_bytes(w);
+    }
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &words)), None];
+    call_mem(cx, 0x26c240, &[(Reg::Ecx, object)], &[], &mut mem).await;
+    let out = mem[0].expect("the block comes back").words;
+    for (i, c) in block.chunks_mut(4).enumerate() {
+        let n = c.len();
+        c.copy_from_slice(&out[i].to_le_bytes()[..n]);
+    }
+}
+
+/// `26ba40` (`ecx` a clump, stack 0 an actor, stack 1 a prop): whether the clump takes the prop for the actor (`al`).
+pub async fn f26ba40(cx: &mut AiCx<'_>, clump: u32, actor: Handle, prop: u32) -> bool {
+    call(cx, 0x26ba40, &[(Reg::Ecx, clump)], &[actor.raw(), prop]).await.eax as u8 != 0
+}

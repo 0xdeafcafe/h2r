@@ -170,3 +170,23 @@ pub fn track_block(t: &Track) -> &[u8] {
 pub fn track_block_mut(t: &mut Track) -> &mut [u8] {
     &mut t.bytes[0x70..0x70 + 0xb4]
 }
+
+/// A byte of an object's body.
+pub fn body_u8(cx: &crate::cx::AiCx, object: u32, off: u32) -> u8 {
+    cx.obj(object).field(guest_layout::Off::<u8>::new(off))
+}
+
+/// A word of an object's body.
+pub fn body_u16(cx: &crate::cx::AiCx, object: u32, off: u32) -> u16 {
+    cx.obj(object).field(guest_layout::Off::<u16>::new(off))
+}
+
+/// A dword of an object's body.
+pub fn body_u32(cx: &crate::cx::AiCx, object: u32, off: u32) -> u32 {
+    cx.obj(object).field(guest_layout::Off::<u32>::new(off))
+}
+
+/// A float of an object's body.
+pub fn body_f32(cx: &crate::cx::AiCx, object: u32, off: u32) -> f32 {
+    cx.obj(object).field(guest_layout::Off::<f32>::new(off))
+}

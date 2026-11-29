@@ -130,6 +130,9 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x2641c0, "the actor's own block", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_mem(Slot::Reg(Reg::Ecx), &[0; 14]).with_mem(Slot::Stack(0), &[0; 3]), compare: [Ret, Mem]),
         sim_ai::case!(0x2640c0, "an object without a parent", seed: |f| { seed::object(f, 6, 0); }, args: Args::none().with_mem(Slot::Reg(Reg::Edi), &[0; 14]).with_stack(0, first_object()), compare: [Mem]),
         sim_ai::case!(0x263ed0, "no perception block for the character", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_mem(Slot::Reg(Reg::Ecx), &[0; 3]).with_mem(Slot::Reg(Reg::Edx), &[0; 14]).with_mem(Slot::Stack(0), &[u32::MAX, 0]).with_stack(1, 0).with_stack(2, 0), compare: [Ret]),
+        sim_ai::case!(0x25ac00, "an actor without a unit", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ebx, 0), compare: [Ret]),
+        sim_ai::case!(0x25af70, "a reference that is not the target", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),
+        sim_ai::case!(0x25ccd0, "an object, no view", seed: |f| { seed::object(f, 6, 0); }, args: Args::none().with_mem(Slot::Stack(0), &[0; 27]).with_stack(1, first_object()).with_stack(2, 0), compare: [Ret, Mem]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

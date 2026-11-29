@@ -29,5 +29,7 @@ guest_layout::record! {
         o28 @ 0x28: f32,
         /// A float the damage notice adds to (`1c95d0`).
         o2c @ 0x2c: f32,
+        /// A byte `25ac00` clears once the unit has been told (`1fb7e0`, 0xc2).
+        o3c @ 0x3c: u8,
     }
 }
