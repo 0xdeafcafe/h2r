@@ -10,6 +10,9 @@
 //! H2_ISO=/path/to/halo2.iso cargo xtask test -p web-runtime -- --ignored --nocapture retail_boot
 //! ```
 //!
+//! With `--features draw` the run also draws: the page's renderer on a
+//! headless device (`prepare_draw`), through boot's render install.
+//!
 //! `H2_WEB_STEPS` (default 600, ten logical seconds at 60 Hz) and
 //! `H2_WEB_SECS` (default 600) bound the run. It prints the lift (time,
 //! module size, stubbed owners), then a line every 60 steps and the end:
@@ -335,6 +338,21 @@ fn print_threads(web: &WebMachine) {
     }
 }
 
+/// With feature `draw`, the page's renderer on a headless device: the
+/// same `services::draw` path the page takes (`prepare` before
+/// `WebMachine::init`, `take` after), so the run installs boot's
+/// `render_glue::install_game` and its glue and runs the page's whole plan,
+/// the frame step and the world layers included. Natively the frame
+/// owner's thread draws each sealed frame into an offscreen sink at the
+/// guest's 640x480, as boot's `H2_BOOT_GFX` headless renderer does.
+#[cfg(feature = "draw")]
+fn prepare_draw() {
+    let ctx = gfx::GfxContext::headless().unwrap_or_else(|e| panic!("draw: no headless GPU: {e}"));
+    let size = (640, 480);
+    let presenter = gfx::Presenter::sink(&ctx, size, Box::new(|_, _, _, _| {}));
+    web_runtime::services::draw::prepare(ctx, presenter, size, native_render::RenderOptions::default());
+}
+
 #[test]
 #[ignore = "boots the retail image through wasmi; needs H2_ISO"]
 fn retail_boot() {
@@ -391,10 +409,14 @@ fn retail_boot() {
     let disc = FileDisc::open(&path).unwrap();
     // A fixed epoch (2026-01-01), so runs compare.
     let options = Options { epoch_100ns: Some(134_116_992_000_000_000), ..Options::default() };
+    #[cfg(feature = "draw")]
+    prepare_draw();
     let t = Instant::now();
     let mut web = WebMachine::init(disc, &lifted, handlers.clone(), &options, Box::new(ManualClock::new(0, 0)), None)
         .unwrap_or_else(|e| panic!("init: {e}"));
     eprintln!("init: {:.1}s", t.elapsed().as_secs_f64());
+    #[cfg(feature = "draw")]
+    web.set_presenter(Box::new(web_runtime::services::draw::take().expect("draw: attach installed no renderer")));
 
     let max_steps = number(std::env::var("H2_WEB_STEPS"), 600);
     let max_secs = number(std::env::var("H2_WEB_SECS"), 600) as f64;

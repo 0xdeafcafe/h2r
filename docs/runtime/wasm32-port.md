@@ -46,21 +46,25 @@ callback runs the tick, the scene build and the draw in turn.
 
 The draw, from the page's side:
 
-1. Once, asynchronously: `gfx::options::set(GfxOptions::web())` (or the
-   page's own), `GfxContext::for_offscreen_canvas(canvas).await`, then
-   `gfx::Presenter::new(&ctx, surface, size)`,
-   `native_render::Renderer::with_options(ctx, size, options)` and
-   `web_runtime::services::draw::PageDraw::new(renderer, presenter)`, which
-   makes `native_render::PageFrames` over a paced
-   `frame_scene::mailbox::channel` and points the frame step's seal at it;
-   the machine takes it with `WebMachine::set_presenter`.
+1. Once, asynchronously, before `h2rt_init`:
+   `gfx::options::set(GfxOptions::web())` (or the page's own),
+   `GfxContext::for_offscreen_canvas(canvas).await`,
+   `gfx::Presenter::new(&ctx, surface, size)`, then
+   `web_runtime::services::draw::prepare(ctx, presenter, size, options)`.
+   `WebMachine::init` installs boot's renderer on them
+   (`game::render_glue::install_game`: the renderer, a paced
+   `frame_scene::mailbox::channel`, the seal observer and every native
+   stage's glue), which hands the frame owner to the page as
+   `native_render::PageFrames` (`render_glue::take_page_frames`). After
+   init, `services::draw::take()` gives the `PageDraw` over it, and the
+   machine takes it with `WebMachine::set_presenter`.
 2. Each frame callback: `h2rt_step` runs the guest, and the frame step
    inside it (`render_bridge::scene_step`, hooks the services install, over
    the runtime's guest as on the host) seals a scene, which the seal
    observer publishes as a `native_render::Frame`. The `Swap` ends the
    step, whose presenter calls `PageFrames::frame` to draw and present it;
-   `PageFrames::resize` and `set_options` run between steps. Nothing
-   blocks.
+   `services::draw::resize` and `set_options` run between steps and reach
+   `PageFrames` at the next present. Nothing blocks.
 
 ## Interfaces
 

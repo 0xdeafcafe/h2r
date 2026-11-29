@@ -15,11 +15,13 @@
 //!   `h2rt_audio_take`), which an AudioWorklet plays.
 //! - **Movies** (`bink_hle::register_skip`): every movie skipped at the
 //!   engine's movie-start wrapper, as on a host with no movie source.
-//! - **D3D**: the guest's Direct3D entries (`render_bridge::guest_entries`),
-//!   the frame wait and the 60 Hz vblank (`render_bridge::frame_wait`).
-//!   Each `Swap` raises the machine's `PresentSignal`, so the step that saw
-//!   it ends there and hands its presenter the frame; with feature `draw`,
-//!   `draw::PageDraw` is that presenter and draws the sealed scene on the
+//! - **D3D and the renderer**: boot's install (`game::render_glue`): the
+//!   guest's Direct3D entries, the frame wait and the 60 Hz vblank, and
+//!   with feature `draw` and the page's device the renderer and every
+//!   native stage's glue (`render_glue::install_game`). Each `Swap` counts
+//!   the game's present and raises the machine's `PresentSignal`, so the
+//!   step that saw it ends there and hands its presenter the frame;
+//!   `draw::PageDraw` is that presenter and draws the sealed frame on the
 //!   canvas.
 //! - **The feature plan**: the one boot builds, from the same functions
 //!   (`game::plan::register_game`), with the page's services in place of
@@ -67,6 +69,9 @@ mod enabled {
         xapi: SharedXapi,
         pads: PagePads,
         audio: Audio,
+        /// What `game::render_glue` installed, when no `draw::PageDraw`
+        /// holds it.
+        _render: Option<game::render_glue::Installed>,
         /// The feature plan's hooks, installed for the machine's life.
         _plan: hooks::Installed,
         /// What the plan's rows hold (telemetry, skulls, the bots, the
@@ -103,13 +108,25 @@ mod enabled {
     pub fn attach(web: &WebMachine, xbe: &[u8]) -> Result<(), String> {
         let runtime = Arc::clone(web.runtime());
         let kernel = Arc::clone(web.kernel());
-        // The boot's order: the D3D overrides and vblank, DirectSound,
-        // XAPI, then the feature plan over them (crates/apps/boot/src/lib.rs).
-        install_d3d(&runtime, &kernel, web.present_signal())?;
+        // One settings store for the plan and the renderer's frame rate.
+        let settings = game::plan::memory_settings();
+        // The boot's order: the D3D overrides, the renderer and vblank,
+        // DirectSound, XAPI, then the feature plan over them
+        // (crates/apps/boot/src/lib.rs).
+        let render = install_d3d(&runtime, &kernel, web.present_signal(), &settings)?;
+        // The host shows frames on the page's canvas. A `draw` build given
+        // no device (`draw::prepare`) shows none, so the frame step, whose
+        // stages need the renderer's glue, stays out of its plan.
+        let presents = !cfg!(feature = "draw") || render.has_renderer();
         let audio = install_dsound(&runtime, &kernel, xbe)?;
         let (xapi, pads) = install_xapi(&runtime, &kernel)?;
         install_movies(&runtime);
-        let (plan, game) = install_plan(&runtime, &kernel, &xapi)?;
+        let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents)?;
+        // With a renderer, the page's `draw::PageDraw` keeps what installed it.
+        #[cfg(feature = "draw")]
+        let render = draw::ready(render)?;
+        #[cfg(not(feature = "draw"))]
+        let render = Some(render);
         SERVICES.with(|s| {
             *s.borrow_mut() = Some(Services {
                 runtime,
@@ -117,6 +134,7 @@ mod enabled {
                 xapi,
                 pads,
                 audio,
+                _render: render,
                 _plan: plan,
                 _game: game,
                 input_errors: 0,
@@ -301,31 +319,54 @@ mod enabled {
         }
     }
 
-    /// Raises the attached machine's [`PresentSignal`]: a `Swap`.
+    /// A `Swap`: the game's present (`game::presents::present`, which the
+    /// render's glue keys its frames on), then the attached machine's
+    /// [`PresentSignal`], which ends the step.
     fn swapped() {
+        game::presents::present();
         if let Some(signal) = lock(&SIGNAL).as_ref() {
             signal.presented();
         }
     }
 
-    /// The guest's D3D entries and frame wait, the vblank on the 60 Hz
-    /// logical clock, and each `Swap` as a present (the host's
-    /// `render_glue::install_headless` and `presents::install`).
-    fn install_d3d(rt: &Runtime, k: &kernel::Kernel, signal: PresentSignal) -> Result<(), String> {
-        rt.edit_dispatch(|d| {
-            render_bridge::guest_entries::register(d);
-            render_bridge::frame_wait::register(d);
-        });
+    /// The render's install, boot's (`game::render_glue`): the guest's D3D
+    /// entries and frame wait, and with feature `draw` and a device the
+    /// page gave (`draw::prepare`) the renderer and its glue
+    /// (`render_glue::install_game`), else none
+    /// (`render_glue::install_headless`). Its vblank goes on the 60 Hz
+    /// logical clock, as boot adds it.
+    fn install_d3d(
+        rt: &Runtime,
+        k: &kernel::Kernel,
+        signal: PresentSignal,
+        settings: &game::plan::Settings,
+    ) -> Result<game::render_glue::Installed, String> {
         *lock(&SIGNAL) = Some(signal);
+        // Before render_glue's `presents::install`: the swap callback is set
+        // once, so this one, which also counts the present, is the one kept.
         render_bridge::frame_wait::on_swap(swapped);
-        k.add_periodic(kernel::periodic::Source {
-            name: "vblank",
-            rate: kernel::periodic::Rate::HZ_60,
-            max_catch_up: 4,
-            handler: Box::new(render_bridge::frame_wait::clocked_vblanks()),
-        })
-        .map(drop)
-        .map_err(|e| format!("vblank source: {e:?}"))
+        // The present history's wall times are `std::time::Instant`, which
+        // the page's worker does not have (a host service, the clock).
+        #[cfg(target_arch = "wasm32")]
+        game::presents::keep_present_history(false);
+        #[cfg(feature = "draw")]
+        let installed = draw::install(rt, settings)?;
+        #[cfg(not(feature = "draw"))]
+        let installed = {
+            let _ = settings;
+            game::render_glue::install_headless(rt).map_err(|e| format!("render: {e:#}"))?
+        };
+        let mut installed = installed;
+        if let Some(handler) = installed.vblank.take() {
+            k.add_periodic(kernel::periodic::Source {
+                name: "vblank",
+                rate: kernel::periodic::Rate::HZ_60,
+                max_catch_up: 4,
+                handler,
+            })
+            .map_err(|e| format!("vblank source: {e:?}"))?;
+        }
+        Ok(installed)
     }
 
     /// DirectSound with the native WMA codec on a 48 kHz mixer, logically
@@ -430,12 +471,14 @@ mod enabled {
     /// render stream, Forge and the simulation), with the page's services:
     /// the kernel's VFS for files, XAPI with the page's pads, settings in
     /// memory, no network (no Live HLE, no telemetry transport) and the
-    /// canvas as the presenter. The sim's clock is the page's
+    /// canvas as the presenter (`presents`). The sim's clock is the page's
     /// (`PageClock::install_host_clock`, before the machine).
     fn install_plan(
         rt: &Arc<Runtime>,
         k: &kernel::Kernel,
         xapi: &SharedXapi,
+        settings: game::plan::Settings,
+        presents: bool,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let mut features = hooks::Registry::new(game::registration::profile_switches(hooks::Switches::defaults(), false));
         let nowhere = std::path::Path::new("");
@@ -444,14 +487,14 @@ mod enabled {
             game::plan::Host {
                 rt,
                 vfs: k.vfs(),
-                settings: Some(game::plan::memory_settings()),
+                settings: Some(settings),
                 data_root: nowhere,
                 packages: nowhere,
                 disc: nowhere,
                 live: None,
                 telemetry: Err("the browser has no telemetry transport".to_owned()),
                 xa: Some(xapi),
-                presents: true,
+                presents,
             },
         )
         .map_err(|e| format!("feature plan: {e:#}"))?;
@@ -524,85 +567,192 @@ mod enabled {
         }
     }
 
-    /// The frame step's scenes drawn on the page's canvas (feature `draw`).
+    /// The frame step's scenes drawn on the page's canvas (feature `draw`),
+    /// by the renderer boot installs (`game::render_glue::install_game`)
+    /// and its glue: the seal observer with the world marks, captures and
+    /// probes, and the world, objects, decals, particles, first-person,
+    /// world layers, targets, flare, fog and cinematic producers.
+    ///
+    /// The page gives its device before the machine starts, so the render
+    /// installs in boot's order, before the feature plan:
+    ///
+    /// 1. Once the canvas is up: `gfx::options::set(GfxOptions::web())`,
+    ///    `GfxContext::for_offscreen_canvas(canvas).await`,
+    ///    `gfx::Presenter::new(&ctx, surface, size)`, then
+    ///    [`prepare`]`(ctx, presenter, size, options)`.
+    /// 2. `WebMachine::init`: `services::attach` calls `install_game` on
+    ///    them.
+    /// 3. [`take`] the [`PageDraw`] and hand it to
+    ///    `WebMachine::set_presenter`.
+    ///
+    /// [`resize`] and [`set_options`] carry the canvas's size and the
+    /// Graphics rows between steps. The frame owner is the host service:
+    /// on wasm32 `install_game` hands it to the page
+    /// (`render_glue::take_page_frames`) and [`PageDraw`] draws each sealed
+    /// frame in the step that saw its `Swap`; natively (the host tests) it
+    /// is the owner's own thread, which draws the same frames from the
+    /// same mailbox, and [`PageDraw`] only counts them.
     #[cfg(feature = "draw")]
     pub mod draw {
+        use std::cell::RefCell;
         use std::sync::{Arc, Mutex};
 
-        use frame_scene::mailbox::{self, Mode, Publisher};
+        use game::render_glue::Installed;
+        use runtime::Runtime;
 
         use super::lock;
         use crate::machine::{Presented, Presenter};
 
-        /// Where sealed frames go: the newest [`PageDraw`]'s mailbox.
-        static FRAMES: Mutex<Option<Publisher<native_render::Frame>>> = Mutex::new(None);
+        /// The canvas's size in device pixels and the Graphics rows: what
+        /// the renderer draws at and with, read at each frame.
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        struct View {
+            size: (u32, u32),
+            options: native_render::RenderOptions,
+        }
 
-        /// The machine's presenter on the page: in the step that saw a
-        /// `Swap`, the frame step's newest sealed frame drawn whole on the
-        /// canvas and presented (`native_render::PageFrames::frame`).
+        static VIEW: Mutex<Option<View>> = Mutex::new(None);
+
+        thread_local! {
+            /// The page's device and presenter, until `attach` installs the
+            /// renderer on them.
+            static DEVICE: RefCell<Option<(gfx::GfxContext, gfx::Presenter)>> = const { RefCell::new(None) };
+            /// The presenter `attach` made, until the page takes it.
+            static READY: RefCell<Option<PageDraw>> = const { RefCell::new(None) };
+        }
+
+        /// The page's device and its canvas's presenter at `size`, drawn
+        /// with `options`, for the next `WebMachine::init`. Without it a
+        /// `draw` build installs no renderer and its plan has no frame
+        /// step.
+        pub fn prepare(ctx: gfx::GfxContext, presenter: gfx::Presenter, size: (u32, u32), options: native_render::RenderOptions) {
+            *lock(&VIEW) = Some(View { size, options });
+            DEVICE.with(|d| *d.borrow_mut() = Some((ctx, presenter)));
+        }
+
+        /// The canvas's new size in device pixels, from the next frame;
+        /// the renderer ignores zero sizes.
+        pub fn resize(size: (u32, u32)) {
+            if let Some(view) = lock(&VIEW).as_mut() {
+                view.size = size;
+            }
+        }
+
+        /// The Graphics rows, from the next frame.
+        pub fn set_options(options: native_render::RenderOptions) {
+            if let Some(view) = lock(&VIEW).as_mut() {
+                view.options = options;
+            }
+        }
+
+        fn view() -> Option<View> {
+            *lock(&VIEW)
+        }
+
+        /// The presenter the last `WebMachine::init` made, once; `None`
+        /// when it was given no device.
+        pub fn take() -> Option<PageDraw> {
+            READY.with(|r| r.borrow_mut().take())
+        }
+
+        /// The render's install for `attach`: boot's
+        /// `render_glue::install_game` on the device [`prepare`] gave, or
+        /// `install_headless` without one.
         ///
-        /// The worker makes it once the canvas is up:
-        /// `gfx::options::set(GfxOptions::web())`,
-        /// `GfxContext::for_offscreen_canvas(canvas).await`,
-        /// `gfx::Presenter::new(&ctx, surface, size)` and
-        /// `native_render::Renderer::with_options(ctx, size, options)`, then
-        /// `WebMachine::set_presenter(Box::new(PageDraw::new(renderer, presenter)))`.
+        /// - output and options: the canvas's size ([`resize`]) and the
+        ///   page's rows ([`set_options`]), read live, as boot's window
+        ///   size and Graphics rows are.
+        /// - fps: the Frame Rate row of the plan's settings store
+        ///   (`render_glue::frame_rate`), for the native frame owner's
+        ///   display frames between scenes; the page draws each sealed
+        ///   frame once.
+        /// - `locked: false`: a paced mailbox, the one
+        ///   `native_render::PageFrames` takes (a locked one blocks the
+        ///   page's one thread when the page falls two frames behind).
+        /// - profile: `run_plan::compiled_render_hooks()`, which is
+        ///   `film::RenderHooks::Gpu` in the `gpu` build `draw` turns on,
+        ///   as boot passes it with no film: every native stage's glue.
+        pub(super) fn install(rt: &Runtime, settings: &game::plan::Settings) -> Result<Installed, String> {
+            let device = DEVICE.with(|d| d.borrow_mut().take());
+            let (Some((ctx, presenter)), Some(_)) = (device, view()) else {
+                return game::render_glue::install_headless(rt).map_err(|e| format!("render: {e:#}"));
+            };
+            let output: game::run_opts::NativeSize = Arc::new(|| view().map_or((0, 0), |v| v.size));
+            let options: game::render_glue::LiveOptions = Box::new(|| view().map(|v| v.options).unwrap_or_default());
+            game::render_glue::install_game(
+                rt,
+                ctx,
+                presenter,
+                output,
+                game::render_glue::frame_rate(Some(settings)),
+                options,
+                false,
+                game::run_plan::compiled_render_hooks(),
+            )
+            .map_err(|e| format!("render: {e:#}"))
+        }
+
+        /// After the plan: with a renderer, the [`PageDraw`] that keeps
+        /// `installed` is held for [`take`]; without one `installed` goes
+        /// back to `attach`.
+        pub(super) fn ready(installed: Installed) -> Result<Option<Installed>, String> {
+            if !installed.has_renderer() {
+                return Ok(Some(installed));
+            }
+            #[cfg(target_arch = "wasm32")]
+            let frames = game::render_glue::take_page_frames().ok_or("render: install_game left the page no frames")?;
+            let draw = PageDraw {
+                #[cfg(target_arch = "wasm32")]
+                frames,
+                _installed: installed,
+                drawn: 0,
+            };
+            READY.with(|r| *r.borrow_mut() = Some(draw));
+            Ok(None)
+        }
+
+        /// The machine's presenter on the page, over what
+        /// `render_glue::install_game` installed. On wasm32, in the step
+        /// that saw a `Swap`: the canvas's size and rows applied, then the
+        /// newest sealed frame drawn whole on the canvas and presented
+        /// (`native_render::PageFrames::frame`). Natively the frame
+        /// owner's thread draws it.
         pub struct PageDraw {
+            #[cfg(target_arch = "wasm32")]
             frames: native_render::PageFrames,
+            /// The renderer's install (its UI layout, the native owner's
+            /// thread), kept for the machine's life.
+            _installed: Installed,
             drawn: u64,
         }
 
         impl PageDraw {
-            /// Opens a paced mailbox and points the frame step's seal at it.
-            pub fn new(renderer: native_render::Renderer, presenter: gfx::Presenter) -> Self {
-                let (publisher, receiver) = mailbox::channel(Mode::Paced);
-                *lock(&FRAMES) = Some(publisher);
-                render_bridge::scene_step::set_seal_observer(Some(render_bridge::scene_step::SealObserver { sealed, reset }));
-                Self {
-                    frames: native_render::PageFrames::new(renderer, presenter, receiver),
-                    drawn: 0,
-                }
-            }
-
-            /// The page's resize and options (`PageFrames::resize`,
-            /// `set_options`), between steps.
-            pub fn frames(&mut self) -> &mut native_render::PageFrames {
-                &mut self.frames
-            }
-
-            /// Frames drawn and shown so far.
+            /// On wasm32 the frames drawn and shown so far; natively the
+            /// presents handed to the frame owner's thread.
             pub fn drawn(&self) -> u64 {
                 self.drawn
             }
         }
 
         impl Presenter for PageDraw {
+            #[cfg(target_arch = "wasm32")]
             fn present(&mut self, _frame: Presented) {
+                if let Some(view) = view() {
+                    self.frames.resize(view.size);
+                    self.frames.set_options(view.options);
+                }
                 if self.frames.frame() {
                     self.drawn += 1;
                 }
             }
-        }
 
-        /// The frame step sealed `scene`: its frame, with the ops its stages
-        /// pushed, goes to the page (the host's `render_glue::sealed`, with
-        /// no world marks, captures or probes).
-        fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>) {
-            let present = gfx::present_camera::Present::Guest {
-                image: None,
-                reference: false,
-            };
-            let frame = native_render::frame_builder().seal(scene, present);
-            if let Some(frames) = lock(&FRAMES).as_ref() {
-                let _ = frames.publish(frame);
+            #[cfg(not(target_arch = "wasm32"))]
+            fn present(&mut self, _frame: Presented) {
+                self.drawn += 1;
             }
         }
-
-        /// The scene timeline was cut: the frame being built is dropped.
-        fn reset() {
-            native_render::frame_builder().discard();
-        }
     }
+
 
     #[cfg(test)]
     mod tests {

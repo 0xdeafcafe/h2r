@@ -81,9 +81,13 @@ pub struct Game {
     pub late: Late,
 }
 
+/// A host's settings store, as [`Host::settings`] and
+/// `render_glue::frame_rate` take it.
+pub type Settings = Arc<settings::Store>;
+
 /// The settings store of a host that keeps none: every setting at its
 /// default, in memory.
-pub fn memory_settings() -> Arc<settings::Store> {
+pub fn memory_settings() -> Settings {
     Arc::new(settings::Store::defaults(crate::setting_defs::ALL))
 }
 

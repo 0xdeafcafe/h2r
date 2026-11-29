@@ -1,7 +1,7 @@
 # The runtime in the browser
 
 Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker's canvas entry is not written, and no boot has been run in a browser.
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game with `?boot=lifted` on the page's address.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -136,8 +136,9 @@ guest's swap calls (`render_bridge::frame_wait::on_swap`, set by the
 services); `Presenter::present` is what the renderer implements to draw
 on the worker's `OffscreenCanvas`, called in the step that saw the
 present, with `Presented { frame, logical_ticks }`.
-`services::draw::PageDraw` implements it over `native_render::PageFrames`
-([wasm32-port.md](wasm32-port.md), the draw).
+`services::draw::PageDraw` implements it over what boot's
+`render_glue::install_game` installed ("The frame";
+[wasm32-port.md](wasm32-port.md), the draw).
 
 Storage (`src/storage.rs`, `vfs::MemoryBackend`): five partitions in
 memory, sized and laid out as `vfs::Vfs::with_storage` lays out the host's,
@@ -176,7 +177,7 @@ device under it. Without feature `services` it does nothing.
 
 | Service | Installed as | Host counterpart |
 |---|---|---|
-| D3D | `render_bridge::guest_entries::register`, `frame_wait::register`, the 60 Hz vblank source (`frame_wait::clocked_vblanks`), `frame_wait::on_swap` raising the machine's `PresentSignal` | `game::render_glue::install_headless`, `presents::install` |
+| D3D and the renderer | boot's: `game::render_glue::install_game` on the page's device with feature `draw` ("The frame"), else `install_headless` (the guest's D3D entries and frame wait); their vblank as the 60 Hz source; `frame_wait::on_swap` counting the game's present (`game::presents::present`) and raising the machine's `PresentSignal` | the same `render_glue` calls, `presents::install` |
 | DirectSound | `dsound::register`, `dsound::xwma::register` (tables from the XBE), a 48 kHz `audio::Mixer`, `Hle::spawn_output` with `Pacing::Logical`, the completion DPC | `game::dsound_glue::install_parts` |
 | XAPI | `xapi::register` over `xapi::VfsStorage` on the kernel's VFS, an `InputManager` with `PagePads` as its one backend | `game::xapi_glue::register_with` |
 | Movies | `bink_hle::register_skip` (`bink-hle` without `playback`): the movie-start wrapper `0x00156090` starts nothing and the Bink API answers as with no movie | `game::movies_glue::install` with no movie source |
@@ -201,11 +202,43 @@ services:
 
 | Service | The page's | The native host's |
 |---|---|---|
-| Files | the kernel's VFS; settings in memory at their defaults (`plan::memory_settings`); no data root | the VFS, the settings store, `<data>` and its packages |
+| Files | the kernel's VFS; settings in memory at their defaults (`plan::memory_settings`, one store for the plan and the renderer's frame rate); no data root | the VFS, the settings store, `<data>` and its packages |
 | Network | none: no Live HLE, no telemetry transport, no agent socket | the Live HLE, telemetry, `H2_AGENT` |
 | Pads | XAPI over `PagePads` | XAPI over the host's backends |
-| Presenter | `presents`; with feature `draw` the plan is the `gpu` profile (`game/gpu`), so the frame step, the scene step and the native stages are in it; without it the plan is the Slim profile, as a native build without `gpu` | the window |
+| Presenter | the canvas: with feature `draw` the plan is the `gpu` profile (`game/gpu`), the renderer and its glue are boot's (`render_glue::install_game`), and the frame step, the scene step and the native stages are in it; a `draw` build given no device installs no renderer and passes `presents: false`, so its plan has no frame step; without `draw` the plan is the Slim profile, as a native build without `gpu` | the window |
 | Clock | the page's (`PageClock`, "The host clock") | std's |
+
+The renderer is installed the way boot installs it, in boot's order:
+`services::attach` calls `render_glue::install_game` (with feature `draw`
+and a device) or `install_headless` first, before DirectSound, XAPI and
+the plan, so the plan's hooks wrap the D3D entries and the native stages'
+overrides as they do natively. `install_game` makes the renderer, the
+frame owner's mailbox and the seal observer (the world marks, the
+captures and the probes with it), and installs every native stage's glue
+(the world, objects, decals, particles, first-person, world layers,
+targets, flares, fog and cinematic producers, the HUD blit). The page
+passes:
+
+| Argument | The page's | Why |
+|---|---|---|
+| device, presenter | the canvas's (`services::draw::prepare`, before `WebMachine::init`) | the frame owner presents on it |
+| output | the canvas's size, read live (`services::draw::resize`) | the window's size natively |
+| options | the page's Graphics rows, read live (`services::draw::set_options`) | `render_glue::render_options` natively |
+| fps | `render_glue::frame_rate` over the plan's settings store | the same row; only the native owner's display frames read it |
+| locked | `false` | a paced mailbox, the one `native_render::PageFrames` takes |
+| profile | `run_plan::compiled_render_hooks()`, `film::RenderHooks::Gpu` in the `gpu` build | boot's with no film |
+
+Only the frame owner is a host service. On wasm32 `install_game` hands it
+to the page (`FrameOwner::into_page`, taken with
+`render_glue::take_page_frames`), and `services::draw::PageDraw`, which
+`services::draw::take` gives the page after `WebMachine::init`, draws each
+sealed frame in the step that saw its `Swap`. Natively (the host test)
+`install_game` starts the owner's thread, which draws the same frames from
+the same mailbox; `PageDraw` then holds what was installed and counts the
+presents. The pipeline archive follows `gfx::options` (`pipeline_cache`,
+none in `GfxOptions::web()`), and the present count keeps no wall-clock
+history on wasm32 (`presents::keep_present_history(false)`: std's
+`Instant` is not the worker's).
 
 What boot adds around the two calls for its host alone stays out: the
 Theater, the render aspect (the window's size), the lab takeover, the host
@@ -258,12 +291,23 @@ The frame step runs inside the guest, in the plan's `gpu` profile
 seals it after `render_frame_and_present`, whose Rust body (`RenderFrame`)
 presents. The seal raises `PresentSignal`, and the
 step that sees it hands its `Presenter` the frame. With feature `draw`,
-`services::draw::PageDraw` is that presenter: its seal observer turns each
-sealed scene into a `native_render::Frame` on a paced mailbox, and its
-`present` calls `PageFrames::frame`, which draws and presents the newest.
-The worker builds it once its canvas is up (`GfxContext::for_offscreen_canvas`,
-`gfx::Presenter::new`, `Renderer::with_options`) and sets it with
+`services::draw::PageDraw` is that presenter: the seal observer
+`render_glue::install_game` installed turns each sealed scene into a
+`native_render::Frame` on a paced mailbox, and on wasm32 `present`
+applies the canvas's size and rows and calls `PageFrames::frame`, which
+draws and presents the newest. The worker, once its canvas is up and
+before `h2rt_init`, makes the device (`GfxContext::for_offscreen_canvas`,
+`gfx::Presenter::new`) and passes it with `services::draw::prepare`; after
+init it takes the presenter with `services::draw::take` and sets it with
 `WebMachine::set_presenter`.
+
+`tests/retail_boot.rs` built with `--features draw` takes the same path
+on the host: a headless device (`gfx::GfxContext::headless`) and an
+offscreen sink presenter at 640x480 (`gfx::Presenter::sink`, as boot's
+`H2_BOOT_GFX` headless renderer), `prepare` before `WebMachine::init` and
+`take` after, so the run installs `install_game` and runs the page's
+whole plan, the frame step and the world layers included, with the
+frame owner's thread drawing.
 
 ### Host services for the game crates
 
@@ -329,7 +373,7 @@ seams are this crate's to fill:
   `game::render_glue`); a guest CPU blit there faults.
 - Gaps that stop a boot: there is no fallback interpreter, so an address
   the table does not cover stops the machine; the worker has no entry that
-  makes the canvas's `PageDraw` (it needs wasm-bindgen for the
+  gives the canvas's device to `services::draw::prepare` (it needs wasm-bindgen for the
   `OffscreenCanvas`, and the machine lives in `src/exports.rs`); the cache
   partitions live in memory and are lost unless the page keeps the blob
   (OPFS sync access handles are the next step); `eprintln!` goes nowhere;
