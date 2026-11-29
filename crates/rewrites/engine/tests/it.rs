@@ -69,6 +69,8 @@ mod sim_havok_halo_callback_differential;
 mod sim_havok_halo_contacts_differential;
 #[path = "sim_havok_halo_effects_differential.rs"]
 mod sim_havok_halo_effects_differential;
+#[path = "sim_havok_halo_hold_differential.rs"]
+mod sim_havok_halo_hold_differential;
 #[path = "sim_havok_halo_pool_differential.rs"]
 mod sim_havok_halo_pool_differential;
 #[path = "sim_lightmap_differential.rs"]
