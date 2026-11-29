@@ -45,7 +45,12 @@ impl Scene {
 
     /// The flat bay's pad of the shipped stage layout.
     pub fn stage() -> Result<Self, String> {
-        let at = content_kit::stage::subject_place(STAGE_BAY).map_err(|e| e.to_string())?;
+        Self::stage_in(STAGE_BAY)
+    }
+
+    /// The pad of `bay` of the shipped stage layout.
+    pub fn stage_in(bay: &str) -> Result<Self, String> {
+        let at = content_kit::stage::subject_place(bay).map_err(|e| e.to_string())?;
         Ok(Self::Stage {
             bay: at.bay,
             pad: at.point,

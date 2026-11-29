@@ -205,6 +205,211 @@ pub fn open(game: &mut dyn Link, map_id: &str, bay: &str) -> Result<Value, Strin
     }))
 }
 
+/// The object groups content is named by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Weapon,
+    Vehicle,
+    Scenery,
+    Biped,
+}
+
+impl Group {
+    /// `weapon` or `weap`, `vehicle`, `scenery`, `biped` (and the tag
+    /// groups' four letters).
+    pub fn parse(word: &str) -> Result<Self, String> {
+        Ok(match word.to_ascii_lowercase().as_str() {
+            "weapon" | "weap" => Self::Weapon,
+            "vehicle" | "vehi" => Self::Vehicle,
+            "scenery" | "scen" => Self::Scenery,
+            "biped" | "bipd" => Self::Biped,
+            other => {
+                return Err(format!(
+                    "group: weapon, vehicle, scenery or biped (not {other:?})"
+                ));
+            }
+        })
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Weapon => "weapon",
+            Self::Vehicle => "vehicle",
+            Self::Scenery => "scenery",
+            Self::Biped => "biped",
+        }
+    }
+
+    /// The tag group's four letters, as `edit.tags` and `sim.spawn` take it.
+    pub fn fourcc(self) -> &'static str {
+        match self {
+            Self::Weapon => "weap",
+            Self::Vehicle => "vehi",
+            Self::Scenery => "scen",
+            Self::Biped => "bipd",
+        }
+    }
+}
+
+/// One thing to stand on the subject pad: an object tag by its path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub group: Group,
+    /// The tag's path (`objects\weapons\...`), `\` or `/`.
+    pub tag: String,
+}
+
+impl Item {
+    /// The tag's path with `\`, case folded.
+    fn key(&self) -> String {
+        self.tag.replace('/', "\\").to_ascii_lowercase()
+    }
+
+    /// A name for the item that is safe in a file name
+    /// (`weapon-pogo_unsc`).
+    pub fn name(&self) -> String {
+        let last = self.tag.rsplit(['\\', '/']).next().unwrap_or_default();
+        let last: String = last
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+            .collect();
+        format!("{}-{last}", self.group.word())
+    }
+}
+
+/// The items a kit puts on the pad: the Pogo Stick's first look. A kit
+/// that is not listed here is built into the map and places nothing.
+pub fn kit_items(kit: &str) -> Vec<Item> {
+    match kit {
+        "pogo" => vec![Item {
+            group: Group::Weapon,
+            tag: content_kit::Style::Unsc.tag_path(),
+        }],
+        _ => Vec::new(),
+    }
+}
+
+/// Why content was not placed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlaceError {
+    /// The loaded map has no such tag (`REFUSED`).
+    Missing(String),
+    /// The game refused a call, or the bay is unknown (`FAILED`).
+    Failed(String),
+}
+
+impl PlaceError {
+    pub fn why(&self) -> &str {
+        match self {
+            Self::Missing(why) | Self::Failed(why) => why,
+        }
+    }
+}
+
+impl From<String> for PlaceError {
+    fn from(why: String) -> Self {
+        Self::Failed(why)
+    }
+}
+
+/// An item on the pad, as the game answered it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    pub item: Item,
+    /// The tag as the game names it.
+    pub tag: String,
+    /// The object `sim.spawn` made.
+    pub object: Option<String>,
+    /// Where it was made.
+    pub point: [f32; 3],
+    /// A world query finds it at the pad.
+    pub in_world: bool,
+    /// For a weapon: whether the player holds the one `sim.give` made.
+    pub held: Option<bool>,
+}
+
+impl Placed {
+    pub fn json(&self) -> Value {
+        json!({
+            "item": self.item.name(),
+            "group": self.item.group.word(),
+            "tag": self.tag,
+            "object": self.object,
+            "point": self.point,
+            "in_world": self.in_world,
+            "held": self.held,
+        })
+    }
+}
+
+/// How far from the pad an object still counts as standing on it.
+const PAD_REACH: f64 = 2.0;
+
+/// `stage.open`'s content half: stand each of `items` on the subject pad
+/// of `bay`. The place is the subject's (`app::subject::place` for the
+/// stage scene, the spawn spelled by `play::subject::spawn_params`), so
+/// the editor's subject and the stage's content stand the same way. A
+/// weapon is also given to the player (`sim.give`), for the first-person
+/// shot. The tag is looked for in the loaded map first (`edit.tags`), so a
+/// missing one is named before anything is spawned.
+pub fn place(game: &mut dyn Link, items: &[Item], bay: &str) -> Result<Vec<Placed>, PlaceError> {
+    use crate::app::kinds::Subject;
+    use crate::app::subject::{Scene, place as place_of};
+
+    let scene = Scene::stage_in(bay)?;
+    let at = place_of(Subject::Placement, &scene);
+    let (Some(pad), yaw) = (at.at, at.yaw) else {
+        return Err(PlaceError::Failed(format!("bay {bay}: the stage has no pad for a subject")));
+    };
+    let pos = [pad[0], pad[1], pad[2] + crate::play::LIFT];
+    let mut placed = Vec::new();
+    for item in items {
+        let group = item.group.fourcc();
+        let found = game.call(
+            "edit.tags",
+            json!({"group": group, "name": item.tag.replace('/', "\\"), "limit": 50}),
+        )?;
+        let name = found["tags"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str())
+            .find(|n| n.replace('/', "\\").to_ascii_lowercase() == item.key())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                PlaceError::Missing(format!(
+                    "no {} tag named {} in the stage's map: name its path as `edit.tags {{group: {group}}}` lists it, or add the kit that holds it",
+                    item.group.word(),
+                    item.tag
+                ))
+            })?;
+        let tag = format!("{group}:{name}");
+        let made = game.call("sim.spawn", super::subject::spawn_params(tag.clone(), pos, yaw))?;
+        let object = made["object"].as_str().map(str::to_owned);
+        let near = game.call(
+            "world.query",
+            json!({
+                "tag": name,
+                "near": {"point": pos, "radius": PAD_REACH},
+                "fields": ["pos", "tag_name"],
+                "limit": 5,
+            }),
+        )?;
+        let in_world = near["total"]
+            .as_u64()
+            .unwrap_or_else(|| near["objects"].as_array().map_or(0, |o| o.len() as u64))
+            > 0;
+        let held = if item.group == Group::Weapon {
+            let given = game.call("sim.give", json!({"player": "player.0", "weapon": tag}))?;
+            Some(given["held"].as_bool().unwrap_or(false))
+        } else {
+            None
+        };
+        placed.push(Placed { item: item.clone(), tag: name, object, point: pos, in_world, held });
+    }
+    Ok(placed)
+}
+
 /// Where and what `stage.shoot` shoots.
 #[derive(Clone, Debug)]
 pub struct Plan {
