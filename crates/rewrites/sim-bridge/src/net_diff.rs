@@ -17,7 +17,7 @@ use sim_net::priority::{Sending, priority};
 use sim_net::rate::{StreamRates, packet_rate, rate_bits};
 use sim_net::relevance::{Place, Target, ViewerPlayer, relevance};
 use sim_net::retail_block::RETAIL_BLOCK;
-use sim_net::statborg::{self, Statborg};
+use sim_net::player::{self, PlayerFields};
 use sim_net::stream::Stream;
 
 const STACK: u32 = 0x0070_0800;
@@ -479,12 +479,12 @@ fn bytes_of(ram: &mut FlatMemory, at: u32, n: usize) -> Vec<u8> {
     (0..n as u32).map(|i| word(ram, at + i) as u8).collect()
 }
 
-fn read_obj(ram: &mut FlatMemory) -> Statborg {
+fn read_obj(ram: &mut FlatMemory) -> PlayerFields {
     let b = |ram: &mut FlatMemory, at: u32| word(ram, OBJ + at) as u8;
     let w = |ram: &mut FlatMemory, at: u32| word(ram, OBJ + at) as u16;
     let mut raw8 = [0; 12];
     raw8.copy_from_slice(&bytes_of(ram, OBJ + 8, 12));
-    Statborg {
+    PlayerFields {
         b0: b(ram, 0),
         d4: word(ram, OBJ + 4),
         raw8,
@@ -507,7 +507,7 @@ fn read_obj(ram: &mut FlatMemory) -> Statborg {
     }
 }
 
-fn write_obj(ram: &mut FlatMemory, s: &Statborg) {
+fn write_obj(ram: &mut FlatMemory, s: &PlayerFields) {
     put(ram, OBJ, &[0; 0x40]);
     put(ram, OBJ, &[s.b0]);
     put_u32(ram, OBJ + 4, s.d4);
@@ -524,10 +524,10 @@ fn write_obj(ram: &mut FlatMemory, s: &Statborg) {
     }
 }
 
-fn random_statborg(rng: &mut Rng) -> Statborg {
+fn random_player(rng: &mut Rng) -> PlayerFields {
     let mut raw8 = [0; 12];
     raw8.iter_mut().for_each(|b| *b = rng.next() as u8);
-    Statborg {
+    PlayerFields {
         b0: (rng.next() % 8) as u8,
         d4: rng.next() % 0x10000,
         raw8,
@@ -601,7 +601,7 @@ fn the_bit_stream_matches_the_lifted_primitives() {
 }
 
 #[test]
-fn the_statborg_decode_matches_the_lifted_one() {
+fn the_player_decode_matches_the_lifted_one() {
     let Some(image) = Image::get() else { return };
     let mut rng = Rng(0x7f4a_7c15_9e37_79b9);
     let mut seen = 0u32;
@@ -611,18 +611,18 @@ fn the_statborg_decode_matches_the_lifted_one() {
             (0..1 + rng.next() % 40).map(|_| rng.next() as u8).collect()
         } else {
             let mut w = Stream::writer(48);
-            statborg::encode(&random_statborg(&mut rng), rng.next() & 0x7ff, 0, &mut w).unwrap();
+            player::encode(&random_player(&mut rng), rng.next() & 0x7ff, 0, &mut w).unwrap();
             let keep = 1 + rng.next() as usize % 48;
             w.bytes()[..keep].to_vec()
         };
         let mut ram = image.ram.clone();
         stream_in(&mut ram, &data, 3);
-        let before = random_statborg(&mut rng);
+        let before = random_player(&mut rng);
         write_obj(&mut ram, &before);
         run(0x9b710, [0, 0, 0, 0, 0, 0, 0, STREAM_AT], &[0, MASK_AT, 0, OBJ, STREAM_AT], &mut ram, &mut []);
         let mut want = before;
         let mut r = Stream::reader(&data);
-        let mask = statborg::decode(&mut want, &mut r);
+        let mask = player::decode(&mut want, &mut r);
         seen |= mask;
         assert_eq!(word(&mut ram, MASK_AT), mask, "case {case}: mask");
         let mut got = read_obj(&mut ram);
@@ -638,12 +638,12 @@ fn the_statborg_decode_matches_the_lifted_one() {
 }
 
 #[test]
-fn the_statborg_encode_matches_the_lifted_one() {
+fn the_player_encode_matches_the_lifted_one() {
     let Some(image) = Image::get() else { return };
     let mut rng = Rng(0x1b87_3593_c2b2_ae35);
     let (mut dropped, mut refused) = (0, 0);
     for case in 0..800 {
-        let s = random_statborg(&mut rng);
+        let s = random_player(&mut rng);
         let requested = rng.next() & 0x7ff;
         let size = 2 + rng.next() as usize % 48;
         let extra = (rng.next() % 12) as i32;
@@ -660,7 +660,7 @@ fn the_statborg_encode_matches_the_lifted_one() {
             &mut [(RANGE_LOG, &mut range)],
         );
         let mut w = Stream::writer(size);
-        let want = statborg::encode(&s, requested, extra, &mut w).unwrap();
+        let want = player::encode(&s, requested, extra, &mut w).unwrap();
         assert_eq!(cpu.gpr[0] as u8 != 0, want.is_some(), "case {case}: result");
         match want {
             None => refused += 1,

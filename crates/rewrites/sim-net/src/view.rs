@@ -1,10 +1,10 @@
 //! A view: the host's stream to one machine, a row per entity slot of what
 //! that machine has (`0x85650`, rows from `0x97f60`). A packet takes
-//! entities in priority order until it is full (`0x78ac0` sets the
-//! budget, [`crate::rate`] the rate).
+//! entities in priority order until it is full ([`crate::candidate`];
+//! `0x78ac0` sets the budget, [`crate::rate`] the rate).
 
 use crate::limits::NetLimits;
-use crate::priority::Priority;
+use crate::candidate::{self, Candidate};
 
 /// One entity slot in one view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,36 +23,21 @@ pub struct View {
     pub rows: Vec<ViewRow>,
 }
 
-/// An entity that wants a place in the next packet.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Candidate {
-    pub slot: usize,
-    pub priority: Priority,
-    /// The bits its update takes.
-    pub bits: u32,
-}
-
 impl View {
     pub fn new(limits: &NetLimits) -> Self {
         Self { rows: vec![ViewRow::default(); limits.entities] }
     }
 
-    /// The slots that go in a packet of `budget` bits: highest priority
-    /// first; one that does not fit is passed over for a smaller one after
-    /// it. Ties keep slot order. Which of the two retail does on a tie and
-    /// on a misfit is not yet read; the paired packet differential decides.
+    /// The slots that go in a packet of `budget` bits, in retail's order
+    /// (`0x97ab0`, see [`candidate`]): highest priority first by the C
+    /// library's sort, one that does not fit passed over, the walk over
+    /// when the packet is full. The bits a candidate takes are taken as its
+    /// estimate; a caller that writes the update passes the real count to
+    /// [`candidate::select`] instead.
     pub fn fill(&self, candidates: &[Candidate], budget: u32) -> Vec<usize> {
-        let mut order: Vec<&Candidate> = candidates.iter().collect();
-        order.sort_by(|a, b| b.priority.value.total_cmp(&a.priority.value).then(a.slot.cmp(&b.slot)));
-        let mut left = budget;
-        let mut out = Vec::new();
-        for c in order {
-            if c.bits <= left {
-                left -= c.bits;
-                out.push(c.slot);
-            }
-        }
-        out
+        let mut all = candidates.to_vec();
+        let picked = candidate::select(&mut all, budget as i32, |c, _| Some(c.bits as i32));
+        picked.into_iter().map(|i| all[i].slot).collect()
     }
 
     /// The slots a packet carried were sent at `now`.
@@ -68,9 +53,16 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::priority::Priority;
 
     fn c(slot: usize, value: f32, bits: u32) -> Candidate {
-        Candidate { slot, priority: Priority { value, relevance: 1.0, period: 0 }, bits }
+        Candidate {
+            client: 1,
+            priority: Priority { value, relevance: 1.0, period: 0 },
+            bits,
+            tag: candidate::Tag::Update,
+            slot,
+        }
     }
 
     #[test]

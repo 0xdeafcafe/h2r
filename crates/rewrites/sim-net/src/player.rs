@@ -1,6 +1,8 @@
-//! The fields of entity type 7, `game-engine-statborg` (its vtable at
-//! `0x4514f0`: type `0x9b910`, name `0x9b920`): the decode `0x9b710` and
-//! the encode `0x9b240`. It is the smallest of the types' codecs and shows
+//! The fields of entity type 6, `game-engine-player` (its vtable at
+//! `0x4514e8`: type `0x9ac70`, name `0x9ac80`, encode slot 14 `0x9b240`,
+//! decode slot 15 `0x9b710`, apply slot 16 `0x9b8e0`). An earlier read
+//! took these for type 7, `game-engine-statborg` (vtable `0x4516a8`, codec
+//! in [`crate::statborg`]). It is the smallest of the types' codecs and shows
 //! the frame all of them share: eleven fields, each a presence bit in
 //! the stream and then a body, written only if the update's mask asks for
 //! it and the packet has room for it and for the presence bits of the
@@ -36,7 +38,7 @@ pub const FIELDS: u32 = 11;
 
 /// The record, by retail offset.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Statborg {
+pub struct PlayerFields {
     /// +0, 3 bits.
     pub b0: u8,
     /// +4, 16 bits.
@@ -80,7 +82,7 @@ pub struct FieldRange {
 /// `0x9b710`: reads one update into `out`, whose untouched fields keep their
 /// values; returns the mask of fields present (retail writes it through an
 /// out pointer and returns whether it is not zero).
-pub fn decode(out: &mut Statborg, r: &mut Stream) -> u32 {
+pub fn decode(out: &mut PlayerFields, r: &mut Stream) -> u32 {
     let mut mask = 0;
     if r.read_bit() {
         out.d4 = r.read_bits(16);
@@ -219,7 +221,7 @@ pub struct Encoded {
 /// caller's reserve (the eighth argument): bits the update must leave free.
 /// `None` if the packet cannot hold even the presence bits plus `extra`
 /// (retail returns false and writes nothing).
-pub fn encode(s: &Statborg, requested: u32, extra: i32, w: &mut Stream) -> Result<Option<Encoded>, FieldRange> {
+pub fn encode(s: &PlayerFields, requested: u32, extra: i32, w: &mut Stream) -> Result<Option<Encoded>, FieldRange> {
     let reserve = extra + FIELDS as i32;
     if w.remaining() < reserve {
         return Ok(None);
@@ -285,8 +287,8 @@ pub fn encode(s: &Statborg, requested: u32, extra: i32, w: &mut Stream) -> Resul
 mod tests {
     use super::*;
 
-    fn sample() -> Statborg {
-        Statborg {
+    fn sample() -> PlayerFields {
+        PlayerFields {
             b0: 5,
             d4: 0x1234,
             raw8: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
@@ -315,11 +317,11 @@ mod tests {
         let mut w = Stream::writer(64);
         let done = encode(&s, 0x7ff, 0, &mut w).unwrap().unwrap();
         assert_eq!(done, Encoded { written: 0x7ff, dropped: 0 });
-        let mut got = Statborg::default();
+        let mut got = PlayerFields::default();
         let mask = decode(&mut got, &mut Stream::reader(w.bytes()));
         assert_eq!(mask, 0x7ff);
         assert!((got.f14 - 1.0).abs() < 1e-4);
-        assert_eq!(Statborg { f14: 1.0, ..got }, s);
+        assert_eq!(PlayerFields { f14: 1.0, ..got }, s);
     }
 
     #[test]
@@ -327,7 +329,7 @@ mod tests {
         let mut w = Stream::writer(64);
         let done = encode(&sample(), 0x28, 0, &mut w).unwrap().unwrap();
         assert_eq!(done.written, 0x28);
-        let mut got = Statborg::default();
+        let mut got = PlayerFields::default();
         assert_eq!(decode(&mut got, &mut Stream::reader(w.bytes())), 0x28);
         assert_eq!((got.b18, got.w1a), (true, 40));
         // 11 presence bits and the bodies of f3 (1) and f5 (7).

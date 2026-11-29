@@ -12,14 +12,15 @@
 //! ```
 
 pub mod budget;
+pub mod candidate;
 pub mod correction;
 pub mod limits;
+pub mod player;
 pub mod priority;
 pub mod rate;
 pub mod relevance;
 pub mod retail_block;
 pub mod settings;
-pub mod statborg;
 pub mod stream;
 pub mod tuning;
 pub mod view;
