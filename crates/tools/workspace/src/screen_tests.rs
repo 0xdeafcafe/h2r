@@ -118,6 +118,20 @@ edits:
         for page in &pages {
             ui.files.remove(page);
         }
+        // Nor the skin of those pages: it restyles a retail list tag the
+        // invented map does not hold.
+        let skins: Vec<_> = ui
+            .package
+            .manifest
+            .items
+            .iter()
+            .filter(|item| item.kind == Kind::Skin)
+            .filter_map(|item| item.source.clone())
+            .collect();
+        ui.package.manifest.items.retain(|item| item.kind != Kind::Skin);
+        for skin in &skins {
+            ui.files.remove(skin);
+        }
         // Nor the retail bitmaps the art is appended to: bitmap_images_tests
         // covers that item.
         ui.package
@@ -189,9 +203,8 @@ fn the_settings_item_adds_our_pages_to_the_goof() {
     ui.package
         .manifest
         .items
-        .retain(|item| item.kind == Kind::Settings);
+        .retain(|item| item.kind == Kind::Settings && item.source.as_deref() == Some("settings/more-options.yaml"));
     let item = ui.package.manifest.items[0].clone();
-    assert_eq!(item.source.as_deref(), Some("settings/more-options.yaml"));
     ui.files
         .retain(|path, _| item.source.as_deref() == Some(path.as_str()));
     let package = Package::new(

@@ -376,6 +376,7 @@ mod tests {
                 "stats_update",
                 "script_scheduler",
                 "cluster_visibility",
+                "havok_step",
                 "game_save_update",
                 "effects",
                 "lights",

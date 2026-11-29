@@ -651,12 +651,16 @@ fn a_submix_goes_with_its_sound() {
     assert_eq!(lock(&mixer).mix_in_count(), 2);
     // Stopped for good: voice and submix go at once.
     h.event(&TableEvent::Ended { handle: handle(2), reason: Reason::Faded, tick: 1 });
-    assert_eq!((lock(&mixer).buffer_count(), lock(&mixer).mix_in_count()), (1, 1));
+    let buffers = lock(&mixer).buffer_count();
+    let submixes = lock(&mixer).mix_in_count();
+    assert_eq!((buffers, submixes), (1, 1));
     // Played out: the buffer finishes, then both are swept.
     h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::PlayedOut, tick: 3 });
     render(&mixer, 300);
     h.frame(&Scene { gains: Vec::new(), tick: 9, ears: [Some(EAR), None, None, None], sources });
-    assert_eq!((h.held(), lock(&mixer).buffer_count(), lock(&mixer).mix_in_count()), (0, 0, 0));
+    let buffers = lock(&mixer).buffer_count();
+    let submixes = lock(&mixer).mix_in_count();
+    assert_eq!((h.held(), buffers, submixes), (0, 0, 0));
     // A clear takes the submixes too.
     fixture_event(&mut h, &started(handle(3), (0, 1), 9));
     h.frame(&Scene { gains: Vec::new(), tick: 9, ears: [Some(EAR), None, None, None], sources: vec![(handle(3), world_at(0.0, 0.0, 5.0))] });
@@ -672,10 +676,14 @@ fn a_track_streams_submix_lives_and_goes_with_the_stream() {
     fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run; 3]));
     fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
     h.frame(&Scene { gains: Vec::new(), tick: 0, ears: [Some(EAR), None, None, None], sources: vec![(handle(1), world_at(0.0, 0.0, 5.0))] });
-    assert_eq!((lock(&mixer).stream_count(), lock(&mixer).mix_in_count()), (1, 1));
+    let streams = lock(&mixer).stream_count();
+    let submixes = lock(&mixer).mix_in_count();
+    assert_eq!((streams, submixes), (1, 1));
     assert!(h.voices()[0].bus.is_some());
     h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::Faded, tick: 3 });
-    assert_eq!((lock(&mixer).stream_count(), lock(&mixer).mix_in_count()), (0, 0));
+    let streams = lock(&mixer).stream_count();
+    let submixes = lock(&mixer).mix_in_count();
+    assert_eq!((streams, submixes), (0, 0));
 }
 
 #[test]

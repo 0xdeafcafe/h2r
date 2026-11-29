@@ -979,6 +979,20 @@ const CARRIED_BOUNCES: &str = "rules \"Bounce Slayer\" 1\ntype slayer\nrequires 
 /// `engine` whose record names it, with team play on and a score limit of
 /// 50 in the record (what its settings made it). Returns the runtime, the
 /// game, the players' datums, the start's line and the script's hash.
+/// Oddball's ball count takes 1 to 3 and a zeroed type area is not a
+/// record the game makes: the record of `engine` holds one ball.
+fn real_ball_count(m: &mut FakeGuest, engine: u8) {
+    if let Some((_, row)) = ::rules::settings::named("oddball_ball_count")
+        && let Some(id) = row.setting(engine)
+    {
+        let mut raw = [0u8; variants::record::RECORD_SIZE];
+        m.read(GAME_GLOBALS + guest::VARIANT, &mut raw).unwrap();
+        let mut record = variants::GameVariant::from_bytes(&raw).unwrap();
+        record.set(variants::record::SettingId(id), 1).unwrap();
+        m.put(GAME_GLOBALS + guest::VARIANT, record.bytes());
+    }
+}
+
 fn carried(store: &Local, src: &str, engine: i32) -> (Arc<Shared>, FakeGuest, [u32; 2], String, Sha256) {
     let ir = ::rules::compile(src).unwrap();
     assert!(ir.header.uses.is_some());
@@ -988,6 +1002,7 @@ fn carried(store: &Local, src: &str, engine: i32) -> (Arc<Shared>, FakeGuest, [u
     let v = GAME_GLOBALS + guest::VARIANT;
     m.put_u32(v + guest::VARIANT_FLAGS, guest::TEAM_PLAY)
         .put_u32(v + guest::VARIANT_SCORE_LIMIT, 50);
+    real_ball_count(&mut m, engine as u8);
     let line = s.lock().start(&m, false);
     (s, m, datums, line, id)
 }
@@ -1089,15 +1104,7 @@ fn every_listed_carrier_script_runs_its_builtin_or_is_refused_by_name() {
         // The retail record's type area maps onto the built-in's options
         // (`guest::retail_options`), and Oddball's ball count takes 1 to 3:
         // a zeroed area is not a record the game makes.
-        if let Some((_, row)) = ::rules::settings::named("oddball_ball_count")
-            && let Some(id) = row.setting(b.engine)
-        {
-            let mut raw = [0u8; variants::record::RECORD_SIZE];
-            m.read(GAME_GLOBALS + guest::VARIANT, &mut raw).unwrap();
-            let mut record = variants::GameVariant::from_bytes(&raw).unwrap();
-            record.set(variants::record::SettingId(id), 1).unwrap();
-            m.put(GAME_GLOBALS + guest::VARIANT, record.bytes());
-        }
+        real_ball_count(&mut m, b.engine);
         // A map with a hill, a ball spawn and each team's flag stand, for
         // the built-ins that read them.
         let (scnr, flags_at) = (0x1006_0000, 0x1006_0400);

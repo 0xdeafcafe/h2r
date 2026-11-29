@@ -327,10 +327,11 @@ mod tests {
                 want.set(key, value).unwrap();
             }
             assert_eq!(rows[0].fields, want.fields, "{name}");
-            // The untouched bytes are the donor's own.
+            // The untouched bytes are the donor's own: every unnamed span holds
+            // the donor's fill (a row the definition names whole has none).
             if !authored.iter().any(|(n, _)| n == name) {
                 assert!(
-                    rows[0].fields.iter().any(|(_, v)| matches!(v, Val::Bytes(b) if b.iter().all(|&x| x == bytes[0]))),
+                    rows[0].fields.iter().all(|(_, v)| !matches!(v, Val::Bytes(b) if !b.iter().all(|&x| x == bytes[0]))),
                     "{name} keeps the donor's bytes"
                 );
             }

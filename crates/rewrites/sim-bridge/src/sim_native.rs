@@ -839,7 +839,7 @@ mod tests {
                 }))
                 .expect_err("a declined segment panics");
                 let message = err.downcast_ref::<String>().map(String::as_str).unwrap_or_default();
-                let want = format!("not implemented: anim {}: float at {pc:#x} (caller unreadable, esi {:#x})", body.point.name, cpu.esi);
+                let want = format!("not implemented: anim {}: float at {pc:#x} (esi {:#x}, edx {:#x}, stack at esp [?, ?, ?, ?])", body.point.name, cpu.esi, cpu.edx);
                 assert_eq!(message, want, "{pc:#x}");
                 assert_eq!(at, cpu, "{pc:#x}");
             }
@@ -862,7 +862,7 @@ mod tests {
             .expect_err("a declined segment panics");
             let message = err.downcast_ref::<String>().map(String::as_str).unwrap_or_default();
             let want = format!(
-                "not implemented: anim {}: fault at {entry:#x}: an access trap is installed (caller unreadable, esi 0x0)",
+                "not implemented: anim {}: fault at {entry:#x}: an access trap is installed (esi 0x0, edx 0x0, stack at esp [?, ?, ?, ?])",
                 body.point.name
             );
             assert_eq!(message, want);
