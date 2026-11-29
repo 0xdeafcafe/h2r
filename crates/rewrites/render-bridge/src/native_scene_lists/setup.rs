@@ -565,7 +565,12 @@ fn model_records(
     let mut overlay = Staged::new(m);
     overlay.set_u32(palette::PALETTE_CURSOR, 0)?;
     let prepared = sections::prepare(&mut overlay, scene, handle, state)?;
-    if prepared.first_person || prepared.overlay.is_some() || prepared.function_overlay.is_some()
+    // A function overlay alone draws in the frame step: `Walk::visit` runs its
+    // pass (group kind 3, alpha from bab40) and then the base record, as
+    // retail does. First person, camouflage and variant overlays, and any
+    // overlay in the display views (no visit), stay named refusals.
+    if prepared.first_person || prepared.overlay.is_some()
+        || (!attachments && prepared.function_overlay.is_some())
         || prepared.variant_overlays.iter().any(Option::is_some)
     {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::RootOverlay {
@@ -656,7 +661,7 @@ impl Walk<'_> {
         if !prepared.models.is_empty() && !overlay_only {
             let mut group_set = false;
             if self.scene.private && state.group_counter == 0
-                && (prepared.overlay.is_some() || prepared.function_overlay.is_some()
+                && (prepared.overlay.is_some()
                     || prepared.variant_overlays.iter().any(Option::is_some))
             {
                 return Err(Refusal::Unsupported(UnsupportedRefusal::Overlay {
@@ -1152,6 +1157,20 @@ mod setup_tests {
             m.put_u32(HLMT + 0xf8, function);
             assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).is_ok(), "{function:#x}");
         }
+        // With the constants retail holds (1.0 and a small epsilon) the
+        // built-in `one` names give a live overlay on the root: it draws
+        // the overlay pass and the base record, not a root-overlay refusal.
+        let count = |m: &FakeGuest| -> usize {
+            frame_models(m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED)
+                .unwrap()
+                .iter()
+                .map(|(_, _, s)| s.len())
+                .sum()
+        };
+        m.put_u32(HLMT + 0xf8, 0).put_f32(ONE, 0.0).put_f32(DISTANCE_EPSILON, 0.001);
+        let base = count(&m);
+        m.put_f32(ONE, 1.0);
+        assert!(count(&m) > base, "the overlay pass draws besides the base record");
         m.put_u32(HLMT + 0xf8, 0x0300_1234);
         let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED) else { panic!("an export function is a gap") };
         assert_eq!(

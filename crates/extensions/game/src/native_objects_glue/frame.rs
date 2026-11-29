@@ -210,8 +210,11 @@ impl Glue {
                         log_gap(handle, "(object function overlay gap)", &why);
                         continue;
                     }
-                    Err(why) => {
-                        panic!("one_frame: object {handle:#x} model or pose extraction: {why}")
+                    // Any other refusal is a render gap: logged once, the
+                    // object skipped (render gaps never panic).
+                    Err(why @ render_bridge::native_scene_lists::FrameModelsError::Refused(_)) => {
+                        log_gap(handle, "(model or pose extraction gap)", &why);
+                        continue;
                     }
                 };
             extracted.extend(
