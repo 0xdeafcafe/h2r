@@ -313,7 +313,7 @@ How the body keeps the contract is in "Slice 8 body" below.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
-| `fdfb0` | `WEAPON_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `weap`; the item update runs before it | segment |
+| `fdfb0` | `WEAPON_UPDATE` | `(object: stack 0) -> al`; `ret 4`. Slot `+40` of `weap`; the item update runs before it | typed entry |
 
 How the body keeps the contract is in "Slice 9 body" below.
 

@@ -90,8 +90,7 @@ pub const POINTS: &[&Point] = &[
 /// The type callbacks in [`TABLE`]: the `unit` descriptor's slot `+40`
 /// (`c6b30`, slices 6a, 6b and 6c, which bipeds and vehicles inherit), the
 /// `bipd` descriptor's slots `+40` (`dd360`, slice 7a) and `+44` (`dd990`,
-/// slice 7b) with every body their trees fuse, the `weap` slot `+40`
-/// (`fdfb0`, slice 9), the `proj` slot `+40` (`f8de0`) with its step, the `scen` slot
+/// slice 7b) with every body their trees fuse, the `proj` slot `+40` (`f8de0`) with its step, the `scen` slot
 /// `+40` (`10a2f0`), the `devi` slot `+40` (`106790`, which `mach`, `ctrl`
 /// and `lifi` inherit; `ctrl` and `lifi` have no slot of their own), the
 /// `mach` slot `+40` (`1152e0`), the `bloc` slot `+40` (`11bce0`)
@@ -145,9 +144,9 @@ pub const TYPES: &[&Point] = &[
     &points::BIPED_PHYSICS_INPUT,
     &points::BIPED_LANDING_UPDATE,
     &points::BIPED_CONTACT_UPDATE,
-    &points::WEAPON_UPDATE,
-    // The projectile and scenery levels (the item level of a weapon,
-    // equipment and garbage is a typed entry, `sim_bridge::sim_item`); the device level of a device,
+    // The projectile and scenery levels (the weapon update and the item
+    // level of a weapon, equipment and garbage are typed entries,
+    // `sim_bridge::sim_weapon` and `sim_bridge::sim_item`); the device level of a device,
     // machine, control and light fixture, and the machine level; the
     // crate and the creature (the vehicle's is a typed entry,
     // `sim_bridge::sim_vehicle`).

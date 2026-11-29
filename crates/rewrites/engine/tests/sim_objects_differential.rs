@@ -488,6 +488,8 @@ fn answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u32) {
         // Slice 9: the weapon's owner lookup answers none or a live
         // object (its `+13c` is read).
         0x101fb0 => if (n + case as usize) % 3 == 0 { u32::MAX } else { handle(3) },
+        // Slice 9's callouts that answer in `al`: yes and no by turns.
+        t if SLICE_9_ANSWERS_AL.contains(&t) => (n as u32 + case) % 2,
         // Slice 10's callouts that answer in `al`: yes and no by turns.
         ACTION_CALLBACK => (case ^ at_call[5]) & 1,
         t if SLICE_10_ANSWERS_AL.contains(&t) => (n as u32 + case) % 2,
@@ -581,6 +583,35 @@ fn pose_fold(g: &mut Guest, at_call: &[u32; 8], sp: u32, target: u32) {
             let vector = (0..3).map(|i| g.u32(at_call[0] + 4 * i).unwrap_or(0));
             vector.chain([stack(0), stack(1)]).collect()
         }
+        // The weapon update's callees: the registers and arguments the
+        // code sets, and what its pointer arguments point at.
+        0x101690 | 0x105e80 | 0x1023d0 => vec![stack(0)],
+        0xd1490 => vec![at_call[0], at_call[6]],
+        0x101fb0 | 0x105740 | 0x101f20 | 0x103a60 | 0x177610 => vec![at_call[0]],
+        0x105800 | 0x105840 => vec![at_call[1]],
+        0x10d4e0 => vec![at_call[2]],
+        0x1cb710 => vec![stack(0), stack(1), stack(2), stack(3), stack(4)],
+        0x1039a0 => vec![at_call[1], stack(0), stack(1), stack(2)],
+        0xc86e0 => vec![at_call[0], stack(0)],
+        0x105fa0 => vec![at_call[3], stack(0)],
+        0x1685a6 => vec![at_call[1], stack(0), stack(1)],
+        0x177260 => vec![at_call[7], stack(0)],
+        0xfdd50 | 0x102fb0 | 0x103f60 => vec![stack(0), stack(1)],
+        0x102540 => vec![stack(0), stack(1), stack(2)],
+        0x102f70 => vec![at_call[0], at_call[1] & 0xffff],
+        0x103a90 | 0x103b10 | 0x103bd0 | 0x103c40 | 0x103b70 | 0x103dd0 | 0x103e60 => vec![at_call[0], stack(0)],
+        0x103ce0 => vec![at_call[1], stack(0)],
+        0x106280 | 0x1061c0 => {
+            vec![at_call[0], g.u32(stack(0)).unwrap_or(0), u32::from(g.u8(stack(1)).unwrap_or(0))]
+        }
+        0x1027b0 => {
+            let bytes = (0..3).map(|i| u32::from(g.u8(stack(i)).unwrap_or(0)));
+            std::iter::once(at_call[1]).chain(bytes).collect()
+        }
+        0x102d60 => vec![at_call[0], at_call[1]],
+        0x102e10 | 0x102f10 => vec![at_call[0], at_call[2]],
+        0x102100 => vec![at_call[0], stack(0), u32::from(g.u8(stack(1)).unwrap_or(0)), u32::from(g.u8(stack(2)).unwrap_or(0))],
+        0xba7f0 => vec![stack(0), stack(1), stack(2), stack(3)],
         0xd6c80 => {
             let record = stack(0);
             let words = [0x8, 0xc, 0x10, 0x24, 0x28, 0x2c, 0x30, 0x34, 0x38, 0x54];
@@ -878,7 +909,7 @@ fn seed_x87(x: &mut ir::interp::X87) {
 /// normalising, the engine scale `1e9700` returns in `xmm0`, and the
 /// vector length `24590` pushes on the x87 stack; the actor speed
 /// `1e20b0` the ground probe reads ("Slice 7b bodies") answers in `xmm0`.
-const XMM0_ANSWERS: &[u32] = &[0x30bf0, 0x1e9700, 0x1e20b0];
+const XMM0_ANSWERS: &[u32] = &[0x30bf0, 0x1e9700, 0x1e20b0, 0xd1490];
 const ST0_ANSWERS: &[u32] = &[0x24590];
 
 /// The float answer of a stub, the same in every run: zero, small and
@@ -1324,6 +1355,8 @@ const FUNCTION_CALLOUTS: &[(u32, u32)] = &[
 ];
 
 /// Those that answer in `al`.
+/// The weapon update's callees that answer in `al`.
+const SLICE_9_ANSWERS_AL: &[u32] = &[0x101690, 0x105e80, 0xfdd50, 0x102540, 0x103a90, 0x106280, 0x1061c0, 0x102100, 0x1023d0];
 const FUNCTION_ANSWERS_AL: &[u32] = &[0x10aac0, 0xbc970, 0x10cf50, 0x162b10, 0x1d3550, 0xf5d70, 0xe6fe0, 0xf8070];
 
 /// Synthetic definitions: a tag table of four object definitions and a
@@ -3328,10 +3361,6 @@ fn dress_weapon(g: &mut Guest, case: u32) {
     }
 }
 
-#[test]
-fn weapon_update() {
-    dressed_with(&points::WEAPON_UPDATE, 16, dress_weapon);
-}
 
 
 // Slice 10: the vehicle update `efde0` and its leaves `f1320` and
@@ -3590,6 +3619,18 @@ impl<'a> TypedVehicle<'a> {
         regs: [Option<u32>; 6],
         args: &[u32],
     ) -> (u32, u32) {
+        let cpu = self.call_cpu(body, target, regs, args);
+        (cpu.gpr[0], cpu.gpr[2])
+    }
+
+    /// [`call`](Self::call) answering the whole stub's CPU.
+    fn call_cpu(
+        &mut self,
+        body: Option<&mut ::sim_objects::ObjectRecord>,
+        target: u32,
+        regs: [Option<u32>; 6],
+        args: &[u32],
+    ) -> Cpu {
         if let Some(body) = body.as_deref() {
             self.flush(body);
         }
@@ -3612,7 +3653,7 @@ impl<'a> TypedVehicle<'a> {
         if let Some(body) = body {
             self.reload(body);
         }
-        (cpu.gpr[0], cpu.gpr[2])
+        cpu
     }
 
     fn al(&mut self, body: &mut ::sim_objects::ObjectRecord, target: u32, regs: [Option<u32>; 6], args: &[u32]) -> bool {
@@ -3947,6 +3988,271 @@ impl ::sim_objects::item::ItemHost for TypedVehicle<'_> {
     }
 }
 
+impl TypedVehicle<'_> {
+    fn put_frame(&mut self, f: &::sim_objects::weapon::Frame) {
+        for (i, b) in f.0.iter().enumerate() {
+            byte(self.g, TYPED_FRAME + i as u32, *b);
+        }
+    }
+    fn get_frame(&self, f: &mut ::sim_objects::weapon::Frame) {
+        for (i, b) in f.0.iter_mut().enumerate() {
+            *b = self.g.u8(TYPED_FRAME + i as u32).unwrap();
+        }
+    }
+}
+
+impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
+    fn constants(&self) -> ::sim_objects::weapon::Constants {
+        let time = self.u32(points::GAME_TIME.base);
+        let f64_at = |at: u32| f64::from_bits(u64::from(self.u32(at)) | u64::from(self.u32(at + 4)) << 32);
+        ::sim_objects::weapon::Constants {
+            tick: self.f32(time + 4),
+            heat_scale: self.f32(0x45dbb4),
+            heat_weight: self.f32(0x43fde4),
+            spin_max: f64_at(0x45dcc0),
+            spin_min: f64_at(0x45dbe0),
+        }
+    }
+    fn definition(&self, _: guest_layout::Datum) -> ::sim_objects::weapon::Definition {
+        use ::sim_objects::weapon::{barrels::Barrel, triggers::Trigger};
+        let d = self.def();
+        let (tn, bn) = (self.u32(d + 0x2c8) as i32, self.u32(d + 0x2d0) as i32);
+        let (ta, ba) = (self.u32(d + 0x2cc), self.u32(d + 0x2d4));
+        let g = &*self.g;
+        let triggers = (0..tn.max(0) as u32)
+            .map(|i| {
+                let t = ta + 0x40 * i;
+                Trigger {
+                    input: g.u16(t + 4).unwrap() as i16,
+                    idle: g.u16(t + 6).unwrap() as i16,
+                    first: g.u16(t + 8).unwrap(),
+                    second: g.u16(t + 0xa).unwrap(),
+                    mode: g.u16(t + 0x18).unwrap() as i16,
+                    arm: g.u16(t + 0x1a).unwrap() as i16,
+                }
+            })
+            .collect();
+        let barrels = (0..bn.max(0) as u32)
+            .map(|i| {
+                let b = ba + 0xec * i;
+                let f = |o: u32| self.f32(b + o);
+                Barrel {
+                    flags: self.u32(b),
+                    heat_scale: f(0x14),
+                    overheat: f(0x18),
+                    value_up_blend: f(0x50),
+                    value_down_blend: f(0x54),
+                    spin_up: f(0xc4),
+                    spin_down: f(0xc8),
+                    timer_b: f(0xcc),
+                    timer_a: f(0xd0),
+                    heat_up: f(0xd4),
+                    heat_down: f(0xd8),
+                    value_up: f(0xdc),
+                    value_down: f(0xe0),
+                }
+            })
+            .collect();
+        ::sim_objects::weapon::Definition {
+            address: d,
+            flags_12c: self.u32(d + 0x12c),
+            heat_floor: self.f32(d + 0x150),
+            heat_limit: self.f32(d + 0x154),
+            cool: self.f32(d + 0x160),
+            cool_overheated: self.f32(d + 0x168),
+            effect: self.u32(d + 0x170),
+            value_up_start: self.u32(d + 0x248),
+            value_down_start: self.u32(d + 0x250),
+            cool_scale: self.f32(d + 0x254),
+            kind: g.u16(d + 0x292).unwrap(),
+            entries: self.u32(d + 0x2c0) as i32,
+            value_rise: self.f32(d + 0x2d8),
+            value_fall: self.f32(d + 0x2dc),
+            trigger_count: tn,
+            triggers,
+            link_38: self.u32(d + 0x38),
+            barrel_count: bn,
+            barrels,
+        }
+    }
+    fn read16(&self, address: u32) -> u16 {
+        self.g.u16(address).unwrap()
+    }
+    fn holder_of(&self, handle: u32) -> u32 {
+        let body = self.u32(self.header(handle) + 8);
+        self.u32(body + 0x13c)
+    }
+    async fn first(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u8 {
+        self.call(Some(body), 0x101690, [None; 6], &[object]).0 as u8
+    }
+    async fn charge(&mut self, body: &mut ::sim_objects::ObjectRecord, handle: u32, object: u32) -> f32 {
+        let cpu = self.call_cpu(Some(body), 0xd1490, [Some(handle), None, None, None, Some(object), None], &[]);
+        f32::from_bits(cpu.xmm[0] as u32)
+    }
+    async fn owner(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        self.call(Some(body), 0x101fb0, [Some(object), None, None, None, None, None], &[]).0
+    }
+    async fn lookup(&mut self, body: &mut ::sim_objects::ObjectRecord, handle: u32) -> u32 {
+        self.call(Some(body), 0xbadc0, [Some(handle), None, None, None, None, None], &[u32::MAX]).0
+    }
+    async fn ready(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u8 {
+        self.call(Some(body), 0x105e80, [None; 6], &[object]).0 as u8
+    }
+    async fn graph(&mut self, body: &mut ::sim_objects::ObjectRecord, datum: u32, arg: u32) -> u32 {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let definition = self.u32(tags + ((datum & 0xffff) << 4) + 8);
+        self.call(Some(body), 0x1daea0, [None, None, Some(definition), None, None, None], &[arg]).0
+    }
+    async fn animate(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x1cb710, [None; 6], &[0xbf600, object, 0, 0, 0]);
+    }
+    async fn playing(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x105740, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn stopped(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x105800, [None, Some(object), None, None, None, None], &[]);
+    }
+    async fn detached(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x10d4e0, [None, None, Some(object), None, None, None], &[]);
+    }
+    async fn flagged(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x105840, [None, Some(object), None, None, None, None], &[]);
+    }
+    async fn value_started(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x1039a0, [None, Some(object), None, None, None, None], &[u32::MAX, 0, 0]);
+    }
+    async fn overheat_owner(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        self.call(Some(body), 0x101f20, [Some(object), None, None, None, None, None], &[]).0
+    }
+    async fn overheat_notify(&mut self, body: &mut ::sim_objects::ObjectRecord, handle: u32) {
+        self.call(Some(body), 0xc86e0, [Some(handle), None, None, None, None, None], &[0]);
+    }
+    async fn overheat_state(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, state: u32) {
+        self.call(Some(body), 0x105fa0, [None, None, None, Some(object), None, None], &[state]);
+    }
+    async fn overheat_ticks(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        self.call(Some(body), 0x1685a6, [None, Some(object), None, None, None, None], &[0x0800_0071, 1]).0
+    }
+    async fn effect_new(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        self.call(Some(body), 0x103a60, [Some(object), None, None, None, None, None], &[]).0
+    }
+    async fn effect_stop(&mut self, body: &mut ::sim_objects::ObjectRecord, effect: u32) {
+        self.call(Some(body), 0x177610, [Some(effect), None, None, None, None, None], &[]);
+    }
+    async fn effect_end(&mut self, body: &mut ::sim_objects::ObjectRecord, effect: u32) {
+        self.call(Some(body), 0x177260, [None, None, None, None, None, Some(effect)], &[1]);
+    }
+    async fn entry(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, index: u32) -> u8 {
+        self.call(Some(body), 0xfdd50, [None; 6], &[object, index]).0 as u8
+    }
+    async fn start(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) -> bool {
+        self.al(body, 0x102540, [None; 6], &[object, barrel, 0])
+    }
+    async fn stop(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u16) {
+        self.call(Some(body), 0x102f70, [Some(object), Some(u32::from(barrel)), None, None, None, None], &[]);
+    }
+    async fn can_fire(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) -> bool {
+        self.al(body, 0x103a90, [Some(object), None, None, None, None, None], &[trigger])
+    }
+    async fn fire(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103ce0, [None, Some(object), None, None, None, None], &[trigger]);
+    }
+    async fn owner_fire(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103b10, [Some(object), None, None, None, None, None], &[trigger]);
+    }
+    async fn owner_spare(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103bd0, [Some(object), None, None, None, None, None], &[trigger]);
+    }
+    async fn owner_set(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103c40, [Some(object), None, None, None, None, None], &[trigger]);
+    }
+    async fn c103b70(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103b70, [Some(object), None, None, None, None, None], &[trigger]);
+    }
+    async fn owner_test(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        frame: &mut ::sim_objects::weapon::Frame,
+        object: u32,
+        word: usize,
+        byte: usize,
+    ) -> bool {
+        self.put_frame(frame);
+        let args = [TYPED_FRAME + word as u32, TYPED_FRAME + byte as u32];
+        let ok = self.al(body, 0x106280, [Some(object), None, None, None, None, None], &args);
+        self.get_frame(frame);
+        ok
+    }
+    async fn owner_link(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        frame: &mut ::sim_objects::weapon::Frame,
+        handle: u32,
+    ) -> bool {
+        self.put_frame(frame);
+        let args = [TYPED_FRAME + 0x40, TYPED_FRAME + 0x1b];
+        let ok = self.al(body, 0x1061c0, [Some(handle), None, None, None, None, None], &args);
+        self.get_frame(frame);
+        ok
+    }
+    async fn inputs(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        frame: &mut ::sim_objects::weapon::Frame,
+        object: u32,
+    ) {
+        self.put_frame(frame);
+        let args = [TYPED_FRAME + 0x18, TYPED_FRAME + 0x19, TYPED_FRAME + 0x1a];
+        self.call(Some(body), 0x1027b0, [None, Some(object), None, None, None, None], &args);
+        self.get_frame(frame);
+    }
+    async fn c102d60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x102d60, [Some(object), Some(trigger), None, None, None, None], &[]);
+    }
+    async fn c102e10(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x102e10, [Some(object), None, Some(trigger), None, None, None], &[]);
+    }
+    async fn c102f10(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x102f10, [Some(object), None, Some(trigger), None, None, None], &[]);
+    }
+    async fn c1023d0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u8 {
+        self.call(Some(body), 0x1023d0, [None; 6], &[object]).0 as u8
+    }
+    async fn c102100(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        frame: &mut ::sim_objects::weapon::Frame,
+        object: u32,
+        barrel: u32,
+    ) -> bool {
+        self.put_frame(frame);
+        let args = [object, TYPED_FRAME + 0x14, TYPED_FRAME + 0x17];
+        let ok = self.al(body, 0x102100, [Some(barrel), None, None, None, None, None], &args);
+        self.get_frame(frame);
+        ok
+    }
+    async fn c102fb0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+        self.call(Some(body), 0x102fb0, [None; 6], &[object, barrel]);
+    }
+    async fn c103f60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+        self.call(Some(body), 0x103f60, [None; 6], &[object, barrel]);
+    }
+    async fn c103dd0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+        self.call(Some(body), 0x103dd0, [Some(object), None, None, None, None, None], &[barrel]);
+    }
+    async fn c103e60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+        self.call(Some(body), 0x103e60, [Some(object), None, None, None, None, None], &[barrel]);
+    }
+    async fn overheat_effect(&mut self, body: &mut ::sim_objects::ObjectRecord, owner: u32, args: [u32; 3]) {
+        self.call(Some(body), 0xba7f0, [None; 6], &[owner, args[0], args[1], args[2]]);
+    }
+    async fn heat_byte(&mut self, body: &mut ::sim_objects::ObjectRecord, _: f32, _: f32) -> u8 {
+        // The stub answers `_ftol2`, so the x87 arithmetic is not compared
+        // here: the bridge's own unit test pins it.
+        self.call(Some(body), 0x322b0c, [None; 6], &[]).0 as u8
+    }
+}
+
 impl ::sim_objects::vehicle_pose::PoseHost for TypedVehicle<'_> {
     fn pose_constants(&self) -> ::sim_objects::vehicle_pose::Constants {
         ::sim_objects::vehicle_pose::Constants {
@@ -4138,6 +4444,55 @@ fn item_update_typed() {
         host.n = 0;
         let mut body = host.record(object);
         let eax = block_on(item::update(&mut host, &mut body, object));
+        host.flush(&body);
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
+        assert_eq!(eax, reference.end.gpr[0], "case {case}: eax");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "case {case}: the state at the end");
+    }
+    ITEM_HOLDERS.with(|x| x.set(false));
+}
+
+/// Slice K5: the typed weapon update (`sim_objects::weapon::update`)
+/// against the lifted `fdfb0`, over the weapon dressing's sixteen cases
+/// ([`dress_weapon`] over the generic dressing). The lifted run has an empty
+/// table: every callee is a stubbed callout, the out bytes and words of
+/// the pointer callees written by [`callout_writes`], the owner and holder
+/// lookups answering none in some calls. The typed run answers each of its
+/// host's calls with the same stub. Equal: the callee targets in order,
+/// `eax` and the state at the end (all memory but the dead stack), into
+/// which [`pose_fold`] folds what the weapon's callees are handed. The x87
+/// of the heat byte is not compared: the stub answers `_ftol2`.
+#[test]
+fn weapon_update_typed() {
+    use ::sim_objects::weapon;
+    let Some((image, ram)) = image() else { return };
+    let empty = Table::new(std::iter::empty()).expect("an empty table");
+    let mut code = image.original();
+    code.prime(points::WEAPON_UPDATE.base);
+    FLOATS.with(|x| x.set(false));
+    ITEM_HOLDERS.with(|x| x.set(true));
+    let root = points::WEAPON_UPDATE.base;
+    let mut h = Harness { code: &mut code, table: &empty, root, case: 0 };
+    for case in 0..16 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, root, case);
+            dress(&mut g, case);
+            dress_weapon(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> = reference.callouts.iter().map(|c| c.target).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let object = object(case);
+        let mut host = TypedVehicle::new(&mut g, case);
+        host.n = 0;
+        let mut body = host.record(object);
+        let eax = block_on(weapon::update(&mut host, &mut body, object));
         host.flush(&body);
         let targets = std::mem::take(&mut host.targets);
         assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
@@ -5525,7 +5880,6 @@ fn walk_table_types() {
         unit_state_transcripts_in(&points::UNIT_UPDATE, 8, without_aim, mxcsr);
         unit_rest_transcripts_in(&points::UNIT_UPDATE, 16, table, mxcsr);
         unit_rest_transcripts_in(&points::UNIT_ANIMATION_STATE, 16, table, mxcsr);
-        dressed_with_in(&points::WEAPON_UPDATE, 16, dress_weapon, table, mxcsr);
         biped_transcripts_in(&points::BIPED_UPDATE, 24, table, mxcsr);
         biped_post_transcripts_in(&points::BIPED_POST_UPDATE, 42, table, mxcsr);
         BIPED.with(|b| b.set(true));
@@ -5699,6 +6053,26 @@ fn callout_writes(g: &mut Guest, sp: u32, target: u32, n: usize, case: u32) {
         0xa99f0 => {
             let record = g.u32(sp + 4).unwrap();
             word(g, record, case % 2);
+        }
+        // The weapon update's out bytes and words (slice 9): the owner
+        // test and the link answer a word and a byte, the inputs three
+        // bytes, the barrel's check two.
+        0x1027b0 => {
+            for i in 0..3u32 {
+                let at = g.u32(sp + 4 + 4 * i).unwrap();
+                byte(g, at, u8::from((n as u32 + case + i) % 2 == 0));
+            }
+        }
+        0x106280 | 0x1061c0 => {
+            let (w, b) = (g.u32(sp + 4).unwrap(), g.u32(sp + 8).unwrap());
+            let turn = n as u32 + case;
+            word(g, w, if turn % 3 == 0 { handle(3) } else if turn % 3 == 1 { u32::MAX } else { 0x0044_0001 });
+            byte(g, b, (turn % 4) as u8);
+        }
+        0x102100 => {
+            let (a, b) = (g.u32(sp + 8).unwrap(), g.u32(sp + 12).unwrap());
+            byte(g, a, ((n as u32 + case) % 2) as u8);
+            byte(g, b, u8::from((n as u32 + case) % 3 == 0));
         }
         _ => {}
     }

@@ -71,7 +71,8 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let projectile = crate::sim_projectile::REPLACED.iter().map(|p| (p.base, crate::sim_projectile::LABEL));
     let vehicle = crate::sim_vehicle::REPLACED.iter().map(|p| (p.base, crate::sim_vehicle::LABEL));
     let item = crate::sim_item::REPLACED.iter().map(|p| (p.base, crate::sim_item::LABEL));
-    lights.chain(projectile).chain(vehicle).chain(item).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let weapon = crate::sim_weapon::REPLACED.iter().map(|p| (p.base, crate::sim_weapon::LABEL));
+    lights.chain(projectile).chain(vehicle).chain(item).chain(weapon).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -106,6 +107,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_projectile::install(b);
     crate::sim_vehicle::install(b);
     crate::sim_item::install(b);
+    crate::sim_weapon::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -593,6 +595,7 @@ mod tests {
             .chain(&crate::sim_projectile::REPLACED)
             .chain(&crate::sim_vehicle::REPLACED)
             .chain(&crate::sim_item::REPLACED)
+            .chain(&crate::sim_weapon::REPLACED)
         {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);

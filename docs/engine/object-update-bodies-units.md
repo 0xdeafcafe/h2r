@@ -89,25 +89,25 @@ drivers use the guest frame across all nine return sites.
 ## Slice 9 body
 
 **C** for its control flow and accesses: read at `fdfb0` with
-`h2 disasm` (`fdfb0..ff576`, 77 calls, five jump tables), and compared with the lifted original by
-`tests/sim_objects_differential.rs` (root `WEAPON_UPDATE` over the
-slice 11 dressing plus a weapon definition, two triggers and two
-barrels in every state the tables reach; and inside the type
-dispatcher and the walks), which compare the float state at every
-callout like every root. Field names are ours and **L**.
+`h2 disasm` (`fdfb0..ff576`, 77 calls, five jump tables). Typed Rust
+since slice K5: `sim_objects::weapon::update` over `WeaponHost`,
+installed as a typed entry by `sim_bridge::sim_weapon`.
+`weapon_update_typed` in `tests/sim_objects_differential.rs` runs it
+against the lifted original over the weapon dressing (two triggers and
+two barrels in every state the tables reach). Field names are ours and
+**L**.
 
-**One body, three files** (`engine::sim_objects::weapon`). A body is
-one row in `BODIES`; its arms are split by state group and the
-dispatcher in `weapon/mod.rs` picks the file by retail address:
-`state.rs` (`fdfb0..fe5ff`: the frame, the owner, the animation block,
-the timers, the charge toward body `+190`, the heat at `+180..+188`,
-the effect at `+244`, the definition's `+2c0` entries), `triggers.rs`
-(`fe5ff..fefee`: the trigger loop, states 0 to 7 through `ff57c`,
-`ff59c`, `ff5b4`, `ff5c4`) and `barrels.rs` (`fefee..ff576`: the barrel
-loop through `ff5d4`, heat, spin and the return). Each file's header
-records its fields; `weapon/mod.rs` records the frame and the registers
-kept across calls. The jump tables are read as retail-address arrays
-(their targets, not their bytes).
+**One kernel, three files** (`sim-objects/src/weapon/`). `update` runs
+three state groups in retail's order: `state.rs` (`fdfb0..fe5ff`: the
+owner, the animation block, the timers, the charge toward body `+190`,
+the heat at `+180..+188`, the effect at `+244`, the definition's `+2c0`
+entries), `triggers.rs` (`fe5ff..fefee`: the trigger loop, states 0 to 7;
+the jump tables are `match`es) and `barrels.rs` (`fefee..ff576`: the
+barrel loop, heat, spin and the return). Each file's header records its
+fields and callees. The body is a working copy the host writes out before
+each callout and reads back after; the retail frame's flag bytes and
+out words are a `Frame` at retail's offsets, which the host copies to the
+scratch around the callouts that take a pointer into it.
 
 **Frame.** `sub esp, 38`, then `ebx`, `ebp`, `esi`, `edi`. With `S` the
 `esp` after the pushes: `[S+13]` the result, `[S+24]` the header offset,
@@ -140,7 +140,8 @@ and `103b70` (4; `eax`), `102d60` (0; `eax`, `ecx`), `102e10` and
 `102f10` (0; `eax`, `edx`), `1061c0` (8; `eax`); in the barrel loop
 `1023d0` (4), `103e60` (4; `eax`), `102100` (`c`; `eax`), `102fb0` (8),
 `103f60` (8), `103dd0` (4; `eax`), `ba7f0` (`10`) and `322b0c` (0;
-`st(0)`, answers in `edx:eax`). None is a body yet.
+`st(0)`, answers in `edx:eax`). Each is a `WeaponHost` method; none is
+a body.
 
 ### Not verified for slice 9
 
