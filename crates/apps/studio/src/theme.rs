@@ -834,6 +834,65 @@ pub mod icon {
     pub const KNIFE: &str = "\u{e4a0}";
     pub const ZAP: &str = "\u{e1b4}";
     pub const MAXIMIZE: &str = "\u{e112}";
+
+    /// The glyph of a tag group's family, for the Content tree and tab
+    /// strips (docs/editor/studio-redesign.md, "The browser"). Every glyph
+    /// is in the bundled Lucide subset; a group with no family gets FILE.
+    pub fn for_group(group: map::FourCC) -> &'static str {
+        match &group.0 {
+            b"weap" => SWORDS,
+            b"vehi" | b"vehc" => CAR,
+            b"bipd" | b"char" | b"crea" => USERS,
+            b"scen" | b"ssce" | b"sky " | b"fog " | b"fpch" | b"weat" | b"DECR" => MOUNTAIN,
+            b"bloc" | b"itmc" | b"garb" => BOX,
+            b"mach" | b"ctrl" | b"devi" => COG,
+            b"eqip" | b"item" => SHIELD,
+            b"proj" => CROSSHAIR,
+            b"effe" | b"prt3" | b"PRTM" | b"cont" | b"MGS2" | b"deca" | b"jpt!" | b"ligh"
+            | b"lens" | b"egor" | b"<fx>" => ZAP,
+            b"snd!" | b"lsnd" | b"snde" | b"snmx" | b"sncl" | b"sfx+" | b"spk!" | b"ugh!" => SOUND,
+            b"bitm" | b"colo" => EYE,
+            b"shad" | b"stem" | b"spas" | b"vrtx" | b"pixl" | b"skin" => LAYERS,
+            b"mode" | b"hlmt" => PACKAGE,
+            b"coll" | b"phmo" | b"phys" | b"pmov" | b"pphy" | b"clwd" | b"bsdt" | b"foot" => FOCUS,
+            b"jmad" | b"ant!" | b"trak" => MOVE,
+            b"scnr" | b"sbsp" | b"ltmp" | b"gldf" | b"matg" | b"mulg" => MAP,
+            b"wgit" | b"wgtz" | b"wigl" | b"hudg" | b"nhdt" | b"goof" | b"sily" | b"styl"
+            | b"tdtl" => SLIDERS,
+            b"adlg" | b"mdlg" | b"udlg" => FLAG,
+            b"unic" | b"hmt " => FILE,
+            _ => FILE,
+        }
+    }
+}
+
+// ---- Origin badges (V3) ----
+
+/// A tag's origin badge: none is the retail disc.
+pub const BADGE_DISC: [f32; 4] = rgb(140, 145, 155);
+/// Edited by the project.
+pub const BADGE_PROJECT: [f32; 4] = rgb(56, 132, 230);
+/// Added by a package.
+pub const BADGE_PACKAGE: [f32; 4] = rgb(176, 130, 230);
+
+/// A small dim pill at the right edge of the row just drawn, centred on
+/// it. The row is the last item, a selectable spanning the width. Returns
+/// the pill's width so a caller can keep its own text clear of it.
+pub fn badge_right(ui: &Ui, text: &str, colour: [f32; 4]) -> f32 {
+    let [w, h] = ui.calc_text_size(text);
+    let [x0, y0] = ui.item_rect_min();
+    let [x1, y1] = ui.item_rect_max();
+    let size = [w + 12.0, h + 2.0];
+    let right = x1 - 6.0;
+    let top = y0 + ((y1 - y0) - size[1]) * 0.5;
+    let dl = ui.get_window_draw_list();
+    dl.add_rect([right - size[0], top], [right, top + size[1]], pill_fill(colour, 0.16))
+        .rounding(size[1] * 0.5)
+        .filled(true)
+        .build();
+    dl.add_text([right - size[0] + 6.0, top + 1.0], faded(colour, 0.85), text);
+    let _ = x0;
+    size[0]
 }
 
 /// The outliner icon of a placement block.
@@ -970,5 +1029,71 @@ mod terminal_glyph_tests {
         for pair in TERMINAL_SYMBOLS.windows(2) {
             assert!(pair[0].1 < pair[1].0);
         }
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+    use tags::registry::Registry;
+
+    fn u16_at(b: &[u8], at: usize) -> usize {
+        usize::from(u16::from_be_bytes([b[at], b[at + 1]]))
+    }
+
+    fn u32_at(b: &[u8], at: usize) -> usize {
+        u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]) as usize
+    }
+
+    /// The codepoints the Lucide subset maps, read from its format 4 cmap.
+    fn lucide_codepoints() -> BTreeSet<u32> {
+        let b = LUCIDE;
+        let tables = u16_at(b, 4);
+        let cmap = (0..tables)
+            .map(|i| 12 + i * 16)
+            .find(|&r| &b[r..r + 4] == b"cmap")
+            .map(|r| u32_at(b, r + 8))
+            .expect("the font has a cmap");
+        let subtables = u16_at(b, cmap + 2);
+        let sub = (0..subtables)
+            .map(|i| cmap + u32_at(b, cmap + 4 + i * 8 + 4))
+            .find(|&o| u16_at(b, o) == 4)
+            .expect("a format 4 subtable");
+        let segs = u16_at(b, sub + 6) / 2;
+        let end = sub + 14;
+        let start = end + segs * 2 + 2;
+        let delta = start + segs * 2;
+        let range = delta + segs * 2;
+        let mut out = BTreeSet::new();
+        for i in 0..segs {
+            let (lo, hi) = (u16_at(b, start + i * 2), u16_at(b, end + i * 2));
+            if lo == 0xFFFF {
+                continue;
+            }
+            for c in lo..=hi {
+                let present = u16_at(b, range + i * 2) != 0
+                    || (c + u16_at(b, delta + i * 2)) & 0xFFFF != 0;
+                if present {
+                    out.insert(c as u32);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_groups_glyph_is_in_the_loaded_font() {
+        let loaded = lucide_codepoints();
+        assert!(loaded.contains(&0xE0C0), "the cmap reader finds FILE");
+        let registry = Registry::builtin();
+        for g in registry.groups.keys().copied().chain([map::FourCC(*b"zzzz")]) {
+            let glyph = icon::for_group(g);
+            let mut chars = glyph.chars();
+            let c = chars.next().expect("a glyph") as u32;
+            assert!(chars.next().is_none(), "{g}: one character");
+            assert!(loaded.contains(&c), "{g}: U+{c:04X} is not in the Lucide subset");
+        }
+        assert_eq!(icon::for_group(map::FourCC(*b"weap")), icon::SWORDS);
     }
 }
