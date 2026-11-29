@@ -7,7 +7,7 @@
 # only while the list has a row past that end.
 name: 'ui\list_skins\ours\page_list'
 from: 'ui\list_skins\setting_lists\setting_lists'
-index: 34
+index: 23
 arrows:
   up: [525, -2]
   down: [525, -210]

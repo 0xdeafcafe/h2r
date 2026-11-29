@@ -144,8 +144,8 @@ impl EliteRows {
                 return Err(format!("{key} in {label} is truncated"));
             };
             // `parent`, the tag reference at +4 (char.txt): the tree keys a
-            // reference by its field's offset.
-            let parent_at = def.field("parent").expect("character parent").offset;
+            // reference by its datum word, 4 bytes into the field.
+            let parent_at = def.field("parent").expect("character parent").offset + 4;
             let parent = root.fields.iter().find_map(|(offset, value)| match value {
                 Value::Ref(parent) if *offset == parent_at => Some(parent.clone()),
                 _ => None,

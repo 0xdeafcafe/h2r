@@ -289,7 +289,7 @@ pub const MENU_CORNER: PictureSpec = PictureSpec {
 /// skin 2) with the scroll arrows at the right of the first and last of
 /// [`PAGE_ROWS`] rows, so they sit on the list (`content/ui/skins/page-list.yaml`;
 /// its index is the main menu map's skin count, which the build checks).
-pub const PAGE_SKIN: i16 = 34;
+pub const PAGE_SKIN: i16 = 23;
 /// Rows a page lays out before it scrolls: from the Controls list's anchor
 /// down, one 26-unit item each, with the description under the last
 /// (the Controls tag's six left the page's lower half empty). Voice's nine
