@@ -1,0 +1,304 @@
+//! `sim-net`'s kernels against the lifted bodies they replace
+//! (docs/live/netcode-options.md, "Proof"). A pure kernel takes values and
+//! returns one, so the lifted side runs on the IR interpreter over the
+//! image's RAM with the case's memory written in, and its `xmm0`, `eax`
+//! and the bytes it wrote are read back. A callee the case does not want
+//! run is a [`Stub`]: a closure that answers it. Needs the base XBE
+//! (`H2_XBE`); each test passes without it.
+
+use ir::interp::{Cpu, FlatMemory, Memory};
+use lifted::code::{Code, step};
+use lifted::image::Image;
+use runtime::exec::HARNESS_EXIT;
+use sim_net::NetTuning;
+use sim_net::priority::{Sending, priority};
+use sim_net::rate::{StreamRates, packet_rate, rate_bits};
+use sim_net::relevance::{Place, Target, ViewerPlayer, relevance};
+use sim_net::retail_block::RETAIL_BLOCK;
+
+const STACK: u32 = 0x0070_0800;
+const STEPS: u32 = 2_000_000;
+
+type Stub<'a> = (u32, &'a mut dyn FnMut(&mut Cpu, &mut FlatMemory));
+
+fn word(ram: &mut FlatMemory, at: u32) -> u32 {
+    let mut b = [0; 4];
+    ram.read(at, &mut b).unwrap_or_else(|e| panic!("net_diff: read {at:#x}: {e:?}"));
+    u32::from_le_bytes(b)
+}
+
+fn put(ram: &mut FlatMemory, at: u32, bytes: &[u8]) {
+    assert!(ram.load(at, bytes), "net_diff: {at:#x} is outside the image's RAM");
+}
+
+fn put_u32(ram: &mut FlatMemory, at: u32, v: u32) {
+    put(ram, at, &v.to_le_bytes());
+}
+
+/// Runs the lifted `point` with `regs` (esp is set), `stack` as its
+/// arguments, and `stubs` answering their targets; returns the CPU and RAM
+/// at its return.
+fn run(point: u32, regs: [u32; 8], stack: &[u32], ram: &mut FlatMemory, stubs: &mut [Stub<'_>]) -> Cpu {
+    let image = Image::get().expect("the caller checked for the image");
+    let mut code = image.original();
+    code.prime(point);
+    put_u32(ram, STACK, HARNESS_EXIT);
+    for (i, a) in stack.iter().enumerate() {
+        put_u32(ram, STACK + 4 + 4 * i as u32, *a);
+    }
+    let mut cpu = Cpu { eip: point, ..Cpu::default() };
+    cpu.x87.control = 0x027f;
+    cpu.gpr = regs;
+    cpu.gpr[4] = STACK;
+    let mut steps = 0;
+    while cpu.eip != HARNESS_EXIT {
+        steps += 1;
+        assert!(steps < STEPS, "net_diff: {point:#x} ran past {STEPS} steps at {:#x}", cpu.eip);
+        if let Some((_, answer)) = stubs.iter_mut().find(|(at, _)| *at == cpu.eip) {
+            answer(&mut cpu, ram);
+            continue;
+        }
+        step(&mut code, &mut cpu, ram).unwrap_or_else(|e| panic!("net_diff: {point:#x}: {e}"));
+    }
+    cpu
+}
+
+/// Return from a stubbed call: pop the return address and `pop` bytes.
+fn ret(cpu: &mut Cpu, ram: &mut FlatMemory, pop: u32) {
+    let esp = cpu.gpr[4];
+    cpu.eip = word(ram, esp);
+    cpu.gpr[4] = esp + 4 + pop;
+}
+
+fn xmm0(cpu: &Cpu) -> f32 {
+    f32::from_bits(cpu.xmm[0] as u32)
+}
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 16) as u32
+    }
+
+    fn float(&mut self, span: f32) -> f32 {
+        (self.next() % 20_001) as f32 / 10_000.0 * span - span
+    }
+}
+
+#[test]
+fn net_tuning_retail_is_what_the_lifted_defaults_write() {
+    let Some(image) = Image::get() else { return };
+    let mut ram = image.ram.clone();
+    run(0x678d0, [0; 8], &[], &mut ram, &mut []);
+    for &(at, width, bits) in RETAIL_BLOCK {
+        assert_eq!(width, 4);
+        assert_eq!(word(&mut ram, at), bits, "the network configuration word at {at:#x}");
+    }
+}
+
+#[test]
+fn the_packet_rate_and_its_bits_match_the_lifted_ones() {
+    let Some(image) = Image::get() else { return };
+    const STREAM: u32 = 0x0060_0000;
+    const CONFIG: u32 = 0x0060_0100;
+    const LADDER: [f32; 7] = [1.0, 2.0 / 3.0, 0.5, 1.0 / 3.0, 0.25, 0.2, 0.1];
+    let tuning = NetTuning::RETAIL.rate;
+    let mut rng = Rng(0x51ed_270b_1b2c_3d4e);
+    for case in 0..400 {
+        let count = 1 + rng.next() as usize % LADDER.len();
+        let ladder = &LADDER[..count];
+        let payload = [32 + (rng.next() % 96) as i32, 64 + (rng.next() % 128) as i32];
+        let video: i16 = [0, 50, 60][rng.next() as usize % 3];
+        let bps = (rng.next() % 600_000) as i32;
+        let (large, capped) = (rng.next() & 1 != 0, rng.next() & 1 != 0);
+        let mut ram = image.ram.clone();
+        put_u32(&mut ram, STREAM + 0x10, CONFIG);
+        put_u32(&mut ram, CONFIG + 0x9c, count as u32);
+        for (i, s) in ladder.iter().enumerate() {
+            put_u32(&mut ram, CONFIG + 0xa0 + 4 * i as u32, s.to_bits());
+        }
+        put_u32(&mut ram, CONFIG + 0x108, payload[0] as u32);
+        put_u32(&mut ram, CONFIG + 0x10c, payload[1] as u32);
+        put(&mut ram, 0x485ac0, &video.to_le_bytes());
+        let s = StreamRates { ladder, payload };
+        let mut regs = [0; 8];
+        regs[1] = STREAM;
+        let cpu = run(0x78090, regs, &[bps as u32, u32::from(large), u32::from(capped)], &mut ram, &mut []);
+        let want = packet_rate(&tuning, &s, video, bps, large, capped);
+        assert_eq!(xmm0(&cpu).to_bits(), want.to_bits(), "case {case}: rate");
+        let rate = want;
+        let mut regs = [0; 8];
+        regs[0] = STREAM;
+        regs[1] = u32::from(large);
+        let cpu = run(0x78150, regs, &[rate.to_bits()], &mut ram, &mut []);
+        assert_eq!(cpu.gpr[0] as i32, rate_bits(&tuning, &s, large, rate), "case {case}: bits");
+    }
+}
+
+// The memory 0xaa4d0 and 0xabac0 read, laid out for one case.
+const ENTITY_GLOBALS: u32 = 0x0060_1000; // [0x4cf77c]
+const ENTITY_DATA: u32 = 0x0060_1100;
+const TYPES: u32 = 0x0060_8000; // [0x4cf784]
+const VTABLE: u32 = 0x0060_8100;
+const OBJECT_GLOBALS: u32 = 0x0060_8200; // [0x4e0300]
+const OBJECT_ROWS: u32 = 0x0060_8300;
+const OBJECT_BODY: u32 = 0x0060_8800;
+const VIEWER: u32 = 0x0060_9000;
+const ROW: u32 = 0x0060_9800;
+const OUT: u32 = 0x0060_9900;
+const HAS_PLACE: u32 = 0x0070_1000;
+const POSITION: u32 = 0x000b_9dd0;
+const ENTITY: u32 = 0xe001_0005;
+const OBJECT: u32 = 0xf002_0003;
+
+struct Scene {
+    kind: u16,
+    has_place: bool,
+    object: u32,
+    object_type: u8,
+    position: [f32; 3],
+    driver: u32,
+    viewer: Vec<ViewerPlayer>,
+}
+
+impl Scene {
+    fn random(rng: &mut Rng) -> Self {
+        let players = rng.next() as usize % 4;
+        let viewer = (0..players)
+            .map(|i| {
+                let f = [rng.float(1.0), rng.float(1.0), rng.float(1.0)];
+                let len = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt().max(1e-3);
+                ViewerPlayer {
+                    unit: if rng.next() % 10 == 0 { ENTITY } else { 0x1000 + i as u32 },
+                    position: [rng.float(120.0), rng.float(120.0), rng.float(20.0)],
+                    forward: [f[0] / len, f[1] / len, f[2] / len],
+                    zoom: [0, 1, 2, 0xff][rng.next() as usize % 4],
+                }
+            })
+            .collect();
+        Scene {
+            kind: (rng.next() % 17) as u16,
+            has_place: rng.next() % 8 != 0,
+            object: if rng.next() % 10 == 0 { u32::MAX } else { OBJECT },
+            object_type: (rng.next() % 4) as u8,
+            position: [rng.float(120.0), rng.float(120.0), rng.float(20.0)],
+            driver: if rng.next() & 1 != 0 { u32::MAX } else { 7 },
+            viewer,
+        }
+    }
+
+    fn target(&self) -> Target {
+        let place = (self.has_place && self.object != u32::MAX)
+            .then_some(Place { position: self.position, aimable: self.object_type < 2 });
+        Target { handle: ENTITY, place }
+    }
+
+    fn write(&self, ram: &mut FlatMemory) -> u32 {
+        put_u32(ram, 0x4cf77c, ENTITY_GLOBALS);
+        put_u32(ram, ENTITY_GLOBALS + 4, ENTITY_DATA);
+        let record = ENTITY_DATA + 0x2098 + 0x14 + (ENTITY & 0x3ff) * 32;
+        put_u32(ram, record, ENTITY);
+        put(ram, record + 4, &self.kind.to_le_bytes());
+        put_u32(ram, record + 8, self.object);
+        put_u32(ram, 0x4cf784, TYPES);
+        put_u32(ram, TYPES + 4 + 4 * u32::from(self.kind), VTABLE);
+        put_u32(ram, VTABLE + 0x1c, HAS_PLACE);
+        put_u32(ram, 0x4e0300, OBJECT_GLOBALS);
+        put_u32(ram, OBJECT_GLOBALS + 0x44, OBJECT_ROWS);
+        let row = OBJECT_ROWS + (OBJECT & 0xffff) * 12;
+        put(ram, row + 3, &[self.object_type]);
+        put_u32(ram, row + 8, OBJECT_BODY);
+        put_u32(ram, OBJECT_BODY + 0x248, self.driver);
+        put_u32(ram, VIEWER + 0xc, self.viewer.len() as u32);
+        for (i, p) in self.viewer.iter().enumerate() {
+            let at = VIEWER + 0x14 + 0x24 * i as u32;
+            put_u32(ram, at, p.unit);
+            for k in 0..3 {
+                put_u32(ram, at + 4 + 4 * k, p.position[k as usize].to_bits());
+                put_u32(ram, at + 0x10 + 4 * k, p.forward[k as usize].to_bits());
+            }
+            put(ram, at + 0x1c, &[p.zoom]);
+        }
+        record
+    }
+
+    fn stubs<R>(&self, f: impl FnOnce(&mut [Stub<'_>]) -> R) -> R {
+        let has = self.has_place;
+        let at = self.position;
+        let mut has_place = move |cpu: &mut Cpu, ram: &mut FlatMemory| {
+            cpu.gpr[0] = u32::from(has);
+            ret(cpu, ram, 4);
+        };
+        let mut position = move |cpu: &mut Cpu, ram: &mut FlatMemory| {
+            let out = cpu.gpr[6];
+            for (k, v) in at.iter().enumerate() {
+                put_u32(ram, out + 4 * k as u32, v.to_bits());
+            }
+            ret(cpu, ram, 0);
+        };
+        f(&mut [(HAS_PLACE, &mut has_place), (POSITION, &mut position)])
+    }
+}
+
+#[test]
+fn relevance_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let t = NetTuning::RETAIL;
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    for case in 0..600 {
+        let scene = Scene::random(&mut rng);
+        let range = [100.0, 50.0, 0.0, -1.0][rng.next() as usize % 4];
+        let mut ram = image.ram.clone();
+        let record = scene.write(&mut ram);
+        put(&mut ram, OUT, &[0xcc]);
+        let stack = [1, record, f32::to_bits(range), VIEWER, OUT];
+        let cpu = scene.stubs(|stubs| run(0xaa4d0, [0; 8], &stack, &mut ram, stubs));
+        let want = relevance(&t, &[scene.target()], range, &scene.viewer);
+        assert_eq!(xmm0(&cpu).to_bits(), want.value.to_bits(), "case {case}: relevance");
+        let mut own = [0];
+        ram.read(OUT, &mut own).unwrap();
+        assert_eq!(own[0], u8::from(want.own), "case {case}: own");
+    }
+}
+
+#[test]
+fn priority_and_period_match_the_lifted_ones() {
+    let Some(image) = Image::get() else { return };
+    let t = NetTuning::RETAIL;
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    for case in 0..600 {
+        let scene = Scene::random(&mut rng);
+        let flags = rng.next() & 3;
+        let now = (rng.next() % 5000) as i32;
+        let last_sent = now - (rng.next() % 2000) as i32;
+        let mut ram = image.ram.clone();
+        let record = scene.write(&mut ram);
+        put_u32(&mut ram, ROW, flags);
+        put_u32(&mut ram, ROW + 4, last_sent as u32);
+        put_u32(&mut ram, ROW + 8, VIEWER);
+        put(&mut ram, 0x510548, &[1]);
+        put_u32(&mut ram, 0x51054c, now as u32);
+        put_u32(&mut ram, OUT, 0xdead_beef);
+        put_u32(&mut ram, OUT + 4, 0xdead_beef);
+        let mut regs = [0; 8];
+        regs[0] = OUT;
+        let stack = [record, ROW, OUT + 4];
+        let cpu = scene.stubs(|stubs| run(0xabac0, regs, &stack, &mut ram, stubs));
+        let s = Sending {
+            kind: scene.kind,
+            target: scene.target(),
+            flags,
+            last_sent,
+            viewer: &scene.viewer,
+            driven: scene.driver != u32::MAX && scene.object != u32::MAX,
+        };
+        let want = priority(&t, &s, now);
+        assert_eq!(xmm0(&cpu).to_bits(), want.value.to_bits(), "case {case}: priority");
+        assert_eq!(word(&mut ram, OUT), want.relevance.to_bits(), "case {case}: relevance");
+        assert_eq!(word(&mut ram, OUT + 4) as i32, want.period, "case {case}: period");
+    }
+}

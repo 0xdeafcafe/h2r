@@ -58,6 +58,8 @@ pub mod world;
 mod untyped;
 #[cfg(test)]
 mod lifted_diff;
+#[cfg(test)]
+mod net_diff;
 
 /// Guest-call lists declared by the simulation features.
 pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[
