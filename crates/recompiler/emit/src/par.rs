@@ -9,7 +9,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// functions, large enough that the cursor isn't contended.
 const CHUNK: usize = 16;
 
+/// One on wasm32, which has no threads to spawn (the wasm tier's lift in
+/// the browser, crates/recompiler/wasmgen).
 fn workers(items: usize) -> usize {
+    if cfg!(target_arch = "wasm32") {
+        return 1;
+    }
     std::thread::available_parallelism().map_or(4, |n| n.get()).min(items.div_ceil(CHUNK)).max(1)
 }
 

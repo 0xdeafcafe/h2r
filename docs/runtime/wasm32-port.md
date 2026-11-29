@@ -71,9 +71,11 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `play-web` | wgpu 30 with default features: on wasm32 that is the `webgpu` backend over web-sys; wasm-bindgen for the exports | none by design: the device is made with `.await`, pipelines are made inline, no pipeline cache, no thread, the page's animation frame drives `Viewer::frame`, sizes come from the page | in CI's wasm32 check; see [web-scene.md](web-scene.md) |
 | `scene-extract` | `engine` (guest offsets; `runtime` only with `runtime-glue`), `hud-kit-core` | reads guest memory | builds once its sources are guest-free ([lifted-to-rust-map.md](../engine/lifted-to-rust-map.md), slice R) |
 
-Out of scope for the web build: `runtime`, `kernel`, `hostfault`, `vfs`,
-`snapshot`, `emit`, the lifter and every crate that holds guest memory. The
-browser never runs lifted code.
+The lift pipeline builds for wasm32 so the page can lift the visitor's XBE
+([wasm-tier.md](../lifter/wasm-tier.md)): `xbe`, `analyze`, `lift`, `ir`,
+`opt`, `emit` without its `host` feature, `wasmgen` and `wasmgen-abi`, in the
+wasm32 check. `emit::par` runs on one thread there. Out of scope for the web
+build: `kernel`, `hostfault`, `vfs`, `snapshot`, and the desktop `runtime`.
 
 ## Rules and limits
 

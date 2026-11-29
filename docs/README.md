@@ -50,6 +50,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [oracle.md](lifter/oracle.md): independent x86 instruction oracle on Unicorn (`crates/recompiler/oracle`)
 - [sse-oracle.md](lifter/sse-oracle.md): SSE/MMX results measured on Rosetta 2 (`crates/recompiler/sse-oracle`)
 - [cranelift-tier.md](lifter/cranelift-tier.md): Cranelift fast start, the background clang build and the shared module contract
+- [wasm-tier.md](lifter/wasm-tier.md): the WebAssembly backend, its import contract (`wasmgen-abi`) and the lift from XBE bytes in the browser
 - [dispatch-coverage.md](lifter/dispatch-coverage.md): indirect-dispatch coverage of the campaign's main tables, and how to reproduce it
 - [xdk-libraries.md](lifter/xdk-libraries.md): how `h2 symbols` identifies statically linked XDK library code
 - [BUILD-CACHE.md](lifter/BUILD-CACHE.md): generated-source and object caches, locking, iteration builds, `H2_EMIT_TARGET`; read before changing the build
