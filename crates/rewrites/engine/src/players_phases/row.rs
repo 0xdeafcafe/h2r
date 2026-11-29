@@ -6,9 +6,17 @@
 //!
 //! The row reads the players and the objects and writes the seats' state
 //! (`StoreId::Seats`, which the World does not hold yet), and the players
-//! through the callees' seam, as the `Port` row's seam did. Until the seats'
-//! store holds the first-person block, the row reaches it in guest memory
-//! through the callout handle ([`Host::read`], [`Host::write`]).
+//! through the callees' seam, as the `Port` row's seam did.
+//!
+//! **The block.** The first-person block is the players store's
+//! (`PlayersState::first_person`, typed by
+//! `sim_players::seats::first_person::block`). The phase's [`Host::block`] and
+//! [`Host::put_block`] are the typed access, and [`Host::read`] and
+//! [`Host::write`] lend guest memory with the block's span served from the
+//! store ([`super::store`]), so no phase access reaches the guest's copy. The
+//! guest's copy is written before each callout ([`Gx::flush`]), read back
+//! after it ([`Gx::capture`]), and written at the end of the row for the
+//! readers that remain.
 //!
 //! **Registers.** Each call sets what its callee reads, as the lifted body
 //! does (the tables of [`super::finish`] and [`super::slot`] list them). The
@@ -20,13 +28,13 @@ use std::sync::Mutex;
 use guest_layout::entry::{EntryError, GuestCall, Regs};
 use guest_layout::entry::Cx;
 use guest_layout::memory::{GuestMemory, MemFault};
-use sim_players::{PlayersState, seats::first_person::LocalPlayer};
+use sim_players::{PlayersState, seats::first_person::LocalPlayer, seats::first_person::block::Block};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
-use super::{FIRST_PERSON, Host, finish, slot};
+use super::store::{View, ViewMut};
+use super::{BLOCK, FIRST_PERSON, Host, USER_SIZE, events, finish, slot};
 use crate::animation_manager::{
-    DISPATCH_EVENTS, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, REMAP_CLIP,
-    RESOLVE_ELEMENT,
+    INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, PRELOAD,
 };
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
@@ -42,18 +50,25 @@ const fn callee(entry: u32, name: &'static str) -> Callee {
 }
 
 /// Every guest function the row calls, in the order the phase first calls
-/// them. The CRT `fmod` is Rust ([`sim_players::seats::crt::fmod`]). The two callbacks of
-/// [`finish::CALLBACKS`] are handed to the guest, not called, and stay in
-/// [`super::GUEST_CALLS`].
+/// them. The CRT `fmod` is Rust ([`sim_players::seats::crt::fmod`]), as are the event dispatcher and its two callbacks of
+/// [`finish::CALLBACKS`] ([`slot::event_callback`]); the sound start they call is declared.
 pub const CALLEES: &[Callee] = &[
-    callee(slot::STATE_EVENT, "fp_state_event"),
+    callee(events::STATE_START, "fp_state_entry_start"),
+    callee(events::DATUM_DELETE, "fp_state_link_delete"),
     callee(INSTALL_TRANSITION, "fp_install_transition"),
     callee(LOOKUP_GRAPH_CLIP, "fp_graph_clip_lookup"),
-    callee(REMAP_CLIP, "fp_remap_clip"),
-    callee(RESOLVE_ELEMENT, "fp_resolve_element"),
-    callee(slot::CHANNEL_EVENT, "fp_channel_event"),
-    callee(slot::TAG_EVENT, "fp_tag_event"),
-    callee(DISPATCH_EVENTS, "fp_dispatch_events"),
+    callee(PRELOAD, "fp_preload_clip"),
+    callee(slot::SOUND_START, "fp_sound_start"),
+    callee(events::SOUND_STOP, "fp_sound_stop"),
+    callee(events::PREDICT_BITMAP, "fp_predict_bitmap"),
+    callee(events::PREDICT_MODEL, "fp_predict_model"),
+    callee(events::PREDICT_TAG, "fp_predict_tag"),
+    callee(events::PREDICT_BLOCK, "fp_predict_block"),
+    callee(events::PREDICT_INSTANCE, "fp_predict_instance"),
+    callee(events::PREDICT_GEOMETRY_A, "fp_predict_geometry_a"),
+    callee(events::PREDICT_GEOMETRY_B, "fp_predict_geometry_b"),
+    callee(events::PREDICT_LIGHTMAP_A, "fp_predict_lightmap_a"),
+    callee(events::PREDICT_LIGHTMAP_B, "fp_predict_lightmap_b"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
     callee(finish::POSE, "fp_pose"),
 ];
@@ -83,12 +98,40 @@ impl Host for Gx<'_, '_> {
         Ok(LocalPlayer::from_store(players, user as usize))
     }
 
+    fn block(&self, user: u32) -> Result<Block, MemFault> {
+        let access = self.a.lock().unwrap_or_else(|e| e.into_inner());
+        let access = access.as_ref().expect("the row holds its access between callouts");
+        let players = access.read(StoreId::Players).get::<PlayersState>();
+        players.block(user as usize).ok_or(MemFault { addr: BLOCK, len: USER_SIZE, write: false })
+    }
+
+    fn put_block(&self, user: u32, block: &Block) -> Result<(), MemFault> {
+        let mut access = self.a.lock().unwrap_or_else(|e| e.into_inner());
+        let access = access.as_mut().expect("the row holds its access between callouts");
+        let players = access.write(StoreId::Players).get_mut::<PlayersState>();
+        if players.set_block(user as usize, block) {
+            Ok(())
+        } else {
+            Err(MemFault { addr: BLOCK, len: USER_SIZE, write: true })
+        }
+    }
+
+    /// Guest memory with the block served from the players store.
     fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T {
-        self.c.read(f)
+        let access = self.a.lock().unwrap_or_else(|e| e.into_inner());
+        let access = access.as_ref().expect("the row holds its access between callouts");
+        let first = &access.read(StoreId::Players).get::<PlayersState>().first_person;
+        let span: &[u8] = if first.addr == 0 { &[] } else { &first.bytes };
+        self.c.read(|m| f(&View { inner: m, base: first.addr, bytes: span }))
     }
 
     fn write<T>(&self, f: impl FnOnce(&mut dyn GuestMemory) -> T) -> T {
-        self.c.write(f)
+        let mut access = self.a.lock().unwrap_or_else(|e| e.into_inner());
+        let access = access.as_mut().expect("the row holds its access between callouts");
+        let first = &mut access.write(StoreId::Players).get_mut::<PlayersState>().first_person;
+        let base = first.addr;
+        let span: &mut [u8] = if base == 0 { &mut [] } else { &mut first.bytes };
+        self.c.write(|m| f(&mut ViewMut { inner: m, base, bytes: span }))
     }
 
     fn esp(&self) -> u32 {
@@ -97,6 +140,42 @@ impl Host for Gx<'_, '_> {
 
     fn call(&self, call: GuestCall) -> impl std::future::Future<Output = Result<Regs, EntryError>> + Send {
         async move {
+            // The store is the truth: the guest callee reads the block as
+            // the phase left it, and what it writes comes back.
+            self.flush()?;
+            let regs = self.call_declared(call).await;
+            self.capture()?;
+            regs
+        }
+    }
+}
+
+impl Gx<'_, '_> {
+    /// The row's body: the phase over this host, and the block moved out to
+    /// the guest at the end, where the readers that remain find it.
+    async fn run(&self) -> Result<(), EntryError> {
+        super::first_person(self, GUEST_RESERVE).await?;
+        Ok(self.flush()?)
+    }
+
+    /// The block, written to the guest.
+    fn flush(&self) -> Result<(), MemFault> {
+        let access = self.a.lock().unwrap_or_else(|e| e.into_inner());
+        let access = access.as_ref().expect("the row holds its access between callouts");
+        let players = access.read(StoreId::Players).get::<PlayersState>();
+        self.c.write(|m| players.scatter_first_person(m))
+    }
+
+    /// The block, read back from the guest after a callee wrote it.
+    fn capture(&self) -> Result<(), MemFault> {
+        let mut access = self.a.lock().unwrap_or_else(|e| e.into_inner());
+        let access = access.as_mut().expect("the row holds its access between callouts");
+        let players = access.write(StoreId::Players).get_mut::<PlayersState>();
+        self.c.read(|m| players.capture_first_person(m))
+    }
+
+    async fn call_declared(&self, call: GuestCall) -> Result<Regs, EntryError> {
+        {
             let callee = CALLEES
                 .iter()
                 .find(|c| c.entry == call.target)
@@ -122,7 +201,7 @@ fn first_person_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>
             c.read(|m| crate::players_seam::refresh_players(a.write(StoreId::Players), m));
         }
         let gx = Gx { c, a: Mutex::new(Some(a)) };
-        super::first_person(&gx, GUEST_RESERVE).await
+        gx.run().await
     })
 }
 
@@ -140,7 +219,7 @@ mod tests {
         let mut declared: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
         let mut called: Vec<u32> = super::super::GUEST_CALLS
             .iter()
-            .chain(slot::GUEST_CALLS)
+            .chain(events::GUEST_CALLS)
             .chain(crate::animation_manager::GUEST_CALLS)
             .copied()
             .filter(|t| !finish::CALLBACKS.contains(t))
