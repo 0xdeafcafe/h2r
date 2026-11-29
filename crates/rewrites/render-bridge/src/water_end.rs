@@ -173,10 +173,10 @@ impl ocean::Device for Live {
         crate::native_flare_query::with_host(|host, state| ocean::gate::visible(mem, host, state, definition)).unwrap_or(Err("flare_host"))
     }
 
-    /// The sky on the reflection's target is not built: a gap named
-    /// `copy_sky` (docs/graphics/retire-d3d-r5.md, "The sky's cut").
-    fn sky(&mut self, _mem: &mut dyn GuestMemory) -> Result<(), ocean::Cause> {
-        Err("copy_sky")
+    /// The selected sky on the reflection's target under the mirrored
+    /// view (docs/graphics/retire-d3d-r5.md, "The sky's cut").
+    fn sky(&mut self, mem: &mut dyn GuestMemory, constants: &[u32; 48]) -> Result<(), ocean::Cause> {
+        crate::native_objects::frame_mirrored_sky(mem, constants).map_err(|_| "unread")
     }
 
     fn fp(&mut self) -> (&mut u32, u16) {

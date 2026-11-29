@@ -121,13 +121,8 @@ impl Device for Recorder {
         self.host.push(Event::Visible);
         Ok(self.visible)
     }
-    fn sky(&mut self, _mem: &mut dyn GuestMemory) -> Result<(), Cause> {
-        // The constants the device holds: the last upload's.
-        let constants = self.host.events.lock().unwrap().iter().rev().find_map(|e| match e {
-            Event::Constants { register: 0, words } => Some(words.clone()),
-            _ => None,
-        });
-        self.host.push(Event::Sky { constants: constants.unwrap_or_default() });
+    fn sky(&mut self, _mem: &mut dyn GuestMemory, constants: &[u32; 48]) -> Result<(), Cause> {
+        self.host.push(Event::Sky { constants: constants.to_vec() });
         Ok(())
     }
     fn fp(&mut self) -> (&mut u32, u16) {
