@@ -468,6 +468,14 @@ impl Model {
         }
     }
 
+    /// The text of string `id` when it changes while a screen is open: the
+    /// Resolution value's current label. The string lookup serves it from
+    /// here, as it serves the model's other ids.
+    pub(crate) fn live_text(&self, id: u32) -> Option<String> {
+        let slot = self.id(resolution::VALUE_SLOT);
+        if slot != 0 && id == slot { self.resolution_label() } else { None }
+    }
+
     /// The changing Resolution text for the main menu's two-column skin.
     pub(crate) fn resolution_write(&self) -> Option<(u32, Vec<u8>)> {
         let addr = *self.resolution_address.get()?;

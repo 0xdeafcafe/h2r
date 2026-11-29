@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use font::Font;
 use frame_scene::OverlayGlyph;
-use render_bridge::native_hud::ui_overlay::{BUTTON_GLYPHS, Justify, TextLayout, UiGlyph, UiText};
+use render_bridge::native_hud::ui_overlay::{BUTTON_GLYPHS, ICON_GLYPHS, Justify, TextLayout, UiGlyph, UiText};
 
 use crate::ui_kit::preview::text_layout;
 
@@ -87,9 +87,12 @@ fn shape_label(
     shown: &dyn Fn(u16) -> u16,
 ) -> Option<Vec<UiGlyph>> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
+    // The font's pictures (swatches, medals) are characters too, drawn as
+    // they are: no active-device replacement.
+    let icon = |u: &u16| buttons && ICON_GLYPHS.contains(u);
     let laid = |u: &u16| matches!(*u, 9 | 10 | 13 | 32..=123 | 125..=126 | 0x00a0..=0x052f | 0xe405..=0xe407);
     if font.header.unknown[0] != 0
-        || !units.iter().all(|u| laid(u) || button(u))
+        || !units.iter().all(|u| laid(u) || button(u) || icon(u))
         || !rect.iter().all(|v| v.is_finite() && v.fract() == 0.0 && v.abs() < 65536.0)
         || !layout.scale.is_finite()
     {
@@ -201,6 +204,38 @@ mod tests {
         assert!(shape(&face, &[0xe100], [0.; 4], Justify::Left, false, &plain, &|u| u).is_none());
         assert_eq!(shape(&face, &[0xe100], [0.; 4], Justify::Left, true, &plain, &|u| u), Some(Vec::new()), "the font's empty glyph");
         assert!(shape(&face, &[0xe501], [0.; 4], Justify::Left, true, &plain, &|u| u).is_none(), "not a button");
+    }
+
+    #[test]
+    fn a_colour_swatch_starts_a_row_laid_out_with_its_own_record() {
+        // The Choose Color rows are U+E010 to U+E027, three spaces, a name:
+        // the whole string was left out while the swatch was not a character.
+        let data = font::RECORDS_OFFSET + 2 * font::RECORD_LEN;
+        let mut bytes = vec![0; data + 1];
+        let h = font::HEADER_OFFSET;
+        bytes[h..h + 4].copy_from_slice(&font::MAGIC.to_le_bytes());
+        bytes[h + 4] = 12;
+        bytes[h + 6] = 3;
+        bytes[h + 12] = 2;
+        bytes[h + 24] = 1;
+        for unit in [0xe010u16, u16::from(b'x')] {
+            bytes[font::CHARMAP_OFFSET + usize::from(unit) * 4] = 1;
+        }
+        let r = font::RECORDS_OFFSET + font::RECORD_LEN;
+        bytes[r] = 16;
+        bytes[r + 2] = 1;
+        bytes[r + 4] = 16;
+        bytes[r + 6] = 18;
+        bytes[r + 10] = 12;
+        bytes[r + 12..r + 16].copy_from_slice(&(data as u32).to_le_bytes());
+        let face = Font::parse(&bytes).unwrap();
+        let units = [0xe010u16, u16::from(b'x')];
+        let rect = [10., 20., 100., 60.];
+        let laid = shape(&face, &units, rect, Justify::Left, true, &TextLayout::default(), &|u| u).unwrap();
+        assert_eq!(laid.len(), 2);
+        assert_eq!(laid[0], OverlayGlyph { index: 1, rect: [10., 20., 26., 38.] });
+        assert!(shape(&face, &units, rect, Justify::Left, false, &TextLayout::default(), &|u| u).is_none());
+        assert!(hud_kit_core::walk::untinted(0xe010), "the swatch keeps its own colours");
     }
 
     #[test]

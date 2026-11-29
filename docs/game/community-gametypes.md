@@ -339,7 +339,10 @@ disc (`#[ignore]`, `$H2_DISC`):
 Three rows follow Territories in the lobby and Settings game type pickers.
 The list shows all ten rows at once: `content/ui/retail-edits/game_engine_category_listing.yaml`
 and `game_engine_category_listing_lobby.yaml` set the lists of screens 60 and
-207 to ten rows ([ui-in-maps.md](ui-in-maps.md#retail-edits-as-data)).
+207 to ten rows ([ui-in-maps.md](ui-in-maps.md#retail-edits-as-data)). The
+list handler embeds nine item widgets (`0x2c55f8`) and a list scrolls when it
+has more rows than item widgets, so the "add items" hook (`0x24bb60`) links a
+tenth of ours (`layout_glue::GAME_TYPE_VTABLE`, vtable `0x45cad8`).
 Both pickers show each row's picture from the UI package's images appended to
 `mp_games`. The pause menu lists each type that has a variant, in the same order.
 

@@ -285,13 +285,31 @@ pub const MENU_CORNER: PictureSpec = PictureSpec {
     at: [120, -40],
     animation: 2,
 };
+/// The skin of a page's list: the Controls list's own (`setting_lists`,
+/// skin 2) with the scroll arrows at the right of the first and last of
+/// [`PAGE_ROWS`] rows, so they sit on the list (`content/ui/skins/page-list.yaml`;
+/// its index is the main menu map's skin count, which the build checks).
+pub const PAGE_SKIN: i16 = 34;
+/// Rows a page lays out before it scrolls: from the Controls list's anchor
+/// down, one 26-unit item each, with the description under the last
+/// (the Controls tag's six left the page's lower half empty). Voice's nine
+/// rows and Graphics' seven fit, so neither scrolls and no arrow is drawn.
+pub const PAGE_ROWS: i16 = 9;
+/// A page's list: the Controls tag's own place and frame art (every
+/// bitmap kept, the description sits left of the bottom-right bracket),
+/// [`PAGE_ROWS`] rows on [`PAGE_SKIN`].
+pub const PAGE_LAYOUT: ListLayout = ListLayout {
+    skin: PAGE_SKIN,
+    anchor: [-254, 130],
+    bitmaps_left_of: i16::MAX,
+    visible: PAGE_ROWS,
+};
 /// The description of a page on the Controls layout (Display, Graphics,
-/// Voice):
-/// under the Controls list, whose six rows of 26 end at y -26, and above
-/// the footer band (top -187); left of the Controls tag's bottom-right
-/// bracket (`br_06`, from x 150). Three lines of font 1.
+/// Voice): under the list's [`PAGE_ROWS`] rows of 26, which end at y -104,
+/// and above the footer band (top -187); left of the Controls tag's
+/// bottom-right bracket (`br_06`, from x 150). Three lines of font 1.
 pub const PAGE_DESCRIPTION: TextBlock = TextBlock {
-    rect: [-44, -242, -104, 140],
+    rect: [-114, -242, -180, 140],
     font: 1,
     colour: DESCRIPTION_COLOUR,
     animation: 0,
@@ -320,7 +338,7 @@ pub fn menu_class(class: ListClass) -> ListClass {
 /// Opened in a game too, from the pause menus: one line a row there, and
 /// no description (`ListClass::lines`, `ListClass::menu_pane`).
 pub fn page_class(class: ListClass) -> ListClass {
-    class.description(PAGE_DESCRIPTION).menu_pane().lines()
+    class.layout(PAGE_LAYOUT).description(PAGE_DESCRIPTION).menu_pane().lines()
 }
 
 #[path = "video_screen_resolution.rs"]
@@ -940,9 +958,9 @@ mod tests {
         assert!(MENU_DESCRIPTION.rect[3] <= MENU_PICTURE.at[0]);
         let rows_end = MENU_LAYOUT.anchor[1] - 2 * crate::skulls_menu::ITEM_HEIGHT;
         assert!(MENU_DESCRIPTION.rect[0] < rows_end, "under Video's two rows");
-        // A page's description is under the Controls list's six rows and
-        // above the footer band.
-        assert!(PAGE_DESCRIPTION.rect[0] < 130 - 6 * 26);
+        // A page's description is under its list's rows and above the
+        // footer band.
+        assert!(PAGE_DESCRIPTION.rect[0] < PAGE_LAYOUT.anchor[1] - PAGE_ROWS * 26);
         assert!(PAGE_DESCRIPTION.rect[2] > -187);
         assert!(PAGE_DESCRIPTION.rect[3] < 150, "left of the Controls bracket");
     }

@@ -18,6 +18,10 @@ import "../styles/dash-games.css";
 import { STATS_NAME } from "../brand";
 import { STATS_ROOT } from "../routes";
 
+/** h2r in the browser: the visitor's own disc, read and run in their browser
+ *  (play/, docs/runtime/web-play.md). */
+export const PLAY_URL = "https://h2r.forbes.red/";
+
 /** The disc's own pictures (crates/apps/cli/src/live_art.rs `TITLE_IMAGES`): the
  *  game's tile and the picture of a save without one of its own. Null
  *  without the server's game art; the screen then draws its own. */
@@ -46,7 +50,7 @@ export default function GamesScreen(props: {
   let library!: HTMLDivElement;
   const saves = createCloudSaves();
   const titles = [{ key: "halo2", label: "Halo 2", icon: <TitleTile class="dx-title-tile" /> }];
-  const [focus, setFocus] = createSignal<"list" | "stats" | string>("list");
+  const [focus, setFocus] = createSignal<"list" | "stats" | "play" | string>("list");
   const [armed, setArmed] = createSignal<string | null>(null);
   const stops = () => [...plate.querySelectorAll<HTMLElement>("[data-stop]")];
   const stats = () => plate.querySelector<HTMLAnchorElement>(".dx-game-stats")!;
@@ -64,7 +68,7 @@ export default function GamesScreen(props: {
   const select = () => {
     const f = focus();
     if (f === "list") return stats().focus();
-    if (f === "stats") return stats().click();
+    if (f === "stats" || f === "play") return (document.activeElement as HTMLElement | null)?.click();
     const s = save(f);
     if (!s || saves.busy()) return;
     if (armed() === f) void del(s); else setArmed(f);
@@ -89,6 +93,7 @@ export default function GamesScreen(props: {
     const f = focus();
     if (f === "list") return "details";
     if (f === "stats") return `open ${STATS_NAME}`;
+    if (f === "play") return "play in browser";
     return armed() === f ? "delete it" : "delete…";
   };
 
@@ -148,18 +153,24 @@ function Halo2Plate(props: {
               <div><dt>Wins</dt><dd>{record().wins}</dd></div>
               <div><dt>Kills</dt><dd>{record().kills}</dd></div>
             </dl>
-            <StatsLink onFocus={props.onFocus} />
+            <GameLinks onFocus={props.onFocus} />
           </div>
           <SavedGames {...props} />
         </>;
       }}</Show>
-      <Show when={!identity.me()}><StatsLink onFocus={props.onFocus} /></Show>
+      <Show when={!identity.me()}><GameLinks onFocus={props.onFocus} /></Show>
     </Plate>
   );
 }
 
-function StatsLink(props: { onFocus: (f: string) => void }) {
-  return <a data-stop onFocus={() => props.onFocus("stats")} class="dx-chip dx-chip--link dx-game-stats" href={STATS_ROOT}>{STATS_NAME}</a>;
+/** The stats site, and Halo 2 in the browser from the player's own disc. */
+function GameLinks(props: { onFocus: (f: string) => void }) {
+  return (
+    <div class="dx-game-links">
+      <a data-stop onFocus={() => props.onFocus("stats")} class="dx-chip dx-chip--link dx-game-stats" href={STATS_ROOT}>{STATS_NAME}</a>
+      <a data-stop onFocus={() => props.onFocus("play")} class="dx-chip dx-chip--link dx-game-play" href={PLAY_URL}>Play in browser</a>
+    </div>
+  );
 }
 
 /** The player's cloud saves for Halo 2, as the original dashboard's Memory

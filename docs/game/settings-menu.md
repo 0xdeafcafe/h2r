@@ -210,6 +210,23 @@ Settings            Video               Display
 | Graphics | `video.graphics` (`GRAPHICS_SCREEN`) | `video-graphics` | the rows of `content/ui/settings/graphics.yaml` ([graphics-options.md](../graphics/graphics-options.md)) | as Display |
 | Voice | `voice` (`VOICE_SCREEN`) | `voice-screen` | [the screens](settings-menu-screens.md#voice-screen) | as Display |
 
+**Rows and scroll arrows.** A page (Display, Graphics, Voice) lays out
+`video_screen::PAGE_ROWS` (nine) rows of 26 from the Controls list's anchor, so
+Voice's nine rows and Graphics' seven do not scroll, and puts its description
+under the ninth (`video_screen::PAGE_LAYOUT`, `PAGE_DESCRIPTION`). The extra
+item widgets past the six the Controls handler embeds are the ones every class
+of ours gets (`list_class::ListLayout::extra_items`). The list draws its scroll
+arrows only while a row lies past the first or last visible one; they sit at
+the right end of the first and ninth rows, on a copy of the Controls list's
+skin (`content/ui/skins/page-list.yaml`, `video_screen::PAGE_SKIN`, the main
+menu map's skin count).
+
+**Resolution value.** The value's string is a 32-space placeholder in our
+table; its current label (`Native (WxH)` or the fixed size) is answered by the
+string lookup hook from the model (`layout_glue::served_text`,
+`ui::Model::live_text`), as every other string of ours is. The in-memory write
+(`Model::resolution_write`) stays for the locale source.
+
 Each screen is the whole retail page: the header with its title (VIDEO,
 DISPLAY, GRAPHICS, VOICE), the list
 and the button bar of the tag it is built on, placed by the menu's own

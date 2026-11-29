@@ -32,6 +32,15 @@ kind = "settings"
 source = "settings/graphics.yaml"
 maps = ["mainmenu"]
 
+# The list skin of the Display, Graphics and Voice pages: the Controls
+# list's, with the scroll arrows on the list (docs/game/adding-ui.md,
+# "Put a list's scroll arrows elsewhere"). Its index is the main menu
+# map's skin count, which the build checks (`video_screen::PAGE_SKIN`).
+[[item]]
+kind = "skin"
+source = "skins/page-list.yaml"
+maps = ["mainmenu"]
+
 [[item]]
 kind = "screens"
 source = "design.yaml"
