@@ -17,6 +17,7 @@ use gfx::present_camera::{self, Present};
 
 use crate::frame_graph::display_rate::{Display, IdleTurn, Kept};
 use crate::gpu::Image;
+use crate::options::RenderOptions;
 use crate::renderer::Renderer;
 use crate::stage::Frame;
 
@@ -24,6 +25,8 @@ use crate::stage::Frame;
 /// before the first frame.
 pub struct Capture {
     pub size: (u32, u32),
+    /// Drawn with these in place of the live options (`render.capture {options}`).
+    pub options: Option<RenderOptions>,
     pub reply: mpsc::Sender<Option<Image>>,
 }
 
@@ -35,12 +38,25 @@ pub struct FrameOwner {
     captures: mpsc::Receiver<Capture>,
     capture_tx: mpsc::Sender<Capture>,
     newest: Option<Kept>,
+    /// The live options, read at the start of each turn.
+    options: Option<Options>,
 }
+
+/// Where the host's current options come from.
+pub type Options = Box<dyn Fn() -> RenderOptions + Send>;
 
 impl FrameOwner {
     pub fn new(renderer: Renderer, presenter: gfx::Presenter, frames: Receiver<Frame>, display: Display) -> Self {
         let (capture_tx, captures) = mpsc::channel();
-        Self { renderer, presenter, frames, display, captures, capture_tx, newest: None }
+        Self { renderer, presenter, frames, display, captures, capture_tx, newest: None, options: None }
+    }
+
+    /// The options each turn draws with, read at its start: a row change
+    /// lands between frames (docs/graphics/graphics-options.md,
+    /// "Interfaces"). Without it the renderer keeps its launch options.
+    pub fn with_options(mut self, options: Options) -> Self {
+        self.options = Some(options);
+        self
     }
 
     /// Where other threads send captures.
@@ -73,6 +89,12 @@ impl FrameOwner {
     /// One turn: a queued frame first, else a due display frame, else a
     /// wait. `false` once the publisher has dropped and nothing is queued.
     pub fn turn(&mut self) -> bool {
+        if let Some(read) = &self.options {
+            let now = read();
+            if now != self.renderer.options() {
+                self.renderer.set_options(now);
+            }
+        }
         self.serve_captures();
         if let Some(frame) = self.frames.try_take() {
             self.swap(frame);
@@ -117,10 +139,13 @@ impl FrameOwner {
     }
 
     fn serve_captures(&mut self) {
-        while let Ok(Capture { size, reply }) = self.captures.try_recv() {
+        while let Ok(Capture { size, options, reply }) = self.captures.try_recv() {
             let image = self.newest.as_ref().map(|kept| {
                 let mut frame = kept.frame.lock().unwrap_or_else(|e| e.into_inner());
-                self.renderer.capture(&mut frame, size)
+                match options {
+                    Some(options) => self.renderer.capture_with(&mut frame, size, options),
+                    None => self.renderer.capture(&mut frame, size),
+                }
             });
             let _ = reply.send(image);
         }

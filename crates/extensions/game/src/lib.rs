@@ -265,6 +265,7 @@ pub mod pause_change_map;
 pub mod pause_menu;
 pub mod player_bot;
 pub mod player_goto;
+pub mod graphics_options;
 pub mod setting_defs;
 pub mod setting_feed;
 pub mod sha;

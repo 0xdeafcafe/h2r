@@ -157,6 +157,24 @@ title, help, choice labels and the index chosen. Slot `n` is its row `n`;
 a slot past its rows has no row. `script_options` is the first source: the
 options of the rules script the record's block names.
 
+#### Open a settings page from a row
+
+A row of one of our list screens opens a page of ours with
+`ui::Row::page(label, page_id)`, `page_id` being the page file's `page_id`.
+Its press is `Chosen::Page(page_id)`, which `list_class::open_page` carries out
+as the variant editor's rows do: `0x2c83e6(page_id, window, slot, 1 <<
+player)` (stdcall, `ret 0x10`), with the pressing screen's own window and
+slot, so the retail page screen opens above it and B returns to it. Video's
+Graphics row is the first
+(`video_screen::GRAPHICS_PAGE`, `content/ui/settings/graphics.yaml`).
+
+The page screen finds the page by `page_id` in the main menu map's `goof`
+(`0x236a3a`), and a game's maps have no `goof`, so the `settings` item names
+`maps = ["mainmenu"]` and the row does not open its page in a game
+(`open_page` says so in the log). Opening one from the pause menu needs the
+page in that map's own `goof`; `inject::settings::read_facts` refuses a map
+with none.
+
 ### 5. Feed a value from Rust
 
 | Data | Retail point | Our feed |
@@ -328,7 +346,7 @@ docs it names, prove with tests on invented tags.
 |---|---|---|---|
 | 1 (built) | Scroll arrows as skin data: `set_list_skin` op, a package `skin` item, `ui.set_skin`; the arrows hook, `ui_list_arrows` and `ListClass::scroll_arrows` are gone | - | `retail_edits::tests` set a skin; no `ListArrows` in render-bridge |
 | 2 | **Built.** The `settings` item kind: `content/ui/settings/<page>.yaml` to `sily` tags and `goof` pages in `inject::settings`; `ui.setting.add` | - | `inject::settings_tests` find our `sily` in an invented `goof` |
-| 3 | **Feed, hooks and list point built; ports not.** `setting_feed::Feed` (our setting numbers over `settings::Store`, the record and `variants::ext`), the setter and getter hooks (`setting_feed::guest`), the list data point (`lists:`, `setting_feed::lists`); `content/ui/settings/more-options.yaml` is More Options' rows. Left: the category row on screen 178, text for the page's named string ids, hiding a list's unused slots, the ports of More Options (27) and Quick Options (28), and deleting `variant_page.rs` and `variant_quick/page.rs` (Not verified) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test (`setting_feed::tests`) |
+| 3 | **Feed, hooks and list point built; ports not.** Video's Graphics row opens `content/ui/settings/graphics.yaml` (built, [graphics-options.md](../graphics/graphics-options.md)). `setting_feed::Feed` (our setting numbers over `settings::Store`, the record and `variants::ext`), the setter and getter hooks (`setting_feed::guest`), the list data point (`lists:`, `setting_feed::lists`); `content/ui/settings/more-options.yaml` is More Options' rows. Left: the category row on screen 178, text for the page's named string ids, hiding a list's unused slots, the ports of More Options (27) and Quick Options (28), and deleting `variant_page.rs` and `variant_quick/page.rs` (Not verified) | 2 | the page's rows come from `goof`; `h2 settings` and the record agree in a test (`setting_feed::tests`) |
 | 4 | Port the settings pages: Firefight (29), Halo 1 options (30), Clankers (31), browser filters (32), mode picker (33), skulls (23, 24), co-op host settings | 3 | each screen's `ListClass` and row hooks are gone |
 | 5 | Skull pictures as bitmaps: generate the silver and gold bases, composite each skull's icon in the package build, set them on the skull screens; delete `skulls_model` and `ui_custom_widget` | 4 | no `draw_custom` gap in render-bridge |
 | 6 | Video, Voice, Controls rows, Player Settings (4 to 7) | 3, Q2 | `layout_glue.rs:640-670`, `pause_menu.rs` rows, `speaker_row.rs` rows are gone |
@@ -349,7 +367,7 @@ docs it names, prove with tests on invented tags.
 
 ## Not verified
 
-- That the retail page screen (`0x2c7e5b`, opened by `0x2c83e6(page, 5, 4, 1 << player)`) lists a `goof` page of ours, and what text a named string id of ours resolves to at run time (the lookup needs the map's string table).
+- That the retail page screen (`0x2c7e5b`, opened by `0x2c83e6(page, window, slot, 1 << player)`, "Open a settings page from a row") lists a `goof` page of ours on a live run, and what text a named string id of ours resolves to at run time (the lookup needs the map's string table). The call's order and stdcall form are read from the lifted code at its call site `0x2b7706`; the first live open is the check.
 - That the page screen can hide a slot, so a list's unused slots may show until its row count is a data point.
 - That a script's Quick Options marks, which the lobby's dialog sets on the lobby's variant through its own queue, fit a settings page.
 - That `low_level_settings` and the variant editor's settings list show

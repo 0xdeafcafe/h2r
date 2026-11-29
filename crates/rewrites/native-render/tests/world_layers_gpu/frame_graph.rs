@@ -376,3 +376,30 @@ fn an_observer_is_told_each_pass_stage_clear_and_snapshot_in_order() {
     assert_eq!(*snaps.lock().unwrap(), [(0, (640, 480), [0, 255, 0, 255])]);
     assert!(f.observe.is_none(), "the first draw takes the observer");
 }
+
+/// Options with no stage panic by name; the default options draw as the
+/// renderer's own (docs/graphics/graphics-options.md, "Rules and limits").
+#[test]
+#[should_panic(expected = "Anti-Aliasing edge")]
+fn an_option_with_no_stage_panics_by_name() {
+    let Ok(ctx) = GfxContext::headless() else { panic!("Anti-Aliasing edge (no GPU)") };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let mut f = frame(vec![clear([0.0, 0.0, 0.0, 1.0])]);
+    let options = native_render::RenderOptions {
+        anti_aliasing: native_render::options::AntiAliasing::Edge,
+        ..Default::default()
+    };
+    renderer.capture_frame_with(&mut f, (640, 480), options);
+}
+
+#[test]
+fn default_options_draw_what_the_renderers_options_draw() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let mut f = frame(vec![clear([0.0, 1.0, 0.0, 1.0])]);
+    let live = renderer.capture_frame(&mut f, (640, 480));
+    let asked = renderer.capture_frame_with(&mut f, (640, 480), native_render::RenderOptions::default());
+    assert_eq!(live.rgba, asked.rgba);
+    assert_eq!(asked.report.options, native_render::RenderOptions::default());
+    assert_eq!(live.report.options, renderer.options());
+}

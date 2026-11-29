@@ -1,0 +1,377 @@
+//! The Graphics page's settings (docs/graphics/graphics-options.md, "The
+//! rows" and "The preset"): the Defs of the seven rows, the preset kept
+//! equal to what the rows below it make, and the names the renderer's
+//! options are read from (`render_glue::render_options`).
+//!
+//! Every row is render-only: `Scope::View`, `Tier::User`, `Apply::Live`,
+//! default Retail (or Off). Its variable is its lock, as LOD Distance's
+//! is. The page that shows them is `content/ui/settings/graphics.yaml`,
+//! opened from Video's Graphics row ([`crate::video_screen`]); no `Def`
+//! names a `Menu`, since that page lists rows from its own data.
+//!
+//! **The preset** is derived, never chosen apart from its rows: a change to
+//! a row sets the preset to what the rows now are (Retail, Enhanced, or
+//! Custom when they match neither), and choosing Retail or Enhanced
+//! writes every row. [`install`] wires both ways over the store, so the
+//! file, `h2 settings get` and the page agree. `H2_GRAPHICS` locks the
+//! preset and runs the rows with its values (`Store::force`).
+
+use std::sync::{Arc, Weak};
+
+use settings::{Apply, Choice, Def, Kind, Scope, Store, Tier, Value};
+
+const fn choice(value: i64, name: &'static str, label: &'static str) -> Choice {
+    Choice { value, name, label }
+}
+
+/// The `Def` of a Graphics row with these choices and its variable.
+macro_rules! row {
+    ($key:literal, $label:literal, $help:literal, $env:literal, $parse:expr, [$($c:expr),+ $(,)?]) => {
+        Def {
+            key: $key,
+            label: $label,
+            help: $help,
+            kind: Kind::Choice(&[$($c),+]),
+            default: Value::Int(0),
+            env: Some($env),
+            flag: None,
+            aliases: &[],
+            parse_env: $parse,
+            apply: Apply::Live,
+            scope: Scope::View,
+            tier: Tier::User,
+            menu: None,
+        }
+    };
+}
+
+pub static PRESET: Def = row!(
+    "graphics.preset",
+    "Graphics",
+    "Retail is the game as it shipped. Enhanced turns on the sharper rows below. Custom shows \
+     when a row below matches neither; changing a row sets it to Custom.",
+    "H2_GRAPHICS",
+    None,
+    [choice(0, "retail", "Retail"), choice(1, "enhanced", "Enhanced"), choice(2, "custom", "Custom")]
+);
+
+pub static LIGHTING: Def = row!(
+    "graphics.lighting",
+    "Lighting",
+    "Retail is the game's own lights. E3 lights each pixel with the 16 best lights, the first-person \
+     and flashlight lights too: about 1 ms a frame more at 4x on a base M3 (an estimate).",
+    "H2_LIGHTING",
+    Some(lighting_env),
+    [choice(0, "retail", "Retail"), choice(1, "e3", "E3")]
+);
+
+pub static SHADOWS: Def = row!(
+    "graphics.shadows",
+    "Shadows",
+    "High draws the game's shadow maps larger with a sharp edge, and the flashlight casts: about 0.4 ms \
+     a frame more at 4x. Ultra lets every lamp cast, four a frame: about 0.8 ms (estimates).",
+    "H2_SHADOWS",
+    None,
+    [choice(0, "retail", "Retail"), choice(1, "high", "High"), choice(2, "ultra", "Ultra")]
+);
+
+pub static REFLECTIONS: Def = row!(
+    "graphics.reflections",
+    "Reflections",
+    "Planar draws the world and objects in the ocean's mirror: 1 to 3 ms more on ocean views. Full also \
+     traces the screen for shiny materials: 1 to 2.5 ms more (estimates).",
+    "H2_REFLECTIONS",
+    None,
+    [choice(0, "retail", "Retail"), choice(1, "planar", "Planar"), choice(2, "full", "Full")]
+);
+
+pub static ANTI_ALIASING: Def = row!(
+    "graphics.anti_aliasing",
+    "Anti-Aliasing",
+    "Edge smooths jagged edges with one pass before the HUD: about 0.5 ms a frame at 4x (an estimate).",
+    "H2_AA",
+    None,
+    [choice(0, "off", "Off"), choice(1, "edge", "Edge")]
+);
+
+pub static TEXTURE_FILTERING: Def = row!(
+    "graphics.texture_filtering",
+    "Texture Filtering",
+    "Keeps textures sharp at a slant. 4x, 8x and 16x cost 0.3 to 1 ms a frame at 4x (an estimate).",
+    "H2_ANISO",
+    None,
+    [
+        choice(0, "retail", "Retail"),
+        choice(1, "4x", "4x"),
+        choice(2, "8x", "8x"),
+        choice(3, "16x", "16x"),
+    ]
+);
+
+pub static AMBIENT_OCCLUSION: Def = row!(
+    "graphics.ambient_occlusion",
+    "Ambient Occlusion",
+    "Contact darkens the ground under and around objects: 1 to 1.5 ms a frame at 4x (an estimate).",
+    "H2_AO",
+    None,
+    [choice(0, "off", "Off"), choice(1, "contact", "Contact")]
+);
+
+/// `H2_LIGHTING` also takes the relight review values
+/// (docs/graphics/relighting-review.md): launch values with no row, read
+/// by `native_render::lighting`; here they leave the row at Retail.
+fn lighting_env(text: &str) -> Result<Value, String> {
+    let t = text.trim();
+    if t.eq_ignore_ascii_case("relight-on") || t.eq_ignore_ascii_case("relight-off") {
+        return Ok(Value::Int(0));
+    }
+    LIGHTING.parse(t)
+}
+
+/// The rows below the preset, in the page's order: each is the field of
+/// `native_render::options::RenderOptions` it feeds and its `Def`.
+pub static ROWS: [(&str, &Def); 6] = [
+    ("lighting", &LIGHTING),
+    ("shadows", &SHADOWS),
+    ("reflections", &REFLECTIONS),
+    ("anti_aliasing", &ANTI_ALIASING),
+    ("texture_filtering", &TEXTURE_FILTERING),
+    ("ambient_occlusion", &AMBIENT_OCCLUSION),
+];
+
+/// Every Graphics setting, the preset first (for `setting_defs::ALL`).
+pub static DEFS: [&Def; 7] = [
+    &PRESET,
+    &LIGHTING,
+    &SHADOWS,
+    &REFLECTIONS,
+    &ANTI_ALIASING,
+    &TEXTURE_FILTERING,
+    &AMBIENT_OCCLUSION,
+];
+
+/// The rows' values under each preset, in [`ROWS`] order
+/// (`native_render::options::RenderOptions::default` and `ENHANCED`).
+pub const RETAIL: [i64; 6] = [0, 0, 0, 0, 0, 0];
+pub const ENHANCED: [i64; 6] = [0, 1, 1, 1, 3, 0];
+
+/// The preset's value for rows holding `values`.
+pub fn preset_of(values: [i64; 6]) -> i64 {
+    if values == RETAIL {
+        0
+    } else if values == ENHANCED {
+        1
+    } else {
+        2
+    }
+}
+
+/// The values the rows show now.
+fn shown(store: &Store) -> Option<[i64; 6]> {
+    let mut out = [0; 6];
+    for (slot, (_, def)) in out.iter_mut().zip(ROWS) {
+        *slot = store.state(def.key)?.shown.as_int()?;
+    }
+    Some(out)
+}
+
+/// The preset, set to what the rows are.
+fn sync(store: &Store) {
+    if let Some(values) = shown(store) {
+        let _ = store.set(PRESET.key, Value::Int(preset_of(values)));
+    }
+}
+
+/// Choosing Retail or Enhanced writes every row; Custom changes none.
+fn choose(store: &Store, preset: i64) {
+    let values = match preset {
+        0 => RETAIL,
+        1 => ENHANCED,
+        _ => return,
+    };
+    for ((_, def), v) in ROWS.iter().zip(values) {
+        let _ = store.set(def.key, Value::Int(v));
+    }
+}
+
+/// Keeps the preset and the rows equal, over `store`, from now on. A preset
+/// locked by `H2_GRAPHICS` runs its rows' values (a row with a variable of
+/// its own keeps it).
+pub fn install(store: &Arc<Store>) {
+    if let Some(st) = store.state(PRESET.key)
+        && st.locked
+        && let Some(values) = match st.value.as_int() {
+            Some(0) => Some(RETAIL),
+            Some(1) => Some(ENHANCED),
+            _ => None,
+        }
+    {
+        for ((_, def), v) in ROWS.iter().zip(values) {
+            if store.state(def.key).is_some_and(|s| !s.locked) {
+                let _ = store.force(def.key, Value::Int(v), "H2_GRAPHICS");
+            }
+        }
+    }
+    sync(store);
+    let weak: Weak<Store> = Arc::downgrade(store);
+    for (_, def) in ROWS {
+        let weak = weak.clone();
+        store.on_change(def.key, move |_| {
+            if let Some(store) = weak.upgrade() {
+                sync(&store);
+            }
+        });
+    }
+    store.on_change(PRESET.key, move |v| {
+        if let (Some(store), Some(preset)) = (weak.upgrade(), v.as_int()) {
+            choose(&store, preset);
+            sync(&store);
+        }
+    });
+}
+
+/// The name of the choice of `def` holding `value`.
+pub fn choice_name(def: &Def, value: i64) -> Option<&'static str> {
+    match &def.kind {
+        Kind::Choice(choices) => choices.iter().find(|c| c.value == value).map(|c| c.name),
+        _ => None,
+    }
+}
+
+/// Each row's field and the name of the value `store` holds, for
+/// `RenderOptions::apply`.
+pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 6], String> {
+    let mut out = [("", ""); 6];
+    for (slot, (field, def)) in out.iter_mut().zip(ROWS) {
+        let value = store
+            .get(def.key)
+            .and_then(Value::as_int)
+            .ok_or_else(|| format!("{}: not in the store", def.key))?;
+        let name = choice_name(def, value).ok_or_else(|| format!("{}: {value} is not one of its values", def.key))?;
+        *slot = (field, name);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> Arc<Store> {
+        let s = Arc::new(Store::defaults(&crate::setting_defs::defs()));
+        install(&s);
+        s
+    }
+
+    fn with_env(vars: &'static [(&'static str, &'static str)]) -> (Arc<Store>, Vec<settings::Problem>) {
+        let env = move |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned());
+        let (s, problems) = Store::load(&crate::setting_defs::defs(), None, &env, &[]);
+        let s = Arc::new(s);
+        install(&s);
+        (s, problems)
+    }
+
+    fn get(s: &Store, def: &Def) -> i64 {
+        s.get(def.key).unwrap().as_int().unwrap()
+    }
+
+    #[test]
+    fn every_row_defaults_to_retail_and_is_render_only() {
+        let s = store();
+        for def in DEFS {
+            assert_eq!(def.default, Value::Int(0), "{}", def.key);
+            assert_eq!((def.scope, def.tier, def.apply), (Scope::View, Tier::User, Apply::Live), "{}", def.key);
+            assert!(def.env.is_some() && def.menu.is_none(), "{}", def.key);
+            assert!(def.help.contains("ms") || def.key == PRESET.key, "{} names its cost", def.key);
+            assert_eq!(get(&s, def), 0);
+        }
+        assert_eq!(DEFS.map(|d| d.env.unwrap()), ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO"]);
+        assert_eq!(names(&s).unwrap()[1], ("shadows", "retail"));
+    }
+
+    #[test]
+    fn a_row_change_makes_the_preset_custom_and_back() {
+        let s = store();
+        s.set(SHADOWS.key, Value::Int(1)).unwrap();
+        assert_eq!(get(&s, &PRESET), 2, "custom");
+        s.set(SHADOWS.key, Value::Int(0)).unwrap();
+        assert_eq!(get(&s, &PRESET), 0, "retail again");
+    }
+
+    #[test]
+    fn choosing_a_preset_writes_every_row() {
+        let s = store();
+        s.set(PRESET.key, Value::Int(1)).unwrap();
+        let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
+        assert_eq!(values, ENHANCED);
+        assert_eq!(get(&s, &PRESET), 1);
+        s.set(PRESET.key, Value::Int(0)).unwrap();
+        let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
+        assert_eq!(values, RETAIL);
+        // Custom changes no row and the preset reads what the rows are.
+        s.set(PRESET.key, Value::Int(2)).unwrap();
+        assert_eq!(get(&s, &PRESET), 0);
+    }
+
+    #[test]
+    fn a_variable_locks_its_row_and_a_bad_one_is_refused_by_name() {
+        let (s, problems) = with_env(&[("H2_SHADOWS", "ultra"), ("H2_AA", "sideways")]);
+        assert_eq!(get(&s, &SHADOWS), 2);
+        assert!(s.state(SHADOWS.key).unwrap().locked);
+        assert_eq!(get(&s, &ANTI_ALIASING), 0, "the bad one is ignored");
+        assert!(problems.iter().any(|p| p.message.contains("H2_AA")), "{problems:?}");
+        assert_eq!(get(&s, &PRESET), 2, "a locked row the presets do not hold");
+    }
+
+    #[test]
+    fn the_relight_values_leave_the_lighting_row_at_retail() {
+        let (s, problems) = with_env(&[("H2_LIGHTING", "relight-on")]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(get(&s, &LIGHTING), 0);
+        let (s, _) = with_env(&[("H2_LIGHTING", "e3")]);
+        assert_eq!(get(&s, &LIGHTING), 1);
+    }
+
+    #[test]
+    fn a_locked_preset_runs_its_rows() {
+        let (s, problems) = with_env(&[("H2_GRAPHICS", "enhanced")]);
+        assert!(problems.is_empty(), "{problems:?}");
+        let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
+        assert_eq!(values, ENHANCED);
+        assert_eq!(get(&s, &PRESET), 1);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_rows_and_presets_are_the_renderers_options() {
+        use native_render::options::{FIELDS, Preset, RenderOptions};
+        assert_eq!(ROWS.map(|(f, _)| f), FIELDS);
+        let apply = |values: [i64; 6]| {
+            let mut o = RenderOptions::default();
+            for ((field, def), v) in ROWS.iter().zip(values) {
+                o.apply(field, choice_name(def, v).unwrap()).unwrap();
+            }
+            o
+        };
+        assert_eq!(apply(RETAIL), RenderOptions::default());
+        assert_eq!(apply(ENHANCED), RenderOptions::ENHANCED);
+        assert_eq!(Preset::of(&apply(ENHANCED)), Preset::Enhanced);
+        // Every value of every row is a name the options parse back to itself.
+        for (field, def) in ROWS {
+            let Kind::Choice(choices) = &def.kind else { panic!("{}", def.key) };
+            for c in choices.iter() {
+                let mut o = RenderOptions::default();
+                o.apply(field, c.name).unwrap();
+                assert_eq!(o.name_of(field), Some(c.name), "{}", def.key);
+            }
+        }
+        // The store's names read into options.
+        let s = store();
+        s.set(SHADOWS.key, Value::Int(1)).unwrap();
+        let mut o = RenderOptions::default();
+        for (field, name) in names(&s).unwrap() {
+            o.apply(field, name).unwrap();
+        }
+        assert_eq!(o.shadows, native_render::options::Shadows::High);
+    }
+}

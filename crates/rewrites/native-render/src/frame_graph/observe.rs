@@ -13,11 +13,11 @@ use frame_scene::SceneId;
 use frame_types::TargetRef;
 
 use super::FrameReport;
-use crate::lighting::Lighting;
+use crate::options::RenderOptions;
 
 /// What the render thread makes the frame's observer with, once, when it
 /// first draws the frame.
-pub type Observe = Box<dyn FnOnce(SceneId, Lighting) -> Box<dyn WalkObserver> + Send>;
+pub type Observe = Box<dyn FnOnce(SceneId, RenderOptions) -> Box<dyn WalkObserver> + Send>;
 
 /// One draw a stage submitted.
 pub struct DrawNote {

@@ -2281,6 +2281,10 @@ pub async fn row_chosen(
     match rows.press(row) {
         Chosen::Stepped(msg) => eprintln!("{msg}"),
         Chosen::Open(id) => open(&cx, chain, id).await?,
+        Chosen::Page(page) => {
+            let screen = cx.entry().ecx.wrapping_sub(ui::LIST);
+            open_page(&cx, chain, screen, page).await?
+        }
         Chosen::Push(id) => {
             let screen = cx.entry().ecx.wrapping_sub(ui::LIST);
             push(&cx, chain, screen, id).await?
@@ -2486,6 +2490,32 @@ pub async fn destructor(cx: Cx, original: u32, on_free: Option<OnFree>) -> Resul
         on_free(cx, screen).await?;
     }
     Ok(Ret::new(r.eax, 4))
+}
+
+/// The retail page screen's opener (stdcall: page id, window, slot, player
+/// mask; `ret 0x10`), as the variant editing options list calls it at
+/// `0x2b770c`: `0x2c83e6` builds the screen request and loads the page
+/// screen on `goof` page `page`.
+pub const OPEN_PAGE: u32 = 0x002c_83e6;
+
+/// Opens the settings page `page` (a `goof` page id of ours) above screen
+/// `over`, on its window and slot, for the pressing player: B returns to
+/// `over`.
+pub async fn open_page(cx: &Cx, chain: u32, over: u32, page: u32) -> Result<(), EntryError> {
+    let Some(mask) = cx.read(|m| player_mask(m, chain))? else {
+        eprintln!("ui: no local player for the press; page {page:#x} not opened");
+        return Ok(());
+    };
+    // The `goof` that holds the page is the main menu map's: a game's maps
+    // have none (docs/game/adding-ui.md, "Open a settings page from a row").
+    if cx.read(ingame).unwrap_or(false) {
+        eprintln!("ui: page {page:#x} is in the main menu's map; not opened in a game");
+        return Ok(());
+    }
+    let (window, slot) = crate::ui_kit::lifecycle::window_slot(cx, over)?;
+    eprintln!("ui: opening page {page:#x} on window {window}, slot {slot}");
+    cx.call(GuestCall::new(OPEN_PAGE).args([page, window, slot, mask])).await?;
+    Ok(())
 }
 
 /// Makes `calls` (stdcall, their arguments read now), then opens the retail

@@ -113,8 +113,14 @@ h2 agent render.parity '{"arm": true}'
   `crates/extensions/agent-proto/src/render.rs`, the method in
   `crates/extensions/game/src/agent_spawn_view.rs`. The private camera is a spectator view: a pose replayed from the player's eye also draws that player's own body, which can cover part of the picture.
 - **`render.capture`.** With `lighting: "retail" | "e3" | "relight-on" |
-  "relight-off"`, the native
-  renderer draws a sealed scene into a private target. The default is
+  "relight-off"` or `options: {lighting, shadows, reflections,
+  anti_aliasing, texture_filtering, ambient_occlusion}` (each a row's value
+  name, [graphics-options.md](../graphics/graphics-options.md); a row left
+  out is the setting's value, a bad name is `INVALID_PARAMS`, and `options`
+  also excludes `pass` and `game_id`), the native
+  renderer draws a sealed scene into a private target. The reply's
+  `options` names the rows asked for, and `render.frame`'s and
+  `render.stats`' frame stats name the `options` each frame was drawn with. The default is
   the latest sealed scene. An explicit `tick` selects that exact scene
   tick, up to 240 ticks ahead of the latest seal. The draw uses the
   resolution shown for that particular present, including a frame the

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 
-use agent_proto::{CaptureLighting, CaptureReply, RpcError, code};
+use agent_proto::{CaptureLighting, CaptureOptions, CaptureReply, RpcError, code};
 
 use super::FrameCapture;
 
@@ -21,6 +21,21 @@ pub trait PrivateCaptureScene: Send + Sync {
     /// while the private worker is drawing or returning its PNG.
     fn ready(&self) -> Result<bool, String>;
     fn draw(&self, lighting: CaptureLighting, output: PrivateCaptureWrite) -> Result<(), String>;
+    /// [`Self::draw`] with Graphics rows by name (`render.capture
+    /// {options}`; a row left out is the setting's value). A source that
+    /// draws more than lighting overrides it; the default draws lighting
+    /// alone and refuses any other row by name.
+    fn draw_with(
+        &self,
+        lighting: CaptureLighting,
+        options: &CaptureOptions,
+        output: PrivateCaptureWrite,
+    ) -> Result<(), String> {
+        if let Some((row, _)) = options.named().into_iter().find(|(row, _)| *row != "lighting") {
+            return Err(format!("this scene source cannot draw options.{row}"));
+        }
+        self.draw(lighting, output)
+    }
 }
 
 /// Select the latest sealed scene, or exactly the requested scene tick.
@@ -145,6 +160,8 @@ pub(super) struct Job {
     source: PrivateCaptureSource,
     tick: Option<u64>,
     lighting: CaptureLighting,
+    /// The rows the request named; `None` when it named none.
+    options: Option<CaptureOptions>,
     scene: Option<Arc<dyn PrivateCaptureScene>>,
     waiting: Arc<()>,
     writing: Option<mpsc::Receiver<Result<Written, String>>>,
@@ -173,8 +190,9 @@ impl Job {
             }
             let (done, received) = mpsc::channel();
             scene
-                .draw(
+                .draw_with(
                     self.lighting,
+                    &self.options.clone().unwrap_or_default(),
                     PrivateCaptureWrite {
                         waiting: Arc::downgrade(&self.waiting),
                         path: self.path.clone(),
@@ -203,6 +221,7 @@ impl Job {
                 present: scene.present(),
                 pass: None,
                 lighting: Some(self.lighting),
+                options: self.options.clone(),
                 scene_hash: Some(format!("{:016x}", scene.scene_hash())),
                 source: None,
             },
@@ -227,6 +246,7 @@ impl FrameCapture {
     pub(super) fn arm_private(
         &self,
         lighting: CaptureLighting,
+        options: Option<CaptureOptions>,
         tick: Option<u64>,
         dir: &Path,
     ) -> Result<u64, RpcError> {
@@ -254,6 +274,7 @@ impl FrameCapture {
             source,
             tick,
             lighting,
+            options,
             scene,
             waiting: Arc::new(()),
             writing: None,
@@ -472,6 +493,7 @@ mod tests {
             let p = FrameCaptureParams {
                 tick,
                 lighting: Some(lighting),
+                options: None,
                 pass: None,
                 game_id: None,
             };
@@ -490,6 +512,7 @@ mod tests {
         let later_params = FrameCaptureParams {
             lighting: Some(CaptureLighting::E3),
             tick: Some(43),
+            options: None,
             pass: None,
             game_id: None,
         };
@@ -542,6 +565,7 @@ mod tests {
         let old = FrameCaptureParams {
             tick: Some(42),
             lighting: Some(CaptureLighting::E3),
+            options: None,
             pass: None,
             game_id: None,
         };
@@ -555,5 +579,40 @@ mod tests {
         std::fs::remove_file(b.path).unwrap();
         std::fs::remove_dir(dir).unwrap();
         *LATEST.lock().unwrap() = None;
+    }
+    /// `render.capture {options}`: rows are named and checked, a lighting
+    /// named twice must agree, and no options is the same request as none.
+    #[test]
+    fn options_name_rows_and_refuse_bad_or_conflicting_ones() {
+        use super::super::{FrameProbe, Hosted};
+
+        static DISPLAY: FrameProbe = FrameProbe::new();
+        static HOST: Hosted = Hosted::new();
+        let c = FrameCapture::new(&DISPLAY, &HOST);
+        c.set_private_source(Some(|_| Ok(None)));
+        let dir = Path::new("unused");
+        let with = |options: CaptureOptions, lighting| FrameCaptureParams {
+            options: Some(options),
+            lighting,
+            ..Default::default()
+        };
+        let bad = CaptureOptions { shadows: Some("sideways".into()), ..Default::default() };
+        let e = c.arm(&with(bad, None), dir).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS);
+        assert!(e.message.contains("options.shadows"), "{}", e.message);
+        let e3 = CaptureOptions { lighting: Some("e3".into()), ..Default::default() };
+        let e = c.arm(&with(e3.clone(), Some(CaptureLighting::Retail)), dir).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS);
+        let pass = FrameCaptureParams { pass: Some(0), options: Some(CaptureOptions::default()), ..Default::default() };
+        assert_eq!(c.arm(&pass, dir).unwrap_err().code, code::INVALID_PARAMS);
+        c.arm(&with(e3, Some(CaptureLighting::E3)), dir).unwrap();
+        c.arm(&with(CaptureOptions::default(), None), dir).unwrap();
+        // The default draw takes lighting alone; another row is named.
+        let scene = Scene::new(1);
+        let (done, _) = mpsc::channel();
+        let out = PrivateCaptureWrite { waiting: Weak::new(), path: PathBuf::new(), done };
+        let aa = CaptureOptions { anti_aliasing: Some("edge".into()), ..Default::default() };
+        let e = scene.draw_with(CaptureLighting::Retail, &aa, out).unwrap_err();
+        assert!(e.contains("options.anti_aliasing"), "{e}");
     }
 }

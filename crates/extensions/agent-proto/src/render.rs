@@ -560,6 +560,70 @@ pub enum CaptureLighting {
     RelightOff,
 }
 
+/// The Graphics rows (docs/graphics/graphics-options.md) by name: what a
+/// private capture draws with, or what a frame was drawn with. A row left
+/// out is the setting's value, so default options are the same as none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaptureOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lighting: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadows: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflections: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anti_aliasing: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture_filtering: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ambient_occlusion: Option<String>,
+}
+
+impl CaptureOptions {
+    /// Each row named, as `(row, value)`, in the page's order.
+    pub fn named(&self) -> Vec<(&'static str, &str)> {
+        [
+            ("lighting", &self.lighting),
+            ("shadows", &self.shadows),
+            ("reflections", &self.reflections),
+            ("anti_aliasing", &self.anti_aliasing),
+            ("texture_filtering", &self.texture_filtering),
+            ("ambient_occlusion", &self.ambient_occlusion),
+        ]
+        .into_iter()
+        .filter_map(|(row, v)| v.as_deref().map(|v| (row, v)))
+        .collect()
+    }
+
+    /// No row is named.
+    pub fn is_empty(&self) -> bool {
+        self.named().is_empty()
+    }
+
+    /// The values each row takes, as the renderer's options spell them
+    /// (`native_render::options`, which a test holds this table to).
+    pub const VALUES: [(&'static str, &'static [&'static str]); 6] = [
+        ("lighting", &["retail", "e3", "relight-on", "relight-off"]),
+        ("shadows", &["retail", "high", "ultra"]),
+        ("reflections", &["retail", "planar", "full"]),
+        ("anti_aliasing", &["off", "edge"]),
+        ("texture_filtering", &["retail", "4x", "8x", "16x"]),
+        ("ambient_occlusion", &["off", "contact"]),
+    ];
+
+    /// Refuses a value no row takes, naming the row and what it takes.
+    pub fn check(&self) -> Result<(), String> {
+        for (row, value) in self.named() {
+            let (_, values) = Self::VALUES.iter().find(|(r, _)| *r == row).expect("a named row has values");
+            if !values.contains(&value) {
+                return Err(format!("options.{row}: {value:?} is not one of {}", values.join(", ")));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `render.capture`: the frame of a sim tick as a PNG.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -576,6 +640,11 @@ pub struct FrameCaptureParams {
     /// The tick defaults to the latest sealed scene. Excludes `pass`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lighting: Option<CaptureLighting>,
+    /// Draw the selected sealed scene with these Graphics rows into private
+    /// targets, a row left out being the setting's value. Like `lighting`
+    /// it selects a whole scene and excludes `pass` and `game_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<CaptureOptions>,
     /// Include the rendered package, spawn camera and PNG digest for this
     /// Live capture game. Only whole frames from a spawn view qualify.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -583,6 +652,12 @@ pub struct FrameCaptureParams {
 }
 
 impl FrameCaptureParams {
+    /// Draws a sealed scene again into private targets: `lighting` or
+    /// `options` was given.
+    pub fn is_private(&self) -> bool {
+        self.lighting.is_some() || self.options.is_some()
+    }
+
     /// How far ahead a tick may be asked for: the answer must come within
     /// the agent's deferred-answer limit (300 ticks).
     pub const MAX_AHEAD: u64 = 240;
@@ -605,6 +680,9 @@ pub struct CaptureReply {
     /// The mode the private renderer drew, when requested.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lighting: Option<CaptureLighting>,
+    /// The rows the private renderer drew with, when `options` was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<CaptureOptions>,
     /// The sealed scene's summary hash at that present (`render.scene`);
     /// `null` with no scene source.
     pub scene_hash: Option<String>,

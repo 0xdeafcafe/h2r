@@ -8,11 +8,11 @@
 use agent::compare::Rgba;
 use agent::render::private_graph::{DisplayEpoch, GraphRecording};
 use agent::render::DrawInfo;
-use agent_proto::CaptureLighting;
+use agent_proto::{CaptureLighting, CaptureOptions};
 use agent_proto::frame_graph::{DisplayStats, FrameGraphStats};
 use frame_scene::SceneId;
 use frame_types::TargetRef;
-use native_render::Lighting;
+use native_render::{Lighting, RenderOptions};
 use native_render::frame_graph::{DrawNote, FrameReport, Observe, Snapshot, WalkObserver};
 
 fn mode(lighting: Lighting) -> CaptureLighting {
@@ -24,13 +24,27 @@ fn mode(lighting: Lighting) -> CaptureLighting {
     }
 }
 
-fn stats(id: SceneId, present: u64, lighting: Lighting) -> FrameGraphStats {
+/// The rows `options` holds, by name.
+pub fn names(options: &RenderOptions) -> CaptureOptions {
+    let name = |field: &str| options.name_of(field).map(str::to_owned);
+    CaptureOptions {
+        lighting: name("lighting"),
+        shadows: name("shadows"),
+        reflections: name("reflections"),
+        anti_aliasing: name("anti_aliasing"),
+        texture_filtering: name("texture_filtering"),
+        ambient_occlusion: name("ambient_occlusion"),
+    }
+}
+
+fn stats(id: SceneId, present: u64, options: RenderOptions) -> FrameGraphStats {
     FrameGraphStats {
         map_epoch: id.map_epoch,
         frame: id.frame,
         tick: id.tick,
         present,
-        lighting: mode(lighting),
+        lighting: mode(options.lighting),
+        options: names(&options),
         // Filled when the walk completes.
         scene_hash: String::new(),
         passes: 0,
@@ -48,7 +62,7 @@ fn stats(id: SceneId, present: u64, lighting: Lighting) -> FrameGraphStats {
 /// render thread when the frame is first drawn.
 pub fn observe(present: u64) -> Observe {
     let epoch = DisplayEpoch::current();
-    Box::new(move |id, lighting| Box::new(Display::begin(epoch, present, id, lighting)))
+    Box::new(move |id, options| Box::new(Display::begin(epoch, present, id, options)))
 }
 
 /// One walk of a displayed frame.
@@ -56,7 +70,7 @@ struct Display {
     epoch: DisplayEpoch,
     present: u64,
     id: SceneId,
-    lighting: Lighting,
+    options: RenderOptions,
     /// Present while `render.frame` is armed for this frame.
     graph: Option<GraphRecording>,
     colour: TargetRef,
@@ -64,9 +78,9 @@ struct Display {
 }
 
 impl Display {
-    fn begin(epoch: DisplayEpoch, present: u64, id: SceneId, lighting: Lighting) -> Self {
-        let graph = GraphRecording::begin_display(epoch, || stats(id, present, lighting));
-        Self { epoch, present, id, lighting, graph, colour: TargetRef::None, depth: TargetRef::None }
+    fn begin(epoch: DisplayEpoch, present: u64, id: SceneId, options: RenderOptions) -> Self {
+        let graph = GraphRecording::begin_display(epoch, || stats(id, present, options));
+        Self { epoch, present, id, options, graph, colour: TargetRef::None, depth: TargetRef::None }
     }
 }
 
@@ -146,7 +160,7 @@ impl WalkObserver for Display {
     }
 
     fn complete(self: Box<Self>, report: &FrameReport, scene_hash: u64) {
-        let Self { epoch, present, id, lighting, graph, .. } = *self;
+        let Self { epoch, present, id, options, graph, .. } = *self;
         if let Some(graph) = graph {
             graph.complete(scene_hash, report.render_passes, report.draws, report.submits, None);
         }
@@ -155,7 +169,8 @@ impl WalkObserver for Display {
             frame: id.frame,
             tick: id.tick,
             present,
-            lighting: mode(lighting),
+            lighting: mode(options.lighting),
+            options: names(&options),
             e3: None,
             render_passes: report.render_passes,
             backend_draws: report.draws,
@@ -171,14 +186,33 @@ mod tests {
     #[test]
     fn a_walk_publishes_the_displayed_counters_and_an_armed_walk_records() {
         let id = SceneId { map_epoch: 2, frame: 30, tick: 7 };
-        let report = FrameReport { id, lighting: Lighting::Retail, stages: 1, draws: 5, render_passes: 3, submits: 2 };
+        let options = RenderOptions::default();
+        let report = FrameReport { id, options, stages: 1, draws: 5, render_passes: 3, submits: 2 };
         // Unarmed: counters only.
-        let mut walk = observe(41)(id, Lighting::Retail);
+        let mut walk = observe(41)(id, options);
         assert!(!walk.recording());
         walk.complete(&report, 9);
         let shown = agent::render::private_graph::display_stats().unwrap();
         assert_eq!((shown.present, shown.tick, shown.backend_draws, shown.submits), (41, 7, 5, 2));
         assert_eq!(shown.lighting, CaptureLighting::Retail);
+        // The report names every row the frame was drawn with.
+        assert_eq!(shown.options.named().len(), 6);
+        assert_eq!(shown.options.shadows.as_deref(), Some("retail"));
+    }
+
+    /// The names the proto checks capture options against are the
+    /// renderer's own.
+    #[test]
+    fn the_proto_names_are_the_renderers() {
+        for (field, values) in CaptureOptions::VALUES {
+            let mut o = RenderOptions::default();
+            for v in values {
+                o.apply(field, v).unwrap_or_else(|e| panic!("{e}"));
+                assert_eq!(o.name_of(field), Some(*v), "{field}");
+            }
+        }
+        assert_eq!(CaptureOptions::VALUES.map(|(f, _)| f), native_render::options::FIELDS);
+        assert_eq!(names(&RenderOptions::ENHANCED).shadows.as_deref(), Some("high"));
     }
 
     #[test]
