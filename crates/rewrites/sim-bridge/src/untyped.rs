@@ -4,6 +4,7 @@
 
 use guest_layout::RecordImage;
 use sim_objects::device::{DeviceAnimation, DeviceBody, DeviceDefinition};
+use sim_objects::machine::{MachineDefinition, MachineDoor, MachinePower};
 use sim_objects::scenery::AnimationBlock;
 use sim_objects::{LightRecord, ObjectCore};
 use sim_players::{Player, PlayerGlobals};
@@ -16,6 +17,9 @@ const RECORDS: &[(&str, usize)] = &[
     (DeviceBody::NAME, DeviceBody::UNTYPED),
     (DeviceDefinition::NAME, DeviceDefinition::UNTYPED),
     (DeviceAnimation::NAME, DeviceAnimation::UNTYPED),
+    (MachinePower::NAME, MachinePower::UNTYPED),
+    (MachineDoor::NAME, MachineDoor::UNTYPED),
+    (MachineDefinition::NAME, MachineDefinition::UNTYPED),
     (Player::NAME, Player::UNTYPED),
     (PlayerGlobals::NAME, PlayerGlobals::UNTYPED),
 ];
