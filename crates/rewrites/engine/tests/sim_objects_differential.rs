@@ -2708,7 +2708,9 @@ fn light_entry(g: &mut Guest, root: u32, case: u32) {
 
 std::thread_local! {
     /// The lifted functions a lights root steps inline: the record update,
-    /// its modulation step and the unlink and expiry. The link `c2d00` and
+    /// its modulation step, the unlink and expiry, and the owner leaves
+    /// `b9ce0`, `b9d20`, `baf80` and `bad50` (Rust on the typed side, over the
+    /// pool's objects). The link `c2d00` and
     /// the list removal `1cae40` are callouts on both sides.
     static LIGHTS_TREE: std::cell::Cell<&'static [u32]> = const { std::cell::Cell::new(&[]) };
     /// Whether `answer` answers by [`lights_fake`].
@@ -2770,13 +2772,6 @@ fn lights_fake(g: &mut Guest, target: u32, c: &LightsIn) -> Option<LightsOut> {
             word(g, a[2], float_of(h));
             h
         }
-        0xbad50 => {
-            let h = mix(&[c.eax, c.edi]);
-            for k in 0..3 {
-                word(g, c.esi + 4 * k, float_of(h.rotate_left(k * 7)));
-            }
-            h
-        }
         0x131d60 => {
             let mut inputs = vec![c.eax, c.xmm7];
             inputs.extend(words_at(g, c.ebx, 3));
@@ -2801,20 +2796,6 @@ fn lights_fake(g: &mut Guest, target: u32, c: &LightsIn) -> Option<LightsOut> {
             for k in 0..3 {
                 word(g, c.edi + 4 * k, float_of(h.rotate_left(k * 3)));
             }
-            h
-        }
-        t if t == points::OBJECT_ROOT.base => {
-            out.eax = c.ecx;
-            mix(&[c.ecx])
-        }
-        0xb9ce0 => {
-            let h = mix(&[c.ecx]);
-            out.eax = h & 1;
-            h
-        }
-        0xb9d20 => {
-            let h = mix(&[c.eax]);
-            out.eax = h & 1;
             h
         }
         0x13b390 => {
@@ -3014,9 +2995,9 @@ fn lit(point: &points::Point, cases: u32) {
     FLOATS.with(|x| x.set(false));
     // The lifted functions the root steps inline.
     let inline: &'static [u32] = if point.base == points::LIGHTS_UPDATE.base {
-        &[0xc0c80, 0xc0b00, 0xc3220, 0xc3260]
+        &[0xc0c80, 0xc0b00, 0xc3220, 0xc3260, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50]
     } else {
-        &[0xc0b00, 0xc3220]
+        &[0xc0b00, 0xc3220, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50]
     };
     for &f in inline {
         code.prime(f);

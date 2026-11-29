@@ -8,18 +8,17 @@
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
 //! | `bab40` OBJECT_FUNCTION_VALUE | stack: owner, function argument `+50`, `&weight` | weight cell |
-//! | `bad50` | `eax` owner, `edi` source `+56`, `esi` `&staging` | the first triple of staging |
 //! | `131d60` | `eax` colour function (`def+34`), `ecx` `&out`, `ebx` `&staging`, `xmm7` weight, stack: two staging pointers | out triple |
 //! | `17ca10` | `eax` function (`def+b6`), `xmm0` t, `xmm1` denominator | `xmm0` curve |
 //! | `131c20` | `eax` function, `ecx` `&a`, `esi` `&b`, `edi` `&out`, `xmm5` weight | out triple |
-//! | `baf80` | `ecx` owner | `eax` root |
-//! | `b9ce0` | `ecx` owner | `al` |
-//! | `b9d20` | `eax` owner | `al` |
 //! | `13b390` | `edi` function `+8`/`+10`, stack: phase, input | `xmm0` |
 //! | `13bc00` | `ecx` function `+10`, stack: value | `eax` packed colour |
 //! | `13bb90` | `eax` source, stack: phase, input | `xmm0` |
 //! | `c2d00` | stack: light | the element's list |
 //! | `1cae40` | `edi` `LIGHT_LISTS`, stack: light, `&element[+10]` | the element's list |
+//!
+//! The owner's root `baf80`, tests `b9ce0` and `b9d20` and colour source
+//! `bad50` are `sim_effects::tree` over the objects store.
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_*.c`.
 //!
@@ -35,7 +34,8 @@ use guest_layout::points;
 use sim_objects::LightTable;
 use sim_objects::lights::record::{self, Animated, Constants, DEFINITION_LEN, Evaluated, GameTime, RecordHost};
 use sim_objects::lights::{self, LightHost, LightRecord};
-use sim_objects::store::{SharedLights, SharedObjectAccess, SharedObjects, lock_lights};
+use sim_effects::tree;
+use sim_objects::store::{SharedLights, SharedObjectAccess, SharedObjects, lock_lights, lock_objects};
 use sim_world::Handle;
 
 use super::rows;
@@ -203,11 +203,13 @@ impl RecordHost for RowHost<'_> {
         self.go(&rows::FUNCTION_VALUE, self.below(&rows::FUNCTION_VALUE).args([owner, function_arg, weight])).await;
         let source =
             i32::from(i16::from_le_bytes([light.bytes[record::at::SOURCE], light.bytes[record::at::SOURCE + 1]]));
-        self.go(
-            &rows::SOURCE_LOOKUP,
-            self.below(&rows::SOURCE_LOOKUP).eax(owner).edi(source as u32).esi(self.at(STAGING + 28)),
-        )
-        .await;
+        // `bad50`, in Rust (`sim_effects::tree::change_colour`): a source
+        // outside the owner's table writes nothing, and the staging keeps
+        // the default colour.
+        let colour = tree::change_colour(&lock_objects(&self.objects), owner, source);
+        if let Some(words) = colour {
+            self.put(self.at(STAGING + 28), &words);
+        }
         let w = self.u32_at(weight);
         let function = dw(definition, 0x34);
         for (out, first, second) in [(OUT_A, 40, 56), (OUT_B, 72, 88)] {
@@ -251,16 +253,19 @@ impl RecordHost for RowHost<'_> {
         self.triple_at(self.at(LERP + 24))
     }
 
+    /// `baf80`, in Rust (`sim_effects::tree::root`).
     async fn root(&mut self, owner: u32) -> u32 {
-        self.go(&rows::ROOT, self.c.guest_call(&rows::ROOT).ecx(owner)).await.eax
+        tree::root(&lock_objects(&self.objects), owner)
     }
 
+    /// `b9ce0`, in Rust (`sim_effects::tree::marked`).
     async fn owner_test(&mut self, owner: u32) -> bool {
-        self.go(&rows::OWNER_TEST, self.c.guest_call(&rows::OWNER_TEST).ecx(owner)).await.eax as u8 != 0
+        tree::marked(&lock_objects(&self.objects), owner)
     }
 
+    /// `b9d20`, in Rust (`sim_effects::tree::root_attached`).
     async fn owner_test_2(&mut self, owner: u32) -> bool {
-        self.go(&rows::OWNER_TEST_2, self.c.guest_call(&rows::OWNER_TEST_2).eax(owner)).await.eax as u8 != 0
+        tree::root_attached(&lock_objects(&self.objects), owner)
     }
 
     async fn evaluate(&mut self, block: &[u8], at: usize, phase: u32, input: u32) -> Evaluated {

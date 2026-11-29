@@ -8,8 +8,12 @@
 //! |---|---|---|---|
 //! | `c2d00` link | lights, objects | lights | a light that turns on, or whose anchor is POST |
 //! | `1cae40` list removal | lights | lights | a light that leaves the lists |
-//! | `bab40`, `bad50`, `baf80`, `b9ce0`, `b9d20`, `13bb90` | objects | none | the owner's function values, root and tests |
+//! | `bab40`, `13bb90` | objects | none | the owner's function value, the source function |
 //! | `131d60`, `17ca10`, `131c20`, `13b390`, `13bc00` | none | none | the colour and fade curves, the packed colour |
+//!
+//! The owner's root `baf80`, its two tests `b9ce0` and `b9d20` and the colour
+//! source `bad50` are Rust over the objects store (`sim_effects::tree`), no
+//! callee.
 //!
 //! A callout's seam is the bridge's (`sim_bridge::world::scatter_dirty`,
 //! `import_stores`): the light table goes out before a callee that reads it
@@ -48,9 +52,6 @@ pub const FUNCTION_VALUE: Callee = Callee {
     reads: OBJECTS,
     writes: StoreSet::EMPTY,
 };
-/// `bad50`: the owner's colour source.
-pub const SOURCE_LOOKUP: Callee =
-    Callee { entry: 0x000b_ad50, name: "source_lookup", reads: OBJECTS, writes: StoreSet::EMPTY };
 /// `131d60`: a colour function's curve.
 pub const COLOUR_CURVE: Callee =
     Callee { entry: 0x0013_1d60, name: "colour_curve", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
@@ -60,15 +61,6 @@ pub const FADE: Callee =
 /// `131c20`: the colour interpolation.
 pub const INTERPOLATE: Callee =
     Callee { entry: 0x0013_1c20, name: "colour_interpolate", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `baf80`: the root of an object tree.
-pub const ROOT: Callee =
-    Callee { entry: points::OBJECT_ROOT.base, name: "object_root", reads: OBJECTS, writes: StoreSet::EMPTY };
-/// `b9ce0`.
-pub const OWNER_TEST: Callee =
-    Callee { entry: 0x000b_9ce0, name: "owner_test", reads: OBJECTS, writes: StoreSet::EMPTY };
-/// `b9d20`.
-pub const OWNER_TEST_2: Callee =
-    Callee { entry: 0x000b_9d20, name: "owner_test_2", reads: OBJECTS, writes: StoreSet::EMPTY };
 /// `13b390`: a tag function's evaluator.
 pub const EVALUATE: Callee =
     Callee { entry: 0x0013_b390, name: "function_evaluate", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
@@ -84,13 +76,9 @@ pub const CALLEES: &[Callee] = &[
     LINK,
     LIST_REMOVE,
     FUNCTION_VALUE,
-    SOURCE_LOOKUP,
     COLOUR_CURVE,
     FADE,
     INTERPOLATE,
-    ROOT,
-    OWNER_TEST,
-    OWNER_TEST_2,
     EVALUATE,
     PACK_COLOUR,
     SOURCE,
