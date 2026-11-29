@@ -254,7 +254,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::GAME_SECONDS_TO_TICKS, sites: &[], run: biped::seconds_to_ticks },
     Body { point: &points::BIPED_ANIMATION_KIND, sites: &[], run: biped::animation_kind },
     Body { point: &points::BIPED_AIRBORNE_TEST, sites: &[], run: biped::airborne_test },
-    Body { point: &points::BIPED_LOOK_UPDATE, sites: &biped::LOOK_SITES, run: biped::look_update },
     // Slice 7b: the biped post-physics update (the `bipd` descriptor's slot
     // `+44`) and the part of its tree that is ported (`biped::post`).
     Body { point: &points::BIPED_POST_UPDATE, sites: &biped::POST_SITES, run: biped::post_update },
@@ -601,7 +600,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::unit_state::state", unit_state::state::GUEST_CALLS),
     ("engine::sim_objects::unit_anim", unit_anim::GUEST_CALLS),
     ("engine::sim_objects::unit_rest", unit_rest::GUEST_CALLS),
-    ("engine::sim_objects::biped::look", biped::look::GUEST_CALLS),
     ("engine::sim_objects::biped::post::input", biped::post::input::GUEST_CALLS),
     ("engine::sim_objects::biped::post::probe", biped::post::probe::GUEST_CALLS),
     ("engine::sim_objects::biped::post::steps", biped::post::steps::GUEST_CALLS),

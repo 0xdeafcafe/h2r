@@ -715,6 +715,82 @@ mod biped {
         }
     }
 
+    /// The look update `de190`: the gate, the markers, the clamp and the
+    /// basis are stubs that write what the real callees write.
+    mod look {
+        use super::*;
+
+        const MATRICES: u32 = 0x400;
+
+        fn callees() -> Vec<Callee> {
+            let marker = guest_layout::points::SIM_MARKER_TRANSFORMS.base;
+            let clamp = guest_layout::points::UNIT_CLAMP_DIRECTION.base;
+            vec![
+                Callee { target: 0x10f820, args: 0, regs: &[EAX], masks: &[], reads: &[] },
+                // The buffer pointer and `cl` are not compared: the frame
+                // sits at a different place on each side.
+                Callee { target: marker, args: 3, regs: &[EAX, ESI], masks: &[], reads: &[(Src::Reg(EBX), 0x1c)] },
+                Callee { target: clamp, args: 2, regs: &[EAX], masks: &[(0, 0)], reads: &[(Src::Arg(0), 3)] },
+                Callee { target: 0xde080, args: 0, regs: &[ESI], masks: &[], reads: &[(Src::Reg(EDX), 3)] },
+            ]
+        }
+
+        fn answer(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            let marker = guest_layout::points::SIM_MARKER_TRANSFORMS.base;
+            let clamp = guest_layout::points::UNIT_CLAMP_DIRECTION.base;
+            move |n, s, ram| {
+                let m = mix(seed, n, s.target);
+                let mut r = Rng(u64::from(m) | 1);
+                match s.target {
+                    t if t == marker => {
+                        for i in 0..3 {
+                            ram.put(s.regs[EBX] + 0x60 + 4 * i, r.float());
+                        }
+                        r.pick(&[0, 1, 0x1_0000, 0xffff_0001])
+                    }
+                    t if t == clamp => {
+                        for i in 0..3 {
+                            ram.put(s.args[0] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0xde080 => {
+                        for p in [s.regs[ECX], s.regs[EDI]] {
+                            for i in 0..3 {
+                                ram.put(p + 4 * i, r.float());
+                            }
+                        }
+                        0
+                    }
+                    _ => r.pick(&[0, 0, 0, 1]),
+                }
+            }
+        }
+
+        #[test]
+        fn the_look_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::look_update(cx)) };
+            let callees = callees();
+            for seed in 1..=500u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                let b = UNIT_BODY;
+                put(&mut mem, b + 0x13c, r.pick(&[NONE, 7, 7, 7]));
+                put8(&mut mem, b + 0x116, &(MATRICES as u16).to_le_bytes());
+                for i in 0..3 {
+                    put(&mut mem, b + MATRICES + 0x28 + 4 * i, r.float());
+                    put(&mut mem, b + 0x168 + 4 * i, r.float());
+                    put(&mut mem, b + 0x3cc + 4 * i, r.pick(&[r.float(), 0.0f32.to_bits(), f32::NAN.to_bits()]));
+                }
+                put8(&mut mem, b + 0x3c8, &[r.pick(&[0, 1, 1, 1]) as u8]);
+                let init = Init { eax: UNIT, ..Default::default() };
+                case(0xde190, &f, &[], init, Cmp::Skip, &callees, &answer(seed), &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+
     /// The unit action callbacks `e6830`: the descriptors are rebuilt in free
     /// RAM with callbacks at made-up targets (the stubs answer them), a
     /// third of them none.

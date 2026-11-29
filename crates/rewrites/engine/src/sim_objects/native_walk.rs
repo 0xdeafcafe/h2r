@@ -129,7 +129,6 @@ pub const TYPES: &[&Point] = &[
     // seconds-to-ticks conversion, the animation kind and the landing test,
     // are typed entries: `sim_bridge::sim_biped_leaves`).
     &points::BIPED_UPDATE,
-    &points::BIPED_LOOK_UPDATE,
     &points::BIPED_POST_UPDATE,
     &points::BIPED_CROUCH_STEP,
     &points::BIPED_CROUCH_HEIGHT,

@@ -7,6 +7,7 @@
 use guest_layout::points;
 
 pub mod actions;
+pub mod look;
 pub mod state;
 
 /// The "no object" handle.
@@ -57,6 +58,20 @@ pub trait BipedHost {
     async fn root_velocity(&mut self, object: u32) -> [u32; 3];
     /// `e4d90`: `edx` 2, stack: the object, a kind, a float.
     async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32);
+
+    /// `10f820`: `eax` the object; whether the look is held.
+    async fn look_blocked(&mut self, object: u32) -> bool;
+    /// `SIM_MARKER_TRANSFORMS`: `eax` the body, `ebx` a buffer whose words
+    /// `+60..+6c` are `position` before and after, `ecx` 0, `esi` the node
+    /// matrices, stack: the object, the marker name, 1; whether `ax` found
+    /// it, and the position the buffer holds.
+    async fn look_marker(&mut self, object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]);
+    /// `cba50` (`UNIT_CLAMP_DIRECTION`): `eax` the object, stack: `&aim`
+    /// (three words, clamped in place), 0.
+    async fn look_clamp(&mut self, object: u32, aim: [u32; 3]) -> [u32; 3];
+    /// `de080`: `esi` the body's `+7c`, `edx` `&aim`, `ecx` and `edi` two
+    /// three-word frames it fills; the first two words of each.
+    async fn look_basis(&mut self, node: u32, aim: [u32; 3]) -> ([u32; 2], [u32; 2]);
 }
 
 #[cfg(test)]
@@ -138,6 +153,18 @@ pub(crate) mod fake {
         }
         async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
             self.log.push(format!("fall_impact({object:#x}, {kind}, {weight:#x})"));
+        }
+        async fn look_blocked(&mut self, _: u32) -> bool {
+            false
+        }
+        async fn look_marker(&mut self, _: u32, _: u32, _: u32, _: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
+            (true, position)
+        }
+        async fn look_clamp(&mut self, _: u32, aim: [u32; 3]) -> [u32; 3] {
+            aim
+        }
+        async fn look_basis(&mut self, _: u32, _: [u32; 3]) -> ([u32; 2], [u32; 2]) {
+            ([0; 2], [0; 2])
         }
     }
 

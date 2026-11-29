@@ -55,12 +55,10 @@
 //! are read from the loaded image, as are the `.rdata` constants.
 
 mod leaves;
-pub(in crate::sim_objects) mod look;
 // Slice 7b: the biped post-physics update and its tree.
 pub(in crate::sim_objects) mod post;
 
 pub(super) use leaves::{airborne_test, animation_kind, carrier, seconds_to_ticks};
-pub(super) use look::{LOOK_SITES, look_update};
 pub(super) use post::{
     CONTACT_SITES, CROUCH_HEIGHT_SITES, CROUCH_STEP_SITES, INPUT_SITES, JUMP_SITES, POST_SITES, PROBE_SITES,
     contact_update, crouch_forced, crouch_height, crouch_step, ground_flag, ground_probe, jump_update,

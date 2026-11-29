@@ -4266,11 +4266,6 @@ fn biped_update_leaves() {
     biped_transcripts(&points::GAME_SECONDS_TO_TICKS, 6);
 }
 
-#[test]
-fn biped_update_segments() {
-    biped_transcripts(&points::BIPED_LOOK_UPDATE, 12);
-}
-
 /// The dispatcher reaches the biped body by the `bipd` slot over the
 /// biped's dressing.
 #[test]

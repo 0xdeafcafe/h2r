@@ -12,6 +12,7 @@
 //! | `e2d80` | stack: object, `ret 4` | `al` |
 //! | `e45e0` | `esi` object | |
 //! | `e4c50` | `edi` object | |
+//! | `de190` | `eax` object | |
 //!
 //! | Callee | In | Out |
 //! |---|---|---|
@@ -23,6 +24,10 @@
 //! | `1faf30` | `eax` block | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
 //! | `e4d90` | `edx` 2, stack: object, kind, float | |
+//! | `10f820` | `eax` object | `al` |
+//! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
+//! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
+//! | `de080` | `esi` node, `edx` `&aim`, `ecx` `&A`, `edi` `&B` | the frames |
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
@@ -35,12 +40,13 @@ use crate::callouts::{Scratch, call};
 pub const LABEL: &str = "biped: typed";
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 5] = [
+pub const REPLACED: [&points::Point; 6] = [
     &points::UNIT_ACTIONS_UPDATE,
     &points::BIPED_ACTION,
     &points::BIPED_TIMER_UPDATE,
     &points::BIPED_FALL_UPDATE,
     &points::BIPED_ANIMATION_STATE_UPDATE,
+    &points::BIPED_LOOK_UPDATE,
 ];
 
 const REQUEST: u32 = 0x000e_6900;
@@ -49,6 +55,8 @@ const TIMER_NOTICE: u32 = 0x0010_f430;
 const TIMER_UNWAKE: u32 = 0x000b_fa40;
 const TIMER_STATE_TWO: u32 = 0x001f_af30;
 const FALL_IMPACT: u32 = 0x000e_4d90;
+const LOOK_BLOCKED: u32 = 0x0010_f820;
+const LOOK_BASIS: u32 = 0x000d_e080;
 
 /// The live host: the guest's memory and guest calls through the entry's
 /// `Cx`.
@@ -121,6 +129,42 @@ impl BipedHost for BipedCalls {
         let g = GuestCall::new(FALL_IMPACT).edx(2).args([object, kind, weight]);
         call(&self.cx, "biped fall impact e4d90", g).await;
     }
+    async fn look_blocked(&mut self, object: u32) -> bool {
+        call(&self.cx, "biped look gate 10f820", GuestCall::new(LOOK_BLOCKED).eax(object)).await.eax as u8 != 0
+    }
+    async fn look_marker(&mut self, object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
+        let s = Scratch::new(&self.cx, 0x70);
+        let mut buffer = [0u8; 0x70];
+        for (i, w) in position.iter().enumerate() {
+            buffer[0x60 + 4 * i..0x64 + 4 * i].copy_from_slice(&w.to_le_bytes());
+        }
+        self.put(s.at(0), &buffer);
+        let g = s.below(
+            GuestCall::new(points::SIM_MARKER_TRANSFORMS.base).eax(body).ebx(s.at(0)).ecx(0).esi(matrices).args([object, name, 1]),
+        );
+        let regs = call(&self.cx, "biped look marker", g).await;
+        let found = regs.eax & 0xffff != 0;
+        (found, [self.read32(s.at(0x60)), self.read32(s.at(0x64)), self.read32(s.at(0x68))])
+    }
+    async fn look_clamp(&mut self, object: u32, aim: [u32; 3]) -> [u32; 3] {
+        let s = Scratch::new(&self.cx, 12);
+        let bytes: Vec<u8> = aim.iter().flat_map(|w| w.to_le_bytes()).collect();
+        self.put(s.at(0), &bytes);
+        let g = s.below(GuestCall::new(points::UNIT_CLAMP_DIRECTION.base).eax(object).args([s.at(0), 0]));
+        call(&self.cx, "biped look clamp cba50", g).await;
+        [self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))]
+    }
+    async fn look_basis(&mut self, node: u32, aim: [u32; 3]) -> ([u32; 2], [u32; 2]) {
+        let s = Scratch::new(&self.cx, 0x30);
+        let mut bytes = [0u8; 0x30];
+        for (i, w) in aim.iter().enumerate() {
+            bytes[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        self.put(s.at(0), &bytes);
+        let g = s.below(GuestCall::new(LOOK_BASIS).esi(node).edx(s.at(0)).ecx(s.at(0x10)).edi(s.at(0x20)));
+        call(&self.cx, "biped look basis de080", g).await;
+        ([self.read32(s.at(0x10)), self.read32(s.at(0x14))], [self.read32(s.at(0x20)), self.read32(s.at(0x24))])
+    }
 }
 
 /// `e6830 (object: stack 0) -> al`; `ret 4`.
@@ -164,8 +208,27 @@ pub async fn animation_state(cx: Cx) -> EntryResult {
 }
 
 /// The guest functions the kernels call, declared so the lift keeps them.
-const CALLS: [u32; 7] =
-    [REQUEST, TIMER_BEGIN, TIMER_NOTICE, TIMER_UNWAKE, TIMER_STATE_TWO, FALL_IMPACT, points::OBJECT_ROOT_VELOCITY.base];
+const CALLS: [u32; 11] = [
+    REQUEST,
+    TIMER_BEGIN,
+    TIMER_NOTICE,
+    TIMER_UNWAKE,
+    TIMER_STATE_TWO,
+    FALL_IMPACT,
+    points::OBJECT_ROOT_VELOCITY.base,
+    LOOK_BLOCKED,
+    LOOK_BASIS,
+    points::SIM_MARKER_TRANSFORMS.base,
+    points::UNIT_CLAMP_DIRECTION.base,
+];
+
+/// `de190 (object: eax)`.
+pub async fn look_update(cx: Cx) -> EntryResult {
+    let object = cx.entry().eax;
+    let mut host = BipedCalls::new(cx);
+    biped::look::look_update(&mut host, object).await;
+    Ok(Ret::new(0, 0))
+}
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(&CALLS);
@@ -178,4 +241,5 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw()
         .implement_async(&points::BIPED_ANIMATION_STATE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(animation_state(cx)) })
         .replaces_guest();
+    b.raw().implement_async(&points::BIPED_LOOK_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(look_update(cx)) }).replaces_guest();
 }
