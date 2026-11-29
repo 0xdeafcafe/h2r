@@ -43,8 +43,8 @@ use sim_game::rounds::{self, Change, Plan, Round};
 use sim_game::rows as steps;
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
-use super::engine;
 use super::rows::callee;
+use super::{engine, leaves};
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
 /// The row's guest entry.
@@ -60,7 +60,6 @@ macro_rules! leaf {
     };
 }
 
-leaf!(END, 0x000a_7810, "game_end");
 leaf!(SCORE, 0x0015_b330, "final_score");
 leaf!(SCORED, 0x0015_b3a0, "final_scored");
 leaf!(FINISH, 0x0015_dd10, "game_finish");
@@ -73,9 +72,6 @@ leaf!(ROUND_RESET, 0x0015_7ae0, "round_reset");
 /// The player iterator: reads the players, writes its frame.
 pub const NEXT_PLAYER: Callee =
     callee(0x0019_f240, "next_player", StoreSet::of(&[StoreId::Players]), StoreSet::of(&[StoreId::Game, StoreId::Players]));
-/// An object's flags.
-pub const OBJECT_FLAGS: Callee =
-    callee(0x000b_58c0, "object_flags", StoreSet::of(&[StoreId::Objects]), StoreSet::of(&[StoreId::Objects, StoreId::Game]));
 /// The engine's state virtual: the game type's round logic. Its entry is
 /// not a function: the target is the engine's table's, read at the call.
 pub const STATE_VIRTUAL: Callee = callee(
@@ -87,7 +83,6 @@ pub const STATE_VIRTUAL: Callee = callee(
 
 /// Every fixed function the row calls.
 pub const GUEST_CALLS: &[u32] = &[
-    END.entry,
     SCORE.entry,
     SCORED.entry,
     FINISH.entry,
@@ -97,14 +92,12 @@ pub const GUEST_CALLS: &[u32] = &[
     LOUD.entry,
     ROUND_RESET.entry,
     NEXT_PLAYER.entry,
-    OBJECT_FLAGS.entry,
 ];
 
 /// Row 17.
 pub const POST_GAME: WorldRow = WorldRow {
     body: post_game_body,
     callees: &[
-        END,
         SCORE,
         SCORED,
         FINISH,
@@ -114,7 +107,6 @@ pub const POST_GAME: WorldRow = WorldRow {
         LOUD,
         ROUND_RESET,
         NEXT_PLAYER,
-        OBJECT_FLAGS,
         STATE_VIRTUAL,
     ],
 };
@@ -179,7 +171,7 @@ async fn over(a: &mut Access<'_>, c: &Callouts<'_>) -> Result<(), EntryError> {
     }
     let g = game(a);
     steps::engine_write(a, |s, _| s.ended = 1);
-    c.call(a, &END, row_call(c, &END, g).ebx(1).args([4])).await?;
+    game_end(a, c, 4)?;
     if steps::engine_read(a, |s, _| s.state) == 1 {
         let mut closing = steps::engine_read(a, |s, _| s.next != 1);
         if !closing {
@@ -236,7 +228,7 @@ async fn round_state(a: &mut Access<'_>, c: &Callouts<'_>, ebx: Option<u32>) -> 
     match next {
         3 => {
             steps::engine_write(a, |s, _| s.next_round());
-            c.call(a, &END, round_call(END.entry, g, ebx).args([8])).await?;
+            game_end(a, c, 8)?;
             steps::engine_write(a, |s, e| s.one_second(e));
         }
         2 => {
@@ -263,7 +255,17 @@ async fn round_state(a: &mut Access<'_>, c: &Callouts<'_>, ebx: Option<u32>) -> 
     steps::engine_write(a, |s, _| s.settle());
     let (engine, object) = steps::engine_read(a, |s, e| (e.engine, s.object));
     if engine != 0 && object != u32::MAX {
-        c.call(a, &OBJECT_FLAGS, round_call(OBJECT_FLAGS.entry, g, ebx).args([object, 2])).await?;
+        c.frame(|m| leaves::entity_queue(m, object, 2))?;
+    }
+    Ok(())
+}
+
+/// `0xa7810 (flags)`, `ret 4`: with an engine playing and a game object
+/// (`G+0x24`), the object's entity is told `flags`.
+fn game_end(a: &mut Access<'_>, c: &Callouts<'_>, flags: u32) -> Result<(), EntryError> {
+    let (engine, object) = steps::engine_read(a, |s, e| (e.engine, s.object));
+    if engine != 0 && object != u32::MAX {
+        c.frame(|m| leaves::entity_queue(m, object, flags))?;
     }
     Ok(())
 }
@@ -295,8 +297,7 @@ async fn players(a: &mut Access<'_>, c: &Callouts<'_>, g: u32, ebx: Option<u32>)
             Ok((player, (unit != u32::MAX).then_some(unit)))
         })?;
         if let Some(unit) = unit {
-            let call = round_call(OBJECT_FLAGS.entry, g, None).ebx(e).esi(player).args([unit, 0x20]);
-            c.call(a, &OBJECT_FLAGS, call).await?;
+            c.frame(|m| leaves::entity_queue(m, unit, 0x20))?;
         }
         c.frame(|m| -> Result<(), MemFault> {
             let flags = m.u8(player.wrapping_add(2))?;

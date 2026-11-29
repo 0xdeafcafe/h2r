@@ -75,6 +75,7 @@ fn retail_globals(g: &mut FakeGuest) {
         save::WORLD,
         check::PLAYERS,
         engine::PLAYERS_ARRAY,
+        leaves::NETWORK,
         guest_layout::points::GAME_TIME.base,
     ] {
         if g.u32(at) == Ok(0) {
@@ -293,13 +294,14 @@ fn the_last_rounds_state_two_ends_the_game_in_the_store_with_no_call() {
 fn a_new_state_runs_its_arm_then_the_engines_virtual_then_is_stored() {
     let mut g = round_guest(1, 3, 9);
     g.put_u16(G + 0x6e, 4).put_u32(G + 0x24, 0x77);
+    // The game object's entity replicates on a host: the end (8) and the
+    // closing flag (2) are queued for it, with no call.
+    leaves::tests::host(&mut g, 0x77);
     let (run, game) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
-    assert_eq!(targets(&run), [rounds::END.entry, 0x5555, rounds::OBJECT_FLAGS.entry]);
-    assert_eq!(run.calls[0].args, [8]);
-    assert_eq!((run.calls[0].reserve, run.calls[0].edi, run.calls[0].esi), (GUEST_RESERVE + 0x30 + 0x20, Some(G), Some(G)));
-    let v = &run.calls[1];
-    assert_eq!((v.eax, v.args.clone()), (Some(3), vec![3]));
-    assert_eq!(run.calls[2].args, [0x77, 2]);
+    assert_eq!(targets(&run), [0x5555]);
+    let v = &run.calls[0];
+    assert_eq!((v.eax, v.args.clone(), v.reserve, v.edi, v.esi), (Some(3), vec![3], GUEST_RESERVE + 0x30 + 0x20, Some(G), Some(G)));
+    assert_eq!(leaves::tests::queued(&run.guest, 0x77), 0xa);
     // The round rose, the countdown is the game's rate (30), the state stored.
     let g = &run.guest;
     assert_eq!((g.u16(G + 0x6e).unwrap(), g.u32(G + 0xc00).unwrap(), g.u16(G + 0x6c).unwrap()), (5, 30, 3));
@@ -309,12 +311,14 @@ fn a_new_state_runs_its_arm_then_the_engines_virtual_then_is_stored() {
 #[test]
 fn the_end_of_the_game_runs_once_and_builds_its_request_in_the_frame() {
     let mut g = round_guest(0, 0, 0);
-    g.put_u8(E + 0x1128, 1);
+    g.put_u8(E + 0x1128, 1).put_u32(G + 0x24, 0x77);
+    // The end (4) is queued for the game object's entity, with no call.
+    leaves::tests::host(&mut g, 0x77);
     let (run, _) = run_with(g, rounds::ENTRY, 0.25, |_, _| Regs::default());
-    assert_eq!(targets(&run), [rounds::END.entry, rounds::FINISH.entry, rounds::REQUEST.entry]);
-    assert_eq!((run.calls[0].args.clone(), run.calls[0].ebx), (vec![4], Some(1)));
+    assert_eq!(targets(&run), [rounds::FINISH.entry, rounds::REQUEST.entry]);
+    assert_eq!(leaves::tests::queued(&run.guest, 0x77), 4);
     let at = STACK - RECORD_SIZE - 0x30 + 8;
-    assert_eq!(run.calls[2].eax, Some(at));
+    assert_eq!(run.calls[1].eax, Some(at));
     assert_eq!((run.guest.u32(at + 4).unwrap(), run.guest.u32(at + 8).unwrap(), run.guest.u16(at + 0x20).unwrap()), (0x13, !0, 0xffff));
     assert_eq!(run.guest.u8(G + 0xc08).unwrap(), 1);
     // It ran: the next tick does nothing.
@@ -333,7 +337,6 @@ fn the_end_with_the_results_up_clears_the_flag_and_holds_the_sound_quiet_around_
     assert_eq!(
         targets(&run),
         [
-            rounds::END.entry,
             rounds::FINISH.entry,
             rounds::REQUEST.entry,
             rounds::QUIET_A.entry,
