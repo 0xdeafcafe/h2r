@@ -127,6 +127,8 @@ pub struct World {
     pub input: TickInput,
     /// The subsystems' stores ([`Store`]), in kind order.
     stores: Vec<Box<dyn Store>>,
+    /// Decoded projections of external data, rebuilt when their source changes.
+    derived: Vec<Box<dyn Any + Send>>,
     /// Cached `sim_hash`, cleared by anything that can change a section.
     rng_hash: Cell<Option<(u32, u64)>>,
 }
@@ -145,6 +147,7 @@ impl World {
             probe: Pool::new(PROBE_CAPACITY, PROBE_NAME),
             input: TickInput::default(),
             stores: Vec::new(),
+            derived: Vec::new(),
             rng_hash: Cell::new(None),
         }
     }
@@ -159,6 +162,17 @@ impl World {
         let at = self.stores.partition_point(|s| s.kind() < k);
         self.stores.insert(at, store);
         Ok(())
+    }
+
+    /// Hold a typed projection outside the save and hash. The projection
+    /// tracks changes to its source, including replacement on restore.
+    pub fn hold_derived<T: Any + Send>(&mut self, value: T) {
+        assert!(self.derived::<T>().is_none());
+        self.derived.push(Box::new(value));
+    }
+
+    pub fn derived<T: Any>(&self) -> Option<&T> {
+        self.derived.iter().find_map(|value| value.downcast_ref::<T>())
     }
 
     /// The typed handle a held store keeps its state in: `T` is the

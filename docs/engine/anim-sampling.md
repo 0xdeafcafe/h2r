@@ -12,8 +12,8 @@ ladder (A/B, cache-cold arm, cross-arch, timing).
 
 ## Boundary
 
-The plan put the boundary at the three evaluation wrappers. Step 0 found
-they are not pure animation code:
+The wrappers resolve graph elements and build a sampling view before
+calling the stream kernel at `0x2798a0`.
 
 | Wrapper | Calls before the sampler |
 |---|---|
@@ -21,15 +21,17 @@ they are not pure animation code:
 | `0x279e40` positional blend | the same two, then `divss`, CRT `0x321099` and `0x320fc6` on x87 to split a position into two frames and weights |
 | `0x27a060` interpolated | the same two |
 
-All three take the graph in `eax` and stdcall stack arguments, and end by
-calling `0x2798a0` with `esi` pointing at the view in their own frame. So
-the native body replaces `0x2798a0` instead: it is called only from those
-three, it calls no guest code outside the family, and everything below it
-(the stream dispatcher `0x279860`, the per-mode dispatchers
-`0x27a3c0..0x27a580`, the ~60 evaluators and every codec) goes. The
-wrappers, the resolver and the resource cache stay guest. The other caller
-of the codec table, `0x1c73a0`, stays guest too; it writes its own globals
-before each codec call (see "Globals").
+All three take the graph in `eax` and stdcall stack arguments. They call
+`0x2798a0` with `esi` pointing at the view in their frame. The kernel
+owns the static and animated stream dispatchers, evaluators and codecs.
+
+The [animation manager](animation-manager.md) owns the three sampling wrappers,
+the graph resolver and the sampling view. The manager's pose selection
+chooses the override, secondary, primary or secondary-to-primary mix
+before these wrappers run. `1dbc80` binds named overlays using the
+World's decoded graph names. The positional blend wrapper
+calls the CRT to split the vertical position. The resource cache supplies
+the clip bytes.
 
 ## `0x2798a0` convention
 

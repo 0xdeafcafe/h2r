@@ -135,7 +135,8 @@ fn stub(target: u32, _site: u32, c: &mut CpuAbi, m: &mut FlatMemory) -> u32 {
 }
 
 fn events(h: &mut Harness<'_>) {
-    for seed in 0..4 {
+    for seed in 0..6 {
+        let mut calls = Vec::new();
         h.case(
             0x1c7450,
             seed,
@@ -143,7 +144,13 @@ fn events(h: &mut Harness<'_>) {
                 c.ebx = if seed == 0 { 0 } else { CALLBACK };
                 word(m, STACK + 4, GRAPH);
                 word(m, STACK + 8, TRACK);
-                word(m, STACK + 12, if seed == 0 { 0x380 } else { 0x3000 });
+                let filter = match seed {
+                    0 => 0x380,
+                    4 => 0x3180, // effects only
+                    5 => 0x3200, // frames and sounds
+                    _ => 0x3000,
+                };
+                word(m, STACK + 12, filter);
                 let (a, b): (f32, f32) = if seed == 3 { (6.0, 0.0) } else { (0.0, 6.0) };
                 word(m, STACK + 16, a.to_bits());
                 word(m, STACK + 20, b.to_bits());
@@ -171,6 +178,16 @@ fn events(h: &mut Harness<'_>) {
             },
             |target, site, c, m| {
                 assert_eq!(target, CALLBACK);
+                let event = m.read_u32(c.esp + 12).unwrap();
+                let kind = m.read_u32(event).unwrap() as u16;
+                let expected = match site {
+                    0x1c751f => 0,
+                    0x1c7643 => 1,
+                    0x1c7764 => 2,
+                    _ => unreachable!("event dispatcher selector"),
+                };
+                assert_eq!(kind, expected);
+                calls.push(kind);
                 // The next iteration reloads the interval from the caller,
                 // and reads subsequent event records after the callback.
                 c.xmm[1] = [0x33; 16];
@@ -181,10 +198,149 @@ fn events(h: &mut Harness<'_>) {
                 12
             },
         );
+        match seed {
+            0 => assert!(calls.is_empty()),
+            4 => assert_eq!(calls, [2, 2]),
+            5 => assert_eq!(calls, [0, 0, 1, 1]),
+            _ => {}
+        }
     }
 }
 
 pub(super) fn cases(h: &mut Harness<'_>) {
+    for (seed, vertical) in [-3.25f32, -0.25, 0.0, 1.75, 2.0].into_iter().enumerate() {
+        h.case(0x279e40, seed as u32, |c, m| {
+            c.eax = DATA + 0x100;
+            let args = [
+                DATA, 0x0001_ffff, 7, 0.75f32.to_bits(), vertical.to_bits(),
+                0.5f32.to_bits(), DATA + 0x200, DATA + 0x300, DATA + 0x400,
+            ];
+            for (n, arg) in args.into_iter().enumerate() {
+                word(m, STACK + 4 + 4 * n as u32, arg);
+            }
+            for offset in [0, 4, 12, 16] {
+                word(m, DATA + 0x100 + offset, 1.0f32.to_bits());
+            }
+            for (offset, count) in [(8, 1), (10, 3), (20, 2), (22, 2)] {
+                half(m, DATA + 0x100 + offset, count);
+            }
+        }, |target, _, c, m| {
+            match target {
+                0x1daea0 => {
+                    assert_eq!(c.edx, DATA);
+                    c.eax = DATA + 0x500;
+                    4
+                }
+                0x1ddb40 => {
+                    word(m, c.edi, DATA + 0x700);
+                    word(m, c.edi + 4, DATA + 0x600);
+                    8
+                }
+                0x321099 | 0x320fc6 => {
+                    let lo = m.read_u32(c.esp + 4).unwrap();
+                    let hi = m.read_u32(c.esp + 8).unwrap();
+                    let input = f64::from_bits(u64::from(lo) | (u64::from(hi) << 32));
+                    let value = if target == 0x321099 { input.floor() } else { input.ceil() };
+                    let top = ((c.x87.status >> 11).wrapping_sub(1)) & 7;
+                    let result = guest_layout::entry::f80_from_f32(value as f32);
+                    c.x87.status = (c.x87.status & !(7 << 11)) | (top << 11);
+                    c.x87.st[top as usize] = result;
+                    c.x87.tag = (c.x87.tag & !(3 << (2 * top)))
+                        | (guest_layout::entry::x87_tag(result) << (2 * top));
+                    0
+                }
+                0x2798a0 => {
+                    assert_eq!(m.read_u32(c.esp + 4), Some(DATA));
+                    assert_eq!(m.read_u32(c.esp + 8), Some(DATA + 0x500));
+                    assert_eq!(m.read_u32(c.esi), Some(DATA + 0x700));
+                    40
+                }
+                _ => panic!("unexpected positional sampler call {target:#x}"),
+            }
+        });
+    }
+
+    for (seed, fraction) in [-1.0f32, 0.25, 2.0, f32::NAN].into_iter().enumerate() {
+        h.case(0x27a060, seed as u32, |c, m| {
+            c.eax = DATA;
+            let args = [
+                0x0001_ffff, 7, fraction.to_bits(), 0.5f32.to_bits(),
+                DATA + 0x200, DATA + 0x300, DATA + 0x400,
+            ];
+            for (n, arg) in args.into_iter().enumerate() {
+                word(m, STACK + 4 + 4 * n as u32, arg);
+            }
+            half(m, DATA + 0x500 + 20, 13);
+        }, |target, _, c, m| {
+            match target {
+                0x1daea0 => {
+                    assert_eq!(c.edx, DATA);
+                    c.eax = DATA + 0x500;
+                    4
+                }
+                0x1ddb40 => {
+                    word(m, c.edi, DATA + 0x700);
+                    word(m, c.edi + 4, DATA + 0x600);
+                    8
+                }
+                0x2798a0 => {
+                    assert_eq!((c.eax, c.ecx, c.edx), (DATA + 0x200, 7, DATA + 0x300));
+                    assert_eq!(m.read_u32(c.esi), Some(DATA + 0x700));
+                    40
+                }
+                _ => panic!("unexpected interpolated sampler call {target:#x}"),
+            }
+        });
+    }
+
+    for (seed, size) in [0u32, 37, 4096, (-32i32) as u32].into_iter().enumerate() {
+        h.case(0x279d80, seed as u32, |c, m| {
+            c.eax = DATA;
+            let args = [
+                0x0001_ffff, 7, 2.75f32.to_bits(), 0.5f32.to_bits(),
+                DATA + 0x200, DATA + 0x300, DATA + 0x400, 1,
+            ];
+            for (n, arg) in args.into_iter().enumerate() {
+                word(m, STACK + 4 + 4 * n as u32, arg);
+            }
+        }, |target, _, c, m| {
+            match target {
+                0x1daea0 => {
+                    assert_eq!(c.edx, DATA);
+                    c.eax = DATA + 0x500;
+                    4
+                }
+                0x1ddb40 => {
+                    let sizes = DATA + 0x600;
+                    word(m, c.edi, DATA + 0x700);
+                    word(m, c.edi + 4, sizes);
+                    word(m, sizes, 0);
+                    word(m, sizes + 4, 0);
+                    word(m, sizes + 8, size);
+                    word(m, sizes + 12, 0);
+                    8
+                }
+                0x2798a0 => {
+                    assert_eq!((c.eax, c.ecx, c.edx, c.edi), (DATA + 0x500, DATA + 0x200, 7, size));
+                    assert_eq!(m.read_u32(c.esi), Some(DATA + 0x700));
+                    40
+                }
+                _ => panic!("unexpected pose sampler call {target:#x}"),
+            }
+        });
+    }
+
+    for seed in 0..3 {
+        h.case(0x27a380, seed, |c, m| {
+            c.ecx = DATA;
+            c.eax = [DATA + 0x100, DATA + 4, DATA - 4][seed as usize];
+            for n in 0..8 {
+                word(m, c.ecx + n * 4, 0xaaaa_5555u32.rotate_right(n));
+                word(m, c.eax + n * 4, 0x7312_9751u32.rotate_left(n * 2));
+            }
+        }, |target, _, _, _| panic!("node mask called {target:#x}"));
+    }
+
     for pc in [
         0x1c6bb0, 0x1c6c00, 0x1c6c80, 0x1c6d00, 0x1c6dc0, 0x1c6e30, 0x1c6ea0, 0x1c6ee0, 0x1c6f60,
         0x1c7100, 0x1c7200, 0x1c7300, 0x1c7340, 0x1c7380, 0x1c73a0,

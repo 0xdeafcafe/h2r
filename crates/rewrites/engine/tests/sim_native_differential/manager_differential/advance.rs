@@ -41,7 +41,92 @@ fn setup_channels(m: &mut FlatMemory, seed: u32) {
     }
 }
 
+/// An override supplies the pose even if the secondary is fully weighted.
+fn pose_priority(h: &mut Harness<'_>) {
+    h.case(0x1cd510, 10, |c, m| {
+        setup_channels(m, 0);
+        // A graph without a bound override clip defers to the secondary
+        // at exactly the full-weight threshold.
+        half(m, MANAGER + 0x46, u16::MAX);
+        word(m, MANAGER + 0x80, 0.90f32.to_bits());
+        c.ecx = MANAGER;
+        c.eax = OUT;
+    }, |target, _, _, _| panic!("pose clip selection called {target:#x}"));
+
+    for drop_first_node in [false, true] {
+        let mut calls = Vec::new();
+        h.case(0x1cd590, u32::from(drop_first_node), |c, m| {
+            setup_channels(m, 0);
+            word(m, MANAGER + 0x80, 1.0f32.to_bits());
+            c.esi = 1;
+            word(m, STACK + 4, MANAGER);
+            word(m, STACK + 12, 1.0f32.to_bits());
+            word(m, STACK + 16, MASK);
+            word(m, STACK + 20, OUT);
+            word(m, MASK, 1);
+        }, |target, _, c, m| {
+            calls.push(target);
+            match target {
+                0x1c6f60 => {
+                    assert_eq!(c.ebx, MANAGER + 0x40);
+                    assert_eq!(m.read_u32(c.esp + 16), Some(OUT));
+                    if drop_first_node {
+                        word(m, MASK, 0);
+                    }
+                    16
+                }
+                0x1ce110 => {
+                    assert_eq!((c.ebx, c.edi), (MANAGER, OUT));
+                    4
+                }
+                _ => panic!("override called {target:#x}"),
+            }
+        });
+        if drop_first_node {
+            assert_eq!(calls, [0x1c6f60]);
+        } else {
+            assert_eq!(calls, [0x1c6f60, 0x1ce110]);
+        }
+    }
+}
+
 pub(super) fn cases(h: &mut Harness<'_>) {
+    pose_priority(h);
+    for seed in 0..4 {
+        h.case(0x1ce110, seed, |c, m| {
+            c.ebx = DATA;
+            c.edi = DATA + 0x100;
+            m.bytes[(DATA + 0x6e) as usize] = if seed == 0 { 0 } else { 2 };
+            word(m, DATA + 0x40, if seed == 2 { u32::MAX } else { 1 });
+            half(m, DATA + 0x46, if seed == 3 { u16::MAX } else { 2 });
+            word(m, STACK + 4, 0.75f32.to_bits());
+            for (axis, value) in [0.125f32, -1.5, 42.0].into_iter().enumerate() {
+                word(m, DATA + 0x84 + 4 * axis as u32, value.to_bits());
+                word(m, c.edi + 0x10 + 4 * axis as u32, (value * 0.25).to_bits());
+            }
+        }, |target, _, c, _| {
+            assert_eq!((target, c.esi), (0x1c6e30, DATA + 0x40));
+            c.xmm[0] = u128::from(0.5f32.to_bits()).to_le_bytes();
+            0
+        });
+    }
+
+    for (seed, timer) in [
+        [2, 0, 0, 0],
+        [2, 4, 0, 2],
+        [1, 4, 0, 1],
+        [3, 4, 0, 1],
+        [1, 4, 0, 0],
+        [2, 4, 0, 0],
+        [0x7f, 4, 0, 1],
+        [0x80, 4, 0, 0],
+    ].into_iter().enumerate() {
+        h.case(0x1d9320, seed as u32, |c, m| {
+            c.ecx = DATA;
+            assert!(m.load(DATA, &timer));
+        }, |target, _, _, _| panic!("timer called {target:#x}"));
+    }
+
     for seed in 0..2 {
         h.case(
             0x1cd4e0,

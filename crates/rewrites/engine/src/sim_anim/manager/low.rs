@@ -1,7 +1,7 @@
 //! Playback channels. A channel holds its graph and animation ID, play
 //! flags, speed and current frame. The event masks are 16-bit accumulators.
 use super::*;
-use ::sim_anim::manager_channels::WrappedInterval;
+use ::sim_anim::manager_channels::{ChannelStatus, ClipRef, EventEndpoints, Playback, WrappedInterval};
 use crate::function_eval::constant::{ONE, SMALL};
 use guest_layout::points::TAG_ENTRIES;
 use crate::sim_native::sub_flags;
@@ -226,14 +226,14 @@ fn set_frame(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             c.xmm[0] = c.xmm[1];
         }
     }
-    let playing = g.u8(at(c.esi, 0x12))? & 1;
+    let playing = Playback(g.u8(at(c.esi, 0x12))?.into()).playing();
     logic(c, playing.into(), 128);
     g.set_u32(at(c.esi, 0x1c), low32(c, 0))?;
-    if playing != 0 {
+    if playing {
         c.ecx = byte(c.ecx, g.u8(at(c.esi, 0x11))?);
         let stopped = c.ecx & 9;
         logic(c, stopped, 128);
-        if stopped == 0 {
+        if !ChannelStatus(c.ecx as u8).stopped() {
             c.edx = g.u32(TIME_GLOBAL)?;
             scalar(c, 1, g.u32(at(c.edx, 4))?);
             binary(c, 1, g.u32(at(c.esi, 0x18))?, simd::mulss)?;
@@ -243,11 +243,7 @@ fn set_frame(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             float(c, 0, c.eax)?;
             binary(c, 0, low32(c, 2), simd::subss)?;
             let reached = comiss(c, low32(c, 1), low32(c, 0))? & 1 == 0;
-            let flags = if reached {
-                c.ecx as u8 | 2
-            } else {
-                c.ecx as u8 & !2
-            };
+            let flags = ChannelStatus(c.ecx as u8).reached_end(reached);
             c.ecx = byte(c.ecx, flags);
             logic(c, flags.into(), 128);
             g.set_u8(at(c.esi, 0x11), flags)?;
@@ -309,12 +305,12 @@ fn tick(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
         g.set_u8(at(c.eax, 0x10), delay - 1)?;
         return g.ret(c, 12);
     }
-    let playing = g.u8(at(c.eax, 0x12))? & 1;
+    let playing = Playback(g.u8(at(c.eax, 0x12))?.into()).playing();
     logic(c, playing.into(), 128);
-    if playing != 0 {
-        let stopped = g.u8(at(c.eax, 0x11))? & 9;
-        logic(c, stopped.into(), 128);
-        if stopped == 0 {
+    if playing {
+        let status = ChannelStatus(g.u8(at(c.eax, 0x11))?);
+        logic(c, u32::from(status.0 & 9), 128);
+        if !status.stopped() {
             c.ecx = g.u32(at(c.esp, 12))?;
             c.edx = g.u32(at(c.esp, 8))?;
             push(c, g, c.ecx)?;
@@ -369,8 +365,9 @@ fn finish_advance(c: &mut CpuAbi, g: &Bus<'_>) -> sim_native::Result {
 
 fn same_slot(c: &mut CpuAbi, g: &Bus<'_>) -> Checked<bool> {
     let slot = g.u16(at(c.ebp, 4))?;
-    sub_flags(c, c.edi, slot.into(), 16);
-    Ok(c.edi as u16 == slot)
+    let saved = ClipRef(c.edi).slot();
+    sub_flags(c, saved.into(), slot.into(), 16);
+    Ok(saved == slot)
 }
 
 fn same_index(c: &mut CpuAbi, g: &Bus<'_>, use_eax: bool) -> Checked<bool> {
@@ -424,7 +421,7 @@ fn first_interval(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     c.eax = g.u32(at(sp, 0x20))?;
     push(c, g, c.edx)?;
     c.edx = u32::from(g.u16(at(c.ebp, 0x12))?);
-    c.ecx = byte(c.ecx, c.ecx as u8 & !14);
+    c.ecx = byte(c.ecx, ChannelStatus(c.ecx as u8).begin_step());
     logic(c, c.ecx & 255, 128);
     push(c, g, c.eax)?;
     g.set_u8(at(c.ebp, 0x11), c.ecx as u8)?;
@@ -521,16 +518,17 @@ fn advance(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             merge_events(c, g)?;
             c.eax = word(c.eax, g.u16(at(c.ebp, 0x12))?);
             c.edx = byte(c.edx, (c.eax as u8) >> 1);
-            if c.edx & 1 == 0 {
+            let playback = Playback(c.eax as u16);
+            if !playback.looping() {
                 let p = at(c.ebp, 0x11);
-                g.set_u8(p, g.u8(p)? | 8)?;
+                g.set_u8(p, ChannelStatus(g.u8(p)?).finish())?;
                 c.edx = g.u16(at(c.esi, 0x14))? as i16 as u32;
                 float(c, 0, c.edx)?;
                 binary(c, 0, g.u32(SMALL)?, simd::subss)?;
                 g.set_u32(at(c.esp, 0x20), low32(c, 0))?;
                 return commit_frame(c, g);
             }
-            if c.eax & 0x20 != 0 {
+            if playback.selects_loop_variant() {
                 let loop_frame = g.u16(at(c.esi, 0x2e))?;
                 sub_flags(c, loop_frame.into(), 0, 16);
                 if loop_frame == 0 {
@@ -547,10 +545,10 @@ fn advance(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
         }
         0x1c67eb => {
             c.edi = g.u32(c.eax)?;
-            let reset_speed = g.u8(at(c.ebp, 0x12))? & 8;
-            logic(c, reset_speed.into(), 128);
+            let playback = Playback(g.u8(at(c.ebp, 0x12))?.into());
+            logic(c, u32::from(playback.0 & 8), 128);
             g.set_u32(at(c.ebp, 4), c.edi)?;
-            if reset_speed != 0 {
+            if playback.resets_speed() {
                 scalar(c, 0, g.u32(ONE)?);
                 g.set_u32(at(c.ebp, 0x18), low32(c, 0))?;
             }
@@ -569,7 +567,7 @@ fn advance(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             if same_index(c, g, false)? {
                 merge_events(c, g)?;
                 let p = at(c.ebp, 0x11);
-                g.set_u8(p, g.u8(p)? | 4)?;
+                g.set_u8(p, ChannelStatus(g.u8(p)?).wrap())?;
             }
             commit_frame(c, g)
         }
@@ -596,9 +594,9 @@ fn check_event(c: &mut CpuAbi, g: &mut Bus<'_>, record: u32, frame_in_edx: bool)
     // LAHF, TEST AH,44h: equality selects (start, end]; every other
     // comparison selects [start, end), including an unordered one.
     c.eax = (c.eax & !0xff00) | ((relation | 2) << 8);
-    let include_end = relation == 0x40;
+    let endpoints = EventEndpoints::from_current_frame_comparison(relation);
     let lo = comiss(c, low32(c, 1), low32(c, 0))?;
-    if (lo & 1) != 0 || (include_end && lo != 0) {
+    if !endpoints.past_start(lo) {
         return Ok(());
     }
     let hi = comiss(c, low32(c, 2), low32(c, 1))?;
@@ -607,7 +605,7 @@ fn check_event(c: &mut CpuAbi, g: &mut Bus<'_>, record: u32, frame_in_edx: bool)
     }
     c.ecx = byte(c.ecx, g.u8(record)?);
     let mask = 1u32 << (c.ecx & 31);
-    if frame_in_edx && !include_end {
+    if frame_in_edx && endpoints == EventEndpoints::IncludeStart {
         c.edx = mask;
     } else {
         c.eax = mask;

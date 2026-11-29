@@ -6,9 +6,8 @@
 //! animation. It sets the frame and weight globals, picks a mode and calls
 //! the stream dispatcher `0x279860` for the static and the animated
 //! stream; everything under it (evaluators, codecs) is replaced here with
-//! one call into `sim_anim::sample`. The wrappers themselves stay guest
-//! code: they call the tag resolver and the resource cache, which are not
-//! animation code.
+//! one call into `sim_anim::sample`. The three wrappers in `manager::sampling`
+//! resolve the graph and backing resource before sampling.
 //!
 //! [`stream`] reads the arguments and the view, repeats the setup's
 //! arithmetic, takes the clip from the store (copying the blob the first
@@ -896,6 +895,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
         "engine::sim_anim::manager::graph",
         manager::graph::GUEST_CALLS,
     ),
+    ("engine::sim_anim::manager::sampling", manager::sampling::GUEST_CALLS),
     ("engine::sim_anim::manager::low", manager::low::GUEST_CALLS),
     (
         "engine::sim_anim::manager::queries",

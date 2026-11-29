@@ -22,12 +22,18 @@
 //! |---|---|
 //! | `1cb710(esi S+8; fn, user, S+300, bank+800, bank)` (`bank` = `[4e9bc4] + (slot + 2 user) << 12`, `fn` `166d50` or `166d62`); true and `S+19 & 0xa`: the slot event | `1cb710`, `16674e` |
 //! | `near` = the length of `U+1b0` (`st(0)`) above `[45dc68]`, `far` = `near` and `c8a10(B+4)`; `d03b0(B+4)` clears both; `far` with `1cc260` finding no `0x60000d8`: not far | `24590`, `c8a10`, `d03b0`, `1cc260` |
-//! | `S+98` live: `S+b0` = 1 when far, the length clamped to `[0.5, 1]` when near; the channel stepped; reset ([`slot::reset_channel`]) unless it already runs the wanted clip (`S+a0`), and with neither test the track `[4454e4]` when `S+84` is `0x400000c` | `b6760`, `1cb5b0`, `166c39` |
+//! | `S+98` live: `S+b0` = 1 when far, the length clamped to `[0.5, 1]` when near; the channel stepped; reset ([`Channel::reset`]) unless it already runs the wanted clip (`S+a0`), and with neither test the track `[4454e4]` when `S+84` is `0x400000c` | `b6760`, `1cb5b0`, `166c39` |
 //! | near or far and `S+98` not live: bound (`0x60000d8` far, `0x6000060` near) and the track `[45dcd0]` | `b6760`, `1cb520`, `166c39` |
 //! | `S+b8` live: with `S+84` `0xb000067` bound and set to `fmod(2 (W+188 + 1) dt + S+d4 [45dc6c], value) [45dcfc]`, else reset | `b6760`, `1cb520`, `1c6ea0`, `373b6a`, `1c6560` |
 //! | `S+e4` damped toward 0; at 1, `S+e8` is 0; the manager stepped | `11eed0`, `1cd4e0` |
 //! | at rest (speed 0, nothing held, the five axes 0) and `S+84` `0x400000c`: the idle timer `S+ec` against `S+ee` (drawn from the session's range when 0); past it, a random draw above `[G+9c]` sends `0x600005f`. Not at rest: the timer to 0, and `0x600005f` goes back to `0x400000c` | `187420`, `187a40`, `259d0`, `1469f0`, `166992` |
 //! | `S` bit 0: the pose | `16760c` |
+//!
+//! The manager calls (`1cb710`, `1cc260`, `1cb5b0`, `1c6ea0`, `1c6560`,
+//! `1cb520`, `b6760`, `1cd4e0`, `1d9320`) are Rust in
+//! [`crate::animation_manager`] ([`Manager`], [`Channel`], [`tick_timer`]);
+//! what they still call in the guest is in
+//! [`crate::animation_manager::GUEST_CALLS`].
 //!
 //! **Registers.** Each call sets what its callee reads, checked against
 //! the callee's code: the filter `11eed0` reads `esi`, `edi`, `dl` and
@@ -50,46 +56,32 @@ use guest_layout::points;
 use x87::abi::arith_op;
 
 use super::{Host, leaves};
-use super::slot::{self, BIND, CHANNEL_EVENT, ONE, SESSION, TAGS};
+use super::slot::{self, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
+use crate::animation_manager::{Channel, ClipQuery, Manager, Update, tick_timer};
 use crate::light_constants::{Error, Sse, X87};
 
-/// `1cb710(esi manager; fn, user, word, bank + 0x800, bank)`, `ret 14h`.
-pub const UPDATE: u32 = 0x001c_b710;
 /// `16674e(user, slot)`, `ret 8`.
 pub const SLOT_EVENT: u32 = 0x0016_674e;
-/// `1cc260(eax manager, esi out; name)`, `ret 4`: the word at `out + 2` is
-/// `0xffff` when the name is not found.
-pub const LOOKUP: u32 = 0x001c_c260;
-/// `1cb5b0(ecx manager, edx channel; 0, 0)`, `ret 8`.
-pub const CHANNEL_STEP: u32 = 0x001c_b5b0;
-/// `1c6ea0(eax channel)`: its value in `xmm0`.
-pub const CHANNEL_VALUE: u32 = 0x001c_6ea0;
 /// `_CIfmod`: `st(1)` and `st(0)` in, the remainder in `st(0)`.
 pub const FMOD: u32 = points::CRT_FMOD.base;
-/// `1c6560(eax channel; value)`, `ret 4`.
-pub const CHANNEL_SET: u32 = 0x001c_6560;
 /// `16760c(user, slot)`, `ret 8`.
 pub const POSE: u32 = points::FIRST_PERSON_POSE_UPDATE.base;
 /// `166c39(eax user, ecx slot; value)`, `ret 4`.
 pub const TRACK: u32 = 0x0016_6c39;
 
-/// The callbacks slot 0 and slot 1 hand to [`UPDATE`].
+/// The callbacks slot 0 and slot 1 hand to the manager update ([`Manager::update`]).
 pub const CALLBACKS: [u32; 2] = [0x0016_6d50, 0x0016_6d62];
 
 /// Every function the finish calls as a guest call, and the two callbacks
 /// it hands to the guest, less the slot module's own
-/// ([`slot::GUEST_CALLS`]).
+/// ([`slot::GUEST_CALLS`]) and the manager's
+/// ([`crate::animation_manager::GUEST_CALLS`]).
 pub const GUEST_CALLS: &[u32] = &[
     CALLBACKS[0],
     CALLBACKS[1],
-    UPDATE,
     SLOT_EVENT,
-    LOOKUP,
-    CHANNEL_STEP,
-    CHANNEL_VALUE,
     FMOD,
-    CHANNEL_SET,
     POSE,
     TRACK,
 ];
@@ -97,9 +89,6 @@ pub const GUEST_CALLS: &[u32] = &[
 /// The frame the guest keeps under its caller: the argument, the return
 /// word, `ebp`, `0x2c` bytes of locals and three saved registers.
 pub const FRAME: u32 = 0x50;
-/// `[ebp-10h]`, the one local a callee reads through a pointer (`1cc260`),
-/// at this offset below the caller's stack.
-const LOOKUP_OUT: u32 = 0x10;
 
 const TIME: u32 = 0x0051_0c54;
 const SEAT_INPUTS: u32 = 0x004e_d284;
@@ -206,10 +195,6 @@ pub async fn run(cx: &impl Host, below: u32, user: u32) -> Result<(), EntryError
         }
     }
     let [accel_a, speed_a, accel_b, speed_b] = bounds;
-    // `[ebp-10h]` holds the third bound until `1cc260` writes it.
-    let out = cx.esp().wrapping_sub(below).wrapping_sub(LOOKUP_OUT);
-    put(cx, out, accel_b)?;
-
     // Step 3: the four axes.
     let lo = word(cx, LO)?;
     let one = word(cx, ONE)?;
@@ -280,7 +265,6 @@ pub async fn run(cx: &impl Host, below: u32, user: u32) -> Result<(), EntryError
                     unit,
                     seat,
                     state,
-                    out,
                     one,
                 },
             )
@@ -301,7 +285,7 @@ pub async fn run(cx: &impl Host, below: u32, user: u32) -> Result<(), EntryError
         put(cx, b, flags & !1)?;
     }
     if cx.read(|m| m.u8(at(0x202d)))? != 0 {
-        cx.write(|m| leaves::timer(m, at(0x202c)))?;
+        cx.write(|memory| tick_timer(memory, at(0x202c)))?;
     }
     Ok(())
 }
@@ -315,7 +299,6 @@ struct Slot {
     unit: u32,
     seat: u32,
     state: u32,
-    out: u32,
     one: u32,
 }
 
@@ -330,7 +313,6 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
         unit,
         seat,
         state,
-        out,
         one,
     } = v;
     let sa = |o: u32| s.wrapping_add(o);
@@ -340,7 +322,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
             .ecx(slot)
             .args([spill(word(cx, value)?)]))
     };
-    let live = |channel: u32| cx.read(|m| leaves::channel_live(m, channel));
+    let live = |channel: u32| cx.read(|m| Channel(channel).is_bound(m));
     let weapon = cx.read(|m| object_of(m, state))?;
 
     let bank = word(cx, PALETTES)?.wrapping_add(slot.wrapping_add(user.wrapping_mul(2)) << 12);
@@ -352,8 +334,9 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
         bank.wrapping_add(0x800),
         bank,
     ];
-    let r = cx.call(call(UPDATE).esi(sa(8)).args(args)).await?;
-    if r.eax as u8 != 0 && cx.read(|m| m.u8(sa(0x19)))? & 0xa != 0 {
+    let manager = Manager(sa(8));
+    let updated = manager.update(cx, inner, Update::from(args)).await?;
+    if updated && cx.read(|m| m.u8(sa(0x19)))? & 0xa != 0 {
         cx.call(call(SLOT_EVENT).args([user, slot])).await?;
     }
 
@@ -375,12 +358,9 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
         far = false;
     }
     if far {
-        cx.call(call(LOOKUP).eax(sa(8)).esi(out).args([FAR_CLIP]))
-            .await?;
-        if half(cx, out.wrapping_add(2))? == 0xffff {
-            far = false;
-        }
+        far = manager.lookup_named(cx, inner, FAR_CLIP).await?.is_bound();
     }
+    let query = |name| ClipQuery { name, seat, weapon: KEY };
 
     // The channel `S+98`.
     let channel = sa(0x98);
@@ -393,8 +373,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
             };
             put(cx, sa(0xb0), weight)?;
         }
-        cx.call(call(CHANNEL_STEP).ecx(sa(8)).edx(channel).args([0, 0]))
-            .await?;
+        manager.step_channel(cx, inner, Channel(channel), 0, 0).await?;
         let clip = word(cx, sa(0xa0))?;
         let reset = if far {
             clip != FAR_CLIP
@@ -404,7 +383,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
             true
         };
         if reset {
-            cx.write(|m| slot::reset_channel(m, channel))?;
+            cx.write(|m| Channel(channel).reset(m))?;
             if !near && !far && word(cx, sa(0x84))? == IDLE {
                 cx.call(track(TRACK_IDLE)?).await?;
             }
@@ -416,15 +395,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
         } else {
             (0x803f, NEAR_CLIP)
         };
-        cx.call(
-            call(BIND)
-                .ecx(seat)
-                .edx(KEY)
-                .esi(sa(8))
-                .edi(name)
-                .args([channel, flags]),
-        )
-        .await?;
+        manager.bind(cx, inner, query(name), Channel(channel), flags).await?;
         cx.call(track(TRACK_BOUND)?).await?;
     }
 
@@ -432,17 +403,9 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
     let channel = sa(0xb8);
     if live(channel)? {
         if word(cx, sa(0x84))? != PHASED {
-            cx.write(|m| slot::reset_channel(m, channel))?;
+            cx.write(|m| Channel(channel).reset(m))?;
         } else {
-            cx.call(
-                call(BIND)
-                    .ecx(seat)
-                    .edx(KEY)
-                    .esi(sa(8))
-                    .edi(PHASE_NAME)
-                    .args([channel, 0x803f]),
-            )
-            .await?;
+            manager.bind(cx, inner, query(PHASE_NAME), Channel(channel), 0x803f).await?;
             let dt = word(cx, word(cx, TIME)?.wrapping_add(4))?;
             let phase = {
                 let mut x = X87::new(CW);
@@ -455,7 +418,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
                 fp("phase", x.arith_reg(arith_op::ADD, 1, 0, true));
                 fp("phase", x.fstp_m32())
             };
-            let value = cx.call(call(CHANNEL_VALUE).eax(channel)).await?.xmm0 as u32;
+            let value = Channel(channel).duration(cx, inner).await?;
             let r = cx.call(call(FMOD).st(f80(phase)).st(f80(value))).await?;
             let scaled = {
                 let mut x = X87::new(CW);
@@ -466,8 +429,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
                 fp("fmod", x.fmul_m(word(cx, PHASE_SCALE)?));
                 fp("fmod", x.fstp_m32())
             };
-            cx.call(call(CHANNEL_SET).eax(channel).args([scaled]))
-                .await?;
+            Channel(channel).set_frame(cx, inner, scaled).await?;
         }
     }
 
@@ -480,7 +442,7 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
     if fp("damped", sse.equal(word(cx, position)?, one)) {
         put(cx, sa(0xe8), 0)?;
     }
-    cx.write(|m| leaves::manager_step(m, sa(8)))?;
+    cx.write(|memory| Manager(sa(8)).tick_blends(memory))?;
     let moving = cx.read(|m| leaves::speed(m, user))?;
     let mut rest = fp("speed", sse.equal(moving, 0));
     if rest {

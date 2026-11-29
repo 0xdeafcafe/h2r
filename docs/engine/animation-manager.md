@@ -1,37 +1,57 @@
 # Animation channel manager and graph lookup
 
-Status: Six entries run as arms that answer from Rust once proven, always installed. Cumulative timing awaits verification.
+The phase 1d entries and the unit and first-person manager entry points
+own their Rust continuations.
 
 The channel manager selects, advances and blends the channels on a guest
 object. Its entry points and graph helpers are registered by
 `crates/rewrites/engine/src/sim_anim/manager.rs`. Each body declares its
-entry, instruction range and return selectors. The animation switch owns
-these bodies, including graph resolution. The six phase 1d entries
-install with or without the rest of the group, with no switch of their
-own. See [switches.md](../runtime/switches.md).
+entry, instruction range and return selectors.
 
-## Calls and fallback
+The phase 1d hooks install with the animation group.
+See [switches.md](../runtime/switches.md).
 
-The arms cover channel advance (`1c66a0`), base-pose sampling
-(`1c6f60`), channel selection for sampling (`1cd590`) and the three graph
-entries below. At each entry and return selector, `manager::arm::turn`
-picks who answers the segment. Until the entry has matched 4096 segments
-(`PROVEN_AFTER`) with no difference, and on one segment in 64
-(`AUDIT_EVERY`) after that, the guest answers: `manager::arm::predict`
-evaluates the segment on a CPU copy and a private store log, the bridge
-runs the generated selector once with direct calls routed through the
-dispatcher, and it compares the transfer before the callee can change the
-frame. Otherwise `manager::run` runs the segment and commits it, and the
-guest does not run. A declined segment panics, naming the entry. One difference
-returns that entry to the guest for the rest of the process. The audit
-slots restart at map load, checkpoint revert and restore. The
-differential tests call the lifted entries directly as the reference.
+## Calls and continuations
+
+Rust continuations cover ABI entry points for channel advance (`1c66a0`), base-pose
+sampling (`1c6f60`), channel selection for sampling (`1cd590`) and the
+graph entries below. A continuation receives the live CPU and guest memory
+after each callout. A segment that declines panics with its entry and
+reason. The differential tests call the lifted entries directly as the
+reference.
 
 `sim_anim::manager_channels` computes the loop-frame interval, playback
 rate class and channel mix on transient values gathered from the current
 frame. Threshold reads follow the guest's comparison order. The adapter
-reads the channel again after a callback. Channel advance can write the
-packed clip at channel `+4`, playback flags at `+0x11`, event masks at
+reads the channel again after a callback.
+
+The first-person row uses `engine::animation_manager` to initialise its
+weapon manager, resolve named tracks, bind channels and set frames. The
+unit and first-person rows share typed channel reset, tick, absolute frame
+advance and manager update. The update rereads clip identity after event
+callbacks and rereads the loop start before dispatching the wrapped interval.
+
+The operations run on any `players_phases::Host`: the first-person row's
+callout handle or a plain `Cx`. They also hold the manager's small leaves
+(the timers `1d9320` and `1cd4e0`, the channel test `b6760`, the graph
+`1cc2d0` and the node lookup `1cbde0`), and `animation_manager::GUEST_CALLS`
+lists what they still call in the guest.
+
+The pose entry `1cd510` selects a bound override, a fully weighted
+secondary, or a primary clip. The sampling entry `1cd590` can also mix
+the secondary and primary, in that order. The typed selection in
+`sim_anim::manager_channels` uses the adapter's live channel and threshold
+reads. The adapter checks the live pose mask again after an override
+sample before calling the translation helper.
+
+The event dispatcher `1c7450` walks typed frame, sound and effect
+records over the half-open window `[low, high)`. Resource references
+filter on object flags and playback direction. Each callback gets its
+own record in the guest frame. The dispatcher reloads the endpoints and
+reads subsequent records after the callback.
+
+Channel advance can write the packed clip at channel `+4`, playback flags
+at `+0x11`, event masks at
 `+0x14` and `+0x16`, and speed at `+0x18`. It checks the saved clip
 against the live channel before calling `1c6560` to commit the frame at
 `+0x1c`. The comparison includes the stack slots holding the saved clip,
@@ -44,8 +64,8 @@ and graph records stay in guest RAM across callbacks, including the resource
 request and RNG paths. A callback can replace a channel or change an alias
 before the caller reads it again.
 
-The bridge installs a body only when the image exports its entry and all
-return selectors. A declined first segment panics
+For the manager bodies that use retail selectors, the bridge checks that
+the image exports the entry and each return site. A declined first segment panics
 (`anim <entry>: float at <pc>`, or `anim <entry>: fault at <pc>: <why>`
 with the access the plan refused, from `sim_native::take_decline`). If a
 child declines after its caller commits, the bridge hands the pending
@@ -72,33 +92,45 @@ runs on). A plan with an access trap installed declines.
 dependencies and `1ddb40` constructs the sampling view. The preload
 arm decodes clip links and resource indices into a bounded Rust table.
 It checks live residency as it follows links and stops at the first cache
-request. The next segment reads the graph and current link again. Writes
-through physical aliases and changes of guest view or simulation epoch
+request. The next segment reads the graph and current link again.
+
+Writes through physical aliases and changes of guest view or simulation epoch
 invalidate the table. Blocks with staged writes use the ordered walk.
 
 The sampling wrappers consume the 12-byte view from `1ddb40`: the
 resource data and sizes pointers, node count, frame-info type and frame
-count. The view stores interleave with register pops, so writes through
-an alias of the saved stack frame affect the returned registers.
+count. The typed resource lookup at `1dd7c0` resolves inline data or calls
+the cache at `1237e0` and reads the live resource offset on return. The
+view stores interleave with register pops, so writes through an alias of
+the saved stack frame affect the returned registers.
 
-For the named record search at `1dd560`, `manager/graph/lookup.rs`
-indexes unique signed IDs in ascending blocks. The index tracks guest writes through
-physical aliases and expires on a guest view or simulation epoch change.
-Misses, ineligible blocks and ranges with pending stores use the original
-search order.
+`1dbc80` resolves an overlay. Its typed path cursor (`2963f0`) tries
+exact names and `any` through the mode, weapon class and weapon type
+blocks. After finding the overlay it preloads the clip, then visits the
+requested and selected states in the local and inherited graphs.
+
+The cache request `1236f0` is a guest callout. The separate action lookup
+`1db170` also still runs in the lifted image.
+
+The World holds decoded signed name blocks for `1dd560`
+(`manager/graph/lookup.rs`). A write through a physical alias, a new
+guest view or a simulation epoch change invalidates the blocks. They
+are derived data outside the World save and hash.
+
+The Rust binary search uses the same midpoints for duplicate and unordered keys.
+Blocks with pending writes use ordered reads from the segment journal.
 
 ## Verification
-
-The read-only agent method `anim.manager` reports matched, differed,
-interrupted and answered segments per entry and retains the
-first difference. The live arm checks the transfer, CPU state (including defined
-flags, x87 and XMM) and final bytes at predicted physical write addresses.
-See the [agent API](../runtime/agent-api-checks.md#anim-the-animation-graph-walk).
 
 The lifted differential `every_manager_entry_and_return_site` checks the
 body inventory and return selectors against the original control-flow
 graphs. At each reached boundary it compares transfers, registers, flags
 and all fixture RAM, including bytes outside the predicted write set.
 For the six arm entries it also checks that predicting leaves RAM intact
-and compares the prediction to the lifted result. The chained lookup case also exercises a shared preload hook. The cumulative timing gate is in
-[sim-rewrite.md](sim-rewrite.md).
+and compares the prediction to the lifted result.
+
+The `H2_XBE` overlay case follows both versions through the named
+searches and preload entry, stubbing the cache request at its call
+boundary. The pose and event cases also exercise callback edits to the
+pose mask and event records. The chained lookup case exercises a shared
+preload hook. The cumulative timing gate is in [sim-rewrite.md](sim-rewrite.md).

@@ -7,7 +7,8 @@ use runtime::{Guest, WatchId};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-const OWNER: &str = "animation-graph-blocks";
+const CLIP_OWNER: &str = "animation-graph-clips";
+const NAME_OWNER: &str = "animation-graph-names";
 const MAX_BLOCKS: usize = 128;
 const MAX_RECORDS: u32 = 16 * 1024;
 
@@ -29,90 +30,80 @@ impl Block {
     }
 }
 
-/// Blocks with repeated or unordered IDs retain the guest's binary
-/// search. On strictly increasing blocks each reachable hit is unique.
 #[derive(Default)]
-struct Cache {
+struct Watch {
     sim_epoch: u64,
-    watch: Option<((u64, u64), WatchId)>,
-    tables: HashMap<Block, Option<HashMap<u32, u32>>>,
-    clips: HashMap<(u32, u32), Arc<Dependencies>>,
+    subscription: Option<((u64, u64), WatchId)>,
+}
+
+#[derive(Default)]
+struct Cache<T> {
+    watch: Watch,
+    tables: T,
     records: u32,
 }
 
-static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
+static CLIPS_CACHE: LazyLock<Mutex<Cache<HashMap<(u32, u32), Arc<Dependencies>>>>> =
+    LazyLock::new(Mutex::default);
 
-impl Cache {
-    fn refresh(&mut self, ram: &mut Guest, additional: u32) {
+/// Decoded names copied out of the graph blocks. World holds this derived
+/// data across calls; the guest write watch governs the lifetime of each copy.
+#[derive(Default)]
+pub struct GraphNames(Cache<HashMap<Block, Box<[i32]>>>);
+
+impl Watch {
+    fn refresh(&mut self, ram: &mut Guest, owner_name: &'static str, full: bool) -> (WatchId, bool) {
         let epoch = ram.write_watch_epoch();
         let sim_epoch = sim_core::epoch::SIM.get();
-        let full = additional != 0
-            && (self.tables.len() + self.clips.len() >= MAX_BLOCKS
-                || self.records + additional > MAX_RECORDS);
-        if full
-            || sim_epoch != self.sim_epoch
-            || self
-                .watch
-                .is_none_or(|(old, id)| old != epoch || ram.has_dirty(id))
+        if let Some((old, id)) = self.subscription
+            && old == epoch && self.sim_epoch == sim_epoch && !full && !ram.has_dirty(id)
         {
-            // Watch IDs belong to a Guest. On a change of view, retire this
-            // owner's subscription in the incoming Guest only. A fresh epoch
-            // always discards all lookup tables.
-            for (id, owner) in ram.write_watch_owners() {
-                if owner == OWNER {
-                    ram.unsubscribe_writes(id);
-                }
-            }
-            self.sim_epoch = sim_epoch;
-            self.watch = Some((epoch, ram.subscribe_writes(OWNER)));
-            self.tables.clear();
-            self.clips.clear();
-            self.records = 0;
+            return (id, false);
         }
-    }
-
-    fn find(&mut self, ram: &mut Guest, block: Block, len: usize, key: u32) -> Option<u32> {
-        self.refresh(ram, if self.tables.contains_key(&block) { 0 } else { block.count });
-        if let std::collections::hash_map::Entry::Vacant(slot) = self.tables.entry(block) {
-            let (_, id) = self.watch?;
-            ram.watch_virtual_read(id, block.records, len).ok()?;
-            let mut names = HashMap::with_capacity(block.count as usize);
-            let mut previous = None;
-            for index in 0..block.count {
-                let name = ram.u32(block.records + index * block.stride).ok()?;
-                if previous.is_some_and(|v| v >= name as i32) {
-                    break;
-                }
-                previous = Some(name as i32);
-                names.insert(name, index);
+        for (id, owner) in ram.write_watch_owners() {
+            if owner == owner_name {
+                ram.unsubscribe_writes(id);
             }
-            self.records += block.count;
-            slot.insert((names.len() == block.count as usize).then_some(names));
         }
-        self.tables.get(&block)?.as_ref()?.get(&key).copied()
+        let id = ram.subscribe_writes(owner_name);
+        self.sim_epoch = sim_epoch;
+        self.subscription = Some((epoch, id));
+        (id, true)
     }
 }
 
-pub(super) fn find(
-    plan: &mut Bus<'_>,
-    records: u32,
-    count: u32,
-    stride: u32,
-    key: u32,
-) -> Option<u32> {
-    let block = Block {
-        records,
-        count,
-        stride,
-    };
-    let span = block.span()?;
-    // Never admit tag bytes supplied by the uncommitted stack journal.
-    // The Guest guard excludes concurrent writes while checking/building.
-    let ram = plan.unstaged_read(records, span)?;
-    CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .find(ram, block, span, key)
+impl GraphNames {
+    pub(super) fn block(
+        &mut self, plan: &mut Bus<'_>, records: u32, count: u32, stride: u32,
+    ) -> Option<&[i32]> {
+        let block = Block { records, count, stride };
+        let span = block.span()?;
+        // The exclusive guest guard excludes concurrent writes. Staged
+        // writes can alias the block, so leave those to the ordered walk.
+        let ram = plan.unstaged_read(records, span)?;
+        self.read_block(ram, block, span)
+    }
+
+    fn read_block(&mut self, ram: &mut Guest, block: Block, span: usize) -> Option<&[i32]> {
+        let cache = &mut self.0;
+        let full = !cache.tables.contains_key(&block)
+            && (cache.tables.len() >= MAX_BLOCKS || cache.records + block.count > MAX_RECORDS);
+        let (watch, reset) = cache.watch.refresh(ram, NAME_OWNER, full);
+        if reset {
+            cache.tables.clear();
+            cache.records = 0;
+        }
+        if let std::collections::hash_map::Entry::Vacant(slot) = cache.tables.entry(block) {
+            ram.watch_virtual_read(watch, block.records, span).ok()?;
+            let names = (0..block.count)
+                .map(|index| ram.u32(block.records + index * block.stride).map(|name| name as i32))
+                .collect::<Result<Box<[_]>, _>>()
+                .ok()?;
+            cache.records += block.count;
+            slot.insert(names);
+        }
+        cache.tables.get(&block).map(Box::as_ref)
+    }
 }
 
 /// A return from a cache request can change the clip block, a link, or the
@@ -133,17 +124,21 @@ pub(super) fn dependencies(
     }
     let ram = plan.unstaged_read(base, len)?;
     let key = (base, count);
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let additional = if cache.clips.contains_key(&key) { 0 } else { count };
-    cache.refresh(ram, additional);
-    if let Some(table) = cache.clips.get(&key) {
+    let mut cache = CLIPS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let full = !cache.tables.contains_key(&key)
+        && (cache.tables.len() >= MAX_BLOCKS || cache.records + count > MAX_RECORDS);
+    let (watch, reset) = cache.watch.refresh(ram, CLIP_OWNER, full);
+    if reset {
+        cache.tables.clear();
+        cache.records = 0;
+    }
+    if let Some(table) = cache.tables.get(&key) {
         return Some((base, offset / CLIP_BYTES, Arc::clone(table)));
     }
-    let (_, id) = cache.watch?;
     let physical = ram.physical_read(base, len)? as usize;
-    ram.watch_virtual_read(id, base, len).ok()?;
+    ram.watch_virtual_read(watch, base, len).ok()?;
     let table = Arc::new(Dependencies::decode(&ram.physical_ram()[physical..physical + len])?);
-    cache.clips.insert(key, Arc::clone(&table));
+    cache.tables.insert(key, Arc::clone(&table));
     cache.records += count;
     Some((base, offset / CLIP_BYTES, table))
 }
@@ -161,7 +156,7 @@ mod tests {
             stride: 8,
         };
         let len = block.span().unwrap();
-        let mut cache = Cache::default();
+        let mut cache = GraphNames::default();
         let fixture = || {
             let mut g = Guest::new();
             for addr in [block.records, 0x20000] {
@@ -175,23 +170,20 @@ mod tests {
         };
         let mut a = fixture();
         let mut b = fixture();
-        assert_eq!(cache.find(&mut a, block, len, 6), Some(1));
+        assert_eq!(cache.read_block(&mut a, block, len), Some(&[3, 6, 9][..]));
         a.set_u32(0x20008, 5).unwrap();
-        assert_eq!(cache.find(&mut a, block, len, 6), None);
-        assert_eq!(cache.find(&mut a, block, len, 5), Some(1));
-        assert_eq!(cache.find(&mut b, block, len, 6), Some(1));
-        assert_eq!(cache.find(&mut a, block, len, 6), None);
+        assert_eq!(cache.read_block(&mut a, block, len), Some(&[3, 5, 9][..]));
+        assert_eq!(cache.read_block(&mut b, block, len), Some(&[3, 6, 9][..]));
+        assert_eq!(cache.read_block(&mut a, block, len), Some(&[3, 5, 9][..]));
         assert_eq!(a.write_watch_owners().len(), 1);
         a.set_u32(0x20008, 3).unwrap();
-        assert_eq!(cache.find(&mut a, block, len, 3), None, "duplicate name");
+        assert_eq!(cache.read_block(&mut a, block, len), Some(&[3, 3, 9][..]));
         a.unmap(block.records, 0x1000).unwrap();
-        a.map(block.records, 0x1000, 0x4000, Permissions::RW)
-            .unwrap();
+        a.map(block.records, 0x1000, 0x4000, Permissions::RW).unwrap();
         for (i, value) in [11, 12, 13].into_iter().enumerate() {
-            a.set_u32(block.records + i as u32 * block.stride, value)
-                .unwrap();
+            a.set_u32(block.records + i as u32 * block.stride, value).unwrap();
         }
-        assert_eq!(cache.find(&mut a, block, len, 12), Some(1));
+        assert_eq!(cache.read_block(&mut a, block, len), Some(&[11, 12, 13][..]));
     }
 
     #[test]
@@ -222,6 +214,7 @@ mod tests {
                 g.set_u32(sp + offset, word).unwrap();
             }
         }
+        let mut names = GraphNames::default();
         for (sp, expected) in [(warm, records + 8), (alias, 0)] {
             let mut cpu = CpuAbi {
                 esp: sp,
@@ -229,7 +222,7 @@ mod tests {
                 esi: 2,
                 ..Default::default()
             };
-            assert!(manager::run(&mut cpu, &mut g, text).unwrap().is_some());
+            assert!(manager::run_graph_record(&mut cpu, &mut g, &mut names).unwrap().is_some());
             assert_eq!(cpu.eax, expected);
         }
         // The pushes of EBX and ESI replace the first two keys.

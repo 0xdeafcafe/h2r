@@ -27,8 +27,10 @@ Phase 26 (`first_person`, docs/engine/sim-rewrite-tick.md) does not
 enter `166d75`: it runs the same steps as typed Rust,
 `engine::players_phases::finish::run`, with the x87 values on the x87
 crate. The filter step `11eed0` is `sim_anim::filter::step`
-(`players_phases::leaves::filter`); the animation manager's leaves and
-the events are each one awaited guest call. The module's tables list
+(`players_phases::leaves::filter`); the animation manager's update, binds,
+lookups and timers are `engine::animation_manager` (`Manager`, `Channel`),
+which awaits only the calls in `animation_manager::GUEST_CALLS`; the events
+are each one awaited guest call. The module's tables list
 each callee and the registers it reads; `first_person_finish_matches_lifted` in
 `crates/rewrites/engine/tests/sim_tick_differential.rs` compares it with
 lifted `166d75`.

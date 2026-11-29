@@ -2,6 +2,173 @@
 //! a fresh channel on each resume. Only the decision and its arithmetic
 //! effects live here. All SSE exceptions must be masked on entry.
 
+/// A clip reference carries the index in its owning graph and the graph
+/// inheritance slot. The two halves may be updated independently by the ABI.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ClipRef(pub u32);
+
+impl ClipRef {
+    pub const NONE: Self = Self(u32::MAX);
+
+    pub const fn slot(self) -> u16 {
+        self.0 as u16
+    }
+
+    pub const fn index(self) -> u16 {
+        (self.0 >> 16) as u16
+    }
+
+    pub const fn is_bound(self) -> bool {
+        self.index() != u16::MAX
+    }
+}
+
+/// Configuration stored in the channel's 16-bit playback field.
+#[derive(Clone, Copy, Debug)]
+pub struct Playback(pub u16);
+
+impl Playback {
+    pub fn playing(self) -> bool {
+        self.0 & 1 != 0
+    }
+
+    pub fn looping(self) -> bool {
+        self.0 & 2 != 0
+    }
+
+    pub fn resets_speed(self) -> bool {
+        self.0 & 8 != 0
+    }
+
+    pub fn selects_loop_variant(self) -> bool {
+        self.0 & 0x20 != 0
+    }
+
+    pub fn interpolates(self) -> bool {
+        self.0 & 0x40 != 0
+    }
+}
+
+/// The two graph node masks have a fixed precedence when both flags are set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NodeMask {
+    None,
+    Primary,
+    Secondary,
+}
+
+impl Playback {
+    pub fn node_mask(self) -> NodeMask {
+        if self.0 & (1 << 11) != 0 {
+            NodeMask::Primary
+        } else if self.0 & (1 << 10) != 0 {
+            NodeMask::Secondary
+        } else {
+            NodeMask::None
+        }
+    }
+}
+
+/// A frame event uses one or the other endpoint of its playback interval.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EventEndpoints {
+    IncludeStart,
+    IncludeEnd,
+}
+
+impl EventEndpoints {
+    pub fn from_current_frame_comparison(flags: u32) -> Self {
+        if flags == 0x40 {
+            Self::IncludeEnd
+        } else {
+            Self::IncludeStart
+        }
+    }
+
+    pub fn past_start(self, frame_vs_start: u32) -> bool {
+        frame_vs_start & 1 == 0 && (self == Self::IncludeStart || frame_vs_start == 0)
+    }
+
+    pub fn before_end(self, end_vs_frame: u32) -> bool {
+        end_vs_frame & 1 == 0 && (self == Self::IncludeEnd || end_vs_frame != 0)
+    }
+}
+
+/// Runtime status, separate from the playback configuration.
+#[derive(Clone, Copy, Debug)]
+pub struct ChannelStatus(pub u8);
+
+impl ChannelStatus {
+    pub fn stopped(self) -> bool {
+        self.0 & 9 != 0
+    }
+
+    pub fn begin_step(self) -> u8 {
+        self.0 & !14
+    }
+
+    pub fn reached_end(self, reached: bool) -> u8 {
+        (self.0 & !2) | (u8::from(reached) << 1)
+    }
+
+    pub fn finish(self) -> u8 {
+        self.0 | 8
+    }
+
+    pub fn wrap(self) -> u8 {
+        self.0 | 4
+    }
+}
+
+/// The animation interpolator stores its elapsed time and duration as
+/// signed bytes. Increment/decrement wraps before the boundary comparison.
+#[derive(Clone, Copy, Debug)]
+pub struct BlendTimer {
+    pub duration: u8,
+    pub flags: u8,
+}
+
+impl BlendTimer {
+    pub fn active(self) -> bool {
+        self.duration != 0 && self.flags & 2 == 0
+    }
+
+    pub fn increasing(self) -> bool {
+        self.flags & 1 != 0
+    }
+
+    pub fn step(self, elapsed: u8) -> TimerStep {
+        let (elapsed, limit, finished) = if self.increasing() {
+            let elapsed = elapsed.wrapping_add(1);
+            (elapsed, self.duration, elapsed as i8 >= self.duration as i8)
+        } else {
+            let elapsed = elapsed.wrapping_sub(1);
+            (elapsed, 0, elapsed as i8 <= 0)
+        };
+        TimerStep {
+            elapsed,
+            stop_at: finished.then_some(limit),
+        }
+    }
+}
+
+pub struct TimerStep {
+    pub elapsed: u8,
+    pub stop_at: Option<u8>,
+}
+
+/// Convert a clip's signed frame count to the channel duration, keeping the
+/// upper lanes of the caller's scalar destination.
+pub fn clip_duration(
+    frames: i16,
+    seconds_per_frame: u32,
+    destination: u128,
+    mxcsr: &mut u32,
+) -> Result<u128, simd::Xm> {
+    let count = simd::cvtsi2ss(mxcsr, destination, frames as u32)?;
+    simd::mulss(mxcsr, count, seconds_per_frame)
+}
+
 /// The interval to dispatch when advancing a looping clip past its end.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WrappedInterval {
@@ -26,6 +193,47 @@ pub enum Mix {
     Primary,
     Secondary,
     Both,
+}
+
+#[derive(Clone, Copy)]
+pub enum PoseChannel {
+    Override,
+    Secondary,
+    Primary,
+}
+
+/// Choose the first bound pose channel that can supply a full pose.
+pub fn select_pose_clip<E>(
+    mut available: impl FnMut(PoseChannel) -> Result<bool, E>,
+) -> Result<Option<PoseChannel>, E> {
+    for channel in [PoseChannel::Override, PoseChannel::Secondary, PoseChannel::Primary] {
+        if available(channel)? {
+            return Ok(Some(channel));
+        }
+    }
+    Ok(None)
+}
+
+/// A mixed pose samples the secondary before the primary.
+pub enum PoseSelection {
+    Sample(PoseChannel),
+    Mix,
+}
+
+impl PoseSelection {
+    pub fn for_sampling<E>(
+        override_bound: bool,
+        secondary: impl FnOnce() -> Result<Mix, E>,
+    ) -> Result<Self, E> {
+        if override_bound {
+            return Ok(Self::Sample(PoseChannel::Override));
+        }
+        Ok(match secondary()? {
+            Mix::Primary => Self::Sample(PoseChannel::Primary),
+            Mix::Secondary => Self::Sample(PoseChannel::Secondary),
+            Mix::Both => Self::Mix,
+        })
+    }
 }
 
 /// Selection for a bound secondary channel. The final comparison's

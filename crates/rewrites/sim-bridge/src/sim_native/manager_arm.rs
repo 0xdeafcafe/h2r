@@ -9,7 +9,15 @@ pub(super) fn run(
     pc: u32,
     name: &str,
 ) -> Result<TransferAbi, GuestFault> {
-    let Some(transfer) = manager::run(cpu, &mut ctx.memory(), pc)? else {
+    let transfer = if pc == manager::GRAPH_RECORD {
+        let names = crate::world::graph_names();
+        let mut ram = ctx.memory();
+        let mut names = names.lock().unwrap_or_else(|e| e.into_inner());
+        manager::run_graph_record(cpu, &mut ram, &mut names)
+    } else {
+        manager::run(cpu, &mut ctx.memory(), pc)
+    };
+    let Some(transfer) = transfer? else {
         let caller = ctx.memory().u32(cpu.esp).ok();
         let first_arg = ctx.memory().u32(cpu.esp.wrapping_add(4)).ok();
         super::segment_declined(name, cpu, pc, caller, first_arg);
@@ -78,6 +86,51 @@ mod tests {
         }
         assert_eq!(GUEST.load(Ordering::Relaxed), 0);
         assert_eq!(counts().answered, before.answered + 8);
+    }
+
+    #[test]
+    fn sampling_view_resumes_in_rust_without_an_image_selector() {
+        const VIEW: u32 = 0x1ddb40;
+        const RESOURCE: u32 = 0x1dd7c0;
+        const EXIT: u32 = 0x30000;
+        let body = *super::super::ANIM_BODIES.iter().find(|b| b.point.base == VIEW).unwrap();
+        let mut guest = Guest::new();
+        guest.map_zeroed(VIEW, 0x50, Permissions::RX).unwrap();
+        guest.map_zeroed(DATA, 0x1000, Permissions::RW).unwrap();
+        guest.set_u32(SP, 0xaabb_ccdd).unwrap(); // saved EBP
+        guest.set_u32(SP + 4, EXIT).unwrap();
+        guest.set_u8(DATA + 17, 3).unwrap();
+        guest.set_u8(DATA + 19, 7).unwrap();
+        guest.set_u16(DATA + 20, 21).unwrap();
+        let mut dispatch = Dispatch::default();
+        dispatch.register_generated_rust(RESOURCE, |cpu, ctx, _| {
+            assert_eq!(cpu.ecx, 0x1350);
+            assert_eq!(cpu.esi, DATA);
+            let memory = ctx.memory();
+            assert_eq!(memory.u32(cpu.esp + 4)?, 0x0001_ffff);
+            cpu.eax = 0x123456;
+            memory.ret(cpu, 4)
+        }).unwrap();
+        dispatch.register_generated_rust(EXIT, |_, _, _| Ok(TransferAbi::stop(0))).unwrap();
+        let mut ctx = ExecCtx::new(Runtime::new(guest, dispatch), 1);
+        let mut cpu = CpuAbi {
+            eip: 0x1ddb60,
+            esp: SP - 8,
+            eax: DATA,
+            ebx: 0x0001_ffff,
+            ebp: 0x1350,
+            edi: DATA + 0x200,
+            ..Default::default()
+        };
+        let transfer = super::super::run_manager(body, &mut cpu, &mut ctx, 0x1ddb60).unwrap();
+        assert_ne!(transfer.resume_pc, 0x1ddb6a);
+        let done = runtime::Runner::default().run_from(&mut cpu, &mut ctx, transfer);
+        assert_eq!(done, TransferAbi::stop(0));
+        let memory = ctx.memory();
+        assert_eq!(memory.u32(DATA + 0x200).unwrap(), 0x123456);
+        assert_eq!(memory.u32(DATA + 0x204).unwrap(), DATA + 60);
+        assert_eq!(memory.u32(DATA + 0x208).unwrap(), 0x0015_0307);
+        assert!(ctx.live_continuations().is_empty());
     }
 
     #[test]

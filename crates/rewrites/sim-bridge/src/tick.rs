@@ -268,6 +268,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::effects_seam", engine::effects_seam::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
     ("engine::players_phases::slot", engine::players_phases::slot::GUEST_CALLS),
+    ("engine::animation_manager", engine::animation_manager::GUEST_CALLS),
     ("engine::players_phases::hud", engine::players_phases::hud::GUEST_CALLS),
     ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
     ("engine::game_seam", engine::game_seam::GUEST_CALLS),

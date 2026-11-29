@@ -13,16 +13,20 @@
 //! | 4 | the manager `S+8` initialised to the entry's graph `E2+0xc`; for slot 0 the node named `0xe0000e0` into `F+0x2094` | `1cb0d0`, `1cbde0` |
 //! | 5 | the selection entry's transform `E1+4` (`E1 = [session+0x13c] + 0xbc * sel`): found, `S+0` bit 2 and, for another slot than 0, the stale entries of the list at `S+0x1fc` dropped | `1cbdb0`, `1cc2d0` |
 //! | 6 | the weapon's transform `E2+4`: found, `S+0` bit 1 and, for another slot than 0 with a count, the node and its flagged clip (`1dd490`) into `S+0x2fc` and `S+0x2fe` | `1cbdb0`, `1cc2d0`, [`find_flagged`] |
-//! | 7 | both bits set: the state to the weapon id, the channel event, the two channels reset ([`reset_channel`]), three tracks looked up for `S+0xdc`, `S+0xe0` and `S+0xd8`, and bit 0 on again when it was on | [`seat_id`], `166992`, `1cb520`, `1cb9d0`, [`set_state`], [`clear`] |
+//! | 7 | both bits set: the state to the weapon id, the channel event, the two channels reset ([`Channel::reset`]), three tracks looked up for `S+0xdc`, `S+0xe0` and `S+0xd8`, and bit 0 on again when it was on | [`seat_id`], `166992`, `1cb520`, `1cb9d0`, [`set_state`], [`clear`] |
 //! | 8 | every path: the slot's last step ([`slot_end`], `16840e`) | `16e5e0` |
 //!
 //! `168311(user, slot, on)` is [`clear`]; `16834a` (slot in `eax`, user on the
-//! stack, the new state in `edi`) is [`set_state`]; `1c63f0` is
-//! [`reset_channel`]; `1dd490` is [`find_flagged`]; `166561` is [`seat_id`];
-//! `16840e` is [`slot_end`].
+//! stack, the new state in `edi`) is [`set_state`]; `1dd490` is
+//! [`find_flagged`]; `166561` is [`seat_id`]; `16840e` is [`slot_end`]. The
+//! manager calls (`1cb0d0`, `1cbde0`, `1cc2d0`, `1cb520`, `1cb9d0`, `1c63f0`)
+//! are Rust in [`crate::animation_manager`] ([`Manager`], [`Channel`]); what
+//! they still call in the guest is in [`crate::animation_manager::GUEST_CALLS`].
 
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
+
+use crate::animation_manager::{Channel, ClipQuery, Manager};
 
 use super::{Host, object_of, slot_id, BLOCK, ENGINE, SLOT_BYTE, SLOT_STRIDE, USER_SIZE};
 
@@ -41,13 +45,10 @@ pub const CHANNEL_EVENT: u32 = 0x0016_6992;
 pub const TAG_EVENT: u32 = 0x0016_e5e0;
 /// The slot state's two events (user, id, on/off).
 pub const STATE_EVENT: u32 = 0x0017_76e0;
-/// The animation manager's initialiser, node lookup, transform query, graph, state bind and track lookup.
-pub const MANAGER_INIT: u32 = 0x001c_b0d0;
-pub const BIND: u32 = 0x001c_b520;
-pub const TRACK: u32 = 0x001c_b9d0;
-/// Every function the refresh calls as a guest call.
+/// Every function the refresh calls as a guest call, less the manager's
+/// ([`crate::animation_manager::GUEST_CALLS`]).
 pub const GUEST_CALLS: &[u32] = &[
-    CHANNEL_EVENT, TAG_EVENT, STATE_EVENT, MANAGER_INIT, BIND, TRACK,
+    CHANNEL_EVENT, TAG_EVENT, STATE_EVENT,
 ];
 
 /// The frame the guest keeps under its return address: `ebp`, eight locals
@@ -96,26 +97,6 @@ pub async fn set_state(cx: &impl Host, below: u32, user: u32, slot: u32, new: u3
         cx.call(event(new, 1)).await?;
     }
     Ok(())
-}
-
-/// `0x1c63f0`: a channel record at `p` set to nothing.
-pub fn reset_channel(m: &mut dyn GuestMemory, p: u32) -> Result<(), MemFault> {
-    let one = m.u32(ONE)?;
-    let at = |o: u32| p.wrapping_add(o);
-    m.set_u32(p, NONE)?;
-    m.set_u16(at(4), 0xffff)?;
-    m.set_u16(at(6), 0xffff)?;
-    m.set_u32(at(0x1c), 0)?;
-    m.set_u8(at(0x10), 0)?;
-    m.set_u8(at(0x11), 0)?;
-    m.set_u16(at(0x12), 0)?;
-    m.set_u32(at(0x18), one)?;
-    m.set_u16(at(0x14), 0)?;
-    m.set_u16(at(0x16), 0)?;
-    m.set_u32(at(8), NONE)?;
-    m.set_u8(at(0xc), 0xff)?;
-    m.set_u8(at(0xd), 0xff)?;
-    m.set_u16(at(0xe), 0xffff)
 }
 
 /// `0x1dd490`: the index of the first entry of the graph's table (count at
@@ -178,16 +159,13 @@ pub async fn slot_end(cx: &impl Host, below: u32, user: u32, slot: u32) -> Resul
 /// `0x167e86(user, slot)`. `below` is the stack the caller keeps below its
 /// entry.
 pub async fn refresh(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
-    // The three words the track lookups write their answers to.
-    let cells = cx.esp().wrapping_sub(below).wrapping_sub(0x10);
     let below = below.wrapping_add(FRAME);
-    build(cx, below, cells, user, slot).await?;
+    build(cx, below, user, slot).await?;
     slot_end(cx, below, user, slot).await
-
 }
 
 /// Steps 1 to 7: every early return of the guest is a return from here.
-async fn build(cx: &impl Host, below: u32, cells: u32, user: u32, slot: u32) -> Result<(), EntryError> {
+async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), EntryError> {
     let call = |target: u32| GuestCall::new(target).reserve(below);
     let r32 = |a: u32| cx.read(|m| m.u32(a));
     let session = r32(SESSION)?;
@@ -246,9 +224,9 @@ async fn build(cx: &impl Host, below: u32, cells: u32, user: u32, slot: u32) -> 
     })?;
     let graph_id = r32(e2.wrapping_add(0xc))?;
     let mgr = s.wrapping_add(8);
-    cx.call(call(MANAGER_INIT).edx(NONE).edi(graph_id).esi(mgr).args([0])).await?;
+    Manager(mgr).initialize_weapon(cx, below, graph_id).await?;
     if slot == 0 {
-        let node = cx.read(|m| super::leaves::node_index(m, mgr, NODE))?;
+        let node = cx.read(|m| Manager(mgr).node_index(m, NODE))?.unwrap_or(NONE);
         cx.write(|m| m.set_u32(ub.wrapping_add(0x2094), node))?;
     }
     // Step 5.
@@ -258,7 +236,7 @@ async fn build(cx: &impl Host, below: u32, cells: u32, user: u32, slot: u32) -> 
         if cx.write(|m| super::leaves::transform(m, mgr, args[0], args[1], args[2]))? {
             cx.write(|m| m.set_u32(s, m.u32(s)? | 4))?;
             if slot != 0 {
-                let graph = cx.read(|m| super::leaves::graph(m, mgr))?;
+                let graph = cx.read(|m| Manager(mgr).graph(|addr| m.u32(addr)))?.graph;
                 if (r32(s.wrapping_add(0xf8))? as i32) > 0 {
                     let mut i = 0u32;
                     loop {
@@ -291,7 +269,7 @@ async fn build(cx: &impl Host, below: u32, cells: u32, user: u32, slot: u32) -> 
             m.set_u16(s.wrapping_add(0x2fe), 0xffff)
         })?;
         if slot != 0 && r32(s.wrapping_add(0xf4))? != 0 {
-            let graph = cx.read(|m| super::leaves::graph(m, mgr))?;
+            let graph = cx.read(|m| Manager(mgr).graph(|addr| m.u32(addr)))?.graph;
             let node = r32(s.wrapping_add(0xfc))?;
             if node != NONE {
                 let table = r32(graph.wrapping_add(0x10))?;
@@ -327,19 +305,19 @@ async fn build(cx: &impl Host, below: u32, cells: u32, user: u32, slot: u32) -> 
     cx.write(|m| -> Result<(), MemFault> {
         m.set_u32(s.wrapping_add(0x1008), NONE)?;
         m.set_u16(s.wrapping_add(0x100c), 0xffff)?;
-        reset_channel(m, channel)?;
-        reset_channel(m, s.wrapping_add(0x98))?;
+        Channel(channel).reset(m)?;
+        Channel(s.wrapping_add(0x98)).reset(m)?;
         for o in [0xdc, 0xde, 0xe0, 0xe2, 0xd8, 0xda] {
             m.set_u16(s.wrapping_add(o), 0xffff)?;
         }
         Ok(())
     })?;
-    cx.call(call(BIND).ecx(seat).edx(KEY).esi(mgr).edi(BIND_NAME).args([channel, BIND_FLAGS])).await?;
-    for (k, (name, store)) in TRACKS.into_iter().enumerate() {
-        let out = cells.wrapping_add(4 * k as u32);
-        let at = cx.call(call(TRACK).eax(mgr).edx(KEY).edi(name).ebx(out).args([seat])).await?.eax;
-        let value = r32(at)?;
-        cx.write(|m| m.set_u32(s.wrapping_add(store), value))?;
+    let manager = Manager(mgr);
+    let query = |name| ClipQuery { name, seat, weapon: KEY };
+    manager.bind(cx, below, query(BIND_NAME), Channel(channel), BIND_FLAGS).await?;
+    for (name, store) in TRACKS {
+        let clip = manager.track(cx, below, query(name)).await?;
+        cx.write(|m| m.set_u32(s.wrapping_add(store), clip.0))?;
     }
     if on != 0 {
         cx.write(|m| clear(m, user, slot, 1))?;
