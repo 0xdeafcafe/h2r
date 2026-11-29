@@ -10,7 +10,7 @@
 //! same for what a save in VS Code or Zed changed.
 
 use dear_imgui_rs::{
-    InputTextMultilineFlags, ListClipper, MouseButton, MouseCursor, TreeNodeFlags, Ui,
+    InputTextMultilineFlags, ListClipper, MouseButton, MouseCursor, Ui,
 };
 use hs::{Item, NameFrom};
 use scenario_edit::layout;
@@ -62,7 +62,7 @@ pub fn list(
                 return;
             }
             ui.spacing();
-            if ui.collapsing_header("Recordings##scripts-recordings", TreeNodeFlags::NONE) {
+            if theme::fold(ui, "Recordings##scripts-recordings", false) {
                 recordings(ui, app, None, st, actions);
             }
             doc_row(ui, app, None, dialogs, actions);
@@ -121,10 +121,10 @@ pub fn list(
         });
     }
     ui.spacing();
-    if ui.collapsing_header("Builtins##scripts-builtins", TreeNodeFlags::NONE) {
+    if theme::fold(ui, "Builtins##scripts-builtins", false) {
         builtins(ui, l, st);
     }
-    if ui.collapsing_header("Recordings##scripts-recordings", TreeNodeFlags::NONE) {
+    if theme::fold(ui, "Recordings##scripts-recordings", false) {
         recordings(ui, app, Some(l), st, actions);
     }
     doc_row(ui, app, Some(l), dialogs, actions);

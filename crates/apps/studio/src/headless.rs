@@ -814,6 +814,37 @@ mod tests {
         check(&src.join("ui"));
     }
 
+    /// `theme::fold` is the only caller of `collapsing_header`.
+    #[test]
+    fn folds_come_from_the_theme() {
+        fn check(file: &Path) {
+            if file.is_dir() {
+                for entry in file.read_dir().unwrap() {
+                    check(&entry.unwrap().path());
+                }
+                return;
+            }
+            if file.extension().and_then(|e| e.to_str()) != Some("rs")
+                || file.file_name().and_then(|n| n.to_str()) == Some("theme.rs")
+            {
+                return;
+            }
+            let source = std::fs::read_to_string(file).unwrap();
+            let code = source
+                .lines()
+                .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                !code.contains("collapsing_header"),
+                "{} calls collapsing_header; use theme::fold",
+                file.display()
+            );
+        }
+
+        check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    }
+
     /// `theme::panel_body` and `theme::bounded_list` are the only callers of
     /// `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`.
     #[test]

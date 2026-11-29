@@ -2,7 +2,7 @@
 //! tags in different maps always open the right document.
 use std::collections::BTreeMap;
 
-use dear_imgui_rs::{Condition, TreeNodeFlags, Ui};
+use dear_imgui_rs::{Condition, Ui};
 use map::TagId;
 
 use crate::app::disc::DiscAction;
@@ -454,13 +454,13 @@ impl Browser {
             None => {}
         }
         if !index.problems.is_empty()
-            && ui.collapsing_header("Maps with errors", TreeNodeFlags::NONE)
+            && theme::fold(ui, "Maps with errors", false)
         {
             for why in &index.problems {
                 ui.text_wrapped(why);
             }
         }
-        if ui.collapsing_header("Unreferenced tags", TreeNodeFlags::NONE) {
+        if theme::fold(ui, "Unreferenced tags", false) {
             let _id = ui.push_id("disc-unreferenced");
             ui.text_disabled("Tags with no known incoming references.");
             if r.unreferenced.is_none() {
@@ -485,7 +485,7 @@ impl Browser {
     }
 
     pub(super) fn about(&mut self, ui: &Ui, app: &App, tag: TagId, actions: &mut Vec<Action>) {
-        if !ui.collapsing_header("About this tag", TreeNodeFlags::NONE) {
+        if !theme::fold(ui, "About this tag", false) {
             return;
         }
         let Some(map) = shown_map(app) else { return };

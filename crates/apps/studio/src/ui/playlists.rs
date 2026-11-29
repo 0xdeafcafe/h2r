@@ -8,7 +8,7 @@
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
-use dear_imgui_rs::{Direction, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui};
+use dear_imgui_rs::{Direction, TableColumnFlags, TableColumnWidth, TableFlags, Ui};
 use editor_core::map_groups::MapGroup;
 use hopper_edit::choices::{Choice, variant_label};
 use hopper_edit::model::{self, EditHopper, EditRecord, MAX_WEIGHT};
@@ -614,7 +614,7 @@ pub fn inspector(
         ui.separator();
         variant_files(ui, view, st, fonts, dialogs, actions);
         ui.separator();
-        if ui.collapsing_header("Advanced: raw fields", TreeNodeFlags::NONE) {
+        if theme::fold(ui, "Advanced: raw fields", false) {
             advanced(ui, &mut hoppers[sel], sel, &mut fr);
         }
         let k = fr.key;

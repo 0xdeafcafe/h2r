@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui};
+use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
 use variants::ext;
 use variants::ext_weapons;
 use variants::panel::{Origin, OptionKind, OptionView, ScriptView, script_view, strip_icon};
@@ -244,10 +244,7 @@ pub fn settings(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions:
             if let Some(only) = &only {
                 ui.set_next_item_open(page.title.contains(only.as_str()));
             }
-            if !ui.collapsing_header(
-                format!("{}##page-{}", page.title, page.id),
-                TreeNodeFlags::DEFAULT_OPEN,
-            ) {
+            if !theme::fold(ui, format!("{}##page-{}", page.title, page.id), true) {
                 continue;
             }
             let flags = TableFlags::ROW_BG | TableFlags::BORDERS_INNER_V;
@@ -291,10 +288,7 @@ fn script_section(ui: &Ui, prefix: [u8; 8], view: Option<&ScriptView>, actions: 
         || format!("Script {}", rules_edit::hex_prefix(prefix)),
         |s| format!("Script: {}", s.name),
     );
-    if !ui.collapsing_header(
-        format!("{title}##variant-script"),
-        TreeNodeFlags::DEFAULT_OPEN,
-    ) {
+    if !theme::fold(ui, format!("{title}##variant-script"), true) {
         return;
     }
     let Some(view) = view else {
@@ -406,7 +400,7 @@ fn option_row(ui: &Ui, o: &OptionView) -> Option<i32> {
 /// `settings` block names it; the extras no row stores are not shown.
 /// Returns the action for what the user changed.
 fn more_options(ui: &Ui, v: &GameVariant) -> Option<Action> {
-    if !ui.collapsing_header("More options (h2recomp)##variant-ext", TreeNodeFlags::NONE) {
+    if !theme::fold(ui, "More options (h2recomp)##variant-ext", false) {
         return None;
     }
     if let ext::Block::Ignored(why) = v.ext_state() {
@@ -804,7 +798,7 @@ pub fn inspector(
         ui.separator();
     }
 
-    if ui.collapsing_header("Paste a portable variant", TreeNodeFlags::NONE) {
+    if theme::fold(ui, "Paste a portable variant", false) {
         ui.input_text_multiline("##import-text", &mut st.import_text, [-1.0, 90.0])
             .build();
         let d = ui.begin_disabled_with_cond(st.import_text.trim().is_empty());
@@ -875,7 +869,7 @@ fn suggest_section(ui: &Ui, app: &App, st: &mut VariantsUi) {
         st.suggest.clear();
         st.suggest_for = origin;
     }
-    if !ui.collapsing_header("Suggest map variants", TreeNodeFlags::NONE) {
+    if !theme::fold(ui, "Suggest map variants", false) {
         return;
     }
     if st.suggestable.is_none() || ui.small_button("Refresh##suggest") {

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use agent_proto::Endpoint;
 use agent_proto::debug::View;
-use dear_imgui_rs::{Key, TreeNodeFlags, Ui, WindowKey};
+use dear_imgui_rs::{Key, Ui, WindowKey};
 
 use crate::app::App;
 use crate::play::camera;
@@ -292,7 +292,7 @@ impl PlayUi {
             bots_picker(ui, &mut self.play);
             theme::section(ui, "Player");
             self.player(ui, app, &view);
-            if ui.collapsing_header("Advanced", TreeNodeFlags::NONE) {
+            if theme::fold(ui, "Advanced", false) {
                 self.advanced(ui, app);
             }
         });

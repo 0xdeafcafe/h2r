@@ -4,7 +4,7 @@
 //! and Dear ImGui's own ProggyVector for code.
 use dear_imgui_rs::{
     ChildFlags, Context, FontConfig, FontId, FontSource, StbTrueTypeFontData, Style, StyleColor,
-    StyleVar, Ui, WindowFlags,
+    StyleVar, TreeNodeFlags, Ui, WindowFlags,
 };
 
 use crate::play::LinkTone;
@@ -123,6 +123,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let mut terminal = vec![FontSource::default_vector_with_size(FONT_SIZE)];
     terminal.extend(terminal_symbols(FONT_SIZE));
     let terminal = atlas.add_font(&terminal);
+    BOLD_FONT.with(|f| f.set(Some(bold)));
     Fonts {
         terminal,
         regular,
@@ -131,6 +132,33 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
         title,
         code,
     }
+}
+
+thread_local! {
+    /// The bold font [`fold`] pushes, set by [`load_fonts`].
+    static BOLD_FONT: std::cell::Cell<Option<FontId>> = const { std::cell::Cell::new(None) };
+}
+
+/// The tint under the pointer on a [`fold`] (a fold has no fill at rest).
+pub const FOLD_HOVER: [f32; 4] = rgba(255, 255, 255, 0.06);
+
+/// A collapsible section: a chevron and bold text, no background fill,
+/// and a hover tint only. `label` may carry a `##id`. Returns whether
+/// the section is open; `default_open` applies the first time it is seen
+/// (`set_next_item_open` before the call overrides it). Selection keeps
+/// the `Header` colour; this is the only caller of `collapsing_header`.
+pub fn fold(ui: &Ui, label: impl AsRef<str>, default_open: bool) -> bool {
+    let clear = rgba(0, 0, 0, 0.0);
+    let _fill = ui.push_style_color(StyleColor::Header, clear);
+    let _hover = ui.push_style_color(StyleColor::HeaderHovered, FOLD_HOVER);
+    let _active = ui.push_style_color(StyleColor::HeaderActive, FOLD_HOVER);
+    let bold = BOLD_FONT.with(|f| f.get()).map(|font| ui.push_font(font));
+    let flags = if default_open { TreeNodeFlags::DEFAULT_OPEN } else { TreeNodeFlags::NONE };
+    let open = ui.collapsing_header(label, flags);
+    if let Some(bold) = bold {
+        bold.pop();
+    }
+    open
 }
 
 /// RGBA from 0..255 components.
@@ -799,8 +827,9 @@ pub mod icon {
     pub const SHIELD: &str = "\u{e158}";
     pub const USERS: &str = "\u{e1a4}";
     pub const SOUND: &str = "\u{e1ab}";
-    /// A posed model (the Animation window).
-    pub const RUN: &str = "\u{e566}";
+    /// A posed model (the Animation window), play, cinematics. U+E566 is
+    /// not in the Lucide subset, so this is the zap glyph.
+    pub const RUN: &str = ZAP;
     pub const COG: &str = "\u{e30b}";
     pub const KNIFE: &str = "\u{e4a0}";
     pub const ZAP: &str = "\u{e1b4}";
@@ -840,6 +869,61 @@ mod tests {
         for team in [-1, 8, 900] {
             assert_eq!(team_color(team), NEUTRAL_COLOR);
         }
+    }
+}
+
+#[cfg(test)]
+mod icon_glyph_tests {
+    use super::*;
+
+    fn be16(d: &[u8], at: usize) -> usize {
+        usize::from(u16::from_be_bytes([d[at], d[at + 1]]))
+    }
+
+    /// The codepoints of the subset's format 4 cmap subtables.
+    fn lucide_codepoints() -> std::collections::HashSet<u32> {
+        let d = LUCIDE;
+        let tables = be16(d, 4);
+        let cmap = (0..tables)
+            .map(|i| 12 + 16 * i)
+            .find(|&at| &d[at..at + 4] == b"cmap")
+            .map(|at| u32::from_be_bytes(d[at + 8..at + 12].try_into().unwrap()) as usize)
+            .expect("the subset has a cmap");
+        let mut out = std::collections::HashSet::new();
+        for i in 0..be16(d, cmap + 2) {
+            let at = cmap + 4 + 8 * i;
+            let sub = cmap + u32::from_be_bytes(d[at + 4..at + 8].try_into().unwrap()) as usize;
+            if be16(d, sub) != 4 {
+                continue;
+            }
+            let segs = be16(d, sub + 6) / 2;
+            for s in 0..segs {
+                let end = be16(d, sub + 14 + 2 * s);
+                let start = be16(d, sub + 16 + 2 * segs + 2 * s);
+                for c in start..=end {
+                    if c != 0xFFFF {
+                        out.insert(c as u32);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_icon_constant_is_a_glyph_in_the_loaded_font() {
+        let have = lucide_codepoints();
+        let source = include_str!("theme.rs");
+        let block = source.split("pub mod icon {").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let mut seen = 0;
+        for line in block.lines().filter(|l| l.contains("pub const")) {
+            let Some((_, rest)) = line.split_once("\\u{") else { continue };
+            let code = u32::from_str_radix(rest.split('}').next().unwrap(), 16).unwrap();
+            assert!(have.contains(&code), "{line} is not in lucide-subset.ttf");
+            seen += 1;
+        }
+        assert!(seen > 30, "only {seen} icon constants found");
+        assert!(have.contains(&(icon::RUN.chars().next().unwrap() as u32)));
     }
 }
 

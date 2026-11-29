@@ -26,7 +26,7 @@ use std::time::Instant;
 
 use dear_imgui_rs::{
     Condition, FocusedFlags, InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags,
-    Key, MouseButton, StyleColor, TextCallbackData, TreeNodeFlags, Ui, WindowFlags, sys,
+    Key, MouseButton, StyleColor, TextCallbackData, Ui, WindowFlags, sys,
 };
 
 use agent_proto::rules::ReloadMode;
@@ -909,7 +909,7 @@ fn report(ui: &Ui, r: &RulesEditor) {
     let Some(check) = &r.analysis.check else {
         return;
     };
-    if !ui.collapsing_header("Check", TreeNodeFlags::DEFAULT_OPEN) {
+    if !theme::fold(ui, "Check", true) {
         return;
     }
     match (&check.name, check.version) {
@@ -965,7 +965,7 @@ fn report(ui: &Ui, r: &RulesEditor) {
         );
     }
     if let Some(section) = rules_edit::script_section(check)
-        && ui.collapsing_header("Settings and Quick Options", TreeNodeFlags::DEFAULT_OPEN)
+        && theme::fold(ui, "Settings and Quick Options", true)
     {
         if !section.settings.is_empty() {
             ui.text_disabled("Settings (a new variant starts with these)");

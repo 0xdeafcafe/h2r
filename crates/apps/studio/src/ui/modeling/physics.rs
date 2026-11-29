@@ -1,8 +1,9 @@
-use dear_imgui_rs::{TreeNodeFlags, Ui};
+use dear_imgui_rs::Ui;
 use map::TagId;
 use tags::collision::{PHMO, PhysicsModel, ShapeType, shape_edit::ShapeEdit};
 
 use crate::App;
+use crate::theme;
 use crate::app::{Action, TagAction};
 
 type Revision = (u64, u64);
@@ -18,7 +19,7 @@ pub(super) struct Panel {
 
 impl Panel {
     pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        if !ui.collapsing_header("Physics shapes", TreeNodeFlags::NONE) {
+        if !theme::fold(ui, "Physics shapes", false) {
             return;
         }
         app.sync_tags();
