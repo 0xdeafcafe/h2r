@@ -230,3 +230,197 @@ fn the_first_wave_is_on_the_ground_within_a_few_seconds() {
     // run (240 ticks) starts when the gap ends.
     assert_eq!(first_on_ground(2), 2 + 240);
 }
+
+use std::collections::BTreeMap;
+
+/// A world with one player and squads that live two ticks after they are
+/// placed (or until `hold` is lifted), so a scenario drives waves and lives
+/// by setting `alive` and `hold` between ticks.
+#[derive(Default)]
+struct Sim {
+    tick: u32,
+    alive: bool,
+    /// Placed squads stay alive while this is set.
+    hold: bool,
+    /// The tick each squad slot's squad was placed.
+    placed: BTreeMap<u8, u32>,
+    log: Vec<Call>,
+}
+
+impl Sim {
+    fn new() -> Self {
+        Self { alive: true, ..Self::default() }
+    }
+
+    fn calls(&self, entry: u16) -> Vec<&Call> {
+        self.log.iter().filter(|call| call.entry.id == entry).collect()
+    }
+
+    fn args(&self, entry: u16) -> Vec<Vec<Arg>> {
+        self.calls(entry).into_iter().map(|call| call.args.clone()).collect()
+    }
+}
+
+impl Game for Sim {
+    fn players(&self) -> Vec<u8> {
+        vec![0]
+    }
+
+    fn teams(&self) -> Vec<u8> {
+        vec![0]
+    }
+
+    fn labelled(&self, label: &str) -> Vec<Placed> {
+        World::default().labelled(label)
+    }
+
+    fn variant(&self, _: &str) -> i32 {
+        0
+    }
+
+    fn read(&mut self, call: &Call) -> i32 {
+        match (call.entry.id, call.args.as_slice()) {
+            (id::ALIVE, _) => i32::from(self.alive),
+            (id::ZONE_HAS_ROLE, _) => 1,
+            (id::SQUAD_ALIVE, [Arg::Squad(slot)]) => match self.placed.get(slot) {
+                Some(&at) => i32::from(self.hold || self.tick.saturating_sub(at) < 2),
+                None => 0,
+            },
+            _ => 0,
+        }
+    }
+
+    fn act(&mut self, call: &Call) {
+        if let (id::PLACE_SQUAD_AT, Some(&Arg::Squad(slot))) = (call.entry.id, call.args.first()) {
+            self.placed.insert(slot, self.tick);
+        }
+        self.log.push(call.clone());
+    }
+
+    fn script_error(&mut self, error: &ScriptError) {
+        panic!("Firefight script stopped: {error:?}");
+    }
+}
+
+fn director_with(waves: &str) -> Vm {
+    let (ir, report) = rules::ship_files("firefight.rules", DIRECTOR, &|name| {
+        (name == "firefight-waves.rules").then(|| waves.to_owned())
+    })
+    .unwrap();
+    assert!(report.fits());
+    let options = ir.default_options();
+    Vm::new(ir, options, 1).unwrap()
+}
+
+/// One tick: the kills of the squads that die on it, then the group and the
+/// queued calls. Tick 0 also fires `init` and the player's `join`.
+fn step(vm: &mut Vm, sim: &mut Sim, tick: u32) {
+    sim.tick = tick;
+    vm.begin_tick(tick);
+    if tick == 0 {
+        vm.fire(sim, Input::Init);
+        vm.fire(sim, Input::Join(0));
+    }
+    let dying = sim.placed.values().filter(|&&at| !sim.hold && tick - at == 2).count();
+    for _ in 0..dying {
+        vm.fire(sim, Input::ActorKill { killer: Some(0), class: "fixture".into() });
+    }
+    vm.update(sim);
+    vm.flush_queue(sim);
+}
+
+#[test]
+fn clearing_each_wave_starts_the_next_and_the_last_clear_wins() {
+    let mut vm = director_with(WAVES);
+    let mut sim = Sim::new();
+    let mut tick = 0;
+    while vm.global("phase") != Some(5) {
+        assert!(tick < 400, "the set did not end: phase {:?}", vm.global("phase"));
+        step(&mut vm, &mut sim, tick);
+        tick += 1;
+    }
+    // One round of five waves, each announced once, in order.
+    assert_eq!(sim.args(id::FF_ROUND), [[Arg::Int(0)]]);
+    let waves: Vec<_> = (0..5).map(|n| vec![Arg::Int(n)]).collect();
+    assert_eq!(sim.args(id::FF_WAVE), waves);
+    assert_eq!(sim.calls(id::PLACE_SQUAD_AT).len(), 5);
+    // Every kill scores the weighed class value (the first run's 15).
+    assert_eq!(vm.global("score_0"), Some(75));
+    assert_eq!(vm.global("wave"), Some(4));
+    // The last wave's clear finishes the match as won, once.
+    assert_eq!(sim.args(id::FF_FINISH), [[Arg::Bool(true)]]);
+    // Nobody died: no respawn was asked for.
+    assert!(sim.calls(id::FF_RESPAWN).is_empty());
+}
+
+#[test]
+fn a_shared_pool_pays_each_respawn_and_an_empty_pool_loses_the_match() {
+    let mut vm = director_with(WAVES);
+    let mut sim = Sim::new();
+    sim.hold = true;
+    for tick in 0..=2 {
+        step(&mut vm, &mut sim, tick);
+    }
+    // The wave is out and being fought.
+    assert_eq!(vm.global("phase"), Some(2));
+    assert_eq!(sim.args(id::FF_LIVES), [[Arg::Player(None), Arg::Int(2)]]);
+
+    // First death: a life from the pool of two, shown as one left.
+    sim.alive = false;
+    step(&mut vm, &mut sim, 3);
+    assert_eq!(vm.global("pool_0"), Some(1));
+    assert_eq!(sim.args(id::FF_RESPAWN), [[Arg::Player(Some(0))]]);
+    assert_eq!(vm.player_var(0, "respawning"), Some(1));
+    // Until the engine brings the player back no second life is spent.
+    step(&mut vm, &mut sim, 4);
+    assert_eq!(vm.global("pool_0"), Some(1));
+    assert_eq!(sim.calls(id::FF_RESPAWN).len(), 1);
+    sim.alive = true;
+    step(&mut vm, &mut sim, 5);
+    assert_eq!(vm.player_var(0, "respawning"), Some(0));
+
+    // Second death: the last life.
+    sim.alive = false;
+    step(&mut vm, &mut sim, 6);
+    assert_eq!(vm.global("pool_0"), Some(0));
+    sim.alive = true;
+    step(&mut vm, &mut sim, 7);
+    assert_eq!(
+        sim.args(id::FF_LIVES),
+        [
+            [Arg::Player(None), Arg::Int(2)],
+            [Arg::Player(None), Arg::Int(1)],
+            [Arg::Player(None), Arg::Int(0)],
+        ]
+    );
+    assert!(sim.calls(id::FF_FINISH).is_empty());
+
+    // Third death with the pool empty: no respawn, and the match is lost.
+    sim.alive = false;
+    step(&mut vm, &mut sim, 8);
+    assert_eq!(sim.calls(id::FF_RESPAWN).len(), 2);
+    assert_eq!(sim.args(id::FF_FINISH), [[Arg::Bool(false)]]);
+    assert_eq!(vm.global("phase"), Some(5));
+}
+
+#[test]
+fn each_players_own_lives_are_set_at_join_and_spent_on_their_own_deaths() {
+    let mut vm = director_with(&WAVES.replace("const shared_lives = 1", "const shared_lives = 0"));
+    let mut sim = Sim::new();
+    sim.hold = true;
+    for tick in 0..=2 {
+        step(&mut vm, &mut sim, tick);
+    }
+    assert_eq!(vm.player_var(0, "remaining_lives"), Some(2));
+    sim.alive = false;
+    step(&mut vm, &mut sim, 3);
+    assert_eq!(vm.player_var(0, "remaining_lives"), Some(1));
+    assert_eq!(
+        sim.args(id::FF_LIVES),
+        [
+            [Arg::Player(Some(0)), Arg::Int(2)],
+            [Arg::Player(Some(0)), Arg::Int(1)],
+        ]
+    );
+    assert_eq!(sim.args(id::FF_RESPAWN), [[Arg::Player(Some(0))]]);
+}

@@ -102,35 +102,33 @@ entry ("The engine API"); Infection waits on it.
 
 ## Firefight: waves of AI
 
-```text
-rules "Holdout" 1
-type firefight
-teams 1
-requires ai.squads
+Firefight is a script: `content/modes/rules/firefight.rules`
+(`type firefight`, `requires ai.squads, firefight.director`) with a
+generated module, `firefight-waves.rules`, that carries the wave set's
+tuning and tables (`firefight::script::load` builds it from a validated
+`Def`). The script owns every rule of the mode:
 
-table waves: (class: Class, per_player: int, min: int, max: int, gap: time) = [ ... ]
-table points: (class: Class, score: int) = [ ... ]
-label ff_drop: objects
-global var wave: int = 0
-global var lives: int = 7
-global var next: timer = 5s
+| Rule | Script |
+|---|---|
+| Phases | `phase`: warmup, spawning, fighting, cleanup, intermission, bonus round, done; `on tick` moves them |
+| Waves and rounds | `wave_index()` reads the `waves` and `squads` tables; `start_wave` announces with `ff_round` and `ff_wave`; a cleared wave pauses for its gap; the last wave of a round starts the next round, the bonus round (`ff_bonus`) or the end |
+| Squads | `place_next` picks a free `ff_slots` record and a zone (`pick_zone`), then `place_squad_at`, `ff_drop_squad` (pod or ship) and `ff_ship_*`; `observe_squads` reads `squad_alive` |
+| Lives | a shared pool (`pool_0`, `pool_1`) or each player's own (`remaining_lives`), spent in `respawn_players` with `ff_respawn` and shown with `ff_lives` or `ff_team_lives`; a bonus per round (`round_bonus`); a side with none alive or coming back is out (`check_defeat`) |
+| Score | `on actor_kill` and `on actor_assist` weigh the class value by difficulty and every skull in exact thousandths, then `ff_score`; `on kill` scores a player kill with two teams |
+| Skulls | the set's scheduled skulls (`enable_skull`), the bonus round's, and Iron |
+| End | `ff_finish` (one team), `ff_team_finish` (two) |
 
-on timer(next) {
-    let w = waves[wave]
-    let s = squad(wave % 16)
-    place_squad(s, w.class, clamp(count(players) * w.per_player, w.min, w.max), ff_drop)
-    hunt(s)
-}
-on squad_dead(s) {
-    wave = wave + 1
-    if wave == len(waves) { end_round(team 0) } else { next = waves[wave - 1].gap }
-}
-on actor_kill(killer, class) { if killer != none { score(killer, points[class].score) } }
-on death(p) {
-    if lives > 0 { lives = lives - 1; respawn(p) }
-    else if count(players where alive) == 0 { end_round(none) }
-}
-```
+The `ff_*` entries are queued calls (`firefight.director`); the host
+turns each into a host-log `Command` and applies it on every machine
+(firefight.md, "The host runtime"). Today `firefight::ScriptDirector`
+runs the script's VM for the Firefight feature, over the tick's
+`Observed`; the rules runtime (`rules::runtime`) does not run it
+([rules-engine-host.md](rules-engine-host.md)).
+
+The scenarios are in `crates/formats/rules/tests/firefight.rs` (invented
+data, the script on a fake game: wave order, scoring, ships, shared and
+per-player lives, and a lost match) and
+`crates/formats/firefight/tests` (the director over real definitions).
 
 ## Phases: attack and defend
 
