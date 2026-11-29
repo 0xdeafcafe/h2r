@@ -170,6 +170,8 @@ Render rows (`hooks::render_rows::At`), run by `one_frame` as its other rows are
 | The HUD scope (`native_hud::hud_scope`, `kept::in_hud`) opens before the navpoints and closes after the black overlay | the guest's scope ran from `0x001917eb` to the render's returns |
 | The sensor's point is the slot's offset (`0x0047ff40`) plus the anchor, less the window's corner, truncated as `cvttss2si` (`hud::sensor_point`) | `0x00139630`..`0x0013967a` |
 
+`render.scene` counts the HUD's steps, `hud_<step>` (`one_frame::hud_counters`): `frames`, `no_unit` and `unit_not_shown` (the navpoints stop), `hidden_camera_<kind>` (`HUD_SHOWN` false, with the user's camera kind), `widgets_faded`, `widgets`, `record_fresh`, `record_kept` and `sensor`.
+
 Tests: `one_frame::hud`'s (the call order, no layer call, the record slot, the sensor's point), `screen_draw`'s `a_screen_rectangle_is_one_fill_in_its_window`, `tests/one_frame_overlay.rs` (the menu's, the HUD's and the fade's items reach the sealed frame), `tests/native_hud.rs`'s `the_hud_definitions_and_walk_have_no_hook`.
 
 ## The walk in Rust
