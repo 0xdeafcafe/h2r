@@ -1,0 +1,113 @@
+//! The AI of the native simulation (docs/engine/ai-port-plan.md): store kind
+//! 8 ([`Ai`]), the ports of the AI's 1,485 functions in six lanes, and the
+//! tables that name them.
+//!
+//! Every ported function is `pub fn name(cx: &mut AiCx, <register arguments>,
+//! <stack arguments>) -> R`, opens its doc comment with the guest address and
+//! has a row in its module's `PORTS`. A call that leaves the lane's list is
+//! `x::<group>::f<addr>(cx, ..)`; a case a port cannot do is `gap!`.
+//!
+//! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`.
+#![deny(clippy::disallowed_methods)]
+
+pub mod case;
+pub mod cx;
+pub mod entry;
+pub mod nav;
+pub mod records;
+pub mod store;
+pub mod tags;
+pub mod x;
+
+// Lane 1.
+pub mod actors;
+pub mod flocks;
+pub mod foreign;
+pub mod fp;
+pub mod notices;
+pub mod swarms;
+pub mod update;
+
+// Lane 2.
+pub mod clumps;
+pub mod firing_positions;
+pub mod perception;
+pub mod targeting;
+
+// Lane 3, 4 and 6.
+pub mod action;
+pub mod behaviour;
+pub mod path;
+
+// Lane 4 and 5.
+pub mod command_scripts;
+pub mod dialogue;
+pub mod orders;
+pub mod script_commands;
+pub mod squads;
+
+pub use cx::{AiCx, Game, Objects, Players};
+pub use entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
+pub use nav::Nav;
+pub use store::Ai;
+pub use tags::AiTags;
+
+/// Every module's `PORTS`, by module name.
+pub fn all_ports() -> Vec<(&'static str, &'static [Port])> {
+    vec![
+        ("store", store::PORTS),
+        ("update", update::PORTS),
+        ("notices", notices::PORTS),
+        ("actors", actors::PORTS),
+        ("swarms", swarms::PORTS),
+        ("flocks", flocks::PORTS),
+        ("perception", perception::PORTS),
+        ("targeting", targeting::PORTS),
+        ("clumps", clumps::PORTS),
+        ("firing_positions", firing_positions::PORTS),
+        ("path::refs", path::refs::PORTS),
+        ("path::build", path::build::PORTS),
+        ("path::search", path::search::PORTS),
+        ("action::movement", action::movement::PORTS),
+        ("action::aim", action::aim::PORTS),
+        ("action::fire", action::fire::PORTS),
+        ("dialogue", dialogue::PORTS),
+        ("squads", squads::PORTS),
+        ("orders", orders::PORTS),
+        ("command_scripts", command_scripts::PORTS),
+        ("script_commands", script_commands::PORTS),
+        ("behaviour::table", behaviour::table::PORTS),
+        ("behaviour::joint", behaviour::joint::PORTS),
+        ("behaviour::action", behaviour::action::PORTS),
+    ]
+}
+
+/// Every module's `ENTRIES`, by module name.
+pub fn all_entries() -> Vec<(&'static str, &'static [Entry])> {
+    vec![
+        ("store", store::ENTRIES),
+        ("update", update::ENTRIES),
+        ("notices", notices::ENTRIES),
+        ("actors", actors::ENTRIES),
+        ("swarms", swarms::ENTRIES),
+        ("flocks", flocks::ENTRIES),
+        ("perception", perception::ENTRIES),
+        ("targeting", targeting::ENTRIES),
+        ("clumps", clumps::ENTRIES),
+        ("firing_positions", firing_positions::ENTRIES),
+        ("path::refs", path::refs::ENTRIES),
+        ("path::build", path::build::ENTRIES),
+        ("path::search", path::search::ENTRIES),
+        ("action::movement", action::movement::ENTRIES),
+        ("action::aim", action::aim::ENTRIES),
+        ("action::fire", action::fire::ENTRIES),
+        ("dialogue", dialogue::ENTRIES),
+        ("squads", squads::ENTRIES),
+        ("orders", orders::ENTRIES),
+        ("command_scripts", command_scripts::ENTRIES),
+        ("script_commands", script_commands::ENTRIES),
+        ("behaviour::table", behaviour::table::ENTRIES),
+        ("behaviour::joint", behaviour::joint::ENTRIES),
+        ("behaviour::action", behaviour::action::ENTRIES),
+    ]
+}

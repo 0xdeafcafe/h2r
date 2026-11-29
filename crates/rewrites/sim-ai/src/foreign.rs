@@ -1,0 +1,74 @@
+//! Fields of other groups' object bodies the AI reads, named once. Each is
+//! an absolute body offset, as `sim-objects/src/vehicle_leaves.rs` names its
+//! own; when the owning record (`UnitPart`, `VehiclePart`, `BipedPart`,
+//! `WeaponPart`) declares the field, the use rebinds and the line goes.
+
+use guest_layout::Off;
+
+/// Unit body `+1fc`: the seat in the vehicle it rides, -1 none (`UnitPart::seat`).
+pub const UNIT_SEAT: Off<i16> = Off::new(0x1fc);
+/// Vehicle body `+248`: the carrier handle (`VehiclePart::carrier`).
+pub const VEHICLE_CARRIER: Off<u32> = Off::new(0x248);
+/// Vehicle body `+34c`: a state byte the AI mirrors into its player slot.
+pub const VEHICLE_FIRST: Off<u8> = Off::new(0x34c);
+/// Vehicle body `+34f`: a count; nonzero while the vehicle's input is live.
+pub const VEHICLE_SECOND: Off<u8> = Off::new(0x34f);
+
+/// Unit body `+23c`: a signed byte the character's block at `+0xdc` is keyed by (`1e2a90`).
+pub const UNIT_23C: Off<i8> = Off::new(0x23c);
+/// Unit body `+23e`: a word `1e2a90` clears.
+pub const UNIT_23E: Off<i16> = Off::new(0x23e);
+/// Body `+134` of the swarm's object: zero when it holds a block (`1e13f0`).
+pub const SWARM_OBJECT_134: Off<u32> = Off::new(0x134);
+/// Body `+13a` of the swarm's object: the signed offset of that block (`1e13f0`).
+pub const SWARM_OBJECT_13A: Off<i16> = Off::new(0x13a);
+/// `[players globals]+6`: a byte `1e4390` tests.
+pub const PLAYERS_GLOBALS_BYTE_6: usize = 6;
+/// Body `+12c`: flag bits; bit 0 is the swarm's hold, bit 5 "not a swarm member" (`28e390`, `28e5c0`, `28ff90`).
+pub const SWARM_FLAGS_12C: Off<u8> = Off::new(0x12c);
+/// Body `+13c`: the control packet of a swarm's object, 12 words (`28ff90`).
+pub const OBJECT_PACKET_13C: Off<[u32; 12]> = Off::new(0x13c);
+/// Body `+17c`: a byte `28e600` compares with 1.
+pub const OBJECT_17C: Off<u8> = Off::new(0x17c);
+
+/// The offset of the swarm block inside an object's body: where it holds the
+/// links `+4`, `+8` and `+0xc` of the chain. None when the object has no block.
+pub fn swarm_block(body: &sim_objects::ObjectRecord) -> Option<u32> {
+    if body.field(SWARM_OBJECT_134) != 0 {
+        None
+    } else {
+        Some(i32::from(body.field(SWARM_OBJECT_13A)) as u32)
+    }
+}
+
+/// Body `+1f0`: the object's vector `28e600` copies into the block.
+pub const OBJECT_VECTOR_1F0: Off<[f32; 3]> = Off::new(0x1f0);
+
+/// Body `+aa`: a byte the actor's unit is tested by (`1e1a00`, `1e3b60`).
+pub const OBJECT_AA: Off<u8> = Off::new(0xaa);
+/// Unit body `+3d8`: the character the unit was driven as (`1e1a00`).
+pub const UNIT_3D8: Off<u32> = Off::new(0x3d8);
+/// Body `+12c` as a whole word (`1e1a00` sets it to none).
+pub const BODY_12C_WORD: Off<u32> = Off::new(0x12c);
+
+/// Body `+14`: a word `1c9c80` hands to `0xbaf40`.
+pub const OBJECT_14: Off<u32> = Off::new(0x14);
+/// Unit body `+1fc`: a word `1c9c80` tests against -1.
+pub const OBJECT_1FC: Off<i16> = Off::new(0x1fc);
+
+/// Unit body `+13c`: the actor that drives the unit, none when it has none.
+pub const UNIT_ACTOR_13C: Off<u32> = Off::new(0x13c);
+/// Unit body `+138`: the unit's team.
+pub const UNIT_TEAM_138: Off<i16> = Off::new(0x138);
+/// Vehicle body `+24c`: the handle `1c9580` prefers when asked to (`VehiclePart`).
+pub const VEHICLE_24C: Off<u32> = Off::new(0x24c);
+
+/// A field of the swarm block at `block`, `at` bytes in, as an absolute body offset.
+pub fn block_at<T>(block: u32, at: u32) -> Off<T> {
+    Off::new(block.wrapping_add(at))
+}
+
+/// A word of the swarm block at `block`, `at` bytes in.
+pub fn block_word(block: u32, at: u32) -> Off<u32> {
+    Off::new(block.wrapping_add(at))
+}
