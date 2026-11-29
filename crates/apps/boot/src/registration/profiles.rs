@@ -252,14 +252,21 @@ pub fn host_answers() -> BTreeMap<u32, emit::pruned::Root> {
     for &(entry, point) in LIBRARY_DATA_WORDS {
         add(entry, point, "data");
     }
-    // XOnline and XNet: the Live boundary's overrides (installed only with
-    // Live on; a cut of either library needs every profile to install them)
-    // and their library-table and coincident data words (`declared`).
+    // XOnline and XNet: the Live boundary's overrides and library answers
+    // (every boot installs them, over a disabled `Hle` with Live off:
+    // `live_glue::install_offline`) and their library-table, `XON_RD` and
+    // coincident data words (`declared`).
     for e in live_hle::entries::ENTRIES {
         add(e.va, e.name, "live");
     }
+    for &(entry, point) in live_hle::LIBRARY_ANSWERS {
+        add(entry, point, "live");
+    }
     for &entry in super::declared::XTLID_WORDS.iter() {
         add(entry, ".XTLID word", "data");
+    }
+    for &entry in super::declared::XON_RD_WORDS.iter() {
+        add(entry, "XON_RD code pointer", "data");
     }
     for &entry in super::declared::COINCIDENT_OWNERS.iter() {
         add(entry, "coincident data word", "data");

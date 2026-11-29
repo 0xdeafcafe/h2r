@@ -1131,16 +1131,56 @@ pub struct Registration {
 pub struct RegisterError(pub u32);
 
 /// Install the entire named boundary, including explicit stops. Like XAPI and
-/// DSound, reject conflicts before editing dispatch. Disabled installs nothing.
+/// DSound, reject conflicts before editing dispatch. Disabled installs nothing;
+/// a boot with Live off installs [`register_entries`] over a disabled `Hle`
+/// instead (`live_glue::install_offline`).
 pub fn register(dispatch: &mut Dispatch, hle: &Arc<Hle>) -> Result<Registration, RegisterError> {
     if !hle.config.enabled {
         return Ok(Registration {
             installed: Vec::new(),
         });
     }
+    register_entries(dispatch, hle)
+}
+
+/// XOnline's static constructor, `0x3c9b3a`, which the CRT's initialiser
+/// table (`.data` `0x461814`) calls before the title runs. It only stores
+/// three per-thread signal hooks (`0x48010c`, `0x480110`, `0x480114`) for
+/// a CRT cluster (`0x2d6724`, `0x2d6765`, `0x2d6779`, `0x2d67c7`) that only
+/// XOnline and the XBE's `.XTLID` table reach; with the library gone it has
+/// nothing to set up, so it returns 0 and writes nothing.
+pub const STATIC_INIT: u32 = 0x003c_9b3a;
+
+/// The title's fatal-error report, `0x3b0272`: the CRT's second initialiser
+/// table (`.data` `0x461848`) holds it, and the seven callers of `0x2d07f2`
+/// (`0x223813` to `0x22396f`, `0x2d1b2a`) call through the table with four
+/// stack words. Retail's body writes the report to the Xbox debug device
+/// and ends the run; the host stops the run by name, with the two words the
+/// caller passed.
+pub const FATAL_REPORT: u32 = 0x003b_0272;
+
+/// The library entries that are no API of the boundary and that
+/// [`register_entries`] answers, with their names.
+pub const LIBRARY_ANSWERS: &[(u32, &str)] = &[
+    (STATIC_INIT, "XOnline static constructor (0x3c9b3a)"),
+    (FATAL_REPORT, "XOnline fatal-error report (0x3b0272)"),
+];
+
+/// Install the boundary and the library answers ([`LIBRARY_ANSWERS`]),
+/// whether Live is on or not. With Live off the `Hle` is disabled: it has
+/// no account and no service, so sign-in finds no user and the link reads
+/// down, as a console with no network answers. Every boot installs this,
+/// one way or the other, so the lift can leave XOnline and XNet out
+/// (docs/lifter/lift-pruning.md, "Library cuts").
+pub fn register_entries(dispatch: &mut Dispatch, hle: &Arc<Hle>) -> Result<Registration, RegisterError> {
     for e in entries::ENTRIES {
         if dispatch.override_name(e.va).is_some() {
             return Err(RegisterError(e.va));
+        }
+    }
+    for &(va, _) in LIBRARY_ANSWERS {
+        if dispatch.override_name(va).is_some() {
+            return Err(RegisterError(va));
         }
     }
     for &e in entries::ENTRIES {
@@ -1149,6 +1189,24 @@ pub fn register(dispatch: &mut Dispatch, hle: &Arc<Hle>) -> Result<Registration,
             invoke(&hle, e, cpu, ctx)
         });
     }
+    dispatch.register_override(STATIC_INIT, "live_hle::XOnlineStaticInit", |cpu, ctx, _| {
+        cpu.eax = 0;
+        ctx.memory().ret(cpu, 0)
+    });
+    dispatch.register_override(FATAL_REPORT, "live_hle::XOnlineFatalReport", |cpu, ctx, _| {
+        let (first, second) = {
+            let m = ctx.memory();
+            (m.u32(cpu.esp.wrapping_add(4))?, m.u32(cpu.esp.wrapping_add(8))?)
+        };
+        Ok(stop_named(
+            "XOnlineFatalReport",
+            cpu,
+            ctx,
+            format!(
+                "the title's fatal-error report ran (words {first:#x}, {second:#x}); retail writes it to the debug device and ends the run"
+            ),
+        ))
+    });
     Ok(Registration {
         installed: entries::ENTRIES.to_vec(),
     })
@@ -1160,10 +1218,13 @@ pub fn unregister(dispatch: &mut Dispatch, registration: &Registration) {
     }
 }
 fn stop(e: Entry, cpu: &CpuAbi, ctx: &mut ExecCtx, detail: String) -> TransferAbi {
+    stop_named(e.name, cpu, ctx, detail)
+}
+fn stop_named(name: &str, cpu: &CpuAbi, ctx: &mut ExecCtx, detail: String) -> TransferAbi {
     let backtrace = ctx.backtrace(cpu.eip);
     TransferAbi::stop(ctx.emit(Event::Unsupported {
         pc: cpu.eip,
-        mnemonic: format!("live_hle::{}", e.name),
+        mnemonic: format!("live_hle::{name}"),
         detail,
         backtrace,
     }))

@@ -58,6 +58,20 @@ pub fn install_configured(
     register_network(rt, k, hle)
 }
 
+/// Install the Live boundary over a Live that is off: the same entries and
+/// library answers, over a disabled `Hle` with no account, no service and no
+/// socket. Sign-in finds no user and the link reads down, as on a console
+/// with no network; the console's own link config stays as it is. A boot
+/// installs this when [`install`] left no Live (Live off, or a film
+/// played from its start), so no boot runs XOnline or XNet code and the
+/// lift can leave both out (docs/lifter/lift-pruning.md, "Library cuts").
+pub fn install_offline(rt: &runtime::Runtime) -> anyhow::Result<()> {
+    let hle = Hle::new(LiveConfig::default()).context("configuring the offline Live boundary")?;
+    rt.edit_dispatch(|d| live_hle::register_entries(d, &hle))
+        .context("registering the offline Live boundary")?;
+    Ok(())
+}
+
 fn register_network(
     rt: &runtime::Runtime,
     k: &kernel::Kernel,

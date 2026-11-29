@@ -257,9 +257,12 @@ flowchart TD
   callback (`bink_hle::addr`, answered in skip mode and playback mode alike),
   the D3D entries (`render_bridge::guest_entries::ENTRIES`), XAPI's input
   overrides and XPP static initialisers (`xapi::register`), the Live
-  entries (`live_hle::entries::ENTRIES`, which `live_hle::register` answers
-  only with Live on) with the `.XTLID` and coincident data words of XOnline
-  and XNet (`crates/apps/boot/src/registration/declared.rs`), and the words of
+  entries (`live_hle::entries::ENTRIES`) and the two library answers
+  (`live_hle::LIBRARY_ANSWERS`: XOnline's static constructor `0x3c9b3a`, and
+  its fatal-error report `0x3b0272`, a named stop), all installed by
+  `live_hle::register_entries` in every boot, with the `.XTLID`, `XON_RD`
+  and coincident data words of XOnline and XNet
+  (`crates/apps/boot/src/registration/declared.rs`), and the words of
   data that equal a library address and are no pointer (`LIBRARY_DATA_WORDS`,
   each with where it lies). An entry outside every library is ignored. Each
   root's feature is `host:` and its layer; the pruned table lists the ones
@@ -275,10 +278,26 @@ flowchart TD
   `DOLBY`, `DSPImage`, `$$XTIMAGE`, `$$XSIMAGE`, `.XTLID`) that lands in a cut
   library is no root (`Graph::blob_only`): those sections hold tables of
   numbers, images and the XDK's library-ID table, not code pointers.
+- An operand of a kept function (`Node::refs`) that equals an address inside
+  a cut library's function, where no function starts, is a number, not an
+  entry: an entry from outside is a function start. (`push 0x3be000`, a
+  buffer size, equals an instruction in XOnline; the same holds for an
+  XNet word in D3D and WMADEC.) An operand equal to a function start still
+  counts.
 - A declared entry is answered only while its own library is cut; in a
   library that stays it is lifted like any other function. A cut of XOnline
-  or XNet is valid only where every boot profile installs the Live
-  overrides: with Live off, `live_hle::register` installs none.
+  or XNet is valid only where every boot installs the Live overrides. With
+  Live on, `live_hle::register` does. With Live off, or a film played from
+  its start, `boot` calls `live_glue::install_offline`, which installs the
+  same overrides over a disabled `Hle` (`live_hle::register_entries`): no
+  account, no service and no socket, so `XOnlineGetUsers` lists no user,
+  logon is refused, and `XNetGetEthernetLinkStatus` reads the cable as out,
+  as a console with no network answers. Nothing in XOnline or XNet runs in
+  any boot.
+- The `XON_RD` section holds XOnline's own message and handler tables. Its
+  words cannot be the section's own (`Library::data`) because 51 `.data`
+  words point into it; those lie in `0x4653c0..0x466d50`, which only XOnline
+  names. The 21 code pointers in it are declared (`XON_RD_WORDS`) instead.
 - A library's own vtable is a table of code pointers in a data section
   whose every word that lands in the library is named, by instruction
   displacements or immediates (`Node::data_refs`), only by functions of
