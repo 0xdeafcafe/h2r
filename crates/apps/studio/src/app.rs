@@ -54,6 +54,7 @@ pub mod mods;
 pub mod package_doc;
 pub mod preview_switch;
 pub mod problems;
+pub mod jobs;
 pub mod sound_edit;
 pub mod sound_import;
 pub mod bitmap_import;
@@ -740,6 +741,7 @@ pub struct App {
     pub tags: TagDoc,
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
+    pub jobs: jobs::Jobs,
     /// The playtest result the layers draw and the Playtest panel lists
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
@@ -812,6 +814,7 @@ impl App {
             saved_path: None,
             tool: ToolKind::Scenario,
             problems: Default::default(),
+            jobs: Default::default(),
             playtest: Default::default(),
             preview: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,

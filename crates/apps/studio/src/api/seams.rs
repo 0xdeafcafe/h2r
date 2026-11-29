@@ -115,6 +115,7 @@ pub fn register(api: &mut Api) {
     // The Navigation layers' data: the game's pathfinding, the bots' mesh
     // and spots, and a pick.
     api.register(Box::new(super::nav_mesh::NavMesh));
+    api.register(Box::new(super::jobs::JobApi));
     // ground.status and ground.build: the open map's AI ground
     // (app::ground).
     api.register(Box::new(super::ground::Ground));

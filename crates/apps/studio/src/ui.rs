@@ -5,6 +5,7 @@
 //! ([`App::scope`]). Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
+mod console;
 mod scope;
 pub mod browser;
 pub mod forge_variant;
@@ -88,6 +89,7 @@ impl MapTab {
 /// The studio UI.
 pub struct Studio {
     keys: Keys,
+    console: console::ConsoleUi,
     /// Each scope's default dock layout, in [`Scope::ALL`]'s order.
     layouts: [DockLayout; 5],
     /// The scope this frame draws: [`App::scope`] when the frame began.
@@ -179,6 +181,7 @@ impl Studio {
         let layouts = Scope::ALL.map(|scope| keys.layout(scope));
         Self {
             keys,
+            console: Default::default(),
             layouts,
             scope: Scope::Project,
             previous_scope: None,
@@ -235,6 +238,7 @@ impl Studio {
         // The workspace's background extraction, before the status bar
         // reads its progress.
         app.poll_workspace();
+        app.poll_jobs();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
         game_script::poll(app);
@@ -249,7 +253,7 @@ impl Studio {
         let scope_changed = self.previous_scope != Some(scope);
         let mut actions = Vec::new();
         self.shortcuts(ui, app, &mut actions);
-        if !self.palette.is_open(ui) {
+        if !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui);
         }
         self.menu_bar(ui, app, &mut actions);
@@ -404,6 +408,7 @@ impl Studio {
         self.previous_map = app.loaded_map().or_else(|| app.loaded_halo1()).map(str::to_owned);
         self.log_window(ui, app);
         self.problems_window(ui, app, &mut actions);
+        self.console.window(ui, app, scope, &self.keys.panels(scope).log, &self.fonts);
         // The tag workspace's first-start page (a floating window; the
         // shell is another lane's).
         workspace::start_page(ui, app, &mut self.workspace, &self.fonts, self.dialogs);
@@ -463,7 +468,7 @@ impl Studio {
         if app.pairing.input.captured() {
             return;
         }
-        if self.palette.is_open(ui) {
+        if self.palette.is_open(ui) || self.console.shortcut(ui) {
             return;
         }
         let io = ui.io();

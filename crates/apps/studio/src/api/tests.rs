@@ -32,6 +32,7 @@ mod packages_tests;
 mod edit_target_tests;
 mod doc_save_tests;
 mod problems_tests;
+mod jobs_tests;
 mod import_tests;
 mod sound_edit_tests;
 mod shell_tests;
@@ -184,6 +185,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     };
     let new_variant = json!({"variant": {"new": "slayer"}, "discard": true});
     match name {
+        m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
+            // The Rust test executable handles --help without an installed h2.
+            app.jobs.set_program(std::env::current_exe().unwrap());
+            if name != m::JOB_START {
+                app.start_job("h2-help", &json!({})).unwrap();
+            }
+        }
         m::DOC_SAVE => c(
             m::DOC_SAVE_AS,
             json!({"doc": "map", "path": t.path("out/first.map").display().to_string()}),

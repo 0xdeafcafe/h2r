@@ -228,3 +228,7 @@ required-features = ["desktop"]
 
 [lints]
 workspace = true
+
+[build-dependencies]
+# Read the CLI's own command/help declarations for shell completion.
+syn = { version = "2", features = ["full", "visit"] }

@@ -226,7 +226,7 @@ impl Keys {
         DockLayout::split(
             DockSplit::Down,
             0.16,
-            DockLayout::tabs(bottom),
+            DockLayout::tabs(std::iter::once(super::console::key(scope)).chain(bottom)),
             DockLayout::split(DockSplit::Left, 0.2, DockLayout::tabs(left), middle),
         )
     }
