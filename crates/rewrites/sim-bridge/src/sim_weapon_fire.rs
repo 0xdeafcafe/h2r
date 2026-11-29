@@ -10,6 +10,8 @@
 //! | `101690` | stack: weapon | `al` in its unit's hands |
 //! | `106400` | `eax` weapon; stack: strict | `eax` |
 //! | `106320` | `edi` record | `al` |
+//! | `1039a0` | `eax` effect, `ecx` weapon; stack: instance, scale, extra | `eax` |
+//! | `103a60` | `eax` weapon, `esi` effect | `eax` |
 //!
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
@@ -18,6 +20,7 @@ use guest_layout::Datum;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
 use hooks::Builder;
+use sim_objects::weapon_fire::effects::{self, StartArgs};
 use sim_objects::weapon_fire::{addr, leaves};
 
 use crate::sim_damage_appliers::callees::Rt;
@@ -26,16 +29,28 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 5] = [
+pub const REPLACED: [&points::Point; 7] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
     &points::WEAPON_ENTRY_SHAPE,
     &points::WEAPON_SEAT_TEST,
+    &points::WEAPON_START_EFFECT,
+    &points::WEAPON_HOLDER_EFFECT,
 ];
 
-/// The guest callees the entries run, declared so the lift keeps them.
-pub const GUEST_CALLS: &[u32] = &[addr::GET_TYPED, addr::UNIT_CAN_ACT, addr::UNIT_SLOT_WEAPON];
+/// The guest callees the entries run, declared so the lift keeps them. The
+/// holder `101ec0` is a typed entry (`sim_weapon_leaves`), reached through
+/// its hook, so it is not listed.
+pub const GUEST_CALLS: &[u32] = &[
+    addr::GET_TYPED,
+    addr::UNIT_CAN_ACT,
+    addr::UNIT_SLOT_WEAPON,
+    addr::EFFECT_PROBE,
+    addr::EFFECT_SPAWN,
+    addr::HOLDER_SPAWN,
+    addr::SOUND_START,
+];
 
 /// How far below the entry's `ESP` the small kernels keep their frame.
 const SMALL_FRAME: u32 = 0x40;
@@ -80,6 +95,24 @@ pub async fn seat_test(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(ok), 0))
 }
 
+/// `1039a0 (eax: effect, ecx: weapon; stack: instance, scale, extra) -> eax`;
+/// `ret 0c`.
+pub async fn start_effect(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let args = StartArgs { instance: cx.arg(0)?, scale: cx.arg(1)?, extra: cx.arg(2)? };
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let eax = effects::start_effect(&mut rt, e.eax, e.ecx, args).await;
+    Ok(Ret::new(eax, 12))
+}
+
+/// `103a60 (eax: weapon, esi: effect) -> eax`.
+pub async fn holder_effect(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(SMALL_FRAME));
+    let eax = effects::holder_effect(&mut rt, e.eax, e.esi).await;
+    Ok(Ret::new(eax, 0))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -93,6 +126,8 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::WEAPON_IN_HANDS, LABEL, boxed!(in_hands)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_ENTRY_SHAPE, LABEL, boxed!(entry_shape)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_SEAT_TEST, LABEL, boxed!(seat_test)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_START_EFFECT, LABEL, boxed!(start_effect)).replaces_guest();
+    b.raw().implement_async(&points::WEAPON_HOLDER_EFFECT, LABEL, boxed!(holder_effect)).replaces_guest();
 }
 
 #[cfg(test)]

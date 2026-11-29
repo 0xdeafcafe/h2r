@@ -2662,6 +2662,10 @@ points! { ALL;
     WEAPON_ENTRY_SHAPE @ 0x0010_6400: [fn(weapon: eax, strict: stack 0) -> al ret 4], Hot; "docs/engine/object-update.md";
     /// Whether the unit record at `edi` (a unit handle, a seat index) may fire: the unit's health and seat flags.
     WEAPON_SEAT_TEST @ 0x0010_6320: [fn(record: edi) -> al ret 0], Hot; "docs/engine/object-update.md";
+    /// Starts a weapon effect or sound: an `effe` handle answers the existing instance (`stack 0`) or a spawn on the holder; a `snd!` handle starts the sound on the weapon's attachment; none otherwise.
+    WEAPON_START_EFFECT @ 0x0010_39a0: [fn(effect: eax, weapon: ecx, instance: stack 0, scale: stack 1, extra: stack 2) -> eax ret 12], Hot; "docs/engine/object-update.md";
+    /// Spawns an effect on the weapon's holder; none without an effect or a holder.
+    WEAPON_HOLDER_EFFECT @ 0x0010_3a60: [fn(weapon: eax, effect: esi) -> eax ret 0], Hot; "docs/engine/object-update.md";
     // Slice K: the weapon group's barrel and magazine writers (`sim_objects::weapon::writers`).
     /// Sets bit 2 of the weapon's barrel's flags (`+1a8 + 34 * barrel`); `al` 1 when the barrel exists.
     WEAPON_BARREL_MARK_4 @ 0x0010_0390: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";

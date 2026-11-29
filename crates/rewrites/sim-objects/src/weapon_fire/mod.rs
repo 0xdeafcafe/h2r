@@ -7,6 +7,7 @@
 //!
 //! [`leaves`] holds the small callees, leaves first.
 
+pub mod effects;
 pub mod leaves;
 
 /// No handle.
@@ -20,6 +21,19 @@ pub mod addr {
     pub const UNIT_CAN_ACT: u32 = 0x000c_d660;
     /// `(unit: eax, slot: cx) -> eax`, the weapon handle of a unit's slot.
     pub const UNIT_SLOT_WEAPON: u32 = 0x000c_bd50;
+    /// `(weapon: eax) -> eax`, the holder (typed, `WEAPON_HOLDER`).
+    pub const HOLDER: u32 = 0x0010_1ec0;
+    /// `(instance: edi; stack: effect) -> al; ret 4`.
+    pub const EFFECT_PROBE: u32 = 0x0017_b160;
+    /// `(object: edx, vector: ebx, scale: xmm0; stack: effect, extra, 0, 0) -> eax; ret 10`.
+    pub const EFFECT_SPAWN: u32 = 0x0017_6780;
+    /// `(object: edx; stack: effect, 0, 0, 0) -> eax; ret 10`.
+    pub const HOLDER_SPAWN: u32 = 0x0017_66b0;
+    /// `(eax, ecx: the sound globals' words, ebx: sound; stack: attachment, none, scale); ret 0c`.
+    pub const SOUND_START: u32 = 0x0018_9060;
+    /// The words `189060` takes in `eax` and `ecx`.
+    pub const SOUND_ARG_A: u32 = 0x0046_87a8;
+    pub const SOUND_ARG_B: u32 = 0x0046_8788;
 }
 
 /// The weapon body's fields.

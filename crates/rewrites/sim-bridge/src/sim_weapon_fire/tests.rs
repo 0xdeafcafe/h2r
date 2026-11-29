@@ -8,6 +8,7 @@ use crate::lifted_diff::{Answer, Case, Stub, check, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{EntryFn, Regs};
 
+mod fire_effects;
 mod fire_leaves;
 
 pub(super) const ARRAY: u32 = 0x0060_0000;
