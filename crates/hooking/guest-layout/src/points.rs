@@ -2469,6 +2469,10 @@ points! { ALL;
     DAMAGE_SHIELD_DEPLETED @ 0x000d_6a70: [fn(object: edi) -> eax ret 0], Hot; "docs/engine/object-update.md";
     /// The object's destruction: the depletion, each section's effect, the unit's destruction, the children detached and the finish; `eax` from the finish.
     DAMAGE_DESTROYED @ 0x000d_6bc0: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
+    /// Walks the object's children: each child the type's test (`108fd0`) does not claim has its own children walked; `eax` the last callee's.
+    DAMAGE_CHILDREN_DETACHED @ 0x000d_6b60: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
+    /// Spawns what a destroyed unit leaves (definition `+30c`, when `+1f0` bit 8 is set): `eax` from the spawn, the body's address for nothing.
+    DAMAGE_UNIT_DESTROYED @ 0x000e_6460: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/object-update.md";
     // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
     /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
     DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";

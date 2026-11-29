@@ -193,7 +193,8 @@ differential in `sim-bridge/src/{sim_weapon_writers,sim_damage_appliers}/tests.r
 | `0x100390`, `0x1003e0` (mark a barrel's flag bit 2, bit 5) | `weapon::writers::mark_barrel` | none |
 | `0x102a80` magazine start, `0x102b90` magazine fill, `0x102cc0` magazine begin (the definition's `+2c4` records, body `+224`, `0x10` apiece) | `weapon::writers::{magazine_start, magazine_fill, magazine_begin}` | `0x1008f0`, `0x1058b0`, `0x105a80`, `0x1039a0`, `0x100b80`, `0xa7cd0` |
 | `0xd6a70` shield depleted | `damage::shield::shield_depleted` | `0x176780`, `0xba7f0` |
-| `0xd6bc0` object destroyed | `damage::destroyed::destroyed` | `0xd6800`, `0xdae60`, `0xe6460`, `0xd6b60`, `0xb8540` |
+| `0xd6bc0` object destroyed | `damage::destroyed::destroyed` | `0xd6800`, `0xdae60`, `0xb8540` (its `0xe6460` and `0xd6b60` are the Rust entries below, run as functions) |
+| `0xd6b60` children walked, `0xe6460` unit destroyed | `damage::cleanup::{detach_children, unit_destroyed}` | `0x108fd0`; `0xb9dd0`, `0x1e0fe0` |
 
 Each answers the whole `eax` retail leaves: `al` over the bytes the last
 instruction that wrote the register left, so the differential compares the

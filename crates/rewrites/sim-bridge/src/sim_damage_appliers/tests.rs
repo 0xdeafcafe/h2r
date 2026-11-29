@@ -82,6 +82,9 @@ fn destroyed_entry_fn(cx: Cx) -> EntryFuture {
 fn destroyed_world(kind: u8, flags: &[u8], count: i32, with_info: bool) -> Vec<(u32, Vec<u8>)> {
     let mut w = world(0, 0.0, with_info, 0, 0xfeed);
     w.push((BODY + 0xaa, vec![kind]));
+    // `d6b60` finds no children and `e6460` nothing to leave.
+    w.push((BODY + 0x10, le(u32::MAX)));
+    w.push((DEF + 0x30c, le(u32::MAX)));
     w.push((INFO + 0xbc, le(count as u32)));
     w.push((INFO + 0xc0, le(SECTIONS_AT)));
     for (i, &f) in flags.iter().enumerate() {
@@ -95,8 +98,6 @@ fn the_typed_destruction_matches_the_lifted_one() {
     let stubs = [
         Stub::new(DEPLETE, 4, 16, 0x1111),
         Stub::new(SECTION_EFFECT, 5, 20, 0x2222),
-        Stub::new(UNIT_DESTROYED, 1, 4, 0x3333),
-        Stub::new(DETACH_CHILDREN, 1, 4, 0x4444),
         Stub::new(FINISH, 1, 4, 0x5555_6666),
     ];
     for kind in [0u8, 1, 0xff] {
@@ -113,6 +114,86 @@ fn the_typed_destruction_matches_the_lifted_one() {
                 };
                 let name = format!("d6bc0 kind {kind} info {with_info} flags {flags:?} count {count}");
                 if !check(&name, &case, &destroyed_entry_fn) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+const CHILD_BODIES: u32 = 0x0060_4000;
+
+/// An object tree in slots 1 to 4: the body of slot `n` at `CHILD_BODIES +
+/// n * 0x100`, its first child at `+10` and next sibling at `+0c`.
+fn tree(first: [u32; 5], next: [u32; 5]) -> Vec<(u32, Vec<u8>)> {
+    let mut w = vec![(points::OBJECTS.base, le(ARRAY)), (ARRAY + DATA, le(DATA_PTR))];
+    for n in 1..5u32 {
+        let handle = |s: u32| if s == 0 { u32::MAX } else { 0xe200_0000 | s };
+        w.push((DATA_PTR + 12 * n + 8, le(CHILD_BODIES + n * 0x100)));
+        w.push((CHILD_BODIES + n * 0x100 + 0x10, le(handle(first[n as usize]))));
+        w.push((CHILD_BODIES + n * 0x100 + 0x0c, le(handle(next[n as usize]))));
+    }
+    w
+}
+
+fn children_entry_fn(cx: Cx) -> EntryFuture {
+    Box::pin(children_detached(cx))
+}
+
+#[test]
+fn the_typed_child_walk_matches_the_lifted_one() {
+    // (first child, next sibling) per slot; 0 is none.
+    let shapes: [([u32; 5], [u32; 5]); 4] = [
+        ([0; 5], [0; 5]),
+        ([0, 2, 0, 0, 0], [0; 5]),
+        ([0, 2, 0, 4, 0], [0, 0, 3, 0, 0]),
+        ([0, 2, 3, 0, 0], [0, 0, 4, 0, 0]),
+    ];
+    for (shape, (first, next)) in shapes.iter().enumerate() {
+        for tests in [[0u32; 4], [1, 0, 1, 0], [0, 1, 0, 1], [0x0102_0301; 4]] {
+            let mut w = tree(*first, *next);
+            // The child test reads nothing: it is a stub whose answer depends on the child.
+            let stubs: Vec<Stub> = vec![Stub::new(CHILD_TEST, 1, 4, tests[0])];
+            let _ = &mut w;
+            let case = Case {
+                point: points::DAMAGE_CHILDREN_DETACHED.base,
+                writes: &w,
+                regs: Regs { eax: 0xdead_beef, ecx: 1, edx: 2, ebx: 3, esi: 4, edi: 5, ..Default::default() },
+                stack: &[OBJECT],
+                stubs: &stubs,
+                watch: &[],
+            };
+            if !check(&format!("d6b60 shape {shape} test {:#x}", tests[0]), &case, &children_entry_fn) {
+                return;
+            }
+        }
+    }
+}
+
+fn unit_entry_fn(cx: Cx) -> EntryFuture {
+    Box::pin(unit_destroyed_entry(cx))
+}
+
+#[test]
+fn the_typed_unit_destruction_matches_the_lifted_one() {
+    let stubs = [Stub::new(PLACE, 0, 0, 0x77), Stub::new(SPAWN, 3, 12, 0x1e0f_1e0f)];
+    for leaves in [u32::MAX, 4, 0] {
+        for flags in [0u32, 0x100, 0xffff_feff, 0x1234_5700, 0x0000_0101] {
+            for word in [0u16, 0xffff, 7] {
+                let mut w = world(0, 0.0, false, 0, 0xfeed);
+                w.push((DEF + 0x30c, le(leaves)));
+                w.push((DEF + 0x1f0, le(flags)));
+                w.push((DEF + 0x310, word.to_le_bytes().to_vec()));
+                let case = Case {
+                    point: points::DAMAGE_UNIT_DESTROYED.base,
+                    writes: &w,
+                    regs: Regs { eax: 0xdead_beef, ecx: 1, edx: 2, ebx: 3, esi: 4, edi: 5, ..Default::default() },
+                    stack: &[OBJECT],
+                    stubs: &stubs,
+                    watch: &[],
+                };
+                let name = format!("e6460 leaves {leaves:#x} flags {flags:#x} word {word:#x}");
+                if !check(&name, &case, &unit_entry_fn) {
                     return;
                 }
             }
