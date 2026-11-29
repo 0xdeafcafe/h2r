@@ -111,6 +111,14 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                     ..Default::default()
                 };
                 for (m, _, mat) in resolved {
+                    // A material with no layer-16 pass has nothing for the
+                    // fog layer to draw (retail's layer draw skips it): not
+                    // a refusal.
+                    if mat.as_ref().is_ok_and(|mat| {
+                        !mat.layers.iter().any(|l| l.lod == 0 && l.layer == native_render::fog::FOG_LAYER && !l.passes.is_empty())
+                    }) {
+                        continue;
+                    }
                     let compiled = mat
                         .and_then(|mat| {
                             fog_gpu::layer_passes_selected(&mat, native_render::fog::FOG_LAYER, selection).map_err(|r| r.describe())

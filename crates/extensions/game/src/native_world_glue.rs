@@ -1294,6 +1294,9 @@ fn load_ready(
     if !key.current() { return Ok(()); }
     let native: HashSet<u16> = out.programs.keys().copied().collect();
     let absent_opaque = out.absent_opaque;
+    // A material whose template has no layer-3 pass draws nothing there in
+    // retail either: it is covered, with no program to build.
+    let covered = native.len() + absent_opaque.len();
     let prepared_parts = out.parts;
     let palettized = out.palettized;
     let rigid_refused = out.rigid_refused;
@@ -1366,14 +1369,14 @@ fn load_ready(
         }
         let rejections = top_rejections(&refused);
         let summary = format!(
-            "{} BSP {} at {:#010x}: {} of {} materials native; {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",
-            key.map, key.index, key.bsp, native.len(), declared, world.draws.len(), world.batches.len(), parts.len(),
+            "{} BSP {} at {:#010x}: {} of {} materials native (a material with no layer-3 pass counts: retail draws nothing for it); {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",
+            key.map, key.index, key.bsp, covered, declared, world.draws.len(), world.batches.len(), parts.len(),
             started.elapsed().as_secs_f32(), shaders.len(), failed_sections, rejections,
         );
         // Only the load that is still current reports: a superseded load's
         // block is not the map's.
         if key.current() {
-            if native.len() < declared || failed_sections != 0 || !rejections.is_empty() {
+            if covered < declared || failed_sections != 0 || !rejections.is_empty() {
                 logging::warn!(target: "native_world", "{summary}");
             } else {
                 logging::info!(target: "native_world", "{summary}");
