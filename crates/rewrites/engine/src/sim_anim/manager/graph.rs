@@ -308,7 +308,7 @@ fn remap_view(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
                 for offset in [0x10, 8, 0x14, 0xc] {
                     c.edx = g.u32(at(c.eax, offset))?;
                     logic(c, c.edx, 1 << 31);
-                    let absent = if offset <= 0x10 && offset != 0xc {
+                    let absent = if matches!(offset, 0x10 | 8) {
                         c.edx as i32 <= 0
                     } else {
                         c.edx == 0

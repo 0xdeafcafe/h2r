@@ -8,13 +8,12 @@ object. Its entry points and graph helpers are registered by
 `crates/rewrites/engine/src/sim_anim/manager.rs`. Each body declares its
 entry, instruction range and return selectors.
 
-The phase 1d hooks install
-with the animation group.
+The phase 1d hooks install with the animation group.
 See [switches.md](../runtime/switches.md).
 
 ## Calls and fallback
 
-The Rust continuations cover channel advance (`1c66a0`), base-pose
+Rust continuations cover ABI entry points for channel advance (`1c66a0`), base-pose
 sampling (`1c6f60`), channel selection for sampling (`1cd590`) and the
 graph entries below. A continuation receives the live CPU and guest memory
 after each callout. A segment that declines panics with its entry and
