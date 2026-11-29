@@ -207,6 +207,21 @@ impl ArrayOp {
     }
 }
 
+/// The body virtual `vt[+0x14]` of every body class the game builds (`0x4143bc`, `0x41443c`,
+/// `0x415144`, `0x4151c4`, `0x415244`, `0x4152c4`): `0x31aac0`, `mov eax, 0x80; ret`, the bytes the
+/// body adds to its island's amount. A body whose slot names another function is a named stop.
+pub const BODY_BYTES_ENTRY: u32 = 0x0031_aac0;
+/// What [`BODY_BYTES_ENTRY`] returns.
+pub const BODY_BYTES: u32 = 0x80;
+
+/// `body->vt[+0x14]()`, inline: [`BODY_BYTES`] when the slot is [`BODY_BYTES_ENTRY`].
+pub fn entity_bytes(m: &mut dyn GuestMemory, body: u32) -> Result<u32, MemFault> {
+    let table = m.u32(body)?;
+    let target = m.u32(table.wrapping_add(0x14))?;
+    assert_eq!(target, BODY_BYTES_ENTRY, "physics.bodies: a body's bytes virtual is {target:#x}, not {BODY_BYTES_ENTRY:#x}: no lifted fallback");
+    Ok(BODY_BYTES)
+}
+
 /// `0x00372b50(pairs, n)`: a list of `n` eight-byte entries, each two pointers to records whose
 /// key is the word at `+4`. A first pass puts each entry's two pointers in key order (swapped when
 /// the first key is above the second, unsigned); then, for `n` above 1, `0x00372a80(pairs, 0, n - 1)`

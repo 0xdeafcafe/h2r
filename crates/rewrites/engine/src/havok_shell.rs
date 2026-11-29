@@ -73,7 +73,7 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use sim_havok::island_solve;
 
-use crate::havok_array::ArrayOp;
+use crate::havok_array::{ArrayOp, entity_bytes};
 use crate::havok_passes::{Agents, Broadphase, Pairs, Step, frame};
 use crate::havok_split::Split;
 use crate::sim_tick::{Callee as Declared, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
@@ -189,8 +189,6 @@ pub enum Callee {
     LifoAlloc,
     /// The LIFO's `vt[+4]`: storage freed (thiscall LIFO, `(block)`, `ret 4`).
     LifoFree,
-    /// A body's `vt[+0x14]`: the bytes its island's amount holds (thiscall body, `eax`).
-    EntityBytes,
     /// A constraint's `vt[+0x18]`: its entities into an array (thiscall, `(array)`, `ret 4`).
     ConstraintEntities,
     /// A pair's `vt[+0x28]`: it fills the sixteen-byte scratch (thiscall, `(scratch)`, `ret 4`).
@@ -210,7 +208,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 33] = [
+pub const CALLEES: [Declared; 32] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_ed40, "havok_pairs_merge", BOTH, BOTH),
@@ -250,7 +248,6 @@ pub const CALLEES: [Declared; 33] = [
     declared(0, "havok_lifo_free", PHYSICS, PHYSICS),
     // Not functions: the targets are the body's, the constraint's, the pair's and
     // the islands' tables', read at the call.
-    declared(0, "havok_entity_bytes", BOTH, BOTH),
     declared(0, "havok_constraint_entities", BOTH, BOTH),
     declared(0, "havok_pair_move", BOTH, BOTH),
     declared(0, "havok_constraint_leave", BOTH, BOTH),
@@ -1465,18 +1462,17 @@ impl Shell {
                     m.set_u32(object.wrapping_add(0x44), 0)?;
                     m.set_u32(object.wrapping_add(0x58), u32::MAX)?;
                     let body = m.u32(object.wrapping_add(0x3c))?;
-                    let body_table = m.u32(body)?;
                     let table = m.u32(island)?;
-                    let target = m.u32(body_table.wrapping_add(0x14))?;
-                    self.stage = Stage::RemoveBytes { object, island, table };
-                    return Ok(self.call(Want::new(Callee::EntityBytes).ecx(body).at(target)));
+                    // The body's `vt[+0x14]` (`0x31aac0`, inline): the bytes the island gives up.
+                    let bytes = entity_bytes(m, body)?;
+                    self.stage = Stage::RemoveBytes { object, island, table, bytes };
                 }
-                Stage::RemoveBytes { object, island, table } => {
+                Stage::RemoveBytes { object, island, table, bytes } => {
                     // The island's `vt[+0x10]` (`0x315fe0`, inline): its amount `+0x14` takes the bytes off.
                     let target = m.u32(table.wrapping_add(0x10))?;
                     assert_eq!(target, ISLAND_ADJUST, "physics.shell: an island's adjust virtual is {target:#x}, not {ISLAND_ADJUST:#x}");
                     let amount = m.u32(island.wrapping_add(0x14))?;
-                    m.set_u32(island.wrapping_add(0x14), amount.wrapping_add(0u32.wrapping_sub(eax)))?;
+                    m.set_u32(island.wrapping_add(0x14), amount.wrapping_add(0u32.wrapping_sub(bytes)))?;
                     self.stage = Stage::RemoveAdjusted { object, island };
                 }
                 Stage::RemoveAdjusted { object, island } => {
@@ -2761,7 +2757,7 @@ mod tests {
         let (array, vt, body) = (WORLD_OBJECT + 0x500, WORLD_OBJECT + 0x600, WORLD_OBJECT + 0x700);
         g.put_u32(island + 0x3c, array).put_u32(island + 0x40, 2).put_u32(island + 0x24, u32::MAX).put_u32(island, vt);
         g.put_u32(array, WORLD_OBJECT + 0xc00).put_u32(array + 4, WORLD_OBJECT + 0xc00);
-        g.put_u32(vt + 0x10, ISLAND_ADJUST).put_u32(vt + 0x14, 0x7000_0014).put_u32(object + 0x3c, body).put_u32(body, vt);
+        g.put_u32(vt + 0x10, ISLAND_ADJUST).put_u32(vt + 0x14, crate::havok_array::BODY_BYTES_ENTRY).put_u32(object + 0x3c, body).put_u32(body, vt);
         g.put_u32(w + W_CONSTRAINTS, constraints).put_u32(w + W_CONSTRAINTS_COUNT, 1).put_u32(constraints, con);
         g.put_u32(con + 0xc, ent3).put_u16(con + 6, 1).put_u32(con, table).put_u32(table, 0x0070_0020);
         g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
@@ -2785,9 +2781,9 @@ mod tests {
             [
                 C::BroadphaseUpdate, C::Listener,
                 C::BroadphaseUpdate, C::Listener,
-                C::EntityBytes, C::Destroy, C::Listener,
+                C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
-                C::EntityBytes, C::Destroy,
+                C::Destroy,
             ]
         );
         assert_eq!(calls[2].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
@@ -2797,7 +2793,7 @@ mod tests {
         assert_eq!((updates[0].ecx, updates[0].target, updates[0].args.len()), (Some(w + 0x900), 0x0070_0050, 5));
         let listeners = of(C::Listener);
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
-        assert_eq!(g.u32(island + 0x14).unwrap(), 0, "the island's amount took off the bytes (none)");
+        assert_eq!(g.u32(island + 0x14).unwrap(), 0u32.wrapping_sub(crate::havok_array::BODY_BYTES), "the island's amount took off the body's bytes");
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
         assert_eq!((g.u32(w + W_PENDING).unwrap(), g.u32(w + W_REMOVALS_COUNT).unwrap(), g.u32(w + W_CONSTRAINTS_COUNT).unwrap()), (0, 0, 0));
         assert_eq!((g.u16(object + 6).unwrap(), g.u16(con + 6).unwrap()), (1, 0));
@@ -3165,7 +3161,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::EntityBytes, C::ConstraintEntities, C::PairMove, C::ConstraintLeave, C::EntityBytes]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::ConstraintEntities, C::PairMove, C::ConstraintLeave]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");

@@ -11,7 +11,7 @@
 //! | 2 | the pair array `A` (`0x30d870`, inline: a stack array of eight-byte elements, as `B` and `C` are of four; capacity `+0x6c + 4 * +0x50 + +0x5c`), the island's entity pairs into it (`0x317d90`, inline: `A` cleared, `T` on ten inline slots, each constraint's entities by `vt[+0x18]`, the first unflagged entity (`+0x40` clear) paired with each later one, then the pairs and the records whose two entities are unflagged, each element growing `A` through `0x2d9160` ([`ArrayOp`]) when full, then `T`'s storage released by the LIFO's `vt[+0x14]` when it grew) | [`Callee::LifoBlock`], [`Callee::ConstraintEntities`], [`Callee::LifoTake`], [`Callee::LifoGrow`] |
 //! | 3 | two LIFO arrays of integers, `B` (one per entity) and `C` (one per pair) (`0x2e1ab0`, inline: the cursor moves or `vt[+0x24]`); the union-find `{B, C}` (`0x3720a0`, two stores) built over the pairs (`0x372200`, inline: `B` made `n` roots of -1, `C` room for a root per pair, each pair united by `0x3720c0` (lower index first; path compression, the lower root wins, sizes add), then `0x372180` points every entry at its root) | [`Callee::LifoBlock`], [`Callee::LifoTake`], [`Callee::LifoGrow`] |
 //! | 4 | `B[0] == -count`: one component, nothing to split; else `0x372390` groups the entities into `G` (twelve bytes a group: members, size, fill; inline: a root of `B` opens a group of its size, its slot becomes the group index, a member joins its root's group in index order; `B` and `C` end empty) | [`Callee::LifoTake`], [`Callee::LifoGrow`], [`Callee::LifoAlloc`] |
-//! | 5 | each group from the second: a new island (`vt[+0x10](0xb0, 0x2d)`, its constructor `0x3171a0` inline), appended to the world's array (growth `0x2d91d0`), its index, its `+0x30` byte, its entity array reserved twice (`0x2d9160`), the `+0xae` byte copied; each member entity moved (island `+0x44`, index `+0x58`, its body's `vt[+0x14]` bytes moved from `+0x14` of the old island to the new) | [`Callee::LifoTake`], [`ArrayOp`], [`Callee::EntityBytes`] |
+//! | 5 | each group from the second: a new island (`vt[+0x10](0xb0, 0x2d)`, its constructor `0x3171a0` inline), appended to the world's array (growth `0x2d91d0`), its index, its `+0x30` byte, its entity array reserved twice (`0x2d9160`), the `+0xae` byte copied; each member entity moved (island `+0x44`, index `+0x58`, its body's `vt[+0x14]` bytes moved from `+0x14` of the old island to the new) | [`Callee::LifoTake`], [`ArrayOp`] |
 //! | 6 | the island's entities that left it are squeezed out, the rest re-indexed | [`S::Compact`] |
 //! | 7 | each constraint from the last: its entities (`vt[+0x18]`, into `T`, a sixteen-slot LIFO-borrowed array), the island of the first placed one (else the last) stored at `+0x10`; one outside the island moves to that island's array `+0x4c` | [`Callee::ConstraintEntities`], [`ArrayOp`], [`Callee::LifoGrow`] |
 //! | 8 | each pair `+0x58` from the last: the island of its first entity (the second when the first is unplaced); one outside moves to that island's array `+0x58`, its `+0x14` set, `vt[+0x28](&buf)`, the other island's `vt[+8](p, &buf)` (`0x315f60`, inline) and this island's `vt[+0x0c](p, &buf)` (`0x315fb0`, inline; another class's slot is a named panic) | [`Callee::PairMove`] |
@@ -31,7 +31,7 @@ use std::collections::VecDeque;
 
 use guest_layout::memory::{GuestMemory, MemFault};
 
-use crate::havok_array::ArrayOp;
+use crate::havok_array::{ArrayOp, entity_bytes};
 use crate::havok_passes::{Block, LIFO, Step, frame, lifo_alloc, lifo_free};
 use crate::havok_shell::{Callee, Want};
 
@@ -143,7 +143,6 @@ enum S {
     NewReserve2,
     /// Member `j` of the group moves.
     NewMember,
-    NewMembered,
     NewNext,
     /// The entities that left the island are squeezed out.
     Compact,
@@ -909,12 +908,8 @@ impl Split {
                     let body = m.u32(entity.wrapping_add(E_BODY))?;
                     m.set_u32(entity.wrapping_add(E_ISLAND), self.new)?;
                     m.set_u32(entity.wrapping_add(E_INDEX), self.j)?;
-                    let table = m.u32(body)?;
-                    let target = m.u32(table.wrapping_add(0x14))?;
-                    self.stage = S::NewMembered;
-                    return Ok(Step::Call(Want::new(Callee::EntityBytes).ecx(body).at(target)));
-                }
-                S::NewMembered => {
+                    // The body's `vt[+0x14]` (`0x31aac0`, inline): its bytes move between the islands.
+                    let eax = entity_bytes(m, body)?;
                     let new = self.new;
                     let old = m.u32(isl.wrapping_add(I_AMOUNT))?;
                     m.set_u32(isl.wrapping_add(I_AMOUNT), old.wrapping_sub(eax))?;

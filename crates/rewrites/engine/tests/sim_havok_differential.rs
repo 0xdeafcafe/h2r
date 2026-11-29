@@ -5457,8 +5457,6 @@ const SH_BP_QUERY: u32 = SH_BASE + 0xfb80;
 const SH_QDATA: u32 = SH_BASE + 0xb800;
 /// The three islands the pending pairs, the merges and the removals share, with their arrays.
 const SH_ISLAND: u32 = SH_BASE + 0xd000;
-/// The body's virtual, slot 5 of the shared table: the bytes an entity holds.
-const SH_EBYTES: u32 = SH_BASE + 0xfc80;
 /// The island integrate's virtuals: a constraint's step, a body's `vt[+8]` and `vt[+4]`.
 const SH_CSTEP: u32 = SH_BASE + 0xfb00;
 const SH_ESTEP: u32 = SH_BASE + 0xfa80;
@@ -5533,14 +5531,13 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 26] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_ed40, ShellCallee::PairsMerge, 1, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
     (SH_CLEAVE, ShellCallee::ConstraintLeave, 1, 4),
-    (SH_EBYTES, ShellCallee::EntityBytes, 0, 0),
     (0x0032_12c5, ShellCallee::Clear, 0, 0),
     (0x0027_8f00, ShellCallee::Overflow, 0, 0),
     (0x001c_4260, ShellCallee::Bodies, 0, 0),
@@ -5748,7 +5745,8 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_TABLE + 4, SH_CLEAVE);
     // The islands' adjust is the model's own and runs lifted on the other side.
     word(mem, SH_TABLE + 0x10, 0x0031_5fe0);
-    word(mem, SH_TABLE + 0x14, SH_EBYTES);
+    // The body's bytes (slot 5 of the shared table) is the model's own and runs lifted.
+    word(mem, SH_TABLE + 0x14, 0x0031_aac0);
     for j in 0..3 {
         let island = SH_ISLAND + 0x200 * j;
         word(mem, island, SH_TABLE);
@@ -6044,7 +6042,6 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::PairsMerge => (call.esi, call.a0) = (edi, a0),
         ShellCallee::BroadphaseQuery => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::ConstraintLeave => (call.ecx, call.a0) = (sh_norm(ecx), a0),
-        ShellCallee::EntityBytes => call.ecx = ecx,
         // The island passes' callees: stack-held arrays and frames folded to one value.
         ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate | ShellCallee::Substep => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
@@ -6121,6 +6118,7 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_7d30);
     code.prime(0x0031_88c0);
     code.prime(0x0031_5fe0);
+    code.prime(0x0031_aac0);
     code.prime(0x0031_87a0);
     code.prime(0x0030_f6b0);
     code.prime(0x0030_fc30);
@@ -6349,6 +6347,7 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0031_1100);
     code.prime(0x0030_fcb0);
     code.prime(0x0031_5fe0);
+    code.prime(0x0031_aac0);
     code.prime(0x0031_7d30);
     code.prime(0x0031_88c0);
     code.prime(0x0031_87a0);
@@ -6610,21 +6609,19 @@ enum SpKind {
     StorageGrow,
     Block,
     Release,
-    EntityBytes,
     ConstraintEntities,
     PairMove,
     Destroy,
 }
 
 /// The callees answered by the harness: entry, kind, stack arguments, bytes the callee pops.
-const SP_STUBS: [(u32, SpKind, u32, u32); 10] = [
+const SP_STUBS: [(u32, SpKind, u32, u32); 9] = [
     (SP_BASE + 0xff00, SpKind::Take, 2, 8),
     (SP_BASE + 0xff10, SpKind::Alloc, 2, 8),
     (SP_BASE + 0xff20, SpKind::Free, 1, 4),
     (SP_BASE + 0xff30, SpKind::StorageGrow, 3, 12),
     (SP_BASE + 0xff40, SpKind::Block, 1, 4),
     (SP_BASE + 0xff50, SpKind::Release, 2, 8),
-    (SP_BASE + 0xff60, SpKind::EntityBytes, 0, 0),
     (SP_BASE + 0xff70, SpKind::ConstraintEntities, 1, 4),
     (SP_BASE + 0xff80, SpKind::PairMove, 1, 4),
     (SH_DESTRUCTOR, SpKind::Destroy, 1, 4),
@@ -6644,7 +6641,6 @@ fn sp_stub(kind: SpKind) -> u32 {
 /// What the stubs answer, drawn once per case.
 #[derive(Clone)]
 struct SpScript {
-    amounts: std::collections::VecDeque<u32>,
     picks: std::collections::VecDeque<u32>,
     counts: Vec<u32>,
 }
@@ -6687,7 +6683,6 @@ impl Sp<'_> {
                 }
                 0xdead_beef
             }
-            SpKind::EntityBytes => self.script.amounts.pop_front().unwrap(),
             SpKind::ConstraintEntities => {
                 // The entities of the island the constraint began in (a constraint is at `4 * i + k`).
                 let array = args[0];
@@ -6749,7 +6744,7 @@ fn sp_world(r: &mut Rng, mem: &mut FlatMemory) -> Vec<u32> {
     // The islands' join and leave are the model's own and run lifted on the other side.
     word(mem, SP_TABLE + 8, 0x0031_5f60);
     word(mem, SP_TABLE + 0xc, 0x0031_5fb0);
-    word(mem, SP_BODY_TABLE + 0x14, stub(SpKind::EntityBytes));
+    word(mem, SP_BODY_TABLE + 0x14, 0x0031_aac0);
     word(mem, SP_CON_TABLE + 0x18, stub(SpKind::ConstraintEntities));
     word(mem, SP_PAIR_TABLE + 0x28, stub(SpKind::PairMove));
     for (slot, kind) in [(0, SpKind::Alloc), (4, SpKind::Free), (0x10, SpKind::Take), (0x14, SpKind::StorageGrow), (0x24, SpKind::Block), (0x28, SpKind::Release)] {
@@ -6891,7 +6886,7 @@ fn sp_model(code: &mut lifted::Original, mem: FlatMemory, script: SpScript) -> (
 fn havok_split_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
-    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0031_5f60, 0x0031_5fb0] {
+    for entry in [0x0030_e720, 0x0030_d870, 0x0030_d900, 0x0031_aac0, 0x0031_7d90, 0x0037_2200, 0x0037_2390, 0x0037_2300, 0x0037_20c0, 0x0037_2180, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0031_5f60, 0x0031_5fb0] {
         code.prime(entry);
     }
     let (mut created, mut grouped, mut destroyed, mut moved) = (0, 0, 0, 0);
@@ -6900,7 +6895,6 @@ fn havok_split_matches_lifted() {
         let mut mem = base.clone();
         let counts = sp_world(&mut r, &mut mem);
         let script = SpScript {
-            amounts: (0..64).map(|_| 1 + r.below(8)).collect(),
             picks: (0..512).map(|_| r.u32() >> 4).collect(),
             counts,
         };
