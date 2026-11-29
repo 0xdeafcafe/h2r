@@ -200,7 +200,13 @@ pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
 /// `25b120` (stack 0 an actor, stack 1 a prop reference, stack 2 a flag): the actor's reaction to a
 /// reference whose byte `+0x27` is above zero.
 pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
-    call(cx, 0x25b120, &[], &[actor.raw(), reference, u32::from(flag)]).await;
+    // Boxed: 25b120 reaches 25d020, which reaches 25c230 and 25ae40, which call this.
+    Box::pin(crate::perception::f25b120(cx, actor, reference, flag)).await;
+}
+
+/// `26c2d0` (`eax` a prop reference): the reference's observation is taken of its prop's object.
+pub async fn f26c2d0(cx: &mut AiCx<'_>, reference: u32) {
+    call(cx, 0x26c2d0, &[(Reg::Eax, reference)], &[]).await;
 }
 
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.

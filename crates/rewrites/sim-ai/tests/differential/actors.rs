@@ -27,6 +27,13 @@ fn active_actor(f: &mut Fixture) {
     a.set_clump(u32::MAX);
 }
 
+/// An active actor that holds no prop references.
+fn no_refs(f: &mut Fixture) {
+    active_actor(f);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    f.ai.actors.get_mut(h).expect("live").set_prop_refs(u32::MAX);
+}
+
 /// An active actor with `o7` set and no unit.
 fn other_object_actor(f: &mut Fixture) {
     active_actor(f);
@@ -144,5 +151,9 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1e4b50, "stance block", seed: active_actor, args: Args::none().with_reg(Reg::Ebx, 0), compare: [Ret]),
         sim_ai::case!(0x1e5280, "character weapon block", seed: active_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),
         sim_ai::case!(0x1e53e0, "character block 3c", seed: active_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),
+        sim_ai::case!(0x1e4500, "level 5: left alone", seed: one_actor, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edi, 5), compare: [Actors]),
+        sim_ai::case!(0x1e4500, "level 3: stored", seed: one_actor, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edi, 3), compare: [Actors]),
+        sim_ai::case!(0x1e4500, "level 0: references let go", seed: no_refs, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edi, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x1e4500, "level 2: tracks marked", seed: no_refs, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edi, 2), compare: [Actors, PropRefs, Tracks]),
     ]
 }

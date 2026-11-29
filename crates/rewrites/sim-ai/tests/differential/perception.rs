@@ -3,7 +3,7 @@
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
 use super::seed;
-use sim_ai::records::{Actor, Clump, Prop, PropRef, Track};
+use sim_ai::records::{Actor, Clump, Prop, PropRef, Squad, Track};
 
 /// One actor, no command script, no clump, no prop references.
 fn lone(f: &mut Fixture) {
@@ -109,6 +109,30 @@ fn with_clump_track(f: &mut Fixture) {
     f.ai.actors.get_mut(a).expect("live").set_clump(0);
 }
 
+/// `with_ref` with the actor in a squad (slot 0) and the prop asking for it (`+0x25`).
+fn with_squad(f: &mut Fixture) {
+    with_ref(f);
+    f.ai.squads.alloc(Squad::default()).expect("room");
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_squad(0);
+    let p = f.ai.props.handle_at(0).expect("seeded");
+    f.ai.props.get_mut(p).expect("live").set_o25(1);
+}
+
+/// `with_ref` with the reference of kind 7.
+fn with_kind7(f: &mut Fixture) {
+    with_ref(f);
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    f.ai.prop_refs.get_mut(r).expect("live").set_o18(7);
+}
+
+/// `with_kind7`, the actor at level 3.
+fn with_level3(f: &mut Fixture) {
+    with_kind7(f);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_level2(3);
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -196,5 +220,11 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25d420, "a reference with no track", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Ebx, 3).with_stack(0, 0), compare: [Actors, PropRefs, Tracks, Props]),
         sim_ai::case!(0x25d420, "a tracked reference, the actor in no clump kind 1", seed: with_clump_track, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Ebx, 1).with_stack(0, 0), compare: [Actors, PropRefs, Tracks, Props]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
+        sim_ai::case!(0x25b120, "no flag, no track", seed: with_ref, args: Args::none().with_stack(0, 0).with_stack(1, 0).with_stack(2, 0), compare: [Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25b120, "the prop asks: the squad is marked", seed: with_squad, args: Args::none().with_stack(0, 0).with_stack(1, 0).with_stack(2, 0), compare: [Actors, Squads]),
+        sim_ai::case!(0x25b120, "a track never told takes the tick and sets the flag, kind 7 at level 3", seed: |f| { with_level3(f); f.ai.tracks.alloc(Track::default()).expect("room"); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_track(0); f.ai.tracks.get_mut(f.ai.tracks.handle_at(0).expect("seeded")).expect("live").bytes[0x84..0x88].copy_from_slice(&u32::MAX.to_le_bytes()); }, args: Args::none().with_stack(0, 0).with_stack(1, 0).with_stack(2, 0), compare: [Actors, Tracks]),
+        sim_ai::case!(0x25b120, "the flag, kind 7 at level 3", seed: with_level3, args: Args::none().with_stack(0, 0).with_stack(1, 0).with_stack(2, 1), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25b440, "an actor at level 3 is left alone", seed: with_level3, args: Args::none().with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25b440, "no reference of kind 1: level 3 and the behaviour told", seed: with_kind7, args: Args::none().with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
     ]
 }

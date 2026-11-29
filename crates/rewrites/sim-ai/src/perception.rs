@@ -71,6 +71,8 @@ pub const PORTS: &[Port] = &[
     (0x25dac0, "perception::f25dac0"),
     (0x25dd20, "perception::f25dd20"),
     (0x25dd30, "perception::f25dd30"),
+    (0x25b120, "perception::f25b120"),
+    (0x25b440, "perception::f25b440"),
 ];
 
 /// Functions of this module called from outside the AI: the biped's `25aad0`, the player link's
@@ -1924,4 +1926,163 @@ pub async fn f25d020(
         wrf(l2::tb(cx, track), 0x3c, score);
     }
     true
+}
+
+/// `25b120` (stack 0 an actor, stack 1 a prop reference, stack 2 a flag byte): the actor's reaction
+/// to a reference whose byte `+0x27` is above zero. A track block that has not been told when it
+/// was first seen (`+0x14` none) takes the tick, and that sets the flag. A prop asking for it (`+0x25`) marks
+/// the actor's squad (byte `+2`, bit 3). With no flag and a track, a state word that is not positive
+/// takes state 1 for two seconds' worth with the reference in `+0x68c`, and `25af70` runs. With the
+/// flag: kind 7 is `25b440`; else the prop is offered to the clump (`26b7a0`, its mode 1 when a unit's
+/// prop-holding actor stands ahead (`2675b0`) or the observation has no source (`267680`), 0 for a
+/// unit with its word `+0x1fc` set, a prop with `+0x25` or an actor under level 6) and the unit is told of the
+/// object (`1fb7e0`): kind 0xb when the observation was the second case and the call takes it, then 6 for the
+/// unit case, 0xa when the clump had not been told, 7 for the first case, else 6.
+pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+    let obs = f25d690(cx, reference);
+    let (track, prop, kind, object) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.track(), r.prop(), r.o18(), r.object())
+    };
+    let mut flag = flag;
+    let has_track = track != NONE;
+    if has_track {
+        let now = cx.tick.tick;
+        let b = l2::tb(cx, track);
+        if rd32(b, 0x14) == NONE {
+            wr32(b, 0x14, now);
+            flag = true;
+        }
+    }
+    if l2::prop(&cx.ai, prop).o25() != 0 {
+        let squad = cx.actor(actor).squad();
+        if squad != NONE {
+            let s = l2::squad_mut(&mut cx.ai, squad);
+            s.set_o2(s.o2() | 8);
+        }
+    }
+    if !flag {
+        if !has_track {
+            return;
+        }
+        if cx.actor(actor).o684() <= 0 {
+            let ticks = l2::ticks(cx, 2.0);
+            let a = cx.actor_mut(actor);
+            a.set_o686(ticks as i16);
+            a.set_o688(1);
+            a.set_o68c(reference);
+            a.set_o684(0);
+        }
+        f25af70(cx, reference, actor).await;
+        return;
+    }
+    if kind == 7 {
+        f25b440(cx, actor, reference).await;
+        return;
+    }
+    let (mut p, mut q, mut r) = (false, false, false);
+    let mode = 'mode: {
+        if kind == 1 {
+            let unit_kind = cx.obj(object).kind;
+            if 1u32.wrapping_shl(u32::from(unit_kind)) & 3 != 0 && l2::body_u16(cx, object, 0x1fc) != 0xffff {
+                p = true;
+                break 'mode 0u8;
+            }
+        }
+        if l2::prop(&cx.ai, prop).o25() != 0 {
+            break 'mode 0;
+        }
+        if kind == 1 && f2675b0(cx, reference) {
+            r = true;
+            break 'mode 1;
+        }
+        if kind == 1 && rd32(obs.bytes(&cx.ai), 0x3c) == NONE && f267680(cx, reference) {
+            q = true;
+            break 'mode 1;
+        }
+        if cx.actor(actor).level2() >= 6 {
+            return;
+        }
+        0
+    };
+    let clump = cx.actor(actor).clump();
+    let (told, fresh, third) = f26b7a0(cx, prop, clump, mode);
+    if told == 0 {
+        return;
+    }
+    let obs = f25d690(cx, reference);
+    if rd8(obs.bytes(&cx.ai), 0x5e) != 0 {
+        return;
+    }
+    if third == 0 {
+        return;
+    }
+    if q && x::ai::f1fb7e0(cx, 0xb, actor, None, object, NONE).await != 0 {
+        return;
+    }
+    let what = if p {
+        6
+    } else if fresh != 0 {
+        0xa
+    } else if r {
+        7
+    } else {
+        6
+    };
+    x::ai::f1fb7e0(cx, what, actor, None, object, NONE).await;
+}
+
+/// `25b440` (stack 0 an actor, stack 1 a prop reference): an actor under level 3 looks over its own
+/// references of kind 1 for one to take notice of: the first whose prop's byte `+0x25` is set, or else the
+/// last whose float `+0x28` is below the largest float. With one, the actor takes notice of its object
+/// (`25d020`, mode 0); when that is taken, the given reference's observation is copied to the found
+/// one's (`+0x4` and `+0x30` three dwords, `+0x28`, `+0x2c`, `+0x44`, `+0x48` four dwords, after `26c2d0`
+/// has seen to the given reference) and the actor's top behaviour is told (`1a8220`: 0x64, two seconds' worth, 3,
+/// 0xe, 0x51, 3). With none found, or not taken, the actor goes to level 3 (`1e4500`) and is told the
+/// same with 0x68, none, 0.
+pub async fn f25b440(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
+    if cx.actor(actor).level2() >= 3 {
+        return;
+    }
+    let mut found = NONE;
+    let mut r = cx.actor(actor).prop_refs();
+    while r != NONE {
+        let cur = r;
+        let (kind, next, prop, f28) = {
+            let rr = l2::prop_ref(&cx.ai, r);
+            (rr.o18(), rr.next(), rr.prop(), rr.o28())
+        };
+        r = next;
+        if kind != 1 {
+            continue;
+        }
+        if l2::prop(&cx.ai, prop).o25() != 0 {
+            found = cur;
+            break;
+        }
+        // `[0x44aed4]` is the largest finite float; NaN is unordered and fails.
+        if f32::MAX > f28 {
+            found = cur;
+        }
+    }
+    if found != NONE {
+        let object = l2::prop_ref(&cx.ai, found).object();
+        if f25d020(cx, actor, object, 0, found, NONE).await {
+            let given = f25d690(cx, reference);
+            let target = f25d690(cx, found);
+            x::ai::f26c2d0(cx, reference).await;
+            let mut copy = [0u8; l2::OBS_LEN];
+            copy.copy_from_slice(given.bytes(&cx.ai));
+            let dst = target.bytes_mut(&mut cx.ai);
+            for (from, to) in [(0x4, 0x10), (0x28, 0x30), (0x30, 0x3c), (0x44, 0x48), (0x48, 0x58)] {
+                dst[from..to].copy_from_slice(&copy[from..to]);
+            }
+            let ticks = l2::ticks(cx, 2.0);
+            x::ai::f1a8220(cx, actor, [0x64, ticks as u32, 3, 0x0e, 0x51, 3]).await;
+            return;
+        }
+    }
+    crate::actors::f1e4500(cx, actor, 3);
+    let ticks = l2::ticks(cx, 2.0);
+    x::ai::f1a8220(cx, actor, [0x64, ticks as u32, 3, 0x68, NONE, 0]).await;
 }

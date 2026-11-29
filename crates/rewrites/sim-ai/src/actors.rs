@@ -49,6 +49,7 @@ pub const PORTS: &[Port] = &[
     (0x1e4990, "actors::f1e4990"),
     (0x1e23c0, "actors::f1e23c0"),
     (0x1e1500, "actors::f1e1500"),
+    (0x1e4500, "actors::f1e4500"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -1544,4 +1545,22 @@ pub async fn f1e1500(cx: &mut AiCx<'_>, actor: Handle) -> bool {
         pr = next;
     }
     true
+}
+
+/// `1e4500` (`eax` an actor, `di` a level): a level above 3 is left alone. Level 0 or 1 lets go of
+/// every reference of the actor at state 3 or above (`25d580`), level 2 marks those with a track
+/// (`25d510`); every level of 3 or less, negative ones too, is then stored in the actor's word
+/// `+0x86`, with the dword `+0x88` cleared.
+pub fn f1e4500(cx: &mut AiCx, actor: Handle, level: i16) {
+    if level > 3 {
+        return;
+    }
+    match level {
+        0 | 1 => crate::perception::f25d580(cx, actor),
+        2 => crate::perception::f25d510(cx, actor),
+        _ => {}
+    }
+    let a = cx.actor_mut(actor);
+    a.set_level2(level);
+    a.set_o88(0);
 }
