@@ -340,7 +340,8 @@ Three rows follow Territories in the lobby and Settings game type pickers.
 The list shows all ten rows at once: `content/ui/retail-edits/game_engine_category_listing.yaml`
 and `game_engine_category_listing_lobby.yaml` set the lists of screens 60 and
 207 to ten rows ([ui-in-maps.md](ui-in-maps.md#retail-edits-as-data)).
-The pause menu lists each type that has a variant, in the same order.
+Both pickers show each row's picture from the UI package's images appended to
+`mp_games`. The pause menu lists each type that has a variant, in the same order.
 
 | Type | Row | Examples |
 |---|---|---|
@@ -371,7 +372,7 @@ Hooks, all on retail's own screens (static reading of the XBE, 2026-11-21):
 | `0x215900` | a content category's variants, called by the list's fill at `0x2ca113` | `before`, from that caller only, for a game type list, enumerate its category then the other six, load each handle with `0x212bc0` and retain matches to the selected type. A marked list hides Create New. |
 | `0x2cad45` | the variant list's per-frame update | `before` on a marked list: the row's title and description in the texts retail sets for Slayer's |
 | `0x2cac1a` | the loader a screen stack reopens the variant list with | `before` on a marked list: an entry of ours wrapping Slayer's loader for the same mode and row, which opens it marked |
-| pane set (`layout_glue`) | the row's pane | each row shows Slayer's pane with its title and description over its texts |
+| pane set (`layout_glue`) | the row's pane | each row shows its title, description and picture in Slayer's pane layout |
 
 Live browser filters have no choice for our rows: a session advertises its
 base game type, so a Superbounce or Zombies game is a Slayer game there,

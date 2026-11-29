@@ -92,8 +92,15 @@ pub const SETTINGS: Art = Art {
 /// is empty (`ui_kit::preview::retail_tests` reads the count from the disc).
 pub const SETTINGS_RETAIL_IMAGES: i16 = 3;
 
+/// The large pictures on both Select Game screens (256 by 128).
+pub const MP_GAMES: Art = Art {
+    bitmap: r"ui\screens\game_shell\mp_game_select\mp_games",
+    retail_images: Some(9),
+    ids: &["picture-party-games", "picture-firefight", "picture-siege"],
+};
+
 /// Every bitmap, in the order `content/ui/package.toml` lists its item.
-pub const ALL: [&Art; 4] = [&XBOX_LIVE, &MP_GAMES2, &DIFFICULTY_OPTIONS, &SETTINGS];
+pub const ALL: [&Art; 5] = [&XBOX_LIVE, &MP_GAMES2, &DIFFICULTY_OPTIONS, &SETTINGS, &MP_GAMES];
 
 /// The `xbox_live` image of `id`, in a constant: an id that is not in
 /// [`XBOX_LIVE_IDS`] is an error where the constant is evaluated.

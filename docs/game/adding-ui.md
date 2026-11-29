@@ -248,6 +248,7 @@ images no pane shows.
 |---|---|---|---|---|
 | Xbox Live pane pictures | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` | 8 | 2 | `live-clankermatch`, `live-coop`, `live-forge`, `live-firefight`, `live-browser`, `live-mods` |
 | Settings pane pictures | `ui\screens\game_shell\settings_screen\settings` | 3 | 1 | `picture-video`, `picture-voice` |
+| Select Game pane pictures | `ui\screens\game_shell\mp_game_select\mp_games` | 9 | 0 | `picture-party-games`, `picture-firefight`, `picture-siege` |
 | Menu icons | `mp_games2` | 11 | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games` |
 | Skull bases | `difficulty_options` | 4 | 3 | `skull-base-silver`, `skull-base-gold` |
 

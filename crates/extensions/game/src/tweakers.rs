@@ -28,8 +28,8 @@
 //!   [`record_type`] on each record (loaded with `0x212bc0`, as the
 //!   fill itself does). A row's list keeps its own variants and drops
 //!   Create New; Slayer's drops every row's.
-//! - The look: a row shows Slayer's pane with its title and description
-//!   over its texts ([`pane`], from `layout_glue`'s pane hook); the variant
+//! - The look: a row shows its title, description and picture in Slayer's
+//!   pane ([`pane`], from `layout_glue`'s pane hook); the variant
 //!   list's update sets our title and description where retail set
 //!   Slayer's; its own loader, which a screen stack reopens it with, is an
 //!   entry of ours that opens it marked again.
@@ -522,12 +522,13 @@ async fn update(cx: Cx, ours: Row, screen: u32) -> Result<Ret, EntryError> {
 /// One of our rows' pane, for `layout_glue`'s pane hook ([`our_pane`]):
 /// Slayer's pane through `original` (the pane change, thiscall on the
 /// screen, a pointer to the row, `ret 4`), the row handed over in our
-/// `word`, then the row's description and title over its texts.
+/// `word`, then the row's description, title and picture.
 pub async fn pane(
     cx: Cx,
     ours: Row,
     original: u32,
     screen: u32,
+    id: i16,
     base: i8,
     word: u32,
 ) -> Result<Ret, EntryError> {
@@ -541,6 +542,27 @@ pub async fn pane(
     ] {
         let text = cx.read(|m| pane_text(m, screen, block)).unwrap_or(0);
         set_text(&cx, screen, text, id).await?;
+    }
+    let picture = match ours {
+        Row::PartyGames => "picture-party-games",
+        Row::Firefight => "picture-firefight",
+        Row::Siege => "picture-siege",
+    };
+    if let Some(image) = crate::ui_art::MP_GAMES.image(picture) {
+        // The lobby pane puts mp_games first. The Settings pane draws four
+        // decorative bitmaps before it.
+        let block = if id == CATEGORY_SCREENS[0] { 0 } else { 4 };
+        let widget = cx
+            .call(
+                GuestCall::new(points::ITEM_TEXT.base)
+                    .ecx(screen)
+                    .args([BITMAP_WIDGET, block, 0]),
+            )
+            .await?
+            .eax;
+        if widget != 0 {
+            cx.write(|m| list_class::set_image(m, widget, image as u16))?;
+        }
     }
     Ok(Ret::new(0, 4))
 }

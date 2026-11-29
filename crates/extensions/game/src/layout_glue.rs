@@ -1046,14 +1046,13 @@ pub fn install(
                     return mem.ret(cpu, 4);
                 }
                 // The game type list's rows of ours have no pane of their
-                // own: Slayer's, with the row's title and description over
-                // its texts.
+                // own: Slayer's supplies the layout for their texts and picture.
                 if let Some(ours) = crate::tweakers::our_pane(&*mem, screen, id, row) {
                     let base = mem.u8(screen + 0x5f3)? as i8;
                     drop(mem);
                     let word = live.2 + 8;
                     return hooks::entry::start_with(cpu, ctx, PANE_SET, move |cx| {
-                        Box::pin(crate::tweakers::pane(cx, ours, sh, screen, base, word))
+                        Box::pin(crate::tweakers::pane(cx, ours, sh, screen, id, base, word))
                     });
                 }
                 // The Xbox Live menu: each row of ours shows its pane, Mods

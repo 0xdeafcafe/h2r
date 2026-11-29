@@ -22,6 +22,13 @@ style: >-
   text, no logo, no border, centred with a margin, transparent background.
 
 styles:
+  mode-silhouette: >-
+    Use a 256 by 128 landscape canvas with transparent margins. Match the
+    reference icons' flat powder-blue fill, translucency and lightly
+    softened edges. Centre the design slightly left to match the reference
+    pictures. Use a clear silhouette and broad cutouts that read at the
+    panel's native size. Keep the surface flat throughout with no interior
+    shading, text or logos.
   # The two retail Settings pictures set the scale, line weight and palette.
   blueprint: >-
     Draw a 2004 console menu technical illustration in a 256 by 512 portrait
@@ -149,6 +156,39 @@ jobs:
     references: [{bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 1}, {bitmap: 'ui\screens\game_shell\settings_screen\settings', image: 0}]
     prompt: "An unbranded original Xbox Communicator-style single-ear wired headset in three-quarter view: one earpiece, a narrow over-head band with a small pad on the opposite end, and a slender curved boom mic. Drop a short length of thin cable from the earpiece to an inline controller pod, drawn as a small distinct solid form with translucent hatching. Keep it recognisable as early-2000s hardware."
     review: {note: "Use the same navy comparison as picture-video. Check the distinctive single-ear profile and that the inline cable pod reads at slot size."}
+
+  - id: picture-party-games
+    title: Party Games picture
+    uses: "Select Game (screens 60 and 207), Party Games info panel"
+    bitmap: 'ui\screens\game_shell\mp_game_select\mp_games'
+    image: new
+    like: 0
+    style: mode-silhouette
+    references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
+    prompt: "An original armoured science-fiction character from the waist up in three-quarter profile, with a sharp conical party hat and one bent arm with a raised fist."
+    review: {note: "Compare at 256 by 128 on the Select Game panel beside Slayer, King of the Hill and Oddball."}
+
+  - id: picture-firefight
+    title: Firefight picture
+    uses: "Select Game (screens 60 and 207), Firefight info panel"
+    bitmap: 'ui\screens\game_shell\mp_game_select\mp_games'
+    image: new
+    like: 0
+    style: mode-silhouette
+    references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
+    prompt: "Two original armoured combatants standing back to back at full length, a human with a rectangular helmet and an alien with pointed armour and bent hind legs."
+    review: {note: "Compare at 256 by 128 on the Select Game panel beside Slayer, King of the Hill and Oddball."}
+
+  - id: picture-siege
+    title: Siege picture
+    uses: "Select Game (screens 60 and 207), Siege info panel"
+    bitmap: 'ui\screens\game_shell\mp_game_select\mp_games'
+    image: new
+    like: 0
+    style: mode-silhouette
+    references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
+    prompt: "An original armoured defender behind a broad front-facing riot shield with bevelled corners and a single battlement cutout. Show the angular helmet and shoulders above the shield."
+    review: {note: "Compare at 256 by 128 on the Select Game panel beside Slayer, King of the Hill and Oddball."}
 
   # Pictures: bigger, in the shape of the retail picture they replace.
   - id: skull-base-silver

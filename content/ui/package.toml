@@ -199,3 +199,15 @@ inputs = [
     "art/picture-video.png",
     "art/picture-voice.png",
 ]
+
+# The large Select Game pictures for the three script game types.
+[[item]]
+kind = "bitmap-images"
+tag = 'ui\screens\game_shell\mp_game_select\mp_games'
+like = 0
+maps = ["mainmenu"]
+inputs = [
+    "art/picture-party-games.png",
+    "art/picture-firefight.png",
+    "art/picture-siege.png",
+]
