@@ -271,6 +271,18 @@ impl Invites {
             .cloned()
             .collect()
     }
+    pub fn friend_look(&self, user: Xuid) -> Option<live_proto::PlayerLook> {
+        self.cache
+            .iter()
+            .filter_map(|cache| cache.view.as_ref())
+            .filter_map(|view| {
+                let look = view.friends.friends.iter().find(|friend| friend.xuid == user)?.look?;
+                look.valid().then_some((view.friends.position, look))
+            })
+            .max_by_key(|(position, _)| *position)
+            .map(|(_, look)| look)
+    }
+
     pub fn friends(&self, index: usize) -> Vec<[u8; FRIEND_SIZE]> {
         let Some(view) = &self.cache[index].view else {
             return Vec::new();

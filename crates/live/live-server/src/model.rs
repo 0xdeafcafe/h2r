@@ -257,6 +257,7 @@ pub struct State {
     pub keys: HashMap<String, Key>,
     pub files: HashMap<(TitleId, String), File>,
     pub presence: HashMap<Xuid, Presence>,
+    pub looks: HashMap<Xuid, live_proto::PlayerLook>,
     /// Friendship relations per account (docs/live/live-api.md, Friends). Only
     /// accounts that ever sent or received a request have an entry.
     pub friends: HashMap<Xuid, Relations>,
@@ -822,6 +823,9 @@ impl Model {
                     Some(p) if b.kind != types::SIGNED_IN => p.since.clone(),
                     _ => b.at.clone(),
                 };
+                if let Some(look) = d.look.filter(|look| look.valid()) {
+                    s.looks.insert(d.xuid, look);
+                }
                 let state = d.state.unwrap_or_else(|| "online".into());
                 let private_sessions = crate::sessions::private_sessions_of(&s, d.xuid);
                 if !private_sessions.is_empty() {

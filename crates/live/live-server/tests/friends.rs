@@ -209,6 +209,43 @@ async fn friends_read_carries_presence() {
 }
 
 #[tokio::test]
+async fn friends_and_presence_read_the_accounts_published_look() {
+    let h = harness().await;
+    let a = h.create("Alpha").await;
+    let b = h.create("Bravo").await;
+    let actors = json!({"from": a.xuid, "to": b.xuid});
+    for (user, kind) in [(&a, types::FRIEND_REQUESTED), (&b, types::FRIEND_ACCEPTED)] {
+        let reply = h.post_event(user, friend_event(&h, user, kind, actors.clone())).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.error());
+    }
+
+    let first = json!([1, 17, 255, 2, 0, 63, 31, 4]);
+    let changed = json!([3, 4, 5, 6, 1, 12, 7, 1]);
+    for (kind, look, expected) in [
+        (types::SIGNED_IN, first, StatusCode::CREATED),
+        (types::PRESENCE_CHANGED, json!([1, 17, 18, 2, 0, 63, 31, 4]), StatusCode::BAD_REQUEST),
+        (types::PRESENCE_CHANGED, changed.clone(), StatusCode::CREATED),
+    ] {
+        let event = h.event(&a, &streams::presence(a.xuid), kind,
+            json!({"xuid": a.xuid, "state": "online", "look": look}));
+        let reply = h.post_event(&a, event).await;
+        assert_eq!(reply.status, expected, "{}", reply.error());
+    }
+
+    let friends = own_friends(&h, &b, "Bravo").await;
+    assert_eq!(friends["friends"][0]["look"], changed);
+    let presence = h.get("/v1/presence").await.json();
+    assert_eq!(presence["items"][0]["look"], changed);
+
+    let event = h.event(&a, &streams::presence(a.xuid), types::SIGNED_OUT, json!({"xuid": a.xuid}));
+    let reply = h.post_event(&a, event).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.error());
+    let friends = own_friends(&h, &b, "Bravo").await;
+    assert_eq!(friends["friends"][0]["presence"], Value::Null);
+    assert_eq!(friends["friends"][0]["look"], changed);
+}
+
+#[tokio::test]
 async fn declining_and_removing() {
     let h = harness().await;
     let a = h.create("Alpha").await;

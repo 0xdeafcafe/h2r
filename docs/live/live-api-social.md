@@ -64,6 +64,19 @@ with 400. They ride `SignedIn` and `PresenceChanged`, are served in `GET
 /v1/presence` and in a friend's `presence` to every reader (they name
 software, not where the player is), and are absent when unset.
 
+A signed-in profile publishes its four colour indices, model, emblem layers
+and emblem flags as the optional eight-byte `look` array on `SignedIn` and
+`PresenceChanged`. Both Live homes validate the retail ranges and keep the
+last known look on the account. `GET /v1/presence` includes it for online
+players. The friends read includes it beside the gamertag, including when a
+friend is offline.
+
+The HLE reads the signed-in profile in controller order and
+uses the friend's look in the retail Friends row at `0x002b37ee`. Party
+members carry their appearance in the retail session configuration's
+16-byte profile block at `+0x40`. The local builder copies it at `0x0018fe17`
+and the session copies it into the effective configuration at `0x00065e5b`.
+
 The game side's friends enumeration makes exactly this call with the
 signed-in account's gamertag and reads `friends` (gamertag, xuid,
 presence); the CLI is `h2 live friend add|accept|decline|remove

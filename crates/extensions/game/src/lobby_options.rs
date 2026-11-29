@@ -371,6 +371,40 @@ impl hooks::Feature for LobbyOptions {
         // The game type picture's own icon for our modes
         // (docs/game/ui-builder-settings-dialog.md, "The game type picture").
         crate::game_type_picture::build(b)?;
+        b.raw()
+            .before(
+                &points::MATCH_QUICK_OPTIONS_ENGINE,
+                "select the matchmaking Quick Options page by game type",
+                |c| {
+                    use variants::record::{GameType, GameVariant, RECORD_SIZE};
+
+                    if c.cpu.eax as i32 != GameType::Script.engine() {
+                        return Ok(Flow::Continue);
+                    }
+                    let mem = c.ctx.memory();
+                    // The six option rows in the final matchmaking pane.
+                    let caller = mem.u32(c.cpu.ebp + 4)?;
+                    if !matches!(caller, 0x251ee4 | 0x251eff | 0x251f1a | 0x251f35 | 0x251f50 | 0x251f6b) {
+                        return Ok(Flow::Continue);
+                    }
+                    let mut raw = [0; RECORD_SIZE];
+                    mem.read(c.cpu.edi, &mut raw)?;
+                    if let Ok(record) = GameVariant::from_bytes(&raw)
+                        && let Some(ty) = crate::community_variants::filed_type(
+                            &record.name(),
+                            record.ext_block(),
+                            record.game_type(),
+                        )
+                        .filter(|ty| ty.is_retail())
+                    {
+                        // Only the page selector changes. The formatter reads
+                        // option values from the actual session variant.
+                        c.cpu.eax = u32::from(ty.engine());
+                    }
+                    Ok(Flow::Continue)
+                },
+            )
+            .context_only();
         if !b.switches().feature("ui-strings", true) {
             return Ok(());
         }

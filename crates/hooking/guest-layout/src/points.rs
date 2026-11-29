@@ -210,6 +210,15 @@ pub const TRANSPARENT_GEOMETRY_QUEUED: Point = Point::new(
     "docs/graphics/native-renderer.md",
 );
 
+/// The Quick Options formatter after loading the variant's engine index
+/// into EAX. EDI holds the variant, [EBP+4] the caller.
+pub const MATCH_QUICK_OPTIONS_ENGINE: Point = Point::new(
+    "MATCH_QUICK_OPTIONS_ENGINE",
+    0x0025_094e,
+    Sig::Site,
+    "docs/graphics/native-menus-overlay.md",
+);
+
 /// Entry points of the UI render walk. The feature asks image analysis
 /// to expose the interior sites before lifting.
 pub mod ui_render {

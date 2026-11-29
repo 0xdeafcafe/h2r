@@ -152,6 +152,7 @@ pub(crate) struct State {
     user_ids: [u64; 4],
     user_flags: [u32; 4],
     state_flags: [u32; 4],
+    looks: [Option<(u64, live_proto::PlayerLook)>; 4],
     game_id: Option<String>,
     /// Where accounts come from and which server they are for: a sign-in
     /// that needs a code saves there and reads the accounts again.
@@ -221,6 +222,7 @@ impl State {
             user_ids: [0; 4],
             user_flags: [0; 4],
             state_flags: [1; 4],
+            looks: [None; 4],
             game_id: None,
             activity: None,
             auto: crate::auto::Auto::from_env(),
@@ -396,6 +398,7 @@ impl State {
         self.user_ids = [0; 4];
         self.user_flags = [0; 4];
         self.state_flags = [1; 4];
+        self.looks = [None; 4];
         self.game_id = None;
         self.menu.clear();
         self.feedback.clear();
@@ -649,24 +652,55 @@ impl State {
         }
     }
     fn desired_presence(&self, controller: u32) -> client::Presence {
-        if self.state_flags[controller as usize] & 1 == 0 {
-            client::Presence {
-                state: "away",
-                game_id: None,
-                activity: None,
-            }
-        } else if let Some(id) = &self.game_id {
-            client::Presence {
-                state: "playing",
-                game_id: Some(id.clone()),
-                activity: self.activity.clone(),
-            }
+        let index = controller as usize;
+        let online = self.state_flags[index] & 1 != 0;
+        let game_id = online.then(|| self.game_id.clone()).flatten();
+        let state = if !online {
+            "away"
+        } else if game_id.is_some() {
+            "playing"
         } else {
-            client::Presence {
-                activity: self.activity.clone(),
-                ..client::Presence::default()
+            "online"
+        };
+        client::Presence {
+            state,
+            game_id,
+            activity: online.then(|| self.activity.clone()).flatten(),
+            look: self.looks[index]
+                .filter(|(user, _)| *user == self.user_ids[index])
+                .map(|(_, look)| look),
+        }
+    }
+
+    pub fn sync_player_looks(&mut self, looks: [Option<(live_proto::Xuid, live_proto::PlayerLook)>; 4]) {
+        if !self.connected() {
+            return;
+        }
+        for index in 0..4 {
+            let user = self.service_user(index);
+            if user == 0 || self.user_flags[index] & 3 != 0 {
+                continue;
+            }
+            let Some((_, look)) = looks.iter().flatten().find(|(xuid, _)| xuid.0 == user).copied()
+            else {
+                // During sign-out or a menu transition the local slot may
+                // be empty. The last known look is still valid for this user.
+                continue;
+            };
+            let previous = self.looks[index];
+            if previous == Some((user, look)) {
+                continue;
+            }
+            self.looks[index] = Some((user, look));
+            if self.presence(index as u32).is_err() {
+                // Queue saturation may be transient. Retry the next frame.
+                self.looks[index] = previous;
             }
         }
+    }
+
+    pub fn friend_look(&self, user: live_proto::Xuid) -> Option<live_proto::PlayerLook> {
+        self.invites.friend_look(user)
     }
     /// Controller `c`'s user when it is one of the accounts file's (a
     /// human or its guest), else 0: a leased bot account has no key, so

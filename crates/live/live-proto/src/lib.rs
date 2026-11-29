@@ -527,12 +527,42 @@ pub struct AccountKeys {
 /// a `game_id`; offline is the absence of presence.
 pub const PRESENCE_STATES: [&str; 3] = ["online", "away", "playing"];
 
+/// The first eight bytes of the retail player appearance block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PlayerLook([u8; 8]);
+
+impl PlayerLook {
+    /// Retail's range checks at `0x00153750`.
+    pub fn from_bytes(bytes: [u8; 8]) -> Option<Self> {
+        let look = Self(bytes);
+        look.valid().then_some(look)
+    }
+
+    pub fn valid(self) -> bool {
+        let bytes = self.0;
+        let in_range = |v, max| v == u8::MAX || v < max;
+        bytes[..4].iter().all(|&v| in_range(v, 18))
+            && in_range(bytes[4], 4)
+            && bytes[5] < 64
+            && bytes[6] < 32
+            && bytes[7] < 16
+    }
+
+    pub fn bytes(self) -> [u8; 8] {
+        self.0
+    }
+}
+
 /// An entry of `GET /v1/presence`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Presence {
     pub xuid: Xuid,
     pub gamertag: Gamertag,
     pub state: String,
+    /// Last look published by the account's signed-in retail profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<PlayerLook>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_id: Option<String>,
     /// What the player is doing, in words ("Co-op: Outskirts"); only some
@@ -595,11 +625,13 @@ pub enum PingOutcome {
 
 /// The data of a `SignedIn`, `PresenceChanged`, `SignedOut` or
 /// `PresenceExpired` event: what a console sets for one of its players.
-/// `build` and `capabilities` ride on the first two; an older server
-/// ignores them, an older console leaves them out.
+/// `look`, `build` and `capabilities` ride on the first two when available.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresenceData {
     pub xuid: Xuid,
+    /// Last look published by the account's signed-in retail profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<PlayerLook>,
     #[serde(default)]
     pub state: Option<String>,
     #[serde(default)]
@@ -731,6 +763,9 @@ pub struct FriendPresence {
 pub struct Friend {
     pub xuid: Xuid,
     pub gamertag: Gamertag,
+    /// Last look published by the account's signed-in retail profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<PlayerLook>,
     /// When they became friends: the `FriendAccepted` event's `at`.
     pub friends_since: String,
     /// Current presence; absent when the friend is offline.
@@ -1129,6 +1164,7 @@ mod wire_tests {
             friends: vec![Friend {
                 xuid: Xuid(0x0009_0000_0000_0002),
                 gamertag: Gamertag::new("NoIcE").unwrap(),
+                look: None,
                 friends_since: "2026-11-15T20:14:03.120Z".into(),
                 presence: Some(FriendPresence {
                     state: "playing".into(),
@@ -1254,6 +1290,7 @@ mod wire_tests {
         let p = |x: u64, tag: &str, caps: &[&str]| Presence {
             xuid: Xuid(x),
             gamertag: Gamertag::new(tag).unwrap(),
+            look: None,
             state: "playing".into(),
             game_id: None,
             activity: None,
