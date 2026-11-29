@@ -12,6 +12,7 @@ doc = ["engine/sim-world.md", "engine/sim-rewrite.md"]
 [dependencies]
 sim-core.workspace = true
 sim-world.workspace = true
+simd.workspace = true
 
 [lints]
 workspace = true
