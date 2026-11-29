@@ -112,6 +112,16 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   pointer-events: none;
   z-index: -1;
 }
+.land::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: center / cover no-repeat url("../../docs/images/web-menu/amstel.webp");
+}
+@media (max-aspect-ratio: 3/4) {
+  .land::before { background-image: url("../../docs/images/web-menu/amstel-portrait.webp"); }
+}
 .land-city { opacity: 0; filter: blur(.55px); transition: opacity 600ms ease; }
 .land-city.ready { opacity: 1; }
 .land-shade {

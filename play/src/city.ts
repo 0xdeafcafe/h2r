@@ -1,15 +1,7 @@
-// The home screen's backdrop: Amsterdam at night, flown through on a track.
-//
-// Three layers, drawn in this order:
-//   1. the water (./water.ts: BGT, CC0), which is in the bundle, so the
-//      canal ring is on screen in the first frame, before any tile;
-//   2. the quays: the water's outline, with a lamp every 26 m;
-//   3. the buildings, streamed as OGC 3D Tiles from Kadaster's 3D
-//      Basisvoorziening on PDOK (CC BY 4.0; credited on the screen,
-//      Home.tsx), coarse first and fading in as they arrive.
-//
-// The camera follows ./track.ts. Loaded lazily, so three.js is never in the
-// first paint (docs/runtime/web-play.md, "The backdrop").
+// The home screen flies through Amsterdam in a local metre frame around
+// Dam Square. Aerial imagery and BGT water are bundled; Kadaster buildings
+// stream coarse to fine. Home fades in the live scene over its opening still.
+// See docs/runtime/web-play.md, "The backdrop".
 
 import * as THREE from "three";
 import { TilesRenderer } from "3d-tiles-renderer";
@@ -17,7 +9,12 @@ import { GLTFExtensionsPlugin, ReorientationPlugin, TilesFadePlugin } from "3d-t
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { buildTrack, ORIGIN, type Point } from "./track";
+import { loadMenuCarrier } from "./menuCarrier";
+import { magereBrug } from "./menuBridge";
+import { createMenuEffects } from "./menuEffects";
+import { carrierCamera } from "./menuFlight";
 import { WATER } from "./water";
+import { overcast } from "./overcast";
 
 export const TILESET = "https://api.pdok.nl/kadaster/3d-basisvoorziening/ogc/v1_0/collections/gebouwen/3dtiles/tileset.json";
 
@@ -25,7 +22,7 @@ const DEG = Math.PI / 180;
 /** The ellipsoid height of street level at Dam Square (NAP is about 43 m above WGS 84 here). */
 const STREET = 44;
 /** The night sky, and the haze everything fades to. `.land` in styles.css paints the same colour under the canvas. */
-const SKY = "#344d99";
+const SKY = "#495482";
 /** Screen-space error, in pixels, for the first tiles and once they are in. */
 const ERROR_FIRST = 40;
 const ERROR = { strong: 20, weak: 30 };
@@ -37,10 +34,11 @@ export interface City {
   stop(): void;
   /** Something covers the backdrop (the disc report): crawl, and draw a third of the frames. */
   cover(on: boolean): void;
+  menu(open: boolean): void;
 }
 
 export interface CityEvents {
-  /** The first frame is drawn: the water is on screen. */
+  /** The live scene can replace the bundled establishing frame. */
   ready?: () => void;
   /** The camera is over a new place on the track, by name. */
   place?: (name: string) => void;
@@ -139,14 +137,33 @@ function atmosphere(shader: { vertexShader: string; fragmentShader: string }): v
     `);
 }
 
+type CityShader = Parameters<THREE.Material["onBeforeCompile"]>[0];
+
+/** Project the same 4.2 km orthophoto seen on the ground up onto the
+ * roofs and water. The texture's origin is the south-west corner. */
+function aerialDetail(shader: CityShader, aerial: THREE.Texture): void {
+  atmosphere(shader);
+  shader.uniforms.cityPhoto = { value: aerial };
+  shader.fragmentShader = shader.fragmentShader.replace("varying vec3 vWorld;", `
+    varying vec3 vWorld;
+    uniform sampler2D cityPhoto;
+    float photoDetail() {
+      vec2 uv = 0.5 + vec2(-vWorld.x, vWorld.z) / 4200.0;
+      float border = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+      float light = sqrt(dot(texture2D(cityPhoto, uv).rgb, vec3(0.21, 0.72, 0.07)));
+      return mix(light, 0.25, smoothstep(0.48, 0.5, border));
+    }
+  `);
+}
+
 /**
  * Adds lit windows to a building material. The tiles have no texture
  * coordinates, so the windows are a grid in world space on every wall,
  * with a few cells lit; far away, where a window is smaller than a pixel,
  * they blend into a faint glow instead of shimmering.
  */
-function windows(shader: { vertexShader: string; fragmentShader: string }): void {
-  atmosphere(shader);
+function windows(shader: CityShader, aerial: THREE.Texture): void {
+  aerialDetail(shader, aerial);
   shader.fragmentShader = shader.fragmentShader
     .replace(
       "#include <emissivemap_fragment>",
@@ -165,6 +182,8 @@ function windows(shader: { vertexShader: string; fragmentShader: string }): void
         float near = 1.0 - smoothstep(0.35, 1.1, max(fwidth(uv.x), fwidth(uv.y)));
         float low = smoothstep(2.0, 5.0, vWorld.y);
         totalEmissiveRadiance += vec3(0.30, 0.39, 0.68) * wall * low * mix(0.018, pane * lit * 0.48, near);
+        // Gables and dormers pick up real roof markings from above.
+        diffuseColor.rgb *= mix(0.40 + 2.3 * photoDetail(), 1.0, wall);
         // Walls darken toward the street, so the roofs carry the skyline.
         diffuseColor.rgb *= mix(0.5, 1.0, smoothstep(0.0, 26.0, vWorld.y));
       }`,
@@ -172,8 +191,8 @@ function windows(shader: { vertexShader: string; fragmentShader: string }): void
 }
 
 /** Water lightens toward the horizon, where it mirrors the sky's glow, and carries a faint swell up close. */
-function sheen(shader: { vertexShader: string; fragmentShader: string }): void {
-  atmosphere(shader);
+function sheen(shader: CityShader, aerial: THREE.Texture): void {
+  aerialDetail(shader, aerial);
   shader.fragmentShader = shader.fragmentShader
     .replace(
       "#include <color_fragment>",
@@ -182,7 +201,11 @@ function sheen(shader: { vertexShader: string; fragmentShader: string }): void {
         vec3 toEye = normalize(cameraPosition - vWorld);
         float graze = pow(1.0 - clamp(toEye.y, 0.0, 1.0), 4.0);
         float swell = sin(vWorld.x * 0.9 + sin(vWorld.z * 0.35) * 2.0) * sin(vWorld.z * 0.7 + sin(vWorld.x * 0.3) * 2.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.29, 0.66), graze * 0.85) * (1.0 + 0.07 * swell * (1.0 - graze));
+        float detail = photoDetail();
+        vec3 reflection = mix(diffuseColor.rgb, vec3(0.18, 0.22, 0.47), graze * 0.7);
+        // Boats, wakes and bridge decks cross the water polygons in the photo.
+        diffuseColor.rgb = reflection * (0.52 + 1.75 * detail)
+          * (1.0 + 0.055 * swell * (1.0 - graze));
       }`,
     );
 }
@@ -192,9 +215,9 @@ function sheen(shader: { vertexShader: string; fragmentShader: string }): void {
  * Both sides are drawn, because the tiles do not wind every wall the same
  * way, and a city with half its walls culled looks melted.
  */
-function stone(): THREE.MeshLambertMaterial {
+function stone(aerial: THREE.Texture): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ color: "#414a91", flatShading: true, side: THREE.DoubleSide });
-  m.onBeforeCompile = windows;
+  m.onBeforeCompile = (shader) => windows(shader, aerial);
   return m;
 }
 
@@ -206,8 +229,20 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   let ratio = Math.min(window.devicePixelRatio, weak ? 1.25 : 1.75);
 
   const scene = new THREE.Scene();
+  const bridge = magereBrug();
+  scene.add(bridge.mesh);
+  const effects = createMenuEffects(scene, calm);
+  let stopped = false;
+  let carrier: Awaited<ReturnType<typeof loadMenuCarrier>> | undefined;
+  void loadMenuCarrier().then(loaded => {
+    if (stopped) { loaded.dispose(); return; }
+    carrier = loaded;
+    if ("flareMasks" in loaded) effects.setFlareMasks(loaded.flareMasks);
+    scene.add(loaded.group);
+  }).catch(error => console.warn("Could not load the menu carrier", error));
   const sky = new THREE.Color(SKY);
-  scene.background = sky;
+  const skyTexture = overcast(sky);
+  scene.background = skyTexture;
   scene.fog = new THREE.FogExp2(sky, 0.0011);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 4, weak ? 2600 : 3600);
@@ -225,17 +260,38 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   ground.onBeforeCompile = atmosphere;
   const land = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000).rotateX(-Math.PI / 2), ground);
   land.renderOrder = -3;
+  // A georeferenced 4.2 km square around Dam Square. In this frame
+  // north is +Z and west is +X, so the image faces south after flattening.
+  const aerialTexture = new THREE.TextureLoader().load("/amsterdam-ortho.webp");
+  aerialTexture.colorSpace = THREE.SRGBColorSpace;
+  aerialTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const aerialMaterial = new THREE.MeshBasicMaterial({ map: aerialTexture, ...flat });
+  aerialMaterial.onBeforeCompile = (shader) => {
+    atmosphere(shader);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+      #include <map_fragment>
+      float detail = sqrt(dot(diffuseColor.rgb, vec3(0.21, 0.72, 0.07)));
+      diffuseColor.rgb = mix(vec3(0.012, 0.018, 0.052), vec3(0.18, 0.22, 0.42), detail);
+    `);
+  };
+  const aerial = new THREE.Mesh(
+    new THREE.PlaneGeometry(4200, 4200).rotateX(-Math.PI / 2).rotateY(Math.PI),
+    aerialMaterial,
+  );
+  land.renderOrder = -4;
+  aerial.renderOrder = -3;
+  scene.add(aerial);
   const layers = waterLayers();
-  const wet = new THREE.MeshBasicMaterial({ color: "#354aa0", ...flat });
-  wet.onBeforeCompile = sheen;
+  const wet = new THREE.MeshBasicMaterial({ color: "#364270", ...flat });
+  wet.onBeforeCompile = (shader) => sheen(shader, aerialTexture);
   const water = new THREE.Mesh(layers.water, wet);
   water.renderOrder = -2;
   // The quays and their lamps are see-through, so three.js draws them after
   // the buildings; they test depth, and a building in front hides them.
   // The lamps keep their size in pixels: far off they run together into
   // the lit line of a canal.
-  const quays = new THREE.LineSegments(layers.quays, new THREE.LineBasicMaterial({ color: "#8299e6", transparent: true, opacity: 0.23, depthWrite: false }));
-  const lampLight = new THREE.PointsMaterial({ color: "#b5c5fa", size: 1.8, sizeAttenuation: false, transparent: true, opacity: 0.62, depthWrite: false });
+  const quays = new THREE.LineSegments(layers.quays, new THREE.LineBasicMaterial({ color: "#8392bf", transparent: true, opacity: 0.10, depthWrite: false }));
+  const lampLight = new THREE.PointsMaterial({ color: "#b5c5fa", size: 1.2, sizeAttenuation: false, transparent: true, opacity: 0.27, depthWrite: false });
   const lamps = new THREE.Points(layers.lamps, lampLight);
   scene.add(land, water, quays, lamps);
 
@@ -256,7 +312,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
       if (!mesh.isMesh) return;
       const old = mesh.material;
       for (const m of Array.isArray(old) ? old : [old]) m.dispose();
-      mesh.material = stone();
+      mesh.material = stone(aerialTexture);
     });
   });
   tiles.registerPlugin(new TilesFadePlugin({ fadeDuration: 700, fadeRootTiles: true, maximumFadeOutTiles: 30 }));
@@ -301,9 +357,16 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
 
   const track = buildTrack();
   const eye = new THREE.Vector3(), target = new THREE.Vector3();
+  let menuOpen = false, cutAt = 0;
   const aim = (cam: THREE.PerspectiveCamera, t: number, bank: boolean): string => {
+    const shotTime = (t - cutAt) % 58;
+    if (!menuOpen || shotTime < 17 || shotTime >= 43) {
+      carrierCamera(cam, shotTime, menuOpen && shotTime < 17);
+      return "Amstel";
+    }
     const p = track.pose(t);
     cam.position.copy(place(p, eye));
+    cam.position.y += 80;
     cam.lookAt(place(p.look, target));
     // rotateZ turns the camera anticlockwise as seen from behind it, which
     // is a bank to the left.
@@ -314,9 +377,10 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
 
   // The track runs on its own clock, so a hidden tab or a covered screen
   // slows or stops the flight instead of skipping it ahead.
-  const cruise = calm ? 0 : 1;
+  const cruise = calm ? 0 : 0.52;
   let pace = cruise, wanted = cruise, covered = false;
   let t = 0, last = 0, frames = 0, raf = 0, shown = false, over = "";
+  const startedAt = performance.now();
   // Frame times since the last check, to drop resolution on a slow GPU.
   let slow = 0, counted = 0;
 
@@ -330,10 +394,15 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
 
     const at = aim(camera, t, true);
     if (fine && !calm) aim(scout, t + SCOUT * Math.max(pace, 0.2), false);
+    carrier?.update(camera, menuOpen && (t - cutAt) % 58 < 17);
+    effects.update(t, carrier?.beamOrigin ?? null, carrier?.hasLiftMesh);
     tiles.update();
     renderer.render(scene, camera);
 
-    if (!shown) { shown = true; events.ready?.(); }
+    if (!shown && carrier && (models > 0 || now - startedAt > 4500)) {
+      shown = true;
+      events.ready?.();
+    }
     if (at !== over) { over = at; events.place?.(at); }
 
     // Half the frames of the last two seconds over 24 ms: fewer pixels,
@@ -362,12 +431,21 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   visible();
 
   return {
+    menu(open) {
+      if (open === menuOpen) return;
+      menuOpen = open;
+      cutAt = t;
+    },
     cover(on) {
       covered = on;
       wanted = on ? 0.1 * cruise : cruise;
       slow = counted = 0;
     },
     stop() {
+      stopped = true;
+      carrier?.dispose();
+      bridge.dispose();
+      effects.dispose();
       cancelAnimationFrame(raf);
       window.clearTimeout(refineTimer);
       document.removeEventListener("visibilitychange", visible);
@@ -377,6 +455,10 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
       layers.water.dispose();
       layers.quays.dispose();
       layers.lamps.dispose();
+      skyTexture.dispose();
+      aerialTexture.dispose();
+      aerialMaterial.dispose();
+      aerial.geometry.dispose();
       land.geometry.dispose();
       land.material.dispose();
       wet.dispose();

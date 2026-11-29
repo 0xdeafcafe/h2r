@@ -14,7 +14,7 @@ import { canRemember, forget, last, pickFolder, pickIso, reopen, type Remembered
 
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
-const ATTRIBUTION = "Buildings: 3D Basisvoorziening, Kadaster / PDOK, CC BY 4.0";
+const ATTRIBUTION = "Buildings © Kadaster (CC BY 4.0) · Aerial imagery via PDOK";
 
 export function Home() {
   let canvas!: HTMLCanvasElement;
@@ -24,6 +24,7 @@ export function Home() {
   const [cityReady, setCityReady] = createSignal(false);
   const [place, setPlace] = createSignal("");
   const [cityErr, setCityErr] = createSignal(false);
+  const [started, setStarted] = createSignal(false);
   const [opened, setOpened] = createSignal<Opened | null>(null);
   const [report, setReport] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
@@ -42,10 +43,12 @@ export function Home() {
       .catch(() => setCityErr(true));
   });
   onCleanup(() => { gone = true; city()?.stop(); });
+  createEffect(() => city()?.menu(started()));
   createEffect(() => city()?.cover(report() || busy() !== null));
 
   async function take(files: File[], what: string) {
     if (!files.length || busy()) return;
+    setStarted(true);
     setErr(null);
     setBusy(what);
     setProg(null);
@@ -96,6 +99,7 @@ export function Home() {
     ];
   };
   const items = (): Item[] => {
+    if (!started()) return [{ label: "Press start to continue", hint: "Enter, Space or A", go: () => setStarted(true) }];
     const o = opened();
     if (!o) return before();
     return [
@@ -107,7 +111,8 @@ export function Home() {
   const nav = listNav({
     items,
     pick: (i) => items()[i]?.go(),
-    back: () => { if (opened()) { setOpened(null); nav.setSel(0); } },
+    back: () => { if (opened()) setOpened(null); else setStarted(false); nav.setSel(0); },
+    startSelects: () => !started(),
     paused: () => busy() !== null || report(),
   });
 
@@ -135,7 +140,7 @@ export function Home() {
   return (
     <main
       class="land"
-      classList={{ dragging: drag() }}
+      classList={{ dragging: drag(), "land-title": !started() }}
       onDragEnter={(e) => {
         if (e.dataTransfer?.types.includes("Files")) { dragDepth++; setDrag(true); }
       }}
@@ -150,7 +155,7 @@ export function Home() {
     >
       <canvas ref={canvas} class="land-city" classList={{ ready: cityReady() }} aria-hidden="true" />
       <div class="land-shade" aria-hidden="true" />
-      <div class="land-signal" aria-hidden="true"><i /><i /><i /></div>
+      <div class="land-signal" aria-hidden="true"><i /><i /><i /><i /><i /></div>
       <Show when={!report()}>
         <nav class="land-menu" aria-label="Main menu">
           <header class="land-head">
@@ -190,13 +195,14 @@ export function Home() {
               <For each={check(opened()!.report)}>{(c) => <li classList={{ bad: !c.ok }}>{c.ok ? "✓" : "!"} {c.text}</li>}</For>
             </ul>
           </Show>
-          <Show when={!opened() && !busy()}><p class="land-drop">Drop a disc image anywhere. Files stay on this device.</p></Show>
+
         </nav>
-        <div class="land-controls">
+        <Show when={started()}><div class="land-controls">
           <span><kbd>↑</kbd><kbd>↓</kbd> Move</span>
           <span><kbd>Enter</kbd> / <kbd>A</kbd> Select</span>
           <Show when={opened()}><span><kbd>Esc</kbd> / <kbd>B</kbd> Back</span></Show>
-        </div>
+          <Show when={!opened()}><span>Drop a disc image anywhere</span></Show>
+        </div></Show>
       </Show>
       <Show when={report() && opened()}>
         {(o) => <div class="land-report"><Report opened={o()} onBack={() => setReport(false)} /></div>}
