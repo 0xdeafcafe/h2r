@@ -1,6 +1,6 @@
-# Theater design: recording and playback
+# Theater design: recording, the built watch path and sharing
 
-How a film is recorded and played back. Part of [theater-design.md](theater-design.md).
+How a film is recorded, how the built Watch path plays it, and how films are shared and stored. Part of [theater-design.md](theater-design.md).
 
 ## Recording
 
@@ -19,7 +19,8 @@ How a film is recorded and played back. Part of [theater-design.md](theater-desi
    before its first update leaves no file.
 2. **Each update.** The hook at `SIM_UPDATE_APPLY` hands the update's body
    to the film; the observer after `GAME_TICK` adds the tick's digest and
-   the stats records (`record::Recording::post_tick`).
+   the stats records (`record::Recording::post_tick`). The state track
+   appends the tick's scene to its keyframe or delta (design, being built).
 3. **The game ends.** The game-over latch, a map unload or the session's
    exit seals both files (`State::seal_game`). A hard-killed recording
    leaves an unsealed film that reads up to its last checkpointed chunk
@@ -33,6 +34,8 @@ a game, so a film never depends on what the session did before it. A film
 being watched is not recorded.
 
 ## Playback
+
+Watch in the running game is built as exact replay: the film's game start and updates drive a local game, and every digest is checked. State playback replaces that path for Theater: it builds the scene from the film's state track and steps no simulation ([theater-design.md](theater-design.md#playback), design, being built). The steps below describe the built path; the queueing, the loading panel, End Film and the settings handling carry over to the state path.
 
 ### Starting a film in the running game
 
@@ -221,30 +224,19 @@ The ring holds game-state snapshots of the film being watched
 
 ### Cameras and the HUD
 
-One camera rig serves every film (`theater::ReplayCamera`): mode, subject
-seat, pose, orbit radius and field of view. It survives seeks and is
-reported in `theater.state`.
+One camera rig serves every film (`theater::ReplayCamera`): mode, subject seat, pose, orbit radius and field of view. It survives seeks and is reported in `theater.state`. Modes and keys are in [theater.md](theater.md#cameras).
 
 | Film | Picture | Free, follow, orbit | First person | HUD |
 |---|---|---|---|---|
-| Recorded on a machine with a player | the guest's renderer | the rig replaces the renderer's view argument and can set its lens; modified draws use the private random stream (`camera.rs`, `render_rng::Seeds`) | a local seat's own view; any other player gets follow | the game's HUD for the local seats, hidden by `theater.hud {game: false}` |
+| Recorded on a machine with a player | the game's renderer, drawing from the replayed game (built); the native renderer, drawing the track's `FrameScene` (design) | the rig replaces the view argument and can set its lens; modified draws use the private random stream (`camera.rs`, `render_rng::Seeds`) | the recording player's own view; any other player gets follow until the seats port (S1) | the game's HUD for the local seats, hidden by `theater.hud {game: false}` |
 | Recorded by a dedicated host (no local player) | the independent view (`host_view.rs`): BSP, lightmaps, posed opaque models | the same rig | the unit's eye; no weapon model | none |
 
-The render steps the shared random word, so every world frame of a
-recording and of a playback draws inside the private stream
-(`render_rng.rs`); what a view draws never chooses the simulation's next
-random number. A local seat's first-person view reads the look state the
-player feeds from the recorded actions: on each update of a film,
-`coop_look::follow_film` writes the action's yaw and pitch to the
-player-control record's look (`PC_YAW`, `PC_PITCH`) of each local user
-whose subject is on foot with the first-person director, and only while the
-rig's picture is the recorded view (Default or First person; free, follow
-and orbit leave the look alone). The subject and the angles are those
-co-op's view prediction reads (`coop_look/view.rs`).
+The render steps the shared random word, so every world frame of a recording and of an exact replay draws inside the private stream (`render_rng.rs`); what a view draws never chooses the simulation's next random number. State playback steps no simulation, so its draws have no random word to protect.
 
-A host film's picture gains effects, sky, transparents and a HUD when the
-renderer owns the frame and can draw from a presentation snapshot
-([framescene.md](../graphics/framescene.md)).
+The recording player's first-person view reads the look state the exact replay feeds from the recorded actions: on each update of a film, `coop_look::follow_film` writes the action's yaw and pitch to the player-control record's look (`PC_YAW`, `PC_PITCH`) of each local user whose subject is on foot with the first-person director, and only while the rig's picture is the recorded view (Default or First person; free, follow and orbit leave the look alone). The subject and the angles are those co-op's view prediction reads (`coop_look/view.rs`).
+
+A host film's picture gains effects, sky, transparents and a HUD when the native renderer draws it from a `FrameScene` ([framescene.md](../graphics/framescene.md)).
+
 
 ### Screenshots and clips
 
@@ -261,74 +253,28 @@ renderer owns the frame and can draw from a presentation snapshot
 - A clip on Live is a tick range of its film; a video file is a local
   export.
 
-### The Theater bar and menus
-
-The bar and the pause menu are pages of the UI builder
-([ui-builder.md](ui-builder.md)), drawn in the retail skin by the same
-kit as the film selector. The host captures page input before it reaches
-the guest.
-
-- **Loading panel** (`playback_page::loading`, screen `theater.loading`):
-  from `theater.watch` until the film's first answer of the transport, a
-  centred plate with the film's name, its map, the transport's status
-  ("film ... is loading") and a block sweeping a rail. The host draws it
-  while `Theater::film_loading`; the pads stay with the menu. The bar and
-  the pause menu are drawn only once the film's game is active and the
-  transport answers (`Theater::film_loaded`), never over the menu or the
-  map load. A load that fails (the game does not start within a minute,
-  or `Theater::load_failed`) ends the state, disarms the film
-  (`theater.end`) and opens the film page again with the reason as its
-  status (`Theater::reopen_film_why`).
-- **Bar** (bottom of the screen, hidden with Back or H): play state,
-  speed asked and reached, time and length, a timeline with kill markers
-  from the stats file, clip marks and the stretch the ring covers, the
-  camera mode and the subject's name and emblem colour. During a jump the
-  timeline shows the target and fills towards it.
-- **Pause menu** (Start or Escape): Resume, Restart Film, Change Player,
-  Camera, Take Screenshot, Mark Clip, Export Clip, Save Film, Share, End
-  Film. Lists open as a dialog over the menu.
-- **Controls** are the table in
-  [theater.md](theater.md#in-game-theater), with D-pad Down or `.` to
-  step one tick while paused, and B or Escape during a jump to cancel it.
-
 ### Film compatibility
 
 | State | Condition | Playback |
 |---|---|---|
-| **Playable** | the XBE digest, the simulation contract and the hook digest equal this build's; the map with the film's digest is installed | from the game start, every digest checked |
-| **Unavailable** | a different contract, hook digest or XBE, or the map is missing | the reason: the film predates a change to the simulation, or which map to install |
+| **Playable** | the build reads the film's track format and the map with the film's digest is installed | from the nearest keyframe (design); the exact path also needs the XBE digest, simulation contract and hook digest to equal this build's, and checks every digest |
+| **Unavailable** | an unknown track format, a missing map, or (exact path) a different contract, hook digest or XBE | the reason: which map to install, or that the film predates a change to the simulation |
 
-`theater.compat` and the film page report the state before Watch
-(`theater/compatibility.rs`). A film is never played against a simulation
-whose contract differs, and there is no pose fallback in the game; the
-game's stats stream still opens on the web. The contract covers the
-simulation's results only. A film depends on no scheduler budget, device
-answer or host call order, so a build that changes those plays it.
+`theater.compat` and the film page report the state before Watch (`theater/compatibility.rs`). The contract covers the simulation's results only. A film depends on no scheduler budget, device answer or host call order, so a build that changes those plays it. The game's stats stream opens on the web whatever the film's state.
 
 ### Kinds of game
 
 | Game | Who records | Start | Notes |
 |---|---|---|---|
 | Offline multiplayer, split screen, bots | this machine | options | bots are phantom seats; their actions are in the update |
-| Campaign, a new mission | this machine | options | checkpoints and reverts are replayed |
+| Campaign, a new mission | this machine | options | checkpoints and reverts are recorded as they happen |
 | Campaign, resumed from a saved checkpoint | this machine | options and a start point | |
-| Co-op over Live (synchronous) | every machine: each applies every update | options; a start point for a player who joined in progress | each machine's film is the same simulation |
-| System link or Live game hosted by a player | every machine: the host from the simulation, each client its own machine | the host: options; a client: boot | a client's film is its machine tape ([film-format.md](film-format.md#the-machine-tape)) |
+| Co-op over Live (synchronous) | every machine: each applies every update | options; a start point for a player who joined in progress | each machine's film shows the same game |
+| System link or Live game hosted by a player | every machine: the host from its simulation, each client from the state it sees | the host: options; a client: the options it was sent | a client's film is what that client saw, prediction and lag included |
 | Live game on a dedicated host | the host | options | the host uploads it; every participant's library lists it |
 | Firefight, Forge, scripted game types | whichever machine simulates | options, with the script or map variant by value | Forge edits are extension records |
 
-Every machine records its own game. A client of a distributed game is
-sent state, not every player's updates, so its film is not played from
-the simulation's inputs: it is the client's machine tape, every network
-receive and Live answer the guest got and every controller read, from
-boot to the game's end ([film-format.md](film-format.md#the-machine-tape)).
-Its replay boots the same build and answers each of those from the tape,
-with no socket and no server, so the client's game runs again as it ran,
-its prediction and lag included; a read the tape lacks is a named error.
-
-The host's film, from the account library or forwarded as it is made
-([input-film.md](input-film.md#the-action-side-stream)), shows the
-authoritative game beside it.
+Every machine records its own game. A client of a distributed game is sent state, not every player's updates, so its state track is the replicated world it saw. The determinism test does not replay such a film from updates: it replays the client's machine tape, every network receive and Live answer the game got and every controller read, from boot to the game's end ([film-format.md](film-format.md#the-machine-tape)). The host's film, from the account library or forwarded as it is made ([input-film.md](input-film.md#the-action-side-stream)), shows the authoritative game beside it.
 
 ### Sharing through Live
 
@@ -390,3 +336,18 @@ A share link is the web address of the film or clip:
 opens `h2recomp://theater/<film>?clip=<clip>&t=<tick>&seat=<n>&camera=<mode>&server=<origin>`.
 `theater.open` lands on the film page with Watch focused and plays
 nothing.
+
+
+## Determinism test procedure
+
+A recording replays with every digest matching, in any window and at any render cadence. The three experiments use one disc, one image and one `H2_OPT`.
+
+| Experiment | Command | Pass |
+|---|---|---|
+| 1. Original cadence | `h2 theater play match.h2film --render-every 0 --speed 1` | status 0 and `hashes matched through tick T` |
+| 2. Rendered | the same film with `--render-every 1` | the same ending tick; a mismatch in 1 is resolved before one here is blamed on render RNG |
+| 3. Another window | record at `H2_RESOLUTION=2922x1662`, play at `H2_RESOLUTION=640x480`, and the other way round | each reports `hashes matched through tick T` ([Determinism](../graphics/high-resolution.md#determinism)) |
+
+Record once with `h2 play --film FILE`, or on a leased dedicated host with `h2 host run --film FILE` and the supervisor's inputs (`H2_LEASE`, `H2_LIVE`, `H2_TOKEN`, `H2_DATA_URL`, `H2_DATA_SHA`), then finish the match with remote players. A normal end writes the scores and an index; the film stays on disk if the upload fails. A seek behind the tick shown loads the latest ring entry (`theater.keyframes` lists them) or takes the start route. `h2 film stat FILE` lists a stats container's stored keyframes, and `h2 film stat --fields FILE...` the change rate and stored bytes of each action field ([measurement procedure](notes/theater-seek.md)).
+
+A dedicated host uploads the sealed recording under the lease's canonical game ID at match end ([upload protocol](../live/live-api-theater-stats.md#theater)). The upload and both hash experiments on a real dedicated match are not made.

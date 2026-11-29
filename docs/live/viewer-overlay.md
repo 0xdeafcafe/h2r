@@ -4,7 +4,7 @@ Status: Built. The opening camera, loading overlay, name-tag layout and progress
 Code: `web/src/viewer/Viewer3D.tsx` (the 3D view), `web/src/viewer/scene.ts` (`ViewerScene`), `web/src/viewer/camera.ts`, `web/src/viewer/GameViewer.tsx`. Tests: `web/test/`.
 Switch: none. Address parameters `player`, `dmg` and `fx`, and the viewer's `localStorage` keys, are listed under [Interfaces](#interfaces).
 
-How the game page's 3D view opens: where its camera starts, what is on
+How the Viewer's 3D view (the game page's) opens: where its camera starts, what is on
 screen while the map's geometry loads, how the geometry appears, how the
 controls and name tags sit over it. How damage reads, and the combat
 effects (shields, explosions, impacts), share the look and are specified

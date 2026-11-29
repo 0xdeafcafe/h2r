@@ -1,8 +1,10 @@
-# The web app's game art and 3D viewer
+# The Viewer: the web app's game art and 3D replay
 
 Status: Built. The optional game art the app loads from a server, and the game page's 2D map and three.js 3D view.
 Code: `web/src/state/gameart.ts`, `web/src/lib/gameart.ts`, `web/src/map/`, `web/src/viewer/`. Tests: `web/test/`.
 Switch: `H2_MOCK_GAME_ART`, `H2_MOCK_MODELS`, `H2_MOCK_INDOOR` and related mock knobs, listed in [web-app.md](web-app.md#knobs) (web-only, not in [switches.md](../runtime/switches.md)).
+
+The **Viewer** is the rough replay in the browser, for stats: players, kills, a scrubber and a killcam, drawn by the web level renderer from the spectator track ([replay-fidelity.md](replay-fidelity.md)). Theater is the other product: it plays a film in the game with the native renderer ([theater.md](../game/theater.md)). They share one game clock and one event model.
 
 How the web app ([web-app.md](web-app.md)) uses the pictures, map geometry and models that a server's owner extracts from their own disc, and how the game page's viewer draws a game from them. None of it is shipped: without it the app uses its own art pack.
 
@@ -100,9 +102,10 @@ focus or the pointer is over it, so the page keeps them otherwise. The 2D
 map, the 3D view and the scrubber share one session (`src/viewer/session.ts`).
 
 Finished games autoplay without audio from the first recorded frame.
-**Watch in Theater**, links from the film library, and legacy
-`/theater/:id` links open Game Details at `#game-viewer`. The same viewer
-offers playback, camera controls, the HUD and clip creation. A shared
+The **Watch in Theater** button, links from the film library, and legacy
+`/theater/:id` links open the Viewer in Game Details at `#game-viewer`;
+the game's own Theater opens from **Open in Halo 2**. The Viewer offers
+playback, camera controls, the HUD and clip creation. A shared
 `/theater/:id/clip/:clip` link opens the requested range on a loop.
 
 Use `?t=12.5` to start playing 12.5 seconds into a full recording. Playback
@@ -379,3 +382,4 @@ If the viewer uses published art, republish the refreshed directory.
 - [web-app.md](web-app.md): the app, its pages and the mock server.
 - [live-art.md](live-art.md): extracting the game art.
 - [live-api.md](live-api.md): "Optional game art".
+- [replay-fidelity.md](replay-fidelity.md): the spectator track the Viewer plays; [theater.md](../game/theater.md): the in-game product.

@@ -15,7 +15,7 @@ operation names and blocker descriptions here.
 
 1. Record three games with `H2_THEATER_MEASURE=1`: a leased dedicated
    host match, an offline local multiplayer game and an offline campaign
-   level. Use the [leased host procedure](../theater.md#tier-b-implementation-and-coordinator-runs)
+   level. Use the [leased host procedure](../theater-design-recording-playback.md#determinism-test-procedure)
    or `h2 play --film "$film_run/match.h2film"` for a local recording.
    Give each game its own output file. Play for at least 90 seconds of
    match time, then end normally to seal the film.

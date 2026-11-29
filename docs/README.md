@@ -333,11 +333,11 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [map-pack-playing.md](game/map-pack-playing.md): How the maps play on 1.0, why the game said the content was damaged, and playing the map pack on 1.0.
 - [map-select.md](game/map-select.md): Change Map categories for Halo 2, Map Pack, Mods and Halo: CE, with separate retail and mod slots
 - [high-framerate.md](game/high-framerate.md): 60 and 120 fps with the 30 Hz tick exact (`H2_FPS`): the determinism harness and display frames between two scenes (built, not yet run in game)
-- [theater.md](game/theater.md): the in-game film library, host-film playback and seeking, with real-host verification pending
-- [theater-research.md](game/theater-research.md): How Halo 3 Theater works and whether Halo 2 fits, recording, playback, event view, risks and research points.
+- [theater.md](game/theater.md): Theater, the in-game product: library, film page, controls, bar and pause menu, and what it plays (a recorded state track, no simulation)
+- [theater-research.md](game/theater-research.md): Halo 3 Theater and the retail engine facts the design rests on, and the client machine tape
 - [Theater seek measurements](game/notes/theater-seek.md): cold launch, keyframe capture and tape size procedure
-- [film-format.md](game/film-format.md): the `.h2film` container a host records and Theater replays: layout, keyframes, seeking, determinism checks
-- [film-format-container.md](game/film-format-container.md): The version 3 container, keyframes, determinism, event records, size targets and live storage.
+- [film-format.md](game/film-format.md): the `.h2film` a recording writes (game start, state track, determinism blocks) and the stats container beside it: layout, recording every game, the machine tape
+- [film-format-container.md](game/film-format-container.md): the `H2BLAM3!` stats container and its records, keyframes and seeking, the determinism checks, camera selection, size targets and live storage
 - [forge.md](game/forge.md): what Halo 3's Forge is and what retail Halo 2 has for one to sit on: placement blocks, the netgame equipment spawner, object creation
 - [forge-design.md](game/forge-design.md): Forge documents, edit logs, local map builds and the design for in-game tools and sharing
 - [forge-design-features.md](game/forge-design-features.md): The Forge feature list, its UI, interfaces, rules and risks.
@@ -386,9 +386,8 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [rules-world-api-limits.md](game/rules-world-api-limits.md): Firefight and Superbounce as scripts, splitting a script, security, performance and the plan.
 - [rules-world-limits.md](game/rules-world-limits.md): the world API's security, limits and performance: what an attacker controls in each direction, verifier refusals, caps on every write, the show channel's validation, the hopper gate, a property test per entry, per-entry costs and bench gates (design)
 - [rules-world-modes.md](game/rules-world-modes.md): Firefight and Superbounce as plain scripts over the world API: what each needs, what is engine code today, a sketch of each, and when the Rust oracles go (design)
-- [theater-design.md](game/theater-design.md): design for the full in-game Theater: stats is the summary and the film is the simulation; rewind and jumps from the session ring and the game start, cameras, clips, sharing through Live and the web-to-game link; slices in build order (design)
-- [theater-design-recording-playback.md](game/theater-design-recording-playback.md): How a film is recorded and played back.
-- [theater-design-interfaces.md](game/theater-design-interfaces.md): Numbers, interfaces, slices, rules, evidence and risks.
+- [theater-design.md](game/theater-design.md): design for Theater: the state track and state playback (being built), the shared clock with the Viewer, and the exact-replay determinism test with its start state, update stream, numbers, interfaces and slices
+- [theater-design-recording-playback.md](game/theater-design-recording-playback.md): recording steps, the built watch path, seeking and the session ring, cameras, kinds of game, sharing through Live, the account library and the determinism test procedure
 - [input-film.md](game/input-film.md): what a film holds (seed, per-seat inputs, joins, digests), every host answer replay depends on, the Halo 3 reference, the column encoding, sizes and memory (design)
 - [Vehicle actions and Havok transforms](game/notes/2026-11-24-vehicle-actions.md) (retail traces for rules research R6 and R7)
 - Notes: [not-adopted.md](game/notes/not-adopted.md) (game designs built and removed), [2026-11-26-forge-loose-ends.md](game/notes/2026-11-26-forge-loose-ends.md) (static traces for the Forge loose ends: the arming bits, the weapon reserve, the spawn weight), [2026-11-24-game-type-engine-reads.md](game/notes/2026-11-24-game-type-engine-reads.md) (the engine reads for game types without carriers: the start line, the list's filing, the post-game, carried objectives, the four index paths, the clean-up's and protocol map's answers), [2026-11-26-firefight-class-census.md](game/notes/2026-11-26-firefight-class-census.md) (which retail maps hold each Firefight class's character, by tag name), [2026-11-23-firefight-kit-headroom.md](game/notes/2026-11-23-firefight-kit-headroom.md) (where the Firefight kit's tag memory goes on Zanzibar and the other large maps), [2026-11-22-retail-settings-dialogs.md](game/notes/2026-11-22-retail-settings-dialogs.md) (where retail's settings dialogs put the window's line and a setting's help), [high-framerate.md](game/notes/high-framerate.md) (prior art and measurements for 60 and 120 fps), [halo3-film.md](game/notes/halo3-film.md) (Halo 3's saved film layout and sizes, from public sources), [ai-networking.md](game/notes/ai-networking.md) (what retail's distributed replication carries, read from the image) Detail and runs: [2026-11-26-bots-detail.md](game/notes/2026-11-26-bots-detail.md) (bots, detail moved off the design page), [2026-11-26-rules-engine-detail.md](game/notes/2026-11-26-rules-engine-detail.md) (the rules engine, detail), [2026-11-26-superbounce-detail.md](game/notes/2026-11-26-superbounce-detail.md) (Superbounce, detail), [2026-11-28-bot-train-r4.md](game/notes/2026-11-28-bot-train-r4.md) (bot training, round 4)
@@ -457,10 +456,10 @@ Reading and converting Halo 1 data:
 - [web-boundary.md](live/web-boundary.md): what goes on the dashboard and what on the stats site, and the dashboard's dense style for admin and ops screens
 - [web-app.md](live/web-app.md): the Live web app: its pages, the mock server and its `H2_MOCK_*` knobs, derived stats, sign-up, social features, link previews and the state architecture
 - [web-app-pages.md](live/web-app-pages.md): the web app's pages, one by one
-- [web-viewer.md](live/web-viewer.md): the web app's optional game art and the game page's 2D map and 3D viewer
-- [viewer-overlay.md](live/viewer-overlay.md): the 3D view's opening camera, Halo 2-style overlay, name tags and progressive reveal (design only, not built)
+- [web-viewer.md](live/web-viewer.md): the Viewer, the browser replay for stats: the web app's optional game art, the game page's 2D map and 3D view
+- [viewer-overlay.md](live/viewer-overlay.md): the Viewer's 3D opening camera, Halo 2-style overlay, name tags and progressive reveal
 - [viewer-overlay-layers.md](live/viewer-overlay-layers.md): the overlay, name tags and progressive reveal
-- [viewer-effects.md](live/viewer-effects.md): how damage reads in the viewer, and its combat effects: shields, explosions, impacts, melee, teleporters and deaths, what each derives from and the new telemetry two need (design only, not built)
+- [viewer-effects.md](live/viewer-effects.md): how damage reads in the Viewer, and its combat effects: shields, explosions, impacts, melee, teleporters and deaths, what each derives from and the new telemetry two need (partly built)
 - [Netcode map](live/notes/2026-11-29-netcode-map.md): retail's multiplayer networking from the disassembly, what ours replaces, and the modernisation options for dedicated hosts.
 - [Telemetry cost](live/notes/2026-11-19-telemetry-cost.md): frame sizes and CPU per version, with the benchmark commands.
 - [Replay: the original 1 Hz recording](live/notes/2026-11-18-replay-original-1hz.md): stage rates, fields and sizes of the first recording.
@@ -502,8 +501,8 @@ Reading and converting Halo 1 data:
 - [live-telemetry.md](live/live-telemetry.md): capture hooks, events, machine travel, negotiated v8 live frames and the archive handoff
 - [live-telemetry-frames.md](live/live-telemetry-frames.md): frame species, cinematics, velocity and appearance
 - [live-telemetry-packed.md](live/live-telemetry-packed.md): packed frames
-- [replay-fidelity.md](live/replay-fidelity.md): current recording and playback, the original 1 Hz measurements and the spectator track design
-- [replay-fidelity-spectator.md](live/replay-fidelity-spectator.md): the spectator track proposal
+- [replay-fidelity.md](live/replay-fidelity.md): the Viewer's track: the game clock, current recording and playback, animation state, and how the Viewer and Theater share a clock and events
+- [replay-fidelity-spectator.md](live/replay-fidelity-spectator.md): the spectator track, the low-fidelity form of Theater's state track
 - [replay-migration.md](live/replay-migration.md): migrate, verify and roll back finished-game archives in both homes
 - [live-art.md](live/live-art.md): map geometry and pre-drawn views extracted from the disc for the stats site
 - [live-art-viewer-packs.md](live/live-art-viewer-packs.md): the 3D viewer, map packs and mods
