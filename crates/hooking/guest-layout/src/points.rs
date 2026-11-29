@@ -2666,6 +2666,10 @@ points! { ALL;
     WEAPON_START_EFFECT @ 0x0010_39a0: [fn(effect: eax, weapon: ecx, instance: stack 0, scale: stack 1, extra: stack 2) -> eax ret 12], Hot; "docs/engine/object-update.md";
     /// Spawns an effect on the weapon's holder; none without an effect or a holder.
     WEAPON_HOLDER_EFFECT @ 0x0010_3a60: [fn(weapon: eax, effect: esi) -> eax ret 0], Hot; "docs/engine/object-update.md";
+    /// Rotates the vector at `eax` about the axis at `ecx` by the pattern step of `edx` times a scale (mode 1 only).
+    WEAPON_SPREAD_ROTATE @ 0x0010_55b0: [fn(vector: eax, axis: ecx, index: edx, mode: stack 0, scale: stack 1, flags: stack 2) ret 12], Hot; "docs/engine/object-update.md";
+    /// Sets the weapon's animation state: gate, animation start, holder notice; `al` 1 once past the gate.
+    WEAPON_SET_STATE @ 0x0010_58b0: [fn(weapon: stack 0, state: stack 1, force: stack 2) -> al ret 12], Hot; "docs/engine/object-update.md";
     // Slice K: the weapon group's barrel and magazine writers (`sim_objects::weapon::writers`).
     /// Sets bit 2 of the weapon's barrel's flags (`+1a8 + 34 * barrel`); `al` 1 when the barrel exists.
     WEAPON_BARREL_MARK_4 @ 0x0010_0390: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";

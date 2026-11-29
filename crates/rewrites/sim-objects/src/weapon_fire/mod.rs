@@ -9,6 +9,8 @@
 
 pub mod effects;
 pub mod leaves;
+pub mod spread;
+pub mod state;
 
 /// No handle.
 pub const NONE: u32 = u32::MAX;
@@ -34,6 +36,14 @@ pub mod addr {
     /// The words `189060` takes in `eax` and `ecx`.
     pub const SOUND_ARG_A: u32 = 0x0046_87a8;
     pub const SOUND_ARG_B: u32 = 0x0046_8788;
+    /// `(object: eax)`, marks the object's data changed.
+    pub const MARK_CHANGED: u32 = 0x000b_7360;
+    /// `(weapon: eax) -> eax`, the held test (typed, `WEAPON_HELD_BY`).
+    pub const HELD_BY: u32 = 0x0010_1f20;
+    /// `(selector: eax, block: ecx; stack: 5 words) -> al; ret 14`, starts an animation block.
+    pub const ANIMATION_START: u32 = 0x001c_d070;
+    /// `(; stack: holder, weapon, state); ret 0c`, a holder's notice of a weapon state.
+    pub const HOLDER_NOTICE: u32 = 0x000c_9d00;
 }
 
 /// The weapon body's fields.
@@ -42,7 +52,9 @@ pub mod body {
     pub const PARENT: u32 = 0x14;
     /// The unit body's type byte.
     pub const TYPE: u32 = 0xaa;
+    pub const ANIMATION: u32 = 0x12a;
     pub const FLAGS: u32 = 0x12c;
+    pub const STATE: u32 = 0x178;
     pub const HOLDER: u32 = 0x154;
     pub const OWNER: u32 = 0x24c;
     pub const TRIGGER_STATE: u32 = 0x20c;

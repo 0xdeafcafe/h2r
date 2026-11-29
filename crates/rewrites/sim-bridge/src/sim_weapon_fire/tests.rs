@@ -10,6 +10,7 @@ use guest_layout::entry::{EntryFn, Regs};
 
 mod fire_effects;
 mod fire_leaves;
+mod fire_state;
 
 pub(super) const ARRAY: u32 = 0x0060_0000;
 pub(super) const DATA_PTR: u32 = 0x0060_0100;
