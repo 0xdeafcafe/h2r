@@ -150,7 +150,23 @@ pub(super) struct Made {
 
 /// Build the project `p.project` names and write its map package.
 pub(super) fn build_and_write(roots: &Roots, p: &P) -> Result<Made, agent_proto::RpcError> {
-    let file = load(roots, p)?;
+    build_and_write_with(roots, p, &[])
+}
+
+/// [`build_and_write`] with `kits` after the project's own: the build the
+/// content stage makes of its content (`stage.open {content}`). A kit the
+/// build does not have is an error naming it (`project_build::Tools`).
+pub(super) fn build_and_write_with(
+    roots: &Roots,
+    p: &P,
+    kits: &[String],
+) -> Result<Made, agent_proto::RpcError> {
+    let mut file = load(roots, p)?;
+    for kit in kits {
+        if !file.project.kits.contains(kit) {
+            file.project.kits.push(kit.clone());
+        }
+    }
     let started = Instant::now();
     let built = project_build::build(roots, &file, &tools()).map_err(failed)?;
     let wrote = project_build::write(roots, &built).map_err(failed)?;
@@ -163,7 +179,13 @@ pub(super) fn build_and_write(roots: &Roots, p: &P) -> Result<Made, agent_proto:
 }
 
 pub(super) fn build(roots: &Roots, p: &P) -> Reply {
-    let made = build_and_write(roots, p)?;
+    build_with(roots, p, &[])
+}
+
+/// `project.build` of `p.project` with `kits` added (see
+/// [`build_and_write_with`]).
+pub(super) fn build_with(roots: &Roots, p: &P, kits: &[String]) -> Reply {
+    let made = build_and_write_with(roots, p, kits)?;
     Ok(json!({
         "dir": made.wrote.dir,
         "map_id": made.wrote.map_id,

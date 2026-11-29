@@ -121,7 +121,7 @@ and talks to it over its agent socket.
 | Method | Does | Answers |
 |---|---|---|
 | `stage.status` | whether the package is built, the own game, whether the stage is the map it has loaded, and what refuses the stage here | `{built, package: {state, key, dir}, game: {state, socket}, loaded, map, refusal, disc, image}` |
-| `stage.open {bay?}` | builds the stage project (`project.build`, kit `StageKit`), starts the own game when absent, loads the package with `maps.load {map_id}`, waits for gameplay on it, and says where the subject stands in `bay` (`flat` by default) | `{opened, starting, map_id, unchanged, map, activation, bay, subject: {pad, yaw}, took_ms}` |
+| `stage.open {content?, bay?}` | builds the stage project (`project.build`, kit `StageKit` and the content's kits), starts the own game when absent, loads the package with `maps.load {map_id}`, waits for gameplay on it, and stands the content on the subject pad of `bay` (`flat` by default) where the editor's subject stands (a weapon is also given to the player). `content` is a list of `{kit}` (the `pogo` kit places its first look) and `{tag, group}` (an object tag by path, group `weapon`, `vehicle`, `scenery` or `biped`). A tag the stage's map does not hold is `REFUSED` by name, before anything is spawned | `{opened, starting, map_id, unchanged, map, activation, bay, subject: {pad, yaw}, placed: [{item, group, tag, object, point, in_world, held}], took_ms}` |
 | `stage.shoot {shots?, bay?, out?}` | runs the game to map tick 90 and pauses; from each camera of the bay (all and `first`, or the named shots) places `render.view` and captures that tick in `retail` and in `e3` lighting; `first` is the player's own view with the HUD, the view released (`camera` null); copies the PNGs to `out` (default `<cache>/studio/stage/runs/<run>/`) as `<bay>-<shot>-<lighting>.png`; releases the view and resumes the game | `{bay, tick, dir, shots: [{name, lighting, path, size, tick, camera}]}` |
 | `stage.listen {cue}` | starts one of our host cues (`pogo/spring`) and meters it through the mixer (`audio.meter {play}`), with `loud` against the reference | `{levels: [{cue, at, peak_db, rms_db, lufs, clipped}], reference: {lufs, above, below, source}, loud}` |
 | `stage.run {content?, bays?, golden?}` | `stage.open`, then shoots each bay (`flat` by default; `first` in the first), meters each host cue under the content's kit names, and runs the checks; a run with no content keeps its shots as the empty stage's; the report is kept as the last run | `{ok, checks: [{name, ok, value, bar, shot?, over, failed, advisory?}], shots, levels, reference, fits, skipped: [{check, why}], dir, content, key, tier, map_id, took_ms}` |
@@ -143,7 +143,7 @@ passing. A check that cannot run is under `skipped` with why: `visible`
 with no empty-stage shots for the stage version and tier (run
 `stage.run` with no content once), `fits` with no content or no empty
 build, `golden` with no references or only another key's or tier's, and
-`spawned`, `scale` and `agrees` until `stage.open` places content.
+`scale` and `agrees` (the world has no bounds field, and `model.render` is not set beside the game's shots yet; with no content given they say `no content given`). `spawned` runs over what `stage.open` placed, and says `no content given` with none.
 
 Content is named by its kits sorted and joined by `+` (`pogo`, `empty`
 for none). `stage.listen` refuses `tag` and `at`: the game plays host

@@ -227,7 +227,8 @@ fn plan(t: &Temp) -> RunPlan {
         strict: false,
         reference: Reference::stand_in(),
         fits: Ok(fit::fits(64 * 1024, &[Room::new("lockout", 5 * MB, 7 * MB)])),
-        skip: vec![("spawned", "not placed".into())],
+        placed: Vec::new(),
+        skip: vec![("scale", "no bounds".into())],
     }
 }
 
@@ -267,6 +268,8 @@ fn a_run_of_a_lit_item_passes_every_check_that_runs() {
     assert_eq!(report["fits"][0]["map"], "lockout");
     let s = skipped(&report);
     assert!(s.contains(&"spawned") && s.contains(&"golden"), "{s:?}");
+    let why = &report["skipped"].as_array().unwrap().iter().find(|c| c["check"] == "spawned").unwrap()["why"];
+    assert_eq!(why, "no content given");
     assert_eq!(game.params("audio.meter")[0], &json!({"play": "pogo/spring"}));
     assert_eq!(game.names().last(), Some(&"audio.meter"));
 }
@@ -378,4 +381,37 @@ fn a_capture_that_fails_stops_the_run_with_the_games_words() {
     game.fail = Some("render.capture");
     let why = run(&mut game, &plan(&t)).unwrap_err();
     assert!(why.contains("render.capture"), "{why}");
+}
+
+fn placed(in_world: bool, held: Option<bool>) -> crate::play::stage::Placed {
+    use crate::play::stage::{Group, Item, Placed};
+    Placed {
+        item: Item { group: Group::Weapon, tag: r"objects\weapons\x\x".into() },
+        tag: r"objects\weapons\x\x".into(),
+        object: Some("e1230045".into()),
+        point: [3.0, 0.0, 0.25],
+        in_world,
+        held,
+    }
+}
+
+/// With content placed, `spawned` runs (and is not skipped); a weapon
+/// the player does not hold, or an object no query finds, fails it.
+#[test]
+fn a_run_with_placed_content_runs_spawned() {
+    let t = Temp::new("run-spawned");
+    let mut game = StageGame::new(&t.0);
+    game.picture = Some(with_thing());
+    let mut p = plan(&t);
+    p.placed = vec![placed(true, Some(true))];
+    let report = run(&mut game, &p).unwrap();
+    assert_eq!(check(&report, "spawned")["ok"], true, "{report}");
+    assert!(!skipped(&report).contains(&"spawned"));
+
+    p.placed = vec![placed(true, Some(false))];
+    let report = run(&mut game, &p).unwrap();
+    assert_eq!(check(&report, "spawned")["ok"], false, "{report}");
+    p.placed = vec![placed(false, None)];
+    let report = run(&mut game, &p).unwrap();
+    assert_eq!(check(&report, "spawned")["ok"], false, "{report}");
 }

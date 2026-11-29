@@ -29,7 +29,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::subject::{STAGE_BAY, STAGE_MAP};
 use crate::play::pair::Request;
-use crate::play::stage::{self, FIRST_SHOT, Plan, Preflight};
+use crate::play::stage::{self, FIRST_SHOT, Group, Item, PlaceError, Plan, Preflight};
 
 /// The content stage provider.
 #[derive(Default)]
@@ -45,10 +45,10 @@ const METHODS: [MethodDef; 6] = [
     ),
     def(
         m::STAGE_OPEN,
-        "Build the stage project (kept when its key has not changed), start Studio's own game on it when there is none, load the map and wait for gameplay. With no game running it starts one and answers opened false, starting true: call again once stage.status says the game is running. REFUSED with the data root in a Git checkout, with no disc, and with no h2 image (named in stage.status's refusal)",
-        r#"{"bay?":"string"}"#,
-        r#"{"opened":"boolean","starting":"boolean","map_id":"string","unchanged":"boolean","map?":"string","activation?":"integer","bay?":"string","subject?":"{pad:[x,y,z],yaw}","took_ms":"integer","next?":"string"}"#,
-        r#"{"bay":"flat"}"#,
+        "Build the stage project with the content's kits (kept when its key has not changed), start Studio's own game on it when there is none, load the map, wait for gameplay and stand the content on the bay's subject pad (the editor's subject place; a weapon is also given to the player). Content is a kit name ({kit}; the pogo kit places its first look) or an object tag by path and group ({tag, group: weapon|vehicle|scenery|biped}). With no game running it starts one and answers opened false, starting true: call again once stage.status says the game is running. REFUSED with the data root in a Git checkout, with no disc, with no h2 image (named in stage.status's refusal), and with a content tag the stage's map does not hold (named)",
+        r#"{"content?":"[{kit,source?}|{tag,group}]","bay?":"string"}"#,
+        r#"{"opened":"boolean","starting":"boolean","map_id":"string","unchanged":"boolean","map?":"string","activation?":"integer","bay?":"string","subject?":"{pad:[x,y,z],yaw}","placed?":"[{item,group,tag,object,point,in_world,held}]","took_ms":"integer","next?":"string"}"#,
+        r#"{"content":[{"kit":"pogo"}]}"#,
     ),
     def(
         m::STAGE_SHOOT,
@@ -164,8 +164,9 @@ fn open(app: &mut App, p: &P) -> Reply {
     Preflight::here(app, "")
         .check()
         .map_err(|r| err(code::REFUSED, r.why()))?;
+    let content = Content::parse(p.get("content"))?;
     let project = json!({ "project": STAGE_MAP });
-    let built = super::projects::build(&app.project_roots(), &P(&project))?;
+    let built = super::projects::build_with(&app.project_roots(), &P(&project), &content.kits)?;
     let map_id = built["map_id"]
         .as_str()
         .ok_or_else(|| err(code::FAILED, "project.build answered no map_id"))?
@@ -182,6 +183,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     };
     let mut game = stage::connect(&endpoint).map_err(|e| err(code::FAILED, e))?;
     let opened = stage::open(&mut game, &map_id, &bay).map_err(|e| err(code::FAILED, e))?;
+    let placed = stage::place(&mut game, &content.placements(), &bay).map_err(refused)?;
     Ok(json!({
         "opened": true,
         "starting": false,
@@ -191,8 +193,17 @@ fn open(app: &mut App, p: &P) -> Reply {
         "activation": opened["activation"],
         "bay": opened["bay"],
         "subject": opened["subject"],
+        "placed": placed.iter().map(stage::Placed::json).collect::<Vec<_>>(),
         "took_ms": started.elapsed().as_millis() as u64,
     }))
+}
+
+/// A placement's failure: a tag the map lacks is `REFUSED` by name.
+fn refused(e: PlaceError) -> agent_proto::RpcError {
+    match e {
+        PlaceError::Missing(why) => err(code::REFUSED, why),
+        PlaceError::Failed(why) => err(code::FAILED, why),
+    }
 }
 
 fn names(p: &P) -> Result<Vec<String>, agent_proto::RpcError> {
@@ -313,11 +324,13 @@ fn listen(app: &mut App, p: &P) -> Reply {
 /// are kept under (the kits sorted and joined by `+`, `empty` for none).
 struct Content {
     kits: Vec<String>,
+    /// Object tags named by path and group, besides what the kits place.
+    items: Vec<Item>,
     name: String,
 }
 
 impl Content {
-    fn of(kits: Vec<String>) -> Result<Self, agent_proto::RpcError> {
+    fn of(kits: Vec<String>, items: Vec<Item>) -> Result<Self, agent_proto::RpcError> {
         for k in &kits {
             let fine = !k.is_empty()
                 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
@@ -331,26 +344,55 @@ impl Content {
         let mut sorted = kits.clone();
         sorted.sort();
         sorted.dedup();
-        let name = if sorted.is_empty() { "empty".to_owned() } else { sorted.join("+") };
-        Ok(Self { kits: sorted, name })
+        let mut names = sorted.clone();
+        names.extend(items.iter().map(Item::name));
+        names.sort();
+        names.dedup();
+        let name = if names.is_empty() { "empty".to_owned() } else { names.join("+") };
+        Ok(Self { kits: sorted, items, name })
     }
 
-    /// `content`: absent, a list of `{kit, source?}`, or (for
-    /// `stage.golden`) the name.
+    /// `content`: absent, a list of `{kit, source?}` and `{tag, group}`,
+    /// or (for `stage.golden`) the name.
     fn parse(v: Option<&Value>) -> Result<Self, agent_proto::RpcError> {
-        let bad = || err(code::INVALID_PARAMS, "content: a list of {kit, source?}");
+        let bad = || {
+            err(
+                code::INVALID_PARAMS,
+                "content: a list of {kit, source?} or {tag, group: weapon|vehicle|scenery|biped}",
+            )
+        };
         match v {
-            None | Some(Value::Null) => Self::of(Vec::new()),
-            Some(Value::String(name)) if name == "empty" => Self::of(Vec::new()),
-            Some(Value::String(name)) => Self::of(name.split('+').map(str::to_owned).collect()),
-            Some(Value::Array(items)) => Self::of(
-                items
-                    .iter()
-                    .map(|i| i["kit"].as_str().map(str::to_owned).ok_or_else(bad))
-                    .collect::<Result<_, _>>()?,
-            ),
+            None | Some(Value::Null) => Self::of(Vec::new(), Vec::new()),
+            Some(Value::String(name)) if name == "empty" => Self::of(Vec::new(), Vec::new()),
+            Some(Value::String(name)) => {
+                Self::of(name.split('+').map(str::to_owned).collect(), Vec::new())
+            }
+            Some(Value::Array(list)) => {
+                let (mut kits, mut items) = (Vec::new(), Vec::new());
+                for i in list {
+                    if let Some(kit) = i["kit"].as_str() {
+                        kits.push(kit.to_owned());
+                    } else if let Some(tag) = i["tag"].as_str().filter(|t| !t.is_empty()) {
+                        let group = i["group"].as_str().ok_or_else(bad)?;
+                        let group =
+                            Group::parse(group).map_err(|e| err(code::INVALID_PARAMS, e))?;
+                        items.push(Item { group, tag: tag.to_owned() });
+                    } else {
+                        return Err(bad());
+                    }
+                }
+                Self::of(kits, items)
+            }
             Some(_) => Err(bad()),
         }
+    }
+
+    /// What `stage.open` stands on the pad: what each kit places, then the
+    /// tags named.
+    fn placements(&self) -> Vec<Item> {
+        let mut all: Vec<Item> = self.kits.iter().flat_map(|k| stage::kit_items(k)).collect();
+        all.extend(self.items.iter().cloned());
+        all
     }
 
     /// The host cues the kits declare: ours under `<kit>/`.
@@ -431,7 +473,7 @@ fn run(app: &mut App, p: &P) -> Reply {
     let pre = Preflight::here(app, "");
     pre.check().map_err(|r| err(code::REFUSED, r.why()))?;
     let project = json!({ "project": STAGE_MAP });
-    let built = super::projects::build(&app.project_roots(), &P(&project))?;
+    let built = super::projects::build_with(&app.project_roots(), &P(&project), &content.kits)?;
     let map_id = built["map_id"]
         .as_str()
         .ok_or_else(|| err(code::FAILED, "project.build answered no map_id"))?
@@ -453,6 +495,7 @@ fn run(app: &mut App, p: &P) -> Reply {
     };
     let mut game = stage::connect(&endpoint).map_err(|e| err(code::FAILED, e))?;
     stage::open(&mut game, &map_id, &bays[0]).map_err(|e| err(code::FAILED, e))?;
+    let placed = stage::place(&mut game, &content.placements(), &bays[0]).map_err(refused)?;
 
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -461,7 +504,7 @@ fn run(app: &mut App, p: &P) -> Reply {
     let out = cache.join("stage").join("runs").join(secs.to_string());
     super::docs::outside_git(&out.join("shot.png"))?;
     let empty_dir = checks::empty_dir(&cache, content_kit::stage::version(), tier);
-    let no_content = content.kits.is_empty();
+    let no_content = content.kits.is_empty() && content.items.is_empty();
     let empty = if no_content {
         Empty::Missing("this run has no content: its shots are kept as the empty stage's".into())
     } else if empty_memory(&empty_dir).is_some() {
@@ -501,19 +544,10 @@ fn run(app: &mut App, p: &P) -> Reply {
         strict,
         reference: reference(),
         fits: fit_rows,
+        placed,
         skip: vec![
-            (
-                "spawned",
-                "stage.open does not place content on the stage yet: no item to find in the world".into(),
-            ),
-            (
-                "scale",
-                "needs the item's bounds from the world and the size its kit declares (not wired into stage.run yet)".into(),
-            ),
-            (
-                "agrees",
-                "needs model.render from the layout's cameras (not wired into stage.run yet)".into(),
-            ),
+            ("scale", scale_skip(no_content)),
+            ("agrees", agrees_skip(no_content)),
         ],
     };
     let mut report = checks::run(&mut game, &plan).map_err(|e| err(code::FAILED, e))?;
@@ -535,6 +569,24 @@ fn run(app: &mut App, p: &P) -> Reply {
     report["map_id"] = json!(map_id);
     report["took_ms"] = json!(started.elapsed().as_millis() as u64);
     Ok(report)
+}
+
+/// Why `scale` did not run.
+fn scale_skip(no_content: bool) -> String {
+    if no_content {
+        "no content given".into()
+    } else {
+        "the game's world has no bounds field to read the object's size from, and no kit declares a size yet".into()
+    }
+}
+
+/// Why `agrees` did not run.
+fn agrees_skip(no_content: bool) -> String {
+    if no_content {
+        "no content given".into()
+    } else {
+        "needs model.render from the layout's cameras to set beside the game's shots (not wired into stage.run yet)".into()
+    }
 }
 
 /// Keep a run with no content as the empty stage's shots, with the key
@@ -623,6 +675,19 @@ pub(super) mod content_tests {
         assert!(Content::parse(None).unwrap().kits.is_empty());
         assert!(Content::parse(Some(&json!("../up"))).is_err());
         assert!(Content::parse(Some(&json!([{"source": "/x"}]))).is_err());
+    }
+
+    #[test]
+    fn a_tag_by_path_and_group_is_content_and_names_the_run() {
+        let c = Content::parse(Some(&json!([{"tag": "objects\\weapons\\x\\x", "group": "weapon"}]))).unwrap();
+        assert!(c.kits.is_empty());
+        assert_eq!(c.items.len(), 1);
+        assert_eq!(c.name, "weapon-x");
+        assert_eq!(c.placements().len(), 1);
+        assert!(Content::parse(Some(&json!([{"tag": "a"}]))).is_err(), "a group is needed");
+        assert!(Content::parse(Some(&json!([{"tag": "a", "group": "crate"}]))).is_err());
+        let pogo = Content::parse(Some(&json!([{"kit": "pogo"}]))).unwrap();
+        assert_eq!(pogo.placements().len(), 1, "the pogo kit places its first look");
     }
 
     #[test]

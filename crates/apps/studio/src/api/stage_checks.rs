@@ -631,6 +631,9 @@ pub struct RunPlan {
     pub reference: Reference,
     /// The `fits` rows, or why there are none.
     pub fits: Result<Vec<Fit>, String>,
+    /// The content `stage.open` stood on the pad (`play::stage::place`);
+    /// `spawned` runs over it.
+    pub placed: Vec<play::Placed>,
     /// Checks that cannot run here, and why.
     pub skip: Vec<(&'static str, String)>,
 }
@@ -721,6 +724,18 @@ pub fn run(game: &mut dyn Link, plan: &RunPlan) -> Result<Value, String> {
             None if name == "visible" && empty_dir.is_none() => {}
             None => skipped.push(json!({"check": name, "why": "no shot of the run reads it"})),
         }
+    }
+
+    // The item's object on its pad, and a weapon held, as read when
+    // `stage.open` placed it.
+    let rows: Vec<Verdict> = plan
+        .placed
+        .iter()
+        .map(|p| spawned(p.in_world, p.held).of(&p.item.name()))
+        .collect();
+    match worst(rows) {
+        Some(v) => checks.push(v),
+        None => skipped.push(json!({"check": "spawned", "why": "no content given"})),
     }
 
     let mut levels = Vec::new();

@@ -104,6 +104,18 @@ pub(super) struct State {
     counts: Counts,
 }
 
+/// `sim.spawn`'s params for `tag` (a datum or a name) at `pos`, facing
+/// `yaw` degrees from +x when the scene says. The one place a subject's
+/// spawn is spelled: the frame loop's and `stage.open`'s
+/// (`play::stage::place`) both call it.
+pub(super) fn spawn_params(tag: String, pos: [f32; 3], yaw: Option<f32>) -> Value {
+    let mut params = json!({"tag": tag, "pos": pos});
+    if let Some(yaw) = yaw {
+        params["yaw"] = json!(yaw);
+    }
+    params
+}
+
 static STAGE: OnceLock<Option<Scene>> = OnceLock::new();
 
 impl Play {
@@ -250,10 +262,7 @@ impl Play {
                 } else {
                     [at[0], at[1], at[2] + LIFT]
                 };
-                let mut params = json!({"tag": format!("{:#010x}", spawn.0), "pos": pos});
-                if let Some(yaw) = place.yaw {
-                    params["yaw"] = json!(yaw);
-                }
+                let params = spawn_params(format!("{:#010x}", spawn.0), pos, place.yaw);
                 self.subject_send(What::Spawn { tag: spawn, kind }, sim::SPAWN, params);
                 return;
             }

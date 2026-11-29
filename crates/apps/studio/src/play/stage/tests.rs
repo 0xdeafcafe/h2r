@@ -235,3 +235,88 @@ fn listen_meters_a_host_cue_through_the_mixer() {
     assert_eq!(level["lufs"], json!(-8.0));
     assert_eq!(level["play"]["clip"], "pogo/spring");
 }
+
+const POGO: &str = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+
+fn weapon(tag: &str) -> Item {
+    Item { group: Group::Weapon, tag: tag.to_owned() }
+}
+
+/// A weapon goes to the subject's pad (the editor's subject place, lifted
+/// as its spawn is), is looked for in the map first, is found by a world
+/// query there and is given to the player.
+#[test]
+fn place_stands_a_weapon_on_the_pad_and_gives_it() {
+    let t = Temp::new("stage-place");
+    let mut game = StageGame::new(&t.0);
+    let placed = place(&mut game, &[weapon(POGO)], "flat").unwrap();
+    assert_eq!(game.names(), ["edit.tags", "sim.spawn", "world.query", "sim.give"]);
+    let pad = content_kit::stage::subject_place("flat").unwrap();
+    let spawn = game.params("sim.spawn")[0];
+    assert_eq!(spawn["tag"], format!("weap:{POGO}"));
+    assert_eq!(spawn["pos"][0], json!(pad.point[0]));
+    assert_eq!(spawn["pos"][1], json!(pad.point[1]));
+    assert_eq!(spawn["pos"][2], json!(pad.point[2] + crate::play::LIFT));
+    assert!((spawn["yaw"].as_f64().unwrap() - f64::from(pad.facing.to_degrees())).abs() < 1e-3);
+    assert_eq!(game.params("sim.give")[0], &json!({"player": "player.0", "weapon": format!("weap:{POGO}")}));
+    assert_eq!(placed.len(), 1);
+    assert!(placed[0].in_world);
+    assert_eq!(placed[0].held, Some(true));
+    assert_eq!(placed[0].object.as_deref(), Some("e1230045"));
+}
+
+/// Scenery is placed and not given; the path is matched with either slash
+/// and any case.
+#[test]
+fn place_gives_only_weapons_and_matches_the_path_loosely() {
+    let t = Temp::new("stage-place-scen");
+    let mut game = StageGame::new(&t.0);
+    let item = Item { group: Group::Scenery, tag: "Objects/Scenery/Crate/crate".into() };
+    let placed = place(&mut game, &[item], "flat").unwrap();
+    assert_eq!(game.names(), ["edit.tags", "sim.spawn", "world.query"]);
+    assert_eq!(placed[0].held, None);
+}
+
+/// A tag the map does not hold is refused by name, before anything is
+/// spawned.
+#[test]
+fn place_refuses_a_missing_tag_by_name() {
+    let t = Temp::new("stage-place-missing");
+    let mut game = StageGame::new(&t.0);
+    let e = place(&mut game, &[weapon(r"objects\weapons\nope\nope")], "flat").unwrap_err();
+    let PlaceError::Missing(why) = e else { panic!("{e:?}") };
+    assert!(why.contains(r"objects\weapons\nope\nope"), "{why}");
+    assert_eq!(game.names(), ["edit.tags"], "nothing is spawned");
+}
+
+/// An object no query finds at the pad, and a weapon not held, are
+/// reported as such for `spawned` to fail on.
+#[test]
+fn place_reports_what_the_game_did_not_do() {
+    let t = Temp::new("stage-place-unfound");
+    let mut game = StageGame::new(&t.0);
+    game.finds = false;
+    game.holds = false;
+    let placed = place(&mut game, &[weapon(POGO)], "flat").unwrap();
+    assert!(!placed[0].in_world);
+    assert_eq!(placed[0].held, Some(false));
+}
+
+#[test]
+fn place_names_an_unknown_bay_before_any_call() {
+    let t = Temp::new("stage-place-bay");
+    let mut game = StageGame::new(&t.0);
+    let e = place(&mut game, &[weapon(POGO)], "attic").unwrap_err();
+    assert!(e.why().contains("attic"), "{e:?}");
+    assert!(game.calls.is_empty());
+}
+
+#[test]
+fn the_pogo_kit_places_its_first_look_and_a_group_word_parses() {
+    assert_eq!(kit_items("pogo"), vec![weapon(POGO)]);
+    assert!(kit_items("hud").is_empty());
+    assert_eq!(Group::parse("Weapon").unwrap(), Group::Weapon);
+    assert_eq!(Group::parse("bipd").unwrap(), Group::Biped);
+    assert!(Group::parse("crate").is_err());
+    assert_eq!(weapon(POGO).name(), "weapon-pogo_unsc");
+}

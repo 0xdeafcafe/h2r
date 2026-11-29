@@ -55,6 +55,12 @@ pub(crate) struct StageGame {
     pub picture: Option<crate::api::stage_checks::Picture>,
     /// How much louder than the invented clip every played cue is, dB.
     pub gain_db: f64,
+    /// The tags the invented map holds, `(group, name)`.
+    pub tags: Vec<(&'static str, &'static str)>,
+    /// Whether the player holds a weapon `sim.give` made.
+    pub holds: bool,
+    /// Whether a spawned object is found by a world query.
+    pub finds: bool,
     captures: u64,
 }
 
@@ -67,6 +73,12 @@ impl StageGame {
             map: "stage",
             picture: None,
             gain_db: 0.0,
+            tags: vec![
+                ("weap", r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc"),
+                ("scen", r"objects\scenery\crate\crate"),
+            ],
+            holds: true,
+            finds: true,
             captures: 0,
         }
     }
@@ -116,6 +128,28 @@ impl crate::play::stage::Link for StageGame {
                     "lighting": params["lighting"], "scene_hash": null,
                 })
             }
+            "edit.tags" => {
+                let group = params["group"].as_str().unwrap_or_default();
+                let tags: Vec<Value> = self
+                    .tags
+                    .iter()
+                    .filter(|(g, _)| *g == group)
+                    .map(|(g, n)| json!({"tag": "0xe1000001", "group": g, "name": n}))
+                    .collect();
+                json!({"total": tags.len(), "tags": tags})
+            }
+            "sim.spawn" => {
+                let tag = params["tag"].as_str().unwrap_or_default();
+                if !self.tags.iter().any(|(g, n)| tag == format!("{g}:{n}")) {
+                    return Err(format!("sim.spawn: no tag {tag}"));
+                }
+                json!({"object": "e1230045", "pos": params["pos"], "tag": tag})
+            }
+            "world.query" => {
+                let total = u64::from(self.finds);
+                json!({"total": total, "objects": vec![json!({"pos": params["near"]["point"]}); total as usize]})
+            }
+            "sim.give" => json!({"held": self.holds, "mode": 2}),
             "audio.meter" => match params["play"].as_str() {
                 Some(clip) => {
                     let peak = -9.0 + self.gain_db;
