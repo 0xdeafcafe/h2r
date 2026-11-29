@@ -1174,7 +1174,7 @@ pub(crate) fn register_late_for_profile(
 mod declared;
 mod profiles;
 pub use profiles::{
-    HookRow, HostAnswers, PlanFacts, check_host_answers, check_pruned, declared_data_words, host_answers, lift_replaced,
+    HookRow, HostAnswers, PlanFacts, check_host_answers, check_pruned, host_answers, lift_replaced,
     plan_facts, replaced_entries,
 };
 

@@ -179,12 +179,6 @@ pub fn plan_facts() -> PlanFacts {
     PlanFacts { hooks, points: points.into_values().collect(), replaced: lift_replaced_of(&plans) }
 }
 
-/// The words of data that equal a library function's address and are no
-/// pointer, each with where it is ([`LIBRARY_DATA_WORDS`]).
-pub fn declared_data_words() -> &'static [(u32, &'static str)] {
-    LIBRARY_DATA_WORDS
-}
-
 /// Words of data that equal a library function's address and are no
 /// pointer: a number in a table, text, or an exception scope table's handler
 /// of code that goes with the library. Nothing enters these addresses, so a
