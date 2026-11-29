@@ -34,14 +34,13 @@ struct Call {
 struct Input {
     eax: u32,
     ecx: u32,
-    edx: u32,
     edi: u32,
     args: [u32; 3],
 }
 
 impl Input {
     fn original(cpu: &Cpu, m: &ir::interp::FlatMemory, target: u32) -> (Self, u32) {
-        let [eax, ecx, edx, _, esp, _, _, edi] = cpu.gpr;
+        let [eax, ecx, _, _, esp, _, _, edi] = cpu.gpr;
         let count = match target {
             0x23c110 | 0x16c840 | 0x23cbb0 | 0x23d090 | 0x23de50 => 3,
             0x16f570 | 0x170fd0 => 1,
@@ -55,7 +54,6 @@ impl Input {
             Self {
                 eax,
                 ecx,
-                edx,
                 edi,
                 args,
             },
@@ -67,7 +65,6 @@ impl Input {
         Self {
             eax: call.eax.unwrap_or(0),
             ecx: call.ecx.unwrap_or(0),
-            edx: call.edx.unwrap_or(0),
             edi: call.edi.unwrap_or(0),
             args: [0, 1, 2].map(|i| call.args.get(i).copied().unwrap_or(0)),
         }
@@ -81,7 +78,6 @@ fn service(
     case: usize,
     trace: &mut Vec<Call>,
 ) -> u32 {
-    let mut eax = 0;
     let args = match target {
         0x155c60 | 0x155d80 => {
             let (user, changed) = if target == 0x155c60 {
@@ -111,9 +107,11 @@ fn service(
             }
             vec![state, user, dt]
         }
-        0x16f190 => {
-            let mut args = vec![call.ecx, call.eax];
+        0x172520 => {
+            let mut args = vec![call.eax];
             args.extend((0..0x2b).map(|i| m.u32(call.eax + 4 * i).unwrap()));
+            // A validator write must remain even on a subsequent submission.
+            m.set_u32(call.eax + 8, 0x12345678).unwrap();
             args
         }
         0x16f570 => {
@@ -132,15 +130,11 @@ fn service(
             }
             vec![call.eax]
         }
-        0x14a280 => {
-            eax = if case % 4 == 3 { u32::MAX } else { 0 };
-            vec![call.eax, call.ecx, call.edx]
-        }
         0x3f450 | 0x3f500 => vec![call.eax],
         _ => panic!("unexpected camera call {target:#x}"),
     };
     trace.push(Call { target, args });
-    eax
+    0
 }
 
 fn fixtures(m: &mut dyn GuestMemory, case: usize) {
@@ -176,12 +170,28 @@ fn fixtures(m: &mut dyn GuestMemory, case: usize) {
         let blend = [0.125f32, 0.5, f32::NAN, -0.0][user as usize];
         m.set_u32(director + 4, blend.to_bits()).unwrap();
         m.write(director + 0x54, &[0x91; 0xec]).unwrap();
+        let observer = OBSERVER + user * OBSERVER_STRIDE;
+        m.set_u8(observer + 0xb5, (user % 2) as u8).unwrap();
+        let x = if case == 3 { -1.0f32 } else { 2.0 };
+        m.set_u32(observer + 0xb8, x.to_bits()).unwrap();
+        m.set_u32(observer + 0xbc, 0).unwrap();
+        m.set_u32(observer + 0xc0, 0).unwrap();
     }
     m.set_u32(0x468d28, 2.0f32.to_bits()).unwrap();
     m.set_u32(0x45dbd8, 0).unwrap();
     m.set_u16(0x4686c4, if case == 2 { u16::MAX } else { 0 })
         .unwrap();
-    m.set_u32(0x4e033c, GLOBALS + 0x300).unwrap();
+    let bsp = GLOBALS + 0x300;
+    let nodes = GLOBALS + 0x340;
+    let planes = GLOBALS + 0x380;
+    m.set_u32(0x4e033c, bsp).unwrap();
+    m.set_u32(bsp + 4, nodes).unwrap();
+    m.set_u32(bsp + 0xc, planes).unwrap();
+    // Plane x=0. Behind it is solid, while the front terminates in leaf 0.
+    m.write(nodes, &[0, 0, 0xff, 0xff, 0xff, 0, 0, 0x80])
+        .unwrap();
+    m.set_u32(planes, 1.0f32.to_bits()).unwrap();
+    m.write(planes + 4, &[0; 12]).unwrap();
     m.set_u32(0x4e0348, GLOBALS + 0x400).unwrap();
     m.set_u32(GLOBALS + 0x430, GLOBALS + 0x500).unwrap();
     m.set_u16(GLOBALS + 0x500, if case == 6 { u16::MAX } else { 17 })
@@ -215,6 +225,12 @@ fn differential(point: u32, run: fn(Cx) -> EntryFuture) {
         let mut expected = Vec::new();
         for _ in 0..10000 {
             match lifted::code::step(&mut code, &mut cpu, &mut original).unwrap() {
+                // The port owns these leaves too, so the original executes
+                // their arithmetic and stores before returning to the frame.
+                Flow::Call {
+                    target: 0x16f190 | 0x14a280,
+                    ..
+                } => {}
                 Flow::Call {
                     target,
                     continuation,
@@ -229,10 +245,7 @@ fn differential(point: u32, run: fn(Cx) -> EntryFuture) {
                     cpu.gpr[4] += 4 + cleanup;
                     cpu.eip = continuation;
                 }
-                Flow::Return { target } => {
-                    assert_eq!(target, EXIT);
-                    break;
-                }
+                Flow::Return { target: EXIT } => break,
                 _ => {}
             }
         }

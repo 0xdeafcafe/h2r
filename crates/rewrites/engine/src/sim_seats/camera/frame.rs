@@ -31,9 +31,11 @@ const OBSERVERS: u32 = 0x4e9bd4;
 const OBSERVER_STRIDE: u32 = 0x358;
 const POSITION: u32 = 0xb8;
 const HAS_RESULT: u32 = 0xb4;
+const PENDING_COMMAND: u32 = 4;
+const HAS_COMMAND: u32 = 0xb5;
+const SNAP_COMMAND: u32 = 8;
+const CHANNEL_DURATION: usize = 0x94;
 const BSP_INDEX: u32 = 0x4686c4;
-const BSP: u32 = 0x4e033c;
-const LEAVES: u32 = 0x4e0348;
 const TIMED_STATE: u32 = 0x510c50;
 const PREDICT_CLUSTER: u32 = 0x4ea934;
 const ZERO: u32 = crate::function_eval::constant::ZERO;
@@ -42,12 +44,11 @@ const CUT_THRESHOLD: u32 = 0x45dc5c;
 
 const PLAYER_SETUP: u32 = 0x155c60;
 const FLYING_SETUP: u32 = 0x155d80;
-const SUBMIT: u32 = 0x16f190;
+const VALIDATE_COMMAND: u32 = 0x172520;
 const READ_COMMAND: u32 = 0x16f570;
 const ADVANCE: u32 = 0x16fe90;
 const PLACE: u32 = 0x170fd0;
 const LISTENER: u32 = 0x16ebf0;
-const POINT_TO_LEAF: u32 = 0x14a280;
 const PREDICT: u32 = 0x3f450;
 const UPDATE: u32 = 0x3f500;
 
@@ -56,22 +57,14 @@ const UPDATE: u32 = 0x3f500;
 pub const DIRECTOR_CALLS: &[u32] = &[
     PLAYER_SETUP,
     FLYING_SETUP,
-    SUBMIT,
+    VALIDATE_COMMAND,
     FIRST_PERSON,
     SCRIPTED,
     0x23cbb0,
     0x23d090,
     0x23de50,
 ];
-pub const OBSERVER_CALLS: &[u32] = &[
-    READ_COMMAND,
-    ADVANCE,
-    PLACE,
-    LISTENER,
-    POINT_TO_LEAF,
-    PREDICT,
-    UPDATE,
-];
+pub const OBSERVER_CALLS: &[u32] = &[READ_COMMAND, ADVANCE, PLACE, LISTENER, PREDICT, UPDATE];
 
 fn director_record(user: LocalUser) -> u32 {
     DIRECTORS + user.index() as u32 * DIRECTOR_STRIDE
@@ -247,9 +240,22 @@ impl DirectorServices for Frame<'_> {
             }
             m.write(at, &command)
         })?;
-        self.cx
-            .call(self.call(SUBMIT).eax(at).ecx(user.index() as u32))
-            .await?;
+        // 0x16f190 validates first, then gives the observer the pending
+        // command. The first submission snaps the interpolation channels.
+        self.cx.call(self.call(VALIDATE_COMMAND).eax(at)).await?;
+        let observer = observer_record(user);
+        self.cx.write(|m| -> Result<(), MemFault> {
+            let first = m.u8(observer + HAS_COMMAND)? == 0;
+            m.set_u32(observer + PENDING_COMMAND, at)?;
+            m.set_u8(observer + HAS_RESULT, 0)?;
+            if first {
+                m.set_u8(observer + HAS_COMMAND, 1)?;
+                m.set_u32(at + COMMAND_DURATION as u32, 0)?;
+                m.set_u32(at, m.u32(at)? | SNAP_COMMAND)?;
+                m.write(at + CHANNEL_DURATION as u32, &[0; 6 * 4])?;
+            }
+            Ok(())
+        })?;
         Ok(())
     }
 }
@@ -298,32 +304,23 @@ impl ObserverServices for Frame<'_> {
         Ok(())
     }
 
-    async fn cluster(&mut self, user: LocalUser) -> Result<Option<i16>, EntryError> {
-        let bsp = self.cx.read(|m| -> Result<_, MemFault> {
+    fn cluster(&self, user: LocalUser) -> Result<Option<i16>, EntryError> {
+        use crate::visibility_setup::locate;
+        self.cx.read(|m| {
             if m.u16(BSP_INDEX)? == u16::MAX {
-                Ok(None)
-            } else {
-                Ok(Some(m.u32(BSP)?))
+                return Ok(None);
             }
-        })?;
-        let Some(bsp) = bsp else { return Ok(None) };
-        let regs = self
-            .cx
-            .call(
-                self.call(POINT_TO_LEAF)
-                    .eax(0)
-                    .ecx(bsp)
-                    .edx(observer_record(user) + POSITION),
-            )
-            .await?;
-        if regs.eax == u32::MAX {
-            return Ok(None);
-        }
-        let cluster = self.cx.read(|m| {
-            let rows = m.u32(m.u32(LEAVES)?.wrapping_add(0x30))?;
-            m.u16(rows.wrapping_add(regs.eax.wrapping_mul(8)))
-        })?;
-        Ok((cluster != u16::MAX).then_some(cluster as i16))
+            let position = observer_record(user) + POSITION;
+            let point = [
+                f32_at(m, position)?,
+                f32_at(m, position + 4)?,
+                f32_at(m, position + 8)?,
+            ];
+            let (_, cluster) = locate(m, point).unwrap_or_else(|reason| {
+                panic!("observer cluster lookup failed: {}", reason.name())
+            });
+            Ok((cluster != u16::MAX).then_some(cluster as i16))
+        })
     }
 
     fn resources_suspended(&self) -> Result<bool, EntryError> {

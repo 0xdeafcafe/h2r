@@ -146,10 +146,7 @@ pub trait ObserverServices: LocalSeats {
     fn place(&mut self, user: LocalUser) -> impl Future<Output = Result<(), Self::Error>> + Send;
     fn listener(&mut self, user: LocalUser)
     -> impl Future<Output = Result<(), Self::Error>> + Send;
-    fn cluster(
-        &mut self,
-        user: LocalUser,
-    ) -> impl Future<Output = Result<Option<i16>, Self::Error>> + Send;
+    fn cluster(&self, user: LocalUser) -> Result<Option<i16>, Self::Error>;
     fn resources_suspended(&self) -> Result<bool, Self::Error>;
     fn predict_resources(&self) -> Result<bool, Self::Error>;
     fn resources(
@@ -178,7 +175,7 @@ pub async fn observer<H: ObserverServices + Send>(
         }
         host.place(user).await?;
         host.listener(user).await?;
-        let cluster = host.cluster(user).await?;
+        let cluster = host.cluster(user)?;
         if host.resources_suspended()? {
             continue;
         }
